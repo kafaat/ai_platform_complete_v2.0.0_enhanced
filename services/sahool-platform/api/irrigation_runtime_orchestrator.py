@@ -232,6 +232,16 @@ async def _hourly_forecast(
                 "missing_hour": canonical_hour,
                 "content_digest": product.get("content_digest"),
             }
+        # A denied hour still contributes weather demand but cannot supply pump power.
+        # Never infer permission from the loads that the pump requires.
+        operational = window.get("operational", True) is True
+        permitted = window.get("permitted_load_ids")
+        if not isinstance(permitted, list) or not all(
+            isinstance(load_id, str) and load_id.strip() for load_id in permitted
+        ):
+            if "permitted_load_ids" in window:
+                operational = False
+            permitted = []
         output.append(
             {
                 "hour": canonical_hour,
@@ -240,17 +250,15 @@ async def _hourly_forecast(
                 "etc_mm": float(weather["etc_mm"]),
                 "effective_rain_mm": float(weather["effective_rain_mm"]),
                 "net_crop_demand_mm": float(weather["net_crop_demand_mm"]),
-                "maximum_available_power_kw": float(
-                    window.get("maximum_available_power_kw") or 0.0
+                "maximum_available_power_kw": (
+                    float(window.get("maximum_available_power_kw") or 0.0) if operational else 0.0
                 ),
-                "maximum_starting_kva": float(window.get("maximum_starting_kva") or 0.0),
+                "maximum_starting_kva": (
+                    float(window.get("maximum_starting_kva") or 0.0) if operational else 0.0
+                ),
                 "energy_cost_per_kwh": float(window.get("energy_cost_per_kwh") or 0.0),
                 "renewable_fraction": float(window.get("renewable_fraction") or 0.0),
-                "permitted_load_ids": list(
-                    window.get("permitted_load_ids")
-                    or capability.get("required_energy_load_ids")
-                    or []
-                ),
+                "permitted_load_ids": permitted,
                 "energy_window_digest": str(window.get("energy_window_digest") or _digest(window)),
                 "weather_hour_digest": str(weather["content_digest"]),
             }
