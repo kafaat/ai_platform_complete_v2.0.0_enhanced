@@ -523,3 +523,77 @@ async def test_daily_without_a_current_well_graph_retains_legacy_behavior(
     assert response.json()["mode"] == "operational"
     assert "decision" in response.json()
     submission.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("window_kind", ["current", "legacy", "empty", "malformed"])
+async def test_hourly_energy_denial_survives_weather_join(monkeypatch, window_kind):
+    from api.canonical_irrigation_capability_graph import _hourly_windows
+
+    hours = ["2026-11-28T10:00:00Z", "2026-11-28T11:00:00Z"]
+    windows = _hourly_windows(
+        energy={
+            "hourly_envelopes": [
+                {
+                    "hour": hour,
+                    "maximum_continuous_load_kw": 80.0,
+                    "maximum_starting_kva": 100.0,
+                    "permitted_load_ids": permitted,
+                }
+                for hour, permitted in zip(hours, [["pump"], []], strict=True)
+            ]
+        },
+        hydraulic_power_kw=40.0,
+        required_load_ids={"pump"},
+    )
+    assert windows[0]["operational"] is True
+    assert windows[1]["operational"] is False
+    windows[0]["permitted_load_ids"] = ["pump"]
+    if window_kind == "legacy":
+        windows[1].pop("permitted_load_ids", None)
+    elif window_kind == "empty":
+        windows[1].pop("operational")
+        windows[1]["permitted_load_ids"] = []
+    elif window_kind == "malformed":
+        windows[1].pop("operational")
+        windows[1]["permitted_load_ids"] = "pump"
+
+    weather = {
+        "status": "verified",
+        "quality_status": "provider_native",
+        "hours": [
+            {
+                "hour": hour,
+                "et0_mm": 0.25,
+                "kc": 1.0,
+                "etc_mm": 0.25,
+                "effective_rain_mm": 0.0,
+                "net_crop_demand_mm": 0.25,
+                "content_digest": D,
+            }
+            for hour in hours
+        ],
+    }
+    monkeypatch.setattr(mod, "get_hourly_etc_product", AsyncMock(return_value=weather))
+    joined, _ = await mod._hourly_forecast(
+        tenant_id="synthetic",
+        field_id="pivot-a",
+        water_state={
+            "forecast": [{"date": "2026-11-28", "kc": 1.0}],
+            "evidence": {"location": {"lat": 15.0, "lon": 44.0}},
+        },
+        capability={
+            "required_energy_load_ids": ["pump"],
+            "hourly_operating_windows": windows,
+        },
+        horizon_hours=2,
+        conn=None,
+    )
+    assert len(joined) == 2
+    assert joined[0]["maximum_available_power_kw"] == 80.0
+    assert joined[0]["permitted_load_ids"] == ["pump"]
+    assert joined[1]["etc_mm"] == 0.25
+    assert joined[1]["permitted_load_ids"] == []
+    if window_kind != "empty":
+        assert joined[1]["maximum_available_power_kw"] == 0.0
+        assert joined[1]["maximum_starting_kva"] == 0.0
