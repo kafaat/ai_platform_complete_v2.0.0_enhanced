@@ -34,7 +34,7 @@
     "test_dependency_files": 2085,
     "test_dependency_edges": 5667,
     "test_dependency_bounded_files": 1199,
-    "test_dependency_unresolved_relations": 543
+    "test_dependency_unresolved_relations": 547
   },
   "capabilities": [
     {
@@ -17614,7 +17614,7 @@
       "tests": [
         {
           "path": "tests_v9/test_equipment_schedule_wiring.py",
-          "score": 11,
+          "score": 12,
           "signals": [
             "content:equipment maintenance",
             "content:Maintenance"
@@ -84704,6 +84704,22 @@
         {
           "line": 17,
           "import": "core.canonical_schemas"
+        },
+        {
+          "line": 80,
+          "import": "api"
+        },
+        {
+          "line": 81,
+          "import": "api.equipment_models"
+        },
+        {
+          "line": 82,
+          "import": "api.routers"
+        },
+        {
+          "line": 83,
+          "import": "core.canonical_schemas"
         }
       ]
     },
@@ -89369,7 +89385,7 @@
         {
           "source": "scripts/irr_f01/build_report.py",
           "kind": "source_read",
-          "line": 56
+          "line": 66
         },
         {
           "source": "scripts/irr_f01/required_cases.py",
@@ -89379,12 +89395,12 @@
         {
           "source": "tests_v9/test_irr_f01_compensation_live_pg.py",
           "kind": "import",
-          "line": 72
+          "line": 82
         },
         {
           "source": "tests_v9/test_irr_f01_compensation_live_pg.py",
           "kind": "source_read",
-          "line": 85
+          "line": 95
         }
       ],
       "unresolved": []
