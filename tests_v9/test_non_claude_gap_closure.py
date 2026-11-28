@@ -185,7 +185,14 @@ usable = {
         'band': {'data_type': 'uint16', 'scale': 0.00341802, 'offset': 149.0},
     },
 }
-for malformed in (None, {}, 'not-a-contract'):
+partial = {k: v for k, v in usable['thermal_contract'].items() if k != 'band'}
+for malformed in (
+    None, {}, 'not-a-contract',
+    partial,                                   # the reader decodes band as a dict
+    {**partial, 'band': 'uint16'},
+    {**usable['thermal_contract'], 'href': ''},  # the reader binds href to the request
+    {k: v for k, v in usable['thermal_contract'].items() if k != 'acquired'},
+):
     bad = {**clear_unusable, 'thermal_contract': malformed}
     chosen = select_backfill_scenes_by_policy(
         [bad, usable], indices=['lst'], max_cloud_pct=50, limit=1

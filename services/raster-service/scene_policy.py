@@ -352,6 +352,26 @@ def _to_selected(scene: dict | Any, policy: SceneSelectionPolicy) -> SelectedSce
     )
 
 
+#: Contract fields the thermal reader (``landsat_st.read``) indexes before any pixel is read.
+_THERMAL_CONTRACT_TEXT_KEYS = ("collection", "scene", "acquired", "key", "href")
+
+
+def thermal_contract_is_processable(contract: Any) -> bool:
+    """True when the reader can bind a request to this contract without a KeyError.
+
+    A non-empty dict is not enough: ``landsat_st.read`` compares ``href``, ``scene`` and
+    ``acquired`` with the request and decodes ``band`` as a dict, so a contract missing any
+    of them would take a backfill slot and then be rejected.
+    """
+    return (
+        isinstance(contract, dict)
+        and all(
+            isinstance(contract.get(k), str) and contract[k] for k in _THERMAL_CONTRACT_TEXT_KEYS
+        )
+        and isinstance(contract.get("band"), dict)
+    )
+
+
 def select_backfill_scenes_by_policy(
     scenes: list[dict | Any],
     *,
@@ -371,14 +391,12 @@ def select_backfill_scenes_by_policy(
     )
     # Discovery may expose Landsat scenes without the catalogue contract required
     # by the thermal reader. They cannot consume a monthly processing slot.
-    candidates = []
-    for scene in scenes:
-        item = scene_to_dict(scene)
-        if item.get("data_type") == "thermal_unique":
-            contract = item.get("thermal_contract")
-            if not isinstance(contract, dict) or not contract:
-                continue
-        candidates.append(scene)
+    candidates = [
+        scene
+        for scene in scenes
+        if scene_to_dict(scene).get("data_type") != "thermal_unique"
+        or thermal_contract_is_processable(scene_to_dict(scene).get("thermal_contract"))
+    ]
     ranked = rank_scenes(candidates, max_cloud_pct=effective_max_cloud)
 
     eligible: list[dict] = []
