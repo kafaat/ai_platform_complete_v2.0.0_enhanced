@@ -707,3 +707,67 @@ def test_tomorrows_well_no_longer_blocks_todays_daily_plan(monkeypatch, canonica
             }
         else:
             assert getattr(out, "season_id", None) == "sea-1", out
+
+
+@pytest.mark.parametrize(
+    "status,blocker,expected_status",
+    [
+        (422, "AQUIFER_ALLOCATION_UNVERIFIED", None),
+        (422, "water_source_binding_unresolved", None),
+        (422, None, 422),
+        (404, "AQUIFER_ALLOCATION_UNVERIFIED", 404),
+        (503, "AQUIFER_ALLOCATION_UNVERIFIED", 503),
+    ],
+)
+def test_missing_weather_context_preserves_aquifer_denial(
+    monkeypatch, status, blocker, expected_status
+):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    import api.routers.irrigation_mpc as route
+
+    conn = object()
+    calls = []
+    error = HTTPException(status_code=status, detail="synthetic context error")
+
+    @asynccontextmanager
+    async def tenant_connection(user):
+        assert user.tenant_id == "tenant-1"
+        yield conn
+
+    async def resolve(connection, **kwargs):
+        assert connection is conn
+        assert kwargs == {
+            "tenant_id": "tenant-1",
+            "field_id": "fld-1",
+            "horizon_days": 2,
+        }
+        raise error
+
+    async def gate(connection, field_id, **kwargs):
+        assert connection is conn
+        assert field_id == "fld-1"
+        assert kwargs["tenant_id"] == "tenant-1"
+        assert kwargs["season_id"] is None
+        assert kwargs["end"] - kwargs["start"] == timedelta(days=2)
+        calls.append(kwargs)
+        return blocker
+
+    monkeypatch.setattr(route, "tenant_connection", tenant_connection)
+    monkeypatch.setattr(route, "resolve_canonical_water_state", resolve)
+    monkeypatch.setattr(route, "aquifer_allocation_blocker", gate)
+    user = SimpleNamespace(tenant_id="tenant-1")
+    if expected_status is None:
+        assert asyncio.run(route._source_canonical_water(user, "fld-1", 2)) == {
+            "status": "blocked",
+            "reason": blocker,
+            "field_id": "fld-1",
+        }
+    else:
+        with pytest.raises(HTTPException) as failure:
+            asyncio.run(route._source_canonical_water(user, "fld-1", 2))
+        assert failure.value is error
+        assert failure.value.status_code == expected_status
+    assert len(calls) == (1 if status == 422 else 0)
