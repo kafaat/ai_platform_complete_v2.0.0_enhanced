@@ -707,3 +707,45 @@ def test_tomorrows_well_no_longer_blocks_todays_daily_plan(monkeypatch, canonica
             }
         else:
             assert getattr(out, "season_id", None) == "sea-1", out
+
+
+@pytest.mark.parametrize("well_blocks", [True, False])
+def test_the_well_gate_still_precedes_an_unresolvable_water_state(monkeypatch, well_blocks):
+    """A field whose canonical state cannot be resolved (no location) is still reported as
+    blocked by its well; only an unblocked field surfaces the resolution error. Integration
+    proof: test_operational_http_well_gate_precedes_daily_submit_and_hourly_persistence."""
+    from types import SimpleNamespace
+
+    import api.routers.irrigation_mpc as route
+    from fastapi import HTTPException
+
+    windows = []
+
+    async def blocker(conn, field_id, *, tenant_id, start, end, season_id=None):
+        windows.append((end - start, season_id))
+        return "AQUIFER_ALLOCATION_UNVERIFIED" if well_blocks else None
+
+    async def unresolvable(*args, **kwargs):
+        raise HTTPException(status_code=422, detail="field has no location")
+
+    @asynccontextmanager
+    async def tenant_connection(actor):
+        yield object()
+
+    monkeypatch.setattr(route, "tenant_connection", tenant_connection)
+    monkeypatch.setattr(route, "resolve_canonical_water_state", unresolvable)
+    monkeypatch.setattr(route, "aquifer_allocation_blocker", blocker)
+    user = SimpleNamespace(tenant_id="tenant-1")
+    if well_blocks:
+        out = asyncio.run(route._source_canonical_water(user, "fld-1", 2))
+        assert out == {
+            "status": "blocked",
+            "reason": "AQUIFER_ALLOCATION_UNVERIFIED",
+            "field_id": "fld-1",
+        }
+    else:
+        with pytest.raises(HTTPException) as raised:
+            asyncio.run(route._source_canonical_water(user, "fld-1", 2))
+        assert raised.value.status_code == 422
+    # Without a resolved state the check keeps the wider window and no season narrowing.
+    assert windows == [(timedelta(days=2), None)]
