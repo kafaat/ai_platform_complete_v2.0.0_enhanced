@@ -1,0 +1,193 @@
+# Shared-aquifer budget on the existing allocation source — design
+
+Gap: `IRRIGATION-AQUIFER-ALLOCATION-UNVERIFIED-01` (issue #1648). Madar #322: the software is
+tested against a **declared synthetic** budget, while real operation stays tied to an
+**approved** budget. A well pumping test is never evidence of a shared-aquifer share.
+
+Measured on the worktree base `58c2cb22`. Paths are relative to the repository root;
+`SP` = `services/sahool-platform`.
+
+## 0. What already exists and what it does not do
+
+| Fact | Evidence |
+|---|---|
+| The volumetric allocation source already exists: `irrigation_water_allocations`, one row per tenant / water source / season / day, with `daily_allocation_m3`, `daily_used_m3`, seasonal columns, `source` and `evidence`. | `migrations/v170_water_source_well_digital_twin.sql:71-89` |
+| It is tenant-isolated with ENABLE + FORCE RLS and a fail-closed `WITH CHECK`. | `migrations/v170_water_source_well_digital_twin.sql:122-136` |
+| The database already refuses `daily_used_m3 > daily_allocation_m3`. | `migrations/v170_water_source_well_digital_twin.sql:78` |
+| ADR-IRR-F01 makes it the only allocation system of record, forbids a second one, and forbids turning it into a per-field flow/priority ledger. A benign `ADD COLUMN` is allowed. | `docs/architecture/ADR-IRR-F01-OWNERSHIP.md:26`, `:46`, `:48-55` |
+| CI enforces the forbidden columns (`allocated_flow_m3h`, `allocated_flow_lps`, `priority`, `allocation_basis`, `allocation_share_pct`, `farm_id`, `field_id`). | `scripts/ci/irrigation_convergence_guard.py:60-69`, `:137-143` |
+| No Python code reads or writes `irrigation_water_allocations` today; the well capability builder takes an allocation dict from its caller. | `SP/api/canonical_well_capability.py:263-274`, `:329-341` (grep over `services/` finds no SQL on the table) |
+| A source's self-reported `aquifer_safe_yield` JSONB is read for provenance only and never grants flow. | `SP/api/canonical_well_capability.py:58-112` |
+| Every field bound to an active well source is blocked with `AQUIFER_ALLOCATION_UNVERIFIED`, on daily and hourly MPC. | `SP/api/irrigation_source_binding.py:71-125`; `SP/api/routers/irrigation_mpc.py:263-283`; `SP/api/irrigation_runtime_orchestrator.py:363-366`, `:456-464` |
+| The reservation path already has an opt-in period-volume seam: an owner-side resolver returns `PeriodVolumeBudget` (quota net of settled use, before outstanding reservations); the adapter counts outstanding reservations under the same lock. | `SP/api/irrigation_capacity_reservation.py:64-85`, `:103-128`; `SP/api/irrigation_reservation_adapter.py:186-188`, `:224-226`, `:266-301` |
+| That seam counts reservations **on one hydraulic node only** (`OVERLAP_WINDOWS_SQL` filters `resource_node_id = $2`) and locks per node. | `SP/api/irrigation_reservation_adapter.py:55-64`, `:251-256`, `:286-288` |
+| The reservation lifecycle is reserved/active/released/expired/cancelled, driven by the v205 transition function. | `migrations/v195_irrigation_capacity_reservation_core.sql:82-83`; `migrations/v205_irrigation_reservation_runtime_hardening.sql:109-131`; `SP/api/irrigation_reservation_lifecycle.py:9-46` |
+| Capacity evaluations are immutable after insert. | `migrations/v205_irrigation_reservation_runtime_hardening.sql:59-69` |
+
+The missing pieces are therefore: an **authority** on the allocation row (who approved it,
+which version, for what validity, revoked or not); a **shared identity** so wells on the same
+aquifer draw on one budget instead of each well's node; and an **accounting rule** that does
+not count consumption twice.
+
+## 1. How an approved budget binds to the existing allocation source
+
+Binding: the approved budget **is** an `irrigation_water_allocations` row. No new ledger.
+The row keeps its existing meaning (one day's volumetric quota for one water source and
+season, plus proven use); v293 adds the authority to it:
+
+| Concern | Column (v293) | Rule |
+|---|---|---|
+| Kind | `budget_kind` | `NULL` = a legacy quota with no aquifer authority (unchanged behaviour: the well stays blocked). `approved` = issued by a water authority. `declared_synthetic` = a test budget declared as such. |
+| Authority | `budget_authority_ref`, `budget_approved_by`, `budget_approved_at` | Required and non-blank when `budget_kind` is set. A synthetic row must use `synthetic:` references; an approved row must not. |
+| Shared resource | `shared_resource_ref` | The authority's aquifer identifier. Required when `budget_kind` is set. |
+| Version | `budget_version` | Required. Any change to the quantity, period, validity, authority, shared resource, source, season or date of a budget row is refused unless the version changes in the same statement (trigger). |
+| Validity period | `budget_valid_from`, `budget_valid_to` | Both required, `to > from`. A window outside them has no budget. |
+| Accounting period | `quota_period` (`tstzrange`) | The explicit instant interval of this row's quota, at most 25 h. `valid_date` is a `DATE` with no time zone (`v170:76`); the explicit range removes that ambiguity and must sit within one day of `valid_date`. |
+| Revocation | `budget_revoked_at`, `budget_revocation_reason` | One-way. A revoked row is never deleted and can only be reinstated with a new version. |
+
+Database invariants added by v293 (all enforced as constraints or a trigger, not in Python):
+
+- one budget row per aquifer per instant: `EXCLUDE (tenant_id =, shared_resource_ref =,
+  quota_period &&)` over every budget row, **revoked included**, so proven use for an aquifer
+  and period lives in exactly one row and a revocation cannot be dodged by issuing a fresh row
+  with zero use;
+- one budget row per water source per instant: `EXCLUDE (tenant_id =, water_source_id =,
+  quota_period &&)`, so a field's well source resolves to one budget, never two;
+- a budget row is not deleted (revoke instead), cannot be demoted to a legacy row, and its
+  `daily_used_m3` never decreases;
+- `seasonal_allocation_m3` is `NULL` on budget rows. In v170 each daily row carries its own
+  seasonal pair (`v170:79-80`), which cannot express one season-wide ceiling consistently
+  across rows; a seasonal aquifer budget is the set of its approved period rows.
+
+## 2. One shared-resource identity at lock time and at evaluation time
+
+The shared identity is the authority's aquifer reference, `shared_resource_ref`, resolved
+the same way on both paths:
+
+```
+field --(field_irrigation_source_assignments, active, source_type='well', overlapping the window)-->
+water_source_id --(budget row of that source whose quota_period contains the window)-->
+shared_resource_ref
+```
+
+This is the same assignment predicate that `aquifer_allocation_blocker` uses
+(`SP/api/irrigation_source_binding.py:84-94`: `status='active'`, `source_type='well'`,
+`valid_from < end`, `valid_to IS NULL OR valid_to > start`), so the gate and the budget agree
+on which wells a field draws on. Wells hang off a water source
+(`migrations/v168_irrigation_engineering_foundation.sql:44-65`, `irrigation_wells.water_source_id`),
+so every well of one source resolves the same row; two sources that claim the same aquifer
+cannot both hold a budget for the same period (exclusion constraint in §1). A field bound to
+two well sources is refused as ambiguous rather than summed.
+
+- **Evaluation time (MPC read):** `aquifer_budget.remaining_aquifer_allocation` resolves the
+  row and counts reservations bound to `shared_resource_ref` (§3).
+- **Lock time (reservation):** the resolver handed to the existing
+  `reserve_and_request_dispatch_db(resolve_period_volume_budget=...)` takes
+  `pg_advisory_xact_lock` on `(tenant, 'aquifer_shared_resource', shared_resource_ref)` with the
+  existing key scheme (`SP/api/irrigation_capacity_reservation.py:131-145`), then re-reads the
+  row `FOR SHARE` after the lock. The adapter has already locked the hydraulic nodes in their
+  canonical order (`SP/api/irrigation_reservation_adapter.py:251-256`); the aquifer lock is
+  always taken after them, so every reserver takes locks in the same order.
+- **Persisted binding:** the adapter already records
+  `derating_factors.period_volume_budgets[<node>]` on the immutable evaluation
+  (`SP/api/irrigation_reservation_adapter.py:280-285`, `:337`). v293 adds
+  `shared_resource_id` to that entry. The aquifer-wide read joins reservations to their
+  evaluation and keeps the ones whose entry for their own node names the aquifer, so each
+  reservation is counted once, at the node that carried the budget.
+
+A request that budgets two of its resources against the same shared resource is refused
+before any write (`SHARED_RESOURCE_BUDGET_DUPLICATED`): the second evaluation could not see the
+first's not-yet-inserted reservation, and both persisted rows would later be counted.
+
+## 3. Available share without double counting
+
+```
+remaining_m3 = share_m3 − used_m3 − unsettled_reserved_m3
+share_m3              = budget row daily_allocation_m3
+used_m3               = budget row daily_used_m3            (proven, settled consumption)
+unsettled_reserved_m3 = Σ reserved_flow_m3h × hours, clipped to quota_period,
+                        over reservations in state reserved/active bound to shared_resource_ref
+```
+
+Consumption moves from the third term to the second in one transaction, through
+`aquifer_budget.settle_aquifer_reservation`: under the aquifer lock it locks the budget row
+`FOR UPDATE`, adds the proven volume to `daily_used_m3`, and moves the reservation
+`active → released` through the existing transition function
+(`migrations/v205_irrigation_reservation_runtime_hardening.sql:109-131`). Either both happen
+or neither. A second settlement of the same reservation fails because the reservation is no
+longer `active`. A reservation that expired or was cancelled leaves the third term without
+adding to the second. An `active` reservation whose window has passed stays counted until it
+is settled, which errs toward refusing.
+
+The reservation path follows the `PeriodVolumeBudget` contract as written
+(`SP/api/irrigation_capacity_reservation.py:64-70`): the resolver returns
+`share_m3 − used_m3`, and the adapter adds the aquifer-wide outstanding reservations it reads
+under the lock. The same SQL constant serves both paths, so the MPC read and the reservation
+check count the same set.
+
+v170 refuses proven use above the quota (`v170:78`). Settlement does not cap or hide it: the
+transaction fails, the reservation stays `active` and stays counted. Recording overuse is an
+owner decision (open issue O3).
+
+## 4. Daily and hourly MPC read the same version; re-verification at reservation
+
+- Both MPC paths call `remaining_aquifer_allocation(conn, tenant_id, field_id, start, end)`.
+  The exclusion constraints leave at most one budget row per source per instant, so for one
+  accounting period both read the same row and version. The view carries `budget_digest`
+  (budget identity only: row, version, authority, shared resource, kind, share, period,
+  validity) and `digest` (the whole view including the moving numbers).
+- A window that crosses a `quota_period` boundary returns `None`: no single version covers
+  it. A daily plan spanning several periods asks per period. An hourly plan normally sits
+  inside one period.
+- At reservation the resolver takes `expected_budget_digest`. If the row was re-versioned,
+  revoked or replaced after the plan, it refuses with `AQUIFER_BUDGET_VERSION_CHANGED`, or
+  with `PERIOD_VOLUME_BUDGET_REQUIRED` when no active budget covers the window. Volume is
+  re-checked under the lock regardless.
+- A `declared_synthetic` budget is visible to the read (with `operational_authority=False`)
+  but the reservation resolver refuses it with `AQUIFER_BUDGET_SYNTHETIC_NOT_OPERATIONAL` unless
+  the caller passes `allow_synthetic=True`. Only certification tests pass it. Real dispatch
+  needs an `approved` row.
+- `aquifer_allocation_blocker` and the MPC routes are not changed here; wiring them to the view
+  is the next track. Until then every well field stays blocked.
+
+## 5. Minimal schema change — options compared
+
+| | A. Columns + constraints on `irrigation_water_allocations` (chosen) | B. Small authority/version table referenced by allocation rows | C. JSONB `evidence` keys only |
+|---|---|---|---|
+| New tables | none | one (`…_allocation_authorities`) | none |
+| ADR-IRR-F01 | benign `ADD COLUMN`s; none in the forbidden list; still one allocation SoR | arguably a second allocation-authority store; needs a new `db_ownership.yml` entry, RLS, grants and convergence-mapping review | no schema change |
+| Revocation | one `UPDATE … WHERE shared_resource_ref = $1 AND budget_version = $2`, atomic per statement | one row update | one `jsonb_set` per row, with no constraint behind it |
+| Version history | current version per period in place; earlier versions are not kept as rows (the trigger forces a new version on every material change) | each version kept as a row | none |
+| DB-enforced invariants | CHECKs, two EXCLUDEs, mutation trigger | same, split over two tables plus a composite FK | none: the self-report problem the gap describes (`SP/api/canonical_well_capability.py:58-69`) |
+| Grants / RLS | unchanged: new columns inherit the table's grants and the existing `tenant_isolation` policy | new table needs its own FORCE RLS, policy and app grants in every environment | unchanged |
+| Compatibility | existing rows get `budget_kind = NULL` and behave exactly as before; no reader exists today | same | same |
+| Rollback | `.down.sql` drops the trigger, constraints and columns; it refuses while any budget row exists, so authority evidence is never discarded silently | drop FK column and table | n/a |
+
+A is chosen because it adds no store, keeps the existing grants and RLS policy, and every
+rule is enforced by the database. B's advantage (version rows) is a follow-up if the owner
+wants per-version history. C is rejected because JSONB cannot carry constraints.
+
+Effect on grants/RLS: none beyond the existing table. `tenant_isolation`
+(`v170:132-134`) already scopes every new column. The restricted app role keeps
+`SELECT/INSERT/UPDATE` on the table, so **who may write an approved row is not enforced by
+the database** (open issue O1).
+
+## 6. Decisions only the owner can make (also in the track report)
+
+- **O1 — approver write authority.** In every environment the app role has DML on the table
+  (`.github/workflows/ci.yml:1474`). The constraints guarantee an approved row names an
+  authority, a version and a validity, but not that the writer was entitled to approve. Options:
+  a dedicated NOLOGIN approver role with column-level `UPDATE`/`INSERT` on the `budget_*`
+  columns revoked from the app role, or a signed authority document verified on insert. Both
+  touch every environment's role setup.
+- **O2 — which authorities count, and how their references are verified** (registry, document
+  hash, signature). Today `budget_authority_ref` is an opaque, required string.
+- **O3 — proven use above the share.** v170 refuses it. Recording overuse needs either relaxing
+  that CHECK on budget rows or a separate overuse record.
+- **O4 — outstanding reservations at revocation.** Revocation stops new reservations and makes
+  the MPC read return `None`. It does not cancel reservations already made. Cancelling them
+  automatically, or letting them run, is a policy choice.
+- **O5 — aquifers shared across tenants or projects.** RLS is per tenant
+  (`v170:132-134`) and reservations reference nodes of one project
+  (`migrations/v205_irrigation_reservation_runtime_hardening.sql:12-25`). A cross-tenant basin
+  needs an authority above tenants; this design covers wells within one tenant.
