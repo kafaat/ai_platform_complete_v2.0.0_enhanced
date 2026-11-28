@@ -31,7 +31,7 @@ import json
 import logging
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from api.canonical_water_state import CanonicalWaterState, resolve_canonical_water_state
@@ -249,12 +249,21 @@ async def _source_canonical_water(
     """
     async with tenant_connection(user) as conn:
         now = datetime.now(UTC)
-        canonical = await resolve_canonical_water_state(
-            conn,
-            tenant_id=user.tenant_id,
-            field_id=field_id,
-            horizon_days=horizon_days,
-        )
+        resolution_error = None
+        try:
+            canonical = await resolve_canonical_water_state(
+                conn,
+                tenant_id=user.tenant_id,
+                field_id=field_id,
+                horizon_days=horizon_days,
+            )
+        except HTTPException as exc:
+            if exc.status_code != 422:
+                raise
+            # Missing weather context must not hide a governed aquifer denial.
+            # Without a forecast bound, use the conservative full horizon.
+            resolution_error = exc
+            canonical = None
         state = canonical if isinstance(canonical, CanonicalWaterState) else None
         blocker = await aquifer_allocation_blocker(
             conn,
@@ -266,6 +275,8 @@ async def _source_canonical_water(
         )
         if blocker:
             return {"status": "blocked", "reason": blocker, "field_id": field_id}
+        if resolution_error is not None:
+            raise resolution_error
         return canonical
 
 
