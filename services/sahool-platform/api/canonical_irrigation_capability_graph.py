@@ -94,6 +94,7 @@ class CanonicalIrrigationCapabilityGraph:
     runoff_safety_factor: float
     specific_energy_kwh_m3: float | None
     minimum_rest_hours: float
+    required_energy_load_ids: list[str]
     hourly_operating_windows: list[dict[str, Any]]
     controller_capabilities: dict[str, bool]
     link_states: list[dict[str, Any]]
@@ -155,6 +156,7 @@ def _hourly_windows(
             {
                 "hour": str(envelope.get("hour") or ""),
                 "operational": bool(power_ok and loads_ok),
+                "permitted_load_ids": sorted(permitted),
                 "maximum_available_power_kw": round(max_power, 6),
                 "maximum_starting_kva": round(
                     _number(envelope.get("maximum_starting_kva")) or 0.0, 6
@@ -335,6 +337,7 @@ def build_canonical_irrigation_capability_graph(
             else round(float(hydraulic["specific_energy_kwh_m3"]), 8)
         ),
         "minimum_rest_hours": round(_number(well.get("minimum_rest_hours")) or 0.0, 6),
+        "required_energy_load_ids": sorted(required_loads),
         "hourly_operating_windows": hourly_windows,
         "controller_capabilities": {
             key: bool(value)
@@ -376,6 +379,7 @@ def irrigation_capability_graph_to_mpc_constraints(
         "minimum_rest_hours": data["minimum_rest_hours"],
         "terminal_pressure_bar": data["terminal_pressure_bar"],
         "specific_energy_kwh_m3": data["specific_energy_kwh_m3"],
+        "required_energy_load_ids": list(data.get("required_energy_load_ids") or []),
         "hourly_operating_windows": [
             item for item in data["hourly_operating_windows"] if item.get("operational")
         ],
