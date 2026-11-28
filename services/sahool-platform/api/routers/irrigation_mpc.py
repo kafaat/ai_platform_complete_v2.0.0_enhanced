@@ -249,33 +249,48 @@ async def _source_canonical_water(
     """
     async with tenant_connection(user) as conn:
         now = datetime.now(UTC)
-        blocker = await aquifer_allocation_blocker(
-            conn,
-            field_id,
-            tenant_id=user.tenant_id,
-            start=now,
-            end=now + timedelta(days=horizon_days),
-        )
-        if blocker:
-            return {"status": "blocked", "reason": blocker, "field_id": field_id}
         canonical = await resolve_canonical_water_state(
             conn,
             tenant_id=user.tenant_id,
             field_id=field_id,
             horizon_days=horizon_days,
         )
-        if isinstance(canonical, CanonicalWaterState):
-            blocker = await aquifer_allocation_blocker(
-                conn,
-                field_id,
-                tenant_id=user.tenant_id,
-                start=now,
-                end=now + timedelta(days=horizon_days),
-                season_id=canonical.season_id,
-            )
-            if blocker:
-                return {"status": "blocked", "reason": blocker, "field_id": field_id}
+        state = canonical if isinstance(canonical, CanonicalWaterState) else None
+        blocker = await aquifer_allocation_blocker(
+            conn,
+            field_id,
+            tenant_id=user.tenant_id,
+            start=now,
+            end=daily_well_window_end(state, now, horizon_days),
+            season_id=state.season_id if state else None,
+        )
+        if blocker:
+            return {"status": "blocked", "reason": blocker, "field_id": field_id}
         return canonical
+
+
+def daily_well_window_end(
+    state: CanonicalWaterState | None, now: datetime, horizon_days: int
+) -> datetime:
+    """The end of the period a daily plan covers, for the shared-aquifer check.
+
+    The plan covers the forecast's local calendar days, which end at local midnight after the
+    last day — not ``now + horizon_days``, which reaches into the next morning and let a well
+    assigned tomorrow block today's plan. Without a resolved state, or with a bound that is not
+    later than ``now``, the wider ``now + horizon_days`` stays: a gap in evidence never narrows
+    the check.
+    """
+    fallback = now + timedelta(days=horizon_days)
+    raw = state.forecast_window_end_utc if state else None
+    if not raw:
+        return fallback
+    try:
+        end = datetime.fromisoformat(raw)
+    except (TypeError, ValueError):
+        return fallback
+    if end.tzinfo is None or end <= now:
+        return fallback
+    return min(end, fallback)
 
 
 class SimulateRequest(MpcPlanRequest):

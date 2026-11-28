@@ -10,7 +10,7 @@ import hashlib
 import json
 import math
 from dataclasses import asdict, dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -73,6 +73,9 @@ class CanonicalWaterState:
     weather_snapshot_digest: str
     soil_profile_digest: str
     season_state_digest: str
+    # End of the forecast's last local calendar day, in UTC. It is outside the state digest:
+    # it bounds which resource windows a daily decision may consult, it is not a water fact.
+    forecast_window_end_utc: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -341,4 +344,11 @@ async def resolve_canonical_water_state(
         "season_state_digest": season_digest,
     }
     water_digest = _digest(base)
-    return CanonicalWaterState(**base, water_state_digest=water_digest)
+    window_end = datetime.combine(
+        first_date + timedelta(days=horizon_days), time.min, tzinfo=weather_tz
+    ).astimezone(UTC)
+    return CanonicalWaterState(
+        **base,
+        water_state_digest=water_digest,
+        forecast_window_end_utc=window_end.isoformat(),
+    )

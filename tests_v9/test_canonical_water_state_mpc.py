@@ -293,6 +293,13 @@ def test_forecast_uses_provider_calendar_at_utc_date_boundary(monkeypatch, canon
     )
     assert out.operational_eligible is True
     assert out.forecast[0]["date"] == (today + timedelta(days=1)).isoformat()
+    # One Aden day ends at Aden midnight (UTC+3), i.e. 21:00 UTC on the same date.
+    assert (
+        out.forecast_window_end_utc
+        == datetime.combine(today + timedelta(days=1), datetime.min.time(), UTC)
+        .replace(hour=21)
+        .isoformat()
+    )
 
 
 @pytest.mark.parametrize(
@@ -395,7 +402,11 @@ def test_operational_route_carries_source_digests(monkeypatch, canonical_patches
                 assert "s.source_type = 'well'" in sql
                 field_id, start, end, tenant_id = args
                 assert (field_id, tenant_id) == ("fld-1", "tenant-1")
-                assert end - start == timedelta(days=1)
+                # The plan covers today's local (here UTC) calendar day, so the well window
+                # ends at the next local midnight, never a full 24 h past "now".
+                today = datetime.now(UTC).date()
+                assert end == datetime.combine(today + timedelta(days=1), datetime.min.time(), UTC)
+                assert start < end <= start + timedelta(days=1)
                 aquifer_checks.append(field_id)
                 return False  # This field has no overlapping well binding.
             if "FROM canonical_irrigation_capability_graphs" in sql:
@@ -431,7 +442,8 @@ def test_operational_route_carries_source_digests(monkeypatch, canonical_patches
     async def observe_resolution(connection, *, tenant_id, field_id, horizon_days):
         assert connection is conn
         assert (tenant_id, field_id, horizon_days) == ("tenant-1", "fld-1", 1)
-        assert aquifer_checks == ["fld-1"]
+        # The window comes from the resolved forecast, so resolution precedes the check.
+        assert aquifer_checks == []
         assert season_graph_checks == []
         snapshot = await resolve_canonical_water_state(
             connection, tenant_id=tenant_id, field_id=field_id, horizon_days=horizon_days
@@ -444,7 +456,7 @@ def test_operational_route_carries_source_digests(monkeypatch, canonical_patches
     request = route.RecommendationRequest(horizon_days=1)
     out = asyncio.run(route.irrigation_mpc_recommendation("fld-1", request, user=user))
 
-    assert aquifer_checks == ["fld-1", "fld-1"]
+    assert aquifer_checks == ["fld-1"]
     assert season_graph_checks == [("tenant-1", "fld-1", "sea-1")]
     (snapshot,) = snapshots
     assert out["mode"] == "operational"
@@ -620,3 +632,78 @@ def test_an_engine_that_does_not_declare_its_method_is_not_reference(canonical_p
     out = _resolve(horizon=1)
     assert out.forecast[0]["et0_method"] is None
     assert out.quality_status == "degraded"
+
+
+def _window_state(end):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(forecast_window_end_utc=end)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [None, "", "not-a-time", "2026-11-29T00:00:00", "2026-11-28T11:00:00+00:00"],
+)
+def test_daily_well_window_never_narrows_without_a_later_bound(raw):
+    from api.routers.irrigation_mpc import daily_well_window_end
+
+    now = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
+    state = None if raw is None else _window_state(raw)
+    # Missing, unparsable, naive or past bounds keep the wider now + horizon window.
+    assert daily_well_window_end(state, now, 2) == now + timedelta(days=2)
+
+
+def test_daily_well_window_ends_at_the_forecast_local_midnight():
+    from api.routers.irrigation_mpc import daily_well_window_end
+
+    now = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
+    end = daily_well_window_end(_window_state("2026-11-28T21:00:00+00:00"), now, 1)
+    assert end == datetime(2026, 11, 28, 21, 0, tzinfo=UTC)
+    # A bound beyond now + horizon is capped: the window can only shrink, never widen.
+    capped = daily_well_window_end(_window_state("2026-12-09T00:00:00+00:00"), now, 1)
+    assert capped == now + timedelta(days=1)
+
+
+def test_tomorrows_well_no_longer_blocks_todays_daily_plan(monkeypatch, canonical_patches):
+    """IRR-DAILY-MPC-WELL-WINDOW-OVERREACH-01: an assignment that starts after the forecast's
+    last local day is outside a one-day plan; one that overlaps today still blocks."""
+    from types import SimpleNamespace
+
+    import api.routers.irrigation_mpc as route
+
+    today = datetime.now(UTC).date()
+    local_midnight = datetime.combine(today + timedelta(days=1), datetime.min.time(), UTC)
+
+    def connection(well_from):
+        class Conn(FakeConn):
+            async def fetchval(self, sql, *args):
+                if "FROM field_irrigation_source_assignments" in sql:
+                    _field, start, end, _tenant = args
+                    return well_from < end  # SQL: valid_from < $3 AND open-ended
+                if "FROM canonical_irrigation_capability_graphs" in sql:
+                    return False
+                return await super().fetchval(sql, *args)
+
+        return Conn()
+
+    user = SimpleNamespace(tenant_id="tenant-1")
+    for well_from, blocked in (
+        (local_midnight + timedelta(hours=6), False),  # tomorrow morning
+        (local_midnight - timedelta(seconds=1), True),  # still today
+    ):
+        conn = connection(well_from)
+
+        @asynccontextmanager
+        async def tenant_connection(actor, _conn=conn):
+            yield _conn
+
+        monkeypatch.setattr(route, "tenant_connection", tenant_connection)
+        out = asyncio.run(route._source_canonical_water(user, "fld-1", 1))
+        if blocked:
+            assert out == {
+                "status": "blocked",
+                "reason": "AQUIFER_ALLOCATION_UNVERIFIED",
+                "field_id": "fld-1",
+            }
+        else:
+            assert getattr(out, "season_id", None) == "sea-1", out
