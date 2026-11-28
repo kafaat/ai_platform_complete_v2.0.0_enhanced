@@ -65,6 +65,24 @@ WHERE tenant_id = $1
   AND active_interval && tstzrange($3, $4, '[)')
 """
 
+# Outstanding reservations charged to one SHARED period budget (for example an aquifer drawn
+# by several wells, each on its own node). A reservation belongs to the shared resource when
+# its own evaluation recorded that resource for the reservation's node, so each reservation is
+# counted once, at the node that carried the budget. Evaluations are immutable (v205).
+SHARED_RESOURCE_WINDOWS_SQL = """
+SELECT lower(r.active_interval) AS starts_at,
+       upper(r.active_interval) AS ends_at,
+       r.reserved_flow_m3h
+FROM irrigation_resource_reservations r
+JOIN hydraulic_capacity_evaluations e
+  ON e.evaluation_id = r.evaluation_id AND e.tenant_id = r.tenant_id
+WHERE r.tenant_id = $1
+  AND r.state IN ('reserved', 'active')
+  AND r.active_interval && tstzrange($3, $4, '[)')
+  AND e.derating_factors -> 'period_volume_budgets'
+        -> (r.resource_node_id::text) ->> 'shared_resource_id' = $2::text
+"""
+
 INSERT_EVALUATION_SQL = """
 INSERT INTO hydraulic_capacity_evaluations (
     tenant_id, project_id, canonical_hydraulic_capability_id,
@@ -126,6 +144,12 @@ LIVE_STATES = frozenset({"reserved", "active"})
 
 COMPENSATED = "COMPENSATED"
 PARTIALLY_TERMINAL_RECOVERED = "PARTIALLY_TERMINAL_RECOVERED"
+
+
+def _window(row: Any) -> ReservationWindow:
+    return ReservationWindow(
+        row["starts_at"], row["ends_at"], Decimal(str(row["reserved_flow_m3h"]))
+    )
 
 
 class CapacityNotAdmissible(Exception):
@@ -253,6 +277,11 @@ async def reserve_and_request_dispatch_db(
     mark a resource as requiring a budget and supply the current approved quota net of
     settled use. Resolution and settlement must share the same lock and transaction
     contract. No existing groundwater eligibility gate is changed by this seam.
+
+    A budget whose ``shared_resource_id`` is set (an aquifer drawn by several wells, each on
+    its own node) is charged with every outstanding reservation recorded against that shared
+    resource (``SHARED_RESOURCE_WINDOWS_SQL``), while peak flow stays per node. At most one
+    resource of a request may carry a given shared budget (``SHARED_RESOURCE_BUDGET_DUPLICATED``).
     """
 
     if not resources:
@@ -309,8 +338,10 @@ async def reserve_and_request_dispatch_db(
 
     # After locks are held, evaluate every resource against a FRESH overlap read.
     period_evidence: dict[str, dict[str, str]] = {}
+    shared_budgets: set[str] = set()
     for req in resources:
         budget = None
+        period_existing = None
         read_start, read_end = requested_start, requested_end
         if req.requires_period_volume_budget:
             if resolve_period_volume_budget is None:
@@ -318,22 +349,36 @@ async def reserve_and_request_dispatch_db(
             budget = await resolve_period_volume_budget(conn, req)
             if budget is None:
                 raise ValueError("PERIOD_VOLUME_BUDGET_REQUIRED")
-            # Include sequential reservations anywhere in the quota period, not
-            # just reservations concurrent with this request.
-            read_start, read_end = budget.starts_at, budget.ends_at
-            period_evidence[str(req.resource_node_id)] = {
+            evidence = {
                 "starts_at": budget.starts_at.isoformat(),
                 "ends_at": budget.ends_at.isoformat(),
                 "available_m3": str(budget.available_m3),
                 "evidence_ref": budget.evidence_ref,
             }
+            if budget.shared_resource_id is None:
+                # Include sequential reservations anywhere in the quota period, not
+                # just reservations concurrent with this request.
+                read_start, read_end = budget.starts_at, budget.ends_at
+            else:
+                # Two budgeted nodes of one request would each miss the other's
+                # not-yet-inserted reservation, then both rows would be counted later.
+                if budget.shared_resource_id in shared_budgets:
+                    raise ValueError("SHARED_RESOURCE_BUDGET_DUPLICATED")
+                shared_budgets.add(budget.shared_resource_id)
+                evidence["shared_resource_id"] = budget.shared_resource_id
+                shared_rows = await conn.fetch(
+                    SHARED_RESOURCE_WINDOWS_SQL,
+                    tenant,
+                    budget.shared_resource_id,
+                    budget.starts_at,
+                    budget.ends_at,
+                )
+                period_existing = [_window(r) for r in shared_rows]
+            period_evidence[str(req.resource_node_id)] = evidence
         rows = await conn.fetch(
             OVERLAP_WINDOWS_SQL, tenant, req.resource_node_id, read_start, read_end
         )
-        existing = [
-            ReservationWindow(r["starts_at"], r["ends_at"], Decimal(str(r["reserved_flow_m3h"])))
-            for r in rows
-        ]
+        existing = [_window(r) for r in rows]
         admission = evaluate_admission(
             policy=req.policy,
             existing=existing,
@@ -342,6 +387,7 @@ async def reserve_and_request_dispatch_db(
             requested_flow_m3h=req.reserved_flow_m3h,
             derated_capacity_m3h=req.derated_capacity_m3h,
             period_volume_budget=budget,
+            period_existing=period_existing,
         )
         if not admission.eligible:
             raise CapacityNotAdmissible(str(req.resource_node_id), admission)

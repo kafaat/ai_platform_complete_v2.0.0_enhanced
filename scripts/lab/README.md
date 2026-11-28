@@ -106,6 +106,7 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 47. Equipment maintenance schedule (real-PG, restricted role)
 48. Inspection opens one maintenance work order (v294, restricted role)
 49. Feasibility from a stored hourly schedule (real-PG, restricted role)
+50. Aquifer budget allocation (restricted role)
 
 The raster step loads `scripts.raster_pg.required_cases`, which requires all seven
 live cases without skips, failures or duplicates. It validates the JUnit path

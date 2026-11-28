@@ -67,12 +67,18 @@ class PeriodVolumeBudget:
 
     This is not an authorization or a new allocation store. The caller must resolve the
     current approved version under the same resource lock as reservation and settlement.
+
+    ``shared_resource_id`` names a budget shared by several hydraulic nodes (for example
+    every well on one aquifer). When set, outstanding reservations are counted across all
+    nodes whose evaluation recorded the same shared resource, not on this node alone; the
+    resolver must hold that shared resource's lock before returning.
     """
 
     starts_at: datetime
     ends_at: datetime
     available_m3: Decimal
     evidence_ref: str
+    shared_resource_id: str | None = None
 
     def __post_init__(self) -> None:
         start, end = _utc(self.starts_at), _utc(self.ends_at)
@@ -82,6 +88,10 @@ class PeriodVolumeBudget:
             raise ValueError("PERIOD_VOLUME_BUDGET_INVALID")
         if not isinstance(self.evidence_ref, str) or not self.evidence_ref.strip():
             raise ValueError("PERIOD_VOLUME_EVIDENCE_REQUIRED")
+        if self.shared_resource_id is not None and (
+            not isinstance(self.shared_resource_id, str) or not self.shared_resource_id.strip()
+        ):
+            raise ValueError("PERIOD_VOLUME_SHARED_RESOURCE_INVALID")
 
 
 def _utc(value: datetime) -> datetime:
@@ -216,8 +226,14 @@ def evaluate_admission(
     requested_flow_m3h: Decimal,
     derated_capacity_m3h: Decimal | None,
     period_volume_budget: PeriodVolumeBudget | None = None,
+    period_existing: Sequence[ReservationWindow] | None = None,
 ) -> CapacityAdmission:
-    """Evaluate one locked resource for exclusive or shared-capacity admission."""
+    """Evaluate one locked resource for exclusive or shared-capacity admission.
+
+    ``period_existing`` is the outstanding set the period volume is charged against when it
+    differs from this node's own windows (a budget shared across nodes). Peak flow is always
+    evaluated against ``existing``, this node's windows.
+    """
 
     if requested_flow_m3h <= 0:
         raise ValueError("REQUESTED_FLOW_MUST_BE_POSITIVE")
@@ -225,7 +241,11 @@ def evaluate_admission(
     peak_existing = peak_reserved_flow(existing, requested_start, requested_end)
     if period_volume_budget is not None:
         blocker = _period_volume_blocker(
-            period_volume_budget, existing, requested_start, requested_end, requested_flow_m3h
+            period_volume_budget,
+            existing if period_existing is None else period_existing,
+            requested_start,
+            requested_end,
+            requested_flow_m3h,
         )
         if blocker is not None:
             return CapacityAdmission(
