@@ -32,9 +32,9 @@
       "raw": 3557
     },
     "test_dependency_files": 2085,
-    "test_dependency_edges": 5666,
+    "test_dependency_edges": 5667,
     "test_dependency_bounded_files": 1199,
-    "test_dependency_unresolved_relations": 540
+    "test_dependency_unresolved_relations": 543
   },
   "capabilities": [
     {
@@ -13750,15 +13750,15 @@
       ],
       "routes": [
         {
-          "value": "/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:578",
+          "value": "/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:593",
           "score": 9
         },
         {
-          "value": "/api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:354",
+          "value": "/api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:369",
           "score": 9
         },
         {
-          "value": "/api/v1/irrigation/executions/reconcile @ services/sahool-platform/api/routers/irrigation_mpc.py:619",
+          "value": "/api/v1/irrigation/executions/reconcile @ services/sahool-platform/api/routers/irrigation_mpc.py:634",
           "score": 9
         },
         {
@@ -13770,7 +13770,7 @@
           "score": 9
         },
         {
-          "value": "/api/v1/irrigation/mpc/simulate @ services/sahool-platform/api/routers/irrigation_mpc.py:321",
+          "value": "/api/v1/irrigation/mpc/simulate @ services/sahool-platform/api/routers/irrigation_mpc.py:336",
           "score": 9
         }
       ],
@@ -59602,6 +59602,11 @@
           "line": 7
         },
         {
+          "source": "services/raster-service/landsat_st.py",
+          "kind": "import",
+          "line": 357
+        },
+        {
           "source": "services/raster-service/raster_api_models.py",
           "kind": "import",
           "line": 10
@@ -81122,17 +81127,17 @@
         {
           "source": "services/weather-service/canonical_weather_state.py",
           "kind": "import",
-          "line": 546
+          "line": 558
         },
         {
           "source": "services/weather-service/et0.py",
           "kind": "import",
-          "line": 547
+          "line": 559
         },
         {
           "source": "services/weather-service/open_meteo.py",
           "kind": "import",
-          "line": 548
+          "line": 560
         }
       ],
       "unresolved": [
@@ -81177,52 +81182,64 @@
           "import": "api.canonical_water_state"
         },
         {
-          "line": 310,
+          "line": 317,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 325,
+          "line": 332,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 340,
+          "line": 347,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 355,
+          "line": 362,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 367,
+          "line": 374,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 368,
+          "line": 375,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 386,
+          "line": 393,
           "import": "api.routers.irrigation_mpc"
         },
         {
-          "line": 387,
+          "line": 394,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 462,
+          "line": 474,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 463,
+          "line": 475,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 543,
+          "line": 555,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 579,
+          "line": 591,
           "import": "api.canonical_water_state"
+        },
+        {
+          "line": 648,
+          "import": "api.routers.irrigation_mpc"
+        },
+        {
+          "line": 657,
+          "import": "api.routers.irrigation_mpc"
+        },
+        {
+          "line": 672,
+          "import": "api.routers.irrigation_mpc"
         }
       ]
     },
@@ -89352,7 +89369,7 @@
         {
           "source": "scripts/irr_f01/build_report.py",
           "kind": "source_read",
-          "line": 55
+          "line": 56
         },
         {
           "source": "scripts/irr_f01/required_cases.py",
@@ -89362,12 +89379,12 @@
         {
           "source": "tests_v9/test_irr_f01_compensation_live_pg.py",
           "kind": "import",
-          "line": 71
+          "line": 72
         },
         {
           "source": "tests_v9/test_irr_f01_compensation_live_pg.py",
           "kind": "source_read",
-          "line": 84
+          "line": 85
         }
       ],
       "unresolved": []
