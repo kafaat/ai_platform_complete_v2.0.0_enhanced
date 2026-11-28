@@ -72,3 +72,77 @@ async def test_equipment_schedule_wiring(monkeypatch):
     assert summary["assets"] == [dict(legacy[0], next_service_date="2001-01-01"), legacy[1]]
     assert summary["intelligence"]["due_asset_ids"] == ["pump-a"]
     assert summary["intelligence"]["not_evaluated_asset_ids"] == ["pump-b"]
+
+
+async def test_cancelled_breakdown_preserves_asset_state(monkeypatch):
+    """A cancelled record remains auditable without declaring a working pump broken."""
+    import asyncpg
+    from api import main
+    from api.equipment_models import MaintenanceRequest
+    from api.routers import equipment
+    from core.canonical_schemas import UserRole, UserSchema
+
+    tenant = uuid4()
+    user = UserSchema(
+        user_id=str(uuid4()), tenant_id=str(tenant), role=UserRole.MANAGER, name_ar="مراجع"
+    )
+    events = []
+
+    async def record_event(conn, actor, name, aggregate_type, aggregate_id, payload):
+        events.append((name, aggregate_id, payload))
+
+    # Only event delivery is intercepted; the production handler and its SQL run
+    # against PostgreSQL. The temporary tables isolate the synthetic equipment.
+    monkeypatch.setattr(equipment, "_emit_domain_event", record_event)
+    async with asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], min_size=1, max_size=1) as pool:
+        monkeypatch.setattr(main, "_DB_POOL", pool)
+        async with pool.acquire() as conn:
+            if os.getenv("EQUIPMENT_SCHEDULE_CERTIFICATION_REQUIRED") == "1":
+                assert (
+                    await conn.fetchval(
+                        "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user"
+                    )
+                    is False
+                )
+            await conn.execute("""
+                CREATE TEMP TABLE equipment (LIKE public.equipment INCLUDING DEFAULTS);
+                CREATE TEMP TABLE equipment_maintenance
+                    (LIKE public.equipment_maintenance INCLUDING DEFAULTS);
+            """)
+            await conn.execute(
+                """
+                INSERT INTO equipment (equipment_id, tenant_id, name, type, status)
+                VALUES ('pump-a', $1, 'Pump A', 'pump', 'operational'),
+                       ('pump-b', $1, 'Pump B', 'pump', 'broken')
+                """,
+                tenant,
+            )
+
+        for asset_id, status, expected in (
+            ("pump-a", "cancelled", "operational"),
+            ("pump-a", "done", "operational"),
+            ("pump-b", "cancelled", "broken"),
+            ("pump-a", "planned", "broken"),
+        ):
+            result = await equipment.log_maintenance(
+                asset_id, MaintenanceRequest(kind="breakdown", status=status), idem=None, user=user
+            )
+            async with pool.acquire() as conn:
+                assert (
+                    await conn.fetchval(
+                        "SELECT status FROM equipment WHERE equipment_id = $1", asset_id
+                    )
+                    == expected
+                )
+                row = await conn.fetchrow(
+                    "SELECT tenant_id, equipment_id, status FROM equipment_maintenance "
+                    "WHERE maintenance_id = $1",
+                    result["maintenance_id"],
+                )
+            assert tuple(row) == (tenant, asset_id, status)
+            assert events[-1] == (
+                "MAINTENANCE_LOGGED",
+                result["maintenance_id"],
+                {"equipment_id": asset_id, "kind": "breakdown", "status": status},
+            )
+    assert len(events) == 4

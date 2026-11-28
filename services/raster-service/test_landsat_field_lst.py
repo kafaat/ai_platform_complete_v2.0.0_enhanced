@@ -349,3 +349,49 @@ def test_calibrated_nonfinite_and_internal_mask(tmp_path, monkeypatch):
     req._landsat_st["checksum"] = None
     stats, *_ = ctx._process_precomputed_pixels(req, "finite")
     assert stats["valid_pixels"] == 1 and stats["mean"] == pytest.approx(EXPECTED)
+
+
+def test_official_usgs_objects_are_read_as_the_paying_requester(tmp_path, monkeypatch):
+    """LANDSAT-REQUESTER-PAYS-DEPLOY-UNPROVEN-01: the usgs-landsat bucket is requester-pays,
+    so GDAL must declare the payer for those objects and for nothing else."""
+    import landsat_st
+
+    seen = []
+
+    class Env:
+        def __init__(self, **options):
+            seen.append(("env", options))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            seen.append(("env_exit",))
+            return False
+
+    class Opened:
+        def __init__(self, path):
+            seen.append(("open", path))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(rasterio, "Env", Env)
+    monkeypatch.setattr(rasterio, "open", Opened)
+    href = (
+        "s3://usgs-landsat/collection02/level-2/standard/oli-tirs/2026/166/049/"
+        "LC09_L2SP_166049_20261101_20261102_02_T1/"
+        "LC09_L2SP_166049_20261101_20261102_02_T1_ST_B10.TIF"
+    )
+    with landsat_st._open_raster(href):
+        pass
+    assert seen == [("env", {"AWS_REQUEST_PAYER": "requester"}), ("open", href), ("env_exit",)]
+
+    seen.clear()
+    local = str(tmp_path / "b10.tif")
+    with landsat_st._open_raster(local):
+        pass
+    assert seen == [("open", local)], "a local or HTTPS band must not be read as a payer"

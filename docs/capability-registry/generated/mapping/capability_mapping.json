@@ -32,9 +32,9 @@
       "raw": 3557
     },
     "test_dependency_files": 2085,
-    "test_dependency_edges": 5666,
+    "test_dependency_edges": 5669,
     "test_dependency_bounded_files": 1199,
-    "test_dependency_unresolved_relations": 540
+    "test_dependency_unresolved_relations": 548
   },
   "capabilities": [
     {
@@ -13750,15 +13750,15 @@
       ],
       "routes": [
         {
-          "value": "/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:578",
+          "value": "/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:608",
           "score": 9
         },
         {
-          "value": "/api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:354",
+          "value": "/api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:384",
           "score": 9
         },
         {
-          "value": "/api/v1/irrigation/executions/reconcile @ services/sahool-platform/api/routers/irrigation_mpc.py:619",
+          "value": "/api/v1/irrigation/executions/reconcile @ services/sahool-platform/api/routers/irrigation_mpc.py:649",
           "score": 9
         },
         {
@@ -13770,7 +13770,7 @@
           "score": 9
         },
         {
-          "value": "/api/v1/irrigation/mpc/simulate @ services/sahool-platform/api/routers/irrigation_mpc.py:321",
+          "value": "/api/v1/irrigation/mpc/simulate @ services/sahool-platform/api/routers/irrigation_mpc.py:351",
           "score": 9
         }
       ],
@@ -17614,7 +17614,7 @@
       "tests": [
         {
           "path": "tests_v9/test_equipment_schedule_wiring.py",
-          "score": 11,
+          "score": 12,
           "signals": [
             "content:equipment maintenance",
             "content:Maintenance"
@@ -32024,23 +32024,23 @@
           "score": 10
         },
         {
+          "value": "canonical_irrigation_capability_graphs.payload @ services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py:192",
+          "score": 9
+        },
+        {
+          "value": "irrigation_executability_gates.blocking_reasons @ services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py:194",
+          "score": 9
+        },
+        {
+          "value": "irrigation_executability_gates.snapshot @ services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py:193",
+          "score": 9
+        },
+        {
           "value": "weather_server.py @ tests_v9/test_mcp_weather_archive_host.py:33",
           "score": 9
         },
         {
-          "value": "canonical_irrigation_capability_graphs.payload @ services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py:192",
-          "score": 8
-        },
-        {
           "value": "field.polygon_invalid @ tests_v9/test_v13_refinements.py:207",
-          "score": 8
-        },
-        {
-          "value": "irrigation_executability_gates.blocking_reasons @ services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py:194",
-          "score": 8
-        },
-        {
-          "value": "irrigation_executability_gates.snapshot @ services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py:193",
           "score": 8
         },
         {
@@ -32240,6 +32240,15 @@
           ]
         },
         {
+          "path": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
+          "score": 9,
+          "signals": [
+            "content:forecast",
+            "content:Weather forecast",
+            "dedup:Weather forecast=weather forecast"
+          ]
+        },
+        {
           "path": "services/weather-service/tests/test_p3_weather_service_runtime.py",
           "score": 9,
           "signals": [
@@ -32277,15 +32286,6 @@
         },
         {
           "path": "services/sahool-platform/tests/test_agronomic_context_composer.py",
-          "score": 8,
-          "signals": [
-            "content:forecast",
-            "content:Weather forecast",
-            "dedup:Weather forecast=weather forecast"
-          ]
-        },
-        {
-          "path": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
           "score": 8,
           "signals": [
             "content:forecast",
@@ -59602,6 +59602,11 @@
           "line": 7
         },
         {
+          "source": "services/raster-service/landsat_st.py",
+          "kind": "import",
+          "line": 357
+        },
+        {
           "source": "services/raster-service/raster_api_models.py",
           "kind": "import",
           "line": 10
@@ -67119,6 +67124,11 @@
           "line": 11
         },
         {
+          "source": "services/sahool-platform/api/canonical_irrigation_capability_graph.py",
+          "kind": "import",
+          "line": 531
+        },
+        {
           "source": "services/sahool-platform/api/canonical_water_state.py",
           "kind": "import",
           "line": 402
@@ -67127,6 +67137,11 @@
           "source": "services/sahool-platform/api/decision_service_client.py",
           "kind": "import",
           "line": 403
+        },
+        {
+          "source": "services/sahool-platform/api/hourly_energy_aware_irrigation_mpc.py",
+          "kind": "import",
+          "line": 618
         },
         {
           "source": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
@@ -81122,17 +81137,17 @@
         {
           "source": "services/weather-service/canonical_weather_state.py",
           "kind": "import",
-          "line": 546
+          "line": 558
         },
         {
           "source": "services/weather-service/et0.py",
           "kind": "import",
-          "line": 547
+          "line": 559
         },
         {
           "source": "services/weather-service/open_meteo.py",
           "kind": "import",
-          "line": 548
+          "line": 560
         }
       ],
       "unresolved": [
@@ -81177,52 +81192,68 @@
           "import": "api.canonical_water_state"
         },
         {
-          "line": 310,
+          "line": 317,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 325,
+          "line": 332,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 340,
+          "line": 347,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 355,
+          "line": 362,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 367,
+          "line": 374,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 368,
+          "line": 375,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 386,
+          "line": 393,
           "import": "api.routers.irrigation_mpc"
         },
         {
-          "line": 387,
+          "line": 394,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 462,
+          "line": 474,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 463,
+          "line": 475,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 543,
+          "line": 555,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 579,
+          "line": 591,
           "import": "api.canonical_water_state"
+        },
+        {
+          "line": 648,
+          "import": "api.routers.irrigation_mpc"
+        },
+        {
+          "line": 657,
+          "import": "api.routers.irrigation_mpc"
+        },
+        {
+          "line": 672,
+          "import": "api.routers.irrigation_mpc"
+        },
+        {
+          "line": 721,
+          "import": "api.routers.irrigation_mpc"
         }
       ]
     },
@@ -84686,6 +84717,22 @@
         },
         {
           "line": 17,
+          "import": "core.canonical_schemas"
+        },
+        {
+          "line": 80,
+          "import": "api"
+        },
+        {
+          "line": 81,
+          "import": "api.equipment_models"
+        },
+        {
+          "line": 82,
+          "import": "api.routers"
+        },
+        {
+          "line": 83,
           "import": "core.canonical_schemas"
         }
       ]
@@ -89352,7 +89399,7 @@
         {
           "source": "scripts/irr_f01/build_report.py",
           "kind": "source_read",
-          "line": 55
+          "line": 66
         },
         {
           "source": "scripts/irr_f01/required_cases.py",
@@ -89362,12 +89409,12 @@
         {
           "source": "tests_v9/test_irr_f01_compensation_live_pg.py",
           "kind": "import",
-          "line": 71
+          "line": 82
         },
         {
           "source": "tests_v9/test_irr_f01_compensation_live_pg.py",
           "kind": "source_read",
-          "line": 84
+          "line": 95
         }
       ],
       "unresolved": []

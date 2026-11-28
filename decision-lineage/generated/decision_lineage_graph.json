@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 846,
+      "evidence_count": 847,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -417,6 +417,7 @@
         "services/sahool-platform/api/routers/indicators.py",
         "services/sahool-platform/api/routers/internal_service.py",
         "services/sahool-platform/api/routers/irrigation.py",
+        "services/sahool-platform/api/routers/irrigation_mpc.py",
         "services/sahool-platform/api/routers/irrigation_recommendation.py",
         "services/sahool-platform/api/routers/learning_summary.py",
         "services/sahool-platform/api/routers/observations.py",
@@ -894,7 +895,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 604,
+      "evidence_count": 605,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1073,6 +1074,7 @@
         "services/raster-service/raster_stac_runtime.py",
         "services/raster-service/routers/imagery.py",
         "services/raster-service/routers/imagery_search.py",
+        "services/raster-service/scene_policy.py",
         "services/raster-service/stac_search.py",
         "services/raster-service/terrain_source_registry.py",
         "services/raster-service/test_cdse_native_product.py",
@@ -3344,8 +3346,8 @@
         "services/sahool-platform/api/irrigation_source_binding.py",
         "services/sahool-platform/api/lab_store.py"
       ],
-      "source_evidence_count": 846,
-      "target_evidence_count": 604,
+      "source_evidence_count": 847,
+      "target_evidence_count": 605,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3456,7 +3458,7 @@
         "services/sahool-platform/tests/test_crop_decision_bridge.py",
         "services/sahool-platform/tests/test_crop_decision_candidate_endpoint.py"
       ],
-      "source_evidence_count": 604,
+      "source_evidence_count": 605,
       "target_evidence_count": 216,
       "static_supported": true,
       "runtime_verified": false
@@ -3818,5 +3820,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "9df681ff16454f214dca3618de093e73d24ed574760b44a928a92836f457a002"
+  "content_sha256": "6489fd1d57460d4026fff2b8d7aa78d5d6e055578a99db374e5389e1eb7e9b3e"
 }

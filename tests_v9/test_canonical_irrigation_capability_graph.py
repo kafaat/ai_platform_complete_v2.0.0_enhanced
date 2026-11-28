@@ -144,6 +144,11 @@ def test_builds_verified_weakest_link_graph():
     assert graph.weakest_link == "energy"
     assert len(graph.capability_digest) == 64
     assert [item["operational"] for item in graph.hourly_operating_windows] == [True, False]
+    assert graph.required_energy_load_ids == ["main-pump", "pivot-1"]
+    assert [item["permitted_load_ids"] for item in graph.hourly_operating_windows] == [
+        ["main-pump", "pivot-1"],
+        ["pivot-1"],
+    ]
 
 
 def test_controller_telemetry_failure_blocks_entire_graph():
@@ -202,6 +207,11 @@ def test_mpc_boundary_exposes_only_verified_graph():
     assert constraints["status"] == "available"
     assert constraints["maximum_flow_lps"] == 42.0
     assert len(constraints["hourly_operating_windows"]) == 1
+    assert constraints["required_energy_load_ids"] == ["main-pump", "pivot-1"]
+    assert constraints["hourly_operating_windows"][0]["permitted_load_ids"] == [
+        "main-pump",
+        "pivot-1",
+    ]
     blocked = irrigation_capability_graph_to_mpc_constraints(
         _build(controller=_controller(connection_status="offline"))
     )

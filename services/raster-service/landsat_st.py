@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import math
+from contextlib import contextmanager
 from datetime import datetime
 from urllib.parse import urlsplit
 
@@ -96,6 +97,28 @@ def product_identity(tenant, field, geometry, revision, provider, scene_id, cont
     )
 
 
+_USGS_L2_PREFIX = "s3://usgs-landsat/collection02/level-2/standard/"
+
+
+@contextmanager
+def _open_raster(path):
+    """Open a scene band; official USGS L2 objects are read as the requester who pays.
+
+    The ``usgs-landsat`` bucket is requester-pays: an unsigned or non-payer GET answers 403,
+    so the reader must declare ``AWS_REQUEST_PAYER=requester`` for exactly these objects. The
+    AWS credentials that sign the request remain deployment configuration; nothing here supplies
+    them, and a refused read stays an error, never a value.
+    """
+    import rasterio
+
+    if isinstance(path, str) and path.startswith(_USGS_L2_PREFIX):
+        with rasterio.Env(AWS_REQUEST_PAYER="requester"), rasterio.open(path) as dataset:
+            yield dataset
+    else:
+        with rasterio.open(path) as dataset:
+            yield dataset
+
+
 def _source(ctx, href):
     if not isinstance(href, str):
         reject("asset_missing")
@@ -180,12 +203,11 @@ def _encoding(src, band):
 
 def _read_qa(ctx, asset, src, window, inside):
     import numpy as np
-    import rasterio
 
     if not isinstance(asset, dict) or not asset.get("href"):
         reject("qa_pixel_missing")
     path = _source(ctx, asset.get("href"))
-    with rasterio.open(path) as qa:
+    with _open_raster(path) as qa:
         if (
             qa.count != 1
             or qa.dtypes[0] != "uint16"
@@ -211,7 +233,6 @@ def _read_qa(ctx, asset, src, window, inside):
 
 def read(ctx, req):
     import numpy as np
-    import rasterio
     from rasterio.errors import WindowError
     from rasterio.features import geometry_mask, geometry_window
     from rasterio.warp import transform_geom
@@ -235,7 +256,7 @@ def read(ctx, req):
     geometry = _field(req)
     path = _source(ctx, req.raster_url)
     band = contract["band"]
-    with rasterio.open(path) as src:
+    with _open_raster(path) as src:
         raw, fill = _encoding(src, band)
         geom = transform_geom("EPSG:4326", src.crs, geometry)
         try:

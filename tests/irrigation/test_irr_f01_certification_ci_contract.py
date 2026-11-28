@@ -70,3 +70,19 @@ def test_ci_runs_the_v194_upgrade_certification_gate_u1():
     # It must genuinely stop at v194 and then apply the upgrade — not just run the full chain.
     assert "v195_*|v196_*" in script_text
     assert "idempotent re-apply" in script_text
+
+
+def test_ci_certifies_compensation_after_the_u1_database_reaches_head():
+    # IRR-F01-COMPENSATION-U1-UNCERTIFIED-01: phase 2 must reuse the v196 database (no
+    # re-create), run after the v196 suite, and require the compensation cases.
+    text = CI.read_text(encoding="utf-8")
+    v196 = text.index("bash scripts/irr_f01/run_suite.sh upgrade --cov")
+    head = text.index("bash scripts/irr_f01/upgrade_gate_u1.sh --to-head")
+    suite = text.index("bash scripts/irr_f01/run_suite.sh upgrade-head")
+    assert v196 < head < suite
+    script_text = U1_SCRIPT.read_text(encoding="utf-8")
+    phase = script_text[script_text.index('if [ "${1:-}" = "--to-head" ]') :]
+    phase = phase[: phase.index("\nfi\n")]
+    assert "DROP DATABASE" not in phase, "phase 2 must continue the upgraded database"
+    assert "--stop-before" not in phase, "phase 2 applies the whole manifest"
+    assert "U1_CAP_DIGEST" in phase, "phase 2 must prove the legacy row survived"

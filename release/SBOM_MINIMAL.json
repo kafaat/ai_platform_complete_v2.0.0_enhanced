@@ -10855,7 +10855,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "aed750d1d98365a287ffd1b22937b954f3c264560c9e1d4087ccc98749bd5493"
+          "content": "458575376ae87114b81edc6658185ebd39e1edc21634c505590099976e722d5b"
         }
       ],
       "name": "migrations/v292_inspection_equipment_evidence.down.sql",
@@ -10865,7 +10865,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "447fd068a4bdd4fdd5aae90a62e5965a085b229c0019225eba30d161f1593968"
+          "content": "d5af229cc1941331532ea28e19e0381017ce604e1f9fc88c925a8bdf149822f6"
         }
       ],
       "name": "migrations/v292_inspection_equipment_evidence.sql",
@@ -23085,7 +23085,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0e7977191ac53ba2e49f61cb86745facb1e7657388cbdd1247856ebd7149a651"
+          "content": "85501360c3c5c1ae47b544e53e25654884008e693ff0ca9ce6a07c33d0d5f2b0"
         }
       ],
       "name": "services/raster-service/landsat_st.py",
@@ -23775,7 +23775,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9e84e88af7b9dbff0fa3d1425c50907922d368e86854753319b747cbc2f84b80"
+          "content": "c7e0b31c687329690594becdd35c60e0acf1b42a03e695c6f48959cb15abf47f"
         }
       ],
       "name": "services/raster-service/scene_policy.py",
@@ -24505,7 +24505,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2b105b8c5d9af0405f524ffc9b09f7632813b2a784765bd1acf79821dc79af9e"
+          "content": "b5fd798b290e98cf1805a93b1629de099034fe9c778d2a0bdde722da3f6fadb8"
         }
       ],
       "name": "services/raster-service/test_landsat_field_lst.py",
@@ -26135,7 +26135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "39c19df9e778ea5d1f5db4570c7a4b394ff155f62b2123a56b878f5cdad0fae8"
+          "content": "bedb7cc0fa8180410e2f42cc324aa7178cec17ef265aeef8e01e4fd1fd8a28d9"
         }
       ],
       "name": "services/sahool-platform/api/canonical_irrigation_capability_graph.py",
@@ -26235,7 +26235,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4be12a07721a704c179fac6c292d80f6f6fc335417ce61bf9c62217671582bda"
+          "content": "88dd15da8533c0f0a962f1d69a0674a743074387faa350a0eef5c9cba05010b6"
         }
       ],
       "name": "services/sahool-platform/api/canonical_water_state.py",
@@ -27595,7 +27595,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "33cf4c7409cf95334234efc43beccd6e14d97f6d3cca329a21843f4d10beccf7"
+          "content": "deda5c9e951c2d72164ea93afdd480e499959447203f5602e5c05326a7f9d7bf"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
@@ -28545,7 +28545,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "35f870b69ec393983ea68201ce05fdef7e8c97af853e7c11ccb7cdc783ea8ce5"
+          "content": "16ba651b9fb10724a59abfda53489e6fb0f39eeec5a860f548995d69c0c6534b"
         }
       ],
       "name": "services/sahool-platform/api/routers/equipment.py",
@@ -28955,7 +28955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "73ebe70c3219ca698fa691dc3ed67cd3b0563bedb1a22d7d159af1dc6be2e941"
+          "content": "fd8ab2d41e55d5c2f141876fac895c72f7d4486712a9eee2c43926317ad7696e"
         }
       ],
       "name": "services/sahool-platform/api/routers/irrigation_mpc.py",
@@ -36905,7 +36905,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a8e212bbf6baebf2d4afa9867c79089e57f73d2964ea9e36b107ae7b69f62743"
+          "content": "88024a01852c3fb5de3154d0420e7d3c9cea8c2bddf63e65d00ab52521bf1b70"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",

@@ -53,6 +53,33 @@ psql_admin() { psql -h "$PGHOST" -p "$PGPORT" -U "$ADMIN_USER" -v ON_ERROR_STOP=
 db() { psql_admin -d "$U1_DB" "$@"; }
 scalar() { db -Atc "$1"; }
 
+grant_app_role() {
+  db -v writer="$APP_ROLE" -v writer_pass="$APP_PASS" -f "$ROOT/scripts/irr_f01/bootstrap.sql" >/dev/null
+  role_flags=$(scalar "SELECT rolsuper::text || ':' || rolbypassrls::text FROM pg_roles WHERE rolname='$APP_ROLE'")
+  test "$role_flags" = "false:false" || { echo "::error::invalid RLS role flags: $role_flags"; exit 1; }
+}
+
+# --- phase 2 (IRR-F01-COMPENSATION-U1-UNCERTIFIED-01) ------------------------------------
+# `--to-head` continues the SAME upgraded database: it applies the whole manifest with the
+# canonical runner (v001..v196 re-apply idempotently, everything after v196 is new) so later
+# behaviour — the v205 transition and compensation — is certified over v194-seeded legacy
+# rows, not only on a fresh schema. Run it after the v196 suite, never instead of it.
+if [ "${1:-}" = "--to-head" ]; then
+  [ "$(scalar "SELECT capability_digest FROM canonical_hydraulic_capabilities WHERE capability_id='$U1_CAP_ID'")" = "$U1_CAP_DIGEST" ] \
+    || { echo "::error::$U1_DB is not the v196 Gate U1 database (legacy capability absent)"; exit 1; }
+  echo "== Gate U1 phase 2: apply the full manifest over the upgraded database =="
+  bash "$ROOT/scripts/ci/apply_migration_manifest.sh" \
+    --root "$ROOT" --manifest "$MANIFEST" \
+    --host "$PGHOST" --port "$PGPORT" --user "$ADMIN_USER" --db "$U1_DB"
+  [ "$(scalar "SELECT capability_digest FROM canonical_hydraulic_capabilities WHERE capability_id='$U1_CAP_ID'")" = "$U1_CAP_DIGEST" ] \
+    || { echo "::error::legacy capability digest changed by the upgrade to head"; exit 1; }
+  [ "$(scalar "SELECT to_regprocedure('transition_irrigation_reservation(uuid,uuid,text,text,uuid,uuid)') IS NOT NULL")" = "t" ] \
+    || { echo "::error::v205 reservation transition missing after the upgrade to head"; exit 1; }
+  grant_app_role
+  echo "Gate U1 phase 2 PASSED — $U1_DB is the manifest head over v194-seeded legacy data."
+  exit 0
+fi
+
 echo "== Gate U1: (re)create $U1_DB =="
 psql_admin -d postgres -c "DROP DATABASE IF EXISTS $U1_DB WITH (FORCE)" >/dev/null 2>&1 \
   || psql_admin -d postgres -c "DROP DATABASE IF EXISTS $U1_DB" >/dev/null
@@ -139,8 +166,6 @@ for t in hydraulic_capacity_evaluations irrigation_resource_reservations irrigat
 done
 
 echo "== Gate U1: grant restricted NOSUPERUSER/NOBYPASSRLS app role on $U1_DB =="
-db -v writer="$APP_ROLE" -v writer_pass="$APP_PASS" -f "$ROOT/scripts/irr_f01/bootstrap.sql" >/dev/null
-role_flags=$(scalar "SELECT rolsuper::text || ':' || rolbypassrls::text FROM pg_roles WHERE rolname='$APP_ROLE'")
-test "$role_flags" = "false:false" || { echo "::error::invalid RLS role flags: $role_flags"; exit 1; }
+grant_app_role
 
 echo "Gate U1 upgrade certification PASSED — $U1_DB is v196 over v194-seeded legacy data."

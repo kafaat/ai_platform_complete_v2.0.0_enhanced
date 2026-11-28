@@ -184,7 +184,7 @@ async def log_maintenance(
                 req.notes,
             )
             # عطل قيد التنفيذ ⇒ حدّث حالة المعدّة (تتبّع تشغيليّ)
-            if req.kind == "breakdown" and req.status != "done":
+            if req.kind == "breakdown" and req.status == "planned":
                 await conn.execute(
                     "UPDATE equipment SET status = 'broken' WHERE equipment_id = $1", equipment_id
                 )
