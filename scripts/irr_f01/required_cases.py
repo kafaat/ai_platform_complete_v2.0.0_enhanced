@@ -47,10 +47,12 @@ UPGRADE = {
 
 
 def validate(report: Path, suite: str) -> None:
-    expected = {"test_irr_f01_reservation_live_pg": LIVE}
+    expected = {
+        "test_irr_f01_reservation_live_pg": LIVE,
+        "test_irr_f01_compensation_live_pg": COMPENSATION,
+    }
     if suite == "fresh":
         expected["test_v195_postgres"] = FRESH
-        expected["test_irr_f01_compensation_live_pg"] = COMPENSATION
     elif suite == "upgrade":
         expected["test_irr_f01_upgrade_gate_u1_pg"] = UPGRADE
     else:

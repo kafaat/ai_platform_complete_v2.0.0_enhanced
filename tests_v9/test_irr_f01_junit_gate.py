@@ -24,7 +24,13 @@ pytestmark = pytest.mark.unit
                 ("test_v195_postgres", FRESH),
             ],
         ),
-        ("upgrade", [("test_irr_f01_upgrade_gate_u1_pg", UPGRADE)]),
+        (
+            "upgrade",
+            [
+                ("test_irr_f01_compensation_live_pg", COMPENSATION),
+                ("test_irr_f01_upgrade_gate_u1_pg", UPGRADE),
+            ],
+        ),
     ],
 )
 def test_required_evidence(tmp_path, suite, extras):
@@ -40,14 +46,18 @@ def test_required_evidence(tmp_path, suite, extras):
     tree = ET.ElementTree(root)
     tree.write(report)
     validate(report, suite)
-    ET.SubElement(case, "skipped")
-    tree.write(report)
-    with pytest.raises(ValueError, match="unsuccessful case"):
-        validate(report, suite)
-    root.remove(case)
-    tree.write(report)
-    with pytest.raises(ValueError, match="missing JUnit cases"):
-        validate(report, suite)
+    compensation_cases = root.findall("./testcase[@classname='test_irr_f01_compensation_live_pg']")
+    for required_case in [case, *compensation_cases]:
+        skipped = ET.SubElement(required_case, "skipped")
+        tree.write(report)
+        with pytest.raises(ValueError, match="unsuccessful case"):
+            validate(report, suite)
+        required_case.remove(skipped)
+        root.remove(required_case)
+        tree.write(report)
+        with pytest.raises(ValueError, match="missing JUnit cases"):
+            validate(report, suite)
+        root.append(required_case)
 
 
 @pytest.mark.parametrize(("status", "filename"), [("passed", "SUCCESS"), ("failed", "FAILURE")])
@@ -63,7 +73,7 @@ def test_certification_report_writes_utf8_under_c_locale(tmp_path, status, filen
     assert json.loads((tmp_path / "evidence.json").read_text(encoding="utf-8"))["status"] == status
 
 
-def test_compensation_cases_are_required_in_the_fresh_suite_and_listed_in_run_suite():
+def test_compensation_cases_are_required_in_both_suites_and_listed_in_run_suite():
     """A compensation case that skips or goes missing must fail the certifying run."""
     import inspect
     import re
@@ -80,5 +90,5 @@ def test_compensation_cases_are_required_in_the_fresh_suite_and_listed_in_run_su
     run_suite = (Path(__file__).resolve().parents[1] / "scripts/irr_f01/run_suite.sh").read_text(
         encoding="utf-8"
     )
-    fresh = re.search(r"fresh\)(.*?);;", run_suite, re.S).group(1)
-    assert "tests_v9/test_irr_f01_compensation_live_pg.py" in fresh
+    shared_files = re.search(r"files=\((.*?)\)", run_suite, re.S).group(1)
+    assert "tests_v9/test_irr_f01_compensation_live_pg.py" in shared_files
