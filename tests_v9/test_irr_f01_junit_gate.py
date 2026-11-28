@@ -25,6 +25,7 @@ pytestmark = pytest.mark.unit
             ],
         ),
         ("upgrade", [("test_irr_f01_upgrade_gate_u1_pg", UPGRADE)]),
+        ("upgrade-head", [("test_irr_f01_compensation_live_pg", COMPENSATION)]),
     ],
 )
 def test_required_evidence(tmp_path, suite, extras):
@@ -82,3 +83,6 @@ def test_compensation_cases_are_required_in_the_fresh_suite_and_listed_in_run_su
     )
     fresh = re.search(r"fresh\)(.*?);;", run_suite, re.S).group(1)
     assert "tests_v9/test_irr_f01_compensation_live_pg.py" in fresh
+    # IRR-F01-COMPENSATION-U1-UNCERTIFIED-01: the same cases over the v194-seeded upgrade.
+    head = re.search(r"upgrade-head\)(.*?);;", run_suite, re.S).group(1)
+    assert "tests_v9/test_irr_f01_compensation_live_pg.py" in head

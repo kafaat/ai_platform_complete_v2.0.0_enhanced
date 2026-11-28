@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Both entry points run these same required cases and validate the actual JUnit file.
 set -euo pipefail
-export IRR_F01_SUITE="${1:?fresh or upgrade required}" IRR_F01_CERTIFICATION_REQUIRED=1
+export IRR_F01_SUITE="${1:?fresh, upgrade or upgrade-head required}" IRR_F01_CERTIFICATION_REQUIRED=1
 shift
 cd "$(dirname "$0")/../.."
 export ADMIN_DATABASE_URL="${TEST_DATABASE_ADMIN_URL:?admin DSN required}"
@@ -22,6 +22,10 @@ case "$IRR_F01_SUITE" in
     export IRR_F01_UPGRADE_DATABASE_URL="$TEST_DATABASE_URL"
     export IRR_F01_UPGRADE_ADMIN_URL="$TEST_DATABASE_ADMIN_URL"
     files+=(tests_v9/test_irr_f01_upgrade_gate_u1_pg.py)
+    ;;
+  upgrade-head)
+    # Gate U1 phase 2: the same legacy-seeded database after `upgrade_gate_u1.sh --to-head`.
+    files+=(tests_v9/test_irr_f01_compensation_live_pg.py)
     ;;
   *) exit 2 ;;
 esac

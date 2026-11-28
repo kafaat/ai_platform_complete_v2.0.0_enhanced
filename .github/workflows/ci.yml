@@ -1510,6 +1510,10 @@ jobs:
         run: |
           APP_ROLE=irr_f01_writer APP_PASS=irr_f01_writer bash scripts/irr_f01/upgrade_gate_u1.sh
           bash scripts/irr_f01/run_suite.sh upgrade --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+          # Phase 2 (IRR-F01-COMPENSATION-U1-UNCERTIFIED-01): the same v194-seeded database
+          # taken to the manifest head, then compensation certified on it.
+          APP_ROLE=irr_f01_writer APP_PASS=irr_f01_writer bash scripts/irr_f01/upgrade_gate_u1.sh --to-head
+          bash scripts/irr_f01/run_suite.sh upgrade-head --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       - name: Exercise raster leases and scene enqueue as the restricted application role
         env:
           RASTER_TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
@@ -1727,6 +1731,29 @@ jobs:
         # The opt-in v289 bridge also exercises real FM PostgreSQL and the real vegetation
         # SQLite receiver via ASGI; its fixture enforces SELECT-only farm grants.
         run: pytest -v -m integration -rs tests_v9/test_field_task_inspection_live_pg.py tests_v9/test_scouting_verification_bridge_live_pg.py tests_v9/test_scouting_verification_bridge_counterexamples_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # FM-INSPECTION-PRE-V292-NO-CI-LANE-01: production runs this code before v292 is applied, so
+      # the legacy journey is certified on a database migrated with the manifest minus v292 (the
+      # canonical runner, every other migration in order, RLS hardening last). The switch fails
+      # the run if the column exists; -k names one test, and selecting nothing fails pytest too.
+      - name: Field task inspection on the pre-v292 schema (legacy rollout, restricted role)
+        env:
+          PGPASSWORD: test_password
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_pre_v292
+          TEST_DATABASE_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_pre_v292
+          FIELD_TASK_CERTIFICATION_REQUIRED: "1"
+          FIELD_TASK_PRE_V292_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: |
+          psql -h localhost -p 5433 -U sahool_test -d postgres -v ON_ERROR_STOP=1 \
+            -c "DROP DATABASE IF EXISTS sahool_pre_v292" \
+            -c "CREATE DATABASE sahool_pre_v292 OWNER sahool_test TEMPLATE template0"
+          grep -v '^v292_' migrations/MANIFEST.txt > "$RUNNER_TEMP/manifest_pre_v292.txt"
+          test "$(grep -c '^v292_' migrations/MANIFEST.txt)" = 1
+          bash scripts/ci/apply_migration_manifest.sh --root . --manifest "$RUNNER_TEMP/manifest_pre_v292.txt" \
+            --host localhost --port 5433 --user sahool_test --db sahool_pre_v292
+          pytest -v -m integration -rs tests_v9/test_field_task_inspection_live_pg.py \
+            -k test_inspection_legacy_handoff_survives_v292_rollout \
+            --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # v278 (owner decisions 2 and 3): custody events append-only (UPDATE/DELETE/TRUNCATE refused),
       # lots and fields with a custody chain not erased by cascade (RESTRICT), lot identity
       # immutable, and market listings checked against the lot remainder under its row lock; per
