@@ -1739,7 +1739,7 @@ jobs:
         env:
           PGPASSWORD: test_password
           TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_pre_v292
-          TEST_DATABASE_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_pre_v292
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_pre_v292
           FIELD_TASK_CERTIFICATION_REQUIRED: "1"
           FIELD_TASK_PRE_V292_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
@@ -1747,10 +1747,21 @@ jobs:
           psql -h localhost -p 5433 -U sahool_test -d postgres -v ON_ERROR_STOP=1 \
             -c "DROP DATABASE IF EXISTS sahool_pre_v292" \
             -c "CREATE DATABASE sahool_pre_v292 OWNER sahool_test TEMPLATE template0"
-          grep -v '^v292_' migrations/MANIFEST.txt > "$RUNNER_TEMP/manifest_pre_v292.txt"
-          test "$(grep -c '^v292_' migrations/MANIFEST.txt)" = 1
+          # awk, not grep: the MANIFEST grep inventory (test_manifest_grep_portability) holds only
+          # the comment/blank-line counting filter; this drops exactly one named migration.
+          awk '!/^v292_/' migrations/MANIFEST.txt > "$RUNNER_TEMP/manifest_pre_v292.txt"
+          test "$(awk '/^v292_/' migrations/MANIFEST.txt | wc -l)" -eq 1
           bash scripts/ci/apply_migration_manifest.sh --root . --manifest "$RUNNER_TEMP/manifest_pre_v292.txt" \
             --host localhost --port 5433 --user sahool_test --db sahool_pre_v292
+          # The same restricted NOBYPASSRLS application role as the full-schema step, granted on
+          # this database (the role itself is created once, by the step above).
+          psql -h localhost -p 5433 -U sahool_test -d sahool_pre_v292 -v ON_ERROR_STOP=1 <<'SQL'
+          GRANT CONNECT ON DATABASE sahool_pre_v292 TO sahool_app_test;
+          GRANT USAGE ON SCHEMA public TO sahool_app_test;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO sahool_app_test;
+          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sahool_app_test;
+          GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO sahool_app_test;
+          SQL
           pytest -v -m integration -rs tests_v9/test_field_task_inspection_live_pg.py \
             -k test_inspection_legacy_handoff_survives_v292_rollout \
             --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
