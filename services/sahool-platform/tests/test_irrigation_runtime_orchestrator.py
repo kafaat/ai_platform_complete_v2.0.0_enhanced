@@ -597,3 +597,109 @@ async def test_hourly_energy_denial_survives_weather_join(monkeypatch, window_ki
     if window_kind != "empty":
         assert joined[1]["maximum_available_power_kw"] == 0.0
         assert joined[1]["maximum_starting_kva"] == 0.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("graph_declares_required_loads", "expected_decision"),
+    [
+        # A graph persisted before the load sets were carried has neither the
+        # top-level required loads nor a per-hour permission list: the solver
+        # has no load constraint to apply, exactly as before the change.
+        (False, "irrigate"),
+        # A graph that declares required loads but carries no per-hour permission
+        # list no longer borrows the required loads as permission: it is denied.
+        (True, "blocked"),
+    ],
+)
+async def test_operational_window_without_permission_list_through_the_solver(
+    monkeypatch, graph_declares_required_loads, expected_decision
+):
+    from api.hourly_energy_aware_irrigation_mpc import solve_hourly_energy_aware_mpc
+
+    start = datetime(2026, 7, 13, 6, tzinfo=UTC)
+    hours = [(start + timedelta(hours=i)).isoformat().replace("+00:00", "Z") for i in range(24)]
+    windows = [
+        {
+            "hour": hour,
+            "operational": True,
+            "maximum_available_power_kw": 100.0,
+            "maximum_starting_kva": 100.0,
+            "energy_cost_per_kwh": 0.2,
+            "renewable_fraction": 0.5,
+        }
+        for hour in hours
+    ]
+    capability = {
+        "status": "verified",
+        "maximum_flow_lps": 50.0,
+        "maximum_daily_depth_mm": 15.0,
+        "maximum_safe_depth_mm_event": 10.0,
+        "specific_energy_kwh_m3": 0.3,
+        "pump_starting_kva": 25.0,
+        "irrigation_capability_digest": "e" * 64,
+        "hourly_operating_windows": windows,
+    }
+    if graph_declares_required_loads:
+        capability["required_energy_load_ids"] = ["pump-1"]
+    weather = {
+        "status": "verified",
+        "quality_status": "provider_native",
+        "hours": [
+            {
+                "hour": hour,
+                "et0_mm": 0.2,
+                "kc": 1.0,
+                "etc_mm": 0.2,
+                "effective_rain_mm": 0.0,
+                "net_crop_demand_mm": 0.2,
+                "content_digest": D,
+            }
+            for hour in hours
+        ],
+    }
+    monkeypatch.setattr(mod, "get_hourly_etc_product", AsyncMock(return_value=weather))
+    joined, _ = await mod._hourly_forecast(
+        tenant_id="synthetic",
+        field_id="pivot-a",
+        water_state={
+            "forecast": [{"date": "2026-07-13", "kc": 1.0}, {"date": "2026-07-14", "kc": 1.0}],
+            "evidence": {"location": {"lat": 15.0, "lon": 44.0}},
+        },
+        capability=capability,
+        horizon_hours=24,
+        conn=None,
+    )
+    assert len(joined) == 24
+    assert all(hour["permitted_load_ids"] == [] for hour in joined)
+    assert all(hour["maximum_available_power_kw"] == 100.0 for hour in joined)
+
+    schedule = solve_hourly_energy_aware_mpc(
+        tenant_id="tenant-1",
+        field_id="field-1",
+        season_id="season-1",
+        canonical_water_state={
+            "operational_eligible": True,
+            "taw_mm": 120.0,
+            "raw_mm": 60.0,
+            "depletion_mm": 70.0,
+            "water_state_digest": "a" * 64,
+            "weather_snapshot_digest": "b" * 64,
+            "soil_profile_digest": "c" * 64,
+            "season_state_digest": "d" * 64,
+        },
+        irrigation_capability=capability,
+        commissioning_gate={
+            "status": "executable",
+            "execution_allowed": True,
+            "executability_digest": "f" * 64,
+        },
+        hourly_forecast=joined,
+        area_ha=50.0,
+    )
+    if expected_decision == "blocked":
+        assert schedule.status == "blocked"
+        assert "NO_FEASIBLE_HOURLY_ENERGY_WINDOW" in schedule.blocking_reasons
+    else:
+        assert schedule.decision == "irrigate"
+        assert schedule.actions
