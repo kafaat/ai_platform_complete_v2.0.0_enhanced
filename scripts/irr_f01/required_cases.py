@@ -47,16 +47,18 @@ UPGRADE = {
 
 
 def validate(report: Path, suite: str) -> None:
-    expected = {"test_irr_f01_reservation_live_pg": LIVE}
+    expected = {
+        "test_irr_f01_reservation_live_pg": LIVE,
+        "test_irr_f01_compensation_live_pg": COMPENSATION,
+    }
     if suite == "fresh":
         expected["test_v195_postgres"] = FRESH
-        expected["test_irr_f01_compensation_live_pg"] = COMPENSATION
     elif suite == "upgrade":
         expected["test_irr_f01_upgrade_gate_u1_pg"] = UPGRADE
     elif suite == "upgrade-head":
-        # Gate U1 phase 2 (IRR-F01-COMPENSATION-U1-UNCERTIFIED-01): compensation over the
-        # v194-seeded database after it reaches the manifest head.
-        expected["test_irr_f01_compensation_live_pg"] = COMPENSATION
+        # Gate U1 phase 2 (IRR-F01-COMPENSATION-U1-UNCERTIFIED-01): the shared reservation and
+        # compensation cases over the v194-seeded database after it reaches the manifest head.
+        pass
     else:
         raise ValueError(f"unknown irrigation suite: {suite}")
     cases = ET.parse(report).findall(".//testcase")

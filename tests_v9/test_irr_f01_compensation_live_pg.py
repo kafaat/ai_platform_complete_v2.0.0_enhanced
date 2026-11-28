@@ -116,26 +116,41 @@ async def test_terminal_or_historical_cancellation_is_preserved(live, terminal):
     compensate = _adapter()[0].compensate_dispatch_failure
     args = await reserve(live, ("n1",))
     conn = live["app"]
-    # Seed the existing terminal history through the owner connection: it is fixture state, not
-    # the behaviour under test, and the certifying writer (irr_f01_writer) holds column UPDATE on
-    # state/released_at/release_reason only, while the SECURITY INVOKER transition also writes
-    # activated_at. Granting the writer more to make setup pass would widen production rights.
-    await live["admin"].execute(
-        "SELECT transition_irrigation_reservation($1,$2,$3,$4)",
+    reservation_id = UUID(args["reservation_ids"][0])
+    # Seed history through the owner using the v195 schema: U1 ends at v196, before the
+    # v205 transition helper. One statement keeps the terminal row and its event atomic,
+    # with the restricted writer's grants unchanged.
+    seeded_id = await live["admin"].fetchval(
+        """WITH seeded AS (
+            UPDATE irrigation_resource_reservations
+            SET state = $3, released_at = NOW(), release_reason = $4
+            WHERE tenant_id = $1 AND reservation_id = $2 AND state = 'reserved'
+            RETURNING tenant_id, reservation_id, state, release_reason, correlation_id
+        )
+        INSERT INTO irrigation_resource_reservation_events (
+            tenant_id, reservation_id, event_type, causation_id, correlation_id, payload
+        )
+        SELECT tenant_id, reservation_id, state, NULL,
+               COALESCE(correlation_id, reservation_id),
+               jsonb_build_object('from_state', NULL::text, 'to_state', state,
+                                  'reason', release_reason)
+        FROM seeded
+        RETURNING reservation_id""",
         live["tenant"],
-        UUID(args["reservation_ids"][0]),
+        reservation_id,
         terminal,
         "existing history",
     )
+    assert seeded_id == reservation_id, "fixture must seed the requested terminal history"
     before = await snapshot(live)
-    history = await _history(live, UUID(args["reservation_ids"][0]))
+    history = await _history(live, reservation_id)
     # Compensation itself runs as the restricted writer (live["app"]), never the owner.
     async with conn.transaction():
         with pytest.raises(ValueError, match="^COMPENSATION_CONFLICT$"):
             await compensate(conn, **args)
     assert await snapshot(live) == before
     # The prior terminal row and its events survive byte-for-byte: state, reason, timestamp.
-    assert await _history(live, UUID(args["reservation_ids"][0])) == history
+    assert await _history(live, reservation_id) == history
     assert history[0][0] == terminal and history[0][1] == "existing history"
 
 
