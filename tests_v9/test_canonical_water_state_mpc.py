@@ -709,11 +709,13 @@ def test_tomorrows_well_no_longer_blocks_todays_daily_plan(monkeypatch, canonica
             assert getattr(out, "season_id", None) == "sea-1", out
 
 
+@pytest.mark.parametrize("status", [422, 404, 503])
 @pytest.mark.parametrize("well_blocks", [True, False])
-def test_the_well_gate_still_precedes_an_unresolvable_water_state(monkeypatch, well_blocks):
-    """A field whose canonical state cannot be resolved (no location) is still reported as
-    blocked by its well; only an unblocked field surfaces the resolution error. Integration
-    proof: test_operational_http_well_gate_precedes_daily_submit_and_hourly_persistence."""
+def test_the_well_gate_still_precedes_an_unresolvable_water_state(monkeypatch, well_blocks, status):
+    """A field whose canonical state cannot be resolved (no location, unknown field, weather
+    outage) is still reported as blocked by its well, as on main where the well check ran
+    first for every field; only an unblocked field surfaces the original error, unchanged.
+    Integration proof: test_operational_http_well_gate_precedes_daily_submit_and_hourly_persistence."""
     from types import SimpleNamespace
 
     import api.routers.irrigation_mpc as route
@@ -725,8 +727,10 @@ def test_the_well_gate_still_precedes_an_unresolvable_water_state(monkeypatch, w
         windows.append((end - start, season_id))
         return "AQUIFER_ALLOCATION_UNVERIFIED" if well_blocks else None
 
+    error = HTTPException(status_code=status, detail="synthetic resolution error")
+
     async def unresolvable(*args, **kwargs):
-        raise HTTPException(status_code=422, detail="field has no location")
+        raise error
 
     @asynccontextmanager
     async def tenant_connection(actor):
@@ -746,6 +750,6 @@ def test_the_well_gate_still_precedes_an_unresolvable_water_state(monkeypatch, w
     else:
         with pytest.raises(HTTPException) as raised:
             asyncio.run(route._source_canonical_water(user, "fld-1", 2))
-        assert raised.value.status_code == 422
+        assert raised.value is error
     # Without a resolved state the check keeps the wider window and no season narrowing.
     assert windows == [(timedelta(days=2), None)]
