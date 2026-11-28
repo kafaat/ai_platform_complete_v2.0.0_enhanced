@@ -32,7 +32,7 @@
       "raw": 3557
     },
     "test_dependency_files": 2085,
-    "test_dependency_edges": 5667,
+    "test_dependency_edges": 5668,
     "test_dependency_bounded_files": 1199,
     "test_dependency_unresolved_relations": 547
   },
@@ -32024,23 +32024,23 @@
           "score": 10
         },
         {
+          "value": "canonical_irrigation_capability_graphs.payload @ services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py:192",
+          "score": 9
+        },
+        {
+          "value": "irrigation_executability_gates.blocking_reasons @ services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py:194",
+          "score": 9
+        },
+        {
+          "value": "irrigation_executability_gates.snapshot @ services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py:193",
+          "score": 9
+        },
+        {
           "value": "weather_server.py @ tests_v9/test_mcp_weather_archive_host.py:33",
           "score": 9
         },
         {
-          "value": "canonical_irrigation_capability_graphs.payload @ services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py:192",
-          "score": 8
-        },
-        {
           "value": "field.polygon_invalid @ tests_v9/test_v13_refinements.py:207",
-          "score": 8
-        },
-        {
-          "value": "irrigation_executability_gates.blocking_reasons @ services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py:194",
-          "score": 8
-        },
-        {
-          "value": "irrigation_executability_gates.snapshot @ services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py:193",
           "score": 8
         },
         {
@@ -32240,6 +32240,15 @@
           ]
         },
         {
+          "path": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
+          "score": 9,
+          "signals": [
+            "content:forecast",
+            "content:Weather forecast",
+            "dedup:Weather forecast=weather forecast"
+          ]
+        },
+        {
           "path": "services/weather-service/tests/test_p3_weather_service_runtime.py",
           "score": 9,
           "signals": [
@@ -32277,15 +32286,6 @@
         },
         {
           "path": "services/sahool-platform/tests/test_agronomic_context_composer.py",
-          "score": 8,
-          "signals": [
-            "content:forecast",
-            "content:Weather forecast",
-            "dedup:Weather forecast=weather forecast"
-          ]
-        },
-        {
-          "path": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
           "score": 8,
           "signals": [
             "content:forecast",
@@ -67122,6 +67122,11 @@
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
           "line": 11
+        },
+        {
+          "source": "services/sahool-platform/api/canonical_irrigation_capability_graph.py",
+          "kind": "import",
+          "line": 531
         },
         {
           "source": "services/sahool-platform/api/canonical_water_state.py",
