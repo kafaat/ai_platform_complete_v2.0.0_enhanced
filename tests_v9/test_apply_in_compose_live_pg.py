@@ -379,7 +379,8 @@ def test_a_migration_that_creates_no_table_never_becomes_the_empty_default_catal
     pg_env, probe_role
 ):
     # v290 adds an outbox trigger, v291 adds an index/statistics, and v292 adds evidence columns.
-    # None owns a new table, so the default still reports v289 and the outbox trigger.
+    # None owns a new table, so they never become the default: it skips them to v294, the newest
+    # migration that creates one (the inspection work order link and its guard trigger).
     _manifest, numbered = _numbered_manifest()
     non_table_migrations = (
         "v290_scouting_verification_initial_state.sql",
@@ -392,10 +393,10 @@ def test_a_migration_that_creates_no_table_never_becomes_the_empty_default_catal
     result = _probe(pg_env, **probe_role)
     assert result.returncode == 0, result.stdout + result.stderr
     rows, summary = _catalog(result.stdout)
-    assert summary["files"] == "v289_scouting_verification_bridge.sql", summary
-    assert summary["tables"] == "4" and summary["force_rls"] == "4", summary
-    triggers = rows["scouting_verification_outbox"]["triggers"].split(",")
-    assert "scouting_verification_delivery_initial_guard:O" in triggers, triggers
+    assert summary["files"] == "v294_inspection_work_order_link.sql", summary
+    assert summary["tables"] == "1" and summary["force_rls"] == "1", summary
+    triggers = rows["equipment_maintenance_inspection_links"]["triggers"].split(",")
+    assert "inspection_work_order_link_guard:O" in triggers, triggers
 
     for migration in non_table_migrations:
         named = _probe(pg_env, PROBE_CATALOG_FILES=migration, **probe_role)

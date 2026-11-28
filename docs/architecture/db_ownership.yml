@@ -311,6 +311,14 @@ tables:
     writers: [sahool-platform]
     readers: []
     source: "migrations/v23_equipment.sql"
+  # v294 (Madar #321): one maintenance work order per approved inspection evidence version. The
+  # platform writes the link with the work order; v294's trigger (not platform code) reads the
+  # field-management-owned inspection rows under the caller's role, as v277 does for the close.
+  equipment_maintenance_inspection_links:
+    owner: sahool-platform
+    writers: [sahool-platform]
+    readers: []
+    source: "migrations/v294_inspection_work_order_link.sql"
   equipment_telemetry_frames:
     owner: actuator-service
     writers: [actuator-service]

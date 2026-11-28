@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.equipment_models import (
     EquipmentRequest,
+    InspectionWorkOrderRef,
     MaintenanceRequest,
 )
 from api.idempotency import model_digest
@@ -168,6 +169,13 @@ async def log_maintenance(
             )
             if not exists:
                 raise HTTPException(status_code=404, detail="المعدّة غير موجودة")
+            # Madar #321: من نسخة تفتيشٍ معتمدة أمرٌ واحد؛ الإعادة تُرجِع القائم.
+            if req.inspection is not None:
+                replay = await existing_inspection_work_order(
+                    conn, str(user.tenant_id), equipment_id, req.inspection
+                )
+                if replay is not None:
+                    return replay
             await conn.execute(
                 """INSERT INTO equipment_maintenance
                     (maintenance_id, tenant_id, equipment_id, kind, status,
@@ -183,6 +191,10 @@ async def log_maintenance(
                 req.cost_usd,
                 req.notes,
             )
+            if req.inspection is not None:
+                await link_inspection_work_order(
+                    conn, user, maintenance_id, equipment_id, req.inspection
+                )
             # عطل قيد التنفيذ ⇒ حدّث حالة المعدّة (تتبّع تشغيليّ)
             if req.kind == "breakdown" and req.status == "planned":
                 await conn.execute(
@@ -194,9 +206,20 @@ async def log_maintenance(
                 "MAINTENANCE_LOGGED",
                 "equipment_maintenance",
                 maintenance_id,
-                {"equipment_id": equipment_id, "kind": req.kind, "status": req.status},
+                {"equipment_id": equipment_id, "kind": req.kind, "status": req.status}
+                | (
+                    {"inspection": inspection_link_view(req.inspection)}
+                    if req.inspection is not None
+                    else {}
+                ),
             )
-            return {"maintenance_id": maintenance_id, "message_ar": "سُجّلت الصيانة"}
+            result = {"maintenance_id": maintenance_id, "message_ar": "سُجّلت الصيانة"}
+            if req.inspection is not None:
+                result |= {
+                    "inspection": inspection_link_view(req.inspection),
+                    "replayed": False,
+                }
+            return result
 
         # idempotent عند توفّر مفتاح (إعادة الموبايل لا تُكرّر)؛ وإلّا تنفيذ عاديّ.
         if idem:
@@ -239,3 +262,128 @@ async def list_maintenance(
         }
         for r in rows
     ]
+
+
+# ── أمر صيانة من تفتيشٍ معتمد (Madar #321، الهجرة v294) ─────────────────────────────
+# مع ``MaintenanceRequest.inspection`` يصير صفّ equipment_maintenance أمرَ عملٍ مخطَّطاً مربوطاً
+# بصفٍّ واحد في equipment_maintenance_inspection_links يحمل الحقل والمهمّة ورقم نسخة الدليل
+# وبصمتها. حدود الملكيّة كما في v277: جداول التفتيش ملكُ field-management-service والمنصّة لا
+# تقرؤها؛ مُشغِّل v294 يقرأ صفّ المهمّة FOR SHARE تحت دور المُنادي ومستأجره ويرفض نسخةً لا تطابق
+# الحقل/البصمة/المعدّة (SH012)، أو حلّت محلّها أحدث (SH011)، أو لم تُعتمَد (SH009)، أو لم يعد
+# اعتمادها قائماً (SH010). مرّة واحدة لكلّ نسخة: قفل استشاريّ على (المستأجر، المهمّة، النسخة)
+# يجعل الطلب المتزامن الثاني يجد الرابط ويُعيده، والقيد الفريد يحمي أيّ كاتبٍ آخر.
+# الدوالّ في آخر الملفّ كي لا تنزاح مراسي أسطر المسارات أعلاه.
+
+_INSPECTION_LINK_TABLE = "equipment_maintenance_inspection_links"
+
+# رفوض مُشغِّل v294 والقيد الفريد: تعارضٌ مع الحالة المخزّنة، لا انقطاع قاعدة.
+_INSPECTION_REFUSALS: dict[str, dict[str, str]] = {
+    "SH009": {
+        "error": "inspection_approval_required",
+        "message": "لم تُعتمَد نسخة التفتيش هذه. يُفتَح أمر الصيانة من نسخةٍ معتمدة فقط",
+    },
+    "SH010": {
+        "error": "inspection_approval_revoked",
+        "message": "لم يعد اعتماد نسخة التفتيش قائماً (أُعيدت أو أُعيد فتح المهمة أو تغيّرت الصورة)",
+    },
+    "SH011": {
+        "error": "inspection_version_superseded",
+        "message": "حلّت محلّ نسخة التفتيش هذه نسخةٌ أحدث. حدّث البيانات",
+    },
+    "SH012": {
+        "error": "inspection_work_order_reference_mismatch",
+        "message": "مرجع التفتيش لا يطابق الحقل أو المهمة أو البصمة أو المعدّة المصرَّح بها",
+    },
+    "23505": {
+        "error": "inspection_work_order_conflict",
+        "message": "فُتح أمر صيانة لهذه النسخة بالتزامن. أعد الطلب لقراءته",
+    },
+}
+
+
+def inspection_refusal(exc: Exception) -> HTTPException | None:
+    """409 مسمّى لرفضٍ من v294، أو ``None`` لأيّ خطأ آخر (يبقى كما هو)."""
+    detail = _INSPECTION_REFUSALS.get(getattr(exc, "sqlstate", None))
+    return HTTPException(status_code=409, detail=detail) if detail else None
+
+
+def inspection_link_view(ref: InspectionWorkOrderRef) -> dict:
+    return {
+        "field_id": ref.field_id,
+        "task_id": str(ref.task_id),
+        "evidence_version": ref.evidence_version,
+        "evidence_digest": ref.evidence_digest,
+    }
+
+
+async def existing_inspection_work_order(
+    conn, tenant_id: str, equipment_id: str, ref: InspectionWorkOrderRef
+) -> dict | None:
+    """يُسلسِل على النسخة ثمّ يُعيد أمرها القائم (إعادة) أو ``None`` (أوّل طلب).
+
+    قبل v294 لا جدول للرابط: يُرفَض الطلب صراحةً (لا أمرَ صيانةٍ بلا رابطه).
+    """
+    if await conn.fetchval("SELECT to_regclass($1)", f"public.{_INSPECTION_LINK_TABLE}") is None:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "inspection_work_order_unavailable",
+                "message": "ربط أمر الصيانة بالتفتيش غير متاح قبل تطبيق الهجرة v294",
+            },
+        )
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        f"inspection-work-order:{tenant_id}:{ref.task_id}:{ref.evidence_version}",
+    )
+    row = await conn.fetchrow(
+        """SELECT maintenance_id, equipment_id, field_id, evidence_digest
+              FROM equipment_maintenance_inspection_links
+             WHERE tenant_id = $1::uuid AND task_id = $2 AND evidence_version = $3""",
+        tenant_id,
+        ref.task_id,
+        ref.evidence_version,
+    )
+    if row is None:
+        return None
+    stored = (row["equipment_id"], row["field_id"], str(row["evidence_digest"]).strip())
+    if stored != (equipment_id, ref.field_id, ref.evidence_digest):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "inspection_work_order_reference_mismatch",
+                "message": "فُتح أمر صيانة لهذه النسخة بمرجعٍ آخر",
+                "maintenance_id": row["maintenance_id"],
+            },
+        )
+    return {
+        "maintenance_id": row["maintenance_id"],
+        "message_ar": "أمر الصيانة لهذه النسخة المعتمدة موجود",
+        "inspection": inspection_link_view(ref),
+        "replayed": True,
+    }
+
+
+async def link_inspection_work_order(
+    conn, user, maintenance_id: str, equipment_id: str, ref: InspectionWorkOrderRef
+) -> None:
+    """يثبّت الرابط؛ رفض المُشغِّل أو القيد يصير 409 مسمّى وتُرتَدّ المعاملة كلّها."""
+    try:
+        await conn.execute(
+            """INSERT INTO equipment_maintenance_inspection_links
+                (maintenance_id, tenant_id, equipment_id, field_id, task_id, evidence_version,
+                 evidence_digest, created_by)
+               VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8)""",
+            maintenance_id,
+            str(user.tenant_id),
+            equipment_id,
+            ref.field_id,
+            ref.task_id,
+            ref.evidence_version,
+            ref.evidence_digest,
+            str(user.user_id),
+        )
+    except Exception as exc:  # noqa: BLE001 - only the named v294 refusals are translated
+        named = inspection_refusal(exc)
+        if named is None:
+            raise
+        raise named from exc
