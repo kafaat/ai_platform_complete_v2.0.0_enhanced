@@ -2331,10 +2331,11 @@ def test_v292_migration_aborts_when_evidence_table_is_busy(direction):
 
     async def target():
         suffix = ".down.sql" if direction == "down" else ".sql"
-        migration = (ROOT / "migrations" / ("v292_inspection_equipment_evidence" + suffix))
+        migration = ROOT / "migrations" / ("v292_inspection_equipment_evidence" + suffix)
         blocker = await asyncpg.connect(ADMIN_DSN)
         migrator = await asyncpg.connect(ADMIN_DSN)
         try:
+
             async def snapshot(conn):
                 return await conn.fetchrow(
                     """SELECT EXISTS (
