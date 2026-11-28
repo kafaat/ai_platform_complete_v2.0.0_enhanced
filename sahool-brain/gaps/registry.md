@@ -9546,7 +9546,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 
 ## LANDSAT-BACKFILL-UNBOUND-SCENE-TAKES-SLOT-01 — مشهد حراريّ بلا عقد كتالوج يأخذ خانة الملء الشهريّ ثمّ يُرفض
 
-- **الحالة:** open على main `ae47c33d`؛ الإصلاح في الفرع `claude/landsat-backfill-eligibility-20261128` (نقلٌ لالتزامَي #1667 فوق main)، وينتظر CI ومراجعة المستشفى وإيصال المختبر.
+- **الحالة:** fixed في حامل سدّ الفجوات `claude/carrier-gap-closure-1666-20261128` (التزاما #1667 منقولان فوق main `ae47c33d`: `4dca8005` و`07ad4de4`)؛ القبول بـCI والمستشفى وإيصال المختبر على رأس الحامل، والدمج بموافقة المالك.
 - **المصدر:** ملاحظة Devin على #1666 (`services/raster-service/stac_search.py:460`)؛ الاختيار في `services/raster-service/scene_policy.py:355` يعدّ المشهد ضمن الحدّ الشهريّ، والقارئ في `services/raster-service/landsat_st.py` يرفضه بلا عقد.
 - **الأثر:** مشهد صافٍ بلا `raster:bands` يتقدّم مشهداً أغيم بعقد صالح، فيستهلك الخانة ويفشل، ولا يُجرَّب الصالح. لا قيمة مختلَقة؛ الأثر نقص اكتمال.
 - **الشاهد:** `tests_v9/test_non_claude_gap_closure.py::test_landsat_scene_without_catalogue_contract_cannot_take_backfill_slot` يفشل على `ae47c33d` وينجح مع الإصلاح (12/12 في الملفّ).
@@ -9554,34 +9554,34 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 
 ## IRR-F01-COMPENSATION-U1-UNCERTIFIED-01 — حالات التعويض تُشهَد في المجموعة الجديدة وحدها
 
-- **الحالة:** open (follow-up)؛ قبل المالك الشهادة على fresh وحدها في 2026-11-28 قبل دمج #1666.
+- **الحالة:** fixed في `claude/carrier-gap-closure-1666-20261128` (`82a488b4`): مرحلة U1 الثانية `upgrade_gate_u1.sh --to-head` تطبّق البيان كاملاً على قاعدة U1 نفسها، ثمّ `run_suite.sh upgrade-head` يلزم الحالات العشر. محلّيّاً على PostgreSQL 16: البيان 281/281 فوق قاعدة v196، وبصمة القدرة القديمة محفوظة، و29 حالة ناجحة مع تحقّق JUnit. كان قبول المالك للشهادة على fresh وحدها (2026-11-28) سارياً حتّى هذا الإصلاح.
 - **المصدر:** `scripts/irr_f01/run_suite.sh:16` يضيف `tests_v9/test_irr_f01_compensation_live_pg.py` إلى `fresh` فقط، و`scripts/irr_f01/required_cases.py:30` و`:53` يلزمان الحالات العشر في `fresh`.
 - **السبب:** أساس مجموعة الترقية U1 يتوقّف عند v196، قبل دالّة الانتقال في v205 التي يحتاجها الملفّ.
 - **الحدّ:** نجحت العشر في CI على `9cc27ed0` وفي إيصال المختبر 1666-v2 (fresh 58)؛ مسار الترقية من قاعدة قائمة لم يُقَس لهذه الحالات.
 
 ## FM-INSPECTION-PRE-V292-NO-CI-LANE-01 — مسار التفتيش قبل v292 بلا خطّ CI حيّ
 
-- **الحالة:** open (follow-up).
+- **الحالة:** fixed في `claude/carrier-gap-closure-1666-20261128` (`82a488b4`): خطوة Integration تبني قاعدةً بالبيان ناقصاً v292 (280 هجرة) وتشغّل رحلة #1669 مع `FIELD_TASK_PRE_V292_REQUIRED=1`. محلّيّاً: الرحلة تنجح على تلك القاعدة، والمجموعة الكاملة 31/31 على المخطّط الكامل.
 - **المصدر:** `services/field-management-service/fm_task_inspection.py:180` (فحص العمود) وما يليه من أشكال الإدراج؛ CI يطبّق البيان كاملاً فلا يرى مخطّطاً بلا `equipment_id`.
 - **الشاهد الموجود:** إيصال المختبر 1666-v2 على قاعدتين حقيقيّتين (بلا v291/v292، وبـv291 دون v292): القراءة والإرسال بلا معدّة 200 ببصمة v274، وتصريح المعدّة 409 يسمّي v292 بلا تغيير جدول، ثمّ 200 بعد تطبيق v292 على العمليّة نفسها بلا إعادة تشغيل. ملاحظة Devin غير منشورة على #1666.
 - **العلاج المقترح:** خطّ CI بقاعدة تُهاجَر حتّى v291؛ والمسوّدة #1669 تقترح رحلة HTTP القديمة. كود التوافق انتقاليّ يُزال بعد تطبيق v292 في كلّ بيئة.
 
 ## V292-MIGRATION-LOCK-WAIT-UNBOUNDED-01 — v292 بلا مهلة قفل تحجب تطبيقها
 
-- **الحالة:** open — تحجب تطبيق v292 في أيّ بيئة؛ المسوّدة #1669 تضيف `SET LOCAL lock_timeout = '15s'` للصعود والنزول.
+- **الحالة:** fixed في `claude/carrier-gap-closure-1666-20261128` (التزامات #1669 المنقولة `6b60bba9` و`93e8ed7f` و`d02ff082`): `SET LOCAL lock_timeout = '15s'` في الصعود والنزول. اختبار القارئ المنافس يتطلّب `55P03` بلا أيّ تغيير مخطّط: يفشل على v292 في main بـ`57014` وينجح بعد الإصلاح (محلّيّاً). تطبيق v292 نفسه يبقى بموافقة مستقلّة.
 - **المصدر:** `migrations/v292_inspection_equipment_evidence.sql:5` (`ADD COLUMN` يأخذ ACCESS EXCLUSIVE) بلا مهلة، مقابل `migrations/v291_scouting_task_page_index.sql:3`.
 - **الحدّ:** v291 تبني فهرسها دون `CONCURRENTLY`؛ مقبول إن كان `field_tasks` صغيراً في الإنتاج، ويُتحقَّق قبل التطبيق. لا موافقة على تطبيق أيّ منهما ضمن #1666.
 
 ## IRR-DAILY-MPC-WELL-WINDOW-OVERREACH-01 — نافذة حجب البئر اليوميّة تتجاوز أيّام التنبّؤ
 
-- **الحالة:** open (follow-up)؛ fail-closed.
+- **الحالة:** fixed في `claude/carrier-gap-closure-1666-20261128` (`7e28d6ed`): الحالة القانونيّة تحمل `forecast_window_end_utc` (نهاية آخر يوم تنبّؤ محلّيّ، خارج بصمة الحالة)، والمسار يفحص `[now, end]` في استدعاء واحد مع بديل الرسم الموسميّ؛ الحدّ الغائب أو غير المقروء أو الساذج أو الماضي يُبقي النافذة الأوسع. 50 حالة في `tests_v9/test_canonical_water_state_mpc.py`، تسع منها تفشل بلا الإصلاح.
 - **المصدر:** `services/sahool-platform/api/routers/irrigation_mpc.py:233` و`:252` و`:268` تفحص التخصيص على `[now, now + horizon_days)`، بينما التنبّؤ اليوميّ في `services/sahool-platform/api/canonical_water_state.py` يغطّي أيّاماً تقويميّة محلّيّة تنتهي عند منتصف ليل اليوم الأخير.
 - **الأثر:** لطلب يوم واحد، بئرٌ مخصَّص صباح الغد يحجب خطّة اليوم. حجبٌ زائد فقط؛ لا يُسمح بشيء غير آمن.
 - **العلاج المقترح:** حمل تقويم التنبّؤ المحلّيّ في `CanonicalWaterState` (عقد ببصمات يشاركه المسار الساعيّ) واشتقاق الحدّ منه. ملاحظة Devin غير منشورة على #1666.
 
 ## LANDSAT-REQUESTER-PAYS-DEPLOY-UNPROVEN-01 — قراءة أصول Landsat بدفع الطالب غير مثبتة في النشر
 
-- **الحالة:** open — يحتاج إثبات قراءة على staging.
+- **الحالة:** partial — الكود مُصلَح في `claude/carrier-gap-closure-1666-20261128` (`d05620eb`): `_open_raster` يفتح كائنات `s3://usgs-landsat/collection02/level-2/standard/` وحدها تحت `AWS_REQUEST_PAYER=requester` (اختبار مقيس). يبقى مفتوحاً إثباتُ قراءةٍ على staging واعتمادات AWS الموقِّعة، وهي إعداد نشر يحتاج موافقة المالك.
 - **المصدر:** `services/raster-service/landsat_st.py:99` يمرّر أصول `s3://usgs-landsat/collection02/level-2/standard/` إلى GDAL مباشرة؛ لا يضبط المستودع `AWS_REQUEST_PAYER` ولا اعتمادات S3، واختبارات الـraster تقرأ ملفّات TIFF محلّيّة.
 - **الأثر:** قراءة منشورة قد تُرفض بعدم الصلاحيّة فتظهر خطأً لا قيمةً مختلَقة.
 - **الحدّ:** أيّ تعديل لمتغيّرات Railway يحتاج موافقة المالك؛ Railway للقراءة فقط في جلسات الوكلاء. ملاحظة Devin غير منشورة على #1666.
