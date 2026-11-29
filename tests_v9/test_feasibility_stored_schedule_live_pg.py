@@ -435,6 +435,37 @@ async def test_negative_control_without_the_field_check_the_hidden_schedule_leak
         assert (await _farm_scoped_lookups(live))["hid:manager"] == 200
 
 
+@_needs_owner
+@pytest.mark.parametrize("payload_is_visible", [True, False])
+async def test_route_rejects_mismatched_stored_field_identity(farm_scope_on, payload_is_visible):
+    """Exercise a real inconsistent persisted row, not a patched connection.
+
+    The owner must reject it too: farm visibility cannot repair broken custody.
+    """
+    async with _Platform() as live:
+        visible, hidden = await live.seed_farm_scope()
+        payload_field, row_field = (visible, hidden) if payload_is_visible else (hidden, visible)
+        digest = await live.store(live.tenant, payload_field)
+        owner = await live.feasibility(live.tenant, _scenario_referencing(digest), role="owner")
+        assert owner.status_code == 200, owner.text
+        # Synthetic corruption by the test schema owner only; keep the digest-covered
+        # payload intact so the mismatch cannot be dismissed as an invalid digest.
+        changed = await live.admin.execute(
+            "UPDATE hourly_irrigation_mpc_schedules SET field_id = $1 "
+            "WHERE tenant_id = $2::uuid AND schedule_digest = $3",
+            row_field,
+            live.tenant,
+            digest,
+        )
+        assert changed == "UPDATE 1"
+        for role, user_id in (("manager", _SCOPED_READER), ("owner", "feasibility-owner")):
+            response = await live.feasibility(
+                live.tenant, _scenario_referencing(digest), role=role, user_id=user_id
+            )
+            assert response.status_code == 422, response.text
+            assert "no stored schedule" in response.text
+
+
 def _manual_scenario() -> dict:
     scenario = _scenario_referencing("0" * 64)
     grid = scenario["options"][0]
