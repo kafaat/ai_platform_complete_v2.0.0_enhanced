@@ -481,3 +481,32 @@ def test_a_global_chunk_returned_by_both_searches_is_scoped_once(monkeypatch):
     assert [a["chunk_id"] for a in evidence["annotations"]] == ["local"]
     # The global chunk came back from both searches but is one piece of evidence.
     assert evidence["rejected"] == [{"chunk_id": "global-far", "reason": "geometry_disjoint"}]
+
+
+@pytest.mark.parametrize("empty_field", ["", [], None])
+def test_a_global_chunk_with_an_empty_field_id_stays_a_general_reference(empty_field):
+    """Global references may store the absent field dimension as "" or []; that is no field."""
+    chunk = KnowledgeChunk(
+        chunk_id="global-ref",
+        tenant_id="__global__",
+        text="general salinity guidance",
+        source_type="external_reference",
+        document_id="fao-1",
+        chunk_index=0,
+        total_chunks=1,
+        metadata={
+            "evidence_level": "document",
+            "source_class": "external_reference",
+            "source_uri": "https://example.org/fao-1",
+            "source_revision": "r1",
+            "publisher": "FAO",
+            "license": "CC-BY-4.0",
+            "field_id": empty_field,
+        },
+    )
+    annotation = RetrievedAnnotation(chunk, 0.5, 0.5, 0.1).as_annotation()
+    assert annotation["field_id"] is None
+    assert annotation["spatial_scope"] is None
+    evidence = _scope([annotation])
+    assert evidence["rejected"] == []
+    assert [a["spatial_match"] for a in evidence["annotations"]] == ["general_reference"]
