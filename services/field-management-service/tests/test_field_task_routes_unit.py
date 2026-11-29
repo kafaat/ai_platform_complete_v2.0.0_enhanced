@@ -373,3 +373,119 @@ def test_load_and_record_use_the_probe_not_a_fixed_column():
         "naming the v292 column unconditionally makes every evidence read fail with "
         "UndefinedColumn (503) on a pre-v292 store (Devin review on #1666)"
     )
+
+
+@pytest.mark.parametrize(
+    ("history", "events", "status", "expected"),
+    [
+        ([1], [(2, "submit", 1), (3, "approve", 1)], "in_progress", True),
+        ([1, 2], [(2, "submit", 1), (3, "approve", 1)], "in_progress", False),
+        (
+            [1, 2],
+            [(2, "submit", 1), (3, "approve", 1), (4, "submit", 2), (5, "approve", 1)],
+            "in_progress",
+            False,
+        ),
+        ([1], [(2, "approve", 1)], "in_progress", False),
+        (
+            [1, 2],
+            [(2, "submit", 1), (3, "approve", 1), (4, "submit", 2), (5, "approve", 2)],
+            "completed",
+            True,
+        ),
+        (
+            [1],
+            [(2, "submit", 1), (3, "approve", 1), (4, "reopen", None)],
+            "pending",
+            False,
+        ),
+    ],
+)
+def test_an_approval_never_holds_for_a_superseded_version(history, events, status, expected):
+    versions = [dict(V1, version=v, equipment_id=f"eqp_{v}", digest=str(v) * 64) for v in history]
+    handoff = [_event(1, "accept")] + [
+        _event(rev, action, actor="9" if action == "approve" else "5", version=version)
+        for rev, action, version in events
+    ]
+    result = fm_task_inspection.view(_task(evidence=versions, status=status), handoff, _caller())
+    assert result["evidence_approved"] is expected
+    # An obsolete version stays readable as history, never as the current approval.
+    if len(history) > 1 and not expected:
+        assert result["approved_evidence"]["version"] == 1
+        assert result["current_evidence"]["version"] == 2
+        assert result["evidence_pending_review"] is True
+
+
+def test_a_changed_photo_revokes_an_equipment_approval():
+    events = [
+        _event(1, "accept"),
+        _event(2, "submit", version=1),
+        _event(3, "approve", actor="9", version=1),
+    ]
+    equipment = dict(V1, equipment_id="eqp_1", digest="1" * 64)
+    held = fm_task_inspection.view(_task(evidence=[equipment]), events, _caller())
+    assert held["evidence_approved"] is True
+    stale = fm_task_inspection.view(_task(evidence=[equipment], photo=PHOTO), events, _caller())
+    assert (stale["evidence_approved"], stale["evidence_pending_review"]) == (False, True)
+
+
+def test_the_view_exposes_no_unconsumed_equipment_reference():
+    """No client reads an approved-equipment reference; the payload must not grow one silently."""
+    events = [
+        _event(1, "accept"),
+        _event(2, "submit", version=1),
+        _event(3, "approve", actor="9", version=1),
+    ]
+    equipment = dict(V1, equipment_id="eqp_1", digest="1" * 64)
+    result = fm_task_inspection.view(_task(evidence=[equipment]), events, _caller())
+    assert "approved_equipment_reference" not in result
+
+
+def _approve_against(monkeypatch, evidence, events, reviewed_version):
+    """Run the approve branch of _finding over an in-memory task (no database)."""
+    import asyncio
+    from contextlib import asynccontextmanager
+
+    appended = []
+
+    @asynccontextmanager
+    async def connection(_caller):
+        yield object()
+
+    async def load(*_args, **_kwargs):
+        return _task(evidence=evidence), list(events)
+
+    async def eligible(*_args):
+        return True
+
+    async def append(*args):
+        appended.append(args)
+
+    monkeypatch.setattr(fm_task_inspection, "caller_connection", connection)
+    monkeypatch.setattr(fm_task_inspection, "_load", load)
+    monkeypatch.setattr(fm_task_inspection, "_eligible", eligible)
+    monkeypatch.setattr(fm_task_inspection, "_append", append)
+    request = fm_task_inspection.InspectionFinding(
+        action="approve",
+        expected_revision=events[-1]["revision"],
+        reason="reviewed",
+        evidence_version=reviewed_version,
+    )
+    finding = fm_task_inspection._finding("f-1", "t-1", request, _caller("9", "agronomist"))
+    try:
+        asyncio.run(finding)
+    except HTTPException as exc:
+        return exc.status_code, exc.detail, appended
+    return None, None, appended
+
+
+def test_approval_refuses_a_reviewed_version_that_is_not_the_newest(monkeypatch):
+    """A newer immutable version supersedes the submitted one: approving it would bless history."""
+    events = [_event(1, "accept"), _event(2, "submit", version=1)]
+    newer = dict(V1, version=2, notes="later")  # same (absent) photo: only the version differs
+    status, detail, appended = _approve_against(monkeypatch, [V1, newer], events, 1)
+    assert (status, detail) == (409, "تغيرت نسخة الدليل. أعد النتيجة للاستكمال")
+    assert appended == []
+    # Control: with the submitted version still the newest, the same approval is recorded.
+    status, _, appended = _approve_against(monkeypatch, [V1], events, 1)
+    assert status is None and len(appended) == 1

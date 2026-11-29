@@ -2213,7 +2213,7 @@
       "function": "economics_break_even_endpoint",
       "method": "GET",
       "path": "/api/v1/economics/break-even",
-      "line": 139,
+      "line": 134,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/economics.py::GET /api/v1/economics/break-even::economics_break_even_endpoint"
@@ -2223,7 +2223,7 @@
       "function": "economics_categories_endpoint",
       "method": "GET",
       "path": "/api/v1/economics/cost-categories",
-      "line": 108,
+      "line": 103,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/economics.py::GET /api/v1/economics/cost-categories::economics_categories_endpoint"
@@ -2233,7 +2233,7 @@
       "function": "economics_feasibility_endpoint",
       "method": "POST",
       "path": "/api/v1/economics/feasibility",
-      "line": 114,
+      "line": 109,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/economics.py::POST /api/v1/economics/feasibility::economics_feasibility_endpoint"
@@ -2263,7 +2263,7 @@
       "function": "list_maintenance",
       "method": "GET",
       "path": "/api/v1/equipment/{equipment_id}/maintenance",
-      "line": 218,
+      "line": 225,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/equipment.py::GET /api/v1/equipment/{equipment_id}/maintenance::list_maintenance"
@@ -2283,7 +2283,7 @@
       "function": "log_maintenance",
       "method": "POST",
       "path": "/api/v1/equipment/{equipment_id}/maintenance",
-      "line": 151,
+      "line": 153,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/equipment.py::POST /api/v1/equipment/{equipment_id}/maintenance::log_maintenance"

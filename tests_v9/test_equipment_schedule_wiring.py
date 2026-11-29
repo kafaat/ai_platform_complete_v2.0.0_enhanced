@@ -146,3 +146,87 @@ async def test_cancelled_breakdown_preserves_asset_state(monkeypatch):
                 {"equipment_id": asset_id, "kind": "breakdown", "status": status},
             )
     assert len(events) == 4
+
+
+async def test_equipment_sql_scope_is_independent_of_rls(monkeypatch):
+    """Two tenants are deliberately visible in temporary tables: SQL must still scope."""
+    import asyncpg
+    from api import main
+    from api.equipment_models import MaintenanceRequest
+    from api.routers import equipment
+    from core.canonical_schemas import UserRole, UserSchema
+    from fastapi import HTTPException
+
+    tenant, other = uuid4(), uuid4()
+    user = UserSchema(
+        user_id=str(uuid4()), tenant_id=str(tenant), role=UserRole.MANAGER, name_ar="مراجع"
+    )
+    events = []
+
+    async def record_event(conn, actor, name, aggregate_type, aggregate_id, payload):
+        events.append(aggregate_id)
+
+    monkeypatch.setattr(equipment, "_emit_domain_event", record_event)
+    async with asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], min_size=1, max_size=1) as pool:
+        monkeypatch.setattr(main, "_DB_POOL", pool)
+        async with pool.acquire() as conn:
+            if os.getenv("EQUIPMENT_SCHEDULE_CERTIFICATION_REQUIRED") == "1":
+                assert (
+                    await conn.fetchval(
+                        "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user"
+                    )
+                    is False
+                )
+            await conn.execute("""
+                CREATE TEMP TABLE equipment (LIKE public.equipment INCLUDING DEFAULTS);
+                CREATE TEMP TABLE equipment_maintenance
+                    (LIKE public.equipment_maintenance INCLUDING DEFAULTS);
+            """)
+            await conn.execute(
+                """
+                INSERT INTO equipment (equipment_id, tenant_id, name, type, status)
+                VALUES ('own', $1, 'Own', 'pump', 'operational'),
+                       ('foreign', $2, 'Foreign', 'pump', 'operational')
+                """,
+                tenant,
+                other,
+            )
+            await conn.execute(
+                """
+                INSERT INTO equipment_maintenance
+                    (maintenance_id, equipment_id, tenant_id, kind, status)
+                VALUES ('own-history', 'own', $1, 'inspection', 'done'),
+                       ('foreign-history', 'foreign', $2, 'inspection', 'done'),
+                       ('foreign-same-id', 'own', $2, 'inspection', 'done')
+                """,
+                tenant,
+                other,
+            )
+            assert await conn.fetchval("SELECT count(*) FROM equipment") == 2
+        legacy = await equipment.list_equipment(user=user, summary=False)
+        summary = await equipment.list_equipment(user=user, summary=True)
+        assert [asset["equipment_id"] for asset in legacy] == ["own"]
+        assert [asset["equipment_id"] for asset in summary["assets"]] == ["own"]
+        history = await equipment.list_maintenance("own", user=user)
+        assert [row["maintenance_id"] for row in history] == ["own-history"]
+        assert await equipment.list_maintenance("foreign", user=user) == []
+        with pytest.raises(HTTPException) as exc:
+            await equipment.log_maintenance(
+                "foreign", MaintenanceRequest(kind="breakdown"), idem=None, user=user
+            )
+        assert exc.value.status_code == 404
+        assert not events
+        result = await equipment.log_maintenance(
+            "own", MaintenanceRequest(kind="breakdown"), idem=None, user=user
+        )
+        assert events == [result["maintenance_id"]]
+        async with pool.acquire() as conn:
+            foreign_status = await conn.fetchval(
+                "SELECT status FROM equipment WHERE equipment_id = 'foreign'"
+            )
+            own_status = await conn.fetchval(
+                "SELECT status FROM equipment WHERE equipment_id = 'own'"
+            )
+            assert foreign_status == "operational"
+            assert own_status == "broken"
+            assert await conn.fetchval("SELECT count(*) FROM equipment_maintenance") == 4

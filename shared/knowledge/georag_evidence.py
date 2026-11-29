@@ -75,6 +75,8 @@ def _classify(
         return "tenant_scope_mismatch", ""
     if any(not isinstance(ann.get(k), str) or not ann[k].strip() for k in _PROVENANCE):
         return "provenance_incomplete", ""
+    if ann.get("field_id") is not None and ann["field_id"] != field_id:
+        return "field_scope_mismatch", ""
     scope = ann.get("spatial_scope")
     if scope is not None and not isinstance(scope, dict):
         return "spatial_scope_invalid", ""
@@ -184,7 +186,7 @@ def fetch_annotations(
     base_url: str | None = None,
     *,
     tenant_id: str,
-    field_id: str,
+    field_id: str | None,
     query: str,
     crop: str | None = None,
     region: str | None = None,
@@ -216,3 +218,72 @@ def fetch_annotations(
         return [], _UNAVAILABLE
     rows = payload.get("annotations") if isinstance(payload, dict) else None
     return (rows, None) if isinstance(rows, list) else ([], _UNAVAILABLE)
+
+
+def fetch_scoped_annotations(
+    *,
+    tenant_id: str,
+    field_id: str,
+    field_geometry: Any,
+    query: str,
+    headers: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Try exact field retrieval, then a bounded geometry-only fallback.
+
+    The normal field filter cannot return tenant documents indexed solely by geometry.
+    Search the same authenticated tenant without that filter only when the first search
+    succeeds but supplies no spatial match. Admit only explicitly field-less geometry
+    annotations, checked against the authoritative field polygon. An older retrieval
+    service without explicit indexed field identity cannot supply fallback evidence.
+    This is bounded retrieval, not an exhaustive spatial corpus search.
+    """
+    annotations, error = fetch_annotations(
+        tenant_id=tenant_id, field_id=field_id, query=query, headers=headers
+    )
+    context = {
+        "tenant_id": tenant_id,
+        "field_id": field_id,
+        "field_geometry": field_geometry,
+    }
+    evidence = scope_annotations(annotations, retrieval_error=error, **context)
+    if (
+        error
+        or evidence["status"] == "evidence_available"
+        or parse_geometry(field_geometry) is None
+    ):
+        return evidence
+
+    candidates, error = fetch_annotations(
+        tenant_id=tenant_id, field_id=None, query=query, headers=headers, final_k=10
+    )
+    if error:
+        return scope_annotations(annotations, retrieval_error=error, **context)
+    geometry_only = [
+        row
+        for row in candidates
+        if isinstance(row, dict)
+        and "field_id" in row
+        and row["field_id"] is None
+        and row.get("tenant_id") in (tenant_id, GLOBAL_REFERENCE_TENANT)
+        and isinstance(row.get("spatial_scope"), dict)
+        and row["spatial_scope"].get("geometry") is not None
+    ]
+    return scope_annotations(_unique_chunks(annotations + geometry_only), **context)
+
+
+def _unique_chunks(rows: list[Any]) -> list[Any]:
+    """Drop repeats of one (tenant_id, chunk_id), keeping the first occurrence's position.
+
+    A global reference passes the exact field filter (it may lack a field dimension), so the
+    unfiltered fallback can return the same chunk again; it is one piece of evidence.
+    """
+    seen: set[tuple[Any, Any]] = set()
+    unique: list[Any] = []
+    for row in rows:
+        if isinstance(row, dict) and row.get("chunk_id") is not None:
+            key = (row.get("tenant_id"), row["chunk_id"])
+            if key in seen:
+                continue
+            seen.add(key)
+        unique.append(row)
+    return unique

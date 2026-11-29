@@ -167,7 +167,7 @@ medium,sahool-platform,function,assess_planet_scale_readiness,services/sahool-pl
 medium,sahool-platform,function,tile_cdn_policy,services/sahool-platform/api/gis_phase7_enterprise.py,74,0,review_before_delete,False
 medium,sahool-platform,class,IPMStage,services/sahool-platform/api/ipm_advisor.py,24,0,review_before_delete,False
 medium,sahool-platform,function,supported_pests,services/sahool-platform/api/ipm_advisor.py,332,0,review_before_delete,False
-medium,sahool-platform,function,reserve_authoritative_intent,services/sahool-platform/api/irrigation_authoritative_reservation.py,18,0,review_before_delete,False
+medium,sahool-platform,function,reserve_authoritative_intent,services/sahool-platform/api/irrigation_authoritative_reservation.py,49,0,review_before_delete,False
 medium,sahool-platform,function,reserve_and_request_dispatch,services/sahool-platform/api/irrigation_capacity_reservation.py,316,0,review_before_delete,False
 medium,sahool-platform,function,certify_irrigation_production_runtime,services/sahool-platform/api/irrigation_closed_loop_learning.py,397,0,review_before_delete,False
 medium,sahool-platform,function,build_commissioning_evidence,services/sahool-platform/api/irrigation_commissioning_certification.py,123,0,review_before_delete,False
@@ -177,9 +177,8 @@ medium,sahool-platform,class,PumpEngineeringContract,services/sahool-platform/ap
 medium,sahool-platform,class,EmitEventExecutionRequestPort,services/sahool-platform/api/irrigation_execution_request_port.py,95,0,review_before_delete,False
 medium,sahool-platform,function,resolve_source_paths,services/sahool-platform/api/irrigation_path_query.py,63,0,review_before_delete,False
 medium,sahool-platform,function,compensate_dispatch_failure,services/sahool-platform/api/irrigation_reservation_adapter.py,506,0,review_before_delete,False
-medium,sahool-platform,function,aquifer_period_budget_resolver,services/sahool-platform/api/irrigation_source_binding.py,690,0,review_before_delete,False
-medium,sahool-platform,function,settle_aquifer_reservation,services/sahool-platform/api/irrigation_source_binding.py,762,0,review_before_delete,False
-medium,sahool-platform,function,revoke_aquifer_budget,services/sahool-platform/api/irrigation_source_binding.py,824,0,review_before_delete,False
+medium,sahool-platform,function,settle_aquifer_reservation,services/sahool-platform/api/irrigation_source_binding.py,766,0,review_before_delete,False
+medium,sahool-platform,function,revoke_aquifer_budget,services/sahool-platform/api/irrigation_source_binding.py,828,0,review_before_delete,False
 medium,sahool-platform,function,live_water_sets,services/sahool-platform/api/lab_store.py,518,0,review_before_delete,False
 medium,sahool-platform,function,append_water_analysis_revision,services/sahool-platform/api/lab_store.py,529,0,review_before_delete,False
 medium,sahool-platform,function,plan_and_maybe_emit,services/sahool-platform/api/lexicographic_mpc_bridge.py,123,0,review_before_delete,False
@@ -243,7 +242,7 @@ medium,sahool-platform,function,multi_season_summary,services/sahool-platform/co
 medium,sahool-platform,class,ConnectivityState,services/sahool-platform/core/offline_first.py,355,0,review_before_delete,False
 medium,sahool-platform,function,propagate_add,services/sahool-platform/core/provenance.py,124,0,review_before_delete,False
 medium,sahool-platform,class,ReferenceProvenance,services/sahool-platform/core/rag/production_qdrant.py,266,0,review_before_delete,False
-medium,sahool-platform,class,HttpEmbeddingProvider,services/sahool-platform/core/rag/production_qdrant.py,805,0,review_before_delete,False
+medium,sahool-platform,class,HttpEmbeddingProvider,services/sahool-platform/core/rag/production_qdrant.py,809,0,review_before_delete,False
 medium,sahool-platform,function,arbitrate_summary,services/sahool-platform/core/source_of_truth.py,273,0,review_before_delete,False
 medium,sahool-platform,function,detect_zones_of_interest,services/sahool-platform/core/spatial/indicators.py,90,0,review_before_delete,False
 medium,sahool-platform,function,link_farmer_knowledge,services/sahool-platform/core/spatial/indicators.py,202,0,review_before_delete,False

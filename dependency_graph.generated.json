@@ -1,5 +1,5 @@
 {
-  "edge_count": 1163,
+  "edge_count": 1165,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -3442,6 +3442,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/routers/economics.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/etc_dual.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -4689,6 +4699,16 @@
       "relation": "READS",
       "resource": "db://machinery_export_artifacts",
       "to": "db://machinery_export_artifacts",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/irrigation_authoritative_reservation.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://management_zones",
+      "to": "db://management_zones",
       "to_kind": "resource"
     },
     {
@@ -11650,7 +11670,7 @@
     "CALLS": 47,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 633,
+    "READS": 635,
     "ROUTES_TO": 82,
     "WRITES": 394
   },
@@ -11667,8 +11687,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1028,
-      "resolved": 1027,
+      "observed": 1030,
+      "resolved": 1029,
       "unresolved_component_paths": 0
     }
   }

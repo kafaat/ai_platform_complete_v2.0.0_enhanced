@@ -27,7 +27,6 @@
         "OPS-006:declared_above_evidence:evidence-maturity",
         "OPS-007:declared_above_evidence:evidence-maturity",
         "OPS-008:declared_above_evidence:evidence-maturity",
-        "PA-001:declared_above_evidence:evidence-maturity",
         "PA-002:declared_above_evidence:evidence-maturity",
         "PA-003:evidence_above_declared:evidence-maturity",
         "PA-004:declared_above_evidence:evidence-maturity",
@@ -112,6 +111,12 @@
         "DEC-010:evidence_above_declared:evidence-maturity": "Wave 3 (#1587) adds integration-marked evidence: tests_v9/test_model_promotion_ack_live_pg.py (F-D04, certified CI step) and tests_v9/test_governed_learning_review_live_pg.py (G14). Assessed maturity rose 2 -> 3. Declared maturity stays where the 2026-11-14 decision (C-40 #1428) lowered it, until a capability review promotes it."
       },
       "decision": "Under the owner's standing delegation, 2026-11-23 (wave-3 combined PR #1587): admit the drift without promotion"
+    },
+    {
+      "decision": "ratchet lowered 2026-11-29 (aquifer share enforcement at the governed reservation entry point, IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01): the stale entry is retired, no promotion; flagged for capability review",
+      "retired": {
+        "PA-001:declared_above_evidence:evidence-maturity": "Mapper attribution, narrow evidence: tests_v9/test_aquifer_budget_live_pg.py (integration, certified CI step) now resolves a management_zone reservation target to its field through management_zones.field_id on live PostgreSQL. That is one read of the zone table, not management-zone delineation evidence. Assessed maturity rose 2 -> 3 and equals the declared 3; declared is unchanged."
+      }
     }
   ],
   "purpose": "Known legacy drift identities only. New drift and stale baseline entries block; this file is not a capability value source of truth.",
