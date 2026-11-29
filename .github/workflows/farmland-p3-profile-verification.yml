@@ -1,0 +1,50 @@
+name: Farmland P3 reference profile verification
+on:
+  push:
+    branches: [ci/farmland-p3-profile-verification-20261129]
+    paths: [.github/workflows/farmland-p3-profile-verification.yml]
+permissions:
+  contents: read
+jobs:
+  red-green:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BASE: 9e0dd37a003712fff675307e4cbbb9c9e9755017
+      HEAD_SHA: d049cea6aba623eafbc16d9095b5dcdf6709bdb0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: d049cea6aba623eafbc16d9095b5dcdf6709bdb0
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: pip install -r services/soil-service/requirements.txt pytest
+      - name: Replay same tests against immutable parent and candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          mkdir -p "$RUNNER_TEMP/p3-evidence"
+          git worktree add --detach "$RUNNER_TEMP/p3-red" "$BASE"
+          f=services/soil-service/test_soil_p3_products.py
+          cp "$f" "$RUNNER_TEMP/p3-red/$f"
+          sha256sum "$f" "$RUNNER_TEMP/p3-red/$f" | tee "$RUNNER_TEMP/p3-evidence/test-hashes.txt"
+          selector='reclamation_reference_profile or reclamation_profile'
+          set +e
+          (cd "$RUNNER_TEMP/p3-red" && PYTHONPATH="$PWD:$PWD/services/soil-service" python -m pytest "$f" -o addopts= -p no:cacheprovider -k "$selector" -v) 2>&1 | tee "$RUNNER_TEMP/p3-evidence/red.txt"
+          red=${PIPESTATUS[0]}
+          set -e
+          test "$red" -eq 1
+          PYTHONPATH="$PWD:$PWD/services/soil-service" python -m pytest "$f" -o addopts= -p no:cacheprovider -k "$selector" -v 2>&1 | tee "$RUNNER_TEMP/p3-evidence/green.txt"
+          PYTHONPATH="$PWD:$PWD/services/soil-service" python -m pytest "$f" -o addopts= -p no:cacheprovider -q 2>&1 | tee "$RUNNER_TEMP/p3-evidence/full-p3.txt"
+          printf '%s\n' "$BASE" "$HEAD_SHA" "$(git rev-parse HEAD^{tree})" > "$RUNNER_TEMP/p3-evidence/identity.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: farmland-p3-red-green
+          path: ${{ runner.temp }}/p3-evidence
+          if-no-files-found: warn
