@@ -36,14 +36,18 @@ def test_rag_rerank_does_not_swamp_rrf_ranking():
         HybridQdrantRetriever,
         KnowledgeChunk,
         RetrievedAnnotation,
+        weighted_rrf_scores,
     )
 
+    # Real default-weight (0.7/0.3) dense-only adjacent ranks:
+    # s_A = 0.7/61 ≈ 0.0114754, s_B = 0.7/62 ≈ 0.0112903 (gap ≈ 0.0001851).
+    rrf, _, _ = weighted_rrf_scores({"c1": 0.95, "c2": 0.80}, {})
     retriever = HybridQdrantRetriever.__new__(HybridQdrantRetriever)
     top_rrf = RetrievedAnnotation(
         chunk=KnowledgeChunk(
             chunk_id="c1",
             tenant_id="t1",
-            text="FAO-56 crop evapotranspiration irrigation schedule",
+            text="FAO-56 crop evapotranspiration schedule",
             source_type="manual",
             document_id="doc1",
             chunk_index=0,
@@ -51,27 +55,65 @@ def test_rag_rerank_does_not_swamp_rrf_ranking():
             metadata={"evidence_level": "reference"},
         ),
         dense_score=0.95,
-        bm25_score=10.0,
-        fused_score=1.0 / 61.0,  # RRF rank 1
+        bm25_score=None,
+        fused_score=rrf["c1"],
+        dense_rank=1,
     )
-    low_rrf_one_hit = RetrievedAnnotation(
+    second_rrf_multi_hit = RetrievedAnnotation(
         chunk=KnowledgeChunk(
             chunk_id="c2",
             tenant_id="t1",
-            text="wheat unrelated note",
+            text="wheat irrigation salinity barley nitrogen",
             source_type="manual",
             document_id="doc2",
             chunk_index=0,
             total_chunks=1,
             metadata={"evidence_level": "reference"},
         ),
-        dense_score=0.50,
-        bm25_score=2.0,
-        fused_score=1.0 / 62.0,  # RRF rank 2 (adjacent rank gap ≈ 0.000264)
+        dense_score=0.80,
+        bm25_score=None,
+        fused_score=rrf["c2"],
+        dense_rank=2,
     )
-    ranked = retriever._rerank("wheat", [low_rrf_one_hit, top_rrf])
-    assert ranked[0].chunk.chunk_id == "c1"
-    assert ranked[1].rerank_score - ranked[1].fused_score <= 0.001
+    ranked = retriever._rerank(
+        "wheat irrigation salinity barley nitrogen", [second_rrf_multi_hit, top_rrf]
+    )
+    assert [r.chunk.chunk_id for r in ranked] == ["c1", "c2"]
+    assert ranked[0].rerank_score >= ranked[1].rerank_score
+
+    # Exact fused_score ties are broken by higher lexical overlap.
+    tie_low = RetrievedAnnotation(
+        chunk=KnowledgeChunk(
+            chunk_id="t_a",
+            tenant_id="t1",
+            text="generic field note",
+            source_type="manual",
+            document_id="doc3",
+            chunk_index=0,
+            total_chunks=1,
+            metadata={"evidence_level": "reference"},
+        ),
+        dense_score=0.70,
+        bm25_score=None,
+        fused_score=rrf["c2"],
+    )
+    tie_high = RetrievedAnnotation(
+        chunk=KnowledgeChunk(
+            chunk_id="t_b",
+            tenant_id="t1",
+            text="wheat irrigation schedule",
+            source_type="manual",
+            document_id="doc4",
+            chunk_index=0,
+            total_chunks=1,
+            metadata={"evidence_level": "reference"},
+        ),
+        dense_score=0.70,
+        bm25_score=None,
+        fused_score=rrf["c2"],
+    )
+    tied = retriever._rerank("wheat irrigation", [tie_low, tie_high])
+    assert [r.chunk.chunk_id for r in tied] == ["t_b", "t_a"]
 
 
 def test_decision_confidence_caps_single_source_high_level():
