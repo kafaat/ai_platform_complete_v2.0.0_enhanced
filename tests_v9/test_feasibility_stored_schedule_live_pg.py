@@ -456,9 +456,9 @@ async def test_route_resolves_schedule_and_visible_field_in_one_scope(farm_scope
                 yield conn
 
         farm_scope_on.setattr(main, "tenant_connection", counted)
-        # Not a no-op: irrigation_mpc imported tenant_connection by name, so a reintroduced
-        # cross-router field check (_field_belongs_to_tenant) would open a second scope this
-        # counter could not see without patching its captured reference too.
+        # Not a no-op: irrigation_mpc imported tenant_connection by name, so reintroducing its
+        # _field_belongs_to_tenant helper here would open a second scope this counter could
+        # not see without patching that captured reference too.
         farm_scope_on.setattr(irrigation_mpc, "tenant_connection", counted)
         for digest, status in zip(digests, (200, 422), strict=True):
             calls = 0
