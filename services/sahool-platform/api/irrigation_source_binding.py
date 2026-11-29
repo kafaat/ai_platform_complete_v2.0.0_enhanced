@@ -35,10 +35,13 @@ No second allocation store and no second reservation lifecycle exist here:
   seam of the reservation adapter's ``reserve_and_request_dispatch_db``. It locks the
   aquifer (after the adapter's node locks), re-reads the row ``FOR SHARE``, re-verifies the
   planned version, and hands the adapter ``share − proven use``; the adapter adds every
-  outstanding reservation charged to the same aquifer under that lock. **Not wired yet:**
-  no production caller passes it (``irrigation_authoritative_reservation`` calls the adapter
-  without a resolver), and ``settle_aquifer_reservation`` / ``revoke_aquifer_budget`` have no
-  production caller either (IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01).
+  outstanding reservation charged to the same aquifer under that lock. The governed entry
+  point ``irrigation_authoritative_reservation.reserve_authoritative_intent`` passes it for
+  every field that draws on a well (approved budgets only, planned ``budget_digest``
+  required); that entry point itself has no production caller yet, and
+  ``settle_aquifer_reservation`` / ``revoke_aquifer_budget`` have none either: no production
+  path moves a reservation to ``active`` or ``released``
+  (IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01).
 * ``settle_aquifer_reservation`` moves one reservation's proven volume into
   ``daily_used_m3`` and the reservation ``active → released`` (v205 transition function) in
   one savepoint, so consumption is never counted as both used and reserved.
@@ -94,7 +97,8 @@ DECISION_GRADE_SAMPLE_QUALITY_LIST = sorted(DECISION_GRADE_SAMPLE_QUALITIES)
 
 # Resolve active bindings and their evidence in one tenant-scoped statement. The lateral lookup
 # can use the (tenant_id, water_source_id, sampled_at) index and retains the latest eligible sample
-# even if its EC is missing. Equal sample times have no policy-defined precedence.
+# even if its EC is missing. For equal sample times, prefer missing EC, then highest EC,
+# so conflicting evidence cannot select a less restrictive result; use id for a stable tie.
 ACTIVE_BINDINGS_SQL = """
 SELECT a.water_source_id,
        a.priority,
@@ -115,7 +119,7 @@ LEFT JOIN LATERAL (
     FROM irrigation_water_quality_samples q
     WHERE q.tenant_id = a.tenant_id AND q.water_source_id = a.water_source_id
       AND q.quality = ANY($3::text[])
-    ORDER BY q.sampled_at DESC
+    ORDER BY q.sampled_at DESC, q.ec_ds_m DESC NULLS FIRST, q.id ASC
     LIMIT 1
 ) latest ON true
 WHERE a.field_id = $1
@@ -509,7 +513,7 @@ async def remaining_aquifer_allocation(
     period (ask per period). ``conn`` must already be scoped to ``tenant_id``. Volumes are
     m³ as ``Decimal``; unsettled reservations are rounded up to 1e-6 m³. This is a planning
     read. A reservation that passes ``aquifer_period_budget_resolver`` re-verifies it under the
-    aquifer lock; no production reservation path does so yet (IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01).
+    aquifer lock; ``reserve_authoritative_intent`` does so for every well field.
     """
     _require_zoned(start, end)
     await _require_tenant_scope(conn, tenant_id)

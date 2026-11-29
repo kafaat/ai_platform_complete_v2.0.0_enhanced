@@ -285,7 +285,16 @@ def view(task: dict, events: list[dict], caller: Caller) -> dict:
     approved = next(
         (v for v in history if approval and v["version"] == approval["evidence_version"]), None
     )
-    approved_holds = bool(approved and same_photo(approved, photo))
+    submitted = next((e for e in reversed(events) if e["action"] == "submit"), None)
+    # Match the close gate (v277): a historical approval is not current when a
+    # newer immutable version exists, even if the pin photo has not changed.
+    approved_holds = bool(
+        approved
+        and current
+        and submitted
+        and approved["version"] == current["version"] == submitted["evidence_version"]
+    )
+    evidence_approved = bool(last and last["action"] == "approve" and approved_holds)
     mine = task["assigned_to"] == caller.user_id
     return {
         "review_state": last["action"] if last else "assigned",
@@ -298,7 +307,7 @@ def view(task: dict, events: list[dict], caller: Caller) -> dict:
             "photo_evidence_id": str(photo["evidence_id"]) if photo else None,
             "photo_content_sha256": str(photo["content_sha256"]).strip() if photo else None,
         },
-        "evidence_approved": bool(last and last["action"] == "approve" and approved_holds),
+        "evidence_approved": evidence_approved,
         "evidence_pending_review": (approved is not None and not approved_holds)
         or bool(last and last["action"] == "submit"),
         "revision": last["revision"] if last else 0,
@@ -646,8 +655,11 @@ async def _finding(field_id: str, task_id: UUID, req: InspectionFinding, caller:
             if req.evidence_version != version:
                 raise HTTPException(409, "النسخة المراجَعة ليست النسخة المرفوعة. حدّث البيانات")
             submitted = next((v for v in task["evidence"] if v["version"] == version), None)
-            if req.action == "approve" and not same_photo(submitted, photo):
-                raise HTTPException(409, "تغيرت صورة الدبوس بعد رفع النتيجة. أعدها للاستكمال")
+            if req.action == "approve":
+                if not task["evidence"] or task["evidence"][-1]["version"] != version:
+                    raise HTTPException(409, "تغيرت نسخة الدليل. أعد النتيجة للاستكمال")
+                if not same_photo(submitted, photo):
+                    raise HTTPException(409, "تغيرت صورة الدبوس بعد رفع النتيجة. أعدها للاستكمال")
         await _append(
             conn,
             caller,

@@ -42,7 +42,7 @@ from api.soil_water import soil_water_params
 from api.unified_decision import unified_decision
 from api.water_balance import kc_from_ndvi, kc_map_for_crop
 from api.weather_service_client import get_gdd_product
-from shared.knowledge.georag_evidence import fetch_annotations, scope_annotations
+from shared.knowledge.georag_evidence import fetch_scoped_annotations, scope_annotations
 
 router = APIRouter()
 
@@ -423,22 +423,22 @@ async def _preview_spatial_context(req: CropDecisionRequest, user: UserSchema):
         raise HTTPException(422, "georag_point_field_mismatch")
     token = os.getenv("SAHOOL_AGENT_TOKEN", "")
     if token:
-        annotations, error = await run_in_threadpool(
-            fetch_annotations,
+        evidence = await run_in_threadpool(
+            fetch_scoped_annotations,
             tenant_id=tenant_id,
             field_id=field_id,
+            field_geometry=geometry,
             query=req.georag.query,
             headers={"X-Agent-Token": token},
         )
     else:
-        annotations, error = [], "georag_retrieval_unavailable"
-    evidence = scope_annotations(
-        annotations,
-        tenant_id=tenant_id,
-        field_id=field_id,
-        field_geometry=geometry,
-        retrieval_error=error,
-    )
+        evidence = scope_annotations(
+            [],
+            tenant_id=tenant_id,
+            field_id=field_id,
+            field_geometry=geometry,
+            retrieval_error="georag_retrieval_unavailable",
+        )
     return req.model_copy(update={"field_id": field_id}), {
         "field_id": field_id,
         "tenant_id": tenant_id,

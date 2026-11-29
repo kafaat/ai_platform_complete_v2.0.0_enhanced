@@ -43,22 +43,44 @@ async def test_preview_resolves_point_under_authenticated_tenant(monkeypatch):
             seen.append(
                 (self.path, self.headers["X-Tenant-Id"], field, self.headers["X-Agent-Token"])
             )
-            result = json.dumps(
-                {
-                    "annotations": [
-                        {
-                            "chunk_id": field,
-                            "tenant_id": TENANT,
-                            "verified": False,
-                            "decision_authority": "none",
-                            "source_uri": "urn:test:field",
-                            "source_revision": "1",
-                            "content_digest": "fixture",
-                            "spatial_scope": {"field_id": field},
-                        }
-                    ]
-                }
-            ).encode()
+            annotation = {
+                "chunk_id": field,
+                "tenant_id": TENANT,
+                "field_id": field,
+                "verified": False,
+                "decision_authority": "none",
+                "source_uri": "urn:test:field",
+                "source_revision": "1",
+                "content_digest": "fixture",
+                "spatial_scope": {"field_id": field},
+            }
+            if field == "pivot-b":
+                # Geometry-only tenant documents do not match the indexed field filter.
+                annotations = []
+            elif field is None:
+                annotations = [
+                    {
+                        **annotation,
+                        "chunk_id": "pivot-b",
+                        "spatial_scope": {
+                            "geometry": {
+                                "type": "Polygon",
+                                "coordinates": [
+                                    [
+                                        [41.1, 10.1],
+                                        [41.2, 10.1],
+                                        [41.2, 10.2],
+                                        [41.1, 10.2],
+                                        [41.1, 10.1],
+                                    ]
+                                ],
+                            }
+                        },
+                    }
+                ]
+            else:
+                annotations = [annotation]
+            result = json.dumps({"annotations": annotations}).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(result)))
             self.end_headers()
@@ -127,14 +149,15 @@ async def test_preview_resolves_point_under_authenticated_tenant(monkeypatch):
             assert (await preview(40.5, field_id="pivot-b")).status_code == 422
             assert (await preview(181)).status_code == 422
             assert seen == [
-                ("/v1/search", TENANT, field, "fixture-only") for field in ("pivot-a", "pivot-b")
+                ("/v1/search", TENANT, field, "fixture-only")
+                for field in ("pivot-a", "pivot-b", None)
             ]
 
             monkeypatch.delenv("SAHOOL_AGENT_TOKEN")
             response = await preview(40.5)
             assert response.status_code == 200
             assert response.json()["decision_scope"]["georag_grounded"] is False
-            assert len(seen) == 2
+            assert len(seen) == 3
     finally:
         server.shutdown()
         server.server_close()

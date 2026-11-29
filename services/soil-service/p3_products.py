@@ -6,13 +6,16 @@ import hashlib
 import math
 from statistics import fmean
 
+from compliance_engine import Observation, evaluate_profile
 from land_quality import (
+    SalinitySodicityClass,
     classify_salinity_sodicity,
     esp_from_exchangeable_na,
     gypsum_requirement,
     gypsum_requirement_from_exchangeable_na,
     land_capability,
 )
+from standards_registry import default_registry
 
 from shared.contracts.soil.p3 import (
     AnalogFieldProduct,
@@ -454,6 +457,43 @@ def _land_capability_scenario(req: ReclamationAssessmentRequest) -> dict | None:
     }
 
 
+def _reclamation_reference_profile(
+    req: ReclamationAssessmentRequest,
+    esp: float | None,
+    lab_class: SalinitySodicityClass | None,
+) -> dict | None:
+    """Evaluate a server-known literature profile; caller evidence never grants adoption."""
+    if req.standards_profile_id is None:
+        return None
+    observations = []
+    sample = req.lab_sample
+    # Reuse the HB60 method, freshness and validity gates already evaluated by P3.
+    # Otherwise indicative clauses with no age gate could promote stale observations.
+    if sample is not None and lab_class is not None:
+        if req.ec_lab_ds_m is not None and lab_class.saline is not None:
+            observations.append(
+                Observation(
+                    "ece_ds_m",
+                    req.ec_lab_ds_m,
+                    "dS/m",
+                    sample.source_ref,
+                    sample.observed_on,
+                    sample.ec_method,
+                )
+            )
+        if esp is not None and lab_class.sodic is not None:
+            observations.append(
+                Observation("esp_pct", esp, "%", sample.source_ref, sample.observed_on)
+            )
+    report = evaluate_profile(default_registry(), req.standards_profile_id, observations)
+    return {
+        "report": report.to_dict(),
+        "input_quality": "caller_supplied_unverified",
+        "local_compliance_evaluated": False,
+        "execution_authorized": False,
+    }
+
+
 def build_reclamation_assessment(req: ReclamationAssessmentRequest) -> ReclamationAssessmentProduct:
     severity = max(
         req.salinity_probability,
@@ -511,6 +551,7 @@ def build_reclamation_assessment(req: ReclamationAssessmentRequest) -> Reclamati
             observed_on=sample.observed_on if sample else None,
             source=sample.source_ref if sample else f"reclamation_request:{req.field_id}",
         )
+    standards_profile = _reclamation_reference_profile(req, classification_esp, lab_class)
     lab_sodic = bool(lab_class and lab_class.sodic is True)
     lab_saline = bool(lab_class and lab_class.saline is True)
     if req.salinity_probability <= 0.45 and lab_saline:
@@ -556,6 +597,9 @@ def build_reclamation_assessment(req: ReclamationAssessmentRequest) -> Reclamati
         # assessment must not also allow one. Added AFTER the gate above, so blocking the
         # rate does not switch off leaching or reclamation execution as a side effect.
         blocked.append("gypsum_rate")
+    # The reference comparison is evidence only: it neither grants nor revokes an action. Its
+    # observations come only from `sample`, which already blocks these actions just below, so
+    # without a sample it has nothing to compare and must leave the legacy action set unchanged.
     if sample is not None:
         # A caller-provided sample reference is not an independently verified
         # local adoption or work approval; this new path is diagnostic only.
@@ -623,6 +667,7 @@ def build_reclamation_assessment(req: ReclamationAssessmentRequest) -> Reclamati
             + ("+gypsum-scenario.v1" if gypsum_scenario is not None else "")
             + ("+paired-gypsum.v1" if sodium is not None and gypsum_scenario is not None else "")
             + ("+land-capability.v1" if capability is not None else "")
+            + ("+standards-profile.v1" if standards_profile is not None else "")
         ),
         suitability_class=suitability,
         reclamation_priority=priority,
@@ -642,6 +687,7 @@ def build_reclamation_assessment(req: ReclamationAssessmentRequest) -> Reclamati
             "water_profile_approved": req.irrigation_water_profile_approved,
             "drainage_engineering_verified": req.drainage_engineering_verified,
             **({"lab_salinity_sodicity": lab_class.to_dict()} if lab_class else {}),
+            **({"standards_profile": standards_profile} if standards_profile is not None else {}),
             **(
                 {
                     "lab_sample": {
