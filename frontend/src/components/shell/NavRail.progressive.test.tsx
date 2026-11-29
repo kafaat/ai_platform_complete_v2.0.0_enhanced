@@ -60,4 +60,49 @@ describe('NavRail — progressive disclosure for alpha/preview screens', () => {
     const current = activeButtons.find((btn) => btn.getAttribute('aria-current') === 'page');
     expect(current).toBeDefined();
   });
+
+  it('keeps the experimental toggle reachable as an icon-only button when the rail is collapsed', () => {
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <NavRail collapsed setCollapsed={vi.fn()} />
+      </MemoryRouter>
+    );
+
+    // مطويّ: عناصر التنقّل أيقونات تحمل title؛ عنصر alpha محجوب افتراضيّاً.
+    expect(screen.queryByTitle('التطبيق الموحّد (معاينة)')).toBeNull();
+
+    const toggle = screen.getByTestId('nav-toggle-experimental');
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(toggle).toHaveAttribute('aria-label', 'إظهار المعاينات والميزات المبكّرة');
+    expect(toggle).toHaveAttribute('title', 'إظهار المعاينات والميزات المبكّرة');
+    // أيقونة فقط — لا نصّ مرئيّ يتجاوز عرض الشريط المطويّ.
+    expect(toggle.textContent).toBe('');
+    expect(screen.getByRole('button', { name: 'إظهار المعاينات والميزات المبكّرة' })).toBe(toggle);
+
+    fireEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(toggle).toHaveAttribute('aria-label', 'إخفاء المعاينات والميزات المبكّرة');
+    expect(screen.getByTitle('التطبيق الموحّد (معاينة)')).toBeInTheDocument();
+    expect(window.localStorage.getItem('sahool.nav.showExperimental')).toBe('1');
+  });
+
+  it('honours a persisted experimental preference when mounted collapsed', () => {
+    window.localStorage.setItem('sahool.nav.showExperimental', '1');
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <NavRail collapsed setCollapsed={vi.fn()} />
+      </MemoryRouter>
+    );
+
+    const toggle = screen.getByTestId('nav-toggle-experimental');
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTitle('التطبيق الموحّد (معاينة)')).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByTitle('التطبيق الموحّد (معاينة)')).toBeNull();
+    expect(window.localStorage.getItem('sahool.nav.showExperimental')).toBe('0');
+  });
 });
