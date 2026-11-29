@@ -44045,7 +44045,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "34640fe786154614e9273b32c450065a8b476f3de2254f430ce720e0d134643d"
+          "content": "235d12a1a75bbca8898620828f43ee9f6c81fe2a54cebe322d1c8cb134869801"
         }
       ],
       "name": "shared/open_meteo_policy.py",
