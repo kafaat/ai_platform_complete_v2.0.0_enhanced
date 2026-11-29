@@ -227,6 +227,10 @@ class ReclamationAssessmentRequest(BaseModel):
     lab_sample: ReclamationLabSample | None = None
     gypsum_scenario: GypsumScenarioInput | None = None
     land_capability_scenario: LandCapabilityScenarioInput | None = None
+    # Only a server-known reference profile; callers cannot supply adoption or thresholds.
+    standards_profile_id: Literal["YE-default"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def validate_esp_source(self) -> ReclamationAssessmentRequest:
