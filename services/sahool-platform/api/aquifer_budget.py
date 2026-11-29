@@ -94,6 +94,14 @@ WHERE tenant_id = $1::uuid AND water_source_id = $2
 )
 ACTIVE_BUDGET_FOR_SHARE_SQL = ACTIVE_BUDGET_SQL + "FOR SHARE\n"
 
+# The budgeted hydraulic node. An aquifer share is drawn at a supply ('source') node, never at
+# a valve, zone or junction. No column links a node to its water source (v171 asset_ref is free
+# text), so node-to-source proof is an owner decision (design §6 O7); this check is the part the
+# schema can enforce today.
+BUDGETED_NODE_TYPE_SQL = """
+SELECT node_type FROM irrigation_hydraulic_nodes WHERE tenant_id = $1::uuid AND id = $2
+"""
+
 # Settlement: the reservation, its state and the budget its evaluation charged it to.
 RESERVATION_BINDING_SQL = """
 SELECT r.reservation_id, r.state, lower(r.active_interval) AS starts_at,
@@ -349,23 +357,36 @@ def aquifer_period_budget_resolver(
     field_id: str,
     start: datetime,
     end: datetime,
-    expected_budget_digest: str | None = None,
+    expected_budget_digest: str,
     allow_synthetic: bool = False,
 ) -> Callable[[Any, ResourceRequest], Awaitable[PeriodVolumeBudget | None]]:
     """A ``resolve_period_volume_budget`` for the existing reservation adapter.
 
-    Mark exactly one resource of the request ``requires_period_volume_budget=True``. Inside
-    the adapter's transaction (node locks already held) the resolver locks the aquifer,
-    re-reads the budget row ``FOR SHARE`` so a concurrent revocation waits for this
-    transaction, refuses a version other than ``expected_budget_digest`` and refuses a
-    declared synthetic budget unless ``allow_synthetic``. It returns ``share − proven use``;
-    the adapter charges the aquifer-wide outstanding reservations against it. ``None`` (no
-    active budget) makes the adapter refuse with ``PERIOD_VOLUME_BUDGET_REQUIRED``.
+    Mark exactly one resource of the request ``requires_period_volume_budget=True``; it must
+    be a ``source`` node (``AQUIFER_BUDGET_NODE_NOT_SOURCE``). Inside the adapter's
+    transaction (node locks already held) the resolver locks the aquifer, re-reads the budget
+    row ``FOR SHARE`` so a concurrent revocation waits for this transaction, refuses any
+    version other than the planned one and refuses a declared synthetic budget unless
+    ``allow_synthetic``. It returns ``share − proven use``; the adapter charges the
+    aquifer-wide outstanding reservations against it. ``None`` (no active budget) makes the
+    adapter refuse with ``PERIOD_VOLUME_BUDGET_REQUIRED``.
+
+    ``expected_budget_digest`` is required: it is the ``budget_digest`` of the
+    ``remaining_aquifer_allocation`` view the plan was made from. Re-verification at
+    reservation time is therefore never optional; a budget re-versioned between planning and
+    reservation is refused (``AQUIFER_BUDGET_VERSION_CHANGED``), not silently accepted.
     """
     _require_zoned(start, end)
+    if not isinstance(expected_budget_digest, str) or not expected_budget_digest.strip():
+        raise ValueError("AQUIFER_BUDGET_DIGEST_REQUIRED")
 
-    async def resolve(conn: Any, _request: ResourceRequest) -> PeriodVolumeBudget | None:
+    async def resolve(conn: Any, request: ResourceRequest) -> PeriodVolumeBudget | None:
         await _require_tenant_scope(conn, tenant_id)
+        node_type = await conn.fetchval(
+            BUDGETED_NODE_TYPE_SQL, str(tenant_id), request.resource_node_id
+        )
+        if node_type != "source":
+            raise ValueError("AQUIFER_BUDGET_NODE_NOT_SOURCE")
         source = await _field_well_source(conn, tenant_id, field_id, start, end)
         if source is None:
             return None
@@ -378,9 +399,7 @@ def aquifer_period_budget_resolver(
         if row is None:
             return None
         budget_digest = _budget_digest(row)
-        if row["shared_resource_ref"] != shared or (
-            expected_budget_digest is not None and budget_digest != expected_budget_digest
-        ):
+        if row["shared_resource_ref"] != shared or budget_digest != expected_budget_digest:
             raise ValueError("AQUIFER_BUDGET_VERSION_CHANGED")
         if row["budget_kind"] != BUDGET_KIND_APPROVED and not allow_synthetic:
             raise ValueError("AQUIFER_BUDGET_SYNTHETIC_NOT_OPERATIONAL")

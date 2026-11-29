@@ -115,14 +115,15 @@ async def _seed_tenant(admin, tenant: UUID) -> dict:
             name,
         )
     nodes = {}
-    for key in ("n1", "n2", "n3"):
+    for key, node_type in (("n1", "source"), ("n2", "source"), ("n3", "source"), ("nv", "valve")):
         nodes[key] = uuid4()
         await admin.execute(
             "INSERT INTO irrigation_hydraulic_nodes (id, tenant_id, project_id, node_type, "
-            "elevation_m) VALUES ($1,$2,$3,'source',0)",
+            "elevation_m) VALUES ($1,$2,$3,$4,0)",
             nodes[key],
             tenant,
             project,
+            node_type,
         )
     fields = {key: f"aq-{key}-{uuid4()}" for key in ("f1", "f2", "other")}
     for key, sid in (("f1", source), ("f2", source), ("other", other_source)):
@@ -244,6 +245,13 @@ async def _reserve(
 ):
     budget, adapter, kernel, _ = _modules()
     end = start + hours * HOUR
+    if expected_budget_digest is None:
+        # Plan first, on the reserving connection: the resolver demands the planned digest.
+        await _scope(conn, ctx["tenant"])
+        plan = await budget.remaining_aquifer_allocation(
+            conn, tenant_id=str(ctx["tenant"]), field_id=ctx[field_key], start=start, end=end
+        )
+        expected_budget_digest = plan.budget_digest if plan is not None else "no-plan"
     resolver = budget.aquifer_period_budget_resolver(
         tenant_id=str(ctx["tenant"]),
         field_id=ctx[field_key],
@@ -358,6 +366,25 @@ async def test_two_wells_of_one_aquifer_cannot_exceed_the_shared_share(live):
             ref="well-2-b",
         )
     assert (await _view(live)).remaining_m3 == Decimal("0")
+
+
+async def test_an_aquifer_share_is_charged_only_at_a_source_node(live):
+    """A valve, zone or junction node never carries the aquifer budget; nothing is written."""
+    app = live["app"]
+    await _insert_budget(app, live)
+    with pytest.raises(ValueError, match="^AQUIFER_BUDGET_NODE_NOT_SOURCE$"):
+        async with app.transaction():
+            await _reserve(
+                app,
+                live,
+                node_key="nv",
+                field_key="f1",
+                start=PERIOD_START + HOUR,
+                flow="10",
+                ref="valve-budgeted",
+            )
+    await _scope(app, live["tenant"])
+    assert await app.fetchval("SELECT count(*) FROM irrigation_resource_reservations") == 0
 
 
 async def test_two_budgeted_nodes_of_one_request_are_refused_before_any_write(live):
@@ -682,7 +709,11 @@ async def test_read_contract_refuses_naive_times_and_ambiguous_fields(live):
         )
     with pytest.raises(ValueError, match="^AQUIFER_TIMESTAMP_UNZONED$"):
         budget.aquifer_period_budget_resolver(
-            tenant_id=str(tenant), field_id=live["f1"], start=naive, end=naive + HOUR
+            tenant_id=str(tenant),
+            field_id=live["f1"],
+            start=naive,
+            end=naive + HOUR,
+            expected_budget_digest="planned",
         )
     with pytest.raises(ValueError, match="^AQUIFER_WINDOW_INVALID$"):
         await _view(live, start=PERIOD_START + HOUR, end=PERIOD_START + HOUR)

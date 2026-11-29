@@ -68,12 +68,30 @@ def test_resolver_refuses_naive_or_empty_windows_before_any_database_call() -> N
     naive = START.replace(tzinfo=None)
     with pytest.raises(ValueError, match="^AQUIFER_TIMESTAMP_UNZONED$"):
         budget.aquifer_period_budget_resolver(
-            tenant_id=str(uuid4()), field_id="f", start=naive, end=naive + HOUR
+            tenant_id=str(uuid4()),
+            field_id="f",
+            start=naive,
+            end=naive + HOUR,
+            expected_budget_digest="planned",
         )
     with pytest.raises(ValueError, match="^AQUIFER_WINDOW_INVALID$"):
         budget.aquifer_period_budget_resolver(
-            tenant_id=str(uuid4()), field_id="f", start=START, end=START
+            tenant_id=str(uuid4()),
+            field_id="f",
+            start=START,
+            end=START,
+            expected_budget_digest="planned",
         )
+
+
+def test_resolver_requires_the_planned_budget_digest() -> None:
+    """Re-verification at reservation time is not optional: no plan digest, no resolver."""
+    window = {"tenant_id": str(uuid4()), "field_id": "f", "start": START, "end": START + HOUR}
+    with pytest.raises(TypeError, match="expected_budget_digest"):
+        budget.aquifer_period_budget_resolver(**window)
+    for missing in (None, "", "   "):
+        with pytest.raises(ValueError, match="^AQUIFER_BUDGET_DIGEST_REQUIRED$"):
+            budget.aquifer_period_budget_resolver(**window, expected_budget_digest=missing)
 
 
 def test_aquifer_lock_key_is_tenant_scoped_and_distinct_from_node_keys() -> None:
