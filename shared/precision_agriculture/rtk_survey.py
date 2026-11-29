@@ -32,7 +32,7 @@ Conventions (stated once, relied on by the integrator):
 
 This module deliberately imports nothing from any earthworks module.
 
-Placement: ``shared/precision_agriculture/`` (beside ``fertigation_plan.py``), not
+Placement: ``shared/precision_agriculture/`` (beside the fertigation contract module), not
 ``services/sahool-platform/api/``. It has no production consumer yet (no route, no
 persistence), and ``docs/architecture/platform_python_module_baseline.json`` admits a
 platform module only with one — the same reason the fertigation contract lives here.
