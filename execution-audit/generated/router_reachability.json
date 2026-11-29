@@ -334,7 +334,7 @@
     },
     {
       "kind": "app",
-      "line": 27,
+      "line": 29,
       "module": "services.mcp_servers.weather_server",
       "node_id": "services.mcp_servers.weather_server:app",
       "route_count": 5,
@@ -3126,7 +3126,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "c800fab67580d2356eaca7aa81b468a01604be358ee242b98a5a68c5cdbe5d9a",
+  "inventory_sha256": "b3b81a83ea0b3409b4f79dc431f56feaaab39e1c896732aca2fc08f7c446a714",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
