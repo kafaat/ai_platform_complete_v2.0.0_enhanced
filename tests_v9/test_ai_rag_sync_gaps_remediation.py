@@ -126,7 +126,12 @@ async def test_sync_router_reports_queue_full_operations_explicitly(monkeypatch)
     monkeypatch.setattr(sync_router, "_OFFLINE_QUEUE", small_queue)
     monkeypatch.setattr(sync_router.api_main, "_DB_POOL", None)
 
-    user = sync_router.UserSchema(user_id="u1", tenant_id="t1", name_ar="مزارع", role="farmer")
+    user = sync_router.UserSchema(
+        user_id="u1",
+        tenant_id="t1",
+        name_ar="مزارع",
+        role=sync_router.api_main.UserRole.OWNER,
+    )
     overflow_id = "11111111-1111-4111-8111-111111111111"
     req = sync_router.SyncBatchRequest(
         operations=[
