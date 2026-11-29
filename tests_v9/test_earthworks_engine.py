@@ -783,6 +783,97 @@ def test_survey_import_refuses_geographic_coordinates():
         )
 
 
+_ENGINE_PKG = ("precision_agriculture",)
+_ENGINE_MOD = "earthworks"
+
+
+def _imports_engine(path, root) -> bool:
+    """True iff ``path`` imports the engine in any spelling.
+
+    Resolved with ``ast`` (absolute and relative imports): ``import
+    [shared.]precision_agriculture.earthworks``, ``from [shared.]precision_agriculture
+    import earthworks``, ``from [shared.]precision_agriculture.earthworks import …``,
+    ``from . import earthworks`` inside the package. A dotted string mentioning
+    ``precision_agriculture.earthworks`` (importlib) counts too.
+    """
+    import ast
+
+    text = path.read_text(encoding="utf-8", errors="ignore")
+    if _ENGINE_MOD not in text:  # every spelling names the module
+        return False
+    if "precision_agriculture.earthworks" in text:
+        return True
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return False
+    pkg_parts = list(path.relative_to(root).parent.parts)
+
+    def is_pkg(mod: list[str]) -> bool:
+        return tuple(mod[-len(_ENGINE_PKG) :]) == _ENGINE_PKG
+
+    def is_engine(mod: list[str]) -> bool:
+        for i in range(len(mod)):
+            if mod[i] == _ENGINE_MOD and is_pkg(mod[:i]):
+                return True
+        return False
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            if any(is_engine(a.name.split(".")) for a in node.names):
+                return True
+        elif isinstance(node, ast.ImportFrom):
+            base = pkg_parts[: len(pkg_parts) - node.level + 1] if node.level else []
+            mod = base + (node.module.split(".") if node.module else [])
+            if is_engine(mod):
+                return True
+            if is_pkg(mod) and any(a.name == _ENGINE_MOD for a in node.names):
+                return True
+    return False
+
+
+def _engine_importers(root, bases=("services", "shared")) -> list[str]:
+    return sorted(
+        str(p.relative_to(root))
+        for base in bases
+        for p in (root / base).rglob("*.py")
+        if p.name != "earthworks.py"
+        and not p.name.startswith("test_")
+        and "tests" not in p.parts
+        and _imports_engine(p, root)
+    )
+
+
+@pytest.mark.parametrize(
+    ("rel", "source", "wired"),
+    [
+        ("services/a/x.py", "from shared.precision_agriculture import earthworks\n", True),
+        (
+            "services/a/x.py",
+            "from shared.precision_agriculture import (\n    other,\n    earthworks as ew,\n)\n",
+            True,
+        ),
+        ("services/a/x.py", "import shared.precision_agriculture.earthworks as ew\n", True),
+        (
+            "services/a/x.py",
+            "from shared.precision_agriculture.earthworks import compute_earthworks\n",
+            True,
+        ),
+        ("services/a/x.py", "from precision_agriculture import earthworks\n", True),
+        ("shared/precision_agriculture/y.py", "from . import earthworks\n", True),
+        ("shared/precision_agriculture/y.py", "from .earthworks import TargetPlane\n", True),
+        ("shared/z/y.py", "from ..precision_agriculture import earthworks\n", True),
+        ("services/a/x.py", "from shared.precision_agriculture import fertigation_plan\n", False),
+        ("services/a/x.py", "import earthworks_helpers\n", False),
+    ],
+)
+def test_engine_import_detector_sees_every_import_spelling(tmp_path, rel, source, wired):
+    f = tmp_path / rel
+    f.parent.mkdir(parents=True)
+    f.write_text(source, encoding="utf-8")
+    assert _engine_importers(tmp_path) == ([rel] if wired else [])
+
+
 def test_the_engine_stays_an_unwired_library():
     """Placement contract: no production module in services/ or shared/ imports it yet.
 
@@ -791,16 +882,7 @@ def test_the_engine_stays_an_unwired_library():
     """
     from pathlib import Path
 
-    root = Path(__file__).resolve().parents[1]
-    importers = sorted(
-        str(p.relative_to(root))
-        for base in ("services", "shared")
-        for p in (root / base).rglob("*.py")
-        if p.name != "earthworks.py"
-        and not p.name.startswith("test_")
-        and "tests" not in p.parts
-        and "precision_agriculture.earthworks" in p.read_text(encoding="utf-8", errors="ignore")
-    )
+    importers = _engine_importers(Path(__file__).resolve().parents[1])
     assert importers == [], (
         f"earthworks engine wired without moving it to its consumer: {importers}"
     )
