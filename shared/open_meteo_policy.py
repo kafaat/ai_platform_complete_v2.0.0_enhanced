@@ -79,9 +79,8 @@ def _split(url: str, *, strip_root_dot: bool = True) -> tuple[str, str]:
     IDNA-maps to ``.``, so ``api.open-meteo。com`` read as a foreign host while httpx
     reached the free one. A trailing root dot (``api.open-meteo.com.``) resolves to the
     same host, so it is stripped before classification. Both spellings otherwise passed
-    commercial mode as "self-hosted" (hospital review of #1697). Key attachment calls this
-    with ``strip_root_dot=False``: the key goes only to the canonical spelling, so a
-    non-canonical one is refused or sent keyless, never trusted with the key.
+    commercial mode as "self-hosted" (hospital review of #1697). Key attachment does not
+    rely on this normalisation: see :func:`api_key_may_be_sent`.
     """
     try:
         import httpx  # every caller already depends on httpx; imported lazily for tooling
@@ -108,10 +107,25 @@ def is_commercial_open_meteo_host(host: str) -> bool:
     return _COMMERCIAL_HOST_RE.fullmatch(host) is not None
 
 
+def _written_host(url: str) -> str:
+    """The host exactly as written in ``url`` (lower-cased by urlsplit), unnormalised."""
+    try:
+        return urlsplit(url).hostname or ""
+    except ValueError:
+        return ""
+
+
 def api_key_may_be_sent(url: str) -> bool:
-    """True only for an https URL whose host is a commercial Open-Meteo host."""
+    """True only for an https URL whose host is a commercial Open-Meteo host, as written.
+
+    The key goes only to the canonical spelling: the host as written (case aside) must
+    already be the host httpx connects to. A spelling that only normalises to a customer
+    host (an ideographic full stop that httpx IDNA-maps to ``.``, a trailing root dot) is
+    sent without the key. That is behaviour change (3) the owner signed off on #1697; the
+    ideographic spelling used to get the key (Devin review of #1697).
+    """
     scheme, host = _split(url, strip_root_dot=False)
-    return scheme == "https" and is_commercial_open_meteo_host(host)
+    return scheme == "https" and host == _written_host(url) and is_commercial_open_meteo_host(host)
 
 
 def enforce_commercial_policy(url: str, *, api_key: str, commercial_mode: bool) -> None:

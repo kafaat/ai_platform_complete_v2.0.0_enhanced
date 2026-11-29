@@ -211,6 +211,24 @@ _SCOPE_CASES = [
         True,
         id="customer-archive-cm",
     ),
+    # Behaviour change (3) the owner signed off: a non-canonical spelling of a customer
+    # host is sent without the key. httpx IDNA-maps U+3002 to "." and reaches the customer
+    # host, which is why the written host is compared too (Devin review of #1697).
+    pytest.param(
+        "https://customer-api.open-meteo\u3002com/v1/forecast",
+        False,
+        False,
+        id="customer-ideographic-dot",
+    ),
+    pytest.param(
+        "https://customer-api.open-meteo\u3002com/v1/forecast",
+        True,
+        False,
+        id="customer-ideographic-dot-cm",
+    ),
+    pytest.param(
+        "https://customer-api.open-meteo.com./v1/forecast", False, False, id="customer-root-dot"
+    ),
 ]
 
 
@@ -362,6 +380,7 @@ def test_key_in_a_record_from_the_originating_logger_is_redacted(logger_name: st
         ("https://customer-historical-forecast-api.open-meteo.com/v1/x", True),
         ("https://customer-.open-meteo.com/v1/forecast", False),
         ("https://customer-api.open-meteo.com./v1/forecast", False),
+        ("https://customer-api.open-meteo\u3002com/v1/forecast", False),
         ("https://sub.customer-api.open-meteo.com/v1/forecast", False),
         ("https://xcustomer-api.open-meteo.com/v1/forecast", False),
         ("https://customer-api.open-meteo.co/v1/forecast", False),
