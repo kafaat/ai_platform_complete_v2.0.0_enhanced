@@ -3165,7 +3165,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a06c43f27412c53d76edb5265419c66aa496925936bc53da9b6bb8ad9b6ad1ae"
+          "content": "f7b8a96b47fd7d94a055e9f4bed8b7bcef40bccfc5bc2d5bfcc7b1e728e42f58"
         }
       ],
       "name": "frontend/src/components/shell/NavRail.progressive.test.tsx",
@@ -3175,7 +3175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8e6056200a819a944ad01757e1936973be291daa294b1dd02ce51e806a86c5fc"
+          "content": "a44ce7d362656d229432cbd58bc5ea46921b13ed68cea5014377b3002aba0c07"
         }
       ],
       "name": "frontend/src/components/shell/NavRail.tsx",
@@ -3419,6 +3419,16 @@
         }
       ],
       "name": "frontend/src/hooks/useEvidenceHistory.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3efa7238b58e1edac06105bafb9d054b300a022ab6cdabe071af04b5fe987a68"
+        }
+      ],
+      "name": "frontend/src/hooks/useFeatureRegistry.test.ts",
       "type": "file"
     },
     {
@@ -8285,7 +8295,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "331733431c8a8ddd64205ea6400a9a8d060a3bbb9a998ce309ecfe9df822531d"
+          "content": "98084206a3aa35de0e34a4708c59a8754f6f80206deb7d6b495dc49f3566a697"
         }
       ],
       "name": "frontend/src/services/api/gisCloudNative.ts",
@@ -8365,7 +8375,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "00aeebb0fce5385287f8f56b621a629f28f4fef1c31ecdb45cde1097255f8eea"
+          "content": "0d63af5e51fc40d261eeed4b21f3194382c45a8783305b54149cf1f3e3d2b175"
         }
       ],
       "name": "frontend/src/services/api/productivityZones.ts",
