@@ -2,20 +2,22 @@
 
 The live journey is certified in tests_v9/test_inspection_work_order_live_pg.py. These pin the
 pieces that do not need PostgreSQL: the request shape, the named 409s for the v294 refusals, and
-the inspection view. The pre-v294 refusal and old list query are measured on real PostgreSQL in
-tests_v9/test_inspection_work_order_pre_v294_live_pg.py.
+the explicit refusal on a store that has not applied v294 (no work order without its link).
 """
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 import api.main  # noqa: F401 - the app first: api.main includes the router at its end
 import pytest
 from api.equipment_models import MaintenanceRequest
 from api.routers.equipment import (
+    existing_inspection_work_order,
     inspection_refusal,
     maintenance_inspection_view,
+    maintenance_rows,
 )
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -74,6 +76,52 @@ def test_v294_refusals_are_named_conflicts(sqlstate, error):
 def test_other_database_errors_are_not_translated():
     assert inspection_refusal(_Refused("08006")) is None
     assert inspection_refusal(RuntimeError("boom")) is None
+
+
+class _PreV294Conn:
+    def __init__(self):
+        self.calls = []
+
+    async def fetchval(self, sql, *args):
+        self.calls.append(sql)
+        return None  # to_regclass: the link table does not exist
+
+    async def execute(self, sql, *args):  # pragma: no cover - must not be reached
+        raise AssertionError("no lock or write before v294")
+
+
+def test_a_store_without_v294_refuses_instead_of_writing_an_unlinked_work_order():
+    conn = _PreV294Conn()
+    req = MaintenanceRequest(kind="repair", inspection=REF)
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(
+            existing_inspection_work_order(conn, str(uuid.uuid4()), "eqp-1", req.inspection)
+        )
+    assert refused.value.status_code == 409
+    assert refused.value.detail["error"] == "inspection_work_order_unavailable"
+    assert conn.calls == ["SELECT to_regclass($1)"]
+
+
+class _ReadConn:
+    def __init__(self, link_table):
+        self.link_table = link_table
+        self.fetched = []
+
+    async def fetchval(self, sql, *args):
+        return self.link_table
+
+    async def fetch(self, sql, *args):
+        self.fetched.append(sql)
+        return []
+
+
+def test_the_maintenance_list_reads_the_link_only_where_v294_is_applied():
+    before = _ReadConn(None)
+    asyncio.run(maintenance_rows(before, "eqp-1"))
+    assert "inspection_links" not in before.fetched[0]
+    after = _ReadConn("equipment_maintenance_inspection_links")
+    asyncio.run(maintenance_rows(after, "eqp-1"))
+    assert "LEFT JOIN equipment_maintenance_inspection_links" in after.fetched[0]
 
 
 def test_the_maintenance_list_shows_the_inspection_only_for_a_linked_work_order():
