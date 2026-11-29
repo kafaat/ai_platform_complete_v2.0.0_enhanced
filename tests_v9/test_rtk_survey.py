@@ -417,6 +417,60 @@ def test_outlier_check_skipped_is_reported_for_tiny_sets():
     assert res.ok and res.summary.outlier_check.startswith("skipped")
 
 
+# An exactly axis-aligned transect has zero bbox area. The outlier index used to size
+# its buckets from that area alone (≈1 mm), so knn walked ~10⁴ full square rings per
+# point and validation never returned (review blocker). Run in a child process with
+# a hard timeout so a regression fails the test instead of hanging the suite.
+_TRANSECT_CHILD = """
+import json, sys
+from shared.precision_agriculture.rtk_survey import import_survey_file
+axis, n = sys.argv[1], int(sys.argv[2])
+lines = ["# crs: EPSG:32638", "# vertical_datum: EGM2008", "# base_station_id: B1",
+         "point_id,x,y,z,fix_type,horizontal_accuracy_m,vertical_accuracy_m,observed_at"]
+for i in range(n):
+    x, y = (500000.0 + i, 1700000.0) if axis == "x" else (500000.0, 1700000.0 + i)
+    z = 100.0 + 0.002 * i + (0.35 if i == n // 2 else 0.0)
+    lines.append(f"T{i:03d},{x},{y},{z},rtk_fixed,0.01,0.02,2026-11-20T08:00:00+03:00")
+res = import_survey_file("\\n".join(lines), "csv")
+print(json.dumps({"ok": res.ok, "accepted": len(res.accepted),
+                  "check": res.summary.outlier_check,
+                  "flags": [[f.point_id, f.method] for f in res.outliers]}))
+"""
+
+
+@pytest.mark.parametrize("axis", ["x", "y"])
+@pytest.mark.parametrize("n", [7, 12, 200])
+def test_axis_aligned_transect_validates_in_bounded_time(axis, n):
+    import os
+    import pathlib
+    import subprocess
+    import sys
+    import time
+
+    repo = pathlib.Path(__file__).resolve().parents[1]
+    started = time.monotonic()
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-c", _TRANSECT_CHILD, axis, str(n)],
+            cwd=repo,
+            env={**os.environ, "PYTHONPATH": str(repo)},
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail(f"{n}-point transect along {axis} did not validate within 30 s")
+    elapsed = time.monotonic() - started
+    assert proc.returncode == 0, proc.stderr
+    out = json.loads(proc.stdout)
+    assert out["ok"] and out["accepted"] == n and out["check"] == "done"
+    # The collinear neighbourhood cannot fit a plane → local-median fallback, and the
+    # spike in the middle is still flagged (never dropped).
+    assert out["flags"] == [[f"T{n // 2:03d}", "local_median"]]
+    assert elapsed < 20, f"transect took {elapsed:.1f} s"
+
+
 # ─── digest ──────────────────────────────────────────────────────────────────
 
 

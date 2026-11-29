@@ -1009,6 +1009,19 @@ class _GridIndex:
         out.sort()
         return out
 
+    @staticmethod
+    def _ring_keys(cx: int, cy: int, ring: int) -> Iterable[tuple[int, int]]:
+        """Bucket keys on the perimeter of the square ring — O(ring), not O(ring²)."""
+        if ring == 0:
+            yield (cx, cy)
+            return
+        for kx in range(cx - ring, cx + ring + 1):
+            yield (kx, cy - ring)
+            yield (kx, cy + ring)
+        for ky in range(cy - ring + 1, cy + ring):
+            yield (cx - ring, ky)
+            yield (cx + ring, ky)
+
     def knn(self, x: float, y: float, k: int, exclude: int) -> list[int]:
         """k nearest indices (ties broken by index) — expanding bucket rings."""
         cx, cy = self._key(x, y)
@@ -1021,14 +1034,11 @@ class _GridIndex:
             abs(cy - self.ky_range[1]),
         )
         while ring <= max_ring:
-            for kx in range(cx - ring, cx + ring + 1):
-                for ky in range(cy - ring, cy + ring + 1):
-                    if max(abs(kx - cx), abs(ky - cy)) != ring:
-                        continue
-                    for i in self.buckets.get((kx, ky), ()):
-                        if i != exclude:
-                            px, py = self.pts[i]
-                            found.append(((px - x) ** 2 + (py - y) ** 2, i))
+            for key in self._ring_keys(cx, cy, ring):
+                for i in self.buckets.get(key, ()):
+                    if i != exclude:
+                        px, py = self.pts[i]
+                        found.append(((px - x) ** 2 + (py - y) ** 2, i))
             found.sort()
             # every point outside the scanned rings is at least ring*cell away
             if len(found) >= k and found[k - 1][0] <= (ring * self.cell) ** 2:
@@ -1084,8 +1094,13 @@ def _flag_outliers(
     xy = [(p.x, p.y) for p in points]
     xs = [p.x for p in points]
     ys = [p.y for p in points]
-    area = max((max(xs) - min(xs)) * (max(ys) - min(ys)), 1e-6)
-    index = _GridIndex(xy, math.sqrt(area * cfg.outlier_neighbours / n))
+    width, height = max(xs) - min(xs), max(ys) - min(ys)
+    # Size buckets from a NON-degenerate span: an axis-aligned transect has zero area,
+    # and an area-only cell (≈1 mm) made knn walk ~10⁴ rings per point (review blocker).
+    span = max(width, height, cfg.coincident_tolerance_m, 1e-3)
+    per_bucket = cfg.outlier_neighbours / n
+    cell = max(math.sqrt(width * height * per_bucket), span * per_bucket)
+    index = _GridIndex(xy, cell)
     k = min(cfg.outlier_neighbours, n - 1)
     flags: list[OutlierFlag] = []
     for i, p in enumerate(points):
