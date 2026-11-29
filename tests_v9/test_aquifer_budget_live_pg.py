@@ -746,6 +746,54 @@ async def test_read_contract_refuses_naive_times_and_ambiguous_fields(live):
         await _view(live)
 
 
+async def test_budget_requires_continuous_well_source_binding(live):
+    budget, *_ = _modules()
+    app, admin, tenant = live["app"], live["admin"], live["tenant"]
+    await _insert_budget(app, live)
+    start = PERIOD_START + HOUR
+    end = start + 4 * HOUR
+    update = (
+        "UPDATE field_irrigation_source_assignments SET valid_from = $3, valid_to = $4 "
+        "WHERE tenant_id = $1 AND field_id = $2"
+    )
+    for valid_from, valid_to in (
+        (start + HOUR, end),
+        (start, end - HOUR),
+    ):
+        await admin.execute(update, tenant, live["f1"], valid_from, valid_to)
+        with pytest.raises(
+            budget.AquiferBudgetUnresolvable, match="AQUIFER_WELL_SOURCE_WINDOW_INCOMPLETE"
+        ):
+            await _view(live, start=start, end=end)
+        assert await budget.approved_aquifer_plan_budget(
+            app, tenant_id=str(tenant), field_id=live["f1"], start=start, end=end
+        ) is None
+
+    # Separate assignments to the same source may cover the entire window, but
+    # a gap must not be silently bridged by a budget that covers the whole period.
+    await admin.execute(update, tenant, live["f1"], start, start + HOUR)
+    second = await admin.fetchval(
+        "INSERT INTO field_irrigation_source_assignments "
+        "(tenant_id, field_id, water_source_id, valid_from, valid_to) "
+        "VALUES ($1,$2,$3,$4,$5) RETURNING id",
+        tenant,
+        live["f1"],
+        live["source"],
+        start + 2 * HOUR,
+        end,
+    )
+    with pytest.raises(
+        budget.AquiferBudgetUnresolvable, match="AQUIFER_WELL_SOURCE_WINDOW_INCOMPLETE"
+    ):
+        await _view(live, start=start, end=end)
+    await admin.execute(
+        "UPDATE field_irrigation_source_assignments SET valid_from = $2 WHERE id = $1",
+        second,
+        start + HOUR,
+    )
+    assert await _view(live, start=start, end=end) is not None
+
+
 async def test_budgets_are_tenant_isolated_under_rls(live):
     budget, *_ = _modules()
     app, admin, tenant = live["app"], live["admin"], live["tenant"]
