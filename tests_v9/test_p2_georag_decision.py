@@ -332,3 +332,94 @@ def test_zone_scope(scope_zone, decision_zone, admitted, scope_key):
     if not admitted:
         assert result["rejected"][0]["reason"] == "zone_scope_mismatch"
     assert result["direct_execution_permitted"] is False
+
+
+def test_geometry_only_retrieval_reaches_decision(monkeypatch):
+    from core.rag.production_qdrant import matches_scope_filters
+    from shared.knowledge import georag_evidence as geo
+
+    chunk = KnowledgeChunk(
+        chunk_id="geometry-only",
+        tenant_id=T,
+        text="wheat salinity note",
+        source_type="tenant_document",
+        document_id="d9",
+        chunk_index=0,
+        total_chunks=1,
+        metadata={
+            "evidence_level": "document",
+            "source_class": "tenant_document",
+            "source_uri": "s3://b/d9",
+            "source_revision": "r2",
+            "spatial_scope": {"geometry": INSIDE},
+        },
+    )
+    annotation = RetrievedAnnotation(chunk, 0.5, 0.5, 0.1).as_annotation()
+    calls = []
+
+    def retrieve(**kwargs):
+        calls.append((kwargs["tenant_id"], kwargs["field_id"], kwargs["headers"]))
+        filters = {"field_id": kwargs["field_id"]}
+        return ([annotation] if matches_scope_filters(chunk, filters) else []), None
+
+    monkeypatch.setattr(geo, "fetch_annotations", retrieve)
+    evidence = geo.fetch_scoped_annotations(
+        tenant_id=T, field_id="f1", field_geometry=FIELD, query="salinity", headers={"token": "test"}
+    )
+    assert calls == [(T, "f1", {"token": "test"}), (T, None, {"token": "test"})]
+    assert evidence["status"] == "evidence_available"
+    assert evidence["annotations"][0]["chunk_id"] == "geometry-only"
+    decision = _decide(georag_evidence=evidence, field_geometry=FIELD, tenant_id=T, field_id="f1")
+    assert decision["decision_scope"]["georag_grounded"] is True
+    assert decision["decision_scope"]["direct_execution_permitted"] is False
+
+
+@pytest.mark.parametrize(
+    "annotation",
+    [
+        _ann(field_id="f2", scope={"geometry": INSIDE}),
+        _ann(field_id=None, tenant="tenant-b", scope={"geometry": INSIDE}),
+        _ann(field_id=None, scope={"geometry": FAR}),
+        _ann(field_id=None, scope={"geometry": INSIDE, "field_id": "f2"}),
+        _ann(scope={"geometry": INSIDE}),  # legacy producer: indexed identity unknown
+        _ann(field_id=None, scope={"field_id": "f1"}),  # not geometry-only
+    ],
+)
+def test_geometry_fallback_rejects_unbound_candidates(monkeypatch, annotation):
+    from shared.knowledge import georag_evidence as geo
+
+    monkeypatch.setattr(
+        geo,
+        "fetch_annotations",
+        lambda **kwargs: ([annotation] if kwargs["field_id"] is None else [], None),
+    )
+    evidence = geo.fetch_scoped_annotations(
+        tenant_id=T, field_id="f1", field_geometry=FIELD, query="salinity"
+    )
+    assert evidence["status"] == "evidence_required"
+    assert evidence["annotations"] == []
+    assert evidence["direct_execution_permitted"] is False
+
+
+@pytest.mark.parametrize("error", [None, "georag_retrieval_unavailable"])
+def test_geometry_fallback_not_called_for_grounded_or_failed_exact_search(monkeypatch, error):
+    from shared.knowledge import georag_evidence as geo
+
+    calls = []
+
+    def retrieve(**kwargs):
+        calls.append(kwargs["field_id"])
+        return ([] if error else [_ann(scope={"field_id": "f1"})]), error
+
+    monkeypatch.setattr(geo, "fetch_annotations", retrieve)
+    evidence = geo.fetch_scoped_annotations(
+        tenant_id=T, field_id="f1", field_geometry=FIELD, query="salinity"
+    )
+    assert calls == ["f1"]
+    assert evidence["status"] == ("evidence_required" if error else "evidence_available")
+
+
+def test_indexed_field_cannot_be_overridden_by_geometry_scope():
+    evidence = _scope([_ann(field_id="f2", scope={"geometry": INSIDE})])
+    assert evidence["status"] == "evidence_required"
+    assert evidence["rejected"][0]["reason"] == "field_scope_mismatch"
