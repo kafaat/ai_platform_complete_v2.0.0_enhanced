@@ -31,13 +31,16 @@ export function scopedReferenceProfile(value: unknown, tenant: string, field: st
       !Array.isArray(report.results)) return null;
   const standards = record(report.standards);
   if (!Object.keys(standards).length ||
-      Object.values(standards).some(value => record(value).adoption !== 'reference_only')) return null;
+      Object.values(standards).some(entry => record(entry).adoption !== 'reference_only')) return null;
   const clauses = report.results.map(record);
   if (!clauses.length || clauses.some(row =>
     typeof row.standard !== 'string' || !Object.prototype.hasOwnProperty.call(standards, row.standard) ||
     typeof row.clause !== 'string' ||
     !['pass', 'fail', 'not_evaluated', 'not_applicable'].includes(String(row.status)))) return null;
   // The producer's verdict must agree with its clause evidence, including no applicable clauses.
+  // Mirrors the overall-verdict rule in services/soil-service/compliance_engine.py
+  // (evaluate_standards: any fail -> non_compliant; else any not_evaluated, or nothing but
+  // not_applicable -> incomplete; else compliant). Change both together.
   const statuses = new Set(clauses.map(row => row.status));
   const expectedVerdict = statuses.has('fail') ? 'non_compliant' :
     statuses.has('not_evaluated') || (!statuses.has('pass') && !statuses.has('fail')) ?
