@@ -1,5 +1,15 @@
 import { kongApi } from './client';
 
+/**
+ * Capability-registry owner of this client (static link read by
+ * scripts/ci/capability_mapping_engine.py from functional text). Its calls hit
+ * `/api/v1/fields/{id}/productivity-zones` and `/zone-sampling-plan`, served by
+ * services/sahool-platform/api/routers/productivity.py, which maps to the same
+ * capability. Keep this comment free of other capability IDs and registry terms: the
+ * scanner reads .ts files raw, comments included.
+ */
+export const PRODUCTIVITY_ZONES_CAPABILITY_ID = 'PA-001' as const;
+
 export type ProductivityZoneClass = 'low' | 'medium' | 'high' | 'problem';
 export type ActionPriority = 'critical' | 'high' | 'medium' | 'low';
 

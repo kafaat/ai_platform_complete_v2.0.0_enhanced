@@ -9,7 +9,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import {
-  Leaf, LogOut, User, ChevronLeft, ChevronRight, Shield, ChevronDown,
+  Leaf, LogOut, User, ChevronLeft, ChevronRight, Shield, ChevronDown, FlaskConical,
 } from 'lucide-react';
 import { useAuthStore } from '../../hooks/useAuth';
 import ConnectionStatus from '../ConnectionStatus';
@@ -65,6 +65,10 @@ export default function NavRail({ collapsed, setCollapsed, onNavigate }: NavRail
       return next;
     });
   };
+
+  const experimentalLabel = showExperimental
+    ? 'إخفاء المعاينات والميزات المبكّرة'
+    : 'إظهار المعاينات والميزات المبكّرة';
 
   const go = (r: RouteDef) => {
     navigate(r.path);
@@ -180,7 +184,23 @@ export default function NavRail({ collapsed, setCollapsed, onNavigate }: NavRail
             })}
       </nav>
 
-      {!collapsed && (
+      {/* زرّ الإفصاح التدريجيّ متاح في الوضعين: مطويّاً كأيقونة (aria-label/title يحملان
+          الحالة)، ومفتوحاً بنصّه الكامل. بلا هذا يبقى الوضع المطويّ عالقاً على آخر اختيار. */}
+      {collapsed ? (
+        <div className="px-2 pb-1">
+          <button
+            type="button"
+            onClick={toggleExperimental}
+            aria-pressed={showExperimental}
+            aria-label={experimentalLabel}
+            title={experimentalLabel}
+            data-testid="nav-toggle-experimental"
+            className={`w-full flex items-center justify-center px-3 py-2.5 rounded-lg transition-colors hover:bg-slate-800/70 ${showExperimental ? 'text-emerald-400' : 'text-slate-500 hover:text-slate-300'}`}
+          >
+            <FlaskConical className="w-4 h-4 shrink-0" aria-hidden="true" />
+          </button>
+        </div>
+      ) : (
         <div className="px-2 pb-1">
           <button
             type="button"
@@ -189,7 +209,7 @@ export default function NavRail({ collapsed, setCollapsed, onNavigate }: NavRail
             data-testid="nav-toggle-experimental"
             className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-[11px] text-slate-400 hover:text-slate-200 hover:bg-slate-800/70 transition-colors"
           >
-            <span>{showExperimental ? 'إخفاء المعاينات والميزات المبكّرة' : 'إظهار المعاينات والميزات المبكّرة'}</span>
+            <span>{experimentalLabel}</span>
             <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-300">
               {showExperimental ? 'مفعّل' : 'مخفي'}
             </span>

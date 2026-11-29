@@ -10249,7 +10249,7 @@
         "runtime": false,
         "runtime_instrumentation": false,
         "unit_tests": true,
-        "web": true
+        "web": false
       },
       "evidence_records": [
         {
@@ -10308,12 +10308,12 @@
           "type": "unit_tests"
         },
         {
-          "present": true,
+          "present": false,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "web"
         }
       ],
-      "evidence_score": 7,
+      "evidence_score": 6,
       "field_validation": {
         "evidence_level": "in_enum",
         "maturity": "in_enum",
