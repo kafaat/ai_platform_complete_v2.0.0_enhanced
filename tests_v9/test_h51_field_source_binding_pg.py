@@ -199,10 +199,12 @@ async def test_binding_evidence_for_a_blend_uses_one_statement():
         await _add_sample(
             admin, tenant, sources[1], ec=None, quality="field_validated", sampled_at=now
         )
+        # A same-time low EC cannot override missing decision-grade evidence.
+        await _add_sample(admin, tenant, sources[1], ec=1, quality="certified", sampled_at=now)
         future = now + timedelta(days=1)
         await _add_sample(admin, tenant, sources[2], ec=4, quality="certified", sampled_at=future)
         await _add_sample(admin, tenant, sources[3], ec=1, quality="estimated")
-        for ec in (5, 6):
+        for ec in (1, 6):
             await _add_sample(admin, tenant, sources[4], ec=ec, quality="certified", sampled_at=now)
 
         # Another tenant uses the same field label and has its own source and evidence.
@@ -225,8 +227,17 @@ async def test_binding_evidence_for_a_blend_uses_one_statement():
             "quality": "certified",
         }
         assert qualities[3] is None
-        # No precedence is specified between equally recent decision-grade samples.
-        assert qualities[4]["sampled_at"] == now.isoformat() and qualities[4]["ec_ds_m"] in (5, 6)
+        # Equal-time conflicting evidence must not permit the lower EC to clear the gate.
+        assert qualities[4]["sampled_at"] == now.isoformat() and qualities[4]["ec_ds_m"] == 6
+        for index in (1, 4):
+            row = mixed[sources[index]]
+            gate = evaluate_water_salinity_gate(
+                maximum_allowed_ec_ds_m=row["maximum_allowed_ec_ds_m"],
+                water_quality=row["water_quality"],
+                now=now,
+                require_decision_grade=True,
+            )
+            assert gate["status"] == "blocked", gate
         assert qualities[5] is None
         assert [
             source for source in sources if mixed[source]["non_decision_grade_sample_present"]
