@@ -151,12 +151,11 @@ async def test_cancelled_breakdown_preserves_asset_state(monkeypatch):
 async def test_equipment_sql_scope_is_independent_of_rls(monkeypatch):
     """Two tenants are deliberately visible in temporary tables: SQL must still scope."""
     import asyncpg
-    from fastapi import HTTPException
-
     from api import main
     from api.equipment_models import MaintenanceRequest
     from api.routers import equipment
     from core.canonical_schemas import UserRole, UserSchema
+    from fastapi import HTTPException
 
     tenant, other = uuid4(), uuid4()
     user = UserSchema(
