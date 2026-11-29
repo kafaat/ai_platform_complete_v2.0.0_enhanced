@@ -17,6 +17,7 @@ import copy
 import hashlib
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -31,6 +32,7 @@ pytestmark = pytest.mark.unit
 from api.feasibility_models import FeasibilityRequest  # noqa: E402
 from test_farmland_p1_network import request_for, run  # noqa: E402
 from test_hourly_energy_aware_irrigation_mpc import forecast, gate, solve, water  # noqa: E402
+from test_rtk_survey import _lattice_result, _rtk_earthworks_design  # noqa: E402
 
 YEAR_HOURS = 8760
 EARTHWORKS_DIGEST = "9" * 64
@@ -801,10 +803,7 @@ def test_the_stored_schedule_reader_has_no_tenant_only_mode():
 
 def test_rtk_design_quantities_feed_existing_shared_lifecycle_costs():
     """Use real survey, gridding, earthworks and costing, not a hand-written BoQ."""
-    from dataclasses import replace
-
     from shared.precision_agriculture.earthworks import compute_earthworks_from_rtk
-    from test_rtk_survey import _lattice_result, _rtk_earthworks_design
 
     boundary, plane = _rtk_earthworks_design()
     plane = replace(
