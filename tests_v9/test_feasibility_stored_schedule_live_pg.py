@@ -17,9 +17,13 @@ connection): a schedule the caller's tenant stored is read and costed; a digest 
 stored and another tenant's stored schedule both answer 422 "no stored schedule"; and with
 the store unavailable (the real pool closed, or a pool aimed at a port nothing listens on) a
 stored reference answers 503 while inline and manual scenarios still answer 200, because they
-never open a connection. Those schedules are committed by the real writer under the
-restricted role, so the schema owner (``TEST_DATABASE_ADMIN_URL``) deletes this file's own
-random tenants afterwards; it seeds nothing.
+never open a connection. With farm scope on (``SAHOOL_FARM_SCOPE_ENFORCE``, v287), a
+same-tenant schedule of a field outside the caller's farms answers 422 like an unknown digest
+(the hourly route's field check), the owner still resolves it, and a negative control shows the
+same request answering 200 once that check is bypassed. Those schedules are committed by the
+real writer under the restricted role, so the schema owner (``TEST_DATABASE_ADMIN_URL``)
+deletes this file's own random tenants afterwards, with the fields, farms and grants it seeds
+for them.
 
 Run: ``TEST_DATABASE_URL=<restricted role DSN> TEST_DATABASE_ADMIN_URL=<owner DSN> pytest -m
 integration <this file>``. CI runs it as ``sahool_app_test`` with
@@ -74,12 +78,12 @@ _TENANT_B = "bbbbbbbb-0000-4000-8000-0000000fea5b"
 _START = datetime(2026, 7, 13, 6, tzinfo=UTC)
 
 
-def _solved_schedule(tenant_id: str = _TENANT_A) -> dict:
+def _solved_schedule(tenant_id: str = _TENANT_A, field_id: str = "field-feasibility") -> dict:
     from api.hourly_energy_aware_irrigation_mpc import solve_hourly_energy_aware_mpc
 
     schedule = solve_hourly_energy_aware_mpc(
         tenant_id=tenant_id,
-        field_id="field-feasibility",
+        field_id=field_id,
         season_id="season-feasibility",
         canonical_water_state={
             "operational_eligible": True,
@@ -242,6 +246,7 @@ class _Platform:
     def __init__(self):
         self.tenant = str(uuid.uuid4())
         self.other_tenant = str(uuid.uuid4())
+        self.scope_key = uuid.uuid4().hex[:12]
 
     async def __aenter__(self):
         import api.main as main
@@ -272,33 +277,151 @@ class _Platform:
         finally:
             try:
                 tenants = [self.tenant, self.other_tenant]
-                for table in ("hourly_irrigation_mpc_actions", "hourly_irrigation_mpc_schedules"):
+                for table in (
+                    "hourly_irrigation_mpc_actions",
+                    "hourly_irrigation_mpc_schedules",
+                    "farm_access_grants",
+                    "fields",
+                    "farms",
+                ):
                     await self.admin.execute(
                         f"DELETE FROM {table} WHERE tenant_id = ANY($1::uuid[])", tenants
                     )
             finally:
                 await self.admin.close()
 
-    async def store(self, tenant: str) -> str:
-        """Commit a schedule solved for ``tenant`` through the real writer; return its digest."""
+    async def store(self, tenant: str, field_id: str | None = None) -> str:
+        """Commit a schedule solved for ``tenant`` through the real writer; return its digest.
+
+        Without ``field_id`` the schedule belongs to a farm-less field of ``tenant`` that the
+        schema owner seeds here: the platform only solves for a field the tenant can see (the
+        hourly route checks it first), and the feasibility lookup applies the same check.
+        """
         from api.irrigation_runtime_orchestrator import _persist_schedule
 
-        schedule = _solved_schedule(tenant)
+        if field_id is None:
+            field_id = f"fs-feas-{self.scope_key}-{tenant[:8]}"
+            await self.admin.execute(
+                "INSERT INTO fields (field_id, name, tenant_id, geometry) "
+                "VALUES ($1, $1, $2::uuid, $3::jsonb) ON CONFLICT (field_id) DO NOTHING",
+                field_id,
+                tenant,
+                _GEOMETRY,
+            )
+        schedule = _solved_schedule(tenant, field_id)
         async with self.pool.acquire() as conn, conn.transaction():
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
             await _persist_schedule(conn, schedule)
         return schedule["schedule_digest"]
 
-    async def feasibility(self, tenant: str, scenario: dict):
+    async def seed_farm_scope(self) -> tuple[str, str]:
+        """Two farms of ``self.tenant`` with one field each; ``_SCOPED_READER`` is granted the
+        first farm only. Seeded by the schema owner (grants are owner-written, v287)."""
+        visible, hidden = (f"fs-feas-{self.scope_key}-{side}" for side in ("vis", "hid"))
+        for name in (visible, hidden):
+            await self.admin.execute(
+                "INSERT INTO farms (farm_id, tenant_id, name) VALUES ($1, $2::uuid, $1)",
+                name,
+                self.tenant,
+            )
+            await self.admin.execute(
+                "INSERT INTO fields (field_id, name, tenant_id, farm_id, geometry) "
+                "VALUES ($1, $1, $2::uuid, $1, $3::jsonb)",
+                name,
+                self.tenant,
+                _GEOMETRY,
+            )
+        await self.admin.execute(
+            "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by) "
+            "VALUES ($1::uuid, $2, $3, 'test')",
+            self.tenant,
+            _SCOPED_READER,
+            visible,
+        )
+        return visible, hidden
+
+    async def feasibility(
+        self, tenant: str, scenario: dict, *, role: str = "manager", user_id: str | None = None
+    ):
         from core.canonical_schemas import UserRole, UserSchema
 
         self.acting["user"] = UserSchema(
-            user_id="feasibility-reader", tenant_id=tenant, role=UserRole.MANAGER, name_ar="مدير"
+            user_id=user_id or "feasibility-reader",
+            tenant_id=tenant,
+            role=UserRole(role),
+            name_ar="مدير",
         )
         payload = {"area_ha": 50, "yield_t_per_ha": 1, "price_per_t": 10}
         return await self.http.post(
             "/api/v1/economics/feasibility", json=payload | {"lifecycle_scenario": scenario}
         )
+
+
+_SCOPED_READER = "feasibility-farm-scoped-reader"
+_GEOMETRY = json.dumps(
+    {
+        "type": "Polygon",
+        "coordinates": [
+            [[44.40, 15.55], [44.41, 15.55], [44.41, 15.56], [44.40, 15.56], [44.40, 15.55]]
+        ],
+    }
+)
+
+
+@pytest.fixture
+def farm_scope_on(monkeypatch):
+    """``SAHOOL_FARM_SCOPE_ENFORCE`` on, so ``tenant_connection`` sets app.enforce_farm_scope."""
+    from api import farm_scope
+
+    monkeypatch.setenv(farm_scope.FLAG, "on")
+    return monkeypatch
+
+
+async def _farm_scoped_lookups(live) -> dict[str, int]:
+    """Status of the feasibility lookup for each (field, reader) pair under farm scope."""
+    visible, hidden = await live.seed_farm_scope()
+    digests = {"vis": await live.store(live.tenant, visible)}
+    digests["hid"] = await live.store(live.tenant, hidden)
+    statuses = {}
+    for label, digest in digests.items():
+        for role, user_id in (("manager", _SCOPED_READER), ("owner", "feasibility-owner")):
+            response = await live.feasibility(
+                live.tenant, _scenario_referencing(digest), role=role, user_id=user_id
+            )
+            statuses[f"{label}:{role}"] = response.status_code
+            if response.status_code == 422:
+                assert "no stored schedule" in response.text, response.text
+    return statuses
+
+
+@_needs_owner
+async def test_route_withholds_a_stored_schedule_of_a_field_the_caller_cannot_see(farm_scope_on):
+    """Same tenant, farm scope on: a schedule of a field outside the caller's farms is an
+    unknown digest (422 "no stored schedule"), the rule the hourly route applies before it
+    solves (``_field_belongs_to_tenant``); the owner, who sees every farm, still resolves it."""
+    async with _Platform() as live:
+        assert await _farm_scoped_lookups(live) == {
+            "vis:manager": 200,
+            "vis:owner": 200,
+            "hid:manager": 422,  # exists, same tenant, but its field is not visible
+            "hid:owner": 200,  # positive control: the record is there
+        }
+
+
+@_needs_owner
+async def test_negative_control_without_the_field_check_the_hidden_schedule_leaks(
+    farm_scope_on,
+):
+    """Remove the visibility check and the same request answers 200: the 422 above is the
+    check's doing, not an artefact of the seed (the RLS on v179 is tenant-only)."""
+    from api.routers import economics
+
+    async def every_field_visible(_user, _field_id):
+        return True
+
+    farm_scope_on.setattr(economics, "_field_belongs_to_tenant", every_field_visible)
+    async with _Platform() as live:
+        assert (await _farm_scoped_lookups(live))["hid:manager"] == 200
 
 
 def _manual_scenario() -> dict:

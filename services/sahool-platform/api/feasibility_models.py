@@ -65,8 +65,10 @@ Design/simulation → documented quantities → cost/feasibility.
    Custody: a period either carries the ``result`` inline (``caller_supplied``) or omits
    it and names a stored MPC schedule by its ``schedule_digest``; the economics route then
    loads that record from ``hourly_irrigation_mpc_schedules`` (v179) for the caller's
-   tenant under RLS (``stored_tenant_record``) before deriving. An unknown digest is
-   refused. Limitation (stated, not hidden): this module does not re-run the solver, so
+   tenant under RLS (``stored_tenant_record``) before deriving, keeping only a schedule
+   whose field the caller can see (the hourly route's ``_field_belongs_to_tenant``, so farm
+   scope applies). An unknown digest, or one of a field the caller cannot see, is refused
+   with the same message. Limitation (stated, not hidden): this module does not re-run the solver, so
    an inline result is bound to the cost **as supplied**; its arithmetic is cross-checked,
    its inputs are not re-verified here (limitation ``inline_result_not_platform_verified``
    on every inline period). Only the stored path proves the schedule is one the platform

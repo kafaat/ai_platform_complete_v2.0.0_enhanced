@@ -23,6 +23,7 @@ from api import main
 from api.farm_economics import break_even_price, cost_categories, estimate_pumping_cost, feasibility
 from api.feasibility_models import FeasibilityRequest
 from api.main import UserSchema, get_current_user
+from api.routers.irrigation_mpc import _field_belongs_to_tenant
 
 router = APIRouter()
 
@@ -47,6 +48,25 @@ async def load_stored_mpc_schedules(
             json.loads(payload) if isinstance(payload, str) else dict(payload)
         )
     return stored
+
+
+async def visible_stored_mpc_schedules(
+    user: UserSchema, stored: dict[str, dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """Only the stored schedules whose field the caller can see.
+
+    v179's RLS is tenant-only, so under farm scope a digest would still resolve a schedule of
+    a field outside the caller's farms. The rule is the hourly route's own
+    (``_field_belongs_to_tenant``: the field row is visible under ``tenant_connection``, fail
+    closed); a schedule that fails it is dropped and so answers exactly like an unknown digest.
+    """
+    field_ids = {str(payload.get("field_id")) for payload in stored.values()}
+    visible = {field_id for field_id in field_ids if await _field_belongs_to_tenant(user, field_id)}
+    return {
+        digest: payload
+        for digest, payload in stored.items()
+        if str(payload.get("field_id")) in visible
+    }
 
 
 async def _resolve_stored_schedules(req: FeasibilityRequest, user: UserSchema) -> None:
@@ -77,6 +97,8 @@ async def _attach_stored_schedules(scenario, digests: list[str], user: UserSchem
         raise
     except Exception as exc:  # noqa: BLE001
         raise main._db_unavailable("قراءة جداول الريّ الساعيّة المخزَّنة", exc) from exc
+    # After the read's connection is released: the field check opens its own.
+    stored = await visible_stored_mpc_schedules(user, stored)
     try:
         scenario.attach_stored_schedules(stored)
     except ValueError as exc:
