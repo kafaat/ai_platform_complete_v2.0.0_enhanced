@@ -49,13 +49,15 @@ describe('NavRail — progressive disclosure for alpha/preview screens', () => {
     expect(window.localStorage.getItem('sahool.nav.showExperimental')).toBe('1');
   });
 
-  it('keeps an active alpha deep-link visible even when experimental mode is off', () => {
+  it('keeps an active alpha deep-link visible and highlighted even when experimental mode is off', () => {
     render(
       <MemoryRouter initialEntries={['/preview/unified']}>
         <NavRail collapsed={false} setCollapsed={vi.fn()} />
       </MemoryRouter>
     );
 
-    expect(screen.getByText('التطبيق الموحّد (معاينة)')).toBeInTheDocument();
+    const activeButtons = screen.getAllByRole('button', { name: /التطبيق الموحّد \(معاينة\)/ });
+    const current = activeButtons.find((btn) => btn.getAttribute('aria-current') === 'page');
+    expect(current).toBeDefined();
   });
 });

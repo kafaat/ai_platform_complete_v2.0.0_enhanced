@@ -6,7 +6,7 @@
 // عبر الراوتر (موقع المسار الحاليّ)، والتنقّل عبر navigate(path). يُصلِح خطأ
 // «رؤوس المجموعات الفارغة»: قسم تُرشَّح كلّ عناصره يُخفى بالكامل.
 // ═══════════════════════════════════════════════════════════════
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import {
   Leaf, LogOut, User, ChevronLeft, ChevronRight, Shield, ChevronDown,
@@ -33,8 +33,18 @@ export default function NavRail({ collapsed, setCollapsed, onNavigate }: NavRail
   const activePage = pageForPath(location.pathname);
 
   const [openSections, setOpenSections] = useState<Record<string, boolean>>(
-    () => Object.fromEntries(NAV_SECTIONS.map((s) => [s.id, s.defaultOpen]))
+    () =>
+      Object.fromEntries(
+        NAV_SECTIONS.map((s) => [s.id, s.defaultOpen || s.items.some((item) => item.id === activePage)])
+      )
   );
+  useEffect(() => {
+    if (!activePage) return;
+    const owner = NAV_SECTIONS.find((s) => s.items.some((item) => item.id === activePage));
+    if (owner) {
+      setOpenSections((prev) => (prev[owner.id] ? prev : { ...prev, [owner.id]: true }));
+    }
+  }, [activePage]);
   // الإفصاح التدريجيّ (Progressive Disclosure): إخفاء شاشات المعاينة والميزات المبكّرة (alpha)
   // افتراضيّاً لتبسيط القائمة للمزارع، مع زرّ فوريّ لإظهارها للخبراء وحفظ الروابط العميقة.
   const [showExperimental, setShowExperimental] = useState<boolean>(() => {
