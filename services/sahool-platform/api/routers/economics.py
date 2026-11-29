@@ -23,24 +23,38 @@ from api import main
 from api.farm_economics import break_even_price, cost_categories, estimate_pumping_cost, feasibility
 from api.feasibility_models import FeasibilityRequest
 from api.main import UserSchema, get_current_user
-from api.routers.irrigation_mpc import _field_belongs_to_tenant
 
 router = APIRouter()
 
 # Stored recommendation-only MPC schedules (v179) referenced by ``derived_from`` periods.
 # SELECT only; the tenant is bound by RLS (tenant_connection) AND by this predicate.
 _STORED_MPC_SCHEDULES_SQL = """
-SELECT schedule_digest, payload
-  FROM hourly_irrigation_mpc_schedules
- WHERE tenant_id = $1::uuid AND schedule_digest = ANY($2::text[])
+SELECT s.schedule_digest, s.payload
+  FROM hourly_irrigation_mpc_schedules s
+ WHERE s.tenant_id = $1::uuid AND s.schedule_digest = ANY($2::text[])
+"""
+# The authoritative row's field must agree with the digest-covered payload.
+# Fields RLS applies the caller's farm scope in the same statement/snapshot.
+_VISIBLE_MPC_SCHEDULES_SQL = _STORED_MPC_SCHEDULES_SQL + """
+   AND jsonb_typeof(s.payload->'field_id') = 'string'
+   AND s.payload->>'field_id' = s.field_id
+   AND EXISTS (
+       SELECT 1 FROM fields f
+        WHERE f.tenant_id = s.tenant_id AND f.field_id = s.field_id
+   )
 """
 
 
 async def load_stored_mpc_schedules(
-    conn, *, tenant_id: str, digests: list[str]
+    conn, *, tenant_id: str, digests: list[str], require_visible_field: bool = True
 ) -> dict[str, dict[str, Any]]:
-    """``{schedule_digest: payload}`` of this tenant's stored schedules — read, never computed."""
-    rows = await conn.fetch(_STORED_MPC_SCHEDULES_SQL, str(UUID(str(tenant_id))), digests)
+    """Read stored schedules; require caller-visible fields by default.
+
+    The tenant-only mode is for low-level persistence certification, not
+    the authenticated economics route. Unknown and invisible digests are absent.
+    """
+    sql = _VISIBLE_MPC_SCHEDULES_SQL if require_visible_field else _STORED_MPC_SCHEDULES_SQL
+    rows = await conn.fetch(sql, str(UUID(str(tenant_id))), digests)
     stored: dict[str, dict[str, Any]] = {}
     for row in rows:
         payload = row["payload"]
@@ -48,25 +62,6 @@ async def load_stored_mpc_schedules(
             json.loads(payload) if isinstance(payload, str) else dict(payload)
         )
     return stored
-
-
-async def visible_stored_mpc_schedules(
-    user: UserSchema, stored: dict[str, dict[str, Any]]
-) -> dict[str, dict[str, Any]]:
-    """Only the stored schedules whose field the caller can see.
-
-    v179's RLS is tenant-only, so under farm scope a digest would still resolve a schedule of
-    a field outside the caller's farms. The rule is the hourly route's own
-    (``_field_belongs_to_tenant``: the field row is visible under ``tenant_connection``, fail
-    closed); a schedule that fails it is dropped and so answers exactly like an unknown digest.
-    """
-    field_ids = {str(payload.get("field_id")) for payload in stored.values()}
-    visible = {field_id for field_id in field_ids if await _field_belongs_to_tenant(user, field_id)}
-    return {
-        digest: payload
-        for digest, payload in stored.items()
-        if str(payload.get("field_id")) in visible
-    }
 
 
 async def _resolve_stored_schedules(req: FeasibilityRequest, user: UserSchema) -> None:
@@ -97,8 +92,6 @@ async def _attach_stored_schedules(scenario, digests: list[str], user: UserSchem
         raise
     except Exception as exc:  # noqa: BLE001
         raise main._db_unavailable("قراءة جداول الريّ الساعيّة المخزَّنة", exc) from exc
-    # After the read's connection is released: the field check opens its own.
-    stored = await visible_stored_mpc_schedules(user, stored)
     try:
         scenario.attach_stored_schedules(stored)
     except ValueError as exc:
