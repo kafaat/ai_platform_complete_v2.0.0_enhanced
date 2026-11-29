@@ -537,16 +537,31 @@ DOCUMENTED_DIVERGENCES: Mapping[tuple[str, ValueMeaning], DocumentedDivergence] 
 }
 
 
+class ConflictingSourceRecords(ValueError):
+    """مصدرٌ واحد أعطى رقمين مختلفين لـ(محصول، معنى، كمّيّة) واحدة — خلافٌ داخل المصدر."""
+
+
 def find_divergences(records: Iterable[ContractRecord]) -> list[Divergence]:
     """يجمع السجلّات بـ(محصول، معنى، كمّيّة) ويُعيد كلّ مجموعة اختلفت أرقامها.
 
     لا يقارن معنيين مختلفين (حدّ صفريّ ≠ عتبة تراجع غلّة) ولا كمّيّتين مختلفتين (ECe ≠ ECw):
     هذا هو العقد — الرقمان المختلفا المعنى ليسا «خلافاً» يُوثَّق بل شيئين مختلفين.
+
+    يرفع ``ConflictingSourceRecords`` إن أعطى مصدرٌ واحد قيمتين مختلفتين للمفتاح نفسه (صفّ
+    محصولٍ مكرّر في ``CROP_TOLERANCES`` مثلاً): الكتابة الأخيرة كانت ستُخفي الخلاف عن التدقيق
+    بينما تستعمل الخدمة الصفّين. التكرار المتطابق القيم لا يُخفي شيئاً فيُقبَل.
     """
     groups: dict[tuple[str, ValueMeaning, Quantity], dict[str, tuple[float, ...]]] = {}
     for rec in records:
         key = (rec.crop, rec.meaning, rec.quantity)
-        groups.setdefault(key, {})[rec.source.source_id] = rec.values()
+        by_src = groups.setdefault(key, {})
+        sid, vals = rec.source.source_id, rec.values()
+        if sid in by_src and by_src[sid] != vals:
+            raise ConflictingSourceRecords(
+                f"{sid} gives two values for {rec.crop}/{rec.meaning.value}/"
+                f"{rec.quantity.value}: {by_src[sid]} and {vals}"
+            )
+        by_src[sid] = vals
     out = []
     for (crop, meaning, quantity), by_src in sorted(
         groups.items(), key=lambda kv: (kv[0][0], kv[0][1].value, kv[0][2].value)

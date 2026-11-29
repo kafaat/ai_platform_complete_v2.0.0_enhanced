@@ -30,6 +30,7 @@ from shared.agronomy.crop_salinity import (  # noqa: E402
     DOCUMENTED_DIVERGENCES,
     NOT_STATED,
     POLICY_SPECS,
+    ConflictingSourceRecords,
     DocumentedDivergence,
     KnockoutLimit,
     MeasurementMethod,
@@ -435,6 +436,20 @@ def test_a_documented_divergence_whose_numbers_changed_fails_again(records):
     ]
     audit = audit_divergences(copied)
     assert [d.key for d in audit.undocumented] == [("sorghum", ValueMeaning.ZERO_SCORE_LIMIT)]
+
+
+def test_a_duplicated_crop_row_inside_one_source_is_refused_not_overwritten():
+    """صفّ محصولٍ مكرّر بحدّ مختلف داخل ``CROP_TOLERANCES`` لا يُخفيه «الكتابة الأخيرة تفوز»."""
+    sorghum = next(t for t in crop_suitability.CROP_TOLERANCES if t.crop == "sorghum")
+    dup = dataclasses.replace(sorghum, ec_max_dsm=7.0)
+    recs = crop_suitability.tolerance_contract_records([*crop_suitability.CROP_TOLERANCES, dup])
+    with pytest.raises(ConflictingSourceRecords, match="sorghum/zero_score_limit"):
+        find_divergences(recs)
+    with pytest.raises(ConflictingSourceRecords):
+        audit_divergences(recs)
+    # تكرار بالقيم نفسها لا يُخفي خلافاً فيُقبَل.
+    same = crop_suitability.tolerance_contract_records([*crop_suitability.CROP_TOLERANCES, sorghum])
+    assert find_divergences(same) == []
 
 
 def test_a_stale_documented_divergence_fails_the_audit():
