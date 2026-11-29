@@ -16,6 +16,7 @@ import math
 import os
 from datetime import date, timedelta
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx
 
@@ -270,8 +271,9 @@ async def fetch_weather_real(lat: float, lon: float, start: date, end: date) -> 
     api_key = os.getenv("OPEN_METEO_API_KEY", "").strip()
     if api_key:
         params["apikey"] = api_key
+    url = f"{archive_url}?{urlencode(params)}"
     async with httpx.AsyncClient(timeout=30) as c:
-        r = await c.get(archive_url, params=params)
+        r = await c.get(url)
         r.raise_for_status()
     d = r.json().get("daily", {})
     result = []
