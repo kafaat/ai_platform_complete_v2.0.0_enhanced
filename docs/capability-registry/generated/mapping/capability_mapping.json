@@ -15,21 +15,21 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 46,
-    "files_scanned": 7815,
+    "files_scanned": 7818,
     "files_by_kind": {
       "backend": 1325,
       "database": 366,
       "governance": 92,
       "mobile": 429,
       "other": 2268,
-      "tests": 2744,
-      "web": 591
+      "tests": 2746,
+      "web": 592
     },
-    "unmapped_artifacts": 3727,
-    "ambiguous_artifacts": 268,
+    "unmapped_artifacts": 3729,
+    "ambiguous_artifacts": 269,
     "files_by_reading": {
-      "python_functional": 4252,
-      "raw": 3563
+      "python_functional": 4253,
+      "raw": 3565
     },
     "test_dependency_files": 2094,
     "test_dependency_edges": 5711,
@@ -19697,6 +19697,14 @@
           ]
         },
         {
+          "path": "frontend/src/services/api/gisCloudNative.ts",
+          "score": 9,
+          "signals": [
+            "content:sentinel",
+            "content:stac"
+          ]
+        },
+        {
           "path": "frontend/src/services/api/client.ts",
           "score": 8,
           "signals": [
@@ -20986,7 +20994,7 @@
         "routes": 100,
         "database": 5,
         "events": 38,
-        "web": 6,
+        "web": 7,
         "mobile": 0,
         "tests": 59,
         "governance": 0,
@@ -23814,7 +23822,15 @@
           "score": 20
         }
       ],
-      "web": [],
+      "web": [
+        {
+          "path": "frontend/src/services/api/gisCloudNative.ts",
+          "score": 8,
+          "signals": [
+            "path:scl"
+          ]
+        }
+      ],
       "mobile": [],
       "tests": [
         {
@@ -24012,13 +24028,13 @@
         "routes": 6,
         "database": 0,
         "events": 1,
-        "web": 0,
+        "web": 1,
         "mobile": 0,
         "tests": 14,
         "governance": 0,
         "other_evidence": 8
       },
-      "coverage_dimensions": 4,
+      "coverage_dimensions": 5,
       "mapped": true
     },
     {
@@ -36259,6 +36275,10 @@
       "kind": "web"
     },
     {
+      "path": "frontend/src/services/api/domainFacadeParity.test.ts",
+      "kind": "tests"
+    },
+    {
       "path": "frontend/src/services/api/features.ts",
       "kind": "web"
     },
@@ -36304,6 +36324,10 @@
     },
     {
       "path": "frontend/src/services/api/irrigationScenarioComparison.ts",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/services/api/productivityZones.ts",
       "kind": "web"
     },
     {
@@ -48423,7 +48447,7 @@
       "kind": "tests"
     },
     {
-      "path": "tests_v9/test_wave1_readiness_safety.py",
+      "path": "tests_v9/test_wave3_arch_ops_hygiene.py",
       "kind": "tests"
     },
     {
@@ -50809,6 +50833,27 @@
           "signals": [
             "content:NDVI",
             "dedup:NDVI=ndvi"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "frontend/src/services/api/gisCloudNative.ts",
+      "kind": "web",
+      "candidates": [
+        {
+          "capability_id": "SAT-001",
+          "score": 9,
+          "signals": [
+            "content:sentinel",
+            "content:stac"
+          ]
+        },
+        {
+          "capability_id": "SAT-005",
+          "score": 8,
+          "signals": [
+            "path:scl"
           ]
         }
       ]

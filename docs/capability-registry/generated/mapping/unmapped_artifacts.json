@@ -2568,6 +2568,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/services/api/domainFacadeParity.test.ts",
+    "kind": "tests"
+  },
+  {
     "path": "frontend/src/services/api/features.ts",
     "kind": "web"
   },
@@ -2613,6 +2617,10 @@
   },
   {
     "path": "frontend/src/services/api/irrigationScenarioComparison.ts",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/services/api/productivityZones.ts",
     "kind": "web"
   },
   {
@@ -14732,7 +14740,7 @@
     "kind": "tests"
   },
   {
-    "path": "tests_v9/test_wave1_readiness_safety.py",
+    "path": "tests_v9/test_wave3_arch_ops_hygiene.py",
     "kind": "tests"
   },
   {
