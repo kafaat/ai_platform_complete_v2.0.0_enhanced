@@ -7,7 +7,9 @@ reservation and the dispatch INTENT are atomic. It does NOT create a new executi
 and does NOT mark anything ``dispatched``: the existing outbox worker delivers the event
 and creates the existing ``execution_request`` (that live delivery + decision-service
 handoff is the remaining Gate-B integration step). Compensation emits
-``irrigation.reservation.dispatch_failed``.
+``irrigation.reservation.dispatch_failed``. Recovery of a partly terminal group records one
+``irrigation.reservation.partially_terminal_recovered`` event per evaluation group; that record
+is also the explicit reconciliation flag for the members it keeps held.
 
 The event type strings are registered EventType members
 (``IRRIGATION_RESERVATION_DISPATCH_REQUESTED`` / ``_FAILED``) so downstream catalog and
@@ -17,7 +19,7 @@ routing stay consistent.
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -40,6 +42,14 @@ SELECT emit_event(
 # value would be rejected by the CHECK (and, as a non-critical emit, silently swallowed).
 # The fine-grained meaning lives in event_type (irrigation.reservation.dispatch_requested).
 _ENTITY_TYPE = "operation"
+
+# The partial-recovery record of one evaluation group (entity_id = evaluation_id). The
+# compensation adapter reads it under the group's row locks to make replays exact.
+_PARTIAL_RECOVERY_SQL = """
+SELECT payload FROM events
+WHERE tenant_id = $1 AND entity_type = $2 AND entity_id = $3 AND event_type = $4
+ORDER BY seq
+"""
 
 
 async def _emit(
@@ -147,3 +157,46 @@ class EmitEventExecutionRequestPort:
             correlation_id=correlation_id,
             occurred_at=self._timestamp(),
         )
+
+    async def find_partial_terminal_recovery(
+        self, conn: Any, *, tenant_id: str, evaluation_id: str
+    ) -> dict[str, Any] | None:
+        """Return the recorded partial recovery of this evaluation group, if any."""
+        rows = await conn.fetch(
+            _PARTIAL_RECOVERY_SQL,
+            UUID(tenant_id),
+            _ENTITY_TYPE,
+            evaluation_id,
+            EventType.IRRIGATION_RESERVATION_PARTIALLY_TERMINAL_RECOVERED.value,
+        )
+        if not rows:
+            return None
+        if len(rows) != 1:
+            # One record per group is the contract; two means the group lost its lock.
+            raise ValueError("PARTIAL_RECOVERY_RECORD_DUPLICATED")
+        payload = rows[0]["payload"]
+        return json.loads(payload) if isinstance(payload, str) else dict(payload)
+
+    async def record_partial_terminal_recovery(
+        self,
+        conn: Any,
+        *,
+        tenant_id: str,
+        evaluation_id: str,
+        payload: Mapping[str, Any],
+        correlation_id: str | None = None,
+    ) -> str:
+        """Write the group's partial-recovery record (and reconciliation flag) to the outbox."""
+        event_id = await _emit(
+            conn,
+            event_type=EventType.IRRIGATION_RESERVATION_PARTIALLY_TERMINAL_RECOVERED.value,
+            entity_id=evaluation_id,
+            tenant_id=tenant_id,
+            payload=dict(payload),
+            correlation_id=correlation_id,
+            occurred_at=self._timestamp(),
+        )
+        if event_id is None:
+            # emit_event deduplicated the write: the record would silently be missing.
+            raise ValueError("PARTIAL_RECOVERY_RECORD_NOT_WRITTEN")
+        return event_id

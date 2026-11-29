@@ -364,6 +364,11 @@ class EventType(str, Enum):  # noqa: UP042 (intentional str-mixin for JSON/Pydan
     # التسليم الفعليّ للـexecution_request يتمّ عبر عامل outbox القائم + decision-service).
     IRRIGATION_RESERVATION_DISPATCH_REQUESTED = "irrigation.reservation.dispatch_requested"
     IRRIGATION_RESERVATION_DISPATCH_FAILED = "irrigation.reservation.dispatch_failed"
+    # IRR-DISPATCH-PARTIAL-TERMINAL-RECOVERY-01: سجلّ استرداد مجموعة طرفيّة جزئيّاً — يُعلن
+    # الأعضاء المُحرَّرين والمحجوزين للمطابقة (reconciliation) في سجلّ واحد لكلّ مجموعة.
+    IRRIGATION_RESERVATION_PARTIALLY_TERMINAL_RECOVERED = (
+        "irrigation.reservation.partially_terminal_recovered"
+    )
     # المرحلة 2: مخزون/معدّات/مرجعيّة/دورة زراعيّة.
     INVENTORY_ITEM_CREATED = "inventory.item.created"
     INVENTORY_BATCH_ADDED = "inventory.batch.added"
