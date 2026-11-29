@@ -336,6 +336,7 @@ def test_zone_scope(scope_zone, decision_zone, admitted, scope_key):
 
 def test_geometry_only_retrieval_reaches_decision(monkeypatch):
     from core.rag.production_qdrant import matches_scope_filters
+
     from shared.knowledge import georag_evidence as geo
 
     chunk = KnowledgeChunk(
