@@ -1,4 +1,4 @@
-name: Prepare Farmland exact-head formatting and generated evidence
+name: Prepare Farmland 1684 exact-head formatting and generated evidence
 on:
   push:
     branches: [ci/prepare-farmland-1677-1678-20261129]
@@ -14,18 +14,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - pr: 1677
-            seed: bd85a1c82363e82c1f45fe847ba277ebada94637
-            files: services/sahool-platform/api/routers/equipment.py tests_v9/test_equipment_schedule_wiring.py
-          - pr: 1678
-            seed: 259bbd01dc9f1e97dabb30ed0d0f8041f9b547a8
-            files: services/sahool-platform/api/irrigation_source_binding.py tests_v9/test_h51_field_source_binding_pg.py
-          - pr: 1679
-            seed: fe2d5f2caa5a4550ea3308b4d287bc61f7eb02e5
-            files: services/soil-service/p3_products.py services/soil-service/test_soil_p3_products.py shared/contracts/soil/p3.py
-          - pr: 1680
-            seed: 75f8497d8b5c9bc82b2924831c38319b9edfac65
-            files: services/sahool-platform/api/routers/crop_twin.py services/sahool-platform/core/rag/production_qdrant.py services/sahool-platform/tests/test_crop_georag_point_pg.py shared/knowledge/georag_evidence.py tests_v9/test_p2_georag_decision.py
+          - pr: 1684
+            seed: 49625f1d182cef16212463611ba811a872158684
+            files: services/sahool-platform/api/routers/economics.py tests_v9/test_feasibility_stored_schedule_live_pg.py
     env:
       SEED: ${{ matrix.seed }}
       SOURCE_FILES: ${{ matrix.files }}
@@ -56,7 +47,34 @@ jobs:
           ruff check $SOURCE_FILES
           ruff format $SOURCE_FILES
           ruff format --check $SOURCE_FILES
-          git add -- $SOURCE_FILES
+          # Reconcile only the three reviewed, hand-maintained route source anchors.
+          # No route ownership, method, path, ceiling or generated output is edited here.
+          python - <<'PY'
+          import ast
+          import re
+          from pathlib import Path
+
+          source = Path("services/sahool-platform/api/routers/economics.py")
+          policy = Path("docs/architecture/platform_extraction_map.json")
+          entries = {
+              "economics_categories_endpoint": ("get", "/api/v1/economics/cost-categories", 108),
+              "economics_feasibility_endpoint": ("post", "/api/v1/economics/feasibility", 114),
+              "economics_break_even_endpoint": ("get", "/api/v1/economics/break-even", 139),
+          }
+          text = policy.read_text()
+          parsed = ast.parse(source.read_text())
+          for name, (method, route, old_line) in entries.items():
+              node, = [n for n in parsed.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name]
+              decorator, = [d for d in node.decorator_list if isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and isinstance(d.func.value, ast.Name) and d.func.value.id == "router" and d.func.attr == method and isinstance(d.args[0], ast.Constant) and d.args[0].value == route]
+              pattern = (r'("file": "api/routers/economics\.py",\s*"function": "' + re.escape(name)
+                         + r'",\s*"method": "' + method.upper()
+                         + r'",\s*"path": "' + re.escape(route) + r'",\s*"line": )' + str(old_line) + r'\b')
+              text, count = re.subn(pattern, lambda m: m.group(1) + str(decorator.lineno), text)
+              assert count == 1, (name, count)
+              print(name, old_line, "->", decorator.lineno)
+          policy.write_text(text)
+          PY
+          git add -- $SOURCE_FILES docs/architecture/platform_extraction_map.json
           if ! git diff --cached --quiet; then
             git commit -m "style: format measured farmland source"
           fi
