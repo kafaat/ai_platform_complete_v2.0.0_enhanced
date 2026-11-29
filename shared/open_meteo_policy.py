@@ -71,13 +71,31 @@ def commercial_mode_enabled(raw: str | None) -> bool:
     return (raw or "").strip().lower() in _TRUE_VALUES
 
 
-def _split(url: str) -> tuple[str, str]:
+def _split(url: str, *, strip_root_dot: bool = True) -> tuple[str, str]:
+    """``(scheme, host)`` as the HTTP client will connect, normalised for classification.
+
+    The host is taken from ``httpx.URL`` (what every caller actually connects to), not from
+    ``urlsplit().hostname``: urlsplit keeps an ideographic full stop (U+3002) that httpx
+    IDNA-maps to ``.``, so ``api.open-meteo。com`` read as a foreign host while httpx
+    reached the free one. A trailing root dot (``api.open-meteo.com.``) resolves to the
+    same host, so it is stripped before classification. Both spellings otherwise passed
+    commercial mode as "self-hosted" (hospital review of #1697). Key attachment calls this
+    with ``strip_root_dot=False``: the key goes only to the canonical spelling, so a
+    non-canonical one is refused or sent keyless, never trusted with the key.
+    """
     try:
-        parts = urlsplit(url)
-        host = parts.hostname or ""
-    except ValueError:  # malformed authority: no host we could trust with a key
-        return "", ""
-    return parts.scheme.lower(), host.lower()
+        import httpx  # every caller already depends on httpx; imported lazily for tooling
+
+        parsed = httpx.URL(url)
+        scheme, host = parsed.scheme, parsed.host
+    except Exception:  # noqa: BLE001 — malformed URL: no host we could trust or classify
+        try:
+            parts = urlsplit(url)
+            scheme, host = parts.scheme, parts.hostname or ""
+        except ValueError:
+            return "", ""
+    host = (host or "").lower()
+    return (scheme or "").lower(), host.rstrip(".") if strip_root_dot else host
 
 
 def is_open_meteo_host(host: str) -> bool:
@@ -92,7 +110,7 @@ def is_commercial_open_meteo_host(host: str) -> bool:
 
 def api_key_may_be_sent(url: str) -> bool:
     """True only for an https URL whose host is a commercial Open-Meteo host."""
-    scheme, host = _split(url)
+    scheme, host = _split(url, strip_root_dot=False)
     return scheme == "https" and is_commercial_open_meteo_host(host)
 
 

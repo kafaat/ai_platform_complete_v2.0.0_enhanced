@@ -130,10 +130,20 @@ async def _drive_wofost(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     await eng.fetch_weather_real(15.3, 44.2, date(2024, 1, 1), date(2024, 1, 1))
 
 
+async def _drive_mcp_archive(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = _load_mcp_weather_server()
+    monkeypatch.setenv("OPEN_METEO_ARCHIVE_URL", url)
+    await ws._execute(
+        "get_historical_weather",
+        {"lat": 15.3, "lon": 44.2, "start_date": "2024-01-01", "end_date": "2024-01-02"},
+    )
+
+
 _CALLERS = {
     "weather-service": _drive_weather_service,
     "sahool-platform": _drive_platform,
     "mcp-weather": _drive_mcp,
+    "mcp-weather-archive": _drive_mcp_archive,
     "wofost": _drive_wofost,
 }
 
@@ -238,10 +248,17 @@ _FREE_HOSTS = ["api.open-meteo.com", "archive-api.open-meteo.com", "geocoding-ap
 # Free-tier Open-Meteo hosts no copy of the old denylist named: commercial mode must
 # refuse them too, rather than trust a list that can only ever lag the provider.
 _UNLISTED_NON_COMMERCIAL_HOSTS = ["ensemble-api.open-meteo.com", "open-meteo.com"]
+# Spellings of a free host that urlsplit() keeps verbatim but httpx still connects to the
+# free host: a trailing root dot (DNS resolves it), an ideographic full stop (U+3002,
+# IDNA-mapped to "." by httpx) and upper case. Classifying the raw urlsplit() hostname let
+# these pass commercial mode as "self-hosted" (hospital review of #1697).
+_DISGUISED_FREE_HOSTS = ["api.open-meteo.com.", "api.open-meteo\u3002com", "API.OPEN-METEO.COM"]
 
 
 @pytest.mark.parametrize("caller", sorted(_CALLERS))
-@pytest.mark.parametrize("host", _FREE_HOSTS + _UNLISTED_NON_COMMERCIAL_HOSTS)
+@pytest.mark.parametrize(
+    "host", _FREE_HOSTS + _UNLISTED_NON_COMMERCIAL_HOSTS + _DISGUISED_FREE_HOSTS
+)
 async def test_commercial_mode_refuses_every_non_commercial_open_meteo_host(
     caller: str, host: str, wire: list[httpx.Request], monkeypatch: pytest.MonkeyPatch
 ) -> None:
