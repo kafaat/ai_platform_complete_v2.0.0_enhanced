@@ -15,21 +15,21 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 46,
-    "files_scanned": 7823,
+    "files_scanned": 7825,
     "files_by_kind": {
       "backend": 1325,
       "database": 366,
       "governance": 92,
       "mobile": 429,
-      "other": 2269,
-      "tests": 2749,
+      "other": 2270,
+      "tests": 2750,
       "web": 593
     },
     "unmapped_artifacts": 3731,
-    "ambiguous_artifacts": 269,
+    "ambiguous_artifacts": 268,
     "files_by_reading": {
       "python_functional": 4257,
-      "raw": 3566
+      "raw": 3568
     },
     "test_dependency_files": 2096,
     "test_dependency_edges": 5730,
@@ -18021,6 +18021,14 @@
       ],
       "web": [
         {
+          "path": "frontend/src/services/api/productivityZones.ts",
+          "score": 25,
+          "signals": [
+            "content:productivity zone",
+            "explicit_id"
+          ]
+        },
+        {
           "path": "frontend/src/sections/SatellitePage.tsx",
           "score": 8,
           "signals": [
@@ -18219,7 +18227,7 @@
         "routes": 34,
         "database": 8,
         "events": 2,
-        "web": 1,
+        "web": 2,
         "mobile": 0,
         "tests": 12,
         "governance": 0,
@@ -19664,6 +19672,15 @@
       ],
       "web": [
         {
+          "path": "frontend/src/services/api/gisCloudNative.ts",
+          "score": 29,
+          "signals": [
+            "content:sentinel",
+            "content:stac",
+            "explicit_id"
+          ]
+        },
+        {
           "path": "frontend/src/components/fieldhealth/DateScrubber.tsx",
           "score": 11,
           "signals": [
@@ -19702,14 +19719,6 @@
           "signals": [
             "content:cdse",
             "content:sentinel"
-          ]
-        },
-        {
-          "path": "frontend/src/services/api/gisCloudNative.ts",
-          "score": 9,
-          "signals": [
-            "content:sentinel",
-            "content:stac"
           ]
         },
         {
@@ -23830,15 +23839,7 @@
           "score": 20
         }
       ],
-      "web": [
-        {
-          "path": "frontend/src/services/api/gisCloudNative.ts",
-          "score": 8,
-          "signals": [
-            "path:scl"
-          ]
-        }
-      ],
+      "web": [],
       "mobile": [],
       "tests": [
         {
@@ -24036,13 +24037,13 @@
         "routes": 6,
         "database": 0,
         "events": 1,
-        "web": 1,
+        "web": 0,
         "mobile": 0,
         "tests": 14,
         "governance": 0,
         "other_evidence": 8
       },
-      "coverage_dimensions": 5,
+      "coverage_dimensions": 4,
       "mapped": true
     },
     {
@@ -34780,6 +34781,10 @@
       "kind": "web"
     },
     {
+      "path": "frontend/src/hooks/useFeatureRegistry.test.ts",
+      "kind": "tests"
+    },
+    {
       "path": "frontend/src/hooks/useFeatureRegistry.ts",
       "kind": "web"
     },
@@ -36349,10 +36354,6 @@
     },
     {
       "path": "frontend/src/services/api/irrigationScenarioComparison.ts",
-      "kind": "web"
-    },
-    {
-      "path": "frontend/src/services/api/productivityZones.ts",
       "kind": "web"
     },
     {
@@ -50862,27 +50863,6 @@
           "signals": [
             "content:NDVI",
             "dedup:NDVI=ndvi"
-          ]
-        }
-      ]
-    },
-    {
-      "path": "frontend/src/services/api/gisCloudNative.ts",
-      "kind": "web",
-      "candidates": [
-        {
-          "capability_id": "SAT-001",
-          "score": 9,
-          "signals": [
-            "content:sentinel",
-            "content:stac"
-          ]
-        },
-        {
-          "capability_id": "SAT-005",
-          "score": 8,
-          "signals": [
-            "path:scl"
           ]
         }
       ]
