@@ -703,3 +703,170 @@ async def test_operational_window_without_permission_list_through_the_solver(
     else:
         assert schedule.decision == "irrigate"
         assert schedule.actions
+
+
+# IRRIGATION-AQUIFER-ALLOCATION-UNVERIFIED-01: the hourly schedule of a well field reads the
+# approved shared-aquifer share as a volume ceiling instead of being blocked outright.
+def _hourly_aquifer_plan(remaining: str):
+    from decimal import Decimal
+
+    from api import aquifer_budget as ab
+
+    now = datetime.now(UTC)
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    view = ab.AquiferAllocationView(
+        schema_version=ab.SCHEMA_VERSION,
+        budget_id="budget-1",
+        budget_version="v3",
+        budget_kind="approved",
+        operational_authority=True,
+        shared_resource_id="cert-fixture:aquifer",
+        water_source_id="src-1",
+        season_id="authority-season",
+        field_id="f1",
+        window_start=now,
+        window_end=now + timedelta(hours=24),
+        period_start=start,
+        period_end=start + timedelta(days=2),
+        valid_from=start,
+        valid_to=start + timedelta(days=30),
+        share_m3=Decimal("5000"),
+        used_m3=Decimal("5000") - Decimal(remaining),
+        unsettled_reserved_m3=Decimal(0),
+        remaining_m3=Decimal(remaining),
+        deficit_m3=Decimal(0),
+        authority_ref="cert-fixture:water-authority-order",
+        approved_by="cert-fixture-approver",
+        approved_at=start,
+        budget_digest="b" * 64,
+        digest="d" * 64,
+    )
+    return ab.AquiferPlanBudget(
+        schema_version=ab.PLAN_SCHEMA_VERSION,
+        field_id="f1",
+        window_start=now,
+        window_end=now + timedelta(hours=24),
+        periods=(view,),
+        remaining_m3=Decimal(remaining),
+        operational_authority=True,
+        digest="e" * 64,
+    )
+
+
+async def _hourly_with_well(monkeypatch, plan, *, well=True, well_graph=False):
+    """The real orchestrator and solver over the module's FakeConn, the field on a well."""
+
+    async def fake_water(*args, **kwargs):
+        return {
+            "tenant_id": "t1",
+            "field_id": "f1",
+            "season_id": "s1",
+            "depletion_mm": 80.0,
+            "taw_mm": 120.0,
+            "raw_mm": 60.0,
+            "operational_eligible": True,
+            "water_state_digest": D,
+            "weather_snapshot_digest": D,
+            "soil_profile_digest": D,
+            "season_state_digest": D,
+            "evidence": {"location": {"lat": 15.0, "lon": 44.0}},
+            "forecast": [{"date": datetime.now(UTC).date().isoformat(), "et0_mm": 6.0, "kc": 1.0}],
+        }
+
+    async def fake_hourly(**kwargs):
+        start = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+        return {
+            "status": "verified",
+            "quality_status": "provider_native",
+            "content_digest": D,
+            "hours": [
+                {
+                    "hour": (start + timedelta(hours=i)).isoformat().replace("+00:00", "Z"),
+                    "et0_mm": 0.25,
+                    "kc": 1.0,
+                    "etc_mm": 0.25,
+                    "effective_rain_mm": 0.0,
+                    "net_crop_demand_mm": 0.25,
+                    "content_digest": D,
+                }
+                for i in range(24)
+            ],
+        }
+
+    class WellConn(FakeConn):
+        async def fetchval(self, sql, *args):
+            if "field_irrigation_source_assignments" in sql:
+                return well
+            return await super().fetchval(sql, *args)
+
+        async def fetchrow(self, sql, *args):
+            row = await super().fetchrow(sql, *args)
+            if well_graph and "canonical_irrigation_capability_graphs" in sql:
+                row["well_id"] = "persisted-well"
+            return row
+
+    reads = []
+
+    async def budget(conn, *, tenant_id, field_id, start, end):
+        assert (tenant_id, field_id) == ("t1", "f1") and start < end
+        reads.append((start, end))
+        return plan
+
+    monkeypatch.setattr(mod, "resolve_canonical_water_state", fake_water)
+    monkeypatch.setattr(mod, "get_hourly_etc_product", fake_hourly)
+    # raising=False: before the wiring the seam does not exist and the well blocks outright.
+    monkeypatch.setattr(mod, "approved_aquifer_plan_budget", budget, raising=False)
+    conn = WellConn()
+    out = await mod.orchestrate_irrigation_recommendation(
+        conn, tenant_id="t1", field_id="f1", horizon_hours=24
+    )
+    return out, reads, conn
+
+
+@pytest.mark.asyncio
+async def test_hourly_schedule_without_a_cap_would_exceed_the_share(monkeypatch):
+    """Control: the same field off a well schedules more than the 300 m³ share below."""
+    out, reads, _ = await _hourly_with_well(monkeypatch, None, well=False)
+    assert out["status"] in {"verified", "degraded"} and reads == []
+    assert out["scheduled_volume_m3"] > 300
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("well_graph", [False, True], ids=["assignment", "persisted-graph"])
+async def test_approved_aquifer_share_caps_the_hourly_schedule(monkeypatch, well_graph):
+    plan = _hourly_aquifer_plan("300")
+    out, reads, conn = await _hourly_with_well(monkeypatch, plan, well_graph=well_graph)
+    assert out.get("status") in {"verified", "degraded"}, out
+    # Read twice (horizon gate, then the solver's own hour window) — never reserved.
+    assert len(reads) == 2
+    assert out["actions"]
+    assert out["scheduled_volume_m3"] <= 300
+    assert sum(a["irrigation_volume_m3"] for a in out["actions"]) <= 300 + 1e-6
+    assert out["source_digests"]["aquifer_allocation_digest"] == plan.digest
+    assert out["aquifer_allocation"]["digest"] == plan.digest
+    period = out["aquifer_allocation"]["periods"][0]
+    assert period["budget_digest"] == "b" * 64
+    assert period["authority_ref"] == "cert-fixture:water-authority-order"
+    assert out["persistence_status"] == "persisted"
+    # Only the recommendation-only schedule tables are written; no reservation, no ledger.
+    written = " ".join(sql for sql, _ in conn.executed)
+    assert "irrigation_resource_reservations" not in written
+    assert "irrigation_water_allocations" not in written
+
+
+@pytest.mark.asyncio
+async def test_an_exhausted_aquifer_share_blocks_the_hourly_schedule(monkeypatch):
+    out, _, _ = await _hourly_with_well(monkeypatch, _hourly_aquifer_plan("0"))
+    assert out["status"] == "blocked"
+    assert out["blocking_reasons"] == ["AQUIFER_ALLOCATION_EXHAUSTED"]
+    assert out["actions"] == [] and out["scheduled_volume_m3"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("well_graph", [False, True], ids=["assignment", "persisted-graph"])
+async def test_a_well_without_an_approved_share_keeps_the_hourly_block(monkeypatch, well_graph):
+    out, _, conn = await _hourly_with_well(monkeypatch, None, well_graph=well_graph)
+    assert out["status"] == "blocked"
+    assert out["reason"] == "AQUIFER_ALLOCATION_UNVERIFIED"
+    assert out["execution_allowed"] is False
+    assert conn.executed == []

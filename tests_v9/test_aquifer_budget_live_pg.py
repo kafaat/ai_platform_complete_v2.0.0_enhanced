@@ -13,7 +13,11 @@ lifecycle) over the REAL tables as a NOSUPERUSER/NOBYPASSRLS role:
   * settlement moves volume from reserved to used once, never both;
   * revoked, expired, re-versioned and undeclared-synthetic budgets block;
   * FORCE RLS isolates budgets between tenants;
-  * the database itself refuses the forbidden shapes (negative controls).
+  * the database itself refuses the forbidden shapes (negative controls);
+  * both MPC routes pass the well gate only with approved periods covering the plan window.
+
+Rows of kind ``approved`` use ``cert-fixture:`` references: they exercise the approved code
+path and are not evidence of any real authority.
 
 Requires (env), mirroring the IRR-F01 / H5.1 certification pattern:
   TEST_DATABASE_URL        — restricted app-role DSN (NOSUPERUSER, NOBYPASSRLS), TCP.
@@ -893,3 +897,110 @@ async def test_database_refuses_forbidden_budget_shapes(live):
         update.format("budget_revoked_at = now(), budget_revocation_reason = 'cert-2'"), row
     )
     assert await bad_insert(source=live["other_source"]) == "23P01"
+
+
+async def test_mpc_paths_read_the_approved_share_and_keep_the_block_without_it(live, monkeypatch):
+    """IRRIGATION-AQUIFER-ALLOCATION-UNVERIFIED-01 wiring, on the real tables and HTTP routes.
+
+    A well field with approved budget rows over the plan window passes the shared-aquifer gate
+    of BOTH MPC paths (so the canonical-state error of this location-less field surfaces); a
+    well field with only a declared synthetic budget, or a window that runs past the last
+    approved period, stays blocked with ``AQUIFER_ALLOCATION_UNVERIFIED``.
+    """
+    from types import SimpleNamespace
+
+    from api import aquifer_budget as budget
+    from api import main as platform
+    from api.routers import irrigation_mpc as route
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    app, admin, tenant = live["app"], live["admin"], live["tenant"]
+    today = PERIOD_START - timedelta(days=1)
+    for day, share in enumerate(("900", "400", "700")):
+        start = today + timedelta(days=day)
+        await _insert_budget(
+            app,
+            live,
+            share=share,
+            kind="approved",
+            aquifer="cert-fixture:aquifer-mpc-wiring",
+            authority="cert-fixture:no-real-authority",
+            version=f"v{day}",
+            period=(start, start + timedelta(days=1)),
+        )
+    await _insert_budget(app, live, source=live["other_source"], aquifer="synthetic:aquifer-mpc")
+
+    now = datetime.now(UTC)
+    await _scope(app, tenant)
+    plan = await budget.approved_aquifer_plan_budget(
+        app, tenant_id=str(tenant), field_id=live["f1"], start=now, end=now + timedelta(days=2)
+    )
+    assert plan is not None and plan.operational_authority is True
+    assert plan.remaining_m3 == Decimal("400")
+    assert [p.budget_version for p in plan.periods] == ["v0", "v1", "v2"]
+    # The second well of the same source reads the same rows and versions.
+    twin = await budget.approved_aquifer_plan_budget(
+        app, tenant_id=str(tenant), field_id=live["f2"], start=now, end=now + timedelta(days=2)
+    )
+    assert [p.budget_digest for p in twin.periods] == [p.budget_digest for p in plan.periods]
+    # Past the last approved period, and a synthetic-only source, are no operational budget.
+    beyond = now + timedelta(days=4)
+    assert (
+        await budget.approved_aquifer_plan_budget(
+            app, tenant_id=str(tenant), field_id=live["f1"], start=now, end=beyond
+        )
+        is None
+    )
+    synthetic = await budget.aquifer_plan_budget(
+        app, tenant_id=str(tenant), field_id=live["other"], start=now, end=now + timedelta(days=2)
+    )
+    assert synthetic is None or synthetic.operational_authority is False
+    assert (
+        await budget.approved_aquifer_plan_budget(
+            app, tenant_id=str(tenant), field_id=live["other"], start=now, end=now + HOUR
+        )
+        is None
+    )
+
+    for key in ("f1", "other"):
+        await admin.execute(
+            "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2::uuid)",
+            live[key],
+            str(tenant),
+        )
+    pool = await asyncpg.create_pool(APP_DSN, min_size=1, max_size=2, statement_cache_size=0)
+    try:
+        monkeypatch.setattr(platform, "_DB_POOL", pool)
+        api = FastAPI()
+        api.include_router(route.router)
+        api.dependency_overrides[route.get_current_user] = lambda: SimpleNamespace(
+            tenant_id=str(tenant), user_id=1, role="owner"
+        )
+        transport = ASGITransport(app=api, raise_app_exceptions=False)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+
+            async def post(key, endpoint, payload):
+                return await client.post(
+                    f"/api/v1/fields/{live[key]}/irrigation/mpc/{endpoint}", json=payload
+                )
+
+            for endpoint, payload in (
+                ("recommendation", {"horizon_days": 1}),
+                ("hourly-recommendation", {"horizon_hours": 24, "persist": False}),
+            ):
+                # Budgeted well: the gate passes, so the field's own missing location shows.
+                passed = await post("f1", endpoint, payload)
+                assert passed.status_code == 422, (endpoint, passed.text)
+                assert "lat/lon" in passed.json()["detail"]
+                # Synthetic-only well: the gate still blocks before any other error.
+                blocked = await post("other", endpoint, payload)
+                assert blocked.status_code == 200, (endpoint, blocked.text)
+                assert blocked.json()["reason"] == "AQUIFER_ALLOCATION_UNVERIFIED"
+            # A daily horizon beyond the approved periods keeps the block.
+            long = await post("f1", "recommendation", {"horizon_days": 7})
+            assert long.status_code == 200 and long.json()["reason"] == (
+                "AQUIFER_ALLOCATION_UNVERIFIED"
+            )
+    finally:
+        await pool.close()

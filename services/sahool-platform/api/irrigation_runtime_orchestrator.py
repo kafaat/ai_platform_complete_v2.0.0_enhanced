@@ -12,6 +12,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from api.aquifer_budget import AquiferPlanBudget, approved_aquifer_plan_budget
 from api.canonical_water_state import resolve_canonical_water_state
 from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
 from api.field_context import _field_weather_context
@@ -349,6 +350,28 @@ async def _persist_schedule(conn, schedule: dict[str, Any]) -> None:
         )
 
 
+async def _aquifer_gate(
+    conn, *, tenant_id: str, field_id: str, start: datetime, end: datetime
+) -> tuple[str | None, AquiferPlanBudget | None]:
+    """The shared-aquifer gate over ``[start, end)``: ``(blocking reason, approved budget)``.
+
+    A well field is no longer blocked outright: it passes when an approved budget covers the
+    whole window, and that budget then caps the schedule. Without one — no budget, a declared
+    synthetic one, a gap, an ambiguous field — ``AQUIFER_ALLOCATION_UNVERIFIED`` stays.
+    """
+    blocker = await aquifer_allocation_blocker(
+        conn, field_id, tenant_id=tenant_id, start=start, end=end
+    )
+    if blocker != AQUIFER_ALLOCATION_UNVERIFIED:
+        return blocker, None
+    budget = await approved_aquifer_plan_budget(
+        conn, tenant_id=tenant_id, field_id=field_id, start=start, end=end
+    )
+    if budget is None:
+        return AQUIFER_ALLOCATION_UNVERIFIED, None
+    return None, budget
+
+
 async def orchestrate_irrigation_recommendation(
     conn,
     *,
@@ -360,8 +383,12 @@ async def orchestrate_irrigation_recommendation(
     """Resolve and schedule a server-owned operational irrigation recommendation."""
     horizon_hours = max(1, min(int(horizon_hours), 72))
     now = datetime.now(UTC)
-    blocker = await aquifer_allocation_blocker(
-        conn, field_id, tenant_id=tenant_id, start=now, end=now + timedelta(hours=horizon_hours)
+    blocker, horizon_budget = await _aquifer_gate(
+        conn,
+        tenant_id=tenant_id,
+        field_id=field_id,
+        start=now,
+        end=now + timedelta(hours=horizon_hours),
     )
     if blocker:
         return _blocked(field_id=field_id, reason=blocker)
@@ -416,7 +443,8 @@ async def orchestrate_irrigation_recommendation(
             reason="canonical_runtime_row_malformed",
             missing=["canonical_irrigation_capability_graphs.payload.evidence"],
         )
-    if capability.get("well_id") or evidence.get("well_capability_digest"):
+    well_graph = bool(capability.get("well_id") or evidence.get("well_capability_digest"))
+    if well_graph and horizon_budget is None:
         return _blocked(field_id=field_id, reason=AQUIFER_ALLOCATION_UNVERIFIED)
 
     # عقدُ المعرفة يُحَلّ **قبل** الجدولة: المعرفة التي تقوم عليها التوصية
@@ -453,15 +481,22 @@ async def orchestrate_irrigation_recommendation(
         )
     # Weather-normalized instants are the actual solver windows. Check their full intervals.
     hours = [datetime.fromisoformat(item["hour"].replace("Z", "+00:00")) for item in hourly]
-    blocker = await aquifer_allocation_blocker(
-        conn,
-        field_id,
-        tenant_id=tenant_id,
-        start=min(datetime.now(UTC), min(hours)),
-        end=max(hours) + timedelta(hours=1),
+    window_start = min(datetime.now(UTC), min(hours))
+    window_end = max(hours) + timedelta(hours=1)
+    blocker, aquifer_budget = await _aquifer_gate(
+        conn, tenant_id=tenant_id, field_id=field_id, start=window_start, end=window_end
     )
     if blocker:
         return _blocked(field_id=field_id, reason=blocker)
+    if well_graph and aquifer_budget is None:
+        # The graph's well can outlive the binding: with no well assignment over these hours
+        # there is no budget to read, and a budget for some other window is none for them.
+        return _blocked(field_id=field_id, reason=AQUIFER_ALLOCATION_UNVERIFIED)
+    water_allocation = (
+        None
+        if aquifer_budget is None
+        else {"remaining_m3": aquifer_budget.remaining_m3, "digest": aquifer_budget.digest}
+    )
     schedule = solve_hourly_energy_aware_mpc(
         tenant_id=tenant_id,
         field_id=field_id,
@@ -472,7 +507,12 @@ async def orchestrate_irrigation_recommendation(
         hourly_forecast=hourly,
         area_ha=float(area),
         maximum_horizon_hours=horizon_hours,
+        water_allocation=water_allocation,
     ).to_dict()
+    if aquifer_budget is not None:
+        # Recommendation only: the share is read and capped here, never reserved. A dispatch
+        # re-verifies each period's budget_digest under the aquifer lock.
+        schedule["aquifer_allocation"] = aquifer_budget.to_dict()
     schedule["hourly_weather_product_digest"] = hourly_product["content_digest"]
     schedule["hourly_weather_quality"] = hourly_product["quality_status"]
     schedule["hourly_weather_source"] = "weather-engine/open-meteo-fao-et0"
@@ -499,6 +539,11 @@ async def orchestrate_irrigation_recommendation(
             "capability_digest": capability_digest,
             "executability_digest": gate.get("executability_digest"),
             "hourly_weather_product_digest": hourly_product.get("content_digest"),
+            **(
+                {}
+                if aquifer_budget is None
+                else {"aquifer_allocation_digest": aquifer_budget.digest}
+            ),
         }
     )
     if persist and schedule["status"] in {"verified", "degraded", "blocked"}:

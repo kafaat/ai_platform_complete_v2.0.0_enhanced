@@ -168,8 +168,35 @@ owner decision (open issue O3).
   but the reservation resolver refuses it with `AQUIFER_BUDGET_SYNTHETIC_NOT_OPERATIONAL` unless
   the caller passes `allow_synthetic=True`. Only certification tests pass it. Real dispatch
   needs an `approved` row.
-- `aquifer_allocation_blocker` and the MPC routes are not changed here; wiring them to the view
-  is the next track. Until then every well field stays blocked.
+- MPC wiring (track 2). `aquifer_allocation_blocker` is unchanged; both MPC paths consult
+  the budget only when it returns `AQUIFER_ALLOCATION_UNVERIFIED`, through
+  `aquifer_budget.approved_aquifer_plan_budget(conn, tenant_id, field_id, start, end)`:
+  - A plan window spans several quota periods (a 1–14 day daily plan, a 1–72 h hourly plan).
+    `aquifer_plan_budget` walks the live periods in order, reads each with
+    `remaining_aquifer_allocation` (the same row and version a reservation re-verifies), and
+    returns `None` on any gap, revoked or expired period, change of well source or
+    ambiguous field. Its `remaining_m3` is the **smallest** period remainder: a plan whose
+    total volume fits it fits every period wherever the volume lands. This is conservative
+    for multi-day plans (a week is capped by its tightest day); per-period placement would
+    need the solvers to map days/hours to quota periods.
+  - Only an all-`approved` plan counts; a declared synthetic budget, no budget, or a read
+    failure keeps `AQUIFER_ALLOCATION_UNVERIFIED`.
+  - Daily (`SP/api/routers/irrigation_mpc.py`): the share becomes the solver's existing
+    horizon budget `season_budget_mm` (m³ → mm on `fields.area_ha`, rounded down;
+    `min` with the request's own budget), so every candidate policy stops at it. Zero
+    remaining yields `hold` with `WATER_BUDGET_LIMITED`. The plan digest and each period's
+    `budget_id`/`budget_version`/`budget_digest`/`authority_ref` enter
+    `constraint_trace.water_allocation` (so the decision `content_digest` covers them);
+    the full view is in `facts_provenance.aquifer_allocation`. The well gate still runs
+    before an unresolvable water state surfaces; a budgeted field now surfaces that error.
+  - Hourly (`SP/api/irrigation_runtime_orchestrator.py`): the share is passed as
+    `water_allocation` to `solve_hourly_energy_aware_mpc`, which applies it as one more
+    ceiling on the same running balance as `remaining_seasonal_volume_m3`. Zero remaining
+    blocks with `AQUIFER_ALLOCATION_EXHAUSTED`, as an exhausted seasonal balance does. The
+    plan digest is `source_digests.aquifer_allocation_digest` and the view is
+    `schedule.aquifer_allocation`. A persisted well graph passes only with a budget.
+  - Neither path reserves or settles volume; a dispatch must still pass each period's
+    `budget_digest` to `aquifer_period_budget_resolver`.
 
 ## 5. Minimal schema change — options compared
 

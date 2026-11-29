@@ -29,13 +29,20 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import ROUND_DOWN, Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from api.aquifer_budget import AquiferPlanBudget, approved_aquifer_plan_budget
 from api.canonical_water_state import CanonicalWaterState, resolve_canonical_water_state
-from api.canonical_well_capability import evaluate_water_salinity_gate
+from api.canonical_well_capability import (
+    AQUIFER_ALLOCATION_UNVERIFIED,
+    evaluate_water_salinity_gate,
+)
 from api.irrigation_mpc import ForecastDay
 from api.irrigation_runtime_orchestrator import orchestrate_irrigation_recommendation
 from api.irrigation_source_binding import (
@@ -230,9 +237,76 @@ async def _source_current_state(user: UserSchema, field_id: str) -> dict | None:
         return None
 
 
+@dataclass(frozen=True)
+class BudgetedCanonicalWater:
+    """حالةُ ماءٍ قانونيّة لحقلٍ على بئر، ومعها ميزانيّةُ الخزّان المعتمدة التي تسقف خطّته.
+
+    لا تُعاد إلّا لحقلٍ كان سيُحجَب بـ``AQUIFER_ALLOCATION_UNVERIFIED`` ووُجِدت له حصّةٌ
+    معتمدة تغطّي نافذة الخطّة كاملةً؛ وكلُّ حقلٍ آخر يتلقّى الحالةَ نفسَها كما كان.
+    """
+
+    state: CanonicalWaterState
+    aquifer_budget: AquiferPlanBudget
+    area_ha: float
+
+
+def aquifer_depth_cap_mm(remaining_m3: Decimal, area_ha: float) -> float:
+    """أكبرُ عمقٍ (مم) لا يتجاوز حجمُه على مساحة الحقل الحصّةَ المتبقّية: ``عمق × مساحة × 10 ≤ متبقٍّ``.
+
+    يُقرَّب إلى الأسفل (1e-6 مم) ثمّ يُفحَص بعد التحويل إلى ``float`` بدقّةٍ تامّة، فلا يرفعه
+    تمثيلُ الفاصلة العائمة فوق الحصّة.
+    """
+    volume_per_mm = Decimal(area_ha) * 10
+    cap = (remaining_m3 / volume_per_mm).quantize(Decimal("0.000001"), rounding=ROUND_DOWN)
+    depth = float(cap)
+    while depth > 0 and Decimal(depth) * volume_per_mm > remaining_m3:
+        depth = math.nextafter(depth, 0.0)
+    return depth
+
+
+async def _approved_aquifer_budget(
+    conn, user: UserSchema, field_id: str, start: datetime, end: datetime
+) -> AquiferPlanBudget | None:
+    """الحصّةُ المعتمدة لنافذة الخطّة، أو None. fail-closed: تعذُّرُ القراءة = لا حصّة."""
+    try:
+        return await approved_aquifer_plan_budget(
+            conn, tenant_id=user.tenant_id, field_id=field_id, start=start, end=end
+        )
+    except Exception:
+        logger.warning("aquifer budget read failed for field=%s", field_id, exc_info=True)
+        return None
+
+
+async def _well_gate(
+    conn,
+    user: UserSchema,
+    field_id: str,
+    *,
+    start: datetime,
+    end: datetime,
+    season_id: str | None = None,
+) -> tuple[dict | None, AquiferPlanBudget | None]:
+    """بوّابةُ الخزّان المشترك: ``(حمولةُ حجب، حصّةٌ معتمدة)``.
+
+    حقلُ البئر لا يُحجَب إذا غطّت حصّةٌ **معتمدة** نافذتَه كلَّها — وتلك الحصّةُ تسقف خطّته
+    عندئذٍ. ودونها (لا ميزانيّة · ميزانيّةٌ مُعلَنةٌ اصطناعيّة · فجوة · حقلٌ ملتبس) يبقى
+    ``AQUIFER_ALLOCATION_UNVERIFIED`` كما كان.
+    """
+    blocker = await aquifer_allocation_blocker(
+        conn, field_id, tenant_id=user.tenant_id, start=start, end=end, season_id=season_id
+    )
+    if blocker == AQUIFER_ALLOCATION_UNVERIFIED:
+        budget = await _approved_aquifer_budget(conn, user, field_id, start, end)
+        if budget is not None:
+            return None, budget
+    if blocker:
+        return {"status": "blocked", "reason": blocker, "field_id": field_id}, None
+    return None, None
+
+
 async def _source_canonical_water(
     user: UserSchema, field_id: str, horizon_days: int
-) -> CanonicalWaterState | dict | None:
+) -> CanonicalWaterState | BudgetedCanonicalWater | dict | None:
     """حالةُ الماء القانونيّة: مصدرُ TAW/RAW والتنبّؤ والاستنزاف معاً.
 
     حلّت محلّ `_source_soil_capacity` و`_source_forecast_horizon` اللتين كانتا
@@ -246,6 +320,9 @@ async def _source_canonical_water(
 
     ومصدرٌ **واحد** لا ثلاثة: TAW والتنبّؤ والاستنزاف تُشتقّ من لقطةٍ واحدة متّسقة
     ببصماتها، فلا يُركَّب قرارٌ من مصادر التقطت لحظاتٍ مختلفة.
+
+    حقلُ بئرٍ له حصّةٌ معتمدة تغطّي نافذة الخطّة يُعاد ``BudgetedCanonicalWater`` (الحالة +
+    الحصّة + مساحة الحقل)، فيُسقَف حجمُ الخطّة بالمتبقّي منها.
     """
     async with tenant_connection(user) as conn:
         now = datetime.now(UTC)
@@ -260,28 +337,35 @@ async def _source_canonical_water(
             # The shared-aquifer gate still comes first: a field whose water state cannot be
             # resolved (no location, no weather) is reported as blocked by its well over the
             # wider window, and only an unblocked field surfaces the resolution error.
-            blocker = await aquifer_allocation_blocker(
-                conn,
-                field_id,
-                tenant_id=user.tenant_id,
-                start=now,
-                end=now + timedelta(days=horizon_days),
+            blocked, _ = await _well_gate(
+                conn, user, field_id, start=now, end=now + timedelta(days=horizon_days)
             )
-            if blocker:
-                return {"status": "blocked", "reason": blocker, "field_id": field_id}
+            if blocked:
+                return blocked
             raise
         state = canonical if isinstance(canonical, CanonicalWaterState) else None
-        blocker = await aquifer_allocation_blocker(
+        blocked, budget = await _well_gate(
             conn,
+            user,
             field_id,
-            tenant_id=user.tenant_id,
             start=now,
             end=daily_well_window_end(state, now, horizon_days),
             season_id=state.season_id if state else None,
         )
-        if blocker:
-            return {"status": "blocked", "reason": blocker, "field_id": field_id}
-        return canonical
+        if blocked:
+            return blocked
+        if budget is None or state is None:
+            return canonical
+        # The share is m³ and the plan is mm: the field's stored area converts one into the
+        # other, as the hourly path does. Without it the cap cannot be applied, so no plan.
+        area = await conn.fetchval("SELECT area_ha FROM fields WHERE field_id=$1", field_id)
+        if area is None or not math.isfinite(float(area)) or float(area) <= 0:
+            return {
+                "status": "blocked",
+                "reason": "valid_field_area_required",
+                "field_id": field_id,
+            }
+        return BudgetedCanonicalWater(state=state, aquifer_budget=budget, area_ha=float(area))
 
 
 def daily_well_window_end(
@@ -476,6 +560,9 @@ async def irrigation_mpc_recommendation(
         }
 
     canonical = await _source_canonical_water(user, field_id, req.horizon_days)
+    aquifer: BudgetedCanonicalWater | None = None
+    if isinstance(canonical, BudgetedCanonicalWater):
+        aquifer, canonical = canonical, canonical.state
     if canonical is None or isinstance(canonical, dict):
         # المُنتِجُ القانونيّ يُرجِع حمولةَ حجبٍ **مُسمّاة** عند نقص أيّ دليل. تُمرَّر
         # كما هي: سببُه أدقُّ من `insufficient_ground_truth` عامّاً — يقول أيُّ دليلٍ
@@ -532,6 +619,32 @@ async def irrigation_mpc_recommendation(
     weather_snapshot_hash = canonical.weather_snapshot_digest
     soil_snapshot_hash = canonical.soil_profile_digest
 
+    # IRRIGATION-AQUIFER-ALLOCATION-UNVERIFIED-01: a well field's whole horizon is capped by
+    # the approved share's smallest remaining period (m³ → mm on the field's area). The
+    # solver's horizon budget already stops irrigating when it runs out (hold, never over).
+    # Read only: this route never reserves or consumes the share.
+    season_budget_mm = req.season_budget_mm
+    water_allocation: dict | None = None
+    if aquifer is not None:
+        plan_budget = aquifer.aquifer_budget
+        cap_mm = aquifer_depth_cap_mm(plan_budget.remaining_m3, aquifer.area_ha)
+        season_budget_mm = cap_mm if season_budget_mm is None else min(season_budget_mm, cap_mm)
+        water_allocation = {
+            "digest": plan_budget.digest,
+            "remaining_m3": str(plan_budget.remaining_m3),
+            "area_ha": aquifer.area_ha,
+            "cap_mm": cap_mm,
+            "periods": [
+                {
+                    "budget_id": view.budget_id,
+                    "budget_version": view.budget_version,
+                    "budget_digest": view.budget_digest,
+                    "authority_ref": view.authority_ref,
+                }
+                for view in plan_budget.periods
+            ],
+        }
+
     decision = solve_lexicographic_irrigation(
         forecast=[
             ForecastDay(
@@ -552,8 +665,9 @@ async def irrigation_mpc_recommendation(
         growth_stage=state.get("stage"),
         yield_floor_ratio=req.yield_floor_ratio,
         max_application_mm=req.max_application_mm,
-        season_budget_mm=req.season_budget_mm,
+        season_budget_mm=season_budget_mm,
         water_price_per_m3=req.water_price_per_m3,
+        water_allocation=water_allocation,
         # MPC-OPERATIONAL-ROUTE-DROPS-CONFIDENCE-AND-DEGRADATION-01: كانت قيمتان ثابتتان (None/False)، فقيدُ
         # دفترٍ بثقة 0.4 أو لقطةٌ متدهورةُ ET0 تُنتِج NORMAL_OPTIMIZATION بثقة 0.7. السياسةُ قائمةٌ في
         # المُحلِّل (ثقة < 0.5 أو تدهور ⇒ DATA_DEGRADED وسقفُ ثقة 0.4) — ينقصها أن يصلها حكمُ المُنتِج.
@@ -582,6 +696,13 @@ async def irrigation_mpc_recommendation(
             "canonical_limitations": list(canonical.limitations),
         },
     }
+    if aquifer is not None:
+        out["facts_provenance"]["aquifer_allocation"] = {
+            **aquifer.aquifer_budget.to_dict(),
+            "area_ha": aquifer.area_ha,
+            "cap_mm": water_allocation["cap_mm"] if water_allocation else None,
+            "planned_groundwater_m3": decision.horizon_total_irrigation_mm * aquifer.area_ha * 10,
+        }
     if req.submit and not bridge_enabled():
         out["emit"] = {"status": "disabled"}
     elif req.submit:

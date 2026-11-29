@@ -20,6 +20,13 @@ No second allocation store and no second reservation lifecycle exist here:
 
 A ``declared_synthetic`` budget is readable (``operational_authority=False``) but the
 reservation resolver refuses it unless the caller declares ``allow_synthetic=True``.
+
+* ``aquifer_plan_budget`` is the planning read for a window that spans several quota
+  periods (a daily plan's days, an hourly plan's 48 h). It walks the periods in order with
+  ``remaining_aquifer_allocation`` (so each period is the same row and version a reservation
+  re-verifies) and reports the smallest remaining share: a plan whose whole volume fits the
+  smallest period fits every period. ``approved_aquifer_plan_budget`` is the operational
+  form both MPC paths use: approved periods only, any read failure is no budget.
 """
 
 from __future__ import annotations
@@ -51,6 +58,7 @@ from api.irrigation_reservation_adapter import (
 from api.irrigation_reservation_lifecycle import transition
 
 SCHEMA_VERSION = "aquifer_allocation_view.v1"
+PLAN_SCHEMA_VERSION = "aquifer_plan_budget.v1"
 BUDGET_KIND_APPROVED = "approved"
 BUDGET_KIND_SYNTHETIC = "declared_synthetic"
 AQUIFER_LOCK_RESOURCE_TYPE = "aquifer_shared_resource"
@@ -93,6 +101,17 @@ WHERE tenant_id = $1::uuid AND water_source_id = $2
 """
 )
 ACTIVE_BUDGET_FOR_SHARE_SQL = ACTIVE_BUDGET_SQL + "FOR SHARE\n"
+
+# The live budget periods of a source that overlap a window, in order. v293's exclusion
+# constraint makes them disjoint, so walking them either covers the window or shows a gap.
+OVERLAPPING_BUDGET_PERIODS_SQL = """
+SELECT lower(quota_period) AS period_start, upper(quota_period) AS period_end
+FROM irrigation_water_allocations
+WHERE tenant_id = $1::uuid AND water_source_id = $2
+  AND budget_kind IS NOT NULL AND budget_revoked_at IS NULL
+  AND quota_period && tstzrange($3, $4, '[)')
+ORDER BY lower(quota_period)
+"""
 
 # The budgeted hydraulic node. An aquifer share is drawn at a supply ('source') node, never at
 # a valve, zone or junction. No column links a node to its water source (v171 asset_ref is free
@@ -349,6 +368,119 @@ async def remaining_aquifer_allocation(
         "budget_digest": _budget_digest(row),
     }
     return AquiferAllocationView(**fields, digest=_digest(fields))
+
+
+@dataclass(frozen=True, slots=True)
+class AquiferPlanBudget:
+    """The shared-aquifer volume a plan over ``[window_start, window_end)`` may use.
+
+    ``remaining_m3`` is the smallest ``remaining_m3`` of the covered periods: a plan whose
+    total volume fits it fits every period, wherever its volume lands. ``periods`` are the
+    per-period views, each carrying the ``budget_digest`` a reservation must re-verify.
+    """
+
+    schema_version: str
+    field_id: str
+    window_start: datetime
+    window_end: datetime
+    periods: tuple[AquiferAllocationView, ...]
+    remaining_m3: Decimal
+    operational_authority: bool
+    digest: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": self.schema_version,
+            "field_id": self.field_id,
+            "window_start": _jsonable(self.window_start),
+            "window_end": _jsonable(self.window_end),
+            "remaining_m3": _jsonable(self.remaining_m3),
+            "binding_rule": "smallest_period_remaining",
+            "operational_authority": self.operational_authority,
+            "digest": self.digest,
+            "periods": [view.to_dict() for view in self.periods],
+        }
+
+
+async def aquifer_plan_budget(
+    conn: Any, *, tenant_id: str, field_id: str, start: datetime, end: datetime
+) -> AquiferPlanBudget | None:
+    """The field's shared-aquifer budget for a plan over ``[start, end)``, or ``None``.
+
+    ``None`` unless active budget periods cover the whole window without a gap: a period
+    with no budget, a revoked or expired one, or a change of well source inside the window
+    leaves part of the plan without an approved share, and a plan is never split into a
+    budgeted part and an unbudgeted part. Two well sources raise
+    ``AquiferBudgetUnresolvable`` as in ``remaining_aquifer_allocation``.
+    """
+    _require_zoned(start, end)
+    await _require_tenant_scope(conn, tenant_id)
+    source = await _field_well_source(conn, tenant_id, field_id, start, end)
+    if source is None:
+        return None
+    rows = await conn.fetch(OVERLAPPING_BUDGET_PERIODS_SQL, str(tenant_id), source, start, end)
+    views: list[AquiferAllocationView] = []
+    cursor = start
+    for row in rows:
+        if cursor >= end:
+            break
+        if row["period_start"] > cursor:
+            return None
+        segment_end = min(end, row["period_end"])
+        view = await remaining_aquifer_allocation(
+            conn, tenant_id=tenant_id, field_id=field_id, start=cursor, end=segment_end
+        )
+        if view is None:
+            return None
+        views.append(view)
+        cursor = segment_end
+    if cursor < end or not views:
+        return None
+    remaining = min(view.remaining_m3 for view in views)
+    authority = all(view.operational_authority for view in views)
+    return AquiferPlanBudget(
+        schema_version=PLAN_SCHEMA_VERSION,
+        field_id=field_id,
+        window_start=start,
+        window_end=end,
+        periods=tuple(views),
+        remaining_m3=remaining,
+        operational_authority=authority,
+        digest=_digest(
+            {
+                "schema_version": PLAN_SCHEMA_VERSION,
+                "field_id": field_id,
+                "window_start": start,
+                "window_end": end,
+                "remaining_m3": remaining,
+                "operational_authority": authority,
+                "period_digests": [view.digest for view in views],
+            }
+        ),
+    )
+
+
+async def approved_aquifer_plan_budget(
+    conn: Any, *, tenant_id: str, field_id: str, start: datetime, end: datetime
+) -> AquiferPlanBudget | None:
+    """``aquifer_plan_budget`` for an operational recommendation, fail-closed.
+
+    Only a budget whose every period is ``approved`` counts: a declared synthetic budget
+    certifies software, never a real share. An ambiguous field, a missing tenant scope or a
+    database error is reported as no budget, so the caller keeps its
+    ``AQUIFER_ALLOCATION_UNVERIFIED`` block instead of guessing.
+    """
+    import asyncpg
+
+    try:
+        plan = await aquifer_plan_budget(
+            conn, tenant_id=tenant_id, field_id=field_id, start=start, end=end
+        )
+    except (ValueError, asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError):
+        return None
+    if plan is None or not plan.operational_authority:
+        return None
+    return plan
 
 
 def aquifer_period_budget_resolver(

@@ -753,3 +753,187 @@ def test_the_well_gate_still_precedes_an_unresolvable_water_state(monkeypatch, w
         assert raised.value is error
     # Without a resolved state the check keeps the wider window and no season narrowing.
     assert windows == [(timedelta(days=2), None)]
+
+
+# IRRIGATION-AQUIFER-ALLOCATION-UNVERIFIED-01: an approved shared-aquifer share caps the daily
+# plan instead of the blanket well block; without one the block stays.
+_AREA_HA = 2.0
+
+
+def _aquifer_plan(remaining, *, kind="approved"):
+    from decimal import Decimal
+
+    from api import aquifer_budget as ab
+
+    now = datetime.now(UTC)
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    view = ab.AquiferAllocationView(
+        schema_version=ab.SCHEMA_VERSION,
+        budget_id="budget-1",
+        budget_version="v7",
+        budget_kind=kind,
+        operational_authority=kind == "approved",
+        shared_resource_id="cert-fixture:aquifer",
+        water_source_id="src-1",
+        season_id="authority-season",
+        field_id="fld-1",
+        window_start=now,
+        window_end=now + timedelta(hours=6),
+        period_start=start,
+        period_end=start + timedelta(days=1),
+        valid_from=start,
+        valid_to=start + timedelta(days=30),
+        share_m3=Decimal("100"),
+        used_m3=Decimal("100") - Decimal(remaining),
+        unsettled_reserved_m3=Decimal(0),
+        remaining_m3=Decimal(remaining),
+        deficit_m3=Decimal(0),
+        authority_ref="cert-fixture:water-authority-order",
+        approved_by="cert-fixture-approver",
+        approved_at=start,
+        budget_digest="b" * 64,
+        digest="d" * 64,
+    )
+    return ab.AquiferPlanBudget(
+        schema_version=ab.PLAN_SCHEMA_VERSION,
+        field_id="fld-1",
+        window_start=now,
+        window_end=now + timedelta(hours=6),
+        periods=(view,),
+        remaining_m3=Decimal(remaining),
+        operational_authority=kind == "approved",
+        digest="e" * 64,
+    )
+
+
+def _well_field_recommendation(
+    monkeypatch, plan, *, depletion=45.0, area=_AREA_HA, well=True, seam=True
+):
+    """The real daily route for a field on a well, with a seam-injected aquifer budget."""
+    from types import SimpleNamespace
+
+    import api.routers.irrigation_mpc as route
+
+    reads = []
+
+    class Conn(FakeConn):
+        async def fetchval(self, sql, *args):
+            if "FROM field_irrigation_source_assignments" in sql:
+                return well
+            if "FROM canonical_irrigation_capability_graphs" in sql:
+                return False
+            if "SELECT area_ha FROM fields" in sql:
+                return area
+            return await super().fetchval(sql, *args)
+
+        async def fetchrow(self, sql, *args):
+            if "SELECT 1 FROM fields" in sql:
+                return Row(field_id="fld-1")
+            return await super().fetchrow(sql, *args)
+
+    conn = Conn(ledger_values={"depletion_mm": depletion})
+
+    @asynccontextmanager
+    async def tenant_connection(actor):
+        yield conn
+
+    async def budget(connection, *, tenant_id, field_id, start, end):
+        assert connection is conn and (tenant_id, field_id) == ("tenant-1", "fld-1")
+        assert start < end
+        reads.append((start, end))
+        return plan
+
+    async def no_salinity_bindings(user, field_id):
+        return []
+
+    monkeypatch.setattr(route, "tenant_connection", tenant_connection)
+    monkeypatch.setattr(route, "_active_field_source_bindings", no_salinity_bindings)
+    if seam:
+        # raising=False: on the pre-wiring route the seam does not exist and the well blocks.
+        monkeypatch.setattr(route, "approved_aquifer_plan_budget", budget, raising=False)
+    user = SimpleNamespace(tenant_id="tenant-1")
+    request = route.RecommendationRequest(horizon_days=3)
+    out = asyncio.run(route.irrigation_mpc_recommendation("fld-1", request, user=user))
+    return out, reads
+
+
+def test_an_unbudgeted_daily_plan_would_exceed_the_share(monkeypatch, canonical_patches):
+    """Control: the same field without a well plans more than the 5 m³ share below."""
+    out, reads = _well_field_recommendation(monkeypatch, None, well=False)
+    assert out["mode"] == "operational" and reads == []
+    assert out["decision"]["horizon_total_irrigation_mm"] * _AREA_HA * 10 > 5
+
+
+def test_approved_aquifer_share_caps_the_daily_plan(monkeypatch, canonical_patches):
+    from decimal import Decimal
+
+    plan = _aquifer_plan("5")
+    out, reads = _well_field_recommendation(monkeypatch, plan)
+    assert out.get("mode") == "operational", out
+    assert len(reads) == 1
+    decision = out["decision"]
+    total_mm = decision["horizon_total_irrigation_mm"]
+    # The planned groundwater never exceeds what remains of the share.
+    assert total_mm > 0
+    assert Decimal(total_mm) * Decimal(_AREA_HA) * 10 <= Decimal("5") + Decimal("1e-9")
+    assert "WATER_BUDGET_LIMITED" in decision["reason_codes"]
+    trace = decision["constraint_trace"]["water_allocation"]
+    assert trace["digest"] == plan.digest
+    assert trace["periods"] == [
+        {
+            "budget_id": "budget-1",
+            "budget_version": "v7",
+            "budget_digest": "b" * 64,
+            "authority_ref": "cert-fixture:water-authority-order",
+        }
+    ]
+    assert decision["constraint_trace"]["season_budget_mm"] == trace["cap_mm"] == 0.25
+    evidence = out["facts_provenance"]["aquifer_allocation"]
+    assert evidence["digest"] == plan.digest and evidence["remaining_m3"] == "5"
+    assert evidence["periods"][0]["authority_ref"] == "cert-fixture:water-authority-order"
+    assert evidence["planned_groundwater_m3"] <= 5 + 1e-9
+
+
+def test_an_exhausted_aquifer_share_holds_the_daily_plan(monkeypatch, canonical_patches):
+    out, _ = _well_field_recommendation(monkeypatch, _aquifer_plan("0"))
+    assert out.get("mode") == "operational", out
+    decision = out["decision"]
+    assert decision["decision"] == "hold"
+    assert decision["horizon_total_irrigation_mm"] == 0
+    assert "WATER_BUDGET_LIMITED" in decision["reason_codes"]
+
+
+@pytest.mark.parametrize("plan", [None, "synthetic"])
+def test_a_well_without_an_approved_share_stays_blocked(monkeypatch, canonical_patches, plan):
+    from api import aquifer_budget as ab
+
+    synthetic = _aquifer_plan("50", kind="declared_synthetic")
+
+    async def read(conn, **kwargs):
+        return None if plan is None else synthetic
+
+    # The real operational filter runs: a declared synthetic share never unblocks a
+    # recommendation, and no share keeps today's block.
+    monkeypatch.setattr(ab, "aquifer_plan_budget", read)
+    out, _ = _well_field_recommendation(monkeypatch, None, seam=False)
+    assert out["status"] == "blocked" and out["reason"] == "AQUIFER_ALLOCATION_UNVERIFIED"
+    assert "decision" not in out
+
+
+def test_a_budgeted_well_field_without_an_area_is_blocked(monkeypatch, canonical_patches):
+    out, _ = _well_field_recommendation(monkeypatch, _aquifer_plan("5"), area=None)
+    assert out["status"] == "blocked" and out["reason"] == "valid_field_area_required"
+
+
+def test_the_daily_cap_rounds_down_to_the_share():
+    from decimal import Decimal
+
+    from api.routers.irrigation_mpc import aquifer_depth_cap_mm
+
+    for remaining, area in (("5", 2.0), ("1", 3.0), ("0.000001", 0.7), ("123.456789", 1.1)):
+        cap = aquifer_depth_cap_mm(Decimal(remaining), area)
+        assert Decimal(cap) * Decimal(area) * 10 <= Decimal(remaining)
+        assert Decimal(remaining) - Decimal(cap) * Decimal(area) * 10 <= Decimal(
+            area
+        ) * 10 * Decimal("0.000001") + Decimal("1e-12")
+    assert aquifer_depth_cap_mm(Decimal(0), 2.0) == 0.0
