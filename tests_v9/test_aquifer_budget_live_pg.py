@@ -821,6 +821,17 @@ async def test_database_refuses_forbidden_budget_shapes(live):
         await bad_insert(kind="approved", aquifer="synthetic:x", source=live["other_source"])
         == "23514"
     )
+    # An approved row must not carry even ONE synthetic reference.
+    for authority, aquifer in (
+        ("synthetic:authority", "cert-fixture:aquifer"),
+        ("cert-fixture:authority", "synthetic:aquifer"),
+    ):
+        assert (
+            await bad_insert(
+                kind="approved", authority=authority, aquifer=aquifer, source=live["other_source"]
+            )
+            == "23514"
+        )
     # A budget row has an explicit, bounded period, a validity and no seasonal pair.
     later = (PERIOD_END, PERIOD_END + timedelta(hours=26))
     assert await bad_insert(period=later, aquifer="synthetic:long") == "23514"
