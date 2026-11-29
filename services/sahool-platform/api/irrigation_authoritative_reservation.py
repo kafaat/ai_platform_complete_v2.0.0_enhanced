@@ -1,18 +1,49 @@
-"""Single governed entry point: intent → authoritative resolution → atomic reservation intent."""
+"""Single governed entry point: intent → authoritative resolution → atomic reservation intent.
+
+Shared-aquifer share (IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01): when the target's field
+draws on a well (``aquifer_allocation_blocker``), the path's origin ``source`` node carries
+the aquifer budget and the adapter receives ``aquifer_period_budget_resolver`` with the
+planned ``budget_digest``; approved budgets only. A field without a well reserves as before.
+Everything here before the adapter is a read on the caller's tenant-scoped connection; the
+adapter's ``activation_guard`` still precedes every tenant GUC, lock and write.
+"""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
+from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
 from api.irrigation_authoritative_resolver import resolve_authoritative_intent
 from api.irrigation_reservation_adapter import (
     ExecutionRequestPort,
     ReservationOutcome,
     reserve_and_request_dispatch_db,
 )
+from api.irrigation_source_binding import (
+    aquifer_allocation_blocker,
+    aquifer_period_budget_resolver,
+)
+
+# A management zone's field (v14). Several rows of one zone must agree on a single field.
+ZONE_FIELD_SQL = """
+SELECT DISTINCT field_id FROM management_zones
+WHERE tenant_id = $1::uuid AND zone_id = $2
+LIMIT 2
+"""
+
+
+async def _target_field_id(conn: Any, *, tenant_id: UUID, target_type: str, target_id: str) -> str:
+    if target_type == "field":
+        return target_id
+    if target_type == "management_zone":
+        rows = await conn.fetch(ZONE_FIELD_SQL, str(tenant_id), target_id)
+        if len(rows) == 1 and rows[0]["field_id"]:
+            return str(rows[0]["field_id"])
+    raise ValueError("AQUIFER_TARGET_FIELD_UNRESOLVED")
 
 
 async def reserve_authoritative_intent(
@@ -32,7 +63,14 @@ async def reserve_authoritative_intent(
     execution_port: ExecutionRequestPort,
     correlation_id: UUID,
     activation_guard=None,
+    aquifer_budget_digest: str | None = None,
 ) -> ReservationOutcome:
+    """Reserve one target's resolved path; a well field also charges its aquifer share.
+
+    ``aquifer_budget_digest`` is the ``budget_digest`` of the ``remaining_aquifer_allocation``
+    view the plan was made from. It is required when the field draws on a well
+    (``AQUIFER_BUDGET_DIGEST_REQUIRED``) and ignored otherwise.
+    """
     resolved = await resolve_authoritative_intent(
         conn,
         tenant_id=tenant_id,
@@ -43,13 +81,42 @@ async def reserve_authoritative_intent(
         at_time=requested_start,
         requested_flow_m3h=requested_flow_m3h,
     )
+    field_id = await _target_field_id(
+        conn, tenant_id=tenant_id, target_type=target_type, target_id=target_id
+    )
+    blocker = await aquifer_allocation_blocker(
+        conn, field_id, tenant_id=str(tenant_id), start=requested_start, end=requested_end
+    )
+    resources = resolved.resources
+    resolve_budget = None
+    if blocker == AQUIFER_ALLOCATION_UNVERIFIED:
+        if not isinstance(aquifer_budget_digest, str) or not aquifer_budget_digest.strip():
+            raise ValueError("AQUIFER_BUDGET_DIGEST_REQUIRED")
+        # The path runs origin → terminal: the origin is the only node that may carry it.
+        if not resolved.node_types or resolved.node_types[0] != "source":
+            raise ValueError("AQUIFER_BUDGET_NODE_NOT_SOURCE")
+        resources = (
+            replace(resources[0], requires_period_volume_budget=True),
+            *resources[1:],
+        )
+        resolve_budget = aquifer_period_budget_resolver(
+            tenant_id=str(tenant_id),
+            field_id=field_id,
+            start=requested_start,
+            end=requested_end,
+            expected_budget_digest=aquifer_budget_digest,
+            allow_synthetic=False,
+        )
+    elif blocker is not None:
+        # "water_source_binding_unresolved": no tenant scope or a failed read — never guess.
+        raise ValueError("WATER_SOURCE_BINDING_UNRESOLVED")
     return await reserve_and_request_dispatch_db(
         conn,
         tenant_id=tenant_id,
         project_id=project_id,
         requested_start=requested_start,
         requested_end=requested_end,
-        resources=resolved.resources,
+        resources=resources,
         execution_ref_type=execution_ref_type,
         execution_ref_id=execution_ref_id,
         calculation_model_version=calculation_model_version,
@@ -58,4 +125,5 @@ async def reserve_authoritative_intent(
         canonical_hydraulic_capability_id=resolved.capability_id,
         capability_digest=resolved.capability_digest,
         activation_guard=activation_guard,
+        resolve_period_volume_budget=resolve_budget,
     )

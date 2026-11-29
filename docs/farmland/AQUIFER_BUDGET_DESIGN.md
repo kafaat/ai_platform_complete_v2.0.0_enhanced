@@ -146,12 +146,21 @@ owner decision (open issue O3).
 
 ## 4. Daily and hourly MPC read the same version; re-verification at reservation
 
-> **Status (independent review of #1682, 2026-11-29):** the reservation seam below exists and is
-> certified on PostgreSQL, but **no production reservation path uses it yet**:
-> `irrigation_authoritative_reservation.py` calls `reserve_and_request_dispatch_db` without
-> `resolve_period_volume_budget`, and `settle_aquifer_reservation` / `revoke_aquifer_budget`
-> have no production caller. The MPC paths cap the *recommendation* by the approved share; a
-> dispatch does not yet charge or re-verify it. Tracked as `IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01`.
+> **Status (independent review of #1682, 2026-11-29; updated 2026-11-29):** the reservation
+> seam below is certified on PostgreSQL and the **governed entry point now enforces it**:
+> `reserve_authoritative_intent` (`irrigation_authoritative_reservation.py`) resolves the
+> target's field (a `management_zone` through `management_zones.field_id`), asks
+> `aquifer_allocation_blocker` on the caller's tenant-scoped connection, and for a field that
+> draws on a well marks the path's origin `source` node and passes
+> `aquifer_period_budget_resolver(..., allow_synthetic=False)` with the planned
+> `aquifer_budget_digest` (missing → `AQUIFER_BUDGET_DIGEST_REQUIRED`, reservoir origin →
+> `AQUIFER_BUDGET_NODE_NOT_SOURCE`, unresolved binding → `WATER_SOURCE_BINDING_UNRESOLVED`).
+> A field without a well reserves exactly as before. Still open: that entry point has **no
+> production caller** (no route or worker reserves through it), and `settle_aquifer_reservation` /
+> `revoke_aquifer_budget` have no production caller: no production path moves a reservation to
+> `active` or `released` (the only lifecycle worker expires elapsed `reserved` rows, which then
+> stop counting without proven use). Tracked as `IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01`;
+> certified in `tests_v9/test_aquifer_budget_live_pg.py` (`test_governed_reservation_*`).
 
 - Both MPC paths call `remaining_aquifer_allocation(conn, tenant_id, field_id, start, end)`.
   The exclusion constraints leave at most one budget row per source per instant, so for one

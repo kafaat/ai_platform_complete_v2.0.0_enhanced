@@ -2,10 +2,11 @@
 
 The chain this certifies: a schedule the platform solved and persisted
 (``hourly_irrigation_mpc_schedules``, v179, written by the real orchestrator writer)
-is referenced in a lifecycle scenario by its ``schedule_digest`` only; the economics
-route's reader (``load_stored_mpc_schedules``) returns that record for its tenant, the
-derivation uses it with custody ``stored_tenant_record``, and another tenant cannot
-resolve the same digest.
+is referenced in a lifecycle scenario by its ``schedule_digest`` only; the tenant predicate
+the economics route's reader builds on (``_STORED_MPC_SCHEDULES_SQL``) returns that record for
+its tenant, the derivation uses it with custody ``stored_tenant_record``, and another tenant
+cannot resolve the same digest. (The route's reader itself, ``load_stored_mpc_schedules``, adds
+the caller-visible field predicate and is measured by the route half below.)
 
 Measured through a NOSUPERUSER / NOBYPASSRLS role inside one transaction with
 ``app.current_tenant`` set (the shape ``tenant_connection`` gives the route). Everything
@@ -181,11 +182,27 @@ async def _require_restricted_role(conn) -> None:
         pytest.skip(message)
 
 
+async def _tenant_only_schedules(conn, tenant_id: str, digests: list[str]) -> dict:
+    """The tenant predicate alone (persistence certification), read through the SQL constant.
+
+    The production reader has no tenant-only mode; this measures the RLS + tenant half
+    without seeding a visible field row.
+    """
+    from api.routers.economics import _STORED_MPC_SCHEDULES_SQL
+
+    rows = await conn.fetch(_STORED_MPC_SCHEDULES_SQL, tenant_id, digests)
+    return {
+        str(row["schedule_digest"]).strip(): (
+            json.loads(row["payload"]) if isinstance(row["payload"], str) else dict(row["payload"])
+        )
+        for row in rows
+    }
+
+
 async def test_stored_schedule_resolves_for_its_tenant_only():
     import api.main  # noqa: F401 — main first: it registers the routers it imports last
     from api.feasibility_models import LifecycleScenario
     from api.irrigation_runtime_orchestrator import _persist_schedule
-    from api.routers.economics import load_stored_mpc_schedules
 
     conn = await asyncpg.connect(_DSN)
     try:
@@ -198,9 +215,7 @@ async def test_stored_schedule_resolves_for_its_tenant_only():
             digest = schedule["schedule_digest"]
             await _persist_schedule(conn, schedule)
 
-            stored = await load_stored_mpc_schedules(
-                conn, tenant_id=_TENANT_A, digests=[digest, "0" * 64]
-            )
+            stored = await _tenant_only_schedules(conn, _TENANT_A, [digest, "0" * 64])
             assert list(stored) == [digest]
             assert stored[digest] == json.loads(json.dumps(schedule, default=str))
 
@@ -218,12 +233,8 @@ async def test_stored_schedule_resolves_for_its_tenant_only():
 
             # Another tenant's context cannot see the record, whichever tenant it names.
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", _TENANT_B)
-            assert (
-                await load_stored_mpc_schedules(conn, tenant_id=_TENANT_B, digests=[digest]) == {}
-            )
-            assert (
-                await load_stored_mpc_schedules(conn, tenant_id=_TENANT_A, digests=[digest]) == {}
-            )
+            assert await _tenant_only_schedules(conn, _TENANT_B, [digest]) == {}
+            assert await _tenant_only_schedules(conn, _TENANT_A, [digest]) == {}
             other = LifecycleScenario.model_validate(_scenario_referencing(digest))
             with pytest.raises(ValueError, match="no stored schedule"):
                 other.attach_stored_schedules({})
@@ -398,7 +409,7 @@ async def _farm_scoped_lookups(live) -> dict[str, int]:
 async def test_route_withholds_a_stored_schedule_of_a_field_the_caller_cannot_see(farm_scope_on):
     """Same tenant, farm scope on: a schedule of a field outside the caller's farms is an
     unknown digest (422 "no stored schedule"), the rule the hourly route applies before it
-    solves (``_field_belongs_to_tenant``); the owner, who sees every farm, still resolves it."""
+    solves (a visible field row); the owner, who sees every farm, still resolves it."""
     async with _Platform() as live:
         assert await _farm_scoped_lookups(live) == {
             "vis:manager": 200,
@@ -416,12 +427,43 @@ async def test_negative_control_without_the_field_check_the_hidden_schedule_leak
     check's doing, not an artefact of the seed (the RLS on v179 is tenant-only)."""
     from api.routers import economics
 
-    async def every_field_visible(_user, _field_id):
-        return True
-
-    farm_scope_on.setattr(economics, "_field_belongs_to_tenant", every_field_visible)
+    # Drop the caller-visible field predicate: the reader then answers by tenant alone.
+    farm_scope_on.setattr(
+        economics, "_VISIBLE_MPC_SCHEDULES_SQL", economics._STORED_MPC_SCHEDULES_SQL
+    )
     async with _Platform() as live:
         assert (await _farm_scoped_lookups(live))["hid:manager"] == 200
+
+
+@_needs_owner
+@pytest.mark.parametrize("payload_is_visible", [True, False])
+async def test_route_rejects_mismatched_stored_field_identity(farm_scope_on, payload_is_visible):
+    """Exercise a real inconsistent persisted row, not a patched connection.
+
+    The owner must reject it too: farm visibility cannot repair broken custody.
+    """
+    async with _Platform() as live:
+        visible, hidden = await live.seed_farm_scope()
+        payload_field, row_field = (visible, hidden) if payload_is_visible else (hidden, visible)
+        digest = await live.store(live.tenant, payload_field)
+        owner = await live.feasibility(live.tenant, _scenario_referencing(digest), role="owner")
+        assert owner.status_code == 200, owner.text
+        # Synthetic corruption by the test schema owner only; keep the digest-covered
+        # payload intact so the mismatch cannot be dismissed as an invalid digest.
+        changed = await live.admin.execute(
+            "UPDATE hourly_irrigation_mpc_schedules SET field_id = $1 "
+            "WHERE tenant_id = $2::uuid AND schedule_digest = $3",
+            row_field,
+            live.tenant,
+            digest,
+        )
+        assert changed == "UPDATE 1"
+        for role, user_id in (("manager", _SCOPED_READER), ("owner", "feasibility-owner")):
+            response = await live.feasibility(
+                live.tenant, _scenario_referencing(digest), role=role, user_id=user_id
+            )
+            assert response.status_code == 422, response.text
+            assert "no stored schedule" in response.text
 
 
 def _manual_scenario() -> dict:

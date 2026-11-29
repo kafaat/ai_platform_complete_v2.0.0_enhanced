@@ -765,3 +765,35 @@ def test_an_option_without_any_capital_line_is_refused():
     grid["boq"] = []
     with pytest.raises(ValidationError, match="at least one capital line"):
         _evaluate(_scenario(grid))
+
+
+def test_the_stored_schedule_reader_has_no_tenant_only_mode():
+    """The route's reader always applies the caller-visible field predicate (review on #1684).
+
+    A tenant-only switch on the production reader would let one call site re-open the farm-scope
+    gap; the tenant-only predicate stays a SQL constant that only certification tests read. The
+    live behaviour is measured by tests_v9/test_feasibility_stored_schedule_live_pg.py.
+    """
+    import inspect
+
+    import api.main  # noqa: F401 — main first: it registers the routers it imports last
+    from api.routers import economics
+
+    reader = economics.load_stored_mpc_schedules
+    assert set(inspect.signature(reader).parameters) == {"conn", "tenant_id", "digests"}
+    body = inspect.getsource(reader)
+    assert "_VISIBLE_MPC_SCHEDULES_SQL" in body and "_STORED_MPC_SCHEDULES_SQL" not in body
+    visible = economics._VISIBLE_MPC_SCHEDULES_SQL
+    assert visible.startswith(economics._STORED_MPC_SCHEDULES_SQL) and "FROM fields f" in visible
+    # One scope per request (the review's N+1): the route opens exactly one tenant connection
+    # and no longer asks irrigation_mpc's per-field helper, which opened one scope per field.
+    # Pinned statically so the live certification needs no patched tenant_connection.
+    attach = inspect.getsource(economics._attach_stored_schedules)
+    assert attach.count("tenant_connection(") == 1
+    module = inspect.getsource(economics)
+    assert "_field_belongs_to_tenant" not in module, (
+        "per-field visibility helper opens one tenant connection per field (the N+1 #1684 removed)"
+    )
+    assert "routers.irrigation_mpc import" not in module, (
+        "economics must not borrow a private router helper; the field predicate lives in its SQL"
+    )
