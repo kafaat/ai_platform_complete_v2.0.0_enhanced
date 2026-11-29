@@ -265,7 +265,7 @@ _CANONICAL_SHARED_RESOURCE = re.compile(r"[a-z0-9][a-z0-9:._-]*")
 # The well sources a field draws on over the window — the same predicate as
 # aquifer_allocation_blocker above, so gate and budget agree.
 FIELD_WELL_SOURCES_SQL = """
-SELECT DISTINCT a.water_source_id
+SELECT DISTINCT a.water_source_id, a.valid_from, a.valid_to
 FROM field_irrigation_source_assignments a
 JOIN irrigation_water_sources s
   ON (s.id, s.tenant_id) = (a.water_source_id, a.tenant_id)
@@ -451,9 +451,18 @@ async def _field_well_source(
     rows = await conn.fetch(FIELD_WELL_SOURCES_SQL, str(tenant_id), field_id, start, end)
     if not rows:
         return None
-    if len(rows) > 1:
+    sources = {row["water_source_id"] for row in rows}
+    if len(sources) > 1:
         raise AquiferBudgetUnresolvable("AQUIFER_MULTIPLE_WELL_SOURCES")
-    return rows[0]["water_source_id"]
+    cursor = start
+    for row in sorted(rows, key=lambda row: row["valid_from"]):
+        if row["valid_from"] > cursor:
+            break
+        valid_to = row["valid_to"]
+        if valid_to is None or valid_to >= end:
+            return rows[0]["water_source_id"]
+        cursor = max(cursor, valid_to)
+    raise AquiferBudgetUnresolvable("AQUIFER_WELL_SOURCE_WINDOW_INCOMPLETE")
 
 
 def _budget_digest(row: Any) -> str:
