@@ -721,3 +721,25 @@ def test_reclamation_profile_opt_in_preserves_legacy_and_rejects_unknown_profile
     assert "standards-profile.v1" not in legacy.assessment_version
     with pytest.raises(ValidationError):
         _gypsum_scenario_request(standards_profile_id="CN-unapproved")
+
+
+@pytest.mark.parametrize("offset_days", [-4000, 1])
+def test_reclamation_profile_does_not_reuse_stale_or_future_hb60_sample(offset_days):
+    from datetime import date, timedelta
+
+    result = build_reclamation_assessment(
+        _gypsum_scenario_request(
+            gypsum_scenario=None,
+            standards_profile_id="YE-default",
+            ec_lab_ds_m=1,
+            esp_pct=1,
+            lab_sample={
+                "source_ref": "fixture:180ha/b/soil",
+                "observed_on": date.today() + timedelta(days=offset_days),
+                "ec_method": "saturation_extract_25c",
+            },
+        )
+    )
+    report = result.provenance["standards_profile"]["report"]
+    assert report["verdict"] == "incomplete"
+    assert all(row["status"] not in {"pass", "fail"} for row in report["results"])
