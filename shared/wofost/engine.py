@@ -14,12 +14,13 @@ from __future__ import annotations
 import logging
 import math
 import os
-import re
 from datetime import date, timedelta
 from typing import Any
-from urllib.parse import urlencode, urlparse
+from urllib.parse import urlencode
 
 import httpx
+
+from shared import open_meteo_policy
 
 logger = logging.getLogger("wofost-real")
 
@@ -243,59 +244,9 @@ def fill_weather_gaps(records: list[dict]) -> list[dict]:
     return days
 
 
-_FREE_OPEN_METEO_HOSTS = frozenset(
-    {"api.open-meteo.com", "archive-api.open-meteo.com", "geocoding-api.open-meteo.com"}
-)
-_API_KEY_RE = re.compile(r"(apikey=)([^&\s'\"]+)", re.IGNORECASE)
-
-
-class _HttpxApiKeyRedactionFilter(logging.Filter):
-    def filter(self, record: logging.LogRecord) -> bool:
-        if isinstance(record.msg, str) and "apikey=" in record.msg.lower():
-            record.msg = _API_KEY_RE.sub(r"\1REDACTED", record.msg)
-        if record.args:
-            if isinstance(record.args, dict):
-                record.args = {
-                    k: _API_KEY_RE.sub(r"\1REDACTED", v) if isinstance(v, str) else v
-                    for k, v in record.args.items()
-                }
-            elif isinstance(record.args, tuple):
-                record.args = tuple(
-                    _API_KEY_RE.sub(r"\1REDACTED", str(a)) if "apikey=" in str(a).lower() else a
-                    for a in record.args
-                )
-        return True
-
-
-for _lg_name in ("httpx", "httpcore"):
-    _lg = logging.getLogger(_lg_name)
-    if not any(isinstance(f, _HttpxApiKeyRedactionFilter) for f in _lg.filters):
-        _lg.addFilter(_HttpxApiKeyRedactionFilter())
-
-
-def _redact_open_meteo_key(text: str) -> str:
-    return _API_KEY_RE.sub(r"\1REDACTED", text)
-
-
-def _enforce_open_meteo_commercial_policy(url: str, api_key: str) -> None:
-    if os.getenv("OPEN_METEO_COMMERCIAL_MODE", "").strip().lower() not in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }:
-        return
-    host = (urlparse(url).hostname or "").lower()
-    if host in _FREE_OPEN_METEO_HOSTS:
-        raise RuntimeError(
-            "OPEN_METEO_COMMERCIAL_MODE is enabled; free Open-Meteo host "
-            f"'{host}' is prohibited. Configure OPEN_METEO_ARCHIVE_URL."
-        )
-    if (host == "open-meteo.com" or host.endswith(".open-meteo.com")) and not api_key:
-        raise RuntimeError(
-            "OPEN_METEO_COMMERCIAL_MODE is enabled for commercial host "
-            f"'{host}', but OPEN_METEO_API_KEY is not configured."
-        )
+# One policy for every Open-Meteo caller (key scope, commercial refusal, log redaction):
+# shared/open_meteo_policy.py. This engine reads the environment.
+open_meteo_policy.install_log_redaction()
 
 
 # ══════════════════════════════════════════════════════════════
@@ -324,27 +275,21 @@ async def fetch_weather_real(lat: float, lon: float, start: date, end: date) -> 
         ),
         "timezone": "Asia/Aden",
     }
-    api_key = os.getenv("OPEN_METEO_API_KEY", "").strip()
-    _enforce_open_meteo_commercial_policy(archive_url, api_key)
-    if api_key:
-        params["apikey"] = api_key
+    params = open_meteo_policy.prepare_params(
+        archive_url,
+        params,
+        api_key=os.getenv("OPEN_METEO_API_KEY", "").strip(),
+        commercial_mode=open_meteo_policy.commercial_mode_enabled(
+            os.getenv("OPEN_METEO_COMMERCIAL_MODE")
+        ),
+    )
     url = f"{archive_url}?{urlencode(params)}"
     try:
         async with httpx.AsyncClient(timeout=30) as c:
             r = await c.get(url)
             r.raise_for_status()
     except httpx.HTTPError as exc:
-        if exc.args:
-            exc.args = tuple(
-                _redact_open_meteo_key(a) if isinstance(a, str) else a for a in exc.args
-            )
-        req = getattr(exc, "request", None)
-        if req is not None and getattr(req, "url", None) is not None:
-            try:
-                if "apikey" in req.url.params:
-                    req.url = req.url.copy_set_param("apikey", "REDACTED")
-            except Exception:  # noqa: BLE001
-                pass
+        open_meteo_policy.sanitize_httpx_error(exc)
         raise
     d = r.json().get("daily", {})
     result = []
