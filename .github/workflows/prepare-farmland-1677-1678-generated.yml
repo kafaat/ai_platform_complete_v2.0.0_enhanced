@@ -20,8 +20,8 @@ jobs:
             files: services/sahool-platform/api/irrigation_authoritative_reservation.py services/sahool-platform/api/irrigation_authoritative_resolver.py tests_v9/test_irr_f01_reservation_live_pg.py
           - pr: 1700
             base: 887638c8bc252422d9409e18df665e53581537d7
-            seed: d62e50e28a054be33dd1c53071e549775703717a
-            files: shared/precision_agriculture/earthworks.py tests_v9/test_rtk_survey.py
+            seed: 48115427bdbe098a0f9639ebafe43a048534e535
+            files: shared/precision_agriculture/earthworks.py tests_v9/test_rtk_survey.py tests_v9/test_feasibility_quantities.py
     env:
       SEED: ${{ matrix.seed }}
       SOURCE_FILES: ${{ matrix.files }}
@@ -39,6 +39,9 @@ jobs:
         run: |
           python -m pip install -c constraints-ci-tools.txt ruff
           python -m pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 shapely==2.0.6 httpx==0.28.1 pydantic==2.13.4
+          if [ "${{ matrix.pr }}" = "1700" ]; then
+            python -m pip install -r tests_v9/requirements-test.txt
+          fi
       - name: Verify immutable input
         run: |
           set -euo pipefail
@@ -50,11 +53,8 @@ jobs:
           git switch -c measured
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ "${{ matrix.pr }}" = "1700" ]; then
-            python -m pytest -q -o addopts= -p no:cacheprovider tests_v9/test_rtk_survey.py
-          fi
+          # Integrate and validate the exact seed before any local formatting.
           ruff check $SOURCE_FILES
-          ruff format --check $SOURCE_FILES
           # Integrate the pinned current base locally only; never push or merge a PR.
           git merge --no-ff --no-edit "$BASE"
           INTEGRATED=$(git rev-parse HEAD)
@@ -62,6 +62,35 @@ jobs:
           git merge-base --is-ancestor "$BASE" HEAD
           git diff --exit-code "$SEED" HEAD -- $SOURCE_FILES scripts/irr_f01/bootstrap.sql
           git rev-parse HEAD 'HEAD^{tree}'
+          git diff --exit-code
+          if [ "${{ matrix.pr }}" = "1700" ]; then
+            # Negative control: same test and real engines, prior bridge without the projection.
+            git restore --source=d62e50e28a054be33dd1c53071e549775703717a -- shared/precision_agriculture/earthworks.py
+            set +e
+            python -m pytest -q -o addopts= -p no:cacheprovider tests_v9/test_feasibility_quantities.py::test_rtk_design_quantities_feed_existing_shared_lifecycle_costs > "$RUNNER_TEMP/rtk-red.log" 2>&1
+            RED_RC=$?
+            set -e
+            git restore --source=HEAD -- shared/precision_agriculture/earthworks.py
+            cat "$RUNNER_TEMP/rtk-red.log"
+            test "$RED_RC" = 1
+            grep -F "KeyError: 'costing_quantity_items'" "$RUNNER_TEMP/rtk-red.log"
+            git diff --exit-code
+            # Format only the three authorized source files; prove AST identity.
+            python - $SOURCE_FILES <<'PY'
+          import ast, pathlib, subprocess, sys
+          paths = [pathlib.Path(x) for x in sys.argv[1:]]
+          before = {p: ast.dump(ast.parse(p.read_text()), include_attributes=False) for p in paths}
+          subprocess.run(["ruff", "format", *map(str, paths)], check=True)
+          for p in paths:
+              assert ast.dump(ast.parse(p.read_text()), include_attributes=False) == before[p], p
+          PY
+            git add -- $SOURCE_FILES
+            if ! git diff --cached --quiet; then
+              git commit -m "style: format exact farmland RTK sources"
+            fi
+            python -m pytest -q -o addopts= -p no:cacheprovider tests_v9/test_rtk_survey.py tests_v9/test_feasibility_quantities.py
+          fi
+          ruff check $SOURCE_FILES
           ruff format --check $SOURCE_FILES
           git diff --exit-code
           FORMATTED=$(git rev-parse HEAD)
