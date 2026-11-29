@@ -1,4 +1,4 @@
-"""api/rtk_survey.py — إدخال نقاط مسح RTK المحفوظة لتسوية الأراضي (Farmland wave 3).
+"""shared/precision_agriculture/rtk_survey.py — إدخال نقاط مسح RTK المحفوظة لتسوية الأراضي (Farmland wave 3).
 
 نطاق هذه الشريحة: **ملفّات نقاط محفوظة** فقط (CSV ومجموعات نقاط GeoJSON). الاتّصال
 الحيّ بالمستقبِل والتصحيحات الآنيّة مرحلةٌ لاحقة منفصلة — لا شيء منها هنا.
@@ -31,6 +31,11 @@ Conventions (stated once, relied on by the integrator):
   conservative **defaults**, not agronomic or geodetic facts about any given site.
 
 This module deliberately imports nothing from any earthworks module.
+
+Placement: ``shared/precision_agriculture/`` (beside ``fertigation_plan.py``), not
+``services/sahool-platform/api/``. It has no production consumer yet (no route, no
+persistence), and ``docs/architecture/platform_python_module_baseline.json`` admits a
+platform module only with one — the same reason the fertigation contract lives here.
 """
 
 from __future__ import annotations
@@ -355,7 +360,7 @@ def parse_csv(
     ``vertical_datum`` (or ``geoid_model``), ``base_station_id``, ``units``. Column
     headers may carry a unit annotation, e.g. ``z [ft]`` or ``z (m)``.
     """
-    if text.startswith("﻿"):
+    if text.startswith("\ufeff"):
         text = text[1:]
     lines = text.splitlines()
     meta: dict[str, str] = {}

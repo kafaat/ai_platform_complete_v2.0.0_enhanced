@@ -8,19 +8,11 @@
 from __future__ import annotations
 
 import json
-import os
 import random
-import sys
 
 import pytest
 
-pytestmark = pytest.mark.unit
-
-_PLATFORM = os.path.join(os.path.dirname(__file__), "..", "services/sahool-platform")
-if _PLATFORM not in sys.path:
-    sys.path.insert(0, _PLATFORM)
-
-from api.rtk_survey import (  # noqa: E402
+from shared.precision_agriculture.rtk_survey import (
     DEFAULT_MAX_HORIZONTAL_ACCURACY_M,
     DEFAULT_MAX_VERTICAL_ACCURACY_M,
     US_SURVEY_FOOT_M,
@@ -35,6 +27,8 @@ from api.rtk_survey import (  # noqa: E402
     parse_csv,
     validate_survey,
 )
+
+pytestmark = pytest.mark.unit
 
 HEADER = (
     "point_id,x,y,z,crs,fix_type,horizontal_accuracy_m,vertical_accuracy_m,"
