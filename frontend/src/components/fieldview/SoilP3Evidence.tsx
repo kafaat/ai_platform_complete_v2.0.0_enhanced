@@ -37,6 +37,12 @@ export function scopedReferenceProfile(value: unknown, tenant: string, field: st
     typeof row.standard !== 'string' || !Object.prototype.hasOwnProperty.call(standards, row.standard) ||
     typeof row.clause !== 'string' ||
     !['pass', 'fail', 'not_evaluated', 'not_applicable'].includes(String(row.status)))) return null;
+  // The producer's verdict must agree with its clause evidence, including no applicable clauses.
+  const statuses = new Set(clauses.map(row => row.status));
+  const expectedVerdict = statuses.has('fail') ? 'non_compliant' :
+    statuses.has('not_evaluated') || (!statuses.has('pass') && !statuses.has('fail')) ?
+      'incomplete' : 'compliant';
+  if (report.verdict !== expectedVerdict) return null;
   return { report, clauses };
 }
 
