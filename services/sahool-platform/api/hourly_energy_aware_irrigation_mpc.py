@@ -216,10 +216,10 @@ def solve_hourly_energy_aware_mpc(
         reasons.append("CANONICAL_WATER_STATE_NOT_OPERATIONAL")
     if str(canonical_water_state.get("quality_status") or "").strip().lower() == "degraded":
         limitations.append("CANONICAL_WATER_STATE_DEGRADED")
-    for _wlim in canonical_water_state.get("limitations") or []:
-        _wlim_s = str(_wlim).strip()
-        if _wlim_s and _wlim_s not in limitations:
-            limitations.append(_wlim_s)
+        for _wlim in canonical_water_state.get("limitations") or []:
+            _wlim_s = str(_wlim).strip()
+            if _wlim_s and _wlim_s not in limitations:
+                limitations.append(_wlim_s)
     if irrigation_capability.get("status") not in {"verified", "available"}:
         reasons.append("IRRIGATION_CAPABILITY_GRAPH_BLOCKED")
     if (
@@ -413,21 +413,35 @@ def solve_hourly_energy_aware_mpc(
             if not h["feasible"]:
                 continue
             # Defer to strictly lower-cost (or equal-cost higher-renewable) later
-            # feasible window(s) when waiting causes zero stress and later capacity suffices.
+            # feasible window(s) when waiting causes zero stress and later capacity
+            # (respecting minimum pump off-time) covers `remaining`.
             if state_dr <= raw:
                 sim_dr = state_dr
                 later_cheaper_cap = 0.0
+                last_cheaper_time: datetime | None = None
                 stress_before_cheaper = False
                 for nxt in hours[idx + 1 :]:
                     sim_dr = min(taw, max(0.0, sim_dr + nxt["etc_mm"] - nxt["rain_mm"]))
-                    if nxt["feasible"] and (nxt["cost"], -nxt["renewable"]) < (
+                    is_cheaper = nxt["feasible"] and (nxt["cost"], -nxt["renewable"]) < (
                         h["cost"],
                         -h["renewable"],
-                    ):
-                        if sim_dr > raw:
+                    )
+                    can_start = True
+                    if is_cheaper and last_cheaper_time is not None:
+                        elapsed_next = nxt["hour"] - last_cheaper_time
+                        # Conservative full-hour runtime (60m) + minimum off-time before restart
+                        off_next = elapsed_next - timedelta(minutes=60)
+                        if off_next // timedelta(microseconds=1) < minimum_off_microseconds:
+                            can_start = False
+                    if is_cheaper and can_start:
+                        slot_apply = min(max_slot_depth, max(0.0, remaining - later_cheaper_cap))
+                        sim_after = max(0.0, sim_dr - slot_apply)
+                        if sim_after > raw:
                             stress_before_cheaper = True
                             break
-                        later_cheaper_cap += max_slot_depth
+                        sim_dr = sim_after
+                        later_cheaper_cap += slot_apply
+                        last_cheaper_time = nxt["hour"]
                     elif sim_dr > raw and later_cheaper_cap < remaining - 1e-9:
                         stress_before_cheaper = True
                         break
