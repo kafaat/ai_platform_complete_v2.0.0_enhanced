@@ -16,7 +16,7 @@ SAHOOL is a multi-tenant agricultural decision, monitoring, and field-operations
 
 | Source | Usage | Notes |
 |---|---|---|
-| **Open-Meteo** | Weather forecast, archive, ET0, WOFOST weather inputs | Supports `OPEN_METEO_COMMERCIAL_MODE=1`, `OPEN_METEO_API_KEY` (sent only to an https `customer-*.open-meteo.com` host; one policy in `shared/open_meteo_policy.py`), and custom/self-hosted `OPEN_METEO_FORECAST_URL` / `OPEN_METEO_ARCHIVE_URL` / `OPEN_METEO_GEOCODING_URL`. See [`docs/architecture/decisions_pending/OPEN-METEO-COMMERCIAL-TERMS-01.md`](./docs/architecture/decisions_pending/OPEN-METEO-COMMERCIAL-TERMS-01.md). |
+| **Open-Meteo** | Weather forecast, archive, ET0, WOFOST weather inputs | Supports `OPEN_METEO_COMMERCIAL_MODE=1`, `OPEN_METEO_API_KEY`, and custom/self-hosted `OPEN_METEO_FORECAST_URL` / `OPEN_METEO_ARCHIVE_URL` / `OPEN_METEO_GEOCODING_URL`. See [`docs/architecture/decisions_pending/OPEN-METEO-COMMERCIAL-TERMS-01.md`](./docs/architecture/decisions_pending/OPEN-METEO-COMMERCIAL-TERMS-01.md). |
 | **Sentinel Hub / Planetary Computer** | Satellite NDVI/NDWI/EVI & raster products | Configured via environment credentials; never hardcoded. |
 | **WOFOST-RUE / FAO-56** | Crop growth & water balance modeling | Above-Ground Biomass (`AGB`) estimates remain experimental until regional field calibration is completed. |
 
