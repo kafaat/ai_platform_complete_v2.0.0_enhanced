@@ -36,7 +36,7 @@ IRR-008,Execution verification,irrigation,decision-service+sahool-platform,2,0,0
 IRR-009,Water suitability multi-hazard,irrigation,sahool-platform,1,7,13,0,0,11,67,"ui,mobile"
 IRR-010,Leaching and drainage safety,irrigation,sahool-platform,1,2,1,0,0,1,67,"ui,mobile"
 OPS-001,Task management,operations,sahool-platform,1,20,17,0,17,7,83,ui
-OPS-002,Work orders,operations,sahool-platform,1,1,11,0,0,5,67,"ui,mobile"
+OPS-002,Work orders,operations,sahool-platform,1,1,8,0,0,5,67,"ui,mobile"
 OPS-003,Scouting,operations,field-management-service,1,40,25,0,16,10,83,ui
 OPS-004,Field forms,operations,field-management-service,1,8,25,2,15,5,100,
 OPS-005,Offline mobile,operations,UNASSIGNED,0,3,25,0,20,5,50,"service,ui,owner"

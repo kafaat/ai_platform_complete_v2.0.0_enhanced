@@ -4,16 +4,16 @@
 
 ## Summary
 
-- **manifest_entries**: 283
-- **sql_files**: 308
+- **manifest_entries**: 282
+- **sql_files**: 306
 - **manifest_missing_count**: 0
 - **unlisted_sql_count**: 0
-- **tables**: 368
-- **tenant_tables**: 349
-- **rls_enabled**: 238
-- **rls_forced**: 219
+- **tables**: 367
+- **tenant_tables**: 348
+- **rls_enabled**: 237
+- **rls_forced**: 218
 - **tenant_rls_gaps**: 139
-- **policies**: 247
+- **policies**: 244
 - **runtime_verified**: False
 - **production_certified**: False
 

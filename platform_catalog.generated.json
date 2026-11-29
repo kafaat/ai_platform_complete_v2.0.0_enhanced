@@ -17115,7 +17115,6 @@
           "edge_results",
           "equipment",
           "equipment_maintenance",
-          "equipment_maintenance_inspection_links",
           "erp_reconciliation_ledger",
           "event_outbox",
           "events",
@@ -18178,7 +18177,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "bafd57cd7cd82c5a54912aee535fe151907758999b8ed38529969290799078f8",
+  "fingerprint": "10a3767744efa69c2667d7d727968cc48ed49aa1032e2d4499839c3c498122e2",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18232,16 +18231,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1165,
+      "edge_count": 1163,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 47,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 634,
+        "READS": 633,
         "ROUTES_TO": 82,
-        "WRITES": 395
+        "WRITES": 394
       }
     },
     "u3_wiring_ownership": {

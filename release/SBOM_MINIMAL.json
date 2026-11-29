@@ -5345,7 +5345,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e2dcdda64eb3c03897553d705de4a89779e1ac8bba28b55029f101f08e35bd68"
+          "content": "de12ae60f7af9c80f8b065f05b5fa77110347583fdc31d3b0411d26c866991c0"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -8645,7 +8645,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "05a248d916c5496d55b0d9ffcb7ad0ebad6c4e017167a584337095365ac5fbb0"
+          "content": "64e512b12247f7ced796dff4cf714038f540b1cbd0335f206de485cc72c5d173"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -8715,7 +8715,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "720fa072a1c7eb225945998265c99341266e51955979c59acf087a0afbb82f13"
+          "content": "c29390a75a35aaf15dc8ad4f5c40513abcbf4fbada9ffdd29b6d54c48b6a504a"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -10889,26 +10889,6 @@
         }
       ],
       "name": "migrations/v293_aquifer_budget_authority.sql",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "759543c01cfb88ba04e5c2de0c91742b2b990b9b60de2923f42eb5bf0d34b5ca"
-        }
-      ],
-      "name": "migrations/v294_inspection_work_order_link.down.sql",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "8bffbf8f1a6381c6855ad6493973af1627dfae2db60d0beaef3fcde81892fb7c"
-        }
-      ],
-      "name": "migrations/v294_inspection_work_order_link.sql",
       "type": "file"
     },
     {
@@ -26735,7 +26715,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a118b6a0c32aa6a4c6cf0ca7ea8a37df40477d30181a51e6b804c4ccc414ed26"
+          "content": "8dead57db99865e0459aaeeb67df6de92dca38f6b64ae1ea509eaa916e177bc0"
         }
       ],
       "name": "services/sahool-platform/api/equipment_models.py",
@@ -28585,7 +28565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "22ce1a250b0b370491fc5572b959ee55d2df4005f916d336bfe0f0a0bce55943"
+          "content": "16ba651b9fb10724a59abfda53489e6fb0f39eeec5a860f548995d69c0c6534b"
         }
       ],
       "name": "services/sahool-platform/api/routers/equipment.py",
@@ -36799,16 +36779,6 @@
         }
       ],
       "name": "services/sahool-platform/tests/test_input_traceability.py",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "e47dcc457aee0c97394fb82aca7631f84cc1a67498ed179f055bc5a7c86b6e71"
-        }
-      ],
-      "name": "services/sahool-platform/tests/test_inspection_work_orders_unit.py",
       "type": "file"
     },
     {

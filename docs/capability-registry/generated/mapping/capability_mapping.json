@@ -15,26 +15,26 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 46,
-    "files_scanned": 7819,
+    "files_scanned": 7814,
     "files_by_kind": {
       "backend": 1325,
-      "database": 368,
+      "database": 366,
       "governance": 92,
       "mobile": 429,
       "other": 2268,
-      "tests": 2747,
+      "tests": 2744,
       "web": 590
     },
     "unmapped_artifacts": 3728,
-    "ambiguous_artifacts": 271,
+    "ambiguous_artifacts": 268,
     "files_by_reading": {
-      "python_functional": 4255,
-      "raw": 3564
+      "python_functional": 4252,
+      "raw": 3562
     },
-    "test_dependency_files": 2096,
-    "test_dependency_edges": 5706,
-    "test_dependency_bounded_files": 1204,
-    "test_dependency_unresolved_relations": 560
+    "test_dependency_files": 2093,
+    "test_dependency_edges": 5703,
+    "test_dependency_bounded_files": 1203,
+    "test_dependency_unresolved_relations": 556
   },
   "capabilities": [
     {
@@ -13417,19 +13417,19 @@
       ],
       "routes": [
         {
-          "value": "/api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:40",
+          "value": "/api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:39",
           "score": 20
         },
         {
-          "value": "/api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:96",
+          "value": "/api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:95",
           "score": 20
         },
         {
-          "value": "/api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:152",
+          "value": "/api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:151",
           "score": 20
         },
         {
-          "value": "/api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:241",
+          "value": "/api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:218",
           "score": 20
         },
         {
@@ -15214,35 +15214,6 @@
         {
           "value": "work_orders @ tests_v9/test_work_orders_migration.py:32",
           "score": 28
-        },
-        {
-          "path": "migrations/v294_inspection_work_order_link.down.sql",
-          "score": 17,
-          "signals": [
-            "path:work order",
-            "content:work order",
-            "content:Work orders"
-          ]
-        },
-        {
-          "value": "equipment_maintenance_inspection_links @ migrations/v294_inspection_work_order_link.sql:42",
-          "score": 14
-        },
-        {
-          "value": "equipment_maintenance_inspection_links @ migrations/v294_inspection_work_order_link.sql:67",
-          "score": 14
-        },
-        {
-          "value": "equipment_maintenance_inspection_links @ migrations/v294_inspection_work_order_link.sql:68",
-          "score": 14
-        },
-        {
-          "path": "migrations/v294_inspection_work_order_link.sql",
-          "score": 14,
-          "signals": [
-            "path:work order",
-            "content:work order"
-          ]
         }
       ],
       "events": [
@@ -15283,15 +15254,6 @@
             "content:work order",
             "path:Work orders",
             "content:Work orders"
-          ]
-        },
-        {
-          "path": "services/sahool-platform/tests/test_inspection_work_orders_unit.py",
-          "score": 22,
-          "signals": [
-            "path:work order",
-            "content:work order",
-            "path:Work orders"
           ]
         },
         {
@@ -15349,22 +15311,6 @@
           ]
         },
         {
-          "path": "tests_v9/test_inspection_work_order_live_pg.py",
-          "score": 14,
-          "signals": [
-            "path:work order",
-            "content:work order"
-          ]
-        },
-        {
-          "path": "tests_v9/test_inspection_work_order_pre_v294_live_pg.py",
-          "score": 14,
-          "signals": [
-            "path:work order",
-            "content:work order"
-          ]
-        },
-        {
           "path": "services/sahool-platform/tests/test_work_order.py",
           "score": 12,
           "signals": [
@@ -15407,11 +15353,11 @@
       "evidence_counts": {
         "backend": 4,
         "routes": 9,
-        "database": 11,
+        "database": 6,
         "events": 4,
         "web": 1,
         "mobile": 0,
-        "tests": 11,
+        "tests": 8,
         "governance": 0,
         "other_evidence": 3
       },
@@ -17681,27 +17627,7 @@
           "score": 12
         },
         {
-          "value": "equipment_maintenance_inspection_links @ migrations/v294_inspection_work_order_link.sql:42",
-          "score": 12
-        },
-        {
-          "value": "equipment_maintenance_inspection_links @ migrations/v294_inspection_work_order_link.sql:67",
-          "score": 12
-        },
-        {
-          "value": "equipment_maintenance_inspection_links @ migrations/v294_inspection_work_order_link.sql:68",
-          "score": 12
-        },
-        {
           "path": "migrations/v23_equipment.sql",
-          "score": 12,
-          "signals": [
-            "content:equipment maintenance",
-            "content:Maintenance"
-          ]
-        },
-        {
-          "path": "migrations/v294_inspection_work_order_link.sql",
           "score": 12,
           "signals": [
             "content:equipment maintenance",
@@ -17731,22 +17657,6 @@
           ]
         },
         {
-          "path": "tests_v9/test_inspection_work_order_live_pg.py",
-          "score": 12,
-          "signals": [
-            "content:equipment maintenance",
-            "content:Maintenance"
-          ]
-        },
-        {
-          "path": "tests_v9/test_inspection_work_order_pre_v294_live_pg.py",
-          "score": 12,
-          "signals": [
-            "content:equipment maintenance",
-            "content:Maintenance"
-          ]
-        },
-        {
           "path": "frontend/e2e/equipment-history-keyboard.spec.ts",
           "score": 9,
           "signals": [
@@ -17764,11 +17674,11 @@
       "evidence_counts": {
         "backend": 0,
         "routes": 0,
-        "database": 7,
+        "database": 3,
         "events": 0,
         "web": 0,
         "mobile": 1,
-        "tests": 4,
+        "tests": 2,
         "governance": 0,
         "other_evidence": 0
       },
@@ -51466,28 +51376,6 @@
       ]
     },
     {
-      "path": "migrations/v294_inspection_work_order_link.sql",
-      "kind": "database",
-      "candidates": [
-        {
-          "capability_id": "OPS-002",
-          "score": 14,
-          "signals": [
-            "path:work order",
-            "content:work order"
-          ]
-        },
-        {
-          "capability_id": "OPS-007",
-          "score": 12,
-          "signals": [
-            "content:equipment maintenance",
-            "content:Maintenance"
-          ]
-        }
-      ]
-    },
-    {
       "path": "migrations/v58_field_boundary_quality.sql",
       "kind": "database",
       "candidates": [
@@ -55025,50 +54913,6 @@
           "signals": [
             "content:NDVI",
             "dedup:NDVI=ndvi"
-          ]
-        }
-      ]
-    },
-    {
-      "path": "tests_v9/test_inspection_work_order_live_pg.py",
-      "kind": "tests",
-      "candidates": [
-        {
-          "capability_id": "OPS-002",
-          "score": 14,
-          "signals": [
-            "path:work order",
-            "content:work order"
-          ]
-        },
-        {
-          "capability_id": "OPS-007",
-          "score": 12,
-          "signals": [
-            "content:equipment maintenance",
-            "content:Maintenance"
-          ]
-        }
-      ]
-    },
-    {
-      "path": "tests_v9/test_inspection_work_order_pre_v294_live_pg.py",
-      "kind": "tests",
-      "candidates": [
-        {
-          "capability_id": "OPS-002",
-          "score": 14,
-          "signals": [
-            "path:work order",
-            "content:work order"
-          ]
-        },
-        {
-          "capability_id": "OPS-007",
-          "score": 12,
-          "signals": [
-            "content:equipment maintenance",
-            "content:Maintenance"
           ]
         }
       ]
@@ -67127,29 +66971,6 @@
           "source": "services/sahool-platform/core/engines/input_traceability.py",
           "kind": "import",
           "line": 7
-        }
-      ],
-      "unresolved": []
-    },
-    {
-      "test": "services/sahool-platform/tests/test_inspection_work_orders_unit.py",
-      "bounded": true,
-      "unbounded_reasons": [],
-      "edges": [
-        {
-          "source": "services/sahool-platform/api/equipment_models.py",
-          "kind": "import",
-          "line": 15
-        },
-        {
-          "source": "services/sahool-platform/api/main.py",
-          "kind": "import",
-          "line": 13
-        },
-        {
-          "source": "services/sahool-platform/api/routers/equipment.py",
-          "kind": "import",
-          "line": 16
         }
       ],
       "unresolved": []
@@ -89669,42 +89490,6 @@
         }
       ],
       "unresolved": []
-    },
-    {
-      "test": "tests_v9/test_inspection_work_order_live_pg.py",
-      "bounded": false,
-      "unbounded_reasons": [
-        "unresolved_dynamic_relation"
-      ],
-      "edges": [],
-      "unresolved": [
-        {
-          "line": 153,
-          "import": "core.canonical_schemas"
-        }
-      ]
-    },
-    {
-      "test": "tests_v9/test_inspection_work_order_pre_v294_live_pg.py",
-      "bounded": false,
-      "unbounded_reasons": [
-        "unresolved_dynamic_relation"
-      ],
-      "edges": [],
-      "unresolved": [
-        {
-          "line": 28,
-          "import": "api.main"
-        },
-        {
-          "line": 29,
-          "import": "api.equipment_models"
-        },
-        {
-          "line": 30,
-          "import": "api.routers"
-        }
-      ]
     },
     {
       "test": "tests_v9/test_internal_field_read_channel.py",

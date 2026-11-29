@@ -1801,11 +1801,8 @@ OPS-001,test,tests_v9/test_tasks_endpoints.py,3,applied
 OPS-001,test,tests_v9/test_work_order_field_task_link_live_pg.py,3,applied
 OPS-002,api,POST /api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:378,5,applied
 OPS-002,service,services/sahool-platform/api/main.py,10,applied
-OPS-002,test,services/sahool-platform/tests/test_inspection_work_orders_unit.py,5,applied
 OPS-002,test,services/sahool-platform/tests/test_work_order.py,5,applied
 OPS-002,test,services/sahool-platform/tests/test_work_order_from_recommendation.py,5,applied
-OPS-002,test,tests_v9/test_inspection_work_order_live_pg.py,5,applied
-OPS-002,test,tests_v9/test_inspection_work_order_pre_v294_live_pg.py,5,applied
 OPS-002,test,tests_v9/test_recommendation_work_order_idempotency.py,5,applied
 OPS-002,test,tests_v9/test_telegram_work_order_delivery.py,5,applied
 OPS-002,test,tests_v9/test_work_order_field_task_link_live_pg.py,5,applied
@@ -2012,10 +2009,10 @@ OPS-005,test,tests_v9/test_offline_first_behavior_v66.py,3,applied
 OPS-005,test,tests_v9/test_offline_pending_ops_terminal_v19_5.py,3,applied
 OPS-005,test,tests_v9/test_offline_pending_queue.py,3,applied
 OPS-005,test,tests_v9/test_wofost_pcse_offline_integration.py,3,applied
-OPS-006,api,GET /api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:97,3,applied
-OPS-006,api,GET /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:242,3,applied
-OPS-006,api,POST /api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:41,3,applied
-OPS-006,api,POST /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:153,3,applied
+OPS-006,api,GET /api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:96,3,applied
+OPS-006,api,GET /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:219,3,applied
+OPS-006,api,POST /api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:40,3,applied
+OPS-006,api,POST /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:152,3,applied
 OPS-006,mobile,mobile/sahool_app/lib/features/equipment/data/equipment_api.dart,2,applied
 OPS-006,mobile,mobile/sahool_app/lib/features/equipment/data/equipment_models.dart,2,applied
 OPS-006,mobile,mobile/sahool_app/lib/features/equipment/equipment_routes.dart,2,applied
@@ -2031,8 +2028,8 @@ OPS-006,test,services/sahool-platform/tests/test_machinery_export.py,3,applied
 OPS-006,test,tests_v9/test_equipment_schedule_wiring.py,3,applied
 OPS-006,test,tests_v9/test_inventory_equipment.py,3,applied
 OPS-006,ui,frontend/e2e/equipment-history-keyboard.spec.ts,2,applied
-OPS-007,api,GET /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:242,3,applied
-OPS-007,api,POST /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:153,3,applied
+OPS-007,api,GET /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:219,3,applied
+OPS-007,api,POST /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:152,3,applied
 OPS-007,service,services/sahool-platform/api/main.py,10,applied
 OPS-008,service,services/auth/main.py,10,applied
 OPS-008,test,services/decision-service/tests/test_worker_identity_binding.py,5,applied

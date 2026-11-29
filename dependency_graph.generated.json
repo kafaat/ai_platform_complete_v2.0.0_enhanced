@@ -1,5 +1,5 @@
 {
-  "edge_count": 1165,
+  "edge_count": 1163,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -2489,16 +2489,6 @@
       "relation": "READS",
       "resource": "db://equipment_maintenance",
       "to": "db://equipment_maintenance",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/equipment.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://equipment_maintenance_inspection_links",
-      "to": "db://equipment_maintenance_inspection_links",
       "to_kind": "resource"
     },
     {
@@ -9252,16 +9242,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/routers/equipment.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://equipment_maintenance_inspection_links",
-      "to": "db://equipment_maintenance_inspection_links",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/routers/operational_truth.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -11670,9 +11650,9 @@
     "CALLS": 47,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 634,
+    "READS": 633,
     "ROUTES_TO": 82,
-    "WRITES": 395
+    "WRITES": 394
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -11687,8 +11667,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1030,
-      "resolved": 1029,
+      "observed": 1028,
+      "resolved": 1027,
       "unresolved_component_paths": 0
     }
   }

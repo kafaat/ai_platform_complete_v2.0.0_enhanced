@@ -12,8 +12,8 @@
 - Mapped: **77**
 - Unmapped: **4**
 - Multi-dimensional mappings: **46**
-- Files scanned: **7819**
-- Ambiguous artifacts queued: **271**
+- Files scanned: **7814**
+- Ambiguous artifacts queued: **268**
 - Unmapped artifacts queued: **3728**
 
 ## Capability coverage
@@ -57,12 +57,12 @@
 | IRR-009 | irrigation | 9 | 1 | 7 | 8 | 2 | 0 | 14 | 6 |
 | IRR-010 | irrigation | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | OPS-001 | operations | 0 | 0 | 20 | 9 | 0 | 1 | 4 | 4 |
-| OPS-002 | operations | 4 | 9 | 11 | 4 | 1 | 0 | 11 | 6 |
+| OPS-002 | operations | 4 | 9 | 6 | 4 | 1 | 0 | 8 | 6 |
 | OPS-003 | operations | 10 | 28 | 50 | 19 | 6 | 18 | 24 | 7 |
 | OPS-004 | operations | 3 | 12 | 14 | 12 | 0 | 21 | 28 | 6 |
 | OPS-005 | operations | 2 | 2 | 9 | 14 | 1 | 13 | 12 | 7 |
 | OPS-006 | operations | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| OPS-007 | operations | 0 | 0 | 7 | 0 | 0 | 1 | 4 | 3 |
+| OPS-007 | operations | 0 | 0 | 3 | 0 | 0 | 1 | 2 | 3 |
 | OPS-008 | operations | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | PA-001 | precision | 9 | 34 | 8 | 2 | 1 | 0 | 11 | 6 |
 | PA-002 | precision | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
