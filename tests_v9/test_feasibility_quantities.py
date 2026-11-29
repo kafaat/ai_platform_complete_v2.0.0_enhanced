@@ -791,5 +791,9 @@ def test_the_stored_schedule_reader_has_no_tenant_only_mode():
     attach = inspect.getsource(economics._attach_stored_schedules)
     assert attach.count("tenant_connection(") == 1
     module = inspect.getsource(economics)
-    assert "_field_belongs_to_tenant" not in module
-    assert "routers.irrigation_mpc import" not in module
+    assert "_field_belongs_to_tenant" not in module, (
+        "per-field visibility helper opens one tenant connection per field (the N+1 #1684 removed)"
+    )
+    assert "routers.irrigation_mpc import" not in module, (
+        "economics must not borrow a private router helper; the field predicate lives in its SQL"
+    )

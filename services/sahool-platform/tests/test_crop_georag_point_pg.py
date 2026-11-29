@@ -149,7 +149,8 @@ async def test_preview_resolves_point_under_authenticated_tenant(monkeypatch):
             assert (await preview(40.5, field_id="pivot-b")).status_code == 422
             assert (await preview(181)).status_code == 422
             assert seen == [
-                ("/v1/search", TENANT, field, "fixture-only") for field in ("pivot-a", "pivot-b", None)
+                ("/v1/search", TENANT, field, "fixture-only")
+                for field in ("pivot-a", "pivot-b", None)
             ]
 
             monkeypatch.delenv("SAHOOL_AGENT_TOKEN")
