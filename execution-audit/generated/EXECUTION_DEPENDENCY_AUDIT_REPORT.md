@@ -4,11 +4,11 @@
 
 ## Summary
 
-- Python files parsed: **2302**
+- Python files parsed: **2303**
 - FastAPI-style route handlers: **1100**
-- Static function-call edges: **128486**
+- Static function-call edges: **128436**
 - Dead-code candidates: **711**
-- Duplicate function groups: **68**
+- Duplicate function groups: **66**
 - Automatic deletions: **0**
 
 ## Highest-confidence dead-code candidates
@@ -32,8 +32,8 @@
 | `sahool-platform` | `_extract_ec` | function | `services/sahool-platform/api/field_state_projection.py` | 281 |
 | `sahool-platform` | `_record_to_json` | function | `services/sahool-platform/api/routers/field_ai_context.py` | 71 |
 | `sahool-platform` | `_conflict_changed_fields` | function | `services/sahool-platform/api/routers/fields.py` | 1146 |
-| `sahool-platform` | `_facts_snapshot_hash` | function | `services/sahool-platform/api/routers/irrigation_mpc.py` | 204 |
-| `sahool-platform` | `_source_current_state` | function | `services/sahool-platform/api/routers/irrigation_mpc.py` | 222 |
+| `sahool-platform` | `_facts_snapshot_hash` | function | `services/sahool-platform/api/routers/irrigation_mpc.py` | 205 |
+| `sahool-platform` | `_source_current_state` | function | `services/sahool-platform/api/routers/irrigation_mpc.py` | 223 |
 | `sahool-platform` | `_weather_tile_interpolation_payload` | function | `services/sahool-platform/api/routers/weather.py` | 435 |
 | `sahool-platform` | `_parse_series_hours` | function | `services/sahool-platform/api/routers/weather.py` | 1120 |
 | `sahool-platform` | `_time_key_from_hour` | function | `services/sahool-platform/api/routers/weather.py` | 1134 |
@@ -71,7 +71,6 @@
 | Fingerprint | Occurrences |
 |---|---:|
 | `01e55555d0073910` | 2 |
-| `03f07e649b3d78eb` | 3 |
 | `0791c0d18167f804` | 5 |
 | `0960e2f931c62dae` | 2 |
 | `0978d02a074fea20` | 2 |
@@ -120,6 +119,7 @@
 | `9e9d6bb7f5f44b29` | 2 |
 | `9fcb13bf88a96d6a` | 2 |
 | `aa517cd1f9c74cf4` | 3 |
+| `abea79905276671b` | 2 |
 
 ## Interpretation
 

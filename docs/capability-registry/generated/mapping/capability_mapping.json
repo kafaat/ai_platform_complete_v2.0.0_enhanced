@@ -26,15 +26,15 @@
       "web": 593
     },
     "unmapped_artifacts": 3731,
-    "ambiguous_artifacts": 268,
+    "ambiguous_artifacts": 269,
     "files_by_reading": {
-      "python_functional": 4255,
-      "raw": 3568
+      "python_functional": 4257,
+      "raw": 3566
     },
-    "test_dependency_files": 2095,
-    "test_dependency_edges": 5724,
+    "test_dependency_files": 2096,
+    "test_dependency_edges": 5730,
     "test_dependency_bounded_files": 1204,
-    "test_dependency_unresolved_relations": 560
+    "test_dependency_unresolved_relations": 561
   },
   "capabilities": [
     {
@@ -13806,27 +13806,27 @@
       ],
       "routes": [
         {
-          "value": "/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:718",
+          "value": "/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:719",
           "score": 9
         },
         {
-          "value": "/api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:457",
+          "value": "/api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:458",
           "score": 9
         },
         {
-          "value": "/api/v1/irrigation/executions/reconcile @ services/sahool-platform/api/routers/irrigation_mpc.py:759",
+          "value": "/api/v1/irrigation/executions/reconcile @ services/sahool-platform/api/routers/irrigation_mpc.py:760",
           "score": 9
         },
         {
-          "value": "/api/v1/irrigation/mpc/capabilities @ services/sahool-platform/api/routers/irrigation_mpc.py:178",
+          "value": "/api/v1/irrigation/mpc/capabilities @ services/sahool-platform/api/routers/irrigation_mpc.py:179",
           "score": 9
         },
         {
-          "value": "/api/v1/irrigation/mpc/plan @ services/sahool-platform/api/routers/irrigation_mpc.py:111",
+          "value": "/api/v1/irrigation/mpc/plan @ services/sahool-platform/api/routers/irrigation_mpc.py:112",
           "score": 9
         },
         {
-          "value": "/api/v1/irrigation/mpc/simulate @ services/sahool-platform/api/routers/irrigation_mpc.py:424",
+          "value": "/api/v1/irrigation/mpc/simulate @ services/sahool-platform/api/routers/irrigation_mpc.py:425",
           "score": 9
         }
       ],
@@ -18021,14 +18021,6 @@
       ],
       "web": [
         {
-          "path": "frontend/src/services/api/productivityZones.ts",
-          "score": 25,
-          "signals": [
-            "content:productivity zone",
-            "explicit_id"
-          ]
-        },
-        {
           "path": "frontend/src/sections/SatellitePage.tsx",
           "score": 8,
           "signals": [
@@ -18227,7 +18219,7 @@
         "routes": 34,
         "database": 8,
         "events": 2,
-        "web": 2,
+        "web": 1,
         "mobile": 0,
         "tests": 12,
         "governance": 0,
@@ -19672,15 +19664,6 @@
       ],
       "web": [
         {
-          "path": "frontend/src/services/api/gisCloudNative.ts",
-          "score": 29,
-          "signals": [
-            "content:sentinel",
-            "content:stac",
-            "explicit_id"
-          ]
-        },
-        {
           "path": "frontend/src/components/fieldhealth/DateScrubber.tsx",
           "score": 11,
           "signals": [
@@ -19719,6 +19702,14 @@
           "signals": [
             "content:cdse",
             "content:sentinel"
+          ]
+        },
+        {
+          "path": "frontend/src/services/api/gisCloudNative.ts",
+          "score": 9,
+          "signals": [
+            "content:sentinel",
+            "content:stac"
           ]
         },
         {
@@ -23839,7 +23830,15 @@
           "score": 20
         }
       ],
-      "web": [],
+      "web": [
+        {
+          "path": "frontend/src/services/api/gisCloudNative.ts",
+          "score": 8,
+          "signals": [
+            "path:scl"
+          ]
+        }
+      ],
       "mobile": [],
       "tests": [
         {
@@ -24037,13 +24036,13 @@
         "routes": 6,
         "database": 0,
         "events": 1,
-        "web": 0,
+        "web": 1,
         "mobile": 0,
         "tests": 14,
         "governance": 0,
         "other_evidence": 8
       },
-      "coverage_dimensions": 4,
+      "coverage_dimensions": 5,
       "mapped": true
     },
     {
@@ -31952,23 +31951,23 @@
           "score": 11
         },
         {
-          "value": "/health @ services/mcp_servers/weather_server.py:465",
+          "value": "/health @ services/mcp_servers/weather_server.py:418",
           "score": 10
         },
         {
-          "value": "/healthz @ services/mcp_servers/weather_server.py:464",
+          "value": "/healthz @ services/mcp_servers/weather_server.py:417",
           "score": 10
         },
         {
-          "value": "/readyz @ services/mcp_servers/weather_server.py:470",
+          "value": "/readyz @ services/mcp_servers/weather_server.py:423",
           "score": 10
         },
         {
-          "value": "/v1/mcp/tools @ services/mcp_servers/weather_server.py:181",
+          "value": "/v1/mcp/tools @ services/mcp_servers/weather_server.py:134",
           "score": 10
         },
         {
-          "value": "/v1/mcp/tools/call @ services/mcp_servers/weather_server.py:244",
+          "value": "/v1/mcp/tools/call @ services/mcp_servers/weather_server.py:197",
           "score": 10
         },
         {
@@ -32390,6 +32389,15 @@
           ]
         },
         {
+          "path": "tests_v9/test_open_meteo_key_scope.py",
+          "score": 9,
+          "signals": [
+            "content:forecast",
+            "content:Weather forecast",
+            "dedup:Weather forecast=weather forecast"
+          ]
+        },
+        {
           "path": "services/sahool-platform/tests/test_agronomic_context_composer.py",
           "score": 8,
           "signals": [
@@ -32512,7 +32520,7 @@
         "events": 31,
         "web": 9,
         "mobile": 1,
-        "tests": 18,
+        "tests": 19,
         "governance": 0,
         "other_evidence": 9
       },
@@ -32963,7 +32971,7 @@
       "database": [],
       "events": [
         {
-          "value": "sahool.api.openmeteo @ services/sahool-platform/api/connectors/openmeteo.py:41",
+          "value": "sahool.api.openmeteo @ services/sahool-platform/api/connectors/openmeteo.py:40",
           "score": 8
         }
       ],
@@ -34772,10 +34780,6 @@
       "kind": "web"
     },
     {
-      "path": "frontend/src/hooks/useFeatureRegistry.test.ts",
-      "kind": "tests"
-    },
-    {
       "path": "frontend/src/hooks/useFeatureRegistry.ts",
       "kind": "web"
     },
@@ -36345,6 +36349,10 @@
     },
     {
       "path": "frontend/src/services/api/irrigationScenarioComparison.ts",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/services/api/productivityZones.ts",
       "kind": "web"
     },
     {
@@ -50854,6 +50862,27 @@
           "signals": [
             "content:NDVI",
             "dedup:NDVI=ndvi"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "frontend/src/services/api/gisCloudNative.ts",
+      "kind": "web",
+      "candidates": [
+        {
+          "capability_id": "SAT-001",
+          "score": 9,
+          "signals": [
+            "content:sentinel",
+            "content:stac"
+          ]
+        },
+        {
+          "capability_id": "SAT-005",
+          "score": 8,
+          "signals": [
+            "path:scl"
           ]
         }
       ]
@@ -93206,6 +93235,52 @@
       ]
     },
     {
+      "test": "tests_v9/test_open_meteo_key_scope.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "tree_wide_scan",
+        "unresolved_dynamic_relation"
+      ],
+      "edges": [
+        {
+          "source": "services/mcp_servers/shared/__init__.py",
+          "kind": "import",
+          "line": 408
+        },
+        {
+          "source": "services/mcp_servers/weather_server.py",
+          "kind": "import",
+          "line": 87
+        },
+        {
+          "source": "services/weather-service/open_meteo.py",
+          "kind": "loader",
+          "line": 60
+        },
+        {
+          "source": "services/weather-service/open_meteo.py",
+          "kind": "source_read",
+          "line": 59
+        },
+        {
+          "source": "shared/wofost/__init__.py",
+          "kind": "import",
+          "line": 99
+        },
+        {
+          "source": "shared/wofost/engine.py",
+          "kind": "import",
+          "line": 99
+        }
+      ],
+      "unresolved": [
+        {
+          "line": 93,
+          "import": "api.connectors.openmeteo"
+        }
+      ]
+    },
+    {
       "test": "tests_v9/test_operation_report_tenant_authz.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -103861,7 +103936,7 @@
         {
           "source": "scripts_v9/migrate.py",
           "kind": "source_read",
-          "line": 159
+          "line": 161
         },
         {
           "source": "services/mcp_servers/weather_server.py",

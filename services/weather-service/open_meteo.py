@@ -1,51 +1,19 @@
 from __future__ import annotations
 
-import logging
 import os
-import re
 import time
 from datetime import datetime, timedelta
 from typing import Any
-from urllib.parse import urlparse
 
 import httpx
 
+from shared import open_meteo_policy
+
 FORECAST_URL = os.getenv("OPEN_METEO_FORECAST_URL", "https://api.open-meteo.com/v1/forecast")
 ARCHIVE_URL = os.getenv("OPEN_METEO_ARCHIVE_URL", "https://archive-api.open-meteo.com/v1/archive")
-_NON_COMMERCIAL_HOSTS = frozenset({"api.open-meteo.com", "archive-api.open-meteo.com"})
-_APIKEY_QUERY_RE = re.compile(r"([?&]apikey=)[^&\s'\"]+", re.IGNORECASE)
-
-
-class _OpenMeteoApiKeyLogFilter(logging.Filter):
-    """Redact Open-Meteo apikey query params from httpx/httpcore log records."""
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        if isinstance(record.msg, str) and "apikey=" in record.msg.lower():
-            record.msg = _APIKEY_QUERY_RE.sub(r"\1REDACTED", record.msg)
-        if record.args:
-            if isinstance(record.args, dict):
-                record.args = {
-                    k: _APIKEY_QUERY_RE.sub(r"\1REDACTED", v) if isinstance(v, str) else v
-                    for k, v in record.args.items()
-                }
-            elif isinstance(record.args, tuple):
-                record.args = tuple(
-                    _APIKEY_QUERY_RE.sub(r"\1REDACTED", str(a))
-                    if "apikey=" in str(a).lower()
-                    else a
-                    for a in record.args
-                )
-        return True
-
-
-def _install_httpx_redaction_filter() -> None:
-    for logger_name in ("httpx", "httpcore"):
-        lg = logging.getLogger(logger_name)
-        if not any(isinstance(f, _OpenMeteoApiKeyLogFilter) for f in lg.filters):
-            lg.addFilter(_OpenMeteoApiKeyLogFilter())
-
-
-_install_httpx_redaction_filter()
+# One policy for every Open-Meteo caller (key scope, commercial refusal, log redaction):
+# shared/open_meteo_policy.py. This module reads the environment and keeps its API.
+open_meteo_policy.install_log_redaction()
 
 
 def _open_meteo_api_key() -> str:
@@ -53,19 +21,14 @@ def _open_meteo_api_key() -> str:
 
 
 def _is_commercial_mode() -> bool:
-    return os.getenv("OPEN_METEO_COMMERCIAL_MODE", "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
+    return open_meteo_policy.commercial_mode_enabled(os.getenv("OPEN_METEO_COMMERCIAL_MODE"))
 
 
 def redact_api_key(text: str | None) -> str | None:
     """Strip Open-Meteo apikey query/secret values before logging or storing diagnostics."""
     if text is None:
         return None
-    redacted = _APIKEY_QUERY_RE.sub(r"\1REDACTED", text)
+    redacted = open_meteo_policy.redact(text)
     api_key = _open_meteo_api_key()
     if api_key:
         redacted = redacted.replace(api_key, "REDACTED")
@@ -73,21 +36,13 @@ def redact_api_key(text: str | None) -> str | None:
 
 
 def prepare_open_meteo_request(url: str, params: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    """Enforce commercial-mode fail-closed policy and attach apikey when configured."""
-    req_params = dict(params)
-    api_key = _open_meteo_api_key()
-    if _is_commercial_mode():
-        host = (urlparse(url).hostname or "").lower()
-        if host in _NON_COMMERCIAL_HOSTS:
-            raise RuntimeError(
-                "OPEN_METEO_COMMERCIAL_MODE requires a commercial or self-hosted Open-Meteo URL"
-            )
-        if (host == "open-meteo.com" or host.endswith(".open-meteo.com")) and not api_key:
-            raise RuntimeError(
-                "OPEN_METEO_COMMERCIAL_MODE requires OPEN_METEO_API_KEY for open-meteo.com hosts"
-            )
-    if api_key and "apikey" not in req_params:
-        req_params["apikey"] = api_key
+    """Enforce the commercial-mode fail-closed policy; attach the key only to a commercial host."""
+    req_params = open_meteo_policy.prepare_params(
+        url,
+        params,
+        api_key=_open_meteo_api_key(),
+        commercial_mode=_is_commercial_mode(),
+    )
     return url, req_params
 
 
@@ -347,13 +302,7 @@ def _sanitize_httpx_exception(exc: Exception) -> None:
     """Redact any Open-Meteo apikey from an httpx exception's args and request URL in place."""
     if exc.args:
         exc.args = tuple(redact_api_key(a) if isinstance(a, str) else a for a in exc.args)
-    req = getattr(exc, "request", None)
-    if req is not None and getattr(req, "url", None) is not None:
-        try:
-            if "apikey" in req.url.params:
-                req.url = req.url.copy_set_param("apikey", "REDACTED")
-        except Exception:  # noqa: BLE001
-            pass
+    open_meteo_policy.sanitize_httpx_error(exc)
 
 
 async def _fetch_json(url: str, params: dict[str, Any]) -> dict[str, Any]:
