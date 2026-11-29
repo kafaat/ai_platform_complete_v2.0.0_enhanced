@@ -158,3 +158,5 @@ def test_compose_ai_agronomist_forwards_sahool_env():
     env = compose["services"]["sahool-ai-agronomist"]["environment"]
     assert "SAHOOL_ENV" in env
     assert "${SAHOOL_ENV" in str(env["SAHOOL_ENV"])
+    assert "SAHOOL_ALLOW_INMEMORY_AGENT_STORE" in env
+    assert "${SAHOOL_ALLOW_INMEMORY_AGENT_STORE" in str(env["SAHOOL_ALLOW_INMEMORY_AGENT_STORE"])
