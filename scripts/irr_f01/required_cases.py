@@ -48,6 +48,8 @@ COMPENSATION = {
     "test_concurrent_partial_recovery_produces_one_outcome",
     "test_terminal_member_never_changes_during_partial_recovery",
     "test_partial_recovery_without_a_recording_port_writes_nothing",
+    "test_partial_recovery_port_error_caught_by_caller_rolls_back[record_partial_terminal_recovery]",
+    "test_partial_recovery_port_error_caught_by_caller_rolls_back[mark_dispatch_failed]",
 }
 UPGRADE = {
     "test_u1_upgrade_left_the_v195_v196_surface_present",

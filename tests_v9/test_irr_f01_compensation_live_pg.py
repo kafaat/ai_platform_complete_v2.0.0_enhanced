@@ -612,3 +612,50 @@ async def test_partial_recovery_without_a_recording_port_writes_nothing(live):
             await compensate(live["app"], **{**args, "execution_port": port})
     assert not port.calls
     assert await _group_state(live, args["reservation_ids"]) == before
+
+
+@pytest.mark.parametrize(
+    "raise_after", ["record_partial_terminal_recovery", "mark_dispatch_failed"]
+)
+async def test_partial_recovery_port_error_caught_by_caller_rolls_back(live, raise_after):
+    """A port error after its own outbox write leaves no trace of the partial recovery."""
+    from api.irrigation_execution_request_port import EmitEventExecutionRequestPort
+
+    compensate = _adapter()[0].compensate_dispatch_failure
+    args, m = await _reserve_group(live, ("n1", "n2"))
+    await _seed(live, m["n1"], "expired")
+    calls = []
+
+    class FailingPort(EmitEventExecutionRequestPort):
+        async def record_partial_terminal_recovery(self, conn, **kwargs):
+            event_id = await super().record_partial_terminal_recovery(conn, **kwargs)
+            calls.append("record_partial_terminal_recovery")
+            if raise_after == "record_partial_terminal_recovery":
+                raise RuntimeError("port failed after its outbox write")
+            return event_id
+
+        async def mark_dispatch_failed(self, conn, **kwargs):
+            await super().mark_dispatch_failed(conn, **kwargs)
+            calls.append("mark_dispatch_failed")
+            if raise_after == "mark_dispatch_failed":
+                raise RuntimeError("port failed after its outbox write")
+
+    async def outbox_rows():
+        return await live["admin"].fetchval("SELECT count(*) FROM event_outbox")
+
+    before = await _group_state(live, args["reservation_ids"])
+    before_outbox = await outbox_rows()
+    conn = live["app"]
+    async with conn.transaction():
+        with pytest.raises(RuntimeError, match="after its outbox write"):
+            await compensate(conn, **{**args, "execution_port": FailingPort()})
+        # The caller's transaction stays usable and commits, without the recovery's writes.
+        assert await conn.fetchval("SELECT 1") == 1
+    assert calls[-1] == raise_after
+    assert await _group_state(live, args["reservation_ids"]) == before
+    assert await outbox_rows() == before_outbox
+    assert not await _admits(live, live["n2"], "9.5")
+    # Not retried and not half-recorded: a later full attempt recovers the group normally.
+    async with conn.transaction():
+        outcome = await compensate(conn, **args)
+    assert outcome.released_reservation_ids == _ids(m["n2"]) and not outcome.replayed
