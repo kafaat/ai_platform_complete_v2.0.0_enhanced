@@ -7048,10 +7048,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/routers/economics.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/routers/edge.py",
     "kind": "backend"
   },
@@ -12449,10 +12445,6 @@
   },
   {
     "path": "tests_v9/test_feasibility_quantities.py",
-    "kind": "tests"
-  },
-  {
-    "path": "tests_v9/test_feasibility_stored_schedule_live_pg.py",
     "kind": "tests"
   },
   {
