@@ -165,7 +165,8 @@ def test_route_costs_a_schedule_derived_option_and_reports_its_provenance(pumpin
     response = client.post("/api/v1/economics/feasibility", json=payload, headers=headers)
     assert response.status_code == 200, response.text
     row = response.json()["lifecycle_scenario"]["options"][0]
-    expected_energy = schedule["objectives"]["j2_total_energy_kwh"] * 2160 / 24
+    # Storage-corrected net demand: 24 h × 0.2 mm/h = 4.8 mm over 50 ha at 0.3 kWh/m³.
+    expected_energy = 4.8 * 500 * 0.3 * 2160 / 24
     assert row["assumptions"]["annual_energy_kwh"] == pytest.approx(expected_energy)
     assert row["quantity_provenance"]["annual_energy_kwh"]["basis"] == "derived"
     assert row["quantity_provenance"]["annual_energy_kwh"]["source_digests"] == [
@@ -270,9 +271,7 @@ def test_route_reads_a_referenced_schedule_from_the_tenants_store(uuid_tenant_ht
     row = response.json()["lifecycle_scenario"]["options"][0]
     period = row["quantity_provenance"]["derivation"]["periods"][0]
     assert period["source_custody"] == "stored_tenant_record"
-    assert row["assumptions"]["annual_energy_kwh"] == pytest.approx(
-        schedule["objectives"]["j2_total_energy_kwh"] * 2160 / 24
-    )
+    assert row["assumptions"]["annual_energy_kwh"] == pytest.approx(4.8 * 500 * 0.3 * 2160 / 24)
 
 
 def test_route_refuses_a_digest_the_tenant_has_not_stored(uuid_tenant_http, monkeypatch):

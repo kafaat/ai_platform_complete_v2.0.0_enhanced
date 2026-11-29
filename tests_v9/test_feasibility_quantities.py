@@ -51,6 +51,21 @@ def _network_result() -> dict:
     return run(request_for("north", "summer")).model_dump(mode="json")
 
 
+def _net_window(schedule: dict) -> tuple[float, float]:
+    """Storage-corrected net demand of one window, from the schedule's own published fields.
+
+    net mm = scheduled mm + (final − initial depletion), converted with the schedule's own
+    m³/mm and kWh/m³ ratios — recomputed here independently of the module under test.
+    """
+    scheduled_mm = schedule["scheduled_irrigation_mm"]
+    net_mm = scheduled_mm + schedule["final_depletion_mm"] - schedule["initial_depletion_mm"]
+    water_m3 = net_mm * schedule["scheduled_volume_m3"] / scheduled_mm
+    energy = (
+        water_m3 * schedule["objectives"]["j2_total_energy_kwh"] / schedule["scheduled_volume_m3"]
+    )
+    return water_m3, energy
+
+
 def _mpc_period(schedule: dict, hours: int = 2160, ref: str = "summer peak week") -> dict:
     return {
         "source_kind": "hourly_energy_aware_mpc",
@@ -121,8 +136,11 @@ def test_mpc_schedule_scales_to_a_year_by_represented_hours():
     report = _evaluate(_scenario(_derived_grid(_mpc_period(schedule, hours=2160))))
     grid = report["options"][0]
 
-    water_m3 = sum(a["irrigation_volume_m3"] for a in schedule["actions"])
-    energy_kwh = sum(a["expected_energy_kwh"] for a in schedule["actions"])
+    # 24 h of ETc 0.2 mm/h = 4.8 mm of demand: the schedule irrigates 4.32 mm and lets the
+    # root zone deplete by 0.48 mm, so the window's net demand is the full 4.8 mm.
+    assert schedule["scheduled_irrigation_mm"] == pytest.approx(4.32)
+    water_m3, energy_kwh = _net_window(schedule)
+    assert water_m3 == pytest.approx(4.8 * 500)  # 50 ha → 500 m³/mm
     expected_water = water_m3 * 2160 / 24
     expected_energy = energy_kwh * 2160 / 24
     assert grid["assumptions"]["annual_delivered_m3"] == pytest.approx(expected_water)
@@ -143,6 +161,14 @@ def test_mpc_schedule_scales_to_a_year_by_represented_hours():
     assert period["simulated_energy_kwh"] == pytest.approx(
         schedule["objectives"]["j2_total_energy_kwh"]
     )
+    storage = period["soil_storage_correction"]
+    assert storage["initial_depletion_mm"] == schedule["initial_depletion_mm"]
+    assert storage["final_depletion_mm"] == schedule["final_depletion_mm"]
+    assert storage["net_demand_mm"] == pytest.approx(4.8)
+    assert storage["implied_area_ha"] == pytest.approx(50)
+    assert storage["kwh_per_m3"] == pytest.approx(0.3)
+    assert period["annualisable_water_m3"] == pytest.approx(water_m3)
+    assert "window_soil_storage_change_corrected" in record["limitations"]
 
 
 def test_two_seasonal_windows_add_and_the_rest_of_the_year_is_zero():
@@ -158,9 +184,7 @@ def test_two_seasonal_windows_add_and_the_rest_of_the_year_is_zero():
         )
     )
     grid = report["options"][0]
-    expected = peak["scheduled_volume_m3"] * 2208 / 24 + shoulder["scheduled_volume_m3"] * (
-        1464 / 24
-    )
+    expected = _net_window(peak)[0] * 2208 / 24 + _net_window(shoulder)[0] * 1464 / 24
     assert grid["assumptions"]["annual_delivered_m3"] == pytest.approx(expected)
     record = grid["quantity_provenance"]["derivation"]
     assert record["unrepresented_hours_per_year"] == YEAR_HOURS - 2208 - 1464
@@ -276,7 +300,7 @@ def test_stored_reference_must_be_resolved_before_costing():
     record = grid["quantity_provenance"]["derivation"]
     assert record["periods"][0]["source_custody"] == "stored_tenant_record"
     assert grid["assumptions"]["annual_delivered_m3"] == pytest.approx(
-        schedule["scheduled_volume_m3"] * 2160 / 24
+        _net_window(schedule)[0] * 2160 / 24
     )
 
 
@@ -285,6 +309,34 @@ def test_blocked_schedule_has_no_quantities():
     assert blocked["status"] == "blocked"
     with pytest.raises(ValidationError, match="blocked schedule"):
         _evaluate(_scenario(_derived_grid(_mpc_period(blocked))))
+
+
+@pytest.mark.parametrize("start_mm", [31.0, 90.0])
+def test_starting_depletion_does_not_change_the_annual_quantity(start_mm):
+    """Same weather and capability, different start state → the same annual quantity.
+
+    The refill controller schedules 1 mm from 31 mm depletion and 4.32 mm from 70 or 90 mm;
+    scaling the scheduled volume alone would make the cost depend on the start state.
+    """
+    reference = _schedule(canonical_water_state=water(dr=70.0))
+    other = _schedule(canonical_water_state=water(dr=start_mm))
+    assert other["schedule_digest"] != reference["schedule_digest"]
+    annual = [
+        _evaluate(_scenario(_derived_grid(_mpc_period(s))))["options"][0]["assumptions"]
+        for s in (reference, other)
+    ]
+    assert annual[1]["annual_delivered_m3"] == pytest.approx(annual[0]["annual_delivered_m3"])
+    assert annual[1]["annual_energy_kwh"] == pytest.approx(annual[0]["annual_energy_kwh"])
+    assert annual[0]["annual_delivered_m3"] == pytest.approx(4.8 * 500 * 2160 / 24)
+
+
+def test_a_window_that_irrigates_nothing_while_depleting_is_refused():
+    """From 30 mm the solver holds while the root zone depletes 4.8 mm: no ratio to convert."""
+    hold = _schedule(canonical_water_state=water(dr=30.0))
+    assert hold["decision"] == "hold" and hold["scheduled_volume_m3"] == 0
+    assert hold["final_depletion_mm"] > hold["initial_depletion_mm"]
+    with pytest.raises(ValidationError, match="window_soil_storage_change_not_annualisable"):
+        _evaluate(_scenario(_derived_grid(_mpc_period(hold))))
 
 
 def test_hold_schedule_cannot_size_a_supply_option():

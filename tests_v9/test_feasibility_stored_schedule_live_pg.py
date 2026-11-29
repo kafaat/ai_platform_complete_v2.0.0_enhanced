@@ -182,8 +182,9 @@ async def test_stored_schedule_resolves_for_its_tenant_only():
             period = grid["quantity_provenance"]["derivation"]["periods"][0]
             assert period["source_custody"] == "stored_tenant_record"
             assert period["source_digest"] == digest
+            # Storage-corrected net demand: 24 h × 0.2 mm/h over 50 ha at 0.3 kWh/m³.
             assert grid["assumptions"]["annual_energy_kwh"] == pytest.approx(
-                schedule["objectives"]["j2_total_energy_kwh"] * 2160 / 24
+                4.8 * 500 * 0.3 * 2160 / 24
             )
 
             # Another tenant's context cannot see the record, whichever tenant it names.

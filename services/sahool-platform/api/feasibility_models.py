@@ -25,6 +25,14 @@ Design/simulation → documented quantities → cost/feasibility.
      ``scheduled_volume_m3`` / ``objectives.j2_total_energy_kwh``. Simulated hours =
      ``horizon_hours``. ``source_digest`` must equal the schedule's ``schedule_digest``.
      A blocked schedule carries no quantities and is refused.
+     **Soil-storage correction.** The MPC is a refill controller, so the volume it
+     schedules in one short window (≤ 72 h) depends on the depletion it started from.
+     The annualisable quantity is therefore the window's *net demand*,
+     ``scheduled_irrigation_mm + (final_depletion_mm − initial_depletion_mm)``, converted
+     with the schedule's own m³/mm and kWh/m³ ratios (``_soil_storage_correction``); two
+     windows with the same weather and capability give the same annual quantity whatever
+     their starting depletion. A window that irrigates nothing while its depletion grows
+     has no ratio and is refused (``window_soil_storage_change_not_annualisable``).
    * ``reservoir_booster_hourly_plan`` — ``ReservoirBoosterNetworkResult`` from
      ``api/irrigation_engineering_workspace.py`` whose ``reservoir_balance.hourly_scenario``
      is the ``simulate_hours`` output (``api/irrigation_network.py``). Water = Σ
@@ -36,7 +44,13 @@ Design/simulation → documented quantities → cost/feasibility.
    climate model): each period is a simulated window that represents
    ``represented_hours_per_year`` hours of a 365-day (8760 h) year::
 
-       annual_q = Σ_periods  simulated_q(period) × represented_hours / simulated_hours
+       annual_q = Σ_periods  annualisable_q(period) × represented_hours / simulated_hours
+
+   ``annualisable_q`` is the storage-corrected net demand for an MPC window and the
+   delivered quantity itself for the demand-driven booster plan (its reservoir buffers
+   the well, not the root zone). The row keeps both the scheduled (``simulated_*``) and
+   the annualisable values, and the correction's inputs (initial/final depletion, ratios,
+   implied area).
 
    * ``represented_hours`` must cover at least the simulated hours, and the periods
      together may represent at most 8760 h; hours represented by no period are
@@ -205,6 +219,69 @@ def _agrees(total: float, declared: Any, label: str) -> None:
         raise ValueError(f"{label}: does not equal the sum of the result's own rows")
 
 
+def _soil_storage_correction(
+    result: dict[str, Any], scheduled_mm: float, water_m3: float, energy_kwh: float
+) -> dict[str, Any]:
+    """Net irrigation demand of an MPC window, independent of its starting depletion.
+
+    The MPC is a refill controller: what it schedules in one short window depends on the
+    root-zone depletion it started from, not only on that window's crop demand. Scaling
+    the scheduled volume alone would make the annual quantity a function of the start
+    state (0 m³ from a nearly full root zone, a large volume from a depleted one). The
+    window's soil-water balance closes it::
+
+        net_demand_mm = scheduled_irrigation_mm + (final_depletion_mm - initial_depletion_mm)
+
+    i.e. the irrigation that would have left the root zone where it started. It is
+    converted with the schedule's OWN ratios (m³/mm = scheduled volume / scheduled depth,
+    i.e. 10 × the irrigated area in ha; kWh/m³ = scheduled energy / scheduled volume), so
+    no area or pump figure is assumed. A window that irrigates nothing has no such ratios:
+    if its depletion still grew, its demand cannot be expressed as a volume and it is
+    refused (``window_soil_storage_change_not_annualisable``).
+    """
+    initial = _finite_nonnegative(result.get("initial_depletion_mm"), "initial_depletion_mm")
+    final = _finite_nonnegative(result.get("final_depletion_mm"), "final_depletion_mm")
+    taw = _finite_nonnegative(result.get("taw_mm"), "taw_mm")
+    change = final - initial
+    net_mm = scheduled_mm + change
+    limitations: list[str] = []
+    if abs(change) > _SUM_ABS_TOLERANCE:
+        limitations.append("window_soil_storage_change_corrected")
+    if net_mm < 0:
+        limitations.append("window_net_demand_negative_clamped_to_zero")
+        net_mm = 0.0
+    if taw and final >= taw - _SUM_ABS_TOLERANCE:
+        # Depletion is capped at TAW: past it the crop's demand is no longer visible.
+        limitations.append("window_ended_at_taw_net_demand_underestimated")
+    if scheduled_mm > 0 and water_m3 > 0:
+        m3_per_mm = water_m3 / scheduled_mm
+        kwh_per_m3 = energy_kwh / water_m3
+    elif net_mm <= _SUM_ABS_TOLERANCE:
+        m3_per_mm = kwh_per_m3 = None
+        net_mm = 0.0
+    else:
+        raise ValueError(
+            "window_soil_storage_change_not_annualisable: the window irrigates nothing but "
+            f"its root-zone depletion grows by {change:.6f} mm, so its demand has no volume "
+            "or energy ratio to be converted with; choose a window that irrigates"
+        )
+    net_water = net_mm * m3_per_mm if m3_per_mm is not None else 0.0
+    return {
+        "method": "net_demand = scheduled_mm + (final_depletion_mm - initial_depletion_mm)",
+        "initial_depletion_mm": initial,
+        "final_depletion_mm": final,
+        "storage_change_mm": change,
+        "scheduled_irrigation_mm": scheduled_mm,
+        "net_demand_mm": net_mm,
+        "m3_per_mm": m3_per_mm,
+        "implied_area_ha": m3_per_mm / 10.0 if m3_per_mm is not None else None,
+        "kwh_per_m3": kwh_per_m3,
+        "net_demand_water_m3": net_water,
+        "net_demand_energy_kwh": net_water * kwh_per_m3 if kwh_per_m3 is not None else 0.0,
+        "limitations": limitations,
+    }
+
+
 def _mpc_period_totals(result: dict[str, Any], source_digest: str) -> dict[str, Any]:
     """Quantities of one hourly energy-aware MPC schedule, read from its own fields."""
     if result.get("schema_version") != MPC_SCHEMA_VERSION:
@@ -225,7 +302,12 @@ def _mpc_period_totals(result: dict[str, Any], source_digest: str) -> dict[str, 
         _finite_nonnegative(a.get("expected_energy_kwh"), "actions[].expected_energy_kwh")
         for a in actions
     )
+    depth = math.fsum(
+        _finite_nonnegative(a.get("irrigation_depth_mm"), "actions[].irrigation_depth_mm")
+        for a in actions
+    )
     _agrees(water, result.get("scheduled_volume_m3"), "scheduled_volume_m3")
+    _agrees(depth, result.get("scheduled_irrigation_mm"), "scheduled_irrigation_mm")
     objectives = _mapping(result.get("objectives"), "objectives")
     _agrees(energy, objectives.get("j2_total_energy_kwh"), "objectives.j2_total_energy_kwh")
     declared_limitations = result.get("limitations") or []
@@ -234,11 +316,16 @@ def _mpc_period_totals(result: dict[str, Any], source_digest: str) -> dict[str, 
     limitations = [f"source:{item}" for item in declared_limitations]
     if result.get("status") != "verified":
         limitations.append("source_schedule_not_verified")
+    storage = _soil_storage_correction(result, depth, water, energy)
+    limitations.extend(storage.pop("limitations"))
     upstream = result.get("source_digests")
     return {
         "simulated_hours": simulated_hours,
         "simulated_water_m3": water,
         "simulated_energy_kwh": energy,
+        "annualisable_water_m3": storage["net_demand_water_m3"],
+        "annualisable_energy_kwh": storage["net_demand_energy_kwh"],
+        "soil_storage_correction": storage,
         "energy_scope": "irrigation_capability_specific_energy",
         "subject": {
             "tenant_id": result.get("tenant_id"),
@@ -281,6 +368,11 @@ def _network_plan_period_totals(result: dict[str, Any], source_digest: str) -> d
         "simulated_hours": len(hours),
         "simulated_water_m3": water,
         "simulated_energy_kwh": energy,
+        # Demand-driven fixed-duty plan: the reservoir buffers the well, not the root
+        # zone, so delivered water is the demand itself and needs no storage correction.
+        "annualisable_water_m3": water,
+        "annualisable_energy_kwh": energy,
+        "soil_storage_correction": None,
         "energy_scope": "booster_pump_only",
         "subject": {
             "plan_source_ref": plan.get("source_ref"),
@@ -355,8 +447,8 @@ def derive_annual_quantities(periods: list[RepresentativePeriod]) -> dict[str, A
                 **totals,
                 "represented_hours_per_year": hours,
                 "scale_factor": hours / simulated,
-                "annual_water_m3": totals["simulated_water_m3"] * hours / simulated,
-                "annual_energy_kwh": totals["simulated_energy_kwh"] * hours / simulated,
+                "annual_water_m3": totals["annualisable_water_m3"] * hours / simulated,
+                "annual_energy_kwh": totals["annualisable_energy_kwh"] * hours / simulated,
             }
         )
         limitations.extend(totals["limitations"])
@@ -373,7 +465,7 @@ def derive_annual_quantities(periods: list[RepresentativePeriod]) -> dict[str, A
     record = {
         "method": QUANTITY_DERIVATION_METHOD,
         "hours_per_year": HOURS_PER_YEAR,
-        "formula": "sum(simulated_q * represented_hours / simulated_hours)",
+        "formula": "sum(annualisable_q * represented_hours / simulated_hours)",
         "periods": rows,
         "represented_hours_per_year": represented,
         "unrepresented_hours_per_year": unrepresented,
