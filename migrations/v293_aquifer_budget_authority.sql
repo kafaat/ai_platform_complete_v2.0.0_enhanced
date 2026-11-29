@@ -113,6 +113,17 @@ BEGIN
     IF NEW.daily_used_m3 < OLD.daily_used_m3 OR NEW.seasonal_used_m3 < OLD.seasonal_used_m3 THEN
         RAISE EXCEPTION 'proven use on an aquifer budget never decreases' USING ERRCODE = '55000';
     END IF;
+    -- Reservations and settlement identify the ledger by tenant, aquifer and period.
+    -- Re-versioning must not move that ledger or turn synthetic use into approved use.
+    IF NEW.id IS DISTINCT FROM OLD.id
+       OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+       OR NEW.water_source_id IS DISTINCT FROM OLD.water_source_id
+       OR NEW.shared_resource_ref IS DISTINCT FROM OLD.shared_resource_ref
+       OR NEW.quota_period IS DISTINCT FROM OLD.quota_period
+       OR NEW.budget_kind IS DISTINCT FROM OLD.budget_kind
+    THEN
+        RAISE EXCEPTION 'aquifer budget ledger identity is immutable' USING ERRCODE = '55000';
+    END IF;
     IF NEW.budget_version IS NOT DISTINCT FROM OLD.budget_version AND (
            NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
         OR NEW.water_source_id IS DISTINCT FROM OLD.water_source_id
