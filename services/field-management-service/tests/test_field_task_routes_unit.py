@@ -439,3 +439,53 @@ def test_the_view_exposes_no_unconsumed_equipment_reference():
     equipment = dict(V1, equipment_id="eqp_1", digest="1" * 64)
     result = fm_task_inspection.view(_task(evidence=[equipment]), events, _caller())
     assert "approved_equipment_reference" not in result
+
+
+def _approve_against(monkeypatch, evidence, events, reviewed_version):
+    """Run the approve branch of _finding over an in-memory task (no database)."""
+    import asyncio
+    from contextlib import asynccontextmanager
+
+    appended = []
+
+    @asynccontextmanager
+    async def connection(_caller):
+        yield object()
+
+    async def load(*_args, **_kwargs):
+        return _task(evidence=evidence), list(events)
+
+    async def eligible(*_args):
+        return True
+
+    async def append(*args):
+        appended.append(args)
+
+    monkeypatch.setattr(fm_task_inspection, "caller_connection", connection)
+    monkeypatch.setattr(fm_task_inspection, "_load", load)
+    monkeypatch.setattr(fm_task_inspection, "_eligible", eligible)
+    monkeypatch.setattr(fm_task_inspection, "_append", append)
+    request = fm_task_inspection.InspectionFinding(
+        action="approve",
+        expected_revision=events[-1]["revision"],
+        reason="reviewed",
+        evidence_version=reviewed_version,
+    )
+    finding = fm_task_inspection._finding("f-1", "t-1", request, _caller("9", "agronomist"))
+    try:
+        asyncio.run(finding)
+    except HTTPException as exc:
+        return exc.status_code, exc.detail, appended
+    return None, None, appended
+
+
+def test_approval_refuses_a_reviewed_version_that_is_not_the_newest(monkeypatch):
+    """A newer immutable version supersedes the submitted one: approving it would bless history."""
+    events = [_event(1, "accept"), _event(2, "submit", version=1)]
+    newer = dict(V1, version=2, notes="later")  # same (absent) photo: only the version differs
+    status, detail, appended = _approve_against(monkeypatch, [V1, newer], events, 1)
+    assert (status, detail) == (409, "تغيرت نسخة الدليل. أعد النتيجة للاستكمال")
+    assert appended == []
+    # Control: with the submitted version still the newest, the same approval is recorded.
+    status, _, appended = _approve_against(monkeypatch, [V1], events, 1)
+    assert status is None and len(appended) == 1
