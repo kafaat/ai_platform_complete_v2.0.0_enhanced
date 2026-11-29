@@ -383,4 +383,6 @@ def test_irrigation_mpc_latest_ledger_depletion_joins_fields_on_field_id():
         encoding="utf-8"
     )
     assert "ON f.field_id = wl.field_id" in src
-    assert "ON f.id = wl.field_id" not in src
+    assert "ON f.id = wl.field_id" not in src, (
+        "fields primary key is field_id, not id; joining on f.id breaks valid water_ledger reads"
+    )
