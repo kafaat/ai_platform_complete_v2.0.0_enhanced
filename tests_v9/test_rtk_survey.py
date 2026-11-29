@@ -468,6 +468,24 @@ def test_crs_normalisation_and_classification():
     assert classify_crs("EPSG:4326").code is Reason.CRS_NOT_PROJECTED_METRIC
     assert classify_crs("LOCAL:FARM1").code is Reason.CRS_UNKNOWN
     assert classify_crs("EPSG:20438", extra_projected_metric=["EPSG:20438"]) is None
+    # review finding: spacing after EPSG and CRS84 written as URN/URL
+    assert normalize_crs("EPSG: 32638") == "EPSG:32638"
+    assert normalize_crs("epsg : 32638") == "EPSG:32638"
+    for crs84 in (
+        "urn:ogc:def:crs:OGC:1.3:CRS84",
+        "urn:ogc:def:crs:OGC::CRS84",
+        "http://www.opengis.net/def/crs/OGC/1.3/CRS84",
+        "OGC:CRS84",
+    ):
+        assert normalize_crs(crs84) == "OGC:CRS84", crs84
+        assert classify_crs(normalize_crs(crs84)).code is Reason.CRS_NOT_PROJECTED_METRIC
+
+
+def test_geojson_crs84_urn_member_is_rejected_as_geographic():
+    feats = [_feature(f"G{i}", 44.2 + i * 1e-4, 15.3, 2200.0) for i in range(4)]
+    res = import_survey_file(_fc(feats, crs="urn:ogc:def:crs:OGC:1.3:CRS84"), "geojson")
+    assert res.accepted == ()
+    assert all(Reason.CRS_NOT_PROJECTED_METRIC in r.codes for r in res.rejected)
 
 
 # ─── outlier flagging ────────────────────────────────────────────────────────

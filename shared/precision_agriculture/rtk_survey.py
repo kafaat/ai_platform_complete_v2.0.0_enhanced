@@ -136,10 +136,17 @@ class Issue:
 # ─── CRS classification ──────────────────────────────────────────────────────
 
 _EPSG_PATTERNS = (
-    re.compile(r"^EPSG:{1,2}(\d+)$"),
+    re.compile(r"^EPSG\s*:{1,2}\s*(\d+)$"),
     re.compile(r"^URN:OGC:DEF:CRS:EPSG:[0-9.]*:(\d+)$"),
     re.compile(r"^HTTPS?://WWW\.OPENGIS\.NET/DEF/CRS/EPSG/[0-9.]+/(\d+)$"),
     re.compile(r"^(\d+)$"),
+)
+
+# OGC CRS84 (lon/lat WGS 84) as a URN or URL — the usual legacy GeoJSON ``crs`` form.
+_CRS84_PATTERNS = (
+    re.compile(r"^URN:OGC:DEF:CRS:OGC:[0-9.]*:CRS84H?$"),
+    re.compile(r"^HTTPS?://WWW\.OPENGIS\.NET/DEF/CRS/OGC/[0-9.]+/CRS84H?$"),
+    re.compile(r"^(OGC:)?CRS84H?$"),
 )
 
 # Geographic / geocentric CRSs (degrees or ECEF) — refused with an explicit reason.
@@ -176,6 +183,8 @@ def normalize_crs(value: object) -> str | None:
         m = pattern.match(upper)
         if m:
             return f"EPSG:{int(m.group(1))}"
+    if any(p.match(upper) for p in _CRS84_PATTERNS):
+        return "OGC:CRS84h" if upper.endswith("H") else "OGC:CRS84"
     return text
 
 
@@ -185,7 +194,7 @@ def classify_crs(crs: str, extra_projected_metric: Iterable[str] = ()) -> Issue 
         return None
     m = re.match(r"^EPSG:(\d+)$", crs)
     if m is None:
-        if crs.upper() in {"OGC:CRS84", "CRS84", "WGS84", "WGS 84"}:
+        if crs.upper() in {"OGC:CRS84", "OGC:CRS84H", "CRS84", "WGS84", "WGS 84"}:
             return Issue(Reason.CRS_NOT_PROJECTED_METRIC, f"{crs} is geographic (degrees)")
         return Issue(Reason.CRS_UNKNOWN, f"{crs} is not a recognised EPSG CRS")
     code = int(m.group(1))
