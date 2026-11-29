@@ -8185,6 +8185,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "210e8047db385d104709f4c7505909879cf290cdd7064642ea79a1f70e857763"
+        }
+      ],
+      "name": "frontend/src/services/api/domainFacadeParity.test.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "ac1263a74ac9bc62894b711a0dc686559f22ef84db04f0b1be26b724e7a916b1"
         }
       ],
@@ -8265,6 +8275,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "331733431c8a8ddd64205ea6400a9a8d060a3bbb9a998ce309ecfe9df822531d"
+        }
+      ],
+      "name": "frontend/src/services/api/gisCloudNative.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "68e00a0fc7249e3e8c2a4a4b741d8cdce9514414f45caa0988edd193d4052a4e"
         }
       ],
@@ -8329,6 +8349,16 @@
         }
       ],
       "name": "frontend/src/services/api/irrigationScenarioComparison.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "00aeebb0fce5385287f8f56b621a629f28f4fef1c31ecdb45cde1097255f8eea"
+        }
+      ],
+      "name": "frontend/src/services/api/productivityZones.ts",
       "type": "file"
     },
     {
@@ -8425,7 +8455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "07f43fc6d2f98268b31a23969bf7b4fef787275d0f24f2bf405d1ccce33e9e21"
+          "content": "51a7a0dba2e14492e937c964c696b5b33f38200edf416eec5d8efb0d0117b70d"
         }
       ],
       "name": "frontend/src/services/api.ts",
