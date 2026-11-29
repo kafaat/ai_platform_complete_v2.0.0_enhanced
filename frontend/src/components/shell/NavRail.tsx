@@ -35,6 +35,26 @@ export default function NavRail({ collapsed, setCollapsed, onNavigate }: NavRail
   const [openSections, setOpenSections] = useState<Record<string, boolean>>(
     () => Object.fromEntries(NAV_SECTIONS.map((s) => [s.id, s.defaultOpen]))
   );
+  // الإفصاح التدريجيّ (Progressive Disclosure): إخفاء شاشات المعاينة والميزات المبكّرة (alpha)
+  // افتراضيّاً لتبسيط القائمة للمزارع، مع زرّ فوريّ لإظهارها للخبراء وحفظ الروابط العميقة.
+  const [showExperimental, setShowExperimental] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('sahool.nav.showExperimental') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleExperimental = () => {
+    setShowExperimental((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('sahool.nav.showExperimental', next ? '1' : '0');
+      } catch {
+        // Ignore storage quota / private mode failures.
+      }
+      return next;
+    });
+  };
 
   const go = (r: RouteDef) => {
     navigate(r.path);
@@ -77,8 +97,13 @@ export default function NavRail({ collapsed, setCollapsed, onNavigate }: NavRail
     );
   };
 
-  // مُرشِّح موحّد: الصفحة مُفعّلة (علم الميزة) + يحقّ للدور فتحها (RBAC).
-  const allowed = (r: RouteDef) => isPageEnabled(r.id) && isRuntimePageEnabled(r.id, featureRegistry) && canAccess(user?.role, r.id) && !r.hidden;
+  // مُرشِّح موحّد: الصفحة مُفعّلة (علم الميزة) + يحقّ للدور فتحها (RBAC) + الإفصاح التدريجيّ لـalpha.
+  const allowed = (r: RouteDef) =>
+    isPageEnabled(r.id) &&
+    isRuntimePageEnabled(r.id, featureRegistry) &&
+    canAccess(user?.role, r.id) &&
+    !r.hidden &&
+    (showExperimental || r.maturity !== 'alpha' || r.id === activePage);
 
   return (
     <aside className="ops-nav flex flex-col h-full" style={{
@@ -145,6 +170,22 @@ export default function NavRail({ collapsed, setCollapsed, onNavigate }: NavRail
             })}
       </nav>
 
+      {!collapsed && (
+        <div className="px-2 pb-1">
+          <button
+            type="button"
+            onClick={toggleExperimental}
+            aria-pressed={showExperimental}
+            data-testid="nav-toggle-experimental"
+            className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-[11px] text-slate-400 hover:text-slate-200 hover:bg-slate-800/70 transition-colors"
+          >
+            <span>{showExperimental ? 'إخفاء المعاينات والميزات المبكّرة' : 'إظهار المعاينات والميزات المبكّرة'}</span>
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-300">
+              {showExperimental ? 'مفعّل' : 'مخفي'}
+            </span>
+          </button>
+        </div>
+      )}
       {!collapsed && <div className="ops-nav-status"><ConnectionStatus /></div>}
       {/* المستخدم */}
       {!collapsed && (
