@@ -40,7 +40,8 @@ Conventions (all enforced, all tested in ``tests_v9/test_earthworks_engine.py``)
   as unmeasured (``outside_grid``), not dropped.
 * **Volumes** — prism (grid) method: for each measured member cell,
   ``d = z_existing − z_design`` at the cell centre; ``d > 0`` is cut,
-  ``d < 0`` is fill, ``d == 0`` is on grade; volume = ``|d| · s²``. Cut and
+  ``d < 0`` is fill, ``d == 0`` is on grade (or ``|d| <= on_grade_tolerance_m``
+  when the caller states one); volume = ``|d| · s²``. Cut and
   fill are reported separately; their difference is labelled *geometric*.
 * **Design plane slopes** — percent. ``main_axis_azimuth_deg`` is measured
   clockwise from grid north (+y). The cross axis points 90° clockwise from the
@@ -574,6 +575,7 @@ def compute_earthworks(
     shrink_pct: float | None = None,
     topsoil_strip_depth_m: float | None = None,
     topsoil_scope: str | None = None,
+    on_grade_tolerance_m: float | None = None,
 ) -> dict:
     """Cut/fill quantities of ``surface`` against ``plane`` inside ``boundary``.
 
@@ -585,6 +587,13 @@ def compute_earthworks(
       cells off grade, or ``"measured_boundary"`` = every measured cell in the boundary):
       strip and respread volumes = scope area × depth. Cut/fill are computed on the
       surface as surveyed; topsoil is NOT deducted from them.
+    * ``on_grade_tolerance_m`` — a cell with ``|d| <= tolerance`` is on grade: it is
+      left out of the cut/fill areas, volumes and depths (and of the
+      ``worked_cells`` topsoil scope), and its residual volume is reported
+      separately under ``within_tolerance``. Absent, on grade means ``d == 0``
+      exactly, and ``on_grade_rule`` says so. It is never derived from
+      ``accuracy_m``. ``net_geometric_volume_m3`` includes the residuals, so it
+      does not depend on the tolerance.
     """
     if not isinstance(surface, ElevationGrid):
         raise EarthworksInputError("surface: an ElevationGrid is required")
@@ -608,6 +617,11 @@ def compute_earthworks(
             )
     elif topsoil_scope is not None:
         raise EarthworksInputError("topsoil_scope: given without topsoil_strip_depth_m")
+    tol = None
+    if on_grade_tolerance_m is not None:
+        tol = _finite("on_grade_tolerance_m", on_grade_tolerance_m)
+        if tol < 0:
+            raise EarthworksInputError("on_grade_tolerance_m: must be ≥ 0 when given")
 
     cells = member_cells(surface, boundary)
     if not cells:
@@ -615,6 +629,8 @@ def compute_earthworks(
     cell_area = surface.cell_size_m**2
     cut: list[float] = []
     fill: list[float] = []
+    within_cut: list[float] = []
+    within_fill: list[float] = []
     on_grade = nodata = outside = 0
     for r, c in cells:
         if not (0 <= r < surface.rows and 0 <= c < surface.cols):
@@ -625,12 +641,13 @@ def compute_earthworks(
             nodata += 1
             continue
         d = z - plane.elevation_at(*surface.cell_centre(r, c))
-        if d > 0:
-            cut.append(d)
-        elif d < 0:
-            fill.append(-d)
-        else:
+        if d == 0 or (tol is not None and abs(d) <= tol):
             on_grade += 1
+            (within_cut if d > 0 else within_fill).append(abs(d))
+        elif d > 0:
+            cut.append(d)
+        else:
+            fill.append(-d)
     measured = len(cut) + len(fill) + on_grade
     cut_stats = _depth_stats(cut, cell_area)
     fill_stats = _depth_stats(fill, cell_area)
@@ -646,6 +663,7 @@ def compute_earthworks(
             "shrink_pct": shrink,
             "topsoil_strip_depth_m": topsoil,
             "topsoil_scope": topsoil_scope,
+            "on_grade_tolerance_m": tol,
         },
     }
     digest = _source_digest(inputs)
@@ -678,13 +696,30 @@ def compute_earthworks(
         "cut": cut_stats,
         "fill": fill_stats,
         "on_grade_area_m2": on_grade * cell_area,
-        "net_geometric_volume_m3": cut_stats["volume_m3"] - fill_stats["volume_m3"],
+        "on_grade_rule": (
+            {"tolerance_m": None, "rule": "d == 0 exactly (no on_grade_tolerance_m given)"}
+            if tol is None
+            else {"tolerance_m": tol, "rule": "|d| <= tolerance_m"}
+        ),
+        "net_geometric_volume_m3": (
+            cut_stats["volume_m3"]
+            + math.fsum(within_cut) * cell_area
+            - fill_stats["volume_m3"]
+            - math.fsum(within_fill) * cell_area
+        ),
         "source_digest": digest,
     }
     if result["status"] == "partial_coverage":
         result["coverage_note"] = (
             "volumes cover the measured area only; unmeasured cells are not extrapolated"
         )
+    if tol is not None:
+        result["within_tolerance"] = {
+            "area_m2": on_grade * cell_area,
+            "residual_cut_volume_m3": math.fsum(within_cut) * cell_area,
+            "residual_fill_volume_m3": math.fsum(within_fill) * cell_area,
+            "note": "on-grade cells within the stated tolerance; not in cut/fill quantities",
+        }
     if swell is not None:
         result["cut_loose_volume_m3"] = cut_stats["volume_m3"] * (1 + swell / 100.0)
     if shrink is not None:

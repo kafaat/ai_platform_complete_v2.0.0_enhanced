@@ -161,6 +161,65 @@ def test_box_pit_gives_exact_fill_volume_and_separate_reporting():
     assert res["net_geometric_volume_m3"] == 4.0
 
 
+def _mm_rounded_survey_of(p, n=10):
+    """A survey equal to the design plane but rounded to the millimetre (|d| <= 0.0005 m)."""
+    return grid(
+        [
+            [round(p.elevation_at(OX + (c + 0.5) * 2, OY - (r + 0.5) * 2), 3) for c in range(n)]
+            for r in range(n)
+        ]
+    )
+
+
+def test_without_tolerance_on_grade_is_exact_and_the_output_says_so():
+    p = plane(1234.567, main=0.1, cross=0.05, az=12.0, x=OX + 1, y=OY - 1)
+    res = compute_earthworks(_mm_rounded_survey_of(p), whole(10, 10), p)
+    assert res["on_grade_rule"] == {
+        "tolerance_m": None,
+        "rule": "d == 0 exactly (no on_grade_tolerance_m given)",
+    }
+    assert "within_tolerance" not in res
+    assert res["cut"]["area_m2"] + res["fill"]["area_m2"] > 0  # mm rounding reads as work
+
+
+def test_explicit_on_grade_tolerance_classifies_survey_noise_as_on_grade():
+    p = plane(1234.567, main=0.1, cross=0.05, az=12.0, x=OX + 1, y=OY - 1)
+    s = _mm_rounded_survey_of(p)
+    exact = compute_earthworks(s, whole(10, 10), p)
+    res = compute_earthworks(
+        s,
+        whole(10, 10),
+        p,
+        on_grade_tolerance_m=0.001,
+        topsoil_strip_depth_m=0.2,
+        topsoil_scope="worked_cells",
+    )
+    assert res["on_grade_rule"] == {"tolerance_m": 0.001, "rule": "|d| <= tolerance_m"}
+    assert res["cut"]["area_m2"] == 0.0 and res["fill"]["area_m2"] == 0.0
+    assert res["on_grade_area_m2"] == 400.0
+    assert res["topsoil"]["area_m2"] == 0.0  # no worked cells to strip
+    wt = res["within_tolerance"]
+    assert wt["area_m2"] == 400.0
+    assert wt["residual_cut_volume_m3"] == pytest.approx(exact["cut"]["volume_m3"])
+    assert wt["residual_fill_volume_m3"] == pytest.approx(exact["fill"]["volume_m3"])
+    # the geometric net is independent of the tolerance
+    assert res["net_geometric_volume_m3"] == pytest.approx(exact["net_geometric_volume_m3"])
+    assert res["source_digest"] != exact["source_digest"]
+
+
+def test_on_grade_tolerance_is_inclusive_and_validated():
+    base = [[10.0] * 8 for _ in range(6)]
+    s = grid(with_block(base, 1, 4, 2, 6, 10.5))  # 0.5 m mound, 24 m³
+    at = compute_earthworks(s, whole(6, 8), plane(10.0), on_grade_tolerance_m=0.5)
+    assert at["cut"]["volume_m3"] == 0.0
+    assert at["within_tolerance"]["residual_cut_volume_m3"] == 24.0
+    assert at["net_geometric_volume_m3"] == 24.0
+    below = compute_earthworks(s, whole(6, 8), plane(10.0), on_grade_tolerance_m=0.25)
+    assert below["cut"]["volume_m3"] == 24.0 and below["cut"]["area_m2"] == 48.0
+    with pytest.raises(EarthworksInputError, match="on_grade_tolerance_m"):
+        compute_earthworks(s, whole(6, 8), plane(10.0), on_grade_tolerance_m=-0.01)
+
+
 def test_stepped_mound_max_and_mean_depth():
     base = [[10.0] * 4 for _ in range(4)]
     rows = with_block(base, 0, 1, 0, 1, 11.0)
