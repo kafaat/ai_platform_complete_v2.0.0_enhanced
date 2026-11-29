@@ -1191,4 +1191,19 @@ def compute_earthworks_from_rtk(
         "min_points_per_cell": grid["min_points_per_cell"],
         "grid_accuracy_verified": False,
     }
+    # QuantityItem in the existing lifecycle feasibility contract forbids extra
+    # fields. Project only complete, costable design quantities; keep coverage
+    # and descriptive evidence in the original result rather than silently
+    # asking the caller to strip them or treating an incomplete grid as zero.
+    if result["status"] == "complete":
+        result["costing_quantity_items"] = [
+            {
+                "item_code": item["item_code"],
+                "unit": item["unit"],
+                "quantity": item["quantity"],
+                "source_digest": item["source_digest"],
+                "source_ref": "RTK IDW design estimate; accuracy and approval not verified",
+            }
+            for item in result["quantities"]
+        ]
     return result
