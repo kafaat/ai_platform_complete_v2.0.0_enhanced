@@ -597,8 +597,9 @@ def build_reclamation_assessment(req: ReclamationAssessmentRequest) -> Reclamati
         # assessment must not also allow one. Added AFTER the gate above, so blocking the
         # rate does not switch off leaching or reclamation execution as a side effect.
         blocked.append("gypsum_rate")
-    if standards_profile is not None:
-        blocked.extend(["gypsum_rate", "leaching_requirement", "reclamation_execution"])
+    # The reference comparison is evidence only: it neither grants nor revokes an action. Its
+    # observations come only from `sample`, which already blocks these actions just below, so
+    # without a sample it has nothing to compare and must leave the legacy action set unchanged.
     if sample is not None:
         # A caller-provided sample reference is not an independently verified
         # local adoption or work approval; this new path is diagnostic only.

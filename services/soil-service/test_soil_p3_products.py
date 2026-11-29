@@ -743,3 +743,30 @@ def test_reclamation_profile_does_not_reuse_stale_or_future_hb60_sample(offset_d
     report = result.provenance["standards_profile"]["report"]
     assert report["verdict"] == "incomplete"
     assert all(row["status"] not in {"pass", "fail"} for row in report["results"])
+
+
+def test_reclamation_reference_profile_without_a_sample_neither_grants_nor_revokes():
+    """The reference comparison is evidence only: with no sample it changes no action.
+
+    Without a lab sample it has no observation to compare, so every clause is not evaluated; a
+    caller opting into that non-binding view must get exactly the legacy action set, while a
+    sample (with or without the profile) keeps its own diagnostic-only block.
+    """
+    base = dict(gypsum_scenario=None, sodicity_probability=0.2, esp_pct=None)
+    legacy = build_reclamation_assessment(_gypsum_scenario_request(**base))
+    compared = build_reclamation_assessment(
+        _gypsum_scenario_request(**base, standards_profile_id="YE-default")
+    )
+    assert {"gypsum_rate", "leaching_requirement", "reclamation_execution"} <= set(
+        legacy.allowed_actions
+    )
+    assert compared.allowed_actions == legacy.allowed_actions
+    assert compared.blocked_actions == legacy.blocked_actions
+    profile = compared.provenance["standards_profile"]
+    assert profile["execution_authorized"] is False
+    assert profile["report"]["verdict"] == "incomplete"
+    assert profile["report"]["legally_binding"] is False
+    assert {row["status"] for row in profile["report"]["results"]} <= {
+        "not_evaluated",
+        "not_applicable",
+    }

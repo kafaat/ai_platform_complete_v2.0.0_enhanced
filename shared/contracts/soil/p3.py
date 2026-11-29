@@ -228,6 +228,7 @@ class ReclamationAssessmentRequest(BaseModel):
     gypsum_scenario: GypsumScenarioInput | None = None
     land_capability_scenario: LandCapabilityScenarioInput | None = None
     # Only a server-known reference profile; callers cannot supply adoption or thresholds.
+    # The comparison is evidence only: it never grants or revokes an allowed action.
     standards_profile_id: Literal["YE-default"] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
