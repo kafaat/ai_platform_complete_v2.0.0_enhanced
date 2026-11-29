@@ -270,6 +270,24 @@ python scripts_v9/migrate.py up --dry-run
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts_v9/run_migrations.sql
 ```
 
+**Checksum drift.** `migrate.py` records a SHA-256 prefix of each applied file in
+`schema_migrations`. Several migrations have been edited in place after they were added, so a
+database applied from an older tree can show drift:
+
+- `up --dry-run` lists every drifted migration on a line starting
+  `✗ انجراف checksum لترحيل مُطبَّق مسبقاً:` (file, recorded and current checksum), still lists
+  the pending migrations, applies nothing, and exits `1` so automation cannot read it as clean.
+  `status` marks the same rows `⚠ انجراف checksum!`.
+- `up` (without `--dry-run`) refuses on any drift and applies nothing (fail-closed).
+- There is deliberately no reconcile or "accept new checksum" command. Whether a drifted
+  migration is accepted (re-baselining its ledger row) or the database is corrected is an
+  owner decision: first diff the recorded file revision against the current one and confirm the
+  edit is safe for a database that already ran the old text. Do not hand-edit
+  `schema_migrations` to make `up` pass.
+- `migrate.py` is not on the production deploy path (that is `migrations/apply_in_compose.sh`,
+  used by `deploy/railway/Dockerfile.migrate`); this drift check guards the compatibility entry
+  point only.
+
 Operational shell scripts may be executed directly when executable bits are preserved, but CI and runbooks should prefer `bash path/to/script.sh` for ZIP/platform compatibility.
 
 

@@ -10,6 +10,7 @@ Covers:
 from __future__ import annotations
 
 import ast
+import hashlib
 import importlib.util
 import re
 from pathlib import Path
@@ -167,3 +168,63 @@ def test_migrate_cmd_up_refuses_checksum_drift(monkeypatch: pytest.MonkeyPatch) 
     with pytest.raises(SystemExit) as exc:
         migrate.cmd_up("postgresql://unused", dry_run=True)
     assert exc.value.code == 1
+
+
+def _load_migrate_with_no_db(monkeypatch: pytest.MonkeyPatch, applied_for):
+    """Load scripts_v9/migrate.py with a fake ledger and a psql that must never run.
+
+    ``_applied`` is the only read; every other ``_psql`` call would be a write
+    (apply a migration or insert a ledger row), so recording them proves the
+    dry-run and refusal paths touch nothing.
+    """
+    path = ROOT / "scripts_v9" / "migrate.py"
+    spec = importlib.util.spec_from_file_location("sahool_migrate_runner", path)
+    assert spec is not None and spec.loader is not None
+    migrate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migrate)
+    writes: list[tuple] = []
+    applied = applied_for(migrate.MIGRATION_ORDER)
+    monkeypatch.setattr(migrate, "_applied", lambda _url: dict(applied))
+    monkeypatch.setattr(migrate, "_psql", lambda *a, **kw: writes.append((a, kw)) or "")
+    return migrate, writes
+
+
+def _real_checksum(migration: str) -> str:
+    path = ROOT / "migrations" / migration
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+
+
+def test_migrate_real_up_refuses_drift_without_writing(monkeypatch: pytest.MonkeyPatch) -> None:
+    migrate, writes = _load_migrate_with_no_db(monkeypatch, lambda o: {o[0]: "0000000000000000"})
+    with pytest.raises(SystemExit) as exc:
+        migrate.cmd_up("postgresql://unused", dry_run=False)
+    assert exc.value.code == 1
+    assert writes == [], f"real `up` on drift must stay fail-closed and write nothing: {writes}"
+
+
+def test_migrate_up_passes_when_applied_checksums_match(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    migrate, writes = _load_migrate_with_no_db(monkeypatch, lambda o: {o[0]: _real_checksum(o[0])})
+    first, second = migrate.MIGRATION_ORDER[:2]
+    migrate.cmd_up("postgresql://unused", dry_run=True)  # no SystemExit: nothing drifted
+    out = capsys.readouterr().out
+    assert "انجراف" not in out, f"matching checksums were reported as drift:\n{out}"
+    assert f"[dry-run] سيُطبَّق: {second}" in out
+    assert writes == [], f"dry-run wrote to the database: {writes}"
+
+
+def test_migrate_up_dry_run_reports_drift_and_still_lists_pending(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    migrate, writes = _load_migrate_with_no_db(monkeypatch, lambda o: {o[0]: "0000000000000000"})
+    first, second = migrate.MIGRATION_ORDER[:2]
+    with pytest.raises(SystemExit) as exc:
+        migrate.cmd_up("postgresql://unused", dry_run=True)
+    out = capsys.readouterr().out
+    assert exc.value.code == 1, "dry-run with drift must exit non-zero so automation sees it"
+    assert first in out and "0000000000000000" in out and _real_checksum(first) in out, out
+    assert f"[dry-run] سيُطبَّق: {second}" in out, (
+        f"dry-run hid the pending list behind the drift refusal:\n{out}"
+    )
+    assert writes == [], f"dry-run wrote to the database: {writes}"
