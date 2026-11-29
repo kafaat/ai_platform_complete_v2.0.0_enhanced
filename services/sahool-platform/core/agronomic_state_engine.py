@@ -325,10 +325,13 @@ def compose_field_state(
                 truths["crop_vigor_notes"] = fr.notes
             truths["cloud_cover_pct"] = round(float(cloud or 0.0), 1)
             for s in spectral + sar:
+                actual_w = (
+                    fr.weights.get(s.source, 1.0 / n) if getattr(fr, "weights", None) else 1.0 / n
+                )
                 prov.append(
                     {
                         "source": s.source,
-                        "weight": round(1.0 / n, 3),
+                        "weight": round(actual_w, 4),
                         "contributes_to": "crop_vigor",
                     }
                 )
@@ -442,13 +445,18 @@ def compose_field_state(
     # ── ٥. الثقة الكلّيّة (يعيد استخدام fuse_confidence) ──
     # fuse_confidence يأخذ أسماء المصادر (ndvi/ec/lab...) ويطبّق سقف أدنى مصدر.
     # الثقة تنخفض بنقص المُدخلات + قِدَم البيانات (المراجعة: confidence رياضي).
-    source_names = [s.source for s in signals if s.value is not None]
-    # ترجمة أسماء SAHOOL لمفردات knowledge_levels (soil_ec→ec)
+    # الإشارات الوصفيّة (مثل cloud_cover) تحسّن الترجيح ولا تُعدّ مصدراً مجهولاً (GUESS).
+    _METADATA_SIGNALS = frozenset({"cloud_cover"})
+    source_names = [
+        s.source for s in signals if s.value is not None and s.source not in _METADATA_SIGNALS
+    ]
+    # ترجمة أسماء SAHOOL لمفردات knowledge_levels (soil_ec→ec، rvi→ndvi الاستشعار)
     _map = {
         "soil_ec": "ec",
         "ndre": "ndvi",
         "ndsi": "si",
         "ndwi": "ndvi",
+        "rvi": "ndvi",
         "weather": "weather_station",
     }
     mapped = [_map.get(s, s) for s in source_names]
@@ -473,6 +481,9 @@ def compose_field_state(
         s.source for s in signals if (_signal_age_days(s.observed_at or s.forecast_at) or 0) > 14
     ]
     if stale:
+        _downgrade = {"high": "medium", "medium": "low", "low": "low", "none": "none"}
+        state.confidence = _downgrade.get(state.confidence, state.confidence)
+        state.confidence_reason += " | خُفِّضت الثقة لقدم بيانات (>14 يوماً)"
         state.contradictions.append(
             {
                 "type": "stale_observation",

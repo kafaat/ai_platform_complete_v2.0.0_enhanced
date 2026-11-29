@@ -280,13 +280,14 @@ def msavi(red, nir, _np):
 
     MSAVI = (2·NIR + 1 - sqrt((2·NIR+1)² - 8·(NIR-RED))) / 2
 
-    الجذر يُقصَّ عند صفر (الجذع تحت الجذر قد يصبح سالباً لقيم شاذّة) لتفادي NaN
-    غير مقصود.
+    المميّز السالب (< 0) خارج مجال الجذر الحقيقيّ ويُعيد NaN (لا يُقصّ إلى 0 كي لا
+    يُنتج قيمة نباتيّة زائفة 1.0 تدخل المتوسطات، مطابقاً لمسار CDSE).
     """
     term = 2.0 * nir + 1.0
     radicand = term * term - 8.0 * (nir - red)
-    radicand = _np.where(radicand < 0, 0.0, radicand)
-    return (term - _np.sqrt(radicand)) / 2.0
+    valid = radicand >= 0
+    safe_rad = _np.where(valid, radicand, 0.0)
+    return _np.where(valid, (term - _np.sqrt(safe_rad)) / 2.0, _np.nan)
 
 
 def moisture(nir, swir1, _np):

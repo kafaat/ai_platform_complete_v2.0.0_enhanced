@@ -26,7 +26,7 @@ def evaluate_readiness(env: dict) -> dict:
     {key, status: ok|warn|block, detail_ar}. block يُحسب حاجباً في الإنتاج فقط؛
     في التطوير يُسجَّل كتحذير (السلوك مُعلَن، لا مفاجآت).
     """
-    is_prod = (env.get("SAHOOL_ENV", "development") or "").strip().lower() == "production"
+    is_prod = (env.get("SAHOOL_ENV", "development") or "").strip().lower() in {"production", "prod"}
     checks: list[dict] = []
 
     def add(key: str, ok: bool, *, block_in_prod: bool, detail_ar: str) -> None:
@@ -54,16 +54,21 @@ def evaluate_readiness(env: dict) -> dict:
         ),
     )
 
-    # ── RS256: مفتاح عامّ مضبوط (توصية أمنيّة فوق HS256 المشترك) — تحذير لا حجب ──
+    # ── RS256: إلزاميّ في الإنتاج كحارس الإقلاع (إلا بتجاوز ترحيل صريح SAHOOL_ALLOW_HS256_IN_PROD) ──
     has_rs256 = bool((env.get("JWT_PUBLIC_KEY", "") or "").strip())
+    allow_hs256_override = _truthy(env.get("SAHOOL_ALLOW_HS256_IN_PROD"))
     add(
         "rs256_public_key",
         has_rs256,
-        block_in_prod=False,  # توصية: لا نحجب دون بنية مفاتيح، لكن نوصي بشدّة
+        block_in_prod=not allow_hs256_override,
         detail_ar=(
             "RS256 مُفعَّل (مفتاح عامّ مضبوط) — توقيع غير متماثل أقوى"
             if has_rs256
-            else "يُوصى باعتماد RS256 (ضبط JWT_PUBLIC_KEY) بدل السرّ المشترك HS256 في الإنتاج"
+            else (
+                "HS256 مُرخَّص مؤقّتاً عبر SAHOOL_ALLOW_HS256_IN_PROD — يُوصى بضبط JWT_PUBLIC_KEY"
+                if allow_hs256_override
+                else "RS256 إلزاميّ في الإنتاج (ضبط JWT_PUBLIC_KEY) ما لم يُفعَّل SAHOOL_ALLOW_HS256_IN_PROD للترحيل"
+            )
         ),
     )
 

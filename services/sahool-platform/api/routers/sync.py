@@ -263,20 +263,22 @@ async def sync(
                 try:
                     async with conn.transaction():  # savepoint
                         claimed = await claim_pending(conn, op_id=op.op_id)
-                except Exception as exc:  # noqa: BLE001 — تعذّر المطالبة ⇒ نُكمل كالسابق
+                except Exception as exc:  # noqa: BLE001 — fail-closed: تعذّر المطالبة ⇒ لا تنفيذ أعمى
                     logging.warning("sync: claim failed for %s: %s", op.op_id, exc)
-                    claimed = True
+                    claimed = False
                 if not claimed:
                     _OFFLINE_QUEUE.mark_status(tenant_id, op.op_id, SyncStatus.QUEUED)
                     op_status[op.op_id] = "queued"
                     pending_retry += 1
                     continue
                 try:
-                    # التوزيع (dispatch): field.update يُطبَّق فعليّاً بسلطة الخادم؛ كلّ
-                    # نوع آخر يبقى سجلّ فقط (ledger-only، idempotent ON CONFLICT DO NOTHING).
+                    # التوزيع (dispatch): field.update يُطبَّق فعليّاً ويُدوَّن إيصاله في
+                    # savepoint واحد (وحدة ذرّيّة: فشل الإيصال يتراجع عن تعديل الحقل).
                     if dispatch_decision(op.kind) == "apply":
-                        async with conn.transaction():  # savepoint لكلّ عمليّة
+                        async with conn.transaction():  # savepoint واحد للتطبيق + الإيصال
                             outcome = await apply_field_update(conn, op=op, tenant_id=tenant_id)
+                            if outcome != "conflict":
+                                await persist_synced_operation(conn, op=op, tenant_id=tenant_id)
                         if outcome == "conflict":
                             # سلطة الخادم: الإصدار القديم لا يطابق ⇒ 409. لا كتابة فوقيّة
                             # صامتة. نُعلّمها CONFLICTED (لا تُعاد محاولتها عمياءً — العميل
@@ -285,9 +287,6 @@ async def sync(
                             op_status[op.op_id] = "conflict"
                             conflicted += 1
                             continue
-                        # طُبِّق فعليّاً ⇒ نُدوّنه أيضاً في السجلّ (تتبّع/تدقيق) ثمّ SYNCED.
-                        async with conn.transaction():
-                            await persist_synced_operation(conn, op=op, tenant_id=tenant_id)
                         op_status[op.op_id] = "applied"
                         applied += 1
                     else:

@@ -120,6 +120,75 @@ class HourlyEnergyAwareMPCSchedule:
         return asdict(self)
 
 
+def _can_defer_to_cheaper_window(
+    *,
+    current_hour: dict[str, Any],
+    future_hours: list[dict[str, Any]],
+    state_dr: float,
+    remaining: float,
+    taw: float,
+    raw: float,
+    event_cap_mm: float,
+    full_hour_depth_mm: float,
+    min_depth_mm: float,
+    daily_limit_mm: float,
+    daily_depth_left: dict[date, Decimal],
+    seasonal_depth_left_mm: float,
+    last_action_time: datetime | None,
+    last_runtime_minutes: float,
+    minimum_off_microseconds: int | Decimal,
+    area_ha: float,
+    max_flow_lps: float,
+) -> bool:
+    """Return True iff deferring past `current_hour` to strictly cheaper (or equal-cost
+    higher-renewable) later feasible window(s) satisfies `remaining` within per-day,
+    per-event, min-runtime, and pump off-time limits without introducing crop stress.
+    """
+    if state_dr > raw:
+        return False
+    slot_cap = event_cap_mm if event_cap_mm < full_hour_depth_mm else full_hour_depth_mm
+    sim_dr = state_dr
+    later_cap = 0.0
+    sim_daily: dict[date, float] = {d: float(v) for d, v in daily_depth_left.items()}
+    sim_seasonal = seasonal_depth_left_mm
+    sim_last_time = last_action_time
+    sim_last_rt = last_runtime_minutes
+    for nxt in future_hours:
+        sim_dr = min(taw, max(0.0, sim_dr + nxt["etc_mm"] - nxt["rain_mm"]))
+        is_cheaper = nxt["feasible"] and (nxt["cost"], -nxt["renewable"]) < (
+            current_hour["cost"],
+            -current_hour["renewable"],
+        )
+        can_start = True
+        if is_cheaper and sim_last_time is not None:
+            elapsed_next = nxt["hour"] - sim_last_time
+            off_next = elapsed_next - timedelta(minutes=sim_last_rt)
+            if off_next // timedelta(microseconds=1) < minimum_off_microseconds:
+                can_start = False
+        if is_cheaper and can_start and later_cap < remaining - 1e-9:
+            nxt_day = nxt["hour"].date()
+            day_rem = sim_daily.get(nxt_day, daily_limit_mm)
+            need = max(0.0, remaining - later_cap)
+            req = min(slot_cap, sim_dr, need)
+            slot_apply = min(req, day_rem, sim_seasonal)
+            if slot_apply < min_depth_mm and (need > min_depth_mm or slot_apply < req):
+                slot_apply = 0.0
+            if slot_apply > 1e-9:
+                sim_after = max(0.0, sim_dr - slot_apply)
+                if sim_after > raw:
+                    return False
+                sim_dr = sim_after
+                later_cap += slot_apply
+                sim_daily[nxt_day] = max(0.0, day_rem - slot_apply)
+                sim_seasonal = max(0.0, sim_seasonal - slot_apply)
+                sim_last_time = nxt["hour"]
+                sim_last_rt = slot_apply * area_ha * 10.0 / (max_flow_lps * 0.06)
+                continue
+        if sim_dr > raw:
+            return False
+    return later_cap >= remaining - 1e-9
+
+
 def _blocked(
     *,
     tenant_id: str,
@@ -214,6 +283,12 @@ def solve_hourly_energy_aware_mpc(
         reasons.append("COMPLETE_CANONICAL_SOURCE_DIGESTS_REQUIRED")
     if canonical_water_state.get("operational_eligible") is not True:
         reasons.append("CANONICAL_WATER_STATE_NOT_OPERATIONAL")
+    if str(canonical_water_state.get("quality_status") or "").strip().lower() == "degraded":
+        limitations.append("CANONICAL_WATER_STATE_DEGRADED")
+        for _wlim in canonical_water_state.get("limitations") or []:
+            _wlim_s = str(_wlim).strip()
+            if _wlim_s and _wlim_s not in limitations:
+                limitations.append(_wlim_s)
     if irrigation_capability.get("status") not in {"verified", "available"}:
         reasons.append("IRRIGATION_CAPABILITY_GRAPH_BLOCKED")
     if (
@@ -398,11 +473,33 @@ def solve_hourly_energy_aware_mpc(
             seasonal_volume_left = min(
                 seasonal_volume_left, _budget_precision(aquifer_volume, ROUND_DOWN)
             )
-        for h in hours:
+        depth_from_full_hour_const = max_flow_lps * 3.6 / (area * 10.0)
+        min_depth_const = max_flow_lps * minimum_runtime_minutes * 0.06 / (area * 10.0)
+        for idx, h in enumerate(hours):
             state_dr = min(taw, max(0.0, state_dr + h["etc_mm"] - h["rain_mm"]))
             if remaining <= 1e-9:
                 continue
             if not h["feasible"]:
+                continue
+            if _can_defer_to_cheaper_window(
+                current_hour=h,
+                future_hours=hours[idx + 1 :],
+                state_dr=state_dr,
+                remaining=remaining,
+                taw=taw,
+                raw=raw,
+                event_cap_mm=max_event_depth,
+                full_hour_depth_mm=depth_from_full_hour_const,
+                min_depth_mm=min_depth_const,
+                daily_limit_mm=float(daily_limit),
+                daily_depth_left=daily_depth_left,
+                seasonal_depth_left_mm=float(seasonal_volume_left / volume_per_mm),
+                last_action_time=last_action_time,
+                last_runtime_minutes=actions[-1].runtime_minutes if actions else 0.0,
+                minimum_off_microseconds=minimum_off_microseconds,
+                area_ha=area,
+                max_flow_lps=max_flow_lps,
+            ):
                 continue
             if last_action_time is not None:
                 elapsed = h["hour"] - last_action_time

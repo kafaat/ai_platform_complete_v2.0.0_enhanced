@@ -116,12 +116,12 @@ def _refuse_hs256_in_production(
 #   • التطوير: إن غاب/ضعف نولّد سرّاً عشوائيّاً لهذه العمليّة فقط — لا يُزوَّر عبر
 #     سرّ منشور، والتوكنات تُمنَح وتُتحقَّق داخل العمليّة نفسها (يكفي للاختبار/dev).
 def _is_production() -> bool:
-    """True إن كانت SAHOOL_ENV=production — إشارة الإنتاج الموحّدة (قابلة للاختبار وحدةً).
+    """True إن كانت SAHOOL_ENV∈{production, prod} — متّسقة مع services/auth/mfa_crypto.py.
 
     تقرأ os.getenv عند الاستدعاء (لا تُجمَّد عند الاستيراد) كي تتمكّن البوّابات التي
     تُقيَّم وقت الإقلاع (مثل بنّاء denylist) من رؤية البيئة الفعليّة.
     """
-    return os.getenv("SAHOOL_ENV", "development").strip().lower() == "production"
+    return os.getenv("SAHOOL_ENV", "development").strip().lower() in {"production", "prod"}
 
 
 _IS_PRODUCTION = _is_production()
