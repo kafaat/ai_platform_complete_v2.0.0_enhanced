@@ -40,6 +40,17 @@ def _budget_precision(value: Decimal, rounding: str) -> Decimal:
     return units.scaleb(-SCHEDULE_DECIMALS)
 
 
+def _allocation_volume(value: Any) -> Decimal | None:
+    """A finite, non-negative m³ volume from a ``Decimal``, an exact decimal string or a number."""
+    if isinstance(value, bool):
+        return None
+    try:
+        volume = value if isinstance(value, Decimal) else Decimal(str(value))
+    except (ArithmeticError, ValueError):
+        return None
+    return volume if volume.is_finite() and volume >= 0 else None
+
+
 def _hour(value: Any) -> datetime | None:
     if not isinstance(value, str) or not value:
         return None
@@ -171,12 +182,19 @@ def solve_hourly_energy_aware_mpc(
     minimum_off_hours: float = 1,
     target_depletion_fraction_of_raw: float = 0.5,
     yield_floor_preserved: bool | None = None,
+    water_allocation: dict[str, Any] | None = None,
 ) -> HourlyEnergyAwareMPCSchedule:
     """Build a governed hourly schedule using strict lexicographic priorities.
 
     Priority order: avoid critical stress, obey hard engineering/energy limits,
     preserve an externally governed yield floor when supplied, minimize water and
     energy cost, then minimize starts and maximize renewable use.
+
+    ``water_allocation`` is the approved shared-aquifer budget for the horizon
+    (``{"remaining_m3": ..., "digest": <64 hex>}``). It joins the seasonal balance as a
+    hard volume ceiling — the schedule's volume never exceeds the smaller of the two — and
+    its digest enters ``source_digests``. Zero remaining blocks, as an exhausted seasonal
+    balance does. This is a read: nothing is reserved or consumed here.
     """
     reasons: list[str] = []
     limitations: list[str] = []
@@ -242,6 +260,16 @@ def solve_hourly_energy_aware_mpc(
             reasons.append("INVALID_REMAINING_SEASONAL_VOLUME")
         elif seasonal_volume == 0:
             reasons.append("SEASONAL_WATER_ALLOCATION_EXHAUSTED")
+
+    aquifer_volume: Decimal | None = None
+    if water_allocation is not None:
+        allocation_digest = str(water_allocation.get("digest") or "")
+        aquifer_volume = _allocation_volume(water_allocation.get("remaining_m3"))
+        source_digests["aquifer_allocation_digest"] = allocation_digest
+        if aquifer_volume is None or len(allocation_digest) != 64:
+            reasons.append("INVALID_AQUIFER_ALLOCATION")
+        elif aquifer_volume == 0:
+            reasons.append("AQUIFER_ALLOCATION_EXHAUSTED")
 
     if not hourly_forecast:
         reasons.append("HOURLY_FORECAST_REQUIRED")
@@ -365,6 +393,11 @@ def solve_hourly_energy_aware_mpc(
             if seasonal_volume is not None
             else Decimal("Infinity")
         )
+        if aquifer_volume is not None:
+            # The approved aquifer share is one more ceiling on the same running balance.
+            seasonal_volume_left = min(
+                seasonal_volume_left, _budget_precision(aquifer_volume, ROUND_DOWN)
+            )
         for h in hours:
             state_dr = min(taw, max(0.0, state_dr + h["etc_mm"] - h["rain_mm"]))
             if remaining <= 1e-9:

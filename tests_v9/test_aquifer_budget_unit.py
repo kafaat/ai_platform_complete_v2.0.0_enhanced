@@ -1,0 +1,119 @@
+"""Pure contracts of the shared-aquifer budget seam (no database).
+
+The live behaviour is certified by ``test_aquifer_budget_live_pg.py``; these cases pin the
+kernel and module contracts that the live suite relies on, so a unit run sees them break.
+"""
+
+from __future__ import annotations
+
+import sys
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "sahool-platform"))
+
+from api import irrigation_capacity_reservation as kernel  # noqa: E402
+from api import irrigation_source_binding as budget  # noqa: E402
+
+START = datetime(2026, 12, 1, tzinfo=UTC)
+HOUR = timedelta(hours=1)
+
+
+def _period(available: str = "2500", shared: str | None = "synthetic:aquifer"):
+    return kernel.PeriodVolumeBudget(
+        START, START + 24 * HOUR, Decimal(available), "aquifer-budget:test", shared
+    )
+
+
+def test_shared_budget_charges_the_shared_set_and_keeps_peak_on_the_node() -> None:
+    other_well = [kernel.ReservationWindow(START, START + HOUR, Decimal("1500"))]
+    admission = kernel.evaluate_admission(
+        policy=kernel.ResourcePolicy.SHARED_CAPACITY,
+        existing=[],
+        requested_start=START + 2 * HOUR,
+        requested_end=START + 3 * HOUR,
+        requested_flow_m3h=Decimal("1500"),
+        derated_capacity_m3h=Decimal("2000"),
+        period_volume_budget=_period(),
+        period_existing=other_well,
+    )
+    assert admission.blocking_code == "PERIOD_VOLUME_EXCEEDED"
+    assert admission.peak_existing_flow_m3h == 0
+    # Without a separate shared set the node's own windows are charged, as before.
+    alone = kernel.evaluate_admission(
+        policy=kernel.ResourcePolicy.SHARED_CAPACITY,
+        existing=[],
+        requested_start=START + 2 * HOUR,
+        requested_end=START + 3 * HOUR,
+        requested_flow_m3h=Decimal("1500"),
+        derated_capacity_m3h=Decimal("2000"),
+        period_volume_budget=_period(),
+    )
+    assert alone.eligible
+
+
+@pytest.mark.parametrize("shared", ["", "   ", 7])
+def test_shared_resource_identity_must_be_named(shared) -> None:
+    with pytest.raises(ValueError, match="^PERIOD_VOLUME_SHARED_RESOURCE_INVALID$"):
+        _period(shared=shared)
+
+
+def test_resolver_refuses_naive_or_empty_windows_before_any_database_call() -> None:
+    naive = START.replace(tzinfo=None)
+    with pytest.raises(ValueError, match="^AQUIFER_TIMESTAMP_UNZONED$"):
+        budget.aquifer_period_budget_resolver(
+            tenant_id=str(uuid4()),
+            field_id="f",
+            start=naive,
+            end=naive + HOUR,
+            expected_budget_digest="planned",
+        )
+    with pytest.raises(ValueError, match="^AQUIFER_WINDOW_INVALID$"):
+        budget.aquifer_period_budget_resolver(
+            tenant_id=str(uuid4()),
+            field_id="f",
+            start=START,
+            end=START,
+            expected_budget_digest="planned",
+        )
+
+
+def test_resolver_requires_the_planned_budget_digest() -> None:
+    """Re-verification at reservation time is not optional: no plan digest, no resolver."""
+    window = {"tenant_id": str(uuid4()), "field_id": "f", "start": START, "end": START + HOUR}
+    with pytest.raises(TypeError, match="expected_budget_digest"):
+        budget.aquifer_period_budget_resolver(**window)
+    for missing in (None, "", "   "):
+        with pytest.raises(ValueError, match="^AQUIFER_BUDGET_DIGEST_REQUIRED$"):
+            budget.aquifer_period_budget_resolver(**window, expected_budget_digest=missing)
+
+
+def test_aquifer_lock_key_is_tenant_scoped_and_distinct_from_node_keys() -> None:
+    tenant = str(uuid4())
+    key = budget.aquifer_lock_key(tenant, "synthetic:aquifer")
+    assert key == budget.aquifer_lock_key(tenant, "synthetic:aquifer")
+    assert key != budget.aquifer_lock_key(str(uuid4()), "synthetic:aquifer")
+    assert key != budget.aquifer_lock_key(tenant, "synthetic:other")
+    assert -(2**63) <= key < 2**63
+
+
+def test_unsettled_volume_is_clipped_and_rounded_up() -> None:
+    volume = budget._clipped_volume(
+        START - HOUR, START + HOUR, Decimal("1"), START, START + timedelta(seconds=1)
+    )
+    assert budget._round_up(volume) == Decimal("0.000278")
+
+
+@pytest.mark.parametrize(
+    "ref", ["Synthetic:aquifer", " synthetic:aquifer", "synthetic:aquifer ", "aq uifer", ""]
+)
+def test_aquifer_lock_key_refuses_a_non_canonical_reference(ref) -> None:
+    """A case or whitespace variant must not take a different lock for the same aquifer."""
+    with pytest.raises(ValueError, match="^AQUIFER_SHARED_RESOURCE_NOT_CANONICAL$"):
+        budget.aquifer_lock_key(str(uuid4()), ref)

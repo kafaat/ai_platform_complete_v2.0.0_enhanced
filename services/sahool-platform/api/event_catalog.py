@@ -283,6 +283,30 @@ _CATALOG: dict[str, DomainEvent] = {
         ),
         payload_keys=("execution_request_ref", "reason", "correlation_id", "causation_id"),
     ),
+    # IRR-DISPATCH-PARTIAL-TERMINAL-RECOVERY-01 (المُصدِر: irrigation_execution_request_port.py).
+    "IRRIGATION_RESERVATION_PARTIALLY_TERMINAL_RECOVERED": DomainEvent(
+        name="IRRIGATION_RESERVATION_PARTIALLY_TERMINAL_RECOVERED",
+        category="irrigation",
+        description_ar=(
+            "استُردّت مجموعة حجز طرفيّة جزئيّاً: حُرِّر ما يُثبَت إلغاؤه فقط، وبقي ما قد يكون "
+            "نُفِّذ محجوزاً بانتظار المطابقة "
+            "(الوسيط: irrigation.reservation.partially_terminal_recovered)."
+        ),
+        payload_keys=(
+            "evaluation_id",
+            "execution_request_ref",
+            "reason",
+            "reservation_scope_sha256",
+            "outcome",
+            "terminal_reservation_ids",
+            "released_reservation_ids",
+            "held_for_reconciliation_ids",
+            "reconciliation_required",
+            "dispatch_failed_emitted",
+            "correlation_id",
+            "causation_id",
+        ),
+    ),
     # ── توزيع القرار (dispatch): تدقيق نقاط كتابة decision_dispatch (H3) ──────────
     "DISPATCH_DECISION_RECORDED": DomainEvent(
         name="DISPATCH_DECISION_RECORDED",

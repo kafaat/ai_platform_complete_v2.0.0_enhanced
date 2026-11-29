@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 623
   },
-  "inventory_sha256": "bb5f2d680e8d8552ca6f24d777135f61abec99a6d527c3b99bfdfab1a2a7d9e4",
+  "inventory_sha256": "27d8e312438285031dd8dc98a6d33ad59261debaed86a4a80013531d53bb9c6c",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "42738a9508b0780ca6cf3a09039d78ee6a970b084f770e4fcaa185dd714f8365"
+    "policy_sha256": "9c7a4e1c5aab4bc39d1d66033cc6960150bcac09142f8d283c98b3e36602bff0"
   },
   "routes": [
     {
@@ -802,7 +802,7 @@
     {
       "classification": "domain",
       "function": "economics_break_even_endpoint",
-      "line": 50,
+      "line": 139,
       "method": "GET",
       "path": "/api/v1/economics/break-even",
       "source": "api/routers/economics.py"
@@ -810,7 +810,7 @@
     {
       "classification": "domain",
       "function": "economics_categories_endpoint",
-      "line": 25,
+      "line": 108,
       "method": "GET",
       "path": "/api/v1/economics/cost-categories",
       "source": "api/routers/economics.py"
@@ -1634,7 +1634,7 @@
     {
       "classification": "domain",
       "function": "irrigation_mpc_capabilities",
-      "line": 168,
+      "line": 178,
       "method": "GET",
       "path": "/api/v1/irrigation/mpc/capabilities",
       "source": "api/routers/irrigation_mpc.py"
@@ -3298,7 +3298,7 @@
     {
       "classification": "domain",
       "function": "economics_feasibility_endpoint",
-      "line": 31,
+      "line": 114,
       "method": "POST",
       "path": "/api/v1/economics/feasibility",
       "source": "api/routers/economics.py"
@@ -3610,7 +3610,7 @@
     {
       "classification": "domain",
       "function": "irrigation_mpc_hourly_recommendation",
-      "line": 608,
+      "line": 718,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation",
       "source": "api/routers/irrigation_mpc.py"
@@ -3618,7 +3618,7 @@
     {
       "classification": "domain",
       "function": "irrigation_mpc_recommendation",
-      "line": 384,
+      "line": 457,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/irrigation/mpc/recommendation",
       "source": "api/routers/irrigation_mpc.py"
@@ -3890,7 +3890,7 @@
     {
       "classification": "domain",
       "function": "reconcile_irrigation_execution",
-      "line": 649,
+      "line": 759,
       "method": "POST",
       "path": "/api/v1/irrigation/executions/reconcile",
       "source": "api/routers/irrigation_mpc.py"
@@ -3898,7 +3898,7 @@
     {
       "classification": "domain",
       "function": "irrigation_mpc_plan",
-      "line": 101,
+      "line": 111,
       "method": "POST",
       "path": "/api/v1/irrigation/mpc/plan",
       "source": "api/routers/irrigation_mpc.py"
@@ -3906,7 +3906,7 @@
     {
       "classification": "domain",
       "function": "irrigation_mpc_simulate",
-      "line": 351,
+      "line": 424,
       "method": "POST",
       "path": "/api/v1/irrigation/mpc/simulate",
       "source": "api/routers/irrigation_mpc.py"

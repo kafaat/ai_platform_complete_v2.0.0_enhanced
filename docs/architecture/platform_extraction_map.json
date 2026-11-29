@@ -2213,7 +2213,7 @@
       "function": "economics_break_even_endpoint",
       "method": "GET",
       "path": "/api/v1/economics/break-even",
-      "line": 50,
+      "line": 139,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/economics.py::GET /api/v1/economics/break-even::economics_break_even_endpoint"
@@ -2223,7 +2223,7 @@
       "function": "economics_categories_endpoint",
       "method": "GET",
       "path": "/api/v1/economics/cost-categories",
-      "line": 25,
+      "line": 108,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/economics.py::GET /api/v1/economics/cost-categories::economics_categories_endpoint"
@@ -2233,7 +2233,7 @@
       "function": "economics_feasibility_endpoint",
       "method": "POST",
       "path": "/api/v1/economics/feasibility",
-      "line": 31,
+      "line": 114,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/economics.py::POST /api/v1/economics/feasibility::economics_feasibility_endpoint"
@@ -4033,7 +4033,7 @@
       "function": "irrigation_mpc_capabilities",
       "method": "GET",
       "path": "/api/v1/irrigation/mpc/capabilities",
-      "line": 168,
+      "line": 178,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_mpc.py::GET /api/v1/irrigation/mpc/capabilities::irrigation_mpc_capabilities"
@@ -4043,7 +4043,7 @@
       "function": "irrigation_mpc_hourly_recommendation",
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation",
-      "line": 608,
+      "line": 718,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_mpc.py::POST /api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation::irrigation_mpc_hourly_recommendation"
@@ -4053,7 +4053,7 @@
       "function": "irrigation_mpc_recommendation",
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/irrigation/mpc/recommendation",
-      "line": 384,
+      "line": 457,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_mpc.py::POST /api/v1/fields/{field_id}/irrigation/mpc/recommendation::irrigation_mpc_recommendation"
@@ -4063,7 +4063,7 @@
       "function": "reconcile_irrigation_execution",
       "method": "POST",
       "path": "/api/v1/irrigation/executions/reconcile",
-      "line": 649,
+      "line": 759,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_mpc.py::POST /api/v1/irrigation/executions/reconcile::reconcile_irrigation_execution"
@@ -4073,7 +4073,7 @@
       "function": "irrigation_mpc_plan",
       "method": "POST",
       "path": "/api/v1/irrigation/mpc/plan",
-      "line": 101,
+      "line": 111,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_mpc.py::POST /api/v1/irrigation/mpc/plan::irrigation_mpc_plan"
@@ -4083,7 +4083,7 @@
       "function": "irrigation_mpc_simulate",
       "method": "POST",
       "path": "/api/v1/irrigation/mpc/simulate",
-      "line": 351,
+      "line": 424,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_mpc.py::POST /api/v1/irrigation/mpc/simulate::irrigation_mpc_simulate"

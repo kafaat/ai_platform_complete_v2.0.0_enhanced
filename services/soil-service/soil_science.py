@@ -14,20 +14,29 @@ soil-service كان يخزّن قراءات الحسّاسات فقط دون أ�
 
 from __future__ import annotations
 
+from shared.agronomy.crop_salinity import (
+    ContractRecord,
+    MeasurementMethod,
+    Quantity,
+    SourceRef,
+    SuitabilityPolicy,
+    records_from_zero_score_profiles,
+)
 from shared.agronomy.suitability import range_score as _range_score
 from shared.soil_texture import (
     usda_texture_class,  # noqa: F401 -- re-exported for callers of soil_science
 )
 
 # ── ملاءمة المحصول (قواعد شفّافة، سياق يمنيّ) ───────────────────────────────────
-# لكلّ محصول: نطاق pH الأمثل + الحدّ الأقصى المقبول للملوحة (EC dS/m، عتبة تدهور
-# الغلّة FAO) + أقوام مفضّلة. القيم إرشاديّة منشورة — تفسير لا تنبّؤ.
+# لكلّ محصول: نطاق pH الأمثل + ``ec_max`` = **حدّ الدرجة الصفريّة** للملوحة (EC dS/m:
+# الدرجة 1 حتى نصفه وتبلغ 0 عنده — ليس عتبة بداية تدهور الغلّة) + أقوام مفضّلة. القيم
+# إرشاديّة منشورة — تفسير لا تنبّؤ.
 CROP_PROFILES: dict[str, dict] = {
     "wheat": {
         "label_ar": "قمح",
         "ph_opt": (6.0, 7.5),
         "ph_ok": (5.5, 8.5),
-        "ec_max": 6.0,  # FAO: عتبة تدهور القمح ~6 dS/m
+        "ec_max": 6.0,  # يساوي عتبة FAO لبداية تدهور القمح (6.0) — تطابق معنى، انظر العقد
         "textures": {"loam", "clay loam", "silt loam", "silty clay loam"},
     },
     "sorghum": {
@@ -61,8 +70,35 @@ CROP_PROFILES: dict[str, dict] = {
 }
 
 
+# ── السياسة المعلنة (عقد shared/agronomy/crop_salinity.py) ─────────────────────
+# السلوك الحاليّ مسمّى صراحةً، لا تحويل: ``ec_max`` أعلاه **حدّ الدرجة الصفريّة**
+# (الدرجة تبلغ 0 عنده). عتبة Maas–Hoffman (بداية تراجع الغلّة) معنى آخر في بطاقات
+# المحاصيل ولا تُنسخ إلى هذه الصيغة.
+SUITABILITY_POLICY = SuitabilityPolicy.SUITABILITY_SCORE_LIMITING_FACTOR
+SALINITY_SOURCE = SourceRef(
+    source_id="soil-service:soil_science.CROP_PROFILES",
+    artifact="services/soil-service/soil_science.py",
+    reference="FAO guidance tables (paraphrased in source comments)",
+    reference_version="not stated in source",
+    quantity_basis=(
+        "inferred: the `ec` input is unlabelled; it is compared against FAO soil ECe values, "
+        "so the contract reads it as soil ECe"
+    ),
+)
+
+
+def contract_records() -> list[ContractRecord]:
+    """أرقام ``CROP_PROFILES`` كما هي، موسومة بمعناها ومصدرها في عقد الملاءمة."""
+    return records_from_zero_score_profiles(
+        ((c, p["ec_max"], p["ph_opt"], p["ph_ok"]) for c, p in CROP_PROFILES.items()),
+        SALINITY_SOURCE,
+        quantity=Quantity.SOIL_ECE,
+        method=MeasurementMethod.UNSPECIFIED,
+    )
+
+
 def _salinity_score(ec: float, ec_max: float) -> float:
-    """1.0 حتى نصف العتبة؛ يتناقص خطّيّاً إلى 0 عند العتبة (تدهور الغلّة)."""
+    """1.0 حتى نصف حدّ الدرجة الصفريّة؛ يتناقص خطّيّاً إلى 0 عند الحدّ (ليس عتبة تدهور الغلّة)."""
     if ec <= ec_max * 0.5:
         return 1.0
     if ec >= ec_max:

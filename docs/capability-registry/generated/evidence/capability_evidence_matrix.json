@@ -2002,6 +2002,7 @@
         "tests_v9/test_farm_ledger_cost_coverage_live_pg.py",
         "tests_v9/test_farm_ledger_inventory_deduction_live_pg.py",
         "tests_v9/test_farm_water_ledger_projection_live_pg.py",
+        "tests_v9/test_feasibility_stored_schedule_live_pg.py",
         "tests_v9/test_weather_save_point_in_field_live_pg.py",
         "tests_v9/test_yield_server_features_live_pg.py"
       ],
@@ -2311,6 +2312,11 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_farmland_p1_network.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_feasibility_stored_schedule_live_pg.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "unit",
@@ -11358,6 +11364,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_farmland_lifecycle.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_indicator_observations_route.py",
           "signal": "pytest.mark.unit"
         },
@@ -11760,6 +11771,7 @@
         "services/decision-service/tests/test_outbox_backlog_truthfulness.py",
         "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
         "services/decision-service/tests/test_tenant_binding_force_rls.py",
+        "services/sahool-platform/tests/test_farmland_lifecycle.py",
         "services/sahool-platform/tests/test_indicator_observations_route.py",
         "services/sahool-platform/tests/test_prescriptions_router.py",
         "tests/irrigation/test_irrigation_v195_capacity_reservation_core.py",

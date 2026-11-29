@@ -712,8 +712,8 @@ FM-003,api,POST /api/v1/fields/{field_id}/imagery/backfill @ services/sahool-pla
 FM-003,api,POST /api/v1/fields/{field_id}/imagery/process-date @ services/sahool-platform/api/routers/fields.py:614,4,applied
 FM-003,api,POST /api/v1/fields/{field_id}/imagery/refresh @ services/sahool-platform/api/routers/fields.py:670,4,applied
 FM-003,api,POST /api/v1/fields/{field_id}/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:202,4,applied
-FM-003,api,POST /api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:609,4,applied
-FM-003,api,POST /api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:385,4,applied
+FM-003,api,POST /api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:719,4,applied
+FM-003,api,POST /api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:458,4,applied
 FM-003,api,POST /api/v1/fields/{field_id}/ndvi-analysis @ services/sahool-platform/api/routers/ndvi_analysis.py:42,4,applied
 FM-003,api,POST /api/v1/fields/{field_id}/pins @ services/sahool-platform/api/routers/fields.py:3604,4,applied
 FM-003,api,POST /api/v1/fields/{field_id}/prescriptions @ services/sahool-platform/api/routers/prescriptions.py:216,4,applied
@@ -1268,6 +1268,7 @@ FM-005,test,services/weather-service/tests/test_crop_stress_products.py,3,applie
 FM-005,test,tests_v9/test_crop_model_uncertainty_v64.py,3,applied
 FM-005,test,tests_v9/test_crop_picker_options_resolve.py,3,applied
 FM-005,test,tests_v9/test_crop_root_policy_rls_integration.py,3,applied
+FM-005,test,tests_v9/test_crop_suitability_contract.py,3,applied
 FM-005,test,tests_v9/test_crop_twin.py,3,applied
 FM-005,test,tests_v9/test_crop_twin_verified_learning_c2.py,3,applied
 FM-005,test,tests_v9/test_cropin_advisor_crop_and_water_boundary_v1.py,3,applied
@@ -1276,8 +1277,8 @@ FM-005,test,tests_v9/test_supervisor_crop_model_agriai_routing.py,3,applied
 FM-005,test,tests_v9/test_variety_catalog_reference_only_barrier.py,3,applied
 FM-005,test,tests_v9/test_variety_policy_resolution.py,3,applied
 FM-006,api,GET /api/v1/decision/economics @ services/sahool-platform/api/routers/decision_impact.py:185,2,applied
-FM-006,api,GET /api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:51,2,applied
-FM-006,api,GET /api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:26,4,applied
+FM-006,api,GET /api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:140,2,applied
+FM-006,api,GET /api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:109,4,applied
 FM-006,api,GET /api/v1/farm-ledger/budgets/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:539,2,applied
 FM-006,api,GET /api/v1/farm-ledger/variance/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:614,2,applied
 FM-006,api,GET /api/v1/orchard/economics @ services/sahool-platform/api/routers/orchard.py:30,2,applied
@@ -1285,7 +1286,7 @@ FM-006,api,GET /api/v1/registry/cost-profiles @ services/sahool-platform/api/rou
 FM-006,api,GET /internal/field-tasks/tasks/{task_id}/cost-trace @ services/field-management-service/fm_task_costs.py:147,2,applied
 FM-006,api,GET /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:214,2,applied
 FM-006,api,POST /api/v1/crop-twin/decision/profit-aware @ services/sahool-platform/api/routers/crop_twin.py:617,2,applied
-FM-006,api,POST /api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:32,2,applied
+FM-006,api,POST /api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:115,2,applied
 FM-006,api,POST /api/v1/farm-ledger/budgets @ services/sahool-platform/api/routers/farm_operations_ledger.py:473,2,applied
 FM-006,api,POST /api/v1/scenario/economics @ services/sahool-platform/api/routers/scenario.py:145,2,applied
 FM-006,api,POST /internal/seasons/{season_id}/costs @ services/scout-ingest-service/season_api.py:624,2,applied
@@ -1296,6 +1297,8 @@ FM-006,test,services/sahool-platform/tests/test_p2_6_platform_route_budget_reduc
 FM-006,test,services/sahool-platform/tests/test_profit_aware_decision_endpoint.py,3,applied
 FM-006,test,services/sahool-platform/tests/test_water_cost_numeric_contract.py,3,applied
 FM-006,test,tests/architecture/test_platform_route_budget_guard.py,3,applied
+FM-006,test,tests_v9/test_aquifer_budget_live_pg.py,3,applied
+FM-006,test,tests_v9/test_aquifer_budget_unit.py,3,applied
 FM-006,test,tests_v9/test_brain_hot_budget_ci.py,3,applied
 FM-006,test,tests_v9/test_c4_economics_erp_payment_boundary_guard.py,3,applied
 FM-006,test,tests_v9/test_ci_suite_invocation_budget.py,3,applied
@@ -1614,8 +1617,8 @@ IRR-005,api,GET /api/v1/recommendations/engines @ services/sahool-platform/api/r
 IRR-005,api,GET /api/v1/recommendations/{rec_id} @ services/sahool-platform/api/routers/recommendations.py:750,3,applied
 IRR-005,api,GET /api/v1/weather/action-recommendation @ services/sahool-platform/api/routers/weather.py:2541,3,applied
 IRR-005,api,POST /api/v1/fields/{field_id}/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:202,7,applied
-IRR-005,api,POST /api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:609,3,applied
-IRR-005,api,POST /api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:385,3,applied
+IRR-005,api,POST /api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:719,3,applied
+IRR-005,api,POST /api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:458,3,applied
 IRR-005,api,POST /api/v1/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:115,7,applied
 IRR-005,api,POST /api/v1/recommendations/outcomes @ services/sahool-platform/api/routers/recommendations.py:579,3,applied
 IRR-005,api,POST /api/v1/weather/recommendations/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2890,3,applied
@@ -1643,6 +1646,7 @@ IRR-005,test,services/sahool-platform/tests/test_s5_exec_01_recommendation_outco
 IRR-005,test,services/sahool-platform/tests/test_work_order_from_recommendation.py,3,applied
 IRR-005,test,tests_v9/test_irrigation_recommendation_policy.py,7,applied
 IRR-005,test,tests_v9/test_recommendation_enriched_passthrough.py,3,applied
+IRR-005,test,tests_v9/test_recommendation_policy_savepoint_live_pg.py,3,applied
 IRR-005,test,tests_v9/test_recommendation_runtime_reachability.py,3,applied
 IRR-005,test,tests_v9/test_recommendation_runtime_wiring.py,3,applied
 IRR-005,test,tests_v9/test_recommendation_wiring_preconditions.py,3,applied
@@ -1661,6 +1665,7 @@ IRR-006,test,mobile/sahool_app/test/features/irrigation/schedule_create_reconcil
 IRR-006,test,services/sahool-platform/tests/test_etc_estimate_is_not_irrigation_schedule_f5.py,7,applied
 IRR-006,test,services/sahool-platform/tests/test_irrigation_schedule_create_contract.py,7,applied
 IRR-006,test,tests_v9/test_equipment_schedule_wiring.py,3,applied
+IRR-006,test,tests_v9/test_feasibility_stored_schedule_live_pg.py,3,applied
 IRR-006,test,tests_v9/test_hourly_mpc_schedule_writer_live_pg.py,3,applied
 IRR-006,test,tests_v9/test_irrigation_schedule_conflict_v29_5_op.py,7,applied
 IRR-007,api,GET /api/v1/commands/{command_id} @ services/sahool-platform/api/routers/commands.py:31,3,applied

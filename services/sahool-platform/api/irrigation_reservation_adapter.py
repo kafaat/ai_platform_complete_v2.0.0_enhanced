@@ -15,7 +15,9 @@ Ordering (all inside the caller's transaction, per the IRR-F01 review):
 
 On an actuator failure AFTER commit, recovery is forward compensation
 (:func:`compensate_dispatch_failure`) — reservation → cancelled, execution request
-→ dispatch_failed — never a retroactive rollback.
+→ dispatch_failed — never a retroactive rollback. A group whose members are PARTLY
+terminal is recovered under the same locked group: live members are released only when
+their cancellation is provable for the whole group; see :func:`compensate_dispatch_failure`.
 
 The concrete SQL targets platform-owned tables only; live execution (and the
 ExecutionRequestPort's outbox binding) is exercised by the deferred Phase-4
@@ -63,6 +65,24 @@ WHERE tenant_id = $1
   AND active_interval && tstzrange($3, $4, '[)')
 """
 
+# Outstanding reservations charged to one SHARED period budget (for example an aquifer drawn
+# by several wells, each on its own node). A reservation belongs to the shared resource when
+# its own evaluation recorded that resource for the reservation's node, so each reservation is
+# counted once, at the node that carried the budget. Evaluations are immutable (v205).
+SHARED_RESOURCE_WINDOWS_SQL = """
+SELECT lower(r.active_interval) AS starts_at,
+       upper(r.active_interval) AS ends_at,
+       r.reserved_flow_m3h
+FROM irrigation_resource_reservations r
+JOIN hydraulic_capacity_evaluations e
+  ON e.evaluation_id = r.evaluation_id AND e.tenant_id = r.tenant_id
+WHERE r.tenant_id = $1
+  AND r.state IN ('reserved', 'active')
+  AND r.active_interval && tstzrange($3, $4, '[)')
+  AND e.derating_factors -> 'period_volume_budgets'
+        -> (r.resource_node_id::text) ->> 'shared_resource_id' = $2::text
+"""
+
 INSERT_EVALUATION_SQL = """
 INSERT INTO hydraulic_capacity_evaluations (
     tenant_id, project_id, canonical_hydraulic_capability_id,
@@ -103,6 +123,34 @@ WHERE tenant_id = $1 AND reservation_id = $2
   AND state IN ('reserved', 'active')
 """
 
+# Partial recovery releases only a member that is still provably unexecuted: the
+# predicate repeats the classification so a stale read can never cancel an active row.
+CANCEL_UNEXECUTED_RESERVATION_SQL = """
+UPDATE irrigation_resource_reservations
+SET state = 'cancelled', released_at = NOW(), release_reason = $3
+WHERE tenant_id = $1 AND reservation_id = $2
+  AND state = 'reserved' AND activated_at IS NULL
+"""
+
+# Activation history is execution evidence even if the row state says otherwise.
+EXECUTION_EVIDENCE_EVENTS_SQL = """
+SELECT DISTINCT reservation_id FROM irrigation_resource_reservation_events
+WHERE tenant_id = $1 AND reservation_id = ANY($2::uuid[])
+  AND event_type IN ('activated', 'released')
+"""
+
+TERMINAL_STATES = frozenset({"released", "expired", "cancelled"})
+LIVE_STATES = frozenset({"reserved", "active"})
+
+COMPENSATED = "COMPENSATED"
+PARTIALLY_TERMINAL_RECOVERED = "PARTIALLY_TERMINAL_RECOVERED"
+
+
+def _window(row: Any) -> ReservationWindow:
+    return ReservationWindow(
+        row["starts_at"], row["ends_at"], Decimal(str(row["reserved_flow_m3h"]))
+    )
+
 
 class CapacityNotAdmissible(Exception):
     """Raised when a locked resource fails admission — the transaction must abort."""
@@ -134,6 +182,21 @@ class ReservationOutcome:
         return self.dispatch_intent_id
 
 
+@dataclass(frozen=True, slots=True)
+class CompensationOutcome:
+    """What one compensation call did to the evaluation group (ids sorted as text).
+
+    ``replayed`` marks an exact repeat of an operation already applied: nothing was written.
+    """
+
+    outcome: str
+    terminal_reservation_ids: tuple[str, ...]
+    released_reservation_ids: tuple[str, ...]
+    held_for_reconciliation_ids: tuple[str, ...]
+    dispatch_failed_emitted: bool
+    replayed: bool = False
+
+
 class ExecutionRequestPort(Protocol):
     """The existing execution-request/outbox boundary — NOT a new execution SoR.
 
@@ -162,6 +225,11 @@ class ExecutionRequestPort(Protocol):
         reason: str,
         correlation_id: str | None = None,
     ) -> None: ...
+
+    # Optional (partial recovery only; a port without them refuses that path before any
+    # write): ``find_partial_terminal_recovery(conn, *, tenant_id, evaluation_id)`` and
+    # ``record_partial_terminal_recovery(conn, *, tenant_id, evaluation_id, payload,
+    # correlation_id)`` — the group's single outbox record and reconciliation flag.
 
 
 async def reserve_and_request_dispatch_db(
@@ -209,6 +277,11 @@ async def reserve_and_request_dispatch_db(
     mark a resource as requiring a budget and supply the current approved quota net of
     settled use. Resolution and settlement must share the same lock and transaction
     contract. No existing groundwater eligibility gate is changed by this seam.
+
+    A budget whose ``shared_resource_id`` is set (an aquifer drawn by several wells, each on
+    its own node) is charged with every outstanding reservation recorded against that shared
+    resource (``SHARED_RESOURCE_WINDOWS_SQL``), while peak flow stays per node. At most one
+    resource of a request may carry a given shared budget (``SHARED_RESOURCE_BUDGET_DUPLICATED``).
     """
 
     if not resources:
@@ -265,8 +338,10 @@ async def reserve_and_request_dispatch_db(
 
     # After locks are held, evaluate every resource against a FRESH overlap read.
     period_evidence: dict[str, dict[str, str]] = {}
+    shared_budgets: set[str] = set()
     for req in resources:
         budget = None
+        period_existing = None
         read_start, read_end = requested_start, requested_end
         if req.requires_period_volume_budget:
             if resolve_period_volume_budget is None:
@@ -274,22 +349,36 @@ async def reserve_and_request_dispatch_db(
             budget = await resolve_period_volume_budget(conn, req)
             if budget is None:
                 raise ValueError("PERIOD_VOLUME_BUDGET_REQUIRED")
-            # Include sequential reservations anywhere in the quota period, not
-            # just reservations concurrent with this request.
-            read_start, read_end = budget.starts_at, budget.ends_at
-            period_evidence[str(req.resource_node_id)] = {
+            evidence = {
                 "starts_at": budget.starts_at.isoformat(),
                 "ends_at": budget.ends_at.isoformat(),
                 "available_m3": str(budget.available_m3),
                 "evidence_ref": budget.evidence_ref,
             }
+            if budget.shared_resource_id is None:
+                # Include sequential reservations anywhere in the quota period, not
+                # just reservations concurrent with this request.
+                read_start, read_end = budget.starts_at, budget.ends_at
+            else:
+                # Two budgeted nodes of one request would each miss the other's
+                # not-yet-inserted reservation, then both rows would be counted later.
+                if budget.shared_resource_id in shared_budgets:
+                    raise ValueError("SHARED_RESOURCE_BUDGET_DUPLICATED")
+                shared_budgets.add(budget.shared_resource_id)
+                evidence["shared_resource_id"] = budget.shared_resource_id
+                shared_rows = await conn.fetch(
+                    SHARED_RESOURCE_WINDOWS_SQL,
+                    tenant,
+                    budget.shared_resource_id,
+                    budget.starts_at,
+                    budget.ends_at,
+                )
+                period_existing = [_window(r) for r in shared_rows]
+            period_evidence[str(req.resource_node_id)] = evidence
         rows = await conn.fetch(
             OVERLAP_WINDOWS_SQL, tenant, req.resource_node_id, read_start, read_end
         )
-        existing = [
-            ReservationWindow(r["starts_at"], r["ends_at"], Decimal(str(r["reserved_flow_m3h"])))
-            for r in rows
-        ]
+        existing = [_window(r) for r in rows]
         admission = evaluate_admission(
             policy=req.policy,
             existing=existing,
@@ -298,6 +387,7 @@ async def reserve_and_request_dispatch_db(
             requested_flow_m3h=req.reserved_flow_m3h,
             derated_capacity_m3h=req.derated_capacity_m3h,
             period_volume_budget=budget,
+            period_existing=period_existing,
         )
         if not admission.eligible:
             raise CapacityNotAdmissible(str(req.resource_node_id), admission)
@@ -385,6 +475,34 @@ async def reserve_and_request_dispatch_db(
     )
 
 
+def _bind_mark_failed(
+    execution_port: ExecutionRequestPort,
+    conn: Any,
+    *,
+    execution_request_ref: str,
+    reason: str,
+    correlation_id: Any,
+) -> tuple[Callable[..., Awaitable[None]], dict[str, Any]]:
+    mark_failed = execution_port.mark_dispatch_failed
+    kwargs: dict[str, Any] = {
+        "execution_request_ref": execution_request_ref,
+        "reason": reason,
+        "correlation_id": str(correlation_id) if correlation_id else None,
+    }
+    signature = inspect.signature(mark_failed)
+    try:
+        signature.bind(conn, **kwargs)
+    except TypeError:
+        # Legacy ports predate correlation_id. Select the signature before any writes.
+        del kwargs["correlation_id"]
+        signature.bind(conn, **kwargs)
+    return mark_failed, kwargs
+
+
+def _sorted_text(values: Sequence[Any]) -> tuple[str, ...]:
+    return tuple(sorted(str(value) for value in values))
+
+
 async def compensate_dispatch_failure(
     conn: Any,
     *,
@@ -393,8 +511,58 @@ async def compensate_dispatch_failure(
     execution_request_ref: str,
     execution_port: ExecutionRequestPort,
     reason: str,
-) -> None:
-    """Record a failed dispatch atomically within the caller's transaction."""
+) -> CompensationOutcome:
+    """Record a failed dispatch atomically within the caller's transaction.
+
+    Integrity rule (IRR-DISPATCH-COMPENSATION-GROUP-01, unchanged): the caller names the
+    COMPLETE evaluation group; its rows are locked ``FOR UPDATE`` in ``reservation_id``
+    order inside a savepoint, and every state change, audit event and outbox write goes
+    through this connection, so a raised error (including a port error the caller
+    catches) leaves no partial effect. A terminal member is never modified.
+
+    Partly terminal groups (IRR-DISPATCH-PARTIAL-TERMINAL-RECOVERY-01). When some members
+    are terminal (released/expired/cancelled) and others are live, the live members used
+    to keep holding shared capacity indefinitely: ``expire_due`` only expires
+    ``'reserved'`` rows, never ``'active'`` ones. Under the same row locks the live
+    members are classified by the evidence the platform SoR holds about the WHOLE group,
+    because every member belongs to one dispatch:
+
+    * **execution evidence** — a member that is ``'active'`` or ``'released'``, has
+      ``activated_at`` set, or has an ``activated``/``released`` event (a member
+      ``cancelled`` after activation included). One member carrying it proves the
+      dispatch was actuated, so a sibling that still reads ``'reserved'`` is not proof of
+      non-execution: its activation receipt may be pending or lost (no production path
+      records activations yet, so a missing receipt is not evidence of absence).
+    * **provably cancellable** — a live ``'reserved'`` member with no evidence of its own,
+      in a group where NO member carries execution evidence (every terminal member is
+      ``'expired'``, or ``'cancelled'`` without activation). The dispatch never engaged a
+      resource (activation is the actuator receipt; delivery of the outbox dispatch INTENT
+      is not), and once the member is ``cancelled`` the v205 transition refuses any later
+      activation, so the execution can never consume the capacity handed back.
+    * **may have executed / unresolved** — every live member of a group with execution
+      evidence. These are HELD: no state change, capacity stays reserved, and they are
+      named in the group's reconciliation record. Nothing is released in such a group.
+
+    Released members get ``cancelled`` rows and ``cancelled`` events whose payload carries
+    ``outcome = PARTIALLY_TERMINAL_RECOVERED``. The port writes exactly one
+    ``partially_terminal_recovered`` outbox record per group listing terminal, released
+    and held members (``reconciliation_required`` when any member is held). The request
+    is declared ``dispatch_failed`` exactly when members are released, i.e. when no member
+    of the group carries execution evidence; otherwise that claim would contradict a
+    member that ran. An exact replay returns the recorded outcome without writing; a
+    different operation on a recovered group is ``COMPENSATION_CONFLICT``. A group that is
+    entirely terminal and was never recovered stays a conflict, and a port that cannot
+    record the outcome refuses the partial path before any write.
+
+    Known open gaps (not closed here): IRR-DISPATCH-ALL-LIVE-ACTIVE-CANCEL-01 — the
+    whole-group-live path still cancels ``'active'`` members outright (pre-existing
+    behaviour; holding them instead is a contract change awaiting a decision), so the
+    evidence rule above applies only once a member is terminal.
+    IRR-DISPATCH-HELD-RECONCILIATION-CONSUMER-01 — nothing consumes the reconciliation
+    record yet (the dispatch relay and the decision-service inbox accept only
+    ``dispatch_requested``/``dispatch_failed``), so held members stay held until an
+    operator resolves them through ``transition_irrigation_reservation``.
+    """
 
     if not conn.is_in_transaction():
         raise ValueError("COMPENSATION_TRANSACTION_REQUIRED")
@@ -406,15 +574,13 @@ async def compensate_dispatch_failure(
 
     # The request reference identifies this operation. The tenant predicate on the
     # locked rows determines which reservations the operation may change.
-    payload = json.dumps(
-        {
-            "reason": reason,
-            "execution_request_ref": execution_request_ref,
-            "reservation_scope_sha256": hashlib.sha256(
-                b"".join(rid.bytes for rid in ids)
-            ).hexdigest(),
-        }
-    )
+    scope_sha256 = hashlib.sha256(b"".join(rid.bytes for rid in ids)).hexdigest()
+    identity = {
+        "reason": reason,
+        "execution_request_ref": execution_request_ref,
+        "reservation_scope_sha256": scope_sha256,
+    }
+    payload = json.dumps(identity)
     async with conn.transaction():
         await conn.execute(SET_TENANT_SQL, str(tenant_id))
         requested = await conn.fetch(
@@ -433,7 +599,7 @@ async def compensate_dispatch_failure(
         # same order even when callers supply different subsets or ordering.
         rows = await conn.fetch(
             """SELECT reservation_id, evaluation_id, execution_ref_type, execution_ref_id,
-                      correlation_id, state
+                      correlation_id, state, activated_at
                FROM irrigation_resource_reservations
                WHERE tenant_id = $1 AND evaluation_id = $2
                ORDER BY reservation_id FOR UPDATE""",
@@ -455,6 +621,7 @@ async def compensate_dispatch_failure(
             raise ValueError("COMPENSATION_GROUP_MISMATCH")
 
         states = {row["state"] for row in rows}
+        correlation_id = rows[0]["correlation_id"]
         if states == {"cancelled"}:
             matching = await conn.fetchval(
                 """SELECT count(*) FROM irrigation_resource_reservation_events
@@ -465,27 +632,116 @@ async def compensate_dispatch_failure(
                 payload,
             )
             if matching == len(ids):
-                return
-        if not states <= {"reserved", "active"}:
+                return CompensationOutcome(
+                    outcome=COMPENSATED,
+                    terminal_reservation_ids=(),
+                    released_reservation_ids=_sorted_text(ids),
+                    held_for_reconciliation_ids=(),
+                    dispatch_failed_emitted=True,
+                    replayed=True,
+                )
+        if not states <= TERMINAL_STATES | LIVE_STATES:
             raise ValueError("COMPENSATION_CONFLICT")
 
-        correlation_id = rows[0]["correlation_id"]
-        mark_failed = execution_port.mark_dispatch_failed
-        kwargs = {
-            "execution_request_ref": execution_request_ref,
-            "reason": reason,
-            "correlation_id": str(correlation_id) if correlation_id else None,
-        }
-        signature = inspect.signature(mark_failed)
-        try:
-            signature.bind(conn, **kwargs)
-        except TypeError:
-            # Legacy ports predate correlation_id. Select the signature before any writes.
-            del kwargs["correlation_id"]
-            signature.bind(conn, **kwargs)
+        if states <= LIVE_STATES:
+            # Whole group live: the original full compensation, unchanged. It cancels an
+            # 'active' member too (IRR-DISPATCH-ALL-LIVE-ACTIVE-CANCEL-01, open).
+            mark_failed, kwargs = _bind_mark_failed(
+                execution_port,
+                conn,
+                execution_request_ref=execution_request_ref,
+                reason=reason,
+                correlation_id=correlation_id,
+            )
+            for rid in ids:
+                await conn.execute(CANCEL_RESERVATION_SQL, tenant_id, rid, reason)
+                await conn.execute(
+                    INSERT_RESERVATION_EVENT_SQL,
+                    tenant_id,
+                    rid,
+                    "cancelled",
+                    None,
+                    correlation_id or rid,
+                    payload,
+                )
+            await mark_failed(conn, **kwargs)
+            return CompensationOutcome(
+                outcome=COMPENSATED,
+                terminal_reservation_ids=(),
+                released_reservation_ids=_sorted_text(ids),
+                held_for_reconciliation_ids=(),
+                dispatch_failed_emitted=True,
+            )
 
-        for rid in ids:
-            await conn.execute(CANCEL_RESERVATION_SQL, tenant_id, rid, reason)
+        # At least one terminal member: partial recovery, or its exact replay.
+        find_record = getattr(execution_port, "find_partial_terminal_recovery", None)
+        write_record = getattr(execution_port, "record_partial_terminal_recovery", None)
+        if find_record is not None:
+            # Read under the group's row locks: a concurrent recovery has committed by now.
+            recorded = await find_record(
+                conn, tenant_id=str(tenant_id), evaluation_id=str(evaluation_id)
+            )
+            if recorded is not None:
+                if any(recorded.get(key) != value for key, value in identity.items()):
+                    raise ValueError("COMPENSATION_CONFLICT")
+                return CompensationOutcome(
+                    outcome=PARTIALLY_TERMINAL_RECOVERED,
+                    terminal_reservation_ids=tuple(recorded["terminal_reservation_ids"]),
+                    released_reservation_ids=tuple(recorded["released_reservation_ids"]),
+                    held_for_reconciliation_ids=tuple(recorded["held_for_reconciliation_ids"]),
+                    dispatch_failed_emitted=bool(recorded["dispatch_failed_emitted"]),
+                    replayed=True,
+                )
+        if states <= TERMINAL_STATES:
+            # Nothing live to recover and no recovery on record: terminal history stays.
+            raise ValueError("COMPENSATION_CONFLICT")
+        if find_record is None or write_record is None:
+            raise ValueError("COMPENSATION_PARTIAL_RECOVERY_UNSUPPORTED")
+
+        evidenced = {
+            row["reservation_id"]
+            for row in await conn.fetch(EXECUTION_EVIDENCE_EVENTS_SQL, tenant_id, ids)
+        }
+
+        def executed(row: Any) -> bool:
+            return (
+                row["state"] in ("active", "released")
+                or row["activated_at"] is not None
+                or row["reservation_id"] in evidenced
+            )
+
+        terminal = [row["reservation_id"] for row in rows if row["state"] in TERMINAL_STATES]
+        live = [row for row in rows if row["state"] in LIVE_STATES]
+        # Classified per GROUP, not per member: one member's execution evidence means the
+        # dispatch ran, so no 'reserved' sibling is provably unexecuted.
+        emit_failed = not any(executed(row) for row in rows)
+        if emit_failed:
+            released = [row["reservation_id"] for row in live]
+            held: list[Any] = []
+        else:
+            released = []
+            held = [row["reservation_id"] for row in live]
+        if emit_failed:
+            mark_failed, kwargs = _bind_mark_failed(
+                execution_port,
+                conn,
+                execution_request_ref=execution_request_ref,
+                reason=reason,
+                correlation_id=correlation_id,
+            )
+
+        outcome = CompensationOutcome(
+            outcome=PARTIALLY_TERMINAL_RECOVERED,
+            terminal_reservation_ids=_sorted_text(terminal),
+            released_reservation_ids=_sorted_text(released),
+            held_for_reconciliation_ids=_sorted_text(held),
+            dispatch_failed_emitted=emit_failed,
+        )
+        release_payload = json.dumps({**identity, "outcome": PARTIALLY_TERMINAL_RECOVERED})
+        for rid in released:
+            status = await conn.execute(CANCEL_UNEXECUTED_RESERVATION_SQL, tenant_id, rid, reason)
+            if status != "UPDATE 1":
+                raise ValueError("COMPENSATION_CONFLICT")
             await conn.execute(
                 INSERT_RESERVATION_EVENT_SQL,
                 tenant_id,
@@ -493,6 +749,26 @@ async def compensate_dispatch_failure(
                 "cancelled",
                 None,
                 correlation_id or rid,
-                payload,
+                release_payload,
             )
-        await mark_failed(conn, **kwargs)
+        await write_record(
+            conn,
+            tenant_id=str(tenant_id),
+            evaluation_id=str(evaluation_id),
+            payload={
+                **identity,
+                "evaluation_id": str(evaluation_id),
+                "outcome": PARTIALLY_TERMINAL_RECOVERED,
+                "terminal_reservation_ids": list(outcome.terminal_reservation_ids),
+                "released_reservation_ids": list(outcome.released_reservation_ids),
+                "held_for_reconciliation_ids": list(outcome.held_for_reconciliation_ids),
+                "reconciliation_required": bool(held),
+                "dispatch_failed_emitted": emit_failed,
+                "correlation_id": str(correlation_id) if correlation_id else None,
+                "causation_id": execution_request_ref,
+            },
+            correlation_id=str(correlation_id) if correlation_id else None,
+        )
+        if emit_failed:
+            await mark_failed(conn, **kwargs)
+        return outcome

@@ -1449,6 +1449,9 @@ jobs:
           # throwaway NOBYPASSRLS role (tests_v9/test_hourly_mpc_schedule_writer_live_pg.py). It
           # could never persist a schedule until this was measured live; a skip is a failure here.
           IRR_SCHEDULE_WRITER_CERTIFICATION_REQUIRED: "1"
+          # The optional recommendation-policy read rolls back to a savepoint on failure
+          # (tests_v9/test_recommendation_policy_savepoint_live_pg.py); a skip is a failure here.
+          RECOMMENDATION_POLICY_SAVEPOINT_CERTIFICATION_REQUIRED: "1"
         run: pytest -v -m integration --tb=short
       # ── IRR-F01 live certification ─────────────────────────────────────────────────
       # The shared run above connects as the superuser sahool_test, so the live reservation
@@ -2023,6 +2026,40 @@ jobs:
           EQUIPMENT_SCHEDULE_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_equipment_schedule_wiring.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+
+      # A lifecycle cost derived from a STORED hourly MPC schedule: the economics reader returns
+      # the v179 record for its tenant only, under RLS, and the derivation records that custody.
+      - name: Feasibility from a stored hourly schedule (real-PG, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          FEASIBILITY_STORED_SCHEDULE_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_feasibility_stored_schedule_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+
+      # Shared-aquifer budget on the existing allocation source (v170 + v293,
+      # IRRIGATION-AQUIFER-ALLOCATION-UNVERIFIED-01). Declared synthetic budgets only: two wells
+      # of one aquifer cannot exceed its share, concurrent reservations serialize on the aquifer,
+      # settlement counts use once, revoked/expired/re-versioned budgets block, RLS isolates
+      # tenants and the database refuses forbidden shapes. Needs the restricted role (RLS).
+      - name: Aquifer budget allocation (restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          AQUIFER_BUDGET_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_aquifer_budget_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+
+      # The optional recommendation-policy read in field_context runs inside a savepoint, so a
+      # failed read leaves the request transaction usable (FIELD-CONTEXT-POLICY-READ-NO-SAVEPOINT-01).
+      # Certified in its own named step, as the restricted app role, so a skip is a failure here
+      # and the step name says what broke.
+      - name: Recommendation policy read rolls back to a savepoint (restricted role)
+        env:
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          RECOMMENDATION_POLICY_SAVEPOINT_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_recommendation_policy_savepoint_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
       # Live coverage (#1427 follow-up, extended by CI-LIVE-PG-COVERAGE-UNREPORTED-01): every
       # certification step after the shared run appends to .coverage.integration-auth with

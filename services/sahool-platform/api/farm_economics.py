@@ -44,6 +44,10 @@ def cost_categories() -> dict:
         "categories": _COST_CATEGORIES,
         "supports_well_pumping_scenario": True,
         "supports_energy_lifecycle": True,
+        # derived_from: annual water/energy from an hourly MPC schedule or booster plan;
+        # quantity_items: design quantities (e.g. earthworks cut/fill) priced by unit rates.
+        "supports_simulation_derived_quantities": True,
+        "supports_quantity_item_boq": True,
         "note_ar": ("قدّر كلّ بند بأسعار منطقتك. ليست كلّها تنطبق على كلّ محصول — املأ ما يخصّ حالتك."),
     }
 
