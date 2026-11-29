@@ -28,14 +28,15 @@ from shared.soil_texture import (
 )
 
 # ── ملاءمة المحصول (قواعد شفّافة، سياق يمنيّ) ───────────────────────────────────
-# لكلّ محصول: نطاق pH الأمثل + الحدّ الأقصى المقبول للملوحة (EC dS/m، عتبة تدهور
-# الغلّة FAO) + أقوام مفضّلة. القيم إرشاديّة منشورة — تفسير لا تنبّؤ.
+# لكلّ محصول: نطاق pH الأمثل + ``ec_max`` = **حدّ الدرجة الصفريّة** للملوحة (EC dS/m:
+# الدرجة 1 حتى نصفه وتبلغ 0 عنده — ليس عتبة بداية تدهور الغلّة) + أقوام مفضّلة. القيم
+# إرشاديّة منشورة — تفسير لا تنبّؤ.
 CROP_PROFILES: dict[str, dict] = {
     "wheat": {
         "label_ar": "قمح",
         "ph_opt": (6.0, 7.5),
         "ph_ok": (5.5, 8.5),
-        "ec_max": 6.0,  # FAO: عتبة تدهور القمح ~6 dS/m
+        "ec_max": 6.0,  # يساوي عتبة FAO لبداية تدهور القمح (6.0) — تطابق معنى، انظر العقد
         "textures": {"loam", "clay loam", "silt loam", "silty clay loam"},
     },
     "sorghum": {
@@ -71,8 +72,8 @@ CROP_PROFILES: dict[str, dict] = {
 
 # ── السياسة المعلنة (عقد shared/agronomy/crop_salinity.py) ─────────────────────
 # السلوك الحاليّ مسمّى صراحةً، لا تحويل: ``ec_max`` أعلاه **حدّ الدرجة الصفريّة**
-# (الدرجة تبلغ 0 عنده) وإن سمّاه تعليقه «عتبة تدهور الغلّة» — عتبة Maas–Hoffman (بداية
-# التراجع) معنى آخر في بطاقات المحاصيل ولا تُنسخ إلى هذه الصيغة.
+# (الدرجة تبلغ 0 عنده). عتبة Maas–Hoffman (بداية تراجع الغلّة) معنى آخر في بطاقات
+# المحاصيل ولا تُنسخ إلى هذه الصيغة.
 SUITABILITY_POLICY = SuitabilityPolicy.SUITABILITY_SCORE_LIMITING_FACTOR
 SALINITY_SOURCE = SourceRef(
     source_id="soil-service:soil_science.CROP_PROFILES",
@@ -93,12 +94,11 @@ def contract_records() -> list[ContractRecord]:
         SALINITY_SOURCE,
         quantity=Quantity.SOIL_ECE,
         method=MeasurementMethod.UNSPECIFIED,
-        note="source comment calls ec_max a yield-decline threshold; the formula zeroes at it",
     )
 
 
 def _salinity_score(ec: float, ec_max: float) -> float:
-    """1.0 حتى نصف العتبة؛ يتناقص خطّيّاً إلى 0 عند العتبة (تدهور الغلّة)."""
+    """1.0 حتى نصف حدّ الدرجة الصفريّة؛ يتناقص خطّيّاً إلى 0 عند الحدّ (ليس عتبة تدهور الغلّة)."""
     if ec <= ec_max * 0.5:
         return 1.0
     if ec >= ec_max:

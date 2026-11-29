@@ -268,6 +268,15 @@ def test_the_three_sorghum_numbers_keep_three_distinct_meanings(records):
     assert sorghum[("crop_card:sorghum", ValueMeaning.YIELD_DECLINE_CURVE)] == (6.8, 16.0)
 
 
+def test_soil_service_no_longer_documents_ec_max_as_a_yield_decline_threshold(records):
+    """الشيفرة لا تصف ``ec_max`` بـ«عتبة تدهور الغلّة» بجوار إعلانٍ يرفض هذا المعنى."""
+    doc = soil_science._salinity_score.__doc__
+    assert "حدّ الدرجة الصفريّة" in doc
+    assert "عند العتبة (تدهور الغلّة)" not in doc
+    soil = _by_source(records, soil_science.SALINITY_SOURCE.source_id, ZeroScoreLimit)
+    assert all(r.note == "" for r in soil.values()), "stale note: the source comment was fixed"
+
+
 # ─── ٣. السياسات المعلنة؛ لا تحويل تشغيليّ ──────────────────────────────────
 
 
