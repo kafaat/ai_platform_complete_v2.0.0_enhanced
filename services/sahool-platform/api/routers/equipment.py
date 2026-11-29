@@ -121,12 +121,14 @@ async def list_equipment(
                 "FROM equipment_maintenance m WHERE m.equipment_id = e.equipment_id "
                 "AND m.tenant_id = e.tenant_id AND m.kind = 'scheduled' "
                 "AND m.status = 'planned' AND m.performed_date IS NULL) AS next_service_date "
-                "FROM equipment e ORDER BY e.type, e.name"
+                "FROM equipment e WHERE e.tenant_id = $1::uuid ORDER BY e.type, e.name",
+                str(user.tenant_id),
             )
         else:
             rows = await conn.fetch(
                 "SELECT equipment_id, name, type, status, operating_hours, purchase_date "
-                "FROM equipment ORDER BY type, name"
+                "FROM equipment WHERE tenant_id = $1::uuid ORDER BY type, name",
+                str(user.tenant_id),
             )
     assets = [
         {
@@ -164,7 +166,9 @@ async def log_maintenance(
 
         async def _work():
             exists = await conn.fetchval(
-                "SELECT 1 FROM equipment WHERE equipment_id = $1", equipment_id
+                "SELECT 1 FROM equipment WHERE equipment_id = $1 AND tenant_id = $2::uuid",
+                equipment_id,
+                str(user.tenant_id),
             )
             if not exists:
                 raise HTTPException(status_code=404, detail="المعدّة غير موجودة")
@@ -186,7 +190,10 @@ async def log_maintenance(
             # عطل قيد التنفيذ ⇒ حدّث حالة المعدّة (تتبّع تشغيليّ)
             if req.kind == "breakdown" and req.status == "planned":
                 await conn.execute(
-                    "UPDATE equipment SET status = 'broken' WHERE equipment_id = $1", equipment_id
+                    "UPDATE equipment SET status = 'broken' "
+                    "WHERE equipment_id = $1 AND tenant_id = $2::uuid",
+                    equipment_id,
+                    str(user.tenant_id),
                 )
             await _emit_domain_event(
                 conn,
@@ -223,9 +230,10 @@ async def list_maintenance(
     async with tenant_connection(user) as conn:
         rows = await conn.fetch(
             "SELECT maintenance_id, kind, status, scheduled_date, performed_date, cost_usd, notes "
-            "FROM equipment_maintenance WHERE equipment_id = $1 "
+            "FROM equipment_maintenance WHERE equipment_id = $1 AND tenant_id = $2::uuid "
             "ORDER BY COALESCE(performed_date, scheduled_date) DESC NULLS LAST",
             equipment_id,
+            str(user.tenant_id),
         )
     return [
         {
