@@ -93,12 +93,15 @@ jobs:
           test -z "$(git ls-files --others --exclude-standard)"
           git add -u
           git -c core.whitespace=cr-at-eol diff --cached --check
-          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations
+          # The official catalog compiler owns this one frontend artifact; verify its bytes.
+          # All authored frontend files remain forbidden in the generation-only delta.
+          python scripts/architecture/build_platform_catalog.py --check
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations ':(exclude)frontend/src/lib/platformCatalog.generated.ts'
           git diff --cached --stat
           mkdir "$RUNNER_TEMP/verified"
           if ! git diff --cached --quiet; then
             git commit -m "chore: regenerate farmland artifacts"
-            git diff --exit-code "$FORMATTED" HEAD -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations
+            git diff --exit-code "$FORMATTED" HEAD -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations ':(exclude)frontend/src/lib/platformCatalog.generated.ts'
           fi
           if test "$(git rev-parse HEAD)" != "$SEED"; then
             git -c pack.window=0 -c pack.depth=0 bundle create "$RUNNER_TEMP/verified/carrier.bundle" refs/heads/measured "^$SEED"
