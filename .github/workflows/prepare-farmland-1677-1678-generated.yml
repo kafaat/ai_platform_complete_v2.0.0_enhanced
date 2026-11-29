@@ -15,7 +15,7 @@ jobs:
       matrix:
         include:
           - pr: 1684
-            seed: 49625f1d182cef16212463611ba811a872158684
+            seed: 58181a93d702060fdae9e3beaeff2db13b91ce1f
             files: services/sahool-platform/api/routers/economics.py tests_v9/test_feasibility_stored_schedule_live_pg.py
     env:
       SEED: ${{ matrix.seed }}
