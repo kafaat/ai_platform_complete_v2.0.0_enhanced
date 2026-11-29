@@ -222,11 +222,11 @@ mcp_servers,services/mcp_servers/sentinel_hub_server.py,319,POST,/v1/mcp/tools/c
 mcp_servers,services/mcp_servers/sentinel_hub_server.py,510,GET,/healthz,healthz,infra
 mcp_servers,services/mcp_servers/sentinel_hub_server.py,510,GET,/health,healthz,infra
 mcp_servers,services/mcp_servers/sentinel_hub_server.py,515,GET,/readyz,readyz,infra
-mcp_servers,services/mcp_servers/weather_server.py,121,GET,/v1/mcp/tools,list_tools,versioned
-mcp_servers,services/mcp_servers/weather_server.py,193,POST,/v1/mcp/tools/call,call_tool,versioned
-mcp_servers,services/mcp_servers/weather_server.py,395,GET,/healthz,healthz,infra
-mcp_servers,services/mcp_servers/weather_server.py,395,GET,/health,healthz,infra
-mcp_servers,services/mcp_servers/weather_server.py,400,GET,/readyz,readyz,infra
+mcp_servers,services/mcp_servers/weather_server.py,144,GET,/v1/mcp/tools,list_tools,versioned
+mcp_servers,services/mcp_servers/weather_server.py,216,POST,/v1/mcp/tools/call,call_tool,versioned
+mcp_servers,services/mcp_servers/weather_server.py,420,GET,/healthz,healthz,infra
+mcp_servers,services/mcp_servers/weather_server.py,420,GET,/health,healthz,infra
+mcp_servers,services/mcp_servers/weather_server.py,425,GET,/readyz,readyz,infra
 mcp_servers,services/mcp_servers/wofost_server.py,62,GET,/v1/mcp/tools,list_tools,versioned
 mcp_servers,services/mcp_servers/wofost_server.py,134,POST,/v1/mcp/tools/call,call_tool,versioned
 mcp_servers,services/mcp_servers/wofost_server.py,256,GET,/healthz,healthz,infra
