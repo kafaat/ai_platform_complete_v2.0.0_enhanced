@@ -282,20 +282,127 @@ def _norm_unit(token: str) -> str:
     return token.strip().lower().replace(" ", "_").replace("-", "_")
 
 
+# Unit declarations (CSV ``# key: value`` metadata, GeoJSON foreign members and feature
+# properties). ANY key whose name carries a unit token is a declaration — fail closed:
+# a key that is not understood and does not say metres is refused, never ignored.
+_GENERAL_UNIT_SCOPE = frozenset(
+    {"", "linear", "length", "distance", "coordinate", "coordinates", "default", "all"}
+)
+_UNIT_SCOPE_FIELDS: dict[str, tuple[str, ...]] = {
+    "z": ("z",),
+    "elevation": ("z",),
+    "elev": ("z",),
+    "height": ("z",),
+    "vertical": ("z", "vertical_accuracy_m", "antenna_height_m"),
+    "x": ("x",),
+    "y": ("y",),
+    "xy": ("x", "y"),
+    "easting": ("x",),
+    "northing": ("y",),
+    "horizontal": ("x", "y", "horizontal_accuracy_m"),
+    "planimetric": ("x", "y"),
+    "antenna": ("antenna_height_m",),
+    "accuracy": ("horizontal_accuracy_m", "vertical_accuracy_m"),
+}
+_UNIT_KEY_TOKEN = re.compile(r"^(?P<scope>[a-z0-9]*?)(?:units?|uom)$")
+# Column / property names such as ``z_ft`` or ``elevation_m`` carry their unit as a suffix.
+_UNIT_SUFFIX = re.compile(
+    r"^(?P<base>.+?)_(?P<unit>m|metres?|meters?|ft|feet|foot|usft|us_ft|ift|in|inch|inches"
+    r"|cm|mm|km|yd|yds|yard|yards)$"
+)
+
+
+def _unit_key_scope(key: str) -> str | None:
+    """Scope of a unit-declaring key (``""`` = all lengths), or ``None`` if not one.
+
+    ``units`` → ``""``; ``z_units`` / ``zunits`` / ``Z Unit`` → ``"z"``;
+    ``linear_units`` → ``"linear"``. A key such as ``community`` is not one.
+    """
+    tokens = [t for t in re.split(r"[^a-z0-9]+", key.strip().lower()) if t]
+    for pos, token in enumerate(tokens):
+        m = _UNIT_KEY_TOKEN.match(token)
+        if m is None:
+            continue
+        scope_tokens = [*tokens[:pos], m.group("scope"), *tokens[pos + 1 :]]
+        return "_".join(t for t in scope_tokens if t)
+    return None
+
+
+def _canon_unit(unit: str) -> str:
+    u = _norm_unit(unit)
+    return "m" if u in _METRE_TOKENS else u
+
+
+def _unit_declarations(
+    items: Iterable[tuple[str, object]], where: str
+) -> tuple[dict[str, str], list[Issue]]:
+    """Per-field declared unit from unit-bearing keys; field-specific beats general.
+
+    Two declarations of the same specificity that disagree are a ``UNIT_CONFLICT``;
+    a unit key that cannot be mapped to length fields is ``UNSUPPORTED_UNITS``
+    unless it declares metres.
+    """
+    ranked: dict[str, tuple[int, str, str]] = {}  # field → (rank, unit, source key)
+    issues: list[Issue] = []
+    for key, raw in items:
+        scope = _unit_key_scope(str(key))
+        if scope is None:
+            continue
+        if not isinstance(raw, str) or not raw.strip():
+            issues.append(
+                Issue(FileError.UNSUPPORTED_UNITS, f"{where} {key!r} must be a unit name")
+            )
+            continue
+        unit = _canon_unit(raw)
+        if scope in _GENERAL_UNIT_SCOPE:
+            fields, rank = _LENGTH_FIELDS, 0
+        else:
+            parts = scope.split("_")
+            mapped = [_UNIT_SCOPE_FIELDS.get(p) for p in parts]
+            if any(m is None for m in mapped):
+                if unit != "m":
+                    issues.append(
+                        Issue(
+                            FileError.UNSUPPORTED_UNITS,
+                            f"{where} {key!r}={raw!r} is a unit declaration this intake "
+                            "cannot map to a length field; remove it or declare metres",
+                        )
+                    )
+                continue
+            # the intersection of all scope words, e.g. vertical_accuracy → vertical acc.
+            fields = tuple(f for f in mapped[0] if all(f in m for m in mapped[1:]))  # type: ignore[union-attr]
+            if not fields:
+                fields = tuple(dict.fromkeys(f for m in mapped for f in m))  # type: ignore[union-attr]
+            rank = 1
+        for fname in fields:
+            prev = ranked.get(fname)
+            if prev is None or rank > prev[0]:
+                ranked[fname] = (rank, unit, str(key))
+            elif rank == prev[0] and unit != prev[1]:
+                issues.append(
+                    Issue(
+                        FileError.UNIT_CONFLICT,
+                        f"{where} {prev[2]!r}={prev[1]} and {key!r}={unit} disagree for {fname}",
+                    )
+                )
+    return {f: u for f, (_r, u, _k) in ranked.items()}, issues
+
+
 def _resolve_units(
     field_units: Mapping[str, str | None],
-    file_unit: str | None,
+    declared_units: Mapping[str, str],
     unit_conversions: Mapping[str, float] | None,
 ) -> tuple[dict[str, float], list[Issue]]:
     """Return per-field metre factors, or issues if a declared unit is refused.
 
     ``field_units`` maps canonical length field → its column-level unit annotation
-    (``None`` when not annotated). ``*_m`` fields are metres by name.
+    (``None`` when not annotated); ``declared_units`` maps field → the unit declared
+    for it at file level (``_unit_declarations``). A column annotation is the most
+    specific statement and wins. ``*_m`` fields are metres by name.
     """
     conv = {_norm_unit(k): float(v) for k, v in (unit_conversions or {}).items()}
     factors: dict[str, float] = {}
     issues: list[Issue] = []
-    file_u = _norm_unit(file_unit) if file_unit else None
     for fname, annotated in field_units.items():
         named_metres = fname.endswith("_m")
         unit = _norm_unit(annotated) if annotated else None
@@ -305,6 +412,7 @@ def _resolve_units(
             )
             continue
         if unit is None:
+            file_u = declared_units.get(fname)
             if file_u is not None and file_u not in _METRE_TOKENS and named_metres:
                 issues.append(
                     Issue(
@@ -342,6 +450,23 @@ def _resolve_units(
     return factors, issues
 
 
+def _field_and_unit(name: str) -> tuple[str | None, str | None]:
+    """Canonical field + unit for a column/property name (``z [ft]``, ``z_ft``, ``z``)."""
+    name = name.strip()
+    unit = None
+    m = _UNIT_ANNOTATION.match(name)
+    if m:
+        name, unit = m.group("name").strip(), m.group("unit")
+    lowered = name.lower()
+    canonical = _ALIAS_TO_FIELD.get(lowered)
+    if canonical is None and unit is None:
+        sm = _UNIT_SUFFIX.match(lowered)
+        if sm and sm.group("base") in _ALIAS_TO_FIELD:
+            canonical = _ALIAS_TO_FIELD[sm.group("base")]
+            unit = sm.group("unit")
+    return canonical, unit
+
+
 def _blank_to_none(value: object) -> object:
     if isinstance(value, str) and not value.strip():
         return None
@@ -357,8 +482,11 @@ def parse_csv(
     """Parse a saved CSV point file.
 
     Leading ``# key: value`` lines are file-level declarations: ``crs``,
-    ``vertical_datum`` (or ``geoid_model``), ``base_station_id``, ``units``. Column
-    headers may carry a unit annotation, e.g. ``z [ft]`` or ``z (m)``.
+    ``vertical_datum`` (or ``geoid_model``), ``base_station_id`` and unit
+    declarations. Any key naming a unit (``units``, ``unit``, ``linear_units``,
+    ``z_units``, ``vertical_unit`` …) is a declaration; one that cannot be mapped to
+    length fields is refused unless it says metres. Column headers may carry a unit
+    annotation (``z [ft]``, ``z (m)``) or suffix (``z_ft``, ``elevation_m``).
     """
     if text.startswith("\ufeff"):
         text = text[1:]
@@ -393,13 +521,11 @@ def parse_csv(
     columns: list[str | None] = []
     field_units: dict[str, str | None] = {}
     issues: list[Issue] = []
-    for raw_name in header:
-        name = raw_name.strip()
-        unit = None
-        m = _UNIT_ANNOTATION.match(name)
-        if m:
-            name, unit = m.group("name").strip(), m.group("unit")
-        canonical = _ALIAS_TO_FIELD.get(name.lower())
+    unit_columns: dict[int, str] = {}  # per-row unit columns — refused unless metres
+    for pos, raw_name in enumerate(header):
+        canonical, unit = _field_and_unit(raw_name)
+        if canonical is None and _unit_key_scope(raw_name) is not None:
+            unit_columns[pos] = raw_name.strip()
         if canonical is not None and canonical in columns:
             issues.append(Issue(FileError.MALFORMED_FILE, f"column {canonical} appears twice"))
         columns.append(canonical)
@@ -417,7 +543,9 @@ def parse_csv(
         "vertical_datum": (meta.get("vertical_datum") or meta.get("geoid_model") or None),
         "base_station_id": meta.get("base_station_id") or None,
     }
-    factors, unit_issues = _resolve_units(field_units, meta.get("units"), unit_conversions)
+    declared_units, decl_issues = _unit_declarations(meta.items(), "metadata")
+    issues.extend(decl_issues)
+    factors, unit_issues = _resolve_units(field_units, declared_units, unit_conversions)
     issues.extend(unit_issues)
 
     rows: list[RawRow] = []
@@ -425,6 +553,16 @@ def parse_csv(
         for line_no, record in enumerate(reader, start=2):
             if not any(cell.strip() for cell in record):
                 continue
+            for pos in list(unit_columns):
+                cell = record[pos].strip() if pos < len(record) else ""
+                if cell and _canon_unit(cell) != "m":
+                    issues.append(
+                        Issue(
+                            FileError.UNSUPPORTED_UNITS,
+                            f"column {unit_columns.pop(pos)!r} declares {cell!r} per row; "
+                            "declare units once (metadata or header annotation) instead",
+                        )
+                    )
             values = [
                 (col, _blank_to_none(cell.strip()))
                 for col, cell in zip(columns, record, strict=False)
@@ -474,8 +612,11 @@ def parse_geojson(
     """Parse a saved GeoJSON FeatureCollection of Point features.
 
     Collection-level declarations: the (legacy) ``crs`` member and the foreign
-    members ``vertical_datum``, ``base_station_id`` and ``units``. Without any CRS
-    declaration RFC 7946 implies WGS 84 geographic — which this intake rejects.
+    members ``vertical_datum``, ``base_station_id`` and unit declarations (any member
+    naming a unit: ``units``, ``unit``, ``z_units`` …; same rules as ``parse_csv``).
+    Feature properties that state a non-metre unit (``units: ft``, ``elevation_ft``)
+    are refused. Without any CRS declaration RFC 7946 implies WGS 84 geographic —
+    which this intake rejects.
     """
     if isinstance(data, str):
         if not data.strip():
@@ -508,8 +649,14 @@ def parse_geojson(
     implied_crs = declared_crs or "EPSG:4326"  # RFC 7946 §4
     issues: list[Issue] = []
     field_units: dict[str, str | None] = {f: None for f in _LENGTH_FIELDS}
-    factors, unit_issues = _resolve_units(field_units, data.get("units"), unit_conversions)
+    members = [(k, v) for k, v in data.items() if k not in ("type", "features", "crs", "bbox")]
+    declared_units, decl_issues = _unit_declarations(members, "member")
+    issues.extend(decl_issues)
+    factors, unit_issues = _resolve_units(field_units, declared_units, unit_conversions)
     issues.extend(unit_issues)
+    # Feature-level unit statements (a ``units`` property, ``elevation_ft``…) would
+    # make the coordinate units ambiguous: refused unless they say metres.
+    feature_unit_refusals: dict[str, Issue] = {}
 
     rows: list[RawRow] = []
     for idx, feat in enumerate(features):
@@ -522,7 +669,28 @@ def parse_geojson(
         if not isinstance(props, Mapping):
             props = {}
         for key, value in props.items():
-            canonical = _ALIAS_TO_FIELD.get(str(key).strip().lower())
+            canonical, unit = _field_and_unit(str(key))
+            if unit is not None and _canon_unit(unit) != "m":
+                feature_unit_refusals.setdefault(
+                    str(key),
+                    Issue(
+                        FileError.UNSUPPORTED_UNITS,
+                        f"feature property {key!r} is in {unit}; declare file units with a "
+                        "collection-level member (e.g. z_units) instead",
+                    ),
+                )
+                continue
+            if _unit_key_scope(str(key)) is not None:
+                if not (isinstance(value, str) and _canon_unit(value) == "m"):
+                    feature_unit_refusals.setdefault(
+                        str(key),
+                        Issue(
+                            FileError.UNSUPPORTED_UNITS,
+                            f"feature property {key!r}={value!r} declares units per feature; "
+                            "declare them once at collection level instead",
+                        ),
+                    )
+                continue
             if canonical is not None and canonical not in ("x", "y"):
                 values[canonical] = _blank_to_none(value)
         if values.get("point_id") is None and feat.get("id") is not None:
@@ -555,6 +723,7 @@ def parse_geojson(
             values["crs"] = normalize_crs(values["crs"])
         rows.append(RawRow(idx, tuple(sorted(values.items())), tuple(pre)))
 
+    issues.extend(feature_unit_refusals[k] for k in sorted(feature_unit_refusals))
     vd = data.get("vertical_datum") or data.get("geoid_model")
     bs = data.get("base_station_id")
     return ParsedSurveyFile(

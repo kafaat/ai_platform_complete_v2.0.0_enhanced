@@ -311,6 +311,68 @@ def test_unit_conflict_on_metre_named_column():
     assert FileError.UNIT_CONFLICT in {i.code for i in res.file_issues}
 
 
+# Review finding: only the exact key ``units`` was read, so ``unit: ft`` or
+# ``z_units: ft`` let feet through as metres (3.28× elevation error). Every key that
+# names a unit is now a declaration, and one that is not understood fails closed.
+@pytest.mark.parametrize(
+    "meta",
+    [
+        "# unit: ft\n",
+        "# Units: feet\n",
+        "# linear_units: US survey foot\n",
+        "# length-unit: ft\n",
+        "# z_units: ft\n",
+        "# Vertical Unit: ft\n",
+        "# zunits: ft\n",
+        "# elevation_uom: ft\n",
+    ],
+)
+def test_any_unit_declaring_metadata_key_is_routed_through_the_unit_check(meta):
+    res = _import(_csv(_lattice_rows(), meta=meta))
+    assert not res.ok and res.accepted == ()
+    assert FileError.UNSUPPORTED_UNITS in {i.code for i in res.file_issues}
+
+
+def test_z_units_declaration_converts_only_z_with_an_explicit_factor():
+    rows = [_row(pid=f"P{i}", x=500000 + 5 * i, z=4921.26) for i in range(5)]
+    res = _import(
+        _csv(rows, meta="# z_units: us_ft\n"), unit_conversions={"us_ft": US_SURVEY_FOOT_M}
+    )
+    assert res.ok, res.file_issues
+    assert res.accepted[0].z == pytest.approx(4921.26 * 1200 / 3937)
+    assert res.accepted[0].x == 500000.0  # horizontal untouched
+
+
+def test_unit_declarations_specific_beats_general_and_equal_rank_conflicts():
+    # field-specific z_units beats the general declaration (fails here: z in ft)
+    res = _import(_csv(_lattice_rows(), meta="# units: m\n# z_units: ft\n"))
+    assert FileError.UNSUPPORTED_UNITS in {i.code for i in res.file_issues}
+    assert _import(_csv(_lattice_rows(), meta="# units: ft\n# units_z: m\n")).ok is False
+    # two general declarations that disagree are a conflict, not a silent pick
+    res = _import(_csv(_lattice_rows(), meta="# unit: m\n# units: ft\n"))
+    assert FileError.UNIT_CONFLICT in {i.code for i in res.file_issues}
+    # metres stated any way is fine
+    assert _import(_csv(_lattice_rows(), meta="# unit: metres\n# z_units: m\n")).ok
+
+
+def test_unrecognised_unit_key_fails_closed_unless_it_says_metres():
+    res = _import(_csv(_lattice_rows(), meta="# survey_bar_units: ft\n"))
+    assert FileError.UNSUPPORTED_UNITS in {i.code for i in res.file_issues}
+    assert _import(_csv(_lattice_rows(), meta="# survey_bar_units: m\n")).ok
+    assert _import(_csv(_lattice_rows(), meta="# community: Bani Hushaish\n")).ok
+
+
+def test_unit_suffixed_column_and_per_row_unit_column():
+    header = HEADER.replace(",z,", ",z_ft,")
+    res = _import(_csv(_lattice_rows(), header=header))
+    assert FileError.UNSUPPORTED_UNITS in {i.code for i in res.file_issues}
+    assert _import(_csv(_lattice_rows(), header=HEADER.replace(",z,", ",elevation_m,"))).ok
+    rows = [r + ",ft" for r in _lattice_rows()]
+    res = _import(_csv(rows, header=HEADER + ",units"))
+    assert FileError.UNSUPPORTED_UNITS in {i.code for i in res.file_issues}
+    assert _import(_csv([r + ",m" for r in _lattice_rows()], header=HEADER + ",units")).ok
+
+
 # ─── GeoJSON ─────────────────────────────────────────────────────────────────
 
 
@@ -363,6 +425,35 @@ def test_geojson_units_member_refused_without_conversion():
     feats = [_feature(f"G{i}", 500000 + 5 * i, 1700000, 1500) for i in range(4)]
     res = import_survey_file(_fc(feats, units="ft"), "geojson")
     assert FileError.UNSUPPORTED_UNITS in {i.code for i in res.file_issues}
+
+
+@pytest.mark.parametrize(
+    "members",
+    [{"unit": "ft"}, {"z_units": "ft"}, {"linear_units": "US survey foot"}, {"units": 3}],
+)
+def test_geojson_any_unit_member_is_a_declaration(members):
+    feats = [_feature(f"G{i}", 500000 + 5 * i, 1700000 + 4 * (i % 2), 1500) for i in range(6)]
+    res = import_survey_file(_fc(feats, **members), "geojson")
+    assert not res.ok and res.accepted == ()
+    assert FileError.UNSUPPORTED_UNITS in {i.code for i in res.file_issues}
+
+
+@pytest.mark.parametrize("props", [{"elevation_ft": 4921.26}, {"units": "ft"}, {"z_unit": "ft"}])
+def test_geojson_feature_level_unit_statements_are_refused(props):
+    feats = [
+        _feature(f"G{i}", 500000 + 5 * i, 1700000 + 4 * (i % 2), 1500, **props) for i in range(6)
+    ]
+    res = import_survey_file(_fc(feats), "geojson")
+    assert not res.ok and res.accepted == ()
+    assert FileError.UNSUPPORTED_UNITS in {i.code for i in res.file_issues}
+
+
+def test_geojson_metre_unit_statements_are_accepted():
+    feats = [
+        _feature(f"G{i}", 500000 + 5 * i, 1700000 + 4 * (i % 2), 1500, units="m", elevation_m=1500)
+        for i in range(6)
+    ]
+    assert import_survey_file(_fc(feats, z_units="metres"), "geojson").ok
 
 
 # ─── CRS helpers ─────────────────────────────────────────────────────────────
