@@ -264,28 +264,6 @@ def uuid_tenant_http(monkeypatch):
         client.close()
 
 
-class _FakeConn:
-    def __init__(self, rows=None, error=None):
-        self.rows, self.error, self.calls = rows or [], error, []
-
-    async def fetch(self, sql, *args):
-        self.calls.append((sql, args))
-        if self.error:
-            raise self.error
-        return self.rows
-
-
-def _fake_tenant_connection(monkeypatch, main, conn, opened):
-    from contextlib import asynccontextmanager
-
-    @asynccontextmanager
-    async def tenant_connection(user):
-        opened.append(str(user.tenant_id))
-        yield conn
-
-    monkeypatch.setattr(main, "tenant_connection", tenant_connection)
-
-
 def _stored_reference_payload(digest):
     scenario = comparison()
     grid = scenario["options"][0]
@@ -304,59 +282,33 @@ def _stored_reference_payload(digest):
     return {"area_ha": 50, "yield_t_per_ha": 1, "price_per_t": 10, "lifecycle_scenario": scenario}
 
 
-def test_route_reads_a_referenced_schedule_from_the_tenants_store(uuid_tenant_http, monkeypatch):
-    import json
+# The route reading a stored schedule, refusing an unstored or foreign digest and answering an
+# unavailable store with 503 is measured on real PostgreSQL through the real tenant_connection:
+# tests_v9/test_feasibility_stored_schedule_live_pg.py. Here, without any database, only the
+# decision that inline and manual scenarios never ask for a connection.
 
+
+def test_inline_and_manual_scenarios_never_ask_for_a_connection(uuid_tenant_http, monkeypatch):
+    """No database is configured: any connection request would answer 503, as the control shows."""
     client, headers, main = uuid_tenant_http
+    monkeypatch.setattr(main, "_DB_POOL", None)
+    endpoint = "/api/v1/economics/feasibility"
     schedule = _solved_schedule(UUID_TENANT)
-    digest = schedule["schedule_digest"]
-    conn = _FakeConn(rows=[{"schedule_digest": digest, "payload": json.dumps(schedule)}])
-    opened = []
-    _fake_tenant_connection(monkeypatch, main, conn, opened)
-    response = client.post(
-        "/api/v1/economics/feasibility", json=_stored_reference_payload(digest), headers=headers
-    )
-    assert response.status_code == 200, response.text
-    assert opened == [UUID_TENANT]
-    sql, args = conn.calls[0]
-    assert "hourly_irrigation_mpc_schedules" in sql and "tenant_id = $1::uuid" in sql
-    assert args == (UUID_TENANT, [digest])
-    row = response.json()["lifecycle_scenario"]["options"][0]
-    period = row["quantity_provenance"]["derivation"]["periods"][0]
-    assert period["source_custody"] == "stored_tenant_record"
-    assert row["assumptions"]["annual_energy_kwh"] == pytest.approx(4.8 * 500 * 0.3 * 2160 / 24)
+    inline = _stored_reference_payload(schedule["schedule_digest"])
+    inline_period = inline["lifecycle_scenario"]["options"][0]["derived_from"]["periods"][0]
+    inline_period["result"] = schedule
+    manual = {"area_ha": 50, "yield_t_per_ha": 1, "price_per_t": 10}
+    manual["lifecycle_scenario"] = comparison()
+    stored = _stored_reference_payload("7" * 64)
 
-
-def test_route_refuses_a_digest_the_tenant_has_not_stored(uuid_tenant_http, monkeypatch):
-    client, headers, main = uuid_tenant_http
-    _fake_tenant_connection(monkeypatch, main, _FakeConn(rows=[]), [])
-    response = client.post(
-        "/api/v1/economics/feasibility", json=_stored_reference_payload("7" * 64), headers=headers
-    )
-    assert response.status_code == 422
-    assert "no stored schedule" in response.text
-
-
-def test_route_reports_an_unavailable_store_as_503(uuid_tenant_http, monkeypatch):
-    client, headers, main = uuid_tenant_http
-    _fake_tenant_connection(monkeypatch, main, _FakeConn(error=OSError("down")), [])
-    response = client.post(
-        "/api/v1/economics/feasibility", json=_stored_reference_payload("7" * 64), headers=headers
-    )
-    assert response.status_code == 503
-
-
-def test_inline_and_manual_scenarios_never_open_a_connection(uuid_tenant_http, monkeypatch):
-    client, headers, main = uuid_tenant_http
-    opened = []
-    _fake_tenant_connection(monkeypatch, main, _FakeConn(), opened)
-    payload = {"area_ha": 50, "yield_t_per_ha": 1, "price_per_t": 10}
-    payload["lifecycle_scenario"] = comparison()
-    assert (
-        client.post("/api/v1/economics/feasibility", json=payload, headers=headers).status_code
-        == 200
-    )
-    assert opened == []
+    assert model(manual["lifecycle_scenario"]).stored_schedule_digests() == []
+    assert model(inline["lifecycle_scenario"]).stored_schedule_digests() == []
+    assert model(stored["lifecycle_scenario"]).stored_schedule_digests() == ["7" * 64]
+    for payload in (manual, inline):
+        response = client.post(endpoint, json=payload, headers=headers)
+        assert response.status_code == 200, response.text
+    # Control: a stored reference does ask, and the unconfigured store answers 503.
+    assert client.post(endpoint, json=stored, headers=headers).status_code == 503
 
 
 def test_stored_reference_needs_a_uuid_tenant(pumping_http):

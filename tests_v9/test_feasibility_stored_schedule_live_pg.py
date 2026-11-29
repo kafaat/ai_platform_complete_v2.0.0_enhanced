@@ -11,16 +11,29 @@ Measured through a NOSUPERUSER / NOBYPASSRLS role inside one transaction with
 ``app.current_tenant`` set (the shape ``tenant_connection`` gives the route). Everything
 is rolled back at the end; nothing is left in the database and nothing executes irrigation.
 
-Run: ``TEST_DATABASE_URL=<restricted role DSN> pytest -m integration <this file>``. CI runs
-it as ``sahool_app_test`` with ``FEASIBILITY_STORED_SCHEDULE_CERTIFICATION_REQUIRED=1``,
-where a missing driver, a missing DSN or a privileged role is a failure, not a skip.
+The route half drives ``POST /api/v1/economics/feasibility`` over HTTP into the platform app,
+whose ``tenant_connection`` runs on a real pool of the same restricted role (no stand-in
+connection): a schedule the caller's tenant stored is read and costed; a digest it has not
+stored and another tenant's stored schedule both answer 422 "no stored schedule"; and with
+the store unavailable (the real pool closed, or a pool aimed at a port nothing listens on) a
+stored reference answers 503 while inline and manual scenarios still answer 200, because they
+never open a connection. Those schedules are committed by the real writer under the
+restricted role, so the schema owner (``TEST_DATABASE_ADMIN_URL``) deletes this file's own
+random tenants afterwards; it seeds nothing.
+
+Run: ``TEST_DATABASE_URL=<restricted role DSN> TEST_DATABASE_ADMIN_URL=<owner DSN> pytest -m
+integration <this file>``. CI runs it as ``sahool_app_test`` with
+``FEASIBILITY_STORED_SCHEDULE_CERTIFICATION_REQUIRED=1``, where a missing driver, a missing
+DSN or a privileged role is a failure, not a skip.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import socket
 import sys
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -35,18 +48,25 @@ CERTIFICATION_REQUIRED = os.getenv("FEASIBILITY_STORED_SCHEDULE_CERTIFICATION_RE
 
 try:
     import asyncpg
+    import httpx
 except ImportError:
     if CERTIFICATION_REQUIRED:
         raise
     asyncpg = pytest.importorskip("asyncpg", reason="asyncpg is not installed")
+    httpx = pytest.importorskip("httpx", reason="httpx is not installed")
 
 _DSN = os.getenv("TEST_DATABASE_URL") or ""
-if CERTIFICATION_REQUIRED and not _DSN:
+_ADMIN_DSN = os.getenv("TEST_DATABASE_ADMIN_URL") or ""
+if CERTIFICATION_REQUIRED and not (_DSN and _ADMIN_DSN):
     raise RuntimeError(
         "FEASIBILITY_STORED_SCHEDULE_CERTIFICATION_REQUIRED=1 needs TEST_DATABASE_URL"
+        " and TEST_DATABASE_ADMIN_URL"
     )
 pytestmark.append(
     pytest.mark.skipif(not _DSN, reason="needs TEST_DATABASE_URL (a restricted application role)")
+)
+_needs_owner = pytest.mark.skipif(
+    not _ADMIN_DSN, reason="needs TEST_DATABASE_ADMIN_URL (cleans the committed route rows)"
 )
 
 _TENANT_A = "aaaaaaaa-0000-4000-8000-0000000fea5a"
@@ -54,11 +74,11 @@ _TENANT_B = "bbbbbbbb-0000-4000-8000-0000000fea5b"
 _START = datetime(2026, 7, 13, 6, tzinfo=UTC)
 
 
-def _solved_schedule() -> dict:
+def _solved_schedule(tenant_id: str = _TENANT_A) -> dict:
     from api.hourly_energy_aware_irrigation_mpc import solve_hourly_energy_aware_mpc
 
     schedule = solve_hourly_energy_aware_mpc(
-        tenant_id=_TENANT_A,
+        tenant_id=tenant_id,
         field_id="field-feasibility",
         season_id="season-feasibility",
         canonical_water_state={
@@ -146,6 +166,17 @@ def _scenario_referencing(digest: str) -> dict:
     }
 
 
+async def _require_restricted_role(conn) -> None:
+    role = await conn.fetchrow(
+        "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user"
+    )
+    if role["rolsuper"] or role["rolbypassrls"]:
+        message = "the RLS half needs a NOSUPERUSER NOBYPASSRLS role in TEST_DATABASE_URL"
+        if CERTIFICATION_REQUIRED:
+            pytest.fail(message)
+        pytest.skip(message)
+
+
 async def test_stored_schedule_resolves_for_its_tenant_only():
     import api.main  # noqa: F401 — main first: it registers the routers it imports last
     from api.feasibility_models import LifecycleScenario
@@ -154,14 +185,7 @@ async def test_stored_schedule_resolves_for_its_tenant_only():
 
     conn = await asyncpg.connect(_DSN)
     try:
-        role = await conn.fetchrow(
-            "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user"
-        )
-        if role["rolsuper"] or role["rolbypassrls"]:
-            message = "the RLS half needs a NOSUPERUSER NOBYPASSRLS role in TEST_DATABASE_URL"
-            if CERTIFICATION_REQUIRED:
-                pytest.fail(message)
-            pytest.skip(message)
+        await _require_restricted_role(conn)
         transaction = conn.transaction()
         await transaction.start()
         try:
@@ -203,3 +227,160 @@ async def test_stored_schedule_resolves_for_its_tenant_only():
             await transaction.rollback()
     finally:
         await conn.close()
+
+
+# ── the route, over HTTP, on the real tenant_connection ───────────────────────────────
+
+
+class _Platform:
+    """The platform app with ``_DB_POOL`` = a real pool of the restricted role.
+
+    Two random tenants per use; the schedules the real writer commits for them are deleted by
+    the schema owner afterwards (the restricted role holds no DELETE on v179).
+    """
+
+    def __init__(self):
+        self.tenant = str(uuid.uuid4())
+        self.other_tenant = str(uuid.uuid4())
+
+    async def __aenter__(self):
+        import api.main as main
+        import api.routers.economics  # noqa: F401 — registers the route (main imports it last)
+
+        self.main = main
+        self.admin = await asyncpg.connect(_ADMIN_DSN)
+        self.pool = await asyncpg.create_pool(_DSN, min_size=1, max_size=2)
+        async with self.pool.acquire() as conn:
+            await _require_restricted_role(conn)
+        self._saved_pool = main._DB_POOL
+        main._DB_POOL = self.pool
+        self.acting = {"user": None}
+        main.app.dependency_overrides[main.get_current_user] = lambda: self.acting["user"]
+        self.http = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=main.app, raise_app_exceptions=False),
+            base_url="http://platform",
+            timeout=60,
+        )
+        return self
+
+    async def __aexit__(self, *exc):
+        try:
+            await self.http.aclose()
+            self.main.app.dependency_overrides.pop(self.main.get_current_user, None)
+            self.main._DB_POOL = self._saved_pool
+            await self.pool.close()
+        finally:
+            try:
+                tenants = [self.tenant, self.other_tenant]
+                for table in ("hourly_irrigation_mpc_actions", "hourly_irrigation_mpc_schedules"):
+                    await self.admin.execute(
+                        f"DELETE FROM {table} WHERE tenant_id = ANY($1::uuid[])", tenants
+                    )
+            finally:
+                await self.admin.close()
+
+    async def store(self, tenant: str) -> str:
+        """Commit a schedule solved for ``tenant`` through the real writer; return its digest."""
+        from api.irrigation_runtime_orchestrator import _persist_schedule
+
+        schedule = _solved_schedule(tenant)
+        async with self.pool.acquire() as conn, conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+            await _persist_schedule(conn, schedule)
+        return schedule["schedule_digest"]
+
+    async def feasibility(self, tenant: str, scenario: dict):
+        from core.canonical_schemas import UserRole, UserSchema
+
+        self.acting["user"] = UserSchema(
+            user_id="feasibility-reader", tenant_id=tenant, role=UserRole.MANAGER, name_ar="مدير"
+        )
+        payload = {"area_ha": 50, "yield_t_per_ha": 1, "price_per_t": 10}
+        return await self.http.post(
+            "/api/v1/economics/feasibility", json=payload | {"lifecycle_scenario": scenario}
+        )
+
+
+def _manual_scenario() -> dict:
+    scenario = _scenario_referencing("0" * 64)
+    grid = scenario["options"][0]
+    del grid["derived_from"]
+    grid.update(annual_delivered_m3=1000, annual_energy_kwh=100)
+    return scenario
+
+
+def _inline_scenario(tenant: str) -> dict:
+    schedule = _solved_schedule(tenant)
+    scenario = _scenario_referencing(schedule["schedule_digest"])
+    scenario["options"][0]["derived_from"]["periods"][0]["result"] = schedule
+    return scenario
+
+
+@_needs_owner
+async def test_route_costs_a_schedule_the_callers_tenant_stored():
+    async with _Platform() as live:
+        digest = await live.store(live.tenant)
+        response = await live.feasibility(live.tenant, _scenario_referencing(digest))
+        assert response.status_code == 200, response.text
+        grid = response.json()["lifecycle_scenario"]["options"][0]
+        period = grid["quantity_provenance"]["derivation"]["periods"][0]
+        assert period["source_custody"] == "stored_tenant_record"
+        assert period["source_digest"] == digest
+        assert grid["quantity_provenance"]["annual_energy_kwh"]["source_digests"] == [digest]
+        assert grid["assumptions"]["annual_energy_kwh"] == pytest.approx(
+            4.8 * 500 * 0.3 * 2160 / 24
+        )
+
+
+@_needs_owner
+async def test_route_refuses_a_digest_the_tenant_has_not_stored():
+    async with _Platform() as live:
+        response = await live.feasibility(live.tenant, _scenario_referencing("7" * 64))
+        assert response.status_code == 422, response.text
+        assert "no stored schedule" in response.text
+
+
+@_needs_owner
+async def test_route_cannot_resolve_another_tenants_stored_schedule():
+    async with _Platform() as live:
+        digest = await live.store(live.other_tenant)
+        # Positive control: the record is there and resolves for the tenant that stored it.
+        owner = await live.feasibility(live.other_tenant, _scenario_referencing(digest))
+        assert owner.status_code == 200, owner.text
+        response = await live.feasibility(live.tenant, _scenario_referencing(digest))
+        assert response.status_code == 422, response.text
+        assert "no stored schedule" in response.text
+
+
+def _port_nothing_listens_on() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+@_needs_owner
+@pytest.mark.parametrize("outage", ["closed_pool", "unreachable_server"])
+async def test_an_unavailable_store_is_503_and_inline_or_manual_scenarios_never_touch_it(outage):
+    """No stand-in: the app's own pool is closed, or a real pool aims at a dead port."""
+    async with _Platform() as live:
+        if outage == "closed_pool":
+            await live.pool.close()
+        else:
+            dead = await asyncpg.create_pool(
+                f"postgresql://nobody@127.0.0.1:{_port_nothing_listens_on()}/none",
+                min_size=0,
+                max_size=1,
+                timeout=5,
+            )
+            live.main._DB_POOL = dead
+        try:
+            stored = await live.feasibility(live.tenant, _scenario_referencing("7" * 64))
+            assert stored.status_code == 503, stored.text
+            # Same app, same dead store: these answer because they never open a connection.
+            for scenario in (_manual_scenario(), _inline_scenario(live.tenant)):
+                response = await live.feasibility(live.tenant, scenario)
+                assert response.status_code == 200, response.text
+        finally:
+            if outage != "closed_pool":
+                live.main._DB_POOL = live.pool
+                await dead.close()
