@@ -199,7 +199,7 @@ async def test_stored_schedule_resolves_for_its_tenant_only():
             await _persist_schedule(conn, schedule)
 
             stored = await load_stored_mpc_schedules(
-                conn, tenant_id=_TENANT_A, digests=[digest, "0" * 64]
+                conn, tenant_id=_TENANT_A, digests=[digest, "0" * 64], require_visible_field=False
             )
             assert list(stored) == [digest]
             assert stored[digest] == json.loads(json.dumps(schedule, default=str))
@@ -219,10 +219,10 @@ async def test_stored_schedule_resolves_for_its_tenant_only():
             # Another tenant's context cannot see the record, whichever tenant it names.
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", _TENANT_B)
             assert (
-                await load_stored_mpc_schedules(conn, tenant_id=_TENANT_B, digests=[digest]) == {}
+                await load_stored_mpc_schedules(conn, tenant_id=_TENANT_B, digests=[digest], require_visible_field=False) == {}
             )
             assert (
-                await load_stored_mpc_schedules(conn, tenant_id=_TENANT_A, digests=[digest]) == {}
+                await load_stored_mpc_schedules(conn, tenant_id=_TENANT_A, digests=[digest], require_visible_field=False) == {}
             )
             other = LifecycleScenario.model_validate(_scenario_referencing(digest))
             with pytest.raises(ValueError, match="no stored schedule"):
@@ -398,7 +398,7 @@ async def _farm_scoped_lookups(live) -> dict[str, int]:
 async def test_route_withholds_a_stored_schedule_of_a_field_the_caller_cannot_see(farm_scope_on):
     """Same tenant, farm scope on: a schedule of a field outside the caller's farms is an
     unknown digest (422 "no stored schedule"), the rule the hourly route applies before it
-    solves (``_field_belongs_to_tenant``); the owner, who sees every farm, still resolves it."""
+    solves (a visible field row); the owner, who sees every farm, still resolves it."""
     async with _Platform() as live:
         assert await _farm_scoped_lookups(live) == {
             "vis:manager": 200,
@@ -416,12 +416,52 @@ async def test_negative_control_without_the_field_check_the_hidden_schedule_leak
     check's doing, not an artefact of the seed (the RLS on v179 is tenant-only)."""
     from api.routers import economics
 
-    async def every_field_visible(_user, _field_id):
-        return True
+    read_schedules = economics.load_stored_mpc_schedules
 
-    farm_scope_on.setattr(economics, "_field_belongs_to_tenant", every_field_visible)
+    async def tenant_only(conn, *, tenant_id, digests, **_kwargs):
+        return await read_schedules(
+            conn, tenant_id=tenant_id, digests=digests, require_visible_field=False
+        )
+
+    farm_scope_on.setattr(economics, "load_stored_mpc_schedules", tenant_only)
     async with _Platform() as live:
         assert (await _farm_scoped_lookups(live))["hid:manager"] == 200
+
+
+
+@_needs_owner
+async def test_route_resolves_schedule_and_visible_field_in_one_scope(farm_scope_on):
+    from contextlib import asynccontextmanager
+
+    from api import main
+    from api.routers import irrigation_mpc
+
+    async with _Platform() as live:
+        visible, hidden = await live.seed_farm_scope()
+        digests = [await live.store(live.tenant, field) for field in (visible, hidden)]
+        original = main.tenant_connection
+        calls = 0
+
+        @asynccontextmanager
+        async def counted(user, *args, **kwargs):
+            nonlocal calls
+            calls += 1
+            async with original(user, *args, **kwargs) as conn:
+                yield conn
+
+        farm_scope_on.setattr(main, "tenant_connection", counted)
+        # Negative control on the old cross-router helper, which captured the import.
+        farm_scope_on.setattr(irrigation_mpc, "tenant_connection", counted)
+        for digest, status in zip(digests, (200, 422), strict=True):
+            calls = 0
+            response = await live.feasibility(
+                live.tenant,
+                _scenario_referencing(digest),
+                role="manager",
+                user_id=_SCOPED_READER,
+            )
+            assert response.status_code == status, response.text
+            assert calls == 1
 
 
 def _manual_scenario() -> dict:
