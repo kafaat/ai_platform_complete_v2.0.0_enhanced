@@ -365,7 +365,11 @@ def test_geometry_only_retrieval_reaches_decision(monkeypatch):
 
     monkeypatch.setattr(geo, "fetch_annotations", retrieve)
     evidence = geo.fetch_scoped_annotations(
-        tenant_id=T, field_id="f1", field_geometry=FIELD, query="salinity", headers={"token": "test"}
+        tenant_id=T,
+        field_id="f1",
+        field_geometry=FIELD,
+        query="salinity",
+        headers={"token": "test"},
     )
     assert calls == [(T, "f1", {"token": "test"}), (T, None, {"token": "test"})]
     assert evidence["status"] == "evidence_available"
@@ -424,3 +428,56 @@ def test_indexed_field_cannot_be_overridden_by_geometry_scope():
     evidence = _scope([_ann(field_id="f2", scope={"geometry": INSIDE})])
     assert evidence["status"] == "evidence_required"
     assert evidence["rejected"][0]["reason"] == "field_scope_mismatch"
+
+
+def test_a_global_chunk_returned_by_both_searches_is_scoped_once(monkeypatch):
+    """Global references pass the exact field filter, so the fallback can return them again."""
+    from core.rag.production_qdrant import matches_scope_filters
+
+    from shared.knowledge import georag_evidence as geo
+
+    def chunk(cid, tenant, geometry, source_class, **provenance):
+        return KnowledgeChunk(
+            chunk_id=cid,
+            tenant_id=tenant,
+            text="salinity reference",
+            source_type=source_class,
+            document_id=f"doc-{cid}",
+            chunk_index=0,
+            total_chunks=1,
+            metadata={
+                "evidence_level": "document",
+                "source_class": source_class,
+                "source_uri": f"s3://b/{cid}",
+                "source_revision": "r1",
+                "field_id": None,
+                "spatial_scope": {"geometry": geometry},
+                **provenance,
+            },
+        )
+
+    corpus = [
+        chunk(
+            "global-far",
+            "__global__",
+            FAR,
+            "external_reference",
+            publisher="FAO",
+            license="CC-BY-4.0",
+        ),
+        chunk("local", T, INSIDE, "tenant_document"),
+    ]
+
+    def retrieve(**kwargs):
+        filters = {"field_id": kwargs["field_id"]}
+        hits = [c for c in corpus if matches_scope_filters(c, filters)]
+        return [RetrievedAnnotation(c, 0.5, 0.5, 0.1).as_annotation() for c in hits], None
+
+    monkeypatch.setattr(geo, "fetch_annotations", retrieve)
+    evidence = geo.fetch_scoped_annotations(
+        tenant_id=T, field_id="f1", field_geometry=FIELD, query="salinity"
+    )
+    assert evidence["status"] == "evidence_available"
+    assert [a["chunk_id"] for a in evidence["annotations"]] == ["local"]
+    # The global chunk came back from both searches but is one piece of evidence.
+    assert evidence["rejected"] == [{"chunk_id": "global-far", "reason": "geometry_disjoint"}]

@@ -246,7 +246,11 @@ def fetch_scoped_annotations(
         "field_geometry": field_geometry,
     }
     evidence = scope_annotations(annotations, retrieval_error=error, **context)
-    if error or evidence["status"] == "evidence_available" or parse_geometry(field_geometry) is None:
+    if (
+        error
+        or evidence["status"] == "evidence_available"
+        or parse_geometry(field_geometry) is None
+    ):
         return evidence
 
     candidates, error = fetch_annotations(
@@ -264,4 +268,22 @@ def fetch_scoped_annotations(
         and isinstance(row.get("spatial_scope"), dict)
         and row["spatial_scope"].get("geometry") is not None
     ]
-    return scope_annotations(annotations + geometry_only, **context)
+    return scope_annotations(_unique_chunks(annotations + geometry_only), **context)
+
+
+def _unique_chunks(rows: list[Any]) -> list[Any]:
+    """Drop repeats of one (tenant_id, chunk_id), keeping the first occurrence's position.
+
+    A global reference passes the exact field filter (it may lack a field dimension), so the
+    unfiltered fallback can return the same chunk again; it is one piece of evidence.
+    """
+    seen: set[tuple[Any, Any]] = set()
+    unique: list[Any] = []
+    for row in rows:
+        if isinstance(row, dict) and row.get("chunk_id") is not None:
+            key = (row.get("tenant_id"), row["chunk_id"])
+            if key in seen:
+                continue
+            seen.add(key)
+        unique.append(row)
+    return unique
