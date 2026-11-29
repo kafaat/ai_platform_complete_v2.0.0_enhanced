@@ -67,6 +67,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 from fractions import Fraction
 
+from shared.precision_agriculture.rtk_survey import SurveyIntakeResult, grid_idw
+
 ENGINE_VERSION = "earthworks-v1"
 
 # Geographic CRSs: degrees, not metres — refused by name so the message is explicit.
@@ -1112,3 +1114,81 @@ def grid_from_survey_points(
         "max_within_cell_range_m": max(spreads, default=None),
         "method": "cell_mean_no_interpolation",
     }
+
+
+def compute_earthworks_from_rtk(
+    survey: SurveyIntakeResult,
+    boundary: FieldBoundary,
+    plane: TargetPlane,
+    *,
+    cell_size_m: float,
+    search_radius_m: float,
+    extent: tuple[float, float, float, float] | None = None,
+    exclude_flagged_outliers: bool = False,
+    min_points_per_cell: int = 1,
+    on_grade_tolerance_m: float | None = None,
+) -> dict:
+    """Consume the validated RTK intake directly in the earthworks engine.
+
+    IDW publishes a south-west corner and northward rows; earthworks requires
+    a north-west corner and southward rows. Reverse the rows and shift the
+    origin by the full grid height, without moving cell centres or changing z.
+    The intersection of the two engines' verified CRS sets is enforced by the
+    earthworks validator; there is no implicit reprojection or datum shift.
+
+    Point accuracy is not an accuracy assessment of the interpolated surface.
+    The surface therefore has no asserted accuracy. Its source is the digest
+    of the actual IDW grid, which binds the accepted points and interpolation
+    settings. This is a design estimate, not a local approval or a survey
+    accuracy certificate. Partial coverage never exports costable quantities.
+    """
+    if not isinstance(survey, SurveyIntakeResult) or not survey.ok:
+        raise EarthworksInputError("a validated RTK survey is required")
+    crs = normalise_crs(survey.crs)
+    if boundary.crs != crs or plane.crs != crs:
+        raise EarthworksInputError("RTK, boundary and target plane CRS must agree")
+    if plane.vertical_datum != survey.vertical_datum:
+        raise EarthworksInputError("RTK and target plane vertical datum must agree")
+
+    grid = grid_idw(
+        survey,
+        cell_size_m=cell_size_m,
+        search_radius_m=search_radius_m,
+        extent=extent,
+        exclude_flagged_outliers=exclude_flagged_outliers,
+        min_points_per_cell=min_points_per_cell,
+    )
+    if grid["origin_corner"] != "south_west" or grid["row_axis"] != "north":
+        raise EarthworksInputError("unsupported RTK grid orientation")
+    surface = ElevationGrid(
+        origin_x=grid["origin_x"],
+        origin_y=grid["origin_y"] + grid["rows"] * grid["cell_size_m"],
+        cell_size_m=grid["cell_size_m"],
+        rows=grid["rows"],
+        cols=grid["cols"],
+        z=tuple(tuple(row) for row in reversed(grid["z"])),
+        crs=crs,
+        vertical_datum=grid["vertical_datum"],
+        source=f"rtk:idw:{grid['digest']}",
+        accuracy_m=None,
+        horizontal_unit="m",
+        vertical_unit="m",
+    )
+    result = compute_earthworks(
+        surface, boundary, plane, on_grade_tolerance_m=on_grade_tolerance_m
+    )
+    result["rtk_grid_provenance"] = {
+        "basis": "interpolated_survey_design_estimate",
+        "grid_digest": grid["digest"],
+        "points_digest": grid["points_digest"],
+        "points_used": grid["points_used"],
+        "excluded_outlier_ids": grid["excluded_outlier_ids"],
+        "rejected_point_count": len(survey.rejected),
+        "origin_corner": "north_west",
+        "row_axis": "south",
+        "interpolation_method": grid["method"],
+        "search_radius_m": grid["search_radius_m"],
+        "min_points_per_cell": grid["min_points_per_cell"],
+        "grid_accuracy_verified": False,
+    }
+    return result
