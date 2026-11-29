@@ -6938,6 +6938,8 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
+        "tests_v9/test_inspection_work_order_live_pg.py",
+        "tests_v9/test_inspection_work_order_pre_v294_live_pg.py",
         "tests_v9/test_work_order_field_task_link_live_pg.py"
       ],
       "learning_linked": false,
@@ -6949,6 +6951,11 @@
       "test_evidence_attribution": [
         {
           "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_inspection_work_orders_unit.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_work_order.py",
           "signal": "pytest.mark.unit"
         },
@@ -6956,6 +6963,16 @@
           "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_work_order_from_recommendation.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_inspection_work_order_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_inspection_work_order_pre_v294_live_pg.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "unit",
@@ -6990,6 +7007,7 @@
       ],
       "title": "Work orders",
       "unit_test_paths": [
+        "services/sahool-platform/tests/test_inspection_work_orders_unit.py",
         "services/sahool-platform/tests/test_work_order.py",
         "services/sahool-platform/tests/test_work_order_from_recommendation.py",
         "tests_v9/test_recommendation_work_order_idempotency.py",
@@ -7993,7 +8011,9 @@
       },
       "integration_test_paths": [
         "frontend/e2e/equipment-history-keyboard.spec.ts",
-        "tests_v9/test_equipment_schedule_wiring.py"
+        "tests_v9/test_equipment_schedule_wiring.py",
+        "tests_v9/test_inspection_work_order_live_pg.py",
+        "tests_v9/test_inspection_work_order_pre_v294_live_pg.py"
       ],
       "learning_linked": false,
       "maturity_alignment": "declared_above_evidence",
@@ -8010,6 +8030,16 @@
         {
           "evidence_type": "integration",
           "path": "tests_v9/test_equipment_schedule_wiring.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_inspection_work_order_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_inspection_work_order_pre_v294_live_pg.py",
           "signal": "pytest.mark.integration"
         }
       ],
@@ -11358,6 +11388,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_farmland_lifecycle.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_indicator_observations_route.py",
           "signal": "pytest.mark.unit"
         },
@@ -11760,6 +11795,7 @@
         "services/decision-service/tests/test_outbox_backlog_truthfulness.py",
         "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
         "services/decision-service/tests/test_tenant_binding_force_rls.py",
+        "services/sahool-platform/tests/test_farmland_lifecycle.py",
         "services/sahool-platform/tests/test_indicator_observations_route.py",
         "services/sahool-platform/tests/test_prescriptions_router.py",
         "tests/irrigation/test_irrigation_v195_capacity_reservation_core.py",

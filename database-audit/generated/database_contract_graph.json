@@ -280,6 +280,8 @@
       "v290_scouting_verification_initial_state.sql",
       "v291_scouting_task_page_index.sql",
       "v292_inspection_equipment_evidence.sql",
+      "v293_aquifer_budget_authority.sql",
+      "v294_inspection_work_order_link.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -594,6 +596,27 @@
       "name": "tenant_isolation",
       "source": "v230_drawing_features.sql",
       "table": "drawing_features"
+    },
+    {
+      "has_using": false,
+      "has_with_check": true,
+      "name": "inspection_work_order_append",
+      "source": "v294_inspection_work_order_link.sql",
+      "table": "equipment_maintenance_inspection_links"
+    },
+    {
+      "has_using": true,
+      "has_with_check": false,
+      "name": "inspection_work_order_read",
+      "source": "v294_inspection_work_order_link.sql",
+      "table": "equipment_maintenance_inspection_links"
+    },
+    {
+      "has_using": true,
+      "has_with_check": false,
+      "name": "sc_farm_scope",
+      "source": "v294_inspection_work_order_link.sql",
+      "table": "equipment_maintenance_inspection_links"
     },
     {
       "has_using": true,
@@ -1998,17 +2021,17 @@
   ],
   "schema_version": 1,
   "summary": {
-    "manifest_entries": 281,
+    "manifest_entries": 283,
     "manifest_missing_count": 0,
-    "policies": 244,
+    "policies": 247,
     "production_certified": false,
-    "rls_enabled": 237,
-    "rls_forced": 218,
+    "rls_enabled": 238,
+    "rls_forced": 219,
     "runtime_verified": false,
-    "sql_files": 304,
-    "tables": 367,
+    "sql_files": 308,
+    "tables": 368,
     "tenant_rls_gaps": 139,
-    "tenant_tables": 348,
+    "tenant_tables": 349,
     "unlisted_sql_count": 0
   },
   "tables": [
@@ -3201,6 +3224,23 @@
       "write_policy_with_check": false
     },
     {
+      "code_readers": [
+        "services/sahool-platform/api/routers/equipment.py"
+      ],
+      "code_writers": [
+        "services/sahool-platform/api/routers/equipment.py"
+      ],
+      "created_in": "v294_inspection_work_order_link.sql",
+      "has_tenant_id": true,
+      "manifest_position": 280,
+      "policy_count": 3,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "table": "equipment_maintenance_inspection_links",
+      "tenant_rls_gap": false,
+      "write_policy_with_check": true
+    },
+    {
       "code_readers": [],
       "code_writers": [],
       "created_in": "v109_phase9_iot_execution_adapters.sql",
@@ -3255,6 +3295,7 @@
         "services/sahool-platform/api/event_bus.py",
         "services/sahool-platform/api/event_replay.py",
         "services/sahool-platform/api/field_context.py",
+        "services/sahool-platform/api/irrigation_execution_request_port.py",
         "services/sahool-platform/api/routers/admin.py",
         "services/sahool-platform/api/routers/field_workspace_timeline.py",
         "services/sahool-platform/api/routers/fields.py",
@@ -4435,6 +4476,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/routers/economics.py",
         "services/sahool-platform/api/routers/internal_service.py"
       ],
       "code_writers": [
@@ -4452,7 +4494,10 @@
       "write_policy_with_check": true
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/irrigation_reservation_adapter.py",
+        "services/sahool-platform/api/irrigation_source_binding.py"
+      ],
       "code_writers": [
         "services/sahool-platform/api/irrigation_reservation_adapter.py"
       ],
@@ -4890,7 +4935,8 @@
     {
       "code_readers": [
         "services/sahool-platform/api/irrigation_authoritative_resolver.py",
-        "services/sahool-platform/api/irrigation_path_query.py"
+        "services/sahool-platform/api/irrigation_path_query.py",
+        "services/sahool-platform/api/irrigation_source_binding.py"
       ],
       "code_writers": [],
       "created_in": "v171_pump_hydraulic_network_capability.sql",
@@ -5152,7 +5198,8 @@
       "code_readers": [
         "services/sahool-platform/api/irrigation_reservation_adapter.py",
         "services/sahool-platform/api/irrigation_reservation_lifecycle.py",
-        "services/sahool-platform/api/irrigation_reservation_lifecycle_worker.py"
+        "services/sahool-platform/api/irrigation_reservation_lifecycle_worker.py",
+        "services/sahool-platform/api/irrigation_source_binding.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/irrigation_reservation_adapter.py"
@@ -5290,8 +5337,12 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
-      "code_writers": [],
+      "code_readers": [
+        "services/sahool-platform/api/irrigation_source_binding.py"
+      ],
+      "code_writers": [
+        "services/sahool-platform/api/irrigation_source_binding.py"
+      ],
       "created_in": "v170_water_source_well_digital_twin.sql",
       "has_tenant_id": true,
       "manifest_position": 175,

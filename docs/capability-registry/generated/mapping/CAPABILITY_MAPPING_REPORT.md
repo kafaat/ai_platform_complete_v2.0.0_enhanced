@@ -12,9 +12,9 @@
 - Mapped: **77**
 - Unmapped: **4**
 - Multi-dimensional mappings: **46**
-- Files scanned: **7797**
-- Ambiguous artifacts queued: **266**
-- Unmapped artifacts queued: **3718**
+- Files scanned: **7819**
+- Ambiguous artifacts queued: **271**
+- Unmapped artifacts queued: **3728**
 
 ## Capability coverage
 
@@ -31,7 +31,7 @@
 | DEC-009 | decision | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
 | DEC-010 | decision | 4 | 93 | 59 | 8 | 0 | 0 | 9 | 5 |
 | FM-001 | farm_management | 17 | 2 | 30 | 12 | 1 | 0 | 49 | 6 |
-| FM-002 | farm_management | 40 | 44 | 100 | 30 | 20 | 35 | 67 | 7 |
+| FM-002 | farm_management | 40 | 44 | 100 | 31 | 20 | 35 | 67 | 7 |
 | FM-003 | farm_management | 15 | 56 | 5 | 62 | 3 | 2 | 18 | 7 |
 | FM-004 | farm_management | 34 | 82 | 68 | 51 | 20 | 15 | 63 | 7 |
 | FM-005 | farm_management | 13 | 0 | 0 | 15 | 6 | 1 | 8 | 5 |
@@ -57,12 +57,12 @@
 | IRR-009 | irrigation | 9 | 1 | 7 | 8 | 2 | 0 | 14 | 6 |
 | IRR-010 | irrigation | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | OPS-001 | operations | 0 | 0 | 20 | 9 | 0 | 1 | 4 | 4 |
-| OPS-002 | operations | 4 | 9 | 6 | 4 | 1 | 0 | 8 | 6 |
+| OPS-002 | operations | 4 | 9 | 11 | 4 | 1 | 0 | 11 | 6 |
 | OPS-003 | operations | 10 | 28 | 50 | 19 | 6 | 18 | 24 | 7 |
 | OPS-004 | operations | 3 | 12 | 14 | 12 | 0 | 21 | 28 | 6 |
 | OPS-005 | operations | 2 | 2 | 9 | 14 | 1 | 13 | 12 | 7 |
 | OPS-006 | operations | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| OPS-007 | operations | 0 | 0 | 3 | 0 | 0 | 1 | 2 | 3 |
+| OPS-007 | operations | 0 | 0 | 7 | 0 | 0 | 1 | 4 | 3 |
 | OPS-008 | operations | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | PA-001 | precision | 9 | 34 | 8 | 2 | 1 | 0 | 11 | 6 |
 | PA-002 | precision | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
@@ -78,7 +78,7 @@
 | SAT-007 | satellite | 1 | 1 | 0 | 0 | 0 | 0 | 3 | 3 |
 | SAT-008 | satellite | 3 | 1 | 7 | 4 | 0 | 0 | 6 | 5 |
 | SAT-009 | satellite | 12 | 52 | 0 | 11 | 2 | 1 | 28 | 6 |
-| SEC-001 | security | 16 | 19 | 100 | 62 | 0 | 0 | 93 | 5 |
+| SEC-001 | security | 16 | 19 | 100 | 62 | 0 | 0 | 94 | 5 |
 | SEC-002 | security | 3 | 0 | 0 | 4 | 0 | 0 | 5 | 3 |
 | SEC-003 | security | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | SEC-004 | security | 6 | 9 | 19 | 1 | 5 | 5 | 15 | 7 |

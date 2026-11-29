@@ -1383,6 +1383,28 @@
     ]
   },
   {
+    "path": "docs/farmland/AQUIFER_BUDGET_DESIGN.md",
+    "kind": "other",
+    "candidates": [
+      {
+        "capability_id": "FM-002",
+        "score": 11,
+        "signals": [
+          "path:farm",
+          "content:farm"
+        ]
+      },
+      {
+        "capability_id": "SEC-001",
+        "score": 10,
+        "signals": [
+          "content:rls",
+          "content:tenant isolation"
+        ]
+      }
+    ]
+  },
+  {
     "path": "docs/history/COMPETITIVE_ANALYSIS.md",
     "kind": "other",
     "candidates": [
@@ -2764,6 +2786,28 @@
         "signals": [
           "path:field task",
           "content:field task"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "migrations/v294_inspection_work_order_link.sql",
+    "kind": "database",
+    "candidates": [
+      {
+        "capability_id": "OPS-002",
+        "score": 14,
+        "signals": [
+          "path:work order",
+          "content:work order"
+        ]
+      },
+      {
+        "capability_id": "OPS-007",
+        "score": 12,
+        "signals": [
+          "content:equipment maintenance",
+          "content:Maintenance"
         ]
       }
     ]
@@ -5382,6 +5426,28 @@
     ]
   },
   {
+    "path": "services/sahool-platform/tests/test_farmland_lifecycle.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "FM-002",
+        "score": 11,
+        "signals": [
+          "path:farm",
+          "content:farm"
+        ]
+      },
+      {
+        "capability_id": "SEC-001",
+        "score": 8,
+        "signals": [
+          "content:rls",
+          "content:Tenant RLS"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/sahool-platform/tests/test_field_intelligence_card.py",
     "kind": "tests",
     "candidates": [
@@ -6284,6 +6350,50 @@
         "signals": [
           "content:NDVI",
           "dedup:NDVI=ndvi"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_inspection_work_order_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "OPS-002",
+        "score": 14,
+        "signals": [
+          "path:work order",
+          "content:work order"
+        ]
+      },
+      {
+        "capability_id": "OPS-007",
+        "score": 12,
+        "signals": [
+          "content:equipment maintenance",
+          "content:Maintenance"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_inspection_work_order_pre_v294_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "OPS-002",
+        "score": 14,
+        "signals": [
+          "path:work order",
+          "content:work order"
+        ]
+      },
+      {
+        "capability_id": "OPS-007",
+        "score": 12,
+        "signals": [
+          "content:equipment maintenance",
+          "content:Maintenance"
         ]
       }
     ]

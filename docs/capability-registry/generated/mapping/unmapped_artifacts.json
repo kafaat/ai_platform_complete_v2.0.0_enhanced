@@ -2952,6 +2952,14 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v293_aquifer_budget_authority.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v293_aquifer_budget_authority.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v31_fields_manager.sql",
     "kind": "database"
   },
@@ -11572,6 +11580,14 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_aquifer_budget_live_pg.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_aquifer_budget_unit.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_architecture_compose_edges.py",
     "kind": "tests"
   },
@@ -12064,6 +12080,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_crop_suitability_contract.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_crop_twin.py",
     "kind": "tests"
   },
@@ -12252,6 +12272,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_earthworks_engine.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_economic_state.py",
     "kind": "tests"
   },
@@ -12421,6 +12445,14 @@
   },
   {
     "path": "tests_v9/test_fcm_http_v1.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_feasibility_quantities.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_feasibility_stored_schedule_live_pg.py",
     "kind": "tests"
   },
   {
@@ -13852,6 +13884,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_recommendation_policy_savepoint_live_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_recommendation_runtime_reachability.py",
     "kind": "tests"
   },
@@ -13961,6 +13997,10 @@
   },
   {
     "path": "tests_v9/test_rs_anomaly_reservation_live_pg.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_rtk_survey.py",
     "kind": "tests"
   },
   {

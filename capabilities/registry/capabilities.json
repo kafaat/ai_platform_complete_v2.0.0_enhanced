@@ -726,7 +726,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 29
+        "tests": 30
       }
     },
     {
@@ -747,8 +747,8 @@
       "services": [],
       "apis": [
         "GET /api/v1/decision/economics @ services/sahool-platform/api/routers/decision_impact.py:185",
-        "GET /api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:51",
-        "GET /api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:26",
+        "GET /api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:118",
+        "GET /api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:87",
         "GET /api/v1/farm-ledger/budgets/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:539",
         "GET /api/v1/farm-ledger/variance/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:614",
         "GET /api/v1/orchard/economics @ services/sahool-platform/api/routers/orchard.py:30",
@@ -756,7 +756,7 @@
         "GET /internal/field-tasks/tasks/{task_id}/cost-trace @ services/field-management-service/fm_task_costs.py:147",
         "GET /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:214",
         "POST /api/v1/crop-twin/decision/profit-aware @ services/sahool-platform/api/routers/crop_twin.py:617",
-        "POST /api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:32",
+        "POST /api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:93",
         "POST /api/v1/farm-ledger/budgets @ services/sahool-platform/api/routers/farm_operations_ledger.py:473",
         "POST /api/v1/scenario/economics @ services/sahool-platform/api/routers/scenario.py:145",
         "POST /internal/seasons/{season_id}/costs @ services/scout-ingest-service/season_api.py:624",
@@ -773,6 +773,8 @@
         "services/sahool-platform/tests/test_profit_aware_decision_endpoint.py",
         "services/sahool-platform/tests/test_water_cost_numeric_contract.py",
         "tests/architecture/test_platform_route_budget_guard.py",
+        "tests_v9/test_aquifer_budget_live_pg.py",
+        "tests_v9/test_aquifer_budget_unit.py",
         "tests_v9/test_brain_hot_budget_ci.py",
         "tests_v9/test_c4_economics_erp_payment_boundary_guard.py",
         "tests_v9/test_ci_suite_invocation_budget.py",
@@ -815,9 +817,17 @@
         {
           "type": "repository",
           "path": "migrations/v276_task_cost_trace.down.sql"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v293_aquifer_budget_authority.down.sql"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v293_aquifer_budget_authority.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=0, apis=15, tests=13, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=0, apis=15, tests=15, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -3268,8 +3278,8 @@
         "GET /api/v1/recommendations/{rec_id} @ services/sahool-platform/api/routers/recommendations.py:750",
         "GET /api/v1/weather/action-recommendation @ services/sahool-platform/api/routers/weather.py:2541",
         "POST /api/v1/fields/{field_id}/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:202",
-        "POST /api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:609",
-        "POST /api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:385",
+        "POST /api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:740",
+        "POST /api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:479",
         "POST /api/v1/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:115",
         "POST /api/v1/recommendations/outcomes @ services/sahool-platform/api/routers/recommendations.py:579",
         "POST /api/v1/weather/recommendations/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2890",
@@ -3301,6 +3311,7 @@
         "services/sahool-platform/tests/test_work_order_from_recommendation.py",
         "tests_v9/test_irrigation_recommendation_policy.py",
         "tests_v9/test_recommendation_enriched_passthrough.py",
+        "tests_v9/test_recommendation_policy_savepoint_live_pg.py",
         "tests_v9/test_recommendation_runtime_reachability.py",
         "tests_v9/test_recommendation_runtime_wiring.py",
         "tests_v9/test_recommendation_wiring_preconditions.py",
@@ -3342,7 +3353,7 @@
           "path": "services/ai_agronomist/recommendation_events.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=11, tests=23, ui=0, mobile=4. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=11, tests=24, ui=0, mobile=4. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": "5",
@@ -3385,6 +3396,7 @@
         "services/sahool-platform/tests/test_etc_estimate_is_not_irrigation_schedule_f5.py",
         "services/sahool-platform/tests/test_irrigation_schedule_create_contract.py",
         "tests_v9/test_equipment_schedule_wiring.py",
+        "tests_v9/test_feasibility_stored_schedule_live_pg.py",
         "tests_v9/test_hourly_mpc_schedule_writer_live_pg.py",
         "tests_v9/test_irrigation_schedule_conflict_v29_5_op.py"
       ],
@@ -3395,7 +3407,7 @@
         "audit_events": []
       },
       "evidence": [],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=4, tests=8, ui=0, mobile=1. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=4, tests=9, ui=0, mobile=1. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -4203,8 +4215,11 @@
       "ui_consumers": [],
       "mobile_consumers": [],
       "tests": [
+        "services/sahool-platform/tests/test_inspection_work_orders_unit.py",
         "services/sahool-platform/tests/test_work_order.py",
         "services/sahool-platform/tests/test_work_order_from_recommendation.py",
+        "tests_v9/test_inspection_work_order_live_pg.py",
+        "tests_v9/test_inspection_work_order_pre_v294_live_pg.py",
         "tests_v9/test_recommendation_work_order_idempotency.py",
         "tests_v9/test_telegram_work_order_delivery.py",
         "tests_v9/test_work_order_field_task_link_live_pg.py",
@@ -4230,9 +4245,17 @@
         {
           "type": "repository",
           "path": "services/sahool-platform/core/work_order_from_recommendation.py"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v294_inspection_work_order_link.down.sql"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v294_inspection_work_order_link.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=1, tests=8, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=1, tests=11, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -4652,10 +4675,10 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "GET /api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:96",
-        "GET /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:219",
-        "POST /api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:40",
-        "POST /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:152"
+        "GET /api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:97",
+        "GET /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:242",
+        "POST /api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:41",
+        "POST /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:153"
       ],
       "ui_consumers": [
         "frontend/e2e/equipment-history-keyboard.spec.ts"
@@ -4740,8 +4763,8 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "GET /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:219",
-        "POST /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:152"
+        "GET /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:242",
+        "POST /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:153"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
