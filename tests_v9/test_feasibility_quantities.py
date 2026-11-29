@@ -1,0 +1,434 @@
+"""Feasibility costs traced to design/simulation quantities.
+
+The gap this measures: a lifecycle ``SupplyOption`` took ``annual_delivered_m3`` and
+``annual_energy_kwh`` only as typed numbers, so a cost could not be traced to the hourly
+schedule or design that produced them, and design quantities (earthworks cut/fill) had no
+way into the bill of quantities.
+
+Here the sources are the REAL solver outputs (the hourly energy-aware MPC and the
+reservoir/booster hourly plan), built with the same fixtures their own tests use. The
+expected values are recomputed in this file from the result's own rows, and the digests
+are recomputed with ``hashlib`` independently of the module under test.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "services" / "sahool-platform"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+pytestmark = pytest.mark.unit
+
+from api.feasibility_models import FeasibilityRequest  # noqa: E402
+from test_farmland_p1_network import request_for, run  # noqa: E402
+from test_hourly_energy_aware_irrigation_mpc import forecast, gate, solve, water  # noqa: E402
+
+YEAR_HOURS = 8760
+EARTHWORKS_DIGEST = "9" * 64
+
+
+def _sha(payload) -> str:
+    raw = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+    )
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _schedule(**kwargs) -> dict:
+    return solve(**kwargs).to_dict()
+
+
+def _network_result() -> dict:
+    return run(request_for("north", "summer")).model_dump(mode="json")
+
+
+def _mpc_period(schedule: dict, hours: int = 2160, ref: str = "summer peak week") -> dict:
+    return {
+        "source_kind": "hourly_energy_aware_mpc",
+        "source_digest": schedule["schedule_digest"],
+        "source_ref": ref,
+        "represented_hours_per_year": hours,
+        "result": schedule,
+    }
+
+
+def _derivation(*periods) -> dict:
+    return {"method": "representative_period_scaling.v1", "periods": list(periods)}
+
+
+def _option(kind: str, capital: float, price: float, **quantities) -> dict:
+    option = {
+        "source": kind,
+        "source_ref": "synthetic quote",
+        "boq": [
+            {
+                "item": "equipment",
+                "unit": "set",
+                "quantity": 1,
+                "unit_price": capital,
+                "service_life_years": 10,
+            }
+        ],
+        "annual_maintenance": 10,
+        "energy_price_per_kwh": price,
+    }
+    option.update(quantities)
+    return option
+
+
+def _scenario(grid: dict | None = None, **extra_grid) -> dict:
+    grid = grid or _option("grid", 100, 2, annual_delivered_m3=1000, annual_energy_kwh=100)
+    grid.update(extra_grid)
+    return {
+        "currency": "YER",
+        "horizon_years": 2,
+        "discount_rate": 0,
+        "baseline": "grid",
+        "options": [
+            grid,
+            _option("diesel", 200, 3, annual_delivered_m3=1000, annual_energy_kwh=100),
+            _option("solar", 400, 0, annual_delivered_m3=1000, annual_energy_kwh=100),
+        ],
+    }
+
+
+def _evaluate(scenario: dict) -> dict:
+    request = FeasibilityRequest(
+        area_ha=1, yield_t_per_ha=1, price_per_t=1, lifecycle_scenario=scenario
+    )
+    return request.lifecycle_scenario.evaluate()
+
+
+def _derived_grid(*periods) -> dict:
+    return _option("grid", 100, 2, derived_from=_derivation(*periods))
+
+
+# ─── derivation math ────────────────────────────────────────────────────────
+
+
+def test_mpc_schedule_scales_to_a_year_by_represented_hours():
+    schedule = _schedule()
+    assert schedule["horizon_hours"] == 24 and schedule["actions"]
+    report = _evaluate(_scenario(_derived_grid(_mpc_period(schedule, hours=2160))))
+    grid = report["options"][0]
+
+    water_m3 = sum(a["irrigation_volume_m3"] for a in schedule["actions"])
+    energy_kwh = sum(a["expected_energy_kwh"] for a in schedule["actions"])
+    expected_water = water_m3 * 2160 / 24
+    expected_energy = energy_kwh * 2160 / 24
+    assert grid["assumptions"]["annual_delivered_m3"] == pytest.approx(expected_water)
+    assert grid["assumptions"]["annual_energy_kwh"] == pytest.approx(expected_energy)
+    # The derived energy is what the opex is computed from: 10 + E × 2/kWh.
+    assert grid["annual_opex"] == pytest.approx(10 + expected_energy * 2)
+
+    record = grid["quantity_provenance"]["derivation"]
+    assert record["method"] == "representative_period_scaling.v1"
+    assert record["hours_per_year"] == YEAR_HOURS
+    assert record["represented_hours_per_year"] == 2160
+    assert record["unrepresented_hours_per_year"] == YEAR_HOURS - 2160
+    assert "unrepresented_hours_assumed_zero_irrigation" in record["limitations"]
+    period = record["periods"][0]
+    assert period["simulated_hours"] == 24
+    assert period["scale_factor"] == pytest.approx(90)
+    assert period["simulated_water_m3"] == pytest.approx(schedule["scheduled_volume_m3"])
+    assert period["simulated_energy_kwh"] == pytest.approx(
+        schedule["objectives"]["j2_total_energy_kwh"]
+    )
+
+
+def test_two_seasonal_windows_add_and_the_rest_of_the_year_is_zero():
+    peak = _schedule()
+    shoulder = _schedule(canonical_water_state=water(dr=62.0))
+    assert peak["schedule_digest"] != shoulder["schedule_digest"]
+    report = _evaluate(
+        _scenario(
+            _derived_grid(
+                _mpc_period(peak, hours=2208, ref="Jun-Aug"),
+                _mpc_period(shoulder, hours=1464, ref="Apr-May"),
+            )
+        )
+    )
+    grid = report["options"][0]
+    expected = peak["scheduled_volume_m3"] * 2208 / 24 + shoulder["scheduled_volume_m3"] * (
+        1464 / 24
+    )
+    assert grid["assumptions"]["annual_delivered_m3"] == pytest.approx(expected)
+    record = grid["quantity_provenance"]["derivation"]
+    assert record["unrepresented_hours_per_year"] == YEAR_HOURS - 2208 - 1464
+    assert record["source_digests"] == [peak["schedule_digest"], shoulder["schedule_digest"]]
+
+
+def test_reservoir_booster_hourly_plan_is_a_second_governed_source():
+    network = _network_result()
+    plan = network["reservoir_balance"]["hourly_scenario"]
+    period = {
+        "source_kind": "reservoir_booster_hourly_plan",
+        "source_digest": network["content_digest"],
+        "source_ref": "pond booster design",
+        "represented_hours_per_year": 4380,
+        "result": network,
+    }
+    grid = _evaluate(_scenario(_derived_grid(period)))["options"][0]
+    delivered = sum(h["delivered_m3"] for h in plan["hours"])
+    energy = sum(h["energy_used_kwh"] for h in plan["hours"])
+    assert delivered == pytest.approx(200)
+    assert grid["assumptions"]["annual_delivered_m3"] == pytest.approx(delivered * 4380 / 2)
+    assert grid["assumptions"]["annual_energy_kwh"] == pytest.approx(energy * 4380 / 2)
+    record = grid["quantity_provenance"]["derivation"]
+    assert record["periods"][0]["energy_scope"] == "booster_pump_only"
+    assert "booster_energy_only_excludes_well_pumping" in record["limitations"]
+    assert "source_plan_unmet_demand" in record["limitations"]
+
+
+# ─── traceability digests ───────────────────────────────────────────────────
+
+
+def test_derived_inputs_carry_source_and_derivation_digests():
+    schedule = _schedule()
+    grid = _evaluate(_scenario(_derived_grid(_mpc_period(schedule))))["options"][0]
+    provenance = grid["quantity_provenance"]
+    record = provenance["derivation"]
+    for name in ("annual_delivered_m3", "annual_energy_kwh"):
+        assert provenance[name]["basis"] == "derived"
+        assert provenance[name]["derivation_digest"] == record["derivation_digest"]
+        assert provenance[name]["source_digests"] == [schedule["schedule_digest"]]
+    period = record["periods"][0]
+    assert period["source_digest"] == schedule["schedule_digest"]
+    assert period["received_content_digest"] == _sha(schedule)
+    assert period["upstream_source_digests"] == schedule["source_digests"]
+    assert period["subject"]["field_id"] == "field-1"
+    body = {k: v for k, v in record.items() if k != "derivation_digest"}
+    assert record["derivation_digest"] == _sha(body)
+    assert grid["traceability_digest"] == _sha(
+        {
+            "source": "grid",
+            "assumptions": grid["assumptions"],
+            "quantity_provenance": provenance,
+            "boq_lines": grid["boq_lines"],
+        }
+    )
+    # The simulation payload is referenced by digest, not echoed into the assumptions.
+    assert "derived_from" not in grid["assumptions"]
+
+
+def test_a_different_schedule_changes_the_traceability_digest():
+    first = _evaluate(_scenario(_derived_grid(_mpc_period(_schedule()))))["options"][0]
+    other = _schedule(canonical_water_state=water(dr=62.0))
+    second = _evaluate(_scenario(_derived_grid(_mpc_period(other))))["options"][0]
+    assert first["traceability_digest"] != second["traceability_digest"]
+    assert (
+        first["quantity_provenance"]["derivation"]["derivation_digest"]
+        != second["quantity_provenance"]["derivation"]["derivation_digest"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda p: p.update(source_digest="0" * 64), "schedule_digest"),
+        (lambda p: p["result"]["actions"][0].update(irrigation_volume_m3=1e6), "scheduled_volume"),
+        (
+            lambda p: p["result"]["actions"][0].update(expected_energy_kwh=1e6),
+            "j2_total_energy_kwh",
+        ),
+        (lambda p: p["result"].update(schema_version="other.v0"), "schedule"),
+        (lambda p: p.update(represented_hours_per_year=12), "cover at least"),
+    ],
+)
+def test_mismatched_or_inconsistent_sources_are_refused(mutate, message):
+    period = _mpc_period(copy.deepcopy(_schedule()))
+    mutate(period)
+    with pytest.raises(ValidationError, match=message):
+        _evaluate(_scenario(_derived_grid(period)))
+
+
+def test_blocked_schedule_has_no_quantities():
+    blocked = _schedule(commissioning_gate=gate(executable=False))
+    assert blocked["status"] == "blocked"
+    with pytest.raises(ValidationError, match="blocked schedule"):
+        _evaluate(_scenario(_derived_grid(_mpc_period(blocked))))
+
+
+def test_hold_schedule_cannot_size_a_supply_option():
+    rows = forecast()
+    for row in rows:
+        row["etc_mm"] = 0.0  # no demand and a full root zone: the solver holds
+    hold = _schedule(canonical_water_state=water(dr=0.0), hourly_forecast=rows)
+    assert hold["decision"] == "hold" and hold["scheduled_volume_m3"] == 0
+    with pytest.raises(ValidationError, match="must be positive"):
+        _evaluate(_scenario(_derived_grid(_mpc_period(hold))))
+
+
+def test_double_counting_and_overfull_year_are_refused():
+    schedule = _schedule()
+    with pytest.raises(ValidationError, match="only one period"):
+        _evaluate(_scenario(_derived_grid(_mpc_period(schedule), _mpc_period(schedule))))
+    other = _schedule(canonical_water_state=water(dr=62.0))
+    with pytest.raises(ValidationError, match="more than a 8760 h year"):
+        _evaluate(_scenario(_derived_grid(_mpc_period(schedule, 6000), _mpc_period(other, 3000))))
+
+
+def test_mpc_periods_from_two_fields_are_refused():
+    schedule = _schedule()
+    elsewhere = _schedule(field_id="field-2")
+    with pytest.raises(ValidationError, match="one field"):
+        _evaluate(_scenario(_derived_grid(_mpc_period(schedule), _mpc_period(elsewhere))))
+
+
+# ─── conflict refusal and backwards compatibility ───────────────────────────
+
+
+@pytest.mark.parametrize("manual", ["annual_delivered_m3", "annual_energy_kwh"])
+def test_manual_value_and_derivation_together_are_refused(manual):
+    grid = _derived_grid(_mpc_period(_schedule()))
+    grid[manual] = 123.0
+    with pytest.raises(ValidationError, match="conflicts with derived_from"):
+        _evaluate(_scenario(grid))
+
+
+def test_neither_manual_nor_derived_quantities_is_refused():
+    with pytest.raises(ValidationError, match="required unless derived_from"):
+        _evaluate(_scenario(_option("grid", 100, 2, annual_delivered_m3=1000)))
+
+
+def test_manual_inputs_are_recorded_as_manual():
+    report = _evaluate(_scenario())
+    for row in report["options"]:
+        provenance = row["quantity_provenance"]
+        assert provenance["annual_delivered_m3"] == {"basis": "manual", "value": 1000}
+        assert provenance["annual_energy_kwh"] == {"basis": "manual", "value": 100}
+        assert provenance["derivation"] is None
+        assert [line["basis"] for line in row["boq_lines"]] == ["quoted"]
+
+
+def test_legacy_manual_scenario_is_unchanged():
+    """Regression guard (passes before and after): legacy payloads cost exactly as before."""
+    grid, diesel, solar = _evaluate(_scenario())["options"]
+    assert (grid["discounted_cost"], diesel["discounted_cost"], solar["discounted_cost"]) == (
+        520,
+        820,
+        420,
+    )
+    assert solar["incremental_roi_pct"] == pytest.approx(100 / 300 * 100)
+    assert set(grid["assumptions"]) == {
+        "source",
+        "source_ref",
+        "boq",
+        "annual_maintenance",
+        "annual_delivered_m3",
+        "annual_energy_kwh",
+        "energy_price_per_kwh",
+    }
+
+
+def test_derived_and_manual_options_compare_on_the_same_water_service():
+    schedule = _schedule()
+    derived = _mpc_period(schedule, hours=2160)
+    scenario = _scenario(_derived_grid(derived))
+    for option in scenario["options"][1:]:
+        option.pop("annual_delivered_m3")
+        option.pop("annual_energy_kwh")
+        option["derived_from"] = _derivation(copy.deepcopy(derived))
+    report = _evaluate(scenario)
+    assert all(row["comparable_water_service"] for row in report["options"])
+    assert report["options"][2]["incremental_roi_pct"] is not None
+
+
+# ─── bill-of-quantities hook ────────────────────────────────────────────────
+
+
+def _cut_fill_items() -> list[dict]:
+    return [
+        {
+            "item_code": "EW-CUT",
+            "unit": "m3",
+            "quantity": 1200.0,
+            "source_digest": EARTHWORKS_DIGEST,
+            "source_ref": "levelling design v1",
+        },
+        {
+            "item_code": "EW-FILL",
+            "unit": "m3",
+            "quantity": 800.0,
+            "source_digest": EARTHWORKS_DIGEST,
+        },
+    ]
+
+
+def _rates() -> list[dict]:
+    return [
+        {
+            "item_code": "EW-CUT",
+            "unit": "m3",
+            "unit_price": 2.0,
+            "service_life_years": 50,
+            "source_ref": "contractor rate card 2026",
+        },
+        {
+            "item_code": "EW-FILL",
+            "unit": "m3",
+            "unit_price": 1.5,
+            "service_life_years": 50,
+            "source_ref": "contractor rate card 2026",
+        },
+    ]
+
+
+def test_quantity_items_are_priced_into_capex_with_their_digests():
+    plain = _evaluate(_scenario())["options"][0]
+    grid = _evaluate(_scenario(quantity_items=_cut_fill_items(), unit_rates=_rates()))["options"][0]
+    assert grid["capex"] == pytest.approx(plain["capex"] + 1200 * 2 + 800 * 1.5)
+    assert grid["discounted_cost"] == pytest.approx(plain["discounted_cost"] + 3600)
+    priced = [line for line in grid["boq_lines"] if line["basis"] == "quantity_item"]
+    assert [(line["item_code"], line["amount"]) for line in priced] == [
+        ("EW-CUT", 2400.0),
+        ("EW-FILL", 1200.0),
+    ]
+    assert {line["quantity_source_digest"] for line in priced} == {EARTHWORKS_DIGEST}
+    assert priced[0]["rate_source_ref"] == "contractor rate card 2026"
+    assert grid["assumptions"]["quantity_items"][0]["source_digest"] == EARTHWORKS_DIGEST
+
+
+def test_quantity_items_alone_form_the_boq_and_renew_at_service_life():
+    rates = _rates()
+    for rate in rates:
+        rate["service_life_years"] = 1
+    grid = _option("grid", 100, 2, annual_delivered_m3=1000, annual_energy_kwh=100)
+    grid.update(boq=[], quantity_items=_cut_fill_items(), unit_rates=rates)
+    row = _evaluate(_scenario(grid))["options"][0]
+    assert row["capex"] == pytest.approx(3600)
+    assert row["replacement_total"] == pytest.approx(3600)  # renewed once in a 2-year horizon
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda items, rates: rates.pop(), "no unit rate for EW-FILL"),
+        (lambda items, rates: rates[0].update(unit="m2"), "no unit conversion"),
+        (lambda items, rates: items.pop(), "price no quantity item"),
+        (lambda items, rates: rates.append(dict(rates[0])), "duplicate rate"),
+        (lambda items, rates: items.append(dict(items[0])), "repeated for one source digest"),
+        (lambda items, rates: items[0].update(source_digest="not-a-digest"), "source_digest"),
+    ],
+)
+def test_quantity_item_contract_fails_closed(mutate, message):
+    items, rates = _cut_fill_items(), _rates()
+    mutate(items, rates)
+    with pytest.raises(ValidationError, match=message):
+        _evaluate(_scenario(quantity_items=items, unit_rates=rates))
+
+
+def test_an_option_without_any_capital_line_is_refused():
+    grid = _option("grid", 100, 2, annual_delivered_m3=1000, annual_energy_kwh=100)
+    grid["boq"] = []
+    with pytest.raises(ValidationError, match="at least one capital line"):
+        _evaluate(_scenario(grid))

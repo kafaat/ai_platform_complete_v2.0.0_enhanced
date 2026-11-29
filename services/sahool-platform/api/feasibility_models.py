@@ -3,15 +3,88 @@
 شريحة من تفكيك ``api/main.py`` (نمط B1): نموذج طلب الجدوى الاقتصاديّة
 مُستخرَج حرفيّاً ليُستورَد من ``api/routers/economics.py``.
 
-النموذج مكتفٍ ذاتيّاً (pydantic فقط) — لا يعتمد على رموز ``api.main`` الخاصّة.
+النموذج مكتفٍ ذاتيّاً (pydantic + المكتبة القياسيّة + ثابت إصدار مخطّط الـMPC
+الساعيّ فقط) — لا يعتمد على رموز ``api.main`` الخاصّة.
+
+سلسلة قابلة للتتبّع: تصميم/محاكاة ← كمّيّات موثَّقة ← تكلفة/جدوى
+---------------------------------------------------------------------
+Design/simulation → documented quantities → cost/feasibility.
+
+1. **Annual quantities derived from a governed simulation** (``QuantityDerivation``).
+   A lifecycle ``SupplyOption`` may carry ``derived_from`` INSTEAD of the manual
+   ``annual_delivered_m3`` / ``annual_energy_kwh``. Supplying a manual value together
+   with ``derived_from`` is refused (two sources for one quantity). Manual input keeps
+   working unchanged.
+
+   Accepted source results (their real output structures, never re-shaped):
+
+   * ``hourly_energy_aware_mpc`` — ``HourlyEnergyAwareMPCSchedule.to_dict()`` from
+     ``api/hourly_energy_aware_irrigation_mpc.py``. Water = Σ ``actions[].irrigation_volume_m3``
+     and energy = Σ ``actions[].expected_energy_kwh`` (the solver's own volume × the
+     capability graph's ``specific_energy_kwh_m3``); both must agree with the schedule's
+     ``scheduled_volume_m3`` / ``objectives.j2_total_energy_kwh``. Simulated hours =
+     ``horizon_hours``. ``source_digest`` must equal the schedule's ``schedule_digest``.
+     A blocked schedule carries no quantities and is refused.
+   * ``reservoir_booster_hourly_plan`` — ``ReservoirBoosterNetworkResult`` from
+     ``api/irrigation_engineering_workspace.py`` whose ``reservoir_balance.hourly_scenario``
+     is the ``simulate_hours`` output (``api/irrigation_network.py``). Water = Σ
+     ``hours[].delivered_m3``, energy = Σ ``hours[].energy_used_kwh`` (booster only).
+     Simulated hours = ``len(hours)``. ``source_digest`` must equal the result's
+     ``content_digest``. A ``fail``/``incomplete`` result is refused.
+
+   Annualisation method ``representative_period_scaling.v1`` (explicit, no hidden
+   climate model): each period is a simulated window that represents
+   ``represented_hours_per_year`` hours of a 365-day (8760 h) year::
+
+       annual_q = Σ_periods  simulated_q(period) × represented_hours / simulated_hours
+
+   * ``represented_hours`` must cover at least the simulated hours, and the periods
+     together may represent at most 8760 h; hours represented by no period are
+     **assumed to need zero irrigation** (fallow/off-season) and that assumption is
+     reported as ``unrepresented_hours_per_year``.
+   * A source result may appear once (no double counting); MPC periods must belong to
+     one tenant and one field.
+   * The record carries every ``source_digest``, a ``received_content_digest`` (sha256
+     of the canonical JSON of the result exactly as received), the solver's upstream
+     ``source_digests`` and a ``derivation_digest`` over the whole record.
+
+   Limitation (stated, not hidden): this module does not re-run the solver, so the
+   source digests bind the cost to the result **as supplied**; the arithmetic of the
+   result is cross-checked, its inputs are not re-verified here.
+
+2. **Bill-of-quantities hook** (``QuantityItem`` + ``UnitRate`` → ``price_quantity_items``).
+   Item contract (what the earthworks track emits for cut/fill and any later producer)::
+
+       {"item_code": "EW-CUT",          # ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$
+        "unit": "m3",                   # exact unit string; no conversion is attempted
+        "quantity": 1234.5,             # > 0, finite
+        "source_digest": "<64 hex>",    # digest of the design/survey result it came from
+        "source_ref": "optional text"}
+
+   Rates: ``{"item_code", "unit", "unit_price", "service_life_years", "source_ref"}``.
+   Pricing is fail-closed: every item needs exactly one rate with the same code AND
+   unit; duplicate rates, duplicate ``(item_code, source_digest)`` items and rates that
+   price nothing are refused. Priced items become ordinary BoQ lines
+   (``quantity × unit_price``, replaced at ``service_life_years``) through the same
+   lifecycle cash-flow logic as quoted ``boq`` lines, and each priced line keeps its
+   quantity source digest.
+
+3. **Traceable result.** ``LifecycleScenario.evaluate()`` reports per option a
+   ``quantity_provenance`` (``manual`` vs ``derived`` per quantity, with the derivation
+   record), the ``boq_lines`` (``quoted`` vs ``quantity_item`` with digests), and a
+   ``traceability_digest`` over the costed inputs.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+
+from api.hourly_energy_aware_irrigation_mpc import SCHEMA_VERSION as MPC_SCHEMA_VERSION
 
 # ─── ٤١. دراسة الجدوى الاقتصاديّة (هل سأربح؟) ─────────────────────
 
@@ -65,6 +138,291 @@ class WaterCostScenario(BaseModel):
 EnergySource = Literal["grid", "diesel", "solar"]
 Money = Annotated[float, Field(ge=0, le=1e15)]
 Description = Annotated[str, Field(min_length=1, max_length=512, pattern=r"\S")]
+Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+ItemCode = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")]
+Unit = Annotated[str, Field(min_length=1, max_length=32, pattern=r"^\S(?:.*\S)?$")]
+
+# ─── كمّيّات سنويّة مشتقّة من محاكاة محكومة (design/simulation → quantities) ──
+
+QUANTITY_DERIVATION_METHOD = "representative_period_scaling.v1"
+HOURS_PER_YEAR = 8760  # a 365-day year; leap days are not modelled
+MPC_SOURCE = "hourly_energy_aware_mpc"
+NETWORK_PLAN_SOURCE = "reservoir_booster_hourly_plan"
+NETWORK_PLAN_BASIS = "hourly_fixed_duty_planning"
+_SUM_ABS_TOLERANCE = 1e-6  # the solvers publish volumes/energies at 6 decimals
+
+
+def canonical_digest(payload: Any) -> str:
+    """sha256 of canonical JSON (sorted keys, compact, no NaN/Infinity)."""
+    raw = json.dumps(
+        payload,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+        default=str,
+    )
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _finite_nonnegative(value: Any, label: str) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value < 0
+    ):
+        raise ValueError(f"{label}: a finite non-negative number is required")
+    return float(value)
+
+
+def _positive_hours(value: Any, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{label}: a positive whole number of simulated hours is required")
+    return value
+
+
+def _agrees(total: float, declared: Any, label: str) -> None:
+    declared = _finite_nonnegative(declared, label)
+    if not math.isclose(total, declared, rel_tol=1e-9, abs_tol=_SUM_ABS_TOLERANCE):
+        raise ValueError(f"{label}: does not equal the sum of the result's own rows")
+
+
+def _mpc_period_totals(result: dict[str, Any], source_digest: str) -> dict[str, Any]:
+    """Quantities of one hourly energy-aware MPC schedule, read from its own fields."""
+    if result.get("schema_version") != MPC_SCHEMA_VERSION:
+        raise ValueError(f"source result is not a {MPC_SCHEMA_VERSION} schedule")
+    if result.get("schedule_digest") != source_digest:
+        raise ValueError("source_digest does not match the schedule's schedule_digest")
+    if result.get("status") == "blocked" or result.get("decision") == "blocked":
+        raise ValueError("a blocked schedule carries no quantities")
+    simulated_hours = _positive_hours(result.get("horizon_hours"), "horizon_hours")
+    actions = result.get("actions")
+    if not isinstance(actions, list) or len(actions) > simulated_hours:
+        raise ValueError("actions: a list no longer than the simulated horizon is required")
+    water = math.fsum(
+        _finite_nonnegative(a.get("irrigation_volume_m3"), "actions[].irrigation_volume_m3")
+        for a in actions
+    )
+    energy = math.fsum(
+        _finite_nonnegative(a.get("expected_energy_kwh"), "actions[].expected_energy_kwh")
+        for a in actions
+    )
+    _agrees(water, result.get("scheduled_volume_m3"), "scheduled_volume_m3")
+    objectives = result.get("objectives") or {}
+    _agrees(energy, objectives.get("j2_total_energy_kwh"), "objectives.j2_total_energy_kwh")
+    limitations = [f"source:{item}" for item in result.get("limitations") or []]
+    if result.get("status") != "verified":
+        limitations.append("source_schedule_not_verified")
+    upstream = result.get("source_digests")
+    return {
+        "simulated_hours": simulated_hours,
+        "simulated_water_m3": water,
+        "simulated_energy_kwh": energy,
+        "energy_scope": "irrigation_capability_specific_energy",
+        "subject": {
+            "tenant_id": result.get("tenant_id"),
+            "field_id": result.get("field_id"),
+            "season_id": result.get("season_id"),
+            "horizon_start": result.get("horizon_start"),
+            "solver_version": result.get("solver_version"),
+            "status": result.get("status"),
+        },
+        "upstream_source_digests": dict(upstream) if isinstance(upstream, dict) else {},
+        "limitations": limitations,
+    }
+
+
+def _network_plan_period_totals(result: dict[str, Any], source_digest: str) -> dict[str, Any]:
+    """Quantities of the hourly fixed-duty plan inside a reservoir/booster result."""
+    if result.get("content_digest") != source_digest:
+        raise ValueError("source_digest does not match the result's content_digest")
+    if str(result.get("status")) not in {"pass", "degraded"}:
+        raise ValueError("a failed or incomplete network result carries no quantities")
+    balance = result.get("reservoir_balance")
+    plan = balance.get("hourly_scenario") if isinstance(balance, dict) else None
+    if not isinstance(plan, dict) or plan.get("basis") != NETWORK_PLAN_BASIS:
+        raise ValueError("reservoir_balance.hourly_scenario: an hourly fixed-duty plan is required")
+    hours = plan.get("hours")
+    if not isinstance(hours, list) or not hours:
+        raise ValueError("hourly_scenario.hours: at least one simulated hour is required")
+    water = math.fsum(
+        _finite_nonnegative(h.get("delivered_m3"), "hours[].delivered_m3") for h in hours
+    )
+    energy = math.fsum(
+        _finite_nonnegative(h.get("energy_used_kwh"), "hours[].energy_used_kwh") for h in hours
+    )
+    limitations = ["booster_energy_only_excludes_well_pumping"]
+    if plan.get("status") != "demand_met":
+        limitations.append("source_plan_unmet_demand")
+    if str(result.get("status")) != "pass":
+        limitations.append("source_network_result_degraded")
+    return {
+        "simulated_hours": len(hours),
+        "simulated_water_m3": water,
+        "simulated_energy_kwh": energy,
+        "energy_scope": "booster_pump_only",
+        "subject": {
+            "plan_source_ref": plan.get("source_ref"),
+            "start_at": hours[0].get("at"),
+            "status": str(result.get("status")),
+        },
+        "upstream_source_digests": {},
+        "limitations": limitations,
+    }
+
+
+_PERIOD_READERS = {MPC_SOURCE: _mpc_period_totals, NETWORK_PLAN_SOURCE: _network_plan_period_totals}
+
+
+class RepresentativePeriod(BaseModel):
+    """One simulated window and the share of the year it stands for."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    source_kind: Literal["hourly_energy_aware_mpc", "reservoir_booster_hourly_plan"]
+    source_digest: Digest
+    source_ref: Description
+    represented_hours_per_year: int = Field(ge=1, le=HOURS_PER_YEAR)
+    result: dict[str, Any]
+
+
+def derive_annual_quantities(periods: list[RepresentativePeriod]) -> dict[str, Any]:
+    """Scale simulated windows to a year (``representative_period_scaling.v1``)."""
+    if len({p.source_digest for p in periods}) != len(periods):
+        raise ValueError("a source result may represent only one period (no double counting)")
+    represented = sum(p.represented_hours_per_year for p in periods)
+    if represented > HOURS_PER_YEAR:
+        raise ValueError(f"periods represent {represented} h, more than a {HOURS_PER_YEAR} h year")
+    rows = []
+    limitations: list[str] = []
+    for period in periods:
+        totals = _PERIOD_READERS[period.source_kind](period.result, period.source_digest)
+        simulated = totals["simulated_hours"]
+        if period.represented_hours_per_year < simulated:
+            raise ValueError("represented_hours_per_year must cover at least the simulated hours")
+        hours = period.represented_hours_per_year
+        rows.append(
+            {
+                "source_kind": period.source_kind,
+                "source_digest": period.source_digest,
+                "received_content_digest": canonical_digest(period.result),
+                "source_ref": period.source_ref,
+                **totals,
+                "represented_hours_per_year": hours,
+                "scale_factor": hours / simulated,
+                "annual_water_m3": totals["simulated_water_m3"] * hours / simulated,
+                "annual_energy_kwh": totals["simulated_energy_kwh"] * hours / simulated,
+            }
+        )
+        limitations.extend(totals["limitations"])
+    subjects = {
+        (r["subject"]["tenant_id"], r["subject"]["field_id"])
+        for r in rows
+        if r["source_kind"] == MPC_SOURCE
+    }
+    if len(subjects) > 1:
+        raise ValueError("MPC periods must belong to one tenant and one field")
+    unrepresented = HOURS_PER_YEAR - represented
+    if unrepresented:
+        limitations.append("unrepresented_hours_assumed_zero_irrigation")
+    record = {
+        "method": QUANTITY_DERIVATION_METHOD,
+        "hours_per_year": HOURS_PER_YEAR,
+        "formula": "sum(simulated_q * represented_hours / simulated_hours)",
+        "periods": rows,
+        "represented_hours_per_year": represented,
+        "unrepresented_hours_per_year": unrepresented,
+        "unrepresented_hours_basis": "assumed_zero_irrigation",
+        "annual_water_m3": math.fsum(r["annual_water_m3"] for r in rows),
+        "annual_energy_kwh": math.fsum(r["annual_energy_kwh"] for r in rows),
+        "source_digests": [r["source_digest"] for r in rows],
+        "limitations": sorted(set(limitations)),
+    }
+    return {**record, "derivation_digest": canonical_digest(record)}
+
+
+class QuantityDerivation(BaseModel):
+    """``derived_from``: governed simulation results + the annualisation applied to them."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    method: Literal["representative_period_scaling.v1"]
+    periods: list[RepresentativePeriod] = Field(min_length=1, max_length=12)
+    _record: dict[str, Any] = PrivateAttr(default_factory=dict)
+
+    @model_validator(mode="after")
+    def derive(self) -> QuantityDerivation:
+        self._record = derive_annual_quantities(self.periods)
+        return self
+
+    @property
+    def record(self) -> dict[str, Any]:
+        return self._record
+
+
+# ─── خطّاف جدول الكمّيّات (Bill-of-quantities hook) ─────────────────────────
+
+
+class QuantityItem(BaseModel):
+    """A design quantity (e.g. earthworks cut/fill) carrying the digest of its source."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    item_code: ItemCode
+    unit: Unit
+    quantity: float = Field(gt=0, le=1e12)
+    source_digest: Digest
+    source_ref: Description | None = None
+
+
+class UnitRate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    item_code: ItemCode
+    unit: Unit
+    unit_price: Money
+    service_life_years: int = Field(ge=1, le=200)
+    source_ref: Description
+
+
+def price_quantity_items(items: list[QuantityItem], rates: list[UnitRate]) -> list[dict[str, Any]]:
+    """Price design quantities with explicit unit rates; fail closed on any gap."""
+    by_code: dict[str, UnitRate] = {}
+    for rate in rates:
+        if rate.item_code in by_code:
+            raise ValueError(f"unit_rates: duplicate rate for {rate.item_code}")
+        by_code[rate.item_code] = rate
+    seen: set[tuple[str, str]] = set()
+    lines = []
+    for item in items:
+        key = (item.item_code, item.source_digest)
+        if key in seen:
+            raise ValueError(f"quantity_items: {item.item_code} repeated for one source digest")
+        seen.add(key)
+        rate = by_code.get(item.item_code)
+        if rate is None:
+            raise ValueError(f"quantity_items: no unit rate for {item.item_code}")
+        if rate.unit != item.unit:
+            raise ValueError(
+                f"quantity_items: {item.item_code} is in {item.unit!r} but its rate is per "
+                f"{rate.unit!r}; no unit conversion is assumed"
+            )
+        lines.append(
+            {
+                "basis": "quantity_item",
+                "item": item.item_code,
+                "item_code": item.item_code,
+                "unit": item.unit,
+                "quantity": item.quantity,
+                "unit_price": rate.unit_price,
+                "service_life_years": rate.service_life_years,
+                "amount": item.quantity * rate.unit_price,
+                "quantity_source_digest": item.source_digest,
+                "quantity_source_ref": item.source_ref,
+                "rate_source_ref": rate.source_ref,
+            }
+        )
+    unused = sorted(set(by_code) - {item.item_code for item in items})
+    if unused:
+        raise ValueError(f"unit_rates: rates that price no quantity item: {unused}")
+    return lines
 
 
 class QuotedItem(BaseModel):
@@ -76,15 +434,107 @@ class QuotedItem(BaseModel):
     service_life_years: int = Field(ge=1, le=200)
 
 
+_ANNUAL_QUANTITIES = ("annual_delivered_m3", "annual_energy_kwh")
+
+
 class SupplyOption(BaseModel):
+    """Annual water/energy are either manual inputs or ``derived_from`` a simulation."""
+
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     source: EnergySource
     source_ref: Description
-    boq: list[QuotedItem] = Field(min_length=1, max_length=100)
+    boq: list[QuotedItem] = Field(default_factory=list, max_length=100)
+    quantity_items: list[QuantityItem] = Field(default_factory=list, max_length=500)
+    unit_rates: list[UnitRate] = Field(default_factory=list, max_length=500)
     annual_maintenance: Money
-    annual_delivered_m3: float = Field(gt=0, le=1e12)
-    annual_energy_kwh: float = Field(gt=0, le=1e12)
+    annual_delivered_m3: float | None = Field(default=None, gt=0, le=1e12)
+    annual_energy_kwh: float | None = Field(default=None, gt=0, le=1e12)
+    derived_from: QuantityDerivation | None = None
     energy_price_per_kwh: Money
+    _quantities: dict[str, float] = PrivateAttr(default_factory=dict)
+    _provenance: dict[str, Any] = PrivateAttr(default_factory=dict)
+    _lines: list[dict[str, Any]] = PrivateAttr(default_factory=list)
+
+    @model_validator(mode="after")
+    def resolve_quantities_and_lines(self) -> SupplyOption:
+        manual = [name for name in _ANNUAL_QUANTITIES if getattr(self, name) is not None]
+        if self.derived_from is not None:
+            if manual:
+                raise ValueError(
+                    f"{', '.join(manual)}: conflicts with derived_from; supply manual annual "
+                    "quantities or a derivation, not both"
+                )
+            record = self.derived_from.record
+            derived = {
+                "annual_delivered_m3": record["annual_water_m3"],
+                "annual_energy_kwh": record["annual_energy_kwh"],
+            }
+            for name, value in derived.items():
+                if not 0 < value <= 1e12:
+                    raise ValueError(
+                        f"derived_from: derived {name} must be positive; a schedule that "
+                        "irrigates nothing cannot size a supply option"
+                    )
+            basis = {
+                "basis": "derived",
+                "method": record["method"],
+                "derivation_digest": record["derivation_digest"],
+                "source_digests": record["source_digests"],
+            }
+            self._quantities = derived
+            self._provenance = {
+                **{name: {**basis, "value": derived[name]} for name in _ANNUAL_QUANTITIES},
+                "derivation": record,
+            }
+        else:
+            missing = [name for name in _ANNUAL_QUANTITIES if name not in manual]
+            if missing:
+                raise ValueError(f"{', '.join(missing)}: required unless derived_from is supplied")
+            self._quantities = {name: getattr(self, name) for name in _ANNUAL_QUANTITIES}
+            self._provenance = {
+                **{
+                    name: {"basis": "manual", "value": self._quantities[name]}
+                    for name in _ANNUAL_QUANTITIES
+                },
+                "derivation": None,
+            }
+        quoted = [
+            {
+                "basis": "quoted",
+                **i.model_dump(),
+                "amount": i.quantity * i.unit_price,
+            }
+            for i in self.boq
+        ]
+        self._lines = quoted + price_quantity_items(self.quantity_items, self.unit_rates)
+        if not self._lines:
+            raise ValueError("boq or quantity_items: at least one capital line is required")
+        return self
+
+    @property
+    def delivered_m3(self) -> float:
+        return self._quantities["annual_delivered_m3"]
+
+    @property
+    def energy_kwh(self) -> float:
+        return self._quantities["annual_energy_kwh"]
+
+    @property
+    def capital_lines(self) -> list[dict[str, Any]]:
+        return self._lines
+
+    @property
+    def quantity_provenance(self) -> dict[str, Any]:
+        return self._provenance
+
+    def assumptions(self) -> dict[str, Any]:
+        """Costed inputs with the resolved annual quantities (simulation payloads excluded)."""
+        data = self.model_dump(exclude={"derived_from", "quantity_items", "unit_rates"})
+        data.update(self._quantities)
+        if self.quantity_items:
+            data["quantity_items"] = [i.model_dump() for i in self.quantity_items]
+            data["unit_rates"] = [r.model_dump() for r in self.unit_rates]
+        return data
 
 
 class LifecycleScenario(BaseModel):
@@ -106,28 +556,41 @@ class LifecycleScenario(BaseModel):
     def evaluate(self):
         results = []
         for o in self.options:
-            capex = sum(i.quantity * i.unit_price for i in o.boq)
-            opex = o.annual_maintenance + o.annual_energy_kwh * o.energy_price_per_kwh
+            lines = o.capital_lines
+            capex = sum(line["quantity"] * line["unit_price"] for line in lines)
+            opex = o.annual_maintenance + o.energy_kwh * o.energy_price_per_kwh
             discounted = capex
             replacements = 0.0
             for year in range(1, self.horizon_years + 1):
                 # Replace at end of useful life only if another service year follows.
                 renewal = sum(
-                    i.quantity * i.unit_price
-                    for i in o.boq
-                    if year < self.horizon_years and year % i.service_life_years == 0
+                    line["quantity"] * line["unit_price"]
+                    for line in lines
+                    if year < self.horizon_years and year % line["service_life_years"] == 0
                 )
                 replacements += renewal
                 discounted += (opex + renewal) / (1 + self.discount_rate) ** year
+            assumptions = o.assumptions()
+            provenance = o.quantity_provenance
             results.append(
                 {
                     "source": o.source,
-                    "assumptions": o.model_dump(),
+                    "assumptions": assumptions,
                     "capex": capex,
                     "annual_opex": opex,
                     "replacement_total": replacements,
                     "undiscounted_cost": capex + replacements + opex * self.horizon_years,
                     "discounted_cost": discounted,
+                    "quantity_provenance": provenance,
+                    "boq_lines": lines,
+                    "traceability_digest": canonical_digest(
+                        {
+                            "source": o.source,
+                            "assumptions": assumptions,
+                            "quantity_provenance": provenance,
+                            "boq_lines": lines,
+                        }
+                    ),
                 }
             )
         base = next(r for r in results if r["source"] == self.baseline)
