@@ -14,6 +14,14 @@ soil-service كان يخزّن قراءات الحسّاسات فقط دون أ�
 
 from __future__ import annotations
 
+from shared.agronomy.crop_salinity import (
+    ContractRecord,
+    MeasurementMethod,
+    Quantity,
+    SourceRef,
+    SuitabilityPolicy,
+    records_from_zero_score_profiles,
+)
 from shared.agronomy.suitability import range_score as _range_score
 from shared.soil_texture import (
     usda_texture_class,  # noqa: F401 -- re-exported for callers of soil_science
@@ -59,6 +67,34 @@ CROP_PROFILES: dict[str, dict] = {
         "textures": {"loam", "sandy loam", "silt loam"},
     },
 }
+
+
+# ── السياسة المعلنة (عقد shared/agronomy/crop_salinity.py) ─────────────────────
+# السلوك الحاليّ مسمّى صراحةً، لا تحويل: ``ec_max`` أعلاه **حدّ الدرجة الصفريّة**
+# (الدرجة تبلغ 0 عنده) وإن سمّاه تعليقه «عتبة تدهور الغلّة» — عتبة Maas–Hoffman (بداية
+# التراجع) معنى آخر في بطاقات المحاصيل ولا تُنسخ إلى هذه الصيغة.
+SUITABILITY_POLICY = SuitabilityPolicy.SUITABILITY_SCORE_LIMITING_FACTOR
+SALINITY_SOURCE = SourceRef(
+    source_id="soil-service:soil_science.CROP_PROFILES",
+    artifact="services/soil-service/soil_science.py",
+    reference="FAO guidance tables (paraphrased in source comments)",
+    reference_version="not stated in source",
+    quantity_basis=(
+        "inferred: the `ec` input is unlabelled; it is compared against FAO soil ECe values, "
+        "so the contract reads it as soil ECe"
+    ),
+)
+
+
+def contract_records() -> list[ContractRecord]:
+    """أرقام ``CROP_PROFILES`` كما هي، موسومة بمعناها ومصدرها في عقد الملاءمة."""
+    return records_from_zero_score_profiles(
+        ((c, p["ec_max"], p["ph_opt"], p["ph_ok"]) for c, p in CROP_PROFILES.items()),
+        SALINITY_SOURCE,
+        quantity=Quantity.SOIL_ECE,
+        method=MeasurementMethod.UNSPECIFIED,
+        note="source comment calls ec_max a yield-decline threshold; the formula zeroes at it",
+    )
 
 
 def _salinity_score(ec: float, ec_max: float) -> float:

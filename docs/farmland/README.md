@@ -8,6 +8,11 @@ re-deriving it.
   of what exists and what is missing per domain, measured against `main` at `35c305c2`
   (2026-11-25). It is a starting point, not proof of absence: re-check `main` before building
   anything it lists as missing, and reuse or strengthen what exists rather than duplicating it.
+- [`SUITABILITY_POLICY_IMPACT.md`](SUITABILITY_POLICY_IMPACT.md) — rendered by
+  `scripts/farmland/suitability_policy_impact.py`: the current suitability policies vs the
+  Maas–Hoffman reference on identical inputs, with the meaning and provenance of every salinity
+  number (contract: `shared/agronomy/crop_salinity.py`). Input for an owner decision; changes no
+  number.
 
 ## Corrections to the inventory (owner, 2026-11-25)
 

@@ -16,6 +16,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from shared.agronomy.crop_salinity import (
+    ContractRecord,
+    MeasurementMethod,
+    Quantity,
+    SourceRef,
+    SuitabilityPolicy,
+    records_from_zero_score_profiles,
+)
 from shared.agronomy.suitability import range_score as _score_range
 
 
@@ -46,6 +54,36 @@ CROP_TOLERANCES: list[CropTolerance] = [
 
 # أوزان المعايير (مجموعها ١) — شفّافة
 _WEIGHTS = {"ph": 0.25, "ec": 0.35, "rain": 0.20, "temp": 0.20}
+
+
+# ── السياسة المعلنة (عقد shared/agronomy/crop_salinity.py) ─────────────────────
+# السلوك الحاليّ مسمّى صراحةً، لا تحويل: ``ec_max_dsm`` **حدّ الدرجة الصفريّة** (مكوّن
+# الملوحة يبلغ 0 عنده)، والتجميع مجموع مرجّح بـ``_WEIGHTS`` مع سقف 0.35 عند الفشل الحاسم.
+SUITABILITY_POLICY = SuitabilityPolicy.SUITABILITY_SCORE_WEIGHTED
+SALINITY_SOURCE = SourceRef(
+    source_id="sahool-platform:api.crop_suitability.CROP_TOLERANCES",
+    artifact="services/sahool-platform/api/crop_suitability.py",
+    reference="FAO reference ranges (flagged in source as needing Yemeni-variety calibration)",
+    reference_version="not stated in source",
+    quantity_basis="inferred: FieldConditions.ec_dsm is documented as soil salinity (dS/m)",
+)
+
+
+def tolerance_contract_records(
+    tolerances: list[CropTolerance], source: SourceRef = SALINITY_SOURCE
+) -> list[ContractRecord]:
+    """أرقام جدول تحمّل (``CropTolerance``) كما هي، موسومة بمعناها ومصدرها."""
+    return records_from_zero_score_profiles(
+        ((t.crop, t.ec_max_dsm, t.ph_optimal, t.ph_tolerable) for t in tolerances),
+        source,
+        quantity=Quantity.SOIL_ECE,
+        method=MeasurementMethod.UNSPECIFIED,
+    )
+
+
+def contract_records() -> list[ContractRecord]:
+    """أرقام ``CROP_TOLERANCES`` في عقد الملاءمة."""
+    return tolerance_contract_records(CROP_TOLERANCES)
 
 
 @dataclass

@@ -22,6 +22,14 @@ from __future__ import annotations
 
 from enum import Enum
 
+from shared.agronomy.crop_salinity import (
+    MeasurementMethod,
+    Quantity,
+    SourceRef,
+    SuitabilityPolicy,
+    records_from_zero_score_profiles,
+)
+
 
 class ClimateZone(str, Enum):
     TIHAMA = "tihama"  # تهامة الساحليّة الحارّة الرطبة
@@ -837,6 +845,27 @@ _INTRO_TOLERANCE: dict[str, dict] = {
         "temp": (25, 35),
     },
 }
+
+# السياسة المعلنة: ``check_field_fit`` يقيّم ``_INTRO_TOLERANCE`` عبر ``score_crop`` نفسه، فسياسته
+# سياسة المنصّة المرجّحة و``ec_max`` فيه **حدّ درجة صفريّة** (عقد shared/agronomy/crop_salinity.py).
+INTRO_SUITABILITY_POLICY = SuitabilityPolicy.SUITABILITY_SCORE_WEIGHTED
+INTRO_SALINITY_SOURCE = SourceRef(
+    source_id="sahool-platform:api.crop_introduction._INTRO_TOLERANCE",
+    artifact="services/sahool-platform/api/crop_introduction.py",
+    reference="general FAO/literature guidance (flagged in source as needing variety calibration)",
+    reference_version="not stated in source",
+    quantity_basis="inferred: passed to score_crop as FieldConditions.ec_dsm (soil salinity)",
+)
+
+
+def intro_tolerance_contract_records() -> list:
+    """أرقام ``_INTRO_TOLERANCE`` كما هي، موسومة بمعناها ومصدرها في عقد الملاءمة."""
+    return records_from_zero_score_profiles(
+        ((crop, t["ec_max"], t["ph_opt"], t["ph_tol"]) for crop, t in _INTRO_TOLERANCE.items()),
+        INTRO_SALINITY_SOURCE,
+        quantity=Quantity.SOIL_ECE,
+        method=MeasurementMethod.UNSPECIFIED,
+    )
 
 
 def check_field_fit(
