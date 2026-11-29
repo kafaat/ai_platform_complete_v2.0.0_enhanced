@@ -19,6 +19,15 @@ pytestmark = pytest.mark.integration
 
 _CORE = os.path.join(os.path.dirname(__file__), "..", "services", "sahool-platform")
 _DSN = os.environ.get("TEST_DATABASE_URL")
+# On a certifying runner a missing database is a failure, not a green skip.
+CERTIFICATION_REQUIRED = os.getenv("RECOMMENDATION_POLICY_SAVEPOINT_CERTIFICATION_REQUIRED") == "1"
+if CERTIFICATION_REQUIRED and not _DSN:
+    raise RuntimeError(
+        "RECOMMENDATION_POLICY_SAVEPOINT_CERTIFICATION_REQUIRED=1 needs TEST_DATABASE_URL"
+    )
+_SKIP_WITHOUT_DB = pytest.mark.skipif(
+    not _DSN and not CERTIFICATION_REQUIRED, reason="TEST_DATABASE_URL is not set"
+)
 
 
 def _load_module():
@@ -45,7 +54,7 @@ async def _scenario(fc, *, hide_settings: bool):
         await conn.close()
 
 
-@pytest.mark.skipif(not _DSN, reason="TEST_DATABASE_URL is not set")
+@_SKIP_WITHOUT_DB
 def test_failed_policy_read_leaves_the_transaction_usable():
     fc = _load_module()
     policy, follow_up = asyncio.run(_scenario(fc, hide_settings=True))
@@ -53,7 +62,7 @@ def test_failed_policy_read_leaves_the_transaction_usable():
     assert follow_up == 1
 
 
-@pytest.mark.skipif(not _DSN, reason="TEST_DATABASE_URL is not set")
+@_SKIP_WITHOUT_DB
 def test_readable_settings_still_answer_inside_the_savepoint():
     fc = _load_module()
     policy, follow_up = asyncio.run(_scenario(fc, hide_settings=False))
