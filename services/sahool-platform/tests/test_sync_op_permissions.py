@@ -106,3 +106,32 @@ def test_sync_never_grants_what_the_role_lacks():
         for kind, perm in sync_router.SYNC_KIND_PERMISSIONS.items():
             if perm is not None:
                 assert sync_router.sync_op_allowed(user, kind) == has_permission(user, perm)
+
+
+async def test_op_dropped_by_full_queue_is_reported_failed_not_accepted(monkeypatch):
+    """طابور ممتلئ: ``record_operation_offline`` يُعلّم العمليّة FAILED/offline_queue_full ولا
+    تدخل الطابور ولا دفعة ``peek_pending``. كانت ``/sync`` تُعيد op_id بلا op_status ولا عدّاد
+    ⇒ إسقاط صامت يظنّه العميل قُبِل. الآن تُعلَن ``failed`` لكلّ عمليّة وتُعَدّ في ``failed``
+    (فشل نهائيّ لا QUEUED: لن تُعاد من الخادم ⇒ على العميل إبقاؤها في صندوقه وإعادتها).
+    """
+    q = OfflineQueue(max_per_tenant=1)
+    monkeypatch.setattr(api_main, "_DB_POOL", None)
+    monkeypatch.setattr(sync_router, "_OFFLINE_QUEUE", q)
+
+    req = api_main.SyncBatchRequest(
+        operations=[
+            {"op_id": _OP_OBS, "kind": "observation_create", "payload": {"note": "a"}},
+            {"op_id": _OP_FIELD, "kind": "observation_create", "payload": {"note": "b"}},
+        ]
+    )
+    out = await sync_router.sync(req, user=_user(UserRole.MANAGER), since=None)
+
+    assert _queued_ids(q) == {_OP_OBS}
+    assert out["op_status"][_OP_OBS] == "queued"
+    assert out["op_status"].get(_OP_FIELD) == "failed", (
+        "العمليّة المُسقَطة لامتلاء الطابور يجب أن تُعلَن failed لا أن تغيب عن op_status"
+    )
+    assert out["failed"] == 1
+    assert out["queued"] == 1
+    assert "offline_queue_full" in out["reason_ar"]
+    assert out["op_ids"] == [_OP_OBS, _OP_FIELD]

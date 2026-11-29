@@ -285,7 +285,14 @@ def solve_hourly_energy_aware_mpc(
         reasons.append("CANONICAL_WATER_STATE_NOT_OPERATIONAL")
     if str(canonical_water_state.get("quality_status") or "").strip().lower() == "degraded":
         limitations.append("CANONICAL_WATER_STATE_DEGRADED")
-        for _wlim in canonical_water_state.get("limitations") or []:
+        # list/tuple accepted; a single string is one limitation (iterating it would split it
+        # into characters); any other shape (dict, number, None) carries no usable limitation.
+        _raw_wlims = canonical_water_state.get("limitations")
+        if isinstance(_raw_wlims, str):
+            _raw_wlims = [_raw_wlims]
+        elif not isinstance(_raw_wlims, (list, tuple)):
+            _raw_wlims = []
+        for _wlim in _raw_wlims:
             _wlim_s = str(_wlim).strip()
             if _wlim_s and _wlim_s not in limitations:
                 limitations.append(_wlim_s)
@@ -565,9 +572,10 @@ def solve_hourly_energy_aware_mpc(
             stress_hours += 1
     status = "verified" if stress_hours == 0 and not limitations else "degraded"
     decision = "irrigate" if actions else "hold"
-    operating_state = (
-        "ENERGY_CONSTRAINED" if limitations or len(feasible) < len(hours) else "NORMAL_OPTIMIZATION"
-    )
+    # Energy feasibility alone decides the operating state. Water-state degradation and
+    # hydraulic/budget shortfalls stay in ``limitations`` (and already degrade ``status``);
+    # labelling them ENERGY_CONSTRAINED misreports a data limitation as an energy constraint.
+    operating_state = "ENERGY_CONSTRAINED" if len(feasible) < len(hours) else "NORMAL_OPTIMIZATION"
     objectives = HourlyLexObjectives(
         j1_critical_stress_hours=stress_hours,
         j2_total_water_mm=round(total_depth, 6),
