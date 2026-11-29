@@ -18,6 +18,28 @@ export function scopedP3Evidence(value: unknown, tenant: string, field: string):
     typeof data.product_id === 'string' && data.product_id.length > 0 ? data : null;
 }
 
+// A literature comparison is not a local approval or work authorization.
+export function scopedReferenceProfile(value: unknown, tenant: string, field: string) {
+  const assessment = scopedP3Evidence(value, tenant, field);
+  if (!assessment) return null;
+  const profile = record(record(assessment.provenance).standards_profile);
+  const report = record(profile.report);
+  if (profile.local_compliance_evaluated !== false || profile.execution_authorized !== false ||
+      profile.input_quality !== 'caller_supplied_unverified' || report.legally_binding !== false ||
+      report.profile_id !== 'YE-default' || typeof report.engine_version !== 'string' ||
+      !['compliant', 'non_compliant', 'incomplete'].includes(String(report.verdict)) ||
+      !Array.isArray(report.results)) return null;
+  const standards = record(report.standards);
+  if (!Object.keys(standards).length ||
+      Object.values(standards).some(value => record(value).adoption !== 'reference_only')) return null;
+  const clauses = report.results.map(record);
+  if (!clauses.length || clauses.some(row =>
+    typeof row.standard !== 'string' || !Object.hasOwn(standards, row.standard) ||
+    typeof row.clause !== 'string' ||
+    !['pass', 'fail', 'not_evaluated', 'not_applicable'].includes(String(row.status)))) return null;
+  return { report, clauses };
+}
+
 export default function SoilP3Evidence({ fieldId }: { fieldId?: string | null }) {
   const tenant = useAuthStore(s => s.tenantId);
   const user = useAuthStore(s => s.user);
@@ -53,6 +75,7 @@ export default function SoilP3Evidence({ fieldId }: { fieldId?: string | null })
   const rate = record(gypsum.estimate).gypsum_t_per_ha;
   const capability = record(provenance.land_capability_scenario);
   const result = record(capability.result);
+  const reference = tenant && fieldId ? scopedReferenceProfile(r, tenant, fieldId) : null;
   return (
     <div className="mt-2 rounded-xl border p-2 text-[11px]" style={{ borderColor: T.line, color: T.muted }}
       data-testid="soil-p3-evidence">
@@ -71,6 +94,25 @@ export default function SoilP3Evidence({ fieldId }: { fieldId?: string | null })
         capability.local_compliance_evaluated === false && result.complete === true &&
         <div>تصنيف إرشادي: {text(result.capability_class)} · {text(result.standard)}</div>}
       {r && capability.status === 'incomplete' && <div>تصنيف القدرة الزراعية غير مكتمل</div>}
+      {reference && <details className="mt-1" data-testid="soil-p3-reference-profile">
+        <summary>مقارنة مرجعية غير ملزمة: {text(reference.report.profile_id)} · {text(reference.report.engine_version)}</summary>
+        <div>نتيجة المقارنة الفنية: {reference.report.verdict === 'non_compliant' ? 'تجاوز حد مرجعي' :
+          reference.report.verdict === 'compliant' ? 'ضمن الحدود المرجعية المقيمة' : 'أدلة غير مكتملة'}</div>
+        <div>مدخلات مقدمة من المستدعي وغير متحقق منها بصورة مستقلة.</div>
+        {reference.clauses.map((clause, index) => {
+          const observed = record(record(clause.evidence).observed);
+          const status = clause.status === 'pass' ? 'ضمن المرجع' : clause.status === 'fail' ? 'تجاوز المرجع' :
+            clause.status === 'not_applicable' ? 'غير منطبق' : 'غير مقيم';
+          return <div key={index} className="mt-1">
+            {text(clause.standard)} · {text(clause.clause)} · {status}
+            {typeof observed.value === 'number' && Number.isFinite(observed.value) &&
+              <div>القياس: {observed.value} {text(observed.unit)} · المصدر: {text(observed.source)} · {text(observed.observed_on)}</div>}
+            <div>سبب الحكم: {text(clause.reason)}</div>
+          </div>;
+        })}
+      </details>}
+      {r && !reference && provenance.standards_profile != null &&
+        <div>تعذر التحقق من شكل المقارنة المرجعية المحفوظة.</div>}
       <div>لا اعتماد محلي أو إذن بتنفيذ الاستصلاح من هذه البطاقة.</div>
     </div>
   );
