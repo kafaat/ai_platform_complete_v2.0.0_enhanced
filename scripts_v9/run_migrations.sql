@@ -703,7 +703,11 @@
 \i migrations/v291_scouting_task_page_index.sql
 \echo '═══ 279. v292_inspection_equipment_evidence.sql ═══'
 \i migrations/v292_inspection_equipment_evidence.sql
-\echo '═══ 280. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 280. v293_aquifer_budget_authority.sql ═══'
+\i migrations/v293_aquifer_budget_authority.sql
+\echo '═══ 281. v294_inspection_work_order_link.sql ═══'
+\i migrations/v294_inspection_work_order_link.sql
+\echo '═══ 282. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 281. v206_rls_final_hardening.sql ═══'
+\echo '═══ 283. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql

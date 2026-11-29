@@ -84,6 +84,7 @@ from api.irrigation_reservation_adapter import (
     ResourceRequest,
 )
 from api.irrigation_reservation_lifecycle import transition
+from api.lexicographic_irrigation_mpc import DECISION_DEPTH_PLACES
 
 # Sorted for a deterministic bound parameter (list, not set — asyncpg binds text[]).
 DECISION_GRADE_SAMPLE_QUALITY_LIST = sorted(DECISION_GRADE_SAMPLE_QUALITIES)
@@ -825,3 +826,22 @@ async def revoke_aquifer_budget(
         REVOKE_BUDGET_SQL, str(tenant_id), shared_resource_id, budget_version, reason
     )
     return int(status.split()[-1])
+
+
+def aquifer_depth_cap_mm(remaining_m3: Decimal, area_ha: float) -> float:
+    """أكبرُ عمقٍ (مم) لا يتجاوز حجمُه على مساحة الحقل الحصّةَ المتبقّية: ``عمق × مساحة × 10 ≤ متبقٍّ``.
+
+    يُقرَّب إلى الأسفل **بدقّة النشر** (``DECISION_DEPTH_PLACES`` = منزلتان: ``to_dict`` يُقرِّب
+    ``first_action_depth_mm`` و``horizon_total_irrigation_mm`` بـ``round(x, 2)``، وذلك قد يصعد).
+    سقفٌ من مضاعفات 0.01 مم لا يرفعه تقريبُ النشر فوقه، فلا يَنشُر القرارُ ولا المرشَّحُ المحكوم
+    حجماً جوفيّاً أكبرَ من المتبقّي. الحسابُ كسرٌ مضبوط (لا تقريبَ قسمة)، ثمّ يُفحَص بعد
+    التحويل إلى ``float`` فلا يرفعه تمثيلُ الفاصلة العائمة فوق الحصّة.
+    """
+    volume_per_mm = Fraction(area_ha) * 10
+    remaining = Fraction(remaining_m3)
+    scale = 10**DECISION_DEPTH_PLACES
+    cap = Fraction(math.floor(remaining / volume_per_mm * scale), scale)
+    depth = float(cap)
+    while depth > 0 and Fraction(depth) * volume_per_mm > remaining:
+        depth = math.nextafter(depth, 0.0)
+    return depth
