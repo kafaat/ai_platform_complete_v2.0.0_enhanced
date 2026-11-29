@@ -214,6 +214,12 @@ def solve_hourly_energy_aware_mpc(
         reasons.append("COMPLETE_CANONICAL_SOURCE_DIGESTS_REQUIRED")
     if canonical_water_state.get("operational_eligible") is not True:
         reasons.append("CANONICAL_WATER_STATE_NOT_OPERATIONAL")
+    if str(canonical_water_state.get("quality_status") or "").strip().lower() == "degraded":
+        limitations.append("CANONICAL_WATER_STATE_DEGRADED")
+    for _wlim in canonical_water_state.get("limitations") or []:
+        _wlim_s = str(_wlim).strip()
+        if _wlim_s and _wlim_s not in limitations:
+            limitations.append(_wlim_s)
     if irrigation_capability.get("status") not in {"verified", "available"}:
         reasons.append("IRRIGATION_CAPABILITY_GRAPH_BLOCKED")
     if (
@@ -398,12 +404,35 @@ def solve_hourly_energy_aware_mpc(
             seasonal_volume_left = min(
                 seasonal_volume_left, _budget_precision(aquifer_volume, ROUND_DOWN)
             )
-        for h in hours:
+        depth_from_full_hour_const = max_flow_lps * 3.6 / (area * 10.0)
+        max_slot_depth = min(max_event_depth, depth_from_full_hour_const)
+        for idx, h in enumerate(hours):
             state_dr = min(taw, max(0.0, state_dr + h["etc_mm"] - h["rain_mm"]))
             if remaining <= 1e-9:
                 continue
             if not h["feasible"]:
                 continue
+            # Defer to strictly lower-cost (or equal-cost higher-renewable) later
+            # feasible window(s) when waiting causes zero stress and later capacity suffices.
+            if state_dr <= raw:
+                sim_dr = state_dr
+                later_cheaper_cap = 0.0
+                stress_before_cheaper = False
+                for nxt in hours[idx + 1 :]:
+                    sim_dr = min(taw, max(0.0, sim_dr + nxt["etc_mm"] - nxt["rain_mm"]))
+                    if nxt["feasible"] and (nxt["cost"], -nxt["renewable"]) < (
+                        h["cost"],
+                        -h["renewable"],
+                    ):
+                        if sim_dr > raw:
+                            stress_before_cheaper = True
+                            break
+                        later_cheaper_cap += max_slot_depth
+                    elif sim_dr > raw and later_cheaper_cap < remaining - 1e-9:
+                        stress_before_cheaper = True
+                        break
+                if not stress_before_cheaper and later_cheaper_cap >= remaining - 1e-9:
+                    continue
             if last_action_time is not None:
                 elapsed = h["hour"] - last_action_time
                 off_time = elapsed - timedelta(minutes=actions[-1].runtime_minutes)

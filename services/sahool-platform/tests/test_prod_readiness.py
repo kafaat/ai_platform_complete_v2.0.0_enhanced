@@ -50,13 +50,26 @@ def test_dev_env_weak_secret_is_warning_not_blocker():
     assert _by_key(r)["jwt_secret_strength"] == "warn"
 
 
-def test_rs256_absence_is_warning_not_blocker_even_in_prod():
+def test_rs256_absence_blocks_in_prod_unless_override_set():
     env = dict(_HARDENED_PROD)
     env.pop("JWT_PUBLIC_KEY")
     r = evaluate_readiness(env)
-    assert _by_key(r)["rs256_public_key"] == "warn"
-    assert r["ready"] is True  # توصية لا حجب
-    assert all(b["key"] != "rs256_public_key" for b in r["blockers"])
+    assert _by_key(r)["rs256_public_key"] == "block"
+    assert r["ready"] is False
+    assert any(b["key"] == "rs256_public_key" for b in r["blockers"])
+
+    env_override = dict(env, SAHOOL_ALLOW_HS256_IN_PROD="true")
+    r2 = evaluate_readiness(env_override)
+    assert _by_key(r2)["rs256_public_key"] == "warn"
+    assert r2["ready"] is True
+
+
+def test_prod_alias_recognized_as_production():
+    env = dict(_HARDENED_PROD, SAHOOL_ENV="prod")
+    env.pop("JWT_PUBLIC_KEY")
+    r = evaluate_readiness(env)
+    assert r["is_production"] is True
+    assert r["ready"] is False
 
 
 def test_default_secret_is_weak():

@@ -61,7 +61,7 @@ SEC-001,Tenant RLS,security,field-management-service,1,0,25,0,0,5,50,"api,ui,mob
 SEC-002,Signed tenant assertion,security,field-management-service,1,0,3,0,0,5,50,"api,ui,mobile"
 SEC-003,Worker identity binding,security,auth,1,0,1,0,0,3,50,"api,ui,mobile"
 SEC-004,MFA,security,auth,1,3,11,1,3,5,100,
-SEC-005,Audit logging,security,auth,1,3,23,0,0,7,67,"ui,mobile"
+SEC-005,Audit logging,security,auth,1,3,24,0,0,7,67,"ui,mobile"
 SEC-006,Service token guard,security,auth,1,0,8,0,0,1,50,"api,ui,mobile"
 SEC-007,Decision SoR DB ownership,security,decision-service,1,0,11,0,0,6,50,"api,ui,mobile"
 SEC-008,Secrets and production fail-closed,security,auth,1,0,15,0,0,4,50,"api,ui,mobile"

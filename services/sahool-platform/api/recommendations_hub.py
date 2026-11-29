@@ -56,7 +56,16 @@ class Recommendation:
     safety: bool = False  # تنبيه سلامة من الحالة الموحّدة — يتصدّر عند تعادل الأولويّة
 
     def to_dict(self) -> dict:
+        import hashlib
+
+        rec_id = (
+            "rec_"
+            + hashlib.sha256(
+                f"{self.category}|{self.priority}|{self.source}|{self.title_ar}".encode()
+            ).hexdigest()[:16]
+        )
         return {
+            "rec_id": rec_id,
             "category": self.category,
             "priority": self.priority,
             "title_ar": self.title_ar,

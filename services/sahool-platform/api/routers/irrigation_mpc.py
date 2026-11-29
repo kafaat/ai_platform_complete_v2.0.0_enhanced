@@ -94,12 +94,12 @@ class MpcPlanRequest(BaseModel):
 
 
 async def _latest_ledger_depletion(user: UserSchema, field_id: str) -> float | None:
-    """أحدث استنزاف Dr من water_ledger (حقيقة الخادم). None إن لا صفّ/تعذّر."""
+    """أحدث استنزاف Dr من water_ledger بعد التحقّق من رؤية الحقل تحت RLS/farm_scope."""
     try:
         async with tenant_connection(user) as conn:
             row = await conn.fetchrow(
-                "SELECT depletion_mm FROM water_ledger WHERE field_id=$1 "
-                "ORDER BY ledger_date DESC LIMIT 1",
+                "SELECT wl.depletion_mm FROM water_ledger wl INNER JOIN fields f "
+                "ON f.id = wl.field_id WHERE wl.field_id=$1 ORDER BY wl.ledger_date DESC LIMIT 1",
                 field_id,
             )
         return None if row is None or row["depletion_mm"] is None else float(row["depletion_mm"])

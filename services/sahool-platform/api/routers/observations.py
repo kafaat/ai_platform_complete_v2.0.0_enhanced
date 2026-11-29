@@ -81,9 +81,16 @@ async def observations(
         kind=OperationKind.OBSERVATION_CREATE,
         payload=req.model_dump(),
     )
+    from core.offline_first import SyncStatus
+
     from api.offline_pending_db import persist_pending_best_effort
 
-    await persist_pending_best_effort(op, user)
+    persisted = await persist_pending_best_effort(op, user)
+    if op.status == SyncStatus.FAILED and not persisted:
+        raise HTTPException(
+            status_code=503,
+            detail="طابور المزامنة المحلّيّ ممتلئ وتعذّر الحفظ الدائم — لم تُحفَظ المشاهدة",
+        )
     return {
         "status": "recorded",
         "op_id": op.op_id,

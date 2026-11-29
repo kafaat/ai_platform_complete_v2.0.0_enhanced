@@ -195,7 +195,7 @@ medium,sahool-platform,function,run_field_bootstrap_once,services/sahool-platfor
 medium,sahool-platform,function,prescription_to_csv,services/sahool-platform/api/prescriptions.py,360,0,review_before_delete,False
 medium,sahool-platform,function,get_field_terrain,services/sahool-platform/api/raster_service_client.py,495,0,review_before_delete,False
 medium,sahool-platform,function,season_state_scene,services/sahool-platform/api/raster_service_client.py,793,0,review_before_delete,False
-medium,sahool-platform,function,record_canonical_context,services/sahool-platform/api/recommendations_hub.py,533,0,review_before_delete,False
+medium,sahool-platform,function,record_canonical_context,services/sahool-platform/api/recommendations_hub.py,542,0,review_before_delete,False
 medium,sahool-platform,function,field_to_pdf_bytes,services/sahool-platform/api/reports.py,237,0,review_before_delete,False
 medium,sahool-platform,function,field_imagery_available_dates,services/sahool-platform/api/routers/fields.py,743,0,review_before_delete,False
 medium,sahool-platform,function,field_imagery_timeline,services/sahool-platform/api/routers/fields.py,779,0,review_before_delete,False
@@ -207,7 +207,7 @@ medium,sahool-platform,function,generate_block_assignments,services/sahool-platf
 medium,sahool-platform,function,verify_assignment,services/sahool-platform/api/trial_randomization.py,150,0,review_before_delete,False
 medium,sahool-platform,function,heat_stress_index,services/sahool-platform/api/weather_analytics.py,54,0,review_before_delete,False
 medium,sahool-platform,function,get_wind_grid,services/sahool-platform/api/weather_service_client.py,1086,0,review_before_delete,False
-medium,sahool-platform,function,economic_context_from_ledger,services/sahool-platform/core/agronomic_state_engine.py,702,0,review_before_delete,False
+medium,sahool-platform,function,economic_context_from_ledger,services/sahool-platform/core/agronomic_state_engine.py,713,0,review_before_delete,False
 medium,sahool-platform,function,explain_anwa_principle_ar,services/sahool-platform/core/anwa_calendar.py,120,0,review_before_delete,False
 medium,sahool-platform,function,fields_in_farm_for_user,services/sahool-platform/core/authorization.py,410,0,review_before_delete,False
 medium,sahool-platform,class,BaseConnector,services/sahool-platform/core/connectors/base.py,58,0,review_before_delete,False
@@ -240,7 +240,7 @@ medium,sahool-platform,class,JsonModelRegistry,services/sahool-platform/core/mlo
 medium,sahool-platform,function,should_promote,services/sahool-platform/core/mlops_runtime.py,83,0,review_before_delete,False
 medium,sahool-platform,function,detect_metric_drift,services/sahool-platform/core/mlops_runtime.py,99,0,review_before_delete,False
 medium,sahool-platform,function,multi_season_summary,services/sahool-platform/core/multi_season_analytics.py,275,0,review_before_delete,False
-medium,sahool-platform,class,ConnectivityState,services/sahool-platform/core/offline_first.py,355,0,review_before_delete,False
+medium,sahool-platform,class,ConnectivityState,services/sahool-platform/core/offline_first.py,365,0,review_before_delete,False
 medium,sahool-platform,function,propagate_add,services/sahool-platform/core/provenance.py,124,0,review_before_delete,False
 medium,sahool-platform,class,ReferenceProvenance,services/sahool-platform/core/rag/production_qdrant.py,266,0,review_before_delete,False
 medium,sahool-platform,class,HttpEmbeddingProvider,services/sahool-platform/core/rag/production_qdrant.py,805,0,review_before_delete,False
