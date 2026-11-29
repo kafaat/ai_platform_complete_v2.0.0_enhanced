@@ -8,6 +8,7 @@ an authority boundary.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -17,11 +18,11 @@ from api.irrigation_path_query import PERSISTED_UPSTREAM_PATH_CTE, PathStatus
 from api.irrigation_reservation_adapter import ResourceRequest
 
 TARGET_SQL = """
-SELECT b.terminal_node_id
+SELECT b.terminal_node_id, b.target_version_id, b.valid_from, b.valid_to
 FROM irrigation_target_bindings b
 WHERE b.tenant_id=$1 AND b.project_id=$2 AND b.target_type=$3 AND b.target_id=$4
-  AND b.target_version_id=$5 AND b.valid_from <= $6
-  AND (b.valid_to IS NULL OR b.valid_to > $6)
+  AND b.valid_from < $5 AND (b.valid_to IS NULL OR b.valid_to > $6)
+LIMIT 2
 """
 NODE_SQL = """
 SELECT id,node_type,asset_ref FROM irrigation_hydraulic_nodes
@@ -60,6 +61,40 @@ _POLICY_BY_NODE = {
 }
 
 
+async def _resolve_target_terminal(
+    conn: Any,
+    *,
+    tenant_id: UUID,
+    project_id: UUID,
+    target_type: str,
+    target_id: str,
+    target_version_id: str,
+    at_time: datetime,
+    requested_end: datetime,
+) -> UUID:
+    """Require one version-pinned binding for the entire half-open reservation window."""
+    if requested_end <= at_time:
+        raise ValueError("REQUEST_INTERVAL_INVALID")
+    # The open-binding unique index does not exclude overlapping closed histories.
+    # Do not filter versions before checking ambiguity: a successor inside the window
+    # can invalidate even an apparently covering requested version.
+    bindings = await conn.fetch(
+        TARGET_SQL, tenant_id, project_id, target_type, target_id, requested_end, at_time
+    )
+    if not bindings:
+        raise ValueError("TARGET_BINDING_NOT_FOUND")
+    if len(bindings) != 1:
+        raise ValueError("TARGET_BINDING_AMBIGUOUS")
+    binding = bindings[0]
+    if binding["target_version_id"] != target_version_id:
+        raise ValueError("TARGET_BINDING_NOT_FOUND")
+    if binding["valid_from"] > at_time or (
+        binding["valid_to"] is not None and binding["valid_to"] < requested_end
+    ):
+        raise ValueError("TARGET_BINDING_WINDOW_UNCOVERED")
+    return UUID(str(binding["terminal_node_id"]))
+
+
 async def resolve_authoritative_intent(
     conn: Any,
     *,
@@ -68,14 +103,20 @@ async def resolve_authoritative_intent(
     target_type: str,
     target_id: str,
     target_version_id: str,
-    at_time: Any,
+    at_time: datetime,
+    requested_end: datetime,
     requested_flow_m3h: Decimal,
 ) -> ResolvedHydraulicIntent:
-    terminal = await conn.fetchval(
-        TARGET_SQL, tenant_id, project_id, target_type, target_id, target_version_id, at_time
+    terminal = await _resolve_target_terminal(
+        conn,
+        tenant_id=tenant_id,
+        project_id=project_id,
+        target_type=target_type,
+        target_id=target_id,
+        target_version_id=target_version_id,
+        at_time=at_time,
+        requested_end=requested_end,
     )
-    if terminal is None:
-        raise ValueError("TARGET_BINDING_NOT_FOUND")
     rows = await conn.fetch(PERSISTED_UPSTREAM_PATH_CTE, tenant_id, project_id, terminal, 32)
     if any(bool(r["cycle"]) for r in rows):
         raise ValueError(PathStatus.INVALID_CYCLE.value)
