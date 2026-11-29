@@ -226,6 +226,13 @@ def _rows(value: Any, label: str) -> list[dict[str, Any]]:
     return [_mapping(row, f"{label}[]") for row in value]
 
 
+def _text_or_none(value: Any, label: str) -> str | None:
+    # Subjects are compared and hashed as keys: an object here must be a 422, not a 500.
+    if value is not None and not isinstance(value, str):
+        raise ValueError(f"{label}: text or null is required")
+    return value
+
+
 def _agrees(total: float, declared: Any, label: str) -> None:
     declared = _finite_nonnegative(declared, label)
     if not math.isclose(total, declared, rel_tol=1e-9, abs_tol=_SUM_ABS_TOLERANCE):
@@ -370,12 +377,15 @@ def _mpc_period_totals(result: dict[str, Any], source_digest: str) -> dict[str, 
         "soil_storage_correction": storage,
         "energy_scope": "irrigation_capability_specific_energy",
         "subject": {
-            "tenant_id": result.get("tenant_id"),
-            "field_id": result.get("field_id"),
-            "season_id": result.get("season_id"),
-            "horizon_start": result.get("horizon_start"),
-            "solver_version": result.get("solver_version"),
-            "status": result.get("status"),
+            name: _text_or_none(result.get(name), name)
+            for name in (
+                "tenant_id",
+                "field_id",
+                "season_id",
+                "horizon_start",
+                "solver_version",
+                "status",
+            )
         },
         "upstream_source_digests": dict(upstream) if isinstance(upstream, dict) else {},
         "limitations": limitations,
@@ -419,8 +429,8 @@ def _network_plan_period_totals(result: dict[str, Any], source_digest: str) -> d
         "soil_storage_correction": None,
         "energy_scope": "booster_pump_only",
         "subject": {
-            "plan_source_ref": plan.get("source_ref"),
-            "start_at": hours[0].get("at"),
+            "plan_source_ref": _text_or_none(plan.get("source_ref"), "hourly_scenario.source_ref"),
+            "start_at": _text_or_none(hours[0].get("at"), "hours[].at"),
             "status": str(result.get("status")),
         },
         "upstream_source_digests": {},

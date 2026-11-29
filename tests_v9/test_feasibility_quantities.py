@@ -319,6 +319,9 @@ def test_another_tenants_schedule_is_refused_for_the_caller():
         (lambda p: p["result"]["actions"].append("not-an-action"), r"actions\[\]"),
         (lambda p: p["result"].update(objectives=[]), "objectives"),
         (lambda p: p["result"].update(limitations="text"), "limitations"),
+        # Unhashable subjects were a TypeError (HTTP 500), not a validation error.
+        (lambda p: p["result"].update(field_id={"x": 1}), "field_id: text or null"),
+        (lambda p: p["result"].update(tenant_id=["t"]), "tenant_id: text or null"),
     ],
 )
 def test_mismatched_or_inconsistent_sources_are_refused(mutate, message):
@@ -353,6 +356,22 @@ def test_stored_reference_must_be_resolved_before_costing():
     assert grid["assumptions"]["annual_delivered_m3"] == pytest.approx(
         _net_window(schedule)[0] * 2160 / 24
     )
+
+
+def test_a_stored_record_with_an_unhashable_subject_is_a_value_error():
+    """The route maps ValueError from attach_stored_schedules to 422; TypeError was a 500."""
+    schedule = copy.deepcopy(_schedule())
+    period = _mpc_period(schedule)
+    del period["result"]
+    request = FeasibilityRequest(
+        area_ha=1,
+        yield_t_per_ha=1,
+        price_per_t=1,
+        lifecycle_scenario=_scenario(_derived_grid(period)),
+    )
+    schedule["field_id"] = ["x"]
+    with pytest.raises(ValueError, match="field_id: text or null"):
+        request.lifecycle_scenario.attach_stored_schedules({schedule["schedule_digest"]: schedule})
 
 
 def test_blocked_schedule_has_no_quantities():
