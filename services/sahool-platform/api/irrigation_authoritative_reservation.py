@@ -41,6 +41,7 @@ async def reserve_authoritative_intent(
         target_id=target_id,
         target_version_id=target_version_id,
         at_time=requested_start,
+        requested_end=requested_end,
         requested_flow_m3h=requested_flow_m3h,
     )
     return await reserve_and_request_dispatch_db(
