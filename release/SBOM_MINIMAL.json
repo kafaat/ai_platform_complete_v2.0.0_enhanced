@@ -105,7 +105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7602df5e5e0c2df44eec4b613c3336904b52f93de2d787e57b28fcb83bc77571"
+          "content": "2e974129f4c3f65b3d3f246ee413402a39ed70b71abd66f0ee06091cf32e7d2f"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -27085,7 +27085,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3077a260f425608d408445e419bfcf7001e1d0e77a060a0ad588745f5d415eb1"
+          "content": "b9f210d52fe443e7b3a4eb0db0d16b915d675815a1946128d78248219ac59eee"
         }
       ],
       "name": "services/sahool-platform/api/field_state_projection.py",
@@ -29615,7 +29615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "77030dfb2ca62868e7b5d97842cb1fe755276c121596a0c968b23d03d33ac888"
+          "content": "81c7f3a5cce6eec948f5980783182ca176a524aa26e8eb5c2152265f449cb01c"
         }
       ],
       "name": "services/sahool-platform/api/routers/sync.py",
@@ -32955,7 +32955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a4cb74b79e1426a8ec2c12e32f1ea7da510dc2eba1ca7640fc77b8cac90e2c70"
+          "content": "375c5bfc211a1006c2e1356b9000c5bfcdb9f4dd553ce55a63eb0ebb532b5222"
         }
       ],
       "name": "services/sahool-platform/core/offline_first.py",
@@ -33085,7 +33085,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dd3ea815560652fb73bd456bcaab5745a0d6a14e95726a8449a7a55f4d6b5e1c"
+          "content": "943ee556071715c8780dbef799925f717ae46d5b3e0b4b88094b1111d191ac3c"
         }
       ],
       "name": "services/sahool-platform/core/rag/production_qdrant.py",
