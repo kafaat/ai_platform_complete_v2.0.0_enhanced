@@ -12,12 +12,15 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from api.aquifer_budget import AquiferPlanBudget, approved_aquifer_plan_budget
 from api.canonical_water_state import resolve_canonical_water_state
 from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
 from api.field_context import _field_weather_context
 from api.hourly_energy_aware_irrigation_mpc import solve_hourly_energy_aware_mpc
-from api.irrigation_source_binding import aquifer_allocation_blocker
+from api.irrigation_source_binding import (
+    AquiferPlanBudget,
+    approved_aquifer_plan_budget,
+    aquifer_allocation_blocker,
+)
 from api.persisted_canonical_repositories import decode_jsonb
 from api.weather_service_client import get_hourly_etc_product
 from shared.knowledge.context_resolver import ContextResolver

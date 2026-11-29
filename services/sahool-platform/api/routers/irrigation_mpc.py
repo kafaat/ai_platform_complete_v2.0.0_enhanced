@@ -38,7 +38,6 @@ from fractions import Fraction
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from api.aquifer_budget import AquiferPlanBudget, approved_aquifer_plan_budget
 from api.canonical_water_state import CanonicalWaterState, resolve_canonical_water_state
 from api.canonical_well_capability import (
     AQUIFER_ALLOCATION_UNVERIFIED,
@@ -47,6 +46,8 @@ from api.canonical_well_capability import (
 from api.irrigation_mpc import ForecastDay
 from api.irrigation_runtime_orchestrator import orchestrate_irrigation_recommendation
 from api.irrigation_source_binding import (
+    AquiferPlanBudget,
+    approved_aquifer_plan_budget,
     aquifer_allocation_blocker,
     resolve_active_bindings,
     summarize_blend_water_quality,

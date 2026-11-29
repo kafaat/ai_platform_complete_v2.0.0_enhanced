@@ -85,7 +85,7 @@ Wells registered under a second water source on the same aquifer cannot share th
 their fields resolve no budget and stay blocked (fail-closed). The identity answer above
 therefore holds for wells under one source; multi-source aquifers are owner decision O6.
 
-- **Evaluation time (MPC read):** `aquifer_budget.remaining_aquifer_allocation` resolves the
+- **Evaluation time (MPC read):** `irrigation_source_binding.remaining_aquifer_allocation` resolves the
   row and counts reservations bound to `shared_resource_ref` (§3).
 - **Lock time (reservation):** the resolver handed to the existing
   `reserve_and_request_dispatch_db(resolve_period_volume_budget=...)` takes
@@ -116,7 +116,7 @@ unsettled_reserved_m3 = Σ reserved_flow_m3h × hours, clipped to quota_period,
 ```
 
 Consumption moves from the third term to the second in one transaction, through
-`aquifer_budget.settle_aquifer_reservation`: under the aquifer lock it locks the budget row
+`irrigation_source_binding.settle_aquifer_reservation`: under the aquifer lock it locks the budget row
 `FOR UPDATE`, adds the proven volume to `daily_used_m3`, and moves the reservation
 `active → released` through the existing transition function
 (`migrations/v205_irrigation_reservation_runtime_hardening.sql:109-131`). Either both happen
@@ -170,7 +170,7 @@ owner decision (open issue O3).
   needs an `approved` row.
 - MPC wiring (track 2). `aquifer_allocation_blocker` is unchanged; both MPC paths consult
   the budget only when it returns `AQUIFER_ALLOCATION_UNVERIFIED`, through
-  `aquifer_budget.approved_aquifer_plan_budget(conn, tenant_id, field_id, start, end)`:
+  `irrigation_source_binding.approved_aquifer_plan_budget(conn, tenant_id, field_id, start, end)`:
   - A plan window spans several quota periods (a 1–14 day daily plan, a 1–72 h hourly plan).
     `aquifer_plan_budget` walks the live periods in order, reads each with
     `remaining_aquifer_allocation` (the same row and version a reservation re-verifies), and

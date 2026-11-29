@@ -763,7 +763,7 @@ _AREA_HA = 2.0
 def _aquifer_plan(remaining, *, kind="approved"):
     from decimal import Decimal
 
-    from api import aquifer_budget as ab
+    from api import irrigation_source_binding as ab
 
     now = datetime.now(UTC)
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -905,7 +905,7 @@ def test_an_exhausted_aquifer_share_holds_the_daily_plan(monkeypatch, canonical_
 
 @pytest.mark.parametrize("plan", [None, "synthetic"])
 def test_a_well_without_an_approved_share_stays_blocked(monkeypatch, canonical_patches, plan):
-    from api import aquifer_budget as ab
+    from api import irrigation_source_binding as ab
 
     synthetic = _aquifer_plan("50", kind="declared_synthetic")
 

@@ -5,7 +5,7 @@ Every budget here is an explicitly DECLARED SYNTHETIC budget (``budget_kind =
 kind). It certifies software behaviour, not any real aquifer share: a well pumping test is
 never evidence of a shared-aquifer share, and real operation needs an approved budget.
 
-Drives the REAL modules (``api.aquifer_budget`` + the existing reservation adapter and
+Drives the REAL modules (``api.irrigation_source_binding`` (aquifer budget section) + the existing reservation adapter and
 lifecycle) over the REAL tables as a NOSUPERUSER/NOBYPASSRLS role:
 
   * two wells on one aquifer cannot together exceed the shared share;
@@ -74,10 +74,10 @@ def _skip_or_fail(reason: str) -> None:
 
 
 def _modules():
-    from api import aquifer_budget as budget
     from api import irrigation_capacity_reservation as kernel
     from api import irrigation_reservation_adapter as adapter
     from api import irrigation_reservation_lifecycle as lifecycle
+    from api import irrigation_source_binding as budget
 
     return budget, adapter, kernel, lifecycle
 
@@ -909,7 +909,7 @@ async def test_mpc_paths_read_the_approved_share_and_keep_the_block_without_it(l
     """
     from types import SimpleNamespace
 
-    from api import aquifer_budget as budget
+    from api import irrigation_source_binding as budget
     from api import main as platform
     from api.routers import irrigation_mpc as route
     from fastapi import FastAPI

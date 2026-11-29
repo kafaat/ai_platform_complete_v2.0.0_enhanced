@@ -18,8 +18,8 @@ pytestmark = pytest.mark.unit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "sahool-platform"))
 
-from api import aquifer_budget as budget  # noqa: E402
 from api import irrigation_capacity_reservation as kernel  # noqa: E402
+from api import irrigation_source_binding as budget  # noqa: E402
 
 START = datetime(2026, 12, 1, tzinfo=UTC)
 HOUR = timedelta(hours=1)

@@ -710,7 +710,7 @@ async def test_operational_window_without_permission_list_through_the_solver(
 def _hourly_aquifer_plan(remaining: str):
     from decimal import Decimal
 
-    from api import aquifer_budget as ab
+    from api import irrigation_source_binding as ab
 
     now = datetime.now(UTC)
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
