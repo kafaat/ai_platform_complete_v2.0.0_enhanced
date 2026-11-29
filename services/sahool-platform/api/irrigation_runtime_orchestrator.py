@@ -354,13 +354,21 @@ async def _persist_schedule(conn, schedule: dict[str, Any]) -> None:
 
 
 async def _aquifer_gate(
-    conn, *, tenant_id: str, field_id: str, start: datetime, end: datetime
+    conn,
+    *,
+    tenant_id: str,
+    field_id: str,
+    start: datetime,
+    end: datetime,
+    budget_end: datetime | None = None,
 ) -> tuple[str | None, AquiferPlanBudget | None]:
     """The shared-aquifer gate over ``[start, end)``: ``(blocking reason, approved budget)``.
 
     A well field is no longer blocked outright: it passes when an approved budget covers the
     whole window, and that budget then caps the schedule. Without one — no budget, a declared
     synthetic one, a gap, an ambiguous field — ``AQUIFER_ALLOCATION_UNVERIFIED`` stays.
+    ``budget_end`` narrows only the budget read to ``[start, budget_end)``; the well is still
+    detected over the whole window.
     """
     blocker = await aquifer_allocation_blocker(
         conn, field_id, tenant_id=tenant_id, start=start, end=end
@@ -368,7 +376,7 @@ async def _aquifer_gate(
     if blocker != AQUIFER_ALLOCATION_UNVERIFIED:
         return blocker, None
     budget = await approved_aquifer_plan_budget(
-        conn, tenant_id=tenant_id, field_id=field_id, start=start, end=end
+        conn, tenant_id=tenant_id, field_id=field_id, start=start, end=budget_end or end
     )
     if budget is None:
         return AQUIFER_ALLOCATION_UNVERIFIED, None
@@ -386,12 +394,18 @@ async def orchestrate_irrigation_recommendation(
     """Resolve and schedule a server-owned operational irrigation recommendation."""
     horizon_hours = max(1, min(int(horizon_hours), 72))
     now = datetime.now(UTC)
+    # Approval belongs to the solver's own hour-aligned window, known only after the forecast
+    # (checked below). Before it, a well field is refused early only when no approved budget
+    # covers even the rest of the current hour, which every window planning this hour or a
+    # later one contains; a wall-clock end (``now + horizon``) would demand coverage past the
+    # last planned hour and refuse a quota ending on that hour boundary.
     blocker, horizon_budget = await _aquifer_gate(
         conn,
         tenant_id=tenant_id,
         field_id=field_id,
         start=now,
         end=now + timedelta(hours=horizon_hours),
+        budget_end=now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1),
     )
     if blocker:
         return _blocked(field_id=field_id, reason=blocker)

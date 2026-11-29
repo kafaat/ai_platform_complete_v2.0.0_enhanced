@@ -870,3 +870,118 @@ async def test_a_well_without_an_approved_share_keeps_the_hourly_block(monkeypat
     assert out["reason"] == "AQUIFER_ALLOCATION_UNVERIFIED"
     assert out["execution_allowed"] is False
     assert conn.executed == []
+
+
+# The budget approves the solver's own hour-aligned window, not the wall-clock request.
+# At HH:15 a one-hour plan runs HH:00–HH+1:00: a quota ending on that boundary covers it,
+# while the old horizon gate asked for coverage through HH+1:15 and refused it.
+async def _hourly_at_quarter_past(monkeypatch, *, horizon_hours):
+    clock = datetime.now(UTC).replace(hour=23, minute=15, second=0, microsecond=0)
+    clock -= timedelta(days=1)
+    hour0 = clock.replace(minute=0)
+    quota_start, quota_end = hour0.replace(hour=0), hour0 + timedelta(hours=1)
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock if tz is None else clock.astimezone(tz)
+
+    async def fake_water(*args, **kwargs):
+        return {
+            "tenant_id": "t1",
+            "field_id": "f1",
+            "season_id": "s1",
+            "depletion_mm": 80.0,
+            "taw_mm": 120.0,
+            "raw_mm": 60.0,
+            "operational_eligible": True,
+            "water_state_digest": D,
+            "weather_snapshot_digest": D,
+            "soil_profile_digest": D,
+            "season_state_digest": D,
+            "evidence": {"location": {"lat": 15.0, "lon": 44.0}},
+            "forecast": [{"date": clock.date().isoformat(), "et0_mm": 6.0, "kc": 1.0}],
+        }
+
+    async def fake_hourly(**kwargs):
+        return {
+            "status": "verified",
+            "quality_status": "provider_native",
+            "content_digest": D,
+            "hours": [
+                {
+                    "hour": (hour0 + timedelta(hours=i)).isoformat().replace("+00:00", "Z"),
+                    "et0_mm": 0.25,
+                    "kc": 1.0,
+                    "etc_mm": 0.25,
+                    "effective_rain_mm": 0.0,
+                    "net_crop_demand_mm": 0.25,
+                    "content_digest": D,
+                }
+                for i in range(4)
+            ],
+        }
+
+    class QuarterPastConn(FakeConn):
+        async def fetchval(self, sql, *args):
+            if "field_irrigation_source_assignments" in sql:
+                return True
+            return await super().fetchval(sql, *args)
+
+        async def fetchrow(self, sql, *args):
+            row = await super().fetchrow(sql, *args)
+            if "canonical_irrigation_capability_graphs" in sql:
+                payload = dict(row["payload"])
+                payload["hourly_operating_windows"] = [
+                    {
+                        "hour": (hour0 + timedelta(hours=i)).isoformat(),
+                        "maximum_available_power_kw": 80.0,
+                        "maximum_starting_kva": 100.0,
+                        "energy_cost_per_kwh": 0.1,
+                        "renewable_fraction": 0.8,
+                        "permitted_load_ids": ["pump"],
+                    }
+                    for i in range(4)
+                ]
+                row["payload"] = payload
+            return row
+
+    plan = _hourly_aquifer_plan("300")
+    reads = []
+
+    async def budget(conn, *, tenant_id, field_id, start, end):
+        # The real coverage rule: every instant of [start, end) must lie in the quota.
+        assert start < end
+        reads.append((start, end))
+        return plan if quota_start <= start and end <= quota_end else None
+
+    monkeypatch.setattr(mod, "datetime", Frozen)
+    monkeypatch.setattr(mod, "resolve_canonical_water_state", fake_water)
+    monkeypatch.setattr(mod, "get_hourly_etc_product", fake_hourly)
+    monkeypatch.setattr(mod, "approved_aquifer_plan_budget", budget, raising=False)
+    conn = QuarterPastConn()
+    out = await mod.orchestrate_irrigation_recommendation(
+        conn, tenant_id="t1", field_id="f1", horizon_hours=horizon_hours
+    )
+    return out, reads, conn, hour0
+
+
+@pytest.mark.asyncio
+async def test_a_quota_ending_on_the_solver_hour_boundary_approves_the_plan(monkeypatch):
+    out, reads, _, hour0 = await _hourly_at_quarter_past(monkeypatch, horizon_hours=1)
+    assert out.get("status") in {"verified", "degraded"}, out
+    # Approval is decided on the solver's own window, 23:00–00:00, never on 23:15–00:15.
+    assert reads[-1] == (hour0, hour0 + timedelta(hours=1))
+    assert all(end <= hour0 + timedelta(hours=1) for _, end in reads)
+    assert out["aquifer_allocation"]["digest"] == "e" * 64
+    assert out["persistence_status"] == "persisted"
+
+
+@pytest.mark.asyncio
+async def test_a_quota_ending_before_the_last_solver_hour_still_blocks(monkeypatch):
+    """Negative control: a two-hour plan reaches 01:00, past the quota's midnight end."""
+    out, _, conn, _ = await _hourly_at_quarter_past(monkeypatch, horizon_hours=2)
+    assert out["status"] == "blocked"
+    assert out["reason"] == "AQUIFER_ALLOCATION_UNVERIFIED"
+    assert out["execution_allowed"] is False
+    assert conn.executed == []
