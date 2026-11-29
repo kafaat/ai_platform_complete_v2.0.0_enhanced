@@ -229,6 +229,19 @@ _SCOPE_CASES = [
     pytest.param(
         "https://customer-api.open-meteo.com./v1/forecast", False, False, id="customer-root-dot"
     ),
+    # The full-width dots httpx IDNA-maps to "." as well: same rule, same outcome.
+    pytest.param(
+        "https://customer-api.open-meteo\uff0ecom/v1/forecast",
+        False,
+        False,
+        id="customer-fullwidth-dot",
+    ),
+    pytest.param(
+        "https://customer-api.open-meteo\uff61com/v1/forecast",
+        False,
+        False,
+        id="customer-halfwidth-ideographic-dot",
+    ),
 ]
 
 
@@ -381,6 +394,8 @@ def test_key_in_a_record_from_the_originating_logger_is_redacted(logger_name: st
         ("https://customer-.open-meteo.com/v1/forecast", False),
         ("https://customer-api.open-meteo.com./v1/forecast", False),
         ("https://customer-api.open-meteo\u3002com/v1/forecast", False),
+        ("https://customer-api.open-meteo\uff0ecom/v1/forecast", False),
+        ("https://customer-api.open-meteo\uff61com/v1/forecast", False),
         ("https://sub.customer-api.open-meteo.com/v1/forecast", False),
         ("https://xcustomer-api.open-meteo.com/v1/forecast", False),
         ("https://customer-api.open-meteo.co/v1/forecast", False),
