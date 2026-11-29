@@ -906,8 +906,6 @@ v291_scouting_task_page_index.sql
 v292_inspection_equipment_evidence.sql
 # v293: shared-aquifer budget authority (kind, version, validity, revocation) on v170 allocations.
 v293_aquifer_budget_authority.sql
-# v294: one maintenance work order per approved inspection evidence version (link + guard).
-v294_inspection_work_order_link.sql
 # v240: مرورٌ واحد == مروران. كائناتٌ يُنشئها v9_foundation/v9_new_tables/v57 مشروطةً بجداول
 #   تُنشأ لاحقاً فلا تظهر إلّا في المرور الثاني (55 سطر pg_dump مقيسة على قاعدة فارغة).
 #   يُنشئها هنا بالتعريف والشرط نفسيهما؛ no-op على قاعدةٍ أُعيد عليها البيان. قبل v206 مباشرةً.
