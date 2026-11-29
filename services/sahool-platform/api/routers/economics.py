@@ -35,7 +35,9 @@ SELECT s.schedule_digest, s.payload
 """
 # The authoritative row's field must agree with the digest-covered payload.
 # Fields RLS applies the caller's farm scope in the same statement/snapshot.
-_VISIBLE_MPC_SCHEDULES_SQL = _STORED_MPC_SCHEDULES_SQL + """
+_VISIBLE_MPC_SCHEDULES_SQL = (
+    _STORED_MPC_SCHEDULES_SQL
+    + """
    AND jsonb_typeof(s.payload->'field_id') = 'string'
    AND s.payload->>'field_id' = s.field_id
    AND EXISTS (
@@ -43,18 +45,18 @@ _VISIBLE_MPC_SCHEDULES_SQL = _STORED_MPC_SCHEDULES_SQL + """
         WHERE f.tenant_id = s.tenant_id AND f.field_id = s.field_id
    )
 """
+)
 
 
 async def load_stored_mpc_schedules(
-    conn, *, tenant_id: str, digests: list[str], require_visible_field: bool = True
+    conn, *, tenant_id: str, digests: list[str]
 ) -> dict[str, dict[str, Any]]:
-    """Read stored schedules; require caller-visible fields by default.
+    """``{schedule_digest: payload}`` of stored schedules whose field the caller can see.
 
-    The tenant-only mode is for low-level persistence certification, not
-    the authenticated economics route. Unknown and invisible digests are absent.
+    Always field-scoped: there is no tenant-only mode. Unknown digests and schedules of a
+    field outside the caller's farms are both absent, so they answer alike.
     """
-    sql = _VISIBLE_MPC_SCHEDULES_SQL if require_visible_field else _STORED_MPC_SCHEDULES_SQL
-    rows = await conn.fetch(sql, str(UUID(str(tenant_id))), digests)
+    rows = await conn.fetch(_VISIBLE_MPC_SCHEDULES_SQL, str(UUID(str(tenant_id))), digests)
     stored: dict[str, dict[str, Any]] = {}
     for row in rows:
         payload = row["payload"]

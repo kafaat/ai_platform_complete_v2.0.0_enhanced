@@ -765,3 +765,29 @@ def test_an_option_without_any_capital_line_is_refused():
     grid["boq"] = []
     with pytest.raises(ValidationError, match="at least one capital line"):
         _evaluate(_scenario(grid))
+
+
+async def test_the_stored_schedule_reader_has_no_tenant_only_mode():
+    """The route's reader always applies the caller-visible field predicate (review on #1684).
+
+    A tenant-only switch on the production reader would let one call site re-open the farm-scope
+    gap; the tenant-only predicate stays a SQL constant that only certification tests read.
+    """
+    import inspect
+
+    import api.main  # noqa: F401 — main first: it registers the routers it imports last
+    from api.routers import economics
+
+    reader = economics.load_stored_mpc_schedules
+    assert set(inspect.signature(reader).parameters) == {"conn", "tenant_id", "digests"}
+    seen = []
+
+    class _Conn:
+        async def fetch(self, sql, *args):
+            seen.append(sql)
+            return []
+
+    tenant = "aaaaaaaa-0000-4000-8000-0000000fea5a"
+    assert await reader(_Conn(), tenant_id=tenant, digests=["0" * 64]) == {}
+    assert seen == [economics._VISIBLE_MPC_SCHEDULES_SQL]
+    assert "FROM fields f" in seen[0] and seen[0].startswith(economics._STORED_MPC_SCHEDULES_SQL)
