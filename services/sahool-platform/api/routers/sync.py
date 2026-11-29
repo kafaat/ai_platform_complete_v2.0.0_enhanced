@@ -197,6 +197,15 @@ async def sync(
         else:
             kind = OperationKind(raw_kind)
 
+        client_op_id = normalized.get("op_id")
+        if client_op_id:
+            existing = _OFFLINE_QUEUE.find_operation(tenant_id, client_op_id)
+            if existing is not None and existing.status == SyncStatus.QUEUED:
+                # إعادة إرسال idempotent لعمليّة ما تزال معلّقة: لا نكرّر الإدراج ولا نُعلّمها
+                # queue_full بل نتركها تأخذ نتيجتها الفعليّة من دفعة التصريف.
+                op_ids.append(existing.op_id)
+                continue
+
         op = record_operation_offline(
             _OFFLINE_QUEUE,
             tenant_id=tenant_id,
@@ -207,8 +216,8 @@ async def sync(
         # Preserve stable mobile operation ID when supplied. This closes the cross-request
         # idempotency gap for offline retries after weak connectivity; legacy clients that
         # omit it keep the old server-generated behavior.
-        if normalized.get("op_id"):
-            op.op_id = normalized["op_id"]
+        if client_op_id:
+            op.op_id = client_op_id
         op_ids.append(op.op_id)
         if op.status == SyncStatus.FAILED:
             queue_full_status[op.op_id] = "queue_full"

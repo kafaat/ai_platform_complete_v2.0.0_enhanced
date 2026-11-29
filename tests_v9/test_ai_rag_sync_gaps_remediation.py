@@ -201,6 +201,42 @@ async def test_sync_router_reports_queue_full_operations_explicitly(monkeypatch)
     assert res["op_status"]["existing-1"] == "queued"
     assert "امتلاء" in res["reason_ar"]
 
+    # Re-sending an op_id that is already QUEUED while the queue is full returns
+    # its real batch status rather than a false queue_full rejection.
+    existing_uuid = "22222222-2222-4222-8222-222222222222"
+    small_queue.reset("t1")
+    small_queue.enqueue(
+        PendingOperation(
+            op_id=existing_uuid,
+            tenant_id="t1",
+            user_id="u1",
+            kind=OperationKind.OBSERVATION_CREATE,
+            payload={"field_id": "f1", "observable_id": "ndvi", "value": 0.5},
+            created_at=datetime.now(UTC).isoformat(),
+            status=SyncStatus.QUEUED,
+        )
+    )
+    resend_req = sync_router.SyncBatchRequest(
+        operations=[
+            {
+                "op_id": existing_uuid,
+                "kind": "observation_create",
+                "payload": {"field_id": "f1", "observable_id": "ndvi", "value": 0.5},
+            }
+        ]
+    )
+    resend_res = await sync_router.sync(req=resend_req, user=user)
+    assert resend_res["failed"] == 0
+    assert resend_res["queue_full"] == 0
+    assert resend_res["op_status"][existing_uuid] == "queued"
+
+    # Draining the existing op (marking SYNCED) frees capacity for a new submission.
+    small_queue.mark_status("t1", existing_uuid, SyncStatus.SYNCED)
+    after_drain = await sync_router.sync(req=req, user=user)
+    assert after_drain["failed"] == 0
+    assert after_drain["queue_full"] == 0
+    assert after_drain["op_status"][overflow_id] == "queued"
+
 
 def test_compose_ai_agronomist_forwards_sahool_env():
     import yaml
