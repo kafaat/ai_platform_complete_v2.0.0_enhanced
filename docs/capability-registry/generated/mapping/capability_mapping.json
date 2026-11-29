@@ -32,7 +32,7 @@
       "raw": 3566
     },
     "test_dependency_files": 2095,
-    "test_dependency_edges": 5724,
+    "test_dependency_edges": 5725,
     "test_dependency_bounded_files": 1204,
     "test_dependency_unresolved_relations": 560
   },
@@ -89949,6 +89949,11 @@
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
           "line": 73
+        },
+        {
+          "source": "services/sahool-platform/api/irrigation_authoritative_resolver.py",
+          "kind": "import",
+          "line": 1155
         },
         {
           "source": "services/sahool-platform/api/irrigation_capacity_reservation.py",

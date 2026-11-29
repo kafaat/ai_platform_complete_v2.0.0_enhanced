@@ -27385,7 +27385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "86f615c0643eda54a1adf2a5dfec50ac786466fe4b0e2995b8b9029cc8b3a9a0"
+          "content": "86bb51d8373d5a7eb041ba03cab4cbeab12ed645353274bab35fb7df980ad83a"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_authoritative_reservation.py",
@@ -27395,7 +27395,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6e511842c18de8bc7334f9572d5af49b8bc2c70edd20616bad77099681960958"
+          "content": "b72ea57ee58d9b53693ec3e6d1411db1b9819c44f1859e93e2ade7cd1a5b08d1"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_authoritative_resolver.py",
