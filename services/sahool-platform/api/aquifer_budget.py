@@ -9,8 +9,8 @@ No second allocation store and no second reservation lifecycle exist here:
   well source the way ``aquifer_allocation_blocker`` does, picks the one budget row whose
   period and validity contain the window, and reports
   ``remaining = share − proven use − unsettled reservations`` in m³.
-* ``aquifer_period_budget_resolver`` plugs into the existing
-  ``reserve_and_request_dispatch_db(resolve_period_volume_budget=...)`` seam. It locks the
+* ``aquifer_period_budget_resolver`` plugs into the existing ``resolve_period_volume_budget``
+  seam of the reservation adapter's ``reserve_and_request_dispatch_db``. It locks the
   aquifer (after the adapter's node locks), re-reads the row ``FOR SHARE``, re-verifies the
   planned version, and hands the adapter ``share − proven use``; the adapter adds every
   outstanding reservation charged to the same aquifer under that lock.
