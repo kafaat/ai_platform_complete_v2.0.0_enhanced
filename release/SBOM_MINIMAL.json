@@ -27305,7 +27305,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "aa1c55778da7fc4fdfa921638b25c817afe9bf4b031ed96637f100d03ec335b3"
+          "content": "cc7d1b8acbacdce48cc4f7a629f4a79b5d22cb8a459de91c98549e0fe34b89b2"
         }
       ],
       "name": "services/sahool-platform/api/hourly_energy_aware_irrigation_mpc.py",

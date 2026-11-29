@@ -378,6 +378,45 @@ def test_hourly_mpc_does_not_defer_across_midnight_when_next_day_quota_causes_st
     assert res.objectives["j1_critical_stress_hours"] == 0
 
 
+def test_hourly_mpc_does_not_defer_when_seasonal_balance_and_min_runtime_cause_stress():
+    from api.hourly_energy_aware_irrigation_mpc import solve_hourly_energy_aware_mpc
+
+    ws, cap, gate, _ = _base_hourly_mpc_inputs(quality_status="verified")
+    # raw=40, target=20, depletion=35 => required_refill=15 mm, seasonal balance=130 m3 = 13 mm
+    ws["depletion_mm"] = 35.0
+    cap["maximum_flow_lps"] = 30.0  # min_depth at 30m = 5.4 mm
+    cap["maximum_daily_depth_mm"] = 25.0
+    cap["maximum_safe_depth_mm_event"] = 10.0
+    cap["remaining_seasonal_volume_m3"] = 130.0  # 13 mm for 1 ha
+    forecast = [
+        {
+            "hour": f"2026-11-29T{h:02d}:00:00Z",
+            "etc_mm": 1.5,
+            "effective_rain_mm": 0.0,
+            "maximum_available_power_kw": 100.0,
+            "maximum_starting_kva": 100.0,
+            "permitted_load_ids": ["pump-1"],
+            "energy_window_digest": _digest(f"s{h}"),
+            "energy_cost_per_kwh": 0.50 if h == 8 else 0.05,
+            "renewable_fraction": 0.0 if h == 8 else 1.0,
+        }
+        for h in range(8, 15)
+    ]
+    res = solve_hourly_energy_aware_mpc(
+        tenant_id="t1",
+        field_id="f1",
+        season_id="s1",
+        area_ha=1.0,
+        canonical_water_state=ws,
+        irrigation_capability=cap,
+        commissioning_gate=gate,
+        hourly_forecast=forecast,
+        target_depletion_fraction_of_raw=0.5,
+    )
+    assert res.actions[0]["hour"] == "2026-11-29T08:00:00Z"
+    assert res.objectives["j1_critical_stress_hours"] == 0
+
+
 def test_irrigation_mpc_latest_ledger_depletion_joins_fields_on_field_id():
     src = (ROOT / "services/sahool-platform/api/routers/irrigation_mpc.py").read_text(
         encoding="utf-8"

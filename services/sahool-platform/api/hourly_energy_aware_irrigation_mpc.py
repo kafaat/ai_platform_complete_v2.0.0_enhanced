@@ -133,6 +133,7 @@ def _can_defer_to_cheaper_window(
     min_depth_mm: float,
     daily_limit_mm: float,
     daily_depth_left: dict[date, Decimal],
+    seasonal_depth_left_mm: float,
     last_action_time: datetime | None,
     last_runtime_minutes: float,
     minimum_off_microseconds: int | Decimal,
@@ -149,6 +150,7 @@ def _can_defer_to_cheaper_window(
     sim_dr = state_dr
     later_cap = 0.0
     sim_daily: dict[date, float] = {d: float(v) for d, v in daily_depth_left.items()}
+    sim_seasonal = seasonal_depth_left_mm
     sim_last_time = last_action_time
     sim_last_rt = last_runtime_minutes
     for nxt in future_hours:
@@ -167,8 +169,9 @@ def _can_defer_to_cheaper_window(
             nxt_day = nxt["hour"].date()
             day_rem = sim_daily.get(nxt_day, daily_limit_mm)
             need = max(0.0, remaining - later_cap)
-            slot_apply = min(slot_cap, sim_dr, day_rem, need)
-            if slot_apply < min_depth_mm and (need > min_depth_mm or day_rem < need):
+            req = min(slot_cap, sim_dr, need)
+            slot_apply = min(req, day_rem, sim_seasonal)
+            if slot_apply < min_depth_mm and (need > min_depth_mm or slot_apply < req):
                 slot_apply = 0.0
             if slot_apply > 1e-9:
                 sim_after = max(0.0, sim_dr - slot_apply)
@@ -177,6 +180,7 @@ def _can_defer_to_cheaper_window(
                 sim_dr = sim_after
                 later_cap += slot_apply
                 sim_daily[nxt_day] = max(0.0, day_rem - slot_apply)
+                sim_seasonal = max(0.0, sim_seasonal - slot_apply)
                 sim_last_time = nxt["hour"]
                 sim_last_rt = slot_apply * area_ha * 10.0 / (max_flow_lps * 0.06)
                 continue
@@ -489,6 +493,7 @@ def solve_hourly_energy_aware_mpc(
                 min_depth_mm=min_depth_const,
                 daily_limit_mm=float(daily_limit),
                 daily_depth_left=daily_depth_left,
+                seasonal_depth_left_mm=float(seasonal_volume_left / volume_per_mm),
                 last_action_time=last_action_time,
                 last_runtime_minutes=actions[-1].runtime_minutes if actions else 0.0,
                 minimum_off_microseconds=minimum_off_microseconds,
