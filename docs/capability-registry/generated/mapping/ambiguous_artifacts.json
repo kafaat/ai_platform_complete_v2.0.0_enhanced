@@ -2209,6 +2209,27 @@
     ]
   },
   {
+    "path": "frontend/src/services/api/gisCloudNative.ts",
+    "kind": "web",
+    "candidates": [
+      {
+        "capability_id": "SAT-001",
+        "score": 9,
+        "signals": [
+          "content:sentinel",
+          "content:stac"
+        ]
+      },
+      {
+        "capability_id": "SAT-005",
+        "score": 8,
+        "signals": [
+          "path:scl"
+        ]
+      }
+    ]
+  },
+  {
     "path": "migrations/MANIFEST.md",
     "kind": "database",
     "candidates": [
