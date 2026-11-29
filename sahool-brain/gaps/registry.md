@@ -9688,3 +9688,36 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — من مراجعة المستشفى الفرقيّة لـ#1682 عند `4899949f` (SHOULD-FIX تحت معيار المالك، غير حاجب).
 - **المصدر:** `services/sahool-platform/api/routers/economics.py:26` يستورد `_field_belongs_to_tenant` الخاصّة من `api.routers.irrigation_mpc`؛ و`services/sahool-platform/api/routers/economics.py:64` يستدعيها لكلّ حقل (اتّصال لكلّ حقل، حتّى 36 حقلاً).
 - **العلاج المقترح:** نقل فحص الرؤية إلى وحدة مشتركة (مثل `api/field_access.py`) واستعلام رؤية واحد على مجموعة الحقول في اتّصال واحد، مع إبقاء الإجابة 422 المطابقة للبصمة المجهولة.
+
+## OPEN-METEO-KEY-SENT-TO-ANY-HOST — المفتاح التجاريّ يُرسَل إلى أيّ مضيف
+
+- **الحالة:** open — من مراجعة المستشفى اللاحقة لـ#1689 (بعد الدمج على `ed596d26`)، تحقّقتُ من المصادر على `ed596d26`. متوسّط-منخفض. يُصلَح في طلب سحب صغير مستقلّ.
+- **المصدر:** المفتاح يُرفَق كلّما ضُبط `OPEN_METEO_API_KEY` أيّاً كان المضيف أو الوضع: `services/weather-service/open_meteo.py:89-90`، `services/sahool-platform/api/connectors/openmeteo.py:230-231`، `services/mcp_servers/weather_server.py:110-111`، `shared/wofost/engine.py:329-330`. فحص المضيف المرتكز على النقطة يقرّر فقط هل المفتاح **مطلوب**، لا هل يُرسَل؛ فمضيف طرف ثالث أو ذاتيّ الاستضافة، أو المضيف المجانيّ والوضع التجاريّ مطفأ، يستلم المفتاح المدفوع. الاختبار `tests_v9/test_wave1_readiness_safety.py:106` يحذف المفتاح أوّلاً (`:113`) فيُخفي ذلك.
+- **العلاج المقترح:** إرفاق المفتاح فقط لـ`customer-*.open-meteo.com` أو قائمة سماح صريحة، مع اختبار سلوك يضبط المفتاح ويرسل إلى مضيف غريب.
+
+## OPEN-METEO-FREE-HOST-DENYLIST-DRIFT — المضيفات المجانيّة قائمة منع بأربع نسخ منحرفة
+
+- **الحالة:** open — المراجعة نفسها. منخفض.
+- **المصدر:** المضيفات المجانيّة قائمة منع لا سماح (`historical-forecast-api` و`ensemble-api` و`air-quality-api` تمرّ)، بأربع نسخ: `services/weather-service/open_meteo.py:15` (بلا `geocoding-api`)، `services/sahool-platform/api/connectors/openmeteo.py:156`، `services/mcp_servers/weather_server.py:49` (لا يفرض إلّا حين يُمرَّر `url`)، `shared/wofost/engine.py:247`؛ ونحو 60 سطراً مكرّراً من مرشّح httpx والمنقّح في كلّ نسخة. مرشّح `httpcore` على المسجِّل الأب (`open_meteo.py:42`، `openmeteo.py:179`) بلا أثر لأنّ السجلّات تصدر من مسجِّلات أبناء.
+- **العلاج المقترح:** مساعد واحد مُورَّد واختبار تكافؤ بين المستدعين.
+
+## MIGRATE-PY-DRIFT-NO-RECONCILE — `migrate.py` يرفض أيّ انحراف checksum بلا مسار إعادة خطّ أساس
+
+- **الحالة:** open — المراجعة نفسها. منخفض.
+- **المصدر:** `scripts_v9/migrate.py:137-146` يتوقّف عند أيّ انحراف checksum لترحيل مُطبَّق، حتّى مع `up --dry-run` الذي يوصي به `RUNBOOK.md:269`، ولا مسار لإعادة خطّ الأساس. تسعة ترحيلات عُدِّلت في مكانها بعد إضافتها (منها v292). `migrate.py` خارج مسار النشر (الإنتاج يستعمل `apply_in_compose.sh`). الاختبار الوحيد يغطّي الرفض.
+- **العلاج المقترح:** مسار مصالحة صريح وموثَّق، واختبار أنّ checksums المتطابقة تمرّ.
+
+## README-OVERCLAIM-1689 — ادّعاءات README بعد #1689
+
+- **الحالة:** open — المراجعة نفسها. منخفض.
+- **المصدر:** `README.md:32` يقول إنّ `bootstrap_postgres.sh` «recorded in public.schema_migrations»، وهذا غير صحيح بعد سحب دفتر الإقلاع (قرار المالك: HOLD). `README.md:19` يعلن `OPEN_METEO_GEOCODING_URL` المعرَّف في `services/sahool-platform/api/connectors/openmeteo.py:269-270` ولا يُستعمَل في أيّ نداء. وسقط من README التنبيه الصحيح بأنّ Open-Meteo المجانيّ لغير التجاريّ فقط (والافتراضات ما زالت على المضيفات المجانيّة)، وإفصاح AGB `research_only` / R²=0.89 غير المتحقَّق.
+
+## FRONTEND-1689-MINOR-FOLLOWUPS-01 — بنود صغيرة من مراجعة #1689
+
+- **الحالة:** open — المراجعة نفسها. منخفض.
+- **المصدر:**
+  - زرّ الوضع التجريبيّ غير متاح حين يُطوى الشريط: `frontend/src/components/shell/NavRail.tsx:183` (`{!collapsed && (`).
+  - مهلة فشل السجلّ 30 ث بلا اختبار ولا تتعافى إلّا عند تركيب جديد: `frontend/src/hooks/useFeatureRegistry.ts:25` و`:59-64`.
+  - اختبارات نصّيّة فقط: `tests_v9/test_wave3_arch_ops_hygiene.py:20` و`tests_v9/test_wave1_readiness_safety.py:70`.
+  - قرار iOS 15.5 (موافقة المالك 2026-11-29) بلا ADR: `mobile/sahool_app/ios/Podfile:2`، ولا ADR iOS في `docs/adr/`.
+  - ملفّات الواجهة الجديدة غير مربوطة في سجلّ القدرات: `frontend/src/services/api/productivityZones.ts` في `docs/capability-registry/generated/mapping/unmapped_artifacts.json:2623`، و`frontend/src/services/api/gisCloudNative.ts` ملتبس في `ambiguous_artifacts.json:2212`.
