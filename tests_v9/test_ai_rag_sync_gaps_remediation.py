@@ -52,7 +52,7 @@ def test_rag_rerank_does_not_swamp_rrf_ranking():
         ),
         dense_score=0.95,
         bm25_score=10.0,
-        fused_score=0.0164,
+        fused_score=1.0 / 61.0,  # RRF rank 1
     )
     low_rrf_one_hit = RetrievedAnnotation(
         chunk=KnowledgeChunk(
@@ -65,13 +65,13 @@ def test_rag_rerank_does_not_swamp_rrf_ranking():
             total_chunks=1,
             metadata={"evidence_level": "reference"},
         ),
-        dense_score=0.10,
-        bm25_score=0.5,
-        fused_score=0.0040,
+        dense_score=0.50,
+        bm25_score=2.0,
+        fused_score=1.0 / 62.0,  # RRF rank 2 (adjacent rank gap ≈ 0.000264)
     )
     ranked = retriever._rerank("wheat", [low_rrf_one_hit, top_rrf])
     assert ranked[0].chunk.chunk_id == "c1"
-    assert ranked[1].rerank_score - ranked[1].fused_score <= 0.010
+    assert ranked[1].rerank_score - ranked[1].fused_score <= 0.001
 
 
 def test_decision_confidence_caps_single_source_high_level():
