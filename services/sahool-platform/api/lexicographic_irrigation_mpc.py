@@ -47,6 +47,10 @@ SOLVER_VERSION = "lex-mpc.v1"
 # مرحلة حرجة إن كانت حساسيّة Ky ≥ هذه العتبة (الإزهار/امتلاء الحبّ) — نفس عتبة النظام.
 CRITICAL_STAGE_KY = 0.85
 
+# دقّةُ نشر الأعماق في ``to_dict`` (منازل عشريّة). سقفُ حصّة الخزّان في المسار اليوميّ يُقرَّب
+# إلى الأسفل بهذه الدقّة نفسِها، فلا يرفعه تقريبُ النشر فوق المتبقّي من الحصّة.
+DECISION_DEPTH_PLACES = 2
+
 # أوزان/هوامش أوّليّة — ⚠ غير معايَرة (calibrated=False).
 LAMBDA_STRESS = 25.0  # وزن يوم إجهاد في مرحلة حرجة داخل J1
 EPS_J1 = 1e-6  # هامش سماح J1 (حماية المحصول شبه غير قابلة للمقايضة)
@@ -239,9 +243,11 @@ class LexicographicIrrigationDecision:
             "operating_state": self.operating_state.value,
             "selected_policy": self.selected_policy,
             "horizon_days": self.horizon_days,
-            "first_action_depth_mm": round(self.first_action_depth_mm, 2),
+            "first_action_depth_mm": round(self.first_action_depth_mm, DECISION_DEPTH_PLACES),
             "recommended_gross_water_m3_per_ha": round(self.recommended_gross_water_m3_per_ha, 2),
-            "horizon_total_irrigation_mm": round(self.horizon_total_irrigation_mm, 2),
+            "horizon_total_irrigation_mm": round(
+                self.horizon_total_irrigation_mm, DECISION_DEPTH_PLACES
+            ),
             "horizon_total_water_m3_per_ha": round(self.horizon_total_water_m3_per_ha, 2),
             "root_zone_depletion_before_mm": round(self.root_zone_depletion_before_mm, 2),
             "expected_root_zone_depletion_after_mm": round(

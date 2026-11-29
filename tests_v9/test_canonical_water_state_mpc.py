@@ -930,10 +930,40 @@ def test_the_daily_cap_rounds_down_to_the_share():
 
     from api.routers.irrigation_mpc import aquifer_depth_cap_mm
 
-    for remaining, area in (("5", 2.0), ("1", 3.0), ("0.000001", 0.7), ("123.456789", 1.1)):
+    # The cap is a multiple of the published depth precision (0.01 mm), so publishing the
+    # decision with round(x, 2) can never lift it above the share.
+    for remaining, area in (
+        ("5", 2.0),
+        ("1", 3.0),
+        ("0.000001", 0.7),
+        ("123.456789", 1.1),
+        ("2.52", 2.0),
+        ("0.2", 2.0),
+    ):
         cap = aquifer_depth_cap_mm(Decimal(remaining), area)
+        published = Decimal(str(round(cap, 2)))
+        assert published == Decimal(str(cap)).quantize(Decimal("0.01"))
         assert Decimal(cap) * Decimal(area) * 10 <= Decimal(remaining)
-        assert Decimal(remaining) - Decimal(cap) * Decimal(area) * 10 <= Decimal(
-            area
-        ) * 10 * Decimal("0.000001") + Decimal("1e-12")
+        assert published * Decimal(area) * 10 <= Decimal(remaining)
+        assert Decimal(remaining) - published * Decimal(area) * 10 < Decimal(area) * 10 * Decimal(
+            "0.01"
+        )
     assert aquifer_depth_cap_mm(Decimal(0), 2.0) == 0.0
+    assert aquifer_depth_cap_mm(Decimal("0.19"), 2.0) == 0.0
+
+
+def test_the_published_daily_plan_never_exceeds_an_uneven_share(monkeypatch, canonical_patches):
+    """2.52 m³ on 2 ha is 0.126 mm: published at 2 decimals it must read 0.12, never 0.13."""
+    from decimal import Decimal
+
+    remaining = Decimal("2.52")
+    out, _ = _well_field_recommendation(monkeypatch, _aquifer_plan(str(remaining)))
+    assert out.get("mode") == "operational", out
+    decision = out["decision"]
+    area = Decimal(_AREA_HA)
+    for key in ("first_action_depth_mm", "horizon_total_irrigation_mm"):
+        assert Decimal(str(decision[key])) * area * 10 <= remaining, (key, decision[key])
+    for key in ("recommended_gross_water_m3_per_ha", "horizon_total_water_m3_per_ha"):
+        assert Decimal(str(decision[key])) * area <= remaining, (key, decision[key])
+    assert decision["horizon_total_irrigation_mm"] == 0.12
+    assert out["facts_provenance"]["aquifer_allocation"]["planned_groundwater_m3"] <= 2.52

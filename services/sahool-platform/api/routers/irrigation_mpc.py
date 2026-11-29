@@ -32,7 +32,8 @@ import logging
 import math
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from decimal import ROUND_DOWN, Decimal
+from decimal import Decimal
+from fractions import Fraction
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -50,7 +51,10 @@ from api.irrigation_source_binding import (
     resolve_active_bindings,
     summarize_blend_water_quality,
 )
-from api.lexicographic_irrigation_mpc import solve_lexicographic_irrigation
+from api.lexicographic_irrigation_mpc import (
+    DECISION_DEPTH_PLACES,
+    solve_lexicographic_irrigation,
+)
 from api.lexicographic_mpc_bridge import bridge_enabled, emit_mpc_candidate
 from api.main import UserSchema, get_current_user, tenant_connection
 
@@ -253,13 +257,18 @@ class BudgetedCanonicalWater:
 def aquifer_depth_cap_mm(remaining_m3: Decimal, area_ha: float) -> float:
     """أكبرُ عمقٍ (مم) لا يتجاوز حجمُه على مساحة الحقل الحصّةَ المتبقّية: ``عمق × مساحة × 10 ≤ متبقٍّ``.
 
-    يُقرَّب إلى الأسفل (1e-6 مم) ثمّ يُفحَص بعد التحويل إلى ``float`` بدقّةٍ تامّة، فلا يرفعه
-    تمثيلُ الفاصلة العائمة فوق الحصّة.
+    يُقرَّب إلى الأسفل **بدقّة النشر** (``DECISION_DEPTH_PLACES`` = منزلتان: ``to_dict`` يُقرِّب
+    ``first_action_depth_mm`` و``horizon_total_irrigation_mm`` بـ``round(x, 2)``، وذلك قد يصعد).
+    سقفٌ من مضاعفات 0.01 مم لا يرفعه تقريبُ النشر فوقه، فلا يَنشُر القرارُ ولا المرشَّحُ المحكوم
+    حجماً جوفيّاً أكبرَ من المتبقّي. الحسابُ كسرٌ مضبوط (لا تقريبَ قسمة)، ثمّ يُفحَص بعد
+    التحويل إلى ``float`` فلا يرفعه تمثيلُ الفاصلة العائمة فوق الحصّة.
     """
-    volume_per_mm = Decimal(area_ha) * 10
-    cap = (remaining_m3 / volume_per_mm).quantize(Decimal("0.000001"), rounding=ROUND_DOWN)
+    volume_per_mm = Fraction(area_ha) * 10
+    remaining = Fraction(remaining_m3)
+    scale = 10**DECISION_DEPTH_PLACES
+    cap = Fraction(math.floor(remaining / volume_per_mm * scale), scale)
     depth = float(cap)
-    while depth > 0 and Decimal(depth) * volume_per_mm > remaining_m3:
+    while depth > 0 and Fraction(depth) * volume_per_mm > remaining:
         depth = math.nextafter(depth, 0.0)
     return depth
 
