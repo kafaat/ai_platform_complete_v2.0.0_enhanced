@@ -137,16 +137,22 @@ def _verify_applied_checksums(applied: dict[str, str]) -> list[tuple[str, str, s
 def cmd_up(url: str, dry_run: bool = False) -> None:
     applied = _applied(url)
     mismatches = _verify_applied_checksums(applied)
-    if mismatches:
-        for migration, recorded, current in mismatches:
-            print(
-                f"✗ انجراف checksum لترحيل مُطبَّق مسبقاً: {migration} "
-                f"(المسجّل={recorded} · الحاليّ={current}) — توقّف (fail-closed)."
-            )
+    # `up` الحقيقيّ يتوقّف على أيّ انجراف (fail-closed). أمّا `--dry-run` فتقريرٌ لا تطبيق:
+    # كان يتوقّف قبل سرد المعلّق فيُخفي ما جاء المُشغِّل ليراه (RUNBOOK.md «Phase 19»)؛
+    # الآن يسرد الانجراف ثمّ المعلّق ويخرج بغير الصفر كي لا تفوته الأتمتة.
+    # لا مسار مصالحة هنا عمداً: قبول checksum جديد قرار مالك لا كتابة آليّة.
+    for migration, recorded, current in mismatches:
+        suffix = "[dry-run] لن يُطبَّق شيء" if dry_run else "توقّف (fail-closed)."
+        print(
+            f"✗ انجراف checksum لترحيل مُطبَّق مسبقاً: {migration} "
+            f"(المسجّل={recorded} · الحاليّ={current}) — {suffix}"
+        )
+    if mismatches and not dry_run:
         sys.exit(1)
     pending = [m for m in MIGRATION_ORDER if m not in applied]
     if not pending:
         print("✓ لا ترحيلات معلّقة — المخطّط مُحدَّث.")
+        _exit_if_dry_run_drift(mismatches)
         return
     print(f"═══ تطبيق {len(pending)} ترحيلاً من MANIFEST.txt ═══")
     for migration in pending:
@@ -170,7 +176,21 @@ def cmd_up(url: str, dry_run: bool = False) -> None:
             print(f"  ✗ فشل {migration}: {exc}")
             print("  توقّف — أصلح الخطأ ثمّ أعِد. الترحيلات السابقة مُسجّلة.")
             sys.exit(1)
+    if dry_run:
+        print("✓ [dry-run] لم يُطبَّق شيء.")
+        _exit_if_dry_run_drift(mismatches)
+        return
     print("✓ اكتمل التطبيق.")
+
+
+def _exit_if_dry_run_drift(mismatches: list[tuple[str, str, str]]) -> None:
+    if not mismatches:
+        return
+    print(
+        f"✗ [dry-run] {len(mismatches)} ترحيلاً مُطبَّقاً انجرف checksum ملفّه — "
+        "`up` الحقيقيّ سيتوقّف (fail-closed). المصالحة قرار مالك: RUNBOOK.md «Phase 19»."
+    )
+    sys.exit(1)
 
 
 def cmd_down(url: str, dry_run: bool = False) -> None:
