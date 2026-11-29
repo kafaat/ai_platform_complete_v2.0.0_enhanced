@@ -29615,7 +29615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "feba9fbbcdb3979a9fd36874fe1fa5ad35433d8fce9371417983b6326faa26f1"
+          "content": "77030dfb2ca62868e7b5d97842cb1fe755276c121596a0c968b23d03d33ac888"
         }
       ],
       "name": "services/sahool-platform/api/routers/sync.py",
@@ -33085,7 +33085,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d831509afe4f4384105345d075baa155102cd932c66de3a79d03ac7327762208"
+          "content": "dd3ea815560652fb73bd456bcaab5745a0d6a14e95726a8449a7a55f4d6b5e1c"
         }
       ],
       "name": "services/sahool-platform/core/rag/production_qdrant.py",
