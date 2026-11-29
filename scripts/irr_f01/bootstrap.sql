@@ -12,4 +12,5 @@ GRANT SELECT, INSERT ON hydraulic_capacity_evaluations, irrigation_resource_rese
     irrigation_resource_reservation_events, events, event_outbox TO :"writer";
 GRANT UPDATE (state, released_at, release_reason) ON irrigation_resource_reservations TO :"writer";
 GRANT SELECT ON canonical_hydraulic_capabilities TO :"writer";
+GRANT SELECT ON irrigation_target_bindings TO :"writer";
 GRANT USAGE ON SEQUENCE event_outbox_outbox_id_seq TO :"writer";

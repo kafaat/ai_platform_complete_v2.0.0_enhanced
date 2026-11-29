@@ -22485,7 +22485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5843b025e347a6db36331cfe6d37e75603e7887a1f18598bfaf6e8feec280d81"
+          "content": "58b1fda09149e55e74bb58066863be59c71becc5bb0f2c9511ec770307938446"
         }
       ],
       "name": "services/mcp_servers/weather_server.py",
@@ -26445,7 +26445,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6d33e1a32744352a6bf5deaa145615a5efc6a526031833a9277eacdac3f9cccc"
+          "content": "654220bc25704ccedc6c241a7167829e5b112862b52c3bbc6ed40a678e9b8114"
         }
       ],
       "name": "services/sahool-platform/api/connectors/openmeteo.py",
@@ -27385,7 +27385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "86f615c0643eda54a1adf2a5dfec50ac786466fe4b0e2995b8b9029cc8b3a9a0"
+          "content": "86bb51d8373d5a7eb041ba03cab4cbeab12ed645353274bab35fb7df980ad83a"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_authoritative_reservation.py",
@@ -27395,7 +27395,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6e511842c18de8bc7334f9572d5af49b8bc2c70edd20616bad77099681960958"
+          "content": "b72ea57ee58d9b53693ec3e6d1411db1b9819c44f1859e93e2ade7cd1a5b08d1"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_authoritative_resolver.py",
@@ -42005,7 +42005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1c759722a18838740ba2cebd5777b1c68ee618af0c742362ef5c161fe10b086a"
+          "content": "942b0692167043ae4318129e6e5669a8e5aa58f8b7aa0eb2c64a0404e3a4ec9d"
         }
       ],
       "name": "services/weather-service/open_meteo.py",
@@ -44045,6 +44045,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "235d12a1a75bbca8898620828f43ee9f6c81fe2a54cebe322d1c8cb134869801"
+        }
+      ],
+      "name": "shared/open_meteo_policy.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "7bde414cc5c136a3f02113ded916d6d593cba2b38f7adb79b90244b6bacc11d5"
         }
       ],
@@ -44495,7 +44505,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "30ca5dfa24dfca27098271ea522bba61daa7f40db39ea5f83b1efb1b0e7eaf5f"
+          "content": "45644e0a369b03010851fed66474f508fa86e0858ad7fa9a93f53b721f0e3c3a"
         }
       ],
       "name": "shared/wofost/engine.py",

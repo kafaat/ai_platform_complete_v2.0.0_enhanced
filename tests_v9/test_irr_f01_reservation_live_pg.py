@@ -1132,3 +1132,68 @@ async def test_period_volume_concurrent_nonoverlapping_requests_serialize(live):
         )
         == 1
     )
+
+
+@pytest.mark.parametrize(
+    ("windows", "error"),
+    [
+        ([("v1", -5, 45)], None),
+        ([("v1", 0, 45)], None),
+        ([("v1", -5, None)], None),
+        ([("v1", -5, 20)], "TARGET_BINDING_WINDOW_UNCOVERED"),
+        ([("v1", 5, 60)], "TARGET_BINDING_WINDOW_UNCOVERED"),
+        ([("v1", -5, 60), ("v1", 0, 60)], "TARGET_BINDING_AMBIGUOUS"),
+        ([("v1", -5, 60), ("v2", 20, 70)], "TARGET_BINDING_AMBIGUOUS"),
+        ([("v1", -5, 45), ("v2", 45, None)], None),
+        ([("v2", -5, 60)], "TARGET_BINDING_NOT_FOUND"),
+        ([], "TARGET_BINDING_NOT_FOUND"),
+    ],
+)
+async def test_authoritative_target_binding_covers_entire_window(live, windows, error):
+    """Use actual versioned binding rows under the restricted PostgreSQL role."""
+    _adapter()
+    from api.irrigation_authoritative_resolver import _resolve_target_terminal
+
+    app, admin = live["app"], live["admin"]
+    tenant, project, node = live["tenant"], live["project"], live["n2"]
+    target = str(uuid4())
+    try:
+        for version, begin, end in windows:
+            await admin.execute(
+                "INSERT INTO irrigation_target_bindings "
+                "(tenant_id, project_id, terminal_node_id, target_type, target_id, "
+                "target_version_id, valid_from, valid_to) "
+                "VALUES ($1,$2,$3,'field',$4,$5,$6,$7)",
+                tenant,
+                project,
+                node,
+                target,
+                version,
+                START + timedelta(minutes=begin),
+                None if end is None else START + timedelta(minutes=end),
+            )
+        kwargs = {
+            "tenant_id": tenant,
+            "project_id": project,
+            "target_type": "field",
+            "target_id": target,
+            "target_version_id": "v1",
+            "at_time": START,
+            "requested_end": END,
+        }
+        async with app.transaction():
+            await app.execute("SELECT set_config('app.current_tenant', $1, true)", str(tenant))
+            if error is None:
+                assert await _resolve_target_terminal(app, **kwargs) == node
+            else:
+                with pytest.raises(ValueError, match=f"^{error}$"):
+                    await _resolve_target_terminal(app, **kwargs)
+            await app.execute("SELECT set_config('app.current_tenant', $1, true)", str(uuid4()))
+            with pytest.raises(ValueError, match="^TARGET_BINDING_NOT_FOUND$"):
+                await _resolve_target_terminal(app, **kwargs)
+    finally:
+        await admin.execute(
+            "DELETE FROM irrigation_target_bindings WHERE tenant_id=$1 AND target_id=$2",
+            tenant,
+            target,
+        )
