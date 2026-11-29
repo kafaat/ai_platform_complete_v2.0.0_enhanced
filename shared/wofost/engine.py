@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 from datetime import date, timedelta
+from typing import Any
 
 import httpx
 
@@ -251,16 +253,25 @@ async def fetch_weather_real(lat: float, lon: float, start: date, end: date) -> 
     الاستخدام التجاري يحتاج اشتراكاً بمفتاح أو نسخة مستضافة ذاتياً؛ القرار معلق لدى المالك:
     docs/architecture/decisions_pending/OPEN-METEO-COMMERCIAL-TERMS-01.md
     """
-    url = (
-        f"https://archive-api.open-meteo.com/v1/archive"
-        f"?latitude={lat}&longitude={lon}"
-        f"&start_date={start}&end_date={end}"
-        f"&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,"
-        f"shortwave_radiation_sum,et0_fao_evapotranspiration"
-        f"&timezone=Asia%2FAden"
-    )
+    archive_url = os.getenv(
+        "OPEN_METEO_ARCHIVE_URL", "https://archive-api.open-meteo.com/v1/archive"
+    ).rstrip("/")
+    params: dict[str, Any] = {
+        "latitude": lat,
+        "longitude": lon,
+        "start_date": str(start),
+        "end_date": str(end),
+        "daily": (
+            "temperature_2m_max,temperature_2m_min,precipitation_sum,"
+            "shortwave_radiation_sum,et0_fao_evapotranspiration"
+        ),
+        "timezone": "Asia/Aden",
+    }
+    api_key = os.getenv("OPEN_METEO_API_KEY", "").strip()
+    if api_key:
+        params["apikey"] = api_key
     async with httpx.AsyncClient(timeout=30) as c:
-        r = await c.get(url)
+        r = await c.get(archive_url, params=params)
         r.raise_for_status()
     d = r.json().get("daily", {})
     result = []

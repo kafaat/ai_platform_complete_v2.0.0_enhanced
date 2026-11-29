@@ -8675,7 +8675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1a084d99c402faeb96fb8a3e5e4b042db1ef75c17de3ec0d4d5e6fe4f5ab86b8"
+          "content": "e33d29f5afed2ea3a96536bb914734c8d6523370e7747fb70dafdad1ff4760c8"
         }
       ],
       "name": "migrations/bootstrap_postgres.sh",
@@ -12135,7 +12135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b77b49ba0096ed4a15c1aa9b1928c02f05515d564e33b1f3750e42a46f7bdb48"
+          "content": "5c2681fa8a86d6628769d20ca6f53d2281fcfc02efe0dc1bf8c317ee4a1978f0"
         }
       ],
       "name": "mobile/sahool_app/ios/Podfile",
@@ -22445,7 +22445,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "25387eaecfa41e6f9d338623deb4f6357bc83dcfbafa926e6bf53350915c210d"
+          "content": "ab1dc6d169e76ce1883a28a5122a922c6f11cdfbbec33b435cb156004b9a916e"
         }
       ],
       "name": "services/mcp_servers/weather_server.py",
@@ -26405,7 +26405,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "579873701122cd3b2b46e57f1975d69494f4148beed4501b6e635632c98e0c58"
+          "content": "e0328e4789c2981be39d3d846061a2327edc4980db309765a5035df8bfd5c503"
         }
       ],
       "name": "services/sahool-platform/api/connectors/openmeteo.py",
@@ -41965,7 +41965,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c4c56afb971cc8dacca7c05ff587efdd49ddfcf75bcaf5d5c1f6ca4cdd3efd9b"
+          "content": "5d2b93e03d8feebcacc6564ac18a493ead8e7bd3f6073b5138c6eb2530734566"
         }
       ],
       "name": "services/weather-service/open_meteo.py",
@@ -44455,7 +44455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3c9989da7aacb2911c1ab68e72a4e6ab55451fd101d2a715dff66c6e1c01e60f"
+          "content": "2ed4b66b34ad3b0d9c8794dba5fef964dff8c479410ee3d6763a17db5c9f9608"
         }
       ],
       "name": "shared/wofost/engine.py",

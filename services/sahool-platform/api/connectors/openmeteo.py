@@ -26,6 +26,7 @@ HTTP integration لـOpen-Meteo (مجاني، بدون مفتاح).
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -158,9 +159,13 @@ async def _fetch_json(url: str, params: dict, timeout_s: float):
       كما هي، فيبقى سلوك المتّصلين والاستثناءات الملتقَطة دون تغيير.
     """
     _guard_breaker()
+    req_params = dict(params)
+    api_key = os.getenv("OPEN_METEO_API_KEY", "").strip()
+    if api_key and "apikey" not in req_params:
+        req_params["apikey"] = api_key
     try:
         async with httpx.AsyncClient(timeout=timeout_s) as client:
-            resp = await client.get(url, params=params)
+            resp = await client.get(url, params=req_params)
             resp.raise_for_status()
             data = resp.json()
     except _UPSTREAM_ERRORS as exc:
@@ -190,9 +195,13 @@ def _daily_at(daily: dict, key: str, i: int, default):
 
 # ─── Endpoints (مأخوذة من open-meteo.com docs) ────────────────────
 
-FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
-HISTORICAL_URL = "https://archive-api.open-meteo.com/v1/archive"
-GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
+FORECAST_URL = os.getenv("OPEN_METEO_FORECAST_URL", "https://api.open-meteo.com/v1/forecast")
+HISTORICAL_URL = os.getenv(
+    "OPEN_METEO_ARCHIVE_URL", "https://archive-api.open-meteo.com/v1/archive"
+)
+GEOCODING_URL = os.getenv(
+    "OPEN_METEO_GEOCODING_URL", "https://geocoding-api.open-meteo.com/v1/search"
+)
 
 
 # ─── Data models ──────────────────────────────────────────────────

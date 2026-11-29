@@ -14728,6 +14728,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_wave1_readiness_safety.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_weather_analytics_engine_delegation.py",
     "kind": "tests"
   },

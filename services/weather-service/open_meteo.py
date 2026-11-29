@@ -1,14 +1,63 @@
 from __future__ import annotations
 
 import os
+import re
 import time
 from datetime import datetime, timedelta
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
 FORECAST_URL = os.getenv("OPEN_METEO_FORECAST_URL", "https://api.open-meteo.com/v1/forecast")
 ARCHIVE_URL = os.getenv("OPEN_METEO_ARCHIVE_URL", "https://archive-api.open-meteo.com/v1/archive")
+_NON_COMMERCIAL_HOSTS = frozenset({"api.open-meteo.com", "archive-api.open-meteo.com"})
+_APIKEY_QUERY_RE = re.compile(r"([?&]apikey=)[^&\s'\"]+", re.IGNORECASE)
+
+
+def _open_meteo_api_key() -> str:
+    return os.getenv("OPEN_METEO_API_KEY", "").strip()
+
+
+def _is_commercial_mode() -> bool:
+    return os.getenv("OPEN_METEO_COMMERCIAL_MODE", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
+def redact_api_key(text: str | None) -> str | None:
+    """Strip Open-Meteo apikey query/secret values before logging or storing diagnostics."""
+    if text is None:
+        return None
+    redacted = _APIKEY_QUERY_RE.sub(r"\1REDACTED", text)
+    api_key = _open_meteo_api_key()
+    if api_key:
+        redacted = redacted.replace(api_key, "REDACTED")
+    return redacted
+
+
+def prepare_open_meteo_request(url: str, params: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """Enforce commercial-mode fail-closed policy and attach apikey when configured."""
+    req_params = dict(params)
+    api_key = _open_meteo_api_key()
+    if _is_commercial_mode():
+        host = (urlparse(url).hostname or "").lower()
+        if host in _NON_COMMERCIAL_HOSTS:
+            raise RuntimeError(
+                "OPEN_METEO_COMMERCIAL_MODE requires a commercial or self-hosted Open-Meteo URL"
+            )
+        if host.endswith("open-meteo.com") and not api_key:
+            raise RuntimeError(
+                "OPEN_METEO_COMMERCIAL_MODE requires OPEN_METEO_API_KEY for open-meteo.com hosts"
+            )
+    if api_key and "apikey" not in req_params:
+        req_params["apikey"] = api_key
+    return url, req_params
+
+
 TIMEOUT_S = float(os.getenv("WEATHER_OPEN_METEO_TIMEOUT_S", "10"))
 BREAKER_FAILURE_THRESHOLD = int(os.getenv("WEATHER_OPEN_METEO_BREAKER_FAILURES", "3"))
 BREAKER_RESET_S = float(os.getenv("WEATHER_OPEN_METEO_BREAKER_RESET_S", "30"))
@@ -56,7 +105,7 @@ def _record_success() -> None:
 def _record_failure(exc: Exception) -> None:
     global _BREAKER_FAILURES, _BREAKER_OPEN_UNTIL, _LAST_ERROR
     _BREAKER_FAILURES += 1
-    _LAST_ERROR = str(exc)
+    _LAST_ERROR = redact_api_key(str(exc))
     if _BREAKER_FAILURES >= BREAKER_FAILURE_THRESHOLD:
         _BREAKER_OPEN_UNTIL = time.monotonic() + BREAKER_RESET_S
 
@@ -108,7 +157,7 @@ def _upstream_reason(response: httpx.Response) -> str | None:
     except Exception:  # noqa: BLE001 — جسمٌ غيرُ JSON: لا سبب، لا انهيار
         return None
     reason = body.get("reason") if isinstance(body, dict) else None
-    return str(reason)[:200] if reason else None
+    return redact_api_key(str(reason)[:200]) if reason else None
 
 
 def _as_list(payload: dict[str, Any], section: str, key: str) -> list[Any]:
@@ -264,9 +313,10 @@ async def fetch_archive_hourly_temps(
 async def _fetch_json(url: str, params: dict[str, Any]) -> dict[str, Any]:
     if _BREAKER_OPEN_UNTIL > time.monotonic():
         raise RuntimeError("Open-Meteo circuit breaker is open")
+    target_url, req_params = prepare_open_meteo_request(url, params)
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT_S) as client:
-            response = await client.get(url, params=params)
+            response = await client.get(target_url, params=req_params)
             response.raise_for_status()
             data = response.json()
             _record_success()

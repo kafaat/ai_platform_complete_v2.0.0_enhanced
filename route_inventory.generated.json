@@ -1810,7 +1810,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/weather_server.py",
-    "line": 107,
+    "line": 121,
     "method": "GET",
     "path": "/v1/mcp/tools",
     "function": "list_tools"
@@ -1818,7 +1818,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/weather_server.py",
-    "line": 179,
+    "line": 193,
     "method": "POST",
     "path": "/v1/mcp/tools/call",
     "function": "call_tool"
@@ -1826,7 +1826,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/weather_server.py",
-    "line": 378,
+    "line": 395,
     "method": "GET",
     "path": "/healthz",
     "function": "healthz"
@@ -1834,7 +1834,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/weather_server.py",
-    "line": 378,
+    "line": 395,
     "method": "GET",
     "path": "/health",
     "function": "healthz"
@@ -1842,7 +1842,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/weather_server.py",
-    "line": 383,
+    "line": 400,
     "method": "GET",
     "path": "/readyz",
     "function": "readyz"

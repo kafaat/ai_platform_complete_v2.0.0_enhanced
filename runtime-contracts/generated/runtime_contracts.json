@@ -1168,6 +1168,8 @@
         "MCP_SERVICE",
         "ODOO_BRIDGE_URL",
         "OPEN_METEO_ARCHIVE_URL",
+        "OPEN_METEO_BASE_URL",
+        "OPEN_METEO_FORECAST_URL",
         "PLATFORM_API_URL",
         "RASTER_SERVICE_URL",
         "SAHOOL_ALLOW_HS256_IN_PROD",
@@ -1229,6 +1231,7 @@
       },
       "secrets": [
         "JWT_SECRET",
+        "OPEN_METEO_API_KEY",
         "SAHOOL_AGENT_TOKEN",
         "SH_CLIENT_SECRET"
       ],
@@ -2007,6 +2010,9 @@
         "OPENROUTER_APP_TITLE",
         "OPENROUTER_BASE_URL",
         "OPENROUTER_SITE_URL",
+        "OPEN_METEO_ARCHIVE_URL",
+        "OPEN_METEO_FORECAST_URL",
+        "OPEN_METEO_GEOCODING_URL",
         "OUTBOX_MAX_ATTEMPTS",
         "PHASE_RUNTIME_PERSISTENCE_REQUIRED",
         "PLATFORM_SERVICE_URL",
@@ -2109,6 +2115,7 @@
           "services/sahool-platform/api/canonical_soil_state.py",
           "services/sahool-platform/api/chat_proxy_reference.py",
           "services/sahool-platform/api/connectors/metno_wind.py",
+          "services/sahool-platform/api/connectors/openmeteo.py",
           "services/sahool-platform/api/decision_service_client.py",
           "services/sahool-platform/api/decision_sor_mode.py",
           "services/sahool-platform/api/event_bus.py",
@@ -2375,6 +2382,7 @@
         "JWT_SECRET",
         "OLLAMA_API_KEY",
         "OPENROUTER_API_KEY",
+        "OPEN_METEO_API_KEY",
         "SAHOOL_AGENT_TOKEN",
         "SAHOOL_JWT_SECRET",
         "SMS_API_KEY",
@@ -3057,6 +3065,7 @@
       },
       "configuration": [
         "OPEN_METEO_ARCHIVE_URL",
+        "OPEN_METEO_COMMERCIAL_MODE",
         "OPEN_METEO_FORECAST_URL",
         "REDIS_URL",
         "WEATHER_CACHE_STALE_TTL_S",
@@ -3104,7 +3113,9 @@
         "trace_spans": [],
         "tracing_instrumented": false
       },
-      "secrets": [],
+      "secrets": [
+        "OPEN_METEO_API_KEY"
+      ],
       "service": "weather-service",
       "source_service": "weather-service",
       "static_repository_evidence_only": true

@@ -35,7 +35,21 @@ except ImportError:
 IDEMPOTENCY_CACHE: dict[str, Any] = {}
 CACHE_TTL = 300
 
-OPEN_METEO_URL = "https://api.open-meteo.com/v1"
+OPEN_METEO_URL = os.getenv("OPEN_METEO_BASE_URL", "https://api.open-meteo.com/v1").rstrip("/")
+_DEFAULT_OPEN_METEO_FORECAST_URL = f"{OPEN_METEO_URL}/forecast"
+
+
+def _open_meteo_forecast_url() -> str:
+    return os.getenv("OPEN_METEO_FORECAST_URL", _DEFAULT_OPEN_METEO_FORECAST_URL).rstrip("/")
+
+
+def _with_open_meteo_api_key(params: dict[str, Any]) -> dict[str, Any]:
+    req_params = dict(params)
+    api_key = os.getenv("OPEN_METEO_API_KEY", "").strip()
+    if api_key and "apikey" not in req_params:
+        req_params["apikey"] = api_key
+    return req_params
+
 
 # التاريخ (ERA5) على مضيفٍ مستقلّ: خادم Open-Meteo يقصر /v1/archive على مضيف
 # archive-api، فالنداء نفسه على api.open-meteo.com يعود 404. المتغيّر والافتراضيّ
@@ -222,7 +236,10 @@ async def _execute(name: str, args: dict) -> dict:
         }
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await retry_request(
-                client.get, f"{OPEN_METEO_URL}/forecast", params=params, timeout=30.0
+                client.get,
+                _open_meteo_forecast_url(),
+                params=_with_open_meteo_api_key(params),
+                timeout=30.0,
             )
             resp.raise_for_status()
             data = resp.json()
