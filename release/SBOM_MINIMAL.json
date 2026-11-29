@@ -34875,7 +34875,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cea8e87e5517a13cf1c946a8844e42147662819e8fc2545092dcc0eb83efab14"
+          "content": "b33b01c76c9dc468134626ca210610d2b48e0ec79f47f0f645f704d497b066de"
         }
       ],
       "name": "services/sahool-platform/tests/test_crop_georag_point_pg.py",
