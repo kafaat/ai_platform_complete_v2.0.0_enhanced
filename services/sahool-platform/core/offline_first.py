@@ -242,13 +242,20 @@ def detect_superseded(
     for op in queue:
         if op.status != SyncStatus.QUEUED:
             continue
-        key = (
-            op.kind,
-            op.payload.get("field_id"),
-            op.payload.get("activity_id") or op.payload.get("observable_id"),
-        )
-        if None in key:
-            continue
+        if op.kind == OperationKind.OBSERVATION_CREATE:
+            fid = op.payload.get("field_id")
+            oid = op.payload.get("observable_id")
+            if not isinstance(fid, (str, int, float)) or not isinstance(oid, (str, int, float)):
+                continue
+            raw_ts = op.payload.get("measured_at")
+            ts_key = raw_ts if isinstance(raw_ts, (str, int, float)) else ""
+            key = (op.kind, fid, oid, ts_key)
+        else:
+            fid = op.payload.get("field_id")
+            eid = op.payload.get("activity_id") or op.payload.get("observable_id")
+            if not isinstance(fid, (str, int, float)) or not isinstance(eid, (str, int, float)):
+                continue
+            key = (op.kind, fid, eid)
         prev = by_key.get(key)
         if prev:
             superseded_pairs.append((prev, op.op_id))
@@ -386,7 +393,9 @@ def record_operation_offline(
         payload=payload,
         created_at=datetime.now(UTC).isoformat(),
     )
-    queue.enqueue(op)
+    if not queue.enqueue(op):
+        op.status = SyncStatus.FAILED
+        op.last_error = "offline_queue_full"
     return op
 
 

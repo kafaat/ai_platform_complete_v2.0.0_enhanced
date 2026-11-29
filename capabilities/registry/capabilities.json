@@ -6036,6 +6036,7 @@
         "tests_v9/test_rag_live_corpus_audit.py",
         "tests_v9/test_runtime_image_audit_gate.py",
         "tests_v9/test_tenant_query_audit.py",
+        "tests_v9/test_unified_audit_remediation.py",
         "tests_v9/test_v25_audit_followups.py",
         "tests_v9/test_v87_audit_tenant.py"
       ],
@@ -6080,7 +6081,7 @@
           "path": "migrations/v265_scout_photo_grant_audit_enforcement.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=3, tests=23, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=3, tests=24, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,

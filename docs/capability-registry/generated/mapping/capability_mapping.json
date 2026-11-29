@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 46,
-    "files_scanned": 7820,
+    "files_scanned": 7821,
     "files_by_kind": {
       "backend": 1325,
       "database": 366,
       "governance": 92,
       "mobile": 429,
       "other": 2268,
-      "tests": 2747,
+      "tests": 2748,
       "web": 593
     },
-    "unmapped_artifacts": 3730,
+    "unmapped_artifacts": 3731,
     "ambiguous_artifacts": 269,
     "files_by_reading": {
-      "python_functional": 4254,
+      "python_functional": 4255,
       "raw": 3566
     },
-    "test_dependency_files": 2094,
-    "test_dependency_edges": 5717,
-    "test_dependency_bounded_files": 1203,
+    "test_dependency_files": 2095,
+    "test_dependency_edges": 5724,
+    "test_dependency_bounded_files": 1204,
     "test_dependency_unresolved_relations": 560
   },
   "capabilities": [
@@ -8768,7 +8768,7 @@
           "score": 9
         },
         {
-          "value": "field.canonical_state_computed @ services/sahool-platform/core/agronomic_state_engine.py:744",
+          "value": "field.canonical_state_computed @ services/sahool-platform/core/agronomic_state_engine.py:755",
           "score": 9
         },
         {
@@ -11066,7 +11066,7 @@
           "score": 13
         },
         {
-          "value": "field.canonical_state_computed @ services/sahool-platform/core/agronomic_state_engine.py:744",
+          "value": "field.canonical_state_computed @ services/sahool-platform/core/agronomic_state_engine.py:755",
           "score": 10
         },
         {
@@ -19024,6 +19024,14 @@
           ]
         },
         {
+          "path": "services/raster-service/band_math.py",
+          "score": 9,
+          "signals": [
+            "content:cdse",
+            "content:sentinel"
+          ]
+        },
+        {
           "path": "services/raster-service/raster_backfill_scene_processing.py",
           "score": 9,
           "signals": [
@@ -19042,14 +19050,6 @@
         {
           "path": "services/sahool-platform/docs/LOCAL_SERVER_ARCHITECTURE.md",
           "score": 9,
-          "signals": [
-            "content:cdse",
-            "content:sentinel"
-          ]
-        },
-        {
-          "path": "services/raster-service/band_math.py",
-          "score": 8,
           "signals": [
             "content:cdse",
             "content:sentinel"
@@ -21877,7 +21877,7 @@
           "score": 8
         },
         {
-          "value": "field.canonical_state_computed @ services/sahool-platform/core/agronomic_state_engine.py:744",
+          "value": "field.canonical_state_computed @ services/sahool-platform/core/agronomic_state_engine.py:755",
           "score": 8
         },
         {
@@ -48235,6 +48235,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_unified_audit_remediation.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_unified_decision.py",
       "kind": "tests"
     },
@@ -52497,19 +52501,19 @@
       "kind": "backend",
       "candidates": [
         {
+          "capability_id": "SAT-001",
+          "score": 9,
+          "signals": [
+            "content:cdse",
+            "content:sentinel"
+          ]
+        },
+        {
           "capability_id": "SAT-003",
           "score": 8,
           "signals": [
             "content:NDVI",
             "dedup:NDVI=ndvi"
-          ]
-        },
-        {
-          "capability_id": "SAT-001",
-          "score": 8,
-          "signals": [
-            "content:cdse",
-            "content:sentinel"
           ]
         }
       ]
@@ -102164,6 +102168,49 @@
           "source": "scripts/ci/undeclared_context_dependency_guard.py",
           "kind": "source_read",
           "line": 25
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_unified_audit_remediation.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/raster-service/band_math.py",
+          "kind": "loader",
+          "line": 197
+        },
+        {
+          "source": "services/raster-service/band_math.py",
+          "kind": "source_read",
+          "line": 197
+        },
+        {
+          "source": "services/sahool-platform/api/hourly_energy_aware_irrigation_mpc.py",
+          "kind": "import",
+          "line": 153
+        },
+        {
+          "source": "services/sahool-platform/api/recommendations_hub.py",
+          "kind": "import",
+          "line": 253
+        },
+        {
+          "source": "services/sahool-platform/api/routers/irrigation_mpc.py",
+          "kind": "source_read",
+          "line": 469
+        },
+        {
+          "source": "services/sahool-platform/core/agronomic_state_engine.py",
+          "kind": "import",
+          "line": 44
+        },
+        {
+          "source": "services/sahool-platform/core/offline_first.py",
+          "kind": "import",
+          "line": 203
         }
       ],
       "unresolved": []

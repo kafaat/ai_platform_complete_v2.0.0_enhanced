@@ -84,6 +84,7 @@ class FusionResult:
     dominant_family: str
     cloud_cover_pct: float
     notes: list[str] = field(default_factory=list)
+    weights: dict[str, float] = field(default_factory=dict)
 
 
 def fuse_health(
@@ -133,6 +134,7 @@ def fuse_health(
         dominant_family=dominant,
         cloud_cover_pct=cloud_cover_pct,
         notes=notes,
+        weights={r.name: round(r.weight, 4) for r in rs},
     )
 
 

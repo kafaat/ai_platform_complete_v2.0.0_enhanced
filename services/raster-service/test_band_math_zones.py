@@ -73,12 +73,12 @@ def test_msavi_bounds_and_monotonic():
     assert abs(out[0]) < 0.15
 
 
-def test_msavi_radicand_clipped_no_nan():
-    # قيم شاذّة قد تجعل الجذع تحت الجذر سالباً — يجب ألّا يُنتج NaN.
-    red = np.array([5.0])
-    nir = np.array([0.0])
+def test_msavi_negative_radicand_returns_nan():
+    # RED=-0.01, NIR=0.5 ⇒ (2*0.5+1)^2 - 8*(0.5 - (-0.01)) = 4 - 4.08 = -0.08 < 0 ⇒ NaN (لا قيمة زائفة 1.0).
+    red = np.array([-0.01])
+    nir = np.array([0.5])
     out = band_math.msavi(red, nir, np)
-    assert np.isfinite(out[0]), "MSAVI يجب أن يقصّ الجذر السالب لا أن يُنتج NaN"
+    assert np.isnan(out[0]), "MSAVI يجب أن يُعيد NaN عند المميّز السالب لا قيمة نباتيّة زائفة 1.0"
 
 
 def test_zero_denominator_is_nodata_not_zero():
