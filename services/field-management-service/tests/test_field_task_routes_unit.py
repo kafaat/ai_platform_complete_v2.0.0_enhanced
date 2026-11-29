@@ -373,3 +373,82 @@ def test_load_and_record_use_the_probe_not_a_fixed_column():
         "naming the v292 column unconditionally makes every evidence read fail with "
         "UndefinedColumn (503) on a pre-v292 store (Devin review on #1666)"
     )
+
+
+@pytest.mark.parametrize(
+    ("history", "events", "status", "expected", "reference_version"),
+    [
+        ([1], [(2, "submit", 1), (3, "approve", 1)], "in_progress", True, 1),
+        ([1, 2], [(2, "submit", 1), (3, "approve", 1)], "in_progress", False, None),
+        (
+            [1, 2],
+            [(2, "submit", 1), (3, "approve", 1), (4, "submit", 2), (5, "approve", 1)],
+            "in_progress",
+            False,
+            None,
+        ),
+        ([1], [(2, "approve", 1)], "in_progress", False, None),
+        (
+            [1, 2],
+            [(2, "submit", 1), (3, "approve", 1), (4, "submit", 2), (5, "approve", 2)],
+            "completed",
+            True,
+            2,
+        ),
+        ([1], [(2, "submit", 1), (3, "approve", 1)], "cancelled", True, None),
+        (
+            [1],
+            [(2, "submit", 1), (3, "approve", 1), (4, "reopen", None)],
+            "pending",
+            False,
+            None,
+        ),
+    ],
+)
+def test_current_equipment_reference_never_reuses_superseded_approval(
+    history, events, status, expected, reference_version
+):
+    versions = [
+        dict(V1, version=v, equipment_id=f"eqp_{v}", digest=str(v) * 64) for v in history
+    ]
+    handoff = [_event(1, "accept")] + [
+        _event(rev, action, actor="9" if action == "approve" else "5", version=version)
+        for rev, action, version in events
+    ]
+    result = fm_task_inspection.view(
+        _task(evidence=versions, status=status), handoff, _caller()
+    )
+    assert result["evidence_approved"] is expected
+    reference = result["approved_equipment_reference"]
+    if reference_version is None:
+        assert reference is None
+    else:
+        assert reference == {
+            "equipment_id": f"eqp_{reference_version}",
+            "evidence_version": reference_version,
+            "evidence_digest": str(reference_version) * 64,
+            "approval_revision": handoff[-1]["revision"],
+        }
+    # An obsolete version stays readable as history, never as a current reference.
+    if len(history) > 1 and not expected:
+        assert result["approved_evidence"]["version"] == 1
+        assert result["current_evidence"]["version"] == 2
+        assert result["evidence_pending_review"] is True
+
+
+def test_legacy_or_changed_photo_has_no_approved_equipment_reference():
+    events = [
+        _event(1, "accept"),
+        _event(2, "submit", version=1),
+        _event(3, "approve", actor="9", version=1),
+    ]
+    legacy = fm_task_inspection.view(_task(evidence=[V1]), events, _caller())
+    assert legacy["evidence_approved"] is True
+    assert legacy["approved_equipment_reference"] is None
+    equipment = dict(V1, equipment_id="eqp_1", digest="1" * 64)
+    stale = fm_task_inspection.view(
+        _task(evidence=[equipment], photo=PHOTO), events, _caller()
+    )
+    assert stale["evidence_approved"] is False
+    assert stale["approved_equipment_reference"] is None
+
