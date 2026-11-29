@@ -256,10 +256,53 @@ def test_recommendation_to_dict_emits_stable_rec_id():
         category="irrigation",
         priority="high",
         title_ar="ري وقائي",
-        detail_ar="التفصيل",
+        detail_ar="التفصيل لمحصول القمح",
+        source="water_balance",
+    )
+    r_other_crop = Recommendation(
+        category="irrigation",
+        priority="high",
+        title_ar="ري وقائي",
+        detail_ar="التفصيل لمحصول الشعير",
         source="water_balance",
     )
     d1 = r.to_dict()
     d2 = r.to_dict()
     assert d1["rec_id"].startswith("rec_")
     assert d1["rec_id"] == d2["rec_id"]
+    assert d1["rec_id"] != r_other_crop.to_dict()["rec_id"]
+
+
+def test_detect_superseded_ignores_unhashable_measured_at():
+    from core.offline_first import OperationKind, PendingOperation, detect_superseded
+
+    op = PendingOperation(
+        op_id="op-bad-ts",
+        tenant_id="t1",
+        user_id="u1",
+        kind=OperationKind.OBSERVATION_CREATE,
+        payload={"field_id": "f1", "observable_id": "soil_moisture", "measured_at": ["bad"]},
+        created_at="2026-11-29T07:01:00Z",
+    )
+    assert detect_superseded([op]) == []
+
+
+def test_hourly_mpc_verified_water_state_with_runoff_caveat_stays_verified():
+    from api.hourly_energy_aware_irrigation_mpc import solve_hourly_energy_aware_mpc
+
+    ws, cap, gate, forecast = _base_hourly_mpc_inputs(
+        quality_status="verified", water_limitations=["SURFACE_RUNOFF_ASSUMED_ZERO"]
+    )
+    res = solve_hourly_energy_aware_mpc(
+        tenant_id="t1",
+        field_id="f1",
+        season_id="s1",
+        area_ha=1.0,
+        canonical_water_state=ws,
+        irrigation_capability=cap,
+        commissioning_gate=gate,
+        hourly_forecast=forecast,
+        target_depletion_fraction_of_raw=0.5,
+    )
+    assert res.status == "verified"
+    assert res.limitations == []

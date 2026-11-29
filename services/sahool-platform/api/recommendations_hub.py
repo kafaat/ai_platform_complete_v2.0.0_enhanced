@@ -61,7 +61,7 @@ class Recommendation:
         rec_id = (
             "rec_"
             + hashlib.sha256(
-                f"{self.category}|{self.priority}|{self.source}|{self.title_ar}".encode()
+                f"{self.category}|{self.priority}|{self.source}|{self.title_ar}|{self.detail_ar}".encode()
             ).hexdigest()[:16]
         )
         return {
