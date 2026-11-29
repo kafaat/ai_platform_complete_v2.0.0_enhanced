@@ -10885,7 +10885,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "95ff9b82619a81eb909946dce0cf4b1e83551d33ad7eb884667e79e04e971749"
+          "content": "58a56066a9d006eeced94a93db8df10c24e30caccd02dcf6c10528c653c17d8c"
         }
       ],
       "name": "migrations/v293_aquifer_budget_authority.sql",
@@ -27625,7 +27625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5fdaa5e6b2055d47f0f9977ff8569c47cc50af483e63330f7e178b8edff81f2c"
+          "content": "49f12101f1f2c5b114eb7529c711538fbd0eb082aeb6be6a3d29985c3fdb7c15"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_source_binding.py",
