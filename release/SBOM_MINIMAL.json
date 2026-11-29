@@ -625,7 +625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7daeb4fc421dc9f798a12f48a7e5962388cf88a7b4e8ccf84318c627232e71ac"
+          "content": "dea36a9dc3cbc9b454cedb03b8d140b60e1eaf0362b2687ef8afb775e3ee35cf"
         }
       ],
       "name": "frontend/src/App.tsx",
@@ -3165,7 +3165,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d303c221b4676ff1b0c092359507dfaab1fb8cfa4f9a52bd0ca35c6c92b4bb16"
+          "content": "5e5cc23ab8be4da77cbf073f0d00b500fe418a828589fc07427fbc214d8980f4"
+        }
+      ],
+      "name": "frontend/src/components/shell/NavRail.progressive.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c3bdedba5e4c3534361c53bc686ed24d25f74eaecfa8405827893fae61326e65"
         }
       ],
       "name": "frontend/src/components/shell/NavRail.tsx",
