@@ -99,7 +99,9 @@ def test_bootstrap_postgres_records_schema_migrations_ledger() -> None:
     assert "checksum TEXT NOT NULL" in script
     assert "INSERT INTO public.schema_migrations (version, checksum)" in script
     assert "sha256sum" in script
-    assert '-c "INSERT INTO public.schema_migrations' not in script
+    assert '-c "INSERT INTO public.schema_migrations' not in script, (
+        "psql -c skips :'var' interpolation; ledger queries must use stdin heredoc."
+    )
 
 
 def test_no_bypassrls_jobs_pool_imports_in_http_routers() -> None:
