@@ -472,6 +472,38 @@ def _same_frame(surface: ElevationGrid, boundary: FieldBoundary | None, plane: T
 # --------------------------------------------------------- boundary membership
 
 
+def _edges(boundary: FieldBoundary) -> list[tuple[tuple[float, float], tuple[float, float]]]:
+    out = []
+    for ring in boundary.rings():
+        n = len(ring)
+        out.extend((ring[i], ring[(i + 1) % n]) for i in range(n))
+    return out
+
+
+def _crossings(
+    edges: Sequence[tuple[tuple[float, float], tuple[float, float]]], y: float
+) -> list[float]:
+    """Sorted x of every edge crossing the horizontal line at ``y`` (half-open in y)."""
+    return sorted(
+        a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
+        for a, b in edges
+        if (a[1] > y) != (b[1] > y)
+    )
+
+
+def inside_field(boundary: FieldBoundary, point: Sequence[float]) -> bool:
+    """The single membership predicate: even-odd over all rings, half-open crossing rule.
+
+    ``(x, y)`` is inside iff an odd number of crossings at ``y`` lie at or left of
+    ``x`` — i.e. ``left <= x < right`` for some crossing pair, exactly the rule
+    :func:`member_cells` applies to cell centres. So a point on a left edge is
+    inside, on a right edge outside, on a bottom edge inside, on a top edge
+    outside — for outer and hole edges alike.
+    """
+    x, y = _finite("point.x", point[0]), _finite("point.y", point[1])
+    return sum(1 for xi in _crossings(_edges(boundary), y) if xi <= x) % 2 == 1
+
+
 def member_cells(surface: ElevationGrid, boundary: FieldBoundary) -> list[tuple[int, int]]:
     """Lattice cells ``(r, c)`` whose centre is inside the boundary (scan-line, even-odd).
 
@@ -490,18 +522,10 @@ def member_cells(surface: ElevationGrid, boundary: FieldBoundary) -> list[tuple[
             f"boundary: bounding box spans more than {MAX_LATTICE_CELLS} cells at "
             f"{s:g} m; use a coarser cell size or split the field"
         )
-    edges = []
-    for ring in boundary.rings():
-        n = len(ring)
-        edges.extend((ring[i], ring[(i + 1) % n]) for i in range(n))
+    edges = _edges(boundary)
     out: list[tuple[int, int]] = []
     for r in range(r0, r1 + 1):
-        yc = surface.origin_y - (r + 0.5) * s
-        crossings = sorted(
-            a[0] + (yc - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
-            for a, b in edges
-            if (a[1] > yc) != (b[1] > yc)
-        )
+        crossings = _crossings(edges, surface.origin_y - (r + 0.5) * s)
         for k in range(0, len(crossings) - 1, 2):
             left, right = crossings[k], crossings[k + 1]
             # centre x_c inside iff left <= x_c < right (half-open crossing rule)
@@ -734,6 +758,9 @@ def cross_section(
     (consistent with the prism volume method); ``None`` when the station is
     on NoData or beyond the grid. ``cut_fill_m = existing − design``
     (positive = cut), omitted (``None``) when ``existing_m`` is ``None``.
+    ``inside_boundary`` uses :func:`inside_field`, the same half-open rule as the
+    volume membership, so a station on an edge is classified as a cell centre
+    there would be.
     """
     _same_frame(surface, boundary, plane)
     x0, y0 = _finite("start.x", start[0]), _finite("start.y", start[1])
@@ -766,9 +793,7 @@ def cross_section(
             "cut_fill_m": (existing - design) if existing is not None else None,
         }
         if boundary is not None:
-            row["inside_boundary"] = _inside_or_on((x, y), boundary.outer) and not any(
-                _inside_or_on((x, y), h) for h in boundary.holes
-            )
+            row["inside_boundary"] = inside_field(boundary, (x, y))
         out.append(row)
     return out
 

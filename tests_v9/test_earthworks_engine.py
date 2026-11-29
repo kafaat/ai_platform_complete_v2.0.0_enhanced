@@ -21,6 +21,7 @@ from shared.precision_agriculture.earthworks import (
     compute_earthworks,
     cross_section,
     grid_from_survey_points,
+    inside_field,
     member_cells,
     parse_survey_points_csv,
     suggest_best_fit_plane,
@@ -455,6 +456,26 @@ def test_cross_section_stations_existing_versus_design():
     assert prof[2]["cut_fill_m"] is None  # NoData: no value invented
     assert prof[4]["cut_fill_m"] == pytest.approx(0.65)
     assert all(st["inside_boundary"] for st in prof)
+
+
+def test_cross_section_membership_uses_the_volume_rule_on_edges():
+    # Stations at the cell centres of a 1x8 grid; four centres lie exactly on edges:
+    # x=0.5 outer left edge, x=2.5 hole left edge, x=4.5 hole right edge, x=7.5 outer right edge.
+    s = flat(1, 8, 10.0, cell=1.0)
+    b = FieldBoundary(
+        rect(OX + 0.5, OY - 1, OX + 7.5, OY),
+        CRS,
+        holes=[rect(OX + 2.5, OY - 0.75, OX + 4.5, OY - 0.25)],
+    )
+    members = set(member_cells(s, b))
+    assert members == {(0, 0), (0, 1), (0, 4), (0, 5), (0, 6)}
+    prof = cross_section(
+        s, plane(10.0), (OX + 0.5, OY - 0.5), (OX + 7.5, OY - 0.5), 1.0, boundary=b
+    )
+    assert [st["inside_boundary"] for st in prof] == [(0, c) in members for c in range(8)]
+    assert [inside_field(b, s.cell_centre(0, c)) for c in range(8)] == [
+        (0, c) in members for c in range(8)
+    ]
 
 
 def test_cross_section_beyond_grid_has_no_existing_value():
