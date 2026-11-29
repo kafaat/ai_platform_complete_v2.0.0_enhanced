@@ -634,6 +634,8 @@ class RetrievedAnnotation:
             "chunk_id": self.chunk.chunk_id,
             "document_id": self.chunk.document_id,
             "tenant_id": self.chunk.tenant_id,
+            # Explicit null distinguishes geometry-only chunks from legacy responses.
+            "field_id": self.chunk.metadata.get("field_id"),
             "spatial_scope": self.chunk.metadata.get(
                 "spatial_scope",
                 {"field_id": self.chunk.metadata["field_id"]}
