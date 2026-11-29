@@ -105,6 +105,7 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 46. Farm ledger deducts a named inventory batch once (G6, real-PG)
 47. Equipment maintenance schedule (real-PG, restricted role)
 48. Inspection opens one maintenance work order (v294, restricted role)
+49. Feasibility from a stored hourly schedule (real-PG, restricted role)
 
 The raster step loads `scripts.raster_pg.required_cases`, which requires all seven
 live cases without skips, failures or duplicates. It validates the JUnit path

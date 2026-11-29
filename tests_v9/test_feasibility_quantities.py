@@ -204,6 +204,7 @@ def test_derived_inputs_carry_source_and_derivation_digests():
     period = record["periods"][0]
     assert period["source_digest"] == schedule["schedule_digest"]
     assert period["received_content_digest"] == _sha(schedule)
+    assert period["source_custody"] == "caller_supplied"
     assert period["upstream_source_digests"] == schedule["source_digests"]
     assert period["subject"]["field_id"] == "field-1"
     body = {k: v for k, v in record.items() if k != "derivation_digest"}
@@ -249,6 +250,31 @@ def test_mismatched_or_inconsistent_sources_are_refused(mutate, message):
     mutate(period)
     with pytest.raises(ValidationError, match=message):
         _evaluate(_scenario(_derived_grid(period)))
+
+
+def test_stored_reference_must_be_resolved_before_costing():
+    schedule = _schedule()
+    period = _mpc_period(schedule)
+    del period["result"]
+    request = FeasibilityRequest(
+        area_ha=1,
+        yield_t_per_ha=1,
+        price_per_t=1,
+        lifecycle_scenario=_scenario(_derived_grid(period)),
+    )
+    scenario = request.lifecycle_scenario
+    assert scenario.stored_schedule_digests() == [schedule["schedule_digest"]]
+    with pytest.raises(ValueError, match="not resolved"):
+        scenario.evaluate()
+    with pytest.raises(ValueError, match="no stored schedule"):
+        scenario.attach_stored_schedules({})
+    scenario.attach_stored_schedules({schedule["schedule_digest"]: schedule})
+    grid = scenario.evaluate()["options"][0]
+    record = grid["quantity_provenance"]["derivation"]
+    assert record["periods"][0]["source_custody"] == "stored_tenant_record"
+    assert grid["assumptions"]["annual_delivered_m3"] == pytest.approx(
+        schedule["scheduled_volume_m3"] * 2160 / 24
+    )
 
 
 def test_blocked_schedule_has_no_quantities():

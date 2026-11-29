@@ -48,9 +48,14 @@ Design/simulation → documented quantities → cost/feasibility.
      of the canonical JSON of the result exactly as received), the solver's upstream
      ``source_digests`` and a ``derivation_digest`` over the whole record.
 
-   Limitation (stated, not hidden): this module does not re-run the solver, so the
-   source digests bind the cost to the result **as supplied**; the arithmetic of the
-   result is cross-checked, its inputs are not re-verified here.
+   Custody: a period either carries the ``result`` inline (``caller_supplied``) or omits
+   it and names a stored MPC schedule by its ``schedule_digest``; the economics route then
+   loads that record from ``hourly_irrigation_mpc_schedules`` (v179) for the caller's
+   tenant under RLS (``stored_tenant_record``) before deriving. An unknown digest is
+   refused. Limitation (stated, not hidden): this module does not re-run the solver, so
+   an inline result is bound to the cost **as supplied**; its arithmetic is cross-checked,
+   its inputs are not re-verified here. Only the stored path proves the schedule is one
+   the platform itself produced and persisted for this tenant.
 
 2. **Bill-of-quantities hook** (``QuantityItem`` + ``UnitRate`` → ``price_quantity_items``).
    Item contract (what the earthworks track emits for cut/fill and any later producer)::
@@ -276,14 +281,38 @@ _PERIOD_READERS = {MPC_SOURCE: _mpc_period_totals, NETWORK_PLAN_SOURCE: _network
 
 
 class RepresentativePeriod(BaseModel):
-    """One simulated window and the share of the year it stands for."""
+    """One simulated window and the share of the year it stands for.
+
+    ``result`` inline = the caller supplied the solver output (custody
+    ``caller_supplied``). Omitted = a reference to the tenant's stored MPC schedule with
+    that ``schedule_digest``; the route resolves it under RLS before evaluation (custody
+    ``stored_tenant_record``).
+    """
 
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     source_kind: Literal["hourly_energy_aware_mpc", "reservoir_booster_hourly_plan"]
     source_digest: Digest
     source_ref: Description
     represented_hours_per_year: int = Field(ge=1, le=HOURS_PER_YEAR)
-    result: dict[str, Any]
+    result: dict[str, Any] | None = None
+    _custody: str = PrivateAttr(default="caller_supplied")
+
+    @model_validator(mode="after")
+    def stored_reference_is_an_mpc_schedule(self) -> RepresentativePeriod:
+        if self.result is None and self.source_kind != MPC_SOURCE:
+            raise ValueError(
+                "result: required for reservoir_booster_hourly_plan (only MPC schedules are "
+                "stored and can be referenced by digest)"
+            )
+        return self
+
+    @property
+    def custody(self) -> str:
+        return self._custody
+
+    def attach_stored(self, payload: dict[str, Any]) -> None:
+        self.result = payload
+        self._custody = "stored_tenant_record"
 
 
 def derive_annual_quantities(periods: list[RepresentativePeriod]) -> dict[str, Any]:
@@ -305,6 +334,7 @@ def derive_annual_quantities(periods: list[RepresentativePeriod]) -> dict[str, A
             {
                 "source_kind": period.source_kind,
                 "source_digest": period.source_digest,
+                "source_custody": period.custody,
                 "received_content_digest": canonical_digest(period.result),
                 "source_ref": period.source_ref,
                 **totals,
@@ -351,11 +381,30 @@ class QuantityDerivation(BaseModel):
 
     @model_validator(mode="after")
     def derive(self) -> QuantityDerivation:
-        self._record = derive_annual_quantities(self.periods)
+        if not self.stored_digests():
+            self._record = derive_annual_quantities(self.periods)
         return self
+
+    def stored_digests(self) -> list[str]:
+        """Digests of stored schedules still to be resolved before derivation."""
+        return [p.source_digest for p in self.periods if p.result is None]
+
+    def attach_stored(self, payloads: dict[str, dict[str, Any]]) -> None:
+        """Resolve stored references with the tenant's own records, then derive."""
+        for period in self.periods:
+            if period.result is None:
+                payload = payloads.get(period.source_digest)
+                if payload is None:
+                    raise ValueError(
+                        f"derived_from: no stored schedule {period.source_digest} for this tenant"
+                    )
+                period.attach_stored(payload)
+        self._record = derive_annual_quantities(self.periods)
 
     @property
     def record(self) -> dict[str, Any]:
+        if not self._record:
+            raise ValueError("derived_from: stored schedule references are not resolved yet")
         return self._record
 
 
@@ -458,12 +507,33 @@ class SupplyOption(BaseModel):
     @model_validator(mode="after")
     def resolve_quantities_and_lines(self) -> SupplyOption:
         manual = [name for name in _ANNUAL_QUANTITIES if getattr(self, name) is not None]
+        if self.derived_from is not None and manual:
+            raise ValueError(
+                f"{', '.join(manual)}: conflicts with derived_from; supply manual annual "
+                "quantities or a derivation, not both"
+            )
+        if self.derived_from is None or not self.derived_from.stored_digests():
+            self._resolve_quantities()
+        quoted = [
+            {
+                "basis": "quoted",
+                **i.model_dump(),
+                "amount": i.quantity * i.unit_price,
+            }
+            for i in self.boq
+        ]
+        self._lines = quoted + price_quantity_items(self.quantity_items, self.unit_rates)
+        if not self._lines:
+            raise ValueError("boq or quantity_items: at least one capital line is required")
+        return self
+
+    def attach_stored(self, payloads: dict[str, dict[str, Any]]) -> None:
+        if self.derived_from is not None and self.derived_from.stored_digests():
+            self.derived_from.attach_stored(payloads)
+            self._resolve_quantities()
+
+    def _resolve_quantities(self) -> None:
         if self.derived_from is not None:
-            if manual:
-                raise ValueError(
-                    f"{', '.join(manual)}: conflicts with derived_from; supply manual annual "
-                    "quantities or a derivation, not both"
-                )
             record = self.derived_from.record
             derived = {
                 "annual_delivered_m3": record["annual_water_m3"],
@@ -487,6 +557,7 @@ class SupplyOption(BaseModel):
                 "derivation": record,
             }
         else:
+            manual = [name for name in _ANNUAL_QUANTITIES if getattr(self, name) is not None]
             missing = [name for name in _ANNUAL_QUANTITIES if name not in manual]
             if missing:
                 raise ValueError(f"{', '.join(missing)}: required unless derived_from is supplied")
@@ -498,26 +569,20 @@ class SupplyOption(BaseModel):
                 },
                 "derivation": None,
             }
-        quoted = [
-            {
-                "basis": "quoted",
-                **i.model_dump(),
-                "amount": i.quantity * i.unit_price,
-            }
-            for i in self.boq
-        ]
-        self._lines = quoted + price_quantity_items(self.quantity_items, self.unit_rates)
-        if not self._lines:
-            raise ValueError("boq or quantity_items: at least one capital line is required")
-        return self
 
     @property
     def delivered_m3(self) -> float:
-        return self._quantities["annual_delivered_m3"]
+        return self.resolved_quantities["annual_delivered_m3"]
 
     @property
     def energy_kwh(self) -> float:
-        return self._quantities["annual_energy_kwh"]
+        return self.resolved_quantities["annual_energy_kwh"]
+
+    @property
+    def resolved_quantities(self) -> dict[str, float]:
+        if not self._quantities:
+            raise ValueError("derived_from: stored schedule references are not resolved yet")
+        return self._quantities
 
     @property
     def capital_lines(self) -> list[dict[str, Any]]:
@@ -530,7 +595,7 @@ class SupplyOption(BaseModel):
     def assumptions(self) -> dict[str, Any]:
         """Costed inputs with the resolved annual quantities (simulation payloads excluded)."""
         data = self.model_dump(exclude={"derived_from", "quantity_items", "unit_rates"})
-        data.update(self._quantities)
+        data.update(self.resolved_quantities)
         if self.quantity_items:
             data["quantity_items"] = [i.model_dump() for i in self.quantity_items]
             data["unit_rates"] = [r.model_dump() for r in self.unit_rates]
@@ -552,6 +617,17 @@ class LifecycleScenario(BaseModel):
         if len({o.source for o in self.options}) != 3:
             raise ValueError("all three distinct power sources are required")
         return self
+
+    def stored_schedule_digests(self) -> list[str]:
+        """Stored MPC schedule digests the options reference without an inline result."""
+        return sorted(
+            {d for o in self.options if o.derived_from for d in o.derived_from.stored_digests()}
+        )
+
+    def attach_stored_schedules(self, payloads: dict[str, dict[str, Any]]) -> None:
+        """Bind stored references to the tenant's records (``{schedule_digest: payload}``)."""
+        for option in self.options:
+            option.attach_stored(payloads)
 
     def evaluate(self):
         results = []

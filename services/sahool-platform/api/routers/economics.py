@@ -13,13 +13,64 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+import json
+from typing import Any
+from uuid import UUID
 
+from fastapi import APIRouter, Depends, HTTPException
+
+from api import main
 from api.farm_economics import break_even_price, cost_categories, estimate_pumping_cost, feasibility
 from api.feasibility_models import FeasibilityRequest
 from api.main import UserSchema, get_current_user
 
 router = APIRouter()
+
+# Stored recommendation-only MPC schedules (v179) referenced by ``derived_from`` periods.
+# SELECT only; the tenant is bound by RLS (tenant_connection) AND by this predicate.
+_STORED_MPC_SCHEDULES_SQL = """
+SELECT schedule_digest, payload
+  FROM hourly_irrigation_mpc_schedules
+ WHERE tenant_id = $1::uuid AND schedule_digest = ANY($2::text[])
+"""
+
+
+async def load_stored_mpc_schedules(
+    conn, *, tenant_id: str, digests: list[str]
+) -> dict[str, dict[str, Any]]:
+    """``{schedule_digest: payload}`` of this tenant's stored schedules — read, never computed."""
+    rows = await conn.fetch(_STORED_MPC_SCHEDULES_SQL, str(UUID(str(tenant_id))), digests)
+    stored: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        payload = row["payload"]
+        stored[str(row["schedule_digest"]).strip()] = (
+            json.loads(payload) if isinstance(payload, str) else dict(payload)
+        )
+    return stored
+
+
+async def _resolve_stored_schedules(req: FeasibilityRequest, user: UserSchema) -> None:
+    scenario = req.lifecycle_scenario
+    digests = scenario.stored_schedule_digests() if scenario is not None else []
+    if not digests:
+        return  # inline/manual inputs only: the database is not touched
+    try:
+        tenant_id = str(UUID(str(user.tenant_id)))
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422, detail="derived_from: stored schedules need a UUID tenant"
+        ) from exc
+    try:
+        async with main.tenant_connection(user) as conn:
+            stored = await load_stored_mpc_schedules(conn, tenant_id=tenant_id, digests=digests)
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise main._db_unavailable("قراءة جداول الريّ الساعيّة المخزَّنة", exc) from exc
+    try:
+        scenario.attach_stored_schedules(stored)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/api/v1/economics/cost-categories")
@@ -29,10 +80,16 @@ def economics_categories_endpoint():
 
 
 @router.post("/api/v1/economics/feasibility")
-def economics_feasibility_endpoint(
+async def economics_feasibility_endpoint(
     req: FeasibilityRequest, user: UserSchema = Depends(get_current_user)
 ):
-    """جدوى المحصول: الإيراد المتوقّع + صافي الربح + الهامل + فحص السوق."""
+    """جدوى المحصول: الإيراد المتوقّع + صافي الربح + الهامل + فحص السوق.
+
+    ``lifecycle_scenario`` options may derive annual water/energy from a governed hourly
+    schedule (``derived_from``); a schedule referenced by digest only is read from this
+    tenant's stored schedules before costing.
+    """
+    await _resolve_stored_schedules(req, user)
     result = feasibility(
         req.area_ha,
         req.yield_t_per_ha,

@@ -82,14 +82,15 @@ def test_authenticated_lifecycle_scenario_uses_existing_route(pumping_http):
     assert response.json()["lifecycle_scenario"]["options"][2]["discounted_cost"] == 420
 
 
-def test_route_costs_a_schedule_derived_option_and_reports_its_provenance(pumping_http):
+def _solved_schedule(tenant_id="tenant-a"):
+    """A schedule from the real hourly MPC solver (inputs as in its own unit tests)."""
     from datetime import UTC, datetime, timedelta
 
     from api.hourly_energy_aware_irrigation_mpc import solve_hourly_energy_aware_mpc
 
     start = datetime(2026, 7, 13, 6, tzinfo=UTC)
     schedule = solve_hourly_energy_aware_mpc(
-        tenant_id="tenant-a",
+        tenant_id=tenant_id,
         field_id="field-1",
         season_id="season-1",
         canonical_water_state={
@@ -134,6 +135,11 @@ def test_route_costs_a_schedule_derived_option_and_reports_its_provenance(pumpin
         area_ha=50.0,
     ).to_dict()
     assert schedule["scheduled_volume_m3"] > 0
+    return schedule
+
+
+def test_route_costs_a_schedule_derived_option_and_reports_its_provenance(pumping_http):
+    schedule = _solved_schedule()
     scenario = comparison()
     grid = scenario["options"][0]
     del grid["annual_delivered_m3"], grid["annual_energy_kwh"]
@@ -174,3 +180,145 @@ def test_route_costs_a_schedule_derived_option_and_reports_its_provenance(pumpin
     conflict = client.post("/api/v1/economics/feasibility", json=payload, headers=headers)
     assert conflict.status_code == 422
     assert "conflicts with derived_from" in conflict.text
+
+
+UUID_TENANT = "aaaaaaaa-0000-4000-8000-0000000fea5a"
+
+
+@pytest.fixture
+def uuid_tenant_http(monkeypatch):
+    """The same authenticated client as ``pumping_http`` for a UUID tenant (RLS shape)."""
+    from secrets import token_urlsafe
+
+    from api import main
+    from core.canonical_schemas import UserRole, UserSchema
+    from core.jwt_denylist import InMemoryDenylist
+    from fastapi.testclient import TestClient
+
+    key = token_urlsafe(48)
+    monkeypatch.setattr(main, "JWT_SECRET", key)
+    monkeypatch.setattr(main, "JWT_VERIFY_KEY", key)
+    monkeypatch.setattr(main, "JWT_VERIFY_ALGORITHM", main.JWT_ALGORITHM)
+    monkeypatch.setattr(main, "_DENYLIST", InMemoryDenylist())
+    user = UserSchema(
+        user_id="feasibility-reader", tenant_id=UUID_TENANT, role=UserRole.MANAGER, name_ar="مدير"
+    )
+    client = TestClient(main.app)
+    try:
+        yield client, {"Authorization": f"Bearer {main.create_token(user)}"}, main
+    finally:
+        client.close()
+
+
+class _FakeConn:
+    def __init__(self, rows=None, error=None):
+        self.rows, self.error, self.calls = rows or [], error, []
+
+    async def fetch(self, sql, *args):
+        self.calls.append((sql, args))
+        if self.error:
+            raise self.error
+        return self.rows
+
+
+def _fake_tenant_connection(monkeypatch, main, conn, opened):
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def tenant_connection(user):
+        opened.append(str(user.tenant_id))
+        yield conn
+
+    monkeypatch.setattr(main, "tenant_connection", tenant_connection)
+
+
+def _stored_reference_payload(digest):
+    scenario = comparison()
+    grid = scenario["options"][0]
+    del grid["annual_delivered_m3"], grid["annual_energy_kwh"]
+    grid["derived_from"] = {
+        "method": "representative_period_scaling.v1",
+        "periods": [
+            {
+                "source_kind": "hourly_energy_aware_mpc",
+                "source_digest": digest,
+                "source_ref": "stored summer schedule",
+                "represented_hours_per_year": 2160,
+            }
+        ],
+    }
+    return {"area_ha": 50, "yield_t_per_ha": 1, "price_per_t": 10, "lifecycle_scenario": scenario}
+
+
+def test_route_reads_a_referenced_schedule_from_the_tenants_store(uuid_tenant_http, monkeypatch):
+    import json
+
+    client, headers, main = uuid_tenant_http
+    schedule = _solved_schedule(UUID_TENANT)
+    digest = schedule["schedule_digest"]
+    conn = _FakeConn(rows=[{"schedule_digest": digest, "payload": json.dumps(schedule)}])
+    opened = []
+    _fake_tenant_connection(monkeypatch, main, conn, opened)
+    response = client.post(
+        "/api/v1/economics/feasibility", json=_stored_reference_payload(digest), headers=headers
+    )
+    assert response.status_code == 200, response.text
+    assert opened == [UUID_TENANT]
+    sql, args = conn.calls[0]
+    assert "hourly_irrigation_mpc_schedules" in sql and "tenant_id = $1::uuid" in sql
+    assert args == (UUID_TENANT, [digest])
+    row = response.json()["lifecycle_scenario"]["options"][0]
+    period = row["quantity_provenance"]["derivation"]["periods"][0]
+    assert period["source_custody"] == "stored_tenant_record"
+    assert row["assumptions"]["annual_energy_kwh"] == pytest.approx(
+        schedule["objectives"]["j2_total_energy_kwh"] * 2160 / 24
+    )
+
+
+def test_route_refuses_a_digest_the_tenant_has_not_stored(uuid_tenant_http, monkeypatch):
+    client, headers, main = uuid_tenant_http
+    _fake_tenant_connection(monkeypatch, main, _FakeConn(rows=[]), [])
+    response = client.post(
+        "/api/v1/economics/feasibility", json=_stored_reference_payload("7" * 64), headers=headers
+    )
+    assert response.status_code == 422
+    assert "no stored schedule" in response.text
+
+
+def test_route_reports_an_unavailable_store_as_503(uuid_tenant_http, monkeypatch):
+    client, headers, main = uuid_tenant_http
+    _fake_tenant_connection(monkeypatch, main, _FakeConn(error=OSError("down")), [])
+    response = client.post(
+        "/api/v1/economics/feasibility", json=_stored_reference_payload("7" * 64), headers=headers
+    )
+    assert response.status_code == 503
+
+
+def test_inline_and_manual_scenarios_never_open_a_connection(uuid_tenant_http, monkeypatch):
+    client, headers, main = uuid_tenant_http
+    opened = []
+    _fake_tenant_connection(monkeypatch, main, _FakeConn(), opened)
+    payload = {"area_ha": 50, "yield_t_per_ha": 1, "price_per_t": 10}
+    payload["lifecycle_scenario"] = comparison()
+    assert (
+        client.post("/api/v1/economics/feasibility", json=payload, headers=headers).status_code
+        == 200
+    )
+    assert opened == []
+
+
+def test_stored_reference_needs_a_uuid_tenant(pumping_http):
+    client, headers = pumping_http
+    response = client.post(
+        "/api/v1/economics/feasibility", json=_stored_reference_payload("7" * 64), headers=headers
+    )
+    assert response.status_code == 422
+    assert "UUID tenant" in response.text
+
+
+def test_booster_plan_cannot_be_referenced_by_digest_alone():
+    payload = _stored_reference_payload("7" * 64)
+    period = payload["lifecycle_scenario"]["options"][0]["derived_from"]["periods"][0]
+    period["source_kind"] = "reservoir_booster_hourly_plan"
+    with pytest.raises(ValueError, match="only MPC schedules are stored"):
+        model(payload["lifecycle_scenario"])
