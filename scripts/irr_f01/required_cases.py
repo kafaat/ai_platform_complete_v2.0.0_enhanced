@@ -38,11 +38,12 @@ COMPENSATION = {
     "test_pre_trace_port_signature_is_bound_before_call",
     "test_concurrent_reverse_order_replay_waits_then_preserves_one_outbox",
     "test_incomplete_first_attempts_preserve_group_for_full_compensation",
-    # IRR-DISPATCH-PARTIAL-TERMINAL-RECOVERY-01: a partly terminal group releases only the
-    # provably cancellable members and holds/flags the ones that may have executed.
+    # IRR-DISPATCH-PARTIAL-TERMINAL-RECOVERY-01: a partly terminal group releases its live
+    # members only when no member carries execution evidence; otherwise all are held/flagged.
     "test_partially_terminal_group_releases_the_provably_cancellable_member",
     "test_member_that_may_have_executed_is_held_and_flagged[active]",
     "test_member_that_may_have_executed_is_held_and_flagged[reserved_with_activation_history]",
+    "test_member_that_may_have_executed_is_held_and_flagged[sibling_cancelled_after_activation]",
     "test_partial_recovery_replay_is_idempotent_and_other_operations_conflict",
     "test_concurrent_partial_recovery_produces_one_outcome",
     "test_terminal_member_never_changes_during_partial_recovery",

@@ -16,8 +16,8 @@ Ordering (all inside the caller's transaction, per the IRR-F01 review):
 On an actuator failure AFTER commit, recovery is forward compensation
 (:func:`compensate_dispatch_failure`) — reservation → cancelled, execution request
 → dispatch_failed — never a retroactive rollback. A group whose members are PARTLY
-terminal is recovered member by member under the same locked group: only members whose
-cancellation is provable are released; see :func:`compensate_dispatch_failure`.
+terminal is recovered under the same locked group: live members are released only when
+their cancellation is provable for the whole group; see :func:`compensate_dispatch_failure`.
 
 The concrete SQL targets platform-owned tables only; live execution (and the
 ExecutionRequestPort's outbox binding) is exercised by the deferred Phase-4
@@ -477,24 +477,33 @@ async def compensate_dispatch_failure(
     Partly terminal groups (IRR-DISPATCH-PARTIAL-TERMINAL-RECOVERY-01). When some members
     are terminal (released/expired/cancelled) and others are live, the live members used
     to keep holding shared capacity indefinitely: ``expire_due`` only expires
-    ``'reserved'`` rows, never ``'active'`` ones. Each live member is now classified,
-    under the same row locks, by the evidence the platform SoR holds about it:
+    ``'reserved'`` rows, never ``'active'`` ones. Under the same row locks the live
+    members are classified by the evidence the platform SoR holds about the WHOLE group,
+    because every member belongs to one dispatch:
 
-    * **provably cancellable** — state ``'reserved'``, ``activated_at IS NULL`` and no
-      ``activated``/``released`` event in its history. Its resource was never engaged
-      (activation is the actuator receipt; the outbox dispatch INTENT being delivered is
-      not), and once it is ``cancelled`` the v205 transition refuses any later
+    * **execution evidence** — a member that is ``'active'`` or ``'released'``, has
+      ``activated_at`` set, or has an ``activated``/``released`` event (a member
+      ``cancelled`` after activation included). One member carrying it proves the
+      dispatch was actuated, so a sibling that still reads ``'reserved'`` is not proof of
+      non-execution: its activation receipt may be pending or lost (no production path
+      records activations yet, so a missing receipt is not evidence of absence).
+    * **provably cancellable** — a live ``'reserved'`` member with no evidence of its own,
+      in a group where NO member carries execution evidence (every terminal member is
+      ``'expired'``, or ``'cancelled'`` without activation). The dispatch never engaged a
+      resource (activation is the actuator receipt; delivery of the outbox dispatch INTENT
+      is not), and once the member is ``cancelled`` the v205 transition refuses any later
       activation, so the execution can never consume the capacity handed back.
-    * **may have executed / unresolved** — ``'active'``, or any activation evidence on a
-      row that still reads ``'reserved'``. These are HELD: no state change, capacity
-      stays reserved, and they are named in the group's reconciliation record.
+    * **may have executed / unresolved** — every live member of a group with execution
+      evidence. These are HELD: no state change, capacity stays reserved, and they are
+      named in the group's reconciliation record. Nothing is released in such a group.
 
     Released members get ``cancelled`` rows and ``cancelled`` events whose payload carries
     ``outcome = PARTIALLY_TERMINAL_RECOVERED``. The port writes exactly one
     ``partially_terminal_recovered`` outbox record per group listing terminal, released
     and held members (``reconciliation_required`` when any member is held). The request
-    is declared ``dispatch_failed`` only when no member of the group carries execution
-    evidence; otherwise that claim would contradict a member that ran. An exact replay
+    is declared ``dispatch_failed`` exactly when members are released, i.e. when no member
+    of the group carries execution evidence; otherwise that claim would contradict a
+    member that ran. An exact replay
     returns the recorded outcome without writing; a different operation on a recovered
     group is ``COMPENSATION_CONFLICT``. A group that is entirely terminal and was never
     recovered stays a conflict, and a port that cannot record the outcome refuses the
@@ -648,13 +657,15 @@ async def compensate_dispatch_failure(
 
         terminal = [row["reservation_id"] for row in rows if row["state"] in TERMINAL_STATES]
         live = [row for row in rows if row["state"] in LIVE_STATES]
-        released = [
-            row["reservation_id"]
-            for row in live
-            if row["state"] == "reserved" and not executed(row)
-        ]
-        held = [row["reservation_id"] for row in live if row["reservation_id"] not in released]
+        # Classified per GROUP, not per member: one member's execution evidence means the
+        # dispatch ran, so no 'reserved' sibling is provably unexecuted.
         emit_failed = not any(executed(row) for row in rows)
+        if emit_failed:
+            released = [row["reservation_id"] for row in live]
+            held: list[Any] = []
+        else:
+            released = []
+            held = [row["reservation_id"] for row in live]
         if emit_failed:
             mark_failed, kwargs = _bind_mark_failed(
                 execution_port,

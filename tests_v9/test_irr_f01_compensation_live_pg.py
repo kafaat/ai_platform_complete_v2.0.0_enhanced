@@ -270,9 +270,10 @@ async def test_incomplete_first_attempts_preserve_group_for_full_compensation(li
 
 
 # --- IRR-DISPATCH-PARTIAL-TERMINAL-RECOVERY-01 ---------------------------------------------
-# A group whose members are PARTLY terminal is no longer a dead end: provably cancellable
-# members (still 'reserved', no activation evidence) are released under the locked group, and
-# members that may have executed stay held and are flagged in one outbox record.
+# A group whose members are PARTLY terminal is no longer a dead end: when no member of the group
+# carries execution evidence, its 'reserved' members are provably cancellable and are released
+# under the locked group; when any member carries evidence (a sibling ran), every live member
+# may have executed and stays held, flagged in the group's one outbox record.
 
 PARTIAL = "PARTIALLY_TERMINAL_RECOVERED"
 PARTIAL_EVENT = "irrigation.reservation.partially_terminal_recovered"
@@ -291,15 +292,18 @@ async def _extra_node(live, key="n3"):
     return node
 
 
-async def _seed(live, reservation_id, state, *, activation_event=False):
-    """Seed prior lifecycle history through the owner (v195 schema; U1 lacks v205)."""
+async def _seed(live, reservation_id, state, *, activated=False):
+    """Seed prior lifecycle history through the owner (v195 schema; U1 lacks v205).
+
+    ``activated`` records an activation before a terminal state (e.g. cancelled after it ran).
+    """
     rid = UUID(str(reservation_id))
     admin = live["admin"]
     async with admin.transaction():
         updated = await admin.fetchval(
             """UPDATE irrigation_resource_reservations
                SET state = $3,
-                   activated_at = CASE WHEN $3 IN ('active', 'released') THEN NOW()
+                   activated_at = CASE WHEN $3 IN ('active', 'released') OR $4 THEN NOW()
                                        ELSE activated_at END,
                    released_at = CASE WHEN $3 IN ('released', 'expired', 'cancelled')
                                       THEN NOW() END,
@@ -310,9 +314,10 @@ async def _seed(live, reservation_id, state, *, activation_event=False):
             live["tenant"],
             rid,
             state,
+            activated,
         )
         assert updated == rid, "fixture must seed the requested history"
-        events = (["activated"] if state in ("active", "released") or activation_event else []) + (
+        events = (["activated"] if state in ("active", "released") or activated else []) + (
             [state] if state in ("released", "expired", "cancelled") else []
         )
         for event_type in events:
@@ -427,16 +432,35 @@ async def test_partially_terminal_group_releases_the_provably_cancellable_member
     assert record["reconciliation_required"] is False
     # The released member's capacity is free again.
     assert await _admits(live, live["n2"], "9.5")
+    if await _transition_function_present(live):
+        # Consistency with dispatch: the released member can never be activated afterwards,
+        # so the execution cannot consume the capacity that was handed back.
+        import asyncpg
+
+        with pytest.raises(asyncpg.PostgresError, match="illegal reservation transition"):
+            await live["admin"].fetchrow(
+                "SELECT * FROM transition_irrigation_reservation($1,$2,'active',NULL,NULL,NULL)",
+                live["tenant"],
+                UUID(m["n2"]),
+            )
 
 
-@pytest.mark.parametrize("evidence", ["active", "reserved_with_activation_history"])
+@pytest.mark.parametrize(
+    "evidence",
+    ["active", "reserved_with_activation_history", "sibling_cancelled_after_activation"],
+)
 async def test_member_that_may_have_executed_is_held_and_flagged(live, evidence):
     compensate = _adapter()[0].compensate_dispatch_failure
     args, m = await _reserve_group(live, ("n1", "n2", "n3"))
-    await _seed(live, m["n1"], "cancelled")
+    if evidence == "sibling_cancelled_after_activation":
+        # The terminal sibling ran before an operator cancelled it: the dispatch was actuated,
+        # so neither 'reserved' member is provably unexecuted.
+        await _seed(live, m["n1"], "cancelled", activated=True)
+    else:
+        await _seed(live, m["n1"], "cancelled")
     if evidence == "active":
         await _seed(live, m["n3"], "active")
-    else:
+    elif evidence == "reserved_with_activation_history":
         # Ambiguous operational state: still 'reserved' but an activation was recorded.
         rid = UUID(m["n3"])
         await live["admin"].execute(
@@ -451,46 +475,43 @@ async def test_member_that_may_have_executed_is_held_and_flagged(live, evidence)
         outcome = await compensate(live["app"], **args)
     assert outcome.outcome == PARTIAL
     assert outcome.terminal_reservation_ids == _ids(m["n1"])
-    assert outcome.released_reservation_ids == _ids(m["n2"])
-    assert outcome.held_for_reconciliation_ids == _ids(m["n3"])
+    # One member's execution evidence covers the whole dispatch: nothing is released, and the
+    # 'reserved' sibling n2 is held with n3 rather than called provably cancellable.
+    assert outcome.released_reservation_ids == ()
+    assert outcome.held_for_reconciliation_ids == _ids(m["n2"], m["n3"])
     # A member that may have executed contradicts "dispatch failed": no failure is emitted.
     assert outcome.dispatch_failed_emitted is False
     rows, events, outbox = await _group_state(live, args["reservation_ids"])
-    # The held member is untouched: same row, same history.
-    assert rows[m["n3"]] == before[0][m["n3"]]
-    assert [e for e in events if e[0] == UUID(m["n3"])] == [
-        e for e in before[1] if e[0] == UUID(m["n3"])
-    ]
-    assert rows[m["n2"]][1] == "cancelled"
+    # Every member is untouched: same rows, same history (only the outbox record is new).
+    assert rows == before[0] and events == before[1]
     assert [kind for kind, _ in outbox] == [PARTIAL_EVENT]
     record = outbox[0][1]
     assert record["reconciliation_required"] is True
-    assert record["held_for_reconciliation_ids"] == [m["n3"]]
+    assert record["released_reservation_ids"] == []
+    assert record["held_for_reconciliation_ids"] == sorted([m["n2"], m["n3"]])
     assert record["terminal_reservation_ids"] == [m["n1"]]
-    # Capacity: the released node is free, the held node is still reserved.
-    assert await _admits(live, live["n2"], "9.5")
+    # Capacity: both held nodes are still reserved.
+    assert not await _admits(live, live["n2"], "9.5")
     assert not await _admits(live, live["n3"], "9.5")
-    if await _transition_function_present(live):
-        # Consistency with dispatch: the released member can never be activated afterwards,
-        # so the execution cannot consume the capacity that was handed back.
-        import asyncpg
-
-        with pytest.raises(asyncpg.PostgresError, match="illegal reservation transition"):
-            await live["admin"].fetchrow(
-                "SELECT * FROM transition_irrigation_reservation($1,$2,'active',NULL,NULL,NULL)",
-                live["tenant"],
-                UUID(m["n2"]),
-            )
+    # The held outcome replays exactly and writes nothing.
+    after = await _group_state(live, args["reservation_ids"])
+    async with live["app"].transaction():
+        again = await compensate(live["app"], **args)
+    assert (
+        again.replayed and again.held_for_reconciliation_ids == outcome.held_for_reconciliation_ids
+    )
+    assert await _group_state(live, args["reservation_ids"]) == after
 
 
 async def test_partial_recovery_replay_is_idempotent_and_other_operations_conflict(live):
     compensate = _adapter()[0].compensate_dispatch_failure
     args, m = await _reserve_group(live, ("n1", "n2", "n3"))
     await _seed(live, m["n1"], "expired")
-    await _seed(live, m["n3"], "active")
     conn = live["app"]
     async with conn.transaction():
         first = await compensate(conn, **args)
+    assert first.released_reservation_ids == _ids(m["n2"], m["n3"])
+    assert first.dispatch_failed_emitted is True
     after = await _group_state(live, args["reservation_ids"])
     async with conn.transaction():
         again = await compensate(
@@ -506,6 +527,10 @@ async def test_partial_recovery_replay_is_idempotent_and_other_operations_confli
     ):
         assert getattr(again, field) == getattr(first, field)
     assert await _group_state(live, args["reservation_ids"]) == after
+    # Exactly one cancel event per released member and one failure record, despite the replay.
+    _, events, outbox = after
+    assert len([e for e in events if e[1] == "cancelled" and PARTIAL in e[2]]) == 2
+    assert [kind for kind, _ in outbox] == [PARTIAL_EVENT, "irrigation.reservation.dispatch_failed"]
     for change in ({"reason": "different"}, {"execution_request_ref": str(uuid4())}):
         async with conn.transaction():
             with pytest.raises(ValueError, match="^COMPENSATION_CONFLICT$"):
@@ -517,9 +542,8 @@ async def test_concurrent_partial_recovery_produces_one_outcome(live):
     import asyncpg
 
     compensate = _adapter()[0].compensate_dispatch_failure
-    args, m = await _reserve_group(live, ("n1", "n2", "n3"))
+    args, m = await _reserve_group(live, ("n1", "n2"))
     await _seed(live, m["n1"], "expired")
-    await _seed(live, m["n3"], "active")
     first = live["app"]
     second = await asyncpg.connect(APP_DSN)
     task = None
@@ -548,29 +572,33 @@ async def test_concurrent_partial_recovery_produces_one_outcome(live):
         await second.close()
     assert not winner.replayed and loser.replayed
     assert loser.released_reservation_ids == winner.released_reservation_ids == _ids(m["n2"])
-    assert loser.held_for_reconciliation_ids == winner.held_for_reconciliation_ids
+    assert loser.held_for_reconciliation_ids == winner.held_for_reconciliation_ids == ()
     rows, events, outbox = await _group_state(live, args["reservation_ids"])
-    assert [kind for kind, _ in outbox] == [PARTIAL_EVENT]
+    assert [kind for kind, _ in outbox] == [PARTIAL_EVENT, "irrigation.reservation.dispatch_failed"]
     assert len([e for e in events if e[0] == UUID(m["n2"]) and e[1] == "cancelled"]) == 1
 
 
 async def test_terminal_member_never_changes_during_partial_recovery(live):
     compensate = _adapter()[0].compensate_dispatch_failure
     args, m = await _reserve_group(live, ("n1", "n2"))
-    # A released member proves the execution ran on n1; n2 never activated.
+    # A released member proves the dispatch ran on n1; n2 has no receipt, which is not proof
+    # that it never ran, so it is held rather than released.
     await _seed(live, m["n1"], "released")
     history = await _history(live, UUID(m["n1"]))
     async with live["app"].transaction():
         outcome = await compensate(live["app"], **args)
     assert outcome.outcome == PARTIAL
     assert outcome.terminal_reservation_ids == _ids(m["n1"])
-    assert outcome.released_reservation_ids == _ids(m["n2"])
+    assert outcome.released_reservation_ids == ()
+    assert outcome.held_for_reconciliation_ids == _ids(m["n2"])
     # Execution evidence in the group: the request is not declared dispatch_failed.
     assert outcome.dispatch_failed_emitted is False
     assert await _history(live, UUID(m["n1"])) == history
     assert history[0][0] == "released" and history[0][1] == "existing history"
-    _, _, outbox = await _group_state(live, args["reservation_ids"])
+    rows, _, outbox = await _group_state(live, args["reservation_ids"])
+    assert rows[m["n2"]][1] == "reserved"
     assert [kind for kind, _ in outbox] == [PARTIAL_EVENT]
+    assert not await _admits(live, live["n2"], "9.5")
 
 
 async def test_partial_recovery_without_a_recording_port_writes_nothing(live):
