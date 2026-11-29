@@ -494,6 +494,55 @@ def test_derived_and_manual_options_compare_on_the_same_water_service():
     assert report["options"][2]["incremental_roi_pct"] is not None
 
 
+def _manual_and_derived(derived_grid: dict, manual_m3: float) -> dict:
+    """Grid derived from a schedule; diesel and solar typed with ``manual_m3``."""
+    scenario = _scenario(derived_grid)
+    for option in scenario["options"][1:]:
+        option["annual_delivered_m3"] = manual_m3
+    return scenario
+
+
+def test_a_derived_volume_with_float_noise_compares_with_the_equal_manual_volume():
+    """4.8 mm × 500 m³/mm × 2160/24 h = 216000 m³, derived as 216000.00000000015."""
+    schedule = _schedule(canonical_water_state=water(dr=70.0))
+    report = _evaluate(_manual_and_derived(_derived_grid(_mpc_period(schedule)), 216000))
+    grid, diesel, solar = report["options"]
+    assert grid["assumptions"]["annual_delivered_m3"] != 216000  # the noise is real
+    assert grid["assumptions"]["annual_delivered_m3"] == pytest.approx(216000, abs=1e-6)
+    assert all(row["comparable_water_service"] for row in report["options"])
+    assert solar["incremental_roi_pct"] is not None
+    assert report["water_service_comparison"]["rel_tol"] == 1e-6
+
+
+def test_equal_demand_from_different_starting_depletion_is_comparable():
+    """dr 70 → 216000.00000000015 m³, dr 31 → 215999.99999999988 m³: one water service."""
+    scenario = _scenario(
+        _derived_grid(_mpc_period(_schedule(canonical_water_state=water(dr=70.0))))
+    )
+    other = _schedule(canonical_water_state=water(dr=31.0))
+    for option in scenario["options"][1:]:
+        option.pop("annual_delivered_m3")
+        option.pop("annual_energy_kwh")
+        option["derived_from"] = _derivation(_mpc_period(copy.deepcopy(other)))
+    report = _evaluate(scenario)
+    volumes = [row["assumptions"]["annual_delivered_m3"] for row in report["options"]]
+    assert volumes[0] != volumes[1]
+    assert all(row["comparable_water_service"] for row in report["options"])
+    assert report["options"][2]["incremental_roi_pct"] is not None
+
+
+@pytest.mark.parametrize("manual_m3", [216001.0, 216000 * (1 + 2e-6), 215999.0])
+def test_a_volume_beyond_the_stated_tolerance_stays_incomparable(manual_m3):
+    """One part per million is the resolution; 1 m³ (4.6 ppm) or 2 ppm is another service."""
+    schedule = _schedule(canonical_water_state=water(dr=70.0))
+    report = _evaluate(_manual_and_derived(_derived_grid(_mpc_period(schedule)), manual_m3))
+    grid, diesel, solar = report["options"]
+    assert grid["comparable_water_service"] is True  # the baseline compares with itself
+    assert diesel["comparable_water_service"] is False
+    assert solar["comparable_water_service"] is False
+    assert solar["incremental_roi_pct"] is None
+
+
 # ─── bill-of-quantities hook ────────────────────────────────────────────────
 
 

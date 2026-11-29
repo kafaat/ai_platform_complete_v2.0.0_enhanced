@@ -120,7 +120,9 @@ Design/simulation → documented quantities → cost/feasibility.
 3. **Traceable result.** ``LifecycleScenario.evaluate()`` reports per option a
    ``quantity_provenance`` (``manual`` vs ``derived`` per quantity, with the derivation
    record), the ``boq_lines`` (``quoted`` vs ``quantity_item`` with digests), and a
-   ``traceability_digest`` over the costed inputs.
+   ``traceability_digest`` over the costed inputs. Options are compared (incremental ROI)
+   only on the same water service: annual delivered volumes within one part per million
+   (``same_water_service``), the precision reported as ``water_service_comparison``.
 """
 
 from __future__ import annotations
@@ -199,6 +201,22 @@ MPC_SOURCE = "hourly_energy_aware_mpc"
 NETWORK_PLAN_SOURCE = "reservoir_booster_hourly_plan"
 NETWORK_PLAN_BASIS = "hourly_fixed_duty_planning"
 _SUM_ABS_TOLERANCE = 1e-6  # the solvers publish volumes/energies at 6 decimals
+# Two options deliver the same water service when their annual volumes agree to one part per
+# million (``math.isclose``; ``abs_tol`` only matters near zero, and volumes are > 0). Exact
+# equality failed equivalent options: a derived volume carries float noise from the
+# annualisation (216000 m³ comes out as 216000.00000000015, ~1e-15 relative), and windows with
+# the same demand but different starting depletion differ in the 6-decimal rounding of the
+# published depletion (~1e-7 relative of a few-mm net demand once converted and scaled). A
+# volume more than 1 ppm away (0.216 m³ of 216000) is reported as a different service.
+WATER_SERVICE_REL_TOL = 1e-6
+WATER_SERVICE_ABS_TOL_M3 = 1e-3
+
+
+def same_water_service(volume_m3: float, baseline_m3: float) -> bool:
+    """Whether two annual delivered volumes are one water service at the stated precision."""
+    return math.isclose(
+        volume_m3, baseline_m3, rel_tol=WATER_SERVICE_REL_TOL, abs_tol=WATER_SERVICE_ABS_TOL_M3
+    )
 
 
 def canonical_digest(payload: Any) -> str:
@@ -815,7 +833,10 @@ class SupplyOption(BaseModel):
 
 
 class LifecycleScenario(BaseModel):
-    """Constant-price scenario, equal delivered water required to compare options."""
+    """Constant-price scenario, equal delivered water required to compare options.
+
+    "Equal" is ``same_water_service``: annual volumes within one part per million.
+    """
 
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     currency: str = Field(pattern="^[A-Z]{3}$")
@@ -914,9 +935,9 @@ class LifecycleScenario(BaseModel):
             )
         base = next(r for r in results if r["source"] == self.baseline)
         for row in results:
-            same = (
-                row["assumptions"]["annual_delivered_m3"]
-                == base["assumptions"]["annual_delivered_m3"]
+            same = same_water_service(
+                row["assumptions"]["annual_delivered_m3"],
+                base["assumptions"]["annual_delivered_m3"],
             )
             incremental = row["capex"] - base["capex"]
             row["comparable_water_service"] = same
@@ -936,6 +957,12 @@ class LifecycleScenario(BaseModel):
             "baseline": self.baseline,
             "basis": "quoted_scenario_constant_annual_service",
             "includes_terminal_salvage": False,
+            "water_service_comparison": {
+                "quantity": "annual_delivered_m3",
+                "method": "math.isclose",
+                "rel_tol": WATER_SERVICE_REL_TOL,
+                "abs_tol_m3": WATER_SERVICE_ABS_TOL_M3,
+            },
             "options": results,
             "shared_boq_lines": self._shared_lines,
         }
