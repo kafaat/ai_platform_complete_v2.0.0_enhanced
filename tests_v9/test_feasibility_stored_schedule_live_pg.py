@@ -147,6 +147,7 @@ def _scenario_referencing(digest: str) -> dict:
 
 
 async def test_stored_schedule_resolves_for_its_tenant_only():
+    import api.main  # noqa: F401 — main first: it registers the routers it imports last
     from api.feasibility_models import LifecycleScenario
     from api.irrigation_runtime_orchestrator import _persist_schedule
     from api.routers.economics import load_stored_mpc_schedules
