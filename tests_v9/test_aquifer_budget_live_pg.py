@@ -749,7 +749,9 @@ async def test_read_contract_refuses_naive_times_and_ambiguous_fields(live):
 async def test_budget_requires_continuous_well_source_binding(live):
     budget, *_ = _modules()
     app, admin, tenant = live["app"], live["admin"], live["tenant"]
-    await _insert_budget(app, live)
+    await _insert_budget(
+        app, live, kind="approved", aquifer="cert-fixture:aquifer", authority="cert-fixture:authority"
+    )
     start = PERIOD_START + HOUR
     end = start + 4 * HOUR
     update = (
@@ -792,6 +794,9 @@ async def test_budget_requires_continuous_well_source_binding(live):
         start + HOUR,
     )
     assert await _view(live, start=start, end=end) is not None
+    assert await budget.approved_aquifer_plan_budget(
+        app, tenant_id=str(tenant), field_id=live["f1"], start=start, end=end
+    ) is not None
 
 
 async def test_budgets_are_tenant_isolated_under_rls(live):
