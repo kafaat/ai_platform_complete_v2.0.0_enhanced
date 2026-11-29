@@ -221,10 +221,12 @@ async def test_equipment_sql_scope_is_independent_of_rls(monkeypatch):
         )
         assert events == [result["maintenance_id"]]
         async with pool.acquire() as conn:
-            assert await conn.fetchval(
+            foreign_status = await conn.fetchval(
                 "SELECT status FROM equipment WHERE equipment_id = 'foreign'"
-            ) == "operational"
-            assert await conn.fetchval(
+            )
+            own_status = await conn.fetchval(
                 "SELECT status FROM equipment WHERE equipment_id = 'own'"
-            ) == "broken"
+            )
+            assert foreign_status == "operational"
+            assert own_status == "broken"
             assert await conn.fetchval("SELECT count(*) FROM equipment_maintenance") == 4
