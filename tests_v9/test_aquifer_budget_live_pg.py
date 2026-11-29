@@ -774,6 +774,10 @@ async def test_database_refuses_forbidden_budget_shapes(live):
 
     # The same aquifer cannot be granted again through the other well source.
     assert await bad_insert(source=live["other_source"]) == "23P01"
+    # ...nor under a case or whitespace variant of its reference: the reference is canonical,
+    # so the exclusion constraint and the aquifer lock see one identity per aquifer.
+    for variant in ("synthetic:Aquifer-Cert-A", "synthetic:aquifer-cert-a ", "synthetic:aq uifer"):
+        assert await bad_insert(source=live["other_source"], aquifer=variant) == "23514"
     # One source cannot hold two budgets for one instant, even for another aquifer.
     assert await bad_insert(aquifer="synthetic:aquifer-cert-b", season="other-season") == "23P01"
     # Synthetic and approved references cannot be mixed up.

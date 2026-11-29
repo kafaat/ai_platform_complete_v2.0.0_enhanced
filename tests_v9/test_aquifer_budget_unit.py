@@ -90,3 +90,12 @@ def test_unsettled_volume_is_clipped_and_rounded_up() -> None:
         START - HOUR, START + HOUR, Decimal("1"), START, START + timedelta(seconds=1)
     )
     assert budget._round_up(volume) == Decimal("0.000278")
+
+
+@pytest.mark.parametrize(
+    "ref", ["Synthetic:aquifer", " synthetic:aquifer", "synthetic:aquifer ", "aq uifer", ""]
+)
+def test_aquifer_lock_key_refuses_a_non_canonical_reference(ref) -> None:
+    """A case or whitespace variant must not take a different lock for the same aquifer."""
+    with pytest.raises(ValueError, match="^AQUIFER_SHARED_RESOURCE_NOT_CANONICAL$"):
+        budget.aquifer_lock_key(str(uuid4()), ref)

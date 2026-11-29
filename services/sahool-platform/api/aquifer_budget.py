@@ -27,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
@@ -56,6 +57,8 @@ AQUIFER_LOCK_RESOURCE_TYPE = "aquifer_shared_resource"
 # Fixed namespace: the aquifer reference is text, the lock key scheme takes a UUID.
 _AQUIFER_LOCK_NAMESPACE = uuid.UUID("5d1f7a52-6a0e-4c3e-9a51-3f0b1c9e2a93")
 _VOLUME_PLACES = 6
+# v293 ck_water_allocation_budget_shared_resource_canonical: one spelling per aquifer.
+_CANONICAL_SHARED_RESOURCE = re.compile(r"[a-z0-9][a-z0-9:._-]*")
 
 # The well sources a field draws on over the window — the same predicate as
 # irrigation_source_binding.aquifer_allocation_blocker, so gate and budget agree.
@@ -195,7 +198,15 @@ def _require_zoned(start: datetime, end: datetime) -> None:
 
 
 def aquifer_lock_key(tenant_id: str, shared_resource_id: str) -> int:
-    """The advisory-lock key every reserver and settler of one aquifer takes."""
+    """The advisory-lock key every reserver and settler of one aquifer takes.
+
+    The reference must already be canonical (the database refuses any other spelling), so a
+    case or whitespace variant can never take a second lock for the same aquifer.
+    """
+    if not isinstance(shared_resource_id, str) or not _CANONICAL_SHARED_RESOURCE.fullmatch(
+        shared_resource_id
+    ):
+        raise ValueError("AQUIFER_SHARED_RESOURCE_NOT_CANONICAL")
     resource = uuid.uuid5(_AQUIFER_LOCK_NAMESPACE, shared_resource_id)
     return advisory_lock_key(
         ResourceRef(

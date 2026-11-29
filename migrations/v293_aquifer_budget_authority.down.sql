@@ -16,6 +16,7 @@ DROP FUNCTION IF EXISTS guard_water_allocation_budget_mutation();
 ALTER TABLE irrigation_water_allocations
     DROP CONSTRAINT IF EXISTS ex_water_allocation_budget_source,
     DROP CONSTRAINT IF EXISTS ex_water_allocation_budget_shared_resource,
+    DROP CONSTRAINT IF EXISTS ck_water_allocation_budget_shared_resource_canonical,
     DROP CONSTRAINT IF EXISTS ck_water_allocation_budget_revocation,
     DROP CONSTRAINT IF EXISTS ck_water_allocation_budget_synthetic_refs,
     DROP CONSTRAINT IF EXISTS ck_water_allocation_budget_fields,

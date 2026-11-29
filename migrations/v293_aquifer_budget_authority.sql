@@ -32,6 +32,7 @@ ALTER TABLE irrigation_water_allocations
     DROP CONSTRAINT IF EXISTS ck_water_allocation_budget_fields,
     DROP CONSTRAINT IF EXISTS ck_water_allocation_budget_synthetic_refs,
     DROP CONSTRAINT IF EXISTS ck_water_allocation_budget_revocation,
+    DROP CONSTRAINT IF EXISTS ck_water_allocation_budget_shared_resource_canonical,
     DROP CONSTRAINT IF EXISTS ex_water_allocation_budget_shared_resource,
     DROP CONSTRAINT IF EXISTS ex_water_allocation_budget_source;
 
@@ -74,6 +75,12 @@ ALTER TABLE irrigation_water_allocations
     ADD CONSTRAINT ck_water_allocation_budget_revocation CHECK (
         (budget_revoked_at IS NULL AND budget_revocation_reason IS NULL)
         OR (budget_revoked_at IS NOT NULL AND btrim(coalesce(budget_revocation_reason, '')) <> '')
+    ),
+    -- The aquifer identity is canonical (lower case, no whitespace), so the exclusion below and
+    -- the aquifer advisory lock (aquifer_budget.aquifer_lock_key, same pattern) see exactly one
+    -- identity per aquifer: 'Aquifer-Saq' and ' aquifer-saq' cannot each hold the full share.
+    ADD CONSTRAINT ck_water_allocation_budget_shared_resource_canonical CHECK (
+        shared_resource_ref IS NULL OR shared_resource_ref ~ '^[a-z0-9][a-z0-9:._-]*$'
     ),
     -- One budget row per aquifer per instant, revoked rows included: proven use for an
     -- aquifer and period lives in exactly one row, so the same share cannot be granted to
