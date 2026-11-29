@@ -205,7 +205,7 @@ owner decision (open issue O3).
 | New tables | none | one (`…_allocation_authorities`) | none |
 | ADR-IRR-F01 | benign `ADD COLUMN`s; none in the forbidden list; still one allocation SoR | arguably a second allocation-authority store; needs a new `db_ownership.yml` entry, RLS, grants and convergence-mapping review | no schema change |
 | Revocation | one `UPDATE … WHERE shared_resource_ref = $1 AND budget_version = $2`, atomic per statement | one row update | one `jsonb_set` per row, with no constraint behind it |
-| Version history | current version per period in place; earlier versions are not kept as rows (the trigger forces a new version on every material change) | each version kept as a row | none |
+| Version history | current version per period in place; earlier versions are not kept as rows (material changes require a new version; ledger identity — row, tenant, source, aquifer, period and kind — is immutable) | each version kept as a row | none |
 | DB-enforced invariants | CHECKs, two EXCLUDEs, mutation trigger | same, split over two tables plus a composite FK | none: the self-report problem the gap describes (`SP/api/canonical_well_capability.py:58-69`) |
 | Grants / RLS | unchanged: new columns inherit the table's grants and the existing `tenant_isolation` policy | new table needs its own FORCE RLS, policy and app grants in every environment | unchanged |
 | Compatibility | existing rows get `budget_kind = NULL` and behave exactly as before; no reader exists today | same | same |

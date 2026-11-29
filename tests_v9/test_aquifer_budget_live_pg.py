@@ -859,6 +859,19 @@ async def test_database_refuses_forbidden_budget_shapes(live):
     await _refused(
         app, update.format("shared_resource_ref = 'synthetic:moved'"), row, sqlstate="55000"
     )
+    # Re-versioning may revise quota/validity, never move the accounting identity.
+    # Otherwise reservations remain charged to the old aquifer and a fresh row could
+    # grant its whole share again; settlement also looks up the original period.
+    for change in (
+        "shared_resource_ref = 'synthetic:moved', budget_version = 'v2'",
+        "quota_period = tstzrange(lower(quota_period) + interval '1 hour', "
+        "upper(quota_period) + interval '1 hour', '[)'), budget_version = 'v2'",
+        "water_source_id = $2, budget_version = 'v2'",
+        "budget_kind = 'approved', budget_authority_ref = 'cert-fixture:authority', "
+        "shared_resource_ref = 'cert-fixture:aquifer', budget_version = 'v2'",
+    ):
+        args = (row, live["other_source"]) if "$2" in change else (row,)
+        await _refused(app, update.format(change), *args, sqlstate="55000")
     # Proven use never exceeds the share (v170) and never decreases (v293).
     await _refused(app, update.format("daily_used_m3 = 2501"), row, sqlstate="23514")
     await app.execute(update.format("daily_used_m3 = 100"), row)
