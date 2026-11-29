@@ -124,7 +124,7 @@ export default function NavRail({ collapsed, setCollapsed, onNavigate }: NavRail
       transition: 'width .3s',
     }}>
       {/* الشعار + حالة NATS */}
-      <div className="flex items-center gap-3 px-4 py-5 border-b border-slate-800">
+      <div className={`flex items-center border-b border-slate-800 ${collapsed ? 'flex-col justify-center gap-2 px-2 py-4' : 'gap-3 px-4 py-5'}`}>
         <div className="w-9 h-9 rounded-2xl bg-emerald-600 flex items-center justify-center shrink-0 shadow-lg shadow-emerald-950/30">
           <Leaf className="w-4 h-4 text-white" />
         </div>

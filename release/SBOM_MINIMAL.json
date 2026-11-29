@@ -3175,7 +3175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "184f2f7eb90d814da7f6475fbba3f7bacfe49195d9d7cbe2678b5211729fa59e"
+          "content": "8e6056200a819a944ad01757e1936973be291daa294b1dd02ce51e806a86c5fc"
         }
       ],
       "name": "frontend/src/components/shell/NavRail.tsx",
@@ -3425,7 +3425,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "13cd2604662be06dbbf9a0deffeb91099066672e6654f4a2db3f7e63088eb510"
+          "content": "dba4abb6135784f0c5b55de7509efdbf8692ade878feae9d4b5a35c160c5a55f"
         }
       ],
       "name": "frontend/src/hooks/useFeatureRegistry.ts",

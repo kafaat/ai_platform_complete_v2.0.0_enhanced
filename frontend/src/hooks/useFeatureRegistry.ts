@@ -22,8 +22,17 @@ const EMPTY: RuntimeFeatureRegistryState = {
   pages: {},
 };
 
+const FAILURE_RETRY_TTL_MS = 30_000;
+
 let cached: RuntimeFeatureRegistryState | null = null;
+let cachedAt = 0;
 let inFlight: Promise<RuntimeFeatureRegistryState> | null = null;
+
+export function resetFeatureRegistryCache(): void {
+  cached = null;
+  cachedAt = 0;
+  inFlight = null;
+}
 
 function normalize(data: FeatureRegistryResponse): RuntimeFeatureRegistryState {
   const flags: Record<string, boolean> = {};
@@ -36,17 +45,22 @@ function normalize(data: FeatureRegistryResponse): RuntimeFeatureRegistryState {
   return { loaded: true, loading: false, unavailable: false, flags, pages };
 }
 
-function loadRegistry(): Promise<RuntimeFeatureRegistryState> {
-  if (cached) return Promise.resolve(cached);
+function loadRegistry(now: number = Date.now()): Promise<RuntimeFeatureRegistryState> {
+  if (cached && (!cached.unavailable || now - cachedAt < FAILURE_RETRY_TTL_MS)) {
+    return Promise.resolve(cached);
+  }
   if (inFlight) return inFlight;
   inFlight = getFeatureRegistry()
     .then((data) => {
       cached = normalize(data);
+      cachedAt = Date.now();
       return cached;
     })
     .catch(() => {
-      // Registry itself should not become a single point of failure for the UI shell.
+      // Registry itself should not become a single point of failure for the UI shell,
+      // but failures expire after FAILURE_RETRY_TTL_MS so subsequent mounts recover.
       cached = { ...EMPTY, loaded: true, unavailable: true };
+      cachedAt = Date.now();
       return cached;
     })
     .finally(() => { inFlight = null; });

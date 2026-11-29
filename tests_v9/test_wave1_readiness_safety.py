@@ -111,3 +111,16 @@ def test_no_bypassrls_jobs_pool_imports_in_http_routers() -> None:
                 if "JOBS_DATABASE_URL" in node.value:
                     violations.append(f"{path.name}:{node.lineno}:JOBS_DATABASE_URL")
     assert not violations, f"HTTP routers must not reference BYPASSRLS jobs pool: {violations}"
+
+
+def test_migrate_cmd_up_refuses_checksum_drift(monkeypatch: pytest.MonkeyPatch) -> None:
+    path = ROOT / "scripts_v9" / "migrate.py"
+    spec = importlib.util.spec_from_file_location("sahool_migrate_runner", path)
+    assert spec is not None and spec.loader is not None
+    migrate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migrate)
+    first_migration = migrate.MIGRATION_ORDER[0]
+    monkeypatch.setattr(migrate, "_applied", lambda _url: {first_migration: "0000000000000000"})
+    with pytest.raises(SystemExit) as exc:
+        migrate.cmd_up("postgresql://unused", dry_run=True)
+    assert exc.value.code == 1

@@ -14740,6 +14740,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_wave1_readiness_safety.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_wave3_arch_ops_hygiene.py",
     "kind": "tests"
   },
