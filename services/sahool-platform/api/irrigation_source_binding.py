@@ -35,7 +35,10 @@ No second allocation store and no second reservation lifecycle exist here:
   seam of the reservation adapter's ``reserve_and_request_dispatch_db``. It locks the
   aquifer (after the adapter's node locks), re-reads the row ``FOR SHARE``, re-verifies the
   planned version, and hands the adapter ``share − proven use``; the adapter adds every
-  outstanding reservation charged to the same aquifer under that lock.
+  outstanding reservation charged to the same aquifer under that lock. **Not wired yet:**
+  no production caller passes it (``irrigation_authoritative_reservation`` calls the adapter
+  without a resolver), and ``settle_aquifer_reservation`` / ``revoke_aquifer_budget`` have no
+  production caller either (IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01).
 * ``settle_aquifer_reservation`` moves one reservation's proven volume into
   ``daily_used_m3`` and the reservation ``active → released`` (v205 transition function) in
   one savepoint, so consumption is never counted as both used and reserved.
@@ -496,7 +499,8 @@ async def remaining_aquifer_allocation(
     no well source, no budget row, a revoked or expired one, or a window that crosses a quota
     period (ask per period). ``conn`` must already be scoped to ``tenant_id``. Volumes are
     m³ as ``Decimal``; unsettled reservations are rounded up to 1e-6 m³. This is a planning
-    read; the reservation path re-verifies it under the aquifer lock.
+    read. A reservation that passes ``aquifer_period_budget_resolver`` re-verifies it under the
+    aquifer lock; no production reservation path does so yet (IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01).
     """
     _require_zoned(start, end)
     await _require_tenant_scope(conn, tenant_id)

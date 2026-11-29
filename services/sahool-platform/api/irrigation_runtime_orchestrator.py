@@ -527,8 +527,9 @@ async def orchestrate_irrigation_recommendation(
         water_allocation=water_allocation,
     ).to_dict()
     if aquifer_budget is not None:
-        # Recommendation only: the share is read and capped here, never reserved. A dispatch
-        # re-verifies each period's budget_digest under the aquifer lock.
+        # Recommendation only: the share is read and capped here, never reserved. No production
+        # reservation path passes aquifer_period_budget_resolver yet, so a dispatch does not
+        # charge or re-verify the share (IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01).
         schedule["aquifer_allocation"] = aquifer_budget.to_dict()
     schedule["hourly_weather_product_digest"] = hourly_product["content_digest"]
     schedule["hourly_weather_quality"] = hourly_product["quality_status"]
