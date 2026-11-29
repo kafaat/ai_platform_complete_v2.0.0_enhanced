@@ -9604,7 +9604,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 
 ## FM-INSPECTION-WORK-ORDER-LINK-01 — التفتيش المعتمَد لا يفتح أمر صيانة
 
-- **الحالة:** fixed في `claude/farmland-remaining-gaps-20261129` (التزامات خطّ inspection المنقولة عن `claude/wf-inspection-20261128` حتّى `38967176`)، بهجرة v294 غير مطبَّقة في أيّ بيئة.
+- **الحالة:** open — منفَّذ ومُختبَر على `claude/wf-inspection-20261128` (حتّى `38967176`) ومحفوظ في `backup/farmland-with-inspection-20261129`، لكنّه **أُخرِج من حامل Farmland**: الجدول الجديد `equipment_maintenance_inspection_links` مملوك لـsahool-platform فيُسقِط `scripts/architecture/platform_shrink_ratchet_guard.py` (NEW platform_domain_table_ownership) ومعه شهادة C13، وتجاوزه يحتاج استثناء هويّة في `docs/architecture/platform_shrink_ratchet.json` (أجل ≤180 يوماً) — قرار المالك، أو نقل الملكيّة والكتابة إلى field-management-service. كان مسجَّلاً fixed قبل قياس الراتشِت.
 - **المصدر:** `services/sahool-platform/api/routers/equipment.py:152` (POST الصيانة) و`:173-194` (الإعادة والحارس)؛ `migrations/v294_inspection_work_order_link.sql` (جدول ربط بنسخة الدليل وبصمته، RLS للمستأجر ونطاق المزرعة كما في `field_tasks`).
 - **العقد:** تفتيش معتمَد بنسخة دليل واحدة يفتح أمر صيانة واحداً؛ الإعادة متساوية القوّة حتّى بعد الإحلال أو السحب؛ غير المعتمَد أو الحقل الأجنبيّ أو معدّة أخرى يُرفض؛ قائمة الصيانة تُرجع الربط.
 - **الشاهد:** `tests_v9/test_inspection_work_order_live_pg.py` بالدور المقيَّد (قبل التغيير 6 فشل/1 نجاح)، وخطوة CI «Inspection opens one maintenance work order (v294, restricted role)» (البند 48 في `scripts/lab/README.md`).
