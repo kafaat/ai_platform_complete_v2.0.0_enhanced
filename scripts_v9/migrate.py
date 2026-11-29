@@ -118,8 +118,32 @@ def cmd_status(url: str) -> None:
     )
 
 
+def _verify_applied_checksums(applied: dict[str, str]) -> list[tuple[str, str, str]]:
+    """Return (migration, recorded_checksum, current_checksum) for any drifted applied migration."""
+    mismatches: list[tuple[str, str, str]] = []
+    for migration in MIGRATION_ORDER:
+        if migration not in applied:
+            continue
+        path = MIGRATIONS_DIR / migration
+        if not path.exists():
+            mismatches.append((migration, applied[migration], "<missing>"))
+            continue
+        current = _checksum(path)
+        if applied[migration] != current:
+            mismatches.append((migration, applied[migration], current))
+    return mismatches
+
+
 def cmd_up(url: str, dry_run: bool = False) -> None:
     applied = _applied(url)
+    mismatches = _verify_applied_checksums(applied)
+    if mismatches:
+        for migration, recorded, current in mismatches:
+            print(
+                f"✗ انجراف checksum لترحيل مُطبَّق مسبقاً: {migration} "
+                f"(المسجّل={recorded} · الحاليّ={current}) — توقّف (fail-closed)."
+            )
+        sys.exit(1)
     pending = [m for m in MIGRATION_ORDER if m not in applied]
     if not pending:
         print("✓ لا ترحيلات معلّقة — المخطّط مُحدَّث.")
