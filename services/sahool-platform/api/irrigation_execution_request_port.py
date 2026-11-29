@@ -9,7 +9,9 @@ and creates the existing ``execution_request`` (that live delivery + decision-se
 handoff is the remaining Gate-B integration step). Compensation emits
 ``irrigation.reservation.dispatch_failed``. Recovery of a partly terminal group records one
 ``irrigation.reservation.partially_terminal_recovered`` event per evaluation group; that record
-is also the explicit reconciliation flag for the members it keeps held.
+is also the explicit reconciliation flag for the members it keeps held. No consumer reads that
+flag yet (IRR-DISPATCH-HELD-RECONCILIATION-CONSUMER-01, open): held members are resolved by an
+operator through ``transition_irrigation_reservation``.
 
 The event type strings are registered EventType members
 (``IRRIGATION_RESERVATION_DISPATCH_REQUESTED`` / ``_FAILED``) so downstream catalog and

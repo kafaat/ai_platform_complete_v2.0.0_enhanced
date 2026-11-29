@@ -503,11 +503,19 @@ async def compensate_dispatch_failure(
     and held members (``reconciliation_required`` when any member is held). The request
     is declared ``dispatch_failed`` exactly when members are released, i.e. when no member
     of the group carries execution evidence; otherwise that claim would contradict a
-    member that ran. An exact replay
-    returns the recorded outcome without writing; a different operation on a recovered
-    group is ``COMPENSATION_CONFLICT``. A group that is entirely terminal and was never
-    recovered stays a conflict, and a port that cannot record the outcome refuses the
-    partial path before any write.
+    member that ran. An exact replay returns the recorded outcome without writing; a
+    different operation on a recovered group is ``COMPENSATION_CONFLICT``. A group that is
+    entirely terminal and was never recovered stays a conflict, and a port that cannot
+    record the outcome refuses the partial path before any write.
+
+    Known open gaps (not closed here): IRR-DISPATCH-ALL-LIVE-ACTIVE-CANCEL-01 — the
+    whole-group-live path still cancels ``'active'`` members outright (pre-existing
+    behaviour; holding them instead is a contract change awaiting a decision), so the
+    evidence rule above applies only once a member is terminal.
+    IRR-DISPATCH-HELD-RECONCILIATION-CONSUMER-01 — nothing consumes the reconciliation
+    record yet (the dispatch relay and the decision-service inbox accept only
+    ``dispatch_requested``/``dispatch_failed``), so held members stay held until an
+    operator resolves them through ``transition_irrigation_reservation``.
     """
 
     if not conn.is_in_transaction():
@@ -590,7 +598,8 @@ async def compensate_dispatch_failure(
             raise ValueError("COMPENSATION_CONFLICT")
 
         if states <= LIVE_STATES:
-            # Whole group live: the original full compensation, unchanged.
+            # Whole group live: the original full compensation, unchanged. It cancels an
+            # 'active' member too (IRR-DISPATCH-ALL-LIVE-ACTIVE-CANCEL-01, open).
             mark_failed, kwargs = _bind_mark_failed(
                 execution_port,
                 conn,
