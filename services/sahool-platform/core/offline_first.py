@@ -395,7 +395,7 @@ def record_operation_offline(
     )
     if not queue.enqueue(op):
         op.status = SyncStatus.FAILED
-        op.error = "offline_queue_full"
+        op.last_error = "offline_queue_full"
     return op
 
 

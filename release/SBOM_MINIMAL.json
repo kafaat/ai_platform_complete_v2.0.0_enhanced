@@ -32955,7 +32955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1c7d2a88f9ca8ca1fd70adcf310267727ef78c093bfef97eb9fe4ebd4dcf669f"
+          "content": "a4cb74b79e1426a8ec2c12e32f1ea7da510dc2eba1ca7640fc77b8cac90e2c70"
         }
       ],
       "name": "services/sahool-platform/core/offline_first.py",

@@ -246,7 +246,7 @@ def test_record_operation_offline_marks_failed_when_queue_is_full():
     )
     assert op1.status == SyncStatus.QUEUED
     assert op2.status == SyncStatus.FAILED
-    assert op2.error == "offline_queue_full"
+    assert op2.last_error == "offline_queue_full"
 
 
 def test_recommendation_to_dict_emits_stable_rec_id():
@@ -414,6 +414,54 @@ def test_hourly_mpc_does_not_defer_when_seasonal_balance_and_min_runtime_cause_s
         target_depletion_fraction_of_raw=0.5,
     )
     assert res.actions[0]["hour"] == "2026-11-29T08:00:00Z"
+    assert res.objectives["j1_critical_stress_hours"] == 0
+
+
+def test_hourly_mpc_seasonal_48h_counterexample_matches_13mm_zero_stress():
+    """Exact 48h F5 counterexample: 130 m3 (13 mm) seasonal balance, 9 mm daily, 5 mm event."""
+    from datetime import datetime, timedelta, timezone
+
+    from api.hourly_energy_aware_irrigation_mpc import solve_hourly_energy_aware_mpc
+
+    ws, cap, gate, _ = _base_hourly_mpc_inputs(quality_status="verified")
+    ws["taw_mm"] = 76.0
+    ws["raw_mm"] = 38.0
+    ws["depletion_mm"] = 33.0
+    cap["maximum_flow_lps"] = 20.0
+    cap["maximum_daily_depth_mm"] = 9.0
+    cap["maximum_safe_depth_mm_event"] = 5.0
+    cap["remaining_seasonal_volume_m3"] = 130.0
+    start = datetime(2026, 11, 29, 0, 0, tzinfo=UTC)
+    forecast = []
+    for i in range(48):
+        dt = start + timedelta(hours=i)
+        cost = 0.1 if i == 0 else (5.0 if i < 24 else 1.0)
+        etc = 0.5 if 6 <= dt.hour <= 21 else 0.0
+        forecast.append(
+            {
+                "hour": dt.isoformat().replace("+00:00", "Z"),
+                "etc_mm": etc,
+                "effective_rain_mm": 0.0,
+                "maximum_available_power_kw": 100.0,
+                "maximum_starting_kva": 100.0,
+                "permitted_load_ids": ["pump-1"],
+                "energy_window_digest": _digest(f"f5-{i}"),
+                "energy_cost_per_kwh": cost,
+                "renewable_fraction": 0.0,
+            }
+        )
+    res = solve_hourly_energy_aware_mpc(
+        tenant_id="t1",
+        field_id="f1",
+        season_id="s1",
+        area_ha=1.0,
+        canonical_water_state=ws,
+        irrigation_capability=cap,
+        commissioning_gate=gate,
+        hourly_forecast=forecast,
+        target_depletion_fraction_of_raw=0.5,
+    )
+    assert res.scheduled_irrigation_mm == 13.0
     assert res.objectives["j1_critical_stress_hours"] == 0
 
 

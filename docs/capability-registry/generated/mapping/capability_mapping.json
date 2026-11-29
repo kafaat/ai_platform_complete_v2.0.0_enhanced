@@ -32,7 +32,7 @@
       "raw": 3566
     },
     "test_dependency_files": 2095,
-    "test_dependency_edges": 5718,
+    "test_dependency_edges": 5719,
     "test_dependency_bounded_files": 1204,
     "test_dependency_unresolved_relations": 556
   },
@@ -102151,6 +102151,11 @@
           "source": "services/sahool-platform/api/recommendations_hub.py",
           "kind": "import",
           "line": 253
+        },
+        {
+          "source": "services/sahool-platform/api/routers/irrigation_mpc.py",
+          "kind": "source_read",
+          "line": 469
         },
         {
           "source": "services/sahool-platform/core/agronomic_state_engine.py",
