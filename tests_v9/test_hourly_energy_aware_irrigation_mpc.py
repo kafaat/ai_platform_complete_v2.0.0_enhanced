@@ -275,4 +275,71 @@ def test_fractional_published_actions_stay_inside_both_budgets():
     assert Decimal("2.99999") <= total_volume <= Decimal("3.000003")
 
 
+# IRRIGATION-AQUIFER-ALLOCATION-UNVERIFIED-01: the approved shared-aquifer share is one more
+# hard ceiling on the schedule's running volume balance, next to the seasonal balance.
+AQUIFER_DIGEST = "9" * 64
+
+
+def solve_with_aquifer(remaining, *, seasonal=None, digest=AQUIFER_DIGEST):
+    cap = capability()
+    if seasonal is not None:
+        cap["remaining_seasonal_volume_m3"] = seasonal
+    return solve(
+        irrigation_capability=cap,
+        area_ha=5.0,
+        minimum_runtime_minutes=1,
+        water_allocation={"remaining_m3": remaining, "digest": digest},
+    )
+
+
+@pytest.mark.parametrize(
+    ("remaining", "digest"),
+    [
+        (-1, AQUIFER_DIGEST),
+        ("nan", AQUIFER_DIGEST),
+        (float("inf"), AQUIFER_DIGEST),
+        (True, AQUIFER_DIGEST),
+        ("missing", AQUIFER_DIGEST),
+        (None, AQUIFER_DIGEST),
+        (200, AQUIFER_DIGEST[:63]),
+        (200, ""),
+    ],
+)
+def test_malformed_aquifer_allocation_blocks(remaining, digest):
+    result = solve_with_aquifer(remaining, digest=digest)
+    assert result.status == "blocked"
+    assert result.actions == []
+    assert "INVALID_AQUIFER_ALLOCATION" in result.blocking_reasons
+
+
+@pytest.mark.parametrize(
+    ("seasonal", "aquifer", "ceiling"),
+    [(None, 200, 200), (500, 200, 200), (100, 200, 100), (500, "200.0000009", 200)],
+)
+def test_the_smaller_of_seasonal_and_aquifer_balance_caps_the_schedule(seasonal, aquifer, ceiling):
+    unlimited = solve(irrigation_capability=capability(), area_ha=5.0, minimum_runtime_minutes=1)
+    assert unlimited.scheduled_volume_m3 > 500  # both ceilings below bind
+    result = solve_with_aquifer(aquifer, seasonal=seasonal)
+    assert result.decision == "irrigate"
+    assert result.scheduled_volume_m3 == ceiling
+    published = sum(Decimal(str(action["irrigation_volume_m3"])) for action in result.actions)
+    assert published <= Decimal(ceiling)
+    assert result.source_digests["aquifer_allocation_digest"] == AQUIFER_DIGEST
+
+
+def test_zero_aquifer_allocation_blocks_irrigation():
+    result = solve_with_aquifer(0, seasonal=500)
+    assert result.status == "blocked"
+    assert result.actions == []
+    assert result.scheduled_volume_m3 == 0
+    assert "AQUIFER_ALLOCATION_EXHAUSTED" in result.blocking_reasons
+
+
+def test_the_aquifer_digest_changes_the_schedule_digest():
+    first = solve_with_aquifer(200)
+    second = solve_with_aquifer(200, digest="8" * 64)
+    assert first.actions == second.actions
+    assert first.schedule_digest != second.schedule_digest
+
+
 pytestmark = pytest.mark.unit
