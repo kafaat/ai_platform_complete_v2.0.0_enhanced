@@ -36,6 +36,26 @@ describe('reference-only P3 clause evidence', () => {
     expect(scopedReferenceProfile(withProfile(profile), 'b', 'f')).toBeNull();
     expect(scopedReferenceProfile(withProfile(profile), 'a', 'g')).toBeNull();
   });
+  it('requires the aggregate verdict to agree with clause evidence', () => {
+    const cases: [string[], string, boolean][] = [
+      [['fail'], 'compliant', false],
+      [['pass', 'not_evaluated'], 'compliant', false],
+      [['not_applicable'], 'compliant', false],
+      [['pass'], 'non_compliant', false],
+      [['fail', 'not_evaluated'], 'non_compliant', true],
+      [['pass', 'not_evaluated'], 'incomplete', true],
+      [['not_applicable'], 'incomplete', true],
+      [['pass', 'not_applicable'], 'compliant', true],
+    ];
+    for (const [statuses, verdict, accepted] of cases) {
+      const candidate = { ...profile, report: { ...report, verdict,
+        results: statuses.map((status, index) => ({
+          ...report.results[0], clause: 'synthetic.' + index, status,
+        })),
+      } };
+      expect(Boolean(scopedReferenceProfile(withProfile(candidate), 'a', 'f'))).toBe(accepted);
+    }
+  });
   it('withholds legacy, unverified shape, and contradictory authorization claims', () => {
     expect(scopedReferenceProfile(assessment, 'a', 'f')).toBeNull();
     for (const candidate of [
