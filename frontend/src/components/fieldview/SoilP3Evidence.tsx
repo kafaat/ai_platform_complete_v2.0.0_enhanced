@@ -34,7 +34,7 @@ export function scopedReferenceProfile(value: unknown, tenant: string, field: st
       Object.values(standards).some(value => record(value).adoption !== 'reference_only')) return null;
   const clauses = report.results.map(record);
   if (!clauses.length || clauses.some(row =>
-    typeof row.standard !== 'string' || !Object.hasOwn(standards, row.standard) ||
+    typeof row.standard !== 'string' || !Object.prototype.hasOwnProperty.call(standards, row.standard) ||
     typeof row.clause !== 'string' ||
     !['pass', 'fail', 'not_evaluated', 'not_applicable'].includes(String(row.status)))) return null;
   return { report, clauses };
