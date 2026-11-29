@@ -8,10 +8,8 @@ import email.message
 import json
 import logging
 import os
-import re
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import urlparse
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -24,6 +22,7 @@ from shared.oauth_middleware import (
 )
 from shared.streamable_http import StreamableHTTPTransport
 
+from shared import open_meteo_policy
 from shared.helpers import retry_request
 
 app = FastAPI(title="SAHOOL Weather MCP Server", version="2026.1")
@@ -45,71 +44,25 @@ def _open_meteo_forecast_url() -> str:
     return os.getenv("OPEN_METEO_FORECAST_URL", _DEFAULT_OPEN_METEO_FORECAST_URL).rstrip("/")
 
 
-_FREE_OPEN_METEO_HOSTS = frozenset(
-    {"api.open-meteo.com", "archive-api.open-meteo.com", "geocoding-api.open-meteo.com"}
-)
-_API_KEY_RE = re.compile(r"(apikey=)([^&\s'\"]+)", re.IGNORECASE)
+# One policy for every Open-Meteo caller (key scope, commercial refusal, log redaction):
+# shared/open_meteo_policy.py. This server reads the environment.
+open_meteo_policy.install_log_redaction()
 
 
-class _HttpxApiKeyRedactionFilter(logging.Filter):
-    def filter(self, record: logging.LogRecord) -> bool:
-        if isinstance(record.msg, str) and "apikey=" in record.msg.lower():
-            record.msg = _API_KEY_RE.sub(r"\1REDACTED", record.msg)
-        if record.args:
-            if isinstance(record.args, dict):
-                record.args = {
-                    k: _API_KEY_RE.sub(r"\1REDACTED", v) if isinstance(v, str) else v
-                    for k, v in record.args.items()
-                }
-            elif isinstance(record.args, tuple):
-                record.args = tuple(
-                    _API_KEY_RE.sub(r"\1REDACTED", str(a)) if "apikey=" in str(a).lower() else a
-                    for a in record.args
-                )
-        return True
+def _with_open_meteo_api_key(params: dict[str, Any], url: str) -> dict[str, Any]:
+    """Apply the commercial policy to ``url``; attach the key only to a commercial host.
 
-
-for _lg_name in ("httpx", "httpcore"):
-    _lg = logging.getLogger(_lg_name)
-    if not any(isinstance(f, _HttpxApiKeyRedactionFilter) for f in _lg.filters):
-        _lg.addFilter(_HttpxApiKeyRedactionFilter())
-
-
-def _sanitize_httpx_error(exc: Exception) -> None:
-    if exc.args:
-        exc.args = tuple(
-            _API_KEY_RE.sub(r"\1REDACTED", a) if isinstance(a, str) else a for a in exc.args
-        )
-    req = getattr(exc, "request", None)
-    if req is not None and getattr(req, "url", None) is not None:
-        try:
-            if "apikey" in req.url.params:
-                req.url = req.url.copy_set_param("apikey", "REDACTED")
-        except Exception:  # noqa: BLE001
-            pass
-
-
-def _with_open_meteo_api_key(params: dict[str, Any], url: str | None = None) -> dict[str, Any]:
-    req_params = dict(params)
-    api_key = os.getenv("OPEN_METEO_API_KEY", "").strip()
-    if url is not None and os.getenv("OPEN_METEO_COMMERCIAL_MODE", "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }:
-        host = (urlparse(url).hostname or "").lower()
-        if host in _FREE_OPEN_METEO_HOSTS:
-            raise RuntimeError(
-                f"OPEN_METEO_COMMERCIAL_MODE is enabled; free Open-Meteo host '{host}' is prohibited."
-            )
-        if (host == "open-meteo.com" or host.endswith(".open-meteo.com")) and not api_key:
-            raise RuntimeError(
-                f"OPEN_METEO_COMMERCIAL_MODE requires OPEN_METEO_API_KEY for host '{host}'."
-            )
-    if api_key and "apikey" not in req_params:
-        req_params["apikey"] = api_key
-    return req_params
+    ``url`` is required: the key's destination decides whether it may be sent, so there
+    is no call that could skip the policy by omitting it.
+    """
+    return open_meteo_policy.prepare_params(
+        url,
+        params,
+        api_key=os.getenv("OPEN_METEO_API_KEY", "").strip(),
+        commercial_mode=open_meteo_policy.commercial_mode_enabled(
+            os.getenv("OPEN_METEO_COMMERCIAL_MODE")
+        ),
+    )
 
 
 # التاريخ (ERA5) على مضيفٍ مستقلّ: خادم Open-Meteo يقصر /v1/archive على مضيف
@@ -308,7 +261,7 @@ async def _execute(name: str, args: dict) -> dict:
                 resp.raise_for_status()
                 data = resp.json()
         except httpx.HTTPError as exc:
-            _sanitize_httpx_error(exc)
+            open_meteo_policy.sanitize_httpx_error(exc)
             raise
 
         return {
@@ -434,7 +387,7 @@ async def _execute(name: str, args: dict) -> dict:
                 resp.raise_for_status()
                 data = resp.json()
         except httpx.HTTPError as exc:
-            _sanitize_httpx_error(exc)
+            open_meteo_policy.sanitize_httpx_error(exc)
             raise
 
         return {

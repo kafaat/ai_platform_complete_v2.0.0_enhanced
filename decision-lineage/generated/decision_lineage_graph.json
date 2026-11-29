@@ -1777,7 +1777,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 428,
+      "evidence_count": 429,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2221,6 +2221,7 @@
         "shared/marketplace_ecosystem_phase12.py",
         "shared/marketplace_plugin_runtime.py",
         "shared/mlops/agronomic_candidate.py",
+        "shared/open_meteo_policy.py",
         "shared/precision_agriculture/earthworks.py",
         "shared/precision_agriculture/nutrient_units.py",
         "shared/precision_agriculture/phase6_intelligence.py",
@@ -3575,7 +3576,7 @@
         "shared/federated_agent_runtime.py"
       ],
       "source_evidence_count": 216,
-      "target_evidence_count": 428,
+      "target_evidence_count": 429,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3622,7 +3623,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 428,
+      "source_evidence_count": 429,
       "target_evidence_count": 52,
       "static_supported": true,
       "runtime_verified": false
@@ -3833,5 +3834,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "ac0db175cd9c3d6063bbbe2c8a4e9ffb4cb6103cfdac97318773df57b5b516f4"
+  "content_sha256": "493c9ae3559a38af7f65ee8eacf0959665987595ef572b11333b73b5a3ca1455"
 }
