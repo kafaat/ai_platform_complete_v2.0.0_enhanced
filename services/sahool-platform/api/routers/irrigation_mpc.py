@@ -99,7 +99,8 @@ async def _latest_ledger_depletion(user: UserSchema, field_id: str) -> float | N
         async with tenant_connection(user) as conn:
             row = await conn.fetchrow(
                 "SELECT wl.depletion_mm FROM water_ledger wl INNER JOIN fields f "
-                "ON f.field_id = wl.field_id WHERE wl.field_id=$1 ORDER BY wl.ledger_date DESC LIMIT 1",
+                "ON f.field_id = wl.field_id AND f.tenant_id = wl.tenant_id "
+                "WHERE wl.field_id=$1 ORDER BY wl.ledger_date DESC LIMIT 1",
                 field_id,
             )
         return None if row is None or row["depletion_mm"] is None else float(row["depletion_mm"])
