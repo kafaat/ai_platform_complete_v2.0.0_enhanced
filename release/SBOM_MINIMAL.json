@@ -105,7 +105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "417d7c2017d092544103c4e4a202fd9c04ef2f35f476776584c4382b46ebcf20"
+          "content": "abc0ca238dd83b543871a683d0792a229ef185869213e7640405274b3001b0e7"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -625,7 +625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7daeb4fc421dc9f798a12f48a7e5962388cf88a7b4e8ccf84318c627232e71ac"
+          "content": "dea36a9dc3cbc9b454cedb03b8d140b60e1eaf0362b2687ef8afb775e3ee35cf"
         }
       ],
       "name": "frontend/src/App.tsx",
@@ -3165,7 +3165,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d303c221b4676ff1b0c092359507dfaab1fb8cfa4f9a52bd0ca35c6c92b4bb16"
+          "content": "a06c43f27412c53d76edb5265419c66aa496925936bc53da9b6bb8ad9b6ad1ae"
+        }
+      ],
+      "name": "frontend/src/components/shell/NavRail.progressive.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8e6056200a819a944ad01757e1936973be291daa294b1dd02ce51e806a86c5fc"
         }
       ],
       "name": "frontend/src/components/shell/NavRail.tsx",
@@ -3415,7 +3425,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "13cd2604662be06dbbf9a0deffeb91099066672e6654f4a2db3f7e63088eb510"
+          "content": "dba4abb6135784f0c5b55de7509efdbf8692ade878feae9d4b5a35c160c5a55f"
         }
       ],
       "name": "frontend/src/hooks/useFeatureRegistry.ts",
@@ -8185,6 +8195,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "210e8047db385d104709f4c7505909879cf290cdd7064642ea79a1f70e857763"
+        }
+      ],
+      "name": "frontend/src/services/api/domainFacadeParity.test.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "ac1263a74ac9bc62894b711a0dc686559f22ef84db04f0b1be26b724e7a916b1"
         }
       ],
@@ -8265,6 +8285,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "331733431c8a8ddd64205ea6400a9a8d060a3bbb9a998ce309ecfe9df822531d"
+        }
+      ],
+      "name": "frontend/src/services/api/gisCloudNative.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "68e00a0fc7249e3e8c2a4a4b741d8cdce9514414f45caa0988edd193d4052a4e"
         }
       ],
@@ -8329,6 +8359,16 @@
         }
       ],
       "name": "frontend/src/services/api/irrigationScenarioComparison.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "00aeebb0fce5385287f8f56b621a629f28f4fef1c31ecdb45cde1097255f8eea"
+        }
+      ],
+      "name": "frontend/src/services/api/productivityZones.ts",
       "type": "file"
     },
     {
@@ -8425,7 +8465,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "07f43fc6d2f98268b31a23969bf7b4fef787275d0f24f2bf405d1ccce33e9e21"
+          "content": "51a7a0dba2e14492e937c964c696b5b33f38200edf416eec5d8efb0d0117b70d"
         }
       ],
       "name": "frontend/src/services/api.ts",
@@ -12105,7 +12145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "123bedefe591c05727973683a5f2d301cb3710fdcfca8c5914529dd47329beac"
+          "content": "649cf89328c84fda4f0cedc76dd2c6ca82c17761b7d0e0a4e8cae4ae00657a9c"
         }
       ],
       "name": "mobile/sahool_app/ios/Flutter/AppFrameworkInfo.plist",
@@ -12135,7 +12175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b77b49ba0096ed4a15c1aa9b1928c02f05515d564e33b1f3750e42a46f7bdb48"
+          "content": "5c2681fa8a86d6628769d20ca6f53d2281fcfc02efe0dc1bf8c317ee4a1978f0"
         }
       ],
       "name": "mobile/sahool_app/ios/Podfile",
@@ -12415,7 +12455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "deaf1c5172676abc9dfbd613c5b697451edb0b1a7e12a2876455bab2263ff4bf"
+          "content": "47d6da7ac069610feed0f5a695814b5023ba7875d61d0dc2a78b666179ac64b1"
         }
       ],
       "name": "mobile/sahool_app/ios/Runner.xcodeproj/project.pbxproj",
@@ -22445,7 +22485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "25387eaecfa41e6f9d338623deb4f6357bc83dcfbafa926e6bf53350915c210d"
+          "content": "5843b025e347a6db36331cfe6d37e75603e7887a1f18598bfaf6e8feec280d81"
         }
       ],
       "name": "services/mcp_servers/weather_server.py",
@@ -26405,7 +26445,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "579873701122cd3b2b46e57f1975d69494f4148beed4501b6e635632c98e0c58"
+          "content": "6d33e1a32744352a6bf5deaa145615a5efc6a526031833a9277eacdac3f9cccc"
         }
       ],
       "name": "services/sahool-platform/api/connectors/openmeteo.py",
@@ -41965,7 +42005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c4c56afb971cc8dacca7c05ff587efdd49ddfcf75bcaf5d5c1f6ca4cdd3efd9b"
+          "content": "1c759722a18838740ba2cebd5777b1c68ee618af0c742362ef5c161fe10b086a"
         }
       ],
       "name": "services/weather-service/open_meteo.py",
@@ -44455,7 +44495,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3c9989da7aacb2911c1ab68e72a4e6ab55451fd101d2a715dff66c6e1c01e60f"
+          "content": "30ca5dfa24dfca27098271ea522bba61daa7f40db39ea5f83b1efb1b0e7eaf5f"
         }
       ],
       "name": "shared/wofost/engine.py",

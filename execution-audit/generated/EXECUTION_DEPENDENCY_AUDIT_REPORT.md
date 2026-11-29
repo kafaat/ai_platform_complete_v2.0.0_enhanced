@@ -6,9 +6,9 @@
 
 - Python files parsed: **2302**
 - FastAPI-style route handlers: **1100**
-- Static function-call edges: **128285**
-- Dead-code candidates: **711**
-- Duplicate function groups: **66**
+- Static function-call edges: **128312**
+- Dead-code candidates: **712**
+- Duplicate function groups: **68**
 - Automatic deletions: **0**
 
 ## Highest-confidence dead-code candidates
@@ -71,6 +71,7 @@
 | Fingerprint | Occurrences |
 |---|---:|
 | `01e55555d0073910` | 2 |
+| `03f07e649b3d78eb` | 3 |
 | `0791c0d18167f804` | 5 |
 | `0960e2f931c62dae` | 2 |
 | `0978d02a074fea20` | 2 |
@@ -119,7 +120,6 @@
 | `9e9d6bb7f5f44b29` | 2 |
 | `9fcb13bf88a96d6a` | 2 |
 | `aa517cd1f9c74cf4` | 3 |
-| `abea79905276671b` | 2 |
 
 ## Interpretation
 

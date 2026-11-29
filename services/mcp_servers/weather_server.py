@@ -8,8 +8,10 @@ import email.message
 import json
 import logging
 import os
+import re
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -35,7 +37,80 @@ except ImportError:
 IDEMPOTENCY_CACHE: dict[str, Any] = {}
 CACHE_TTL = 300
 
-OPEN_METEO_URL = "https://api.open-meteo.com/v1"
+OPEN_METEO_URL = os.getenv("OPEN_METEO_BASE_URL", "https://api.open-meteo.com/v1").rstrip("/")
+_DEFAULT_OPEN_METEO_FORECAST_URL = f"{OPEN_METEO_URL}/forecast"
+
+
+def _open_meteo_forecast_url() -> str:
+    return os.getenv("OPEN_METEO_FORECAST_URL", _DEFAULT_OPEN_METEO_FORECAST_URL).rstrip("/")
+
+
+_FREE_OPEN_METEO_HOSTS = frozenset(
+    {"api.open-meteo.com", "archive-api.open-meteo.com", "geocoding-api.open-meteo.com"}
+)
+_API_KEY_RE = re.compile(r"(apikey=)([^&\s'\"]+)", re.IGNORECASE)
+
+
+class _HttpxApiKeyRedactionFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str) and "apikey=" in record.msg.lower():
+            record.msg = _API_KEY_RE.sub(r"\1REDACTED", record.msg)
+        if record.args:
+            if isinstance(record.args, dict):
+                record.args = {
+                    k: _API_KEY_RE.sub(r"\1REDACTED", v) if isinstance(v, str) else v
+                    for k, v in record.args.items()
+                }
+            elif isinstance(record.args, tuple):
+                record.args = tuple(
+                    _API_KEY_RE.sub(r"\1REDACTED", str(a)) if "apikey=" in str(a).lower() else a
+                    for a in record.args
+                )
+        return True
+
+
+for _lg_name in ("httpx", "httpcore"):
+    _lg = logging.getLogger(_lg_name)
+    if not any(isinstance(f, _HttpxApiKeyRedactionFilter) for f in _lg.filters):
+        _lg.addFilter(_HttpxApiKeyRedactionFilter())
+
+
+def _sanitize_httpx_error(exc: Exception) -> None:
+    if exc.args:
+        exc.args = tuple(
+            _API_KEY_RE.sub(r"\1REDACTED", a) if isinstance(a, str) else a for a in exc.args
+        )
+    req = getattr(exc, "request", None)
+    if req is not None and getattr(req, "url", None) is not None:
+        try:
+            if "apikey" in req.url.params:
+                req.url = req.url.copy_set_param("apikey", "REDACTED")
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _with_open_meteo_api_key(params: dict[str, Any], url: str | None = None) -> dict[str, Any]:
+    req_params = dict(params)
+    api_key = os.getenv("OPEN_METEO_API_KEY", "").strip()
+    if url is not None and os.getenv("OPEN_METEO_COMMERCIAL_MODE", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }:
+        host = (urlparse(url).hostname or "").lower()
+        if host in _FREE_OPEN_METEO_HOSTS:
+            raise RuntimeError(
+                f"OPEN_METEO_COMMERCIAL_MODE is enabled; free Open-Meteo host '{host}' is prohibited."
+            )
+        if (host == "open-meteo.com" or host.endswith(".open-meteo.com")) and not api_key:
+            raise RuntimeError(
+                f"OPEN_METEO_COMMERCIAL_MODE requires OPEN_METEO_API_KEY for host '{host}'."
+            )
+    if api_key and "apikey" not in req_params:
+        req_params["apikey"] = api_key
+    return req_params
+
 
 # التاريخ (ERA5) على مضيفٍ مستقلّ: خادم Open-Meteo يقصر /v1/archive على مضيف
 # archive-api، فالنداء نفسه على api.open-meteo.com يعود 404. المتغيّر والافتراضيّ
@@ -220,12 +295,21 @@ async def _execute(name: str, args: dict) -> dict:
             "forecast_days": req.days,
             "timezone": "auto",
         }
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await retry_request(
-                client.get, f"{OPEN_METEO_URL}/forecast", params=params, timeout=30.0
-            )
-            resp.raise_for_status()
-            data = resp.json()
+        forecast_url = _open_meteo_forecast_url()
+        req_params = _with_open_meteo_api_key(params, url=forecast_url)
+        try:
+            async with httpx.AsyncClient(timeout=20.0) as client:
+                resp = await retry_request(
+                    client.get,
+                    forecast_url,
+                    params=req_params,
+                    timeout=30.0,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+        except httpx.HTTPError as exc:
+            _sanitize_httpx_error(exc)
+            raise
 
         return {
             "content": [
@@ -342,12 +426,16 @@ async def _execute(name: str, args: dict) -> dict:
             "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum",
             "timezone": "auto",
         }
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await retry_request(
-                client.get, _open_meteo_archive_url(), params=params, timeout=30.0
-            )
-            resp.raise_for_status()
-            data = resp.json()
+        archive_url = _open_meteo_archive_url()
+        req_params = _with_open_meteo_api_key(params, url=archive_url)
+        try:
+            async with httpx.AsyncClient(timeout=20.0) as client:
+                resp = await retry_request(client.get, archive_url, params=req_params, timeout=30.0)
+                resp.raise_for_status()
+                data = resp.json()
+        except httpx.HTTPError as exc:
+            _sanitize_httpx_error(exc)
+            raise
 
         return {
             "content": [
