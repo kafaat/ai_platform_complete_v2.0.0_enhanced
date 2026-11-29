@@ -785,3 +785,11 @@ def test_the_stored_schedule_reader_has_no_tenant_only_mode():
     assert "_VISIBLE_MPC_SCHEDULES_SQL" in body and "_STORED_MPC_SCHEDULES_SQL" not in body
     visible = economics._VISIBLE_MPC_SCHEDULES_SQL
     assert visible.startswith(economics._STORED_MPC_SCHEDULES_SQL) and "FROM fields f" in visible
+    # One scope per request (the review's N+1): the route opens exactly one tenant connection
+    # and no longer asks irrigation_mpc's per-field helper, which opened one scope per field.
+    # Pinned statically so the live certification needs no patched tenant_connection.
+    attach = inspect.getsource(economics._attach_stored_schedules)
+    assert attach.count("tenant_connection(") == 1
+    module = inspect.getsource(economics)
+    assert "_field_belongs_to_tenant" not in module
+    assert "routers.irrigation_mpc import" not in module

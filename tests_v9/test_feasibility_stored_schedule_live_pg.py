@@ -435,43 +435,6 @@ async def test_negative_control_without_the_field_check_the_hidden_schedule_leak
         assert (await _farm_scoped_lookups(live))["hid:manager"] == 200
 
 
-@_needs_owner
-async def test_route_resolves_schedule_and_visible_field_in_one_scope(farm_scope_on):
-    from contextlib import asynccontextmanager
-
-    from api import main
-    from api.routers import irrigation_mpc
-
-    async with _Platform() as live:
-        visible, hidden = await live.seed_farm_scope()
-        digests = [await live.store(live.tenant, field) for field in (visible, hidden)]
-        original = main.tenant_connection
-        calls = 0
-
-        @asynccontextmanager
-        async def counted(user, *args, **kwargs):
-            nonlocal calls
-            calls += 1
-            async with original(user, *args, **kwargs) as conn:
-                yield conn
-
-        farm_scope_on.setattr(main, "tenant_connection", counted)
-        # Not a no-op: irrigation_mpc imported tenant_connection by name, so reintroducing its
-        # _field_belongs_to_tenant helper here would open a second scope this counter could
-        # not see without patching that captured reference too.
-        farm_scope_on.setattr(irrigation_mpc, "tenant_connection", counted)
-        for digest, status in zip(digests, (200, 422), strict=True):
-            calls = 0
-            response = await live.feasibility(
-                live.tenant,
-                _scenario_referencing(digest),
-                role="manager",
-                user_id=_SCOPED_READER,
-            )
-            assert response.status_code == status, response.text
-            assert calls == 1
-
-
 def _manual_scenario() -> dict:
     scenario = _scenario_referencing("0" * 64)
     grid = scenario["options"][0]
