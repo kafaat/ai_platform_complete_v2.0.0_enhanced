@@ -1,4 +1,4 @@
-name: Prepare Farmland 1684 exact-head formatting and generated evidence
+name: Prepare Farmland 1690 exact-head generated evidence
 on:
   push:
     branches: [ci/prepare-farmland-1677-1678-20261129]
@@ -14,12 +14,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - pr: 1684
-            seed: 58181a93d702060fdae9e3beaeff2db13b91ce1f
-            files: services/sahool-platform/api/routers/economics.py tests_v9/test_feasibility_stored_schedule_live_pg.py
+          - pr: 1690
+            seed: b7917dcdd47a1a90648ee8bdf4b23fd1e702623e
+            files: services/sahool-platform/api/irrigation_authoritative_reservation.py services/sahool-platform/api/irrigation_authoritative_resolver.py tests_v9/test_irr_f01_reservation_live_pg.py
     env:
       SEED: ${{ matrix.seed }}
       SOURCE_FILES: ${{ matrix.files }}
+      BASE: 656bbad5d6346f303057fcf069a6c420cde74cfd
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -45,39 +46,16 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           ruff check $SOURCE_FILES
-          ruff format $SOURCE_FILES
           ruff format --check $SOURCE_FILES
-          # Reconcile only the three reviewed, hand-maintained route source anchors.
-          # No route ownership, method, path, ceiling or generated output is edited here.
-          python - <<'PY'
-          import ast
-          import re
-          from pathlib import Path
-
-          source = Path("services/sahool-platform/api/routers/economics.py")
-          policy = Path("docs/architecture/platform_extraction_map.json")
-          entries = {
-              "economics_categories_endpoint": ("get", "/api/v1/economics/cost-categories", 108),
-              "economics_feasibility_endpoint": ("post", "/api/v1/economics/feasibility", 114),
-              "economics_break_even_endpoint": ("get", "/api/v1/economics/break-even", 139),
-          }
-          text = policy.read_text()
-          parsed = ast.parse(source.read_text())
-          for name, (method, route, old_line) in entries.items():
-              node, = [n for n in parsed.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name]
-              decorator, = [d for d in node.decorator_list if isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and isinstance(d.func.value, ast.Name) and d.func.value.id == "router" and d.func.attr == method and isinstance(d.args[0], ast.Constant) and d.args[0].value == route]
-              pattern = (r'("file": "api/routers/economics\.py",\s*"function": "' + re.escape(name)
-                         + r'",\s*"method": "' + method.upper()
-                         + r'",\s*"path": "' + re.escape(route) + r'",\s*"line": )' + str(old_line) + r'\b')
-              text, count = re.subn(pattern, lambda m: m.group(1) + str(decorator.lineno), text)
-              assert count == 1, (name, count)
-              print(name, old_line, "->", decorator.lineno)
-          policy.write_text(text)
-          PY
-          git add -- $SOURCE_FILES docs/architecture/platform_extraction_map.json
-          if ! git diff --cached --quiet; then
-            git commit -m "style: format measured farmland source"
-          fi
+          # Integrate the pinned current base locally only; never push or merge a PR.
+          git merge --no-ff --no-edit "$BASE"
+          INTEGRATED=$(git rev-parse HEAD)
+          git merge-base --is-ancestor "$SEED" HEAD
+          git merge-base --is-ancestor "$BASE" HEAD
+          git diff --exit-code "$SEED" HEAD -- $SOURCE_FILES scripts/irr_f01/bootstrap.sql
+          git rev-parse HEAD 'HEAD^{tree}'
+          ruff format --check $SOURCE_FILES
+          git diff --exit-code
           FORMATTED=$(git rev-parse HEAD)
           python scripts/ci/guard_mutation_guard.py
           python scripts/ci/capability_traceability_report.py
@@ -96,20 +74,21 @@ jobs:
           # The official catalog compiler owns this one frontend artifact; verify its bytes.
           # All authored frontend files remain forbidden in the generation-only delta.
           python scripts/architecture/build_platform_catalog.py --check
-          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations ':(exclude)frontend/src/lib/platformCatalog.generated.ts'
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations scripts/irr_f01 ':(exclude)frontend/src/lib/platformCatalog.generated.ts'
           git diff --cached --stat
           mkdir "$RUNNER_TEMP/verified"
           if ! git diff --cached --quiet; then
             git commit -m "chore: regenerate farmland artifacts"
-            git diff --exit-code "$FORMATTED" HEAD -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations ':(exclude)frontend/src/lib/platformCatalog.generated.ts'
+            git diff --exit-code "$FORMATTED" HEAD -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations scripts/irr_f01 ':(exclude)frontend/src/lib/platformCatalog.generated.ts'
           fi
           if test "$(git rev-parse HEAD)" != "$SEED"; then
-            git -c pack.window=0 -c pack.depth=0 bundle create "$RUNNER_TEMP/verified/carrier.bundle" refs/heads/measured "^$SEED"
-            git diff --binary --full-index "$SEED" HEAD > "$RUNNER_TEMP/verified/changes.patch"
-            git diff --name-status "$SEED" HEAD > "$RUNNER_TEMP/verified/paths.txt"
-            git diff --name-only -z "$SEED" HEAD | tar --null -T - -czf "$RUNNER_TEMP/verified/changed-files.tar.gz"
+            git -c pack.window=0 -c pack.depth=0 bundle create "$RUNNER_TEMP/verified/carrier.bundle" refs/heads/measured "^$SEED" "^$BASE"
+            git diff --binary --full-index "$BASE" HEAD > "$RUNNER_TEMP/verified/changes.patch"
+            git diff --name-status "$BASE" HEAD > "$RUNNER_TEMP/verified/paths.txt"
+            git diff --name-only -z "$BASE" HEAD | tar --null -T - -czf "$RUNNER_TEMP/verified/changed-files.tar.gz"
           fi
-          git rev-parse HEAD 'HEAD^{tree}' > "$RUNNER_TEMP/verified/identity"
+          printf "seed=%s\nbase=%s\nintegrated=%s\n" "$SEED" "$BASE" "$INTEGRATED" > "$RUNNER_TEMP/verified/identity"
+          git rev-parse HEAD 'HEAD^{tree}' >> "$RUNNER_TEMP/verified/identity"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: verified-farmland-${{ matrix.pr }}
