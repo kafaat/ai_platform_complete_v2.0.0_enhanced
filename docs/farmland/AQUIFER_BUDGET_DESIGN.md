@@ -39,7 +39,7 @@ season, plus proven use); v293 adds the authority to it:
 |---|---|---|
 | Kind | `budget_kind` | `NULL` = a legacy quota with no aquifer authority (unchanged behaviour: the well stays blocked). `approved` = issued by a water authority. `declared_synthetic` = a test budget declared as such. |
 | Authority | `budget_authority_ref`, `budget_approved_by`, `budget_approved_at` | Required and non-blank when `budget_kind` is set. A synthetic row must use `synthetic:` references; an approved row must not. |
-| Shared resource | `shared_resource_ref` | The authority's aquifer identifier. Required when `budget_kind` is set. |
+| Shared resource | `shared_resource_ref` | The authority's aquifer identifier. Required when `budget_kind` is set, and canonical: `^[a-z0-9][a-z0-9:._-]*$` (no upper case, no whitespace), so one aquifer has one spelling for the exclusion constraint and for the aquifer lock (`aquifer_lock_key` refuses any other spelling). |
 | Version | `budget_version` | Required. Any change to the quantity, period, validity, authority, shared resource, source, season or date of a budget row is refused unless the version changes in the same statement (trigger). |
 | Validity period | `budget_valid_from`, `budget_valid_to` | Both required, `to > from`. A window outside them has no budget. |
 | Accounting period | `quota_period` (`tstzrange`) | The explicit instant interval of this row's quota, at most 25 h. `valid_date` is a `DATE` with no time zone (`v170:76`); the explicit range removes that ambiguity and must sit within one day of `valid_date`. |
@@ -78,6 +78,12 @@ on which wells a field draws on. Wells hang off a water source
 so every well of one source resolves the same row; two sources that claim the same aquifer
 cannot both hold a budget for the same period (exclusion constraint in §1). A field bound to
 two well sources is refused as ambiguous rather than summed.
+
+**Scope limit — one water source per aquifer per period.** Because the aquifer exclusion
+covers every budget row, an aquifer can be budgeted through only one water source at a time.
+Wells registered under a second water source on the same aquifer cannot share that budget:
+their fields resolve no budget and stay blocked (fail-closed). The identity answer above
+therefore holds for wells under one source; multi-source aquifers are owner decision O6.
 
 - **Evaluation time (MPC read):** `aquifer_budget.remaining_aquifer_allocation` resolves the
   row and counts reservations bound to `shared_resource_ref` (§3).
@@ -119,6 +125,15 @@ longer `active`. A reservation that expired or was cancelled leaves the third te
 adding to the second. An `active` reservation whose window has passed stays counted until it
 is settled, which errs toward refusing.
 
+"Never counted twice" holds for reservations settled through `settle_aquifer_reservation`.
+It is **not** enforced by the database for other exits: an `active` budgeted reservation can
+still leave the lifecycle without recording use, through the adapter's dispatch-failure
+compensation (`SP/api/irrigation_reservation_adapter.py:117-121`, `state IN ('reserved',
+'active')` → `cancelled`) or a plain v205 transition `active → released|cancelled`
+(`migrations/v205_irrigation_reservation_runtime_hardening.sql:118-119`). Water drawn on
+such a reservation is then **under-counted** (it leaves the third term and never reaches the
+second). Owner decision O8.
+
 The reservation path follows the `PeriodVolumeBudget` contract as written
 (`SP/api/irrigation_capacity_reservation.py:64-70`): the resolver returns
 `share_m3 − used_m3`, and the adapter adds the aquifer-wide outstanding reservations it reads
@@ -139,10 +154,16 @@ owner decision (open issue O3).
 - A window that crosses a `quota_period` boundary returns `None`: no single version covers
   it. A daily plan spanning several periods asks per period. An hourly plan normally sits
   inside one period.
-- At reservation the resolver takes `expected_budget_digest`. If the row was re-versioned,
-  revoked or replaced after the plan, it refuses with `AQUIFER_BUDGET_VERSION_CHANGED`, or
-  with `PERIOD_VOLUME_BUDGET_REQUIRED` when no active budget covers the window. Volume is
-  re-checked under the lock regardless.
+- At reservation the resolver **requires** `expected_budget_digest` (the `budget_digest` of
+  the view the plan used; no default, blank refused with `AQUIFER_BUDGET_DIGEST_REQUIRED`).
+  If the row was re-versioned, revoked or replaced after the plan, it refuses with
+  `AQUIFER_BUDGET_VERSION_CHANGED`, or with `PERIOD_VOLUME_BUDGET_REQUIRED` when no active
+  budget covers the window. Volume is re-checked under the lock regardless.
+- The budgeted resource must be a `source` hydraulic node (`AQUIFER_BUDGET_NODE_NOT_SOURCE`),
+  so a valve, zone or junction never carries the aquifer charge. That the source node is the
+  field's water source is **not** proven: no column links `irrigation_hydraulic_nodes` to
+  `irrigation_water_sources` (`migrations/v171_pump_hydraulic_network_capability.sql`, the
+  node has only a free-text `asset_ref`). Owner decision O7.
 - A `declared_synthetic` budget is visible to the read (with `operational_authority=False`)
   but the reservation resolver refuses it with `AQUIFER_BUDGET_SYNTHETIC_NOT_OPERATIONAL` unless
   the caller passes `allow_synthetic=True`. Only certification tests pass it. Real dispatch
@@ -191,3 +212,22 @@ the database** (open issue O1).
   (`v170:132-134`) and reservations reference nodes of one project
   (`migrations/v205_irrigation_reservation_runtime_hardening.sql:12-25`). A cross-tenant basin
   needs an authority above tenants; this design covers wells within one tenant.
+- **O6 — aquifers drawn by several water sources.** `ex_water_allocation_budget_shared_resource`
+  allows one budget row per aquifer per instant across all sources and seasons, so wells under
+  a second source on the same aquifer cannot be budgeted (their fields stay blocked). Options:
+  an aquifer-level authority row that several source rows reference (option B of §5), or
+  per-source sub-shares of one approved aquifer share with a database-enforced sum. The MPC
+  wiring track must not assume multi-source support.
+- **O7 — which hydraulic node is a water source's node.** The resolver refuses non-`source`
+  nodes, but nothing proves the budgeted `source` node belongs to the field's well source:
+  `irrigation_hydraulic_nodes.asset_ref` is free text with no foreign key (v171). Options: a
+  `water_source_id` column on source nodes with a composite FK, or a declared `asset_ref`
+  format checked by a constraint. Until then the caller (the MPC track, via the authoritative
+  resolver's path) is trusted to budget the path's source node.
+- **O8 — budgeted reservations leaving the lifecycle without settlement.** Options: a trigger
+  on `irrigation_resource_reservations` that refuses `active → released|cancelled` for a
+  reservation whose evaluation recorded a `shared_resource_id`, unless the same transaction
+  settled it; or a required `proven_m3` (possibly zero, with evidence) on those transitions.
+  Either changes the dispatch-failure compensation path, which today cancels `active` rows
+  with no use recorded; whether a failed dispatch may be cancelled as zero use is the policy
+  question.
