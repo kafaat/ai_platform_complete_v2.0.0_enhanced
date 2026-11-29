@@ -3,7 +3,7 @@
 -- Roll back the code first (the platform route then no longer accepts an inspection reference).
 -- Refuses once a link has been recorded: the link is the only durable statement of which
 -- approved evidence version a work order was opened from, and the work orders themselves stay.
--- Idempotent. Run it before v287's down: the link table's farm-scope policy uses sc_field_visible.
+-- Idempotent.
 BEGIN;
 -- Bound the exclusive table lock waits; a busy store must fail without partial DDL.
 SET LOCAL lock_timeout = '15s';

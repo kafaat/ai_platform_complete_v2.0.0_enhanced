@@ -100,7 +100,7 @@ class Live(inspection.Live):
     async def __aexit__(self, *exc):
         try:
             await self.admin.execute("SET session_replication_role = replica")
-            for table in (LINKS, "equipment_maintenance", "equipment", "farm_access_grants"):
+            for table in (LINKS, "equipment_maintenance", "equipment"):
                 await self.admin.execute(
                     f"DELETE FROM {table} WHERE tenant_id = ANY($1::uuid[])",
                     [self.tenant, self.other_tenant],
@@ -384,104 +384,6 @@ def test_foreign_tenant_and_foreign_field_equipment_are_refused():
                 assert _error(res) == "inspection_work_order_reference_mismatch", name
             assert await live.rows() == (0, 0)
             assert await live.rows(live.other_tenant) == (0, 0)
-
-    run(target())
-
-
-def test_farm_scope_hides_the_link_from_a_caller_who_cannot_see_the_field(monkeypatch):
-    """v287's farm scope reaches the link as it reaches field_tasks (RESTRICTIVE policy).
-
-    Under enforcement a manager without a grant for the field's farm cannot replay the work
-    order into existence, nor read its inspection reference from the maintenance list; the
-    work order itself (equipment is tenant-wide) stays listed without it. With a grant the
-    replay returns the same work order.
-    """
-
-    async def target():
-        async with Live() as live:
-            task, evidence = await live.approved()
-            ref = live.ref(task, evidence)
-            first = await live.work_order(live.pump, ref)
-            assert first.status_code == 201, first.text
-            work_order = first.json()["maintenance_id"]
-            monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
-            blind = await live.work_order(live.pump, ref)
-            assert blind.status_code == 409, blind.text
-            assert _error(blind) == "inspection_work_order_reference_mismatch"
-            assert "maintenance_id" not in blind.json()["detail"]
-            listed = await live.platform.get(f"/api/v1/equipment/{live.pump}/maintenance")
-            assert listed.status_code == 200, listed.text
-            assert [row["maintenance_id"] for row in listed.json()] == [work_order]
-            assert "inspection" not in listed.json()[0]
-            assert await live.rows() == (1, 1)
-            await live.admin.execute(
-                "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"
-                " VALUES ($1::uuid, $2, $3, 'iwo-test')",
-                live.tenant,
-                live.users[(live.tenant, "manager")],
-                live.farm,
-            )
-            granted = await live.work_order(live.pump, ref)
-            assert granted.status_code == 201, granted.text
-            assert (granted.json()["maintenance_id"], granted.json()["replayed"]) == (
-                work_order,
-                True,
-            )
-            listed = await live.platform.get(f"/api/v1/equipment/{live.pump}/maintenance")
-            assert listed.json()[0]["inspection"] == ref
-            assert await live.rows() == (1, 1)
-
-    run(target())
-
-
-def test_link_table_carries_the_farm_scope_policy_with_a_negative_control():
-    """The restricted role under enforcement and without a grant sees no link; with the
-    policy dropped (owner transaction, rolled back) the same role sees it."""
-
-    async def target():
-        async with Live() as live:
-            task, evidence = await live.approved()
-            assert (await live.work_order(live.pump, live.ref(task, evidence))).status_code == 201
-            policy = await live.admin.fetchrow(
-                "SELECT permissive, cmd FROM pg_policies"
-                " WHERE tablename = $1 AND policyname = 'sc_farm_scope'",
-                LINKS,
-            )
-            assert dict(policy) == {"permissive": "RESTRICTIVE", "cmd": "ALL"}
-            check = await asyncpg.connect(live.app_dsn)
-            try:
-                app_role = await check.fetchval("SELECT current_user")
-            finally:
-                await check.close()
-
-            async def visible(conn, enforce: str) -> int:
-                await conn.execute(
-                    "SELECT set_config('app.current_tenant', $1, true),"
-                    " set_config('app.current_user_id', $2, true),"
-                    " set_config('app.current_role', 'manager', true),"
-                    " set_config('app.enforce_farm_scope', $3, true)",
-                    live.tenant,
-                    live.users[(live.tenant, "manager")],
-                    enforce,
-                )
-                return await conn.fetchval(f"SELECT count(*) FROM {LINKS}")
-
-            app = await asyncpg.connect(live.app_dsn)
-            try:
-                async with app.transaction():
-                    assert await visible(app, "off") == 1
-                async with app.transaction():
-                    assert await visible(app, "on") == 0
-            finally:
-                await app.close()
-            tx = live.admin.transaction()
-            await tx.start()
-            try:
-                await live.admin.execute(f"DROP POLICY sc_farm_scope ON {LINKS}")
-                await live.admin.execute(f'SET LOCAL ROLE "{app_role}"')
-                assert await visible(live.admin, "on") == 1
-            finally:
-                await tx.rollback()
 
     run(target())
 

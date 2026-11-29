@@ -415,11 +415,7 @@ async def maintenance_rows(conn, equipment_id: str) -> list:
 
 
 def maintenance_inspection_view(row) -> dict:
-    """``{"inspection": {...}}`` لأمرٍ مربوط بنسخة تفتيش، و``{}`` لغيره (الشكل القديم بلا تغيير).
-
-    تحت نطاق المزرعة (v287، سياسة v294 المقيِّدة) لا يرى المُنادي رابطَ حقلٍ محجوب عنه، فيظهر
-    أمر الصيانة (المعدّات على مستوى المستأجر) بلا مرجع التفتيش.
-    """
+    """``{"inspection": {...}}`` لأمرٍ مربوط بنسخة تفتيش، و``{}`` لغيره (الشكل القديم بلا تغيير)."""
     keys = row.keys() if hasattr(row, "keys") else ()
     if "inspection_evidence_version" not in keys or row["inspection_evidence_version"] is None:
         return {}
