@@ -310,6 +310,19 @@ async def fetch_archive_hourly_temps(
     return {"hourly_temp_c": h.get("temperature_2m") or [], "hourly_time": h.get("time") or []}
 
 
+def _sanitize_httpx_exception(exc: Exception) -> None:
+    """Redact any Open-Meteo apikey from an httpx exception's args and request URL in place."""
+    if exc.args:
+        exc.args = tuple(redact_api_key(a) if isinstance(a, str) else a for a in exc.args)
+    req = getattr(exc, "request", None)
+    if req is not None and getattr(req, "url", None) is not None:
+        try:
+            if "apikey" in req.url.params:
+                req.url = req.url.copy_set_param("apikey", "REDACTED")
+        except Exception:  # noqa: BLE001
+            pass
+
+
 async def _fetch_json(url: str, params: dict[str, Any]) -> dict[str, Any]:
     if _BREAKER_OPEN_UNTIL > time.monotonic():
         raise RuntimeError("Open-Meteo circuit breaker is open")
@@ -322,6 +335,7 @@ async def _fetch_json(url: str, params: dict[str, Any]) -> dict[str, Any]:
             _record_success()
             return data
     except Exception as exc:  # noqa: BLE001
+        _sanitize_httpx_exception(exc)
         kind = classify_upstream_error(exc)
         if kind == "request":
             _record_request_error(exc)  # type: ignore[arg-type]

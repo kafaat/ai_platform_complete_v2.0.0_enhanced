@@ -27,8 +27,10 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlparse
 
 import httpx
 from core.circuit_breaker import CircuitBreaker
@@ -150,6 +152,45 @@ def _guard_breaker() -> None:
     _circuit_open_warned = False
 
 
+_FREE_OPEN_METEO_HOSTS = frozenset(
+    {"api.open-meteo.com", "archive-api.open-meteo.com", "geocoding-api.open-meteo.com"}
+)
+_API_KEY_RE = re.compile(r"(apikey=)([^&\s'\"]+)", re.IGNORECASE)
+
+
+def _enforce_commercial_policy(url: str, api_key: str) -> None:
+    if os.getenv("OPEN_METEO_COMMERCIAL_MODE", "").strip().lower() not in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }:
+        return
+    host = (urlparse(url).hostname or "").lower()
+    if host in _FREE_OPEN_METEO_HOSTS:
+        raise RuntimeError(
+            f"OPEN_METEO_COMMERCIAL_MODE is enabled; free Open-Meteo host '{host}' is prohibited."
+        )
+    if host.endswith(".open-meteo.com") and not api_key:
+        raise RuntimeError(
+            f"OPEN_METEO_COMMERCIAL_MODE requires OPEN_METEO_API_KEY for host '{host}'."
+        )
+
+
+def _sanitize_httpx_error(exc: Exception) -> None:
+    if exc.args:
+        exc.args = tuple(
+            _API_KEY_RE.sub(r"\1REDACTED", a) if isinstance(a, str) else a for a in exc.args
+        )
+    req = getattr(exc, "request", None)
+    if req is not None and getattr(req, "url", None) is not None:
+        try:
+            if "apikey" in req.url.params:
+                req.url = req.url.copy_set_param("apikey", "REDACTED")
+        except Exception:  # noqa: BLE001
+            pass
+
+
 async def _fetch_json(url: str, params: dict, timeout_s: float):
     """ينفّذ طلب GET ويُرجِع JSON مع لفّ القاطع حول الاستدعاء المنبعيّ.
 
@@ -161,6 +202,7 @@ async def _fetch_json(url: str, params: dict, timeout_s: float):
     _guard_breaker()
     req_params = dict(params)
     api_key = os.getenv("OPEN_METEO_API_KEY", "").strip()
+    _enforce_commercial_policy(url, api_key)
     if api_key and "apikey" not in req_params:
         req_params["apikey"] = api_key
     try:
@@ -169,6 +211,7 @@ async def _fetch_json(url: str, params: dict, timeout_s: float):
             resp.raise_for_status()
             data = resp.json()
     except _UPSTREAM_ERRORS as exc:
+        _sanitize_httpx_error(exc)
         kind = classify_upstream_error(exc)
         if kind == "provider":
             _OPENMETEO_BREAKER.record_failure()

@@ -105,7 +105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "417d7c2017d092544103c4e4a202fd9c04ef2f35f476776584c4382b46ebcf20"
+          "content": "fc9a8f5ba39126ad3f8699959fbfbe80b586d58e28441459269ccc26e4d419ff"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -8715,7 +8715,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e33d29f5afed2ea3a96536bb914734c8d6523370e7747fb70dafdad1ff4760c8"
+          "content": "a93d7a5b64e8aa9d6f929851fa737b32ff2d3013ac05a514820f89895f54a13c"
         }
       ],
       "name": "migrations/bootstrap_postgres.sh",
@@ -22485,7 +22485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ab1dc6d169e76ce1883a28a5122a922c6f11cdfbbec33b435cb156004b9a916e"
+          "content": "c15c759310258269e6db7d2b32c8084750f0ca5ab4c49981fddfa52f0fd42b2c"
         }
       ],
       "name": "services/mcp_servers/weather_server.py",
@@ -26445,7 +26445,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e0328e4789c2981be39d3d846061a2327edc4980db309765a5035df8bfd5c503"
+          "content": "f40430615beb7c969388a405babf2b900b404af868f8107c635610b9cc0c7f18"
         }
       ],
       "name": "services/sahool-platform/api/connectors/openmeteo.py",
@@ -42005,7 +42005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5d2b93e03d8feebcacc6564ac18a493ead8e7bd3f6073b5138c6eb2530734566"
+          "content": "a86e37f2e4477d4846a6e4fd28f71cc991615aaa6109cad46a473bed4e850345"
         }
       ],
       "name": "services/weather-service/open_meteo.py",
@@ -44495,7 +44495,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6e5a61fc0f25f212ea9ecdd3c8b9d2cdbb458ceda96099e4a5afc9094ea8cb8f"
+          "content": "1a88ae0ddd94d58e6d0f1bc9eb3d0806532040f588eeba09bc9948068c57f7c0"
         }
       ],
       "name": "shared/wofost/engine.py",

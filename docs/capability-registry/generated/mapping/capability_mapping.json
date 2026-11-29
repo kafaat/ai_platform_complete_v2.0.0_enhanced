@@ -31935,23 +31935,23 @@
           "score": 11
         },
         {
-          "value": "/health @ services/mcp_servers/weather_server.py:394",
+          "value": "/health @ services/mcp_servers/weather_server.py:419",
           "score": 10
         },
         {
-          "value": "/healthz @ services/mcp_servers/weather_server.py:393",
+          "value": "/healthz @ services/mcp_servers/weather_server.py:418",
           "score": 10
         },
         {
-          "value": "/readyz @ services/mcp_servers/weather_server.py:399",
+          "value": "/readyz @ services/mcp_servers/weather_server.py:424",
           "score": 10
         },
         {
-          "value": "/v1/mcp/tools @ services/mcp_servers/weather_server.py:120",
+          "value": "/v1/mcp/tools @ services/mcp_servers/weather_server.py:143",
           "score": 10
         },
         {
-          "value": "/v1/mcp/tools/call @ services/mcp_servers/weather_server.py:183",
+          "value": "/v1/mcp/tools/call @ services/mcp_servers/weather_server.py:206",
           "score": 10
         },
         {
@@ -32946,7 +32946,7 @@
       "database": [],
       "events": [
         {
-          "value": "sahool.api.openmeteo @ services/sahool-platform/api/connectors/openmeteo.py:39",
+          "value": "sahool.api.openmeteo @ services/sahool-platform/api/connectors/openmeteo.py:41",
           "score": 8
         }
       ],
@@ -103781,7 +103781,7 @@
         {
           "source": "scripts_v9/migrate.py",
           "kind": "source_read",
-          "line": 117
+          "line": 120
         },
         {
           "source": "services/mcp_servers/weather_server.py",

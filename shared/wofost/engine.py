@@ -14,9 +14,10 @@ from __future__ import annotations
 import logging
 import math
 import os
+import re
 from datetime import date, timedelta
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 import httpx
 
@@ -242,6 +243,37 @@ def fill_weather_gaps(records: list[dict]) -> list[dict]:
     return days
 
 
+_FREE_OPEN_METEO_HOSTS = frozenset(
+    {"api.open-meteo.com", "archive-api.open-meteo.com", "geocoding-api.open-meteo.com"}
+)
+_API_KEY_RE = re.compile(r"(apikey=)([^&\s'\"]+)", re.IGNORECASE)
+
+
+def _redact_open_meteo_key(text: str) -> str:
+    return _API_KEY_RE.sub(r"\1REDACTED", text)
+
+
+def _enforce_open_meteo_commercial_policy(url: str, api_key: str) -> None:
+    if os.getenv("OPEN_METEO_COMMERCIAL_MODE", "").strip().lower() not in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }:
+        return
+    host = (urlparse(url).hostname or "").lower()
+    if host in _FREE_OPEN_METEO_HOSTS:
+        raise RuntimeError(
+            "OPEN_METEO_COMMERCIAL_MODE is enabled; free Open-Meteo host "
+            f"'{host}' is prohibited. Configure OPEN_METEO_ARCHIVE_URL."
+        )
+    if host.endswith(".open-meteo.com") and not api_key:
+        raise RuntimeError(
+            "OPEN_METEO_COMMERCIAL_MODE is enabled for commercial host "
+            f"'{host}', but OPEN_METEO_API_KEY is not configured."
+        )
+
+
 # ══════════════════════════════════════════════════════════════
 # OPEN-METEO: جلب بيانات طقس يومية حقيقية
 # ══════════════════════════════════════════════════════════════
@@ -269,12 +301,27 @@ async def fetch_weather_real(lat: float, lon: float, start: date, end: date) -> 
         "timezone": "Asia/Aden",
     }
     api_key = os.getenv("OPEN_METEO_API_KEY", "").strip()
+    _enforce_open_meteo_commercial_policy(archive_url, api_key)
     if api_key:
         params["apikey"] = api_key
     url = f"{archive_url}?{urlencode(params)}"
-    async with httpx.AsyncClient(timeout=30) as c:
-        r = await c.get(url)
-        r.raise_for_status()
+    try:
+        async with httpx.AsyncClient(timeout=30) as c:
+            r = await c.get(url)
+            r.raise_for_status()
+    except httpx.HTTPError as exc:
+        if exc.args:
+            exc.args = tuple(
+                _redact_open_meteo_key(a) if isinstance(a, str) else a for a in exc.args
+            )
+        req = getattr(exc, "request", None)
+        if req is not None and getattr(req, "url", None) is not None:
+            try:
+                if "apikey" in req.url.params:
+                    req.url = req.url.copy_set_param("apikey", "REDACTED")
+            except Exception:  # noqa: BLE001
+                pass
+        raise
     d = r.json().get("daily", {})
     result = []
 

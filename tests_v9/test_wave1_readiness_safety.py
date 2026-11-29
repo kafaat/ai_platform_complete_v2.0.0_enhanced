@@ -95,8 +95,11 @@ def test_mobile_ios_podfile_deployment_target_and_modular_headers() -> None:
 def test_bootstrap_postgres_records_schema_migrations_ledger() -> None:
     script = (ROOT / "migrations" / "bootstrap_postgres.sh").read_text(encoding="utf-8")
     assert "CREATE TABLE IF NOT EXISTS public.schema_migrations" in script
-    assert "INSERT INTO public.schema_migrations" in script
+    assert "version TEXT PRIMARY KEY" in script
+    assert "checksum TEXT NOT NULL" in script
+    assert "INSERT INTO public.schema_migrations (version, checksum)" in script
     assert "sha256sum" in script
+    assert '-c "INSERT INTO public.schema_migrations' not in script
 
 
 def test_no_bypassrls_jobs_pool_imports_in_http_routers() -> None:

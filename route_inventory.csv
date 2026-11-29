@@ -225,11 +225,11 @@ mcp_servers,services/mcp_servers/sentinel_hub_server.py,515,GET,/readyz,readyz
 mcp_servers,services/mcp_servers/shared/streamable_http.py,133,GET,<dynamic>,no_stream
 mcp_servers,services/mcp_servers/shared/streamable_http.py,133,DELETE,<dynamic>,no_stream
 mcp_servers,services/mcp_servers/shared/streamable_http.py,140,POST,<dynamic>,endpoint
-mcp_servers,services/mcp_servers/weather_server.py,121,GET,/v1/mcp/tools,list_tools
-mcp_servers,services/mcp_servers/weather_server.py,193,POST,/v1/mcp/tools/call,call_tool
-mcp_servers,services/mcp_servers/weather_server.py,395,GET,/healthz,healthz
-mcp_servers,services/mcp_servers/weather_server.py,395,GET,/health,healthz
-mcp_servers,services/mcp_servers/weather_server.py,400,GET,/readyz,readyz
+mcp_servers,services/mcp_servers/weather_server.py,144,GET,/v1/mcp/tools,list_tools
+mcp_servers,services/mcp_servers/weather_server.py,216,POST,/v1/mcp/tools/call,call_tool
+mcp_servers,services/mcp_servers/weather_server.py,420,GET,/healthz,healthz
+mcp_servers,services/mcp_servers/weather_server.py,420,GET,/health,healthz
+mcp_servers,services/mcp_servers/weather_server.py,425,GET,/readyz,readyz
 mcp_servers,services/mcp_servers/wofost_server.py,62,GET,/v1/mcp/tools,list_tools
 mcp_servers,services/mcp_servers/wofost_server.py,134,POST,/v1/mcp/tools/call,call_tool
 mcp_servers,services/mcp_servers/wofost_server.py,256,GET,/healthz,healthz
