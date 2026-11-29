@@ -578,6 +578,31 @@ def test_quantity_item_contract_fails_closed(mutate, message):
         _evaluate(_scenario(quantity_items=items, unit_rates=rates))
 
 
+def test_shared_quantity_items_are_priced_once_into_every_option():
+    """Earthworks cut/fill does not depend on the energy option: one list, three options."""
+    scenario = _scenario()
+    scenario.update(shared_quantity_items=_cut_fill_items(), shared_unit_rates=_rates())
+    plain = _evaluate(_scenario())
+    report = _evaluate(scenario)
+    for before, after in zip(plain["options"], report["options"], strict=True):
+        assert after["capex"] == pytest.approx(before["capex"] + 3600)
+        shared = [line for line in after["boq_lines"] if line.get("scope") == "scenario"]
+        assert [line["quantity_source_digest"] for line in shared] == [EARTHWORKS_DIGEST] * 2
+        assert after["traceability_digest"] != before["traceability_digest"]
+    # A cost common to every option cancels out of the incremental comparison.
+    assert report["options"][2]["incremental_roi_pct"] == pytest.approx(
+        plain["options"][2]["incremental_roi_pct"]
+    )
+    assert [line["item_code"] for line in report["shared_boq_lines"]] == ["EW-CUT", "EW-FILL"]
+
+
+def test_a_quantity_both_shared_and_per_option_is_refused():
+    scenario = _scenario(quantity_items=_cut_fill_items()[:1], unit_rates=_rates()[:1])
+    scenario.update(shared_quantity_items=_cut_fill_items(), shared_unit_rates=_rates())
+    with pytest.raises(ValidationError, match="priced once"):
+        _evaluate(scenario)
+
+
 def test_an_option_without_any_capital_line_is_refused():
     grid = _option("grid", 100, 2, annual_delivered_m3=1000, annual_energy_kwh=100)
     grid["boq"] = []

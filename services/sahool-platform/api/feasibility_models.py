@@ -100,6 +100,21 @@ Design/simulation → documented quantities → cost/feasibility.
    lifecycle cash-flow logic as quoted ``boq`` lines, and each priced line keeps its
    quantity source digest.
 
+   Where items go (two scopes, one contract):
+
+   * ``LifecycleScenario.shared_quantity_items`` + ``shared_unit_rates`` — design
+     quantities that do not depend on the energy option (earthworks cut/fill, land
+     levelling, field drainage). Priced ONCE and added to every option's capital lines
+     with ``"scope": "scenario"``, so they cannot drift between options and cancel out
+     of the incremental comparison exactly as they should.
+   * ``SupplyOption.quantity_items`` + ``unit_rates`` — quantities specific to one
+     option (e.g. a solar array's mounting earthworks); ``"scope": "option"``.
+
+   The same ``(item_code, source_digest)`` in both scopes is refused (it would be priced
+   twice). The crop ``feasibility()`` costs (``FeasibilityRequest.costs``) are
+   caller-typed seasonal totals and do NOT accept quantity items; design capital belongs
+   in the lifecycle scenario.
+
 3. **Traceable result.** ``LifecycleScenario.evaluate()`` reports per option a
    ``quantity_provenance`` (``manual`` vs ``derived`` per quantity, with the derivation
    record), the ``boq_lines`` (``quoted`` vs ``quantity_item`` with digests), and a
@@ -621,7 +636,9 @@ class UnitRate(BaseModel):
     source_ref: Description
 
 
-def price_quantity_items(items: list[QuantityItem], rates: list[UnitRate]) -> list[dict[str, Any]]:
+def price_quantity_items(
+    items: list[QuantityItem], rates: list[UnitRate], scope: str = "option"
+) -> list[dict[str, Any]]:
     """Price design quantities with explicit unit rates; fail closed on any gap."""
     by_code: dict[str, UnitRate] = {}
     for rate in rates:
@@ -646,6 +663,7 @@ def price_quantity_items(items: list[QuantityItem], rates: list[UnitRate]) -> li
         lines.append(
             {
                 "basis": "quantity_item",
+                "scope": scope,
                 "item": item.item_code,
                 "item_code": item.item_code,
                 "unit": item.unit,
@@ -803,11 +821,27 @@ class LifecycleScenario(BaseModel):
     discount_rate: float = Field(ge=0, le=1)
     baseline: EnergySource
     options: list[SupplyOption] = Field(min_length=3, max_length=3)
+    # Option-independent design quantities (earthworks cut/fill): priced once, costed
+    # in every option.
+    shared_quantity_items: list[QuantityItem] = Field(default_factory=list, max_length=500)
+    shared_unit_rates: list[UnitRate] = Field(default_factory=list, max_length=500)
+    _shared_lines: list[dict[str, Any]] = PrivateAttr(default_factory=list)
 
     @model_validator(mode="after")
     def sources_unique(self):
         if len({o.source for o in self.options}) != 3:
             raise ValueError("all three distinct power sources are required")
+        self._shared_lines = price_quantity_items(
+            self.shared_quantity_items, self.shared_unit_rates, scope="scenario"
+        )
+        shared = {(i.item_code, i.source_digest) for i in self.shared_quantity_items}
+        for option in self.options:
+            twice = shared & {(i.item_code, i.source_digest) for i in option.quantity_items}
+            if twice:
+                raise ValueError(
+                    f"quantity_items: {sorted(code for code, _ in twice)} are both shared and "
+                    f"in the {option.source} option; each design quantity is priced once"
+                )
         return self
 
     def stored_schedule_digests(self) -> list[str]:
@@ -839,7 +873,7 @@ class LifecycleScenario(BaseModel):
     def evaluate(self):
         results = []
         for o in self.options:
-            lines = o.capital_lines
+            lines = o.capital_lines + self._shared_lines
             capex = sum(line["quantity"] * line["unit_price"] for line in lines)
             opex = o.annual_maintenance + o.energy_kwh * o.energy_price_per_kwh
             discounted = capex
@@ -901,6 +935,7 @@ class LifecycleScenario(BaseModel):
             "basis": "quoted_scenario_constant_annual_service",
             "includes_terminal_salvage": False,
             "options": results,
+            "shared_boq_lines": self._shared_lines,
         }
 
 
