@@ -25,16 +25,16 @@
       "tests": 2744,
       "web": 590
     },
-    "unmapped_artifacts": 3726,
+    "unmapped_artifacts": 3725,
     "ambiguous_artifacts": 268,
     "files_by_reading": {
       "python_functional": 4252,
       "raw": 3562
     },
     "test_dependency_files": 2093,
-    "test_dependency_edges": 5706,
+    "test_dependency_edges": 5711,
     "test_dependency_bounded_files": 1203,
-    "test_dependency_unresolved_relations": 556
+    "test_dependency_unresolved_relations": 560
   },
   "capabilities": [
     {
@@ -3351,14 +3351,6 @@
           ]
         },
         {
-          "path": "services/sahool-platform/api/routers/economics.py",
-          "score": 9,
-          "signals": [
-            "content:farm",
-            "content:farms"
-          ]
-        },
-        {
           "path": "services/sahool-platform/docs/DATA_GOVERNANCE.md",
           "score": 9,
           "signals": [
@@ -3368,6 +3360,14 @@
         },
         {
           "path": "services/sahool-platform/api/evidence_registry.py",
+          "score": 8,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
+          "path": "services/sahool-platform/api/routers/economics.py",
           "score": 8,
           "signals": [
             "content:farm",
@@ -3553,16 +3553,16 @@
           "score": 10
         },
         {
-          "value": "/api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:139",
-          "score": 9
+          "value": "/api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:134",
+          "score": 8
         },
         {
-          "value": "/api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:108",
-          "score": 9
+          "value": "/api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:103",
+          "score": 8
         },
         {
-          "value": "/api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:114",
-          "score": 9
+          "value": "/api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:109",
+          "score": 8
         },
         {
           "value": "/api/v1/fields/{field_id}/readiness @ services/sahool-platform/tests/test_ui4_field_operating_contract_guard.py:40",
@@ -13453,11 +13453,11 @@
           "score": 20
         },
         {
-          "value": "/api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:151",
+          "value": "/api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:153",
           "score": 20
         },
         {
-          "value": "/api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:218",
+          "value": "/api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:225",
           "score": 20
         },
         {
@@ -15500,31 +15500,31 @@
           "score": 16
         },
         {
-          "value": "/fields/{field_id}/inspection-assignees @ services/field-management-service/fm_task_inspection.py:341",
+          "value": "/fields/{field_id}/inspection-assignees @ services/field-management-service/fm_task_inspection.py:350",
           "score": 8
         },
         {
-          "value": "/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:360",
+          "value": "/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:369",
           "score": 8
         },
         {
-          "value": "/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:375",
+          "value": "/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:384",
           "score": 8
         },
         {
-          "value": "/fields/{field_id}/tasks/{task_id}/handoff @ services/field-management-service/fm_task_inspection.py:425",
+          "value": "/fields/{field_id}/tasks/{task_id}/handoff @ services/field-management-service/fm_task_inspection.py:434",
           "score": 8
         },
         {
-          "value": "/fields/{field_id}/tasks/{task_id}/handoff/accept @ services/field-management-service/fm_task_inspection.py:516",
+          "value": "/fields/{field_id}/tasks/{task_id}/handoff/accept @ services/field-management-service/fm_task_inspection.py:525",
           "score": 8
         },
         {
-          "value": "/fields/{field_id}/tasks/{task_id}/handoff/finding @ services/field-management-service/fm_task_inspection.py:667",
+          "value": "/fields/{field_id}/tasks/{task_id}/handoff/finding @ services/field-management-service/fm_task_inspection.py:679",
           "score": 8
         },
         {
-          "value": "/fields/{field_id}/tasks/{task_id}/handoff/reassign @ services/field-management-service/fm_task_inspection.py:531",
+          "value": "/fields/{field_id}/tasks/{task_id}/handoff/reassign @ services/field-management-service/fm_task_inspection.py:540",
           "score": 8
         },
         {
@@ -18108,6 +18108,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_aquifer_budget_live_pg.py",
+          "score": 9,
+          "signals": [
+            "content:management zone",
+            "content:Management zones"
+          ]
+        },
+        {
           "path": "shared/gis/test_phase5_runtime.py",
           "score": 8,
           "signals": [
@@ -18213,7 +18221,7 @@
         "events": 2,
         "web": 1,
         "mobile": 0,
-        "tests": 11,
+        "tests": 12,
         "governance": 0,
         "other_evidence": 9
       },
@@ -45272,10 +45280,6 @@
     },
     {
       "path": "tests_v9/test_aquacrop_salt_tolerance_card_parity.py",
-      "kind": "tests"
-    },
-    {
-      "path": "tests_v9/test_aquifer_budget_live_pg.py",
       "kind": "tests"
     },
     {
@@ -79341,6 +79345,11 @@
           "line": 77
         },
         {
+          "source": "services/sahool-platform/api/irrigation_authoritative_reservation.py",
+          "kind": "import",
+          "line": 1168
+        },
+        {
           "source": "services/sahool-platform/api/irrigation_capacity_reservation.py",
           "kind": "import",
           "line": 77
@@ -85069,6 +85078,22 @@
         {
           "line": 83,
           "import": "core.canonical_schemas"
+        },
+        {
+          "line": 154,
+          "import": "api"
+        },
+        {
+          "line": 155,
+          "import": "api.equipment_models"
+        },
+        {
+          "line": 156,
+          "import": "api.routers"
+        },
+        {
+          "line": 157,
+          "import": "core.canonical_schemas"
         }
       ]
     },
@@ -86404,6 +86429,21 @@
           "line": 31
         },
         {
+          "source": "services/sahool-platform/api/main.py",
+          "kind": "import",
+          "line": 779
+        },
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 780
+        },
+        {
+          "source": "services/sahool-platform/api/routers/economics.py",
+          "kind": "import",
+          "line": 780
+        },
+        {
           "source": "tests_v9/test_farmland_p1_network.py",
           "kind": "import",
           "line": 32
@@ -86424,47 +86464,47 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 374
+          "line": 385
         },
         {
           "source": "services/sahool-platform/api/farm_scope.py",
           "kind": "import",
-          "line": 374
+          "line": 385
         },
         {
           "source": "services/sahool-platform/api/feasibility_models.py",
           "kind": "import",
-          "line": 186
+          "line": 204
         },
         {
           "source": "services/sahool-platform/api/hourly_energy_aware_irrigation_mpc.py",
           "kind": "import",
-          "line": 82
+          "line": 83
         },
         {
           "source": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
           "kind": "import",
-          "line": 187
+          "line": 205
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 185
+          "line": 203
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 417
+          "line": 428
         },
         {
           "source": "services/sahool-platform/api/routers/economics.py",
           "kind": "import",
-          "line": 188
+          "line": 191
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
-          "line": 346
+          "line": 357
         }
       ],
       "unresolved": []
@@ -88579,7 +88619,7 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 385
+          "line": 396
         },
         {
           "source": "services/sahool-platform/api/canonical_well_capability.py",
@@ -88589,7 +88629,7 @@
         {
           "source": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
           "kind": "import",
-          "line": 385
+          "line": 396
         },
         {
           "source": "services/sahool-platform/api/irrigation_source_binding.py",
@@ -88599,17 +88639,17 @@
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 386
+          "line": 397
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 387
+          "line": 398
         },
         {
           "source": "services/sahool-platform/api/routers/irrigation_mpc.py",
           "kind": "import",
-          "line": 387
+          "line": 398
         }
       ],
       "unresolved": []
@@ -93488,6 +93528,11 @@
           "source": "services/sahool-platform/core/rag/production_qdrant.py",
           "kind": "import",
           "line": 26
+        },
+        {
+          "source": "shared/knowledge/__init__.py",
+          "kind": "import",
+          "line": 340
         },
         {
           "source": "shared/knowledge/georag_evidence.py",

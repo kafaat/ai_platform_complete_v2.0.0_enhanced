@@ -4175,6 +4175,7 @@
         "services/sahool-platform/api/routers/break_glass.py",
         "services/sahool-platform/api/routers/crop_twin.py",
         "services/sahool-platform/api/routers/drawing_features.py",
+        "services/sahool-platform/api/routers/economics.py",
         "services/sahool-platform/api/routers/etc_dual.py",
         "services/sahool-platform/api/routers/evidence_map.py",
         "services/sahool-platform/api/routers/farms.py",
@@ -5557,7 +5558,9 @@
       "write_policy_with_check": true
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/irrigation_authoritative_reservation.py"
+      ],
       "code_writers": [],
       "created_in": "v14_imagery_storage.sql",
       "has_tenant_id": true,

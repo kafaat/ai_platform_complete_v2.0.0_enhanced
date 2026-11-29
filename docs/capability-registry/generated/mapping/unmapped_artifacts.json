@@ -11576,10 +11576,6 @@
     "kind": "tests"
   },
   {
-    "path": "tests_v9/test_aquifer_budget_live_pg.py",
-    "kind": "tests"
-  },
-  {
     "path": "tests_v9/test_aquifer_budget_unit.py",
     "kind": "tests"
   },

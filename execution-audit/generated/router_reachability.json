@@ -1027,7 +1027,7 @@
     },
     {
       "kind": "router",
-      "line": 28,
+      "line": 27,
       "module": "services.sahool-platform.api.routers.economics",
       "node_id": "services.sahool-platform.api.routers.economics:router",
       "route_count": 3,
@@ -2668,7 +2668,7 @@
     },
     {
       "expression": "crop_twin.router",
-      "line": 94,
+      "line": 116,
       "module": "services/sahool-platform/tests/test_crop_georag_point_pg.py",
       "prefix": null,
       "resolved": false,
@@ -3126,7 +3126,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "c800fab67580d2356eaca7aa81b468a01604be358ee242b98a5a68c5cdbe5d9a",
+  "inventory_sha256": "503c7a0b5e36247fb34b849876abe199c076cf96389296a29d73000dfc42195b",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -3992,7 +3992,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 28,
+      "line": 27,
       "module": "services.sahool-platform.api.routers.economics",
       "node_id": "services.sahool-platform.api.routers.economics:router",
       "route_count": 3,
@@ -5644,7 +5644,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_crop_georag_point_pg.py",
-      "line": 94,
+      "line": 116,
       "module": "services.sahool-platform.tests.test_crop_georag_point_pg",
       "source": null,
       "target_expression": "crop_twin.router"

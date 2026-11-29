@@ -14,7 +14,7 @@
 - Multi-dimensional mappings: **46**
 - Files scanned: **7814**
 - Ambiguous artifacts queued: **268**
-- Unmapped artifacts queued: **3726**
+- Unmapped artifacts queued: **3725**
 
 ## Capability coverage
 
@@ -64,7 +64,7 @@
 | OPS-006 | operations | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | OPS-007 | operations | 0 | 0 | 3 | 0 | 0 | 1 | 2 | 3 |
 | OPS-008 | operations | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| PA-001 | precision | 9 | 34 | 8 | 2 | 1 | 0 | 11 | 6 |
+| PA-001 | precision | 9 | 34 | 8 | 2 | 1 | 0 | 12 | 6 |
 | PA-002 | precision | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | PA-003 | precision | 4 | 4 | 12 | 1 | 0 | 0 | 5 | 5 |
 | PA-004 | precision | 1 | 0 | 18 | 2 | 0 | 0 | 1 | 4 |
