@@ -127,10 +127,11 @@ async def test_sync_router_reports_queue_full_operations_explicitly(monkeypatch)
     monkeypatch.setattr(sync_router.api_main, "_DB_POOL", None)
 
     user = sync_router.UserSchema(user_id="u1", tenant_id="t1", name_ar="مزارع", role="farmer")
+    overflow_id = "11111111-1111-4111-8111-111111111111"
     req = sync_router.SyncBatchRequest(
         operations=[
             {
-                "op_id": "overflow-1",
+                "op_id": overflow_id,
                 "kind": "observation_create",
                 "payload": {"field_id": "f1", "observable_id": "ndvi", "value": 0.6},
             }
@@ -139,5 +140,5 @@ async def test_sync_router_reports_queue_full_operations_explicitly(monkeypatch)
     res = await sync_router.sync(req=req, user=user)
     assert res["failed"] == 1
     assert res["queue_full"] == 1
-    assert res["op_status"]["overflow-1"] == "queue_full"
+    assert res["op_status"][overflow_id] == "queue_full"
     assert "ممتلئ" in res["reason_ar"]
