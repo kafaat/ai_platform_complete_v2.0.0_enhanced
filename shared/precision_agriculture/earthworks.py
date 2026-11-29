@@ -64,6 +64,7 @@ import math
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
+from fractions import Fraction
 
 ENGINE_VERSION = "earthworks-v1"
 
@@ -232,7 +233,10 @@ def _ring(name: str, points: Iterable[Sequence[float]]) -> Ring:
         if len(p) != 2:
             raise EarthworksInputError(f"{name}[{i}]: an (x, y) pair is required")
         pts.append((_finite(f"{name}[{i}].x", p[0]), _finite(f"{name}[{i}].y", p[1])))
-    if len(pts) >= 2 and pts[0] == pts[-1]:
+    # Repeated consecutive vertices (common in GPS traces) are zero-length edges:
+    # dropped, which changes no geometry; the closing duplicate likewise.
+    pts = [q for i, q in enumerate(pts) if i == 0 or q != pts[i - 1]]
+    while len(pts) >= 2 and pts[0] == pts[-1]:
         pts.pop()
     if len(set(pts)) < 3:
         raise EarthworksInputError(f"{name}: at least three distinct vertices are required")
@@ -255,6 +259,111 @@ def _on_segment(p: tuple[float, float], a: tuple[float, float], b: tuple[float, 
     return min(a[0], b[0]) <= p[0] <= max(a[0], b[0]) and min(a[1], b[1]) <= p[1] <= max(a[1], b[1])
 
 
+def _orient(a: tuple[float, float], b: tuple[float, float], c: tuple[float, float]) -> int:
+    """Sign of the turn a→b→c (+1 left, −1 right, 0 collinear), exact near zero.
+
+    The float determinant decides when it is clearly away from zero; otherwise it
+    is recomputed exactly in rationals, so collinear/touching cases are not
+    misclassified by rounding of large projected coordinates.
+    """
+    l1 = (b[0] - a[0]) * (c[1] - a[1])
+    l2 = (b[1] - a[1]) * (c[0] - a[0])
+    det = l1 - l2
+    if abs(det) > 1e-9 * (abs(l1) + abs(l2)):
+        return 1 if det > 0 else -1
+    fa = [Fraction(v) for v in (*a, *b, *c)]
+    ex = (fa[2] - fa[0]) * (fa[5] - fa[1]) - (fa[3] - fa[1]) * (fa[4] - fa[0])
+    return (ex > 0) - (ex < 0)
+
+
+def _within_box(p: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> bool:
+    return min(a[0], b[0]) <= p[0] <= max(a[0], b[0]) and min(a[1], b[1]) <= p[1] <= max(a[1], b[1])
+
+
+def _segments_meet(
+    a: tuple[float, float], b: tuple[float, float], c: tuple[float, float], d: tuple[float, float]
+) -> bool:
+    """True iff closed segments ab and cd share at least one point (touch, cross or overlap)."""
+    o1, o2, o3, o4 = _orient(a, b, c), _orient(a, b, d), _orient(c, d, a), _orient(c, d, b)
+    if o1 != o2 and o3 != o4 and 0 not in (o1, o2, o3, o4):
+        return True
+    return (
+        (o1 == 0 and _within_box(c, a, b))
+        or (o2 == 0 and _within_box(d, a, b))
+        or (o3 == 0 and _within_box(a, c, d))
+        or (o4 == 0 and _within_box(b, c, d))
+    )
+
+
+def _validate_polygon(outer: Ring, holes: tuple[Ring, ...]) -> None:
+    """Refuse polygons on which the even-odd membership rule would count land wrongly.
+
+    Enforced (O(n log n + k) sweep over edge x-extents, exact orientation tests):
+
+    * no ring crosses or touches itself (non-adjacent edges share no point;
+      adjacent edges meet only at their common vertex — no back-tracking spike);
+    * no hole edge crosses or touches an outer edge (a hole may not leave the
+      outer ring, nor pinch it at a point);
+    * no two holes cross, touch or overlap;
+    * every hole lies inside the outer ring, and no hole lies inside another.
+    """
+    rings = (outer, *holes)
+
+    def label(k: int) -> str:
+        return "outer" if k == 0 else f"holes[{k - 1}]"
+
+    edges = []
+    for k, ring in enumerate(rings):
+        n = len(ring)
+        for i in range(n):
+            a, b = ring[i], ring[(i + 1) % n]
+            edges.append((min(a[0], b[0]), max(a[0], b[0]), k, i, n, a, b))
+    edges.sort(key=lambda e: e[0])
+    for idx, (_x0, x1, k, i, n, a, b) in enumerate(edges):
+        ylo, yhi = min(a[1], b[1]), max(a[1], b[1])
+        for jdx in range(idx + 1, len(edges)):
+            x0j, _x1j, kj, j, _nj, c, d = edges[jdx]
+            if x0j > x1:
+                break
+            if max(c[1], d[1]) < ylo or min(c[1], d[1]) > yhi:
+                continue
+            if k == kj:
+                if (i + 1) % n == j or (j + 1) % n == i:
+                    # Adjacent edges share one vertex; they must not fold back over each other.
+                    p, q, r = (a, b, d) if (i + 1) % n == j else (c, d, b)
+                    dot = (q[0] - p[0]) * (r[0] - q[0]) + (q[1] - p[1]) * (r[1] - q[1])
+                    if _orient(p, q, r) == 0 and dot < 0:
+                        raise EarthworksInputError(
+                            f"{label(k)}: ring folds back on itself at vertex {q} (spike)"
+                        )
+                    continue
+                if _segments_meet(a, b, c, d):
+                    raise EarthworksInputError(
+                        f"{label(k)}: ring is self-intersecting (edge {i} meets edge {j}); "
+                        "fix the digitised boundary — a self-intersecting ring has no "
+                        "well-defined inside"
+                    )
+            elif _segments_meet(a, b, c, d):
+                lo, hi = sorted((k, kj))
+                if lo == 0:
+                    raise EarthworksInputError(
+                        f"{label(hi)}: hole edge crosses or touches the outer ring"
+                    )
+                raise EarthworksInputError(
+                    f"{label(lo)} and {label(hi)}: holes cross, touch or overlap; merge them "
+                    "into one hole"
+                )
+    # No edges meet any more, so each ring lies wholly inside or wholly outside another.
+    for i, h in enumerate(holes):
+        if not _inside_or_on(h[0], outer):
+            raise EarthworksInputError(f"holes[{i}]: vertex {h[0]} lies outside the outer ring")
+        for j, other in enumerate(holes):
+            if i != j and _inside_or_on(h[0], other):
+                raise EarthworksInputError(
+                    f"holes[{i}] lies inside holes[{j}]; nested holes are refused"
+                )
+
+
 def _inside_or_on(p: tuple[float, float], ring: Ring) -> bool:
     n = len(ring)
     inside = False
@@ -273,8 +382,10 @@ def _inside_or_on(p: tuple[float, float], ring: Ring) -> bool:
 class FieldBoundary:
     """Field polygon in the grid's CRS: one outer ring and optional hole rings.
 
-    Holes must lie within the outer ring (each hole vertex inside or on it);
-    holes are assumed not to overlap one another (not checked).
+    The polygon must be valid, and this is enforced (see :func:`_validate_polygon`):
+    no ring crosses or touches itself, every hole lies strictly inside the outer
+    ring without touching it, and holes neither touch, overlap nor nest. Invalid
+    digitising is refused rather than counted by the even-odd rule.
     """
 
     outer: Ring
@@ -289,12 +400,7 @@ class FieldBoundary:
     ) -> None:
         o = _ring("outer", outer)
         hs = tuple(_ring(f"holes[{i}]", h) for i, h in enumerate(holes))
-        for i, h in enumerate(hs):
-            for p in h:
-                if not _inside_or_on(p, o):
-                    raise EarthworksInputError(
-                        f"holes[{i}]: vertex {p} lies outside the outer ring"
-                    )
+        _validate_polygon(o, hs)
         object.__setattr__(self, "outer", o)
         object.__setattr__(self, "holes", hs)
         object.__setattr__(self, "crs", normalise_crs(crs))

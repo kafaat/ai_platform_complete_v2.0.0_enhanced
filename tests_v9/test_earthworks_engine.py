@@ -231,6 +231,79 @@ def test_degenerate_ring_is_refused():
         FieldBoundary([(OX, OY), (OX + 1, OY), (OX + 2, OY)], CRS)
 
 
+# U-shaped outer ring: a notch x 6..14, y 0..-10 is cut out of a 20x20 square.
+U_OUTER = [
+    (OX, OY - 20),
+    (OX + 20, OY - 20),
+    (OX + 20, OY),
+    (OX + 14, OY),
+    (OX + 14, OY - 10),
+    (OX + 6, OY - 10),
+    (OX + 6, OY),
+    (OX, OY),
+]
+
+
+def test_hole_whose_edge_leaves_a_concave_outer_ring_is_refused():
+    # All four hole vertices lie inside the U, but its long edges cross the notch,
+    # so even-odd parity would count the notch (outside the field) as inside.
+    hole = rect(OX + 2, OY - 4, OX + 18, OY - 2)
+    with pytest.raises(EarthworksInputError, match="crosses or touches the outer ring"):
+        FieldBoundary(U_OUTER, CRS, holes=[hole])
+    # The same U with a hole that stays inside one arm is a valid polygon.
+    ok = FieldBoundary(U_OUTER, CRS, holes=[rect(OX + 1, OY - 4, OX + 5, OY - 2)])
+    assert ok.area_m2 == 400 - 80 - 8
+
+
+def test_hole_touching_the_outer_ring_is_refused():
+    with pytest.raises(EarthworksInputError, match="outer ring"):
+        FieldBoundary(rect(OX, OY - 8, OX + 8, OY), CRS, holes=[rect(OX, OY - 4, OX + 2, OY - 2)])
+
+
+def test_overlapping_touching_and_nested_holes_are_refused():
+    outer = rect(OX, OY - 20, OX + 20, OY)
+    h1 = rect(OX + 2, OY - 10, OX + 10, OY - 2)
+    with pytest.raises(EarthworksInputError, match="holes cross, touch or overlap"):
+        FieldBoundary(outer, CRS, holes=[h1, rect(OX + 6, OY - 14, OX + 14, OY - 6)])
+    with pytest.raises(EarthworksInputError, match="holes cross, touch or overlap"):
+        FieldBoundary(outer, CRS, holes=[h1, rect(OX + 10, OY - 10, OX + 14, OY - 6)])
+    with pytest.raises(EarthworksInputError, match="nested holes"):
+        FieldBoundary(outer, CRS, holes=[h1, rect(OX + 4, OY - 8, OX + 6, OY - 6)])
+    two = FieldBoundary(outer, CRS, holes=[h1, rect(OX + 12, OY - 18, OX + 18, OY - 12)])
+    assert two.area_m2 == 400 - 64 - 36
+
+
+@pytest.mark.parametrize(
+    "ring",
+    [
+        [(OX, OY - 20), (OX + 20, OY), (OX + 20, OY - 12), (OX, OY)],  # asymmetric bowtie
+        [(OX, OY - 20), (OX + 20, OY), (OX + 20, OY - 20), (OX, OY)],  # symmetric: zero net area
+        # figure-of-eight pinched at a shared vertex (OX+4, OY-4)
+        [
+            (OX, OY),
+            (OX + 4, OY - 4),
+            (OX + 8, OY),
+            (OX + 8, OY - 8),
+            (OX + 4, OY - 4),
+            (OX, OY - 8),
+        ],
+        # back-tracking spike along the top edge
+        [(OX, OY - 8), (OX + 8, OY - 8), (OX + 8, OY), (OX + 12, OY), (OX, OY)],
+    ],
+)
+def test_self_intersecting_outer_ring_is_refused(ring):
+    with pytest.raises(EarthworksInputError, match="self-intersecting|folds back|zero-area"):
+        FieldBoundary(ring, CRS)
+
+
+def test_repeated_gps_vertices_are_not_mistaken_for_self_intersection():
+    ring = [(OX, OY - 8), (OX + 8, OY - 8), (OX + 8, OY - 8), (OX + 8, OY), (OX, OY), (OX, OY)]
+    b = FieldBoundary(ring, CRS)
+    assert b.outer == tuple(rect(OX, OY - 8, OX + 8, OY))
+    # collinear interior vertex (no turn) is a valid ring, not a spike
+    assert FieldBoundary([(OX, OY - 8), (OX + 4, OY - 8), (OX + 8, OY - 8), (OX + 8, OY)], CRS)
+
+
 # ---------------------------------------------------------------- NoData
 
 
