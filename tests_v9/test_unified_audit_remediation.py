@@ -473,3 +473,70 @@ def test_irrigation_mpc_latest_ledger_depletion_joins_fields_on_field_id():
     assert "ON f.id = wl.field_id" not in src, (
         "fields primary key is field_id, not id; joining on f.id breaks valid water_ledger reads"
     )
+
+
+def _solve_hourly(ws, cap, gate, forecast):
+    from api.hourly_energy_aware_irrigation_mpc import solve_hourly_energy_aware_mpc
+
+    return solve_hourly_energy_aware_mpc(
+        tenant_id="t1",
+        field_id="f1",
+        season_id="s1",
+        area_ha=1.0,
+        canonical_water_state=ws,
+        irrigation_capability=cap,
+        commissioning_gate=gate,
+        hourly_forecast=forecast,
+        target_depletion_fraction_of_raw=0.5,
+    )
+
+
+def test_hourly_mpc_degraded_water_state_is_not_labelled_energy_constrained():
+    """تدهور حالة الماء قيدُ بيانات لا قيدُ طاقة: كلّ النوافذ ممكنة طاقيّاً ⇒ الحالة التشغيليّة
+    NORMAL_OPTIMIZATION، ويبقى التدهور في ``limitations`` و``status=degraded``."""
+    ws, cap, gate, forecast = _base_hourly_mpc_inputs(
+        quality_status="degraded", water_limitations=["DEGRADED_ET0"]
+    )
+    res = _solve_hourly(ws, cap, gate, forecast)
+    assert res.status == "degraded"
+    assert "CANONICAL_WATER_STATE_DEGRADED" in res.limitations
+    assert "DEGRADED_ET0" in res.limitations
+    assert res.operating_state == "NORMAL_OPTIMIZATION", (
+        "a water-state limitation with every hour energy-feasible must not read as ENERGY_CONSTRAINED"
+    )
+
+
+def test_hourly_mpc_energy_infeasible_hour_is_energy_constrained():
+    ws, cap, gate, forecast = _base_hourly_mpc_inputs()
+    forecast[0]["maximum_available_power_kw"] = 1.0  # أقلّ من قدرة المضخّة ⇒ ساعة غير ممكنة
+    res = _solve_hourly(ws, cap, gate, forecast)
+    assert res.operating_state == "ENERGY_CONSTRAINED"
+
+
+@pytest.mark.parametrize(
+    ("raw_limitations", "expected"),
+    [
+        ("DEGRADED_ET0", ["DEGRADED_ET0"]),
+        (("DEGRADED_ET0", "STALE_LEDGER"), ["DEGRADED_ET0", "STALE_LEDGER"]),
+        ({"DEGRADED_ET0": True}, []),
+        (7, []),
+    ],
+)
+def test_hourly_mpc_water_limitations_shape_is_normalized(raw_limitations, expected):
+    """سلسلة مفردة تُلَفّ (لا تُفكَّك حروفاً)، list/tuple تُقبَل، وغيرها يُتجاهَل."""
+    ws, cap, gate, forecast = _base_hourly_mpc_inputs(quality_status="degraded")
+    ws["limitations"] = raw_limitations
+    res = _solve_hourly(ws, cap, gate, forecast)
+    water_lims = [x for x in res.limitations if x != "CANONICAL_WATER_STATE_DEGRADED"]
+    water_lims = [x for x in water_lims if not x.startswith("HOURLY_CAPABILITY_")]
+    assert water_lims == expected
+
+
+def test_irrigation_mpc_latest_ledger_depletion_joins_fields_within_tenant():
+    """IRR-MPC-LEDGER: الضمّ على field_id وحده يثق بأنّ RLS يعزل الجدولين؛ ``fields.tenant_id``
+    قابل لـNULL (v9_foundation) و``field_id`` نصّ حرّ ⇒ نُقيّد الضمّ بالمستأجر نفسه صراحةً
+    (نمط ``lab_store.list_samples``) دفاعاً في العمق."""
+    src = (ROOT / "services/sahool-platform/api/routers/irrigation_mpc.py").read_text(
+        encoding="utf-8"
+    )
+    assert "ON f.field_id = wl.field_id AND f.tenant_id = wl.tenant_id" in src
