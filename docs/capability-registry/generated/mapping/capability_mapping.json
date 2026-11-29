@@ -31935,23 +31935,23 @@
           "score": 11
         },
         {
-          "value": "/health @ services/mcp_servers/weather_server.py:419",
+          "value": "/health @ services/mcp_servers/weather_server.py:465",
           "score": 10
         },
         {
-          "value": "/healthz @ services/mcp_servers/weather_server.py:418",
+          "value": "/healthz @ services/mcp_servers/weather_server.py:464",
           "score": 10
         },
         {
-          "value": "/readyz @ services/mcp_servers/weather_server.py:424",
+          "value": "/readyz @ services/mcp_servers/weather_server.py:470",
           "score": 10
         },
         {
-          "value": "/v1/mcp/tools @ services/mcp_servers/weather_server.py:143",
+          "value": "/v1/mcp/tools @ services/mcp_servers/weather_server.py:181",
           "score": 10
         },
         {
-          "value": "/v1/mcp/tools/call @ services/mcp_servers/weather_server.py:206",
+          "value": "/v1/mcp/tools/call @ services/mcp_servers/weather_server.py:244",
           "score": 10
         },
         {
@@ -103781,7 +103781,7 @@
         {
           "source": "scripts_v9/migrate.py",
           "kind": "source_read",
-          "line": 120
+          "line": 158
         },
         {
           "source": "services/mcp_servers/weather_server.py",

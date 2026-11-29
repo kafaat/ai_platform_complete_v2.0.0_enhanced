@@ -249,6 +249,30 @@ _FREE_OPEN_METEO_HOSTS = frozenset(
 _API_KEY_RE = re.compile(r"(apikey=)([^&\s'\"]+)", re.IGNORECASE)
 
 
+class _HttpxApiKeyRedactionFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str) and "apikey=" in record.msg.lower():
+            record.msg = _API_KEY_RE.sub(r"\1REDACTED", record.msg)
+        if record.args:
+            if isinstance(record.args, dict):
+                record.args = {
+                    k: _API_KEY_RE.sub(r"\1REDACTED", v) if isinstance(v, str) else v
+                    for k, v in record.args.items()
+                }
+            elif isinstance(record.args, tuple):
+                record.args = tuple(
+                    _API_KEY_RE.sub(r"\1REDACTED", str(a)) if "apikey=" in str(a).lower() else a
+                    for a in record.args
+                )
+        return True
+
+
+for _lg_name in ("httpx", "httpcore"):
+    _lg = logging.getLogger(_lg_name)
+    if not any(isinstance(f, _HttpxApiKeyRedactionFilter) for f in _lg.filters):
+        _lg.addFilter(_HttpxApiKeyRedactionFilter())
+
+
 def _redact_open_meteo_key(text: str) -> str:
     return _API_KEY_RE.sub(r"\1REDACTED", text)
 
@@ -267,7 +291,7 @@ def _enforce_open_meteo_commercial_policy(url: str, api_key: str) -> None:
             "OPEN_METEO_COMMERCIAL_MODE is enabled; free Open-Meteo host "
             f"'{host}' is prohibited. Configure OPEN_METEO_ARCHIVE_URL."
         )
-    if host.endswith(".open-meteo.com") and not api_key:
+    if (host == "open-meteo.com" or host.endswith(".open-meteo.com")) and not api_key:
         raise RuntimeError(
             "OPEN_METEO_COMMERCIAL_MODE is enabled for commercial host "
             f"'{host}', but OPEN_METEO_API_KEY is not configured."

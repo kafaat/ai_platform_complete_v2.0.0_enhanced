@@ -51,6 +51,44 @@ _FREE_OPEN_METEO_HOSTS = frozenset(
 _API_KEY_RE = re.compile(r"(apikey=)([^&\s'\"]+)", re.IGNORECASE)
 
 
+class _HttpxApiKeyRedactionFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str) and "apikey=" in record.msg.lower():
+            record.msg = _API_KEY_RE.sub(r"\1REDACTED", record.msg)
+        if record.args:
+            if isinstance(record.args, dict):
+                record.args = {
+                    k: _API_KEY_RE.sub(r"\1REDACTED", v) if isinstance(v, str) else v
+                    for k, v in record.args.items()
+                }
+            elif isinstance(record.args, tuple):
+                record.args = tuple(
+                    _API_KEY_RE.sub(r"\1REDACTED", str(a)) if "apikey=" in str(a).lower() else a
+                    for a in record.args
+                )
+        return True
+
+
+for _lg_name in ("httpx", "httpcore"):
+    _lg = logging.getLogger(_lg_name)
+    if not any(isinstance(f, _HttpxApiKeyRedactionFilter) for f in _lg.filters):
+        _lg.addFilter(_HttpxApiKeyRedactionFilter())
+
+
+def _sanitize_httpx_error(exc: Exception) -> None:
+    if exc.args:
+        exc.args = tuple(
+            _API_KEY_RE.sub(r"\1REDACTED", a) if isinstance(a, str) else a for a in exc.args
+        )
+    req = getattr(exc, "request", None)
+    if req is not None and getattr(req, "url", None) is not None:
+        try:
+            if "apikey" in req.url.params:
+                req.url = req.url.copy_set_param("apikey", "REDACTED")
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def _with_open_meteo_api_key(params: dict[str, Any], url: str | None = None) -> dict[str, Any]:
     req_params = dict(params)
     api_key = os.getenv("OPEN_METEO_API_KEY", "").strip()
@@ -65,7 +103,7 @@ def _with_open_meteo_api_key(params: dict[str, Any], url: str | None = None) -> 
             raise RuntimeError(
                 f"OPEN_METEO_COMMERCIAL_MODE is enabled; free Open-Meteo host '{host}' is prohibited."
             )
-        if host.endswith(".open-meteo.com") and not api_key:
+        if (host == "open-meteo.com" or host.endswith(".open-meteo.com")) and not api_key:
             raise RuntimeError(
                 f"OPEN_METEO_COMMERCIAL_MODE requires OPEN_METEO_API_KEY for host '{host}'."
             )
@@ -259,15 +297,19 @@ async def _execute(name: str, args: dict) -> dict:
         }
         forecast_url = _open_meteo_forecast_url()
         req_params = _with_open_meteo_api_key(params, url=forecast_url)
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await retry_request(
-                client.get,
-                forecast_url,
-                params=req_params,
-                timeout=30.0,
-            )
-            resp.raise_for_status()
-            data = resp.json()
+        try:
+            async with httpx.AsyncClient(timeout=20.0) as client:
+                resp = await retry_request(
+                    client.get,
+                    forecast_url,
+                    params=req_params,
+                    timeout=30.0,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+        except httpx.HTTPError as exc:
+            _sanitize_httpx_error(exc)
+            raise
 
         return {
             "content": [
@@ -386,10 +428,14 @@ async def _execute(name: str, args: dict) -> dict:
         }
         archive_url = _open_meteo_archive_url()
         req_params = _with_open_meteo_api_key(params, url=archive_url)
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await retry_request(client.get, archive_url, params=req_params, timeout=30.0)
-            resp.raise_for_status()
-            data = resp.json()
+        try:
+            async with httpx.AsyncClient(timeout=20.0) as client:
+                resp = await retry_request(client.get, archive_url, params=req_params, timeout=30.0)
+                resp.raise_for_status()
+                data = resp.json()
+        except httpx.HTTPError as exc:
+            _sanitize_httpx_error(exc)
+            raise
 
         return {
             "content": [

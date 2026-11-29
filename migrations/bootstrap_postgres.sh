@@ -69,18 +69,9 @@ for i in $(seq 1 30); do
   [ "$i" -eq 30 ] && { echo "✗ المهلة انتهت"; exit 1; }
 done
 
-# ٣. طبّق الـmigrations بالترتيب الصحيح من MANIFEST مع سجلّ إصدارات (schema_migrations)
-echo "─ ٣. تطبيق الـmigrations (ترتيب MANIFEST + سجلّ schema_migrations) ─"
+# ٣. طبّق الـmigrations بالترتيب الصحيح من MANIFEST
+echo "─ ٣. تطبيق الـmigrations (ترتيب MANIFEST، لا أبجدي) ─"
 psql_exec() { docker exec -i "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$PG_DB" "$@"; }
-
-psql_exec <<'SQL'
-CREATE TABLE IF NOT EXISTS public.schema_migrations (
-  version TEXT PRIMARY KEY,
-  checksum TEXT NOT NULL,
-  applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  applied_by TEXT NOT NULL DEFAULT current_user
-);
-SQL
 
 # Scout photo grant administration (scout-ingest admin API, sahool_scout_grant_admin): a separate
 # least-privileged principal, NOLOGIN unless explicitly enabled with its own password.
@@ -100,22 +91,8 @@ while IFS= read -r line; do
   [ -z "$line" ] && continue
   f="$MIG_DIR/$line"
   if [ ! -f "$f" ]; then echo "  ⚠ مفقود: $line (تخطّي)"; continue; fi
-  mig_sha="$(sha256sum "$f" | awk '{print substr($1, 1, 16)}')"
-  recorded_sha="$(psql_exec -v mig_file="$line" -tA <<'SQL' || true
-SELECT checksum FROM public.schema_migrations WHERE version = :'mig_file';
-SQL
-)"
-  if [ -n "$recorded_sha" ] && [ "$recorded_sha" = "$mig_sha" ]; then
-    printf "  → %-38s ✓ (مُطبَّق مسبقاً)\n" "$line"
-    continue
-  fi
   printf "  → %-38s " "$line"
   if psql_exec < "$f" >/dev/null 2>/tmp/mig_err; then
-    psql_exec -v mig_file="$line" -v mig_sha="$mig_sha" <<'SQL' >/dev/null
-INSERT INTO public.schema_migrations (version, checksum)
-VALUES (:'mig_file', :'mig_sha')
-ON CONFLICT (version) DO UPDATE SET checksum = EXCLUDED.checksum, applied_at = NOW();
-SQL
     echo "✓"
   else
     echo "✗"; echo "    الخطأ:"; sed 's/^/      /' /tmp/mig_err | head -5; exit 1

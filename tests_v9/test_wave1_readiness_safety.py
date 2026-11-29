@@ -1,9 +1,9 @@
 """Wave 1 readiness & safety contract tests (PR 1).
 
 Covers:
-1. Open-Meteo commercial-mode fail-closed policy, apikey attachment, and redaction.
-2. Mobile iOS Podfile deployment target (>= 15.5) and modular header build setting.
-3. Migration version ledger (public.schema_migrations) in migrations/bootstrap_postgres.sh.
+1. Open-Meteo commercial-mode fail-closed policy, dot-anchored host matching, apikey attachment, and log/error redaction.
+2. Mobile iOS deployment target (15.5) alignment across Podfile, Runner.xcodeproj, and AppFrameworkInfo.plist.
+3. Fail-closed checksum drift detection in scripts_v9/migrate.py.
 4. No new BYPASSRLS / JOBS_DATABASE_URL usage in HTTP routers.
 """
 
@@ -90,18 +90,54 @@ def test_mobile_ios_podfile_deployment_target_and_modular_headers() -> None:
     assert (major, minor) >= (15, 5), f"iOS platform must be >= 15.5, got {m.group(1)}"
     assert "IPHONEOS_DEPLOYMENT_TARGET'] = '15.5'" in podfile
     assert "CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES'] = 'YES'" in podfile
-
-
-def test_bootstrap_postgres_records_schema_migrations_ledger() -> None:
-    script = (ROOT / "migrations" / "bootstrap_postgres.sh").read_text(encoding="utf-8")
-    assert "CREATE TABLE IF NOT EXISTS public.schema_migrations" in script
-    assert "version TEXT PRIMARY KEY" in script
-    assert "checksum TEXT NOT NULL" in script
-    assert "INSERT INTO public.schema_migrations (version, checksum)" in script
-    assert "sha256sum" in script
-    assert '-c "INSERT INTO public.schema_migrations' not in script, (
-        "psql -c skips :'var' interpolation; ledger queries must use stdin heredoc."
+    pbxproj = (
+        ROOT / "mobile" / "sahool_app" / "ios" / "Runner.xcodeproj" / "project.pbxproj"
+    ).read_text(encoding="utf-8")
+    assert "IPHONEOS_DEPLOYMENT_TARGET = 13.0;" not in pbxproj, (
+        "Runner target must match Podfile iOS 15.5 deployment target."
     )
+    assert pbxproj.count("IPHONEOS_DEPLOYMENT_TARGET = 15.5;") >= 3
+    plist = (
+        ROOT / "mobile" / "sahool_app" / "ios" / "Flutter" / "AppFrameworkInfo.plist"
+    ).read_text(encoding="utf-8")
+    assert "<string>15.5</string>" in plist
+
+
+def test_open_meteo_host_matching_is_dot_anchored_and_httpx_logs_redacted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import logging
+
+    mod = _load_open_meteo_module()
+    monkeypatch.setenv("OPEN_METEO_COMMERCIAL_MODE", "true")
+    monkeypatch.delenv("OPEN_METEO_API_KEY", raising=False)
+    # A self-hosted domain merely ending in "open-meteo.com" without a dot boundary
+    # must NOT be mistaken for an official open-meteo.com host.
+    url, params = mod.prepare_open_meteo_request(
+        "https://my-open-meteo.com/v1/forecast", {"latitude": 15.3}
+    )
+    assert url == "https://my-open-meteo.com/v1/forecast"
+    assert "apikey" not in params
+    # Verify httpx logger has the redacting filter installed and strips apikey values.
+    httpx_logger = logging.getLogger("httpx")
+    rec = logging.LogRecord(
+        name="httpx",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg='HTTP Request: %s %s "%s"',
+        args=(
+            "GET",
+            "https://customer-api.open-meteo.com/v1/forecast?apikey=secret999&lat=15",
+            "200",
+        ),
+        exc_info=None,
+    )
+    for flt in httpx_logger.filters:
+        flt.filter(rec)
+    rendered = rec.getMessage()
+    assert "secret999" not in rendered, "httpx INFO log must never expose OPEN_METEO_API_KEY."
+    assert "apikey=REDACTED" in rendered
 
 
 def test_no_bypassrls_jobs_pool_imports_in_http_routers() -> None:

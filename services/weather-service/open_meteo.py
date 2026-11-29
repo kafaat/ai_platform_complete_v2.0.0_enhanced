@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import re
 import time
@@ -13,6 +14,38 @@ FORECAST_URL = os.getenv("OPEN_METEO_FORECAST_URL", "https://api.open-meteo.com/
 ARCHIVE_URL = os.getenv("OPEN_METEO_ARCHIVE_URL", "https://archive-api.open-meteo.com/v1/archive")
 _NON_COMMERCIAL_HOSTS = frozenset({"api.open-meteo.com", "archive-api.open-meteo.com"})
 _APIKEY_QUERY_RE = re.compile(r"([?&]apikey=)[^&\s'\"]+", re.IGNORECASE)
+
+
+class _OpenMeteoApiKeyLogFilter(logging.Filter):
+    """Redact Open-Meteo apikey query params from httpx/httpcore log records."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str) and "apikey=" in record.msg.lower():
+            record.msg = _APIKEY_QUERY_RE.sub(r"\1REDACTED", record.msg)
+        if record.args:
+            if isinstance(record.args, dict):
+                record.args = {
+                    k: _APIKEY_QUERY_RE.sub(r"\1REDACTED", v) if isinstance(v, str) else v
+                    for k, v in record.args.items()
+                }
+            elif isinstance(record.args, tuple):
+                record.args = tuple(
+                    _APIKEY_QUERY_RE.sub(r"\1REDACTED", str(a))
+                    if "apikey=" in str(a).lower()
+                    else a
+                    for a in record.args
+                )
+        return True
+
+
+def _install_httpx_redaction_filter() -> None:
+    for logger_name in ("httpx", "httpcore"):
+        lg = logging.getLogger(logger_name)
+        if not any(isinstance(f, _OpenMeteoApiKeyLogFilter) for f in lg.filters):
+            lg.addFilter(_OpenMeteoApiKeyLogFilter())
+
+
+_install_httpx_redaction_filter()
 
 
 def _open_meteo_api_key() -> str:
@@ -49,7 +82,7 @@ def prepare_open_meteo_request(url: str, params: dict[str, Any]) -> tuple[str, d
             raise RuntimeError(
                 "OPEN_METEO_COMMERCIAL_MODE requires a commercial or self-hosted Open-Meteo URL"
             )
-        if host.endswith("open-meteo.com") and not api_key:
+        if (host == "open-meteo.com" or host.endswith(".open-meteo.com")) and not api_key:
             raise RuntimeError(
                 "OPEN_METEO_COMMERCIAL_MODE requires OPEN_METEO_API_KEY for open-meteo.com hosts"
             )
