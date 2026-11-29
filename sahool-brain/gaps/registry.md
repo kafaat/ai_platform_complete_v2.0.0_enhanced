@@ -9647,3 +9647,37 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — قرار المالك.
 - **المصدر:** `services/sahool-platform/tests/test_p0_platform_route_ownership_guard.py::test_platform_route_budget_does_not_grow` يعدّ وكلاء `@router.api_route` الأربعة في `service_proxy.py` مسارات نطاق فيقف عند 623/623 على الأساس، بينما المصنِّف القانونيّ `scripts/ci/platform_route_classification.py` يعطي 619 (هامش 4، والحارس القانونيّ أخضر عند 620/623 مع مسار التسوية).
 - **الأثر:** أيّ مسار منصّة جديد يُحمِّر «Run platform pure-logic tests». الخياران: محاذاة الاختبار مع المصنِّف القانونيّ (يرخي الفحص بأربعة)، أو وضع المسار خارج sahool-platform. لا يُرفع سقف بلا قرار.
+
+## IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01 — لا مسار حجز إنتاجيّ يخصم حصّة الحوض
+
+- **الحالة:** open — من مراجعة المستشفى المستقلّة لـ#1682 عند `584a4d4a`.
+- **المصدر:** `services/sahool-platform/api/irrigation_authoritative_reservation.py:46` يستدعي `reserve_and_request_dispatch_db` بلا `resolve_period_volume_budget`؛ و`aquifer_period_budget_resolver` و`settle_aquifer_reservation` و`revoke_aquifer_budget` في `services/sahool-platform/api/irrigation_source_binding.py` بلا مستدعٍ إنتاجيّ.
+- **الأثر:** مسارا MPC يرفعان `AQUIFER_ALLOCATION_UNVERIFIED` لحقول الآبار ذات الحصّة المعتمدة ويسقفان **التوصية** بالحصّة، لكنّ الإرسال لا يخصمها ولا يعيد التحقّق منها. التوصيات وحدها، لا تشغيل.
+- **العلاج المقترح:** تمرير المحلِّل في مسار الحجز المحكوم ورفض عقد المصدر/البئر بلا محلِّل، ثمّ ربط التسوية بمسار الإغلاق.
+
+## AQUIFER-BUDGET-ACCOUNTING-EDGES-01 — حدود محاسبة ميزانيّة الحوض
+
+- **الحالة:** open — من مراجعة #1682 (المستشفى).
+- **المصدر:** `migrations/v170_water_source_well_digital_twin.sql` (CHECK `daily_used_m3 <= daily_allocation_m3`) و`services/sahool-platform/api/irrigation_source_binding.py` (`aquifer_plan_budget`، `remaining_aquifer_allocation`).
+- **البنود:** استهلاك مقيس فوق الحصّة لا يُسجَّل بسبب CHECK v170؛ انتقال active→terminal خارج `settle` (التعويض أو انتقال v205) يُسقط الاستهلاك؛ حلقة استعلامات لكلّ فترة (4 عبارات × الفترات)؛ لا فهرس لبحث JSONB عن `shared_resource_id`؛ `budget_approved_at` لا يُقارَن بـnow()؛ كلّ حقل يرى `remaining_m3` كاملة ويجب أن يقول المخرج ذلك.
+
+## IRR-DISPATCH-PARTIAL-RECOVERY-EVIDENCE-UNWRITTEN-01 — دليل «لم يُنفَّذ قطعاً» لا يكتبه مسار إنتاجيّ
+
+- **الحالة:** open — من مراجعة #1682 (المستشفى).
+- **المصدر:** `services/sahool-platform/api/irrigation_reservation_adapter.py:543-561`: التصنيف يعتمد إيصالات تفعيل لا يكتبها أيّ مسار إنتاجيّ اليوم، ولا مستدعٍ إنتاجيّ للاستعادة الجزئيّة. مرتبطة بـ`IRR-DISPATCH-HELD-RECONCILIATION-CONSUMER-01`.
+
+## LEVELLING-RTK-INTAKE-CONVENTIONS-DIVERGE-01 — محرّك التسوية ومدخل RTK باصطلاحات متعارضة
+
+- **الحالة:** open — من مراجعة #1682 (المستشفى). لا مستهلك لهما بعد.
+- **المصدر:** `shared/precision_agriculture/earthworks.py` و`shared/precision_agriculture/rtk_survey.py`: أصل الشبكة SW مقابل NW، قوائم CRS المسموحة تختلف على 269xx، وحدات غير معلَنة؛ `_flag_outliers` تربيعيّة على البيانات المتكتّلة (8k نقطة + شاذّة = 28 ث) بلا سقف نقاط؛ لا اختبار موضع لـ`rtk_survey`.
+- **العلاج:** مدخل واحد وقائمة CRS واحدة ومحوّل شبكة مُختبَر قبل أيّ مستهلك.
+
+## FARMLAND-CARRIER-UNCALLED-CODE-01 — شيفرة بلا مستدعٍ إنتاجيّ في حامل Farmland
+
+- **الحالة:** open — قرار المالك (مراجعة #1682).
+- **المصدر:** نحو 2,700 سطر (محرّك التسوية، مدخل RTK، دوالّ ميزانيّة الحوض للحجز/التسوية/السحب، الاستعادة الجزئيّة) بلا مستدعٍ إنتاجيّ؛ ينمو `dead_code_candidates`. قبولها تحت معيار «لا شيفرة ميّتة» قرار المالك.
+
+## SALINITY-ECE-ECW-CROSSING-OUTSIDE-CONTRACT-01 — خلط ECe/ECw خارج العقد
+
+- **الحالة:** open — من مراجعة #1682 (المستشفى).
+- **المصدر:** «ECe وECw لا يختلطان» يصحّ داخل `shared/agronomy/crop_salinity.py` فقط؛ `services/sahool-platform/core/engines/deficit_irrigation.py:96` و`services/sahool-platform/core/guardrails.py:116` يخلطان الكمّيّتين. سابق: `soil_science.crop_suitability(ec=nan)` يعطي 1.0.
