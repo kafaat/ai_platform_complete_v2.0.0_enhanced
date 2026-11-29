@@ -373,6 +373,27 @@ def test_unit_suffixed_column_and_per_row_unit_column():
     assert _import(_csv([r + ",m" for r in _lattice_rows()], header=HEADER + ",units")).ok
 
 
+def test_source_row_is_the_one_based_physical_csv_line():
+    # review finding: it was the 0-based line index, and a quoted multi-line cell
+    # shifted every later row. Lines: 1-3 metadata, 4 header, 5.. records.
+    meta = "# crs: EPSG:32638\n# vertical_datum: EGM2008\n# base_station_id: BASE-A\n"
+    rows = [_row(pid=f"P{i}", x=500000 + 5 * i, y=1700000 + 3 * (i % 2)) for i in range(4)]
+    rows[1] = rows[1].replace("BASE-A", '"BASE-A\nsecond line"')  # 2 physical lines
+    text = _csv([*rows, "BAD,1,2"], meta=meta)
+    res = _import(text)
+    lines = text.splitlines()
+    by_id = {p.point_id: p.source_row for p in res.accepted}
+    by_id.update({r.point_id: r.source_row for r in res.rejected})
+    assert by_id == {"P0": 5, "P1": 6, "P2": 8, "P3": 9, "BAD": 10}
+    assert lines[by_id["P3"] - 1].startswith("P3,") and lines[9].startswith("BAD,")
+
+
+def test_geojson_source_row_is_the_feature_index():
+    feats = [_feature(f"G{i}", 500000 + 5 * i, 1700000 + 4 * (i % 2), 1500) for i in range(4)]
+    res = import_survey_file(_fc(feats), "geojson")
+    assert {p.point_id: p.source_row for p in res.accepted} == {f"G{i}": i for i in range(4)}
+
+
 # ─── GeoJSON ─────────────────────────────────────────────────────────────────
 
 

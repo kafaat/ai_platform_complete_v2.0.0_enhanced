@@ -258,8 +258,17 @@ _ALIAS_TO_FIELD = {alias: f for f, aliases in _FIELD_ALIASES.items() for alias i
 _UNIT_ANNOTATION = re.compile(r"^(?P<name>.*?)\s*[\[(]\s*(?P<unit>[^\])]+?)\s*[\])]\s*$")
 
 
+# ``source_row`` (RawRow / SurveyPoint / RejectedPoint) — where the operator finds the
+# point in the saved file:
+#   CSV     → 1-based PHYSICAL line number of the record's first line, counting the
+#             metadata lines and the header (what a text editor shows);
+#   GeoJSON → 0-based index into ``features``.
+
+
 @dataclass(frozen=True)
 class RawRow:
+    """One raw record; ``source_row`` as documented above (CSV line / feature index)."""
+
     source_row: int
     values: tuple[tuple[str, object], ...]
     pre_issues: tuple[Issue, ...] = ()
@@ -559,7 +568,13 @@ def parse_csv(
 
     rows: list[RawRow] = []
     try:
-        for line_no, record in enumerate(reader, start=2):
+        # 1-based physical line = lines before the CSV body + the record's first line
+        # within the body (reader.line_num is where the previous record ENDED, so a
+        # quoted multi-line cell does not shift later rows).
+        prev_end = reader.line_num
+        for record in reader:
+            first_line = body_start + prev_end + 1
+            prev_end = reader.line_num
             if not any(cell.strip() for cell in record):
                 continue
             for pos in list(unit_columns):
@@ -585,7 +600,7 @@ def parse_csv(
                         f"row has {len(record)} cells, header has {len(header)}",
                     ),
                 )
-            rows.append(RawRow(line_no + body_start - 1, tuple(values), pre))
+            rows.append(RawRow(first_line, tuple(values), pre))
     except csv.Error as exc:
         issues.append(Issue(FileError.MALFORMED_FILE, str(exc)))
 
@@ -802,6 +817,9 @@ class SurveyValidationConfig:
 
 @dataclass(frozen=True)
 class SurveyPoint:
+    """An accepted point. ``source_row``: CSV 1-based physical line, GeoJSON 0-based
+    feature index (see the note above ``RawRow``); it is not part of the digest."""
+
     point_id: str
     x: float
     y: float
@@ -839,6 +857,9 @@ class SurveyPoint:
 
 @dataclass(frozen=True)
 class RejectedPoint:
+    """A rejected record. ``source_row``: CSV 1-based physical line, GeoJSON 0-based
+    feature index (see the note above ``RawRow``)."""
+
     source_row: int
     point_id: str | None
     reasons: tuple[Issue, ...]
