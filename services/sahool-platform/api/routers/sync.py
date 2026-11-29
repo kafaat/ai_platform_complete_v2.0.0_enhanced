@@ -170,6 +170,7 @@ async def sync(
     # عمليّات رُفضت لنقص الصلاحية: لا تدخل الطابور أصلاً (فلا تُطبَّق لاحقاً تحت طلب
     # مستخدمٍ آخر)، وتُعلَن لكلّ عمليّة في op_status بدل رفض الدفعة كلّها.
     forbidden_status: dict[str, str] = {}
+    queue_full_status: dict[str, str] = {}
     for raw_op in incoming_ops:
         try:
             normalized = normalize_offline_operation(raw_op)
@@ -209,6 +210,8 @@ async def sync(
         if normalized.get("op_id"):
             op.op_id = normalized["op_id"]
         op_ids.append(op.op_id)
+        if op.status == SyncStatus.FAILED:
+            queue_full_status[op.op_id] = "queue_full"
 
     # ٢) supersession أوّلاً (لا نُثبّت عمليّات قديمة حلّت محلّها أحدث منها)
     superseded = apply_supersession(_OFFLINE_QUEUE, tenant_id)
@@ -216,8 +219,12 @@ async def sync(
     # ٣) نأخذ الدفعة الفعليّة من رأس الـqueue (FIFO، QUEUED فقط) — نفس ما كان
     #     sync_cycle سيعالجه — لنُثبّت بالضبط ما نعالج (إصلاح: كانت الكتابة تخصّ
     #     عمليّات هذا الطلب فقط بينما الـqueue قد يحوي أقدم، فتُعلَّم FAILED بلا رجعة).
-    accepted_count = len(incoming_ops) - len(forbidden_status)
-    batch = _OFFLINE_QUEUE.peek_pending(tenant_id, limit=max(accepted_count, 1))
+    accepted_count = len(incoming_ops) - len(forbidden_status) - len(queue_full_status)
+    batch = (
+        _OFFLINE_QUEUE.peek_pending(tenant_id, limit=max(accepted_count, 1))
+        if accepted_count > 0 or not queue_full_status
+        else []
+    )
 
     # ٤) نُثبّت كلّ عمليّة في الدفعة بمتانة ضمن سياق RLS. الناجح ⇒ SYNCED؛ الفاشل
     #    يبقى QUEUED (لا FAILED) ليُعاد في الدورة التالية (peek_pending يُرجع QUEUED
@@ -227,10 +234,11 @@ async def sync(
     pending_retry = 0
     applied = 0
     conflicted = 0
-    # حالة لكلّ عمليّة (op_id → applied/conflict/synced/queued) لتعرفها الواجهة وتحسم
+    # حالة لكلّ عمليّة (op_id → applied/conflict/synced/queued/forbidden/queue_full) لتعرفها الواجهة وتحسم
     # تعارض field.update (409) محلّياً بدل تخمين عامّ من العدّادات الكلّيّة.
-    op_status: dict[str, str] = dict(forbidden_status)
+    op_status: dict[str, str] = {**forbidden_status, **queue_full_status}
     forbidden = len(forbidden_status)
+    queue_full = len(queue_full_status)
     if api_main._DB_POOL is not None:
         from api.offline_pending_db import (
             claim_pending,
@@ -322,11 +330,13 @@ async def sync(
         )
 
     duration_ms = round((datetime.now(UTC) - started).total_seconds() * 1000, 2)
-    if not batch and not forbidden:
+    if not batch and not forbidden and not queue_full:
         reason = "✅ لا عمليّات معلّقة للـsync"
+    elif not batch and queue_full and not forbidden:
+        reason = f"⚠️ طابور المزامنة ممتلئ: تعذّر قبول {queue_full} عمليّة"
     elif not batch:
         reason = f"⛔ {forbidden} عمليّة مرفوضة لنقص الصلاحية"
-    elif pending_retry == 0 and conflicted == 0:
+    elif pending_retry == 0 and conflicted == 0 and queue_full == 0:
         reason = f"✅ {synced} عمليّة sync بنجاح"
     else:
         reason = f"⚠️ {synced} sync، {pending_retry} معلّقة لإعادة المحاولة"
@@ -334,6 +344,8 @@ async def sync(
             reason += f"، {conflicted} تعارض (409) بانتظار حسم العميل"
     if forbidden and batch:
         reason += f"، {forbidden} مرفوضة لنقص الصلاحية (403)"
+    if queue_full and (batch or forbidden):
+        reason += f"، {queue_full} مرفوضة لامتلاء الطابور"
     if superseded:
         reason += f" (+{superseded} مُلغاة بـsupersession)"
 
@@ -341,8 +353,9 @@ async def sync(
         "status": "completed",
         "synced": synced,
         # العمليّات غير المُثبّتة تبقى QUEUED لإعادة المحاولة (لا FAILED). نفصل
-        # العدّين: failed=الفشل النهائي الفعلي (0 هنا)، queued=ما سيُعاد.
-        "failed": 0,
+        # العدّين: failed=الفشل النهائي الفعلي (امتلاء الطابور)، queued=ما سيُعاد.
+        "failed": queue_full,
+        "queue_full": queue_full,
         "queued": pending_retry,
         # تعارض field.update (سلطة الخادم، 409): عُلِّم CONFLICTED ولم يُكتَب فوقيّاً.
         "conflicted": conflicted,

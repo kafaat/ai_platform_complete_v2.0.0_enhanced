@@ -1969,7 +1969,9 @@ class HybridQdrantRetriever:
         reranked = []
         for row in rows:
             overlap = sum(1 for t in terms if t in row.chunk.text.lower())
-            score = row.fused_score + overlap * 0.05
+            # Scale lexical overlap proportionally to RRF (~1/61 ≈ 0.0164) so keyword hits
+            # break ties without swamping hybrid dense+BM25 ranking.
+            score = row.fused_score + min(overlap, 5) * 0.002
             reranked.append(
                 RetrievedAnnotation(
                     chunk=row.chunk,

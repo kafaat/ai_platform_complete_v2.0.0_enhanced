@@ -1,0 +1,143 @@
+"""Regression tests for remaining AI/RAG, confidence, projection & sync gaps."""
+
+from __future__ import annotations
+
+import os
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+ROOT = Path(__file__).resolve().parents[1]
+PLATFORM = ROOT / "services" / "sahool-platform"
+for p in (str(ROOT), str(PLATFORM)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+
+def test_agent_stores_forbids_inmemory_in_production_without_opt_in(monkeypatch):
+    from services.ai_agronomist import agent_stores as S
+
+    monkeypatch.setenv("SAHOOL_ENV", "production")
+    monkeypatch.delenv("SAHOOL_AGENT_STORE_BACKEND", raising=False)
+    monkeypatch.delenv("SAHOOL_ALLOW_INMEMORY_AGENT_STORE", raising=False)
+    with pytest.raises(RuntimeError, match="in-memory agent store is forbidden in production"):
+        S.build_approval_store()
+
+    monkeypatch.setenv("SAHOOL_ALLOW_INMEMORY_AGENT_STORE", "true")
+    assert isinstance(S.build_approval_store(), S.InMemoryApprovalStore)
+
+
+def test_rag_rerank_does_not_swamp_rrf_ranking():
+    from core.rag.production_qdrant import (
+        HybridQdrantRetriever,
+        KnowledgeChunk,
+        RetrievedAnnotation,
+    )
+
+    retriever = HybridQdrantRetriever.__new__(HybridQdrantRetriever)
+    top_rrf = RetrievedAnnotation(
+        chunk=KnowledgeChunk(
+            chunk_id="c1",
+            tenant_id="t1",
+            text="FAO-56 crop evapotranspiration irrigation schedule",
+            source_type="manual",
+            document_id="doc1",
+            chunk_index=0,
+            total_chunks=1,
+            metadata={"evidence_level": "reference"},
+        ),
+        dense_score=0.95,
+        bm25_score=10.0,
+        fused_score=0.0164,
+    )
+    low_rrf_one_hit = RetrievedAnnotation(
+        chunk=KnowledgeChunk(
+            chunk_id="c2",
+            tenant_id="t1",
+            text="wheat unrelated note",
+            source_type="manual",
+            document_id="doc2",
+            chunk_index=0,
+            total_chunks=1,
+            metadata={"evidence_level": "reference"},
+        ),
+        dense_score=0.10,
+        bm25_score=0.5,
+        fused_score=0.0040,
+    )
+    ranked = retriever._rerank("wheat", [low_rrf_one_hit, top_rrf])
+    assert ranked[0].chunk.chunk_id == "c1"
+    assert ranked[1].rerank_score - ranked[1].fused_score <= 0.010
+
+
+def test_decision_confidence_caps_single_source_high_level():
+    from api.decision_confidence import fuse_decision_confidence
+
+    single = fuse_decision_confidence({"weather": {"value": 1.0}})
+    assert single["confidence"] == 1.0
+    assert single["level"] == "medium"
+    assert single["provenance"]["coverage_capped"] is True
+    assert single["provenance"]["coverage_ratio"] == 0.2
+
+    multi = fuse_decision_confidence({"sensor": {"value": 0.9}, "evidence": {"value": 0.85}})
+    assert multi["level"] == "high"
+    assert multi["provenance"]["coverage_capped"] is False
+    assert multi["provenance"]["coverage_ratio"] == 0.55
+
+
+def test_field_state_projection_forwards_observed_at_for_stale_downgrade():
+    from api.field_state_projection import _compose_agronomic
+
+    old_date = (datetime.now(UTC) - timedelta(days=30)).date()
+    res = _compose_agronomic(
+        field_id="f1",
+        tenant_id="t1",
+        ndvi_mean=0.65,
+        soil_ec=1.2,
+        ndvi_observed_at=old_date,
+        soil_ec_observed_at=old_date,
+    )
+    assert res is not None
+    assert any(c.get("type") == "stale_observation" for c in res["contradictions"])
+    assert res["confidence"] == "low"
+
+
+@pytest.mark.asyncio
+async def test_sync_router_reports_queue_full_operations_explicitly(monkeypatch):
+    from api.routers import sync as sync_router
+    from core.offline_first import OfflineQueue, OperationKind, PendingOperation, SyncStatus
+
+    small_queue = OfflineQueue(max_per_tenant=1)
+    small_queue.enqueue(
+        PendingOperation(
+            op_id="existing-1",
+            tenant_id="t1",
+            user_id="u1",
+            kind=OperationKind.OBSERVATION_CREATE,
+            payload={"field_id": "f1", "observable_id": "ndvi", "value": 0.5},
+            created_at=datetime.now(UTC).isoformat(),
+            status=SyncStatus.QUEUED,
+        )
+    )
+    monkeypatch.setattr(sync_router, "_OFFLINE_QUEUE", small_queue)
+    monkeypatch.setattr(sync_router.api_main, "_DB_POOL", None)
+
+    user = sync_router.UserSchema(user_id="u1", tenant_id="t1", name_ar="مزارع", role="farmer")
+    req = sync_router.SyncBatchRequest(
+        operations=[
+            {
+                "op_id": "overflow-1",
+                "kind": "observation_create",
+                "payload": {"field_id": "f1", "observable_id": "ndvi", "value": 0.6},
+            }
+        ]
+    )
+    res = await sync_router.sync(req=req, user=user)
+    assert res["failed"] == 1
+    assert res["queue_full"] == 1
+    assert res["op_status"]["overflow-1"] == "queue_full"
+    assert "ممتلئ" in res["reason_ar"]

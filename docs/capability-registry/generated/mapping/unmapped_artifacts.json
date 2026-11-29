@@ -11516,6 +11516,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_ai_rag_sync_gaps_remediation.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_ai_runtime_readiness.py",
     "kind": "tests"
   },

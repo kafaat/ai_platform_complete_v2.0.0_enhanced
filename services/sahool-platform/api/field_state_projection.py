@@ -612,6 +612,17 @@ def escalate_context_conflicts(state: dict) -> None:
     )
 
 
+def _to_observed_at_iso(val: object) -> str | None:
+    if val is None:
+        return None
+    if isinstance(val, datetime):
+        return val.isoformat()
+    if isinstance(val, date):
+        return datetime(val.year, val.month, val.day, tzinfo=UTC).isoformat()
+    s = str(val).strip()
+    return s or None
+
+
 def _compose_agronomic(
     field_id: str,
     tenant_id,
@@ -621,6 +632,8 @@ def _compose_agronomic(
     days_after_planting: int | None = None,
     et0_mm: float | None = None,
     variety_id: str | None = None,
+    ndvi_observed_at=None,
+    soil_ec_observed_at=None,
 ) -> dict | None:
     """يستدعي النواة الزراعيّة الغنيّة compose_field_state (دالّة نقيّة بلا شبكة)
     لدمج الحقائق الزراعيّة + التحكيم (Salinity>Vigor) في الحالة القانونيّة.
@@ -639,9 +652,21 @@ def _compose_agronomic(
 
         signals = []
         if ndvi_mean is not None:
-            signals.append(SignalInput(source="ndvi", value=float(ndvi_mean)))
+            signals.append(
+                SignalInput(
+                    source="ndvi",
+                    value=float(ndvi_mean),
+                    observed_at=_to_observed_at_iso(ndvi_observed_at),
+                )
+            )
         if soil_ec is not None:
-            signals.append(SignalInput(source="soil_ec", value=float(soil_ec)))
+            signals.append(
+                SignalInput(
+                    source="soil_ec",
+                    value=float(soil_ec),
+                    observed_at=_to_observed_at_iso(soil_ec_observed_at),
+                )
+            )
         if not signals:
             return None
         # ET0 يُمرَّر عبر CropContext (مع المحصول/العمر) فتُحسَب Kc ويُحقَن ETc = Kc·ET0.
@@ -827,6 +852,8 @@ async def recompute_field_state(
         days_after_planting=days_after_planting,
         et0_mm=et0_mm,
         variety_id=variety_id,
+        ndvi_observed_at=fresh.get("ndvi_date"),
+        soil_ec_observed_at=fresh.get("soil_ec_sampled_on") or fresh.get("latest_soil_sampled_on"),
     )
     if agronomic is not None:
         state["agronomic"] = agronomic
