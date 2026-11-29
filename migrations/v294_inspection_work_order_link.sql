@@ -28,7 +28,8 @@
 --           evidence (v277's SH002 condition) means the approval no longer stands.
 -- * Append-only: the link is evidence; UPDATE and DELETE are refused by trigger, and there are no
 --   UPDATE/DELETE policies. RLS: read and insert in the current tenant only, and the creator is the
---   connection's app.current_user_id (as v274/v275 bind their writers).
+--   connection's app.current_user_id (as v274/v275 bind their writers); where v287 is applied, a
+--   RESTRICTIVE farm-scope policy (sc_farm_scope) follows the field as field_tasks does.
 --
 -- Idempotent on a re-applied MANIFEST. The index on equipment_maintenance takes a SHARE lock on an
 -- existing table, so its wait is bounded first.
@@ -72,6 +73,21 @@ DROP POLICY IF EXISTS inspection_work_order_append ON equipment_maintenance_insp
 CREATE POLICY inspection_work_order_append ON equipment_maintenance_inspection_links FOR INSERT
     WITH CHECK (tenant_id::text = NULLIF(current_setting('app.current_tenant', true), '')
             AND created_by = current_setting('app.current_user_id', true));
+-- Farm scope as on field_tasks (v287): under app.enforce_farm_scope = 'on' a caller sees and
+-- writes a link only for a field it can see, so a farm-blind caller's replay finds no row and
+-- cannot learn the work order of another farm's inspection. RESTRICTIVE: it narrows the tenant
+-- policies above and passes every row while enforcement is off. Created only where v287's
+-- sc_field_visible(text) exists, so a store without v287 still applies this file. The policy
+-- depends on that function, so v287's down refuses until this file's down has run (reverse order).
+DO $$ BEGIN
+    IF to_regprocedure('public.sc_field_visible(text)') IS NOT NULL THEN
+        EXECUTE 'DROP POLICY IF EXISTS sc_farm_scope ON equipment_maintenance_inspection_links';
+        EXECUTE $p$CREATE POLICY sc_farm_scope ON equipment_maintenance_inspection_links
+            AS RESTRICTIVE FOR ALL
+            USING (current_setting('app.enforce_farm_scope', true) IS DISTINCT FROM 'on'
+                   OR sc_field_visible(field_id::text))$p$;
+    END IF;
+END $$;
 
 CREATE OR REPLACE FUNCTION inspection_work_order_link_immutable() RETURNS trigger LANGUAGE plpgsql
     SET search_path = pg_catalog, pg_temp AS $$
