@@ -243,6 +243,9 @@ def test_a_different_schedule_changes_the_traceability_digest():
         ),
         (lambda p: p["result"].update(schema_version="other.v0"), "schedule"),
         (lambda p: p.update(represented_hours_per_year=12), "cover at least"),
+        (lambda p: p["result"]["actions"].append("not-an-action"), r"actions\[\]"),
+        (lambda p: p["result"].update(objectives=[]), "objectives"),
+        (lambda p: p["result"].update(limitations="text"), "limitations"),
     ],
 )
 def test_mismatched_or_inconsistent_sources_are_refused(mutate, message):

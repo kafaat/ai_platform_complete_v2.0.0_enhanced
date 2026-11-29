@@ -187,6 +187,18 @@ def _positive_hours(value: Any, label: str) -> int:
     return value
 
 
+def _mapping(value: Any, label: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError(f"{label}: an object is required")
+    return value
+
+
+def _rows(value: Any, label: str) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        raise ValueError(f"{label}: a list is required")
+    return [_mapping(row, f"{label}[]") for row in value]
+
+
 def _agrees(total: float, declared: Any, label: str) -> None:
     declared = _finite_nonnegative(declared, label)
     if not math.isclose(total, declared, rel_tol=1e-9, abs_tol=_SUM_ABS_TOLERANCE):
@@ -202,9 +214,9 @@ def _mpc_period_totals(result: dict[str, Any], source_digest: str) -> dict[str, 
     if result.get("status") == "blocked" or result.get("decision") == "blocked":
         raise ValueError("a blocked schedule carries no quantities")
     simulated_hours = _positive_hours(result.get("horizon_hours"), "horizon_hours")
-    actions = result.get("actions")
-    if not isinstance(actions, list) or len(actions) > simulated_hours:
-        raise ValueError("actions: a list no longer than the simulated horizon is required")
+    actions = _rows(result.get("actions"), "actions")
+    if len(actions) > simulated_hours:
+        raise ValueError("actions: more actions than simulated hours")
     water = math.fsum(
         _finite_nonnegative(a.get("irrigation_volume_m3"), "actions[].irrigation_volume_m3")
         for a in actions
@@ -214,9 +226,12 @@ def _mpc_period_totals(result: dict[str, Any], source_digest: str) -> dict[str, 
         for a in actions
     )
     _agrees(water, result.get("scheduled_volume_m3"), "scheduled_volume_m3")
-    objectives = result.get("objectives") or {}
+    objectives = _mapping(result.get("objectives"), "objectives")
     _agrees(energy, objectives.get("j2_total_energy_kwh"), "objectives.j2_total_energy_kwh")
-    limitations = [f"source:{item}" for item in result.get("limitations") or []]
+    declared_limitations = result.get("limitations") or []
+    if not isinstance(declared_limitations, list):
+        raise ValueError("limitations: a list is required")
+    limitations = [f"source:{item}" for item in declared_limitations]
     if result.get("status") != "verified":
         limitations.append("source_schedule_not_verified")
     upstream = result.get("source_digests")
@@ -248,8 +263,8 @@ def _network_plan_period_totals(result: dict[str, Any], source_digest: str) -> d
     plan = balance.get("hourly_scenario") if isinstance(balance, dict) else None
     if not isinstance(plan, dict) or plan.get("basis") != NETWORK_PLAN_BASIS:
         raise ValueError("reservoir_balance.hourly_scenario: an hourly fixed-duty plan is required")
-    hours = plan.get("hours")
-    if not isinstance(hours, list) or not hours:
+    hours = _rows(plan.get("hours"), "hourly_scenario.hours")
+    if not hours:
         raise ValueError("hourly_scenario.hours: at least one simulated hour is required")
     water = math.fsum(
         _finite_nonnegative(h.get("delivered_m3"), "hours[].delivered_m3") for h in hours
