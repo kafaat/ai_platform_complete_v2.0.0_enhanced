@@ -323,6 +323,48 @@ def test_unapproved_and_superseded_versions_are_refused():
     run(target())
 
 
+def test_a_replay_stays_idempotent_after_the_version_is_superseded_or_revoked():
+    """Pinned on purpose: the replay is answered from the link before the guard, so a work order
+    opened while its version was current and approved is returned again (201, replayed) after a
+    newer version or a reopen; no second work order, and the new version opens its own once
+    approved. The response carries no "current" flag (the platform reads no inspection table)."""
+
+    async def target():
+        async with Live() as live:
+            task, v1 = await live.approved()
+            first = await live.work_order(live.pump, live.ref(task, v1))
+            assert first.status_code == 201, first.text
+            v2 = await live.submit(task, 3, "seal and bearing", live.pump)
+            stale = await live.work_order(live.pump, live.ref(task, v1))
+            assert stale.status_code == 201, stale.text
+            assert (stale.json()["maintenance_id"], stale.json()["replayed"]) == (
+                first.json()["maintenance_id"],
+                True,
+            )
+            assert "current" not in stale.json()
+            assert await live.rows() == (1, 1)
+            await live.approve(task, 4, v2["version"])
+            second = await live.work_order(live.pump, live.ref(task, v2))
+            assert second.status_code == 201, second.text
+            assert second.json()["maintenance_id"] != first.json()["maintenance_id"]
+            assert await live.rows() == (2, 2)
+
+        async with Live() as live:
+            task, evidence = await live.approved()
+            ref = live.ref(task, evidence)
+            first = await live.work_order(live.pump, ref)
+            assert first.status_code == 201, first.text
+            assert (await live.patch(task, {"status": "completed"})).status_code == 200
+            assert (await live.patch(task, {"status": "pending"})).status_code == 200
+            revoked = await live.work_order(live.pump, ref)
+            assert revoked.status_code == 201, revoked.text
+            assert revoked.json()["maintenance_id"] == first.json()["maintenance_id"]
+            assert revoked.json()["replayed"] is True
+            assert await live.rows() == (1, 1)
+
+    run(target())
+
+
 def test_revoked_approvals_are_refused():
     async def target():
         async with Live() as live:
