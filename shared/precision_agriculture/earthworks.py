@@ -576,6 +576,7 @@ def compute_earthworks(
     topsoil_strip_depth_m: float | None = None,
     topsoil_scope: str | None = None,
     on_grade_tolerance_m: float | None = None,
+    accept_partial_coverage: bool = False,
 ) -> dict:
     """Cut/fill quantities of ``surface`` against ``plane`` inside ``boundary``.
 
@@ -594,6 +595,17 @@ def compute_earthworks(
       exactly, and ``on_grade_rule`` says so. It is never derived from
       ``accuracy_m``. ``net_geometric_volume_m3`` includes the residuals, so it
       does not depend on the tolerance.
+
+    Quantity export (``quantities``): items ``{item_code, description, unit,
+    quantity, source_digest, coverage_status, measured_fraction}``. An item whose
+    quantity rounds to 0.000 m³ is not emitted (the BoQ model requires
+    ``quantity > 0``); its code is listed in ``quantities_omitted_zero``. When
+    coverage is partial (NoData or boundary beyond the grid) the measured-only
+    volumes would understate the work, so the export is WITHHELD — no
+    ``quantities`` key, a ``quantities_withheld`` reason instead — unless the
+    caller passes ``accept_partial_coverage=True``; the items then carry
+    ``coverage_status="partial_coverage"`` and the measured fraction. All other
+    results are reported either way.
     """
     if not isinstance(surface, ElevationGrid):
         raise EarthworksInputError("surface: an ElevationGrid is required")
@@ -622,6 +634,8 @@ def compute_earthworks(
         tol = _finite("on_grade_tolerance_m", on_grade_tolerance_m)
         if tol < 0:
             raise EarthworksInputError("on_grade_tolerance_m: must be ≥ 0 when given")
+    if not isinstance(accept_partial_coverage, bool):
+        raise EarthworksInputError("accept_partial_coverage: True or False is required")
 
     cells = member_cells(surface, boundary)
     if not cells:
@@ -664,6 +678,7 @@ def compute_earthworks(
             "topsoil_strip_depth_m": topsoil,
             "topsoil_scope": topsoil_scope,
             "on_grade_tolerance_m": tol,
+            "accept_partial_coverage": accept_partial_coverage,
         },
     }
     digest = _source_digest(inputs)
@@ -774,7 +789,28 @@ def compute_earthworks(
                 "source_digest": digest,
             }
         )
-    result["quantities"] = items
+    coverage = result["coverage"]
+    exported, omitted_zero = [], []
+    for item in items:
+        if item["quantity"] <= 0:
+            omitted_zero.append(item["item_code"])
+            continue
+        item["coverage_status"] = result["status"]
+        item["measured_fraction"] = coverage["measured_fraction"]
+        exported.append(item)
+    if result["status"] != "complete" and not accept_partial_coverage:
+        result["quantities_withheld"] = {
+            "reason": "partial_coverage",
+            "measured_fraction": coverage["measured_fraction"],
+            "unmeasured_area_m2": coverage["unmeasured_area_m2"],
+            "note": (
+                "measured-only volumes would understate the work; complete the survey or "
+                "pass accept_partial_coverage=True to export them flagged as partial"
+            ),
+        }
+        return result
+    result["quantities"] = exported
+    result["quantities_omitted_zero"] = omitted_zero
     return result
 
 

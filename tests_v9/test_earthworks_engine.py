@@ -552,7 +552,8 @@ def test_shrink_swell_and_topsoil_outputs_are_omitted_when_not_given():
     res = compute_earthworks(grid(with_block(base, 0, 2, 0, 2, 10.5)), whole(4, 4), plane(10.0))
     for key in ("cut_loose_volume_m3", "fill_bank_volume_required_m3", "topsoil"):
         assert key not in res
-    assert [i["item_code"] for i in res["quantities"]] == ["EW-CUT", "EW-FILL"]
+    assert [i["item_code"] for i in res["quantities"]] == ["EW-CUT"]
+    assert res["quantities_omitted_zero"] == ["EW-FILL"]  # 0 m³ fill is not a BoQ line
 
 
 def test_shrink_swell_conversions_only_when_given():
@@ -573,11 +574,17 @@ def test_topsoil_items_only_with_explicit_depth_and_scope():
     rows[3][3] = None
     s = grid(rows)
     worked = compute_earthworks(
-        s, whole(4, 4), plane(10.0), topsoil_strip_depth_m=0.2, topsoil_scope="worked_cells"
+        s,
+        whole(4, 4),
+        plane(10.0),
+        topsoil_strip_depth_m=0.2,
+        topsoil_scope="worked_cells",
+        accept_partial_coverage=True,  # one NoData cell
     )
     assert worked["topsoil"]["area_m2"] == 16.0
     items = {i["item_code"]: i for i in worked["quantities"]}
-    assert set(items) == {"EW-CUT", "EW-FILL", "EW-TOPSOIL-STRIP", "EW-TOPSOIL-RESPREAD"}
+    assert set(items) == {"EW-CUT", "EW-TOPSOIL-STRIP", "EW-TOPSOIL-RESPREAD"}
+    assert worked["quantities_omitted_zero"] == ["EW-FILL"]
     assert items["EW-TOPSOIL-STRIP"]["quantity"] == pytest.approx(3.2)
     assert items["EW-TOPSOIL-RESPREAD"]["quantity"] == pytest.approx(3.2)
     assert worked["cut"]["volume_m3"] == 8.0  # topsoil not deducted from cut
@@ -602,15 +609,69 @@ def test_quantity_export_items_and_input_digest():
     c = compute_earthworks(grid(rows), whole(4, 4), plane(10.0, main=0.1))
     d = compute_earthworks(grid(rows, accuracy_m=0.05), whole(4, 4), plane(10.0))
     for item in a["quantities"]:
-        assert set(item) == {"item_code", "description", "unit", "quantity", "source_digest"}
+        assert set(item) == {
+            "item_code",
+            "description",
+            "unit",
+            "quantity",
+            "source_digest",
+            "coverage_status",
+            "measured_fraction",
+        }
         assert item["unit"] == "m3"
         assert item["source_digest"] == a["source_digest"]
+        assert item["coverage_status"] == "complete" and item["measured_fraction"] == 1.0
+        assert item["quantity"] > 0
     assert len(a["source_digest"]) == 64
     assert a["source_digest"] == b["source_digest"]
     assert a["source_digest"] != c["source_digest"]
     assert a["source_digest"] != d["source_digest"]  # accuracy is an input too
     cut = next(i for i in a["quantities"] if i["item_code"] == "EW-CUT")
     assert cut["quantity"] == 8.0
+
+
+def test_partial_coverage_withholds_the_quantity_export_unless_accepted():
+    rows = [[10.5] * 4 for _ in range(4)]
+    for r in range(2):
+        for c in range(4):
+            rows[r][c] = None  # half the field is NoData
+    s = grid(rows)
+    res = compute_earthworks(s, whole(4, 4), plane(10.0))
+    assert res["status"] == "partial_coverage"
+    assert "quantities" not in res  # an understated quantity must not look complete
+    assert res["quantities_withheld"]["reason"] == "partial_coverage"
+    assert res["quantities_withheld"]["measured_fraction"] == 0.5
+    assert res["quantities_withheld"]["unmeasured_area_m2"] == 32.0
+    assert res["cut"]["volume_m3"] == 16.0  # the measured result is still reported
+    ok = compute_earthworks(s, whole(4, 4), plane(10.0), accept_partial_coverage=True)
+    (cut,) = ok["quantities"]
+    assert cut["item_code"] == "EW-CUT" and cut["quantity"] == 16.0
+    assert cut["coverage_status"] == "partial_coverage" and cut["measured_fraction"] == 0.5
+    assert ok["source_digest"] != res["source_digest"]
+    # boundary beyond the grid is partial coverage too
+    beyond = compute_earthworks(
+        flat(2, 2, 10.5), FieldBoundary(rect(OX, OY - 4, OX + 8, OY), CRS), plane()
+    )
+    assert "quantities" not in beyond and beyond["quantities_withheld"]["measured_fraction"] == 0.5
+    with pytest.raises(EarthworksInputError, match="accept_partial_coverage"):
+        compute_earthworks(s, whole(4, 4), plane(10.0), accept_partial_coverage="yes")
+
+
+def test_zero_quantities_are_not_exported_as_boq_lines():
+    res = compute_earthworks(
+        flat(4, 4, 10.0),
+        whole(4, 4),
+        plane(10.0),
+        topsoil_strip_depth_m=0.2,
+        topsoil_scope="worked_cells",
+    )
+    assert res["quantities"] == []
+    assert res["quantities_omitted_zero"] == [
+        "EW-CUT",
+        "EW-FILL",
+        "EW-TOPSOIL-STRIP",
+        "EW-TOPSOIL-RESPREAD",
+    ]
 
 
 # ------------------------------------------------ best fit is only a suggestion
