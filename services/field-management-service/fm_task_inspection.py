@@ -295,20 +295,6 @@ def view(task: dict, events: list[dict], caller: Caller) -> dict:
         and approved["version"] == current["version"] == submitted["evidence_version"]
     )
     evidence_approved = bool(last and last["action"] == "approve" and approved_holds)
-    # This is an owner-side reference, not equipment ownership or maintenance authorization.
-    approved_equipment_reference = None
-    if (
-        evidence_approved
-        and task["status"] in (*OPEN_STATES, "completed")
-        and approved.get("equipment_id")
-        and approved.get("digest")
-    ):
-        approved_equipment_reference = {
-            "equipment_id": approved["equipment_id"],
-            "evidence_version": approved["version"],
-            "evidence_digest": approved["digest"],
-            "approval_revision": last["revision"],
-        }
     mine = task["assigned_to"] == caller.user_id
     return {
         "review_state": last["action"] if last else "assigned",
@@ -322,7 +308,6 @@ def view(task: dict, events: list[dict], caller: Caller) -> dict:
             "photo_content_sha256": str(photo["content_sha256"]).strip() if photo else None,
         },
         "evidence_approved": evidence_approved,
-        "approved_equipment_reference": approved_equipment_reference,
         "evidence_pending_review": (approved is not None and not approved_holds)
         or bool(last and last["action"] == "submit"),
         "revision": last["revision"] if last else 0,
