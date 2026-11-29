@@ -4242,14 +4242,6 @@
         {
           "type": "repository",
           "path": "services/sahool-platform/core/work_order_from_recommendation.py"
-        },
-        {
-          "type": "repository",
-          "path": "migrations/v294_inspection_work_order_link.down.sql"
-        },
-        {
-          "type": "repository",
-          "path": "migrations/v294_inspection_work_order_link.sql"
         }
       ],
       "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=1, tests=8, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
