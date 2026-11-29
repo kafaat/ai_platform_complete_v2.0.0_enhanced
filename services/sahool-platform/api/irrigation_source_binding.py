@@ -94,7 +94,8 @@ DECISION_GRADE_SAMPLE_QUALITY_LIST = sorted(DECISION_GRADE_SAMPLE_QUALITIES)
 
 # Resolve active bindings and their evidence in one tenant-scoped statement. The lateral lookup
 # can use the (tenant_id, water_source_id, sampled_at) index and retains the latest eligible sample
-# even if its EC is missing. Equal sample times have no policy-defined precedence.
+# even if its EC is missing. For equal sample times, prefer missing EC, then highest EC,
+# so conflicting evidence cannot select a less restrictive result; use id for a stable tie.
 ACTIVE_BINDINGS_SQL = """
 SELECT a.water_source_id,
        a.priority,
@@ -115,7 +116,7 @@ LEFT JOIN LATERAL (
     FROM irrigation_water_quality_samples q
     WHERE q.tenant_id = a.tenant_id AND q.water_source_id = a.water_source_id
       AND q.quality = ANY($3::text[])
-    ORDER BY q.sampled_at DESC
+    ORDER BY q.sampled_at DESC, q.ec_ds_m DESC NULLS FIRST, q.id ASC
     LIMIT 1
 ) latest ON true
 WHERE a.field_id = $1
