@@ -50,10 +50,20 @@ async def load_stored_mpc_schedules(
 
 
 async def _resolve_stored_schedules(req: FeasibilityRequest, user: UserSchema) -> None:
+    """Resolve stored references, then refuse any MPC schedule of another tenant."""
     scenario = req.lifecycle_scenario
-    digests = scenario.stored_schedule_digests() if scenario is not None else []
-    if not digests:
-        return  # inline/manual inputs only: the database is not touched
+    if scenario is None:
+        return
+    digests = scenario.stored_schedule_digests()
+    if digests:  # without stored references the database is not touched
+        await _attach_stored_schedules(scenario, digests, user)
+    try:
+        scenario.require_caller_tenant(str(user.tenant_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+async def _attach_stored_schedules(scenario, digests: list[str], user: UserSchema) -> None:
     try:
         tenant_id = str(UUID(str(user.tenant_id)))
     except ValueError as exc:

@@ -211,6 +211,8 @@ def test_reservoir_booster_hourly_plan_is_a_second_governed_source():
     assert record["periods"][0]["energy_scope"] == "booster_pump_only"
     assert "booster_energy_only_excludes_well_pumping" in record["limitations"]
     assert "source_plan_unmet_demand" in record["limitations"]
+    assert record["periods"][0]["source_digest_verified"] is None
+    assert "source_digest_not_recomputable" in record["limitations"]
 
 
 # ─── traceability digests ───────────────────────────────────────────────────
@@ -256,6 +258,53 @@ def test_a_different_schedule_changes_the_traceability_digest():
     )
 
 
+def test_a_genuine_schedule_recomputes_to_its_digest():
+    schedule = _schedule()
+    grid = _evaluate(_scenario(_derived_grid(_mpc_period(schedule))))["options"][0]
+    record = grid["quantity_provenance"]["derivation"]
+    assert record["periods"][0]["source_digest_verified"] is True
+    assert record["unverified_source_digests"] == []
+    assert "inline_source_digest_unverified" not in record["limitations"]
+    # Inline custody is never presented as platform-verified, even when the digest holds.
+    assert "inline_result_not_platform_verified" in record["limitations"]
+    provenance = grid["quantity_provenance"]["annual_energy_kwh"]
+    assert "inline_result_not_platform_verified" in provenance["limitations"]
+
+
+def test_tampered_content_under_the_original_digest_is_flagged_unverified():
+    """Actions ×100 (totals kept consistent) under the real digest: costed, but flagged."""
+    schedule = copy.deepcopy(_schedule())
+    for action in schedule["actions"]:
+        action["irrigation_volume_m3"] *= 100
+        action["expected_energy_kwh"] *= 100
+    schedule["scheduled_volume_m3"] = sum(a["irrigation_volume_m3"] for a in schedule["actions"])
+    schedule["objectives"]["j2_total_energy_kwh"] = sum(
+        a["expected_energy_kwh"] for a in schedule["actions"]
+    )
+    digest = schedule["schedule_digest"]
+    grid = _evaluate(_scenario(_derived_grid(_mpc_period(schedule))))["options"][0]
+    record = grid["quantity_provenance"]["derivation"]
+    assert record["periods"][0]["source_digest_verified"] is False
+    assert record["unverified_source_digests"] == [digest]
+    for name in ("annual_delivered_m3", "annual_energy_kwh"):
+        provenance = grid["quantity_provenance"][name]
+        assert provenance["unverified_source_digests"] == [digest]
+        assert "inline_source_digest_unverified" in provenance["limitations"]
+
+
+def test_another_tenants_schedule_is_refused_for_the_caller():
+    request = FeasibilityRequest(
+        area_ha=1,
+        yield_t_per_ha=1,
+        price_per_t=1,
+        lifecycle_scenario=_scenario(_derived_grid(_mpc_period(_schedule()))),
+    )
+    scenario = request.lifecycle_scenario
+    scenario.require_caller_tenant("tenant-1")  # the schedule's own tenant
+    with pytest.raises(ValueError, match="belongs to another tenant"):
+        scenario.require_caller_tenant("someone-else")
+
+
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [
@@ -299,6 +348,8 @@ def test_stored_reference_must_be_resolved_before_costing():
     grid = scenario.evaluate()["options"][0]
     record = grid["quantity_provenance"]["derivation"]
     assert record["periods"][0]["source_custody"] == "stored_tenant_record"
+    assert record["periods"][0]["source_digest_verified"] is True
+    assert "inline_result_not_platform_verified" not in record["limitations"]
     assert grid["assumptions"]["annual_delivered_m3"] == pytest.approx(
         _net_window(schedule)[0] * 2160 / 24
     )

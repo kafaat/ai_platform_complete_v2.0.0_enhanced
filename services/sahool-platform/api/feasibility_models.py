@@ -68,8 +68,20 @@ Design/simulation → documented quantities → cost/feasibility.
    tenant under RLS (``stored_tenant_record``) before deriving. An unknown digest is
    refused. Limitation (stated, not hidden): this module does not re-run the solver, so
    an inline result is bound to the cost **as supplied**; its arithmetic is cross-checked,
-   its inputs are not re-verified here. Only the stored path proves the schedule is one
-   the platform itself produced and persisted for this tenant.
+   its inputs are not re-verified here (limitation ``inline_result_not_platform_verified``
+   on every inline period). Only the stored path proves the schedule is one the platform
+   itself produced and persisted for this tenant.
+
+   Digest binding: the MPC ``schedule_digest`` is **recomputed** from the received
+   content (``recompute_mpc_schedule_digest``, the producer's key subset and JSON
+   settings). A period whose content does not hash to its digest keeps
+   ``source_digest_verified: false``, its digest is listed in
+   ``unverified_source_digests`` and the limitation ``inline_source_digest_unverified``
+   (``stored_source_digest_not_recomputable`` for a stored record) is carried into every
+   derived quantity's provenance. The booster ``content_digest`` hashes the network
+   request, which the result does not carry, so it is ``source_digest_not_recomputable``.
+   The route also refuses an MPC schedule whose ``tenant_id`` is not the caller's
+   (``LifecycleScenario.require_caller_tenant``).
 
 2. **Bill-of-quantities hook** (``QuantityItem`` + ``UnitRate`` → ``price_quantity_items``).
    Item contract (what the earthworks track emits for cut/fill and any later producer)::
@@ -100,6 +112,7 @@ import hashlib
 import json
 import math
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
@@ -219,6 +232,33 @@ def _agrees(total: float, declared: Any, label: str) -> None:
         raise ValueError(f"{label}: does not equal the sum of the result's own rows")
 
 
+# The producer's digest payload (hourly_energy_aware_irrigation_mpc.py, solve_…_mpc):
+# these keys of the published schedule, hashed with its own JSON settings. Its
+# ``required_refill_mm`` is hashed unrounded but published rounded to 6 decimals, so a
+# genuine schedule whose refill target is not exact at 6 decimals does not recompute;
+# that is reported as unverified, never treated as a match.
+_MPC_DIGEST_KEYS = (
+    "solver_version",
+    "tenant_id",
+    "field_id",
+    "season_id",
+    "initial_depletion_mm",
+    "taw_mm",
+    "raw_mm",
+    "required_refill_mm",
+    "actions",
+    "objectives",
+    "source_digests",
+)
+
+
+def recompute_mpc_schedule_digest(result: dict[str, Any]) -> str:
+    """The MPC ``schedule_digest`` recomputed from the received content."""
+    payload = {key: result.get(key) for key in _MPC_DIGEST_KEYS}
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
 def _soil_storage_correction(
     result: dict[str, Any], scheduled_mm: float, water_m3: float, energy_kwh: float
 ) -> dict[str, Any]:
@@ -320,6 +360,8 @@ def _mpc_period_totals(result: dict[str, Any], source_digest: str) -> dict[str, 
     limitations.extend(storage.pop("limitations"))
     upstream = result.get("source_digests")
     return {
+        # The digest named in the cost must be the digest OF the costed content.
+        "source_digest_verified": recompute_mpc_schedule_digest(result) == source_digest,
         "simulated_hours": simulated_hours,
         "simulated_water_m3": water,
         "simulated_energy_kwh": energy,
@@ -365,6 +407,8 @@ def _network_plan_period_totals(result: dict[str, Any], source_digest: str) -> d
     if str(result.get("status")) != "pass":
         limitations.append("source_network_result_degraded")
     return {
+        # content_digest hashes the network REQUEST, which the result does not carry.
+        "source_digest_verified": None,
         "simulated_hours": len(hours),
         "simulated_water_m3": water,
         "simulated_energy_kwh": energy,
@@ -422,6 +466,31 @@ class RepresentativePeriod(BaseModel):
         self._custody = "stored_tenant_record"
 
 
+def _custody_limitations(custody: str, digest_verified: bool | None) -> list[str]:
+    """What the platform did NOT verify about a period's source, stated in the record."""
+    limitations = []
+    if custody == "caller_supplied":
+        # Arithmetic is cross-checked; the solver's inputs are not re-run here.
+        limitations.append("inline_result_not_platform_verified")
+    if digest_verified is False:
+        limitations.append(
+            "inline_source_digest_unverified"
+            if custody == "caller_supplied"
+            else "stored_source_digest_not_recomputable"
+        )
+    elif digest_verified is None:
+        limitations.append("source_digest_not_recomputable")
+    return limitations
+
+
+def _tenant_key(value: Any) -> str:
+    text = str(value).strip()
+    try:
+        return str(UUID(text))
+    except ValueError:
+        return text
+
+
 def derive_annual_quantities(periods: list[RepresentativePeriod]) -> dict[str, Any]:
     """Scale simulated windows to a year (``representative_period_scaling.v1``)."""
     if len({p.source_digest for p in periods}) != len(periods):
@@ -452,6 +521,7 @@ def derive_annual_quantities(periods: list[RepresentativePeriod]) -> dict[str, A
             }
         )
         limitations.extend(totals["limitations"])
+        limitations.extend(_custody_limitations(period.custody, totals["source_digest_verified"]))
     subjects = {
         (r["subject"]["tenant_id"], r["subject"]["field_id"])
         for r in rows
@@ -473,6 +543,9 @@ def derive_annual_quantities(periods: list[RepresentativePeriod]) -> dict[str, A
         "annual_water_m3": math.fsum(r["annual_water_m3"] for r in rows),
         "annual_energy_kwh": math.fsum(r["annual_energy_kwh"] for r in rows),
         "source_digests": [r["source_digest"] for r in rows],
+        "unverified_source_digests": [
+            r["source_digest"] for r in rows if r["source_digest_verified"] is not True
+        ],
         "limitations": sorted(set(limitations)),
     }
     return {**record, "derivation_digest": canonical_digest(record)}
@@ -657,6 +730,8 @@ class SupplyOption(BaseModel):
                 "method": record["method"],
                 "derivation_digest": record["derivation_digest"],
                 "source_digests": record["source_digests"],
+                "unverified_source_digests": record["unverified_source_digests"],
+                "limitations": record["limitations"],
             }
             self._quantities = derived
             self._provenance = {
@@ -735,6 +810,21 @@ class LifecycleScenario(BaseModel):
         """Bind stored references to the tenant's records (``{schedule_digest: payload}``)."""
         for option in self.options:
             option.attach_stored(payloads)
+
+    def require_caller_tenant(self, tenant_id: str) -> None:
+        """Refuse an MPC schedule (inline or stored) that names another tenant."""
+        caller = _tenant_key(tenant_id)
+        for option in self.options:
+            if option.derived_from is None:
+                continue
+            for period in option.derived_from.periods:
+                if period.source_kind != MPC_SOURCE or period.result is None:
+                    continue
+                if _tenant_key(period.result.get("tenant_id")) != caller:
+                    raise ValueError(
+                        f"derived_from: schedule {period.source_digest} belongs to another "
+                        "tenant; only the caller's own schedules can size a cost"
+                    )
 
     def evaluate(self):
         results = []

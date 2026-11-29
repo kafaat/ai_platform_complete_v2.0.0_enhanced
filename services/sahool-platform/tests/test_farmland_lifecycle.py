@@ -183,6 +183,32 @@ def test_route_costs_a_schedule_derived_option_and_reports_its_provenance(pumpin
     assert "conflicts with derived_from" in conflict.text
 
 
+def test_route_refuses_an_inline_schedule_of_another_tenant(pumping_http):
+    """The caller is tenant-a; a schedule naming another tenant cannot size its cost."""
+    schedule = _solved_schedule(tenant_id="someone-else")
+    scenario = comparison()
+    grid = scenario["options"][0]
+    del grid["annual_delivered_m3"], grid["annual_energy_kwh"]
+    grid["derived_from"] = {
+        "method": "representative_period_scaling.v1",
+        "periods": [
+            {
+                "source_kind": "hourly_energy_aware_mpc",
+                "source_digest": schedule["schedule_digest"],
+                "source_ref": "summer week",
+                "represented_hours_per_year": 2160,
+                "result": schedule,
+            }
+        ],
+    }
+    client, headers = pumping_http
+    payload = {"area_ha": 50, "yield_t_per_ha": 1, "price_per_t": 10}
+    payload["lifecycle_scenario"] = scenario
+    response = client.post("/api/v1/economics/feasibility", json=payload, headers=headers)
+    assert response.status_code == 422, response.text
+    assert "belongs to another tenant" in response.text
+
+
 UUID_TENANT = "aaaaaaaa-0000-4000-8000-0000000fea5a"
 
 
