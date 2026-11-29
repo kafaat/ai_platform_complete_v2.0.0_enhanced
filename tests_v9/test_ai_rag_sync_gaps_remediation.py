@@ -132,20 +132,29 @@ def test_decision_confidence_caps_single_source_high_level():
 
 
 def test_field_state_projection_forwards_observed_at_for_stale_downgrade():
+    import json
+
     from api.field_state_projection import _compose_agronomic
 
     old_date = (datetime.now(UTC) - timedelta(days=30)).date()
+    ec_date = (datetime.now(UTC) - timedelta(days=12)).date()
     res = _compose_agronomic(
         field_id="f1",
         tenant_id="t1",
         ndvi_mean=0.65,
         soil_ec=1.2,
         ndvi_observed_at=old_date,
-        soil_ec_observed_at=old_date,
+        soil_ec_observed_at=ec_date,
     )
     assert res is not None
     assert any(c.get("type") == "stale_observation" for c in res["contradictions"])
     assert res["confidence"] == "low"
+
+    # Durable JSONB write/read round-trip preserves exact signal observation timestamps.
+    persisted = json.loads(json.dumps(res))
+    by_source = {row["source"]: row["observed_at"] for row in persisted["signal_observations"]}
+    assert by_source["ndvi"].startswith(old_date.isoformat())
+    assert by_source["soil_ec"].startswith(ec_date.isoformat())
 
 
 @pytest.mark.asyncio

@@ -694,6 +694,10 @@ def _compose_agronomic(
             "confidence_reason": cs.confidence_reason,
             "contradictions": list(cs.contradictions),
             "provenance": list(cs.provenance),
+            "signal_observations": [
+                {"source": source, "observed_at": observed}
+                for source, observed in cs.signal_observations
+            ],
         }
     except Exception:  # noqa: BLE001 — توحيد best-effort، لا يكسر الحالة التشغيليّة
         # هذا المسار يُفعّل تصعيد السلامة (Salinity>Vigor) — الفشل الصامت يعطّل
