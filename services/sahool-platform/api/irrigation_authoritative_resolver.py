@@ -44,6 +44,8 @@ class ResolvedHydraulicIntent:
     resources: tuple[ResourceRequest, ...]
     capability_id: str
     capability_digest: str
+    # ``node_type`` of each ``path_node_ids`` entry, origin first (``source`` or ``reservoir``).
+    node_types: tuple[str, ...] = ()
 
 
 _POLICY_BY_NODE = {
@@ -107,4 +109,5 @@ async def resolve_authoritative_intent(
         resources,
         str(cap["capability_id"]),
         str(cap["capability_digest"]),
+        tuple(str(by_id[UUID(str(node_id))]["node_type"]) for node_id in path),
     )

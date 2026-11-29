@@ -656,3 +656,117 @@ def test_paired_lab_sodium_does_not_estimate_without_consistent_evidence(overrid
     assert report["estimate"] is None
     assert report["reason"] == reason
     assert "gypsum_rate" in product.blocked_actions
+
+
+def test_reclamation_reference_profile_consumes_existing_clause_engine():
+    from datetime import date
+
+    req = _gypsum_scenario_request(
+        gypsum_scenario=None,
+        standards_profile_id="YE-default",
+        ec_lab_ds_m=6,
+        lab_sample={
+            "source_ref": "fixture:180ha/b/soil",
+            "observed_on": date.today(),
+            "ec_method": "saturation_extract_25c",
+        },
+    )
+    result = build_reclamation_assessment(req)
+    profile = result.provenance["standards_profile"]
+    report = profile["report"]
+    assert report["profile_id"] == "YE-default"
+    assert report["legally_binding"] is False
+    assert report["verdict"] == "non_compliant"
+    assert profile["local_compliance_evaluated"] is False
+    assert profile["execution_authorized"] is False
+    assert all(s["adoption"] == "reference_only" for s in report["standards"].values())
+    clauses = {(row["standard"], row["clause"]): row for row in report["results"]}
+    ec = clauses[("USDA-HB60@1954", "saline.ECe")]
+    assert ec["status"] == "fail"
+    assert ec["evidence"]["observed"]["source"] == "fixture:180ha/b/soil"
+    assert clauses[("FAO-29@rev1-1985", "T1.salinity.ECw")]["status"] == "not_evaluated"
+    assert "standards-profile.v1" in result.assessment_version
+    assert "reclamation_execution" in result.blocked_actions
+
+
+@pytest.mark.parametrize("lab_verified,method", [(False, "saturation_extract_25c"), (True, "1:5")])
+def test_reclamation_profile_never_promotes_unverified_or_incomparable_ec(lab_verified, method):
+    from datetime import date
+
+    result = build_reclamation_assessment(
+        _gypsum_scenario_request(
+            gypsum_scenario=None,
+            standards_profile_id="YE-default",
+            lab_verified=lab_verified,
+            ec_lab_ds_m=1,
+            esp_pct=None,
+            lab_sample={
+                "source_ref": "fixture:180ha/b/soil",
+                "observed_on": date.today(),
+                "ec_method": method,
+            },
+        )
+    )
+    report = result.provenance["standards_profile"]["report"]
+    assert report["verdict"] == "incomplete"
+    assert all(row["status"] != "pass" for row in report["results"])
+    assert report["legally_binding"] is False
+
+
+def test_reclamation_profile_opt_in_preserves_legacy_and_rejects_unknown_profile():
+    from pydantic import ValidationError
+
+    legacy = build_reclamation_assessment(_gypsum_scenario_request())
+    assert "standards_profile" not in legacy.provenance
+    assert "standards-profile.v1" not in legacy.assessment_version
+    with pytest.raises(ValidationError):
+        _gypsum_scenario_request(standards_profile_id="CN-unapproved")
+
+
+@pytest.mark.parametrize("offset_days", [-4000, 1])
+def test_reclamation_profile_does_not_reuse_stale_or_future_hb60_sample(offset_days):
+    from datetime import date, timedelta
+
+    result = build_reclamation_assessment(
+        _gypsum_scenario_request(
+            gypsum_scenario=None,
+            standards_profile_id="YE-default",
+            ec_lab_ds_m=1,
+            esp_pct=1,
+            lab_sample={
+                "source_ref": "fixture:180ha/b/soil",
+                "observed_on": date.today() + timedelta(days=offset_days),
+                "ec_method": "saturation_extract_25c",
+            },
+        )
+    )
+    report = result.provenance["standards_profile"]["report"]
+    assert report["verdict"] == "incomplete"
+    assert all(row["status"] not in {"pass", "fail"} for row in report["results"])
+
+
+def test_reclamation_reference_profile_without_a_sample_neither_grants_nor_revokes():
+    """The reference comparison is evidence only: with no sample it changes no action.
+
+    Without a lab sample it has no observation to compare, so every clause is not evaluated; a
+    caller opting into that non-binding view must get exactly the legacy action set, while a
+    sample (with or without the profile) keeps its own diagnostic-only block.
+    """
+    base = dict(gypsum_scenario=None, sodicity_probability=0.2, esp_pct=None)
+    legacy = build_reclamation_assessment(_gypsum_scenario_request(**base))
+    compared = build_reclamation_assessment(
+        _gypsum_scenario_request(**base, standards_profile_id="YE-default")
+    )
+    assert {"gypsum_rate", "leaching_requirement", "reclamation_execution"} <= set(
+        legacy.allowed_actions
+    )
+    assert compared.allowed_actions == legacy.allowed_actions
+    assert compared.blocked_actions == legacy.blocked_actions
+    profile = compared.provenance["standards_profile"]
+    assert profile["execution_authorized"] is False
+    assert profile["report"]["verdict"] == "incomplete"
+    assert profile["report"]["legally_binding"] is False
+    assert {row["status"] for row in profile["report"]["results"]} <= {
+        "not_evaluated",
+        "not_applicable",
+    }

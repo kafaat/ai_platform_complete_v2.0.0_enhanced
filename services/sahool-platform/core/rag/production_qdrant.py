@@ -634,6 +634,10 @@ class RetrievedAnnotation:
             "chunk_id": self.chunk.chunk_id,
             "document_id": self.chunk.document_id,
             "tenant_id": self.chunk.tenant_id,
+            # Explicit null distinguishes geometry-only chunks from legacy responses. An empty
+            # stored dimension ("" or [], as global references may carry it) is no field: it
+            # must stay a general reference, never an explicit field_scope_mismatch.
+            "field_id": self.chunk.metadata.get("field_id") or None,
             "spatial_scope": self.chunk.metadata.get(
                 "spatial_scope",
                 {"field_id": self.chunk.metadata["field_id"]}

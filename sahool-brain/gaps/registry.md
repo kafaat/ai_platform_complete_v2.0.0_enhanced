@@ -9650,7 +9650,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 
 ## IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01 — لا مسار حجز إنتاجيّ يخصم حصّة الحوض
 
-- **الحالة:** open — من مراجعة المستشفى المستقلّة لـ#1682 عند `584a4d4a`.
+- **الحالة:** partial — نقطة الدخول المحكومة `reserve_authoritative_intent` تفرض الحصّة الآن لحقول الآبار (حامل `claude/carrier-open-prs-20261129`، `ec2eb909`): الحقل من الهدف (والمنطقة عبر `management_zones.field_id`)، و`aquifer_allocation_blocker` على اتّصال المستدعي، وبئرٌ ⇒ بصمة الميزانيّة المخطَّطة إلزاميّة (`AQUIFER_BUDGET_DIGEST_REQUIRED`) وعقدة المنبع `source` وحدها تحمل الميزانيّة (`AQUIFER_BUDGET_NODE_NOT_SOURCE`) و`aquifer_period_budget_resolver(allow_synthetic=False)`؛ رابط غير محلول ⇒ `WATER_SOURCE_BINDING_UNRESOLVED`. أحمر على main: حقل بئر ومنطقة إدارة بلا بصمة حجزا بنجاح؛ أخضر: 20 حالة حيّة، 0 تخطٍّ. **الباقي:** لا مستدعٍ إنتاجيّ لنقطة الدخول نفسها بعد، ولا مسار إنتاجيّ ينقل الحجز إلى `active`/`released` (العامل الإنتاجيّ الوحيد `irrigation_reservation_lifecycle_worker.py:75` → `expire_due`)، فلا موضع لـ`settle_aquifer_reservation`؛ و`revoke_aquifer_budget` بلا مستدعٍ. أصلها: مراجعة المستشفى المستقلّة لـ#1682 عند `584a4d4a`.
 - **المصدر:** `services/sahool-platform/api/irrigation_authoritative_reservation.py:46` يستدعي `reserve_and_request_dispatch_db` بلا `resolve_period_volume_budget`؛ و`aquifer_period_budget_resolver` و`settle_aquifer_reservation` و`revoke_aquifer_budget` في `services/sahool-platform/api/irrigation_source_binding.py` بلا مستدعٍ إنتاجيّ.
 - **الأثر:** مسارا MPC يرفعان `AQUIFER_ALLOCATION_UNVERIFIED` لحقول الآبار ذات الحصّة المعتمدة ويسقفان **التوصية** بالحصّة، لكنّ الإرسال لا يخصمها ولا يعيد التحقّق منها. التوصيات وحدها، لا تشغيل.
 - **العلاج المقترح:** تمرير المحلِّل في مسار الحجز المحكوم ورفض عقد المصدر/البئر بلا محلِّل، ثمّ ربط التسوية بمسار الإغلاق.
@@ -9721,3 +9721,43 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
   - اختبارات نصّيّة فقط: `tests_v9/test_wave3_arch_ops_hygiene.py:20` و`tests_v9/test_wave1_readiness_safety.py:70`.
   - قرار iOS 15.5 (موافقة المالك 2026-11-29) بلا ADR: `mobile/sahool_app/ios/Podfile:2`، ولا ADR iOS في `docs/adr/`.
   - ملفّات الواجهة الجديدة غير مربوطة في سجلّ القدرات: `frontend/src/services/api/productivityZones.ts` في `docs/capability-registry/generated/mapping/unmapped_artifacts.json:2623`، و`frontend/src/services/api/gisCloudNative.ts` ملتبس في `ambiguous_artifacts.json:2212`.
+## PROCUREMENT-SCHEMA-OWNERSHIP-01 — جداول المشتريات التي يعتمد عليها جسر Odoo لا تنشئها أيّ هجرة
+
+- **الحالة:** open — قرار المالك (مراجعة قاعدة بيانات خارجيّة تحقّق منها المستشفى على `ae47c33d`، وأُعيد التحقّق على `2937d75d`).
+- **المصدر:** `services/odoo-bridge/erp_runtime.py:211-212` يربط `procurement` بـ`procurement_orders`/`procurement_order_items`، و`erp_runtime.py:570-580` يقرأ `procurement_orders`؛ لا هجرة في `migrations/` تنشئ أيّاً منهما (`v229_market_mcp_schema.sql:48,62` تنشئ `market_procurement_orders`/`market_procurement_items`، وهما جدولان آخران). `services/odoo-bridge/routers/sync.py:102` يكتفي بتفسير الغياب.
+- **القرار المطلوب:** مَن يملك سجلّات المشتريات — سهول (هجرة بعزل مستأجرين) أم نظام خارجيّ (عقد مصدر موثَّق). الإصلاح في طلب سحب مستقلّ بعد القرار.
+
+## ODOO-PROCUREMENT-N-PLUS-ONE-AND-CONNECTION-HELD-01 — مزامنة المشتريات تستعلم لكلّ طلب وتنادي الشبكة والاتّصال محجوز
+
+- **الحالة:** open — من المراجعة نفسها.
+- **المصدر:** `services/odoo-bridge/erp_runtime.py:577-608`: داخل `pool.acquire()` حلقة على حتّى 50 طلباً، استعلام بنود لكلّ طلب (`conn.fetch` في الحلقة)، ونداء `odoo.search_read` الشبكيّ والاتّصال ما زال محجوزاً.
+- **العلاج المقترح:** قراءتان على المجموعة، وتحرير الاتّصال قبل نداء الشبكة، وملكيّة محاولة مزامنة تمنع أوامر شراء مكرّرة. طلب سحب مستقلّ.
+
+## KG-OBJECT-REVERSE-LOOKUP-INDEX-01 — لا فهرس للبحث العكسيّ عن الحوافّ بالكائن
+
+- **الحالة:** open — من المراجعة نفسها.
+- **المصدر:** `services/knowledge-graph/kg_store.py:624-625` يفهرس `subject_id` و`relation` فقط؛ البحث بـ`object_id` (`kg_store.py:681-700`) بلا فهرس.
+- **العلاج المقترح:** فهرس مرشّح `(object_id, subject_id, relation, edge_id)` حسّن خطّة SQLite في المراجعة؛ يُقاس الزمن وكلفة الكتابة والحجم قبل اعتماده.
+
+## FIELD-CONTEXT-LIMIT-200-UNPAGED-01 — قراءتان في سياق الحقل بسقف 200 بلا ترقيم
+
+- **الحالة:** open — من المراجعة نفسها.
+- **المصدر:** `services/sahool-platform/api/field_context.py:343` و`field_context.py:392` (`LIMIT 200` بلا ترقيم ولا إشارة اقتطاع).
+- **المطلوب:** التحقّق هل تُخفى سجلّات فوق 200، ثمّ ترقيم أو إشارة اقتطاع صريحة.
+
+## FIELD-CONTEXT-BROAD-EXCEPT-SQL-01 — هل يُبتلع خطأ SQL داخل معاملة سياق الحقل؟
+
+- **الحالة:** fixed — تحقّق على `2937d75d`: الاستثناءات العريضة المبتلِعة اثنان فقط؛ `services/sahool-platform/api/field_context.py:238` مسار HTTP للتاريخ (لا SQL)، و`field_context.py:295` قراءة سياسة التوصيات وهي داخل savepoint منذ #1682 (`58f4737d`)، فلا تُجهِض المعاملة؛ و`field_context.py:593` يعيد الرفع إلّا لـ23503 الخاصّ بالحذف.
+- **المصدر:** مراجعة قاعدة البيانات الخارجيّة عبر المستشفى؛ فجوة الـsavepoint `FIELD-CONTEXT-POLICY-READ-NO-SAVEPOINT-01`.
+
+## OPEN-METEO-COMMERCIAL-KEY-HANDLING-01 — وضع Open-Meteo التجاريّ يسرّب المفتاح ولا يُغلَق آمناً خارج خدمة الطقس
+
+- **الحالة:** open — من مراجعة المستشفى لـ#1686 (جزء Open-Meteo لم يُحمَل؛ قرار سياسة الشروط التجاريّة `OPEN-METEO-COMMERCIAL-TERMS-01` ما زال للمالك).
+- **المصدر (في رأس #1686 `007e5fc3`، غير المحمول؛ main لا يحمل مفتاحاً تجاريّاً أصلاً):** تسريب المفتاح: `shared/wofost/engine.py:517` يسجّل `f"Open-Meteo failed: {e}"` ورسالة httpx تحمل `?apikey=`؛ `services/weather-service/open_meteo.py:851` (`readiness_probe`) يعيد `str(exc)` غير منقّح على `/readyz`؛ `services/mcp_servers/weather_server.py:244` يترك `raise_for_status` يرفع فيُسجَّل العنوان. عدم الإغلاق الآمن: موصّل المنصّة وخادم MCP وWOFOST تنادي المضيفات المجانيّة، ونداء أرشيف MCP (`weather_server.py:366`) لا يُرفق المفتاح.
+- **العلاج المقترح:** مساعد مشترك واحد لحقن المفتاح يستعمله المستدعون الأربعة، يرسل المفتاح للمضيف التجاريّ المُعدّ فقط بمطابقة مضيف تامّة (لا `endswith`)، وتنقيح الأخطاء، وتوثيق المتغيّرات في `.env.example`، واختبارات سلوك لا نصوص. واختبار `test_no_bypassrls_jobs_pool_imports_in_http_routers` يبالغ: `routers/automation.py:115,187` تبلغ مجمّع `sahool_jobs` عبر `weather_automation`.
+
+## EQUIPMENT-MAINTENANCE-NO-TENANT-COMPOSITE-FK-01 — صيانة المعدّات تشير إلى جدول معدّات عامّ بلا مفتاح أجنبيّ مركّب بالمستأجر
+
+- **الحالة:** open — من مراجعة المستشفى لـ#1677.
+- **المصدر:** `equipment_maintenance.equipment_id` يشير إلى `equipment(equipment_id)` العامّ بلا مفتاح أجنبيّ مركّب `(equipment_id, tenant_id)`؛ #1677 يقيّد الاستعلامات الخمسة بالمستأجر لكنّ القاعدة لا تمنع الربط العابر للمستأجرين.
+- **العلاج المقترح:** مفتاح أجنبيّ مركّب بالمستأجر في هجرة مستقلّة بعد فحص البيانات القائمة.

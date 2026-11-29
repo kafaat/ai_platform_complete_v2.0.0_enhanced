@@ -1091,3 +1091,291 @@ async def test_mpc_paths_read_the_approved_share_and_keep_the_block_without_it(l
             )
     finally:
         await pool.close()
+
+
+# --- governed entry point (IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01) ------------------------
+# ``reserve_authoritative_intent`` resolves target → persisted path → verified capability itself,
+# so these tests seed that chain as admin and reserve only by intent, as a production caller does.
+
+GOVERNED_AQUIFER = "cert-fixture:aquifer-governed"
+GOVERNED_AUTHORITY = "cert-fixture:no-real-authority"
+
+
+async def _seed_governed_path(ctx, *targets: tuple[str, str], origin="n1", terminal="nv"):
+    """Segment origin → terminal, a verified capability and one binding per (type, id)."""
+    admin, tenant, project = ctx["admin"], ctx["tenant"], ctx["project"]
+    await admin.execute(
+        "INSERT INTO irrigation_hydraulic_segments (tenant_id, project_id, from_node_id, "
+        "to_node_id, length_m, internal_diameter_mm, material, absolute_roughness_mm, "
+        "pressure_rating_bar) VALUES ($1,$2,$3,$4,100,100,'pvc',0.0015,10)",
+        tenant,
+        project,
+        ctx[origin],
+        ctx[terminal],
+    )
+    if not await admin.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM canonical_hydraulic_capabilities WHERE tenant_id=$1)",
+        tenant,
+    ):
+        well = await admin.fetchval(
+            "SELECT id FROM irrigation_wells WHERE tenant_id=$1 ORDER BY name LIMIT 1", tenant
+        )
+        pump = await admin.fetchval(
+            "INSERT INTO irrigation_pumps (tenant_id, project_id, water_source_id, well_id, "
+            "name, pump_type) VALUES ($1,$2,$3,$4,'cert-pump','submersible') RETURNING id",
+            tenant,
+            project,
+            ctx["source"],
+            well,
+        )
+        await admin.execute(
+            "INSERT INTO canonical_hydraulic_capabilities (capability_id, tenant_id, project_id, "
+            "well_id, pump_id, target_asset_id, status, operational_eligible, "
+            "maximum_deliverable_flow_lps, capability_digest, payload) "
+            "VALUES ($1,$2,$3,$4,$5,'cert-target','verified',true,1000,$6,'{}'::jsonb)",
+            f"cert-cap-{uuid4()}",
+            tenant,
+            project,
+            well,
+            pump,
+            "a" * 64,
+        )
+    for target_type, target_id in targets:
+        await admin.execute(
+            "INSERT INTO irrigation_target_bindings (tenant_id, project_id, terminal_node_id, "
+            "target_type, target_id, target_version_id, valid_from) "
+            "VALUES ($1,$2,$3,$4,$5,'tv1',$6)",
+            tenant,
+            project,
+            ctx[terminal],
+            target_type,
+            target_id,
+            VALID_FROM - timedelta(days=1),
+        )
+
+
+async def _reserve_governed(
+    ctx,
+    *,
+    target_id: str,
+    start: datetime,
+    flow: str,
+    ref: str,
+    digest: str | None = None,
+    target_type: str = "field",
+):
+    """Reserve by intent on the tenant-scoped connection; the digest only when one is planned."""
+    from api.irrigation_authoritative_reservation import reserve_authoritative_intent
+
+    app = ctx["app"]
+    extra = {} if digest is None else {"aquifer_budget_digest": digest}
+    await _scope(app, ctx["tenant"])
+    async with app.transaction():
+        return await reserve_authoritative_intent(
+            app,
+            tenant_id=ctx["tenant"],
+            project_id=ctx["project"],
+            target_type=target_type,
+            target_id=target_id,
+            target_version_id="tv1",
+            requested_start=start,
+            requested_end=start + HOUR,
+            requested_flow_m3h=Decimal(flow),
+            execution_ref_type="manual_execution",
+            execution_ref_id=ref,
+            calculation_model_version="aquifer-cert",
+            execution_port=_Port(),
+            correlation_id=ctx["tenant"],
+            **extra,
+        )
+
+
+async def _approved_budget(ctx, share: str = "2500") -> None:
+    await _insert_budget(
+        ctx["app"],
+        ctx,
+        share=share,
+        kind="approved",
+        aquifer=GOVERNED_AQUIFER,
+        authority=GOVERNED_AUTHORITY,
+    )
+
+
+async def _written(ctx) -> tuple[int, int]:
+    app = ctx["app"]
+    await _scope(app, ctx["tenant"])
+    return (
+        await app.fetchval("SELECT count(*) FROM hydraulic_capacity_evaluations"),
+        await app.fetchval("SELECT count(*) FROM irrigation_resource_reservations"),
+    )
+
+
+async def test_governed_reservation_charges_the_approved_share_of_a_well_field(live):
+    await _seed_governed_path(live, ("field", live["f1"]))
+    await _approved_budget(live)
+    start = PERIOD_START + HOUR
+    planned = await _view(live, start=start)
+    outcome = await _reserve_governed(
+        live,
+        target_id=live["f1"],
+        start=start,
+        flow="1000",
+        ref="governed-a",
+        digest=planned.budget_digest,
+    )
+    assert len(outcome.reservation_ids) == 2  # origin source + terminal valve
+    app = live["app"]
+    evidence = await app.fetchval(
+        "SELECT derating_factors -> 'period_volume_budgets' FROM hydraulic_capacity_evaluations "
+        "WHERE evaluation_id = $1::uuid",
+        outcome.evaluation_id,
+    )
+    import json
+
+    budgets = json.loads(evidence)
+    # Exactly the origin source node carries the aquifer charge, from the approved row.
+    assert list(budgets) == [str(live["n1"])]
+    assert budgets[str(live["n1"])]["shared_resource_id"] == GOVERNED_AQUIFER
+    assert budgets[str(live["n1"])]["evidence_ref"].endswith(planned.budget_digest)
+    after = await _view(live, start=start)
+    assert (after.unsettled_reserved_m3, after.remaining_m3) == (Decimal("1000"), Decimal("1500"))
+
+
+async def test_governed_reservation_of_a_well_field_requires_the_planned_digest(live):
+    await _seed_governed_path(live, ("field", live["f1"]))
+    await _approved_budget(live)
+    for digest in (None, "  "):
+        with pytest.raises(ValueError, match="^AQUIFER_BUDGET_DIGEST_REQUIRED$"):
+            await _reserve_governed(
+                live,
+                target_id=live["f1"],
+                start=PERIOD_START + HOUR,
+                flow="10",
+                ref="governed-no-digest",
+                digest=digest,
+            )
+    assert await _written(live) == (0, 0)
+
+
+async def test_governed_reservation_refuses_beyond_the_remaining_share(live):
+    _, adapter, _, _ = _modules()
+    await _seed_governed_path(live, ("field", live["f1"]))
+    await _approved_budget(live)
+    digest = (await _view(live)).budget_digest
+    await _reserve_governed(
+        live,
+        target_id=live["f1"],
+        start=PERIOD_START + HOUR,
+        flow="1500",
+        ref="governed-first",
+        digest=digest,
+    )
+    # A later window of the same period: the first governed reservation already holds 1500.
+    with pytest.raises(adapter.CapacityNotAdmissible) as refused:
+        await _reserve_governed(
+            live,
+            target_id=live["f1"],
+            start=PERIOD_START + 3 * HOUR,
+            flow="1500",
+            ref="governed-over",
+            digest=digest,
+        )
+    assert refused.value.admission.blocking_code == "PERIOD_VOLUME_EXCEEDED"
+    assert refused.value.resource_node_id == str(live["n1"])
+    assert await _written(live) == (1, 2)
+
+
+async def test_governed_reservation_refuses_a_synthetic_only_budget(live):
+    await _seed_governed_path(live, ("field", live["f1"]))
+    await _insert_budget(live["app"], live)  # declared_synthetic
+    view = await _view(live)
+    assert view.operational_authority is False
+    with pytest.raises(ValueError, match="^AQUIFER_BUDGET_SYNTHETIC_NOT_OPERATIONAL$"):
+        await _reserve_governed(
+            live,
+            target_id=live["f1"],
+            start=PERIOD_START + HOUR,
+            flow="10",
+            ref="governed-synthetic",
+            digest=view.budget_digest,
+        )
+    assert await _written(live) == (0, 0)
+
+
+async def test_governed_reservation_of_a_field_without_a_well_is_unchanged(live):
+    """Control: no well assignment, no digest, no budget resource, no aquifer charge."""
+    no_well = f"aq-nowell-{uuid4()}"
+    await _seed_governed_path(live, ("field", no_well))
+    await _approved_budget(live)
+    outcome = await _reserve_governed(
+        live, target_id=no_well, start=PERIOD_START + HOUR, flow="1000", ref="governed-no-well"
+    )
+    assert len(outcome.reservation_ids) == 2
+    app = live["app"]
+    factors = await app.fetchval(
+        "SELECT derating_factors::text FROM hydraulic_capacity_evaluations "
+        "WHERE evaluation_id = $1::uuid",
+        outcome.evaluation_id,
+    )
+    assert factors == "{}"
+    assert (await _view(live)).unsettled_reserved_m3 == Decimal("0")
+
+
+async def test_governed_reservation_resolves_a_management_zone_to_its_field(live):
+    zone, orphan = f"zone-{uuid4()}", f"zone-{uuid4()}"
+    await live["admin"].execute(
+        "INSERT INTO management_zones (zone_id, field_id, tenant_id) VALUES ($1,$2,$3)",
+        zone,
+        live["f1"],
+        live["tenant"],
+    )
+    await _seed_governed_path(live, ("management_zone", zone), ("management_zone", orphan))
+    await _approved_budget(live)
+    start = PERIOD_START + HOUR
+    with pytest.raises(ValueError, match="^AQUIFER_BUDGET_DIGEST_REQUIRED$"):
+        await _reserve_governed(
+            live, target_type="management_zone", target_id=zone, start=start, flow="10", ref="z0"
+        )
+    # A zone with no management_zones row has no field to check: refused, never guessed.
+    with pytest.raises(ValueError, match="^AQUIFER_TARGET_FIELD_UNRESOLVED$"):
+        await _reserve_governed(
+            live, target_type="management_zone", target_id=orphan, start=start, flow="10", ref="z1"
+        )
+    assert await _written(live) == (0, 0)
+    digest = (await _view(live, start=start)).budget_digest
+    await _reserve_governed(
+        live,
+        target_type="management_zone",
+        target_id=zone,
+        start=start,
+        flow="10",
+        ref="z2",
+        digest=digest,
+    )
+    assert (await _view(live, start=start)).unsettled_reserved_m3 == Decimal("10")
+
+
+async def test_governed_reservation_refuses_an_aquifer_charge_on_a_reservoir_origin(live):
+    admin = live["admin"]
+    for key, node_type in (("nr", "reservoir"), ("nv2", "valve")):
+        live[key] = uuid4()
+        await admin.execute(
+            "INSERT INTO irrigation_hydraulic_nodes (id, tenant_id, project_id, node_type, "
+            "elevation_m) VALUES ($1,$2,$3,$4,0)",
+            live[key],
+            live["tenant"],
+            live["project"],
+            node_type,
+        )
+    await _seed_governed_path(live, ("field", live["f2"]), origin="nr", terminal="nv2")
+    await _approved_budget(live)
+    with pytest.raises(ValueError, match="^AQUIFER_BUDGET_NODE_NOT_SOURCE$"):
+        await _reserve_governed(
+            live,
+            target_id=live["f2"],
+            start=PERIOD_START + HOUR,
+            flow="10",
+            ref="governed-reservoir",
+            digest=(await _view(live, field_key="f2")).budget_digest,
+        )
+    assert await _written(live) == (0, 0)
