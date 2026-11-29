@@ -8,13 +8,14 @@ from statistics import fmean
 
 from compliance_engine import Observation, evaluate_profile
 from land_quality import (
+    SalinitySodicityClass,
     classify_salinity_sodicity,
     esp_from_exchangeable_na,
     gypsum_requirement,
     gypsum_requirement_from_exchangeable_na,
     land_capability,
 )
-from standards_registry import SATURATION_EXTRACT_25C, default_registry
+from standards_registry import default_registry
 
 from shared.contracts.soil.p3 import (
     AnalogFieldProduct,
@@ -456,21 +457,31 @@ def _land_capability_scenario(req: ReclamationAssessmentRequest) -> dict | None:
     }
 
 
-def _reclamation_reference_profile(req: ReclamationAssessmentRequest, esp: float | None) -> dict | None:
+def _reclamation_reference_profile(
+    req: ReclamationAssessmentRequest,
+    esp: float | None,
+    lab_class: SalinitySodicityClass | None,
+) -> dict | None:
     """Evaluate a server-known literature profile; caller evidence never grants adoption."""
     if req.standards_profile_id is None:
         return None
     observations = []
     sample = req.lab_sample
-    if req.lab_verified and sample is not None:
-        if req.ec_lab_ds_m is not None and sample.ec_method == SATURATION_EXTRACT_25C:
+    # Reuse the HB60 method, freshness and validity gates already evaluated by P3.
+    # Otherwise indicative clauses with no age gate could promote stale observations.
+    if sample is not None and lab_class is not None:
+        if req.ec_lab_ds_m is not None and lab_class.saline is not None:
             observations.append(
                 Observation(
-                    "ece_ds_m", req.ec_lab_ds_m, "dS/m", sample.source_ref,
-                    sample.observed_on, sample.ec_method,
+                    "ece_ds_m",
+                    req.ec_lab_ds_m,
+                    "dS/m",
+                    sample.source_ref,
+                    sample.observed_on,
+                    sample.ec_method,
                 )
             )
-        if esp is not None:
+        if esp is not None and lab_class.sodic is not None:
             observations.append(
                 Observation("esp_pct", esp, "%", sample.source_ref, sample.observed_on)
             )
@@ -540,7 +551,7 @@ def build_reclamation_assessment(req: ReclamationAssessmentRequest) -> Reclamati
             observed_on=sample.observed_on if sample else None,
             source=sample.source_ref if sample else f"reclamation_request:{req.field_id}",
         )
-    standards_profile = _reclamation_reference_profile(req, classification_esp)
+    standards_profile = _reclamation_reference_profile(req, classification_esp, lab_class)
     lab_sodic = bool(lab_class and lab_class.sodic is True)
     lab_saline = bool(lab_class and lab_class.saline is True)
     if req.salinity_probability <= 0.45 and lab_saline:
