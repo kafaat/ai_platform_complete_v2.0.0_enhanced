@@ -105,7 +105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "abc0ca238dd83b543871a683d0792a229ef185869213e7640405274b3001b0e7"
+          "content": "7602df5e5e0c2df44eec4b613c3336904b52f93de2d787e57b28fcb83bc77571"
         }
       ],
       "name": "docker-compose.v9.yml",

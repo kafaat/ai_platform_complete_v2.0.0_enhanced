@@ -149,3 +149,12 @@ async def test_sync_router_reports_queue_full_operations_explicitly(monkeypatch)
     assert res["op_status"][overflow_id] == "queue_full"
     assert res["op_status"]["existing-1"] == "queued"
     assert "امتلاء" in res["reason_ar"]
+
+
+def test_compose_ai_agronomist_forwards_sahool_env():
+    import yaml
+
+    compose = yaml.safe_load((ROOT / "docker-compose.v9.yml").read_text(encoding="utf-8"))
+    env = compose["services"]["sahool-ai-agronomist"]["environment"]
+    assert "SAHOOL_ENV" in env
+    assert "${SAHOOL_ENV" in str(env["SAHOOL_ENV"])

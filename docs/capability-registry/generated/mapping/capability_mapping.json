@@ -33,7 +33,7 @@
     },
     "test_dependency_files": 2096,
     "test_dependency_edges": 5732,
-    "test_dependency_bounded_files": 1205,
+    "test_dependency_bounded_files": 1204,
     "test_dependency_unresolved_relations": 560
   },
   "capabilities": [
@@ -78636,8 +78636,10 @@
     },
     {
       "test": "tests_v9/test_ai_rag_sync_gaps_remediation.py",
-      "bounded": true,
-      "unbounded_reasons": [],
+      "bounded": false,
+      "unbounded_reasons": [
+        "reads_repository_data_file"
+      ],
       "edges": [
         {
           "source": "services/ai_agronomist/__init__.py",
