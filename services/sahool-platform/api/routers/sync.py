@@ -219,12 +219,9 @@ async def sync(
     # ٣) نأخذ الدفعة الفعليّة من رأس الـqueue (FIFO، QUEUED فقط) — نفس ما كان
     #     sync_cycle سيعالجه — لنُثبّت بالضبط ما نعالج (إصلاح: كانت الكتابة تخصّ
     #     عمليّات هذا الطلب فقط بينما الـqueue قد يحوي أقدم، فتُعلَّم FAILED بلا رجعة).
-    accepted_count = len(incoming_ops) - len(forbidden_status) - len(queue_full_status)
-    batch = (
-        _OFFLINE_QUEUE.peek_pending(tenant_id, limit=max(accepted_count, 1))
-        if accepted_count > 0 or not queue_full_status
-        else []
-    )
+    #     حتّى عند امتلاء الطابور ورفض العمليّات الواردة، نواصل تصريف العمليّات
+    #     المقبولة سلفاً كي لا يتجمّد الطابور الممتلئ بلا مخرج.
+    batch = _OFFLINE_QUEUE.peek_pending(tenant_id, limit=max(len(incoming_ops), 1))
 
     # ٤) نُثبّت كلّ عمليّة في الدفعة بمتانة ضمن سياق RLS. الناجح ⇒ SYNCED؛ الفاشل
     #    يبقى QUEUED (لا FAILED) ليُعاد في الدورة التالية (peek_pending يُرجع QUEUED

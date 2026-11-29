@@ -145,5 +145,7 @@ async def test_sync_router_reports_queue_full_operations_explicitly(monkeypatch)
     res = await sync_router.sync(req=req, user=user)
     assert res["failed"] == 1
     assert res["queue_full"] == 1
+    assert res["queued"] == 1
     assert res["op_status"][overflow_id] == "queue_full"
-    assert "ممتلئ" in res["reason_ar"]
+    assert res["op_status"]["existing-1"] == "queued"
+    assert "امتلاء" in res["reason_ar"]
