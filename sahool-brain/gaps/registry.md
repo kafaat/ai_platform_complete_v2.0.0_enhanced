@@ -9761,3 +9761,39 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — من مراجعة المستشفى لـ#1677.
 - **المصدر:** `equipment_maintenance.equipment_id` يشير إلى `equipment(equipment_id)` العامّ بلا مفتاح أجنبيّ مركّب `(equipment_id, tenant_id)`؛ #1677 يقيّد الاستعلامات الخمسة بالمستأجر لكنّ القاعدة لا تمنع الربط العابر للمستأجرين.
 - **العلاج المقترح:** مفتاح أجنبيّ مركّب بالمستأجر في هجرة مستقلّة بعد فحص البيانات القائمة.
+
+## PROCESS-1691-BOT-MERGE-NO-REVIEW — بوت Devin دمج #1691 بلا مراجعة ولا موافقة مالك
+
+- **الحالة:** open — من مراجعة المستشفى اللاحقة لـ#1691 (حوكمة). إجراء مالك.
+- **المصدر:** #1691 دمجه `devin-ai-integration[bot]` الساعة 17:16:42Z كـ`f9b3d138` (`merged_by` البوت نفسه)، بلا مراجعة المستشفى وبلا موافقة مالك منقولة إليه؛ الدمج الذاتيّ الثاني اليوم بعد #1689 (`ed596d26`). المتن يقول «Requested by: @tahaadel504» — على المالك تأكيد أنّ هذا الحساب مُخوَّل بطلب العمل.
+- **العلاج:** حماية فرع تشترط مراجعة المالك قبل الدمج (إجراء المالك في إعدادات GitHub).
+
+## PLATFORM-PROD-ALIAS-STARTUP-WIDENING — `SAHOOL_ENV=prod` صار إنتاجاً عند إعادة نشر المنصّة
+
+- **الحالة:** open — المراجعة نفسها. متوسّط، غير متحقَّق. غير حيّ: `sahool-platform` مثبَّت على `c0dd35a4`.
+- **المصدر:** `services/sahool-platform/api/main.py:124` و`services/sahool-platform/core/prod_readiness.py:29` يقبلان `prod` مع `production`. عند إعادة نشر المنصّة تنقلب أيّ بيئة قيمتها `prod` إلى سلوك الإنتاج: يرفض الإقلاع بلا RS256 ما لم يُضبط `SAHOOL_ALLOW_HS256_IN_PROD` (`main.py:134`)، ويرفض السرّ الضعيف (`main.py:146`)، وتُعطَّل مصادقة التطوير (`main.py:166`). الاتّجاه صحيح أمنيّاً، لكنّ قيمة Railway لم يتحقّق منها أحد (لا تقرأ الجلسات المتغيّرات؛ يتحقّق المالك منها في اللوحة قبل نقل فرع النشر). تغيير الجاهزيّة (`prod_readiness.py:57-73`) يمسّ تقرير الإدارة `/api/v1/admin/readiness` فقط (`api/routers/readiness.py:28`)، لا فحص الصحّة.
+
+## IRR-MPC-LEDGER-FARM-SCOPE-CLAIM-DEPENDS-ON-V287 — نطاق المزرعة على دفتر الماء يعتمد v287 المعلّقة إنتاجيّاً
+
+- **الحالة:** open — المراجعة نفسها. منخفض.
+- **المصدر:** `services/sahool-platform/api/routers/irrigation_mpc.py:101-103` يربط `water_ledger` بـ`fields` فيحكم RLS الحقول القراءة. ادّعاء الطلب أنّ `v287_farm_access_grants` يحكمها لا يصحّ في الإنتاج لأنّ v287 معلّقة هناك. والربط يغفل `f.tenant_id = wl.tenant_id` خلافاً لـ`services/sahool-platform/api/lab_store.py:67` (غير مؤذٍ لأنّ `fields.field_id` مفتاح أساسيّ، لكنّه غير متّسق). ومتن الطلب يكتب `f.id` والشيفرة `f.field_id` (الشيفرة صحيحة).
+
+## SYNC-CLAIM-FAIL-CLOSED-STALE-COMMENT — تعليق المطالبة يناقض السلوك المُغلَق
+
+- **الحالة:** open — المراجعة نفسها. منخفض.
+- **المصدر:** `services/sahool-platform/api/routers/sync.py:261-262` يقول إنّ تعذّر المطالبة «ارتداد للسلوك السابق (بلا حارس)»، والشيفرة في `:266-268` صارت مُغلَقة (`claimed = False` ⇒ تبقى QUEUED).
+
+## SYNC-QUEUE-FULL-SILENT-DROP — `/sync` لا يُعلن إسقاط عمليّة امتلأ لها الطابور
+
+- **الحالة:** open — المراجعة نفسها. منخفض، سابق، عولج جزئيّاً.
+- **المصدر:** `record_operation_offline` يضع FAILED/`offline_queue_full` عند فشل الإدراج (`services/sahool-platform/core/offline_first.py:396-398`)، و`api/routers/observations.py:88-93` يجيب 503؛ لكنّ `/sync` (`api/routers/sync.py:199`) يتجاهل الحالة: العمليّة تأخذ `op_id` ولا تدخل الدفعة (`peek_pending`، `sync.py:220`) ولا تنال `op_status` (`sync.py:232`)، فلا إشارة للعميل لكلّ عمليّة أنّها أُسقطت.
+
+## HOURLY-MPC-DEFERRAL-UNMEASURED-LIVE — تأجيل الريّ إلى نافذة أرخص بلا قياس على بيانات حقيقيّة
+
+- **الحالة:** open — المراجعة نفسها. منخفض.
+- **المصدر:** `services/sahool-platform/api/hourly_energy_aware_irrigation_mpc.py:123-190` و`:484-503` يضيفان التأجيل المبنيّ على التوقّع؛ الحرّاس سليمة (لا تأجيل عند Dr>RAW، فحص إجهاد كلّ ساعة محاكاة، وFalse إن لم يغطِّ الأفق الهدف)، لكنّ المختبر قاسه TEST_RESULT_ONLY بلا حقل أو تعرفة حقيقيّة. جانبيّاً: حالة ماء متدهورة تضع `mode=ENERGY_CONSTRAINED` (`:569`) وهو وسم خاطئ (القيد حالة ماء لا طاقة)؛ و`canonical_water_state["limitations"]` يُكرَّر بلا فحص قائمة (`:288`) فتتفكّك السلسلة النصّيّة حروفاً.
+
+## HUB-REC-ID-NOT-SCOPED — `rec_id` في المحور غير مقيَّد بالحقل أو المستأجر
+
+- **الحالة:** open — المراجعة نفسها. ملاحظة.
+- **المصدر:** `services/sahool-platform/api/recommendations_hub.py:58-68` يجزّئ category|priority|source|title|detail فقط، بلا حقل ولا مستأجر ولا موسم؛ النصّ نفسه على حقلين يعطي المعرّف نفسه. ويشارك الاسم `rec_id` المفتاح المخزَّن في `api/routers/recommendations.py:100` (مخطّط uuid/«weather-…») بدلالة مختلفة. غير مخزَّن اليوم، فهو خطر تسمية/تتبّع فقط؛ ويستورد `hashlib` داخل الدالّة.
