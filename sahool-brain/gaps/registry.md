@@ -9681,3 +9681,9 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 
 - **الحالة:** open — من مراجعة #1682 (المستشفى).
 - **المصدر:** «ECe وECw لا يختلطان» يصحّ داخل `shared/agronomy/crop_salinity.py` فقط؛ `services/sahool-platform/core/engines/deficit_irrigation.py:96` و`services/sahool-platform/core/guardrails.py:116` يخلطان الكمّيّتين. سابق: `soil_science.crop_suitability(ec=nan)` يعطي 1.0.
+
+## ECONOMICS-STORED-SCHEDULE-VISIBILITY-COUPLING-01 — حجب الجداول المخزَّنة يستورد دالّة راوتر خاصّة ويفتح اتّصالاً لكلّ حقل
+
+- **الحالة:** open — من مراجعة المستشفى الفرقيّة لـ#1682 عند `4899949f` (SHOULD-FIX تحت معيار المالك، غير حاجب).
+- **المصدر:** `services/sahool-platform/api/routers/economics.py:26` يستورد `_field_belongs_to_tenant` الخاصّة من `api.routers.irrigation_mpc`؛ و`services/sahool-platform/api/routers/economics.py:64` يستدعيها لكلّ حقل (اتّصال لكلّ حقل، حتّى 36 حقلاً).
+- **العلاج المقترح:** نقل فحص الرؤية إلى وحدة مشتركة (مثل `api/field_access.py`) واستعلام رؤية واحد على مجموعة الحقول في اتّصال واحد، مع إبقاء الإجابة 422 المطابقة للبصمة المجهولة.
