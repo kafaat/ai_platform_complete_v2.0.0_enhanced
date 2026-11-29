@@ -585,7 +585,7 @@ def test_axis_aligned_transect_validates_in_bounded_time(axis, n):
             cwd=repo,
             env={**os.environ, "PYTHONPATH": str(repo)},
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             timeout=30,
             check=False,
         )
