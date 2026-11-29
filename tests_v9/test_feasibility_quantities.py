@@ -797,3 +797,52 @@ def test_the_stored_schedule_reader_has_no_tenant_only_mode():
     assert "routers.irrigation_mpc import" not in module, (
         "economics must not borrow a private router helper; the field predicate lives in its SQL"
     )
+
+
+def test_rtk_design_quantities_feed_existing_shared_lifecycle_costs():
+    """Use real survey, gridding, earthworks and costing, not a hand-written BoQ."""
+    from dataclasses import replace
+
+    from shared.precision_agriculture.earthworks import compute_earthworks_from_rtk
+    from test_rtk_survey import _lattice_result, _rtk_earthworks_design
+
+    boundary, plane = _rtk_earthworks_design()
+    plane = replace(
+        plane, reference_elevation_m=1500.01, main_slope_pct=0.0, cross_slope_pct=0.0
+    )
+    result = compute_earthworks_from_rtk(
+        _lattice_result(), boundary, plane, cell_size_m=1.0, search_radius_m=1.0
+    )
+    assert result["status"] == "complete"
+    # Independent analytic control: 100 one-square-metre cells on the known plane.
+    depths = [
+        0.004 * (c + 0.5) - 0.002 * (r + 0.5) - 0.01
+        for r in range(10)
+        for c in range(10)
+    ]
+    cut = round(sum(max(d, 0.0) for d in depths), 3)
+    fill = round(sum(max(-d, 0.0) for d in depths), 3)
+    assert cut > 0 and fill > 0
+    items = result["costing_quantity_items"]
+    assert {item["item_code"]: item["quantity"] for item in items} == pytest.approx(
+        {"EW-CUT": cut, "EW-FILL": fill}
+    )
+    assert {item["source_digest"] for item in items} == {result["source_digest"]}
+    assert all("not verified" in item["source_ref"] for item in items)
+    # The richer evidence output is intentionally not a strict QuantityItem.
+    with pytest.raises(ValidationError):
+        _evaluate(
+            dict(_scenario(), shared_quantity_items=result["quantities"], shared_unit_rates=_rates())
+        )
+    report = _evaluate(dict(_scenario(), shared_quantity_items=items, shared_unit_rates=_rates()))
+    plain = _evaluate(_scenario())
+    for before, after in zip(plain["options"], report["options"], strict=True):
+        assert after["capex"] == pytest.approx(before["capex"] + cut * 2 + fill * 1.5)
+        priced = [line for line in after["boq_lines"] if line.get("scope") == "scenario"]
+        assert {line["quantity_source_digest"] for line in priced} == {result["source_digest"]}
+
+    partial = compute_earthworks_from_rtk(
+        _lattice_result(n=4), boundary, plane, cell_size_m=1.0, search_radius_m=1.0
+    )
+    assert partial["status"] == "partial_coverage"
+    assert "costing_quantity_items" not in partial
