@@ -306,3 +306,81 @@ def test_hourly_mpc_verified_water_state_with_runoff_caveat_stays_verified():
     )
     assert res.status == "verified"
     assert res.limitations == []
+
+
+def test_hourly_mpc_does_not_defer_across_midnight_when_next_day_quota_causes_stress():
+    from api.hourly_energy_aware_irrigation_mpc import solve_hourly_energy_aware_mpc
+
+    ws, cap, gate, _ = _base_hourly_mpc_inputs(quality_status="verified")
+    ws["depletion_mm"] = 30.0  # raw=40, target=20, required_refill=10 mm
+    cap["maximum_daily_depth_mm"] = 6.0  # needs 2 days (today + tomorrow) to deliver 10 mm
+    cap["maximum_safe_depth_mm_event"] = 6.0
+    forecast = [
+        {
+            "hour": "2026-11-29T23:00:00Z",
+            "etc_mm": 2.0,
+            "effective_rain_mm": 0.0,
+            "maximum_available_power_kw": 100.0,
+            "maximum_starting_kva": 100.0,
+            "permitted_load_ids": ["pump-1"],
+            "energy_window_digest": "d" * 64,
+            "energy_cost_per_kwh": 0.50,
+            "renewable_fraction": 0.0,
+        },
+        {
+            "hour": "2026-11-30T00:00:00Z",
+            "etc_mm": 4.0,
+            "effective_rain_mm": 0.0,
+            "maximum_available_power_kw": 100.0,
+            "maximum_starting_kva": 100.0,
+            "permitted_load_ids": ["pump-1"],
+            "energy_window_digest": "e" * 64,
+            "energy_cost_per_kwh": 0.05,
+            "renewable_fraction": 1.0,
+        },
+        {
+            "hour": "2026-11-30T01:00:00Z",
+            "etc_mm": 4.0,
+            "effective_rain_mm": 0.0,
+            "maximum_available_power_kw": 100.0,
+            "maximum_starting_kva": 100.0,
+            "permitted_load_ids": ["pump-1"],
+            "energy_window_digest": "f" * 64,
+            "energy_cost_per_kwh": 0.05,
+            "renewable_fraction": 1.0,
+        },
+        {
+            "hour": "2026-11-30T02:00:00Z",
+            "etc_mm": 4.0,
+            "effective_rain_mm": 0.0,
+            "maximum_available_power_kw": 100.0,
+            "maximum_starting_kva": 100.0,
+            "permitted_load_ids": ["pump-1"],
+            "energy_window_digest": "1" * 64,
+            "energy_cost_per_kwh": 0.05,
+            "renewable_fraction": 1.0,
+        },
+    ]
+    res = solve_hourly_energy_aware_mpc(
+        tenant_id="t1",
+        field_id="f1",
+        season_id="s1",
+        area_ha=1.0,
+        canonical_water_state=ws,
+        irrigation_capability=cap,
+        commissioning_gate=gate,
+        hourly_forecast=forecast,
+        target_depletion_fraction_of_raw=0.5,
+    )
+    # Must use today's 23:00Z quota so tomorrow's 6 mm daily cap does not leave crop stressed
+    assert res.status == "verified"
+    assert res.actions[0]["hour"] == "2026-11-29T23:00:00Z"
+    assert res.objectives["j1_critical_stress_hours"] == 0
+
+
+def test_irrigation_mpc_latest_ledger_depletion_joins_fields_on_field_id():
+    src = (ROOT / "services/sahool-platform/api/routers/irrigation_mpc.py").read_text(
+        encoding="utf-8"
+    )
+    assert "ON f.field_id = wl.field_id" in src
+    assert "ON f.id = wl.field_id" not in src
