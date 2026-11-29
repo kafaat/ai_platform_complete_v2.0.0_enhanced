@@ -243,22 +243,19 @@ def detect_superseded(
         if op.status != SyncStatus.QUEUED:
             continue
         if op.kind == OperationKind.OBSERVATION_CREATE:
-            entity_key = (
-                op.kind,
-                op.payload.get("field_id"),
-                op.payload.get("observable_id"),
-            )
-            if None in entity_key:
+            fid = op.payload.get("field_id")
+            oid = op.payload.get("observable_id")
+            if not isinstance(fid, (str, int, float)) or not isinstance(oid, (str, int, float)):
                 continue
-            key = (*entity_key, op.payload.get("measured_at") or "")
+            raw_ts = op.payload.get("measured_at")
+            ts_key = raw_ts if isinstance(raw_ts, (str, int, float)) else ""
+            key = (op.kind, fid, oid, ts_key)
         else:
-            key = (
-                op.kind,
-                op.payload.get("field_id"),
-                op.payload.get("activity_id") or op.payload.get("observable_id"),
-            )
-            if None in key:
+            fid = op.payload.get("field_id")
+            eid = op.payload.get("activity_id") or op.payload.get("observable_id")
+            if not isinstance(fid, (str, int, float)) or not isinstance(eid, (str, int, float)):
                 continue
+            key = (op.kind, fid, eid)
         prev = by_key.get(key)
         if prev:
             superseded_pairs.append((prev, op.op_id))
