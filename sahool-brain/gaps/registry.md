@@ -9419,7 +9419,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 
 ## CROP-SUITABILITY-IMPLEMENTATIONS-DIVERGE-01 — تطبيقات ملاءمة المحاصيل تختلف في الصنف
 
-- **الحالة:** open — ينتظر قرار المالك في الجدول المرجعيّ (المقترح: Maas–Hoffman / FAO-29 الجدول 4).
+- **الحالة:** partial — في `claude/farmland-remaining-gaps-20261129`: عقد معنى لكلّ رقم ملوحة (`shared/agronomy/crop_salinity.py`: الكمّيّة وطريقة القياس والمعنى — حدّ الصفر غير عتبة بدء تراجع الغلّة) دون تغيير أيّ رقم، ورفض قيمتين مختلفتين من مصدر واحد، وتقرير الأثر في `docs/farmland/SUITABILITY_POLICY_IMPACT.md`. ما زال الجدول المرجعيّ قرار المالك (المقترح: Maas–Hoffman / FAO-29 الجدول 4). سابقاً: open — ينتظر قرار المالك في الجدول المرجعيّ.
 - **المصدر:** موجود أربع مرّات عبر خدمتين ([`docs/farmland/PHASE2_BASELINE_main_35c305c2.md`](../../docs/farmland/PHASE2_BASELINE_main_35c305c2.md))؛ قياس `api/crop_suitability.py` مقابل `soil_science.py`: 30 من 168 خلافَ صنف و10 انقلابات صالح/غير صالح (نخيل التمر عند pH 6.5: «excellent» مقابل «unsuitable»؛ حدّ ECe للذرة البيضاء 6.5 مقابل 8.0 مقابل Maas–Hoffman 6.8).
 
 
@@ -9440,7 +9440,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 
 ## IRRIGATION-AQUIFER-ALLOCATION-UNVERIFIED-01 — أداء البئر لا يثبت تخصيص المورد الجوفي
 
-- **الحالة:** open — يحجب مرشح #1649 التشغيل دون تخصيص مستقل؛ سلطة التحقق من الدليل وتوزيع المورد المشترك غير منفذين، فلا يُغلق #1648 بالحجب وحده.
+- **الحالة:** partial — في `claude/farmland-remaining-gaps-20261129`: ميزانيّة الحوض المشترك على مصدر التخصيص القائم v170 (هجرة v293 بأعمدة السلطة والنسخة والصلاحيّة والسحب، EXCLUDE لكلّ حوض في كلّ لحظة، ومحفّز يمنع الحذف والتخفيض) وتحسب الحجوزات عبر seam `PeriodVolumeBudget` بـ`shared_resource_id`/`period_existing`، ومربوطة بخطّة MPC اليوميّة (`services/sahool-platform/api/routers/irrigation_mpc.py:258` يقرّب السقف لأسفل بدقّة القرار المنشورة) وبالحلّال الساعيّ. الشيفرة في `services/sahool-platform/api/irrigation_source_binding.py:350-676`. يبقى: لا تطبيق لـv293 في أيّ بيئة، والتخصيص الفعليّ (من يصدر الحصّة) قرار المالك، ومصدر واحد لكلّ حوض في كلّ لحظة (`docs/farmland/AQUIFER_BUDGET_DESIGN.md`). سابقاً: open — يحجب مرشح #1649 التشغيل دون تخصيص مستقل؛ سلطة التحقق من الدليل وتوزيع المورد المشترك غير منفذين، فلا يُغلق #1648 بالحجب وحده.
 - **المصدر:** #1648 على main@`5037c4f9279673c1ebe997cee58c40325f7bee40` واحتواء #1649 عند `2d4ddb45506443495f1b4587fe73bdcb737a5a68`؛ `services/sahool-platform/api/canonical_well_capability.py`. شهادة الضخ وبيانات JSONB الذاتية لا تثبتان سلطة الكاتب أو حصة مستقلة لكل بئر.
 - **الاحتواء:** حفظ القياسات والهيدروليك مع حد تشغيلي صفري، ورفض اللقطات القديمة في المحول. يقرأ `api/irrigation_source_binding.py::aquifer_allocation_blocker` الربط الفعال والرسم المحفوظ للمستأجر والحقل والموسم الحالي؛ بذلك لا يعيد غياب الربط أو انتهاءه المسار اليومي إلى تشغيل بئر غير مخصص.
 - **الشواهد:** `services/sahool-platform/tests/test_canonical_well_capability.py` و`services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py` و`tests_v9/test_h51_field_source_binding_pg.py`. شاهد ASGI يستخدم بدائل نقل معلنة؛ PG يقيس المخطط وعزل الدور المقيد بإيصال مستقل.
@@ -9594,3 +9594,56 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **العلاج:** إعداد التاريخ عبر المالك بتحديث وإدراج حدث في عبارة ذرية تستخدم مخطط v195/v196، وإدراج الملف في القائمة المشتركة وإلزام المسارين بالحالات العشر. يبقى تنفيذ التعويض على الكاتب المقيد، دون توسيع grants أو تغيير مسار الترحيلات.
 - **الشواهد:** إخفاقان مقصودان قبل ربط الحزمة ثم عشرة اختبارات وحدة/عقد ناجحة؛ المدخل الرسمي `scripts/irr_f01/local_gate.sh` نجح على PostgreSQL 15.20/PostGIS 3.4.0 في fresh 58/58 وU1 32/32، مع الحالات العشر في كل تقرير ودون تخطٍ. شجرة القياس `ac2c9c8323d94884c41fda1b0b509b07d34d8ed9`.
 - **الحدود:** CI للرأس النهائي ومراجعة المختبر مستقلان. لا يُغلق #1648 ولا يُسجّل إذن دمج أو إنتاج أو قبول fresh-only بهذا التعديل.
+
+## FIELD-CONTEXT-POLICY-READ-NO-SAVEPOINT-01 — قراءة سياسة التوصيات تترك المعاملة مُجهَضة عند فشلها
+
+- **الحالة:** fixed في `claude/farmland-remaining-gaps-20261129` (`cb180d57`): القراءة داخل `conn.transaction()` (savepoint) كقراءة الموسم النشط المجاورة.
+- **المصدر:** `services/sahool-platform/api/field_context.py:273` (`_load_recommendation_policy`) كانت تبتلع خطأ SQL وتُرجع None دون تراجع إلى نقطة حفظ؛ لاحظتها مراجعة #1675.
+- **الأثر قبل الإصلاح:** كامن — المستدعيان الحاليّان (`api/routers/fields.py:2740` و`api/routers/season_workspace.py:415`) لا ينفّذان SQL بعدها على الاتصال نفسه، لكن أيّ استدعاء لاحق كان سيفشل بـ«current transaction is aborted».
+- **الشاهد:** `tests_v9/test_recommendation_policy_savepoint.py` — قبل الإصلاح 1 فشل/1 نجاح (الاستعلام التالي يصطدم بالمعاملة المُجهَضة)، بعده 2/2؛ واختبارات الجوار 49 ناجحة.
+
+## FM-INSPECTION-WORK-ORDER-LINK-01 — التفتيش المعتمَد لا يفتح أمر صيانة
+
+- **الحالة:** fixed في `claude/farmland-remaining-gaps-20261129` (التزامات خطّ inspection المنقولة عن `claude/wf-inspection-20261128` حتّى `38967176`)، بهجرة v294 غير مطبَّقة في أيّ بيئة.
+- **المصدر:** `services/sahool-platform/api/routers/equipment.py:152` (POST الصيانة) و`:173-194` (الإعادة والحارس)؛ `migrations/v294_inspection_work_order_link.sql` (جدول ربط بنسخة الدليل وبصمته، RLS للمستأجر ونطاق المزرعة كما في `field_tasks`).
+- **العقد:** تفتيش معتمَد بنسخة دليل واحدة يفتح أمر صيانة واحداً؛ الإعادة متساوية القوّة حتّى بعد الإحلال أو السحب؛ غير المعتمَد أو الحقل الأجنبيّ أو معدّة أخرى يُرفض؛ قائمة الصيانة تُرجع الربط.
+- **الشاهد:** `tests_v9/test_inspection_work_order_live_pg.py` بالدور المقيَّد (قبل التغيير 6 فشل/1 نجاح)، وخطوة CI «Inspection opens one maintenance work order (v294, restricted role)» (البند 48 في `scripts/lab/README.md`).
+- **الحدّ:** لا موافقة على تطبيق v294؛ تطبيقها قرار المالك كبقيّة الهجرات.
+
+## FEASIBILITY-QUANTITIES-NOT-DERIVED-01 — الجدوى تعتمد طاقةً سنويّة يدويّة لا كمّيّات مشتقّة
+
+- **الحالة:** fixed في `claude/farmland-remaining-gaps-20261129` (خطّ feasibility المنقول حتّى `18fb9480`).
+- **المصدر:** `services/sahool-platform/api/feasibility_models.py:519` (`derive_annual_quantities`) و`:588`/`:716` (اشتقاق الكمّيّات وربط بنود الكمّيّات بأسعار الوحدات)؛ كان `annual_energy_kwh` يُدخَل يدويّاً.
+- **العقد:** الماء والطاقة السنويّان يُشتقّان من محاكاة محكومة أو من جداول MPC المخزَّنة للمستأجر (`derived_from`) بإعادة حساب بصمة الجدول ورفض جدول مستأجر آخر؛ نافذة MPC تُعمَّم سنويّاً بساعاتها الممثَّلة وصافي طلبها لا حجم إعادة التعبئة؛ الصفوف المشوَّهة 422 لا 500؛ الحالة اليدويّة القديمة لا تتغيّر.
+- **الشاهد:** `tests_v9/test_feasibility_quantities.py` (28 فشل/1 نجاح قبل الاشتقاق) و`tests_v9/test_feasibility_stored_schedule_live_pg.py` بالدور المقيَّد، وخطوة CI البند 49.
+
+## IRR-DISPATCH-PARTIAL-TERMINAL-RECOVERY-01 — مجموعة إرسال انتهى بعضها لا تُستعاد
+
+- **الحالة:** fixed في `claude/farmland-remaining-gaps-20261129` (خطّ compensation المنقول حتّى `e0dff451`).
+- **المصدر:** `services/sahool-platform/api/irrigation_reservation_adapter.py:543-561` و`:639-691` (`held_for_reconciliation_ids`).
+- **العقد:** يُلغى فقط العضو الذي يُثبَت أنّه لم ينفَّذ؛ العضو الذي قد يكون نفّذ (active، أو reserved بتاريخ تفعيل، أو شقيق أُلغي بعد التفعيل) يُحجَز للتسوية بلا تغيير حالة مع بقاء السعة محجوزة؛ التصنيف بدليل المجموعة كلّها لا عضواً عضواً؛ الإعادة متساوية القوّة، والعمليّة المختلفة `COMPENSATION_CONFLICT`، ويتراجع المسار الجزئيّ عند خطأ منفذ يلتقطه المستدعي.
+- **الشاهد:** سبع حالات حيّة جديدة في `tests_v9/test_irr_f01_compensation_live_pg.py` (4 فشل/14 نجاح على المحوّل قبل المراجعة).
+
+## IRR-DISPATCH-HELD-RECONCILIATION-CONSUMER-01 — لا مستهلك لسجلّ التسوية المحجوز
+
+- **الحالة:** open — مسجَّلة من خطّ compensation.
+- **المصدر:** `services/sahool-platform/api/irrigation_reservation_adapter.py:561` و`services/sahool-platform/api/irrigation_execution_request_port.py:13`: مرحّل الإرسال وصندوق decision-service يقبلان `dispatch_requested`/`dispatch_failed` فقط.
+- **الأثر:** الأعضاء المحجوزون يبقون محجوزين حتّى يحسمهم مشغّل عبر `transition_irrigation_reservation`؛ لا خطأ صامت لكنّ السعة تبقى محجوزة.
+
+## IRR-DISPATCH-ALL-LIVE-ACTIVE-CANCEL-01 — مسار المجموعة الحيّة كلّها ما زال يلغي العضو النشط
+
+- **الحالة:** open — سلوك سابق؛ حجز العضو النشط بدل إلغائه تغيير عقد ينتظر قرار المالك.
+- **المصدر:** `services/sahool-platform/api/irrigation_reservation_adapter.py:557-560` و`:648`.
+
+## LAND-LEVELLING-EARTHWORKS-01 — لا تسوية أرض ولا كمّيّات حفر/ردم
+
+- **الحالة:** partial — المحرّك ومدخل مسح RTK في `claude/farmland-remaining-gaps-20261129` (خطّا earthworks حتّى `b6b61d2f` وrtk حتّى `86f129c8`)؛ مسار HTTP `POST /api/v1/fields/{field_id}/earthworks/levelling-design` مُعَدّ ومُختبَر على `claude/wf-integration-earth-20261128` (`33147b9c`) لكنّه **خارج هذا الطلب** لقرارين للمالك (انظر `PLATFORM-ROUTE-BUDGET-TEST-COUNTS-PROXIES-01` وتنازل تغطية الواجهة).
+- **المصدر:** `shared/precision_agriculture/earthworks.py` (مستوى الهدف وحجوم الحفر والردم وطبقة التربة السطحيّة ومقاطع عرضيّة، حدود وثقوب مضلّع صالحة، NoData لا يُملأ صفراً، حجب التصدير عند تغطية جزئيّة) و`shared/precision_agriculture/rtk_survey.py` (ملفّات مسح محفوظة، رفض الوحدات غير المتريّة، شبكة IDW).
+- **الشاهد:** `tests_v9/test_earthworks_engine.py` (57/57؛ 7 فشل على المحرّك قبل إصلاح صلاحيّة المضلّع) و`tests_v9/test_rtk_survey.py` (70+)؛ قبل الوحدتين فشل الجمع كاملاً.
+- **كان قبلاً:** `land_leveling_date` وحده.
+
+## PLATFORM-ROUTE-BUDGET-TEST-COUNTS-PROXIES-01 — اختبار ميزانية المسارات يعدّ وكلاء api_route فلا هامش فيه
+
+- **الحالة:** open — قرار المالك.
+- **المصدر:** `services/sahool-platform/tests/test_p0_platform_route_ownership_guard.py::test_platform_route_budget_does_not_grow` يعدّ وكلاء `@router.api_route` الأربعة في `service_proxy.py` مسارات نطاق فيقف عند 623/623 على الأساس، بينما المصنِّف القانونيّ `scripts/ci/platform_route_classification.py` يعطي 619 (هامش 4، والحارس القانونيّ أخضر عند 620/623 مع مسار التسوية).
+- **الأثر:** أيّ مسار منصّة جديد يُحمِّر «Run platform pure-logic tests». الخياران: محاذاة الاختبار مع المصنِّف القانونيّ (يرخي الفحص بأربعة)، أو وضع المسار خارج sahool-platform. لا يُرفع سقف بلا قرار.
