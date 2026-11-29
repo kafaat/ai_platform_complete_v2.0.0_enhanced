@@ -281,9 +281,11 @@ async def _load_recommendation_policy(conn) -> set[str] | None:
     import json as _json
 
     try:
-        row = await conn.fetchrow(
-            "SELECT value FROM settings WHERE scope = 'platform' AND key = 'recommendation_engines'"
-        )
+        # savepoint: a failed optional read must not leave the request transaction aborted
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                "SELECT value FROM settings WHERE scope = 'platform' AND key = 'recommendation_engines'"
+            )
         if row is None:
             return None
         value = row["value"]
