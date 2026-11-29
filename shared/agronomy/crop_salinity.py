@@ -614,3 +614,121 @@ def audit_divergences(
             sorted((k for k in documented if k not in keys), key=lambda k: (k[0], k[1].value))
         ),
     )
+
+
+# ── تطابق المعنيين: حدّ صفريّ يساوي عتبة بداية التراجع للمحصول نفسه ──────────────
+# ``find_divergences`` لا يقارن معنيين مختلفين — وهذا صحيح للخلافات، لكنّه يُعمي عن الخلط الذي
+# وقع فعلاً: حدّ درجة صفريّة **يساوي حرفيّاً** عتبة Maas–Hoffman (بداية تراجع الغلّة) لنفس
+# المحصول والكمّيّة يُرجَّح أنّه نُسِخ منها إلى صيغة «صفر عند الحدّ» — فالدرجة الحاليّة تبلغ 0
+# حيث تتوقّع المرجعيّة أن تبدأ الغلّة بالتراجع (Yr = 100٪). هذا تقرير عابر للمعنى لا مقارنة.
+
+
+@dataclass(frozen=True)
+class MeaningCoincidence:
+    """``ZeroScoreLimit.limit_ds_m`` == ``YieldDeclineCurve.threshold_ds_m`` لمحصولٍ وكمّيّةٍ واحدة."""
+
+    crop: str
+    quantity: Quantity
+    zero_score_source: str
+    limit_ds_m: float
+    curve_source: str
+    curve_reference_version: str
+    threshold_ds_m: float
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return (self.crop, self.zero_score_source)
+
+
+def find_meaning_coincidences(records: Iterable[ContractRecord]) -> list[MeaningCoincidence]:
+    """كلّ حدّ درجة صفريّة يساوي عتبة بداية تراجع الغلّة لنفس (المحصول، الكمّيّة)."""
+    recs = list(records)
+    curves: dict[tuple[str, Quantity], list[YieldDeclineCurve]] = {}
+    for rec in recs:
+        if isinstance(rec, YieldDeclineCurve):
+            curves.setdefault((rec.crop, rec.quantity), []).append(rec)
+    out: list[MeaningCoincidence] = []
+    for rec in recs:
+        if not isinstance(rec, ZeroScoreLimit):
+            continue
+        for curve in curves.get((rec.crop, rec.quantity), ()):
+            if math.isclose(rec.limit_ds_m, curve.threshold_ds_m, rel_tol=0.0, abs_tol=1e-9):
+                out.append(
+                    MeaningCoincidence(
+                        crop=rec.crop,
+                        quantity=rec.quantity,
+                        zero_score_source=rec.source.source_id,
+                        limit_ds_m=float(rec.limit_ds_m),
+                        curve_source=curve.source.source_id,
+                        curve_reference_version=curve.source.reference_version,
+                        threshold_ds_m=float(curve.threshold_ds_m),
+                    )
+                )
+    return sorted(set(out), key=lambda c: (c.crop, c.zero_score_source, c.curve_source))
+
+
+@dataclass(frozen=True)
+class DocumentedCoincidence:
+    """تطابق معروف: الحدّ **المثبّت** + السبب. تغيّر الرقم أو زوال التطابق يُسقِط التوثيق."""
+
+    limit_ds_m: float
+    reason: str
+
+
+_CONFLATION_REASON = (
+    "zero-score limit equals this crop's crop-card yield-decline threshold a (Maas-Hoffman onset "
+    "of decline): probably copied from the threshold into a zero-at-limit formula, so the current "
+    "salinity component reaches 0 where the reference expects yield to START falling (Yr = 100 "
+    "%). Number kept "
+    "unchanged pending the owner's choice of a known-impact transition or a local calibration; "
+    "impact in docs/farmland/SUITABILITY_POLICY_IMPACT.md."
+)
+
+# كلّ تطابقٍ معروف بين حدّ صفريّ وعتبة بداية التراجع، بحدّه المثبّت وسببه. التوثيق لا يُصحّح
+# الرقم — يجعل الخلط المرجَّح مرئيّاً للمالك بدل أن يختبئ خلف «معنيان مختلفان لا يُقارَنان».
+DOCUMENTED_MEANING_COINCIDENCES: Mapping[tuple[str, str], DocumentedCoincidence] = {
+    ("wheat", _SOIL): DocumentedCoincidence(6.0, _CONFLATION_REASON),
+    ("tomato", _SOIL): DocumentedCoincidence(2.5, _CONFLATION_REASON),
+    ("wheat", _PLATFORM): DocumentedCoincidence(6.0, _CONFLATION_REASON),
+    ("barley", _PLATFORM): DocumentedCoincidence(8.0, _CONFLATION_REASON),
+    ("tomato", _PLATFORM): DocumentedCoincidence(2.5, _CONFLATION_REASON),
+    ("potato", _PLATFORM): DocumentedCoincidence(1.7, _CONFLATION_REASON),
+    ("onion", _PLATFORM): DocumentedCoincidence(1.2, _CONFLATION_REASON),
+    ("alfalfa", _PLATFORM): DocumentedCoincidence(2.0, _CONFLATION_REASON),
+    ("cucumber", _INTRO): DocumentedCoincidence(2.5, _CONFLATION_REASON),
+}
+
+
+@dataclass(frozen=True)
+class CoincidenceAudit:
+    documented: tuple[MeaningCoincidence, ...]
+    undocumented: tuple[MeaningCoincidence, ...]
+    stale: tuple[tuple[str, str], ...]  # موثّق لكنّه لم يعد تطابقاً
+
+    @property
+    def ok(self) -> bool:
+        return not self.undocumented and not self.stale
+
+
+def audit_meaning_coincidences(
+    records: Iterable[ContractRecord],
+    documented: Mapping[tuple[str, str], DocumentedCoincidence] = DOCUMENTED_MEANING_COINCIDENCES,
+) -> CoincidenceAudit:
+    """الموثّق بحدّه وسببه يمرّ؛ تطابقٌ جديد (نسخ 6.8 إلى حدّ صفريّ مثلاً) أو بائت يُسقِط."""
+    for key, entry in documented.items():
+        if not str(entry.reason).strip():
+            raise ValueError(f"documented coincidence {key} has no reason")
+    found = find_meaning_coincidences(records)
+    keys = {c.key for c in found}
+
+    def _matches(c: MeaningCoincidence) -> bool:
+        entry = documented.get(c.key)
+        return entry is not None and math.isclose(
+            entry.limit_ds_m, c.limit_ds_m, rel_tol=0.0, abs_tol=1e-9
+        )
+
+    return CoincidenceAudit(
+        documented=tuple(c for c in found if _matches(c)),
+        undocumented=tuple(c for c in found if not _matches(c)),
+        stale=tuple(sorted(k for k in documented if k not in keys)),
+    )

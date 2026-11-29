@@ -35,6 +35,7 @@ A **zero-score limit** is where a current policy's salinity component reaches 0 
 - rows where a current policy and the reference disagree: 49
 - rows where two current policies disagree: 2
 - divergences between sources with the same meaning: 2 documented, 0 undocumented, 0 stale
+- zero-score limits equal to the same crop's yield-decline onset a (probable meaning conflation, see below): 9 (9 documented, 0 undocumented, 0 stale)
 
 ## Documented divergences (same meaning, different numbers)
 
@@ -42,6 +43,24 @@ A **zero-score limit** is where a current policy's salinity component reaches 0 
   Reason: pH acceptable lower bound: soil-service 6.5 vs platform (crop-suitability and crop-introduction) 6.0, so pH 6.5 scores 0 in soil-service and inside the tolerable range on the platform (PHASE2 baseline flip). Kept unchanged pending owner decision.
 - **sorghum · zero_score_limit (soil_ece)**: `sahool-platform:api.crop_suitability.CROP_TOLERANCES` = 6.5, 0.5; `soil-service:soil_science.CROP_PROFILES` = 8, 0.5.
   Reason: soil-service 8.0 vs platform 6.5 dS/m: both are zero-score limits (score reaches 0 at the value), neither is the FAO-56 Table 23 yield-decline threshold (6.8, slope 16 %/dS/m in sorghum.yaml). Kept unchanged pending the owner's choice of a known-impact transition or a local calibration; impact in docs/farmland/SUITABILITY_POLICY_IMPACT.md.
+
+## Zero-score limits equal to the yield-decline onset: probable meaning conflation
+
+The divergence audit above compares numbers only within one meaning, so it cannot see this case. Each row below is a current **zero-score limit** (the salinity component reaches 0 there) that is numerically identical to the same crop's **yield-decline threshold a** (yield only *starts* to fall there) for the same quantity. It was very likely copied from the threshold into a zero-at-limit formula — the conflation this gap warns about for sorghum's 6.8. At ECe = a the current policy already reports its lowest class (soil-service score 0; platform capped at 0.35) while the reference expects 100 % relative yield. Numbers are unchanged; each entry is pinned with its reason in `DOCUMENTED_MEANING_COINCIDENCES`, and a new or changed coincidence fails `tests_v9/test_crop_suitability_contract.py`.
+
+| crop | zero-score source | limit = a (dS/m) | curve source (reference version) | current output at ECe = a | reference Yr % at a | status |
+|---|---|---|---|---|---|---|
+| alfalfa | `sahool-platform:api.crop_suitability.CROP_TOLERANCES` | 2 | `crop_card:alfalfa` (FAO-56 (Allen et al. 1998) Table 23) | 0.350 غير مناسب | 100.0 | documented |
+| barley | `sahool-platform:api.crop_suitability.CROP_TOLERANCES` | 8 | `crop_card:barley` (FAO-56 (Allen et al. 1998) Table 23) | 0.350 غير مناسب | 100.0 | documented |
+| cucumber | `sahool-platform:api.crop_introduction._INTRO_TOLERANCE` | 2.5 | `crop_card:cucumber` (FAO-56 (Allen et al. 1998) Table 23) | 0.350 غير مناسب | 100.0 | documented |
+| onion | `sahool-platform:api.crop_suitability.CROP_TOLERANCES` | 1.2 | `crop_card:onion` (FAO-56 (Allen et al. 1998) Table 23) | 0.350 غير مناسب | 100.0 | documented |
+| potato | `sahool-platform:api.crop_suitability.CROP_TOLERANCES` | 1.7 | `crop_card:potato` (FAO-56 (Allen et al. 1998) Table 23) | 0.350 غير مناسب | 100.0 | documented |
+| tomato | `sahool-platform:api.crop_suitability.CROP_TOLERANCES` | 2.5 | `crop_card:tomato` (FAO-56 (Allen et al. 1998) Table 23) | 0.350 غير مناسب | 100.0 | documented |
+| tomato | `soil-service:soil_science.CROP_PROFILES` | 2.5 | `crop_card:tomato` (FAO-56 (Allen et al. 1998) Table 23) | 0.000 غير ملائم | 100.0 | documented |
+| wheat | `sahool-platform:api.crop_suitability.CROP_TOLERANCES` | 6 | `crop_card:wheat` (FAO-56 (Allen et al. 1998) Table 23) | 0.350 غير مناسب | 100.0 | documented |
+| wheat | `soil-service:soil_science.CROP_PROFILES` | 6 | `crop_card:wheat` (FAO-56 (Allen et al. 1998) Table 23) | 0.000 غير ملائم | 100.0 | documented |
+
+Reason (every documented entry): zero-score limit equals this crop's crop-card yield-decline threshold a (Maas-Hoffman onset of decline): probably copied from the threshold into a zero-at-limit formula, so the current salinity component reaches 0 where the reference expects yield to START falling (Yr = 100 %). Number kept unchanged pending the owner's choice of a known-impact transition or a local calibration; impact in docs/farmland/SUITABILITY_POLICY_IMPACT.md.
 
 ## Salinity values in the contract (compared crops)
 

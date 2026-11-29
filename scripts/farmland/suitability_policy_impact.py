@@ -32,6 +32,7 @@ for _p in (ROOT, PLATFORM):
 
 from shared.agronomy.crop_salinity import (  # noqa: E402
     DOCUMENTED_DIVERGENCES,
+    DOCUMENTED_MEANING_COINCIDENCES,
     POLICY_SPECS,
     ContractRecord,
     Quantity,
@@ -39,6 +40,7 @@ from shared.agronomy.crop_salinity import (  # noqa: E402
     YieldDeclineCurve,
     ZeroScoreLimit,
     audit_divergences,
+    audit_meaning_coincidences,
     expected_relative_yield_maas_hoffman,
     maas_hoffman_ece_at_relative_yield,
     policy_input_value,
@@ -233,12 +235,62 @@ def _contract_table(records: list[ContractRecord], crops: list[str]) -> list[str
     return lines
 
 
+def _coincidence_section(src: Sources, records: list[ContractRecord], rows: list[Row]) -> list[str]:
+    """Zero-score limits numerically equal to the same crop's yield-decline onset a."""
+    audit = audit_meaning_coincidences(records)
+    source_key = {
+        src.soil.SALINITY_SOURCE.source_id: "soil",
+        src.platform.SALINITY_SOURCE.source_id: "platform",
+        src.intro.INTRO_SALINITY_SOURCE.source_id: "intro",
+    }
+    by_point = {(r.crop, r.ece): r for r in rows}
+    out = [
+        "## Zero-score limits equal to the yield-decline onset: probable meaning conflation",
+        "",
+        "The divergence audit above compares numbers only within one meaning, so it cannot see "
+        "this case. Each row below is a current **zero-score limit** (the salinity component "
+        "reaches 0 there) "
+        "that is numerically identical to the same crop's **yield-decline threshold a** (yield "
+        "only *starts* to fall there) for the same quantity. It was very likely copied from the "
+        "threshold into a zero-at-limit formula — the conflation this gap warns about for "
+        "sorghum's 6.8. At ECe = a the current policy already reports its lowest class "
+        "(soil-service score 0; platform capped at 0.35) while "
+        "the reference expects 100 % relative yield. Numbers are unchanged; each entry is "
+        "pinned with its reason in `DOCUMENTED_MEANING_COINCIDENCES`, and a new or changed "
+        "coincidence fails `tests_v9/test_crop_suitability_contract.py`.",
+        "",
+        "| crop | zero-score source | limit = a (dS/m) | curve source (reference version) "
+        "| current output at ECe = a | reference Yr % at a | status |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    status = {c: "documented" for c in audit.documented}
+    status |= {c: "UNDOCUMENTED" for c in audit.undocumented}
+    for c in sorted(status, key=lambda c: (c.crop, c.zero_score_source)):
+        row = by_point.get((c.crop, round(c.threshold_ds_m, 3)))
+        key = source_key.get(c.zero_score_source)
+        cell = row.cells.get(key) if row is not None and key else None
+        current = cell.text() if cell is not None else "—"
+        yr = "—" if row is None or row.yr is None else f"{row.yr:.1f}"
+        out.append(
+            f"| {c.crop} | `{c.zero_score_source}` | {_fmt(c.limit_ds_m)} | "
+            f"`{c.curve_source}` ({c.curve_reference_version}) | {current} | {yr} | "
+            f"{status[c]} |"
+        )
+    for k in audit.stale:
+        out.append(f"| {k[0]} | `{k[1]}` | — | — | — | — | STALE (no longer equal) |")
+    reasons = {DOCUMENTED_MEANING_COINCIDENCES[c.key].reason for c in audit.documented}
+    if reasons:
+        out += ["", "Reason (every documented entry): " + "; ".join(sorted(reasons))]
+    return out
+
+
 def render(src: Sources | None = None) -> str:
     src = src or load_sources()
     records = all_contract_records(src)
     rows = comparison_rows(src)
     crops = sorted({r.crop for r in rows})
     audit = audit_divergences(records)
+    co_audit = audit_meaning_coincidences(records)
     n_flip_ref = sum(any(f.endswith("≠ref") for f in r.flips) for r in rows)
     n_flip_cur = sum("current≠current" in r.flips for r in rows)
 
@@ -310,6 +362,10 @@ def render(src: Sources | None = None) -> str:
         f"- rows where two current policies disagree: {n_flip_cur}",
         f"- divergences between sources with the same meaning: {len(audit.documented)} "
         f"documented, {len(audit.undocumented)} undocumented, {len(audit.stale)} stale",
+        f"- zero-score limits equal to the same crop's yield-decline onset a (probable meaning "
+        f"conflation, see below): {len(co_audit.documented) + len(co_audit.undocumented)} "
+        f"({len(co_audit.documented)} documented, {len(co_audit.undocumented)} undocumented, "
+        f"{len(co_audit.stale)} stale)",
         "",
         "## Documented divergences (same meaning, different numbers)",
         "",
@@ -322,6 +378,8 @@ def render(src: Sources | None = None) -> str:
         out.append(f"  Reason: {DOCUMENTED_DIVERGENCES[d.key].reason}")
     for d in audit.undocumented:
         out.append(f"- UNDOCUMENTED **{d.crop} · {d.meaning.value}**: {d.values_by_source}")
+    out += [""]
+    out += _coincidence_section(src, records, rows)
     out += ["", "## Salinity values in the contract (compared crops)", ""]
     out += _contract_table(records, crops)
     out += ["", "## Outputs on identical inputs", ""]

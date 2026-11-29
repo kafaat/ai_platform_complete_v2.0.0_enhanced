@@ -28,9 +28,11 @@ ensure_platform_path()
 
 from shared.agronomy.crop_salinity import (  # noqa: E402
     DOCUMENTED_DIVERGENCES,
+    DOCUMENTED_MEANING_COINCIDENCES,
     NOT_STATED,
     POLICY_SPECS,
     ConflictingSourceRecords,
+    DocumentedCoincidence,
     DocumentedDivergence,
     KnockoutLimit,
     MeasurementMethod,
@@ -45,9 +47,11 @@ from shared.agronomy.crop_salinity import (  # noqa: E402
     YieldDeclineCurve,
     ZeroScoreLimit,
     audit_divergences,
+    audit_meaning_coincidences,
     compare_records,
     expected_relative_yield_maas_hoffman,
     find_divergences,
+    find_meaning_coincidences,
     maas_hoffman_ece_at_relative_yield,
     policy_input_value,
 )
@@ -459,6 +463,82 @@ def test_a_stale_documented_divergence_fails_the_audit():
     audit = audit_divergences([a, b], {("wheat", ValueMeaning.ZERO_SCORE_LIMIT): entry})
     assert not audit.ok
     assert audit.stale == (("wheat", ValueMeaning.ZERO_SCORE_LIMIT),)
+
+
+# ─── ٦ب. حدّ صفريّ يساوي عتبة بداية التراجع: خلط معنى مرجَّح يُبلَّغ عنه ─────────
+
+_COINCIDING = {
+    ("wheat", soil_science.SALINITY_SOURCE.source_id): 6.0,
+    ("tomato", soil_science.SALINITY_SOURCE.source_id): 2.5,
+    ("wheat", crop_suitability.SALINITY_SOURCE.source_id): 6.0,
+    ("barley", crop_suitability.SALINITY_SOURCE.source_id): 8.0,
+    ("tomato", crop_suitability.SALINITY_SOURCE.source_id): 2.5,
+    ("potato", crop_suitability.SALINITY_SOURCE.source_id): 1.7,
+    ("onion", crop_suitability.SALINITY_SOURCE.source_id): 1.2,
+    ("alfalfa", crop_suitability.SALINITY_SOURCE.source_id): 2.0,
+    ("cucumber", crop_introduction.INTRO_SALINITY_SOURCE.source_id): 2.5,
+}
+
+
+def test_repository_zero_score_limits_equal_to_the_decline_onset_are_all_reported(records):
+    """التسعة التي نسخت عتبة FAO-56 (بداية التراجع) إلى حدّ صفريّ تُبلَّغ كلّها وموثّقة."""
+    found = find_meaning_coincidences(records)
+    assert {c.key: c.limit_ds_m for c in found} == _COINCIDING
+    for c in found:
+        assert c.limit_ds_m == c.threshold_ds_m
+        assert c.curve_source == f"crop_card:{c.crop}"
+        assert c.quantity is Quantity.SOIL_ECE
+    audit = audit_meaning_coincidences(records)
+    assert audit.ok, (audit.undocumented, audit.stale)
+    assert set(DOCUMENTED_MEANING_COINCIDENCES) == set(_COINCIDING)
+    # sorghum ليس منها: 8.0 و6.5 حدّان صفريّان مختلفان عن 6.8 — خلافٌ موثّق لا تطابق.
+    assert "sorghum" not in {c.crop for c in found}
+
+
+def test_copying_the_decline_onset_into_a_zero_score_limit_is_an_undocumented_coincidence(records):
+    """نسخ 6.8 إلى حدّ المنصّة الصفريّ للذرة الرفيعة يظهر خلطَ معنى غير موثّق."""
+    copied = [
+        dataclasses.replace(r, limit_ds_m=6.8)
+        if isinstance(r, ZeroScoreLimit)
+        and r.crop == "sorghum"
+        and r.source.source_id == crop_suitability.SALINITY_SOURCE.source_id
+        else r
+        for r in records
+    ]
+    audit = audit_meaning_coincidences(copied)
+    assert not audit.ok
+    assert [c.key for c in audit.undocumented] == [
+        ("sorghum", crop_suitability.SALINITY_SOURCE.source_id)
+    ]
+
+
+def test_a_coincidence_needs_the_same_quantity_and_a_reasoned_live_entry():
+    curve = YieldDeclineCurve(
+        "wheat", 6.0, 7.1, Quantity.IRRIGATION_WATER_ECW, MeasurementMethod.WATER_SAMPLE_25C, _SRC
+    )
+    limit = ZeroScoreLimit("wheat", 6.0, Quantity.SOIL_ECE, MeasurementMethod.UNSPECIFIED, _SRC_B)
+    assert find_meaning_coincidences([curve, limit]) == []  # ECw ≠ ECe: ليس تطابقاً
+    ece_curve = dataclasses.replace(curve, quantity=Quantity.SOIL_ECE)
+    key = ("wheat", "test:other")
+    assert audit_meaning_coincidences(
+        [ece_curve, limit], {key: DocumentedCoincidence(6.0, "known: fixture")}
+    ).ok
+    with pytest.raises(ValueError, match="no reason"):
+        audit_meaning_coincidences([ece_curve, limit], {key: DocumentedCoincidence(6.0, " ")})
+    stale = audit_meaning_coincidences(
+        [ece_curve, dataclasses.replace(limit, limit_ds_m=7.0)],
+        {key: DocumentedCoincidence(6.0, "was equal")},
+    )
+    assert not stale.ok and stale.stale == (key,)
+
+
+def test_impact_document_names_the_meaning_conflations():
+    text = _DOC.read_text(encoding="utf-8")
+    heading = "## Zero-score limits equal to the yield-decline onset: probable meaning conflation"
+    assert heading in text
+    section = text.split(heading, 1)[1].split("\n## ", 1)[0]
+    for crop, _source in _COINCIDING:
+        assert f"| {crop} |" in section
 
 
 # ─── ٧. وثيقة الأثر مطابقة للمولِّد ──────────────────────────────────────────
