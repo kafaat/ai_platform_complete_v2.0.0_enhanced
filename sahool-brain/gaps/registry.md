@@ -9797,3 +9797,74 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 
 - **الحالة:** open — المراجعة نفسها. ملاحظة.
 - **المصدر:** `services/sahool-platform/api/recommendations_hub.py:58-68` يجزّئ category|priority|source|title|detail فقط، بلا حقل ولا مستأجر ولا موسم؛ النصّ نفسه على حقلين يعطي المعرّف نفسه. ويشارك الاسم `rec_id` المفتاح المخزَّن في `api/routers/recommendations.py:100` (مخطّط uuid/«weather-…») بدلالة مختلفة. غير مخزَّن اليوم، فهو خطر تسمية/تتبّع فقط؛ ويستورد `hashlib` داخل الدالّة.
+
+## OPEN-METEO-KEY-SENT-TO-ANY-HOST — تحديث الحالة (2026-11-29)
+
+- **الحالة:** open — مُصلَحة في الكود ومدموجة في `bf45842a` (#1697، الشجرة = الرأس المختبَر `235c9c4d`)، غير حيّة حتّى إعادة نشر المستدعين الأربعة؛ لا تُعلَن `fixed` من تعديلٍ للدماغ وحده (قاعدة #1136 في `decisions/ledger.md`)، فتُعلَن في أوّل طلب يحمل شيفرةً لها.
+- **المصدر:** `shared/open_meteo_policy.py:118` (`api_key_may_be_sent`): المفتاح يُرفَق فقط لعنوان https مضيفُه بالصيغة المكتوبة هو مضيف `customer-*` المطابق تماماً (`:49`) والمضيفَ الذي يتّصل به httpx (`:110`). يستعمله المستدعون الأربعة عبر `prepare_params` (`:159`). الاختبارات: `tests_v9/test_open_meteo_key_scope.py` (152 حالة عبر خمسة مستدعين، MockTransport بلا شبكة). 23 حالة تهجئة يونيكود (U+3002 وU+FF0E وU+FF61) حمراء على سياسة `9631f8ce`. مراجعة المستشفى PASS، وإيصال المختبر 1697-v3 PASS.
+- **ما لا يُثبته:** لم يُستعمَل حساب Open-Meteo تجاريّ حقيقيّ؛ شكل `customer-*` مأخوذ من نمط المزوّد.
+
+## OPEN-METEO-FREE-HOST-DENYLIST-DRIFT — تحديث الحالة (2026-11-29)
+
+- **الحالة:** open — مُصلَحة في الكود ومدموجة في `bf45842a` (#1697)؛ لا تُعلَن `fixed` من تعديلٍ للدماغ وحده (قاعدة #1136 في `decisions/ledger.md`)، فتُعلَن في أوّل طلب يحمل شيفرةً لها.
+- **المصدر:** سياسة واحدة في `shared/open_meteo_policy.py` بدل أربع نسخ. الوضع التجاريّ يرفض كلّ مضيف `open-meteo.com` ليس `customer-*` (قائمة سماح بالشكل التجاريّ، لا قائمة منع: `enforce_commercial_policy` `:131`)، بعد توحيد المضيف كما يتّصل به httpx. التنقيح على مسجِّلات httpx وhttpcore الأبناء (`REDACTED_LOGGERS` `:58`، `install_log_redaction` `:197`).
+
+## OPEN-METEO-COMMERCIAL-KEY-HANDLING-01 — تحديث الحالة (2026-11-29)
+
+- **الحالة:** partial — في `bf45842a` (#1697).
+- **ما عولج:** المساعد المشترك ومطابقة المضيف التامّة (`shared/open_meteo_policy.py:118`). تنقيح استثناءات httpx في المستدعين: `sanitize_httpx_error` `:205`، ويستدعيه `shared/wofost/engine.py:292` و`services/mcp_servers/weather_server.py:264,390` و`services/weather-service/open_meteo.py:305`. نداء أرشيف MCP مغطّى في الاختبارات (`mcp-weather-archive`). المتغيّران موثّقان في `.env.example:524,527`.
+- **ما بقي:** `services/weather-service/open_meteo.py:847` (`readiness_probe`) ما زال يعيد `str(exc)`، ويعتمد على التنقيح في مسار الجلب (`:305`)؛ لم يُختبَر وحده هنا. وملاحظة المبالغة في `test_no_bypassrls_jobs_pool_imports_in_http_routers` لم تُعالَج. وقرار الشروط التجاريّة ما زال للمالك في `OPEN-METEO-COMMERCIAL-TERMS-01`.
+
+## MIGRATE-PY-DRIFT-NO-RECONCILE — تحديث الحالة (2026-11-29)
+
+- **الحالة:** partial — في `887638c8` (#1695).
+- **ما عولج:** `up --dry-run` صار يُبلِغ عن كلّ ترحيل منحرف ويسرد المعلَّق ثمّ يخرج 1 (`scripts_v9/migrate.py:155,181,186`)؛ `up` بلا `--dry-run` يبقى يرفض أيّ انحراف (`RUNBOOK.md:273-281`).
+- **ما بقي:** لا مسار مصالحة أو إعادة خطّ أساس للـchecksum بعد.
+
+## README-OVERCLAIM-1689 — تحديث الحالة (2026-11-29)
+
+- **الحالة:** open — مُصلَحة في الكود ومدموجة في `887638c8` (#1695)؛ لا تُعلَن `fixed` من تعديلٍ للدماغ وحده (قاعدة #1136 في `decisions/ledger.md`)، فتُعلَن في أوّل طلب يحمل شيفرةً لها.
+- **المصدر:** `README.md:34` يقول إنّ `bootstrap_postgres.sh` لا يكتب دفتر `public.schema_migrations`. وتنبيه أنّ Open-Meteo المجانيّ لغير التجاريّ فقط عاد في `README.md:19`.
+
+## FRONTEND-1689-MINOR-FOLLOWUPS-01 — تحديث الحالة (2026-11-29)
+
+- **الحالة:** partial — في `9ca4224e` (#1699، الشجرة = الرأس المختبَر `234911e9`).
+- **ما عولج:**
+  - زرّ الوضع التجريبيّ متاح والشريط مطويّ: `frontend/src/components/shell/NavRail.tsx:195`.
+  - قرار iOS 15.5 له ADR: `docs/adr/ADR-0039-ios-minimum-deployment-target-15-5.md`.
+  - ربط وحدتَي الخدمة بسجلّ القدرات: `frontend/src/services/api/productivityZones.ts:11` (PA-001) و`frontend/src/services/api/gisCloudNative.ts:11` (SAT-001).
+  - اختبار لمهلة السجلّ: `frontend/src/hooks/useFeatureRegistry.test.ts:31`.
+- **ما بقي:**
+  - التعافي أثناء التركيب بعد المهلة: الاختبار يثبت إعادة الجلب بعد TTL، لا التعافي والمكوّن مركَّب.
+  - الاختبارات النصّيّة فقط: `tests_v9/test_wave3_arch_ops_hygiene.py:20` و`tests_v9/test_wave1_readiness_safety.py:70`.
+  - مسار STAC الحيّ غير مربوط بالقدرات (`FRONTEND-GIS-STAC-HOOK-UNMAPPED-01`).
+
+## IRR-MPC-LEDGER-FARM-SCOPE-CLAIM-DEPENDS-ON-V287 — تحديث الحالة (2026-11-29)
+
+- **الحالة:** partial — في `b1ab7968` (#1696).
+- **ما عولج:** الربط يحمل حدّ المستأجر: `services/sahool-platform/api/routers/irrigation_mpc.py:102` (`f.tenant_id = wl.tenant_id`). المختبر 1696-v2 شغّل نصّ الاستعلام على PostgreSQL حيّ في معاملة أُلغيت: الربط الجديد يستبعد صفّ المستأجر الآخر (0، والقديم 1) ويعيد صفّ المستأجر نفسه. هذا يثبت دلالة الربط لا مسار RLS للدالّة.
+- **ما بقي:** ادّعاء أنّ `v287_farm_access_grants` يحكم القراءة لا يصحّ في الإنتاج ما دامت v287 معلّقة هناك.
+
+## HOURLY-MPC-DEFERRAL-UNMEASURED-LIVE — تحديث الحالة (2026-11-29)
+
+- **الحالة:** partial — في `b1ab7968` (#1696).
+- **ما عولج:** الملاحظتان الجانبيّتان. `operating_state` صار للطاقة وحدها (`services/sahool-platform/api/hourly_energy_aware_irrigation_mpc.py:578`)، فلم تعد حالة الماء المتدهورة تضع `ENERGY_CONSTRAINED`. و`limitations` تُطبَّع: سلسلة ⇒ قائمة، وما ليس قائمة ⇒ فارغة (`:290-298`). تغيير السلوك يسري عند إعادة نشر المنصّة.
+- **ما بقي:** التأجيل إلى نافذة أرخص ما زال بلا قياس على حقل أو تعرفة حقيقيّة.
+
+## FRONTEND-GIS-STAC-HOOK-UNMAPPED-01 — مسار بحث STAC الحيّ غير مربوط بسجلّ القدرات
+
+- **الحالة:** open — من مراجعة #1699 (رُدَّ في الخيط وأُغلق مع إحالته إلى هنا). منخفض.
+- **المصدر:** #1699 ربط وحدة الخدمة `frontend/src/services/api/gisCloudNative.ts:11` فقط. المسار الحيّ `useGisStacItems` في `frontend/src/hooks/useApi.ts:1725`، الذي تستعمله `GisExpertPage.tsx`، غير مربوط.
+- **العلاج المقترح:** ربط الخطّاف والصفحة بالقدرة في طلب سحب مستقلّ، مع إعادة توليد السجلّ.
+
+## IRR-F01-TARGET-BINDING-EXPIRY-NOT-TESTED-THROUGH-RESERVATION-01 — انتهاء ربط الهدف داخل النافذة غير مختبَر عبر مدخل الحجز
+
+- **الحالة:** open — من مراجعة Devin لـ#1690 (`services/sahool-platform/api/irrigation_authoritative_reservation.py:82`)، وطلب المستشفى تسجيله. منخفض.
+- **المصدر:** حالات الانتهاء في #1690 تستدعي `_resolve_target_terminal` مباشرة. واختبارات الحجز المحكوم (`tests_v9/test_aquifer_budget_live_pg.py:1143-1183` في رأس المراجعة `65f4ea79`) تزرع روابط مفتوحة النهاية فقط. فلو مرّر مدخل الحجز البداية مكان النهاية (`irrigation_authoritative_reservation.py:81-82`) لنجحت كلتاهما.
+- **العلاج المقترح:** حالة PostgreSQL حيّة عبر `reserve_authoritative_intent` بربط ينتهي داخل النافذة، فتحمرّ طفرة «البداية مكان النهاية».
+
+## IRR-TARGET-BINDING-HISTORY-OVERLAP-NOT-CONSTRAINED-01 — تاريخ روابط الهدف المغلقة قد يتداخل ولا قيد كتابة يمنعه
+
+- **الحالة:** open — قرار مالك (هجرة). من متن #1690 («Recorded follow-up»).
+- **المصدر:** `migrations/v196_irrigation_target_binding.sql:30` يقيّد الروابط المفتوحة فقط (`uq_irrigation_target_binding_current ... WHERE valid_to IS NULL`). التداخل في التاريخ المغلق يُكشَف عند القراءة فقط: `services/sahool-platform/api/irrigation_authoritative_resolver.py:24-25` (`valid_from < end AND (valid_to IS NULL OR valid_to > start)` مع `LIMIT 2`).
+- **القرار المطلوب:** قيد `EXCLUDE USING gist (... tstzrange(valid_from, valid_to) WITH &&)` في هجرة، بعد فحص البيانات القائمة. لا يُطبَّق شيء قبل قرار المالك.
