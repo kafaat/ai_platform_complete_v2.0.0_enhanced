@@ -69,8 +69,8 @@ ALTER TABLE irrigation_water_allocations
     -- Synthetic budgets are unmistakable: synthetic: references if and only if declared so.
     ADD CONSTRAINT ck_water_allocation_budget_synthetic_refs CHECK (
         budget_kind IS NULL
-        OR (budget_kind = 'declared_synthetic')
-           = (budget_authority_ref LIKE 'synthetic:%' AND shared_resource_ref LIKE 'synthetic:%')
+        OR ((budget_kind = 'declared_synthetic') = (budget_authority_ref LIKE 'synthetic:%')
+            AND (budget_kind = 'declared_synthetic') = (shared_resource_ref LIKE 'synthetic:%'))
     ),
     ADD CONSTRAINT ck_water_allocation_budget_revocation CHECK (
         (budget_revoked_at IS NULL AND budget_revocation_reason IS NULL)
