@@ -13,7 +13,12 @@ import uuid
 import api.main  # noqa: F401 - the app first: api.main includes the router at its end
 import pytest
 from api.equipment_models import MaintenanceRequest
-from api.routers.equipment import existing_inspection_work_order, inspection_refusal
+from api.routers.equipment import (
+    existing_inspection_work_order,
+    inspection_refusal,
+    maintenance_inspection_view,
+    maintenance_rows,
+)
 from fastapi import HTTPException
 from pydantic import ValidationError
 
@@ -95,3 +100,39 @@ def test_a_store_without_v294_refuses_instead_of_writing_an_unlinked_work_order(
     assert refused.value.status_code == 409
     assert refused.value.detail["error"] == "inspection_work_order_unavailable"
     assert conn.calls == ["SELECT to_regclass($1)"]
+
+
+class _ReadConn:
+    def __init__(self, link_table):
+        self.link_table = link_table
+        self.fetched = []
+
+    async def fetchval(self, sql, *args):
+        return self.link_table
+
+    async def fetch(self, sql, *args):
+        self.fetched.append(sql)
+        return []
+
+
+def test_the_maintenance_list_reads_the_link_only_where_v294_is_applied():
+    before = _ReadConn(None)
+    asyncio.run(maintenance_rows(before, "eqp-1"))
+    assert "inspection_links" not in before.fetched[0]
+    after = _ReadConn("equipment_maintenance_inspection_links")
+    asyncio.run(maintenance_rows(after, "eqp-1"))
+    assert "LEFT JOIN equipment_maintenance_inspection_links" in after.fetched[0]
+
+
+def test_the_maintenance_list_shows_the_inspection_only_for_a_linked_work_order():
+    legacy = {"maintenance_id": "mnt_1"}
+    unlinked = {"maintenance_id": "mnt_2", "inspection_evidence_version": None}
+    linked = {
+        "inspection_field_id": "f-1",
+        "inspection_task_id": uuid.UUID(REF["task_id"]),
+        "inspection_evidence_version": 1,
+        "inspection_evidence_digest": "a" * 64,
+    }
+    assert maintenance_inspection_view(legacy) == {}
+    assert maintenance_inspection_view(unlinked) == {}
+    assert maintenance_inspection_view(linked) == {"inspection": REF}

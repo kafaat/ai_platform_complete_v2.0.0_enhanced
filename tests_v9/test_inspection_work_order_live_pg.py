@@ -254,6 +254,21 @@ def test_approved_inspection_opens_one_work_order_that_carries_version_and_diges
             assert replay.json()["maintenance_id"] == body["maintenance_id"]
             assert replay.json()["replayed"] is True
             assert await live.rows() == (1, 1)
+            # The read path carries the link too; a work order without one keeps the old shape.
+            plain = await live.platform.post(
+                f"/api/v1/equipment/{live.pump}/maintenance",
+                json={"kind": "inspection", "notes": "routine"},
+            )
+            assert plain.status_code == 201, plain.text
+            listed = await live.platform.get(f"/api/v1/equipment/{live.pump}/maintenance")
+            assert listed.status_code == 200, listed.text
+            by_id = {row["maintenance_id"]: row for row in listed.json()}
+            assert by_id[body["maintenance_id"]]["inspection"] == ref
+            assert "inspection" not in by_id[plain.json()["maintenance_id"]]
+            await live.admin.execute(
+                "DELETE FROM equipment_maintenance WHERE maintenance_id=$1",
+                plain.json()["maintenance_id"],
+            )
             # A replay naming the same version with another digest is a conflict, not a replay.
             other = await live.work_order(
                 live.pump, live.ref(task, evidence, evidence_digest="0" * 64)

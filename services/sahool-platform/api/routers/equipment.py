@@ -243,13 +243,9 @@ async def list_maintenance(
     equipment_id: str,
     user: UserSchema = Depends(require_permission(Permission.EQUIPMENT_VIEW)),
 ):
+    # أمر صيانة فُتح من تفتيشٍ معتمد يحمل في القراءة أيضاً نسخة الدليل وبصمتها (Madar #321).
     async with tenant_connection(user) as conn:
-        rows = await conn.fetch(
-            "SELECT maintenance_id, kind, status, scheduled_date, performed_date, cost_usd, notes "
-            "FROM equipment_maintenance WHERE equipment_id = $1 "
-            "ORDER BY COALESCE(performed_date, scheduled_date) DESC NULLS LAST",
-            equipment_id,
-        )
+        rows = await maintenance_rows(conn, equipment_id)
     return [
         {
             "maintenance_id": r["maintenance_id"],
@@ -260,6 +256,7 @@ async def list_maintenance(
             "cost_usd": float(r["cost_usd"]) if r["cost_usd"] is not None else None,
             "notes": r["notes"],
         }
+        | maintenance_inspection_view(r)
         for r in rows
     ]
 
@@ -387,3 +384,46 @@ async def link_inspection_work_order(
         if named is None:
             raise
         raise named from exc
+
+
+# قراءة الصيانة: صفوف equipment_maintenance كما كانت، ومعها رابط v294 إن وُجد. قبل v294 لا جدول
+# للرابط فتبقى القراءة القديمة حرفيّاً (to_regclass لا يرفع خطأً ولا يُجهِض معاملة RLS).
+_MAINTENANCE_SQL = (
+    "SELECT maintenance_id, kind, status, scheduled_date, performed_date, cost_usd, notes "
+    "FROM equipment_maintenance WHERE equipment_id = $1 "
+    "ORDER BY COALESCE(performed_date, scheduled_date) DESC NULLS LAST"
+)
+_MAINTENANCE_LINKED_SQL = (
+    "SELECT m.maintenance_id, m.kind, m.status, m.scheduled_date, m.performed_date, "
+    "m.cost_usd, m.notes, l.field_id AS inspection_field_id, l.task_id AS inspection_task_id, "
+    "l.evidence_version AS inspection_evidence_version, "
+    "l.evidence_digest AS inspection_evidence_digest "
+    "FROM equipment_maintenance m "
+    "LEFT JOIN equipment_maintenance_inspection_links l "
+    "ON l.tenant_id = m.tenant_id AND l.maintenance_id = m.maintenance_id "
+    "WHERE m.equipment_id = $1 "
+    "ORDER BY COALESCE(m.performed_date, m.scheduled_date) DESC NULLS LAST"
+)
+
+
+async def maintenance_rows(conn, equipment_id: str) -> list:
+    """صفوف صيانة المعدّة، مع أعمدة ``inspection_*`` حين طُبِّقت v294 (NULL لأمرٍ بلا تفتيش)."""
+    linked = await conn.fetchval("SELECT to_regclass($1)", f"public.{_INSPECTION_LINK_TABLE}")
+    return await conn.fetch(
+        _MAINTENANCE_SQL if linked is None else _MAINTENANCE_LINKED_SQL, equipment_id
+    )
+
+
+def maintenance_inspection_view(row) -> dict:
+    """``{"inspection": {...}}`` لأمرٍ مربوط بنسخة تفتيش، و``{}`` لغيره (الشكل القديم بلا تغيير)."""
+    keys = row.keys() if hasattr(row, "keys") else ()
+    if "inspection_evidence_version" not in keys or row["inspection_evidence_version"] is None:
+        return {}
+    return {
+        "inspection": {
+            "field_id": row["inspection_field_id"],
+            "task_id": str(row["inspection_task_id"]),
+            "evidence_version": row["inspection_evidence_version"],
+            "evidence_digest": str(row["inspection_evidence_digest"]).strip(),
+        }
+    }
