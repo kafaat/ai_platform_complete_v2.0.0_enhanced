@@ -13806,27 +13806,27 @@
       ],
       "routes": [
         {
-          "value": "/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:718",
+          "value": "/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:719",
           "score": 9
         },
         {
-          "value": "/api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:457",
+          "value": "/api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:458",
           "score": 9
         },
         {
-          "value": "/api/v1/irrigation/executions/reconcile @ services/sahool-platform/api/routers/irrigation_mpc.py:759",
+          "value": "/api/v1/irrigation/executions/reconcile @ services/sahool-platform/api/routers/irrigation_mpc.py:760",
           "score": 9
         },
         {
-          "value": "/api/v1/irrigation/mpc/capabilities @ services/sahool-platform/api/routers/irrigation_mpc.py:178",
+          "value": "/api/v1/irrigation/mpc/capabilities @ services/sahool-platform/api/routers/irrigation_mpc.py:179",
           "score": 9
         },
         {
-          "value": "/api/v1/irrigation/mpc/plan @ services/sahool-platform/api/routers/irrigation_mpc.py:111",
+          "value": "/api/v1/irrigation/mpc/plan @ services/sahool-platform/api/routers/irrigation_mpc.py:112",
           "score": 9
         },
         {
-          "value": "/api/v1/irrigation/mpc/simulate @ services/sahool-platform/api/routers/irrigation_mpc.py:424",
+          "value": "/api/v1/irrigation/mpc/simulate @ services/sahool-platform/api/routers/irrigation_mpc.py:425",
           "score": 9
         }
       ],
@@ -27773,6 +27773,14 @@
           ]
         },
         {
+          "path": "README.md",
+          "score": 8,
+          "signals": [
+            "content:rls",
+            "content:row level security"
+          ]
+        },
+        {
           "path": "agent-memory/SCHEMA_FACTS.md",
           "score": 8,
           "signals": [
@@ -27933,7 +27941,7 @@
         "mobile": 0,
         "tests": 94,
         "governance": 0,
-        "other_evidence": 93
+        "other_evidence": 94
       },
       "coverage_dimensions": 5,
       "mapped": true
@@ -103922,32 +103930,32 @@
         {
           "source": "scripts_v9/migrate.py",
           "kind": "loader",
-          "line": 26
+          "line": 27
         },
         {
           "source": "scripts_v9/migrate.py",
           "kind": "source_read",
-          "line": 158
+          "line": 159
         },
         {
           "source": "services/mcp_servers/weather_server.py",
           "kind": "source_read",
-          "line": 74
+          "line": 75
         },
         {
           "source": "services/sahool-platform/api/connectors/openmeteo.py",
           "kind": "source_read",
-          "line": 73
+          "line": 74
         },
         {
           "source": "services/weather-service/open_meteo.py",
           "kind": "source_read",
-          "line": 25
+          "line": 26
         },
         {
           "source": "shared/wofost/engine.py",
           "kind": "source_read",
-          "line": 75
+          "line": 76
         }
       ],
       "unresolved": []

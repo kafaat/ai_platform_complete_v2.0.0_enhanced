@@ -16,9 +16,10 @@ SAHOOL is a multi-tenant agricultural decision, monitoring, and field-operations
 
 | Source | Usage | Notes |
 |---|---|---|
-| **Open-Meteo** | Weather forecast, archive, ET0, WOFOST weather inputs | Supports `OPEN_METEO_COMMERCIAL_MODE=1`, `OPEN_METEO_API_KEY`, and custom/self-hosted `OPEN_METEO_FORECAST_URL` / `OPEN_METEO_ARCHIVE_URL` / `OPEN_METEO_GEOCODING_URL`. See [`docs/architecture/decisions_pending/OPEN-METEO-COMMERCIAL-TERMS-01.md`](./docs/architecture/decisions_pending/OPEN-METEO-COMMERCIAL-TERMS-01.md). |
+| **Open-Meteo** | Weather forecast, archive, ET0, WOFOST weather inputs | **The free, keyless API is restricted by Open-Meteo's terms to non-commercial use, and the default URLs still point at the free hosts.** Commercial use needs a keyed subscription or a self-hosted instance: set `OPEN_METEO_COMMERCIAL_MODE=1`, `OPEN_METEO_API_KEY`, and custom/self-hosted `OPEN_METEO_FORECAST_URL` / `OPEN_METEO_ARCHIVE_URL`. The decision is pending with the owner: [`docs/architecture/decisions_pending/OPEN-METEO-COMMERCIAL-TERMS-01.md`](./docs/architecture/decisions_pending/OPEN-METEO-COMMERCIAL-TERMS-01.md). |
 | **Sentinel Hub / Planetary Computer** | Satellite NDVI/NDWI/EVI & raster products | Configured via environment credentials; never hardcoded. |
 | **WOFOST-RUE / FAO-56** | Crop growth & water balance modeling | Above-Ground Biomass (`AGB`) estimates remain experimental until regional field calibration is completed. |
+| **AGB Random Forest** (uncalibrated research experiment) | Above-Ground Biomass (`AGB`) estimates | Default training in [`random_forest/agb_model.py`](./random_forest/agb_model.py) generates synthetic data locally, and its training metrics are computed on the same samples used for fitting, so they do not measure prediction accuracy on a new field. Outputs are tagged `research_only` and disclose their training provenance; confidence, prediction intervals and `model_accuracy` stay non-numeric until independent validation and calibration exist. The figures previously attributed to "Plant Methods 2023" (`R² = 0.89`, `RMSE = 9.1 t/ha`, kept only as `LEGACY_PAPER_REFERENCE` with `status: unverified_reference` in `random_forest/agb_model.py`) are an unverified inherited reference, not a measurement of this local model. Contract and tests: [`tests_v9/test_agb_research_provenance.py`](./tests_v9/test_agb_research_provenance.py). |
 
 ## Quick Start (Local Development)
 
@@ -29,7 +30,8 @@ cp .env.example .env
 # 2. Start core infrastructure and services via Docker Compose
 docker compose -f docker-compose.v9.yml up -d
 
-# 3. Bootstrap PostgreSQL/PostGIS migrations (recorded in public.schema_migrations)
+# 3. Bootstrap a local PostgreSQL/PostGIS container and apply migrations in MANIFEST.txt order
+#    (this script does not write a public.schema_migrations ledger)
 bash migrations/bootstrap_postgres.sh
 
 # 4. Run frontend dev server
