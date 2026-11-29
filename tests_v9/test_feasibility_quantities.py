@@ -292,6 +292,114 @@ def test_tampered_content_under_the_original_digest_is_flagged_unverified():
         assert "inline_source_digest_unverified" in provenance["limitations"]
 
 
+# The schedule digest (the producer's key subset) covers neither ``horizon_hours`` nor
+# ``final_depletion_mm``, yet both drive the annual quantity (scale factor; net demand).
+_OUTSIDE_DIGEST = ["final_depletion_mm", "horizon_hours"]
+
+
+def _inline_grid(schedule: dict) -> dict:
+    return _evaluate(_scenario(_derived_grid(_mpc_period(schedule))))["options"][0]
+
+
+def _assert_reported_as_caller_supplied(grid: dict, digest: str) -> None:
+    record = grid["quantity_provenance"]["derivation"]
+    period = record["periods"][0]
+    assert period["source_digest_verified"] is True  # what the digest covers does hash
+    assert period["source_content_verified"] is False  # ...but not everything costed
+    assert period["costed_fields_outside_source_digest"] == _OUTSIDE_DIGEST
+    assert "final_depletion_mm" not in period["source_digest_covers"]
+    assert record["caller_supplied_unverified_fields"] == {digest: _OUTSIDE_DIGEST}
+    for name in ("annual_delivered_m3", "annual_energy_kwh"):
+        provenance = grid["quantity_provenance"][name]
+        assert (
+            "inline_horizon_and_final_depletion_not_covered_by_digest"
+            in (provenance["limitations"])
+        )
+        assert provenance["caller_supplied_unverified_fields"] == {digest: _OUTSIDE_DIGEST}
+
+
+def test_a_genuine_inline_schedule_is_not_reported_as_fully_verified():
+    schedule = _schedule()
+    _assert_reported_as_caller_supplied(_inline_grid(schedule), schedule["schedule_digest"])
+
+
+def test_final_depletion_raised_40_mm_multiplies_water_9x_and_is_not_verified():
+    """Reviewer's measurement: +40 mm final depletion → 9.3× annual water, digest still true."""
+    schedule = _schedule()
+    honest = _inline_grid(schedule)["assumptions"]["annual_delivered_m3"]
+    edited = copy.deepcopy(schedule)
+    edited["final_depletion_mm"] += 40.0
+    grid = _inline_grid(edited)
+    assert grid["assumptions"]["annual_delivered_m3"] / honest == pytest.approx(44.8 / 4.8)
+    _assert_reported_as_caller_supplied(grid, schedule["schedule_digest"])
+
+
+def test_horizon_edited_24_to_48_is_not_reported_as_fully_verified():
+    """Every action still lies in the first 24 h, so no check can refuse it: it is labelled."""
+    schedule = _schedule()
+    assert schedule["horizon_hours"] == 24
+    edited = copy.deepcopy(schedule)
+    edited["horizon_hours"] = 48
+    grid = _inline_grid(edited)
+    period = grid["quantity_provenance"]["derivation"]["periods"][0]
+    assert period["scale_factor"] == 2160 / 48  # half the annual quantity, from one edit
+    _assert_reported_as_caller_supplied(grid, schedule["schedule_digest"])
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        # The last action (04:00) falls outside a 22 h horizon from 06:00.
+        (lambda s: s.update(horizon_hours=22), "outside the horizon"),
+        # 23 h makes 04:00 the final hour: final depletion must be that action's
+        # depletion_after (70.28), not the published 70.48.
+        (lambda s: s.update(horizon_hours=23), "last action's depletion_after"),
+        (lambda s: s.update(final_depletion_mm=s["taw_mm"] + 1), "exceeds taw_mm"),
+        (lambda s: s.update(horizon_start="2026-07-13T07:00:00Z"), "outside the horizon"),
+        (lambda s: s.update(horizon_start=None), "horizon_start"),
+    ],
+)
+def test_an_inline_horizon_or_final_depletion_inconsistent_with_its_actions_is_refused(
+    mutate, message
+):
+    schedule = copy.deepcopy(_schedule())
+    mutate(schedule)
+    with pytest.raises(ValidationError, match=message):
+        _inline_grid(schedule)
+
+
+def test_final_depletion_must_match_an_action_in_the_final_hour():
+    """A schedule whose last action is in its final hour pins final depletion exactly."""
+    schedule = copy.deepcopy(_schedule())
+    last = schedule["actions"][-1]
+    schedule["horizon_hours"] = 23
+    schedule["final_depletion_mm"] = last["depletion_after_mm"]
+    grid = _inline_grid(schedule)  # consistent: accepted (and still labelled)
+    _assert_reported_as_caller_supplied(grid, schedule["schedule_digest"])
+
+
+def test_a_stored_record_is_not_labelled_caller_supplied():
+    """Stored custody: the platform's own persisted record; the inline label does not apply."""
+    schedule = _schedule()
+    period = _mpc_period(schedule)
+    del period["result"]
+    request = FeasibilityRequest(
+        area_ha=1,
+        yield_t_per_ha=1,
+        price_per_t=1,
+        lifecycle_scenario=_scenario(_derived_grid(period)),
+    )
+    request.lifecycle_scenario.attach_stored_schedules({schedule["schedule_digest"]: schedule})
+    grid = request.lifecycle_scenario.evaluate()["options"][0]
+    record = grid["quantity_provenance"]["derivation"]
+    assert record["periods"][0]["source_content_verified"] is True
+    assert record["caller_supplied_unverified_fields"] == {}
+    assert "inline_horizon_and_final_depletion_not_covered_by_digest" not in record["limitations"]
+    assert grid["assumptions"]["annual_delivered_m3"] == pytest.approx(
+        _net_window(schedule)[0] * 2160 / 24
+    )
+
+
 def test_another_tenants_schedule_is_refused_for_the_caller():
     request = FeasibilityRequest(
         area_ha=1,

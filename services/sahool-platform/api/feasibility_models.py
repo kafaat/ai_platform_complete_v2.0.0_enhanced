@@ -80,7 +80,15 @@ Design/simulation → documented quantities → cost/feasibility.
    ``source_digest_verified: false``, its digest is listed in
    ``unverified_source_digests`` and the limitation ``inline_source_digest_unverified``
    (``stored_source_digest_not_recomputable`` for a stored record) is carried into every
-   derived quantity's provenance. The booster ``content_digest`` hashes the network
+   derived quantity's provenance. The digest covers only ``source_digest_covers``: the
+   costed ``horizon_hours`` and ``final_depletion_mm`` lie outside it
+   (``costed_fields_outside_source_digest``), and the producer's contract is left as it is
+   so stored schedules keep recomputing. An inline schedule whose horizon or final depletion
+   contradicts its digest-covered actions is refused (``_check_inline_mpc_horizon``); what
+   cannot be checked is reported as ``caller_supplied_unverified_fields`` with the limitation
+   ``inline_horizon_and_final_depletion_not_covered_by_digest``, and the period's
+   ``source_content_verified`` is false. A stored record's fields were written by the
+   platform's solver, so it is fully verified when its digest holds. The booster ``content_digest`` hashes the network
    request, which the result does not carry, so it is ``source_digest_not_recomputable``.
    The route also refuses an MPC schedule whose ``tenant_id`` is not the caller's
    (``LifecycleScenario.require_caller_tenant``).
@@ -130,6 +138,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -301,6 +310,70 @@ def recompute_mpc_schedule_digest(result: dict[str, Any]) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
+# Costed fields of an MPC schedule that the digest above does NOT cover: ``horizon_hours`` is
+# the scale factor's denominator and ``final_depletion_mm`` the soil-storage correction. The
+# producer's digest contract is not changed (stored schedules would stop recomputing), so a
+# matching digest proves only ``_MPC_DIGEST_KEYS``. For an inline schedule these two are
+# checked against the digest-covered actions where that is possible
+# (``_check_inline_mpc_horizon``) and are otherwise reported as caller-supplied.
+_MPC_COSTED_FIELDS_OUTSIDE_DIGEST = ("final_depletion_mm", "horizon_hours")
+INLINE_UNCOVERED_LIMITATION = "inline_horizon_and_final_depletion_not_covered_by_digest"
+_HOUR = timedelta(hours=1)
+
+
+def _aware_hour(value: Any, label: str) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError(f"{label}: an ISO-8601 timestamp with a UTC offset is required")
+    try:
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"{label}: an ISO-8601 timestamp with a UTC offset is required") from exc
+    if moment.tzinfo is None:
+        raise ValueError(f"{label}: an ISO-8601 timestamp with a UTC offset is required")
+    return moment
+
+
+def _check_inline_mpc_horizon(result: dict[str, Any]) -> None:
+    """Refuse an inline schedule whose uncovered fields contradict its covered content.
+
+    What the digest-covered content can decide about the two uncovered costed fields:
+
+    * every action (its ``hour`` is digest-covered) lies inside
+      ``[horizon_start, horizon_start + horizon_hours)``;
+    * ``final_depletion_mm`` does not exceed ``taw_mm`` (the solver clamps depletion at TAW);
+    * when the last action is in the horizon's final hour, the solver's final depletion IS that
+      action's ``depletion_after_mm`` (both follow the same hourly balance; 6-decimal rounding).
+
+    Not decidable: the net crop demand of hours after the last action (the hourly forecast is
+    not in the schedule), hence neither the exact final depletion nor a horizon that extends
+    past the actions (24 h → 48 h). Those stay labelled caller-supplied, never verified.
+    """
+    hours = _positive_hours(result.get("horizon_hours"), "horizon_hours")
+    final = _finite_nonnegative(result.get("final_depletion_mm"), "final_depletion_mm")
+    taw = _finite_nonnegative(result.get("taw_mm"), "taw_mm")
+    if final > taw + _SUM_ABS_TOLERANCE:
+        raise ValueError("final_depletion_mm exceeds taw_mm; the solver caps depletion at TAW")
+    actions = _rows(result.get("actions"), "actions")
+    if not actions:
+        return
+    start = _aware_hour(result.get("horizon_start"), "horizon_start")
+    end = start + hours * _HOUR
+    timed = [(_aware_hour(a.get("hour"), "actions[].hour"), a) for a in actions]
+    if any(not start <= at < end for at, _ in timed):
+        raise ValueError(
+            "actions[].hour: an action lies outside the horizon "
+            "(horizon_start + horizon_hours); horizon_hours contradicts the actions"
+        )
+    last_at, last = max(timed, key=lambda pair: pair[0])
+    if last_at == end - _HOUR:
+        after = _finite_nonnegative(last.get("depletion_after_mm"), "actions[].depletion_after_mm")
+        if not math.isclose(final, after, rel_tol=0, abs_tol=_SUM_ABS_TOLERANCE):
+            raise ValueError(
+                "final_depletion_mm: the last action is in the horizon's final hour, so the "
+                "final depletion must equal the last action's depletion_after_mm"
+            )
+
+
 def _soil_storage_correction(
     result: dict[str, Any], scheduled_mm: float, water_m3: float, energy_kwh: float
 ) -> dict[str, Any]:
@@ -402,8 +475,11 @@ def _mpc_period_totals(result: dict[str, Any], source_digest: str) -> dict[str, 
     limitations.extend(storage.pop("limitations"))
     upstream = result.get("source_digests")
     return {
-        # The digest named in the cost must be the digest OF the costed content.
+        # The digest named in the cost must be the digest OF the costed content. It proves
+        # ``source_digest_covers`` only; the costed fields outside it are listed beside it.
         "source_digest_verified": recompute_mpc_schedule_digest(result) == source_digest,
+        "source_digest_covers": list(_MPC_DIGEST_KEYS),
+        "costed_fields_outside_source_digest": list(_MPC_COSTED_FIELDS_OUTSIDE_DIGEST),
         "simulated_hours": simulated_hours,
         "simulated_water_m3": water,
         "simulated_energy_kwh": energy,
@@ -454,6 +530,8 @@ def _network_plan_period_totals(result: dict[str, Any], source_digest: str) -> d
     return {
         # content_digest hashes the network REQUEST, which the result does not carry.
         "source_digest_verified": None,
+        "source_digest_covers": None,
+        "costed_fields_outside_source_digest": None,
         "simulated_hours": len(hours),
         "simulated_water_m3": water,
         "simulated_energy_kwh": energy,
@@ -546,7 +624,18 @@ def derive_annual_quantities(periods: list[RepresentativePeriod]) -> dict[str, A
     rows = []
     limitations: list[str] = []
     for period in periods:
+        inline_mpc = period.source_kind == MPC_SOURCE and period.custody == "caller_supplied"
         totals = _PERIOD_READERS[period.source_kind](period.result, period.source_digest)
+        if inline_mpc:  # after the reader: its refusals (blocked, schema, digest) come first
+            _check_inline_mpc_horizon(period.result)
+        # Fully verified = the digest holds AND nothing costed lies outside it unchecked. A
+        # stored record's uncovered fields were written by the platform's own solver (custody);
+        # an inline schedule's are the caller's, so it is never fully verified.
+        content_verified = (
+            None
+            if totals["source_digest_verified"] is None
+            else bool(totals["source_digest_verified"]) and not inline_mpc
+        )
         simulated = totals["simulated_hours"]
         if period.represented_hours_per_year < simulated:
             raise ValueError("represented_hours_per_year must cover at least the simulated hours")
@@ -559,6 +648,7 @@ def derive_annual_quantities(periods: list[RepresentativePeriod]) -> dict[str, A
                 "received_content_digest": canonical_digest(period.result),
                 "source_ref": period.source_ref,
                 **totals,
+                "source_content_verified": content_verified,
                 "represented_hours_per_year": hours,
                 "scale_factor": hours / simulated,
                 "annual_water_m3": totals["annualisable_water_m3"] * hours / simulated,
@@ -567,6 +657,8 @@ def derive_annual_quantities(periods: list[RepresentativePeriod]) -> dict[str, A
         )
         limitations.extend(totals["limitations"])
         limitations.extend(_custody_limitations(period.custody, totals["source_digest_verified"]))
+        if inline_mpc:
+            limitations.append(INLINE_UNCOVERED_LIMITATION)
     subjects = {
         (r["subject"]["tenant_id"], r["subject"]["field_id"])
         for r in rows
@@ -591,6 +683,12 @@ def derive_annual_quantities(periods: list[RepresentativePeriod]) -> dict[str, A
         "unverified_source_digests": [
             r["source_digest"] for r in rows if r["source_digest_verified"] is not True
         ],
+        # Inline MPC schedules: costed fields their digest does not cover, as the caller sent them.
+        "caller_supplied_unverified_fields": {
+            r["source_digest"]: r["costed_fields_outside_source_digest"]
+            for r in rows
+            if r["source_kind"] == MPC_SOURCE and r["source_custody"] == "caller_supplied"
+        },
         "limitations": sorted(set(limitations)),
     }
     return {**record, "derivation_digest": canonical_digest(record)}
@@ -779,6 +877,7 @@ class SupplyOption(BaseModel):
                 "derivation_digest": record["derivation_digest"],
                 "source_digests": record["source_digests"],
                 "unverified_source_digests": record["unverified_source_digests"],
+                "caller_supplied_unverified_fields": record["caller_supplied_unverified_fields"],
                 "limitations": record["limitations"],
             }
             self._quantities = derived
