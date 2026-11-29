@@ -29615,7 +29615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d6c0e51faee97a50a91dc717d0fcace9464904196071af0fe2a426102d65c2fb"
+          "content": "573be4e98db97e87769f8a50e4d1a3c23dffc5fc49fde52708fcda9b32865cc1"
         }
       ],
       "name": "services/sahool-platform/api/routers/sync.py",
@@ -38925,7 +38925,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e66ccbf925cd76e8325073909760d3e0b79798381e8e77d9ab1823c191427db2"
+          "content": "3c8b88a725368841ef80032ab5e8e852e170c427beada2ed8d1ae7e579709b36"
         }
       ],
       "name": "services/sahool-platform/tests/test_sync_op_permissions.py",
