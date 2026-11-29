@@ -2,7 +2,7 @@
   "checksums_file": "release/FILE_CHECKSUMS.sha256",
   "components": {
     "component_file_counts": {
-      "frontend": 852,
+      "frontend": 853,
       "grafana": 5,
       "migrations": 315,
       "mobile": 664,
@@ -133,5 +133,5 @@
     "bash scripts/chaos/run_chaos_tests.sh",
     "bash scripts/recovery/recovery_smoke.sh"
   ],
-  "total_size_bytes": 112275187
+  "total_size_bytes": 112263046
 }

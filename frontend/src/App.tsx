@@ -1,4 +1,4 @@
-// SAHOOL v8.0 — App.tsx (النهائية)
+// SAHOOL — App.tsx (انظر VERSION و frontend/package.json لرقم الإصدار القانونيّ)
 // ترحيل إلى React Router + قشرة FieldView: التوجيه القائم على الحالة سابقاً
 // (page/setPage) صار محوّلاً رقيقاً فوق الراوتر — page يُشتقّ من مسار URL،
 // و setPage = navigate(path). هذا يحفظ renderPage() وكلّ الصفحات (٦٦) بلا

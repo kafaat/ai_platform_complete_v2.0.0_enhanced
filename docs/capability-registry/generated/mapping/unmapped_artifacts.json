@@ -972,6 +972,10 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/src/components/shell/NavRail.progressive.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/shell/NavRail.tsx",
     "kind": "web"
   },

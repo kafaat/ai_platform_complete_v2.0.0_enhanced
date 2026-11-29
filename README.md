@@ -1,113 +1,59 @@
-# 🌿 SAHOOL v9 — التنفيذ الحقيقي
+# SAHOOL — Agricultural Intelligence & Operations Platform (منصّة سهول)
 
-## ما الذي تغيّر؟
+> **Canonical release identifier:** see [`VERSION`](./VERSION) (currently Phase 12 production candidate).  
+> **Architecture & live operational index:** [`SERVICE_REGISTRY.md`](./SERVICE_REGISTRY.md) · [`sahool-brain/index.md`](./sahool-brain/index.md) · [`docs/runbooks/GUARD_CATALOGUE.md`](./docs/runbooks/GUARD_CATALOGUE.md)
 
-| الخدمة | قبل (محاكاة) | بعد (حقيقي) |
-|--------|-------------|-------------|
-| NDVI | `hash(field_id) % 100` | Sentinel Hub Process API |
-| ET0 | `random.gauss(4, 1)` | Open-Meteo ERA5 Reanalysis |
-| GDD | `hash(field_id) % 500` | Open-Meteo Tmax/Tmin حقيقي |
-| AGB | ثابت | تجربة Random Forest ببيانات اصطناعية؛ بلا دقة حقلية أو ثقة معايرة مثبتة |
-| Kc | ثابت 1.15 | FAO-56 Kc curve حسب يوم الموسم |
-| WOFOST | random yield | WOFOST-RUE كامل + Beer-Lambert LAI |
-| SMTP | `smtplib` blocking | `aiosmtplib` non-blocking |
+## Overview
 
----
+SAHOOL is a multi-tenant agricultural decision, monitoring, and field-operations platform built around:
 
-## مصادر البيانات
+- **Backend core (`services/sahool-platform/`)**: FastAPI modular monolith with domain routers under `api/routers/`, RBAC (`core/authorization.py`), PostgreSQL/PostGIS with Row-Level Security (`sahool_app` `NOBYPASSRLS` vs. background `sahool_jobs`), Redis cache/rate-limiting, and NATS/JetStream transactional outbox.
+- **Microservices (`services/`)**: 33 services including `weather-service` (FAO-56 ET0/GDD/VPD), `raster-service` (Sentinel-2 / GIS), `decision-service`, `auth`, `guardrails-engine`, `actuator-service`, `field-intelligence`, `notification-agent`, and MCP servers (`services/mcp_servers/`).
+- **Web frontend (`frontend/`)**: React + TypeScript + Vite SPA with RTL Arabic UI, interactive FieldView map center, progressive-disclosure navigation (`NavRail` hides `alpha`/preview screens by default while preserving deep links), and Vitest + Playwright suites.
+- **Mobile app (`mobile/sahool_app/`)**: Flutter (`ar-YE` default locale, offline banner, iOS 15.5+ deployment target, field scouting & IoT flows).
 
-### ① Open-Meteo (الواجهة المجانية لغير التجاري فقط)
+## Data Sources & Commercial Readiness
 
-الواجهة المجانية بلا مفتاح مقصورة بشروط Open-Meteo على الاستخدام غير التجاري؛ الاستخدام التجاري
-يحتاج اشتراكاً بمفتاح أو نسخة مستضافة ذاتياً. القرار معلق لدى المالك:
-[`docs/architecture/decisions_pending/OPEN-METEO-COMMERCIAL-TERMS-01.md`](docs/architecture/decisions_pending/OPEN-METEO-COMMERCIAL-TERMS-01.md).
+| Source | Usage | Notes |
+|---|---|---|
+| **Open-Meteo** | Weather forecast, archive, ET0, WOFOST weather inputs | Supports `OPEN_METEO_COMMERCIAL_MODE=1`, `OPEN_METEO_API_KEY`, and custom/self-hosted `OPEN_METEO_FORECAST_URL` / `OPEN_METEO_ARCHIVE_URL` / `OPEN_METEO_GEOCODING_URL`. See [`docs/architecture/decisions_pending/OPEN-METEO-COMMERCIAL-TERMS-01.md`](./docs/architecture/decisions_pending/OPEN-METEO-COMMERCIAL-TERMS-01.md). |
+| **Sentinel Hub / Planetary Computer** | Satellite NDVI/NDWI/EVI & raster products | Configured via environment credentials; never hardcoded. |
+| **WOFOST-RUE / FAO-56** | Crop growth & water balance modeling | Above-Ground Biomass (`AGB`) estimates remain experimental until regional field calibration is completed. |
 
-```
-https://archive-api.open-meteo.com/v1/archive
-المتغيرات: tmax, tmin, rain, radiation, ET0_FAO
-الدقة الزمنية: يومية
-الغطاء: 1940 → الآن (ERA5 Reanalysis)
-البيانات: حقيقية 100% (إعادة تحليل ECMWF)
-```
-
-### ② Sentinel Hub (مجاني للأبحاث)
-```
-https://services.sentinel-hub.com
-الصور: Sentinel-2 L2A (BOA — تصحيح جوي)
-الدقة: 10m (B04, B08) | 20m (B11, B12)
-التغطية: كل 5 أيام
-الـ evalscript: يحسب NDVI/EVI/SAVI/NDWI/GNDVI/LAI مباشرة
-```
-للحصول على مفتاح مجاني: https://www.sentinel-hub.com/develop/api/
-
-### ③ WOFOST-RUE (نموذج داخلي)
-```
-المعاملات: من WOFOST crop database + FAO-56 Table 11
-الطقس: Open-Meteo (حقيقي)
-المخرجات: GDD, LAI, biomass, yield, ETc
-```
-
-### ④ AGB Random Forest (تجربة بحثية غير معايرة)
-
-التدريب الافتراضي في [`random_forest/agb_model.py`](random_forest/agb_model.py) يولّد
-بيانات اصطناعية محليًا. تُحسب مقاييس التدريب على العينات المستخدمة في الملاءمة نفسها؛
-وهي لا تقيس دقة التنبؤ في حقل جديد. تشمل المدخلات NDVI وEVI وGNDVI وVV وVH،
-وبدون نموذج مدرَّب يستخدم المثال معادلة تقديرية.
-
-تُوسم المخرجات `research_only` وتكشف منشأ التدريب. تبقى الثقة وحدود التنبؤ
-و`model_accuracy` بلا قيمة رقمية إلى أن يتوفر تحقق مستقل ومعايرة مناسبة.
-الأرقام السابقة المنسوبة إلى «Plant Methods 2023 / IMG_2330»
-(`R² = 0.89` و`RMSE = 9.1 t/ha`) مرجع موروث غير متحقق منه،
-وليست قياسًا لأداء هذا النموذج المحلي. تفاصيل العقد واختباراته في
-[`tests_v9/test_agb_research_provenance.py`](tests_v9/test_agb_research_provenance.py).
-
----
-
-## التثبيت والتشغيل
+## Quick Start (Local Development)
 
 ```bash
-# تثبيت
-pip install -r requirements_real.txt
+# 1. Copy environment template and configure required secrets/URLs
+cp .env.example .env
 
-# اختبار الاتصال بـ Open-Meteo (مجاني)
-python tests/test_real_data.py
+# 2. Start core infrastructure and services via Docker Compose
+docker compose -f docker-compose.v9.yml up -d
 
-# تشغيل vegetation service
-SENTINELHUB_CLIENT_ID=your_id \
-SENTINELHUB_CLIENT_SECRET=your_secret \
-uvicorn sentinel_hub.vegetation_real:app --port 8090
+# 3. Bootstrap PostgreSQL/PostGIS migrations (recorded in public.schema_migrations)
+bash migrations/bootstrap_postgres.sh
 
-# بدون Sentinel Hub (Open-Meteo فقط)
-uvicorn sentinel_hub.vegetation_real:app --port 8090
-
-# تشغيل indicators service
-VEGETATION_URL=http://localhost:8090 \
-uvicorn vegetation_real.indicators_real:app --port 8091
+# 4. Run frontend dev server
+cd frontend && npm ci && npm run dev
 ```
 
----
+## Verification & Quality Gates
 
-## النطاقات المتوقعة (البيضاء، اليمن)
+Before pushing any change, run the repository preflight and targeted test suites (see [`CLAUDE.md`](./CLAUDE.md) and [`docs/runbooks/CI_GATES_AND_PRE_PUSH_PROTOCOL.md`](./docs/runbooks/CI_GATES_AND_PRE_PUSH_PROTOCOL.md)):
 
-| المؤشر | الشتاء (يناير) | الصيف (يوليو) |
-|--------|---------------|--------------|
-| NDVI   | 0.45 – 0.75   | 0.15 – 0.35  |
-| ET0    | 3.5 – 5 mm/d  | 7 – 9 mm/d   |
-| GDD/day| 8 – 13 °C·d   | 22 – 28 °C·d |
-| Rain   | 5 – 20 mm/wk  | 30 – 60 mm/wk|
+```bash
+# Fast static & governance preflight
+bash scripts/ci/preflight.sh --fast
 
----
+# Python unit test suite
+pytest -m unit
 
-## الفرق بين الوضعين
-
+# Frontend checks
+cd frontend && npm run typecheck && npm run lint && npm run test:ci && npm run build
 ```
-بدون SENTINELHUB_CLIENT_ID:
-  → Open-Meteo يوفر طقساً حقيقياً
-  → NDVI مشتق من بيانات المناخ (دقة ≈ ±0.12)
-  → مجاني تماماً
 
-مع SENTINELHUB_CLIENT_ID:
-  → صور Sentinel-2 حقيقية (دقة 10m)
-  → NDVI حقيقي (دقة ±0.02)
-  → مجاني حتى 30,000 processing units/شهر
-```
+## Documentation & Knowledge Base
+
+- **Agent & contributor rules:** [`CLAUDE.md`](./CLAUDE.md)
+- **CI gates & pre-push protocol:** [`docs/runbooks/CI_GATES_AND_PRE_PUSH_PROTOCOL.md`](./docs/runbooks/CI_GATES_AND_PRE_PUSH_PROTOCOL.md)
+- **Generated guard catalogue:** [`docs/runbooks/GUARD_CATALOGUE.md`](./docs/runbooks/GUARD_CATALOGUE.md)
+- **Knowledge Brain (gaps, decisions, hot context):** [`sahool-brain/index.md`](./sahool-brain/index.md)

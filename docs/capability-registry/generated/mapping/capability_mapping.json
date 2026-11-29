@@ -22,14 +22,14 @@
       "governance": 92,
       "mobile": 429,
       "other": 2268,
-      "tests": 2745,
-      "web": 590
+      "tests": 2744,
+      "web": 591
     },
     "unmapped_artifacts": 3727,
     "ambiguous_artifacts": 268,
     "files_by_reading": {
-      "python_functional": 4253,
-      "raw": 3562
+      "python_functional": 4252,
+      "raw": 3563
     },
     "test_dependency_files": 2094,
     "test_dependency_edges": 5711,
@@ -23197,14 +23197,6 @@
           ]
         },
         {
-          "path": "README.md",
-          "score": 8,
-          "signals": [
-            "content:NDVI",
-            "dedup:NDVI=ndvi"
-          ]
-        },
-        {
           "path": "SAHOOL_PRODUCTION_GAP_REPORT_v1.md",
           "score": 8,
           "signals": [
@@ -23429,7 +23421,7 @@
         "mobile": 5,
         "tests": 72,
         "governance": 0,
-        "other_evidence": 33
+        "other_evidence": 32
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -34669,6 +34661,10 @@
     {
       "path": "frontend/src/components/shell/NavGateParity.static.test.ts",
       "kind": "tests"
+    },
+    {
+      "path": "frontend/src/components/shell/NavRail.progressive.test.tsx",
+      "kind": "web"
     },
     {
       "path": "frontend/src/components/shell/NavRail.tsx",
