@@ -9676,6 +9676,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 
 - **الحالة:** open — قرار المالك (مراجعة #1682).
 - **المصدر:** نحو 2,700 سطر (محرّك التسوية، مدخل RTK، دوالّ ميزانيّة الحوض للحجز/التسوية/السحب، الاستعادة الجزئيّة) بلا مستدعٍ إنتاجيّ؛ ينمو `dead_code_candidates`. قبولها تحت معيار «لا شيفرة ميّتة» قرار المالك.
+- **قرار المالك (2026-11-29، للمستشفى مباشرةً؛ Owner-Decision في `58f4737d`):** مقبولة أساساً وتبقى فجوةً مفتوحة؛ كلّ قطعة تُربَط بشرطها: الحجز المحكوم يمرّر محلِّل الحوض (`IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01`)، والتسوية/RTK بعد توحيد الاصطلاحات (`LEVELLING-RTK-INTAKE-CONVENTIONS-DIVERGE-01`) ومسار HTTP المعلَّق، والاستعادة الجزئيّة بعد كاتب الدليل (`IRR-DISPATCH-PARTIAL-RECOVERY-EVIDENCE-UNWRITTEN-01`).
 
 ## SALINITY-ECE-ECW-CROSSING-OUTSIDE-CONTRACT-01 — خلط ECe/ECw خارج العقد
 
