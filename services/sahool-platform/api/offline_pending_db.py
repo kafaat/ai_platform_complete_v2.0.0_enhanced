@@ -198,6 +198,27 @@ async def claim_pending(conn: asyncpg.Connection, *, op_id: str) -> bool:
     return row is not None
 
 
+async def get_pending_status(conn: asyncpg.Connection, *, op_id: str) -> str | None:
+    """يقرأ الحالة الدائمة للعمليّة في ``offline_pending_ops`` (أو None إن لم توجد).
+
+    يُستخدَم عند فشل ``claim_pending`` للتمييز بين عمليّة أُنجِزت/فشلت نهائيّاً
+    (``processed``/``failed``) فتُسقَط من الطابور النشط، وبين عمليّة مُطالَبة
+    مؤقّتاً من عامل آخر (``processing``) فتبقى معلّقة لإعادة المحاولة.
+    """
+    row = await conn.fetchrow(
+        """
+        SELECT status
+        FROM offline_pending_ops
+        WHERE op_id = $1::uuid
+        """,
+        op_id,
+    )
+    if row is None:
+        return None
+    val = row["status"]
+    return str(val) if val is not None else None
+
+
 async def mark_processed(conn: asyncpg.Connection, *, op_id: str) -> bool:
     """يُعلِّم عمليّة ``processed`` بعد نجاح مزامنتها (idempotent).
 

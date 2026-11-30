@@ -152,12 +152,38 @@ class OfflineQueue:
         self._queues: dict[str, deque] = defaultdict(lambda: deque(maxlen=max_per_tenant))
 
     def enqueue(self, op: PendingOperation) -> bool:
-        """يضيف عملية للـqueue. يرفض إن تجاوز الحدّ."""
+        """يضيف عملية للـqueue. يرفض إن تجاوز الحدّ.
+
+        عند الامتلاء، يُفرّغ أوّلاً العمليّات المنتهية (SYNCED/SUPERSEDED/FAILED)
+        ليحرّر السعة فور تصريف الطابور دون تعطيل الاحتفاظ التدقيقيّ قبل الامتلاء.
+        """
         q = self._queues[op.tenant_id]
+        if len(q) >= self.max_per_tenant:
+            active = deque(
+                (
+                    item
+                    for item in q
+                    if item.status
+                    not in (SyncStatus.SYNCED, SyncStatus.SUPERSEDED, SyncStatus.FAILED)
+                ),
+                maxlen=self.max_per_tenant,
+            )
+            self._queues[op.tenant_id] = active
+            q = active
         if len(q) >= self.max_per_tenant:
             return False
         q.append(op)
         return True
+
+    def find_operation(self, tenant_id: str, op_id: str) -> PendingOperation | None:
+        """يبحث عن عمليّة قائمة في طابور المستأجر وفق op_id."""
+        q = self._queues.get(tenant_id)
+        if not q:
+            return None
+        for op in q:
+            if op.op_id == op_id:
+                return op
+        return None
 
     def peek_pending(self, tenant_id: str, limit: int = 100) -> list[PendingOperation]:
         """يعرض العمليات المعلّقة دون إخراجها."""
