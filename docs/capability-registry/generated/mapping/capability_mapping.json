@@ -87217,12 +87217,12 @@
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 160
+          "line": 164
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
-          "line": 65
+          "line": 69
         }
       ],
       "unresolved": []
@@ -91592,12 +91592,12 @@
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 141
+          "line": 145
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
-          "line": 65
+          "line": 69
         }
       ],
       "unresolved": []
