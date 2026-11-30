@@ -223,29 +223,67 @@ async def agro_hourly_etc(request: HourlyEtcRequest = Body(...)):
         result["cache_state"] = "fresh"
         result["cache_age_s"] = age
         return result
-    try:
-        payload = await fetch_hourly_fao_et0_precipitation(
-            request.lat, request.lon, horizon_hours=horizon, model=request.model
+
+    async def compute() -> dict:
+        try:
+            payload = await fetch_hourly_fao_et0_precipitation(
+                request.lat, request.lon, horizon_hours=horizon, model=request.model
+            )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502, detail=f"Open-Meteo hourly FAO ET0 unavailable: {exc}"
+            ) from exc
+        result = build_hourly_etc_product(
+            provider_payload=payload,
+            lat=request.lat,
+            lon=request.lon,
+            horizon_hours=horizon,
+            daily_kc_by_date=request.daily_kc_by_date,
+            daily_runoff_mm_by_date=request.daily_runoff_mm_by_date,
+            model=request.model,
         )
-    except Exception as exc:
-        raise HTTPException(
-            status_code=502, detail=f"Open-Meteo hourly FAO ET0 unavailable: {exc}"
-        ) from exc
-    result = build_hourly_etc_product(
-        provider_payload=payload,
-        lat=request.lat,
-        lon=request.lon,
-        horizon_hours=horizon,
-        daily_kc_by_date=request.daily_kc_by_date,
-        daily_runoff_mm_by_date=request.daily_runoff_mm_by_date,
-        model=request.model,
-    )
-    if result.get("status") != "verified":
-        raise HTTPException(status_code=424, detail=result)
-    result["cache_state"] = "refreshed"
-    result["cache_age_s"] = 0
-    cache_set(cache_key, result)
-    return result
+        if result.get("status") != "verified":
+            raise HTTPException(status_code=424, detail=result)
+        result["cache_state"] = "refreshed"
+        result["cache_age_s"] = 0
+        cache_set(cache_key, result)
+        return result
+
+    # Each caller gets its own top-level dict; the shared product is not handed out by reference.
+    return dict(await _hourly_etc_once(cache_key, compute))
+
+
+# PERF-08: identical cold requests share one provider call. The key is the full cache key
+# (location, horizon, model, Kc and runoff), so requests that differ in any of them never
+# share a result. A finished flight, failed or not, is removed at once: a failure is not
+# replayed to later requests. A cancelled caller leaves the shared call running while other
+# callers still wait; the last caller leaving cancels it.
+_HOURLY_ETC_FLIGHTS: dict[tuple[asyncio.AbstractEventLoop, str], list] = {}
+
+
+async def _hourly_etc_once(key: str, compute):
+    slot = (asyncio.get_running_loop(), key)
+    flight = _HOURLY_ETC_FLIGHTS.get(slot)
+    if flight is None:
+        task = asyncio.create_task(compute())
+        flight = [task, 0]
+        _HOURLY_ETC_FLIGHTS[slot] = flight
+
+        def _forget(done: asyncio.Task) -> None:
+            if _HOURLY_ETC_FLIGHTS.get(slot) is flight:
+                _HOURLY_ETC_FLIGHTS.pop(slot, None)
+            if not done.cancelled():
+                done.exception()  # mark retrieved; waiters receive it through shield()
+
+        task.add_done_callback(_forget)
+    flight[1] += 1
+    try:
+        return await asyncio.shield(flight[0])
+    finally:
+        flight[1] -= 1
+        if flight[1] == 0 and not flight[0].done():
+            flight[0].cancel()
+            await asyncio.gather(flight[0], return_exceptions=True)
 
 
 async def raw_weather_process(request: RawWeatherProcessRequest = Body(...)):
