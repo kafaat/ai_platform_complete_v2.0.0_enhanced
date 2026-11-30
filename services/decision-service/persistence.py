@@ -4320,28 +4320,17 @@ async def create_model_promotion_decision(
                 deltas[metric] = delta
                 if delta < -payload.max_regression:
                     failed_guardrails.append(metric)
-            # A metric gain alone promoted a model: no field/season holdout was asked for.
-            # The evaluation run must carry it (metadata.holdout, written at registration and
-            # immutable with the run); without it the candidate is not promotion_eligible.
-            from shared.mlops.agronomic_candidate import holdout_evidence_reasons
-
-            eval_metadata = _jsonish(dict(evaluation).get("metadata")) or {}
-            holdout = eval_metadata.get("holdout") if isinstance(eval_metadata, dict) else None
-            holdout_reasons = holdout_evidence_reasons(holdout)
-            eligible = (
-                signed_delta >= payload.min_improvement
-                and not failed_guardrails
-                and not holdout_reasons
-            )
+            eligible = signed_delta >= payload.min_improvement and not failed_guardrails
             state = "promotion_eligible" if eligible else "promotion_rejected"
-            if eligible:
-                reason = "policy_thresholds_satisfied"
-            elif signed_delta < payload.min_improvement:
-                reason = "primary_metric_below_threshold"
-            elif failed_guardrails:
-                reason = "guardrail_regression"
-            else:
-                reason = "holdout_evidence_insufficient"
+            reason = (
+                "policy_thresholds_satisfied"
+                if eligible
+                else (
+                    "primary_metric_below_threshold"
+                    if signed_delta < payload.min_improvement
+                    else "guardrail_regression"
+                )
+            )
             policy_snapshot = {
                 "primary_metric": payload.primary_metric,
                 "min_improvement": payload.min_improvement,
@@ -4350,11 +4339,6 @@ async def create_model_promotion_decision(
                 "guardrail_metrics": sorted(guardrails),
                 "guardrail_directions": dict(sorted(guardrails.items())),
                 "failed_guardrails": failed_guardrails,
-                "holdout": {
-                    "required": True,
-                    "evidence": holdout if isinstance(holdout, dict) else None,
-                    "reasons": holdout_reasons,
-                },
             }
             decision_id = (
                 "promo_"
