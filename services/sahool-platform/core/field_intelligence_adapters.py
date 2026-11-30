@@ -320,11 +320,21 @@ def sensing_adapter(req) -> dict | None:
         if data.get(k) is not None:
             out[k] = data[k]
     out["resolution_m"] = data.get("resolution_m", 10.0)
-    out["field_coverage"] = data.get("field_coverage")
+    # Coverage of the field polygon by the presented values (raster ``field_valid_pixel_ratio``);
+    # None when not measured. The grid-cell ``field_coverage`` counts the bounding box, so it
+    # is not a field coverage for non-rectangular fields and is not used to gate signals.
+    out["field_coverage"] = data.get("field_valid_pixel_ratio")
     out["observed_at"] = data.get("observed_at")
-    # غطاء السحب — يُمرَّر ليُفعّل تحويل الوزن للرادار في fuse_health (كان مفقوداً)
-    if data.get("cloud_cover") is not None:
-        out["cloud_cover"] = data["cloud_cover"]
+    # غطاء السحب — يُمرَّر ليُفعّل تحويل الوزن للرادار في fuse_health. Caller-supplied
+    # ``cloud_cover`` first, else the cloud percentage measured on the field layers.
+    cloud = data.get("cloud_cover")
+    if cloud is None:
+        cloud = data.get("cloud_pct")
+    if cloud is not None:
+        out["cloud_cover"] = cloud
+    if data.get("evidence_sufficient") is False:
+        # raster withheld low-quality / low-coverage values; keep why, never the values.
+        out["evidence_insufficient_reasons"] = list(data.get("evidence_insufficient_reasons") or [])
     return out or None
 
 
