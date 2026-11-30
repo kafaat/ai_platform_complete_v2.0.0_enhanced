@@ -83,6 +83,7 @@ _NO_PUBLIC_EGRESS_EVIDENCE: dict[str, frozenset[str]] = {
             "SAHOOL_ALLOW_RLS_BYPASS_ROLE",
             "SAHOOL_ENFORCE_RLS_ROLE",
             "SAHOOL_ENV",
+            "SAHOOL_ROUTER_LOAD_POLICY",  # ARCH-01 startup policy, not an outbound setting
         }
     ),
     # Databases and an assertion Redis only. The httpx users in the service directory
@@ -169,6 +170,7 @@ _NO_PUBLIC_EGRESS_EVIDENCE: dict[str, frozenset[str]] = {
             "SAHOOL_ALLOW_RLS_BYPASS_ROLE",
             "SAHOOL_ENFORCE_RLS_ROLE",
             "SAHOOL_ENV",
+            "SAHOOL_ROUTER_LOAD_POLICY",
             "SMS_API_KEY",
             "SMS_FROM",
             "SMS_PROVIDER_URL",

@@ -131,8 +131,8 @@ sentinel = object()
 original = runtime._DB_POOL
 main._DB_POOL = sentinel
 assert runtime._DB_POOL is sentinel and main._DB_POOL is sentinel
-runtime._DB_POOL = original
-assert main._DB_POOL is original
+main._DB_POOL = original
+assert runtime._DB_POOL is original and main._DB_POOL is original
 replacement = lambda user: None
 keep = runtime.tenant_connection
 main.tenant_connection = replacement

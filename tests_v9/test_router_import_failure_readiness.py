@@ -248,3 +248,42 @@ def test_the_consumer_of_health_is_liveness_so_readiness_alone_would_not_gate_tr
         dockerfile = (ROOT / "services" / service / "Dockerfile").read_text(encoding="utf-8")
         probe = dockerfile[dockerfile.index("HEALTHCHECK") :]
         assert "/healthz" in probe and "/readyz" not in probe, service
+
+
+@pytest.mark.parametrize("service", ALL_SERVICES)
+def test_a_reentrant_registration_does_not_condemn_the_router_still_importing(
+    service, tmp_path, monkeypatch
+):
+    """``main`` loaded under a second module name re-enters registration from inside a router.
+
+    The inner pass sees that router half-imported (no ``router`` yet). It must leave it to the
+    outer pass instead of reporting it missing, or production would refuse a healthy start.
+    """
+    reentrant = (
+        "import sys\n"
+        "from fastapi import APIRouter, FastAPI\n"
+        "inner = sys.modules['arch01_registry_under_test'].register_routers(\n"
+        "    FastAPI(), required=frozenset({'a_good', 'b_reentrant'}))\n"
+        "router = APIRouter()\n\n\n"
+        "@router.get('/v1/reentrant')\n"
+        "async def reentrant():\n"
+        "    return {'inner': inner}\n"
+    )
+    for name in ("SAHOOL_ROUTER_LOAD_POLICY",):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("SAHOOL_ENV", "production")
+    package = tmp_path / "routers"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "a_good.py").write_text(GOOD, encoding="utf-8")
+    (package / "b_reentrant.py").write_text(reentrant, encoding="utf-8")
+    for loaded in [m for m in sys.modules if m == "routers" or m.startswith("routers.")]:
+        monkeypatch.delitem(sys.modules, loaded)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    registry = _load_registry(service)
+    monkeypatch.setitem(sys.modules, "arch01_registry_under_test", registry)
+    app = FastAPI()
+    registered = registry.register_routers(app, required=frozenset({"a_good", "b_reentrant"}))
+    assert registered == ["a_good", "b_reentrant"]
+    assert app.state.router_import_failures == {}
+    assert TestClient(app).get("/v1/reentrant").json() == {"inner": ["a_good"]}

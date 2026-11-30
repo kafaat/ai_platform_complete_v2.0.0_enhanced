@@ -18,6 +18,8 @@ from fastapi import APIRouter, HTTPException, Request
 logger = logging.getLogger("odoo-bridge")
 
 
+_IMPORTING: set[str] = set()  # router modules a registration is importing right now
+
 REQUIRED_ROUTER_MODULES: frozenset[str] = frozenset(
     {
         "catalog",
@@ -56,13 +58,22 @@ def register_routers(app, *, required: frozenset[str] | None = None) -> list[str
     except ImportError as exc:
         failures["routers"] = type(exc).__name__
         return _settle(registered, failures)
+    deferred: set[str] = set()
     for mod_info in sorted(pkgutil.iter_modules(_routers_pkg.__path__)):
+        if mod_info.name in _IMPORTING:
+            # Re-entrant registration (``main`` loaded under a second module name while this
+            # router is still importing): the outer registration includes it when it finishes.
+            deferred.add(mod_info.name)
+            continue
+        _IMPORTING.add(mod_info.name)
         try:
             mod = importlib.import_module(f"routers.{mod_info.name}")
         except Exception as exc:  # noqa: BLE001 — recorded for readiness, liveness stays up
             failures[mod_info.name] = type(exc).__name__
             logger.exception("تعذّر استيراد راوتر routers.%s — يُتخطّى", mod_info.name)
             continue
+        finally:
+            _IMPORTING.discard(mod_info.name)
         router = getattr(mod, "router", None)
         if not isinstance(router, APIRouter) or not router.routes:
             # No exception is raised for this, and the routes are just as absent.
@@ -73,7 +84,7 @@ def register_routers(app, *, required: frozenset[str] | None = None) -> list[str
         registered.append(mod_info.name)
         logger.info("راوتر مُسجَّل تلقائيّاً: routers.%s", mod_info.name)
     expected = REQUIRED_ROUTER_MODULES if required is None else required
-    for name in sorted(expected - set(registered) - set(failures)):
+    for name in sorted(expected - set(registered) - set(failures) - deferred):
         failures[name] = "RouterModuleMissing"  # never discovered: deleted or not packaged
         logger.error("required router routers.%s was not found", name)
     return _settle(registered, failures)

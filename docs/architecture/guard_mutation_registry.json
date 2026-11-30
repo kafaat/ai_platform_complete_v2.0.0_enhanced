@@ -2522,8 +2522,8 @@
         },
         {
           "expect": "test_the_hardened_route_has_no_unconditionally_disabled_fact_source",
-          "find": "    async with tenant_connection(user) as conn:\n        now = datetime.now(UTC)\n        try:\n            canonical = await resolve_canonical_water_state(",
-          "replace": "    return None  # mutated: المصدرُ يعود مُعطَّلاً بنيويّاً\n    async with tenant_connection(user) as conn:\n        now = datetime.now(UTC)\n        try:\n            canonical = await resolve_canonical_water_state(",
+          "find": "    async with TenantConnectionLease(lambda: tenant_connection(user)) as conn:\n        now = datetime.now(UTC)\n        try:\n            canonical = await resolve_canonical_water_state(",
+          "replace": "    return None  # mutated: المصدرُ يعود مُعطَّلاً بنيويّاً\n    async with TenantConnectionLease(lambda: tenant_connection(user)) as conn:\n        now = datetime.now(UTC)\n        try:\n            canonical = await resolve_canonical_water_state(",
           "test": "tests_v9/test_lexicographic_mpc_bridge.py",
           "why": "يُعيد العطلَ الأصليّ: مصدرُ حقائقَ يُرجِع `None` بلا شرط، فتُرجِع النقطةُ المُحكَمة blocked دائماً ويبقى المسارُ الوحيدُ المُصدِر هو الذي لا يفحص شيئاً. والحارسُ مُشتقٌّ من `ast` فلا يُخدَع بتعليقٍ ولا يبيت باسمٍ جديد."
         },
@@ -6456,13 +6456,13 @@
         },
         {
           "expect": "test_each_planted_class_reddens_for_its_own_reason",
-          "find": "        if path == MAIN:",
+          "find": "        if path in {MAIN, _definition()}:",
           "replace": "        if True:",
           "why": "تخطّي كلّ ملفّ بدل main.py وحده يُفرِغ المسح فيبقى الحارس أخضر أبداً — وهي الخاصّيّة التي يُحقّقها حارس لا يفعل شيئاً."
         },
         {
           "expect": "test_each_planted_class_reddens_for_its_own_reason",
-          "find": "        and value.attr == \"main\"",
+          "find": "        and value.attr in {\"main\", \"platform_runtime\"}",
           "replace": "        and False",
           "why": "إسقاط الشكل المنقوط api.main.X يُعمي الحارس عن أشيَع صيغ الاستيراد: `import api.main` يربط `api` وحدَه، فلا اسمَ قصيراً يُمسَك — وهذا بالضبط ما كشفته المراجعة الآليّة، حارسٌ يبدو مغطّياً شكلاً لا يغطّيه."
         }
