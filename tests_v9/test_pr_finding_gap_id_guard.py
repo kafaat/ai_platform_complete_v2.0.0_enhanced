@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -474,6 +476,60 @@ def test_the_workflow_measures_review_comments_and_the_guard_judges_them() -> No
         "head_repository: $head_repo",
     ):
         assert fragment in fetch["run"], fragment
+    # A page of long review comments must not travel as one argv string: it exceeded the
+    # kernel's per-argument limit ("jq: Argument list too long") and the guard lost its input.
+    assert "--argjson items" not in fetch["run"]
+    assert 'items: .}\' "$PAGE_FILE"' in fetch["run"]
     judge = next(s for s in job["steps"] if "pr_finding_gap_id_guard.py" in s.get("run", ""))
     assert "--review-comments-file /tmp/pr-reviews.json" in judge["run"]
     assert "--event-name" in judge["run"] and judge["if"] == "${{ !cancelled() }}"
+
+
+def test_the_fetch_step_keeps_a_review_page_above_the_argument_limit(tmp_path: Path) -> None:
+    """Run the workflow's own fetch script on a ~180 KB page (one page, under 100 items).
+
+    Measured on PR #1708: a 162 KB review-comment page passed as one ``--argjson`` argument
+    exceeded Linux's 128 KB per-argument limit ("jq: Argument list too long", exit 126); the
+    page was never recorded and the guard failed closed on a missing file. The page is now
+    read from its file, so it arrives whole.
+    """
+    workflow = yaml.safe_load(
+        (ROOT / ".github/workflows/capability-governance.yml").read_text(encoding="utf-8")
+    )
+    steps = {s.get("name", ""): s for s in workflow["jobs"]["capability-registry"]["steps"]}
+    script = steps["Fetch the PR's review comments and review bodies"]["run"]
+    page = tmp_path / "page.json"
+    page.write_text(json.dumps([{"id": i, "body": "x" * 3000} for i in range(60)]))
+    assert page.stat().st_size > 128 * 1024
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    curl = fake / "curl"  # serves the page for every request and answers 200
+    curl.write_text(
+        '#!/bin/sh\nout=""\nwhile [ $# -gt 0 ]; do\n'
+        '  if [ "$1" = "-o" ]; then out="$2"; shift; fi\n  shift\ndone\n'
+        f'cp "{page}" "$out"\nprintf 200\n'
+    )
+    curl.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{fake}{os.pathsep}{os.environ.get('PATH', '')}",
+        "GH_TOKEN": "x",
+        "PR_NUMBER": "1708",
+        "REPO": "owner/repo",
+        "HEAD_REPO": "owner/repo",
+        "GITHUB_API_URL": "http://api.invalid",
+    }
+    done = subprocess.run(
+        ["bash", "-c", script.replace("/tmp/", f"{tmp_path}/")],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert "Argument list too long" not in done.stderr, done.stderr[-2000:]
+    out = json.loads((tmp_path / "pr-reviews.json").read_text(encoding="utf-8"))
+    for kind in ("comments", "reviews", "issue_comments"):
+        fetched = out["fetches"][kind]
+        assert [f["http_status"] for f in fetched] == [200], fetched
+        assert len(fetched[0]["items"]) == 60, kind
