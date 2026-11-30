@@ -2830,7 +2830,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 420,
+      "evidence_count": 421,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3178,6 +3178,7 @@
         "services/sahool-platform/tests/test_historical_loader.py",
         "services/sahool-platform/tests/test_idempotency_server_contract.py",
         "services/sahool-platform/tests/test_implementation_verification.py",
+        "services/sahool-platform/tests/test_irrigation_closed_loop_runtime.py",
         "services/sahool-platform/tests/test_irrigation_decision_evidence_chain.py",
         "services/sahool-platform/tests/test_irrigation_schedule_create_contract.py",
         "services/sahool-platform/tests/test_lab_sampling_router.py",
@@ -3851,7 +3852,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 65,
-      "target_evidence_count": 420,
+      "target_evidence_count": 421,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -3861,5 +3862,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "e7d16b4e5224a2edebdad38fc37f0a335d0a977bcb5b802a3137e8b3525d304c"
+  "content_sha256": "d1172c16fe73d0b19c6817c4f675f48c363eec601ea4e40eb21d88c2ec0ba3d7"
 }

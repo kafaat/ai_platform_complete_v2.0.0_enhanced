@@ -5385,7 +5385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f89f6170367075c3b6271a74b5d992ebefb6a9cbd5b07a4d53e1354c7e640d88"
+          "content": "8f576d3b0d8e2dace09a7c9ec70a7b8df35a3b97c0bfe9b45b9c64ac2a609a5c"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -27515,7 +27515,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d96927115a5d256fcc7d1ffd3f2696d1634972ee3522ceb28a05429c8aaa2a17"
+          "content": "ccd329ee5b1a48524fccb1497906faf5adc9810bbf0434e5d51282c9a8300fca"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
@@ -27765,7 +27765,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6be96b9d9868e1a311ce515ec7347c65e3cc5630a0c13613a06f967a4c9ef47c"
+          "content": "f808746e659b388e2185482acaf202508df3ccce832ed294acd86bdeb3111a12"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_state_guard.py",
@@ -28225,7 +28225,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ce6eff6693e5fe1bb81143ad3c381ccddaa3ca6c4f6a86e3550aef674b34ba05"
+          "content": "60728b58e3058f1fe13fe2d56b97a6be63909ca0fb1391cf03014c926c2017d9"
         }
       ],
       "name": "services/sahool-platform/api/routers/agro_intelligence.py",
@@ -29085,7 +29085,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "838cc881644b355f44bf9d61304b1f790c855df53e9aea94bb200454d258983b"
+          "content": "1c678fc8771d49307041ce9d19e454ebef6eed625440a5c282fe93c1bfcbcc88"
         }
       ],
       "name": "services/sahool-platform/api/routers/irrigation_engineering.py",
@@ -29135,7 +29135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1d416c7d3a40264845e55f3f04fe348f14f95052fc0c63c390fbd7146db99536"
+          "content": "a7a4adcdf73ab72b813e374ae3e8af2e35c516d16adf31b201967ce17a34da5c"
         }
       ],
       "name": "services/sahool-platform/api/routers/irrigation_recommendation.py",
@@ -36935,7 +36935,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9ef60a2060bd1bd7bfcb365a63fca8dd167d9126ff9562d44eb43eca80a02f63"
+          "content": "20bb08f691d3c686597977c1300686ad560493b6c03fac455508f0c5221f05c4"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_closed_loop_runtime.py",
@@ -42915,7 +42915,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f2ea3cbff04db7da3aca71fa3211c3f863c7ea8f6407a6a997a7aff274d33841"
+          "content": "89cd3c812ed4ebce3be274f01a3bb1d4941bdb3a95215cb2df015e633d361f2a"
         }
       ],
       "name": "shared/autonomous_farm_os_phase9.py",
@@ -43905,7 +43905,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9616faaca3bfe57e411d4e34eeb0df865b12ef185921e44fe0a6df0b03e5bd95"
+          "content": "50a9cd548c8b790829dd26fb3f3c994809abfce8f73c410aabceccb1e101dd07"
         }
       ],
       "name": "shared/iot_execution_runtime.py",

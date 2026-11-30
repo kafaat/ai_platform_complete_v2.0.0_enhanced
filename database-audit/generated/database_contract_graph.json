@@ -5250,7 +5250,7 @@
     {
       "code_readers": [],
       "code_writers": [
-        "services/sahool-platform/api/routers/irrigation_recommendation.py",
+        "services/sahool-platform/api/irrigation_state_guard.py",
         "services/sahool-platform/tests/test_manual_irrigation_source_boundary.py"
       ],
       "created_in": "v185_vendor_neutral_irrigation_engineering_workspace.sql",
@@ -5322,7 +5322,8 @@
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/irrigation_closed_loop_runtime.py"
+        "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
+        "services/sahool-platform/tests/test_irrigation_closed_loop_runtime.py"
       ],
       "created_in": "v184_irrigation_closed_loop_runtime_reconciliation.sql",
       "has_tenant_id": true,
