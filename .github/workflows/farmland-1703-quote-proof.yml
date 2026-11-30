@@ -1,0 +1,119 @@
+name: Farmland 1703 exact-head fertilizer procurement proof (no deploy)
+on:
+  push:
+    branches: [ci/farmland-1703-quote-proof-20261130]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      BASE: 356ec4ca7fdd15c25f1086fdda76efa67205ca33
+      SEED: 2ad41a5c2f2f8b5554399d94ce31eea0920fc07d
+      SOURCE_FILES: services/sahool-platform/api/feasibility_models.py services/sahool-platform/api/farm_economics.py services/sahool-platform/api/routers/economics.py
+      TEST_FILE: tests_v9/test_farmland_fertilizer_cost_consumer.py
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.SEED }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install existing declared dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install -c constraints-ci-tools.txt ruff
+          python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt
+          python -m pip check
+      - name: Verify immutable source and measure RED then GREEN
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/verified"
+          test "$(git rev-parse HEAD)" = "$SEED"
+          git merge-base --is-ancestor "$BASE" HEAD
+          git rev-parse HEAD 'HEAD^{tree}' "$BASE" "$BASE^{tree}" > "$RUNNER_TEMP/verified/identity.txt"
+          git diff --exit-code
+          git switch -c measured
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git restore --source="$BASE" -- $SOURCE_FILES
+          set +e
+          python -m pytest -q -o addopts= -p no:cacheprovider "$TEST_FILE" -k test_4r_output_prices_one_product_without_mixing_costs > "$RUNNER_TEMP/verified/red.log" 2>&1
+          RC=$?
+          set -e
+          git restore --source=HEAD -- $SOURCE_FILES
+          cat "$RUNNER_TEMP/verified/red.log"
+          test "$RC" = 1
+          grep -F "KeyError: 'fertilizer_cost_scenario'" "$RUNNER_TEMP/verified/red.log"
+          git diff --exit-code
+          # Apply only the official formatter to the authorized files; prove AST identity.
+          python - $SOURCE_FILES "$TEST_FILE" <<'PY'
+          import ast, pathlib, subprocess, sys
+          paths = [pathlib.Path(x) for x in sys.argv[1:]]
+          before = {p: ast.dump(ast.parse(p.read_text()), include_attributes=False) for p in paths}
+          subprocess.run(["ruff", "format", *map(str, paths)], check=True)
+          for p in paths:
+              assert ast.dump(ast.parse(p.read_text()), include_attributes=False) == before[p], p
+          PY
+          ruff check $SOURCE_FILES "$TEST_FILE"
+          ruff format --check $SOURCE_FILES "$TEST_FILE"
+          git add -- $SOURCE_FILES "$TEST_FILE"
+          if ! git diff --cached --quiet; then
+            git commit -m "style: format exact fertilizer consumer sources"
+          fi
+          python -m pytest -q -o addopts= -p no:cacheprovider "$TEST_FILE" | tee "$RUNNER_TEMP/verified/green.log"
+          git diff --exit-code
+          git rev-parse HEAD 'HEAD^{tree}' >> "$RUNNER_TEMP/verified/identity.txt"
+      - name: Official regeneration and capability derivation
+        run: |
+          set -euo pipefail
+          FORMATTED=$(git rev-parse HEAD)
+          python scripts/ci/guard_mutation_guard.py
+          python scripts/ci/capability_traceability_report.py
+          git add -- capabilities/generated
+          bash scripts/ci/regenerate_all_generated.sh
+          git add -u
+          python scripts/ci/capability_traceability_report.py
+          if ! git diff --quiet -- capabilities/generated; then
+            git add -- capabilities/generated
+            bash scripts/ci/regenerate_all_generated.sh
+          fi
+          python -m pytest -q -o addopts= -p no:cacheprovider tests/architecture/test_capability_traceability.py
+          test -z "$(git ls-files --others --exclude-standard)"
+          git add -u
+          git -c core.whitespace=cr-at-eol diff --cached --check
+          python scripts/architecture/build_platform_catalog.py --check
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations ':(exclude)frontend/src/lib/platformCatalog.generated.ts'
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: regenerate fertilizer consumer artifacts"
+          fi
+          git diff --exit-code "$FORMATTED" HEAD -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations ':(exclude)frontend/src/lib/platformCatalog.generated.ts'
+          git diff --exit-code
+          set +e
+          python scripts/ci/pr_capability_impact_gate.py --base "$BASE" --head HEAD --output "$RUNNER_TEMP/verified/capability-impact.json" > "$RUNNER_TEMP/verified/capability.log"
+          RC=$?
+          set -e
+          test "$RC" -le 1
+          python - "$RUNNER_TEMP/verified/capability-impact.json" <<'PY'
+          import json, pathlib, sys
+          data = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          print("Derived direct capabilities:", ",".join(data["direct"]) or "NONE")
+          PY
+          git rev-parse HEAD 'HEAD^{tree}' >> "$RUNNER_TEMP/verified/identity.txt"
+          if test "$(git rev-parse HEAD)" != "$SEED"; then
+            git -c pack.window=0 -c pack.depth=0 bundle create "$RUNNER_TEMP/verified/carrier.bundle" refs/heads/measured "^$SEED" "^$BASE"
+            git diff --binary --full-index "$BASE" HEAD > "$RUNNER_TEMP/verified/changes.patch"
+            git diff --name-status "$BASE" HEAD > "$RUNNER_TEMP/verified/paths.txt"
+          fi
+      - name: Preserve measured evidence, including failures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: farmland-1703-verified
+          path: ${{ runner.temp }}/verified/
+          if-no-files-found: error
+          retention-days: 7
