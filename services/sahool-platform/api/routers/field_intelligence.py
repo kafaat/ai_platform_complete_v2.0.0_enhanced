@@ -15,6 +15,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
+import time
 import uuid
 from datetime import UTC, datetime
 
@@ -27,6 +29,41 @@ _logger = logging.getLogger("sahool.field_intelligence")
 
 _FIELD_INTELLIGENCE_JOBS: dict[str, dict] = {}
 _JOB_TERMINAL_STATES = {"completed", "failed", "cancelled"}
+# PERF-06: the registry is in-process and was never pruned, so every finished job kept its
+# full result for the life of the worker. Finished jobs now expire, the registry is capped,
+# and an expired id answers 410 instead of an undistinguishable 404. Running jobs are never
+# evicted; when they alone fill the registry, a new job is refused (429).
+# The registry stays per-process: a restart or another worker does not know a job.
+_JOB_RESULT_TTL_S = float(os.getenv("FIELD_INTELLIGENCE_JOB_TTL_S", "900"))
+_JOB_MAX_ENTRIES = max(1, int(os.getenv("FIELD_INTELLIGENCE_JOB_MAX_ENTRIES", "512")))
+_JOB_TOMBSTONE_MAX = 4096
+_EXPIRED_JOBS: dict[str, str] = {}  # job_id -> tenant_id, oldest first
+
+
+def _expire_job(job_id: str) -> None:
+    job = _FIELD_INTELLIGENCE_JOBS.pop(job_id, None)
+    if job is None:
+        return
+    _EXPIRED_JOBS[job_id] = str(job.get("tenant_id"))
+    while len(_EXPIRED_JOBS) > _JOB_TOMBSTONE_MAX:
+        _EXPIRED_JOBS.pop(next(iter(_EXPIRED_JOBS)))
+
+
+def _prune_jobs(now: float | None = None) -> None:
+    """Expire finished jobs past their TTL, then the oldest finished ones above the cap."""
+    now = time.monotonic() if now is None else now
+    finished = [
+        (job.get("finished_monotonic", now), job_id)
+        for job_id, job in _FIELD_INTELLIGENCE_JOBS.items()
+        if job.get("status") in _JOB_TERMINAL_STATES
+    ]
+    for finished_at, job_id in finished:
+        if now - finished_at > _JOB_RESULT_TTL_S:
+            _expire_job(job_id)
+    overflow = len(_FIELD_INTELLIGENCE_JOBS) - _JOB_MAX_ENTRIES
+    if overflow > 0:
+        for _, job_id in sorted(finished)[:overflow]:
+            _expire_job(job_id)
 
 
 def _utcnow_iso() -> str:
@@ -52,8 +89,13 @@ def _job_public(job: dict, *, include_result: bool = True) -> dict:
 
 
 def _authorize_job(job_id: str, user: UserSchema) -> dict:
+    _prune_jobs()
     job = _FIELD_INTELLIGENCE_JOBS.get(job_id)
     if job is None:
+        if _EXPIRED_JOBS.get(job_id) == str(user.tenant_id):
+            raise HTTPException(
+                status_code=status.HTTP_410_GONE, detail="field_intelligence_job_expired"
+            )
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="field_intelligence_job_not_found"
         )
@@ -70,6 +112,8 @@ def _patch_job(job_id: str, **updates: object) -> dict | None:
         return None
     job.update(updates)
     job["updated_at"] = _utcnow_iso()
+    if job.get("status") in _JOB_TERMINAL_STATES:
+        job.setdefault("finished_monotonic", time.monotonic())
     return job
 
 
@@ -493,6 +537,14 @@ async def field_intelligence_analyze(
     غالباً يعني أن العميل أغلق الاتصال قبل انتهاء التحليل. العقد الجديد:
     POST ⇒ queued job خلال <1s، ثم GET /jobs/{job_id} أو WebSocket/polling للنتيجة.
     """
+    _prune_jobs()
+    if len(_FIELD_INTELLIGENCE_JOBS) >= _JOB_MAX_ENTRIES:
+        # Everything left is still running: refuse rather than evict a live job.
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="field_intelligence_job_capacity_reached",
+            headers={"Retry-After": "30"},
+        )
     job_id = f"fia_{uuid.uuid4().hex[:16]}"
     now = _utcnow_iso()
     _FIELD_INTELLIGENCE_JOBS[job_id] = {
