@@ -19,8 +19,9 @@ from api.lab_store import latest_approved_soil_analyte
 from api.soil_hydraulic_client import get_soil_hydraulic_profile
 
 SCHEMA_VERSION = "canonical_root_zone_profile.v1"
-PRODUCT_VERSION = "root-zone-hydraulics/1.2.0"
+PRODUCT_VERSION = "root-zone-hydraulics/1.2.1"
 MAX_PROFILE_AGE_DAYS = 730.0
+_DEPTH_TOLERANCE_CM = 1e-6
 
 
 def _digest(payload: Any) -> str:
@@ -137,8 +138,14 @@ def build_canonical_root_zone_profile(
     ksat_candidates: list[float] = []
     measured_core = True
 
+    # The root zone must be tiled by the layers exactly once: each included
+    # layer starts where the previous one ended, from the surface down to the
+    # root depth. Summing thicknesses alone lets overlapping layers double-count
+    # storage (0-50 + 20-60 cm inflates TAW by 50 %) and lets an overlap mask
+    # an uncovered depth (0-30 + 20-50 cm "covers" 60 cm). Fail closed on both.
+    covered_to_cm = 0.0
     for layer in sorted(layers, key=lambda x: float(x.get("depth_from_cm", 0))):
-        if remaining_cm <= 0:
+        if remaining_cm <= 0 or covered_to_cm >= root_depth_cm - _DEPTH_TOLERANCE_CM:
             break
         top = _number(layer.get("depth_from_cm"))
         bottom = _number(layer.get("depth_to_cm"))
@@ -146,6 +153,11 @@ def build_canonical_root_zone_profile(
             return {"status": "blocked", "reason": "invalid_soil_layer_geometry"}
         if top >= root_depth_cm:
             continue
+        if top < covered_to_cm - _DEPTH_TOLERANCE_CM:
+            return {"status": "blocked", "reason": "soil_layers_overlap_in_root_zone"}
+        if top > covered_to_cm + _DEPTH_TOLERANCE_CM:
+            return {"status": "blocked", "reason": "soil_profile_depth_gap_in_root_zone"}
+        covered_to_cm = bottom
         included_cm = min(bottom, root_depth_cm) - top
         if included_cm <= 0:
             continue
