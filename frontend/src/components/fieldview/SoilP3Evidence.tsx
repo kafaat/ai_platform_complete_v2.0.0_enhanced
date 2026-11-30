@@ -108,12 +108,26 @@ export default function SoilP3Evidence({ fieldId }: { fieldId?: string | null })
         <div>نتيجة المقارنة الفنية: {reference.report.verdict === 'non_compliant' ? 'تجاوز حد مرجعي' :
           reference.report.verdict === 'compliant' ? 'ضمن الحدود المرجعية المقيمة' : 'أدلة غير مكتملة'}</div>
         <div>مدخلات مقدمة من المستدعي وغير متحقق منها بصورة مستقلة.</div>
+        <div>تاريخ التقييم المرجعي: {text(reference.report.evaluated_on)}</div>
         {reference.clauses.map((clause, index) => {
-          const observed = record(record(clause.evidence).observed);
+          const evidence = record(clause.evidence);
+          const observed = record(evidence.observed);
+          const limit = record(evidence.limit);
+          // Keep the issuer's validity separate from the local adoption decision.
+          // These are stored producer fields, not a fresh legal evaluation.
+          const standard = record(record(reference.report.standards)[String(clause.standard)]);
+          const validity = standard.in_force_on_evaluation_date === true ? 'سارٍ في تاريخ التقييم' :
+            standard.in_force_on_evaluation_date === false ? 'غير سارٍ في تاريخ التقييم' :
+            'السريان في تاريخ التقييم غير متاح';
           const status = clause.status === 'pass' ? 'ضمن المرجع' : clause.status === 'fail' ? 'تجاوز المرجع' :
             clause.status === 'not_applicable' ? 'غير منطبق' : 'غير مقيم';
           return <div key={index} className="mt-1">
             {text(clause.standard)} · {text(clause.clause)} · {status}
+            <div>حالة المعيار لدى المُصدر: {text(standard.validity)} · {validity}</div>
+            <div>نافذة السريان: {text(standard.effective_from)} — {text(standard.effective_to)}</div>
+            <div>الاعتماد المحلي: مرجعي فقط — لا اعتماد محلي</div>
+            <div>مصدر البند: {text(limit.source)}</div>
+            <div>طريقة القياس المطلوبة: {text(limit.required_method)} · منطقة معايرة المرجع: {text(limit.calibrated_for_region)}</div>
             {typeof observed.value === 'number' && Number.isFinite(observed.value) &&
               <div>القياس: {observed.value} {text(observed.unit)} · المصدر: {text(observed.source)} · {text(observed.observed_on)}</div>}
             <div>سبب الحكم: {text(clause.reason)}</div>
