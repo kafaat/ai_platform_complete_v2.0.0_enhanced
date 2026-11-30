@@ -44,7 +44,17 @@ class FakeConn:
     async def fetch(self, sql, *args):
         now = datetime.now(UTC)
         if "as_applied_irrigation_receipts" in sql:
+            # running -> completed brackets the 20 runtime-minutes measured below.
             return [
+                {
+                    "controller_id": "33333333-3333-3333-3333-333333333333",
+                    "receipt_id": "r0",
+                    "state": "running",
+                    "sequence_number": 0,
+                    "observed_at": now - timedelta(minutes=22),
+                    "controller_command_digest": D,
+                    "payload_digest": D,
+                },
                 {
                     "controller_id": "33333333-3333-3333-3333-333333333333",
                     "receipt_id": "r1",
@@ -53,7 +63,7 @@ class FakeConn:
                     "observed_at": now - timedelta(minutes=2),
                     "controller_command_digest": D,
                     "payload_digest": D,
-                }
+                },
             ]
         values = [
             ("flow", 50.0, "lps"),
@@ -108,3 +118,48 @@ async def test_missing_run_fails_closed():
 
     out = await mod.reconcile_irrigation_run(Missing(), run_id=RUN)
     assert out == {"status": "blocked", "reason": "AS_APPLIED_RUN_NOT_FOUND"}
+
+
+@pytest.mark.asyncio
+async def test_runtime_outside_receipt_window_writes_no_water_ledger_row():
+    """W-WATER-02: 300 runtime-minutes cannot fit a 20-minute running->completed window."""
+
+    class LongRuntime(FakeConn):
+        async def fetchrow(self, sql, *args):
+            row = await super().fetchrow(sql, *args)
+            if row is not None and "as_applied_irrigation_runs" in sql:
+                row = {**row, "planned_volume_m3": 900.0, "planned_depth_mm": 18.0}
+            return row
+
+        async def fetch(self, sql, *args):
+            rows = await super().fetch(sql, *args)
+            if "as_applied_irrigation_observations" in sql:
+                rows = [
+                    {**r, "value": 300.0} if r["observation_type"] == "runtime" else r for r in rows
+                ]
+            return rows
+
+    conn = LongRuntime()
+    out = await mod.reconcile_irrigation_run(conn, run_id=RUN, now=datetime.now(UTC))
+    assert out["status"] == "blocked"
+    assert out["reason"] == "AS_APPLIED_TRUTH_NOT_LEDGER_ELIGIBLE"
+    assert "AS_APPLIED_RUNTIME_EXCEEDS_RECEIPT_WINDOW" in out["truth"]["blocking_reasons"]
+    assert not any("INSERT INTO water_ledger" in sql for sql, _ in conn.writes)
+
+
+@pytest.mark.asyncio
+async def test_single_position_sample_writes_no_zero_depth_ledger_row():
+    """W-WATER-02: an unknown applied depth was booked as 0.0 mm in the water ledger."""
+
+    class OnePosition(FakeConn):
+        async def fetch(self, sql, *args):
+            rows = await super().fetch(sql, *args)
+            if "as_applied_irrigation_observations" in sql:
+                rows = rows[:-1]
+            return rows
+
+    conn = OnePosition()
+    out = await mod.reconcile_irrigation_run(conn, run_id=RUN, now=datetime.now(UTC))
+    assert out["status"] == "blocked"
+    assert "POSITION_COVERAGE_UNMEASURED" in out["truth"]["blocking_reasons"]
+    assert not any("INSERT INTO water_ledger" in sql for sql, _ in conn.writes)

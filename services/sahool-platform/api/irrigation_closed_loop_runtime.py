@@ -194,7 +194,7 @@ async def reconcile_irrigation_run(
         "SELECT depletion_mm FROM water_ledger WHERE field_id=$1 ORDER BY ledger_date DESC LIMIT 1",
         plan.field_id,
     )
-    applied_depth = float(ledger_event["applied_depth_mm"] or 0.0)
+    applied_depth = float(ledger_event["applied_depth_mm"])
     depletion_after = None if before is None else max(0.0, float(before) - applied_depth)
     await conn.execute(
         """
@@ -231,7 +231,7 @@ async def reconcile_irrigation_run(
         "execution_plan_digest": plan.plan_digest,
         "ledger_date": ledger_date.isoformat(),
         "applied_depth_mm": applied_depth,
-        "applied_volume_m3": float(ledger_event["applied_volume_m3"] or 0.0),
+        "applied_volume_m3": float(ledger_event["applied_volume_m3"]),
         "depletion_before_mm": None if before is None else float(before),
         # F2: «بعد» = قبل − المُطبَّق — حسابُ ميزانٍ لا رصدُ تربة. الاسم الصادق هو
         # applied_balance_depletion_mm؛ depletion_after_mm يبقى اسماً مستعاراً للمستهلكين.
