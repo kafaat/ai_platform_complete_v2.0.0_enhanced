@@ -22,9 +22,16 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
 from enum import Enum
 
 from core.thresholds import HIGH_PH_THRESHOLD
+
+from shared.soil_sampling_guidance import (
+    OLSEN_P_METHOD_CODES,
+    SOIL_LAB_CURRENT_ADVICE_MAX_AGE_DAYS,
+    sample_currency_limitation,
+)
 
 
 class Nutrient(str, Enum):
@@ -387,8 +394,26 @@ def full_4r_plan(soil: SoilContext, nutrients: list[str] | None = None) -> list[
     return out
 
 
-def approved_sample_4r_plan(field_id: str, rows) -> dict:
-    """Use the measured sample only. The P threshold in this engine is Olsen-P."""
+def _depth(rows, key: str) -> float | None:
+    value = rows[0].get(key) if rows else None
+    return float(value) if value is not None else None
+
+
+def approved_sample_4r_plan(field_id: str, rows, *, as_of: date | None = None) -> dict:
+    """Use the measured sample only. The P threshold in this engine is Olsen-P.
+
+    F-SN-04: the newest approved sample gives *current* advice only while it is current
+    under the shared policy (``shared.soil_sampling_guidance``): an undated, future-dated
+    or older sample stays identified (sample id, date, depth) but the plan is
+    ``unavailable`` with the reason in ``limitations``.
+    """
+    as_of = as_of or datetime.now(UTC).date()
+    rows = [dict(row) for row in rows or ()]
+    limitations = []
+    if rows:
+        reason = sample_currency_limitation(rows[0].get("sampled_on"), as_of)
+        if reason is not None:
+            limitations.append(reason)
     mapping = {
         "ph": ("ph", "1", 14),
         "calcium_carbonate_pct": ("caco3_pct", "%", 100),
@@ -396,18 +421,14 @@ def approved_sample_4r_plan(field_id: str, rows) -> dict:
     }
     soil_values = {}
     evidence_ids = {}
-    for row in rows:
+    for row in [] if limitations else rows:
         binding = mapping.get(row["analyte"])
         if binding is None or not row["result_id"]:
             continue
         name, unit, upper = binding
         if row["unit"] != unit:
             continue
-        if name == "p_ppm" and str(row["method_code"]).strip().lower() not in {
-            "olsen",
-            "olsen_p",
-            "olsen-p",
-        }:
+        if name == "p_ppm" and str(row["method_code"]).strip().lower() not in OLSEN_P_METHOD_CODES:
             continue
         value = row["value_json"]
         if isinstance(value, str):
@@ -427,7 +448,11 @@ def approved_sample_4r_plan(field_id: str, rows) -> dict:
         "scope": "sample",
         "sample_id": rows[0]["sample_id"] if rows else None,
         "zone_id": rows[0]["zone_id"] if rows else None,
-        "sampled_on": rows[0]["sampled_on"] if rows else None,
+        "sampled_on": rows[0].get("sampled_on") if rows else None,
+        "depth_cm_from": _depth(rows, "depth_cm_from"),
+        "depth_cm_to": _depth(rows, "depth_cm_to"),
+        "limitations": limitations,
+        "validity_policy": {"max_sample_age_days": SOIL_LAB_CURRENT_ADVICE_MAX_AGE_DAYS},
         "evidence_ids": evidence_ids,
         "plan": full_4r_plan(SoilContext(**soil_values)) if evidence_ids else [],
     }

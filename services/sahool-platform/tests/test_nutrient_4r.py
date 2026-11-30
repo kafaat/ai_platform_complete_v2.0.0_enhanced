@@ -7,6 +7,8 @@ N إرشاديّ دوماً مع تحذير تطاير الأمونيا عند �
 تغطّي N/P/Fe/Zn. العتبات (CaCO3≥15، pH≥7.8، Olsen-P<10) والقيم مشتقّة من الكود.
 """
 
+from datetime import date, timedelta
+
 import pytest
 from api.nutrient_4r import (
     _CALCAREOUS_THRESHOLD,
@@ -249,12 +251,17 @@ def test_recommendation_default_warnings_is_empty_list():
     assert rec.warnings_ar == []
 
 
-def _approved_p(value, *, unit="mg/kg", method="olsen"):
+_RECENT = (date.today() - timedelta(days=29)).isoformat()
+
+
+def _approved_p(value, *, unit="mg/kg", method="olsen", sampled_on=_RECENT):
     return {
         "analyte": "phosphorus_mg_kg",
         "result_id": "r-1",
         "sample_id": "s-1",
-        "sampled_on": "2026-11-01",
+        "sampled_on": sampled_on,
+        "depth_cm_from": 0,
+        "depth_cm_to": 20,
         "zone_id": "north",
         "value_json": value,
         "method_code": method,
@@ -370,3 +377,53 @@ def test_field_and_manual_http_contracts(monkeypatch):
         ).status_code
         == 422
     )
+
+
+# ─── F-SN-04: an approved sample gives current 4R advice only while it is current ─────
+@pytest.mark.parametrize(
+    "sampled_on, reason",
+    [
+        ("2010-01-01", "sample_older_than_current_advice_policy"),
+        (date(2010, 1, 1), "sample_older_than_current_advice_policy"),
+        (
+            (date.today() - timedelta(days=731)).isoformat(),
+            "sample_older_than_current_advice_policy",
+        ),
+        (None, "sample_collection_date_unknown"),
+        ((date.today() + timedelta(days=3)).isoformat(), "sample_dated_in_future"),
+    ],
+)
+def test_old_undated_or_future_sample_is_not_current_4r_advice(sampled_on, reason):
+    from api.nutrient_4r import approved_sample_4r_plan
+
+    plan = approved_sample_4r_plan("f-1", [_approved_p(15, sampled_on=sampled_on)])
+    assert (plan["status"], plan["plan"], plan["evidence_ids"]) == ("unavailable", [], {}), plan
+    assert plan["limitations"] == [reason]
+    assert plan["validity_policy"]["max_sample_age_days"] == 730
+    # The historical sample stays identified; it is just not current advice.
+    assert (plan["sample_id"], plan["sampled_on"]) == ("s-1", sampled_on)
+
+
+@pytest.mark.parametrize("age_days", [0, 29, 730])
+def test_current_olsen_sample_is_available_with_its_depth(age_days):
+    from api.nutrient_4r import approved_sample_4r_plan
+
+    sampled_on = (date.today() - timedelta(days=age_days)).isoformat()
+    plan = approved_sample_4r_plan("f-1", [_approved_p(15, sampled_on=sampled_on)])
+    assert plan["status"] == "available" and plan["limitations"] == []
+    assert plan["evidence_ids"] == {"p_ppm": "r-1"}
+    assert {r["nutrient"]: r["status"] for r in plan["plan"]}["phosphorus"] == "ok"
+    assert (plan["depth_cm_from"], plan["depth_cm_to"]) == (0.0, 20.0)
+
+
+def test_field_plan_uses_the_shared_sample_currency_policy():
+    from api import nutrient_4r
+
+    from shared.soil_sampling_guidance import (
+        OLSEN_P_METHOD_CODES,
+        SOIL_LAB_CURRENT_ADVICE_MAX_AGE_DAYS,
+    )
+
+    plan = nutrient_4r.approved_sample_4r_plan("f-1", [_approved_p(15)])
+    assert plan["validity_policy"]["max_sample_age_days"] == SOIL_LAB_CURRENT_ADVICE_MAX_AGE_DAYS
+    assert sorted(OLSEN_P_METHOD_CODES) == ["olsen", "olsen-p", "olsen_p"]
