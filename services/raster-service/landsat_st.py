@@ -318,5 +318,14 @@ def read(ctx, req):
         "qa_mask_version": QA_VERSION if req.apply_cloud_mask else None,
         "cloud_pct": cloud_pct,
         "asset_integrity": integrity,
+        # USGS Collection 2 ST derives emissivity from ASTER GED (NDVI-adjusted); where the
+        # GED is unrepresentative of the current cover the LST error grows. The per-pixel
+        # ST_QA uncertainty band is not read on this path, so no uncertainty is claimed.
+        "emissivity_source": "ASTER_GED",
+        "uncertainty_k": None,
+        "limitations": [
+            "emissivity_from_aster_ged_may_not_match_current_cover",
+            "st_qa_uncertainty_not_read",
+        ],
     }
     return arr, transform, crs, receipt
