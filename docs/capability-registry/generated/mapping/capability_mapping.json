@@ -15,7 +15,7 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 46,
-    "files_scanned": 7860,
+    "files_scanned": 7861,
     "files_by_kind": {
       "backend": 1327,
       "database": 368,
@@ -23,13 +23,13 @@
       "mobile": 429,
       "other": 2274,
       "tests": 2773,
-      "web": 597
+      "web": 598
     },
-    "unmapped_artifacts": 3751,
+    "unmapped_artifacts": 3752,
     "ambiguous_artifacts": 269,
     "files_by_reading": {
       "python_functional": 4282,
-      "raw": 3578
+      "raw": 3579
     },
     "test_dependency_files": 2115,
     "test_dependency_edges": 5775,
@@ -34415,6 +34415,10 @@
     },
     {
       "path": "frontend/src/components/fieldview/SoilP3Evidence.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/components/fieldview/SoilP3ReferenceTrace.test.tsx",
       "kind": "web"
     },
     {
