@@ -16,6 +16,7 @@
     "services/supervisor-agent/tool_contracts.py:mvp_in_memory",
     "services/sahool-platform/api/main.py:mvp_in_memory",
     "services/sahool-platform/api/main.py:dev_hs256",
+    "services/sahool-platform/api/platform_runtime.py:dev_hs256",
     "services/sahool-platform/api/main.py:unsafe_fallback",
     "services/sahool-platform/api/offline_pending_db.py:mvp_in_memory",
     "services/sahool-platform/api/requirements.txt:dev_hs256",

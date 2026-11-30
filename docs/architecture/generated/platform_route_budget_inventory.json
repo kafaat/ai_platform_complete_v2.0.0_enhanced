@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 623
   },
-  "inventory_sha256": "789ffaa575b602f59915372a2f4fd3f5c17242d416c7b505fffbf8859a9de999",
+  "inventory_sha256": "65810e277083edcb8df411ba15550861d9c94b3bf6fcd1e49fcbd4a7c70663ca",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "381c313cdd95bfadb6550d57f10e7beb9fdd0089ce0c08a93af7c6293ad6da19"
+    "policy_sha256": "bde238a48cfb2974c81ed0e4a458354112447f16fe3a6345aa079137b73d4257"
   },
   "routes": [
     {
@@ -850,7 +850,7 @@
     {
       "classification": "domain",
       "function": "evidence_graph_analytics",
-      "line": 668,
+      "line": 672,
       "method": "GET",
       "path": "/api/v1/evidence-graph/analytics",
       "source": "api/routers/field_intelligence.py"
@@ -874,7 +874,7 @@
     {
       "classification": "domain",
       "function": "book_balances",
-      "line": 701,
+      "line": 707,
       "method": "GET",
       "path": "/api/v1/farm-book/balances",
       "source": "api/routers/simple_farm_book.py"
@@ -882,7 +882,7 @@
     {
       "classification": "domain",
       "function": "list_entries",
-      "line": 626,
+      "line": 632,
       "method": "GET",
       "path": "/api/v1/farm-book/entries",
       "source": "api/routers/simple_farm_book.py"
@@ -890,7 +890,7 @@
     {
       "classification": "domain",
       "function": "export_book",
-      "line": 727,
+      "line": 733,
       "method": "GET",
       "path": "/api/v1/farm-book/export",
       "source": "api/routers/simple_farm_book.py"
@@ -898,7 +898,7 @@
     {
       "classification": "domain",
       "function": "monthly_report",
-      "line": 661,
+      "line": 667,
       "method": "GET",
       "path": "/api/v1/farm-book/monthly",
       "source": "api/routers/simple_farm_book.py"
@@ -906,7 +906,7 @@
     {
       "classification": "domain",
       "function": "list_parties",
-      "line": 245,
+      "line": 251,
       "method": "GET",
       "path": "/api/v1/farm-book/parties",
       "source": "api/routers/simple_farm_book.py"
@@ -1010,7 +1010,7 @@
     {
       "classification": "domain",
       "function": "field_intelligence_analyze_job_status",
-      "line": 579,
+      "line": 583,
       "method": "GET",
       "path": "/api/v1/field-intelligence/analyze/jobs/{job_id}",
       "source": "api/routers/field_intelligence.py"
@@ -1122,7 +1122,7 @@
     {
       "classification": "domain",
       "function": "field_evidence_graph_latest",
-      "line": 602,
+      "line": 606,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/evidence-graph/latest",
       "source": "api/routers/field_intelligence.py"
@@ -1130,7 +1130,7 @@
     {
       "classification": "domain",
       "function": "field_evidence_graph_nodes",
-      "line": 701,
+      "line": 705,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/evidence-graph/nodes",
       "source": "api/routers/field_intelligence.py"
@@ -1138,7 +1138,7 @@
     {
       "classification": "domain",
       "function": "field_evidence_graph_timeline",
-      "line": 634,
+      "line": 638,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/evidence-graph/timeline",
       "source": "api/routers/field_intelligence.py"
@@ -3378,7 +3378,7 @@
     {
       "classification": "domain",
       "function": "create_entry",
-      "line": 427,
+      "line": 433,
       "method": "POST",
       "path": "/api/v1/farm-book/entries",
       "source": "api/routers/simple_farm_book.py"
@@ -3386,7 +3386,7 @@
     {
       "classification": "domain",
       "function": "create_party",
-      "line": 213,
+      "line": 219,
       "method": "POST",
       "path": "/api/v1/farm-book/parties",
       "source": "api/routers/simple_farm_book.py"
@@ -3434,7 +3434,7 @@
     {
       "classification": "domain",
       "function": "field_intelligence_analyze",
-      "line": 524,
+      "line": 528,
       "method": "POST",
       "path": "/api/v1/field-intelligence/analyze",
       "source": "api/routers/field_intelligence.py"
@@ -3442,7 +3442,7 @@
     {
       "classification": "domain",
       "function": "field_intelligence_analyze_job_cancel",
-      "line": 589,
+      "line": 593,
       "method": "POST",
       "path": "/api/v1/field-intelligence/analyze/jobs/{job_id}/cancel",
       "source": "api/routers/field_intelligence.py"

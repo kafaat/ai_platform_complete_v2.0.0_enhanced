@@ -12528,6 +12528,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_field_delete_ledger_409_http_live_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_field_intelligence_cloud.py",
     "kind": "tests"
   },
@@ -13133,10 +13137,6 @@
   },
   {
     "path": "tests_v9/test_learning_summary.py",
-    "kind": "tests"
-  },
-  {
-    "path": "tests_v9/test_ledger_scope_tuple_consistency.py",
     "kind": "tests"
   },
   {
@@ -14057,6 +14057,10 @@
   },
   {
     "path": "tests_v9/test_router_import_failure_readiness.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_router_load_policy_compose_wiring.py",
     "kind": "tests"
   },
   {

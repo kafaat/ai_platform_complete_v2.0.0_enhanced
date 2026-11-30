@@ -132,3 +132,42 @@ def test_a_failed_flight_reaches_every_waiter_and_is_not_replayed(provider):
     assert all(isinstance(e, HTTPException) and e.status_code == 502 for e in failed)
     assert recovered["status"] == "verified"
     assert len(provider["calls"]) == 2  # one shared failure, one fresh retry
+
+
+def test_a_request_arriving_while_a_flight_is_being_cancelled_starts_its_own_call():
+    """Review R-P04: the slot stayed registered until the cancelled task finished, so a new
+    request joined it and received CancelledError although nobody cancelled that request."""
+    rt._HOURLY_ETC_FLIGHTS.clear()
+
+    async def scenario():
+        started = asyncio.Event()
+        cleanup = asyncio.Event()
+        calls = []
+
+        async def slow():
+            calls.append("first")
+            try:
+                started.set()
+                await asyncio.sleep(60)
+            except asyncio.CancelledError:
+                await cleanup.wait()  # cancellation takes several loop turns to finish
+                raise
+
+        async def fresh():
+            calls.append("second")
+            return "fresh result"
+
+        first = asyncio.create_task(rt._hourly_etc_once("k", slow))
+        await started.wait()
+        first.cancel()
+        await asyncio.sleep(0)  # the only waiter left; the flight is now being cancelled
+        second = asyncio.create_task(rt._hourly_etc_once("k", fresh))
+        await asyncio.sleep(0.01)
+        cleanup.set()
+        assert await second == "fresh result"
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        assert calls == ["first", "second"]
+        assert rt._HOURLY_ETC_FLIGHTS == {}
+
+    asyncio.run(scenario())

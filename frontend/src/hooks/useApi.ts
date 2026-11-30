@@ -509,9 +509,21 @@ export interface FieldTimeseriesResponse {
   anomalies?: { month: string; value: number; z_score: number; type: 'drop' | 'spike' }[];
   scenes_used?: number;
   note?: string;
+  // Present when dates were discovered (dates=""): the slice the points and trend cover.
+  window?: {
+    archived_dates: number;
+    dates_in_range: number;
+    dates_selected: number;
+    from: string | null;
+    to: string | null;
+    truncated: boolean;
+    next_before: string | null;
+  };
 }
 
-// Real index-mean time series for a field. dates="" ⇒ all available COG dates.
+// Real index-mean time series for a field. dates="" ⇒ the newest available COG dates up to
+// the server cap, NOT the whole archive: check `window.truncated`, and read older history
+// by sending `window.next_before` as `before`.
 export function useFieldTimeseries(
   fieldId: string,
   index: GridIndex,

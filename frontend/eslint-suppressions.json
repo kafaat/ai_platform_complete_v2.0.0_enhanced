@@ -14,11 +14,6 @@
       "count": 1
     }
   },
-  "src/sections/MyFieldsPage.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
   "src/sections/OperationCenterWallPage.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 1

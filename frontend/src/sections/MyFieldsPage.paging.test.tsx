@@ -84,3 +84,37 @@ it('finds a field beyond the loaded pages through the server search', async () =
   // Totals stay those of the tenant while a search is applied.
   expect(screen.getByText('777.5 هـ')).toBeInTheDocument();
 });
+
+it('keeps the search box mounted and focused while an uncached search loads', async () => {
+  // Review R-P05: a new search has no cached page, and the full-page loading state replaced
+  // the whole screen, unmounting the input the user was typing in.
+  useAuthStore.setState({ user: { role: 'owner', tenant_id: 'fields-search-focus', email: 'o@example.test' } } as never);
+  let release: () => void = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  vi.spyOn(kongApi, 'get').mockImplementation(async (_path, config) => {
+    const params = (config as { params: Record<string, string | number | boolean> }).params;
+    const q = String(params.q ?? '').toLowerCase();
+    if (q) await held;
+    const matching = q ? ALL.filter(f => f.field_code.toLowerCase().includes(q)) : ALL;
+    return { data: { items: matching.slice(0, 50), total: matching.length, limit: 50, next_cursor: null, totals: TOTALS } };
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter><MyFieldsPage /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await screen.findAllByText('حقل 001');
+  const input = screen.getByPlaceholderText(/ابحث باسم الحقل/) as HTMLInputElement;
+  input.focus();
+  fireEvent.change(input, { target: { value: 'zz-last' } });
+
+  await screen.findByText('جارٍ البحث…');
+  expect(screen.getByPlaceholderText(/ابحث باسم الحقل/)).toBe(input);
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe('zz-last');
+  expect(screen.getByText('777.5 هـ')).toBeInTheDocument();
+
+  release();
+  await screen.findAllByText('حقل 120');
+  expect(screen.getByPlaceholderText(/ابحث باسم الحقل/)).toBe(input);
+});

@@ -282,6 +282,11 @@ async def _hourly_etc_once(key: str, compute):
     finally:
         flight[1] -= 1
         if flight[1] == 0 and not flight[0].done():
+            # Forget the slot before cancelling: the cancellation finishes over later loop
+            # turns, and a request arriving meanwhile must start its own call, not join one
+            # that is being cancelled and inherit its CancelledError.
+            if _HOURLY_ETC_FLIGHTS.get(slot) is flight:
+                _HOURLY_ETC_FLIGHTS.pop(slot, None)
             flight[0].cancel()
             await asyncio.gather(flight[0], return_exceptions=True)
 

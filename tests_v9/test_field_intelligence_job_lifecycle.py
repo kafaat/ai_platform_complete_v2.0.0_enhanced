@@ -115,6 +115,30 @@ def test_a_registry_full_of_running_jobs_refuses_a_new_one_with_429(jobs):
     assert created["status"] == "queued"
 
 
+def test_a_registry_full_of_fresh_finished_results_still_admits_new_work(jobs):
+    """Review R-P01: eviction ran only above the cap while admission refused at the cap, so
+    three unexpired finished results blocked every new analysis until the TTL."""
+    import asyncio
+
+    from fastapi import BackgroundTasks
+
+    owner = _user()
+    tenant = str(owner.tenant_id)
+    for i in range(3):
+        _add(jobs, f"fia_done{i}", tenant, status="completed")
+        jobs.clock["now"] += 1
+    created = asyncio.run(
+        jobs.field_intelligence_analyze(
+            BackgroundTasks(), field_id="f1", authorization=None, user=owner
+        )
+    )
+    assert created["status"] == "queued"
+    # Exactly the oldest result made room; it answers 410, the others are still readable.
+    assert jobs._EXPIRED_JOBS == {"fia_done0": tenant}
+    assert len(jobs._FIELD_INTELLIGENCE_JOBS) == 3
+    assert jobs._authorize_job("fia_done2", owner)["status"] == "completed"
+
+
 def test_the_tombstone_list_is_itself_bounded(jobs, monkeypatch):
     monkeypatch.setattr(jobs, "_JOB_TOMBSTONE_MAX", 2)
     for i in range(5):

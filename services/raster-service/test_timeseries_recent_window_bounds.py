@@ -71,3 +71,38 @@ def test_an_archive_entirely_outside_the_window_is_not_reported_as_never_process
     assert policy.no_series("f1", "NDVI", [], archived=30)["imagery_outside_window"] is True
     assert policy.no_series("f1", "NDVI", [], archived=0)["imagery_outside_window"] is False
     assert policy.no_series("f1", "NDVI", ["2026-10-25"], 30)["imagery_outside_window"] is False
+
+
+def test_a_capped_answer_says_it_is_truncated_and_how_to_read_the_older_slice(monkeypatch):
+    """Review R-P03: 366 of 400 dates came back looking like the whole archive."""
+    monkeypatch.setattr(policy, "TIMESERIES_MAX_DATES", 12)
+    newest, window = policy.discovered_window(set(ARCHIVE))
+    assert newest == ARCHIVE[-12:]
+    assert window == {
+        "archived_dates": 30,
+        "dates_in_range": 30,
+        "dates_selected": 12,
+        "from": ARCHIVE[-12],
+        "to": ARCHIVE[-1],
+        "truncated": True,
+        "next_before": ARCHIVE[-12],
+    }
+    # Following next_before walks the archive oldest-ward with no gap and no repeat.
+    walked, cursor = list(newest), window["next_before"]
+    while cursor:
+        older, window = policy.discovered_window(set(ARCHIVE), before=cursor)
+        walked, cursor = older + walked, window["next_before"]
+    assert walked == ARCHIVE
+    assert window["truncated"] is False
+
+
+def test_an_answer_that_fits_the_cap_is_not_marked_truncated():
+    selected, window = policy.discovered_window(set(ARCHIVE), "2026-09-10")
+    assert len(selected) == 5 and window["truncated"] is False
+    assert window["next_before"] is None and window["archived_dates"] == 30
+    with pytest.raises(HTTPException) as bad:
+        policy.discovered_window(set(ARCHIVE), before="yesterday")
+    assert (bad.value.status_code, bad.value.detail) == (
+        422,
+        "invalid_before: expected YYYY-MM-DD",
+    )

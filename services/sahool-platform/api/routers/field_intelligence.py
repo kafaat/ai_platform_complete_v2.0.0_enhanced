@@ -50,8 +50,12 @@ def _expire_job(job_id: str) -> None:
         _EXPIRED_JOBS.pop(next(iter(_EXPIRED_JOBS)))
 
 
-def _prune_jobs(now: float | None = None) -> None:
-    """Expire finished jobs past their TTL, then the oldest finished ones above the cap."""
+def _prune_jobs(now: float | None = None, *, reserve: int = 0) -> None:
+    """Expire finished jobs past their TTL, then the oldest finished ones above the cap.
+
+    ``reserve`` is the number of slots the caller is about to fill: admission passes 1 so a
+    registry full of finished results makes room instead of refusing new work until the TTL.
+    """
     now = time.monotonic() if now is None else now
     finished = [
         (job.get("finished_monotonic", now), job_id)
@@ -61,7 +65,7 @@ def _prune_jobs(now: float | None = None) -> None:
     for finished_at, job_id in finished:
         if now - finished_at > _JOB_RESULT_TTL_S:
             _expire_job(job_id)
-    overflow = len(_FIELD_INTELLIGENCE_JOBS) - _JOB_MAX_ENTRIES
+    overflow = len(_FIELD_INTELLIGENCE_JOBS) + reserve - _JOB_MAX_ENTRIES
     if overflow > 0:
         for _, job_id in sorted(finished)[:overflow]:
             _expire_job(job_id)
@@ -538,7 +542,7 @@ async def field_intelligence_analyze(
     غالباً يعني أن العميل أغلق الاتصال قبل انتهاء التحليل. العقد الجديد:
     POST ⇒ queued job خلال <1s، ثم GET /jobs/{job_id} أو WebSocket/polling للنتيجة.
     """
-    _prune_jobs()
+    _prune_jobs(reserve=1)
     if len(_FIELD_INTELLIGENCE_JOBS) >= _JOB_MAX_ENTRIES:
         # Everything left is still running: refuse rather than evict a live job.
         raise HTTPException(

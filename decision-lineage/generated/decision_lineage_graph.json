@@ -1782,7 +1782,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 430,
+      "evidence_count": 432,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -1968,6 +1968,7 @@
         "services/raster-service/test_storage_lifecycle_upload.py",
         "services/raster-service/test_task_indicator_previews.py",
         "services/raster-service/test_tiles.py",
+        "services/raster-service/test_timeseries_recent_window_bounds.py",
         "services/raster-service/tile_render.py",
         "services/realtime-agent/realtime_agent/providers.py",
         "services/realtime-agent/tests/test_xiaozhi_lifecycle.py",
@@ -2196,6 +2197,7 @@
         "services/vegetation-analysis-service/test_verification_delivery.py",
         "services/vegetation-analysis-service/weekly_insights.py",
         "services/weather-service/tests/test_gdd_view.py",
+        "services/weather-service/tests/test_hourly_etc_single_flight.py",
         "services/weather-service/tests/test_now_sample_hourly_only_fields_w1_22.py",
         "shared/agronomy/pest_taxonomy.py",
         "shared/ai/engine_proposal_review.py",
@@ -3669,7 +3671,7 @@
         "shared/federated_agent_runtime.py"
       ],
       "source_evidence_count": 217,
-      "target_evidence_count": 430,
+      "target_evidence_count": 432,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3716,7 +3718,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 430,
+      "source_evidence_count": 432,
       "target_evidence_count": 52,
       "static_supported": true,
       "runtime_verified": false
@@ -3927,5 +3929,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "6c410a2753ba52d63cff65d0383851cef928c0b45877317fc8f06283d69a75c4"
+  "content_sha256": "42645bfce98924fc07514674a2e7041af19758c0cb9eba0507da599f00fd3e9b"
 }

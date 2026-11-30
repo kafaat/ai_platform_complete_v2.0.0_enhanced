@@ -1,12 +1,12 @@
 {
   "$comment": "GUARD-PINS-IMPLEMENTATION-NOT-PROPERTY-01 — المسح الأوّل لسطح التأكيدات الساكنة على نصّ المصدر. `prohibitions_without_a_stated_reason` **مَعدودة لا محكومٌ عليها**: لم يُثبَت أنّ أيّاً منها خاطئ، بل أنّ سببه غير مكتوب. الأساس يمنع النموّ، وسدادُه بكتابة السبب الحقيقيّ لا بنسخ عبارة. و`positive_pinning_a_call` **يُنشَر ولا يُحرَس**: معيار الفجوة (هل يبقى التأكيد صحيحاً بعد إعادة صياغة صحيحة؟) غير قابل للحسم آليّاً، ومُصنِّفٌ استدلاليّ يُنتِج قائمةً تُقرأ ديناً وهي ما طابق نمطاً.",
   "gap": "GUARD-PINS-IMPLEMENTATION-NOT-PROPERTY-01",
-  "measured_on": "927b9221633691b3c60a6ae7c3ead1339e0e205f",
+  "measured_on": "67a4649481b2e4e235c965b964134fed50493dda",
   "scope": "assert على نصّ مصدر فقط — متغيّر أُسنِد من read_text/read/getsource في الاختبار نفسه، مُشتقٌّ بالبنية لا بالاسم. ما يُؤكَّد على جسم استجابة أو حمولة JSON خارج النطاق: هناك التأكيد هو العقد.",
   "totals": {
-    "source_text_assertions": 2727,
+    "source_text_assertions": 2728,
     "positive_pinning_a_call": 423,
-    "prohibitions": 260
+    "prohibitions": 261
   },
   "prohibitions_without_a_stated_reason": {
     "services/agriai-engine/tests/test_production_readiness_truth.py": {
@@ -75,6 +75,9 @@
     "tests/ci/test_phase16_ci_cd_gates.py": {
       "e2e_field_imagery_ai.sh || true": 1,
       "outbox_reliability_check.sh || true": 1
+    },
+    "tests/e2e_runtime/test_phase3_runtime_integration_contracts.py": {
+      "tenant_connection_for(": 1
     },
     "tests/irrigation/test_gate_b_dispatch_relay_and_contract.py": {
       "decision_execution_requests": 1

@@ -57,12 +57,39 @@ def bound_discovered(dates, since: str = "") -> list[str]:
     route read every scene. ``since`` (YYYY-MM-DD) lets a caller that wants a recent window
     say so instead of filtering the answer.
     """
-    if since:
-        try:
-            since = _date.fromisoformat(since).isoformat()
-        except ValueError:
-            raise HTTPException(422, "invalid_since: expected YYYY-MM-DD") from None
-    return sorted(d for d in dates if d >= since)[-TIMESERIES_MAX_DATES:]
+    return discovered_window(dates, since)[0]
+
+
+def _iso_day(value: str, name: str) -> str:
+    if not value:
+        return ""
+    try:
+        return _date.fromisoformat(value).isoformat()
+    except ValueError:
+        raise HTTPException(422, f"invalid_{name}: expected YYYY-MM-DD") from None
+
+
+def discovered_window(dates, since: str = "", before: str = "") -> tuple[list[str], dict]:
+    """The bounded slice of discovered dates and a description of what was left out.
+
+    The cap keeps the newest ``TIMESERIES_MAX_DATES`` dates in ``[since, before)``. The
+    description says so instead of leaving a capped answer looking like the whole archive:
+    ``truncated`` is true when older dates in the range were dropped, and ``next_before`` is
+    the value to send as ``before`` to read the preceding slice.
+    """
+    since, before = _iso_day(since, "since"), _iso_day(before, "before")
+    in_range = sorted(d for d in dates if d >= since and (not before or d < before))
+    selected = in_range[-TIMESERIES_MAX_DATES:]
+    truncated = len(in_range) > len(selected)
+    return selected, {
+        "archived_dates": len(set(dates)),
+        "dates_in_range": len(in_range),
+        "dates_selected": len(selected),
+        "from": selected[0] if selected else None,
+        "to": selected[-1] if selected else None,
+        "truncated": truncated,
+        "next_before": selected[0] if truncated else None,
+    }
 
 
 async def latest_points(dates: list[str], read_point, latest: int | None) -> list[dict]:

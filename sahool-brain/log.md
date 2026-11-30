@@ -11039,3 +11039,21 @@ The full local unit run exposed two additional test defects. The requirements co
 - **PERF-05** (`faebf83f9`): سياسة التنبيه ومتوسّطات NDVI تُقرأ مرّة لكلّ تشغيل. الطقس والتربة والسياق ومنع التكرار ما زالت لكلّ حقل.
 - **PERF-09** (`6f5f81366`، `c03265dc5`): المسارات الثلاثة التي سمّتها المراجعة المضادّة (التنبّؤ اليوميّ، ET0، ETc الساعيّ) ومسار الريّ اليدويّ تعيد الاتّصال قبل النداء الخارجيّ وتعيد القراءة قبل الكتابة؛ تغيّر الموسم أثناء التقييم يُرفض بـ409.
 - **ما لم يُثبَت:** كلّ القياسات محلّيّة أو اصطناعيّة. لا شهادة إنتاج، ولا p95، ولا HA/RPO/RTO، ولا حالة Railway.
+
+## 2026-11-30 — مراجعة قبول #1706: ما ثبت منها وما أُصلح
+
+المراجعة قُرئت مقابل الرأس `67a464948` وأُعيد إنتاج كلّ بند قبل إصلاحه. كلّ الشواهد محلّيّة (PostgreSQL 16، vitest، pytest)، ولا شيء منها شهادة إنتاج.
+
+- **R-D01** (`services/sahool-platform/api/routers/simple_farm_book.py` `_assert_scope`): الموسم يُطابَق الآن مع الحقل والمزرعة قبل الإدراج (409). شاهد PostgreSQL في `tests_v9/test_ledger_scope_tuple_consistency.py`.
+- **R-D02** (`services/sahool-platform/core/farm_operations_ledger.py` `ledger_scope_conflict`): وحدة الإنتاج والموسم يُقارَنان ببعضهما عند غياب الحقل والمزرعة من الطلب.
+- **R-P01** (`services/sahool-platform/api/routers/field_intelligence.py` `_prune_jobs(reserve=1)`): سجلّ ممتلئ بنتائج منتهية يُخلي أقدمها بدل رفض العمل الجديد؛ الممتلئ بعمل نشط ما زال يُرفض.
+- **R-P02** (`frontend/src/sections/TasksPage.tsx`): بدء مهمّة يعيد جلب الصفحات المحمَّلة. الشاهد يمشي كلّ الصفحات بعد البدء ويثبت أنّ كلّ مهمّة معلّقة تظهر مرّة واحدة.
+- **R-P03** (`services/raster-service/raster_http_policy.py` `discovered_window`): الردّ يحمل `window` (`truncated`، `next_before`، العدّ والحدّان) ومعامل `before` لقراءة الشريحة الأقدم. الواجهة لم تُغيَّر لتعرض الاقتطاع؛ النوع موثّق في `frontend/src/hooks/useApi.ts` فقط.
+- **R-P04** (`services/weather-service/weather_runtime.py` `_hourly_etc_once`): الخانة تُنسى قبل إلغاء المهمّة، فالطلب الجديد يبدأ نداءه.
+- **R-P05** (`frontend/src/sections/MyFieldsPage.tsx`): بحث غير مخزَّن يُظهر التحميل في منطقة النتائج، ومربّع البحث يبقى نفس العنصر وبتركيزه.
+- **حارس لقطة الـpool** (`tests_v9/test_platform_runtime_db_contract.py`): يرفض الاستيراد العلويّ لـ`_DB_POOL` من `api.platform_runtime` أيضاً، مع حالات سالبة وموجبة.
+- **تزامن DATA-02** (`migrations/v294_denial_read_index_and_season_ledger_guard.sql`): أُعيد إنتاج اليتيم بجلستين READ COMMITTED (إدراج دفتر مفتوح + حذف الحقل، كلاهما التزم). العلاج قفل استشاريّ لكلّ (مستأجر، موسم): مشترك لكتابة الدفتر، حصريّ للحذف. ثلاثة شواهد بجلستين في `tests_v9/test_v294_season_ledger_guard_and_denial_index_live_pg.py`. الحدّ: الضمان لـREAD COMMITTED فقط، والشاهد بدور مالك لا بالدور المقيَّد.
+- **عقود CI:** شاهد صورة vegetation الناقصة يتوقّع رفض الإقلاع ثمّ يختبر `not_ready` مستقلّاً (`scripts/ci/vegetation_smoke.py`)؛ عقود `requirements.lock` و`platform_runtime` حُدّثت إلى المواضع الجديدة دون إضعاف.
+- **DATA-02 عبر HTTP** (`tests_v9/test_field_delete_ledger_409_http_live_pg.py`): `DELETE /api/v1/fields/{field_id}` على التطبيق الحقيقيّ بدور NOBYPASSRLS وموسم `closed`: 409 بسبب `farm_season_budget_lines`، بقاء الحقل والموسم والسجلّ، لا حدث حذف بعد التراجع، حذف الحقل المقابل بلا دفتر (200 وحدثه مسجَّل)، و404 لمستأجر آخر مطابق لردّ حقل غير موجود.
+- **توصيل سياسة ARCH-01 في Compose** (`docker-compose.v9.yml`): `SAHOOL_ROUTER_LOAD_POLICY` (الافتراض `fail_startup`) يصل الآن إلى الخدمات العشر؛ ستّ منها لم يكن يصلها هو ولا `SAHOOL_ENV`. يحرسه `tests_v9/test_router_load_policy_compose_wiring.py`، والملاحظة لكلّ خدمة في `docs/evidence/arch01_router_load_deploy_note.md`. لم تُفحَص بيئة Railway، ولم تُبنَ صور الخدمات التسع الأخرى.
+- **لم يُنفَّذ:** DATA-04 الدائم وفصل ARCH-03، بقرار المالك أن يكونا طلبين مستقلّين.

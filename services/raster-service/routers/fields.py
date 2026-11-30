@@ -1218,13 +1218,14 @@ async def field_timeseries(
     index: str = Query("ndvi"),
     dates: str = Query(
         "",
-        description="تواريخ مفصولة بفواصل (YYYY-MM-DD). فارغ ⇒ كلّ تواريخ COG المتاحة للحقل.",
+        description="تواريخ مفصولة بفواصل (YYYY-MM-DD). فارغ ⇒ أحدث تواريخ COG المتاحة حتى السقف؛ `window` يصف المقتطَع.",
     ),
     grid: int = Query(16, ge=2, le=64),
     common_mask: Annotated[bool, Query()] = False,
     min_common_coverage: Annotated[float, Query(ge=0, le=1)] = 0.5,
     since: Annotated[str, Query(description="discovered dates from YYYY-MM-DD on")] = "",
     latest: Annotated[int | None, Query(ge=1, le=rhp.TIMESERIES_MAX_DATES)] = None,
+    before: Annotated[str, Query(description="discovered dates before YYYY-MM-DD")] = "",
 ):
     """السلسلة الزمنيّة الحقيقيّة لمتوسّط المؤشّر للحقل عبر التواريخ المتاحة.
 
@@ -1238,7 +1239,7 @@ async def field_timeseries(
     out_index = _display_index(index)
     index = _normalize_index(index)
     # فريدة ومحدودة العدد (كلّ تاريخ قراءة شبكة COG) — تجاوز السقف 422 قبل أيّ قراءة.
-    dates_list, archived = requested_dates(dates), 0
+    dates_list, archived, window = requested_dates(dates), 0, None
     if not dates_list:
         # كلّ تواريخ الطبقات الحقيقيّة المتاحة للحقل+المؤشّر. نبدأ بالذاكرة، ثم
         # نقرأ raster_assets عند إعادة التشغيل/worker آخر؛ وإلّا يصبح الـtimeline
@@ -1263,7 +1264,8 @@ async def field_timeseries(
                 )
             except Exception as e:  # noqa: BLE001 — لا نكسر السلسلة الزمنية عند غياب DB
                 logger.warning("raster_assets dates rehydrate skipped (%s): %s", field_id, e)
-        dates_list, archived = rhp.bound_discovered(seen, since), len(seen)
+        dates_list, window = rhp.discovered_window(seen, since, before)
+        archived = len(seen)
 
     async def _point(date: str):  # S4-a asset identity + RS-4 quality
         real = await _real_field_grid(field_id, index, date, grid)
@@ -1286,6 +1288,8 @@ async def field_timeseries(
         "real_data": True,
         "points": points,
         **analysis,
+        # Discovered dates only: which slice of the archive the points and the trend cover.
+        **({"window": window} if window is not None else {}),
     }
 
 

@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 46,
-    "files_scanned": 7856,
+    "files_scanned": 7859,
     "files_by_kind": {
       "backend": 1327,
       "database": 368,
       "governance": 92,
       "mobile": 429,
-      "other": 2273,
-      "tests": 2770,
+      "other": 2274,
+      "tests": 2772,
       "web": 597
     },
-    "unmapped_artifacts": 3749,
+    "unmapped_artifacts": 3750,
     "ambiguous_artifacts": 269,
     "files_by_reading": {
-      "python_functional": 4279,
-      "raw": 3577
+      "python_functional": 4281,
+      "raw": 3578
     },
-    "test_dependency_files": 2113,
-    "test_dependency_edges": 5769,
-    "test_dependency_bounded_files": 1214,
+    "test_dependency_files": 2114,
+    "test_dependency_edges": 5773,
+    "test_dependency_bounded_files": 1215,
     "test_dependency_unresolved_relations": 577
   },
   "capabilities": [
@@ -3069,8 +3069,8 @@
           ]
         },
         {
-          "path": "services/sahool-platform/api/farm_scope.py",
-          "score": 17,
+          "path": "services/sahool-platform/core/farm_operations_ledger.py",
+          "score": 18,
           "signals": [
             "path:farm",
             "content:farm",
@@ -3078,7 +3078,7 @@
           ]
         },
         {
-          "path": "services/sahool-platform/core/farm_operations_ledger.py",
+          "path": "services/sahool-platform/api/farm_scope.py",
           "score": 17,
           "signals": [
             "path:farm",
@@ -3397,31 +3397,31 @@
           "score": 28
         },
         {
-          "value": "/api/v1/farm-book/balances @ services/sahool-platform/api/routers/simple_farm_book.py:701",
+          "value": "/api/v1/farm-book/balances @ services/sahool-platform/api/routers/simple_farm_book.py:707",
           "score": 19
         },
         {
-          "value": "/api/v1/farm-book/entries @ services/sahool-platform/api/routers/simple_farm_book.py:427",
+          "value": "/api/v1/farm-book/entries @ services/sahool-platform/api/routers/simple_farm_book.py:433",
           "score": 19
         },
         {
-          "value": "/api/v1/farm-book/entries @ services/sahool-platform/api/routers/simple_farm_book.py:626",
+          "value": "/api/v1/farm-book/entries @ services/sahool-platform/api/routers/simple_farm_book.py:632",
           "score": 19
         },
         {
-          "value": "/api/v1/farm-book/export @ services/sahool-platform/api/routers/simple_farm_book.py:727",
+          "value": "/api/v1/farm-book/export @ services/sahool-platform/api/routers/simple_farm_book.py:733",
           "score": 19
         },
         {
-          "value": "/api/v1/farm-book/monthly @ services/sahool-platform/api/routers/simple_farm_book.py:661",
+          "value": "/api/v1/farm-book/monthly @ services/sahool-platform/api/routers/simple_farm_book.py:667",
           "score": 19
         },
         {
-          "value": "/api/v1/farm-book/parties @ services/sahool-platform/api/routers/simple_farm_book.py:213",
+          "value": "/api/v1/farm-book/parties @ services/sahool-platform/api/routers/simple_farm_book.py:219",
           "score": 19
         },
         {
-          "value": "/api/v1/farm-book/parties @ services/sahool-platform/api/routers/simple_farm_book.py:245",
+          "value": "/api/v1/farm-book/parties @ services/sahool-platform/api/routers/simple_farm_book.py:251",
           "score": 19
         },
         {
@@ -4052,8 +4052,8 @@
       ],
       "events": [
         {
-          "value": "fields.area_ha @ services/sahool-platform/core/farm_operations_ledger.py:1404",
-          "score": 17
+          "value": "fields.area_ha @ services/sahool-platform/core/farm_operations_ledger.py:1410",
+          "score": 18
         },
         {
           "value": "field_activities_screen.dart @ mobile/sahool_app/lib/features/activities/presentation/farm_activity_feed_screen.dart:17",
@@ -5084,6 +5084,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_ledger_scope_tuple_consistency.py",
+          "score": 10,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "frontend/src/lib/learningEvidence.test.ts",
           "score": 9,
           "signals": [
@@ -5459,7 +5467,7 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_truncated": {
-        "database": 5
+        "database": 10
       },
       "evidence_counts": {
         "backend": 41,
@@ -5468,7 +5476,7 @@
         "events": 31,
         "web": 20,
         "mobile": 35,
-        "tests": 69,
+        "tests": 70,
         "governance": 0,
         "other_evidence": 31
       },
@@ -7216,6 +7224,14 @@
           ]
         },
         {
+          "path": "migrations/v294_denial_read_index_and_season_ledger_guard.down.sql",
+          "score": 14,
+          "signals": [
+            "path:season",
+            "content:season"
+          ]
+        },
+        {
           "path": "migrations/v294_denial_read_index_and_season_ledger_guard.sql",
           "score": 14,
           "signals": [
@@ -7402,14 +7418,6 @@
         {
           "value": "seasons @ tests_v9/test_field_delete_ledger_season_history_live_pg.py:35",
           "score": 14
-        },
-        {
-          "path": "migrations/v294_denial_read_index_and_season_ledger_guard.down.sql",
-          "score": 13,
-          "signals": [
-            "path:season",
-            "content:season"
-          ]
         },
         {
           "value": "activity_log @ services/sahool-platform/storage/lite_store.py:217",
@@ -10705,7 +10713,7 @@
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1365",
+          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1369",
           "score": 16
         },
         {
@@ -10753,15 +10761,15 @@
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1478",
+          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1482",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1546",
+          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1550",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1292",
+          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1296",
           "score": 16
         },
         {
@@ -19157,7 +19165,7 @@
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1365",
+          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1369",
           "score": 18
         },
         {
@@ -19205,15 +19213,15 @@
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1478",
+          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1482",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1546",
+          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1550",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1292",
+          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1296",
           "score": 18
         },
         {
@@ -21702,19 +21710,19 @@
           "score": 8
         },
         {
-          "value": "/api/v1/evidence-graph/analytics @ services/sahool-platform/api/routers/field_intelligence.py:668",
+          "value": "/api/v1/evidence-graph/analytics @ services/sahool-platform/api/routers/field_intelligence.py:672",
           "score": 8
         },
         {
-          "value": "/api/v1/field-intelligence/analyze @ services/sahool-platform/api/routers/field_intelligence.py:524",
+          "value": "/api/v1/field-intelligence/analyze @ services/sahool-platform/api/routers/field_intelligence.py:528",
           "score": 8
         },
         {
-          "value": "/api/v1/field-intelligence/analyze/jobs/{job_id} @ services/sahool-platform/api/routers/field_intelligence.py:579",
+          "value": "/api/v1/field-intelligence/analyze/jobs/{job_id} @ services/sahool-platform/api/routers/field_intelligence.py:583",
           "score": 8
         },
         {
-          "value": "/api/v1/field-intelligence/analyze/jobs/{job_id}/cancel @ services/sahool-platform/api/routers/field_intelligence.py:589",
+          "value": "/api/v1/field-intelligence/analyze/jobs/{job_id}/cancel @ services/sahool-platform/api/routers/field_intelligence.py:593",
           "score": 8
         },
         {
@@ -21738,15 +21746,15 @@
           "score": 8
         },
         {
-          "value": "/api/v1/fields/{field_id}/evidence-graph/latest @ services/sahool-platform/api/routers/field_intelligence.py:602",
+          "value": "/api/v1/fields/{field_id}/evidence-graph/latest @ services/sahool-platform/api/routers/field_intelligence.py:606",
           "score": 8
         },
         {
-          "value": "/api/v1/fields/{field_id}/evidence-graph/nodes @ services/sahool-platform/api/routers/field_intelligence.py:701",
+          "value": "/api/v1/fields/{field_id}/evidence-graph/nodes @ services/sahool-platform/api/routers/field_intelligence.py:705",
           "score": 8
         },
         {
-          "value": "/api/v1/fields/{field_id}/evidence-graph/timeline @ services/sahool-platform/api/routers/field_intelligence.py:634",
+          "value": "/api/v1/fields/{field_id}/evidence-graph/timeline @ services/sahool-platform/api/routers/field_intelligence.py:638",
           "score": 8
         },
         {
@@ -32084,31 +32092,31 @@
           "score": 9
         },
         {
-          "value": "/api/v1/evidence-graph/analytics @ services/sahool-platform/api/routers/field_intelligence.py:668",
+          "value": "/api/v1/evidence-graph/analytics @ services/sahool-platform/api/routers/field_intelligence.py:672",
           "score": 8
         },
         {
-          "value": "/api/v1/field-intelligence/analyze @ services/sahool-platform/api/routers/field_intelligence.py:524",
+          "value": "/api/v1/field-intelligence/analyze @ services/sahool-platform/api/routers/field_intelligence.py:528",
           "score": 8
         },
         {
-          "value": "/api/v1/field-intelligence/analyze/jobs/{job_id} @ services/sahool-platform/api/routers/field_intelligence.py:579",
+          "value": "/api/v1/field-intelligence/analyze/jobs/{job_id} @ services/sahool-platform/api/routers/field_intelligence.py:583",
           "score": 8
         },
         {
-          "value": "/api/v1/field-intelligence/analyze/jobs/{job_id}/cancel @ services/sahool-platform/api/routers/field_intelligence.py:589",
+          "value": "/api/v1/field-intelligence/analyze/jobs/{job_id}/cancel @ services/sahool-platform/api/routers/field_intelligence.py:593",
           "score": 8
         },
         {
-          "value": "/api/v1/fields/{field_id}/evidence-graph/latest @ services/sahool-platform/api/routers/field_intelligence.py:602",
+          "value": "/api/v1/fields/{field_id}/evidence-graph/latest @ services/sahool-platform/api/routers/field_intelligence.py:606",
           "score": 8
         },
         {
-          "value": "/api/v1/fields/{field_id}/evidence-graph/nodes @ services/sahool-platform/api/routers/field_intelligence.py:701",
+          "value": "/api/v1/fields/{field_id}/evidence-graph/nodes @ services/sahool-platform/api/routers/field_intelligence.py:705",
           "score": 8
         },
         {
-          "value": "/api/v1/fields/{field_id}/evidence-graph/timeline @ services/sahool-platform/api/routers/field_intelligence.py:634",
+          "value": "/api/v1/fields/{field_id}/evidence-graph/timeline @ services/sahool-platform/api/routers/field_intelligence.py:638",
           "score": 8
         }
       ],
@@ -46378,6 +46386,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_field_delete_ledger_409_http_live_pg.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_field_intelligence_cloud.py",
       "kind": "tests"
     },
@@ -46983,10 +46995,6 @@
     },
     {
       "path": "tests_v9/test_learning_summary.py",
-      "kind": "tests"
-    },
-    {
-      "path": "tests_v9/test_ledger_scope_tuple_consistency.py",
       "kind": "tests"
     },
     {
@@ -47907,6 +47915,10 @@
     },
     {
       "path": "tests_v9/test_router_import_failure_readiness.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_router_load_policy_compose_wiring.py",
       "kind": "tests"
     },
     {
@@ -57848,15 +57860,15 @@
         {
           "source": "services/field-management-service/main.py",
           "kind": "loader",
-          "line": 281
+          "line": 283
         },
         {
           "source": "services/field-management-service/main.py",
           "kind": "source_read",
-          "line": 281
+          "line": 283
         },
         {
-          "source": "services/sahool-platform/api/main.py",
+          "source": "services/sahool-platform/api/platform_runtime.py",
           "kind": "source_read",
           "line": 121
         },
@@ -75943,7 +75955,7 @@
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "source_read",
-          "line": 84
+          "line": 87
         },
         {
           "source": "services/sahool-platform/api/routers/internal_service.py",
@@ -87194,6 +87206,24 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_field_delete_ledger_409_http_live_pg.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/main.py",
+          "kind": "import",
+          "line": 160
+        },
+        {
+          "source": "services/sahool-platform/core/canonical_schemas.py",
+          "kind": "import",
+          "line": 65
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_field_delete_ledger_season_history_live_pg.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -91556,9 +91586,19 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 162
+        },
+        {
+          "source": "services/sahool-platform/api/routers/simple_farm_book.py",
+          "kind": "import",
+          "line": 162
+        },
+        {
           "source": "services/sahool-platform/core/farm_operations_ledger.py",
           "kind": "import",
-          "line": 20
+          "line": 21
         }
       ],
       "unresolved": []
@@ -94596,20 +94636,20 @@
         {
           "source": "scripts/ci/tenant_connection_call_shape_guard.py",
           "kind": "source_read",
-          "line": 51
+          "line": 96
         }
       ],
       "unresolved": [
         {
-          "line": 62,
+          "line": 107,
           "import": "api.routers"
         },
         {
-          "line": 83,
+          "line": 128,
           "import": "api"
         },
         {
-          "line": 84,
+          "line": 129,
           "import": "api.routers"
         }
       ]

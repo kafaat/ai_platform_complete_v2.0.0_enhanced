@@ -263,3 +263,108 @@ def test_the_denial_page_is_read_from_the_partial_index_in_order_without_a_sort(
         assert len(got) == 200
 
     _in_rolled_back_transaction(body)
+
+
+def _two_sessions(body):
+    """Two committed READ COMMITTED sessions; the rows are removed afterwards either way."""
+
+    async def scenario():
+        a, b = await asyncpg.connect(ADMIN_DSN), await asyncpg.connect(ADMIN_DSN)
+        tenant = str(uuid.uuid4())
+        field_id, season_id = await _field_with_season(a, tenant)
+        try:
+            await body(a, b, tenant, field_id, season_id)
+        finally:
+            for conn in (a, b):
+                await conn.close()
+            cleanup = await asyncpg.connect(ADMIN_DSN)
+            try:
+                await cleanup.execute(
+                    "DELETE FROM farm_season_budget_lines WHERE tenant_id = $1::uuid", tenant
+                )
+                await cleanup.execute("DELETE FROM fields WHERE tenant_id = $1::uuid", tenant)
+            finally:
+                await cleanup.close()
+
+    asyncio.run(scenario())
+
+
+async def _orphans(conn, tenant: str) -> int:
+    return await conn.fetchval(
+        "SELECT count(*) FROM farm_season_budget_lines l WHERE l.tenant_id = $1::uuid"
+        " AND NOT EXISTS (SELECT 1 FROM seasons s WHERE s.season_id = l.season_id)",
+        tenant,
+    )
+
+
+def test_a_ledger_insert_still_open_makes_the_field_deletion_wait_and_then_refuses_it():
+    """Review DATA-02: the insert was open, the deletion did not see it, and both committed."""
+    sys.path.insert(0, str(ROOT / "services" / "sahool-platform"))
+    from api.field_context import delete_field_row
+    from fastapi import HTTPException
+
+    async def body(a, b, tenant, field_id, season_id):
+        insert = b.transaction()
+        await insert.start()
+        await _budget_line(b, tenant, season_id)  # not committed yet
+
+        async def delete():
+            async with a.transaction():
+                await delete_field_row(a, field_id, "حذف الحقل")
+
+        deleting = asyncio.create_task(delete())
+        await asyncio.sleep(0.5)
+        assert not deleting.done(), "the deletion did not wait for the open ledger insert"
+        await insert.commit()
+        with pytest.raises(HTTPException) as refused:
+            await asyncio.wait_for(deleting, 15)
+        assert refused.value.status_code == 409
+        assert "farm_season_budget_lines" in refused.value.detail
+        assert await a.fetchval("SELECT count(*) FROM seasons WHERE season_id = $1", season_id) == 1
+        assert await _orphans(a, tenant) == 0
+
+    _two_sessions(body)
+
+
+def test_a_field_deletion_still_open_makes_the_ledger_insert_wait_and_then_refuses_it():
+    async def body(a, b, tenant, field_id, season_id):
+        deletion = a.transaction()
+        await deletion.start()
+        await a.execute("DELETE FROM fields WHERE field_id = $1", field_id)  # not committed yet
+
+        async def insert():
+            async with b.transaction():
+                await _budget_line(b, tenant, season_id)
+
+        inserting = asyncio.create_task(insert())
+        await asyncio.sleep(0.5)
+        assert not inserting.done(), "the ledger insert did not wait for the open deletion"
+        await deletion.commit()
+        with pytest.raises(asyncpg.ForeignKeyViolationError, match="season_not_found_for_tenant"):
+            await asyncio.wait_for(inserting, 15)
+        assert await _orphans(a, tenant) == 0
+        assert (
+            await a.fetchval(
+                "SELECT count(*) FROM farm_season_budget_lines WHERE tenant_id = $1::uuid", tenant
+            )
+            == 0
+        )
+
+    _two_sessions(body)
+
+
+def test_a_rolled_back_deletion_lets_the_waiting_ledger_insert_through():
+    async def body(a, b, tenant, field_id, season_id):
+        deletion = a.transaction()
+        await deletion.start()
+        await a.execute("DELETE FROM fields WHERE field_id = $1", field_id)
+        inserting = asyncio.create_task(_budget_line(b, tenant, season_id))
+        await asyncio.sleep(0.5)
+        assert not inserting.done()
+        await deletion.rollback()
+        await asyncio.wait_for(inserting, 15)
+        assert await _orphans(a, tenant) == 0
+        # Two ledger writes of one season share the lock: the second does not wait.
+        await asyncio.wait_for(_budget_line(a, tenant, season_id), 5)
+
+    _two_sessions(body)

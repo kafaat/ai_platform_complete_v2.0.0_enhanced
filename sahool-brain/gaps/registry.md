@@ -9906,12 +9906,16 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open.
 - **المصدر:** `services/sahool-platform/core/tenant_audit.py` (`DenialStore`): الطابور والدفعة المعادة في الذاكرة. `275ce8b6f` أضاف إعادة المحاولة المحدودة والعدّادات، لا التخزين الدائم.
 - **العلاج المقترح:** مخزن محلّيّ دائم أو كتابة متزامنة للرفض الحرج؛ قرار منتج.
+- **قرار المالك (2026-11-30، #1706):** طلب تغيير مستقلّ وله الأولويّة. إن كانت ديمومة سجلّ الرفض شرط إطلاق فيُنجَز قبل الإطلاق.
+- **معايير القبول:** (1) ضمان محدَّد: الحدث المؤكَّد حفظه ينجو من إعادة تشغيل العمليّة، مع بيان هل يشمل فقدان العقدة. (2) معرّف ثابت لكلّ حدث يمنع تسجيله مرّتين عند إعادة المحاولة، ومنها نجاح الكتابة وضياع الردّ. (3) مسار حفظ يتحمّل تعطّل القاعدة الأساسيّة؛ طابور داخل القاعدة نفسها لا يكفي. (4) اختبارات توقّف مفاجئ وإعادة تشغيل وتعطّل الوجهة ثمّ استعادة المعلَّق. (5) فصل سجلّ التدقيق عن سجلّات التشخيص في الاحتفاظ والصلاحيّات.
 
 ## IRRIGATION-POLICY-PRESENTATION-NOT-SPLIT-01 — نصّ العرض العربيّ داخل هويّة مرشّح الريّ (2026-11-30)
 
 - **الحالة:** open.
 - **المصدر:** `services/sahool-platform/api/irrigation_recommendation_policy.py` (`irrigation_candidate_record`، `seal_irrigation_candidate`): `timing_ar` و`rationale_ar` ضمن ما تغطّيه البصمة، ويثبته `tests_v9/test_arch03_irrigation_candidate_identity_is_unchanged.py`. ARCH-03 نُفّذ جزئيّاً في `ce80c7633`.
 - **العلاج المقترح:** قرار في الحقول التي تدخل الهويّة، ثمّ فصل `recommend_irrigation` مع ترحيل معرّفات صريح.
+- **قرار المالك (2026-11-30، #1706):** طلب تغيير مستقلّ بعد DATA-04، على مرحلتين. (1) فصل Domain/Orchestrator/Presenter مع بقاء بصمة ومعرّفات v1 بايتاً ببايت. (2) عقد هويّة v2 بإصدار صريح على البيانات الدلاليّة دون نصوص العرض، مع بقاء قرارات v1 قابلة للتحقّق وإعادة التشغيل دون إعادة كتابة معرّفاتها.
+- **معيار القبول:** تغيير اللغة أو صياغة الشرح لا يغيّر هويّة v2؛ تغيير بيانات مؤثّرة في القرار يغيّرها وفق العقد.
 
 ## SERVICE-IMAGES-INSTALL-UNLOCKED-REQUIREMENTS-01 — صور غير auth والمنصّة تثبّت `requirements.txt` (2026-11-30)
 
@@ -9924,3 +9928,15 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open.
 - **المصدر:** `.github/workflows/qdrant-backup-restore-drill.yml` (`95917cdb2`): شاهده محلّيّ فقط؛ المصنوعات تُحفظ 30 يوماً، بلا أرشفة دائمة ولا RPO/RTO مقيس.
 - **العلاج المقترح:** تشغيل المسار بالأسرار وتسجيل إيصاله، وقرار في الأرشفة.
+
+## SEASON-LEDGER-DELETE-RACE-ISOLATION-LIMIT-01 — ضمان حذف الموسم/كتابة الدفتر مثبَت لـREAD COMMITTED فقط (2026-11-30)
+
+- **الحالة:** open (حدّ معلَن؛ السباق نفسه مغلق لـREAD COMMITTED).
+- **المصدر:** `migrations/v294_denial_read_index_and_season_ledger_guard.sql` (قفل استشاريّ في `farm_ledger_assert_season_ref` و`seasons_refuse_delete_with_ledger_history`)؛ الشواهد في `tests_v9/test_v294_season_ledger_guard_and_denial_index_live_pg.py` بدور مالك وجلستين. تحت REPEATABLE READ/SERIALIZABLE يقرأ الطرف المنتظر لقطته الأقدم. `farm_season_projects` بلا حارس حذف مماثل (لا مسار يحذف منها).
+- **العلاج المقترح:** شاهد بالدور المقيَّد تحت RLS، وعلاقة قانونيّة ذات مفتاح أجنبيّ للموسم إن تقرّر دعم عزل أعلى.
+
+## RASTER-TIMESERIES-TRUNCATION-NOT-SURFACED-IN-UI-01 — الواجهة لا تعرض اقتطاع السلسلة الزمنيّة (2026-11-30)
+
+- **الحالة:** open.
+- **المصدر:** `services/raster-service/raster_http_policy.py` (`discovered_window`) يعيد `window.truncated` و`next_before`؛ `frontend/src/hooks/useApi.ts` (`useFieldTimeseries`) يوثّق النوع ولا يوجد مستهلك يعرضه أو يطلب الشريحة الأقدم.
+- **العلاج المقترح:** إظهار «أحدث N من M» وزرّ تحميل الأقدم في شاشات السلسلة.

@@ -12,6 +12,7 @@ import os
 import sys
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -56,6 +57,22 @@ NONE = {
             {"farm_id": "farm_1", "unit_farm_id": "farm_2"},
             "production_unit_belongs_to_another_farm",
         ),
+        # Unit and season only (no field or farm in the request) must still agree.
+        (
+            {"unit_field_id": "f_b", "season_field_id": "f_a"},
+            "production_unit_and_season_belong_to_different_fields",
+        ),
+        (
+            {"unit_farm_id": "farm_2", "season_field_farm_id": "farm_1"},
+            "production_unit_and_season_belong_to_different_farms",
+        ),
+        (
+            {"unit_farm_id": "farm_2", "project_farm_id": "farm_1"},
+            "production_unit_and_season_belong_to_different_farms",
+        ),
+        ({"unit_field_id": "f_a", "unit_farm_id": "farm_1", "season_field_id": "f_a"}, None),
+        # A farm-level unit under a multi-field project of the same farm stays accepted.
+        ({"unit_farm_id": "farm_1", "project_farm_id": "farm_1"}, None),
         # Unknown sides constrain nothing: no invented conflict from missing data.
         ({"field_id": "f_a", "project_farm_id": "farm_2"}, None),
         ({"season_field_id": "f_b"}, None),
@@ -68,6 +85,7 @@ def test_contradicting_references_are_refused_and_unknowns_are_not(facts, expect
 
 _SCHEMA_SQL = """
 CREATE TABLE fields (field_id varchar(50) PRIMARY KEY, farm_id varchar(50));
+CREATE TABLE farms (farm_id varchar(50) PRIMARY KEY, tenant_id uuid);
 CREATE TABLE seasons (season_id varchar(50) PRIMARY KEY, tenant_id uuid, field_id varchar(50));
 CREATE TABLE farm_season_projects (season_id text PRIMARY KEY, tenant_id uuid, farm_id text);
 CREATE TABLE farm_production_units (
@@ -103,6 +121,7 @@ def test_the_loader_reads_owners_from_postgres_and_isolates_tenants():
                 tenant,
                 other,
             )
+            await conn.execute("INSERT INTO farms VALUES ('farm_1',$1::uuid)", tenant)
             await conn.execute(
                 "INSERT INTO farm_season_projects VALUES ('proj_1',$1::uuid,'farm_1')", tenant
             )
@@ -130,6 +149,40 @@ def test_the_loader_reads_owners_from_postgres_and_isolates_tenants():
             )
             # Another tenant's season is not read as this tenant's fact.
             assert await judge(field_id="f_a", season_id="s_other") is None
+            # Unit and season alone: the unit is on f_b, the season on f_a.
+            assert (
+                await judge(field_id=None, season_id="s_a", production_unit_id="u_b")
+                == "production_unit_and_season_belong_to_different_fields"
+            )
+            assert await judge(field_id=None, season_id="s_b", production_unit_id="u_b") is None
+            assert await judge(field_id=None, season_id="proj_1", production_unit_id="u_b") is None
+
+            # The simple farm book runs the same rule before its INSERT (it checked only that
+            # the season exists in the tenant).
+            from api.routers import simple_farm_book
+            from fastapi import HTTPException
+
+            def entry(**kw):
+                base = {"farm_id": "farm_1", "field_id": None, "season_id": None}
+                return SimpleNamespace(**{**base, "task_id": None, "party_id": None, **kw})
+
+            with pytest.raises(HTTPException) as refused:
+                await simple_farm_book._assert_scope(
+                    conn, tenant, entry(field_id="f_a", season_id="s_b")
+                )
+            assert refused.value.status_code == 409
+            assert refused.value.detail == "season_belongs_to_another_field"
+            await simple_farm_book._assert_scope(
+                conn, tenant, entry(field_id="f_a", season_id="s_a")
+            )
+            await simple_farm_book._assert_scope(
+                conn, tenant, entry(field_id="f_b", season_id="proj_1")
+            )
+            with pytest.raises(HTTPException) as unknown:
+                await simple_farm_book._assert_scope(
+                    conn, tenant, entry(field_id="f_a", season_id="s_missing")
+                )
+            assert unknown.value.status_code == 404
         finally:
             await conn.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
             await conn.close()

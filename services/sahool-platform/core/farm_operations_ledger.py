@@ -762,6 +762,12 @@ def ledger_scope_conflict(
         return "production_unit_belongs_to_another_field"
     if differs(unit_farm_id, farm):
         return "production_unit_belongs_to_another_farm"
+    # A request may name only a unit and a season: with no field or farm to compare against,
+    # the two owners still have to agree with each other.
+    if differs(unit_field_id, season_field_id):
+        return "production_unit_and_season_belong_to_different_fields"
+    if differs(unit_farm_id, season_field_farm_id) or differs(unit_farm_id, project_farm_id):
+        return "production_unit_and_season_belong_to_different_farms"
     return None
 
 

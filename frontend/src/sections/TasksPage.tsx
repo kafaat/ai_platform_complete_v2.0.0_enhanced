@@ -154,6 +154,10 @@ export default function TasksPage() {
     try {
       await kongApi.patch(`/api/v1/tasks/${taskId}`, { status: 'in_progress' });
       setStatus(taskId, { status: 'in_progress' });
+      // The row may leave the filtered list on the server, which shifts every later offset.
+      // Refetch the loaded pages from the first one so the next page starts where the server
+      // list now does, and the whole-list counts follow.
+      await refetch();
     } catch (error) {
       toastStore.add('error', '⚠️ تعذّر بدء المهمة', taskUpdateError(error));
     }

@@ -304,8 +304,8 @@ class DenialStore:
         DATA-04: a failed batch goes back to the head of the queue and is retried on the next
         cycle (the batch is one transaction, so a failure wrote none of it). After
         ``max_attempts`` consecutive failures the head batch is counted in ``dropped`` and
-        released, so one unwritable row cannot block the rest. The queue is in memory: a
-        process exit still loses what is pending.
+        released, so one unwritable row cannot block the rest. The queue lives in the
+        process and is not spooled to disk: a process exit still loses what is pending.
         """
         pool = self._pool()
         if pool is None or not self._pending:

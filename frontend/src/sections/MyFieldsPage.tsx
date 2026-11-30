@@ -51,12 +51,21 @@ export default function MyFieldsPage() {
     [pages],
   );
   // Whole-tenant totals from the server: a loaded page is never presented as the farm.
-  const totals = pages?.[0]?.totals ?? null;
+  // They do not depend on the search, so the last known ones stay up while a search loads.
+  const pageTotals = pages?.[0]?.totals ?? null;
+  const [knownTotals, setKnownTotals] = useState(pageTotals);
+  if (pageTotals && pageTotals !== knownTotals) setKnownTotals(pageTotals);
+  const totals = pageTotals ?? knownTotals;
   const matching = pages?.[0]?.total ?? null;
   const dash = '—';
 
-  if (isLoading) return <LoadingState message="جارٍ تحميل حقولك…" />;
-  if (isError) return <ErrorState title="تعذّر تحميل حقولك" detail="تأكد من الاتصال أو صلاحية الجلسة." onRetry={() => refetch()} />;
+  // A search is a new query with no cached page. Replacing the whole screen while it loads
+  // would unmount the search box under the user's cursor, so only the first, unsearched load
+  // takes over the page; a search shows its loading and error in the results area.
+  const searching = search.trim() !== '';
+  const loadError = <ErrorState title="تعذّر تحميل حقولك" detail="تأكد من الاتصال أو صلاحية الجلسة." onRetry={() => refetch()} />;
+  if (isLoading && !searching) return <LoadingState message="جارٍ تحميل حقولك…" />;
+  if (isError && !searching) return loadError;
 
   return (
     <div dir="rtl" className="p-4 md:p-6 space-y-4">
@@ -106,7 +115,11 @@ export default function MyFieldsPage() {
         />
       </div>
 
-      {fields.length === 0 && !search.trim() ? (
+      {isLoading ? (
+        <LoadingState message="جارٍ البحث…" />
+      ) : isError ? (
+        loadError
+      ) : fields.length === 0 && !searching ? (
         <EmptyState title="لا توجد حقول بعد" hint="أضف الحقول أولاً ليبدأ مسار الموسم والتوصيات." />
       ) : fields.length === 0 ? (
         <EmptyState title="لا توجد نتائج مطابقة" hint="جرّب كلمة بحث أخرى." />

@@ -601,8 +601,10 @@ async def assert_no_ledger_season_history(conn, field_id: str, action_ar: str) -
     cost, budget and revenue rows naming a season that no longer exists. Cost history is not
     erased to make a field deletable: the field stays while ledger records name its seasons.
 
-    The field row is locked first; the ledger trigger reads the season row, so a ledger write
-    naming one of these seasons cannot commit between this check and the DELETE.
+    This check gives the caller a 409 that names every ledger table. It does not by itself
+    exclude a ledger write that commits between it and the DELETE: the v294 triggers do, with
+    an advisory lock per season shared by ledger writes and exclusive for the deletion, and
+    their refusal reaches the caller as the 409 of ``protected_reference_conflict``.
     """
     await conn.execute("SELECT 1 FROM fields WHERE field_id = $1 FOR UPDATE", field_id)
     season_ids = [
