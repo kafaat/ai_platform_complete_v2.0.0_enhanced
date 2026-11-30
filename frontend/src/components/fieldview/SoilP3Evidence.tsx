@@ -119,6 +119,11 @@ export default function SoilP3Evidence({ fieldId }: { fieldId?: string | null })
           const validity = standard.in_force_on_evaluation_date === true ? 'سارٍ في تاريخ التقييم' :
             standard.in_force_on_evaluation_date === false ? 'غير سارٍ في تاريخ التقييم' :
             'السريان في تاريخ التقييم غير متاح';
+          // The registry emits a boolean, never a region name. Empty required_method
+          // explicitly means no machine-enforced method, not missing metadata.
+          const calibration = limit.calibrated_for_region === true ? 'معاير للمنطقة' :
+            limit.calibrated_for_region === false ? 'غير معاير للمنطقة' : 'غير متاح';
+          const method = limit.required_method === '' ? 'لا توجد طريقة إلزامية مسجلة' : text(limit.required_method);
           const status = clause.status === 'pass' ? 'ضمن المرجع' : clause.status === 'fail' ? 'تجاوز المرجع' :
             clause.status === 'not_applicable' ? 'غير منطبق' : 'غير مقيم';
           return <div key={index} className="mt-1">
@@ -127,7 +132,8 @@ export default function SoilP3Evidence({ fieldId }: { fieldId?: string | null })
             <div>نافذة السريان: {text(standard.effective_from)} — {text(standard.effective_to)}</div>
             <div>الاعتماد المحلي: مرجعي فقط — لا اعتماد محلي</div>
             <div>مصدر البند: {text(limit.source)}</div>
-            <div>طريقة القياس المطلوبة: {text(limit.required_method)} · منطقة معايرة المرجع: {text(limit.calibrated_for_region)}</div>
+            <div>طريقة القياس المطلوبة: {method}</div>
+            <div>المعايرة الإقليمية: {calibration}</div>
             {typeof observed.value === 'number' && Number.isFinite(observed.value) &&
               <div>القياس: {observed.value} {text(observed.unit)} · المصدر: {text(observed.source)} · {text(observed.observed_on)}</div>}
             <div>سبب الحكم: {text(clause.reason)}</div>
