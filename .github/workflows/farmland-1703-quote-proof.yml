@@ -1,4 +1,4 @@
-name: Farmland 1703 exact-head fertilizer procurement proof (no deploy)
+name: Farmland 1703-1704 coordinated current-main regeneration (no deploy)
 on:
   push:
     branches: [ci/farmland-1703-quote-proof-20261130]
@@ -10,8 +10,9 @@ jobs:
     timeout-minutes: 75
     env:
       PYTHONDONTWRITEBYTECODE: '1'
-      BASE: 356ec4ca7fdd15c25f1086fdda76efa67205ca33
-      SEED: faddc927f09e8e2e29aeadca2ef814051fb2e6d6
+      BASE: f0f50488ae55d88286ad9cf04b82d9e01ae490c5
+      BACKEND: faddc927f09e8e2e29aeadca2ef814051fb2e6d6
+      SEED: 606512906be25fbacb6091c362aa79e10751f472
       SOURCE_FILES: services/sahool-platform/api/feasibility_models.py services/sahool-platform/api/farm_economics.py services/sahool-platform/api/routers/economics.py
       TEST_FILE: tests_v9/test_farmland_fertilizer_cost_consumer.py
     steps:
@@ -34,12 +35,17 @@ jobs:
           set -euo pipefail
           mkdir "$RUNNER_TEMP/verified"
           test "$(git rev-parse HEAD)" = "$SEED"
-          git merge-base --is-ancestor "$BASE" HEAD
+          git merge-base --is-ancestor "$BACKEND" HEAD
           git rev-parse HEAD 'HEAD^{tree}' "$BASE" "$BASE^{tree}" > "$RUNNER_TEMP/verified/identity.txt"
           git diff --exit-code
           git switch -c measured
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Integration is in this disposable checkout only; never update a remote ref.
+          git merge --no-ff --no-edit "$BASE"
+          git merge-base --is-ancestor "$BASE" HEAD
+          git diff --exit-code "$SEED" HEAD -- $SOURCE_FILES "$TEST_FILE" docs/architecture/platform_extraction_map.json frontend/src/components/fieldview/FertilizerQuoteCard.test.tsx frontend/src/components/fieldview/FertilizerQuoteCard.tsx frontend/src/components/fieldview/FertilizerScenarioCard.tsx frontend/src/lib/managerConsole.ts
+          git rev-parse HEAD 'HEAD^{tree}' >> "$RUNNER_TEMP/verified/identity.txt"
           git restore --source="$BASE" -- $SOURCE_FILES
           set +e
           python -m pytest -q -o addopts= -p no:cacheprovider "$TEST_FILE" -k test_4r_output_prices_one_product_without_mixing_costs > "$RUNNER_TEMP/verified/red.log" 2>&1
@@ -68,6 +74,13 @@ jobs:
           python -m pytest -q -o addopts= -p no:cacheprovider "$TEST_FILE" | tee "$RUNNER_TEMP/verified/green.log"
           git diff --exit-code
           git rev-parse HEAD 'HEAD^{tree}' >> "$RUNNER_TEMP/verified/identity.txt"
+      - name: Verify actual stacked parent and quote UI on integrated source
+        run: |
+          set -euo pipefail
+          npm --prefix frontend ci
+          (cd frontend && npm test -- src/components/fieldview/FertilizerQuoteCard.test.tsx) | tee "$RUNNER_TEMP/verified/ui-green.log"
+          npm --prefix frontend run typecheck | tee "$RUNNER_TEMP/verified/typecheck.log"
+          git diff --exit-code
       - name: Official regeneration and capability derivation
         run: |
           set -euo pipefail
@@ -113,7 +126,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: farmland-1703-verified
+          name: farmland-1703-1704-coordinated-verified
           path: ${{ runner.temp }}/verified/
           if-no-files-found: error
           retention-days: 7
