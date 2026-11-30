@@ -174,3 +174,89 @@ def test_logical_restore_propagates_verification_failure(environment, tmp_path):
     result = run("restore_postgres.sh", dump, "--force", env=environment)
     assert result.returncode == 3
     assert "verification-failed" in result.stderr
+
+
+# ─── DATA-01: the off-host copy is part of success only when the contract says so ───
+def _with_aws(environment, script: str):
+    aws = Path(environment["PATH"].split(":")[0]) / "aws"
+    aws.write_text("#!/bin/bash\nset -eu\n" + script, encoding="utf-8")
+    aws.chmod(0o755)
+    environment["AWS_ACCESS_KEY_ID"] = "test-key-id"
+    return environment
+
+
+def _old_dump(environment) -> Path:
+    full = Path(environment["BACKUP_DIR"]) / "full"
+    full.mkdir(parents=True, exist_ok=True)
+    old = full / "sahool_old.dump"
+    old.write_text("old", encoding="utf-8")
+    stale = 1_600_000_000
+    os.utime(old, (stale, stale))
+    return old
+
+
+def _metrics(environment) -> str:
+    return Path(environment["TEST_METRICS"]).read_text(encoding="utf-8")
+
+
+def test_required_remote_copy_upload_failure_fails_the_job_and_skips_cleanup(environment):
+    env = _with_aws(environment, "exit 9\n")
+    env["BACKUP_REMOTE_MODE"] = "required"
+    old = _old_dump(env)
+    result = run("backup_postgres.sh", "full", env=env)
+    assert result.returncode != 0, result.stderr
+    metrics = _metrics(env)
+    assert 'sahool_backup_success{type="full"} 0' in metrics
+    assert 'sahool_backup_success{type="full"} 1' not in metrics
+    assert 'sahool_backup_local_success{type="full"} 1' in metrics
+    assert old.exists(), "retention cleanup must not run when the required copy is missing"
+    assert len(list(old.parent.glob("sahool_2*.dump"))) == 1, "the new local archive is kept"
+
+
+def test_required_remote_copy_without_client_or_credentials_fails(environment):
+    environment["BACKUP_REMOTE_MODE"] = "required"
+    old = _old_dump(environment)
+    result = run("backup_postgres.sh", "full", env=environment)
+    assert result.returncode != 0
+    assert "required" in result.stderr
+    assert 'sahool_backup_success{type="full"} 1' not in _metrics(environment)
+    assert old.exists()
+
+
+def test_required_remote_copy_read_back_mismatch_fails(environment):
+    env = _with_aws(environment, 'case "$1" in s3) exit 0;; s3api) echo 1;; esac\n')
+    env["BACKUP_REMOTE_MODE"] = "required"
+    old = _old_dump(env)
+    result = run("backup_postgres.sh", "full", env=env)
+    assert result.returncode != 0
+    assert "read-back mismatch" in result.stderr
+    assert old.exists()
+
+
+def test_required_remote_copy_verified_allows_cleanup_and_success(environment):
+    # The fake dump is the four bytes "dump".
+    env = _with_aws(environment, 'case "$1" in s3) exit 0;; s3api) echo 4;; esac\n')
+    env["BACKUP_REMOTE_MODE"] = "required"
+    old = _old_dump(env)
+    result = run("backup_postgres.sh", "full", env=env)
+    assert result.returncode == 0, result.stderr
+    assert 'sahool_backup_success{type="full"} 1' in _metrics(env)
+    assert not old.exists()
+
+
+def test_local_mode_keeps_the_declared_best_effort_upload(environment):
+    env = _with_aws(environment, "exit 9\n")
+    old = _old_dump(env)
+    result = run("backup_postgres.sh", "full", env=env)
+    assert result.returncode == 0, result.stderr
+    metrics = _metrics(env)
+    assert 'sahool_backup_s3_upload_success{type="full"} 0' in metrics
+    assert 'sahool_backup_success{type="full"} 1' in metrics
+    assert not old.exists()
+
+
+def test_an_unknown_remote_mode_is_refused_before_any_work(environment):
+    environment["BACKUP_REMOTE_MODE"] = "remote"
+    result = run("backup_postgres.sh", "full", env=environment)
+    assert result.returncode == 2
+    assert not (Path(environment["BACKUP_DIR"]) / "full").exists()

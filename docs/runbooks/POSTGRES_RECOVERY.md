@@ -91,3 +91,17 @@ Record the exact source/image versions, dataset scale, archive lag, target and
 observed recovery time, integrity checks, and evidence locations in the
 canonical runtime evidence ledger. A passing shell test with simulated clients
 does not replace these measurements.
+
+## Remote copy contract (`BACKUP_REMOTE_MODE`, DATA-01)
+
+`scripts/backup_postgres.sh full` reads `BACKUP_REMOTE_MODE`:
+
+- `local` (default): success means the verified local archive. The S3 upload is best effort and is
+  reported separately in `sahool_backup_s3_upload_success`.
+- `required`: the off-host copy is part of success. A missing `aws` client or `AWS_ACCESS_KEY_ID`,
+  a failed upload, or a remote read-back whose size differs from the local archive exits non-zero,
+  pushes `sahool_backup_success 0`, keeps the new local archive and does **not** run local
+  retention cleanup. `sahool_backup_local_success` still reports the local stage.
+
+Set `required` wherever restoring after loss of the host is a requirement. A size read-back is not
+a restore proof; the restore drill above remains a separate obligation.
