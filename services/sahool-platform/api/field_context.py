@@ -106,7 +106,7 @@ async def field_irrigation_type(conn, field_id: str, season) -> str | None:
     return method
 
 
-async def _latest_soil_moisture(conn, field_id: str):
+async def _latest_soil_moisture(conn, field_id: str, *, root_zone: bool = False):
     """أحدث قراءة رطوبة تربة (٪) لأجهزة الحقل، أو None إن لا قراءة صالحة.
 
     يجلب قراءات soil_moisture من مخزن soil_observations القانوني ضمن سياق
@@ -115,8 +115,11 @@ async def _latest_soil_moisture(conn, field_id: str):
     يُعيد كائن SoilMoistureReading أو None — لا يرفع استثناء عند غياب البيانات
     (القرار يتدبّر None برشاقة: يعتمد احتياج الريّ بدلاً منها).
 
+    ``root_zone=True`` (decision consumers): the most limiting current reading across depth
+    bands (``pick_root_zone_soil_moisture``) instead of the newest at any depth.
+
     """
-    from api.soil_telemetry import pick_latest_soil_moisture
+    from api.soil_telemetry import pick_latest_soil_moisture, pick_root_zone_soil_moisture
 
     rows = await conn.fetch(
         """SELECT value_json AS value, unit, observed_at AS recorded_at,
@@ -132,6 +135,13 @@ async def _latest_soil_moisture(conn, field_id: str):
             LIMIT 50""",
         field_id,
     )
+    if root_zone:
+        # A decision reads the driest current depth band, not the newest reading at any depth
+        # (a wet surface reading hid a dry 40–60 cm layer).
+        from api.device_registry import get_device_type
+
+        max_age_s = (get_device_type("soil_moisture_sensor") or {}).get("max_reading_age_s")
+        return pick_root_zone_soil_moisture([dict(r) for r in rows], max_age_s=max_age_s)
     return pick_latest_soil_moisture([dict(r) for r in rows])
 
 

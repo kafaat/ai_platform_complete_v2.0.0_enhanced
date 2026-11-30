@@ -1170,7 +1170,7 @@ async def test_g1_workspace_irrigation_advice_wheat_day_92(monkeypatch):
     async def _ctx(_conn, _field_id):
         return (16.0, 44.9, "wheat", "late", 92)
 
-    async def _no_soil(_conn, _field_id):
+    async def _no_soil(_conn, _field_id, **_kw):
         return None
 
     async def _forecast(_lat, _lon, days=3):
@@ -1320,3 +1320,60 @@ async def test_ledger_basis_due_when_dr_passes_the_ledger_raw(monkeypatch):
     _patch(monkeypatch, conn)
     out = await field_irrigation_recommendation("fld_1", _REQ, user=object())
     assert out["recommendation"]["should_irrigate"] is True
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_workspace_irrigation_advice_reads_the_root_zone_not_the_newest_depth(monkeypatch):
+    """A wet 0–10 cm reading hid a dry 40–60 cm layer: the advice read the newest reading at
+    any depth. The workspace irrigation input now asks for the root-zone (most limiting)
+    reading, and that picker returns the dry layer."""
+    from datetime import UTC, datetime, timedelta
+
+    import api.routers.field_workspace_weather as wmod
+    from api.soil_telemetry import pick_root_zone_soil_moisture
+
+    asked = {}
+
+    @contextlib.asynccontextmanager
+    async def _tc(_user):
+        yield object()
+
+    async def _ctx(_conn, _field_id):
+        return (16.0, 44.9, "wheat", "mid", 60)
+
+    now = datetime.now(UTC)
+    rows = [
+        {
+            "value": 85.0,
+            "recorded_at": now - timedelta(minutes=10),
+            "unit": "available_pct",
+            "quality_status": "accepted",
+            "depth_from_cm": 0,
+            "depth_to_cm": 10,
+        },
+        {
+            "value": 22.0,
+            "recorded_at": now - timedelta(minutes=40),
+            "unit": "available_pct",
+            "quality_status": "accepted",
+            "depth_from_cm": 40,
+            "depth_to_cm": 60,
+        },
+    ]
+
+    async def _soil(_conn, _field_id, **kw):
+        asked.update(kw)
+        return pick_root_zone_soil_moisture(rows) if kw.get("root_zone") else None
+
+    async def _forecast(_lat, _lon, days=3):
+        return {"days": [{"et0_mm": 6.0, "precipitation_mm": 0.0}] * 3}
+
+    monkeypatch.setattr(wmod, "tenant_connection", _tc)
+    monkeypatch.setattr(wmod, "_field_weather_context", _ctx)
+    monkeypatch.setattr(wmod, "_latest_soil_moisture", _soil)
+    monkeypatch.setattr(wmod, "get_weather_forecast", _forecast)
+    out = await wmod.field_irrigation_advice_facade("fld_1", user=object())
+    assert asked.get("root_zone") is True
+    assert out["soil_moisture_pct"] == 22.0
+    assert out["urgency"] == "high"  # the dry layer is below the critical threshold
