@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import { kongApi } from '../services/api';
@@ -6,8 +6,9 @@ import { useAuthStore } from '../hooks/useAuth';
 import { InspectionHandoff } from './InspectionHandoff';
 
 afterEach(() => {
+  cleanup();
   vi.restoreAllMocks();
-  useAuthStore.setState({ token:null, tenantId:null, user:null, isAuthenticated:false, isDemoMode:false });
+  act(() => useAuthStore.setState({ token:null, tenantId:null, user:null, isAuthenticated:false, isDemoMode:false }));
 });
 const original = {
   revision: 0, accepted: false, assigned_to: '1', assigned_by: '6', initial_assignee: '1',
@@ -111,8 +112,8 @@ const approvedState = {...original, revision:3, accepted:true, review_state:'app
   approved_evidence:approvedAsset, current_evidence:approvedAsset,
   evidence:[approvedAsset], evidence_approved:true};
 function authenticatedOwner() {
-  useAuthStore.setState({token:'fixture-token', tenantId:'tenant', isAuthenticated:true, isDemoMode:false,
-    user:{id:6, email:'fixture@example.invalid', role:'owner', tenant_id:'tenant'}});
+  act(() => useAuthStore.setState({token:'fixture-token', tenantId:'tenant', isAuthenticated:true, isDemoMode:false,
+    user:{id:6, email:'fixture@example.invalid', role:'owner', tenant_id:'tenant'}}));
 }
 function openApprovedEquipment(state = approvedState, assets: unknown = [{equipment_id:'eqp_pump_a',name:'مضخة الحقل'}]) {
   authenticatedOwner();
