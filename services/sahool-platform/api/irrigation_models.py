@@ -19,6 +19,7 @@ from api.irrigation_engineering_workspace import ManualIrrigationIntent
 from api.irrigation_logic import (  # noqa: F401  (re-export)
     plan_run_ledger_action,
     schedules_overlap,
+    valve_close_volume_conflict,
 )
 from api.irrigation_recommendation_policy import validate_irrigation_efficiency
 from shared.weather_input_contract import Et0WeatherInput

@@ -27,6 +27,7 @@ from api.irrigation_models import (
     _parse_time,
     plan_run_ledger_action,
     schedules_overlap,
+    valve_close_volume_conflict,
 )
 from api.main import (
     CommandStore,
@@ -57,14 +58,18 @@ async def _record_run_ledger(conn, user, valve_id: str, field_id, req: ValveStat
     """أثر جانبيّ best-effort (v29.5-op-2): يُدوّن حدث تشغيل الريّ في ``irrigation_runs``.
 
     فتح ⇒ صفّ تشغيل جديد ('running'). إغلاق ⇒ إغلاق أحدث تشغيل جارٍ للصمّام (stopped_at
-    + status='completed' + الحجم إن حملته الحمولة). داخل savepoint (``conn.transaction()``)
+    + status='completed'). داخل savepoint (``conn.transaction()``)
     كي لا يكسر فشل الدفتر عمليّة الصمّام نفسها (fail-safe) مع البقاء ضمن معاملة الطلب.
+
+    The close never writes the client's ``volume_l``/``volume_mm``: this route records an
+    intent, and the daily water-balance worker books every completed run's ``volume_mm`` as
+    recorded applied water. A completed run without a volume is booked honestly as
+    ``volume_untracked`` (irrigation happened, amount unknown). Measured water reaches the
+    ledger through the as-applied verifier or a human irrigation report, not through here.
     """
     action = plan_run_ledger_action(req.status)
     if action is None:
         return
-    volume_l = getattr(req, "volume_l", None)
-    volume_mm = getattr(req, "volume_mm", None)
     try:
         async with conn.transaction():  # savepoint: يرتدّ وحده دون كسر عمليّة الصمّام
             if action == "open_run":
@@ -80,9 +85,7 @@ async def _record_run_ledger(conn, user, valve_id: str, field_id, req: ValveStat
                 await conn.execute(
                     """UPDATE irrigation_runs
                           SET stopped_at = NOW(),
-                              status     = 'completed',
-                              volume_l   = COALESCE($2, volume_l),
-                              volume_mm  = COALESCE($3, volume_mm)
+                              status     = 'completed'
                         WHERE id = (
                             SELECT id FROM irrigation_runs
                              WHERE valve_id = $1 AND status = 'running'
@@ -90,8 +93,6 @@ async def _record_run_ledger(conn, user, valve_id: str, field_id, req: ValveStat
                              LIMIT 1
                         )""",
                     valve_id,
-                    volume_l,
-                    volume_mm,
                 )
     except Exception:  # noqa: BLE001 — best-effort: فشل الدفتر لا يكسر عمليّة الصمّام
         _log.warning("irrigation_runs ledger write failed (valve=%s, action=%s)", valve_id, action)
@@ -213,10 +214,26 @@ async def set_valve_state(
                 {"status": req.status, "changed_at": str(updated.get("last_changed_at"))},
                 critical=True,  # تحوّل حالة actuator فيزيائيّ — fail-closed
             )
+            # Two reported volumes that contradict the field area are refused (422, rolled
+            # back with the valve update); consistent ones are still not booked as applied.
+            if req.volume_l is not None and req.volume_mm is not None and updated["field_id"]:
+                area = await conn.fetchval(
+                    "SELECT area_ha FROM fields WHERE field_id = $1", updated["field_id"]
+                )
+                conflict = valve_close_volume_conflict(req.volume_l, req.volume_mm, area)
+                if conflict:
+                    raise HTTPException(status_code=422, detail=conflict)
             # دفتر التشغيل الفيزيائيّ (v29.5-op-2): فتح ⇒ صفّ تشغيل جديد، إغلاق ⇒ إغلاق
             # أحدث تشغيل جارٍ. best-effort داخل savepoint — لا يكسر عمليّة الصمّام.
             await _record_run_ledger(conn, user, valve_id, updated["field_id"], req)
-            return {"valve_id": valve_id, "status": req.status, "message_ar": "سُجّلت حالة الصمّام"}
+            out = {"valve_id": valve_id, "status": req.status, "message_ar": "سُجّلت حالة الصمّام"}
+            if req.volume_l is not None or req.volume_mm is not None:
+                out["reported_volume_booked"] = False
+                out["reported_volume_note"] = (
+                    "valve state is an intent record; reported volumes are not booked as "
+                    "applied water (use the as-applied verifier or an irrigation report)"
+                )
+            return out
 
         # idempotent عند توفّر مفتاح (إعادة الموبايل لا تُكرّر)؛ وإلّا تنفيذ عاديّ.
         if idem:
