@@ -903,6 +903,29 @@ async def _push_vegetation_evidence(snapshot: dict, tenant_id: str) -> dict:
         return {"pushed": False, "reason": f"unreachable:{type(exc).__name__}"}
 
 
+def _effective_resolution_m(sampling: dict | None) -> float | None:
+    """Coarser of the output grid and the native bands; None when the grid is unknown."""
+    if not isinstance(sampling, dict):
+        return None
+    output = sampling.get("output_pixel_size_m") or []
+    native = (sampling.get("native_band_resolution_m") or {}).values()
+    try:
+        sizes = [float(v) for v in output] + [float(v) for v in native if v is not None]
+    except (TypeError, ValueError):
+        return None
+    if not output or not sizes or not all(math.isfinite(v) and v > 0 for v in sizes):
+        return None
+    return max(sizes)
+
+
+def _response_resolution_m(index_quality: dict, observed: list[str]) -> float | None:
+    """One response-level resolution only when every observed index reported one."""
+    sizes = [_effective_resolution_m(index_quality[k].get("spatial_sampling")) for k in observed]
+    if not sizes or any(v is None for v in sizes):
+        return None
+    return max(sizes)
+
+
 async def run_analysis(
     field_id: str, tenant_id: str, date_from: str, date_to: str, season_id: str | None = None
 ) -> dict:
@@ -968,15 +991,20 @@ async def run_analysis(
             )
             valid = product.get("valid_pixel_ratio")
             provenance = product.get("provenance") or {}
+            # Per-index sampling from the pixel owner (raster bundle carries it beside the
+            # stats); None = not reported (the canonical contract has no such field).
+            sampling = raw.get("spatial_sampling") or product.get("spatial_sampling")
             index_quality[public_name] = {
                 "quality_score": product.get("quality_score"),
                 "valid_pixel_ratio": valid,
                 "valid_pixel_pct": round(float(valid) * 100.0, 3) if valid is not None else None,
                 "provenance": provenance,
                 "data_available_at": product.get("data_available_at") or product.get("created_at"),
+                "spatial_sampling": sampling if isinstance(sampling, dict) else None,
             }
         if "ndvi" not in indices:
             raise HTTPException(424, "validated real NDVI is required from raster-service")
+        observed_indices = list(indices)
         acq_date = max(acquisition_dates) if acquisition_dates else date_to
         lai = derive_lai_from_ndvi(indices["ndvi"])
         indices["lai"] = lai["value"]
@@ -1022,6 +1050,11 @@ async def run_analysis(
                     **(
                         {"uncertainty": index_quality[k].get("uncertainty")}
                         if index_quality[k].get("uncertainty") is not None
+                        else {}
+                    ),
+                    **(
+                        {"spatial_sampling": index_quality[k]["spatial_sampling"]}
+                        if "spatial_sampling" in index_quality[k]
                         else {}
                     ),
                 }
@@ -1117,7 +1150,10 @@ async def run_analysis(
         ),
         "analyzed_at": datetime.now(UTC).isoformat(),
         "satellite": "Sentinel-2 L2A",
-        "resolution_m": 10,
+        # Coarsest effective resolution of the observed indices — null when any of them
+        # did not report its sampling (a fixed 10 m mislabelled 20 m NDMI/MSI products).
+        "resolution_m": _response_resolution_m(index_quality, observed_indices),
+        "resolution_basis": "coarsest_effective_index_resolution",
     }
 
 
