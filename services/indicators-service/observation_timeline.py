@@ -101,6 +101,33 @@ def _ratio01(value: Any) -> Decimal | None:
     return d if d is not None and Decimal(0) <= d <= Decimal(1) else None
 
 
+#: Generic prefix kept for readers of the former constant ``algorithm_ref``.
+TIMELINE_ALGORITHM_PREFIX = "raster-timeseries-real-only"
+_PROCESSING_IDENTITY_FIELDS = ("algorithm_version", "qa_mask_version", "geometry_revision")
+
+
+def processing_identity(point: dict[str, Any]) -> str:
+    """The point's product revision as ``algorithm_ref`` (RS-F05).
+
+    The generic constant made a band-math v1 / QA v1 point and a v2 / QA v2 point look
+    like one series to the baseline engine, so a processing change read as a crop
+    decline. The algorithm and QA-mask versions (the mask names the sensor family, e.g.
+    ``sentinel2_scl``) and the field geometry revision (spatial support) are the
+    comparability key; unknown parts stay explicit (empty), never guessed. A point that
+    reports none of them keeps the former generic label (same wire as before).
+    """
+    parts = {k: point.get(k) for k in _PROCESSING_IDENTITY_FIELDS}
+    if all(v is None for v in parts.values()):
+        return TIMELINE_ALGORITHM_PREFIX
+    readable = ";".join(
+        [TIMELINE_ALGORITHM_PREFIX] + [f"{k}={'' if v is None else v}" for k, v in parts.items()]
+    )
+    if len(readable) <= 256:
+        return readable
+    digest = hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()
+    return f"{TIMELINE_ALGORITHM_PREFIX};sha256={digest}"
+
+
 def canonicalize_timeseries(
     *,
     field_id: str,
@@ -198,7 +225,7 @@ def canonicalize_timeseries(
                     semantic_version="1.0.0",
                     value_type=ValueType.CONTINUOUS,
                     unit=observation_unit(indicator_code, point.get("algorithm_version")),
-                    algorithm_ref="raster-timeseries-real-only",
+                    algorithm_ref=processing_identity(point),
                 ),
                 acquired_at=acquired,
                 observed_at=now,
