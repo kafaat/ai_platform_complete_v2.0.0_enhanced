@@ -499,7 +499,9 @@ def test_the_fetch_step_keeps_a_review_page_above_the_argument_limit(tmp_path: P
     steps = {s.get("name", ""): s for s in workflow["jobs"]["capability-registry"]["steps"]}
     script = steps["Fetch the PR's review comments and review bodies"]["run"]
     page = tmp_path / "page.json"
-    page.write_text(json.dumps([{"id": i, "body": "x" * 3000} for i in range(60)]))
+    page.write_text(
+        json.dumps([{"id": i, "body": "x" * 3000} for i in range(60)]), encoding="utf-8"
+    )
     assert page.stat().st_size > 128 * 1024
     fake = tmp_path / "bin"
     fake.mkdir()
@@ -507,7 +509,8 @@ def test_the_fetch_step_keeps_a_review_page_above_the_argument_limit(tmp_path: P
     curl.write_text(
         '#!/bin/sh\nout=""\nwhile [ $# -gt 0 ]; do\n'
         '  if [ "$1" = "-o" ]; then out="$2"; shift; fi\n  shift\ndone\n'
-        f'cp "{page}" "$out"\nprintf 200\n'
+        f'cp "{page}" "$out"\nprintf 200\n',
+        encoding="utf-8",
     )
     curl.chmod(0o755)
     env = {
@@ -522,7 +525,7 @@ def test_the_fetch_step_keeps_a_review_page_above_the_argument_limit(tmp_path: P
     done = subprocess.run(
         ["bash", "-c", script.replace("/tmp/", f"{tmp_path}/")],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         env=env,
         timeout=120,
     )
