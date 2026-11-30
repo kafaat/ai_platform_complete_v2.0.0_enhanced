@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, date, datetime
 
 from shared.contracts.soil.moisture_policy import WATER_LEDGER_MAX_AGE_HOURS
@@ -209,3 +210,36 @@ def ledger_trigger_basis(ledger_row, client_root_depth_m=None) -> dict | None:
         "root_zone_texture_fallback": fallback,
         "limitations": limitations,
     }
+
+
+def apply_ledger_trigger_basis(basis: dict, sw: dict, soil_prov: dict):
+    """(taw_mm, taw_source, sw, soil_prov) with the ledger's own TAW/RAW as the trigger basis."""
+    taw_source = basis["taw_source"]
+    sw = {**sw, "raw_fraction": basis["raw_fraction"]}
+    soil_prov = {
+        **soil_prov,
+        "taw": {"source": taw_source},
+        "limitations": [*soil_prov["limitations"], *basis["limitations"]],
+        **({} if basis["root_zone_texture_fallback"] else {"confidence_penalty": 0.0}),
+    }
+    return basis["taw_mm"], taw_source, sw, soil_prov
+
+
+# Moved from routers/irrigation_recommendation.py (router size ceiling); the router re-exports it.
+async def persist_manual_specification(conn, source: dict, user_id: str) -> None:
+    """Append-only v185 storage; deterministic identity makes retries harmless."""
+    spec = source["specification"]
+    await conn.execute(
+        """INSERT INTO irrigation_system_specifications
+           (specification_id,tenant_id,field_id,season_id,system_id,specification,content_digest,created_by)
+           VALUES ($1,$2::uuid,$3,$4,$5,$6::jsonb,$7,$8::uuid)
+           ON CONFLICT (tenant_id,system_id,content_digest) DO NOTHING""",
+        "manual_spec_" + source["specification_digest"],
+        spec["tenant_id"],
+        source["field_id"],
+        source["season_id"],
+        source["system_id"],
+        json.dumps(spec),
+        source["specification_digest"],
+        user_id,
+    )

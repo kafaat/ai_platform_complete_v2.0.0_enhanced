@@ -54,7 +54,12 @@ from api.irrigation_recommendation_policy import (
     irrigation_decision_provenance,
     recommend_irrigation,
 )
-from api.irrigation_state_guard import assess_irrigation_state, ledger_trigger_basis
+from api.irrigation_state_guard import (
+    apply_ledger_trigger_basis,
+    assess_irrigation_state,
+    ledger_trigger_basis,
+    persist_manual_specification,
+)
 from api.main import (
     Permission,
     UserSchema,
@@ -81,25 +86,6 @@ from api.weather_service_client import (
 )
 
 router = APIRouter()
-
-
-async def persist_manual_specification(conn, source: dict, user_id: str) -> None:
-    """Append-only v185 storage; deterministic identity makes retries harmless."""
-    spec = source["specification"]
-    await conn.execute(
-        """INSERT INTO irrigation_system_specifications
-           (specification_id,tenant_id,field_id,season_id,system_id,specification,content_digest,created_by)
-           VALUES ($1,$2::uuid,$3,$4,$5,$6::jsonb,$7,$8::uuid)
-           ON CONFLICT (tenant_id,system_id,content_digest) DO NOTHING""",
-        "manual_spec_" + source["specification_digest"],
-        spec["tenant_id"],
-        source["field_id"],
-        source["season_id"],
-        source["system_id"],
-        json.dumps(spec),
-        source["specification_digest"],
-        user_id,
-    )
 
 
 _LOG = logging.getLogger("sahool.irrigation.et0")
@@ -321,16 +307,8 @@ async def field_irrigation_recommendation(
     )
     taw_source = soil_prov["taw"]["source"]
     basis = ledger_trigger_basis(dict(lrow) if lrow else None, req.root_depth_m)
-    if canonical is None and basis is not None:
-        # The trigger uses the TAW/RAW the ledger computed Dr on, not a texture recompute.
-        taw_mm, taw_source = basis["taw_mm"], basis["taw_source"]
-        sw = {**sw, "raw_fraction": basis["raw_fraction"]}
-        soil_prov = {
-            **soil_prov,
-            "taw": {"source": taw_source},
-            "limitations": [*soil_prov["limitations"], *basis["limitations"]],
-            **({} if basis["root_zone_texture_fallback"] else {"confidence_penalty": 0.0}),
-        }
+    if canonical is None and basis is not None:  # trigger on the ledger's own TAW/RAW
+        taw_mm, taw_source, sw, soil_prov = apply_ledger_trigger_basis(basis, sw, soil_prov)
     if canonical is not None:
         # The manual target uses one server-owned root-zone/water state, not a client fallback.
         if (
@@ -380,8 +358,7 @@ async def field_irrigation_recommendation(
             taw_source=taw_source,
         )
         if forecast_rain is not None and state["available"]:
-            # Unconfirmed forecast rain in the chain: depletion is a lower bound. Named, and
-            # counted as a limitation, so the candidate's confidence is lowered with a reason.
+            # Unconfirmed forecast rain in the chain: depletion is a lower bound (named limitation).
             state = {**state, "limitations": [*state["limitations"], FORECAST_RAIN_LIMITATION]}
     if stage is None:
         state = {
