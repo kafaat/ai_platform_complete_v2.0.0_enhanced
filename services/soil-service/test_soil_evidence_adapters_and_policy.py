@@ -108,7 +108,7 @@ def test_lab_ece_keeps_the_ec_slot():
     assert _lab_ec({"ec": 3.0}, {"ec": "soil_water_1_5"}).property == "ec_1_5"
 
 
-def test_sensor_ec_posted_as_evidence_is_bulk_ec():
+def test_sensor_ec_posted_as_evidence_is_never_lab_ece_in_the_profile():
     obs = observations_from_properties(
         tenant_id=TENANT,
         field_id="f1",
@@ -116,8 +116,11 @@ def test_sensor_ec_posted_as_evidence_is_bulk_ec():
         source_id="probe-1",
         properties={"ec": 9.0},
         observed_at=NOW,
-    )[0]
-    assert obs.property == "bulk_ec" and obs.unit == "dS/m"
+    )
+    props = compose_snapshot(tenant_id=TENANT, field_id="f1", observations=_rows(obs)).model_dump(
+        mode="json"
+    )["layers"][0]["properties"]
+    assert "ec" not in props and props["bulk_ec"]["value"] == 9.0
 
 
 def _sensor_ec_row(prop):

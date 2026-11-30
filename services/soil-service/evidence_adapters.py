@@ -12,12 +12,11 @@ from shared.contracts.soil import (
     SoilObservationSource,
     require_soil_moisture_measurement,
 )
-from shared.contracts.soil.observation import SENSOR_EC_PROPERTY, lab_ec_property
+from shared.contracts.soil.observation import lab_ec_property
 
 UNITS = {
     "ph": "pH",
     "ec": "dS/m",
-    SENSOR_EC_PROPERTY: "dS/m",
     # Lab EC by extraction method (shared.contracts.soil.observation.LAB_EC_PROPERTIES_BY_METHOD).
     "ec_1_1": "dS/m",
     "ec_1_2_5": "dS/m",
@@ -53,15 +52,16 @@ _require_soil_moisture_measurement = require_soil_moisture_measurement
 def _ec_property(
     prop: str, source_type: SoilObservationSource, method_by_property: dict[str, str]
 ) -> str:
-    """The profile property an EC value belongs in; ``ec`` is reserved for ECe.
+    """The property an EC value is stored under; for laboratory evidence ``ec`` is ECe.
 
-    - a sensor's EC is bulk EC (``SENSOR_EC_PROPERTY``);
     - ``ec_dsm`` is routed by its declared extraction method, and with no method it is
       ``ec_unspecified`` (as the platform's lab bridge does);
-    - ``ec`` keeps its ECe meaning unless a different extraction method is declared.
+    - ``ec`` keeps its ECe meaning unless a different extraction method is declared;
+    - a sensor's ``ec`` keeps its stored name, like ``/v1/soil/ingest`` (retry keys and
+      the compatibility readings view use it); the profile reads it as bulk EC.
     """
     if source_type == SoilObservationSource.SENSOR:
-        return SENSOR_EC_PROPERTY
+        return "ec"
     method = method_by_property.get("ec") or method_by_property.get(prop)
     if prop == "ec_dsm" or method is not None:
         return lab_ec_property(method)

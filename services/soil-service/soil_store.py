@@ -11,11 +11,7 @@ from typing import Any
 from jsonb_values import decode_observation_row
 
 from shared.contracts.soil import SoilObservation, SoilProfileSnapshot
-from shared.contracts.soil.observation import (
-    LAB_EC_PROPERTIES_BY_METHOD,
-    PLATFORM_LAB_PROCEDURE,
-    SENSOR_EC_PROPERTY,
-)
+from shared.contracts.soil.observation import LAB_EC_PROPERTIES_BY_METHOD, PLATFORM_LAB_PROCEDURE
 
 
 class SoilIngestConflict(ValueError):
@@ -30,9 +26,6 @@ async def ingest_retry_ids(
         "soil_temperature",
         "soil_moisture",
         "ph",
-        SENSOR_EC_PROPERTY,
-        # Readings ingested before sensor EC left the ECe slot carry ``<key>:ec``; keeping
-        # the old key in the set turns such a retry into a conflict, never a duplicate.
         "ec",
         "nitrogen",
         "phosphorus",
@@ -511,7 +504,6 @@ async def canonical_sensor_readings(
         "soil_temperature": "temperature",
         "soil_moisture": "moisture_pct",
         "ph": "ph_level",
-        SENSOR_EC_PROPERTY: "ec_level",
         "ec": "ec_level",
         "electrical_conductivity": "ec_level",
         "nitrogen": "n_ppm",

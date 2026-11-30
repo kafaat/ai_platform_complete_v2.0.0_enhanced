@@ -21,8 +21,9 @@ LAB_EC_PROPERTIES_BY_METHOD = {
     "unspecified": "ec_unspecified",
 }
 #: An in-situ sensor's conductivity is bulk (apparent) soil EC: it moves with water
-#: content and temperature and is not a saturated-paste ECe, whatever its unit. It is
-#: kept out of the ``ec`` (ECe) property so no ECe threshold is ever applied to it.
+#: content and temperature and is not a saturated-paste ECe, whatever its unit. A
+#: soil profile reads it into this property, never into ``ec`` (ECe), so no ECe
+#: threshold is applied to it. (Raw sensor rows keep their stored name ``ec``.)
 SENSOR_EC_PROPERTY = "bulk_ec"
 
 

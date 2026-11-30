@@ -72,7 +72,7 @@ async def ingest_reading(reading: main.SoilReading, x_agent_token: str = Header(
         "soil_temperature": (reading.temperature, "degC"),
         "soil_moisture": (reading.moisture_pct, "%"),
         "ph": (reading.ph_level, "pH"),
-        soil_store.SENSOR_EC_PROPERTY: (reading.ec_level, "dS/m"),
+        "ec": (reading.ec_level, "dS/m"),
         "nitrogen": (reading.n_ppm, "mg/kg"),
         "phosphorus": (reading.p_ppm, "mg/kg"),
         "potassium": (reading.k_ppm, "mg/kg"),
