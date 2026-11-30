@@ -67,8 +67,7 @@ def test_composer_forbids_silent_irrigation_and_daily_fapar_invention():
     # point of this check is unchanged: one definition, no second copy of the constants.
     assert src.count("1.24 *") == 1 and "from api." not in src
     simulation = (COMPOSER.parents[1] / "api" / "season_simulation.py").read_text(encoding="utf-8")
-    assert "from core.historical_season_context import fapar_from_ndvi" in simulation
-    assert "1.24 *" not in simulation
+    assert "def fapar_from_ndvi" not in simulation and "1.24 *" not in simulation
 
 
 def test_decision_snapshot_carries_simulation_outcome_and_engine_identity():

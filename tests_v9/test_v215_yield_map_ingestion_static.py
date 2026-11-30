@@ -49,7 +49,9 @@ def test_pa003_boundary_contains_full_required_chain():
     assert "ST_Covers" in router
     assert "idempotency_key" in router
     assert "YIELD_MAP_INGESTED" in router
-    main = (ROOT / "services" / "sahool-platform" / "api" / "platform_runtime.py").read_text(encoding="utf-8")
+    main = (ROOT / "services" / "sahool-platform" / "api" / "platform_runtime.py").read_text(
+        encoding="utf-8"
+    )
     assert (
         '"YIELD_MAP_INGESTED"'
         in main[main.index("CRITICAL_EVENT_TYPES") : main.index("async def _emit_domain_event")]

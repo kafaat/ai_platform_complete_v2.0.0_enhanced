@@ -78365,7 +78365,7 @@
         {
           "source": "services/ai_agronomist/main.py",
           "kind": "source_read",
-          "line": 161
+          "line": 163
         },
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
@@ -78375,7 +78375,7 @@
         {
           "source": "services/sahool-platform/core/authorization.py",
           "kind": "source_read",
-          "line": 78
+          "line": 80
         }
       ],
       "unresolved": []
@@ -89502,7 +89502,7 @@
         {
           "source": "services/sahool-platform/api/season_models.py",
           "kind": "source_read",
-          "line": 92
+          "line": 91
         },
         {
           "source": "services/sahool-platform/core/historical_season_context.py",
@@ -90960,22 +90960,22 @@
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
           "kind": "source_read",
-          "line": 54
+          "line": 55
         },
         {
           "source": "services/supervisor-agent/main.py",
           "kind": "source_read",
-          "line": 67
+          "line": 69
         },
         {
           "source": "shared/security/access_tokens.py",
           "kind": "import",
-          "line": 65
+          "line": 67
         },
         {
           "source": "shared/security/access_tokens.py",
           "kind": "source_read",
-          "line": 69
+          "line": 71
         }
       ],
       "unresolved": []

@@ -29,8 +29,9 @@ def test_jaeger_selects_persistent_badger_inside_the_mounted_volume():
     assert env["SPAN_STORAGE_TYPE"] == "badger"
     assert str(env["BADGER_EPHEMERAL"]).lower() == "false"
     mounts = [str(v).split(":")[1] for v in JAEGER["volumes"]]
-    for key in ("BADGER_DIRECTORY_VALUE", "BADGER_DIRECTORY_KEY"):
-        assert any(env[key].startswith(mount + "/") for mount in mounts), key
+    flags = dict(arg.lstrip("-").split("=", 1) for arg in JAEGER["command"])
+    for flag in ("badger.directory-value", "badger.directory-key"):
+        assert any(flags[flag].startswith(mount + "/") for mount in mounts), flag
     assert "JAEGER_TRACE_RETENTION" in env["BADGER_SPAN_STORE_TTL"]
 
 

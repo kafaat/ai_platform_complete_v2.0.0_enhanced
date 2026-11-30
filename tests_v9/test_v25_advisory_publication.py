@@ -131,7 +131,9 @@ async def test_owner_rejects_cross_tenant_field_before_validation_or_event(monke
 
     monkeypatch.setattr(module.platform_runtime, "tenant_connection", connection)
     monkeypatch.setattr(
-        module.platform_runtime, "_assert_field_in_tenant", AsyncMock(side_effect=HTTPException(404))
+        module.platform_runtime,
+        "_assert_field_in_tenant",
+        AsyncMock(side_effect=HTTPException(404)),
     )
     preview = AsyncMock()
     emit = AsyncMock()

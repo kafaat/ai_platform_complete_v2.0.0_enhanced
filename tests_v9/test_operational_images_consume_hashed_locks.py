@@ -42,7 +42,10 @@ def _locked(lock: Path) -> dict[str, tuple[str, int]]:
 
 
 def _direct(requirements: Path) -> list[Requirement]:
-    lines = (line.split("#", 1)[0].strip() for line in requirements.read_text().splitlines())
+    lines = (
+        line.split("#", 1)[0].strip()
+        for line in requirements.read_text(encoding="utf-8").splitlines()
+    )
     return [Requirement(line) for line in lines if line and not line.startswith("-")]
 
 

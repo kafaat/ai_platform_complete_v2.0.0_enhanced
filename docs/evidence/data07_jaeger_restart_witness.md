@@ -13,7 +13,7 @@ production measurement, and traces are telemetry, not a business or legal record
 | `GET /api/traces/<id>` | **1 trace** | **0, `trace not found`** |
 
 Settings under test: `SPAN_STORAGE_TYPE=badger`, `BADGER_EPHEMERAL=false`,
-`BADGER_DIRECTORY_VALUE=/badger/data`, `BADGER_DIRECTORY_KEY=/badger/key`,
+`--badger.directory-value=/badger/data`, `--badger.directory-key=/badger/key`,
 `BADGER_SPAN_STORE_TTL=168h`.
 
 Not tested: retention expiry after the TTL, behaviour under production span volume, disk

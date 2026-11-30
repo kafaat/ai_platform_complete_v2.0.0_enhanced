@@ -72,6 +72,11 @@ def test_the_moved_calculations_import_without_the_api_or_io_libraries(module):
         "print(bad); sys.exit(1 if bad else 0)"
     )
     result = subprocess.run(
-        [sys.executable, "-c", probe], cwd=PLATFORM, capture_output=True, text=True, timeout=120
+        [sys.executable, "-c", probe],
+        cwd=PLATFORM,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
     )
     assert result.returncode == 0, result.stdout + result.stderr[-600:]

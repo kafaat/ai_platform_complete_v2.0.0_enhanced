@@ -2856,6 +2856,11 @@ services:
     - no-new-privileges:true
     restart: unless-stopped
     logging: *id001
+    # The two Badger directories are flags, not BADGER_DIRECTORY_* variables: the second
+    # one's name ends in _KEY and reads as a secret although it is a path.
+    command:
+    - --badger.directory-value=/badger/data
+    - --badger.directory-key=/badger/key
     ports:
     - "127.0.0.1:${JAEGER_UI_HOST_PORT:-16686}:16686"
     environment:
@@ -2864,8 +2869,6 @@ services:
       # defaults to ephemeral; the mounted volume alone stored nothing.
       SPAN_STORAGE_TYPE: badger
       BADGER_EPHEMERAL: 'false'
-      BADGER_DIRECTORY_VALUE: /badger/data
-      BADGER_DIRECTORY_KEY: /badger/key
       BADGER_SPAN_STORE_TTL: ${JAEGER_TRACE_RETENTION:-168h}
     volumes:
     - jaeger-data:/badger
