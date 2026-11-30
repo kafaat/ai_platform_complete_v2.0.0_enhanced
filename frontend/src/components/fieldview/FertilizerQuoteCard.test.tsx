@@ -1,11 +1,14 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import FertilizerQuoteCard from './FertilizerQuoteCard';
+import FertilizerScenarioCard from './FertilizerScenarioCard';
 
-const mocks = vi.hoisted(() => ({ post: vi.fn(), scope: vi.fn(), capabilities: vi.fn() }));
+const mocks = vi.hoisted(() => ({ post: vi.fn(), scope: vi.fn(), capabilities: vi.fn(), identity: vi.fn(), nutrient: vi.fn() }));
 vi.mock('../../services/api/client', () => ({ kongApi: { post: mocks.post } }));
 vi.mock('../../lib/authStorage', () => ({ getAuthScope: mocks.scope }));
 vi.mock('../../hooks/useManagerConsole', () => ({ useCostCategories: mocks.capabilities }));
+vi.mock('../../hooks/useAuth', () => ({ useAuthQueryIdentity: mocks.identity }));
+vi.mock('../../hooks/useWaterFieldOps', () => ({ useNutrient4rPlan: mocks.nutrient }));
 
 const planning = {
   input_basis: 'synthetic' as const, nutrient_basis: 'N' as const,
@@ -94,5 +97,61 @@ describe('server fertilizer procurement quote', () => {
     else mocks.scope.mockReturnValue('tenant-b:user-b');
     await act(async () => { resolve(response); });
     expect(display()).toBeNull();
+  });
+});
+
+// Render the real parent workspace, not just the isolated quote child. Only
+// the auth and HTTP boundaries are substituted; this is not a live API proof.
+describe('parent 4R workspace to procurement consumer', () => {
+  beforeEach(() => {
+    mocks.post.mockReset().mockResolvedValue(response);
+    mocks.scope.mockReset().mockReturnValue(scope);
+    mocks.identity.mockReset().mockReturnValue(['tenant-a', 'user-a', 'owner']);
+    mocks.capabilities.mockReset().mockReturnValue({ data: { supports_fertilizer_cost_scenario: true } });
+    mocks.nutrient.mockReset().mockImplementation((req) => ({
+      data: req ? { fertilizer_scenario: { ...quote, inputs: req.fertilizer_scenario } } : undefined,
+    }));
+  });
+  function estimate() {
+    for (const [label, value] of [
+      ['مرجع الافتراضات', planning.source_ref],
+      ['الغلة المستهدفة (طن/هكتار)', '6'],
+      ['امتصاص المغذي (كغ/طن)', '25'],
+      ['إمداد التربة (كغ/هكتار)', '30'],
+      ['تركيز المغذي في المنتج (%)', '46'],
+      ['كفاءة الاستخدام (0.1–1)', '0.75'],
+    ]) fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: 'احسب التقدير على الخادم' }));
+  }
+  it.each([
+    ['tenant', ['tenant-b', 'user-a', 'owner'], 'tenant-b:user-a'],
+    ['account', ['tenant-a', 'user-b', 'owner'], 'tenant-a:user-b'],
+    ['role', ['tenant-a', 'user-a', 'viewer'], scope],
+  ] as const)('clears assumptions and the displayed quote on %s change', async (_kind, identity, nextScope) => {
+    const { rerender } = render(<FertilizerScenarioCard />);
+    expect(screen.queryByRole('button', { name: 'احسب تكلفة السماد على الخادم' })).toBeNull();
+    estimate();
+    expect(mocks.nutrient).toHaveBeenLastCalledWith({ fertilizer_scenario: planning }, null);
+    fill();
+    fireEvent.click(button());
+    await waitFor(() => expect(display()).not.toBeNull());
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+    mocks.identity.mockReturnValue(identity);
+    mocks.scope.mockReturnValue(nextScope);
+    rerender(<FertilizerScenarioCard />);
+    expect(display()).toBeNull();
+    expect(screen.queryByRole('button', { name: 'احسب تكلفة السماد على الخادم' })).toBeNull();
+    expect(screen.getByLabelText('مرجع الافتراضات')).toHaveValue('');
+  });
+  it('removes the quote when a soil assumption changes', async () => {
+    render(<FertilizerScenarioCard />);
+    estimate();
+    fill();
+    fireEvent.click(button());
+    await waitFor(() => expect(display()).not.toBeNull());
+    fireEvent.change(screen.getByLabelText('إمداد التربة (كغ/هكتار)'), { target: { value: '50' } });
+    expect(display()).toBeNull();
+    expect(screen.queryByRole('button', { name: 'احسب تكلفة السماد على الخادم' })).toBeNull();
+    expect(mocks.post).toHaveBeenCalledTimes(1);
   });
 });
