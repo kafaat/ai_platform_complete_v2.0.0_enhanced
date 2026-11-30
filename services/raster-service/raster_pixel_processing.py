@@ -237,6 +237,50 @@ def _admit_min_raw_quality(ctx, req, pixel_qa: dict) -> None:
         )
 
 
+def _clip_geometry_4326(geojson: dict) -> dict:
+    """Feature / FeatureCollection / Geometry -> one EPSG:4326 clip geometry.
+
+    A FeatureCollection is the union of **all** its features: only ``features[0]`` was
+    used, so the second part of a field sent as two features was silently dropped.
+    The geometry is validated with shapely (raises on a malformed one).
+    """
+    from shapely.geometry import mapping, shape
+    from shapely.ops import unary_union
+
+    kind = geojson.get("type")
+    if kind == "Feature":
+        geom = geojson["geometry"]
+    elif kind == "FeatureCollection":
+        geoms = [
+            f.get("geometry")
+            for f in geojson.get("features") or ()
+            if isinstance(f, dict) and f.get("geometry")
+        ]
+        if not geoms:
+            raise ValueError("clip_polygon_feature_collection_empty")
+        geom = geoms[0] if len(geoms) == 1 else mapping(unary_union([shape(g) for g in geoms]))
+    else:
+        geom = geojson
+    shape(geom)  # يتحقّق من البنية الهندسيّة (يرمي عند فسادها)
+    return geom
+
+
+def _clip_inside_mask(src, geojson: dict):
+    """Pixels whose centre lies inside the clip polygon (``rasterio.mask`` default rule)."""
+    from rasterio.features import geometry_mask
+    from rasterio.warp import transform_geom
+
+    target_crs = src.crs if src.crs is not None else "EPSG:4326"
+    geom_src = transform_geom("EPSG:4326", target_crs, _clip_geometry_4326(geojson))
+    return geometry_mask(
+        [geom_src],
+        out_shape=(src.height, src.width),
+        transform=src.transform,
+        invert=True,
+        all_touched=False,
+    )
+
+
 def process_precomputed_pixels(ctx, req, layer_id: str):
     """مسار CDSE: المؤشّر محسوب خادميّاً (evalscript) فالراستر نطاق-واحد جاهز.
 
@@ -258,6 +302,7 @@ def process_precomputed_pixels(ctx, req, layer_id: str):
     native = getattr(req, "_cdse_native_product", None)
     observed = None
     thermal = None
+    clip_inside = None
     if req.indicator.value == "lst":
         import landsat_st
 
@@ -292,6 +337,12 @@ def process_precomputed_pixels(ctx, req, layer_id: str):
                 req.capture_datetime = observed["acquisition_datetime"]
             else:
                 arr = src.read(1, masked=True).astype("float32").filled(np.nan)
+                if req.clip_polygon_geojson:
+                    # Same pixel-centre rule as the optical path: statistics cover the
+                    # field polygon, not its bounding box (1 inside / 100 outside gave
+                    # mean 86.7 over every pixel of the raster).
+                    clip_inside = _clip_inside_mask(src, req.clip_polygon_geojson)
+                    arr = np.where(clip_inside, arr, np.nan)
             if src.nodata is not None:
                 arr = np.where(arr == src.nodata, np.nan, arr)
             transform = src.transform
@@ -300,7 +351,12 @@ def process_precomputed_pixels(ctx, req, layer_id: str):
     vals = arr[valid]
     if not vals.size:
         raise ctx.HTTPException(422, {"code": "raw_raster_no_valid_pixels", "valid_pixels": 0})
-    total_px = thermal["field_pixels"] if thermal else int(valid.size)
+    if thermal:
+        total_px = thermal["field_pixels"]
+    elif clip_inside is not None:
+        total_px = int(clip_inside.sum())  # field pixels are the denominator, not the bbox
+    else:
+        total_px = int(valid.size)
     valid_ratio = (float(valid.sum()) / float(total_px)) if total_px else 0.0
     topographic_qa = _topographic_qa_for_indicator(
         ctx, req=req, raster_crs=src_crs, raster_transform=transform, raster_shape=arr.shape
@@ -609,12 +665,7 @@ def _process_pixels_truecolor(ctx, req, layer_id: str, *, shared_src=None, share
         if req.clip_polygon_geojson:
             from rasterio.warp import transform_geom
 
-            geojson = req.clip_polygon_geojson
-            geom_in = geojson
-            if geojson.get("type") == "Feature":
-                geom_in = geojson["geometry"]
-            elif geojson.get("type") == "FeatureCollection":
-                geom_in = geojson["features"][0]["geometry"]
+            geom_in = _clip_geometry_4326(req.clip_polygon_geojson)
             target_crs = src_crs if src_crs is not None else "EPSG:4326"
             clip_geom_src = transform_geom("EPSG:4326", target_crs, geom_in)
 
@@ -839,17 +890,8 @@ def process_pixels(ctx, req, layer_id: str, *, shared_src=None, shared_cache=Non
         if req.clip_polygon_geojson:
             from rasterio.warp import transform_geom
 
-            geojson = req.clip_polygon_geojson
-            # اقبل Feature / FeatureCollection / Geometry
-            geom_in = geojson
-            if geojson.get("type") == "Feature":
-                geom_in = geojson["geometry"]
-            elif geojson.get("type") == "FeatureCollection":
-                geom_in = geojson["features"][0]["geometry"]
-            # تحقّق من صلاحيّة المضلّع عبر shapely (يرمي عند فساده)
-            from shapely.geometry import shape as _shape
-
-            _ = _shape(geom_in)  # يتحقّق من البنية الهندسيّة
+            # اقبل Feature / FeatureCollection (اتّحاد كلّ العناصر) / Geometry، مع تحقّق shapely.
+            geom_in = _clip_geometry_4326(req.clip_polygon_geojson)
             target_crs = src_crs if src_crs is not None else "EPSG:4326"
             clip_geom_src = transform_geom("EPSG:4326", target_crs, geom_in)
 

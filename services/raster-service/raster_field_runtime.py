@@ -188,6 +188,25 @@ async def _clip_on_stored_field(field_id: str, req) -> tuple[dict | None, int | 
     return body_clip, revision
 
 
+async def bind_clip_to_stored_field(req):
+    """``/v1/process`` (+ batch) with ``field_id``: clip as the field routes do (T10).
+
+    A request naming a field but carrying no clip polygon processed the whole raster and
+    persisted it under that field id. With a database the stored field geometry (and its
+    revision) is the clip, and a body clip must lie inside it (400 otherwise), exactly as
+    in process-date/backfill/process-from-stac. Without a field id, or without a database
+    (intended in-memory mode), the request is returned unchanged.
+    """
+    import db_persist as _dbp
+
+    if not getattr(req, "field_id", None) or not _dbp.DATABASE_URL:
+        return req
+    clip, revision = await _clip_on_stored_field(req.field_id, req)
+    if clip is req.clip_polygon_geojson and revision == req.geometry_revision:
+        return req
+    return req.model_copy(update={"clip_polygon_geojson": clip, "geometry_revision": revision})
+
+
 def _clip_resolvable(req) -> bool:
     """هل سيُحلّ لهذا الطلب مضلّع قصّ؟ — لحارس process-from-stac الذي يسبق فحص المستأجر.
 
