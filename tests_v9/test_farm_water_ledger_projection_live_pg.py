@@ -973,8 +973,9 @@ async def test_a_past_day_the_worker_never_computed_is_counted_by_the_worker(mon
 async def test_a_row_rewritten_after_its_day_keeps_the_age_of_that_day(monkeypatch):
     """The advice route's newest-row query. Measured before: its age came from updated_at
     alone, so a past-day rebuild that rewrote a five-day-old newest row made it read ~0 h old
-    and pass the 72 h limit. The age now runs from the end of the row's ledger day at most."""
-    from api.irrigation_state_guard import DEFAULT_MAX_LEDGER_AGE_HOURS, LATEST_LEDGER_ROW_SQL
+    and pass the 72 h limit. The age now runs from the end of the row's ledger day at most, and
+    that day ends in the ledger's time zone, not UTC."""
+    from api.irrigation_state_guard import DEFAULT_MAX_LEDGER_AGE_HOURS, fetch_latest_ledger_row
 
     async with Live(monkeypatch) as live:
         await live.admin.execute(
@@ -982,13 +983,19 @@ async def test_a_row_rewritten_after_its_day_keeps_the_age_of_that_day(monkeypat
             live.field_id,
             _today() - _dt.timedelta(days=5),
         )
-        stale = await live.admin.fetchrow(LATEST_LEDGER_ROW_SQL, live.field_id)
+        stale = await fetch_latest_ledger_row(live.admin, live.field_id)
         assert stale["ledger_date"] == _today() - _dt.timedelta(days=5), dict(stale)
         assert float(stale["age_hours"]) > DEFAULT_MAX_LEDGER_AGE_HOURS, (
             f"a rewritten five-day-old row must still read stale: {dict(stale)}"
         )
+        # the day ends at the ledger's local midnight: an Aden (UTC+3) day ends 3 h before UTC's
+        monkeypatch.setenv("WATER_LEDGER_TIMEZONE", "UTC")
+        utc = await fetch_latest_ledger_row(live.admin, live.field_id)
+        monkeypatch.setenv("WATER_LEDGER_TIMEZONE", "Asia/Aden")
+        aden = await fetch_latest_ledger_row(live.admin, live.field_id)
+        assert float(aden["age_hours"]) - float(utc["age_hours"]) == pytest.approx(3.0, abs=0.01)
         # positive control: today's row, just written, is current
         await _computed_day(live, 0, depletion=20.0, decision="auto:daily_balance")
-        fresh = await live.admin.fetchrow(LATEST_LEDGER_ROW_SQL, live.field_id)
+        fresh = await fetch_latest_ledger_row(live.admin, live.field_id)
         assert fresh["ledger_date"] == _today(), dict(fresh)
         assert float(fresh["age_hours"]) < 1.0, dict(fresh)

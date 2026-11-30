@@ -27,15 +27,77 @@ from shared.contracts.soil.moisture_policy import WATER_LEDGER_MAX_AGE_HOURS
 DEFAULT_MAX_LEDGER_AGE_HOURS = WATER_LEDGER_MAX_AGE_HOURS
 
 # The newest ledger row and its age. The age runs from the EARLIER of the row's last write and
-# the end of its ledger day: a row rewritten after its day (a past-day rebuild, a forecast-rain
-# reconciliation) keeps the age of the day it represents. Measured before: age came from
-# updated_at alone, so rebuilding a four-day-old row made it pass the 72 h limit.
+# the end of its ledger day in the LEDGER's time zone ($2): a row rewritten after its day (a
+# past-day rebuild, a forecast-rain reconciliation) keeps the age of the day it represents.
+# Measured before: age came from updated_at alone, so rebuilding a four-day-old row made it pass
+# the 72 h limit; a UTC day end then read an Aden day as three hours younger than it is.
 LATEST_LEDGER_ROW_SQL = (
     "SELECT depletion_mm, confidence, soil_moisture_pct, ledger_date, decision, taw_mm, raw_mm,"
     " EXTRACT(EPOCH FROM (now() - LEAST(updated_at,"
-    " (ledger_date + 1)::timestamp AT TIME ZONE 'UTC'))) / 3600.0 AS age_hours"
+    " (ledger_date + 1)::timestamp AT TIME ZONE $2))) / 3600.0 AS age_hours"
     " FROM water_ledger WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT 1"
 )
+
+LIMIT_DEPLETION_UPPER_BOUND = "applied_water_unknown_depletion_is_upper_bound"
+LIMIT_DEPLETION_UNBOUNDED = "applied_water_unknown_and_forecast_rain_depletion_unbounded"
+LIMIT_NOT_DUE_UNPROVEN = "not_due_unproven_forecast_rain"
+
+
+async def fetch_latest_ledger_row(conn, field_id: str):
+    """The field's newest ledger row, aged against the ledger's own day boundary."""
+    from api.water_ledger_compute import ledger_timezone
+
+    return await conn.fetchrow(LATEST_LEDGER_ROW_SQL, field_id, ledger_timezone())
+
+
+def unknown_applied_water_state(
+    depletion_mm, forecast_rain, applied_limitations, taw_source
+) -> tuple[dict, float | None]:
+    """The no-advice state when the chain holds unknown irrigation, and its upper bound.
+
+    Unknown irrigation alone pushes the true depletion DOWN, so the computed value is an upper
+    bound. Unconfirmed forecast rain pushes it UP. With both, the value bounds nothing: no
+    upper bound is published and both causes are named.
+    """
+    from api.water_ledger_auto import FORECAST_RAIN_LIMITATION
+
+    if forecast_rain is not None:
+        limitations = [LIMIT_DEPLETION_UNBOUNDED, *applied_limitations, FORECAST_RAIN_LIMITATION]
+        upper = None
+    else:
+        limitations = [LIMIT_DEPLETION_UPPER_BOUND, *applied_limitations]
+        upper = round(float(depletion_mm), 2)
+    state = {
+        "status": "insufficient_data",
+        "available": False,
+        "limitations": limitations,
+        "depletion_fraction": None,
+        "taw_source": taw_source,
+    }
+    return state, upper
+
+
+def forecast_rain_bound_state(state: dict, forecast_rain, raw_fraction) -> dict:
+    """Unconfirmed forecast rain makes depletion a LOWER bound: "due" stays proven, "not due" not.
+
+    A lower bound already at or past the trigger (depletion fraction >= RAW fraction) proves the
+    field is due. Below it, the field may be drier than shown, so "not due" is withheld.
+    """
+    if forecast_rain is None or not state.get("available"):
+        return state
+    from api.water_ledger_auto import FORECAST_RAIN_LIMITATION
+
+    limitations = [*state["limitations"], FORECAST_RAIN_LIMITATION]
+    fraction = state.get("depletion_fraction")
+    if fraction is None or raw_fraction is None or float(fraction) < float(raw_fraction):
+        return {
+            **state,
+            "status": "insufficient_data",
+            "available": False,
+            "limitations": [*limitations, LIMIT_NOT_DUE_UNPROVEN],
+        }
+    return {**state, "limitations": limitations}
+
 
 LIMIT_STALE_WATER_LEDGER = "stale_water_ledger"
 LIMIT_WATER_LEDGER_DATE_UNPROVEN = "water_ledger_date_unproven"

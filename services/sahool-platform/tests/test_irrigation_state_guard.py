@@ -68,3 +68,44 @@ def test_uncalibrated_taw_source_flagged():
     )
     assert out["available"] is True
     assert "taw_uncalibrated" in out["limitations"]
+
+
+# ── Ledger bounds: unknown irrigation (upper bound) and unconfirmed forecast rain (lower bound) ──
+_RAIN = {"forecast_rain_days": ["2026-11-29"], "forecast_rain_mm": 10.0}
+
+
+def test_unknown_irrigation_alone_publishes_an_upper_bound():
+    from api.irrigation_state_guard import LIMIT_DEPLETION_UPPER_BOUND, unknown_applied_water_state
+
+    state, upper = unknown_applied_water_state(15.0, None, ["applied_water_unrecorded"], "lab")
+    assert upper == 15.0 and state["available"] is False
+    assert state["limitations"][0] == LIMIT_DEPLETION_UPPER_BOUND
+
+
+def test_unknown_irrigation_with_forecast_rain_publishes_no_bound():
+    """Unknown irrigation pushes the true depletion down, forecast rain that did not fall pushes it
+    up: 30 + 5 - 10 (verified) - 10 (forecast) = 15, but with no rain and no extra water the
+    field is at 25. The 15 bounds nothing, so no upper bound is published and both are named."""
+    from api.irrigation_state_guard import LIMIT_DEPLETION_UNBOUNDED, unknown_applied_water_state
+    from api.water_ledger_auto import FORECAST_RAIN_LIMITATION
+
+    state, upper = unknown_applied_water_state(15.0, _RAIN, ["applied_water_unrecorded"], "lab")
+    assert upper is None and state["available"] is False
+    assert LIMIT_DEPLETION_UNBOUNDED in state["limitations"]
+    assert FORECAST_RAIN_LIMITATION in state["limitations"]
+
+
+def test_forecast_rain_withholds_not_due_but_keeps_a_proven_due():
+    from api.irrigation_state_guard import LIMIT_NOT_DUE_UNPROVEN, forecast_rain_bound_state
+    from api.water_ledger_auto import FORECAST_RAIN_LIMITATION
+
+    below = assess_irrigation_state(depletion_mm=20.0, taw_mm=100.0, ledger_age_hours=5.0)
+    held = forecast_rain_bound_state(below, _RAIN, 0.5)
+    assert held["available"] is False and LIMIT_NOT_DUE_UNPROVEN in held["limitations"]
+    # a lower bound already past the trigger proves the field is due
+    above = assess_irrigation_state(depletion_mm=60.0, taw_mm=100.0, ledger_age_hours=5.0)
+    due = forecast_rain_bound_state(above, _RAIN, 0.5)
+    assert due["available"] is True and FORECAST_RAIN_LIMITATION in due["limitations"]
+    assert LIMIT_NOT_DUE_UNPROVEN not in due["limitations"]
+    # no forecast rain: unchanged
+    assert forecast_rain_bound_state(below, None, 0.5) == below

@@ -56,11 +56,13 @@ from api.irrigation_recommendation_policy import (
     recommend_irrigation,
 )
 from api.irrigation_state_guard import (
-    LATEST_LEDGER_ROW_SQL,
     apply_ledger_trigger_basis,
     assess_irrigation_state,
+    fetch_latest_ledger_row,
+    forecast_rain_bound_state,
     ledger_trigger_basis,
     persist_manual_specification,
+    unknown_applied_water_state,
 )
 from api.platform_runtime import get_current_user, require_permission, tenant_connection
 from api.soil_enrichment import extract_texture, latest_lab_texture_row, soil_water_provenance
@@ -251,12 +253,11 @@ async def field_irrigation_recommendation(
             except ValueError as exc:
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
         # أحدث استنزاف + عمره (نضارة) — مفقود يبقى None (لا صفر مُختلَق).
-        lrow = await conn.fetchrow(LATEST_LEDGER_ROW_SQL, field_id)
+        lrow = await fetch_latest_ledger_row(conn, field_id)
         # UNRECORDED-IRRIGATION-READ-AS-ZERO-APPLIED-WATER-01: علَمُ القيد يوميٌّ لا يرث —
         # يومٌ مُسجَّلٌ فوق أيّامٍ بلا سجلّ استنزافُه الموروث مبنيٌّ على ريٍّ مجهول. فحين يقول
         # أحدثُ قيدٍ «مُسجَّل» تُمشى السلسلةُ إلى مرساتها (لا يُقرأ يومُه وحدَه).
         from api.water_ledger_auto import (
-            FORECAST_RAIN_LIMITATION,
             applied_water_limitation_notes,
             depletion_is_upper_bound,
             irrigation_known,
@@ -329,18 +330,10 @@ async def field_irrigation_recommendation(
     # ``insufficient_data`` والحدُّ الأعلى باسمه. (المسارُ اليدويّ يرفض قبل هذا بـ409.)
     depletion_upper_bound_mm = None
     if canonical is None and depletion_is_upper_bound(applied_status, depletion_mm):
-        depletion_upper_bound_mm = round(float(depletion_mm), 2)
+        state, depletion_upper_bound_mm = unknown_applied_water_state(
+            depletion_mm, forecast_rain, applied_water_limitations, taw_source
+        )
         depletion_mm = None
-        state = {
-            "status": "insufficient_data",
-            "available": False,
-            "limitations": [
-                "applied_water_unknown_depletion_is_upper_bound",
-                *applied_water_limitations,
-            ],
-            "depletion_fraction": None,
-            "taw_source": taw_source,
-        }
     else:
         state = assess_irrigation_state(
             depletion_mm=depletion_mm,
@@ -348,9 +341,8 @@ async def field_irrigation_recommendation(
             ledger_age_hours=ledger_age_hours,
             taw_source=taw_source,
         )
-        if forecast_rain is not None and state["available"]:
-            # Unconfirmed forecast rain in the chain: depletion is a lower bound (named limitation).
-            state = {**state, "limitations": [*state["limitations"], FORECAST_RAIN_LIMITATION]}
+        # Unconfirmed forecast rain: depletion is a lower bound, so only "due" is proven.
+        state = forecast_rain_bound_state(state, forecast_rain, sw["raw_fraction"])
     if stage is None:
         state = {
             **state,
@@ -372,7 +364,7 @@ async def field_irrigation_recommendation(
         "irrigation_known": irrigation_known(applied_status),
         # الريُّ مجهول ⇒ ``depletion_mm=None`` وهذا الحدُّ الأعلى باسمه (لا يُقرأ استنزافاً).
         "depletion_upper_bound_mm": depletion_upper_bound_mm,
-        "depletion_is_lower_bound": forecast_rain is not None,
+        "depletion_is_lower_bound": forecast_rain is not None and depletion_mm is not None,
         "forecast_rain_in_chain": forecast_rain,
         "crop": crop,
         "stage": stage,
