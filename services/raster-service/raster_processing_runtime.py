@@ -215,7 +215,7 @@ def extract_trial_zonal_outcomes(
 
 
 async def bind_clip_to_stored_field(req):
-    """``/v1/process`` (+ batch): clip on the stored field geometry (see raster_field_runtime)."""
-    import raster_field_runtime  # lazy: raster_field_runtime imports this module
+    """``/v1/process`` (+ batch): clip on the stored field geometry (``raster_field_clip``)."""
+    import raster_field_clip
 
-    return await raster_field_runtime.bind_clip_to_stored_field(req)
+    return await raster_field_clip.bind_clip_to_stored_field(req)
