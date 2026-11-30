@@ -783,8 +783,35 @@ async def _log_alert_deliveries(conn, user, alert: AlertSummary) -> None:
         )
 
 
+async def _read_alert_policy(conn):
+    """The tenant's alert-threshold overrides, or None for the defaults (best-effort)."""
+    try:
+        row = await conn.fetchrow(
+            "SELECT value FROM settings WHERE scope = 'platform' AND key = 'alert_thresholds'"
+        )
+        if row is None:
+            return None
+        value = row["value"]
+        return json.loads(value) if isinstance(value, str) else value
+    except Exception:  # noqa: BLE001 — best-effort: any error means the defaults
+        return None
+
+
+async def alert_run_context(conn) -> dict:
+    """PERF-05: what an all-fields alert run reads once instead of once per field.
+
+    The policy is tenant-wide and the NDVI means come from one table, so both are read in
+    one statement each for the whole run. RLS scopes both to the caller's tenant.
+    """
+    rows = await conn.fetch("SELECT field_id, last_ndvi_mean FROM imagery_automation_fields")
+    return {
+        "policy": await _read_alert_policy(conn),
+        "ndvi": {r["field_id"]: r["last_ndvi_mean"] for r in rows},
+    }
+
+
 async def _evaluate_field_alerts_persist(
-    user: UserSchema, field_id: str
+    user: UserSchema, field_id: str, run_context: dict | None = None
 ) -> tuple[list[AlertSummary], int]:
     """ينفّذ تقييم تنبيهات حقل واحد ويُدرِج الجديد منها في alerts (v36).
 
@@ -822,21 +849,15 @@ async def _evaluate_field_alerts_persist(
             soil_reading = await _latest_soil_moisture(conn, field_id)
             # NDVI الحاليّ من آخر صورة Sentinel (imagery_automation يكتب last_ndvi_mean) —
             # يُغذّي قاعدة vegetation_stress (هبوط النباتيّ ⇒ تنبيه كشف ميدانيّ).
-            ndvi_current = await conn.fetchval(
-                "SELECT last_ndvi_mean FROM imagery_automation_fields WHERE field_id = $1", field_id
-            )
-            try:
-                _policy_row = await conn.fetchrow(
-                    "SELECT value FROM settings "
-                    "WHERE scope = 'platform' AND key = 'alert_thresholds'"
+            if run_context is not None:
+                ndvi_current = run_context["ndvi"].get(field_id)
+                alert_policy = run_context["policy"]
+            else:
+                ndvi_current = await conn.fetchval(
+                    "SELECT last_ndvi_mean FROM imagery_automation_fields WHERE field_id = $1",
+                    field_id,
                 )
-                if _policy_row is not None:
-                    alert_policy = _policy_row["value"]
-                    # القيمة JSONB قد تعود نصّاً — نُحلّله إلى قاموس.
-                    if isinstance(alert_policy, str):
-                        alert_policy = json.loads(alert_policy)
-            except Exception:  # noqa: BLE001 — best-effort: أيّ خطأ ⇒ None (افتراضات)
-                alert_policy = None
+                alert_policy = await _read_alert_policy(conn)
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق

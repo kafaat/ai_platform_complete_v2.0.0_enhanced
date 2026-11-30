@@ -29,6 +29,7 @@ from api.imagery_automation import imagery_automation
 from api.platform_runtime import (
     _db_unavailable,
     _evaluate_field_alerts_persist,
+    alert_run_context,
     get_current_user,
     require_permission,
     tenant_connection,
@@ -244,6 +245,7 @@ async def automation_run_alerts_endpoint(
                 "SELECT field_id FROM fields WHERE tenant_id = $1::uuid ORDER BY name",
                 str(user.tenant_id),
             )
+            run_context = await alert_run_context(conn)
     except HTTPException:
         raise  # get_pool() ⇒ 503 (القاعدة معطّلة) — لا حقول لنقرأها أصلاً
     except Exception as e:  # noqa: BLE001 — تعذّر قراءة قائمة الحقول ⇒ 503 موثَّق
@@ -253,7 +255,7 @@ async def automation_run_alerts_endpoint(
     for r in rows:
         fid = r["field_id"]
         try:
-            created, skipped = await _evaluate_field_alerts_persist(user, fid)
+            created, skipped = await _evaluate_field_alerts_persist(user, fid, run_context)
             summaries.append(field_run_summary(fid, created=len(created), skipped=skipped))
         except HTTPException as he:  # 404/422/503 لحقل ⇒ تخطٍّ رشيق (لا 500)
             summaries.append(field_run_summary(fid, error=f"{he.status_code}: {he.detail}"))
