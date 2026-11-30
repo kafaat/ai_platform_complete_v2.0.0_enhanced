@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 623
   },
-  "inventory_sha256": "039dc3b9b687aca96c7d180e02cd404839983c138ae7f52d448ac2fec8836d06",
+  "inventory_sha256": "6dc82eabbbe6a76a91bc2bee8c24d40bb3afe5bb2cc6b456f12fa648cdf3b288",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "428d7d18478da76d267fd66d521ed2584cf676dfb7e767a4f89de1cdc9912068"
+    "policy_sha256": "af55268e99a0f91eb58db2a9785d1c92798388d166119904d51735666ec7f52b"
   },
   "routes": [
     {
@@ -3602,7 +3602,7 @@
     {
       "classification": "domain",
       "function": "field_irrigation_recommendation",
-      "line": 185,
+      "line": 187,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/irrigation-recommendation",
       "source": "api/routers/irrigation_recommendation.py"
@@ -3882,7 +3882,7 @@
     {
       "classification": "domain",
       "function": "irrigation_recommendation",
-      "line": 97,
+      "line": 99,
       "method": "POST",
       "path": "/api/v1/irrigation-recommendation",
       "source": "api/routers/irrigation_recommendation.py"
