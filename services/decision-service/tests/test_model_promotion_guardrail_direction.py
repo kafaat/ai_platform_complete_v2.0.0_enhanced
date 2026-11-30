@@ -36,10 +36,20 @@ class _Tx:
         return False
 
 
+#: Field/season holdout evidence the evaluation run carries (metadata.holdout).
+HOLDOUT = {
+    "tested_independent_fields": 3,
+    "tested_independent_seasons": 2,
+    "dataset_frozen_at": "2026-01-01T00:00:00+00:00",
+    "evaluation_completed_at": "2026-02-01T00:00:00+00:00",
+}
+
+
 class _FakeConn:
-    def __init__(self, baseline: dict, candidate: dict):
+    def __init__(self, baseline: dict, candidate: dict, metadata: dict | None = None):
         self.baseline = baseline
         self.candidate = candidate
+        self.metadata = {"holdout": HOLDOUT} if metadata is None else metadata
         self.inserted: tuple | None = None
 
     def transaction(self):
@@ -61,6 +71,7 @@ class _FakeConn:
                 "candidate_artifact_digest": "d" * 64,
                 "agronomic_cohorts": {},
                 "agronomic_cohort_fingerprint": "f",
+                "metadata": json.dumps(self.metadata),
             }
         if "INSERT INTO decision_model_promotion_decisions" in sql:
             self.inserted = args
@@ -191,3 +202,56 @@ def test_plain_name_request_hash_is_unchanged():
         ).encode()
     ).hexdigest()
     assert persistence._promotion_decision_hash(payload) == legacy
+
+
+# ── field/season holdout: a metric gain alone is not promotion_eligible ────────────────
+# create_model_promotion_decision promoted on the metric delta with no holdout check; the
+# holdout contract (assess_agronomic_model_candidate) ran only in a QA preflight script.
+
+
+@pytest.mark.parametrize(
+    ("metadata", "reasons"),
+    [
+        ({}, {"insufficient_field_holdout", "insufficient_season_holdout"}),
+        (
+            {"holdout": {**HOLDOUT, "tested_independent_seasons": 1}},
+            {"insufficient_season_holdout"},
+        ),
+        (
+            {"holdout": {**HOLDOUT, "tested_independent_fields": True}},
+            {"insufficient_field_holdout"},
+        ),
+        (
+            {"holdout": {**HOLDOUT, "evaluation_completed_at": HOLDOUT["dataset_frozen_at"]}},
+            {"dataset_freeze_or_evaluation_timestamp_invalid"},
+        ),
+        (
+            {"holdout": {**HOLDOUT, "dataset_frozen_at": "2026-01-01T00:00:00"}},  # naive
+            {"dataset_freeze_or_evaluation_timestamp_invalid"},
+        ),
+    ],
+)
+def test_a_better_metric_without_holdout_evidence_is_rejected(monkeypatch, metadata, reasons):
+    conn = _FakeConn({"rmse": 10.0, "mae": 2.0}, {"rmse": 9.0, "mae": 1.5}, metadata=metadata)
+    result = _decide(monkeypatch, conn, _payload())
+    assert result["decision_state"] == "promotion_rejected"
+    assert result["decision_reason"] == "holdout_evidence_insufficient"
+    holdout = result["policy_snapshot"]["holdout"]
+    assert holdout["required"] is True and reasons <= set(holdout["reasons"])
+
+
+def test_holdout_evidence_with_a_better_metric_is_eligible_and_recorded(monkeypatch):
+    conn = _FakeConn({"rmse": 10.0, "mae": 2.0}, {"rmse": 9.0, "mae": 1.5})
+    result = _decide(monkeypatch, conn, _payload())
+    assert result["decision_state"] == "promotion_eligible"
+    assert result["policy_snapshot"]["holdout"] == {
+        "required": True,
+        "evidence": HOLDOUT,
+        "reasons": [],
+    }
+
+
+def test_a_metric_regression_still_reports_the_metric_reason_first(monkeypatch):
+    conn = _FakeConn({"rmse": 10.0, "mae": 2.0}, {"rmse": 9.9, "mae": 2.0}, metadata={})
+    result = _decide(monkeypatch, conn, _payload())
+    assert result["decision_reason"] == "primary_metric_below_threshold"
