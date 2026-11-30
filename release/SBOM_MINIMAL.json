@@ -28225,7 +28225,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8ccf5434ac7413d18f6fa24d0539625431577b517eb594443d1b1eebabe86534"
+          "content": "ce6eff6693e5fe1bb81143ad3c381ccddaa3ca6c4f6a86e3550aef674b34ba05"
         }
       ],
       "name": "services/sahool-platform/api/routers/agro_intelligence.py",
@@ -33645,7 +33645,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bc329f7d700bc1332481eab15decb1d0e481480be9bbcd283987078069008bc6"
+          "content": "7a882c3286f27c790f2e51c845765f72db78e540620057588aeced60c95bd7a9"
         }
       ],
       "name": "services/sahool-platform/core/work_order_from_recommendation.py",
@@ -39775,7 +39775,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f47106cce2fbbb5ce7b94dd809b1b81fe4a46c42d64fd98f283a7e569f6bd03f"
+          "content": "54fc044249f2cc6869f54217c7408040ac82a22efa1166462356147a22453d4c"
         }
       ],
       "name": "services/sahool-platform/tests/test_work_order_from_recommendation.py",

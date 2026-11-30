@@ -622,7 +622,7 @@
     },
     {
       "kind": "router",
-      "line": 53,
+      "line": 57,
       "module": "services.sahool-platform.api.routers.agro_intelligence",
       "node_id": "services.sahool-platform.api.routers.agro_intelligence:router",
       "route_count": 7,
@@ -3144,7 +3144,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "363d9bacd274aeea5907875ec49893ba6842d3294fd970610107ad8b910b1a75",
+  "inventory_sha256": "2a6991c8e5ecfb257c97bfa29d8972adec5252703a63879ba96092094847fcdc",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -3560,7 +3560,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 53,
+      "line": 57,
       "module": "services.sahool-platform.api.routers.agro_intelligence",
       "node_id": "services.sahool-platform.api.routers.agro_intelligence:router",
       "route_count": 7,
