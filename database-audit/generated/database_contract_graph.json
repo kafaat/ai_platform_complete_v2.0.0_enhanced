@@ -281,6 +281,7 @@
       "v291_scouting_task_page_index.sql",
       "v292_inspection_equipment_evidence.sql",
       "v293_aquifer_budget_authority.sql",
+      "v294_denial_read_index_and_season_ledger_guard.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -1999,14 +2000,14 @@
   ],
   "schema_version": 1,
   "summary": {
-    "manifest_entries": 282,
+    "manifest_entries": 283,
     "manifest_missing_count": 0,
     "policies": 244,
     "production_certified": false,
     "rls_enabled": 237,
     "rls_forced": 218,
     "runtime_verified": false,
-    "sql_files": 306,
+    "sql_files": 308,
     "tables": 367,
     "tenant_rls_gaps": 139,
     "tenant_tables": 348,
@@ -2218,7 +2219,7 @@
     {
       "code_readers": [
         "services/sahool-platform/api/field_context.py",
-        "services/sahool-platform/api/main.py",
+        "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/alerts.py",
         "services/sahool-platform/api/routers/field_priority_queue.py",
         "services/sahool-platform/api/routers/indicators.py",
@@ -2230,7 +2231,7 @@
         "services/sahool-platform/tests/test_operations_summary_endpoint.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/main.py",
+        "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/alerts.py",
         "services/sahool-platform/api/routers/weather.py"
       ],
@@ -4171,6 +4172,7 @@
         "services/sahool-platform/api/main.py",
         "services/sahool-platform/api/onboarding.py",
         "services/sahool-platform/api/phase_runtime_workers.py",
+        "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/automation.py",
         "services/sahool-platform/api/routers/break_glass.py",
         "services/sahool-platform/api/routers/crop_twin.py",
@@ -4234,7 +4236,7 @@
       "code_writers": [
         "services/field-management-service/tests/test_field_management_pg_isolation_integration.py",
         "services/sahool-platform/api/field_context.py",
-        "services/sahool-platform/api/main.py",
+        "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/tests/test_crop_georag_point_pg.py",
         "services/sahool-platform/tests/test_field_delete_protected_reference.py",
@@ -4478,7 +4480,7 @@
         "services/sahool-platform/api/field_state_projection.py",
         "services/sahool-platform/api/freshness_store.py",
         "services/sahool-platform/api/imagery_automation.py",
-        "services/sahool-platform/api/main.py",
+        "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/field_completeness.py",
         "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py"
       ],
@@ -6002,7 +6004,7 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/main.py",
+        "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/notifications.py"
       ],
       "code_writers": [
@@ -7121,6 +7123,7 @@
         "services/sahool-platform/api/field_aggregate_ports.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/field_state_projection.py",
+        "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py",
         "services/sahool-platform/api/phase_runtime_workers.py",
         "services/sahool-platform/api/routers/field_completeness.py",
@@ -7128,7 +7131,6 @@
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/routers/harvest_traceability.py",
         "services/sahool-platform/api/routers/indicators.py",
-        "services/sahool-platform/api/routers/irrigation_recommendation.py",
         "services/sahool-platform/api/routers/operational_truth.py",
         "services/sahool-platform/api/routers/phenology.py",
         "services/sahool-platform/api/routers/reports.py",
@@ -7168,7 +7170,7 @@
     {
       "code_readers": [
         "services/sahool-platform/api/field_context.py",
-        "services/sahool-platform/api/main.py",
+        "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/recommendations.py",
         "services/sahool-platform/api/routers/settings.py",
         "services/sahool-platform/api/routers/tenant.py"
@@ -7935,6 +7937,7 @@
         "services/sahool-platform/api/canonical_water_state.py",
         "services/sahool-platform/api/field_state_projection.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
+        "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/phase_runtime_workers.py",
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/routers/irrigation_engineering.py",

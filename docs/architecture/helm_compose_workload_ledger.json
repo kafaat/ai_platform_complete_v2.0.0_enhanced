@@ -187,6 +187,10 @@
       "category": "observability",
       "reason": "Tracing backend; provided by the cluster's monitoring stack."
     },
+    "sahool-jaeger-storage-init": {
+      "category": "one_shot_job",
+      "reason": "One-shot compose job that makes the Badger volume writable by the Jaeger user; the cluster's tracing backend owns its own storage."
+    },
     "sahool-field-segmentation": {
       "category": "not_yet_ported",
       "reason": "Not routed by the chart gateway and not called by any chart workload yet."

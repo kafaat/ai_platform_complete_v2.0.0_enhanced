@@ -25,10 +25,10 @@ from api.calibration import all_regions, get_calibration  # noqa: E402
 
 def test_generic_matches_current_constants():
     # المصدر الموحّد: العامّ = الثوابت الحاليّة بالبناء (سلوك محفوظ).
-    from api.economic_state import _DEFAULT_PRICE_UNCERTAINTY, _DEFAULT_YIELD_UNCERTAINTY
     from api.nutrient_4r import _UPTAKE_FRACTIONS
     from api.soil_water import _DEFAULT_RAW_FRACTION, _DEFAULT_ROOT_DEPTH_M
     from api.water_balance import FORECAST_INFILTRATION_DEFAULT, KC_DYN_MAX, KC_DYN_MIN
+    from core.economic_state import _DEFAULT_PRICE_UNCERTAINTY, _DEFAULT_YIELD_UNCERTAINTY
 
     g = get_calibration(None)
     assert g.region == "_generic"

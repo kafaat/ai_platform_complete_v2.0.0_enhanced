@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { apiErrorMessage, asApiError, kongApi } from '../services/api';
 import { toastStore } from '../services/websocket';
-import { useTasks, useCompleteTask } from '../hooks/useApi';
+import { useTasksPaged, useCompleteTask } from '../hooks/useApi';
 import { useAuthStore } from '../hooks/useAuth';
 import { canAccess, canExecuteActivity, canRecordExpense } from '../lib/permissions';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
@@ -87,7 +87,6 @@ export default function TasksPage() {
   const canViewCosts = canAccess(user?.role, 'analytics');
   const canRecordCost = canRecordExpense(user?.role);
   const mutateAllowed = canExecuteActivity(user?.role);
-  const { data, isLoading, isError, refetch, isFetching } = useTasks();
   const completeMut = useCompleteTask();
 
   const [observationTask, setObservationTask] = useState<Task | null>(null);
@@ -97,7 +96,11 @@ export default function TasksPage() {
   // تعديلات تفاؤليّة فوق البيانات الحيّة (بدء/إنجاز/صورة) دون استبدال المصدر.
   const [overrides, setOverrides] = useState<Record<string, Partial<Task>>>({});
 
-  const apiTasks = ((data as { tasks?: Task[] } | undefined)?.tasks ?? []) as Task[];
+  const { data, isLoading, isError, refetch, isFetching, fetchNextPage, hasNextPage, isFetchingNextPage } =
+    useTasksPaged({ status: filter, taskType: typeFilter });
+  const pages = data?.pages ?? [];
+  const lastPage = pages[pages.length - 1];
+  const apiTasks = pages.flatMap(page => page.tasks);
   const tasks = apiTasks.map(t => ({ ...t, ...overrides[t.task_id] }));
 
   const statusTypes: Array<Task['status'] | 'all'> = ['all', 'pending', 'in_progress', 'completed'];
@@ -107,12 +110,23 @@ export default function TasksPage() {
     (typeFilter === 'all' || t.task_type === typeFilter)
   );
 
-  const counts = {
-    all: tasks.length,
-    pending: tasks.filter(t => t.status === 'pending').length,
-    in_progress: tasks.filter(t => t.status === 'in_progress').length,
-    completed: tasks.filter(t => t.status === 'completed').length,
-  };
+  // Counts of the whole list come from the server; counting loaded rows would present one
+  // page as the total. A server without status_counts (older contract) falls back to rows.
+  const serverCounts = lastPage?.statusCounts;
+  const counts = serverCounts
+    ? {
+        all: Object.values(serverCounts).reduce((sum, n) => sum + n, 0),
+        pending: serverCounts.pending ?? 0,
+        in_progress: serverCounts.in_progress ?? 0,
+        completed: serverCounts.completed ?? 0,
+      }
+    : {
+        all: tasks.length,
+        pending: tasks.filter(t => t.status === 'pending').length,
+        in_progress: tasks.filter(t => t.status === 'in_progress').length,
+        completed: tasks.filter(t => t.status === 'completed').length,
+      };
+  const totalMatching = lastPage?.total ?? null;
 
   const setStatus = (taskId: string, patch: Partial<Task>) =>
     setOverrides(p => ({ ...p, [taskId]: { ...p[taskId], ...patch } }));
@@ -140,6 +154,10 @@ export default function TasksPage() {
     try {
       await kongApi.patch(`/api/v1/tasks/${taskId}`, { status: 'in_progress' });
       setStatus(taskId, { status: 'in_progress' });
+      // The row may leave the filtered list on the server, which shifts every later offset.
+      // Refetch the loaded pages from the first one so the next page starts where the server
+      // list now does, and the whole-list counts follow.
+      await refetch();
     } catch (error) {
       toastStore.add('error', '⚠️ تعذّر بدء المهمة', taskUpdateError(error));
     }
@@ -302,6 +320,24 @@ export default function TasksPage() {
             title={filter === 'completed' ? 'لا توجد مهام منجزة' : 'لا توجد مهام في هذه الفئة 🎉'}
             hint={apiTasks.length === 0 ? 'لا مهام واردة من الخدمة حاليّاً' : undefined}
           />
+        )}
+        {totalMatching !== null && totalMatching > apiTasks.length && (
+          <p className="text-center text-sm" style={{ color: T.muted }} data-testid="tasks-page-progress">
+            معروض {apiTasks.length} من {totalMatching} مهمة
+          </p>
+        )}
+        {hasNextPage && (
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={() => fetchNextPage()}
+              disabled={isFetchingNextPage}
+              className="px-4 py-2 rounded-lg text-sm font-semibold"
+              style={{ border: `1px solid ${T.line}`, color: T.ink }}
+            >
+              {isFetchingNextPage ? 'جارٍ التحميل…' : 'تحميل المزيد'}
+            </button>
+          </div>
         )}
       </div>
     </div>

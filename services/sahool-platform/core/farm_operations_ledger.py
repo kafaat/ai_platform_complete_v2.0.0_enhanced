@@ -727,6 +727,104 @@ _TENANT_SCOPE_SQL: dict[str, tuple[str, str]] = {
 }
 
 
+def ledger_scope_conflict(
+    *,
+    field_id: str | None,
+    farm_id: str | None,
+    field_farm_id: str | None,
+    season_field_id: str | None,
+    season_field_farm_id: str | None,
+    project_farm_id: str | None,
+    unit_field_id: str | None,
+    unit_farm_id: str | None,
+) -> str | None:
+    """DATA-03: the 409 detail when the references contradict each other; ``None`` otherwise.
+
+    Each reference being owned by the tenant does not make the tuple coherent: a cost posted
+    against field A with a season of field B is attributed to the wrong crop. Only a
+    contradiction between two known values is refused; an unknown (``None``) side constrains
+    nothing, so a farm-level season project still accepts any of its farm's fields.
+    """
+
+    def differs(left: str | None, right: str | None) -> bool:
+        return bool(left) and bool(right) and left != right
+
+    if differs(season_field_id, field_id):
+        return "season_belongs_to_another_field"
+    if differs(field_farm_id, farm_id):
+        return "field_belongs_to_another_farm"
+    farm = farm_id or field_farm_id
+    if differs(season_field_farm_id, farm):
+        return "season_belongs_to_another_farm"
+    if differs(project_farm_id, farm):
+        return "season_belongs_to_another_farm"
+    if differs(unit_field_id, field_id):
+        return "production_unit_belongs_to_another_field"
+    if differs(unit_farm_id, farm):
+        return "production_unit_belongs_to_another_farm"
+    # A request may name only a unit and a season: with no field or farm to compare against,
+    # the two owners still have to agree with each other.
+    if differs(unit_field_id, season_field_id):
+        return "production_unit_and_season_belong_to_different_fields"
+    if differs(unit_farm_id, season_field_farm_id) or differs(unit_farm_id, project_farm_id):
+        return "production_unit_and_season_belong_to_different_farms"
+    return None
+
+
+async def scope_conflict(
+    conn,
+    tenant_id: str,
+    *,
+    field_id: str | None,
+    season_id: str | None,
+    farm_id: str | None = None,
+    production_unit_id: str | None = None,
+) -> str | None:
+    """Read the owners of the given references and judge them with ``ledger_scope_conflict``.
+
+    Runs after the per-reference ownership checks, on the same tenant-scoped connection.
+    """
+    field_farm = season_field = season_field_farm = project_farm = None
+    unit_field = unit_farm = None
+    if field_id:
+        field_farm = await conn.fetchval("SELECT farm_id FROM fields WHERE field_id = $1", field_id)
+    if season_id:
+        row = await conn.fetchrow(
+            "SELECT s.field_id, f.farm_id FROM seasons s"
+            " LEFT JOIN fields f ON f.field_id = s.field_id"
+            " WHERE s.tenant_id = $1::uuid AND s.season_id = $2",
+            tenant_id,
+            season_id,
+        )
+        if row is not None:
+            season_field, season_field_farm = row["field_id"], row["farm_id"]
+        project_farm = await conn.fetchval(
+            "SELECT farm_id FROM farm_season_projects"
+            " WHERE tenant_id = $1::uuid AND season_id = $2",
+            tenant_id,
+            season_id,
+        )
+    if production_unit_id:
+        row = await conn.fetchrow(
+            "SELECT field_id, farm_id FROM farm_production_units"
+            " WHERE tenant_id = $1::uuid AND production_unit_id = $2",
+            tenant_id,
+            production_unit_id,
+        )
+        if row is not None:
+            unit_field, unit_farm = row["field_id"], row["farm_id"]
+    return ledger_scope_conflict(
+        field_id=field_id,
+        farm_id=farm_id,
+        field_farm_id=field_farm,
+        season_field_id=season_field,
+        season_field_farm_id=season_field_farm,
+        project_farm_id=project_farm,
+        unit_field_id=unit_field,
+        unit_farm_id=unit_farm,
+    )
+
+
 async def missing_tenant_scope(conn, tenant_id: str, kind: str, value: str | None) -> str | None:
     """The 404 detail when ``value`` is set and not owned by the tenant; ``None`` otherwise."""
     if not value:

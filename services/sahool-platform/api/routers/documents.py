@@ -15,20 +15,14 @@
 
 from __future__ import annotations
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
+from api.command_store import CommandStore
 from api.document_models import DocumentRequest
-from api.idempotency import model_digest
-from api.main import (
-    CommandStore,
-    Permission,
-    UserSchema,
-    _idem_key,
-    _idempotent,
-    get_pool,
-    require_permission,
-    tenant_connection,
-)
+from api.idempotency import _idem_key, _idempotent, model_digest
+from api.platform_runtime import get_pool, require_permission, tenant_connection
 
 router = APIRouter()
 

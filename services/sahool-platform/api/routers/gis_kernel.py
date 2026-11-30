@@ -26,6 +26,8 @@ import json as _json
 import os
 from typing import Any
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
@@ -35,13 +37,7 @@ from api.gis_kernel import (
     require_lineal_blade,
     validate_distance_m,
 )
-from api.main import (
-    Permission,
-    UserSchema,
-    _db_unavailable,
-    require_permission,
-    tenant_connection,
-)
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
 

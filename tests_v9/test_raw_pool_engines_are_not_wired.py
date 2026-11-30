@@ -79,7 +79,7 @@ def test_the_measurement_that_closed_the_gap_still_holds():
         for name, _call in _engine_calls(tree):
             constructed[name].append(str(path.relative_to(ROOT)))
     assert constructed["FieldLifecycleEngine"] == []
-    assert constructed["TrueUpEngine"] == ["services/sahool-platform/api/main.py"]
+    assert constructed["TrueUpEngine"] == ["services/sahool-platform/api/platform_runtime.py"]
 
 
 @pytest.mark.parametrize(

@@ -22,7 +22,7 @@ pytestmark = pytest.mark.unit
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 AUTH = os.path.join(ROOT, "services/auth/main.py")
-PLATFORM = os.path.join(ROOT, "services/sahool-platform/api/main.py")
+PLATFORM = os.path.join(ROOT, "services/sahool-platform/api/platform_runtime.py")
 
 
 def _read(path: str) -> str:

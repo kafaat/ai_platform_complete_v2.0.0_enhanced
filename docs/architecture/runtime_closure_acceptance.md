@@ -21,8 +21,11 @@ readiness 200 -> 503 -> 200; liveness stays 200 during the dependency outage.
 This is packaging/readiness acceptance, not live imagery or tenant-data proof.
 
 The same workflow removes only the weekly module COPY in a temporary Dockerfile,
-builds it successfully, then requires liveness 200, the specific insights import
-failure, readiness 503, and absence of the report route. Unrelated build/startup
+builds it successfully, then requires two things. Under the default production
+policy (ARCH-01) the image logs the specific insights import failure, refuses to
+start and never serves liveness. Under `SAHOOL_ROUTER_LOAD_POLICY=not_ready` it
+requires liveness 200, the same insights failure in readiness 503, and absence of
+the report route. Unrelated build/startup
 failures cannot pass this mutation witness. Source Python changes select the
 Vegetation build even when the new module was omitted from COPY.
 

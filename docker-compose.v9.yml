@@ -182,6 +182,9 @@ services:
     restart: unless-stopped
     logging: *id001
     environment:
+      # ARCH-01: a required router that fails to load refuses startup; `not_ready` keeps the
+      # process up and failing readiness instead (the health check here probes liveness only).
+      SAHOOL_ROUTER_LOAD_POLICY: ${SAHOOL_ROUTER_LOAD_POLICY:-fail_startup}
       MQTT_BROKER_URL: mqtt://sahool-fastbee:1883
       MQTT_USERNAME: ${MQTT_USERNAME:?MQTT_USERNAME required — anonymous MQTT disabled (allow_anonymous false)}
       MQTT_PASSWORD: ${MQTT_PASSWORD:?MQTT_PASSWORD required — anonymous MQTT disabled (allow_anonymous false)}
@@ -294,6 +297,9 @@ services:
     restart: unless-stopped
     logging: *id001
     environment:
+      # ARCH-01: a required router that fails to load refuses startup; `not_ready` keeps the
+      # process up and failing readiness instead (the health check here probes liveness only).
+      SAHOOL_ROUTER_LOAD_POLICY: ${SAHOOL_ROUTER_LOAD_POLICY:-fail_startup}
       REDIS_URL: redis://sahool-tts-service:${REDIS_TTS_PASSWORD:?REDIS_TTS_PASSWORD required}@sahool-redis:6379/2
       JWT_SECRET: ${JWT_SECRET}
       JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:-}
@@ -814,6 +820,9 @@ services:
     restart: unless-stopped
     logging: *id001
     environment:
+      # ARCH-01: a required router that fails to load refuses startup; `not_ready` keeps the
+      # process up and failing readiness instead (the health check here probes liveness only).
+      SAHOOL_ROUTER_LOAD_POLICY: ${SAHOOL_ROUTER_LOAD_POLICY:-fail_startup}
       PGSSLMODE: verify-full
       PGSSLROOTCERT: /etc/sahool/postgres-ca/ca.pem
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL required}
@@ -1084,6 +1093,9 @@ services:
     ports:
     - "127.0.0.1:${SUPERVISOR_AGENT_HOST_PORT:-8096}:8000"
     environment:
+      # ARCH-01: a required router that fails to load refuses startup; `not_ready` keeps the
+      # process up and failing readiness instead (the health check here probes liveness only).
+      SAHOOL_ROUTER_LOAD_POLICY: ${SAHOOL_ROUTER_LOAD_POLICY:-fail_startup}
       PGSSLMODE: verify-full
       PGSSLROOTCERT: /etc/sahool/postgres-ca/ca.pem
       DATABASE_URL: ${DATABASE_URL}
@@ -1137,6 +1149,9 @@ services:
     ports:
     - "127.0.0.1:${GUARDRAILS_ENGINE_HOST_PORT:-8097}:8000"
     environment:
+      # ARCH-01: a required router that fails to load refuses startup; `not_ready` keeps the
+      # process up and failing readiness instead (the health check here probes liveness only).
+      SAHOOL_ROUTER_LOAD_POLICY: ${SAHOOL_ROUTER_LOAD_POLICY:-fail_startup}
       PGSSLMODE: verify-full
       PGSSLROOTCERT: /etc/sahool/postgres-ca/ca.pem
       DATABASE_URL: ${DATABASE_URL}
@@ -1315,6 +1330,9 @@ services:
     restart: unless-stopped
     logging: *id001
     environment:
+      # ARCH-01: a required router that fails to load refuses startup; `not_ready` keeps the
+      # process up and failing readiness instead (the health check here probes liveness only).
+      SAHOOL_ROUTER_LOAD_POLICY: ${SAHOOL_ROUTER_LOAD_POLICY:-fail_startup}
       PGSSLMODE: verify-full
       PGSSLROOTCERT: /etc/sahool/postgres-ca/ca.pem
       JWT_SECRET: ${JWT_SECRET}
@@ -1621,6 +1639,9 @@ services:
     restart: unless-stopped
     logging: *id001
     environment:
+      # ARCH-01: a required router that fails to load refuses startup; `not_ready` keeps the
+      # process up and failing readiness instead (the health check here probes liveness only).
+      SAHOOL_ROUTER_LOAD_POLICY: ${SAHOOL_ROUTER_LOAD_POLICY:-fail_startup}
       PGSSLMODE: verify-full
       PGSSLROOTCERT: /etc/sahool/postgres-ca/ca.pem
       EARTH_SEARCH_URL: ${EARTH_SEARCH_URL:-https://earth-search.aws.element84.com/v1}
@@ -2157,6 +2178,9 @@ services:
     restart: unless-stopped
     logging: *id001
     environment:
+      # ARCH-01: a required router that fails to load refuses startup; `not_ready` keeps the
+      # process up and failing readiness instead (the health check here probes liveness only).
+      SAHOOL_ROUTER_LOAD_POLICY: ${SAHOOL_ROUTER_LOAD_POLICY:-fail_startup}
       PGSSLMODE: verify-full
       PGSSLROOTCERT: /etc/sahool/postgres-ca/ca.pem
       # R-C2: v2 per-device command keys derive from this master; empty ⇒ nothing is published
@@ -2535,6 +2559,9 @@ services:
     restart: unless-stopped
     logging: *id001
     environment:
+      # ARCH-01: a required router that fails to load refuses startup; `not_ready` keeps the
+      # process up and failing readiness instead (the health check here probes liveness only).
+      SAHOOL_ROUTER_LOAD_POLICY: ${SAHOOL_ROUTER_LOAD_POLICY:-fail_startup}
       PGSSLMODE: verify-full
       PGSSLROOTCERT: /etc/sahool/postgres-ca/ca.pem
       DATABASE_URL: ${DATABASE_URL}
@@ -2832,6 +2859,23 @@ services:
       timeout: 5s
       retries: 6
       start_period: 30s
+  sahool-jaeger-storage-init:
+    # DATA-07: the image runs as uid 10001 and a fresh named volume is root-owned, so Badger
+    # cannot create its directories. This one-shot job hands the volume to that uid.
+    image: ${JAEGER_IMAGE:-jaegertracing/all-in-one:1.62.0}
+    user: "0"
+    mem_limit: 64m
+    security_opt:
+    - no-new-privileges:true
+    restart: "no"
+    logging: *id001
+    network_mode: none
+    entrypoint:
+    - /bin/sh
+    - -c
+    - mkdir -p /badger/data /badger/key && chown -R 10001:0 /badger
+    volumes:
+    - jaeger-data:/badger
   sahool-jaeger:
     image: ${JAEGER_IMAGE:-jaegertracing/all-in-one:1.62.0}
     mem_limit: 384m
@@ -2839,14 +2883,27 @@ services:
     - no-new-privileges:true
     restart: unless-stopped
     logging: *id001
+    # The two Badger directories are flags, not BADGER_DIRECTORY_* variables: the second
+    # one's name ends in _KEY and reads as a secret although it is a path.
+    command:
+    - --badger.directory-value=/badger/data
+    - --badger.directory-key=/badger/key
     ports:
     - "127.0.0.1:${JAEGER_UI_HOST_PORT:-16686}:16686"
     environment:
       COLLECTOR_OTLP_ENABLED: 'true'
+      # DATA-07: without a storage type all-in-one keeps spans in memory, and Badger itself
+      # defaults to ephemeral; the mounted volume alone stored nothing.
+      SPAN_STORAGE_TYPE: badger
+      BADGER_EPHEMERAL: 'false'
+      BADGER_SPAN_STORE_TTL: ${JAEGER_TRACE_RETENTION:-168h}
     volumes:
     - jaeger-data:/badger
     networks:
     - sahool-internal
+    depends_on:
+      sahool-jaeger-storage-init:
+        condition: service_completed_successfully
     healthcheck:
       test:
       - CMD-SHELL
@@ -2873,6 +2930,9 @@ services:
     restart: unless-stopped
     logging: *id001
     environment:
+      # ARCH-01: a required router that fails to load refuses startup; `not_ready` keeps the
+      # process up and failing readiness instead (the health check here probes liveness only).
+      SAHOOL_ROUTER_LOAD_POLICY: ${SAHOOL_ROUTER_LOAD_POLICY:-fail_startup}
       PGSSLMODE: verify-full
       PGSSLROOTCERT: /etc/sahool/postgres-ca/ca.pem
       DATABASE_URL: ${DATABASE_URL:-postgresql://sahool_app:${APP_DB_PASSWORD:?APP_DB_PASSWORD

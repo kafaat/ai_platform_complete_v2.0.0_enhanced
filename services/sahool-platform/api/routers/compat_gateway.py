@@ -16,9 +16,10 @@ import os
 import re
 
 import httpx
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 
-from api.main import UserSchema, get_current_user
+from api.platform_runtime import get_current_user
 from api.raster_service_client import raster_get_raw
 
 router = APIRouter()

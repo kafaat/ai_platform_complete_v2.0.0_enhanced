@@ -33,6 +33,7 @@ import math
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
@@ -41,6 +42,7 @@ from api.canonical_well_capability import (
     AQUIFER_ALLOCATION_UNVERIFIED,
     evaluate_water_salinity_gate,
 )
+from api.connection_lease import TenantConnectionLease
 from api.irrigation_mpc import ForecastDay
 from api.irrigation_runtime_orchestrator import orchestrate_irrigation_recommendation
 from api.irrigation_source_binding import (
@@ -55,7 +57,7 @@ from api.lexicographic_irrigation_mpc import (
     solve_lexicographic_irrigation,
 )
 from api.lexicographic_mpc_bridge import bridge_enabled, emit_mpc_candidate
-from api.main import UserSchema, get_current_user, tenant_connection
+from api.platform_runtime import get_current_user, tenant_connection
 
 router = APIRouter()
 logger = logging.getLogger("sahool.irrigation_mpc")
@@ -314,7 +316,9 @@ async def _source_canonical_water(
     حقلُ بئرٍ له حصّةٌ معتمدة تغطّي نافذة الخطّة يُعاد ``BudgetedCanonicalWater`` (الحالة +
     الحصّة + مساحة الحقل)، فيُسقَف حجمُ الخطّة بالمتبقّي منها.
     """
-    async with tenant_connection(user) as conn:
+    # PERF-09: read-only block; the connection is returned during the upstream weather calls
+    # and the well gate below reads its rows after them.
+    async with TenantConnectionLease(lambda: tenant_connection(user)) as conn:
         now = datetime.now(UTC)
         try:
             canonical = await resolve_canonical_water_state(
@@ -731,7 +735,9 @@ async def irrigation_mpc_hourly_recommendation(
     tenant_id = user.tenant_id
     if not await _field_belongs_to_tenant(user, field_id):
         return {"status": "blocked", "reason": "field_not_owned", "field_id": field_id}
-    async with tenant_connection(user) as conn:
+    # PERF-09: the orchestrator awaits four upstream products (soil profile, daily forecast,
+    # ET0 series, hourly ETc). The lease returns the pooled connection during each of them.
+    async with TenantConnectionLease(lambda: tenant_connection(user)) as conn:
         result = await orchestrate_irrigation_recommendation(
             conn,
             tenant_id=tenant_id,

@@ -58,7 +58,12 @@ def test_platform_has_internal_ai_advice_event_endpoint() -> None:
     # نفسَه: كلُّ نداءٍ للمسار يرفع `AttributeError` يبتلعه `except Exception` ويصير
     # ٥٠٣ «القاعدة غير متاحة». والنيّةُ المقصودة — أن تُفتَح المعاملةُ في سياق
     # مستأجِرٍ لا على اتّصالٍ خام — تبقى مُقاسةً، وتُقاس الآن على ما هو **موجود**.
-    assert "main.tenant_connection(" in src
+    # ARCH-02: the router no longer imports ``api.main``; the same helper is read from its
+    # owner module, and the nonexistent ``tenant_connection_for`` stays absent as a call.
+    assert "platform_runtime.tenant_connection(_ServiceUser(" in src
+    assert "tenant_connection_for(" not in src, (
+        "no such helper exists: the call would fail at request time, not at import"
+    )
     assert "_ServiceUser(" in src
 
 

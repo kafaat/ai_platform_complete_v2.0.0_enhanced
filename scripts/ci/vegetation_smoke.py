@@ -70,6 +70,7 @@ def main():
     network, raster, app = (
         f"vegetation-smoke-{kind}-{suffix}" for kind in ("net", "raster", "app")
     )
+    refused = f"vegetation-smoke-refused-{suffix}"
     receipt = {
         "started_at": datetime.now(UTC).isoformat(),
         "accepted": False,
@@ -112,6 +113,48 @@ def main():
             image_id,
             "/fixture.py",
         )
+        app_env = ()
+        if args.expect_missing_weekly:
+            # Production refuses to start with a required router missing (ARCH-01), because the
+            # container health check probes /healthz. Witness that refusal first, then boot the
+            # same image under the documented ``not_ready`` override to inspect readiness.
+            refusal = (
+                "required routers unavailable, refusing to start: insights=ModuleNotFoundError"
+            )
+            docker(
+                "run",
+                "-d",
+                "--name",
+                refused,
+                "--network",
+                "none",
+                "-e",
+                "SAHOOL_ENV=production",
+                "-e",
+                f"JWT_PUBLIC_KEY={public_key}",
+                image_id,
+            )
+            deadline = time.monotonic() + 60
+            while True:
+                logs = docker("logs", refused, check=False)
+                if refusal in logs.stdout + logs.stderr:
+                    break
+                assert time.monotonic() < deadline, "production did not refuse the missing router"
+                time.sleep(0.5)
+            # The supervisor may keep respawning workers, so the container can stay running;
+            # what matters is that no worker ever serves liveness.
+            running = docker("inspect", "--format", "{{.State.Running}}", refused, check=False)
+            if running.stdout.strip() == "true":
+                try:
+                    get(refused, "/healthz")
+                except (OSError, ValueError, subprocess.CalledProcessError):
+                    pass
+                else:
+                    raise AssertionError(
+                        "production served liveness with the weekly router missing"
+                    )
+            receipt["production_startup_refused"] = True
+            app_env = ("-e", "SAHOOL_ROUTER_LOAD_POLICY=not_ready")
         docker(
             "run",
             "-d",
@@ -119,6 +162,7 @@ def main():
             app,
             "--network",
             network,
+            *app_env,
             "-e",
             "SAHOOL_ENV=production",
             "-e",
@@ -159,7 +203,9 @@ def main():
             assert ready["dependencies"]["raster_service"] == "ready"
             assert WEEKLY not in schema["paths"]
             check_routes(schema, {p: m for p, m in contract["routes"].items() if p != WEEKLY})
-            receipt["mutation_detected"] = "weekly_module_missing_but_build_and_liveness_succeed"
+            receipt["mutation_detected"] = (
+                "weekly_module_missing_refuses_production_start_and_fails_readiness"
+            )
         else:
             check_routes(schema, contract["routes"])
             imports = docker(
@@ -188,7 +234,7 @@ def main():
             receipt["route_methods_checked"] = sum(map(len, contract["routes"].values()))
         receipt["accepted"] = True
     finally:
-        for name in (app, raster):
+        for name in (app, raster, *([refused] if args.expect_missing_weekly else [])):
             logs = docker("logs", name, check=False)
             (args.output / f"{name}.log").write_text(logs.stdout + logs.stderr, encoding="utf-8")
             if not receipt["accepted"]:

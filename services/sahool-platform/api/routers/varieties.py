@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.food_grain_varieties import (
@@ -18,7 +19,7 @@ from api.food_grain_varieties import (
     list_food_grain_varieties,
     quality_issues,
 )
-from api.main import UserSchema, get_current_user
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 

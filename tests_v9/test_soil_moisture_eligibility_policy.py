@@ -173,7 +173,7 @@ def test_a_non_available_unit_never_changes_urgency(pct, unit_kind):
 
 def test_the_alert_path_does_not_pass_raw_value_pct():
     """`_evaluate_field_alerts_persist` used `soil_reading.value_pct` with no age/quality check."""
-    tree = ast.parse((_PLATFORM / "api" / "main.py").read_text(encoding="utf-8"))
+    tree = ast.parse((_PLATFORM / "api" / "platform_runtime.py").read_text(encoding="utf-8"))
     fn = next(
         node
         for node in ast.walk(tree)

@@ -296,6 +296,11 @@ def test_cache_stats_reports_the_backend_and_counts_real_entries(client, monkeyp
         "stale_ttl_s": int(cache.STALE_TTL_S),
         "redis_configured": False,
         "entries": 0,
+        # PERF-07: the local fallback reports its bound and what it evicted.
+        "local_entries": 0,
+        "local_max_entries": cache.LOCAL_MAX_ENTRIES,
+        "local_expired_evictions": cache._LOCAL_EXPIRED_EVICTIONS,
+        "local_size_evictions": cache._LOCAL_SIZE_EVICTIONS,
     }
     _stub_hourly_fetch(monkeypatch, _provider())
     assert client.post("/v1/weather/agro/etc/hourly", json=_ETC_BODY).status_code == 200

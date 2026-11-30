@@ -15,18 +15,60 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
+import time
 import uuid
 from datetime import UTC, datetime
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, status
 
-from api.main import UserSchema, get_current_user
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 _logger = logging.getLogger("sahool.field_intelligence")
 
 _FIELD_INTELLIGENCE_JOBS: dict[str, dict] = {}
 _JOB_TERMINAL_STATES = {"completed", "failed", "cancelled"}
+# PERF-06: the registry is in-process and was never pruned, so every finished job kept its
+# full result for the life of the worker. Finished jobs now expire, the registry is capped,
+# and an expired id answers 410 instead of an undistinguishable 404. Running jobs are never
+# evicted; when they alone fill the registry, a new job is refused (429).
+# The registry stays per-process: a restart or another worker does not know a job.
+_JOB_RESULT_TTL_S = float(os.getenv("FIELD_INTELLIGENCE_JOB_TTL_S", "900"))
+_JOB_MAX_ENTRIES = max(1, int(os.getenv("FIELD_INTELLIGENCE_JOB_MAX_ENTRIES", "512")))
+_JOB_TOMBSTONE_MAX = 4096
+_EXPIRED_JOBS: dict[str, str] = {}  # job_id -> tenant_id, oldest first
+
+
+def _expire_job(job_id: str) -> None:
+    job = _FIELD_INTELLIGENCE_JOBS.pop(job_id, None)
+    if job is None:
+        return
+    _EXPIRED_JOBS[job_id] = str(job.get("tenant_id"))
+    while len(_EXPIRED_JOBS) > _JOB_TOMBSTONE_MAX:
+        _EXPIRED_JOBS.pop(next(iter(_EXPIRED_JOBS)))
+
+
+def _prune_jobs(now: float | None = None, *, reserve: int = 0) -> None:
+    """Expire finished jobs past their TTL, then the oldest finished ones above the cap.
+
+    ``reserve`` is the number of slots the caller is about to fill: admission passes 1 so a
+    registry full of finished results makes room instead of refusing new work until the TTL.
+    """
+    now = time.monotonic() if now is None else now
+    finished = [
+        (job.get("finished_monotonic", now), job_id)
+        for job_id, job in _FIELD_INTELLIGENCE_JOBS.items()
+        if job.get("status") in _JOB_TERMINAL_STATES
+    ]
+    for finished_at, job_id in finished:
+        if now - finished_at > _JOB_RESULT_TTL_S:
+            _expire_job(job_id)
+    overflow = len(_FIELD_INTELLIGENCE_JOBS) + reserve - _JOB_MAX_ENTRIES
+    if overflow > 0:
+        for _, job_id in sorted(finished)[:overflow]:
+            _expire_job(job_id)
 
 
 def _utcnow_iso() -> str:
@@ -52,8 +94,13 @@ def _job_public(job: dict, *, include_result: bool = True) -> dict:
 
 
 def _authorize_job(job_id: str, user: UserSchema) -> dict:
+    _prune_jobs()
     job = _FIELD_INTELLIGENCE_JOBS.get(job_id)
     if job is None:
+        if _EXPIRED_JOBS.get(job_id) == str(user.tenant_id):
+            raise HTTPException(
+                status_code=status.HTTP_410_GONE, detail="field_intelligence_job_expired"
+            )
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="field_intelligence_job_not_found"
         )
@@ -70,6 +117,8 @@ def _patch_job(job_id: str, **updates: object) -> dict | None:
         return None
     job.update(updates)
     job["updated_at"] = _utcnow_iso()
+    if job.get("status") in _JOB_TERMINAL_STATES:
+        job.setdefault("finished_monotonic", time.monotonic())
     return job
 
 
@@ -144,7 +193,7 @@ async def _persist_evidence_snapshot(user: UserSchema, field_id: str, response: 
     """
     from core.evidence_snapshot import build_snapshot_payload
 
-    from api.main import _DB_POOL, tenant_connection
+    from api.platform_runtime import _DB_POOL, tenant_connection
 
     if _DB_POOL is None:
         return None
@@ -179,7 +228,7 @@ async def _persist_evidence_graph_rows(
     """
     from core.evidence_graph_normalize import normalize_graph_to_rows
 
-    from api.main import tenant_connection
+    from api.platform_runtime import tenant_connection
 
     rows = normalize_graph_to_rows(response.get("evidence_graph"))
     if not rows["nodes"] and not rows["edges"]:
@@ -241,15 +290,17 @@ async def _fetch_card_signals(
         weather_window_signal,
     )
 
-    from api.main import _DB_POOL, tenant_connection
+    from api.platform_runtime import _DB_POOL, tenant_connection
 
     signals: dict = {}
+    # PERF-01: the four adapters below do synchronous HTTP. Each runs in a worker thread so a
+    # slow upstream cannot stall the event loop (job status polls, other requests).
     # provider_status من raster-service (/v1/providers/status) — آمن الفشل (raster متعذّر
     # ⇒ القسم يبقى missing بصدق). خارج معاملة القاعدة كي لا يعطّله تعذّرها.
     try:
         from core.field_intelligence_adapters import fetch_provider_status
 
-        ps = provider_status_signal(fetch_provider_status())
+        ps = provider_status_signal(await asyncio.to_thread(fetch_provider_status))
         if ps:
             signals["provider_status"] = ps
     except Exception as exc:  # noqa: BLE001 — تغذية اختياريّة.
@@ -264,7 +315,11 @@ async def _fetch_card_signals(
         from core.field_intelligence_adapters import fetch_terrain_summary
 
         ts = terrain_signal(
-            fetch_terrain_summary(SimpleNamespace(field_id=field_id), tenant_id=user.tenant_id)
+            await asyncio.to_thread(
+                fetch_terrain_summary,
+                SimpleNamespace(field_id=field_id),
+                tenant_id=user.tenant_id,
+            )
         )
         if ts:
             signals["terrain"] = ts
@@ -280,7 +335,9 @@ async def _fetch_card_signals(
             from core.field_intelligence_adapters import fetch_soil_baseline
 
             sb = soil_baseline_signal(
-                fetch_soil_baseline(SimpleNamespace(field_id=field_id, lat=lat, lon=lon))
+                await asyncio.to_thread(
+                    fetch_soil_baseline, SimpleNamespace(field_id=field_id, lat=lat, lon=lon)
+                )
             )
             if sb:
                 signals["soil_baseline"] = sb
@@ -295,7 +352,10 @@ async def _fetch_card_signals(
             from core.field_intelligence_adapters import weather_forecast_adapter
 
             ww = weather_window_signal(
-                weather_forecast_adapter(SimpleNamespace(field_id=field_id, lat=lat, lon=lon))
+                await asyncio.to_thread(
+                    weather_forecast_adapter,
+                    SimpleNamespace(field_id=field_id, lat=lat, lon=lon),
+                )
             )
             if ww:
                 signals["weather_window"] = ww
@@ -482,6 +542,14 @@ async def field_intelligence_analyze(
     غالباً يعني أن العميل أغلق الاتصال قبل انتهاء التحليل. العقد الجديد:
     POST ⇒ queued job خلال <1s، ثم GET /jobs/{job_id} أو WebSocket/polling للنتيجة.
     """
+    _prune_jobs(reserve=1)
+    if len(_FIELD_INTELLIGENCE_JOBS) >= _JOB_MAX_ENTRIES:
+        # Everything left is still running: refuse rather than evict a live job.
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="field_intelligence_job_capacity_reached",
+            headers={"Retry-After": "30"},
+        )
     job_id = f"fia_{uuid.uuid4().hex[:16]}"
     now = _utcnow_iso()
     _FIELD_INTELLIGENCE_JOBS[job_id] = {
@@ -544,7 +612,7 @@ async def field_evidence_graph_latest(
 
     صدق: لا لقطة بعد ⇒ ``{available: false}`` (لا اختلاق). القاعدة معطّلة ⇒ نفسه.
     """
-    from api.main import _DB_POOL, tenant_connection
+    from api.platform_runtime import _DB_POOL, tenant_connection
 
     if _DB_POOL is None:
         return {"field_id": field_id, "available": False, "reason": "db_disabled"}
@@ -578,7 +646,7 @@ async def field_evidence_graph_timeline(
     يخدم audit «كيف تطوّرت الأدلّة/التوصية عبر الزمن» دون نقل الرسم كاملاً كلّ مرّة.
     معزول بالمستأجِر (RLS). لا لقطات ⇒ قائمة فارغة صريحة.
     """
-    from api.main import _DB_POOL, tenant_connection
+    from api.platform_runtime import _DB_POOL, tenant_connection
 
     if _DB_POOL is None:
         return {"field_id": field_id, "snapshots": [], "reason": "db_disabled"}
@@ -614,7 +682,7 @@ async def evidence_graph_analytics(
     """
     from core.evidence_graph_analytics import shape_gap_analytics
 
-    from api.main import _DB_POOL, tenant_connection
+    from api.platform_runtime import _DB_POOL, tenant_connection
 
     if _DB_POOL is None:
         return {
@@ -646,7 +714,7 @@ async def field_evidence_graph_nodes(
     """
     from core.evidence_graph_analytics import shape_field_graph
 
-    from api.main import _DB_POOL, tenant_connection
+    from api.platform_runtime import _DB_POOL, tenant_connection
 
     if _DB_POOL is None:
         return {"field_id": field_id, "available": False, "reason": "db_disabled"}

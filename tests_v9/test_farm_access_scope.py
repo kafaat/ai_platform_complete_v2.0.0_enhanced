@@ -35,7 +35,7 @@ from core.canonical_schemas import UserRole, UserSchema  # noqa: E402
 pytestmark = pytest.mark.unit
 
 TENANT = "00000000-0000-0000-0000-0000000000a1"
-MAIN = PLATFORM / "api" / "main.py"
+MAIN = PLATFORM / "api" / "platform_runtime.py"
 
 
 @pytest.fixture(autouse=True)
@@ -152,7 +152,7 @@ def test_the_farm_guc_is_set_nowhere_else_on_the_request_path():
         and isinstance(n.value, str)
         and "set_config('app.enforce_farm_scope'" in n.value
     ]
-    assert len(hits) == 1 and hits[0][0] == "main.py", hits
+    assert len(hits) == 1 and hits[0][0] == "platform_runtime.py", hits
 
 
 def test_load_farm_scope_queries_nothing_before_both_switches_hold():

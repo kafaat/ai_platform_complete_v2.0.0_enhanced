@@ -37,16 +37,12 @@ import secrets
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from api.main import (
-    Permission,
-    UserSchema,
-    _db_unavailable,
-    require_permission,
-    tenant_connection,
-)
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 logger = logging.getLogger("sahool.break_glass")
 

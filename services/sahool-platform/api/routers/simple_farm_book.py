@@ -9,14 +9,14 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
-from core.authorization import authorize
+from core import farm_operations_ledger as ledger_core
+from core.authorization import Permission, authorize
+from core.canonical_schemas import UserSchema
 from core.simple_farm_book import entries_csv, monthly_pdf, summarize_entries
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, field_validator
 
-from api.main import (
-    Permission,
-    UserSchema,
+from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
     require_permission,
@@ -137,6 +137,11 @@ async def _assert_scope(conn, tenant_id: str, req: SimpleEntryIn) -> None:
         )
         if season != 1:
             raise HTTPException(status_code=404, detail="season_not_found_for_tenant")
+        # DATA-03: the season also has to be a season of this entry's field and farm.
+        if detail := await ledger_core.scope_conflict(
+            conn, tenant_id, field_id=req.field_id, season_id=req.season_id, farm_id=req.farm_id
+        ):
+            raise HTTPException(status_code=409, detail=detail)
     if req.party_id:
         party = await conn.fetchval(
             "SELECT 1 FROM farm_ledger_parties WHERE tenant_id=$1::uuid AND party_id=$2",

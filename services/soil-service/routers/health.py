@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import main
 import projection_observability
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from router_registry import require_all_routers_loaded
 
 router = APIRouter()
 
@@ -24,7 +25,7 @@ async def health():
     return {"status": "alive", "service": "soil-service", "version": main.VERSION}
 
 
-@router.get("/readyz")
+@router.get("/readyz", dependencies=[Depends(require_all_routers_loaded)])
 async def readyz():
     try:
         response = {"status": "ready"}

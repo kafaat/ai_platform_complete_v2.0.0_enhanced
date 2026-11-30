@@ -103,6 +103,8 @@ def test_railway_auth_dockerfile_requires_repository_root_context():
         if line.startswith("COPY "):
             sources.extend(shlex.split(line)[1:-1])
     assert "shared/" in sources
-    assert "services/auth/requirements.txt" in sources
+    # ARCH-05: the image installs from the hashed transitive lock, not the direct pins.
+    assert "services/auth/requirements.lock" in sources
+    assert "services/auth/requirements.txt" not in sources
     for source in sources:
         assert (ROOT / source).exists(), source

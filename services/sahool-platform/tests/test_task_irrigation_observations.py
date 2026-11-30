@@ -147,7 +147,7 @@ def _harness(monkeypatch, *, role=UserRole.MANAGER):
     # Load the actual permission dependency and router, without importing all
     # unrelated platform routers (which requires scipy and external engines).
     api_dir = Path(__file__).resolve().parents[1] / "api"
-    main_tree = ast.parse((api_dir / "main.py").read_text())
+    main_tree = ast.parse((api_dir / "platform_runtime.py").read_text(encoding="utf-8"))
     # require_permission and the revocation helpers it calls (#1449), lifted from main.py.
     lifted = [
         node
@@ -171,7 +171,7 @@ def _harness(monkeypatch, *, role=UserRole.MANAGER):
         compile(ast.Module(body=lifted, type_ignores=[]), "permission_dependency", "exec"),
         scope,
     )
-    stub = types.ModuleType("api.main")
+    stub = types.ModuleType("api.platform_runtime")
     for name, value in {
         "Permission": Permission,
         "UserSchema": UserSchema,
@@ -193,7 +193,7 @@ def _harness(monkeypatch, *, role=UserRole.MANAGER):
         "_row_to_task": None,
     }.items():
         setattr(stub, name, value)
-    monkeypatch.setitem(sys.modules, "api.main", stub)
+    monkeypatch.setitem(sys.modules, "api.platform_runtime", stub)
     app = FastAPI()
     for router_name in ("tasks", "observations"):
         name = "task_observation_router_under_test_" + router_name

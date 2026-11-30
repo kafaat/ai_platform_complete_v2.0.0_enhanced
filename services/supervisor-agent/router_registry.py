@@ -10,33 +10,108 @@ from __future__ import annotations
 
 import importlib
 import logging
+import os
 import pkgutil
+
+from fastapi import APIRouter, HTTPException, Request
 
 logger = logging.getLogger("supervisor-agent")
 
 
-def register_routers(app) -> list[str]:
+_IMPORTING: set[str] = set()  # router modules a registration is importing right now
+
+REQUIRED_ROUTER_MODULES: frozenset[str] = frozenset(
+    {
+        "agent",
+        "health",
+    }
+)
+
+
+def _refuse_startup_on_router_failure() -> bool:
+    """Production refuses to start with a required router missing; elsewhere stay diagnosable.
+
+    The container and Compose health checks probe ``/healthz``, so a 503 on ``/readyz`` alone
+    would not stop traffic there. ``SAHOOL_ROUTER_LOAD_POLICY`` (``fail_startup`` or
+    ``not_ready``) overrides the default derived from ``SAHOOL_ENV``.
+    """
+    policy = os.getenv("SAHOOL_ROUTER_LOAD_POLICY", "").strip().lower()
+    if policy in {"fail_startup", "not_ready"}:
+        return policy == "fail_startup"
+    return os.getenv("SAHOOL_ENV", "").strip().lower() in {"production", "prod"}
+
+
+def register_routers(app, *, required: frozenset[str] | None = None) -> list[str]:
     """يضمّ كلّ ``router`` في حزمة ``routers/`` إلى ``app``. يُرجِع أسماء ما سُجِّل.
 
     آمن: غياب الحزمة أو تعذّر استيراد وحدة لا يُسقِط التطبيق (يُسجَّل ويُتخطّى).
     """
     registered: list[str] = []
+    # ARCH-01: liveness survives a broken router, readiness does not. /readyz reads this
+    # mapping (module name -> exception class name, never the message) and answers 503.
+    failures: dict[str, str] = {}
+    app.state.router_import_failures = failures
     try:
         import routers as _routers_pkg
-    except ImportError:
-        return registered
+    except ImportError as exc:
+        failures["routers"] = type(exc).__name__
+        return _settle(registered, failures)
+    deferred: set[str] = set()
     for mod_info in sorted(pkgutil.iter_modules(_routers_pkg.__path__)):
+        if mod_info.name in _IMPORTING:
+            # Re-entrant registration (``main`` loaded under a second module name while this
+            # router is still importing): the outer registration includes it when it finishes.
+            deferred.add(mod_info.name)
+            continue
+        _IMPORTING.add(mod_info.name)
         try:
             mod = importlib.import_module(f"routers.{mod_info.name}")
-        except Exception:  # noqa: BLE001 — وحدة معطّلة لا تُسقِط الخدمة كلّها
+        except Exception as exc:  # noqa: BLE001 — recorded for readiness, liveness stays up
+            failures[mod_info.name] = type(exc).__name__
             logger.exception("تعذّر استيراد راوتر routers.%s — يُتخطّى", mod_info.name)
             continue
+        finally:
+            _IMPORTING.discard(mod_info.name)
         router = getattr(mod, "router", None)
-        if router is not None:
-            _include_flat(app, router)
-            registered.append(mod_info.name)
-            logger.info("راوتر مُسجَّل تلقائيّاً: routers.%s", mod_info.name)
+        if not isinstance(router, APIRouter) or not router.routes:
+            # No exception is raised for this, and the routes are just as absent.
+            failures[mod_info.name] = "RouterNotExported"
+            logger.error("routers.%s exports no router with routes", mod_info.name)
+            continue
+        _include_flat(app, router)
+        registered.append(mod_info.name)
+        logger.info("راوتر مُسجَّل تلقائيّاً: routers.%s", mod_info.name)
+    expected = REQUIRED_ROUTER_MODULES if required is None else required
+    for name in sorted(expected - set(registered) - set(failures) - deferred):
+        failures[name] = "RouterModuleMissing"  # never discovered: deleted or not packaged
+        logger.error("required router routers.%s was not found", name)
+    return _settle(registered, failures)
+
+
+def _settle(registered: list[str], failures: dict[str, str]) -> list[str]:
+    if failures and _refuse_startup_on_router_failure():
+        summary = ", ".join(f"{name}={kind}" for name, kind in sorted(failures.items()))
+        raise RuntimeError(f"required routers unavailable, refusing to start: {summary}")
     return registered
+
+
+def require_all_routers_loaded(request: Request) -> None:
+    """Readiness dependency (ARCH-01): 503 while any required router is unavailable.
+
+    The process stays alive (``/healthz``) so the failure can be diagnosed, but it does not
+    advertise readiness with part of its API missing. The body names modules and exception
+    classes only, never the exception message.
+    """
+    failures = getattr(request.app.state, "router_import_failures", None)
+    if failures:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "status": "not_ready",
+                "reason": "router_import_failures",
+                "router_import_failures": dict(sorted(failures.items())),
+            },
+        )
 
 
 def _include_flat(app, router) -> None:

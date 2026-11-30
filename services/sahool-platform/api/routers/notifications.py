@@ -18,6 +18,8 @@ import asyncio
 import json
 import logging
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import (
     APIRouter,
     Depends,
@@ -28,12 +30,10 @@ from fastapi import (
 from pydantic import BaseModel, Field
 
 from api.alert_models import _ALERT_SEVERITIES
-from api.main import (
+from api.api_models import NotificationPreferences
+from api.platform_runtime import (
     _NOTIF_EVENT_TYPES,
     _PREF_SELECT_COLS,
-    NotificationPreferences,
-    Permission,
-    UserSchema,
     _db_unavailable,
     _emit_domain_event,
     _row_to_prefs,

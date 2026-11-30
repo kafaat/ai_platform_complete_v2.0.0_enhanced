@@ -20,7 +20,7 @@ import logging
 from datetime import UTC, date, datetime, timedelta
 from typing import ClassVar, Literal
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -49,6 +49,29 @@ class FieldSummary(BaseModel):
     lat: float | None = None
     lon: float | None = None
     geometry: dict | None = None
+
+
+class FieldListTotals(BaseModel):
+    """Whole-tenant totals. They never describe one page (PERF-03)."""
+
+    field_count: int
+    area_ha: float
+    crop_count: int
+    ready_count: int
+
+
+class FieldListPage(BaseModel):
+    """One bounded page of the field list, ordered by ``(name, field_id)``.
+
+    ``total`` counts the rows matching the search; ``totals`` cover every field of the tenant.
+    ``next_cursor`` is the next offset as text, or None on the last page.
+    """
+
+    items: list[FieldSummary]
+    total: int
+    limit: int
+    next_cursor: str | None = None
+    totals: FieldListTotals
 
 
 # ─── تفاصيل الحقل المتقدّمة (v37) — ملء تدريجيّ بعد الإنشاء ────────
@@ -660,3 +683,90 @@ async def _reject_field_overlap(
                 ],
             },
         )
+
+
+FIELD_LIST_MAX_PAGE = 200
+_FIELD_SEARCH_COLUMNS = ("name", "crop", "field_code", "region", "country")
+_FIELD_LIST_TOTALS_SQL = (
+    "SELECT count(*) AS field_count, coalesce(sum(area_ha), 0) AS area_ha, "
+    "count(DISTINCT crop) FILTER (WHERE crop IS NOT NULL AND crop <> '') AS crop_count, "
+    "count(*) FILTER (WHERE EXISTS (SELECT 1 FROM field_state fs "
+    "WHERE fs.field_id = fields.field_id AND fs.tenant_id = fields.tenant_id "
+    "AND fs.validity = 'valid' AND fs.execution_mode = 'auto')) AS ready_count "
+    "FROM fields WHERE tenant_id = $1::uuid"
+)
+
+
+def field_list_query(
+    tenant_id: str, *, q: str | None, include_geometry: bool
+) -> tuple[str, str, list]:
+    """``(select, where, args)`` for the field list. Search text is always a bound parameter."""
+    geometry = "geometry" if include_geometry else "NULL::jsonb AS geometry"
+    select = (
+        "SELECT field_id, farm_id, name, area_ha, crop, soil_type, manager, "
+        "field_code, description, water_source, ownership_type, country, region, "
+        f"lat, lon, {geometry}, {_FIELD_QUALITY_SELECT} FROM fields"
+    )
+    where, args = "WHERE tenant_id = $1::uuid", [tenant_id]
+    term = (q or "").strip()
+    if term:
+        # ILIKE wildcards in the user's text are literals, not patterns.
+        escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        args.append(f"%{escaped}%")
+        where += " AND (" + " OR ".join(f"{c} ILIKE $2" for c in _FIELD_SEARCH_COLUMNS) + ")"
+    return select, where, args
+
+
+class FieldListParams:
+    """Query parameters of the field list (PERF-03)."""
+
+    def __init__(
+        self,
+        limit: int | None = None,
+        offset: int = 0,
+        q: str | None = Query(None, max_length=120),
+        include_geometry: bool = True,
+    ):
+        self.limit, self.offset, self.q, self.include_geometry = limit, offset, q, include_geometry
+
+
+async def read_field_list(
+    conn, tenant_id: str, page: FieldListParams
+) -> list[FieldSummary] | FieldListPage:
+    """The tenant's fields ordered by ``(name, field_id)``: one page with ``limit``, else all.
+
+    With ``limit`` (1..200) the answer is ``{items, total, limit, next_cursor, totals}``; ``q``
+    searches on the server and ``include_geometry=false`` leaves the polygons out. ``totals``
+    cover the whole tenant whatever the page or the search, so a page is never read as the farm.
+    """
+    limit, offset = page.limit, page.offset
+    select, where, args = field_list_query(
+        tenant_id, q=page.q, include_geometry=page.include_geometry
+    )
+    order = "ORDER BY name, field_id"
+    if limit is None:
+        rows = await conn.fetch(f"{select} {where} {order}", *args)  # noqa: S608 — fixed fragments, bound values
+        return [_row_to_field_summary(r) for r in rows]
+    eff_limit = max(1, min(int(limit), FIELD_LIST_MAX_PAGE))
+    eff_offset = max(0, int(offset))
+    total = int(await conn.fetchval(f"SELECT count(*) FROM fields {where}", *args) or 0)  # noqa: S608
+    totals = await conn.fetchrow(_FIELD_LIST_TOTALS_SQL, tenant_id)
+    rows = await conn.fetch(
+        f"{select} {where} {order} LIMIT ${len(args) + 1} OFFSET ${len(args) + 2}",  # noqa: S608
+        *args,
+        eff_limit,
+        eff_offset,
+    )
+    items = [_row_to_field_summary(r) for r in rows]
+    return FieldListPage(
+        items=items,
+        total=total,
+        limit=eff_limit,
+        next_cursor=str(eff_offset + eff_limit) if eff_offset + len(items) < total else None,
+        totals=FieldListTotals(
+            field_count=int(totals["field_count"]),
+            area_ha=float(totals["area_ha"]),
+            crop_count=int(totals["crop_count"]),
+            ready_count=int(totals["ready_count"]),
+        ),
+    )

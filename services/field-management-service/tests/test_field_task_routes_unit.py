@@ -117,8 +117,10 @@ def test_role_permissions_equal_the_platform_matrix():
         platform_granted = {p.value for p in auth._ROLE_PERMISSIONS[platform_role]}
         assert granted == platform_granted & ROUTE_PERMISSIONS, platform_role.value
     assert set(fm_gateway.ROLE_PERMISSIONS) == {r.value for r in tenant_roles}
-    # Every alias the gateway accepts is the platform's alias (api/main.py:_ROLE_ALIASES).
-    main_src = (ROOT / "services/sahool-platform/api/main.py").read_text(encoding="utf-8")
+    # Every alias the gateway accepts is the platform's alias (api/platform_runtime.py:_ROLE_ALIASES).
+    main_src = (ROOT / "services/sahool-platform/api/platform_runtime.py").read_text(
+        encoding="utf-8"
+    )
     for alias, role in fm_gateway.ROLE_ALIASES.items():
         assert f'"{alias}": UserRole.{role.upper()}' in main_src, alias
 

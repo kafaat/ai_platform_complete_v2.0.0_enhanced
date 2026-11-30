@@ -20,9 +20,11 @@ from time import monotonic
 from typing import Literal
 from uuid import uuid4
 
+from core.authorization import Permission
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
+from api.platform_runtime import require_permission
 from api.service_token_auth import _require_service_token
 from api.weather_advice import (  # noqa: E402 — moved out (router size ratchet)
     _operation_plan_save_refusal,
@@ -1333,7 +1335,7 @@ async def _persist_weather_decision_record(conn, user, record: dict) -> str | No
     from uuid import uuid4 as _uuid4
 
     from api.decision_service_client import record_decision as _mirror_decision_to_service
-    from api.main import _emit_domain_event
+    from api.platform_runtime import _emit_domain_event
 
     decision_id = f"weather-{_uuid4().hex[:16]}"
     from api.decision_sor_mode import (
@@ -2674,11 +2676,7 @@ class WeatherAlertsNotifyRequest(BaseModel):
 )
 async def weather_alerts_notify(
     req: WeatherAlertsNotifyRequest,
-    user=Depends(
-        __import__("api.main", fromlist=["require_permission", "Permission"]).require_permission(
-            __import__("api.main", fromlist=["Permission"]).Permission.OBSERVATION_RECORD
-        )
-    ),
+    user=Depends(require_permission(Permission.OBSERVATION_RECORD)),
 ):
     """يحوّل تنبيهات الطقس المشتقّة إلى إشعارات حقيقيّة لحقلٍ مُعيَّن.
 
@@ -2704,7 +2702,7 @@ async def weather_alerts_notify(
 
     import uuid as _uuid
 
-    from api.main import _db_unavailable, _emit_domain_event, tenant_connection
+    from api.platform_runtime import _db_unavailable, _emit_domain_event, tenant_connection
 
     created: list[dict] = []
     try:
@@ -2768,11 +2766,7 @@ async def weather_alerts_notify(
 )
 async def weather_create_task_from_operation_plan(
     req: WeatherTaskFromPlanRequest,
-    user=Depends(
-        __import__("api.main", fromlist=["require_permission", "Permission"]).require_permission(
-            __import__("api.main", fromlist=["Permission"]).Permission.FIELD_EDIT
-        )
-    ),
+    user=Depends(require_permission(Permission.FIELD_EDIT)),
 ):
     """ينشئ مهمة حقل من أفضل نافذة في Weather Operation Plan.
 
@@ -2813,7 +2807,7 @@ async def weather_create_task_from_operation_plan(
     draft["estimated_cost_usd"] = req.estimated_cost_usd
 
     try:
-        from api.main import (
+        from api.platform_runtime import (
             _TASK_COLS,
             _db_unavailable,
             _emit_domain_event,
@@ -2867,7 +2861,7 @@ async def weather_create_task_from_operation_plan(
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001
-        from api.main import _db_unavailable
+        from api.platform_runtime import _db_unavailable
 
         raise _db_unavailable("إنشاء مهمة من خطة الطقس", e) from e
     _record_weather_observation(
@@ -2889,11 +2883,7 @@ async def weather_create_task_from_operation_plan(
 )
 async def weather_recommendation_from_operation_plan(
     req: WeatherRecommendationFromPlanRequest,
-    user=Depends(
-        __import__("api.main", fromlist=["require_permission", "Permission"]).require_permission(
-            __import__("api.main", fromlist=["Permission"]).Permission.RECOMMENDATION_REQUEST
-        )
-    ),
+    user=Depends(require_permission(Permission.RECOMMENDATION_REQUEST)),
 ):
     """يحفظ توصية طقس تشغيلية في جدول recommendations أو يعيدها كـdry-run."""
     plan = await weather_operation_plan(
@@ -2927,7 +2917,7 @@ async def weather_recommendation_from_operation_plan(
     try:
         import json as _json
 
-        from api.main import _db_unavailable, _emit_domain_event, tenant_connection
+        from api.platform_runtime import _db_unavailable, _emit_domain_event, tenant_connection
 
         async with tenant_connection(user) as conn:
             # G1: the point comes from the map click; the field must contain it.
@@ -2973,7 +2963,7 @@ async def weather_recommendation_from_operation_plan(
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001
-        from api.main import _db_unavailable
+        from api.platform_runtime import _db_unavailable
 
         raise _db_unavailable("حفظ توصية من خطة الطقس", e) from e
     _record_weather_observation("recommendation-from-operation-plan", cache_state="saved")

@@ -19,7 +19,7 @@ _PLATFORM = os.path.join(os.path.dirname(__file__), "..", "services/sahool-platf
 if _PLATFORM not in sys.path:
     sys.path.insert(0, _PLATFORM)
 
-from api.economic_state import economic_state  # noqa: E402
+from core.economic_state import economic_state  # noqa: E402
 
 
 def _full():

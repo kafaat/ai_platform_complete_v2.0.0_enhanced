@@ -158,7 +158,7 @@ def test_a_tokens_lifetime_equals_its_declared_window_exactly():
     محايدة الأسطر. وترتيبُ التقييم في ``dict`` مضمونٌ يساراً-يميناً — **قِيس** لا
     افتُرِض: ``{"a": (n := 0), "b": n + 100}`` يُعطي ``b == 100``.
     """
-    source = (ROOT / "services/sahool-platform/api/main.py").read_text(encoding="utf-8")
+    source = (ROOT / "services/sahool-platform/api/platform_runtime.py").read_text(encoding="utf-8")
     start = source.index("def create_token(")
     body = source[start : source.index("\n\n\n", start)]
     executed = [

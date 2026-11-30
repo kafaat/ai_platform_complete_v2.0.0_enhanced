@@ -45,14 +45,12 @@ import logging
 import uuid
 from typing import Any
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from api.main import (
-    UserSchema,
-    WhatIfRequest,
-    get_current_user,
-)
+from api.api_models import WhatIfRequest
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 

@@ -175,13 +175,13 @@ async def test_sync_router_reports_queue_full_operations_explicitly(monkeypatch)
         )
     )
     monkeypatch.setattr(sync_router, "_OFFLINE_QUEUE", small_queue)
-    monkeypatch.setattr(sync_router.api_main, "_DB_POOL", None)
+    monkeypatch.setattr(sync_router.platform_runtime, "_DB_POOL", None)
 
     user = sync_router.UserSchema(
         user_id="u1",
         tenant_id="t1",
         name_ar="مزارع",
-        role=sync_router.api_main.UserRole.OWNER,
+        role=sync_router.platform_runtime.UserRole.OWNER,
     )
     overflow_id = "11111111-1111-4111-8111-111111111111"
     req = sync_router.SyncBatchRequest(
@@ -263,13 +263,13 @@ async def test_sync_replay_of_synced_op_does_not_stall_full_queue(monkeypatch):
         )
 
     monkeypatch.setattr(sync_router, "_OFFLINE_QUEUE", q)
-    monkeypatch.setattr(sync_router.api_main, "_DB_POOL", None)
+    monkeypatch.setattr(sync_router.platform_runtime, "_DB_POOL", None)
 
     user = sync_router.UserSchema(
         user_id="u1",
         tenant_id="t1",
         name_ar="مزارع",
-        role=sync_router.api_main.UserRole.OWNER,
+        role=sync_router.platform_runtime.UserRole.OWNER,
     )
 
     # 1) Re-sending the last already-synced op on a full queue resolves to "synced"

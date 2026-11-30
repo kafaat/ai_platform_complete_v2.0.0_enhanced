@@ -41,7 +41,8 @@
         "MQTT_USERNAME",
         "REDIS_URL",
         "SAHOOL_ALLOW_HS256_IN_PROD",
-        "SAHOOL_ENV"
+        "SAHOOL_ENV",
+        "SAHOOL_ROUTER_LOAD_POLICY"
       ],
       "container": {
         "dockerfile": "services/actuator-service/Dockerfile",
@@ -65,7 +66,8 @@
       "evidence_paths": {
         "configuration": [
           "services/actuator-service/actuator_runtime.py",
-          "services/actuator-service/provision_device_key.py"
+          "services/actuator-service/provision_device_key.py",
+          "services/actuator-service/router_registry.py"
         ],
         "metrics": [],
         "routes": [
@@ -303,6 +305,7 @@
         "REQUIRE_MFA_ROLES",
         "SAHOOL_ALLOW_HS256_IN_PROD",
         "SAHOOL_ENV",
+        "SAHOOL_ROUTER_LOAD_POLICY",
         "SMS_FROM",
         "SMS_PROVIDER_URL",
         "SMTP_FROM",
@@ -337,6 +340,7 @@
           "services/auth/mfa_enrollment.py",
           "services/auth/mfa_runtime.py",
           "services/auth/otp.py",
+          "services/auth/router_registry.py",
           "services/auth/routers/season_edge_sign.py",
           "services/auth/routers/tenants.py"
         ],
@@ -609,6 +613,7 @@
         "SAHOOL_ALLOW_HS256_IN_PROD",
         "SAHOOL_API_URL",
         "SAHOOL_ENV",
+        "SAHOOL_ROUTER_LOAD_POLICY",
         "SYNC_INTERVAL_SEC"
       ],
       "container": {
@@ -633,7 +638,8 @@
         "configuration": [
           "services/odoo-bridge/erp_provider.py",
           "services/odoo-bridge/erp_runtime.py",
-          "services/odoo-bridge/main.py"
+          "services/odoo-bridge/main.py",
+          "services/odoo-bridge/router_registry.py"
         ],
         "metrics": [],
         "routes": [
@@ -872,7 +878,8 @@
         "DATABASE_URL",
         "JWT_PUBLIC_KEY",
         "SAHOOL_ALLOW_HS256_IN_PROD",
-        "SAHOOL_ENV"
+        "SAHOOL_ENV",
+        "SAHOOL_ROUTER_LOAD_POLICY"
       ],
       "container": {
         "dockerfile": "services/guardrails-engine/Dockerfile",
@@ -897,6 +904,7 @@
         "configuration": [
           "services/guardrails-engine/human_in_loop.py",
           "services/guardrails-engine/main.py",
+          "services/guardrails-engine/router_registry.py",
           "services/guardrails-engine/routers/health.py"
         ],
         "metrics": [
@@ -1538,6 +1546,7 @@
         "S3_REGION",
         "S3_USE_SSL",
         "SAHOOL_ENV",
+        "SAHOOL_ROUTER_LOAD_POLICY",
         "SH_BASE_URL",
         "SH_CLIENT_ID",
         "SOILGRIDS_COG_DIR",
@@ -1604,6 +1613,7 @@
           "services/raster-service/raster_scene_model.py",
           "services/raster-service/raster_settings.py",
           "services/raster-service/raster_stac_runtime.py",
+          "services/raster-service/router_registry.py",
           "services/raster-service/routers/cdse_tiles.py",
           "services/raster-service/routers/fields.py",
           "services/raster-service/routers/imagery.py",
@@ -1986,6 +1996,8 @@
         "FEATURE_X",
         "FIELD_BOOTSTRAP_ENABLED",
         "FIELD_INTELLIGENCE_DIRECT_EXECUTABLE_ENABLED",
+        "FIELD_INTELLIGENCE_JOB_MAX_ENTRIES",
+        "FIELD_INTELLIGENCE_JOB_TTL_S",
         "FII_PRESCRIPTION_SEASON_MODE",
         "GEOEXPORT_DIR",
         "GUARDRAILS_TIMEOUT_S",
@@ -2033,6 +2045,7 @@
         "SAHOOL_DEBUG",
         "SAHOOL_DECISION_DISPATCH",
         "SAHOOL_DECISION_WRITE_MODE",
+        "SAHOOL_DENIAL_SUMMARY_WINDOW_DAYS",
         "SAHOOL_DEV_AUTH",
         "SAHOOL_ENV",
         "SAHOOL_FARM_SCOPE_ENFORCE",
@@ -2137,6 +2150,7 @@
           "services/sahool-platform/api/onboarding.py",
           "services/sahool-platform/api/phase_runtime_store.py",
           "services/sahool-platform/api/phase_runtime_workers.py",
+          "services/sahool-platform/api/platform_runtime.py",
           "services/sahool-platform/api/raster_service_client.py",
           "services/sahool-platform/api/routers/agronomic_replay.py",
           "services/sahool-platform/api/routers/compat_gateway.py",
@@ -2152,6 +2166,7 @@
           "services/sahool-platform/api/routers/execution_feedback.py",
           "services/sahool-platform/api/routers/execution_lineage.py",
           "services/sahool-platform/api/routers/farm_operations_ledger.py",
+          "services/sahool-platform/api/routers/field_intelligence.py",
           "services/sahool-platform/api/routers/field_twin.py",
           "services/sahool-platform/api/routers/gis_cloud_native.py",
           "services/sahool-platform/api/routers/gis_kernel.py",
@@ -2187,6 +2202,7 @@
           "services/sahool-platform/core/field_intelligence_adapters.py",
           "services/sahool-platform/core/field_intelligence_coordinator.py",
           "services/sahool-platform/core/pest_escalation_flow.py",
+          "services/sahool-platform/core/tenant_audit.py",
           "services/sahool-platform/core/workflow_engine.py",
           "services/sahool-platform/workers/canonical_execution_learning_worker.py"
         ],
@@ -2601,6 +2617,8 @@
       "configuration": [
         "DATABASE_URL",
         "NATS_URL",
+        "SAHOOL_ENV",
+        "SAHOOL_ROUTER_LOAD_POLICY",
         "SOILGRIDS_CACHE_TTL_SECONDS",
         "SOILGRIDS_ROUTE_WAIT_SECONDS",
         "SOILGRIDS_TIMEOUT",
@@ -2638,6 +2656,7 @@
           "services/soil-service/main.py",
           "services/soil-service/projection_jobs.py",
           "services/soil-service/projection_observability.py",
+          "services/soil-service/router_registry.py",
           "services/soil-service/routers/soil_profile.py",
           "services/soil-service/soilgrids_client.py"
         ],
@@ -2719,6 +2738,7 @@
         "PLATFORM_URL",
         "SAHOOL_ALLOW_HS256_IN_PROD",
         "SAHOOL_ENV",
+        "SAHOOL_ROUTER_LOAD_POLICY",
         "WEATHER_SERVICE_URL"
       ],
       "container": {
@@ -2744,6 +2764,7 @@
       "evidence_paths": {
         "configuration": [
           "services/supervisor-agent/main.py",
+          "services/supervisor-agent/router_registry.py",
           "services/supervisor-agent/server_facts.py",
           "services/supervisor-agent/skills/advisory_skill.py",
           "services/supervisor-agent/skills/crop_model_skill.py",
@@ -2801,6 +2822,7 @@
         "REDIS_URL",
         "SAHOOL_ALLOW_HS256_IN_PROD",
         "SAHOOL_ENV",
+        "SAHOOL_ROUTER_LOAD_POLICY",
         "TTS_CACHE_TTL",
         "TTS_EDGE_RETRY_ATTEMPTS",
         "TTS_EDGE_RETRY_BASE_DELAY_SECONDS",
@@ -2832,6 +2854,7 @@
         "configuration": [
           "services/tts-service/main.py",
           "services/tts-service/providers.py",
+          "services/tts-service/router_registry.py",
           "services/tts-service/tts_tenant_policy.py"
         ],
         "metrics": [
@@ -2889,6 +2912,7 @@
         "RS10_BRIDGE_TIMEOUT_S",
         "SAHOOL_ALLOW_HS256_IN_PROD",
         "SAHOOL_ENV",
+        "SAHOOL_ROUTER_LOAD_POLICY",
         "TASK_SERVICE_URL",
         "VEGETATION_ANOMALY_DB_PATH",
         "VEGETATION_ANOMALY_STORE",
@@ -2929,6 +2953,7 @@
           "services/vegetation-analysis-service/decision_bridge.py",
           "services/vegetation-analysis-service/ground_verification_bridge.py",
           "services/vegetation-analysis-service/post_execution_bridge.py",
+          "services/vegetation-analysis-service/router_registry.py",
           "services/vegetation-analysis-service/routers/anomalies.py",
           "services/vegetation-analysis-service/routers/baselines.py",
           "services/vegetation-analysis-service/routers/verification.py",
@@ -2999,6 +3024,7 @@
         "REDIS_URL",
         "SAHOOL_ALLOW_HS256_IN_PROD",
         "SAHOOL_ENV",
+        "SAHOOL_ROUTER_LOAD_POLICY",
         "VIDEO_STRICT_READY",
         "ZLMEDIAKIT_URL",
         "ZLMEDIA_API_URL"
@@ -3023,6 +3049,7 @@
       "evidence_paths": {
         "configuration": [
           "services/video-processor/main.py",
+          "services/video-processor/router_registry.py",
           "services/video-processor/stream_events.py"
         ],
         "metrics": [],
@@ -3071,6 +3098,7 @@
         "OPEN_METEO_COMMERCIAL_MODE",
         "OPEN_METEO_FORECAST_URL",
         "REDIS_URL",
+        "WEATHER_CACHE_LOCAL_MAX_ENTRIES",
         "WEATHER_CACHE_STALE_TTL_S",
         "WEATHER_CACHE_TTL_S",
         "WEATHER_OPEN_METEO_BREAKER_FAILURES",

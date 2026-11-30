@@ -1,7 +1,7 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { RefreshCw, Search, Sprout, Layers, ChevronLeft, Plus } from 'lucide-react';
-import { useFields } from '../hooks/useApi';
+import { useFieldsPaged } from '../hooks/useApi';
 import { useFieldContextStore } from '../hooks/useFieldContext';
 import { useAuthStore } from '../hooks/useAuth';
 import { canMutate } from '../lib/permissions';
@@ -31,30 +31,41 @@ function text(v: unknown, fallback = '—') {
 }
 
 export default function MyFieldsPage() {
-  const { data, isLoading, isError, refetch, isFetching } = useFields();
+  const [q, setQ] = useState('');
+  // The search runs on the server; wait for a pause in typing before asking.
+  const [search, setSearch] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(q), 300);
+    return () => clearTimeout(timer);
+  }, [q]);
+  const {
+    data, isLoading, isError, refetch, isFetching, hasNextPage, fetchNextPage, isFetchingNextPage,
+  } = useFieldsPaged(search);
   const navigate = useNavigate();
   const setSelectedField = useFieldContextStore((s) => s.setSelectedField);
   const { user } = useAuthStore();
   const mutateAllowed = canMutate(user?.role);
-  const [q, setQ] = useState('');
-  const rawFields = (data?.fields ?? []) as Record<string, unknown>[];
-  const fields = useMemo(() => rawFields.map((f) => ({ raw: f, opt: toFieldOption(f as any) })), [rawFields]);
-  const filtered = useMemo(() => {
-    const term = q.trim().toLowerCase();
-    if (!term) return fields;
-    return fields.filter(({ raw, opt }) =>
-      [opt.name, opt.crop, raw.field_code, raw.region, raw.country]
-        .map((x) => String(x ?? '').toLowerCase())
-        .some((x) => x.includes(term)),
-    );
-  }, [fields, q]);
+  const pages = data?.pages;
+  const fields = useMemo(
+    () => (pages ?? []).flatMap((page) => page.fields).map((f) => ({ raw: f, opt: toFieldOption(f as any) })),
+    [pages],
+  );
+  // Whole-tenant totals from the server: a loaded page is never presented as the farm.
+  // They do not depend on the search, so the last known ones stay up while a search loads.
+  const pageTotals = pages?.[0]?.totals ?? null;
+  const [knownTotals, setKnownTotals] = useState(pageTotals);
+  if (pageTotals && pageTotals !== knownTotals) setKnownTotals(pageTotals);
+  const totals = pageTotals ?? knownTotals;
+  const matching = pages?.[0]?.total ?? null;
+  const dash = '—';
 
-  const totalArea = fields.reduce((s, { raw }) => s + (num(raw.area_ha ?? raw.area) ?? 0), 0);
-  const crops = new Set(fields.map(({ opt }) => opt.crop).filter(Boolean)).size;
-  const ready = fields.filter(({ raw }) => String(raw.quality_grade ?? '').toUpperCase() === 'READY').length;
-
-  if (isLoading) return <LoadingState message="جارٍ تحميل حقولك…" />;
-  if (isError) return <ErrorState title="تعذّر تحميل حقولك" detail="تأكد من الاتصال أو صلاحية الجلسة." onRetry={() => refetch()} />;
+  // A search is a new query with no cached page. Replacing the whole screen while it loads
+  // would unmount the search box under the user's cursor, so only the first, unsearched load
+  // takes over the page; a search shows its loading and error in the results area.
+  const searching = search.trim() !== '';
+  const loadError = <ErrorState title="تعذّر تحميل حقولك" detail="تأكد من الاتصال أو صلاحية الجلسة." onRetry={() => refetch()} />;
+  if (isLoading && !searching) return <LoadingState message="جارٍ تحميل حقولك…" />;
+  if (isError && !searching) return loadError;
 
   return (
     <div dir="rtl" className="p-4 md:p-6 space-y-4">
@@ -88,9 +99,9 @@ export default function MyFieldsPage() {
           </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
-          <Kpi label="عدد الحقول" value={String(fields.length)} />
-          <Kpi label="إجمالي المساحة" value={`${totalArea.toFixed(1)} هـ`} />
-          <Kpi label="المحاصيل" value={String(crops)} hint={`جاهز: ${ready}`} />
+          <Kpi label="عدد الحقول" value={totals ? String(totals.field_count) : dash} />
+          <Kpi label="إجمالي المساحة" value={totals ? `${totals.area_ha.toFixed(1)} هـ` : dash} />
+          <Kpi label="المحاصيل" value={totals ? String(totals.crop_count) : dash} hint={totals ? `جاهز: ${totals.ready_count}` : undefined} />
         </div>
       </div>
 
@@ -104,13 +115,17 @@ export default function MyFieldsPage() {
         />
       </div>
 
-      {fields.length === 0 ? (
+      {isLoading ? (
+        <LoadingState message="جارٍ البحث…" />
+      ) : isError ? (
+        loadError
+      ) : fields.length === 0 && !searching ? (
         <EmptyState title="لا توجد حقول بعد" hint="أضف الحقول أولاً ليبدأ مسار الموسم والتوصيات." />
-      ) : filtered.length === 0 ? (
+      ) : fields.length === 0 ? (
         <EmptyState title="لا توجد نتائج مطابقة" hint="جرّب كلمة بحث أخرى." />
       ) : (
         <FieldsTable
-          rows={filtered}
+          rows={fields}
           onOpen={(fieldId, fieldName) => {
             // يثبت الحقل النشط في السياق المشترك ثم يفتح النمط الحالي للخريطة/CDSE.
             // MapHub يقرأ selectedFieldId عبر useSelectedField ويعرض بلاطات cdse-tiles
@@ -122,6 +137,22 @@ export default function MyFieldsPage() {
             });
           }}
         />
+      )}
+      {fields.length > 0 && (
+        <div className="flex items-center justify-between gap-3 text-sm text-sahool-muted">
+          <span data-testid="fields-page-progress">
+            {matching != null ? `معروض ${fields.length} من ${matching} حقل` : `معروض ${fields.length} حقل`}
+          </span>
+          {hasNextPage && (
+            <button
+              onClick={() => fetchNextPage()}
+              disabled={isFetchingNextPage}
+              className="rounded-xl border border-emerald-900 px-3 py-2 text-sahool-green-dark hover:bg-emerald-950/40 disabled:opacity-60"
+            >
+              {isFetchingNextPage ? 'جارٍ التحميل…' : 'تحميل المزيد'}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

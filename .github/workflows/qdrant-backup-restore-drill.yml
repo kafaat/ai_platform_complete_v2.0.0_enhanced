@@ -39,3 +39,51 @@ jobs:
             certification/evidence/qdrant_restore_drill_summary.json
           if-no-files-found: error
           retention-days: 30
+      # DATA-06: the receipts above cannot restore anything once the runner and the source are
+      # gone. The snapshot bytes are kept with their manifest, and the next job restores from
+      # them alone. They contain staging collection data; access follows this repository's
+      # artifact permissions.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qdrant-snapshot-bytes
+          path: qdrant-backup/
+          if-no-files-found: error
+          retention-days: 30
+
+  restore-from-preserved-bytes:
+    # A fresh runner with an empty Qdrant and no credentials for the source: the only input is
+    # the preserved artifact.
+    needs: qdrant-restore-drill
+    runs-on: ubuntu-24.04
+    services:
+      qdrant:
+        image: qdrant/qdrant:v1.17.1
+        env:
+          QDRANT__SERVICE__API_KEY: independent-restore-drill
+        ports:
+          - 6333:6333
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: qdrant-snapshot-bytes
+          path: preserved
+      - name: Verify the preserved bytes against their manifest
+        run: python3 scripts/qdrant/snapshot_manager.py verify --directory preserved
+      - name: Restore into the independent instance and compare counts, vectors and indexes
+        run: |
+          start=$(date +%s)
+          python3 scripts/qdrant/snapshot_manager.py restore-drill --directory preserved \
+            --url http://localhost:6333 --api-key independent-restore-drill \
+            --evidence certification/evidence/qdrant_independent_restore_summary.json
+          echo "restore_seconds=$(( $(date +%s) - start ))" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: qdrant-independent-restore-evidence
+          path: certification/evidence/qdrant_independent_restore_summary.json
+          if-no-files-found: error
+          retention-days: 30

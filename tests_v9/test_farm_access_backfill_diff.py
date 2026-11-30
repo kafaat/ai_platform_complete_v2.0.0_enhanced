@@ -93,7 +93,7 @@ def test_unresolved_and_mismatched_identities_are_listed_per_user():
 
 def test_the_role_alias_copy_matches_the_platforms_jwt_normalisation():
     """``ROLE_ALIASES`` mirrors ``api.main._ROLE_ALIASES`` (read from source, not imported)."""
-    tree = ast.parse((PLATFORM / "api" / "main.py").read_text(encoding="utf-8"))
+    tree = ast.parse((PLATFORM / "api" / "platform_runtime.py").read_text(encoding="utf-8"))
     node = next(
         n
         for n in tree.body

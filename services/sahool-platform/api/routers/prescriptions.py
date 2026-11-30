@@ -38,21 +38,20 @@ import json
 import logging
 import os
 
+from core.authorization import Permission, has_permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, Field, field_validator
 
-from api import main as api_main
+from api import platform_runtime
 from api.machinery_export import (
     MachineryExportError,
     build_prescription_isoxml,
     generate_export_package,
 )
-from api.main import (
-    Permission,
-    UserSchema,
+from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
-    has_permission,
     require_permission,
     tenant_connection,
 )
@@ -239,7 +238,7 @@ async def create_prescription(
             status_code=422,
             detail=f"نوع المنتج غير مدعوم (المسموح: {sorted(_PRODUCT_TYPES)})",
         )
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         raise HTTPException(
             status_code=503,
             detail="تعذّر حفظ الوصفة (القاعدة غير مفعّلة DATABASE_URL أو الهجرات غير مطبّقة).",
@@ -343,7 +342,7 @@ async def list_prescriptions(
     ``{field_id, prescriptions, total}``. صدق: القاعدة غير مفعّلة (``DATABASE_URL``)
     ⇒ قائمة فارغة + سبب (لا وصفات مخترَعة)؛ تعذّر القاعدة أثناء التنفيذ ⇒ 503 موثَّق.
     """
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         return {
             "field_id": field_id,
             "prescriptions": [],
@@ -419,7 +418,7 @@ async def export_prescription(
             status_code=422,
             detail="صيغة غير مدعومة (المتاح: shapefile | isoxml)",
         )
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         raise HTTPException(status_code=503, detail="القاعدة غير مفعّلة (DATABASE_URL)")
     rx: dict | None = None
     try:

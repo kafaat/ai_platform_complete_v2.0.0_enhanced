@@ -1209,7 +1209,7 @@ async def _kick_imagery_processing(
             # historical match when that exact boundary still belongs to this tenant.
             import json
 
-            from api.main import get_pool
+            from api.platform_runtime import get_pool
 
             async with get_pool().acquire() as conn:
                 async with conn.transaction():

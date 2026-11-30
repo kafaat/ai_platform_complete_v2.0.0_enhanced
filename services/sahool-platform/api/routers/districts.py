@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from core.districts.loader import (
     active_pests,
     list_districts,
@@ -16,7 +18,7 @@ from core.districts.loader import (
 )
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api.main import Permission, UserSchema, require_permission
+from api.platform_runtime import require_permission
 
 router = APIRouter()
 

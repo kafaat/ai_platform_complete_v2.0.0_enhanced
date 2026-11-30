@@ -18,6 +18,8 @@ from __future__ import annotations
 import json
 from datetime import date
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from core.gdd_phenology import resolve_stage, stage_equivalent_day
 from core.season_phenology import (
     resolve_crop_id,
@@ -26,13 +28,7 @@ from core.season_phenology import (
 )
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.main import (
-    Permission,
-    UserSchema,
-    _db_unavailable,
-    require_permission,
-    tenant_connection,
-)
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
 

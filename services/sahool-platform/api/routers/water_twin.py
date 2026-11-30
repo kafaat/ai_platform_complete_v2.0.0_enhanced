@@ -25,18 +25,18 @@ import logging
 from datetime import UTC, date, datetime
 from typing import Literal
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from core.engines.fao56 import root_depth_for_crop, taw_from_root_depth, theta_fc_wp_for_texture
 from core.field_twin import water_twin_crop_context
 from core.season_phenology import crop_kc_profile, resolve_crop_id
 from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, Field
 
-from api import main as api_main
+from api import field_context, platform_runtime
 from api.device_registry import get_device_type
 from api.irrigation_state_guard import current_ledger_row
-from api.main import (
-    Permission,
-    UserSchema,
+from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
     require_permission,
@@ -217,7 +217,7 @@ async def field_water_twin(
     season_id: str | None = None
     season_context_source = "not_loaded"
     season_context_limitations: list[str] = []
-    if api_main._DB_POOL is not None:
+    if platform_runtime._DB_POOL is not None:
         try:
             async with tenant_connection(user) as conn:
                 await _assert_field_in_tenant(conn, field_id)
@@ -237,7 +237,7 @@ async def field_water_twin(
                     req.recent_days_window,
                 )
                 # SOIL-MOISTURE-UNIT-IDENTITY-01: قراءةُ الحسّاس تُقارَن بالدفتر ولا تحكمه.
-                sensor_reading = await api_main._latest_soil_moisture(conn, field_id)
+                sensor_reading = await field_context._latest_soil_moisture(conn, field_id)
             recent = [row_to_ledger_entry(r) for r in rows]
             ctx = water_twin_crop_context(active_season, field_row)
             crop_name = ctx["crop"]

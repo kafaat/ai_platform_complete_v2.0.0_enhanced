@@ -31,6 +31,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import uuid
 from collections import deque
 from collections.abc import Callable
@@ -142,10 +143,24 @@ _SELECT_SQL = (
     "WHERE tenant_id = $1::uuid AND action LIKE 'denial:%' "
     "ORDER BY created_at DESC, id DESC LIMIT $2"
 )
+#: DATA-05: the summary counts a stated window, not the whole history. The v294 partial index
+#: bounds the page read; an all-time GROUP BY still grows with the log, so its cost is bounded
+#: by time instead and the window is reported next to the counts.
+_SUMMARY_WINDOW_DAYS_MAX = 366
 _SUMMARY_SQL = (
     "SELECT action, count(*) AS n, max(created_at) AS last_at FROM audit_log "
-    "WHERE tenant_id = $1::uuid AND action LIKE 'denial:%' GROUP BY action"
+    "WHERE tenant_id = $1::uuid AND action LIKE 'denial:%' "
+    "AND created_at >= now() - make_interval(days => $2::int) GROUP BY action"
 )
+
+
+def summary_window_days() -> int:
+    """Days the durable denial summary covers (``SAHOOL_DENIAL_SUMMARY_WINDOW_DAYS``, 1..366)."""
+    try:
+        days = int(os.getenv("SAHOOL_DENIAL_SUMMARY_WINDOW_DAYS", "30"))
+    except ValueError:
+        days = 30
+    return min(max(days, 1), _SUMMARY_WINDOW_DAYS_MAX)
 
 
 def _as_tenant_uuid(value: str | None) -> str | None:
@@ -195,7 +210,13 @@ class DenialStore:
         batch_size: int = 200,
         interval: float = 1.0,
         write_timeout: float = 5.0,
+        max_attempts: int = 5,
     ) -> None:
+        self.max_attempts = max_attempts
+        self._head_attempts = 0
+        self.requeued = 0
+        self.last_success_at: str | None = None
+        self.last_error: str | None = None
         self._pending: deque[DenialRecord] = deque(maxlen=maxlen)
         self.maxlen = maxlen
         self.batch_size = batch_size
@@ -228,6 +249,9 @@ class DenialStore:
             "written": self.written,
             "failed": self.failed,
             "dropped": self.dropped,
+            "requeued": self.requeued,
+            "last_success_at": self.last_success_at,
+            "last_error": self.last_error,
         }
 
     def start(self) -> None:
@@ -277,8 +301,11 @@ class DenialStore:
     async def flush(self) -> int:
         """يكتب كلّ المُعلَّق دفعاتٍ؛ يُعيد عدد الصفوف المكتوبة. لا يرفع أبداً.
 
-        دفعةٌ فاشلة تُعَدّ في ``failed`` وتُسقَط (best-effort؛ تبقى في الحلقة في-الذاكرة)،
-        ويتوقّف الإفراغ حتّى الدورة التالية فلا تُطرَق قاعدةٌ معطّلة في حلقة.
+        DATA-04: a failed batch goes back to the head of the queue and is retried on the next
+        cycle (the batch is one transaction, so a failure wrote none of it). After
+        ``max_attempts`` consecutive failures the head batch is counted in ``dropped`` and
+        released, so one unwritable row cannot block the rest. The queue lives in the
+        process and is not spooled to disk: a process exit still loses what is pending.
         """
         pool = self._pool()
         if pool is None or not self._pending:
@@ -293,15 +320,35 @@ class DenialStore:
                     await asyncio.wait_for(self._write(pool, batch), timeout=self.write_timeout)
                 except Exception as exc:  # noqa: BLE001 — فشل التدقيق لا يكسر شيئاً
                     self.failed += len(batch)
+                    self.last_error = type(exc).__name__
+                    self._head_attempts += 1
+                    gave_up = self._head_attempts >= self.max_attempts
+                    if gave_up:
+                        self.dropped += len(batch)
+                        self._head_attempts = 0
+                    else:
+                        self._requeue(batch)
                     logger.warning(
-                        "denial persistence: %d record(s) not written: %s",
+                        "denial persistence: %d record(s) not written (%s): %s",
                         len(batch),
+                        "dropped after retries" if gave_up else "requeued",
                         type(exc).__name__,
                     )
                     break
                 written += len(batch)
+                self._head_attempts = 0
+                self.last_success_at = datetime.now(UTC).isoformat()
         self.written += written
         return written
+
+    def _requeue(self, batch: list[DenialRecord]) -> None:
+        """Put a failed batch back at the head, oldest first; newer arrivals keep their place."""
+        room = self.maxlen - len(self._pending)
+        if room < len(batch):  # the queue filled while the write was failing: oldest lose
+            self.dropped += len(batch) - room
+            batch = batch[len(batch) - room :] if room > 0 else []
+        self._pending.extendleft(reversed(batch))
+        self.requeued += len(batch)
 
     async def _write(self, pool: Any, batch: list[DenialRecord]) -> None:
         groups: dict[str | None, list[tuple[Any, ...]]] = {}
@@ -370,7 +417,8 @@ class DenialStore:
             denials.append(item)
         by_kind: dict[str, int] = {}
         total, last = 0, None
-        for row in await conn.fetch(_SUMMARY_SQL, tenant):
+        window_days = summary_window_days()
+        for row in await conn.fetch(_SUMMARY_SQL, tenant, window_days):
             kind = str(row["action"])[len(_ACTION_PREFIX) :]
             by_kind[kind] = by_kind.get(kind, 0) + int(row["n"])
             total += int(row["n"])
@@ -381,6 +429,7 @@ class DenialStore:
             "buffer_capacity": capacity,
             "by_kind": by_kind,
             "last_at": _iso(last),
+            "window_days": window_days,
         }
         return denials, summary
 

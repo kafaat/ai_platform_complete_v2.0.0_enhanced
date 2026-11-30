@@ -59,6 +59,15 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _shape(info: dict) -> dict:
+    """What a restore must reproduce besides the point count: vectors and payload indexes."""
+    result = info.get("result", {})
+    return {
+        "vectors": result.get("config", {}).get("params", {}).get("vectors"),
+        "payload_indexes": sorted(result.get("payload_schema") or {}),
+    }
+
+
 def backup(client: Client, destination: Path) -> dict:
     destination.mkdir(parents=True, exist_ok=True)
     payload, _ = client.call("GET", "/collections")
@@ -87,6 +96,7 @@ def backup(client: Client, destination: Path) -> dict:
                 "size_bytes": len(content),
                 "sha256": sha256(output),
                 "points_count": info.get("result", {}).get("points_count"),
+                "shape": _shape(info),
             }
         )
     manifest = {
@@ -161,12 +171,16 @@ def restore_drill(client: Client, directory: Path, evidence_path: Path) -> dict:
             expected_count = row.get("points_count")
             if expected_count is not None and restored_count != expected_count:
                 raise QdrantError(f"restore count mismatch for {source}")
+            # Manifests written before DATA-06 carry no shape; they are checked on count only.
+            if row.get("shape") is not None and _shape(restored) != row["shape"]:
+                raise QdrantError(f"restore shape mismatch for {source}")
             evidence_rows.append(
                 {
                     "source_collection": source,
                     "drill_collection": target,
                     "snapshot_sha256": row["sha256"],
                     "points_count": restored_count,
+                    "shape_verified": row.get("shape") is not None,
                     "status": "verified",
                 }
             )
@@ -179,6 +193,10 @@ def restore_drill(client: Client, directory: Path, evidence_path: Path) -> dict:
         "status": "verified",
         "timestamp_utc": datetime.now(UTC).isoformat(),
         "drill_mode": "temporary_collection_non_destructive",
+        # The host the bytes were restored into; compare with the manifest's source host to
+        # tell a drill inside the source from one on an independent instance.
+        "restore_target_host": parse.urlsplit(client.url).hostname,
+        "source_host": manifest.get("qdrant_url_redacted"),
         "collections": evidence_rows,
     }
     evidence_path.parent.mkdir(parents=True, exist_ok=True)

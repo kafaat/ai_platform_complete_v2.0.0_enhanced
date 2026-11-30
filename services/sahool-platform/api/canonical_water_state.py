@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from core.season_phenology import crop_kc_profile, resolve_crop_id, stage_kc
 
 from api.canonical_root_zone_profile import resolve_canonical_root_zone_profile
+from api.connection_lease import released
 from api.field_context import _field_weather_context
 from api.irrigation_state_guard import DEFAULT_MAX_LEDGER_AGE_HOURS
 from api.water_ledger_inputs import depletion_fraction, et0_is_reference, et0_weather_inputs
@@ -174,7 +175,8 @@ async def resolve_canonical_water_state(
             "season_id": season_id,
         }
 
-    fc = await get_weather_forecast(lat, lon, days=horizon_days)
+    async with released(conn):  # PERF-09: no pooled connection is held across this HTTP call
+        fc = await get_weather_forecast(lat, lon, days=horizon_days)
     days = fc.get("days") or []
     if not isinstance(days, list) or len(days) < horizon_days:
         return {
@@ -214,18 +216,19 @@ async def resolve_canonical_water_state(
     # ``wind_max_ms`` (قصوى اليوم على 10م) بوصفها ريحَ 2م. التحويلُ الآن واحدٌ مع دفتر الماء اليوميّ:
     # المتوسّط على 10م ⇒ 2م بمعادلة FAO-56 47، ولا تُشتقّ الريح من القصوى أبداً.
     met = [et0_weather_inputs(d) for d in days[:horizon_days]]
-    series = await get_et0_series(
-        daily_t_min=[d.get("temp_min_c") for d in days[:horizon_days]],
-        daily_t_max=[d.get("temp_max_c") for d in days[:horizon_days]],
-        daily_solar_rad_mj_m2=[m["solar_rad_mj_m2"] for m in met],
-        daily_rh_mean_pct=[m["rh_mean_pct"] for m in met],
-        daily_wind_2m_ms=[m["wind_2m_ms"] for m in met],
-        lat_deg=lat,
-        elevation_m=float(elevation),
-        daily_dates=[d.get("date") for d in days[:horizon_days]],
-        tenant_id=tenant_id,
-        valid_period={"start": days[0].get("date"), "end": days[horizon_days - 1].get("date")},
-    )
+    async with released(conn):  # PERF-09
+        series = await get_et0_series(
+            daily_t_min=[d.get("temp_min_c") for d in days[:horizon_days]],
+            daily_t_max=[d.get("temp_max_c") for d in days[:horizon_days]],
+            daily_solar_rad_mj_m2=[m["solar_rad_mj_m2"] for m in met],
+            daily_rh_mean_pct=[m["rh_mean_pct"] for m in met],
+            daily_wind_2m_ms=[m["wind_2m_ms"] for m in met],
+            lat_deg=lat,
+            elevation_m=float(elevation),
+            daily_dates=[d.get("date") for d in days[:horizon_days]],
+            tenant_id=tenant_id,
+            valid_period={"start": days[0].get("date"), "end": days[horizon_days - 1].get("date")},
+        )
     et0_days = series.get("daily_et0_mm") or []
     raw_methods = series.get("methods")
     et0_methods = (

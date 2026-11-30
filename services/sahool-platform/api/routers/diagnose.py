@@ -13,12 +13,12 @@
 
 from __future__ import annotations
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
 
+from api.api_models import DiagnoseRequest
 from api.disease_diagnosis import diagnose, list_symptoms
-from api.main import (
-    DiagnoseRequest,
-    UserSchema,
+from api.platform_runtime import (
     _assert_field_in_tenant,
     get_current_user,
     logger,

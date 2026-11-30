@@ -13,13 +13,11 @@
 
 from __future__ import annotations
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.main import (
-    Permission,
-    UserSchema,
-    require_permission,
-)
+from api.platform_runtime import require_permission
 
 router = APIRouter()
 

@@ -11021,3 +11021,40 @@ The full local unit run exposed two additional test defects. The requirements co
 - بعد دمج #1698 (`356ec4ca`): `SYNC-QUEUE-FULL-SILENT-DROP` مُصلَحة في الكود ومدموجة (تبقى `open` بقاعدة #1136، مع متابعات)، و`SYNC-CLAIM-FAIL-CLOSED-STALE-COMMENT` باقية: التعليق القديم ما زال في `sync.py:289-291`.
 - لم تتغيّر حالتها: `PROCESS-1691-BOT-MERGE-NO-REVIEW`، و`PLATFORM-PROD-ALIAS-STARTUP-WIDENING`، و`HUB-REC-ID-NOT-SCOPED`.
 القرارات في `decisions/ledger.md`، ومنها إدخال gitleaks المقيَّد في #1697 بقرار المالك.
+
+## 2026-11-30 — معالجة تدقيق المعمار والبيانات والأداء (ARCH-01..05 · DATA-01..07 · PERF-01..09) والمراجعة المضادّة
+
+- **الفرع:** `devin/1796037707-architecture-audit-remediation` فوق main `435be0f68`؛ طلب واحد، لم يُدمَج. الالتزامات من `20683d843` إلى `ce80c7633`.
+- **ARCH-01** (`20683d843`، `ef0f9bb31`، `a041fd598`): راوتر مطلوب يفشل استيراده أو يغيب أو يخلو من `router` يُسجَّل في `app.state.router_import_failures` و`/readyz=503`. المراجعة المضادّة أثبتت أنّ الإصلاح الأوّل كان يتخطّى الراوتر غير المكتشَف بصمت، وأنّ فحص الصحّة في الصور يستهلك `/healthz`؛ فصار الإنتاج يرفض الإقلاع (`SAHOOL_ROUTER_LOAD_POLICY`، الافتراض مشتقّ من `SAHOOL_ENV`).
+- **ARCH-02** (`3510a4b86`..`2168cae6c`): لا راوتر يستورد `api.main`؛ الأسماء المشتركة في `api/platform_runtime.py`، و`api.main` يبقيها أسماء مستعارة للتوافق. الحارس يثبّت العدد صفراً.
+- **ARCH-03** (`ce80c7633`): قاعدة هويّة مرشّح الريّ (`content_digest`، `candidate_lineage_id`، `decision_id`) صارت `seal_irrigation_candidate` في `api/irrigation_recommendation_policy.py`، مثبّتة بايتاً ببايت بقيم أنتجها الكود المضمَّن عند `14101227a` (`tests_v9/test_arch03_irrigation_candidate_identity_is_unchanged.py`). **لم يُنفَّذ:** فصل `recommend_irrigation` نفسها إلى سياسة وعرض؛ `timing_ar` و`rationale_ar` داخل البصمة، فنقل نصّهما يغيّر المعرّفات.
+- **ARCH-04** (`2f72d9cb5`): `economic_state` و`fapar_from_ndvi` في `core`؛ استيراد `core` من `api` محصور في محوّلات مصنّفة (`tests/architecture/test_platform_core_does_not_import_api.py`).
+- **ARCH-05** (`14101227a`): صورتا auth والمنصّة تثبّتان `requirements.lock` بـ`--require-hashes` ثمّ `pip check`. الشاهد المحلّيّ في `docs/evidence/arch05_lock_reproducibility.md`. باقي الصور ما زالت تثبّت `requirements.txt`.
+- **DATA-01** (`61a1c295e`) `BACKUP_REMOTE_MODE=required` · **DATA-02** (`70f7bc992` تطبيقاً، `7205c624b` قاعدةً في v294) · **DATA-03** (`56f67fcd2`) · **DATA-05** (`7205c624b`، فهرس جزئيّ في v294 بقياس `EXPLAIN (ANALYZE, BUFFERS)` محلّيّ اصطناعيّ).
+- **DATA-04** (`275ce8b6f`): دفعة الرفض التي يفشل كتابتها تُعاد إلى الطابور بمحاولات محدودة وعدّادات ظاهرة. الطابور في الذاكرة: توقّف العمليّة يُسقط المعلَّق.
+- **DATA-06** (`95917cdb2`): التمرين يحفظ بايتات اللقطة ويستعيدها على مثيل مستقلّ ويقارن الشكل. لم يُشغَّل في GitHub Actions (يحتاج أسرار staging).
+- **DATA-07** (`b1b15b08c`): Jaeger على Badger بحجم دائم؛ شاهد إعادة تشغيل محلّيّ في `docs/evidence/data07_jaeger_restart_witness.md`.
+- **PERF-01** (`20683d843`) · **PERF-03** (`5e46792d3`، `8b7bdfb0c`) · **PERF-04** (`beb687181`) · **PERF-06/07** (`b95745956`) · **PERF-08** (`6dcb002ee`).
+- **PERF-02** (`23e9b5ab6`): قراءة آخر NDVI والنافذة الحديثة ترسل `since`/`latest` إلى raster. تغيير سلوك: اتّجاه `/v1/timeseries` وشهريّاته وشذوذه تُحسب على النافذة المطلوبة لا على الأرشيف كلّه.
+- **PERF-05** (`faebf83f9`): سياسة التنبيه ومتوسّطات NDVI تُقرأ مرّة لكلّ تشغيل. الطقس والتربة والسياق ومنع التكرار ما زالت لكلّ حقل.
+- **PERF-09** (`6f5f81366`، `c03265dc5`): المسارات الثلاثة التي سمّتها المراجعة المضادّة (التنبّؤ اليوميّ، ET0، ETc الساعيّ) ومسار الريّ اليدويّ تعيد الاتّصال قبل النداء الخارجيّ وتعيد القراءة قبل الكتابة؛ تغيّر الموسم أثناء التقييم يُرفض بـ409.
+- **ما لم يُثبَت:** كلّ القياسات محلّيّة أو اصطناعيّة. لا شهادة إنتاج، ولا p95، ولا HA/RPO/RTO، ولا حالة Railway.
+
+## 2026-11-30 — مراجعة قبول #1706: ما ثبت منها وما أُصلح
+
+المراجعة قُرئت مقابل الرأس `67a464948` وأُعيد إنتاج كلّ بند قبل إصلاحه. كلّ الشواهد محلّيّة (PostgreSQL 16، vitest، pytest)، ولا شيء منها شهادة إنتاج.
+
+- **R-D01** (`services/sahool-platform/api/routers/simple_farm_book.py` `_assert_scope`): الموسم يُطابَق الآن مع الحقل والمزرعة قبل الإدراج (409). شاهد PostgreSQL في `tests_v9/test_ledger_scope_tuple_consistency.py`.
+- **R-D02** (`services/sahool-platform/core/farm_operations_ledger.py` `ledger_scope_conflict`): وحدة الإنتاج والموسم يُقارَنان ببعضهما عند غياب الحقل والمزرعة من الطلب.
+- **R-P01** (`services/sahool-platform/api/routers/field_intelligence.py` `_prune_jobs(reserve=1)`): سجلّ ممتلئ بنتائج منتهية يُخلي أقدمها بدل رفض العمل الجديد؛ الممتلئ بعمل نشط ما زال يُرفض.
+- **R-P02** (`frontend/src/sections/TasksPage.tsx`): بدء مهمّة يعيد جلب الصفحات المحمَّلة. الشاهد يمشي كلّ الصفحات بعد البدء ويثبت أنّ كلّ مهمّة معلّقة تظهر مرّة واحدة.
+- **R-P03** (`services/raster-service/raster_http_policy.py` `discovered_window`): الردّ يحمل `window` (`truncated`، `next_before`، العدّ والحدّان) ومعامل `before` لقراءة الشريحة الأقدم. الواجهة لم تُغيَّر لتعرض الاقتطاع؛ النوع موثّق في `frontend/src/hooks/useApi.ts` فقط.
+- **R-P04** (`services/weather-service/weather_runtime.py` `_hourly_etc_once`): الخانة تُنسى قبل إلغاء المهمّة، فالطلب الجديد يبدأ نداءه.
+- **R-P05** (`frontend/src/sections/MyFieldsPage.tsx`): بحث غير مخزَّن يُظهر التحميل في منطقة النتائج، ومربّع البحث يبقى نفس العنصر وبتركيزه.
+- **حارس لقطة الـpool** (`tests_v9/test_platform_runtime_db_contract.py`): يرفض الاستيراد العلويّ لـ`_DB_POOL` من `api.platform_runtime` أيضاً، مع حالات سالبة وموجبة.
+- **تزامن DATA-02** (`migrations/v294_denial_read_index_and_season_ledger_guard.sql`): أُعيد إنتاج اليتيم بجلستين READ COMMITTED (إدراج دفتر مفتوح + حذف الحقل، كلاهما التزم). العلاج قفل استشاريّ لكلّ (مستأجر، موسم): مشترك لكتابة الدفتر، حصريّ للحذف. ثلاثة شواهد بجلستين في `tests_v9/test_v294_season_ledger_guard_and_denial_index_live_pg.py`. الحدّ: الضمان لـREAD COMMITTED فقط، والشاهد بدور مالك لا بالدور المقيَّد.
+- **عقود CI:** شاهد صورة vegetation الناقصة يتوقّع رفض الإقلاع ثمّ يختبر `not_ready` مستقلّاً (`scripts/ci/vegetation_smoke.py`)؛ عقود `requirements.lock` و`platform_runtime` حُدّثت إلى المواضع الجديدة دون إضعاف.
+- **DATA-02 عبر HTTP** (`tests_v9/test_field_delete_ledger_409_http_live_pg.py`): `DELETE /api/v1/fields/{field_id}` على التطبيق الحقيقيّ بدور NOBYPASSRLS وموسم `closed`: 409 بسبب `farm_season_budget_lines`، بقاء الحقل والموسم والسجلّ، لا حدث حذف بعد التراجع، حذف الحقل المقابل بلا دفتر (200 وحدثه مسجَّل)، و404 لمستأجر آخر مطابق لردّ حقل غير موجود.
+- **توصيل سياسة ARCH-01 في Compose** (`docker-compose.v9.yml`): `SAHOOL_ROUTER_LOAD_POLICY` (الافتراض `fail_startup`) يصل الآن إلى الخدمات العشر؛ ستّ منها لم يكن يصلها هو ولا `SAHOOL_ENV`. يحرسه `tests_v9/test_router_load_policy_compose_wiring.py`، والملاحظة لكلّ خدمة في `docs/evidence/arch01_router_load_deploy_note.md`. لم تُفحَص بيئة Railway، ولم تُبنَ صور الخدمات التسع الأخرى.
+- **لم يُنفَّذ:** DATA-04 الدائم وفصل ARCH-03، بقرار المالك أن يكونا طلبين مستقلّين.
+- **إصلاحات CI على `496b3cc63`:** `services/raster-service/routers/fields.py` أُعيد إلى سقف الراتشِت (1639) بلا تغيير سلوك؛ اختبار تراجع v281 (`tests_v9/test_ledger_season_currency_governance_live_pg.py`) يعيد تطبيق v294 بعده (كان يترك القاعدة بلا القفل الاستشاريّ فتفشل شواهد التزامن)؛ mock `useTasksPaged` في `frontend/src/sections/ReviewContrast.test.tsx`؛ ومَنعان جديدان في الاختبارات صارا يسمّيان سببهما فعاد أساس `prohibition_reason_guard` إلى 100.

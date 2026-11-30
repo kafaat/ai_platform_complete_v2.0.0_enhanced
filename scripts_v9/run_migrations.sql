@@ -705,7 +705,9 @@
 \i migrations/v292_inspection_equipment_evidence.sql
 \echo '═══ 280. v293_aquifer_budget_authority.sql ═══'
 \i migrations/v293_aquifer_budget_authority.sql
-\echo '═══ 281. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 281. v294_denial_read_index_and_season_ledger_guard.sql ═══'
+\i migrations/v294_denial_read_index_and_season_ledger_guard.sql
+\echo '═══ 282. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 282. v206_rls_final_hardening.sql ═══'
+\echo '═══ 283. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql

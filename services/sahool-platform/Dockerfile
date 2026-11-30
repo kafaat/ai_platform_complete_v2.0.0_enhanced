@@ -35,14 +35,17 @@ RUN if [ -n "${DEBIAN_MIRROR}" ]; then \
     && rm -rf /var/lib/apt/lists/*
 
 # المتطلّبات
-COPY services/sahool-platform/api/requirements.txt /tmp/requirements.txt
+# ARCH-05: the image installs the hashed transitive lock, not the open ranges in
+# requirements.txt, so two builds of one commit resolve the same packages.
+COPY services/sahool-platform/api/requirements.lock /tmp/requirements.lock
 # ── PyPI الرسمي افتراضياً؛ يمكن استخدام Alibaba mirror عبر build arg ──
 # Alibaba override: --build-arg PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
 ARG PIP_INDEX_URL=https://pypi.org/simple
 ARG PIP_TRUSTED_HOST=
 ENV PIP_INDEX_URL=${PIP_INDEX_URL} \
     PIP_TRUSTED_HOST=${PIP_TRUSTED_HOST}
-RUN pip install --no-cache-dir --timeout 300 --retries 10 -r /tmp/requirements.txt
+RUN pip install --no-cache-dir --timeout 300 --retries 10 --require-hashes -r /tmp/requirements.lock \
+    && pip check
 
 # الكود: api/ + core/ + knowledge/ + data/ (main.py يستورد من core/)
 COPY shared/ /app/shared/

@@ -229,13 +229,13 @@ def test_registry_tile_route_authorizes_before_contacting_backend(monkeypatch, t
 
         yield Connection()
 
-    stub = types.ModuleType("api.main")
+    stub = types.ModuleType("api.platform_runtime")
     stub.UserSchema = User
     stub.Permission = Permissions()
     stub.require_permission = require_permission
     stub.tenant_connection = tenant_connection
     stub._db_unavailable = lambda *_: HTTPException(503, "database_unavailable")
-    monkeypatch.setitem(sys.modules, "api.main", stub)
+    monkeypatch.setitem(sys.modules, "api.platform_runtime", stub)
     name = "connectivity_gis_router"
     spec = importlib.util.spec_from_file_location(
         name, ROOT / "services/sahool-platform/api/routers/gis_cloud_native.py"

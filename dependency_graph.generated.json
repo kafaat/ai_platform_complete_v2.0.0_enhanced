@@ -1,5 +1,5 @@
 {
-  "edge_count": 1165,
+  "edge_count": 1167,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -142,7 +142,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "frontend/src/hooks/useApi.ts:255",
+      "evidence": "frontend/src/hooks/useApi.ts:256",
       "from": "frontend",
       "from_kind": "component",
       "protocol": "ui",
@@ -1862,7 +1862,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/main.py",
+      "evidence": "services/sahool-platform/api/platform_runtime.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -3402,6 +3402,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/platform_runtime.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/automation.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -4092,7 +4102,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/main.py",
+      "evidence": "services/sahool-platform/api/platform_runtime.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -4782,7 +4792,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/main.py",
+      "evidence": "services/sahool-platform/api/platform_runtime.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -5252,6 +5262,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5313,16 +5333,6 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/indicators.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://seasons",
-      "to": "db://seasons",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/irrigation_recommendation.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -5532,7 +5542,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/main.py",
+      "evidence": "services/sahool-platform/api/platform_runtime.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -5753,6 +5763,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://water_ledger",
+      "to": "db://water_ledger",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -8782,7 +8802,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/main.py",
+      "evidence": "services/sahool-platform/api/platform_runtime.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -9642,7 +9662,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/main.py",
+      "evidence": "services/sahool-platform/api/platform_runtime.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -11670,7 +11690,7 @@
     "CALLS": 47,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 635,
+    "READS": 637,
     "ROUTES_TO": 82,
     "WRITES": 394
   },
@@ -11687,8 +11707,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1030,
-      "resolved": 1029,
+      "observed": 1032,
+      "resolved": 1031,
       "unresolved_component_paths": 0
     }
   }

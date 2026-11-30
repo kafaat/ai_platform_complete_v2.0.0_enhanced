@@ -22,23 +22,50 @@ import json
 import logging
 from datetime import date
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from api import main as api_main
+from api import idempotency, platform_runtime
 
 # validate_field_geometry يُستورَد من مصدره مباشرةً (كان main يعيد تصديره، لكنه صار
 # يتيماً فيه بعد نقل _persist_field إلى هنا — تفكيك B1).
 from api.alert_models import AlertEvaluateResponse
-from api.field_context import delete_field_row, refuse_if_fields_have_harvest_lots
+from api.api_models import (
+    ActivityCreateRequest,
+    ActivitySummary,
+    GeometryValidateRequest,
+    GrowthNarrativeRequest,
+    NitrogenRxRequest,
+    PinCreateRequest,
+    RotationRequest,
+    SoilLabTestCreateRequest,
+    SoilLabTestSummary,
+    SoilLabTestUpdateRequest,
+    TimelineRequest,
+    TrueUpRequest,
+    WalkPlanRequest,
+    YieldEstimateRequest,
+    ZoningRequest,
+)
+from api.command_store import CommandStore
+from api.field_context import (
+    _field_season_context,
+    _field_weather_context,
+    _historical_rain_3d_mm,
+    _latest_soil_moisture,
+    _load_recommendation_policy,
+    delete_field_row,
+    refuse_if_fields_have_harvest_lots,
+)
 from api.field_geometry_save_guard import sanitize_boundary_metadata, validate_boundary_for_save
 
 # نماذج/مساعدات الحقل نُقِلت إلى api.field_models (تفكيك B1 — نقل عنقوديّ) وتُستورَد
 # من هناك مباشرةً؛ معالِج الحفظ _persist_field يُعرَّف محليّاً أدناه (مستهلِكه الوحيد).
 from api.field_models import (
     _FIELD_DETAIL_SELECT,
-    _FIELD_QUALITY_SELECT,
     ChildField,
     DriftRiskRequest,
     FieldCreateRequest,
@@ -46,6 +73,8 @@ from api.field_models import (
     FieldImageryProcessDateRequest,
     FieldImageryRefreshRequest,
     FieldImportRequest,
+    FieldListPage,
+    FieldListParams,
     FieldMergeRequest,
     FieldSplitRequest,
     FieldSummary,
@@ -55,8 +84,8 @@ from api.field_models import (
     _lock_field_boundaries,
     _reject_field_overlap,
     _row_to_field_detail,
-    _row_to_field_summary,
     field_quality_grade,
+    read_field_list,
     reject_future_performed_on,
 )
 
@@ -70,30 +99,17 @@ from api.gis_geometry_guard import (
     geometry_metadata,
     guard_field_geometry,
 )
+from api.idempotency import _idem_key, _idempotent
 from api.imagery_automation import _kick_imagery_processing
 from api.lab_store import latest_approved_soil_analysis, legacy_soil_lab_test_rows
-
-# بقيّة التبعيّات/النماذج/المساعِدات المشتركة تبقى في api.main وتُستورَد من هناك.
-from api.main import (
+from api.persisted_canonical_repositories import decode_jsonb
+from api.pivot_geometry import (
+    PivotPolygonDriftError,
+    maybe_canonicalize_pivot_geometry,
+    resolve_pivot_update_geometry,
+)
+from api.platform_runtime import (
     _ACTIVITY_TYPES,
-    ActivityCreateRequest,
-    ActivitySummary,
-    CommandStore,
-    GeometryValidateRequest,
-    GrowthNarrativeRequest,
-    NitrogenRxRequest,
-    Permission,
-    PinCreateRequest,
-    RotationRequest,
-    SoilLabTestCreateRequest,
-    SoilLabTestSummary,
-    SoilLabTestUpdateRequest,
-    TimelineRequest,
-    TrueUpRequest,
-    UserSchema,
-    WalkPlanRequest,
-    YieldEstimateRequest,
-    ZoningRequest,
     _activity_event_type,
     _assert_field_in_tenant,
     _build_versioned_update,
@@ -102,14 +118,7 @@ from api.main import (
     _db_unavailable,
     _emit_domain_event,
     _evaluate_field_alerts_persist,
-    _field_season_context,
-    _field_weather_context,
-    _historical_rain_3d_mm,
-    _idem_key,
-    _idempotent,
     _issue_tags_from_event,
-    _latest_soil_moisture,
-    _load_recommendation_policy,
     _parse_date,
     _reverse_geocode,
     _row_to_activity,
@@ -120,12 +129,6 @@ from api.main import (
     get_pool,
     require_permission,
     tenant_connection,
-)
-from api.persisted_canonical_repositories import decode_jsonb
-from api.pivot_geometry import (
-    PivotPolygonDriftError,
-    maybe_canonicalize_pivot_geometry,
-    resolve_pivot_update_geometry,
 )
 from api.prescriptions import ZoneCharacteristics, ZoneClass, prescription_to_dict
 from api.raster_service_client import (
@@ -483,7 +486,7 @@ async def _persist_field(
                     actor_id=str(user.user_id),
                     tenant_id=str(user.tenant_id),
                     payload={},
-                    request_digest=api_main.model_digest(req),  # D4
+                    request_digest=idempotency.model_digest(req),  # D4
                 )
             else:
                 result = await _work()
@@ -497,27 +500,22 @@ async def _persist_field(
     return result
 
 
-@router.get("/api/v1/fields", response_model=list[FieldSummary])
-async def list_fields(user: UserSchema = Depends(get_current_user)):
+@router.get("/api/v1/fields", response_model=list[FieldSummary] | FieldListPage)
+async def list_fields(
+    page: FieldListParams = Depends(), user: UserSchema = Depends(get_current_user)
+):
     """قائمة حقول المستأجر من القاعدة — للـHomeScreen/الخريطة.
 
-    تُرشَّح بـtenant_id (دفاع عميق) + RLS، وتُرجع المركز + الهندسة (GeoJSON)
-    لرسم المضلّع على الخريطة. عند تعذّر القاعدة ⇒ 503 صريح — لا بيانات وهميّة.
+    تُرشَّح بـtenant_id (دفاع عميق) + RLS. عند تعذّر القاعدة ⇒ 503 صريح — لا بيانات وهميّة.
+    PERF-03: ``limit`` returns one page with tenant-wide ``totals``; without it, the full list.
     """
     try:
         async with tenant_connection(user) as conn:
-            rows = await conn.fetch(
-                "SELECT field_id, farm_id, name, area_ha, crop, soil_type, manager, "
-                "field_code, description, water_source, ownership_type, country, region, "
-                f"lat, lon, geometry, {_FIELD_QUALITY_SELECT} "
-                "FROM fields WHERE tenant_id = $1::uuid ORDER BY name",
-                str(user.tenant_id),
-            )
+            return await read_field_list(conn, str(user.tenant_id), page)
     except HTTPException:
         raise  # get_pool() يرفع 503 أصلاً — مرّره كما هو
     except Exception as e:  # noqa: BLE001 — أيّ خطأ DB ⇒ 503 موثَّق لا 500
         raise _db_unavailable("قراءة الحقول", e) from e
-    return [_row_to_field_summary(r) for r in rows]
 
 
 @router.post("/api/v1/fields", status_code=201, response_model=FieldSummary)
@@ -1428,7 +1426,7 @@ async def update_field(
                     actor_id=str(user.user_id),
                     tenant_id=str(user.tenant_id),
                     payload={"field_id": field_id},
-                    request_digest=api_main.model_digest(req, field_id),
+                    request_digest=idempotency.model_digest(req, field_id),
                 )
             else:
                 result = await _work()
@@ -1827,7 +1825,7 @@ async def merge_fields(
                     actor_id=str(user.user_id),
                     tenant_id=str(user.tenant_id),
                     payload={"source_ids": req.source_field_ids, "name": req.name},
-                    request_digest=api_main.model_digest(req),
+                    request_digest=idempotency.model_digest(req),
                 )
             else:
                 result = await _work()
@@ -1967,7 +1965,7 @@ async def split_field(
                         "source_id": req.source_field_id,
                         "children": [c.name for c in req.children],
                     },
-                    request_digest=api_main.model_digest(req),
+                    request_digest=idempotency.model_digest(req),
                 )
             else:
                 result = await _work()
@@ -2179,7 +2177,7 @@ async def create_season(
                     actor_id=str(user.user_id),
                     tenant_id=str(user.tenant_id),
                     payload={},
-                    request_digest=api_main.model_digest(req, field_id),  # D4
+                    request_digest=idempotency.model_digest(req, field_id),  # D4
                 )
             else:
                 result = await _work()
@@ -2942,7 +2940,7 @@ async def create_activity(
                     actor_id=str(user.user_id),
                     tenant_id=str(user.tenant_id),
                     payload={"field_id": field_id, "activity_id": activity_id},
-                    request_digest=api_main.model_digest(req, field_id),
+                    request_digest=idempotency.model_digest(req, field_id),
                 )
             else:
                 result = await _work()
@@ -3495,7 +3493,7 @@ async def field_history(
     يُغذّي memory_adapter في حلقة القرار (Runtime Cohesion). صدق: عند تعطّل
     القاعدة يُرجِع events فارغة (لا تاريخ مخترَع) ويُعلن السبب.
     """
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         return {
             "field_id": field_id,
             "events": [],
@@ -3552,7 +3550,7 @@ async def field_unified_timeline(
     عبر ``tenant_connection`` (RLS — كلّ مستأجر أحداثه فقط). صدق: عند تعطّل القاعدة
     يُرجِع خطّاً فارغاً ويُعلن السبب (لا تاريخ مخترَع).
     """
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         return {
             "field_id": field_id,
             "events": [],
@@ -3618,7 +3616,7 @@ async def create_pin(
 async def _persist_scouting_pin(user: UserSchema, pin) -> bool:
     """يُديم الدبّوس تحت RLS — التنفيذ في ``api.scouting_pins`` (حدّ حجم الراوتر)."""
     return await persist_scouting_pin(
-        user, pin, pool_ready=api_main._DB_POOL is not None, connect=tenant_connection
+        user, pin, pool_ready=platform_runtime._DB_POOL is not None, connect=tenant_connection
     )
 
 

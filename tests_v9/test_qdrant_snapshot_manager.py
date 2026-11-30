@@ -61,6 +61,7 @@ class _RecordingClient:
     """عميل يسجّل النداءات بدل إصدارها — نقيس ما **يُحذَف** فعلاً لا نصّ الشرط."""
 
     def __init__(self, points_count: int):
+        self.url = "http://drill.invalid:6333"
         self.calls: list[tuple[str, str]] = []
         self._points = points_count
 
@@ -111,3 +112,33 @@ def test_restore_deletion_is_restricted_to_reserved_prefix(tmp_path: Path):
         target = unquote(path.removeprefix("/collections/"))
         assert target.startswith(DRILL_PREFIX), f"حذف خارج البادئة المحجوزة: {target}"
         assert "production_vectors" != target, "حُذفت مجموعة المصدر"
+
+
+def test_the_drill_workflow_preserves_the_snapshot_bytes_and_restores_from_them_alone():
+    """DATA-06: receipts cannot restore a collection; the bytes must outlive the runner.
+
+    The second job has no source credentials and starts from an empty Qdrant, so a green run
+    means the preserved artifact alone was enough.
+    """
+    import yaml
+
+    workflow = yaml.safe_load(
+        (
+            Path(__file__).resolve().parents[1]
+            / ".github/workflows/qdrant-backup-restore-drill.yml"
+        ).read_text(encoding="utf-8")
+    )
+    source, independent = (
+        workflow["jobs"]["qdrant-restore-drill"],
+        workflow["jobs"]["restore-from-preserved-bytes"],
+    )
+    preserved = [
+        s for s in source["steps"] if s.get("with", {}).get("name") == "qdrant-snapshot-bytes"
+    ]
+    assert preserved and preserved[0]["with"]["path"].rstrip("/") == "qdrant-backup"
+    assert independent["needs"] == "qdrant-restore-drill" and "environment" not in independent
+    assert "secrets." not in str(independent)
+    assert "qdrant" in independent["services"]
+    commands = " ".join(str(s.get("run", "")) for s in independent["steps"])
+    assert "verify --directory preserved" in commands
+    assert "restore-drill --directory preserved" in commands and "localhost:6333" in commands

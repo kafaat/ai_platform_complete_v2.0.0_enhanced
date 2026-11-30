@@ -16,7 +16,16 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from api.season_simulation import fapar_from_ndvi
+
+def fapar_from_ndvi(ndvi: float) -> float:
+    """تحويل NDVI → fAPAR بالعلاقة الخطّيّة المنشورة المُستشهَد بها.
+
+    fAPAR ≈ 1.24·NDVI − 0.168  (Myneni & Williams, 1994, "On the relationship
+    between FAPAR and NDVI", Remote Sensing of Environment 49(3):200–211)،
+    مقصوصة إلى [0, 1]. **لا ثابت مُختلق** — نفس المعادلة المستعملة في
+    services/raster-service لحساب طبقة fAPAR من NDVI.
+    """
+    return min(1.0, max(0.0, 1.24 * ndvi - 0.168))
 
 
 def _primitive(value: Any) -> Any:

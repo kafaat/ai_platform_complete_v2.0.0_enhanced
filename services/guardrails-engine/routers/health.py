@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import os
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from router_registry import require_all_routers_loaded
 
 router = APIRouter()
 
@@ -23,7 +24,7 @@ async def healthz():
     return {"status": "alive", "service": "guardrails-engine", "tiers": 3}
 
 
-@router.get("/readyz")
+@router.get("/readyz", dependencies=[Depends(require_all_routers_loaded)])
 async def readyz():
     # جاهزيّة حقيقيّة: بلا توكن خدمة ⇒ 503 (انظر _require_service_token_ready). وguardrails
     # يُديم قرارات HIL في القاعدة عبر تجمّع human_in_loop: حين تُضبط DATABASE_URL نتحقّق

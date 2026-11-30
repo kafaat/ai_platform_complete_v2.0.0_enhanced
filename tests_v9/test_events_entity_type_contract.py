@@ -32,7 +32,7 @@ MANIFEST = ROOT / "migrations" / "MANIFEST.txt"
 
 # Functions that forward an entity_type they received; the value is checked at their callers.
 PASS_THROUGH = {
-    ("services/sahool-platform/api/main.py", "entity_type"),
+    ("services/sahool-platform/api/platform_runtime.py", "entity_type"),
     ("services/sahool-platform/api/event_bus.py", "entity_type"),
     ("services/sahool-platform/core/event_schema.py", "entity_type"),
     ("services/sahool-platform/api/irrigation_execution_request_port.py", "args['entity_type']"),

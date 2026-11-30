@@ -18,17 +18,13 @@ import json as _json
 import os
 import uuid as _uuid
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from core.policy_registry import Policy, resolve_policies
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
-from api.main import (
-    Permission,
-    UserSchema,
-    _db_unavailable,
-    require_permission,
-    tenant_connection,
-)
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
 

@@ -332,7 +332,7 @@ async def persist_pending_best_effort(op: PendingOperation, user: object) -> boo
     import logging
 
     try:
-        from api.main import _DB_POOL, tenant_connection
+        from api.platform_runtime import _DB_POOL, tenant_connection
     except Exception:  # noqa: BLE001 - بيئة بلا main (اختبار وحدة نقيّ)
         return False
 

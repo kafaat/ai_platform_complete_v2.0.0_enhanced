@@ -14,16 +14,15 @@
 
 from __future__ import annotations
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
+
+from api.api_models import TransitionCheckRequest
 
 # LifecycleStage/is_valid_transition تُستورَدان مباشرةً من وحدتهما الحقيقيّة (نفس
 # الرمزين اللذين كان main يستوردهما) لإزالة F401 من main بعد نقل هذه الدالّة.
 from api.field_lifecycle import LifecycleStage, is_valid_transition
-from api.main import (
-    TransitionCheckRequest,
-    UserSchema,
-    get_current_user,
-)
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 

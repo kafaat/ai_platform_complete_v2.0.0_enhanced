@@ -11,9 +11,10 @@
 
 from __future__ import annotations
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
 
-from api.main import UserSchema, get_current_user
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 

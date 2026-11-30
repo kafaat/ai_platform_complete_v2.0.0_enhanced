@@ -16,6 +16,8 @@
 
 from __future__ import annotations
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.alert_models import (
@@ -29,16 +31,12 @@ from api.alert_models import (
 
 # CommandStore تُستورَد مباشرةً من وحدتها الحقيقيّة (نفس الرمز الذي كان main يستورده).
 from api.command_store import CommandStore
-from api.idempotency import model_digest
-from api.main import (
-    Permission,
-    UserSchema,
+from api.idempotency import _idem_key, _idempotent, model_digest
+from api.platform_runtime import (
     _assert_field_in_tenant,
     _clamp_list_window,
     _db_unavailable,
     _emit_domain_event,
-    _idem_key,
-    _idempotent,
     _log_alert_deliveries,
     get_pool,
     require_permission,

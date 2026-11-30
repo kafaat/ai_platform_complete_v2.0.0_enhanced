@@ -27,7 +27,7 @@ from api.irrigation_engineering_workspace import (
     manual_plan_window_and_quantities,
     missing_manual_plan_constraints,
 )
-from api.main import UserSchema, require_permission, tenant_connection
+from api.platform_runtime import UserSchema, require_permission, tenant_connection
 
 router = APIRouter()
 
