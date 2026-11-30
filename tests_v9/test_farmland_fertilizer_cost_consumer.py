@@ -112,7 +112,9 @@ def test_4r_output_prices_one_product_without_mixing_costs(client, pivot, season
     assert other["source_digest"] != quote["source_digest"]
 
 
-@pytest.mark.parametrize("bad", ["soil_supply", "quote_ref", "currency", "price", "override", "area"])
+@pytest.mark.parametrize(
+    "bad", ["soil_supply", "quote_ref", "currency", "price", "override", "area"]
+)
 def test_missing_or_unauthorized_quote_inputs_refused(client, bad):
     http, _ = client
     payload = _payload()
@@ -143,8 +145,6 @@ def test_quote_requires_same_permission_as_manual_4r(client):
     app.dependency_overrides[main.get_current_user] = lambda: user
     payload = _payload()
     assert http.post(ECONOMICS, json=payload).status_code == 403
-    assert http.post(
-        NUTRIENTS, json={"fertilizer_scenario": _planning()}
-    ).status_code == 403
+    assert http.post(NUTRIENTS, json={"fertilizer_scenario": _planning()}).status_code == 403
     del payload["fertilizer_cost_scenario"]
     assert http.post(ECONOMICS, json=payload).status_code == 200
