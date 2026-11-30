@@ -121,6 +121,23 @@ async def sync_status(user: UserSchema = Depends(get_current_user)):
     )
 
 
+def _resolve_unclaimed_op(tenant_id: str, op_id: str, durable_status: str | None) -> str:
+    """يحسم حالة عمليّة فشل ``claim_pending`` عليها دون تعليق الطابور.
+
+    إن كانت الحالة الدائمة في ``offline_pending_ops`` نهائيّة (``processed`` أو ``failed``)،
+    تُسقَط العمليّة من حالة ``QUEUED`` النشطة في الطابور الذاكريّ وتُعاد حالتها النهائيّة.
+    أمّا إن كانت مؤقّتة (``processing`` أو غير متاحة)، فتبقى ``QUEUED`` لإعادة المحاولة.
+    """
+    if durable_status == "processed":
+        _OFFLINE_QUEUE.mark_status(tenant_id, op_id, SyncStatus.SYNCED)
+        return "synced"
+    if durable_status == "failed":
+        _OFFLINE_QUEUE.mark_status(tenant_id, op_id, SyncStatus.FAILED)
+        return "failed"
+    _OFFLINE_QUEUE.mark_status(tenant_id, op_id, SyncStatus.QUEUED)
+    return "queued"
+
+
 @router.post("/api/v1/sync")
 async def sync(
     req: SyncBatchRequest,
@@ -301,17 +318,10 @@ async def sync(
                             durable_status = await get_pending_status(conn, op_id=op.op_id)
                     except Exception as exc:  # noqa: BLE001 — fail-safe: تعذّر القراءة ⇒ تبقى معلّقة
                         logging.warning("sync: status lookup failed for %s: %s", op.op_id, exc)
-                    if durable_status == "processed":
-                        _OFFLINE_QUEUE.mark_status(tenant_id, op.op_id, SyncStatus.SYNCED)
-                        op_status[op.op_id] = "synced"
-                        continue
-                    if durable_status == "failed":
-                        _OFFLINE_QUEUE.mark_status(tenant_id, op.op_id, SyncStatus.FAILED)
-                        op_status[op.op_id] = "failed"
-                        continue
-                    _OFFLINE_QUEUE.mark_status(tenant_id, op.op_id, SyncStatus.QUEUED)
-                    op_status[op.op_id] = "queued"
-                    pending_retry += 1
+                    resolved = _resolve_unclaimed_op(tenant_id, op.op_id, durable_status)
+                    op_status[op.op_id] = resolved
+                    if resolved == "queued":
+                        pending_retry += 1
                     continue
                 try:
                     # التوزيع (dispatch): field.update يُطبَّق فعليّاً ويُدوَّن إيصاله في

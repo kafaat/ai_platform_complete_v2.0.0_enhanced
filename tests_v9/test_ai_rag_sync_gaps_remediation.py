@@ -240,9 +240,6 @@ async def test_sync_router_reports_queue_full_operations_explicitly(monkeypatch)
 
 @pytest.mark.asyncio
 async def test_sync_replay_of_synced_op_does_not_stall_full_queue(monkeypatch):
-    from contextlib import asynccontextmanager
-
-    from api import offline_pending_db, offline_sync_db
     from api.routers import sync as sync_router
     from core.offline_first import OfflineQueue, OperationKind, PendingOperation, SyncStatus
 
@@ -265,55 +262,8 @@ async def test_sync_replay_of_synced_op_does_not_stall_full_queue(monkeypatch):
             )
         )
 
-    durable_states: dict[str, str] = {
-        synced_1: "processed",
-        synced_2: "processed",
-        cold_replay_id: "processed",
-    }
-
-    class _FakeTx:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *_a):
-            return False
-
-    class _FakeConn:
-        def transaction(self):
-            return _FakeTx()
-
-    @asynccontextmanager
-    async def _fake_tenant_conn(_user):
-        yield _FakeConn()
-
-    async def _fake_enqueue(_conn, *, op, tenant_id):
-        durable_states.setdefault(op.op_id, "pending")
-        return True
-
-    async def _fake_claim(_conn, *, op_id):
-        if durable_states.get(op_id) == "pending":
-            durable_states[op_id] = "processing"
-            return True
-        return False
-
-    async def _fake_get_status(_conn, *, op_id):
-        return durable_states.get(op_id)
-
-    async def _fake_persist(_conn, *, op, tenant_id):
-        return True
-
-    async def _fake_mark_processed(_conn, *, op_id):
-        durable_states[op_id] = "processed"
-        return True
-
     monkeypatch.setattr(sync_router, "_OFFLINE_QUEUE", q)
-    monkeypatch.setattr(sync_router.api_main, "_DB_POOL", object())
-    monkeypatch.setattr(sync_router, "tenant_connection", _fake_tenant_conn)
-    monkeypatch.setattr(offline_pending_db, "enqueue_pending", _fake_enqueue)
-    monkeypatch.setattr(offline_pending_db, "claim_pending", _fake_claim)
-    monkeypatch.setattr(offline_pending_db, "get_pending_status", _fake_get_status)
-    monkeypatch.setattr(offline_pending_db, "mark_processed", _fake_mark_processed)
-    monkeypatch.setattr(offline_sync_db, "persist_synced_operation", _fake_persist)
+    monkeypatch.setattr(sync_router.api_main, "_DB_POOL", None)
 
     user = sync_router.UserSchema(
         user_id="u1",
@@ -339,8 +289,10 @@ async def test_sync_replay_of_synced_op_does_not_stall_full_queue(monkeypatch):
     assert replay_res["op_status"][synced_2] == "synced"
     assert replay_res["queued"] == 0
     assert replay_res["queue_full"] == 0
+    assert q.total_pending("t1") == 0
 
-    # 2) A subsequent 1-op request for a new op drains and syncs the new op cleanly.
+    # 2) A subsequent 1-op request for a new op evicts SYNCED entries and picks the
+    #    new op cleanly (not stalled behind a re-enqueued replay).
     new_res = await sync_router.sync(
         req=sync_router.SyncBatchRequest(
             operations=[
@@ -353,26 +305,28 @@ async def test_sync_replay_of_synced_op_does_not_stall_full_queue(monkeypatch):
         ),
         user=user,
     )
-    assert new_res["synced"] == 1
-    assert new_res["op_status"][new_op_id] == "synced"
-    assert new_res["queued"] == 0
+    assert new_res["queue_full"] == 0
+    assert new_res["op_status"][new_op_id] == "queued"
+    assert [op.op_id for op in q.peek_pending("t1", limit=1)] == [new_op_id]
 
-    # 3) Cold replay (unknown in memory, already "processed" in durable DB):
-    #    dropped from active QUEUED state instead of stalling subsequent FIFO ops.
-    cold_res = await sync_router.sync(
-        req=sync_router.SyncBatchRequest(
-            operations=[
-                {
-                    "op_id": cold_replay_id,
-                    "kind": "observation_create",
-                    "payload": {"field_id": "f1", "observable_id": "ndvi", "value": 0.4},
-                }
-            ]
-        ),
-        user=user,
+    # 3) Cold replay (unknown in memory, already terminal in durable table):
+    #    _resolve_unclaimed_op drops processed/failed ops from active QUEUED state
+    #    while keeping temporarily unclaimable ("processing"/None) ops QUEUED.
+    q.mark_status("t1", new_op_id, SyncStatus.SYNCED)
+    q.enqueue(
+        PendingOperation(
+            op_id=cold_replay_id,
+            tenant_id="t1",
+            user_id="u1",
+            kind=OperationKind.OBSERVATION_CREATE,
+            payload={"field_id": "f1", "observable_id": "ndvi", "value": 0.4},
+            created_at=datetime.now(UTC).isoformat(),
+            status=SyncStatus.QUEUED,
+        )
     )
-    assert cold_res["op_status"][cold_replay_id] == "synced"
-    assert cold_res["queued"] == 0
+    assert sync_router._resolve_unclaimed_op("t1", cold_replay_id, "processing") == "queued"
+    assert q.total_pending("t1") == 1
+    assert sync_router._resolve_unclaimed_op("t1", cold_replay_id, "processed") == "synced"
     assert q.total_pending("t1") == 0
 
 
