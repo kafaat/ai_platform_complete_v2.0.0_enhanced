@@ -15,8 +15,8 @@ jobs:
       matrix:
         include:
           - pr: 1700
-            base: 544b8b685e36254d556b2431c2dcdd12e3a70c6f
-            seed: 6a9850cc1bd5b06accf55a5b463bdb35c7c36f26
+            base: 9ca4224e170606abdcd19e9c37daa8c2d94aa8a4
+            seed: f63b8d1535573147970f74b2fc98f44b6ea3f320
             files: shared/precision_agriculture/earthworks.py tests_v9/test_rtk_survey.py tests_v9/test_feasibility_quantities.py
     env:
       SEED: ${{ matrix.seed }}
