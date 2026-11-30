@@ -6895,7 +6895,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "39e514287ac874ab9530198ebe7e620d5985ad95c6cf632e2de7892c0351aaa7"
+          "content": "bbad21bb6b1685a1c21c9de2f3789c51e0cb94c2841d4859f78305cfb32352e8"
         }
       ],
       "name": "frontend/src/sections/InspectionHandoff.test.tsx",
@@ -6905,7 +6905,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6c7d827db9f904ed7c74e5e443f968423a58d597060328bfc415f38dc58d5d75"
+          "content": "edf2a443ed3a08a13373df08c86f1d257601474ec9f72cd9dc77d1ae98de2809"
         }
       ],
       "name": "frontend/src/sections/InspectionHandoff.tsx",
