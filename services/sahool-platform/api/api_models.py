@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from core.irrigation_water_analysis import WaterSourceType
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
@@ -353,6 +353,33 @@ class ZoneInput(BaseModel):
     soil_n_ppm: float | None = None
     soil_texture: str | None = None
     soil_depth_cm: int | None = None
+    # A soil test is read by what it measured. ``soil_n_ppm`` is deducted as
+    # plant-available N only when declared nitrate-N or mineral (NO3+NH4) N;
+    # total (Kjeldahl/combustion) N or an undeclared form is not deducted.
+    soil_n_form: Literal["nitrate_n", "mineral_n", "total_n"] | None = None
+    # ``soil_ec`` cuts the rate as salinity only when it is a saturated-paste ECe
+    # (the extract the 4 dS/m threshold is written for); other extracts, a bulk
+    # sensor EC or an undeclared method are reported, not acted on.
+    soil_ec_method: (
+        Literal[
+            "saturated_paste",
+            "soil_water_1_1",
+            "soil_water_1_2_5",
+            "soil_water_1_5",
+            "sensor_bulk_ec",
+            "unspecified",
+        ]
+        | None
+    ) = None
+
+    def soil_test_declarations(self) -> dict[str, Any]:
+        """The soil tests with what they measured, for ``ZoneCharacteristics``."""
+        return {
+            "soil_ec": self.soil_ec,
+            "soil_ec_method": self.soil_ec_method,
+            "soil_n_ppm": self.soil_n_ppm,
+            "soil_n_form": self.soil_n_form,
+        }
 
 
 class NitrogenRxRequest(BaseModel):
