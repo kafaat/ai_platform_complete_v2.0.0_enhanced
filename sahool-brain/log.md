@@ -11013,3 +11013,11 @@ The full local unit run exposed two additional test defects. The requirements co
 2026-11-29 — #1692 دُمج كـ`a7381a6d` (الشجرة مطابقة للرأس المختبَر `1d485353`) بموافقة المالك عبر المستشفى؛ أُغلِقت #1677–#1681 و#1684 محمولةً. سُجِّل في `decisions/ledger.md` تدقيق توقيت 1689-v2 من المختبر (14:19Z–14:36Z) وتقادم عبارة «main بلا مفتاح تجاريّ» في `OPEN-METEO-COMMERCIAL-KEY-HANDLING-01`.
 
 2026-11-29 — مراجعة المستشفى اللاحقة لـ#1691 (دمجه بوت Devin بنفسه كـ`f9b3d138`، الشجرة `b3b26842` = الرأس `1ea44564`): لا شيء يكسر الإنتاج الآن لأنّ `sahool-platform` مثبَّت على `c0dd35a4`. سُجِّلت سبع فجوات بمصادر تحقّقتُ منها على `64333989` (صُحِّح سطرا `sync.py` إلى 220 و261-262): `PROCESS-1691-BOT-MERGE-NO-REVIEW` و`PLATFORM-PROD-ALIAS-STARTUP-WIDENING` و`IRR-MPC-LEDGER-FARM-SCOPE-CLAIM-DEPENDS-ON-V287` و`SYNC-CLAIM-FAIL-CLOSED-STALE-COMMENT` و`SYNC-QUEUE-FULL-SILENT-DROP` و`HOURLY-MPC-DEFERRAL-UNMEASURED-LIVE` و`HUB-REC-ID-NOT-SCOPED`. صحيحٌ بالتحقّق: MSAVI يعيد NaN للجذر السالب، ومفاتيح أوزان الدمج، وsavepoint المزامنة، وتطبيع `op_id`، ومفتاح الإحلال بـ`measured_at`.
+
+2026-11-29 — موجة إصلاحات ما بعد #1689 و#1691 دُمجت كلّها، والشجرة في كلّ دمج = الرأس المختبَر: #1696 `b1ab7968`، و#1697 `bf45842a`، و#1690 `544b8b68` (فرع المالك)، و#1699 `9ca4224e`؛ وقبلها #1695 `887638c8`. في `gaps/registry.md`:
+- مُصلَحة في الكود ومدموجة، وتبقى `open` في السجلّ لأنّ `fixed` تُعلَن في طلب الإصلاح (#1136): `OPEN-METEO-KEY-SENT-TO-ANY-HOST` و`OPEN-METEO-FREE-HOST-DENYLIST-DRIFT` و`README-OVERCLAIM-1689`.
+- open بإصلاح جزئيّ: `OPEN-METEO-COMMERCIAL-KEY-HANDLING-01` و`MIGRATE-PY-DRIFT-NO-RECONCILE` و`FRONTEND-1689-MINOR-FOLLOWUPS-01` و`IRR-MPC-LEDGER-FARM-SCOPE-CLAIM-DEPENDS-ON-V287` و`HOURLY-MPC-DEFERRAL-UNMEASURED-LIVE`.
+- فجوات جديدة: `FRONTEND-GIS-STAC-HOOK-UNMAPPED-01`، و`IRR-F01-TARGET-BINDING-EXPIRY-NOT-TESTED-THROUGH-RESERVATION-01`، و`IRR-TARGET-BINDING-HISTORY-OVERLAP-NOT-CONSTRAINED-01` (قرار مالك، هجرة).
+- بعد دمج #1698 (`356ec4ca`): `SYNC-QUEUE-FULL-SILENT-DROP` مُصلَحة في الكود ومدموجة (تبقى `open` بقاعدة #1136، مع متابعات)، و`SYNC-CLAIM-FAIL-CLOSED-STALE-COMMENT` باقية: التعليق القديم ما زال في `sync.py:289-291`.
+- لم تتغيّر حالتها: `PROCESS-1691-BOT-MERGE-NO-REVIEW`، و`PLATFORM-PROD-ALIAS-STARTUP-WIDENING`، و`HUB-REC-ID-NOT-SCOPED`.
+القرارات في `decisions/ledger.md`، ومنها إدخال gitleaks المقيَّد في #1697 بقرار المالك.
