@@ -18,9 +18,12 @@ api/farm_economics.py — دراسة الجدوى الاقتصاديّة للم�
 
 from __future__ import annotations
 
+import math
+
+from core.agri_tools.tools.fertilizer import compute as compute_fertilizer
 from core.engines.water_cost import WaterCostInputs, seasonal_water_cost
 
-from api.feasibility_models import WaterCostScenario
+from api.feasibility_models import FertilizerCostScenario, WaterCostScenario, canonical_digest
 
 # بنود التكلفة القياسيّة (من المقال) — للإرشاد عند بناء التقدير
 _COST_CATEGORIES = [
@@ -43,6 +46,7 @@ def cost_categories() -> dict:
     return {
         "categories": _COST_CATEGORIES,
         "supports_well_pumping_scenario": True,
+        "supports_fertilizer_cost_scenario": True,
         "supports_energy_lifecycle": True,
         # derived_from: annual water/energy from an hourly MPC schedule or booster plan;
         # quantity_items: design quantities (e.g. earthworks cut/fill) priced by unit rates.
@@ -172,3 +176,38 @@ def estimate_pumping_cost(scenario: WaterCostScenario, area_ha: float) -> dict:
     if "error" in result:
         return {**envelope, "reason": result["error"]}
     return {**envelope, "estimate": result}
+
+
+def estimate_fertilizer_cost(scenario: FertilizerCostScenario, area_ha: float) -> dict:
+    """Consume the existing 4R planning engine's product rate in a separate seasonal quote.
+
+    Area and prices are caller-supplied. Do not add to legacy crop profit or energy
+    lifecycle cash flows: their currency, coverage and existing fertilizer costs may differ.
+    """
+    if not math.isfinite(area_ha) or area_ha <= 0:
+        raise ValueError("fertilizer costing requires a positive finite area")
+    inputs = scenario.model_dump(mode="json")
+    estimate = compute_fertilizer(inputs["planning"])
+    product_kg = estimate["product_kg_ha"] * area_ha
+    cost = product_kg * scenario.unit_price_per_kg
+    if not math.isfinite(product_kg) or not math.isfinite(cost):
+        raise ValueError("fertilizer quantity or quoted cost is not finite")
+    source = {"area_ha": area_ha, **inputs}
+    return {
+        "status": "estimated",
+        "scope": "one_commercial_fertilizer_product",
+        "quantity_basis": "rounded_4r_product_kg_ha_times_caller_area",
+        "inputs": source,
+        "source_digest": canonical_digest(source),
+        "source_ref_verified": False,
+        "quote_verified": False,
+        "lab_supported": False,
+        "local_compliance_evaluated": False,
+        "execution_authorized": False,
+        "included_in_feasibility": False,
+        "included_in_lifecycle": False,
+        "currency": scenario.currency,
+        "estimate": estimate,
+        "product_kg": product_kg,
+        "quoted_cost": cost,
+    }

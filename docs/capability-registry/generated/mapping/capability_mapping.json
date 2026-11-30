@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 46,
-    "files_scanned": 7826,
+    "files_scanned": 7829,
     "files_by_kind": {
       "backend": 1325,
       "database": 366,
       "governance": 92,
       "mobile": 429,
       "other": 2270,
-      "tests": 2751,
-      "web": 593
+      "tests": 2752,
+      "web": 595
     },
-    "unmapped_artifacts": 3731,
+    "unmapped_artifacts": 3733,
     "ambiguous_artifacts": 268,
     "files_by_reading": {
-      "python_functional": 4258,
-      "raw": 3568
+      "python_functional": 4259,
+      "raw": 3570
     },
-    "test_dependency_files": 2097,
-    "test_dependency_edges": 5742,
-    "test_dependency_bounded_files": 1204,
+    "test_dependency_files": 2098,
+    "test_dependency_edges": 5747,
+    "test_dependency_bounded_files": 1205,
     "test_dependency_unresolved_relations": 561
   },
   "capabilities": [
@@ -3553,15 +3553,15 @@
           "score": 10
         },
         {
-          "value": "/api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:134",
+          "value": "/api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:151",
           "score": 8
         },
         {
-          "value": "/api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:103",
+          "value": "/api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:109",
           "score": 8
         },
         {
-          "value": "/api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:109",
+          "value": "/api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:115",
           "score": 8
         },
         {
@@ -5186,6 +5186,13 @@
           ]
         },
         {
+          "path": "tests_v9/test_farmland_fertilizer_cost_consumer.py",
+          "score": 8,
+          "signals": [
+            "path:farm"
+          ]
+        },
+        {
           "path": "tests_v9/test_irrx1_farmer_manual_operations_ui.py",
           "score": 8,
           "signals": [
@@ -5461,7 +5468,7 @@
         "events": 31,
         "web": 20,
         "mobile": 35,
-        "tests": 68,
+        "tests": 69,
         "governance": 0,
         "other_evidence": 31
       },
@@ -34198,6 +34205,14 @@
     },
     {
       "path": "frontend/src/components/fieldview/EvidenceHistoryCard.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/components/fieldview/FertilizerQuoteCard.test.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/components/fieldview/FertilizerQuoteCard.tsx",
       "kind": "web"
     },
     {
@@ -86484,6 +86499,39 @@
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
           "line": 80
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_farmland_fertilizer_cost_consumer.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 17
+        },
+        {
+          "source": "services/sahool-platform/api/main.py",
+          "kind": "import",
+          "line": 17
+        },
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 18
+        },
+        {
+          "source": "services/sahool-platform/api/routers/economics.py",
+          "kind": "import",
+          "line": 18
+        },
+        {
+          "source": "services/sahool-platform/api/routers/nutrients.py",
+          "kind": "import",
+          "line": 18
         }
       ],
       "unresolved": []

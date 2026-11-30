@@ -2310,6 +2310,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_farmland_fertilizer_cost_consumer.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_farmland_p1_network.py",
           "signal": "pytest.mark.unit"
         },
@@ -2399,6 +2404,7 @@
         "tests_v9/test_farm_book_receipt_field.py",
         "tests_v9/test_farm_memory.py",
         "tests_v9/test_farm_water_ledger_projection.py",
+        "tests_v9/test_farmland_fertilizer_cost_consumer.py",
         "tests_v9/test_farmland_p1_network.py",
         "tests_v9/test_irrx1_farmer_manual_operations_ui.py",
         "tests_v9/test_sim_golden.py",
