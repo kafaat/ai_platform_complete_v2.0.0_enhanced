@@ -29215,7 +29215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8261db7297af64b73ab6c2ee97caf2821717a28558c9ffad46684a68769cb2d5"
+          "content": "b9d5d429b2fe00d3f9a76494b47f225c21dad1e983419f79d8bd74ab3b8dc75d"
         }
       ],
       "name": "services/sahool-platform/api/routers/irrigation_recommendation.py",
