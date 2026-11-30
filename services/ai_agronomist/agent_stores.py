@@ -294,7 +294,18 @@ def _production_mode() -> bool:
 
 
 def _redis_client_or_none() -> Any | None:
-    if os.getenv("SAHOOL_AGENT_STORE_BACKEND", "memory").strip().lower() != "redis":
+    backend = os.getenv("SAHOOL_AGENT_STORE_BACKEND", "memory").strip().lower()
+    if backend != "redis":
+        allow_mem = os.getenv("SAHOOL_ALLOW_INMEMORY_AGENT_STORE", "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+        }
+        if _production_mode() and not allow_mem:
+            raise RuntimeError(
+                "in-memory agent store is forbidden in production; set SAHOOL_AGENT_STORE_BACKEND=redis "
+                "or explicitly opt in via SAHOOL_ALLOW_INMEMORY_AGENT_STORE=true"
+            )
         return None
     url = os.getenv("SAHOOL_AGENT_REDIS_URL") or os.getenv("REDIS_URL")
     if not url:
