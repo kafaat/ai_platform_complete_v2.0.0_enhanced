@@ -12,8 +12,9 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from api.canonical_water_state import resolve_canonical_water_state
+from api.canonical_water_state import _rowdict, resolve_canonical_water_state
 from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
+from api.connection_lease import TenantConnectionLease, released
 from api.field_context import _field_weather_context
 from api.hourly_energy_aware_irrigation_mpc import solve_hourly_energy_aware_mpc
 from api.irrigation_source_binding import (
@@ -201,14 +202,17 @@ async def _hourly_forecast(
         for item in daily
         if item.get("date")
     }
-    product = await get_hourly_etc_product(
-        lat=float(lat),
-        lon=float(lon),
-        horizon_hours=horizon_hours,
-        daily_kc_by_date=kc_by_date,
-        daily_runoff_mm_by_date=runoff_by_date,
-        tenant_id=tenant_id,
-    )
+    async with released(
+        conn
+    ):  # PERF-09: the hourly ETc product is fetched without a held connection
+        product = await get_hourly_etc_product(
+            lat=float(lat),
+            lon=float(lon),
+            horizon_hours=horizon_hours,
+            daily_kc_by_date=kc_by_date,
+            daily_runoff_mm_by_date=runoff_by_date,
+            tenant_id=tenant_id,
+        )
     if product.get("status") != "verified" or product.get("quality_status") != "provider_native":
         return [], product
 
@@ -381,6 +385,68 @@ async def _aquifer_gate(
     if budget is None:
         return AQUIFER_ALLOCATION_UNVERIFIED, None
     return None, budget
+
+
+async def _domain_changed_since_snapshot(
+    conn,
+    *,
+    field_id: str,
+    season_id: str,
+    water: dict[str, Any],
+    area: float,
+    capability_digest: str,
+    executability_digest: Any,
+) -> list[str]:
+    """Names of the domain facts that changed while the connection was released (PERF-09).
+
+    The facts were read in earlier transactions; the weather calls ran without one. Before the
+    schedule is returned or stored, the same rows are read again in the final transaction. A
+    difference is reported, never silently recomputed. The aquifer budget is not listed here:
+    its gate already runs after the last external call.
+    """
+    changed: list[str] = []
+    evidence = water.get("evidence") or {}
+    active_season = await conn.fetchval(
+        "SELECT season_id FROM seasons WHERE field_id=$1 AND status='active' "
+        "ORDER BY created_at DESC LIMIT 1",
+        field_id,
+    )
+    if active_season is None or str(active_season) != season_id:
+        changed.append("season")
+    ledger = await conn.fetchrow(
+        "SELECT ledger_date, depletion_mm, confidence, et0_mm, kc, etc_mm, rain_mm "
+        "FROM water_ledger WHERE field_id=$1 ORDER BY ledger_date DESC LIMIT 1",
+        field_id,
+    )
+    if _rowdict(ledger) != evidence.get("ledger"):
+        changed.append("water_ledger")
+    row = await conn.fetchrow("SELECT elevation_m, area_ha FROM fields WHERE field_id=$1", field_id)
+    recorded_elevation = (evidence.get("location") or {}).get("elevation_m")
+    if row is None or row["elevation_m"] is None or float(row["elevation_m"]) != recorded_elevation:
+        changed.append("field_elevation")
+    if row is None or row["area_ha"] is None or float(row["area_ha"]) != area:
+        changed.append("field_area")
+    try:
+        capability = await _latest_capability_graph(conn, field_id=field_id, season_id=season_id)
+        current_capability = (
+            ""
+            if capability is None
+            else str(
+                capability.get("irrigation_capability_digest")
+                or capability.get("capability_digest")
+                or ""
+            )
+        )
+        if current_capability != capability_digest:
+            changed.append("irrigation_capability")
+        gate = await _latest_executability_gate(
+            conn, field_id=field_id, season_id=season_id, capability_digest=capability_digest
+        )
+        if gate is None or gate.get("executability_digest") != executability_digest:
+            changed.append("executability_gate")
+    except _MalformedCanonicalRow:
+        changed.append("canonical_runtime_row")
+    return changed
 
 
 async def orchestrate_irrigation_recommendation(
@@ -565,6 +631,22 @@ async def orchestrate_irrigation_recommendation(
             ),
         }
     )
+    if isinstance(conn, TenantConnectionLease) and conn.releases:
+        changed = await _domain_changed_since_snapshot(
+            conn,
+            field_id=field_id,
+            season_id=season_id,
+            water=water_dict,
+            area=float(area),
+            capability_digest=capability_digest,
+            executability_digest=gate.get("executability_digest"),
+        )
+        if changed:
+            return _blocked(
+                field_id=field_id,
+                reason="domain_state_changed_during_evaluation",
+                missing=changed,
+            )
     if persist and schedule["status"] in {"verified", "degraded", "blocked"}:
         await _persist_schedule(conn, schedule)
         schedule["persistence_status"] = "persisted"
