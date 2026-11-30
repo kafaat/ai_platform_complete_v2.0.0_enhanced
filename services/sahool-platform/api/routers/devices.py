@@ -16,8 +16,11 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from api.command_store import CommandStore
 from api.device_models import (
     _DEVICE_ONLINE_WINDOW_MIN,
     DeviceRequest,
@@ -26,18 +29,8 @@ from api.device_models import (
     resolve_recorded_at,
     telemetry_freshness,
 )
-from api.idempotency import model_digest
-from api.main import (
-    CommandStore,
-    Permission,
-    UserSchema,
-    _db_unavailable,
-    _idem_key,
-    _idempotent,
-    get_pool,
-    require_permission,
-    tenant_connection,
-)
+from api.idempotency import _idem_key, _idempotent, model_digest
+from api.main import _db_unavailable, get_pool, require_permission, tenant_connection
 
 router = APIRouter()
 logger = logging.getLogger("sahool.devices")

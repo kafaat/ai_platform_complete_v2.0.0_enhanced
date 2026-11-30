@@ -27,6 +27,8 @@ import os
 import uuid as _uuid
 from urllib.parse import quote
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from core.outcome_reconciler import OutcomeLabelConflict, reconcile_planned_with_decision
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -39,14 +41,7 @@ from api.decision_sor_mode import (
     assert_platform_may_write_decision_sor,
     get_platform_decision_sor_mode,
 )
-from api.main import (
-    Permission,
-    UserSchema,
-    _db_unavailable,
-    _emit_domain_event,
-    require_permission,
-    tenant_connection,
-)
+from api.main import _db_unavailable, _emit_domain_event, require_permission, tenant_connection
 from api.outcome_measurement import measure_outcome
 
 router = APIRouter()

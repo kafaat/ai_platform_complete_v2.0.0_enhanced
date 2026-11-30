@@ -15,18 +15,13 @@ from __future__ import annotations
 
 import os
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from api.execution_lineage import lineage_link_row
-from api.main import (
-    Permission,
-    UserSchema,
-    _db_unavailable,
-    _emit_domain_event,
-    require_permission,
-    tenant_connection,
-)
+from api.main import _db_unavailable, _emit_domain_event, require_permission, tenant_connection
 
 router = APIRouter()
 

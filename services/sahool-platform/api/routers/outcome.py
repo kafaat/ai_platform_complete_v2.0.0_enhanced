@@ -11,18 +11,13 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from api.decision_lineage import ensure_decision_id, lineage_stage
-from api.main import (
-    Permission,
-    UserSchema,
-    _db_unavailable,
-    get_current_user,
-    require_permission,
-    tenant_connection,
-)
+from api.main import _db_unavailable, get_current_user, require_permission, tenant_connection
 from api.outcome_measurement import compare_irrigation_executions, measure_outcome
 
 router = APIRouter()

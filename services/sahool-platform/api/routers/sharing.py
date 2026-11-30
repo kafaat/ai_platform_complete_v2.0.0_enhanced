@@ -10,17 +10,12 @@ from __future__ import annotations
 
 import uuid as _uuid
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.main import (
-    Permission,
-    SharingKeyCreateRequest,
-    UserSchema,
-    get_current_user,
-    get_pool,
-    require_permission,
-    tenant_connection,
-)
+from api.api_models import SharingKeyCreateRequest
+from api.main import get_current_user, get_pool, require_permission, tenant_connection
 from api.sharing import SharingKeyService
 from api.sharing import SharingScope as _SScope
 from api.sharing import ThirdPartyType as _TPType

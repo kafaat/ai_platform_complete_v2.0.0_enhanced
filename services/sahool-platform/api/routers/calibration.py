@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json as _json
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
@@ -20,8 +22,6 @@ from api.decision_lineage import ensure_decision_id, lineage_stage
 from api.evidence_registry import aggregate_evidence, evidence_from_persisted_outcomes
 from api.learning_feedback import learning_feedback
 from api.main import (
-    Permission,
-    UserSchema,
     _db_unavailable,
     _emit_domain_event,
     get_current_user,

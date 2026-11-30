@@ -16,16 +16,12 @@ from __future__ import annotations
 
 import logging
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.main import (
-    Permission,
-    PestEscalationRequest,
-    UserSchema,
-    _get_workflow_store,
-    require_permission,
-    tenant_connection,
-)
+from api.api_models import PestEscalationRequest
+from api.main import _get_workflow_store, require_permission, tenant_connection
 
 router = APIRouter()
 logger = logging.getLogger(__name__)

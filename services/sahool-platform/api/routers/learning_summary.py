@@ -21,19 +21,15 @@ from __future__ import annotations
 import json as _json
 import os
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import AwareDatetime, BaseModel, StrictBool, ValidationError
 
 from api.decision_service_client import decision_get_json
 from api.decision_sor_mode import get_platform_decision_sor_mode
 from api.learning_summary import summarize_learning_with_reconciled_outcomes
-from api.main import (
-    Permission,
-    UserSchema,
-    _db_unavailable,
-    require_permission,
-    tenant_connection,
-)
+from api.main import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
 

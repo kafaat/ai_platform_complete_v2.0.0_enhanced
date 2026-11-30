@@ -18,15 +18,11 @@ import calendar
 from datetime import UTC, date, datetime
 from typing import Any
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api.main import (
-    Permission,
-    UserSchema,
-    _db_unavailable,
-    require_permission,
-    tenant_connection,
-)
+from api.main import _db_unavailable, require_permission, tenant_connection
 from api.raster_service_client import get_available_dates
 
 router = APIRouter()

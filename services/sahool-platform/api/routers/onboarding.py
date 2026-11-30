@@ -13,19 +13,13 @@
 
 from __future__ import annotations
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
 
-from api.idempotency import model_digest
-from api.main import (
-    CommandStore,
-    OnboardingSubmitRequest,
-    UserSchema,
-    _idem_key,
-    _idempotent,
-    get_current_user,
-    get_pool,
-    tenant_connection,
-)
+from api.api_models import OnboardingSubmitRequest
+from api.command_store import CommandStore
+from api.idempotency import _idem_key, _idempotent, model_digest
+from api.main import get_current_user, get_pool, tenant_connection
 from api.onboarding import get_questionnaire
 from api.onboarding import validate_response as _ob_validate
 

@@ -15,21 +15,21 @@ from __future__ import annotations
 
 import logging
 
+from core.authorization import Permission, has_permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
+
+from api.api_models import ImageryFieldRegister
 
 # المفردتان السنغلتون (weather_automation/imagery_automation) تُستورَدان مباشرةً من
 # وحدتيهما — وهو نفس الكائن المُخزَّن في ذاكرة الوحدات (لا نسخة جديدة)، مطابقاً
 # تماماً لما كان في main. النماذج/التبعيات المُعرَّفة في main تبقى وتُستورَد من api.main.
 from api.imagery_automation import imagery_automation
 from api.main import (
-    ImageryFieldRegister,
-    Permission,
-    UserSchema,
     _db_unavailable,
     _evaluate_field_alerts_persist,
     get_current_user,
-    has_permission,
     require_permission,
     tenant_connection,
 )

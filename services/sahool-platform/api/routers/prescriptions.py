@@ -38,6 +38,8 @@ import json
 import logging
 import os
 
+from core.authorization import Permission, has_permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, Field, field_validator
 
@@ -47,15 +49,7 @@ from api.machinery_export import (
     build_prescription_isoxml,
     generate_export_package,
 )
-from api.main import (
-    Permission,
-    UserSchema,
-    _assert_field_in_tenant,
-    _db_unavailable,
-    has_permission,
-    require_permission,
-    tenant_connection,
-)
+from api.main import _assert_field_in_tenant, _db_unavailable, require_permission, tenant_connection
 from api.prescription_shapefile import build_shapefile_zip
 
 logger = logging.getLogger(__name__)

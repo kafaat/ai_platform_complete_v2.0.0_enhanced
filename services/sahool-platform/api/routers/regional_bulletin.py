@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import logging
 
-from core.authorization import farm_restriction
+from core.authorization import Permission, farm_restriction
+from core.canonical_schemas import UserSchema
 from core.regional_bulletin import (
     MIN_FIELDS_PRIVACY,
     build_regional_bulletin,
@@ -22,12 +23,7 @@ from core.regional_bulletin import (
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api import main as api_main
-from api.main import (
-    Permission,
-    UserSchema,
-    require_permission,
-    tenant_connection,
-)
+from api.main import require_permission, tenant_connection
 
 router = APIRouter()
 logger = logging.getLogger("sahool.regional_bulletin")

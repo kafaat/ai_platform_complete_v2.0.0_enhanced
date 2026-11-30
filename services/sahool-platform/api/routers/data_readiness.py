@@ -14,14 +14,12 @@
 
 from __future__ import annotations
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
 
+from api.api_models import ReadinessRequest
 from api.data_readiness import assess_readiness
-from api.main import (
-    ReadinessRequest,
-    UserSchema,
-    get_current_user,
-)
+from api.main import get_current_user
 
 router = APIRouter()
 

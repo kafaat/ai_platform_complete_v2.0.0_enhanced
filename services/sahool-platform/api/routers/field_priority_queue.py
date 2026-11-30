@@ -14,16 +14,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.main import (
-    Permission,
-    UserSchema,
-    _assert_field_in_tenant,
-    _db_unavailable,
-    require_permission,
-    tenant_connection,
-)
+from api.main import _assert_field_in_tenant, _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
 

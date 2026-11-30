@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import PlainTextResponse
 
@@ -28,15 +30,8 @@ from api.analytics_shapers import (
     _shape_area_by_crop,
     _shape_farm_summary,
 )
-from api.main import (
-    OperationReportRequest,
-    Permission,
-    UserSchema,
-    _db_unavailable,
-    get_current_user,
-    require_permission,
-    tenant_connection,
-)
+from api.api_models import OperationReportRequest
+from api.main import _db_unavailable, get_current_user, require_permission, tenant_connection
 from api.reports import FieldReport, OperationReport, operation_to_csv
 
 router = APIRouter()

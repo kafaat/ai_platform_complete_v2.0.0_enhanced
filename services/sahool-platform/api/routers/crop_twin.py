@@ -22,6 +22,7 @@ import json
 import os
 
 import asyncpg
+from core.canonical_schemas import UserSchema
 from core.crop_intelligence import build_canonical_spectral_state
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
@@ -36,7 +37,7 @@ from api.economic_state import economic_state
 from api.irrigation_method import gross_irrigation_mm, method_profile
 from api.irrigation_mpc import ForecastDay, plan_irrigation
 from api.irrigation_policy import PolicyContext, resolve_policy
-from api.main import UserSchema, get_current_user, tenant_connection
+from api.main import get_current_user, tenant_connection
 from api.season_simulation import crop_gdd_policy
 from api.soil_water import soil_water_params
 from api.unified_decision import unified_decision

@@ -11,8 +11,15 @@ from datetime import date, datetime
 from math import isfinite
 from typing import Any
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
+from api.field_context import (
+    _field_season_context,
+    _historical_rain_3d_mm,
+    _load_recommendation_policy,
+)
 from api.field_models import _FIELD_DETAIL_SELECT, _row_to_field_detail, field_quality_grade
 from api.lab_store import (
     SOIL_LAB_CANONICAL_SOURCE,
@@ -24,13 +31,8 @@ from api.lab_store import (
 )
 from api.main import (
     _TASK_COLS,
-    Permission,
-    UserSchema,
     _assert_field_in_tenant,
     _db_unavailable,
-    _field_season_context,
-    _historical_rain_3d_mm,
-    _load_recommendation_policy,
     _row_to_activity,
     _row_to_soil_test,
     _row_to_task,

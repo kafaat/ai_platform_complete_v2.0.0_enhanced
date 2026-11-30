@@ -15,13 +15,14 @@
 
 from __future__ import annotations
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from api.data_quality import assess_data_quality
 from api.decision_lineage import ensure_decision_id, lineage_stage
 from api.irrigation_mpc import ForecastDay, plan_irrigation
-from api.main import UserSchema, get_current_user
+from api.main import get_current_user
 from api.routers.decision_record import persist_decision_if_enabled
 from api.soil_water import soil_water_params
 

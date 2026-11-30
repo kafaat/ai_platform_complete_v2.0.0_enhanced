@@ -17,6 +17,8 @@ import json
 import logging
 
 from core.api_adapter import ApiRequest, handle_recommendation_request
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from core.outcome_reconciler import (
     OutcomeLabelConflict,
     authoritative_outcome_label_refusal,
@@ -26,6 +28,8 @@ from core.outcome_reconciler import (
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
+from api.api_models import OutcomeRecordRequest, RecommendationRequest
+from api.command_store import CommandStore
 from api.decision_service_client import (
     record_recommendation_outcome as _mirror_recommendation_outcome_to_service,
 )
@@ -37,19 +41,12 @@ from api.decision_sor_mode import (
     assert_platform_may_write_decision_sor,
     get_platform_decision_sor_mode,
 )
+from api.field_context import _resolve_recommendation_policy
 from api.field_models import FieldRecommendationRequest
-from api.idempotency import model_digest
+from api.idempotency import _idem_key, _idempotent, model_digest
 from api.main import (
-    CommandStore,
-    OutcomeRecordRequest,
-    Permission,
-    RecommendationRequest,
-    UserSchema,
     _db_unavailable,
     _emit_domain_event,
-    _idem_key,
-    _idempotent,
-    _resolve_recommendation_policy,
     get_pool,
     require_permission,
     tenant_connection,

@@ -14,14 +14,16 @@ main بعد النقل). لتفادي الاستيراد الدائريّ: ``api
 
 from __future__ import annotations
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
 
+from api.api_models import FailureCheckRequest
 from api.failure_modes import (
     detect_sentinel_issues,
     detect_soil_issues,
     detect_weather_issues,
 )
-from api.main import FailureCheckRequest, UserSchema, get_current_user
+from api.main import get_current_user
 
 router = APIRouter()
 

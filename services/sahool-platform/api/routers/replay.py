@@ -14,16 +14,15 @@
 
 from __future__ import annotations
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
+
+from api.api_models import ReplayRequest
 
 # FieldStateReconstructor تُستورَد مباشرةً من وحدتها الحقيقيّة (نفس الرمز الذي كان
 # main يستورده) لإزالة F401 من main بعد نقل هذه الدالّة.
 from api.event_replay import FieldStateReconstructor
-from api.main import (
-    ReplayRequest,
-    UserSchema,
-    get_current_user,
-)
+from api.main import get_current_user
 
 router = APIRouter()
 

@@ -22,10 +22,12 @@ import time
 from collections import defaultdict
 
 from core.ai_policy_envelope import build_ai_policy_envelope, load_tenant_ai_policy_row
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from api.main import Permission, UserSchema, require_permission, tenant_connection
+from api.main import require_permission, tenant_connection
 from api.nl_sql_validate import SYSTEM_PROMPT, extract_sql, validate_select
 from shared.ai.provider_contract import normalize_provider
 

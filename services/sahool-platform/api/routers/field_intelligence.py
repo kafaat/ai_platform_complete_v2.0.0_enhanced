@@ -20,9 +20,10 @@ import time
 import uuid
 from datetime import UTC, datetime
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, status
 
-from api.main import UserSchema, get_current_user
+from api.main import get_current_user
 
 router = APIRouter()
 _logger = logging.getLogger("sahool.field_intelligence")

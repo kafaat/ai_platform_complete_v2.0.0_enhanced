@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from datetime import date
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from core.crop_cards.loader import (
     list_crop_cards,
     list_variety_cards,
@@ -24,7 +26,7 @@ from core.variety_suitability import (
 )
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api.main import Permission, UserSchema, require_permission
+from api.main import require_permission
 
 router = APIRouter()
 

@@ -14,6 +14,8 @@ routes are computation endpoints protected by normal FIELD_VIEW semantics.
 
 from __future__ import annotations
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from core.productivity_zones import (
     ProductivityObservation,
     build_daily_ai_brief,
@@ -23,7 +25,7 @@ from core.productivity_zones import (
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from api.main import Permission, UserSchema, require_permission
+from api.main import require_permission
 
 router = APIRouter()
 

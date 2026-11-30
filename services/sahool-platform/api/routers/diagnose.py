@@ -13,17 +13,12 @@
 
 from __future__ import annotations
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
 
+from api.api_models import DiagnoseRequest
 from api.disease_diagnosis import diagnose, list_symptoms
-from api.main import (
-    DiagnoseRequest,
-    UserSchema,
-    _assert_field_in_tenant,
-    get_current_user,
-    logger,
-    tenant_connection,
-)
+from api.main import _assert_field_in_tenant, get_current_user, logger, tenant_connection
 
 router = APIRouter()
 

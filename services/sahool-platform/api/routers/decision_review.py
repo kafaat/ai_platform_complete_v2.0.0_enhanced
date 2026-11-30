@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 
 from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
@@ -27,7 +28,7 @@ from api.irrigation_engineering_workspace import (
     manual_plan_window_and_quantities,
     missing_manual_plan_constraints,
 )
-from api.main import UserSchema, require_permission, tenant_connection
+from api.main import require_permission, tenant_connection
 
 router = APIRouter()
 

@@ -20,6 +20,7 @@ import uuid
 from datetime import UTC, datetime
 
 from core.authorization import Permission, has_permission
+from core.canonical_schemas import UserSchema
 from core.offline_first import (
     OperationKind,
     SyncStatus,
@@ -29,13 +30,8 @@ from core.offline_first import (
 from fastapi import APIRouter, Depends, HTTPException
 
 from api import main as api_main
-from api.main import (
-    _OFFLINE_QUEUE,
-    SyncBatchRequest,
-    UserSchema,
-    get_current_user,
-    tenant_connection,
-)
+from api.api_models import SyncBatchRequest
+from api.main import _OFFLINE_QUEUE, get_current_user, tenant_connection
 from api.offline_sync_contracts import (
     build_sync_manifest,
     normalize_offline_operation,

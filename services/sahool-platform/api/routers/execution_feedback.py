@@ -15,16 +15,12 @@ from __future__ import annotations
 import os
 from datetime import UTC, datetime
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.execution_feedback import shape_execution_feedback
-from api.main import (
-    Permission,
-    UserSchema,
-    _db_unavailable,
-    require_permission,
-    tenant_connection,
-)
+from api.main import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
 

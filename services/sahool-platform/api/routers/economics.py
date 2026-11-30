@@ -17,6 +17,7 @@ import json
 from typing import Any
 from uuid import UUID
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from api import main
@@ -28,7 +29,7 @@ from api.farm_economics import (
     feasibility,
 )
 from api.feasibility_models import FeasibilityRequest
-from api.main import UserSchema, get_current_user
+from api.main import get_current_user
 
 router = APIRouter()
 

@@ -17,9 +17,13 @@ from __future__ import annotations
 
 import logging
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.idempotency import model_digest, request_digest
+from api.api_models import WaterAnalysisRequest
+from api.command_store import CommandStore
+from api.idempotency import _idem_key, _idempotent, model_digest, request_digest
 from api.irrigation_models import (
     ScheduleRequest,
     ValveRequest,
@@ -29,15 +33,9 @@ from api.irrigation_models import (
     schedules_overlap,
 )
 from api.main import (
-    CommandStore,
-    Permission,
-    UserSchema,
-    WaterAnalysisRequest,
     _assert_field_in_tenant,
     _db_unavailable,
     _emit_domain_event,
-    _idem_key,
-    _idempotent,
     get_current_user,
     get_pool,
     require_permission,

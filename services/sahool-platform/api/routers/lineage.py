@@ -12,17 +12,13 @@
 
 from __future__ import annotations
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
 
 # LineageAssembler تُستورَد مباشرةً من وحدتها الحقيقيّة (نفس الرمز الذي كان main
 # يستورده) لإزالة F401 من main بعد نقل هذه الدالّة.
 from api.data_lineage import LineageAssembler
-from api.main import (
-    UserSchema,
-    get_current_user,
-    get_pool,
-    tenant_connection,
-)
+from api.main import get_current_user, get_pool, tenant_connection
 
 router = APIRouter()
 

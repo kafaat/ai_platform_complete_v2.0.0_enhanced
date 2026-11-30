@@ -15,18 +15,14 @@
 
 from __future__ import annotations
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from core.kc_extraction_engine import FaoStageKc
 from core.kc_persistence import build_kc_record, compare_kc_rows
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
-from api.main import (
-    Permission,
-    UserSchema,
-    _db_unavailable,
-    require_permission,
-    tenant_connection,
-)
+from api.main import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
 

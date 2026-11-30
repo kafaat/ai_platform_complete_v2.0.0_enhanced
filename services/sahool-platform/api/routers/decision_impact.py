@@ -17,18 +17,14 @@ from __future__ import annotations
 import json as _json
 import os
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from core.decision_learning import derive_learning_suggestions
 from core.economic_intelligence import summarize_economics
 from core.impact_measurement import ImpactRecord, measure_impact
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api.main import (
-    Permission,
-    UserSchema,
-    _db_unavailable,
-    require_permission,
-    tenant_connection,
-)
+from api.main import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
 

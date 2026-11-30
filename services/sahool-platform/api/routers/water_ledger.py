@@ -27,18 +27,13 @@ from __future__ import annotations
 
 import logging
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, Field
 
 from api import main as api_main
-from api.main import (
-    Permission,
-    UserSchema,
-    _assert_field_in_tenant,
-    _db_unavailable,
-    require_permission,
-    tenant_connection,
-)
+from api.main import _assert_field_in_tenant, _db_unavailable, require_permission, tenant_connection
 from api.water_efficiency import compute_water_efficiency
 from api.water_ledger_auto import AUTO_CREATED_BY
 from api.water_ledger_compute import (

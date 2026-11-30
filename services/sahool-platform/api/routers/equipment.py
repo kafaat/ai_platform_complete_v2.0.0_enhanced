@@ -12,21 +12,19 @@
 
 from __future__ import annotations
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from core.equipment_intelligence import summarize_equipment
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from api.command_store import CommandStore
 from api.equipment_models import (
     EquipmentRequest,
     MaintenanceRequest,
 )
-from api.idempotency import model_digest
+from api.idempotency import _idem_key, _idempotent, model_digest
 from api.main import (
-    CommandStore,
-    Permission,
-    UserSchema,
     _emit_domain_event,
-    _idem_key,
-    _idempotent,
     _parse_date,
     get_pool,
     require_permission,

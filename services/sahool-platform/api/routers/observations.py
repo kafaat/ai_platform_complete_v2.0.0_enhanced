@@ -18,20 +18,15 @@ from __future__ import annotations
 
 from typing import Annotated
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from core.offline_first import OperationKind, record_operation_offline
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BeforeValidator
 
+from api.api_models import ObservationRequest
 from api.irrigation_observations import TaskIrrigationObservationRequest
-from api.main import (
-    _OFFLINE_QUEUE,
-    ObservationRequest,
-    Permission,
-    UserSchema,
-    _db_unavailable,
-    require_permission,
-    tenant_connection,
-)
+from api.main import _OFFLINE_QUEUE, _db_unavailable, require_permission, tenant_connection
 from api.task_irrigation_observations import record_observation
 
 router = APIRouter()

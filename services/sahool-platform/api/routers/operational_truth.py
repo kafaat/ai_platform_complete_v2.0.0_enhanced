@@ -8,19 +8,14 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from core.erp_projection_contract import verify_reconciliation_binding
 from core.operational_truth import content_digest, reconciliation_status
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from api.main import (
-    Permission,
-    UserSchema,
-    _assert_field_in_tenant,
-    _db_unavailable,
-    require_permission,
-    tenant_connection,
-)
+from api.main import _assert_field_in_tenant, _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
 

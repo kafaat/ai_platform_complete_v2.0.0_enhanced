@@ -25,6 +25,8 @@ import logging
 from datetime import UTC, date, datetime
 from typing import Literal
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from core.engines.fao56 import root_depth_for_crop, taw_from_root_depth, theta_fc_wp_for_texture
 from core.field_twin import water_twin_crop_context
 from core.season_phenology import crop_kc_profile, resolve_crop_id
@@ -34,14 +36,7 @@ from pydantic import BaseModel, Field
 from api import main as api_main
 from api.device_registry import get_device_type
 from api.irrigation_state_guard import current_ledger_row
-from api.main import (
-    Permission,
-    UserSchema,
-    _assert_field_in_tenant,
-    _db_unavailable,
-    require_permission,
-    tenant_connection,
-)
+from api.main import _assert_field_in_tenant, _db_unavailable, require_permission, tenant_connection
 from api.water_ledger_compute import LEDGER_SELECT_COLS, row_to_ledger_entry
 from api.water_twin import DayPlan, compare_scenarios, delay_irrigation, scale_irrigation
 from api.water_twin_seed import (

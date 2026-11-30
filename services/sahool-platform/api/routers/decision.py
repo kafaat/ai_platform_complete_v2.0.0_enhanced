@@ -16,15 +16,13 @@
 
 from __future__ import annotations
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
 
 from api.decision_engine import decide_for_location
 from api.decision_explainer import explain_decision
-from api.main import (
-    Permission,
-    UserSchema,
-    require_permission,
-)
+from api.main import require_permission
 
 router = APIRouter()
 

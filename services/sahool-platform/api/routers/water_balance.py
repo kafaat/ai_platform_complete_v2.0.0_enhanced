@@ -14,13 +14,11 @@
 
 from __future__ import annotations
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.irrigation_models import resolve_day_of_year
-from api.main import (
-    UserSchema,
-    get_current_user,
-)
+from api.main import get_current_user
 from api.water_balance import WeatherInput, water_balance, water_balance_auto
 from api.water_balance_models import WaterBalanceRequest
 from api.weather_service_client import et0_unavailable_http_exception, get_et0_product

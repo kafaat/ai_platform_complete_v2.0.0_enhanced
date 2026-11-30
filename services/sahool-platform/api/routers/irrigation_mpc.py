@@ -33,6 +33,7 @@ import math
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
@@ -55,7 +56,7 @@ from api.lexicographic_irrigation_mpc import (
     solve_lexicographic_irrigation,
 )
 from api.lexicographic_mpc_bridge import bridge_enabled, emit_mpc_candidate
-from api.main import UserSchema, get_current_user, tenant_connection
+from api.main import get_current_user, tenant_connection
 
 router = APIRouter()
 logger = logging.getLogger("sahool.irrigation_mpc")

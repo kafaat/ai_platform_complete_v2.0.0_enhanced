@@ -14,12 +14,10 @@ from __future__ import annotations
 
 import logging
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
 
-from api.main import (
-    UserSchema,
-    get_current_user,
-)
+from api.main import get_current_user
 
 router = APIRouter()
 logger = logging.getLogger("sahool.ai_policy_envelope")

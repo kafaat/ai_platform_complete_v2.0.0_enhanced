@@ -19,16 +19,12 @@ DATA-COMPLETENESS).
 
 from __future__ import annotations
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from core.field_completeness import score_field_completeness
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.main import (
-    Permission,
-    UserSchema,
-    _db_unavailable,
-    require_permission,
-    tenant_connection,
-)
+from api.main import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
 
@@ -76,8 +72,9 @@ async def field_data_completeness(
       - أجهزة رطوبة التربة عبر ``_latest_soil_moisture`` (المخزن القانونيّ
         ``soil_observations``).
     """
+    from api.field_context import _latest_soil_moisture
     from api.lab_store import latest_approved_soil_analysis
-    from api.main import _assert_field_in_tenant, _latest_soil_moisture
+    from api.main import _assert_field_in_tenant
 
     try:
         async with tenant_connection(user) as conn:

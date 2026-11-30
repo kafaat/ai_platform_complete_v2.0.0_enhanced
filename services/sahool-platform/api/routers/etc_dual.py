@@ -27,6 +27,8 @@ import logging
 from dataclasses import asdict
 from datetime import date
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from core.engines.fao56 import WeatherDay, compute_etc_dual
 from core.season_phenology import crop_kc_profile, resolve_crop_id
 from fastapi import APIRouter, Depends, HTTPException, Path
@@ -35,14 +37,7 @@ from pydantic import BaseModel, Field
 from api import main as api_main
 from api.field_state_projection import gather_field_freshness
 from api.irrigation_models import resolve_day_of_year
-from api.main import (
-    Permission,
-    UserSchema,
-    _assert_field_in_tenant,
-    _db_unavailable,
-    require_permission,
-    tenant_connection,
-)
+from api.main import _assert_field_in_tenant, _db_unavailable, require_permission, tenant_connection
 from api.raster_service_client import (
     get_indicator_grid,
     indicator_grid_from_payload,

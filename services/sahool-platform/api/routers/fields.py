@@ -22,6 +22,8 @@ import json
 import logging
 from datetime import date
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -31,7 +33,35 @@ from api import main as api_main
 # validate_field_geometry يُستورَد من مصدره مباشرةً (كان main يعيد تصديره، لكنه صار
 # يتيماً فيه بعد نقل _persist_field إلى هنا — تفكيك B1).
 from api.alert_models import AlertEvaluateResponse
-from api.field_context import delete_field_row, refuse_if_fields_have_harvest_lots
+
+# بقيّة التبعيّات/النماذج/المساعِدات المشتركة تبقى في api.main وتُستورَد من هناك.
+from api.api_models import (
+    ActivityCreateRequest,
+    ActivitySummary,
+    GeometryValidateRequest,
+    GrowthNarrativeRequest,
+    NitrogenRxRequest,
+    PinCreateRequest,
+    RotationRequest,
+    SoilLabTestCreateRequest,
+    SoilLabTestSummary,
+    SoilLabTestUpdateRequest,
+    TimelineRequest,
+    TrueUpRequest,
+    WalkPlanRequest,
+    YieldEstimateRequest,
+    ZoningRequest,
+)
+from api.command_store import CommandStore
+from api.field_context import (
+    _field_season_context,
+    _field_weather_context,
+    _historical_rain_3d_mm,
+    _latest_soil_moisture,
+    _load_recommendation_policy,
+    delete_field_row,
+    refuse_if_fields_have_harvest_lots,
+)
 from api.field_geometry_save_guard import sanitize_boundary_metadata, validate_boundary_for_save
 
 # نماذج/مساعدات الحقل نُقِلت إلى api.field_models (تفكيك B1 — نقل عنقوديّ) وتُستورَد
@@ -70,30 +100,11 @@ from api.gis_geometry_guard import (
     geometry_metadata,
     guard_field_geometry,
 )
+from api.idempotency import _idem_key, _idempotent
 from api.imagery_automation import _kick_imagery_processing
 from api.lab_store import latest_approved_soil_analysis, legacy_soil_lab_test_rows
-
-# بقيّة التبعيّات/النماذج/المساعِدات المشتركة تبقى في api.main وتُستورَد من هناك.
 from api.main import (
     _ACTIVITY_TYPES,
-    ActivityCreateRequest,
-    ActivitySummary,
-    CommandStore,
-    GeometryValidateRequest,
-    GrowthNarrativeRequest,
-    NitrogenRxRequest,
-    Permission,
-    PinCreateRequest,
-    RotationRequest,
-    SoilLabTestCreateRequest,
-    SoilLabTestSummary,
-    SoilLabTestUpdateRequest,
-    TimelineRequest,
-    TrueUpRequest,
-    UserSchema,
-    WalkPlanRequest,
-    YieldEstimateRequest,
-    ZoningRequest,
     _activity_event_type,
     _assert_field_in_tenant,
     _build_versioned_update,
@@ -102,14 +113,7 @@ from api.main import (
     _db_unavailable,
     _emit_domain_event,
     _evaluate_field_alerts_persist,
-    _field_season_context,
-    _field_weather_context,
-    _historical_rain_3d_mm,
-    _idem_key,
-    _idempotent,
     _issue_tags_from_event,
-    _latest_soil_moisture,
-    _load_recommendation_policy,
     _parse_date,
     _reverse_geocode,
     _row_to_activity,

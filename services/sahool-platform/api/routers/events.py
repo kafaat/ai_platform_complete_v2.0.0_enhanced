@@ -15,17 +15,13 @@ from __future__ import annotations
 
 from typing import Literal
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 # EventBus تُستورَد مباشرةً من وحدتها الحقيقيّة (نفس الرمز الذي كان main يستورده)
 # لإزالة F401 من main بعد نقل هذه الدالّة.
 from api.event_bus import HISTORY_PAGE_MAX, EventBus, InvalidHistoryCursor
-from api.main import (
-    UserSchema,
-    get_current_user,
-    get_pool,
-    tenant_connection,
-)
+from api.main import get_current_user, get_pool, tenant_connection
 
 router = APIRouter()
 
