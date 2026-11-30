@@ -1,0 +1,219 @@
+name: Farmland inspection browser HTTP contract (isolated)
+on:
+  push:
+    branches: [ci/farmland-inspection-equipment-readback-20261130]
+    paths: ['.github/workflows/farmland-inspection-equipment-browser-once.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: red
+            ref: 435be0f68527b9b9cf49b3b25fcf9dda73b24859
+          - mode: green
+            ref: 682c140c474ed652b2fba8885023b529b118ed0d
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      MODE: ${{ matrix.mode }}
+      SOURCE_SHA: ${{ matrix.ref }}
+      VITE_API_MODE: gateway
+      VITE_MOCK_MODE: 'false'
+      VITE_DEV_PROXY_TARGET: http://127.0.0.1:4180
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$SOURCE_SHA" && git rev-parse HEAD 'HEAD^{tree}'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with: {node-version: "22"}
+      - working-directory: frontend
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm exec -- playwright install chromium
+      - name: Materialize isolated browser fixture (not a product change)
+        working-directory: frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/inspection-browser"
+          git rev-parse HEAD 'HEAD^{tree}' > "$RUNNER_TEMP/inspection-browser/identity.txt"
+          cat > farmland-inspection-proof.html <<'HTML'
+          <!doctype html><html lang="ar"><meta charset="utf-8"><div id="root"></div><script type="module" src="/src/farmland-inspection-proof.tsx"></script></html>
+          HTML
+          cat > src/farmland-inspection-proof.tsx <<'TSX'
+          import React from 'react';
+          import {createRoot} from 'react-dom/client';
+          import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+          import {InspectionHandoff} from './sections/InspectionHandoff';
+          import {useAuthStore} from './hooks/useAuth';
+          // Test-only interface for switching a synthetic session during a live browser run.
+          Object.assign(window,{switchFixtureSession:(state:ReturnType<typeof useAuthStore.getState>)=>{
+            sessionStorage.setItem('sahool_access_token',state.token!);
+            sessionStorage.setItem('sahool_tenant_id',state.tenantId!);
+            sessionStorage.setItem('sahool_user',JSON.stringify(state.user));
+            useAuthStore.setState(state);
+          }});
+          createRoot(document.getElementById('root')!).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><InspectionHandoff fieldId="wheat" taskId="t1" tenant="fixture-a"/></QueryClientProvider>);
+          TSX
+          mkdir -p inspection-browser
+          cat > inspection-browser/config.ts <<'TS'
+          import {defineConfig} from '@playwright/test';
+          export default defineConfig({
+            testDir:'.',testMatch:'proof.spec.ts',workers:1,retries:0,
+            timeout:45000,expect:{timeout:12000},
+            use:{baseURL:'http://127.0.0.1:4179',browserName:'chromium',headless:true,trace:'retain-on-failure'},
+            webServer:{command:'npm exec -- vite --host 127.0.0.1 --port 4179 --strictPort',cwd:process.cwd(),url:'http://127.0.0.1:4179/farmland-inspection-proof.html',reuseExistingServer:false,timeout:120000},
+            outputDir:process.env.RUNNER_TEMP+'/inspection-browser/traces',
+          });
+          TS
+          cat > inspection-browser/proof.spec.ts <<'TS'
+          import {test,expect,type Page} from '@playwright/test';
+          import {createServer,type Server} from 'node:http';
+          import {appendFileSync} from 'node:fs';
+          const historyPath='/api/v1/field-tasks/fields/wheat/tasks/t1/handoff';
+          const equipmentPath='/api/v1/equipment';
+          const token=(tenant:string,id:number)=>[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:String(id),tenant_id:tenant,role:'owner',exp:4102444800})).toString('base64url'),'synthetic-signature'].join('.');
+          const state=(tenant:string,id:number)=>({token:token(tenant,id),tenantId:tenant,user:{id,email:'fixture-'+id+'@example.invalid',tenant_id:tenant,role:'owner'},isAuthenticated:true,isDemoMode:false});
+          const a=state('fixture-a',1), b=state('fixture-b',2);
+          const evidence={version:1,digest:'a'.repeat(64),equipment_id:'eqp_pump_a',photo_evidence_id:null,photo_content_sha256:null};
+          const approved={revision:3,accepted:true,review_state:'approve',assigned_to:'1',initial_assignee:'1',assigned_by:'6',assigned_at:'2026-11-12T06:30:00Z',events:[],can_submit:false,can_review:false,can_accept:false,can_reassign:false,evidence:[evidence],approved_evidence:evidence,current_evidence:evidence,evidence_approved:true};
+          type Hit={path:string,method:string,tenant:string,authorized:boolean};
+          let server:Server, hits:Hit[], historical:boolean, responseMode:'match'|'missing'|'unavailable'|'delayed';
+          test.beforeEach(async ({page})=>{
+            hits=[];historical=false;responseMode='match';
+            // All API requests really traverse the browser's Axios client and Vite's
+            // loopback proxy. This is a synthetic HTTP owner, not SAHOOL JWT/RLS.
+            server=createServer((req,res)=>{
+              const path=new URL(req.url??'/', 'http://127.0.0.1').pathname;
+              const tenant=String(req.headers['x-tenant-id']??'');
+              const authorized=(tenant===a.tenantId&&req.headers.authorization==='Bearer '+a.token)||(tenant===b.tenantId&&req.headers.authorization==='Bearer '+b.token);
+              const hit={path,method:req.method??'',tenant,authorized};
+              hits.push(hit);
+              appendFileSync(process.env.RUNNER_TEMP+'/inspection-browser/http.jsonl',JSON.stringify(hit)+'\n');
+              const reply=(status:number,body:unknown)=>{if(!res.destroyed){res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(body));}};
+              if(!authorized) return reply(401,{detail:'fixture session mismatch'});
+              if(req.method!=='GET') return reply(405,{detail:'read-only fixture'});
+              if(path===historyPath) return tenant===a.tenantId?reply(200,historical?{...approved,current_evidence:{...evidence,version:2,digest:'b'.repeat(64)},evidence_approved:false,evidence_pending_review:true}:approved):reply(404,{detail:'other tenant'});
+              if(path===equipmentPath){
+                if(responseMode==='unavailable') return reply(503,{detail:'fixture owner unavailable'});
+                if(responseMode==='missing'||tenant!==a.tenantId) return reply(200,[{equipment_id:'eqp_other',name:'other asset'}]);
+                const body=[{equipment_id:'eqp_pump_a',name:'مضخة الاختبار'}];
+                if(responseMode==='delayed'){setTimeout(()=>reply(200,body),1500);return;}
+                return reply(200,body);
+              }
+              return reply(404,{detail:'unexpected path'});
+            });
+            await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(4180,'127.0.0.1',resolve);});
+            await page.addInitScript(s=>{
+              sessionStorage.setItem('sahool_access_token',s.token);
+              sessionStorage.setItem('sahool_tenant_id',s.tenantId);
+              sessionStorage.setItem('sahool_user',JSON.stringify(s.user));
+              sessionStorage.setItem('sahool-auth',JSON.stringify({state:s,version:0}));
+            },a);
+            await page.route(url=>url.hostname!=='127.0.0.1',route=>route.abort());
+          });
+          test.afterEach(async ()=>{
+            if(server){server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+          });
+          async function open(page:Page){
+            await page.goto('/farmland-inspection-proof.html');
+            await expect(page.getByText(/المستلم الحالي/)).toBeVisible();
+            expect(hits.some(h=>h.path===historyPath&&h.authorized&&h.tenant===a.tenantId)).toBe(true);
+          }
+          function onlyReads(){expect(hits.every(h=>h.method==='GET'&&h.authorized)).toBe(true);}
+          test('current approval reaches owner HTTP and renders owned asset',async({page})=>{
+            await open(page);
+            await expect(page.getByText('مطابقة سجل المعدّات: مضخة الاختبار · eqp_pump_a',{exact:true})).toBeVisible();
+            expect(hits.some(h=>h.path===equipmentPath&&h.tenant===a.tenantId)).toBe(true);
+            await expect(page.getByText(/لا يُنشئ أمر صيانة ولا يمنح إذن تشغيل/)).toBeVisible();
+            onlyReads();
+          });
+          test('historical approval does not reach owner HTTP',async({page})=>{
+            historical=true;
+            await open(page);
+            await expect(page.getByText('الاعتماد السابق لا يثبت صلاحية الدليل الحالي',{exact:true})).toBeVisible();
+            await expect(page.getByText('اعتُمدت النتيجة الفنية',{exact:true})).toHaveCount(0);
+            expect(hits.filter(h=>h.path===equipmentPath)).toHaveLength(0);
+            onlyReads();
+          });
+          test('missing asset is not an owner match',async({page})=>{
+            responseMode='missing';await open(page);
+            await expect(page.getByText('لم تظهر المعدّة المصرّح بها في سجل معدات المستأجر',{exact:true})).toBeVisible();
+            await expect(page.getByText(/مطابقة سجل المعدّات:/)).toHaveCount(0);
+            expect(hits.some(h=>h.path===equipmentPath)).toBe(true);onlyReads();
+          });
+          test('unavailable owner is explicitly unavailable',async({page})=>{
+            responseMode='unavailable';await open(page);
+            await expect(page.getByText('تعذّر التحقق من المعدّة عبر سجل المالك',{exact:true})).toBeVisible();
+            await expect(page.getByText(/مطابقة سجل المعدّات:/)).toHaveCount(0);
+            expect(hits.some(h=>h.path===equipmentPath)).toBe(true);onlyReads();
+          });
+          test('delayed equipment read cannot render after switching tenant',async({page})=>{
+            responseMode='delayed';await open(page);
+            await expect.poll(()=>hits.filter(h=>h.path===equipmentPath).length).toBeGreaterThan(0);
+            await page.evaluate(s=>(window as unknown as {switchFixtureSession:(s:unknown)=>void}).switchFixtureSession(s),b);
+            await expect(page.getByText('تعذّر جلب سجل تسليم التفتيش',{exact:true})).toBeVisible();
+            // The component is unmounted after the new tenant's 404; wait until the
+            // delayed fixture response would have arrived, and check no stale match.
+            await page.waitForTimeout(1700);
+            await expect(page.getByText(/مطابقة سجل المعدّات:/)).toHaveCount(0);
+            expect(hits.some(h=>h.path===historyPath&&h.tenant===b.tenantId)).toBe(true);
+            expect(hits.some(h=>h.path===equipmentPath&&h.tenant===b.tenantId)).toBe(false);onlyReads();
+          });
+          TS
+          sha256sum farmland-inspection-proof.html src/farmland-inspection-proof.tsx inspection-browser/{config,proof.spec}.ts > "$RUNNER_TEMP/inspection-browser/fixture-sha256.txt"
+      - name: Run real Chromium and verify behavioral RED or GREEN
+        working-directory: frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/inspection-browser/results.json"
+          set +e
+          if [ "$MODE" = red ]; then
+            npm exec -- playwright test --config inspection-browser/config.ts --reporter=json -g 'current approval reaches|historical approval does'
+          else
+            npm exec -- playwright test --config inspection-browser/config.ts --reporter=json
+          fi
+          rc=$?
+          set -e
+          python - "$MODE" "$rc" "$PLAYWRIGHT_JSON_OUTPUT_NAME" <<'PY'
+          import json,sys
+          mode,rc,path=sys.argv[1:]
+          result=json.load(open(path))
+          assert not result.get("errors"),result.get("errors")
+          def specs(suites):
+              for s in suites:
+                  yield from s.get("specs",[])
+                  yield from specs(s.get("suites",[]))
+          measured=list(specs(result["suites"]))
+          expected_red={
+              "current approval reaches owner HTTP and renders owned asset":"مطابقة سجل المعدّات",
+              "historical approval does not reach owner HTTP":"الاعتماد السابق لا يثبت صلاحية الدليل الحالي",
+          }
+          if mode=="red":
+              assert rc=="1" and len(measured)==2, (rc, measured)
+              for spec in measured:
+                  assert spec["title"] in expected_red, spec
+                  runs=[r for t in spec["tests"] for r in t["results"]]
+                  assert len(runs)==1 and runs[0]["status"]=="failed",runs
+                  message=str(runs[0].get("error",{}).get("message",""))
+                  assert expected_red[spec["title"]] in message,message
+                  print("EXPECTED BROWSER RED:",spec["title"])
+          else:
+              assert rc=="0" and len(measured)==5,(rc,measured)
+              assert all(spec["ok"] and all(r["status"]=="passed" for t in spec["tests"] for r in t["results"]) for spec in measured),measured
+              print("BROWSER GREEN: 5/5")
+          PY
+          git diff --exit-code
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: inspection-browser-${{ matrix.mode }}
+          path: ${{ runner.temp }}/inspection-browser/
+          if-no-files-found: warn
+          retention-days: 7
