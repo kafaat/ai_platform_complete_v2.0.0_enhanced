@@ -12,7 +12,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from core.irrigation_water_analysis import WaterSourceType
-from pydantic import BaseModel, Field, TypeAdapter, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
 
 class LoginRequest(BaseModel):
@@ -641,8 +641,16 @@ class ReadinessRequest(BaseModel):
 
 
 class CropSuitabilityRequest(BaseModel):
+    # F-SN-03: the scoring compares ``ec_dsm`` with ECe tolerances (policy input
+    # ``Quantity.SOIL_ECE``, shared/agronomy/crop_salinity.py). The request says so, and
+    # metadata it cannot honour (another EC quantity, extraction, medium, temperature) is
+    # refused with 422 instead of being silently dropped. Sending only ``ec_dsm`` (the UI
+    # labels it ECe) keeps working.
+    model_config = ConfigDict(extra="forbid")
+
     ph: float
-    ec_dsm: float
+    ec_dsm: float = Field(description="Soil ECe (saturated-paste extract, dS/m at 25 °C)")
+    ec_quantity: Literal["soil_ece"] = "soil_ece"
     season_rain_mm: float | None = None
     temp_mean_c: float | None = None
     irrigated: bool = True
