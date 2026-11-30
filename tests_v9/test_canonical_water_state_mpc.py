@@ -440,7 +440,7 @@ def test_operational_route_carries_source_digests(monkeypatch, canonical_patches
     snapshots = []
 
     async def observe_resolution(connection, *, tenant_id, field_id, horizon_days):
-        assert connection is conn
+        assert getattr(connection, "_conn", connection) is conn  # the tenant conn, via the lease
         assert (tenant_id, field_id, horizon_days) == ("tenant-1", "fld-1", 1)
         # The window comes from the resolved forecast, so resolution precedes the check.
         assert aquifer_checks == []
@@ -838,7 +838,10 @@ def _well_field_recommendation(
         yield conn
 
     async def budget(connection, *, tenant_id, field_id, start, end):
-        assert connection is conn and (tenant_id, field_id) == ("tenant-1", "fld-1")
+        assert getattr(connection, "_conn", connection) is conn and (tenant_id, field_id) == (
+            "tenant-1",
+            "fld-1",
+        )
         assert start < end
         reads.append((start, end))
         return plan
