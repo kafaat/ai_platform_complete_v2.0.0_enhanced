@@ -732,6 +732,70 @@ def _process_pixels_truecolor(ctx, req, layer_id: str, *, shared_src=None, share
     return stats, bounds, res_m, meta
 
 
+# Optical products whose integer bands are scaled DN, never reflectance: Landsat C2 L2
+# (DN x 2.75e-5 - 0.2), Sentinel-2 L2A/L1C (DN / 10000, minus 0.1 from baseline 04.00).
+_SCALED_DN_SOURCE_FORMATS = frozenset({"landsat8", "sentinel2_l2a", "sentinel2_l1c"})
+
+
+def _is_identity_transform(scale, offset) -> bool:
+    s = 1.0 if scale is None else float(scale)
+    o = 0.0 if offset is None else float(offset)
+    return s == 1.0 and o == 0.0
+
+
+def _assert_reflectance_resolvable(ctx, req, src, band_indices, refl_params) -> None:
+    """Refuse (422) before any index is computed when DN->reflectance is not resolvable.
+
+    * An **integer** optical band (Landsat 8/9, Sentinel-2 L1C/L2A) with no non-identity
+      scale/offset — neither from the request nor from the raster's GDAL tags — is raw DN.
+      An index computed from it was published as if it were reflectance (Landsat C2 Red
+      15000 / NIR 20000 gave NDVI 0.143 instead of 0.244; the Sentinel-2 baseline 04.00
+      -1000 offset stayed in). ``reflectance_normalized=False`` was recorded but gated nothing.
+    * A request scale/offset on a **floating-point** band is applied only when the caller
+      declares ``pixel_values="raw_dn"``: a float raster that already holds reflectance
+      was decoded a second time.
+    GDAL's (1, 0) default is "undeclared", not an attestation that DN are reflectance.
+    """
+    import numpy as np
+
+    fmt = getattr(req, "source_format", None)
+    source_format = str(getattr(fmt, "value", fmt) or "")
+    request_transform = not _is_identity_transform(
+        getattr(req, "reflectance_scale", None), getattr(req, "reflectance_offset", None)
+    )
+    for idx in band_indices:
+        dtype = np.dtype(src.dtypes[idx - 1])
+        scale, offset = refl_params(idx)
+        declared_dn = getattr(req, "pixel_values", None) == "raw_dn"
+        if np.issubdtype(dtype, np.integer) or declared_dn:
+            if (
+                declared_dn or source_format in _SCALED_DN_SOURCE_FORMATS
+            ) and _is_identity_transform(scale, offset):
+                raise ctx.HTTPException(
+                    422,
+                    {
+                        "code": "reflectance_scale_unresolved",
+                        "band": int(idx),
+                        "dtype": str(dtype),
+                        "source_format": source_format,
+                        "detail": "raw-DN band (integer optical, or declared raw_dn) without a "
+                        "DN->reflectance scale/offset (GDAL tags or reflectance_scale/offset)",
+                    },
+                )
+        elif request_transform:
+            raise ctx.HTTPException(
+                422,
+                {
+                    "code": "reflectance_scale_on_float_raster",
+                    "band": int(idx),
+                    "dtype": str(dtype),
+                    "source_format": source_format,
+                    "detail": "reflectance_scale/offset on a floating-point raster requires "
+                    'pixel_values="raw_dn"; already-decoded reflectance must not be scaled again',
+                },
+            )
+
+
 def process_pixels(ctx, req, layer_id: str, *, shared_src=None, shared_cache=None):
     """المعالجة الفعليّة للبكسلات (تعمل عند توفّر rasterio). تُرجع
     (stats, bounds_4326, resolution_m, meta) حيث meta يحوي cog_url/cog_crs/
@@ -806,6 +870,19 @@ def process_pixels(ctx, req, layer_id: str, *, shared_src=None, shared_cache=Non
                 offset = src.offsets[idx - 1]
             return scale, offset
 
+        _assert_reflectance_resolvable(
+            ctx,
+            req,
+            src,
+            sorted(
+                {
+                    i
+                    for i in (b.red, b.nir, b.green, b.blue, b.swir1, b.rededge, b.swir2)
+                    if i and 1 <= i <= src.count
+                }
+            ),
+            _refl_params,
+        )
         normalization_applied: dict[int, bool] = {}
 
         def band(idx):
