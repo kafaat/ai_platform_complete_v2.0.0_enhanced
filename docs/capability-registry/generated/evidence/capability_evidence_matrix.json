@@ -4321,6 +4321,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_feasibility_quantities.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_field_terrain_foundation_v31_2.py",
           "signal": "pytest.mark.unit"
         },
@@ -4400,6 +4405,7 @@
         "tests_v9/test_actuator_idempotency.py",
         "tests_v9/test_chatgpt_gap_batch_20261015.py",
         "tests_v9/test_dem_quality_and_registry_v63_6.py",
+        "tests_v9/test_feasibility_quantities.py",
         "tests_v9/test_field_terrain_foundation_v31_2.py",
         "tests_v9/test_glo30_provision_v31_8.py",
         "tests_v9/test_idempotency_mobile.py",

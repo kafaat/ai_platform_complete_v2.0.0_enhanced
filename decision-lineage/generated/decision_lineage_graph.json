@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 847,
+      "evidence_count": 848,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -878,6 +878,7 @@
         "shared/mlops/runtime.py",
         "shared/observation_time.py",
         "shared/precision_agriculture/__init__.py",
+        "shared/precision_agriculture/earthworks.py",
         "shared/precision_agriculture/fertigation_plan.py",
         "shared/precision_agriculture/pail_om_edge.py",
         "shared/precision_agriculture/trial_spatial.py",
@@ -3360,7 +3361,7 @@
         "services/sahool-platform/api/irrigation_source_binding.py",
         "services/sahool-platform/api/lab_store.py"
       ],
-      "source_evidence_count": 847,
+      "source_evidence_count": 848,
       "target_evidence_count": 607,
       "static_supported": true,
       "runtime_verified": false
@@ -3834,5 +3835,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "493c9ae3559a38af7f65ee8eacf0959665987595ef572b11333b73b5a3ca1455"
+  "content_sha256": "c8e90bdadbe5a813c6f5ef388c2d6e19fce0705afc65c3809c1200c9ca4e2463"
 }

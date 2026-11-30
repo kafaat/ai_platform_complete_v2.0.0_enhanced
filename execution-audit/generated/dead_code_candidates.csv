@@ -688,11 +688,11 @@ medium,shared,function,assess_agronomic_model_candidate,shared/mlops/agronomic_c
 medium,shared,function,register_dataset_version,shared/mlops/runtime.py,265,0,review_before_delete,False
 medium,shared,function,agricultural_evaluation_profile,shared/mlops/runtime.py,333,0,review_before_delete,False
 medium,shared,function,is_written,shared/notification_delivery_state.py,44,0,review_before_delete,False
-medium,shared,function,compute_earthworks,shared/precision_agriculture/earthworks.py,569,0,review_before_delete,False
-medium,shared,function,cross_section,shared/precision_agriculture/earthworks.py,817,0,review_before_delete,False
-medium,shared,function,suggest_best_fit_plane,shared/precision_agriculture/earthworks.py,908,0,review_before_delete,False
-medium,shared,function,parse_survey_points_csv,shared/precision_agriculture/earthworks.py,976,0,review_before_delete,False
-medium,shared,function,grid_from_survey_points,shared/precision_agriculture/earthworks.py,1034,0,review_before_delete,False
+medium,shared,function,cross_section,shared/precision_agriculture/earthworks.py,819,0,review_before_delete,False
+medium,shared,function,suggest_best_fit_plane,shared/precision_agriculture/earthworks.py,910,0,review_before_delete,False
+medium,shared,function,parse_survey_points_csv,shared/precision_agriculture/earthworks.py,978,0,review_before_delete,False
+medium,shared,function,grid_from_survey_points,shared/precision_agriculture/earthworks.py,1036,0,review_before_delete,False
+medium,shared,function,compute_earthworks_from_rtk,shared/precision_agriculture/earthworks.py,1119,0,review_before_delete,False
 medium,shared,function,decide,shared/precision_agriculture/fertigation_plan.py,124,0,review_before_delete,False
 medium,shared,function,delivered_kg,shared/precision_agriculture/fertigation_plan.py,206,0,review_before_delete,False
 medium,shared,function,p2o5_from_p,shared/precision_agriculture/nutrient_units.py,20,0,review_before_delete,False
@@ -700,7 +700,6 @@ medium,shared,function,k2o_from_k,shared/precision_agriculture/nutrient_units.py
 medium,shared,function,project_observation,shared/precision_agriculture/pail_om_edge.py,31,0,review_before_delete,False
 medium,shared,function,import_observation_projection,shared/precision_agriculture/pail_om_edge.py,110,0,review_before_delete,False
 medium,shared,function,import_survey_file,shared/precision_agriculture/rtk_survey.py,1487,0,review_before_delete,False
-medium,shared,function,grid_idw,shared/precision_agriculture/rtk_survey.py,1510,0,review_before_delete,False
 medium,shared,function,bind_plot_outcomes,shared/precision_agriculture/trial_spatial.py,455,0,review_before_delete,False
 medium,shared,function,would_reject_counts,shared/security/access_tokens.py,123,0,review_before_delete,False
 medium,shared,function,reset_would_reject_counts,shared/security/access_tokens.py,132,0,review_before_delete,False

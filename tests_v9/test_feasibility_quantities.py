@@ -16,7 +16,9 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -31,6 +33,13 @@ pytestmark = pytest.mark.unit
 from api.feasibility_models import FeasibilityRequest  # noqa: E402
 from test_farmland_p1_network import request_for, run  # noqa: E402
 from test_hourly_energy_aware_irrigation_mpc import forecast, gate, solve, water  # noqa: E402
+from test_rtk_survey import (  # noqa: E402
+    _csv,
+    _import,
+    _lattice_result,
+    _row,
+    _rtk_earthworks_design,
+)
 
 YEAR_HOURS = 8760
 EARTHWORKS_DIGEST = "9" * 64
@@ -797,3 +806,162 @@ def test_the_stored_schedule_reader_has_no_tenant_only_mode():
     assert "routers.irrigation_mpc import" not in module, (
         "economics must not borrow a private router helper; the field predicate lives in its SQL"
     )
+
+
+def test_rtk_design_quantities_feed_existing_shared_lifecycle_costs():
+    """Use real survey, gridding, earthworks and costing, not a hand-written BoQ."""
+    from shared.precision_agriculture.earthworks import compute_earthworks_from_rtk
+
+    boundary, plane = _rtk_earthworks_design()
+    plane = replace(plane, reference_elevation_m=1500.01, main_slope_pct=0.0, cross_slope_pct=0.0)
+    result = compute_earthworks_from_rtk(
+        _lattice_result(), boundary, plane, cell_size_m=1.0, search_radius_m=1.0
+    )
+    assert result["status"] == "complete"
+    # Independent analytic control: 100 one-square-metre cells on the known plane.
+    depths = [0.004 * (c + 0.5) - 0.002 * (r + 0.5) - 0.01 for r in range(10) for c in range(10)]
+    cut = round(sum(max(d, 0.0) for d in depths), 3)
+    fill = round(sum(max(-d, 0.0) for d in depths), 3)
+    assert cut > 0 and fill > 0
+    items = result["costing_quantity_items"]
+    assert {item["item_code"]: item["quantity"] for item in items} == pytest.approx(
+        {"EW-CUT": cut, "EW-FILL": fill}
+    )
+    assert {item["source_digest"] for item in items} == {result["source_digest"]}
+    assert all("not verified" in item["source_ref"] for item in items)
+    # The richer evidence output is intentionally not a strict QuantityItem.
+    with pytest.raises(ValidationError):
+        _evaluate(
+            dict(
+                _scenario(), shared_quantity_items=result["quantities"], shared_unit_rates=_rates()
+            )
+        )
+    report = _evaluate(dict(_scenario(), shared_quantity_items=items, shared_unit_rates=_rates()))
+    plain = _evaluate(_scenario())
+    for before, after in zip(plain["options"], report["options"], strict=True):
+        assert after["capex"] == pytest.approx(before["capex"] + cut * 2 + fill * 1.5)
+        priced = [line for line in after["boq_lines"] if line.get("scope") == "scenario"]
+        assert {line["quantity_source_digest"] for line in priced} == {result["source_digest"]}
+
+    partial = compute_earthworks_from_rtk(
+        _lattice_result(n=4), boundary, plane, cell_size_m=1.0, search_radius_m=1.0
+    )
+    assert partial["status"] == "partial_coverage"
+    assert "costing_quantity_items" not in partial
+
+
+def test_farm180_rtk_network_lifecycle():
+    """Synthetic design and two 50-ha pivots across two seasons, not field evidence."""
+    from shared.precision_agriculture.earthworks import (
+        FieldBoundary,
+        TargetPlane,
+        compute_earthworks_from_rtk,
+    )
+
+    ox, oy = 500000.0, 1700000.0
+    crs = "EPSG:32638"
+    cell = 100.0
+    farm = FieldBoundary([(ox, oy), (ox + 1800, oy), (ox + 1800, oy + 1000), (ox, oy + 1000)], crs)
+    assert farm.area_m2 == pytest.approx(1800000)
+    survey = _import(
+        _csv(
+            [
+                _row(
+                    pid=f"S{c}_{r}",
+                    x=ox + (c + 0.5) * cell,
+                    y=oy + (r + 0.5) * cell,
+                    z=1500 + 0.001 * (c + 0.5) * cell,
+                )
+                for r in range(10)
+                for c in range(18)
+            ]
+        )
+    )
+    assert survey.ok and survey.summary.accepted_count == 180
+
+    # Equal-area polygon approximation; hydraulic radius is calculated independently.
+    vertices = 32
+    radius = math.sqrt(1000000 / (vertices * math.sin(2 * math.pi / vertices)))
+    reports = {}
+    areas = []
+    digests = set()
+    for field, x in (("north", ox + 450), ("south", ox + 1350)):
+        y = oy + 500
+        boundary = FieldBoundary(
+            [
+                (
+                    x + radius * math.cos(2 * math.pi * i / vertices),
+                    y + radius * math.sin(2 * math.pi * i / vertices),
+                )
+                for i in range(vertices)
+            ],
+            crs,
+        )
+        assert all(ox < px < ox + 1800 and oy < py < oy + 1000 for px, py in boundary.outer)
+        areas.append(boundary.area_m2)
+        plane = TargetPlane(
+            reference_x=x,
+            reference_y=y,
+            reference_elevation_m=1500 + 0.001 * (x - ox),
+            main_slope_pct=0.0,
+            cross_slope_pct=0.0,
+            main_axis_azimuth_deg=0.0,
+            crs=crs,
+            vertical_datum="EGM2008",
+        )
+        design = compute_earthworks_from_rtk(
+            survey, boundary, plane, cell_size_m=cell, search_radius_m=1.0
+        )
+        assert design["status"] == "complete"
+        assert design["surface_accuracy_m"] is None
+        assert design["rtk_grid_provenance"]["points_digest"] == survey.digest
+        items = design["costing_quantity_items"]
+        assert {item["item_code"] for item in items} == {"EW-CUT", "EW-FILL"}
+        digests.add(design["source_digest"])
+        for season in ("winter", "summer"):
+            network = run(request_for(field, season))
+            assert network.selected_pivots[0]["area_ha"] == pytest.approx(50)
+            payload = network.model_dump(mode="json")
+            plan = payload["reservoir_balance"]["hourly_scenario"]
+            period = {
+                "source_kind": "reservoir_booster_hourly_plan",
+                "source_digest": payload["content_digest"],
+                "source_ref": f"synthetic {field} {season} booster window",
+                "represented_hours_per_year": 2,
+                "result": payload,
+            }
+            scenario = _scenario(_derived_grid(period))
+            for option in scenario["options"][1:]:
+                option.pop("annual_delivered_m3")
+                option.pop("annual_energy_kwh")
+                option["derived_from"] = _derivation(copy.deepcopy(period))
+            rates = _rates()
+            for rate in rates:
+                rate["source_ref"] = "synthetic unit rate, not market evidence"
+            scenario.update(shared_quantity_items=items, shared_unit_rates=rates)
+            request = FeasibilityRequest(
+                area_ha=50, yield_t_per_ha=1, price_per_t=1, lifecycle_scenario=scenario
+            )
+            report = request.lifecycle_scenario.evaluate()
+            delivered = sum(hour["delivered_m3"] for hour in plan["hours"])
+            energy = sum(hour["energy_used_kwh"] for hour in plan["hours"])
+            assert delivered == pytest.approx(200)
+            assert plan["unmet_m3"] == pytest.approx(200)
+            for option in report["options"]:
+                assert option["assumptions"]["annual_delivered_m3"] == pytest.approx(delivered)
+                assert option["assumptions"]["annual_energy_kwh"] == pytest.approx(energy)
+                provenance = option["quantity_provenance"]["derivation"]
+                assert "booster_energy_only_excludes_well_pumping" in provenance["limitations"]
+                assert "source_plan_unmet_demand" in provenance["limitations"]
+                assert provenance["unrepresented_hours_per_year"] == 8758
+                shared = [line for line in option["boq_lines"] if line.get("scope") == "scenario"]
+                assert len(shared) == 2
+                assert {line["quantity_source_digest"] for line in shared} == {
+                    design["source_digest"]
+                }
+            reports[field, season] = report["options"][0]["traceability_digest"]
+
+    assert sum(areas) == pytest.approx(1000000)
+    assert farm.area_m2 - sum(areas) == pytest.approx(800000)
+    assert len(digests) == 2
+    assert len(set(reports.values())) == 4

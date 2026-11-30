@@ -12,6 +12,12 @@ import random
 
 import pytest
 
+from shared.precision_agriculture.earthworks import (
+    EarthworksInputError,
+    FieldBoundary,
+    TargetPlane,
+    compute_earthworks_from_rtk,
+)
 from shared.precision_agriculture.rtk_survey import (
     DEFAULT_MAX_HORIZONTAL_ACCURACY_M,
     DEFAULT_MAX_VERTICAL_ACCURACY_M,
@@ -778,3 +784,84 @@ def test_validate_survey_accepts_parsed_file_directly():
     parsed = parse_csv(_csv(_lattice_rows(n=3)))
     res = validate_survey(parsed)
     assert res.ok and res.source_format == "csv" and res.summary.total_rows == 9
+
+
+def _rtk_earthworks_design(*, datum="EGM2008", span=10.0):
+    boundary = FieldBoundary(
+        [
+            (500000.0, 1700000.0),
+            (500000.0 + span, 1700000.0),
+            (500000.0 + span, 1700000.0 + span),
+            (500000.0, 1700000.0 + span),
+        ],
+        "EPSG:32638",
+    )
+    plane = TargetPlane(
+        reference_x=500000.0,
+        reference_y=1700000.0,
+        reference_elevation_m=1500.0,
+        main_slope_pct=-0.2,
+        cross_slope_pct=0.4,
+        main_axis_azimuth_deg=0.0,
+        crs="EPSG:32638",
+        vertical_datum=datum,
+    )
+    return boundary, plane
+
+
+def test_rtk_earthworks_preserves_asymmetric_plane_and_provenance():
+    survey = _lattice_result()
+    boundary, plane = _rtk_earthworks_design()
+    grid = grid_idw(survey, cell_size_m=1.0, search_radius_m=1.0)
+    result = compute_earthworks_from_rtk(
+        survey,
+        boundary,
+        plane,
+        cell_size_m=1.0,
+        search_radius_m=1.0,
+        on_grade_tolerance_m=1e-6,
+    )
+    # Non-zero asymmetric slopes catch a reflected or translated grid; the
+    # exact same survey and design should yield no work, on all 100 cells.
+    assert result["status"] == "complete"
+    assert result["on_grade_area_m2"] == pytest.approx(100.0)
+    assert result["cut"]["volume_m3"] == 0
+    assert result["fill"]["volume_m3"] == 0
+    assert result["surface_source"] == f"rtk:idw:{grid['digest']}"
+    assert result["surface_accuracy_m"] is None
+    provenance = result["rtk_grid_provenance"]
+    assert provenance["grid_digest"] == grid["digest"]
+    assert provenance["points_digest"] == survey.digest
+    assert provenance["origin_corner"] == "north_west"
+    assert provenance["row_axis"] == "south"
+    assert provenance["grid_accuracy_verified"] is False
+
+
+def test_rtk_earthworks_missing_surface_cells_withhold_quantities():
+    survey = _lattice_result(n=4)
+    boundary, plane = _rtk_earthworks_design()
+    result = compute_earthworks_from_rtk(
+        survey, boundary, plane, cell_size_m=1.0, search_radius_m=1.0
+    )
+    assert result["status"] == "partial_coverage"
+    assert 0 < result["coverage"]["measured_fraction"] < 1
+    assert result["coverage"]["unmeasured_area_m2"] > 0
+    assert "quantities" not in result
+    assert result["quantities_withheld"]["reason"] == "partial_coverage"
+
+
+def test_rtk_earthworks_rejects_datum_mismatch_before_gridding():
+    survey = _lattice_result()
+    boundary, plane = _rtk_earthworks_design(datum="local BM-3")
+    with pytest.raises(EarthworksInputError, match="vertical datum"):
+        compute_earthworks_from_rtk(survey, boundary, plane, cell_size_m=1.0, search_radius_m=1.0)
+
+
+def test_rtk_earthworks_rejects_intake_only_crs():
+    # NAD83 UTM is accepted by RTK intake but not the earthworks allowlist.
+    # Do not silently widen the latter on the strength of intake alone.
+    survey = _import(_csv(_lattice_rows(crs="EPSG:26915")))
+    assert survey.ok
+    boundary, plane = _rtk_earthworks_design()
+    with pytest.raises(EarthworksInputError, match="verified projected-metric"):
+        compute_earthworks_from_rtk(survey, boundary, plane, cell_size_m=1.0, search_radius_m=1.0)
