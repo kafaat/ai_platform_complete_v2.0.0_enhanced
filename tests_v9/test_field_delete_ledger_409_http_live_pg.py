@@ -44,6 +44,10 @@ def _why() -> str:
                     return f"schema not migrated ({table} missing)"
             if not await conn.fetchval("SELECT 1 FROM pg_trigger WHERE tgname = $1", GUARD):
                 return "v294 is not applied"
+            if not await conn.fetchval(
+                "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user"
+            ):
+                return "seeding needs a DSN whose role bypasses RLS (TEST_DATABASE_ADMIN_URL)"
             return ""
         finally:
             await conn.close()

@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 46,
-    "files_scanned": 7859,
+    "files_scanned": 7860,
     "files_by_kind": {
       "backend": 1327,
       "database": 368,
       "governance": 92,
       "mobile": 429,
       "other": 2274,
-      "tests": 2772,
+      "tests": 2773,
       "web": 597
     },
-    "unmapped_artifacts": 3750,
+    "unmapped_artifacts": 3751,
     "ambiguous_artifacts": 269,
     "files_by_reading": {
-      "python_functional": 4281,
+      "python_functional": 4282,
       "raw": 3578
     },
-    "test_dependency_files": 2114,
-    "test_dependency_edges": 5773,
-    "test_dependency_bounded_files": 1215,
+    "test_dependency_files": 2115,
+    "test_dependency_edges": 5775,
+    "test_dependency_bounded_files": 1216,
     "test_dependency_unresolved_relations": 577
   },
   "capabilities": [
@@ -46998,6 +46998,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_ledger_scope_conflict_409_http_live_pg.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_live_pg_role_closure_guard.py",
       "kind": "tests"
     },
@@ -87213,12 +87217,12 @@
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 160
+          "line": 164
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
-          "line": 65
+          "line": 69
         }
       ],
       "unresolved": []
@@ -91576,6 +91580,24 @@
           "source": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "source_read",
           "line": 22
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_ledger_scope_conflict_409_http_live_pg.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/main.py",
+          "kind": "import",
+          "line": 145
+        },
+        {
+          "source": "services/sahool-platform/core/canonical_schemas.py",
+          "kind": "import",
+          "line": 69
         }
       ],
       "unresolved": []
