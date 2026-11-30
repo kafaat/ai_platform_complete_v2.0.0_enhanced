@@ -266,10 +266,16 @@ jobs:
                 "${URL}?per_page=${PER_PAGE}&page=${PAGE}" || true)
               STATUS=$((10#${STATUS:-0}))  # curl prints 000 when it never got an answer
               echo "HTTP ${STATUS} ← ${KIND} page ${PAGE}"
-              ITEMS=$(jq -c . /tmp/pr-review-page.json 2>/dev/null || echo null)
-              jq -cn --arg kind "$KIND" --argjson page "$PAGE" --argjson status "$STATUS" \
-                --argjson items "${ITEMS:-null}" \
-                '{kind: $kind, page: $page, http_status: $status, items: $items}' \
+              # The page is read from the file, never passed as an argument: a page of long
+              # review comments exceeded the kernel's per-argument limit
+              # ("jq: Argument list too long") and the guard then had no input.
+              PAGE_FILE=/tmp/pr-review-page.json
+              if ! jq -e . "$PAGE_FILE" >/dev/null 2>&1; then
+                echo null > /tmp/pr-review-null.json
+                PAGE_FILE=/tmp/pr-review-null.json
+              fi
+              jq -c --arg kind "$KIND" --argjson page "$PAGE" --argjson status "$STATUS" \
+                '{kind: $kind, page: $page, http_status: $status, items: .}' "$PAGE_FILE" \
                 >> /tmp/pr-review-pages.jsonl
               [ "$STATUS" = "200" ] || break
               [ "$(jq 'if type == "array" then length else 0 end' /tmp/pr-review-page.json 2>/dev/null || echo 0)" -ge "$PER_PAGE" ] || break
