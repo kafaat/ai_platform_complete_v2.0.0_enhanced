@@ -61,7 +61,11 @@ explicit `not_ready` still wins over `production` or `prod` there.
 - **Earlier local report:** the implementer reported building and smoke-testing Vegetation,
   including the deliberately missing `weekly_insights.py` image. That historical local claim
   is separate from the CI evidence below; this documentation review did not rerun it.
-- **CI image builds:** [run 46482947880, attempt 1][ci-run], on the recorded PR head, completed
+- **CI image builds:** [run 46482947880, attempt 1][ci-run] is a `pull_request` run for PR head
+  `a674cce0`. Its build job uses the default checkout, so it built GitHub's merge commit
+  (`refs/pull/1706/merge`) and stamped the images with that merge SHA (`github.sha`), not with
+  `a674cce0`. The PR's base `435be0f6` is an ancestor of `a674cce0`, so the merge commit carries
+  the same tree as the head; the image tag still names the merge commit. The run completed
   ten build jobs and its aggregate verdict successfully. Six built services are in the table
   above: auth, guardrails, raster, soil, TTS and Vegetation. The other four builds are
   field-management, platform, migrate and frontend. There is no build job for actuator,

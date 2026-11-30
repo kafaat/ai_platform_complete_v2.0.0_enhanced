@@ -31,7 +31,7 @@ def normalize_index(index: str | None) -> str:
 
 
 def display_index(index: str | None) -> str:
-    key = (index or "ndvi").strip().lower().replace(" ", "_").replace("-", "_")
+    key = (index or "").strip().lower().replace(" ", "_").replace("-", "_") or "ndvi"
     if key in ("salinity", "salt", "soil_salinity"):
         return "salinity"
     if key == "ndvu":

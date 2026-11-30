@@ -110,18 +110,18 @@ def test_an_answer_that_fits_the_cap_is_not_marked_truncated():
 
 @pytest.mark.parametrize("date_source", ["memory", "database"])
 @pytest.mark.parametrize(
-    ("raw_index", "stored_index"),
+    ("raw_index", "stored_index", "display_label"),
     [
-        pytest.param("", "ndvi", id="empty"),
-        pytest.param(" ", "ndvi", id="space"),
-        pytest.param("\t \n", "ndvi", id="whitespace"),
-        pytest.param(" NDVI ", "ndvi", id="canonical"),
-        pytest.param(" Soil-Salinity ", "ndsi", id="salinity-alias"),
-        pytest.param(" MOISTURE ", "ndmi", id="moisture-alias"),
+        pytest.param("", "ndvi", "ndvi", id="empty"),
+        pytest.param(" ", "ndvi", "ndvi", id="space"),
+        pytest.param("\t \n", "ndvi", "ndvi", id="whitespace"),
+        pytest.param(" NDVI ", "ndvi", "ndvi", id="canonical"),
+        pytest.param(" Soil-Salinity ", "ndsi", "salinity", id="salinity-alias"),
+        pytest.param(" MOISTURE ", "ndmi", "moisture", id="moisture-alias"),
     ],
 )
 def test_index_normalization_keeps_discovered_dates_reachable(
-    monkeypatch, date_source, raw_index, stored_index
+    monkeypatch, date_source, raw_index, stored_index, display_label
 ):
     """One normalization must retain the archive for blank indices and supported aliases."""
     from contextvars import ContextVar
@@ -178,6 +178,7 @@ def test_index_normalization_keeps_discovered_dates_reachable(
 
     assert response.status_code == 200
     body = response.json()
+    assert body["index"] == display_label
     assert body["available"] is True
     assert body["real_data"] is True
     assert [(point["datetime"], point["mean"]) for point in body["points"]] == [("2026-10-25", 0.5)]

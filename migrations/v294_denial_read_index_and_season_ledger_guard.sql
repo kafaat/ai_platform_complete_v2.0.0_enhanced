@@ -25,11 +25,9 @@
 --   ledger write, exclusive for the deletion. Whichever comes second waits for the first to
 --   finish and then reads its result. An advisory lock needs no table privilege and is not
 --   subject to row-level security, unlike SELECT ... FOR KEY SHARE on seasons under SECURITY
---   INVOKER. Limit: the concurrency witnesses explicitly select and verify READ COMMITTED.
---   Application transactions inherit the session/server default unless they select a level;
---   this migration does not enforce one. These witnesses do not certify REPEATABLE READ or
---   SERIALIZABLE, whose snapshot/serialization behavior needs its own acceptance cases.
---   A hash collision between two seasons only makes them wait for each other.
+--   INVOKER. Limit: the guarantee is for READ COMMITTED, the isolation level the services
+--   use. Under REPEATABLE READ or SERIALIZABLE the waiting side still reads its older
+--   snapshot. A hash collision between two seasons only makes them wait for each other.
 BEGIN;
 SET LOCAL lock_timeout = '15s';
 
