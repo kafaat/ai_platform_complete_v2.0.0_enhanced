@@ -794,7 +794,7 @@ def test_unchecked_rag_prose_is_withheld_through_the_query_route(monkeypatch):
     async def classify(query):
         return "advisory", "general_advice", 0.8
 
-    async def rag(question, token):
+    async def rag(question, token, **_scope):
         return {
             "answer": "رشّ Chlorpyrifos بمعدّل 2 لتر للهكتار",
             "model": "local-llm",
@@ -1329,7 +1329,7 @@ def test_template_answer_states_its_origin_and_not_the_intent_confidence(monkeyp
 
 
 def test_withheld_generation_is_named_in_the_route_answer(monkeypatch):
-    async def rag(question, token):
+    async def rag(question, token, **_scope):
         return {"answer": "رشّ 2 لتر للهكتار", "model": "local-llm", "sources": [{"source": "kb"}]}
 
     body = _advisory_route(monkeypatch, rag=rag)
