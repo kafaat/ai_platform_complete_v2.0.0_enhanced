@@ -596,6 +596,9 @@ class Soil4RRequest(BaseModel):
     caco3_pct: float | None = None
     ph: float | None = None
     p_ppm: float | None = None
+    # The lab method behind ``p_ppm``. The P thresholds here are Olsen-P; a Bray-1,
+    # Mehlich-3 or undeclared result is not relabelled Olsen and P stays blocked.
+    p_method: str | None = Field(default=None, max_length=64)
     fe_ppm: float | None = None
     zn_ppm: float | None = None
     om_pct: float | None = None

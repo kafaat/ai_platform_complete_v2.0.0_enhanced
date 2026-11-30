@@ -47,6 +47,7 @@ async def nutrient_4r_plan(
         caco3_pct=req.caco3_pct,
         ph=req.ph,
         p_ppm=req.p_ppm,
+        p_method=req.p_method,
         fe_ppm=req.fe_ppm,
         zn_ppm=req.zn_ppm,
         om_pct=req.om_pct,

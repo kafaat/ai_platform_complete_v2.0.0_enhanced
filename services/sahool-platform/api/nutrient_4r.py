@@ -55,6 +55,7 @@ class SoilContext:
     caco3_pct: float | None = None  # كربونات الكالسيوم
     ph: float | None = None
     p_ppm: float | None = None  # فوسفور متاح
+    p_method: str | None = None  # طريقة تحليل P (olsen | bray_1 | mehlich_3 | …)
     fe_ppm: float | None = None
     zn_ppm: float | None = None
     om_pct: float | None = None  # مادة عضويّة
@@ -130,6 +131,23 @@ def recommend_phosphorus(soil: SoilContext) -> FourRRecommendation:
             timing_ar="—",
             placement_ar="—",
             warnings_ar=["لا توصية بمعدّل P دون تحليل مختبر — الفوسفور يُثبَّت بشدّة في التربة الكلسيّة"],
+        )
+
+    method = str(soil.p_method or "").strip().lower()
+    if method not in OLSEN_P_METHOD_CODES:
+        # A Bray-1 12 mg/kg used to be reported as "Olsen-P = 12": the threshold below is
+        # Olsen-calibrated, so another or an undeclared method gives no P rate.
+        return FourRRecommendation(
+            nutrient=Nutrient.P,
+            status=RecommendationStatus.BLOCKED,
+            source_ar="—",
+            rate_ar=(
+                f"محجوب: طريقة تحليل الفوسفور «{soil.p_method or 'غير مُعلَنة'}» ليست Olsen — "
+                "عتبات هذا المحرّك معايَرة على Olsen-P (أعلِن p_method=olsen)"
+            ),
+            timing_ar="—",
+            placement_ar="—",
+            warnings_ar=[f"p_method_not_olsen:{method or 'undeclared'}"],
         )
 
     warnings = []
@@ -440,6 +458,8 @@ def approved_sample_4r_plan(field_id: str, rows, *, as_of: date | None = None) -
         if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= upper:
             continue
         soil_values[name] = value
+        if name == "p_ppm":
+            soil_values["p_method"] = str(row["method_code"]).strip().lower()
         evidence_ids[name] = str(row["result_id"])
     return {
         "field_id": field_id,
