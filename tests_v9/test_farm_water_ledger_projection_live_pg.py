@@ -685,7 +685,7 @@ async def test_verified_water_leaves_a_persons_report_alone(monkeypatch):
         )
 
 
-# ── closed loop: a measured run reconciles on PostgreSQL and books its water once ──
+# ── closed loop: verified water that was not booked stays retryable, and is booked once ──
 
 _DIGEST = "a" * 64
 
@@ -766,6 +766,14 @@ async def _reconcile(live, run_id: str) -> dict:
             return await reconcile_irrigation_run(conn, run_id=run_id)
 
 
+async def _stored_reconciliation(live, run_id: str):
+    return await live.admin.fetchrow(
+        "SELECT status, reconciled_at FROM irrigation_water_ledger_reconciliations"
+        " WHERE run_id=$1::uuid",
+        run_id,
+    )
+
+
 async def test_a_verified_run_is_booked_once_and_its_replay_is_a_no_op(monkeypatch):
     """The closed-loop reconcile on PostgreSQL: the truth's ISO timestamps were bound to
     TIMESTAMPTZ as strings, so asyncpg refused the run before any water was booked."""
@@ -789,3 +797,57 @@ async def test_a_verified_run_is_booked_once_and_its_replay_is_a_no_op(monkeypat
         replay = await _reconcile(live, run_id)
         assert replay["idempotent_replay"] is True, replay
         assert await live.admin.fetchval(ledger_sql, live.field_id, day) == pytest.approx(0.84)
+
+
+async def test_unbooked_verified_water_is_booked_once_the_efficiency_is_set(monkeypatch):
+    """Measured before: without an efficiency the run was stored 'reconciled' with
+    ledger_booked=False, and every later reconcile replayed that payload, so the verified
+    water never reached the balance after the efficiency was set."""
+    async with Live(monkeypatch) as live:
+        run_id = await _seed_as_applied_run(live)
+        first = await _reconcile(live, run_id)
+        assert first["status"] == "persisted" and first["ledger_booked"] is False, first
+        assert first["reason"] == "VERIFIED_WATER_NOT_BOOKED", first
+        stored = await _stored_reconciliation(live, run_id)
+        assert (stored["status"], stored["reconciled_at"]) == ("persisted", None), dict(stored)
+        day = _dt.date.fromisoformat(first["ledger_date"])
+        ledger_sql = "SELECT irrigation_mm FROM water_ledger WHERE field_id=$1 AND ledger_date=$2"
+        assert await live.admin.fetchval(ledger_sql, live.field_id, day) is None
+
+        await live.admin.execute(
+            "UPDATE fields SET irrigation_efficiency_pct=70 WHERE field_id=$1", live.field_id
+        )
+        second = await _reconcile(live, run_id)
+        assert second["status"] == "reconciled" and second["ledger_booked"] is True, second
+        assert second["booking_retried"] is True, second
+        assert second["infiltrated_depth_mm"] == pytest.approx(0.84), second
+        assert "balance_recomputed_by_worker" in second, second
+        assert await live.admin.fetchval(ledger_sql, live.field_id, day) == pytest.approx(0.84)
+        stored = await _stored_reconciliation(live, run_id)
+        assert stored["status"] == "reconciled" and stored["reconciled_at"] is not None
+
+        # positive control: a replay of the booked run books nothing more
+        third = await _reconcile(live, run_id)
+        assert third["idempotent_replay"] is True and third["ledger_booked"] is True, third
+        assert await live.admin.fetchval(ledger_sql, live.field_id, day) == pytest.approx(0.84)
+
+
+async def test_a_run_whose_day_a_person_owns_is_not_reconciled(monkeypatch):
+    async with Live(monkeypatch) as live:
+        await live.admin.execute(
+            "UPDATE fields SET irrigation_efficiency_pct=70 WHERE field_id=$1", live.field_id
+        )
+        await live.admin.execute(
+            "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, irrigation_mm, created_by,"
+            " irrigation_reported_by) VALUES ($1::uuid, $2, $3, 25.0, 'water-balance-auto', $4)",
+            live.tenant,
+            live.field_id,
+            _today(),
+            live.farmer,
+        )
+        run_id = await _seed_as_applied_run(live)
+        out = await _reconcile(live, run_id)
+        assert out["status"] == "persisted" and out["ledger_booked"] is False, out
+        assert (await _stored_reconciliation(live, run_id))["status"] == "persisted"
+        row = await live.today_row()
+        assert row["irrigation_mm"] == pytest.approx(25.0), dict(row)

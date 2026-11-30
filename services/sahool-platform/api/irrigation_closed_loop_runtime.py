@@ -134,12 +134,16 @@ async def reconcile_irrigation_run(
 
     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"irrigation-run:{run_id}")
     existing = await conn.fetchrow(
-        "SELECT payload FROM irrigation_water_ledger_reconciliations WHERE run_id=$1::uuid",
+        "SELECT status, payload FROM irrigation_water_ledger_reconciliations WHERE run_id=$1::uuid",
         run_id,
     )
     if existing is not None:
         # jsonb يصل نصّاً (لا codec مُسجَّل على asyncpg) — `dict(str)` كان يرفع ValueError.
         payload = dict(decode_jsonb(existing["payload"], {}) or {})
+        if existing.get("status") == UNBOOKED_RECONCILIATION_STATUS and payload.get("observed_at"):
+            # Verified water that never entered the ledger: a replay books it now (e.g. the
+            # field's efficiency has since been set) instead of returning the old refusal.
+            return await _retry_unbooked_reconciliation(conn, run_id=run_id, payload=payload)
         payload["idempotent_replay"] = True
         return payload
 
@@ -207,36 +211,25 @@ async def reconcile_irrigation_run(
         gross_depth_mm=applied_depth,
         reporter=f"as_applied:{truth.as_applied_digest}",
     )
-    ledger_date = booking["ledger_date"]
-    before = booking["depletion_before_mm"]
-    depletion_after = booking["depletion_after_mm"]
-    result = {
-        "status": "reconciled",
-        "reconciled": True,
-        "ledger_event_kind": "measured_as_applied",
-        "run_id": run_id,
-        "field_id": plan.field_id,
-        "season_id": plan.season_id,
-        "execution_plan_id": plan.execution_plan_id,
-        "as_applied_digest": truth.as_applied_digest,
-        "water_ledger_event_digest": ledger_event["ledger_event_digest"],
-        "authorization_digest": plan.plan_digest,
-        "execution_plan_digest": plan.plan_digest,
-        "ledger_date": ledger_date.isoformat(),
-        "applied_depth_mm": applied_depth,
-        "applied_volume_m3": float(ledger_event["applied_volume_m3"]),
-        "infiltrated_depth_mm": booking["infiltrated_depth_mm"],
-        "application_efficiency": booking["application_efficiency"],
-        "ledger_booked": booking["ledger_booked"],
-        "ledger_limitations": booking["ledger_limitations"],
-        "depletion_before_mm": before,
-        # F2: «بعد» = قبل − المُطبَّق — حسابُ ميزانٍ لا رصدُ تربة. الاسم الصادق هو
-        # applied_balance_depletion_mm؛ depletion_after_mm يبقى اسماً مستعاراً للمستهلكين.
-        "applied_balance_depletion_mm": depletion_after,
-        "depletion_after_basis": "applied_balance_model",
-        "depletion_after_mm": depletion_after,
-        "truth": truth_dict,
-    }
+    result = _with_booking(
+        {
+            "ledger_event_kind": "measured_as_applied",
+            "run_id": run_id,
+            "field_id": plan.field_id,
+            "season_id": plan.season_id,
+            "execution_plan_id": plan.execution_plan_id,
+            "as_applied_digest": truth.as_applied_digest,
+            "water_ledger_event_digest": ledger_event["ledger_event_digest"],
+            "authorization_digest": plan.plan_digest,
+            "execution_plan_digest": plan.plan_digest,
+            "observed_at": observed.isoformat(),
+            "applied_depth_mm": applied_depth,
+            "applied_volume_m3": float(ledger_event["applied_volume_m3"]),
+            "depletion_after_basis": "applied_balance_model",
+            "truth": truth_dict,
+        },
+        booking,
+    )
     await conn.execute(
         """
         INSERT INTO irrigation_water_ledger_reconciliations (
@@ -246,7 +239,8 @@ async def reconcile_irrigation_run(
             depletion_after_mm, status, payload, reconciled_at
         ) VALUES (
             current_setting('app.current_tenant')::uuid, $1::uuid, $2, $3, $4,
-            $5, $6, $7, $8, $9, $10, $11, 'reconciled', $12::jsonb, now()
+            $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb,
+            CASE WHEN $12::text = 'reconciled' THEN now() END
         ) ON CONFLICT (tenant_id, run_id) DO NOTHING
         """,
         run_id,
@@ -255,11 +249,95 @@ async def reconcile_irrigation_run(
         plan.execution_plan_id,
         truth.as_applied_digest,
         ledger_event["ledger_event_digest"],
-        ledger_date,
+        booking["ledger_date"],
         applied_depth,
         float(ledger_event["applied_volume_m3"] or 0.0),
-        before,
-        depletion_after,
+        booking["depletion_before_mm"],
+        booking["depletion_after_mm"],
+        result["status"],
+        json.dumps(result, default=str),
+    )
+    return result
+
+
+# A run whose verified water did not enter the ledger (no persisted efficiency, or the day held
+# by another writer) is stored 'persisted' — a status v184's CHECK already allows — not
+# 'reconciled'. Measured before: the skipped booking was stored 'reconciled' and a replay
+# returned that payload, so the water could never be booked once the efficiency was set, and the
+# closed loop completed with the water missing from the balance. Nothing was written to the
+# ledger on such an attempt, so re-attempting cannot book the water twice.
+UNBOOKED_RECONCILIATION_STATUS = "persisted"
+VERIFIED_WATER_NOT_BOOKED = "VERIFIED_WATER_NOT_BOOKED"
+
+
+def _with_booking(result: dict[str, Any], booking: dict[str, Any]) -> dict[str, Any]:
+    """``result`` with the ledger booking's outcome (status follows whether it was booked)."""
+    booked = bool(booking["ledger_booked"])
+    depletion_after = booking["depletion_after_mm"]
+    out = {key: value for key, value in result.items() if key != "reason"}
+    out.update(
+        {
+            "status": "reconciled" if booked else UNBOOKED_RECONCILIATION_STATUS,
+            "reconciled": booked,
+            "ledger_date": booking["ledger_date"].isoformat(),
+            "infiltrated_depth_mm": booking["infiltrated_depth_mm"],
+            "application_efficiency": booking["application_efficiency"],
+            "ledger_booked": booked,
+            "ledger_limitations": booking["ledger_limitations"],
+            "balance_recomputed_by_worker": booking.get("balance_recomputed_by_worker", False),
+            "depletion_before_mm": booking["depletion_before_mm"],
+            # F2: «بعد» = قبل − المُطبَّق — حسابُ ميزانٍ لا رصدُ تربة. الاسم الصادق هو
+            # applied_balance_depletion_mm؛ depletion_after_mm يبقى اسماً مستعاراً للمستهلكين.
+            "applied_balance_depletion_mm": depletion_after,
+            "depletion_after_mm": depletion_after,
+        }
+    )
+    if not booked:
+        out["reason"] = VERIFIED_WATER_NOT_BOOKED
+    return out
+
+
+async def _retry_unbooked_reconciliation(
+    conn, *, run_id: str, payload: dict[str, Any]
+) -> dict[str, Any]:
+    """Book the verified water of a run stored 'persisted' (never booked), exactly once."""
+    # Claim first: only the attempt that moves the row off 'persisted' books, so two replays
+    # (even outside one transaction) cannot add the same water twice.
+    claimed = await conn.fetchval(
+        "UPDATE irrigation_water_ledger_reconciliations SET status='reconciled'"
+        " WHERE run_id=$1::uuid AND status=$2 RETURNING 1",
+        run_id,
+        UNBOOKED_RECONCILIATION_STATUS,
+    )
+    if claimed is None:
+        row = await conn.fetchrow(
+            "SELECT payload FROM irrigation_water_ledger_reconciliations WHERE run_id=$1::uuid",
+            run_id,
+        )
+        stored = dict(decode_jsonb(row["payload"], {}) or {}) if row is not None else payload
+        return {**stored, "idempotent_replay": True}
+    booking = await book_verified_irrigation(
+        conn,
+        field_id=str(payload["field_id"]),
+        observed_at=datetime.fromisoformat(str(payload["observed_at"])),
+        gross_depth_mm=float(payload["applied_depth_mm"]),
+        reporter=f"as_applied:{payload['as_applied_digest']}",
+    )
+    result = {
+        **_with_booking(payload, booking),
+        "idempotent_replay": False,
+        "booking_retried": True,
+    }
+    await conn.execute(
+        "UPDATE irrigation_water_ledger_reconciliations SET status=$2, ledger_date=$3,"
+        " depletion_before_mm=$4, depletion_after_mm=$5, payload=$6::jsonb,"
+        " reconciled_at=CASE WHEN $2::text = 'reconciled' THEN now() END"
+        " WHERE run_id=$1::uuid",
+        run_id,
+        result["status"],
+        booking["ledger_date"],
+        booking["depletion_before_mm"],
+        booking["depletion_after_mm"],
         json.dumps(result, default=str),
     )
     return result
@@ -371,6 +449,24 @@ async def book_verified_irrigation(
     out["depletion_after_mm"] = None if before is None else max(0.0, before - infiltrated)
     out["balance_recomputed_by_worker"] = ledger_date == ledger_date_for(datetime.now(UTC))
     return out
+
+
+def unbooked_manual_refusal(booking: dict[str, Any], *, gross_depth_mm: float) -> dict[str, Any]:
+    """The 409 detail when a verified MANUAL execution's water did not enter the ledger.
+
+    The manual reconciliation table is append-only and allows only 'reconciled', so an unbooked
+    attempt writes nothing there: the execution stays 'verified' (no completion event) and the
+    same request books the water once the cause is fixed (e.g. the field's efficiency is set).
+    """
+    return {
+        "code": VERIFIED_WATER_NOT_BOOKED,
+        "retryable": True,
+        "ledger_date": booking["ledger_date"].isoformat(),
+        "applied_depth_mm": float(gross_depth_mm),
+        "application_efficiency": booking["application_efficiency"],
+        "ledger_booked": False,
+        "ledger_limitations": booking["ledger_limitations"],
+    }
 
 
 def _finite_non_negative(value: Any) -> float | None:

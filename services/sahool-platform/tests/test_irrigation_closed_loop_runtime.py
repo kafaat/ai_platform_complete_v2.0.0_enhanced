@@ -199,15 +199,107 @@ async def test_gross_depth_enters_the_balance_times_the_field_efficiency():
 
 @pytest.mark.asyncio
 async def test_without_a_persisted_efficiency_nothing_enters_the_balance():
+    """Unbooked verified water is recorded 'persisted' (retryable), never 'reconciled'."""
     conn = FakeConn(efficiency_pct=None)
     out = await mod.reconcile_irrigation_run(conn, run_id=RUN, now=datetime.now(UTC))
-    assert out["status"] == "reconciled"
+    assert out["status"] == "persisted" and out["reconciled"] is False, out
+    assert out["reason"] == "VERIFIED_WATER_NOT_BOOKED"
     assert out["depletion_after_mm"] is None
     assert out["ledger_booked"] is False
     assert out["applied_depth_mm"] == pytest.approx(1.2)
     assert any("application_efficiency_unknown" in n for n in out["ledger_limitations"])
     assert not any("INSERT INTO water_ledger" in sql for sql, _ in conn.writes)
-    assert any("irrigation_water_ledger_reconciliations" in sql for sql, _ in conn.writes)
+    (stored,) = [a for sql, a in conn.writes if "INTO irrigation_water_ledger_reconc" in sql]
+    assert stored[11] == "persisted", "the unbooked run was stored in a terminal status"
+
+
+class StoredConn(FakeConn):
+    """A run already stored in ``irrigation_water_ledger_reconciliations``."""
+
+    def __init__(self, status, payload, efficiency_pct=70.0):
+        super().__init__(efficiency_pct=efficiency_pct)
+        self.status, self.payload = status, payload
+
+    async def fetchrow(self, sql, *args):
+        if "irrigation_water_ledger_reconciliations" in sql:
+            return {"status": self.status, "payload": mod.json.dumps(self.payload)}
+        return await super().fetchrow(sql, *args)
+
+    async def fetchval(self, sql, *args):
+        if "UPDATE irrigation_water_ledger_reconciliations" in sql:
+            self.writes.append((sql, args))
+            claimed = self.status == "persisted"
+            self.status = "reconciled"
+            return 1 if claimed else None
+        return await super().fetchval(sql, *args)
+
+
+async def _unbooked_payload():
+    out = await mod.reconcile_irrigation_run(
+        FakeConn(efficiency_pct=None), run_id=RUN, now=datetime.now(UTC)
+    )
+    return {k: v for k, v in out.items() if k != "truth"}
+
+
+@pytest.mark.asyncio
+async def test_a_replay_books_verified_water_that_was_not_booked():
+    """The field's efficiency was set after the first reconcile. The replay returned the stored
+    refusal for ever; now it books the water once and the run becomes 'reconciled'."""
+    conn = StoredConn("persisted", await _unbooked_payload(), efficiency_pct=70.0)
+    out = await mod.reconcile_irrigation_run(conn, run_id=RUN, now=datetime.now(UTC))
+    assert out["status"] == "reconciled" and out["ledger_booked"] is True, out
+    assert out["booking_retried"] is True and "reason" not in out
+    assert out["infiltrated_depth_mm"] == pytest.approx(0.84)
+    upserts = [a for sql, a in conn.writes if "INSERT INTO water_ledger" in sql]
+    assert len(upserts) == 1 and upserts[0][2] == pytest.approx(0.84)
+    final = [a for sql, a in conn.writes if "SET status=$2" in sql]
+    assert final and final[-1][1] == "reconciled"
+    # A second replay finds the row reconciled: nothing is booked again.
+    again = await mod.reconcile_irrigation_run(conn, run_id=RUN, now=datetime.now(UTC))
+    assert again["idempotent_replay"] is True
+    assert len([1 for sql, _ in conn.writes if "INSERT INTO water_ledger" in sql]) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_replay_that_still_cannot_book_stays_retryable():
+    conn = StoredConn("persisted", await _unbooked_payload(), efficiency_pct=None)
+    out = await mod.reconcile_irrigation_run(conn, run_id=RUN, now=datetime.now(UTC))
+    assert out["status"] == "persisted" and out["ledger_booked"] is False, out
+    assert not any("INSERT INTO water_ledger" in sql for sql, _ in conn.writes)
+    final = [a for sql, a in conn.writes if "SET status=$2" in sql]
+    assert final[-1][1] == "persisted", "a failed retry must leave the run retryable"
+
+
+@pytest.mark.asyncio
+async def test_a_replay_of_a_booked_run_is_a_no_op():
+    payload = {"status": "reconciled", "ledger_booked": True, "observed_at": "2026-11-30T08:00"}
+    conn = StoredConn("reconciled", payload, efficiency_pct=70.0)
+    out = await mod.reconcile_irrigation_run(conn, run_id=RUN, now=datetime.now(UTC))
+    assert out == {**payload, "idempotent_replay": True}
+    assert [sql for sql, _ in conn.writes if "advisory" not in sql] == []
+
+
+@pytest.mark.asyncio
+async def test_the_closed_loop_does_not_complete_on_unbooked_water(monkeypatch):
+    async def unbooked(conn, *, run_id, now=None):
+        return {"status": "persisted", "reason": "VERIFIED_WATER_NOT_BOOKED"}
+
+    class Fresh(FakeConn):
+        async def fetchrow(self, sql, *args):
+            if "irrigation_closed_loop_records" in sql:
+                return None
+            return await super().fetchrow(sql, *args)
+
+    monkeypatch.setattr(mod, "reconcile_irrigation_run", unbooked)
+    out = await mod.finalize_irrigation_closed_loop(
+        Fresh(),
+        run_id=RUN,
+        measured_at=datetime.now(UTC),
+        expected_depletion_after_mm=10.0,
+        source_digests={"x": D},
+        observed_depletion_after_mm=12.0,
+    )
+    assert out == {"status": "blocked", "reason": "VERIFIED_WATER_NOT_BOOKED"}
 
 
 def test_ledger_date_is_the_ledger_zone_date(monkeypatch):

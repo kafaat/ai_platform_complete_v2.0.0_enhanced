@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 
 from api.decision_service_client import get_execution_plan_state
-from api.irrigation_closed_loop_runtime import book_verified_irrigation
+from api.irrigation_closed_loop_runtime import book_verified_irrigation, unbooked_manual_refusal
 from api.irrigation_commissioning_runtime import (
     CommissioningCertificate,
     CommissioningCertificateInput,
@@ -689,6 +689,12 @@ async def reconcile_manual_execution_to_water_ledger(
                 gross_depth_mm=event.applied_depth_mm,
                 reporter=f"manual_as_applied:{event.ledger_event_digest}",
             )
+            if not booking["ledger_booked"]:
+                # Not booked ⇒ nothing written: no reconciliation, still 'verified', retryable.
+                raise HTTPException(
+                    status_code=409,
+                    detail=unbooked_manual_refusal(booking, gross_depth_mm=event.applied_depth_mm),
+                )
             ledger_date = booking["ledger_date"]
             before = booking["depletion_before_mm"]
             depletion_after = booking["depletion_after_mm"]
@@ -703,6 +709,7 @@ async def reconcile_manual_execution_to_water_ledger(
                 "infiltrated_depth_mm": booking["infiltrated_depth_mm"],
                 "ledger_booked": booking["ledger_booked"],
                 "ledger_limitations": booking["ledger_limitations"],
+                "balance_recomputed_by_worker": booking.get("balance_recomputed_by_worker", False),
                 "depletion_before_mm": before,
                 "depletion_after_mm": depletion_after,
                 "as_applied_digest": event.as_applied_digest,
