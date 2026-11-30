@@ -56,13 +56,16 @@ from api.irrigation_recommendation_policy import (
     recommend_irrigation,
 )
 from api.irrigation_state_guard import (
+    LIMIT_NOT_DUE_UNPROVEN,
     apply_ledger_trigger_basis,
     assess_irrigation_state,
     fetch_latest_ledger_row,
     forecast_rain_bound_state,
     ledger_trigger_basis,
     persist_manual_specification,
+    unavailable_candidate,
     unknown_applied_water_state,
+    withhold_unproven_not_due,
 )
 from api.platform_runtime import get_current_user, require_permission, tenant_connection
 from api.soil_enrichment import extract_texture, latest_lab_texture_row, soil_water_provenance
@@ -341,8 +344,7 @@ async def field_irrigation_recommendation(
             ledger_age_hours=ledger_age_hours,
             taw_source=taw_source,
         )
-        # Unconfirmed forecast rain: depletion is a lower bound, so only "due" is proven.
-        state = forecast_rain_bound_state(state, forecast_rain, sw["raw_fraction"])
+        state = forecast_rain_bound_state(state, forecast_rain)  # named; verdict judged below
     if stage is None:
         state = {
             **state,
@@ -377,18 +379,9 @@ async def field_irrigation_recommendation(
 
     # fail-closed: حالة غير متّسقة/ناقصة ⇒ لا توصية (لا قصّ، لا افتراض صفر).
     if not state["available"]:
-        return {
-            "status": state["status"],
-            "field_id": field_id,
-            "season_id": season_id,
-            "inputs": inputs,
-            "recommendation": None,
-            "ownership": "recommendation_candidate → decision-service",
-            "confidence": None,
-            "evidence_ids": evidence_ids,
-            "limitations": state["limitations"],
-            "calibrated": False,
-        }
+        return unavailable_candidate(
+            state["status"], field_id, season_id, inputs, evidence_ids, state["limitations"]
+        )
 
     # الإجهاد المائيّ الكنسيّ (للطبقة/الإلحاح) — best-effort، لا يحجب. WS-D.3: يُمرَّر
     # التأكيد الطيفيّ (NDMI+MSI + تاريخاهما) فيصل MSI فعلاً إلى المرشَّح؛ التوافق الزمنيّ
@@ -573,6 +566,11 @@ async def field_irrigation_recommendation(
         waterlogging=await get_field_waterlogging(getattr(user, "tenant_id", None), field_id),
     )
 
+    if withhold_unproven_not_due(rec, forecast_rain):  # same policy trigger as the verdict
+        limits = [*state["limitations"], LIMIT_NOT_DUE_UNPROVEN]
+        return unavailable_candidate(
+            "insufficient_data", field_id, season_id, inputs, evidence_ids, limits
+        )
     rec.update(RAINFED_WATER_ASSESSMENT if rainfed else {})
     # ثقة: تبدأ من ثقة الاستنزاف المخزَّنة، وتُخفَّض بكلّ قيد مُعلَن (حالة + تربة)
     # وبعقوبة نَسَب التربة (fallback عامّ) — شفّاف، غير معايَر (WS-D.2b).

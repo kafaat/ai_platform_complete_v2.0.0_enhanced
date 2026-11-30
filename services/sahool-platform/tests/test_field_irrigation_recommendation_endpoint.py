@@ -1377,3 +1377,72 @@ async def test_workspace_irrigation_advice_reads_the_root_zone_not_the_newest_de
     assert asked.get("root_zone") is True
     assert out["soil_moisture_pct"] == 22.0
     assert out["urgency"] == "high"  # the dry layer is below the critical threshold
+
+
+# ── Unconfirmed forecast rain in the ledger chain: only "not due" is withheld, on the policy's
+# own trigger (the same millimetre comparison recommend_irrigation makes) ──
+_FORECAST_CHAIN = [
+    {
+        "depletion_mm": 20.0,
+        "decision": "auto:daily_balance",
+        "rain_source": "forecast",
+        "rain_mm": 6.0,
+        "ledger_date": date(2026, 7, 8),
+    },
+    {"depletion_mm": 20.0, "decision": "auto:bootstrap_assumed_field_capacity"},
+]
+
+
+def _req(policy):
+    return FieldIrrigationRequest(
+        t_min_c=18.0, t_max_c=34.0, policy=policy, rain_recent_mm=0.0, forecast_rain_mm=0.0
+    )
+
+
+async def _raw_mm(monkeypatch):
+    _patch(monkeypatch, _FakeConn(depletion_mm=60.0))
+    probe = await field_irrigation_recommendation("fld_1", _req("water_saving"), user=object())
+    return probe["inputs"]["taw_mm"] * probe["inputs"]["raw_fraction"]
+
+
+@pytest.mark.asyncio
+async def test_not_due_on_unconfirmed_forecast_rain_is_withheld(monkeypatch):
+    _patch(
+        monkeypatch,
+        _FakeConn(depletion_mm=1.0, decision="auto:daily_balance", history=_FORECAST_CHAIN),
+    )
+    out = await field_irrigation_recommendation("fld_1", _req("water_saving"), user=object())
+    rec = out["recommendation"] or {}
+    assert out["status"] == "insufficient_data", (
+        out["inputs"].get("forecast_rain_in_chain"),
+        rec.get("should_irrigate"),
+        rec.get("trigger_reason"),
+    )
+    assert out["recommendation"] is None
+    assert "not_due_unproven_forecast_rain" in out["limitations"]
+    assert out["inputs"]["forecast_rain_in_chain"]["forecast_rain_mm"] == 6.0
+
+
+@pytest.mark.asyncio
+async def test_due_on_unconfirmed_forecast_rain_stands(monkeypatch):
+    _patch(
+        monkeypatch,
+        _FakeConn(depletion_mm=60.0, decision="auto:daily_balance", history=_FORECAST_CHAIN),
+    )
+    out = await field_irrigation_recommendation("fld_1", _req("water_saving"), user=object())
+    assert out["status"] == "recommendation_ready", out["limitations"]
+    assert out["recommendation"]["should_irrigate"] is True
+    assert "not_due_unproven_forecast_rain" not in out["limitations"]
+
+
+@pytest.mark.asyncio
+async def test_an_earlier_policy_trigger_is_honoured_under_forecast_rain(monkeypatch):
+    """Risk-averse triggers at 0.8 x RAW: 0.9 x RAW is due for it, so nothing is withheld."""
+    raw = await _raw_mm(monkeypatch)
+    conn = _FakeConn(
+        depletion_mm=round(0.9 * raw, 1), decision="auto:daily_balance", history=_FORECAST_CHAIN
+    )
+    _patch(monkeypatch, conn)
+    out = await field_irrigation_recommendation("fld_1", _req("risk_averse"), user=object())
+    assert out["status"] == "recommendation_ready", out["limitations"]
+    assert out["recommendation"]["should_irrigate"] is True

@@ -228,7 +228,8 @@ _LEGACY_AS_APPLIED_DECISIONS = frozenset({"measured_as_applied", "verified_manua
 
 FORECAST_RAIN_LIMITATION = (
     "depletion_lower_bound_forecast_rain — the balance counts forecast precipitation that no "
-    "archive has confirmed yet: if it did not fall, depletion is higher than shown."
+    "archive has confirmed yet: if it did not fall, depletion is higher than shown (if more "
+    'fell, lower). A "not due" verdict is withheld; a "due" one may water more than needed.'
 )
 
 

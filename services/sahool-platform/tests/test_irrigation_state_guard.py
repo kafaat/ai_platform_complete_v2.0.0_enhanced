@@ -95,17 +95,18 @@ def test_unknown_irrigation_with_forecast_rain_publishes_no_bound():
     assert FORECAST_RAIN_LIMITATION in state["limitations"]
 
 
-def test_forecast_rain_withholds_not_due_but_keeps_a_proven_due():
-    from api.irrigation_state_guard import LIMIT_NOT_DUE_UNPROVEN, forecast_rain_bound_state
+def test_forecast_rain_is_named_and_the_verdict_is_judged_on_the_policy_trigger():
+    from api.irrigation_state_guard import forecast_rain_bound_state, withhold_unproven_not_due
     from api.water_ledger_auto import FORECAST_RAIN_LIMITATION
 
-    below = assess_irrigation_state(depletion_mm=20.0, taw_mm=100.0, ledger_age_hours=5.0)
-    held = forecast_rain_bound_state(below, _RAIN, 0.5)
-    assert held["available"] is False and LIMIT_NOT_DUE_UNPROVEN in held["limitations"]
-    # a lower bound already past the trigger proves the field is due
-    above = assess_irrigation_state(depletion_mm=60.0, taw_mm=100.0, ledger_age_hours=5.0)
-    due = forecast_rain_bound_state(above, _RAIN, 0.5)
-    assert due["available"] is True and FORECAST_RAIN_LIMITATION in due["limitations"]
-    assert LIMIT_NOT_DUE_UNPROVEN not in due["limitations"]
-    # no forecast rain: unchanged
-    assert forecast_rain_bound_state(below, None, 0.5) == below
+    state = assess_irrigation_state(depletion_mm=20.0, taw_mm=100.0, ledger_age_hours=5.0)
+    named = forecast_rain_bound_state(state, _RAIN)
+    assert named["available"] is True and FORECAST_RAIN_LIMITATION in named["limitations"]
+    assert forecast_rain_bound_state(state, None) == state
+    defer = {"should_irrigate": False, "trigger_reason": "defer_below_trigger"}
+    due = {"should_irrigate": True, "trigger_reason": "depletion_at_or_above_trigger"}
+    hold = {"should_irrigate": False, "trigger_reason": "forecast_rain_hold_requires_reassessment"}
+    assert withhold_unproven_not_due(defer, _RAIN) is True
+    assert withhold_unproven_not_due(due, _RAIN) is False
+    assert withhold_unproven_not_due(defer, None) is False
+    assert withhold_unproven_not_due(hold, _RAIN) is False  # a forecast hold is its own verdict

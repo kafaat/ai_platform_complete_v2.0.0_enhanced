@@ -77,26 +77,47 @@ def unknown_applied_water_state(
     return state, upper
 
 
-def forecast_rain_bound_state(state: dict, forecast_rain, raw_fraction) -> dict:
-    """Unconfirmed forecast rain makes depletion a LOWER bound: "due" stays proven, "not due" not.
+def forecast_rain_bound_state(state: dict, forecast_rain, raw_fraction=None) -> dict:
+    """Name unconfirmed forecast rain on an available state; the verdict is judged later.
 
-    A lower bound already at or past the trigger (depletion fraction >= RAW fraction) proves the
-    field is due. Below it, the field may be drier than shown, so "not due" is withheld.
+    Whether "not due" is withheld depends on the policy's own trigger, so it is decided on
+    ``recommend_irrigation``'s result (:func:`withhold_unproven_not_due`), not here.
     """
     if forecast_rain is None or not state.get("available"):
         return state
     from api.water_ledger_auto import FORECAST_RAIN_LIMITATION
 
-    limitations = [*state["limitations"], FORECAST_RAIN_LIMITATION]
-    fraction = state.get("depletion_fraction")
-    if fraction is None or raw_fraction is None or float(fraction) < float(raw_fraction):
-        return {
-            **state,
-            "status": "insufficient_data",
-            "available": False,
-            "limitations": [*limitations, LIMIT_NOT_DUE_UNPROVEN],
-        }
-    return {**state, "limitations": limitations}
+    return {**state, "limitations": [*state["limitations"], FORECAST_RAIN_LIMITATION]}
+
+
+def withhold_unproven_not_due(rec: dict, forecast_rain) -> bool:
+    """A "defer, below trigger" verdict computed on a balance that credits unconfirmed rain.
+
+    If the forecast rain did not fall the field is drier than shown, so "not due" is unproven
+    and withheld; a verdict past the policy's own trigger (``should_irrigate``) stands. The
+    trigger is ``recommend_irrigation``'s (policy fraction x RAW in mm), so both paths agree.
+    """
+    return (
+        forecast_rain is not None
+        and rec.get("should_irrigate") is False
+        and rec.get("trigger_reason") == "defer_below_trigger"
+    )
+
+
+def unavailable_candidate(status, field_id, season_id, inputs, evidence_ids, limitations) -> dict:
+    """The field route's no-recommendation response (fail-closed, limitations named)."""
+    return {
+        "status": status,
+        "field_id": field_id,
+        "season_id": season_id,
+        "inputs": inputs,
+        "recommendation": None,
+        "ownership": "recommendation_candidate → decision-service",
+        "confidence": None,
+        "evidence_ids": evidence_ids,
+        "limitations": limitations,
+        "calibrated": False,
+    }
 
 
 LIMIT_STALE_WATER_LEDGER = "stale_water_ledger"
