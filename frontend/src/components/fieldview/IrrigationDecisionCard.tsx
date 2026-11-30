@@ -197,7 +197,7 @@ export default function IrrigationDecisionCard({ fieldId, cropLabel, enabled = t
               </div>
 
               <div className="text-[11px]" style={{ color: T.ink }}>
-                {rec.trigger_reason === 'rainfed_water_assessment' ? 'صافي الاحتياج المائي المقدّر' : 'صافي الريّ المقترَح'}: <b>{fmtNum(rec.net_irrigation_mm, 1)} مم</b>
+                {rec.trigger_reason === 'rainfed_water_assessment' ? 'صافي الاحتياج المائي المقدّر' : 'الاستهلاك اليوميّ المقدّر (ETc − مطر، ليس جرعة الريّ)'}: <b>{fmtNum(rec.net_irrigation_mm, 1)} مم</b>
               </div>
               {rec.trigger_reason === 'rainfed_water_assessment' && fieldId && data.season_id &&
                 <SupplementalWaterCheck key={fieldId + ':' + data.season_id} fieldId={fieldId} seasonId={data.season_id} />}
