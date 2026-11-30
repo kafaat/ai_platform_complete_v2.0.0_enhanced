@@ -42,12 +42,37 @@ from api.task_irrigation_observations import list_observations
 router = APIRouter()
 
 
+def task_list_filters(
+    field_id: str | None, task_type: str | None, status: str | None
+) -> tuple[str, list[object], str, list[object]]:
+    """SQL filters of the task list: ``(scope_where, scope_args, where, args)``.
+
+    ``scope`` is field + type and feeds ``status_counts``; ``where`` adds the status filter
+    and feeds the page and ``total``. Values are always bound parameters.
+    """
+    clauses: list[str] = []
+    args: list[object] = []
+    for column, value in (("field_id", field_id), ("task_type", task_type)):
+        if value:
+            args.append(value)
+            clauses.append(f"{column} = ${len(args)}")
+    scope_where = f"WHERE {' AND '.join(clauses)} " if clauses else ""
+    scope_args = list(args)
+    if status:
+        args.append(status)
+        clauses.append(f"status = ${len(args)}")
+    where = f"WHERE {' AND '.join(clauses)} " if clauses else ""
+    return scope_where, scope_args, where, args
+
+
 @router.get("/api/v1/tasks", response_model=TaskListResponse)
 async def list_tasks(
     field_id: str | None = None,
     limit: int | None = None,
     offset: int = 0,
     irrigation_task_id: str | None = None,
+    status: str | None = None,
+    task_type: str | None = None,
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
     """مهامّ المستأجِر (مُرشَّحة بـRLS، واختياريّاً بحقل). الأعلى أولويّةً ثمّ الأقرب موعداً.
@@ -67,18 +92,30 @@ async def list_tasks(
         except Exception as exc:  # noqa: BLE001
             raise _db_unavailable("قراءة ملاحظات الري", exc) from exc
     order = "ORDER BY priority ASC, recommended_date ASC NULLS LAST, created_at DESC, task_id ASC"
-    where = "WHERE field_id = $1 " if field_id else ""
-    base_args: list[object] = [field_id] if field_id else []
+    # PERF-04: status/type filters run in SQL so a page is a page of the filtered list, and
+    # ``status_counts`` covers the whole list so a client never counts one page as the total.
+    if status is not None and status not in _TASK_STATUSES:
+        raise HTTPException(status_code=422, detail="حالة مهمّة غير معروفة")
+    scope_where, scope_args, where, base_args = task_list_filters(field_id, task_type, status)
     paginate = limit is not None
     eff_limit = max(1, min(int(limit), 500)) if paginate else None
     eff_offset = max(0, int(offset))
     try:
         async with tenant_connection(user) as conn:
             total: int | None = None
+            status_counts: dict[str, int] | None = None
             if paginate:
                 total = await conn.fetchval(
                     f"SELECT COUNT(*) FROM field_tasks {where}".strip(), *base_args
                 )
+                status_counts = {
+                    r["status"]: int(r["n"])
+                    for r in await conn.fetch(
+                        f"SELECT status, COUNT(*) AS n FROM field_tasks {scope_where}"
+                        "GROUP BY status",
+                        *scope_args,
+                    )
+                }
                 page_args = [*base_args, eff_limit, eff_offset]
                 rows = await conn.fetch(
                     f"SELECT {_TASK_COLS} FROM field_tasks {where}{order} "
@@ -99,6 +136,7 @@ async def list_tasks(
         total=total,
         limit=eff_limit,
         next_cursor=next_cursor,
+        status_counts=status_counts,
     )
 
 

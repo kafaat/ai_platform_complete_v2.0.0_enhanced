@@ -2,6 +2,7 @@
 import {
   useQuery, useMutation, useQueryClient,
   UseQueryResult, UseMutationResult,
+  useInfiniteQuery,
 } from '@tanstack/react-query';
 import {
   kongApi, indicatorsApi, vegetationApi,
@@ -2293,6 +2294,54 @@ export function useTasks(fieldId?: string) {
       // مستقبلاً دون كسر مستهلكي useTasks (يبقى العقد {tasks}).
       .then(r => ({ tasks: unwrapList<Task>(r.data).items })),
     staleTime:2 * 60_000,
+    refetchInterval: 5 * 60_000,
+    retry: false,
+  });
+}
+
+export const TASKS_PAGE_SIZE = 50;
+
+export interface TasksPage {
+  tasks: Task[];
+  total: number | null;
+  nextOffset: number | null;
+  statusCounts: Record<string, number> | null;
+}
+
+/**
+ * PERF-04: the tasks screen reads bounded pages. Status/type filters and the per-status
+ * counts come from the server, so a page is never presented as the whole list. The next
+ * page is fetched only when the user asks for it.
+ */
+export function useTasksPaged(filters: { status?: string; taskType?: string } = {}) {
+  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const status = filters.status && filters.status !== 'all' ? filters.status : undefined;
+  const taskType = filters.taskType && filters.taskType !== 'all' ? filters.taskType : undefined;
+  return useInfiniteQuery<TasksPage>({
+    queryKey: ['tasks', tid, 'paged', status ?? 'all', taskType ?? 'all'],
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      kongApi.get('/api/v1/tasks', {
+        params: {
+          limit: TASKS_PAGE_SIZE,
+          offset: pageParam as number,
+          ...(status && { status }),
+          ...(taskType && { task_type: taskType }),
+        },
+        signal,
+      }).then(r => {
+        const page = unwrapList<Task>(r.data);
+        const next = page.nextCursor === null ? NaN : Number(page.nextCursor);
+        const counts = (r.data as { status_counts?: unknown } | null)?.status_counts;
+        return {
+          tasks: page.items,
+          total: page.total,
+          nextOffset: Number.isInteger(next) && next > 0 ? next : null,
+          statusCounts: counts && typeof counts === 'object' ? counts as Record<string, number> : null,
+        };
+      }),
+    getNextPageParam: (last) => last.nextOffset ?? undefined,
+    staleTime: 2 * 60_000,
     refetchInterval: 5 * 60_000,
     retry: false,
   });
