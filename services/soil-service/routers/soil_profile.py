@@ -129,6 +129,7 @@ async def soil_from_soilgrids(
         "lon": lon,
         "lat": lat,
         "properties": p,
+        "units": {k: soilgrids_client.UNITS[k] for k in p if k in soilgrids_client.UNITS},
         "layer": layer,
         **result,
     }

@@ -146,7 +146,9 @@ def test_soilgrids_extract_converts_units():
     assert props["clay_pct"] == 25.0
     assert props["ph"] == 7.2
     assert props["soc_pct"] == 1.5
-    assert props["cec"] == 180.0
+    # 180 mmol(c)/kg is 18 cmol(c)/kg, the unit lab CEC uses (it was left at 180).
+    assert props["cec"] == 18.0
+    assert soilgrids_client.UNITS["cec"] == "cmol(c)/kg"
 
 
 def test_soilgrids_extract_empty_returns_none():
@@ -199,6 +201,7 @@ def test_soilgrids_point_data_says_which_layer_and_that_no_uncertainty_was_reque
     cli = _FakeClient(resp=_FakeResp(200, _sg_payload()))
     out = soilgrids_client.fetch_soil_properties(46.0, 24.0, client=cli)
     assert out["layer"] == _POINT_LAYER
+    assert out["units"]["cec"] == "cmol(c)/kg" and out["properties"]["cec"] == 18.0
 
 
 def test_fetch_soil_properties_failsoft_on_error():
@@ -348,6 +351,7 @@ def test_soilgrids_endpoint_200_with_data(monkeypatch):
     assert body["crops"]
     # F-SN-05: even a cached payload stored before the layer field existed answers with it.
     assert body["layer"] == _POINT_LAYER
+    assert body["units"] == {"clay_pct": "%", "sand_pct": "%", "silt_pct": "%", "ph": "pH"}
 
 
 if __name__ == "__main__":

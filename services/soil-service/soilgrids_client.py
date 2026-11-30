@@ -41,13 +41,24 @@ NO_COVERAGE = "no_coverage"
 UNAVAILABLE = "unavailable"
 
 # خصائص SoilGrids المطلوبة ومعامل التحويل لوحدة مألوفة (القسمة).
+# SoilGrids v2 mapped units: clay/sand/silt g/kg, phh2o pH×10, soc dg/kg, cec mmol(c)/kg.
+# CEC was passed through in mmol(c)/kg unlabelled, beside lab CEC in cmol(c)/kg (10× apart).
 _PROPS = {
     "clay": ("clay_pct", 10.0),
     "sand": ("sand_pct", 10.0),
     "silt": ("silt_pct", 10.0),
     "phh2o": ("ph", 10.0),
     "soc": ("soc_pct", 100.0),
-    "cec": ("cec", 1.0),
+    "cec": ("cec", 10.0),
+}
+#: The unit of each returned property after conversion.
+UNITS = {
+    "clay_pct": "%",
+    "sand_pct": "%",
+    "silt_pct": "%",
+    "ph": "pH",
+    "soc_pct": "%",
+    "cec": "cmol(c)/kg",
 }
 _TOP_DEPTH = "0-5cm"
 # F-SN-05: what a point result is — the provider's 0–5 cm layer mean only. Quantiles are
@@ -151,6 +162,7 @@ def query_soil_properties(lon: float, lat: float, *, client=None) -> dict:
                 "lon": lon,
                 "lat": lat,
                 "properties": props,
+                "units": {k: UNITS[k] for k in props},
                 "layer": dict(POINT_LAYER),
             }
             return {"outcome": OK, "data": data}
