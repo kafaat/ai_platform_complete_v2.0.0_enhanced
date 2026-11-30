@@ -18,7 +18,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import APIRouter, FastAPI, Response
+from fastapi import APIRouter, Depends, FastAPI, Response
 from fastapi.testclient import TestClient
 
 pytestmark = pytest.mark.unit
@@ -41,6 +41,9 @@ def _client(relative_path: str, dependencies: dict[str, Any]) -> TestClient:
         "Response": Response,
         "Any": Any,
         "os": os,
+        # ARCH-01: the readyz decorator now declares the router-load dependency.
+        "Depends": Depends,
+        "require_all_routers_loaded": lambda: None,
         **dependencies,
     }
     # Keep the actual route decorator and function body: assertions use real

@@ -49,9 +49,9 @@ def _load_registry(service: str):
 def _compose(service: str, tmp_path: Path, monkeypatch, modules: dict[str, str]):
     package = tmp_path / "routers"
     package.mkdir()
-    (package / "__init__.py").write_text("")
+    (package / "__init__.py").write_text("", encoding="utf-8")
     for name, body in modules.items():
-        (package / f"{name}.py").write_text(body)
+        (package / f"{name}.py").write_text(body, encoding="utf-8")
     for loaded in [m for m in sys.modules if m == "routers" or m.startswith("routers.")]:
         monkeypatch.delitem(sys.modules, loaded)
     monkeypatch.syspath_prepend(str(tmp_path))

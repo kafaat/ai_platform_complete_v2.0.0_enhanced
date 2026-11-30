@@ -207,7 +207,9 @@ def test_required_remote_copy_upload_failure_fails_the_job_and_skips_cleanup(env
     assert result.returncode != 0, result.stderr
     metrics = _metrics(env)
     assert 'sahool_backup_success{type="full"} 0' in metrics
-    assert 'sahool_backup_success{type="full"} 1' not in metrics
+    assert 'sahool_backup_success{type="full"} 1' not in metrics, (
+        "a failed off-host copy must not publish backup success"
+    )
     assert 'sahool_backup_local_success{type="full"} 1' in metrics
     assert old.exists(), "retention cleanup must not run when the required copy is missing"
     assert len(list(old.parent.glob("sahool_2*.dump"))) == 1, "the new local archive is kept"
@@ -219,7 +221,9 @@ def test_required_remote_copy_without_client_or_credentials_fails(environment):
     result = run("backup_postgres.sh", "full", env=environment)
     assert result.returncode != 0
     assert "required" in result.stderr
-    assert 'sahool_backup_success{type="full"} 1' not in _metrics(environment)
+    assert 'sahool_backup_success{type="full"} 1' not in _metrics(environment), (
+        "a failed off-host copy must not publish backup success"
+    )
     assert old.exists()
 
 
