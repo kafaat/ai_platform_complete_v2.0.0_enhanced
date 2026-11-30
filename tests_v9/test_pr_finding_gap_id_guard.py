@@ -535,4 +535,8 @@ def test_the_fetch_step_keeps_a_review_page_above_the_argument_limit(tmp_path: P
     for kind in ("comments", "reviews", "issue_comments"):
         fetched = out["fetches"][kind]
         assert [f["http_status"] for f in fetched] == [200], fetched
-        assert len(fetched[0]["items"]) == 60, kind
+        items = fetched[0]["items"]
+        assert len(items) == 60, kind
+        # whole, not shortened: every body and id survives the page unchanged
+        assert [item["id"] for item in items] == list(range(60)), kind
+        assert all(item["body"] == "x" * 3000 for item in items), kind
