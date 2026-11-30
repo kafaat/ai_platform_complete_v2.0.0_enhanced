@@ -9876,8 +9876,8 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 ## IRR-F01-TARGET-BINDING-EXPIRY-NOT-TESTED-THROUGH-RESERVATION-01 — انتهاء ربط الهدف داخل النافذة غير مختبَر عبر مدخل الحجز
 
 - **الحالة:** open — من مراجعة Devin لـ#1690 (`services/sahool-platform/api/irrigation_authoritative_reservation.py:82`)، وطلب المستشفى تسجيله. منخفض.
-- **المصدر:** حالات الانتهاء في #1690 تستدعي `_resolve_target_terminal` مباشرة. واختبارات الحجز المحكوم (`tests_v9/test_aquifer_budget_live_pg.py:1143-1183` في رأس المراجعة `65f4ea79`) تزرع روابط مفتوحة النهاية فقط. فلو مرّر مدخل الحجز البداية مكان النهاية (`irrigation_authoritative_reservation.py:81-82`) لنجحت كلتاهما.
-- **العلاج المقترح:** حالة PostgreSQL حيّة عبر `reserve_authoritative_intent` بربط ينتهي داخل النافذة، فتحمرّ طفرة «البداية مكان النهاية».
+- **المصدر:** حالات الانتهاء في #1690 تستدعي `_resolve_target_terminal` مباشرة، واختبارات الحجز المحكوم (`tests_v9/test_aquifer_budget_live_pg.py:1143-1183` في رأس المراجعة `65f4ea79`) تزرع روابط مفتوحة النهاية فقط. فانتهاءُ ربطٍ **داخل** نافذة الحجز لا يُختبَر عبر مدخل الحجز (`irrigation_authoritative_reservation.py:81-82`). تصحيح (مراجعة Devin لـ#1702): تمرير البداية مكان النهاية حرفيّاً يُرفَض لأنّ النافذة تصير صفريّة (`services/sahool-platform/api/irrigation_authoritative_resolver.py:75-76`، `REQUEST_INTERVAL_INVALID`)، ويلتقطه اختبار الحجز الناجح (`tests_v9/test_aquifer_budget_live_pg.py:1213-1226`). الثغرة الباقية نافذةٌ أقصر غير صفريّة تُمرَّر إلى المحلِّل، فينتهي الربط بعدها وداخل النافذة الحقيقيّة.
+- **العلاج المقترح:** حالة PostgreSQL حيّة عبر `reserve_authoritative_intent` بربط ينتهي داخل النافذة المطلوبة، فتحمرّ أيّ طفرة تُقصِّر النافذة الممرَّرة إلى المحلِّل.
 
 ## IRR-TARGET-BINDING-HISTORY-OVERLAP-NOT-CONSTRAINED-01 — تاريخ روابط الهدف المغلقة قد يتداخل ولا قيد كتابة يمنعه
 
