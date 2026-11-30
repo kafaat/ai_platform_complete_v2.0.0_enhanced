@@ -13,20 +13,17 @@
 
 from __future__ import annotations
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
+
+from api.api_models import IrrigationConfRequest, NdviConfidenceRequest
 
 # استيراد مباشر من الوحدتين الأصليّتين: بعد نقل المعالِجَين لم يبقَ في main.py
 # مستخدِم آخر لـ compute_ndvi_confidence/irrigation_confidence فأصبحا يتيمَين
 # (F401) — حُلّا بنقل الاستيراد إلى الموجِّه من مصدرهما مباشرةً.
 from api.confidence_aggregation import irrigation_confidence
 from api.confidence_engine import compute_ndvi_confidence
-from api.main import (
-    IrrigationConfRequest,
-    NdviConfidenceRequest,
-    UserSchema,
-    _parse_iso_utc,
-    get_current_user,
-)
+from api.platform_runtime import _parse_iso_utc, get_current_user
 
 router = APIRouter()
 

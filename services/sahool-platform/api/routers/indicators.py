@@ -18,6 +18,8 @@ from typing import Any, Literal
 from urllib.parse import quote
 
 import httpx
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from api.analytics_shapers import (
@@ -25,9 +27,7 @@ from api.analytics_shapers import (
     _shape_indicators_dashboard,
     _shape_map_layers,
 )
-from api.main import (
-    Permission,
-    UserSchema,
+from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
     require_permission,

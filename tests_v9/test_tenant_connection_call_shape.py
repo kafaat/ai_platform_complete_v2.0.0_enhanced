@@ -36,7 +36,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
-MAIN = ROOT / "services" / "sahool-platform" / "api" / "main.py"
+MAIN = ROOT / "services" / "sahool-platform" / "api" / "platform_runtime.py"
 GUARD_SRC = ROOT / "scripts" / "ci" / "tenant_connection_call_shape_guard.py"
 
 

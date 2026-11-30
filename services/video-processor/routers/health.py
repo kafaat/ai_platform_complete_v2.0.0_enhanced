@@ -10,7 +10,8 @@
 from __future__ import annotations
 
 import main
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from router_registry import require_all_routers_loaded
 
 router = APIRouter()
 
@@ -25,7 +26,7 @@ async def health():
     }
 
 
-@router.get("/readyz")
+@router.get("/readyz", dependencies=[Depends(require_all_routers_loaded)])
 async def readyz():
     dependencies = await main.check_video_dependencies()
     degraded = {k: v for k, v in dependencies.items() if not v.get("ok")}

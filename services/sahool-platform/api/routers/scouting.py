@@ -19,12 +19,12 @@
 
 from __future__ import annotations
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api import main as api_main
-from api.main import (
-    Permission,
-    UserSchema,
+from api import platform_runtime
+from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
     get_current_user,
@@ -92,7 +92,7 @@ async def list_scouting_pins(
     غير مفعّلة (``DATABASE_URL``) ⇒ قائمة فارغة + سبب (لا مشاهدات مخترَعة)؛ تعذّر
     القاعدة أثناء التنفيذ ⇒ 503 موثَّق.
     """
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         return {
             "field_id": field_id,
             "pins": [],

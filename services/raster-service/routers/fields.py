@@ -14,6 +14,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
+import raster_http_policy as rhp
 import raster_security_context
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Query
 from fastapi.responses import Response
@@ -1217,11 +1218,14 @@ async def field_timeseries(
     index: str = Query("ndvi"),
     dates: str = Query(
         "",
-        description="تواريخ مفصولة بفواصل (YYYY-MM-DD). فارغ ⇒ كلّ تواريخ COG المتاحة للحقل.",
+        description="تواريخ مفصولة بفواصل (YYYY-MM-DD). فارغ ⇒ أحدث تواريخ COG المتاحة حتى السقف؛ `window` يصف المقتطَع.",
     ),
     grid: int = Query(16, ge=2, le=64),
     common_mask: Annotated[bool, Query()] = False,
     min_common_coverage: Annotated[float, Query(ge=0, le=1)] = 0.5,
+    since: Annotated[str, Query(description="discovered dates from YYYY-MM-DD on")] = "",
+    latest: Annotated[int | None, Query(ge=1, le=rhp.TIMESERIES_MAX_DATES)] = None,
+    before: Annotated[str, Query(description="discovered dates before YYYY-MM-DD")] = "",
 ):
     """السلسلة الزمنيّة الحقيقيّة لمتوسّط المؤشّر للحقل عبر التواريخ المتاحة.
 
@@ -1235,16 +1239,15 @@ async def field_timeseries(
     out_index = _display_index(index)
     index = _normalize_index(index)
     # فريدة ومحدودة العدد (كلّ تاريخ قراءة شبكة COG) — تجاوز السقف 422 قبل أيّ قراءة.
-    dates_list = requested_dates(dates)
+    dates_list, window = requested_dates(dates), None
     if not dates_list:
         # كلّ تواريخ الطبقات الحقيقيّة المتاحة للحقل+المؤشّر. نبدأ بالذاكرة، ثم
         # نقرأ raster_assets عند إعادة التشغيل/worker آخر؛ وإلّا يصبح الـtimeline
         # فارغاً رغم وجود COGs مخزّنة. لا نُنشئ نقاطاً، فقط نكتشف التواريخ.
-        internal = _normalize_index(index)
         seen: set[str] = set()
         for lid in _field_layers.get(field_id, []):
             lyr = _layers.get(lid)
-            if not lyr or not lyr.get("cog_url") or lyr.get("index") != internal:
+            if not lyr or not lyr.get("cog_url") or lyr.get("index") != index:
                 continue
             d = lyr.get("acquisition_date")
             if d:
@@ -1254,31 +1257,20 @@ async def field_timeseries(
                 import db_persist
 
                 seen.update(
-                    await db_persist.list_asset_dates(
-                        field_id, internal, tenant_id=_REQ_TENANT.get()
-                    )
+                    await db_persist.list_asset_dates(field_id, index, tenant_id=_REQ_TENANT.get())
                 )
             except Exception as e:  # noqa: BLE001 — لا نكسر السلسلة الزمنية عند غياب DB
                 logger.warning("raster_assets dates rehydrate skipped (%s): %s", field_id, e)
-        dates_list = sorted(seen)
+        dates_list, window = rhp.discovered_window(seen, since, before)
 
-    points: list[dict] = []
-    for date in dates_list:
+    async def _point(date: str):  # S4-a asset identity + RS-4 quality
         real = await _real_field_grid(field_id, index, date, grid)
-        if real is None:
-            continue
-        points.append(_timeseries_point(real, date))  # S4-a asset identity + RS-4 quality
+        return None if real is None else _timeseries_point(real, date)
 
+    points = await rhp.latest_points(dates_list, _point, latest)
     if not points:
-        return {
-            "field_id": field_id,
-            "index": out_index,
-            "available": False,
-            "real_data": False,
-            "points": [],
-            "requested_dates": dates_list,
-            "note": "لا COG مقصوص للحقل في التواريخ المطلوبة — شغّل /process (لا قيم مؤشّر مخترعة)",
-        }
+        archived = window["archived_dates"] if window else 0
+        return rhp.no_series(field_id, out_index, dates_list, archived)
 
     import time_series as ts
 
@@ -1292,6 +1284,8 @@ async def field_timeseries(
         "real_data": True,
         "points": points,
         **analysis,
+        # Discovered dates only: which slice of the archive the points and the trend cover.
+        **({"window": window} if window is not None else {}),
     }
 
 

@@ -4,10 +4,10 @@ Repository-derived evidence only; runtime activation is not implied.
 
 ## Summary
 
-- Nodes: 112
-- Edges: 205
+- Nodes: 114
+- Edges: 206
 - Code-reference edges: 68
-- Compose dependency edges: 137
+- Compose dependency edges: 138
 - Orphan nodes: 8
 - Strongly connected components: 0
 

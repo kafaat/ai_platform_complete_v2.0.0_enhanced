@@ -2003,7 +2003,7 @@
         "tests_v9/test_farm_ledger_inventory_deduction_live_pg.py",
         "tests_v9/test_farm_water_ledger_projection_live_pg.py",
         "tests_v9/test_feasibility_stored_schedule_live_pg.py",
-        "tests_v9/test_fields_list_keyset_live_pg.py",
+        "tests_v9/test_ledger_scope_tuple_consistency.py",
         "tests_v9/test_weather_save_point_in_field_live_pg.py",
         "tests_v9/test_yield_server_features_live_pg.py"
       ],
@@ -2325,14 +2325,14 @@
           "signal": "pytest.mark.integration"
         },
         {
-          "evidence_type": "integration",
-          "path": "tests_v9/test_fields_list_keyset_live_pg.py",
-          "signal": "pytest.mark.integration"
-        },
-        {
           "evidence_type": "unit",
           "path": "tests_v9/test_irrx1_farmer_manual_operations_ui.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_ledger_scope_tuple_consistency.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "unit",
@@ -2770,8 +2770,10 @@
       "integration_test_paths": [
         "services/scout-ingest-service/tests/test_season_live.py",
         "tests_v9/test_digital_twin_season_live_pg.py",
+        "tests_v9/test_field_delete_ledger_season_history_live_pg.py",
         "tests_v9/test_ledger_season_currency_governance_live_pg.py",
-        "tests_v9/test_season_state_sources_live_pg.py"
+        "tests_v9/test_season_state_sources_live_pg.py",
+        "tests_v9/test_v294_season_ledger_guard_and_denial_index_live_pg.py"
       ],
       "learning_linked": false,
       "maturity_alignment": "aligned",
@@ -2971,6 +2973,11 @@
           "signal": "pytest.mark.unit"
         },
         {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_field_delete_ledger_season_history_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
           "evidence_type": "unit",
           "path": "tests_v9/test_fii_prescription_season_context_guard.py",
           "signal": "pytest.mark.unit"
@@ -3074,6 +3081,11 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_v26_season_payload_and_dates_contract.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_v294_season_ledger_guard_and_denial_index_live_pg.py",
+          "signal": "pytest.mark.integration"
         }
       ],
       "title": "Season lifecycle",
@@ -9112,11 +9124,6 @@
         },
         {
           "evidence_type": "unit",
-          "path": "services/raster-service/test_clip_polygon_all_paths.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "services/raster-service/test_clip_polygon_stored_geometry.py",
           "signal": "pytest.mark.unit"
         },
@@ -9335,7 +9342,6 @@
         "services/raster-service/test_cdse_reflectance.py",
         "services/raster-service/test_cdse_tilejson_availability.py",
         "services/raster-service/test_cdse_timeline_pg.py",
-        "services/raster-service/test_clip_polygon_all_paths.py",
         "services/raster-service/test_clip_polygon_stored_geometry.py",
         "services/raster-service/test_cloud_native_catalog.py",
         "services/raster-service/test_element84_vrt_containment_runtime.py",
@@ -9639,6 +9645,7 @@
         "tests_v9/test_d1_raster_invalidation_owner_api_integration.py",
         "tests_v9/test_freshness_page_live_pg.py",
         "tests_v9/test_ndvi_seed_purge_live_pg.py",
+        "tests_v9/test_perf05_alert_run_reads_shared_inputs_once_live_pg.py",
         "tests_v9/test_vegetation.py"
       ],
       "learning_linked": false,
@@ -9680,16 +9687,6 @@
         },
         {
           "evidence_type": "unit",
-          "path": "services/raster-service/test_clip_polygon_all_paths.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "services/raster-service/test_indicator_observation_bundle.py",
-          "signal": "filename:test_"
-        },
-        {
-          "evidence_type": "unit",
           "path": "services/raster-service/test_indicator_provenance_transport.py",
           "signal": "pytest.mark.unit"
         },
@@ -9711,11 +9708,6 @@
         {
           "evidence_type": "unit",
           "path": "services/raster-service/test_raster_publication_gate.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "services/raster-service/test_reflectance_decode_gate.py",
           "signal": "pytest.mark.unit"
         },
         {
@@ -9825,17 +9817,12 @@
         },
         {
           "evidence_type": "unit",
-          "path": "services/vegetation-analysis-service/test_analysis_satellite_label.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "services/vegetation-analysis-service/test_anomaly_engine.py",
           "signal": "filename:test_"
         },
         {
           "evidence_type": "unit",
-          "path": "services/vegetation-analysis-service/test_canopy_greenness_not_health_verdict.py",
+          "path": "services/vegetation-analysis-service/test_current_ndvi_requests_a_bounded_read.py",
           "signal": "pytest.mark.unit"
         },
         {
@@ -9852,11 +9839,6 @@
           "evidence_type": "unit",
           "path": "services/vegetation-analysis-service/test_vegetation_production_contract.py",
           "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "services/vegetation-analysis-service/test_water_stress_availability.py",
-          "signal": "filename:test_"
         },
         {
           "evidence_type": "unit",
@@ -9984,6 +9966,11 @@
           "signal": "pytest.mark.unit"
         },
         {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_perf05_alert_run_reads_shared_inputs_once_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
           "evidence_type": "unit",
           "path": "tests_v9/test_readiness_software_repairs.py",
           "signal": "pytest.mark.unit"
@@ -10032,14 +10019,11 @@
         "services/indicators-service/tests/test_observation_store.py",
         "services/raster-service/test_acquisition_date_provenance.py",
         "services/raster-service/test_clip_grid.py",
-        "services/raster-service/test_clip_polygon_all_paths.py",
-        "services/raster-service/test_indicator_observation_bundle.py",
         "services/raster-service/test_indicator_provenance_transport.py",
         "services/raster-service/test_indicator_values_integrity.py",
         "services/raster-service/test_ndvi_numeric_contract.py",
         "services/raster-service/test_persisted_thumbnail_path.py",
         "services/raster-service/test_raster_publication_gate.py",
-        "services/raster-service/test_reflectance_decode_gate.py",
         "services/raster-service/test_timeseries_point_asset_identity.py",
         "services/sahool-platform/tests/test_agronomic_state_engine.py",
         "services/sahool-platform/tests/test_alert_rules.py",
@@ -10061,13 +10045,11 @@
         "services/sahool-platform/tests/test_soil_remote.py",
         "services/sahool-platform/tests/test_yield_heuristics.py",
         "services/sahool-platform/tests/test_yield_server_features.py",
-        "services/vegetation-analysis-service/test_analysis_satellite_label.py",
         "services/vegetation-analysis-service/test_anomaly_engine.py",
-        "services/vegetation-analysis-service/test_canopy_greenness_not_health_verdict.py",
+        "services/vegetation-analysis-service/test_current_ndvi_requests_a_bounded_read.py",
         "services/vegetation-analysis-service/test_production_truth_closure.py",
         "services/vegetation-analysis-service/test_vegetation_logic.py",
         "services/vegetation-analysis-service/test_vegetation_production_contract.py",
-        "services/vegetation-analysis-service/test_water_stress_availability.py",
         "tests/test_real_data.py",
         "tests_v9/test_agronomic_replay_shape.py",
         "tests_v9/test_confidence_failures.py",
@@ -10221,11 +10203,6 @@
       "test_evidence_attribution": [
         {
           "evidence_type": "unit",
-          "path": "services/raster-service/test_indicator_observation_bundle.py",
-          "signal": "filename:test_"
-        },
-        {
-          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_bivariate_raster.py",
           "signal": "filename:test_"
         },
@@ -10246,16 +10223,6 @@
         },
         {
           "evidence_type": "unit",
-          "path": "services/vegetation-analysis-service/test_analysis_spatial_sampling.py",
-          "signal": "filename:test_"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "services/vegetation-analysis-service/test_water_stress_availability.py",
-          "signal": "filename:test_"
-        },
-        {
-          "evidence_type": "unit",
           "path": "tests_v9/test_field_state_unification.py",
           "signal": "pytest.mark.unit"
         },
@@ -10272,13 +10239,10 @@
       ],
       "title": "NDMI",
       "unit_test_paths": [
-        "services/raster-service/test_indicator_observation_bundle.py",
         "services/sahool-platform/tests/test_bivariate_raster.py",
         "services/sahool-platform/tests/test_crop_intelligence_spectral_state.py",
         "services/sahool-platform/tests/test_eo_quality_gating.py",
         "services/sahool-platform/tests/test_spectral_stress_bridge.py",
-        "services/vegetation-analysis-service/test_analysis_spatial_sampling.py",
-        "services/vegetation-analysis-service/test_water_stress_availability.py",
         "tests_v9/test_field_state_unification.py",
         "tests_v9/test_imagery_batch_wait_before_read.py",
         "tests_v9/test_spectral_decision_link_is_bound_to_the_chain.py"
@@ -13608,11 +13572,6 @@
       "test_evidence_attribution": [
         {
           "evidence_type": "unit",
-          "path": "tests_v9/test_vra_lab_eligibility_sn01.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "tests_v9/test_vra_owner_lab_pack_g9.py",
           "signal": "pytest.mark.unit"
         },
@@ -13624,7 +13583,6 @@
       ],
       "title": "Laboratory results",
       "unit_test_paths": [
-        "tests_v9/test_vra_lab_eligibility_sn01.py",
         "tests_v9/test_vra_owner_lab_pack_g9.py"
       ]
     },
@@ -14217,6 +14175,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_tool_contracts.py",
           "signal": "pytest.mark.unit"
         },
@@ -14251,6 +14214,7 @@
         "tests_v9/test_capabilities.py",
         "tests_v9/test_mcp_weather_archive_host.py",
         "tests_v9/test_open_meteo_key_scope.py",
+        "tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py",
         "tests_v9/test_tool_contracts.py",
         "tests_v9/test_v13_refinements.py",
         "tests_v9/test_weather_solar_fields.py"

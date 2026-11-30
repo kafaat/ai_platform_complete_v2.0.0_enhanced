@@ -146,7 +146,7 @@ def test_row_to_pin_handles_string_created_at(scouting_mod):
 
 async def test_list_pins_db_off_returns_empty_with_reason(scouting_mod, monkeypatch):
     """القاعدة غير مفعّلة ⇒ قائمة فارغة + سبب (لا اختراع مشاهدات)."""
-    monkeypatch.setattr(scouting_mod.api_main, "_DB_POOL", None, raising=True)
+    monkeypatch.setattr(scouting_mod.platform_runtime, "_DB_POOL", None, raising=True)
     out = await scouting_mod.list_scouting_pins(field_id="fld-1", user=_FakeUser())
     assert out["pins"] == []
     assert out["total"] == 0
@@ -156,7 +156,7 @@ async def test_list_pins_db_off_returns_empty_with_reason(scouting_mod, monkeypa
 async def test_list_pins_reads_filtered_ordered(scouting_mod, monkeypatch):
     """يُرشِّح بـfield_id ويُرتّب الأحدث أوّلاً ويُحوّل الصفوف — SQL بارامتريّ."""
     conn = _FakeConn(rows=[_sample_row()])
-    monkeypatch.setattr(scouting_mod.api_main, "_DB_POOL", object(), raising=True)
+    monkeypatch.setattr(scouting_mod.platform_runtime, "_DB_POOL", object(), raising=True)
     monkeypatch.setattr(
         scouting_mod, "tenant_connection", lambda user: _FakeTenantConn(conn), raising=True
     )
@@ -184,7 +184,7 @@ async def test_list_pins_db_error_raises_503(scouting_mod, monkeypatch):
         async def fetch(self, *a, **k):  # noqa: ANN001
             raise RuntimeError("table missing")
 
-    monkeypatch.setattr(scouting_mod.api_main, "_DB_POOL", object(), raising=True)
+    monkeypatch.setattr(scouting_mod.platform_runtime, "_DB_POOL", object(), raising=True)
     monkeypatch.setattr(
         scouting_mod, "tenant_connection", lambda user: _FakeTenantConn(_BoomConn()), raising=True
     )
@@ -200,7 +200,7 @@ async def test_persist_pin_db_off_returns_false(fields_mod, monkeypatch):
     """القاعدة غير مفعّلة ⇒ False (لا استثناء — يبقى المسار offline-first سليماً)."""
     from api.scouting_pins import make_pin
 
-    monkeypatch.setattr(fields_mod.api_main, "_DB_POOL", None, raising=True)
+    monkeypatch.setattr(fields_mod.platform_runtime, "_DB_POOL", None, raising=True)
     pin = make_pin("pin-x", "fld-1", 16.0, 45.0, "pest")
     ok = await fields_mod._persist_scouting_pin(_FakeUser(), pin)
     assert ok is False
@@ -211,7 +211,7 @@ async def test_persist_pin_inserts_parameterized(fields_mod, monkeypatch):
     from api.scouting_pins import make_pin
 
     conn = _FakeConn()
-    monkeypatch.setattr(fields_mod.api_main, "_DB_POOL", object(), raising=True)
+    monkeypatch.setattr(fields_mod.platform_runtime, "_DB_POOL", object(), raising=True)
     monkeypatch.setattr(
         fields_mod, "tenant_connection", lambda user: _FakeTenantConn(conn), raising=True
     )
@@ -238,7 +238,7 @@ async def test_persist_pin_failure_best_effort(fields_mod, monkeypatch):
         async def execute(self, *a, **k):  # noqa: ANN001
             raise RuntimeError("table missing")
 
-    monkeypatch.setattr(fields_mod.api_main, "_DB_POOL", object(), raising=True)
+    monkeypatch.setattr(fields_mod.platform_runtime, "_DB_POOL", object(), raising=True)
     monkeypatch.setattr(
         fields_mod, "tenant_connection", lambda user: _FakeTenantConn(_BoomConn()), raising=True
     )
@@ -276,7 +276,7 @@ async def test_persist_pin_field_outside_tenant_is_404(fields_mod, monkeypatch):
             return None
 
     conn = _NoFieldConn()
-    monkeypatch.setattr(fields_mod.api_main, "_DB_POOL", object(), raising=True)
+    monkeypatch.setattr(fields_mod.platform_runtime, "_DB_POOL", object(), raising=True)
     monkeypatch.setattr(fields_mod, "tenant_connection", lambda user: _FakeTenantConn(conn))
     with pytest.raises(HTTPException) as exc:
         await fields_mod._persist_scouting_pin(
@@ -295,7 +295,7 @@ async def test_persist_pin_identical_resend_returns_stored_row(fields_mod, monke
     stored = {k: v for k, v in pin.to_dict().items() if k != "created_at"} | {
         "created_at": stored_at
     }
-    monkeypatch.setattr(fields_mod.api_main, "_DB_POOL", object(), raising=True)
+    monkeypatch.setattr(fields_mod.platform_runtime, "_DB_POOL", object(), raising=True)
     monkeypatch.setattr(
         fields_mod, "tenant_connection", lambda user: _FakeTenantConn(_ExistingPinConn(stored))
     )
@@ -310,7 +310,7 @@ async def test_persist_pin_conflicting_resend_is_409(fields_mod, monkeypatch):
 
     pin = make_pin("p3", "fld-1", 16.0, 45.0, "pest")
     stored = pin.to_dict() | {"lat": 16.5}
-    monkeypatch.setattr(fields_mod.api_main, "_DB_POOL", object(), raising=True)
+    monkeypatch.setattr(fields_mod.platform_runtime, "_DB_POOL", object(), raising=True)
     monkeypatch.setattr(
         fields_mod, "tenant_connection", lambda user: _FakeTenantConn(_ExistingPinConn(stored))
     )
@@ -376,7 +376,7 @@ async def test_persist_pin_writes_source_and_accuracy(fields_mod, monkeypatch):
     from api.scouting_pins import make_pin
 
     conn = _FakeConn()
-    monkeypatch.setattr(fields_mod.api_main, "_DB_POOL", object(), raising=True)
+    monkeypatch.setattr(fields_mod.platform_runtime, "_DB_POOL", object(), raising=True)
     monkeypatch.setattr(fields_mod, "tenant_connection", lambda user: _FakeTenantConn(conn))
     pin = make_pin("p-src", "fld-1", 16.0, 45.0, "pest", location_source="gps", accuracy_m=4.0)
     assert await fields_mod._persist_scouting_pin(_FakeUser(), pin) is True
@@ -390,7 +390,7 @@ async def test_persist_pin_resend_with_other_source_is_409(fields_mod, monkeypat
 
     pin = make_pin("p5", "fld-1", 16.0, 45.0, "pest", location_source="gps", accuracy_m=3.0)
     stored = pin.to_dict() | {"location_source": "field_centroid", "accuracy_m": None}
-    monkeypatch.setattr(fields_mod.api_main, "_DB_POOL", object(), raising=True)
+    monkeypatch.setattr(fields_mod.platform_runtime, "_DB_POOL", object(), raising=True)
     monkeypatch.setattr(
         fields_mod, "tenant_connection", lambda user: _FakeTenantConn(_ExistingPinConn(stored))
     )

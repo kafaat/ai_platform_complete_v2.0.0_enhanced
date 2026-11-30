@@ -14,10 +14,10 @@ ET0 يُجلَب من **منتج محرّك الطقس** (``get_et0_product``) �
 from __future__ import annotations
 
 import functools
-import hashlib
-import json
 import logging
 
+from core.authorization import Permission, has_permission
+from core.canonical_schemas import UserSchema
 from core.season_phenology import resolve_crop_id, stage_kc
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -27,13 +27,14 @@ from api.canonical_water_stress import (
     canonical_water_stress,
     water_stress_spectral_inputs,
 )
+from api.connection_lease import TenantConnectionLease
 
 # مرحلةُ المرشَّح تُستورَد ولا تُكرَّر: سلسلةٌ ثانيةٌ باسم `"candidate"` هنا كانت ستُطابِق
 # اليوم وتنحرف غداً، وشرطُ الإثبات يقارنها بما يُعيده المُسجِّل.
 from api.crop_decision_bridge import CANDIDATE_STAGE
 from api.decision_service_client import irrigation_candidate_lineage
 from api.decision_service_client import submit_irrigation_candidate as _submit_candidate_to_decision
-from api.field_context import _field_weather_context, field_irrigation_type
+from api.field_context import _field_weather_context, active_season_row, field_irrigation_type
 from api.field_context import field_elevation_or_none as _field_elevation_m
 from api.irrigation_engineering_workspace import (
     build_manual_source,
@@ -61,14 +62,7 @@ from api.irrigation_state_guard import (
     ledger_trigger_basis,
     persist_manual_specification,
 )
-from api.main import (
-    Permission,
-    UserSchema,
-    get_current_user,
-    has_permission,
-    require_permission,
-    tenant_connection,
-)
+from api.platform_runtime import get_current_user, require_permission, tenant_connection
 from api.soil_enrichment import extract_texture, latest_lab_texture_row, soil_water_provenance
 from api.soil_hydraulic_client import get_field_waterlogging
 from api.soil_water import soil_water_params
@@ -217,16 +211,12 @@ async def field_irrigation_recommendation(
                 status_code=422, detail="manual execution needs server water and weather evidence"
             )
 
-    async with tenant_connection(user) as conn:
+    async with TenantConnectionLease(lambda: tenant_connection(user)) as conn:
         # سياق الحقل + الموسم النشط (يرفع 404 إن غاب الحقل).
         field_lat, field_lon, crop, stage, days_since_sowing = await _field_weather_context(
             conn, field_id
         )
-        season = await conn.fetchrow(
-            "SELECT season_id, cultivar, irrigation_type FROM seasons WHERE field_id = $1 "
-            "AND status = 'active' ORDER BY created_at DESC LIMIT 1",
-            field_id,
-        )
+        season = await active_season_row(conn, field_id)
         season_id = season["season_id"] if season else None
         irrigation_type = await field_irrigation_type(conn, field_id, season)
         rainfed = irrigation_type == "rainfed"
@@ -246,6 +236,11 @@ async def field_irrigation_recommendation(
                 raise HTTPException(
                     status_code=409, detail="manual_canonical_water_not_operational"
                 )
+            # PERF-09: the connection was returned to the pool while weather-service answered.
+            # The season read before that wait must still be the active one.
+            current = await active_season_row(conn, field_id)
+            if (current["season_id"] if current else None) != season_id:
+                raise HTTPException(409, detail="manual_season_changed_during_evaluation")
             try:
                 canonical = manual_canonical_snapshot(
                     resolved.to_dict(),
@@ -651,7 +646,10 @@ async def field_irrigation_recommendation(
         # `recommendation` و`status` — حقلين لا يقرؤهما المُسجِّل — فتُحفَظ قيمةٌ فارغة،
         # ثمّ يُستنتَج `pending_approval` **محلّيّاً** من غياب استثناء. أي إعلانُ نجاحٍ
         # بلا شاهدٍ عليه، في مسارٍ يقود إلى ماءٍ يُصرَف.
-        from api.irrigation_recommendation_policy import irrigation_candidate_record
+        from api.irrigation_recommendation_policy import (
+            irrigation_candidate_record,
+            seal_irrigation_candidate,
+        )
 
         candidate = irrigation_candidate_record(
             rec,
@@ -688,15 +686,11 @@ async def field_irrigation_recommendation(
         # IRRIGATION-CANDIDATE-HAS-NO-LINEAGE-01: بلا `candidate_lineage_id` كان الاعتمادُ يفشل دائماً
         # (`candidate_lineage_mismatch` — NULL لا يساوي شيئاً). النَّسَبُ بصمةُ المحتوى نفسِه (نمطُ MPC)،
         # والمعرّفُ حتميٌّ منه، فإعادةُ التقديم بالمحتوى نفسِه إعادةٌ لا مرشّحٌ ثانٍ.
-        content_digest = hashlib.sha256(
-            json.dumps(candidate, sort_keys=True, separators=(",", ":"), default=str).encode()
-        ).hexdigest()
-        candidate["content_digest"] = content_digest
-        candidate["candidate_lineage_id"] = "irr_" + content_digest[:16]
         tenant_key = str(getattr(user, "tenant_id", "") or "")
         record_payload = {
-            "decision_id": "dec_irr_"
-            + hashlib.sha256(f"{tenant_key}:{field_id}:{content_digest}".encode()).hexdigest()[:24],
+            "decision_id": seal_irrigation_candidate(
+                candidate, tenant_key=tenant_key, field_id=field_id
+            ),
             "field_id": field_id,
             "season_id": season_id,
             "decision_type": "irrigation",

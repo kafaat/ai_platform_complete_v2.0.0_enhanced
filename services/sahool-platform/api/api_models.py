@@ -149,6 +149,8 @@ class TaskListResponse(BaseModel):
     total: int | None = None
     limit: int | None = None
     next_cursor: str | None = None
+    # Counts per status over the whole (field/type-scoped) list; set only when paginated.
+    status_counts: dict[str, int] | None = None
 
 
 # انتقالاتُ حالة المهمّة المسموحة (الحالةُ نفسُها مسموحةٌ دائماً — إعادةٌ صادقة). الإنجازُ

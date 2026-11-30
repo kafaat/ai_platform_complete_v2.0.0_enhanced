@@ -15,20 +15,17 @@
 
 from __future__ import annotations
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
+from api.api_models import RegisterCameraRequest, SnapshotEvidenceRequest
 from api.field_cameras import (
     CameraSnapshot,
     link_snapshot_as_evidence,
     register_camera,
 )
-from api.main import (
-    Permission,
-    RegisterCameraRequest,
-    SnapshotEvidenceRequest,
-    UserSchema,
-    require_permission,
-)
+from api.platform_runtime import require_permission
 
 router = APIRouter()
 

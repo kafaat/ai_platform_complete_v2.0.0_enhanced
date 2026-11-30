@@ -9,11 +9,13 @@
 
 from __future__ import annotations
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from core.ndvi_analysis import analyze_ndvi_series
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
-from api.main import Permission, UserSchema, require_permission
+from api.platform_runtime import require_permission
 
 router = APIRouter()
 

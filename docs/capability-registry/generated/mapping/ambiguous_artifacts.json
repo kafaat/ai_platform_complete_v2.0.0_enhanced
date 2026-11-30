@@ -4535,6 +4535,28 @@
     ]
   },
   {
+    "path": "services/sahool-platform/api/platform_runtime.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "SEC-001",
+        "score": 9,
+        "signals": [
+          "content:rls",
+          "content:Tenant RLS"
+        ]
+      },
+      {
+        "capability_id": "SAT-003",
+        "score": 8,
+        "signals": [
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/sahool-platform/api/prescriptions.py",
     "kind": "backend",
     "candidates": [

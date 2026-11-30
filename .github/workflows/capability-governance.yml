@@ -363,6 +363,7 @@ jobs:
             tests/architecture/test_immutable_local_build_entrypoints.py \
             tests/architecture/test_phase21_legacy_quarantine.py \
             tests/architecture/test_phase21_source_of_truth.py \
+            tests/architecture/test_platform_core_does_not_import_api.py \
             tests/architecture/test_platform_route_placement_guard.py \
             tests/architecture/test_provenance_receipt_and_replay.py \
             tests/architecture/test_runtime_probe_batch.py \

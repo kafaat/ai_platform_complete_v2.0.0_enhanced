@@ -15,14 +15,14 @@ from __future__ import annotations
 
 from typing import Literal
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
+from api.api_models import ExternalPriorBlendRequest
 from api.learning_feedback import list_pending_learning_proposals, record_learning_proposal_review
-from api.main import (
-    ExternalPriorBlendRequest,
-    Permission,
-    UserSchema,
+from api.platform_runtime import (
     _db_unavailable,
     get_current_user,
     require_permission,

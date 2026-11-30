@@ -15,8 +15,10 @@
 
 from __future__ import annotations
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
 
+from api.api_models import IntegratedAdviceRequest, StressRiskRequest
 from api.crop_water_sensitivity import (
     assess_stress_risk,
     integrated_irrigation_advice,
@@ -24,12 +26,7 @@ from api.crop_water_sensitivity import (
     water_calendar,
     wheat_water_calendar,
 )
-from api.main import (
-    IntegratedAdviceRequest,
-    StressRiskRequest,
-    UserSchema,
-    get_current_user,
-)
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 

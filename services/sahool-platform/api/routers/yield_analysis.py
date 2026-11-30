@@ -13,15 +13,11 @@
 
 from __future__ import annotations
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api.main import (
-    Permission,
-    UserSchema,
-    _db_unavailable,
-    require_permission,
-    tenant_connection,
-)
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 from api.yield_analysis import assemble_yield_analysis
 
 router = APIRouter()

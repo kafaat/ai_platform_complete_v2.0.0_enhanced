@@ -302,7 +302,7 @@ _ALLOWLIST: dict[tuple[str, str], str] = {
         "GENERIC_STAGE_KC",
     ): "المنحنى العامّ القانونيّ الوحيد للمحاصيل بلا بطاقة",
     (
-        "services/sahool-platform/api/main.py",
+        "services/sahool-platform/api/platform_runtime.py",
         "_STAGE_EXPECTED_NDVI",
     ): "خطّ أساس NDVI حسب الطور — ليس Kc",
     (

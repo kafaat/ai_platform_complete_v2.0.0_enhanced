@@ -12,14 +12,11 @@
 
 from __future__ import annotations
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
 
-from api.main import (
-    Permission,
-    UserSchema,
-    _reverse_geocode,
-    require_permission,
-)
+from api.platform_runtime import _reverse_geocode, require_permission
 
 router = APIRouter()
 

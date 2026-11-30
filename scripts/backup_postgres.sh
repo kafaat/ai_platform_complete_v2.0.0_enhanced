@@ -16,6 +16,8 @@
 #   ./backup_postgres.sh wal_archive <source> <segment>  # archive_command callback
 #   ./backup_postgres.sh verify <file> # verify backup
 #
+# BACKUP_REMOTE_MODE=local|required decides whether the S3 copy is part of success (DATA-01).
+#
 # Cron suggestion:
 #   0 2 * * *  /scripts/backup_postgres.sh full   # daily 2am full
 #   WAL is archived by PostgreSQL archive_command, not by a periodic cron.
@@ -29,6 +31,16 @@ S3_BUCKET="${S3_BUCKET:-sahool-backups}"
 S3_PREFIX="${S3_PREFIX:-postgres}"
 RETENTION_DAYS_LOCAL="${RETENTION_DAYS_LOCAL:-7}"
 RETENTION_DAYS_S3="${RETENTION_DAYS_S3:-30}"
+# DATA-01: what "the backup succeeded" means is declared, not inferred.
+#   local    (default) the verified local archive is the contract; the S3 copy is best effort.
+#   required           the off-host copy is part of the contract: a missing client or
+#                      credentials, a failed upload or a failed remote read-back fails the
+#                      job, and local retention cleanup does not run.
+BACKUP_REMOTE_MODE="${BACKUP_REMOTE_MODE:-local}"
+case "$BACKUP_REMOTE_MODE" in
+  local|required) ;;
+  *) echo "Invalid BACKUP_REMOTE_MODE='$BACKUP_REMOTE_MODE' (expected: local|required)" >&2; exit 2 ;;
+esac
 
 # Postgres connection — **تعريفٌ واحد** يقرأ منه النسخُ الاحتياطيّ والاستعادة معاً.
 # البيئةُ تَغلِب الافتراضَ كما كانت. (سببُ إخراجها إلى ملفٍّ واحد في رأس الملفّ نفسِه.)
@@ -96,7 +108,8 @@ backup_full() {
       push_metric "sahool_backup_size_bytes" "$size_bytes" 'type="full"'
       push_metric "sahool_backup_duration_seconds" "$duration" 'type="full"'
 
-      # Upload to S3 (optional)
+      # Upload to S3 (best effort in local mode, part of the contract in required mode)
+      local remote_ok=0
       if [[ -n "${AWS_ACCESS_KEY_ID:-}" ]] && command -v aws &>/dev/null; then
         log "Uploading to s3://${S3_BUCKET}/${S3_PREFIX}/full/"
         if aws s3 cp "$outfile" "s3://${S3_BUCKET}/${S3_PREFIX}/full/" \
@@ -104,10 +117,34 @@ backup_full() {
             --metadata "timestamp=${TIMESTAMP},database=${PGDATABASE}"; then
           log "✓ Uploaded to S3"
           push_metric "sahool_backup_s3_upload_success" "1" 'type="full"'
+          remote_ok=1
+          if [[ "$BACKUP_REMOTE_MODE" == "required" ]]; then
+            # Read the object back: an accepted upload is not yet a stored copy of this size.
+            local remote_size
+            remote_size=$(aws s3api head-object --bucket "$S3_BUCKET" \
+              --key "${S3_PREFIX}/full/$(basename "$outfile")" \
+              --query ContentLength --output text 2>/dev/null) || remote_size=""
+            if [[ "$remote_size" != "$size_bytes" ]]; then
+              log "✗ Remote read-back mismatch (local=${size_bytes} remote=${remote_size:-unreadable})"
+              push_metric "sahool_backup_s3_upload_success" "0" 'type="full"'
+              remote_ok=0
+            else
+              log "✓ Remote copy read back (${remote_size} bytes)"
+            fi
+          fi
         else
           log "✗ S3 upload failed"
           push_metric "sahool_backup_s3_upload_success" "0" 'type="full"'
         fi
+      elif [[ "$BACKUP_REMOTE_MODE" == "required" ]]; then
+        log "✗ BACKUP_REMOTE_MODE=required but the aws client or AWS_ACCESS_KEY_ID is missing"
+        push_metric "sahool_backup_s3_upload_success" "0" 'type="full"'
+      fi
+      push_metric "sahool_backup_local_success" "1" 'type="full"'
+      if [[ "$BACKUP_REMOTE_MODE" == "required" && "$remote_ok" != 1 ]]; then
+        log "✗ Remote copy is required and was not established; local archive kept, no cleanup"
+        push_metric "sahool_backup_success" "0" 'type="full"'
+        exit 1
       fi
     else
       log "✗ Integrity check FAILED"

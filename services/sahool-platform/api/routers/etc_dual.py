@@ -27,17 +27,17 @@ import logging
 from dataclasses import asdict
 from datetime import date
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from core.engines.fao56 import WeatherDay, compute_etc_dual
 from core.season_phenology import crop_kc_profile, resolve_crop_id
 from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, Field
 
-from api import main as api_main
+from api import platform_runtime
 from api.field_state_projection import gather_field_freshness
 from api.irrigation_models import resolve_day_of_year
-from api.main import (
-    Permission,
-    UserSchema,
+from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
     require_permission,
@@ -276,7 +276,7 @@ async def field_etc_dual(
     يقرأ الحقل (محصول/تاريخ زراعة/إحداثيّات) + أحدث NDVI/ملوحة (RLS)، يبني الطقس (مُمرَّر أو حيّ)،
     ويستدعي `compute_etc_dual`. صدق: NDVI/طقس مفقودان ⇒ تدرّج/503 معلَن؛ بطاقة/عمر ⇒ 422؛ DB ⇒ 503.
     """
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         raise HTTPException(status_code=503, detail="القاعدة غير مفعّلة (DATABASE_URL)")
     try:
         async with tenant_connection(user) as conn:

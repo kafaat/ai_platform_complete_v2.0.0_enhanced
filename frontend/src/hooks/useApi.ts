@@ -2,6 +2,7 @@
 import {
   useQuery, useMutation, useQueryClient,
   UseQueryResult, UseMutationResult,
+  useInfiniteQuery,
 } from '@tanstack/react-query';
 import {
   kongApi, indicatorsApi, vegetationApi,
@@ -508,9 +509,21 @@ export interface FieldTimeseriesResponse {
   anomalies?: { month: string; value: number; z_score: number; type: 'drop' | 'spike' }[];
   scenes_used?: number;
   note?: string;
+  // Present when dates were discovered (dates=""): the slice the points and trend cover.
+  window?: {
+    archived_dates: number;
+    dates_in_range: number;
+    dates_selected: number;
+    from: string | null;
+    to: string | null;
+    truncated: boolean;
+    next_before: string | null;
+  };
 }
 
-// Real index-mean time series for a field. dates="" ⇒ all available COG dates.
+// Real index-mean time series for a field. dates="" ⇒ the newest available COG dates up to
+// the server cap, NOT the whole archive: check `window.truncated`, and read older history
+// by sending `window.next_before` as `before`.
 export function useFieldTimeseries(
   fieldId: string,
   index: GridIndex,
@@ -2071,6 +2084,60 @@ export function useFields() {
   });
 }
 
+export const FIELDS_PAGE_SIZE = 50;
+
+export interface FieldListTotals {
+  field_count: number;
+  area_ha: number;
+  crop_count: number;
+  ready_count: number;
+}
+
+export interface FieldsPage {
+  fields: Record<string, unknown>[];
+  total: number | null;
+  nextOffset: number | null;
+  /** Whole-tenant totals from the server; never the sum of the loaded page. */
+  totals: FieldListTotals | null;
+}
+
+/**
+ * PERF-03: the field list read one bounded page at a time, without polygons. Search runs on
+ * the server, so a field beyond the loaded pages is still found. `useFields` stays for the
+ * map, which draws every polygon.
+ */
+export function useFieldsPaged(search = '') {
+  const { user } = useAuthStore();
+  const tid = user?.tenant_id ?? UNAUTH_TENANT_KEY;
+  const q = search.trim();
+  return useInfiniteQuery<FieldsPage>({
+    queryKey: [...QK.fields(tid), 'paged', q],
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      kongApi.get('/api/v1/fields', {
+        params: {
+          limit: FIELDS_PAGE_SIZE,
+          offset: pageParam as number,
+          include_geometry: false,
+          ...(q && { q }),
+        },
+        signal,
+      }).then(r => {
+        const page = unwrapList<Record<string, unknown>>(r.data);
+        const next = page.nextCursor === null ? NaN : Number(page.nextCursor);
+        const totals = (r.data as { totals?: unknown } | null)?.totals;
+        return {
+          fields: page.items,
+          total: page.total,
+          nextOffset: Number.isInteger(next) && next > 0 ? next : null,
+          totals: totals && typeof totals === 'object' ? totals as FieldListTotals : null,
+        };
+      }),
+    getNextPageParam: (last) => last.nextOffset ?? undefined,
+    staleTime: 5 * 60_000,
+  });
+}
+
 // ── Field Detail: تفاصيل الحقل المتقدّمة (sahool-platform v37) — ملء تدريجيّ ──
 // قراءة حيّة (field:view) عند فتح لوحة التفاصيل فقط (enabled على fieldId). لا
 // fallback وهميّ: عند الخطأ (503 DB / 404 حقل / 403) يُرفض الاستعلام لتعرض
@@ -2293,6 +2360,54 @@ export function useTasks(fieldId?: string) {
       // مستقبلاً دون كسر مستهلكي useTasks (يبقى العقد {tasks}).
       .then(r => ({ tasks: unwrapList<Task>(r.data).items })),
     staleTime:2 * 60_000,
+    refetchInterval: 5 * 60_000,
+    retry: false,
+  });
+}
+
+export const TASKS_PAGE_SIZE = 50;
+
+export interface TasksPage {
+  tasks: Task[];
+  total: number | null;
+  nextOffset: number | null;
+  statusCounts: Record<string, number> | null;
+}
+
+/**
+ * PERF-04: the tasks screen reads bounded pages. Status/type filters and the per-status
+ * counts come from the server, so a page is never presented as the whole list. The next
+ * page is fetched only when the user asks for it.
+ */
+export function useTasksPaged(filters: { status?: string; taskType?: string } = {}) {
+  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const status = filters.status && filters.status !== 'all' ? filters.status : undefined;
+  const taskType = filters.taskType && filters.taskType !== 'all' ? filters.taskType : undefined;
+  return useInfiniteQuery<TasksPage>({
+    queryKey: ['tasks', tid, 'paged', status ?? 'all', taskType ?? 'all'],
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      kongApi.get('/api/v1/tasks', {
+        params: {
+          limit: TASKS_PAGE_SIZE,
+          offset: pageParam as number,
+          ...(status && { status }),
+          ...(taskType && { task_type: taskType }),
+        },
+        signal,
+      }).then(r => {
+        const page = unwrapList<Task>(r.data);
+        const next = page.nextCursor === null ? NaN : Number(page.nextCursor);
+        const counts = (r.data as { status_counts?: unknown } | null)?.status_counts;
+        return {
+          tasks: page.items,
+          total: page.total,
+          nextOffset: Number.isInteger(next) && next > 0 ? next : null,
+          statusCounts: counts && typeof counts === 'object' ? counts as Record<string, number> : null,
+        };
+      }),
+    getNextPageParam: (last) => last.nextOffset ?? undefined,
+    staleTime: 2 * 60_000,
     refetchInterval: 5 * 60_000,
     retry: false,
   });

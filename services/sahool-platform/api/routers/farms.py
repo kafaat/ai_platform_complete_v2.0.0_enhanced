@@ -13,18 +13,16 @@
 
 from __future__ import annotations
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.idempotency import model_digest
-from api.main import (
-    CommandStore,
-    FarmCreateRequest,
-    Permission,
-    UserSchema,
+from api.api_models import FarmCreateRequest
+from api.command_store import CommandStore
+from api.idempotency import _idem_key, _idempotent, model_digest
+from api.platform_runtime import (
     _db_unavailable,
     _emit_domain_event,
-    _idem_key,
-    _idempotent,
     get_pool,
     require_permission,
     tenant_connection,

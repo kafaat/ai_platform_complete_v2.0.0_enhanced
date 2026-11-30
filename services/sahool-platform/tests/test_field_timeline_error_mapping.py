@@ -46,7 +46,7 @@ def wired(monkeypatch):
     async def tenant_connection(_user):
         yield conn
 
-    monkeypatch.setattr(timeline.api_main, "_DB_POOL", object())
+    monkeypatch.setattr(timeline.platform_runtime, "_DB_POOL", object())
     monkeypatch.setattr(timeline, "tenant_connection", tenant_connection)
     return conn
 

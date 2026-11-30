@@ -32,7 +32,7 @@
       "registrations": [
         {
           "function": "capabilities",
-          "line": 523,
+          "line": 514,
           "method": "GET",
           "module": "services/edge-inference/main.py",
           "path": "/capabilities",
@@ -55,7 +55,7 @@
       "registrations": [
         {
           "function": "contract",
-          "line": 631,
+          "line": 630,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/contract",
@@ -86,7 +86,7 @@
       "registrations": [
         {
           "function": "health",
-          "line": 20,
+          "line": 21,
           "method": "GET",
           "module": "services/actuator-service/routers/health.py",
           "path": "/health",
@@ -102,7 +102,7 @@
         },
         {
           "function": "health",
-          "line": 27,
+          "line": 28,
           "method": "GET",
           "module": "services/auth/routers/ops.py",
           "path": "/health",
@@ -126,7 +126,7 @@
         },
         {
           "function": "healthz",
-          "line": 22,
+          "line": 23,
           "method": "GET",
           "module": "services/guardrails-engine/routers/health.py",
           "path": "/health",
@@ -142,7 +142,7 @@
         },
         {
           "function": "legacy_health",
-          "line": 1088,
+          "line": 1051,
           "method": "GET",
           "module": "services/local-ai-rag/main.py",
           "path": "/health",
@@ -182,7 +182,7 @@
         },
         {
           "function": "healthz",
-          "line": 77,
+          "line": 78,
           "method": "GET",
           "module": "services/odoo-bridge/routers/health.py",
           "path": "/health",
@@ -198,7 +198,7 @@
         },
         {
           "function": "health",
-          "line": 23,
+          "line": 24,
           "method": "GET",
           "module": "services/soil-service/routers/health.py",
           "path": "/health",
@@ -206,7 +206,7 @@
         },
         {
           "function": "healthz",
-          "line": 21,
+          "line": 22,
           "method": "GET",
           "module": "services/supervisor-agent/routers/health.py",
           "path": "/health",
@@ -214,7 +214,7 @@
         },
         {
           "function": "health",
-          "line": 22,
+          "line": 23,
           "method": "GET",
           "module": "services/tts-service/routers/health.py",
           "path": "/health",
@@ -230,7 +230,7 @@
         },
         {
           "function": "health",
-          "line": 20,
+          "line": 21,
           "method": "GET",
           "module": "services/video-processor/routers/health.py",
           "path": "/health",
@@ -245,7 +245,7 @@
       "registrations": [
         {
           "function": "health",
-          "line": 20,
+          "line": 21,
           "method": "GET",
           "module": "services/actuator-service/routers/health.py",
           "path": "/healthz",
@@ -269,7 +269,7 @@
         },
         {
           "function": "health",
-          "line": 27,
+          "line": 28,
           "method": "GET",
           "module": "services/auth/routers/ops.py",
           "path": "/healthz",
@@ -277,7 +277,7 @@
         },
         {
           "function": "healthz",
-          "line": 566,
+          "line": 565,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/healthz",
@@ -309,7 +309,7 @@
         },
         {
           "function": "healthz",
-          "line": 22,
+          "line": 23,
           "method": "GET",
           "module": "services/guardrails-engine/routers/health.py",
           "path": "/healthz",
@@ -333,7 +333,7 @@
         },
         {
           "function": "healthz",
-          "line": 1070,
+          "line": 1033,
           "method": "GET",
           "module": "services/local-ai-rag/main.py",
           "path": "/healthz",
@@ -381,7 +381,7 @@
         },
         {
           "function": "healthz",
-          "line": 77,
+          "line": 78,
           "method": "GET",
           "module": "services/odoo-bridge/routers/health.py",
           "path": "/healthz",
@@ -397,7 +397,7 @@
         },
         {
           "function": "healthz",
-          "line": 34,
+          "line": 35,
           "method": "GET",
           "module": "services/raster-service/routers/observability.py",
           "path": "/healthz",
@@ -429,7 +429,7 @@
         },
         {
           "function": "healthz",
-          "line": 32,
+          "line": 33,
           "method": "GET",
           "module": "services/sahool-platform/api/routers/platform_health.py",
           "path": "/healthz",
@@ -453,7 +453,7 @@
         },
         {
           "function": "health",
-          "line": 23,
+          "line": 24,
           "method": "GET",
           "module": "services/soil-service/routers/health.py",
           "path": "/healthz",
@@ -461,7 +461,7 @@
         },
         {
           "function": "healthz",
-          "line": 21,
+          "line": 22,
           "method": "GET",
           "module": "services/supervisor-agent/routers/health.py",
           "path": "/healthz",
@@ -469,7 +469,7 @@
         },
         {
           "function": "health",
-          "line": 22,
+          "line": 23,
           "method": "GET",
           "module": "services/tts-service/routers/health.py",
           "path": "/healthz",
@@ -485,7 +485,7 @@
         },
         {
           "function": "health",
-          "line": 20,
+          "line": 21,
           "method": "GET",
           "module": "services/video-processor/routers/health.py",
           "path": "/healthz",
@@ -516,7 +516,7 @@
         },
         {
           "function": "metrics",
-          "line": 21,
+          "line": 22,
           "method": "GET",
           "module": "services/auth/routers/ops.py",
           "path": "/metrics",
@@ -524,7 +524,7 @@
         },
         {
           "function": "metrics",
-          "line": 528,
+          "line": 519,
           "method": "GET",
           "module": "services/edge-inference/main.py",
           "path": "/metrics",
@@ -532,7 +532,7 @@
         },
         {
           "function": "metrics_endpoint",
-          "line": 46,
+          "line": 47,
           "method": "GET",
           "module": "services/guardrails-engine/routers/health.py",
           "path": "/metrics",
@@ -564,7 +564,7 @@
         },
         {
           "function": "metrics",
-          "line": 39,
+          "line": 40,
           "method": "GET",
           "module": "services/raster-service/routers/observability.py",
           "path": "/metrics",
@@ -580,7 +580,7 @@
         },
         {
           "function": "metrics",
-          "line": 39,
+          "line": 40,
           "method": "GET",
           "module": "services/sahool-platform/api/routers/platform_health.py",
           "path": "/metrics",
@@ -588,7 +588,7 @@
         },
         {
           "function": "metrics",
-          "line": 56,
+          "line": 57,
           "method": "GET",
           "module": "services/soil-service/routers/health.py",
           "path": "/metrics",
@@ -596,7 +596,7 @@
         },
         {
           "function": "metrics",
-          "line": 34,
+          "line": 35,
           "method": "GET",
           "module": "services/supervisor-agent/routers/health.py",
           "path": "/metrics",
@@ -604,7 +604,7 @@
         },
         {
           "function": "metrics",
-          "line": 44,
+          "line": 45,
           "method": "GET",
           "module": "services/tts-service/routers/health.py",
           "path": "/metrics",
@@ -627,7 +627,7 @@
       "registrations": [
         {
           "function": "readyz",
-          "line": 32,
+          "line": 33,
           "method": "GET",
           "module": "services/actuator-service/routers/health.py",
           "path": "/readyz",
@@ -651,7 +651,7 @@
         },
         {
           "function": "readyz",
-          "line": 32,
+          "line": 33,
           "method": "GET",
           "module": "services/auth/routers/ops.py",
           "path": "/readyz",
@@ -659,7 +659,7 @@
         },
         {
           "function": "readyz",
-          "line": 571,
+          "line": 570,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/readyz",
@@ -667,7 +667,7 @@
         },
         {
           "function": "readyz",
-          "line": 538,
+          "line": 529,
           "method": "GET",
           "module": "services/edge-inference/main.py",
           "path": "/readyz",
@@ -691,7 +691,7 @@
         },
         {
           "function": "readyz",
-          "line": 27,
+          "line": 28,
           "method": "GET",
           "module": "services/guardrails-engine/routers/health.py",
           "path": "/readyz",
@@ -715,7 +715,7 @@
         },
         {
           "function": "readyz",
-          "line": 1093,
+          "line": 1056,
           "method": "GET",
           "module": "services/local-ai-rag/main.py",
           "path": "/readyz",
@@ -763,7 +763,7 @@
         },
         {
           "function": "readyz",
-          "line": 87,
+          "line": 88,
           "method": "GET",
           "module": "services/odoo-bridge/routers/health.py",
           "path": "/readyz",
@@ -779,7 +779,7 @@
         },
         {
           "function": "readyz",
-          "line": 197,
+          "line": 198,
           "method": "GET",
           "module": "services/raster-service/routers/observability.py",
           "path": "/readyz",
@@ -811,7 +811,7 @@
         },
         {
           "function": "readyz",
-          "line": 61,
+          "line": 62,
           "method": "GET",
           "module": "services/sahool-platform/api/routers/platform_health.py",
           "path": "/readyz",
@@ -835,7 +835,7 @@
         },
         {
           "function": "readyz",
-          "line": 28,
+          "line": 29,
           "method": "GET",
           "module": "services/soil-service/routers/health.py",
           "path": "/readyz",
@@ -843,7 +843,7 @@
         },
         {
           "function": "readyz",
-          "line": 26,
+          "line": 27,
           "method": "GET",
           "module": "services/supervisor-agent/routers/health.py",
           "path": "/readyz",
@@ -851,7 +851,7 @@
         },
         {
           "function": "readyz",
-          "line": 27,
+          "line": 28,
           "method": "GET",
           "module": "services/tts-service/routers/health.py",
           "path": "/readyz",
@@ -867,7 +867,7 @@
         },
         {
           "function": "readyz",
-          "line": 29,
+          "line": 30,
           "method": "GET",
           "module": "services/video-processor/routers/health.py",
           "path": "/readyz",
@@ -898,7 +898,7 @@
         },
         {
           "function": "runtime_identity",
-          "line": 560,
+          "line": 559,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/runtime-identity",
@@ -906,7 +906,7 @@
         },
         {
           "function": "runtime_identity",
-          "line": 54,
+          "line": 55,
           "method": "GET",
           "module": "services/guardrails-engine/routers/health.py",
           "path": "/runtime-identity",
@@ -930,7 +930,7 @@
         },
         {
           "function": "runtime_evidence_identity",
-          "line": 25,
+          "line": 26,
           "method": "GET",
           "module": "services/sahool-platform/api/routers/platform_health.py",
           "path": "/runtime-identity",
@@ -946,7 +946,7 @@
         },
         {
           "function": "runtime_identity",
-          "line": 69,
+          "line": 70,
           "method": "GET",
           "module": "services/supervisor-agent/routers/health.py",
           "path": "/runtime-identity",
@@ -1101,7 +1101,7 @@
       "registrations": [
         {
           "function": "ingest_endpoint",
-          "line": 1011,
+          "line": 974,
           "method": "POST",
           "module": "services/local-ai-rag/main.py",
           "path": "/v1/ingest",
@@ -1179,7 +1179,7 @@
         },
         {
           "function": "query_endpoint",
-          "line": 995,
+          "line": 964,
           "method": "POST",
           "module": "services/local-ai-rag/main.py",
           "path": "/v1/query",
@@ -1215,7 +1215,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1161,
-  "route_inventory_sha256": "c65502702e89f117118b01a826741d9d09f4e1676be526ba1877f7c237795576",
+  "route_inventory_sha256": "f16ed35b71280a85b5d97d7b49aedbecbecff36b63392e167c8c3bbc1db25d54",
   "runtime_verified": false,
   "schema_version": 1
 }

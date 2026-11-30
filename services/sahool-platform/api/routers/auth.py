@@ -17,29 +17,26 @@ from __future__ import annotations
 import time
 
 from core.authorization import Permission, has_permission
+from core.canonical_schemas import UserRole, UserSchema
 from fastapi import APIRouter, Depends, Header, HTTPException
 from jwt.exceptions import InvalidTokenError
 
-import api.main as _main
-from api.main import (
+from api import platform_runtime
+from api.api_models import LoginRequest, TokenResponse
+from api.platform_runtime import (
     _ALLOWED_ISS,
     _DEV_AUTH_ENABLED,
     JWT_EXPIRY_HOURS,
     JWT_VERIFY_ALGORITHM,
     JWT_VERIFY_KEY,
-    LoginRequest,
-    TokenResponse,
-    UserRole,
-    UserSchema,
     create_token,
     get_current_user,
     logger,
 )
 from shared.security.access_tokens import decode_access_token
 
-# ملاحظة: ``_DENYLIST`` يُقرأ عبر ``_main._DENYLIST`` عند الاستدعاء (لا يُربَط وقت
-# الاستيراد) كي يبقى السلوك مطابقاً لما كان في main: مرجع وحدة قابل لإعادة الربط
-# (get_current_user يقرؤه كذلك، والاختبارات تُرقّع api.main._DENYLIST).
+# ``_DENYLIST`` is read as ``platform_runtime._DENYLIST`` at call time (not bound at import) so
+# a replaced denylist is the one ``get_current_user`` reads too.
 
 router = APIRouter()
 
@@ -128,7 +125,7 @@ def auth_logout(
         exp = payload.get("exp")
         if jti and exp:
             ttl = max(1, int(exp) - int(time.time()))
-            _main._DENYLIST.revoke(jti, ttl)
+            platform_runtime._DENYLIST.revoke(jti, ttl)
     except Exception as e:  # noqa: BLE001 — فشل الإبطال لا يكسر الخروج (العميل يحذف التوكن)
         logger.warning("logout: تعذّر إبطال التوكن: %s", e)
     return {"status": "logged_out", "message_ar": "تمّ تسجيل الخروج"}

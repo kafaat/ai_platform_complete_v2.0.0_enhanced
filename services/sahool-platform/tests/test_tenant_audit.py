@@ -249,3 +249,40 @@ def test_action_fits_the_audit_log_column():
     for kind in ("tenant_scope", "permission", "auth"):
         rec = TenantAuditLog().record(kind)
         assert len(denial_row(rec)[1][0]) <= 50  # audit_log.action VARCHAR(50)
+
+
+def test_a_batch_that_cannot_be_written_is_released_after_bounded_retries(monkeypatch):
+    """DATA-04: retrying forever would let one unwritable row block every later denial."""
+    store = DenialStore(max_attempts=3)
+    store.bind(lambda: object())
+
+    async def refuse(pool, batch):
+        raise RuntimeError("row rejected")
+
+    monkeypatch.setattr(store, "_write", refuse)
+    TenantAuditLog(store=store).record("permission", tenant_id=_TENANT)
+
+    async def run():
+        return [(await store.flush(), store.stats()["pending"]) for _ in range(3)]
+
+    assert asyncio.run(run()) == [(0, 1), (0, 1), (0, 0)]
+    stats = store.stats()
+    assert (stats["requeued"], stats["dropped"], stats["last_error"]) == (2, 1, "RuntimeError")
+
+
+def test_requeueing_into_a_full_queue_drops_the_oldest_and_counts_them(monkeypatch):
+    store = DenialStore(maxlen=3, batch_size=3)
+    store.bind(lambda: object())
+    log = TenantAuditLog(store=store)
+    for user in ("a", "b", "c"):
+        log.record("permission", user_id=user, tenant_id=_TENANT)
+
+    async def refuse_while_two_more_arrive(pool, batch):
+        log.record("permission", user_id="d", tenant_id=_TENANT)
+        log.record("permission", user_id="e", tenant_id=_TENANT)
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(store, "_write", refuse_while_two_more_arrive)
+    assert asyncio.run(store.flush()) == 0
+    assert [r.user_id for r in store._pending] == ["c", "d", "e"]
+    assert store.stats()["dropped"] == 2

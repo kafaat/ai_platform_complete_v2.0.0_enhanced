@@ -15,12 +15,13 @@ import os
 import httpx
 import object_store
 import stac_search as stac_search_helpers
-from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse, PlainTextResponse
 from layer_lookup import grid_from_cog, resolve_field_layer, rvi_from_sar_cog
 from raster_runtime_state import FIELD_LAYERS, JOBS, LAYERS
 from raster_security_context import REQ_TENANT, require_service_token
 from raster_settings import AGENT_TOKEN, EARTH_SEARCH_URL, UPLOAD_DIR
+from router_registry import require_all_routers_loaded
 from tile_observability import TILE_OBS, TILE_OBS_BY_INDEX
 
 from shared.dependency_readiness import database_ready, writable_directory_ready
@@ -193,7 +194,7 @@ def _terrain_soil_readiness() -> dict:
     }
 
 
-@router.get("/readyz")
+@router.get("/readyz", dependencies=[Depends(require_all_routers_loaded)])
 async def readyz():
     """Require the catalog, a writable work directory and the durable asset schema.
 

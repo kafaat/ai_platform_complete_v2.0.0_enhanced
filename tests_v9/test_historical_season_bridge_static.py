@@ -63,8 +63,11 @@ def test_composer_forbids_silent_irrigation_and_daily_fapar_invention():
     assert '_finite(e.get("amount_mm"))) is not None' in src
     assert 'not bool(e.get("low_confidence"))' in src
     assert '"no_daily_fapar_interpolation": True' in src
-    assert "from api.season_simulation import fapar_from_ndvi" in src
-    assert "1.24 *" not in src
+    # ARCH-04: core owns the published NDVI->fAPAR relation; the API layer imports it. The
+    # point of this check is unchanged: one definition, no second copy of the constants.
+    assert src.count("1.24 *") == 1 and "from api." not in src
+    simulation = (COMPOSER.parents[1] / "api" / "season_simulation.py").read_text(encoding="utf-8")
+    assert "def fapar_from_ndvi" not in simulation and "1.24 *" not in simulation
 
 
 def test_decision_snapshot_carries_simulation_outcome_and_engine_identity():

@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Depends, Response
+from router_registry import require_all_routers_loaded
 
 router = APIRouter()
 
@@ -22,7 +23,7 @@ async def healthz():
     return {"status": "alive", "service": "supervisor-agent"}
 
 
-@router.get("/readyz")
+@router.get("/readyz", dependencies=[Depends(require_all_routers_loaded)])
 async def readyz():
     # بلا تبعيّة صلبة قصداً: مُنسِّق بلا قاعدة؛ خدمات MCP الخلفيّة تُعالَج بتدهور
     # لطيف عبر قواطع الدائرة (لا تُعطِّل الجاهزيّة). صحّة تلك التبعيّات تُكشَف في

@@ -12,7 +12,8 @@ from core.canonical_field_state import compose_canonical_field_state
 from core.canonical_schemas import UserRole
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from api import main, soil_hydraulic_client
+from api import api_models, platform_runtime, soil_hydraulic_client
+from api.connection_lease import TenantConnectionLease, released
 from api.service_token_auth import _require_service_token, verify_platform_internal_tenant
 
 router = APIRouter()
@@ -99,8 +100,12 @@ async def internal_field_state(
     if engine_proposals:
         return {"engine_proposals": await _stored_engine_proposals(tenant_id, field_id)}
     try:
-        async with main.tenant_connection(_ServiceUser(tenant_id)) as conn:
-            await main._assert_field_in_tenant(conn, field_id)
+        # The recomputed projection commits before the canonical state is composed: composing
+        # waits on other services and must not hold the pooled connection (PERF-09).
+        async with TenantConnectionLease(
+            lambda: platform_runtime.tenant_connection(_ServiceUser(tenant_id))
+        ) as conn:
+            await platform_runtime._assert_field_in_tenant(conn, field_id)
             result = await recompute_field_state(conn, field_id)
             need_canonical = canonical or twin or bool(learning_model_id)
             canonical_state = (
@@ -111,7 +116,7 @@ async def internal_field_state(
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — أيّ خطأ DB ⇒ 503 موثَّق لا 500
-        raise main._db_unavailable("قراءة الحالة القانونيّة (خدمة)", e) from e
+        raise platform_runtime._db_unavailable("قراءة الحالة القانونيّة (خدمة)", e) from e
     context_pack = None
     if ai_context is True:
         from api.routers.field_ai_context import field_ai_context_pack
@@ -190,7 +195,7 @@ async def internal_field_state(
 
 @router.post("/internal/events/ai-advice")
 async def internal_ai_advice_event(
-    req: main.InternalAIAdviceEventRequest,
+    req: api_models.InternalAIAdviceEventRequest,
     request: Request,
     _: None = Depends(_require_service_token),
 ):
@@ -212,16 +217,16 @@ async def internal_ai_advice_event(
     }
     validation = None
     try:
-        async with main.tenant_connection(actor) as conn:
+        async with TenantConnectionLease(lambda: platform_runtime.tenant_connection(actor)) as conn:
             if req.field_id:
-                await main._assert_field_in_tenant(conn, req.field_id)
+                await platform_runtime._assert_field_in_tenant(conn, req.field_id)
             if req.model_output is not None:
                 validation = await _preview_advice_facts(conn, req)
                 payload["advisory_validation"] = validation
             # غير حرج بالتصميم (تسجيلٌ للأثر لا كتابةُ عمل)، لكنّ الردّ يجب أن يقول ما
             # حدث فعلاً: كان ``ok: True`` ثابتاً حتّى حين ابتُلع فشلُ الإصدار (التدقيق
             # الموحَّد 2026-09-13، P0). المُستهلِك (ai_agronomist) يعرض ``persisted``.
-            persisted = await main._emit_domain_event(
+            persisted = await platform_runtime._emit_domain_event(
                 conn,
                 actor,
                 "AI_SUGGESTION",
@@ -233,7 +238,7 @@ async def internal_ai_advice_event(
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001
-        raise main._db_unavailable("تسجيل حدث مستشار الذكاء", e) from e
+        raise platform_runtime._db_unavailable("تسجيل حدث مستشار الذكاء", e) from e
     return {
         "ok": bool(persisted),
         "persisted": bool(persisted),
@@ -284,13 +289,13 @@ async def _stored_engine_proposals(tenant_id: str, field_id: str) -> dict:
     if not review.flag_enabled():
         return review.disabled_envelope(tenant_id=tenant_id, field_id=field_id)
     try:
-        async with main.tenant_connection(_ServiceUser(tenant_id)) as conn:
-            await main._assert_field_in_tenant(conn, field_id)
+        async with platform_runtime.tenant_connection(_ServiceUser(tenant_id)) as conn:
+            await platform_runtime._assert_field_in_tenant(conn, field_id)
             return await load_stored_engine_proposals(conn, tenant_id=tenant_id, field_id=field_id)
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — أيّ خطأ DB ⇒ 503 موثَّق لا 500
-        raise main._db_unavailable("قراءة مقترحات المحرّكات المخزَّنة (خدمة)", e) from e
+        raise platform_runtime._db_unavailable("قراءة مقترحات المحرّكات المخزَّنة (خدمة)", e) from e
 
 
 async def _hand_plans_to_soil_service(req) -> dict | None:
@@ -362,10 +367,13 @@ async def _compose_canonical(conn, *, tenant_id: str, field_id: str) -> dict:
     if str(water_payload.get("schema_version") or "") == "":
         water_payload = None  # حمولة محجوبة بلا مخطّط ⇒ غياب مُعلَن لا قبول صامت
 
-    soil_payload = await resolve_canonical_soil_state(tenant_id=tenant_id, field_id=field_id)
-    spectral_payload = await resolve_canonical_spectral_state(
-        tenant_id=tenant_id, field_id=field_id
-    )
+    # PERF-09: soil-service and raster-service are HTTP owners; a leased connection is handed
+    # back to the pool while they answer. Nothing read above is written afterwards.
+    async with released(conn):
+        soil_payload = await resolve_canonical_soil_state(tenant_id=tenant_id, field_id=field_id)
+        spectral_payload = await resolve_canonical_spectral_state(
+            tenant_id=tenant_id, field_id=field_id
+        )
 
     # Field coordinates are stored with the field and are the only spatial input here.
     # weather-service remains the owner of provider I/O and canonical weather semantics.
@@ -376,9 +384,10 @@ async def _compose_canonical(conn, *, tenant_id: str, field_id: str) -> dict:
     )
     weather_payload = None
     if coords and coords["lat"] is not None and coords["lon"] is not None:
-        weather_payload = await get_canonical_field_weather(
-            float(coords["lat"]), float(coords["lon"]), tenant_id=tenant_id
-        )
+        async with released(conn):
+            weather_payload = await get_canonical_field_weather(
+                float(coords["lat"]), float(coords["lon"]), tenant_id=tenant_id
+            )
 
     season_id = await load_active_season_id(conn, field_id=field_id)
 

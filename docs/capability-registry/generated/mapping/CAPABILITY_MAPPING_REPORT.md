@@ -12,9 +12,9 @@
 - Mapped: **77**
 - Unmapped: **4**
 - Multi-dimensional mappings: **46**
-- Files scanned: **7846**
-- Ambiguous artifacts queued: **271**
-- Unmapped artifacts queued: **3740**
+- Files scanned: **7859**
+- Ambiguous artifacts queued: **269**
+- Unmapped artifacts queued: **3750**
 
 ## Capability coverage
 
@@ -31,9 +31,9 @@
 | DEC-009 | decision | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
 | DEC-010 | decision | 4 | 93 | 59 | 8 | 0 | 0 | 9 | 5 |
 | FM-001 | farm_management | 17 | 2 | 30 | 12 | 1 | 0 | 49 | 6 |
-| FM-002 | farm_management | 41 | 47 | 100 | 32 | 20 | 35 | 70 | 7 |
+| FM-002 | farm_management | 41 | 47 | 100 | 31 | 20 | 35 | 70 | 7 |
 | FM-003 | farm_management | 15 | 56 | 5 | 62 | 3 | 2 | 18 | 7 |
-| FM-004 | farm_management | 34 | 82 | 68 | 51 | 20 | 15 | 63 | 7 |
+| FM-004 | farm_management | 34 | 82 | 74 | 51 | 20 | 15 | 65 | 7 |
 | FM-005 | farm_management | 13 | 0 | 0 | 15 | 6 | 1 | 8 | 5 |
 | FM-006 | farm_management | 1 | 0 | 0 | 0 | 2 | 0 | 1 | 3 |
 | FM-007 | farm_management | 9 | 19 | 8 | 0 | 1 | 4 | 9 | 6 |
@@ -69,16 +69,16 @@
 | PA-003 | precision | 4 | 4 | 12 | 1 | 0 | 0 | 5 | 5 |
 | PA-004 | precision | 1 | 0 | 18 | 2 | 0 | 0 | 1 | 4 |
 | PA-005 | precision | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| SAT-001 | satellite | 44 | 100 | 5 | 38 | 7 | 0 | 60 | 6 |
+| SAT-001 | satellite | 43 | 100 | 5 | 38 | 7 | 0 | 59 | 6 |
 | SAT-002 | satellite | 0 | 1 | 0 | 1 | 1 | 0 | 5 | 4 |
-| SAT-003 | satellite | 58 | 43 | 5 | 100 | 39 | 5 | 78 | 7 |
-| SAT-004 | satellite | 9 | 4 | 5 | 13 | 3 | 0 | 11 | 6 |
+| SAT-003 | satellite | 59 | 43 | 5 | 100 | 39 | 5 | 74 | 7 |
+| SAT-004 | satellite | 9 | 4 | 5 | 13 | 3 | 0 | 8 | 6 |
 | SAT-005 | satellite | 6 | 6 | 0 | 1 | 0 | 0 | 14 | 4 |
 | SAT-006 | satellite | 1 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |
 | SAT-007 | satellite | 1 | 1 | 0 | 0 | 0 | 0 | 3 | 3 |
 | SAT-008 | satellite | 3 | 1 | 7 | 4 | 0 | 0 | 6 | 5 |
 | SAT-009 | satellite | 12 | 52 | 0 | 11 | 2 | 1 | 28 | 6 |
-| SEC-001 | security | 16 | 19 | 100 | 62 | 0 | 0 | 94 | 5 |
+| SEC-001 | security | 17 | 19 | 100 | 63 | 0 | 0 | 94 | 5 |
 | SEC-002 | security | 3 | 0 | 0 | 4 | 0 | 0 | 5 | 3 |
 | SEC-003 | security | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | SEC-004 | security | 6 | 9 | 19 | 1 | 5 | 5 | 15 | 7 |
@@ -88,11 +88,11 @@
 | SEC-008 | security | 0 | 0 | 4 | 3 | 0 | 0 | 10 | 3 |
 | SOIL-001 | soil | 7 | 2 | 14 | 20 | 0 | 0 | 6 | 5 |
 | SOIL-002 | soil | 13 | 32 | 14 | 13 | 3 | 1 | 10 | 7 |
-| SOIL-003 | soil | 4 | 3 | 15 | 0 | 0 | 1 | 3 | 5 |
+| SOIL-003 | soil | 4 | 3 | 15 | 0 | 0 | 1 | 2 | 5 |
 | SOIL-004 | soil | 3 | 6 | 7 | 3 | 0 | 0 | 0 | 4 |
 | SOIL-005 | soil | 7 | 0 | 0 | 8 | 0 | 0 | 2 | 3 |
 | WX-001 | weather | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
-| WX-002 | weather | 14 | 20 | 6 | 31 | 9 | 1 | 19 | 7 |
+| WX-002 | weather | 14 | 20 | 6 | 31 | 9 | 1 | 20 | 7 |
 | WX-003 | weather | 2 | 6 | 4 | 0 | 0 | 0 | 1 | 4 |
 | WX-004 | weather | 3 | 0 | 22 | 1 | 0 | 0 | 10 | 4 |
 | WX-005 | weather | 3 | 0 | 0 | 1 | 0 | 0 | 4 | 3 |

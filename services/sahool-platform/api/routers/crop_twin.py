@@ -22,7 +22,9 @@ import json
 import os
 
 import asyncpg
+from core.canonical_schemas import UserSchema
 from core.crop_intelligence import build_canonical_spectral_state
+from core.economic_state import economic_state
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
@@ -32,11 +34,10 @@ from api.crop_twin import TwinDay, crop_twin_state
 from api.data_quality import assess_data_quality
 from api.decision_lineage import ensure_decision_id, lineage_stage
 from api.decision_sor_mode import crop_twin_direct_decision_enabled
-from api.economic_state import economic_state
 from api.irrigation_method import gross_irrigation_mm, method_profile
 from api.irrigation_mpc import ForecastDay, plan_irrigation
 from api.irrigation_policy import PolicyContext, resolve_policy
-from api.main import UserSchema, get_current_user, tenant_connection
+from api.platform_runtime import get_current_user, tenant_connection
 from api.season_simulation import crop_gdd_policy
 from api.soil_water import soil_water_params
 from api.unified_decision import unified_decision
@@ -637,8 +638,8 @@ async def _season_cultivar(user: UserSchema, season_id: str | None) -> str | Non
     AC-1 binding then names it missing, never fills it."""
     if not season_id:
         return None
-    from api.main import tenant_connection
     from api.persisted_canonical_repositories import load_season_cultivar
+    from api.platform_runtime import tenant_connection
 
     try:
         async with tenant_connection(user) as conn:

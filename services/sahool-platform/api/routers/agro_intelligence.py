@@ -23,6 +23,8 @@ import json
 import logging
 from dataclasses import asdict
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from core.crop_risk import assess_crop_risk
 from core.crop_rotation_intelligence import SeasonCrop, assess_rotation
 from core.decision_playbook import PlaybookContext, build_playbook
@@ -40,14 +42,10 @@ from pydantic import BaseModel, Field
 
 from api.api_models import WorkOrderLineageRefs
 from api.command_store import CommandStore
-from api.idempotency import request_digest
-from api.main import (
-    Permission,
-    UserSchema,
+from api.idempotency import _idem_key, _idempotent, request_digest
+from api.platform_runtime import (
     _assert_field_in_tenant,
     _emit_domain_event,
-    _idem_key,
-    _idempotent,
     get_current_user,
     get_pool,
     require_permission,

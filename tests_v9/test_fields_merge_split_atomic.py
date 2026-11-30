@@ -83,6 +83,9 @@ class _FakeConn:
     async def fetchval(self, sql, *args):  # noqa: ANN001
         return self._fetchval(sql, *args)
 
+    async def fetch(self, sql, *args):  # noqa: ANN001
+        return []  # the source field has no seasons, so the ledger-history check passes
+
     async def execute(self, sql, *args):  # noqa: ANN001
         self.executes.append((sql, args))
         if (

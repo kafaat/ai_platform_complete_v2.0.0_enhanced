@@ -18,19 +18,15 @@ from __future__ import annotations
 
 from typing import Literal
 
+from core.canonical_schemas import UserSchema
 from core.economic_scenarios import compare_economic_scenarios
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from api.api_models import WhatIfPlantingRequest, WhatIfRainRequest, WhatIfTempRequest
 from api.gdd_tracker import GDD_CROP_PARAMS, stage_result_from_cumulative
 from api.irrigation_models import resolve_day_of_year, resolve_latitude
-from api.main import (
-    UserSchema,
-    WhatIfPlantingRequest,
-    WhatIfRainRequest,
-    WhatIfTempRequest,
-    get_current_user,
-)
+from api.platform_runtime import get_current_user
 from api.scenario_whatif import (
     whatif_planting_date,
     whatif_rainfall_change,

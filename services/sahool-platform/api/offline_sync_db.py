@@ -169,7 +169,7 @@ async def apply_field_update(
     # استيراد متأخّر: _build_versioned_update يعيش في api.main (مساعِد التزامن التفاؤليّ
     # المشترك مع PATCH /fields والمواسم). تأخيره يكسر دورة الاستيراد (main يستورد
     # الموجِّهات في نهايته). نقيّ — يبني (sql, exec_values) فقط، لا I/O.
-    from api.main import _build_versioned_update
+    from api.platform_runtime import _build_versioned_update
 
     sql, exec_values = _build_versioned_update(set_clause, values, str(field_id), base_version)
     status_tag = await conn.execute(sql, *exec_values)

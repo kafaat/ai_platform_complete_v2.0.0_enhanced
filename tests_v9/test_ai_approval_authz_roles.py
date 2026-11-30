@@ -74,7 +74,9 @@ def test_roles_holding_decision_approve_can_approve(client, role):
 
 def test_approver_roles_match_the_platform_decision_approve_matrix():
     """The advisor cannot import the platform, so the set is pinned against its role map."""
-    platform_src = (ROOT / "services/sahool-platform/api/main.py").read_text(encoding="utf-8")
+    platform_src = (ROOT / "services/sahool-platform/api/platform_runtime.py").read_text(
+        encoding="utf-8"
+    )
     authz_src = (ROOT / "services/sahool-platform/core/authorization.py").read_text(
         encoding="utf-8"
     )

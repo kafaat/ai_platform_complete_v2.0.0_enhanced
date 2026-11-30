@@ -5,7 +5,12 @@ import MyFieldsPage from './MyFieldsPage';
 
 const query = vi.hoisted(() => ({ data: { fields: [] as Record<string, unknown>[] } }));
 vi.mock('../hooks/useApi', () => ({
-  useFields: () => ({ data: query.data, isLoading: false, isError: false }),
+  useFieldsPaged: () => ({
+    data: { pages: [{ fields: query.data.fields, total: query.data.fields.length, nextOffset: null, totals: null }] },
+    isLoading: false,
+    isError: false,
+    hasNextPage: false,
+  }),
 }));
 vi.mock('../hooks/useAuth', () => ({ useAuthStore: () => ({ user: { role: 'viewer' } }) }));
 afterEach(cleanup);

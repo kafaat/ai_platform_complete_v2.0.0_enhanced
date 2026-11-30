@@ -15,7 +15,7 @@ from __future__ import annotations
 from math import isfinite
 from typing import Any
 
-from api.economic_state import economic_state
+from core.economic_state import economic_state
 
 SCHEMA_VERSION = "economic_scenario_comparison.v2"
 

@@ -13,6 +13,8 @@
 
 from __future__ import annotations
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
 
 # استيراد مباشر من الوحدة الأصليّة: بعد نقل المعالِجَين لم يبقَ في main.py
@@ -22,11 +24,7 @@ from api.agronomic_consistency import (
     check_decision_freshness,
     check_irrigation_consistency,
 )
-from api.main import (
-    Permission,
-    UserSchema,
-    require_permission,
-)
+from api.platform_runtime import require_permission
 
 router = APIRouter()
 

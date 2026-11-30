@@ -14,13 +14,14 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from core.ai_policy_envelope import build_ai_policy_envelope, load_tenant_ai_policy_row
+from core.authorization import Permission
 from core.crop_intelligence.knowledge_layer import compose_advisor_crop_reference
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from api import field_context as context_reads
 from api import lab_store
-from api.main import Permission, UserSchema, require_permission, tenant_connection
+from api.platform_runtime import UserSchema, require_permission, tenant_connection
 from api.raster_service_client import (
     get_available_dates,
     get_indicator_grid,

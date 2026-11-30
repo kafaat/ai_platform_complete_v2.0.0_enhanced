@@ -15,6 +15,7 @@ from typing import Any
 
 from core.crop_intelligence.roots import build_root_state
 
+from api.connection_lease import released
 from api.lab_store import latest_approved_soil_analyte
 from api.soil_hydraulic_client import get_soil_hydraulic_profile
 
@@ -373,7 +374,8 @@ async def resolve_canonical_root_zone_profile(
 
     if policy is None:
         return {"status": "blocked", "reason": "validated_crop_root_policy_missing"}
-    soil_profile = await get_soil_hydraulic_profile(tenant_id=tenant_id, field_id=field_id)
+    async with released(conn):  # PERF-09: no pooled connection is held across this HTTP call
+        soil_profile = await get_soil_hydraulic_profile(tenant_id=tenant_id, field_id=field_id)
     if soil_profile is None:
         return {"status": "blocked", "reason": "governed_soil_hydraulic_profile_missing"}
     # W1-03: أحدث EC معتمَد من المخزن القانونيّ (soil_lab_results بـresult_id) أو القديم

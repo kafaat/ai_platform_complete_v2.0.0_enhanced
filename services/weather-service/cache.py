@@ -9,6 +9,9 @@ _CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 TTL_S = float(os.getenv("WEATHER_CACHE_TTL_S", "600"))
 STALE_TTL_S = float(os.getenv("WEATHER_CACHE_STALE_TTL_S", "3600"))
 REDIS_URL = os.getenv("WEATHER_REDIS_URL") or os.getenv("REDIS_URL")
+LOCAL_MAX_ENTRIES = max(1, int(os.getenv("WEATHER_CACHE_LOCAL_MAX_ENTRIES", "2048")))
+_LOCAL_EXPIRED_EVICTIONS = 0
+_LOCAL_SIZE_EVICTIONS = 0
 _REDIS_CLIENT: Any | None = None
 _REDIS_ERROR: str | None = None
 
@@ -127,6 +130,28 @@ def set(key: str, value: dict[str, Any]) -> None:
         except Exception as exc:  # noqa: BLE001
             _REDIS_ERROR = str(exc)
     _CACHE[key] = (monotonic(), value)
+    _bound_local_cache()
+
+
+def _bound_local_cache() -> None:
+    """PERF-07: keep the in-process fallback bounded.
+
+    Entries were removed only when the same key was read again after expiry, so keys that
+    were never requested again stayed for the life of the process. On every local write:
+    drop what is past the stale window, then, above ``LOCAL_MAX_ENTRIES``, drop the oldest
+    writes first. An entry still inside its stale window is removed only by the size bound.
+    """
+    global _LOCAL_EXPIRED_EVICTIONS, _LOCAL_SIZE_EVICTIONS
+    now = monotonic()
+    expired = [k for k, (ts, _) in _CACHE.items() if now - ts > STALE_TTL_S]
+    for k in expired:
+        _CACHE.pop(k, None)
+    _LOCAL_EXPIRED_EVICTIONS += len(expired)
+    overflow = len(_CACHE) - LOCAL_MAX_ENTRIES
+    if overflow > 0:
+        for k, _ in sorted(_CACHE.items(), key=lambda item: item[1][0])[:overflow]:
+            _CACHE.pop(k, None)
+        _LOCAL_SIZE_EVICTIONS += overflow
 
 
 def stats() -> dict[str, Any]:
@@ -142,6 +167,10 @@ def stats() -> dict[str, Any]:
         payload["entries"] = len(_CACHE)
     else:
         payload["entries"] = None
+    payload["local_entries"] = len(_CACHE)
+    payload["local_max_entries"] = LOCAL_MAX_ENTRIES
+    payload["local_expired_evictions"] = _LOCAL_EXPIRED_EVICTIONS
+    payload["local_size_evictions"] = _LOCAL_SIZE_EVICTIONS
     if _REDIS_ERROR:
         payload["redis_error"] = _REDIS_ERROR
     return payload

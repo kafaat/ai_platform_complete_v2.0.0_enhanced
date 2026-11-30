@@ -13,18 +13,14 @@
 
 from __future__ import annotations
 
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
 # استيراد مباشر من الوحدة الأصليّة: بعد نقل المعالِجَين لم يبقَ في main.py
 # مستخدِم آخر لـ DataSource/Measurement/TemporalArbiter فأصبحت يتيمة (F401) —
 # حُلّت بنقل الاستيراد إلى الموجِّه من مصدره مباشرةً (api.temporal_arbitration).
-from api.main import (
-    TemporalCheckRequest,
-    TemporalCoherenceRequest,
-    UserSchema,
-    _parse_iso_utc,
-    get_current_user,
-)
+from api.api_models import TemporalCheckRequest, TemporalCoherenceRequest
+from api.platform_runtime import _parse_iso_utc, get_current_user
 from api.temporal_arbitration import DataSource, Measurement, TemporalArbiter
 
 router = APIRouter()

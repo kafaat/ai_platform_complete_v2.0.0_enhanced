@@ -13,14 +13,11 @@ best-effort (تعذّر القاعدة ⇒ افتراضات محايدة) لم �
 
 from __future__ import annotations
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
 
-from api.main import (
-    Permission,
-    UserSchema,
-    require_permission,
-    tenant_connection,
-)
+from api.platform_runtime import require_permission, tenant_connection
 
 router = APIRouter()
 

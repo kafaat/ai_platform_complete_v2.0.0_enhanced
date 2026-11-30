@@ -26,17 +26,13 @@ import asyncio
 import json as _json
 import os
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from api.main import (
-    Permission,
-    UserSchema,
-    _db_unavailable,
-    require_permission,
-    tenant_connection,
-)
 from api.nl_gis_intent import SUPPORTED_INTENTS, parse_nl_intent
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 from api.raster_service_client import latest_index_points
 
 router = APIRouter()

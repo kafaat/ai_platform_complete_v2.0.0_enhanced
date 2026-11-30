@@ -1239,9 +1239,12 @@ def _ndvi_unavailable_detail(field_id: str, code: str) -> dict:
 
 
 async def _real_timeseries_from_raster(
-    field_id: str, index: str, days: int, tenant_id: str | None = None
+    field_id: str, index: str, days: int, tenant_id: str | None = None, latest: int | None = None
 ) -> tuple[dict | None, str]:
     """Read the authoritative per-field series from raster-service; never invent points.
+
+    PERF-02: the window (``since``) and, for a current-value read, ``latest`` are sent to the
+    owner, so it reads only the scenes this caller uses instead of the field's whole archive.
 
     Returns ``(data, code)``: ``data`` is the timeseries (or None), ``code`` is ``"OK"`` or a
     diagnostic reason (RASTER_AUTH_FAILURE / RASTER_DEPENDENCY_UNAVAILABLE /
@@ -1250,6 +1253,10 @@ async def _real_timeseries_from_raster(
     spurious 424 even when NDVI exists — so we forward the caller's verified JWT tenant plus the
     service token for defence-in-depth.
     """
+    cutoff = date.today() - timedelta(days=days)
+    params: dict[str, str | int] = {"index": index, "since": cutoff.isoformat()}
+    if latest:
+        params["latest"] = latest
     try:
         headers: dict[str, str] = {}
         if tenant_id:
@@ -1259,7 +1266,7 @@ async def _real_timeseries_from_raster(
         async with httpx.AsyncClient(timeout=15) as c:
             r = await c.get(
                 f"{RASTER_SERVICE_URL}/v1/fields/{field_id}/timeseries",
-                params={"index": index},
+                params=params,
                 headers=headers or None,
             )
     except Exception as exc:  # noqa: BLE001 — transient transport failure
@@ -1273,10 +1280,12 @@ async def _real_timeseries_from_raster(
         data = r.json()
     except Exception:  # noqa: BLE001 — malformed body from the raster dependency
         return None, "RASTER_RESPONSE_INVALID"
+    if data.get("imagery_outside_window"):
+        # Scenes exist but none inside the window: the same answer the local filter gave.
+        return {**data, "available": True, "real_data": True, "points": []}, "OK"
     if not data.get("available") or not data.get("real_data"):
         return None, "NO_PROCESSED_IMAGERY"
     points = list(data.get("points") or [])
-    cutoff = date.today() - timedelta(days=days)
     points = [p for p in points if str(p.get("datetime", ""))[:10] >= cutoff.isoformat()]
     return {**data, "points": points}, "OK"
 
@@ -1291,7 +1300,9 @@ async def _current_ndvi_from_raster(
     NO_PROCESSED_IMAGERY (لا صور) · NO_VALIDATED_NDVI_ASSET (صور بلا مشاهدة صالحة حديثة) ·
     RASTER_* (فشل تبعيّة/تفويض/ردّ) — يُغذّي عقد 424 التشخيصيّ.
     """
-    data, code = await _real_timeseries_from_raster(field_id, "ndvi", days, tenant_id=tenant_id)
+    data, code = await _real_timeseries_from_raster(
+        field_id, "ndvi", days, tenant_id=tenant_id, latest=1
+    )
     if data is None:
         return None, code
     points = [p for p in (data.get("points") or []) if isinstance(p, dict)]

@@ -6,6 +6,8 @@ import json
 import uuid
 from datetime import UTC, datetime
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 
@@ -47,12 +49,7 @@ from api.irrigation_manual_ledger_bridge import (
     build_manual_water_ledger_event,
     verify_manual_as_applied,
 )
-from api.main import (
-    Permission,
-    UserSchema,
-    require_permission,
-    tenant_connection,
-)
+from api.platform_runtime import require_permission, tenant_connection
 
 router = APIRouter(prefix="/api/v1/irrigation/engineering", tags=["irrigation-engineering"])
 

@@ -20,15 +20,11 @@ import os
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.main import (
-    Permission,
-    UserSchema,
-    _db_unavailable,
-    require_permission,
-    tenant_connection,
-)
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 from api.raster_service_client import season_state_scene as _season_state_scene
 from api.season_models import _SIM_MAX_WINDOW_DAYS, SeasonSimResponse
 

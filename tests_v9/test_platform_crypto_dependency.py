@@ -31,7 +31,12 @@ def _requirements() -> list[Requirement]:
 
 def test_the_image_requirements_are_what_the_dockerfile_installs():
     dockerfile = (ROOT / "services/sahool-platform/Dockerfile").read_text(encoding="utf-8")
-    assert "COPY services/sahool-platform/api/requirements.txt" in dockerfile
+    # ARCH-05: the image installs the hashed lock compiled from that requirements file.
+    assert "COPY services/sahool-platform/api/requirements.lock" in dockerfile
+    lock = (ROOT / "services/sahool-platform/api/requirements.lock").read_text(encoding="utf-8")
+    for item in _requirements():
+        if item.name.lower() in {"pyjwt", "cryptography"}:
+            assert f"\n{item.name.lower()}{item.specifier}" in lock.lower(), item
 
 
 def test_platform_declares_the_pyjwt_crypto_runtime_extra():

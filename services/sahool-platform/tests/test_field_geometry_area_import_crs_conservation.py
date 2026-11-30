@@ -455,6 +455,9 @@ class _Conn:
         self._geometries = geometries
         self.executes: list[tuple[str, tuple]] = []
 
+    async def fetch(self, sql, *args):  # noqa: ANN001
+        return []  # no seasons: the ledger-history check before a field delete passes
+
     async def fetchrow(self, sql, *args):  # noqa: ANN001
         if "FROM fields" in sql and args and args[0] in self._geometries:
             geom = self._geometries[args[0]]

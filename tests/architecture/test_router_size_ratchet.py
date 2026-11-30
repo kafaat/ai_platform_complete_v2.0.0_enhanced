@@ -54,12 +54,15 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # lifecycle features are built in one expression (Wave 0 #1498).
     # → 3886 (2026-11-16, W1-03): the legacy soil_lab_tests write bodies were frozen to a 410 Gone
     # pointing at /api/v1/lab/* (soil_lab_results is the single canonical store; routes kept).
-    "services/sahool-platform/api/routers/fields.py": 3885,
+    # → 3883 (PERF-03): the paged field list is read by api.field_models.read_field_list.
+    "services/sahool-platform/api/routers/fields.py": 3883,
     # 3022 → 3013 (W1-22, 2026-11-16): the delegated-breaker state moved to weather_service_client
     # and the probe reuses _get_weather_sample_cached instead of a copy of it.
     # 3013 → 3004 (wave 3 #1587): G1 added its save gate here; the gate and the runtime smoke plan
     # (both pure) moved to api.weather_advice, more than offsetting it.
-    "services/sahool-platform/api/routers/weather.py": 3004,
+    # 3004 → 2994 (ARCH-02): the dynamic ``__import__("api.main")`` dependencies became plain
+    # imports from api.platform_runtime.
+    "services/sahool-platform/api/routers/weather.py": 2994,
     # 1712 → 1675 (#1135) → 1673: date/cloud aggregation moved to raster_available_dates.
     # 1673 → 1668 (unified 2026-10-27): pixel sampling moved to raster_field_runtime and
     # _authenticated_tenant to raster_security_context while the audit fixes landed here.
@@ -70,7 +73,7 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # moved to raster_field_runtime.
     # 1654 → 1645 (2026-11-13, common valid mask): the time-series point builder moved to
     # raster_field_runtime._timeseries_point while the common_mask query flag landed here.
-    "services/raster-service/routers/fields.py": 1645,
+    "services/raster-service/routers/fields.py": 1639,
     # 1029 → 1027 (audit security batch 2026-11-01): T6 request_digest consolidation.
     # 1027 → 996 (wave 2, 2026-11-08): budget/actual fetch moved to core.farm_operations_ledger
     # while the planned-vs-executed status filter landed here. 996 → 988 (2026-11-12): tenant-scope
@@ -80,7 +83,8 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 986 → 966 (wave 3 #1587): G6 added the flagged batch deduction here; the record request
     # models moved to api.api_models, more than offsetting it.
     # Budget and revenue totals are now resolved once at the request boundary.
-    "services/sahool-platform/api/routers/farm_operations_ledger.py": 950,
+    # 950 → 942 (DATA-03): ownership and scope-consistency checks moved to api.farm_ledger_amounts.
+    "services/sahool-platform/api/routers/farm_operations_ledger.py": 942,
     "services/sahool-platform/api/routers/decision_review.py": 920,
 }
 

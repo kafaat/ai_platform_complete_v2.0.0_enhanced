@@ -101,6 +101,7 @@ sahool-guardrails-engine,sahool-redis-state,compose-depends-on,docker-compose.v9
 sahool-indicators-service,sahool-migrate,compose-depends-on,docker-compose.v9.yml
 sahool-indicators-service,sahool-postgres,compose-depends-on,docker-compose.v9.yml
 sahool-irrigation-reservation-lifecycle-worker,sahool-postgres,compose-depends-on,docker-compose.v9.yml
+sahool-jaeger,sahool-jaeger-storage-init,compose-depends-on,docker-compose.v9.yml
 sahool-local-ai-rag,sahool-ollama-models,compose-depends-on,docker-compose.v9.yml
 sahool-local-ai-rag,sahool-qdrant,compose-depends-on,docker-compose.v9.yml
 sahool-market-mcp,sahool-postgres,compose-depends-on,docker-compose.v9.yml

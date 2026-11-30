@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import logging
 
-from core.authorization import farm_restriction
+from core.authorization import Permission, farm_restriction
+from core.canonical_schemas import UserSchema
 from core.regional_bulletin import (
     MIN_FIELDS_PRIVACY,
     build_regional_bulletin,
@@ -21,13 +22,8 @@ from core.regional_bulletin import (
 )
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api import main as api_main
-from api.main import (
-    Permission,
-    UserSchema,
-    require_permission,
-    tenant_connection,
-)
+from api import platform_runtime
+from api.platform_runtime import require_permission, tenant_connection
 
 router = APIRouter()
 logger = logging.getLogger("sahool.regional_bulletin")
@@ -82,7 +78,7 @@ async def regional_bulletin(
     صدق: القاعدة غير مفعّلة ⇒ نشرة فارغة موثَّقة؛ المجموعات دون أرضيّة الخصوصيّة مكتومة
     بلا أرقام؛ لا معرّفات حقول في المخرَج؛ لا NDVI ⇒ حالة ``unknown`` (لا تخمين).
     """
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         return {
             **build_regional_bulletin([], period=period, min_fields_privacy=min_fields_privacy),
             "note_db": "القاعدة غير مفعّلة (DATABASE_URL) — لا بيانات حقول للتجميع",

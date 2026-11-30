@@ -20,6 +20,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import os
 from datetime import UTC, datetime
@@ -595,3 +597,23 @@ def irrigation_candidate_record(
         "policy": rec.get("policy"),
         "requires_expert_review": bool(rec.get("requires_expert_review")),
     }
+
+
+def seal_irrigation_candidate(candidate: dict, *, tenant_key: str, field_id: str) -> str:
+    """Stamp the candidate's content identity and return its deterministic ``decision_id``.
+
+    ARCH-03: the identity rule is domain policy, not routing. The digest covers the whole
+    candidate as it stands when sealed, including ``timing_ar``, ``rationale_ar`` and any
+    ``manual_execution_source``, so everything that belongs to the candidate must be set
+    before this call; changing the wording changes the digest, the lineage and the id.
+    Resubmitting identical content yields the same id (a replay, not a second candidate).
+    """
+    content_digest = hashlib.sha256(
+        json.dumps(candidate, sort_keys=True, separators=(",", ":"), default=str).encode()
+    ).hexdigest()
+    candidate["content_digest"] = content_digest
+    candidate["candidate_lineage_id"] = "irr_" + content_digest[:16]
+    return (
+        "dec_irr_"
+        + hashlib.sha256(f"{tenant_key}:{field_id}:{content_digest}".encode()).hexdigest()[:24]
+    )
