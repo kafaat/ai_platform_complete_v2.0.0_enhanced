@@ -581,6 +581,60 @@ def protected_reference_conflict(exc: Exception, action_ar: str) -> HTTPExceptio
     )
 
 
+#: v281 ledger tables whose ``season_id`` is guarded by an INSERT/UPDATE trigger, not a foreign key.
+LEDGER_SEASON_TABLES: tuple[str, ...] = (
+    "farm_operation_ledger",
+    "farm_season_budget_lines",
+    "farm_revenue_records",
+    "farm_indirect_cost_pools",
+    "farm_ledger_inventory_projections",
+    "farm_ledger_erp_projection_outbox",
+    "farm_ledger_economic_snapshots",
+)
+
+
+async def assert_no_ledger_season_history(conn, field_id: str, action_ar: str) -> None:
+    """DATA-02: refuse (409) deleting a field whose seasons are named by ledger records.
+
+    ``seasons`` rows cascade with their field, and v281 replaced the ledger's season foreign
+    keys with a trigger that runs on INSERT/UPDATE only. Deleting the field therefore left
+    cost, budget and revenue rows naming a season that no longer exists. Cost history is not
+    erased to make a field deletable: the field stays while ledger records name its seasons.
+
+    The field row is locked first; the ledger trigger reads the season row, so a ledger write
+    naming one of these seasons cannot commit between this check and the DELETE.
+    """
+    await conn.execute("SELECT 1 FROM fields WHERE field_id = $1 FOR UPDATE", field_id)
+    season_ids = [
+        r["season_id"]
+        for r in await conn.fetch(
+            "SELECT season_id FROM seasons WHERE field_id = $1 ORDER BY season_id FOR UPDATE",
+            field_id,
+        )
+    ]
+    if not season_ids:
+        return
+    held: list[str] = []
+    for table in LEDGER_SEASON_TABLES:
+        # Resolved through search_path, exactly like the unqualified query below.
+        if await conn.fetchval("SELECT to_regclass($1) IS NULL", table):
+            continue
+        # ``table`` comes from the constant above, never from a request.
+        if await conn.fetchval(
+            f"SELECT 1 FROM {table} WHERE season_id = ANY($1::text[]) LIMIT 1",  # noqa: S608
+            season_ids,
+        ):
+            held.append(table)
+    if held:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"لا يمكن {action_ar}: لمواسم الحقل سجلّات في دفتر العمليات والتكلفة "
+                f"({', '.join(held)}) — سجلّ الكلفة لا يُمحى. يبقى الحقل ما دامت سجلّاته قائمة."
+            ),
+        )
+
+
 async def delete_field_row(conn, field_id: str, action_ar: str) -> None:
     """The only way the field routes delete a ``fields`` row (delete, merge and split).
 
@@ -588,6 +642,7 @@ async def delete_field_row(conn, field_id: str, action_ar: str) -> None:
     passes it through and the transaction rolls back whole, so no event is emitted and nothing is
     deleted. Every other error is re-raised unchanged and keeps the route's 503 path.
     """
+    await assert_no_ledger_season_history(conn, field_id, action_ar)
     try:
         await conn.execute("DELETE FROM fields WHERE field_id = $1", field_id)
     except Exception as exc:  # noqa: BLE001 — re-raised unless it is this DELETE's 23503
