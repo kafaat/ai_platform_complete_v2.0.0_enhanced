@@ -6016,6 +6016,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_landsat_qa_pixel_all_bits.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_layer_lookup_chronology.py",
     "kind": "tests"
   },
@@ -10888,6 +10892,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/weather-service/tests/test_provider_grid_cell_provenance.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/weather-service/tests/test_readiness_does_not_probe_on_every_call.py",
     "kind": "tests"
   },
@@ -12541,6 +12549,10 @@
   },
   {
     "path": "tests_v9/test_fields_geometry_integrity_v39_5.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_fields_list_keyset_page.py",
     "kind": "tests"
   },
   {
@@ -14757,6 +14769,10 @@
   },
   {
     "path": "tests_v9/test_weather_analytics_engine_delegation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_weather_cache_observation_age.py",
     "kind": "tests"
   },
   {

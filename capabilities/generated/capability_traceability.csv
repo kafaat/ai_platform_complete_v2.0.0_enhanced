@@ -20,7 +20,7 @@ FM-008,ERP integration,farm_management,erp-bridge,1,14,13,0,0,5,67,"ui,mobile"
 GIS-001,Field geometry validation,gis,field-management-service,1,36,25,1,6,5,100,
 GIS-002,Map layers,gis,raster-service,1,11,25,1,13,7,100,
 GIS-003,Terrain and DEM,gis,raster-service,1,11,12,0,0,6,67,"ui,mobile"
-GIS-004,Spatial analytics,gis,raster-service,1,2,8,0,0,6,67,"ui,mobile"
+GIS-004,Spatial analytics,gis,raster-service,1,2,9,0,0,6,67,"ui,mobile"
 INT-001,Public API and SDK,farm_management,sahool-platform,1,1,1,0,0,0,67,"ui,mobile"
 INT-002,Event bus integration,farm_management,sahool-platform,1,0,14,0,0,2,50,"api,ui,mobile"
 INT-003,IoT and sensors,irrigation,actuator-service,1,3,8,0,1,6,83,ui
@@ -44,7 +44,7 @@ OPS-006,Equipment registry,operations,sahool-platform,1,4,5,1,8,7,100,
 OPS-007,Maintenance,operations,sahool-platform,1,2,0,0,0,0,50,"test,ui,mobile"
 OPS-008,Workforce and worker identity,operations,auth,1,0,1,0,0,0,50,"api,ui,mobile"
 PA-001,Management zones,precision,vegetation-analysis-service,1,3,7,0,0,5,67,"ui,mobile"
-PA-002,Variable rate prescription,precision,vegetation-analysis-service,1,5,9,0,0,5,67,"ui,mobile"
+PA-002,Variable rate prescription,precision,vegetation-analysis-service,1,5,10,0,0,5,67,"ui,mobile"
 PA-003,Yield map ingestion,precision,UNASSIGNED,0,3,3,0,0,5,33,"service,ui,mobile,owner"
 PA-004,As-applied data,precision,UNASSIGNED,0,0,1,0,0,4,17,"service,api,ui,mobile,owner"
 PA-005,Machine telemetry,precision,UNASSIGNED,0,3,6,0,0,5,33,"service,ui,mobile,owner"
@@ -55,7 +55,7 @@ SAT-004,NDMI,satellite,raster-service+vegetation-analysis-service,2,0,0,0,0,0,33
 SAT-005,Cloud screening,satellite,raster-service,1,31,9,0,0,5,67,"ui,mobile"
 SAT-006,Historical imagery timeline,satellite,raster-service,1,16,25,1,0,5,83,mobile
 SAT-007,Change detection,satellite,raster-service,1,5,7,0,0,2,67,"ui,mobile"
-SAT-008,Stress zones,satellite,vegetation-analysis-service,1,5,10,0,0,5,67,"ui,mobile"
+SAT-008,Stress zones,satellite,vegetation-analysis-service,1,5,11,0,0,5,67,"ui,mobile"
 SAT-009,COG persistence and tiling,satellite,raster-service,1,40,25,0,6,6,83,ui
 SEC-001,Tenant RLS,security,field-management-service,1,0,25,0,0,5,50,"api,ui,mobile"
 SEC-002,Signed tenant assertion,security,field-management-service,1,0,3,0,0,5,50,"api,ui,mobile"
@@ -79,4 +79,4 @@ WX-006,GDD,weather,weather-service,1,2,11,0,0,5,67,"ui,mobile"
 WX-007,Frost and heat risk,weather,weather-service,1,0,0,0,0,0,33,"api,test,ui,mobile"
 WX-008,Operation windows,weather,weather-service,1,3,0,0,0,0,50,"test,ui,mobile"
 WX-009,Disease weather models,weather,weather-service,1,2,4,0,1,1,83,ui
-WX-010,Weather provenance and quality,weather,weather-service,1,0,21,0,0,8,50,"api,ui,mobile"
+WX-010,Weather provenance and quality,weather,weather-service,1,0,22,0,0,8,50,"api,ui,mobile"

@@ -2511,7 +2511,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 68,
+  "include_edge_count": 69,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2673,6 +2673,15 @@
       "prefix": null,
       "resolved": false,
       "source": "services.sahool-platform.tests.test_crop_georag_point_pg:<dynamic-source>",
+      "target": null
+    },
+    {
+      "expression": "route.router",
+      "line": 177,
+      "module": "services/sahool-platform/tests/test_crop_suitability.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.sahool-platform.tests.test_crop_suitability:<dynamic-source>",
       "target": null
     },
     {
@@ -2884,7 +2893,7 @@
     },
     {
       "expression": "nutrients.router",
-      "line": 316,
+      "line": 323,
       "module": "services/sahool-platform/tests/test_nutrient_4r.py",
       "prefix": null,
       "resolved": false,
@@ -3126,7 +3135,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "52947f80f1d45c11c13ea0d0537b22c28b25e94bf4a41dd3fee5e0c44838e161",
+  "inventory_sha256": "bab5bcfa8785f606a970f4b03b3a1ee604c5c7dc8fdf832996dc9f6695886414",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -5527,7 +5536,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 62,
+  "unresolved_include_count": 63,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5648,6 +5657,14 @@
       "module": "services.sahool-platform.tests.test_crop_georag_point_pg",
       "source": null,
       "target_expression": "crop_twin.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/sahool-platform/tests/test_crop_suitability.py",
+      "line": 177,
+      "module": "services.sahool-platform.tests.test_crop_suitability",
+      "source": null,
+      "target_expression": "route.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5836,7 +5853,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_nutrient_4r.py",
-      "line": 316,
+      "line": 323,
       "module": "services.sahool-platform.tests.test_nutrient_4r",
       "source": null,
       "target_expression": "nutrients.router"

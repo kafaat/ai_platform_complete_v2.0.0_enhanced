@@ -13,7 +13,7 @@ high,raster-service,function,_require_layer_tenant_authorized,services/raster-se
 high,raster-service,function,_clean_cache,services/raster-service/test_c7_latest_cache_provenance.py,40,0,review_before_delete,False
 high,raster-service,function,_clean_cache,services/raster-service/test_cdse_empty_raster_not_cached.py,70,0,review_before_delete,False
 high,raster-service,function,_clean_runtime_state,services/raster-service/test_job_truth_receipts_and_fencing.py,77,0,review_before_delete,False
-high,sahool-platform,function,_extract_ec,services/sahool-platform/api/field_state_projection.py,281,0,review_before_delete,False
+high,sahool-platform,function,_extract_ec,services/sahool-platform/api/field_state_projection.py,321,0,review_before_delete,False
 high,sahool-platform,function,_record_to_json,services/sahool-platform/api/routers/field_ai_context.py,71,0,review_before_delete,False
 high,sahool-platform,function,_conflict_changed_fields,services/sahool-platform/api/routers/fields.py,1146,0,review_before_delete,False
 high,sahool-platform,function,_facts_snapshot_hash,services/sahool-platform/api/routers/irrigation_mpc.py,205,0,review_before_delete,False
@@ -179,8 +179,8 @@ medium,sahool-platform,function,resolve_source_paths,services/sahool-platform/ap
 medium,sahool-platform,function,compensate_dispatch_failure,services/sahool-platform/api/irrigation_reservation_adapter.py,506,0,review_before_delete,False
 medium,sahool-platform,function,settle_aquifer_reservation,services/sahool-platform/api/irrigation_source_binding.py,766,0,review_before_delete,False
 medium,sahool-platform,function,revoke_aquifer_budget,services/sahool-platform/api/irrigation_source_binding.py,828,0,review_before_delete,False
-medium,sahool-platform,function,live_water_sets,services/sahool-platform/api/lab_store.py,518,0,review_before_delete,False
-medium,sahool-platform,function,append_water_analysis_revision,services/sahool-platform/api/lab_store.py,529,0,review_before_delete,False
+medium,sahool-platform,function,live_water_sets,services/sahool-platform/api/lab_store.py,525,0,review_before_delete,False
+medium,sahool-platform,function,append_water_analysis_revision,services/sahool-platform/api/lab_store.py,536,0,review_before_delete,False
 medium,sahool-platform,function,plan_and_maybe_emit,services/sahool-platform/api/lexicographic_mpc_bridge.py,123,0,review_before_delete,False
 medium,sahool-platform,function,rate_limit_middleware,services/sahool-platform/api/main.py,829,0,review_before_delete,False
 medium,sahool-platform,function,should_fail,services/sahool-platform/api/offline_pending_db.py,71,0,review_before_delete,False
@@ -622,7 +622,7 @@ medium,sahool-platform,class,TestPending,services/sahool-platform/tests/test_yie
 medium,sahool-platform,class,TestCoverageMonotonicity,services/sahool-platform/tests/test_yield_interval_service.py,61,0,review_before_delete,False
 medium,soil-service,function,contract_records,services/soil-service/soil_science.py,90,0,review_before_delete,False
 medium,soil-service,function,persist_snapshot,services/soil-service/soil_store.py,283,0,review_before_delete,False
-medium,soil-service,function,fetch_soil_properties,services/soil-service/soilgrids_client.py,148,0,review_before_delete,False
+medium,soil-service,function,fetch_soil_properties,services/soil-service/soilgrids_client.py,167,0,review_before_delete,False
 medium,tts-service,function,policy_mode_from_me,services/tts-service/tts_tenant_policy.py,124,0,review_before_delete,False
 medium,tts-service,function,resolve_policy_mode,services/tts-service/tts_tenant_policy.py,193,0,review_before_delete,False
 medium,vegetation-analysis-service,function,evaluate_scouting,services/vegetation-analysis-service/scouting_evaluation.py,10,0,review_before_delete,False

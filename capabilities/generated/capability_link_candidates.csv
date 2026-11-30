@@ -1062,6 +1062,8 @@ FM-003,test,tests_v9/test_field_terrain_foundation_v31_2.py,3,applied
 FM-003,test,tests_v9/test_field_timeline_tenant_scope_live_pg.py,3,applied
 FM-003,test,tests_v9/test_field_workspace_closure_workflow_declares_its_boundary.py,5,applied
 FM-003,test,tests_v9/test_fields_geometry_integrity_v39_5.py,3,applied
+FM-003,test,tests_v9/test_fields_list_keyset_live_pg.py,3,applied
+FM-003,test,tests_v9/test_fields_list_keyset_page.py,3,applied
 FM-003,test,tests_v9/test_fields_merge_split_atomic.py,3,applied
 FM-003,test,tests_v9/test_fields_put_and_mfa_api_contract_20260626.py,3,applied
 FM-003,test,tests_v9/test_georag_metadata_boundary.py,3,applied
@@ -1564,6 +1566,7 @@ GIS-004,test,services/raster-service/test_spatial_sampling_product.py,3,applied
 GIS-004,test,services/sahool-platform/tests/test_season_spatial_provenance.py,3,applied
 GIS-004,test,services/sahool-platform/tests/test_spatial_geometry_integrity.py,3,applied
 GIS-004,test,services/sahool-platform/tests/test_spatial_sync_geometry_revision_contract.py,3,applied
+GIS-004,test,services/vegetation-analysis-service/test_analysis_spatial_sampling.py,3,applied
 GIS-004,test,tests_v9/test_geospatial.py,3,applied
 GIS-004,test,tests_v9/test_spatial_e2e_smoke.py,3,applied
 GIS-004,test,tests_v9/test_trial_spatial_identity.py,3,applied
@@ -2056,6 +2059,7 @@ PA-002,test,tests_v9/test_fii_prescription_season_context_guard.py,3,applied
 PA-002,test,tests_v9/test_nitrogen_prescription_honesty.py,3,applied
 PA-002,test,tests_v9/test_prescription_export_adapters_v62_1.py,3,applied
 PA-002,test,tests_v9/test_prescription_shapefile.py,3,applied
+PA-002,test,tests_v9/test_vra_lab_eligibility_sn01.py,3,applied
 PA-002,test,tests_v9/test_vra_owner_lab_evidence_w0_12.py,3,applied
 PA-002,test,tests_v9/test_vra_owner_lab_pack_g9.py,3,applied
 PA-002,test,tests_v9/test_vra_owner_lab_pack_g9_live_pg.py,3,applied
@@ -2292,6 +2296,7 @@ SAT-008,test,services/sahool-platform/tests/test_crop_stress_memory_service.py,3
 SAT-008,test,services/sahool-platform/tests/test_crop_stress_store.py,3,applied
 SAT-008,test,services/sahool-platform/tests/test_spectral_stress_bridge.py,3,applied
 SAT-008,test,services/sahool-platform/tests/test_thermal_stress_facade_guard.py,3,applied
+SAT-008,test,services/vegetation-analysis-service/test_water_stress_availability.py,3,applied
 SAT-008,test,services/weather-service/tests/test_crop_stress_endpoints.py,3,applied
 SAT-008,test,services/weather-service/tests/test_crop_stress_products.py,3,applied
 SAT-008,test,services/weather-service/tests/test_thermal_stress.py,3,applied
@@ -2472,6 +2477,7 @@ SAT-009,test,services/raster-service/test_indicator_values_integrity.py,3,applie
 SAT-009,test,services/raster-service/test_job_tenant_binding.py,3,applied
 SAT-009,test,services/raster-service/test_job_truth_receipts_and_fencing.py,3,applied
 SAT-009,test,services/raster-service/test_landsat_field_lst.py,3,applied
+SAT-009,test,services/raster-service/test_landsat_qa_pixel_all_bits.py,3,applied
 SAT-009,test,services/raster-service/test_landsat_thermal_unique_contract.py,3,applied
 SAT-009,test,services/raster-service/test_layer_lookup_chronology.py,3,applied
 SAT-009,test,services/raster-service/test_masked_read_cast_before_fill.py,3,applied
@@ -2844,6 +2850,7 @@ WX-010,test,services/sahool-platform/tests/test_decision_provenance_producers.py
 WX-010,test,services/sahool-platform/tests/test_edge_sync_detection_provenance.py,3,applied
 WX-010,test,services/sahool-platform/tests/test_season_spatial_provenance.py,3,applied
 WX-010,test,services/weather-service/tests/test_canonical_weather_state.py,3,applied
+WX-010,test,services/weather-service/tests/test_provider_grid_cell_provenance.py,3,applied
 WX-010,test,tests/architecture/test_provenance_receipt_and_replay.py,3,applied
 WX-010,test,tests_v9/test_agb_research_provenance.py,3,applied
 WX-010,test,tests_v9/test_detection_provenance_contract.py,3,applied

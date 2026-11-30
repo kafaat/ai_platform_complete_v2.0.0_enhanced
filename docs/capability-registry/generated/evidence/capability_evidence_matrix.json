@@ -2003,6 +2003,7 @@
         "tests_v9/test_farm_ledger_inventory_deduction_live_pg.py",
         "tests_v9/test_farm_water_ledger_projection_live_pg.py",
         "tests_v9/test_feasibility_stored_schedule_live_pg.py",
+        "tests_v9/test_fields_list_keyset_live_pg.py",
         "tests_v9/test_weather_save_point_in_field_live_pg.py",
         "tests_v9/test_yield_server_features_live_pg.py"
       ],
@@ -2321,6 +2322,11 @@
         {
           "evidence_type": "integration",
           "path": "tests_v9/test_feasibility_stored_schedule_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_fields_list_keyset_live_pg.py",
           "signal": "pytest.mark.integration"
         },
         {
@@ -9803,6 +9809,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/vegetation-analysis-service/test_canopy_greenness_not_health_verdict.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/vegetation-analysis-service/test_production_truth_closure.py",
           "signal": "pytest.mark.unit"
         },
@@ -9815,6 +9826,11 @@
           "evidence_type": "unit",
           "path": "services/vegetation-analysis-service/test_vegetation_production_contract.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/vegetation-analysis-service/test_water_stress_availability.py",
+          "signal": "filename:test_"
         },
         {
           "evidence_type": "unit",
@@ -10017,9 +10033,11 @@
         "services/sahool-platform/tests/test_yield_heuristics.py",
         "services/sahool-platform/tests/test_yield_server_features.py",
         "services/vegetation-analysis-service/test_anomaly_engine.py",
+        "services/vegetation-analysis-service/test_canopy_greenness_not_health_verdict.py",
         "services/vegetation-analysis-service/test_production_truth_closure.py",
         "services/vegetation-analysis-service/test_vegetation_logic.py",
         "services/vegetation-analysis-service/test_vegetation_production_contract.py",
+        "services/vegetation-analysis-service/test_water_stress_availability.py",
         "tests/test_real_data.py",
         "tests_v9/test_agronomic_replay_shape.py",
         "tests_v9/test_confidence_failures.py",
@@ -10193,6 +10211,16 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/vegetation-analysis-service/test_analysis_spatial_sampling.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/vegetation-analysis-service/test_water_stress_availability.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_field_state_unification.py",
           "signal": "pytest.mark.unit"
         },
@@ -10213,6 +10241,8 @@
         "services/sahool-platform/tests/test_crop_intelligence_spectral_state.py",
         "services/sahool-platform/tests/test_eo_quality_gating.py",
         "services/sahool-platform/tests/test_spectral_stress_bridge.py",
+        "services/vegetation-analysis-service/test_analysis_spatial_sampling.py",
+        "services/vegetation-analysis-service/test_water_stress_availability.py",
         "tests_v9/test_field_state_unification.py",
         "tests_v9/test_imagery_batch_wait_before_read.py",
         "tests_v9/test_spectral_decision_link_is_bound_to_the_chain.py"
@@ -13542,6 +13572,11 @@
       "test_evidence_attribution": [
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_vra_lab_eligibility_sn01.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_vra_owner_lab_pack_g9.py",
           "signal": "pytest.mark.unit"
         },
@@ -13553,6 +13588,7 @@
       ],
       "title": "Laboratory results",
       "unit_test_paths": [
+        "tests_v9/test_vra_lab_eligibility_sn01.py",
         "tests_v9/test_vra_owner_lab_pack_g9.py"
       ]
     },

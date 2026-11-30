@@ -457,7 +457,7 @@
       },
       "evidence_truncated": {
         "apis": 245,
-        "tests": 173,
+        "tests": 175,
         "mobile_consumers": 50
       }
     },
@@ -1397,6 +1397,7 @@
         "services/sahool-platform/tests/test_season_spatial_provenance.py",
         "services/sahool-platform/tests/test_spatial_geometry_integrity.py",
         "services/sahool-platform/tests/test_spatial_sync_geometry_revision_contract.py",
+        "services/vegetation-analysis-service/test_analysis_spatial_sampling.py",
         "tests_v9/test_geospatial.py",
         "tests_v9/test_spatial_e2e_smoke.py",
         "tests_v9/test_trial_spatial_identity.py",
@@ -1434,7 +1435,7 @@
           "path": "services/raster-service/trial_zonal_outcomes.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=8, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=9, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -2034,6 +2035,7 @@
         "services/sahool-platform/tests/test_crop_stress_store.py",
         "services/sahool-platform/tests/test_spectral_stress_bridge.py",
         "services/sahool-platform/tests/test_thermal_stress_facade_guard.py",
+        "services/vegetation-analysis-service/test_water_stress_availability.py",
         "services/weather-service/tests/test_crop_stress_endpoints.py",
         "services/weather-service/tests/test_crop_stress_products.py",
         "services/weather-service/tests/test_thermal_stress.py",
@@ -2067,7 +2069,7 @@
           "path": "services/sahool-platform/api/crop_stress_store.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=5, tests=10, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=5, tests=11, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -2213,7 +2215,7 @@
       },
       "evidence_truncated": {
         "apis": 66,
-        "tests": 175
+        "tests": 176
       }
     },
     {
@@ -2693,6 +2695,7 @@
         "services/sahool-platform/tests/test_edge_sync_detection_provenance.py",
         "services/sahool-platform/tests/test_season_spatial_provenance.py",
         "services/weather-service/tests/test_canonical_weather_state.py",
+        "services/weather-service/tests/test_provider_grid_cell_provenance.py",
         "tests/architecture/test_provenance_receipt_and_replay.py",
         "tests_v9/test_agb_research_provenance.py",
         "tests_v9/test_detection_provenance_contract.py",
@@ -2746,7 +2749,7 @@
           "path": "migrations/v279_water_ledger_et0_rain_provenance.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=0, tests=21, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=0, tests=22, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -3838,6 +3841,7 @@
         "tests_v9/test_nitrogen_prescription_honesty.py",
         "tests_v9/test_prescription_export_adapters_v62_1.py",
         "tests_v9/test_prescription_shapefile.py",
+        "tests_v9/test_vra_lab_eligibility_sn01.py",
         "tests_v9/test_vra_owner_lab_evidence_w0_12.py",
         "tests_v9/test_vra_owner_lab_pack_g9.py",
         "tests_v9/test_vra_owner_lab_pack_g9_live_pg.py",
@@ -3871,7 +3875,7 @@
           "path": "services/sahool-platform/api/prescription_shapefile.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=5, tests=9, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=5, tests=10, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": "5",
         "CropX": null,

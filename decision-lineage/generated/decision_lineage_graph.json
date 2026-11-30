@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 848,
+      "evidence_count": 857,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -110,6 +110,7 @@
         "migrations/v78_decision_record.sql",
         "migrations/v79_outcome_record.sql",
         "migrations/v86_calibration_evidence_trigger.sql",
+        "services/actuator-service/command_delivery.py",
         "services/actuator-service/test_actuator_delivery_state_20261103.py",
         "services/agriai-engine/agronomic_context.py",
         "services/agriai-engine/evidence_bundle.py",
@@ -265,6 +266,7 @@
         "services/raster-service/follow_up_runtime.py",
         "services/raster-service/follow_up_store.py",
         "services/raster-service/imagery_source_gate.py",
+        "services/raster-service/landsat_st.py",
         "services/raster-service/layer_lookup.py",
         "services/raster-service/main.py",
         "services/raster-service/observation_outbox.py",
@@ -291,6 +293,7 @@
         "services/raster-service/test_field_change_alignment.py",
         "services/raster-service/test_imagery_source_gate.py",
         "services/raster-service/test_indicator_observation_bundle.py",
+        "services/raster-service/test_landsat_qa_pixel_all_bits.py",
         "services/raster-service/test_observation_feed.py",
         "services/raster-service/test_observation_outbox.py",
         "services/raster-service/test_observation_sweep.py",
@@ -452,6 +455,7 @@
         "services/sahool-platform/api/unified_decision.py",
         "services/sahool-platform/api/water_balance_models.py",
         "services/sahool-platform/api/water_ledger_compute.py",
+        "services/sahool-platform/api/weather_automation.py",
         "services/sahool-platform/api/weather_service_client.py",
         "services/sahool-platform/api/yield_heuristics.py",
         "services/sahool-platform/api/yield_map_ingestion.py",
@@ -736,6 +740,7 @@
         "services/soil-service/routers/p3_products.py",
         "services/soil-service/routers/readings.py",
         "services/soil-service/soil_store.py",
+        "services/soil-service/soilgrids_client.py",
         "services/soil-service/test_canonical_soil_profile.py",
         "services/soil-service/test_farmland_drainage_design.py",
         "services/soil-service/test_soil_canonical_duplicate_identity.py",
@@ -782,6 +787,7 @@
         "services/vegetation-analysis-service/routers/outcomes.py",
         "services/vegetation-analysis-service/routers/verification.py",
         "services/vegetation-analysis-service/scouting_evaluation.py",
+        "services/vegetation-analysis-service/test_analysis_spatial_sampling.py",
         "services/vegetation-analysis-service/test_anomaly_engine.py",
         "services/vegetation-analysis-service/test_baseline_engine.py",
         "services/vegetation-analysis-service/test_decision_bridge_candidate.py",
@@ -794,6 +800,7 @@
         "services/vegetation-analysis-service/test_vegetation_logic.py",
         "services/vegetation-analysis-service/test_vegetation_production_contract.py",
         "services/vegetation-analysis-service/test_verification_delivery.py",
+        "services/vegetation-analysis-service/test_water_stress_availability.py",
         "services/vegetation-analysis-service/vegetation_contracts.py",
         "services/vegetation-analysis-service/vegetation_runtime.py",
         "services/vegetation-analysis-service/weekly_insights.py",
@@ -809,6 +816,7 @@
         "services/weather-service/tests/test_crop_stress_products.py",
         "services/weather-service/tests/test_gdd_view.py",
         "services/weather-service/tests/test_missing_temperature_is_not_zero.py",
+        "services/weather-service/tests/test_provider_grid_cell_provenance.py",
         "services/weather-service/tests/test_raw_weather_processing.py",
         "services/weather-service/tests/test_thermal_stress.py",
         "services/weather-service/thermal_stress.py",
@@ -884,6 +892,7 @@
         "shared/precision_agriculture/trial_spatial.py",
         "shared/runtime_identity.py",
         "shared/security/scout_photo.py",
+        "shared/soil_sampling_guidance.py",
         "shared/test_autonomous_farm_os_phase9.py",
         "shared/test_federated_agent_runtime.py",
         "shared/test_field_runtime_cohesion.py",
@@ -896,7 +905,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 607,
+      "evidence_count": 610,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1207,6 +1216,7 @@
         "services/sahool-platform/api/unified_decision.py",
         "services/sahool-platform/api/water_decision_bridge.py",
         "services/sahool-platform/api/weather_advice.py",
+        "services/sahool-platform/api/weather_automation.py",
         "services/sahool-platform/api/weather_service_client.py",
         "services/sahool-platform/api/yield_heuristics.py",
         "services/sahool-platform/core/activity_log.py",
@@ -1476,6 +1486,7 @@
         "services/vegetation-analysis-service/test_decision_bridge_candidate.py",
         "services/vegetation-analysis-service/test_timeseries_honesty.py",
         "services/vegetation-analysis-service/test_vegetation_logic.py",
+        "services/vegetation-analysis-service/test_water_stress_availability.py",
         "services/vegetation-analysis-service/vegetation_runtime.py",
         "services/weather-service/tests/test_operation_plan_top_requires_recommended.py",
         "services/weather-service/tests/test_p3_4_weather_service_runtime_coverage.py",
@@ -1528,6 +1539,7 @@
         "shared/precision_agriculture/fertigation_plan.py",
         "shared/precision_agriculture/rtk_survey.py",
         "shared/precision_agriculture/trial_spatial.py",
+        "shared/soil_sampling_guidance.py",
         "shared/test_autonomous_farm_os_phase9.py",
         "shared/test_continuous_learning_phase10.py",
         "shared/test_field_runtime_cohesion.py",
@@ -2807,7 +2819,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 417,
+      "evidence_count": 419,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -2865,7 +2877,9 @@
         "migrations/v9_rls_tenant_isolation.sql",
         "services/actuator-service/actuator_runtime.py",
         "services/actuator-service/cmd_signing_v2.py",
+        "services/actuator-service/command_delivery.py",
         "services/actuator-service/device_telemetry.py",
+        "services/actuator-service/test_actuator_delivery_state_20261103.py",
         "services/actuator-service/test_actuator_safety_audit_20261101.py",
         "services/actuator-service/test_cmd_signing_v2.py",
         "services/agriai-engine/aquacrop_adapter.py",
@@ -3361,8 +3375,8 @@
         "services/sahool-platform/api/irrigation_source_binding.py",
         "services/sahool-platform/api/lab_store.py"
       ],
-      "source_evidence_count": 848,
-      "target_evidence_count": 607,
+      "source_evidence_count": 857,
+      "target_evidence_count": 610,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3473,7 +3487,7 @@
         "services/sahool-platform/tests/test_crop_decision_bridge.py",
         "services/sahool-platform/tests/test_crop_decision_candidate_endpoint.py"
       ],
-      "source_evidence_count": 607,
+      "source_evidence_count": 610,
       "target_evidence_count": 216,
       "static_supported": true,
       "runtime_verified": false
@@ -3825,7 +3839,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 65,
-      "target_evidence_count": 417,
+      "target_evidence_count": 419,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -3835,5 +3849,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "c8e90bdadbe5a813c6f5ef388c2d6e19fce0705afc65c3809c1200c9ca4e2463"
+  "content_sha256": "87abf3dc694c78e42da7f91f754e71243a18e8f53f1f11f25cb7269c2c6cace8"
 }

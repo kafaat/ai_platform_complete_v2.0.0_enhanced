@@ -5750,6 +5750,28 @@
     ]
   },
   {
+    "path": "services/vegetation-analysis-service/test_water_stress_availability.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SAT-004",
+        "score": 8,
+        "signals": [
+          "content:NDMI",
+          "dedup:NDMI=ndmi"
+        ]
+      },
+      {
+        "capability_id": "SAT-003",
+        "score": 8,
+        "signals": [
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/vegetation-analysis-service/vegetation_runtime.py",
     "kind": "backend",
     "candidates": [
