@@ -1,0 +1,73 @@
+name: Farmland inspection equipment owner readback (isolated)
+on:
+  push:
+    branches: [ci/farmland-inspection-equipment-readback-20261130]
+    paths: ['.github/workflows/farmland-inspection-equipment-readback-once.yml']
+permissions:
+  contents: read
+jobs:
+  red:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 05f2836b3dc6ea32df1e85aed17b6d636b4b3ae2
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = 05f2836b3dc6ea32df1e85aed17b6d636b4b3ae2 && git rev-parse 'HEAD^{tree}'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with: {node-version: "22"}
+      - working-directory: frontend
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - working-directory: frontend
+        shell: bash
+        run: |
+          set +e
+          npm exec -- vitest run src/sections/InspectionHandoff.test.tsx -t 'reads the exact approved asset|does not present a historical approval' --reporter=json --outputFile=/tmp/farmland-red.json
+          rc=$?
+          set -e
+          test "$rc" = 1
+          python - <<'PY'
+          import json
+          r = json.load(open('/tmp/farmland-red.json'))
+          failed = [a for f in r['testResults'] for a in f['assertionResults'] if a['status']=='failed']
+          assert len(failed) == 2, failed
+          names = {
+              'reads the exact approved asset from the existing equipment owner without creating a maintenance order': 'مطابقة سجل المعدّات',
+              'does not present a historical approval as current or fetch its declared equipment': 'الاعتماد السابق لا يثبت صلاحية الدليل الحالي',
+          }
+          for a in failed:
+              assert a['title'] in names, a
+              assert names[a['title']] in '\n'.join(a['failureMessages']), a
+              print('EXPECTED RED:', a['title'])
+          PY
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: inspection-equipment-red
+          path: /tmp/farmland-red.json
+          if-no-files-found: warn
+  green:
+    needs: red
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 3de0be0471aaa358f55b6905829c1fb7970d10ee
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = 3de0be0471aaa358f55b6905829c1fb7970d10ee && git rev-parse 'HEAD^{tree}'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with: {node-version: "22"}
+      - working-directory: frontend
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - working-directory: frontend
+        run: npm exec -- vitest run src/sections/InspectionHandoff.test.tsx --reporter=json --outputFile=/tmp/farmland-green.json
+      - working-directory: frontend
+        run: npm run typecheck
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: inspection-equipment-green
+          path: /tmp/farmland-green.json
+          if-no-files-found: warn
