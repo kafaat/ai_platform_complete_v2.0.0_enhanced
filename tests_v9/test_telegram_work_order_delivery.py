@@ -105,6 +105,26 @@ async def test_forbidden_explains_the_role_instead_of_asking_to_retry(bot, respx
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(422, json={"detail": {"code": "CHEMICAL_LINEAGE_REQUIRED"}}),
+        httpx.Response(200, json={"inferred": False, "persisted": False}),
+    ],
+)
+async def test_unplannable_or_chemical_recommendation_is_not_a_retry(bot, response, respx_mock):
+    """رفضُ السلسلة الكيميائيّة أو توصيةٌ بلا عملٍ محدَّد ليسا عطلاً عابراً: لا «أعد المحاولة»."""
+    respx_mock.post(f"{bot.PLATFORM_URL}/api/v1/work-orders/from-recommendation").mock(
+        return_value=response
+    )
+    callback, state = context()
+    await bot.cb_create_pest_task(callback, state)
+    callback.message.edit_text.assert_not_awaited()
+    message = callback.answer.call_args.args[0]
+    assert message == bot.WORK_ORDER_NOT_ACTIONABLE_AR and "أعد المحاولة" not in message
+
+
+@pytest.mark.asyncio
 async def test_real_receipt_and_stable_retry_identity(bot, respx_mock):
     route = respx_mock.post(f"{bot.PLATFORM_URL}/api/v1/work-orders/from-recommendation").mock(
         return_value=httpx.Response(200, json={"persisted": True, "work_order_id": "wo-123"})

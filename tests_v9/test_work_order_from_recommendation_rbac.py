@@ -86,3 +86,79 @@ def test_pure_agro_compute_routes_keep_authenticated_only_access(app_mod):
             assert dep is not get_current_user
         else:
             assert route.path.startswith("/api/v1/agro/") and dep is get_current_user
+
+
+# ── الأنواع الكيميائيّة والنصّ المنفيّ (لا قاعدة: الرفض يقع قبل أيّ اتّصال) ──────────────
+# كان «لا ترش قبل تأكيد التشخيص» يُنتج أمر رشّ مخطَّطاً، وقاموسٌ حرّ بـ``action: spray`` واسم
+# مبيدٍ وجرعة يُنتج أمر رشّ بلا توصيةٍ مُخزَّنة ولا تشخيص — متجاوزاً بوّابة /pest-escalation.
+
+
+def _planner_post(app_mod, body):
+    from fastapi.testclient import TestClient
+
+    client = TestClient(app_mod.app, raise_server_exceptions=False)
+    auth = {"Authorization": f"Bearer {_token(app_mod, 'manager')}"}
+    return client.post(PATH, json=body, headers=auth)
+
+
+@pytest.mark.parametrize(
+    "title", ["لا ترش قبل تأكيد التشخيص", "تجنب الري عند توقع أمطار", "كشف آفة: مكافحة محتملة"]
+)
+def test_negated_or_chemical_prose_creates_no_work_order(app_mod, title):
+    r = _planner_post(app_mod, {"field_id": "fld-1", "recommendation": {"title": title}})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["inferred"] is False and body["persisted"] is False, body
+    assert body["work_order"] is None
+    assert body["classification"] in {"negated", "chemical_requires_explicit_type"}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {
+            "field_id": "fld-1",
+            "recommendation": {
+                "action": "spray",
+                "wo_type": "spraying",
+                "reason_ar": "إيميداكلوبريد",
+                "quantity": 2,
+                "unit": "L/ha",
+            },
+        },
+        {"field_id": "fld-1", "wo_type": "fertilization", "recommendation": {"id": "rec-1"}},
+    ],
+)
+def test_chemical_work_order_without_lineage_is_422(app_mod, body):
+    r = _planner_post(app_mod, body)
+    assert r.status_code == 422, r.text
+    detail = r.json()["detail"]
+    assert detail["code"] == "CHEMICAL_LINEAGE_REQUIRED"
+    assert {"MISSING_SEASON_ID", "MISSING_DIAGNOSIS_REF"} <= set(detail["violations"])
+    assert detail["chemical_lineage_audit"]["boundary"] == "work_order"
+
+
+def test_chemical_work_order_whose_stored_recommendation_cannot_be_read_fails_closed(app_mod):
+    """كلّ المراجع حاضرة لكن لا قاعدة تُثبت التوصية المُخزَّنة ⇒ 503 لا أمر رشّ."""
+    body = {
+        "field_id": "fld-1",
+        "wo_type": "spraying",
+        "season_id": "s-2026",
+        "diagnosis_ref": "diag-1",
+        "crop": "wheat",
+        "recommendation": {"id": "rec-1"},
+    }
+    r = _planner_post(app_mod, body)
+    assert r.status_code == 503, r.text
+    assert r.json()["detail"]["code"] == "CHEMICAL_LINEAGE_UNVERIFIABLE"
+
+
+def test_explicit_non_chemical_type_and_unknown_type(app_mod):
+    ok = _planner_post(
+        app_mod, {"field_id": "fld-1", "wo_type": "scouting", "recommendation": {"id": "r"}}
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["inferred"] is True and ok.json()["work_order"]["wo_type"] == "scouting"
+    assert ok.json()["classification"] == "explicit"
+    bad = _planner_post(app_mod, {"field_id": "fld-1", "wo_type": "fumigation"})
+    assert bad.status_code == 422, bad.text

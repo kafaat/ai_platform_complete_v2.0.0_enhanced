@@ -862,6 +862,21 @@ class PestEscalationRequest(BaseModel):
     approval_status: str | None = None
 
 
+class WorkOrderLineageRefs(BaseModel):
+    """حقول أمر العمل من توصية الإضافيّة (اختياريّة؛ الطلبات القائمة تبقى صالحة).
+
+    ``wo_type`` نوعٌ صريح من ``core.work_order.WO_TYPES`` بدل الاستنتاج من النصّ. الرشّ والتسميد
+    لا يُنشآن إلّا بتوصيةٍ مُخزَّنة للمستأجِر وبسلسلة تشخيصها (diagnosis_ref/season_id/crop) —
+    كما يفرض ``/pest-escalation`` — وإلّا 422 ``CHEMICAL_LINEAGE_REQUIRED``. هنا لا في الراوتر
+    كي يبقى ``agro_intelligence.py`` بمراسي أسطره."""
+
+    wo_type: Literal["irrigation", "fertilization", "spraying", "scouting", "harvest"] | None = None
+    season_id: str | None = None
+    diagnosis_ref: str | None = None
+    evidence_ref: str | None = None
+    crop: str | None = None
+
+
 # ── Farm operations ledger record requests (water, energy, equipment, labour, inputs) ──
 # Kept here, not in api/routers/farm_operations_ledger.py, so that router stays within its
 # frozen size (tests/architecture/test_router_size_ratchet.py); the router re-exports them.

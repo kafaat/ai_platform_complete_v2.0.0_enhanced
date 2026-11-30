@@ -971,6 +971,11 @@ WORK_ORDER_FORBIDDEN_AR = (
     "إنشاء أمر عمل يتطلّب صلاحية مالك المزرعة أو مديرها أو مهندس زراعيّ. "
     "اطلب من مدير المزرعة إنشاءه من هذه التوصية. لم يُنشأ أمر عمل."
 )
+#: 422 CHEMICAL_LINEAGE_REQUIRED أو inferred=false: ليس عطلاً عابراً فلا يُطلَب إعادة المحاولة.
+WORK_ORDER_NOT_ACTIONABLE_AR = (
+    "لم يُنشأ أمر عمل: التوصية لا تحدّد عملاً ميدانيّاً قابلاً للتخطيط، والرشّ والتسميد يتطلّبان "
+    "توصيةً محفوظة وتشخيصاً مُراجَعاً من المهندس الزراعيّ."
+)
 
 
 @router.callback_query(F.data == "create_pest_task")
@@ -1004,8 +1009,14 @@ async def cb_create_pest_task(callback: CallbackQuery, state: FSMContext):
                 # ACTIVITY_PLAN (مدير/مهندس زراعيّ) على المنصّة — لا نمنحها هنا.
                 await callback.answer(WORK_ORDER_FORBIDDEN_AR, show_alert=True)
                 return
+            if response.status_code == 422:
+                await callback.answer(WORK_ORDER_NOT_ACTIONABLE_AR, show_alert=True)
+                return
             response.raise_for_status()
             receipt = response.json()
+            if receipt.get("inferred") is False:
+                await callback.answer(WORK_ORDER_NOT_ACTIONABLE_AR, show_alert=True)
+                return
         if receipt.get("persisted") is not True or not receipt.get("work_order_id"):
             raise ValueError("work_order_not_persisted")
     except Exception as exc:

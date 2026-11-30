@@ -18,15 +18,11 @@ pytestmark = pytest.mark.unit
     [
         # إنجليزيّ
         ("irrigate the field", "irrigation"),
-        ("apply fertilizer", "fertilization"),
-        ("spray pesticide", "spraying"),
         ("scout for pests", "scouting"),
         ("inspect the crop", "scouting"),
         ("harvest now", "harvest"),
         # عربيّ
         ("ابدأ الريّ", "irrigation"),
-        ("تسميد الحقل", "fertilization"),
-        ("رشّ المبيد", "spraying"),
         ("فحص الإصابة", "scouting"),
         ("حصاد المحصول", "harvest"),
     ],
@@ -35,6 +31,69 @@ def test_infer_wo_type_english_and_arabic(action: str, expected: str) -> None:
     """استدلال النوع يعمل بالكلمات المفتاحيّة الإنجليزيّة والعربيّة معاً."""
     assert _infer_wo_type({"action": action}) == expected
     assert expected in WO_TYPES
+
+
+# ── الرشّ/التسميد لا يُستنتَجان من نصّ، والنفي لا يُنتج إجراءً ─────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("title", "reason"),
+    [
+        # سطرُ قالب المشرف حرفيّاً: كان يصير أمر ريّ مخطَّطاً.
+        ("تجنب الري عند توقع أمطار", "negated"),
+        ("تجنّب الريّ اليوم", "negated"),
+        # كان يصير أمر رشّ مخطَّطاً.
+        ("لا ترش قبل تأكيد التشخيص", "negated"),
+        ("Do not irrigate before the rain", "negated"),
+        ("avoid spraying in wind", "negated"),
+        # ملاحظة آفة ليست أمر رشّ: كانت «مكافحة» تُنتج spraying.
+        ("كشف آفة: مكافحة محتملة بعد الفحص", "chemical_requires_explicit_type"),
+        ("spray pesticide", "chemical_requires_explicit_type"),
+        ("apply fertilizer", "chemical_requires_explicit_type"),
+        ("رشّ المبيد", "chemical_requires_explicit_type"),
+        ("تسميد الحقل", "chemical_requires_explicit_type"),
+        # «ري» جزءٌ من «تقرير»: المطابقة بالرمز لا بجزء الكلمة.
+        ("تقرير الحقل الأسبوعي", "not_inferable"),
+    ],
+)
+def test_negated_or_chemical_text_never_yields_an_action_type(title, reason) -> None:
+    from core.work_order_from_recommendation import classify_recommendation
+
+    assert classify_recommendation({"title": title}) == (None, reason)
+    assert recommendation_to_work_order({"title": title}, field_id="f1", tenant_id="t1") is None
+
+
+def test_chemical_type_is_explicit_and_carries_no_free_text_product_or_dose() -> None:
+    """``wo_type`` صريح يُنتج الأمر، لكن اسم المبيد وجرعته من جسم الطلب لا يُنقَلان."""
+    from core.work_order_from_recommendation import classify_recommendation
+
+    rec = {
+        "id": "rec-9",
+        "wo_type": "spraying",
+        "reason_ar": "إيميداكلوبريد",
+        "quantity": 2,
+        "unit": "L/ha",
+        "priority": "high",
+    }
+    assert classify_recommendation(rec) == ("spraying", "explicit")
+    wo = recommendation_to_work_order(rec, field_id="f1", tenant_id="t1")
+    assert wo["wo_type"] == "spraying"
+    assert wo["payload"] == {"priority": "high"}
+    fert = recommendation_to_work_order(
+        {"id": "r", "quantity": 50, "unit": "kg/ha"},
+        field_id="f1",
+        tenant_id="t1",
+        wo_type="fertilization",
+    )
+    assert fert["wo_type"] == "fertilization" and fert["payload"] == {}
+
+
+def test_explicit_type_wins_and_an_unknown_one_is_refused() -> None:
+    from core.work_order_from_recommendation import classify_recommendation
+
+    assert classify_recommendation({"title": "spray now"}, "scouting") == ("scouting", "explicit")
+    assert classify_recommendation({"wo_type": "IRRIGATION"}) == ("irrigation", "explicit")
+    assert classify_recommendation({"wo_type": "fumigation"}) == (None, "unknown_wo_type")
 
 
 def test_unknown_action_returns_none() -> None:
@@ -66,10 +125,10 @@ def test_produced_dict_shape_and_status() -> None:
 
 def test_recommendation_id_from_alternate_key() -> None:
     """يُلتقَط المعرّف من recommendation_id حين غياب id (ويُحوَّل إلى نصّ)."""
-    rec = {"recommendation_id": 7, "kind": "تسميد"}
+    rec = {"recommendation_id": 7, "kind": "حصاد"}
     wo = recommendation_to_work_order(rec, field_id="f1", tenant_id="t1")
     assert wo is not None
-    assert wo["wo_type"] == "fertilization"
+    assert wo["wo_type"] == "harvest"
     assert wo["recommendation_id"] == "7"
 
 
