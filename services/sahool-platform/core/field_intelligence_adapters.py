@@ -238,8 +238,9 @@ def soil_signal_from_profile(profile) -> dict | None:
     (٤٠٤ حتميّ ⇒ إشارة EC غائبة دائماً). المصدر القانونيّ الآن هو اللقطة نفسها التي يقرؤها
     ``canonical_field_state`` عبر ``resolve_canonical_soil_state``.
 
-    صدق (لا اختلاق): EC يُؤخذ من أضحل طبقة تحمله فقط حين يكون **دليلاً مقيساً**
-    (``verification_required=False``: مختبر/حسّاس/حقل)، وبوحدة dS/m، وبوّابة جودة اللقطة
+    صدق (لا اختلاق): EC يُؤخذ من أضحل طبقة تحمله فقط حين يكون **ECe مختبريّاً**
+    (``selected_source="laboratory"`` و``verification_required=False``؛ EC الحسّاس
+    موصليّةٌ كلّيّة لا ECe)، وبوحدة dS/m، وبوّابة جودة اللقطة
     ``passed=True`` (أي فيها دليلٌ مقبول). قيمة نموذجيّة (SoilGrids/نموذج) أو لقطة بلا دليل
     مقبول ⇒ ``None``؛ فإشارة ``soil_ec`` عالية الثقة لا تُبنى على تقدير.
     """
@@ -265,6 +266,10 @@ def soil_signal_from_profile(profile) -> dict | None:
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             continue
         if ec.get("verification_required") is not False or not _is_ds_per_m(ec.get("unit")):
+            continue
+        # ``soil_ec`` is compared with ECe thresholds, so only a laboratory ECe backs it:
+        # a sensor's bulk EC (9 dS/m read as "critical" salinity) or a field meter is not ECe.
+        if ec.get("selected_source") != "laboratory":
             continue
         return {
             "ec_dsm": float(value),

@@ -13,6 +13,8 @@ def test_lab_correction_maps_prior_observation_by_canonical_property():
         source_id="sample-2",
         properties={"ec_dsm": 5.2, "ph": 7.7},
         observed_at=datetime.now(UTC),
+        # ``ec`` is ECe only when the extraction is declared (else ec_unspecified).
+        method_by_property={"ec": "saturated_paste"},
         approved=True,
         supersedes_observation_ids={"ec": "sob-old-ec"},
         supersession_reason="corrected laboratory result",

@@ -476,3 +476,44 @@ def test_measurement_key_at_the_canonical_limit_is_accepted(
     assert result["status"] == "ingested"
     assert len(pool.state["observations"]) == 1
     assert len(next(iter(pool.state["observations"]))[1]) == 256
+
+
+def _ec_reading(main):
+    return main.SoilReading(
+        field_id="atomic-field",
+        sensor_id="sensor-1",
+        ec_level=9.0,
+        observed_at=datetime(2026, 10, 2, tzinfo=UTC),
+        idempotency_key="atomic-ec",
+    )
+
+
+def test_sensor_ec_is_stored_as_bulk_ec_not_in_the_ece_slot(soil, monkeypatch):
+    # Measured on main: /v1/soil/ingest wrote the probe's EC as property "ec", the
+    # slot lab ECe uses; a 9.0 bulk reading became "critical" salinity downstream.
+    main, _store = soil
+    pool = Pool()
+    first = ingest(soil, monkeypatch, pool, _ec_reading(main))
+    stored = {key: args[5] for (_tenant, key), args in pool.state["observations"].items()}
+    assert stored == {"atomic-ec:bulk_ec": "bulk_ec"}
+    again = ingest(soil, monkeypatch, pool, _ec_reading(main))
+    assert again["canonical_observation_ids"] == first["canonical_observation_ids"]
+
+
+def test_a_retry_of_a_reading_stored_under_the_old_ec_key_is_a_conflict(soil, monkeypatch):
+    from fastapi import HTTPException
+
+    main, _store = soil
+    pool = Pool()
+    ingest(soil, monkeypatch, pool, _ec_reading(main))
+    rows = pool.state["observations"]
+    for (tenant, key), args in list(rows.items()):
+        del rows[(tenant, key)]
+        args = list(args)
+        args[5], args[19] = "ec", "atomic-ec:ec"
+        rows[(tenant, "atomic-ec:ec")] = tuple(args)
+    before = deepcopy(pool.state)
+    with pytest.raises(HTTPException) as failure:
+        ingest(soil, monkeypatch, pool, _ec_reading(main))
+    assert failure.value.status_code == 409
+    assert pool.state == before

@@ -352,3 +352,40 @@ def test_soilgrids_endpoint_200_with_data(monkeypatch):
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+# ── ``ec`` is soil ECe: other EC quantities / metadata are refused, not dropped ──
+# Measured on main: the request took an untyped ``ec`` and silently dropped any
+# method/medium field, so a 1:5 extract or a sensor's bulk EC was scored against ECe
+# crop tolerances. Same treatment as the platform's ``/api/v1/crop-suitability``.
+def test_suitability_names_the_ece_quantity_it_scored(monkeypatch):
+    main = _load_soil_main(monkeypatch)
+    from fastapi.testclient import TestClient
+
+    client = TestClient(main.app)
+    for body in ({"ph": 7.0, "ec": 1.0}, {"ph": 7.0, "ec": 1.0, "ec_quantity": "soil_ece"}):
+        r = client.post("/v1/soil/suitability", json=body, headers={"X-Agent-Token": "test-token"})
+        assert r.status_code == 200, r.text
+        assert r.json()["ec_quantity"] == "soil_ece"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"ec_quantity": "soil_water_1_5"},
+        {"ec_quantity": "bulk_ec"},
+        {"ec_method": "soil_water_1_5"},
+        {"ec_medium": "irrigation_water"},
+    ],
+)
+def test_suitability_refuses_other_ec_quantities_or_metadata(monkeypatch, extra):
+    main = _load_soil_main(monkeypatch)
+    from fastapi.testclient import TestClient
+
+    client = TestClient(main.app)
+    r = client.post(
+        "/v1/soil/suitability",
+        json={"ph": 7.0, "ec": 1.0, **extra},
+        headers={"X-Agent-Token": "test-token"},
+    )
+    assert r.status_code == 422, r.text

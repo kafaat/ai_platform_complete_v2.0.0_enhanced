@@ -12,10 +12,12 @@ from shared.contracts.soil import (
     SoilObservationSource,
     require_soil_moisture_measurement,
 )
+from shared.contracts.soil.observation import SENSOR_EC_PROPERTY, lab_ec_property
 
 UNITS = {
     "ph": "pH",
     "ec": "dS/m",
+    SENSOR_EC_PROPERTY: "dS/m",
     # Lab EC by extraction method (shared.contracts.soil.observation.LAB_EC_PROPERTIES_BY_METHOD).
     "ec_1_1": "dS/m",
     "ec_1_2_5": "dS/m",
@@ -46,6 +48,24 @@ DECLARED_SOIL_MOISTURE_UNITS = frozenset({"vwc_pct", "available_pct", "m3/m3"})
 #: بابٍ يبني `SoilObservation` — لا نسخةَ ثانية هنا. يُستدعى مبكّراً ليُسمّى الخطأُ قبل
 #: بناء الكائن، والعقدُ يكرّره عند البناء فلا يُتجاوَز من بابٍ لا يمرّ بهذا الملفّ.
 _require_soil_moisture_measurement = require_soil_moisture_measurement
+
+
+def _ec_property(
+    prop: str, source_type: SoilObservationSource, method_by_property: dict[str, str]
+) -> str:
+    """The profile property an EC value belongs in; ``ec`` is reserved for ECe.
+
+    - a sensor's EC is bulk EC (``SENSOR_EC_PROPERTY``);
+    - ``ec_dsm`` is routed by its declared extraction method, and with no method it is
+      ``ec_unspecified`` (as the platform's lab bridge does);
+    - ``ec`` keeps its ECe meaning unless a different extraction method is declared.
+    """
+    if source_type == SoilObservationSource.SENSOR:
+        return SENSOR_EC_PROPERTY
+    method = method_by_property.get("ec") or method_by_property.get(prop)
+    if prop == "ec_dsm" or method is not None:
+        return lab_ec_property(method)
+    return "ec"
 
 
 def observations_from_properties(
@@ -103,10 +123,14 @@ def observations_from_properties(
             "cec_cmol_kg": "cec",
             "calcium_carbonate_pct": "calcium_carbonate",
         }.get(prop, prop)
+        if canonical == "ec":
+            canonical = _ec_property(prop, source_type, method_by_property or {})
         identity = f"{source_type.value}:{source_id}:{canonical}:{depth_from_cm}:{depth_to_cm}"
         prior_id = (supersedes_observation_ids or {}).get(canonical)
         # Keyed like observed_at_by_property: by the canonical name, the raw name as fallback.
         method = (method_by_property or {}).get(canonical) or (method_by_property or {}).get(prop)
+        if method is None and prop in {"ec", "ec_dsm"}:
+            method = (method_by_property or {}).get("ec")
         if prior_id:
             identity = "correction:" + hashlib.sha256(f"{identity}:{prior_id}".encode()).hexdigest()
         out.append(

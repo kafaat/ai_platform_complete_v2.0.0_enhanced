@@ -20,7 +20,7 @@ import soil_science
 import soilgrids_cache
 import soilgrids_client
 from fastapi import APIRouter, Header, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 router = APIRouter()
 
@@ -40,7 +40,7 @@ _CACHE = soilgrids_cache.SoilGridsCache(
 )
 
 
-class SuitabilityRequest(BaseModel):
+class SuitabilityRequest(main.SoilEceInput):
     """خصائص تربة لتقييم القوام + ملاءمة المحصول (كلّها اختياريّة — تُقيَّم المتوفّرة)."""
 
     clay: float | None = Field(None, ge=0, le=100)
@@ -69,7 +69,7 @@ async def soil_suitability(req: SuitabilityRequest, x_agent_token: str = Header(
         result = _interpret(req.clay, req.sand, req.silt, req.ph, req.ec)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
-    return {"source": "input", **result}
+    return {"source": "input", "ec_quantity": req.ec_quantity, **result}
 
 
 @router.get("/v1/soil/soilgrids")

@@ -14,10 +14,11 @@ import sys
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
+from typing import Literal
 
 import asyncpg
 from fastapi import FastAPI, Header, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # بلا try/except قصداً: الوحدة stdlib-only وتُنسخ إلى الصورة، فغيابُها عطلُ توصيلٍ
 # يجب أن يُرى لا أن يُبتلَع إلى بديلٍ أضعف (درسُ GUARDRAIL-FLAGS-FILE-NOT-IN-ANY-IMAGE-01).
@@ -195,6 +196,20 @@ class SoilReading(BaseModel):
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=256)
     # deprecated compatibility only; authoritative tenant comes from X-Tenant-Id/field owner.
     tenant_id: str = ""
+
+
+class SoilEceInput(BaseModel):
+    """Base of a request whose ``ec`` is soil ECe (saturated-paste extract, dS/m).
+
+    Crop salinity tolerances are ECe thresholds; a 1:5 extract, irrigation-water ECw
+    or a sensor's bulk EC compared with them gives a wrong verdict. Unknown fields are
+    refused (422), so method/medium metadata is never silently dropped, and
+    ``ec_quantity`` may only name ``soil_ece``. No conversion between EC methods.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    ec_quantity: Literal["soil_ece"] = "soil_ece"
 
 
 # ─── تسجيل الراوترات المُفكَّكة (في النهاية: بعد app وكلّ الرموز المشتركة) ──────
