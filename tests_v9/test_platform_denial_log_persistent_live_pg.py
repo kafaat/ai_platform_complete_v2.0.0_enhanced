@@ -425,3 +425,49 @@ def test_another_tenants_row_with_the_callers_user_id_stays_hidden():
         seen = json.dumps(res["body"])
         assert mine in seen, (role, "caller's own row missing", seen)
         assert theirs not in seen, (role, "another tenant's row leaked via user_id", seen)
+
+
+def test_a_denial_that_failed_to_write_is_written_once_the_database_returns(platform):
+    """DATA-04: the failed batch used to be popped and lost; it now waits for the next flush."""
+    import asyncpg
+
+    main, audit, store = platform["m"], platform["audit"], platform["store"]
+    tenant = str(uuid.uuid4())
+    result: dict = {}
+
+    async def outage_then_recovery():
+        closed = await asyncpg.create_pool(DSN, min_size=1, max_size=2, statement_cache_size=0)
+        await closed.close()
+        platform["mp"].setattr(main, "_DB_POOL", closed)
+        audit.clear()
+        store.bind(lambda: main._DB_POOL)
+        healthy = None
+        try:
+            async with _client(main) as c:
+                user_id, hdr = _token(main, tenant, "viewer")
+                assert (await c.get(_ENDPOINT, headers=hdr)).status_code == 403
+                result["during_outage"] = await store.flush()
+                result["pending_after_failure"] = store.stats()["pending"]
+                healthy = await asyncpg.create_pool(
+                    DSN, min_size=1, max_size=2, statement_cache_size=0
+                )
+                platform["mp"].setattr(main, "_DB_POOL", healthy)
+                result["after_recovery"] = await store.flush()
+                result["second_flush"] = await store.flush()
+                result["stats"] = store.stats()
+                audit.clear()  # the in-memory ring can no longer answer for the database
+                _, auditor = _token(main, tenant, "owner")
+                result["read"] = (await c.get(_ENDPOINT, headers=auditor)).json()
+                result["user_id"] = user_id
+        finally:
+            store.unbind()
+            if healthy is not None:
+                await healthy.close()
+
+    asyncio.run(outage_then_recovery())
+    assert result["during_outage"] == 0 and result["pending_after_failure"] == 1, result
+    assert result["after_recovery"] == 1 and result["second_flush"] == 0, result
+    assert result["stats"]["pending"] == 0 and result["stats"]["last_success_at"], result
+    body = result["read"]
+    assert body["source"] != "memory", body
+    assert [d["user_id"] for d in body["denials"]] == [result["user_id"]], body
