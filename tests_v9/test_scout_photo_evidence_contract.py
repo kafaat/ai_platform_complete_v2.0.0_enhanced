@@ -277,7 +277,7 @@ def test_role_sets_match_the_platform_role_aliases():
     """Upload ⇔ OBSERVATION_RECORD, read ⇔ OBSERVATION_VIEW (api/main.py:_ROLE_ALIASES)."""
     import media_api
 
-    main_src = read("services/sahool-platform/api/main.py")
+    main_src = read("services/sahool-platform/api/platform_runtime.py")
     block = main_src[main_src.index("_ROLE_ALIASES: dict[str, UserRole] = {") :]
     block = block[: block.index("}")]
     aliases = dict(re.findall(r'"(\w+)": UserRole\.(\w+)', block))

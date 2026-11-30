@@ -51,7 +51,7 @@ def test_all_jwt_decoders_validate_audience():
 @pytest.mark.unit
 def test_issuers_emit_aud_sahool():
     auth = open(os.path.join(ROOT, "services/auth/main.py"), encoding="utf-8").read()
-    plat = open(os.path.join(ROOT, "services/sahool-platform/api/main.py"), encoding="utf-8").read()
+    plat = open(os.path.join(ROOT, "services/sahool-platform/api/platform_runtime.py"), encoding="utf-8").read()
     # regex مرن (يقبل '/" ومسافات) — لا يكسره إعادة تنسيق
     aud_re = re.compile(r"""['"]aud['"]\s*:\s*['"]sahool['"]""")
     assert aud_re.search(auth), "auth لا يُصدر aud=sahool"

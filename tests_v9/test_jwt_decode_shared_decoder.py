@@ -54,7 +54,7 @@ MIGRATED = {
     "services/local-ai-rag/main.py": ("python-jose", 1),
     "services/odoo-bridge/main.py": ("python-jose", 1),
     "services/sahool-platform/api/chat_proxy_reference.py": ("pyjwt", 1),
-    "services/sahool-platform/api/main.py": ("pyjwt", 1),
+    "services/sahool-platform/api/platform_runtime.py": ("pyjwt", 1),
     "services/sahool-platform/api/routers/auth.py": ("pyjwt", 1),
     "services/supervisor-agent/main.py": ("pyjwt", 1),
     "services/tts-service/main.py": ("python-jose", 1),
