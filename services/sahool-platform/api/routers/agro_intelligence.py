@@ -678,7 +678,11 @@ async def _chemical_lineage_gate(
                 violations.append("RECOMMENDATION_NOT_DELIVERED")
             if not stored_recommendation_authorizes(stored.get("recommendation"), wo["wo_type"]):
                 violations.append("RECOMMENDATION_DOES_NOT_AUTHORIZE_WO_TYPE")
-            if stored.get("field_id") and str(stored["field_id"]) != str(wo["field_id"]):
+            if not stored.get("field_id"):
+                # A field-less row is not a recommendation for THIS field: it cannot
+                # authorize a chemical order on whichever field the request names.
+                violations.append("RECOMMENDATION_FIELD_UNBOUND")
+            elif str(stored["field_id"]) != str(wo["field_id"]):
                 violations.append("RECOMMENDATION_FIELD_MISMATCH")
             stored_crop = (stored.get("crop") or "").strip() or None
             if crop and stored_crop and crop.lower() != stored_crop.lower():

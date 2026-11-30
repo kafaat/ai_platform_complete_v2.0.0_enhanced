@@ -362,7 +362,13 @@ def test_another_tenant_cannot_create_a_task_from_the_work_order(monkeypatch):
 
 
 async def _stored_recommendation(
-    w: _World, tenant_key: str, *, crop="wheat", delivered=True, recommendation=None
+    w: _World,
+    tenant_key: str,
+    *,
+    crop="wheat",
+    delivered=True,
+    recommendation=None,
+    field_bound=True,
 ):
     rec_id = f"rec_chem_{uuid.uuid4().hex[:10]}"
     if recommendation is None:
@@ -376,7 +382,7 @@ async def _stored_recommendation(
             " content_digest, recommendation) VALUES ($1, $2::uuid, $3, $4, $5, $6, $7::jsonb)",
             rec_id,
             w.tenants[tenant_key],
-            w.fields[tenant_key],
+            w.fields[tenant_key] if field_bound else None,
             crop,
             delivered,
             uuid.uuid4().hex + uuid.uuid4().hex,
@@ -449,6 +455,9 @@ def test_chemical_work_order_needs_the_tenants_stored_delivered_recommendation(m
         assert "RECOMMENDATION_DOES_NOT_AUTHORIZE_WO_TYPE" in await refused(
             "a", _chemical_body(w, "a", irrigation_rec)
         )
+        # a delivered spraying recommendation stored with no field authorizes no field
+        unbound = await _stored_recommendation(w, "a", field_bound=False)
+        assert "RECOMMENDATION_FIELD_UNBOUND" in await refused("a", _chemical_body(w, "a", unbound))
         # a spraying recommendation does not authorize a fertilization order
         assert "RECOMMENDATION_DOES_NOT_AUTHORIZE_WO_TYPE" in await refused(
             "a", _chemical_body(w, "a", rec_a, wo_type="fertilization")
