@@ -1,5 +1,15 @@
 import { kongApi } from './client';
 
+/**
+ * Capability-registry owner of this client (static link read by
+ * scripts/ci/capability_mapping_engine.py from functional text). Most of its calls are
+ * STAC root/search with quality filters and the scene ranking / processing plan under
+ * `/api/v1/gis/cloud-native/`; the other endpoints it calls are secondary. Keep this
+ * comment free of other capability IDs and registry terms: the scanner reads .ts files
+ * raw, comments included.
+ */
+export const GIS_CLOUD_NATIVE_CAPABILITY_ID = 'SAT-001' as const;
+
 export interface StacSearchParams {
   field_id?: string;
   index_type?: string;
