@@ -58,7 +58,7 @@ medium,agriai-engine,function,is_supported,services/agriai-engine/sim_crop_regis
 medium,agriai-engine,function,simulation_capability_report,services/agriai-engine/simulation_capability.py,109,0,review_before_delete,False
 medium,agriai-engine,function,teardown_module,services/agriai-engine/tests/test_production_readiness_truth.py,60,0,review_before_delete,False
 medium,ai-agronomist,class,ABTestingRuntime,services/ai_agronomist/ab_testing.py,1,0,review_before_delete,False
-medium,ai-agronomist,function,store_backend_name,services/ai_agronomist/agent_stores.py,354,0,review_before_delete,False
+medium,ai-agronomist,function,store_backend_name,services/ai_agronomist/agent_stores.py,365,0,review_before_delete,False
 medium,ai-agronomist,function,build_evidence_response,services/ai_agronomist/ai_evidence_runtime.py,1009,0,review_before_delete,False
 medium,ai-agronomist,class,ChaosRuntime,services/ai_agronomist/chaos_runtime.py,1,0,review_before_delete,False
 medium,ai-agronomist,class,ComplianceValidator,services/ai_agronomist/compliance_validator.py,1,0,review_before_delete,False
@@ -184,8 +184,8 @@ medium,sahool-platform,function,append_water_analysis_revision,services/sahool-p
 medium,sahool-platform,function,plan_and_maybe_emit,services/sahool-platform/api/lexicographic_mpc_bridge.py,123,0,review_before_delete,False
 medium,sahool-platform,function,rate_limit_middleware,services/sahool-platform/api/main.py,829,0,review_before_delete,False
 medium,sahool-platform,function,should_fail,services/sahool-platform/api/offline_pending_db.py,71,0,review_before_delete,False
-medium,sahool-platform,function,reclaim_stuck_processing,services/sahool-platform/api/offline_pending_db.py,253,0,review_before_delete,False
-medium,sahool-platform,function,clear_processed,services/sahool-platform/api/offline_pending_db.py,279,0,review_before_delete,False
+medium,sahool-platform,function,reclaim_stuck_processing,services/sahool-platform/api/offline_pending_db.py,274,0,review_before_delete,False
+medium,sahool-platform,function,clear_processed,services/sahool-platform/api/offline_pending_db.py,300,0,review_before_delete,False
 medium,sahool-platform,class,SyncContractIssue,services/sahool-platform/api/offline_sync_contracts.py,30,0,review_before_delete,False
 medium,sahool-platform,function,validate_sync_batch,services/sahool-platform/api/offline_sync_contracts.py,119,0,review_before_delete,False
 medium,sahool-platform,function,fetch_synced_operations,services/sahool-platform/api/offline_sync_db.py,185,0,review_before_delete,False
@@ -239,7 +239,7 @@ medium,sahool-platform,class,JsonModelRegistry,services/sahool-platform/core/mlo
 medium,sahool-platform,function,should_promote,services/sahool-platform/core/mlops_runtime.py,83,0,review_before_delete,False
 medium,sahool-platform,function,detect_metric_drift,services/sahool-platform/core/mlops_runtime.py,99,0,review_before_delete,False
 medium,sahool-platform,function,multi_season_summary,services/sahool-platform/core/multi_season_analytics.py,275,0,review_before_delete,False
-medium,sahool-platform,class,ConnectivityState,services/sahool-platform/core/offline_first.py,362,0,review_before_delete,False
+medium,sahool-platform,class,ConnectivityState,services/sahool-platform/core/offline_first.py,388,0,review_before_delete,False
 medium,sahool-platform,function,propagate_add,services/sahool-platform/core/provenance.py,124,0,review_before_delete,False
 medium,sahool-platform,class,ReferenceProvenance,services/sahool-platform/core/rag/production_qdrant.py,266,0,review_before_delete,False
 medium,sahool-platform,class,HttpEmbeddingProvider,services/sahool-platform/core/rag/production_qdrant.py,809,0,review_before_delete,False
@@ -688,11 +688,11 @@ medium,shared,function,assess_agronomic_model_candidate,shared/mlops/agronomic_c
 medium,shared,function,register_dataset_version,shared/mlops/runtime.py,265,0,review_before_delete,False
 medium,shared,function,agricultural_evaluation_profile,shared/mlops/runtime.py,333,0,review_before_delete,False
 medium,shared,function,is_written,shared/notification_delivery_state.py,44,0,review_before_delete,False
-medium,shared,function,compute_earthworks,shared/precision_agriculture/earthworks.py,569,0,review_before_delete,False
-medium,shared,function,cross_section,shared/precision_agriculture/earthworks.py,817,0,review_before_delete,False
-medium,shared,function,suggest_best_fit_plane,shared/precision_agriculture/earthworks.py,908,0,review_before_delete,False
-medium,shared,function,parse_survey_points_csv,shared/precision_agriculture/earthworks.py,976,0,review_before_delete,False
-medium,shared,function,grid_from_survey_points,shared/precision_agriculture/earthworks.py,1034,0,review_before_delete,False
+medium,shared,function,cross_section,shared/precision_agriculture/earthworks.py,819,0,review_before_delete,False
+medium,shared,function,suggest_best_fit_plane,shared/precision_agriculture/earthworks.py,910,0,review_before_delete,False
+medium,shared,function,parse_survey_points_csv,shared/precision_agriculture/earthworks.py,978,0,review_before_delete,False
+medium,shared,function,grid_from_survey_points,shared/precision_agriculture/earthworks.py,1036,0,review_before_delete,False
+medium,shared,function,compute_earthworks_from_rtk,shared/precision_agriculture/earthworks.py,1119,0,review_before_delete,False
 medium,shared,function,decide,shared/precision_agriculture/fertigation_plan.py,124,0,review_before_delete,False
 medium,shared,function,delivered_kg,shared/precision_agriculture/fertigation_plan.py,206,0,review_before_delete,False
 medium,shared,function,p2o5_from_p,shared/precision_agriculture/nutrient_units.py,20,0,review_before_delete,False
@@ -700,7 +700,6 @@ medium,shared,function,k2o_from_k,shared/precision_agriculture/nutrient_units.py
 medium,shared,function,project_observation,shared/precision_agriculture/pail_om_edge.py,31,0,review_before_delete,False
 medium,shared,function,import_observation_projection,shared/precision_agriculture/pail_om_edge.py,110,0,review_before_delete,False
 medium,shared,function,import_survey_file,shared/precision_agriculture/rtk_survey.py,1487,0,review_before_delete,False
-medium,shared,function,grid_idw,shared/precision_agriculture/rtk_survey.py,1510,0,review_before_delete,False
 medium,shared,function,bind_plot_outcomes,shared/precision_agriculture/trial_spatial.py,455,0,review_before_delete,False
 medium,shared,function,would_reject_counts,shared/security/access_tokens.py,123,0,review_before_delete,False
 medium,shared,function,reset_would_reject_counts,shared/security/access_tokens.py,132,0,review_before_delete,False

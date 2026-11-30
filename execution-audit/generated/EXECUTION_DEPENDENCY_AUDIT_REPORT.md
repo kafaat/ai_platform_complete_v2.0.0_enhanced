@@ -6,8 +6,8 @@
 
 - Python files parsed: **2303**
 - FastAPI-style route handlers: **1100**
-- Static function-call edges: **128444**
-- Dead-code candidates: **711**
+- Static function-call edges: **128507**
+- Dead-code candidates: **710**
 - Duplicate function groups: **66**
 - Automatic deletions: **0**
 

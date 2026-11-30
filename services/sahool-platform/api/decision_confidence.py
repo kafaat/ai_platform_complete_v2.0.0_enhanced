@@ -80,16 +80,24 @@ def fuse_decision_confidence(components: dict, *, generated_at: str | None = Non
             }
         )
 
+    total_weight = sum(_WEIGHTS.values())
     if present:
         wsum = sum(_WEIGHTS[k] for k in present)
+        coverage_ratio = round(_clamp(wsum / total_weight), 3)
         confidence = round(_clamp(sum(present[k] * _WEIGHTS[k] for k in present) / wsum), 3)
     else:
+        coverage_ratio = 0.0
         confidence = None
 
+    coverage_capped = False
     if confidence is None:
         level = "insufficient"
     elif confidence >= 0.75:
-        level = "high"
+        if coverage_ratio < 0.5:
+            level = "medium"
+            coverage_capped = True
+        else:
+            level = "high"
     elif confidence >= 0.5:
         level = "medium"
     else:
@@ -106,6 +114,8 @@ def fuse_decision_confidence(components: dict, *, generated_at: str | None = Non
         "provenance": {
             "calibrated": "not_applicable",
             "thresholds_estimated": True,  # الأوزان/العتبات تقديريّة غير معايَرة
+            "coverage_ratio": coverage_ratio,
+            "coverage_capped": coverage_capped,
             "note_ar": (
                 "ثقة القرار تركيبة موزونة شفّافة (حسّاس/دليل/استشعار/طقس) على المصادر "
                 "المتوفّرة فقط — الأوزان تقديريّة غير معايَرة، والمصدر الغائب يُعلَن missing "

@@ -15,24 +15,24 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 46,
-    "files_scanned": 7825,
+    "files_scanned": 7826,
     "files_by_kind": {
       "backend": 1325,
       "database": 366,
       "governance": 92,
       "mobile": 429,
       "other": 2270,
-      "tests": 2750,
+      "tests": 2751,
       "web": 593
     },
     "unmapped_artifacts": 3731,
     "ambiguous_artifacts": 268,
     "files_by_reading": {
-      "python_functional": 4257,
+      "python_functional": 4258,
       "raw": 3568
     },
-    "test_dependency_files": 2096,
-    "test_dependency_edges": 5731,
+    "test_dependency_files": 2097,
+    "test_dependency_edges": 5742,
     "test_dependency_bounded_files": 1204,
     "test_dependency_unresolved_relations": 561
   },
@@ -11568,6 +11568,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_feasibility_quantities.py",
+          "score": 12,
+          "signals": [
+            "content:dem",
+            "content:slope"
+          ]
+        },
+        {
           "path": "services/decision-service/tests/test_s5_exec_01_outcome_record_idempotency.py",
           "score": 11,
           "signals": [
@@ -12038,7 +12046,7 @@
         "events": 69,
         "web": 13,
         "mobile": 4,
-        "tests": 43,
+        "tests": 44,
         "governance": 0,
         "other_evidence": 39
       },
@@ -45249,6 +45257,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_ai_rag_sync_gaps_remediation.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_ai_runtime_readiness.py",
       "kind": "tests"
     },
@@ -46182,10 +46194,6 @@
     },
     {
       "path": "tests_v9/test_fcm_http_v1.py",
-      "kind": "tests"
-    },
-    {
-      "path": "tests_v9/test_feasibility_quantities.py",
       "kind": "tests"
     },
     {
@@ -78628,6 +78636,56 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_ai_rag_sync_gaps_remediation.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "reads_repository_data_file"
+      ],
+      "edges": [
+        {
+          "source": "services/ai_agronomist/__init__.py",
+          "kind": "import",
+          "line": 22
+        },
+        {
+          "source": "services/ai_agronomist/agent_stores.py",
+          "kind": "import",
+          "line": 22
+        },
+        {
+          "source": "services/sahool-platform/api/decision_confidence.py",
+          "kind": "import",
+          "line": 120
+        },
+        {
+          "source": "services/sahool-platform/api/field_state_projection.py",
+          "kind": "import",
+          "line": 137
+        },
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 162
+        },
+        {
+          "source": "services/sahool-platform/api/routers/sync.py",
+          "kind": "import",
+          "line": 162
+        },
+        {
+          "source": "services/sahool-platform/core/offline_first.py",
+          "kind": "import",
+          "line": 163
+        },
+        {
+          "source": "services/sahool-platform/core/rag/production_qdrant.py",
+          "kind": "import",
+          "line": 35
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_ai_rag_tenant_corpus_empty_degrade.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -86476,32 +86534,42 @@
         {
           "source": "services/sahool-platform/api/feasibility_models.py",
           "kind": "import",
-          "line": 31
+          "line": 33
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 779
+          "line": 788
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 780
+          "line": 789
         },
         {
           "source": "services/sahool-platform/api/routers/economics.py",
           "kind": "import",
-          "line": 780
+          "line": 789
+        },
+        {
+          "source": "shared/precision_agriculture/earthworks.py",
+          "kind": "import",
+          "line": 813
         },
         {
           "source": "tests_v9/test_farmland_p1_network.py",
           "kind": "import",
-          "line": 32
+          "line": 34
         },
         {
           "source": "tests_v9/test_hourly_energy_aware_irrigation_mpc.py",
           "kind": "import",
-          "line": 33
+          "line": 35
+        },
+        {
+          "source": "tests_v9/test_rtk_survey.py",
+          "kind": "import",
+          "line": 36
         }
       ],
       "unresolved": []
@@ -98254,9 +98322,14 @@
       ],
       "edges": [
         {
-          "source": "shared/precision_agriculture/rtk_survey.py",
+          "source": "shared/precision_agriculture/earthworks.py",
           "kind": "import",
           "line": 15
+        },
+        {
+          "source": "shared/precision_agriculture/rtk_survey.py",
+          "kind": "import",
+          "line": 21
         }
       ],
       "unresolved": []
