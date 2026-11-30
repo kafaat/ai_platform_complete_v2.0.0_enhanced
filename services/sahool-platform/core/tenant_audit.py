@@ -31,6 +31,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import uuid
 from collections import deque
 from collections.abc import Callable
@@ -142,10 +143,24 @@ _SELECT_SQL = (
     "WHERE tenant_id = $1::uuid AND action LIKE 'denial:%' "
     "ORDER BY created_at DESC, id DESC LIMIT $2"
 )
+#: DATA-05: the summary counts a stated window, not the whole history. The v294 partial index
+#: bounds the page read; an all-time GROUP BY still grows with the log, so its cost is bounded
+#: by time instead and the window is reported next to the counts.
+_SUMMARY_WINDOW_DAYS_MAX = 366
 _SUMMARY_SQL = (
     "SELECT action, count(*) AS n, max(created_at) AS last_at FROM audit_log "
-    "WHERE tenant_id = $1::uuid AND action LIKE 'denial:%' GROUP BY action"
+    "WHERE tenant_id = $1::uuid AND action LIKE 'denial:%' "
+    "AND created_at >= now() - make_interval(days => $2::int) GROUP BY action"
 )
+
+
+def summary_window_days() -> int:
+    """Days the durable denial summary covers (``SAHOOL_DENIAL_SUMMARY_WINDOW_DAYS``, 1..366)."""
+    try:
+        days = int(os.getenv("SAHOOL_DENIAL_SUMMARY_WINDOW_DAYS", "30"))
+    except ValueError:
+        days = 30
+    return min(max(days, 1), _SUMMARY_WINDOW_DAYS_MAX)
 
 
 def _as_tenant_uuid(value: str | None) -> str | None:
@@ -370,7 +385,8 @@ class DenialStore:
             denials.append(item)
         by_kind: dict[str, int] = {}
         total, last = 0, None
-        for row in await conn.fetch(_SUMMARY_SQL, tenant):
+        window_days = summary_window_days()
+        for row in await conn.fetch(_SUMMARY_SQL, tenant, window_days):
             kind = str(row["action"])[len(_ACTION_PREFIX) :]
             by_kind[kind] = by_kind.get(kind, 0) + int(row["n"])
             total += int(row["n"])
@@ -381,6 +397,7 @@ class DenialStore:
             "buffer_capacity": capacity,
             "by_kind": by_kind,
             "last_at": _iso(last),
+            "window_days": window_days,
         }
         return denials, summary
 

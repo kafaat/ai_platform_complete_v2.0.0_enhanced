@@ -261,7 +261,14 @@ def test_denials_survive_a_restart_and_each_tenant_reads_only_its_own(platform):
             assert body["summary"]["total"] == len(denied[tenant])
             assert body["summary"]["by_kind"] == {"permission": len(denied[tenant])}
             assert body["summary"]["last_at"] == seen[0]["at"]
-            assert set(body["summary"]) == {"total", "buffer_capacity", "by_kind", "last_at"}
+            assert set(body["summary"]) == {
+                "total",
+                "buffer_capacity",
+                "by_kind",
+                "last_at",
+                "window_days",
+            }
+            assert body["summary"]["window_days"] == 30
         # B's denials are newer than A's, so limit=1 for A proves the filter came first.
         newest = out["limit1"][tenant]["denials"]
         assert [d["user_id"] for d in newest] == [denied[tenant][-1]], newest
