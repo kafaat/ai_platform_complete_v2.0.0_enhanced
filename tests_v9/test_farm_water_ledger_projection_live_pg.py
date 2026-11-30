@@ -168,6 +168,11 @@ class Live:
             async with self.admin.transaction():
                 await self.admin.execute("SET LOCAL session_replication_role = replica")
                 for table in (
+                    "irrigation_water_ledger_reconciliations",
+                    "canonical_as_applied_irrigation_truths",
+                    "as_applied_irrigation_observations",
+                    "as_applied_irrigation_receipts",
+                    "as_applied_irrigation_runs",
                     "farm_water_records",
                     "farm_operation_ledger",
                     "water_ledger",
@@ -678,3 +683,109 @@ async def test_verified_water_leaves_a_persons_report_alone(monkeypatch):
         assert row["irrigation_mm"] == pytest.approx(25.0) and row["irrigation_reported_by"] == (
             live.farmer
         )
+
+
+# ── closed loop: a measured run reconciles on PostgreSQL and books its water once ──
+
+_DIGEST = "a" * 64
+
+
+async def _seed_as_applied_run(live) -> str:
+    """A measured run: 50 l/s for 20 min over 5 ha is 1.2 mm gross, fully covered."""
+    run_id = str(uuid.uuid4())
+    controller = str(uuid.uuid4())
+    now = _dt.datetime.now(_dt.UTC)
+    await live.admin.execute(
+        "INSERT INTO as_applied_irrigation_runs (id, tenant_id, field_id, season_id, machine_id,"
+        " controller_id, decision_id, authorization_id, execution_plan_id, plan_digest,"
+        " planned_depth_mm, planned_volume_m3, planned_area_ha, irrigation_capability_digest,"
+        " commissioning_certification_digest, decision_content_digest, planned_start_at,"
+        " planned_end_at) VALUES ($1::uuid, $2::uuid, $3, $4, $5::uuid, $6::uuid, 'dec-1',"
+        " 'auth-1', $7, $8, 1.2, 60.0, 5.0, $8, $8, $8, $9, $10)",
+        run_id,
+        live.tenant,
+        live.field_id,
+        live.season_id,
+        str(uuid.uuid4()),
+        controller,
+        f"plan-{run_id[:8]}",
+        _DIGEST,
+        now - _dt.timedelta(minutes=20),
+        now - _dt.timedelta(minutes=5),
+    )
+    for seq, (state, minutes) in enumerate((("running", 22), ("completed", 2))):
+        await live.admin.execute(
+            "INSERT INTO as_applied_irrigation_receipts (tenant_id, run_id, controller_id,"
+            " receipt_id, state, sequence_number, observed_at, controller_command_digest,"
+            " payload_digest, receipt_digest) VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6,"
+            " $7, $8, $8, $9)",
+            live.tenant,
+            run_id,
+            controller,
+            f"r{seq}-{run_id[:8]}",
+            state,
+            seq,
+            now - _dt.timedelta(minutes=minutes),
+            _DIGEST,
+            uuid.uuid4().hex * 2,
+        )
+    observations = [
+        ("flow", 50.0, "lps"),
+        ("pressure", 2.5, "bar"),
+        ("runtime", 20.0, "minutes"),
+        ("position", 0.0, "percent"),
+        ("position", 100.0, "percent"),
+    ]
+    for seq, (kind, value, unit) in enumerate(observations, start=1):
+        await live.admin.execute(
+            "INSERT INTO as_applied_irrigation_observations (tenant_id, run_id, controller_id,"
+            " observation_type, sequence_number, observed_at, value, unit, source_message_id,"
+            " payload_digest, observation_digest) VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5,"
+            " $6, $7, $8, $9, $10, $11)",
+            live.tenant,
+            run_id,
+            controller,
+            kind,
+            seq,
+            now - _dt.timedelta(minutes=7 - seq),
+            value,
+            unit,
+            f"m{seq}-{run_id[:8]}",
+            _DIGEST,
+            uuid.uuid4().hex * 2,
+        )
+    return run_id
+
+
+async def _reconcile(live, run_id: str) -> dict:
+    from api.irrigation_closed_loop_runtime import reconcile_irrigation_run
+
+    async with live.app_pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", live.tenant)
+            return await reconcile_irrigation_run(conn, run_id=run_id)
+
+
+async def test_a_verified_run_is_booked_once_and_its_replay_is_a_no_op(monkeypatch):
+    """The closed-loop reconcile on PostgreSQL: the truth's ISO timestamps were bound to
+    TIMESTAMPTZ as strings, so asyncpg refused the run before any water was booked."""
+    async with Live(monkeypatch) as live:
+        await live.admin.execute(
+            "UPDATE fields SET irrigation_efficiency_pct=70 WHERE field_id=$1", live.field_id
+        )
+        run_id = await _seed_as_applied_run(live)
+        out = await _reconcile(live, run_id)
+        assert out["status"] == "reconciled" and out["ledger_booked"] is True, out
+        assert out["infiltrated_depth_mm"] == pytest.approx(0.84), out
+        day = _dt.date.fromisoformat(out["ledger_date"])
+        ledger_sql = "SELECT irrigation_mm FROM water_ledger WHERE field_id=$1 AND ledger_date=$2"
+        assert await live.admin.fetchval(ledger_sql, live.field_id, day) == pytest.approx(0.84)
+        truth = await live.admin.fetchrow(
+            "SELECT actual_start_at, actual_end_at FROM canonical_as_applied_irrigation_truths"
+            " WHERE run_id=$1::uuid",
+            run_id,
+        )
+        assert truth["actual_start_at"] is not None and truth["actual_end_at"] is not None
+        replay = await _reconcile(live, run_id)
+        assert replay["idempotent_replay"] is True, replay
+        assert await live.admin.fetchval(ledger_sql, live.field_id, day) == pytest.approx(0.84)

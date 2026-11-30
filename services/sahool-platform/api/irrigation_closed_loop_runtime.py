@@ -30,6 +30,13 @@ def _rowdict(row: Any) -> dict[str, Any]:
     return dict(row or {})
 
 
+def _timestamp(value: Any) -> datetime | None:
+    """The truth carries ISO strings; asyncpg binds TIMESTAMPTZ only from datetime objects."""
+    if value is None or isinstance(value, datetime):
+        return value
+    return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+
+
 async def _load_plan(conn, run_id: str):
     row = await conn.fetchrow("SELECT * FROM as_applied_irrigation_runs WHERE id=$1::uuid", run_id)
     if row is None:
@@ -163,8 +170,8 @@ async def reconcile_irrigation_run(
         run_id,
         truth.status,
         truth.verification_status,
-        truth.actual_start_at,
-        truth.actual_end_at,
+        _timestamp(truth.actual_start_at),
+        _timestamp(truth.actual_end_at),
         truth.actual_runtime_minutes,
         truth.actual_depth_mm,
         truth.actual_area_ha,
