@@ -79,3 +79,71 @@ def test_phase9_12_routers_remain_service_token_protected():
         assert "dependencies=[Depends(_require_service_token)]" in src, (
             f"{fname}: phase router lost router-level service-token guard"
         )
+
+
+# ── ترتيب الاستيراد لا يُسقِط مسارات (كان يُتخطّى الراوتر نصف المستورَد صامتاً) ─────────────
+# استيراد وحدة راوتر قبل api.main كان يشغّل api.main من داخل استيرادها غير المكتمل، فيجد
+# register_routers وحدةً بلا ``router`` بعدُ فيتخطّاها: ١٣٩ راوتراً بلا مسارات في التطبيق،
+# وثلاث وحدات تفشل باستيراد راوتر-لراوتر لاسمٍ لم يُعرَّف.
+_IMPORT_FIRST = """
+import importlib, sys
+mod = importlib.import_module("api.routers." + sys.argv[1])
+import api.main as main
+key = lambda r: (r.path, tuple(sorted(getattr(r, "methods", None) or ())))
+app = {key(r) for r in main.app.routes}
+own = {key(r) for r in mod.router.routes}
+print(len(main.app.routes), len(own), len(own - app))
+"""
+
+
+@pytest.mark.parametrize(
+    "module",
+    ["agro_intelligence", "auth", "decision_record", "field_completeness", "service_proxy"],
+)
+def test_importing_a_router_first_registers_the_same_complete_route_table(module):
+    import subprocess
+
+    from api.main import app
+
+    root = os.path.abspath(os.path.join(CORE, "..", ".."))
+    env = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join([os.path.abspath(CORE), root]),
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    env.setdefault("JWT_SECRET", "x" * 40)
+    done = subprocess.run(
+        [sys.executable, "-c", _IMPORT_FIRST, module],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=300,
+        cwd=root,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    total, own, missing = (int(x) for x in done.stdout.split()[-3:])
+    assert own > 0 and missing == 0, done.stdout
+    assert total == len(app.routes), "import order changed the route table"
+
+
+def test_a_module_without_a_router_fails_registration_loudly(monkeypatch):
+    import types
+
+    from api import router_registry
+
+    class _App:
+        def include_router(self, _router):
+            pass
+
+    real_import = router_registry.importlib.import_module
+
+    def fake_import(name, *a, **k):
+        if name == "api.routers.agro_intelligence":
+            return types.ModuleType(name)  # no `router`, as a half-imported module looked
+        return real_import(name, *a, **k)
+
+    monkeypatch.setattr(router_registry.importlib, "import_module", fake_import)
+    with pytest.raises(router_registry.RouterRegistrationError, match="agro_intelligence"):
+        router_registry.register_routers(_App())
+    monkeypatch.setattr(router_registry, "ROUTERLESS_MODULES", frozenset({"agro_intelligence"}))
+    router_registry.register_routers(_App())  # an allow-listed helper module is skipped
