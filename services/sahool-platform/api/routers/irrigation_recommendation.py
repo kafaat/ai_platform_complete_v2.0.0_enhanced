@@ -29,13 +29,14 @@ from api.canonical_water_stress import (
     canonical_water_stress,
     water_stress_spectral_inputs,
 )
+from api.connection_lease import TenantConnectionLease
 
 # مرحلةُ المرشَّح تُستورَد ولا تُكرَّر: سلسلةٌ ثانيةٌ باسم `"candidate"` هنا كانت ستُطابِق
 # اليوم وتنحرف غداً، وشرطُ الإثبات يقارنها بما يُعيده المُسجِّل.
 from api.crop_decision_bridge import CANDIDATE_STAGE
 from api.decision_service_client import irrigation_candidate_lineage
 from api.decision_service_client import submit_irrigation_candidate as _submit_candidate_to_decision
-from api.field_context import _field_weather_context, field_irrigation_type
+from api.field_context import _field_weather_context, active_season_row, field_irrigation_type
 from api.field_context import field_elevation_or_none as _field_elevation_m
 from api.irrigation_engineering_workspace import (
     build_manual_source,
@@ -222,16 +223,12 @@ async def field_irrigation_recommendation(
                 status_code=422, detail="manual execution needs server water and weather evidence"
             )
 
-    async with tenant_connection(user) as conn:
+    async with TenantConnectionLease(lambda: tenant_connection(user)) as conn:
         # سياق الحقل + الموسم النشط (يرفع 404 إن غاب الحقل).
         field_lat, field_lon, crop, stage, days_since_sowing = await _field_weather_context(
             conn, field_id
         )
-        season = await conn.fetchrow(
-            "SELECT season_id, cultivar, irrigation_type FROM seasons WHERE field_id = $1 "
-            "AND status = 'active' ORDER BY created_at DESC LIMIT 1",
-            field_id,
-        )
+        season = await active_season_row(conn, field_id)
         season_id = season["season_id"] if season else None
         irrigation_type = await field_irrigation_type(conn, field_id, season)
         rainfed = irrigation_type == "rainfed"
@@ -251,6 +248,11 @@ async def field_irrigation_recommendation(
                 raise HTTPException(
                     status_code=409, detail="manual_canonical_water_not_operational"
                 )
+            # PERF-09: the connection was returned to the pool while weather-service answered.
+            # The season read before that wait must still be the active one.
+            current = await active_season_row(conn, field_id)
+            if (current["season_id"] if current else None) != season_id:
+                raise HTTPException(409, detail="manual_season_changed_during_evaluation")
             try:
                 canonical = manual_canonical_snapshot(
                     resolved.to_dict(),

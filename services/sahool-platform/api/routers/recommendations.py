@@ -30,6 +30,7 @@ from fastapi.responses import JSONResponse
 
 from api.api_models import OutcomeRecordRequest, RecommendationRequest
 from api.command_store import CommandStore
+from api.connection_lease import TenantConnectionLease
 from api.decision_service_client import (
     record_recommendation_outcome as _mirror_recommendation_outcome_to_service,
 )
@@ -195,7 +196,7 @@ async def _run_guarded_runtime_pipeline(user, req, api_req) -> JSONResponse | No
     )
 
     try:
-        async with tenant_connection(user) as conn:
+        async with TenantConnectionLease(lambda: tenant_connection(user)) as conn:
             canonical = await _compose_canonical(
                 conn, tenant_id=user.tenant_id, field_id=req.field_id
             )

@@ -663,3 +663,12 @@ def count_distinct_acquisition_dates(per_indicator: dict) -> int:
             if isinstance(observed, str) and len(observed) >= 10:
                 dates.add(observed[:10])
     return len(dates)
+
+
+async def active_season_row(conn, field_id: str):
+    """The field's active season as the irrigation recommendation reads it, or None."""
+    return await conn.fetchrow(
+        "SELECT season_id, cultivar, irrigation_type FROM seasons WHERE field_id = $1 "
+        "AND status = 'active' ORDER BY created_at DESC LIMIT 1",
+        field_id,
+    )

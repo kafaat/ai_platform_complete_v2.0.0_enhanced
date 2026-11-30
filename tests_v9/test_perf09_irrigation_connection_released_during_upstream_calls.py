@@ -420,3 +420,54 @@ async def test_the_route_hands_the_orchestrator_a_lease(monkeypatch):
     assert isinstance(received["conn"], TenantConnectionLease)
     assert out["execution_allowed"] is False and out["recommendation_only"] is True
     assert pool.held == 0
+
+
+async def test_composing_the_canonical_field_state_holds_no_connection_across_its_owners(
+    monkeypatch,
+):
+    """soil-service, raster-service and weather-service answer with the connection returned."""
+    import api.canonical_soil_state as soil
+    import api.canonical_spectral_state as spectral
+    import api.weather_service_client as weather_client
+    from api.routers import internal_service
+
+    domain = Domain()
+    pool = OneConnectionPool(domain)
+    seen: dict[str, tuple[int, bool]] = {}
+
+    class FieldConn(Conn):
+        async def fetchrow(self, sql, *args):
+            if "SELECT lat, lon FROM fields" in sql:
+                return {"lat": 15.3, "lon": 44.2}
+            return await super().fetchrow(sql, *args)
+
+    @asynccontextmanager
+    async def scope():
+        async with pool.scope():
+            yield FieldConn(domain)
+
+    def owner(name):
+        async def call(*args, **kwargs):
+            seen[name] = (pool.held, await pool.peer_can_borrow())
+            return None
+
+        return call
+
+    async def water_state(conn, **kwargs):
+        return {"schema_version": ""}
+
+    monkeypatch.setattr(water, "resolve_canonical_water_state", water_state)
+    monkeypatch.setattr(soil, "resolve_canonical_soil_state", owner("soil"))
+    monkeypatch.setattr(spectral, "resolve_canonical_spectral_state", owner("spectral"))
+    monkeypatch.setattr(weather_client, "get_canonical_field_weather", owner("weather"))
+    async with TenantConnectionLease(scope) as conn:
+        state = await internal_service._compose_canonical(conn, tenant_id="t1", field_id="f1")
+        assert conn.releases == 2  # soil+spectral together, then weather
+    assert seen == {"soil": (0, True), "spectral": (0, True), "weather": (0, True)}
+    assert state["operational_eligible"] is False and pool.held == 0
+
+    # The same composition on a plain connection keeps it for the whole call (the old shape).
+    seen.clear()
+    async with scope() as plain:
+        await internal_service._compose_canonical(plain, tenant_id="t1", field_id="f1")
+    assert seen == {"soil": (1, False), "spectral": (1, False), "weather": (1, False)}
