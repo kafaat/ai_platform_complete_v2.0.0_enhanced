@@ -234,3 +234,58 @@ def test_cycle_for_fertigation_is_blocked_with_no_verification():
     assert cyc["execution_plan"]["status"] == "safety_blocked"
     assert cyc["verification"] is None
     assert cyc["feature_store_batch"][0]["labels"] == {}
+
+
+@pytest.mark.parametrize(
+    "applied",
+    [
+        {"water_mm": 0},
+        {"water_mm": 0.0, "flow_lps": 0},
+        {"battery_pct": 87, "rssi": -60},
+        {"water_mm": -3.0},
+        {"water_mm": float("nan")},
+    ],
+)
+def test_a_zero_or_unrelated_reading_is_not_a_measured_application(applied):
+    plan = _irrigation_plan()
+    cid = plan["commands"][0]["command_id"]
+    out = verify_execution_effect(
+        plan, telemetry={"acknowledged_command_ids": [cid], "applied": applied}
+    )
+    assert out["status"] == "telemetry_confirmed", (applied, out["status"])
+    assert "acknowledgement_without_measured_application" in out["unverified_reasons"]
+
+
+def test_an_operation_this_runtime_does_not_build_is_never_dispatched():
+    plan = _irrigation_plan()
+    cmd = dict(plan["commands"][0])
+    cmd.update(
+        actuator_type="pivot_or_valve",
+        command={"operation": "inject_nutrient", "rate_kg_ha": 30},
+    )
+    plan = {**plan, "commands": [cmd]}
+    prep = build_dispatch_envelopes(plan, adapter_config=REAL, physical_actuation_enabled=True)
+    assert prep["envelopes"] == []
+    assert any(
+        d.startswith("operation_not_dispatchable:inject_nutrient") for d in prep["diagnostics"]
+    )
+    # An envelope handed straight to dispatch is blocked too, whatever the operation is called.
+    env = {
+        "envelope_id": "e2",
+        "command_id": "cmd_x",
+        "protocol": "mqtt",
+        "target_id": "valve-1",
+        "command": {"operation": "inject_nutrient", "rate_kg_ha": 30},
+        "mode": "real",
+        "physical_enabled": True,
+    }
+    result = dispatch_envelopes([env])["results"][0]
+    assert result["status"] == "blocked" and result["physical_effect"] is False
+    assert result["reason"] == "operation_not_dispatchable"
+
+
+def test_the_operations_the_runtime_builds_are_still_dispatched():
+    plan = _irrigation_plan()
+    prep = build_dispatch_envelopes(plan, adapter_config=REAL, physical_actuation_enabled=True)
+    assert len(prep["envelopes"]) == 1
+    assert prep["envelopes"][0]["command"]["operation"] == "apply_irrigation"

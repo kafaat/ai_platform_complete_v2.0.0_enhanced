@@ -380,15 +380,46 @@ def verify_execution_effect(
     }
 
 
+# A measured application is a POSITIVE amount of a quantity that describes applying something.
+# Any finite number used to count ("water_mm": 0, "battery_pct": 87, "rssi": -60 all passed),
+# so a zero or an unrelated reading turned an acknowledgement into EFFECT_VERIFIED.
+APPLICATION_MEASUREMENT_KEYS = frozenset(
+    {
+        "water_mm",
+        "applied_mm",
+        "applied_depth_mm",
+        "volume_m3",
+        "applied_volume_m3",
+        "volume_l",
+        "flow_lps",
+        "flow_m3h",
+        "rate_kg_ha",
+        "rate_l_ha",
+        "product_kg",
+        "product_l",
+        "sprayed_area_ha",
+    }
+)
+
+
 def _measured_values(applied: Any) -> dict[str, float]:
-    """Finite numeric measurements in an ``applied`` report; flags are not measurements."""
+    """Positive, finite application amounts in an ``applied`` report.
+
+    Only quantities that describe an application count, and only when greater than zero:
+    flags, counters, diagnostics and a zero amount are not evidence that anything was applied.
+    """
     if not isinstance(applied, dict) or applied.get("simulated"):
         return {}
-    return {
-        str(k): float(v)
-        for k, v in applied.items()
-        if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v))
-    }
+    out: dict[str, float] = {}
+    for k, v in applied.items():
+        if str(k) not in APPLICATION_MEASUREMENT_KEYS:
+            continue
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            continue
+        value = float(v)
+        if math.isfinite(value) and value > 0.0:
+            out[str(k)] = value
+    return out
 
 
 def _has_distribution_evidence(evidence: Any) -> bool:

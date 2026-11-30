@@ -164,6 +164,21 @@ def _is_fertilizer_command(cmd: dict[str, Any]) -> bool:
     )
 
 
+# Only the operations ``build_actuator_commands`` itself emits are dispatchable. A denylist of
+# fertilizer names alone let a hand-built plan through under any other name
+# ("inject_nutrient"); an operation this runtime did not build is refused, whatever it is called.
+DISPATCHABLE_OPERATIONS = frozenset({"apply_irrigation", "create_spray_task", "create_manual_task"})
+
+
+def _undispatchable_operation(cmd: dict[str, Any]) -> str | None:
+    """The command's operation when it is not one this runtime builds; ``None`` when allowed."""
+    payload = cmd.get("command")
+    operation = payload.get("operation") if isinstance(payload, dict) else None
+    if isinstance(operation, str) and operation in DISPATCHABLE_OPERATIONS:
+        return None
+    return str(operation) if operation is not None else "missing"
+
+
 def build_dispatch_envelopes(
     execution_plan: dict[str, Any],
     *,
@@ -195,6 +210,10 @@ def build_dispatch_envelopes(
     for cmd in commands:
         if _is_fertilizer_command(cmd):
             diagnostics.append(f"fertigation_not_enabled:{cmd.get('command_id')}")
+            continue
+        refused_operation = _undispatchable_operation(cmd)
+        if refused_operation is not None:
+            diagnostics.append(f"operation_not_dispatchable:{refused_operation}")
             continue
         protocol = normalize_protocol(cmd.get("protocol"))
         capability = capabilities.get(protocol)
@@ -266,6 +285,10 @@ def dispatch_envelopes(envelopes: list[dict[str, Any]]) -> dict[str, Any]:
         if _is_fertilizer_command(env):
             status = DispatchStatus.BLOCKED.value
             reason = "fertigation_not_enabled"
+            physical = False
+        elif _undispatchable_operation(env) is not None:
+            status = DispatchStatus.BLOCKED.value
+            reason = "operation_not_dispatchable"
             physical = False
         elif mode == DispatchMode.DISABLED.value:
             status = DispatchStatus.BLOCKED.value
