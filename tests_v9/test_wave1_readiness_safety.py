@@ -111,9 +111,11 @@ def test_open_meteo_host_matching_is_dot_anchored_and_httpx_logs_redacted(
 
     mod = _load_open_meteo_module()
     monkeypatch.setenv("OPEN_METEO_COMMERCIAL_MODE", "true")
-    monkeypatch.delenv("OPEN_METEO_API_KEY", raising=False)
+    # The key is set: deleting it here hid OPEN-METEO-KEY-SENT-TO-ANY-HOST, since a
+    # self-hosted URL then had nothing to leak (tests_v9/test_open_meteo_key_scope.py).
+    monkeypatch.setenv("OPEN_METEO_API_KEY", "test-sentinel-key-not-real-0002")
     # A self-hosted domain merely ending in "open-meteo.com" without a dot boundary
-    # must NOT be mistaken for an official open-meteo.com host.
+    # must NOT be mistaken for an official open-meteo.com host, nor receive the key.
     url, params = mod.prepare_open_meteo_request(
         "https://my-open-meteo.com/v1/forecast", {"latitude": 15.3}
     )

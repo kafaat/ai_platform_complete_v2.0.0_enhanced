@@ -164,3 +164,14 @@ condition = "AND"
 regexTarget = "secret"
 paths = ['''^services/vegetation-analysis-service/test_verification_delivery\.py$''']
 regexes = ['''^verification-delivery-key-0001$''']
+
+[[rules.allowlists]]
+description = "Test URL in the Open-Meteo host-matcher table (#1697, commit b89fa595), not an API credential; owner decision on #1697, 2026-11-29"
+# `https://customer-api.open-meteo.com:443/v1/forecast` carries no key and no query string;
+# generic-api-key reads the `:443/v1/forecast` after the `customer-api` label as a key
+# (extracted secret `443/v1/forecast`). The PR-range history scan re-reads b89fa595, so no
+# later commit can clear it. Exact file AND exact match (host, port, path): nothing broader.
+condition = "AND"
+regexTarget = "match"
+paths = ['''^tests_v9/test_open_meteo_key_scope\.py$''']
+regexes = ['''^customer-api\.open-meteo\.com:443/v1/forecast"$''']

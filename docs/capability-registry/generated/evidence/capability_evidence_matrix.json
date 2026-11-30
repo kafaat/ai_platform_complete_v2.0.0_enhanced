@@ -14128,6 +14128,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_open_meteo_key_scope.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_tool_contracts.py",
           "signal": "pytest.mark.unit"
         },
@@ -14161,6 +14166,7 @@
         "tests_v9/test_canonical_water_state_mpc.py",
         "tests_v9/test_capabilities.py",
         "tests_v9/test_mcp_weather_archive_host.py",
+        "tests_v9/test_open_meteo_key_scope.py",
         "tests_v9/test_tool_contracts.py",
         "tests_v9/test_v13_refinements.py",
         "tests_v9/test_weather_solar_fields.py"
