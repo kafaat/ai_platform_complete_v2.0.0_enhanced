@@ -40,7 +40,7 @@ _CACHE = soilgrids_cache.SoilGridsCache(
 )
 
 
-class SuitabilityRequest(main.SoilEceInput):
+class SuitabilityRequest(soil_science.SoilEceInput):
     """خصائص تربة لتقييم القوام + ملاءمة المحصول (كلّها اختياريّة — تُقيَّم المتوفّرة)."""
 
     clay: float | None = Field(None, ge=0, le=100)
