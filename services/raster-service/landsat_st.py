@@ -11,6 +11,7 @@ from datetime import datetime
 from urllib.parse import urlsplit
 
 import db_persist
+import raster_cloud_mask_strategies
 import raster_settings
 import raster_stage_receipt
 from fastapi import HTTPException
@@ -217,10 +218,10 @@ def _read_qa(ctx, asset, src, window, inside):
         ):
             reject("qa_grid_mismatch")
         samples = qa.read(1, window=window, masked=True)
-    bits = samples.data
-    observed = inside & ~np.ma.getmaskarray(samples) & ((bits & 1) == 0)
-    clear = observed & ((bits & 0b111110) == 0)
-    cloudy = observed & ((bits & 0b001110) != 0)
+    bits = raster_cloud_mask_strategies.decode_landsat_qa_pixel(np, samples.data)
+    observed = inside & ~np.ma.getmaskarray(samples) & ~bits.fill
+    clear = observed & ~bits.invalid_observation
+    cloudy = observed & bits.cloud
     cloud_pct = 100 * int(cloudy.sum()) / int(observed.sum()) if observed.any() else None
     return (
         clear,
