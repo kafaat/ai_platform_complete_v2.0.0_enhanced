@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { useTenantId } from '../../hooks/useAuth';
+import { useAuthQueryIdentity } from '../../hooks/useAuth';
+import { getAuthScope } from '../../lib/authStorage';
+import FertilizerQuoteCard from './FertilizerQuoteCard';
 import { useNutrient4rPlan } from '../../hooks/useWaterFieldOps';
 import {
   acceptedFertilizerEstimate, buildFertilizerScenario,
@@ -16,7 +18,7 @@ const numericFields = [
   ['use_efficiency', 'كفاءة الاستخدام (0.1–1)'],
 ] as const;
 
-function ScenarioForm() {
+function ScenarioForm({ authScope }: { authScope: string | null }) {
   const [form, setForm] = useState<FertilizerScenarioForm>({
     input_basis: 'synthetic', nutrient_basis: 'N', source_ref: '',
     target_yield_t_ha: '', uptake_kg_per_t: '', soil_supply_kg_ha: '',
@@ -76,12 +78,14 @@ function ScenarioForm() {
           <dt>مرجع الافتراضات (غير متحقق)</dt><dd>{submitted.source_ref}</dd>
         </dl>
       )}
+      {estimate && submitted && authScope && <FertilizerQuoteCard key={JSON.stringify(submitted)} planning={submitted} authScope={authScope} />}
     </section>
   );
 }
 
 export default function FertilizerScenarioCard() {
-  const tenantId = useTenantId();
-  // A tenant change unmounts the scenario and clears both assumptions and result.
-  return tenantId ? <ScenarioForm key={tenantId} /> : null;
+  const identity = useAuthQueryIdentity();
+  const [tenantId] = identity;
+  // A tenant, account or role change clears assumptions, estimates and quotes.
+  return tenantId ? <ScenarioForm key={JSON.stringify(identity)} authScope={getAuthScope()} /> : null;
 }

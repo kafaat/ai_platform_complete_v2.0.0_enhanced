@@ -17,10 +17,16 @@ import json
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from api import main
-from api.farm_economics import break_even_price, cost_categories, estimate_pumping_cost, feasibility
+from api.farm_economics import (
+    break_even_price,
+    cost_categories,
+    estimate_fertilizer_cost,
+    estimate_pumping_cost,
+    feasibility,
+)
 from api.feasibility_models import FeasibilityRequest
 from api.main import UserSchema, get_current_user
 
@@ -108,7 +114,7 @@ def economics_categories_endpoint():
 
 @router.post("/api/v1/economics/feasibility")
 async def economics_feasibility_endpoint(
-    req: FeasibilityRequest, user: UserSchema = Depends(get_current_user)
+    req: FeasibilityRequest, user: UserSchema = Depends(get_current_user), request: Request = None
 ):
     """جدوى المحصول: الإيراد المتوقّع + صافي الربح + الهامل + فحص السوق.
 
@@ -116,6 +122,15 @@ async def economics_feasibility_endpoint(
     schedule (``derived_from``); a schedule referenced by digest only is read from this
     tenant's stored schedules before costing.
     """
+    if req.fertilizer_cost_scenario is not None:
+        # Preserve the permission and strict revocation policy of manual 4R planning.
+        main.require_permission(main.Permission.ACTIVITY_PLAN)(user=user, request=request)
+        try:
+            fertilizer_quote = estimate_fertilizer_cost(req.fertilizer_cost_scenario, req.area_ha)
+        except (ValueError, OverflowError) as exc:
+            raise HTTPException(422, detail="invalid_fertilizer_cost_scenario") from exc
+    else:
+        fertilizer_quote = None
     await _resolve_stored_schedules(req, user)
     result = feasibility(
         req.area_ha,
@@ -128,6 +143,8 @@ async def economics_feasibility_endpoint(
         result["water_cost_scenario"] = estimate_pumping_cost(req.water_cost_scenario, req.area_ha)
     if req.lifecycle_scenario is not None:
         result["lifecycle_scenario"] = req.lifecycle_scenario.evaluate()
+    if fertilizer_quote is not None:
+        result["fertilizer_cost_scenario"] = fertilizer_quote
     return result
 
 

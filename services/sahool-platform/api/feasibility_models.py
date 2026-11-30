@@ -144,6 +144,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
+from api.api_models import FertilizerPlanningScenario
 from api.hourly_energy_aware_irrigation_mpc import SCHEMA_VERSION as MPC_SCHEMA_VERSION
 
 # ─── ٤١. دراسة الجدوى الاقتصاديّة (هل سأربح؟) ─────────────────────
@@ -1067,6 +1068,16 @@ class LifecycleScenario(BaseModel):
         }
 
 
+class FertilizerCostScenario(BaseModel):
+    """Quote one hypothetical fertilizer product, not a field prescription or a booked cost."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    planning: FertilizerPlanningScenario
+    currency: str = Field(pattern="^[A-Z]{3}$")
+    unit_price_per_kg: float = Field(ge=0)
+    quote_ref: str = Field(min_length=1, max_length=500, pattern=r"\S")
+
+
 class FeasibilityRequest(BaseModel):
     area_ha: float
     yield_t_per_ha: float
@@ -1075,3 +1086,4 @@ class FeasibilityRequest(BaseModel):
     total_cost: float | None = None
     water_cost_scenario: WaterCostScenario | None = None
     lifecycle_scenario: LifecycleScenario | None = None
+    fertilizer_cost_scenario: FertilizerCostScenario | None = None
