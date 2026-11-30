@@ -106,10 +106,9 @@ async def weather_register_endpoint(
     field_id: str | None = None,
     user: UserSchema = Depends(require_permission(Permission.OBSERVATION_RECORD)),
 ):
-    """يسجّل إحداثيّة لسحب طقسها تلقائيّاً (الجدولة تحدّثه دوريّاً).
+    """يسجّل إحداثيّة حقلٍ للمستأجِر لسحب طقسها تلقائيّاً (يُحفظ في القاعدة، الجدولة تحدّثه).
 
-    يُحفظ في القاعدة لو توفّرت (يبقى بعد إعادة التشغيل).
-    H1 FIX: يتطلّب مصادقة — يمنع تسجيل/استنزاف مجهول لمهامّ السحب الدوريّة.
+    ``field_id`` لازم (422): صفٌّ بلا حقل مرئيٌّ لكلّ مستأجِر تحت سياسة v73 (NULL OR …).
 
     عزل المستأجرين: الكتابة على اتّصال المستأجِر (``tenant_connection``، RLS v73) لا
     على مسبح المهامّ (``sahool_jobs`` BYPASSRLS) الذي يحمله ``weather_automation`` —
@@ -117,10 +116,11 @@ async def weather_register_endpoint(
     مستأجِرٌ ارتباطَ موقع حقل مستأجِرٍ آخر. الحقلُ يُتحقَّق من ملكيّته أوّلاً (404).
     والذاكرةُ تُحدَّث بعد الالتزام فقط (لا حقلٌ مُتراجَعٌ عنه في سجلّ المُجدوِل).
     """
+    if not field_id:
+        raise HTTPException(status_code=422, detail="field_id مطلوب لتسجيل موقع طقس")
     try:
         async with tenant_connection(user) as conn:
-            if field_id is not None:
-                await _assert_field_owned(conn, user, field_id)
+            await _assert_field_owned(conn, user, field_id)
             await weather_automation.register_location_on_tenant_connection(
                 conn, lat=lat, lon=lon, field_id=field_id
             )
@@ -140,13 +140,13 @@ async def weather_register_endpoint(
 
 
 @router.get("/api/v1/automation/weather/cached")
-def weather_cached_endpoint(
+async def weather_cached_endpoint(
     lat: float,
     lon: float,
     user: UserSchema = Depends(get_current_user),
 ):
-    """يقرأ آخر طقس مسحوب تلقائيّاً لإحداثيّة (سريع، من الذاكرة)."""
-    c = weather_automation.get_cached(lat, lon)
+    """آخر طقس مسحوب لإحداثيّة سجّلها مستأجِر المُستدعي لحقلٍ له (وإلّا 404 كالغائب)."""
+    c = weather_automation.get_cached(lat, lon) if await _caller_tracks(user, lat, lon) else None
     if c is None:
         return JSONResponse(
             status_code=404,
@@ -262,3 +262,29 @@ async def automation_run_alerts_endpoint(
             summaries.append(field_run_summary(fid, error=type(e).__name__))
 
     return summarize_run(summaries)
+
+
+# ─── عزل قراءة الطقس المُخزَّن: الذاكرة مشتركة بين المستأجرين ومفتاحها الإحداثيّة وحدها ──
+async def _tenant_tracks_location_on(conn, tenant_id: str, lat: float, lon: float) -> bool:
+    """هل سجّل المستأجِر هذه الخليّة (lat/lon مُقرَّبَين) لحقلٍ يملكه؟ صريحٌ بالمستأجِر لا RLS وحده.
+
+    صفوف ``field_id IS NULL`` لا تُحسَب: سياسة v73 تُظهرها لكلّ مستأجِر."""
+    owned = await conn.fetchval(
+        "SELECT 1 FROM weather_automation_locations l JOIN fields f ON f.field_id = l.field_id "
+        "WHERE l.location_key = $1 AND f.tenant_id::text = $2 LIMIT 1",
+        weather_automation._key_str(lat, lon),
+        str(tenant_id),
+    )
+    return bool(owned)
+
+
+async def _caller_tracks(user: UserSchema, lat: float, lon: float) -> bool:
+    """كانت النقطة تقرأ ذاكرة العمليّة لأيّ مستخدم: المستأجِر ب يقرأ طقس حقل أ، و200/404
+    يكشف أين لمستأجرين آخرين حقول. مدير المنصّة يرى الكلّ كما في ``weather/status``."""
+    if _is_platform_operator(user):
+        return True
+    try:
+        async with tenant_connection(user) as conn:
+            return await _tenant_tracks_location_on(conn, str(user.tenant_id), lat, lon)
+    except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق، لا قراءةٌ بلا تحقّق
+        raise _db_unavailable("التحقّق من تتبّع موقع الطقس", e) from e
