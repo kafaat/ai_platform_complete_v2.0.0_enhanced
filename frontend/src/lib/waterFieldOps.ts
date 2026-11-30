@@ -229,6 +229,8 @@ export interface Soil4RInput {
   caco3_pct?: number | null;
   ph?: number | null;
   p_ppm?: number | null;
+  /** طريقة استخلاص الفوسفور — الخادم يعطي معدّل P لطريقة Olsen فقط، وغيابها يحجب P بسبب. */
+  p_method?: string | null;
   fe_ppm?: number | null;
   zn_ppm?: number | null;
   om_pct?: number | null;
@@ -703,6 +705,8 @@ export interface Soil4RFormText {
   caco3Pct: string;
   ph: string;
   pPpm: string;
+  /** '' = غير مُعلَنة (يُحجَب P) · 'olsen' · 'bray1' · 'mehlich3'. لا افتراض Olsen. */
+  pMethod?: string;
   fePpm: string;
   znPpm: string;
   omPct: string;
@@ -724,6 +728,8 @@ export function build4rInput(f: Soil4RFormText): Soil4RInput | null {
       any = true;
     }
   }
+  const method = (f.pMethod ?? '').trim();
+  if (input.p_ppm != null && method) input.p_method = method;
   return any ? input : null;
 }
 

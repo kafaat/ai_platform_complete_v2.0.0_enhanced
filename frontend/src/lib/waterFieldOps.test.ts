@@ -224,6 +224,11 @@ describe('build4rInput + planRows + nutrient badges — لا خطّة من لا 
   it('sends only entered values', () => {
     expect(build4rInput({ ...empty4r, caco3Pct: '22', ph: '8.1' })).toEqual({ caco3_pct: 22, ph: 8.1 });
   });
+  it('sends the phosphorus method only when declared, never assumes Olsen', () => {
+    expect(build4rInput({ ...empty4r, pPpm: '12' })).toEqual({ p_ppm: 12 });
+    expect(build4rInput({ ...empty4r, pPpm: '12', pMethod: 'olsen' })).toEqual({ p_ppm: 12, p_method: 'olsen' });
+    expect(build4rInput({ ...empty4r, ph: '8', pMethod: 'bray1' })).toEqual({ ph: 8 });
+  });
   it('planRows empty without array', () => {
     expect(planRows(null)).toEqual([]);
     expect(planRows({ plan: [{ nutrient: 'iron', status: 'blocked' }] })).toHaveLength(1);
