@@ -9786,11 +9786,13 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `services/sahool-platform/api/routers/irrigation_mpc.py:101-103` يربط `water_ledger` بـ`fields` فيحكم RLS الحقول القراءة. ادّعاء الطلب أنّ `v287_farm_access_grants` يحكمها لا يصحّ في الإنتاج لأنّ v287 معلّقة هناك. والربط يغفل `f.tenant_id = wl.tenant_id` خلافاً لـ`services/sahool-platform/api/lab_store.py:67` (غير مؤذٍ لأنّ `fields.field_id` مفتاح أساسيّ، لكنّه غير متّسق). ومتن الطلب يكتب `f.id` والشيفرة `f.field_id` (الشيفرة صحيحة).
 
 ## SYNC-CLAIM-FAIL-CLOSED-STALE-COMMENT — تعليق المطالبة يناقض السلوك المُغلَق
+<!-- gap-registry: historical -->
 
 - **الحالة:** open — المراجعة نفسها. منخفض.
 - **المصدر:** `services/sahool-platform/api/routers/sync.py:261-262` يقول إنّ تعذّر المطالبة «ارتداد للسلوك السابق (بلا حارس)»، والشيفرة في `:266-268` صارت مُغلَقة (`claimed = False` ⇒ تبقى QUEUED).
 
 ## SYNC-QUEUE-FULL-SILENT-DROP — `/sync` لا يُعلن إسقاط عمليّة امتلأ لها الطابور
+<!-- gap-registry: historical -->
 
 - **الحالة:** open — المراجعة نفسها. منخفض، سابق، عولج جزئيّاً.
 - **المصدر:** `record_operation_offline` يضع FAILED/`offline_queue_full` عند فشل الإدراج (`services/sahool-platform/core/offline_first.py:396-398`)، و`api/routers/observations.py:88-93` يجيب 503؛ لكنّ `/sync` (`api/routers/sync.py:199`) يتجاهل الحالة: العمليّة تأخذ `op_id` ولا تدخل الدفعة (`peek_pending`، `sync.py:220`) ولا تنال `op_status` (`sync.py:232`)، فلا إشارة للعميل لكلّ عمليّة أنّها أُسقطت.
@@ -9884,3 +9886,17 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — قرار مالك (هجرة). من متن #1690 («Recorded follow-up»).
 - **المصدر:** `migrations/v196_irrigation_target_binding.sql:30` يقيّد الروابط المفتوحة فقط (`uq_irrigation_target_binding_current ... WHERE valid_to IS NULL`). التداخل في التاريخ المغلق يُكشَف عند القراءة فقط: `services/sahool-platform/api/irrigation_authoritative_resolver.py:24-25` (`valid_from < end AND (valid_to IS NULL OR valid_to > start)` مع `LIMIT 2`).
 - **القرار المطلوب:** قيد `EXCLUDE USING gist (... tstzrange(valid_from, valid_to) WITH &&)` في هجرة، بعد فحص البيانات القائمة. لا يُطبَّق شيء قبل قرار المالك.
+
+## SYNC-QUEUE-FULL-SILENT-DROP — تحديث الحالة (2026-11-30)
+<!-- gap-registry: current -->
+
+- **الحالة:** open — مُصلَحة في الكود ومدموجة في `356ec4ca` (#1698، الشجرة = الرأس المختبَر `7edb397e`)؛ لا تُعلَن `fixed` من تعديلٍ للدماغ وحده (قاعدة #1136 في `decisions/ledger.md`)، فتُعلَن في أوّل طلب يحمل شيفرةً لها.
+- **المصدر:** العمليّة التي امتلأ لها الطابور (`FAILED`) تُوسَم `queue_full` (`services/sahool-platform/api/routers/sync.py:235-236`) وتدخل `op_status` العائد للعميل (`:258`). إيصال المختبر 1698-v1 PASS على PostgreSQL حيّ (الاختبارات السبعة الجديدة حمراء على الأساس)، و1698-post يثبت أنّ شجرة main تساوي الرأس المقيس.
+- **ما بقي (من المستشفى والمختبر):** مسارات المزامنة الحيّة بلا اختبار CI على قاعدة بيانات (المختبر وحده قاسها)، ونصّ سبب إعادة التشغيل بعد الإخلاء يقرأ «0 synced»، وإخلاء `FAILED` غير موثَّق في متن #1698.
+
+## SYNC-CLAIM-FAIL-CLOSED-STALE-COMMENT — تحديث الحالة (2026-11-30)
+<!-- gap-registry: current -->
+
+- **الحالة:** open — لم يُعالَج بعد #1698، خلافاً لما نُقل عن الدمج.
+- **المصدر:** على main `f0f50488` ما زال التعليق في `services/sahool-platform/api/routers/sync.py:289-291` يقول إنّ تعذّر المطالبة «ارتداد للسلوك السابق (بلا حارس)»، والشيفرة تحته (`:295-297`) تضع `claimed = False` فتبقى العمليّة QUEUED (مُغلَق).
+- **العلاج المقترح:** تصحيح التعليق ليصف السلوك المُغلَق، في طلب يمسّ `sync.py`.

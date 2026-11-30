@@ -11018,5 +11018,6 @@ The full local unit run exposed two additional test defects. The requirements co
 - مُصلَحة في الكود ومدموجة، وتبقى `open` في السجلّ لأنّ `fixed` تُعلَن في طلب الإصلاح (#1136): `OPEN-METEO-KEY-SENT-TO-ANY-HOST` و`OPEN-METEO-FREE-HOST-DENYLIST-DRIFT` و`README-OVERCLAIM-1689`.
 - open بإصلاح جزئيّ: `OPEN-METEO-COMMERCIAL-KEY-HANDLING-01` و`MIGRATE-PY-DRIFT-NO-RECONCILE` و`FRONTEND-1689-MINOR-FOLLOWUPS-01` و`IRR-MPC-LEDGER-FARM-SCOPE-CLAIM-DEPENDS-ON-V287` و`HOURLY-MPC-DEFERRAL-UNMEASURED-LIVE`.
 - فجوات جديدة: `FRONTEND-GIS-STAC-HOOK-UNMAPPED-01`، و`IRR-F01-TARGET-BINDING-EXPIRY-NOT-TESTED-THROUGH-RESERVATION-01`، و`IRR-TARGET-BINDING-HISTORY-OVERLAP-NOT-CONSTRAINED-01` (قرار مالك، هجرة).
-- لم تتغيّر حالتها: `SYNC-QUEUE-FULL-SILENT-DROP` (إلى #1698)، و`SYNC-CLAIM-FAIL-CLOSED-STALE-COMMENT` (أسقط #1696 تعديل `sync.py`، فصارت مع سابقتها في نطاق #1698)، و`PROCESS-1691-BOT-MERGE-NO-REVIEW`، و`PLATFORM-PROD-ALIAS-STARTUP-WIDENING`، و`HUB-REC-ID-NOT-SCOPED`.
+- بعد دمج #1698 (`356ec4ca`): `SYNC-QUEUE-FULL-SILENT-DROP` مُصلَحة في الكود ومدموجة (تبقى `open` بقاعدة #1136، مع متابعات)، و`SYNC-CLAIM-FAIL-CLOSED-STALE-COMMENT` باقية: التعليق القديم ما زال في `sync.py:289-291`.
+- لم تتغيّر حالتها: `PROCESS-1691-BOT-MERGE-NO-REVIEW`، و`PLATFORM-PROD-ALIAS-STARTUP-WIDENING`، و`HUB-REC-ID-NOT-SCOPED`.
 القرارات في `decisions/ledger.md`، ومنها إدخال gitleaks المقيَّد في #1697 بقرار المالك.
