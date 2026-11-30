@@ -1,0 +1,57 @@
+name: Farmland 1704 exact-head UI integration proof (no deploy)
+on:
+  push:
+    branches: [ci/farmland-1704-ui-proof-20261130]
+permissions:
+  contents: read
+jobs:
+  ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SEED: 606512906be25fbacb6091c362aa79e10751f472
+      BACKEND: faddc927f09e8e2e29aeadca2ef814051fb2e6d6
+      PARENT: frontend/src/components/fieldview/FertilizerScenarioCard.tsx
+      TEST: src/components/fieldview/FertilizerQuoteCard.test.tsx
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.SEED }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pin exact tree and install locked dependencies
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/verified"
+          test "$(git rev-parse HEAD)" = "$SEED"
+          git merge-base --is-ancestor "$BACKEND" HEAD
+          git rev-parse HEAD 'HEAD^{tree}' "$BACKEND" "$BACKEND^{tree}" > "$RUNNER_TEMP/verified/identity.txt"
+          node --version
+          npm --version
+          npm --prefix frontend ci
+          git diff --exit-code
+      - name: RED then GREEN on the real parent component
+        run: |
+          set -euo pipefail
+          git restore --source="$BACKEND" -- "$PARENT"
+          set +e
+          (cd frontend && npm test -- "$TEST" -t "parent 4R workspace") > "$RUNNER_TEMP/verified/red.log" 2>&1
+          RC=$?
+          set -e
+          git restore --source=HEAD -- "$PARENT"
+          cat "$RUNNER_TEMP/verified/red.log"
+          test "$RC" = 1
+          grep -F "احسب تكلفة السماد على الخادم" "$RUNNER_TEMP/verified/red.log"
+          grep -E '4 failed' "$RUNNER_TEMP/verified/red.log"
+          git diff --exit-code
+          (cd frontend && npm test -- "$TEST") | tee "$RUNNER_TEMP/verified/green.log"
+          npm --prefix frontend run typecheck | tee "$RUNNER_TEMP/verified/typecheck.log"
+          git diff --exit-code
+      - name: Preserve evidence (component integration, mocked network; not live HTTP)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: farmland-1704-ui-proof
+          path: ${{ runner.temp }}/verified/
+          if-no-files-found: error
+          retention-days: 7
