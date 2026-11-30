@@ -1966,28 +1966,34 @@ class HybridQdrantRetriever:
 
     def _rerank(self, query: str, rows: list[RetrievedAnnotation]) -> list[RetrievedAnnotation]:
         terms = set(tokenize(query))
-        reranked = []
+        scored: list[tuple[int, RetrievedAnnotation]] = []
         for row in rows:
             overlap = sum(1 for t in terms if t in row.chunk.text.lower())
-            score = row.fused_score + overlap * 0.05
-            reranked.append(
-                RetrievedAnnotation(
-                    chunk=row.chunk,
-                    dense_score=row.dense_score,
-                    bm25_score=row.bm25_score,
-                    fused_score=row.fused_score,
-                    rerank_score=round(score, 6),
-                    role=row.role,
-                    dense_rank=row.dense_rank,
-                    bm25_rank=row.bm25_rank,
-                    fusion_method=row.fusion_method,
-                    fusion_version=row.fusion_version,
+            # Pure lexicographic tie-breaker: preserve full-precision fused_score order
+            # across all RRF weights and ranks, breaking only exact fused_score ties by
+            # lexical overlap and then stable chunk identity.
+            scored.append(
+                (
+                    overlap,
+                    RetrievedAnnotation(
+                        chunk=row.chunk,
+                        dense_score=row.dense_score,
+                        bm25_score=row.bm25_score,
+                        fused_score=row.fused_score,
+                        rerank_score=round(row.fused_score, 6),
+                        role=row.role,
+                        dense_rank=row.dense_rank,
+                        bm25_rank=row.bm25_rank,
+                        fusion_method=row.fusion_method,
+                        fusion_version=row.fusion_version,
+                    ),
                 )
             )
-        return sorted(
-            reranked,
-            key=lambda row: (
-                -(row.rerank_score if row.rerank_score is not None else row.fused_score),
-                *_fusion_key(row.chunk),
+        scored.sort(
+            key=lambda item: (
+                -item[1].fused_score,
+                -item[0],
+                *_fusion_key(item[1].chunk),
             ),
         )
+        return [item[1] for item in scored]

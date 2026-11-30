@@ -15,24 +15,24 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 46,
-    "files_scanned": 7825,
+    "files_scanned": 7826,
     "files_by_kind": {
       "backend": 1325,
       "database": 366,
       "governance": 92,
       "mobile": 429,
       "other": 2270,
-      "tests": 2750,
+      "tests": 2751,
       "web": 593
     },
-    "unmapped_artifacts": 3731,
+    "unmapped_artifacts": 3732,
     "ambiguous_artifacts": 268,
     "files_by_reading": {
-      "python_functional": 4257,
+      "python_functional": 4258,
       "raw": 3568
     },
-    "test_dependency_files": 2096,
-    "test_dependency_edges": 5731,
+    "test_dependency_files": 2097,
+    "test_dependency_edges": 5739,
     "test_dependency_bounded_files": 1204,
     "test_dependency_unresolved_relations": 561
   },
@@ -45249,6 +45249,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_ai_rag_sync_gaps_remediation.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_ai_runtime_readiness.py",
       "kind": "tests"
     },
@@ -78623,6 +78627,56 @@
           "source": "services/rag-retrieval/main.py",
           "kind": "source_read",
           "line": 18
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_ai_rag_sync_gaps_remediation.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "reads_repository_data_file"
+      ],
+      "edges": [
+        {
+          "source": "services/ai_agronomist/__init__.py",
+          "kind": "import",
+          "line": 22
+        },
+        {
+          "source": "services/ai_agronomist/agent_stores.py",
+          "kind": "import",
+          "line": 22
+        },
+        {
+          "source": "services/sahool-platform/api/decision_confidence.py",
+          "kind": "import",
+          "line": 120
+        },
+        {
+          "source": "services/sahool-platform/api/field_state_projection.py",
+          "kind": "import",
+          "line": 137
+        },
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 162
+        },
+        {
+          "source": "services/sahool-platform/api/routers/sync.py",
+          "kind": "import",
+          "line": 162
+        },
+        {
+          "source": "services/sahool-platform/core/offline_first.py",
+          "kind": "import",
+          "line": 163
+        },
+        {
+          "source": "services/sahool-platform/core/rag/production_qdrant.py",
+          "kind": "import",
+          "line": 35
         }
       ],
       "unresolved": []

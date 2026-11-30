@@ -117,9 +117,11 @@ def test_served_order_follows_the_annotation_score_not_the_dense_score():
         )
     ]
 
-    # Positive witness that the stages really disagree on this fixture.
+    # Positive witness that the stages really disagree on this fixture:
+    # dense prefers A over B, while hybrid RRF promotes B to first place and
+    # keeps direct dense hit A ahead of expansion neighbour N.
     assert dense_order == ["a", "b"]
-    assert served == ["b", "n", "a"]
+    assert served == ["b", "a", "n"]
 
     scores = [r.as_annotation()["score"] for r in rows]
     assert scores == sorted(scores, reverse=True)
