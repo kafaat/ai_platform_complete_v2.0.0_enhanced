@@ -41,7 +41,7 @@ jobs:
           git restore --source=HEAD -- "$PARENT"
           cat "$RUNNER_TEMP/verified/red.log"
           test "$RC" = 1
-          grep -F "احسب تكلفة السماد على الخادم" "$RUNNER_TEMP/verified/red.log"
+          grep -F "Unable to find a label with the text of: المساحة المفترضة (هكتار)" "$RUNNER_TEMP/verified/red.log"
           grep -E '4 failed' "$RUNNER_TEMP/verified/red.log"
           git diff --exit-code
           (cd frontend && npm test -- "$TEST") | tee "$RUNNER_TEMP/verified/green.log"
