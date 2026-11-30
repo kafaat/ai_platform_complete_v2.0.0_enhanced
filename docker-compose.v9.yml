@@ -2832,6 +2832,23 @@ services:
       timeout: 5s
       retries: 6
       start_period: 30s
+  sahool-jaeger-storage-init:
+    # DATA-07: the image runs as uid 10001 and a fresh named volume is root-owned, so Badger
+    # cannot create its directories. This one-shot job hands the volume to that uid.
+    image: ${JAEGER_IMAGE:-jaegertracing/all-in-one:1.62.0}
+    user: "0"
+    mem_limit: 64m
+    security_opt:
+    - no-new-privileges:true
+    restart: "no"
+    logging: *id001
+    network_mode: none
+    entrypoint:
+    - /bin/sh
+    - -c
+    - mkdir -p /badger/data /badger/key && chown -R 10001:0 /badger
+    volumes:
+    - jaeger-data:/badger
   sahool-jaeger:
     image: ${JAEGER_IMAGE:-jaegertracing/all-in-one:1.62.0}
     mem_limit: 384m
@@ -2843,10 +2860,20 @@ services:
     - "127.0.0.1:${JAEGER_UI_HOST_PORT:-16686}:16686"
     environment:
       COLLECTOR_OTLP_ENABLED: 'true'
+      # DATA-07: without a storage type all-in-one keeps spans in memory, and Badger itself
+      # defaults to ephemeral; the mounted volume alone stored nothing.
+      SPAN_STORAGE_TYPE: badger
+      BADGER_EPHEMERAL: 'false'
+      BADGER_DIRECTORY_VALUE: /badger/data
+      BADGER_DIRECTORY_KEY: /badger/key
+      BADGER_SPAN_STORE_TTL: ${JAEGER_TRACE_RETENTION:-168h}
     volumes:
     - jaeger-data:/badger
     networks:
     - sahool-internal
+    depends_on:
+      sahool-jaeger-storage-init:
+        condition: service_completed_successfully
     healthcheck:
       test:
       - CMD-SHELL
