@@ -26,7 +26,7 @@ GRID_INDEX_ALIASES = {
 
 
 def normalize_index(index: str | None) -> str:
-    key = (index or "ndvi").strip().lower().replace(" ", "_").replace("-", "_")
+    key = (index or "").strip().lower().replace(" ", "_").replace("-", "_") or "ndvi"
     return GRID_INDEX_ALIASES.get(key, key)
 
 

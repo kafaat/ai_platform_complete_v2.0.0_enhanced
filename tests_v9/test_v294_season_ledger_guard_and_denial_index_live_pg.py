@@ -1,7 +1,8 @@
 """v294 on the migrated schema: the seasons delete guard (DATA-02) and the denial index (DATA-05).
 
-Runs only against a database that carries the migration manifest. Every case runs inside a
-transaction that is rolled back.
+Runs only against a database that carries the migration manifest. Single-session cases roll
+back their transaction; concurrency cases use explicit READ COMMITTED transactions and clean
+up their committed rows.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ import asyncio
 import os
 import sys
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
@@ -266,27 +268,95 @@ def test_the_denial_page_is_read_from_the_partial_index_in_order_without_a_sort(
 
 
 def _two_sessions(body):
-    """Two committed READ COMMITTED sessions; the rows are removed afterwards either way."""
+    """Two database sessions; each racing transaction selects and verifies READ COMMITTED."""
 
     async def scenario():
         a, b = await asyncpg.connect(ADMIN_DSN), await asyncpg.connect(ADMIN_DSN)
         tenant = str(uuid.uuid4())
         field_id, season_id = await _field_with_season(a, tenant)
+        tasks = []
+
+        def spawn(coroutine):
+            task = asyncio.create_task(coroutine)
+            tasks.append(task)
+            return task
+
         try:
-            await body(a, b, tenant, field_id, season_id)
+            await body(a, b, tenant, field_id, season_id, spawn)
         finally:
-            for conn in (a, b):
-                await conn.close()
-            cleanup = await asyncpg.connect(ADMIN_DSN)
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
             try:
-                await cleanup.execute(
-                    "DELETE FROM farm_season_budget_lines WHERE tenant_id = $1::uuid", tenant
-                )
-                await cleanup.execute("DELETE FROM fields WHERE tenant_id = $1::uuid", tenant)
+                if tasks:
+                    await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 5)
             finally:
-                await cleanup.close()
+                try:
+                    await asyncio.gather(a.close(timeout=5), b.close(timeout=5))
+                finally:
+                    cleanup = await asyncpg.connect(ADMIN_DSN, timeout=5)
+                    try:
+                        await cleanup.execute(
+                            "DELETE FROM farm_season_budget_lines WHERE tenant_id = $1::uuid",
+                            tenant,
+                            timeout=5,
+                        )
+                        await cleanup.execute(
+                            "DELETE FROM fields WHERE tenant_id = $1::uuid", tenant, timeout=5
+                        )
+                    finally:
+                        await cleanup.close(timeout=5)
 
     asyncio.run(scenario())
+
+
+@asynccontextmanager
+async def _read_committed(conn):
+    async with conn.transaction(isolation="read_committed"):
+        assert await conn.fetchval("SHOW transaction_isolation") == "read committed"
+        yield
+
+
+async def _season_locks(conn, tenant: str, season_id: str):
+    """Observe this season's bigint advisory lock, not an unrelated wait in the session."""
+    return await conn.fetch(
+        "SELECT pid, mode, granted, pg_blocking_pids(pid) AS blocked_by FROM pg_locks"
+        " CROSS JOIN (SELECT hashtextextended($1::text, 0) AS lock_key) AS expected"
+        " WHERE locktype = 'advisory' AND objsubid = 1"
+        " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+        " AND classid = ((lock_key >> 32) & 4294967295)::oid"
+        " AND objid = (lock_key & 4294967295)::oid",
+        f"sahool:season-ledger:{tenant}:{season_id}",
+        timeout=5,
+    )
+
+
+async def _wait_until_season_lock_blocks(task, waiter, holder, tenant, season_id, *, mode):
+    deadline = asyncio.get_running_loop().time() + 10
+    waiter_pid, holder_pid = waiter.get_server_pid(), holder.get_server_pid()
+    holder_mode = "ShareLock" if mode == "ExclusiveLock" else "ExclusiveLock"
+    while True:
+        locks = [dict(row) for row in await _season_locks(holder, tenant, season_id)]
+        held = any(
+            row["pid"] == holder_pid and row["granted"] and row["mode"] == holder_mode
+            for row in locks
+        )
+        waiting = any(
+            row["pid"] == waiter_pid
+            and not row["granted"]
+            and row["mode"] == mode
+            and holder_pid in row["blocked_by"]
+            for row in locks
+        )
+        if held and waiting:
+            assert not task.done(), f"the waiter completed while its lock was ungranted: {locks}"
+            return
+        if task.done():
+            task.result()  # Propagate its actual error instead of reporting it as a missing lock.
+            pytest.fail(f"the waiter completed without the expected advisory wait: {locks}")
+        if asyncio.get_running_loop().time() >= deadline:
+            pytest.fail(f"did not observe {mode} waiting on {holder_mode}: {locks}")
+        await asyncio.sleep(0.01)
 
 
 async def _orphans(conn, tenant: str) -> int:
@@ -303,19 +373,17 @@ def test_a_ledger_insert_still_open_makes_the_field_deletion_wait_and_then_refus
     from api.field_context import delete_field_row
     from fastapi import HTTPException
 
-    async def body(a, b, tenant, field_id, season_id):
-        insert = b.transaction()
-        await insert.start()
-        await _budget_line(b, tenant, season_id)  # not committed yet
-
+    async def body(a, b, tenant, field_id, season_id, spawn):
         async def delete():
-            async with a.transaction():
+            async with _read_committed(a):
                 await delete_field_row(a, field_id, "حذف الحقل")
 
-        deleting = asyncio.create_task(delete())
-        await asyncio.sleep(0.5)
-        assert not deleting.done(), "the deletion did not wait for the open ledger insert"
-        await insert.commit()
+        async with _read_committed(b):
+            await _budget_line(b, tenant, season_id)  # not committed yet
+            deleting = spawn(delete())
+            await _wait_until_season_lock_blocks(
+                deleting, a, b, tenant, season_id, mode="ExclusiveLock"
+            )
         with pytest.raises(HTTPException) as refused:
             await asyncio.wait_for(deleting, 15)
         assert refused.value.status_code == 409
@@ -327,19 +395,17 @@ def test_a_ledger_insert_still_open_makes_the_field_deletion_wait_and_then_refus
 
 
 def test_a_field_deletion_still_open_makes_the_ledger_insert_wait_and_then_refuses_it():
-    async def body(a, b, tenant, field_id, season_id):
-        deletion = a.transaction()
-        await deletion.start()
-        await a.execute("DELETE FROM fields WHERE field_id = $1", field_id)  # not committed yet
-
+    async def body(a, b, tenant, field_id, season_id, spawn):
         async def insert():
-            async with b.transaction():
+            async with _read_committed(b):
                 await _budget_line(b, tenant, season_id)
 
-        inserting = asyncio.create_task(insert())
-        await asyncio.sleep(0.5)
-        assert not inserting.done(), "the ledger insert did not wait for the open deletion"
-        await deletion.commit()
+        async with _read_committed(a):
+            await a.execute("DELETE FROM fields WHERE field_id = $1", field_id)  # not committed yet
+            inserting = spawn(insert())
+            await _wait_until_season_lock_blocks(
+                inserting, b, a, tenant, season_id, mode="ShareLock"
+            )
         with pytest.raises(asyncpg.ForeignKeyViolationError, match="season_not_found_for_tenant"):
             await asyncio.wait_for(inserting, 15)
         assert await _orphans(a, tenant) == 0
@@ -354,17 +420,43 @@ def test_a_field_deletion_still_open_makes_the_ledger_insert_wait_and_then_refus
 
 
 def test_a_rolled_back_deletion_lets_the_waiting_ledger_insert_through():
-    async def body(a, b, tenant, field_id, season_id):
-        deletion = a.transaction()
-        await deletion.start()
-        await a.execute("DELETE FROM fields WHERE field_id = $1", field_id)
-        inserting = asyncio.create_task(_budget_line(b, tenant, season_id))
-        await asyncio.sleep(0.5)
-        assert not inserting.done()
-        await deletion.rollback()
+    async def body(a, b, tenant, field_id, season_id, spawn):
+        async def insert():
+            async with _read_committed(b):
+                await _budget_line(b, tenant, season_id)
+
+        with pytest.raises(Rollback):
+            async with _read_committed(a):
+                await a.execute("DELETE FROM fields WHERE field_id = $1", field_id)
+                inserting = spawn(insert())
+                await _wait_until_season_lock_blocks(
+                    inserting, b, a, tenant, season_id, mode="ShareLock"
+                )
+                raise Rollback
         await asyncio.wait_for(inserting, 15)
         assert await _orphans(a, tenant) == 0
-        # Two ledger writes of one season share the lock: the second does not wait.
-        await asyncio.wait_for(_budget_line(a, tenant, season_id), 5)
+
+    _two_sessions(body)
+
+
+def test_two_open_ledger_writes_hold_shared_locks_without_blocking_each_other():
+    async def body(a, b, tenant, field_id, season_id, _spawn):
+        async with _read_committed(a):
+            await _budget_line(a, tenant, season_id)
+            async with _read_committed(b):
+                # The first write is still uncommitted when the second takes the same lock.
+                await asyncio.wait_for(_budget_line(b, tenant, season_id), 5)
+                locks = await _season_locks(a, tenant, season_id)
+                granted = {(row["pid"], row["mode"]) for row in locks if row["granted"]}
+                assert (a.get_server_pid(), "ShareLock") in granted
+                assert (b.get_server_pid(), "ShareLock") in granted
+                assert all(row["granted"] for row in locks)
+        assert (
+            await a.fetchval(
+                "SELECT count(*) FROM farm_season_budget_lines WHERE tenant_id = $1::uuid", tenant
+            )
+            == 2
+        )
+        assert await _orphans(a, tenant) == 0
 
     _two_sessions(body)

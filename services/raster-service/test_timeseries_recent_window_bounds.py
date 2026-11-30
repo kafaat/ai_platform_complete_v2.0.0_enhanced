@@ -106,3 +106,81 @@ def test_an_answer_that_fits_the_cap_is_not_marked_truncated():
         422,
         "invalid_before: expected YYYY-MM-DD",
     )
+
+
+@pytest.mark.parametrize("date_source", ["memory", "database"])
+@pytest.mark.parametrize(
+    ("raw_index", "stored_index"),
+    [
+        pytest.param("", "ndvi", id="empty"),
+        pytest.param(" ", "ndvi", id="space"),
+        pytest.param("\t \n", "ndvi", id="whitespace"),
+        pytest.param(" NDVI ", "ndvi", id="canonical"),
+        pytest.param(" Soil-Salinity ", "ndsi", id="salinity-alias"),
+        pytest.param(" MOISTURE ", "ndmi", id="moisture-alias"),
+    ],
+)
+def test_index_normalization_keeps_discovered_dates_reachable(
+    monkeypatch, date_source, raw_index, stored_index
+):
+    """One normalization must retain the archive for blank indices and supported aliases."""
+    from contextvars import ContextVar
+
+    import db_persist
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from routers import fields
+
+    layer = {
+        "field_id": "field-1",
+        "tenant_id": "tenant-1",
+        "index": stored_index,
+        "cog_url": "s3://rasters/field-1/scene.tif",
+        "acquisition_date": "2026-10-25",
+    }
+    monkeypatch.setattr(fields, "_layers", {"scene": layer} if date_source == "memory" else {})
+    monkeypatch.setattr(
+        fields, "_field_layers", {"field-1": ["scene"]} if date_source == "memory" else {}
+    )
+    monkeypatch.setattr(fields, "_REQ_TENANT", ContextVar("test_tenant", default="tenant-1"))
+
+    async def allow_field(field_id):
+        assert field_id == "field-1"
+
+    async def asset_dates(field_id, index_name, tenant_id=None):
+        key = (field_id, index_name, tenant_id)
+        catalog = {("field-1", stored_index, "tenant-1"): ["2026-10-25"]}
+        return catalog.get(key, []) if date_source == "database" else []
+
+    async def real_grid(field_id, index, date, grid):
+        if (field_id, index, date) != ("field-1", stored_index, "2026-10-25"):
+            return None
+        return {
+            "field_id": field_id,
+            "index": index,
+            "date": date,
+            "real_data": True,
+            "stats": {"mean": 0.5},
+            "valid_pixel_ratio": 0.9,
+            "coverage_ratio": 0.95,
+            "cloud_pct": 10.0,
+            "grid_identity": None,
+            "indicator_product": None,
+        }
+
+    monkeypatch.setattr(fields, "_require_field_tenant", allow_field)
+    monkeypatch.setattr(fields, "_real_field_grid", real_grid)
+    monkeypatch.setattr(db_persist, "list_asset_dates", asset_dates)
+    app = FastAPI()
+    app.include_router(fields.router)
+    with TestClient(app) as client:
+        response = client.get("/v1/fields/field-1/timeseries", params={"index": raw_index})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["available"] is True
+    assert body["real_data"] is True
+    assert [(point["datetime"], point["mean"]) for point in body["points"]] == [("2026-10-25", 0.5)]
+    assert body["window"]["archived_dates"] == 1
+    assert body["window"]["dates_selected"] == 1
+    assert body["window"]["truncated"] is False
