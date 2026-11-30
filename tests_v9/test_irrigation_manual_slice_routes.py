@@ -295,6 +295,11 @@ class ReconcileConn(FakeConn):
     async def fetchval(self, sql, *args):
         return 30.0  # depletion before
 
+    async def fetch(self, sql, *args):
+        # the past day's ledger chain (the execution stopped on 2026-10-06): no stored rows
+        assert "FROM water_ledger" in sql, sql
+        return []
+
 
 def _verified_row():
     stopped = datetime(2026, 10, 6, 6, 0, tzinfo=UTC)
@@ -390,7 +395,9 @@ def test_unbooked_verified_water_is_not_reconciled_and_stays_retryable(monkeypat
         route.reconcile_manual_execution_to_water_ledger(booked.row["execution_id"], user=VERIFIER)
     )
     assert out["status"] == "reconciled" and out["ledger_booked"] is True
-    assert out["balance_recomputed_by_worker"] in (True, False)
+    # a past day: the result says what was rebuilt and whether any balance is stale
+    assert out["balance_recomputed_by_worker"] is False
+    assert (out["ledger_recomputed_dates"], out["ledger_chain_stale_from"]) == ([], None)
     assert len([1 for sql, _ in booked.executed if sql.startswith("SELECT emit_event(")]) == 1
 
 

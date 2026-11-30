@@ -710,6 +710,8 @@ async def reconcile_manual_execution_to_water_ledger(
                 "ledger_booked": booking["ledger_booked"],
                 "ledger_limitations": booking["ledger_limitations"],
                 "balance_recomputed_by_worker": booking.get("balance_recomputed_by_worker", False),
+                "ledger_recomputed_dates": booking.get("ledger_recomputed_dates", []),
+                "ledger_chain_stale_from": booking.get("ledger_chain_stale_from"),
                 "depletion_before_mm": before,
                 "depletion_after_mm": depletion_after,
                 "as_applied_digest": event.as_applied_digest,

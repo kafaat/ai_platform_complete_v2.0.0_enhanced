@@ -285,6 +285,8 @@ def _with_booking(result: dict[str, Any], booking: dict[str, Any]) -> dict[str, 
             "ledger_booked": booked,
             "ledger_limitations": booking["ledger_limitations"],
             "balance_recomputed_by_worker": booking.get("balance_recomputed_by_worker", False),
+            "ledger_recomputed_dates": booking.get("ledger_recomputed_dates", []),
+            "ledger_chain_stale_from": booking.get("ledger_chain_stale_from"),
             "depletion_before_mm": booking["depletion_before_mm"],
             # F2: «بعد» = قبل − المُطبَّق — حسابُ ميزانٍ لا رصدُ تربة. الاسم الصادق هو
             # applied_balance_depletion_mm؛ depletion_after_mm يبقى اسماً مستعاراً للمستهلكين.
@@ -447,8 +449,175 @@ async def book_verified_irrigation(
         return out
     out["ledger_booked"] = True
     out["depletion_after_mm"] = None if before is None else max(0.0, before - infiltrated)
-    out["balance_recomputed_by_worker"] = ledger_date == ledger_date_for(datetime.now(UTC))
+    today = ledger_date_for(datetime.now(UTC))
+    if ledger_date >= today:
+        # Today (or later): the daily worker recomputes the day around the reported water.
+        out.update(
+            balance_recomputed_by_worker=True,
+            ledger_recomputed_dates=[],
+            ledger_chain_stale_from=None,
+        )
+        return out
+    chain = await _recompute_past_chain(
+        conn, field_id=field_id, booked_date=ledger_date, today=today
+    )
+    out.update(chain)
+    if chain["ledger_chain_stale_from"] is not None:
+        out["ledger_limitations"] = [
+            *out["ledger_limitations"],
+            ledger_chain_stale_limitation(ledger_date, chain["ledger_chain_stale_from"]),
+        ]
     return out
+
+
+# ── A verified booking on a PAST day must reach the stored balance ──
+#
+# Measured: the upsert above changes only irrigation_mm. The daily worker (frozen) recomputes
+# today alone and reads yesterday's STORED depletion as its start, so water booked on a day it
+# had already computed (a run reconciled after midnight for yesterday) never entered the
+# balance: that day's depletion and every later one stayed as if the field had not been
+# watered. Main had stored before - applied on the day itself.
+#
+# Now the booked day and the worker's contiguous days after it, up to yesterday, are rebuilt
+# with the worker's own pure rule (water_ledger_inputs.rebuild_ledger_row, the one its forecast
+# rain reconciliation uses, on the TAW/RAW/ETc/rain stored with each row), under the same
+# conditional UPDATE (the row must still hold the balance that was read). The worker then
+# starts today from the corrected yesterday. A person's entry ends the walk (it anchors what
+# follows). Where a computed day cannot be rebuilt (its start was a skipped-day estimate, or
+# the booked day was never computed but later days were), that first stale day is marked with
+# the note consumers already honour, ``irrigation_unknown_inherited``: its applied-water
+# status becomes inherited_unknown, so the depletion from it on reads as an upper bound (it
+# lacks this water) until the chain re-anchors - never a silently stale balance.
+_PAST_CHAIN_SQL = (
+    "SELECT ledger_date, depletion_mm, created_by, rain_source, rain_mm, etc_mm,"
+    " irrigation_mm, decision, taw_mm, raw_mm FROM water_ledger"
+    " WHERE field_id = $1 AND ledger_date >= $2 AND ledger_date < $3"
+    " ORDER BY ledger_date FOR UPDATE"
+)
+_REBUILT_ROW_SQL = (
+    "UPDATE water_ledger SET depletion_mm=$3, deficit_mm=$4, confidence=$5, decision=$6,"
+    " updated_at=now()"
+    " WHERE field_id=$1 AND ledger_date=$2 AND created_by=$7"
+    " AND depletion_mm IS NOT DISTINCT FROM $8"
+)
+STALE_CHAIN_NOTE = "irrigation_unknown_inherited"
+_STALE_MARK_SQL = (
+    "UPDATE water_ledger SET decision = CASE"
+    " WHEN decision = 'auto:daily_balance' THEN 'auto:' || $4::text"
+    " WHEN ';' || substr(decision, 6) || ';' LIKE '%;' || $4::text || ';%' THEN decision"
+    " ELSE decision || ';' || $4::text END,"
+    " confidence = LEAST(COALESCE(confidence, $5::float8), $5::float8), updated_at=now()"
+    " WHERE field_id=$1 AND ledger_date=$2 AND created_by=$3 AND decision LIKE 'auto:%'"
+)
+# A reported figure is the day's measured total: these flags no longer describe the day.
+_REPORT_CLEARS_NOTES = frozenset({"irrigation_unobserved", "irrigation_volume_untracked"})
+
+
+def ledger_chain_stale_limitation(booked_date, stale_from) -> str:
+    return (
+        f"ledger_chain_not_recomputed — the verified water is booked on {booked_date}, but the "
+        f"stored balance from {stale_from} on could not be rebuilt from it (a skipped day or an "
+        f"estimated start). That day is marked {STALE_CHAIN_NOTE}: its depletion and the later "
+        "ones read as an upper bound until the chain re-anchors."
+    )
+
+
+def plan_verified_chain_recompute(rows, booked_date, auto_created_by: str = AUTO_CREATED_BY):
+    """Rebuild plan for a verified booking on a past day — pure.
+
+    ``rows``: the field's ledger rows ascending, from before ``booked_date`` to yesterday (the
+    booked row already carries the new ``irrigation_mm``). Returns ``(updates, stale_from,
+    worker_carries)``: the rebuilt rows in order (each with ``expected_depletion_mm``), the
+    first computed day whose stored balance still lacks the water (or ``None``), and whether
+    the worker will count the water itself (the booked day was never computed and no computed
+    day follows it, so the worker reads it as a skipped day's reported water).
+    """
+    from api.water_ledger_auto import ledger_notes_from_decision
+    from api.water_ledger_inputs import _finite, _row_rebuildable, rebuild_ledger_row
+
+    updates: list[dict[str, Any]] = []
+    previous = None
+    carry: float | None = None
+    booked_uncomputed = False
+    for row in rows:
+        day = row["ledger_date"]
+        if day < booked_date:
+            previous = row
+            continue
+        if row["created_by"] != auto_created_by:
+            return updates, None, False  # a person's entry anchors what follows
+        if row["decision"] is None:  # a day the worker never computed: it holds water only
+            booked_uncomputed = booked_uncomputed or day == booked_date
+            carry, previous = None, row
+            continue
+        contiguous = previous is not None and (day - previous["ledger_date"]).days == 1
+        source = row
+        if day == booked_date:
+            start = _finite(previous["depletion_mm"]) if contiguous else None
+            notes = ledger_notes_from_decision(row["decision"]) or []
+            kept = [n for n in notes if n not in _REPORT_CLEARS_NOTES]
+            source = {**row, "decision": "auto:" + (";".join(kept) or "daily_balance")}
+        elif carry is not None and contiguous:
+            start = carry
+        else:
+            return updates, day, False  # its start predates the booked water
+        fixed = None
+        if _row_rebuildable(source, auto_created_by):
+            fixed = rebuild_ledger_row(
+                source,
+                start_depletion_mm=start,
+                rain_mm=float(row["rain_mm"]),
+                rain_source=row["rain_source"],
+                taw_mm=float(row["taw_mm"]),
+                raw_mm=float(row["raw_mm"]),
+            )
+        if fixed is None:
+            return updates, day, False
+        updates.append({**fixed, "ledger_date": day, "expected_depletion_mm": row["depletion_mm"]})
+        carry, previous = fixed["depletion_mm"], row
+    return updates, None, booked_uncomputed
+
+
+async def _recompute_past_chain(conn, *, field_id: str, booked_date, today) -> dict[str, Any]:
+    from datetime import timedelta
+
+    rows = await conn.fetch(_PAST_CHAIN_SQL, field_id, booked_date - timedelta(days=1), today)
+    updates, stale_from, worker_carries = plan_verified_chain_recompute(
+        [dict(r) for r in rows], booked_date
+    )
+    recomputed = []
+    for upd in updates:
+        status = await conn.execute(
+            _REBUILT_ROW_SQL,
+            field_id,
+            upd["ledger_date"],
+            upd["depletion_mm"],
+            upd["deficit_mm"],
+            upd["confidence"],
+            upd["decision"],
+            AUTO_CREATED_BY,
+            upd["expected_depletion_mm"],
+        )
+        if not str(status).endswith(" 1"):  # changed since it was read
+            stale_from = upd["ledger_date"]
+            break
+        recomputed.append(upd["ledger_date"].isoformat())
+    if stale_from is not None:
+        from api.water_ledger_auto import CONFIDENCE_BOOTSTRAP
+
+        await conn.execute(
+            _STALE_MARK_SQL,
+            field_id,
+            stale_from,
+            AUTO_CREATED_BY,
+            STALE_CHAIN_NOTE,
+            CONFIDENCE_BOOTSTRAP,
+        )
+    return {
+        "balance_recomputed_by_worker": worker_carries and stale_from is None,
+        "ledger_recomputed_dates": recomputed,
+        "ledger_chain_stale_from": None if stale_from is None else stale_from.isoformat(),
+    }
 
 
 def unbooked_manual_refusal(booking: dict[str, Any], *, gross_depth_mm: float) -> dict[str, Any]:

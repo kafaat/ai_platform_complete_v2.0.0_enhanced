@@ -186,6 +186,9 @@ async def test_gross_depth_enters_the_balance_times_the_field_efficiency():
     assert out["depletion_after_mm"] == pytest.approx(19.16)
     assert out["applied_depth_mm"] == pytest.approx(1.2)  # the measured gross depth
     assert out["infiltrated_depth_mm"] == pytest.approx(0.84)
+    # today: the worker recomputes the day; nothing was rebuilt here and nothing is stale
+    assert out["balance_recomputed_by_worker"] is True
+    assert (out["ledger_recomputed_dates"], out["ledger_chain_stale_from"]) == ([], None)
     upsert = [args for sql, args in conn.writes if "INSERT INTO water_ledger" in sql]
     assert len(upsert) == 1
     field_id, ledger_date, irrigation_mm, created_by, reporter = upsert[0]
@@ -311,3 +314,61 @@ def test_ledger_date_is_the_ledger_zone_date(monkeypatch):
 @pytest.mark.parametrize("pct", [None, 0, -5, 120, float("nan"), True, "x"])
 def test_unusable_efficiency_is_none(pct):
     assert mod.application_efficiency_fraction(pct) is None
+
+
+# ── a verified booking on a past day: the rebuild plan ──
+
+
+def _ledger_row(day, *, depletion, decision="auto:daily_balance", created_by="water-balance-auto"):
+    return {
+        "ledger_date": datetime(2026, 11, day).date(),
+        "depletion_mm": depletion,
+        "created_by": created_by,
+        "rain_source": "reanalysis",
+        "rain_mm": 0.0,
+        "etc_mm": 5.0,
+        "irrigation_mm": 10.0 if day == 27 else 0.0,
+        "decision": decision,
+        "taw_mm": 100.0,
+        "raw_mm": 50.0,
+    }
+
+
+def test_the_booked_day_and_the_days_after_it_are_rebuilt():
+    rows = [
+        _ledger_row(26, depletion=30.0),
+        _ledger_row(27, depletion=35.0, decision="auto:irrigation_unobserved"),
+        _ledger_row(28, depletion=40.0),
+    ]
+    updates, stale, carries = mod.plan_verified_chain_recompute(rows, rows[1]["ledger_date"])
+    assert [u["depletion_mm"] for u in updates] == [25.0, 30.0]
+    assert updates[0]["decision"] == "auto:daily_balance"
+    assert [u["expected_depletion_mm"] for u in updates] == [35.0, 40.0]
+    assert (stale, carries) == (None, False)
+
+
+def test_a_persons_entry_ends_the_rebuild_and_a_gap_marks_the_chain_stale():
+    booked = _ledger_row(27, depletion=35.0)
+    person = _ledger_row(28, depletion=12.0, decision="manual", created_by="u-farmer")
+    after_person = _ledger_row(29, depletion=17.0)
+    updates, stale, _ = mod.plan_verified_chain_recompute(
+        [_ledger_row(26, depletion=30.0), booked, person, after_person], booked["ledger_date"]
+    )
+    assert [u["ledger_date"].day for u in updates] == [27] and stale is None
+    # a day after a gap started from an estimate: it is stale, not rebuilt
+    gap = _ledger_row(29, depletion=50.0, decision="auto:missing_days_consumption_estimated")
+    updates, stale, _ = mod.plan_verified_chain_recompute(
+        [_ledger_row(26, depletion=30.0), booked, gap], booked["ledger_date"]
+    )
+    assert [u["ledger_date"].day for u in updates] == [27]
+    assert stale == gap["ledger_date"]
+    # the booked day was never computed, but a later day was: that later day is stale
+    uncomputed = {**_ledger_row(27, depletion=None), "decision": None}
+    updates, stale, carries = mod.plan_verified_chain_recompute(
+        [_ledger_row(26, depletion=30.0), uncomputed, gap], uncomputed["ledger_date"]
+    )
+    assert (updates, stale, carries) == ([], gap["ledger_date"], False)
+    # ... and with nothing computed after it the worker counts it as a skipped day's water
+    assert mod.plan_verified_chain_recompute(
+        [_ledger_row(26, depletion=30.0), uncomputed], uncomputed["ledger_date"]
+    ) == ([], None, True)

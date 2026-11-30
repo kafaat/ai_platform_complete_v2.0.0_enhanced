@@ -606,7 +606,7 @@ async def test_another_tenants_operation_is_404_and_changes_nothing(monkeypatch)
 # ── verified as-applied water: infiltrated depth, reported on the worker's day ──
 
 
-async def _book_verified(live, *, gross_mm: float, efficiency_pct: float | None):
+async def _book_verified(live, *, gross_mm: float, efficiency_pct: float | None, days_ago=0):
     from api.irrigation_closed_loop_runtime import book_verified_irrigation
 
     await live.admin.execute(
@@ -620,7 +620,7 @@ async def _book_verified(live, *, gross_mm: float, efficiency_pct: float | None)
             return await book_verified_irrigation(
                 conn,
                 field_id=live.field_id,
-                observed_at=_dt.datetime.now(_dt.UTC),
+                observed_at=_dt.datetime.now(_dt.UTC) - _dt.timedelta(days=days_ago),
                 gross_depth_mm=gross_mm,
                 reporter="as_applied:" + "a" * 64,
             )
@@ -645,6 +645,8 @@ async def test_verified_water_is_infiltrated_depth_and_the_worker_keeps_the_day(
         assert out["infiltrated_depth_mm"] == pytest.approx(10.0)
         assert out["depletion_before_mm"] == pytest.approx(30.0), out
         assert out["depletion_after_mm"] == pytest.approx(20.0), out
+        assert out["balance_recomputed_by_worker"] is True, out
+        assert (out["ledger_recomputed_dates"], out["ledger_chain_stale_from"]) == ([], None)
         row = await live.today_row()
         assert row["irrigation_mm"] == pytest.approx(10.0), dict(row)
         assert row["created_by"] == "water-balance-auto", dict(row)
@@ -851,3 +853,117 @@ async def test_a_run_whose_day_a_person_owns_is_not_reconciled(monkeypatch):
         assert (await _stored_reconciliation(live, run_id))["status"] == "persisted"
         row = await live.today_row()
         assert row["irrigation_mm"] == pytest.approx(25.0), dict(row)
+
+
+# ── a verified booking on a past day reaches the stored balance ──
+
+
+async def _computed_day(live, days_ago: int, *, depletion: float, decision: str, etc=5.0):
+    """A day the worker computed, with what it stored (ETc, rain, TAW/RAW) to rebuild it."""
+    await live.admin.execute(
+        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, et0_mm, kc, etc_mm, rain_mm,"
+        " rain_source, irrigation_mm, depletion_mm, deficit_mm, decision, confidence, created_by,"
+        " taw_mm, raw_mm) VALUES ($1::uuid, $2, $3, 5.0, 1.0, $4, 0.0, 'reanalysis', 0.0, $5,"
+        " $6, $7, 0.4, 'water-balance-auto', 100.0, 50.0)",
+        live.tenant,
+        live.field_id,
+        _today() - _dt.timedelta(days=days_ago),
+        etc,
+        depletion,
+        max(depletion - 50.0, 0.0),
+        decision,
+    )
+
+
+async def _day(live, days_ago: int):
+    return await live.admin.fetchrow(
+        "SELECT * FROM water_ledger WHERE field_id=$1 AND ledger_date=$2",
+        live.field_id,
+        _today() - _dt.timedelta(days=days_ago),
+    )
+
+
+async def _anchor_three_days_ago(live):
+    # The fixture's 30 mm balance becomes the anchor three days back.
+    await live.admin.execute(
+        "UPDATE water_ledger SET ledger_date=$3 WHERE field_id=$1 AND ledger_date=$2",
+        live.field_id,
+        _today() - _dt.timedelta(days=1),
+        _today() - _dt.timedelta(days=3),
+    )
+
+
+async def test_verified_water_on_a_past_day_is_in_that_days_balance_and_after(monkeypatch):
+    """A run reconciled after midnight for an earlier day. Measured before: irrigation_mm
+    changed, depletion stayed 35 / 40 and the worker started today from 40 - the 10 mm were
+    lost. Now both days are rebuilt (30+5-10 = 25, 25+5 = 30) and today starts from 30."""
+    async with Live(monkeypatch) as live:
+        await _anchor_three_days_ago(live)
+        await _computed_day(live, 2, depletion=35.0, decision="auto:irrigation_unobserved")
+        await _computed_day(live, 1, depletion=40.0, decision="auto:irrigation_unobserved")
+        out = await _book_verified(live, gross_mm=10.0 / 0.7, efficiency_pct=70.0, days_ago=2)
+        assert out["ledger_booked"] is True, out
+        two, one = _today() - _dt.timedelta(days=2), _today() - _dt.timedelta(days=1)
+        assert out["ledger_recomputed_dates"] == [two.isoformat(), one.isoformat()], out
+        assert out["ledger_chain_stale_from"] is None, out
+        assert out["balance_recomputed_by_worker"] is False, out
+        booked = await _day(live, 2)
+        assert booked["irrigation_mm"] == pytest.approx(10.0), dict(booked)
+        assert booked["depletion_mm"] == pytest.approx(25.0), (
+            f"the booked day's balance must hold the water (30 + 5 - 10): {dict(booked)}"
+        )
+        assert booked["decision"] == "auto:daily_balance", (
+            f"the reported water is the day's measured total, not unobserved: {dict(booked)}"
+        )
+        after = await _day(live, 1)
+        assert after["depletion_mm"] == pytest.approx(30.0), (
+            f"the day after must carry the corrected balance (25 + 5): {dict(after)}"
+        )
+        await live.worker()
+        row = await live.today_row()
+        etc = float(row["etc_mm"])
+        assert row["depletion_mm"] == pytest.approx(30.0 + etc, abs=0.01), (
+            f"today must start from the corrected yesterday (30 mm): {dict(row)}"
+        )
+
+
+async def test_a_past_day_that_cannot_be_rebuilt_is_marked_not_left_silent(monkeypatch):
+    """The booked day's start was a skipped-day estimate: its balance cannot be rebuilt. It is
+    marked with the note consumers read as 'depletion is an upper bound', and the result says
+    so, instead of a stale balance read as exact."""
+    async with Live(monkeypatch) as live:
+        await _anchor_three_days_ago(live)
+        await _computed_day(
+            live, 1, depletion=40.0, decision="auto:missing_days_consumption_estimated"
+        )
+        out = await _book_verified(live, gross_mm=10.0 / 0.7, efficiency_pct=70.0, days_ago=1)
+        assert out["ledger_booked"] is True, out
+        yesterday = (_today() - _dt.timedelta(days=1)).isoformat()
+        assert out["ledger_chain_stale_from"] == yesterday, out
+        assert out["ledger_recomputed_dates"] == [], out
+        assert any("ledger_chain_not_recomputed" in n for n in out["ledger_limitations"]), out
+        row = await _day(live, 1)
+        assert row["decision"] == (
+            "auto:missing_days_consumption_estimated;irrigation_unknown_inherited"
+        ), dict(row)
+        assert row["confidence"] == pytest.approx(0.4)
+        from api.water_ledger_auto import ledger_chain_applied_water_status
+
+        assert ledger_chain_applied_water_status([dict(row)]) == "inherited_unknown"
+
+
+async def test_a_past_day_the_worker_never_computed_is_counted_by_the_worker(monkeypatch):
+    """No computed day follows the booked one: the worker reads it as a skipped day's
+    reported water on its next run, so nothing is rebuilt and nothing is marked."""
+    async with Live(monkeypatch) as live:
+        await _anchor_three_days_ago(live)
+        out = await _book_verified(live, gross_mm=10.0 / 0.7, efficiency_pct=70.0, days_ago=1)
+        assert out["ledger_booked"] is True, out
+        assert out["balance_recomputed_by_worker"] is True, out
+        assert (out["ledger_recomputed_dates"], out["ledger_chain_stale_from"]) == ([], None)
+        await live.worker()
+        row = await live.today_row()
+        etc = float(row["etc_mm"])
+        # three days back 30; two skipped days (ETc each, 10 mm on yesterday); then today
+        expected = max(max(max(30.0 + etc, 0.0) + etc - 10.0, 0.0) + etc, 0.0)
+        assert row["depletion_mm"] == pytest.approx(expected, abs=0.01), dict(row)
