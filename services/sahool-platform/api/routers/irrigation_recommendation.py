@@ -366,6 +366,7 @@ async def field_irrigation_recommendation(
         "irrigation_known": irrigation_known(applied_status),
         # الريُّ مجهول ⇒ ``depletion_mm=None`` وهذا الحدُّ الأعلى باسمه (لا يُقرأ استنزافاً).
         "depletion_upper_bound_mm": depletion_upper_bound_mm,
+        # True ⇔ the depletion credits unconfirmed forecast rain (drier than shown if it did not fall)
         "depletion_is_lower_bound": forecast_rain is not None and depletion_mm is not None,
         "forecast_rain_in_chain": forecast_rain,
         "crop": crop,
