@@ -12,9 +12,9 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 38722930521ecb4f583762df588ddc971b34f9e8
+          ref: 8e1c35eefd8c3f283540554283364c2416c8192e
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = 38722930521ecb4f583762df588ddc971b34f9e8 && git rev-parse 'HEAD^{tree}'
+      - run: test "$(git rev-parse HEAD)" = 8e1c35eefd8c3f283540554283364c2416c8192e && git rev-parse 'HEAD^{tree}'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: {node-version: "22"}
       - working-directory: frontend
@@ -31,10 +31,12 @@ jobs:
           import json
           r = json.load(open('/tmp/farmland-red.json'))
           failed = [a for f in r['testResults'] for a in f['assertionResults'] if a['status']=='failed']
-          assert len(failed) == 2, failed
+          assert len(failed) == 4, failed
           names = {
-              'shows the producer evaluation date, issuer validity window and clause source without implying local adoption': 'تاريخ التقييم المرجعي: 2026-11-30',
-              'does not infer issuer validity or a clause source when stored trace metadata is missing': 'تاريخ التقييم المرجعي: غير متاح',
+              'shows the producer evaluation date, issuer validity window and clause source without implying local adoption': 'المعايرة الإقليمية: غير معاير للمنطقة',
+              'renders true calibration and an explicitly empty machine-required method': 'المعايرة الإقليمية: معاير للمنطقة',
+              'does not interpret a malformed string as regional calibration': 'المعايرة الإقليمية: غير متاح',
+              'does not infer issuer validity or a clause source when stored trace metadata is missing': 'المعايرة الإقليمية: غير متاح',
           }
           for a in failed:
               assert a['title'] in names, a
@@ -54,9 +56,9 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 93d466834a67cb6b1842248a3df555a26482c04c
+          ref: 773976f29ca55b8f52b0081b6993cfbfdabab956
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = 93d466834a67cb6b1842248a3df555a26482c04c && git rev-parse 'HEAD^{tree}'
+      - run: test "$(git rev-parse HEAD)" = 773976f29ca55b8f52b0081b6993cfbfdabab956 && git rev-parse 'HEAD^{tree}'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: {node-version: "22"}
       - working-directory: frontend
@@ -79,7 +81,7 @@ jobs:
     env:
       PYTHONDONTWRITEBYTECODE: '1'
       BASE: 3523fe89595a62f9752f5d899a0efcd81b9ab554
-      SEED: 93d466834a67cb6b1842248a3df555a26482c04c
+      SEED: 773976f29ca55b8f52b0081b6993cfbfdabab956
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
