@@ -945,9 +945,17 @@ def test_v281_rollback_reports_each_tables_season_orphans_and_refuses_an_rls_mig
                         "DELETE FROM farm_operation_ledger WHERE operation_id = $1", orphan_id
                     )
                 await admin.execute(up)
+                # v294 replaces v281's trigger function (it adds the season advisory lock), so
+                # replaying v281 alone would leave the shared database without that lock.
+                await admin.execute(
+                    (
+                        ROOT / "migrations" / "v294_denial_read_index_and_season_ledger_guard.sql"
+                    ).read_text(encoding="utf-8")
+                )
                 assert await admin.fetchval(
-                    "SELECT 1 FROM pg_proc WHERE proname = 'farm_ledger_assert_season_ref'"
-                ), "v281 must be re-applied after the rollback test"
+                    "SELECT prosrc LIKE '%pg_advisory_xact_lock_shared%' FROM pg_proc"
+                    " WHERE proname = 'farm_ledger_assert_season_ref'"
+                ), "v281 then v294 must be re-applied after the rollback test"
             await admin.close()
 
     asyncio.run(body())

@@ -56,7 +56,9 @@ def test_the_image_installs_the_lock_with_hashes_and_checks_consistency(dockerfi
     install = [line for line in source.splitlines() if line.startswith("RUN pip install")]
     assert len(install) == 1 and "--require-hashes -r /tmp/requirements.lock" in install[0]
     assert "&& pip check" in source
-    assert "-r /tmp/requirements.txt" not in source
+    assert "-r /tmp/requirements.txt" not in source, (
+        "requirements.txt carries open ranges: installing it resolves outside the hashed lock"
+    )
     assert "FROM python:3.11-" in source  # the lock's target interpreter
 
 

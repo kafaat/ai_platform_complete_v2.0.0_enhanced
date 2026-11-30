@@ -1239,16 +1239,15 @@ async def field_timeseries(
     out_index = _display_index(index)
     index = _normalize_index(index)
     # فريدة ومحدودة العدد (كلّ تاريخ قراءة شبكة COG) — تجاوز السقف 422 قبل أيّ قراءة.
-    dates_list, archived, window = requested_dates(dates), 0, None
+    dates_list, window = requested_dates(dates), None
     if not dates_list:
         # كلّ تواريخ الطبقات الحقيقيّة المتاحة للحقل+المؤشّر. نبدأ بالذاكرة، ثم
         # نقرأ raster_assets عند إعادة التشغيل/worker آخر؛ وإلّا يصبح الـtimeline
         # فارغاً رغم وجود COGs مخزّنة. لا نُنشئ نقاطاً، فقط نكتشف التواريخ.
-        internal = _normalize_index(index)
         seen: set[str] = set()
         for lid in _field_layers.get(field_id, []):
             lyr = _layers.get(lid)
-            if not lyr or not lyr.get("cog_url") or lyr.get("index") != internal:
+            if not lyr or not lyr.get("cog_url") or lyr.get("index") != index:
                 continue
             d = lyr.get("acquisition_date")
             if d:
@@ -1258,22 +1257,19 @@ async def field_timeseries(
                 import db_persist
 
                 seen.update(
-                    await db_persist.list_asset_dates(
-                        field_id, internal, tenant_id=_REQ_TENANT.get()
-                    )
+                    await db_persist.list_asset_dates(field_id, index, tenant_id=_REQ_TENANT.get())
                 )
             except Exception as e:  # noqa: BLE001 — لا نكسر السلسلة الزمنية عند غياب DB
                 logger.warning("raster_assets dates rehydrate skipped (%s): %s", field_id, e)
         dates_list, window = rhp.discovered_window(seen, since, before)
-        archived = len(seen)
 
     async def _point(date: str):  # S4-a asset identity + RS-4 quality
         real = await _real_field_grid(field_id, index, date, grid)
         return None if real is None else _timeseries_point(real, date)
 
     points = await rhp.latest_points(dates_list, _point, latest)
-
     if not points:
+        archived = window["archived_dates"] if window else 0
         return rhp.no_series(field_id, out_index, dates_list, archived)
 
     import time_series as ts

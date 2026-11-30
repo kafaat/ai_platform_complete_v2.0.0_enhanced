@@ -28,7 +28,17 @@ vi.mock('../hooks/useApi', () => ({
   useFarmSummary: () => query(),
   useCostAnalytics: () => query({ total_usd: 35, task_count: 1, by_source: [] }),
   useMasterData: () => query([{ md_id: 'm1', code: 'WHEAT', category: 'crop', name_ar: 'قمح' }]),
-  useTasks: () => query({ tasks: [{ task_id: 't1', status: 'pending', task_type: 'scouting', estimated_cost_usd: 30 }] }),
+  useTasksPaged: () =>
+    query({
+      pages: [
+        {
+          tasks: [{ task_id: 't1', status: 'pending', task_type: 'scouting', estimated_cost_usd: 30 }],
+          total: 1,
+          nextOffset: null,
+          statusCounts: { pending: 1 },
+        },
+      ],
+    }),
   useCompleteTask: () => ({ mutate: vi.fn() }),
 }));
 vi.mock('../hooks/useScouting', () => ({ useCropScoutingIssues: () => query([]) }));
