@@ -21,7 +21,7 @@ vi.mock('@tanstack/react-query', () => ({
   }),
 }));
 
-function assessment(withTrace: boolean) {
+function assessment(withTrace: boolean, calibration: unknown = false, method = 'saturated_paste') {
   const ref = 'SYNTHETIC-STANDARD@2020';
   return {
     tenant_id: 'tenant-a', field_id: 'field-a', product_id: 'synthetic-180ha',
@@ -40,8 +40,8 @@ function assessment(withTrace: boolean) {
         results: [{ standard: ref, clause: 'synthetic.ECe', status: 'not_evaluated',
           reason: 'standard_not_in_force:superseded',
           evidence: { limit: withTrace ? {
-            source: 'synthetic-source/chapter-2', required_method: 'saturated_paste',
-            calibrated_for_region: 'synthetic-region',
+            source: 'synthetic-source/chapter-2', required_method: method,
+            calibrated_for_region: calibration,
           } : {} },
         }],
       },
@@ -60,8 +60,21 @@ describe('stored P3 reference trace in the field card', () => {
     expect(screen.getByText(/2020-01-01.*2025-01-01/)).toBeTruthy();
     expect(screen.getByText(/synthetic-source\/chapter-2/)).toBeTruthy();
     expect(screen.getByText(/saturated_paste/)).toBeTruthy();
-    expect(screen.getByText(/synthetic-region/)).toBeTruthy();
+    expect(screen.getByText('المعايرة الإقليمية: غير معاير للمنطقة')).toBeTruthy();
     expect(screen.getByText('الاعتماد المحلي: مرجعي فقط — لا اعتماد محلي')).toBeTruthy();
+  });
+
+  it('renders true calibration and an explicitly empty machine-required method', () => {
+    fixture.reclamation = assessment(true, true, '');
+    render(<SoilP3Evidence fieldId="field-a" />);
+    expect(screen.getByText('المعايرة الإقليمية: معاير للمنطقة')).toBeTruthy();
+    expect(screen.getByText('طريقة القياس المطلوبة: لا توجد طريقة إلزامية مسجلة')).toBeTruthy();
+  });
+
+  it('does not interpret a malformed string as regional calibration', () => {
+    fixture.reclamation = assessment(true, 'false');
+    render(<SoilP3Evidence fieldId="field-a" />);
+    expect(screen.getByText('المعايرة الإقليمية: غير متاح')).toBeTruthy();
   });
 
   it('does not infer issuer validity or a clause source when stored trace metadata is missing', () => {
@@ -70,6 +83,7 @@ describe('stored P3 reference trace in the field card', () => {
     expect(screen.getByText('تاريخ التقييم المرجعي: غير متاح')).toBeTruthy();
     expect(screen.getByText(/السريان في تاريخ التقييم غير متاح/)).toBeTruthy();
     expect(screen.getByText('مصدر البند: غير متاح')).toBeTruthy();
+    expect(screen.getByText('المعايرة الإقليمية: غير متاح')).toBeTruthy();
     expect(screen.getByText('الاعتماد المحلي: مرجعي فقط — لا اعتماد محلي')).toBeTruthy();
   });
 });
