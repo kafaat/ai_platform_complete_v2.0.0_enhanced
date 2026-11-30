@@ -11021,3 +11021,5 @@ The full local unit run exposed two additional test defects. The requirements co
 - بعد دمج #1698 (`356ec4ca`): `SYNC-QUEUE-FULL-SILENT-DROP` مُصلَحة في الكود ومدموجة (تبقى `open` بقاعدة #1136، مع متابعات)، و`SYNC-CLAIM-FAIL-CLOSED-STALE-COMMENT` باقية: التعليق القديم ما زال في `sync.py:289-291`.
 - لم تتغيّر حالتها: `PROCESS-1691-BOT-MERGE-NO-REVIEW`، و`PLATFORM-PROD-ALIAS-STARTUP-WIDENING`، و`HUB-REC-ID-NOT-SCOPED`.
 القرارات في `decisions/ledger.md`، ومنها إدخال gitleaks المقيَّد في #1697 بقرار المالك.
+
+2026-11-30 — المراجعة المضادة لتدقيق المصدر على `435be0f6` (45 بندًا من سجل المخاطر الزراعية): الموجة 1 أعادت إنتاج نتائج التدقيق الـ16 وأصلحتها، الموجة 2 فحصت البنود الثلاثين الباقية قراءةً ومِسبارات (منها حية على PG16) فوجدت عيوبًا فاتت التدقيق، الموجة 3 أصلحت ما لا يحتاج قرار المالك. الفرع `claude/audit435-fixes-20261130`؛ أُرجع فحص مرجع lineage لأنه أضاف قراءات لجداول قرار مجمَّدة. الحكم لكل بند والقرارات المعلقة: `sahool-brain/reports/audit_435be0f_counter_review_20261130.md`.
