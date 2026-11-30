@@ -2764,8 +2764,10 @@
       "integration_test_paths": [
         "services/scout-ingest-service/tests/test_season_live.py",
         "tests_v9/test_digital_twin_season_live_pg.py",
+        "tests_v9/test_field_delete_ledger_season_history_live_pg.py",
         "tests_v9/test_ledger_season_currency_governance_live_pg.py",
-        "tests_v9/test_season_state_sources_live_pg.py"
+        "tests_v9/test_season_state_sources_live_pg.py",
+        "tests_v9/test_v294_season_ledger_guard_and_denial_index_live_pg.py"
       ],
       "learning_linked": false,
       "maturity_alignment": "aligned",
@@ -2965,6 +2967,11 @@
           "signal": "pytest.mark.unit"
         },
         {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_field_delete_ledger_season_history_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
           "evidence_type": "unit",
           "path": "tests_v9/test_fii_prescription_season_context_guard.py",
           "signal": "pytest.mark.unit"
@@ -3068,6 +3075,11 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_v26_season_payload_and_dates_contract.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_v294_season_ledger_guard_and_denial_index_live_pg.py",
+          "signal": "pytest.mark.integration"
         }
       ],
       "title": "Season lifecycle",
@@ -14145,6 +14157,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_tool_contracts.py",
           "signal": "pytest.mark.unit"
         },
@@ -14179,6 +14196,7 @@
         "tests_v9/test_capabilities.py",
         "tests_v9/test_mcp_weather_archive_host.py",
         "tests_v9/test_open_meteo_key_scope.py",
+        "tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py",
         "tests_v9/test_tool_contracts.py",
         "tests_v9/test_v13_refinements.py",
         "tests_v9/test_weather_solar_fields.py"

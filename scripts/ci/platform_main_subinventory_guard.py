@@ -299,16 +299,12 @@ def check_files() -> None:
     enforce(artifacts(data), write=False, label="platform main subinventory")
     if data["direct_route_decorators"] != 0:
         raise SystemExit("platform main.py has direct route decorators after P1")
-    if (
-        data.get("category_classification", {}).get("idempotency_outbox_events")
-        != "embedded_business_logic"
-    ):
-        raise SystemExit("idempotency_outbox_events must be classified as embedded_business_logic")
-    if (
-        data.get("category_classification", {}).get("field_task_alert_helpers")
-        != "embedded_business_logic"
-    ):
-        raise SystemExit("field_task_alert_helpers must be classified as embedded_business_logic")
+    # A category that still lives in main.py must be named business logic. One that was
+    # extracted (ARCH-02 moved the field/task/alert helpers out) has no entry to misclassify.
+    classification = data.get("category_classification", {})
+    for cat in ("idempotency_outbox_events", "field_task_alert_helpers"):
+        if classification.get(cat, "embedded_business_logic") != "embedded_business_logic":
+            raise SystemExit(f"{cat} must be classified as embedded_business_logic")
     print("platform_main_subinventory_check_ok")
 
 

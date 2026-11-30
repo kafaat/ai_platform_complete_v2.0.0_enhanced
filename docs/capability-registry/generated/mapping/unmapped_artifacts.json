@@ -2340,6 +2340,10 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/src/sections/MyFieldsPage.paging.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/sections/NotificationSettingsPage.tsx",
     "kind": "web"
   },
@@ -2453,6 +2457,10 @@
   },
   {
     "path": "frontend/src/sections/TasksPage.execution.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/TasksPage.paging.test.tsx",
     "kind": "web"
   },
   {
@@ -6481,6 +6489,10 @@
   },
   {
     "path": "services/sahool-platform/api/confidence_gate.py",
+    "kind": "backend"
+  },
+  {
+    "path": "services/sahool-platform/api/connection_lease.py",
     "kind": "backend"
   },
   {
@@ -10872,6 +10884,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/weather-service/tests/test_hourly_etc_single_flight.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/weather-service/tests/test_missing_temperature_is_not_zero.py",
     "kind": "tests"
   },
@@ -11601,6 +11617,10 @@
   },
   {
     "path": "tests_v9/test_aquifer_budget_unit.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_arch02_routers_do_not_import_api_main.py",
     "kind": "tests"
   },
   {
@@ -12484,6 +12504,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_field_card_signals_do_not_block_event_loop.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_field_change_summary.py",
     "kind": "tests"
   },
@@ -12504,7 +12528,15 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_field_intelligence_job_lifecycle.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_field_intelligence_selected_action_simulation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_field_list_paging_search_totals.py",
     "kind": "tests"
   },
   {
@@ -13089,6 +13121,10 @@
   },
   {
     "path": "tests_v9/test_learning_summary.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_ledger_scope_tuple_consistency.py",
     "kind": "tests"
   },
   {
@@ -14004,6 +14040,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_router_import_failure_readiness.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_rs_anomaly_reservation_live_pg.py",
     "kind": "tests"
   },
@@ -14361,6 +14401,10 @@
   },
   {
     "path": "tests_v9/test_t3_ingest_definer_execute_revoked_static.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_task_list_paging_filters.py",
     "kind": "tests"
   },
   {
@@ -14769,6 +14813,10 @@
   },
   {
     "path": "tests_v9/test_weather_engine_formula_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_weather_local_cache_is_bounded.py",
     "kind": "tests"
   },
   {

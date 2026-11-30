@@ -1,26 +1,26 @@
 {
   "schema_version": 1,
   "file": "services/sahool-platform/api/main.py",
-  "total_lines": 2520,
-  "import_lines": 149,
-  "top_level_symbols": 46,
+  "total_lines": 1569,
+  "import_lines": 184,
+  "top_level_symbols": 19,
   "direct_route_decorators": 0,
   "category_totals": {
-    "auth_jwt_permissions": {
-      "symbols": 8,
-      "loc": 163
-    },
     "misc_bootstrap_compatibility": {
-      "symbols": 10,
-      "loc": 142
+      "symbols": 7,
+      "loc": 113
+    },
+    "auth_jwt_permissions": {
+      "symbols": 2,
+      "loc": 20
     },
     "db_tenant_rls_bootstrap": {
-      "symbols": 6,
-      "loc": 94
+      "symbols": 2,
+      "loc": 46
     },
     "idempotency_outbox_events": {
-      "symbols": 7,
-      "loc": 340
+      "symbols": 4,
+      "loc": 265
     },
     "shutdown_hooks": {
       "symbols": 1,
@@ -31,56 +31,42 @@
       "loc": 41
     },
     "parsers_mappers_serializers": {
-      "symbols": 8,
-      "loc": 161
-    },
-    "field_task_alert_helpers": {
-      "symbols": 3,
-      "loc": 267
+      "symbols": 1,
+      "loc": 13
     },
     "workflow_compatibility": {
-      "symbols": 2,
-      "loc": 34
+      "symbols": 1,
+      "loc": 11
     }
   },
   "category_classification": {
-    "auth_jwt_permissions": "security_runtime",
     "misc_bootstrap_compatibility": "bootstrap_compatibility",
+    "auth_jwt_permissions": "security_runtime",
     "db_tenant_rls_bootstrap": "bootstrap_runtime",
     "idempotency_outbox_events": "embedded_business_logic",
     "shutdown_hooks": "bootstrap_runtime",
     "middleware_and_rate_limit": "middleware_runtime",
     "parsers_mappers_serializers": "compatibility_runtime",
-    "field_task_alert_helpers": "embedded_business_logic",
     "workflow_compatibility": "compatibility_runtime"
   },
-  "embedded_business_logic_loc": 607,
-  "categorized_symbol_loc": 1247,
-  "uncategorized_residual_loc_estimate": 1124,
+  "embedded_business_logic_loc": 265,
+  "categorized_symbol_loc": 514,
+  "uncategorized_residual_loc_estimate": 871,
   "items": [
     {
-      "name": "_refuse_hs256_in_production",
-      "kind": "FunctionDef",
-      "line_start": 103,
-      "line_end": 109,
-      "loc": 7,
-      "category": "auth_jwt_permissions",
-      "decorators": []
-    },
-    {
-      "name": "_is_production",
-      "kind": "FunctionDef",
-      "line_start": 118,
-      "line_end": 124,
-      "loc": 7,
+      "name": "_PlatformMainModule",
+      "kind": "ClassDef",
+      "line_start": 136,
+      "line_end": 161,
+      "loc": 26,
       "category": "misc_bootstrap_compatibility",
       "decorators": []
     },
     {
       "name": "_lifespan",
       "kind": "AsyncFunctionDef",
-      "line_start": 179,
-      "line_end": 201,
+      "line_start": 169,
+      "line_end": 191,
       "loc": 23,
       "category": "misc_bootstrap_compatibility",
       "decorators": [
@@ -90,8 +76,8 @@
     {
       "name": "_warn_weak_dev_jwt_secret",
       "kind": "AsyncFunctionDef",
-      "line_start": 215,
-      "line_end": 226,
+      "line_start": 205,
+      "line_end": 216,
       "loc": 12,
       "category": "auth_jwt_permissions",
       "decorators": []
@@ -99,17 +85,17 @@
     {
       "name": "_init_db_pool",
       "kind": "AsyncFunctionDef",
-      "line_start": 241,
-      "line_end": 279,
-      "loc": 39,
+      "line_start": 230,
+      "line_end": 269,
+      "loc": 40,
       "category": "db_tenant_rls_bootstrap",
       "decorators": []
     },
     {
       "name": "_assert_db_role_rls_safe",
       "kind": "AsyncFunctionDef",
-      "line_start": 282,
-      "line_end": 289,
+      "line_start": 272,
+      "line_end": 279,
       "loc": 8,
       "category": "auth_jwt_permissions",
       "decorators": []
@@ -117,8 +103,8 @@
     {
       "name": "_start_scheduler",
       "kind": "AsyncFunctionDef",
-      "line_start": 292,
-      "line_end": 487,
+      "line_start": 282,
+      "line_end": 477,
       "loc": 196,
       "category": "idempotency_outbox_events",
       "decorators": []
@@ -126,8 +112,8 @@
     {
       "name": "_start_outbox_worker",
       "kind": "AsyncFunctionDef",
-      "line_start": 500,
-      "line_end": 546,
+      "line_start": 490,
+      "line_end": 536,
       "loc": 47,
       "category": "idempotency_outbox_events",
       "decorators": []
@@ -135,8 +121,8 @@
     {
       "name": "_stop_outbox_worker",
       "kind": "AsyncFunctionDef",
-      "line_start": 549,
-      "line_end": 566,
+      "line_start": 539,
+      "line_end": 556,
       "loc": 18,
       "category": "idempotency_outbox_events",
       "decorators": []
@@ -144,8 +130,8 @@
     {
       "name": "_stop_scheduler",
       "kind": "AsyncFunctionDef",
-      "line_start": 569,
-      "line_end": 572,
+      "line_start": 559,
+      "line_end": 562,
       "loc": 4,
       "category": "idempotency_outbox_events",
       "decorators": []
@@ -153,8 +139,8 @@
     {
       "name": "_start_denial_store",
       "kind": "FunctionDef",
-      "line_start": 575,
-      "line_end": 585,
+      "line_start": 565,
+      "line_end": 575,
       "loc": 11,
       "category": "misc_bootstrap_compatibility",
       "decorators": []
@@ -162,8 +148,8 @@
     {
       "name": "_stop_denial_store",
       "kind": "AsyncFunctionDef",
-      "line_start": 588,
-      "line_end": 592,
+      "line_start": 578,
+      "line_end": 582,
       "loc": 5,
       "category": "shutdown_hooks",
       "decorators": []
@@ -171,46 +157,17 @@
     {
       "name": "_close_db_pool",
       "kind": "AsyncFunctionDef",
-      "line_start": 595,
-      "line_end": 599,
-      "loc": 5,
+      "line_start": 585,
+      "line_end": 590,
+      "loc": 6,
       "category": "db_tenant_rls_bootstrap",
-      "decorators": []
-    },
-    {
-      "name": "get_pool",
-      "kind": "FunctionDef",
-      "line_start": 602,
-      "line_end": 609,
-      "loc": 8,
-      "category": "db_tenant_rls_bootstrap",
-      "decorators": []
-    },
-    {
-      "name": "tenant_connection",
-      "kind": "AsyncFunctionDef",
-      "line_start": 613,
-      "line_end": 638,
-      "loc": 26,
-      "category": "db_tenant_rls_bootstrap",
-      "decorators": [
-        "asynccontextmanager"
-      ]
-    },
-    {
-      "name": "_emit_domain_event",
-      "kind": "AsyncFunctionDef",
-      "line_start": 672,
-      "line_end": 716,
-      "loc": 45,
-      "category": "idempotency_outbox_events",
       "decorators": []
     },
     {
       "name": "_rate_client_key",
       "kind": "FunctionDef",
-      "line_start": 764,
-      "line_end": 773,
+      "line_start": 639,
+      "line_end": 648,
       "loc": 10,
       "category": "misc_bootstrap_compatibility",
       "decorators": []
@@ -218,8 +175,8 @@
     {
       "name": "_prune_rate_buckets",
       "kind": "FunctionDef",
-      "line_start": 776,
-      "line_end": 779,
+      "line_start": 651,
+      "line_end": 654,
       "loc": 4,
       "category": "misc_bootstrap_compatibility",
       "decorators": []
@@ -227,8 +184,8 @@
     {
       "name": "_build_rate_redis",
       "kind": "FunctionDef",
-      "line_start": 782,
-      "line_end": 802,
+      "line_start": 657,
+      "line_end": 677,
       "loc": 21,
       "category": "misc_bootstrap_compatibility",
       "decorators": []
@@ -236,8 +193,8 @@
     {
       "name": "_rate_check_redis",
       "kind": "FunctionDef",
-      "line_start": 808,
-      "line_end": 825,
+      "line_start": 683,
+      "line_end": 700,
       "loc": 18,
       "category": "misc_bootstrap_compatibility",
       "decorators": []
@@ -245,8 +202,8 @@
     {
       "name": "rate_limit_middleware",
       "kind": "AsyncFunctionDef",
-      "line_start": 829,
-      "line_end": 869,
+      "line_start": 704,
+      "line_end": 744,
       "loc": 41,
       "category": "middleware_and_rate_limit",
       "decorators": [
@@ -254,226 +211,19 @@
       ]
     },
     {
-      "name": "_clamp_list_window",
-      "kind": "FunctionDef",
-      "line_start": 969,
-      "line_end": 985,
-      "loc": 17,
-      "category": "misc_bootstrap_compatibility",
-      "decorators": []
-    },
-    {
-      "name": "_build_versioned_update",
-      "kind": "FunctionDef",
-      "line_start": 992,
-      "line_end": 1014,
-      "loc": 23,
-      "category": "misc_bootstrap_compatibility",
-      "decorators": []
-    },
-    {
-      "name": "_normalize_role",
-      "kind": "FunctionDef",
-      "line_start": 1042,
-      "line_end": 1046,
-      "loc": 5,
-      "category": "auth_jwt_permissions",
-      "decorators": []
-    },
-    {
-      "name": "create_token",
-      "kind": "FunctionDef",
-      "line_start": 1049,
-      "line_end": 1061,
-      "loc": 13,
-      "category": "auth_jwt_permissions",
-      "decorators": []
-    },
-    {
-      "name": "_build_denylist",
-      "kind": "FunctionDef",
-      "line_start": 1077,
-      "line_end": 1103,
-      "loc": 27,
-      "category": "auth_jwt_permissions",
-      "decorators": []
-    },
-    {
-      "name": "get_current_user",
-      "kind": "FunctionDef",
-      "line_start": 1109,
-      "line_end": 1154,
-      "loc": 46,
-      "category": "auth_jwt_permissions",
-      "decorators": []
-    },
-    {
-      "name": "_revocation_unverifiable",
-      "kind": "FunctionDef",
-      "line_start": 1157,
-      "line_end": 1164,
-      "loc": 8,
-      "category": "misc_bootstrap_compatibility",
-      "decorators": []
-    },
-    {
-      "name": "require_permission",
-      "kind": "FunctionDef",
-      "line_start": 1167,
-      "line_end": 1211,
-      "loc": 45,
-      "category": "auth_jwt_permissions",
-      "decorators": []
-    },
-    {
       "name": "_centroid_from_bbox",
       "kind": "FunctionDef",
-      "line_start": 1244,
-      "line_end": 1256,
+      "line_start": 871,
+      "line_end": 883,
       "loc": 13,
       "category": "parsers_mappers_serializers",
-      "decorators": []
-    },
-    {
-      "name": "_reverse_geocode",
-      "kind": "FunctionDef",
-      "line_start": 1259,
-      "line_end": 1287,
-      "loc": 29,
-      "category": "parsers_mappers_serializers",
-      "decorators": []
-    },
-    {
-      "name": "_db_unavailable",
-      "kind": "FunctionDef",
-      "line_start": 1293,
-      "line_end": 1303,
-      "loc": 11,
-      "category": "db_tenant_rls_bootstrap",
-      "decorators": []
-    },
-    {
-      "name": "_assert_field_in_tenant",
-      "kind": "AsyncFunctionDef",
-      "line_start": 1330,
-      "line_end": 1334,
-      "loc": 5,
-      "category": "db_tenant_rls_bootstrap",
-      "decorators": []
-    },
-    {
-      "name": "_activity_event_type",
-      "kind": "FunctionDef",
-      "line_start": 1390,
-      "line_end": 1398,
-      "loc": 9,
-      "category": "idempotency_outbox_events",
-      "decorators": []
-    },
-    {
-      "name": "_row_to_activity",
-      "kind": "FunctionDef",
-      "line_start": 1401,
-      "line_end": 1424,
-      "loc": 24,
-      "category": "parsers_mappers_serializers",
-      "decorators": []
-    },
-    {
-      "name": "_row_to_task",
-      "kind": "FunctionDef",
-      "line_start": 1439,
-      "line_end": 1464,
-      "loc": 26,
-      "category": "parsers_mappers_serializers",
-      "decorators": []
-    },
-    {
-      "name": "_row_to_soil_test",
-      "kind": "FunctionDef",
-      "line_start": 1480,
-      "line_end": 1503,
-      "loc": 24,
-      "category": "parsers_mappers_serializers",
-      "decorators": []
-    },
-    {
-      "name": "_row_to_prefs",
-      "kind": "FunctionDef",
-      "line_start": 1543,
-      "line_end": 1562,
-      "loc": 20,
-      "category": "parsers_mappers_serializers",
-      "decorators": []
-    },
-    {
-      "name": "_log_alert_deliveries",
-      "kind": "AsyncFunctionDef",
-      "line_start": 1572,
-      "line_end": 1631,
-      "loc": 60,
-      "category": "field_task_alert_helpers",
-      "decorators": []
-    },
-    {
-      "name": "_evaluate_field_alerts_persist",
-      "kind": "AsyncFunctionDef",
-      "line_start": 1644,
-      "line_end": 1824,
-      "loc": 181,
-      "category": "field_task_alert_helpers",
-      "decorators": []
-    },
-    {
-      "name": "_parse_date",
-      "kind": "FunctionDef",
-      "line_start": 1835,
-      "line_end": 1845,
-      "loc": 11,
-      "category": "parsers_mappers_serializers",
-      "decorators": []
-    },
-    {
-      "name": "_parse_iso_utc",
-      "kind": "FunctionDef",
-      "line_start": 1963,
-      "line_end": 1976,
-      "loc": 14,
-      "category": "parsers_mappers_serializers",
-      "decorators": []
-    },
-    {
-      "name": "_issue_tags_from_event",
-      "kind": "FunctionDef",
-      "line_start": 2024,
-      "line_end": 2044,
-      "loc": 21,
-      "category": "idempotency_outbox_events",
-      "decorators": []
-    },
-    {
-      "name": "_build_walk_plan",
-      "kind": "FunctionDef",
-      "line_start": 2075,
-      "line_end": 2100,
-      "loc": 26,
-      "category": "field_task_alert_helpers",
-      "decorators": []
-    },
-    {
-      "name": "_get_workflow_store",
-      "kind": "FunctionDef",
-      "line_start": 2452,
-      "line_end": 2474,
-      "loc": 23,
-      "category": "workflow_compatibility",
       "decorators": []
     },
     {
       "name": "_rebuild_pydantic_models",
       "kind": "FunctionDef",
-      "line_start": 2482,
-      "line_end": 2492,
+      "line_start": 1531,
+      "line_end": 1541,
       "loc": 11,
       "category": "workflow_compatibility",
       "decorators": []
@@ -485,9 +235,7 @@
     "next_action": "P3 business-runtime extraction after production certification blockers",
     "recommendations": [
       "Extract remaining bootstrap/runtime helpers into api/platform_bootstrap_runtime.py and api/platform_auth_runtime.py.",
-      "Category auth_jwt_permissions exceeds 120 LOC; extract a dedicated runtime module.",
-      "Category idempotency_outbox_events exceeds 140 LOC; extract a dedicated runtime module.",
-      "Category field_task_alert_helpers exceeds 220 LOC; extract a dedicated runtime module."
+      "Category idempotency_outbox_events exceeds 140 LOC; extract a dedicated runtime module."
     ]
   }
 }

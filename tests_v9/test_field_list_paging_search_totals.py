@@ -3,7 +3,7 @@
 ``GET /api/v1/fields`` returned every row with its polygon and the client searched and summed
 locally. The route now serves a bounded page ordered by ``(name, field_id)``, searches in SQL,
 can leave geometry out, and reports whole-tenant totals separately from the page.
-The real route function runs here against a real PostgreSQL.
+The reader the route delegates to runs here against a real PostgreSQL.
 """
 
 from __future__ import annotations
@@ -52,16 +52,13 @@ def test_blank_search_is_no_search():
 
 
 @pytest.mark.integration
-def test_pages_reach_every_field_once_search_finds_later_rows_and_totals_ignore_the_page(
-    monkeypatch,
-):
+def test_pages_reach_every_field_once_search_finds_later_rows_and_totals_ignore_the_page():
     try:
         import asyncpg
     except ImportError:  # pragma: no cover
         asyncpg = None
     if asyncpg is None or not DSN:
         pytest.skip("declared skip (not a pass): no live PostgreSQL DSN")
-    from api.routers import fields as route
 
     async def scenario():
         conn = await asyncpg.connect(DSN)
@@ -104,18 +101,11 @@ def test_pages_reach_every_field_once_search_finds_later_rows_and_totals_ignore_
                 TENANT,
             )
 
-            @asynccontextmanager
-            async def tenant_connection(user):
-                yield conn
-
-            monkeypatch.setattr(route, "tenant_connection", tenant_connection)
-            user = SimpleNamespace(tenant_id=TENANT)
-
-            from api.field_models import FieldListParams
+            from api.field_models import FieldListParams, read_field_list
 
             async def page(**kw):
                 params = {"limit": 200, "offset": 0, "q": None, "include_geometry": False, **kw}
-                return await route.list_fields(page=FieldListParams(**params), user=user)
+                return await read_field_list(conn, TENANT, FieldListParams(**params))
 
             whole = {"field_count": 1001, "area_ha": 2002.0, "crop_count": 3, "ready_count": 7}
 
@@ -154,8 +144,8 @@ def test_pages_reach_every_field_once_search_finds_later_rows_and_totals_ignore_
             assert with_geometry.items[0].geometry == {"type": "Polygon", "coordinates": []}
 
             # Without ``limit`` the full list is returned as before, in the same stable order.
-            legacy = await route.list_fields(
-                page=FieldListParams(limit=None, q=None, include_geometry=True), user=user
+            legacy = await read_field_list(
+                conn, TENANT, FieldListParams(limit=None, q=None, include_geometry=True)
             )
             assert isinstance(legacy, list) and [f.field_id for f in legacy] == seen
         finally:

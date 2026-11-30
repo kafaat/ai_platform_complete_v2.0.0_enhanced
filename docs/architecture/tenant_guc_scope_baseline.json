@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "ed596d26fc601643353b6250ddc3046c01dcbf6b",
+  "measured_on": "5ae2932dc53ab0a1483fd9a9d0914cfcbb7bcbde",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "f5704b8ec8a123c2b4669aa384cb39a153d0a273a7398ace133999d7b7f1dd05",
+  "measurement_input_digest": "467a533ee0d827dc468d2f9f4a0036be1120809d629318cfcac00bd9132685c5",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "4df64163da7fb9fa4c7b808e9581bd5e5c99698f9d58078f767ebb362318ca9e",
+  "measurement_basis_digest": "defbef24f0d22dcdaae67626390b35cbca31aa6511ed0ace4479b051f5147863",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -140,7 +140,7 @@
     },
     {
       "path": "services/sahool-platform/api/imagery_automation.py",
-      "sha256": "c07b306afb1fdc663dc05760248a0788046817f312041fa4069dda2207aa74c8"
+      "sha256": "56de41b6ca6b1631b07f4eb7f7d2a087186783a53752db38995e9bb40ab3e4c0"
     },
     {
       "path": "services/sahool-platform/api/irrigation_reservation_adapter.py",
@@ -151,10 +151,6 @@
       "sha256": "c14227084762b050297d4c60aede35340281a3dcee70210f8f9a71ec6a32c333"
     },
     {
-      "path": "services/sahool-platform/api/main.py",
-      "sha256": "5afd6fbcb5007aaea8676530b2da6bd531ab999933266d3c571b92f832d3d07f"
-    },
-    {
       "path": "services/sahool-platform/api/phase_runtime_store.py",
       "sha256": "0bd1ec2d8682b2f325a4bcaf6136af48316c9ca1e8047370c5a0dc261a44af8b"
     },
@@ -163,12 +159,16 @@
       "sha256": "321e470b153916fc14aeedbd1e69bdd0923c258584aba6fc7401f260ee183d83"
     },
     {
+      "path": "services/sahool-platform/api/platform_runtime.py",
+      "sha256": "2db5ea8a28699c6165b1cec6fbdf2836f6fab1310dafad499cd8abcea15700bc"
+    },
+    {
       "path": "services/sahool-platform/api/routers/break_glass.py",
-      "sha256": "0d2b9a95f460f1af7e04c4ee438edbbeccdc7b1e8c4b0949986437a3dba5e660"
+      "sha256": "608869184437b67c83f24345dd3730aff91015d55545ee5675e292b468adb914"
     },
     {
       "path": "services/sahool-platform/core/tenant_audit.py",
-      "sha256": "b7e03a1db4b1f2d9a59133c94e21e6e8d3dc62fa012b10ea6b810cd97f4fa833"
+      "sha256": "5a779d7055880935a58360243d6170da2f9c830771f269d4a36cd6b038c7b57d"
     },
     {
       "path": "services/sahool-platform/core/workflow_engine.py",

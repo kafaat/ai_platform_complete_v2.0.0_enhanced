@@ -1,7 +1,7 @@
 {
   "$comment": "كتاباتٌ لم يأذن بها docs/architecture/db_ownership.yml — مَعدودةٌ لا محكومٌ عليها. لم يُثبَت أنّ كلّاً منها خطأ؛ بعضُها قد يكون العقدُ هو المخطئ فيه. الأساسُ راتشِتٌ ينزل ولا يصعد: يُخفَّض بنقل الكتابة إلى مالكها أو بتصحيح العقد بأساسٍ مُعلَن.",
   "contract": "docs/architecture/db_ownership.yml",
-  "measured_on": "e7f77dc015672826888c5cea856a4d08d0db4a5b",
+  "measured_on": "5ae2932dc53ab0a1483fd9a9d0914cfcbb7bcbde",
   "reads": {
     "$comment": "جهةُ القراءة: readers المُعلَنون مقابل حرفيّات SQL المقيسة (بايثون، f-string نصّاً واحداً). خمسُ مجموعاتٍ راتشِتٌ في الاتّجاهين، مَعدودةٌ لا محكومٌ عليها، وdeclared_writer_unobserved مُبلَّغٌ لا حاجب. 'لم يُرصَد' ليس 'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد.",
     "declared_reader_unobserved": [
@@ -179,6 +179,7 @@
       "services/decision-service/backfill.py": 2,
       "services/decision-service/migration_runner.py": 2,
       "services/decision-service/persistence.py": 1,
+      "services/sahool-platform/api/field_context.py": 1,
       "services/sahool-platform/api/phase_runtime_workers.py": 4,
       "services/sahool-platform/api/routers/decision_confidence.py": 1,
       "services/soil-service/p1_store.py": 1,
@@ -242,7 +243,9 @@
         "measured_readers": [
           "sahool-platform"
         ],
-        "table_name_value_sites": []
+        "table_name_value_sites": [
+          "services/sahool-platform/api/field_context.py"
+        ]
       },
       "farm_production_units": {
         "measured_readers": [
@@ -1066,7 +1069,7 @@
     ],
     "fields::sahool-platform": [
       "services/sahool-platform/api/field_context.py",
-      "services/sahool-platform/api/main.py",
+      "services/sahool-platform/api/platform_runtime.py",
       "services/sahool-platform/api/routers/fields.py"
     ],
     "geometry_editing_sessions::sahool-platform": [
