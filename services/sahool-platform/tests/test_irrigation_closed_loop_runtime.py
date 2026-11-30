@@ -10,9 +10,11 @@ RUN = "00000000-0000-0000-0000-000000000001"
 
 
 class FakeConn:
-    def __init__(self):
+    def __init__(self, efficiency_pct=100.0):
         self.reconciliation = None
         self.writes = []
+        self.efficiency_pct = efficiency_pct
+        self.reads = []
 
     async def fetchrow(self, sql, *args):
         now = datetime.now(UTC)
@@ -87,6 +89,12 @@ class FakeConn:
         ]
 
     async def fetchval(self, sql, *args):
+        if "irrigation_efficiency_pct" in sql:
+            return self.efficiency_pct
+        if "INSERT INTO water_ledger" in sql:
+            self.writes.append((sql, args))
+            return 1
+        self.reads.append((sql, args))
         return 20.0
 
     async def execute(self, sql, *args):
@@ -163,3 +171,51 @@ async def test_single_position_sample_writes_no_zero_depth_ledger_row():
     assert out["status"] == "blocked"
     assert "POSITION_COVERAGE_UNMEASURED" in out["truth"]["blocking_reasons"]
     assert not any("INSERT INTO water_ledger" in sql for sql, _ in conn.writes)
+
+
+# ── verified water enters the balance as infiltrated depth, on the worker's day ──
+
+
+@pytest.mark.asyncio
+async def test_gross_depth_enters_the_balance_times_the_field_efficiency():
+    """Gross 1.2 mm at the field's 70 % efficiency is 0.84 mm infiltrated: Dr 20 → 19.16, not
+    20 → 18.8 (the full gross depth subtracted as if it were net)."""
+    conn = FakeConn(efficiency_pct=70.0)
+    out = await mod.reconcile_irrigation_run(conn, run_id=RUN, now=datetime.now(UTC))
+    assert out["status"] == "reconciled"
+    assert out["depletion_after_mm"] == pytest.approx(19.16)
+    assert out["applied_depth_mm"] == pytest.approx(1.2)  # the measured gross depth
+    assert out["infiltrated_depth_mm"] == pytest.approx(0.84)
+    upsert = [args for sql, args in conn.writes if "INSERT INTO water_ledger" in sql]
+    assert len(upsert) == 1
+    field_id, ledger_date, irrigation_mm, created_by, reporter = upsert[0]
+    assert irrigation_mm == pytest.approx(0.84)
+    # A reported irrigation on the worker's row: the worker keeps the day and adds its ETc.
+    assert created_by == "water-balance-auto" and reporter.startswith("as_applied:")
+    # "before" is the balance strictly before the ledger date, not the latest row of any date.
+    before_sql, before_args = conn.reads[-1]
+    assert "ledger_date < $2" in before_sql and before_args[1] == ledger_date
+
+
+@pytest.mark.asyncio
+async def test_without_a_persisted_efficiency_nothing_enters_the_balance():
+    conn = FakeConn(efficiency_pct=None)
+    out = await mod.reconcile_irrigation_run(conn, run_id=RUN, now=datetime.now(UTC))
+    assert out["status"] == "reconciled"
+    assert out["depletion_after_mm"] is None
+    assert out["ledger_booked"] is False
+    assert out["applied_depth_mm"] == pytest.approx(1.2)
+    assert any("application_efficiency_unknown" in n for n in out["ledger_limitations"])
+    assert not any("INSERT INTO water_ledger" in sql for sql, _ in conn.writes)
+    assert any("irrigation_water_ledger_reconciliations" in sql for sql, _ in conn.writes)
+
+
+def test_ledger_date_is_the_ledger_zone_date(monkeypatch):
+    monkeypatch.setenv("WATER_LEDGER_TIMEZONE", "Asia/Aden")
+    late = datetime(2026, 11, 30, 23, 30, tzinfo=UTC)  # 02:30 on 1 December in Aden
+    assert mod.ledger_date_for(late).isoformat() == "2026-12-01"
+
+
+@pytest.mark.parametrize("pct", [None, 0, -5, 120, float("nan"), True, "x"])
+def test_unusable_efficiency_is_none(pct):
+    assert mod.application_efficiency_fraction(pct) is None

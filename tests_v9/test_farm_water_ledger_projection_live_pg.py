@@ -596,3 +596,85 @@ async def test_another_tenants_operation_is_404_and_changes_nothing(monkeypatch)
             "SELECT count(*) FROM farm_water_records WHERE tenant_id=$1::uuid", live.other_tenant
         )
         assert foreign == 0, "the foreign operation's water record was stored"
+
+
+# ── verified as-applied water: infiltrated depth, reported on the worker's day ──
+
+
+async def _book_verified(live, *, gross_mm: float, efficiency_pct: float | None):
+    from api.irrigation_closed_loop_runtime import book_verified_irrigation
+
+    await live.admin.execute(
+        "UPDATE fields SET irrigation_efficiency_pct=$2 WHERE field_id=$1",
+        live.field_id,
+        efficiency_pct,
+    )
+    async with live.app_pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", live.tenant)
+            return await book_verified_irrigation(
+                conn,
+                field_id=live.field_id,
+                observed_at=_dt.datetime.now(_dt.UTC),
+                gross_depth_mm=gross_mm,
+                reporter="as_applied:" + "a" * 64,
+            )
+
+
+async def test_verified_water_is_infiltrated_depth_and_the_worker_keeps_the_day(monkeypatch):
+    """Net 10 mm at 70 % efficiency is 14.29 mm gross. The as-applied writers subtracted the
+    gross depth and took the day (created_by='as_applied:…'), so the worker skipped its ETc.
+    Now 10 mm enters the balance as a reported irrigation and the worker computes the day."""
+    async with Live(monkeypatch) as live:
+        # A later-dated row must not be read as the balance before the irrigation.
+        await live.admin.execute(
+            "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm, decision,"
+            " created_by) VALUES ($1::uuid, $2, $3, 99.0, 'auto:daily_balance',"
+            " 'water-balance-auto')",
+            live.tenant,
+            live.field_id,
+            _today() + _dt.timedelta(days=1),
+        )
+        out = await _book_verified(live, gross_mm=10.0 / 0.7, efficiency_pct=70.0)
+        assert out["ledger_booked"] is True, out
+        assert out["infiltrated_depth_mm"] == pytest.approx(10.0)
+        assert out["depletion_before_mm"] == pytest.approx(30.0), out
+        assert out["depletion_after_mm"] == pytest.approx(20.0), out
+        row = await live.today_row()
+        assert row["irrigation_mm"] == pytest.approx(10.0), dict(row)
+        assert row["created_by"] == "water-balance-auto", dict(row)
+        assert row["irrigation_reported_by"].startswith("as_applied:"), dict(row)
+        await live.worker()
+        row = await live.today_row()
+        assert row["et0_mm"] == _ET0_MM, f"the worker must still compute the day: {dict(row)}"
+        etc = float(row["etc_mm"])
+        assert row["depletion_mm"] == pytest.approx(max(30.0 + etc - 10.0, 0.0), abs=0.01)
+        # A second verified run the same day adds to the day's verified figure.
+        again = await _book_verified(live, gross_mm=5.0 / 0.7, efficiency_pct=70.0)
+        assert again["ledger_booked"] is True
+        assert (await live.today_row())["irrigation_mm"] == pytest.approx(15.0)
+
+
+async def test_verified_water_without_efficiency_does_not_enter_the_balance(monkeypatch):
+    async with Live(monkeypatch) as live:
+        out = await _book_verified(live, gross_mm=14.0, efficiency_pct=None)
+        assert out["ledger_booked"] is False and out["infiltrated_depth_mm"] is None, out
+        assert await live.today_row() is None
+
+
+async def test_verified_water_leaves_a_persons_report_alone(monkeypatch):
+    async with Live(monkeypatch) as live:
+        await live.admin.execute(
+            "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, irrigation_mm, created_by,"
+            " irrigation_reported_by) VALUES ($1::uuid, $2, $3, 25.0, 'water-balance-auto', $4)",
+            live.tenant,
+            live.field_id,
+            _today(),
+            live.farmer,
+        )
+        out = await _book_verified(live, gross_mm=14.0, efficiency_pct=70.0)
+        assert out["ledger_booked"] is False, out
+        row = await live.today_row()
+        assert row["irrigation_mm"] == pytest.approx(25.0) and row["irrigation_reported_by"] == (
+            live.farmer
+        )

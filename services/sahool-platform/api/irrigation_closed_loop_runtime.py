@@ -11,6 +11,7 @@ import json
 import math
 from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from api.canonical_as_applied_irrigation import (
     as_applied_truth_to_water_ledger_event,
@@ -21,6 +22,8 @@ from api.canonical_as_applied_irrigation import (
 )
 from api.event_bus import EventSource
 from api.persisted_canonical_repositories import decode_jsonb
+from api.water_ledger_auto import AUTO_CREATED_BY
+from api.water_ledger_compute import ledger_timezone
 
 
 def _rowdict(row: Any) -> dict[str, Any]:
@@ -189,38 +192,21 @@ async def reconcile_irrigation_run(
         }
 
     observed = datetime.fromisoformat(str(ledger_event["observed_at"]).replace("Z", "+00:00"))
-    ledger_date = observed.date()
-    before = await conn.fetchval(
-        "SELECT depletion_mm FROM water_ledger WHERE field_id=$1 ORDER BY ledger_date DESC LIMIT 1",
-        plan.field_id,
-    )
     applied_depth = float(ledger_event["applied_depth_mm"])
-    depletion_after = None if before is None else max(0.0, float(before) - applied_depth)
-    await conn.execute(
-        """
-        INSERT INTO water_ledger (
-            tenant_id, field_id, ledger_date, irrigation_mm, depletion_mm,
-            decision, created_by
-        ) VALUES (
-            current_setting('app.current_tenant')::uuid, $1, $2, $3, $4,
-            'measured_as_applied', $5
-        ) ON CONFLICT (field_id, ledger_date) DO UPDATE SET
-            irrigation_mm = COALESCE(water_ledger.irrigation_mm, 0) + EXCLUDED.irrigation_mm,
-            irrigation_source = NULL,
-            depletion_mm = EXCLUDED.depletion_mm,
-            decision = EXCLUDED.decision,
-            created_by = EXCLUDED.created_by,
-            updated_at = now()
-        """,
-        plan.field_id,
-        ledger_date,
-        applied_depth,
-        depletion_after,
-        f"as_applied:{truth.as_applied_digest}",
+    booking = await book_verified_irrigation(
+        conn,
+        field_id=plan.field_id,
+        observed_at=observed,
+        gross_depth_mm=applied_depth,
+        reporter=f"as_applied:{truth.as_applied_digest}",
     )
+    ledger_date = booking["ledger_date"]
+    before = booking["depletion_before_mm"]
+    depletion_after = booking["depletion_after_mm"]
     result = {
         "status": "reconciled",
         "reconciled": True,
+        "ledger_event_kind": "measured_as_applied",
         "run_id": run_id,
         "field_id": plan.field_id,
         "season_id": plan.season_id,
@@ -232,7 +218,11 @@ async def reconcile_irrigation_run(
         "ledger_date": ledger_date.isoformat(),
         "applied_depth_mm": applied_depth,
         "applied_volume_m3": float(ledger_event["applied_volume_m3"]),
-        "depletion_before_mm": None if before is None else float(before),
+        "infiltrated_depth_mm": booking["infiltrated_depth_mm"],
+        "application_efficiency": booking["application_efficiency"],
+        "ledger_booked": booking["ledger_booked"],
+        "ledger_limitations": booking["ledger_limitations"],
+        "depletion_before_mm": before,
         # F2: «بعد» = قبل − المُطبَّق — حسابُ ميزانٍ لا رصدُ تربة. الاسم الصادق هو
         # applied_balance_depletion_mm؛ depletion_after_mm يبقى اسماً مستعاراً للمستهلكين.
         "applied_balance_depletion_mm": depletion_after,
@@ -266,6 +256,114 @@ async def reconcile_irrigation_run(
         json.dumps(result, default=str),
     )
     return result
+
+
+# ── Verified applied water → daily ledger (shared by the closed loop and the manual bridge) ──
+#
+# Measured on main: both writers subtracted the GROSS applied depth from the root-zone
+# depletion (net 40 mm at efficiency 0.7 is 57.1 mm gross: Dr fell by 57.1, not 40), took the
+# "before" balance from the latest ledger row of ANY date, dated the day in UTC instead of the
+# ledger zone, and wrote created_by='as_applied:...' so the daily worker skipped the day
+# (manual_entry_takes_precedence) and never added its ETc. Now:
+#   * the depth entering the balance is gross x the field's persisted application efficiency
+#     (fields.irrigation_efficiency_pct). Without it nothing enters the balance: the verified
+#     gross depth is recorded in the reconciliation with an explicit limitation, and the day
+#     stays an irrigation the ledger has no infiltrated figure for (no overstated refill);
+#   * the figure is written as a REPORTED irrigation on the worker's row (W0-13 pattern:
+#     irrigation_reported_by), so the worker keeps the day and recomputes ETc around it;
+#   * the ledger date is the observation's date in WATER_LEDGER_TIMEZONE;
+#   * "before" is the latest computed balance strictly before that date.
+VERIFIED_REPORTER_PREFIXES = ("as_applied:", "manual_as_applied:")
+
+_FIELD_EFFICIENCY_SQL = "SELECT irrigation_efficiency_pct FROM fields WHERE field_id = $1"
+_PRIOR_BALANCE_SQL = (
+    "SELECT depletion_mm FROM water_ledger"
+    " WHERE field_id = $1 AND ledger_date < $2 AND depletion_mm IS NOT NULL"
+    " ORDER BY ledger_date DESC LIMIT 1"
+)
+# Adds to an earlier verified report of the same day; a person's report, a farm-ledger
+# projection or another writer's day is left alone (no row returned).
+_VERIFIED_REPORT_UPSERT_SQL = (
+    "INSERT INTO water_ledger"
+    " (tenant_id, field_id, ledger_date, irrigation_mm, created_by, irrigation_reported_by,"
+    " created_at, updated_at)"
+    " VALUES (current_setting('app.current_tenant')::uuid, $1, $2, $3, $4, $5, now(), now())"
+    " ON CONFLICT (field_id, ledger_date) DO UPDATE SET"
+    " irrigation_mm = CASE WHEN water_ledger.irrigation_reported_by IS NOT NULL"
+    " THEN COALESCE(water_ledger.irrigation_mm, 0) ELSE 0 END + EXCLUDED.irrigation_mm,"
+    " irrigation_reported_by = EXCLUDED.irrigation_reported_by,"
+    " irrigation_source = NULL,"
+    " updated_at = now()"
+    " WHERE water_ledger.created_by = EXCLUDED.created_by"
+    " AND (water_ledger.irrigation_reported_by IS NULL"
+    " OR water_ledger.irrigation_reported_by LIKE 'as_applied:%'"
+    " OR water_ledger.irrigation_reported_by LIKE 'manual_as_applied:%')"
+    " RETURNING 1"
+)
+
+APPLICATION_EFFICIENCY_UNKNOWN = (
+    "application_efficiency_unknown — the verified gross depth is recorded, but no persisted "
+    "application efficiency converts it to infiltrated depth, so it does not enter the root-zone "
+    "balance (booking gross would overstate refill)."
+)
+
+
+def ledger_date_for(observed_at: datetime):
+    """The ledger's local date of an observation (WATER_LEDGER_TIMEZONE, not UTC)."""
+    if observed_at.tzinfo is None:
+        observed_at = observed_at.replace(tzinfo=UTC)
+    return observed_at.astimezone(ZoneInfo(ledger_timezone())).date()
+
+
+def application_efficiency_fraction(pct: Any) -> float | None:
+    """``fields.irrigation_efficiency_pct`` as a fraction in (0, 1]; anything else ⇒ None."""
+    if pct is None or isinstance(pct, bool):
+        return None
+    try:
+        value = float(pct)
+    except (TypeError, ValueError):
+        return None
+    return value / 100.0 if math.isfinite(value) and 0.0 < value <= 100.0 else None
+
+
+async def book_verified_irrigation(
+    conn, *, field_id: str, observed_at: datetime, gross_depth_mm: float, reporter: str
+) -> dict[str, Any]:
+    """Book verified applied water into the daily ledger without overstating refill."""
+    ledger_date = ledger_date_for(observed_at)
+    efficiency = application_efficiency_fraction(
+        await conn.fetchval(_FIELD_EFFICIENCY_SQL, field_id)
+    )
+    before = await conn.fetchval(_PRIOR_BALANCE_SQL, field_id, ledger_date)
+    before = None if before is None else float(before)
+    out: dict[str, Any] = {
+        "ledger_date": ledger_date,
+        "gross_applied_depth_mm": float(gross_depth_mm),
+        "application_efficiency": efficiency,
+        "infiltrated_depth_mm": None,
+        "depletion_before_mm": before,
+        "depletion_after_mm": None,
+        "ledger_booked": False,
+        "ledger_limitations": [],
+    }
+    if efficiency is None:
+        out["ledger_limitations"] = [APPLICATION_EFFICIENCY_UNKNOWN]
+        return out
+    infiltrated = float(gross_depth_mm) * efficiency
+    out["infiltrated_depth_mm"] = infiltrated
+    stored = await conn.fetchval(
+        _VERIFIED_REPORT_UPSERT_SQL, field_id, ledger_date, infiltrated, AUTO_CREATED_BY, reporter
+    )
+    if stored is None:
+        out["ledger_limitations"] = [
+            "ledger_day_owned_by_another_writer — a person's entry or report already holds "
+            "this day's applied water; the verified depth is recorded here only."
+        ]
+        return out
+    out["ledger_booked"] = True
+    out["depletion_after_mm"] = None if before is None else max(0.0, before - infiltrated)
+    out["balance_recomputed_by_worker"] = ledger_date == ledger_date_for(datetime.now(UTC))
+    return out
 
 
 def _finite_non_negative(value: Any) -> float | None:
