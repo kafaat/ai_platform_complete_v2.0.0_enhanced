@@ -13,6 +13,7 @@ Pure logic, plus the runtime fetcher path (fastapi-guarded) — Unit Tests job.
 from __future__ import annotations
 
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -44,7 +45,18 @@ def _owner_block(*records, owner="sahool-platform", field_id=_FIELD):
 
 
 def _approved(result_id="res-1", **values):
-    return {"result_id": result_id, "quality_status": "approved", **(values or {"p": 12})}
+    # F-SN-01: an owner result is lab evidence for fertilizer only as a recent,
+    # depth-declared Olsen-P measurement in mg/kg; these tests are about its source.
+    record = {
+        "analyte": "phosphorus_mg_kg",
+        "value": 12,
+        "unit": "mg/kg",
+        "method_code": "olsen",
+        "sampled_on": (date.today() - timedelta(days=30)).isoformat(),
+        "depth_cm_from": 0.0,
+        "depth_cm_to": 20.0,
+    }
+    return {"result_id": result_id, "quality_status": "approved", **record, **values}
 
 
 def _levels(out):
@@ -119,7 +131,7 @@ def test_owner_field_level_result_supports_every_zone_with_result_ids():
     out = generate_vra_prescription(
         {"zones": _zones()},
         field_id=_FIELD,
-        evidence_context=_owner_block(_approved("res-1", p=12, k=180)),
+        evidence_context=_owner_block(_approved("res-1")),
     )
     assert set(_levels(out).values()) == {"lab_supported"}, f"levels: {_levels(out)}"
     assert out["readiness_gate"]["reason"] == "lab_supported", "all zones lab-backed"
@@ -165,7 +177,7 @@ def test_owner_zone_result_supports_only_its_zone():
         pytest.param(_owner_block(_approved(), owner="ai_agronomist"), id="wrong_owner"),
         pytest.param({"approved_soil_lab": {"results": [_approved()]}}, id="no_owner"),
         pytest.param(_owner_block(_approved(), field_id="field-2"), id="other_field"),
-        pytest.param(_owner_block({**_approved(), "p": "n/a"}), id="non_numeric_value"),
+        pytest.param(_owner_block({**_approved(), "value": "n/a"}), id="non_numeric_value"),
         pytest.param({"lab_results": [_approved()]}, id="other_context_key"),
     ],
 )

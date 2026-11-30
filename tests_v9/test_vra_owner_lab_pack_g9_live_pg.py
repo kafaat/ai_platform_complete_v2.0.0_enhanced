@@ -7,7 +7,8 @@ platform's AI context pack, so the pack has to carry that block, read from the l
 (``lab_store.latest_soil_4r_rows``). Over a migrated Postgres, through a NOBYPASSRLS role:
 
 - an approved sample reaches the prescription with each result's method, unit, sampling
-  date and approval reference, and the zones are lab supported;
+  date, depth and approval reference, and the zones are lab supported by its
+  fertilizer-relevant result (F-SN-01: the pH is listed as not eligible, not used);
 - a newer sample that is not approved is not used;
 - another tenant's approved sample on the same field is not used;
 - a field with no approved lab result says the prescription was computed without
@@ -257,16 +258,22 @@ def test_prescription_carries_method_units_date_and_approval_ref(scenario):
     basis = scenario["lab_strict"]["vra_prescription"]["laboratory_basis"]
     assert basis["status"] == "approved_laboratory_results", basis
     by_analyte = {r["analyte"]: r for r in basis["results"]}
-    assert set(by_analyte) == {"ph", "phosphorus_mg_kg"}, by_analyte
+    # F-SN-01: only the fertilizer-relevant result (Olsen-P) is used; the approved pH is
+    # reported as not eligible for a fertilizer rate, with its provenance, not dropped.
+    assert set(by_analyte) == {"phosphorus_mg_kg"}, by_analyte
+    not_used = {r["analyte"]: r for r in basis["not_eligible"]}
+    assert set(not_used) == {"ph"}, not_used
+    assert not_used["ph"]["reason"] == "analyte_not_relevant_to_product"
     p = by_analyte["phosphorus_mg_kg"]
+    assert (p["depth_cm_from"], p["depth_cm_to"]) == (0.0, 30.0), "the sample depth travels"
     assert p["result_id"] == scenario["approved_ids"]["phosphorus_mg_kg"]
     assert p["method_code"] == "olsen"
     assert p["unit"] == "mg/kg"
     assert p["sampled_on"] == scenario["sampled_on"]
     assert p["approval_ref"] == f"soil_lab_results:{p['result_id']}"
     assert p["approved_at"], "the approval time must travel with the result"
-    assert by_analyte["ph"]["method_code"] == "saturated_paste_ph"
-    assert by_analyte["ph"]["unit"] == "1"
+    assert not_used["ph"]["method_code"] == "saturated_paste_ph"
+    assert not_used["ph"]["unit"] == "1"
 
 
 def test_unapproved_and_other_tenant_results_are_not_used(scenario):

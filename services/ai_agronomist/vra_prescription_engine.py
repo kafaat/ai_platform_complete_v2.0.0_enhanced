@@ -9,7 +9,10 @@ high-risk approval action through ``create_prescription_map``.
 from __future__ import annotations
 
 import math
+from datetime import UTC, datetime
 from typing import Any
+
+from shared.soil_sampling_guidance import OLSEN_P_METHOD_CODES, sample_currency_limitation
 
 try:
     from .evidence_contract import evaluate_machine_readiness
@@ -55,6 +58,24 @@ _LAB_ANALYTES |= {
     "sand_pct",
     "silt_pct",
     "clay_pct",
+}
+# F-SN-01 — approval of a measurement is not approval of its suitability for an action.
+# An approved owner result supports a product only when its analyte is evidence *for that
+# product*, in the owner's canonical unit (``lab_store.soil_result_analytes``) and, where
+# the platform's thresholds are method-calibrated, by that method. ``None`` = any method.
+# Nitrogen and potassium have no method policy here (total N/K cannot be told apart from
+# mineral/exchangeable forms), so they do not support a fertilizer rate. No soil-lab
+# analyte determines a seeding rate.
+_PRODUCT_LAB_EVIDENCE: dict[str, dict[str, tuple[str, frozenset[str] | None]]] = {
+    "fertilizer": {"phosphorus_mg_kg": ("mg/kg", OLSEN_P_METHOD_CODES)},
+    "lime": {"ph": ("1", None)},
+    "irrigation": {
+        "sand_pct": ("%", None),
+        "silt_pct": ("%", None),
+        "clay_pct": ("%", None),
+        "organic_matter_pct": ("%", None),
+    },
+    "seed": {},
 }
 # W0-12 — the only source of lab support: an evidence-context block built by the server
 # from the lab owner's approved results. ``soil_lab_results`` is written by
@@ -244,6 +265,32 @@ def _owner_lab_records(
     return accepted
 
 
+def _depth_declared(record: dict[str, Any]) -> bool:
+    top, bottom = _as_float(record.get("depth_cm_from")), _as_float(record.get("depth_cm_to"))
+    return top is not None and bottom is not None and 0 <= top < bottom
+
+
+def _lab_ineligibility(record: dict[str, Any], product_type: str, as_of) -> str | None:
+    """``None`` when ``record`` is lab evidence for ``product_type``; else why it is not.
+
+    F-SN-01: the analyte must be relevant to the product, in its canonical unit, by a
+    calibrated method where one is required, from a sample with a declared depth interval
+    that is current under the shared policy (``shared.soil_sampling_guidance``).
+    """
+    analyte = str(record.get("analyte") or "").strip().lower()
+    policy = _PRODUCT_LAB_EVIDENCE.get(product_type, {}).get(analyte)
+    if policy is None:
+        return "analyte_not_relevant_to_product"
+    unit, methods = policy
+    if str(record.get("unit") or "").strip() != unit:
+        return "unit_not_comparable"
+    if methods is not None and str(record.get("method_code") or "").strip().lower() not in methods:
+        return "method_not_calibrated"
+    if not _depth_declared(record):
+        return "sample_depth_unknown"
+    return sample_currency_limitation(record.get("sampled_on"), as_of)
+
+
 def _lab_zone_ids(
     records: list[dict[str, Any]],
 ) -> tuple[dict[str, list[str]], list[str]]:
@@ -275,30 +322,53 @@ _LAB_BASIS_FIELDS = (
     "approved_at",
     "approval_ref",
     "zone_id",
+    "depth_cm_from",
+    "depth_cm_to",
 )
 
 
-def _laboratory_basis(records: list[dict[str, Any]], used_ids: set[str]) -> dict[str, Any]:
+def _laboratory_basis(
+    records: list[dict[str, Any]],
+    used_ids: set[str],
+    ineligible: list[tuple[dict[str, Any], str]] | None = None,
+) -> dict[str, Any]:
     """The approved lab results the prescription used, as the owner issued them.
 
-    Each used record keeps its method, unit, sampling date and approval reference. No
-    used record ⇒ the prescription says it was computed without laboratory data.
+    Each used record keeps its method, unit, sampling date, depth and approval reference.
+    No used record ⇒ the prescription says it was computed without laboratory data.
+    Approved results that were not evidence for this product are listed in
+    ``not_eligible`` with their reason (F-SN-01), never silently dropped.
     """
     used = [
         {key: record.get(key) for key in _LAB_BASIS_FIELDS if record.get(key) is not None}
         for record in records
         if str(record["result_id"]).strip() in used_ids
     ]
+    not_eligible = [
+        {
+            **{key: record.get(key) for key in _LAB_BASIS_FIELDS if record.get(key) is not None},
+            "reason": reason,
+        }
+        for record, reason in (ineligible or [])
+    ]
     if used:
         return {
             "status": "approved_laboratory_results",
             "owner": _LAB_RESULT_OWNER,
             "results": used,
+            "not_eligible": not_eligible,
         }
+    statement = "حُسبت هذه الوصفة دون بيانات مختبر تربة معتمدة لهذا الحقل."
+    if not_eligible:
+        statement = (
+            "حُسبت هذه الوصفة دون بيانات مختبر مؤهّلة لهذا المنتج: النتائج المعتمدة المتاحة "
+            "لا تخصّه (التحليل أو الوحدة أو الطريقة أو العمق أو عمر العينة)."
+        )
     return {
         "status": "computed_without_laboratory_data",
-        "statement_ar": "حُسبت هذه الوصفة دون بيانات مختبر تربة معتمدة لهذا الحقل.",
+        "statement_ar": statement,
         "results": [],
+        "not_eligible": not_eligible,
     }
 
 
@@ -377,7 +447,16 @@ def generate_vra_prescription(
     used_zones = zones[:12]
     ctx = evidence_context if isinstance(evidence_context, dict) else {}
     owner_lab = _owner_lab_records(ctx, field_id)
-    lab_zone_ids, field_level_lab = _lab_zone_ids(owner_lab)
+    as_of = datetime.now(UTC).date()
+    ineligible_lab: list[tuple[dict[str, Any], str]] = []
+    eligible_lab: list[dict[str, Any]] = []
+    for record in owner_lab:
+        reason = _lab_ineligibility(record, product_type, as_of)
+        if reason is None:
+            eligible_lab.append(record)
+        else:
+            ineligible_lab.append((record, reason))
+    lab_zone_ids, field_level_lab = _lab_zone_ids(eligible_lab)
     zone_lab_ids = [
         field_level_lab + lab_zone_ids.get(_zone_id(zone, idx), [])
         for idx, zone in enumerate(used_zones)
@@ -424,6 +503,9 @@ def generate_vra_prescription(
             "missing_lab_results_or_estimation_consent",
             ["soil_lab_results", "or_explicit_allow_estimated"],
             model_lab_results_ignored=model_lab_ignored,
+            lab_results_not_eligible={
+                str(record["result_id"]): reason for record, reason in ineligible_lab
+            },
         )
 
     base_rate = _base_rate(params, product_type)
@@ -482,7 +564,9 @@ def generate_vra_prescription(
             sum(z["confidence"] for z in prescription_zones) / len(prescription_zones), 2
         )
     all_lab = all(zone_has_lab)
-    laboratory_basis = _laboratory_basis(owner_lab, {rid for ids in zone_lab_ids for rid in ids})
+    laboratory_basis = _laboratory_basis(
+        owner_lab, {rid for ids in zone_lab_ids for rid in ids}, ineligible_lab
+    )
     # V62.2 — gate: zones derived from geometry only (no NDVI/index evidence) are too weak
     # to anchor a VRA prescription; flag and require stronger zoning before execution.
     _GEOM_SEEDED = {"geometry_seeded_zoning_fallback", "geometry_seeded_sampling_fallback"}
@@ -506,6 +590,11 @@ def generate_vra_prescription(
         )
         warnings.append(
             f"بعض المناطق بلا نتائج مختبر مطابقة ({missing})؛ معدّلاتها تقديرية وتحتاج مراجعة مهندس زراعي."
+        )
+    if ineligible_lab:
+        warnings.append(
+            "نتائج مختبر معتمدة لم تُعدّ دليلاً لهذا المنتج (تحليل غير ذي صلة أو وحدة أو طريقة "
+            "غير مطابقة أو عمق غير مُعلن أو عينة قديمة)؛ راجع laboratory_basis.not_eligible."
         )
     if model_lab_ignored:
         warnings.append(

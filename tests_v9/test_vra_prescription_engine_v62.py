@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -66,6 +67,20 @@ def _owner_lab(*records):
     }
 
 
+def _olsen_p(**over):
+    """An approved result that is fertilizer evidence (F-SN-01): recent Olsen-P, depth known."""
+    return {
+        "analyte": "phosphorus_mg_kg",
+        "value": 12,
+        "unit": "mg/kg",
+        "method_code": "olsen",
+        "sampled_on": (date.today() - timedelta(days=30)).isoformat(),
+        "depth_cm_from": 0.0,
+        "depth_cm_to": 20.0,
+        **over,
+    }
+
+
 def test_vra_prescription_blocks_without_zones():
     out = generate_vra_prescription({"product_type": "fertilizer", "allow_estimated": True})
     assert out["vra_prescription"] is None
@@ -106,7 +121,7 @@ def test_vra_prescription_lab_supported_has_higher_confidence():
     estimated = generate_vra_prescription({"zones": _zones(), "allow_estimated": True})
     lab = generate_vra_prescription(
         {"zones": _zones()},
-        evidence_context=_owner_lab({"result_id": "r-1", "zone_id": "pz-1", "p": 12}),
+        evidence_context=_owner_lab(_olsen_p(result_id="r-1", zone_id="pz-1")),
     )
     assert lab["vra_prescription"]["confidence"] > estimated["vra_prescription"]["confidence"]
     assert lab["readiness_gate"]["status"] == "review_required_before_export"
@@ -198,7 +213,7 @@ def test_vra_unstructured_lab_results_are_not_lab_evidence():
 def test_vra_zone_lab_record_supports_only_its_own_zone():
     out = generate_vra_prescription(
         {"zones": _zones(), "allow_estimated": True},
-        evidence_context=_owner_lab({"result_id": "r-1", "zone_id": "pz-1", "p": 12}),
+        evidence_context=_owner_lab(_olsen_p(result_id="r-1", zone_id="pz-1")),
     )
     levels = {z["zone_id"]: z["evidence_level"] for z in out["prescription_zones"]}
     assert levels == {
