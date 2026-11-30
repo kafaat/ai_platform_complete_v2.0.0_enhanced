@@ -244,12 +244,14 @@ async def _fetch_card_signals(
     from api.main import _DB_POOL, tenant_connection
 
     signals: dict = {}
+    # PERF-01: the four adapters below do synchronous HTTP. Each runs in a worker thread so a
+    # slow upstream cannot stall the event loop (job status polls, other requests).
     # provider_status من raster-service (/v1/providers/status) — آمن الفشل (raster متعذّر
     # ⇒ القسم يبقى missing بصدق). خارج معاملة القاعدة كي لا يعطّله تعذّرها.
     try:
         from core.field_intelligence_adapters import fetch_provider_status
 
-        ps = provider_status_signal(fetch_provider_status())
+        ps = provider_status_signal(await asyncio.to_thread(fetch_provider_status))
         if ps:
             signals["provider_status"] = ps
     except Exception as exc:  # noqa: BLE001 — تغذية اختياريّة.
@@ -264,7 +266,11 @@ async def _fetch_card_signals(
         from core.field_intelligence_adapters import fetch_terrain_summary
 
         ts = terrain_signal(
-            fetch_terrain_summary(SimpleNamespace(field_id=field_id), tenant_id=user.tenant_id)
+            await asyncio.to_thread(
+                fetch_terrain_summary,
+                SimpleNamespace(field_id=field_id),
+                tenant_id=user.tenant_id,
+            )
         )
         if ts:
             signals["terrain"] = ts
@@ -280,7 +286,9 @@ async def _fetch_card_signals(
             from core.field_intelligence_adapters import fetch_soil_baseline
 
             sb = soil_baseline_signal(
-                fetch_soil_baseline(SimpleNamespace(field_id=field_id, lat=lat, lon=lon))
+                await asyncio.to_thread(
+                    fetch_soil_baseline, SimpleNamespace(field_id=field_id, lat=lat, lon=lon)
+                )
             )
             if sb:
                 signals["soil_baseline"] = sb
@@ -295,7 +303,10 @@ async def _fetch_card_signals(
             from core.field_intelligence_adapters import weather_forecast_adapter
 
             ww = weather_window_signal(
-                weather_forecast_adapter(SimpleNamespace(field_id=field_id, lat=lat, lon=lon))
+                await asyncio.to_thread(
+                    weather_forecast_adapter,
+                    SimpleNamespace(field_id=field_id, lat=lat, lon=lon),
+                )
             )
             if ww:
                 signals["weather_window"] = ww

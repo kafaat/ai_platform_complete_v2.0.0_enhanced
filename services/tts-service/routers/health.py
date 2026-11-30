@@ -10,9 +10,10 @@
 from __future__ import annotations
 
 import main
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from router_registry import require_all_routers_loaded
 
 router = APIRouter()
 
@@ -23,7 +24,7 @@ async def health() -> dict:
     return {"status": "alive", "service": "tts-service", "version": main.VERSION}
 
 
-@router.get("/readyz")
+@router.get("/readyz", dependencies=[Depends(require_all_routers_loaded)])
 async def readyz(response: Response) -> dict:
     redis_ok = False
     if main._redis:

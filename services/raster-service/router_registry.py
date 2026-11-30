@@ -12,6 +12,8 @@ import importlib
 import logging
 import pkgutil
 
+from fastapi import HTTPException, Request
+
 logger = logging.getLogger("raster-service")
 
 
@@ -21,14 +23,20 @@ def register_routers(app) -> list[str]:
     آمن: غياب الحزمة أو تعذّر استيراد وحدة لا يُسقِط التطبيق (يُسجَّل ويُتخطّى).
     """
     registered: list[str] = []
+    # ARCH-01: liveness survives a broken router, readiness does not. /readyz reads this
+    # mapping (module name -> exception class name, never the message) and answers 503.
+    failures: dict[str, str] = {}
+    app.state.router_import_failures = failures
     try:
         import routers as _routers_pkg
-    except ImportError:
+    except ImportError as exc:
+        failures["routers"] = type(exc).__name__
         return registered
     for mod_info in sorted(pkgutil.iter_modules(_routers_pkg.__path__)):
         try:
             mod = importlib.import_module(f"routers.{mod_info.name}")
-        except Exception:  # noqa: BLE001 — وحدة معطّلة لا تُسقِط الخدمة كلّها
+        except Exception as exc:  # noqa: BLE001 — recorded for readiness, liveness stays up
+            failures[mod_info.name] = type(exc).__name__
             logger.exception("تعذّر استيراد راوتر routers.%s — يُتخطّى", mod_info.name)
             continue
         router = getattr(mod, "router", None)
@@ -37,6 +45,25 @@ def register_routers(app) -> list[str]:
             registered.append(mod_info.name)
             logger.info("راوتر مُسجَّل تلقائيّاً: routers.%s", mod_info.name)
     return registered
+
+
+def require_all_routers_loaded(request: Request) -> None:
+    """Readiness dependency (ARCH-01): 503 while any router module failed to import.
+
+    The process stays alive (``/healthz``) so the failure can be diagnosed, but it does not
+    advertise readiness with part of its API missing. The body names modules and exception
+    classes only, never the exception message.
+    """
+    failures = getattr(request.app.state, "router_import_failures", None)
+    if failures:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "status": "not_ready",
+                "reason": "router_import_failures",
+                "router_import_failures": dict(sorted(failures.items())),
+            },
+        )
 
 
 def _include_flat(app, router) -> None:

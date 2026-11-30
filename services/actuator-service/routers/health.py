@@ -10,7 +10,8 @@
 from __future__ import annotations
 
 import actuator_runtime as main
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from router_registry import require_all_routers_loaded
 
 router = APIRouter()
 
@@ -28,7 +29,7 @@ async def health():
     }
 
 
-@router.get("/readyz")
+@router.get("/readyz", dependencies=[Depends(require_all_routers_loaded)])
 async def readyz():
     # جاهزيّة حقيقيّة: حين تُضبط DATABASE_URL يجب أن يكون pool القاعدة حيّاً
     # (تسجيل أوامر الأجهزة يعتمد عليه). نتحقّق بـSELECT 1؛ تعذُّره ⇒ 503 لا «جاهز» كاذب.

@@ -10,8 +10,9 @@
 from __future__ import annotations
 
 import main
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from router_registry import require_all_routers_loaded
 from starlette.responses import Response
 
 router = APIRouter()
@@ -28,7 +29,7 @@ async def health():
     return {"status": "alive", "service": "auth", "version": "9.1.0"}
 
 
-@router.get("/readyz")
+@router.get("/readyz", dependencies=[Depends(require_all_routers_loaded)])
 async def readyz():
     try:
         async with main._acquire() as conn:

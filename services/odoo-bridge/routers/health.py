@@ -26,7 +26,8 @@ import asyncio
 
 import erp_runtime as _erp_rt
 import main
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from router_registry import require_all_routers_loaded
 
 router = APIRouter()
 
@@ -83,7 +84,7 @@ async def healthz():
     return {"status": "alive", "service": "erp-bridge"}
 
 
-@router.get("/readyz")
+@router.get("/readyz", dependencies=[Depends(require_all_routers_loaded)])
 async def readyz():
     """جاهزية أداء الوظيفة — DB داخلي + ERP المختار.
 
