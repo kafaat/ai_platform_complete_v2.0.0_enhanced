@@ -59,7 +59,9 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # and the probe reuses _get_weather_sample_cached instead of a copy of it.
     # 3013 → 3004 (wave 3 #1587): G1 added its save gate here; the gate and the runtime smoke plan
     # (both pure) moved to api.weather_advice, more than offsetting it.
-    "services/sahool-platform/api/routers/weather.py": 3004,
+    # 3004 → 2994 (ARCH-02): the dynamic ``__import__("api.main")`` dependencies became plain
+    # imports from api.platform_runtime.
+    "services/sahool-platform/api/routers/weather.py": 2994,
     # 1712 → 1675 (#1135) → 1673: date/cloud aggregation moved to raster_available_dates.
     # 1673 → 1668 (unified 2026-10-27): pixel sampling moved to raster_field_runtime and
     # _authenticated_tenant to raster_security_context while the audit fixes landed here.
