@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -474,6 +476,112 @@ def test_the_workflow_measures_review_comments_and_the_guard_judges_them() -> No
         "head_repository: $head_repo",
     ):
         assert fragment in fetch["run"], fragment
+    # A page of long review comments must not travel as one argv string: it exceeded the
+    # kernel's per-argument limit ("jq: Argument list too long") and the guard lost its input.
+    assert "--argjson items" not in fetch["run"]
+    assert 'items: .}\' "$PAGE_FILE"' in fetch["run"]
     judge = next(s for s in job["steps"] if "pr_finding_gap_id_guard.py" in s.get("run", ""))
     assert "--review-comments-file /tmp/pr-reviews.json" in judge["run"]
     assert "--event-name" in judge["run"] and judge["if"] == "${{ !cancelled() }}"
+
+
+def test_the_fetch_step_keeps_a_review_page_above_the_argument_limit(tmp_path: Path) -> None:
+    """Run the workflow's own fetch script on a ~180 KB page (one page, under 100 items).
+
+    Measured on PR #1708: a 162 KB review-comment page passed as one ``--argjson`` argument
+    exceeded Linux's 128 KB per-argument limit ("jq: Argument list too long", exit 126); the
+    page was never recorded and the guard failed closed on a missing file. The page is now
+    read from its file, so it arrives whole.
+    """
+    workflow = yaml.safe_load(
+        (ROOT / ".github/workflows/capability-governance.yml").read_text(encoding="utf-8")
+    )
+    steps = {s.get("name", ""): s for s in workflow["jobs"]["capability-registry"]["steps"]}
+    script = steps["Fetch the PR's review comments and review bodies"]["run"]
+    page = tmp_path / "page.json"
+    page.write_text(
+        json.dumps([{"id": i, "body": "x" * 3000} for i in range(60)]), encoding="utf-8"
+    )
+    assert page.stat().st_size > 128 * 1024
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    curl = fake / "curl"  # serves the page for every request and answers 200
+    curl.write_text(
+        '#!/bin/sh\nout=""\nwhile [ $# -gt 0 ]; do\n'
+        '  if [ "$1" = "-o" ]; then out="$2"; shift; fi\n  shift\ndone\n'
+        f'cp "{page}" "$out"\nprintf 200\n',
+        encoding="utf-8",
+    )
+    curl.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{fake}{os.pathsep}{os.environ.get('PATH', '')}",
+        "GH_TOKEN": "x",
+        "PR_NUMBER": "1708",
+        "REPO": "owner/repo",
+        "HEAD_REPO": "owner/repo",
+        "GITHUB_API_URL": "http://api.invalid",
+    }
+    done = subprocess.run(
+        ["bash", "-c", script.replace("/tmp/", f"{tmp_path}/")],
+        capture_output=True,
+        encoding="utf-8",
+        env=env,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert "Argument list too long" not in done.stderr, done.stderr[-2000:]
+    out = json.loads((tmp_path / "pr-reviews.json").read_text(encoding="utf-8"))
+    for kind in ("comments", "reviews", "issue_comments"):
+        fetched = out["fetches"][kind]
+        assert [f["http_status"] for f in fetched] == [200], fetched
+        items = fetched[0]["items"]
+        assert len(items) == 60, kind
+        # whole, not shortened: every body and id survives the page unchanged
+        assert [item["id"] for item in items] == list(range(60)), kind
+        assert all(item["body"] == "x" * 3000 for item in items), kind
+
+
+def test_the_fetch_step_records_a_page_that_is_not_json_as_null(tmp_path: Path) -> None:
+    """A proxy error page on one kind is recorded as ``items: null``; the others stay whole."""
+    workflow = yaml.safe_load(
+        (ROOT / ".github/workflows/capability-governance.yml").read_text(encoding="utf-8")
+    )
+    steps = {s.get("name", ""): s for s in workflow["jobs"]["capability-registry"]["steps"]}
+    script = steps["Fetch the PR's review comments and review bodies"]["run"]
+    good = tmp_path / "good.json"
+    good.write_text(json.dumps([{"id": 1, "body": "kept"}]), encoding="utf-8")
+    bad = tmp_path / "bad.html"
+    bad.write_text("<html>proxy error</html>", encoding="utf-8")
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    curl = fake / "curl"  # the reviews URL answers with HTML, the others with JSON
+    curl.write_text(
+        '#!/bin/sh\nout=""\nurl=""\nwhile [ $# -gt 0 ]; do\n'
+        '  if [ "$1" = "-o" ]; then out="$2"; shift; else url="$1"; fi\n  shift\ndone\n'
+        f'case "$url" in *"/reviews?"*) cp "{bad}" "$out" ;; *) cp "{good}" "$out" ;; esac\n'
+        "printf 200\n",
+        encoding="utf-8",
+    )
+    curl.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{fake}{os.pathsep}{os.environ.get('PATH', '')}",
+        "GH_TOKEN": "x",
+        "PR_NUMBER": "1708",
+        "REPO": "owner/repo",
+        "HEAD_REPO": "owner/repo",
+        "GITHUB_API_URL": "http://api.invalid",
+    }
+    done = subprocess.run(
+        ["bash", "-c", script.replace("/tmp/", f"{tmp_path}/")],
+        capture_output=True,
+        encoding="utf-8",
+        env=env,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    out = json.loads((tmp_path / "pr-reviews.json").read_text(encoding="utf-8"))
+    assert out["fetches"]["reviews"][0]["items"] is None
+    for kind in ("comments", "issue_comments"):
+        assert out["fetches"][kind][0]["items"] == [{"id": 1, "body": "kept"}], kind

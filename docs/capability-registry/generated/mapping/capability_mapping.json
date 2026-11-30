@@ -94860,18 +94860,19 @@
       "test": "tests_v9/test_pr_finding_gap_id_guard.py",
       "bounded": false,
       "unbounded_reasons": [
-        "reads_repository_data_file"
+        "reads_repository_data_file",
+        "subprocess"
       ],
       "edges": [
         {
           "source": "scripts/ci/pr_finding_gap_id_guard.py",
           "kind": "loader",
-          "line": 21
+          "line": 23
         },
         {
           "source": "scripts/ci/pr_finding_gap_id_guard.py",
           "kind": "source_read",
-          "line": 22
+          "line": 24
         }
       ],
       "unresolved": []
