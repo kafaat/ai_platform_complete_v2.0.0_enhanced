@@ -81,7 +81,7 @@ def test_4r_output_prices_one_product_without_mixing_costs(client, pivot, season
     assert prior.status_code == 200
     nutrient = http.post(
         NUTRIENTS,
-        json={"nutrients": ["N"], "fertilizer_scenario": _planning(pivot, season)},
+        json={"nutrients": ["nitrogen"], "fertilizer_scenario": _planning(pivot, season)},
     )
     assert nutrient.status_code == 200
     response = http.post(ECONOMICS, json=payload)
