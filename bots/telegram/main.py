@@ -775,9 +775,22 @@ async def cmd_pest_start(message: Message, state: FSMContext):
     await state.set_state(PestDiagnosisStates.waiting_photo)
 
 
+#: الصورة لا تُرسَل إلى أيّ نموذج: لا نقول «تحليل بالذكاء الاصطناعي» (MarkdownV2 مُهرَّب).
+PEST_PHOTO_NOT_ANALYSED_MD2 = _md2(
+    "📷 استُلمت الصورة. لا تُحلَّل الصورة آليّاً في هذه المحادثة؛ جاري إعداد إرشاد عامّ بحسب المحصول..."
+)
+PEST_PHOTO_DISCLAIMER_MD2 = _md2(
+    "⚠️ هذا إرشاد عامّ لم يُبنَ على تحليل الصورة. للتشخيص صِف الأعراض أو اعرض الصورة "
+    "على المهندس الزراعيّ/المشرف قبل أيّ معاملة."
+)
+
+
 @router.message(PestDiagnosisStates.waiting_photo, F.photo)
 async def process_pest_photo(message: Message, state: FSMContext):
-    """Process pest photo via Edge Inference or Supervisor."""
+    """Pest photo: the image is NOT analysed here — say so, and give symptom-based guidance.
+
+    The bot only keeps the Telegram file id; the bytes never reach a model (the edge detector is
+    service-token gated). The message used to say "analysing the image with AI"."""
     user_id = message.from_user.id
     field_id = user_cache.get(user_id, {}).get("field_id", "unknown")
     crop = user_cache.get(user_id, {}).get("crop", "wheat")
@@ -791,11 +804,10 @@ async def process_pest_photo(message: Message, state: FSMContext):
         return
     await bot.get_file(photo.file_id)
 
-    wait_msg = await message.answer("🔬 جاري تحليل الصورة بالذكاء الاصطناعي\\.\\.\\.")
+    wait_msg = await message.answer(PEST_PHOTO_NOT_ANALYSED_MD2)
 
     try:
-        # In production: send to Edge Inference service
-        # For MVP: use Supervisor advisory skill
+        # The photo is not sent to any model: the supervisor answers from the crop/field context.
         result = await call_supervisor(
             user_id,
             f"صورة آفة على محصول {crop}",
@@ -803,9 +815,9 @@ async def process_pest_photo(message: Message, state: FSMContext):
             context={"crop": crop, "image_file_id": photo.file_id},
         )
 
-        response = _supervisor_answer(result, "لم أتمكن من التحليل.")
+        response = _supervisor_answer(result, "لم أتمكن من إعداد الإرشاد.")
 
-        await wait_msg.edit_text(response)
+        await wait_msg.edit_text(f"{PEST_PHOTO_DISCLAIMER_MD2}\n\n{response}")
 
         # Only a structured recommendation can enter the existing work-order
         # workflow. Free text containing "treatment" is not an authorization.

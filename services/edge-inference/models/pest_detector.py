@@ -37,6 +37,30 @@ DEFAULT_PEST_LABELS_PATH = (
 YOLO_BOX_ROWS = 4
 PEST_INPUT_SIZE = (640, 640)
 
+#: Classes a manifest MAY declare that name no pest (an abstain head): returned as an
+#: abstention, never as a detection. Without them a model had to pick one of PEST_DB for every
+#: leaf — the validator refused any other label, so "unknown"/"healthy" could not be provisioned.
+ABSTAIN_LABELS = frozenset({"unknown", "background", "healthy"})
+
+
+def apply_crop_scope(detections: list[dict], crop: str | None) -> list[dict]:
+    """Mark each detection ``crop_scope``: in_scope / out_of_scope / unknown (no crop given).
+
+    The request's crop never reached the detector, so wheat rust at 0.95 came back for a coffee
+    field with nothing to say it cannot occur there. Out-of-scope detections stay visible (the
+    caller decides) but must not raise an alert. Abstentions are ``not_applicable``."""
+    wanted = (crop or "").strip().lower() or None
+    for detection in detections:
+        if detection.get("abstain"):
+            detection["crop_scope"] = "not_applicable"
+            continue
+        crops = {str(c).lower() for c in detection.get("affected_crops") or ()}
+        if wanted is None:
+            detection["crop_scope"] = "unknown"
+        else:
+            detection["crop_scope"] = "in_scope" if wanted in crops else "out_of_scope"
+    return detections
+
 
 def load_label_manifest(path: str | os.PathLike, known_labels) -> tuple[tuple[str, str], ...]:
     """Read and validate a label manifest from disk."""
@@ -61,7 +85,11 @@ def parse_label_manifest(payload: bytes, known_labels) -> tuple[tuple[str, str],
             raise ModelOutputContractError(f"pest_label_manifest_index_gap_at_{position}")
         label = entry.get("label")
         code = entry.get("taxonomy_code")
-        if not isinstance(label, str) or label not in known_labels:
+        if label in ABSTAIN_LABELS and code is None:
+            code = label  # an abstain class names no taxon
+        if not isinstance(label, str) or (
+            label not in known_labels and label not in ABSTAIN_LABELS
+        ):
             raise ModelOutputContractError(f"pest_label_manifest_unknown_label: {label!r}")
         if label in seen:
             raise ModelOutputContractError(f"pest_label_manifest_duplicate_label: {label}")
@@ -356,14 +384,20 @@ class EdgePestDetector:
             class_id = int(class_ids[i])
             confidence = float(confidences[i])
             pest_key, taxonomy_code = labels[class_id]
-            pest_info = self.PEST_DB[pest_key]
+            abstain = pest_key in ABSTAIN_LABELS
+            pest_info = (
+                {"arabic": "غير محدَّد", "crops": [], "severity": None}
+                if abstain
+                else self.PEST_DB[pest_key]
+            )
             cx, cy, w, h = (float(v) for v in boxes[i, :4])
             x1, y1 = cx - w / 2.0, cy - h / 2.0
             detections.append(
                 {
                     "class_id": class_id,
                     "class_name": pest_key,
-                    "taxonomy_code": taxonomy_code,
+                    "taxonomy_code": None if abstain else taxonomy_code,
+                    "abstain": abstain,
                     "arabic_name": pest_info["arabic"],
                     "confidence": round(confidence, 3),
                     "bbox": {
@@ -375,7 +409,7 @@ class EdgePestDetector:
                         "height": round(h, 3),
                     },
                     "affected_crops": pest_info["crops"],
-                    "action_policy": "observation_only",
+                    "action_policy": "abstain" if abstain else "observation_only",
                     "severity": pest_info["severity"],
                 }
             )

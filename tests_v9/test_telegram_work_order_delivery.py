@@ -142,3 +142,27 @@ async def test_real_receipt_and_stable_retry_identity(bot, respx_mock):
 def test_voice_handler_precedes_generic_text_handler(bot):
     callbacks = [handler.callback.__name__ for handler in bot.router.message.handlers]
     assert callbacks.index("cmd_voice") < callbacks.index("handle_natural_language")
+
+
+@pytest.mark.asyncio
+async def test_pest_photo_flow_does_not_claim_an_image_analysis_it_never_runs(bot, monkeypatch):
+    """The bot keeps only the Telegram file id — the bytes reach no model — yet it said
+    "analysing the image with AI". Now it says the image is not analysed, and the answer
+    carries a disclaimer that it is general guidance."""
+    wait_msg = SimpleNamespace(edit_text=AsyncMock())
+    message = SimpleNamespace(
+        from_user=SimpleNamespace(id=7),
+        photo=[SimpleNamespace(file_id="ph-1", file_size=1000)],
+        answer=AsyncMock(return_value=wait_msg),
+    )
+    state = SimpleNamespace(update_data=AsyncMock(), set_state=AsyncMock(), clear=AsyncMock())
+    monkeypatch.setattr(bot.bot, "get_file", AsyncMock())
+    monkeypatch.setattr(
+        bot, "call_supervisor", AsyncMock(return_value={"response_ar": "راقب الأوراق"})
+    )
+    await bot.process_pest_photo(message, state)
+    first = message.answer.call_args_list[0].args[0]
+    assert "الذكاء الاصطناعي" not in first and "تحليل الصورة" not in first
+    assert first == bot.PEST_PHOTO_NOT_ANALYSED_MD2
+    final = wait_msg.edit_text.call_args.args[0]
+    assert final.startswith(bot.PEST_PHOTO_DISCLAIMER_MD2) and "راقب الأوراق" in final

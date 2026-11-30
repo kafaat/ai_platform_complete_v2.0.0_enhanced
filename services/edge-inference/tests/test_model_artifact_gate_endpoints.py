@@ -140,6 +140,62 @@ def test_an_approved_model_detects_and_the_alert_does_not_prescribe(monkeypatch,
     assert "الإجراء المقترح" not in payload["alert_ar"]
 
 
+class _AbstainingDetector(_StubDetector):
+    def predict(self, image_bytes, confidence_threshold=0.6):
+        return [
+            {
+                "class_name": "unknown",
+                "abstain": True,
+                "taxonomy_code": None,
+                "confidence": 0.9,
+                "affected_crops": [],
+                "action_policy": "abstain",
+            }
+        ]
+
+
+def _detect(module, crop=None):
+    client = TestClient(module.app)
+    data = {} if crop is None else {"crop": crop}
+    response = client.post(
+        "/v1/inference/pest-detect",
+        data=data,
+        files={"file": ("leaf.jpg", io.BytesIO(b"\xff\xd8\xff"), "image/jpeg")},
+        headers=_HEADERS,
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_a_pest_the_requested_crop_cannot_host_is_flagged_and_raises_no_alert(
+    monkeypatch, tmp_path
+):
+    """The request's crop never reached the detector: aphid (wheat) at 0.95 came back for a
+    coffee field with a high-confidence alert. Now each detection says its crop scope."""
+    module = _load_edge(monkeypatch, tmp_path, approve=True)
+    monkeypatch.setattr(module, "get_pest_detector", lambda _bundle: _StubDetector())
+
+    coffee = _detect(module, crop="coffee")
+    assert coffee["detections"][0]["crop_scope"] == "out_of_scope"
+    assert coffee["alert_ar"] is None
+    wheat = _detect(module, crop="wheat")
+    assert wheat["detections"][0]["crop_scope"] == "in_scope"
+    assert wheat["alert_ar"] and "منّ" in wheat["alert_ar"]
+    unspecified = _detect(module)
+    assert unspecified["detections"][0]["crop_scope"] == "unknown"
+    assert unspecified["alert_ar"]
+
+
+def test_an_abstain_class_is_an_abstention_not_a_detection(monkeypatch, tmp_path):
+    module = _load_edge(monkeypatch, tmp_path, approve=True)
+    monkeypatch.setattr(module, "get_pest_detector", lambda _bundle: _AbstainingDetector())
+    out = _detect(module, crop="wheat")
+    assert out["detections"] == [] and out["abstained"] is True
+    assert out["abstentions"][0]["class_name"] == "unknown"
+    assert out["abstentions"][0]["crop_scope"] == "not_applicable"
+    assert out["alert_ar"] is None
+
+
 def test_empty_yield_features_are_a_422_not_a_zero_and_not_a_500(monkeypatch, tmp_path):
     module = _load_edge(monkeypatch, tmp_path, approve=True)
     monkeypatch.setattr(

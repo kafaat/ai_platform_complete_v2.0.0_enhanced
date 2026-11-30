@@ -141,3 +141,42 @@ def test_the_shipped_manifest_is_valid_and_indexed(pd):
     labels = pd.load_label_manifest(_MANIFEST, pd.EdgePestDetector.PEST_DB)
     assert len(labels) == _manifest_len(), "loader dropped manifest entries"
     assert len({label for label, _ in labels}) == len(labels), "duplicate labels shipped"
+
+
+# ── abstain classes and crop scope ──────────────────────────────────────────────────────
+# The validator refused any label outside PEST_DB, so a model could not ship an
+# unknown/background/healthy class: every leaf had to be one of the pests.
+
+
+def test_a_manifest_may_declare_abstain_classes_returned_as_abstention(
+    pd, detector, tmp_path, monkeypatch
+):
+    doc = {
+        "labels": [
+            {"index": 0, "label": "aphid", "taxonomy_code": "aphid"},
+            {"index": 1, "label": "unknown"},
+            {"index": 2, "label": "healthy", "taxonomy_code": "healthy"},
+        ]
+    }
+    path = tmp_path / "labels.json"
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    monkeypatch.setenv("PEST_LABELS_PATH", str(path))
+    assert pd.load_label_manifest(path, pd.EdgePestDetector.PEST_DB)[1] == ("unknown", "unknown")
+    [abstain] = detector._parse_onnx_outputs(_head(3, cls=1), 0.6, (640, 640))
+    assert abstain["abstain"] is True and abstain["class_name"] == "unknown"
+    assert abstain["taxonomy_code"] is None and abstain["affected_crops"] == []
+    assert abstain["action_policy"] == "abstain"
+    [pest] = detector._parse_onnx_outputs(_head(3, cls=0), 0.6, (640, 640))
+    assert pest["abstain"] is False and pest["action_policy"] == "observation_only"
+
+
+def test_crop_scope_compares_the_requested_crop_with_the_pests_hosts(pd, detector):
+    rust = detector._parse_onnx_outputs(_head(_manifest_len(), cls=5), 0.6, (640, 640))
+    assert rust[0]["class_name"] == "rust" and "coffee" not in rust[0]["affected_crops"]
+
+    def scope(crop):
+        return pd.apply_crop_scope([dict(rust[0])], crop)[0]["crop_scope"]
+
+    assert scope("coffee") == "out_of_scope"
+    assert scope("Wheat") == "in_scope"
+    assert scope(None) == "unknown" and scope("  ") == "unknown"
