@@ -87,7 +87,7 @@ def test_db_pool_consumers_follow_main_rebinding() -> None:
     sentinel = object()
     try:
         main._DB_POOL = sentinel
-        assert water_ledger.api_main._DB_POOL is sentinel
-        assert prescriptions.api_main._DB_POOL is sentinel
+        assert water_ledger.platform_runtime._DB_POOL is sentinel
+        assert prescriptions.platform_runtime._DB_POOL is sentinel
     finally:
         main._DB_POOL = original

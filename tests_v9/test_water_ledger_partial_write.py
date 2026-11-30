@@ -164,7 +164,7 @@ def test_every_column_is_written_on_conflict_only_when_sent(wl_mod):
 async def test_an_empty_write_is_refused_before_the_database(wl_mod, monkeypatch):
     from fastapi import HTTPException
 
-    monkeypatch.setattr(wl_mod.api_main, "_DB_POOL", None, raising=True)
+    monkeypatch.setattr(wl_mod.platform_runtime, "_DB_POOL", None, raising=True)
     req = wl_mod.WaterLedgerUpsertRequest(ledger_date="2026-11-16")
     with pytest.raises(HTTPException) as caught:
         await wl_mod.upsert_water_ledger(req=req, field_id="f", user=_User())
@@ -174,7 +174,7 @@ async def test_an_empty_write_is_refused_before_the_database(wl_mod, monkeypatch
 async def test_a_report_without_a_figure_is_refused(wl_mod, monkeypatch):
     from fastapi import HTTPException
 
-    monkeypatch.setattr(wl_mod.api_main, "_DB_POOL", None, raising=True)
+    monkeypatch.setattr(wl_mod.platform_runtime, "_DB_POOL", None, raising=True)
     req = wl_mod.WaterLedgerUpsertRequest(ledger_date="2026-11-16", irrigation_mm=None)
     with pytest.raises(HTTPException) as caught:
         await wl_mod.upsert_water_ledger(req=req, field_id="f", user=_User())
