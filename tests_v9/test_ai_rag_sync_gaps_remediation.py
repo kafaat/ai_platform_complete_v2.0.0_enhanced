@@ -329,6 +329,35 @@ async def test_sync_replay_of_synced_op_does_not_stall_full_queue(monkeypatch):
     assert sync_router._resolve_unclaimed_op("t1", cold_replay_id, "processed") == "synced"
     assert q.total_pending("t1") == 0
 
+    # 4) Failed replay returns accurate non-success summary and is evicted on capacity.
+    failed_id = "33333333-3333-4333-8333-333333333335"
+    q.enqueue(
+        PendingOperation(
+            op_id=failed_id,
+            tenant_id="t1",
+            user_id="u1",
+            kind=OperationKind.OBSERVATION_CREATE,
+            payload={"field_id": "f1", "observable_id": "ndvi", "value": 0.2},
+            created_at=datetime.now(UTC).isoformat(),
+            status=SyncStatus.FAILED,
+        )
+    )
+    failed_replay = await sync_router.sync(
+        req=sync_router.SyncBatchRequest(
+            operations=[
+                {
+                    "op_id": failed_id,
+                    "kind": "observation_create",
+                    "payload": {"field_id": "f1", "observable_id": "ndvi", "value": 0.2},
+                }
+            ]
+        ),
+        user=user,
+    )
+    assert failed_replay["op_status"][failed_id] == "failed"
+    assert "فاشلة" in failed_replay["reason_ar"]
+    assert "✅" not in failed_replay["reason_ar"]
+
 
 def test_compose_ai_agronomist_forwards_sahool_env():
     import yaml

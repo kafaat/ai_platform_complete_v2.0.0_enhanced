@@ -154,7 +154,7 @@ class OfflineQueue:
     def enqueue(self, op: PendingOperation) -> bool:
         """يضيف عملية للـqueue. يرفض إن تجاوز الحدّ.
 
-        عند الامتلاء، يُفرّغ أوّلاً العمليّات المنتهية (SYNCED/SUPERSEDED)
+        عند الامتلاء، يُفرّغ أوّلاً العمليّات المنتهية (SYNCED/SUPERSEDED/FAILED)
         ليحرّر السعة فور تصريف الطابور دون تعطيل الاحتفاظ التدقيقيّ قبل الامتلاء.
         """
         q = self._queues[op.tenant_id]
@@ -163,7 +163,8 @@ class OfflineQueue:
                 (
                     item
                     for item in q
-                    if item.status not in (SyncStatus.SYNCED, SyncStatus.SUPERSEDED)
+                    if item.status
+                    not in (SyncStatus.SYNCED, SyncStatus.SUPERSEDED, SyncStatus.FAILED)
                 ),
                 maxlen=self.max_per_tenant,
             )

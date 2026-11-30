@@ -121,23 +121,6 @@ async def sync_status(user: UserSchema = Depends(get_current_user)):
     )
 
 
-def _resolve_unclaimed_op(tenant_id: str, op_id: str, durable_status: str | None) -> str:
-    """يحسم حالة عمليّة فشل ``claim_pending`` عليها دون تعليق الطابور.
-
-    إن كانت الحالة الدائمة في ``offline_pending_ops`` نهائيّة (``processed`` أو ``failed``)،
-    تُسقَط العمليّة من حالة ``QUEUED`` النشطة في الطابور الذاكريّ وتُعاد حالتها النهائيّة.
-    أمّا إن كانت مؤقّتة (``processing`` أو غير متاحة)، فتبقى ``QUEUED`` لإعادة المحاولة.
-    """
-    if durable_status == "processed":
-        _OFFLINE_QUEUE.mark_status(tenant_id, op_id, SyncStatus.SYNCED)
-        return "synced"
-    if durable_status == "failed":
-        _OFFLINE_QUEUE.mark_status(tenant_id, op_id, SyncStatus.FAILED)
-        return "failed"
-    _OFFLINE_QUEUE.mark_status(tenant_id, op_id, SyncStatus.QUEUED)
-    return "queued"
-
-
 @router.post("/api/v1/sync")
 async def sync(
     req: SyncBatchRequest,
@@ -289,6 +272,7 @@ async def sync(
             persist_synced_operation,
         )
 
+        committed_marks: list[tuple[str, SyncStatus]] = []
         async with tenant_connection(user) as conn:
             # إدامة الطابور المعلّق أوّلاً: تنجو العمليّات من إعادة تشغيل العمليّة
             # حتّى لو فشلت مزامنتها الآن (idempotent على op_id ⇒ لا تكرار).
@@ -333,9 +317,8 @@ async def sync(
                                 await persist_synced_operation(conn, op=op, tenant_id=tenant_id)
                         if outcome == "conflict":
                             # سلطة الخادم: الإصدار القديم لا يطابق ⇒ 409. لا كتابة فوقيّة
-                            # صامتة. نُعلّمها CONFLICTED (لا تُعاد محاولتها عمياءً — العميل
-                            # يحسم ثمّ يُعيد بإصدار أحدث).
-                            _OFFLINE_QUEUE.mark_status(tenant_id, op.op_id, SyncStatus.CONFLICTED)
+                            # صامتة. نُعلّمها CONFLICTED بعد نجاح تثبيت المعاملة.
+                            committed_marks.append((op.op_id, SyncStatus.CONFLICTED))
                             op_status[op.op_id] = "conflict"
                             conflicted += 1
                             continue
@@ -345,7 +328,7 @@ async def sync(
                         async with conn.transaction():  # savepoint لكلّ عمليّة
                             await persist_synced_operation(conn, op=op, tenant_id=tenant_id)
                         op_status[op.op_id] = "synced"
-                    _OFFLINE_QUEUE.mark_status(tenant_id, op.op_id, SyncStatus.SYNCED)
+                    committed_marks.append((op.op_id, SyncStatus.SYNCED))
                     # طابور الإدامة: تُعلَّم processed (best-effort ضمن savepoint).
                     try:
                         async with conn.transaction():
@@ -365,6 +348,10 @@ async def sync(
                         pass
                     pending_retry += 1
                     logging.warning("sync: persist failed for op %s: %s", op.op_id, exc)
+        # نُطبّق حالات SYNCED/CONFLICTED على الطابور الذاكريّ فقط بعد نجاح commit المعاملة الخارجيّة،
+        # حتّى لا يُعلَن عن نجاح كاذب عند تراجع commit.
+        for marked_op_id, marked_status in committed_marks:
+            _OFFLINE_QUEUE.mark_status(tenant_id, marked_op_id, marked_status)
     else:
         pending_retry = len(batch)
         for op in batch:
@@ -375,7 +362,20 @@ async def sync(
 
     duration_ms = round((datetime.now(UTC) - started).total_seconds() * 1000, 2)
     if not batch and not forbidden and not queue_full and replayed_status:
-        reason = "✅ عمليّات مُزامَنة مسبقاً (إعادة إرسال)"
+        if all(v == "synced" for v in replayed_status.values()):
+            reason = "✅ عمليّات مُزامَنة مسبقاً (إعادة إرسال)"
+        else:
+            replayed_failed = sum(1 for v in replayed_status.values() if v == "failed")
+            replayed_conflict = sum(1 for v in replayed_status.values() if v == "conflict")
+            replayed_synced = sum(1 for v in replayed_status.values() if v == "synced")
+            parts = []
+            if replayed_synced:
+                parts.append(f"{replayed_synced} مُزامَنة")
+            if replayed_conflict:
+                parts.append(f"{replayed_conflict} تعارض (409)")
+            if replayed_failed:
+                parts.append(f"{replayed_failed} فاشلة")
+            reason = f"⚠️ إعادة إرسال منتهية: {'، '.join(parts)}"
     elif not batch and not forbidden and not queue_full:
         reason = "✅ لا عمليّات معلّقة للـsync"
     elif not batch and queue_full and not forbidden:
@@ -428,3 +428,20 @@ async def sync(
         result["delta_applied"] = True
 
     return result
+
+
+def _resolve_unclaimed_op(tenant_id: str, op_id: str, durable_status: str | None) -> str:
+    """يحسم حالة عمليّة فشل ``claim_pending`` عليها دون تعليق الطابور.
+
+    إن كانت الحالة الدائمة في ``offline_pending_ops`` نهائيّة (``processed`` أو ``failed``)،
+    تُسقَط العمليّة من حالة ``QUEUED`` النشطة في الطابور الذاكريّ وتُعاد حالتها النهائيّة.
+    أمّا إن كانت مؤقّتة (``processing`` أو غير متاحة)، فتبقى ``QUEUED`` لإعادة المحاولة.
+    """
+    if durable_status == "processed":
+        _OFFLINE_QUEUE.mark_status(tenant_id, op_id, SyncStatus.SYNCED)
+        return "synced"
+    if durable_status == "failed":
+        _OFFLINE_QUEUE.mark_status(tenant_id, op_id, SyncStatus.FAILED)
+        return "failed"
+    _OFFLINE_QUEUE.mark_status(tenant_id, op_id, SyncStatus.QUEUED)
+    return "queued"
