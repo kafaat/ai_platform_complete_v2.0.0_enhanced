@@ -12,9 +12,9 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 05f2836b3dc6ea32df1e85aed17b6d636b4b3ae2
+          ref: 1d2c82ac4734d33fe35820d24ad826c2b804cfb7
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = 05f2836b3dc6ea32df1e85aed17b6d636b4b3ae2 && git rev-parse 'HEAD^{tree}'
+      - run: test "$(git rev-parse HEAD)" = 1d2c82ac4734d33fe35820d24ad826c2b804cfb7 && git rev-parse 'HEAD^{tree}'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: {node-version: "22"}
       - working-directory: frontend
@@ -54,9 +54,9 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 3de0be0471aaa358f55b6905829c1fb7970d10ee
+          ref: 9177ca2156bb2bbc479d36be7e87106302267369
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = 3de0be0471aaa358f55b6905829c1fb7970d10ee && git rev-parse 'HEAD^{tree}'
+      - run: test "$(git rev-parse HEAD)" = 9177ca2156bb2bbc479d36be7e87106302267369 && git rev-parse 'HEAD^{tree}'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: {node-version: "22"}
       - working-directory: frontend
