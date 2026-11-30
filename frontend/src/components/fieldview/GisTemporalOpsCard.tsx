@@ -171,7 +171,7 @@ export default function GisTemporalOpsCard({ fieldId, cropLabel, enabled = true 
   const [wScenario, setWScenario] = useState('reduce_irrigation');
   const whatIfMut = useSimulateWhatIf();
   const wLatNum = Number(wLat); const wLonNum = Number(wLon);
-  const wReady = !!fieldId && wLat.trim() !== '' && wLon.trim() !== '' && Number.isFinite(wLatNum) && Number.isFinite(wLonNum);
+  const wReady = !!fieldId && wLat.trim() !== '' && wLon.trim() !== '' && Number.isFinite(wLatNum) && Number.isFinite(wLonNum) && wPlant.trim() !== '';
 
   // ── مخاطر المرحلة الموسميّة (GET) ──
   const [zone, setZone] = useState(ZONE_KEYS[0]);
@@ -389,12 +389,13 @@ export default function GisTemporalOpsCard({ fieldId, cropLabel, enabled = true 
                       <select id="wi-scn" value={wScenario} onChange={(e) => setWScenario(e.target.value)} className={inputCls} style={inputStyle}><option value="reduce_irrigation">تقليل الريّ</option><option value="no_irrigation">إيقاف الريّ</option></select></span>
                     <RunButton pending={whatIfMut.isPending} disabled={!wReady} onClick={() => whatIfMut.mutate({ field_id: fieldId, lat: wLatNum, lon: wLonNum, crop: wCrop.trim() || cropLabel || undefined, soil_type: wSoil.trim() || 'loam', planting_date: wPlant.trim() || null, scenario: wScenario })} label="حاكِ" />
                   </div>
-                  {!wReady && <div className="text-[11px]" style={{ color: T.faint }}>أدخِل خطّي العرض والطول (إلزاميّان للطقس الحيّ).</div>}
+                  {!wReady && <div className="text-[11px]" style={{ color: T.faint }}>أدخِل خطّي العرض والطول وتاريخ الزراعة (إلزاميّة؛ لا يُفترَض تاريخ زراعة).</div>}
                   {whatIfMut.isError && <div className="text-[11px]" style={{ color: '#fca5a5' }}>{errText(whatIfMut.error)}</div>}
                   {whatIfMut.data?.disabled ? disabledMsg : whatIfMut.data ? (
                     whatIfMut.data.available ? (
                       <div className="flex flex-col gap-1 rounded-lg border p-1.5" style={{ borderColor: T.line, background: SUB_BG }}>
-                        {whatIfMut.data.recommended_action_helps != null && <div className="text-[11px]"><span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold" style={{ color: whatIfMut.data.recommended_action_helps ? '#86efac' : '#fdba74', border: `1px solid ${T.line}` }}>{whatIfMut.data.recommended_action_helps ? 'الإجراء المقترَح يرفع المحصول >2%' : 'الإجراء المقترَح لا يُجدي بوضوح'}</span></div>}
+                        <div className="text-[10px]" style={{ color: T.faint }}>محاكاة فرز بنموذج غير معايَر — ليست تنبّؤاً بالغلّة.{whatIfMut.data.season_complete === false ? ` الموسم لم يكتمل (${whatIfMut.data.progress_pct ?? '—'}٪) — لا رقم غلّة ولا حكم بأثر الإجراء على المحصول.` : ''}</div>
+                        {whatIfMut.data.season_complete === true && whatIfMut.data.recommended_action_helps != null && <div className="text-[11px]"><span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold" style={{ color: whatIfMut.data.recommended_action_helps ? '#86efac' : '#fdba74', border: `1px solid ${T.line}` }}>{whatIfMut.data.recommended_action_helps ? 'الإجراء المقترَح يرفع المحصول >2%' : 'الإجراء المقترَح لا يُجدي بوضوح'}</span></div>}
                         <FactPills facts={whatIfFacts(whatIfMut.data)} />
                       </div>
                     ) : (
