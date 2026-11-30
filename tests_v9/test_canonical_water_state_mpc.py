@@ -11,7 +11,8 @@ class Row(dict):
 
 
 class FakeConn:
-    def __init__(self, *, ledger=True, soil=True, ledger_values=None, elevation=350.0):
+    def __init__(self, *, ledger=True, soil=True, ledger_values=None, elevation=350.0, chain=None):
+        self.chain = chain or []
         self.ledger = ledger
         self.soil = soil
         self.ledger_values = ledger_values or {}
@@ -20,6 +21,10 @@ class FakeConn:
     async def fetchval(self, sql, *args):
         assert "SELECT elevation_m FROM fields" in sql
         return self.elevation
+
+    async def fetch(self, sql, *args):
+        assert "rain_source" in sql and "FROM water_ledger" in sql, sql
+        return list(self.chain)
 
     async def fetchrow(self, sql, *args):
         if "SELECT lat, lon, crop FROM fields" in sql:
@@ -422,7 +427,9 @@ def test_operational_route_carries_source_digests(monkeypatch, canonical_patches
                 return Row(field_id="fld-1")
             return await super().fetchrow(sql, *args)
 
-        async def fetch(self, sql, field_id, now, sample_qualities):
+        async def fetch(self, sql, field_id, now=None, sample_qualities=None):
+            if "rain_source" in sql:
+                return []
             assert "FROM field_irrigation_source_assignments" in sql
             assert "q.quality = ANY($3::text[])" in sql
             assert field_id == "fld-1"
@@ -967,3 +974,36 @@ def test_the_published_daily_plan_never_exceeds_an_uneven_share(monkeypatch, can
         assert Decimal(str(decision[key])) * area <= remaining, (key, decision[key])
     assert decision["horizon_total_irrigation_mm"] == 0.12
     assert out["facts_provenance"]["aquifer_allocation"]["planned_groundwater_m3"] <= 2.52
+
+
+def test_forecast_rain_under_the_balance_is_not_operational(canonical_patches):
+    """Forecast precipitation booked into the ledger (rain_source='forecast') and not yet
+    confirmed makes depletion a lower bound: the state says so and is not operational."""
+    from api.canonical_water_state import resolve_canonical_water_state
+
+    wet = {
+        "ledger_date": datetime.now(UTC).date() - timedelta(days=1),
+        "decision": "auto:daily_balance",
+        "created_by": "water-balance-auto",
+        "rain_source": "forecast",
+        "rain_mm": 25.0,
+        "depletion_mm": 20.0,
+        "taw_mm": 100.0,
+    }
+    state = asyncio.run(
+        resolve_canonical_water_state(
+            FakeConn(chain=[{**wet, "rain_mm": 0.0}, wet]), tenant_id="tenant-1", field_id="fld-1"
+        )
+    )
+    assert state.operational_eligible is False
+    assert any("forecast_rain" in limitation for limitation in state.limitations)
+    assert state.evidence["forecast_rain_in_chain"]["forecast_rain_mm"] == 25.0
+    # positive control: confirmed rain keeps the state operational
+    dry = asyncio.run(
+        resolve_canonical_water_state(
+            FakeConn(chain=[{**wet, "rain_source": "reanalysis"}]),
+            tenant_id="tenant-1",
+            field_id="fld-1",
+        )
+    )
+    assert dry.operational_eligible is True

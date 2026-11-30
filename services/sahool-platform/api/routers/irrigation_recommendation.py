@@ -276,13 +276,16 @@ async def field_irrigation_recommendation(
         # يومٌ مُسجَّلٌ فوق أيّامٍ بلا سجلّ استنزافُه الموروث مبنيٌّ على ريٍّ مجهول. فحين يقول
         # أحدثُ قيدٍ «مُسجَّل» تُمشى السلسلةُ إلى مرساتها (لا يُقرأ يومُه وحدَه).
         from api.water_ledger_auto import (
+            FORECAST_RAIN_LIMITATION,
             applied_water_limitation_notes,
             depletion_is_upper_bound,
             irrigation_known,
             resolve_applied_water_status,
+            resolve_forecast_rain_in_chain,
         )
 
         applied_status = await resolve_applied_water_status(conn, field_id, lrow)
+        forecast_rain = await resolve_forecast_rain_in_chain(conn, field_id) if lrow else None
         soil_row = await latest_lab_texture_row(conn, field_id)  # WS-D.2b: نسيج مخبريّ ⇒ TAW
         field_elevation = await _field_elevation_m(conn, field_id)
 
@@ -362,6 +365,10 @@ async def field_irrigation_recommendation(
             ledger_age_hours=ledger_age_hours,
             taw_source=taw_source,
         )
+        if forecast_rain is not None and state["available"]:
+            # Unconfirmed forecast rain in the chain: depletion is a lower bound. Named, and
+            # counted as a limitation, so the candidate's confidence is lowered with a reason.
+            state = {**state, "limitations": [*state["limitations"], FORECAST_RAIN_LIMITATION]}
     if stage is None:
         state = {
             **state,
@@ -383,6 +390,8 @@ async def field_irrigation_recommendation(
         "irrigation_known": irrigation_known(applied_status),
         # الريُّ مجهول ⇒ ``depletion_mm=None`` وهذا الحدُّ الأعلى باسمه (لا يُقرأ استنزافاً).
         "depletion_upper_bound_mm": depletion_upper_bound_mm,
+        "depletion_is_lower_bound": forecast_rain is not None,
+        "forecast_rain_in_chain": forecast_rain,
         "crop": crop,
         "stage": stage,
     }

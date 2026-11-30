@@ -303,6 +303,8 @@ class _AquiferSnapshotConnection:
 
     async def fetch(self, sql, *args):
         self.queries.append(sql)
+        if "rain_source" in sql and "FROM water_ledger" in sql:
+            return []  # the ledger chain: no forecast rain under the latest balance
         if "field_irrigation_source_assignments" in sql:
             field, now, decision_grade_qualities = args
             assert field == _AQUIFER_TEST_FIELD

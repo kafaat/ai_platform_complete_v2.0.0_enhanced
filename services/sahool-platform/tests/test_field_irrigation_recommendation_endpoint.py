@@ -1253,3 +1253,28 @@ async def test_unknown_elevation_is_passed_absent_and_declared(monkeypatch):
     assert any("field elevation unknown" in x for x in out["limitations"]), (
         "غيابُ الارتفاع لم يُعلَن في التوصية"
     )
+
+
+@pytest.mark.asyncio
+async def test_forecast_rain_in_the_ledger_chain_lowers_confidence_with_a_reason(monkeypatch):
+    """The ledger counts 25 mm of forecast rain the archive has not confirmed: depletion is a
+    lower bound, so the candidate names it and its confidence is lowered."""
+    wet = {
+        "depletion_mm": 20.0,
+        "decision": "auto:daily_balance",
+        "created_by": "water-balance-auto",
+        "rain_source": "forecast",
+        "rain_mm": 25.0,
+    }
+    plain = _FakeConn(depletion_mm=60.0, decision="auto:daily_balance")
+    _patch(monkeypatch, plain)
+    base = await field_irrigation_recommendation("fld_1", _REQ, user=object())
+    boot = {"depletion_mm": 20.0, "decision": "auto:bootstrap_assumed_field_capacity"}
+    flagged = _FakeConn(depletion_mm=60.0, decision="auto:daily_balance", history=[wet, boot])
+    _patch(monkeypatch, flagged)
+    out = await field_irrigation_recommendation("fld_1", _REQ, user=object())
+    assert out["inputs"]["depletion_is_lower_bound"] is True
+    assert out["inputs"]["forecast_rain_in_chain"]["forecast_rain_mm"] == 25.0
+    assert any("forecast_rain" in str(x) for x in out["limitations"])
+    assert out["confidence"] < base["confidence"]
+    assert base["inputs"]["depletion_is_lower_bound"] is False
