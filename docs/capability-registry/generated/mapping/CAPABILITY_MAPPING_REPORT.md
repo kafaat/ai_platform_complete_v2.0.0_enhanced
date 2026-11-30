@@ -12,9 +12,9 @@
 - Mapped: **77**
 - Unmapped: **4**
 - Multi-dimensional mappings: **46**
-- Files scanned: **7838**
-- Ambiguous artifacts queued: **269**
-- Unmapped artifacts queued: **3737**
+- Files scanned: **7846**
+- Ambiguous artifacts queued: **271**
+- Unmapped artifacts queued: **3740**
 
 ## Capability coverage
 
@@ -69,10 +69,10 @@
 | PA-003 | precision | 4 | 4 | 12 | 1 | 0 | 0 | 5 | 5 |
 | PA-004 | precision | 1 | 0 | 18 | 2 | 0 | 0 | 1 | 4 |
 | PA-005 | precision | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| SAT-001 | satellite | 43 | 100 | 5 | 38 | 7 | 0 | 59 | 6 |
+| SAT-001 | satellite | 44 | 100 | 5 | 38 | 7 | 0 | 60 | 6 |
 | SAT-002 | satellite | 0 | 1 | 0 | 1 | 1 | 0 | 5 | 4 |
-| SAT-003 | satellite | 58 | 43 | 5 | 100 | 39 | 5 | 74 | 7 |
-| SAT-004 | satellite | 9 | 4 | 5 | 13 | 3 | 0 | 10 | 6 |
+| SAT-003 | satellite | 58 | 43 | 5 | 100 | 39 | 5 | 78 | 7 |
+| SAT-004 | satellite | 9 | 4 | 5 | 13 | 3 | 0 | 11 | 6 |
 | SAT-005 | satellite | 6 | 6 | 0 | 1 | 0 | 0 | 14 | 4 |
 | SAT-006 | satellite | 1 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |
 | SAT-007 | satellite | 1 | 1 | 0 | 0 | 0 | 0 | 3 | 3 |

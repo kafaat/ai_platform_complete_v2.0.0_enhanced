@@ -5840,6 +5840,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/raster-service/raster_indices_evidence.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/raster-service/raster_job_orchestration.py",
     "kind": "backend"
   },
@@ -6000,10 +6004,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/raster-service/test_indicator_observation_bundle.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/raster-service/test_indicator_product_identity.py",
     "kind": "tests"
   },
@@ -6145,6 +6145,10 @@
   },
   {
     "path": "services/raster-service/test_router_no_main_import_static.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/raster-service/test_sar_rvi_units.py",
     "kind": "tests"
   },
   {
@@ -13448,6 +13452,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_phase9_fertigation_and_effect_verification.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_physical_effect_boundary_guard.py",
     "kind": "tests"
   },
@@ -14689,6 +14697,10 @@
   },
   {
     "path": "tests_v9/test_vllm_jais_runtime_contract.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_vra_fertilizer_rate_basis.py",
     "kind": "tests"
   },
   {

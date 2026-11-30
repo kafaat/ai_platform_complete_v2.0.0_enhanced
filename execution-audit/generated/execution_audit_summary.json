@@ -2,10 +2,10 @@
   "schema_version": 1,
   "evidence_scope": "static_repository_only",
   "runtime_verified": false,
-  "python_files_parsed": 2308,
+  "python_files_parsed": 2314,
   "route_handlers": 1100,
-  "call_edges": 129014,
-  "dead_code_candidates": 710,
+  "call_edges": 130050,
+  "dead_code_candidates": 712,
   "duplicate_function_groups": 67,
   "route_owners": 27,
   "automatic_deletions": 0

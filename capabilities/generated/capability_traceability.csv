@@ -33,7 +33,7 @@ IRR-005,Irrigation recommendation,irrigation,sahool-platform,1,11,24,0,4,5,83,ui
 IRR-006,Irrigation scheduling,irrigation,sahool-platform,1,4,9,0,1,0,83,ui
 IRR-007,Pump and valve control,irrigation,actuator-service+sahool-platform,2,21,25,0,0,6,67,"ui,mobile"
 IRR-008,Execution verification,irrigation,decision-service+sahool-platform,2,0,0,0,0,0,33,"api,test,ui,mobile"
-IRR-009,Water suitability multi-hazard,irrigation,sahool-platform,1,7,13,0,0,11,67,"ui,mobile"
+IRR-009,Water suitability multi-hazard,irrigation,sahool-platform,1,7,14,0,0,11,67,"ui,mobile"
 IRR-010,Leaching and drainage safety,irrigation,sahool-platform,1,2,1,0,0,1,67,"ui,mobile"
 OPS-001,Task management,operations,sahool-platform,1,20,17,0,17,7,83,ui
 OPS-002,Work orders,operations,sahool-platform,1,1,8,0,0,3,67,"ui,mobile"
@@ -44,7 +44,7 @@ OPS-006,Equipment registry,operations,sahool-platform,1,4,5,1,8,7,100,
 OPS-007,Maintenance,operations,sahool-platform,1,2,0,0,0,0,50,"test,ui,mobile"
 OPS-008,Workforce and worker identity,operations,auth,1,0,1,0,0,0,50,"api,ui,mobile"
 PA-001,Management zones,precision,vegetation-analysis-service,1,3,7,0,0,5,67,"ui,mobile"
-PA-002,Variable rate prescription,precision,vegetation-analysis-service,1,5,10,0,0,5,67,"ui,mobile"
+PA-002,Variable rate prescription,precision,vegetation-analysis-service,1,5,11,0,0,5,67,"ui,mobile"
 PA-003,Yield map ingestion,precision,UNASSIGNED,0,3,3,0,0,5,33,"service,ui,mobile,owner"
 PA-004,As-applied data,precision,UNASSIGNED,0,0,1,0,0,4,17,"service,api,ui,mobile,owner"
 PA-005,Machine telemetry,precision,UNASSIGNED,0,3,6,0,0,5,33,"service,ui,mobile,owner"

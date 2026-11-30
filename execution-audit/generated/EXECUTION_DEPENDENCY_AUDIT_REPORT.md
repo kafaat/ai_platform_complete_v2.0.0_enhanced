@@ -4,10 +4,10 @@
 
 ## Summary
 
-- Python files parsed: **2308**
+- Python files parsed: **2314**
 - FastAPI-style route handlers: **1100**
-- Static function-call edges: **129014**
-- Dead-code candidates: **710**
+- Static function-call edges: **130050**
+- Dead-code candidates: **712**
 - Duplicate function groups: **67**
 - Automatic deletions: **0**
 
@@ -16,7 +16,7 @@
 | Owner | Symbol | Kind | File | Line |
 |---|---|---|---|---:|
 | `decision-service` | `_memberships` | function | `services/decision-service/decision_sor_role_certify.py` | 163 |
-| `decision-service` | `_service_token_guard` | function | `services/decision-service/main.py` | 172 |
+| `decision-service` | `_service_token_guard` | function | `services/decision-service/main.py` | 173 |
 | `decision-service` | `_require_live_when_certifying` | function | `services/decision-service/tests/test_eligibility_assessment_live_pg.py` | 119 |
 | `decision-service` | `_clean_policy_env` | function | `services/decision-service/tests/test_sod_single_operator_self_approval.py` | 32 |
 | `knowledge-graph` | `_validation_error` | function | `services/knowledge-graph/main.py` | 47 |
@@ -34,7 +34,7 @@
 | `sahool-platform` | `_conflict_changed_fields` | function | `services/sahool-platform/api/routers/fields.py` | 1146 |
 | `sahool-platform` | `_facts_snapshot_hash` | function | `services/sahool-platform/api/routers/irrigation_mpc.py` | 205 |
 | `sahool-platform` | `_source_current_state` | function | `services/sahool-platform/api/routers/irrigation_mpc.py` | 223 |
-| `sahool-platform` | `_weather_tile_interpolation_payload` | function | `services/sahool-platform/api/routers/weather.py` | 435 |
+| `sahool-platform` | `_weather_tile_interpolation_payload` | function | `services/sahool-platform/api/routers/weather.py` | 438 |
 | `sahool-platform` | `_parse_series_hours` | function | `services/sahool-platform/api/routers/weather.py` | 1120 |
 | `sahool-platform` | `_time_key_from_hour` | function | `services/sahool-platform/api/routers/weather.py` | 1134 |
 | `sahool-platform` | `_best_operation_frame` | function | `services/sahool-platform/api/routers/weather.py` | 1531 |
