@@ -68,8 +68,8 @@ async def bind_clip_to_stored_field(req):
     A request naming a field but carrying no clip polygon processed the whole raster and
     persisted it under that field id. With a database the stored field geometry (and its
     revision) is the clip, and a body clip must lie inside it (400 otherwise), exactly as
-    in process-date/backfill/process-from-stac. Without a field id, or without a database
-    (intended in-memory mode), the request is returned unchanged.
+    in process-date/backfill/process-from-stac. Without a field id, or when no database is
+    configured, the request is returned unchanged.
     """
     import db_persist as _dbp
 
