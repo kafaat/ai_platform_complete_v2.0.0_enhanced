@@ -509,8 +509,9 @@ _STALE_MARK_SQL = (
     " confidence = LEAST(COALESCE(confidence, $5::float8), $5::float8), updated_at=now()"
     " WHERE field_id=$1 AND ledger_date=$2 AND created_by=$3 AND decision LIKE 'auto:%'"
 )
-# A reported figure is the day's measured total: these flags no longer describe the day.
-_REPORT_CLEARS_NOTES = frozenset({"irrigation_unobserved", "irrigation_volume_untracked"})
+# The booked day keeps every flag it had. A verified booking covers ONE run, not the field's
+# day: an unmeasured run on the same day stays unmeasured (irrigation_unobserved /
+# irrigation_volume_untracked keep saying the depletion is an upper bound).
 
 
 def ledger_chain_stale_limitation(booked_date, stale_from) -> str:
@@ -532,7 +533,6 @@ def plan_verified_chain_recompute(rows, booked_date, auto_created_by: str = AUTO
     the worker will count the water itself (the booked day was never computed and no computed
     day follows it, so the worker reads it as a skipped day's reported water).
     """
-    from api.water_ledger_auto import ledger_notes_from_decision
     from api.water_ledger_inputs import _finite, _row_rebuildable, rebuild_ledger_row
 
     updates: list[dict[str, Any]] = []
@@ -551,20 +551,16 @@ def plan_verified_chain_recompute(rows, booked_date, auto_created_by: str = AUTO
             carry, previous = None, row
             continue
         contiguous = previous is not None and (day - previous["ledger_date"]).days == 1
-        source = row
         if day == booked_date:
             start = _finite(previous["depletion_mm"]) if contiguous else None
-            notes = ledger_notes_from_decision(row["decision"]) or []
-            kept = [n for n in notes if n not in _REPORT_CLEARS_NOTES]
-            source = {**row, "decision": "auto:" + (";".join(kept) or "daily_balance")}
         elif carry is not None and contiguous:
             start = carry
         else:
             return updates, day, False  # its start predates the booked water
         fixed = None
-        if _row_rebuildable(source, auto_created_by):
+        if _row_rebuildable(row, auto_created_by):
             fixed = rebuild_ledger_row(
-                source,
+                row,
                 start_depletion_mm=start,
                 rain_mm=float(row["rain_mm"]),
                 rain_source=row["rain_source"],

@@ -912,8 +912,9 @@ async def test_verified_water_on_a_past_day_is_in_that_days_balance_and_after(mo
         assert booked["depletion_mm"] == pytest.approx(25.0), (
             f"the booked day's balance must hold the water (30 + 5 - 10): {dict(booked)}"
         )
-        assert booked["decision"] == "auto:daily_balance", (
-            f"the reported water is the day's measured total, not unobserved: {dict(booked)}"
+        assert booked["decision"] == "auto:irrigation_unobserved", (
+            "one verified run is not the field's day total: an unmeasured run on the same day "
+            f"keeps the depletion an upper bound: {dict(booked)}"
         )
         after = await _day(live, 1)
         assert after["depletion_mm"] == pytest.approx(30.0), (
@@ -967,3 +968,27 @@ async def test_a_past_day_the_worker_never_computed_is_counted_by_the_worker(mon
         # three days back 30; two skipped days (ETc each, 10 mm on yesterday); then today
         expected = max(max(max(30.0 + etc, 0.0) + etc - 10.0, 0.0) + etc, 0.0)
         assert row["depletion_mm"] == pytest.approx(expected, abs=0.01), dict(row)
+
+
+async def test_a_row_rewritten_after_its_day_keeps_the_age_of_that_day(monkeypatch):
+    """The advice route's newest-row query. Measured before: its age came from updated_at
+    alone, so a past-day rebuild that rewrote a five-day-old newest row made it read ~0 h old
+    and pass the 72 h limit. The age now runs from the end of the row's ledger day at most."""
+    from api.irrigation_state_guard import DEFAULT_MAX_LEDGER_AGE_HOURS, LATEST_LEDGER_ROW_SQL
+
+    async with Live(monkeypatch) as live:
+        await live.admin.execute(
+            "UPDATE water_ledger SET ledger_date=$2, updated_at=now() WHERE field_id=$1",
+            live.field_id,
+            _today() - _dt.timedelta(days=5),
+        )
+        stale = await live.admin.fetchrow(LATEST_LEDGER_ROW_SQL, live.field_id)
+        assert stale["ledger_date"] == _today() - _dt.timedelta(days=5), dict(stale)
+        assert float(stale["age_hours"]) > DEFAULT_MAX_LEDGER_AGE_HOURS, (
+            f"a rewritten five-day-old row must still read stale: {dict(stale)}"
+        )
+        # positive control: today's row, just written, is current
+        await _computed_day(live, 0, depletion=20.0, decision="auto:daily_balance")
+        fresh = await live.admin.fetchrow(LATEST_LEDGER_ROW_SQL, live.field_id)
+        assert fresh["ledger_date"] == _today(), dict(fresh)
+        assert float(fresh["age_hours"]) < 1.0, dict(fresh)

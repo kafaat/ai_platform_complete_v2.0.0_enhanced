@@ -342,7 +342,8 @@ def test_the_booked_day_and_the_days_after_it_are_rebuilt():
     ]
     updates, stale, carries = mod.plan_verified_chain_recompute(rows, rows[1]["ledger_date"])
     assert [u["depletion_mm"] for u in updates] == [25.0, 30.0]
-    assert updates[0]["decision"] == "auto:daily_balance"
+    # one verified run is not the day total: the unmeasured-run flag stays on the booked day
+    assert updates[0]["decision"] == "auto:irrigation_unobserved"
     assert [u["expected_depletion_mm"] for u in updates] == [35.0, 40.0]
     assert (stale, carries) == (None, False)
 

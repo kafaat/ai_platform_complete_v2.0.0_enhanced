@@ -55,6 +55,7 @@ from api.irrigation_recommendation_policy import (
     recommend_irrigation,
 )
 from api.irrigation_state_guard import (
+    LATEST_LEDGER_ROW_SQL,
     apply_ledger_trigger_basis,
     assess_irrigation_state,
     ledger_trigger_basis,
@@ -255,12 +256,7 @@ async def field_irrigation_recommendation(
             except ValueError as exc:
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
         # أحدث استنزاف + عمره (نضارة) — مفقود يبقى None (لا صفر مُختلَق).
-        lrow = await conn.fetchrow(
-            "SELECT depletion_mm, confidence, soil_moisture_pct, ledger_date, decision, "
-            "taw_mm, raw_mm, EXTRACT(EPOCH FROM (now() - updated_at)) / 3600.0 AS age_hours "
-            "FROM water_ledger WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT 1",
-            field_id,
-        )
+        lrow = await conn.fetchrow(LATEST_LEDGER_ROW_SQL, field_id)
         # UNRECORDED-IRRIGATION-READ-AS-ZERO-APPLIED-WATER-01: علَمُ القيد يوميٌّ لا يرث —
         # يومٌ مُسجَّلٌ فوق أيّامٍ بلا سجلّ استنزافُه الموروث مبنيٌّ على ريٍّ مجهول. فحين يقول
         # أحدثُ قيدٍ «مُسجَّل» تُمشى السلسلةُ إلى مرساتها (لا يُقرأ يومُه وحدَه).

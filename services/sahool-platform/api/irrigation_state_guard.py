@@ -26,6 +26,17 @@ from shared.contracts.soil.moisture_policy import WATER_LEDGER_MAX_AGE_HOURS
 # يستوردها canonical_water_state وwater_twin وfield_state_projection من هنا (لا نسخ موازية).
 DEFAULT_MAX_LEDGER_AGE_HOURS = WATER_LEDGER_MAX_AGE_HOURS
 
+# The newest ledger row and its age. The age runs from the EARLIER of the row's last write and
+# the end of its ledger day: a row rewritten after its day (a past-day rebuild, a forecast-rain
+# reconciliation) keeps the age of the day it represents. Measured before: age came from
+# updated_at alone, so rebuilding a four-day-old row made it pass the 72 h limit.
+LATEST_LEDGER_ROW_SQL = (
+    "SELECT depletion_mm, confidence, soil_moisture_pct, ledger_date, decision, taw_mm, raw_mm,"
+    " EXTRACT(EPOCH FROM (now() - LEAST(updated_at,"
+    " (ledger_date + 1)::timestamp AT TIME ZONE 'UTC'))) / 3600.0 AS age_hours"
+    " FROM water_ledger WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT 1"
+)
+
 LIMIT_STALE_WATER_LEDGER = "stale_water_ledger"
 LIMIT_WATER_LEDGER_DATE_UNPROVEN = "water_ledger_date_unproven"
 LIMIT_WATER_LEDGER_DATE_IN_FUTURE = "water_ledger_date_in_future"
