@@ -24,6 +24,7 @@ import os
 import asyncpg
 from core.canonical_schemas import UserSchema
 from core.crop_intelligence import build_canonical_spectral_state
+from core.economic_state import economic_state
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
@@ -33,7 +34,6 @@ from api.crop_twin import TwinDay, crop_twin_state
 from api.data_quality import assess_data_quality
 from api.decision_lineage import ensure_decision_id, lineage_stage
 from api.decision_sor_mode import crop_twin_direct_decision_enabled
-from api.economic_state import economic_state
 from api.irrigation_method import gross_irrigation_mm, method_profile
 from api.irrigation_mpc import ForecastDay, plan_irrigation
 from api.irrigation_policy import PolicyContext, resolve_policy

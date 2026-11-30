@@ -30,6 +30,8 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from core.historical_season_context import fapar_from_ndvi  # noqa: F401 — ARCH-04: owned by core
+
 from api.water_balance import kc_map_for_crop
 
 ENGINE_NAME = "rue-fao56"
@@ -325,17 +327,6 @@ def _absorbed_par_observed(solar_mj: float, fapar: float) -> float:
     """
     par = solar_mj * _PAR_FRACTION
     return par * min(1.0, max(0.0, fapar))
-
-
-def fapar_from_ndvi(ndvi: float) -> float:
-    """تحويل NDVI → fAPAR بالعلاقة الخطّيّة المنشورة المُستشهَد بها.
-
-    fAPAR ≈ 1.24·NDVI − 0.168  (Myneni & Williams, 1994, "On the relationship
-    between FAPAR and NDVI", Remote Sensing of Environment 49(3):200–211)،
-    مقصوصة إلى [0, 1]. **لا ثابت مُختلق** — نفس المعادلة المستعملة في
-    services/raster-service لحساب طبقة fAPAR من NDVI.
-    """
-    return min(1.0, max(0.0, 1.24 * ndvi - 0.168))
 
 
 def _per_day_kc_series(crop_key: str, n: int, days_since_sowing_start: int) -> list[float] | None:

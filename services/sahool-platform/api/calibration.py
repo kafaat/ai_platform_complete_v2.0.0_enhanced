@@ -18,7 +18,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 # المصدر الموحّد: الثوابت الحاليّة (الملفّ العامّ = سلوك اليوم بالبناء).
-from api.economic_state import _DEFAULT_PRICE_UNCERTAINTY, _DEFAULT_YIELD_UNCERTAINTY
+from core.economic_state import _DEFAULT_PRICE_UNCERTAINTY, _DEFAULT_YIELD_UNCERTAINTY
+
 from api.nutrient_4r import _UPTAKE_FRACTIONS
 from api.soil_water import _DEFAULT_RAW_FRACTION, _DEFAULT_ROOT_DEPTH_M
 from api.water_balance import FORECAST_INFILTRATION_DEFAULT, KC_DYN_MAX, KC_DYN_MIN
