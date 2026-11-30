@@ -27825,7 +27825,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d2ac52f29472485786159d88e3f89f09dd728853745524482c445aba13abbe27"
+          "content": "2e29262520b8eba0f6e19a60be1bb7a784449e40f9c3cf7ced8df4afd914359d"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_state_guard.py",
@@ -29215,7 +29215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "19c53ac0cbe7afb8a13bb392875b06695b681a8d06bf7ccd2d84d0c4ab04360a"
+          "content": "8261db7297af64b73ab6c2ee97caf2821717a28558c9ffad46684a68769cb2d5"
         }
       ],
       "name": "services/sahool-platform/api/routers/irrigation_recommendation.py",
@@ -30355,7 +30355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e2d88a2b3398c8064e7c8f556631467303fa75af470bb87e0c95a4f9ab4492f5"
+          "content": "9a58f7117030ccd2bf3d07d97812e02cfefba7430030c3156e32d3ff0b1b5739"
         }
       ],
       "name": "services/sahool-platform/api/water_ledger_auto.py",
@@ -36445,7 +36445,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c984bb584c0520ce520b24b1e118119436344d0538932711c924c2e5e5a886c5"
+          "content": "21995f16d1d1ffa20bba75bbc3c39a9746eec0fd531dce01f7e1fa8550487597"
         }
       ],
       "name": "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py",
@@ -37175,7 +37175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "20d5869b1963710d02774e72208c34e8c5aad170aebab7821bd0bdcdf2ae309c"
+          "content": "b51ee48dea432f0559ec346cd86ff36e2533ce2cf52cf235a4736ab19eef196a"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_state_guard.py",

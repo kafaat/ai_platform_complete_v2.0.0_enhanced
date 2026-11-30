@@ -4,7 +4,7 @@
   "runtime_verified": false,
   "python_files_parsed": 2319,
   "route_handlers": 1100,
-  "call_edges": 130955,
+  "call_edges": 130985,
   "dead_code_candidates": 712,
   "duplicate_function_groups": 69,
   "route_owners": 27,
