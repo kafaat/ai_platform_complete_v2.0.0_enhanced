@@ -51,6 +51,29 @@ class FieldSummary(BaseModel):
     geometry: dict | None = None
 
 
+class FieldListTotals(BaseModel):
+    """Whole-tenant totals. They never describe one page (PERF-03)."""
+
+    field_count: int
+    area_ha: float
+    crop_count: int
+    ready_count: int
+
+
+class FieldListPage(BaseModel):
+    """One bounded page of the field list, ordered by ``(name, field_id)``.
+
+    ``total`` counts the rows matching the search; ``totals`` cover every field of the tenant.
+    ``next_cursor`` is the next offset as text, or None on the last page.
+    """
+
+    items: list[FieldSummary]
+    total: int
+    limit: int
+    next_cursor: str | None = None
+    totals: FieldListTotals
+
+
 # ─── تفاصيل الحقل المتقدّمة (v37) — ملء تدريجيّ بعد الإنشاء ────────
 # القائمة (list_fields) تبقى رشيقة؛ هذه الأعمدة تُقرأ عبر GET /fields/{id}
 # وتُحدَّث جزئيّاً عبر PATCH /fields/{id}. مصدر واحد لأسماء الأعمدة (يُعاد
