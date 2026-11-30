@@ -254,7 +254,8 @@ def _salinity_hook(
 
     يُستدعى فقط عند ``apply_salinity=True``. يبني :class:`CropKcProfile` للمحصول
     لقراءة عتبة تحمّل الملوحة، ثمّ:
-      • يطبّق ``Ks = fao56.salinity_stress_ks(profile, soil_ece)`` على ETc (Eq.81).
+      • يحسب ``Ks = fao56.salinity_stress_ks(profile, soil_ece)`` (Eq.81) ويُعلِنه وصفاً لـETc
+        الفعليّ — ولا يُخفِّض به الاحتياج (الريّ الأقلّ يركّز الأملاح).
       • (اختياريّاً) يضيف احتياج الغسيل ``LR = fao56.leaching_requirement(water_ec,
         threshold)`` فوق الاحتياج الصافي (Eq.82) حين توفّر ``water_ec``.
 
@@ -266,17 +267,19 @@ def _salinity_hook(
         return etc, net, False, ""
 
     note_parts: list[str] = []
+    # Ks describes the stressed crop's ACTUAL ET, not the water to apply: the need stays on the
+    # unstressed ETc (cutting irrigation on a saline field concentrates salt further). Measured
+    # on main: ECe above threshold LOWERED net (and the leached gross) below the clean field's.
     etc_adj = etc
     if soil_ece is not None:
         ks = _fao56_salinity_stress_ks(profile, soil_ece)
-        etc_adj = etc * ks
         if ks < 1.0:
             note_parts.append(
                 f"إجهاد ملحيّ: ECe={soil_ece} يتجاوز العتبة "
-                f"{profile.salt_tolerance_ece} (Ks={ks:.2f})."
+                f"{profile.salt_tolerance_ece} (Ks={ks:.2f}؛ ETc الفعليّ ≈ {etc * ks:.1f} مم). "
+                "لا يُخفَّض ماء الريّ بسببه."
             )
-    # إعادة حساب الصافي على ETc المُعدَّل (المطر الفعّال يُخصَم من ETc المُجهَد).
-    net_adj = max(0.0, etc_adj - (etc - net))
+    net_adj = net
     if water_ec is not None:
         lr = _fao56_leaching_requirement(water_ec, profile.salt_tolerance_ece)
         # LR كسرٌ من الماء المُطبَّق: 1 ⇒ قسمة على صفر، وخارج [0,1) لا معنى فيزيائيّاً له.

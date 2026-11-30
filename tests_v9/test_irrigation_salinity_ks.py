@@ -1,7 +1,8 @@
 """اختبارات وحدة: تصحيح الملوحة المحافظ (Maas-Hoffman Ks) في توصية الريّ الحيّة (H5).
 
 منطق صرف — لا قاعدة ولا خدمات. يثبت:
-  • حقل مالح (ECe ≥ العتبة، تحمّل المحصول معلوم) ⇒ عمق ريّ مُخفَّض + salinity_ks < 1.
+  • حقل مالح (ECe ≥ العتبة، تحمّل المحصول معلوم) ⇒ salinity_ks < 1 مُعلَن، والعمق كما هو
+    (Ks يصف ETc الفعليّ؛ الريّ الأقلّ يركّز الأملاح).
   • حقل غير مالح (ECe < العتبة) ⇒ السلوك مطابق تماماً، salinity_ks = 1.0.
   • ECe مفقود ⇒ السلوك مطابق تماماً (لا تصحيح).
   • تحمّل المحصول مجهول (None) ⇒ السلوك مطابق تماماً (محافظ، لا نخمّن عتبة).
@@ -42,8 +43,8 @@ def _baseline() -> dict:
     return irrigation_advice(**_BASE)
 
 
-class TestSalineFieldReducesDepth:
-    def test_saline_field_reduces_recommended_depth(self):
+class TestSalineFieldDoesNotReduceDepth:
+    def test_saline_field_keeps_the_unstressed_need(self):
         base = _baseline()
         saline = irrigation_advice(
             **_BASE,
@@ -54,12 +55,9 @@ class TestSalineFieldReducesDepth:
         # Ks متوقّع = 1 - 7.1*(10-6)/100 = 0.716
         assert saline["salinity_ks"] == pytest.approx(0.716, abs=1e-3)
         assert 0.0 < saline["salinity_ks"] < 1.0
-        # الملوحة تخفض الامتصاص ⇒ احتياج صافٍ أقلّ.
-        assert saline["recommended_mm"] < base["recommended_mm"]
-        # العمق المخفَّض ≈ العمق الأساسيّ × Ks (لا مطر يُخصَم هنا).
-        assert saline["recommended_mm"] == pytest.approx(
-            base["recommended_mm"] * saline["salinity_ks"], abs=0.15
-        )
+        # Ks يصف ETc الفعليّ للميزان، ولا يُخفِّض ماء الريّ (كان العمق = الأساس × Ks):
+        # الريّ الأقلّ على حقلٍ مالح يركّز الأملاح.
+        assert saline["recommended_mm"] == base["recommended_mm"]
 
     def test_correction_is_traceable_in_payload_and_rationale(self):
         saline = irrigation_advice(
@@ -151,7 +149,7 @@ class TestKsClamped:
             salt_slope_pct=_WHEAT_SLOPE,
         )
         assert r["salinity_ks"] == 0.0
-        assert r["recommended_mm"] == 0.0
+        assert r["recommended_mm"] == _baseline()["recommended_mm"]
 
     def test_ks_always_within_unit_interval(self):
         for ece in (4.0, 5.0, 7.0, 9.0, 11.0, 20.0, 100.0):

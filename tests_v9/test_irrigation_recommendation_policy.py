@@ -140,18 +140,19 @@ def test_leaching_follows_fao29_net_over_one_minus_lr():
     """FAO-29: applied = net/(1−LR) ⇒ leaching = net×LR/(1−LR), not net×LR (G14 parity).
 
     ECw=8, threshold=4 ⇒ FAO-56 LR = 8/(20−8) capped at 0.5 ⇒ applied = 2×net.
-    The old ``net×LR`` gave 3.0 mm leaching / 8.9 mm gross — a third less water.
+    The net is the UNSTRESSED ETc (6 × 1.15 = 6.9): salinity Ks describes actual ET and no
+    longer lowers the water to apply (it gave 5.9 net / 11.8 gross, less than a clean field).
     """
     r = recommend_irrigation(**_BASE, **_FULL_LEACH, water_ec=8.0, irrigation_efficiency=1.0)
     assert r["policy"] == "salinity_with_leaching"
-    assert r["net_irrigation_mm"] == 5.9
-    assert r["salinity_leaching_mm"] == 5.9  # 5.9 × 0.5 / (1 − 0.5)
-    assert r["gross_irrigation_mm"] == 11.8  # (5.9 + 5.9) / 1.0 = net / (1 − LR)
+    assert r["net_irrigation_mm"] == 6.9
+    assert r["salinity_leaching_mm"] == 6.9  # 6.9 × 0.5 / (1 − 0.5)
+    assert r["gross_irrigation_mm"] == 13.8  # (6.9 + 6.9) / 1.0 = net / (1 − LR)
 
-    # ECw=2 ⇒ LR = 2/18 = 1/9 ⇒ leaching = 5.9 × (1/9)/(8/9) = 5.9/8 = 0.7375 ⇒ 0.7.
+    # ECw=2 ⇒ LR = 2/18 = 1/9 ⇒ leaching = 6.9 × (1/9)/(8/9) = 6.9/8 = 0.8625 ⇒ 0.9.
     r2 = recommend_irrigation(**_BASE, **_FULL_LEACH, water_ec=2.0, irrigation_efficiency=0.5)
-    assert r2["salinity_leaching_mm"] == 0.7
-    assert r2["gross_irrigation_mm"] == 13.2  # (5.9 + 0.7) / 0.5
+    assert r2["salinity_leaching_mm"] == 0.9
+    assert r2["gross_irrigation_mm"] == 15.6  # (6.9 + 0.9) / 0.5
 
 
 def test_leaching_requirement_outside_unit_interval_is_rejected(monkeypatch):
@@ -161,3 +162,22 @@ def test_leaching_requirement_outside_unit_interval_is_rejected(monkeypatch):
     monkeypatch.setattr(policy_mod, "leaching_requirement", lambda *_a: 1.0)
     with pytest.raises(ValueError, match=r"leaching requirement must be in \[0, 1\)"):
         recommend_irrigation(**_BASE, **_FULL_LEACH, water_ec=8.0, irrigation_efficiency=1.0)
+
+
+def test_saline_gross_is_never_below_the_clean_fields():
+    """Salinity Ks lowered net and gross: a saline field with gated leaching got less water
+    than the clean field, and a moderately saline field without leaching data got less too.
+    The need now stays on the unstressed ETc; leaching only adds."""
+    clean = recommend_irrigation(**_BASE, irrigation_efficiency=0.8)
+    leached = recommend_irrigation(**_BASE, **_FULL_LEACH, water_ec=2.0, irrigation_efficiency=0.8)
+    assert leached["policy"] == "salinity_with_leaching" and leached["salinity_ks"] < 1.0
+    assert leached["gross_irrigation_mm"] >= clean["gross_irrigation_mm"]
+    moderate = recommend_irrigation(
+        **_BASE,
+        soil_ece=_SALINE,
+        crop_salt_tolerance_ece=_WHEAT_THRESHOLD,
+        irrigation_efficiency=0.8,
+    )
+    assert moderate["salinity_ks"] < 1.0
+    assert moderate["net_irrigation_mm"] >= clean["net_irrigation_mm"]
+    assert moderate["gross_irrigation_mm"] >= clean["gross_irrigation_mm"]

@@ -80,8 +80,9 @@ def test_salinity_off_is_default_and_unchanged():
 # ─── المحور 2: on = Ks مُطبَّق بصيغة المحرّك ─────────────────────────────────
 
 
-def test_salinity_on_applies_engine_ks_to_etc():
-    """on مع ECe فوق العتبة ⇒ ETc يُضرب في Ks (نفس قيمة المحرّك) + الاحتياج ينخفض."""
+def test_salinity_on_reports_engine_ks_without_cutting_the_need():
+    """on مع ECe فوق العتبة ⇒ Ks (نفس قيمة المحرّك) يُعلَن وصفاً لـETc الفعليّ، ولا يُخفِّض
+    الاحتياج: الريّ الأقلّ على حقلٍ مالح يركّز الأملاح (كان الصافي ينخفض بـKs)."""
     w = _weather()
     off = water_balance(w, "wheat", "mid", rain_mm=0, et0_mm=6.0)
     on = water_balance(w, "wheat", "mid", rain_mm=0, soil_ece=10.0, apply_salinity=True, et0_mm=6.0)
@@ -93,10 +94,10 @@ def test_salinity_on_applies_engine_ks_to_etc():
 
     assert on.salinity_applied is True
     assert on.to_dict().get("salinity_applied") is True
-    # ETc المُجهَد = ETc الأساس × Ks (نفس صيغة fao56، لا تكرار).
-    assert math.isclose(on.etc_mm, off.etc_mm * ks, rel_tol=1e-9)
-    # الاحتياج المُجهَد < الاحتياج بلا ملوحة (Ks<1 يخفض ETc ⇒ صافٍ أقلّ).
-    assert on.net_irrigation_mm < off.net_irrigation_mm
+    # ETc (الاحتياج) والصافي كما هما بلا ملوحة؛ Ks مُعلَن في النصيحة.
+    assert math.isclose(on.etc_mm, off.etc_mm, rel_tol=1e-9)
+    assert on.net_irrigation_mm >= off.net_irrigation_mm
+    assert f"Ks={ks:.2f}" in on.advice_ar
 
 
 def test_salinity_on_below_threshold_keeps_ks_one():
