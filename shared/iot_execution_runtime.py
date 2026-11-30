@@ -148,6 +148,22 @@ def merge_capabilities(config: dict[str, Any] | None = None) -> dict[str, Adapte
     return merged
 
 
+# Fertilizer commands are not dispatchable: the phase 9 runtime has no product
+# compatibility, water-analysis, injector-calibration or rate-basis check, so a
+# fertilizer command reaching equipment would carry an unchecked dose. A plan
+# built by ``plan_closed_loop_execution`` never contains one; a hand-built plan
+# posted to the dispatch API is refused here as well.
+_FERTILIZER_ACTUATOR_TYPES = frozenset({"fertigation_controller"})
+_FERTILIZER_OPERATIONS = frozenset({"apply_fertilizer"})
+
+
+def _is_fertilizer_command(cmd: dict[str, Any]) -> bool:
+    payload = cmd.get("command") or {}
+    return cmd.get("actuator_type") in _FERTILIZER_ACTUATOR_TYPES or (
+        isinstance(payload, dict) and payload.get("operation") in _FERTILIZER_OPERATIONS
+    )
+
+
 def build_dispatch_envelopes(
     execution_plan: dict[str, Any],
     *,
@@ -177,6 +193,9 @@ def build_dispatch_envelopes(
         return {"ready": False, "reason": "no_commands", "diagnostics": [], "envelopes": []}
 
     for cmd in commands:
+        if _is_fertilizer_command(cmd):
+            diagnostics.append(f"fertigation_not_enabled:{cmd.get('command_id')}")
+            continue
         protocol = normalize_protocol(cmd.get("protocol"))
         capability = capabilities.get(protocol)
         if capability is None:
@@ -244,7 +263,11 @@ def dispatch_envelopes(envelopes: list[dict[str, Any]]) -> dict[str, Any]:
     for env in envelopes:
         mode = str(env.get("mode") or DispatchMode.DISABLED.value)
         physical = bool(env.get("physical_enabled"))
-        if mode == DispatchMode.DISABLED.value:
+        if _is_fertilizer_command(env):
+            status = DispatchStatus.BLOCKED.value
+            reason = "fertigation_not_enabled"
+            physical = False
+        elif mode == DispatchMode.DISABLED.value:
             status = DispatchStatus.BLOCKED.value
             reason = "adapter_disabled"
         elif mode in {DispatchMode.SIMULATION.value, DispatchMode.DRY_RUN.value}:
