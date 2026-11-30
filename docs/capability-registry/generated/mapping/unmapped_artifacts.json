@@ -1048,6 +1048,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/hooks/useFeatureRegistry.test.ts",
+    "kind": "tests"
+  },
+  {
     "path": "frontend/src/hooks/useFeatureRegistry.ts",
     "kind": "web"
   },
@@ -2617,10 +2621,6 @@
   },
   {
     "path": "frontend/src/services/api/irrigationScenarioComparison.ts",
-    "kind": "web"
-  },
-  {
-    "path": "frontend/src/services/api/productivityZones.ts",
     "kind": "web"
   },
   {
