@@ -1,8 +1,9 @@
-"""Validation shared by the budget and revenue writes in the farm ledger."""
+"""Validation shared by the writes in the farm ledger: amounts, ownership and scope."""
 
 from math import isfinite
 from typing import Annotated
 
+from core import farm_operations_ledger as ledger_core
 from fastapi import HTTPException
 from pydantic import Field, ValidationError, WrapValidator
 
@@ -33,3 +34,33 @@ def _validate_finance_request(value, handler):
 
 
 finance_request_errors = WrapValidator(_validate_finance_request)
+
+
+async def _assert_owned(conn, tenant_id: str, kind: str, value: str | None) -> None:
+    if detail := await ledger_core.missing_tenant_scope(conn, tenant_id, kind, value):
+        raise HTTPException(status_code=404, detail=detail)
+
+
+async def _assert_season_in_tenant(conn, tenant_id: str, season_id: str | None) -> None:
+    await _assert_owned(conn, tenant_id, "season", season_id)
+
+
+async def _assert_production_unit_in_tenant(conn, tenant_id: str, unit_id: str | None) -> None:
+    await _assert_owned(conn, tenant_id, "production_unit", unit_id)
+
+
+async def _assert_farm_in_tenant(conn, tenant_id: str, farm_id: str | None) -> None:
+    await _assert_owned(conn, tenant_id, "farm", farm_id)
+
+
+async def assert_scope_consistent(conn, tenant_id: str, req) -> None:
+    """409 when the season, field, farm and production unit of a write disagree (DATA-03)."""
+    if detail := await ledger_core.scope_conflict(
+        conn,
+        tenant_id,
+        field_id=req.field_id,
+        season_id=req.season_id,
+        farm_id=getattr(req, "farm_id", None),
+        production_unit_id=req.production_unit_id,
+    ):
+        raise HTTPException(status_code=409, detail=detail)

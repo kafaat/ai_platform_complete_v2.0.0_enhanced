@@ -33,8 +33,6 @@ from api import idempotency, platform_runtime
 # validate_field_geometry يُستورَد من مصدره مباشرةً (كان main يعيد تصديره، لكنه صار
 # يتيماً فيه بعد نقل _persist_field إلى هنا — تفكيك B1).
 from api.alert_models import AlertEvaluateResponse
-
-# بقيّة التبعيّات/النماذج/المساعِدات المشتركة تبقى في api.main وتُستورَد من هناك.
 from api.api_models import (
     ActivityCreateRequest,
     ActivitySummary,
@@ -68,7 +66,6 @@ from api.field_geometry_save_guard import sanitize_boundary_metadata, validate_b
 # من هناك مباشرةً؛ معالِج الحفظ _persist_field يُعرَّف محليّاً أدناه (مستهلِكه الوحيد).
 from api.field_models import (
     _FIELD_DETAIL_SELECT,
-    _FIELD_QUALITY_SELECT,
     ChildField,
     DriftRiskRequest,
     FieldCreateRequest,
@@ -77,7 +74,7 @@ from api.field_models import (
     FieldImageryRefreshRequest,
     FieldImportRequest,
     FieldListPage,
-    FieldListTotals,
+    FieldListParams,
     FieldMergeRequest,
     FieldSplitRequest,
     FieldSummary,
@@ -87,8 +84,8 @@ from api.field_models import (
     _lock_field_boundaries,
     _reject_field_overlap,
     _row_to_field_detail,
-    _row_to_field_summary,
     field_quality_grade,
+    read_field_list,
     reject_future_performed_on,
 )
 
@@ -503,97 +500,22 @@ async def _persist_field(
     return result
 
 
-FIELD_LIST_MAX_PAGE = 200
-_FIELD_SEARCH_COLUMNS = ("name", "crop", "field_code", "region", "country")
-_FIELD_LIST_TOTALS_SQL = (
-    "SELECT count(*) AS field_count, coalesce(sum(area_ha), 0) AS area_ha, "
-    "count(DISTINCT crop) FILTER (WHERE crop IS NOT NULL AND crop <> '') AS crop_count, "
-    "count(*) FILTER (WHERE EXISTS (SELECT 1 FROM field_state fs "
-    "WHERE fs.field_id = fields.field_id AND fs.tenant_id = fields.tenant_id "
-    "AND fs.validity = 'valid' AND fs.execution_mode = 'auto')) AS ready_count "
-    "FROM fields WHERE tenant_id = $1::uuid"
-)
-
-
-def field_list_query(
-    tenant_id: str, *, q: str | None, include_geometry: bool
-) -> tuple[str, str, list]:
-    """``(select, where, args)`` for the field list. Search text is always a bound parameter."""
-    geometry = "geometry" if include_geometry else "NULL::jsonb AS geometry"
-    select = (
-        "SELECT field_id, farm_id, name, area_ha, crop, soil_type, manager, "
-        "field_code, description, water_source, ownership_type, country, region, "
-        f"lat, lon, {geometry}, {_FIELD_QUALITY_SELECT} FROM fields"
-    )
-    where, args = "WHERE tenant_id = $1::uuid", [tenant_id]
-    term = (q or "").strip()
-    if term:
-        # ILIKE wildcards in the user's text are literals, not patterns.
-        escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        args.append(f"%{escaped}%")
-        where += " AND (" + " OR ".join(f"{c} ILIKE $2" for c in _FIELD_SEARCH_COLUMNS) + ")"
-    return select, where, args
-
-
 @router.get("/api/v1/fields", response_model=list[FieldSummary] | FieldListPage)
 async def list_fields(
-    limit: int | None = None,
-    offset: int = 0,
-    q: str | None = Query(None, max_length=120),
-    include_geometry: bool = True,
-    user: UserSchema = Depends(get_current_user),
+    page: FieldListParams = Depends(), user: UserSchema = Depends(get_current_user)
 ):
     """قائمة حقول المستأجر من القاعدة — للـHomeScreen/الخريطة.
 
     تُرشَّح بـtenant_id (دفاع عميق) + RLS. عند تعذّر القاعدة ⇒ 503 صريح — لا بيانات وهميّة.
-
-    PERF-03: with ``limit`` (1..200) the answer is one page ``{items, total, limit,
-    next_cursor, totals}`` ordered by ``(name, field_id)``; ``q`` searches on the server and
-    ``include_geometry=false`` leaves the polygons out. ``totals`` always cover the whole
-    tenant, so a page is never read as the farm. Without ``limit`` the full list is returned
-    as before (the map draws every polygon), now in the same stable order.
+    PERF-03: ``limit`` returns one page with tenant-wide ``totals``; without it, the full list.
     """
-    select, where, args = field_list_query(
-        str(user.tenant_id), q=q, include_geometry=include_geometry
-    )
-    order = "ORDER BY name, field_id"
-    paginate = limit is not None
-    eff_limit = max(1, min(int(limit), FIELD_LIST_MAX_PAGE)) if paginate else None
-    eff_offset = max(0, int(offset))
-    total = totals = None
     try:
         async with tenant_connection(user) as conn:
-            if paginate:
-                total = await conn.fetchval(f"SELECT count(*) FROM fields {where}", *args)  # noqa: S608 — fixed fragments, bound values
-                totals = await conn.fetchrow(_FIELD_LIST_TOTALS_SQL, str(user.tenant_id))
-                rows = await conn.fetch(
-                    f"{select} {where} {order} LIMIT ${len(args) + 1} OFFSET ${len(args) + 2}",  # noqa: S608
-                    *args,
-                    eff_limit,
-                    eff_offset,
-                )
-            else:
-                rows = await conn.fetch(f"{select} {where} {order}", *args)  # noqa: S608
+            return await read_field_list(conn, str(user.tenant_id), page)
     except HTTPException:
         raise  # get_pool() يرفع 503 أصلاً — مرّره كما هو
     except Exception as e:  # noqa: BLE001 — أيّ خطأ DB ⇒ 503 موثَّق لا 500
         raise _db_unavailable("قراءة الحقول", e) from e
-    items = [_row_to_field_summary(r) for r in rows]
-    if not paginate:
-        return items
-    total = int(total or 0)
-    return FieldListPage(
-        items=items,
-        total=total,
-        limit=eff_limit,
-        next_cursor=str(eff_offset + eff_limit) if eff_offset + len(items) < total else None,
-        totals=FieldListTotals(
-            field_count=int(totals["field_count"]),
-            area_ha=float(totals["area_ha"]),
-            crop_count=int(totals["crop_count"]),
-            ready_count=int(totals["ready_count"]),
-        ),
-    )
 
 
 @router.post("/api/v1/fields", status_code=201, response_model=FieldSummary)

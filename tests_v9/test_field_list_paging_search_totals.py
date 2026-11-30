@@ -27,7 +27,7 @@ OTHER = "22222222-2222-4222-8222-222222222222"
 
 @pytest.mark.unit
 def test_search_text_is_bound_and_wildcards_are_literals():
-    from api.routers.fields import field_list_query
+    from api.field_models import field_list_query
 
     select, where, args = field_list_query(TENANT, q=None, include_geometry=True)
     assert where == "WHERE tenant_id = $1::uuid" and args == [TENANT]
@@ -43,7 +43,7 @@ def test_search_text_is_bound_and_wildcards_are_literals():
 
 @pytest.mark.unit
 def test_blank_search_is_no_search():
-    from api.routers.fields import field_list_query
+    from api.field_models import field_list_query
 
     assert field_list_query(TENANT, q="   ", include_geometry=True)[1:] == (
         "WHERE tenant_id = $1::uuid",
@@ -111,9 +111,11 @@ def test_pages_reach_every_field_once_search_finds_later_rows_and_totals_ignore_
             monkeypatch.setattr(route, "tenant_connection", tenant_connection)
             user = SimpleNamespace(tenant_id=TENANT)
 
+            from api.field_models import FieldListParams
+
             async def page(**kw):
                 params = {"limit": 200, "offset": 0, "q": None, "include_geometry": False, **kw}
-                return await route.list_fields(user=user, **params)
+                return await route.list_fields(page=FieldListParams(**params), user=user)
 
             whole = {"field_count": 1001, "area_ha": 2002.0, "crop_count": 3, "ready_count": 7}
 
@@ -134,7 +136,7 @@ def test_pages_reach_every_field_once_search_finds_later_rows_and_totals_ignore_
             assert "other" not in seen
 
             # The requested size is capped; an oversized limit cannot return the whole table.
-            assert len((await page(limit=100000)).items) == route.FIELD_LIST_MAX_PAGE
+            assert len((await page(limit=100000)).items) == 200
             assert (await page(limit=0)).limit == 1
 
             # A field on the last page is found by search on the first request.
@@ -153,7 +155,7 @@ def test_pages_reach_every_field_once_search_finds_later_rows_and_totals_ignore_
 
             # Without ``limit`` the full list is returned as before, in the same stable order.
             legacy = await route.list_fields(
-                limit=None, offset=0, q=None, include_geometry=True, user=user
+                page=FieldListParams(limit=None, q=None, include_geometry=True), user=user
             )
             assert isinstance(legacy, list) and [f.field_id for f in legacy] == seen
         finally:

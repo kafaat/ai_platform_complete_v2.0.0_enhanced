@@ -54,7 +54,8 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # lifecycle features are built in one expression (Wave 0 #1498).
     # → 3886 (2026-11-16, W1-03): the legacy soil_lab_tests write bodies were frozen to a 410 Gone
     # pointing at /api/v1/lab/* (soil_lab_results is the single canonical store; routes kept).
-    "services/sahool-platform/api/routers/fields.py": 3885,
+    # → 3883 (PERF-03): the paged field list is read by api.field_models.read_field_list.
+    "services/sahool-platform/api/routers/fields.py": 3883,
     # 3022 → 3013 (W1-22, 2026-11-16): the delegated-breaker state moved to weather_service_client
     # and the probe reuses _get_weather_sample_cached instead of a copy of it.
     # 3013 → 3004 (wave 3 #1587): G1 added its save gate here; the gate and the runtime smoke plan
@@ -82,7 +83,8 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 986 → 966 (wave 3 #1587): G6 added the flagged batch deduction here; the record request
     # models moved to api.api_models, more than offsetting it.
     # Budget and revenue totals are now resolved once at the request boundary.
-    "services/sahool-platform/api/routers/farm_operations_ledger.py": 950,
+    # 950 → 942 (DATA-03): ownership and scope-consistency checks moved to api.farm_ledger_amounts.
+    "services/sahool-platform/api/routers/farm_operations_ledger.py": 942,
     "services/sahool-platform/api/routers/decision_review.py": 920,
 }
 

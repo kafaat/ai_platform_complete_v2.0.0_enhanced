@@ -43,7 +43,15 @@ from api.api_models import (
     _non_negative_or_none,
 )
 from api.command_store import CommandStore
-from api.farm_ledger_amounts import LedgerNumber, checked_ledger_amount, finance_request_errors
+from api.farm_ledger_amounts import (
+    LedgerNumber,
+    _assert_farm_in_tenant,
+    _assert_production_unit_in_tenant,
+    _assert_season_in_tenant,
+    assert_scope_consistent,
+    checked_ledger_amount,
+    finance_request_errors,
+)
 from api.feature_registry import is_enabled
 from api.idempotency import _idem_key, _idempotent
 from api.platform_runtime import (
@@ -67,43 +75,6 @@ def _enabled() -> bool:
 def _require_enabled() -> None:
     if not _enabled():
         raise HTTPException(status_code=404, detail="farm_operations_ledger_disabled")
-
-
-async def _assert_owned(conn, tenant_id: str, kind: str, value: str | None) -> None:
-    if detail := await ledger_core.missing_tenant_scope(conn, tenant_id, kind, value):
-        raise HTTPException(status_code=404, detail=detail)
-
-
-async def _assert_scope_consistent(
-    conn,
-    tenant_id: str,
-    *,
-    field_id: str | None,
-    season_id: str | None,
-    farm_id: str | None = None,
-    production_unit_id: str | None = None,
-) -> None:
-    if detail := await ledger_core.scope_conflict(
-        conn,
-        tenant_id,
-        field_id=field_id,
-        season_id=season_id,
-        farm_id=farm_id,
-        production_unit_id=production_unit_id,
-    ):
-        raise HTTPException(status_code=409, detail=detail)
-
-
-async def _assert_season_in_tenant(conn, tenant_id: str, season_id: str | None) -> None:
-    await _assert_owned(conn, tenant_id, "season", season_id)
-
-
-async def _assert_production_unit_in_tenant(conn, tenant_id: str, unit_id: str | None) -> None:
-    await _assert_owned(conn, tenant_id, "production_unit", unit_id)
-
-
-async def _assert_farm_in_tenant(conn, tenant_id: str, farm_id: str | None) -> None:
-    await _assert_owned(conn, tenant_id, "farm", farm_id)
 
 
 class OperationLedgerIn(BaseModel):
@@ -198,14 +169,7 @@ async def create_operation_ledger_record(
                 await _assert_season_in_tenant(conn, tenant_id, req.season_id)
                 await _assert_production_unit_in_tenant(conn, tenant_id, req.production_unit_id)
                 await _assert_farm_in_tenant(conn, tenant_id, req.farm_id)
-                await _assert_scope_consistent(
-                    conn,
-                    tenant_id,
-                    field_id=req.field_id,
-                    season_id=req.season_id,
-                    farm_id=req.farm_id,
-                    production_unit_id=req.production_unit_id,
-                )
+                await assert_scope_consistent(conn, tenant_id, req)
                 async with conn.transaction():
                     await conn.execute(
                         """INSERT INTO farm_operation_ledger
@@ -609,13 +573,7 @@ async def create_revenue_record(
                 await _assert_field_in_tenant(conn, req.field_id)
             await _assert_season_in_tenant(conn, tenant_id, req.season_id)
             await _assert_production_unit_in_tenant(conn, tenant_id, req.production_unit_id)
-            await _assert_scope_consistent(
-                conn,
-                tenant_id,
-                field_id=req.field_id,
-                season_id=req.season_id,
-                production_unit_id=req.production_unit_id,
-            )
+            await assert_scope_consistent(conn, tenant_id, req)
             await conn.execute(
                 """INSERT INTO farm_revenue_records
                    (revenue_id, tenant_id, season_id, production_unit_id, field_id, revenue_date,
