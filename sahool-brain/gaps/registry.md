@@ -9900,3 +9900,27 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — لم يُعالَج بعد #1698، خلافاً لما نُقل عن الدمج.
 - **المصدر:** على main `f0f50488` ما زال التعليق في `services/sahool-platform/api/routers/sync.py:289-291` يقول إنّ تعذّر المطالبة «ارتداد للسلوك السابق (بلا حارس)»، والشيفرة تحته (`:295-297`) تضع `claimed = False` فلا تُنفَّذ العمليّة (مُغلَق)، ثمّ تُحسَم حالتها من الحالة الدائمة: `processed` ⇒ synced، و`failed` ⇒ failed، وما عدا ذلك (معالجة جارية أو تعذّر القراءة) تبقى QUEUED لإعادة المحاولة (`:298-308` و`_resolve_unclaimed_op` في `:433-447`؛ تصحيح بمراجعة Devin لـ#1702). فلا «ارتداد للسلوك السابق بلا حارس» في أيّ فرع.
 - **العلاج المقترح:** تصحيح التعليق ليصف السلوك المُغلَق، في طلب يمسّ `sync.py`.
+
+## DENIAL-AUDIT-PENDING-QUEUE-NOT-RESTART-DURABLE-01 — دفعات الرفض المعلَّقة تضيع عند توقّف العمليّة (2026-11-30)
+
+- **الحالة:** open.
+- **المصدر:** `services/sahool-platform/core/tenant_audit.py` (`DenialStore`): الطابور والدفعة المعادة في الذاكرة. `275ce8b6f` أضاف إعادة المحاولة المحدودة والعدّادات، لا التخزين الدائم.
+- **العلاج المقترح:** مخزن محلّيّ دائم أو كتابة متزامنة للرفض الحرج؛ قرار منتج.
+
+## IRRIGATION-POLICY-PRESENTATION-NOT-SPLIT-01 — نصّ العرض العربيّ داخل هويّة مرشّح الريّ (2026-11-30)
+
+- **الحالة:** open.
+- **المصدر:** `services/sahool-platform/api/irrigation_recommendation_policy.py` (`irrigation_candidate_record`، `seal_irrigation_candidate`): `timing_ar` و`rationale_ar` ضمن ما تغطّيه البصمة، ويثبته `tests_v9/test_arch03_irrigation_candidate_identity_is_unchanged.py`. ARCH-03 نُفّذ جزئيّاً في `ce80c7633`.
+- **العلاج المقترح:** قرار في الحقول التي تدخل الهويّة، ثمّ فصل `recommend_irrigation` مع ترحيل معرّفات صريح.
+
+## SERVICE-IMAGES-INSTALL-UNLOCKED-REQUIREMENTS-01 — صور غير auth والمنصّة تثبّت `requirements.txt` (2026-11-30)
+
+- **الحالة:** open.
+- **المصدر:** `14101227a` غيّر `services/auth/Dockerfile` و`services/sahool-platform/Dockerfile` فقط؛ `docs/evidence/arch05_lock_reproducibility.md`.
+- **العلاج المقترح:** قفل مثبّت لكلّ صورة بمفسّرها، وحارس واحد على الجميع.
+
+## QDRANT-RESTORE-DRILL-NOT-RUN-IN-CI-01 — تمرين استعادة Qdrant لم يُشغَّل بأسرار staging (2026-11-30)
+
+- **الحالة:** open.
+- **المصدر:** `.github/workflows/qdrant-backup-restore-drill.yml` (`95917cdb2`): شاهده محلّيّ فقط؛ المصنوعات تُحفظ 30 يوماً، بلا أرشفة دائمة ولا RPO/RTO مقيس.
+- **العلاج المقترح:** تشغيل المسار بالأسرار وتسجيل إيصاله، وقرار في الأرشفة.

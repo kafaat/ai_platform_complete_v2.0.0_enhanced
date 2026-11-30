@@ -17,14 +17,14 @@
 |---:|---|---|---:|
 | 1 | `evidence` | `sahool-platform` | 851 |
 | 2 | `candidate` | `sahool-platform` | 607 |
-| 3 | `decision` | `sahool-platform` | 216 |
+| 3 | `decision` | `sahool-platform` | 217 |
 | 4 | `review` | `sahool-platform` | 430 |
 | 5 | `plan` | `decision-service` | 52 |
 | 6 | `authorization` | `sahool-platform` | 309 |
 | 7 | `request` | `decision-service` | 51 |
 | 8 | `receipt` | `decision-service` | 54 |
 | 9 | `outcome` | `sahool-platform` | 65 |
-| 10 | `learning` | `sahool-platform` | 420 |
+| 10 | `learning` | `sahool-platform` | 421 |
 
 ## Remaining static gaps
 

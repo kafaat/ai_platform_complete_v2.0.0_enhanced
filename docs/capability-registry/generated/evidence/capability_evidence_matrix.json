@@ -9639,6 +9639,7 @@
         "tests_v9/test_d1_raster_invalidation_owner_api_integration.py",
         "tests_v9/test_freshness_page_live_pg.py",
         "tests_v9/test_ndvi_seed_purge_live_pg.py",
+        "tests_v9/test_perf05_alert_run_reads_shared_inputs_once_live_pg.py",
         "tests_v9/test_vegetation.py"
       ],
       "learning_linked": false,
@@ -9815,6 +9816,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/vegetation-analysis-service/test_current_ndvi_requests_a_bounded_read.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/vegetation-analysis-service/test_production_truth_closure.py",
           "signal": "pytest.mark.unit"
         },
@@ -9954,6 +9960,11 @@
           "signal": "pytest.mark.unit"
         },
         {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_perf05_alert_run_reads_shared_inputs_once_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
           "evidence_type": "unit",
           "path": "tests_v9/test_readiness_software_repairs.py",
           "signal": "pytest.mark.unit"
@@ -10029,6 +10040,7 @@
         "services/sahool-platform/tests/test_yield_heuristics.py",
         "services/sahool-platform/tests/test_yield_server_features.py",
         "services/vegetation-analysis-service/test_anomaly_engine.py",
+        "services/vegetation-analysis-service/test_current_ndvi_requests_a_bounded_read.py",
         "services/vegetation-analysis-service/test_production_truth_closure.py",
         "services/vegetation-analysis-service/test_vegetation_logic.py",
         "services/vegetation-analysis-service/test_vegetation_production_contract.py",

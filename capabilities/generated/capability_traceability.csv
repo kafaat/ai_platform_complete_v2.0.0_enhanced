@@ -1,6 +1,6 @@
 id,title,domain,owner,services,apis,tests,ui_consumers,mobile_consumers,evidence,traceability_score,gaps
 DEC-001,Decision evidence,decision,decision-service,1,26,25,2,0,6,83,mobile
-DEC-002,Decision candidate,decision,decision-service,1,3,5,0,0,2,67,"ui,mobile"
+DEC-002,Decision candidate,decision,decision-service,1,3,6,0,0,2,67,"ui,mobile"
 DEC-003,Human approval,decision,decision-service,1,29,25,0,1,8,83,ui
 DEC-004,Execution request,decision,decision-service,1,9,4,0,0,2,67,"ui,mobile"
 DEC-005,Dispatch authorization,decision,decision-service,1,18,18,0,0,5,67,"ui,mobile"
@@ -50,7 +50,7 @@ PA-004,As-applied data,precision,UNASSIGNED,0,0,1,0,0,4,17,"service,api,ui,mobil
 PA-005,Machine telemetry,precision,UNASSIGNED,0,3,6,0,0,5,33,"service,ui,mobile,owner"
 SAT-001,Satellite scene search,satellite,raster-service,1,26,25,1,7,7,100,
 SAT-002,True color imagery,satellite,raster-service,1,0,2,0,0,0,50,"api,ui,mobile"
-SAT-003,NDVI,satellite,raster-service+vegetation-analysis-service,2,3,13,1,0,5,83,mobile
+SAT-003,NDVI,satellite,raster-service+vegetation-analysis-service,2,3,14,1,0,5,83,mobile
 SAT-004,NDMI,satellite,raster-service+vegetation-analysis-service,2,0,0,0,0,0,33,"api,test,ui,mobile"
 SAT-005,Cloud screening,satellite,raster-service,1,31,9,0,0,5,67,"ui,mobile"
 SAT-006,Historical imagery timeline,satellite,raster-service,1,16,25,1,0,5,83,mobile

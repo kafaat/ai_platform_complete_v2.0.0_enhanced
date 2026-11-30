@@ -2351,7 +2351,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 97,
+    "line": 98,
     "method": "GET",
     "path": "/v1/gis/admin-boundaries",
     "handler": "gis_admin_boundaries",
@@ -2360,7 +2360,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 146,
+    "line": 147,
     "method": "POST",
     "path": "/v1/fields/{field_id}/process-from-stac",
     "handler": "process_from_stac",
@@ -2369,7 +2369,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 271,
+    "line": 272,
     "method": "POST",
     "path": "/v1/fields/{field_id}/imagery/backfill",
     "handler": "field_historical_backfill",
@@ -2378,7 +2378,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 659,
+    "line": 660,
     "method": "GET",
     "path": "/v1/fields/{field_id}/imagery/backfill/{run_id}",
     "handler": "field_backfill_run_status",
@@ -2387,7 +2387,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 677,
+    "line": 678,
     "method": "POST",
     "path": "/v1/fields/{field_id}/imagery/process-date",
     "handler": "field_process_date",
@@ -2396,7 +2396,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 749,
+    "line": 750,
     "method": "POST",
     "path": "/v1/fields/{field_id}/geometry/versions",
     "handler": "create_field_geometry_version",
@@ -2405,7 +2405,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 778,
+    "line": 779,
     "method": "POST",
     "path": "/v1/fields/analytics/geoparquet/export",
     "handler": "export_field_analytics_geoparquet",
@@ -2414,7 +2414,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 830,
+    "line": 831,
     "method": "POST",
     "path": "/v1/fields/{field_id}/process-cdse",
     "handler": "process_cdse",
@@ -2423,7 +2423,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 891,
+    "line": 892,
     "method": "GET",
     "path": "/v1/fields/{field_id}/indicator-grid",
     "handler": "field_indicator_grid",
@@ -2432,7 +2432,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 929,
+    "line": 930,
     "method": "GET",
     "path": "/v1/fields/{field_id}/indicator-observation-bundle",
     "handler": "field_indicator_observation_bundle",
@@ -2441,7 +2441,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1017,
+    "line": 1018,
     "method": "GET",
     "path": "/v1/fields/{field_id}/pixel",
     "handler": "field_pixel_value",
@@ -2450,7 +2450,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1077,
+    "line": 1078,
     "method": "POST",
     "path": "/v1/fields/{field_id}/prescription",
     "handler": "field_prescription",
@@ -2459,7 +2459,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1157,
+    "line": 1158,
     "method": "POST",
     "path": "/v1/fields/{field_id}/change",
     "handler": "field_change",
@@ -2468,7 +2468,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1215,
+    "line": 1216,
     "method": "GET",
     "path": "/v1/fields/{field_id}/timeseries",
     "handler": "field_timeseries",
@@ -2477,7 +2477,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1299,
+    "line": 1293,
     "method": "GET",
     "path": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png",
     "handler": "field_tile",
@@ -2486,7 +2486,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1372,
+    "line": 1366,
     "method": "GET",
     "path": "/v1/fields/{field_id}/available-dates",
     "handler": "field_available_dates",
@@ -2495,7 +2495,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1485,
+    "line": 1479,
     "method": "GET",
     "path": "/v1/fields/{field_id}/terrain",
     "handler": "field_terrain",
@@ -2504,7 +2504,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1553,
+    "line": 1547,
     "method": "GET",
     "path": "/v1/fields/{field_id}/tilejson",
     "handler": "field_tilejson",
@@ -3926,7 +3926,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/automation.py",
-    "line": 69,
+    "line": 70,
     "method": "GET",
     "path": "/api/v1/automation/scheduler-status",
     "handler": "scheduler_status_endpoint",
@@ -3935,7 +3935,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/automation.py",
-    "line": 84,
+    "line": 85,
     "method": "GET",
     "path": "/api/v1/automation/runs",
     "handler": "automation_runs_endpoint",
@@ -3944,7 +3944,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/automation.py",
-    "line": 103,
+    "line": 104,
     "method": "POST",
     "path": "/api/v1/automation/weather/register",
     "handler": "weather_register_endpoint",
@@ -3953,7 +3953,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/automation.py",
-    "line": 143,
+    "line": 144,
     "method": "GET",
     "path": "/api/v1/automation/weather/cached",
     "handler": "weather_cached_endpoint",
@@ -3962,7 +3962,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/automation.py",
-    "line": 162,
+    "line": 163,
     "method": "GET",
     "path": "/api/v1/automation/weather/status",
     "handler": "weather_automation_status_endpoint",
@@ -3971,7 +3971,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/automation.py",
-    "line": 177,
+    "line": 178,
     "method": "POST",
     "path": "/api/v1/automation/imagery/register-field",
     "handler": "imagery_register_field_endpoint",
@@ -3980,7 +3980,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/automation.py",
-    "line": 208,
+    "line": 209,
     "method": "GET",
     "path": "/api/v1/automation/imagery/status",
     "handler": "imagery_automation_status_endpoint",
@@ -3989,7 +3989,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/automation.py",
-    "line": 226,
+    "line": 227,
     "method": "POST",
     "path": "/api/v1/automation/alerts/run",
     "handler": "automation_run_alerts_endpoint",
@@ -6572,7 +6572,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/internal_service.py",
-    "line": 54,
+    "line": 55,
     "method": "GET",
     "path": "/internal/fields/{field_id}/state",
     "handler": "internal_field_state",
@@ -6581,7 +6581,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/internal_service.py",
-    "line": 192,
+    "line": 197,
     "method": "POST",
     "path": "/internal/events/ai-advice",
     "handler": "internal_ai_advice_event",
@@ -7616,7 +7616,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/recommendations.py",
-    "line": 222,
+    "line": 223,
     "method": "POST",
     "path": "/api/v1/recommendations",
     "handler": "recommendations",
@@ -7625,7 +7625,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/recommendations.py",
-    "line": 252,
+    "line": 253,
     "method": "POST",
     "path": "/api/v1/recommendations/for-field",
     "handler": "recommendations_for_field",
@@ -7634,7 +7634,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/recommendations.py",
-    "line": 393,
+    "line": 394,
     "method": "GET",
     "path": "/api/v1/recommendations/engines",
     "handler": "recommendation_engines",
@@ -7643,7 +7643,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/recommendations.py",
-    "line": 440,
+    "line": 441,
     "method": "POST",
     "path": "/api/v1/recommendations/economic-adaptation",
     "handler": "economic_adaptation_endpoint",
@@ -7652,7 +7652,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/recommendations.py",
-    "line": 458,
+    "line": 459,
     "method": "GET",
     "path": "/api/v1/recommendations/capacity-profiles",
     "handler": "capacity_profiles_endpoint",
@@ -7661,7 +7661,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/recommendations.py",
-    "line": 466,
+    "line": 467,
     "method": "POST",
     "path": "/api/v1/recommendations/candidates",
     "handler": "generate_crop_candidates",
@@ -7670,7 +7670,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/recommendations.py",
-    "line": 576,
+    "line": 577,
     "method": "POST",
     "path": "/api/v1/recommendations/outcomes",
     "handler": "record_recommendation_outcome",
@@ -7679,7 +7679,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/recommendations.py",
-    "line": 747,
+    "line": 748,
     "method": "GET",
     "path": "/api/v1/recommendations/{rec_id}",
     "handler": "get_recommendation",

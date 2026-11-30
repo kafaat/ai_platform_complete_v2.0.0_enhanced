@@ -6184,6 +6184,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_timeseries_recent_window_bounds.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_wapor_worldcereal.py",
     "kind": "tests"
   },
@@ -6593,10 +6597,6 @@
   },
   {
     "path": "services/sahool-platform/api/document_models.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/economic_state.py",
     "kind": "backend"
   },
   {
@@ -8089,6 +8089,10 @@
   },
   {
     "path": "services/sahool-platform/core/economic_scenarios.py",
+    "kind": "backend"
+  },
+  {
+    "path": "services/sahool-platform/core/economic_state.py",
     "kind": "backend"
   },
   {
@@ -11624,6 +11628,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_arch03_irrigation_candidate_identity_is_unchanged.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_architecture_compose_edges.py",
     "kind": "tests"
   },
@@ -13032,6 +13040,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_jaeger_trace_storage_is_durable.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_json_duplicate_key_guard.py",
     "kind": "tests"
   },
@@ -13413,6 +13425,10 @@
   },
   {
     "path": "tests_v9/test_ollama_model_provisioning.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_operational_images_consume_hashed_locks.py",
     "kind": "tests"
   },
   {

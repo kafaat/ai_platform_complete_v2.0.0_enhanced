@@ -836,7 +836,7 @@
       "function": "imagery_automation_status_endpoint",
       "method": "GET",
       "path": "/api/v1/automation/imagery/status",
-      "line": 207,
+      "line": 208,
       "target_owner": "raster-service",
       "owner_type": "compute-store",
       "route_key": "api/routers/automation.py::GET /api/v1/automation/imagery/status::imagery_automation_status_endpoint"
@@ -846,7 +846,7 @@
       "function": "automation_runs_endpoint",
       "method": "GET",
       "path": "/api/v1/automation/runs",
-      "line": 83,
+      "line": 84,
       "target_owner": "actuator-service",
       "owner_type": "execution-adapter",
       "route_key": "api/routers/automation.py::GET /api/v1/automation/runs::automation_runs_endpoint"
@@ -856,7 +856,7 @@
       "function": "scheduler_status_endpoint",
       "method": "GET",
       "path": "/api/v1/automation/scheduler-status",
-      "line": 68,
+      "line": 69,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/automation.py::GET /api/v1/automation/scheduler-status::scheduler_status_endpoint"
@@ -866,7 +866,7 @@
       "function": "weather_cached_endpoint",
       "method": "GET",
       "path": "/api/v1/automation/weather/cached",
-      "line": 142,
+      "line": 143,
       "target_owner": "weather-service",
       "owner_type": "system-of-record",
       "route_key": "api/routers/automation.py::GET /api/v1/automation/weather/cached::weather_cached_endpoint"
@@ -876,7 +876,7 @@
       "function": "weather_automation_status_endpoint",
       "method": "GET",
       "path": "/api/v1/automation/weather/status",
-      "line": 161,
+      "line": 162,
       "target_owner": "weather-service",
       "owner_type": "system-of-record",
       "route_key": "api/routers/automation.py::GET /api/v1/automation/weather/status::weather_automation_status_endpoint"
@@ -886,7 +886,7 @@
       "function": "automation_run_alerts_endpoint",
       "method": "POST",
       "path": "/api/v1/automation/alerts/run",
-      "line": 225,
+      "line": 226,
       "target_owner": "weather-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/automation.py::POST /api/v1/automation/alerts/run::automation_run_alerts_endpoint"
@@ -896,7 +896,7 @@
       "function": "imagery_register_field_endpoint",
       "method": "POST",
       "path": "/api/v1/automation/imagery/register-field",
-      "line": 176,
+      "line": 177,
       "target_owner": "raster-service",
       "owner_type": "compute-store",
       "route_key": "api/routers/automation.py::POST /api/v1/automation/imagery/register-field::imagery_register_field_endpoint"
@@ -906,7 +906,7 @@
       "function": "weather_register_endpoint",
       "method": "POST",
       "path": "/api/v1/automation/weather/register",
-      "line": 102,
+      "line": 103,
       "target_owner": "weather-service",
       "owner_type": "system-of-record",
       "route_key": "api/routers/automation.py::POST /api/v1/automation/weather/register::weather_register_endpoint"
@@ -3793,7 +3793,7 @@
       "function": "internal_field_state",
       "method": "GET",
       "path": "/internal/fields/{field_id}/state",
-      "line": 53,
+      "line": 54,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/internal_service.py::GET /internal/fields/{field_id}/state::internal_field_state"
@@ -3803,7 +3803,7 @@
       "function": "internal_ai_advice_event",
       "method": "POST",
       "path": "/internal/events/ai-advice",
-      "line": 191,
+      "line": 196,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/internal_service.py::POST /internal/events/ai-advice::internal_ai_advice_event"
@@ -4775,7 +4775,7 @@
       "function": "capacity_profiles_endpoint",
       "method": "GET",
       "path": "/api/v1/recommendations/capacity-profiles",
-      "line": 457,
+      "line": 458,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/recommendations.py::GET /api/v1/recommendations/capacity-profiles::capacity_profiles_endpoint"
@@ -4785,7 +4785,7 @@
       "function": "recommendation_engines",
       "method": "GET",
       "path": "/api/v1/recommendations/engines",
-      "line": 392,
+      "line": 393,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/recommendations.py::GET /api/v1/recommendations/engines::recommendation_engines"
@@ -4795,7 +4795,7 @@
       "function": "get_recommendation",
       "method": "GET",
       "path": "/api/v1/recommendations/{rec_id}",
-      "line": 746,
+      "line": 747,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/recommendations.py::GET /api/v1/recommendations/{rec_id}::get_recommendation"
@@ -4805,7 +4805,7 @@
       "function": "generate_crop_candidates",
       "method": "POST",
       "path": "/api/v1/recommendations/candidates",
-      "line": 465,
+      "line": 466,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/recommendations.py::POST /api/v1/recommendations/candidates::generate_crop_candidates"
@@ -4815,7 +4815,7 @@
       "function": "economic_adaptation_endpoint",
       "method": "POST",
       "path": "/api/v1/recommendations/economic-adaptation",
-      "line": 439,
+      "line": 440,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/recommendations.py::POST /api/v1/recommendations/economic-adaptation::economic_adaptation_endpoint"
@@ -4825,7 +4825,7 @@
       "function": "recommendations_for_field",
       "method": "POST",
       "path": "/api/v1/recommendations/for-field",
-      "line": 251,
+      "line": 252,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/recommendations.py::POST /api/v1/recommendations/for-field::recommendations_for_field"
@@ -4835,7 +4835,7 @@
       "function": "record_recommendation_outcome",
       "method": "POST",
       "path": "/api/v1/recommendations/outcomes",
-      "line": 575,
+      "line": 576,
       "target_owner": "decision-service",
       "owner_type": "decision-compute",
       "route_key": "api/routers/recommendations.py::POST /api/v1/recommendations/outcomes::record_recommendation_outcome"
@@ -4845,7 +4845,7 @@
       "function": "recommendations",
       "method": "POST",
       "path": "/api/v1/recommendations",
-      "line": 221,
+      "line": 222,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/recommendations.py::POST /api/v1/recommendations::recommendations"

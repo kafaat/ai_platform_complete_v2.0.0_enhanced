@@ -11021,3 +11021,21 @@ The full local unit run exposed two additional test defects. The requirements co
 - بعد دمج #1698 (`356ec4ca`): `SYNC-QUEUE-FULL-SILENT-DROP` مُصلَحة في الكود ومدموجة (تبقى `open` بقاعدة #1136، مع متابعات)، و`SYNC-CLAIM-FAIL-CLOSED-STALE-COMMENT` باقية: التعليق القديم ما زال في `sync.py:289-291`.
 - لم تتغيّر حالتها: `PROCESS-1691-BOT-MERGE-NO-REVIEW`، و`PLATFORM-PROD-ALIAS-STARTUP-WIDENING`، و`HUB-REC-ID-NOT-SCOPED`.
 القرارات في `decisions/ledger.md`، ومنها إدخال gitleaks المقيَّد في #1697 بقرار المالك.
+
+## 2026-11-30 — معالجة تدقيق المعمار والبيانات والأداء (ARCH-01..05 · DATA-01..07 · PERF-01..09) والمراجعة المضادّة
+
+- **الفرع:** `devin/1796037707-architecture-audit-remediation` فوق main `435be0f68`؛ طلب واحد، لم يُدمَج. الالتزامات من `20683d843` إلى `ce80c7633`.
+- **ARCH-01** (`20683d843`، `ef0f9bb31`، `a041fd598`): راوتر مطلوب يفشل استيراده أو يغيب أو يخلو من `router` يُسجَّل في `app.state.router_import_failures` و`/readyz=503`. المراجعة المضادّة أثبتت أنّ الإصلاح الأوّل كان يتخطّى الراوتر غير المكتشَف بصمت، وأنّ فحص الصحّة في الصور يستهلك `/healthz`؛ فصار الإنتاج يرفض الإقلاع (`SAHOOL_ROUTER_LOAD_POLICY`، الافتراض مشتقّ من `SAHOOL_ENV`).
+- **ARCH-02** (`3510a4b86`..`2168cae6c`): لا راوتر يستورد `api.main`؛ الأسماء المشتركة في `api/platform_runtime.py`، و`api.main` يبقيها أسماء مستعارة للتوافق. الحارس يثبّت العدد صفراً.
+- **ARCH-03** (`ce80c7633`): قاعدة هويّة مرشّح الريّ (`content_digest`، `candidate_lineage_id`، `decision_id`) صارت `seal_irrigation_candidate` في `api/irrigation_recommendation_policy.py`، مثبّتة بايتاً ببايت بقيم أنتجها الكود المضمَّن عند `14101227a` (`tests_v9/test_arch03_irrigation_candidate_identity_is_unchanged.py`). **لم يُنفَّذ:** فصل `recommend_irrigation` نفسها إلى سياسة وعرض؛ `timing_ar` و`rationale_ar` داخل البصمة، فنقل نصّهما يغيّر المعرّفات.
+- **ARCH-04** (`2f72d9cb5`): `economic_state` و`fapar_from_ndvi` في `core`؛ استيراد `core` من `api` محصور في محوّلات مصنّفة (`tests/architecture/test_platform_core_does_not_import_api.py`).
+- **ARCH-05** (`14101227a`): صورتا auth والمنصّة تثبّتان `requirements.lock` بـ`--require-hashes` ثمّ `pip check`. الشاهد المحلّيّ في `docs/evidence/arch05_lock_reproducibility.md`. باقي الصور ما زالت تثبّت `requirements.txt`.
+- **DATA-01** (`61a1c295e`) `BACKUP_REMOTE_MODE=required` · **DATA-02** (`70f7bc992` تطبيقاً، `7205c624b` قاعدةً في v294) · **DATA-03** (`56f67fcd2`) · **DATA-05** (`7205c624b`، فهرس جزئيّ في v294 بقياس `EXPLAIN (ANALYZE, BUFFERS)` محلّيّ اصطناعيّ).
+- **DATA-04** (`275ce8b6f`): دفعة الرفض التي يفشل كتابتها تُعاد إلى الطابور بمحاولات محدودة وعدّادات ظاهرة. الطابور في الذاكرة: توقّف العمليّة يُسقط المعلَّق.
+- **DATA-06** (`95917cdb2`): التمرين يحفظ بايتات اللقطة ويستعيدها على مثيل مستقلّ ويقارن الشكل. لم يُشغَّل في GitHub Actions (يحتاج أسرار staging).
+- **DATA-07** (`b1b15b08c`): Jaeger على Badger بحجم دائم؛ شاهد إعادة تشغيل محلّيّ في `docs/evidence/data07_jaeger_restart_witness.md`.
+- **PERF-01** (`20683d843`) · **PERF-03** (`5e46792d3`، `8b7bdfb0c`) · **PERF-04** (`beb687181`) · **PERF-06/07** (`b95745956`) · **PERF-08** (`6dcb002ee`).
+- **PERF-02** (`23e9b5ab6`): قراءة آخر NDVI والنافذة الحديثة ترسل `since`/`latest` إلى raster. تغيير سلوك: اتّجاه `/v1/timeseries` وشهريّاته وشذوذه تُحسب على النافذة المطلوبة لا على الأرشيف كلّه.
+- **PERF-05** (`faebf83f9`): سياسة التنبيه ومتوسّطات NDVI تُقرأ مرّة لكلّ تشغيل. الطقس والتربة والسياق ومنع التكرار ما زالت لكلّ حقل.
+- **PERF-09** (`6f5f81366`، `c03265dc5`): المسارات الثلاثة التي سمّتها المراجعة المضادّة (التنبّؤ اليوميّ، ET0، ETc الساعيّ) ومسار الريّ اليدويّ تعيد الاتّصال قبل النداء الخارجيّ وتعيد القراءة قبل الكتابة؛ تغيّر الموسم أثناء التقييم يُرفض بـ409.
+- **ما لم يُثبَت:** كلّ القياسات محلّيّة أو اصطناعيّة. لا شهادة إنتاج، ولا p95، ولا HA/RPO/RTO، ولا حالة Railway.

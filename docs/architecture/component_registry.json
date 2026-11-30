@@ -367,6 +367,7 @@
     "sahool-fastbee",
     "sahool-grafana",
     "sahool-jaeger",
+    "sahool-jaeger-storage-init",
     "sahool-migrate",
     "sahool-minio",
     "sahool-minio-init",
