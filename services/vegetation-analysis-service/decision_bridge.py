@@ -94,6 +94,12 @@ class DecisionBridge:
                     ),
                     "diagnosis_ref": diagnosis.diagnosis_ref,
                     "suspected_condition": diagnosis.suspected_condition,
+                    # The referral is a hypothesis among alternatives (pest/disease
+                    # included); a reviewer must see them and the field-check requirement.
+                    "alternative_conditions": list(diagnosis.alternative_conditions),
+                    "ground_verification_requirement": str(
+                        diagnosis.ground_verification_requirement
+                    ),
                     "confidence": float(diagnosis.confidence),
                     "confidence_method": diagnosis.confidence_method,
                     "confidence_is_probability": False,

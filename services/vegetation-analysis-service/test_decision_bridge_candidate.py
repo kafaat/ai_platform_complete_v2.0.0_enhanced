@@ -162,3 +162,14 @@ def test_contradicting_ground_evidence_blocks_the_verified_claim():
     gate = snapshot_quality_gate(diagnosis, now=datetime(2026, 11, 1, tzinfo=UTC))
     assert gate["status"] == "contradicted"
     assert gate["source"] == "remote_sensing_hypothesis"
+
+
+def test_referral_forwards_alternatives_and_ground_requirement(monkeypatch):
+    """The referral carried only ``suspected_condition``; reviewers lost the alternatives."""
+    monkeypatch.delenv("DECISION_SERVICE_TOKEN", raising=False)
+    monkeypatch.delenv("SAHOOL_ENV", raising=False)
+    diagnosis = _diagnosis()
+    value = _refer(monkeypatch, diagnosis)["decision_value"]
+    assert value["alternative_conditions"] == list(diagnosis.alternative_conditions)
+    assert {"pest_damage", "disease"} <= set(value["alternative_conditions"])
+    assert value["ground_verification_requirement"] == "recommended"
