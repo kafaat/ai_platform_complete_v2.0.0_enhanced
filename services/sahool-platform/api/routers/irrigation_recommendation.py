@@ -14,7 +14,6 @@ ET0 يُجلَب من **منتج محرّك الطقس** (``get_et0_product``) �
 from __future__ import annotations
 
 import functools
-import hashlib
 import json
 import logging
 
@@ -652,7 +651,10 @@ async def field_irrigation_recommendation(
         # `recommendation` و`status` — حقلين لا يقرؤهما المُسجِّل — فتُحفَظ قيمةٌ فارغة،
         # ثمّ يُستنتَج `pending_approval` **محلّيّاً** من غياب استثناء. أي إعلانُ نجاحٍ
         # بلا شاهدٍ عليه، في مسارٍ يقود إلى ماءٍ يُصرَف.
-        from api.irrigation_recommendation_policy import irrigation_candidate_record
+        from api.irrigation_recommendation_policy import (
+            irrigation_candidate_record,
+            seal_irrigation_candidate,
+        )
 
         candidate = irrigation_candidate_record(
             rec,
@@ -689,15 +691,11 @@ async def field_irrigation_recommendation(
         # IRRIGATION-CANDIDATE-HAS-NO-LINEAGE-01: بلا `candidate_lineage_id` كان الاعتمادُ يفشل دائماً
         # (`candidate_lineage_mismatch` — NULL لا يساوي شيئاً). النَّسَبُ بصمةُ المحتوى نفسِه (نمطُ MPC)،
         # والمعرّفُ حتميٌّ منه، فإعادةُ التقديم بالمحتوى نفسِه إعادةٌ لا مرشّحٌ ثانٍ.
-        content_digest = hashlib.sha256(
-            json.dumps(candidate, sort_keys=True, separators=(",", ":"), default=str).encode()
-        ).hexdigest()
-        candidate["content_digest"] = content_digest
-        candidate["candidate_lineage_id"] = "irr_" + content_digest[:16]
         tenant_key = str(getattr(user, "tenant_id", "") or "")
         record_payload = {
-            "decision_id": "dec_irr_"
-            + hashlib.sha256(f"{tenant_key}:{field_id}:{content_digest}".encode()).hexdigest()[:24],
+            "decision_id": seal_irrigation_candidate(
+                candidate, tenant_key=tenant_key, field_id=field_id
+            ),
             "field_id": field_id,
             "season_id": season_id,
             "decision_type": "irrigation",
