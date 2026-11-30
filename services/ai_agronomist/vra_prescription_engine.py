@@ -43,6 +43,17 @@ _DEFAULT_UNITS = {
     "irrigation": "mm",
 }
 _CLASS_RATE_FACTOR = {"high": 1.0, "medium": 0.82, "low": 1.16}
+# A fertilizer rate means nothing without its basis: 120 "kg/ha" of urea (46 % N)
+# and of ammonium nitrate (34 % N) differ by 35 % in nitrogen. Fertilizer VRA
+# therefore takes one explicit basis and never a default rate:
+#   - nutrient basis: ``nutrient`` (oxide convention N / P2O5 / K2O),
+#     ``nutrient_rate`` (kg nutrient/ha) and ``product_grade_pct`` (% of that
+#     nutrient in the product); product kg/ha = nutrient / (grade / 100), once;
+#   - product basis: ``rate_basis="product"``, ``base_rate`` (kg product/ha) and
+#     ``product_ref`` naming the product.
+# Every fertilizer zone carries ``rate_basis="product"`` (what ``rate`` means)
+# plus the product reference/grade and, when known, the nutrient rate.
+_FERTILIZER_NUTRIENTS = {"n": "N", "p2o5": "P2O5", "k2o": "K2O"}
 # Analyte names a soil lab record must carry (numerically) to count as lab evidence.
 _LAB_ANALYTES = {a.lower() for a in _FULL_PANEL_ANALYTES}
 # G9 — the lab owner stores numeric analytes under these names (sahool-platform
@@ -194,7 +205,77 @@ def _base_rate(params: dict[str, Any], product_type: str) -> float:
         return 280.0
     if product_type == "irrigation":
         return 18.0
-    return 120.0
+    # Fertilizer has no default: its rate comes from ``_fertilizer_basis``.
+    raise ValueError(f"no default base rate for product_type {product_type!r}")
+
+
+def _fertilizer_basis(params: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    """The declared fertilizer rate basis, or ``(None, blocked_reason)``."""
+    declared = str(params.get("rate_basis") or "").strip().lower() or None
+    product_ref = str(params.get("product_ref") or params.get("product_name") or "").strip()
+    grade = _as_float(params.get("product_grade_pct"))
+    nutrient_raw = str(params.get("nutrient") or "").strip()
+    nutrient_rate = _as_float(params.get("nutrient_rate"))
+    base_rate = _as_float(params.get("base_rate"))
+    if grade is not None and not 0 < grade <= 100:
+        return None, "invalid_product_grade_pct"
+    if declared == "product":
+        if nutrient_rate is not None:
+            return None, "conflicting_rate_basis"
+        if base_rate is None or base_rate <= 0 or not product_ref:
+            return None, "product_basis_incomplete"
+        nutrient = _FERTILIZER_NUTRIENTS.get(nutrient_raw.lower()) if nutrient_raw else None
+        if nutrient_raw and nutrient is None:
+            return None, "unsupported_nutrient_basis"
+        return {
+            "input_basis": "product",
+            "product_base_rate": base_rate,
+            "product_ref": product_ref,
+            "product_grade_pct": grade,
+            "nutrient": nutrient if grade is not None else None,
+            "nutrient_base_rate": None,
+        }, None
+    if declared not in {None, "nutrient"}:
+        return None, "unsupported_rate_basis"
+    if declared is None and not (nutrient_raw or nutrient_rate is not None):
+        return None, "fertilizer_rate_basis_required"
+    if base_rate is not None:
+        # base_rate is a product rate; next to a nutrient rate it is ambiguous.
+        return None, "conflicting_rate_basis"
+    nutrient = _FERTILIZER_NUTRIENTS.get(nutrient_raw.lower())
+    if nutrient is None:
+        return None, "unsupported_nutrient_basis" if nutrient_raw else "nutrient_basis_incomplete"
+    if nutrient_rate is None or nutrient_rate <= 0 or grade is None:
+        return None, "nutrient_basis_incomplete"
+    return {
+        "input_basis": "nutrient",
+        "product_base_rate": nutrient_rate / (grade / 100.0),
+        "product_ref": product_ref or None,
+        "product_grade_pct": grade,
+        "nutrient": nutrient,
+        "nutrient_base_rate": nutrient_rate,
+    }, None
+
+
+def _fertilizer_zone_fields(basis: dict[str, Any], factor: float, rate: float) -> dict[str, Any]:
+    nutrient_rate = None
+    if basis["nutrient_base_rate"] is not None:
+        nutrient_rate = round(basis["nutrient_base_rate"] * factor, 2)
+    elif basis["nutrient"] is not None and basis["product_grade_pct"] is not None:
+        nutrient_rate = round(rate * basis["product_grade_pct"] / 100.0, 2)
+    return {
+        "rate_basis": "product",
+        "product_ref": basis["product_ref"],
+        "product_grade_pct": basis["product_grade_pct"],
+        "nutrient": basis["nutrient"],
+        "nutrient_rate_kg_ha": nutrient_rate,
+    }
+
+
+_FERTILIZER_BASIS_REQUIRED = [
+    "nutrient (N|P2O5|K2O) + nutrient_rate (kg/ha) + product_grade_pct",
+    "or rate_basis='product' + base_rate (kg product/ha) + product_ref",
+]
 
 
 def _is_analyte_record(record: Any) -> bool:
@@ -508,7 +589,19 @@ def generate_vra_prescription(
             },
         )
 
-    base_rate = _base_rate(params, product_type)
+    fertilizer_basis: dict[str, Any] | None = None
+    if product_type == "fertilizer":
+        fertilizer_basis, basis_problem = _fertilizer_basis(params)
+        if fertilizer_basis is None:
+            return _blocked(
+                field_id,
+                completeness,
+                basis_problem or "fertilizer_rate_basis_required",
+                list(_FERTILIZER_BASIS_REQUIRED),
+            )
+        base_rate = round(fertilizer_basis["product_base_rate"], 2)
+    else:
+        base_rate = _base_rate(params, product_type)
     crop = str(params.get("crop") or params.get("crop_hint") or "unspecified")
     target_yield = _as_float(params.get("target_yield"))
     lab_confidence = _confidence(completeness["score"], True)
@@ -549,6 +642,8 @@ def generate_vra_prescription(
                 "source_lineage": _zone_source_lineage(zone, ctx),
             }
         )
+        if fertilizer_basis is not None:
+            prescription_zones[-1].update(_fertilizer_zone_fields(fertilizer_basis, factor, rate))
         if zone_lab_ids[idx]:
             prescription_zones[-1]["source_lineage"]["lab_result_ids"] = sorted(
                 set(zone_lab_ids[idx])
@@ -630,6 +725,16 @@ def generate_vra_prescription(
                 "المشهد المستخدم قديم (تجاوز عتبة الحداثة)؛ راجع صورة أحدث قبل اعتماد الوصفة."
             )
 
+    basis_meta: dict[str, Any] = {}
+    if fertilizer_basis is not None:
+        basis_meta = {
+            "rate_basis": "product",
+            "input_basis": fertilizer_basis["input_basis"],
+            "product_ref": fertilizer_basis["product_ref"],
+            "product_grade_pct": fertilizer_basis["product_grade_pct"],
+            "nutrient": fertilizer_basis["nutrient"],
+            "nutrient_base_rate_kg_ha": fertilizer_basis["nutrient_base_rate"],
+        }
     return {
         "field_id": field_id,
         "method": "map_based_vra_zone_prescription_v62",
@@ -650,6 +755,7 @@ def generate_vra_prescription(
                 {}, ctx, [rid for ids in zone_lab_ids for rid in ids]
             ),
             "laboratory_basis": laboratory_basis,
+            **basis_meta,
         },
         "prescription_zones": prescription_zones,
         "data_completeness": completeness,

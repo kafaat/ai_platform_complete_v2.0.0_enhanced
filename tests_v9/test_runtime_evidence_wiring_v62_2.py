@@ -25,6 +25,11 @@ from services.ai_agronomist import field_boundary_backends as B  # noqa: E402
 from services.ai_agronomist import runtime_evidence as RE  # noqa: E402
 from services.ai_agronomist import vra_prescription_engine as V  # noqa: E402
 
+# Fertilizer VRA needs an explicit rate basis (no default rate); a product basis
+# keeps the historical 120 kg/ha base these tests compare against.
+_FERT_BASIS = {"rate_basis": "product", "base_rate": 120, "product_ref": "urea 46-0-0"}
+
+
 _GEOM = {
     "type": "Polygon",
     "coordinates": [[[44.0, 16.0], [44.1, 16.0], [44.1, 16.1], [44.0, 16.0]]],
@@ -64,7 +69,8 @@ def test_vra_flags_geometry_seeded_only_zones():
         },
     ]
     out = V.generate_vra_prescription(
-        {"zones": zones, "product_type": "fertilizer", "allow_estimated": True}, field_id="f"
+        {"zones": zones, "product_type": "fertilizer", "allow_estimated": True, **_FERT_BASIS},
+        field_id="f",
     )
     assert out["readiness_gate"]["zoning_evidence_backed"] is False
     assert any("الهندسة فقط" in w for w in out["warnings"])
@@ -82,7 +88,8 @@ def test_vra_accepts_ndvi_backed_zones():
         },
     ]
     out = V.generate_vra_prescription(
-        {"zones": zones, "product_type": "fertilizer", "allow_estimated": True}, field_id="f"
+        {"zones": zones, "product_type": "fertilizer", "allow_estimated": True, **_FERT_BASIS},
+        field_id="f",
     )
     assert out["readiness_gate"]["zoning_evidence_backed"] is True
 

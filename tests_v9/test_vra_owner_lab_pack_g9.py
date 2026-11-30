@@ -20,6 +20,11 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
+# Fertilizer VRA needs an explicit rate basis (no default rate); a product basis
+# keeps the historical 120 kg/ha base these tests compare against.
+_FERT_BASIS = {"rate_basis": "product", "base_rate": 120, "product_ref": "urea 46-0-0"}
+
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -151,7 +156,7 @@ def test_engine_recognises_every_numeric_analyte_the_lab_owner_stores():
 def test_approved_owner_block_reaches_the_prescription_with_its_provenance():
     block = LAB_STORE.approved_soil_lab_block(_FIELD, _TENANT, [_row()])
     out = generate_vra_prescription(
-        {"zones": _ZONES}, field_id=_FIELD, evidence_context=_ctx(block)
+        {**_FERT_BASIS, "zones": _ZONES}, field_id=_FIELD, evidence_context=_ctx(block)
     )
     assert _levels(out) == {"lab_supported"}
     basis = out["vra_prescription"]["laboratory_basis"]
@@ -167,7 +172,9 @@ def test_approved_owner_block_reaches_the_prescription_with_its_provenance():
 def test_no_owner_lab_states_computed_without_laboratory_data():
     block = LAB_STORE.approved_soil_lab_block(_FIELD, _TENANT, [])
     out = generate_vra_prescription(
-        {"zones": _ZONES, "allow_estimated": True}, field_id=_FIELD, evidence_context=_ctx(block)
+        {**_FERT_BASIS, "zones": _ZONES, "allow_estimated": True},
+        field_id=_FIELD,
+        evidence_context=_ctx(block),
     )
     basis = out["vra_prescription"]["laboratory_basis"]
     assert basis["status"] == "computed_without_laboratory_data"
@@ -180,7 +187,9 @@ def test_unapproved_record_in_the_block_is_not_used():
     block = LAB_STORE.approved_soil_lab_block(_FIELD, _TENANT, [_row()])
     block["results"][0]["quality_status"] = "unreviewed"
     out = generate_vra_prescription(
-        {"zones": _ZONES, "allow_estimated": True}, field_id=_FIELD, evidence_context=_ctx(block)
+        {**_FERT_BASIS, "zones": _ZONES, "allow_estimated": True},
+        field_id=_FIELD,
+        evidence_context=_ctx(block),
     )
     assert "lab_supported" not in _levels(out)
     assert out["vra_prescription"]["laboratory_basis"]["status"] == (
@@ -192,7 +201,7 @@ def test_unapproved_record_in_the_block_is_not_used():
 def test_block_for_another_tenant_is_not_used(context_tenant):
     block = LAB_STORE.approved_soil_lab_block(_FIELD, _TENANT, [_row()])
     out = generate_vra_prescription(
-        {"zones": _ZONES, "allow_estimated": True},
+        {**_FERT_BASIS, "zones": _ZONES, "allow_estimated": True},
         field_id=_FIELD,
         evidence_context=_ctx(block, tenant=context_tenant),
     )
@@ -211,7 +220,9 @@ def test_runtime_fetcher_checks_the_block_against_the_pack_tenant():
         fetch = runtime._build_agent_tool_fetcher(
             field_state={"field_id": _FIELD}, ai_pack=pack, annotations={}
         )
-        out = fetch("generate_vra_prescription", {"zones": _ZONES, "allow_estimated": True})
+        out = fetch(
+            "generate_vra_prescription", {**_FERT_BASIS, "zones": _ZONES, "allow_estimated": True}
+        )
         if expected:
             assert _levels(out) == expected
         else:
@@ -222,7 +233,9 @@ def test_runtime_fetcher_checks_the_block_against_the_pack_tenant():
 def test_prescription_stays_review_required_and_not_machine_exportable(rows):
     block = LAB_STORE.approved_soil_lab_block(_FIELD, _TENANT, rows)
     out = generate_vra_prescription(
-        {"zones": _ZONES, "allow_estimated": True}, field_id=_FIELD, evidence_context=_ctx(block)
+        {**_FERT_BASIS, "zones": _ZONES, "allow_estimated": True},
+        field_id=_FIELD,
+        evidence_context=_ctx(block),
     )
     assert out["ready_for_machine_export"] is False
     assert out["readiness_gate"]["ready_for_machine_export"] is False

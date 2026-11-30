@@ -28,6 +28,11 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
+# Fertilizer VRA needs an explicit rate basis (no default rate); a product basis
+# keeps the historical 120 kg/ha base these tests compare against.
+_FERT_BASIS = {"rate_basis": "product", "base_rate": 120, "product_ref": "urea 46-0-0"}
+
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -93,7 +98,12 @@ def _ctx(*rows):
 
 def _vra(product, *rows, **params):
     return generate_vra_prescription(
-        {"zones": [dict(z) for z in _ZONES], "product_type": product, **params},
+        {
+            "zones": [dict(z) for z in _ZONES],
+            "product_type": product,
+            **(_FERT_BASIS if product == "fertilizer" else {}),
+            **params,
+        },
         field_id=_FIELD,
         evidence_context=_ctx(*rows) if rows else None,
     )

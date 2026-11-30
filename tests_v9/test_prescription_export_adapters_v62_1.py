@@ -25,6 +25,11 @@ if str(ROOT) not in sys.path:
 from services.ai_agronomist import prescription_export_adapters as E  # noqa: E402
 from services.ai_agronomist import vra_prescription_engine as V  # noqa: E402
 
+# Fertilizer VRA needs an explicit rate basis (no default rate); a product basis
+# keeps the historical 120 kg/ha base these tests compare against.
+_FERT_BASIS = {"rate_basis": "product", "base_rate": 120, "product_ref": "urea 46-0-0"}
+
+
 _GEOM = {
     "type": "Polygon",
     "coordinates": [[[44.0, 16.0], [44.1, 16.0], [44.1, 16.1], [44.0, 16.0]]],
@@ -115,6 +120,7 @@ def test_engine_advertises_formats_without_enabling_export():
             ],
             "product_type": "fertilizer",
             "allow_estimated": True,
+            **_FERT_BASIS,
         },
         field_id="f",
     )

@@ -20,6 +20,11 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
+# Fertilizer VRA needs an explicit rate basis (no default rate); a product basis
+# keeps the historical 120 kg/ha base these tests compare against.
+_FERT_BASIS = {"rate_basis": "product", "base_rate": 120, "product_ref": "urea 46-0-0"}
+
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -70,10 +75,11 @@ _MODEL_LAB = [{"n": 30, "p": 12, "k": 180}]
 @pytest.mark.parametrize("key", ["lab_results", "soil_lab_results"])
 def test_model_lab_results_do_not_make_any_zone_lab_supported(key):
     estimated = generate_vra_prescription(
-        {"zones": _zones(), "allow_estimated": True}, field_id=_FIELD
+        {**_FERT_BASIS, "zones": _zones(), "allow_estimated": True}, field_id=_FIELD
     )
     out = generate_vra_prescription(
-        {"zones": _zones(), "allow_estimated": True, key: _MODEL_LAB}, field_id=_FIELD
+        {**_FERT_BASIS, "zones": _zones(), "allow_estimated": True, key: _MODEL_LAB},
+        field_id=_FIELD,
     )
     assert "lab_supported" not in set(_levels(out).values()), (
         f"model-written {key} must not mark a zone lab_supported: {_levels(out)}"
@@ -102,7 +108,9 @@ def test_model_lab_results_do_not_make_any_zone_lab_supported(key):
 
 
 def test_model_lab_results_without_consent_stay_blocked():
-    out = generate_vra_prescription({"zones": _zones(), "lab_results": _MODEL_LAB}, field_id=_FIELD)
+    out = generate_vra_prescription(
+        {**_FERT_BASIS, "zones": _zones(), "lab_results": _MODEL_LAB}, field_id=_FIELD
+    )
     assert out["vra_prescription"] is None, "no prescription from model lab results alone"
     assert out["readiness_gate"]["reason"] == "missing_lab_results_or_estimation_consent", (
         f"unexpected gate reason: {out['readiness_gate']['reason']}"
@@ -116,7 +124,8 @@ def test_model_zone_lineage_cannot_claim_lab_result_ids():
     zones = _zones()
     zones[0]["source_lineage"] = {"lab_result_ids": ["forged-1"], "zoning_run_id": "zr-1"}
     out = generate_vra_prescription(
-        {"zones": zones, "allow_estimated": True, "lab_results": _MODEL_LAB}, field_id=_FIELD
+        {**_FERT_BASIS, "zones": zones, "allow_estimated": True, "lab_results": _MODEL_LAB},
+        field_id=_FIELD,
     )
     lineage = out["prescription_zones"][0]["source_lineage"]
     assert "lab_result_ids" not in lineage, f"model-written lab ids must be dropped: {lineage}"
@@ -129,7 +138,7 @@ def test_model_zone_lineage_cannot_claim_lab_result_ids():
 # ── the owner's approved results are the one accepted source ────────────────
 def test_owner_field_level_result_supports_every_zone_with_result_ids():
     out = generate_vra_prescription(
-        {"zones": _zones()},
+        {**_FERT_BASIS, "zones": _zones()},
         field_id=_FIELD,
         evidence_context=_owner_block(_approved("res-1")),
     )
@@ -150,7 +159,7 @@ def test_owner_field_level_result_supports_every_zone_with_result_ids():
 
 def test_owner_zone_result_supports_only_its_zone():
     out = generate_vra_prescription(
-        {"zones": _zones(), "allow_estimated": True},
+        {**_FERT_BASIS, "zones": _zones(), "allow_estimated": True},
         field_id=_FIELD,
         evidence_context=_owner_block({**_approved("res-9"), "zone_id": "pz-3"}),
     )
@@ -183,7 +192,9 @@ def test_owner_zone_result_supports_only_its_zone():
 )
 def test_owner_block_fails_closed(context):
     out = generate_vra_prescription(
-        {"zones": _zones(), "allow_estimated": True}, field_id=_FIELD, evidence_context=context
+        {**_FERT_BASIS, "zones": _zones(), "allow_estimated": True},
+        field_id=_FIELD,
+        evidence_context=context,
     )
     assert "lab_supported" not in set(_levels(out).values()), (
         f"invalid owner evidence must not grant lab support: {_levels(out)}"
@@ -205,14 +216,14 @@ def test_runtime_tool_ignores_model_lab_results_and_reads_the_pack():
     fetch = _fetcher({"field_id": _FIELD})
     out = fetch(
         "generate_vra_prescription",
-        {"zones": _zones(), "allow_estimated": True, "lab_results": _MODEL_LAB},
+        {**_FERT_BASIS, "zones": _zones(), "allow_estimated": True, "lab_results": _MODEL_LAB},
     )
     assert "lab_supported" not in set(_levels(out).values()), (
         f"runtime: model lab results must not grant lab support: {_levels(out)}"
     )
 
     fetch = _fetcher({"field_id": _FIELD, **_owner_block(_approved("res-7"))})
-    out = fetch("generate_vra_prescription", {"zones": _zones()})
+    out = fetch("generate_vra_prescription", {**_FERT_BASIS, "zones": _zones()})
     assert set(_levels(out).values()) == {"lab_supported"}, (
         f"runtime: the pack's owner block must grant lab support: {_levels(out)}"
     )

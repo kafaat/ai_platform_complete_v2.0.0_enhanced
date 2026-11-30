@@ -71,6 +71,8 @@ def _prescription():
                 },
                 "rate": 100.0,
                 "unit": "kg/ha",
+                "rate_basis": "product",
+                "product_ref": "urea 46-0-0",
                 "source_lineage": {"yield_processing_digest": "c" * 64},
             },
             {
@@ -83,6 +85,8 @@ def _prescription():
                 },
                 "rate": 80.0,
                 "unit": "kg/ha",
+                "rate_basis": "product",
+                "product_ref": "urea 46-0-0",
                 "source_lineage": {"yield_processing_digest": "c" * 64},
             },
         ],
