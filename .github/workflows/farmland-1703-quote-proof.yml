@@ -11,7 +11,7 @@ jobs:
     env:
       PYTHONDONTWRITEBYTECODE: '1'
       BASE: 356ec4ca7fdd15c25f1086fdda76efa67205ca33
-      SEED: 2ad41a5c2f2f8b5554399d94ce31eea0920fc07d
+      SEED: faddc927f09e8e2e29aeadca2ef814051fb2e6d6
       SOURCE_FILES: services/sahool-platform/api/feasibility_models.py services/sahool-platform/api/farm_economics.py services/sahool-platform/api/routers/economics.py
       TEST_FILE: tests_v9/test_farmland_fertilizer_cost_consumer.py
     steps:
