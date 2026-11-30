@@ -12600,10 +12600,6 @@
     "kind": "tests"
   },
   {
-    "path": "tests_v9/test_fields_list_keyset_page.py",
-    "kind": "tests"
-  },
-  {
     "path": "tests_v9/test_fields_merge_split_atomic.py",
     "kind": "tests"
   },
