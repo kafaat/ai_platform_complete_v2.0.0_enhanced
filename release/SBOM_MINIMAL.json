@@ -23415,7 +23415,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c8350f79525b6d6db92f025792e630c77aa836d6a7c2c73d490e6a2cb3f1a1d7"
+          "content": "278d98eee8ea49dfceb53ff991194985a97fc36d6f7062cf4bc80ff283bf7218"
         }
       ],
       "name": "services/raster-service/raster_field_clip.py",
