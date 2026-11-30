@@ -141,6 +141,8 @@ async def compute_water_balance(
             saline_region=req.saline_region,
             et0_mm=et0_mm,
             et0_method=et0_method,
+            drainage=req.drainage,
+            irrigation_efficiency=req.irrigation_efficiency,
         )
         out = result.to_dict()
         out["salinity_decision"] = decision.to_dict()

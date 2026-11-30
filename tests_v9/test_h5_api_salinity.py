@@ -128,13 +128,24 @@ def test_salinity_on_adds_leaching_above_net():
         w, "wheat", "mid", rain_mm=0, soil_ece=0.0, apply_salinity=True, et0_mm=6.0
     )
     with_leach = water_balance(
-        w, "wheat", "mid", rain_mm=0, soil_ece=0.0, water_ec=3.0, apply_salinity=True, et0_mm=6.0
+        w,
+        "wheat",
+        "mid",
+        rain_mm=0,
+        soil_ece=0.0,
+        water_ec=3.0,
+        apply_salinity=True,
+        et0_mm=6.0,
+        drainage="medium",
+        irrigation_efficiency=1.0,
     )
     lr = fao56_leaching_requirement(3.0, profile.salt_tolerance_ece)
     assert lr > 0.0
-    # FAO-29: الإجماليّ = الصافي / (1 − LR) (G14 — كان ×(1+LR) فيُنقِص الماء).
+    # FAO-29: الإجماليّ = الصافي / (1 − LR) (G14 — كان ×(1+LR) فيُنقِص الماء). الغسل والإجماليّ
+    # منفصلان عن الصافي (كان الغسل يُدمَج في ``net_irrigation_mm``).
+    assert math.isclose(with_leach.net_irrigation_mm, no_leach.net_irrigation_mm, rel_tol=1e-12)
     assert math.isclose(
-        with_leach.net_irrigation_mm, no_leach.net_irrigation_mm / (1.0 - lr), rel_tol=1e-9
+        with_leach.gross_irrigation_mm, no_leach.net_irrigation_mm / (1.0 - lr), rel_tol=1e-9
     )
 
 
@@ -145,18 +156,36 @@ def test_leaching_uses_fao29_division_with_exact_numbers():
         w, "wheat", "mid", rain_mm=0, soil_ece=0.0, apply_salinity=True, et0_mm=6.0
     )
     with_leach = water_balance(
-        w, "wheat", "mid", rain_mm=0, soil_ece=0.0, water_ec=3.0, apply_salinity=True, et0_mm=6.0
+        w,
+        "wheat",
+        "mid",
+        rain_mm=0,
+        soil_ece=0.0,
+        water_ec=3.0,
+        apply_salinity=True,
+        et0_mm=6.0,
+        drainage="medium",
+        irrigation_efficiency=1.0,
     )
     assert fao56_leaching_requirement(3.0, 6.0) == pytest.approx(1.0 / 9.0, rel=1e-12)
     assert no_leach.net_irrigation_mm > 0.0
-    assert with_leach.net_irrigation_mm / no_leach.net_irrigation_mm == pytest.approx(
+    assert with_leach.gross_irrigation_mm / no_leach.net_irrigation_mm == pytest.approx(
         1.125, rel=1e-9
     )
     # الحدّ الأعلى للمحرّك LR=0.5 ⇒ ضعف الصافي تماماً (كان ×1.5).
     capped = water_balance(
-        w, "wheat", "mid", rain_mm=0, soil_ece=0.0, water_ec=40.0, apply_salinity=True, et0_mm=6.0
+        w,
+        "wheat",
+        "mid",
+        rain_mm=0,
+        soil_ece=0.0,
+        water_ec=40.0,
+        apply_salinity=True,
+        et0_mm=6.0,
+        drainage="medium",
+        irrigation_efficiency=1.0,
     )
-    assert capped.net_irrigation_mm == pytest.approx(2.0 * no_leach.net_irrigation_mm, rel=1e-9)
+    assert capped.gross_irrigation_mm == pytest.approx(2.0 * no_leach.net_irrigation_mm, rel=1e-9)
 
 
 def test_leaching_requirement_outside_unit_interval_is_rejected(monkeypatch):
@@ -175,6 +204,8 @@ def test_leaching_requirement_outside_unit_interval_is_rejected(monkeypatch):
                 water_ec=3.0,
                 apply_salinity=True,
                 et0_mm=6.0,
+                drainage="medium",
+                irrigation_efficiency=1.0,
             )
 
 
@@ -196,3 +227,50 @@ def test_leaching_requirement_infeasible_when_salinity_too_high():
     """ملوحة الماء تتجاوز قدرة الغسيل (المقام ≤ 0) ⇒ feasible=False (الواجهة محفوظة)."""
     d = sal.leaching_requirement(ecw_dsm=40.0, crop_threshold_ece=4.0)
     assert d["feasible"] is False
+
+
+def test_water_balance_leaching_needs_drainage_and_efficiency():
+    """The water balance added leaching whenever ECw was given (the request had no drainage
+    field) and labelled it net. Without drainage or efficiency: no leaching, a named reason,
+    and net unchanged; with both: leaching and gross reported apart from net."""
+    w = _weather()
+    plain = water_balance(
+        w, "wheat", "mid", rain_mm=0, soil_ece=0.0, apply_salinity=True, et0_mm=6.0
+    )
+    for kwargs, reason in (
+        ({}, "drainage_unknown"),
+        ({"drainage": "slow", "irrigation_efficiency": 0.8}, "drainage_unknown"),
+        ({"drainage": "medium"}, "efficiency_unknown"),
+    ):
+        r = water_balance(
+            w,
+            "wheat",
+            "mid",
+            rain_mm=0,
+            soil_ece=0.0,
+            water_ec=3.0,
+            apply_salinity=True,
+            et0_mm=6.0,
+            **kwargs,
+        )
+        d = r.to_dict()
+        assert d["net_irrigation_mm"] == plain.to_dict()["net_irrigation_mm"], kwargs
+        assert d["leaching_mm"] is None and d["gross_irrigation_mm"] is None, kwargs
+        assert any(reason in x for x in d["salinity_limitations"]), (kwargs, d)
+    ok = water_balance(
+        w,
+        "wheat",
+        "mid",
+        rain_mm=0,
+        soil_ece=0.0,
+        water_ec=3.0,
+        apply_salinity=True,
+        et0_mm=6.0,
+        drainage="fast",
+        irrigation_efficiency=0.8,
+    ).to_dict()
+    assert ok["net_irrigation_mm"] == plain.to_dict()["net_irrigation_mm"]
+    assert ok["leaching_mm"] == pytest.approx(ok["net_irrigation_mm"] / 8.0, abs=0.01)
+    assert ok["gross_irrigation_mm"] == pytest.approx(
+        (ok["net_irrigation_mm"] + ok["leaching_mm"]) / 0.8, abs=0.02
+    )

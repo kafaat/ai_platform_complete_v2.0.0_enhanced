@@ -9,7 +9,7 @@ self-contained: يعتمد على pydantic + الأنواع المعياريّة
 
 from __future__ import annotations
 
-from pydantic import StrictFloat, StrictInt
+from pydantic import StrictFloat, StrictInt, field_validator
 
 from shared.weather_input_contract import Et0WeatherInput
 
@@ -48,3 +48,14 @@ class WaterBalanceRequest(Et0WeatherInput):
     analysis_confidence: float | None = None  # ثقة التحليل [0,1] — ≥0.8 شرط للتفعيل
     crop_sensitive: bool = False  # محصول حسّاس جدّاً للملوحة (حمضيّات/عنب/فستق)
     saline_region: bool = False  # حقل في منطقة معروفة بالملوحة (للتنبيه عند البيانات القديمة)
+    # Leaching is planned only on a draining field with a known efficiency (as the irrigation
+    # recommendation): absent ⇒ no leaching fraction, and the response names why.
+    drainage: str | None = None  # fast|medium|slow
+    irrigation_efficiency: float | None = None  # fraction in (0, 1], never a percentage
+
+    @field_validator("irrigation_efficiency", mode="before")
+    @classmethod
+    def _efficiency_is_a_fraction(cls, value):
+        from api.irrigation_recommendation_policy import validate_irrigation_efficiency
+
+        return validate_irrigation_efficiency(value)

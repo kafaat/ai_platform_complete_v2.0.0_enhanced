@@ -278,3 +278,31 @@ async def test_water_balance_without_rain_is_503_not_a_zero(water_balance_app):
     assert engine.await_args.kwargs["elevation_m"] is None
     assert ok.json()["et0"]["quality_status"] == "degraded"
     assert ok.json()["et0"]["latitude_source"] == "assumed_regional_default"
+
+
+async def test_water_balance_leaching_is_gated_and_reported_apart(water_balance_app):
+    app, _ = water_balance_app
+    body = {
+        "crop": "tomato",
+        "t_min_c": 18.0,
+        "t_max_c": 32.0,
+        "rain_mm": 0.0,
+        "water_ecw": 2.5,
+        "analysis_age_days": 30,
+        "analysis_confidence": 0.9,
+    }
+    plain = await _post_wb(app, {k: body[k] for k in ("crop", "t_min_c", "t_max_c", "rain_mm")})
+    gated = await _post_wb(app, body)
+    assert gated.status_code == 200, gated.text
+    out = gated.json()
+    assert out["salinity_decision"]["enabled"] is True
+    assert out["net_irrigation_mm"] == plain.json()["net_irrigation_mm"]  # no hidden leaching
+    assert out["leaching_mm"] is None
+    assert any("drainage_unknown" in x for x in out["salinity_limitations"])
+    planned = (
+        await _post_wb(app, {**body, "drainage": "medium", "irrigation_efficiency": 0.8})
+    ).json()
+    assert (
+        planned["leaching_mm"] > 0 and planned["gross_irrigation_mm"] > planned["net_irrigation_mm"]
+    )
+    assert (await _post_wb(app, {**body, "irrigation_efficiency": 85})).status_code == 422
