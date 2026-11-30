@@ -50,6 +50,19 @@ _PROPS = {
     "cec": ("cec", 1.0),
 }
 _TOP_DEPTH = "0-5cm"
+# F-SN-05: what a point result is — the provider's 0–5 cm layer mean only. Quantiles are
+# not requested, so no uncertainty travels with it; it is a ~250 m modelled baseline, not
+# a root-zone or local measurement. Carried with the properties so no consumer has to
+# assume the layer.
+POINT_LAYER = {
+    "depth_label": _TOP_DEPTH,
+    "depth_cm_from": 0,
+    "depth_cm_to": 5,
+    "statistic": "mean",
+    "uncertainty": "not_requested",
+    "nominal_resolution_m": 250,
+    "evidence_level": "modelled",
+}
 
 
 def _extract(payload: dict) -> dict | None:
@@ -133,7 +146,13 @@ def query_soil_properties(lon: float, lat: float, *, client=None) -> dict:
         except Exception:  # noqa: BLE001 — JSON شاذّ ⇒ فشل ناعم مُصنَّف
             return {"outcome": UNAVAILABLE, "reason": "malformed"}
         if props:
-            data = {"source": "soilgrids", "lon": lon, "lat": lat, "properties": props}
+            data = {
+                "source": "soilgrids",
+                "lon": lon,
+                "lat": lat,
+                "properties": props,
+                "layer": dict(POINT_LAYER),
+            }
             return {"outcome": OK, "data": data}
         if _is_masked(payload):
             return {"outcome": NO_COVERAGE}

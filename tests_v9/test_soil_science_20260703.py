@@ -182,6 +182,25 @@ def test_fetch_soil_properties_success_with_injected_client():
     assert out["properties"]["clay_pct"] == 25.0
 
 
+_POINT_LAYER = {
+    "depth_label": "0-5cm",
+    "depth_cm_from": 0,
+    "depth_cm_to": 5,
+    "statistic": "mean",
+    "uncertainty": "not_requested",
+    "nominal_resolution_m": 250,
+    "evidence_level": "modelled",
+}
+
+
+def test_soilgrids_point_data_says_which_layer_and_that_no_uncertainty_was_requested():
+    # F-SN-05: the point query asks for the 0-5 cm mean only; the result must say so
+    # instead of returning flat properties a consumer could read as root-zone values.
+    cli = _FakeClient(resp=_FakeResp(200, _sg_payload()))
+    out = soilgrids_client.fetch_soil_properties(46.0, 24.0, client=cli)
+    assert out["layer"] == _POINT_LAYER
+
+
 def test_fetch_soil_properties_failsoft_on_error():
     # تعذّر وصول ⇒ None.
     assert (
@@ -327,6 +346,8 @@ def test_soilgrids_endpoint_200_with_data(monkeypatch):
     assert body["source"] == "soilgrids"
     assert body["texture"]["key"] == "loam"
     assert body["crops"]
+    # F-SN-05: even a cached payload stored before the layer field existed answers with it.
+    assert body["layer"] == _POINT_LAYER
 
 
 if __name__ == "__main__":

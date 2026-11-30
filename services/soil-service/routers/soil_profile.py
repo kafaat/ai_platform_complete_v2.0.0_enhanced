@@ -121,4 +121,14 @@ async def soil_from_soilgrids(
     data = result["data"]
     p = data["properties"]
     result = _interpret(p.get("clay_pct"), p.get("sand_pct"), p.get("silt_pct"), p.get("ph"), None)
-    return {"source": "soilgrids", "lon": lon, "lat": lat, "properties": p, **result}
+    # F-SN-05: the request is always the 0–5 cm mean, so the layer is stated from the
+    # client's constant — also for a cached payload stored before it carried ``layer``.
+    layer = dict(soilgrids_client.POINT_LAYER)
+    return {
+        "source": "soilgrids",
+        "lon": lon,
+        "lat": lat,
+        "properties": p,
+        "layer": layer,
+        **result,
+    }
