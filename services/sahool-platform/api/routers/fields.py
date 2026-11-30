@@ -26,6 +26,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from api import field_models
 from api import main as api_main
 
 # validate_field_geometry يُستورَد من مصدره مباشرةً (كان main يعيد تصديره، لكنه صار
@@ -38,7 +39,6 @@ from api.field_geometry_save_guard import sanitize_boundary_metadata, validate_b
 # من هناك مباشرةً؛ معالِج الحفظ _persist_field يُعرَّف محليّاً أدناه (مستهلِكه الوحيد).
 from api.field_models import (
     _FIELD_DETAIL_SELECT,
-    _FIELD_QUALITY_SELECT,
     ChildField,
     DriftRiskRequest,
     FieldCreateRequest,
@@ -498,25 +498,25 @@ async def _persist_field(
 
 
 @router.get("/api/v1/fields", response_model=list[FieldSummary])
-async def list_fields(user: UserSchema = Depends(get_current_user)):
-    """قائمة حقول المستأجر من القاعدة — للـHomeScreen/الخريطة.
-
-    تُرشَّح بـtenant_id (دفاع عميق) + RLS، وتُرجع المركز + الهندسة (GeoJSON)
-    لرسم المضلّع على الخريطة. عند تعذّر القاعدة ⇒ 503 صريح — لا بيانات وهميّة.
-    """
+async def list_fields(
+    response: Response,
+    user: UserSchema = Depends(get_current_user),
+    limit: int | None = Query(None, ge=1, le=field_models.FIELD_LIST_MAX_LIMIT),
+    cursor: str | None = None,
+):
+    """حقول المستأجر (tenant_id + RLS) بالمركز والهندسة؛ تعذّر القاعدة ⇒ 503 لا بيانات وهميّة.
+    R-DX04: ``limit``/``cursor`` صفحة keyset وترويسة ``X-Next-Cursor`` (field_models)؛ بلا وسيط
+    القائمة كاملة كما كانت — الخريطة ومنتقيات الموبايل تقرأ القائمة المجرّدة."""
+    after = field_models.decode_field_list_cursor(cursor) if cursor is not None else None
     try:
         async with tenant_connection(user) as conn:
-            rows = await conn.fetch(
-                "SELECT field_id, farm_id, name, area_ha, crop, soil_type, manager, "
-                "field_code, description, water_source, ownership_type, country, region, "
-                f"lat, lon, geometry, {_FIELD_QUALITY_SELECT} "
-                "FROM fields WHERE tenant_id = $1::uuid ORDER BY name",
-                str(user.tenant_id),
-            )
+            rows, nxt = await field_models.fetch_field_list(conn, str(user.tenant_id), limit, after)
     except HTTPException:
         raise  # get_pool() يرفع 503 أصلاً — مرّره كما هو
     except Exception as e:  # noqa: BLE001 — أيّ خطأ DB ⇒ 503 موثَّق لا 500
         raise _db_unavailable("قراءة الحقول", e) from e
+    if nxt is not None:
+        response.headers[field_models.FIELD_LIST_NEXT_CURSOR_HEADER] = nxt
     return [_row_to_field_summary(r) for r in rows]
 
 

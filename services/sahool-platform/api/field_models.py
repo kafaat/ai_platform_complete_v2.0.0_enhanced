@@ -15,6 +15,8 @@ god-module): نماذج Pydantic للحقل (ملخّص/تفاصيل/إنشاء/
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json as _json
 import logging
 from datetime import UTC, date, datetime, timedelta
@@ -301,6 +303,67 @@ def _row_to_field_summary(r) -> FieldSummary:
         lon=float(r["lon"]) if r["lon"] is not None else None,
         geometry=geom,
     )
+
+
+# ─── GET /api/v1/fields: optional keyset page (R-DX04) ─────────────────────────────────
+# The list returned every tenant row with its geometry. ``limit``/``cursor`` give a bounded
+# page on the stable order (name, field_id); no parameter keeps the full list, because the
+# web map and every mobile picker read the bare JSON list. The body never changes shape:
+# the next page's cursor travels in ``FIELD_LIST_NEXT_CURSOR_HEADER``.
+FIELD_LIST_MAX_LIMIT = 500
+FIELD_LIST_DEFAULT_LIMIT = 100
+FIELD_LIST_NEXT_CURSOR_HEADER = "X-Next-Cursor"
+_FIELD_LIST_CURSOR_MAX_CHARS = 512
+_FIELD_LIST_COLUMNS = (
+    "SELECT field_id, farm_id, name, area_ha, crop, soil_type, manager, "
+    "field_code, description, water_source, ownership_type, country, region, "
+    f"lat, lon, geometry, {_FIELD_QUALITY_SELECT} FROM fields WHERE tenant_id = $1::uuid "
+)
+_FIELD_LIST_ALL_SQL = _FIELD_LIST_COLUMNS + "ORDER BY name, field_id"
+_FIELD_LIST_FIRST_PAGE_SQL = _FIELD_LIST_COLUMNS + "ORDER BY name, field_id LIMIT $2"
+_FIELD_LIST_NEXT_PAGE_SQL = (
+    _FIELD_LIST_COLUMNS + "AND (name, field_id) > ($3, $4) ORDER BY name, field_id LIMIT $2"
+)
+
+
+def encode_field_list_cursor(name: str, field_id: str) -> str:
+    raw = _json.dumps([name, field_id], ensure_ascii=False, separators=(",", ":"))
+    return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii").rstrip("=")
+
+
+def decode_field_list_cursor(cursor: str) -> tuple[str, str]:
+    """An opaque cursor from ``encode_field_list_cursor``; anything else ⇒ 400 (not a full list)."""
+    try:
+        if len(cursor) > _FIELD_LIST_CURSOR_MAX_CHARS:
+            raise ValueError("cursor too long")
+        raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
+        name, field_id = _json.loads(raw.decode("utf-8"))
+        if not isinstance(name, str) or not isinstance(field_id, str):
+            raise ValueError("cursor members must be strings")
+    except (ValueError, TypeError, binascii.Error, UnicodeDecodeError) as exc:
+        raise HTTPException(status_code=400, detail="invalid_fields_cursor") from exc
+    return name, field_id
+
+
+async def fetch_field_list(
+    conn, tenant_id: str, limit: int | None = None, after: tuple[str, str] | None = None
+) -> tuple[list, str | None]:
+    """Rows of the tenant's field list and the next page's cursor (``None`` on the last page).
+
+    ``limit is None and after is None`` ⇒ every row (the legacy contract). Otherwise a page of
+    at most ``limit`` (default ``FIELD_LIST_DEFAULT_LIMIT``) rows after ``after``.
+    """
+    if limit is None and after is None:
+        return list(await conn.fetch(_FIELD_LIST_ALL_SQL, tenant_id)), None
+    size = max(1, min(int(limit or FIELD_LIST_DEFAULT_LIMIT), FIELD_LIST_MAX_LIMIT))
+    if after is None:
+        rows = list(await conn.fetch(_FIELD_LIST_FIRST_PAGE_SQL, tenant_id, size + 1))
+    else:
+        rows = list(await conn.fetch(_FIELD_LIST_NEXT_PAGE_SQL, tenant_id, size + 1, *after))
+    if len(rows) <= size:
+        return rows, None
+    rows = rows[:size]
+    return rows, encode_field_list_cursor(rows[-1]["name"], rows[-1]["field_id"])
 
 
 class FieldCreateRequest(BaseModel):
