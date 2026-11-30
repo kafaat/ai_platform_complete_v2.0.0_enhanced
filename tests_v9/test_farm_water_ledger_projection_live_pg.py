@@ -994,6 +994,8 @@ async def test_a_row_rewritten_after_its_day_keeps_the_age_of_that_day(monkeypat
         monkeypatch.setenv("WATER_LEDGER_TIMEZONE", "Asia/Aden")
         aden = await fetch_latest_ledger_row(live.admin, live.field_id)
         assert float(aden["age_hours"]) - float(utc["age_hours"]) == pytest.approx(3.0, abs=0.01)
+        # back to the ledger zone this test dates its days in (_today() is in _TZ)
+        monkeypatch.setenv("WATER_LEDGER_TIMEZONE", _TZ)
         # positive control: today's row, just written, is current
         await _computed_day(live, 0, depletion=20.0, decision="auto:daily_balance")
         fresh = await fetch_latest_ledger_row(live.admin, live.field_id)

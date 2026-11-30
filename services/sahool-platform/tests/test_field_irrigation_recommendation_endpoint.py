@@ -1380,7 +1380,7 @@ async def test_workspace_irrigation_advice_reads_the_root_zone_not_the_newest_de
 
 
 # ── Unconfirmed forecast rain in the ledger chain: only "not due" is withheld, on the policy's
-# own trigger (the same millimetre comparison recommend_irrigation makes) ──
+# own threshold (the same millimetre comparison recommend_irrigation makes) ──
 _FORECAST_CHAIN = [
     {
         "depletion_mm": 20.0,
