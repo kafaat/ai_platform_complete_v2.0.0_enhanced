@@ -67,6 +67,11 @@ _ZONES = [
 ]
 
 
+# Fertilizer VRA needs an explicit rate basis (no invented default rate); these tests measure
+# lab eligibility, so they declare a product basis at the former default of 120 kg/ha.
+_BASIS = {"rate_basis": "product", "base_rate": 120, "product_ref": "urea 46-0-0"}
+
+
 def _platform():
     if str(PLATFORM) not in sys.path:
         sys.path.insert(0, str(PLATFORM))
@@ -205,9 +210,9 @@ async def _scenario(monkeypatch) -> dict:
             fetch = runtime._build_agent_tool_fetcher(
                 field_state={"field_id": field}, ai_pack=pack, annotations={}
             )
-            out[f"{key}_strict"] = fetch("generate_vra_prescription", {"zones": _ZONES})
+            out[f"{key}_strict"] = fetch("generate_vra_prescription", {**_BASIS, "zones": _ZONES})
             out[f"{key}_estimated"] = fetch(
-                "generate_vra_prescription", {"zones": _ZONES, "allow_estimated": True}
+                "generate_vra_prescription", {**_BASIS, "zones": _ZONES, "allow_estimated": True}
             )
     finally:
         await pool.close()
