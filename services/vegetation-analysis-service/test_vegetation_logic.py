@@ -13,8 +13,10 @@ def test_water_stress_uses_observed_ndmi_msi():
     assert _derive_water_stress_from_observed({"ndmi": -0.4, "msi": 2.0}) == 1.0
 
 
-def test_water_stress_missing_inputs_is_neutral_not_invented_extreme():
-    assert _derive_water_stress_from_observed({}) == 0.5
+def test_water_stress_missing_inputs_is_unavailable_not_invented():
+    # No NDMI/MSI observed: no value at all (a 0.5 read downstream as moderate stress).
+    assert _derive_water_stress_from_observed({}) is None
+    assert _derive_water_stress_from_observed({"ndvi": 0.86}) is None
 
 
 def test_health_thresholds_ordered():

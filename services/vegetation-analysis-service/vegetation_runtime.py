@@ -473,8 +473,16 @@ async def load_field(
 # vegetation-analysis-service consumes only validated raster-service products.
 
 
-def _derive_water_stress_from_observed(indices: dict[str, float]) -> float:
-    """Interpret observed NDMI/MSI without recomputing spectral indices."""
+WATER_STRESS_INPUTS = ("ndmi", "msi")
+
+
+def _derive_water_stress_from_observed(indices: dict[str, float]) -> float | None:
+    """Interpret observed NDMI/MSI without recomputing spectral indices.
+
+    Neither input observed ⇒ ``None`` (unavailable). A neutral-looking 0.5 here was
+    read downstream as "moderate water stress derived from observed NDMI/MSI",
+    downgraded an NDVI-0.86 canopy to fair/55 and entered the satellite event.
+    """
     ndmi = indices.get("ndmi")
     msi = indices.get("msi")
     components: list[float] = []
@@ -482,7 +490,7 @@ def _derive_water_stress_from_observed(indices: dict[str, float]) -> float:
         components.append(max(0.0, min(1.0, (0.4 - float(ndmi)) / 0.8)))
     if msi is not None:
         components.append(max(0.0, min(1.0, (float(msi) - 0.4) / 1.6)))
-    return round(sum(components) / len(components), 3) if components else 0.5
+    return round(sum(components) / len(components), 3) if components else None
 
 
 def _health_classification(ndvi: float, cwsi: float | None = None) -> dict:
@@ -526,10 +534,14 @@ def _recommendations_ar(indices: dict, health: dict, crop: str) -> list[str]:
     """
     recs = []
     ndvi = indices["ndvi"]
-    cwsi = float(indices.get("water_stress", 0.5))
+    # غياب water_stress (لا NDMI/MSI مرصود) لا يُختلَق له رقم ولا رسالة.
+    _ws = indices.get("water_stress")
+    cwsi = float(_ws) if _ws is not None else None
     ndwi = indices.get("ndwi")
     recl = indices.get("recl")
-    if cwsi > 0.6:
+    if cwsi is None:
+        pass
+    elif cwsi > 0.6:
         recs.append(
             f"⚠️ فرضيّة: إجهاد مائي حاد محتمل (water-stress≈{cwsi:.2f}، مشتقّ من NDMI/MSI المرصود) — "
             "يوصى بالتحقّق الميدانيّ؛ قرار الريّ لخدمة القرار."
@@ -939,23 +951,25 @@ async def run_analysis(
             "provenance": {"algorithm": lai["algorithm"], "input": "ndvi"},
             "uncertainty": lai["uncertainty"],
         }
-        indices["water_stress"] = _derive_water_stress_from_observed(indices)
-        index_sources["water_stress"] = "vegetation-interpretation"
-        index_quality["water_stress"] = {
-            "quality_score": min(
-                [
-                    q.get("quality_score")
-                    for k, q in index_quality.items()
-                    if k in {"ndmi", "msi"} and q.get("quality_score") is not None
-                ]
-                or [index_quality.get("ndvi", {}).get("quality_score")]
-            ),
-            "provenance": {
-                "algorithm": "observed-water-stress.v1",
-                "inputs": [k for k in ("ndmi", "msi") if k in indices],
-            },
-        }
-        health = _health_classification(indices["ndvi"], indices["water_stress"])
+        water_stress = _derive_water_stress_from_observed(indices)
+        water_stress_inputs = [k for k in WATER_STRESS_INPUTS if k in indices]
+        if water_stress is not None:
+            indices["water_stress"] = water_stress
+            index_sources["water_stress"] = "vegetation-interpretation"
+            # Quality comes from the moisture inputs only — never borrowed from NDVI.
+            _input_quality = [
+                index_quality[k].get("quality_score")
+                for k in water_stress_inputs
+                if index_quality.get(k, {}).get("quality_score") is not None
+            ]
+            index_quality["water_stress"] = {
+                "quality_score": min(_input_quality) if _input_quality else None,
+                "provenance": {
+                    "algorithm": "observed-water-stress.v1",
+                    "inputs": water_stress_inputs,
+                },
+            }
+        health = _health_classification(indices["ndvi"], indices.get("water_stress"))
         recs = _recommendations_ar(indices, health, field.get("crop") or "wheat")
     # وسم مصدر كلّ مؤشّر بصدق من index_sources: الحقيقيّ (raster) عند توفّره، وإلّا تقدير.
     index_contract = {
@@ -983,6 +997,19 @@ async def run_analysis(
         for k, v in indices.items()
     }
     gate = quality_gate(index_contract, min_quality=VEGETATION_MIN_QUALITY)
+    if "water_stress" not in indices:
+        # Explicitly unavailable, not a value: no number, no quality, no inputs. Added
+        # after the gate so it is neither an authoritative nor a derived index.
+        index_contract["water_stress"] = {
+            "value": None,
+            "unit": "dimensionless",
+            "source": "vegetation-interpretation",
+            "estimated": True,
+            "available": False,
+            "unavailable_reason": "ndmi_msi_not_observed",
+            "quality_score": None,
+            "provenance": {"algorithm": "observed-water-stress.v1", "inputs": []},
+        }
     # OI-02: القبول قبل أيّ أثر نجاح — منتجٌ مرفوض الجودة لا يُعلَن «صورة جديدة» ولا يُعَدّ نجاحاً.
     if not gate["executable"]:
         ANALYSIS_COUNT.labels(source=source, status="quality_rejected").inc()
