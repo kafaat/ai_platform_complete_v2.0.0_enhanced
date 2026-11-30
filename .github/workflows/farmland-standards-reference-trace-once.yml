@@ -1,0 +1,152 @@
+name: Farmland standards reference trace (isolated)
+on:
+  push:
+    branches: [ci/farmland-standards-reference-trace-20261130]
+    paths: ['.github/workflows/farmland-standards-reference-trace-once.yml']
+permissions:
+  contents: read
+jobs:
+  red:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 5fe0f9defd2c376499a5af692b739feee04b2a4f
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = 5fe0f9defd2c376499a5af692b739feee04b2a4f && git rev-parse 'HEAD^{tree}'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with: {node-version: "22"}
+      - working-directory: frontend
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - working-directory: frontend
+        shell: bash
+        run: |
+          set +e
+          npm exec -- vitest run src/components/fieldview/SoilP3ReferenceTrace.test.tsx --reporter=json --outputFile=/tmp/farmland-red.json
+          rc=$?
+          set -e
+          test "$rc" = 1
+          python - <<'PY'
+          import json
+          r = json.load(open('/tmp/farmland-red.json'))
+          failed = [a for f in r['testResults'] for a in f['assertionResults'] if a['status']=='failed']
+          assert len(failed) == 2, failed
+          names = {
+              'shows the producer evaluation date, issuer validity window and clause source without implying local adoption': 'تاريخ التقييم المرجعي: 2026-11-30',
+              'does not infer issuer validity or a clause source when stored trace metadata is missing': 'تاريخ التقييم المرجعي: غير متاح',
+          }
+          for a in failed:
+              assert a['title'] in names, a
+              assert names[a['title']] in '\n'.join(a['failureMessages']), a
+              print('EXPECTED RED:', a['title'])
+          PY
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: standards-reference-trace-red
+          path: /tmp/farmland-red.json
+          if-no-files-found: warn
+  green:
+    needs: red
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ad5a3a05985a08affd2b589f73c3f570640760fc
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = ad5a3a05985a08affd2b589f73c3f570640760fc && git rev-parse 'HEAD^{tree}'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with: {node-version: "22"}
+      - working-directory: frontend
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - working-directory: frontend
+        run: npm exec -- vitest run src/components/fieldview/SoilP3ReferenceTrace.test.tsx src/components/fieldview/SoilP3Evidence.test.ts --reporter=json --outputFile=/tmp/farmland-green.json
+      - working-directory: frontend
+        run: npm run typecheck
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: standards-reference-trace-green
+          path: /tmp/farmland-green.json
+          if-no-files-found: warn
+
+  regenerate:
+    needs: green
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      BASE: 435be0f68527b9b9cf49b3b25fcf9dda73b24859
+      SEED: ad5a3a05985a08affd2b589f73c3f570640760fc
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.SEED }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install existing declared dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install -c constraints-ci-tools.txt ruff
+          python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt
+          python -m pip check
+      - name: Official regeneration and immutable source binding
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/verified"
+          test "$(git rev-parse HEAD)" = "$SEED"
+          git merge-base --is-ancestor "$BASE" HEAD
+          git diff --exit-code
+          git switch -c measured
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rev-parse HEAD 'HEAD^{tree}' "$BASE" "$BASE^{tree}" > "$RUNNER_TEMP/verified/identity.txt"
+          python scripts/ci/guard_mutation_guard.py
+          python scripts/ci/capability_traceability_report.py
+          git add -- capabilities/generated
+          bash scripts/ci/regenerate_all_generated.sh
+          git add -u
+          python scripts/ci/capability_traceability_report.py
+          if ! git diff --quiet -- capabilities/generated; then
+            git add -- capabilities/generated
+            bash scripts/ci/regenerate_all_generated.sh
+          fi
+          python -m pytest -q -o addopts= -p no:cacheprovider tests/architecture/test_capability_traceability.py | tee "$RUNNER_TEMP/verified/traceability.log"
+          test -z "$(git ls-files --others --exclude-standard)"
+          git add -u
+          git -c core.whitespace=cr-at-eol diff --cached --check
+          python scripts/architecture/build_platform_catalog.py --check
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations ':(exclude)frontend/src/lib/platformCatalog.generated.ts'
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: regenerate soil reference trace artifacts"
+          fi
+          git diff --exit-code "$SEED" HEAD -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations ':(exclude)frontend/src/lib/platformCatalog.generated.ts'
+          git diff --exit-code
+          python scripts/release/validate_release_package.py | tee "$RUNNER_TEMP/verified/release.log"
+          set +e
+          python scripts/ci/pr_capability_impact_gate.py --base "$BASE" --head HEAD --output "$RUNNER_TEMP/verified/capability-impact.json" > "$RUNNER_TEMP/verified/capability.log"
+          RC=$?
+          set -e
+          test "$RC" -le 1
+          python - "$RUNNER_TEMP/verified/capability-impact.json" <<'PY'
+          import json, pathlib, sys
+          data = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          print("Derived direct capabilities:", ",".join(data["direct"]) or "NONE")
+          PY
+          git rev-parse HEAD 'HEAD^{tree}' >> "$RUNNER_TEMP/verified/identity.txt"
+          git -c pack.window=0 -c pack.depth=0 bundle create "$RUNNER_TEMP/verified/carrier.bundle" refs/heads/measured "^$SEED"
+          git diff --binary --full-index "$SEED" HEAD > "$RUNNER_TEMP/verified/generated.patch"
+          git diff --name-status "$SEED" HEAD > "$RUNNER_TEMP/verified/paths.txt"
+      - name: Preserve generated candidate and evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: farmland-standards-reference-trace-official-generation
+          path: ${{ runner.temp }}/verified/
+          if-no-files-found: warn
+          retention-days: 7
