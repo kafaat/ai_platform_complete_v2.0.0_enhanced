@@ -14,7 +14,7 @@ FM-002,Farm registry,farm_management,field-management-service,1,37,25,0,20,5,83,
 FM-003,Field registry and boundaries,farm_management,field-management-service,1,40,25,7,20,5,100,
 FM-004,Season lifecycle,farm_management,field-management-service,1,28,25,2,12,5,100,
 FM-005,Crop and cultivar catalog,farm_management,UNASSIGNED,0,25,25,0,11,8,50,"service,ui,owner"
-FM-006,Farm economics,farm_management,UNASSIGNED,0,15,15,1,0,9,50,"service,mobile,owner"
+FM-006,Farm economics,farm_management,UNASSIGNED,0,15,16,1,0,9,50,"service,mobile,owner"
 FM-007,Inventory and procurement,farm_management,UNASSIGNED,0,7,17,1,8,5,67,"service,owner"
 FM-008,ERP integration,farm_management,erp-bridge,1,14,13,0,0,5,67,"ui,mobile"
 GIS-001,Field geometry validation,gis,field-management-service,1,36,25,1,6,5,100,

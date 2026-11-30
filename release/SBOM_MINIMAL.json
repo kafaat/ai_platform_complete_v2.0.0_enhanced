@@ -1595,7 +1595,27 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f4152ca50238317cf7f85c492510284275f88557922aa6b730bfe4e4b6a228c2"
+          "content": "7113fe04531ed3c67a799c5966a477a83a2616c3d2d412218060f55cfae25d6c"
+        }
+      ],
+      "name": "frontend/src/components/fieldview/FertilizerQuoteCard.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9aad4da1b622baaa0276a13ca290de5ebd1a9aadc77053e3630b76479b2ad5dd"
+        }
+      ],
+      "name": "frontend/src/components/fieldview/FertilizerQuoteCard.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "57f6a275124e789a88ed49e32e6391214da38b781737c4aa770341a8a1642fb9"
         }
       ],
       "name": "frontend/src/components/fieldview/FertilizerScenarioCard.tsx",
@@ -5235,7 +5255,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b41e7c4c1b1443662f08442cefa7d6e240ba074bfb0f731a144368a568c55162"
+          "content": "dac58f5e5bb838a5955d1207c063f3c9b896aee98a8a2ad3776ec733b3f38a49"
         }
       ],
       "name": "frontend/src/lib/managerConsole.ts",
@@ -26885,7 +26905,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ea0f94f0b3579aa9aa2b9ba392755d5059fa7aa120a60ac1c6f73426d4fa7cc7"
+          "content": "a8aede3db107b995579f255ca50dcdca5aeb452e25a70fc7c12869eea02fa745"
         }
       ],
       "name": "services/sahool-platform/api/farm_economics.py",
@@ -26915,7 +26935,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "41582247bc7b91329c040d832864178b874690ef064cf363c524b585152f74a3"
+          "content": "d9625c03f59e9db7b46e32b861840ad8777879f1289632e78d15034dbfc070d5"
         }
       ],
       "name": "services/sahool-platform/api/feasibility_models.py",
@@ -28595,7 +28615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2f707badc9355730a649d0713814b2c359bc4ac661d9d2ee101d2b76d64fbb2c"
+          "content": "01faa8911c1d8fbc08077cdedbd3675f5093d4946eb37cb349f62d9d5f67474c"
         }
       ],
       "name": "services/sahool-platform/api/routers/economics.py",

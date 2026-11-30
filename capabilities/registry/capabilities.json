@@ -747,8 +747,8 @@
       "services": [],
       "apis": [
         "GET /api/v1/decision/economics @ services/sahool-platform/api/routers/decision_impact.py:185",
-        "GET /api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:135",
-        "GET /api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:104",
+        "GET /api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:152",
+        "GET /api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:110",
         "GET /api/v1/farm-ledger/budgets/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:539",
         "GET /api/v1/farm-ledger/variance/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:614",
         "GET /api/v1/orchard/economics @ services/sahool-platform/api/routers/orchard.py:30",
@@ -756,7 +756,7 @@
         "GET /internal/field-tasks/tasks/{task_id}/cost-trace @ services/field-management-service/fm_task_costs.py:147",
         "GET /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:214",
         "POST /api/v1/crop-twin/decision/profit-aware @ services/sahool-platform/api/routers/crop_twin.py:617",
-        "POST /api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:110",
+        "POST /api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:116",
         "POST /api/v1/farm-ledger/budgets @ services/sahool-platform/api/routers/farm_operations_ledger.py:473",
         "POST /api/v1/scenario/economics @ services/sahool-platform/api/routers/scenario.py:145",
         "POST /internal/seasons/{season_id}/costs @ services/scout-ingest-service/season_api.py:624",
@@ -780,6 +780,7 @@
         "tests_v9/test_ci_suite_invocation_budget.py",
         "tests_v9/test_cost_analytics.py",
         "tests_v9/test_farm_ledger_cost_coverage_live_pg.py",
+        "tests_v9/test_farmland_fertilizer_cost_consumer.py",
         "tests_v9/test_rag_bm25_search_cost.py",
         "tests_v9/test_tool_loop_budget_v58_2c.py"
       ],
@@ -827,7 +828,7 @@
           "path": "migrations/v293_aquifer_budget_authority.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=0, apis=15, tests=15, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=0, apis=15, tests=16, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
