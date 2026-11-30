@@ -1278,3 +1278,45 @@ async def test_forecast_rain_in_the_ledger_chain_lowers_confidence_with_a_reason
     assert any("forecast_rain" in str(x) for x in out["limitations"])
     assert out["confidence"] < base["confidence"]
     assert base["inputs"]["depletion_is_lower_bound"] is False
+
+
+class _LedgerBasisConn(_FakeConn):
+    """A worker ledger row that stores the TAW/RAW its depletion was computed on."""
+
+    def __init__(self, *, taw_mm, raw_mm, decision="auto:daily_balance", **kw):
+        super().__init__(decision=decision, **kw)
+        self._taw, self._raw = taw_mm, raw_mm
+
+    async def fetchrow(self, sql, *a):
+        row = await super().fetchrow(sql, *a)
+        if row is not None and "FROM water_ledger" in sql:
+            row = {**row, "taw_mm": self._taw, "raw_mm": self._raw}
+        return row
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_depth_m", [None, 0.4, 2.0])
+async def test_trigger_uses_the_ledger_taw_raw_and_a_client_root_depth_cannot_flip_it(
+    monkeypatch, root_depth_m
+):
+    """Ledger: canonical root zone TAW 180 mm, RAW 83.16 mm, Dr 82.2 mm ⇒ not yet due. The
+    route recomputed TAW from texture at 0.6 m (or the request depth) with p=0.5 and said
+    "irrigate now"; a 2 m request depth flipped it back."""
+    conn = _LedgerBasisConn(depletion_mm=82.2, taw_mm=180.0, raw_mm=83.16, soil_texture="loam")
+    _patch(monkeypatch, conn)
+    req = _REQ.model_copy(update={"root_depth_m": root_depth_m})
+    out = await field_irrigation_recommendation("fld_1", req, user=object())
+    assert out["inputs"]["taw_mm"] == 180.0
+    assert out["inputs"]["raw_fraction"] == pytest.approx(0.462)
+    assert out["inputs"]["taw_source"] == "canonical_root_zone_profile"
+    assert out["recommendation"]["should_irrigate"] is False
+    ignored = any("client_root_depth_ignored" in str(x) for x in out["limitations"])
+    assert ignored is (root_depth_m is not None)
+
+
+@pytest.mark.asyncio
+async def test_ledger_basis_due_when_dr_passes_the_ledger_raw(monkeypatch):
+    conn = _LedgerBasisConn(depletion_mm=95.0, taw_mm=180.0, raw_mm=83.16, soil_texture="loam")
+    _patch(monkeypatch, conn)
+    out = await field_irrigation_recommendation("fld_1", _REQ, user=object())
+    assert out["recommendation"]["should_irrigate"] is True

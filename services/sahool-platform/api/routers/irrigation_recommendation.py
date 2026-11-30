@@ -52,7 +52,7 @@ from api.irrigation_recommendation_policy import (
     irrigation_decision_provenance,
     recommend_irrigation,
 )
-from api.irrigation_state_guard import assess_irrigation_state
+from api.irrigation_state_guard import assess_irrigation_state, ledger_trigger_basis
 from api.main import (
     Permission,
     UserSchema,
@@ -268,7 +268,7 @@ async def field_irrigation_recommendation(
         # أحدث استنزاف + عمره (نضارة) — مفقود يبقى None (لا صفر مُختلَق).
         lrow = await conn.fetchrow(
             "SELECT depletion_mm, confidence, soil_moisture_pct, ledger_date, decision, "
-            "EXTRACT(EPOCH FROM (now() - updated_at)) / 3600.0 AS age_hours "
+            "taw_mm, raw_mm, EXTRACT(EPOCH FROM (now() - updated_at)) / 3600.0 AS age_hours "
             "FROM water_ledger WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT 1",
             field_id,
         )
@@ -317,6 +317,17 @@ async def field_irrigation_recommendation(
         evidence_ref=soil_row["evidence_ref"] if soil_row else None,
     )
     taw_source = soil_prov["taw"]["source"]
+    basis = ledger_trigger_basis(dict(lrow) if lrow else None, req.root_depth_m)
+    if canonical is None and basis is not None:
+        # The trigger uses the TAW/RAW the ledger computed Dr on, not a texture recompute.
+        taw_mm, taw_source = basis["taw_mm"], basis["taw_source"]
+        sw = {**sw, "raw_fraction": basis["raw_fraction"]}
+        soil_prov = {
+            **soil_prov,
+            "taw": {"source": taw_source},
+            "limitations": [*soil_prov["limitations"], *basis["limitations"]],
+            **({} if basis["root_zone_texture_fallback"] else {"confidence_penalty": 0.0}),
+        }
     if canonical is not None:
         # The manual target uses one server-owned root-zone/water state, not a client fallback.
         if (

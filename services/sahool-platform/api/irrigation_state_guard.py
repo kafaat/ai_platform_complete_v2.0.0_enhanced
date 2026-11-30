@@ -167,3 +167,45 @@ def assess_irrigation_state(
         "depletion_fraction": round(dr / taw, 3),
         "taw_source": taw_source,
     }
+
+
+#: TAW basis label for a ledger row computed on the canonical root zone.
+LEDGER_TAW_SOURCE_ROOT_ZONE = "canonical_root_zone_profile"
+CLIENT_ROOT_DEPTH_IGNORED = (
+    "client_root_depth_ignored — the trigger uses the TAW/RAW the water ledger computed its "
+    "depletion on; a request root depth cannot change that basis."
+)
+
+
+def ledger_trigger_basis(ledger_row, client_root_depth_m=None) -> dict | None:
+    """The TAW/RAW the water ledger used for the depletion it reports, or ``None``.
+
+    The field recommendation recomputed TAW from texture with a 0.6 m default (or the
+    request's ``root_depth_m``) and p=0.5, while the ledger's Dr was computed on the canonical
+    root zone with the crop's Table-22 p: the same field read "irrigate now" on the route and
+    "not due" in the ledger, and a client root depth flipped the trigger. The stored
+    ``taw_mm``/``raw_mm`` are the basis Dr is consistent with; a client depth is ignored.
+    A ledger row whose notes declare ``root_zone_texture_fallback`` keeps an uncalibrated
+    source. Rows without both values (legacy, manual) give ``None``.
+    """
+    if not ledger_row:
+        return None
+    taw, raw = ledger_row.get("taw_mm"), ledger_row.get("raw_mm")
+    try:
+        taw, raw = float(taw), float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not (taw > 0 and 0 < raw <= taw):
+        return None
+    decision = ledger_row.get("decision")
+    fallback = isinstance(decision, str) and "root_zone_texture_fallback" in decision
+    limitations = []
+    if client_root_depth_m is not None:
+        limitations.append(CLIENT_ROOT_DEPTH_IGNORED)
+    return {
+        "taw_mm": taw,
+        "raw_fraction": round(raw / taw, 3),
+        "taw_source": "texture_fallback" if fallback else LEDGER_TAW_SOURCE_ROOT_ZONE,
+        "root_zone_texture_fallback": fallback,
+        "limitations": limitations,
+    }
