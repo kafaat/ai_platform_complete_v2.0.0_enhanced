@@ -136,22 +136,29 @@ from shared.startup_retry import retry_startup_connect
 class _PlatformMainModule(types.ModuleType):
     """``api.main.<name>`` stays an alias of ``api.platform_runtime.<name>`` (ARCH-02).
 
-    Routers read these names from ``api.platform_runtime``. Callers that still assign them on
-    ``api.main`` (the test-suite replaces the pool and the dependencies there) must reach the
-    module the routers read, otherwise the replacement would silently not apply.
+    Routers read the shared dependencies from ``api.platform_runtime``. Callers that still
+    replace them on ``api.main`` (the test-suite swaps the pool and the dependencies there)
+    must reach the module the routers read; otherwise the replacement would silently not apply.
     """
 
+    _before_set: dict = {}
+
     def __getattr__(self, name: str):
-        if name == "_DB_POOL":
-            return platform_runtime._DB_POOL
+        if not name.startswith("__") and hasattr(platform_runtime, name):
+            return getattr(platform_runtime, name)
         raise AttributeError(f"module {self.__name__!r} has no attribute {name!r}")
 
     def __setattr__(self, name: str, value) -> None:
-        if name in platform_runtime.RUNTIME_NAMES:
+        if not name.startswith("__") and hasattr(platform_runtime, name):
+            self._before_set[name] = getattr(platform_runtime, name)
             setattr(platform_runtime, name, value)
-            if name == "_DB_POOL":  # live state: one owner, read through __getattr__
-                return
         super().__setattr__(name, value)
+
+    def __delattr__(self, name: str) -> None:
+        # ``mock.patch`` removes an attribute it believes it added; undo the forwarded value too.
+        super().__delattr__(name)
+        if name in self._before_set:
+            setattr(platform_runtime, name, self._before_set.pop(name))
 
 
 sys.modules[__name__].__class__ = _PlatformMainModule
@@ -215,10 +222,13 @@ async def _warn_weak_dev_jwt_secret():
 # منفصل عن _DB_POOL: التطبيق يبقى معزولاً (RLS)، والوظائف وحدها تتجاوز عبر هذا المسبح.
 # JOBS_DATABASE_URL يشير لدور sahool_jobs؛ غيابه ⇒ يعود إلى DATABASE_URL (تطوير).
 _JOBS_POOL = None  # asyncpg.Pool | None
+# Mirror of ``platform_runtime._DB_POOL``; the two are assigned together (startup, shutdown,
+# and ``_PlatformMainModule.__setattr__``).
+_DB_POOL = None
 
 
 async def _init_db_pool():
-    global _JOBS_POOL
+    global _DB_POOL, _JOBS_POOL
     dsn = os.getenv("DATABASE_URL", "")
     if not dsn:
         logging.warning("DATABASE_URL غير مضبوط — endpoints القاعدة معطّلة (503)")
@@ -230,12 +240,13 @@ async def _init_db_pool():
         # عند 10 طلبات متزامنة؛ صار DB_POOL_MIN/MAX (افتراض 5/20). وإعادةُ المحاولة: RESTART-01.
         _pool_min = int(os.getenv("DB_POOL_MIN", "5"))
         _pool_max = max(_pool_min, int(os.getenv("DB_POOL_MAX", "20")))
-        platform_runtime._DB_POOL = await retry_startup_connect(
+        _DB_POOL = await retry_startup_connect(
             asyncpg.create_pool, dsn, statement_cache_size=0, min_size=_pool_min, max_size=_pool_max
         )
-        app.state.db_pool = platform_runtime._DB_POOL
+        platform_runtime._DB_POOL = _DB_POOL  # routers read the pool from the runtime module
+        app.state.db_pool = _DB_POOL
         logging.info("✓ pool القاعدة جاهز (min=%d max=%d)", _pool_min, _pool_max)
-        await _assert_db_role_rls_safe(platform_runtime._DB_POOL)
+        await _assert_db_role_rls_safe(_DB_POOL)
     except RuntimeError:
         await _close_db_pool()  # A rejected role must not leave its newly created pool open.
         raise  # رفض إقلاع متعمَّد (دور يتجاوز RLS، أو مهلة إقلاع Postgres) — لا تبتلعه
@@ -288,17 +299,17 @@ async def _start_scheduler():
     # أفضل ممارسة: مسبح تنسيق النسخ (BYPASSRLS إن توفّر، وإلّا مسبح التطبيق) —
     # القفل الاستشاريّ للمُجدوِل تنسيقٌ عبر-مستأجِر لا بيانات مستأجِر. يُقرأ عند كلّ تكّة.
     def _scheduler_pool():
-        return _JOBS_POOL or platform_runtime._DB_POOL
+        return _JOBS_POOL or _DB_POOL
 
     # اربط pool القاعدة للاستمرار الدائم + حمّل ما سبق تسجيله (إن توفّر)
-    if platform_runtime._DB_POOL is not None:
+    if _DB_POOL is not None:
         # HIGH-002: مجدوِل الطقس (load_from_db/refresh_all) يقرأ إحداثيّات كلّ المستأجرين
         # بلا سياق ⇒ مسبح المهامّ (sahool_jobs/BYPASSRLS) كي لا تكسره RLS الجديدة (v73)
         # على weather_automation_locations/cache. التطبيق يقرأ طقس حقله بسياق المستأجِر
         # (RLS) في مسار آخر. ومجدوِل الصور مثلُه: جدولُه تحت ENABLE+FORCE بقراءةٍ
         # فاشلةٍ-مغلقة، فمسبح التطبيق يُنتِج صفراً صامتاً (العقد في docstring الوحدة).
-        weather_automation.set_pool(_JOBS_POOL or platform_runtime._DB_POOL)
-        await bind_recovery_pool(_JOBS_POOL or platform_runtime._DB_POOL)
+        weather_automation.set_pool(_JOBS_POOL or _DB_POOL)
+        await bind_recovery_pool(_JOBS_POOL or _DB_POOL)
         try:
             wn = await weather_automation.load_from_db()
             inum = await imagery_automation.load_from_db()
@@ -310,7 +321,7 @@ async def _start_scheduler():
         # تُقرأ إشارات الصور والتربة والطقس لكلّ دفعة ضمن سياق مستأجرها.
         # صدق: النضارة لا تحجب شيئاً — تُسجّل وتُعلِم فقط (طبقة ثقة لا بوّابة).
         # معزول: فشل حقل/مستأجِر لا يُسقط البقيّة. لو لا حقول → لا عمل.
-        if platform_runtime._DB_POOL is None:
+        if _DB_POOL is None:
             return
         import time as _time
 
@@ -395,7 +406,7 @@ async def _start_scheduler():
         # لذا نبني مبدأً نظاميّاً (OWNER) لكلّ tenant من جدول fields ونمرّره
         # لنفس مسار التقييم/الحفظ (المُعاد استخدامه في endpoint عند الطلب).
         # معزول: فشل حقل/مستأجِر لا يُسقط البقيّة. صدق: لو لا حقول → لا عمل.
-        if platform_runtime._DB_POOL is None:
+        if _DB_POOL is None:
             return
         from core.canonical_schemas import UserSchema
 
@@ -490,7 +501,7 @@ async def _start_outbox_worker():
             NATS_PUBLISHERS_FLAG,
         )
         return
-    if platform_runtime._DB_POOL is None:
+    if _DB_POOL is None:
         logging.warning("OutboxWorker: لا pool قاعدة — relay الأحداث معطّل")
         return
     try:
@@ -509,7 +520,7 @@ async def _start_outbox_worker():
             # عقدُ النشر يسكن مع عاملِه لا هنا — حجّتُه في `event_bus` بفجوتها.
             _publish = make_jetstream_publisher(_NATS_CONN)
             # المرسِل عابر للمستأجرين ⇒ مسبح الوظائف (sahool_jobs/BYPASSRLS، RLS v72).
-            _OUTBOX_WORKER = OutboxWorker(_JOBS_POOL or platform_runtime._DB_POOL, _publish)
+            _OUTBOX_WORKER = OutboxWorker(_JOBS_POOL or _DB_POOL, _publish)
             _OUTBOX_TASK = asyncio.create_task(_OUTBOX_WORKER.run())
             # `NATS_URL` يحمل الاعتماد (NATS-BROKER-HAS-NO-AUTHENTICATION-…-01): يُطبَع مُنقّى.
             logging.info("✓ OutboxWorker بدأ — relay الأحداث إلى %s", redact_broker_url(nats_url))
@@ -559,8 +570,8 @@ def _start_denial_store():
     """
     from core.tenant_audit import DENIAL_STORE
 
-    if platform_runtime._DB_POOL is not None:
-        DENIAL_STORE.bind(lambda: platform_runtime._DB_POOL)
+    if _DB_POOL is not None:
+        DENIAL_STORE.bind(lambda: _DB_POOL)
         DENIAL_STORE.start()
 
 
@@ -572,12 +583,9 @@ async def _stop_denial_store():
 
 
 async def _close_db_pool():
-    global _JOBS_POOL
-    pools, platform_runtime._DB_POOL, _JOBS_POOL = (
-        [(_JOBS_POOL, "jobs"), (platform_runtime._DB_POOL, "app")],
-        None,
-        None,
-    )
+    global _DB_POOL, _JOBS_POOL
+    pools, _DB_POOL, _JOBS_POOL = [(_JOBS_POOL, "jobs"), (_DB_POOL, "app")], None, None
+    platform_runtime._DB_POOL = None
     app.state.db_pool = None
     await close_pools_bounded(pools)  # the jobs pool too, which used to stay open
 
