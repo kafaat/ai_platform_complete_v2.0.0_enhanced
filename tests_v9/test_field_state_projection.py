@@ -42,10 +42,20 @@ def _no_ec_candidates(monkeypatch):
 class _FakeConn:
     """conn وهميّ: يجيب fetchval/fetchrow حسب نصّ الاستعلام، ويسجّل execute."""
 
-    def __init__(self, *, last_image_date=None, soil=None, weather=None, tenant_id="t1", prev=None):
+    def __init__(
+        self,
+        *,
+        last_image_date=None,
+        soil=None,
+        weather=None,
+        weather_quality=None,
+        tenant_id="t1",
+        prev=None,
+    ):
         self.last_image_date = last_image_date
         self.soil = soil
         self.weather = weather
+        self.weather_quality = weather_quality
         self.tenant_id = tenant_id
         self.prev = prev
         self.executed: list = []
@@ -66,6 +76,8 @@ class _FakeConn:
             return self.last_image_date
         if "soil_lab_tests" in sql:
             return self.soil
+        if "weather_automation_cache" in sql and "quality_status" in sql:
+            return self.weather_quality
         if "weather_automation_cache" in sql:
             return self.weather
         if "FROM fields" in sql:
@@ -123,6 +135,35 @@ async def test_recompute_skips_upsert_for_unknown_field(core_on_path):
     res = await recompute_field_state(conn, "ghost")
     assert res["changed"] is False
     assert conn.executed == []  # لا حفظ إسقاط يتيم
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("quality", ["degraded", "insufficient"])
+async def test_declared_not_validated_weather_escalates_auto_to_human_review(core_on_path, quality):
+    """R-DX02: the cache used to drop the owner's ``quality_status``; a degraded reading
+    then fed a ``valid``/``auto`` state. The declaration now reaches the projection."""
+    from datetime import date
+
+    from api.field_state_projection import recompute_field_state
+
+    conn = _FakeConn(last_image_date=date.today(), weather=1.0, weather_quality=quality)
+    state = (await recompute_field_state(conn, "fld_1"))["state"]
+    assert state["execution_mode"] == "human_review"
+    assert state["validity"] == "degraded"
+    assert any(quality in r for r in state["reasons_ar"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("quality", ["validated", None])
+async def test_validated_or_undeclared_weather_keeps_auto(core_on_path, quality):
+    """Positive control: the same fresh inputs stay valid/auto (undeclared = legacy rows)."""
+    from datetime import date
+
+    from api.field_state_projection import recompute_field_state
+
+    conn = _FakeConn(last_image_date=date.today(), weather=1.0, weather_quality=quality)
+    state = (await recompute_field_state(conn, "fld_1"))["state"]
+    assert (state["validity"], state["execution_mode"]) == ("valid", "auto")
 
 
 def test_field_state_changed_event_registered(core_on_path):

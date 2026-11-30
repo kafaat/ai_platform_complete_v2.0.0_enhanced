@@ -1227,6 +1227,10 @@ class CurrentReading:
     missing_fields: tuple[str, ...] = field(default_factory=tuple)
     canonical_state_id: str | None = None
     source: str = READING_SOURCE
+    # The owner's offset-aware valid time (``valid_time``) and its declared limitations.
+    # ``timestamp`` stays the provider's wall-clock string, which may carry no offset.
+    valid_time: str | None = None
+    limitations: tuple[str, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
@@ -1251,6 +1255,7 @@ def current_from_view(view: Any) -> CurrentReading:
         raise ValueError("weather-service current view is not an object")
     is_day = view.get("is_day")
     missing = view.get("missing_fields")
+    limitations = view.get("limitations")
     return CurrentReading(
         temperature_c=reading(view, "temperature_c"),
         humidity_pct=reading(view, "humidity_pct"),
@@ -1266,6 +1271,8 @@ def current_from_view(view: Any) -> CurrentReading:
         quality_status=_text(view, "quality_status"),
         missing_fields=tuple(str(m) for m in missing) if isinstance(missing, list) else (),
         canonical_state_id=_text(view, "canonical_state_id"),
+        valid_time=_text(view, "valid_time"),
+        limitations=tuple(str(x) for x in limitations) if isinstance(limitations, list) else (),
     )
 
 

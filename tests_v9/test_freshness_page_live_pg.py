@@ -5,7 +5,7 @@ import json
 import logging
 import os
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -307,3 +307,66 @@ async def test_scheduler_records_partial_run_and_resumes_with_next_tenant(
     assert record["errored"] == 0
     assert record["errors"] == [{"tenant_id": tenants[0], "error": "division by zero"}]
     assert any("f100" in line and "stale_ndvi, stale_weather" in line for line in caplog.messages)
+
+
+async def test_weather_age_counts_from_the_observation_not_the_refetch(database_urls):
+    """R-DX02: a re-fetch of an old reading must not read as fresh in either SQL reader.
+
+    ``fetched_at`` is now, the payload's ``observed_at_epoch`` is 696 h ago. Both the field-state
+    projection and the batched freshness page take the older instant; a row without a
+    usable epoch keeps the fetch age (and a malformed or out-of-range one never errors).
+    """
+    import asyncpg
+    from api.field_state_projection import gather_field_freshness
+    from api.freshness_store import read_freshness_page
+
+    admin_url, _ = database_urls
+    conn = await asyncpg.connect(admin_url)
+    transaction = conn.transaction()
+    await transaction.start()
+    try:
+        tenant = uuid4()
+        prefix = uuid4().hex[:16]
+        now = await conn.fetchval("SELECT now()")
+        observed = (now - timedelta(hours=696)).timestamp()
+        payloads = {
+            "a-old": json.dumps({"observed_at_epoch": observed, "quality_status": "degraded"}),
+            "b-legacy": json.dumps({"location": "legacy"}),
+            "c-malformed": json.dumps({"observed_at_epoch": "2026-13-45T99:00:00+00:00"}),
+            "d-out-of-range": '{"observed_at_epoch": 1e400}',
+        }
+        for lat, (suffix, payload) in enumerate(payloads.items(), start=1):
+            await conn.execute(
+                "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2)",
+                prefix + suffix,
+                tenant,
+            )
+            await conn.execute(
+                "INSERT INTO weather_automation_locations (location_key, lat, lon, field_id) "
+                "VALUES ($1, $2, 1, $1)",
+                prefix + suffix,
+                lat,
+            )
+            await conn.execute(
+                "INSERT INTO weather_automation_cache (location_key, data_json, fetched_at) "
+                "VALUES ($1, $2::jsonb, now())",
+                prefix + suffix,
+                payload,
+            )
+
+        old = await gather_field_freshness(conn, prefix + "a-old")
+        assert old["weather_age_hours"] == pytest.approx(696, abs=1e-6)
+        assert old["weather_quality_status"] == "degraded"
+        for suffix in ("b-legacy", "c-malformed", "d-out-of-range"):
+            fresh = await gather_field_freshness(conn, prefix + suffix)
+            assert fresh["weather_age_hours"] == pytest.approx(0, abs=1e-6)
+            assert fresh["weather_quality_status"] is None
+
+        page = await read_freshness_page(conn, str(tenant), None)
+        weather_at = {row[0]: row[3] for row in page}
+        assert weather_at[prefix + "a-old"] == pytest.approx(observed)
+        for suffix in ("b-legacy", "c-malformed", "d-out-of-range"):
+            assert weather_at[prefix + suffix] == pytest.approx(now.timestamp())
+    finally:
+        await transaction.rollback()
+        await conn.close()
