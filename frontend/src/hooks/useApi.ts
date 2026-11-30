@@ -2072,6 +2072,60 @@ export function useFields() {
   });
 }
 
+export const FIELDS_PAGE_SIZE = 50;
+
+export interface FieldListTotals {
+  field_count: number;
+  area_ha: number;
+  crop_count: number;
+  ready_count: number;
+}
+
+export interface FieldsPage {
+  fields: Record<string, unknown>[];
+  total: number | null;
+  nextOffset: number | null;
+  /** Whole-tenant totals from the server; never the sum of the loaded page. */
+  totals: FieldListTotals | null;
+}
+
+/**
+ * PERF-03: the field list read one bounded page at a time, without polygons. Search runs on
+ * the server, so a field beyond the loaded pages is still found. `useFields` stays for the
+ * map, which draws every polygon.
+ */
+export function useFieldsPaged(search = '') {
+  const { user } = useAuthStore();
+  const tid = user?.tenant_id ?? UNAUTH_TENANT_KEY;
+  const q = search.trim();
+  return useInfiniteQuery<FieldsPage>({
+    queryKey: [...QK.fields(tid), 'paged', q],
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      kongApi.get('/api/v1/fields', {
+        params: {
+          limit: FIELDS_PAGE_SIZE,
+          offset: pageParam as number,
+          include_geometry: false,
+          ...(q && { q }),
+        },
+        signal,
+      }).then(r => {
+        const page = unwrapList<Record<string, unknown>>(r.data);
+        const next = page.nextCursor === null ? NaN : Number(page.nextCursor);
+        const totals = (r.data as { totals?: unknown } | null)?.totals;
+        return {
+          fields: page.items,
+          total: page.total,
+          nextOffset: Number.isInteger(next) && next > 0 ? next : null,
+          totals: totals && typeof totals === 'object' ? totals as FieldListTotals : null,
+        };
+      }),
+    getNextPageParam: (last) => last.nextOffset ?? undefined,
+    staleTime: 5 * 60_000,
+  });
+}
+
 // ── Field Detail: تفاصيل الحقل المتقدّمة (sahool-platform v37) — ملء تدريجيّ ──
 // قراءة حيّة (field:view) عند فتح لوحة التفاصيل فقط (enabled على fieldId). لا
 // fallback وهميّ: عند الخطأ (503 DB / 404 حقل / 403) يُرفض الاستعلام لتعرض
