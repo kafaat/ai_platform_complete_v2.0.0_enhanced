@@ -10995,7 +10995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "57a091a4457d9c7e0b90e3d24bce56a70ac85a6c8fd0074b6762fdc9192a4386"
+          "content": "06be5eac44c84abe038534577b834d0880fa99e9763a702fdb35ccc155d57c05"
         }
       ],
       "name": "migrations/v294_denial_read_index_and_season_ledger_guard.sql",
@@ -23245,7 +23245,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "42840ece59ec3995241c68f18af65724df9cf4cc2c40a16a3f0fb761b44d2000"
+          "content": "f476e6ae5a392548d3932da2aef4c78c4dde38655fb60ab3cb5fd34297554d27"
         }
       ],
       "name": "services/raster-service/layer_lookup.py",
@@ -25375,7 +25375,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1087fe168f7707b6f71fe45c8f943ee71cd3d611952aabb8858895f25e56b4b3"
+          "content": "d4e79e45e704f401ca51b3693641b985b5c64f6de63b00b84bcc9a34595118c5"
         }
       ],
       "name": "services/raster-service/test_timeseries_recent_window_bounds.py",

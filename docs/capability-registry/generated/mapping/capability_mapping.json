@@ -32,7 +32,7 @@
       "raw": 3578
     },
     "test_dependency_files": 2115,
-    "test_dependency_edges": 5775,
+    "test_dependency_edges": 5778,
     "test_dependency_bounded_files": 1216,
     "test_dependency_unresolved_relations": 577
   },
@@ -61769,9 +61769,24 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/raster-service/db_persist.py",
+          "kind": "import",
+          "line": 129
+        },
+        {
           "source": "services/raster-service/raster_http_policy.py",
           "kind": "import",
           "line": 13
+        },
+        {
+          "source": "services/raster-service/routers/__init__.py",
+          "kind": "import",
+          "line": 132
+        },
+        {
+          "source": "services/raster-service/routers/fields.py",
+          "kind": "import",
+          "line": 132
         }
       ],
       "unresolved": []
@@ -103466,12 +103481,12 @@
         {
           "source": "services/sahool-platform/api/field_context.py",
           "kind": "import",
-          "line": 140
+          "line": 142
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 139
+          "line": 141
         }
       ],
       "unresolved": []

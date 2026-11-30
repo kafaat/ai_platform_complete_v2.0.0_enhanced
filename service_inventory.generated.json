@@ -219,7 +219,7 @@
     "service": "raster-service",
     "domain": "Imagery & Raster",
     "python_files": 250,
-    "python_loc": 45023,
+    "python_loc": 45092,
     "tests": 139,
     "routes": 89,
     "main": "services/raster-service/main.py",
