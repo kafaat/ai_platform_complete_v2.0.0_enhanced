@@ -594,10 +594,10 @@ export default function FarmAdvisoryReport() {
                   <ProgressBar value={ndviVal} color={ndviColor(ndviVal)} height={8} />
                   <div className="flex items-center justify-between" style={{ marginTop: 8 }}>
                     {ndviLabel && (
-                      <Badge tone={severityTone(ndviLabel)}>الصحّة: {ndviLabel}</Badge>
+                      <Badge tone={severityTone(ndviLabel)}>الخضرة (NDVI): {ndviLabel}</Badge>
                     )}
                     {ndviScore != null && (
-                      <span style={{ fontSize: 12, color: t.muted }}>المؤشّر الصحّيّ: {Math.round(ndviScore)}٪</span>
+                      <span style={{ fontSize: 12, color: t.muted }}>مؤشّر الخضرة: {Math.round(ndviScore)}٪</span>
                     )}
                   </div>
                   {ndviData?.acquisition_date && (

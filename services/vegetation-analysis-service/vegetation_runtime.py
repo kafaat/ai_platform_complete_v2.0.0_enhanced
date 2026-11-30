@@ -493,12 +493,39 @@ def _derive_water_stress_from_observed(indices: dict[str, float]) -> float | Non
     return round(sum(components) / len(components), 3) if components else None
 
 
+# No crop stage, season or expected-harvest context reaches this service (the field
+# record carries name/bbox/area/crop/soil only), so no class below is an agronomic
+# health verdict: NDVI 0.1 is "critical" for a dense vegetative canopy but normal at
+# establishment or after harvest. Every class says so explicitly (RS-F03).
+_NO_PHENOLOGY_CONTEXT = {
+    "agronomic_health": None,
+    "agronomic_health_assessed": False,
+    "phenology_context": "unavailable",
+    "abstention_reason": "crop_stage_and_season_context_unavailable",
+}
+_GREENNESS_LABEL_AR = {
+    "excellent": "خضرة عالية جداً",
+    "good": "خضرة عالية",
+    "fair": "خضرة متوسّطة",
+    "poor": "خضرة منخفضة",
+    "critical": "خضرة منخفضة جداً",
+}
+_GREENNESS_NOTE_AR = (
+    "تصنيف لخضرة الغطاء من NDVI وحده، لا حكم على صحّة المحصول: بلا مرحلة نموّ أو موسم "
+    "قد تكون الخضرة المنخفضة طبيعيّة عند الإنبات أو بعد الحصاد."
+)
+
+
 def _health_classification(ndvi: float, cwsi: float | None = None) -> dict:
-    """Health class from NDVI and, when it was actually measured, CWSI.
+    """Canopy class from NDVI and, when it was actually measured, CWSI.
 
     Without a measured CWSI the class rests on NDVI alone and says so (``basis``) — the
     raster "current" path has no water-stress estimate, and assuming a constant one both
     crashed callers that omitted it and downgraded a dense canopy (0.86) to "fair".
+
+    The legacy keys (status/label_ar/color/score) are kept for consumers, but the
+    NDVI-only class is labelled as canopy greenness and ``agronomic_health`` is null:
+    without crop stage/season context this service abstains from a health verdict.
     """
     if cwsi is None:
         if ndvi >= 0.72:
@@ -511,17 +538,25 @@ def _health_classification(ndvi: float, cwsi: float | None = None) -> dict:
             out = {"status": "poor", "label_ar": "منخفض", "color": "#f97316", "score": 35}
         else:
             out = {"status": "critical", "label_ar": "حرج", "color": "#dc2626", "score": 10}
-        return {**out, "basis": "ndvi_only"}
+        return {
+            **out,
+            "label_ar": _GREENNESS_LABEL_AR[out["status"]],
+            "basis": "ndvi_only",
+            "semantics": "canopy_greenness",
+            "note_ar": _GREENNESS_NOTE_AR,
+            **_NO_PHENOLOGY_CONTEXT,
+        }
     if ndvi >= 0.72 and cwsi < 0.3:
-        return {"status": "excellent", "label_ar": "ممتاز", "color": "#16a34a", "score": 95}
+        out = {"status": "excellent", "label_ar": "ممتاز", "color": "#16a34a", "score": 95}
     elif ndvi >= 0.55 and cwsi < 0.5:
-        return {"status": "good", "label_ar": "جيد", "color": "#65a30d", "score": 75}
+        out = {"status": "good", "label_ar": "جيد", "color": "#65a30d", "score": 75}
     elif ndvi >= 0.38 and cwsi < 0.7:
-        return {"status": "fair", "label_ar": "مقبول", "color": "#ca8a04", "score": 55}
+        out = {"status": "fair", "label_ar": "مقبول", "color": "#ca8a04", "score": 55}
     elif ndvi >= 0.20:
-        return {"status": "poor", "label_ar": "منخفض", "color": "#f97316", "score": 35}
+        out = {"status": "poor", "label_ar": "منخفض", "color": "#f97316", "score": 35}
     else:
-        return {"status": "critical", "label_ar": "حرج", "color": "#dc2626", "score": 10}
+        out = {"status": "critical", "label_ar": "حرج", "color": "#dc2626", "score": 10}
+    return {**out, "semantics": "canopy_greenness_and_moisture_index", **_NO_PHENOLOGY_CONTEXT}
 
 
 def _recommendations_ar(indices: dict, health: dict, crop: str) -> list[str]:
