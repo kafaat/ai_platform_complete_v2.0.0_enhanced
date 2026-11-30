@@ -892681,7 +892681,7 @@
 "file":"shared/precision_agriculture/earthworks.py",
 "source":"compute_earthworks_from_rtk",
 "target":"len",
-"line":1186
+"line":1184
 },
 {
 "owner":"shared",
