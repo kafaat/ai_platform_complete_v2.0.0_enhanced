@@ -35,9 +35,8 @@ from api.platform_runtime import (
 )
 from shared.security.access_tokens import decode_access_token
 
-# ملاحظة: ``_DENYLIST`` يُقرأ عبر ``_main._DENYLIST`` عند الاستدعاء (لا يُربَط وقت
-# الاستيراد) كي يبقى السلوك مطابقاً لما كان في main: مرجع وحدة قابل لإعادة الربط
-# (get_current_user يقرؤه كذلك، والاختبارات تُرقّع api.main._DENYLIST).
+# ``_DENYLIST`` is read as ``platform_runtime._DENYLIST`` at call time (not bound at import) so
+# a replaced denylist is the one ``get_current_user`` reads too.
 
 router = APIRouter()
 

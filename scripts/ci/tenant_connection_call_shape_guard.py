@@ -48,6 +48,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PLATFORM = ROOT / "services" / "sahool-platform"
 MAIN = PLATFORM / "api" / "main.py"
+# ARCH-02: tenant_connection and the shared router dependencies are defined here; api.main
+# aliases them. Sandboxes that carry only main.py keep working (the definition falls back).
+RUNTIME_NAME = "platform_runtime.py"
+
+
+def _definition() -> Path:
+    runtime = MAIN.with_name(RUNTIME_NAME)
+    return runtime if runtime.exists() else MAIN
 
 
 def _parse(path: Path) -> ast.Module | None:
@@ -59,9 +67,9 @@ def _parse(path: Path) -> ast.Module | None:
 
 def contract() -> tuple[str, set[str]]:
     """اسمُ معامل ``tenant_connection`` والسماتُ التي تقرؤها منه — **من مصدرها**."""
-    tree = _parse(MAIN)
+    tree = _parse(_definition())
     if tree is None:
-        raise SystemExit(f"cannot parse {MAIN}")
+        raise SystemExit(f"cannot parse {_definition()}")
     fn = next(
         (
             n
@@ -72,7 +80,7 @@ def contract() -> tuple[str, set[str]]:
         None,
     )
     if fn is None or not fn.args.args:
-        raise SystemExit("api/main.py no longer defines tenant_connection(<param>)")
+        raise SystemExit(f"{_definition().name} no longer defines tenant_connection(<param>)")
     param = fn.args.args[0].arg
     attrs = {
         n.attr
@@ -86,8 +94,8 @@ def contract() -> tuple[str, set[str]]:
 
 def main_toplevel_names() -> set[str]:
     """كلُّ ما يُصدِّره ``main.py`` فعلاً (بما في ذلك ما داخل ``try:`` للاستيراد الاختياريّ)."""
-    tree = _parse(MAIN)
-    if tree is None:
+    trees = [_parse(path) for path in {MAIN, _definition()}]
+    if any(tree is None for tree in trees):
         raise SystemExit(f"cannot parse {MAIN}")
     names: set[str] = set()
 
@@ -111,7 +119,8 @@ def main_toplevel_names() -> set[str]:
                 collect(node.body)
                 collect(getattr(node, "orelse", []))
 
-    collect(tree.body)
+    for tree in trees:
+        collect(tree.body)
     return names
 
 
@@ -140,9 +149,15 @@ def _main_aliases(tree: ast.Module) -> set[str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             # ``import api.main`` يربط ``api`` وحدَه؛ فلا اسمَ قصيراً إلّا بـ``as``.
-            aliases.update(a.asname for a in node.names if a.asname and a.name.endswith(".main"))
+            aliases.update(
+                a.asname
+                for a in node.names
+                if a.asname and a.name.endswith((".main", ".platform_runtime"))
+            )
         elif isinstance(node, ast.ImportFrom) and (node.module or "") == "api":
-            aliases.update(a.asname or a.name for a in node.names if a.name == "main")
+            aliases.update(
+                a.asname or a.name for a in node.names if a.name in {"main", "platform_runtime"}
+            )
     return aliases
 
 
@@ -159,7 +174,7 @@ def _main_attribute(node: ast.AST, aliases: set[str]) -> str | None:
         return node.attr
     if (
         isinstance(value, ast.Attribute)
-        and value.attr == "main"
+        and value.attr in {"main", "platform_runtime"}
         and isinstance(value.value, ast.Name)
         and value.value.id == "api"
     ):
@@ -173,7 +188,7 @@ def scan() -> list[str]:
     failures: list[str] = []
 
     for path in sorted(PLATFORM.rglob("*.py")):
-        if path == MAIN:
+        if path in {MAIN, _definition()}:
             continue
         tree = _parse(path)
         if tree is None:

@@ -832,8 +832,8 @@
               "why": "client env: DENYLIST_REDIS_URL, falling back to REDIS_URL"
             },
             {
-              "path": "services/sahool-platform/api/main.py",
-              "line": 1158,
+              "path": "services/sahool-platform/api/platform_runtime.py",
+              "line": 386,
               "needle": "url = denylist_redis_url()",
               "why": "the denylist builder reads that URL"
             },
@@ -863,8 +863,8 @@
             },
             {
               "path": "services/sahool-platform/api/routers/auth.py",
-              "line": 131,
-              "needle": "_main._DENYLIST.revoke(jti, ttl)",
+              "line": 129,
+              "needle": "platform_runtime._DENYLIST.revoke(jti, ttl)",
               "why": "the platform's POST /api/v1/auth/logout writes the list"
             },
             {
@@ -880,8 +880,8 @@
               "why": "GET, read-only (selector %R~)"
             },
             {
-              "path": "services/sahool-platform/api/main.py",
-              "line": 1142,
+              "path": "services/sahool-platform/api/platform_runtime.py",
+              "line": 429,
               "needle": "status = revocation_status(_DENYLIST, payload)",
               "why": "get_current_user rejects a token below the floor (revocation_status reads the floor; C-02)"
             }

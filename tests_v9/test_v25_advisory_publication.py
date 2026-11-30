@@ -129,15 +129,15 @@ async def test_owner_rejects_cross_tenant_field_before_validation_or_event(monke
     async def connection(_):
         yield object()
 
-    monkeypatch.setattr(module.main, "tenant_connection", connection)
+    monkeypatch.setattr(module.platform_runtime, "tenant_connection", connection)
     monkeypatch.setattr(
-        module.main, "_assert_field_in_tenant", AsyncMock(side_effect=HTTPException(404))
+        module.platform_runtime, "_assert_field_in_tenant", AsyncMock(side_effect=HTTPException(404))
     )
     preview = AsyncMock()
     emit = AsyncMock()
     monkeypatch.setattr(module, "_preview_advice_facts", preview)
-    monkeypatch.setattr(module.main, "_emit_domain_event", emit)
-    req = module.main.InternalAIAdviceEventRequest(
+    monkeypatch.setattr(module.platform_runtime, "_emit_domain_event", emit)
+    req = module.api_models.InternalAIAdviceEventRequest(
         tenant_id=TENANT,
         field_id=FIELD,
         question="قياسات",
@@ -157,13 +157,13 @@ async def test_owner_records_only_validated_receipt_not_raw_model_prose(monkeypa
     async def connection(_):
         yield object()
 
-    monkeypatch.setattr(module.main, "tenant_connection", connection)
-    monkeypatch.setattr(module.main, "_assert_field_in_tenant", AsyncMock())
+    monkeypatch.setattr(module.platform_runtime, "tenant_connection", connection)
+    monkeypatch.setattr(module.platform_runtime, "_assert_field_in_tenant", AsyncMock())
     monkeypatch.setattr(module, "_compose_canonical", AsyncMock(return_value=state()))
     emit = AsyncMock(return_value=True)
-    monkeypatch.setattr(module.main, "_emit_domain_event", emit)
+    monkeypatch.setattr(module.platform_runtime, "_emit_domain_event", emit)
     text = json.dumps(document(state()))
-    req = module.main.InternalAIAdviceEventRequest(
+    req = module.api_models.InternalAIAdviceEventRequest(
         tenant_id=TENANT, field_id=FIELD, question="قياسات", model_output=text
     )
     result = await module.internal_ai_advice_event(req, request=None)

@@ -14,9 +14,10 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
 API = ROOT / "services" / "sahool-platform" / "api"
-# Execute the real parser definitions and their real datetime import from main.
+# Execute the real parser definitions and their real datetime import from the module that
+# defines them (api.platform_runtime since ARCH-02).
 # This narrow unit harness does not boot the application or stand in for an HTTP test.
-_MAIN_TREE = ast.parse((API / "main.py").read_text(encoding="utf-8"))
+_MAIN_TREE = ast.parse((API / "platform_runtime.py").read_text(encoding="utf-8"))
 _NAMES = {"_parse_date", "_parse_iso_utc"}
 _FUNCTIONS = [
     node for node in _MAIN_TREE.body if isinstance(node, ast.FunctionDef) and node.name in _NAMES
@@ -34,7 +35,7 @@ PARSERS.HTTPException = HTTPException
 exec(
     compile(
         ast.Module(body=[*_DATETIME_IMPORTS, *_FUNCTIONS], type_ignores=[]),
-        str(API / "main.py"),
+        str(API / "platform_runtime.py"),
         "exec",
     ),
     vars(PARSERS),
@@ -105,12 +106,12 @@ def test_main_keeps_one_parser_for_existing_router_consumers(monkeypatch):
     package = types.ModuleType("api")
     package.__path__ = [str(API)]
     monkeypatch.setitem(sys.modules, "api", package)
-    monkeypatch.setitem(sys.modules, "api.main", PARSERS)
+    monkeypatch.setitem(sys.modules, "api.platform_runtime", PARSERS)
     consumers = set()
     for path in sorted((API / "routers").glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in tree.body:
-            if not isinstance(node, ast.ImportFrom) or node.module != "api.main":
+            if not isinstance(node, ast.ImportFrom) or node.module != "api.platform_runtime":
                 continue
             aliases = [alias for alias in node.names if alias.name in _NAMES]
             if not aliases:

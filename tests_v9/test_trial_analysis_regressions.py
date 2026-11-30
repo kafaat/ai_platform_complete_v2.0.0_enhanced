@@ -256,7 +256,8 @@ def trial_app(monkeypatch, engine, models):
     # monkeypatch restores every replacement, including any pre-existing api.*.
     api_package = types.ModuleType("api")
     api_package.__path__ = [str(API)]
-    auth = types.ModuleType("api.main")
+    # ARCH-02: the router takes its auth dependency from api.platform_runtime, not api.main.
+    auth = types.ModuleType("api.platform_runtime")
 
     class UserSchema(BaseModel):
         id: int = 1
@@ -264,11 +265,10 @@ def trial_app(monkeypatch, engine, models):
     async def get_current_user():
         return UserSchema()
 
-    auth.UserSchema = UserSchema
     auth.get_current_user = get_current_user
     for name, module in {
         "api": api_package,
-        "api.main": auth,
+        "api.platform_runtime": auth,
         "api.trial_engine": engine,
         "api.trial_models": models,
     }.items():

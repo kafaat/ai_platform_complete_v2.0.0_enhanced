@@ -100,7 +100,7 @@ def test_ai_advice_endpoint_reports_the_real_persistence_outcome():
     src = INTERNAL_SERVICE.read_text(encoding="utf-8")
     start = src.index('@router.post("/internal/events/ai-advice")')
     body = src[start : start + 2500]
-    assert "persisted = await main._emit_domain_event(" in body
+    assert "persisted = await platform_runtime._emit_domain_event(" in body
     assert '"ok": bool(persisted)' in body
     assert '"persisted": bool(persisted)' in body
     assert '"ok": True,' not in body, "ok ثابتة عادت — الردّ يجب أن يعكس الإدامة الحقيقيّة"
