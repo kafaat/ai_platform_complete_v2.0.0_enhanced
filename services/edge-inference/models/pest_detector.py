@@ -409,11 +409,14 @@ class EdgePestDetector:
                         "height": round(h, 3),
                     },
                     "affected_crops": pest_info["crops"],
-                    "action_policy": "abstain" if abstain else "observation_only",
+                    "action_policy": "observation_only",
                     "severity": pest_info["severity"],
                 }
             )
         detections.sort(key=lambda d: d["confidence"], reverse=True)
+        for detection in detections:
+            if detection["abstain"]:  # an abstain class names no pest: nothing to observe
+                detection["action_policy"] = "abstain"
         return detections
 
     def _simulate_detection(self, image, threshold):
