@@ -321,3 +321,29 @@ def test_task_close_outcome_needs_a_result_then_the_flag_before_any_read(monkeyp
     assert record(None, "1") == {"outcome_recorded": False, "outcome_reason": "no_result_supplied"}
     assert record("achieved", None) == {"outcome_recorded": False, "outcome_reason": "disabled"}
     assert record("achieved", "0") == {"outcome_recorded": False, "outcome_reason": "disabled"}
+
+
+@pytest.mark.parametrize(
+    ("stored", "wo_type", "authorized"),
+    [
+        ({"wo_type": "spraying"}, "spraying", True),
+        ({"action": "spray fungicide"}, "spraying", True),
+        ({"action": "رش مبيد فطري"}, "spraying", True),
+        ({"category": "fertilization", "title": "apply fertilizer"}, "fertilization", True),
+        ({"action": "تسميد آزوتي"}, "fertilization", True),
+        ({"wo_type": "spraying"}, "fertilization", False),
+        ({"action": "spray fungicide"}, "fertilization", False),
+        ({"action": "irrigate 30 mm", "category": "irrigation"}, "spraying", False),
+        ({"action": "لا ترش قبل تأكيد التشخيص"}, "spraying", False),
+        ({"reason_ar": "رش مبيد"}, "spraying", False),
+        ({}, "spraying", False),
+        (None, "spraying", False),
+        ({"action": "spray fungicide"}, "irrigation", False),
+    ],
+)
+def test_a_stored_recommendation_authorizes_only_the_chemical_type_it_asks_for(
+    stored, wo_type, authorized
+):
+    from core.work_order_from_recommendation import stored_recommendation_authorizes
+
+    assert stored_recommendation_authorizes(stored, wo_type) is authorized

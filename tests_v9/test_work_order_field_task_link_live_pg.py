@@ -361,21 +361,26 @@ def test_another_tenant_cannot_create_a_task_from_the_work_order(monkeypatch):
 # no diagnosis and no season — bypassing the lineage audit /pest-escalation applies.
 
 
-async def _stored_recommendation(w: _World, tenant_key: str, *, crop="wheat", delivered=True):
+async def _stored_recommendation(
+    w: _World, tenant_key: str, *, crop="wheat", delivered=True, recommendation=None
+):
     rec_id = f"rec_chem_{uuid.uuid4().hex[:10]}"
+    if recommendation is None:
+        recommendation = {"action": "spray fungicide", "category": "pest_control"}
     async with w.owner.transaction():
         await w.owner.execute(
             "SELECT set_config('app.current_tenant', $1, true)", w.tenants[tenant_key]
         )
         await w.owner.execute(
             "INSERT INTO recommendations (rec_id, tenant_id, field_id, crop, delivered,"
-            " content_digest) VALUES ($1, $2::uuid, $3, $4, $5, $6)",
+            " content_digest, recommendation) VALUES ($1, $2::uuid, $3, $4, $5, $6, $7::jsonb)",
             rec_id,
             w.tenants[tenant_key],
             w.fields[tenant_key],
             crop,
             delivered,
             uuid.uuid4().hex + uuid.uuid4().hex,
+            json.dumps(recommendation),
         )
     return rec_id
 
@@ -436,6 +441,17 @@ def test_chemical_work_order_needs_the_tenants_stored_delivered_recommendation(m
         )
         assert "RECOMMENDATION_CROP_MISMATCH" in await refused(
             "a", _chemical_body(w, "a", rec_a, crop="coffee")
+        )
+        # a delivered recommendation for this field that never asked for spraying
+        irrigation_rec = await _stored_recommendation(
+            w, "a", recommendation={"action": "irrigate 30 mm", "category": "irrigation"}
+        )
+        assert "RECOMMENDATION_DOES_NOT_AUTHORIZE_WO_TYPE" in await refused(
+            "a", _chemical_body(w, "a", irrigation_rec)
+        )
+        # a spraying recommendation does not authorize a fertilization order
+        assert "RECOMMENDATION_DOES_NOT_AUTHORIZE_WO_TYPE" in await refused(
+            "a", _chemical_body(w, "a", rec_a, wo_type="fertilization")
         )
         rows = await w.owner.fetch(
             "SELECT wo_type FROM work_orders WHERE tenant_id = ANY($1::uuid[])",

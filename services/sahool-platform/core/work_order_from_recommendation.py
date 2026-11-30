@@ -143,6 +143,32 @@ def explicit_wo_type(rec: dict, requested: str | None = None) -> tuple[str | Non
     return value, None
 
 
+# ما يُثبت أنّ التوصية المُخزَّنة نفسها تطلب هذا النوع الكيميائيّ (لا يكفي أن تخصّ الحقل والمحصول).
+_SPRAY_EN = ("spray", "pesticid", "fungicid", "insecticid", "herbicid", "acaricid")
+_SPRAY_AR = frozenset({"رش", "ترش", "يرش", "مبيد", "مبيدات", "مكافحة"})
+_FERT_EN = ("fertili", "fertigat")
+_FERT_AR = frozenset({"تسميد", "سماد", "أسمدة", "اسمدة"})
+
+
+def stored_recommendation_authorizes(stored_rec, wo_type: str) -> bool:
+    """هل تطلب التوصيةُ المُخزَّنة (صفّ الخادم، لا جسم الطلب) أمرَ ``wo_type`` الكيميائيّ؟
+
+    صريحاً بـ``wo_type`` مطابق، أو بحقول الإجراء (action/kind/type/category/title) تذكر عائلة
+    هذا النوع بلا نفي. توصيةٌ عن الري أو بلا إجراء، أو تطلب النوع الآخر، لا تأذن: معرّف توصيةٍ
+    مُسلَّمة للحقل نفسه لا يكفي وحده لترخيص رشٍّ أو تسميد لم تطلبه.
+    """
+    if wo_type not in CHEMICAL_WO_TYPES or not isinstance(stored_rec, dict):
+        return False
+    declared, refusal = explicit_wo_type(stored_rec)
+    if refusal is None and declared is not None:
+        return declared == wo_type
+    tokens = _tokens(_action_text(stored_rec))
+    if not tokens or _is_negated(tokens):
+        return False
+    en, ar = (_SPRAY_EN, _SPRAY_AR) if wo_type == "spraying" else (_FERT_EN, _FERT_AR)
+    return any(t.startswith(en) or _ar_forms(t) & ar for t in tokens)
+
+
 def classify_recommendation(rec: dict, requested: str | None = None) -> tuple[str | None, str]:
     """(نوع أمر العمل أو None، السبب). لا يخترع نوعاً ولا يستنتج نوعاً كيميائيّاً من نصّ.
 

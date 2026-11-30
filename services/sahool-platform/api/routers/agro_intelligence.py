@@ -30,7 +30,11 @@ from core.season_comparison import SeasonMetrics, compare_seasons
 from core.soil_feedback_proxy import SoilFeedbackInputs, assess_plant_soil_feedback
 from core.soil_feedback_trend import SeasonFeedback, analyze_feedback_trend
 from core.weather_signals import WeatherSignal
-from core.work_order_from_recommendation import CHEMICAL_WO_TYPES, classify_recommendation
+from core.work_order_from_recommendation import (
+    CHEMICAL_WO_TYPES,
+    classify_recommendation,
+    stored_recommendation_authorizes,
+)
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
@@ -613,13 +617,23 @@ async def _stored_recommendation(user: UserSchema, rec_id: str) -> dict | None:
     """أحدث صفّ ``recommendations`` للمستأجِر بهذا المعرّف (RLS + شرط مستأجِر صريح)."""
     async with tenant_connection(user) as conn:
         row = await conn.fetchrow(
-            """SELECT field_id, crop, delivered FROM recommendations
+            """SELECT field_id, crop, delivered, recommendation FROM recommendations
                 WHERE tenant_id = $1::uuid AND rec_id = $2
                 ORDER BY created_at DESC NULLS LAST LIMIT 1""",
             str(user.tenant_id),
             rec_id,
         )
-    return None if row is None else dict(row)
+    if row is None:
+        return None
+    stored = dict(row)
+    rec = stored.get("recommendation")
+    if isinstance(rec, str):
+        try:
+            rec = json.loads(rec)
+        except ValueError:
+            rec = None
+    stored["recommendation"] = rec if isinstance(rec, dict) else None
+    return stored
 
 
 async def _chemical_lineage_gate(
@@ -662,6 +676,8 @@ async def _chemical_lineage_gate(
         else:
             if not stored.get("delivered"):
                 violations.append("RECOMMENDATION_NOT_DELIVERED")
+            if not stored_recommendation_authorizes(stored.get("recommendation"), wo["wo_type"]):
+                violations.append("RECOMMENDATION_DOES_NOT_AUTHORIZE_WO_TYPE")
             if stored.get("field_id") and str(stored["field_id"]) != str(wo["field_id"]):
                 violations.append("RECOMMENDATION_FIELD_MISMATCH")
             stored_crop = (stored.get("crop") or "").strip() or None
