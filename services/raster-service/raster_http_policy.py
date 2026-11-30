@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import os
+from datetime import date as _date
 
 from fastapi import HTTPException
 
@@ -47,3 +48,49 @@ def requested_dates(raw: str) -> list[str]:
             "dates فارغاً لكلّ التواريخ المتاحة",
         )
     return dates
+
+
+def bound_discovered(dates, since: str = "") -> list[str]:
+    """Discovered asset dates, oldest first, from ``since`` on, capped at the newest maximum.
+
+    PERF-02: the cap applied to explicit ``dates`` only; a field with a long archive made the
+    route read every scene. ``since`` (YYYY-MM-DD) lets a caller that wants a recent window
+    say so instead of filtering the answer.
+    """
+    if since:
+        try:
+            since = _date.fromisoformat(since).isoformat()
+        except ValueError:
+            raise HTTPException(422, "invalid_since: expected YYYY-MM-DD") from None
+    return sorted(d for d in dates if d >= since)[-TIMESERIES_MAX_DATES:]
+
+
+async def latest_points(dates: list[str], read_point, latest: int | None) -> list[dict]:
+    """One point per readable date, oldest first; with ``latest``, only the newest N readable.
+
+    Reads newest-first and stops at N, so an unreadable newest scene still falls back to the
+    one before it, as reading every date and taking the last would.
+    """
+    points: list[dict] = []
+    for day in reversed(dates) if latest else dates:
+        point = await read_point(day)
+        if point is not None:
+            points.append(point)
+            if latest and len(points) >= latest:
+                break
+    return points[::-1] if latest else points
+
+
+def no_series(field_id: str, index: str, dates: list[str], archived: int) -> dict:
+    """The honest empty answer. ``imagery_outside_window`` tells a caller that asked for a
+    recent window that scenes exist but none is recent, which is not "never processed"."""
+    return {
+        "field_id": field_id,
+        "index": index,
+        "available": False,
+        "real_data": False,
+        "points": [],
+        "requested_dates": dates,
+        "imagery_outside_window": archived > 0 and not dates,
+        "note": "لا COG مقصوص للحقل في التواريخ المطلوبة — شغّل /process (لا قيم مؤشّر مخترعة)",
+    }
