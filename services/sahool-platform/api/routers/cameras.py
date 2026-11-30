@@ -25,7 +25,7 @@ from api.field_cameras import (
     link_snapshot_as_evidence,
     register_camera,
 )
-from api.main import require_permission
+from api.platform_runtime import require_permission
 
 router = APIRouter()
 

@@ -27,7 +27,7 @@ from api.inventory_models import (
     InventoryBatchRequest,
     InventoryItemRequest,
 )
-from api.main import (
+from api.platform_runtime import (
     _emit_domain_event,
     _parse_date,
     get_pool,

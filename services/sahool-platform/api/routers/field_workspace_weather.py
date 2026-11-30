@@ -14,7 +14,7 @@ from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.field_context import _field_weather_context, _latest_soil_moisture
-from api.main import _db_unavailable, require_permission, tenant_connection
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 from api.weather_service_client import (
     get_chill_accumulation,
     get_current_weather,

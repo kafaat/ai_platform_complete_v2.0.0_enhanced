@@ -30,7 +30,7 @@ from api.device_models import (
     telemetry_freshness,
 )
 from api.idempotency import _idem_key, _idempotent, model_digest
-from api.main import _db_unavailable, get_pool, require_permission, tenant_connection
+from api.platform_runtime import _db_unavailable, get_pool, require_permission, tenant_connection
 
 router = APIRouter()
 logger = logging.getLogger("sahool.devices")

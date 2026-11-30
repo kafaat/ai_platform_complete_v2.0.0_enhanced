@@ -29,15 +29,15 @@ from core.offline_first import (
 )
 from fastapi import APIRouter, Depends, HTTPException
 
-from api import main as api_main
+from api import platform_runtime
 from api.api_models import SyncBatchRequest
-from api.main import _OFFLINE_QUEUE, get_current_user, tenant_connection
 from api.offline_sync_contracts import (
     build_sync_manifest,
     normalize_offline_operation,
     summarize_sync_status,
 )
 from api.offline_sync_db import FIELD_UPDATE_KIND
+from api.platform_runtime import _OFFLINE_QUEUE, get_current_user, tenant_connection
 from api.sync_delta import filter_since, newest_cursor
 
 router = APIRouter()
@@ -102,7 +102,7 @@ async def sync_status(user: UserSchema = Depends(get_current_user)):
     تستخدم الذاكرة دائماً، وتضيف pending durable من Postgres عند توفره.
     """
     durable_pending = None
-    if api_main._DB_POOL is not None:
+    if platform_runtime._DB_POOL is not None:
         try:
             from api.offline_pending_db import fetch_pending
 
@@ -254,7 +254,7 @@ async def sync(
     op_status: dict[str, str] = {**forbidden_status, **queue_full_status, **replayed_status}
     forbidden = len(forbidden_status)
     queue_full = len(queue_full_status)
-    if api_main._DB_POOL is not None:
+    if platform_runtime._DB_POOL is not None:
         from api.offline_pending_db import (
             claim_pending,
             enqueue_pending,

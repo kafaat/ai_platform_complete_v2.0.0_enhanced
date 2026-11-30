@@ -25,7 +25,7 @@ from core.productivity_zones import (
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from api.main import require_permission
+from api.platform_runtime import require_permission
 
 router = APIRouter()
 

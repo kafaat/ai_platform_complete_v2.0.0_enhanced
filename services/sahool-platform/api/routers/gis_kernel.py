@@ -37,7 +37,7 @@ from api.gis_kernel import (
     require_lineal_blade,
     validate_distance_m,
 )
-from api.main import _db_unavailable, require_permission, tenant_connection
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
 

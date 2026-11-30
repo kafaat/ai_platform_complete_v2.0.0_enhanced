@@ -20,7 +20,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
-from api.main import get_current_user
+from api.platform_runtime import get_current_user
 from api.trial_engine import (
     BlockResult,
     METObservation,

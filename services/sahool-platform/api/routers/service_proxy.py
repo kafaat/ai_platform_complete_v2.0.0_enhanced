@@ -17,7 +17,7 @@ from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
-from api.main import (
+from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
     get_current_user,

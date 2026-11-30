@@ -26,7 +26,7 @@ from api.api_models import ImageryFieldRegister
 # وحدتيهما — وهو نفس الكائن المُخزَّن في ذاكرة الوحدات (لا نسخة جديدة)، مطابقاً
 # تماماً لما كان في main. النماذج/التبعيات المُعرَّفة في main تبقى وتُستورَد من api.main.
 from api.imagery_automation import imagery_automation
-from api.main import (
+from api.platform_runtime import (
     _db_unavailable,
     _evaluate_field_alerts_persist,
     get_current_user,

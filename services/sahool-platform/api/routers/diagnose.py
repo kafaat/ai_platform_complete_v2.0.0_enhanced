@@ -18,7 +18,12 @@ from fastapi import APIRouter, Depends
 
 from api.api_models import DiagnoseRequest
 from api.disease_diagnosis import diagnose, list_symptoms
-from api.main import _assert_field_in_tenant, get_current_user, logger, tenant_connection
+from api.platform_runtime import (
+    _assert_field_in_tenant,
+    get_current_user,
+    logger,
+    tenant_connection,
+)
 
 router = APIRouter()
 

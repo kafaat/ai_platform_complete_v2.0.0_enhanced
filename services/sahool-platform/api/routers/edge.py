@@ -22,7 +22,7 @@ from api.edge_models import (
     read_detection_provenance,
     record_detection_provenance,
 )
-from api.main import _assert_field_in_tenant, get_current_user, tenant_connection
+from api.platform_runtime import _assert_field_in_tenant, get_current_user, tenant_connection
 from api.service_token_auth import EDGE_SYNC, _require_service_token, verify_channel_tenant
 
 router = APIRouter()

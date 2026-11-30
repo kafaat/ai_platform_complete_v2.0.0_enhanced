@@ -39,7 +39,7 @@ from pydantic import BaseModel, Field
 
 from api.command_store import CommandStore
 from api.idempotency import _idem_key, _idempotent, request_digest
-from api.main import (
+from api.platform_runtime import (
     _assert_field_in_tenant,
     _emit_domain_event,
     get_current_user,

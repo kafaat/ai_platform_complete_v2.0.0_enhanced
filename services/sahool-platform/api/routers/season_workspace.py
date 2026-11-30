@@ -29,7 +29,7 @@ from api.lab_store import (
     legacy_soil_lab_test_rows,
     soil_ece_evidence,
 )
-from api.main import (
+from api.platform_runtime import (
     _TASK_COLS,
     _assert_field_in_tenant,
     _db_unavailable,

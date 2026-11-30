@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from api.api_models import CropSuitabilityRequest
 from api.crop_suitability import FieldConditions, rank_crops
-from api.main import get_current_user
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 

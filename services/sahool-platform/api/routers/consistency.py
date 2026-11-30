@@ -24,7 +24,7 @@ from api.agronomic_consistency import (
     check_decision_freshness,
     check_irrigation_consistency,
 )
-from api.main import require_permission
+from api.platform_runtime import require_permission
 
 router = APIRouter()
 

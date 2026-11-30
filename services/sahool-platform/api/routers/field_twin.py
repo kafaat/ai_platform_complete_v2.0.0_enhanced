@@ -23,7 +23,7 @@ from core.canonical_schemas import UserSchema
 from core.field_twin import active_season_context, assemble_twin, finite_indicator_readings
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.main import _db_unavailable, require_permission, tenant_connection
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 from api.raster_service_client import latest_index_points
 
 router = APIRouter()

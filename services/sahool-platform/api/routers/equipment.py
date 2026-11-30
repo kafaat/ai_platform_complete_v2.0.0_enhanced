@@ -23,7 +23,7 @@ from api.equipment_models import (
     MaintenanceRequest,
 )
 from api.idempotency import _idem_key, _idempotent, model_digest
-from api.main import (
+from api.platform_runtime import (
     _emit_domain_event,
     _parse_date,
     get_pool,

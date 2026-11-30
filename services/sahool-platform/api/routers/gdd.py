@@ -18,7 +18,7 @@ from api.gdd_tracker import (
     GDD_CROP_PARAMS,
     stage_result_from_cumulative,
 )
-from api.main import get_current_user
+from api.platform_runtime import get_current_user
 from api.weather_service_client import get_gdd_product
 
 router = APIRouter()

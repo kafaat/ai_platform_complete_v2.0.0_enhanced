@@ -37,7 +37,7 @@ from api.economic_state import economic_state
 from api.irrigation_method import gross_irrigation_mm, method_profile
 from api.irrigation_mpc import ForecastDay, plan_irrigation
 from api.irrigation_policy import PolicyContext, resolve_policy
-from api.main import get_current_user, tenant_connection
+from api.platform_runtime import get_current_user, tenant_connection
 from api.season_simulation import crop_gdd_policy
 from api.soil_water import soil_water_params
 from api.unified_decision import unified_decision
@@ -638,8 +638,8 @@ async def _season_cultivar(user: UserSchema, season_id: str | None) -> str | Non
     AC-1 binding then names it missing, never fills it."""
     if not season_id:
         return None
-    from api.main import tenant_connection
     from api.persisted_canonical_repositories import load_season_cultivar
+    from api.platform_runtime import tenant_connection
 
     try:
         async with tenant_connection(user) as conn:

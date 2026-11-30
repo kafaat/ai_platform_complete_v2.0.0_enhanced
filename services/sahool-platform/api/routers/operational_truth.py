@@ -15,7 +15,12 @@ from core.operational_truth import content_digest, reconciliation_status
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from api.main import _assert_field_in_tenant, _db_unavailable, require_permission, tenant_connection
+from api.platform_runtime import (
+    _assert_field_in_tenant,
+    _db_unavailable,
+    require_permission,
+    tenant_connection,
+)
 
 router = APIRouter()
 

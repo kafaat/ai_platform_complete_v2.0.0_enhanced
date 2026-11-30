@@ -18,9 +18,9 @@ from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api import main as api_main
+from api import platform_runtime
 from api.field_timeline import assemble_timeline
-from api.main import _assert_field_in_tenant, require_permission, tenant_connection
+from api.platform_runtime import _assert_field_in_tenant, require_permission, tenant_connection
 
 router = APIRouter()
 _log = logging.getLogger(__name__)
@@ -40,7 +40,7 @@ async def field_unified_timeline_facade(
     ``season_id`` فلتر اختياري: إن وُجد، تُقرأ الأحداث المرتبطة بالموسم من payload.
     عند تعطّل DB تُعاد حالة فارغة مُعلنة بدلاً من أحداث مصطنعة.
     """
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         return {
             "field_id": field_id,
             "season_id": season_id,

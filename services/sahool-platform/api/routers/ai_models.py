@@ -13,7 +13,7 @@ from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
 
 from api.ai_provider_config import available_models, resolve_ai_provider
-from api.main import get_current_user
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 

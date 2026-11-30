@@ -9,8 +9,13 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from api import lab_store
 from api.api_models import Soil4RRequest
-from api.main import _assert_field_in_tenant, _db_unavailable, require_permission, tenant_connection
 from api.nutrient_4r import SoilContext, approved_sample_4r_plan, full_4r_plan
+from api.platform_runtime import (
+    _assert_field_in_tenant,
+    _db_unavailable,
+    require_permission,
+    tenant_connection,
+)
 
 router = APIRouter()
 

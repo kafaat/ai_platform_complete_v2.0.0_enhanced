@@ -24,7 +24,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from api.decision_service_client import decision_post_json
 from api.decision_sor_mode import get_platform_decision_sor_mode
 from api.evidence_map import EVALUATED_OUTCOME_PREDICATE, shape_evidence_map
-from api.main import _db_unavailable, require_permission, tenant_connection
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
 

@@ -19,8 +19,8 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from api.command_store import CommandStore
 from api.idempotency import _idem_key, _idempotent, model_digest
-from api.main import _emit_domain_event, get_pool, require_permission, tenant_connection
 from api.master_data_models import MasterDataRequest
+from api.platform_runtime import _emit_domain_event, get_pool, require_permission, tenant_connection
 
 router = APIRouter()
 

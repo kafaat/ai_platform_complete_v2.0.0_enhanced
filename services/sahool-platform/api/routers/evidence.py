@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from api.api_models import CorroborationRequest
 from api.evidence_corroboration import Evidence, EvidenceType, corroborate
-from api.main import get_current_user
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 

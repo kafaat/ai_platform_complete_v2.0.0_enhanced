@@ -24,8 +24,8 @@ from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.main import _db_unavailable, require_permission, tenant_connection
 from api.operations_summary import shape_operations_summary
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
 

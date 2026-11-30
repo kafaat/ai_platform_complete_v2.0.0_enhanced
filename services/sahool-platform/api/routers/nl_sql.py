@@ -27,8 +27,8 @@ from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from api.main import require_permission, tenant_connection
 from api.nl_sql_validate import SYSTEM_PROMPT, extract_sql, validate_select
+from api.platform_runtime import require_permission, tenant_connection
 from shared.ai.provider_contract import normalize_provider
 
 router = APIRouter()

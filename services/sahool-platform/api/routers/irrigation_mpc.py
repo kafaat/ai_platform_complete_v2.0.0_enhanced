@@ -56,7 +56,7 @@ from api.lexicographic_irrigation_mpc import (
     solve_lexicographic_irrigation,
 )
 from api.lexicographic_mpc_bridge import bridge_enabled, emit_mpc_candidate
-from api.main import get_current_user, tenant_connection
+from api.platform_runtime import get_current_user, tenant_connection
 
 router = APIRouter()
 logger = logging.getLogger("sahool.irrigation_mpc")

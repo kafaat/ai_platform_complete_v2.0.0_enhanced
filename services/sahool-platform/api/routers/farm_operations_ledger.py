@@ -33,7 +33,7 @@ from core.farm_costing import (
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from api import main as api_main
+from api import platform_runtime
 from api.api_models import (
     EnergyRecordIn,
     EquipmentRecordIn,
@@ -46,7 +46,7 @@ from api.command_store import CommandStore
 from api.farm_ledger_amounts import LedgerNumber, checked_ledger_amount, finance_request_errors
 from api.feature_registry import is_enabled
 from api.idempotency import _idem_key, _idempotent
-from api.main import (
+from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
     get_pool,
@@ -167,7 +167,7 @@ async def create_operation_ledger_record(
     unit mismatch, insufficient stock) writes nothing. The stored result is the receipt.
     """
     _require_enabled()
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         raise HTTPException(status_code=503, detail="farm_operations_ledger_database_unavailable")
     deduct = _flag_enabled(_INVENTORY_DEDUCTION_FLAG)
     has_batches = any(i.inventory_batch_id for i in req.inputs)
@@ -312,7 +312,7 @@ async def list_operation_ledger_records(
     user: UserSchema = Depends(require_permission(Permission.ACTIVITY_VIEW)),
 ):
     _require_enabled()
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         return {"entries": [], "total": 0, "note_ar": "القاعدة غير مفعلة"}
     clauses = ["tenant_id = $1::uuid"]
     args: list = [str(user.tenant_id)]
@@ -367,7 +367,7 @@ async def farm_ledger_summary(
 
     التكاليف بعملةٍ واحدة (business-2): ``?currency=`` أو نطاقٌ فيه عملةٌ واحدة، وإلّا 409."""
     _require_enabled()
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         return {"summary": None, "note_ar": "القاعدة غير مفعلة"}
     clauses = ["o.tenant_id = $1::uuid"]
     args: list = [str(user.tenant_id)]
@@ -503,7 +503,7 @@ async def upsert_season_budget_lines(
 ):
     """يحفظ بنود موازنة الموسم حسب المرحلة والتصنيف. كل القيم قابلة للتعديل ولا تُطبق كقرار تلقائي."""
     _require_enabled()
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         raise HTTPException(status_code=503, detail="farm_operations_ledger_database_unavailable")
     if not req.lines:
         raise HTTPException(status_code=422, detail="budget_lines_required")
@@ -568,7 +568,7 @@ async def get_season_budget(
     user: UserSchema = Depends(require_permission(Permission.ANALYTICS_VIEW)),
 ):
     _require_enabled()
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         return {"season_id": season_id, "lines": [], "note_ar": "القاعدة غير مفعلة"}
     try:
         async with tenant_connection(user) as conn:
@@ -599,7 +599,7 @@ async def create_revenue_record(
     user: UserSchema = Depends(require_permission(Permission.FINANCE_MANAGE)),
 ):
     _require_enabled()
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         raise HTTPException(status_code=503, detail="farm_operations_ledger_database_unavailable")
     revenue_id = req.revenue_id or "rev_" + uuid.uuid4().hex[:12]
     try:
@@ -651,7 +651,7 @@ async def get_budget_variance(
     user: UserSchema = Depends(require_permission(Permission.ANALYTICS_VIEW)),
 ):
     _require_enabled()
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         return {
             "season_id": season_id,
             "variance": [],
@@ -691,7 +691,7 @@ async def get_season_profitability(
     user: UserSchema = Depends(require_permission(Permission.ANALYTICS_VIEW)),
 ):
     _require_enabled()
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         return {"season_id": season_id, "profitability": None, "note_ar": "القاعدة غير مفعلة"}
     tenant = str(user.tenant_id)
     try:
@@ -727,7 +727,7 @@ async def get_erp_projection(
 ):
     """يعرض إسقاطاً مالياً قابلاً للترحيل لاحقاً؛ لا يرسل شيئاً إلى ERP من هذا endpoint."""
     _require_enabled()
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         return {"season_id": season_id, "lines": [], "note_ar": "القاعدة غير مفعلة"}
     cur, tenant = ledger_core.normalize_currency(currency), str(user.tenant_id)
     try:
@@ -821,7 +821,7 @@ async def operation_autowrite_preview(
     the write is a human posting ``ledger_payload`` to ``write_path``. Never writes stock.
     """
     _require_enabled()
-    if req.field_id and api_main._DB_POOL is not None:
+    if req.field_id and platform_runtime._DB_POOL is not None:
         async with tenant_connection(user) as conn:
             await _assert_field_in_tenant(conn, req.field_id)
     event = OperationEvent(
@@ -882,7 +882,7 @@ async def get_inventory_projection(
 ):
     """إسقاط خصم مخزون من سجلات المواد فقط. لا يكتب في inventory-service."""
     _require_enabled()
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         return {
             "season_id": season_id,
             "lines": [],
@@ -939,7 +939,7 @@ async def get_economic_state(
 
     بعملةٍ واحدة (business-2): ``?currency=`` أو موسمٌ بعملةٍ واحدة، وإلّا 409 كالربحيّة."""
     _require_enabled()
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         return {"season_id": season_id, "economic_state": None, "note_ar": "القاعدة غير مفعلة"}
     tenant = str(user.tenant_id)
     try:

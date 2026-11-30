@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from api.irrigation_network import NetworkEdge, NetworkNode, check_network_feasibility
-from api.main import get_current_user
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 

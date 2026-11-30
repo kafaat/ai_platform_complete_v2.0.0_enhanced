@@ -26,7 +26,7 @@ from api.crop_water_sensitivity import (
     water_calendar,
     wheat_water_calendar,
 )
-from api.main import get_current_user
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 

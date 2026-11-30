@@ -23,7 +23,7 @@ from api.failure_modes import (
     detect_soil_issues,
     detect_weather_issues,
 )
-from api.main import get_current_user
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 

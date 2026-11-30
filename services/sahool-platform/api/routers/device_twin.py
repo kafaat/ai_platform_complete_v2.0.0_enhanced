@@ -22,7 +22,7 @@ from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.main import _db_unavailable, require_permission, tenant_connection
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 from api.sensor_confidence import shape_device_twin
 
 router = APIRouter()

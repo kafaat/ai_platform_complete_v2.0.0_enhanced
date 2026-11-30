@@ -23,7 +23,7 @@ from api.boundary_models import (
     BoundaryReviewRequest,
     BoundaryScoreRequest,
 )
-from api.main import _db_unavailable, require_permission, tenant_connection
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
 

@@ -15,7 +15,7 @@ from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.api_models import SharingKeyCreateRequest
-from api.main import get_current_user, get_pool, require_permission, tenant_connection
+from api.platform_runtime import get_current_user, get_pool, require_permission, tenant_connection
 from api.sharing import SharingKeyService
 from api.sharing import SharingScope as _SScope
 from api.sharing import ThirdPartyType as _TPType
@@ -89,7 +89,7 @@ async def revoke_sharing_key(
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
-        from api.main import _db_unavailable
+        from api.platform_runtime import _db_unavailable
 
         raise _db_unavailable("إلغاء مفتاح مشاركة", exc) from exc
     if not revoked:

@@ -32,7 +32,7 @@ from api.irrigation_models import (
     plan_run_ledger_action,
     schedules_overlap,
 )
-from api.main import (
+from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
     _emit_domain_event,

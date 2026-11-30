@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from api.field_portfolio import FieldInput, optimize_field_portfolio
-from api.main import get_current_user
+from api.platform_runtime import get_current_user
 from api.portfolio_allocation import PortfolioField, WaterSource, allocate_portfolio
 
 router = APIRouter()

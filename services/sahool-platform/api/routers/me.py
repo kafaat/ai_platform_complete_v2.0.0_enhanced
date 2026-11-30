@@ -17,7 +17,7 @@ import logging
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
 
-from api.main import get_current_user
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 logger = logging.getLogger("sahool.ai_policy_envelope")
@@ -39,7 +39,7 @@ async def me(user: UserSchema = Depends(get_current_user)):
         unavailable_tenant_ai_policy_row,
     )
 
-    from api.main import tenant_connection
+    from api.platform_runtime import tenant_connection
 
     policy_row = None
     try:

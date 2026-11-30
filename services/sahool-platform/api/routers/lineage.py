@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends
 # LineageAssembler تُستورَد مباشرةً من وحدتها الحقيقيّة (نفس الرمز الذي كان main
 # يستورده) لإزالة F401 من main بعد نقل هذه الدالّة.
 from api.data_lineage import LineageAssembler
-from api.main import get_current_user, get_pool, tenant_connection
+from api.platform_runtime import get_current_user, get_pool, tenant_connection
 
 router = APIRouter()
 

@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from api.main import _db_unavailable, require_permission, tenant_connection
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 from api.raster_service_client import register_cog_asset
 from shared.gis.cloud_native_gis import score_scene_quality
 from shared.gis.cloud_native_runtime import (

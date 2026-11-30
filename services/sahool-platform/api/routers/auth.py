@@ -21,9 +21,9 @@ from core.canonical_schemas import UserRole, UserSchema
 from fastapi import APIRouter, Depends, Header, HTTPException
 from jwt.exceptions import InvalidTokenError
 
-import api.main as _main
+from api import platform_runtime
 from api.api_models import LoginRequest, TokenResponse
-from api.main import (
+from api.platform_runtime import (
     _ALLOWED_ISS,
     _DEV_AUTH_ENABLED,
     JWT_EXPIRY_HOURS,
@@ -126,7 +126,7 @@ def auth_logout(
         exp = payload.get("exp")
         if jti and exp:
             ttl = max(1, int(exp) - int(time.time()))
-            _main._DENYLIST.revoke(jti, ttl)
+            platform_runtime._DENYLIST.revoke(jti, ttl)
     except Exception as e:  # noqa: BLE001 — فشل الإبطال لا يكسر الخروج (العميل يحذف التوكن)
         logger.warning("logout: تعذّر إبطال التوكن: %s", e)
     return {"status": "logged_out", "message_ar": "تمّ تسجيل الخروج"}

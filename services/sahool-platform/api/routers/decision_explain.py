@@ -31,7 +31,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from api.decision_explain import explain_decision
 from api.decision_sor_mode import get_platform_decision_sor_mode
 from api.evidence_registry import evidence_from_persisted_outcomes
-from api.main import _db_unavailable, require_permission, tenant_connection
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 from api.routers.decision_record import (
     _shape_decision_row,
     _shape_outcome_row,

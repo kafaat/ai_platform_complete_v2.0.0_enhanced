@@ -32,8 +32,13 @@ from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, Field
 
-from api import main as api_main
-from api.main import _assert_field_in_tenant, _db_unavailable, require_permission, tenant_connection
+from api import platform_runtime
+from api.platform_runtime import (
+    _assert_field_in_tenant,
+    _db_unavailable,
+    require_permission,
+    tenant_connection,
+)
 from api.water_efficiency import compute_water_efficiency
 from api.water_ledger_auto import AUTO_CREATED_BY
 from api.water_ledger_compute import (
@@ -102,7 +107,7 @@ async def upsert_water_ledger(
     report = is_irrigation_report(columns)
     if report and norm["irrigation_mm"] is None:
         raise HTTPException(status_code=422, detail="مدخل دفتر غير صالح: irrigation_mm فارغ")
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         raise HTTPException(
             status_code=503,
             detail="تعذّر حفظ قيد الدفتر (القاعدة غير مفعّلة DATABASE_URL أو الهجرات غير مطبّقة).",
@@ -163,7 +168,7 @@ async def list_water_ledger(
         d_to = parse_ledger_date(date_to) if date_to else None
     except ValueError as e:
         raise HTTPException(status_code=422, detail=f"مدى تاريخ غير صالح: {e}") from e
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         return {
             "field_id": field_id,
             "entries": [],
@@ -216,7 +221,7 @@ async def field_water_efficiency(
         d_to = parse_ledger_date(date_to) if date_to else None
     except ValueError as e:
         raise HTTPException(status_code=422, detail=f"مدى تاريخ غير صالح: {e}") from e
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         return {
             "field_id": field_id,
             "period": {"from": date_from, "to": date_to},

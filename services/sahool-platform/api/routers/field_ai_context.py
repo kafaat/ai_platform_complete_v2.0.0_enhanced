@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 from api import field_context as context_reads
 from api import lab_store
-from api.main import require_permission, tenant_connection
+from api.platform_runtime import require_permission, tenant_connection
 from api.raster_service_client import (
     get_available_dates,
     get_indicator_grid,

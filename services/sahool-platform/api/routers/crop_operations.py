@@ -17,7 +17,7 @@ from core.crop_cards.loader import load_crop_card
 from core.crop_operations import crop_operations_calendar
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.main import require_permission
+from api.platform_runtime import require_permission
 
 router = APIRouter()
 

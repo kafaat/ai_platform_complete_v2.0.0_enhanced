@@ -29,7 +29,7 @@ from pydantic import AwareDatetime, BaseModel, StrictBool, ValidationError
 from api.decision_service_client import decision_get_json
 from api.decision_sor_mode import get_platform_decision_sor_mode
 from api.learning_summary import summarize_learning_with_reconciled_outcomes
-from api.main import _db_unavailable, require_permission, tenant_connection
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
 

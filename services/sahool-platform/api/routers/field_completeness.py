@@ -24,7 +24,7 @@ from core.canonical_schemas import UserSchema
 from core.field_completeness import score_field_completeness
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.main import _db_unavailable, require_permission, tenant_connection
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
 
@@ -74,7 +74,7 @@ async def field_data_completeness(
     """
     from api.field_context import _latest_soil_moisture
     from api.lab_store import latest_approved_soil_analysis
-    from api.main import _assert_field_in_tenant
+    from api.platform_runtime import _assert_field_in_tenant
 
     try:
         async with tenant_connection(user) as conn:

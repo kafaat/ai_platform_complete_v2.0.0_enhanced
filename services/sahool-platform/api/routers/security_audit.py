@@ -12,7 +12,7 @@ from core.canonical_schemas import UserSchema
 from core.tenant_audit import AUDIT, DENIAL_STORE
 from fastapi import APIRouter, Depends, Query
 
-from api.main import require_permission, tenant_connection
+from api.platform_runtime import require_permission, tenant_connection
 
 router = APIRouter()
 

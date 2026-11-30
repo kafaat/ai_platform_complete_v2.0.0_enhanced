@@ -26,7 +26,12 @@ from pydantic import BeforeValidator
 
 from api.api_models import ObservationRequest
 from api.irrigation_observations import TaskIrrigationObservationRequest
-from api.main import _OFFLINE_QUEUE, _db_unavailable, require_permission, tenant_connection
+from api.platform_runtime import (
+    _OFFLINE_QUEUE,
+    _db_unavailable,
+    require_permission,
+    tenant_connection,
+)
 from api.task_irrigation_observations import record_observation
 
 router = APIRouter()

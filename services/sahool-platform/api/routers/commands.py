@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 # CommandStore تُستورَد مباشرةً من وحدتها الحقيقيّة (نفس الرمز الذي كان main يستورده).
 from api.command_store import CommandStore
-from api.main import get_current_user, get_pool, tenant_connection
+from api.platform_runtime import get_current_user, get_pool, tenant_connection
 
 router = APIRouter()
 

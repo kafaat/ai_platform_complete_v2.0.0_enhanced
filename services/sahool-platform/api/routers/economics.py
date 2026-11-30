@@ -17,10 +17,11 @@ import json
 from typing import Any
 from uuid import UUID
 
+from core import authorization
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from api import main
+from api import platform_runtime
 from api.farm_economics import (
     break_even_price,
     cost_categories,
@@ -29,7 +30,7 @@ from api.farm_economics import (
     feasibility,
 )
 from api.feasibility_models import FeasibilityRequest
-from api.main import get_current_user
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 
@@ -95,12 +96,12 @@ async def _attach_stored_schedules(scenario, digests: list[str], user: UserSchem
             status_code=422, detail="derived_from: stored schedules need a UUID tenant"
         ) from exc
     try:
-        async with main.tenant_connection(user) as conn:
+        async with platform_runtime.tenant_connection(user) as conn:
             stored = await load_stored_mpc_schedules(conn, tenant_id=tenant_id, digests=digests)
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
-        raise main._db_unavailable("قراءة جداول الريّ الساعيّة المخزَّنة", exc) from exc
+        raise platform_runtime._db_unavailable("قراءة جداول الريّ الساعيّة المخزَّنة", exc) from exc
     try:
         scenario.attach_stored_schedules(stored)
     except ValueError as exc:
@@ -125,7 +126,9 @@ async def economics_feasibility_endpoint(
     """
     if req.fertilizer_cost_scenario is not None:
         # Preserve the permission and strict revocation policy of manual 4R planning.
-        main.require_permission(main.Permission.ACTIVITY_PLAN)(user=user, request=request)
+        platform_runtime.require_permission(authorization.Permission.ACTIVITY_PLAN)(
+            user=user, request=request
+        )
         try:
             fertilizer_quote = estimate_fertilizer_cost(req.fertilizer_cost_scenario, req.area_ha)
         except (ValueError, OverflowError) as exc:

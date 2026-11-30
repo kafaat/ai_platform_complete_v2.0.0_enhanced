@@ -19,7 +19,7 @@ from core.yield_intelligence import assess_yield_scope, summarize_yield_scope
 from core.yield_map_processing import process_yield_records
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api.main import (
+from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
     _emit_domain_event,

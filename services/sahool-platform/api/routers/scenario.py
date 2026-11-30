@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from api.api_models import WhatIfPlantingRequest, WhatIfRainRequest, WhatIfTempRequest
 from api.gdd_tracker import GDD_CROP_PARAMS, stage_result_from_cumulative
 from api.irrigation_models import resolve_day_of_year
-from api.main import get_current_user
+from api.platform_runtime import get_current_user
 from api.scenario_whatif import (
     whatif_planting_date,
     whatif_rainfall_change,

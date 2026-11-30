@@ -23,7 +23,7 @@ from datetime import UTC, datetime
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, status
 
-from api.main import get_current_user
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 _logger = logging.getLogger("sahool.field_intelligence")
@@ -189,7 +189,7 @@ async def _persist_evidence_snapshot(user: UserSchema, field_id: str, response: 
     """
     from core.evidence_snapshot import build_snapshot_payload
 
-    from api.main import _DB_POOL, tenant_connection
+    from api.platform_runtime import _DB_POOL, tenant_connection
 
     if _DB_POOL is None:
         return None
@@ -224,7 +224,7 @@ async def _persist_evidence_graph_rows(
     """
     from core.evidence_graph_normalize import normalize_graph_to_rows
 
-    from api.main import tenant_connection
+    from api.platform_runtime import tenant_connection
 
     rows = normalize_graph_to_rows(response.get("evidence_graph"))
     if not rows["nodes"] and not rows["edges"]:
@@ -286,7 +286,7 @@ async def _fetch_card_signals(
         weather_window_signal,
     )
 
-    from api.main import _DB_POOL, tenant_connection
+    from api.platform_runtime import _DB_POOL, tenant_connection
 
     signals: dict = {}
     # PERF-01: the four adapters below do synchronous HTTP. Each runs in a worker thread so a
@@ -608,7 +608,7 @@ async def field_evidence_graph_latest(
 
     صدق: لا لقطة بعد ⇒ ``{available: false}`` (لا اختلاق). القاعدة معطّلة ⇒ نفسه.
     """
-    from api.main import _DB_POOL, tenant_connection
+    from api.platform_runtime import _DB_POOL, tenant_connection
 
     if _DB_POOL is None:
         return {"field_id": field_id, "available": False, "reason": "db_disabled"}
@@ -642,7 +642,7 @@ async def field_evidence_graph_timeline(
     يخدم audit «كيف تطوّرت الأدلّة/التوصية عبر الزمن» دون نقل الرسم كاملاً كلّ مرّة.
     معزول بالمستأجِر (RLS). لا لقطات ⇒ قائمة فارغة صريحة.
     """
-    from api.main import _DB_POOL, tenant_connection
+    from api.platform_runtime import _DB_POOL, tenant_connection
 
     if _DB_POOL is None:
         return {"field_id": field_id, "snapshots": [], "reason": "db_disabled"}
@@ -678,7 +678,7 @@ async def evidence_graph_analytics(
     """
     from core.evidence_graph_analytics import shape_gap_analytics
 
-    from api.main import _DB_POOL, tenant_connection
+    from api.platform_runtime import _DB_POOL, tenant_connection
 
     if _DB_POOL is None:
         return {
@@ -710,7 +710,7 @@ async def field_evidence_graph_nodes(
     """
     from core.evidence_graph_analytics import shape_field_graph
 
-    from api.main import _DB_POOL, tenant_connection
+    from api.platform_runtime import _DB_POOL, tenant_connection
 
     if _DB_POOL is None:
         return {"field_id": field_id, "available": False, "reason": "db_disabled"}

@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends
 
 from api.api_models import ReadinessRequest
 from api.data_readiness import assess_readiness
-from api.main import get_current_user
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 

@@ -22,7 +22,12 @@ from pydantic import BaseModel, Field, field_validator
 
 from api.api_models import ExternalPriorBlendRequest
 from api.learning_feedback import list_pending_learning_proposals, record_learning_proposal_review
-from api.main import _db_unavailable, get_current_user, require_permission, tenant_connection
+from api.platform_runtime import (
+    _db_unavailable,
+    get_current_user,
+    require_permission,
+    tenant_connection,
+)
 
 router = APIRouter()
 

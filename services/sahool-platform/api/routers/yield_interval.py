@@ -18,7 +18,12 @@ from core.yield_interval_service import field_yield_interval
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
-from api.main import _assert_field_in_tenant, _db_unavailable, require_permission, tenant_connection
+from api.platform_runtime import (
+    _assert_field_in_tenant,
+    _db_unavailable,
+    require_permission,
+    tenant_connection,
+)
 
 router = APIRouter()
 

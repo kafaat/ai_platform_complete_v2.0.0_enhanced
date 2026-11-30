@@ -22,7 +22,7 @@ from api.api_models import ReplayRequest
 # FieldStateReconstructor تُستورَد مباشرةً من وحدتها الحقيقيّة (نفس الرمز الذي كان
 # main يستورده) لإزالة F401 من main بعد نقل هذه الدالّة.
 from api.event_replay import FieldStateReconstructor
-from api.main import get_current_user
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 

@@ -44,7 +44,7 @@ from api.decision_sor_mode import (
 from api.field_context import _resolve_recommendation_policy
 from api.field_models import FieldRecommendationRequest
 from api.idempotency import _idem_key, _idempotent, model_digest
-from api.main import (
+from api.platform_runtime import (
     _db_unavailable,
     _emit_domain_event,
     get_pool,

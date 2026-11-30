@@ -17,7 +17,7 @@ from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
 
-from api.main import require_permission, tenant_connection
+from api.platform_runtime import require_permission, tenant_connection
 from api.setting_models import SettingRequest
 
 router = APIRouter()

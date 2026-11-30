@@ -12,7 +12,8 @@ from core.api_adapter import db_probe_ok, handle_healthz, handle_readyz
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, PlainTextResponse
 
-from api import main
+from api import platform_runtime
+from shared import broker_url
 from shared.knowledge.source_registry import readiness_check as knowledge_registry_readiness
 
 router = APIRouter()
@@ -38,7 +39,7 @@ def healthz():
 @router.get("/metrics")
 async def metrics():
     """Minimal Prometheus-compatible platform metrics endpoint."""
-    db_enabled = 1 if main._DB_POOL is not None else 0
+    db_enabled = 1 if platform_runtime._DB_POOL is not None else 0
     payload = "\n".join(
         [
             *await _w301_event_relay_gauges(),
@@ -50,7 +51,7 @@ async def metrics():
             f"sahool_platform_db_pool_enabled {db_enabled}",
             "# HELP sahool_platform_rate_limit_buckets In-process rate limit bucket count",
             "# TYPE sahool_platform_rate_limit_buckets gauge",
-            f"sahool_platform_rate_limit_buckets {len(main._rate_buckets)}",
+            f"sahool_platform_rate_limit_buckets {len(platform_runtime._rate_buckets)}",
             "",
         ]
     )
@@ -72,7 +73,7 @@ async def readyz():
         return JSONResponse(status_code=503, content=base)
     if resp.status_code != 200:
         return JSONResponse(status_code=resp.status_code, content=base)
-    if not await db_probe_ok(main._DB_POOL):
+    if not await db_probe_ok(platform_runtime._DB_POOL):
         body = dict(base)
         body.update({"status": "not ready", "db": "down"})
         logging.warning("readyz: فحص القاعدة فشل — not ready (503)")
@@ -85,10 +86,10 @@ async def readyz():
     from api.decision_sor_mode import get_platform_decision_sor_mode
 
     body = dict(base)
-    body["db"] = "up" if main._DB_POOL is not None else "disabled"
+    body["db"] = "up" if platform_runtime._DB_POOL is not None else "disabled"
     body["decision_sor"] = get_platform_decision_sor_mode().as_dict()
     # R2: additive relay state (disabled|connecting|degraded|up|reconnecting).
-    body["nats"] = main.NATS_RELAY.status
+    body["nats"] = broker_url.NATS_RELAY.status
     # W3-01: the held backlog is a signal (never a 503): it says what enabling the flag replays.
     body["outbox"] = await _outbox_backlog()
     # W3-01: with FEATURE_NATS_PUBLISHERS on, readiness fails closed until the stream and its
@@ -137,7 +138,7 @@ async def _nats_preflight() -> dict:
     if not flag:
         return NATS_PREFLIGHT.snapshot(flag=False)
     return await NATS_PREFLIGHT.refresh(
-        main.NATS_RELAY.conn, flag=True, url=os.getenv("NATS_URL", "nats://sahool-nats:4222")
+        broker_url.NATS_RELAY.conn, flag=True, url=os.getenv("NATS_URL", "nats://sahool-nats:4222")
     )
 
 

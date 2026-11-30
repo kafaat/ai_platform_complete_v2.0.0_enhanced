@@ -21,7 +21,7 @@ from api.calibration_ingest import validate_region_calibration
 from api.decision_lineage import ensure_decision_id, lineage_stage
 from api.evidence_registry import aggregate_evidence, evidence_from_persisted_outcomes
 from api.learning_feedback import learning_feedback
-from api.main import (
+from api.platform_runtime import (
     _db_unavailable,
     _emit_domain_event,
     get_current_user,

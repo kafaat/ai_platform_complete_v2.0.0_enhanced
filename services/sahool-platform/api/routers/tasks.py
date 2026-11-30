@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from api.api_models import TaskListResponse, TaskSummary, TaskUpdateRequest, task_allowed_sources
 from api.command_store import CommandStore
 from api.idempotency import _idem_key, _idempotent
-from api.main import (
+from api.platform_runtime import (
     _TASK_COLS,
     _TASK_STATUSES,
     _db_unavailable,
@@ -384,7 +384,7 @@ async def create_field_task_from_work_order(user: UserSchema, work_order_id: str
     """
     from core.work_order_from_recommendation import work_order_to_field_task
 
-    from api.main import _assert_field_in_tenant
+    from api.platform_runtime import _assert_field_in_tenant
 
     answer = {"requested": True, "created": False, "replayed": False, "task_id": None}
     if not work_order_field_task_link_enabled():

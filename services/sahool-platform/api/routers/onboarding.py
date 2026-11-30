@@ -19,9 +19,9 @@ from fastapi import APIRouter, Depends
 from api.api_models import OnboardingSubmitRequest
 from api.command_store import CommandStore
 from api.idempotency import _idem_key, _idempotent, model_digest
-from api.main import get_current_user, get_pool, tenant_connection
 from api.onboarding import get_questionnaire
 from api.onboarding import validate_response as _ob_validate
+from api.platform_runtime import get_current_user, get_pool, tenant_connection
 
 router = APIRouter()
 

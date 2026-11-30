@@ -31,7 +31,12 @@ from api.analytics_shapers import (
     _shape_farm_summary,
 )
 from api.api_models import OperationReportRequest
-from api.main import _db_unavailable, get_current_user, require_permission, tenant_connection
+from api.platform_runtime import (
+    _db_unavailable,
+    get_current_user,
+    require_permission,
+    tenant_connection,
+)
 from api.reports import FieldReport, OperationReport, operation_to_csv
 
 router = APIRouter()

@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends
 from api.api_models import ConfidenceGateRequest
 from api.confidence_gate import EngineSignal
 from api.confidence_gate import evaluate as _gate_eval
-from api.main import get_current_user
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 

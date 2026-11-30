@@ -50,7 +50,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from api.api_models import WhatIfRequest
-from api.main import get_current_user
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 

@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends
 
 from api.api_models import ChemicalCheckRequest
 from api.chemical_safety import check_chemical, list_banned
-from api.main import get_current_user
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 

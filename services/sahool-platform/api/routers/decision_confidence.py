@@ -28,7 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from api.decision_confidence import fuse_decision_confidence
 from api.evidence_map import EVALUATED_OUTCOME_PREDICATE, EVIDENCE_VERIFIED_MIN_SAMPLES
-from api.main import _db_unavailable, require_permission, tenant_connection
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 from api.raster_service_client import latest_index_points
 from api.sensor_confidence import shape_device_twin
 

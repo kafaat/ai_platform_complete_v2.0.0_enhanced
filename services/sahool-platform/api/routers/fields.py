@@ -28,7 +28,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from api import main as api_main
+from api import idempotency, platform_runtime
 
 # validate_field_geometry يُستورَد من مصدره مباشرةً (كان main يعيد تصديره، لكنه صار
 # يتيماً فيه بعد نقل _persist_field إلى هنا — تفكيك B1).
@@ -103,7 +103,13 @@ from api.gis_geometry_guard import (
 from api.idempotency import _idem_key, _idempotent
 from api.imagery_automation import _kick_imagery_processing
 from api.lab_store import latest_approved_soil_analysis, legacy_soil_lab_test_rows
-from api.main import (
+from api.persisted_canonical_repositories import decode_jsonb
+from api.pivot_geometry import (
+    PivotPolygonDriftError,
+    maybe_canonicalize_pivot_geometry,
+    resolve_pivot_update_geometry,
+)
+from api.platform_runtime import (
     _ACTIVITY_TYPES,
     _activity_event_type,
     _assert_field_in_tenant,
@@ -124,12 +130,6 @@ from api.main import (
     get_pool,
     require_permission,
     tenant_connection,
-)
-from api.persisted_canonical_repositories import decode_jsonb
-from api.pivot_geometry import (
-    PivotPolygonDriftError,
-    maybe_canonicalize_pivot_geometry,
-    resolve_pivot_update_geometry,
 )
 from api.prescriptions import ZoneCharacteristics, ZoneClass, prescription_to_dict
 from api.raster_service_client import (
@@ -487,7 +487,7 @@ async def _persist_field(
                     actor_id=str(user.user_id),
                     tenant_id=str(user.tenant_id),
                     payload={},
-                    request_digest=api_main.model_digest(req),  # D4
+                    request_digest=idempotency.model_digest(req),  # D4
                 )
             else:
                 result = await _work()
@@ -1432,7 +1432,7 @@ async def update_field(
                     actor_id=str(user.user_id),
                     tenant_id=str(user.tenant_id),
                     payload={"field_id": field_id},
-                    request_digest=api_main.model_digest(req, field_id),
+                    request_digest=idempotency.model_digest(req, field_id),
                 )
             else:
                 result = await _work()
@@ -1831,7 +1831,7 @@ async def merge_fields(
                     actor_id=str(user.user_id),
                     tenant_id=str(user.tenant_id),
                     payload={"source_ids": req.source_field_ids, "name": req.name},
-                    request_digest=api_main.model_digest(req),
+                    request_digest=idempotency.model_digest(req),
                 )
             else:
                 result = await _work()
@@ -1971,7 +1971,7 @@ async def split_field(
                         "source_id": req.source_field_id,
                         "children": [c.name for c in req.children],
                     },
-                    request_digest=api_main.model_digest(req),
+                    request_digest=idempotency.model_digest(req),
                 )
             else:
                 result = await _work()
@@ -2183,7 +2183,7 @@ async def create_season(
                     actor_id=str(user.user_id),
                     tenant_id=str(user.tenant_id),
                     payload={},
-                    request_digest=api_main.model_digest(req, field_id),  # D4
+                    request_digest=idempotency.model_digest(req, field_id),  # D4
                 )
             else:
                 result = await _work()
@@ -2946,7 +2946,7 @@ async def create_activity(
                     actor_id=str(user.user_id),
                     tenant_id=str(user.tenant_id),
                     payload={"field_id": field_id, "activity_id": activity_id},
-                    request_digest=api_main.model_digest(req, field_id),
+                    request_digest=idempotency.model_digest(req, field_id),
                 )
             else:
                 result = await _work()
@@ -3499,7 +3499,7 @@ async def field_history(
     يُغذّي memory_adapter في حلقة القرار (Runtime Cohesion). صدق: عند تعطّل
     القاعدة يُرجِع events فارغة (لا تاريخ مخترَع) ويُعلن السبب.
     """
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         return {
             "field_id": field_id,
             "events": [],
@@ -3556,7 +3556,7 @@ async def field_unified_timeline(
     عبر ``tenant_connection`` (RLS — كلّ مستأجر أحداثه فقط). صدق: عند تعطّل القاعدة
     يُرجِع خطّاً فارغاً ويُعلن السبب (لا تاريخ مخترَع).
     """
-    if api_main._DB_POOL is None:
+    if platform_runtime._DB_POOL is None:
         return {
             "field_id": field_id,
             "events": [],
@@ -3622,7 +3622,7 @@ async def create_pin(
 async def _persist_scouting_pin(user: UserSchema, pin) -> bool:
     """يُديم الدبّوس تحت RLS — التنفيذ في ``api.scouting_pins`` (حدّ حجم الراوتر)."""
     return await persist_scouting_pin(
-        user, pin, pool_ready=api_main._DB_POOL is not None, connect=tenant_connection
+        user, pin, pool_ready=platform_runtime._DB_POOL is not None, connect=tenant_connection
     )
 
 

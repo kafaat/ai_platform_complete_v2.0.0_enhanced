@@ -15,7 +15,12 @@ from core.simple_farm_book import entries_csv, monthly_pdf, summarize_entries
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, field_validator
 
-from api.main import _assert_field_in_tenant, _db_unavailable, require_permission, tenant_connection
+from api.platform_runtime import (
+    _assert_field_in_tenant,
+    _db_unavailable,
+    require_permission,
+    tenant_connection,
+)
 
 router = APIRouter()
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")

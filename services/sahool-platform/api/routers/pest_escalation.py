@@ -21,7 +21,7 @@ from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.api_models import PestEscalationRequest
-from api.main import _get_workflow_store, require_permission, tenant_connection
+from api.platform_runtime import _get_workflow_store, require_permission, tenant_connection
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -104,11 +104,11 @@ async def pest_escalation_run(
         # (server-side, with provenance). No database ⇒ no facts ⇒ evidence_unavailable.
         from core.farm_operations_ledger import threadsafe_farm_context_fn
 
-        from api import main as api_main
+        from api import platform_runtime
 
         sink: dict = {}
         farm_fn = None
-        if api_main._DB_POOL is not None:
+        if platform_runtime._DB_POOL is not None:
             farm_fn = threadsafe_farm_context_fn(
                 loop,
                 lambda: tenant_connection(user),

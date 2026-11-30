@@ -26,7 +26,7 @@ from core.variety_suitability import (
 )
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api.main import require_permission
+from api.platform_runtime import require_permission
 
 router = APIRouter()
 

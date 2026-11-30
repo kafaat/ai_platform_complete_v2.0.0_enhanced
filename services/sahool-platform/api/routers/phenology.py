@@ -28,7 +28,7 @@ from core.season_phenology import (
 )
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.main import _db_unavailable, require_permission, tenant_connection
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
 

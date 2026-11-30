@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException
 # مستخدِم آخر لـ DataSource/Measurement/TemporalArbiter فأصبحت يتيمة (F401) —
 # حُلّت بنقل الاستيراد إلى الموجِّه من مصدره مباشرةً (api.temporal_arbitration).
 from api.api_models import TemporalCheckRequest, TemporalCoherenceRequest
-from api.main import _parse_iso_utc, get_current_user
+from api.platform_runtime import _parse_iso_utc, get_current_user
 from api.temporal_arbitration import DataSource, Measurement, TemporalArbiter
 
 router = APIRouter()

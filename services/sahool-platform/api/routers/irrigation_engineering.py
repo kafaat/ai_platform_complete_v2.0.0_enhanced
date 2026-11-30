@@ -48,7 +48,7 @@ from api.irrigation_manual_ledger_bridge import (
     build_manual_water_ledger_event,
     verify_manual_as_applied,
 )
-from api.main import require_permission, tenant_connection
+from api.platform_runtime import require_permission, tenant_connection
 
 router = APIRouter(prefix="/api/v1/irrigation/engineering", tags=["irrigation-engineering"])
 

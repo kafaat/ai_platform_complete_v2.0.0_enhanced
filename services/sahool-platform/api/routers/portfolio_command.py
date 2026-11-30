@@ -21,7 +21,7 @@ from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from api.main import get_current_user
+from api.platform_runtime import get_current_user
 from api.portfolio_allocation import PortfolioField
 from api.portfolio_command import (
     ConstraintSource,

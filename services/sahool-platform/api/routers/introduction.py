@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends
 
 from api.api_models import FieldFitRequest
 from api.crop_introduction import crop_card, list_candidates
-from api.main import get_current_user
+from api.platform_runtime import get_current_user
 
 router = APIRouter()
 

@@ -55,7 +55,7 @@ from api.irrigation_recommendation_policy import (
     recommend_irrigation,
 )
 from api.irrigation_state_guard import assess_irrigation_state
-from api.main import get_current_user, require_permission, tenant_connection
+from api.platform_runtime import get_current_user, require_permission, tenant_connection
 from api.soil_enrichment import extract_texture, latest_lab_texture_row, soil_water_provenance
 from api.soil_hydraulic_client import get_field_waterlogging
 from api.soil_water import soil_water_params

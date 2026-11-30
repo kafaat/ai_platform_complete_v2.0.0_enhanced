@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field
 
 from api.alert_models import _ALERT_SEVERITIES
 from api.api_models import NotificationPreferences
-from api.main import (
+from api.platform_runtime import (
     _NOTIF_EVENT_TYPES,
     _PREF_SELECT_COLS,
     _db_unavailable,

@@ -14,7 +14,7 @@ from __future__ import annotations
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
 
-from api.main import _OFFLINE_QUEUE, get_current_user
+from api.platform_runtime import _OFFLINE_QUEUE, get_current_user
 
 router = APIRouter()
 

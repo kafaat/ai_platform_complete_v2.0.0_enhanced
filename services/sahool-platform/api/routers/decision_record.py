@@ -41,8 +41,13 @@ from api.decision_sor_mode import (
     assert_platform_may_write_decision_sor,
     get_platform_decision_sor_mode,
 )
-from api.main import _db_unavailable, _emit_domain_event, require_permission, tenant_connection
 from api.outcome_measurement import measure_outcome
+from api.platform_runtime import (
+    _db_unavailable,
+    _emit_domain_event,
+    require_permission,
+    tenant_connection,
+)
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
