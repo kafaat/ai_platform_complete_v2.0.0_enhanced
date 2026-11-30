@@ -918,6 +918,42 @@ def _effective_resolution_m(sampling: dict | None) -> float | None:
     return max(sizes)
 
 
+_SATELLITE_BY_SOURCE_FORMAT = {
+    "sentinel2_l2a": "Sentinel-2 L2A",
+    "sentinel2_l1c": "Sentinel-2 L1C",
+    "landsat8": "Landsat 8/9",
+}
+# Product-name prefixes: Sentinel-2 (ESA/CDSE/Earth Search) and Landsat Collection 2 scenes.
+_SATELLITE_BY_SCENE_PREFIX = (
+    ("S2A_MSIL2A", "Sentinel-2 L2A"),
+    ("S2B_MSIL2A", "Sentinel-2 L2A"),
+    ("S2C_MSIL2A", "Sentinel-2 L2A"),
+    ("S2A_MSIL1C", "Sentinel-2 L1C"),
+    ("S2B_MSIL1C", "Sentinel-2 L1C"),
+    ("S2C_MSIL1C", "Sentinel-2 L1C"),
+    ("LC08", "Landsat 8"),
+    ("LC09", "Landsat 9"),
+)
+
+
+def _satellite_label(provenance: dict | None) -> str | None:
+    """Mission/product of the NDVI observation from its own provenance, else ``None``.
+
+    The response used to say "Sentinel-2 L2A" for every analysis, including Landsat and
+    custom/drone products. Only the observation's recorded source format or scene id may
+    name the satellite; anything else stays unknown.
+    """
+    if not isinstance(provenance, dict):
+        return None
+    label = _SATELLITE_BY_SOURCE_FORMAT.get(str(provenance.get("source_format") or "").lower())
+    if label:
+        return label
+    scene = str(provenance.get("scene_id") or "").upper()
+    return next(
+        (name for prefix, name in _SATELLITE_BY_SCENE_PREFIX if scene.startswith(prefix)), None
+    )
+
+
 def _response_resolution_m(index_quality: dict, observed: list[str]) -> float | None:
     """One response-level resolution only when every observed index reported one."""
     sizes = [_effective_resolution_m(index_quality[k].get("spatial_sampling")) for k in observed]
@@ -1149,7 +1185,7 @@ async def run_analysis(
             "فرضيّات واقتراحات فحص مبنيّة على مؤشّرات تقديريّة؛ القرارات التنفيذيّة لخدمة القرار."
         ),
         "analyzed_at": datetime.now(UTC).isoformat(),
-        "satellite": "Sentinel-2 L2A",
+        "satellite": _satellite_label((index_quality.get("ndvi") or {}).get("provenance")),
         # Coarsest effective resolution of the observed indices — null when any of them
         # did not report its sampling (a fixed 10 m mislabelled 20 m NDMI/MSI products).
         "resolution_m": _response_resolution_m(index_quality, observed_indices),
