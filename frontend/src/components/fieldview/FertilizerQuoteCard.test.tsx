@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({ post: vi.fn(), scope: vi.fn(), capabilities: v
 vi.mock('../../services/api/client', () => ({ kongApi: { post: mocks.post } }));
 vi.mock('../../lib/authStorage', () => ({ getAuthScope: mocks.scope }));
 vi.mock('../../hooks/useManagerConsole', () => ({ useCostCategories: mocks.capabilities }));
-vi.mock('../../hooks/useAuth', () => ({ useAuthQueryIdentity: mocks.identity }));
+vi.mock('../../hooks/useAuth', () => ({ useAuthQueryIdentity: mocks.identity, useTenantId: () => mocks.identity()?.[0] }));
 vi.mock('../../hooks/useWaterFieldOps', () => ({ useNutrient4rPlan: mocks.nutrient }));
 
 const planning = {
