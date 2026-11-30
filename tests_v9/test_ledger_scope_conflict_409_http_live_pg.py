@@ -44,6 +44,10 @@ def _why() -> str:
             for table in TABLES:
                 if await conn.fetchval("SELECT to_regclass($1)", f"public.{table}") is None:
                     return f"schema not migrated ({table} missing)"
+            if not await conn.fetchval(
+                "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user"
+            ):
+                return "seeding needs a DSN whose role bypasses RLS (TEST_DATABASE_ADMIN_URL)"
             return ""
         finally:
             await conn.close()
