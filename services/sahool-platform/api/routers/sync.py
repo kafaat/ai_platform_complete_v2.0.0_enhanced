@@ -171,6 +171,7 @@ async def sync(
     # مستخدمٍ آخر)، وتُعلَن لكلّ عمليّة في op_status بدل رفض الدفعة كلّها.
     forbidden_status: dict[str, str] = {}
     queue_full_status: dict[str, str] = {}
+    replayed_status: dict[str, str] = {}
     for raw_op in incoming_ops:
         try:
             normalized = normalize_offline_operation(raw_op)
@@ -197,14 +198,26 @@ async def sync(
         else:
             kind = OperationKind(raw_kind)
 
-        client_op_id = normalized.get("op_id")
-        if client_op_id:
-            existing = _OFFLINE_QUEUE.find_operation(tenant_id, client_op_id)
-            if existing is not None and existing.status == SyncStatus.QUEUED:
-                # إعادة إرسال idempotent لعمليّة ما تزال معلّقة: لا نكرّر الإدراج ولا نُعلّمها
-                # queue_full بل نتركها تأخذ نتيجتها الفعليّة من دفعة التصريف.
-                op_ids.append(existing.op_id)
-                continue
+        if normalized.get("op_id"):
+            existing = _OFFLINE_QUEUE.find_operation(tenant_id, normalized["op_id"])
+            if existing is not None:
+                if existing.status == SyncStatus.QUEUED:
+                    # إعادة إرسال idempotent لعمليّة ما تزال معلّقة: لا نكرّر الإدراج ولا نُعلّمها
+                    # queue_full بل نتركها تأخذ نتيجتها الفعليّة من دفعة التصريف.
+                    op_ids.append(existing.op_id)
+                    continue
+                if existing.status == SyncStatus.SYNCED:
+                    op_ids.append(existing.op_id)
+                    replayed_status[existing.op_id] = "synced"
+                    continue
+                if existing.status == SyncStatus.FAILED:
+                    op_ids.append(existing.op_id)
+                    replayed_status[existing.op_id] = "failed"
+                    continue
+                if existing.status == SyncStatus.CONFLICTED:
+                    op_ids.append(existing.op_id)
+                    replayed_status[existing.op_id] = "conflict"
+                    continue
 
         op = record_operation_offline(
             _OFFLINE_QUEUE,
@@ -216,8 +229,8 @@ async def sync(
         # Preserve stable mobile operation ID when supplied. This closes the cross-request
         # idempotency gap for offline retries after weak connectivity; legacy clients that
         # omit it keep the old server-generated behavior.
-        if client_op_id:
-            op.op_id = client_op_id
+        if normalized.get("op_id"):
+            op.op_id = normalized["op_id"]
         op_ids.append(op.op_id)
         if op.status == SyncStatus.FAILED:
             queue_full_status[op.op_id] = "queue_full"
@@ -242,13 +255,14 @@ async def sync(
     conflicted = 0
     # حالة لكلّ عمليّة (op_id → applied/conflict/synced/queued/forbidden/queue_full) لتعرفها الواجهة وتحسم
     # تعارض field.update (409) محلّياً بدل تخمين عامّ من العدّادات الكلّيّة.
-    op_status: dict[str, str] = {**forbidden_status, **queue_full_status}
+    op_status: dict[str, str] = {**forbidden_status, **queue_full_status, **replayed_status}
     forbidden = len(forbidden_status)
     queue_full = len(queue_full_status)
     if api_main._DB_POOL is not None:
         from api.offline_pending_db import (
             claim_pending,
             enqueue_pending,
+            get_pending_status,
             mark_failed,
             mark_processed,
         )
@@ -281,6 +295,20 @@ async def sync(
                     logging.warning("sync: claim failed for %s: %s", op.op_id, exc)
                     claimed = False
                 if not claimed:
+                    durable_status: str | None = None
+                    try:
+                        async with conn.transaction():  # savepoint
+                            durable_status = await get_pending_status(conn, op_id=op.op_id)
+                    except Exception as exc:  # noqa: BLE001 — fail-safe: تعذّر القراءة ⇒ تبقى معلّقة
+                        logging.warning("sync: status lookup failed for %s: %s", op.op_id, exc)
+                    if durable_status == "processed":
+                        _OFFLINE_QUEUE.mark_status(tenant_id, op.op_id, SyncStatus.SYNCED)
+                        op_status[op.op_id] = "synced"
+                        continue
+                    if durable_status == "failed":
+                        _OFFLINE_QUEUE.mark_status(tenant_id, op.op_id, SyncStatus.FAILED)
+                        op_status[op.op_id] = "failed"
+                        continue
                     _OFFLINE_QUEUE.mark_status(tenant_id, op.op_id, SyncStatus.QUEUED)
                     op_status[op.op_id] = "queued"
                     pending_retry += 1
@@ -336,7 +364,9 @@ async def sync(
         )
 
     duration_ms = round((datetime.now(UTC) - started).total_seconds() * 1000, 2)
-    if not batch and not forbidden and not queue_full:
+    if not batch and not forbidden and not queue_full and replayed_status:
+        reason = "✅ عمليّات مُزامَنة مسبقاً (إعادة إرسال)"
+    elif not batch and not forbidden and not queue_full:
         reason = "✅ لا عمليّات معلّقة للـsync"
     elif not batch and queue_full and not forbidden:
         reason = f"⚠️ طابور المزامنة ممتلئ: تعذّر قبول {queue_full} عمليّة"
