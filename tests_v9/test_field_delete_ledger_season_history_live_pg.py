@@ -70,7 +70,9 @@ def test_a_field_whose_closed_season_has_ledger_rows_is_refused_409_and_nothing_
     from fastapi import HTTPException
 
     async def scenario(conn):
-        await conn.execute("INSERT INTO farm_operation_ledger VALUES ('op1', 's_a'), ('op2', 's_a')")
+        await conn.execute(
+            "INSERT INTO farm_operation_ledger VALUES ('op1', 's_a'), ('op2', 's_a')"
+        )
         with pytest.raises(HTTPException) as caught:
             async with conn.transaction():
                 await field_context.delete_field_row(conn, "f_a", "حذف الحقل")

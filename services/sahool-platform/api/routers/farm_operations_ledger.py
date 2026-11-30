@@ -75,6 +75,26 @@ async def _assert_owned(conn, tenant_id: str, kind: str, value: str | None) -> N
         raise HTTPException(status_code=404, detail=detail)
 
 
+async def _assert_scope_consistent(
+    conn,
+    tenant_id: str,
+    *,
+    field_id: str | None,
+    season_id: str | None,
+    farm_id: str | None = None,
+    production_unit_id: str | None = None,
+) -> None:
+    if detail := await ledger_core.scope_conflict(
+        conn,
+        tenant_id,
+        field_id=field_id,
+        season_id=season_id,
+        farm_id=farm_id,
+        production_unit_id=production_unit_id,
+    ):
+        raise HTTPException(status_code=409, detail=detail)
+
+
 async def _assert_season_in_tenant(conn, tenant_id: str, season_id: str | None) -> None:
     await _assert_owned(conn, tenant_id, "season", season_id)
 
@@ -179,6 +199,14 @@ async def create_operation_ledger_record(
                 await _assert_season_in_tenant(conn, tenant_id, req.season_id)
                 await _assert_production_unit_in_tenant(conn, tenant_id, req.production_unit_id)
                 await _assert_farm_in_tenant(conn, tenant_id, req.farm_id)
+                await _assert_scope_consistent(
+                    conn,
+                    tenant_id,
+                    field_id=req.field_id,
+                    season_id=req.season_id,
+                    farm_id=req.farm_id,
+                    production_unit_id=req.production_unit_id,
+                )
                 async with conn.transaction():
                     await conn.execute(
                         """INSERT INTO farm_operation_ledger
@@ -582,6 +610,13 @@ async def create_revenue_record(
                 await _assert_field_in_tenant(conn, req.field_id)
             await _assert_season_in_tenant(conn, tenant_id, req.season_id)
             await _assert_production_unit_in_tenant(conn, tenant_id, req.production_unit_id)
+            await _assert_scope_consistent(
+                conn,
+                tenant_id,
+                field_id=req.field_id,
+                season_id=req.season_id,
+                production_unit_id=req.production_unit_id,
+            )
             await conn.execute(
                 """INSERT INTO farm_revenue_records
                    (revenue_id, tenant_id, season_id, production_unit_id, field_id, revenue_date,
