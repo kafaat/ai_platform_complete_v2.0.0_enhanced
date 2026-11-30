@@ -854,9 +854,7 @@ def test_rtk_earthworks_rejects_datum_mismatch_before_gridding():
     survey = _lattice_result()
     boundary, plane = _rtk_earthworks_design(datum="local BM-3")
     with pytest.raises(EarthworksInputError, match="vertical datum"):
-        compute_earthworks_from_rtk(
-            survey, boundary, plane, cell_size_m=1.0, search_radius_m=1.0
-        )
+        compute_earthworks_from_rtk(survey, boundary, plane, cell_size_m=1.0, search_radius_m=1.0)
 
 
 def test_rtk_earthworks_rejects_intake_only_crs():
@@ -866,6 +864,4 @@ def test_rtk_earthworks_rejects_intake_only_crs():
     assert survey.ok
     boundary, plane = _rtk_earthworks_design()
     with pytest.raises(EarthworksInputError, match="verified projected-metric"):
-        compute_earthworks_from_rtk(
-            survey, boundary, plane, cell_size_m=1.0, search_radius_m=1.0
-        )
+        compute_earthworks_from_rtk(survey, boundary, plane, cell_size_m=1.0, search_radius_m=1.0)

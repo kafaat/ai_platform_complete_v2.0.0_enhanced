@@ -33,7 +33,13 @@ pytestmark = pytest.mark.unit
 from api.feasibility_models import FeasibilityRequest  # noqa: E402
 from test_farmland_p1_network import request_for, run  # noqa: E402
 from test_hourly_energy_aware_irrigation_mpc import forecast, gate, solve, water  # noqa: E402
-from test_rtk_survey import _csv, _import, _lattice_result, _row, _rtk_earthworks_design  # noqa: E402
+from test_rtk_survey import (  # noqa: E402
+    _csv,
+    _import,
+    _lattice_result,
+    _row,
+    _rtk_earthworks_design,
+)
 
 YEAR_HOURS = 8760
 EARTHWORKS_DIGEST = "9" * 64
@@ -807,19 +813,13 @@ def test_rtk_design_quantities_feed_existing_shared_lifecycle_costs():
     from shared.precision_agriculture.earthworks import compute_earthworks_from_rtk
 
     boundary, plane = _rtk_earthworks_design()
-    plane = replace(
-        plane, reference_elevation_m=1500.01, main_slope_pct=0.0, cross_slope_pct=0.0
-    )
+    plane = replace(plane, reference_elevation_m=1500.01, main_slope_pct=0.0, cross_slope_pct=0.0)
     result = compute_earthworks_from_rtk(
         _lattice_result(), boundary, plane, cell_size_m=1.0, search_radius_m=1.0
     )
     assert result["status"] == "complete"
     # Independent analytic control: 100 one-square-metre cells on the known plane.
-    depths = [
-        0.004 * (c + 0.5) - 0.002 * (r + 0.5) - 0.01
-        for r in range(10)
-        for c in range(10)
-    ]
+    depths = [0.004 * (c + 0.5) - 0.002 * (r + 0.5) - 0.01 for r in range(10) for c in range(10)]
     cut = round(sum(max(d, 0.0) for d in depths), 3)
     fill = round(sum(max(-d, 0.0) for d in depths), 3)
     assert cut > 0 and fill > 0
@@ -832,7 +832,9 @@ def test_rtk_design_quantities_feed_existing_shared_lifecycle_costs():
     # The richer evidence output is intentionally not a strict QuantityItem.
     with pytest.raises(ValidationError):
         _evaluate(
-            dict(_scenario(), shared_quantity_items=result["quantities"], shared_unit_rates=_rates())
+            dict(
+                _scenario(), shared_quantity_items=result["quantities"], shared_unit_rates=_rates()
+            )
         )
     report = _evaluate(dict(_scenario(), shared_quantity_items=items, shared_unit_rates=_rates()))
     plain = _evaluate(_scenario())
@@ -847,6 +849,7 @@ def test_rtk_design_quantities_feed_existing_shared_lifecycle_costs():
     assert partial["status"] == "partial_coverage"
     assert "costing_quantity_items" not in partial
 
+
 def test_farm180_rtk_network_lifecycle():
     """Synthetic design and two 50-ha pivots across two seasons, not field evidence."""
     from shared.precision_agriculture.earthworks import (
@@ -858,9 +861,7 @@ def test_farm180_rtk_network_lifecycle():
     ox, oy = 500000.0, 1700000.0
     crs = "EPSG:32638"
     cell = 100.0
-    farm = FieldBoundary(
-        [(ox, oy), (ox + 1800, oy), (ox + 1800, oy + 1000), (ox, oy + 1000)], crs
-    )
+    farm = FieldBoundary([(ox, oy), (ox + 1800, oy), (ox + 1800, oy + 1000), (ox, oy + 1000)], crs)
     assert farm.area_m2 == pytest.approx(1800000)
     survey = _import(
         _csv(

@@ -1174,9 +1174,7 @@ def compute_earthworks_from_rtk(
         horizontal_unit="m",
         vertical_unit="m",
     )
-    result = compute_earthworks(
-        surface, boundary, plane, on_grade_tolerance_m=on_grade_tolerance_m
-    )
+    result = compute_earthworks(surface, boundary, plane, on_grade_tolerance_m=on_grade_tolerance_m)
     result["rtk_grid_provenance"] = {
         "basis": "interpolated_survey_design_estimate",
         "grid_digest": grid["digest"],
