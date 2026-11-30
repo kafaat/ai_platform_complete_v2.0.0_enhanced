@@ -18,7 +18,7 @@ import os
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from api.execution_lineage import lineage_link_row
+from api.execution_lineage import REF_EXISTS_SQL, lineage_link_row
 from api.main import (
     Permission,
     UserSchema,
@@ -64,9 +64,8 @@ async def link_lineage_ref(
 ) -> dict:
     """يربط مرجعاً قائماً (dec_/disp_/command_id/…) بمعرّف نَسَب عالميّ موحّد (lin_).
 
-    404 إن كانت الميزة مُطفأة. الربط إضافيّ فوق المعرّفات القائمة (لا إعادة تسمية). يُسَكّ
-    lineage_id إن غاب. ON CONFLICT (tenant,ref_type,ref_id) DO NOTHING ⇒ ربط آمن متكرّر
-    (idempotent). يُصدِر LINEAGE_LINKED عبر outbox. 400 لنوع مرجع مجهول، 503 عند تعذّر القاعدة.
+    404 إن كانت الميزة مُطفأة أو المرجع غير موجود للمستأجِر. يُسَكّ lineage_id إن غاب. ربطٌ
+    متكرّر آمن (ON CONFLICT DO NOTHING) ويُصدِر LINEAGE_LINKED. 400 لنوع مجهول، 503 للقاعدة.
     """
     if not _lineage_enabled():
         raise HTTPException(
@@ -80,7 +79,9 @@ async def link_lineage_ref(
 
     try:
         async with tenant_connection(user) as conn:
-            # كلّ مرجع يُربَط مرّةً (UNIQUE tenant,ref_type,ref_id) — ربط متكرّر آمن.
+            exists_sql = REF_EXISTS_SQL[link["ref_type"]]
+            if not await conn.fetchval(exists_sql, link["ref_id"], str(user.tenant_id)):
+                raise HTTPException(status_code=404, detail="المرجع غير موجود ضمن هذا المستأجِر")
             await conn.execute(
                 """INSERT INTO lineage_link (lineage_id, tenant_id, ref_type, ref_id)
                    VALUES ($1, $2::uuid, $3, $4)
@@ -90,7 +91,6 @@ async def link_lineage_ref(
                 link["ref_type"],
                 link["ref_id"],
             )
-            # تدقيق: حدث domain عبر outbox ضمن المعاملة (best-effort داخل _emit).
             await _emit_domain_event(
                 conn,
                 user,

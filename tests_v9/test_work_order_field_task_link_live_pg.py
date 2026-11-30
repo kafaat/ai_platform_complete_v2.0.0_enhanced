@@ -212,7 +212,15 @@ async def _with_world(monkeypatch, scenario):
         await pool.close()
         try:
             for tenant in world.tenants.values() if "world" in locals() else ():
-                for table in ("field_tasks", "work_orders", "fields", "farms", "users"):
+                for table in (
+                    "lineage_link",
+                    "commands",
+                    "field_tasks",
+                    "work_orders",
+                    "fields",
+                    "farms",
+                    "users",
+                ):
                     await owner.execute(f"DELETE FROM {table} WHERE tenant_id = $1::uuid", tenant)
         finally:
             if role:
@@ -442,6 +450,49 @@ def test_chemical_work_order_needs_the_tenants_stored_delivered_recommendation(m
             list(w.tenants.values()),
         )
         assert [r["wo_type"] for r in rows] == ["spraying"]
+
+    _run(monkeypatch, scenario)
+
+
+# ── Unified lineage: a link needs a reference that exists in the caller's tenant ─────────
+# POST /api/v1/lineage/link persisted any ref_id — an invented id, or another tenant's — so an
+# accountability chain could be built on a reference that does not exist.
+
+
+def test_lineage_link_refuses_a_reference_absent_from_the_callers_tenant(monkeypatch):
+    monkeypatch.setenv("FEATURE_UNIFIED_LINEAGE", "true")
+
+    async def scenario(w: _World):
+        command_id = str(uuid.uuid4())
+        await w.owner.execute(
+            "INSERT INTO commands (command_id, command_type, actor_id, tenant_id, payload, source)"
+            " VALUES ($1::uuid, 'lineage.test', 'u', $2::uuid, '{}'::jsonb, 'web')",
+            command_id,
+            w.tenants["a"],
+        )
+
+        async def link(tenant_key, ref_type, ref_id):
+            w.act_as(tenant_key)
+            return await w.client.post(
+                "/api/v1/lineage/link", json={"ref_type": ref_type, "ref_id": ref_id}
+            )
+
+        ok = await link("a", "command", command_id)
+        assert ok.status_code == 200, ok.text
+        assert ok.json()["ref_id"] == command_id
+        for tenant_key, ref_type, ref_id in (
+            ("b", "command", command_id),  # another tenant's command
+            ("a", "decision", "dec_never_issued"),
+            ("a", "outcome", "out_never_recorded"),
+        ):
+            refused = await link(tenant_key, ref_type, ref_id)
+            assert refused.status_code == 404, refused.text
+        rows = await w.owner.fetch(
+            "SELECT tenant_id::text AS tenant_id, ref_id FROM lineage_link"
+            " WHERE tenant_id = ANY($1::uuid[])",
+            list(w.tenants.values()),
+        )
+        assert [(r["tenant_id"], r["ref_id"]) for r in rows] == [(w.tenants["a"], command_id)]
 
     _run(monkeypatch, scenario)
 

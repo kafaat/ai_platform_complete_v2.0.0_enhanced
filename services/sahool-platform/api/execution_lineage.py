@@ -17,6 +17,17 @@ import uuid
 # أنواع المراجع القابلة للربط — المجموعة المغلقة (تطابق CHECK في migration v82).
 REF_TYPES: tuple[str, ...] = ("decision", "dispatch", "command", "execution", "outcome")
 
+# وجود المرجع ضمن المستأجِر قبل ربطه: كان /lineage/link يُديم أيّ ref_id (حتّى مرجعاً لا وجود
+# له أو لمستأجِرٍ آخر) فتُبنى سلسلة مساءلة على معرّفٍ مُختلَق. استعلامٌ ثابت لكلّ نوع
+# ($1 = ref_id، $2 = tenant_id) بشرط مستأجِر صريح فوق RLS.
+REF_EXISTS_SQL: dict[str, str] = {
+    "decision": "SELECT 1 FROM decision_record WHERE decision_id = $1 AND tenant_id = $2::uuid",
+    "dispatch": "SELECT 1 FROM dispatch_decisions WHERE decision_id = $1 AND tenant_id = $2::uuid",
+    "command": "SELECT 1 FROM commands WHERE command_id::text = $1 AND tenant_id = $2::uuid",
+    "execution": "SELECT 1 FROM execution_ledger WHERE ledger_id = $1 AND tenant_id = $2::uuid",
+    "outcome": "SELECT 1 FROM outcome_record WHERE outcome_id = $1 AND tenant_id = $2::uuid",
+}
+
 # بادئة المعرّف العالميّ الموحّد — مميَّزة عن dec_/disp_/led_ القائمة (لا تصادم).
 LINEAGE_PREFIX = "lin_"
 
