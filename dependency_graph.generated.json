@@ -1,5 +1,5 @@
 {
-  "edge_count": 1172,
+  "edge_count": 1167,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -2142,16 +2142,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/execution_lineage.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://commands",
-      "to": "db://commands",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/routers/kc_timeseries.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -2219,16 +2209,6 @@
       "relation": "READS",
       "resource": "db://decision_policies",
       "to": "db://decision_policies",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/execution_lineage.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://decision_record",
-      "to": "db://decision_record",
       "to_kind": "resource"
     },
     {
@@ -2349,16 +2329,6 @@
       "relation": "READS",
       "resource": "db://device_telemetry",
       "to": "db://device_telemetry",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/execution_lineage.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://dispatch_decisions",
-      "to": "db://dispatch_decisions",
       "to_kind": "resource"
     },
     {
@@ -2659,16 +2629,6 @@
       "relation": "READS",
       "resource": "db://evidence_graph_nodes",
       "to": "db://evidence_graph_nodes",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/execution_lineage.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://execution_ledger",
-      "to": "db://execution_ledger",
       "to_kind": "resource"
     },
     {
@@ -4889,16 +4849,6 @@
       "relation": "READS",
       "resource": "db://onboarding_responses",
       "to": "db://onboarding_responses",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/execution_lineage.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://outcome_record",
-      "to": "db://outcome_record",
       "to_kind": "resource"
     },
     {
@@ -11740,7 +11690,7 @@
     "CALLS": 47,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 643,
+    "READS": 638,
     "ROUTES_TO": 82,
     "WRITES": 393
   },
@@ -11757,8 +11707,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1037,
-      "resolved": 1036,
+      "observed": 1032,
+      "resolved": 1031,
       "unresolved_component_paths": 0
     }
   }

@@ -2746,7 +2746,7 @@
       "kind": "lineage_stage",
       "stage": "outcome",
       "order": 9,
-      "evidence_count": 66,
+      "evidence_count": 65,
       "owners": [
         "database",
         "decision-service",
@@ -2784,7 +2784,6 @@
         "services/sahool-platform/api/agronomic_replay.py",
         "services/sahool-platform/api/decision_service_client.py",
         "services/sahool-platform/api/execution_feedback.py",
-        "services/sahool-platform/api/execution_lineage.py",
         "services/sahool-platform/api/field_season_projection.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/learning_feedback.py",
@@ -3803,7 +3802,7 @@
         "services/vegetation-analysis-service/routers/outcomes.py"
       ],
       "source_evidence_count": 54,
-      "target_evidence_count": 66,
+      "target_evidence_count": 65,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3851,7 +3850,7 @@
         "services/vegetation-analysis-service/post_execution_bridge.py",
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
-      "source_evidence_count": 66,
+      "source_evidence_count": 65,
       "target_evidence_count": 420,
       "static_supported": true,
       "runtime_verified": false
@@ -3862,5 +3861,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "cb6f419b795606afe892ea90894ffa585fcbcad117b7359bfb01743294cedae6"
+  "content_sha256": "e7d16b4e5224a2edebdad38fc37f0a335d0a977bcb5b802a3137e8b3525d304c"
 }

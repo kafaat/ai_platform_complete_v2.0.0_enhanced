@@ -23,7 +23,7 @@
 | 6 | `authorization` | `sahool-platform` | 227 |
 | 7 | `request` | `decision-service` | 51 |
 | 8 | `receipt` | `decision-service` | 54 |
-| 9 | `outcome` | `sahool-platform` | 66 |
+| 9 | `outcome` | `sahool-platform` | 65 |
 | 10 | `learning` | `sahool-platform` | 420 |
 
 ## Remaining static gaps

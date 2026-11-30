@@ -2746,8 +2746,7 @@
       "code_readers": [
         "services/sahool-platform/api/command_store.py",
         "services/sahool-platform/api/data_lineage.py",
-        "services/sahool-platform/api/event_replay.py",
-        "services/sahool-platform/api/execution_lineage.py"
+        "services/sahool-platform/api/event_replay.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/command_store.py"
@@ -2937,7 +2936,6 @@
         "services/decision-service/tests/test_migration_036_correlation_pg16.py",
         "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
         "services/decision-service/tests/test_wx10_7_decision_review.py",
-        "services/sahool-platform/api/execution_lineage.py",
         "services/sahool-platform/api/routers/agronomic_replay.py",
         "services/sahool-platform/api/routers/decision_explain.py",
         "services/sahool-platform/api/routers/decision_record.py",
@@ -3058,7 +3056,6 @@
       "code_readers": [
         "services/decision-service/persistence.py",
         "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
-        "services/sahool-platform/api/execution_lineage.py",
         "services/sahool-platform/api/routers/decision_dispatch.py",
         "services/sahool-platform/api/routers/decision_impact.py",
         "services/sahool-platform/api/routers/field_twin.py",
@@ -3316,7 +3313,6 @@
     {
       "code_readers": [
         "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
-        "services/sahool-platform/api/execution_lineage.py",
         "services/sahool-platform/api/routers/decision_dispatch.py",
         "services/sahool-platform/api/routers/decision_impact.py",
         "services/sahool-platform/api/routers/execution_feedback.py",
@@ -6214,7 +6210,6 @@
         "services/decision-service/tests/test_outcome_reconcile_order_live_pg.py",
         "services/decision-service/tests/test_snapshot_id_validation.py",
         "services/decision-service/tests/test_wx10_12_execution_outcome.py",
-        "services/sahool-platform/api/execution_lineage.py",
         "services/sahool-platform/api/routers/agronomic_replay.py",
         "services/sahool-platform/api/routers/calibration.py",
         "services/sahool-platform/api/routers/decision_explain.py",
