@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from api.gdd_tracker import GDD_CROP_PARAMS, stage_result_from_cumulative
-from api.irrigation_models import resolve_day_of_year
+from api.irrigation_models import resolve_day_of_year, resolve_latitude
 from api.main import (
     UserSchema,
     WhatIfPlantingRequest,
@@ -202,24 +202,25 @@ async def scenario_temperature(
     الوحيد؛ temp-only ⇒ Hargreaves). تعذّر المحرّك ⇒ 503 fail-closed (لا نواة محلّيّة).
     """
     day_of_year, day_of_year_source = resolve_day_of_year(req.day_of_year)
+    latitude, latitude_source = resolve_latitude(req.latitude_deg)
     w = _WInput(
         t_min_c=req.t_min_c,
         t_max_c=req.t_max_c,
-        latitude_deg=req.latitude_deg,
+        latitude_deg=latitude,
         elevation_m=req.elevation_m,
         day_of_year=day_of_year,
     )
     base_et0, method = await _engine_et0(
         t_min_c=req.t_min_c,
         t_max_c=req.t_max_c,
-        lat_deg=req.latitude_deg,
+        lat_deg=latitude,
         elevation_m=req.elevation_m,
         day_of_year=day_of_year,
     )
     scen_et0, _ = await _engine_et0(
         t_min_c=req.t_min_c + req.temp_shift_c,
         t_max_c=req.t_max_c + req.temp_shift_c,
-        lat_deg=req.latitude_deg,
+        lat_deg=latitude,
         elevation_m=req.elevation_m,
         day_of_year=day_of_year,
     )
@@ -233,7 +234,12 @@ async def scenario_temperature(
         scen_et0_mm=scen_et0,
         et0_method=method,
     )
-    return {**out, "day_of_year": day_of_year, "day_of_year_source": day_of_year_source}
+    return {
+        **out,
+        "day_of_year": day_of_year,
+        "day_of_year_source": day_of_year_source,
+        "latitude_source": latitude_source,
+    }
 
 
 @router.post("/api/v1/scenario/planting-date")
@@ -297,17 +303,18 @@ async def scenario_rainfall(
     تعذّر المحرّك ⇒ 503 fail-closed (لا نواة ET0 محلّيّة).
     """
     day_of_year, day_of_year_source = resolve_day_of_year(req.day_of_year)
+    latitude, latitude_source = resolve_latitude(req.latitude_deg)
     w = _WInput(
         t_min_c=req.t_min_c,
         t_max_c=req.t_max_c,
-        latitude_deg=req.latitude_deg,
+        latitude_deg=latitude,
         elevation_m=req.elevation_m,
         day_of_year=day_of_year,
     )
     et0_mm, method = await _engine_et0(
         t_min_c=req.t_min_c,
         t_max_c=req.t_max_c,
-        lat_deg=req.latitude_deg,
+        lat_deg=latitude,
         elevation_m=req.elevation_m,
         day_of_year=day_of_year,
     )
@@ -320,4 +327,9 @@ async def scenario_rainfall(
         et0_mm=et0_mm,
         et0_method=method,
     )
-    return {**out, "day_of_year": day_of_year, "day_of_year_source": day_of_year_source}
+    return {
+        **out,
+        "day_of_year": day_of_year,
+        "day_of_year_source": day_of_year_source,
+        "latitude_source": latitude_source,
+    }

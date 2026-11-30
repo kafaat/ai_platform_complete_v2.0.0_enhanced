@@ -37,7 +37,7 @@ import {
 } from './waterFieldOps';
 
 const wbForm = (over: Partial<WaterBalanceFormText> = {}): WaterBalanceFormText => ({
-  crop: 'wheat', stage: 'mid', tMin: '12', tMax: '28', rainMm: '', latitude: '', elevation: '',
+  crop: 'wheat', stage: 'mid', tMin: '12', tMax: '28', rainMm: '0', latitude: '', elevation: '',
   dayOfYear: '', soilEce: '', waterEcw: '', analysisAgeDays: '', analysisConfidencePct: '', ...over,
 });
 
@@ -116,15 +116,15 @@ describe('stagesForCrop — مفاتيح عقد الخادم فقط، المجه
 });
 
 describe('buildWaterBalanceInput — الإلزاميّ حرارتان ومحصول؛ الاختياريّ عند إدخاله فقط', () => {
-  it('requires crop and both temperatures', () => {
+  it('requires crop, both temperatures and rain', () => {
+    expect(buildWaterBalanceInput(wbForm({ rainMm: '' }))).toBeNull();
     expect(buildWaterBalanceInput(wbForm({ tMin: '' }))).toBeNull();
     expect(buildWaterBalanceInput(wbForm({ tMax: '' }))).toBeNull();
     expect(buildWaterBalanceInput(wbForm({ crop: '  ' }))).toBeNull();
   });
   it('omits untouched optional fields so server defaults stay in charge', () => {
     const input = buildWaterBalanceInput(wbForm());
-    expect(input).toEqual({ crop: 'wheat', stage: 'mid', t_min_c: 12, t_max_c: 28 });
-    expect(input).not.toHaveProperty('rain_mm');
+    expect(input).toEqual({ crop: 'wheat', stage: 'mid', t_min_c: 12, t_max_c: 28, rain_mm: 0 });
     expect(input).not.toHaveProperty('soil_ece');
   });
   it('sends salinity analysis only when provided, confidence as 0-1 fraction', () => {

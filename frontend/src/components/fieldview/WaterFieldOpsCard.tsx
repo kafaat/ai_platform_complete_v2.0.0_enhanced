@@ -386,12 +386,12 @@ export default function WaterFieldOpsCard({ fieldId, cropLabel, enabled = true }
             </select>
             <NumField id="wfo-wb-tmin" label="الصغرى (°م):" value={wb.tMin} onChange={setWbField('tMin')} width="w-16" />
             <NumField id="wfo-wb-tmax" label="الكبرى (°م):" value={wb.tMax} onChange={setWbField('tMax')} width="w-16" />
-            <NumField id="wfo-wb-rain" label="مطر اليوم (مم، اختياريّ):" value={wb.rainMm} onChange={setWbField('rainMm')} placeholder="افتراض الخادم 0" width="w-24" />
+            <NumField id="wfo-wb-rain" label="مطر اليوم (مم، إلزاميّ — 0 إن لم يهطل):" value={wb.rainMm} onChange={setWbField('rainMm')} placeholder="0" width="w-24" />
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: T.muted }}>
-            <span className="font-bold" style={{ color: T.ink }}>الموقع (اختياريّ — غيابه يُبقي افتراضات الخادم):</span>
-            <NumField id="wfo-wb-lat" label="عرض:" value={wb.latitude} onChange={setWbField('latitude')} placeholder="15.5" width="w-16" />
-            <NumField id="wfo-wb-elev" label="ارتفاع (م):" value={wb.elevation} onChange={setWbField('elevation')} placeholder="2000" width="w-20" />
+            <span className="font-bold" style={{ color: T.ink }}>الموقع (اختياريّ — غيابه يجعل ET₀ متدهوراً مُعلَناً):</span>
+            <NumField id="wfo-wb-lat" label="عرض:" value={wb.latitude} onChange={setWbField('latitude')} placeholder="عرض الحقل" width="w-16" />
+            <NumField id="wfo-wb-elev" label="ارتفاع (م):" value={wb.elevation} onChange={setWbField('elevation')} placeholder="ارتفاع الحقل" width="w-20" />
             <NumField id="wfo-wb-doy" label="يوم السنة:" value={wb.dayOfYear} onChange={setWbField('dayOfYear')} placeholder="100" width="w-16" />
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: T.muted }}>
@@ -403,7 +403,7 @@ export default function WaterFieldOpsCard({ fieldId, cropLabel, enabled = true }
           </div>
 
           {!wbReq ? (
-            <div className="text-[10px]" style={{ color: T.faint }}>أدخِل المحصول وحرارتَي اليوم (من قياس) ليحسب الخادم ET₀ ⇒ ETc ⇒ الصافي.</div>
+            <div className="text-[10px]" style={{ color: T.faint }}>أدخِل المحصول وحرارتَي اليوم والمطر (من قياس) ليحسب الخادم ET₀ ⇒ ETc ⇒ الصافي.</div>
           ) : wbQ.isLoading ? (
             <div className="text-[11px]" style={{ color: T.faint }}>جارٍ حساب ميزان الماء…</div>
           ) : wbQ.isError ? (

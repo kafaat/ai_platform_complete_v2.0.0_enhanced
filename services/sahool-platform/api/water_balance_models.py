@@ -19,7 +19,9 @@ class WaterBalanceRequest(Et0WeatherInput):
     stage: str = "mid"  # initial|development|mid|late
     t_min_c: StrictFloat
     t_max_c: StrictFloat
-    rain_mm: float = 0.0
+    # Absent ⇒ None ⇒ 503 WEATHER_PRECIPITATION_INCOMPLETE (as the irrigation recommendation):
+    # an omitted rain is not a measured zero that raises the irrigation need.
+    rain_mm: float | None = None
     ndvi: float | None = None  # إن توفّر ⇒ Kc ديناميكيّ من الغطاء (وإلّا ثابت بالمرحلة)
     forecast_rain_mm: float | None = None  # مطر متوقّع خلال النافذة ⇒ تأجيل (لا خصم كمّيّة)
     forecast_window_days: int = 3
@@ -30,8 +32,10 @@ class WaterBalanceRequest(Et0WeatherInput):
     solar_rad_mj_m2: StrictFloat | None = None
     rh_mean_pct: StrictFloat | None = None
     wind_2m_ms: StrictFloat | None = None
-    latitude_deg: StrictFloat = 15.5
-    elevation_m: StrictFloat = 2000.0
+    # Absent ⇒ None: elevation is declared missing by the engine (degraded); latitude is a
+    # declared, degraded regional assumption (``resolve_latitude``), never silent defaults.
+    latitude_deg: StrictFloat | None = None
+    elevation_m: StrictFloat | None = None
     # لا يوم سنة ثابتاً (كان 100 = أوائل أبريل لكلّ طلب): الغياب ⇒ ``resolve_day_of_year`` من
     # التاريخ الفعليّ ويُعلَن ``day_of_year_source`` في المخرَج (G15).
     day_of_year: StrictInt | None = None

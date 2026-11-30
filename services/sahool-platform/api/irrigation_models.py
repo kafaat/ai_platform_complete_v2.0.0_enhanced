@@ -84,8 +84,11 @@ class IrrigationRecommendationRequest(Et0WeatherInput):
     solar_rad_mj_m2: StrictFloat | None = None
     rh_mean_pct: StrictFloat | None = None
     wind_2m_ms: StrictFloat | None = None
-    latitude_deg: StrictFloat = 15.5
-    elevation_m: StrictFloat = 2000.0
+    # Absent ⇒ None: elevation goes to the engine as missing (declared degraded), latitude is
+    # resolved by ``resolve_latitude`` (a declared, degraded regional assumption), never a
+    # silent 2000 m / 15.5°N reported as validated.
+    latitude_deg: StrictFloat | None = None
+    elevation_m: StrictFloat | None = None
     # G15: لا يوم سنة افتراضيّاً ثابتاً (كان 100 = أوائل أبريل لكلّ طلب). الغياب ⇒ يُشتَقّ
     # من تاريخ الخادم الفعليّ عبر ``resolve_day_of_year`` ويُعلَن مصدره في المخرَج.
     day_of_year: StrictInt | None = None
@@ -121,6 +124,36 @@ class IrrigationRecommendationRequest(Et0WeatherInput):
             "soil_moisture_observed_at": self.soil_moisture_observed_at,
             "soil_moisture_quality_status": self.soil_moisture_quality_status,
         }
+
+
+#: The regional latitude (central Yemen) the request models used to assume silently.
+ASSUMED_LATITUDE_DEG = 15.5
+LATITUDE_ASSUMED = "assumed_regional_default"
+LATITUDE_ASSUMED_LIMITATION = (
+    "latitude_not_supplied — ET0 used an assumed regional latitude of 15.5°N: the value is "
+    "degraded, not validated. Send the field latitude."
+)
+
+
+def resolve_latitude(latitude_deg: float | None) -> tuple[float, str]:
+    """(latitude, source): the request's value, or a DECLARED regional assumption.
+
+    ET0 cannot be computed without latitude (extraterrestrial radiation), and existing clients
+    omit it, so an absent latitude is not refused; it is named and degrades the ET0 product
+    (``declare_assumed_latitude``) instead of passing as a measurement.
+    """
+    if latitude_deg is not None:
+        return float(latitude_deg), "supplied"
+    return ASSUMED_LATITUDE_DEG, LATITUDE_ASSUMED
+
+
+def declare_assumed_latitude(provenance: dict, latitude_source: str) -> dict:
+    """ET0 provenance with the latitude source; an assumed latitude degrades its quality."""
+    out = {**provenance, "latitude_source": latitude_source}
+    if latitude_source == LATITUDE_ASSUMED:
+        out["quality_status"] = "degraded"
+        out["limitations"] = [*(provenance.get("limitations") or []), LATITUDE_ASSUMED_LIMITATION]
+    return out
 
 
 def resolve_day_of_year(day_of_year: int | None, today: date | None = None) -> tuple[int, str]:

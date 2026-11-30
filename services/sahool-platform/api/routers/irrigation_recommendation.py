@@ -45,7 +45,9 @@ from api.irrigation_models import (
     RAINFED_WATER_ASSESSMENT,
     FieldIrrigationRequest,
     IrrigationRecommendationRequest,
+    declare_assumed_latitude,
     resolve_day_of_year,
+    resolve_latitude,
 )
 from api.irrigation_recommendation_policy import (
     irrigation_candidate_confidence,
@@ -142,6 +144,7 @@ async def irrigation_recommendation(
 
     # G15: يوم السنة المُرسَل أو تاريخ الخادم الفعليّ — لا ثابت 100 (مُعلَن المصدر).
     day_of_year, day_of_year_source = resolve_day_of_year(req.day_of_year)
+    latitude, latitude_source = resolve_latitude(req.latitude_deg)
     try:
         et0_prod = await _engine_et0(
             t_min_c=req.t_min_c,
@@ -150,7 +153,7 @@ async def irrigation_recommendation(
             rh_mean_pct=req.rh_mean_pct,
             wind_2m_ms=req.wind_2m_ms,
             day_of_year=day_of_year,
-            latitude_deg=req.latitude_deg,
+            latitude_deg=latitude,
             elevation_m=req.elevation_m,
             tenant_id=getattr(user, "tenant_id", None),
         )
@@ -191,7 +194,7 @@ async def irrigation_recommendation(
     return {
         **recommendation,
         "et0": {
-            **_et0_provenance(et0_prod),
+            **declare_assumed_latitude(_et0_provenance(et0_prod), latitude_source),
             "day_of_year": day_of_year,
             "day_of_year_source": day_of_year_source,
         },

@@ -562,11 +562,13 @@ export interface WaterBalanceFormText {
 export function buildWaterBalanceInput(f: WaterBalanceFormText): WaterBalanceInput | null {
   const tMin = parseMeasure(f.tMin);
   const tMax = parseMeasure(f.tMax);
-  if (!f.crop.trim() || tMin == null || tMax == null) return null;
+  // Rain is required like the temperatures: the server answers 503 without it (an empty field
+  // used to be computed as zero rain, which raises the irrigation need).
+  const rain = parseMeasure(f.rainMm);
+  if (!f.crop.trim() || tMin == null || tMax == null || rain == null) return null;
   const input: WaterBalanceInput = { crop: f.crop.trim(), t_min_c: tMin, t_max_c: tMax };
   if (f.stage) input.stage = f.stage;
-  const rain = parseMeasure(f.rainMm);
-  if (rain != null) input.rain_mm = rain;
+  input.rain_mm = rain;
   const lat = parseMeasure(f.latitude);
   if (lat != null) input.latitude_deg = lat;
   const elev = parseMeasure(f.elevation);

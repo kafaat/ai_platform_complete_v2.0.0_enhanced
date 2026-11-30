@@ -92,8 +92,9 @@ class WeatherInput:
     rh_mean_pct: float | None = None  # الرطوبة النسبيّة %
     wind_2m_ms: float | None = None  # سرعة الرياح عند 2م m/s
     # سياق جغرافي (لـPenman-Monteith و Hargreaves)
-    latitude_deg: float = 15.5  # اليمن ~15°N
-    elevation_m: float = 2000.0  # الهضبة اليمنيّة
+    # Provenance only (ET0 comes from the engine). None = not supplied, never 15.5°N / 2000 m.
+    latitude_deg: float | None = None
+    elevation_m: float | None = None
     day_of_year: int = 100
 
     @property

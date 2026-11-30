@@ -694,8 +694,8 @@ class WhatIfTempRequest(BaseModel):
     t_max_c: float
     temp_shift_c: float
     rain_mm: float = 0.0
-    latitude_deg: float = 15.5
-    elevation_m: float = 2000.0
+    latitude_deg: float | None = None  # None ⇒ declared assumption (resolve_latitude)
+    elevation_m: float | None = None  # None ⇒ missing for the engine, not 2000 m
     day_of_year: int | None = None  # None ⇒ من التاريخ الفعليّ (resolve_day_of_year)، لا 100
 
 
@@ -712,8 +712,8 @@ class WhatIfRainRequest(BaseModel):
     t_max_c: float
     rain_baseline_mm: float
     rain_scenario_mm: float
-    latitude_deg: float = 15.5
-    elevation_m: float = 2000.0
+    latitude_deg: float | None = None  # None ⇒ declared assumption (resolve_latitude)
+    elevation_m: float | None = None  # None ⇒ missing for the engine, not 2000 m
     day_of_year: int | None = None  # None ⇒ من التاريخ الفعليّ (resolve_day_of_year)، لا 100
 
 
