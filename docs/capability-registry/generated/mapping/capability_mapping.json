@@ -32,7 +32,7 @@
       "raw": 3568
     },
     "test_dependency_files": 2097,
-    "test_dependency_edges": 5742,
+    "test_dependency_edges": 5739,
     "test_dependency_bounded_files": 1204,
     "test_dependency_unresolved_relations": 561
   },
@@ -78649,11 +78649,6 @@
           "line": 22
         },
         {
-          "source": "services/sahool-platform/api/__init__.py",
-          "kind": "import",
-          "line": 245
-        },
-        {
           "source": "services/sahool-platform/api/decision_confidence.py",
           "kind": "import",
           "line": 120
@@ -78662,16 +78657,6 @@
           "source": "services/sahool-platform/api/field_state_projection.py",
           "kind": "import",
           "line": 137
-        },
-        {
-          "source": "services/sahool-platform/api/offline_pending_db.py",
-          "kind": "import",
-          "line": 245
-        },
-        {
-          "source": "services/sahool-platform/api/offline_sync_db.py",
-          "kind": "import",
-          "line": 245
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
