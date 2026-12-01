@@ -12,9 +12,9 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 8e1c35eefd8c3f283540554283364c2416c8192e
+          ref: 712aa60181e2f6c9cc469283fba2f39b56d69b3c
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = 8e1c35eefd8c3f283540554283364c2416c8192e && git rev-parse 'HEAD^{tree}'
+      - run: test "$(git rev-parse HEAD)" = 712aa60181e2f6c9cc469283fba2f39b56d69b3c && git rev-parse 'HEAD^{tree}'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: {node-version: "22"}
       - working-directory: frontend
@@ -56,9 +56,9 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 773976f29ca55b8f52b0081b6993cfbfdabab956
+          ref: 2877da66e5c9e07afb5f590e1425618fdcddeacb
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = 773976f29ca55b8f52b0081b6993cfbfdabab956 && git rev-parse 'HEAD^{tree}'
+      - run: test "$(git rev-parse HEAD)" = 2877da66e5c9e07afb5f590e1425618fdcddeacb && git rev-parse 'HEAD^{tree}'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: {node-version: "22"}
       - working-directory: frontend
@@ -80,8 +80,8 @@ jobs:
     timeout-minutes: 75
     env:
       PYTHONDONTWRITEBYTECODE: '1'
-      BASE: 3523fe89595a62f9752f5d899a0efcd81b9ab554
-      SEED: 773976f29ca55b8f52b0081b6993cfbfdabab956
+      BASE: 6a0c450a6ab0e05782850c6d08d78a3bbb450548
+      SEED: 2877da66e5c9e07afb5f590e1425618fdcddeacb
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
