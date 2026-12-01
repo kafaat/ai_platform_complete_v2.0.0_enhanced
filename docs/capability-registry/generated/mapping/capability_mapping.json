@@ -25,7 +25,7 @@
       "tests": 2789,
       "web": 586
     },
-    "unmapped_artifacts": 3738,
+    "unmapped_artifacts": 3736,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
       "python_functional": 4295,
@@ -17811,7 +17811,24 @@
           "score": 12
         }
       ],
-      "web": [],
+      "web": [
+        {
+          "path": "frontend/src/sections/InspectionHandoff.test.tsx",
+          "score": 11,
+          "signals": [
+            "content:Maintenance",
+            "content:maintenance record"
+          ]
+        },
+        {
+          "path": "frontend/src/sections/InspectionHandoff.tsx",
+          "score": 9,
+          "signals": [
+            "content:Maintenance",
+            "content:maintenance record"
+          ]
+        }
+      ],
       "mobile": [
         {
           "path": "mobile/sahool_app/lib/features/equipment/presentation/equipment_sheets.dart",
@@ -17867,13 +17884,13 @@
         "routes": 0,
         "database": 9,
         "events": 1,
-        "web": 0,
+        "web": 2,
         "mobile": 1,
         "tests": 4,
         "governance": 0,
         "other_evidence": 0
       },
-      "coverage_dimensions": 5,
+      "coverage_dimensions": 6,
       "mapped": true
     },
     {
@@ -30395,6 +30412,14 @@
           "score": 8
         },
         {
+          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:574",
+          "score": 8
+        },
+        {
+          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:575",
+          "score": 8
+        },
+        {
           "value": "stray @ tests_v9/test_apply_in_compose_fail_closed.py:297",
           "score": 8
         }
@@ -30511,7 +30536,7 @@
       "evidence_counts": {
         "backend": 0,
         "routes": 0,
-        "database": 4,
+        "database": 6,
         "events": 3,
         "web": 0,
         "mobile": 0,
@@ -36132,14 +36157,6 @@
     },
     {
       "path": "frontend/src/sections/HybridMonitor.tsx",
-      "kind": "web"
-    },
-    {
-      "path": "frontend/src/sections/InspectionHandoff.test.tsx",
-      "kind": "web"
-    },
-    {
-      "path": "frontend/src/sections/InspectionHandoff.tsx",
       "kind": "web"
     },
     {
