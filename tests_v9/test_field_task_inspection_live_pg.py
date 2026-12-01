@@ -29,6 +29,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import importlib.util
+import json
 import os
 import sys
 import uuid
@@ -2486,6 +2487,18 @@ def test_approved_inspection_creates_one_durable_planned_maintenance():
                 assert readback.status_code == 200, readback.text
                 assert len(readback.json()) == 1
                 assert readback.json()[0]["inspection_reference"] == reference
+
+                # The tenant-wide event history must not carry the field-scoped pointer:
+                # /api/v1/events checks the tenant only, not field visibility.
+                history = await live.platform.get(
+                    f"/api/v1/events/equipment_maintenance/{created.json()['maintenance_id']}"
+                )
+                assert history.status_code == 200, history.text
+                payloads = [e["payload"] for e in history.json()["events"]]
+                assert payloads, history.text
+                leaked = (reference["field_id"], str(reference["task_id"]), reference["digest"])
+                assert not any(v in json.dumps(p) for p in payloads for v in leaked), payloads
+                assert payloads[-1].get("inspection_bound") is True, payloads
 
                 # The receipt is owned by equipment_maintenance and is not only an API echo.
                 assert (

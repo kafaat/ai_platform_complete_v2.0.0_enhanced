@@ -282,7 +282,10 @@ async def log_maintenance(
                     "MAINTENANCE_LOGGED",
                     "equipment_maintenance",
                     maintenance_id,
-                    payload | {"inspection_reference": reference},
+                    # The events history is tenant-scoped, not farm-scoped, so the
+                    # field/task/digest pointer stays in equipment_maintenance, whose
+                    # readback checks field visibility. The event records only the binding.
+                    payload | {"inspection_bound": True},
                     critical=True,
                 )
                 result["inspection_reference"] = reference
