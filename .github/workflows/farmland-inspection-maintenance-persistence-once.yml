@@ -1,4 +1,4 @@
-name: Farmland inspection maintenance persistence (isolated)
+name: Farmland 1714 schema probe contract repair (isolated)
 on:
   push:
     branches: [ci/farmland-inspection-maintenance-persistence-20261201]
@@ -6,88 +6,13 @@ on:
 permissions:
   contents: read
 jobs:
-  pg:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - mode: red
-            sha: 453bfdde7f8baa3bea52d1c6bb763aceb1ba76ac
-          - mode: green
-            sha: c09b9154070b0d5ab237dbb5ab6d936a055b1df5
-    env:
-      TEST_DATABASE_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
-      TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
-      JWT_SECRET: test_secret_min_32_chars_for_sahool_v9
-      FIELD_TASK_CERTIFICATION_REQUIRED: "1"
-      PGPASSWORD: test_password
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          ref: ${{ matrix.sha }}
-          persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "${{ matrix.sha }}" && git rev-parse 'HEAD^{tree}'
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.12'
-      - run: pip install -r tests_v9/requirements-test.txt -r requirements-irr-f01-test.txt
-      - name: Disposable PostgreSQL / PostGIS (repository test image)
-        run: |
-          set -euo pipefail
-          scripts/ci/build_postgis_test_image.sh public.ecr.aws/docker/library/postgres@sha256:d4a8e1f88f475ee3e0137fa89d21ebc59f6c6ab16bf369ee92907607cc3455ae 15 sahool-postgis-15:ci
-          docker run -d --name sahool-pg -e POSTGRES_DB=sahool_test -e POSTGRES_USER=sahool_test -e POSTGRES_PASSWORD=test_password -p 5433:5432 --pull=never sahool-postgis-15:ci
-          bash scripts/ci/provision_pg_client.sh sahool-pg
-          export PATH="${RUNNER_TEMP}/pg-client-shims:$PATH"
-          for i in $(seq 1 30); do
-            pg_isready -h localhost -p 5433 -U sahool_test && break
-            sleep 2
-          done
-          pg_isready -h localhost -p 5433 -U sahool_test
-          bash scripts/ci/apply_migration_manifest.sh --port 5433 --user sahool_test --db sahool_test
-      - name: Measure exact endpoint regression with restricted role
-        env:
-          MODE: ${{ matrix.mode }}
-        run: |
-          set -euo pipefail
-          set +e
-          python -m pytest -q -o addopts= -p no:cacheprovider tests_v9/test_field_task_inspection_live_pg.py -k test_approved_inspection_creates_one_durable_planned_maintenance --junitxml=/tmp/maintenance.xml
-          rc=$?
-          set -e
-          if [ "$MODE" = red ]; then test "$rc" = 1; else test "$rc" = 0; fi
-          python - <<'PY'
-          import os, xml.etree.ElementTree as ET
-          cases = list(ET.parse('/tmp/maintenance.xml').iter('testcase'))
-          assert len(cases) == 1, cases
-          case = cases[0]
-          assert case.find('skipped') is None and case.find('error') is None
-          f = case.find('failure')
-          if os.environ['MODE'] == 'red':
-              assert f is not None and 'assert 201 == 409' in (f.text or ''), ET.tostring(case)
-          else:
-              assert f is None, ET.tostring(case)
-          PY
-      - name: Run complete inspection PostgreSQL regression on GREEN
-        if: matrix.mode == 'green'
-        run: python -m pytest -q -o addopts= -p no:cacheprovider tests_v9/test_field_task_inspection_live_pg.py --junitxml=/tmp/inspection-full.xml
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
-        with:
-          name: maintenance-pg-${{ matrix.mode }}
-          path: |
-            /tmp/maintenance.xml
-            /tmp/inspection-full.xml
-          if-no-files-found: warn
-          retention-days: 7
-
   regenerate:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
       PYTHONDONTWRITEBYTECODE: '1'
       BASE: c1dcfad8a373cdf67cc70dea6b37bf363aa5c6e4
-      SEED: c09b9154070b0d5ab237dbb5ab6d936a055b1df5
+      SEED: 01176a598ae627d28fa109a5a1a1a1b35cdde87d
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -115,21 +40,36 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git rev-parse HEAD 'HEAD^{tree}' "$BASE" "$BASE^{tree}" > "$RUNNER_TEMP/verified/identity.txt"
           python scripts/migrations/validate_migration_manifest.py | tee "$RUNNER_TEMP/verified/migration-manifest.log"
-          target=tests_v9/test_field_task_inspection_live_pg.py
-          git show "$SEED:$target" > "$RUNNER_TEMP/inspection-before.py"
-          ruff format "$target"
-          python - "$RUNNER_TEMP/inspection-before.py" "$target" <<'PY'
-          import ast, pathlib, sys
-          before, after = [ast.dump(ast.parse(pathlib.Path(p).read_text()), include_attributes=False) for p in sys.argv[1:]]
-          assert before == after, "formatter changed the AST"
+          guard=tests_v9/test_apply_in_compose_fail_closed.py
+          set +e
+          python -m pytest -q -o addopts= -p no:cacheprovider "$guard" -k test_the_schema_probe_contract_matches_the_manifest --junitxml="$RUNNER_TEMP/verified/schema-red.xml" | tee "$RUNNER_TEMP/verified/schema-red.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          test "$rc" = 1
+          python - <<'PY'
+          import os, pathlib, runpy, xml.etree.ElementTree as ET
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "verified"
+          cases = list(ET.parse(out / "schema-red.xml").iter("testcase"))
+          assert len(cases) == 1
+          failure = cases[0].find("failure")
+          assert failure is not None and "schema_probe_contract.env" in (failure.text or "")
+          mod = runpy.run_path("tests_v9/test_apply_in_compose_fail_closed.py")
+          sha, tables, columns = mod["_extracted"](pathlib.Path("migrations"))
+          contract = pathlib.Path("migrations/schema_probe_contract.env")
+          old = dict(line.split("=", 1) for line in contract.read_text().splitlines() if "=" in line and not line.startswith("#"))
+          assert sha.startswith("bc88d5942122") and old["MANIFEST_SHA256"].startswith("ad138aa8e7a8")
+          assert tables >= int(old["MIN_TABLES"]) and columns >= int(old["MIN_COLUMNS"])
+          vals = {"MANIFEST_SHA256": sha, "MIN_TABLES": str(tables), "MIN_COLUMNS": str(columns)}
+          lines = contract.read_text().splitlines(keepends=True)
+          contract.write_text("".join(f"{line.split('=', 1)[0]}={vals[line.split('=', 1)[0]]}\n" if line.split("=", 1)[0] in vals else line for line in lines), encoding="utf-8")
+          print(vals)
+          (out / "schema-contract.txt").write_text(contract.read_text())
           PY
-          ruff check "$target"
-          ruff format --check "$target"
-          git diff --exit-code -- . ":(exclude)$target"
-          git add -- "$target"
-          if ! git diff --cached --quiet; then
-            git commit -m "style: format inspection PostgreSQL regression with pinned Ruff"
-          fi
+          python -m pytest -q -o addopts= -p no:cacheprovider "$guard" --junitxml="$RUNNER_TEMP/verified/schema-green.xml" | tee "$RUNNER_TEMP/verified/schema-green.log"
+          git add -- migrations/schema_probe_contract.env
+          git diff --cached --name-only | grep -Fx migrations/schema_probe_contract.env
+          test "$(git diff --cached --name-only | wc -l)" = 1
+          git commit -m "fix(migrations): regenerate schema probe contract from v295 manifest using repository guard"
           FORMATTED="$(git rev-parse HEAD)"
           git rev-parse "$FORMATTED" "$FORMATTED^{tree}" > "$RUNNER_TEMP/verified/format-identity.txt"
           git diff --name-status "$SEED" "$FORMATTED" > "$RUNNER_TEMP/verified/format-paths.txt"
@@ -174,7 +114,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: farmland-inspection-maintenance-official-generation
+          name: farmland-1714-schema-contract-official-generation
           path: ${{ runner.temp }}/verified/
           if-no-files-found: warn
           retention-days: 7
