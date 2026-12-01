@@ -117,13 +117,18 @@ function authenticatedOwner() {
   act(() => useAuthStore.setState({token:'fixture-token', tenantId:'tenant', isAuthenticated:true, isDemoMode:false,
     user:{id:6, email:'fixture@example.invalid', role:'owner', tenant_id:'tenant'}}));
 }
-function openApprovedEquipment(state = approvedState, assets: unknown = [{equipment_id:'eqp_pump_a',name:'مضخة الحقل'}]) {
+const maintenancePath = equipmentPath + '/eqp_pump_a/maintenance';
+function openApprovedEquipment(state = approvedState, assets: unknown = [{equipment_id:'eqp_pump_a',name:'مضخة الحقل'}], maintenance: unknown = []) {
   authenticatedOwner();
   const get = vi.spyOn(kongApi,'get').mockImplementation(async url => {
     if (url === path) return {data:state};
     if (url === equipmentPath) {
       if (assets instanceof Error) throw assets;
       return {data:assets};
+    }
+    if (url === maintenancePath) {
+      if (maintenance instanceof Error) throw maintenance;
+      return {data:maintenance};
     }
     throw new Error('unexpected path');
   });
@@ -190,4 +195,51 @@ it('does not read equipment when the owner reference names a different approval 
   const get = openApprovedEquipment({...approvedState, approved_equipment_reference:{...approvedState.approved_equipment_reference, approval_revision:2}});
   await screen.findByText(/اعتُمدت النتيجة الفنية/);
   expect(get.mock.calls.some(([url]) => url === equipmentPath)).toBe(false);
+});
+
+const linkedMaintenance = {maintenance_id:'mnt_fixture_a', kind:'repair', status:'planned',
+  inspection_reference:{field_id:'wheat',task_id:'t1',evidence_version:1,digest:approvedAsset.digest,approval_revision:3}};
+
+it('reads the durable maintenance record from its owner and distinguishes a plan from completed work', async () => {
+  const post = vi.spyOn(kongApi,'post');
+  const get = openApprovedEquipment(approvedState, undefined, [linkedMaintenance]);
+  expect(await screen.findByText(/صيانة مرتبطة بالتفتيش: mnt_fixture_a/)).toBeInTheDocument();
+  expect(screen.getByText('الحالة: مخططة')).toBeInTheDocument();
+  expect(get).toHaveBeenCalledWith(maintenancePath, expect.objectContaining({signal:expect.anything()}));
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('does not associate a legacy row or a different field, task, digest or approval revision', async () => {
+  openApprovedEquipment(approvedState, undefined, [
+    {...linkedMaintenance, inspection_reference:undefined},
+    ...[{field_id:'other'},{task_id:'t2'},{digest:'b'.repeat(64)},{approval_revision:2},{evidence_version:2}].map(change =>
+      ({...linkedMaintenance, inspection_reference:{...linkedMaintenance.inspection_reference,...change}})),
+  ]);
+  expect(await screen.findByText(/لم يرد سجل صيانة مطابق/)).toBeInTheDocument();
+  expect(screen.queryByText(/صيانة مرتبطة بالتفتيش: /)).not.toBeInTheDocument();
+});
+
+it('fails closed on duplicate matching maintenance records', async () => {
+  openApprovedEquipment(approvedState, undefined, [linkedMaintenance,{...linkedMaintenance,maintenance_id:'mnt_duplicate'}]);
+  expect(await screen.findByText(/تعذّر التحقق من سجل الصيانة المرتبط/)).toBeInTheDocument();
+  expect(screen.queryByText(/صيانة مرتبطة بالتفتيش: /)).not.toBeInTheDocument();
+});
+
+it('does not treat an unavailable maintenance owner as an empty result', async () => {
+  openApprovedEquipment(approvedState, undefined, new Error('unavailable'));
+  expect(await screen.findByText(/تعذّر التحقق من سجل الصيانة المرتبط/)).toBeInTheDocument();
+  expect(screen.queryByText(/لم يرد سجل صيانة مطابق/)).not.toBeInTheDocument();
+});
+
+it('does not read maintenance for an unverified asset', async () => {
+  const get = openApprovedEquipment(approvedState, []);
+  await screen.findByText(/لم تظهر المعدّة المصرّح بها/);
+  expect(get.mock.calls.some(([url]) => url === maintenancePath)).toBe(false);
+});
+
+it('hides a verified linked maintenance record after tenant switch', async () => {
+  openApprovedEquipment(approvedState, undefined, [linkedMaintenance]);
+  await screen.findByText(/صيانة مرتبطة بالتفتيش: mnt_fixture_a/);
+  act(() => useAuthStore.setState({tenantId:'tenant-b',user:{id:7,email:'other@example.invalid',role:'owner',tenant_id:'tenant-b'}}));
+  await waitFor(() => expect(screen.queryByText(/صيانة مرتبطة بالتفتيش: /)).not.toBeInTheDocument());
 });
