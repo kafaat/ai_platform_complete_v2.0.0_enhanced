@@ -5,6 +5,9 @@ Creates one tenant-scoped salinity projection request, publishes an
 identifiers-only event, waits for the registered worker to persist the
 canonical row and outbox intent, then republishes the same event to prove
 idempotency. The fixture is removed after verification.
+
+OP-18: this is an explicit E2E proof producer, not a product harvest trigger.
+Keep its projection subject distinct from the worker's real season.closed path.
 """
 
 from __future__ import annotations

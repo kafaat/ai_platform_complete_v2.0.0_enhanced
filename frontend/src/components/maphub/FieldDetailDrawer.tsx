@@ -2,13 +2,8 @@
 // SAHOOL — Map Hub · درج تفاصيل الحقل المنزلق (Field Detail Drawer)
 // ───────────────────────────────────────────────────────────────
 // درج جانبيّ ينزلق (framer-motion) داخل مركز الخرائط: يعرض الحقل المختار،
-// يتيح تحرير بيانات التربة/المناخ/الملكيّة (PATCH جزئيّ — الحقول المُعدَّلة فقط،
-// نفس منطق FieldDetailPanel)، ويلخّص الموسم الأحدث (للقراءة). حالات صادقة
-// (تحميل/خطأ مع إعادة/حفظ) عبر StateViews + useFieldDetail/useUpdateField/useSeasons.
-//
-// يختلف عن FieldDetailPanel (مودال مركزيّ يُفتَح من إدارة الحقول): هنا درج
-// منزلق سياقيّ بجانب الخريطة، أخفّ، ويعيد استخدام نفس منطق الـpatch بأمانة
-// (لا تلفيق قيم؛ النصّ الفارغ → null صريح، الرقم غير الصالح يُتجاهَل).
+// يتيح تحرير بيانات التربة والمناخ والملكيّة بتحديث جزئيّ، ويلخّص الموسم الأحدث للقراءة.
+// النصّ الفارغ يُرسَل null، والرقم غير الصالح يُتجاهَل.
 // ═══════════════════════════════════════════════════════════════
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -49,7 +44,7 @@ const ALL_FIELDS = [...SOIL_FIELDS, ...CLIMATE_FIELDS, ...OWNER_FIELDS];
 
 function valToStr(v: unknown): string { return v == null ? '' : String(v); }
 
-// يبني patch من الحقول المُعدَّلة فقط (نفس منطق FieldDetailPanel.buildPatch).
+// يبني patch من الحقول المُعدَّلة فقط.
 function buildPatch(draft: Record<string, string>, original: FieldDetail): FieldUpdatePatch {
   const patch: Record<string, number | string | null> = {};
   for (const spec of ALL_FIELDS) {
@@ -98,7 +93,7 @@ function Section({
   );
 }
 
-// صفوف ملخّص الموسم الأحدث (للقراءة) — يطابق seasonRows في FieldDetailPanel.
+// صفوف ملخّص الموسم الأحدث (للقراءة).
 function seasonRows(s: SeasonSummary): { label: string; value: string | number | null; unit?: string }[] {
   return [
     { label: 'الحالة', value: s.status },

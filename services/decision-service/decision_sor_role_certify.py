@@ -160,11 +160,6 @@ async def _membership_closure(conn: Any, role: str) -> list[dict[str, Any]]:
     return [dict(row, membership_option_source=source) for row in rows]
 
 
-async def _memberships(conn: Any, role: str) -> list[str]:
-    """Backward-compatible summary of roles reachable through the membership closure."""
-    return [row["role"] for row in await _membership_closure(conn, role)]
-
-
 async def _table_owner(conn: Any, schema: str, table: str) -> str | None:
     return await conn.fetchval(
         "SELECT tableowner FROM pg_tables WHERE schemaname=$1 AND tablename=$2", schema, table

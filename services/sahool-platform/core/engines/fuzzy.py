@@ -1,6 +1,9 @@
 """
 sahool_core.engines.fuzzy
 ==========================
+Offline numerical dependency of the reference suitability evaluator (OP-15).
+Its pure tests preserve the current curve; no product policy is moved here.
+
 Trapezoidal fuzzy membership scoring with an explicit DEAD ZONE.
 
 Why (from the critique): a linear score gives pH=6.0 a score of 0.5 even

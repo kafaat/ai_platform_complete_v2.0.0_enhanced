@@ -66,10 +66,6 @@ def _use_ssl() -> bool:
     return _s3_endpoint_decision().tls
 
 
-def _endpoint_host() -> str:
-    return _s3_endpoint_decision().authority
-
-
 def _endpoint_url() -> str:
     return _s3_endpoint_decision().endpoint_url
 

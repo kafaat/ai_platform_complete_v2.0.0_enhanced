@@ -1,4 +1,8 @@
-"""Daily AI Agronomist briefing at farm, field, and zone scopes.
+"""Offline reference for farm, field, and zone briefing formats.
+
+The product's mounted daily-ai-brief endpoint is owned by core.productivity_zones.
+This module's scope aggregation has no product caller. Its tests evaluate the
+reference format only; they do not prove canonical-state reads or runtime wiring.
 
 The brief is a presentation layer over Canonical Field State, tasks, alerts, and
 operations.  It never turns RAG/KG annotations into recommendations and never

@@ -56,10 +56,6 @@
       "reads": 0,
       "subprocess": 1
     },
-    "scripts/ci/runtime_contract_gate.py": {
-      "reads": 1,
-      "subprocess": 0
-    },
     "scripts/ci/runtime_deployment_manifest.py": {
       "reads": 1,
       "subprocess": 1

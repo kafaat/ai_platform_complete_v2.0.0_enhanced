@@ -79,7 +79,7 @@
       "dynamic_expr": "subject",
       "file": "services/sahool-platform/api/phase_runtime_workers.py",
       "kind": "producer",
-      "line": 193,
+      "line": 194,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -115,7 +115,7 @@
       "dynamic_expr": "subject",
       "file": "services/video-processor/stream_events.py",
       "kind": "producer",
-      "line": 160,
+      "line": 164,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -127,7 +127,7 @@
       "dynamic_expr": "topic",
       "file": "services/video-processor/stream_events.py",
       "kind": "producer",
-      "line": 185,
+      "line": 189,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -238,7 +238,7 @@
           "dynamic_expr": null,
           "file": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "producer",
-          "line": 446,
+          "line": 448,
           "queue": null,
           "resolution": "literal",
           "subject": "sahool.dlq.canonical_execution_learning"
@@ -366,7 +366,7 @@
     "consumer_only_subjects": 4,
     "cross_component_duplicate_durables": 0,
     "dynamic_contracts": 17,
-    "files_scanned": 1351,
+    "files_scanned": 1342,
     "matched_subjects": 0,
     "producer_only_subjects": 3,
     "production_certified": false,

@@ -83,6 +83,7 @@ export function useAgroZoneProfile(
 }
 
 /** GET /api/v1/agro-zones/identify?location= — الإقليم من اسم محافظة/منطقة. */
+// Retained for the endpoint UI coverage contract. No mounted caller.
 export function useAgroZoneIdentify(
   location: string,
   enabled = true,
@@ -118,6 +119,7 @@ export function useAgroZoneSuitedCrops(
 }
 
 /** GET /api/v1/agro-zones/by-elevation?altitude_m=&is_western= — الأصدق مناخيّاً. */
+// Retained for the endpoint UI coverage contract. No mounted caller.
 export function useAgroZoneByElevation(
   altitudeM: number,
   isWestern = true,
@@ -138,6 +140,7 @@ export function useAgroZoneByElevation(
 }
 
 /** GET /api/v1/agro-zones/identify-smart — تحديد ذكيّ (محافظات متعدّدة الأقاليم). */
+// Retained for the endpoint UI coverage contract. No mounted caller.
 export function useAgroZoneIdentifySmart(
   location: string,
   altitudeM: number | null = null,

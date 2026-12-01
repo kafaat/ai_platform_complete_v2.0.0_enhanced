@@ -22,6 +22,9 @@ STREAM = "sahool"
 ACK_WAIT = 120
 SUBSCRIPTIONS = [
     ("sahool.tenant.*.satellite.*.computed", "notif_satellite"),
+    # OP-18: the next seven subjects retain their existing reserved-future
+    # contracts in event_publish_contracts.yaml. Reservation is not a claim of
+    # a current publisher; live domain events use the separate events.> entry.
     ("sahool.alerts.weather", "notif_weather"),
     ("sahool.pest.alert", "notif_pest"),
     ("sahool.irrigation.recommendation", "notif_irrigation"),

@@ -184,10 +184,6 @@
     "kind": "web"
   },
   {
-    "path": "frontend/src/components/FieldDetailPanel.tsx",
-    "kind": "web"
-  },
-  {
     "path": "frontend/src/components/FieldIndicatorMap.boundary.test.tsx",
     "kind": "web"
   },
@@ -268,10 +264,6 @@
     "kind": "web"
   },
   {
-    "path": "frontend/src/components/cropChipRemove.a11y.test.tsx",
-    "kind": "web"
-  },
-  {
     "path": "frontend/src/components/decision/DecisionDeepPanel.tsx",
     "kind": "web"
   },
@@ -288,19 +280,11 @@
     "kind": "web"
   },
   {
-    "path": "frontend/src/components/ds/breadcrumb.tsx",
-    "kind": "web"
-  },
-  {
     "path": "frontend/src/components/ds/cabin.tsx",
     "kind": "web"
   },
   {
     "path": "frontend/src/components/ds/charts.tsx",
-    "kind": "web"
-  },
-  {
-    "path": "frontend/src/components/ds/combobox.tsx",
     "kind": "web"
   },
   {
@@ -1016,6 +1000,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/hooks/useApi.precisionCache.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/hooks/useAuth.test.ts",
     "kind": "tests"
   },
@@ -1196,14 +1184,6 @@
     "kind": "web"
   },
   {
-    "path": "frontend/src/lib/appSettings.test.ts",
-    "kind": "tests"
-  },
-  {
-    "path": "frontend/src/lib/appSettings.ts",
-    "kind": "web"
-  },
-  {
     "path": "frontend/src/lib/approvalsConsole.test.ts",
     "kind": "tests"
   },
@@ -1317,14 +1297,6 @@
   },
   {
     "path": "frontend/src/lib/driftZones.ts",
-    "kind": "web"
-  },
-  {
-    "path": "frontend/src/lib/enterpriseGisPhase7.test.ts",
-    "kind": "tests"
-  },
-  {
-    "path": "frontend/src/lib/enterpriseGisPhase7.ts",
     "kind": "web"
   },
   {
@@ -1584,18 +1556,6 @@
     "kind": "web"
   },
   {
-    "path": "frontend/src/lib/gisWorkbench.ts",
-    "kind": "web"
-  },
-  {
-    "path": "frontend/src/lib/globalScaleRuntime.test.ts",
-    "kind": "tests"
-  },
-  {
-    "path": "frontend/src/lib/globalScaleRuntime.ts",
-    "kind": "web"
-  },
-  {
     "path": "frontend/src/lib/indicatorGridGeo.test.ts",
     "kind": "tests"
   },
@@ -1718,14 +1678,6 @@
   {
     "path": "frontend/src/lib/platformCatalog.static.test.ts",
     "kind": "tests"
-  },
-  {
-    "path": "frontend/src/lib/precisionAgriculture.test.ts",
-    "kind": "tests"
-  },
-  {
-    "path": "frontend/src/lib/precisionAgriculture.ts",
-    "kind": "web"
   },
   {
     "path": "frontend/src/lib/projectFile.ts",
@@ -2068,19 +2020,7 @@
     "kind": "web"
   },
   {
-    "path": "frontend/src/sections/FieldManagementPage.editArea.test.tsx",
-    "kind": "web"
-  },
-  {
-    "path": "frontend/src/sections/FieldManagementPage.saveRetry.test.tsx",
-    "kind": "web"
-  },
-  {
     "path": "frontend/src/sections/FieldMapCenter.tsx",
-    "kind": "web"
-  },
-  {
-    "path": "frontend/src/sections/FieldSetupWizard.tsx",
     "kind": "web"
   },
   {
@@ -2149,6 +2089,10 @@
   },
   {
     "path": "frontend/src/sections/FieldWorkspaceWeatherPanel.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/GisExpertPage.catalog.test.tsx",
     "kind": "web"
   },
   {
@@ -2300,6 +2244,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/sections/MapHub.deletePermission.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/sections/MapHubBackfillMonthButtons.static.test.ts",
     "kind": "tests"
   },
@@ -2433,6 +2381,10 @@
   },
   {
     "path": "frontend/src/sections/SettingsPage.teamRoles.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/SetupCabin.fieldSetup.test.tsx",
     "kind": "web"
   },
   {
@@ -3252,10 +3204,6 @@
     "kind": "mobile"
   },
   {
-    "path": "mobile/sahool_app/lib/core/widgets/form_kit.dart",
-    "kind": "mobile"
-  },
-  {
     "path": "mobile/sahool_app/lib/core/widgets/list_tiles.dart",
     "kind": "mobile"
   },
@@ -3580,10 +3528,6 @@
     "kind": "mobile"
   },
   {
-    "path": "mobile/sahool_app/lib/features/fields/data/soil_workspace_model.dart",
-    "kind": "mobile"
-  },
-  {
     "path": "mobile/sahool_app/lib/features/fields/fields_routes.dart",
     "kind": "mobile"
   },
@@ -3896,6 +3840,10 @@
     "kind": "mobile"
   },
   {
+    "path": "mobile/sahool_app/lib/features/maps/presentation/widgets/map_tile_source.dart",
+    "kind": "mobile"
+  },
+  {
     "path": "mobile/sahool_app/lib/features/maps/presentation/widgets/sahool_map_controller.dart",
     "kind": "mobile"
   },
@@ -4065,10 +4013,6 @@
   },
   {
     "path": "mobile/sahool_app/lib/features/weather/presentation/weather_screen.dart",
-    "kind": "mobile"
-  },
-  {
-    "path": "mobile/sahool_app/lib/features/weather/presentation/weather_strip.dart",
     "kind": "mobile"
   },
   {
@@ -4816,10 +4760,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/ai_agronomist/ab_testing.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/ai_agronomist/advisory_contract.py",
     "kind": "backend"
   },
@@ -4840,23 +4780,11 @@
     "kind": "backend"
   },
   {
-    "path": "services/ai_agronomist/chaos_runtime.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/ai_agronomist/circuit_breakers.py",
     "kind": "backend"
   },
   {
-    "path": "services/ai_agronomist/compliance_validator.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/ai_agronomist/decision_contracts.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/ai_agronomist/decision_metrics.py",
     "kind": "backend"
   },
   {
@@ -4873,10 +4801,6 @@
   },
   {
     "path": "services/ai_agronomist/feedback_repository.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/ai_agronomist/guardrail_events.py",
     "kind": "backend"
   },
   {
@@ -4929,10 +4853,6 @@
   },
   {
     "path": "services/ai_agronomist/runtime_metrics.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/ai_agronomist/runtime_tracing.py",
     "kind": "backend"
   },
   {
@@ -7632,14 +7552,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/core/connectors/__init__.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/core/connectors/base.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/core/conversation_tree.py",
     "kind": "backend"
   },
@@ -9529,14 +9441,6 @@
   },
   {
     "path": "services/sahool-platform/tests/test_lab_sampling.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/sahool-platform/tests/test_learn_from_harvest.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/sahool-platform/tests/test_learning.py",
     "kind": "tests"
   },
   {
@@ -12800,6 +12704,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_harvest_feedback_product_wiring.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_harvest_traceability_v65.py",
     "kind": "tests"
   },
@@ -13304,6 +13212,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_model_serving_ack_contract.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_mutation_probe.py",
     "kind": "tests"
   },
@@ -13444,6 +13356,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_orphan_evidence_live_consumers.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_otlp_tracing_delivery.py",
     "kind": "tests"
   },
@@ -13541,6 +13457,10 @@
   },
   {
     "path": "tests_v9/test_platform_token_floor.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_plugin_execution_ack_contract.py",
     "kind": "tests"
   },
   {

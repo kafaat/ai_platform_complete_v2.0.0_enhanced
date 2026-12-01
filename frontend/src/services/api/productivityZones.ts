@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from 'axios';
 import { kongApi } from './client';
 
 /**
@@ -82,28 +83,35 @@ export interface DailyAiBriefResult {
   }>;
   source_count: number;
   is_grounded: boolean;
+  input_source?: 'caller_supplied_signals_and_tasks';
   source_policy?: string;
 }
+
+type PrecisionRequestConfig = Pick<AxiosRequestConfig, 'signal' | 'expectedAuthScope'>;
 
 export const buildProductivityZones = (
   fieldId: string,
   observations: ProductivityObservationInput[],
+  config?: PrecisionRequestConfig,
 ): Promise<ProductivityZoneResult> =>
   kongApi
     .post<ProductivityZoneResult>(
       `/api/v1/fields/${encodeURIComponent(fieldId)}/productivity-zones`,
       { field_id: fieldId, observations },
+      config,
     )
     .then(r => r.data);
 
 export const buildZoneSamplingPlan = (
   fieldId: string,
   observations: ProductivityObservationInput[],
+  config?: PrecisionRequestConfig,
 ): Promise<ZoneSamplingPlanResult> =>
   kongApi
     .post<ZoneSamplingPlanResult>(
       `/api/v1/fields/${encodeURIComponent(fieldId)}/zone-sampling-plan`,
       { field_id: fieldId, observations },
+      config,
     )
     .then(r => r.data);
 
@@ -111,10 +119,12 @@ export const fetchDailyAiBrief = (
   fieldId: string,
   signals: Record<string, unknown> = {},
   tasks: Record<string, unknown>[] = [],
+  config?: PrecisionRequestConfig,
 ): Promise<DailyAiBriefResult> =>
   kongApi
     .post<DailyAiBriefResult>(
       `/api/v1/fields/${encodeURIComponent(fieldId)}/daily-ai-brief`,
       { field_id: fieldId, signals, tasks },
+      config,
     )
     .then(r => r.data);

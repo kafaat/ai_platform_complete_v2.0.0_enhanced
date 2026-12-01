@@ -41,7 +41,7 @@ class TestDataInventory:
         for theme in themes.values():
             for source in theme.sources:
                 assert source.source_id
-                assert source.status in ("active", "planned", "rejected")
+                assert source.status in ("active", "planned", "rejected", "offline")
                 assert source.criticality in ("A", "B", "C")
 
     def test_vegetation_has_sentinel2(self):
@@ -55,6 +55,12 @@ class TestDataInventory:
         active = active_sources_for_theme("vegetation")
         for s in active:
             assert s.status == "active"
+        # A tested diversity formula is not a product source. Activation needs
+        # a separately approved consumer and must not follow from a unit test.
+        portfolio = find_source("crop_portfolio_advisor")
+        assert portfolio.status == "offline"
+        assert portfolio.trigger
+        assert portfolio not in active_sources_for_theme("crops")
 
     def test_criticality_filter(self):
         """sources_by_criticality يفرز صحيحاً."""

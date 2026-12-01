@@ -45,9 +45,6 @@ const ALL_PAGE_IDS: PageId[] = [
   'documents', 'governance', 'chatbot', 'settings',
 ];
 
-// قراءة تفضيلات العميل المحفوظة محلّيّاً عبر الوحدة المُشترَكة lib/appSettings —
-// نفس مفتاح SettingsPage ومنطقه الدفاعيّ. قراءة فقط هنا (SettingsPage هو الكاتب).
-
 function idempotencyConfig(source: Record<string, unknown> | null | undefined) {
   const key = source?.idempotency_key;
   return key ? { headers: { 'Idempotency-Key': String(key) } } : undefined;
@@ -86,8 +83,7 @@ export default function SetupCabin() {
   const mapLabel = 'تُضبط من مركز الخرائط';
 
   // ── إنشاء حقل جديد: نقطة دخول للمعالج المتسلسل القائم (FieldSetupWizard) ──
-  // تفتح نفس المعالج الذي تستخدمه صفحة «إدارة الحقول» — لا تدفّق مكرّر. التعديل
-  // محكوم بالدور (canMutate). المعالجات تعكس FieldManagementPage حرفيّاً:
+  // نقطة الدخول محكومة بالدور (canMutate).
   // POST /api/v1/fields للإنشاء و/fields/import للاستيراد، وتُرجِع سجلّ الخادم
   // كي يلتقط المعالج field_id. لا تلفيق ولا مسار حفظ جديد.
   const mutateAllowed = canMutate(userRole);

@@ -130,6 +130,12 @@ def build_outbox_action(
     ).to_dict()
 
 
+def has_plugin_sandbox_policy(value: Any) -> bool:
+    """Handle the raw asyncpg JSONB text and decoded objects used by custom codecs."""
+    policy = json.loads(value) if isinstance(value, str) else value
+    return isinstance(policy, dict) and bool(policy)
+
+
 def build_plugin_worker_action(
     *,
     decision: str,

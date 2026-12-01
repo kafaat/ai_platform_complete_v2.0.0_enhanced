@@ -12,6 +12,7 @@ import 'package:sahool_app/core/utils/formatters.dart';
 import 'package:sahool_app/core/widgets/state_views.dart' show showSnack;
 import 'package:sahool_app/core/widgets/widgets.dart';
 
+import '../data/offline_pack_store.dart';
 import 'boundary_import.dart';
 import 'boundary_validation.dart';
 import 'draw_controller.dart';
@@ -57,6 +58,7 @@ class BoundaryStep extends StatefulWidget {
     required this.initialCenter,
     this.initialZoom = 16,
     this.showBasemap = true,
+    this.packStore,
     this.readPosition,
     this.note,
   });
@@ -68,6 +70,7 @@ class BoundaryStep extends StatefulWidget {
   /// ملاحظة صادقة فوق الخريطة (مثل تعذّر تحميل الحقول القائمة).
   final String? note;
   final bool showBasemap;
+  final OfflinePackStore? packStore;
   final PositionReader? readPosition;
 
   @override
@@ -272,6 +275,7 @@ class _BoundaryStepState extends State<BoundaryStep> {
                       initialCenter: widget.initialCenter,
                       initialZoom: widget.initialZoom,
                       showBasemap: widget.showBasemap,
+                      packStore: widget.packStore,
                     ),
                   ),
                   PositionedDirectional(

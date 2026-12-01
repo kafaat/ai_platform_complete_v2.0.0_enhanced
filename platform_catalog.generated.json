@@ -15524,11 +15524,12 @@
       "consumer_contract": {
         "declared": true,
         "evidence_kinds": [
-          "activation-safety-contract"
+          "activation-safety-contract",
+          "internal-consumer"
         ],
         "evidence_valid": true,
-        "reopen_trigger": "SIM-GOLDEN-01 certification plus eligible real-season data",
-        "wiring_disposition": "intentional-unconsumed"
+        "reopen_trigger": null,
+        "wiring_disposition": "consumed"
       },
       "consumes": {
         "services": [
@@ -15587,7 +15588,7 @@
         "built": true,
         "configured": null,
         "tested": true,
-        "wired": false
+        "wired": true
       },
       "type": "service"
     },
@@ -18177,7 +18178,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "ee38d9dd73cfb1e831322f8d2aef4b77b7fa2d5d9d7460bb05fb54003aef2a03",
+  "fingerprint": "817fcbafb80245fcb44b299af816c7d76ef3b492e813cc1440766c3a923d4b93",
   "gateway": {
     "proxied_components": [
       "agriai-engine",

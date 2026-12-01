@@ -11,6 +11,7 @@
 // الحزمة المفعّلة تُحفظ كمسار في SharedPreferences (تفضيل محلّيّ لكلّ جهاز).
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -35,7 +36,26 @@ class OfflinePackFile {
 
 typedef DirectoryResolver = Future<List<Directory>> Function();
 
-class OfflinePackStore {
+/// The archive was removed but clearing its stored selection failed.
+class OfflinePackDeactivationFailed implements Exception {
+  const OfflinePackDeactivationFailed();
+}
+
+// Legacy SharedPreferences changes its cache before the platform acknowledges a
+// write. All stores using that same preferences instance share one committed path.
+class _PackSelection {
+  _PackSelection(this.path);
+  String? path;
+  Future<void> _tail = Future.value();
+
+  Future<void> change(Future<void> Function() operation) {
+    final result = _tail.then((_) => operation());
+    _tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return result;
+  }
+}
+
+class OfflinePackStore extends ChangeNotifier {
   OfflinePackStore({
     DirectoryResolver? roots,
     Future<SharedPreferences> Function()? prefs,
@@ -46,6 +66,10 @@ class OfflinePackStore {
 
   static const activePackKey = 'maps.active_offline_pack';
   static const folderName = 'maps';
+  static final _selections = Expando<_PackSelection>();
+
+  _PackSelection _selection(SharedPreferences prefs) =>
+      _selections[prefs] ??= _PackSelection(prefs.getString(activePackKey));
 
   final DirectoryResolver _roots;
   final Future<SharedPreferences> Function() _prefs;
@@ -96,26 +120,64 @@ class OfflinePackStore {
     return out;
   }
 
-  /// مسار الحزمة المفعّلة إن كانت ما تزال موجودة.
-  Future<String?> activePath() async {
-    final p = (await _prefs()).getString(activePackKey);
-    if (p == null) return null;
-    return await File(p).exists() ? p : null;
-  }
+  /// اختيار المستخدم يبقى مفعّلاً حتى لو فُقد الملف؛ فتحه يبيّن سبب عدم التوفّر.
+  Future<String?> activePath() async => _selection(await _prefs()).path;
 
   Future<void> setActive(String? path) async {
     final prefs = await _prefs();
-    if (path == null) {
-      await prefs.remove(activePackKey);
-    } else {
-      await prefs.setString(activePackKey, path);
-    }
+    final selected = _selection(prefs);
+    await selected.change(() => _saveSelection(prefs, selected, path));
   }
 
-  /// يحذف ملفّ الحزمة (ويُلغي تفعيلها إن كانت المفعّلة).
+  Future<void> _saveSelection(
+    SharedPreferences prefs,
+    _PackSelection selected,
+    String? path,
+  ) async {
+    try {
+      final saved = await (path == null
+          ? prefs.remove(activePackKey)
+          : prefs.setString(activePackKey, path));
+      if (!saved) throw StateError('Could not save the selected offline pack');
+    } catch (_) {
+      // A platform can report failure after persisting. If readback also fails,
+      // keep serving the last confirmed choice to existing and newly opened maps.
+      try {
+        await prefs.reload();
+        final persisted = prefs.getString(activePackKey);
+        if (persisted != selected.path) {
+          selected.path = persisted;
+          notifyListeners();
+        }
+        if (persisted == path) return; // Readback confirmed the requested state.
+      } catch (_) {
+        // The last confirmed path remains available to maps.
+      }
+      rethrow;
+    }
+    selected.path = path;
+    notifyListeners();
+  }
+
+  /// يحذف الملف أولاً حتى لا ينتقل المستخدم للشبكة عند تعذّر الحذف.
   Future<void> delete(OfflinePackFile pack) async {
-    if (await activePath() == pack.path) await setActive(null);
-    final f = File(pack.path);
-    if (await f.exists()) await f.delete();
+    final prefs = await _prefs();
+    final selected = _selection(prefs);
+    await selected.change(() async {
+      try {
+        await File(pack.path).delete();
+      } on PathNotFoundException {
+        // Already removed; retry clearing a still-selected archive.
+      }
+      if (selected.path == pack.path) {
+        try {
+          await _saveSelection(prefs, selected, null);
+        } catch (_) {
+          // The file is gone. Mounted maps must resolve its availability again.
+          notifyListeners();
+          throw const OfflinePackDeactivationFailed();
+        }
+      }
+    });
   }
 }

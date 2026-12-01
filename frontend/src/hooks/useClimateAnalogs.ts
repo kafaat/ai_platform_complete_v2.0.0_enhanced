@@ -93,6 +93,7 @@ export function useStrategicTiers(
 }
 
 /** GET /api/v1/climate-analogs/strategy — الاستراتيجيّة العامّة. */
+// Retained for the endpoint UI coverage contract. No mounted caller.
 export function useClimateStrategy(enabled = true): UseQueryResult<Record<string, unknown>> {
   return useQuery<Record<string, unknown>>({
     queryKey: ['climate-analogs', 'strategy'],

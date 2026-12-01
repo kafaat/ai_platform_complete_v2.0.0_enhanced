@@ -195,10 +195,16 @@ export const useAuthStore = create<AuthState>()(
   )
 );
 
-// ── Helper hooks ──────────────────────────────────────────────
-export const useIsAuthenticated = () =>
-  useAuthStore(s => s.isAuthenticated);
+// Keep a local revision for query caches that must also separate successive logins
+// by the same account. The bearer itself never becomes part of a React Query key.
+let authSessionRevision = 0;
+useAuthStore.subscribe((state, previous) => {
+  if (state.token !== previous.token || state.isAuthenticated !== previous.isAuthenticated) {
+    authSessionRevision += 1;
+  }
+});
 
+// ── Helper hooks ──────────────────────────────────────────────
 // Fail-closed (forensic FE-07): لا نُلفّق مستأجِراً 'default' عند غياب الهويّة.
 // حين لا يوجد مستأجِر مُصادَق (خروج/جلسة مشوّهة) نُعيد null — لا سلسلة 'default' —
 // فيعامله المستهلكون كـ«غير جاهز / يجب المصادقة» بدل القراءة/الكتابة على مستأجِر
@@ -226,4 +232,12 @@ export function useAuthQueryIdentity() {
   const account = useAuthStore(s => s.user?.id ?? s.user?.email ?? null);
   const role = useAuthStore(s => s.user?.role ?? null);
   return [tenant, account, role] as const;
+}
+
+/** Active session identity for requests whose cached result cannot survive a new login. */
+export function useAuthSessionQueryIdentity() {
+  const identity = useAuthQueryIdentity();
+  const ready = useAuthStore(s => Boolean(s.isAuthenticated && s.token && !s.isDemoMode));
+  const revision = useAuthStore(() => authSessionRevision);
+  return ready && identity[0] && identity[1] != null ? [...identity, revision] as const : null;
 }

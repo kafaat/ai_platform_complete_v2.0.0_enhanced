@@ -1141,15 +1141,6 @@ async def get_field_workspace(
     return assemble_workspace(field_d, terrain, events)
 
 
-def _conflict_changed_fields(client_changes: dict, server_record: dict) -> list[str]:
-    """الحقول التي حاول العميل تغييرها وتختلف عن قيمة الخادم الحاليّة (لحلّ التعارض).
-
-    دالّة نقيّة: تُقارن ما أرسله العميل بما في سجلّ الخادم — المفاتيح المشتركة فقط
-    (تُقارَن في نفس وضع التسلسُل). تُغذّي Conflict Resolution Workflow في الواجهة.
-    """
-    return [k for k, v in client_changes.items() if k in server_record and server_record[k] != v]
-
-
 def _field_merge_plan(
     client_changes: dict, server_record: dict, base_values: dict | None
 ) -> tuple[bool, list[str]]:

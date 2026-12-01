@@ -121,6 +121,48 @@ def test_extracts_openai_and_anthropic_tool_calls():
     assert acalls[0]["tool"] == "get_alerts"
 
 
+@pytest.mark.parametrize("wire", ["openai_chat", "messages"])
+def test_empty_provider_payload_has_no_tool_calls(wire):
+    cfg = G.GenConfig("openrouter", "u", {}, "m", wire)
+    assert G._extract_provider_tool_calls(cfg, {}) == []
+
+
+@pytest.mark.parametrize("arguments", ["{invalid-json", "[1, 2]", "null", 5])
+def test_malformed_arguments_stay_empty_and_unknown_tool_reaches_governed_denial(arguments):
+    cfg = G.GenConfig("openrouter", "u", {}, "m", "openai_chat")
+    calls = G._extract_provider_tool_calls(
+        cfg,
+        {
+            "choices": [
+                {
+                    "message": {
+                        "tool_calls": [
+                            {
+                                "id": "unknown-1",
+                                "function": {"name": "unregistered_tool", "arguments": arguments},
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+    )
+    assert calls == [{"id": "unknown-1", "tool": "unregistered_tool", "params": {}}]
+
+
+def test_malformed_messages_input_stays_empty():
+    cfg = G.GenConfig("anthropic", "u", {}, "m", "messages")
+    calls = G._extract_provider_tool_calls(
+        cfg,
+        {
+            "content": [
+                {"type": "tool_use", "id": "unknown-2", "name": "unregistered_tool", "input": []}
+            ]
+        },
+    )
+    assert calls == [{"id": "unknown-2", "tool": "unregistered_tool", "params": {}}]
+
+
 @pytest.mark.asyncio
 async def test_generate_executes_provider_native_tool_and_second_pass(monkeypatch):
     monkeypatch.setenv("AI_GENERATION_ENABLED", "1")

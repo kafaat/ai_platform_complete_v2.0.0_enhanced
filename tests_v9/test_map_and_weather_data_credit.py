@@ -72,8 +72,6 @@ _CARTO_CREDIT = re.compile(r"""href=\\?["']https?://(?:www\.)?carto\.com""")
 _WEATHER_DATA_FETCHERS = (
     # /api/v1/weather/{current,forecast,historical}
     "useWeatherForecast",
-    "useWeatherWofost",
-    "useWeatherHistory",
     "fetchCurrentWeather",
     "fetchWeatherForecast",
     "fetchWeatherHistorical",
@@ -90,7 +88,6 @@ _WEATHER_DATA_FETCHERS = (
     "fetchDiseaseRisk",
     "getFieldDiseaseRisk",
     # /api/v1/fields/{id}/weather/irrigation-advice — et0 من توقّع Open-Meteo.
-    "useIrrigationAdvice",
     "fetchIrrigationAdvice",
     "getFieldIrrigationAdvice",
     # WS-D.2: بلا طقسٍ في الجسم يجلب الخادمُ التوقّع بنفسه (weather-engine-forecast).
@@ -115,7 +112,7 @@ _WEATHER_DATA_CALL = re.compile(
 # وحداتٌ تستدعي خطّاف طقسٍ ولا تحتاج نسبةً في ملفّها — لكلٍّ سببُه.
 NOT_A_WEATHER_DISPLAY = {
     "frontend/src/hooks/useApi.ts": (
-        "وحدةُ الخطّافات: تلفّ fetchDiseaseRisk/fetchIrrigationAdvice في خطّافات وتركّب "
+        "وحدةُ الخطّافات: تلفّ fetchDiseaseRisk في خطّاف وتركّب "
         "useDashboardData — لا تُصيِّر شيئاً؛ الشاشاتُ التي تعرض القيم تنسب."
     ),
     "frontend/src/sections/ChatbotPage.tsx": "الطقس يُمرَّر سياقاً للنموذج ولا يُعرَض قيماً في الصفحة.",

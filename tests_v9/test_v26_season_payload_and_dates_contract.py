@@ -1,9 +1,6 @@
-"""v26 workstream 01: field management forwards every season input; PATCH carries the
-land-preparation dates and checks their chronology the way chk_seasons_dates (v47) does.
+"""v26 season create/PATCH contracts and land preparation date chronology.
 
-The runtime round trip (POST from the web form payload, then GET, on a real database under
-tenant RLS) was run against a disposable PostgreSQL by the porting session; these are the
-pure and structural halves that must stay true in every environment.
+The active web season form payload is exercised in SetupCabin.fieldSetup.test.tsx.
 """
 
 from datetime import date
@@ -29,24 +26,6 @@ FORM_KEYS = (
     "land_leveling_date",
     "plowing_date",
 )
-
-
-def _save_season_body() -> str:
-    source = (ROOT / "frontend/src/sections/FieldManagementPage.tsx").read_text(encoding="utf-8")
-    return source[source.index("const handleSaveSeason =") : source.index("const handleDelete =")]
-
-
-def test_field_management_forwards_agronomic_inputs():
-    body = _save_season_body()
-    for key in FORM_KEYS:
-        assert f"{key}: data.{key}" in body, key
-
-
-def test_numeric_inputs_keep_zero_and_send_null_when_absent():
-    # `||` would turn a measured 0 into null; numbers must use `??`.
-    body = _save_season_body()
-    for key in ("target_yield_kg_ha", "actual_yield_kg_ha", "plant_density", "row_spacing_cm"):
-        assert f"{key}: data.{key} ?? null" in body, key
 
 
 def test_every_forwarded_key_is_accepted_by_the_create_contract():

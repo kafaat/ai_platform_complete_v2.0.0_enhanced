@@ -3,7 +3,7 @@
 مُصرِّف كتالوج، لا خدمة: يركّب السجلّات القائمة ويكشف تناقضاتها. أعد التوليد بـ
 `python scripts/architecture/build_platform_catalog.py`؛ التحقّق بـ`--check`.
 
-- fingerprint: `ee38d9dd73cfb1e831322f8d2aef4b77b7fa2d5d9d7460bb05fb54003aef2a03`
+- fingerprint: `817fcbafb80245fcb44b299af816c7d76ef3b492e813cc1440766c3a923d4b93`
 - components: **37** (backend: 33)
 - route rows: **1179** → unique method/path: **1056**
 - capabilities (derived, uncurated): **844**
@@ -16,7 +16,7 @@
 | component | type | domain | aliases | tables | wired |
 |---|---|---|---|---|---|
 | actuator-service | service | execution | sahool-actuator-service | 7 | True |
-| agriai-engine | service | simulation-experimental | sahool-agriai-engine | 21 | False |
+| agriai-engine | service | simulation-experimental | sahool-agriai-engine | 21 | True |
 | ai_agronomist | service | agents | sahool-ai-agronomist | 0 | True |
 | auth | service | identity | sahool-auth | 0 | True |
 | decision-service | service | decision-governance | sahool-decision-service | 44 | True |

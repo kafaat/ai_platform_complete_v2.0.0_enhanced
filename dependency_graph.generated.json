@@ -142,7 +142,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "frontend/src/hooks/useApi.ts:256",
+      "evidence": "frontend/src/hooks/useApi.ts:244",
       "from": "frontend",
       "from_kind": "component",
       "protocol": "ui",
@@ -512,7 +512,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:446",
+      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:448",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "nats",

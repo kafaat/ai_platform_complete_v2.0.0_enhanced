@@ -70,6 +70,7 @@
     "generated_sweep_unmapped_generators.json",
     "generated_write_targets.json",
     "nats_subject_ownership_contract.json",
+    "orphan_ui_symbol_targets_20261201.json",
     "platform_extraction_map.json",
     "platform_python_module_baseline.json",
     "platform_shrink_ratchet.json",

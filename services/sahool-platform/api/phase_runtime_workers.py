@@ -26,6 +26,7 @@ from shared.runtime_worker_contracts import (
     build_outbox_action,
     build_plugin_worker_action,
     env_bool,
+    has_plugin_sandbox_policy,
     parse_json_env,
     runtime_event_envelope,
     runtime_event_subject,
@@ -272,7 +273,7 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                 decision=str(row["decision"]),
                 plugin_enabled=plugin_enabled,
                 executor_url=executor_url,
-                has_sandbox_policy=bool(row["sandbox_policy"]),
+                has_sandbox_policy=has_plugin_sandbox_policy(row["sandbox_policy"]),
             )
             # كما في المُشغِّل: الإنهاءُ يسبق النشر، وCAS بوّابةٌ تمنع إرسالاً ثانياً.
             async with conn.transaction():

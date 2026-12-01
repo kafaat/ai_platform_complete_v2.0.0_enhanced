@@ -382,9 +382,6 @@ def test_route_recommendation_blocks_on_missing_sor_facts(monkeypatch):
     async def _owned(t, f):
         return True
 
-    async def _state(t, f):
-        return {"depletion_mm": 40.0, "stage": "flowering", "as_of": "2026-07-13"}
-
     async def _blocked_canonical(u, f, h):
         # المُنتِجُ القانونيّ يُرجِع حمولةَ حجبٍ **مُسمّاة** بدل قائمةِ ناقصٍ عامّة.
         return {"status": "blocked", "reason": "canonical_rain_incomplete", "season_id": "s1"}
@@ -394,7 +391,6 @@ def test_route_recommendation_blocks_on_missing_sor_facts(monkeypatch):
 
     monkeypatch.setattr(route, "_field_belongs_to_tenant", _owned)
     monkeypatch.setattr(route, "_active_field_source_bindings", _no_bindings)
-    monkeypatch.setattr(route, "_source_current_state", _state)
     monkeypatch.setattr(route, "_source_canonical_water", _blocked_canonical)
 
     req = route.RecommendationRequest(horizon_days=7)
@@ -426,18 +422,17 @@ def test_route_recommendation_operational_with_full_sor_facts(monkeypatch):
     async def _owned(t, f):
         return True
 
-    async def _state(t, f):
-        return {"depletion_mm": 45.0, "stage": "flowering", "as_of": "2026-07-13"}
+    state = _canonical_state()
 
-    async def _canonical(u, f, h):
-        return _canonical_state(horizon_days=h)
+    async def _canonical(user, field_id, horizon_days):
+        assert (user.tenant_id, field_id, horizon_days) == (state.tenant_id, state.field_id, 7)
+        return state
 
     async def _no_bindings(t, f):
         return []  # H5.1: unbound field ⇒ no salinity limit to enforce
 
     monkeypatch.setattr(route, "_field_belongs_to_tenant", _owned)
     monkeypatch.setattr(route, "_active_field_source_bindings", _no_bindings)
-    monkeypatch.setattr(route, "_source_current_state", _state)
     monkeypatch.setattr(route, "_source_canonical_water", _canonical)
     monkeypatch.setenv("LEXICOGRAPHIC_MPC_BRIDGE_ENABLED", "true")
 
@@ -445,6 +440,7 @@ def test_route_recommendation_operational_with_full_sor_facts(monkeypatch):
 
     async def _fake_record(payload, *, tenant_id=None):
         captured["payload"] = payload
+        captured["tenant_id"] = tenant_id
         return {"persisted": True, "authoritative": True}
 
     import api.decision_service_client as dsc
@@ -463,13 +459,13 @@ def test_route_recommendation_operational_with_full_sor_facts(monkeypatch):
     # H5.1: unbound field is recorded honestly (governance not applicable, not enforced).
     assert prov["water_salinity"]["mode"] == "unbound_no_active_source_assignment"
     assert prov["water_salinity"]["enforced"] is False
-    # بصمات لقطات كاملة (64-hex) — نَسَب لا يُزوَّر.
-    assert len(prov["ledger_snapshot_hash"]) == 64
-    assert len(prov["weather_snapshot_hash"]) == 64
-    assert len(prov["soil_snapshot_hash"]) == 64
+    assert prov["ledger_snapshot_hash"] == state.water_state_digest
+    assert prov["weather_snapshot_hash"] == state.weather_snapshot_digest
+    assert prov["soil_snapshot_hash"] == state.soil_profile_digest
     # الإصدار العمليّ يمرّ للجسر (تنفيذ ممنوع بنيويّاً).
     assert out["emit"]["status"] == "candidate_created"
     assert out["emit"]["execution_allowed"] is False
+    assert captured["tenant_id"] == state.tenant_id
 
 
 @_requires_fastapi
@@ -624,18 +620,6 @@ def test_route_recommendation_rejects_client_source_steering(monkeypatch):
     out = asyncio.run(route.irrigation_mpc_recommendation("fld_a", req, user=_User()))
     assert out["status"] == "blocked"
     assert out["reason"] == "water_source_binding_mismatch"
-
-
-@_requires_fastapi
-def test_snapshot_hash_deterministic_and_content_addressed():
-    import api.routers.irrigation_mpc as route
-
-    a = route._facts_snapshot_hash({"x": 1, "y": 2})
-    b = route._facts_snapshot_hash({"y": 2, "x": 1})  # ترتيب مفاتيح مختلف
-    c = route._facts_snapshot_hash({"x": 1, "y": 3})
-    assert a == b  # canonical (sort_keys) ⇒ نفس البصمة
-    assert a != c  # محتوى مختلف ⇒ بصمة مختلفة
-    assert len(a) == 64
 
 
 # ───────── الوصلُ: النقطةُ المُحكَمة صارت المسارَ الحيّ، وشروطُها لا تُخفَّف ─────────

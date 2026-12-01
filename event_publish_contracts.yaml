@@ -184,18 +184,3 @@ published_no_consumer:
     broker_identity: null
     source: "services/video-processor/stream_events.py"
     reason: "مثل stream.started: لا هويّة في الوسيط ولا مشترِك."
-  - subject: "SAHOOL.AI.GUARDRAIL"
-    producer: "ai_agronomist (NATS_SUBJECTS — ثابتٌ مُعلَن)"
-    broker_identity: null
-    source: "services/ai_agronomist/guardrail_events.py"
-    reason: "ثابتٌ مُعلَن لا تنشره أيُّ شيفرة (لا .publish له)، بلا بادئة sahool. الصغيرة، ولا هويّة في الوسيط؛ لا مشترِك."
-  - subject: "SAHOOL.AI.REVIEW"
-    producer: "ai_agronomist (NATS_SUBJECTS — ثابتٌ مُعلَن)"
-    broker_identity: null
-    source: "services/ai_agronomist/guardrail_events.py"
-    reason: "مثل SAHOOL.AI.GUARDRAIL: مُعلَنٌ غيرُ منشور؛ لا مشترِك."
-  - subject: "SAHOOL.AI.FEEDBACK"
-    producer: "ai_agronomist (NATS_SUBJECTS — ثابتٌ مُعلَن)"
-    broker_identity: null
-    source: "services/ai_agronomist/guardrail_events.py"
-    reason: "مثل SAHOOL.AI.GUARDRAIL: مُعلَنٌ غيرُ منشور؛ لا مشترِك."

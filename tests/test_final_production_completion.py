@@ -1,3 +1,10 @@
+"""Pure format/policy examples, including retained offline reference modules.
+
+Despite this historical filename, this suite does not establish product wiring,
+serving acknowledgement, or production acceptance. See the mounted endpoint and
+worker tests for those separate contracts.
+"""
+
 from __future__ import annotations
 
 import sys
@@ -128,7 +135,7 @@ def test_harvest_feedback_enables_calibration_only_after_real_pairs():
     assert evaluation.r2 is not None
 
 
-def test_json_mlops_registry_persists_champion_and_challenger_policy():
+def test_offline_json_model_cards_preserve_relative_rmse_comparison():
     with tempfile.TemporaryDirectory() as tmp:
         reg = JsonModelRegistry(Path(tmp) / "models.json")
         champion = RuntimeModelCard(
@@ -150,7 +157,7 @@ def test_json_mlops_registry_persists_champion_and_challenger_policy():
         assert should_promote(champion, candidate) is True
 
 
-def test_mlops_rejects_fake_champion_and_detects_drift():
+def test_offline_model_card_validation_and_metric_drift():
     bad = RuntimeModelCard("m", "1", "yield", "champion", 5, {"rmse": 1.0}, ("ndvi",), "now")
     try:
         bad.validate()

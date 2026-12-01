@@ -50,7 +50,7 @@
           "patterns": [
             "/api/v1",
             "AddFieldWithMap",
-            "FieldDetailPanel"
+            "MyFieldsPage"
           ]
         },
         {
@@ -421,12 +421,23 @@
     {
       "service": "agriai-engine",
       "classification": "experimental-model-runtime",
-      "wiring_disposition": "intentional-unconsumed",
-      "reopen_trigger": "SIM-GOLDEN-01 certification plus eligible real-season data",
+      "wiring_disposition": "consumed",
       "source": [
         "services/agriai-engine/main.py"
       ],
       "evidence": [
+        {
+          "kind": "internal-consumer",
+          "roots": [
+            "services/supervisor-agent/skills/crop_model_skill.py"
+          ],
+          "patterns": [
+            "_simulate_via_agriai",
+            "client.post(",
+            "/v1/simulate",
+            "SAHOOL_AGENT_TOKEN"
+          ]
+        },
         {
           "kind": "activation-safety-contract",
           "roots": [
@@ -439,7 +450,8 @@
             "uncalibrated_pending_golden"
           ]
         }
-      ]
+      ],
+      "activation_boundary": "SIM-GOLDEN-01 certification plus eligible real-season data"
     },
     {
       "service": "mcp_servers",

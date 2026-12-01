@@ -125,6 +125,77 @@ async def _seed_proposal(owner, tenant, proposal_id, status):
     )
 
 
+async def _exercise_season_learning(owner, pool, client, as_actor, tenant, other):
+    """Read real outcome rows through the restricted route, then replay a real season close."""
+    from core.canonical_schemas import UserRole
+    from workers.canonical_execution_learning_worker import handle_envelope
+
+    records = [
+        ("wheat", "f1", "s1", "farm1", True),
+        ("wheat", "f1", "s1", "farm1", False),
+        ("wheat", "f2", "s2", "farm2", True),
+        ("wheat", "f3", "s3", "farm3", True),
+        ("barley", "f4", "s4", "farm4", True),
+        ("barley", "f4", "s5", "farm4", True),
+        ("barley", "f4", "s6", "farm4", True),
+    ]
+    async with owner.transaction():
+        await owner.execute("SELECT set_config('app.current_tenant', $1, TRUE)", tenant)
+        await owner.executemany(
+            """INSERT INTO recommendation_outcomes
+            (tenant_id, crop, field_id, season_id, farm_id, matured_within_lag, recommendation_id,
+             predicted_yield_t_ha, actual_yield_t_ha, accepted)
+            VALUES ($1::uuid,$2,$3,$4,$5,$6,$7,5,4,FALSE)""",
+            [(tenant, *row, f"r-{uuid.uuid4().hex}") for row in records],
+        )
+
+    path = "/api/v1/learning/prediction-calibration"
+
+    async def read_calibration(scope, crop):
+        as_actor("owner-1", UserRole.OWNER, scope)
+        response = await client.get(path, params={"crop_id": crop})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    results = {
+        "wheat": await read_calibration(tenant, "wheat"),
+        "barley": await read_calibration(tenant, "barley"),
+        "other_tenant": await read_calibration(other, "wheat"),
+    }
+    envelope = {
+        "event_type": "season.closed",
+        "event_id": str(uuid.uuid4()),
+        "tenant_id": tenant,
+        "entity_type": "season",
+        "entity_id": "s1",
+        "payload": {"field_id": "f1", "season_id": "s1"},
+    }
+    results["first"] = await handle_envelope(pool, envelope)
+    candidate_id = results["first"]["promotion_candidate"]["candidate_id"]
+    results["repeated"] = await handle_envelope(pool, envelope)
+    results["same_digest"] = await handle_envelope(
+        pool, {**envelope, "event_id": str(uuid.uuid4())}
+    )
+    async with owner.transaction():
+        await owner.execute("SELECT set_config('app.current_tenant', $1, TRUE)", tenant)
+        results["run_count"] = await owner.fetchval(
+            "SELECT count(*) FROM decision_learning_runs WHERE tenant_id=$1 AND season_id='s1'",
+            tenant,
+        )
+        results["candidate_count"] = await owner.fetchval(
+            "SELECT count(*) FROM governed_model_promotion_candidates WHERE tenant_id=$1 AND candidate_id=$2",
+            tenant,
+            candidate_id,
+        )
+        results["event_count"] = await owner.fetchval(
+            "SELECT count(*) FROM events WHERE tenant_id=$1 AND event_type='decision.learning.review_requested' "
+            "AND payload->'candidate'->>'candidate_id'=$2",
+            tenant,
+            candidate_id,
+        )
+    return results
+
+
 async def _scenario(monkeypatch) -> dict:
     main = _platform()
     from core.canonical_schemas import UserRole, UserSchema
@@ -259,6 +330,9 @@ async def _scenario(monkeypatch) -> dict:
                 other,
                 theirs,
             )
+            out["season_learning"] = await _exercise_season_learning(
+                owner, pool, client, as_, tenant, other
+            )
     finally:
         main.app.dependency_overrides.pop(main.get_current_user, None)
         await pool.close()
@@ -275,6 +349,8 @@ async def _scenario(monkeypatch) -> dict:
                         "events",
                         "governed_model_promotion_candidates",
                         "irrigation_learning_proposals",
+                        "recommendation_outcomes",
+                        "decision_learning_runs",
                     ):
                         await owner.execute(
                             f"DELETE FROM {table} WHERE tenant_id = ANY($1::uuid[])",
@@ -373,3 +449,26 @@ def test_rejecting_an_irrigation_proposal_leaves_its_parameters_alone(scenario):
         scenario["accept"][1]["proposal_id"],
         body["proposal_id"],
     }
+
+
+def test_prediction_calibration_reads_real_rows_for_the_authenticated_tenant_and_crop(scenario):
+    data = scenario["season_learning"]
+    wheat, barley, other = data["wheat"], data["barley"], data["other_tenant"]
+    assert wheat["n_pairs"] == wheat["n_farms"] == 3
+    assert wheat["can_calibrate"] and wheat["excluded_reasons"] == {"immature": 1}
+    assert (barley["n_pairs"], barley["n_farms"], barley["correction_factor"]) == (3, 1, 1.0)
+    assert other["n_pairs"] == 0 and other["correction_factor"] == 1.0
+
+
+def test_season_close_replays_one_stored_run_candidate_and_review_event(scenario):
+    data = scenario["season_learning"]
+    first = data["first"]
+    assert first["status"] == "review_ready"
+    assert first["evaluation"]["independent_units"] == 3
+    assert first["evaluation"]["excluded_reasons"] == {"immature": 1}
+    candidate = first["promotion_candidate"]
+    assert candidate["review_required"] and not candidate["auto_promote"]
+    assert data["repeated"]["status"] == "replayed"
+    assert data["repeated"]["evaluation"] == first["evaluation"]
+    assert data["same_digest"]["replay_reason"] == "LEARNING_DIGEST_ALREADY_RECORDED"
+    assert data["run_count"] == data["candidate_count"] == data["event_count"] == 1

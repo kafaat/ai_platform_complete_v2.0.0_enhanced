@@ -12,7 +12,7 @@
 2. [خريطة النواة](#خريطة-النواة)
 3. [طبقة المحرّكات الفيزيائية (`core/engines/`)](#طبقة-المحرّكات)
 4. [طبقة الاستشعار المكاني (`core/spatial/`)](#طبقة-الاستشعار-المكاني)
-5. [طبقة الموصّلات (`core/connectors/`)](#طبقة-الموصّلات)
+5. [طبقة الموصّلات](#طبقة-الموصّلات)
 6. [طبقة التعلّم والمعايرة (`core/learning/`)](#طبقة-التعلّم-والمعايرة)
 7. [طبقة الاستدلال والقرار](#طبقة-الاستدلال-والقرار)
 8. [طبقة سياق المزارع](#طبقة-سياق-المزارع)
@@ -210,16 +210,16 @@ core/
 
 ## طبقة الموصّلات
 
-كل موصّل يرث `BaseConnector` ويُرجع `ConnectorResult` موحّد **يحمل نسبه** (provenance).
+تُعرّف كلّ خدمة عقد المزوّد الذي تستعمله. تتلقّى المنصّة منتجات الطقس عبر عميل خدمة الطقس.
 
 | الوحدة | الوصف |
 |--------|-------|
-| `connectors/base.py` | الأساس + `FetchStatus` + النتيجة الموحّدة بنسبها |
-| `connectors/weather_openmeteo.py` | الطقس (Open-Meteo، **لا مفتاح API**) → جاهز لـ `fao56.WeatherDay` |
-| `connectors/copernicus.py` | طلب صور Sentinel (`ImageryRequest`) |
-| `connectors/farmonaut.py` | مؤشّرات + `validate_field_polygon` + `estimate_monthly_credits` (شفافية التكلفة قبل الاستدعاء) |
+| [`weather-service/open_meteo.py`](../../weather-service/open_meteo.py) | موصّل Open-Meteo في خدمة الطقس |
+| [`api/weather_service_client.py`](../api/weather_service_client.py) | استهلاك منتجات خدمة الطقس في المنصّة |
+| [`api/connectors/openmeteo.py`](../api/connectors/openmeteo.py) | موصّل Open-Meteo لفحص مصدر الرياح في المنصّة |
+| [`raster-service/cdse_client.py`](../../raster-service/cdse_client.py) | موصّل Copernicus CDSE للبحث عن مشاهد الأقمار وطلبها |
 
-**مبدأ مطبّق:** لا مفاتيح API في الكود؛ تُحقَن من البيئة. كل نتيجة تحمل مصدرها وخطأها.
+تُمرَّر مفاتيح المزوّدين عبر متغيّرات البيئة، ويحدّد عقد كلّ خدمة مصدر النتيجة وكيفية الإبلاغ عن تعذّرها.
 
 ---
 

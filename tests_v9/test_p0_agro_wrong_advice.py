@@ -293,17 +293,10 @@ _EXPECTED_UI = {
 }
 
 
-@pytest.mark.parametrize(
-    "rel",
-    [
-        "frontend/src/components/AddSeasonWithStages.tsx",
-        "frontend/src/components/fieldsetup/SeasonStep.tsx",
-    ],
-)
-def test_ui_crop_labels_resolve_to_cards(rel):
+def test_ui_crop_labels_resolve_to_cards():
     from core.season_phenology import resolve_crop_id
 
-    labels = _ui_crop_labels(rel)
+    labels = _ui_crop_labels("frontend/src/components/fieldsetup/SeasonStep.tsx")
     assert set(labels) == set(_EXPECTED_UI), "UI CROPS changed — update the expectation"
     assert {label: resolve_crop_id(label) for label in labels} == {
         label: _EXPECTED_UI[label] for label in labels

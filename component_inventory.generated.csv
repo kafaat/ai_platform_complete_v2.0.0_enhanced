@@ -1,6 +1,6 @@
 component_id,component_kind,deployment_units,domain,authority_kind,source_path,aliases,compose_services,tables_owned,wired,tested
 actuator-service,service,sahool-actuator-service,execution,system_of_record,services/actuator-service,sahool-actuator-service,sahool-actuator-service,7,True,True
-agriai-engine,service,sahool-agriai-engine,simulation-experimental,system_of_record,services/agriai-engine,sahool-agriai-engine,sahool-agriai-engine,21,False,True
+agriai-engine,service,sahool-agriai-engine,simulation-experimental,system_of_record,services/agriai-engine,sahool-agriai-engine,sahool-agriai-engine,21,True,True
 ai_agronomist,service,sahool-ai-agronomist,agents,stateless_compute,services/ai_agronomist,sahool-ai-agronomist,sahool-ai-agronomist,0,True,True
 auth,service,sahool-auth,identity,stateless_compute,services/auth,sahool-auth,sahool-auth,0,True,True
 decision-service,service,sahool-decision-service,decision-governance,system_of_record,services/decision-service,sahool-decision-service,sahool-decision-service,44,True,True

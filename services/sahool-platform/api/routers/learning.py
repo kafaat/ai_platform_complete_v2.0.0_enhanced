@@ -114,6 +114,31 @@ async def learning_activation_status(
     return result
 
 
+async def _read_prediction_outcomes(user: UserSchema, crop_id: str | None):
+    """Return tenant-scoped persisted pairs, or None when their schema is unavailable."""
+    import asyncpg as _asyncpg
+
+    async with tenant_connection(user) as conn:
+        try:
+            async with conn.transaction():  # savepoint — يعزل غياب الجدول
+                # وحدة التكرار = المزرعة (farm_id) لا المستأجِر: تحت RLS يكون
+                # tenant_id ثابتاً، فعدّه لا يقيس الاستقلال (تفادي pseudoreplication).
+                q = (
+                    "SELECT predicted_yield_t_ha AS pred, actual_yield_t_ha AS act, "
+                    "crop AS crop_id, farm_id::text AS fid, accepted, matured_within_lag "
+                    "FROM recommendation_outcomes "
+                    "WHERE predicted_yield_t_ha IS NOT NULL "
+                    "AND actual_yield_t_ha IS NOT NULL"
+                )
+                params: list = []
+                if crop_id:
+                    q += " AND crop = $1"
+                    params.append(crop_id)
+                return await conn.fetch(q, *params)
+        except (_asyncpg.UndefinedColumnError, _asyncpg.UndefinedTableError):
+            return None
+
+
 @router.get("/api/v1/learning/prediction-calibration")
 async def prediction_calibration_status(
     crop_id: str | None = None,
@@ -127,7 +152,6 @@ async def prediction_calibration_status(
     جدول recommendation_outcomes مُفعَّل (v49)؛ يُحلّل أزواجه الفعليّة عبر RLS.
     بلا أزواج كافية (≥3، ≥2 مزرعة) يُرجِع «عيّنة غير كافية» بصدق (correction_factor=1.0).
     """
-    import asyncpg as _asyncpg
     from core.learning.prediction_calibration import (
         PredictionPair,
         analyze_systematic_bias,
@@ -136,49 +160,27 @@ async def prediction_calibration_status(
 
     pairs: list = []
     excluded: dict[str, int] = {}
-    schema_ready = True  # False فقط عند غياب الجدول/العمود
     try:
-        async with tenant_connection(user) as conn:
-            try:
-                async with conn.transaction():  # savepoint — يعزل غياب الجدول
-                    # وحدة التكرار = المزرعة (farm_id) لا المستأجِر: تحت RLS يكون
-                    # tenant_id ثابتاً، فعدّه لا يقيس الاستقلال (تفادي pseudoreplication).
-                    q = (
-                        "SELECT predicted_yield_t_ha AS pred, actual_yield_t_ha AS act, "
-                        "crop AS crop_id, farm_id::text AS fid, accepted, matured_within_lag "
-                        "FROM recommendation_outcomes "
-                        "WHERE predicted_yield_t_ha IS NOT NULL "
-                        "AND actual_yield_t_ha IS NOT NULL"
-                    )
-                    params: list = []
-                    if crop_id:
-                        q += " AND crop = $1"
-                        params.append(crop_id)
-                    rows = await conn.fetch(q, *params)
-                # F9: سياسةُ الأهليّة المشتركة (U02) قبل المعايرة — نتيجةٌ غير ناضجة أو غير منتهية
-                # لا تدخل الانحياز. دقّةُ التوقّع لا تشترط القبول (كما في learning_feedback).
-                for r in rows:
-                    verdict = recommendation_outcome_eligibility(
-                        {
-                            "predicted_yield_t_ha": r["pred"],
-                            "actual_yield_t_ha": r["act"],
-                            "matured_within_lag": r["matured_within_lag"],
-                        },
-                        require_acceptance=False,
-                    )
-                    if verdict["eligible"]:
-                        pairs.append(
-                            PredictionPair(
-                                float(r["pred"]), float(r["act"]), r["crop_id"], r["fid"]
-                            )
-                        )
-                    else:
-                        reason = str(verdict["reason"])
-                        excluded[reason] = excluded.get(reason, 0) + 1
-            except (_asyncpg.UndefinedColumnError, _asyncpg.UndefinedTableError):
-                schema_ready = False
-                pairs = []
-                excluded = {}
+        rows = await _read_prediction_outcomes(user, crop_id)
+        schema_ready = rows is not None
+        # F9: سياسةُ الأهليّة المشتركة (U02) قبل المعايرة — نتيجةٌ غير ناضجة أو غير منتهية
+        # لا تدخل الانحياز. دقّةُ التوقّع لا تشترط القبول (كما في learning_feedback).
+        for r in rows or ():
+            verdict = recommendation_outcome_eligibility(
+                {
+                    "predicted_yield_t_ha": r["pred"],
+                    "actual_yield_t_ha": r["act"],
+                    "matured_within_lag": r["matured_within_lag"],
+                },
+                require_acceptance=False,
+            )
+            if verdict["eligible"]:
+                pairs.append(
+                    PredictionPair(float(r["pred"]), float(r["act"]), r["crop_id"], r["fid"])
+                )
+            else:
+                reason = str(verdict["reason"])
+                excluded[reason] = excluded.get(reason, 0) + 1
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق

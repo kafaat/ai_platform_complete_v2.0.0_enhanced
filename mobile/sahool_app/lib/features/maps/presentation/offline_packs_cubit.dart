@@ -118,26 +118,42 @@ class OfflinePacksCubit extends Cubit<OfflinePacksState> {
   Future<void> activate(OfflinePackEntry e) async {
     if (!e.usable || state.busyPath != null) return;
     emit(state.copyWith(busyPath: e.file.path, clearMessage: true));
-    await _store.setActive(e.file.path);
-    if (isClosed) return;
-    emit(
-      state.copyWith(
-        activePath: e.file.path,
-        clearBusy: true,
-        message: 'فُعّلت «${e.file.name}» — تظهر على خريطة حقولي',
-      ),
-    );
+    try {
+      await _store.setActive(e.file.path);
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          activePath: e.file.path,
+          clearBusy: true,
+          message:
+              'فُعّلت «${e.file.name}» لخرائط الحقول ورسم الحدود والدبابيس',
+        ),
+      );
+    } catch (_) {
+      if (isClosed) return;
+      emit(state.copyWith(clearBusy: true, message: 'تعذّر تفعيل الحزمة'));
+    }
   }
 
   Future<void> deactivate() async {
-    await _store.setActive(null);
-    if (isClosed) return;
-    emit(
-      state.copyWith(
-        clearActive: true,
-        message: 'أُلغي التفعيل — تُعرض خريطة الشبكة',
-      ),
-    );
+    if (state.busyPath != null || state.activePath == null) return;
+    emit(state.copyWith(busyPath: state.activePath, clearMessage: true));
+    try {
+      await _store.setActive(null);
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          clearActive: true,
+          clearBusy: true,
+          message: 'أُلغي التفعيل — تُعرض خريطة الشبكة',
+        ),
+      );
+    } catch (_) {
+      if (isClosed) return;
+      emit(
+        state.copyWith(clearBusy: true, message: 'تعذّر إلغاء تفعيل الحزمة'),
+      );
+    }
   }
 
   Future<void> delete(OfflinePackEntry e) async {
@@ -145,14 +161,28 @@ class OfflinePacksCubit extends Cubit<OfflinePacksState> {
     emit(state.copyWith(busyPath: e.file.path, clearMessage: true));
     try {
       await _store.delete(e.file);
+      final active = await _store.activePath();
       if (isClosed) return;
-      final wasActive = state.activePath == e.file.path;
       emit(
         state.copyWith(
           packs: state.packs.where((p) => p.file.path != e.file.path).toList(),
-          clearActive: wasActive,
+          activePath: active,
+          clearActive: active == null,
           clearBusy: true,
           message: 'حُذفت «${e.file.name}»',
+        ),
+      );
+    } on OfflinePackDeactivationFailed {
+      final active = await _store.activePath();
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          packs: state.packs.where((p) => p.file.path != e.file.path).toList(),
+          activePath: active,
+          clearActive: active == null,
+          clearBusy: true,
+          message:
+              'حُذفت «${e.file.name}» لكن تعذّر إلغاء تفعيلها. أعد محاولة إلغاء التفعيل.',
         ),
       );
     } catch (_) {
