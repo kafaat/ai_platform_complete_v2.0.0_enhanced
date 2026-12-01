@@ -1,4 +1,4 @@
-name: Import verified Farmland 1714 generation into audit ref only
+name: Import verified Farmland 1714 formatted generation into audit ref only
 on:
   push:
     branches: [ci/farmland-1714-transfer-0b21b2e54]
@@ -16,46 +16,61 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: ec5ad94788280a3eaeff14da62a3374a7ed23b27
+          ref: c09b9154070b0d5ab237dbb5ab6d936a055b1df5
           persist-credentials: true
-      - name: Verify immutable official archive and import exact Git object
+      - name: Verify immutable official archive and import exact Git objects
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          SEED: ec5ad94788280a3eaeff14da62a3374a7ed23b27
+          SEED: c09b9154070b0d5ab237dbb5ab6d936a055b1df5
           BASE: c1dcfad8a373cdf67cc70dea6b37bf363aa5c6e4
-          DEST: refs/heads/audit/farmland-1714-generated-0b21b2e54
-          GENERATED: 0b21b2e54a7c1cc53a55a000a7d2347fdc3b936f
+          DEST: refs/heads/audit/farmland-1714-generated-01176a598
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = kafaat/ai_platform_complete_v2.0.0_enhanced
           test "$(git rev-parse HEAD)" = "$SEED"
-          test "$(git rev-parse 'HEAD^{tree}')" = a40dd73f5ff9e2658dfcbd5a44436cf8277b313a
+          test "$(git rev-parse 'HEAD^{tree}')" = c0bb869af76f10d0493e0adea27ced32af8fe1a0
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
           test "$(git ls-remote origin refs/heads/fix/farmland-inspection-maintenance-persistence-20261201 | cut -f1)" = "$SEED"
           test "$(git ls-remote origin "$DEST" | cut -f1)" = "$SEED"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15466623151/zip" > "$RUNNER_TEMP/official.zip"
-          echo "9a1f7a0c87723f4c15f90f6017d0eb1a348983e810eec275cca9878bbbe19976  $RUNNER_TEMP/official.zip" | sha256sum -c -
-          unzip -p "$RUNNER_TEMP/official.zip" identity.txt > "$RUNNER_TEMP/identity.txt"
-          unzip -p "$RUNNER_TEMP/official.zip" carrier.bundle > "$RUNNER_TEMP/carrier.bundle"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15468322817/zip" > "$RUNNER_TEMP/official.zip"
+          echo "84093546a13ec0b8b4d1baf52247db238eb9f4e19693792f528a0f3c75dab0db  $RUNNER_TEMP/official.zip" | sha256sum -c -
+          for member in identity.txt format-identity.txt carrier.bundle paths.txt format-paths.txt; do
+            unzip -p "$RUNNER_TEMP/official.zip" "$member" > "$RUNNER_TEMP/$member"
+          done
           mapfile -t identities < "$RUNNER_TEMP/identity.txt"
+          mapfile -t formats < "$RUNNER_TEMP/format-identity.txt"
           test "${#identities[@]}" = 6
+          test "${#formats[@]}" = 2
           test "${identities[0]}" = "$SEED"
           test "${identities[1]}" = "$(git rev-parse 'HEAD^{tree}')"
           test "${identities[2]}" = "$BASE"
           test "${identities[3]}" = ba9138ca664d004af17805e5b3ffac1e3e2c31e7
-          test "${identities[4]}" = "$GENERATED"
-          test "${identities[5]}" = 9311892bc416b7c88f421ec0b4ae129c7da62084
+          GENERATED="${identities[4]}"
+          FORMATTED="${formats[0]}"
+          [[ "$GENERATED" =~ ^01176a598[0-9a-f]{31}$ ]]
+          [[ "$FORMATTED" =~ ^bfefd5120[0-9a-f]{31}$ ]]
           git bundle verify "$RUNNER_TEMP/carrier.bundle"
           git fetch "$RUNNER_TEMP/carrier.bundle" refs/heads/measured
           test "$(git rev-parse FETCH_HEAD)" = "$GENERATED"
-          test "$(git rev-parse "$GENERATED^")" = "$SEED"
+          test "$(git rev-parse "$GENERATED^")" = "$FORMATTED"
+          test "$(git rev-parse "$FORMATTED^")" = "$SEED"
           test "$(git rev-parse "$GENERATED^{tree}")" = "${identities[5]}"
-          test "$(git rev-list --count "$SEED..$GENERATED")" = 1
-          git diff --name-only "$SEED" "$GENERATED" | LC_ALL=C sort > "$RUNNER_TEMP/actual-paths"
-          test "$(wc -l < "$RUNNER_TEMP/actual-paths")" = 66
-          echo "4b2f41b0dfdf9fdcc6c9aa1e52f3f87cee2a66c86db791a36d193a126290e11d  $RUNNER_TEMP/actual-paths" | sha256sum -c -
-          git diff --exit-code "$SEED" "$GENERATED" -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations ':(exclude)frontend/src/lib/platformCatalog.generated.ts'
+          test "$(git rev-parse "$FORMATTED^{tree}")" = "${formats[1]}"
+          test "$(git rev-list --count "$SEED..$GENERATED")" = 2
+          target=tests_v9/test_field_task_inspection_live_pg.py
+          test "$(git diff --name-only "$SEED" "$FORMATTED")" = "$target"
+          git show "$SEED:$target" > "$RUNNER_TEMP/before.py"
+          git show "$FORMATTED:$target" > "$RUNNER_TEMP/after.py"
+          python3 - "$RUNNER_TEMP/before.py" "$RUNNER_TEMP/after.py" <<'PY'
+          import ast, pathlib, sys
+          a, b = [ast.dump(ast.parse(pathlib.Path(p).read_text()), include_attributes=False) for p in sys.argv[1:]]
+          assert a == b
+          PY
+          git diff --name-status "$FORMATTED" "$GENERATED" > "$RUNNER_TEMP/actual-paths"
+          cmp "$RUNNER_TEMP/paths.txt" "$RUNNER_TEMP/actual-paths"
+          test "$(wc -l < "$RUNNER_TEMP/actual-paths")" = 2
+          git diff --exit-code "$FORMATTED" "$GENERATED" -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations scripts scripts_v9 ':(exclude)frontend/src/lib/platformCatalog.generated.ts' ':(exclude)migrations/MANIFEST.md'
           git diff --stat "$SEED" "$GENERATED"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
           test "$(git ls-remote origin refs/heads/fix/farmland-inspection-maintenance-persistence-20261201 | cut -f1)" = "$SEED"
