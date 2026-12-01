@@ -6895,7 +6895,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "39e514287ac874ab9530198ebe7e620d5985ad95c6cf632e2de7892c0351aaa7"
+          "content": "8f6a6458354fda0ecb0f5171378ab271c165265d400e96c60a7febda81a23e57"
         }
       ],
       "name": "frontend/src/sections/InspectionHandoff.test.tsx",
@@ -6905,7 +6905,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6c7d827db9f904ed7c74e5e443f968423a58d597060328bfc415f38dc58d5d75"
+          "content": "32210bcbdd61156e563bc1e8c055cab147fa693a45f804eb347e4e0ae7812752"
         }
       ],
       "name": "frontend/src/sections/InspectionHandoff.tsx",
@@ -21575,7 +21575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b70e5da31d2a5116f9b82f521ab4efaed7545f37c09f37a03d1f695584b24342"
+          "content": "1e3c041c7aa70dfd2e957ffe067f8ccb005f7f794c556e2b717e9c65490837ef"
         }
       ],
       "name": "services/field-management-service/fm_task_inspection.py",
@@ -21665,7 +21665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "db71524773510a94ee8c1ef6a87c8d557c83ba7c48bbc9752a1ffbe0d396d825"
+          "content": "b23801ec655ae7bf4af6cb2a2369a3855259fbfade6dab8aa734a4dcca35f794"
         }
       ],
       "name": "services/field-management-service/tests/test_field_task_routes_unit.py",

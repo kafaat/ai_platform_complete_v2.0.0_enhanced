@@ -217,7 +217,7 @@
     },
     {
       "kind": "router",
-      "line": 37,
+      "line": 38,
       "module": "services.field-management-service.fm_task_inspection",
       "node_id": "services.field-management-service.fm_task_inspection:router",
       "route_count": 7,
@@ -3144,7 +3144,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "9e96efecbc746820fe688a2d5facefc439aab6a1f469b26b4248b2fe80487034",
+  "inventory_sha256": "30acd211b00c9db3a2744e918ad0e961d9d7992c9d0e4573477dc33433994af5",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
