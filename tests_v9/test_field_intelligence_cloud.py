@@ -115,3 +115,32 @@ def test_indices_endpoint_wired_and_guarded():
     seg = main[main.index(_dec) :]
     assert "require_service_token" in seg[:1200], "/indices غير محميّة بتوكن الخدمة"
     assert "real_data" in seg[:1200], "/indices لا يُعلن صدق البيانات"
+
+
+@pytest.mark.unit
+def test_sensing_adapter_uses_measured_cloud_and_polygon_coverage(monkeypatch):
+    """Register case 1: /indices measured cloud reached nobody (cloud defaulted to 0)."""
+    adapters = _load("fia2", "services/sahool-platform/core/field_intelligence_adapters.py")
+    monkeypatch.setattr(
+        adapters,
+        "get_indices_sync",
+        lambda field_id, *, tenant_id, lat, lon, timeout_s=None: {
+            "ndvi": None,
+            "ndmi": 0.2,
+            "cloud_cover": None,
+            "cloud_pct": 95.0,
+            "field_coverage": 0.4,  # bounding-box grid cells, not a field coverage
+            "field_valid_pixel_ratio": 0.9,
+            "evidence_sufficient": False,
+            "evidence_insufficient_reasons": ["quality_score_below_minimum"],
+        },
+    )
+
+    class _Req:
+        field_id, lat, lon, tenant_id = "f1", 15.3, 44.2, "t1"
+
+    out = adapters.sensing_adapter(_Req())
+    assert out["cloud_cover"] == 95.0
+    assert out["field_coverage"] == 0.9
+    assert "ndvi" not in out
+    assert out["evidence_insufficient_reasons"] == ["quality_score_below_minimum"]

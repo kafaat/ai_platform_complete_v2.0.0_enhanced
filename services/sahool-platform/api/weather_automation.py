@@ -22,6 +22,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 logger = logging.getLogger("sahool.weather_automation")
 
@@ -33,29 +34,85 @@ WEATHER_TTL_SECONDS = 3600.0
 _TRACKED_LOCATIONS_SQL = "SELECT location_key, lat, lon, field_id FROM weather_automation_locations"
 
 
+def observed_at_utc(*candidates: object) -> str | None:
+    """The first offset-aware ISO instant among ``candidates``, normalised to UTC; else ``None``.
+
+    R-DX02: the cache used to measure age from the fetch alone, so a reading whose valid time
+    was weeks old entered with age 0. The observation instant is the owner's ``valid_time``
+    (offset-aware) or a ``timestamp`` that carries an offset. A naive wall-clock string
+    (Open-Meteo ``current.time`` under ``timezone=auto``) names no instant and is refused here
+    rather than read as UTC. ``refresh_all`` stores it beside ``observed_at_epoch``, the
+    number the SQL readers of ``weather_automation_cache`` use.
+    """
+    for value in candidates:
+        if not isinstance(value, str) or not value:
+            continue
+        try:
+            parsed = datetime.fromisoformat(value)
+            if parsed.tzinfo is None or parsed.utcoffset() is None:
+                continue
+            return parsed.astimezone(UTC).isoformat(timespec="seconds")
+        except (ValueError, OverflowError):
+            continue
+    return None
+
+
 @dataclass
 class CachedWeather:
     lat: float
     lon: float
     data: dict
-    fetched_at: float  # epoch seconds
+    fetched_at: float  # epoch seconds — when the platform fetched it, not when it was valid
+
+    @property
+    def observed_at(self) -> str | None:
+        data = self.data if isinstance(self.data, dict) else {}
+        return observed_at_utc(
+            data.get("observed_at"), data.get("valid_time"), data.get("timestamp")
+        )
+
+    @property
+    def fetch_age_seconds(self) -> float:
+        return time.time() - self.fetched_at
+
+    @property
+    def observation_age_seconds(self) -> float | None:
+        observed = self.observed_at
+        if observed is None:
+            return None
+        return time.time() - datetime.fromisoformat(observed).timestamp()
 
     @property
     def age_seconds(self) -> float:
-        return time.time() - self.fetched_at
+        """Age of the reading: the older of fetch and observation (R-DX02).
+
+        A fetch never makes a reading fresher than its own valid time; an observation in the
+        future never makes it fresher than its fetch. Unknown observation ⇒ the fetch age.
+        """
+        observation_age = self.observation_age_seconds
+        fetch_age = self.fetch_age_seconds
+        return fetch_age if observation_age is None else max(fetch_age, observation_age)
 
     @property
     def is_stale(self) -> bool:
         return self.age_seconds > WEATHER_TTL_SECONDS
 
     def to_dict(self) -> dict:
+        observation_age = self.observation_age_seconds
+        data = self.data if isinstance(self.data, dict) else {}
         return {
             "lat": self.lat,
             "lon": self.lon,
             "data": self.data,
             "fetched_at_epoch": round(self.fetched_at, 1),
+            "observed_at": self.observed_at,
             "age_seconds": round(self.age_seconds, 1),
+            "fetch_age_seconds": round(self.fetch_age_seconds, 1),
+            "observation_age_seconds": (
+                round(observation_age, 1) if observation_age is not None else None
+            ),
             "is_stale": self.is_stale,
+            "quality_status": data.get("quality_status"),
         }
 
 
@@ -324,6 +381,9 @@ class WeatherAutomation:
         for k, loc in list(self._locations.items()):
             try:
                 d = await current_reading(loc["lat"], loc["lon"])
+                # Provenance is read tolerantly: a reading without it is stored as undeclared.
+                valid_time = getattr(d, "valid_time", None)
+                observed = observed_at_utc(valid_time, d.timestamp)
                 payload = {
                     "temperature_c": d.temperature_c,
                     "humidity_pct": d.humidity_pct,
@@ -333,6 +393,18 @@ class WeatherAutomation:
                     "weather_code": d.weather_code,
                     "weather_ar": describe_weather_ar(d.weather_code),
                     "timestamp": d.timestamp,
+                    # R-DX02: the observation instant and the owner's quality travel with the
+                    # reading; the fetch instant stays ``fetched_at`` (age = the older of both).
+                    "valid_time": valid_time,
+                    "observed_at": observed,
+                    # The same instant as a number for the SQL readers (no text parse in SQL).
+                    "observed_at_epoch": (
+                        datetime.fromisoformat(observed).timestamp() if observed else None
+                    ),
+                    "quality_status": getattr(d, "quality_status", None),
+                    "missing_fields": list(getattr(d, "missing_fields", ()) or ()),
+                    "limitations": list(getattr(d, "limitations", ()) or ()),
+                    "canonical_state_id": getattr(d, "canonical_state_id", None),
                     "source": "weather-service",
                     "field_id": loc.get("field_id"),
                 }

@@ -31,11 +31,12 @@ async def process_raster(
     x_agent_token: str = Header(None),
 ):
     raster_security_context.require_service_token(x_agent_token)
-    """يبدأ معالجة مؤشّر (خلفيّة — لا يحجب الطلب). يُرجع job_id للاستعلام."""
+    """يبدأ معالجة مؤشّر (خلفيّة — لا يحجب الطلب، مهمّ تحت الحمل). يُرجع job_id للاستعلام."""
     # P3-AUTH: مالك المهمّة (رأس≠جسم ⇒ 403) يُحسَم قبل أيّ كتابة.
     owner = raster_security_context.job_owner_tenant(req.tenant_id)
     if not req.raster_url:
         raise HTTPException(400, "raster_url مطلوب (ارفع الراستر أوّلاً).")
+    req = await raster_processing_runtime.bind_clip_to_stored_field(req)
     job_id = f"job_{uuid.uuid4().hex[:12]}"
     j = {
         "job_id": job_id,
@@ -46,7 +47,6 @@ async def process_raster(
         "created_at": datetime.now(UTC).isoformat(),
     }
     raster_runtime_state.JOBS.set(job_id, j)
-    # معالجة في الخلفيّة — لا تحجب الطلب (مهمّ لقلب النظام تحت الحمل).
     background_tasks.add_task(raster_processing_runtime.run_processing, job_id, req)
     return {
         "job_id": job_id,
@@ -97,6 +97,7 @@ async def process_batch(
     # P3-AUTH: قبل الحجز — مفتاح الدفعة يُبنى من tenant_id الجسم، فرأسٌ مخالف كان يحجز
     # مفتاح مستأجِر آخر لمهمّةٍ لا يقرؤها (404) حتّى انقضاء الحجز.
     owner = raster_security_context.job_owner_tenant(req.tenant_id)
+    req = await raster_processing_runtime.bind_clip_to_stored_field(req)
     claim_key = indicator_batch_claim.batch_claim_key(req)
     proposed_job_id = f"batch_{claim_key[4:16]}"
     durable = await raster_batch_job_store.claim_or_recover(

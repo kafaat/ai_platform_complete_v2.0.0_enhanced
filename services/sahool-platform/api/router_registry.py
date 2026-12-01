@@ -20,6 +20,13 @@ import pkgutil
 # الراوترات المُستثناة من التسجيل التلقائيّ (تُسجَّل صراحةً لتفادي دورة الاستيراد).
 ROUTER_AUTOREG_EXCLUDE = {"service_proxy"}
 
+# وحدات تحت api/routers/ بلا ``router`` عن قصد (مساعِدات). فارغةٌ اليوم: كلّ وحدةٍ راوتر.
+ROUTERLESS_MODULES: frozenset[str] = frozenset()
+
+
+class RouterRegistrationError(RuntimeError):
+    """وحدةٌ تحت api/routers/ بلا ``router`` (أو ما زالت قيد الاستيراد) — لا تُتخطّى صامتةً."""
+
 
 def register_routers(app) -> None:
     """يضمّ كلّ موجِّهات HTTP في ``app`` — يُستدعى من نهاية ``api.main`` فقط."""
@@ -43,8 +50,15 @@ def register_routers(app) -> None:
             continue
         router_mod = importlib.import_module(f"api.routers.{mod_info.name}")
         router_obj = getattr(router_mod, "router", None)
-        if router_obj is not None:
-            app.include_router(router_obj)
+        if router_obj is None:
+            if mod_info.name in ROUTERLESS_MODULES:
+                continue
+            # كان يُتخطّى صامتاً: وحدةٌ نصف مستوردة (استُوردت قبل api.main) تفقد مساراتها كلّها.
+            raise RouterRegistrationError(
+                f"api.routers.{mod_info.name} has no `router` (still importing, or not a router "
+                "module): import api.main first, or list it in ROUTERLESS_MODULES"
+            )
+        app.include_router(router_obj)
 
     # ٣) بوّابات الخدمات الداخلية (edge/soil): تُستورَد متأخّراً (api.main مكتمل)
     #    لتفادي دورة الاستيراد — المنصّة تتحقّق ثمّ تحقن X-Agent-Token خادميّاً.

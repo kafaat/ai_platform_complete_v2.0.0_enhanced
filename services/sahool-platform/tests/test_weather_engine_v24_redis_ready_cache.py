@@ -72,6 +72,35 @@ async def test_weather_cache_can_use_redis_backend_with_fake_client(monkeypatch)
 
 
 @pytest.mark.asyncio
+async def test_redis_entries_carry_a_wall_clock_stamp_readable_by_another_host(monkeypatch):
+    """Redis stored ``ts=time.monotonic()`` — seconds since *this* host booted. A reader on a
+    host (or after a reboot) whose monotonic clock is behind computed a negative age and served
+    the entry as fresh forever; one ahead aged it wrongly. Stamps are wall-clock now."""
+    import json
+    import time
+
+    from api.routers import weather
+
+    fake = FakeRedis()
+    monkeypatch.setenv("SAHOOL_WEATHER_CACHE_BACKEND", "redis")
+    monkeypatch.setenv("SAHOOL_WEATHER_REDIS_URL", "redis://unit-test:6379/0")
+    monkeypatch.setenv("SAHOOL_WEATHER_CACHE_FALLBACK_TO_MEMORY", "false")
+    monkeypatch.setattr(weather, "_WEATHER_REDIS_CLIENT", fake)
+    weather._WEATHER_TILE_CACHE.clear()
+
+    await weather._cache_set_async("unit:wall", {"t": 1}, 120)
+    stored = json.loads(fake.store[weather._redis_cache_key("unit:wall")])
+    assert abs(stored["ts"] - (time.time() - 120)) < 5, "stamp is not wall-clock (minus age)"
+    sample, state, age = await weather._cache_get_async("unit:wall")
+    assert state == "fresh" and 119 <= age <= 125
+
+    # an entry another host wrote 2 h ago is expired here, whatever this host's uptime
+    key = weather._redis_cache_key("unit:old")
+    fake.store[key] = json.dumps({"ts": time.time() - 7200, "sample": {"t": 2}})
+    assert (await weather._cache_get_async("unit:old"))[:2] == (None, "expired")
+
+
+@pytest.mark.asyncio
 async def test_weather_cache_redis_missing_url_falls_back_to_memory(monkeypatch):
     from api.routers import weather
 

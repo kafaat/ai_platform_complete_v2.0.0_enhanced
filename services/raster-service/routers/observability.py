@@ -343,6 +343,8 @@ async def field_indices(
     تحويل الوزن للرادار في fuse_health.
     """
     require_service_token(x_agent_token, AGENT_TOKEN)
+    import raster_indices_evidence
+
     from shared.gis.cloud_native_gis import parse_resolution_m
 
     requested = [i.strip() for i in indices.split(",") if i.strip()]
@@ -387,6 +389,13 @@ async def field_indices(
         if real is None:
             out[idx] = None
             continue
+        evidence = raster_indices_evidence.assess_layer(layer)
+        out.setdefault("evidence", {})[idx] = evidence
+        if not evidence["sufficient"]:
+            # Withheld, not presented as usable: the measured mean stays visible beside its reasons.
+            out[idx] = None
+            out.setdefault("withheld_values", {})[idx] = real["stats"]["mean"]
+            continue
         sampling = real.get("spatial_sampling")
         axes = sampling.get("output_pixel_size_m") if isinstance(sampling, dict) else None
         observed_spacings.add(
@@ -405,7 +414,27 @@ async def field_indices(
     if len(observed_spacings) == 1:
         out["resolution_m"] = observed_spacings.pop()
     out["field_coverage"] = coverage_val
-    out["note"] = (
-        None if out["real_data"] else "لا COG مقصوص للحقل — شغّل /process أوّلاً (لا قيم مخترعة)"
+    evidence = out.get("evidence") or {}
+    clouds = [e["cloud_pct"] for e in evidence.values() if e["cloud_pct"] is not None]
+    out["cloud_pct"] = max(clouds) if clouds else None
+    # Polygon-based coverage of the presented values (conservative minimum); the grid-cell
+    # ``field_coverage`` above counts the bounding box and undercounts non-rectangular fields.
+    ratios = [
+        e["field_valid_pixel_ratio"]
+        for i, e in evidence.items()
+        if e["sufficient"] and e["field_valid_pixel_ratio"] is not None and out.get(i) is not None
+    ]
+    out["field_valid_pixel_ratio"] = min(ratios) if ratios else None
+    out["evidence_sufficient"] = (
+        all(e["sufficient"] for e in evidence.values()) if evidence else None
     )
+    out["evidence_insufficient_reasons"] = sorted(
+        {r for e in evidence.values() for r in e["reasons"]}
+    )
+    if out.get("withheld_values") and not out["real_data"]:
+        out["note"] = "evidence_insufficient: values withheld (low quality or field coverage)"
+    else:
+        out["note"] = (
+            None if out["real_data"] else "لا COG مقصوص للحقل — شغّل /process أوّلاً (لا قيم مخترعة)"
+        )
     return out

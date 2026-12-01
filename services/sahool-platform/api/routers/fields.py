@@ -3373,11 +3373,11 @@ def prescribe_nitrogen(
                 area_ha=z.area_ha,
                 ndvi_mean=z.ndvi_mean,
                 soil_ph=z.soil_ph,
-                soil_ec=z.soil_ec,
                 soil_om=z.soil_om,
-                soil_n_ppm=z.soil_n_ppm,
                 soil_texture=z.soil_texture,
                 soil_depth_cm=z.soil_depth_cm,
+                # EC and N travel with their declared method/form (no form ⇒ no deduction).
+                **z.soil_test_declarations(),
             )
             for z in req.zones
         ]

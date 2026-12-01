@@ -188,3 +188,66 @@ async def test_rls_isolation(conn):
         assert seen_b == 0, "خرق RLS: تشغيل المستأجِر A مرئيّ للمستأجِر B"
     finally:
         await c.execute("RESET ROLE")
+
+
+# ─────────── a valve-state intent never books client volumes as applied water ───────────
+@pytest.mark.unit
+def test_valve_close_volume_conflict_refuses_contradicting_volumes():
+    """10 L reported with 50 mm on a 1 ha field (50 mm is 500 000 L) is not a measurement."""
+    from api.irrigation_logic import valve_close_volume_conflict
+
+    assert valve_close_volume_conflict(10.0, 50.0, 1.0) is not None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("volume_l", "volume_mm", "area_ha"),
+    [
+        (500_000.0, 50.0, 1.0),  # consistent
+        (52_000.0, 10.0, 0.5),  # within tolerance (expected 50 000 L)
+        (10.0, None, 1.0),  # one volume alone cannot be cross-checked
+        (None, 50.0, 1.0),
+        (10.0, 50.0, None),  # unknown area
+        (10.0, 50.0, 0.0),
+    ],
+)
+def test_valve_close_volume_conflict_positive_controls(volume_l, volume_mm, area_ha):
+    from api.irrigation_logic import valve_close_volume_conflict
+
+    assert valve_close_volume_conflict(volume_l, volume_mm, area_ha) is None
+
+
+@pytest.mark.integration
+async def test_valve_close_intent_does_not_book_client_volume(conn):
+    """The valve-state route records intent only; the daily worker books every completed run's
+    ``volume_mm`` as recorded applied water. Closing with client volumes must leave the run's
+    volumes NULL (booked as volume_untracked), never 50 mm of unverified water."""
+    from types import SimpleNamespace
+
+    from api.irrigation_models import ValveStateRequest
+    from api.routers.irrigation import _record_run_ledger
+
+    c, ctx = conn
+    valve_id = "vlv_intent_" + uuid.uuid4().hex[:8]
+    user = SimpleNamespace(tenant_id=ctx["tenant_a"])
+    try:
+        async with c.transaction():
+            await _record_run_ledger(
+                c, user, valve_id, "fld_intent", ValveStateRequest(status="open")
+            )
+        async with c.transaction():
+            await _record_run_ledger(
+                c,
+                user,
+                valve_id,
+                "fld_intent",
+                ValveStateRequest(status="closed", volume_l=500_000.0, volume_mm=50.0),
+            )
+        run = await c.fetchrow(
+            "SELECT status, stopped_at, volume_l, volume_mm FROM irrigation_runs WHERE valve_id=$1",
+            valve_id,
+        )
+        assert run["status"] == "completed" and run["stopped_at"] is not None
+        assert run["volume_mm"] is None and run["volume_l"] is None
+    finally:
+        await c.execute("DELETE FROM irrigation_runs WHERE valve_id = $1", valve_id)

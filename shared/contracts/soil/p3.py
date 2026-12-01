@@ -221,6 +221,8 @@ class ReclamationAssessmentRequest(BaseModel):
     crop_suitability_score: float = Field(ge=0, le=1)
     ec_lab_ds_m: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     esp_pct: float | None = Field(default=None, ge=0, le=100)
+    # Caller assertions, not evidence (F-SN-02): they gate, but never by themselves grant,
+    # a rate or execution action; the builder also requires each action's policy properties.
     irrigation_water_profile_approved: bool = False
     drainage_engineering_verified: bool = False
     lab_verified: bool = False

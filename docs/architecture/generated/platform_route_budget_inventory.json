@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 623
   },
-  "inventory_sha256": "65810e277083edcb8df411ba15550861d9c94b3bf6fcd1e49fcbd4a7c70663ca",
+  "inventory_sha256": "6ab2672c2c9d679af3db00474157fa3ed2354f733945aed2ee8fcd6a53d7f43f",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "bde238a48cfb2974c81ed0e4a458354112447f16fe3a6345aa079137b73d4257"
+    "policy_sha256": "8fee32e34cba432ec86983c14f23332e08f89fe2252401bc555cb988fe168834"
   },
   "routes": [
     {
@@ -66,7 +66,7 @@
     {
       "classification": "domain",
       "function": "delete_schedule",
-      "line": 436,
+      "line": 453,
       "method": "DELETE",
       "path": "/api/v1/irrigation/schedules/{schedule_id}",
       "source": "api/routers/irrigation.py"
@@ -1626,7 +1626,7 @@
     {
       "classification": "domain",
       "function": "irrigation_moisture_decision_endpoint",
-      "line": 457,
+      "line": 474,
       "method": "GET",
       "path": "/api/v1/irrigation/moisture-decision",
       "source": "api/routers/irrigation.py"
@@ -1642,7 +1642,7 @@
     {
       "classification": "domain",
       "function": "list_schedules",
-      "line": 386,
+      "line": 403,
       "method": "GET",
       "path": "/api/v1/irrigation/schedules",
       "source": "api/routers/irrigation.py"
@@ -1650,7 +1650,7 @@
     {
       "classification": "domain",
       "function": "irrigation_soil_types_endpoint",
-      "line": 451,
+      "line": 468,
       "method": "GET",
       "path": "/api/v1/irrigation/soil-types",
       "source": "api/routers/irrigation.py"
@@ -1658,7 +1658,7 @@
     {
       "classification": "domain",
       "function": "list_valves",
-      "line": 156,
+      "line": 157,
       "method": "GET",
       "path": "/api/v1/irrigation/valves",
       "source": "api/routers/irrigation.py"
@@ -2570,7 +2570,7 @@
     {
       "classification": "domain",
       "function": "get_current_commissioning_certificate",
-      "line": 176,
+      "line": 177,
       "method": "GET",
       "path": "/commissioning/systems/{system_id}/current",
       "source": "api/routers/irrigation_engineering.py"
@@ -2610,7 +2610,7 @@
     {
       "classification": "domain",
       "function": "list_manual_executions",
-      "line": 237,
+      "line": 238,
       "method": "GET",
       "path": "/manual-executions",
       "source": "api/routers/irrigation_engineering.py"
@@ -2890,7 +2890,7 @@
     {
       "classification": "domain",
       "function": "crop_risk_endpoint",
-      "line": 177,
+      "line": 181,
       "method": "POST",
       "path": "/api/v1/agro/crop-risk",
       "source": "api/routers/agro_intelligence.py"
@@ -2898,7 +2898,7 @@
     {
       "classification": "domain",
       "function": "crop_rotation_endpoint",
-      "line": 212,
+      "line": 216,
       "method": "POST",
       "path": "/api/v1/agro/crop-rotation",
       "source": "api/routers/agro_intelligence.py"
@@ -2906,7 +2906,7 @@
     {
       "classification": "domain",
       "function": "decision_playbook_endpoint",
-      "line": 237,
+      "line": 241,
       "method": "POST",
       "path": "/api/v1/agro/decision-playbook",
       "source": "api/routers/agro_intelligence.py"
@@ -2922,7 +2922,7 @@
     {
       "classification": "domain",
       "function": "plant_soil_feedback_endpoint",
-      "line": 190,
+      "line": 194,
       "method": "POST",
       "path": "/api/v1/agro/plant-soil-feedback",
       "source": "api/routers/agro_intelligence.py"
@@ -2930,7 +2930,7 @@
     {
       "classification": "domain",
       "function": "plant_soil_feedback_trend_endpoint",
-      "line": 198,
+      "line": 202,
       "method": "POST",
       "path": "/api/v1/agro/plant-soil-feedback/trend",
       "source": "api/routers/agro_intelligence.py"
@@ -2938,7 +2938,7 @@
     {
       "classification": "domain",
       "function": "season_comparison_endpoint",
-      "line": 229,
+      "line": 233,
       "method": "POST",
       "path": "/api/v1/agro/season-comparison",
       "source": "api/routers/agro_intelligence.py"
@@ -3602,7 +3602,7 @@
     {
       "classification": "domain",
       "function": "field_irrigation_recommendation",
-      "line": 196,
+      "line": 190,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/irrigation-recommendation",
       "source": "api/routers/irrigation_recommendation.py"
@@ -3882,7 +3882,7 @@
     {
       "classification": "domain",
       "function": "irrigation_recommendation",
-      "line": 109,
+      "line": 102,
       "method": "POST",
       "path": "/api/v1/irrigation-recommendation",
       "source": "api/routers/irrigation_recommendation.py"
@@ -3922,7 +3922,7 @@
     {
       "classification": "domain",
       "function": "create_schedule",
-      "line": 292,
+      "line": 309,
       "method": "POST",
       "path": "/api/v1/irrigation/schedules",
       "source": "api/routers/irrigation.py"
@@ -3930,7 +3930,7 @@
     {
       "classification": "domain",
       "function": "register_valve",
-      "line": 98,
+      "line": 99,
       "method": "POST",
       "path": "/api/v1/irrigation/valves",
       "source": "api/routers/irrigation.py"
@@ -3938,7 +3938,7 @@
     {
       "classification": "domain",
       "function": "set_valve_state",
-      "line": 178,
+      "line": 179,
       "method": "POST",
       "path": "/api/v1/irrigation/valves/{valve_id}/state",
       "source": "api/routers/irrigation.py"
@@ -3946,7 +3946,7 @@
     {
       "classification": "domain",
       "function": "irrigation_water_analysis",
-      "line": 476,
+      "line": 493,
       "method": "POST",
       "path": "/api/v1/irrigation/water-analysis",
       "source": "api/routers/irrigation.py"
@@ -4250,7 +4250,7 @@
     {
       "classification": "domain",
       "function": "scenario_planting_date",
-      "line": 235,
+      "line": 241,
       "method": "POST",
       "path": "/api/v1/scenario/planting-date",
       "source": "api/routers/scenario.py"
@@ -4258,7 +4258,7 @@
     {
       "classification": "domain",
       "function": "scenario_rainfall",
-      "line": 285,
+      "line": 291,
       "method": "POST",
       "path": "/api/v1/scenario/rainfall",
       "source": "api/routers/scenario.py"
@@ -4354,7 +4354,7 @@
     {
       "classification": "domain",
       "function": "compute_water_balance",
-      "line": 64,
+      "line": 73,
       "method": "POST",
       "path": "/api/v1/water-balance",
       "source": "api/routers/water_balance.py"
@@ -4434,7 +4434,7 @@
     {
       "classification": "domain",
       "function": "work_order_from_recommendation_endpoint",
-      "line": 375,
+      "line": 379,
       "method": "POST",
       "path": "/api/v1/work-orders/from-recommendation",
       "source": "api/routers/agro_intelligence.py"
@@ -4442,7 +4442,7 @@
     {
       "classification": "domain",
       "function": "calculate_engineering",
-      "line": 62,
+      "line": 63,
       "method": "POST",
       "path": "/calculate",
       "source": "api/routers/irrigation_engineering.py"
@@ -4458,7 +4458,7 @@
     {
       "classification": "domain",
       "function": "evaluate_execution_authorization",
-      "line": 200,
+      "line": 201,
       "method": "POST",
       "path": "/commissioning/authorize",
       "source": "api/routers/irrigation_engineering.py"
@@ -4466,7 +4466,7 @@
     {
       "classification": "domain",
       "function": "issue_commissioning_certificate",
-      "line": 111,
+      "line": 112,
       "method": "POST",
       "path": "/commissioning/certificates",
       "source": "api/routers/irrigation_engineering.py"
@@ -4618,7 +4618,7 @@
     {
       "classification": "domain",
       "function": "calculate_interactive_engineering",
-      "line": 73,
+      "line": 74,
       "method": "POST",
       "path": "/interactive-calculate",
       "source": "api/routers/irrigation_engineering.py"
@@ -4674,7 +4674,7 @@
     {
       "classification": "domain",
       "function": "create_manual_execution",
-      "line": 275,
+      "line": 276,
       "method": "POST",
       "path": "/manual-executions",
       "source": "api/routers/irrigation_engineering.py"
@@ -4682,7 +4682,7 @@
     {
       "classification": "domain",
       "function": "confirm_manual_execution",
-      "line": 446,
+      "line": 447,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/confirm",
       "source": "api/routers/irrigation_engineering.py"
@@ -4690,7 +4690,7 @@
     {
       "classification": "domain",
       "function": "reconcile_manual_execution_to_water_ledger",
-      "line": 645,
+      "line": 646,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/reconcile",
       "source": "api/routers/irrigation_engineering.py"
@@ -4698,7 +4698,7 @@
     {
       "classification": "domain",
       "function": "transition_manual_execution_endpoint",
-      "line": 381,
+      "line": 382,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/transition",
       "source": "api/routers/irrigation_engineering.py"
@@ -4706,7 +4706,7 @@
     {
       "classification": "domain",
       "function": "verify_manual_execution",
-      "line": 536,
+      "line": 537,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/verify",
       "source": "api/routers/irrigation_engineering.py"
@@ -4770,7 +4770,7 @@
     {
       "classification": "domain",
       "function": "calculate_network_engineering",
-      "line": 86,
+      "line": 87,
       "method": "POST",
       "path": "/network-calculate",
       "source": "api/routers/irrigation_engineering.py"

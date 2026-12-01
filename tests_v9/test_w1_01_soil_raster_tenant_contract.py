@@ -147,6 +147,11 @@ def test_profile_projection_takes_the_shallowest_measured_ec():
         {"source": "soilgrids", "verification_required": True},  # modelled, not measured
         {"passed": False},  # no accepted evidence in the profile
         {"unit": "mS/cm"},  # a unit the signal does not carry
+        # Measured on main: a sensor's 9.0 dS/m bulk EC, verification_required=False in
+        # a profile passed by an accepted lab pH, became a high-confidence soil_ec and
+        # "critical" salinity against ECe thresholds. Only a laboratory ECe backs it.
+        {"source": "sensor", "verification_required": False},
+        {"source": "field", "verification_required": False},
     ],
 )
 def test_profile_projection_refuses_estimates_and_ungated_profiles(kwargs):

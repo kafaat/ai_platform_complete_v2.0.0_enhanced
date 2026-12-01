@@ -451,7 +451,7 @@ function OpsSection() {
     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
       {/* أمر عمل من توصية — كتابة فعليّة (persist-first ثمّ حدث) */}
       <Panel title="أمر عمل من توصية" icon={Wrench}>
-        <Muted>يحوّل توصية إلى أمر عمل (FOES) ويُثبّته — persisted=true فقط عند إدراج صفّ.</Muted>
+        <Muted>يحوّل توصية إلى أمر عمل (FOES) ويُثبّته — persisted=true فقط عند إدراج صفّ. حدّد wo_type صراحةً؛ الرشّ والتسميد يتطلّبان id توصية محفوظة وdiagnosis_ref وseason_id (وإلّا 422).</Muted>
         <div className="flex flex-col gap-1.5 mt-1.5">
           {managerFieldSelect(wo.field_id, (v) => setWo({ ...wo, field_id: v }), 'الحقل')}
           <Area label="التوصية (JSON)" v={wo.recommendation} on={(v) => setWo({ ...wo, recommendation: v })} />

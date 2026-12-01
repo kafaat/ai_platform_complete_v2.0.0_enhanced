@@ -169,6 +169,39 @@ def pick_latest_soil_moisture(rows: list[dict[str, Any]]) -> SoilMoistureReading
     return best
 
 
+def pick_root_zone_soil_moisture(
+    rows: list[dict[str, Any]], *, max_age_s: float | None = None
+) -> SoilMoistureReading | None:
+    """The most limiting current reading across the depths the field's sensors cover.
+
+    ``pick_latest_soil_moisture`` returns the newest reading at ANY depth, so a wet 0–10 cm
+    reading taken after a light irrigation hid a dry 40–60 cm layer and the irrigation advice
+    read the root zone as comfortable. Here the newest valid reading of each depth band
+    (``depth_from_cm``/``depth_to_cm``) is taken; bands whose newest reading is older than
+    ``max_age_s`` behind the newest band are dropped (a retired sensor does not decide);
+    readings are compared only within one unit kind (declared available water first); the
+    driest is returned. A single band (or no depth metadata) gives exactly the latest reading.
+    """
+    bands: dict[tuple[Any, Any], list[dict[str, Any]]] = {}
+    for row in rows:
+        key = (_opt_float(row.get("depth_from_cm")), _opt_float(row.get("depth_to_cm")))
+        bands.setdefault(key, []).append(row)
+    candidates = [r for r in (pick_latest_soil_moisture(b) for b in bands.values()) if r]
+    if len(candidates) <= 1:
+        return candidates[0] if candidates else None
+    newest = max(candidates, key=lambda r: r.recorded_at)
+    if max_age_s is not None:
+        candidates = [
+            r
+            for r in candidates
+            if (newest.recorded_at - r.recorded_at).total_seconds() <= float(max_age_s)
+        ]
+    kinds = {r.unit_kind for r in candidates}
+    kind = UNIT_AVAILABLE_PCT if UNIT_AVAILABLE_PCT in kinds else newest.unit_kind
+    same_kind = [r for r in candidates if r.unit_kind == kind] or [newest]
+    return min(same_kind, key=lambda r: (r.value_pct, -r.recorded_at.timestamp()))
+
+
 def irrigation_soil_input(
     reading: SoilMoistureReading | None, *, now: datetime | None = None
 ) -> dict[str, Any]:

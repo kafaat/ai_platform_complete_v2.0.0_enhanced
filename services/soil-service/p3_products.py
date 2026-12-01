@@ -15,6 +15,7 @@ from land_quality import (
     gypsum_requirement_from_exchangeable_na,
     land_capability,
 )
+from p4_governance import POLICIES as ACTION_POLICIES
 from standards_registry import default_registry
 
 from shared.contracts.soil.p3 import (
@@ -36,6 +37,11 @@ from shared.contracts.soil.p3 import (
 # The stored payload means something different from v1, so the version key changes rather
 # than an identical resubmission silently overwriting a v1 product (p3_store upsert key).
 LAB_HB60_VERSION_SUFFIX = "lab-hb60.v2"
+# F-SN-02: a reclamation product whose legacy boolean gate would have allowed a rate or
+# execution action that the per-action evidence policy now withholds is stored under its
+# own version key, for the same reason as above.
+ACTION_EVIDENCE_VERSION_SUFFIX = "action-evidence.v1"
+_RECLAMATION_RATE_ACTIONS = ("gypsum_rate", "leaching_requirement", "reclamation_execution")
 
 
 def build_mobile_visual_observation(req: MobileSoilImageRequest) -> SoilVisualObservation:
@@ -494,6 +500,36 @@ def _reclamation_reference_profile(
     }
 
 
+def _reclamation_action_evidence(
+    req: ReclamationAssessmentRequest, esp_pct: float | None, sodium
+) -> dict[str, dict]:
+    """Per-action evidence check against the soil action policy (``p4_governance``).
+
+    F-SN-02: ``lab_verified`` / ``irrigation_water_profile_approved`` are caller booleans,
+    not evidence. A rate or execution action is withheld unless the request carries every
+    property its policy requires (``ec``, ``esp``, ``cec``, ``ph``, hydraulic properties).
+    The request carries at most EC, ESP and the paired sample's CEC, so omitting evidence
+    can never grant more than supplying it. Present values remain caller-declared.
+    """
+    measured = set()
+    if req.ec_lab_ds_m is not None:
+        measured.add("ec")
+    if esp_pct is not None:
+        measured.add("esp")
+    if sodium is not None:
+        measured.add("cec")
+    out = {}
+    for action in _RECLAMATION_RATE_ACTIONS:
+        required = list(ACTION_POLICIES[action].required_properties)
+        out[action] = {
+            "policy": "p4_governance.POLICIES",
+            "required_properties": required,
+            "missing_properties": [name for name in required if name not in measured],
+            "input_quality": "caller_supplied_unverified",
+        }
+    return out
+
+
 def build_reclamation_assessment(req: ReclamationAssessmentRequest) -> ReclamationAssessmentProduct:
     severity = max(
         req.salinity_probability,
@@ -616,6 +652,13 @@ def build_reclamation_assessment(req: ReclamationAssessmentRequest) -> Reclamati
     if capability is not None:
         # An indicative scenario must not authorize field execution.
         blocked.append("reclamation_execution")
+    # F-SN-02: last gate — each rate/execution action needs the properties its policy names.
+    # An unmet gypsum/leaching candidate ``requires`` therefore never coincides with allowed.
+    action_evidence = _reclamation_action_evidence(req, classification_esp, sodium)
+    legacy_allowed = set(allowed) - set(blocked)
+    evidence_blocked = [a for a, e in action_evidence.items() if e["missing_properties"]]
+    blocked.extend(evidence_blocked)
+    evidence_withheld = sorted(legacy_allowed & set(evidence_blocked))
     phases = [
         {
             "phase": 1,
@@ -668,6 +711,7 @@ def build_reclamation_assessment(req: ReclamationAssessmentRequest) -> Reclamati
             + ("+paired-gypsum.v1" if sodium is not None and gypsum_scenario is not None else "")
             + ("+land-capability.v1" if capability is not None else "")
             + ("+standards-profile.v1" if standards_profile is not None else "")
+            + (f"+{ACTION_EVIDENCE_VERSION_SUFFIX}" if evidence_withheld else "")
         ),
         suitability_class=suitability,
         reclamation_priority=priority,
@@ -686,6 +730,8 @@ def build_reclamation_assessment(req: ReclamationAssessmentRequest) -> Reclamati
             "lab_verified": req.lab_verified,
             "water_profile_approved": req.irrigation_water_profile_approved,
             "drainage_engineering_verified": req.drainage_engineering_verified,
+            "action_evidence": action_evidence,
+            "action_evidence_withheld": evidence_withheld,
             **({"lab_salinity_sodicity": lab_class.to_dict()} if lab_class else {}),
             **({"standards_profile": standards_profile} if standards_profile is not None else {}),
             **(

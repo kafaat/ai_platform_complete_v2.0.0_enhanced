@@ -15,11 +15,17 @@ Pure/unit (no DB, no services).
 from __future__ import annotations
 
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
 
 pytestmark = pytest.mark.unit
+
+# Fertilizer VRA needs an explicit rate basis (no default rate); a product basis
+# keeps the historical 120 kg/ha base these tests compare against.
+_FERT_BASIS = {"rate_basis": "product", "base_rate": 120, "product_ref": "urea 46-0-0"}
+
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -80,12 +86,26 @@ def test_ndvi_grid_evidence_contract():
 # W0-12: lab support comes only from the owner's approved results in evidence_context.
 _OWNER_LAB = {
     "owner": "sahool-platform",
-    "results": [{"result_id": "r-1", "quality_status": "approved", "n": 12, "p": 8, "k": 20}],
+    # F-SN-01: fertilizer lab support needs a recent, depth-declared Olsen-P result.
+    "results": [
+        {
+            "result_id": "r-1",
+            "quality_status": "approved",
+            "analyte": "phosphorus_mg_kg",
+            "value": 8,
+            "unit": "mg/kg",
+            "method_code": "olsen",
+            "sampled_on": (date.today() - timedelta(days=30)).isoformat(),
+            "depth_cm_from": 0.0,
+            "depth_cm_to": 20.0,
+        }
+    ],
 }
 
 
 def _lab_zones_params():
     return {
+        **_FERT_BASIS,
         "product_type": "fertilizer",
         "crop": "wheat",
         "zones": [

@@ -5,7 +5,7 @@ import json
 import logging
 import os
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -307,3 +307,127 @@ async def test_scheduler_records_partial_run_and_resumes_with_next_tenant(
     assert record["errored"] == 0
     assert record["errors"] == [{"tenant_id": tenants[0], "error": "division by zero"}]
     assert any("f100" in line and "stale_ndvi, stale_weather" in line for line in caplog.messages)
+
+
+async def test_weather_age_counts_from_the_observation_not_the_refetch(database_urls):
+    """R-DX02: a re-fetch of an old reading must not read as fresh in either SQL reader.
+
+    ``fetched_at`` is now, the payload's ``observed_at_epoch`` is 696 h ago. Both the field-state
+    projection and the batched freshness page take the older instant; a row without a
+    usable epoch keeps the fetch age (and a malformed or out-of-range one never errors).
+    """
+    import asyncpg
+    from api.field_state_projection import gather_field_freshness
+    from api.freshness_store import read_freshness_page
+
+    admin_url, _ = database_urls
+    conn = await asyncpg.connect(admin_url)
+    transaction = conn.transaction()
+    await transaction.start()
+    try:
+        tenant = uuid4()
+        prefix = uuid4().hex[:16]
+        now = await conn.fetchval("SELECT now()")
+        observed = (now - timedelta(hours=696)).timestamp()
+        payloads = {
+            "a-old": json.dumps({"observed_at_epoch": observed, "quality_status": "degraded"}),
+            "b-legacy": json.dumps({"location": "legacy"}),
+            "c-malformed": json.dumps({"observed_at_epoch": "2026-13-45T99:00:00+00:00"}),
+            "d-out-of-range": '{"observed_at_epoch": 1e400}',
+        }
+        for lat, (suffix, payload) in enumerate(payloads.items(), start=1):
+            await conn.execute(
+                "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2)",
+                prefix + suffix,
+                tenant,
+            )
+            await conn.execute(
+                "INSERT INTO weather_automation_locations (location_key, lat, lon, field_id) "
+                "VALUES ($1, $2, 1, $1)",
+                prefix + suffix,
+                lat,
+            )
+            await conn.execute(
+                "INSERT INTO weather_automation_cache (location_key, data_json, fetched_at) "
+                "VALUES ($1, $2::jsonb, now())",
+                prefix + suffix,
+                payload,
+            )
+
+        old = await gather_field_freshness(conn, prefix + "a-old")
+        assert old["weather_age_hours"] == pytest.approx(696, abs=1e-6)
+        assert old["weather_quality_status"] == "degraded"
+        for suffix in ("b-legacy", "c-malformed", "d-out-of-range"):
+            fresh = await gather_field_freshness(conn, prefix + suffix)
+            assert fresh["weather_age_hours"] == pytest.approx(0, abs=1e-6)
+            assert fresh["weather_quality_status"] is None
+
+        page = await read_freshness_page(conn, str(tenant), None)
+        weather_at = {row[0]: row[3] for row in page}
+        assert weather_at[prefix + "a-old"] == pytest.approx(observed)
+        for suffix in ("b-legacy", "c-malformed", "d-out-of-range"):
+            assert weather_at[prefix + suffix] == pytest.approx(now.timestamp())
+    finally:
+        await transaction.rollback()
+        await conn.close()
+
+
+async def test_cached_weather_is_served_only_for_a_cell_the_callers_tenant_tracks():
+    """GET /automation/weather/cached read the process-wide cache keyed by lat/lon alone, so
+    tenant B read tenant A's field weather and a 200/404 revealed where A has fields. The
+    route now asks this reader first: a location registered for a field of the caller's
+    tenant. A location with no field (visible to every tenant under the v73 policy) and one
+    bound to another tenant's field do not count. Run as a throwaway NOBYPASSRLS role.
+    """
+    asyncpg = pytest.importorskip("asyncpg")
+    dsn = os.getenv("TEST_DATABASE_ADMIN_URL") or os.getenv(
+        "TEST_DATABASE_URL", "postgresql://sahool_test:test_password@127.0.0.1:5433/sahool_test"
+    )
+    try:
+        conn = await asyncpg.connect(dsn, timeout=5)
+    except Exception as exc:  # noqa: BLE001 - no database here is a declared skip
+        pytest.skip(f"declared skip (not a pass): {type(exc).__name__}")
+    import api.main  # noqa: F401 - resolves the router import cycle
+    from api.routers.automation import _tenant_tracks_location_on
+
+    transaction = conn.transaction()
+    await transaction.start()
+    try:
+        tenant_a, tenant_b = str(uuid4()), str(uuid4())
+        prefix = uuid4().hex[:12]
+        role = f"dx01_{prefix}"
+        for field_id, tenant in ((prefix + "a", tenant_a), (prefix + "b", tenant_b)):
+            await conn.execute(
+                "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2::uuid)",
+                field_id,
+                tenant,
+            )
+        cells = {"a": (15.111, 44.111, prefix + "a"), "null": (15.222, 44.222, None)}
+        for lat, lon, field_id in cells.values():
+            await conn.execute(
+                "INSERT INTO weather_automation_locations (location_key, lat, lon, field_id) "
+                "VALUES ($1, $2, $3, $4)",
+                f"{round(lat, 3)},{round(lon, 3)}",
+                lat,
+                lon,
+                field_id,
+            )
+        await conn.execute(
+            f'CREATE ROLE "{role}" NOLOGIN NOSUPERUSER NOBYPASSRLS;'
+            f'GRANT SELECT ON fields, weather_automation_locations TO "{role}";'
+            f'SET LOCAL ROLE "{role}"'
+        )
+
+        async def tracks(tenant, lat, lon):
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+            return await _tenant_tracks_location_on(conn, tenant, lat, lon)
+
+        assert await tracks(tenant_a, 15.1112, 44.1109) is True  # same rounded cell
+        assert await tracks(tenant_b, 15.111, 44.111) is False  # A's field cell
+        # NULL-field rows are visible to B under RLS but are no tenant's registration
+        assert await tracks(tenant_b, 15.222, 44.222) is False
+        assert await tracks(tenant_a, 15.222, 44.222) is False
+        assert await tracks(tenant_b, 10.0, 40.0) is False
+    finally:
+        await transaction.rollback()
+        await conn.close()

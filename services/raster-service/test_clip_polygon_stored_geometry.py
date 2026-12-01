@@ -415,3 +415,67 @@ async def test_process_from_stac_db_less_without_polygon_stays_contained(owned_f
         )
     assert exc.value.status_code == 422
     assert c1 == []
+
+
+# ── /v1/process and /v1/process/batch with field_id ─────────────────────────
+# A request naming a field but no clip polygon processed the whole raster and persisted it
+# under that field id. It is now bound like the field routes above.
+
+
+def _process_req(clip: dict | None):
+    from raster_api_models import BandMapping, ProcessRequest
+
+    return ProcessRequest(
+        tenant_id=TENANT_A,
+        field_id=FIELD,
+        raster_url="/tmp/scene.tif",
+        indicator="ndvi",
+        source_format="custom",
+        bands=BandMapping(red=1, nir=2),
+        clip_polygon_geojson=clip,
+    )
+
+
+async def _scheduled_process_req(monkeypatch, req):
+    import routers.processing as processing
+
+    monkeypatch.setattr(
+        processing.raster_security_context, "require_service_token", lambda token: None
+    )
+    tasks = BackgroundTasks()
+    await processing.process_raster(req, tasks, x_agent_token="ok")
+    assert len(tasks.tasks) == 1
+    return tasks.tasks[0].args[1]
+
+
+@pytest.mark.asyncio
+async def test_process_with_field_and_no_clip_uses_stored_geometry(owned_field, monkeypatch):
+    owned_field(TENANT_A)
+    scheduled = await _scheduled_process_req(monkeypatch, _process_req(None))
+    assert scheduled.clip_polygon_geojson == STORED
+    assert scheduled.geometry_revision == STORED_REVISION
+
+
+@pytest.mark.asyncio
+async def test_process_with_field_rejects_clip_outside_field(owned_field, monkeypatch):
+    owned_field(TENANT_A)
+    with pytest.raises(HTTPException) as exc:
+        await _scheduled_process_req(monkeypatch, _process_req(FOREIGN))
+    assert exc.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_process_with_field_keeps_clip_inside_field(owned_field, monkeypatch):
+    owned_field(TENANT_A)
+    scheduled = await _scheduled_process_req(monkeypatch, _process_req(INSIDE))
+    assert scheduled.clip_polygon_geojson == INSIDE
+    assert scheduled.geometry_revision == STORED_REVISION
+
+
+@pytest.mark.asyncio
+async def test_process_without_database_is_unchanged(monkeypatch):
+    import raster_field_runtime
+
+    monkeypatch.setattr(db_persist, "DATABASE_URL", None)
+    req = _process_req(None)
+    assert await raster_field_runtime.bind_clip_to_stored_field(req) is req

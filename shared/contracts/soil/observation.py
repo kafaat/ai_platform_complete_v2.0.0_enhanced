@@ -20,6 +20,18 @@ LAB_EC_PROPERTIES_BY_METHOD = {
     "soil_water_1_5": "ec_1_5",
     "unspecified": "ec_unspecified",
 }
+#: An in-situ sensor's conductivity is bulk (apparent) soil EC: it moves with water
+#: content and temperature and is not a saturated-paste ECe, whatever its unit. A
+#: soil profile reads it into this property, never into ``ec`` (ECe), so no ECe
+#: threshold is applied to it. (Raw sensor rows keep their stored name ``ec``.)
+SENSOR_EC_PROPERTY = "bulk_ec"
+
+
+def lab_ec_property(method: str | None) -> str:
+    """Profile property for a laboratory EC by extraction method (missing ⇒ unspecified)."""
+    return LAB_EC_PROPERTIES_BY_METHOD.get(method or "unspecified", "ec_unspecified")
+
+
 PLATFORM_LAB_PROCEDURE = "platform-lab-workflow.v1"
 
 #: How far ``observed_at`` may lead ``received_at`` before the observation is refused.

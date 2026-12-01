@@ -189,3 +189,78 @@ def test_referral_endpoint_refuses_corrupt_stored_diagnosis_with_409(monkeypatch
         call()
     assert exc.value.status_code == 409
     assert referred == []
+
+
+# --- single-cause selection (register case 3) ------------------------------------------------
+# The cause used to come from the spectral signal type: ``ndmi_decline`` was water stress
+# whatever the scout reported (``salt_crust_observed`` included) and ``ndre_decline`` was a
+# nutrient deficiency even with ``aphid_colonies_observed`` and no pest alternative.
+
+
+def _record_with(
+    signal_type, codes, *, evidence_type="ground_verification", relation="corroborating"
+):
+    record = confirmed_record()
+    record["payload"]["signal_type"] = signal_type
+    record["payload"]["disposition_reason_codes"] = codes
+    record["payload"]["verification_evidence"][0]["evidence_type"] = evidence_type
+    record["payload"]["verification_evidence"][0]["relation_type"] = relation
+    return record
+
+
+def _diagnose(signal_type, codes, **kw):
+    record = _record_with(signal_type, codes, **kw)
+    return build_diagnosis(anomaly_record=record, tenant_id=UUID(record["tenant_id"]))
+
+
+def test_same_signal_with_different_discriminating_codes_gives_different_causes():
+    dry = _diagnose("ndmi_decline", ["soil_dry"])
+    salt = _diagnose("ndmi_decline", ["salt_crust_observed"])
+    assert dry.suspected_condition == "water_stress"
+    assert salt.suspected_condition == "salinity"
+    assert "water_stress" in salt.alternative_conditions
+
+
+def test_pest_code_on_red_edge_decline_is_not_a_nutrient_deficiency():
+    d = _diagnose("ndre_decline", ["aphid_colonies_observed"])
+    assert d.suspected_condition == "pest_damage"
+    assert "nutrient_deficiency" in d.alternative_conditions
+
+
+@pytest.mark.parametrize("signal_type", ["ndre_decline", "ndmi_decline", "ndvi_drop", "lst_rise"])
+def test_signal_without_discriminating_codes_is_unspecified_with_pest_and_disease(signal_type):
+    d = _diagnose(signal_type, ["anomaly_confirmed_visually"])
+    assert d.suspected_condition == "vegetation_stress_unspecified"
+    assert {"pest_damage", "disease"} <= set(d.alternative_conditions)
+
+
+def test_codes_naming_two_causes_stay_unspecified():
+    d = _diagnose("ndmi_decline", ["soil_dry", "aphid_colonies_observed"])
+    assert d.suspected_condition == "vegetation_stress_unspecified"
+    assert {"water_stress", "pest_damage"} <= set(d.alternative_conditions)
+
+
+def test_satellite_only_evidence_requires_ground_verification():
+    d = _diagnose("ndre_decline", [], evidence_type="satellite_observation", relation="primary")
+    assert d.suspected_condition == "vegetation_stress_unspecified"
+    assert str(d.ground_verification_requirement) == "required"
+
+
+def test_ground_supported_single_cause_is_never_marked_not_required():
+    d = _diagnose("ndmi_decline", ["soil_dry"])
+    assert str(d.ground_verification_requirement) == "recommended"
+    unspecified = _diagnose("ndmi_decline", [])
+    assert str(unspecified.ground_verification_requirement) == "required"
+
+
+@pytest.mark.parametrize(
+    ("code", "cause"),
+    [
+        ("salt_crust_observed", "salinity"),
+        ("leaf_rust_pustules", "disease"),
+        ("water_deficit_signs", "water_stress"),
+        ("standing_water", "waterlogging"),
+    ],
+)
+def test_reason_codes_match_word_starts_not_substrings(code, cause):
+    assert _diagnose("ndvi_drop", [code]).suspected_condition == cause

@@ -7,49 +7,196 @@
 نقيّ تماماً وحتميّ: لا I/O ولا قاعدة بيانات ولا حالة عالميّة — مجرّد تحويل صرف.
 يُعاد استعمال ثوابت `WO_TYPES` من `core.work_order` (لا تُعاد تعريفها هنا).
 
-استدلال النوع (`_infer_wo_type`) يفحص حقل الإجراء/النوع في التوصية عربيّاً وإنجليزيّاً؛
-إن تعذّر استنتاج نوع صالح يُعاد `None` (لا نخترع نوعاً).
+النوع إمّا صريح (``wo_type`` ضمن ``WO_TYPES``) أو مُستنتَج بالرموز الكاملة عربيّاً وإنجليزيّاً —
+والاستنتاج لا يُنتج نوعاً كيميائيّاً (رشّ/تسميد) ولا يُنتج شيئاً من نصٍّ منفيّ؛ إن تعذّر يُعاد
+`None` (لا نخترع نوعاً).
 """
 
 from __future__ import annotations
 
+import re
+
 from core.work_order import WO_TYPES
 
-# ── رسم الكلمات المفتاحيّة ⇐ نوع أمر العمل (عربيّ + إنجليزيّ) ──
-# الترتيب مقصود: يُفحَص كلّ نوع بكلماته المفتاحيّة على نصّ الإجراء المُطبَّع.
-_KEYWORDS: dict[str, tuple[str, ...]] = {
-    "irrigation": ("irrig", "water", "ريّ", "ري", "سقي", "سقا"),
-    "fertilization": ("fertil", "تسميد", "سماد", "تغذية"),
-    "spraying": ("spray", "رشّ", "رش", "مبيد", "مكافحة"),
-    "scouting": ("scout", "inspect", "فحص", "استكشاف", "كشف"),
-    "harvest": ("harvest", "حصاد", "قطف", "جني"),
+# ── الأنواع الكيميائيّة: لا تُستنتَج من نصّ حرّ أبداً ──
+# الرشّ والتسميد يضعان مادّةً في الحقل. نوعٌ كهذا يأتي صريحاً (``wo_type``) من توصيةٍ مُخزَّنة
+# مع سلسلة تشخيصها (diagnosis_ref/الموسم/المحصول) تفحصها نقطة الإنشاء — لا من مطابقة حروف:
+# كان «لا ترش قبل تأكيد التشخيص» يصير أمر رشّ مخطَّطاً، و«كشف آفة: مكافحة…» رشّاً لا استكشافاً.
+CHEMICAL_WO_TYPES: frozenset[str] = frozenset({"spraying", "fertilization"})
+
+# ── الكلمات المفتاحيّة ⇐ نوع أمر العمل (رموزٌ كاملة لا أجزاء كلمات) ──
+# المطابقة على الرمز بعد نزع التشكيل وأدوات الإلحاق (ال/و/ب/لل…): «ري» كان يطابق «تقرير».
+_AR_TOKENS: dict[str, frozenset[str]] = {
+    "irrigation": frozenset({"ري", "سقي", "سقاية", "ارواء", "إرواء"}),
+    "scouting": frozenset({"فحص", "استكشاف", "كشف", "معاينة", "تفقد"}),
+    "harvest": frozenset({"حصاد", "قطف", "جني"}),
 }
+_EN_PREFIXES: dict[str, tuple[str, ...]] = {
+    "irrigation": ("irrigat",),
+    "scouting": ("scout", "inspect"),
+    "harvest": ("harvest",),
+}
+_EN_EXACT: dict[str, frozenset[str]] = {"irrigation": frozenset({"water", "watering"})}
+
+# ما يدلّ على تدخّلٍ كيميائيّ في نصٍّ حرّ ⇒ لا استنتاج (يلزم wo_type صريح + سلسلة).
+_CHEMICAL_AR = frozenset(
+    {"رش", "ترش", "يرش", "مبيد", "مبيدات", "مكافحة", "تسميد", "سماد", "أسمدة", "اسمدة", "تغذية"}
+)
+_CHEMICAL_EN = ("spray", "pesticid", "fungicid", "insecticid", "herbicid", "fertili", "chemical")
+
+# أدوات النفي/التحذير: نصٌّ منفيّ لا يُنتج نوع إجراء أبداً («تجنّب الري عند توقع أمطار»).
+_NEGATION_AR = frozenset(
+    {
+        "لا",
+        "لن",
+        "ليس",
+        "عدم",
+        "بدون",
+        "دون",
+        "تجنب",
+        "يجنب",
+        "امتنع",
+        "ممنوع",
+        "يمنع",
+        "أوقف",
+        "اوقف",
+        "توقف",
+        "إيقاف",
+        "ايقاف",
+        "تأجيل",
+        "تاجيل",
+        "حظر",
+    }
+)
+_NEGATION_EN = frozenset(
+    {
+        "no",
+        "not",
+        "dont",
+        "don't",
+        "never",
+        "avoid",
+        "stop",
+        "skip",
+        "postpone",
+        "delay",
+        "without",
+        "hold",
+        "cancel",
+        "do-not",
+    }
+)
+_AR_PREFIXES = ("وال", "بال", "فال", "كال", "لل", "ال", "و", "ب", "ف")
+_DIACRITICS = re.compile("[\u064b-\u0652\u0670\u0640]")
+_TOKEN = re.compile(r"[\w']+", re.UNICODE)
 
 
 def _action_text(rec: dict) -> str:
     """يجمع الحقول الدالّة على الإجراء/النوع في نصّ واحد مُطبَّع (lower) للمطابقة."""
     parts: list[str] = []
-    for key in ("action", "kind", "type", "wo_type", "category", "title"):
+    for key in ("action", "kind", "type", "category", "title"):
         value = rec.get(key)
         if isinstance(value, str):
             parts.append(value)
     return " ".join(parts).lower()
 
 
-def _infer_wo_type(rec: dict) -> str | None:
-    """يستنتج `wo_type` من نصّ إجراء التوصية، أو `None` إن تعذّر — لا يخترع نوعاً.
+def _tokens(text: str) -> list[str]:
+    return _TOKEN.findall(_DIACRITICS.sub("", text))
 
-    `rec` قاموس التوصية. تُفحَص الكلمات المفتاحيّة العربيّة والإنجليزيّة؛ أوّل نوع
-    تُطابَق إحدى كلماته يُعاد (والنوع المُعاد دائماً ضمن `WO_TYPES`).
-    """
-    text = _action_text(rec)
-    if not text:
-        return None
-    for wo_type, keywords in _KEYWORDS.items():
-        if any(keyword in text for keyword in keywords):
-            # حارس صلابة: لا نُعيد إلّا ما هو معرَّف في WO_TYPES.
-            return wo_type if wo_type in WO_TYPES else None
+
+def _ar_forms(token: str) -> set[str]:
+    """الرمز وأشكاله بعد نزع أداة إلحاقٍ واحدة (والجذع لا يقلّ عن حرفين)."""
+    forms = {token}
+    for prefix in _AR_PREFIXES:
+        if token.startswith(prefix) and len(token) - len(prefix) >= 2:
+            forms.add(token[len(prefix) :])
+    return forms
+
+
+def _is_negated(tokens: list[str]) -> bool:
+    return any(t in _NEGATION_EN or t in _NEGATION_AR or t.startswith("تجنب") for t in tokens)
+
+
+def _mentions_chemical(tokens: list[str]) -> bool:
+    return any(t.startswith(_CHEMICAL_EN) or _ar_forms(t) & _CHEMICAL_AR for t in tokens)
+
+
+def _keyword_type(tokens: list[str]) -> str | None:
+    for wo_type in ("irrigation", "scouting", "harvest"):
+        for t in tokens:
+            if t.startswith(_EN_PREFIXES[wo_type]) or t in _EN_EXACT.get(wo_type, ()):
+                return wo_type
+            if _ar_forms(t) & _AR_TOKENS[wo_type]:
+                return wo_type
     return None
+
+
+def explicit_wo_type(rec: dict, requested: str | None = None) -> tuple[str | None, str | None]:
+    """النوع الصريح: ``requested`` (حقل الطلب) أو ``rec["wo_type"]``. يُعيد (النوع، سبب الرفض)."""
+    raw = requested if requested is not None else rec.get("wo_type")
+    if raw is None:
+        return None, None
+    value = str(raw).strip().lower()
+    if value not in WO_TYPES:
+        return None, "unknown_wo_type"
+    return value, None
+
+
+# ما يُثبت أنّ التوصية المُخزَّنة نفسها تطلب هذا النوع الكيميائيّ (لا يكفي أن تخصّ الحقل والمحصول).
+_SPRAY_EN = ("spray", "pesticid", "fungicid", "insecticid", "herbicid", "acaricid")
+_SPRAY_AR = frozenset({"رش", "ترش", "يرش", "مبيد", "مبيدات", "مكافحة"})
+_FERT_EN = ("fertili", "fertigat")
+_FERT_AR = frozenset({"تسميد", "سماد", "أسمدة", "اسمدة"})
+
+
+def stored_recommendation_authorizes(stored_rec, wo_type: str) -> bool:
+    """هل تطلب التوصيةُ المُخزَّنة (صفّ الخادم، لا جسم الطلب) أمرَ ``wo_type`` الكيميائيّ؟
+
+    صريحاً بـ``wo_type`` مطابق، أو بحقول الإجراء (action/kind/type/category/title) تذكر عائلة
+    هذا النوع بلا نفي. توصيةٌ عن الري أو بلا إجراء، أو تطلب النوع الآخر، لا تأذن: معرّف توصيةٍ
+    مُسلَّمة للحقل نفسه لا يكفي وحده لترخيص رشٍّ أو تسميد لم تطلبه.
+    """
+    if wo_type not in CHEMICAL_WO_TYPES or not isinstance(stored_rec, dict):
+        return False
+    declared, refusal = explicit_wo_type(stored_rec)
+    if refusal is None and declared is not None:
+        return declared == wo_type
+    tokens = _tokens(_action_text(stored_rec))
+    if not tokens or _is_negated(tokens):
+        return False
+    en, ar = (_SPRAY_EN, _SPRAY_AR) if wo_type == "spraying" else (_FERT_EN, _FERT_AR)
+    return any(t.startswith(en) or _ar_forms(t) & ar for t in tokens)
+
+
+def classify_recommendation(rec: dict, requested: str | None = None) -> tuple[str | None, str]:
+    """(نوع أمر العمل أو None، السبب). لا يخترع نوعاً ولا يستنتج نوعاً كيميائيّاً من نصّ.
+
+    الأسباب: ``explicit`` · ``inferred`` · ``unknown_wo_type`` · ``negated`` ·
+    ``chemical_requires_explicit_type`` · ``not_inferable`` · ``no_action_text``.
+    """
+    wo_type, refusal = explicit_wo_type(rec, requested)
+    if refusal:
+        return None, refusal
+    if wo_type is not None:
+        return wo_type, "explicit"
+    text = _action_text(rec)
+    if not text.strip():
+        return None, "no_action_text"
+    tokens = _tokens(text)
+    if _is_negated(tokens):
+        return None, "negated"
+    if _mentions_chemical(tokens):
+        return None, "chemical_requires_explicit_type"
+    inferred = _keyword_type(tokens)
+    if inferred is None or inferred not in WO_TYPES:
+        return None, "not_inferable"
+    return inferred, "inferred"
+
+
+def _infer_wo_type(rec: dict) -> str | None:
+    """النوع المُستنتَج/الصريح أو ``None`` — غلافٌ متوافق فوق ``classify_recommendation``."""
+    return classify_recommendation(rec)[0]
 
 
 def _extract_recommendation_id(rec: dict) -> str | None:
@@ -60,10 +207,19 @@ def _extract_recommendation_id(rec: dict) -> str | None:
     return None if raw is None else str(raw)
 
 
-def _build_payload(rec: dict) -> dict:
-    """يبني حمولة (payload) أمر العمل من حقول التوصية الدالّة المتوفّرة فقط."""
+_FREE_TEXT_KEYS = ("reason_ar", "reason", "quantity", "unit")
+
+
+def _build_payload(rec: dict, wo_type: str | None = None) -> dict:
+    """يبني حمولة (payload) أمر العمل من حقول التوصية الدالّة المتوفّرة فقط.
+
+    للأنواع الكيميائيّة لا يُنقَل نصٌّ حرّ ولا كمّيّة/وحدة من جسم الطلب: اسم المبيد وجرعته
+    يأتيان من التوصية المُخزَّنة وسلسلة تشخيصها، لا من قاموسٍ يكتبه العميل."""
     payload: dict = {}
-    for key in ("reason_ar", "reason", "quantity", "unit", "priority", "due_date"):
+    keys = ("priority", "due_date")
+    if wo_type not in CHEMICAL_WO_TYPES:
+        keys = _FREE_TEXT_KEYS + keys
+    for key in keys:
         if key in rec and rec[key] is not None:
             payload[key] = rec[key]
     # G3 (F-D06): معرّف القرار حلقةٌ في سلسلة توصية ⇐ قرار ⇐ أمر عمل ⇐ مهمّة. كان يسقط هنا
@@ -74,15 +230,15 @@ def _build_payload(rec: dict) -> dict:
 
 
 def recommendation_to_work_order(
-    recommendation: dict, *, field_id: str, tenant_id: str
+    recommendation: dict, *, field_id: str, tenant_id: str, wo_type: str | None = None
 ) -> dict | None:
     """يحوّل توصية إلى قاموس أمر عمل جاهز للإدراج في `work_orders`، أو `None`.
 
     يُعيد قاموساً بالأعمدة: `tenant_id`, `field_id`, `wo_type`, `status='planned'`,
     `recommendation_id`, `payload`. إن تعذّر استنتاج `wo_type` من التوصية يُعاد `None`
-    (لا نخترع نوعاً). نقيّ تماماً: لا I/O.
+    (لا نخترع نوعاً). ``wo_type`` الصريح (حقل الطلب) يتقدّم على ما في القاموس. نقيّ: لا I/O.
     """
-    wo_type = _infer_wo_type(recommendation)
+    wo_type, _reason = classify_recommendation(recommendation, wo_type)
     if wo_type is None:
         return None
     return {
@@ -91,7 +247,7 @@ def recommendation_to_work_order(
         "wo_type": wo_type,
         "status": "planned",
         "recommendation_id": _extract_recommendation_id(recommendation),
-        "payload": _build_payload(recommendation),
+        "payload": _build_payload(recommendation, wo_type),
     }
 
 

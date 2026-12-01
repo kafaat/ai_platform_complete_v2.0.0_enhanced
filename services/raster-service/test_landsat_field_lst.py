@@ -395,3 +395,14 @@ def test_official_usgs_objects_are_read_as_the_paying_requester(tmp_path, monkey
     with landsat_st._open_raster(local):
         pass
     assert seen == [("open", local)], "a local or HTTPS band must not be read as a payer"
+
+
+def test_receipt_states_emissivity_source_and_absent_uncertainty(tmp_path, monkeypatch):
+    """The LST receipt claimed no limitation: USGS C2 ST emissivity comes from ASTER GED,
+    and the ST_QA uncertainty band is not read on this path, so no uncertainty is claimed."""
+    ctx, req, _ = make_case(tmp_path, monkeypatch)
+    stats, *_ = ctx._process_precomputed_pixels(req, "layer")
+    thermal = stats["thermal"]
+    assert thermal["emissivity_source"] == "ASTER_GED"
+    assert thermal["uncertainty_k"] is None
+    assert "st_qa_uncertainty_not_read" in thermal["limitations"]

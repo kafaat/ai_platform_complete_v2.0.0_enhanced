@@ -146,7 +146,9 @@ def test_soilgrids_extract_converts_units():
     assert props["clay_pct"] == 25.0
     assert props["ph"] == 7.2
     assert props["soc_pct"] == 1.5
-    assert props["cec"] == 180.0
+    # 180 mmol(c)/kg is 18 cmol(c)/kg, the unit lab CEC uses (it was left at 180).
+    assert props["cec"] == 18.0
+    assert soilgrids_client.UNITS["cec"] == "cmol(c)/kg"
 
 
 def test_soilgrids_extract_empty_returns_none():
@@ -180,6 +182,26 @@ def test_fetch_soil_properties_success_with_injected_client():
     out = soilgrids_client.fetch_soil_properties(46.0, 24.0, client=cli)
     assert out is not None and out["source"] == "soilgrids"
     assert out["properties"]["clay_pct"] == 25.0
+
+
+_POINT_LAYER = {
+    "depth_label": "0-5cm",
+    "depth_cm_from": 0,
+    "depth_cm_to": 5,
+    "statistic": "mean",
+    "uncertainty": "not_requested",
+    "nominal_resolution_m": 250,
+    "evidence_level": "modelled",
+}
+
+
+def test_soilgrids_point_data_says_which_layer_and_that_no_uncertainty_was_requested():
+    # F-SN-05: the point query asks for the 0-5 cm mean only; the result must say so
+    # instead of returning flat properties a consumer could read as root-zone values.
+    cli = _FakeClient(resp=_FakeResp(200, _sg_payload()))
+    out = soilgrids_client.fetch_soil_properties(46.0, 24.0, client=cli)
+    assert out["layer"] == _POINT_LAYER
+    assert out["units"]["cec"] == "cmol(c)/kg" and out["properties"]["cec"] == 18.0
 
 
 def test_fetch_soil_properties_failsoft_on_error():
@@ -327,7 +349,47 @@ def test_soilgrids_endpoint_200_with_data(monkeypatch):
     assert body["source"] == "soilgrids"
     assert body["texture"]["key"] == "loam"
     assert body["crops"]
+    # F-SN-05: even a cached payload stored before the layer field existed answers with it.
+    assert body["layer"] == _POINT_LAYER
+    assert body["units"] == {"clay_pct": "%", "sand_pct": "%", "silt_pct": "%", "ph": "pH"}
 
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+# ── ``ec`` is soil ECe: other EC quantities / metadata are refused, not dropped ──
+# Measured on main: the request took an untyped ``ec`` and silently dropped any
+# method/medium field, so a 1:5 extract or a sensor's bulk EC was scored against ECe
+# crop tolerances. Same treatment as the platform's ``/api/v1/crop-suitability``.
+def test_suitability_names_the_ece_quantity_it_scored(monkeypatch):
+    main = _load_soil_main(monkeypatch)
+    from fastapi.testclient import TestClient
+
+    client = TestClient(main.app)
+    for body in ({"ph": 7.0, "ec": 1.0}, {"ph": 7.0, "ec": 1.0, "ec_quantity": "soil_ece"}):
+        r = client.post("/v1/soil/suitability", json=body, headers={"X-Agent-Token": "test-token"})
+        assert r.status_code == 200, r.text
+        assert r.json()["ec_quantity"] == "soil_ece"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"ec_quantity": "soil_water_1_5"},
+        {"ec_quantity": "bulk_ec"},
+        {"ec_method": "soil_water_1_5"},
+        {"ec_medium": "irrigation_water"},
+    ],
+)
+def test_suitability_refuses_other_ec_quantities_or_metadata(monkeypatch, extra):
+    main = _load_soil_main(monkeypatch)
+    from fastapi.testclient import TestClient
+
+    client = TestClient(main.app)
+    r = client.post(
+        "/v1/soil/suitability",
+        json={"ph": 7.0, "ec": 1.0, **extra},
+        headers={"X-Agent-Token": "test-token"},
+    )
+    assert r.status_code == 422, r.text

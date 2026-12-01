@@ -355,6 +355,122 @@ def test_another_tenant_cannot_create_a_task_from_the_work_order(monkeypatch):
     _run(monkeypatch, scenario)
 
 
+# ── Chemical work orders: a stored, delivered recommendation of the same tenant ──────────
+# Before: a planner could POST a free dict ({"action": "spray", "reason_ar": <product>,
+# "quantity", "unit"}) and a planned spraying order was stored with no stored recommendation,
+# no diagnosis and no season — bypassing the lineage audit /pest-escalation applies.
+
+
+async def _stored_recommendation(
+    w: _World,
+    tenant_key: str,
+    *,
+    crop="wheat",
+    delivered=True,
+    recommendation=None,
+    field_bound=True,
+):
+    rec_id = f"rec_chem_{uuid.uuid4().hex[:10]}"
+    if recommendation is None:
+        recommendation = {"action": "spray fungicide", "category": "pest_control"}
+    async with w.owner.transaction():
+        await w.owner.execute(
+            "SELECT set_config('app.current_tenant', $1, true)", w.tenants[tenant_key]
+        )
+        await w.owner.execute(
+            "INSERT INTO recommendations (rec_id, tenant_id, field_id, crop, delivered,"
+            " content_digest, recommendation) VALUES ($1, $2::uuid, $3, $4, $5, $6, $7::jsonb)",
+            rec_id,
+            w.tenants[tenant_key],
+            w.fields[tenant_key] if field_bound else None,
+            crop,
+            delivered,
+            uuid.uuid4().hex + uuid.uuid4().hex,
+            json.dumps(recommendation),
+        )
+    return rec_id
+
+
+def _chemical_body(w: _World, tenant_key: str, rec_id: str, **extra) -> dict:
+    return {
+        "field_id": w.fields[tenant_key],
+        "wo_type": "spraying",
+        "season_id": "season-2026",
+        "diagnosis_ref": "diag-1",
+        "recommendation": {
+            "id": rec_id,
+            "reason_ar": "free-text product",
+            "quantity": 2,
+            "unit": "L/ha",
+        },
+        **extra,
+    }
+
+
+def test_chemical_work_order_needs_the_tenants_stored_delivered_recommendation(monkeypatch):
+    monkeypatch.delenv(FLAG, raising=False)
+
+    async def scenario(w: _World):
+        rec_a = await _stored_recommendation(w, "a")
+        w.act_as("a")
+        ok = await w.client.post(
+            "/api/v1/work-orders/from-recommendation", json=_chemical_body(w, "a", rec_a)
+        )
+        assert ok.status_code == 200, ok.text
+        body = ok.json()
+        assert body["persisted"] is True and body["work_order"]["wo_type"] == "spraying", body
+        stored = await w.work_order(body["work_order_id"])
+        assert stored["recommendation_id"] == rec_a
+        payload = stored["payload"]
+        # no free-text product or dose from the request body on a chemical order
+        assert not {"reason_ar", "quantity", "unit"} & set(payload), payload
+        assert payload["diagnosis_ref"] == "diag-1" and payload["season_id"] == "season-2026"
+        assert payload["crop"] == "wheat"
+        assert payload["chemical_lineage_audit"]["boundary"] == "work_order"
+
+        async def refused(tenant_key, body):
+            w.act_as(tenant_key)
+            r = await w.client.post("/api/v1/work-orders/from-recommendation", json=body)
+            assert r.status_code == 422, r.text
+            assert r.json()["detail"]["code"] == "CHEMICAL_LINEAGE_REQUIRED"
+            return set(r.json()["detail"]["violations"])
+
+        # an id the tenant never stored (here: another tenant's recommendation)
+        assert "RECOMMENDATION_NOT_FOUND" in await refused("b", _chemical_body(w, "b", rec_a))
+        assert "RECOMMENDATION_NOT_FOUND" in await refused(
+            "a", _chemical_body(w, "a", "rec-never-stored")
+        )
+        # a refused (undelivered) recommendation, and a crop that is not the stored one
+        undelivered = await _stored_recommendation(w, "a", delivered=False)
+        assert "RECOMMENDATION_NOT_DELIVERED" in await refused(
+            "a", _chemical_body(w, "a", undelivered)
+        )
+        assert "RECOMMENDATION_CROP_MISMATCH" in await refused(
+            "a", _chemical_body(w, "a", rec_a, crop="coffee")
+        )
+        # a delivered recommendation for this field that never asked for spraying
+        irrigation_rec = await _stored_recommendation(
+            w, "a", recommendation={"action": "irrigate 30 mm", "category": "irrigation"}
+        )
+        assert "RECOMMENDATION_DOES_NOT_AUTHORIZE_WO_TYPE" in await refused(
+            "a", _chemical_body(w, "a", irrigation_rec)
+        )
+        # a delivered spraying recommendation stored with no field authorizes no field
+        unbound = await _stored_recommendation(w, "a", field_bound=False)
+        assert "RECOMMENDATION_FIELD_UNBOUND" in await refused("a", _chemical_body(w, "a", unbound))
+        # a spraying recommendation does not authorize a fertilization order
+        assert "RECOMMENDATION_DOES_NOT_AUTHORIZE_WO_TYPE" in await refused(
+            "a", _chemical_body(w, "a", rec_a, wo_type="fertilization")
+        )
+        rows = await w.owner.fetch(
+            "SELECT wo_type FROM work_orders WHERE tenant_id = ANY($1::uuid[])",
+            list(w.tenants.values()),
+        )
+        assert [r["wo_type"] for r in rows] == ["spraying"]
+
+    _run(monkeypatch, scenario)
+
+
 # ── F-D09 ────────────────────────────────────────────────────────────────────────────
 
 

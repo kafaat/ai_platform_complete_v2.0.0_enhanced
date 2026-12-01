@@ -355,7 +355,10 @@ def dispatch_counter(wire_cmd: str, stable: int | None, live: LiveCounter, now_m
     * **OPEN** keeps the stable counter when there is one, so a republish of the same command
       is dropped as a replay, and an OPEN older than a command the device already applied
       is refused rather than run late. Both outcomes leave the valve in its last commanded
-      state, and the refusal comes back as a ``replay`` ack.
+      state. The refusal comes back as a signed ``rejected`` ack (the firmware uses it for
+      replay and expiry alike), which ``command_delivery.evaluate_ack`` does not treat as
+      settling the outcome: the republished copy may have been refused *because* the first
+      one ran.
     """
     if wire_cmd == "OPEN" and stable is not None:
         # Follow-up review: a database clock ahead of this host puts the stable counter in the

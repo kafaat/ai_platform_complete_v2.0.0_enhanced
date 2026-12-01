@@ -123,3 +123,67 @@ async def test_field_indices_reports_spacing_only_when_observed_products_agree(
     )
     assert result["real_data"] is True
     assert result["resolution_m"] == expected
+
+
+# --- /v1/indices evidence gate (register case 1) ---------------------------------------------
+# A mean computed from 5% clear pixels (quality_score 0.0-0.05) was served to field-intelligence
+# exactly like a clear-sky mean. It is now withheld with its reasons; clear values are unchanged.
+
+
+async def _indices_with_layers(monkeypatch, layers: dict):
+    from routers import observability
+
+    async def resolve(field_id, index, date, **kwargs):
+        return layers.get(index)
+
+    def grid(layer, index, date, size, object_store):
+        return {"stats": {"mean": layer["mean"]}, "grid": [[layer["mean"]]], "date": "2026-07-10"}
+
+    monkeypatch.setattr(observability, "AGENT_TOKEN", "test-token")
+    monkeypatch.setattr(observability, "resolve_field_layer", resolve)
+    monkeypatch.setattr(observability, "grid_from_cog", grid)
+    return await observability.field_indices(
+        "field-1", date="latest", indices="ndvi,ndmi", x_agent_token="test-token"
+    )
+
+
+CLEAR = {
+    "mean": 0.62,
+    "quality_score": 0.95,
+    "cloud_pct": 5.0,
+    "field_coverage": {"valid_pixel_ratio": 0.97},
+}
+
+
+@pytest.mark.asyncio
+async def test_cloudy_low_quality_mean_is_withheld_not_served(monkeypatch):
+    cloudy = {"mean": 0.78, "quality_score": 0.05, "cloud_pct": 95.0}
+    result = await _indices_with_layers(monkeypatch, {"ndvi": cloudy})
+    assert result["ndvi"] is None
+    assert result["withheld_values"] == {"ndvi": 0.78}
+    assert result["evidence_sufficient"] is False
+    assert "quality_score_below_minimum" in result["evidence_insufficient_reasons"]
+    assert result["cloud_pct"] == 95.0
+    assert result["real_data"] is False and result["note"].startswith("evidence_insufficient")
+
+
+@pytest.mark.asyncio
+async def test_low_field_coverage_mean_is_withheld(monkeypatch):
+    sparse = {**CLEAR, "field_coverage": {"valid_pixel_ratio": 0.05}}
+    result = await _indices_with_layers(monkeypatch, {"ndvi": CLEAR, "ndmi": sparse})
+    assert result["ndvi"] == 0.62 and result["ndmi"] is None
+    assert result["evidence"]["ndmi"]["reasons"] == ["field_coverage_below_minimum"]
+    assert result["evidence_sufficient"] is False
+    assert result["field_valid_pixel_ratio"] == 0.97
+
+
+@pytest.mark.asyncio
+async def test_clear_values_are_served_with_sufficient_evidence(monkeypatch):
+    result = await _indices_with_layers(
+        monkeypatch, {"ndvi": CLEAR, "ndmi": {**CLEAR, "mean": 0.2}}
+    )
+    assert (result["ndvi"], result["ndmi"]) == (0.62, 0.2)
+    assert result["evidence_sufficient"] is True
+    assert result["evidence_insufficient_reasons"] == []
+    assert "withheld_values" not in result
+    assert result["real_data"] is True and result["note"] is None

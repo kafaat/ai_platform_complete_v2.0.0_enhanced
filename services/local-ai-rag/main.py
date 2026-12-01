@@ -713,7 +713,14 @@ async def _shadow_canonical_retrieval(
     )
 
 
-async def query_rag(question: str, tenant_id: str, k: int = 5) -> dict:
+async def query_rag(
+    question: str,
+    tenant_id: str,
+    k: int = 5,
+    *,
+    field_id: str | None = None,
+    crop: str | None = None,
+) -> dict:
     """استعلام RAG مُؤرَّض ومعزول بالمستأجِر.
 
     - العزل: يُفلتَر دائماً بـtenant_id المُشتَقّ من الـJWT (لا من جسم الطلب، ولا
@@ -721,6 +728,9 @@ async def query_rag(question: str, tenant_id: str, k: int = 5) -> dict:
     - التأريض: لا نُجيب إلّا من الوثائق المُسترجَعة؛ عند فراغ الاسترجاع نردّ رفضاً
       صريحاً بلا مصادر (لا هلوسة).
     - الصدق التشغيليّ: تعطّل Qdrant/Ollama يُترجَم إلى 503 صريح لا 500 مبهَم.
+    - النطاق والسريان: مرجعٌ انتهى سريانه (``effective_to``/``valid_until`` قبل اليوم، أو تاريخٌ
+      غير مقروء) لا يُستعمَل سياقاً ولا يُستشهَد به؛ ومع ``field_id``/``crop`` تُستبعَد وثيقةٌ
+      مربوطة بحقلٍ أو محصولٍ آخر (وثائق المستأجِر العامّة والمرجع المشترك تبقى).
     """
     vs = init_vectorstore()
     llm = init_llm()
@@ -765,7 +775,25 @@ async def query_rag(question: str, tenant_id: str, k: int = 5) -> dict:
     # ARCH-S3 EXPAND: compare canonical retrieval out-of-band. The direct path is
     # still the declared primary until live parity is accepted; no response data
     # comes from shadow and no canonical failure is silently used as a fallback.
-    docs = [doc for doc in docs if not seed_claim_details(doc.metadata)][:k]
+    today = datetime.now(UTC).date()
+
+    def _usable(meta: dict) -> bool:
+        for key in ("effective_to", "valid_until"):
+            value = (meta or {}).get(key)
+            if value in (None, ""):
+                continue
+            try:
+                if datetime.fromisoformat(str(value)[:10]).date() < today:
+                    return False
+            except ValueError:
+                return False  # an unreadable expiry is not "in force"
+        for key, wanted in (("field_id", field_id), ("crop", crop)):
+            held = (meta or {}).get(key)
+            if wanted and held and str(held).strip().lower() != str(wanted).strip().lower():
+                return False
+        return True
+
+    docs = [d for d in docs if not seed_claim_details(d.metadata) and _usable(d.metadata)][:k]
     await _shadow_canonical_retrieval(question, tenant_id, k, docs)
 
     # لا سياق ⇒ رفض صريح بلا مصادر (لا نستدعي النموذج لئلّا يُجيب من معرفته).
@@ -940,6 +968,9 @@ class QueryRequest(BaseModel):
     question: str = Field(..., min_length=3, max_length=2000)
     # ملاحظة: tenant_id لا يُؤخَذ من جسم الطلب (كان ثغرة عزل) — يُشتَقّ من الـJWT.
     k: int = Field(5, ge=1, le=20)
+    # نطاقٌ اختياريّ: وثيقةٌ مربوطة بحقلٍ/محصولٍ آخر لا تُستعمَل ولا يُستشهَد بها.
+    field_id: str | None = Field(None, max_length=64)
+    crop: str | None = Field(None, max_length=64)
 
 
 class QueryResponse(BaseModel):
@@ -967,7 +998,13 @@ async def query_endpoint(req: QueryRequest, user: dict = Depends(_get_rag_user))
     tenant_id = user.get("tenant_id")
     if not tenant_id:
         raise HTTPException(401, "التوكن لا يحمل tenant_id")
-    return await query_rag(req.question, _validate_tenant_id(str(tenant_id)), req.k)
+    return await query_rag(
+        req.question,
+        _validate_tenant_id(str(tenant_id)),
+        req.k,
+        field_id=req.field_id,
+        crop=req.crop,
+    )
 
 
 @app.post("/v1/ingest")

@@ -189,7 +189,7 @@ def route():
 def _request(**kw):
     from api.api_models import WhatIfRequest
 
-    args = {"field_id": "F1", "lat": 15.0, "lon": 44.0}
+    args = {"field_id": "F1", "lat": 15.0, "lon": 44.0, "planting_date": _PLANTING.isoformat()}
     args.update(kw)
     return WhatIfRequest(**args)
 
@@ -268,7 +268,7 @@ def test_the_scenario_reaches_the_engine_as_a_fraction(route, monkeypatch, scena
     async def _capture(*a, irrigation=True, irrigation_fraction=None, **k):
         seen.append(irrigation_fraction)
         return {
-            "simulation": {"yield_t_ha": 1.0},
+            "simulation": {"progress_pct": 100.0, "yield_t_ha": 1.0},
             "water_balance": {"irrigation_applied_mm": 10.0},
             "parameter_resolution": {"degraded": False},
         }
@@ -285,7 +285,7 @@ def test_water_saved_is_derived_from_applied_water_only(route, monkeypatch):
     arms = iter(
         [
             {  # الإجراء (ريّ كامل)
-                "simulation": {"yield_t_ha": 4.0},
+                "simulation": {"progress_pct": 100.0, "yield_t_ha": 4.0},
                 "water_balance": {
                     "irrigation_applied_mm": 300.0,
                     "irrigation_needed_mm": 999.0,  # لو قُرِئ هذا لظهر رقم آخر
@@ -293,7 +293,7 @@ def test_water_saved_is_derived_from_applied_water_only(route, monkeypatch):
                 "parameter_resolution": {"degraded": False},
             },
             {  # السيناريو
-                "simulation": {"yield_t_ha": 3.0},
+                "simulation": {"progress_pct": 100.0, "yield_t_ha": 3.0},
                 "water_balance": {
                     "irrigation_applied_mm": 120.0,
                     "irrigation_needed_mm": 111.0,
@@ -326,12 +326,12 @@ def test_a_scenario_that_uses_more_water_is_reported_as_an_increase(route, monke
     arms = iter(
         [
             {
-                "simulation": {"yield_t_ha": 4.0},
+                "simulation": {"progress_pct": 100.0, "yield_t_ha": 4.0},
                 "water_balance": {"irrigation_applied_mm": 100.0},
                 "parameter_resolution": {"degraded": False},
             },
             {
-                "simulation": {"yield_t_ha": 4.0},
+                "simulation": {"progress_pct": 100.0, "yield_t_ha": 4.0},
                 "water_balance": {"irrigation_applied_mm": 175.0},
                 "parameter_resolution": {"degraded": False},
             },
@@ -352,7 +352,7 @@ def test_a_scenario_that_uses_more_water_is_reported_as_an_increase(route, monke
 def test_a_degraded_parameter_resolution_reaches_the_response(route, monkeypatch):
     async def _degraded(*a, **k):
         return {
-            "simulation": {"yield_t_ha": 9.788},
+            "simulation": {"progress_pct": 100.0, "yield_t_ha": 9.788},
             "water_balance": {"irrigation_applied_mm": 10.0},
             "parameter_resolution": {
                 "crop_known": False,
@@ -401,3 +401,101 @@ def test_end_to_end_with_injected_weather_produces_a_real_difference(route, engi
     )
     assert none["water_saved_mm"] == none["action_irrigation_applied_mm"]
     assert reduce_["degraded"] is False
+
+
+# ══════════════════════════════════════════════════════════════
+# موسمٌ مقصوصٌ عند اليوم ليس غلّة، وتاريخ الزراعة لا يُفترَض
+# ══════════════════════════════════════════════════════════════
+# المحرّك يقصّ الموسم عند اليوم (end_date=min(end_date, today)) ثمّ يُعيد yield_t_ha و
+# harvest_date = الزراعة + الأيّام المُحاكاة؛ وwhat-if كان يُسقط progress_pct ويعرض غلّتين
+# و«الإجراء يرفع المحصول >2%» لموسمٍ لم ينته، وتاريخ الزراعة الغائب يصير اليوم.
+
+
+@pytest.fixture
+def engine_until_today(monkeypatch):
+    from shared.wofost import engine as eng
+
+    async def _fetch(lat, lon, start, end):
+        days = (end - start).days + 1
+        return [
+            {
+                "date": (start + timedelta(days=i)).isoformat(),
+                "tmax": 30.0,
+                "tmin": 15.0,
+                "rain_mm": 0.0,
+                "rad_mj": 22.0,
+                "et0_mm": 6.0,
+            }
+            for i in range(days)
+        ]
+
+    monkeypatch.setattr(eng, "fetch_weather_real", _fetch)
+    return eng
+
+
+def test_a_season_cut_at_today_has_no_harvest_and_says_it_is_a_screening_run(engine_until_today):
+    planted = date.today() - timedelta(days=40)
+    out = _simulate(engine_until_today, planting_date=planted)
+    sim = out["simulation"]
+    assert sim["progress_pct"] < 100
+    assert out["season_complete"] is False and sim["season_complete"] is False
+    assert out["harvest_date"] is None  # was planting + 41 days ("harvested" tomorrow)
+    assert out["simulation_end_date"] == (planted + timedelta(days=out["season_days"])).isoformat()
+    assert sim["yield_basis"] == "partial_biomass_x_hi"
+    assert out["simulated"] is True and out["calibrated"] is False
+    assert out["model_role"] == "screening_only"
+
+
+def test_a_complete_season_keeps_its_harvest_date_and_yield(engine):
+    out = _simulate(engine)
+    assert out["season_complete"] is True and out["simulation"]["progress_pct"] == 100
+    assert out["harvest_date"] == out["simulation_end_date"]
+    assert out["simulation"]["yield_basis"] == "maturity"
+    assert out["simulation"]["yield_t_ha"] > 0
+
+
+def test_what_if_on_an_unfinished_season_withholds_yield_and_the_gain_claim(
+    route, engine_until_today, monkeypatch
+):
+    import shared.wofost as pkg
+
+    monkeypatch.setattr(pkg, "simulate_wofost", engine_until_today.simulate_wofost)
+    planted = (date.today() - timedelta(days=40)).isoformat()
+    out = _run(route.simulate_what_if(_request(planting_date=planted), user=None))
+
+    assert out["available"] is True
+    assert out["season_complete"] is False and out["progress_pct"] < 100
+    for key in ("baseline_yield_t_ha", "action_yield_t_ha", "scenario_yield_t_ha"):
+        assert out[key] is None, key
+    assert out["recommended_action_helps"] is None
+    assert out["harvest_date"] is None and out["yield_withheld_reason"] == "season_incomplete"
+    assert out["simulated"] is True and out["calibrated"] is False
+    assert out["model_role"] == "screening_only"
+    assert "الموسم لم يكتمل" in out["note_ar"]
+    # the water comparison up to the simulated date is still reported
+    assert out["water_saved_mm"] is not None
+
+
+def test_what_if_on_a_complete_season_reports_yields(route, engine, monkeypatch):
+    import shared.wofost as pkg
+
+    monkeypatch.setattr(pkg, "simulate_wofost", engine.simulate_wofost)
+    out = _run(route.simulate_what_if(_request(), user=None))
+    assert out["season_complete"] is True and out["progress_pct"] == 100
+    assert out["action_yield_t_ha"] is not None and out["baseline_yield_t_ha"] is not None
+    assert out["harvest_date"] and out["yield_withheld_reason"] is None
+
+
+def test_a_missing_planting_date_is_refused_not_today(route, monkeypatch):
+    called: list[int] = []
+
+    async def _never(*a, **k):
+        called.append(1)
+        return {}
+
+    _fake_engine(monkeypatch, _never)
+    with pytest.raises(Exception) as exc:
+        _run(route.simulate_what_if(_request(planting_date=None), user=None))
+    assert getattr(exc.value, "status_code", None) == 422
+    assert "planting_date" in str(exc.value.detail)
+    assert called == []

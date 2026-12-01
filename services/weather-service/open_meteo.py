@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import math
 import os
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -221,6 +222,69 @@ def _at(values: list[Any], idx: int, default: Any = None) -> Any:
     return default if value is None else value
 
 
+#: Open-Meteo values are a model grid cell's, not a station at the requested point.
+SOURCE_KIND_MODEL_GRID_CELL = "model_grid_cell"
+_MAX_UTC_OFFSET_SECONDS = 18 * 3600
+
+
+def _finite_number(value: Any) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _utc_offset_seconds(payload: dict[str, Any]) -> int | None:
+    offset = _finite_number(payload.get("utc_offset_seconds"))
+    if offset is None or abs(offset) > _MAX_UTC_OFFSET_SECONDS or offset != int(offset):
+        return None
+    return int(offset)
+
+
+def provider_location_provenance(
+    source_payload: dict[str, Any] | None, *, lat: float, lon: float
+) -> dict[str, Any]:
+    """R-SX01: the requested point and the provider's grid cell/elevation, kept apart.
+
+    Open-Meteo answers with the grid cell it used (``latitude``/``longitude``) and the
+    elevation it processed at (``elevation``); ``location`` holds the requested point. Absent
+    or malformed provider metadata is ``None`` — never back-filled with the request.
+    """
+    payload = source_payload if isinstance(source_payload, dict) else {}
+    cell_lat = _finite_number(payload.get("latitude"))
+    cell_lon = _finite_number(payload.get("longitude"))
+    return {
+        "requested_location": {"lat": lat, "lon": lon},
+        "source_grid_location": (
+            {"lat": cell_lat, "lon": cell_lon}
+            if cell_lat is not None and cell_lon is not None
+            else None
+        ),
+        "source_elevation_m": _finite_number(payload.get("elevation")),
+        "utc_offset_seconds": _utc_offset_seconds(payload),
+        "source_kind": SOURCE_KIND_MODEL_GRID_CELL,
+    }
+
+
+def provider_valid_time(local_time: Any, utc_offset_seconds: int | None) -> str | None:
+    """Provider wall-clock ``time`` + declared ``utc_offset_seconds`` ⇒ offset-aware ISO.
+
+    Under ``timezone=auto`` Open-Meteo's ``time`` is local wall time without an offset;
+    alone it names no instant. No declared offset ⇒ ``None`` (never assumed UTC).
+    """
+    parsed = _parse_provider_time(local_time)
+    if parsed is None:
+        return None
+    if parsed.tzinfo is not None:
+        return parsed.isoformat()
+    if utc_offset_seconds is None:
+        return None
+    return parsed.replace(tzinfo=timezone(timedelta(seconds=utc_offset_seconds))).isoformat()
+
+
 async def fetch_thermal_series(
     lat: float, lon: float, *, days: int = 3, model: str = "best_match"
 ) -> dict[str, Any]:
@@ -388,13 +452,19 @@ async def fetch_current(lat: float, lon: float, *, model: str = "best_match") ->
         params["models"] = model
     data = await _fetch_json(FORECAST_URL, params)
     current = data.get("current") or {}
-    return normalize_current(current, lat=lat, lon=lon, source_payload=data)
+    return normalize_current(current, lat=lat, lon=lon, source_payload=data, model=model)
 
 
 def normalize_current(
-    current: dict[str, Any], *, lat: float, lon: float, source_payload: dict[str, Any] | None = None
+    current: dict[str, Any],
+    *,
+    lat: float,
+    lon: float,
+    source_payload: dict[str, Any] | None = None,
+    model: str | None = None,
 ) -> dict[str, Any]:
     source_payload = source_payload or {}
+    provenance = provider_location_provenance(source_payload, lat=lat, lon=lon)
     # قراءةٌ غائبة ليست صفراً: رياحٌ مفقودةٌ تصير «هدوءاً» وهي أكثرُ الحالات
     # إذناً بالرشّ، ومطرٌ مفقودٌ يصير «جفافاً». والقَسرُ إلى صفرٍ لا يُنتِج قيمةً
     # محافظة بل قيمةً **متساهلة** — يُقرَأ غيابُ القياس إذناً. و`operation_suitability`
@@ -420,8 +490,12 @@ def normalize_current(
         "is_day": bool(current.get("is_day")) if current.get("is_day") is not None else None,
         "time": current.get("time"),
         "timestamp": current.get("time"),
+        # R-SX01: the instant ``time`` names, from the declared offset (additive).
+        "valid_time": provider_valid_time(current.get("time"), provenance["utc_offset_seconds"]),
         "source": "open-meteo",
+        "model": model,
         "timezone": source_payload.get("timezone"),
+        **provenance,
     }
 
 
@@ -543,6 +617,8 @@ def normalize_daily(
         "source": source,
         "model": model,
         "timezone": data.get("timezone"),
+        # R-SX01: the provider's grid cell and elevation beside the requested point.
+        **provider_location_provenance(data, lat=lat, lon=lon),
     }
 
 
@@ -811,6 +887,13 @@ def normalize_tile_sample(
             "timestamp": _at(times, idx),
             "source": "open-meteo",
         }
+    if time_key != "now" or not current:
+        # R-SX01: the offset branch builds its sample by hand; same provenance as ``current``.
+        provenance = provider_location_provenance(data, lat=lat, lon=lon)
+        sample.update(provenance)
+        sample["valid_time"] = provider_valid_time(
+            sample.get("time"), provenance["utc_offset_seconds"]
+        )
     if sample.get("wind_direction_10m_deg") is None:
         # الموصّلُ المُزال كان يسأل MET.no عن الاتّجاه الغائب؛ هذه الخدمةُ لا تملك ذلك المزوّد بعد.
         # يُعلَن الغيابُ ولا يُنسَب إلى Open-Meteo، والرشُّ يبقى «غيرَ معروف» (فشلٌ مغلق).

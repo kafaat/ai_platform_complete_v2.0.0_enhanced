@@ -222,6 +222,69 @@ async def resolve_applied_water_status(conn, field_id, latest_row) -> str | None
     return status
 
 
+#: Decisions the as-applied writers stored on rows they took before they wrote as reports.
+#: Their depletion was ``before - applied`` on the same chain, so they are not anchors.
+_LEGACY_AS_APPLIED_DECISIONS = frozenset({"measured_as_applied", "verified_manual_as_applied"})
+
+FORECAST_RAIN_LIMITATION = (
+    "depletion_lower_bound_forecast_rain — the balance counts forecast precipitation that no "
+    "archive has confirmed yet: if it did not fall, depletion is higher than shown (if more "
+    'fell, lower). A "not due" verdict is withheld; a "due" one may water more than needed.'
+)
+
+
+def ledger_chain_forecast_rain(rows, *, auto_created_by: str = AUTO_CREATED_BY) -> dict | None:
+    """Forecast rain the latest balance still rests on, walking back to an anchor.
+
+    The daily worker books the day's FORECAST precipitation as ``rain_mm`` with
+    ``rain_source='forecast'`` and rewrites it only when the archive fills (days later, and
+    never after its window). Every consumer read ``depletion_mm`` as if that rain fell. Rain
+    only lowers ``raw_depletion`` and the clip to ``[0, TAW]`` is monotone, so while such a
+    row is in the chain the computed depletion is a LOWER bound of the true one.
+
+    ``rows``: ledger rows newest first with ``ledger_date``, ``decision``, ``created_by``,
+    ``rain_source``, ``rain_mm``, ``depletion_mm`` and ``taw_mm``. The walk stops at a person's
+    entry (the human owns the ledger), a bootstrap row, or a balance clipped at TAW (a lower
+    bound at TAW is exact). Returns the forecast-rain days and their total, or ``None``.
+    """
+    from api.water_ledger_inputs import RAIN_SOURCE_FORECAST
+
+    days: list[str] = []
+    total = 0.0
+    for row in rows:
+        decision = row.get("decision")
+        notes = ledger_notes_from_decision(decision)
+        if (
+            notes is None
+            and row.get("created_by") != auto_created_by
+            and decision not in _LEGACY_AS_APPLIED_DECISIONS
+        ):
+            break
+        depletion, taw = row.get("depletion_mm"), row.get("taw_mm")
+        if depletion is not None and taw is not None and float(depletion) >= float(taw) > 0:
+            break
+        rain = row.get("rain_mm")
+        if row.get("rain_source") == RAIN_SOURCE_FORECAST and rain is not None and float(rain) > 0:
+            days.append(str(row.get("ledger_date")))
+            total += float(rain)
+        if notes is not None and _BOOTSTRAP_NOTE in notes:
+            break
+    if not days:
+        return None
+    return {"forecast_rain_days": days, "forecast_rain_mm": round(total, 2)}
+
+
+async def resolve_forecast_rain_in_chain(conn, field_id) -> dict | None:
+    """:func:`ledger_chain_forecast_rain` over the field's ledger chain window."""
+    chain = await conn.fetch(
+        "SELECT ledger_date, depletion_mm, decision, created_by, rain_source, rain_mm, taw_mm "
+        "FROM water_ledger WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT $2",
+        field_id,
+        LEDGER_CHAIN_WINDOW,
+    )
+    return ledger_chain_forecast_rain([dict(r) for r in chain])
+
+
 _APPLIED_WATER_LIMITATION = {
     APPLIED_WATER_UNRECORDED: (
         "applied_water_unrecorded — لا سجلَّ ريٍّ لهذا الحقل في يوم القيد: الريُّ في "

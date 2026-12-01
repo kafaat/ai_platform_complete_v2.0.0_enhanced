@@ -257,7 +257,7 @@ def _canonical_state():
 
 
 def _rag_answers(monkeypatch, answer):
-    async def rag(question, token):
+    async def rag(question, token, **_scope):
         return {"answer": answer, "model": "local-llm", "sources": [{"source": "kb.pdf"}]}
 
     monkeypatch.setattr(advisory, "LOCAL_AI_RAG_URL", "http://local-ai-rag.invalid")
@@ -322,7 +322,12 @@ def test_structured_answer_is_published_only_as_owner_reconstructed_facts(monkey
     assert out["generation_status"] == "validated_structured_facts", out
     assert out["ai_generated"] is True, "verified model selection is still AI output"
     assert "/weather/rain_mm: 4" in out["response"], f"text not rebuilt: {out['response']}"
-    assert out["sources"] == ["kb.pdf"], f"bad source labels: {out['sources']}"
+    # The text is rebuilt from the snapshot, so the snapshot is the citation — not whatever
+    # local-ai-rag retrieved (kb.pdf was listed as the source of an answer it did not produce).
+    fingerprint = evidence_fingerprint(state, field_id=FIELD)
+    assert out["sources"] == [f"canonical_field_state:{FIELD}@{fingerprint}"], out["sources"]
+    assert out["evidence"]["claim_paths"] == ["/weather/rain_mm"]
+    assert out["retrieved_sources_cited"] is False
 
     # The same document with a value the snapshot does not hold is an unsupported claim.
     document["claims"][0]["value"] = 40
@@ -341,3 +346,18 @@ def test_cue_matching_respects_latin_word_starts():
     assert advisory._extract_symptoms("plants look fine") == [], "'ants' fired inside 'plants'"
     assert advisory._extract_symptoms("ants on the stem") == ["ants_present"], "ants missed"
     assert advisory._extract_crop("والقمح فيه حشرات", {}) == "wheat", "clitic-prefixed crop missed"
+
+
+def test_the_rag_call_carries_the_field_and_crop_scope(monkeypatch):
+    """local-ai-rag filtered by tenant only; the advisor now names the field and crop so a
+    document bound to another field or crop is neither context nor citation."""
+    seen: list[dict] = []
+
+    async def rag(question, token, **scope):
+        seen.append(scope)
+        return None
+
+    monkeypatch.setattr(advisory, "LOCAL_AI_RAG_URL", "http://local-ai-rag.invalid")
+    monkeypatch.setattr(advisory, "_query_local_rag", rag)
+    _run("general_advice", "كم المطر؟", field_id=FIELD, context={"crop": "wheat"})
+    assert seen == [{"field_id": FIELD, "crop": "wheat"}]

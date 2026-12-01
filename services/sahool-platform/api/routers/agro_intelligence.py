@@ -1,9 +1,8 @@
 """api/routers/agro_intelligence.py — نقاط ذكاء النظام الزراعيّ-البيئيّ (agro-ecosystem).
 
-غلافٌ رفيع (نمط P0) يعرض النوى النقيّة المُختبَرة عبر HTTP — لا منطق هنا، فقط تحويل
-الطلب إلى مدخلات النواة ثمّ تسلسل المخرَج (dataclass ⇐ dict). كلّ النقاط حسابيّة صرفة
-(بلا قاعدة بيانات) فتُختبَر باستدعاء المعالِج مباشرةً. `tenant_id` يُؤخَذ من المستخدم
-المُصادَق (لا من جسم الطلب) حفظاً لعزل المستأجِر.
+غلافٌ رفيع (نمط P0) يعرض النوى النقيّة المُختبَرة عبر HTTP: تحويل الطلب إلى مدخلات النواة
+ثمّ تسلسل المخرَج (dataclass ⇐ dict). `tenant_id` يُؤخَذ من المستخدم المُصادَق (لا من جسم
+الطلب) حفظاً لعزل المستأجِر؛ وأمر العمل الكيميائيّ يُفحَص مقابل توصيةٍ مُخزَّنة وسلسلتها.
 
 النقاط (كلّها POST تحت /api/v1):
   • /agro/crop-risk                     ⇐ core.crop_risk
@@ -33,10 +32,15 @@ from core.season_comparison import SeasonMetrics, compare_seasons
 from core.soil_feedback_proxy import SoilFeedbackInputs, assess_plant_soil_feedback
 from core.soil_feedback_trend import SeasonFeedback, analyze_feedback_trend
 from core.weather_signals import WeatherSignal
-from core.work_order_from_recommendation import recommendation_to_work_order
+from core.work_order_from_recommendation import (
+    CHEMICAL_WO_TYPES,
+    classify_recommendation,
+    stored_recommendation_authorizes,
+)
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from api.api_models import WorkOrderLineageRefs
 from api.command_store import CommandStore
 from api.idempotency import _idem_key, _idempotent, request_digest
 from api.platform_runtime import (
@@ -162,7 +166,7 @@ class DecisionPlaybookRequest(BaseModel):
     recommendation_ar: str | None = None
 
 
-class WorkOrderFromRecommendationRequest(BaseModel):
+class WorkOrderFromRecommendationRequest(WorkOrderLineageRefs):
     """توصية + الحقل المستهدَف؛ المستأجِر يُؤخَذ من المستخدم المُصادَق."""
 
     field_id: str
@@ -384,18 +388,20 @@ async def work_order_from_recommendation_endpoint(
     لعملٍ ميدانيّ، لا قراءة. كان المسار بـ``get_current_user`` وحده فكان المشاهِد والعامل
     يُنشئان أوامر عملٍ دائمة (تمرين المشرف ← المفتّش، ٢٠٢٦-١١-١٢).
 
-    `inferred=false` إن تعذّر استنتاج نوع أمر العمل من التوصية (لا نخترع نوعاً) ⇒ لا
-    تثبيت ولا حدث. عند الاستنتاج: يُدرَج صفّ work_orders فعليّاً (persist-first) ثمّ
-    يُصدَر الحدث عبر outbox — «لا حدث بلا تثبيت»."""
-    wo = recommendation_to_work_order(
-        req.recommendation, field_id=req.field_id, tenant_id=str(user.tenant_id)
-    )
+    `inferred=false` إن تعذّر تحديد نوع أمر العمل (لا نخترع نوعاً) ⇒ لا تثبيت ولا حدث، و
+    ``classification`` يقول لماذا (نصٌّ منفيّ، نوعٌ كيميائيّ بلا ``wo_type`` صريح…). الرشّ
+    والتسميد يمرّان ببوّابة السلسلة الكيميائيّة (422 ``CHEMICAL_LINEAGE_REQUIRED``). عند
+    التحديد: يُدرَج صفّ work_orders فعليّاً (persist-first) ثمّ يُصدَر الحدث عبر outbox."""
+    wo, classification = _work_order_draft(req, user)
+    if wo is not None and wo["wo_type"] in CHEMICAL_WO_TYPES:
+        wo = await _chemical_lineage_gate(user, req, wo)
     work_order_id = None
     if wo is not None:
         work_order_id = await _persist_work_order(user, wo, idem)
     field_task = await _field_task_step(user, work_order_id, req.create_field_task)
     return {
         "inferred": wo is not None,
+        "classification": classification,
         # persisted=true فقط حين أُدرِج صفّ فعليّاً (وأُصدِر حدثه). الاستنتاج بلا قاعدة
         # مفعّلة أو بفشل إدراج ⇒ inferred=true لكن persisted=false (صدق: لا ادّعاء تثبيت).
         "persisted": work_order_id is not None,
@@ -580,3 +586,116 @@ async def _field_task_step(user: UserSchema, work_order_id: str | None, requeste
     except Exception:  # noqa: BLE001 — أمر العمل مُثبَّت؛ المهمّة تُعلَن غير منشأة بصدق
         logger.warning("field task from work order failed", exc_info=True)
     return {**answer, "reason": "unavailable"}
+
+
+# ── أمر العمل من توصية: النوع الصريح وبوّابة السلسلة الكيميائيّة ─────────────────────
+#: نقصُ أيٍّ منها يمنع أمر رشّ/تسميد أيّاً كان وضع التدقيق (لا يُطفئه FII_CHEMICAL_LINEAGE_MODE).
+_CHEMICAL_REQUIRED_REFS = ("season_id", "diagnosis_ref")
+
+
+def _work_order_draft(req: WorkOrderFromRecommendationRequest, user: UserSchema):
+    """(مسوّدة أمر العمل أو None، سبب التصنيف) — النوع الصريح يتقدّم، والنفي لا يُنتج إجراءً."""
+    from core.work_order_from_recommendation import recommendation_to_work_order
+
+    wo_type, classification = classify_recommendation(req.recommendation, req.wo_type)
+    if wo_type is None:
+        return None, classification
+    wo = recommendation_to_work_order(
+        req.recommendation, field_id=req.field_id, tenant_id=str(user.tenant_id), wo_type=wo_type
+    )
+    return wo, classification
+
+
+def _lineage_ref(req: WorkOrderFromRecommendationRequest, name: str) -> str | None:
+    value = getattr(req, name, None) or (req.recommendation or {}).get(name)
+    return str(value).strip() or None if value is not None else None
+
+
+async def _stored_recommendation(user: UserSchema, rec_id: str) -> dict | None:
+    """أحدث صفّ ``recommendations`` للمستأجِر بهذا المعرّف (RLS + شرط مستأجِر صريح)."""
+    async with tenant_connection(user) as conn:
+        row = await conn.fetchrow(
+            """SELECT field_id, crop, delivered, recommendation FROM recommendations
+                WHERE tenant_id = $1::uuid AND rec_id = $2
+                ORDER BY created_at DESC NULLS LAST LIMIT 1""",
+            str(user.tenant_id),
+            rec_id,
+        )
+    if row is None:
+        return None
+    stored = dict(row)
+    rec = stored.get("recommendation")
+    if isinstance(rec, str):
+        try:
+            rec = json.loads(rec)
+        except ValueError:
+            rec = None
+    stored["recommendation"] = rec if isinstance(rec, dict) else None
+    return stored
+
+
+async def _chemical_lineage_gate(
+    user: UserSchema, req: WorkOrderFromRecommendationRequest, wo: dict
+) -> dict:
+    """أمر رشّ/تسميد: توصيةٌ مُخزَّنة مُسلَّمة للمستأجِر نفسه وللحقل نفسه + سلسلة التشخيص.
+
+    مرآة ``/pest-escalation``: ``audit_chemical_lineage`` عند حدّ ``work_order`` يُرفَق تقريره
+    بالأمر، وفي وضع ``enforce`` تُرفَض أيّ مخالفة. وفوقه، بلا تعلّقٍ بالوضع: معرّف التوصية
+    والموسم والتشخيص والمحصول لازمة، والتوصية يجب أن تكون صفّاً للمستأجِر بالحقل والمحصول
+    نفسيهما. أيّ نقص ⇒ 422 ``CHEMICAL_LINEAGE_REQUIRED`` قبل أيّ كتابة."""
+    from core.chemical_lineage import ChemicalBoundary, audit_chemical_lineage
+
+    refs = {k: _lineage_ref(req, k) for k in ("season_id", "diagnosis_ref", "evidence_ref")}
+    lineage = audit_chemical_lineage(
+        field_id=wo["field_id"],
+        season_id=refs["season_id"],
+        diagnosis_ref=refs["diagnosis_ref"],
+        evidence_ref=refs["evidence_ref"],
+        tenant_id=str(user.tenant_id),
+        boundary=ChemicalBoundary.WORK_ORDER,
+    )
+    violations = [f"MISSING_{k.upper()}" for k in _CHEMICAL_REQUIRED_REFS if not refs[k]]
+    rec_id = wo.get("recommendation_id")
+    if not rec_id:
+        violations.append("MISSING_RECOMMENDATION_ID")
+    if lineage.mode == "enforce" and not lineage.compliant:
+        violations += [v for v in lineage.violations if v not in violations]
+    crop = _lineage_ref(req, "crop")
+    if not violations:
+        try:
+            stored = await _stored_recommendation(user, str(rec_id))
+        except Exception:  # noqa: BLE001 — لا تحقّق ⇒ لا أمر كيميائيّ (فشلٌ مغلق)
+            logger.warning("chemical work order: stored recommendation unreadable", exc_info=True)
+            raise HTTPException(
+                status_code=503, detail={"code": "CHEMICAL_LINEAGE_UNVERIFIABLE"}
+            ) from None
+        if stored is None:
+            violations.append("RECOMMENDATION_NOT_FOUND")
+        else:
+            if not stored.get("delivered"):
+                violations.append("RECOMMENDATION_NOT_DELIVERED")
+            if not stored_recommendation_authorizes(stored.get("recommendation"), wo["wo_type"]):
+                violations.append("RECOMMENDATION_DOES_NOT_AUTHORIZE_WO_TYPE")
+            if not stored.get("field_id"):
+                # A field-less row is not a recommendation for THIS field: it cannot
+                # authorize a chemical order on whichever field the request names.
+                violations.append("RECOMMENDATION_FIELD_UNBOUND")
+            elif str(stored["field_id"]) != str(wo["field_id"]):
+                violations.append("RECOMMENDATION_FIELD_MISMATCH")
+            stored_crop = (stored.get("crop") or "").strip() or None
+            if crop and stored_crop and crop.lower() != stored_crop.lower():
+                violations.append("RECOMMENDATION_CROP_MISMATCH")
+            crop = stored_crop or crop
+            if not crop:
+                violations.append("MISSING_CROP")
+    if violations:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "CHEMICAL_LINEAGE_REQUIRED",
+                "violations": violations,
+                "chemical_lineage_audit": lineage.to_dict(),
+            },
+        )
+    lineage_payload = {**refs, "crop": crop, "chemical_lineage_audit": lineage.to_dict()}
+    return {**wo, "payload": {**(wo.get("payload") or {}), **lineage_payload}}

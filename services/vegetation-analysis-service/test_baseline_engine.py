@@ -54,3 +54,37 @@ def test_baseline_requires_history():
         )
         == []
     )
+
+
+def _versioned(ref, date, value, algorithm_ref=None, qa=None):
+    entry = _entry(ref, date, value)
+    entry["indicator"]["algorithm_ref"] = algorithm_ref
+    if qa is not None:
+        entry["lineage"] = {"raster_provenance": {"algorithm_version": "a1", "qa_mask_version": qa}}
+    return entry
+
+
+def test_processing_revision_change_is_not_compared():
+    # RS-F05: a series spanning an algorithm or QA revision is split, never compared.
+    by_algorithm = [
+        _versioned("urn:sahool:observation:obs_a", "2026-06-01T00:00:00Z", "0.60", "alg/1"),
+        _versioned("urn:sahool:observation:obs_b", "2026-06-10T00:00:00Z", "0.42", "alg/2"),
+    ]
+    by_qa = [
+        _versioned("urn:sahool:observation:obs_a", "2026-06-01T00:00:00Z", "0.60", qa="scl/1"),
+        _versioned("urn:sahool:observation:obs_b", "2026-06-10T00:00:00Z", "0.42", qa="scl/2"),
+    ]
+    for entries in (by_algorithm, by_qa):
+        assert build_baselines(field_id="fld_demo", indicator="ndvi", entries=entries) == []
+
+
+def test_same_processing_revision_is_compared():
+    entries = [
+        _versioned("urn:sahool:observation:obs_a", "2026-06-01T00:00:00Z", "0.60", "alg/2", "q"),
+        _versioned("urn:sahool:observation:obs_b", "2026-06-10T00:00:00Z", "0.42", "alg/2", "q"),
+    ]
+    result = build_baselines(field_id="fld_demo", indicator="ndvi", entries=entries)
+    assert [item.baseline_type for item in result] == [
+        "previous_valid",
+        "historical_robust_median",
+    ]

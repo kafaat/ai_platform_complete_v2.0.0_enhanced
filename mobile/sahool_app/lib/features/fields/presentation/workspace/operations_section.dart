@@ -255,7 +255,7 @@ class _WOperationsSectionState extends State<WOperationsSection> {
                     },
                   ),
                 ),
-              WInfoRow('الكمّيّة الموصى بها', fmtMm(wNum(d['recommended_mm']))),
+              WInfoRow('استهلاك اليوم المقدّر', fmtMm(wNum(d['recommended_mm']))),
               WInfoRow('التوقيت', wText(d['timing_ar'])),
               if (wText(d['rationale_ar'], '').isNotEmpty)
                 Text(

@@ -189,3 +189,152 @@ def test_persist_uses_digest_idempotency():
     assert args[-2] == out.profile_digest
     persisted_payload = __import__("json").loads(args[-1])
     assert persisted_payload["root_zone_refill_cap_mm"] == pytest.approx(48.6)
+
+
+# --- W-WATER-01: the root zone must be tiled by layers exactly once ----------
+#
+# Root depth at phenology 0.5 with _policy() is 0.6 m. With FC 0.30, WP 0.12 and
+# 10 % coarse fragments every layer has AWC 0.162, so the only correct TAW for a
+# fully covered 60 cm root zone is 97.2 mm, however the layers are split.
+
+
+def _layered_soil(bounds):
+    soil = _soil()
+    template = soil["layers"][0]
+    soil["layers"] = [
+        {**template, "depth_from_cm": top, "depth_to_cm": bottom} for top, bottom in bounds
+    ]
+    return soil
+
+
+def _build(soil, phenology_progress=0.5):
+    from api.canonical_root_zone_profile import build_canonical_root_zone_profile
+
+    return build_canonical_root_zone_profile(
+        tenant_id="tenant-1",
+        field_id="fld-1",
+        season_id="sea-1",
+        crop="maize",
+        phenology_progress=phenology_progress,
+        raw_fraction=0.5,
+        root_policy=_policy(),
+        soil_profile=soil,
+    )
+
+
+@pytest.mark.parametrize(
+    "bounds",
+    [
+        [(0, 60)],
+        [(0, 30), (30, 60)],
+        [(0, 10), (10, 25), (25, 60)],
+        [(30, 60), (0, 30)],  # input order must not matter
+        [(0, 30), (30, 100)],  # deepest layer extends below the root zone
+        [(0, 60), (50, 100)],  # overlap entirely below the current root zone
+    ],
+)
+def test_resplitting_a_contiguous_profile_does_not_change_taw(bounds):
+    out = _build(_layered_soil(bounds))
+    assert out.taw_mm == pytest.approx(97.2)
+    assert out.raw_mm == pytest.approx(48.6)
+    assert out.operational_eligible is True
+    assert sum(c["included_depth_cm"] for c in out.layer_contributions) == pytest.approx(60.0)
+
+
+@pytest.mark.parametrize(
+    "bounds",
+    [
+        [(0, 50), (20, 60)],  # was TAW 145.8 mm (+50 %), operational/verified
+        [(0, 30), (20, 50)],  # overlap masked the uncovered 50-60 cm; was 97.2 mm
+        [(0, 30), (0, 60)],
+        [(0, 30), (0, 30), (30, 60)],
+    ],
+)
+def test_overlapping_layers_in_root_zone_block_instead_of_double_counting(bounds):
+    out = _build(_layered_soil(bounds))
+    assert isinstance(out, dict), f"overlapping layers {bounds} produced a profile"
+    assert out == {"status": "blocked", "reason": "soil_layers_overlap_in_root_zone"}
+
+
+def test_float_noise_in_root_depth_does_not_turn_a_deeper_overlap_into_a_block():
+    # 0.2 + 0.8 * 0.4375 = 0.55 m, and 0.55 * 100.0 == 55.00000000000001 cm: the
+    # 0-55 layer leaves ~1e-14 cm "remaining", which must not pull the deeper
+    # (already irrelevant) 50-100 layer into the tiling check.
+    out = _build(_layered_soil([(0, 55), (50, 100)]), phenology_progress=0.4375)
+    assert out.root_depth_m == 0.55
+    assert out.taw_mm == pytest.approx(10 * 55 * 0.162)
+    assert out.operational_eligible is True
+
+
+@pytest.mark.parametrize(
+    "bounds",
+    [
+        [(0, 20), (30, 100)],
+        [(10, 100)],  # profile does not start at the surface
+    ],
+)
+def test_depth_gap_in_root_zone_blocks(bounds):
+    out = _build(_layered_soil(bounds))
+    assert out == {"status": "blocked", "reason": "soil_profile_depth_gap_in_root_zone"}
+
+
+def test_overlap_through_real_soil_producer_chain_blocks():
+    """compose_snapshot -> build_hydraulic_profile -> root zone, as the served path does."""
+    import importlib.util
+    from pathlib import Path
+
+    soil_dir = Path(__file__).resolve().parents[1] / "services" / "soil-service"
+
+    def _load(name):
+        spec = importlib.util.spec_from_file_location(f"_wwater01_{name}", soil_dir / f"{name}.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    composer = _load("profile_composer")
+    products = _load("p1_products")
+    now = datetime.now(UTC)
+
+    def chain(bounds):
+        rows = []
+        for i, (top, bottom) in enumerate(bounds):
+            for prop, value, unit in (
+                ("field_capacity", 0.30, "m3/m3"),
+                ("wilting_point", 0.12, "m3/m3"),
+                ("coarse_fragments", 10, "%"),
+                ("infiltration", 12, "mm/h"),
+                ("ksat", 20, "mm/h"),
+            ):
+                rows.append(
+                    {
+                        "observation_id": f"obs-{i}-{prop}",
+                        "tenant_id": "tenant-1",
+                        "field_id": "fld-1",
+                        "property": prop,
+                        "value_json": value,
+                        "unit": unit,
+                        "depth_from_cm": top,
+                        "depth_to_cm": bottom,
+                        "source_type": "laboratory",
+                        "source_id": f"lab-{i}-{prop}",
+                        "quality_status": "accepted",
+                        "confidence": 0.95,
+                        "observed_at": now,
+                        "received_at": now,
+                        "provenance": {},
+                        "quality_flags": [],
+                    }
+                )
+        snapshot = composer.compose_snapshot(
+            tenant_id="tenant-1", field_id="fld-1", observations=rows, now=now
+        )
+        hydraulic = products.build_hydraulic_profile(snapshot)
+        return _build(hydraulic.model_dump(mode="json"))
+
+    contiguous = chain([(0, 30), (30, 60)])
+    assert contiguous.taw_mm == pytest.approx(97.2)
+    assert contiguous.operational_eligible is True
+    assert chain([(0, 50), (20, 60)]) == {
+        "status": "blocked",
+        "reason": "soil_layers_overlap_in_root_zone",
+    }

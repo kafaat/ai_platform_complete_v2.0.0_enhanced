@@ -341,7 +341,10 @@ def recommend_irrigation(
             {
                 "source": "fao56.salinity_stress_ks",
                 "value": salinity_ks,
-                "note_ar": "إجهاد ملوحة خفّض الاحتياج الصافي (Maas-Hoffman، بلا غسل تلقائيّ).",
+                "note_ar": (
+                    "إجهاد ملوحة (Maas-Hoffman): Ks يصف ETc الفعليّ للميزان، ولا يُخفِّض "
+                    "الصافي ولا الإجماليّ (الريّ الأقلّ يركّز الأملاح)."
+                ),
             }
         )
     if leaching_mm > 0:
