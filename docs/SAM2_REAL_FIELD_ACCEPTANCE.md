@@ -60,6 +60,10 @@ Run the following on the GPU host from the repository root. Preserve any existin
 working copy and use an isolated checkout of the intended source revision. Apply
 the accompanying readiness/documentation patch before using the stricter gate.
 Use the established Compose project name and the host's valid runtime environment.
+The shell does not read `.env`: if the project name or `SAM2_INFERENCE_HOST_PORT` is set
+only there, export the same values first (for example `set -a; . ./.env; set +a`), or the
+`-p` default below looks for images under `sahool-*` and the readiness probe falls back
+to port 8080 while Compose publishes another.
 
 ```bash
 set -euo pipefail
@@ -139,7 +143,10 @@ request to `/v1/predict`, save the response and HTTP status, and verify:
 No live inference test was performed during preparation of this packet. The gate's
 `PASS (readiness only)` is deliberately not a field-inference acceptance result.
 
-Then use the public platform gate with a real user JWT and the chosen field:
+Then use the public platform gate with a real user JWT and the chosen field. The
+platform proxies `POST v1/segment` only for a user with `FIELD_CREATE`
+(`services/sahool-platform/api/routers/service_proxy.py`); a viewer's JWT gets 403
+before the request reaches SAM 2.
 
 ```bash
 : "${SAHOOL_BASE_URL:?Set the existing platform URL}"

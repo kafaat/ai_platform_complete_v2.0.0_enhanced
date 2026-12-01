@@ -106,7 +106,10 @@ SAM2_MODEL_CFG=sam2_hiera_l.yaml
 `DEBIAN_MIRROR` الموجود في Dockerfile. لا يغيّر هذا تثبيت SAM2 أو بصمة الأوزان.
 
 ```bash
-# من جذر المستودع. استعمل اسم مشروع Compose القائم نفسه.
+# من جذر المستودع. استعمل اسم مشروع Compose القائم نفسه. الصدفة لا تقرأ .env:
+# إن ضُبط COMPOSE_PROJECT_NAME أو SAM2_INFERENCE_HOST_PORT هناك وحده فصدِّرهما أوّلاً
+# (مثلاً: set -a; . ./.env; set +a)، وإلّا بحث --no-build عن صور sahool-* وفحص
+# الجاهزيّة المنفذَ 8080.
 export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-sahool}"
 : "${SAM2_UBUNTU_MIRROR:?اضبط أصل مرآة Ubuntu الموثوقة والقابلة للوصول}"
 docker buildx bake -f docker-bake.gpu.hcl --progress=plain \

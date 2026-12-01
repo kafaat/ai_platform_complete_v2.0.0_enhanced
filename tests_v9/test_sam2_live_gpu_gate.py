@@ -180,6 +180,21 @@ class TestSAM2LiveGPUReadinessGate(unittest.TestCase):
         self.assertNotIn(private_detail, output)
         self.assertIn("URLError", output)
 
+    def test_keeps_the_http_status_of_an_error_response(self):
+        private_url = "http://user:private-password@localhost:8080"
+        stderr = io.StringIO()
+        error = urllib.error.HTTPError(private_url + "/readyz", 503, "private-msg", {}, None)
+        with (
+            patch.object(gate, "BASE", private_url),
+            patch.object(gate.urllib.request, "urlopen", side_effect=error),
+            contextlib.redirect_stderr(stderr),
+        ):
+            self.assertEqual(gate.get("/readyz"), (503, ""))
+        output = stderr.getvalue()
+        self.assertIn("HTTP 503", output)
+        self.assertNotIn("private-password", output)
+        self.assertNotIn("private-msg", output)
+
 
 if __name__ == "__main__":
     unittest.main()
