@@ -1,10 +1,15 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import { kongApi } from '../services/api';
+import { useAuthStore } from '../hooks/useAuth';
 import { InspectionHandoff } from './InspectionHandoff';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  act(() => useAuthStore.setState({ token:null, tenantId:null, user:null, isAuthenticated:false, isDemoMode:false }));
+});
 const original = {
   revision: 0, accepted: false, assigned_to: '1', assigned_by: '6', initial_assignee: '1',
   assigned_at: '2026-11-12T06:30:00Z', events: [], can_accept: false, can_reassign: false, can_submit:false, can_review:false,
@@ -98,4 +103,143 @@ it('requires a new review for changed notes even when neither evidence version h
   expect(screen.getByText(/نسخة بانتظار المراجعة 2 · بلا صورة · ملاحظات محدثة/)).toBeInTheDocument();
   expect(screen.getByRole('status')).toHaveTextContent('الملاحظات أو الصورة');
   expect(screen.getByRole('status')).toHaveTextContent('لا تُغلق الزيارة قبل اعتماد النسخة الجديدة');
+});
+
+const equipmentPath = '/api/v1/equipment';
+const approvedAsset = {version:1, photo_evidence_id:null, photo_content_sha256:null,
+  equipment_id:'eqp_pump_a', digest:'a'.repeat(64)};
+const approvedState = {...original, revision:3, accepted:true, review_state:'approve',
+  approved_evidence:approvedAsset, current_evidence:approvedAsset,
+  evidence:[approvedAsset], evidence_approved:true,
+  approved_equipment_reference:{equipment_id:approvedAsset.equipment_id, evidence_version:1,
+    digest:approvedAsset.digest, approval_revision:3}};
+function authenticatedOwner() {
+  act(() => useAuthStore.setState({token:'fixture-token', tenantId:'tenant', isAuthenticated:true, isDemoMode:false,
+    user:{id:6, email:'fixture@example.invalid', role:'owner', tenant_id:'tenant'}}));
+}
+const maintenancePath = equipmentPath + '/eqp_pump_a/maintenance';
+function openApprovedEquipment(state = approvedState, assets: unknown = [{equipment_id:'eqp_pump_a',name:'مضخة الحقل'}], maintenance: unknown = []) {
+  authenticatedOwner();
+  const get = vi.spyOn(kongApi,'get').mockImplementation(async url => {
+    if (url === path) return {data:state};
+    if (url === equipmentPath) {
+      if (assets instanceof Error) throw assets;
+      return {data:assets};
+    }
+    if (url === maintenancePath) {
+      if (maintenance instanceof Error) throw maintenance;
+      return {data:maintenance};
+    }
+    throw new Error('unexpected path');
+  });
+  render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>
+    <InspectionHandoff fieldId="wheat" taskId="t1" tenant="tenant" />
+  </QueryClientProvider>);
+  return get;
+}
+
+it('reads the exact approved asset from the existing equipment owner without creating a maintenance order', async () => {
+  const post = vi.spyOn(kongApi,'post');
+  const get = openApprovedEquipment();
+  expect(await screen.findByText(/مطابقة سجل المعدّات: مضخة الحقل/)).toBeInTheDocument();
+  expect(get).toHaveBeenCalledWith(equipmentPath, expect.objectContaining({signal:expect.anything()}));
+  expect(screen.getByText(/لا يُنشئ أمر صيانة ولا يمنح إذن تشغيل/)).toBeInTheDocument();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('does not present a historical approval as current or fetch its declared equipment', async () => {
+  const get = openApprovedEquipment({...approvedState, evidence_approved:false});
+  expect(await screen.findByText(/الاعتماد السابق لا يثبت صلاحية الدليل الحالي/)).toBeInTheDocument();
+  expect(screen.queryByText('اعتُمدت النتيجة الفنية')).not.toBeInTheDocument();
+  expect(get.mock.calls.some(([url]) => url === equipmentPath)).toBe(false);
+});
+
+it('does not infer ownership of a declared asset absent from the tenant equipment list', async () => {
+  openApprovedEquipment(approvedState,[{equipment_id:'eqp_other', name:'معدّة أخرى'}]);
+  expect(await screen.findByText(/لم تظهر المعدّة المصرّح بها في سجل معدات المستأجر/)).toBeInTheDocument();
+  expect(screen.queryByText(/مطابقة سجل المعدّات:/)).not.toBeInTheDocument();
+  expect(screen.queryByText('معدّة أخرى')).not.toBeInTheDocument();
+});
+
+it('does not treat an unavailable equipment read as a verified absence or a match', async () => {
+  openApprovedEquipment(approvedState,new Error('forbidden'));
+  expect(await screen.findByText(/تعذّر التحقق من المعدّة عبر سجل المالك/)).toBeInTheDocument();
+  expect(screen.queryByText(/مطابقة سجل المعدّات:/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/لم تظهر المعدّة/)).not.toBeInTheDocument();
+});
+
+it('refuses to read a changed evidence digest even when the response says approved', async () => {
+  const get = openApprovedEquipment({...approvedState,current_evidence:{...approvedAsset,digest:'b'.repeat(64)}});
+  expect(await screen.findByText(/اعتُمدت النتيجة الفنية/)).toBeInTheDocument();
+  expect(get.mock.calls.some(([url]) => url === equipmentPath)).toBe(false);
+  expect(screen.queryByText(/مطابقة سجل المعدّات:/)).not.toBeInTheDocument();
+});
+
+it('removes the equipment readback when the authenticated tenant changes', async () => {
+  const get = openApprovedEquipment();
+  await screen.findByText(/مطابقة سجل المعدّات: مضخة الحقل/);
+  const calls = get.mock.calls.filter(([url]) => url === equipmentPath).length;
+  act(() => useAuthStore.setState({tenantId:'tenant-b', user:{id:7,email:'other@example.invalid',role:'owner',tenant_id:'tenant-b'}}));
+  await waitFor(() => expect(screen.queryByText(/مطابقة سجل المعدّات:/)).not.toBeInTheDocument());
+  expect(get.mock.calls.filter(([url]) => url === equipmentPath)).toHaveLength(calls);
+});
+
+it('does not read equipment without the current owner approval reference', async () => {
+  const get = openApprovedEquipment({...approvedState, approved_equipment_reference:undefined} as unknown as typeof approvedState);
+  await screen.findByText(/اعتُمدت النتيجة الفنية/);
+  expect(get.mock.calls.some(([url]) => url === equipmentPath)).toBe(false);
+  expect(screen.queryByText(/مطابقة سجل المعدّات:/)).not.toBeInTheDocument();
+});
+
+it('does not read equipment when the owner reference names a different approval revision', async () => {
+  const get = openApprovedEquipment({...approvedState, approved_equipment_reference:{...approvedState.approved_equipment_reference, approval_revision:2}});
+  await screen.findByText(/اعتُمدت النتيجة الفنية/);
+  expect(get.mock.calls.some(([url]) => url === equipmentPath)).toBe(false);
+});
+
+const linkedMaintenance = {maintenance_id:'mnt_fixture_a', kind:'repair', status:'planned',
+  inspection_reference:{field_id:'wheat',task_id:'t1',evidence_version:1,digest:approvedAsset.digest,approval_revision:3}};
+
+it('reads the durable maintenance record from its owner and distinguishes a plan from completed work', async () => {
+  const post = vi.spyOn(kongApi,'post');
+  const get = openApprovedEquipment(approvedState, undefined, [linkedMaintenance]);
+  expect(await screen.findByText(/صيانة مرتبطة بالتفتيش: mnt_fixture_a/)).toBeInTheDocument();
+  expect(screen.getByText('الحالة: مخططة')).toBeInTheDocument();
+  expect(get).toHaveBeenCalledWith(maintenancePath, expect.objectContaining({signal:expect.anything()}));
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('does not associate a legacy row or a different field, task, digest or approval revision', async () => {
+  openApprovedEquipment(approvedState, undefined, [
+    {...linkedMaintenance, inspection_reference:undefined},
+    ...[{field_id:'other'},{task_id:'t2'},{digest:'b'.repeat(64)},{approval_revision:2},{evidence_version:2}].map(change =>
+      ({...linkedMaintenance, inspection_reference:{...linkedMaintenance.inspection_reference,...change}})),
+  ]);
+  expect(await screen.findByText(/لم يرد سجل صيانة مطابق/)).toBeInTheDocument();
+  expect(screen.queryByText(/صيانة مرتبطة بالتفتيش: /)).not.toBeInTheDocument();
+});
+
+it('fails closed on duplicate matching maintenance records', async () => {
+  openApprovedEquipment(approvedState, undefined, [linkedMaintenance,{...linkedMaintenance,maintenance_id:'mnt_duplicate'}]);
+  expect(await screen.findByText(/تعذّر التحقق من سجل الصيانة المرتبط/)).toBeInTheDocument();
+  expect(screen.queryByText(/صيانة مرتبطة بالتفتيش: /)).not.toBeInTheDocument();
+});
+
+it('does not treat an unavailable maintenance owner as an empty result', async () => {
+  openApprovedEquipment(approvedState, undefined, new Error('unavailable'));
+  expect(await screen.findByText(/تعذّر التحقق من سجل الصيانة المرتبط/)).toBeInTheDocument();
+  expect(screen.queryByText(/لم يرد سجل صيانة مطابق/)).not.toBeInTheDocument();
+});
+
+it('does not read maintenance for an unverified asset', async () => {
+  const get = openApprovedEquipment(approvedState, []);
+  await screen.findByText(/لم تظهر المعدّة المصرّح بها/);
+  expect(get.mock.calls.some(([url]) => url === maintenancePath)).toBe(false);
+});
+
+it('hides a verified linked maintenance record after tenant switch', async () => {
+  openApprovedEquipment(approvedState, undefined, [linkedMaintenance]);
+  await screen.findByText(/صيانة مرتبطة بالتفتيش: mnt_fixture_a/);
+  act(() => useAuthStore.setState({tenantId:'tenant-b',user:{id:7,email:'other@example.invalid',role:'owner',tenant_id:'tenant-b'}}));
+  await waitFor(() => expect(screen.queryByText(/صيانة مرتبطة بالتفتيش: /)).not.toBeInTheDocument());
 });

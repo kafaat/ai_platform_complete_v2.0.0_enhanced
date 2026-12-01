@@ -431,16 +431,46 @@ def test_a_changed_photo_revokes_an_equipment_approval():
     assert (stale["evidence_approved"], stale["evidence_pending_review"]) == (False, True)
 
 
-def test_the_view_exposes_no_unconsumed_equipment_reference():
-    """No client reads an approved-equipment reference; the payload must not grow one silently."""
+@pytest.mark.parametrize("status", ["in_progress", "completed"])
+def test_owner_exposes_current_equipment_reference(status):
     events = [
         _event(1, "accept"),
         _event(2, "submit", version=1),
         _event(3, "approve", actor="9", version=1),
     ]
-    equipment = dict(V1, equipment_id="eqp_1", digest="1" * 64)
-    result = fm_task_inspection.view(_task(evidence=[equipment]), events, _caller())
+    digest = fm_task_inspection.evidence_digest(None, None, "n", "eqp_1")
+    equipment = dict(V1, equipment_id="eqp_1", digest=digest)
+    result = fm_task_inspection.view(_task(evidence=[equipment], status=status), events, _caller())
+    assert result["approved_equipment_reference"] == {
+        "equipment_id": "eqp_1",
+        "evidence_version": 1,
+        "digest": digest,
+        "approval_revision": 3,
+    }
+
+
+@pytest.mark.parametrize("case", ["cancelled", "superseded", "changed_photo", "missing_equipment"])
+def test_owner_withholds_noncurrent_equipment_reference(case):
+    events = [
+        _event(1, "accept"),
+        _event(2, "submit", version=1),
+        _event(3, "approve", actor="9", version=1),
+    ]
+    digest = fm_task_inspection.evidence_digest(None, None, "n", "eqp_1")
+    equipment = dict(V1, equipment_id="eqp_1", digest=digest)
+    if case == "missing_equipment":
+        equipment.pop("equipment_id")
+    versions = [equipment]
+    if case == "superseded":
+        versions.append(dict(equipment, version=2))
+    task = _task(
+        evidence=versions,
+        status="cancelled" if case == "cancelled" else "in_progress",
+        photo=PHOTO if case == "changed_photo" else None,
+    )
+    result = fm_task_inspection.view(task, events, _caller())
     assert "approved_equipment_reference" not in result
+    assert result["approved_evidence"] == equipment
 
 
 def _approve_against(monkeypatch, evidence, events, reviewed_version):
