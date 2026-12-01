@@ -25,19 +25,40 @@ const kTileUserAgentPackage = 'ye.sahool.app';
 const kOfflinePackTileBudget = 1024;
 
 /// The lowest camera zoom at which [packMinZoom]'s tiles fit the budget for a
-/// view of [viewSize] logical pixels, capped at the map's own [ceiling] so a
-/// pack finer than the map can still be reached.
-double offlinePackGateZoom(
-  int packMinZoom,
-  math.Point<double> viewSize, {
-  double? ceiling,
-}) {
+/// view of [viewSize] logical pixels.
+///
+/// The gate is never lowered to make a pack reachable: a pack whose gate lies
+/// above the map's own zoom ceiling is reported as too fine for that map
+/// instead of being drawn over budget.
+double offlinePackGateZoom(int packMinZoom, math.Point<double> viewSize) {
   final viewTiles = math.max(1.0, (viewSize.x / 256) * (viewSize.y / 256));
   // Each zoom level below the native one multiplies the tile count by four.
   final levels = math.log(kOfflinePackTileBudget / viewTiles) / math.ln2 / 2;
-  final double gate = packMinZoom.toDouble() - math.max(0.0, levels);
-  return ceiling == null ? gate : math.min(gate, ceiling);
+  return packMinZoom.toDouble() - math.max(0.0, levels);
 }
+
+/// Drops tile loads whose camera zoom is below the pack's budget gate.
+///
+/// flutter_map 7 compares `TileLayer.minZoom` with the zoom already clamped to
+/// `minNativeZoom`, so `minZoom` cannot refuse these loads. A camera event the
+/// mounted layer handles before its builder unmounts it (a zoom-out, a fit to
+/// wider bounds) would otherwise enumerate the whole view at the native zoom.
+/// Pruning still runs, so tiles that left the view are released.
+TileUpdateTransformer offlinePackTileUpdates(int packMinZoom) =>
+    TileUpdateTransformer.fromHandlers(
+      handleData: (event, sink) {
+        if (event.wasTriggeredByTap()) return;
+        final gate = offlinePackGateZoom(
+          packMinZoom,
+          event.camera.nonRotatedSize,
+        );
+        if (event.zoom < gate) {
+          if (event.prune) sink.add(event.pruneOnly());
+          return;
+        }
+        sink.add(event);
+      },
+    );
 
 /// Owns the base tile source. The caller retains its map camera and vector layers.
 class MapTileSource extends StatefulWidget {
@@ -81,6 +102,7 @@ class _MapTileSourceState extends State<MapTileSource> {
   bool _tileUnavailable = false;
   bool _outsidePackBounds = false;
   bool _belowPackZoom = false;
+  bool _packTooFine = false;
   OpenedOfflinePack? _pack;
   String? _error;
 
@@ -118,6 +140,7 @@ class _MapTileSourceState extends State<MapTileSource> {
     _tileUnavailable = false;
     _outsidePackBounds = false;
     _belowPackZoom = false;
+    _packTooFine = false;
     if (previous != null) {
       // Let FlutterMap detach its tile listeners before closing the archive.
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -178,19 +201,19 @@ class _MapTileSourceState extends State<MapTileSource> {
             final camera = MapCamera.of(context);
             final gate = packMinZoom == null
                 ? null
-                : offlinePackGateZoom(
-                    packMinZoom,
-                    camera.nonRotatedSize,
-                    ceiling: MapOptions.of(context).maxZoom,
-                  );
+                : offlinePackGateZoom(packMinZoom, camera.nonRotatedSize);
+            final ceiling = MapOptions.of(context).maxZoom;
+            final tooFine = gate != null && ceiling != null && gate > ceiling;
             final tooFar = gate != null && camera.zoom < gate;
             final layer = TileLayer(
               key: ValueKey('offline-pack-${pack.path}'),
               tileProvider: pack.tileProvider,
               tileBounds: bounds,
-              // The layer also refuses below the gate itself, so a camera event
-              // it handles before this builder unmounts it requests nothing.
-              minZoom: gate ?? 0,
+              // Refuses loads below the gate even for an event the layer
+              // handles before this builder unmounts it.
+              tileUpdateTransformer: packMinZoom == null
+                  ? null
+                  : offlinePackTileUpdates(packMinZoom),
               minNativeZoom: packMinZoom ?? 0,
               maxNativeZoom: pack.maxZoom ?? 19,
               userAgentPackageName: kTileUserAgentPackage,
@@ -200,6 +223,7 @@ class _MapTileSourceState extends State<MapTileSource> {
                 }
               },
             );
+            _reportPackTooFine(pack, tooFine);
             _reportBelowPackZoom(pack, tooFar);
             if (tooFar) {
               _reportOutsideBounds(pack, false);
@@ -236,6 +260,15 @@ class _MapTileSourceState extends State<MapTileSource> {
     });
   }
 
+  void _reportPackTooFine(OpenedOfflinePack pack, bool tooFine) {
+    if (_packTooFine == tooFine) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && identical(_pack, pack) && _packTooFine != tooFine) {
+        setState(() => _packTooFine = tooFine);
+      }
+    });
+  }
+
   void _reportBelowPackZoom(OpenedOfflinePack pack, bool below) {
     if (_belowPackZoom == below) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -250,6 +283,9 @@ class _MapTileSourceState extends State<MapTileSource> {
       return 'الخريطة المحفوظة غير متاحة ($error)';
     }
     if (_loading) return 'جارٍ التحقّق من خريطة الأساس…';
+    if (_packTooFine) {
+      return 'الحزمة المحفوظة أدقّ من أقصى تقريب لهذه الخريطة فلا تُعرض';
+    }
     if (_belowPackZoom) return 'قرّب الخريطة لعرض الحزمة المحفوظة';
     if (_outsidePackBounds) return 'الحزمة المحفوظة لا تغطّي المنطقة المعروضة';
     if (_tileUnavailable) return 'بعض بلاطات الحزمة غير متاحة';
@@ -280,7 +316,8 @@ class _MapTileSourceState extends State<MapTileSource> {
                       _error != null ||
                       _tileUnavailable ||
                       _outsidePackBounds ||
-                      _belowPackZoom,
+                      _belowPackZoom ||
+                      _packTooFine,
                 ),
               ),
             ),

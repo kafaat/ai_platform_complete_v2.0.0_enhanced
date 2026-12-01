@@ -48,9 +48,9 @@ String _makePack(
   String name, {
   bool corruptTiles = false,
   MbTilesBounds? bounds,
+  int z = 16,
 }) {
-  const z = 16;
-  const scale = 1 << z;
+  final scale = 1 << z;
   final x = ((_center.longitude + 180) / 360 * scale).floor();
   final rad = _center.latitude * math.pi / 180;
   final y =
@@ -313,21 +313,81 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
-  test('the offline zoom gate follows the tile budget and the map ceiling', () {
+  test('the offline zoom gate follows the tile budget', () {
     const phone = math.Point<double>(400, 700);
     // ~4.3 view tiles: four levels under the native zoom stay within 1024.
     expect(offlinePackGateZoom(8, phone), closeTo(4.05, 0.01));
     // The Yemen overview (~5.4) shows a zoom-8 pack; zoom 7 hides a zoom-16 one.
     expect(5.4, greaterThan(offlinePackGateZoom(8, phone)));
     expect(7.0, lessThan(offlinePackGateZoom(16, phone)));
-    // A pack finer than the map stays reachable at the map's own ceiling.
-    expect(offlinePackGateZoom(24, phone, ceiling: 19), 19);
+    // The gate is never lowered: a zoom-24 pack needs ~20.05, above a 19 cap.
+    expect(offlinePackGateZoom(24, phone), closeTo(20.05, 0.01));
     // An unlaid-out view never widens the gate past the budget.
     expect(
       offlinePackGateZoom(16, const math.Point<double>(-1, -1)),
       closeTo(11, 0.01),
     );
   });
+
+  test('a mounted pack layer loads nothing below the gate', () async {
+    const phone = math.Point<double>(400, 700);
+    MapCamera at(double zoom) => MapCamera(
+      crs: const Epsg3857(),
+      center: _center,
+      zoom: zoom,
+      rotation: 0,
+      nonRotatedSize: phone,
+    );
+    TileUpdateEvent move(double from, double to) => TileUpdateEvent(
+      mapEvent: MapEventMove(
+        source: MapEventSource.mapController,
+        oldCamera: at(from),
+        camera: at(to),
+      ),
+    );
+    final input = StreamController<TileUpdateEvent>();
+    final out = <TileUpdateEvent>[];
+    final sub = input.stream
+        .transform(offlinePackTileUpdates(16))
+        .listen(out.add);
+    input
+      ..add(move(14, 16)) // within budget: load and prune
+      ..add(move(16, 7)) // a fit to wider bounds: prune only, no load
+      ..add(move(7, 11)); // still below the ~12.05 gate: prune only
+    await input.close();
+    await sub.cancel();
+    expect(out.map((e) => (e.zoom, e.load, e.prune)).toList(), [
+      (16.0, true, true),
+      (7.0, false, true),
+      (11.0, false, true),
+    ]);
+  });
+
+  testWidgets(
+    'a pack finer than the map ceiling is reported and never drawn',
+    (t) async {
+      // Scouting caps the camera at 19; a zoom-24 pack needs ~20.05.
+      final path = _makePack(root, 'too-fine.mbtiles', z: 24);
+      await store.setActive(path);
+      await t.pumpWidget(
+        mapHost(
+          ScoutingPinsMap(
+            pins: const [_pin],
+            field: _field,
+            packStore: store,
+            onPinTap: (_) {},
+          ),
+        ),
+      );
+      await _pumpUntil(
+        t,
+        find.text('الحزمة المحفوظة أدقّ من أقصى تقريب لهذه الخريطة فلا تُعرض'),
+      );
+      expect(find.byType(TileLayer), findsNothing);
+      expect(find.byType(MarkerLayer), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets(
     'a zoom-16 pack without bounds stays unmounted at the first-field zoom',
