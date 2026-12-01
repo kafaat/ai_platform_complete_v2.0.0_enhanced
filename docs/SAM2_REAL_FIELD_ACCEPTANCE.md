@@ -61,9 +61,17 @@ working copy and use an isolated checkout of the intended source revision. Apply
 the accompanying readiness/documentation patch before using the stricter gate.
 Use the established Compose project name and the host's valid runtime environment.
 The shell does not read `.env`: if the project name or `SAM2_INFERENCE_HOST_PORT` is set
-only there, export the same values first (for example `set -a; . ./.env; set +a`), or the
+only there, export the same values first, or the
 `-p` default below looks for images under `sahool-*` and the readiness probe falls back
-to port 8080 while Compose publishes another.
+to port 8080 while Compose publishes another. Do not source the whole `.env`: some
+values (for example `METNO_USER_AGENT`) are not shell-quoted. Read just the two keys:
+
+```bash
+for key in COMPOSE_PROJECT_NAME SAM2_INFERENCE_HOST_PORT; do
+  line="$(grep -m1 "^${key}=" .env || true)"
+  [ -n "$line" ] && export "$line"
+done
+```
 
 ```bash
 set -euo pipefail
