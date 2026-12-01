@@ -12,7 +12,9 @@ type Evidence = {
   version: number | null; photo_evidence_id: string | null; photo_content_sha256: string | null;
   notes?: string | null; equipment_id?: string | null; digest?: string; recorded_by?: string; recorded_at?: string;
 };
+type ApprovedEquipmentReference = { equipment_id: string; evidence_version: number; digest: string; approval_revision: number };
 type History = {
+  approved_equipment_reference?: ApprovedEquipmentReference;
   revision: number; accepted: boolean; review_state?: Event['action'] | 'assigned'; assigned_to: string; initial_assignee: string;
   assigned_by: string; assigned_at: string; events: Event[]; can_submit: boolean;
   evidence?: Evidence[]; approved_evidence?: Evidence | null; current_evidence?: Evidence; evidence_approved?: boolean; evidence_pending_review?: boolean; can_review: boolean; can_accept: boolean; can_reassign: boolean;
@@ -29,12 +31,15 @@ function EvidenceLine({ label, item }: { label: string; item: Evidence }) {
 function currentApprovedEquipment(data: History | undefined) {
   const approved = data?.approved_evidence;
   const current = data?.current_evidence;
-  if (data?.evidence_approved !== true || data.review_state !== 'approve' ||
+  const reference = data?.approved_equipment_reference;
+  if (!reference || reference.approval_revision !== data?.revision || data?.evidence_approved !== true || data.review_state !== 'approve' ||
       !approved || !current || approved.version == null || approved.version <= 0 ||
       approved.version !== current.version || !approved.digest ||
       !/^[a-f0-9]{64}$/.test(approved.digest) || approved.digest !== current.digest ||
       !approved.equipment_id || !/^[A-Za-z0-9_-]{1,50}$/.test(approved.equipment_id) ||
-      approved.equipment_id !== current.equipment_id) return null;
+      approved.equipment_id !== current.equipment_id ||
+      reference.equipment_id !== approved.equipment_id || reference.digest !== approved.digest ||
+      reference.evidence_version !== approved.version) return null;
   return {version:approved.version, digest:approved.digest, equipmentId:approved.equipment_id};
 }
 
