@@ -5275,7 +5275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2c8d7b776f060f6623ffeea35adacd233fe105aceb865b550040199cc00dffcf"
+          "content": "844f4a8b5f8ccf62cbddd25770dd2c93de448fd14e691c61c89828db19d8743f"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -8565,7 +8565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ad138aa8e7a86338c1d6527182d26dae53fac10951586bedb8dfb7e7d27258a7"
+          "content": "bc88d594212275534ff31fd0b06b319df0eb21aa7303d6d3994c7e4d6d0d7c10"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -10829,6 +10829,26 @@
         }
       ],
       "name": "migrations/v294_denial_read_index_and_season_ledger_guard.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e51c2f762c02fafe32e08dba7adaa3fd7fb29294424e216170a7abceb7a8820a"
+        }
+      ],
+      "name": "migrations/v295_inspection_maintenance_reference.down.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9d0e212032c01d9d3f23a60949ccb623881989d3b185badfa831e97dd53cd91a"
+        }
+      ],
+      "name": "migrations/v295_inspection_maintenance_reference.sql",
       "type": "file"
     },
     {
@@ -26655,7 +26675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8dead57db99865e0459aaeeb67df6de92dca38f6b64ae1ea509eaa916e177bc0"
+          "content": "7fbaea4c91ed93b37da0e07a937b956da7fbc35420b12cff7b6698fecbdaca0c"
         }
       ],
       "name": "services/sahool-platform/api/equipment_models.py",
@@ -28525,7 +28545,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9170a9e32755edb4b9d72c2441ca2fd91c3bb39c2ee5931c3a4d3c883b5856bd"
+          "content": "01a4f3e3174deab86263cc8f5b98651bdab9f21c669bb335da84e0372f969010"
         }
       ],
       "name": "services/sahool-platform/api/routers/equipment.py",
@@ -36729,6 +36749,16 @@
         }
       ],
       "name": "services/sahool-platform/tests/test_input_traceability.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "aae26c73f3804deab859976ab5c7334b9b480bda81c8f7ac7914f1f0fa2a25c7"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_inspection_maintenance_contract.py",
       "type": "file"
     },
     {

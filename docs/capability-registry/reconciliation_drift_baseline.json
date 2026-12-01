@@ -25,7 +25,6 @@
         "IRR-010:declared_above_evidence:evidence-maturity",
         "OPS-003:evidence_above_declared:evidence-maturity",
         "OPS-006:declared_above_evidence:evidence-maturity",
-        "OPS-007:declared_above_evidence:evidence-maturity",
         "OPS-008:declared_above_evidence:evidence-maturity",
         "PA-002:declared_above_evidence:evidence-maturity",
         "PA-003:evidence_above_declared:evidence-maturity",
@@ -116,6 +115,12 @@
       "decision": "ratchet lowered 2026-11-29 (aquifer share enforcement at the governed reservation entry point, IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01): the stale entry is retired, no promotion; flagged for capability review",
       "retired": {
         "PA-001:declared_above_evidence:evidence-maturity": "Mapper attribution, narrow evidence: tests_v9/test_aquifer_budget_live_pg.py (integration, certified CI step) now resolves a management_zone reservation target to its field through management_zones.field_id on live PostgreSQL. That is one read of the zone table, not management-zone delineation evidence. Assessed maturity rose 2 -> 3 and equals the declared 3; declared is unchanged."
+      }
+    },
+    {
+      "decision": "Ratchet retirement proposed 2026-12-01 in draft #1714; no capability promotion or production acceptance.",
+      "retired": {
+        "OPS-007:declared_above_evidence:evidence-maturity": "The official regeneration on 4306a68b reports this exact identity as stale (run 46597754613, job 142471026718). The restricted-role PostgreSQL test test_approved_inspection_creates_one_durable_planned_maintenance passed on that SHA (job 142471027136) after failing on 453bfdde. Declared maturity/evidence and runtime/production certification remain unchanged. Recheck on final SHA; independent acceptance pending."
       }
     }
   ],

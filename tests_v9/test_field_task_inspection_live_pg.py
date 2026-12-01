@@ -266,12 +266,13 @@ class Live:
             "X-User-Role": role or roles[name],
         }
 
-    def platform_user(self, name: str, role: str):
+    def platform_user(self, name: str, role: str, *, tenant: str | None = None):
         from core.canonical_schemas import UserRole, UserSchema
 
+        tenant = self.tenant if tenant is None else tenant
         self.acting["user"] = UserSchema(
-            user_id=self.users[(self.tenant, name)],
-            tenant_id=self.tenant,
+            user_id=self.users[(tenant, name)],
+            tenant_id=tenant,
             role=UserRole(role),
             name_ar="u",
         )
@@ -2367,5 +2368,144 @@ def test_v292_migration_aborts_when_evidence_table_is_busy(direction):
         finally:
             await migrator.close()
             await blocker.close()
+
+    run(target())
+
+
+def test_approved_inspection_creates_one_durable_planned_maintenance():
+    """The equipment owner must consume the exact current inspection reference, not a declaration."""
+
+    async def target():
+        async with Live() as live:
+            task = await live.assign()
+            equipment_id = "eqp_" + uuid.uuid4().hex[:12]
+            other_equipment = "eqp_" + uuid.uuid4().hex[:12]
+            for asset, tenant in (
+                (equipment_id, live.tenant),
+                (other_equipment, live.other_tenant),
+            ):
+                await live.admin.execute(
+                    "INSERT INTO equipment (equipment_id,tenant_id,name,type)"
+                    " VALUES ($1,$2::uuid,$1,'pump')",
+                    asset,
+                    tenant,
+                )
+            try:
+                accepted = await live.handoff(task, "accept", "inspector", {"expected_revision": 0})
+                assert accepted.status_code == 200, accepted.text
+                submitted = await live.handoff(
+                    task,
+                    "finding",
+                    "inspector",
+                    {
+                        "expected_revision": 1,
+                        "action": "submit",
+                        "reason": "synthetic pump inspection",
+                        "notes": "inspect seal",
+                        "equipment_id": equipment_id,
+                    },
+                )
+                assert submitted.status_code == 200, submitted.text
+                evidence = submitted.json()["current_evidence"]
+                reference = {
+                    "field_id": live.field,
+                    "task_id": task,
+                    "evidence_version": evidence["version"],
+                    "digest": evidence["digest"],
+                    "approval_revision": 3,
+                }
+                body = {"kind": "repair", "inspection_reference": reference}
+                live.platform_user("manager", "manager")
+                url = f"/api/v1/equipment/{equipment_id}/maintenance"
+                pending = await live.platform.post(url, json=body)
+                assert pending.status_code == 409, pending.text
+                approved = await live.handoff(
+                    task,
+                    "finding",
+                    "reviewer",
+                    {
+                        "expected_revision": 2,
+                        "action": "approve",
+                        "reason": "reviewed synthetic finding",
+                        "evidence_version": evidence["version"],
+                    },
+                )
+                assert approved.status_code == 200, approved.text
+                for mutation in (
+                    {"digest": "f" * 64},
+                    {"approval_revision": 2},
+                    {"field_id": live.field2},
+                ):
+                    denied = await live.platform.post(
+                        url, json=body | {"inspection_reference": reference | mutation}
+                    )
+                    assert denied.status_code == 409, denied.text
+
+                foreign = await live.platform.post(
+                    f"/api/v1/equipment/{other_equipment}/maintenance", json=body
+                )
+                assert foreign.status_code == 404, foreign.text
+                manager = live.acting["user"]
+                live.platform_user("manager", "manager", tenant=live.other_tenant)
+                try:
+                    foreign_reference = await live.platform.post(
+                        f"/api/v1/equipment/{other_equipment}/maintenance", json=body
+                    )
+                    assert foreign_reference.status_code == 409, foreign_reference.text
+                finally:
+                    live.acting["user"] = manager
+
+                # A caller cannot turn the reviewed evidence into completed maintenance.
+                done = await live.platform.post(url, json=body | {"status": "done"})
+                assert done.status_code == 422, done.text
+                keys = [{"Idempotency-Key": str(uuid.uuid4())} for _ in range(2)]
+                competing = await asyncio.gather(
+                    *(live.platform.post(url, json=body, headers=key) for key in keys)
+                )
+                assert sorted(r.status_code for r in competing) == [201, 409], [
+                    r.text for r in competing
+                ]
+                winner = next(i for i, r in enumerate(competing) if r.status_code == 201)
+                created = competing[winner]
+                assert created.json()["inspection_reference"] == reference
+                replay = await live.platform.post(url, json=body, headers=keys[winner])
+                assert replay.status_code == 201, replay.text
+                assert replay.json() == created.json()
+                duplicate = await live.platform.post(url, json=body)
+                assert duplicate.status_code == 409, duplicate.text
+                assert duplicate.json()["detail"] == "inspection_maintenance_exists"
+
+                # A photo received after a no-photo approval invalidates any NEW plan.
+                # The guard must reject before the unique index (distinct error).
+                await live.photo("a" * 64)
+                stale = await live.platform.post(url, json=body)
+                assert stale.status_code == 409, stale.text
+                assert stale.json()["detail"] == "inspection_reference_not_current"
+
+                readback = await live.platform.get(url)
+                assert readback.status_code == 200, readback.text
+                assert len(readback.json()) == 1
+                assert readback.json()[0]["inspection_reference"] == reference
+
+                # The receipt is owned by equipment_maintenance and is not only an API echo.
+                assert (
+                    await live.admin.fetchval(
+                        "SELECT count(*) FROM equipment_maintenance WHERE tenant_id=$1::uuid"
+                        " AND equipment_id=$2 AND inspection_reference->>'task_id'=$3",
+                        live.tenant,
+                        equipment_id,
+                        task,
+                    )
+                    == 1
+                )
+            finally:
+                await live.admin.execute(
+                    "DELETE FROM equipment_maintenance WHERE equipment_id=ANY($1::text[])",
+                    [equipment_id, other_equipment],
+                )
+                await live.admin.execute(
+                    "DELETE FROM equipment WHERE equipment_id=ANY($1::text[])",
+                    [equipment_id, other_equipment],
+                )
 
     run(target())

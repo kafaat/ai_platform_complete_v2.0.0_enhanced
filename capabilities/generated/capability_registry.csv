@@ -41,7 +41,7 @@ OPS-003,Scouting,operations,field-management-service,active,2,2,behavioral_test_
 OPS-004,Field forms,operations,field-management-service,active,3,3,behavioral_test_linked_runtime_unverified,high,False,FM-003
 OPS-005,Offline mobile,operations,UNASSIGNED,active,3,3,behavioral_test_linked_runtime_unverified,medium,False,"OPS-003,OPS-004"
 OPS-006,Equipment registry,operations,sahool-platform,active,3,3,behavioral_test_linked_runtime_unverified,high,False,
-OPS-007,Maintenance,operations,sahool-platform,active,3,3,runtime_or_workflow_unverified,medium,False,OPS-006
+OPS-007,Maintenance,operations,sahool-platform,active,3,3,runtime_or_workflow_unverified,high,False,OPS-006
 OPS-008,Workforce and worker identity,operations,auth,active,3,3,repository_runtime_instrumentation_linked_production_unverified,medium,False,
 PA-001,Management zones,precision,vegetation-analysis-service,active,3,3,behavioral_test_linked_runtime_unverified,high,False,"SAT-003,SAT-004,GIS-004"
 PA-002,Variable rate prescription,precision,vegetation-analysis-service,active,3,3,behavioral_test_linked_runtime_unverified,high,False,PA-001

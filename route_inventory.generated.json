@@ -4650,7 +4650,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/equipment.py",
-    "line": 38,
+    "line": 61,
     "method": "POST",
     "path": "/api/v1/equipment",
     "function": "create_equipment"
@@ -4658,7 +4658,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/equipment.py",
-    "line": 94,
+    "line": 117,
     "method": "GET",
     "path": "/api/v1/equipment",
     "function": "list_equipment"
@@ -4666,7 +4666,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/equipment.py",
-    "line": 152,
+    "line": 175,
     "method": "POST",
     "path": "/api/v1/equipment/{equipment_id}/maintenance",
     "function": "log_maintenance"
@@ -4674,7 +4674,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/equipment.py",
-    "line": 224,
+    "line": 309,
     "method": "GET",
     "path": "/api/v1/equipment/{equipment_id}/maintenance",
     "function": "list_maintenance"

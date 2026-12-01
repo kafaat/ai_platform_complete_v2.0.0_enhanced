@@ -4675,10 +4675,10 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "GET /api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:94",
-        "GET /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:224",
-        "POST /api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:38",
-        "POST /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:152"
+        "GET /api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:117",
+        "GET /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:309",
+        "POST /api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:61",
+        "POST /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:175"
       ],
       "ui_consumers": [
         "frontend/e2e/equipment-history-keyboard.spec.ts"
@@ -4754,7 +4754,7 @@
       "maturity": 3,
       "evidence_level": 3,
       "status": "runtime_or_workflow_unverified",
-      "confidence": "medium",
+      "confidence": "high",
       "production_certified": false,
       "dependencies": [
         "OPS-006"
@@ -4763,20 +4763,31 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "GET /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:224",
-        "POST /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:152"
+        "GET /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:309",
+        "POST /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:175"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
-      "tests": [],
+      "tests": [
+        "services/sahool-platform/tests/test_inspection_maintenance_contract.py"
+      ],
       "runtime": {
         "metrics": [],
         "traces": [],
         "receipts": [],
         "audit_events": []
       },
-      "evidence": [],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=0, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "evidence": [
+        {
+          "type": "repository",
+          "path": "migrations/v295_inspection_maintenance_reference.down.sql"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v295_inspection_maintenance_reference.sql"
+        }
+      ],
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=1, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
