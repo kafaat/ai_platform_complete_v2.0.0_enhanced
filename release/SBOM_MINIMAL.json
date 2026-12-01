@@ -6715,7 +6715,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8f6a6458354fda0ecb0f5171378ab271c165265d400e96c60a7febda81a23e57"
+          "content": "dead48889d19c2f08a8e53c401c5c8c501a81ee5ca8077ffc59e1322fcef7a50"
         }
       ],
       "name": "frontend/src/sections/InspectionHandoff.test.tsx",
@@ -6725,7 +6725,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "32210bcbdd61156e563bc1e8c055cab147fa693a45f804eb347e4e0ae7812752"
+          "content": "80713feb3850da51149a0d3fc52ad55f6e32186c2f534de26c41760ff2970207"
         }
       ],
       "name": "frontend/src/sections/InspectionHandoff.tsx",
@@ -8635,7 +8635,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "45265f2a384201e56b31acd06274ab9592276ef45ae2216e8a18b109f274bf6d"
+          "content": "27704107a58723832480b6489ebde1041ae2c18844260f8b11e5f8099d7d0990"
         }
       ],
       "name": "migrations/probe_schema_state.sh",
@@ -8645,7 +8645,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "50ecbcfe689e2becead9c485bffbd9d60aec4e71a62c73f3c6ee5d3d5a6cfa56"
+          "content": "dd3ab16990ddd4d6a6484526b1b31c52592848bd8c993f3a71b1720ed8115e97"
         }
       ],
       "name": "migrations/schema_probe_contract.env",

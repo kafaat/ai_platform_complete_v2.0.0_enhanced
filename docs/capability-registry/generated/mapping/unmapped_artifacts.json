@@ -2140,14 +2140,6 @@
     "kind": "web"
   },
   {
-    "path": "frontend/src/sections/InspectionHandoff.test.tsx",
-    "kind": "web"
-  },
-  {
-    "path": "frontend/src/sections/InspectionHandoff.tsx",
-    "kind": "web"
-  },
-  {
     "path": "frontend/src/sections/IrrigationEngineeringCalculator.tsx",
     "kind": "web"
   },

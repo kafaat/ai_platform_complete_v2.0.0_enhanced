@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7866,
+    "files_scanned": 7864,
     "files_by_kind": {
       "backend": 1320,
       "database": 370,
       "governance": 92,
       "mobile": 427,
-      "other": 2281,
-      "tests": 2790,
+      "other": 2280,
+      "tests": 2789,
       "web": 586
     },
-    "unmapped_artifacts": 3739,
+    "unmapped_artifacts": 3736,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
-      "python_functional": 4296,
-      "raw": 3570
+      "python_functional": 4295,
+      "raw": 3569
     },
-    "test_dependency_files": 2136,
-    "test_dependency_edges": 5855,
-    "test_dependency_bounded_files": 1234,
+    "test_dependency_files": 2135,
+    "test_dependency_edges": 5853,
+    "test_dependency_bounded_files": 1233,
     "test_dependency_unresolved_relations": 582
   },
   "capabilities": [
@@ -17811,7 +17811,24 @@
           "score": 12
         }
       ],
-      "web": [],
+      "web": [
+        {
+          "path": "frontend/src/sections/InspectionHandoff.test.tsx",
+          "score": 11,
+          "signals": [
+            "content:Maintenance",
+            "content:maintenance record"
+          ]
+        },
+        {
+          "path": "frontend/src/sections/InspectionHandoff.tsx",
+          "score": 9,
+          "signals": [
+            "content:Maintenance",
+            "content:maintenance record"
+          ]
+        }
+      ],
       "mobile": [
         {
           "path": "mobile/sahool_app/lib/features/equipment/presentation/equipment_sheets.dart",
@@ -17867,13 +17884,13 @@
         "routes": 0,
         "database": 9,
         "events": 1,
-        "web": 0,
+        "web": 2,
         "mobile": 1,
         "tests": 4,
         "governance": 0,
         "other_evidence": 0
       },
-      "coverage_dimensions": 5,
+      "coverage_dimensions": 6,
       "mapped": true
     },
     {
@@ -20992,14 +21009,6 @@
           ]
         },
         {
-          "path": "docs/SAM2_DEPLOYMENT.md",
-          "score": 9,
-          "signals": [
-            "content:sentinel",
-            "content:stac"
-          ]
-        },
-        {
           "path": "docs/architecture/GIS_CLOUD_NATIVE_BEST_PRACTICES_PHASE4.md",
           "score": 9,
           "signals": [
@@ -21117,6 +21126,14 @@
           "score": 8,
           "signals": [
             "content:cdse",
+            "content:stac"
+          ]
+        },
+        {
+          "path": "docs/SAM2_DEPLOYMENT.md",
+          "score": 8,
+          "signals": [
+            "content:sentinel",
             "content:stac"
           ]
         },
@@ -30395,6 +30412,14 @@
           "score": 8
         },
         {
+          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:574",
+          "score": 8
+        },
+        {
+          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:575",
+          "score": 8
+        },
+        {
           "value": "stray @ tests_v9/test_apply_in_compose_fail_closed.py:297",
           "score": 8
         }
@@ -30511,7 +30536,7 @@
       "evidence_counts": {
         "backend": 0,
         "routes": 0,
-        "database": 4,
+        "database": 6,
         "events": 3,
         "web": 0,
         "mobile": 0,
@@ -36132,14 +36157,6 @@
     },
     {
       "path": "frontend/src/sections/HybridMonitor.tsx",
-      "kind": "web"
-    },
-    {
-      "path": "frontend/src/sections/InspectionHandoff.test.tsx",
-      "kind": "web"
-    },
-    {
-      "path": "frontend/src/sections/InspectionHandoff.tsx",
       "kind": "web"
     },
     {
@@ -48108,10 +48125,6 @@
     },
     {
       "path": "tests_v9/test_sam2_artifact_digest.py",
-      "kind": "tests"
-    },
-    {
-      "path": "tests_v9/test_sam2_live_gpu_gate.py",
       "kind": "tests"
     },
     {
@@ -100217,24 +100230,6 @@
           "call": "spec_from_file_location"
         }
       ]
-    },
-    {
-      "test": "tests_v9/test_sam2_live_gpu_gate.py",
-      "bounded": true,
-      "unbounded_reasons": [],
-      "edges": [
-        {
-          "source": "scripts/e2e/sam2_live_gpu_gate.py",
-          "kind": "loader",
-          "line": 20
-        },
-        {
-          "source": "scripts/e2e/sam2_live_gpu_gate.py",
-          "kind": "source_read",
-          "line": 19
-        }
-      ],
-      "unresolved": []
     },
     {
       "test": "tests_v9/test_sam2_polygon_cleaning_20260702.py",

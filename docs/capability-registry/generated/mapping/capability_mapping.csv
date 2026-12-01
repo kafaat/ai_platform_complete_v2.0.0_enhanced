@@ -41,7 +41,7 @@ OPS-003,operations,Scouting,True,7,10,28,50,20,6,18,25,0
 OPS-004,operations,Field forms,True,6,3,12,14,12,0,21,28,1
 OPS-005,operations,Offline mobile,True,7,2,2,9,14,1,13,12,0
 OPS-006,operations,Equipment registry,True,1,1,0,0,0,0,0,0,0
-OPS-007,operations,Maintenance,True,5,1,0,9,1,0,1,4,0
+OPS-007,operations,Maintenance,True,6,1,0,9,1,2,1,4,0
 OPS-008,operations,Workforce and worker identity,False,0,0,0,0,0,0,0,0,0
 PA-001,precision,Management zones,True,6,9,34,8,2,2,0,12,0
 PA-002,precision,Variable rate prescription,True,1,2,0,0,0,0,0,0,0
@@ -64,7 +64,7 @@ SEC-004,security,MFA,True,7,6,9,19,1,5,5,15,0
 SEC-005,security,Audit logging,True,2,0,0,4,0,0,0,3,0
 SEC-006,security,Service token guard,True,4,3,88,0,3,0,0,13,0
 SEC-007,security,Decision SoR DB ownership,True,5,3,74,15,31,0,0,11,0
-SEC-008,security,Secrets and production fail-closed,True,3,0,0,4,3,0,0,10,0
+SEC-008,security,Secrets and production fail-closed,True,3,0,0,6,3,0,0,10,0
 SOIL-001,soil,Soil profile,True,5,7,2,14,20,0,0,6,0
 SOIL-002,soil,Soil sampling,True,7,13,32,14,13,3,1,10,1
 SOIL-003,soil,Laboratory results,True,5,4,3,15,0,0,1,3,0
