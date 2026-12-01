@@ -1,4 +1,4 @@
-name: Farmland inspection approval reference readback (isolated)
+name: Farmland 1721 stacked donor RED GREEN and official regeneration (isolated)
 on:
   push:
     branches: [ci/farmland-inspection-equipment-readback-20261130]
@@ -12,9 +12,28 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 850d55ffeca056ce7b3cb4c4060c873958844102
+          ref: 1e757e2fcbb915e22bc63b57363d176939784cbd
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = 850d55ffeca056ce7b3cb4c4060c873958844102 && git rev-parse 'HEAD^{tree}'
+      - run: test "$(git rev-parse HEAD)" = 1e757e2fcbb915e22bc63b57363d176939784cbd && git rev-parse 'HEAD^{tree}'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r tests_v9/requirements-test.txt
+      - name: Confirm qualified-column negative control
+        shell: bash
+        run: |
+          set +e
+          python -m pytest -q -o addopts= -p no:cacheprovider tests_v9/test_apply_in_compose_fail_closed.py -k test_public_qualified_column_is_queried_and_missing_is_reported --junitxml=/tmp/schema-red.xml
+          rc=$?
+          set -e
+          test "$rc" = 1
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          cases = list(ET.parse('/tmp/schema-red.xml').iter('testcase'))
+          assert len(cases) == 1
+          failure = cases[0].find('failure')
+          assert failure is not None and 'SCHEMA_INSPECTION status=INCOMPLETE' in (failure.text or '')
+          PY
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: {node-version: "22"}
       - working-directory: frontend
@@ -48,7 +67,9 @@ jobs:
         if: always()
         with:
           name: inspection-maintenance-readback-red
-          path: /tmp/farmland-red.json
+          path: |
+            /tmp/farmland-red.json
+            /tmp/schema-red.xml
           if-no-files-found: warn
   green:
     needs: red
@@ -57,13 +78,20 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: fc25b30493af743d7a55085becfd25db75c108d9
+          ref: 52372ee26ae8c567d9d15f089dd497b75d2f80ac
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = fc25b30493af743d7a55085becfd25db75c108d9 && git rev-parse 'HEAD^{tree}'
+      - run: test "$(git rev-parse HEAD)" = 52372ee26ae8c567d9d15f089dd497b75d2f80ac && git rev-parse 'HEAD^{tree}'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
       - run: python -m pip install -r tests_v9/requirements-test.txt -r services/field-management-service/requirements.txt
+      - name: Verify schema probe on donor and contract derived from manifest
+        run: |
+          bash -n migrations/probe_schema_state.sh
+          python scripts/migrations/validate_migration_manifest.py
+          python -m pytest -q -o addopts= -p no:cacheprovider tests_v9/test_apply_in_compose_fail_closed.py --junitxml=/tmp/schema-green.xml
+          ruff check tests_v9/test_apply_in_compose_fail_closed.py
+          ruff format --check tests_v9/test_apply_in_compose_fail_closed.py
       - name: Measure owner projection and historical evidence guards
         run: |
           python -m pytest -q -o addopts= -p no:cacheprovider services/field-management-service/tests/test_field_task_routes_unit.py -k 'test_owner_exposes_current_equipment_reference or test_owner_withholds_noncurrent_equipment_reference' --junitxml=/tmp/owner-green.xml
@@ -84,6 +112,7 @@ jobs:
           path: |
             /tmp/farmland-green.json
             /tmp/owner-green.xml
+            /tmp/schema-green.xml
           if-no-files-found: warn
 
   regenerate:
@@ -92,8 +121,8 @@ jobs:
     timeout-minutes: 75
     env:
       PYTHONDONTWRITEBYTECODE: '1'
-      BASE: 544bc134f964dbbbd13ceb05d6e13def89eaddc8
-      SEED: fc25b30493af743d7a55085becfd25db75c108d9
+      BASE: 793cede88627a5993624080f4f9894be265f5459
+      SEED: 52372ee26ae8c567d9d15f089dd497b75d2f80ac
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -160,7 +189,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: farmland-inspection-equipment-official-generation
+          name: farmland-1721-donor-official-generation
           path: ${{ runner.temp }}/verified/
           if-no-files-found: warn
           retention-days: 7
