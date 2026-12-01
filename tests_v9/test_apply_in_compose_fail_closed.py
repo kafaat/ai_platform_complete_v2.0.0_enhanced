@@ -420,7 +420,9 @@ def _extracted(manifest_dir: Path) -> tuple[str, int, int]:
         tables += len(re.findall(r"CREATE TABLE IF NOT EXISTS\s+[a-z0-9_]+", text, re.I))
         columns += len(
             re.findall(
-                r"ALTER TABLE\s+[a-z0-9_]+\s+ADD COLUMN IF NOT EXISTS\s+[a-z0-9_]+", text, re.I
+                r"ALTER TABLE\s+(public\.)?[a-z0-9_]+\s+ADD COLUMN IF NOT EXISTS\s+[a-z0-9_]+",
+                text,
+                re.I,
             )
         )
     return hashlib.sha256(manifest.read_bytes()).hexdigest(), tables, columns

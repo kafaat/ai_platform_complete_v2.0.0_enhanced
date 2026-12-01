@@ -96,9 +96,9 @@ while IFS= read -r f; do
   # وكان grep السطريّ يُسقطها (127 بدل 179) — القياسُ يطابق الآن الجردَ المرجعيّ.
   tr '\n' ' ' < "$MIG_DIR/$f" > "$WORK/flat" || fail parse_failed "file=$f"
   grep -ioE 'CREATE TABLE IF NOT EXISTS\s+[a-z0-9_]+' "$WORK/flat" > "$WORK/t" || [ $? -eq 1 ] || fail parse_failed "file=$f"
-  grep -ioE 'ALTER TABLE\s+[a-z0-9_]+\s+ADD COLUMN IF NOT EXISTS\s+[a-z0-9_]+' "$WORK/flat" > "$WORK/c" || [ $? -eq 1 ] || fail parse_failed "file=$f"
+  grep -ioE 'ALTER TABLE\s+(public\.)?[a-z0-9_]+\s+ADD COLUMN IF NOT EXISTS\s+[a-z0-9_]+' "$WORK/flat" > "$WORK/c" || [ $? -eq 1 ] || fail parse_failed "file=$f"
   awk -v f="$f" '{print f"|table|"tolower($NF)"|"}' "$WORK/t" >> "$WORK/expected"
-  awk -v f="$f" '{print f"|column|"tolower($3)"|"tolower($NF)}' "$WORK/c" >> "$WORK/expected"
+  awk -v f="$f" '{tbl=tolower($3); sub(/^public\./,"",tbl); print f"|column|"tbl"|"tolower($NF)}' "$WORK/c" >> "$WORK/expected"
   parsed=$((parsed + 1))
 done < "$WORK/files"
 [ "$parsed" -eq "$n_files" ] || fail manifest_incompletely_parsed "files_parsed=$parsed files=$n_files"
