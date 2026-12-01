@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 75
     env:
       PYTHONDONTWRITEBYTECODE: '1'
-      BASE: 73ae19c1f83ffb0a99a835524598e0ca634fc7d4
+      BASE: 544bc134f964dbbbd13ceb05d6e13def89eaddc8
       OLD_BASE: c1dcfad8a373cdf67cc70dea6b37bf363aa5c6e4
       SEED: 01176a598ae627d28fa109a5a1a1a1b35cdde87d
     steps:
@@ -41,9 +41,28 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git rev-parse HEAD 'HEAD^{tree}' "$BASE" "$BASE^{tree}" > "$RUNNER_TEMP/verified/identity.txt"
           git switch -c measured "$BASE"
-          source_paths=(docs/architecture/platform_extraction_map.json docs/capability-registry/reconciliation_drift_baseline.json migrations/MANIFEST.txt migrations/v295_inspection_maintenance_reference.down.sql migrations/v295_inspection_maintenance_reference.sql scripts_v9/run_migrations.sql services/sahool-platform/api/equipment_models.py services/sahool-platform/api/routers/equipment.py services/sahool-platform/tests/test_inspection_maintenance_contract.py tests_v9/test_field_task_inspection_live_pg.py)
+          source_paths=(docs/capability-registry/reconciliation_drift_baseline.json migrations/MANIFEST.txt migrations/v295_inspection_maintenance_reference.down.sql migrations/v295_inspection_maintenance_reference.sql scripts_v9/run_migrations.sql services/sahool-platform/api/equipment_models.py services/sahool-platform/api/routers/equipment.py services/sahool-platform/tests/test_inspection_maintenance_contract.py tests_v9/test_field_task_inspection_live_pg.py)
           git diff --binary --full-index "$OLD_BASE" "$SEED" -- "${source_paths[@]}" > /tmp/1714-source.patch
           git apply --index /tmp/1714-source.patch
+          # Replay only the four equipment line anchors; preserve owner changes elsewhere in the map.
+          map=docs/architecture/platform_extraction_map.json
+          git diff --binary --full-index "$OLD_BASE" "$SEED" -- "$map" > /tmp/1714-map.patch
+          git apply --index /tmp/1714-map.patch
+          test "$(git diff --cached --numstat -- "$map" | awk '{print $1 ":" $2}')" = '4:4'
+          python - <<'PY'
+          import json, pathlib, subprocess
+          p = 'docs/architecture/platform_extraction_map.json'
+          before = subprocess.check_output(['git', 'show', 'HEAD:' + p], text=True)
+          after = pathlib.Path(p).read_text()
+          expected = before
+          for function, old, new in [('list_maintenance',223,308),('list_equipment',93,116),('log_maintenance',151,174),('create_equipment',37,60)]:
+              import re
+              pattern = r'("file": "api/routers/equipment.py",\s*"function": "' + function + r'",\s*"method": "[A-Z]+",\s*"path": "[^"\n]+",\s*"line": )' + str(old) + r'(?=,)'
+              expected, n = re.subn(pattern, lambda m: m.group(1) + str(new), expected)
+              assert n == 1, function
+          assert after == expected
+          json.loads(after)
+          PY
           git diff --cached --check
           git commit -m "fix(farmland): replay inspection maintenance source on current main"
           git diff --exit-code "$SEED" HEAD -- "${source_paths[@]}"
