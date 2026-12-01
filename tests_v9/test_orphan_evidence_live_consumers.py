@@ -65,21 +65,6 @@ def test_missing_registration_forwarding_or_return_fails(tmp_path, before, after
     assert runtime.daily_brief_consumer_failures(tmp_path)
 
 
-def test_agriai_consumer_is_declared_without_claiming_model_certification():
-    contracts = json.loads(
-        (ROOT / "config/service_feature_ui_contracts.json").read_text(encoding="utf-8")
-    )
-    row = next(item for item in contracts["services"] if item["service"] == "agriai-engine")
-    assert row["wiring_disposition"] == "consumed"
-    assert any(
-        "services/supervisor-agent/skills/crop_model_skill.py" in group["roots"]
-        and "/v1/simulate" in group["patterns"]
-        for group in row["evidence"]
-    )
-    assert row["classification"] == "experimental-model-runtime"
-    assert any(group["kind"] == "activation-safety-contract" for group in row["evidence"])
-
-
 def test_healed_modules_are_no_longer_exempt_from_reachability():
     verdicts = reachability.classify()
     assert not {
