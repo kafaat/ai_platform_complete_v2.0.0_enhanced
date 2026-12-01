@@ -29,11 +29,16 @@ async def read_freshness_page(
         )
         SELECT p.field_id,
                extract(epoch FROM i.last_ndvi_date::timestamptz)::float8 AS ndvi_at,
-               extract(epoch FROM w.fetched_at)::float8 AS weather_at
+               extract(epoch FROM w.weather_at)::float8 AS weather_at
         FROM page p
         LEFT JOIN imagery_automation_fields i ON i.field_id = p.field_id AND i.tenant_id = $1
         LEFT JOIN LATERAL (
-            SELECT c.fetched_at
+            -- R-DX02: the older of the fetch and the reading's own observation instant.
+            -- Same expression as field_state_projection.gather_field_freshness.
+            SELECT LEAST(c.fetched_at,
+                CASE WHEN jsonb_typeof(c.data_json->'observed_at_epoch') = 'number' THEN
+                CASE WHEN (c.data_json->>'observed_at_epoch')::numeric BETWEEN 0 AND 32503680000
+                THEN to_timestamp((c.data_json->>'observed_at_epoch')::float8) END END) AS weather_at
             FROM weather_automation_locations l JOIN weather_automation_cache c USING (location_key)
             WHERE l.field_id = p.field_id AND c.fetched_at IS NOT NULL
             ORDER BY c.fetched_at DESC

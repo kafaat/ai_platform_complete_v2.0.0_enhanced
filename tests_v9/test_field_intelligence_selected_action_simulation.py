@@ -251,7 +251,7 @@ def _engine_must_not_run(monkeypatch):
 
 
 def _what_if(route, selected_action=None, **kw):
-    args = {"field_id": "F1", "lat": 15.0, "lon": 44.0}
+    args = {"field_id": "F1", "lat": 15.0, "lon": 44.0, "planting_date": "2024-01-01"}
     args.update(kw)
     if selected_action is not None:
         args["selected_action"] = selected_action
@@ -354,7 +354,7 @@ def test_a_request_without_a_selected_action_is_labelled_a_generic_comparison(ro
 
     async def _arm(*a, **k):
         return {
-            "simulation": {"yield_t_ha": 1.0},
+            "simulation": {"progress_pct": 100.0, "yield_t_ha": 1.0},
             "water_balance": {"irrigation_applied_mm": 10.0},
             "parameter_resolution": {"degraded": False},
         }

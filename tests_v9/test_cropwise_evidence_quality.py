@@ -679,3 +679,85 @@ async def test_timeline_encodes_field_id_as_one_url_segment(monkeypatch):
         == []
     )
     assert len(seen) == 2
+
+
+def _revision_point(day, mean, algorithm, qa, geometry=4):
+    return {
+        "datetime": day,
+        "mean": mean,
+        "valid_pixel_ratio": 0.95,
+        "coverage_ratio": 0.95,
+        "cloud_pct": 0,
+        "scene_id": f"S2B_FIXTURE_{day}",
+        "geometry_revision": geometry,
+        "algorithm_version": algorithm,
+        "qa_mask_version": qa,
+    }
+
+
+def _timeline_signals(points):
+    rows = T.canonicalize_timeseries(
+        field_id="fld_probe",
+        tenant_id=UUID(int=1),
+        season_id="sea_probe",
+        indicator_code="ndvi",
+        points=points,
+    )
+    comparisons = B.build_baselines(
+        field_id="fld_probe", indicator="ndvi", entries=[x.model_dump(mode="json") for x in rows]
+    )
+    signals = A.detect_signals(
+        field_id="fld_probe", indicator="ndvi", comparisons=[x.to_dict() for x in comparisons]
+    )
+    return comparisons, signals
+
+
+def test_processing_version_transition_is_not_a_crop_decline():
+    # RS-F05 at 435be0f6: 0.60 under band_math/1 + scl/1 then 0.42 under band_math/2 +
+    # scl/2 produced a -30% "critical" NDVI decline; the algorithm identity was collapsed
+    # into the generic "raster-timeseries-real-only".
+    comparisons, signals = _timeline_signals(
+        [
+            _revision_point("2026-11-01", 0.60, "sahool.band_math/1", "sentinel2_scl/1"),
+            _revision_point("2026-11-11", 0.42, "sahool.band_math/2", "sentinel2_scl/2"),
+        ]
+    )
+    assert comparisons == [] and signals == []
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"algorithm_version": "sahool.band_math/2"},
+        {"qa_mask_version": "landsat_qa_pixel/2"},
+        {"geometry_revision": 5},
+    ],
+)
+def test_any_single_revision_change_splits_the_series(change):
+    old = _revision_point("2026-11-01", 0.60, "sahool.band_math/1", "sentinel2_scl/1")
+    new = {**_revision_point("2026-11-11", 0.42, "sahool.band_math/1", "sentinel2_scl/1"), **change}
+    assert _timeline_signals([old, new]) == ([], [])
+
+
+def test_same_revision_series_still_signals_a_decline():
+    # Positive control: the identical drop under one product revision is still detected.
+    comparisons, signals = _timeline_signals(
+        [
+            _revision_point("2026-11-01", 0.60, "sahool.band_math/2", "sentinel2_scl/2"),
+            _revision_point("2026-11-11", 0.42, "sahool.band_math/2", "sentinel2_scl/2"),
+        ]
+    )
+    assert comparisons and signals and signals[0].signal_type == "ndvi_decline"
+    assert "comparable_processing_revision" in comparisons[0].reason_codes
+
+
+def test_mixed_history_compares_only_the_current_revision():
+    comparisons, _ = _timeline_signals(
+        [
+            _revision_point("2026-10-20", 0.90, "sahool.band_math/1", "sentinel2_scl/1"),
+            _revision_point("2026-10-28", 0.58, "sahool.band_math/2", "sentinel2_scl/2"),
+            _revision_point("2026-11-05", 0.60, "sahool.band_math/2", "sentinel2_scl/2"),
+        ]
+    )
+    robust = next(c for c in comparisons if c.baseline_type == "historical_robust_median")
+    assert robust.sample_size == 1 and str(robust.expected_value) == "0.58"

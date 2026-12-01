@@ -65,6 +65,25 @@ def _acquired(entry: dict[str, Any]) -> datetime:
     return datetime.fromisoformat(raw)
 
 
+def comparability_key(entry: dict[str, Any]) -> tuple:
+    """What must match for two observations to be compared (RS-F05).
+
+    Indicator unit/definition version, the product's processing identity
+    (``indicator.algorithm_ref`` — the timeline encodes algorithm + QA-mask version +
+    geometry revision there) and, when the pixel owner's lineage is present, its
+    algorithm and QA-mask versions. A processing or QA revision is not a crop change.
+    """
+    indicator = entry.get("indicator") or {}
+    provenance = (entry.get("lineage") or {}).get("raster_provenance") or {}
+    return (
+        indicator.get("unit"),
+        indicator.get("semantic_version"),
+        indicator.get("algorithm_ref"),
+        provenance.get("algorithm_version"),
+        provenance.get("qa_mask_version"),
+    )
+
+
 def _run_ref(
     field_id: str,
     indicator: str,
@@ -124,7 +143,7 @@ def _comparison(
         for item in [current, *members]
         for key in ("valid_pixel_ratio", "field_coverage_ratio")
     )
-    reasons = ["canonical_observations_only"]
+    reasons = ["canonical_observations_only", "comparable_processing_revision"]
     if baseline_type == "historical_robust_median":
         reasons.append("robust_median")
     if baseline_type == "same_phenological_stage":
@@ -178,10 +197,15 @@ def build_baselines(
         days=max_gap_days
     ):
         return []
+    # Only history from the same product revision as the current observation: a series
+    # spanning an algorithm/QA/spatial-support change is split here, never compared.
+    key = comparability_key(current)
     valid = [
         item
         for item in candidates
-        if _value(item) is not None and admissible(item.get("observation_quality") or {})
+        if _value(item) is not None
+        and admissible(item.get("observation_quality") or {})
+        and comparability_key(item) == key
     ]
     if len(valid) < 2:
         return []

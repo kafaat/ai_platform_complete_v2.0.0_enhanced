@@ -31,8 +31,11 @@ def plan():
         execution_plan_id="exec-1",
         planned_start_at=NOW - timedelta(minutes=20),
         planned_end_at=NOW - timedelta(minutes=5),
-        planned_depth_mm=9,
-        planned_volume_m3=900,
+        # 50 L/s for the 18 receipt-bracketed minutes = 54 m3 over 10 ha = 0.54 mm.
+        # (The fixture used to claim 300 runtime-minutes inside that 18-minute
+        # running->completed window with a 900 m3 plan — W-WATER-02.)
+        planned_depth_mm=0.54,
+        planned_volume_m3=54,
         planned_area_ha=10,
         irrigation_capability_digest=H,
         commissioning_certification_digest="b" * 64,
@@ -71,7 +74,7 @@ def receipts(state="completed"):
     ]
 
 
-def observations(flow=50.0, runtime=300.0, last_position=100.0):
+def observations(flow=50.0, runtime=18.0, last_position=100.0):
     specs = [
         ("flow", flow, "lps", 1, 10),
         ("pressure", 2.5, "bar", 2, 9),
@@ -104,8 +107,8 @@ def test_verified_as_applied_truth_and_ledger_event():
     )
     assert truth.status == "verified"
     assert truth.water_ledger_eligible is True
-    assert round(truth.actual_volume_m3, 3) == 900
-    assert round(truth.actual_depth_mm, 3) == 9
+    assert round(truth.actual_volume_m3, 3) == 54
+    assert round(truth.actual_depth_mm, 3) == 0.54
     assert truth.source_lineage["authorization_id"] == "auth-1"
     assert len(truth.as_applied_digest) == 64
     event = as_applied_truth_to_water_ledger_event(truth)
@@ -178,3 +181,96 @@ def test_identity_mismatch_blocks():
 
 
 pytestmark = pytest.mark.unit
+
+
+# --- W-WATER-02: coherent measured evidence before ledger eligibility --------
+
+
+def _obs(kind, value, seq, minutes_ago, *, unit=None):
+    units = {"flow": "lps", "pressure": "bar", "runtime": "minutes", "position": "percent"}
+    return build_as_applied_observation(
+        tenant_id="tenant-1",
+        field_id="field-1",
+        machine_id="machine-1",
+        controller_id="controller-1",
+        execution_plan_id="exec-1",
+        observation_type=kind,
+        sequence_number=seq,
+        observed_at=NOW - timedelta(minutes=minutes_ago),
+        value=value,
+        unit=unit or units[kind],
+        source_message_id=f"m-{seq}",
+        payload_digest=(str(seq) * 64)[:64],
+    )
+
+
+def _truth(observations_, receipts_=None, plan_=None):
+    return build_canonical_as_applied_irrigation_truth(
+        plan=plan_ or plan(),
+        receipts=receipts() if receipts_ is None else receipts_,
+        observations=observations_,
+        now=NOW,
+    )
+
+
+def test_single_position_sample_is_not_verified_coverage():
+    obs = observations()[:4]  # flow, pressure, runtime and ONE position sample
+    truth = _truth(obs)
+    assert truth.actual_area_ha is None and truth.actual_depth_mm is None
+    assert "POSITION_COVERAGE_UNMEASURED" in truth.blocking_reasons
+    assert truth.status == "blocked"
+    assert truth.water_ledger_eligible is False
+    assert as_applied_truth_to_water_ledger_event(truth)["status"] == "blocked"
+
+
+def test_stale_flow_is_not_hidden_by_a_fresh_position_sample():
+    obs = observations()
+    obs[0] = _obs("flow", 50.0, 1, 3 * 24 * 60)  # three days old
+    obs[1:] = [_obs("pressure", 2.5, 2, 9), *obs[2:]]
+    truth = _truth(obs)
+    assert "AS_APPLIED_FLOW_TELEMETRY_STALE" in truth.blocking_reasons
+    assert "AS_APPLIED_TELEMETRY_STALE" in truth.blocking_reasons
+    assert truth.water_ledger_eligible is False
+
+
+def test_runtime_longer_than_receipt_window_blocks_even_when_volume_matches_plan():
+    # 300 min x 50 L/s = 900 m3 agrees with a 900 m3 plan, but the running->completed
+    # receipts bracket only 18 minutes: the runtime cannot have happened in this run.
+    big_plan = build_authorized_irrigation_plan(
+        **{
+            **{k: getattr(plan(), k) for k in plan().to_dict() if k != "plan_digest"},
+            "planned_depth_mm": 9,
+            "planned_volume_m3": 900,
+        }
+    )
+    truth = _truth(observations(runtime=300.0), plan_=big_plan)
+    assert truth.volume_variance_percent == pytest.approx(0.0)
+    assert "AS_APPLIED_RUNTIME_EXCEEDS_RECEIPT_WINDOW" in truth.blocking_reasons
+    assert truth.water_ledger_eligible is False
+
+
+def test_runtime_within_receipt_window_tolerance_still_verifies():
+    # Receipt window is 18 min; a 19.5-minute counter (inside the 2-minute
+    # tolerance) is clock granularity, not an impossible run.
+    truth = _truth(observations(runtime=19.5))
+    assert "AS_APPLIED_RUNTIME_EXCEEDS_RECEIPT_WINDOW" not in truth.blocking_reasons
+    assert truth.status == "verified"
+
+
+def test_terminal_receipt_without_start_receipt_cannot_bound_runtime():
+    truth = _truth(observations(), receipts_=receipts()[1:])
+    assert "EXECUTION_START_RECEIPT_REQUIRED" in truth.blocking_reasons
+    assert truth.water_ledger_eligible is False
+
+
+def test_ledger_event_refuses_a_verified_truth_without_depth():
+    import dataclasses
+
+    verified = _truth(observations())
+    assert verified.status == "verified"
+    hollow = dataclasses.replace(verified, actual_depth_mm=None)
+    event = as_applied_truth_to_water_ledger_event(hollow)
+    assert event == {
+        "status": "blocked",
+        "blocking_reasons": ["AS_APPLIED_DEPTH_OR_VOLUME_UNDETERMINED"],
+    }

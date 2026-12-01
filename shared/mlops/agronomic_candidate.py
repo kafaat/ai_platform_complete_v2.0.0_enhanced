@@ -74,6 +74,39 @@ def _finite_metrics(value: Any) -> bool:
     return True
 
 
+#: Holdout evidence keys an evaluation must carry (in its ``metadata["holdout"]`` on the
+#: Decision Service, or the admission ``evidence``): independent fields and seasons, and a
+#: dataset frozen before the evaluation completed.
+HOLDOUT_EVIDENCE_KEYS = (
+    "tested_independent_fields",
+    "tested_independent_seasons",
+    "dataset_frozen_at",
+    "evaluation_completed_at",
+)
+
+
+def holdout_evidence_reasons(evidence: Mapping[str, Any] | None) -> list[str]:
+    """Reason codes why ``evidence`` is not a field/season holdout ([] = sufficient).
+
+    At least two independent fields and two independent seasons, and an evaluation completed
+    strictly after the dataset was frozen (offset-aware timestamps). Pure; shared by the
+    admission preflight and the Decision Service promotion decision.
+    """
+    evidence = evidence if isinstance(evidence, Mapping) else {}
+    reasons: list[str] = []
+    fields = evidence.get("tested_independent_fields")
+    seasons = evidence.get("tested_independent_seasons")
+    if not isinstance(fields, int) or isinstance(fields, bool) or fields < 2:
+        reasons.append("insufficient_field_holdout")
+    if not isinstance(seasons, int) or isinstance(seasons, bool) or seasons < 2:
+        reasons.append("insufficient_season_holdout")
+    freeze = _stamp(evidence.get("dataset_frozen_at"))
+    completed = _stamp(evidence.get("evaluation_completed_at"))
+    if freeze is None or completed is None or completed <= freeze:
+        reasons.append("dataset_freeze_or_evaluation_timestamp_invalid")
+    return reasons
+
+
 def assess_agronomic_model_candidate(
     evaluation: Mapping[str, Any],
     promotion: Mapping[str, Any],
@@ -149,16 +182,7 @@ def assess_agronomic_model_candidate(
     ):
         if not _sha(evidence.get(key)):
             reasons.append(f"missing_or_invalid_digest:{key}")
-    fields = evidence.get("tested_independent_fields")
-    seasons = evidence.get("tested_independent_seasons")
-    if not isinstance(fields, int) or isinstance(fields, bool) or fields < 2:
-        reasons.append("insufficient_field_holdout")
-    if not isinstance(seasons, int) or isinstance(seasons, bool) or seasons < 2:
-        reasons.append("insufficient_season_holdout")
-    freeze = _stamp(evidence.get("dataset_frozen_at"))
-    completed = _stamp(evidence.get("evaluation_completed_at"))
-    if freeze is None or completed is None or completed <= freeze:
-        reasons.append("dataset_freeze_or_evaluation_timestamp_invalid")
+    reasons.extend(holdout_evidence_reasons(evidence))
     # A caller-provided `verified: true` is not trusted evidence.
     if not reasons:
         if trusted_verifier is None:

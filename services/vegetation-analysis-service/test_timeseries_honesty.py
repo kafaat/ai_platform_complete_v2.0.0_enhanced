@@ -38,8 +38,11 @@ def test_timeseries_route_wraps_with_honest_flags():
 def test_recommendations_are_hypotheses_not_executive_commands():
     import vegetation_runtime as vr
 
-    # إجهاد مائي تقديريّ ⇒ فرضيّة + تحقّق، لا أمر «اروِ الآن».
-    recs = vr._recommendations_ar({"ndvi": 0.6, "cwsi": 0.7, "ndwi": 0.1, "recl": 2.0}, {}, "wheat")
+    # إجهاد مائي تقديريّ ⇒ فرضيّة + تحقّق، لا أمر «اروِ الآن». المفتاح الذي تقرؤه الدالّة
+    # هو water_stress؛ مفتاح "cwsi" هنا كان يُتجاهَل فلا يمرّ إلّا بالـ0.5 المختلَق (RS-F02).
+    recs = vr._recommendations_ar(
+        {"ndvi": 0.6, "water_stress": 0.7, "ndwi": 0.1, "recl": 2.0}, {}, "wheat"
+    )
     joined = " ".join(recs)
     assert "فرضيّة" in joined  # إطار الفرضيّة
     assert "الفوري" not in joined  # لا أمر تنفيذيّ مباشر

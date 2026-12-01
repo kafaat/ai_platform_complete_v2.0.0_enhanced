@@ -221,6 +221,14 @@ def soil_baseline_signal(resp: dict[str, Any] | None) -> dict[str, Any]:
         v = _num(props.get(k))
         if v is not None:
             out[k] = v
+    # CEC is shown only with its unit: SoilGrids reports mmol(c)/kg and soil-service now
+    # converts to cmol(c)/kg and says so. A response without the unit leaves CEC out.
+    units = resp.get("units") if isinstance(resp.get("units"), dict) else {}
+    if "cec" in out:
+        if units.get("cec"):
+            out["cec_unit"] = units["cec"]
+        else:
+            del out["cec"]
     return out if out else {}
 
 

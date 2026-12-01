@@ -220,6 +220,12 @@ export interface WhatIfResult extends Disableable {
   no_action_yield_t_ha?: number | null;
   water_saved_mm?: number | null;
   recommended_action_helps?: boolean | null;
+  /** محاكاة فرز غير معايَرة؛ الغلّة null حين لا يكتمل الموسم. */
+  simulated?: boolean;
+  calibrated?: boolean;
+  model_role?: string;
+  season_complete?: boolean;
+  progress_pct?: number | null;
 }
 
 /** حقائق المحاكاة: محصول خطّ الأساس/الإجراء + توفير الماء (كلّها من الخادم). */

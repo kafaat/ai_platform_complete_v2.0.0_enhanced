@@ -26,6 +26,7 @@ from shared.contracts.soil.moisture_policy import (
     quality_tier,
     reading_age_s,
 )
+from shared.contracts.soil.observation import SENSOR_EC_PROPERTY
 
 #: v2 (SOIL-MOISTURE-ELIGIBILITY-01): dynamic properties rank freshness (shared sensor TTL)
 #: > quality tier > recency > source > confidence; v1 ranked source+10·accepted, then
@@ -67,6 +68,7 @@ _UNITS = {
     "soil_temperature": "degC",
     "ph": "pH",
     "ec": "dS/m",
+    SENSOR_EC_PROPERTY: "dS/m",
     "nitrogen": "mg/kg",
     "phosphorus": "mg/kg",
     "potassium": "mg/kg",
@@ -155,6 +157,18 @@ def _decision_eligible(row: dict[str, Any], now: datetime) -> bool:
     return True
 
 
+def _profile_property(row: dict[str, Any]) -> str:
+    """Profile slot of an observation. ``ec`` is ECe; a sensor's EC is bulk EC.
+
+    Readings stored before ``/v1/soil/ingest`` wrote ``bulk_ec`` (and any sensor row
+    posted as ``ec``) are read into the bulk-EC slot, never selected as ECe.
+    """
+    name = str(row["property"])
+    if name == "ec" and str(row.get("source_type")) == "sensor":
+        return SENSOR_EC_PROPERTY
+    return name
+
+
 def compose_snapshot(
     *,
     tenant_id: str,
@@ -170,7 +184,7 @@ def compose_snapshot(
         if depth is None or _is_rejected(row) or bool(row.get("is_superseded")):
             continue
         usable.append(row)
-        groups.setdefault(depth, {}).setdefault(str(row["property"]), []).append(row)
+        groups.setdefault(depth, {}).setdefault(_profile_property(row), []).append(row)
 
     layers: list[SoilLayer] = []
     evidence_ids: list[str] = []

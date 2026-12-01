@@ -4,11 +4,11 @@
 
 ## Summary
 
-- Python files parsed: **2308**
+- Python files parsed: **2319**
 - FastAPI-style route handlers: **1100**
-- Static function-call edges: **129324**
-- Dead-code candidates: **710**
-- Duplicate function groups: **68**
+- Static function-call edges: **130985**
+- Dead-code candidates: **712**
+- Duplicate function groups: **69**
 - Automatic deletions: **0**
 
 ## Highest-confidence dead-code candidates
@@ -16,7 +16,7 @@
 | Owner | Symbol | Kind | File | Line |
 |---|---|---|---|---:|
 | `decision-service` | `_memberships` | function | `services/decision-service/decision_sor_role_certify.py` | 163 |
-| `decision-service` | `_service_token_guard` | function | `services/decision-service/main.py` | 172 |
+| `decision-service` | `_service_token_guard` | function | `services/decision-service/main.py` | 173 |
 | `decision-service` | `_require_live_when_certifying` | function | `services/decision-service/tests/test_eligibility_assessment_live_pg.py` | 119 |
 | `decision-service` | `_clean_policy_env` | function | `services/decision-service/tests/test_sod_single_operator_self_approval.py` | 32 |
 | `knowledge-graph` | `_validation_error` | function | `services/knowledge-graph/main.py` | 47 |
@@ -29,12 +29,12 @@
 | `raster-service` | `_clean_cache` | function | `services/raster-service/test_c7_latest_cache_provenance.py` | 40 |
 | `raster-service` | `_clean_cache` | function | `services/raster-service/test_cdse_empty_raster_not_cached.py` | 70 |
 | `raster-service` | `_clean_runtime_state` | function | `services/raster-service/test_job_truth_receipts_and_fencing.py` | 77 |
-| `sahool-platform` | `_extract_ec` | function | `services/sahool-platform/api/field_state_projection.py` | 281 |
+| `sahool-platform` | `_extract_ec` | function | `services/sahool-platform/api/field_state_projection.py` | 321 |
 | `sahool-platform` | `_record_to_json` | function | `services/sahool-platform/api/routers/field_ai_context.py` | 72 |
 | `sahool-platform` | `_conflict_changed_fields` | function | `services/sahool-platform/api/routers/fields.py` | 1144 |
 | `sahool-platform` | `_facts_snapshot_hash` | function | `services/sahool-platform/api/routers/irrigation_mpc.py` | 207 |
 | `sahool-platform` | `_source_current_state` | function | `services/sahool-platform/api/routers/irrigation_mpc.py` | 225 |
-| `sahool-platform` | `_weather_tile_interpolation_payload` | function | `services/sahool-platform/api/routers/weather.py` | 437 |
+| `sahool-platform` | `_weather_tile_interpolation_payload` | function | `services/sahool-platform/api/routers/weather.py` | 440 |
 | `sahool-platform` | `_parse_series_hours` | function | `services/sahool-platform/api/routers/weather.py` | 1122 |
 | `sahool-platform` | `_time_key_from_hour` | function | `services/sahool-platform/api/routers/weather.py` | 1136 |
 | `sahool-platform` | `_best_operation_frame` | function | `services/sahool-platform/api/routers/weather.py` | 1533 |

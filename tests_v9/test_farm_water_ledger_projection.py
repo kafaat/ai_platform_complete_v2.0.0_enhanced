@@ -138,15 +138,17 @@ def test_every_other_irrigation_write_clears_the_source():
     ), "a person's figure written over a projection must not keep the farm_ledger label"
     here = os.path.dirname(os.path.abspath(__file__))
     platform = os.path.join(here, "..", "services", "sahool-platform", "api")
-    for rel in (
-        "irrigation_closed_loop_runtime.py",
-        os.path.join("routers", "irrigation_engineering.py"),
-    ):
-        with open(os.path.join(platform, rel), encoding="utf-8") as fh:
-            text = _squash(fh.read())
-        assert "irrigation_source = NULL" in text or "irrigation_source=NULL" in text, (
-            f"{rel} adds to irrigation_mm, so it must clear the farm_ledger label too"
-        )
+    with open(os.path.join(platform, "irrigation_closed_loop_runtime.py"), encoding="utf-8") as fh:
+        text = _squash(fh.read())
+    assert "irrigation_source = NULL" in text, (
+        "the verified as-applied writer adds to irrigation_mm, so it must clear the label too"
+    )
+    # The manual as-applied bridge writes through the same verified writer, not its own SQL.
+    with open(
+        os.path.join(platform, "routers", "irrigation_engineering.py"), encoding="utf-8"
+    ) as fh:
+        router = fh.read()
+    assert "book_verified_irrigation(" in router and "INSERT INTO water_ledger" not in router
 
 
 def test_the_source_is_read_back():

@@ -212,3 +212,10 @@ def extract_trial_zonal_outcomes(
     return trial_zonal_outcomes.extract_plot_zonal_outcomes(
         assignments, raster_layers, all_touched=all_touched
     )
+
+
+async def bind_clip_to_stored_field(req):
+    """``/v1/process`` (+ batch): clip on the stored field geometry (``raster_field_clip``)."""
+    import raster_field_clip
+
+    return await raster_field_clip.bind_clip_to_stored_field(req)

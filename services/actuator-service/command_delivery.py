@@ -13,6 +13,12 @@ The state machine (only the listed edges exist; everything else is refused)::
 
 * ``device_acked`` / ``device_rejected`` are reachable **only** from ``published`` and **only**
   with cause ``device_ack`` — i.e. a signed ack from the device that names this command id.
+* A signed ``rejected`` ack does **not** settle the command. The firmware sends it both for an
+  expired command and for a replay (``ctr <= last_ctr``), and a replay is exactly what a
+  redelivered copy of an already-applied command produces when the first ``applied`` ack was
+  lost (QoS 0). It cannot negate an earlier possible effect, so the command stays
+  ``published``: a late ``applied`` ack still reaches ``device_acked``, otherwise the deadline
+  makes it ``expired`` (outcome unknown).
 * ``expired`` is reachable only with cause ``expiry`` after ``ack_deadline`` (bounded timeout).
 * ``simulated`` is terminal: simulation never claims a device acknowledgement.
 
@@ -68,12 +74,16 @@ ACK_TIMEOUT_DEFAULT_SECONDS = 120.0
 ACK_TIMEOUT_MIN_SECONDS = 5.0
 ACK_TIMEOUT_MAX_SECONDS = 3600.0
 
-# Firmware ``result`` vocabulary -> terminal device state.
-ACK_RESULTS: dict[str, str] = {
+# Firmware ``result`` vocabulary -> terminal device state, or ``None`` when the result does not
+# establish the command's outcome. ``rejected`` is signed for both REJ_EXPIRED and REJ_REPLAY
+# (esp32_mesh_gateway.ino) and the ack does not say which: a replay refusal of a redelivered
+# copy says nothing about whether the first copy ran, so it must not finalize as a rejection.
+ACK_RESULTS: dict[str, str | None] = {
     "applied": DEVICE_ACKED,
     "unknown_command": DEVICE_REJECTED,
-    "rejected": DEVICE_REJECTED,
+    "rejected": None,
 }
+UNRESOLVED_ACK_REASON = "device_refusal_does_not_settle_outcome"
 
 
 class IllegalDeliveryTransition(ValueError):
@@ -221,13 +231,21 @@ def evaluate_ack(
         return AckDecision(False, "ack_command_id_mismatch")
     target = ACK_RESULTS[result]
     current = record.get("delivery_state")
-    if current == target and record.get("delivery_reason") == result:
+    # A row settled by an unresolved result before it stopped settling (``rejected`` ->
+    # device_rejected) still recognises its own redelivery.
+    recorded_as = target if target is not None else DEVICE_REJECTED
+    if current == recorded_as and record.get("delivery_reason") == result:
         # Same authenticated receipt delivered again: preserve the original timestamps.
         return AckDecision(True, "already_recorded")
     if effective_state(record, now) == EXPIRED and current in (QUEUED, PUBLISHED):
         return AckDecision(False, "ack_after_expiry", target=EXPIRED)
     if current == QUEUED:
         return AckDecision(False, "not_yet_published")
+    if target is None:
+        if current == PUBLISHED:
+            # Authentic, but not evidence of non-execution: leave the command pending.
+            return AckDecision(False, UNRESOLVED_ACK_REASON)
+        return AckDecision(False, f"illegal_transition:{current}->unresolved")
     try:
         transition(current, target, cause=CAUSE_DEVICE_ACK)
     except IllegalDeliveryTransition as exc:

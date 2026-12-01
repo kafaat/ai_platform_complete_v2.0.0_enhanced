@@ -697,8 +697,11 @@ def _evaluate(record, ack, *, tenant=TENANT_A, device="valve-1", legacy=False, s
 def test_a_v2_ack_signed_with_the_derived_key_is_accepted():
     d = _evaluate(_record(), _ack_v2())
     assert (d.accepted, d.target) == (True, cd.DEVICE_ACKED)
-    d = _evaluate(_record(), _ack_v2(result="rejected"))
+    d = _evaluate(_record(), _ack_v2(result="unknown_command"))
     assert (d.accepted, d.target) == (True, cd.DEVICE_REJECTED)
+    # Authentic, but "rejected" covers replay as well as expiry: it does not settle (W-WATER-03).
+    d = _evaluate(_record(), _ack_v2(result="rejected"))
+    assert (d.accepted, d.reason, d.target) == (False, cd.UNRESOLVED_ACK_REASON, None)
 
 
 def test_a_v2_ack_for_another_tenant_is_refused():

@@ -260,11 +260,14 @@ def irrigation_advice(
         # النتيجة في [0,1] دفاعيّاً (الدالّة تُرجِع ≥0؛ نقصّ السقف احترازاً).
         salinity_ks = max(0.0, min(1.0, _salinity_stress_ks(shim, float(soil_ece))))
         if salinity_ks < 1.0:
-            etc = etc * salinity_ks
+            # Ks describes the stressed crop's ACTUAL ET (for the balance), not the water to
+            # apply: cutting irrigation on a saline field concentrates salt further. The need
+            # stays on the unstressed ETc; leaching is added only where it is gated.
             reasons.append(
-                f"تصحيح ملوحة محافظ: ECe التربة {float(soil_ece):.1f} dS/m يتجاوز عتبة "
+                f"إجهاد ملوحة: ECe التربة {float(soil_ece):.1f} dS/m يتجاوز عتبة "
                 f"المحصول {float(crop_salt_tolerance_ece):.1f} dS/m ⇒ Ks={salinity_ks:.2f} "
-                f"خفّض ETc إلى {etc:.1f} مم (الملوحة تقلّل امتصاص الماء؛ لا غسيل مضاف)."
+                f"(ETc الفعليّ ≈ {etc * salinity_ks:.1f} مم). لا يُخفَّض ماء الريّ بسببه: "
+                "الريّ الأقلّ يركّز الأملاح."
             )
 
     # المطر الفعّال من المطر الأخير (USDA-SCS مبسّط، مُعاد استخدامه).
@@ -339,7 +342,8 @@ def irrigation_advice(
     limitations: list[str] = []
     out_mm: float | None
     if not crop_known:
-        low, high = generic_kc_advisory_range(et0, kc, eff_rain, salinity_ks)
+        # Ks does not cut the need (see above): the range stays on the unstressed ETc.
+        low, high = generic_kc_advisory_range(et0, kc, eff_rain)
         advisory_range_mm = {"low": low, "high": high}
         limitations = [CROP_UNKNOWN_LIMITATION]
         out_mm = None

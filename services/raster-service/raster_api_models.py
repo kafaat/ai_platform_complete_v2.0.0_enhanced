@@ -128,6 +128,10 @@ class ProcessRequest(BaseModel):
     apply_cloud_mask: bool = True
     reflectance_scale: float | None = None
     reflectance_offset: float | None = None
+    # What the stored pixel values are. A request reflectance_scale/offset on a floating-point
+    # raster is applied only when the caller declares the floats are raw DN ("raw_dn");
+    # otherwise an already-decoded reflectance raster would be decoded twice.
+    pixel_values: Literal["raw_dn", "reflectance"] | None = None
     tiling_strategy: str = "pyramid"
     zoom_min: int = 10
     zoom_max: int = 18

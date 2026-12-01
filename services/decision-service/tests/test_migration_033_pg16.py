@@ -742,6 +742,15 @@ async def test_model_lifecycle_writers_after_033(database, observed_writers, mon
             candidate_artifact_digest="b" * 64,
             artifact_format="onnx",
             idempotency_key="ci-eval",
+            # promotion requires field/season holdout evidence on the evaluation run
+            metadata={
+                "holdout": {
+                    "tested_independent_fields": 2,
+                    "tested_independent_seasons": 2,
+                    "dataset_frozen_at": "2026-01-01T00:00:00+00:00",
+                    "evaluation_completed_at": "2026-01-02T00:00:00+00:00",
+                }
+            },
         ),
     )
     promotion = await call(

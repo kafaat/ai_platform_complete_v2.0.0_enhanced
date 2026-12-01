@@ -68,3 +68,45 @@ def test_uncalibrated_taw_source_flagged():
     )
     assert out["available"] is True
     assert "taw_uncalibrated" in out["limitations"]
+
+
+# ── Ledger bounds: unknown irrigation (upper bound) and unconfirmed forecast rain (lower bound) ──
+_RAIN = {"forecast_rain_days": ["2026-11-29"], "forecast_rain_mm": 10.0}
+
+
+def test_unknown_irrigation_alone_publishes_an_upper_bound():
+    from api.irrigation_state_guard import LIMIT_DEPLETION_UPPER_BOUND, unknown_applied_water_state
+
+    state, upper = unknown_applied_water_state(15.0, None, ["applied_water_unrecorded"], "lab")
+    assert upper == 15.0 and state["available"] is False
+    assert state["limitations"][0] == LIMIT_DEPLETION_UPPER_BOUND
+
+
+def test_unknown_irrigation_with_forecast_rain_publishes_no_bound():
+    """Unknown irrigation pushes the true depletion down, forecast rain that did not fall pushes it
+    up: 30 + 5 - 10 (verified) - 10 (forecast) = 15, but with no rain and no extra water the
+    field is at 25. The 15 bounds nothing, so no upper bound is published and both are named."""
+    from api.irrigation_state_guard import LIMIT_DEPLETION_UNBOUNDED, unknown_applied_water_state
+    from api.water_ledger_auto import FORECAST_RAIN_LIMITATION
+
+    state, upper = unknown_applied_water_state(15.0, _RAIN, ["applied_water_unrecorded"], "lab")
+    assert upper is None and state["available"] is False
+    assert LIMIT_DEPLETION_UNBOUNDED in state["limitations"]
+    assert FORECAST_RAIN_LIMITATION in state["limitations"]
+
+
+def test_forecast_rain_is_named_and_the_verdict_is_judged_on_the_policy_trigger():
+    from api.irrigation_state_guard import forecast_rain_bound_state, withhold_unproven_not_due
+    from api.water_ledger_auto import FORECAST_RAIN_LIMITATION
+
+    state = assess_irrigation_state(depletion_mm=20.0, taw_mm=100.0, ledger_age_hours=5.0)
+    named = forecast_rain_bound_state(state, _RAIN)
+    assert named["available"] is True and FORECAST_RAIN_LIMITATION in named["limitations"]
+    assert forecast_rain_bound_state(state, None) == state
+    defer = {"should_irrigate": False, "trigger_reason": "defer_below_trigger"}
+    due = {"should_irrigate": True, "trigger_reason": "depletion_at_or_above_trigger"}
+    hold = {"should_irrigate": False, "trigger_reason": "forecast_rain_hold_requires_reassessment"}
+    assert withhold_unproven_not_due(defer, _RAIN) is True
+    assert withhold_unproven_not_due(due, _RAIN) is False
+    assert withhold_unproven_not_due(defer, None) is False
+    assert withhold_unproven_not_due(hold, _RAIN) is False  # a forecast hold is its own verdict

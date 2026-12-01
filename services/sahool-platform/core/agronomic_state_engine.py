@@ -32,6 +32,9 @@ from shared.observation_time import (  # noqa: F401 — canonical_observed_at م
 # إصدارات (المراجعة الثانية: القرارات historical-sensitive — replay/audit)
 SCHEMA_VERSION = "1.0"
 FUSION_STRATEGY_VERSION = "1.0"
+# Minimum share of the field polygon a remote-sensing value must cover to enter the fusion
+# (same 0.60 as raster-service /v1/indices and core.eo_stage_mismatch).
+MIN_FIELD_COVERAGE = 0.60
 
 # عتبات حلّ التعارض من المصدر الموحّد core.thresholds (SAL-SOIL-*؛ نفس القيم 8/4 dS/m).
 # مُعاد تصديرها هنا (مُستعمَلة أدناه) للحفاظ على المستورِدين الحاليّين لهذين الاسمين.
@@ -291,13 +294,25 @@ def compose_field_state(
     prov: list = []
 
     # ── ١. صحّة نباتيّة من المؤشّرات الطيفيّة + الرادار (يعيد استخدام fuse_health) ──
+    # A remote-sensing value whose measured field coverage is below the minimum is not
+    # evidence for the whole field: it is declared missing instead of being fused.
+    def _covered(s: SignalInput) -> bool:
+        if s.field_coverage is None or s.field_coverage >= MIN_FIELD_COVERAGE:
+            return True
+        state.missing_signals.append(
+            f"{s.source} (field_coverage {s.field_coverage:.2f} < {MIN_FIELD_COVERAGE})"
+        )
+        return False
+
     spectral = [
-        s for s in signals if s.source in ("ndvi", "ndre", "ndsi", "ndwi") and s.value is not None
+        s
+        for s in signals
+        if s.source in ("ndvi", "ndre", "ndsi", "ndwi") and s.value is not None and _covered(s)
     ]
     # رادار: RVI (مؤشّر الغطاء الراداري، مُطبَّع [0,1] — قابل للدمج مع البصري، عكس
     # الـbackscatter الخام بـdB). family="sar" ⇒ fuse_health يرفع وزنه عند السحب،
     # فيُكمل مقاومة الغيوم (البصري ينخفض، الرادار يرتفع).
-    sar = [s for s in signals if s.source in ("rvi", "sar") and s.value is not None]
+    sar = [s for s in signals if s.source in ("rvi", "sar") and s.value is not None and _covered(s)]
     if spectral or sar:
         try:
             from core.engines.fusion import IndexReading, fuse_health
@@ -313,9 +328,15 @@ def compose_field_state(
                 IndexReading(name=s.source, value=s.value, sigma=0.08, weight=1.0 / n, family="sar")
                 for s in sar
             ]
-            # cloud_cover من إشارة إن وُجدت، وإلّا 0 (لا تخمين سحب عالٍ)
-            cloud = next((s.value for s in signals if s.source == "cloud_cover"), 0.0)
-            fr = fuse_health(readings, cloud_cover_pct=cloud or 0.0)
+            # cloud_cover من إشارة إن وُجدت. Unknown cloud is not "0 % cloud": the fusion
+            # weights stay unshifted, but the state records the cloud cover as unknown.
+            cloud = next(
+                (s.value for s in signals if s.source == "cloud_cover" and s.value is not None),
+                None,
+            )
+            fr = fuse_health(readings, cloud_cover_pct=cloud if cloud is not None else 0.0)
+            if cloud is None and spectral:
+                fr.notes.append("cloud cover unknown — optical indices not cloud-screened here")
             truths["crop_vigor"] = round(fr.fused_value, 3)
             truths["crop_vigor_confidence"] = fr.confidence.value
             truths["crop_vigor_dominant"] = fr.dominant_family  # optical|sar (مقاومة السحاب)
@@ -323,7 +344,7 @@ def compose_field_state(
             # في الحالة الموحّدة لتكون مرئيّة/قابلة للتتبّع (كانت تُفقَد).
             if fr.notes:
                 truths["crop_vigor_notes"] = fr.notes
-            truths["cloud_cover_pct"] = round(float(cloud or 0.0), 1)
+            truths["cloud_cover_pct"] = round(float(cloud), 1) if cloud is not None else None
             for s in spectral + sar:
                 actual_w = (
                     fr.weights.get(s.source, 1.0 / n) if getattr(fr, "weights", None) else 1.0 / n

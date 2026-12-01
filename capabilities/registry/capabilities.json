@@ -54,7 +54,7 @@
         "POST /v1/auth/tenants @ services/auth/routers/tenants.py:62",
         "POST /v1/auth/verify/confirm @ services/auth/routers/email_verify.py:57",
         "POST /v1/auth/verify/request @ services/auth/routers/email_verify.py:24",
-        "POST /v1/learning/runtime-workers/{worker_id}/tenants @ services/decision-service/main.py:3021"
+        "POST /v1/learning/runtime-workers/{worker_id}/tenants @ services/decision-service/main.py:3031"
       ],
       "ui_consumers": [
         "frontend/src/services/api/auth.ts"
@@ -497,7 +497,7 @@
         "GET /v1/imagery/search/season @ services/raster-service/routers/imagery_search.py:44",
         "PATCH /api/v1/fields/{field_id}/seasons/{season_id} @ services/sahool-platform/api/routers/fields.py:2231",
         "PATCH /internal/seasons/{season_id} @ services/scout-ingest-service/season_api.py:264",
-        "POST /api/v1/agro/season-comparison @ services/sahool-platform/api/routers/agro_intelligence.py:230",
+        "POST /api/v1/agro/season-comparison @ services/sahool-platform/api/routers/agro_intelligence.py:234",
         "POST /api/v1/farm-ledger/budgets @ services/sahool-platform/api/routers/farm_operations_ledger.py:464",
         "POST /api/v1/fields/{field_id}/seasons @ services/sahool-platform/api/routers/fields.py:1994",
         "POST /api/v1/seasons/{season_id}/simulate @ services/sahool-platform/api/routers/seasons.py:143",
@@ -626,8 +626,8 @@
         "GET /api/v1/propagation/crop @ services/sahool-platform/api/routers/propagation.py:42",
         "GET /api/v1/varieties/food-grains/{variety_id} @ services/sahool-platform/api/routers/varieties.py:48",
         "GET /api/v1/wofost/crop-types @ services/sahool-platform/api/routers/wofost.py:27",
-        "POST /api/v1/agro/crop-risk @ services/sahool-platform/api/routers/agro_intelligence.py:178",
-        "POST /api/v1/agro/crop-rotation @ services/sahool-platform/api/routers/agro_intelligence.py:213",
+        "POST /api/v1/agro/crop-risk @ services/sahool-platform/api/routers/agro_intelligence.py:182",
+        "POST /api/v1/agro/crop-rotation @ services/sahool-platform/api/routers/agro_intelligence.py:217",
         "POST /api/v1/crop-suitability @ services/sahool-platform/api/routers/crop_suitability.py:29",
         "POST /api/v1/crop-twin/compose @ services/sahool-platform/api/routers/crop_twin.py:250",
         "POST /api/v1/crop-twin/decision @ services/sahool-platform/api/routers/crop_twin.py:491",
@@ -1038,7 +1038,7 @@
         "GET /api/v1/fields/{field_id}/boundary-graph @ services/sahool-platform/api/routers/boundaries.py:261",
         "GET /api/v1/fields/{field_id}/geometry/history @ services/sahool-platform/api/routers/fields.py:1452",
         "GET /api/v1/learning/calibration-dataset @ services/sahool-platform/api/routers/decision_review.py:576",
-        "GET /v1/learning/models/{model_id}/active-state @ services/decision-service/main.py:2796",
+        "GET /v1/learning/models/{model_id}/active-state @ services/decision-service/main.py:2806",
         "PATCH /api/v1/fields/{field_id}/boundary/review @ services/sahool-platform/api/routers/boundaries.py:32",
         "POST /api/v1/execution-requests/{execution_request_id}/verify-outcome @ services/sahool-platform/api/routers/decision_review.py:457",
         "POST /api/v1/fields/boundary-graph/rebuild @ services/sahool-platform/api/routers/boundaries.py:240",
@@ -1055,20 +1055,20 @@
         "POST /api/v1/learning/promotion-decisions @ services/sahool-platform/api/routers/decision_review.py:681",
         "POST /api/v1/outcomes/{outcome_id}/learning-attribution @ services/sahool-platform/api/routers/decision_review.py:520",
         "POST /v1/fields/{field_id}/geometry/versions @ services/raster-service/routers/fields.py:750",
-        "POST /v1/learning/activation-commands/{activation_command_id}/claim @ services/decision-service/main.py:2568",
-        "POST /v1/learning/activation-commands/{activation_command_id}/receipt @ services/decision-service/main.py:2609",
-        "POST /v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/decision-service/main.py:2655",
-        "POST /v1/learning/activation-receipts/{activation_receipt_id}/rollout-plan @ services/decision-service/main.py:2868",
-        "POST /v1/learning/activation-receipts/{activation_receipt_id}/verification @ services/decision-service/main.py:2828",
-        "POST /v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2516",
-        "POST /v1/learning/monitoring-snapshots @ services/decision-service/main.py:2906",
-        "POST /v1/learning/reconcile-evidence @ services/decision-service/main.py:3214",
-        "POST /v1/learning/retraining-requests @ services/decision-service/main.py:2948",
-        "POST /v1/learning/retraining-requests/{retraining_request_id}/dispatch-receipt @ services/decision-service/main.py:3117",
-        "POST /v1/learning/rollback-commands/{rollback_command_id}/claim @ services/decision-service/main.py:2692",
-        "POST /v1/learning/rollback-commands/{rollback_command_id}/receipt @ services/decision-service/main.py:2728",
-        "POST /v1/learning/rollout-plans/{rollout_plan_id}/receipt @ services/decision-service/main.py:3075",
-        "POST /v1/learning/runtime-schedules @ services/decision-service/main.py:3166"
+        "POST /v1/learning/activation-commands/{activation_command_id}/claim @ services/decision-service/main.py:2578",
+        "POST /v1/learning/activation-commands/{activation_command_id}/receipt @ services/decision-service/main.py:2619",
+        "POST /v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/decision-service/main.py:2665",
+        "POST /v1/learning/activation-receipts/{activation_receipt_id}/rollout-plan @ services/decision-service/main.py:2878",
+        "POST /v1/learning/activation-receipts/{activation_receipt_id}/verification @ services/decision-service/main.py:2838",
+        "POST /v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2526",
+        "POST /v1/learning/monitoring-snapshots @ services/decision-service/main.py:2916",
+        "POST /v1/learning/reconcile-evidence @ services/decision-service/main.py:3224",
+        "POST /v1/learning/retraining-requests @ services/decision-service/main.py:2958",
+        "POST /v1/learning/retraining-requests/{retraining_request_id}/dispatch-receipt @ services/decision-service/main.py:3127",
+        "POST /v1/learning/rollback-commands/{rollback_command_id}/claim @ services/decision-service/main.py:2702",
+        "POST /v1/learning/rollback-commands/{rollback_command_id}/receipt @ services/decision-service/main.py:2738",
+        "POST /v1/learning/rollout-plans/{rollout_plan_id}/receipt @ services/decision-service/main.py:3085",
+        "POST /v1/learning/runtime-schedules @ services/decision-service/main.py:3176"
       ],
       "ui_consumers": [
         "frontend/src/components/FieldIndicatorMap.boundary.test.tsx"
@@ -1095,6 +1095,7 @@
         "services/indicators-service/tests/test_indicators_service_honest_boundary.py",
         "services/raster-service/test_boundary_clip_query.py",
         "services/raster-service/test_change_detection_validity.py",
+        "services/raster-service/test_clip_polygon_all_paths.py",
         "services/raster-service/test_clip_polygon_stored_geometry.py",
         "services/raster-service/test_normalized_difference_validity.py",
         "services/raster-service/test_polygon_mask_metadata.py",
@@ -1105,8 +1106,7 @@
         "services/sahool-platform/tests/test_agri_polygon_coordinate_validation.py",
         "services/sahool-platform/tests/test_boundary_confidence.py",
         "services/sahool-platform/tests/test_drift_geometry.py",
-        "services/sahool-platform/tests/test_farm_ledger_inventory_boundary.py",
-        "services/sahool-platform/tests/test_field_boundary_contracts.py"
+        "services/sahool-platform/tests/test_farm_ledger_inventory_boundary.py"
       ],
       "runtime": {
         "metrics": [],
@@ -1155,7 +1155,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 42
+        "tests": 43
       }
     },
     {
@@ -1397,6 +1397,7 @@
         "services/sahool-platform/tests/test_season_spatial_provenance.py",
         "services/sahool-platform/tests/test_spatial_geometry_integrity.py",
         "services/sahool-platform/tests/test_spatial_sync_geometry_revision_contract.py",
+        "services/vegetation-analysis-service/test_analysis_spatial_sampling.py",
         "tests_v9/test_geospatial.py",
         "tests_v9/test_spatial_e2e_smoke.py",
         "tests_v9/test_trial_spatial_identity.py",
@@ -1434,7 +1435,7 @@
           "path": "services/raster-service/trial_zonal_outcomes.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=8, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=9, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -1467,9 +1468,9 @@
         "GET /api/v1/gis/cloud-native/stac/conformance @ services/sahool-platform/api/routers/gis_cloud_native.py:192",
         "GET /api/v1/gis/cloud-native/stac/queryables @ services/sahool-platform/api/routers/gis_cloud_native.py:199",
         "GET /api/v1/gis/cloud-native/stac/search @ services/sahool-platform/api/routers/gis_cloud_native.py:481",
-        "GET /v1/activation/satellite_cdse @ services/decision-service/main.py:2058",
-        "GET /v1/activation/satellite_cdse/probe @ services/decision-service/main.py:2074",
-        "GET /v1/activation/satellite_cdse/source @ services/decision-service/main.py:2065",
+        "GET /v1/activation/satellite_cdse @ services/decision-service/main.py:2059",
+        "GET /v1/activation/satellite_cdse/probe @ services/decision-service/main.py:2075",
+        "GET /v1/activation/satellite_cdse/source @ services/decision-service/main.py:2066",
         "GET /v1/fields/{field_id}/cdse-thumbnail.png @ services/raster-service/routers/cdse_tiles.py:223",
         "GET /v1/fields/{field_id}/cdse-tilejson @ services/raster-service/routers/cdse_tiles.py:291",
         "GET /v1/fields/{field_id}/cdse-tiles/{z}/{x}/{y}.png @ services/raster-service/routers/cdse_tiles.py:146",
@@ -1477,10 +1478,10 @@
         "GET /v1/stac @ services/raster-service/routers/stac.py:17",
         "GET /v1/stac/collections @ services/raster-service/routers/stac.py:25",
         "POST /api/v1/gis/cloud-native/stac/search @ services/sahool-platform/api/routers/gis_cloud_native.py:221",
-        "POST /v1/activation/satellite_cdse/begin @ services/decision-service/main.py:1998",
-        "POST /v1/activation/satellite_cdse/complete @ services/decision-service/main.py:2011",
-        "POST /v1/activation/satellite_cdse/reset @ services/decision-service/main.py:2045",
-        "POST /v1/activation/satellite_cdse/revoke @ services/decision-service/main.py:2030",
+        "POST /v1/activation/satellite_cdse/begin @ services/decision-service/main.py:1999",
+        "POST /v1/activation/satellite_cdse/complete @ services/decision-service/main.py:2012",
+        "POST /v1/activation/satellite_cdse/reset @ services/decision-service/main.py:2046",
+        "POST /v1/activation/satellite_cdse/revoke @ services/decision-service/main.py:2031",
         "POST /v1/fields/{field_id}/process-cdse @ services/raster-service/routers/fields.py:831",
         "POST /v1/fields/{field_id}/process-from-stac @ services/raster-service/routers/fields.py:147",
         "POST /v1/scenes/quality-score @ services/raster-service/routers/imagery.py:114",
@@ -1523,7 +1524,7 @@
         "services/raster-service/test_stac_singleflight_provenance.py",
         "services/raster-service/test_stac_vrt.py",
         "services/sahool-platform/tests/test_cropin_unique_scene_dates_v1.py",
-        "tests_v9/test_backfill_scene_job_threadpool_v30_3.py"
+        "services/vegetation-analysis-service/test_analysis_satellite_label.py"
       ],
       "runtime": {
         "metrics": [],
@@ -1570,7 +1571,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 17
+        "tests": 18
       }
     },
     {
@@ -2035,6 +2036,7 @@
         "services/sahool-platform/tests/test_crop_stress_store.py",
         "services/sahool-platform/tests/test_spectral_stress_bridge.py",
         "services/sahool-platform/tests/test_thermal_stress_facade_guard.py",
+        "services/vegetation-analysis-service/test_water_stress_availability.py",
         "services/weather-service/tests/test_crop_stress_endpoints.py",
         "services/weather-service/tests/test_crop_stress_products.py",
         "services/weather-service/tests/test_thermal_stress.py",
@@ -2068,7 +2070,7 @@
           "path": "services/sahool-platform/api/crop_stress_store.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=5, tests=10, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=5, tests=11, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -2214,7 +2216,7 @@
       },
       "evidence_truncated": {
         "apis": 66,
-        "tests": 176
+        "tests": 180
       }
     },
     {
@@ -2694,6 +2696,7 @@
         "services/sahool-platform/tests/test_edge_sync_detection_provenance.py",
         "services/sahool-platform/tests/test_season_spatial_provenance.py",
         "services/weather-service/tests/test_canonical_weather_state.py",
+        "services/weather-service/tests/test_provider_grid_cell_provenance.py",
         "tests/architecture/test_provenance_receipt_and_replay.py",
         "tests_v9/test_agb_research_provenance.py",
         "tests_v9/test_detection_provenance_contract.py",
@@ -2747,7 +2750,7 @@
           "path": "migrations/v279_water_ledger_et0_rain_provenance.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=0, tests=21, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=0, tests=22, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -3219,7 +3222,7 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "POST /api/v1/water-balance @ services/sahool-platform/api/routers/water_balance.py:65"
+        "POST /api/v1/water-balance @ services/sahool-platform/api/routers/water_balance.py:74"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -3279,14 +3282,14 @@
         "GET /api/v1/recommendations/engines @ services/sahool-platform/api/routers/recommendations.py:394",
         "GET /api/v1/recommendations/{rec_id} @ services/sahool-platform/api/routers/recommendations.py:748",
         "GET /api/v1/weather/action-recommendation @ services/sahool-platform/api/routers/weather.py:2543",
-        "POST /api/v1/fields/{field_id}/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:197",
+        "POST /api/v1/fields/{field_id}/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:191",
         "POST /api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:724",
         "POST /api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:463",
-        "POST /api/v1/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:110",
+        "POST /api/v1/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:103",
         "POST /api/v1/recommendations/outcomes @ services/sahool-platform/api/routers/recommendations.py:577",
         "POST /api/v1/weather/recommendations/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2884",
-        "POST /api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:376",
-        "POST /v1/recommendation-outcomes @ services/decision-service/main.py:1171"
+        "POST /api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:380",
+        "POST /v1/recommendation-outcomes @ services/decision-service/main.py:1172"
       ],
       "ui_consumers": [],
       "mobile_consumers": [
@@ -3382,10 +3385,10 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "DELETE /api/v1/irrigation/schedules/{schedule_id} @ services/sahool-platform/api/routers/irrigation.py:437",
-        "POST /api/v1/irrigation/schedules @ services/sahool-platform/api/routers/irrigation.py:293",
+        "DELETE /api/v1/irrigation/schedules/{schedule_id} @ services/sahool-platform/api/routers/irrigation.py:454",
+        "POST /api/v1/irrigation/schedules @ services/sahool-platform/api/routers/irrigation.py:310",
         "POST /v1/fields/{field_id}/post-execution-observations @ services/vegetation-analysis-service/routers/outcomes.py:43",
-        "POST /v1/learning/runtime-schedules @ services/decision-service/main.py:3166"
+        "POST /v1/learning/runtime-schedules @ services/decision-service/main.py:3176"
       ],
       "ui_consumers": [],
       "mobile_consumers": [
@@ -3446,18 +3449,18 @@
         "GET /v1/commands @ services/actuator-service/routers/commands.py:135",
         "GET /v1/commands/{command_id} @ services/actuator-service/routers/commands.py:161",
         "GET /v1/idempotency/metrics @ services/actuator-service/routers/metrics.py:18",
-        "POST /api/v1/irrigation/valves @ services/sahool-platform/api/routers/irrigation.py:99",
-        "POST /api/v1/irrigation/valves/{valve_id}/state @ services/sahool-platform/api/routers/irrigation.py:179",
+        "POST /api/v1/irrigation/valves @ services/sahool-platform/api/routers/irrigation.py:100",
+        "POST /api/v1/irrigation/valves/{valve_id}/state @ services/sahool-platform/api/routers/irrigation.py:180",
         "POST /api/v1/learning/activation-commands/{activation_command_id}/claim @ services/sahool-platform/api/routers/decision_review.py:828",
         "POST /api/v1/learning/activation-commands/{activation_command_id}/receipt @ services/sahool-platform/api/routers/decision_review.py:865",
         "POST /api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/sahool-platform/api/routers/decision_review.py:897",
         "POST /api/v1/portfolio/command @ services/sahool-platform/api/routers/portfolio_command.py:71",
         "POST /v1/command @ services/actuator-service/routers/commands.py:26",
-        "POST /v1/learning/activation-commands/{activation_command_id}/claim @ services/decision-service/main.py:2568",
-        "POST /v1/learning/activation-commands/{activation_command_id}/receipt @ services/decision-service/main.py:2609",
-        "POST /v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/decision-service/main.py:2655",
-        "POST /v1/learning/rollback-commands/{rollback_command_id}/claim @ services/decision-service/main.py:2692",
-        "POST /v1/learning/rollback-commands/{rollback_command_id}/receipt @ services/decision-service/main.py:2728",
+        "POST /v1/learning/activation-commands/{activation_command_id}/claim @ services/decision-service/main.py:2578",
+        "POST /v1/learning/activation-commands/{activation_command_id}/receipt @ services/decision-service/main.py:2619",
+        "POST /v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/decision-service/main.py:2665",
+        "POST /v1/learning/rollback-commands/{rollback_command_id}/claim @ services/decision-service/main.py:2702",
+        "POST /v1/learning/rollback-commands/{rollback_command_id}/receipt @ services/decision-service/main.py:2738",
         "POST /v1/phase9/autonomy/verify-loop @ services/sahool-platform/api/phase9_autonomous_farm_os.py:207"
       ],
       "ui_consumers": [],
@@ -3608,6 +3611,7 @@
       "ui_consumers": [],
       "mobile_consumers": [],
       "tests": [
+        "services/raster-service/test_sar_rvi_units.py",
         "services/raster-service/test_sar_tillage_change_evidence.py",
         "services/sahool-platform/tests/test_fao56_dual_kc_salinity_validation.py",
         "services/sahool-platform/tests/test_h5_salinity_ecw_binding.py",
@@ -3678,7 +3682,7 @@
           "path": "services/raster-service/sar_tillage_evidence.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=7, tests=13, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=7, tests=14, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -3839,6 +3843,8 @@
         "tests_v9/test_nitrogen_prescription_honesty.py",
         "tests_v9/test_prescription_export_adapters_v62_1.py",
         "tests_v9/test_prescription_shapefile.py",
+        "tests_v9/test_vra_fertilizer_rate_basis.py",
+        "tests_v9/test_vra_lab_eligibility_sn01.py",
         "tests_v9/test_vra_owner_lab_evidence_w0_12.py",
         "tests_v9/test_vra_owner_lab_pack_g9.py",
         "tests_v9/test_vra_owner_lab_pack_g9_live_pg.py",
@@ -3872,7 +3878,7 @@
           "path": "services/sahool-platform/api/prescription_shapefile.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=5, tests=9, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=5, tests=11, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": "5",
         "CropX": null,
@@ -4213,7 +4219,7 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "POST /api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:376"
+        "POST /api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:380"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -4848,19 +4854,19 @@
         "GET /runtime-identity @ services/sahool-platform/api/routers/platform_health.py:26",
         "GET /runtime-identity @ services/soil-service/main.py:220",
         "GET /runtime-identity @ services/weather-service/main.py:56",
-        "GET /v1/decisions/{decision_id}/agronomic-evidence @ services/decision-service/main.py:1436",
-        "GET /v1/evidence/vegetation-snapshots/latest @ services/decision-service/main.py:688",
+        "GET /v1/decisions/{decision_id}/agronomic-evidence @ services/decision-service/main.py:1437",
+        "GET /v1/evidence/vegetation-snapshots/latest @ services/decision-service/main.py:689",
         "POST /api/v1/calibration/{region}/adapt-from-evidence @ services/sahool-platform/api/routers/calibration.py:289",
         "POST /api/v1/calibration/{region}/adapt-from-evidence/apply @ services/sahool-platform/api/routers/calibration.py:335",
         "POST /api/v1/calibration/{region}/evidence @ services/sahool-platform/api/routers/calibration.py:129",
         "POST /api/v1/cameras/snapshot-evidence @ services/sahool-platform/api/routers/cameras.py:55",
         "POST /api/v1/evidence/corroborate @ services/sahool-platform/api/routers/evidence.py:28",
-        "POST /v1/activation/evidence-receipts @ services/decision-service/main.py:1763",
-        "POST /v1/activation/evidence-receipts/{evidence_id}/revoke @ services/decision-service/main.py:1837",
-        "POST /v1/evidence/field-counts @ services/decision-service/main.py:1324",
-        "POST /v1/evidence/vegetation-snapshots @ services/decision-service/main.py:663",
+        "POST /v1/activation/evidence-receipts @ services/decision-service/main.py:1764",
+        "POST /v1/activation/evidence-receipts/{evidence_id}/revoke @ services/decision-service/main.py:1838",
+        "POST /v1/evidence/field-counts @ services/decision-service/main.py:1325",
+        "POST /v1/evidence/vegetation-snapshots @ services/decision-service/main.py:664",
         "POST /v1/fields/{field_id}/soil/evidence @ services/soil-service/routers/canonical.py:150",
-        "POST /v1/learning/reconcile-evidence @ services/decision-service/main.py:3214"
+        "POST /v1/learning/reconcile-evidence @ services/decision-service/main.py:3224"
       ],
       "ui_consumers": [
         "frontend/e2e/advisor-evidence.spec.ts",
@@ -4961,7 +4967,7 @@
       "apis": [
         "POST /api/v1/crop-twin/decision-candidate @ services/sahool-platform/api/routers/crop_twin.py:308",
         "POST /api/v1/decisions/{decision_id}/review @ services/sahool-platform/api/routers/decision_review.py:116",
-        "POST /v1/decisions/{decision_id}/review @ services/decision-service/main.py:889"
+        "POST /v1/decisions/{decision_id}/review @ services/decision-service/main.py:890"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -5021,7 +5027,7 @@
         "GET /api/v1/learning/calibration-dataset @ services/sahool-platform/api/routers/decision_review.py:576",
         "GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/human-review-events @ services/scout-ingest-service/human_review_api.py:270",
         "GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/treatment-review-events @ services/scout-ingest-service/treatment_review_api.py:280",
-        "GET /v1/decisions/review-queue @ services/decision-service/main.py:831",
+        "GET /v1/decisions/review-queue @ services/decision-service/main.py:832",
         "PATCH /api/v1/fields/{field_id}/boundary/review @ services/sahool-platform/api/routers/boundaries.py:32",
         "POST /api/v1/decisions/{decision_id}/execution-plan @ services/sahool-platform/api/routers/decision_review.py:197",
         "POST /api/v1/decisions/{decision_id}/review @ services/sahool-platform/api/routers/decision_review.py:116",
@@ -5042,8 +5048,8 @@
         "POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/treatment-review-events @ services/scout-ingest-service/treatment_review_api.py:175",
         "POST /v1/approvals/approve @ services/ai_agronomist/main.py:292",
         "POST /v1/approve/{workflow_id} @ services/guardrails-engine/routers/validation.py:42",
-        "POST /v1/decisions/{decision_id}/review @ services/decision-service/main.py:889",
-        "POST /v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2516",
+        "POST /v1/decisions/{decision_id}/review @ services/decision-service/main.py:890",
+        "POST /v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2526",
         "POST /v1/soil/sampling-plans/{plan_id}/approve @ services/soil-service/routers/p1_products.py:101"
       ],
       "ui_consumers": [],
@@ -5153,15 +5159,15 @@
         "services/decision-service/main.py"
       ],
       "apis": [
-        "GET /v1/execution-requests @ services/decision-service/main.py:2105",
-        "GET /v1/execution-requests/recovery @ services/decision-service/main.py:2134",
-        "GET /v1/execution-requests/{execution_request_id}/observation-context @ services/decision-service/main.py:2234",
+        "GET /v1/execution-requests @ services/decision-service/main.py:2106",
+        "GET /v1/execution-requests/recovery @ services/decision-service/main.py:2135",
+        "GET /v1/execution-requests/{execution_request_id}/observation-context @ services/decision-service/main.py:2235",
         "POST /api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute @ services/sahool-platform/api/routers/decision_review.py:389",
         "POST /api/v1/execution-requests/{execution_request_id}/verify-outcome @ services/sahool-platform/api/routers/decision_review.py:457",
-        "POST /v1/execution-requests/{execution_request_id}/claim @ services/decision-service/main.py:2156",
-        "POST /v1/execution-requests/{execution_request_id}/receipt @ services/decision-service/main.py:2188",
+        "POST /v1/execution-requests/{execution_request_id}/claim @ services/decision-service/main.py:2157",
+        "POST /v1/execution-requests/{execution_request_id}/receipt @ services/decision-service/main.py:2189",
         "POST /v1/execution-requests/{execution_request_id}/remote-sensing-outcome @ services/vegetation-analysis-service/routers/outcomes.py:66",
-        "POST /v1/execution-requests/{execution_request_id}/verify-outcome @ services/decision-service/main.py:2251"
+        "POST /v1/execution-requests/{execution_request_id}/verify-outcome @ services/decision-service/main.py:2252"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -5222,7 +5228,7 @@
         "GET /api/v1/decision/dispatch/decisions @ services/sahool-platform/api/routers/decision_dispatch.py:459",
         "GET /api/v1/decision/dispatch/queue @ services/sahool-platform/api/routers/decision_dispatch.py:491",
         "GET /api/v1/decision/ledger @ services/sahool-platform/api/routers/decision_dispatch.py:644",
-        "GET /v1/dispatch/decisions @ services/decision-service/main.py:1130",
+        "GET /v1/dispatch/decisions @ services/decision-service/main.py:1131",
         "POST /api/v1/decision/dispatch/consume @ services/sahool-platform/api/routers/decision_dispatch.py:411",
         "POST /api/v1/decision/dispatch/evaluate @ services/sahool-platform/api/routers/decision_dispatch.py:211",
         "POST /api/v1/decision/dispatch/execute @ services/sahool-platform/api/routers/decision_dispatch.py:259",
@@ -5230,13 +5236,13 @@
         "POST /api/v1/decision/unified @ services/sahool-platform/api/routers/decision_dispatch.py:142",
         "POST /api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute @ services/sahool-platform/api/routers/decision_review.py:389",
         "POST /api/v1/execution-plans/{execution_plan_id}/authorize-dispatch @ services/sahool-platform/api/routers/decision_review.py:323",
-        "POST /v1/dispatch-authorizations/{dispatch_authorization_id}/execute @ services/decision-service/main.py:1574",
-        "POST /v1/dispatch/decisions @ services/decision-service/main.py:1071",
-        "POST /v1/execution-plans/{execution_plan_id}/authorize-dispatch @ services/decision-service/main.py:1500",
-        "POST /v1/learning/retraining-requests/{retraining_request_id}/dispatch-receipt @ services/decision-service/main.py:3117",
+        "POST /v1/dispatch-authorizations/{dispatch_authorization_id}/execute @ services/decision-service/main.py:1575",
+        "POST /v1/dispatch/decisions @ services/decision-service/main.py:1072",
+        "POST /v1/execution-plans/{execution_plan_id}/authorize-dispatch @ services/decision-service/main.py:1501",
+        "POST /v1/learning/retraining-requests/{retraining_request_id}/dispatch-receipt @ services/decision-service/main.py:3127",
         "POST /v1/phase9/autonomy/iot/dispatch/preview @ services/sahool-platform/api/phase9_autonomous_farm_os.py:217",
         "POST /v1/phase9/autonomy/iot/dispatch/simulate @ services/sahool-platform/api/phase9_autonomous_farm_os.py:230",
-        "POST /v1/reservation-dispatch-intents @ services/decision-service/main.py:1633"
+        "POST /v1/reservation-dispatch-intents @ services/decision-service/main.py:1634"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -5317,7 +5323,7 @@
         "services/decision-service/main.py"
       ],
       "apis": [
-        "POST /v1/execution-requests/{execution_request_id}/receipt @ services/decision-service/main.py:2188"
+        "POST /v1/execution-requests/{execution_request_id}/receipt @ services/decision-service/main.py:2189"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -5375,12 +5381,12 @@
         "POST /api/v1/outcomes/{outcome_id}/learning-attribution @ services/sahool-platform/api/routers/decision_review.py:520",
         "POST /api/v1/recommendations/outcomes @ services/sahool-platform/api/routers/recommendations.py:577",
         "POST /v1/execution-requests/{execution_request_id}/remote-sensing-outcome @ services/vegetation-analysis-service/routers/outcomes.py:66",
-        "POST /v1/execution-requests/{execution_request_id}/verify-outcome @ services/decision-service/main.py:2251",
+        "POST /v1/execution-requests/{execution_request_id}/verify-outcome @ services/decision-service/main.py:2252",
         "POST /v1/fields/{field_id}/soil/outcomes @ services/soil-service/routers/p4_workflow.py:95",
-        "POST /v1/outcomes/record @ services/decision-service/main.py:1144",
-        "POST /v1/outcomes/{outcome_id}/learning-attribution @ services/decision-service/main.py:2310",
+        "POST /v1/outcomes/record @ services/decision-service/main.py:1145",
+        "POST /v1/outcomes/{outcome_id}/learning-attribution @ services/decision-service/main.py:2311",
         "POST /v1/outcomes/{outcome_id}/remote-sensing-attribution @ services/vegetation-analysis-service/routers/outcomes.py:87",
-        "POST /v1/recommendation-outcomes @ services/decision-service/main.py:1171"
+        "POST /v1/recommendation-outcomes @ services/decision-service/main.py:1172"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -5483,7 +5489,7 @@
       "apis": [
         "POST /api/v1/outcomes/{outcome_id}/learning-attribution @ services/sahool-platform/api/routers/decision_review.py:520",
         "POST /v1/fields/{field_id}/soil/learning-attributions @ services/soil-service/routers/p4_workflow.py:114",
-        "POST /v1/outcomes/{outcome_id}/learning-attribution @ services/decision-service/main.py:2310",
+        "POST /v1/outcomes/{outcome_id}/learning-attribution @ services/decision-service/main.py:2311",
         "POST /v1/outcomes/{outcome_id}/remote-sensing-attribution @ services/vegetation-analysis-service/routers/outcomes.py:87"
       ],
       "ui_consumers": [],
@@ -5545,7 +5551,7 @@
         "GET /api/v1/calibration/{region}/resolved @ services/sahool-platform/api/routers/calibration.py:534",
         "GET /api/v1/learning/calibration-dataset @ services/sahool-platform/api/routers/decision_review.py:576",
         "GET /api/v1/learning/prediction-calibration @ services/sahool-platform/api/routers/learning.py:118",
-        "GET /v1/learning/calibration-dataset @ services/decision-service/main.py:2345",
+        "GET /v1/learning/calibration-dataset @ services/decision-service/main.py:2346",
         "POST /api/v1/calibration/feedback @ services/sahool-platform/api/routers/calibration.py:227",
         "POST /api/v1/calibration/{region}/adapt @ services/sahool-platform/api/routers/calibration.py:245",
         "POST /api/v1/calibration/{region}/adapt-from-evidence @ services/sahool-platform/api/routers/calibration.py:289",
@@ -5554,7 +5560,7 @@
         "POST /api/v1/calibration/{region}/override @ services/sahool-platform/api/routers/calibration.py:468",
         "POST /api/v1/calibration/{region}/propose-values @ services/sahool-platform/api/routers/calibration.py:445",
         "POST /api/v1/learning/evaluation-runs @ services/sahool-platform/api/routers/decision_review.py:630",
-        "POST /v1/learning/evaluation-runs @ services/decision-service/main.py:2387",
+        "POST /v1/learning/evaluation-runs @ services/decision-service/main.py:2388",
         "POST /v1/soil/calibrations/build @ services/soil-service/routers/p5_certification.py:58",
         "POST /v1/soil/calibrations/{calibration_id}/evaluate @ services/soil-service/routers/p5_certification.py:98"
       ],
@@ -5635,11 +5641,11 @@
         "POST /api/v1/learning/activation-requests @ services/sahool-platform/api/routers/decision_review.py:726",
         "POST /api/v1/learning/activation-requests/{activation_request_id}/review @ services/sahool-platform/api/routers/decision_review.py:774",
         "POST /api/v1/learning/promotion-decisions @ services/sahool-platform/api/routers/decision_review.py:681",
-        "POST /v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/decision-service/main.py:2655",
-        "POST /v1/learning/activation-requests @ services/decision-service/main.py:2473",
-        "POST /v1/learning/promotion-decisions @ services/decision-service/main.py:2437",
-        "POST /v1/learning/rollback-commands/{rollback_command_id}/claim @ services/decision-service/main.py:2692",
-        "POST /v1/learning/rollback-commands/{rollback_command_id}/receipt @ services/decision-service/main.py:2728",
+        "POST /v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/decision-service/main.py:2665",
+        "POST /v1/learning/activation-requests @ services/decision-service/main.py:2483",
+        "POST /v1/learning/promotion-decisions @ services/decision-service/main.py:2447",
+        "POST /v1/learning/rollback-commands/{rollback_command_id}/claim @ services/decision-service/main.py:2702",
+        "POST /v1/learning/rollback-commands/{rollback_command_id}/receipt @ services/decision-service/main.py:2738",
         "POST /v1/phase10/learning/models/promote @ services/sahool-platform/api/phase10_continuous_learning.py:129",
         "POST /v1/phase10/learning/models/serving/rollback @ services/sahool-platform/api/phase10_continuous_learning.py:224"
       ],

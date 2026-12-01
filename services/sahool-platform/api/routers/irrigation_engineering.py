@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 
 from api.decision_service_client import get_execution_plan_state
+from api.irrigation_closed_loop_runtime import book_verified_irrigation, unbooked_manual_refusal
 from api.irrigation_commissioning_runtime import (
     CommissioningCertificate,
     CommissioningCertificateInput,
@@ -678,31 +679,22 @@ async def reconcile_manual_execution_to_water_ledger(
                 )
             except ValueError as exc:
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
-            ledger_date = event.observed_at.date()
-            before = await conn.fetchval(
-                "SELECT depletion_mm FROM water_ledger WHERE field_id=$1 ORDER BY ledger_date DESC LIMIT 1",
-                event.field_id,
+            booking = await book_verified_irrigation(
+                conn,
+                field_id=event.field_id,
+                observed_at=event.observed_at,
+                gross_depth_mm=event.applied_depth_mm,
+                reporter=f"manual_as_applied:{event.ledger_event_digest}",
             )
-            depletion_after = (
-                None if before is None else max(0.0, float(before) - event.applied_depth_mm)
-            )
-            await conn.execute(
-                """INSERT INTO water_ledger (
-                       tenant_id, field_id, ledger_date, irrigation_mm, depletion_mm, decision, created_by
-                   ) VALUES ($1::uuid,$2,$3,$4,$5,'verified_manual_as_applied',$6)
-                   ON CONFLICT (field_id, ledger_date) DO UPDATE SET
-                       irrigation_mm=COALESCE(water_ledger.irrigation_mm,0)+EXCLUDED.irrigation_mm,
-                       depletion_mm=EXCLUDED.depletion_mm,
-                       decision=EXCLUDED.decision, irrigation_source=NULL,
-                       created_by=EXCLUDED.created_by,
-                       updated_at=now()""",
-                str(user.tenant_id),
-                event.field_id,
-                ledger_date,
-                event.applied_depth_mm,
-                depletion_after,
-                f"manual_as_applied:{event.ledger_event_digest}",
-            )
+            if not booking["ledger_booked"]:
+                # Not booked ⇒ nothing written: no reconciliation, still 'verified', retryable.
+                raise HTTPException(
+                    status_code=409,
+                    detail=unbooked_manual_refusal(booking, gross_depth_mm=event.applied_depth_mm),
+                )
+            ledger_date = booking["ledger_date"]
+            before = booking["depletion_before_mm"]
+            depletion_after = booking["depletion_after_mm"]
             result = {
                 "status": "reconciled",
                 "execution_id": execution_id,
@@ -711,7 +703,13 @@ async def reconcile_manual_execution_to_water_ledger(
                 "ledger_date": ledger_date.isoformat(),
                 "applied_depth_mm": event.applied_depth_mm,
                 "applied_volume_m3": event.applied_volume_m3,
-                "depletion_before_mm": None if before is None else float(before),
+                "infiltrated_depth_mm": booking["infiltrated_depth_mm"],
+                "ledger_booked": booking["ledger_booked"],
+                "ledger_limitations": booking["ledger_limitations"],
+                "balance_recomputed_by_worker": booking.get("balance_recomputed_by_worker", False),
+                "ledger_recomputed_dates": booking.get("ledger_recomputed_dates", []),
+                "ledger_chain_stale_from": booking.get("ledger_chain_stale_from"),
+                "depletion_before_mm": before,
                 "depletion_after_mm": depletion_after,
                 "as_applied_digest": event.as_applied_digest,
                 "verification_digest": event.verification_digest,

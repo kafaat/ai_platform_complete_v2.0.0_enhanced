@@ -190,6 +190,16 @@ def test_soil_baseline_signal_from_soilgrids_response():
     assert "250" in sb["warning"]
 
 
+def test_soil_baseline_cec_travels_only_with_its_unit():
+    # Measured on main: SoilGrids CEC reached the card in mmol(c)/kg, unlabelled, next to
+    # lab CEC in cmol(c)/kg (10x apart). soil-service now converts and names the unit.
+    props = {"clay_pct": 22.5, "cec": 18.0}
+    labelled = soil_baseline_signal({"properties": props, "units": {"cec": "cmol(c)/kg"}})
+    assert labelled["cec"] == 18.0 and labelled["cec_unit"] == "cmol(c)/kg"
+    unlabelled = soil_baseline_signal({"properties": {**props, "cec": 180.0}})
+    assert "cec" not in unlabelled and unlabelled["clay_pct"] == 22.5
+
+
 def test_soil_baseline_signal_honest_when_unavailable():
     # soil-service متعذّر (None)/مشوّه ⇒ {} ⇒ القسم يبقى missing بصدق (لا اختلاق).
     assert soil_baseline_signal(None) == {}

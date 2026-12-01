@@ -476,3 +476,31 @@ def test_measurement_key_at_the_canonical_limit_is_accepted(
     assert result["status"] == "ingested"
     assert len(pool.state["observations"]) == 1
     assert len(next(iter(pool.state["observations"]))[1]) == 256
+
+
+def test_sensor_ec_never_reaches_the_ece_slot_of_the_profile(soil, monkeypatch):
+    # Measured on main: /v1/soil/ingest stored the probe's EC as property "ec" and the
+    # profile selected it in the slot lab ECe uses; a 9.0 bulk reading became
+    # "critical" salinity downstream. The raw row keeps its stored name (the ingest
+    # key, retry check and compatibility readings view read it), and the profile reads
+    # a sensor's EC as bulk EC.
+    import json
+
+    main, _store = soil
+    pool = Pool()
+    reading = main.SoilReading(
+        field_id="atomic-field",
+        sensor_id="sensor-1",
+        ec_level=9.0,
+        observed_at=datetime(2026, 10, 2, tzinfo=UTC),
+        idempotency_key="atomic-ec",
+    )
+    first = ingest(soil, monkeypatch, pool, reading)
+    (snapshot,) = pool.state["snapshots"].values()
+    snapshot = json.loads(snapshot) if isinstance(snapshot, str) else snapshot
+    properties = snapshot["layers"][0]["properties"]
+    assert "ec" not in properties
+    assert properties["bulk_ec"]["selected_source"] == "sensor"
+    assert properties["bulk_ec"]["value"] == 9.0
+    again = ingest(soil, monkeypatch, pool, reading)
+    assert again["canonical_observation_ids"] == first["canonical_observation_ids"]

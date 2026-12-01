@@ -41,15 +41,39 @@ NO_COVERAGE = "no_coverage"
 UNAVAILABLE = "unavailable"
 
 # خصائص SoilGrids المطلوبة ومعامل التحويل لوحدة مألوفة (القسمة).
+# SoilGrids v2 mapped units: clay/sand/silt g/kg, phh2o pH×10, soc dg/kg, cec mmol(c)/kg.
+# CEC was passed through in mmol(c)/kg unlabelled, beside lab CEC in cmol(c)/kg (10× apart).
 _PROPS = {
     "clay": ("clay_pct", 10.0),
     "sand": ("sand_pct", 10.0),
     "silt": ("silt_pct", 10.0),
     "phh2o": ("ph", 10.0),
     "soc": ("soc_pct", 100.0),
-    "cec": ("cec", 1.0),
+    "cec": ("cec", 10.0),
+}
+#: The unit of each returned property after conversion.
+UNITS = {
+    "clay_pct": "%",
+    "sand_pct": "%",
+    "silt_pct": "%",
+    "ph": "pH",
+    "soc_pct": "%",
+    "cec": "cmol(c)/kg",
 }
 _TOP_DEPTH = "0-5cm"
+# F-SN-05: what a point result is — the provider's 0–5 cm layer mean only. Quantiles are
+# not requested, so no uncertainty travels with it; it is a ~250 m modelled baseline, not
+# a root-zone or local measurement. Carried with the properties so no consumer has to
+# assume the layer.
+POINT_LAYER = {
+    "depth_label": _TOP_DEPTH,
+    "depth_cm_from": 0,
+    "depth_cm_to": 5,
+    "statistic": "mean",
+    "uncertainty": "not_requested",
+    "nominal_resolution_m": 250,
+    "evidence_level": "modelled",
+}
 
 
 def _extract(payload: dict) -> dict | None:
@@ -133,7 +157,14 @@ def query_soil_properties(lon: float, lat: float, *, client=None) -> dict:
         except Exception:  # noqa: BLE001 — JSON شاذّ ⇒ فشل ناعم مُصنَّف
             return {"outcome": UNAVAILABLE, "reason": "malformed"}
         if props:
-            data = {"source": "soilgrids", "lon": lon, "lat": lat, "properties": props}
+            data = {
+                "source": "soilgrids",
+                "lon": lon,
+                "lat": lat,
+                "properties": props,
+                "units": {k: UNITS[k] for k in props},
+                "layer": dict(POINT_LAYER),
+            }
             return {"outcome": OK, "data": data}
         if _is_masked(payload):
             return {"outcome": NO_COVERAGE}

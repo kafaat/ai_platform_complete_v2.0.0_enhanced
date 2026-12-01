@@ -21,6 +21,7 @@ from api.canonical_root_zone_profile import resolve_canonical_root_zone_profile
 from api.connection_lease import released
 from api.field_context import _field_weather_context
 from api.irrigation_state_guard import DEFAULT_MAX_LEDGER_AGE_HOURS
+from api.water_ledger_auto import FORECAST_RAIN_LIMITATION, resolve_forecast_rain_in_chain
 from api.water_ledger_inputs import depletion_fraction, et0_is_reference, et0_weather_inputs
 from api.weather_service_client import get_et0_series, get_weather_forecast
 
@@ -287,6 +288,11 @@ async def resolve_canonical_water_state(
         limitations.append(
             f"et0_reference_unavailable: {et0_fallback_days}/{horizon_days} days not FAO-56 PM"
         )
+    # Forecast rain the archive has not confirmed makes the ledger depletion a lower bound: a
+    # "not due" read from it may be wrong, so the state is not operationally eligible.
+    forecast_rain = await resolve_forecast_rain_in_chain(conn, field_id)
+    if forecast_rain is not None:
+        limitations.append(FORECAST_RAIN_LIMITATION)
     if float(ledger["depletion_mm"]) > float(root_zone.taw_mm):
         return {
             "status": "blocked",
@@ -314,10 +320,16 @@ async def resolve_canonical_water_state(
         "et0_methods": et0_methods,
         "location": {"lat": float(lat), "lon": float(lon), "elevation_m": float(elevation)},
     }
+    if forecast_rain is not None:
+        evidence["forecast_rain_in_chain"] = forecast_rain
     weather_digest = _digest(forecast)
     soil_digest = root_zone.profile_digest
     season_digest = _digest(evidence["season"])
-    operational_eligible = age_hours <= MAX_LEDGER_AGE_HOURS and root_zone.operational_eligible
+    operational_eligible = (
+        age_hours <= MAX_LEDGER_AGE_HOURS
+        and root_zone.operational_eligible
+        and forecast_rain is None
+    )
     quality = "verified" if operational_eligible and not et0_fallback_days else "degraded"
     base = {
         "schema_version": SCHEMA_VERSION,

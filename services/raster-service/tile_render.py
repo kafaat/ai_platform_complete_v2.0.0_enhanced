@@ -53,8 +53,8 @@ def mask_array_by_polygon(arr, transform, src_crs, poly_lonlat):
     ``[[خارجيّة, ثقب…], …]`` فيُقنَّع الثقب (الداخل = الخارجيّة ناقص ثقوبها، ثمّ اتّحاد الأجزاء).
     ``transform``: أفين المصفوفة في ``src_crs``. يُعاد إسقاط كلّ حلقة إلى ``src_crs`` ثمّ
     ``geometry_mask``. حلقة دون ٣ نقاط بلا مساحة فتُهمَل (لا تغيّر القناع)؛ التحقّق من صحّة
-    الهندسة مسؤوليّة المُستدعي (``terrain_analysis`` يرفضها ``computed=false``). صدق: فشل ⇒
-    تُعاد المصفوفة كما هي (لا انهيار، لا تلفيق). يُعيد نسخة مقنّعة."""
+    الهندسة مسؤوليّة المُستدعي (``terrain_analysis`` يرفضها ``computed=false``). صدق: فشل القناع ⇒
+    ``ValueError`` (fail-closed؛ لا تُعاد المصفوفة غير المقصوصة كأنّها إحصاء الحقل). يُعيد نسخة مقنّعة."""
     if not poly_lonlat:
         return arr
     parts = []
@@ -89,8 +89,11 @@ def mask_array_by_polygon(arr, transform, src_crs, poly_lonlat):
         out = arr.copy()
         out[outside] = np.nan
         return out
-    except Exception:  # noqa: BLE001
-        return arr
+    except Exception as exc:  # noqa: BLE001 — fail closed: never the unclipped array
+        # Returning ``arr`` here published whole-window statistics (pixels outside the
+        # field) as field statistics. Every caller already turns a read failure into an
+        # honest "not computed" outcome.
+        raise ValueError(f"polygon_mask_failed: {type(exc).__name__}") from exc
 
 
 def read_field_window(src, lonlat_bbox, *, max_dim: int = MAX_READ_DIM, poly_lonlat=None):

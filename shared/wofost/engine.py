@@ -638,7 +638,13 @@ async def simulate_wofost(
 
     # ── النتائج النهائية ──────────────────────────────────────
     total_season = len(daily_series)
-    harvest_date = planting_date + timedelta(days=total_season)
+    progress_pct = round(min(100, gdd_acc / tsum_needed * 100), 1)
+    # الموسم يُقصّ عند اليوم (end_date=min(...,today)): محاكاةٌ لم تبلغ النضج لا «حصاد» لها،
+    # و«المحصول» عندها كتلةٌ حيويّة جزئيّة × HI لا غلّة موسم. كان harvest_date = الزراعة +
+    # الأيّام المُحاكاة فيُعلَن قمحٌ عمره ٤١ يوماً «محصوداً» غداً.
+    season_complete = progress_pct >= 100
+    simulation_end = planting_date + timedelta(days=total_season)
+    harvest_date = simulation_end if season_complete else None
 
     biomass_kg_ha = biomass * 10  # g/m² → kg/ha
     yield_kg_ha = biomass_kg_ha * cp["hi"]
@@ -692,12 +698,21 @@ async def simulate_wofost(
             "theta_wp": sp["wp"],
         },
         "planting_date": planting_date.isoformat(),
-        "harvest_date": harvest_date.isoformat(),
+        "harvest_date": harvest_date.isoformat() if harvest_date else None,
+        "simulation_end_date": simulation_end.isoformat(),
         "season_days": total_season,
+        # تسمية دور النموذج: RUE مبسّط غير معايَر على تجارب محليّة — للفرز لا للتنبّؤ بالغلّة.
+        "simulated": True,
+        "calibrated": False,
+        "model_role": "screening_only",
+        "season_complete": season_complete,
         "simulation": {
             "gdd_accumulated": round(gdd_acc, 1),
             "gdd_total_needed": tsum_needed,
-            "progress_pct": round(min(100, gdd_acc / tsum_needed * 100), 1),
+            "progress_pct": progress_pct,
+            "season_complete": season_complete,
+            # yield_t_ha قبل النضج = كتلةٌ حيويّة جزئيّة × HI، لا غلّة موسم.
+            "yield_basis": "maturity" if season_complete else "partial_biomass_x_hi",
             "lai_max": round(max((d["lai"] for d in daily_series), default=0), 3),
             "biomass_kg_ha": round(biomass_kg_ha, 1),
             "yield_kg_ha": round(yield_kg_ha, 1),

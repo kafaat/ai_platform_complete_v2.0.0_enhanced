@@ -265,6 +265,85 @@ def test_an_ack_before_the_publish_write_is_retryable_not_accepted():
     assert (d.accepted, d.reason, d.target) == (False, "not_yet_published", None)
 
 
+# ══ W-WATER-03: a replay refusal must not negate an earlier possible effect ══════
+def test_a_replay_refusal_after_a_lost_applied_ack_does_not_finalize_the_command():
+    """Lost first ack + redelivered copy: the device ran the OPEN, then refuses the copy.
+
+    Drives the firmware's reference verifier for the device side and the real evaluator for
+    the platform side. Before the fix the signed ``rejected`` moved the command to terminal
+    ``device_rejected`` and the original ``applied`` ack, arriving late, was refused as
+    ``illegal_transition:device_rejected->device_acked``.
+    """
+    key = cs.derive_device_key(MASTER, TENANT, "valve-a")
+    device = cs.DeviceState(tenant=TENANT, device="valve-a", field="field-9", key_hex=key)
+    iat = int(NOW.timestamp() * 1000)
+    wire = cs.build_command(
+        key,
+        tenant=TENANT,
+        device="valve-a",
+        field="field-9",
+        command_id="cmd_1",
+        cmd="OPEN",
+        payload={},
+        duration_ms=60_000,
+        iat=iat,
+        exp=iat + 120_000,
+        ctr=iat * 1000,
+    )
+    assert cs.reference_apply(device, wire, time_synced=True, now_ms=iat) == cs.ACCEPT
+    # ... its "applied" ack is lost (QoS 0); the broker redelivers the same command:
+    assert cs.reference_apply(device, wire, time_synced=True, now_ms=iat + 1) == cs.REJ_REPLAY
+
+    record = _record()
+    rejected = cd.evaluate_ack(
+        record,
+        _ack_v2(result="rejected", ctr=wire["ctr"]),
+        topic_tenant=TENANT,
+        topic_device="valve-a",
+        now=NOW,
+        device_key=key,
+    )
+    assert (rejected.accepted, rejected.reason, rejected.target) == (
+        False,
+        cd.UNRESOLVED_ACK_REASON,
+        None,
+    )
+    # Nothing was persisted, so the row is still published and the late original ack lands.
+    applied = cd.evaluate_ack(
+        record,
+        _ack_v2(result="applied", ctr=wire["ctr"]),
+        topic_tenant=TENANT,
+        topic_device="valve-a",
+        now=NOW + timedelta(seconds=30),
+        device_key=key,
+    )
+    assert (applied.accepted, applied.target) == (True, cd.DEVICE_ACKED)
+
+
+def test_an_unresolved_refusal_still_respects_expiry_and_terminal_states():
+    late = NOW + timedelta(minutes=3)
+    d = _evaluate(_record(deadline=NOW), _ack(result="rejected"), now=late)
+    assert (d.accepted, d.reason, d.target) == (False, "ack_after_expiry", cd.EXPIRED)
+    d = _evaluate(_record(state=cd.QUEUED), _ack(result="rejected"))
+    assert (d.accepted, d.reason, d.target) == (False, "not_yet_published", None)
+    for state in (cd.DEVICE_ACKED, cd.SIMULATED, cd.EXPIRED, cd.PUBLISH_FAILED):
+        d = _evaluate(_record(state=state), _ack(result="rejected"))
+        assert (d.accepted, d.target) == (False, None), state
+        assert d.reason == f"illegal_transition:{state}->unresolved"
+
+
+def test_a_row_settled_as_rejected_before_the_fix_still_recognises_its_redelivery():
+    record = {**_record(state=cd.DEVICE_REJECTED), "delivery_reason": "rejected"}
+    d = _evaluate(record, _ack(result="rejected"))
+    assert (d.accepted, d.reason, d.target) == (True, "already_recorded", None)
+
+
+def test_unknown_command_is_still_a_terminal_rejection():
+    # The device does not know the command at all: it cannot have run it.
+    d = _evaluate(_record(), _ack(result="unknown_command"))
+    assert (d.accepted, d.reason, d.target) == (True, "unknown_command", cd.DEVICE_REJECTED)
+
+
 def test_the_firmware_signs_and_publishes_the_ack_the_platform_verifies():
     """Wire contract (v2): firmware ack message and topic match cmd_signing_v2/parse_ack_topic."""
     src = (ROOT / "firmware/esp32_mesh_gateway/esp32_mesh_gateway.ino").read_text("utf-8")
@@ -276,6 +355,14 @@ def test_the_firmware_signs_and_publishes_the_ack_the_platform_verifies():
         assert f'ack["{field}"] =' in src, field
     assert set(re.findall(r'publishDeviceAck\(m\.id, "(\w+)"', src)) == {"applied", "rejected"}
     assert {"applied", "rejected"} <= set(cd.ACK_RESULTS)
+    # The firmware signs "rejected" for REJ_REPLAY and REJ_EXPIRED alike, so it cannot settle
+    # the outcome (W-WATER-03). If the firmware ever splits them, revisit ACK_RESULTS.
+    assert re.search(
+        r"r == cmdauth::REJ_REPLAY \|\| r == cmdauth::REJ_EXPIRED\)\s*\{\s*"
+        r'publishDeviceAck\(m\.id, "rejected"',
+        src,
+    )
+    assert cd.ACK_RESULTS["rejected"] is None
 
 
 # ══ runtime: dict-backed fake device_commands_log with RLS + v238 trigger ═══════════
@@ -548,7 +635,7 @@ def test_manual_command_is_published_with_its_id_and_reports_published_not_acked
     assert row["published_at"] is not None and row["ack_deadline"] > row["published_at"]
 
 
-@pytest.mark.parametrize("result", ["applied", "rejected", "unknown_command"])
+@pytest.mark.parametrize("result", ["applied", "unknown_command"])
 def test_exact_redelivery_preserves_the_first_accepted_evidence(wired, result):
     act, router_mod, pool = wired
     cid = _send(act, router_mod)["command_id"]
@@ -582,6 +669,28 @@ def test_a_signed_device_ack_moves_the_command_to_device_acked_and_http_shows_it
     assert view["published_at"] and view["device_acked_at"] and view["expired_at"] is None
     listed = asyncio.run(router_mod.list_commands(50, _claims()))["commands"]
     assert [(c["command_id"], c["delivery_state"]) for c in listed] == [(cid, "device_acked")]
+
+
+def test_a_replay_refusal_leaves_the_command_published_and_the_late_applied_ack_lands(wired):
+    """W-WATER-03 through the runtime handler and the dict-backed v238 table."""
+    act, router_mod, pool = wired
+    cid = _send(act, router_mod)["command_id"]
+    ctr = _FakeMQTT.published[-1][1]["ctr"]
+
+    refusal = json.dumps(_ack_v2(command_id=cid, result="rejected", ctr=ctr)).encode()
+    decision = asyncio.run(act.handle_device_ack(_ack_topic(), refusal))
+    assert (decision.accepted, decision.reason, decision.target) == (
+        False,
+        cd.UNRESOLVED_ACK_REASON,
+        None,
+    )
+    row = pool.table.find(TENANT, cid)
+    assert row["delivery_state"] == "published" and row.get("device_rejected_at") is None
+
+    applied = json.dumps(_ack_v2(command_id=cid, result="applied", ctr=ctr)).encode()
+    decision = asyncio.run(act.handle_device_ack(_ack_topic(), applied))
+    assert decision.accepted and decision.target == "device_acked"
+    assert pool.table.find(TENANT, cid)["delivery_state"] == "device_acked"
 
 
 def test_a_cross_tenant_ack_is_refused_logged_and_changes_nothing(wired, caplog):

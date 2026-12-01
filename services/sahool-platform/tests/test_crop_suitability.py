@@ -157,3 +157,55 @@ def test_crop_tolerance_table_is_populated():
     assert CROP_TOLERANCES
     assert all(isinstance(t, CropTolerance) for t in CROP_TOLERANCES)
     assert _WHEAT.ec_max_dsm == 6.0
+
+
+# ─── F-SN-03: the HTTP boundary takes soil ECe only and rejects contradicting metadata ──
+def _suitability_client():
+    from api import main
+    from api.routers import crop_suitability as route
+    from core.canonical_schemas import UserRole, UserSchema
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    user = UserSchema(
+        user_id="u",
+        tenant_id="00000000-0000-0000-0000-000000000001",
+        role=UserRole.MANAGER,
+        name_ar="مدير",
+    )
+    app = FastAPI()
+    app.include_router(route.router)
+    app.dependency_overrides[main.get_current_user] = lambda: user
+    return TestClient(app)
+
+
+_URL = "/api/v1/crop-suitability"
+_BASE = {"ph": 6.8, "ec_dsm": 4.0, "crops": ["wheat"]}
+
+
+def test_frontend_shaped_request_with_only_ec_dsm_still_scores_as_soil_ece():
+    client = _suitability_client()
+    body = {**_BASE, "season_rain_mm": None, "temp_mean_c": None, "irrigated": True}
+    response = client.post(_URL, json=body)
+    assert response.status_code == 200, response.text
+    out = response.json()
+    assert out["ranked"][0]["crop"] == "wheat"
+    assert out["ec_quantity"] == "soil_ece"
+    explicit = client.post(_URL, json={**body, "ec_quantity": "soil_ece"})
+    assert explicit.status_code == 200 and explicit.json() == out
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"ec_quantity": "irrigation_water_ecw"},
+        {"ec_quantity": "soil_ec_dilution_extract"},
+        {"ec_quantity": "bulk_soil_eca"},
+        {"ec_method": "soil_water_1_5", "ec_medium": "soil", "temperature_c": 15},
+        {"ec_method": "direct", "ec_medium": "irrigation_water", "temperature_c": 30},
+        {"ec_method": "apparent_conductivity", "ec_medium": "bulk_soil"},
+    ],
+)
+def test_ec_declared_as_another_quantity_or_with_unknown_metadata_is_rejected(metadata):
+    response = _suitability_client().post(_URL, json={**_BASE, **metadata})
+    assert response.status_code == 422, (metadata, response.status_code, response.text)

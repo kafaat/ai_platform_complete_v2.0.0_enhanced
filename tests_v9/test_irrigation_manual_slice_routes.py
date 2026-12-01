@@ -295,6 +295,11 @@ class ReconcileConn(FakeConn):
     async def fetchval(self, sql, *args):
         return 30.0  # depletion before
 
+    async def fetch(self, sql, *args):
+        # the past day's ledger chain (the execution stopped on 2026-10-06): no stored rows
+        assert "FROM water_ledger" in sql, sql
+        return []
+
 
 def _verified_row():
     stopped = datetime(2026, 10, 6, 6, 0, tzinfo=UTC)
@@ -345,6 +350,55 @@ def test_a_replayed_reconcile_emits_nothing(monkeypatch):
     )
     assert out["idempotent_replay"] is True
     assert not [sql for sql, _ in conn.executed if sql.startswith("SELECT emit_event(")]
+
+
+class UnbookedReconcileConn(ReconcileConn):
+    """The field has no persisted application efficiency: the water cannot enter the ledger."""
+
+    def __init__(self, row, **kw):
+        super().__init__(row, **kw)
+        self.ledger_writes = 0
+
+    async def fetchval(self, sql, *args):
+        if "irrigation_efficiency_pct" in sql:
+            return None
+        if "INSERT INTO water_ledger" in sql:
+            self.ledger_writes += 1
+        return 30.0
+
+
+def test_unbooked_verified_water_is_not_reconciled_and_stays_retryable(monkeypatch):
+    """Measured before: the route stored a 'reconciled' row, moved the execution to
+    'reconciled' and emitted the completion with ledger_booked=False, so the water could never
+    be booked later. Now nothing is written, the execution stays 'verified' and the 409 says
+    why; the same request books the water once the efficiency is set."""
+    conn = UnbookedReconcileConn(_verified_row())
+    _install(monkeypatch, conn)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            route.reconcile_manual_execution_to_water_ledger(
+                conn.row["execution_id"], user=VERIFIER
+            )
+        )
+    assert exc.value.status_code == 409
+    detail = exc.value.detail
+    assert detail["code"] == "VERIFIED_WATER_NOT_BOOKED" and detail["retryable"] is True
+    assert detail["ledger_booked"] is False and detail["applied_depth_mm"] == 18.0
+    assert any("application_efficiency_unknown" in n for n in detail["ledger_limitations"])
+    assert conn.ledger_writes == 0
+    written = [sql for sql, _ in conn.executed if "advisory" not in sql]
+    assert written == [], f"an unbooked reconcile wrote {written}"
+    # positive control: the efficiency set, the same request reconciles and emits once
+    booked = ReconcileConn(_verified_row())
+    _install(monkeypatch, booked)
+    out = asyncio.run(
+        route.reconcile_manual_execution_to_water_ledger(booked.row["execution_id"], user=VERIFIER)
+    )
+    assert out["status"] == "reconciled" and out["ledger_booked"] is True
+    # a past day: the result says what was rebuilt and whether any balance is stale
+    assert out["balance_recomputed_by_worker"] is False
+    assert (out["ledger_recomputed_dates"], out["ledger_chain_stale_from"]) == ([], None)
+    assert len([1 for sql, _ in booked.executed if sql.startswith("SELECT emit_event(")]) == 1
 
 
 class OutcomeConn:

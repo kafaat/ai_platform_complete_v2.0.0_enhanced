@@ -14,7 +14,6 @@ ET0 يُجلَب من **منتج محرّك الطقس** (``get_et0_product``) �
 from __future__ import annotations
 
 import functools
-import json
 import logging
 
 from core.authorization import Permission, has_permission
@@ -47,14 +46,27 @@ from api.irrigation_models import (
     RAINFED_WATER_ASSESSMENT,
     FieldIrrigationRequest,
     IrrigationRecommendationRequest,
+    declare_assumed_latitude,
     resolve_day_of_year,
+    resolve_latitude,
 )
 from api.irrigation_recommendation_policy import (
     irrigation_candidate_confidence,
     irrigation_decision_provenance,
     recommend_irrigation,
 )
-from api.irrigation_state_guard import assess_irrigation_state
+from api.irrigation_state_guard import (
+    LIMIT_NOT_DUE_UNPROVEN,
+    apply_ledger_trigger_basis,
+    assess_irrigation_state,
+    fetch_latest_ledger_row,
+    forecast_rain_bound_state,
+    ledger_trigger_basis,
+    persist_manual_specification,
+    unavailable_candidate,
+    unknown_applied_water_state,
+    withhold_unproven_not_due,
+)
 from api.platform_runtime import get_current_user, require_permission, tenant_connection
 from api.soil_enrichment import extract_texture, latest_lab_texture_row, soil_water_provenance
 from api.soil_hydraulic_client import get_field_waterlogging
@@ -74,25 +86,6 @@ from api.weather_service_client import (
 )
 
 router = APIRouter()
-
-
-async def persist_manual_specification(conn, source: dict, user_id: str) -> None:
-    """Append-only v185 storage; deterministic identity makes retries harmless."""
-    spec = source["specification"]
-    await conn.execute(
-        """INSERT INTO irrigation_system_specifications
-           (specification_id,tenant_id,field_id,season_id,system_id,specification,content_digest,created_by)
-           VALUES ($1,$2::uuid,$3,$4,$5,$6::jsonb,$7,$8::uuid)
-           ON CONFLICT (tenant_id,system_id,content_digest) DO NOTHING""",
-        "manual_spec_" + source["specification_digest"],
-        spec["tenant_id"],
-        source["field_id"],
-        source["season_id"],
-        source["system_id"],
-        json.dumps(spec),
-        source["specification_digest"],
-        user_id,
-    )
 
 
 _LOG = logging.getLogger("sahool.irrigation.et0")
@@ -137,6 +130,7 @@ async def irrigation_recommendation(
 
     # G15: يوم السنة المُرسَل أو تاريخ الخادم الفعليّ — لا ثابت 100 (مُعلَن المصدر).
     day_of_year, day_of_year_source = resolve_day_of_year(req.day_of_year)
+    latitude, latitude_source = resolve_latitude(req.latitude_deg)
     try:
         et0_prod = await _engine_et0(
             t_min_c=req.t_min_c,
@@ -145,7 +139,7 @@ async def irrigation_recommendation(
             rh_mean_pct=req.rh_mean_pct,
             wind_2m_ms=req.wind_2m_ms,
             day_of_year=day_of_year,
-            latitude_deg=req.latitude_deg,
+            latitude_deg=latitude,
             elevation_m=req.elevation_m,
             tenant_id=getattr(user, "tenant_id", None),
         )
@@ -186,7 +180,7 @@ async def irrigation_recommendation(
     return {
         **recommendation,
         "et0": {
-            **_et0_provenance(et0_prod),
+            **declare_assumed_latitude(_et0_provenance(et0_prod), latitude_source),
             "day_of_year": day_of_year,
             "day_of_year_source": day_of_year_source,
         },
@@ -262,12 +256,7 @@ async def field_irrigation_recommendation(
             except ValueError as exc:
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
         # أحدث استنزاف + عمره (نضارة) — مفقود يبقى None (لا صفر مُختلَق).
-        lrow = await conn.fetchrow(
-            "SELECT depletion_mm, confidence, soil_moisture_pct, ledger_date, decision, "
-            "EXTRACT(EPOCH FROM (now() - updated_at)) / 3600.0 AS age_hours "
-            "FROM water_ledger WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT 1",
-            field_id,
-        )
+        lrow = await fetch_latest_ledger_row(conn, field_id)
         # UNRECORDED-IRRIGATION-READ-AS-ZERO-APPLIED-WATER-01: علَمُ القيد يوميٌّ لا يرث —
         # يومٌ مُسجَّلٌ فوق أيّامٍ بلا سجلّ استنزافُه الموروث مبنيٌّ على ريٍّ مجهول. فحين يقول
         # أحدثُ قيدٍ «مُسجَّل» تُمشى السلسلةُ إلى مرساتها (لا يُقرأ يومُه وحدَه).
@@ -276,9 +265,11 @@ async def field_irrigation_recommendation(
             depletion_is_upper_bound,
             irrigation_known,
             resolve_applied_water_status,
+            resolve_forecast_rain_in_chain,
         )
 
         applied_status = await resolve_applied_water_status(conn, field_id, lrow)
+        forecast_rain = await resolve_forecast_rain_in_chain(conn, field_id) if lrow else None
         soil_row = await latest_lab_texture_row(conn, field_id)  # WS-D.2b: نسيج مخبريّ ⇒ TAW
         field_elevation = await _field_elevation_m(conn, field_id)
 
@@ -310,6 +301,9 @@ async def field_irrigation_recommendation(
         evidence_ref=soil_row["evidence_ref"] if soil_row else None,
     )
     taw_source = soil_prov["taw"]["source"]
+    basis = ledger_trigger_basis(dict(lrow) if lrow else None, req.root_depth_m)
+    if canonical is None and basis is not None:  # trigger on the ledger's own TAW/RAW
+        taw_mm, taw_source, sw, soil_prov = apply_ledger_trigger_basis(basis, sw, soil_prov)
     if canonical is not None:
         # The manual target uses one server-owned root-zone/water state, not a client fallback.
         if (
@@ -339,18 +333,10 @@ async def field_irrigation_recommendation(
     # ``insufficient_data`` والحدُّ الأعلى باسمه. (المسارُ اليدويّ يرفض قبل هذا بـ409.)
     depletion_upper_bound_mm = None
     if canonical is None and depletion_is_upper_bound(applied_status, depletion_mm):
-        depletion_upper_bound_mm = round(float(depletion_mm), 2)
+        state, depletion_upper_bound_mm = unknown_applied_water_state(
+            depletion_mm, forecast_rain, applied_water_limitations, taw_source
+        )
         depletion_mm = None
-        state = {
-            "status": "insufficient_data",
-            "available": False,
-            "limitations": [
-                "applied_water_unknown_depletion_is_upper_bound",
-                *applied_water_limitations,
-            ],
-            "depletion_fraction": None,
-            "taw_source": taw_source,
-        }
     else:
         state = assess_irrigation_state(
             depletion_mm=depletion_mm,
@@ -358,6 +344,7 @@ async def field_irrigation_recommendation(
             ledger_age_hours=ledger_age_hours,
             taw_source=taw_source,
         )
+        state = forecast_rain_bound_state(state, forecast_rain)  # named; verdict judged below
     if stage is None:
         state = {
             **state,
@@ -379,6 +366,9 @@ async def field_irrigation_recommendation(
         "irrigation_known": irrigation_known(applied_status),
         # الريُّ مجهول ⇒ ``depletion_mm=None`` وهذا الحدُّ الأعلى باسمه (لا يُقرأ استنزافاً).
         "depletion_upper_bound_mm": depletion_upper_bound_mm,
+        # True ⇔ the depletion credits unconfirmed forecast rain (drier than shown if it did not fall)
+        "depletion_is_lower_bound": forecast_rain is not None and depletion_mm is not None,
+        "forecast_rain_in_chain": forecast_rain,
         "crop": crop,
         "stage": stage,
     }
@@ -390,18 +380,9 @@ async def field_irrigation_recommendation(
 
     # fail-closed: حالة غير متّسقة/ناقصة ⇒ لا توصية (لا قصّ، لا افتراض صفر).
     if not state["available"]:
-        return {
-            "status": state["status"],
-            "field_id": field_id,
-            "season_id": season_id,
-            "inputs": inputs,
-            "recommendation": None,
-            "ownership": "recommendation_candidate → decision-service",
-            "confidence": None,
-            "evidence_ids": evidence_ids,
-            "limitations": state["limitations"],
-            "calibrated": False,
-        }
+        return unavailable_candidate(
+            state["status"], field_id, season_id, inputs, evidence_ids, state["limitations"]
+        )
 
     # الإجهاد المائيّ الكنسيّ (للطبقة/الإلحاح) — best-effort، لا يحجب. WS-D.3: يُمرَّر
     # التأكيد الطيفيّ (NDMI+MSI + تاريخاهما) فيصل MSI فعلاً إلى المرشَّح؛ التوافق الزمنيّ
@@ -586,6 +567,11 @@ async def field_irrigation_recommendation(
         waterlogging=await get_field_waterlogging(getattr(user, "tenant_id", None), field_id),
     )
 
+    if withhold_unproven_not_due(rec, forecast_rain):  # same policy trigger as the verdict
+        limits = [*state["limitations"], LIMIT_NOT_DUE_UNPROVEN]
+        return unavailable_candidate(
+            "insufficient_data", field_id, season_id, inputs, evidence_ids, limits
+        )
     rec.update(RAINFED_WATER_ASSESSMENT if rainfed else {})
     # ثقة: تبدأ من ثقة الاستنزاف المخزَّنة، وتُخفَّض بكلّ قيد مُعلَن (حالة + تربة)
     # وبعقوبة نَسَب التربة (fallback عامّ) — شفّاف، غير معايَر (WS-D.2b).

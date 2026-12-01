@@ -56,7 +56,9 @@ def advisory_source(rag_url: str | None, rag_ok: bool) -> str:
     return "template"
 
 
-async def _query_local_rag(question: str, token: str | None) -> dict[str, Any] | None:
+async def _query_local_rag(
+    question: str, token: str | None, *, field_id: str | None = None, crop: str | None = None
+) -> dict[str, Any] | None:
     """يستدعي خدمة local-ai-rag /query (httpx، مهلة قصيرة، fail-soft).
 
     يُرجِع dict إجابة الخدمة عند نجاح حقيقيّ ووجود محتوى مُجدٍ، وإلّا None (⇒ ارتداد
@@ -72,7 +74,11 @@ async def _query_local_rag(question: str, token: str | None) -> dict[str, Any] |
         async with httpx.AsyncClient(timeout=RAG_TIMEOUT_S) as client:
             resp = await client.post(
                 f"{LOCAL_AI_RAG_URL.rstrip('/')}/v1/query",
-                json={"question": question},
+                json={
+                    "question": question,
+                    **({"field_id": field_id} if field_id else {}),
+                    **({"crop": crop} if crop else {}),
+                },
                 headers=headers,
             )
         resp.raise_for_status()
@@ -376,7 +382,10 @@ class AdvisorySkill:
             # وصل اختياريّ بـlocal-ai-rag (LLM محليّ + RAG) خلف LOCAL_AI_RAG_URL.
             # إن غاب العلم أو فشل الاستدعاء ⇒ ارتداد للقوالب أدناه (السلوك السابق).
             token = getattr(self.mcp, "token", None)
-            rag_data = await _query_local_rag(query, token)
+            crop = (context or {}).get("crop")
+            rag_data = await _query_local_rag(
+                query, token, field_id=field_id, crop=crop if isinstance(crop, str) else None
+            )
             rag_ok = rag_data is not None
             source = advisory_source(LOCAL_AI_RAG_URL or None, rag_ok)
 
@@ -394,6 +403,9 @@ class AdvisorySkill:
                     context=context or {},
                 )
                 if validated is not None:
+                    # The published text is rebuilt from the canonical snapshot, not from the
+                    # retrieved documents: cite the snapshot evidence, never the retrieval.
+                    fingerprint = validated.get("evidence_fingerprint")
                     return {
                         "type": "general_advice",
                         "response": validated["answer_ar"],
@@ -403,7 +415,22 @@ class AdvisorySkill:
                         "model": rag_data.get("model"),
                         "generation_status": "validated_structured_facts",
                         "claim_validation": validated["validation_scope"],
-                        "sources": _source_labels(rag_data.get("sources")),
+                        "sources": (
+                            [f"canonical_field_state:{field_id}@{fingerprint}"]
+                            if fingerprint
+                            else []
+                        ),
+                        "evidence": {
+                            "kind": "canonical_field_state",
+                            "field_id": field_id,
+                            "evidence_fingerprint": fingerprint,
+                            "claim_paths": [
+                                c.get("path")
+                                for c in validated.get("claims") or []
+                                if isinstance(c, dict)
+                            ],
+                        },
+                        "retrieved_sources_cited": False,
                     }
                 generation_status = "suppressed_unvalidated_output"
                 logger.info("advisory: withheld unvalidated local-ai-rag output")

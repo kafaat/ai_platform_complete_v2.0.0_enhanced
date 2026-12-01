@@ -262,7 +262,11 @@ async def simulate_what_if(
                 ),
             ) from None
     else:
-        pd = _date.today()
+        # كان الافتراض اليوم: «موسم» يومٍ واحد وغلّةٌ تُقارَن. لا تاريخ زراعة ⇒ لا محاكاة.
+        raise HTTPException(
+            status_code=422,
+            detail="planting_date مطلوب (YYYY-MM-DD) — لا محاكاة موسمٍ بتاريخ زراعة مُفترَض",
+        )
 
     scenario_fraction = SCENARIO_IRRIGATION_FRACTION[req.scenario]
     # Kc/tbase من بطاقة المحصول وθFC/θWP من FAO-56 — لا من جداول WOFOST الموازية.
@@ -305,8 +309,11 @@ async def simulate_what_if(
                 req.field_id, "SIMULATION_FAILED", "تعذّرت المحاكاة (طقس/نموذج)", correlation_id
             )
 
-    a_yield = action.get("simulation", {}).get("yield_t_ha")
-    s_yield = scenario.get("simulation", {}).get("yield_t_ha")
+    season = _season_status(action, scenario)
+    # موسمٌ لم يبلغ النضج (المحرّك يقصّه عند اليوم): «المحصول» كتلةٌ جزئيّة × HI لا غلّة ⇒
+    # لا رقم غلّة ولا «الإجراء يرفع المحصول». المقارنة المائيّة حتّى تاريخ المحاكاة تبقى.
+    a_yield = action.get("simulation", {}).get("yield_t_ha") if season["complete"] else None
+    s_yield = scenario.get("simulation", {}).get("yield_t_ha") if season["complete"] else None
     a_applied = action.get("water_balance", {}).get("irrigation_applied_mm")
     s_applied = scenario.get("water_balance", {}).get("irrigation_applied_mm")
 
@@ -349,11 +356,26 @@ async def simulate_what_if(
             f"{gap_filled_days} يوماً من الطقس غير مرصود واستُكمِل بالاستيفاء الخطّيّ — "
             "الأرقام تقديريّة جزئيّاً"
         )
+    if not season["complete"]:
+        notes.append(
+            f"الموسم لم يكتمل (تقدّم {season['progress_pct']}٪ حتّى {season['simulated_through']}) "
+            "— لا رقم غلّة؛ أرقام الماء حتّى ذلك التاريخ فقط"
+        )
     note_ar = " · ".join(notes) or None
 
     return {
         "field_id": req.field_id,
         "available": True,
+        # محاكاة فرز بنموذج RUE غير معايَر — لا تنبّؤ غلّة ولا رصد.
+        "simulated": True,
+        "calibrated": False,
+        "model_role": "screening_only",
+        "model": action.get("model"),
+        "season_complete": season["complete"],
+        "progress_pct": season["progress_pct"],
+        "simulated_through": season["simulated_through"],
+        "harvest_date": action.get("harvest_date") if season["complete"] else None,
+        "yield_withheld_reason": None if season["complete"] else "season_incomplete",
         # مقارنة ريّ عامّة (ريّ كامل مقابل السيناريو) — ليست محاكاةً لإجراءٍ اختاره قرار.
         "comparison_kind": "generic_irrigation_scenario",
         "selected_action": None,
@@ -379,4 +401,19 @@ async def simulate_what_if(
         "weather_provenance": weather_provenance,
         "weather_gap_filled": weather_gap_filled,
         "note_ar": note_ar,
+    }
+
+
+def _season_status(*arms: dict) -> dict[str, Any]:
+    """اكتمال الموسم في الفرعين معاً: ``progress_pct`` ≥ 100 في كلٍّ منهما (غيابه = غير مكتمل).
+
+    المحرّك يقصّ الموسم عند اليوم ويُعيد ``yield_t_ha`` مع ذلك. ``progress_pct`` كان يسقط هنا
+    فتُعرَض غلّةٌ لموسمٍ لم ينته، وتقول البطاقة «الإجراء يرفع المحصول >2%»."""
+    progress = [(arm.get("simulation") or {}).get("progress_pct") for arm in arms]
+    known = [float(p) for p in progress if isinstance(p, int | float)]
+    complete = len(known) == len(arms) and all(p >= 100 for p in known)
+    return {
+        "complete": complete,
+        "progress_pct": min(known) if known else None,
+        "simulated_through": arms[0].get("simulation_end_date") if arms else None,
     }

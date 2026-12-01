@@ -103,7 +103,7 @@ def test_drainage_assessment_blocks_engineering_without_survey():
     assert "subsurface_drainage_design" in out.blocked_actions
 
 
-def test_reclamation_fail_closed_then_unblocks_when_verified():
+def test_reclamation_fail_closed_and_booleans_alone_do_not_unblock():
     base = dict(
         tenant_id="t",
         field_id="f",
@@ -129,7 +129,12 @@ def test_reclamation_fail_closed_then_unblocks_when_verified():
             drainage_engineering_verified=True,
         )
     )
-    assert "reclamation_execution" in ready.allowed_actions
+    # F-SN-02: the booleans clear the boolean gates, but caller flags are not evidence.
+    # Execution stays withheld until the request carries every property its policy names.
+    assert "reclamation_execution" in ready.blocked_actions
+    assert "reclamation_execution" in ready.provenance["action_evidence_withheld"]
+    evidence = ready.provenance["action_evidence"]["reclamation_execution"]
+    assert evidence["missing_properties"] == ["ph"]
 
 
 def test_reclamation_economics_has_three_scenarios_and_risk_adjustment():
@@ -757,7 +762,9 @@ def test_reclamation_reference_profile_without_a_sample_neither_grants_nor_revok
     compared = build_reclamation_assessment(
         _gypsum_scenario_request(**base, standards_profile_id="YE-default")
     )
-    assert {"gypsum_rate", "leaching_requirement", "reclamation_execution"} <= set(
+    # F-SN-02: without a sample the legacy request carries no policy evidence, so it grants
+    # none of these actions either; the comparison must leave that set exactly as it is.
+    assert not {"gypsum_rate", "leaching_requirement", "reclamation_execution"} & set(
         legacy.allowed_actions
     )
     assert compared.allowed_actions == legacy.allowed_actions
@@ -770,3 +777,78 @@ def test_reclamation_reference_profile_without_a_sample_neither_grants_nor_revok
         "not_evaluated",
         "not_applicable",
     }
+
+
+# ── F-SN-02: caller booleans are not evidence; omitting a sample grants nothing more ──
+_P3_RATE_ACTIONS = {"gypsum_rate", "leaching_requirement", "reclamation_execution"}
+
+
+def _legacy_reclamation(**overrides):
+    payload = dict(
+        tenant_id="synthetic-tenant",
+        field_id="synthetic-field",
+        geometry_hash="synthetic-geometry",
+        salinity_probability=0.7,
+        sodicity_probability=0.7,
+        gypsum_probability=0.5,
+        stoniness_fraction=0.0,
+        compaction_risk=0.1,
+        leveling_need=0.1,
+        drainage_need="none",
+        crop_suitability_score=0.5,
+        lab_verified=True,
+        irrigation_water_profile_approved=True,
+    )
+    payload.update(overrides)
+    return build_reclamation_assessment(ReclamationAssessmentRequest(**payload))
+
+
+def test_booleans_without_any_measurement_allow_no_rate_or_execution_action():
+    out = _legacy_reclamation()
+    assert not (_P3_RATE_ACTIONS & set(out.allowed_actions)), out.allowed_actions
+    assert _P3_RATE_ACTIONS <= set(out.blocked_actions)
+    evidence = out.provenance["action_evidence"]
+    assert evidence["gypsum_rate"]["missing_properties"] == ["ec", "esp", "cec"]
+    assert evidence["reclamation_execution"]["missing_properties"] == ["ec", "ph"]
+    assert evidence["leaching_requirement"]["policy"] == "p4_governance.POLICIES"
+
+
+def test_omitting_the_lab_sample_grants_no_more_authority_than_supplying_it():
+    sample = {
+        "source_ref": "fixture:synthetic/soil",
+        "observed_on": datetime.now(UTC).date().isoformat(),
+        "ec_method": "saturation_extract_25c",
+    }
+    for measured in ({}, {"ec_lab_ds_m": 8.0, "esp_pct": 18.0}):
+        without = _legacy_reclamation(**measured)
+        with_sample = _legacy_reclamation(**measured, lab_sample=sample)
+        assert set(without.allowed_actions) <= set(with_sample.allowed_actions), (
+            measured,
+            without.allowed_actions,
+            with_sample.allowed_actions,
+        )
+
+
+def test_a_candidate_naming_unmet_evidence_never_lists_its_action_as_allowed():
+    # The audit case: a gypsum candidate that requires lab EC/ESP, with neither measured.
+    out = _legacy_reclamation()
+    gypsum = next(i for i in out.interventions if i["type"] == "gypsum_candidate")
+    assert gypsum["requires"] == "lab_EC_ESP_and_water_profile"
+    assert "gypsum_rate" not in out.allowed_actions
+    # A leaching candidate requires approved water AND drainage; drainage is unverified.
+    out = _legacy_reclamation(ec_lab_ds_m=8.0, esp_pct=18.0, drainage_need="combined")
+    assert any(i["type"] == "leaching_candidate" for i in out.interventions)
+    assert "leaching_requirement" not in out.allowed_actions
+
+
+def test_p3_action_evidence_reads_the_p4_policy_table():
+    from p4_governance import POLICIES
+
+    out = _legacy_reclamation(ec_lab_ds_m=8.0, esp_pct=18.0)
+    for action in _P3_RATE_ACTIONS:
+        entry = out.provenance["action_evidence"][action]
+        assert entry["required_properties"] == POLICIES[action].required_properties
+        assert set(entry["missing_properties"]) == set(POLICIES[action].required_properties) - {
+            "ec",
+            "esp",
+        }

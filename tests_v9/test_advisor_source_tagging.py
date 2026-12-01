@@ -89,7 +89,7 @@ async def test_general_advice_withholds_unchecked_llm_rag_prose(adv_mod, monkeyp
     """
     monkeypatch.setattr(adv_mod, "LOCAL_AI_RAG_URL", "http://local-ai-rag:8000")
 
-    async def _fake_rag(question, token):
+    async def _fake_rag(question, token, **_scope):
         return {
             "answer": "إجابة مُؤرَّضة من النموذج المحليّ",
             "model": "qwen3:32b",
@@ -110,7 +110,7 @@ async def test_general_advice_rag_failure_falls_back(adv_mod, monkeypatch):
     # الوصل مفعّل لكن الاستدعاء ارتدّ (None) ⇒ ارتداد صادق للقوالب.
     monkeypatch.setattr(adv_mod, "LOCAL_AI_RAG_URL", "http://local-ai-rag:8000")
 
-    async def _fail_rag(question, token):
+    async def _fail_rag(question, token, **_scope):
         return None
 
     monkeypatch.setattr(adv_mod, "_query_local_rag", _fail_rag)

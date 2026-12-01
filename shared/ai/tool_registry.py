@@ -226,6 +226,11 @@ TOOLS: tuple[ToolSpec, ...] = (
             "base_rate": "float?",
             "unit": "str?",
             "allow_estimated": "bool?",
+            "rate_basis": "str?",
+            "nutrient": "str?",
+            "nutrient_rate": "float?",
+            "product_grade_pct": "float?",
+            "product_ref": "str?",
         },
     ),
     ToolSpec(

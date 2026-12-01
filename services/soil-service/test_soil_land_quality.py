@@ -404,11 +404,15 @@ def test_gypsum_rate_is_blocked_when_the_candidate_lacks_its_rate_inputs():
     gypsum = next(i for i in p.interventions if i["type"] == "gypsum_candidate")
     assert gypsum["rate_inputs_missing"]
     assert "gypsum_rate" in p.blocked_actions and "gypsum_rate" not in p.allowed_actions
-    # ...without switching off the other actions the same gates allow
-    assert {"leaching_requirement", "reclamation_execution"} <= set(p.allowed_actions)
+    # ...without switching off the other actions the same gates allow: they pass the gates
+    # and are withheld only by their own missing policy evidence (F-SN-02).
+    assert {"leaching_requirement", "reclamation_execution"} <= set(
+        p.provenance["action_evidence_withheld"]
+    )
+    assert "gypsum_rate" not in p.provenance["action_evidence_withheld"]
 
 
-def test_gypsum_rate_stays_allowed_by_the_gates_when_no_candidate_lacks_inputs():
+def test_gypsum_rate_passes_the_gates_but_is_withheld_without_esp_and_cec():
     p = _reclaim(
         lab_verified=True,
         ec_lab_ds_m=1.0,
@@ -416,7 +420,11 @@ def test_gypsum_rate_stays_allowed_by_the_gates_when_no_candidate_lacks_inputs()
         drainage_need="none",
     )
     assert not any(i["type"] == "gypsum_candidate" for i in p.interventions)
-    assert "gypsum_rate" in p.allowed_actions
+    # F-SN-02: the boolean gates would allow it; a rate without ESP and CEC is not evidence.
+    assert "gypsum_rate" in p.provenance["action_evidence_withheld"]
+    assert "gypsum_rate" not in p.allowed_actions
+    assert p.provenance["action_evidence"]["gypsum_rate"]["missing_properties"] == ["esp", "cec"]
+    assert p.assessment_version == "reclamation-v1+lab-hb60.v2+action-evidence.v1"
 
 
 def test_lab_product_version_suffix_is_pinned_literally():

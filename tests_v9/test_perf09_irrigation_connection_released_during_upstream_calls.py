@@ -59,6 +59,11 @@ class Conn:
             return self.d.area_ha
         raise AssertionError(sql)
 
+    async def fetch(self, sql, *args):
+        if "FROM water_ledger" in sql:
+            return []  # the ledger chain window: no unconfirmed forecast rain
+        raise AssertionError(sql)
+
     async def fetchrow(self, sql, *args):
         if "elevation_m, area_ha" in sql:
             return {"elevation_m": self.d.elevation_m, "area_ha": self.d.area_ha}

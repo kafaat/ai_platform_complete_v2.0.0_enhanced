@@ -361,6 +361,38 @@ def test_valve_command_v2_with_v1_key_is_409_not_v1_result(monkeypatch):
     assert updates == ["open"]
 
 
+def test_valve_close_with_contradicting_volumes_is_422_and_volumes_are_never_booked(monkeypatch):
+    """The valve-state route records intent; 10 L with 50 mm on a 1 ha field was accepted and
+    the run booked 50 mm of applied water. Now: contradiction ⇒ 422; consistent ⇒ 200, flagged
+    as not booked (the ledger write keeps volumes out)."""
+    from api.routers import irrigation as mod
+
+    c, updates = _valve_state(monkeypatch)
+
+    class Conn:
+        async def fetchrow(self, query, *vals):
+            updates.append(vals[0])
+            return {"valve_id": vals[1], "field_id": "field-a"}
+
+        async def fetchval(self, query, *vals):
+            assert "area_ha" in query and vals == ("field-a",)
+            return 1.0
+
+    @asynccontextmanager
+    async def area_connection(user):
+        yield Conn()
+
+    monkeypatch.setattr(mod, "tenant_connection", area_connection)
+    path = "/api/v1/irrigation/valves/vlv_a/state"
+    bad = c.post(path, json={"status": "closed", "volume_l": 10.0, "volume_mm": 50.0})
+    assert bad.status_code == 422, bad.text
+    ok = c.post(path, json={"status": "closed", "volume_l": 500000.0, "volume_mm": 50.0})
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["reported_volume_booked"] is False
+    plain = c.post(path, json={"status": "open"})
+    assert plain.status_code == 200 and "reported_volume_booked" not in plain.json()
+
+
 def test_every_idempotent_call_site_passes_a_request_digest():
     """حارس T6: لا موضع استدعاء بلا ``request_digest=`` (الغياب كان إعادةً عمياء)."""
     import ast

@@ -608,7 +608,7 @@ class _IrrigationCard extends StatelessWidget {
               tone: urgencyTone(a.urgency),
             ),
             Text(
-              'الكمّيّة: ${fmtMm(a.recommendedMm)}',
+              'استهلاك اليوم المقدّر: ${fmtMm(a.recommendedMm)}',
               style: context.textStyles.titleSmall,
             ),
           ],

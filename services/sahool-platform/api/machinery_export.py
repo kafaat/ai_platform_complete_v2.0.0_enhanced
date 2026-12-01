@@ -25,6 +25,7 @@ import hashlib
 import io
 import zipfile
 from dataclasses import dataclass
+from typing import Literal
 
 from core.isoxml_vrt import (
     ISOXMLTask,
@@ -37,6 +38,7 @@ from core.machinery_artifact_identity import (
     prescription_content_digest,
     zone_lineage_digest,
 )
+from pydantic import BaseModel, Field
 
 # Saved-prescription product_type -> ISOXML prescription kind. The saved model
 # (routers/prescriptions.py) is deliberately narrow: {seed, fertility}.
@@ -53,6 +55,45 @@ _ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
 
 class MachineryExportError(ValueError):
     """A saved prescription could not be turned into a valid machine task."""
+
+
+class PrescriptionZoneProductBasis(BaseModel):
+    """What a fertility zone's rate is a rate *of*.
+
+    A fertilizer controller meters product mass. A bare "kg/ha" could be kg of N
+    or kg of a 46 % or 34 % product, a 35 % difference in nitrogen, so a fertility
+    zone is exported only with ``rate_basis="product"`` (``rate`` is product
+    kg/ha) and the ``product_ref`` it meters. Grade / nutrient fields record how
+    the product rate was derived; they are not converted here. All optional, so a
+    saved seed or legacy zone validates unchanged.
+    """
+
+    rate_basis: Literal["product"] | None = None
+    product_ref: str | None = Field(default=None, min_length=1, max_length=200)
+    product_grade_pct: float | None = Field(default=None, gt=0, le=100)
+    nutrient: Literal["N", "P2O5", "K2O"] | None = None
+    nutrient_rate_kg_ha: float | None = Field(default=None, ge=0)
+
+
+def fertility_product_basis(zones: list[dict]) -> tuple[str, float | None]:
+    """The one product (and grade) a fertility prescription meters, fail-closed."""
+    refs: set[str] = set()
+    grades: set[float | None] = set()
+    for zone in zones:
+        ref = str(zone.get("product_ref") or "").strip()
+        if zone.get("rate_basis") != "product" or not ref:
+            raise MachineryExportError(
+                "fertility prescription zones need rate_basis='product' and a product_ref: "
+                "a fertilizer rate without its product basis is not exported"
+            )
+        refs.add(ref)
+        grade = zone.get("product_grade_pct")
+        grades.add(float(grade) if grade is not None else None)
+    if len(refs) != 1 or len(grades) != 1:
+        raise MachineryExportError(
+            "all fertility zones must name one product_ref with one product_grade_pct"
+        )
+    return refs.pop(), grades.pop()
 
 
 def build_machine_profile(machine: dict) -> MachineProfile:
@@ -144,11 +185,13 @@ def build_prescription_isoxml(
     unit = units.pop()
     if not str(approved_recommendation_id or "").strip():
         raise MachineryExportError("approved recommendation id is required")
+    product_name = str(prescription.get("name") or kind)
+    if kind == "fertilizer":
+        # The controller's product is the metered product, not the prescription's title.
+        product_name, _grade = fertility_product_basis(raw_zones)
     machine_profile = build_machine_profile(machine)
     try:
-        product = ProductProfile(
-            name=str(prescription.get("name") or kind), product_type=kind, unit=unit
-        )
+        product = ProductProfile(name=product_name, product_type=kind, unit=unit)
         zones = [
             VRTZone(
                 zone_id=str(z.get("zone_id") or f"ZN{i + 1}"),

@@ -7,6 +7,8 @@ N إرشاديّ دوماً مع تحذير تطاير الأمونيا عند �
 تغطّي N/P/Fe/Zn. العتبات (CaCO3≥15، pH≥7.8، Olsen-P<10) والقيم مشتقّة من الكود.
 """
 
+from datetime import date, timedelta
+
 import pytest
 from api.nutrient_4r import (
     _CALCAREOUS_THRESHOLD,
@@ -88,9 +90,12 @@ def test_nitrogen_unknown_soil_assumes_volatilisation_risk():
 
 
 def test_phosphorus_unknown_caco3_assumes_fixation_risk():
-    rec = recommend_phosphorus(SoilContext(p_ppm=20.0))
+    rec = recommend_phosphorus(SoilContext(p_method="olsen", p_ppm=20.0))
     assert any("CaCO3/pH unknown — assume risk" in w for w in rec.warnings_ar)
-    assert recommend_phosphorus(SoilContext(p_ppm=20.0, caco3_pct=5.0)).warnings_ar == []
+    assert (
+        recommend_phosphorus(SoilContext(p_method="olsen", p_ppm=20.0, caco3_pct=5.0)).warnings_ar
+        == []
+    )
 
 
 # ─── الفوسفور: محجوب بلا تحليل، وإلّا حسب عتبة Olsen-P ─────────────────────
@@ -107,7 +112,7 @@ def test_phosphorus_blocked_without_lab_analysis():
 
 def test_phosphorus_sufficient_is_ok_low_rate():
     # p_ppm 20 >= 10 ⇒ ليس منخفضاً ⇒ OK، ومعدّل "منخفض".
-    rec = recommend_phosphorus(SoilContext(p_ppm=20.0, caco3_pct=5.0))
+    rec = recommend_phosphorus(SoilContext(p_method="olsen", p_ppm=20.0, caco3_pct=5.0))
     assert rec.status == RecommendationStatus.OK
     assert rec.rate_ar.startswith("منخفض")
     assert "20" in rec.rate_ar
@@ -117,7 +122,7 @@ def test_phosphorus_sufficient_is_ok_low_rate():
 
 def test_phosphorus_low_is_advisory_high_rate():
     # p_ppm 5 < 10 ⇒ منخفض ⇒ ADVISORY، ومعدّل "مرتفع".
-    rec = recommend_phosphorus(SoilContext(p_ppm=5.0, caco3_pct=20.0))
+    rec = recommend_phosphorus(SoilContext(p_method="olsen", p_ppm=5.0, caco3_pct=20.0))
     assert rec.status == RecommendationStatus.ADVISORY
     assert rec.rate_ar.startswith("مرتفع")
     # كلسيّة ⇒ تحذير تثبيت الحزم.
@@ -126,13 +131,19 @@ def test_phosphorus_low_is_advisory_high_rate():
 
 def test_phosphorus_olsen_threshold_boundary():
     # عتبة low_p هي p_ppm < 10 ⇒ القيمة 10 بالضبط ليست منخفضة ⇒ OK.
-    assert recommend_phosphorus(SoilContext(p_ppm=10.0)).status == RecommendationStatus.OK
+    assert (
+        recommend_phosphorus(SoilContext(p_method="olsen", p_ppm=10.0)).status
+        == RecommendationStatus.OK
+    )
     # أقلّ بقليل ⇒ ADVISORY.
-    assert recommend_phosphorus(SoilContext(p_ppm=9.9)).status == RecommendationStatus.ADVISORY
+    assert (
+        recommend_phosphorus(SoilContext(p_method="olsen", p_ppm=9.9)).status
+        == RecommendationStatus.ADVISORY
+    )
 
 
 def test_phosphorus_non_calcareous_with_value_has_no_fixation_warning():
-    rec = recommend_phosphorus(SoilContext(p_ppm=5.0, caco3_pct=5.0))
+    rec = recommend_phosphorus(SoilContext(p_method="olsen", p_ppm=5.0, caco3_pct=5.0))
     assert rec.status == RecommendationStatus.ADVISORY  # منخفض
     assert rec.warnings_ar == []  # غير كلسيّة ⇒ لا تحذير تثبيت
 
@@ -249,12 +260,17 @@ def test_recommendation_default_warnings_is_empty_list():
     assert rec.warnings_ar == []
 
 
-def _approved_p(value, *, unit="mg/kg", method="olsen"):
+_RECENT = (date.today() - timedelta(days=29)).isoformat()
+
+
+def _approved_p(value, *, unit="mg/kg", method="olsen", sampled_on=_RECENT):
     return {
         "analyte": "phosphorus_mg_kg",
         "result_id": "r-1",
         "sample_id": "s-1",
-        "sampled_on": "2026-11-01",
+        "sampled_on": sampled_on,
+        "depth_cm_from": 0,
+        "depth_cm_to": 20,
         "zone_id": "north",
         "value_json": value,
         "method_code": method,
@@ -370,3 +386,102 @@ def test_field_and_manual_http_contracts(monkeypatch):
         ).status_code
         == 422
     )
+
+
+# ─── F-SN-04: an approved sample gives current 4R advice only while it is current ─────
+@pytest.mark.parametrize(
+    "sampled_on, reason",
+    [
+        ("2010-01-01", "sample_older_than_current_advice_policy"),
+        (date(2010, 1, 1), "sample_older_than_current_advice_policy"),
+        (
+            (date.today() - timedelta(days=731)).isoformat(),
+            "sample_older_than_current_advice_policy",
+        ),
+        (None, "sample_collection_date_unknown"),
+        ((date.today() + timedelta(days=3)).isoformat(), "sample_dated_in_future"),
+    ],
+)
+def test_old_undated_or_future_sample_is_not_current_4r_advice(sampled_on, reason):
+    from api.nutrient_4r import approved_sample_4r_plan
+
+    plan = approved_sample_4r_plan("f-1", [_approved_p(15, sampled_on=sampled_on)])
+    assert (plan["status"], plan["plan"], plan["evidence_ids"]) == ("unavailable", [], {}), plan
+    assert plan["limitations"] == [reason]
+    assert plan["validity_policy"]["max_sample_age_days"] == 730
+    # The historical sample stays identified; it is just not current advice.
+    assert (plan["sample_id"], plan["sampled_on"]) == ("s-1", sampled_on)
+
+
+@pytest.mark.parametrize("age_days", [0, 29, 730])
+def test_current_olsen_sample_is_available_with_its_depth(age_days):
+    from api.nutrient_4r import approved_sample_4r_plan
+
+    sampled_on = (date.today() - timedelta(days=age_days)).isoformat()
+    plan = approved_sample_4r_plan("f-1", [_approved_p(15, sampled_on=sampled_on)])
+    assert plan["status"] == "available" and plan["limitations"] == []
+    assert plan["evidence_ids"] == {"p_ppm": "r-1"}
+    assert {r["nutrient"]: r["status"] for r in plan["plan"]}["phosphorus"] == "ok"
+    assert (plan["depth_cm_from"], plan["depth_cm_to"]) == (0.0, 20.0)
+
+
+def test_field_plan_uses_the_shared_sample_currency_policy():
+    from api import nutrient_4r
+
+    from shared.soil_sampling_guidance import (
+        OLSEN_P_METHOD_CODES,
+        SOIL_LAB_CURRENT_ADVICE_MAX_AGE_DAYS,
+    )
+
+    plan = nutrient_4r.approved_sample_4r_plan("f-1", [_approved_p(15)])
+    assert plan["validity_policy"]["max_sample_age_days"] == SOIL_LAB_CURRENT_ADVICE_MAX_AGE_DAYS
+    assert sorted(OLSEN_P_METHOD_CODES) == ["olsen", "olsen-p", "olsen_p"]
+
+
+# ── manual P must declare its method (measured on main: a Bray-1 12 mg/kg was
+# reported "Olsen-P = 12.0" with status ok) ───────────────────────────────────
+@pytest.mark.parametrize("method", [None, "", "bray_1", "mehlich_3"])
+def test_manual_p_without_an_olsen_method_is_blocked_with_the_reason(method):
+    rec = recommend_phosphorus(SoilContext(p_ppm=12.0, p_method=method, caco3_pct=20.0)).to_dict()
+    assert rec["status"] == "blocked"
+    assert "Olsen-P = 12.0" not in rec["rate_ar"]
+    assert rec["warnings_ar"][0].startswith("p_method_not_olsen:")
+
+
+@pytest.mark.parametrize("method", ["olsen", "Olsen-P", " OLSEN_P "])
+def test_manual_olsen_p_still_gets_a_rate(method):
+    rec = recommend_phosphorus(SoilContext(p_ppm=12.0, p_method=method, caco3_pct=20.0)).to_dict()
+    assert rec["status"] == "ok" and "Olsen-P = 12.0" in rec["rate_ar"]
+
+
+def test_manual_request_model_carries_p_method():
+    from api.api_models import Soil4RRequest
+
+    assert Soil4RRequest(p_ppm=12, p_method="olsen").p_method == "olsen"
+    assert Soil4RRequest(p_ppm=12).p_method is None
+
+
+def test_manual_http_plan_reads_p_by_its_declared_method(monkeypatch):
+    from api import main
+    from api.main import get_current_user
+    from api.routers import nutrients
+    from core.canonical_schemas import UserRole, UserSchema
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    tenant = "00000000-0000-0000-0000-000000000001"
+    user = UserSchema(user_id="u", tenant_id=tenant, role=UserRole.MANAGER, name_ar="مدير")
+    monkeypatch.setattr(main, "_DB_POOL", None)
+    app = FastAPI()
+    app.include_router(nutrients.router)
+    app.dependency_overrides[get_current_user] = lambda: user
+    client = TestClient(app)
+
+    def p_item(body):
+        response = client.post("/api/v1/nutrients/4r-plan", json=body)
+        assert response.status_code == 200, response.text
+        return next(i for i in response.json()["plan"] if i["nutrient"] == "phosphorus")
+
+    assert p_item({"p_ppm": 5})["status"] == "blocked"  # the web form's current body
+    assert p_item({"p_ppm": 5, "p_method": "bray_1"})["status"] == "blocked"
+    assert p_item({"p_ppm": 5, "p_method": "olsen"})["status"] == "advisory"

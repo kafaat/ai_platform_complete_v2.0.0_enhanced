@@ -405,6 +405,60 @@ async def test_stale_service_sample_is_reported_stale_and_not_cached_fresh(monke
     assert probe["upstream_error"] == "open-meteo timeout", "probe must report the upstream error"
 
 
+@pytest.mark.parametrize(("upstream_age", "upstream_calls"), [(590, 1), (700, 2)])
+async def test_a_sample_from_the_services_cache_keeps_its_age_here(
+    monkeypatch, upstream_age, upstream_calls
+):
+    """weather-service served the reading from its own cache (fresh, 590 s old). The platform
+    re-cached it with ts=now and reported ``refreshed``/0, so it grew younger by being cached and
+    lived a further full platform TTL. Its age now carries into the state, the reported age and
+    the platform cache: 700 s is already past the platform's 600 s fresh window, so the next
+    read goes back to the service instead of serving it as platform-fresh."""
+    from api import weather_service_client
+    from api.routers import weather
+
+    monkeypatch.setenv("SAHOOL_WEATHER_CACHE_BACKEND", "memory")
+    weather._WEATHER_TILE_CACHE.clear()
+
+    calls: list[str] = []
+
+    async def cached_tile(path, **kwargs):
+        calls.append(path)
+        return _service_tile(
+            {"temperature_c": 30.0, "humidity_pct": 40.0},
+            cache_state="fresh",
+            cache_age_s=upstream_age,
+        )
+
+    monkeypatch.setattr(weather_service_client, "weather_get_json", cached_tile)
+    _, state, age, _ = await weather._get_weather_sample_cached(
+        15.3, 44.2, "now", "best_match", f"dx-age-{upstream_age}"
+    )
+    assert (state, age) == ("fresh", upstream_age), "upstream cache age was reset to 0"
+    _, state2, age2, _ = await weather._get_weather_sample_cached(
+        15.3, 44.2, "now", "best_match", f"dx-age-{upstream_age}"
+    )
+    assert age2 >= upstream_age and state2 == "fresh"
+    assert len(calls) == upstream_calls
+
+
+async def test_a_live_service_sample_is_still_reported_refreshed(monkeypatch):
+    from api import weather_service_client
+    from api.routers import weather
+
+    monkeypatch.setenv("SAHOOL_WEATHER_CACHE_BACKEND", "memory")
+    weather._WEATHER_TILE_CACHE.clear()
+
+    async def live_tile(path, **kwargs):
+        return _service_tile({"temperature_c": 30.0, "humidity_pct": 40.0})
+
+    monkeypatch.setattr(weather_service_client, "weather_get_json", live_tile)
+    _, state, age, _ = await weather._get_weather_sample_cached(
+        15.3, 44.2, "now", "best_match", "dx-live"
+    )
+    assert (state, age) == ("refreshed", 0)
+
+
 async def test_point_sample_raises_on_a_neutral_tile(monkeypatch):
     from api import weather_service_client
 

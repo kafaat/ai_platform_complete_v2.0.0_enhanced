@@ -134,7 +134,7 @@ def _derive_alerts_from_state(state: dict) -> list[dict]:
 async def gather_field_freshness(conn, field_id: str) -> dict:
     """يقرأ مصادر النضارة القانونيّة للحقل من قاعدة المنصّة.
 
-    يُرجِع {last_image_date, latest_soil_sampled_on, weather_age_hours, ndvi_mean,
+    يُرجِع {last_image_date, latest_soil_sampled_on, weather_age_hours, weather_quality_status, ndvi_mean,
     ndvi_date, soil_ec, soil_lab_source, soil_ec_result_id, soil_ec_other_extract,
     soil_sampled_on_source} — أيّ مصدر غائب يكون None (يدع resolve_field_state يعلن «بيانات
     ناقصة» بصدق، وتُعلَن قيمة NDVI غير متاحة بدل رقم مُلفَّق).
@@ -201,8 +201,25 @@ async def gather_field_freshness(conn, field_id: str) -> dict:
     other_extract = ece_evidence["newer_other_extract"]
     prior_ece = ece_evidence["prior_ece"]
     soil_ec = ece["value"] if ece else None
+    # R-DX02: weather age counts from the older of the fetch and the reading's own observation
+    # instant (``data_json.observed_at_epoch``, written by ``WeatherAutomation.refresh_all``).
+    # Counting from ``fetched_at`` alone let a re-fetch of an old reading read as fresh.
+    # LEAST skips NULL, so a row without a usable epoch keeps the fetch age; the nested CASE
+    # keeps a malformed value from ever raising (the type is checked before the cast).
     weather_age_hours = await conn.fetchval(
-        "SELECT EXTRACT(EPOCH FROM (NOW() - c.fetched_at)) / 3600.0 "
+        "SELECT EXTRACT(EPOCH FROM (NOW() - LEAST(c.fetched_at, "
+        "CASE WHEN jsonb_typeof(c.data_json->'observed_at_epoch') = 'number' THEN "
+        "CASE WHEN (c.data_json->>'observed_at_epoch')::numeric BETWEEN 0 AND 32503680000 "
+        "THEN to_timestamp((c.data_json->>'observed_at_epoch')::float8) END END))) / 3600.0 "
+        "FROM weather_automation_cache c "
+        "JOIN weather_automation_locations l ON l.location_key = c.location_key "
+        "WHERE l.field_id = $1 AND c.fetched_at IS NOT NULL ORDER BY c.fetched_at DESC LIMIT 1",
+        field_id,
+    )
+    # The weather owner's quality declaration on the same row (absent on rows written before
+    # it was carried). Only a declared string counts.
+    weather_quality = await conn.fetchval(
+        "SELECT c.data_json->>'quality_status' "
         "FROM weather_automation_cache c "
         "JOIN weather_automation_locations l ON l.location_key = c.location_key "
         "WHERE l.field_id = $1 AND c.fetched_at IS NOT NULL ORDER BY c.fetched_at DESC LIMIT 1",
@@ -212,6 +229,7 @@ async def gather_field_freshness(conn, field_id: str) -> dict:
         "last_image_date": last_image_date,
         "latest_soil_sampled_on": soil_sampled_on,
         "weather_age_hours": float(weather_age_hours) if weather_age_hours is not None else None,
+        "weather_quality_status": weather_quality if isinstance(weather_quality, str) else None,
         "ndvi_mean": float(ndvi_mean) if ndvi_mean is not None else None,
         "ndvi_date": ndvi_date,
         "ndmi_mean": float(ndmi_mean) if ndmi_mean is not None else None,
@@ -269,6 +287,28 @@ def _escalate_unknown_ece_prior_critical(state: dict, fresh: dict) -> None:
             "آخر ECe معتمَد كان حرجاً، والقياس الأحدث ليس مستخلص عجينة مشبعة — الملوحة "
             "مجهولة حالياً ولا تُسقَط: تتطلّب مراجعة بشريّة."
         )
+
+
+#: Weather quality declarations that withhold automatic execution (the owner's
+#: ``current`` product: ``validated`` | ``degraded`` | ``insufficient``).
+_WEATHER_QUALITY_NOT_VALIDATED = frozenset({"degraded", "insufficient", "invalid"})
+
+
+def _escalate_weather_quality_not_validated(state: dict, fresh: dict) -> None:
+    """Escalate auto -> human_review when the cached weather is declared not validated.
+
+    R-DX02: the automation cache dropped the owner's ``quality_status``, so a ``degraded``
+    reading fed the field state as if validated. Escalation only, never a downgrade.
+    """
+    quality = fresh.get("weather_quality_status")
+    if quality not in _WEATHER_QUALITY_NOT_VALIDATED or state.get("execution_mode") != "auto":
+        return
+    state["execution_mode"] = "human_review"
+    if state.get("validity") == "valid":
+        state["validity"] = "degraded"
+    state.setdefault("reasons_ar", []).append(
+        f"جودة الطقس المُعلَنة من مالكه «{quality}» لا «validated» — تتطلّب مراجعة بشريّة."
+    )
 
 
 def _ece_unknown_prior_critical(fresh: dict) -> bool:
@@ -912,6 +952,9 @@ async def recompute_field_state(
     # critical. Not fed to the engine as current, but Salinity>Vigor must not fail open: the
     # same escalation as a critical class, whether or not the agronomic core ran.
     _escalate_unknown_ece_prior_critical(state, fresh)
+
+    # R-DX02: a weather reading its owner declared degraded/insufficient is not auto-grade.
+    _escalate_weather_quality_not_validated(state, fresh)
 
     # تعارض محصول الحقل/الموسم أو صنفٌ من محصولٍ آخر ⇒ مراجعة بشريّة (تصعيد لا تخفيض).
     escalate_context_conflicts(state)
