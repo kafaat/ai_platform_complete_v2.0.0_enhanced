@@ -313,6 +313,22 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  test('the offline zoom gate follows the tile budget and the map ceiling', () {
+    const phone = math.Point<double>(400, 700);
+    // ~4.3 view tiles: four levels under the native zoom stay within 1024.
+    expect(offlinePackGateZoom(8, phone), closeTo(4.05, 0.01));
+    // The Yemen overview (~5.4) shows a zoom-8 pack; zoom 7 hides a zoom-16 one.
+    expect(5.4, greaterThan(offlinePackGateZoom(8, phone)));
+    expect(7.0, lessThan(offlinePackGateZoom(16, phone)));
+    // A pack finer than the map stays reachable at the map's own ceiling.
+    expect(offlinePackGateZoom(24, phone, ceiling: 19), 19);
+    // An unlaid-out view never widens the gate past the budget.
+    expect(
+      offlinePackGateZoom(16, const math.Point<double>(-1, -1)),
+      closeTo(11, 0.01),
+    );
+  });
+
   testWidgets(
     'a zoom-16 pack without bounds stays unmounted at the first-field zoom',
     (t) async {

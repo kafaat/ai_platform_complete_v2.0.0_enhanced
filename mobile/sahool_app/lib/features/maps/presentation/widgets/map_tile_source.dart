@@ -1,6 +1,7 @@
 // Tile selection shared by the field map, boundary editor and scouting.
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -15,13 +16,28 @@ import 'map_attribution.dart';
 /// User-Agent for network tile requests (OSM/CARTO policy).
 const kTileUserAgentPackage = 'ye.sahool.app';
 
-/// Zoom levels below a pack's minimum zoom that still mount its tile layer.
+/// Most native tiles an offline pack layer may cover in one view.
 ///
 /// Below its minimum native zoom flutter_map requests every tile of the view at
-/// that native zoom: a zoom-16 pack viewed at zoom 7 is ~4^9 times the visible
-/// tiles, whatever the archive holds. Further out the layer stays unmounted and
-/// the badge asks for a closer view; the network is never substituted.
-const kOfflinePackZoomSlack = 2;
+/// that native zoom, whatever the archive holds: a zoom-16 pack seen at zoom 7
+/// is ~4^9 times the visible tiles. Past this budget the layer stays unmounted
+/// and the badge asks for a closer view; the network is never substituted.
+const kOfflinePackTileBudget = 1024;
+
+/// The lowest camera zoom at which [packMinZoom]'s tiles fit the budget for a
+/// view of [viewSize] logical pixels, capped at the map's own [ceiling] so a
+/// pack finer than the map can still be reached.
+double offlinePackGateZoom(
+  int packMinZoom,
+  math.Point<double> viewSize, {
+  double? ceiling,
+}) {
+  final viewTiles = math.max(1.0, (viewSize.x / 256) * (viewSize.y / 256));
+  // Each zoom level below the native one multiplies the tile count by four.
+  final levels = math.log(kOfflinePackTileBudget / viewTiles) / math.ln2 / 2;
+  final gate = packMinZoom - math.max(0.0, levels);
+  return ceiling == null ? gate : math.min(gate, ceiling);
+}
 
 /// Owns the base tile source. The caller retains its map camera and vector layers.
 class MapTileSource extends StatefulWidget {
@@ -154,28 +170,36 @@ class _MapTileSourceState extends State<MapTileSource> {
     final pack = _pack;
     if (pack != null) {
       final bounds = pack.bounds;
-      final layer = TileLayer(
-        key: ValueKey('offline-pack-${pack.path}'),
-        tileProvider: pack.tileProvider,
-        tileBounds: bounds,
-        minNativeZoom: pack.minZoom ?? 0,
-        maxNativeZoom: pack.maxZoom ?? 19,
-        userAgentPackageName: kTileUserAgentPackage,
-        errorTileCallback: (_, _, _) {
-          if (mounted && identical(pack, _pack) && !_tileUnavailable) {
-            setState(() => _tileUnavailable = true);
-          }
-        },
-      );
       final packMinZoom = pack.minZoom;
       return KeyedSubtree(
         key: ObjectKey(pack),
         child: Builder(
           builder: (context) {
             final camera = MapCamera.of(context);
-            final tooFar =
-                packMinZoom != null &&
-                camera.zoom < packMinZoom - kOfflinePackZoomSlack;
+            final gate = packMinZoom == null
+                ? null
+                : offlinePackGateZoom(
+                    packMinZoom,
+                    camera.nonRotatedSize,
+                    ceiling: MapOptions.of(context).maxZoom,
+                  );
+            final tooFar = gate != null && camera.zoom < gate;
+            final layer = TileLayer(
+              key: ValueKey('offline-pack-${pack.path}'),
+              tileProvider: pack.tileProvider,
+              tileBounds: bounds,
+              // The layer also refuses below the gate itself, so a camera event
+              // it handles before this builder unmounts it requests nothing.
+              minZoom: gate ?? 0,
+              minNativeZoom: packMinZoom ?? 0,
+              maxNativeZoom: pack.maxZoom ?? 19,
+              userAgentPackageName: kTileUserAgentPackage,
+              errorTileCallback: (_, _, _) {
+                if (mounted && identical(pack, _pack) && !_tileUnavailable) {
+                  setState(() => _tileUnavailable = true);
+                }
+              },
+            );
             _reportBelowPackZoom(pack, tooFar);
             if (tooFar) {
               _reportOutsideBounds(pack, false);
