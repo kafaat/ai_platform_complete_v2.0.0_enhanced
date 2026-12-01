@@ -42,7 +42,7 @@ After placing the file and bringing up the GPU stack:
 docker compose -f docker-compose.v9.yml -f docker-compose.v9.gpu.yml --profile gpu up -d
 # The runtime independently hashes the mounted checkpoint before importing Torch:
 curl -fsS http://localhost:8000/readyz   # inside the container / via the gateway
-python scripts/e2e/sam2_live_gpu_gate.py  # end-to-end GPU inference probe
+SAM2_CHECKPOINT_SHA256=<trusted digest> python scripts/e2e/sam2_live_gpu_gate.py  # readiness only, not inference
 ```
 
 If the checkpoint is missing, `sahool-sam2-inference` still starts but `/readyz` reports the
