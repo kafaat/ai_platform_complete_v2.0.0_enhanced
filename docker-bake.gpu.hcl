@@ -34,6 +34,11 @@ variable "PYTORCH_CUDA_IMAGE" {
   default = ""
 }
 
+# Optional apt mirror (empty = official Debian/Ubuntu sources), as in the overlay.
+variable "DEBIAN_MIRROR" {
+  default = ""
+}
+
 group "default" {
   targets = ["sahool-edge", "sahool-sam2-inference"]
 }
@@ -43,6 +48,7 @@ target "sahool-edge" {
   dockerfile = "services/edge-inference/Dockerfile.arm64"
   args = {
     PIP_INDEX_URL     = PIP_INDEX_URL != "" ? PIP_INDEX_URL : "https://mirrors.aliyun.com/pypi/simple/"
+    DEBIAN_MIRROR     = DEBIAN_MIRROR != "" ? DEBIAN_MIRROR : ""
     EDGE_REQUIREMENTS = "requirements-gpu.txt"
   }
   tags   = ["${COMPOSE_PROJECT_NAME}-sahool-edge"]
@@ -54,6 +60,7 @@ target "sahool-sam2-inference" {
   dockerfile = "services/sam2-inference/Dockerfile"
   args = {
     PIP_INDEX_URL      = PIP_INDEX_URL != "" ? PIP_INDEX_URL : "https://mirrors.aliyun.com/pypi/simple/"
+    DEBIAN_MIRROR      = DEBIAN_MIRROR != "" ? DEBIAN_MIRROR : ""
     PYTORCH_CUDA_IMAGE = PYTORCH_CUDA_IMAGE != "" ? PYTORCH_CUDA_IMAGE : "pytorch/pytorch:2.7.0-cuda12.8-cudnn9-runtime"
   }
   tags   = ["${COMPOSE_PROJECT_NAME}-sahool-sam2-inference"]
