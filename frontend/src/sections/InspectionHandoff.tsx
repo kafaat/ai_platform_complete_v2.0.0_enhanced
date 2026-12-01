@@ -79,6 +79,36 @@ function ApprovedEquipmentRead({tenant, fieldId, taskId, version, digest, equipm
       return {name: matches[0].name};
     },
   });
+  const maintenance = useQuery({
+    queryKey: ['equipment', tenant, 'inspection-maintenance-readback', principal, role, fieldId, taskId, version, digest, equipmentId, approvalRevision],
+    enabled: enabled && !query.isFetching && !query.isError && !!query.data,
+    staleTime:0, gcTime:0, retry:false, refetchOnMount:'always',
+    queryFn: async ({signal}) => {
+      const initial = useAuthStore.getState();
+      const sessionMatches = () => {
+        const state = useAuthStore.getState();
+        return state.isAuthenticated && !state.isDemoMode && !!initial.token &&
+          state.token === initial.token && state.tenantId === tenant &&
+          (state.user?.id ?? state.user?.email) === principal && state.user?.role === role;
+      };
+      if (!sessionMatches()) throw new Error('Maintenance session changed');
+      const response = await kongApi.get<unknown>('/api/v1/equipment/' + encodeURIComponent(equipmentId) + '/maintenance', {signal});
+      if (!sessionMatches()) throw new Error('Maintenance session changed');
+      if (!Array.isArray(response.data)) throw new Error('Invalid maintenance response');
+      const matches = response.data.filter(row => {
+        const ref = row?.inspection_reference;
+        return ref && ref.field_id === fieldId && ref.task_id === taskId &&
+          ref.evidence_version === version && ref.digest === digest && ref.approval_revision === approvalRevision;
+      });
+      if (matches.length === 0) return null;
+      const row = matches[0];
+      if (matches.length !== 1 || typeof row.maintenance_id !== 'string' || !row.maintenance_id.trim() ||
+          !['scheduled','repair'].includes(row.kind) || !['planned','done','cancelled'].includes(row.status)) {
+        throw new Error('Invalid or ambiguous inspection maintenance record');
+      }
+      return {id:row.maintenance_id as string, status:row.status as 'planned' | 'done' | 'cancelled'};
+    },
+  });
   if (!enabled) return null;
   return <div aria-label="مطابقة المعدّة مع سجل المالك">
     {query.isFetching || query.isPending ? <p>جارٍ التحقق من المعدّة عبر سجل المالك…</p>
@@ -86,6 +116,13 @@ function ApprovedEquipmentRead({tenant, fieldId, taskId, version, digest, equipm
       : query.data === null ? <p>لم تظهر المعدّة المصرّح بها في سجل معدات المستأجر</p>
       : <p>مطابقة سجل المعدّات: {query.data.name} · {equipmentId}</p>}
     <p>هذا تحقق للهوية ضمن سجل المستأجر فقط؛ لا يُنشئ أمر صيانة ولا يمنح إذن تشغيل، ولا يثبت تخصيص المعدّة للحقل.</p>
+    {!query.isFetching && !query.isError && query.data && <div aria-label="سجل الصيانة المرتبط بالتفتيش">
+      {maintenance.isFetching || maintenance.isPending ? <p>جارٍ جلب سجل الصيانة من المالك…</p>
+        : maintenance.isError || maintenance.data === undefined ? <p role="alert">تعذّر التحقق من سجل الصيانة المرتبط</p>
+        : maintenance.data === null ? <p>لم يرد سجل صيانة مطابق؛ لا يثبت ذلك عدم وجوده أو جاهزية عقد الربط.</p>
+        : <><p>صيانة مرتبطة بالتفتيش: {maintenance.data.id}</p>
+          <p>الحالة: {{planned:'مخططة', done:'مكتملة وفق سجل المالك', cancelled:'ملغاة'}[maintenance.data.status]}</p></>}
+    </div>}
   </div>;
 }
 

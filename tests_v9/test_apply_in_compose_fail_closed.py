@@ -420,7 +420,9 @@ def _extracted(manifest_dir: Path) -> tuple[str, int, int]:
         tables += len(re.findall(r"CREATE TABLE IF NOT EXISTS\s+[a-z0-9_]+", text, re.I))
         columns += len(
             re.findall(
-                r"ALTER TABLE\s+[a-z0-9_]+\s+ADD COLUMN IF NOT EXISTS\s+[a-z0-9_]+", text, re.I
+                r"ALTER TABLE\s+(public\.)?[a-z0-9_]+\s+ADD COLUMN IF NOT EXISTS\s+[a-z0-9_]+",
+                text,
+                re.I,
             )
         )
     return hashlib.sha256(manifest.read_bytes()).hexdigest(), tables, columns
@@ -563,3 +565,31 @@ def test_no_migration_script_carries_a_published_role_password(script):
     text = (ROOT / "migrations" / script).read_text(encoding="utf-8")
     for published in ("sahool_app_pw", "sahool_jobs_pw", "odoo_app_pw", "sahool_dev_pw"):
         assert published not in text, f"{script} still carries {published}"
+
+
+def test_public_qualified_column_is_queried_and_missing_is_reported(tmp_path):
+    """A public-qualified ALTER must never disappear from the read-only presence query."""
+    log = _probe_workspace(tmp_path)
+    (tmp_path / "migrations" / "v001.sql").write_text(
+        "CREATE TABLE IF NOT EXISTS alpha (id int);\n"
+        "ALTER TABLE public.alpha\n ADD COLUMN IF NOT EXISTS extra text;\n",
+        encoding="utf-8",
+    )
+    # A permissive old contract demonstrates the false PASS, rather than a count-only error.
+    _write_contract(tmp_path, min_columns=0)
+    _fake(
+        tmp_path / "psql",
+        f'echo "psql $*" >> "{log}"\n'
+        'echo "RO_CONFIRMED=on pgoptions_honored=on"\n'
+        'case "$*" in\n'
+        '  *"version()"*) echo "on|PostgreSQL fake|sahool|probe_user|local|f";;\n'
+        "  *\"WITH expected\"*\"'column','alpha','extra'\"*) echo '2|v001.sql|column|alpha|extra';;\n"
+        "esac\nexit 0\n",
+    )
+    result = _run(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "SCHEMA_INSPECTION status=INCOMPLETE read_only=true" in result.stdout
+    assert "expected_columns=1 present_columns=0" in result.stdout
+    assert "first_missing=v001.sql" in result.stdout
+    assert "'column','alpha','extra'" in log.read_text(encoding="utf-8")
+    assert _extracted(tmp_path / "migrations")[2] == 1
