@@ -314,6 +314,40 @@ void main() {
   });
 
   testWidgets(
+    'a zoom-16 pack without bounds stays unmounted at the first-field zoom',
+    (t) async {
+      // Below minNativeZoom flutter_map would enumerate every zoom-16 tile of
+      // the zoom-7 view; the layer must stay unmounted, offline, and drawable.
+      final path = _makePack(root, 'neighbourhood.mbtiles');
+      await store.setActive(path);
+      final controller = DrawController();
+      addTearDown(controller.dispose);
+      await t.pumpWidget(
+        mapHost(
+          BoundaryStep(
+            controller: controller,
+            initialCenter: _center,
+            initialZoom: 7,
+          ),
+        ),
+      );
+      await _pumpUntil(t, find.text('قرّب الخريطة لعرض الحزمة المحفوظة'));
+      expect(find.byType(TileLayer), findsNothing);
+      final gate = find.byKey(ValueKey('offline-pack-zoom-gate-$path'));
+      expect(gate, findsOneWidget);
+
+      await t.tapAt(t.getCenter(find.byType(FlutterMap)));
+      await t.pump(const Duration(milliseconds: 400));
+      expect(controller.vertices, hasLength(1));
+
+      MapController.of(t.element(gate)).move(_center, 16);
+      await _pumpUntil(t, _decodedTile(path));
+      await _pumpUntil(t, find.text('خريطة محفوظة على الجهاز'));
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
     'a mounted pin map follows pack changes and explicit deactivation',
     (t) async {
       final prior = _makePack(root, 'first.mbtiles');
@@ -356,6 +390,36 @@ void main() {
         MapCamera.of(t.element(markerLayer)).center,
         originalCamera.center,
       );
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'a selected pack restored at the same path reopens after a rescan',
+    (t) async {
+      final path = '${root.path}/restored.mbtiles';
+      await store.setActive(path);
+      await t.pumpWidget(
+        mapHost(
+          ScoutingPinsMap(
+            pins: const [_pin],
+            field: _field,
+            packStore: store,
+            onPinTap: (_) {},
+          ),
+        ),
+      );
+      await _pumpUntil(t, find.textContaining('ملفّ الحزمة غير موجود'));
+      expect(find.byType(TileLayer), findsNothing);
+
+      await t.runAsync(() async {
+        expect(_makePack(root, 'restored.mbtiles'), path);
+        final cubit = OfflinePacksCubit(store);
+        await cubit.load();
+        await cubit.close();
+      });
+      await _pumpUntil(t, _decodedTile(path));
+      await _pumpUntil(t, find.text('خريطة محفوظة على الجهاز'));
       await t.pumpWidget(const SizedBox());
     },
   );

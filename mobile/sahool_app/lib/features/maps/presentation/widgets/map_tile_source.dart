@@ -15,6 +15,14 @@ import 'map_attribution.dart';
 /// User-Agent for network tile requests (OSM/CARTO policy).
 const kTileUserAgentPackage = 'ye.sahool.app';
 
+/// Zoom levels below a pack's minimum zoom that still mount its tile layer.
+///
+/// Below its minimum native zoom flutter_map requests every tile of the view at
+/// that native zoom: a zoom-16 pack viewed at zoom 7 is ~4^9 times the visible
+/// tiles, whatever the archive holds. Further out the layer stays unmounted and
+/// the badge asks for a closer view; the network is never substituted.
+const kOfflinePackZoomSlack = 2;
+
 /// Owns the base tile source. The caller retains its map camera and vector layers.
 class MapTileSource extends StatefulWidget {
   const MapTileSource({
@@ -56,6 +64,7 @@ class _MapTileSourceState extends State<MapTileSource> {
   bool _loading = false;
   bool _tileUnavailable = false;
   bool _outsidePackBounds = false;
+  bool _belowPackZoom = false;
   OpenedOfflinePack? _pack;
   String? _error;
 
@@ -92,6 +101,7 @@ class _MapTileSourceState extends State<MapTileSource> {
     _error = null;
     _tileUnavailable = false;
     _outsidePackBounds = false;
+    _belowPackZoom = false;
     if (previous != null) {
       // Let FlutterMap detach its tile listeners before closing the archive.
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -157,17 +167,31 @@ class _MapTileSourceState extends State<MapTileSource> {
           }
         },
       );
+      final packMinZoom = pack.minZoom;
       return KeyedSubtree(
         key: ObjectKey(pack),
-        child: bounds == null
-            ? layer
-            : Builder(
-                builder: (context) {
-                  final visible = MapCamera.of(context).visibleBounds;
-                  _reportOutsideBounds(pack, !bounds.isOverlapping(visible));
-                  return layer;
-                },
-              ),
+        child: Builder(
+          builder: (context) {
+            final camera = MapCamera.of(context);
+            final tooFar =
+                packMinZoom != null &&
+                camera.zoom < packMinZoom - kOfflinePackZoomSlack;
+            _reportBelowPackZoom(pack, tooFar);
+            if (tooFar) {
+              _reportOutsideBounds(pack, false);
+              return SizedBox.shrink(
+                key: ValueKey('offline-pack-zoom-gate-${pack.path}'),
+              );
+            }
+            if (bounds != null) {
+              _reportOutsideBounds(
+                pack,
+                !bounds.isOverlapping(camera.visibleBounds),
+              );
+            }
+            return layer;
+          },
+        ),
       );
     }
     if (!_online) return null;
@@ -188,11 +212,21 @@ class _MapTileSourceState extends State<MapTileSource> {
     });
   }
 
+  void _reportBelowPackZoom(OpenedOfflinePack pack, bool below) {
+    if (_belowPackZoom == below) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && identical(_pack, pack) && _belowPackZoom != below) {
+        setState(() => _belowPackZoom = below);
+      }
+    });
+  }
+
   String? get _sourceLabel {
     if (_error case final String error) {
       return 'الخريطة المحفوظة غير متاحة ($error)';
     }
     if (_loading) return 'جارٍ التحقّق من خريطة الأساس…';
+    if (_belowPackZoom) return 'قرّب الخريطة لعرض الحزمة المحفوظة';
     if (_outsidePackBounds) return 'الحزمة المحفوظة لا تغطّي المنطقة المعروضة';
     if (_tileUnavailable) return 'بعض بلاطات الحزمة غير متاحة';
     if (_pack != null) return 'خريطة محفوظة على الجهاز';
@@ -219,7 +253,10 @@ class _MapTileSourceState extends State<MapTileSource> {
                 child: _SourceBadge(
                   text: source,
                   warning:
-                      _error != null || _tileUnavailable || _outsidePackBounds,
+                      _error != null ||
+                      _tileUnavailable ||
+                      _outsidePackBounds ||
+                      _belowPackZoom,
                 ),
               ),
             ),

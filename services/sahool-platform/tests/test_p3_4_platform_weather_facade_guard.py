@@ -28,6 +28,8 @@ FORBIDDEN_IN_FACADE_BODIES = [
     "fetch_weather_tile_data",
     "_operation_suitability",
     "_tile_center",
+    # Removed as unconsumed (2026-12-01); listed so it cannot come back into a facade.
+    "_weather_tile_interpolation_payload",
     "_get_weather_sample_cached",
     "Open-Meteo:",
 ]

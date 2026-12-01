@@ -96,6 +96,11 @@ class OfflinePacksCubit extends Cubit<OfflinePacksState> {
       }
       final active = await _store.activePath();
       if (isClosed) return;
+      // A selected file restored at the same path changes nothing in the
+      // selection, so mounted maps would keep the old open error.
+      if (entries.any((e) => e.file.path == active && e.usable)) {
+        _store.revalidate();
+      }
       emit(
         OfflinePacksState(
           status: OfflinePacksStatus.loaded,

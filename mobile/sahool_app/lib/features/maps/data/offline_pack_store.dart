@@ -123,6 +123,10 @@ class OfflinePackStore extends ChangeNotifier {
   /// اختيار المستخدم يبقى مفعّلاً حتى لو فُقد الملف؛ فتحه يبيّن سبب عدم التوفّر.
   Future<String?> activePath() async => _selection(await _prefs()).path;
 
+  /// Tells mounted maps to reopen the selection after its file may have changed
+  /// on disk (restored, replaced) while the selected path stayed the same.
+  void revalidate() => notifyListeners();
+
   Future<void> setActive(String? path) async {
     final prefs = await _prefs();
     final selected = _selection(prefs);
