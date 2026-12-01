@@ -64,12 +64,18 @@ The shell does not read `.env`: if the project name or `SAM2_INFERENCE_HOST_PORT
 only there, export the same values first, or the
 `-p` default below looks for images under `sahool-*` and the readiness probe falls back
 to port 8080 while Compose publishes another. Do not source the whole `.env`: some
-values (for example `METNO_USER_AGENT`) are not shell-quoted. Read just the two keys:
+values (for example `METNO_USER_AGENT`) are not shell-quoted. Read just the two keys, taking
+the last definition and removing the quotes or inline comment Compose would remove:
 
 ```bash
 for key in COMPOSE_PROJECT_NAME SAM2_INFERENCE_HOST_PORT; do
-  line="$(grep -m1 "^${key}=" .env || true)"
-  [ -n "$line" ] && export "$line"
+  value="$(sed -n "s/^${key}=//p" .env | tail -n 1)"
+  case "$value" in
+    \"*\") value="${value#\"}"; value="${value%\"}" ;;
+    \'*\') value="${value#\'}"; value="${value%\'}" ;;
+    *) value="${value%% #*}" ;;
+  esac
+  [ -n "$value" ] && export "$key=$value"
 done
 ```
 
