@@ -69,13 +69,6 @@ def _as_json(value: Any, fallback: Any = None) -> Any:
     return value
 
 
-def _record_to_json(row: Any, key: str = "payload") -> Any:
-    if row is None:
-        return None
-    value = row[key]
-    return _as_json(value, value)
-
-
 def _normalise_row_dict(value: Any) -> dict[str, Any]:
     value = _as_json(value, value)
     if not isinstance(value, dict):

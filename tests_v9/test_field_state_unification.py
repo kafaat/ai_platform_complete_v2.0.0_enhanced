@@ -411,16 +411,6 @@ def test_v55_migration_in_manifest_before_append_only():
     assert os.path.exists(os.path.join(ROOT, "migrations", "v55_field_state_agronomic.sql"))
 
 
-def test_extract_ec_tolerant_keys(core_on_path):
-    from api.field_state_projection import _extract_ec
-
-    assert _extract_ec('{"ec": 4.2}') == 4.2
-    assert _extract_ec({"ec_ds_m": 3.1}) == 3.1
-    assert _extract_ec({"ph": 7}) is None  # لا EC ⇒ None
-    assert _extract_ec(None) is None
-    assert _extract_ec("{bad json") is None
-
-
 def _canonical_analysis(monkeypatch, analysis):
     """W1-03: the lab_store reader stubbed at its own level (the legacy row of _Conn unused)."""
     import api.lab_store as store
@@ -469,11 +459,29 @@ async def test_approved_v156_ec_alone_escalates_salinity(core_on_path, monkeypat
 
 
 @pytest.mark.asyncio
-async def test_legacy_fallback_is_labelled_in_field_state(core_on_path):
+@pytest.mark.parametrize(
+    ("result", "expected_ec"),
+    [
+        ('{"ec": 4.2}', 4.2),
+        ({"ec_ds_m": 3.1}, 3.1),
+        ({"ph": 7}, None),
+        (None, None),
+        ("{bad json", None),
+    ],
+)
+async def test_legacy_fallback_is_labelled_in_field_state(
+    core_on_path, ec_candidates, result, expected_ec
+):
     from api.field_state_projection import recompute_field_state
 
-    st = (await recompute_field_state(_Conn(ndvi_mean=0.7, ec=10.0), "fld_1"))["state"]
+    row = _ec_row("soil_lab_tests:soil_t1", None)
+    ec_candidates["rows"] = [{**row, "result": result}] if result is not None else []
+    st = (await recompute_field_state(_Conn(ndvi_mean=0.7, ec=None), "fld_1"))["state"]
     assert st["soil_lab"]["source"] == "legacy_soil_lab_tests", st["soil_lab"]
+    assert st["soil_lab"]["ec_dsm"] == expected_ec
+    assert st["soil_lab"]["ec_source"] == (
+        "legacy_soil_lab_tests" if expected_ec is not None else None
+    )
     assert st["soil_lab"]["ec_result_id"] is None, "a legacy row has no v156 result_id"
 
 

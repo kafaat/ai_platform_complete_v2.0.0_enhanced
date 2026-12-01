@@ -1,5 +1,5 @@
 {
-  "baseline_python_module_count": 690,
+  "baseline_python_module_count": 688,
   "modules": [
     "api/__init__.py",
     "api/adaptive_calibration.py",
@@ -468,8 +468,6 @@
     "core/capabilities.py",
     "core/chemical_lineage.py",
     "core/circuit_breaker.py",
-    "core/connectors/__init__.py",
-    "core/connectors/base.py",
     "core/conversation_tree.py",
     "core/correlation.py",
     "core/crop_cards/loader.py",

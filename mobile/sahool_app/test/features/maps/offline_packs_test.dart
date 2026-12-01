@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_map_mbtiles/flutter_map_mbtiles.dart';
+import 'package:flutter_map_pmtiles/flutter_map_pmtiles.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbtiles/mbtiles.dart';
 import 'package:sahool_app/features/maps/data/offline_pack_store.dart';
@@ -65,6 +66,19 @@ void main() {
       },
     );
 
+    test('a raster PMTiles pack opens with its own local provider', () async {
+      final result = await openOfflinePack(
+        'packages/pmtiles/test/fixtures/stamen_toner_z3.pmtiles',
+      );
+      expect(result.error, isNull);
+      final pack = result.pack!;
+      expect(pack.format, OfflinePackFormat.pmtiles);
+      expect(pack.tileProvider, isA<PmTilesTileProvider>());
+      expect(pack.minZoom, 0);
+      expect(pack.maxZoom, 3);
+      await pack.dispose();
+    });
+
     test('vector (pbf) packs are refused with a reason', () async {
       final r = await openOfflinePack(
         makeMbtiles(tmp, 'vec.mbtiles', format: 'pbf'),
@@ -110,9 +124,12 @@ void main() {
       },
     );
 
-    test('an active path whose file vanished is not returned', () async {
+    test('keeps the active choice when its file vanishes', () async {
       final store = OfflinePackStore(roots: () async => [tmp]);
-      await store.setActive('${tmp.path}/gone.mbtiles');
+      final missing = '${tmp.path}/gone.mbtiles';
+      await store.setActive(missing);
+      expect(await store.activePath(), missing);
+      await store.setActive(null);
       expect(await store.activePath(), isNull);
     });
   });
@@ -124,12 +141,13 @@ void main() {
       () async => makeMbtiles(tmp, 'aljawf.mbtiles'),
     );
     final ctrl = SahoolMapController();
+    final network = MemoryTileProvider();
     addTearDown(ctrl.dispose);
     await t.pumpWidget(
       mapHost(
         SahoolMap(
           controller: ctrl,
-          tileProviderFactory: MemoryTileProvider.new,
+          tileProviderFactory: () => network,
           offlinePackPath: path,
         ),
       ),
@@ -142,6 +160,8 @@ void main() {
       find.byKey(ValueKey('offline-pack-$path')),
     );
     expect(packLayer.tileProvider, isA<MbTilesTileProvider>());
+    expect(network.requests, 0);
+    expect(find.byType(TileLayer), findsOneWidget);
     expect(
       t.widget<Text>(find.byKey(const ValueKey('map-source-badge'))).data,
       'خريطة محفوظة على الجهاز',
@@ -300,6 +320,8 @@ class _FakePack implements OpenedOfflinePack {
   int? get maxZoom => 14;
   @override
   LatLngBounds? get bounds => null;
+  @override
+  String? get attribution => null;
   @override
   TileProvider get tileProvider => MemoryTileProvider();
   @override

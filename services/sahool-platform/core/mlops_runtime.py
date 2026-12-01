@@ -1,8 +1,9 @@
-"""Small dependency-free MLOps runtime for agronomic models.
+"""Offline evaluation helpers for agronomic model-card examples.
 
-This is intentionally not a replacement for MLflow.  It gives SAHOOL a stable
-local contract now: model cards, champion/challenger policy, drift checks, and a
-JSON persistence format.  A future MLflow adapter can map to the same contract.
+The local JSON format, relative RMSE comparison, and metric drift checks are
+retained for offline evaluation. The Phase 10 platform model registry uses
+``shared.mlops``. Production eligibility and activation decisions belong to the
+Decision Service model lifecycle.
 """
 
 from __future__ import annotations
@@ -40,6 +41,8 @@ class RuntimeModelCard:
 
 
 class JsonModelRegistry:
+    """Store offline model-card examples in a local JSON file."""
+
     def __init__(self, path: Path) -> None:
         self.path = path
         self.path.parent.mkdir(parents=True, exist_ok=True)

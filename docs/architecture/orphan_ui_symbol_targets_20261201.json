@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "measured_on": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+  "artifact_type": "frozen_historical_target_input",
+  "target_count": 124,
+  "input_path": "docs/architecture/evidence/orphan_ui_symbol_targets_20261130.input.json",
+  "input_sha256": "2a8168a18b9a15f0712cfc7e7115be0e20d46d77bb21d386d3ec5c9e2aa9526a",
+  "selector_reproducibility": "original_selector_not_supplied; historical input preserved byte-for-byte, not regenerated",
+  "verification_scope": "targeted reference search and actual consumer trace; not a whole-UI reachability claim",
+  "review_baseline": "3523fe89595a62f9752f5d899a0efcd81b9ab554"
+}

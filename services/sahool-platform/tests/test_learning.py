@@ -146,3 +146,58 @@ def test_no_tier_rationale_claims_independence_or_diversity():
         why = select_model(*counts).rationale_ar
         assert "نقاط مستقلة" not in why, why
         assert "متنوّعة" not in why, why
+
+
+def test_offline_csv_calibration_writes_only_a_review_artifact(tmp_path):
+    import yaml
+    from core.learning.calibration_loop import run_calibration, write_calibration
+
+    district = tmp_path / "district"
+    district.mkdir()
+    climate = district / "climate.yaml"
+    climate.write_text("district_id: al_jawf\ncalibration:\n  farms_required: 1\n")
+    tenant = tmp_path / "farm"
+    tenant.mkdir()
+    (tenant / "yield_history.csv").write_text("verified,yield_t_ha\ntrue,6\n")
+    before = climate.read_bytes()
+
+    result = run_calibration(district, [tenant], lambda _record: 5.0)
+    output = write_calibration(district, result)
+
+    assert climate.read_bytes() == before
+    assert output == district / "calibration_candidate.yaml"
+    payload = yaml.safe_load(output.read_text())
+    assert payload["status"] == "offline_candidate"
+    assert payload["review_required"] is True
+    assert payload["zone_factor"] == 1.2
+    assert payload["method"].startswith("simple_mean")
+    assert payload["n_seasons"] == 0
+    assert payload["n_records"] == 1
+
+
+def test_csv_repeated_farm_cannot_satisfy_threshold_or_inflate_seasons(tmp_path):
+    import yaml
+    from core.learning.calibration_loop import run_calibration, write_calibration
+
+    (tmp_path / "climate.yaml").write_text(
+        "district_id: d\ncalibration: {farms_required: 3}", encoding="utf-8"
+    )
+    farms = []
+    for index, actual in enumerate([5, 10, 15]):
+        farm = tmp_path / f"farm-{index}"
+        farm.mkdir()
+        (farm / "yield_history.csv").write_text(
+            f"verified,yield_t_ha,season_year\ntrue,{actual},2025\n", encoding="utf-8"
+        )
+        farms.append(farm)
+
+    repeated = run_calibration(tmp_path, [farms[0]] * 3, lambda _: 5)
+    assert (repeated.status, repeated.n_farms, repeated.n_seasons) == ("pending", 1, 1)
+
+    result = run_calibration(tmp_path, farms, lambda _: 5)
+    evidence = yaml.safe_load(
+        write_calibration(tmp_path / "out", result).read_text(encoding="utf-8")
+    )
+    assert (evidence["n_records"], evidence["n_farms"], evidence["n_seasons"]) == (3, 3, 1)
+    assert evidence["zone_factor"] == 2.333
+    assert evidence["method"].startswith("linearly_weighted_ratio_mean")

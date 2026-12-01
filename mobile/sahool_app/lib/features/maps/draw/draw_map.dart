@@ -6,10 +6,6 @@
 //
 // الكاميرا تتبع الحالة: حين يُستورَد حدّ أو يُسجَّل رأس GPS خارج الشاشة تُؤطِّره
 // (كانت تبقى ثابتة على initialCenter فلا يرى المزارع ما سجّله).
-//
-// لم تُنقل بعد إلى SahoolMap: تلك تركّب دائماً طبقة أساس شبكيّة (لا مفتاح إطفاء
-// للاختبارات) وأزراراً في الزوايا تعترض سحب المقابض؛ النقل يحتاج showBasemap
-// في SahoolMap وإعادة ضبط اختبارات الرسم.
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -19,12 +15,10 @@ import 'package:latlong2/latlong.dart';
 import 'package:sahool_app/core/theme/sahool_tokens.dart';
 import 'package:sahool_app/core/theme/tokens.dart';
 
+import '../data/offline_pack_store.dart';
+import '../presentation/widgets/map_tile_source.dart';
 import 'draw_controller.dart';
 import 'geo_measure.dart';
-
-const String kEsriImageryUrl =
-    'https://server.arcgisonline.com/ArcGIS/rest/services/'
-    'World_Imagery/MapServer/tile/{z}/{y}/{x}';
 
 /// حجم منطقة لمس المقبض (≥ الحدّ الأدنى 48dp في رموز التصميم).
 const double kHandleHitSize = SahoolSizes.minTouchTarget;
@@ -37,6 +31,7 @@ class DrawMap extends StatefulWidget {
     this.initialZoom = 16,
     this.snapPixels = 24,
     this.showBasemap = true,
+    this.packStore,
   });
 
   final DrawController controller;
@@ -46,8 +41,9 @@ class DrawMap extends StatefulWidget {
   /// تسامح الالتقاط بالبكسل (يُحوَّل إلى أمتار بحسب التكبير).
   final double snapPixels;
 
-  /// false في الاختبارات (لا طلبات بلاطات شبكيّة).
+  /// تعطيل جميع بلاطات الأساس عند اختبار الرسم وحده.
   final bool showBasemap;
+  final OfflinePackStore? packStore;
 
   @override
   State<DrawMap> createState() => _DrawMapState();
@@ -128,77 +124,74 @@ class _DrawMapState extends State<DrawMap> {
     final c = widget.controller;
     final scheme = Theme.of(context).colorScheme;
     final t = context.tokens;
-    return ListenableBuilder(
-      listenable: c,
-      builder: (context, _) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _followLast();
-        });
-        final ring = c.ring;
-        return FlutterMap(
-          mapController: _map,
-          options: MapOptions(
-            initialCenter: widget.initialCenter,
-            initialZoom: widget.initialZoom,
-            maxZoom: 19,
-            backgroundColor: t.surfaceAlt,
-            interactionOptions: const InteractionOptions(
-              flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
-            ),
-            onMapReady: () {
-              _ready = true;
-              if (c.ring.isNotEmpty) _fitTo(c.ring);
-            },
-            onTap: (_, ll) => c.tap(ll, snapToleranceM: _snapToleranceM()),
-          ),
-          children: [
-            if (widget.showBasemap)
-              TileLayer(
-                urlTemplate: kEsriImageryUrl,
-                userAgentPackageName: 'ye.sahool.app',
-                maxNativeZoom: 19,
+    return MapTileSource(
+      showTiles: widget.showBasemap,
+      packStore: widget.packStore ?? OfflinePackStore.instance,
+      onlineAttributions: const [
+        'Esri, Maxar, Earthstar Geographics, GIS User Community',
+      ],
+      builder: (context, baseLayer, _) => ListenableBuilder(
+        listenable: c,
+        builder: (context, _) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _followLast();
+          });
+          final ring = c.ring;
+          return FlutterMap(
+            mapController: _map,
+            options: MapOptions(
+              initialCenter: widget.initialCenter,
+              initialZoom: widget.initialZoom,
+              maxZoom: 19,
+              backgroundColor: t.surfaceAlt,
+              interactionOptions: const InteractionOptions(
+                flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
               ),
-            PolygonLayer(
-              polygons: [
-                for (final f in c.existingFields)
-                  for (final r in f.rings)
+              onMapReady: () {
+                _ready = true;
+                if (c.ring.isNotEmpty) _fitTo(c.ring);
+              },
+              onTap: (_, ll) => c.tap(ll, snapToleranceM: _snapToleranceM()),
+            ),
+            children: [
+              if (baseLayer != null) baseLayer,
+              PolygonLayer(
+                polygons: [
+                  for (final f in c.existingFields)
+                    for (final r in f.rings)
+                      Polygon(
+                        points: r,
+                        color: t.info.withValues(alpha: 0.12),
+                        borderColor: t.info,
+                        borderStrokeWidth: 2,
+                      ),
+                  if (ring.length >= 3)
                     Polygon(
-                      points: r,
-                      color: t.info.withValues(alpha: 0.12),
-                      borderColor: t.info,
-                      borderStrokeWidth: 2,
+                      points: ring,
+                      color: (c.validation.canSave ? scheme.primary : t.danger)
+                          .withValues(alpha: 0.25),
+                      borderColor: c.validation.canSave
+                          ? scheme.primary
+                          : t.danger,
+                      borderStrokeWidth: 3,
                     ),
-                if (ring.length >= 3)
-                  Polygon(
-                    points: ring,
-                    color: (c.validation.canSave ? scheme.primary : t.danger)
-                        .withValues(alpha: 0.25),
-                    borderColor: c.validation.canSave
-                        ? scheme.primary
-                        : t.danger,
-                    borderStrokeWidth: 3,
-                  ),
-              ],
-            ),
-            if (ring.length == 2)
-              PolylineLayer(
-                polylines: [
-                  Polyline(points: ring, color: scheme.primary, strokeWidth: 3),
                 ],
               ),
-            DrawHandlesLayer(controller: c, snapToleranceM: _snapToleranceM),
-            if (widget.showBasemap)
-              RichAttributionWidget(
-                alignment: AttributionAlignment.bottomLeft,
-                attributions: const [
-                  TextSourceAttribution(
-                    'Esri, Maxar, Earthstar Geographics, GIS User Community',
-                  ),
-                ],
-              ),
-          ],
-        );
-      },
+              if (ring.length == 2)
+                PolylineLayer(
+                  polylines: [
+                    Polyline(
+                      points: ring,
+                      color: scheme.primary,
+                      strokeWidth: 3,
+                    ),
+                  ],
+                ),
+              DrawHandlesLayer(controller: c, snapToleranceM: _snapToleranceM),
+            ],
+          );
+        },
+      ),
     );
   }
 }

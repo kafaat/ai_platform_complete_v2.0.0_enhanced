@@ -61,7 +61,9 @@ BASELINE: dict[str, int] = {
     # ثمّ 25 ⇒ 24 مع تكاليف المهمّة (``catch (e: any)`` في SimpleFarmBookPage صار ``unknown``).
     # ثمّ 24 ⇒ 13 مع تنميط ``lib/soilWorkspace.ts`` (أحد عشر موضعاً): الحمولتان ``unknown``
     # تُضيَّقان حيث تُقرآن، والقيمة بغير شكلها تُقرأ غائبةً لا بيانات.
-    "@typescript-eslint/no-explicit-any": 13,
+    # ثمّ 13 ⇒ 2 مع معالجة المكوّنات غير المستهلكة (2026-12-01): حُذفت الملفّات
+    # المعزولة التي حملت أحد عشر موضعاً (FieldManagementPage وFieldSetupWizard ومكتبات GIS).
+    "@typescript-eslint/no-explicit-any": 2,
     # صفرٌ مقيسٌ لا مأمول: الواحدُ والثلاثون سُدِّدت كلُّها.
     "@typescript-eslint/no-unused-vars": 0,
 }

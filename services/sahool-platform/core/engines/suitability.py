@@ -1,6 +1,11 @@
 """
 sahool_core.engines.suitability
 ================================
+Offline gate/scoring reference (OP-15, 2026-12-01). The mounted crop-suitability
+route calls api.crop_suitability.rank_crops instead. This module does not run
+WOFOST, read weather/market history, or execute the later gates described below;
+those are design context, not implemented product integration.
+
 Crop suitability via the GATE FUNNEL discussed across the design:
 
   Gate 1 (Agronomic): governing factors (knock-out). One fail => N.

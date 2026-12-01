@@ -1,7 +1,4 @@
-// F-U01: the season simulation run (POST /api/v1/seasons/{id}/simulate) had one caller in the
-// web app, FieldManagementPage, and App.tsx no longer mounts that section, so sim_* shown on
-// mounted screens could not be filled from the web app. This reads the source tree: at least one
-// section that App.tsx renders must reach a component that calls useSimulateSeason.
+// F-U01: a section rendered by App.tsx must reach a component that calls useSimulateSeason.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';

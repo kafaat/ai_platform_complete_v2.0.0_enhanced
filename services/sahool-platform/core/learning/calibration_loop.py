@@ -1,31 +1,21 @@
-"""
-core.learning.calibration_loop
-==============================
-المكوّن الأول للتعلّم: حلقة المعايرة (Feedback Loop).
+"""Offline CSV calibration with an explicit caller-supplied predictor.
 
-يُغلق الحلقة التي كانت مفتوحة:
-    توصية → تنفيذ → حصاد فعلي → معايرة → توصية أدق
-
-المنهج (يتبع الأساليب المعتمدة، لا يخترع):
-  1. اقرأ الغلة الفعلية من tenants/<id>/yield_history.csv (مصدر الحقيقة G1).
-  2. قارن بتوقّع WOFOST/النموذج الأساسي → احسب البواقي (residuals).
-  3. عاير zone_factor = متوسط (الفعلي / المتوقّع) — ضبط فيزيائي بسيط.
-  4. حدّث districts/<region>/climate.yaml (إن اكتمل حد المزارع).
-  5. لا معايرة بأقل من حد أدنى → تبقى "قيد المعايرة" (لا رقم وهمي).
-
-القاعدة الذهبية: zone_factor مُخرَج من المعايرة، لا مُدخَل مخترع.
-حد المزارع (farms_required) قابل للتعديل — تقدير الفريق.
-
-ملاحظة إحصائية صادقة: مع حقل واحد (pseudoreplication)، المعايرة تعطي
-zone_factor استرشادياً بثقة منخفضة. الثقة ترتفع مع تنوّع المزارع.
+Verified rows in a tenant's yield_history.csv are compared to that predictor.
+The district climate YAML supplies the farm-count threshold. When enough data
+is available this tool produces a zone-factor candidate for offline review.
+Live recommendation outcomes and model governance have separate owners.
 """
 
 from __future__ import annotations
 
 import csv
+import os
 import statistics
-from dataclasses import dataclass
+from contextlib import ExitStack, suppress
+from dataclasses import asdict, dataclass
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from uuid import uuid4
 
 import yaml
 
@@ -33,7 +23,7 @@ import yaml
 @dataclass
 class CalibrationResult:
     district_id: str
-    status: str  # "calibrated" | "pending" | "insufficient"
+    status: str  # "offline_candidate" | "pending" | "insufficient"
     zone_factor: float | None  # OUTPUT — null until enough data
     n_seasons: int
     n_farms: int
@@ -41,6 +31,7 @@ class CalibrationResult:
     method: str
     confidence: str  # high | medium | low (pseudoreplication-aware)
     note_ar: str
+    n_records: int = 0
 
 
 def read_yield_history(tenant_dir: Path) -> list[dict]:
@@ -74,7 +65,7 @@ def calibrate_zone_factor(
     """Calibrate zone_factor, choosing method by data character.
 
     - stable series      -> simple mean (standard)
-    - trending series     -> exponentially weighted (recent matters more)
+    - trending series     -> linearly increasing weights in input order
     Returns None if inputs invalid (no fabrication)."""
     if not actual_yields or len(actual_yields) != len(model_predicted):
         return None
@@ -84,7 +75,7 @@ def calibrate_zone_factor(
 
     trend = _detect_trend(ratios)
     if trend in ("rising", "falling"):
-        # exponential weights — recent seasons weighted higher
+        # Input positions carry weights 1 through N.
         weights = [i + 1 for i in range(len(ratios))]
         zf = sum(r * w for r, w in zip(ratios, weights, strict=True)) / sum(weights)
     else:
@@ -99,7 +90,7 @@ def calibration_method_used(actual_yields: list[float], model_predicted: list[fl
     if trend == "insufficient":
         return "simple_mean (⚠️ <3 نقاط — لا يمكن تأكيد اتجاه)"
     if trend in ("rising", "falling"):
-        return f"exponential_weighted (اتجاه {trend} مكتشف — الأحدث أهم)"
+        return f"linearly_weighted_ratio_mean (اتجاه {trend} — الأوزان من 1 إلى عدد السجلات وفق ترتيب الإدخال)"
     return "simple_mean (سلسلة مستقرة)"
 
 
@@ -117,27 +108,37 @@ def run_calibration(
     tenant_dirs: list[Path],
     model_predict_fn,
 ) -> CalibrationResult:
-    """Calibrate a region from its tenant farms' actual harvests.
-
-    model_predict_fn(record) -> predicted yield (from WOFOST/base model).
-    Caller supplies it so this stays decoupled from the physics engine.
-    """
-    climate = yaml.safe_load(open(district_dir / "climate.yaml", encoding="utf-8"))
+    """Evaluate CSV yields using the predictor supplied by the offline caller."""
+    climate = yaml.safe_load((district_dir / "climate.yaml").read_text(encoding="utf-8"))
     district_id = climate["district_id"]
     farms_required = climate["calibration"].get("farms_required", 5)
 
     all_actual: list[float] = []
     all_pred: list[float] = []
     farms_with_data = 0
-    seasons = 0
+    season_years: set[int] = set()
+    seen_files: set[tuple[int, int]] = set()
     for td in tenant_dirs:
+        history = td / "yield_history.csv"
+        try:
+            stat = history.stat()
+        except FileNotFoundError:
+            continue
+        identity = (stat.st_dev, stat.st_ino)
+        if identity in seen_files:
+            continue
+        seen_files.add(identity)
         recs = read_yield_history(td)
         if recs:
             farms_with_data += 1
             for r in recs:
-                seasons += 1
+                year = (r.get("season_year") or "").strip()
+                if len(year) == 4 and year.isascii() and year.isdigit():
+                    season_years.add(int(year))
                 all_actual.append(float(r["yield_t_ha"]))
                 all_pred.append(model_predict_fn(r))
+
+    seasons = len(season_years)
 
     # not enough farms -> stay pending (no fake number)
     if farms_with_data < farms_required:
@@ -146,6 +147,7 @@ def run_calibration(
             status="pending",
             zone_factor=None,
             n_seasons=seasons,
+            n_records=len(all_actual),
             n_farms=farms_with_data,
             farms_required=farms_required,
             method="awaiting_threshold",
@@ -163,39 +165,84 @@ def run_calibration(
             status="insufficient",
             zone_factor=None,
             n_seasons=seasons,
+            n_records=len(all_actual),
             n_farms=farms_with_data,
             farms_required=farms_required,
-            method="ratio_mean",
+            method="no_valid_ratios",
             confidence="low",
             note_ar="بيانات غير صالحة للمعايرة",
         )
 
     return CalibrationResult(
         district_id=district_id,
-        status="calibrated",
+        status="offline_candidate",
         zone_factor=zf,
         n_seasons=seasons,
+        n_records=len(all_actual),
         n_farms=farms_with_data,
         farms_required=farms_required,
-        method="zone_factor = mean(actual/predicted) [standard physical calibration]",
+        method=calibration_method_used(all_actual, all_pred),
         confidence=_confidence(farms_with_data, seasons),
         note_ar=f"zone_factor={zf} من {seasons} مواسم، {farms_with_data} مزارع",
     )
 
 
-def write_calibration(district_dir: Path, result: CalibrationResult) -> None:
-    """Persist calibration OUTPUT to districts/<region>/climate.yaml."""
-    path = district_dir / "climate.yaml"
-    climate = yaml.safe_load(open(path, encoding="utf-8"))
-    climate["calibration"].update(
-        {
-            "status": result.status.upper(),
-            "farms_calibrated": result.n_farms,
-            "zone_factor": result.zone_factor,
-            "method": result.method,
-            "confidence": result.confidence,
-            "n_seasons": result.n_seasons,
-        }
+def write_calibration(output_dir: Path, result: CalibrationResult) -> Path:
+    """Write a standalone review artifact in the caller's output directory."""
+    return write_offline_calibration_artifact(
+        output_dir,
+        Path("calibration_candidate.yaml"),
+        {**asdict(result), "prediction_basis": "caller_supplied"},
     )
-    with open(path, "w", encoding="utf-8") as f:
-        yaml.safe_dump(climate, f, allow_unicode=True, sort_keys=False)
+
+
+def write_offline_calibration_artifact(root: Path, relative_path: Path, evidence: dict) -> Path:
+    """Replace one review artifact, anchored to the caller's chosen output directory."""
+    if (
+        relative_path.is_absolute()
+        or ".." in relative_path.parts
+        or relative_path.name not in {"calibration_candidate.yaml", "zone_factors.yaml"}
+    ):
+        raise ValueError("invalid offline calibration artifact path")
+
+    payload = yaml.safe_dump(
+        {**evidence, "review_required": True}, allow_unicode=True, sort_keys=False
+    )
+    if os.name != "posix":
+        if relative_path.parent != Path("."):
+            raise NotImplementedError(
+                "scoped exports require no-follow directory descriptor support"
+            )
+        # No generated directory to traverse. The caller selected the whole parent.
+        root.mkdir(parents=True, exist_ok=True)
+        path = root / relative_path.name
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=root, delete=False) as stream:
+            temporary = Path(stream.name)
+            try:
+                stream.write(payload)
+                stream.close()
+                temporary.replace(path)
+            finally:
+                temporary.unlink(missing_ok=True)
+        return path
+    root.mkdir(parents=True, exist_ok=True)
+    # Pin each generated directory while descending. Checking a path and later
+    # reopening its parent by name would allow a concurrent rename to redirect it.
+    with ExitStack() as stack:
+        parent = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        stack.callback(os.close, parent)
+        for part in relative_path.parent.parts:
+            with suppress(FileExistsError):
+                os.mkdir(part, dir_fd=parent)
+            parent = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+            stack.callback(os.close, parent)
+        temporary = f".calibration-{uuid4().hex}.tmp"
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                stream.write(payload)
+            os.replace(temporary, relative_path.name, src_dir_fd=parent, dst_dir_fd=parent)
+        finally:
+            with suppress(FileNotFoundError):
+                os.unlink(temporary, dir_fd=parent)
+    return root / relative_path

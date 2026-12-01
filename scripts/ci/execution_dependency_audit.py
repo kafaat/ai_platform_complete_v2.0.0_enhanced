@@ -179,26 +179,99 @@ def decorator_route(node):
     return None
 
 
+def _qualified(node, bindings):
+    """Resolve direct imported names and dotted references in a module."""
+    if isinstance(node, ast.Name):
+        return bindings.get(node.id, node.id)
+    if isinstance(node, ast.Attribute):
+        return f"{_qualified(node.value, bindings)}.{node.attr}"
+    return ""
+
+
+def _bindings(tree):
+    names = {}
+    routers = set()
+    for stmt in tree.body:
+        if isinstance(stmt, ast.ImportFrom):
+            module = "." * stmt.level + (stmt.module or "")
+            for alias in stmt.names:
+                names[alias.asname or alias.name] = f"{module}.{alias.name}"
+        elif isinstance(stmt, ast.Import):
+            for alias in stmt.names:
+                names[alias.asname or alias.name.split(".")[0]] = (
+                    alias.name if alias.asname else alias.name.split(".")[0]
+                )
+        elif isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.Call):
+            if _qualified(stmt.value.func, names) in {"fastapi.APIRouter", "fastapi.FastAPI"}:
+                routers.update(t.id for t in stmt.targets if isinstance(t, ast.Name))
+    return names, routers
+
+
+def _decorator_kind(decorator, names, routers):
+    fn = decorator.func if isinstance(decorator, ast.Call) else decorator
+    if (
+        isinstance(decorator, ast.Call)
+        and isinstance(fn, ast.Attribute)
+        and isinstance(fn.value, ast.Name)
+        and fn.value.id in routers
+        and fn.attr in ROUTE_METHODS | {"middleware", "on_event", "exception_handler"}
+    ):
+        return "registration"
+    if _qualified(fn, names) in {
+        "dataclasses.dataclass",
+        "functools.cache",
+        "functools.lru_cache",
+        "functools.cached_property",
+        "classmethod",
+        "staticmethod",
+        "property",
+    }:
+        return "transform"
+    return "unresolved_decorator"
+
+
 def symbol_index(parsed):
     defs, refs, routes, imports, call_edges = [], Counter(), [], [], []
     for p, tree in parsed.items():
         module = rel(p)
-        local_defs = {}
-        for n in tree.body:
-            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                kind = "class" if isinstance(n, ast.ClassDef) else "function"
-                local_defs[n.name] = n
+        names, routers = _bindings(tree)
+        decorator_calls = set()
+        for n in ast.walk(tree):
+            if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                continue
+            kinds = set()
+            for decorator in n.decorator_list:
+                kind = _decorator_kind(decorator, names, routers)
+                kinds.add(kind)
+                decorator_calls.update(
+                    id(c) for c in ast.walk(decorator) if isinstance(c, ast.Call)
+                )
+                fn = decorator.func if isinstance(decorator, ast.Call) else decorator
+                if kind != "transform":
+                    call_edges.append(
+                        {
+                            "owner": owner(p),
+                            "file": module,
+                            "source": n.name,
+                            "target": _qualified(fn, {}).split(".")[-1] or "<expression>",
+                            "line": decorator.lineno,
+                            "edge_kind": kind,
+                        }
+                    )
+            if n in tree.body:
+                r = decorator_route(n)
                 defs.append(
                     {
                         "symbol": n.name,
-                        "kind": kind,
+                        "kind": "class" if isinstance(n, ast.ClassDef) else "function",
                         "file": module,
                         "line": n.lineno,
                         "owner": owner(p),
-                        "decorated_route": bool(decorator_route(n)),
+                        "decorated_route": bool(r),
+                        "has_registration_decorator": "registration" in kinds,
+                        "has_unresolved_decorator": "unresolved_decorator" in kinds,
                     }
                 )
-                r = decorator_route(n)
                 if r:
                     routes.append(
                         {
@@ -210,6 +283,35 @@ def symbol_index(parsed):
                             "path": r[1],
                         }
                     )
+        # These plugins install descriptors at import time. The descriptor's
+        # callback is a reference; only a caller of the registered tool invokes it.
+        if p.parent == ROOT / "services/sahool-platform/core/agri_tools/tools":
+            for stmt in tree.body:
+                if not isinstance(stmt, ast.Expr) or not isinstance(stmt.value, ast.Call):
+                    continue
+                call = stmt.value
+                if _qualified(call.func, names) != "..registry.register" or len(call.args) != 1:
+                    continue
+                descriptor = call.args[0]
+                if (
+                    not isinstance(descriptor, ast.Call)
+                    or _qualified(descriptor.func, names) != "..registry.Tool"
+                ):
+                    continue
+                callback = next(
+                    (kw.value for kw in descriptor.keywords if kw.arg == "compute"), None
+                )
+                call_edges.append(
+                    {
+                        "owner": owner(p),
+                        "file": module,
+                        "source": "<module>",
+                        "target": "register",
+                        "line": call.lineno,
+                        "edge_kind": "registration",
+                        "callback": _qualified(callback, {}) or "<expression>",
+                    }
+                )
         for n in ast.walk(tree):
             if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
                 refs[n.id] += 1
@@ -222,7 +324,7 @@ def symbol_index(parsed):
             elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 src = n.name
                 for c in ast.walk(n):
-                    if isinstance(c, ast.Call):
+                    if isinstance(c, ast.Call) and id(c) not in decorator_calls:
                         if isinstance(c.func, ast.Name):
                             dst = c.func.id
                         elif isinstance(c.func, ast.Attribute):
@@ -230,6 +332,9 @@ def symbol_index(parsed):
                         else:
                             continue
                         if dst != src:
+                            evidence = {}
+                            if dst in {"import_module", "__import__"}:
+                                evidence["edge_kind"] = "dynamic_import"
                             call_edges.append(
                                 {
                                     "owner": owner(p),
@@ -237,6 +342,7 @@ def symbol_index(parsed):
                                     "source": src,
                                     "target": dst,
                                     "line": c.lineno,
+                                    **evidence,
                                 }
                             )
     return defs, refs, routes, imports, call_edges
@@ -292,6 +398,11 @@ def duplicate_blocks(parsed):
 def generate(out_dir: Path = OUT):
     parsed = {p: t for p in files() if (t := parse(p)) is not None}
     defs, refs, routes, imports, calls = symbol_index(parsed)
+    registration = [
+        edge for edge in calls if edge.get("edge_kind") in {"registration", "dynamic_import"}
+    ]
+    unresolved = [edge for edge in calls if edge.get("edge_kind") == "unresolved_decorator"]
+    calls = [edge for edge in calls if "edge_kind" not in edge]
     dead = []
     for d in defs:
         name = d["symbol"]
@@ -304,7 +415,13 @@ def generate(out_dir: Path = OUT):
             continue
         # Definition itself is not counted as a Load, so zero refs is a conservative candidate.
         if refs[name] == 0:
-            confidence = "high" if name.startswith("_") else "medium"
+            confidence = (
+                "low"
+                if d["has_registration_decorator"] or d["has_unresolved_decorator"]
+                else "high"
+                if name.startswith("_")
+                else "medium"
+            )
             dead.append(
                 {
                     **d,
@@ -322,6 +439,8 @@ def generate(out_dir: Path = OUT):
         "python_files_parsed": len(parsed),
         "route_handlers": len(routes),
         "call_edges": len(calls),
+        "registration_or_dynamic_import_edges": len(registration),
+        "unresolved_decorator_edges": len(unresolved),
         "dead_code_candidates": len(dead),
         "duplicate_function_groups": len(duplicates),
         "route_owners": len(owners),
@@ -331,6 +450,12 @@ def generate(out_dir: Path = OUT):
         "summary": summary,
         "routes": sorted(routes, key=lambda x: (x["owner"], x["file"], x["line"])),
         "call_edges": sorted(calls, key=lambda x: (x["file"], x["line"], x["source"], x["target"])),
+        "unresolved_decorator_edges": sorted(
+            unresolved, key=lambda x: (x["file"], x["line"], x["source"], x["target"])
+        ),
+        "registration_edges": sorted(
+            registration, key=lambda x: (x["file"], x["line"], x["source"], x["target"])
+        ),
         "dead_code_candidates": sorted(dead, key=lambda x: (x["confidence"], x["file"], x["line"])),
         "duplicate_function_groups": duplicates,
     }
@@ -341,7 +466,7 @@ def generate(out_dir: Path = OUT):
         encoding="utf-8",
     )
     (out_dir / "execution_audit_summary.json").write_text(
-        json.dumps(summary, indent=2, ensure_ascii=False) + "\n"
+        json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
     with (out_dir / "route_handlers.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(
@@ -362,6 +487,8 @@ def generate(out_dir: Path = OUT):
             "reference_count",
             "action",
             "decorated_route",
+            "has_registration_decorator",
+            "has_unresolved_decorator",
         ]
         w = csv.DictWriter(f, fieldnames=fields, lineterminator="\n")
         w.writeheader()
@@ -376,6 +503,8 @@ def generate(out_dir: Path = OUT):
         f"- Python files parsed: **{summary['python_files_parsed']}**",
         f"- FastAPI-style route handlers: **{summary['route_handlers']}**",
         f"- Static function-call edges: **{summary['call_edges']}**",
+        f"- Registration/dynamic-import edges (not tool executions): **{len(registration)}**",
+        f"- Unresolved decorator applications for review: **{len(unresolved)}**",
         f"- Dead-code candidates: **{summary['dead_code_candidates']}**",
         f"- Duplicate function groups: **{summary['duplicate_function_groups']}**",
         "- Automatic deletions: **0**",
@@ -404,7 +533,9 @@ def generate(out_dir: Path = OUT):
         "",
         "A candidate can be invoked dynamically through dependency injection, framework registration, reflection, plugins, task queues, or external entrypoints. Review and focused tests are mandatory before deletion.",
     ]
-    (out_dir / "EXECUTION_DEPENDENCY_AUDIT_REPORT.md").write_text("\n".join(md) + "\n")
+    (out_dir / "EXECUTION_DEPENDENCY_AUDIT_REPORT.md").write_text(
+        "\n".join(md) + "\n", encoding="utf-8"
+    )
     return payload
 
 
@@ -454,7 +585,7 @@ def main():
         check()
     else:
         generate()
-        (OUT / ".audit.sha256").write_text(digest() + "\n")
+        (OUT / ".audit.sha256").write_text(digest() + "\n", encoding="utf-8")
         print("execution dependency audit generated")
 
 

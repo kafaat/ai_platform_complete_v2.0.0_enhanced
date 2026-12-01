@@ -318,25 +318,6 @@ def _ece_unknown_prior_critical(fresh: dict) -> bool:
     return fresh.get("soil_ec") is None and bool(prior.get("critical"))
 
 
-def _extract_ec(soil_result) -> float | None:
-    """يستخرج التوصيل الكهربائيّ (EC، dS/m) من نتيجة فحص التربة (JSONB) — قرينة
-    الملوحة للنواة الزراعيّة. يتسامح مع أسماء المفاتيح الشائعة. None إن غاب."""
-    if not soil_result:
-        return None
-    if isinstance(soil_result, str):
-        try:
-            soil_result = json.loads(soil_result)
-        except (ValueError, TypeError):
-            return None
-    if not isinstance(soil_result, dict):
-        return None
-    for k in ("ec", "ec_ds_m", "ece", "salinity_ec", "ec_dsm"):
-        v = soil_result.get(k)
-        if isinstance(v, int | float):
-            return float(v)
-    return None
-
-
 async def _et0_from_weather_payload(
     data_json, lat, elevation_m, doy: int, *, tenant_id=None
 ) -> float | None:

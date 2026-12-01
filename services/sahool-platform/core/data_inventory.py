@@ -34,9 +34,9 @@ class DataSource:
     online: str  # 'required' | 'optional' | 'never'
     ground_truth: str | None
     criticality: str  # 'A' | 'B' | 'C'
-    status: str  # 'active' | 'planned' | 'rejected'
+    status: str  # 'active' | 'planned' | 'rejected' | 'offline'
     notes: str | None
-    trigger: str | None  # لـplanned status
+    trigger: str | None  # شرط التفعيل لـplanned أو offline
 
 
 @dataclass(frozen=True)

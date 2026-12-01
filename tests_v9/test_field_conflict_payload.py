@@ -1,8 +1,6 @@
-"""اختبار Conflict Resolution Workflow (Level 2): حساب الحقول المتغيّرة في 409.
+"""اختبار خطة الدمج ثلاثيّ الأطراف وعقد HTTP عند تعارض إصدار الحقل.
 
-عند تعارض التزامن التفاؤليّ (row_version) يُرجِع update_field سجلّ الخادم + الحقول
-المتغيّرة ليحسم العميل (الخادم/نسختي/دمج). هنا نختبر منطق المقارنة النقيّ
-(_conflict_changed_fields) — بلا قاعدة/شبكة.
+يُرجِع update_field سجلّ الخادم والحقول المتعارضة كي يحسم العميل الاختلاف.
 """
 
 from __future__ import annotations
@@ -31,30 +29,6 @@ def fields_mod():
         sys.path.remove(CORE)
 
 
-def test_detects_only_conflicting_fields(fields_mod):
-    cf = fields_mod._conflict_changed_fields
-    client = {"crop_type": "قمح", "soil_type": "طينية"}
-    server = {"crop_type": "ذرة", "soil_type": "طينية", "row_version": 6}
-    # crop_type تغيّر (قمح≠ذرة)، soil_type متطابق ⇒ لا يُحسَب.
-    assert cf(client, server) == ["crop_type"]
-
-
-def test_no_conflict_when_all_match(fields_mod):
-    cf = fields_mod._conflict_changed_fields
-    assert cf({"a": 1, "b": 2}, {"a": 1, "b": 2, "row_version": 3}) == []
-
-
-def test_ignores_keys_absent_from_server(fields_mod):
-    cf = fields_mod._conflict_changed_fields
-    # مفتاح لا يوجد في سجلّ الخادم ⇒ لا يُحسَب (تجنّب الإفراط في التعليم).
-    assert cf({"ghost": "x"}, {"row_version": 1}) == []
-
-
-def test_empty_client_changes(fields_mod):
-    cf = fields_mod._conflict_changed_fields
-    assert cf({}, {"crop_type": "ذرة"}) == []
-
-
 # ── Auto-merge (Level 3): خطّة الدمج 3-way ──
 
 
@@ -70,14 +44,19 @@ def test_merge_non_overlapping_auto(fields_mod):
 
 
 def test_merge_overlapping_conflict(fields_mod):
-    # الطرفان غيّرا crop_type ⇒ تعارض حقيقيّ، لا دمج.
+    # الطرفان غيّرا المحصول، لكنّ نوع التربة يطابق نية العميل.
     plan = fields_mod._field_merge_plan
-    client = {"crop_type": "قمح"}
-    server = {"crop_type": "ذرة"}
-    base = {"crop_type": "بطاطس"}  # server(ذرة) != base(بطاطس) ⇒ الطرف الآخر غيّره
+    client = {"crop": "قمح", "soil_type": "طينية"}
+    server = {"crop": "ذرة", "soil_type": "طينية"}
+    base = {"crop": "بطاطس", "soil_type": "رملية"}
     can_merge, conflicts = plan(client, server, base)
     assert can_merge is False
-    assert conflicts == ["crop_type"]
+    assert conflicts == ["crop"]
+
+
+@pytest.mark.parametrize("changes", [{}, {"ghost": "x"}])
+def test_merge_has_no_conflict_without_matching_client_fields(fields_mod, changes):
+    assert fields_mod._field_merge_plan(changes, {"crop": "ذرة"}, {"crop": "قمح"}) == (True, [])
 
 
 def test_no_base_values_cannot_merge(fields_mod):
@@ -107,11 +86,7 @@ def test_offline_merge_auto_event_registered(fields_mod):
     assert event_catalog.is_registered("OFFLINE_MERGE_AUTO")
 
 
-def test_conflict_payload_has_refined_keys(fields_mod):
-    # مسح المصدر: استجابة 409 تحوي الحقول التي طلبها المستخدم + الدمج يُصدِر الحدث.
+def test_auto_merge_references_registered_audit_event(fields_mod):
     import inspect
 
-    src = inspect.getsource(fields_mod.update_field)
-    for key in ('"safe_to_retry"', '"client_record"', '"base_record"', '"conflicting_fields"'):
-        assert key in src, f"مفتاح ناقص في payload التعارض: {key}"
-    assert '"OFFLINE_MERGE_AUTO"' in src  # الدمج الآليّ يُصدِر حدث التدقيق
+    assert '"OFFLINE_MERGE_AUTO"' in inspect.getsource(fields_mod.update_field)

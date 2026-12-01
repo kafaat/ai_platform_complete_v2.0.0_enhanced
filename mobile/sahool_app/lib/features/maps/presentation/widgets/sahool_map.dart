@@ -11,8 +11,7 @@
 //   • التدوير معطّل افتراضيّاً (إيماءة بإصبعين أثناء الرسم كانت تميل الخريطة
 //     بلا رجعة)؛ عند تفعيله تظهر البوصلة دائماً.
 //   • الكاميرا تتبع الحالة: [view] يُطبَّق كلّما تغيّر، و[controller] للأوامر.
-//   • حزمة بلا اتّصال ([offlinePackPath]) تُفتح وتُرسَم فعلاً فوق الشبكة
-//     (PMTiles/MBTiles)، مع شارة مصدر صادقة وتراجع آمن إلى الشبكة.
+//   • حزمة بلا اتّصال (PMTiles/MBTiles) مع شارة مصدر وطبقات متّجهة عند تعذّر فتحها.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -25,12 +24,11 @@ import 'package:sahool_app/core/widgets/state_views.dart';
 import '../../data/basemaps.dart';
 import '../../data/device_location.dart';
 import '../../data/maps_api.dart';
-import '../../data/offline_tiles.dart';
-import 'map_attribution.dart';
+import '../../data/offline_pack_store.dart';
+import 'map_tile_source.dart';
 import 'sahool_map_controller.dart';
 
-/// اسم الحزمة لترويسة User-Agent في طلبات البلاطات (سياسة OSM/CARTO).
-const kTileUserAgentPackage = 'ye.sahool.app';
+export 'map_tile_source.dart' show kTileUserAgentPackage;
 
 class SahoolMap extends StatefulWidget {
   const SahoolMap({
@@ -48,6 +46,7 @@ class SahoolMap extends StatefulWidget {
     this.locate = locateDevice,
     this.onTap,
     this.offlinePackPath,
+    this.packStore,
     this.extraAttributions = const [],
     this.mapsApi,
     this.tileProviderFactory,
@@ -77,6 +76,9 @@ class SahoolMap extends StatefulWidget {
   /// مسار حزمة .pmtiles/.mbtiles على الجهاز (نظام الملفّات لا assets).
   final String? offlinePackPath;
 
+  /// مخزن اختيار الحزمة النشط عند استخدام شاشة خريطة الحقول.
+  final OfflinePackStore? packStore;
+
   /// نسب طبقات إضافيّة (مثل بيانات Sentinel لطبقة المؤشّر).
   final List<String> extraAttributions;
 
@@ -95,18 +97,8 @@ class SahoolMapState extends State<SahoolMap> {
   bool _ownsController = false;
   late Basemap _basemap;
 
-  OpenedOfflinePack? _pack;
-  String? _packError;
-  int _packGeneration = 0;
-
-  bool _terrainOn = false;
+  Map<String, String>? _terrainHeaders;
   bool _terrainBusy = false;
-
-  // مزوّدو البلاطات يُحفظون عبر عمليّات البناء: مزوّد جديد في كلّ بناء يسرّب عميل
-  // HTTP (TileLayer لا يتخلّص إلّا من مزوّده الأخير). يُصفَّر حين يتغيّر مفتاح
-  // الطبقة فيتخلّص TileLayer القديم منه.
-  TileProvider? _baseProvider;
-  TileProvider? _terrainProvider;
 
   double _rotation = 0;
   LocationFix? _fix;
@@ -115,7 +107,6 @@ class SahoolMapState extends State<SahoolMap> {
 
   SahoolMapController get controller => _ctrl;
   Basemap get basemap => _basemap;
-  OpenedOfflinePack? get offlinePack => _pack;
 
   MapsApi get _api => widget.mapsApi ?? MapsApi.instance;
 
@@ -125,7 +116,6 @@ class SahoolMapState extends State<SahoolMap> {
     _ownsController = widget.controller == null;
     _ctrl = widget.controller ?? SahoolMapController();
     _basemap = Basemaps.byId(widget.initialBasemapId);
-    _openPack(widget.offlinePackPath);
   }
 
   @override
@@ -142,38 +132,6 @@ class SahoolMapState extends State<SahoolMap> {
     // الكاميرا تتبع الحالة: هدف جديد ⇒ حرّك.
     final v = widget.view;
     if (v != null && v != old.view) _ctrl.show(v);
-    if (widget.offlinePackPath != old.offlinePackPath) {
-      _openPack(widget.offlinePackPath);
-    }
-  }
-
-  Future<void> _openPack(String? path) async {
-    final gen = ++_packGeneration;
-    final old = _pack;
-    if (path == null) {
-      if (old != null || _packError != null) {
-        setStateIfMounted(() {
-          _pack = null;
-          _packError = null;
-        });
-      }
-      await old?.dispose();
-      return;
-    }
-    final result = await openOfflinePack(path);
-    if (!mounted || gen != _packGeneration) {
-      await result.pack?.dispose(); // طلب أحدث سبقه أو أُزيلت الشاشة
-      return;
-    }
-    setState(() {
-      _pack = result.pack;
-      _packError = result.error;
-    });
-    await old?.dispose();
-  }
-
-  void setStateIfMounted(VoidCallback f) {
-    if (mounted) setState(f);
   }
 
   void _onMapReady() {
@@ -194,8 +152,6 @@ class SahoolMapState extends State<SahoolMap> {
     _events?.cancel();
     _ctrl.detach();
     if (_ownsController) _ctrl.dispose();
-    _packGeneration++;
-    _pack?.dispose();
     super.dispose();
   }
 
@@ -203,22 +159,16 @@ class SahoolMapState extends State<SahoolMap> {
 
   void selectBasemap(Basemap b) {
     if (b.id == _basemap.id) return;
-    setState(() {
-      _basemap = b;
-      _baseProvider = null;
-    });
+    setState(() => _basemap = b);
     widget.onBasemapChanged?.call(b);
   }
 
   Future<void> setTerrain(bool on) async {
     if (!on) {
-      setState(() {
-        _terrainOn = false;
-        _terrainProvider = null;
-      });
+      setState(() => _terrainHeaders = null);
       return;
     }
-    if (_terrainBusy) return;
+    if (widget.offlinePackPath != null || _terrainBusy) return;
     setState(() => _terrainBusy = true);
     try {
       final t = await _api.terrainTileJson();
@@ -233,13 +183,7 @@ class SahoolMapState extends State<SahoolMap> {
       }
       final headers = await _api.tileHeaders();
       if (!mounted) return;
-      setState(() {
-        _terrainProvider = NetworkTileProvider(
-          headers: headers,
-          silenceExceptions: true,
-        );
-        _terrainOn = true;
-      });
+      setState(() => _terrainHeaders = headers);
     } catch (e) {
       if (mounted) showSnack(context, apiErrorMessage(e), error: true);
     } finally {
@@ -313,7 +257,7 @@ class SahoolMapState extends State<SahoolMap> {
                     ? 'جارٍ التحقّق من توفّر التضاريس…'
                     : 'يظهر فقط حين يكون نموذج الارتفاع مُهيّأً على الخادم',
               ),
-              value: _terrainOn,
+              value: _terrainHeaders != null,
               onChanged: _terrainBusy
                   ? null
                   : (v) async {
@@ -330,38 +274,6 @@ class SahoolMapState extends State<SahoolMap> {
   }
 
   // ── البناء ───────────────────────────────────────────────────────────
-
-  List<String> get _attributions => [
-    _basemap.attribution,
-    if (_pack != null) 'خريطة محفوظة: ${_pack!.path.split('/').last}',
-    if (_terrainOn) 'Terrain: SAHOOL raster-service (DEM)',
-    ...widget.extraAttributions,
-  ];
-
-  Widget _baseLayer(BuildContext context) => TileLayer(
-    key: ValueKey('basemap-layer-${_basemap.id}'),
-    urlTemplate: _basemap.resolvedUrl,
-    subdomains: _basemap.subdomains,
-    retinaMode: _basemap.retina && RetinaMode.isHighDensity(context),
-    maxNativeZoom: _basemap.maxZoom,
-    userAgentPackageName: kTileUserAgentPackage,
-    tileProvider: _baseProvider ??=
-        widget.tileProviderFactory?.call() ??
-        NetworkTileProvider(silenceExceptions: true),
-  );
-
-  Widget? _packLayer() {
-    final p = _pack;
-    if (p == null) return null;
-    return TileLayer(
-      key: ValueKey('offline-pack-${p.path}'),
-      tileProvider: p.tileProvider,
-      tileBounds: p.bounds,
-      minNativeZoom: p.minZoom ?? 0,
-      maxNativeZoom: p.maxZoom ?? 19,
-      userAgentPackageName: kTileUserAgentPackage,
-    );
-  }
 
   List<Widget> _locationLayers(BuildContext context) {
     final fix = _fix;
@@ -412,69 +324,61 @@ class SahoolMapState extends State<SahoolMap> {
     final flags = widget.allowRotation
         ? InteractiveFlag.all
         : InteractiveFlag.all & ~InteractiveFlag.rotate;
-    final packLayer = _packLayer();
-    return Stack(
-      children: [
-        FlutterMap(
-          mapController: _ctrl.map,
-          options: MapOptions(
-            initialCameraFit: view.cameraFit,
-            initialCenter: view.initialCenter,
-            initialZoom: view.initialZoom,
-            minZoom: 3,
-            maxZoom: 20,
-            interactionOptions: InteractionOptions(flags: flags),
-            onMapReady: _onMapReady,
-            onTap: widget.onTap == null ? null : (_, p) => widget.onTap!(p),
-          ),
-          children: [
-            _baseLayer(context),
-            if (packLayer != null) packLayer,
-            if (_terrainOn && _terrainProvider != null)
-              TileLayer(
-                key: const ValueKey('terrain-hillshade'),
-                urlTemplate: _api.hillshadeTileUrl(),
-                minNativeZoom: 8,
-                maxNativeZoom: 17,
-                userAgentPackageName: kTileUserAgentPackage,
-                tileProvider: _terrainProvider,
-                tileBuilder: (context, tile, _) =>
-                    Opacity(opacity: 0.7, child: tile),
-              ),
-            ...widget.layers,
-            ..._locationLayers(context),
-          ],
-        ),
-        PositionedDirectional(
-          top: SahoolSpacing.sm,
-          start: SahoolSpacing.sm,
-          end: 72, // يترك عمود الأدوات حرّاً
-          child: Align(
-            alignment: AlignmentDirectional.topStart,
-            child: _SourceBadge(offline: _pack != null, packError: _packError),
-          ),
-        ),
-        PositionedDirectional(
-          top: SahoolSpacing.sm,
-          end: SahoolSpacing.sm,
-          child: _controls(),
-        ),
-        PositionedDirectional(
-          bottom: SahoolSpacing.xs,
-          start: SahoolSpacing.xs,
-          child: MapAttribution(sources: _attributions),
-        ),
-        ...widget.overlays,
+    final terrainHeaders = _terrainHeaders;
+    return MapTileSource(
+      basemap: _basemap,
+      offlinePackPath: widget.offlinePackPath,
+      packStore: widget.packStore,
+      tileProviderFactory: widget.tileProviderFactory,
+      showOnlineBadge: true,
+      onlineAttributions: [
+        _basemap.attribution,
+        if (terrainHeaders != null) 'Terrain: SAHOOL raster-service (DEM)',
       ],
+      extraAttributions: widget.extraAttributions,
+      builder: (context, baseLayer, online) => Stack(
+        children: [
+          FlutterMap(
+            mapController: _ctrl.map,
+            options: MapOptions(
+              initialCameraFit: view.cameraFit,
+              initialCenter: view.initialCenter,
+              initialZoom: view.initialZoom,
+              minZoom: 3,
+              maxZoom: 20,
+              interactionOptions: InteractionOptions(flags: flags),
+              onMapReady: _onMapReady,
+              onTap: widget.onTap == null ? null : (_, p) => widget.onTap!(p),
+            ),
+            children: [
+              if (baseLayer != null) baseLayer,
+              if (online && terrainHeaders != null)
+                _TerrainTileLayer(
+                  key: ObjectKey(terrainHeaders),
+                  headers: terrainHeaders,
+                  url: _api.hillshadeTileUrl(),
+                ),
+              ...widget.layers,
+              ..._locationLayers(context),
+            ],
+          ),
+          PositionedDirectional(
+            top: SahoolSpacing.sm,
+            end: SahoolSpacing.sm,
+            child: _controls(online: online),
+          ),
+          ...widget.overlays,
+        ],
+      ),
     );
   }
 
-  Widget _controls() {
+  Widget _controls({required bool online}) {
     final showCompass = widget.allowRotation || _rotation != 0;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (widget.showBasemapSwitcher)
+        if (widget.showBasemapSwitcher && online)
           MapControlButton(
             key: const ValueKey('map-layers'),
             icon: Icons.layers_outlined,
@@ -565,54 +469,34 @@ class MapControlButton extends StatelessWidget {
   }
 }
 
-class _SourceBadge extends StatelessWidget {
-  const _SourceBadge({required this.offline, this.packError});
-  final bool offline;
-  final String? packError;
+class _TerrainTileLayer extends StatefulWidget {
+  const _TerrainTileLayer({
+    super.key,
+    required this.headers,
+    required this.url,
+  });
+
+  final Map<String, String> headers;
+  final String url;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final t = context.tokens;
-    final text = packError != null
-        ? 'الخريطة المحفوظة غير متاحة ($packError) — تُعرض خريطة الشبكة'
-        : (offline ? 'خريطة محفوظة على الجهاز' : 'خريطة الشبكة');
-    return Semantics(
-      liveRegion: packError != null,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: scheme.surface.withValues(alpha: 0.88),
-          borderRadius: SahoolRadius.smAll,
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: SahoolSpacing.sm,
-            vertical: SahoolSpacing.xs,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                packError != null
-                    ? Icons.warning_amber_rounded
-                    : (offline ? Icons.offline_pin_outlined : Icons.public),
-                size: SahoolSizes.iconSm,
-                color: packError != null ? t.warning : t.muted,
-              ),
-              const SizedBox(width: SahoolSpacing.xs),
-              Flexible(
-                child: Text(
-                  text,
-                  key: const ValueKey('map-source-badge'),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: SahoolType.caption, color: t.ink),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  State<_TerrainTileLayer> createState() => _TerrainTileLayerState();
+}
+
+class _TerrainTileLayerState extends State<_TerrainTileLayer> {
+  late final _provider = NetworkTileProvider(
+    headers: widget.headers,
+    silenceExceptions: true,
+  );
+
+  @override
+  Widget build(BuildContext context) => TileLayer(
+    key: const ValueKey('terrain-hillshade'),
+    urlTemplate: widget.url,
+    minNativeZoom: 8,
+    maxNativeZoom: 17,
+    userAgentPackageName: kTileUserAgentPackage,
+    tileProvider: _provider,
+    tileBuilder: (context, tile, _) => Opacity(opacity: 0.7, child: tile),
+  );
 }

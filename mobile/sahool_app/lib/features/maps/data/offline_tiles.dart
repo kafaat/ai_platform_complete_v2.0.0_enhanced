@@ -4,8 +4,7 @@
 // • الحزمتان **نقطيّتان فقط** (png/jpg/webp): flutter_map_pmtiles 1.0.5 و
 //   flutter_map_mbtiles 1.0.4 مزوّدا بلاطات raster. حزمة متّجهة (mvt/pbf) تُرفَض
 //   بسبب صريح بدل خريطة فارغة صامتة.
-// • fail-safe: ملفّ مفقود/تالف ⇒ [OfflinePackOpenResult.error] والخريطة تبقى على
-//   الشبكة، لا تعطّل.
+// • ملفّ مفقود/تالف ⇒ [OfflinePackOpenResult.error] وتبقى الطبقات المتّجهة قابلة للاستخدام.
 // • المالك يغلق الحزمة بـ[OpenedOfflinePack.dispose] (قاعدة SQLite / ملفّ PMTiles).
 //   TileLayer يستدعي dispose على مزوّده عند زواله؛ المزوّدان هنا لا يملكان المصدر
 //   فإغلاقه مسؤوليّة الحزمة وحدها.
@@ -18,6 +17,8 @@ import 'package:latlong2/latlong.dart';
 import 'package:mbtiles/mbtiles.dart';
 
 enum OfflinePackFormat { pmtiles, mbtiles }
+
+typedef OfflinePackOpener = Future<OfflinePackOpenResult> Function(String);
 
 /// صيغة الحزمة من امتداد الملفّ؛ null ⇒ ليست حزمة بلاطات.
 OfflinePackFormat? offlinePackFormatOf(String path) {
@@ -37,6 +38,7 @@ class OpenedOfflinePack {
     this.minZoom,
     this.maxZoom,
     this.bounds,
+    this.attribution,
   });
 
   final String path;
@@ -44,6 +46,7 @@ class OpenedOfflinePack {
   final int? minZoom;
   final int? maxZoom;
   final LatLngBounds? bounds;
+  final String? attribution;
 
   /// مزوّد البلاطات (واحد لكلّ حزمة كي لا تُعاد تحميل البلاطات مع كلّ بناء):
   /// [PmTilesTileProvider] أو [MbTilesTileProvider].
@@ -79,21 +82,27 @@ Future<OfflinePackOpenResult> openOfflinePack(String path) async {
     );
   }
   try {
-    if (!await File(path).exists()) {
+    final file = File(path);
+    if (!await file.exists()) {
       return const OfflinePackOpenResult.failed('ملفّ الحزمة غير موجود');
     }
     switch (format) {
       case OfflinePackFormat.pmtiles:
-        final provider = await PmTilesTileProvider.fromSource(path);
+        final provider = await PmTilesTileProvider.fromSource(
+          file.absolute.path,
+        );
         final archive = provider.archive;
-        if (archive.tileType.name == 'mvt') {
-          await archive.close();
-          return const OfflinePackOpenResult.failed(
-            'حزمة متّجهة (MVT) — التطبيق يعرض الحزم النقطيّة فقط',
+        var accepted = false;
+        try {
+          final formatName = archive.tileType.name;
+          final invalid = _validateRaster(
+            formatName,
+            archive.minZoom,
+            archive.maxZoom,
           );
-        }
-        return OfflinePackOpenResult.ok(
-          OpenedOfflinePack._(
+          if (invalid != null) return invalid;
+          final metadata = await archive.metadata;
+          final pack = OpenedOfflinePack._(
             path,
             format,
             provider,
@@ -106,32 +115,48 @@ Future<OfflinePackOpenResult> openOfflinePack(String path) async {
               archive.maxPosition.latitude,
               archive.maxPosition.longitude,
             ),
-          ),
-        );
-      case OfflinePackFormat.mbtiles:
-        final db = MbTiles(mbtilesPath: path);
-        final meta = db.getMetadata();
-        final fmt = meta.format.toLowerCase();
-        if (fmt == 'pbf' || fmt == 'mvt') {
-          db.dispose();
-          return const OfflinePackOpenResult.failed(
-            'حزمة متّجهة (pbf) — التطبيق يعرض الحزم النقطيّة فقط',
+            attribution: _plainAttribution(
+              metadata is Map ? metadata['attribution'] : null,
+            ),
           );
+          accepted = true;
+          return OfflinePackOpenResult.ok(pack);
+        } finally {
+          if (!accepted) await archive.close();
         }
-        final b = meta.bounds;
-        return OfflinePackOpenResult.ok(
-          OpenedOfflinePack._(
+      case OfflinePackFormat.mbtiles:
+        final db = MbTiles(mbtilesPath: path, gzip: false);
+        var accepted = false;
+        try {
+          final meta = db.getMetadata();
+          final minZoom = meta.minZoom?.round();
+          final maxZoom = meta.maxZoom?.round();
+          final invalid = _validateRaster(
+            meta.format.toLowerCase(),
+            minZoom,
+            maxZoom,
+          );
+          if (invalid != null) return invalid;
+          // يختبر بنية جدول البلاطات؛ وجود بلاطة في هذا الموضع ليس شرطاً.
+          db.getTile(z: 0, x: 0, y: 0);
+          final b = meta.bounds;
+          final pack = OpenedOfflinePack._(
             path,
             format,
-            MbTilesTileProvider(mbtiles: db),
+            MbTilesTileProvider(mbtiles: db, silenceTileNotFound: false),
             () async => db.dispose(),
-            minZoom: meta.minZoom?.round(),
-            maxZoom: meta.maxZoom?.round(),
+            minZoom: minZoom,
+            maxZoom: maxZoom,
             bounds: b == null
                 ? null
                 : _bounds(b.bottom, b.left, b.top, b.right),
-          ),
-        );
+            attribution: _plainAttribution(meta.attributionHtml),
+          );
+          accepted = true;
+          return OfflinePackOpenResult.ok(pack);
+        } finally {
+          if (!accepted) db.dispose();
+        }
     }
   } catch (_) {
     return const OfflinePackOpenResult.failed(
@@ -139,6 +164,28 @@ Future<OfflinePackOpenResult> openOfflinePack(String path) async {
     );
   }
 }
+
+OfflinePackOpenResult? _validateRaster(
+  String format,
+  int? minZoom,
+  int? maxZoom,
+) {
+  if (format == 'pbf' || format == 'mvt') {
+    return const OfflinePackOpenResult.failed(
+      'حزمة متّجهة — التطبيق يعرض الحزم النقطيّة فقط',
+    );
+  }
+  if (!const {'png', 'jpg', 'jpeg', 'webp', 'avif'}.contains(format)) {
+    return const OfflinePackOpenResult.failed('صيغة بلاطات غير مدعومة');
+  }
+  if ((minZoom ?? 0) < 0 || (maxZoom ?? 19) < (minZoom ?? 0)) {
+    return const OfflinePackOpenResult.failed('نطاق تكبير الحزمة غير صالح');
+  }
+  return null;
+}
+
+String? _plainAttribution(Object? value) =>
+    value is String ? value.replaceAll(RegExp(r'<[^>]*>'), '').trim() : null;
 
 LatLngBounds? _bounds(double s, double w, double n, double e) {
   if (![s, w, n, e].every((v) => v.isFinite)) return null;

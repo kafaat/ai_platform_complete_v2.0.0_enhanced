@@ -71,9 +71,12 @@ class _FakeConn:
     DELETE لمعرّف بعينه يرفع — لِاختبار التراجع.
     """
 
-    def __init__(self, *, fetchrow=None, fetchval=None, fail_delete_on=None):
+    def __init__(
+        self, *, fetchrow=None, fetchval=None, fail_delete_on=None, update_result="UPDATE 1"
+    ):
         self._fetchrow = fetchrow or (lambda sql, *a: None)
         self._fetchval = fetchval or (lambda sql, *a: 0)
+        self.update_result = update_result
         self.fail_delete_on = fail_delete_on
         self.executes: list[tuple[str, tuple]] = []
 
@@ -95,6 +98,8 @@ class _FakeConn:
             and args[0] == self.fail_delete_on
         ):
             raise RuntimeError("delete failed — اتّصال متقطّع")
+        if sql.startswith("UPDATE"):
+            return self.update_result
         return "DELETE 1" if sql.startswith("DELETE") else "INSERT 0 1"
 
 
@@ -527,3 +532,73 @@ async def test_rejected_self_intersection_names_the_cause(fields_mod, monkeypatc
     assert "تتقاطع" in detail["message_ar"]
     assert "أعد رسم" in detail["message_ar"]
     assert conn.executes == []
+
+
+@pytest.mark.parametrize("owns_field", [True, False], ids=["same_tenant", "different_tenant"])
+def test_patch_overlapping_changes_respects_tenant_scope(fields_mod, monkeypatch, owns_field):
+    from api.platform_runtime import get_current_user
+    from core.canonical_schemas import UserRole, UserSchema
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    owner_tenant = "00000000-0000-0000-0000-000000000001"
+    tenant_id = owner_tenant if owns_field else "00000000-0000-0000-0000-000000000002"
+    user = UserSchema(user_id="7", tenant_id=tenant_id, role=UserRole.OWNER, name_ar="مالك")
+    client_record = {"crop": "قمح", "irrigation_type": "drip"}
+    base_record = {"crop": "بطاطس", "irrigation_type": "pivot"}
+
+    def fetchval(sql, *args):
+        assert "SELECT 1 FROM fields" in sql and args == ("fld-1",)
+        return 1 if owns_field else None
+
+    def fetchrow(sql, *args):
+        assert "tenant_id = $2::uuid FOR UPDATE" in sql and args == ("fld-1", owner_tenant)
+        return {
+            "field_id": "fld-1",
+            "farm_id": "farm-1",
+            "name": "حقل",
+            "crop": "ذرة",
+            "soil_type": "طينية",
+            "irrigation_type": "drip",
+            "row_version": 6,
+            "area_ha": 2.0,
+            "geometry": None,
+            "manager": None,
+            "lat": None,
+            "lon": None,
+        }
+
+    conn = _FakeConn(fetchrow=fetchrow, fetchval=fetchval, update_result="UPDATE 0")
+
+    def scoped(actor):
+        assert actor is user
+        return _FakeTenantConn(conn)
+
+    monkeypatch.setattr(fields_mod, "tenant_connection", scoped)
+    app = FastAPI()
+    app.dependency_overrides[get_current_user] = lambda: user
+    app.include_router(fields_mod.router)
+    response = TestClient(app).patch(
+        "/api/v1/fields/fld-1",
+        json={**client_record, "base_version": 5, "base_values": base_record},
+    )
+    if not owns_field:
+        assert response.status_code == 404, response.text
+        assert conn.executes == []
+        return
+
+    assert response.status_code == 409, response.text
+    detail = response.json()["detail"]
+    assert detail["error"] == "version_conflict"
+    assert detail["conflict"] is True
+    assert detail["safe_to_retry"] is False
+    assert detail["server_version"] == detail["current_version"] == 6
+    assert detail["client_version"] == detail["base_version"] == detail["your_base_version"] == 5
+    assert detail["server_record"]["crop"] == "ذرة"
+    assert detail["client_record"] == client_record
+    assert detail["base_record"] == base_record
+    assert detail["conflicting_fields"] == detail["changed_fields"] == ["crop"]
+    assert len(conn.executes) == 1
+    sql, params = conn.executes[0]
+    assert sql.startswith("UPDATE fields") and "AND row_version =" in sql
+    assert params[-2:] == ("fld-1", 5)

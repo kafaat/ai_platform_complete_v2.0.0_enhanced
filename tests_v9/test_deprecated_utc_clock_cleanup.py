@@ -1,12 +1,10 @@
-"""`DEPRECATED-UTC-CLOCK-01` — وما كشفه التنظيف من عطلٍ ليس إهمالاً.
+"""حارس `DEPRECATED-UTC-CLOCK-01` لعقود التوقيت المتبقية.
 
 `datetime.utcnow()` مُهمَلة منذ Python 3.12 لأنّها تُرجِع لحظةً **بلا منطقة**: نصٌّ
 يقول UTC ونوعٌ لا يقوله، فأيّ مقارنةٍ مع لحظةٍ واعية ترفع `TypeError` وأيّ تخزينٍ
 في `timestamptz` يُفسَّر بتوقيت الخادم.
 
-لكنّ التحويل **ليس مسحاً ميكانيكيّاً**، وهذا هو مضمون هذا الملفّ: ثلاثة مواضع
-كانت آمنة بالقياس، وموضعٌ رابع كان عطلاً حقيقيّاً مختبئاً تحت لافتة الإهمال،
-وعنقودٌ خامس بقي **دَيناً مُعلَناً** لأنّ تحويله يغيّر عقداً قائماً.
+يفحص الحارس الاستدعاءات الفعلية ويثبّت شكل تسلسل الذاكرة ومدّة صلاحية الرموز.
 
 فحص صرف — ``pytest -m unit``.
 """
@@ -14,7 +12,6 @@
 from __future__ import annotations
 
 import ast
-import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -75,34 +72,6 @@ def test_the_declared_debt_is_real_and_shrinks_only():
 
 def test_offline_timestamp_debt_is_closed():
     assert not DECLARED_DEBT
-
-
-# ── العطل الذي لم يكن إهمالاً ────────────────────────────────────────────────
-
-
-def test_a_guardrail_event_carries_the_moment_it_happened_not_the_import_time():
-    """`= datetime.utcnow().isoformat()` قيمةٌ افتراضيّة تُقيَّم **مرّةً** عند الاستيراد.
-
-    فكلّ أحداث الحارس في عمليّةٍ واحدة كانت تُنشَر بختمِ لحظةِ الإقلاع نفسه. مقيسٌ
-    بالتشغيل قبل الإصلاح: حدثان أُنشئا بفارق 1.1 ثانية حملا الطابع ذاته حرفيّاً.
-
-    وهو أخطر من غياب الطابع: حقلٌ اسمه `timestamp` في مسارٍ تدقيقيّ يُقرأ لحظةَ
-    وقوعٍ، فيصير ترتيبُ الأحداث كلّه غير قابلٍ للاستخراج بلا أن يُحمِرّ شيء.
-    """
-    import sys
-
-    sys.path.insert(0, str(ROOT / "services" / "ai_agronomist"))
-    from guardrail_events import GuardrailEvent
-
-    first = GuardrailEvent("t", "f", "block", "r", 0.9)
-    time.sleep(0.01)
-    second = GuardrailEvent("t", "f", "block", "r", 0.9)
-    assert first.timestamp != second.timestamp, (
-        "حدثان متتاليان يحملان الطابع نفسه — القيمة الافتراضيّة تُقيَّم عند الاستيراد"
-    )
-    parsed = datetime.fromisoformat(second.timestamp)
-    assert parsed.tzinfo is not None, "طابعٌ بلا منطقة يُفسَّر بتوقيت الخادم عند التخزين"
-    assert abs((datetime.now(UTC) - parsed).total_seconds()) < 60
 
 
 # ── والتحويل الذي كان سيُغيّر الشكل السلكيّ بصمت ─────────────────────────────

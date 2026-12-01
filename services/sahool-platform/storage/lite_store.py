@@ -406,8 +406,16 @@ def add_yield(
         )
 
 
-def yields_for_district(district_id, crop=None, db_path: Path = DEFAULT_DB) -> list[dict]:
-    with connect(db_path) as conn:
+def yields_for_district(
+    district_id, crop=None, db_path: Path = DEFAULT_DB, *, read_only: bool = False
+) -> list[dict]:
+    connection = (
+        closing(sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True))
+        if read_only
+        else connect(db_path)
+    )
+    with connection as conn:
+        conn.row_factory = sqlite3.Row
         q = "SELECT * FROM yield_records WHERE district_id=? AND verified=1"
         params = [district_id]
         if crop:

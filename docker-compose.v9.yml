@@ -3210,6 +3210,7 @@ services:
       WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-5}
       OUTBOX_MAX_ATTEMPTS: ${OUTBOX_MAX_ATTEMPTS:-5}
       PHYSICAL_ACTUATION_ENABLED: ${PHYSICAL_ACTUATION_ENABLED:-false}
+      # Keep external execution disabled until an approved executor and result contract are available.
       PLUGIN_EXECUTION_ENABLED: ${PLUGIN_EXECUTION_ENABLED:-false}
       MODEL_SERVING_ROLLBACK_ENABLED: ${MODEL_SERVING_ROLLBACK_ENABLED:-false}
     command:

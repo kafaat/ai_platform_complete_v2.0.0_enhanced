@@ -2,7 +2,7 @@
 import {
   useQuery, useMutation, useQueryClient,
   UseQueryResult, UseMutationResult,
-  useInfiniteQuery,
+  useInfiniteQuery, skipToken,
 } from '@tanstack/react-query';
 import {
   kongApi, indicatorsApi, vegetationApi,
@@ -12,7 +12,7 @@ import {
   analyzeWaterSample, runPestEscalation, getFieldRecommendation,
   startAnalyzeFieldIntelligence, getFieldIntelligenceJob, cancelFieldIntelligenceJob, fieldIntelligencePollDelay, getCostAnalytics,
   getYieldAnalysis, type YieldAnalysisResult,
-  getFarmSummary, getFieldReportSummary, getSeasonReportSummary,
+  getFarmSummary, getFieldReportSummary,
   simulateSeason, type SeasonSimResult,
   computeIrrigationPlan, type IrrigationPlanInput, type IrrigationPlanResult,
   computeCropDecision, type CropDecisionInput, type CropDecisionResult,
@@ -22,7 +22,7 @@ import {
   type FieldRecommendationInput, type RecommendationResult,
   type FieldIntelInput, type FieldIntelJobStatus,
   type CostAnalytics,
-  type FarmSummary, type FieldReportSummary, type SeasonReportSummary,
+  type FarmSummary, type FieldReportSummary,
   // ── الأنظمة الجديدة (شاشات الويب): مخزون/معدّات/أجهزة/ري تشغيلي/مرجعيّة/وثائق ──
   getInventoryItems, getExpiringBatches, createInventoryItem, addInventoryBatch,
   type InventoryItem, type ExpiringBatch, type NewInventoryItem, type NewInventoryBatch,
@@ -30,17 +30,16 @@ import {
   type Equipment, type EquipmentCreateInput, type MaintenanceRecord, type MaintenanceCreateInput,
   fetchActivities, createActivity,
   type Activity, type ActivityCreateInput,
-  fetchIrrigationAdvice, fetchDiseaseRisk,
-  type IrrigationAdvice, type DiseaseRisk,
+  fetchDiseaseRisk, type DiseaseRisk,
   fetchFieldRecommendations,
   type FieldRecommendationsResult,
-  fetchAlerts, createAlert, acknowledgeAlert, evaluateFieldAlerts, runAllFieldsAlerts,
-  type AlertRecord, type AlertCreateInput, type AlertListFilters, type AlertEvaluateResult,
+  fetchAlerts, acknowledgeAlert, evaluateFieldAlerts, runAllFieldsAlerts,
+  type AlertRecord, type AlertListFilters, type AlertEvaluateResult,
   type AlertsRunResult,
   fetchNotificationPreferences, updateNotificationPreferences,
   type NotificationPreferences,
-  listDevices, registerDevice, getDeviceTelemetry, recordTelemetry, getFieldSoilMoisture,
-  type Device, type DeviceRegisterInput, type TelemetryPoint, type TelemetryRecordInput,
+  listDevices, registerDevice, getDeviceTelemetry, getFieldSoilMoisture,
+  type Device, type DeviceRegisterInput, type TelemetryPoint,
   type FieldSoilMoisture,
   fetchFleetHealth, type FleetHealth,
   fetchOperationsSummary, type OperationsSummary,
@@ -66,15 +65,10 @@ import {
   // ── إعادة تشغيل الموسم (Agronomic Replay): خطّ زمنيّ واحد قابل للـscrub ──
   fetchAgronomicReplay, type AgronomicReplayResult,
   fetchFieldTerrain, type FieldTerrain,
-  fetchFieldState, type FieldStateFull,
   fetchFieldImageryTimeline, type ImageryTimeline,
   refreshFieldImagery,
   // ── مساحة عمل الحقل (Field Workspace Map): ملخّص + طبقات + خطّ زمنيّ ──
   fetchFieldWorkspace, type FieldWorkspace,
-  // ── استيراد حدّ حقل من ملفّ/نقاط GPS (بدل الرسم اليدويّ) ──
-  importField, type FieldImportInput,
-  // ── دمج/انقسام الحقول ذرّيّاً (نقطتا backend تستبدلان لاذرّيّة الواجهة) ──
-  mergeFields, splitField, type FieldMergeInput, type FieldSplitInput,
   // ── حالة المعايرة الإقليميّة (قراءة فقط) ──
   fetchCalibration, type CalibrationOverview,
   // ── منضدة المعايرة (Calibration Workbench): مقارنة/اقتراح/موافقة/رفض/تدقيق ──
@@ -111,7 +105,8 @@ import {
   type ProductivityObservationInput, type ProductivityZoneResult,
   type ZoneSamplingPlanResult, type DailyAiBriefResult,
 } from '../services/api';
-import { useAuthQueryIdentity, useAuthStore, UNAUTH_TENANT_KEY } from './useAuth';
+import { useAuthQueryIdentity, useAuthSessionQueryIdentity, useAuthStore, UNAUTH_TENANT_KEY } from './useAuth';
+import { getAuthScope } from '../lib/authStorage';
 import { useDashboardKPIs } from './useIndicators';
 import { buildSoilWorkspaceSummary, type SoilWorkspaceSummary } from '../lib/soilWorkspace';
 import { unwrapList } from '../lib/paginated';
@@ -125,8 +120,6 @@ export const QK = {
   ndviCurrent:      (fid: string)        => ['vegetation', 'ndvi', fid],
   timeseries:       (fid: string, d: number) => ['vegetation', 'ts', fid, d],
   weatherForecast:  (lat: number, lon: number) => ['weather', 'forecast', lat, lon],
-  weatherWofost:    (lat: number, lon: number, days: number) => ['weather', 'wofost', lat, lon, days],
-  weatherHistory:   (lat: number, lon: number, days: number) => ['weather', 'history', lat, lon, days],
   soilParams:       (fid: string)        => ['soil', 'params', fid],
   soilNRec:         (fid: string)        => ['soil', 'nrec', fid],
   soilProfileSnap:  (fid: string)        => ['soil', 'profile-snapshot', fid],
@@ -140,7 +133,6 @@ export const QK = {
   tasks:            (tid: string, fid?: string) => ['tasks', tid, fid ?? 'all'],
   activities:       (tid: string, fid: string) => ['activities', tid, fid],
   seasons:          (tid: string, fid: string) => ['seasons', tid, fid],
-  irrigationAdvice: (tid: string, fid: string) => ['weather-advice', 'irrigation', tid, fid],
   diseaseRisk:      (tid: string, fid: string) => ['weather-advice', 'disease', tid, fid],
   fieldRecs:        (tid: string, fid: string) => ['field-recommendations', tid, fid],
   alerts:           (tid: string)        => ['alerts', tid],
@@ -159,7 +151,6 @@ export const QK = {
   yieldAnalysis:    (tid: string, fid: string, season: string) => ['analysis', 'yield', tid, fid, season],
   farmSummary:      (tid: string)        => ['reports', 'farm-summary', tid],
   fieldReport:      (tid: string, fid: string) => ['reports', 'field', tid, fid],
-  seasonReport:     (tid: string, sid: string) => ['reports', 'season', tid, sid],
   // الأنظمة الجديدة (شاشات الويب)
   inventoryItems:   (tid: string)        => ['inventory', 'items', tid],
   inventoryExpiring:(tid: string, d: number) => ['inventory', 'expiring', tid, d],
@@ -178,9 +169,6 @@ export const QK = {
   health:                                   ['health', 'all'],
   labSamples:       (tid: string, fid?: string) => ['lab', 'samples', tid, fid ?? 'all'],
   labContext:       (tid: string, fid: string) => ['lab', 'context', tid, fid],
-  productivityZones:(tid: string, fid: string, n: number) => ['productivity-zones', tid, fid, n],
-  zoneSamplingPlan: (tid: string, fid: string, n: number) => ['zone-sampling-plan', tid, fid, n],
-  dailyAiBrief:     (tid: string, fid: string) => ['daily-ai-brief', tid, fid],
 } as const;
 
 // ── Types ──────────────────────────────────────────────────────
@@ -361,17 +349,6 @@ export function useAnalyzeVegetation() {
       qc.invalidateQueries({ queryKey: QK.ndviCurrent(fieldId) });          // NDVI الحاليّ
       qc.invalidateQueries({ queryKey: ['indicator-grid', fieldId] });      // شبكة المؤشّر (كلّ المؤشّرات/التواريخ)
       qc.invalidateQueries({ queryKey: QK.indicators(fieldId) });           // مؤشّرات الحقل المشتقّة
-    },
-  });
-}
-
-export function useRefreshFieldImagery() {
-  const qc = useQueryClient();
-  return useMutation<unknown, Error, { fieldId: string }>({
-    mutationFn: ({ fieldId }) => refreshFieldImagery(fieldId),
-    onSuccess: (_data, vars) => {
-      qc.invalidateQueries({ queryKey: QK.fieldTimeseries(vars.fieldId, 'ndvi', '') });
-      qc.invalidateQueries({ queryKey: QK.indicatorGrid(vars.fieldId, 'ndvi', 'latest') });
     },
   });
 }
@@ -703,53 +680,6 @@ export function useWeatherForecast(lat = 15.05, lon = 45.55, days = 7) {
     staleTime:       30 * 60_000,
     refetchInterval: 60 * 60_000,
     retry:           false,
-  });
-}
-
-export function useWeatherWofost(lat = 15.05, lon = 45.55, days = 14) {
-  // لا نقطة wofost_format على المنصّة؛ نشتقّ مدخلات بنمط WOFOST من توقّعات المنصّة
-  // الحقيقيّة عبر BFF المنصّة؛ weather-service يملك مصدر Open-Meteo وتبقى الواجهة خلف البوابة.
-  return useQuery({
-    queryKey: QK.weatherWofost(lat, lon, days),
-    queryFn:  async () => {
-      const fc = await kongApi
-        .get<{ days?: PlatformForecastDay[] }>('/api/v1/weather/forecast', { params: { lat, lon, days } })
-        .then(r => r.data);
-      const rawDays = Array.isArray(fc?.days) ? fc.days : [];
-      return {
-        wofost_input: rawDays.map(d => ({
-          date: d.date ?? null,
-          tmax: d.temp_max_c ?? null,
-          tmin: d.temp_min_c ?? null,
-          radiation_mj: d.solar_radiation_mj_m2 ?? null,
-          et0: d.et0_mm ?? null,
-          precipitation: d.precipitation_mm ?? null,
-        })),
-        total_days: rawDays.length,
-        source: 'sahool-platform',
-      };
-    },
-    staleTime:60 * 60_000,
-    retry:    false,
-  });
-}
-
-export function useWeatherHistory(lat = 15.05, lon = 45.55, days = 30) {
-  // المنصّة تتطلّب نطاق تاريخ صريح (start_date/end_date) لا عدد أيّام — نُحوّله هنا.
-  return useQuery({
-    queryKey: QK.weatherHistory(lat, lon, days),
-    queryFn:  () => {
-      const end = new Date();
-      const start = new Date(end.getTime() - days * 86_400_000);
-      const iso = (d: Date) => d.toISOString().slice(0, 10);
-      return kongApi
-        .get('/api/v1/weather/historical', {
-          params: { lat, lon, start_date: iso(start), end_date: iso(end) },
-        })
-        .then(r => r.data);
-    },
-    staleTime:30 * 60_000,
-    retry:    false,
   });
 }
 
@@ -2170,20 +2100,6 @@ export function useFieldImageryTimeline(
   });
 }
 
-// ── Field State (موحّد): مصدر الحقيقة الواحد لكل الشاشات (قراءة فقط، نطاق حقل) ──
-// GET /api/v1/fields/{id}/state/full. مُفعَّل مع fieldId. retry:false كي تُكشَف
-// الأقسام غير المتاحة (available:false) بصدق. المفتاح يضمّ المستأجِر لعزل الكاش.
-export function useFieldState(fieldId?: string): UseQueryResult<FieldStateFull, Error> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
-  return useQuery<FieldStateFull, Error>({
-    queryKey: ['field-state-full', tid, fieldId ?? 'none'],
-    queryFn:  () => fetchFieldState(fieldId as string),
-    enabled:  !!fieldId,
-    staleTime:60_000,
-    retry:    false,
-  });
-}
-
 // ── Field Terrain: إحصاءات التضاريس من DEM حقيقيّ (قراءة فقط، نطاق حقل) ──
 // GET /api/v1/fields/{id}/terrain. مُفعَّل مع fieldId فقط. retry:false كي تُكشَف
 // حالة `computed:false` (لا DEM/لا bbox) فوراً وتُعرَض بصدق. المفتاح يضمّ المستأجِر.
@@ -2273,48 +2189,6 @@ export function useCreatePrescription(
   return useMutation<SavedPrescription & { persisted: boolean }, Error, PrescriptionCreateInput>({
     mutationFn: (payload) => createPrescription(fieldId, payload),
     onSuccess:  () => { qc.invalidateQueries({ queryKey: QK.savedPrescriptions(tid, fieldId) }); },
-  });
-}
-
-/**
- * استيراد حقل من ملفّ (GeoJSON/KML) أو نقاط GPS (field:create).
- * عند النجاح يُبطِل قائمة الحقول كي تظهر فوراً. الخطأ (400 تحليل / 422 هندسة /
- * 503 DB) يُرمى ليعرضه النموذج بصدق — لا ابتلاع.
- */
-export function useImportField(): UseMutationResult<unknown, Error, FieldImportInput> {
-  const qc  = useQueryClient();
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
-  return useMutation<unknown, Error, FieldImportInput>({
-    mutationFn: (payload) => importField(payload),
-    onSuccess:  () => { qc.invalidateQueries({ queryKey: QK.fields(tid) }); },
-  });
-}
-
-/**
- * دمج عدّة حقول مصدر في حقل واحد ذرّيّاً (field:create) — POST /api/v1/fields/merge.
- * يستبدل لاذرّيّة الواجهة (POST + حلقة DELETE). عند النجاح يُبطِل قائمة الحقول كي
- * يختفي المصادر ويظهر المدموج فوراً. الخطأ (404/409/422/503) يُرمى ليُعرَض بصدق.
- */
-export function useMergeFields(): UseMutationResult<unknown, Error, FieldMergeInput> {
-  const qc  = useQueryClient();
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
-  return useMutation<unknown, Error, FieldMergeInput>({
-    mutationFn: (payload) => mergeFields(payload),
-    onSuccess:  () => { qc.invalidateQueries({ queryKey: QK.fields(tid) }); },
-  });
-}
-
-/**
- * انقسام حقل واحد إلى حقول وليدة ذرّيّاً (field:create) — POST /api/v1/fields/split.
- * يستبدل لاذرّيّة الواجهة (POST×n + DELETE). عند النجاح يُبطِل قائمة الحقول كي يختفي
- * الأصل وتظهر الأطفال فوراً. الخطأ (404/409/422/503) يُرمى ليُعرَض بصدق.
- */
-export function useSplitField(): UseMutationResult<unknown, Error, FieldSplitInput> {
-  const qc  = useQueryClient();
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
-  return useMutation<unknown, Error, FieldSplitInput>({
-    mutationFn: (payload) => splitField(payload),
-    onSuccess:  () => { qc.invalidateQueries({ queryKey: QK.fields(tid) }); },
   });
 }
 
@@ -2488,20 +2362,9 @@ export function useSeasons(fieldId?: string): UseQueryResult<SeasonSummary[], Er
   });
 }
 
-// ── Weather advice: توصية الريّ + مخاطر الأمراض لكلّ حقل (Sprint 5a) ──
+// ── Weather advice: مخاطر الأمراض لكلّ حقل (Sprint 5a) ──
 // ربط حيّ بلا fallback وهميّ: عند الخطأ (503 طقس/قاعدة، 404 حقل، 422 بلا
 // إحداثيّات، 403) يُرفض الاستعلام لتعرض الواجهة حالة صادقة. مُفعَّل فقط مع fieldId.
-export function useIrrigationAdvice(fieldId?: string): UseQueryResult<IrrigationAdvice, Error> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
-  return useQuery<IrrigationAdvice, Error>({
-    queryKey: QK.irrigationAdvice(tid, fieldId ?? 'none'),
-    queryFn:  () => fetchIrrigationAdvice(fieldId as string),
-    staleTime:10 * 60_000,
-    retry:    false,
-    enabled:  !!fieldId,
-  });
-}
-
 export function useDiseaseRisk(fieldId?: string): UseQueryResult<DiseaseRisk, Error> {
   const tid = useAuthStore((s) => s.tenantId) ?? 'default';
   return useQuery<DiseaseRisk, Error>({
@@ -2552,16 +2415,6 @@ export function useAcknowledgeAlert(): UseMutationResult<AlertRecord, Error, str
   const tid = useAuthStore((s) => s.tenantId) ?? 'default';
   return useMutation<AlertRecord, Error, string>({
     mutationFn: (alertId) => acknowledgeAlert(alertId),
-    onSuccess:  () => { qc.invalidateQueries({ queryKey: QK.alerts(tid) }); },
-  });
-}
-
-// إنشاء تنبيه — يُبطِل كاش تنبيهات المستأجِر.
-export function useCreateAlert(): UseMutationResult<AlertRecord, Error, AlertCreateInput> {
-  const qc  = useQueryClient();
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
-  return useMutation<AlertRecord, Error, AlertCreateInput>({
-    mutationFn: (payload) => createAlert(payload),
     onSuccess:  () => { qc.invalidateQueries({ queryKey: QK.alerts(tid) }); },
   });
 }
@@ -3163,19 +3016,6 @@ export function useRegisterDevice(): UseMutationResult<Device, Error, DeviceRegi
   });
 }
 
-// رفع قياس لجهاز (observation:record). ينعش قياسات الجهاز بعد النجاح.
-export function useRecordTelemetry(
-  deviceId: string,
-): UseMutationResult<TelemetryPoint, Error, TelemetryRecordInput> {
-  const qc = useQueryClient();
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
-  return useMutation<TelemetryPoint, Error, TelemetryRecordInput>({
-    // مفتاح جزئيّ مفهرَس بالمستأجِر ⇒ يُبطِل كل القياسات (مهما كان الحدّ) لهذا الجهاز.
-    mutationFn: (payload) => recordTelemetry(deviceId, payload),
-    onSuccess:  () => { qc.invalidateQueries({ queryKey: ['devices', 'telemetry', tid, deviceId] }); },
-  });
-}
-
 // ── Irrigation Ops: صمّامات + جداول الريّ (حيّة، tenant-scoped + RBAC) ──
 // لا fallback وهميّ: عند الخطأ (503 DB مُعطَّلة / 403 RBAC / انقطاع) يُرفض
 // الاستعلام لتعرض الواجهة حالة خطأ صادقة. الكاش مُفهرَس بالمستأجِر الفعّال.
@@ -3388,17 +3228,6 @@ export function useFieldReport(fieldId?: string): UseQueryResult<FieldReportSumm
   });
 }
 
-export function useSeasonReport(seasonId?: string): UseQueryResult<SeasonReportSummary, Error> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
-  return useQuery<SeasonReportSummary, Error>({
-    queryKey: QK.seasonReport(tid, seasonId ?? 'none'),
-    queryFn:  () => getSeasonReportSummary(seasonId as string),
-    enabled:  !!seasonId,
-    staleTime:60_000,
-    retry:    false,
-  });
-}
-
 // ── Dashboard aggregation types ────────────────────────────────
 // شكل عدّادات اللوحة كما يُصدِرها الخادم الحقيقيّ (sahool-platform
 // `_shape_indicators_dashboard`): id/name_ar/value/unit/status من جداول
@@ -3531,36 +3360,55 @@ export function useLabDecisionContext(fieldId?: string): UseQueryResult<LabDecis
 }
 
 
-// ── OneSoil-inspired precision workflow hooks ─────────────────────────────
-export function useProductivityZones(fieldId?: string, observations: ProductivityObservationInput[] = []): UseQueryResult<ProductivityZoneResult> {
-  const { user } = useAuthStore();
-  const tid = user?.tenant_id ?? UNAUTH_TENANT_KEY;
+// Precision capability hooks retained for future product integration. These hooks
+// have no mounted screen; the cache follows the complete input and authenticated session.
+function usePrecisionScope() {
+  const identity = useAuthSessionQueryIdentity();
+  if (!identity) return null;
+  const [tenant, account] = identity;
+  const authScope = JSON.stringify([tenant, String(account)]);
+  return getAuthScope() === authScope ? { identity, authScope } : null;
+}
+
+export function useProductivityZones(
+  fieldId?: string,
+  observations: ProductivityObservationInput[] = [],
+): UseQueryResult<ProductivityZoneResult> {
+  const scope = usePrecisionScope();
   return useQuery({
-    queryKey: QK.productivityZones(tid, fieldId ?? 'none', observations.length),
-    queryFn: () => buildProductivityZones(fieldId as string, observations),
-    enabled: Boolean(fieldId),
+    queryKey: ['productivity-zones', scope?.identity, fieldId, observations],
+    queryFn: scope && fieldId
+      ? ({ signal }) => buildProductivityZones(fieldId, observations, { signal, expectedAuthScope: scope.authScope })
+      : skipToken,
     staleTime: 120_000,
   });
 }
 
-export function useZoneSamplingPlan(fieldId?: string, observations: ProductivityObservationInput[] = []): UseQueryResult<ZoneSamplingPlanResult> {
-  const { user } = useAuthStore();
-  const tid = user?.tenant_id ?? UNAUTH_TENANT_KEY;
+export function useZoneSamplingPlan(
+  fieldId?: string,
+  observations: ProductivityObservationInput[] = [],
+): UseQueryResult<ZoneSamplingPlanResult> {
+  const scope = usePrecisionScope();
   return useQuery({
-    queryKey: QK.zoneSamplingPlan(tid, fieldId ?? 'none', observations.length),
-    queryFn: () => buildZoneSamplingPlan(fieldId as string, observations),
-    enabled: Boolean(fieldId),
+    queryKey: ['zone-sampling-plan', scope?.identity, fieldId, observations],
+    queryFn: scope && fieldId
+      ? ({ signal }) => buildZoneSamplingPlan(fieldId, observations, { signal, expectedAuthScope: scope.authScope })
+      : skipToken,
     staleTime: 120_000,
   });
 }
 
-export function useDailyAiBrief(fieldId?: string, signals: Record<string, unknown> = {}, tasks: Record<string, unknown>[] = []): UseQueryResult<DailyAiBriefResult> {
-  const { user } = useAuthStore();
-  const tid = user?.tenant_id ?? UNAUTH_TENANT_KEY;
+export function useDailyAiBrief(
+  fieldId?: string,
+  signals: Record<string, unknown> = {},
+  tasks: Record<string, unknown>[] = [],
+): UseQueryResult<DailyAiBriefResult> {
+  const scope = usePrecisionScope();
   return useQuery({
-    queryKey: QK.dailyAiBrief(tid, fieldId ?? 'none'),
-    queryFn: () => fetchDailyAiBrief(fieldId as string, signals, tasks),
-    enabled: Boolean(fieldId),
+    queryKey: ['daily-ai-brief', scope?.identity, fieldId, signals, tasks],
+    queryFn: scope && fieldId
+      ? ({ signal }) => fetchDailyAiBrief(fieldId, signals, tasks, { signal, expectedAuthScope: scope.authScope })
+      : skipToken,
     staleTime: 60_000,
   });
 }

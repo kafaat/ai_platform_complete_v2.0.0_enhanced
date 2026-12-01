@@ -144,6 +144,23 @@ describe('HybridIndexPage offers the season simulation run (F-U01)', () => {
     expect(within(dialog).queryByText(/الثقة\s*0\s*[٪%]/)).toBeNull();
   });
 
+  it('shows an unavailable yield when the server has no GDD evidence', async () => {
+    api.fetchSeasons.mockResolvedValue([SEASON]);
+    api.simulateSeason.mockResolvedValue({
+      ...RESULT, gdd_total: 0, yield_kg_ha: null, yield_low_kg_ha: null, yield_high_kg_ha: null,
+      yield_status: 'unavailable_missing_gdd', limitations: ['NO_GDD_EVIDENCE_NO_YIELD_ESTIMATE'],
+    });
+    renderPage('owner');
+    fireEvent.click(await runButton());
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: 'تشغيل المحاكاة' }));
+
+    expect(await dialog.findByText(/unavailable_missing_gdd/)).toBeInTheDocument();
+    expect(dialog.getByText('الإنتاج المُقدَّر (kg/ha)').parentElement).toHaveTextContent('غير متاح');
+    expect(dialog.queryByText('0 – 0')).toBeNull();
+    expect(api.simulateSeason).toHaveBeenCalledExactlyOnceWith('ssn_1');
+  });
+
   it('keeps an available estimate\'s rationale as the server wrote it', async () => {
     api.fetchSeasons.mockResolvedValue([SEASON]);
     api.simulateSeason.mockResolvedValue({ ...RESULT, rationale_ar: 'محاكاة 40 يوم: الثقة 40% — تقدير نموذجي.' });

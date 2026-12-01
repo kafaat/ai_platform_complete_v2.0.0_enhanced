@@ -2191,6 +2191,16 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_learn_from_harvest.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_learning.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_learning_summary_reconciled_outcomes.py",
           "signal": "filename:test_"
         },
@@ -2243,6 +2253,11 @@
           "evidence_type": "unit",
           "path": "shared/test_autonomous_farm_os_phase9.py",
           "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_calibration_candidate_product_wiring.py",
+          "signal": "pytest.mark.unit"
         },
         {
           "evidence_type": "unit",
@@ -2392,6 +2407,8 @@
         "services/sahool-platform/tests/test_farmland_lifecycle.py",
         "services/sahool-platform/tests/test_farmland_water_cost_feasibility.py",
         "services/sahool-platform/tests/test_farmonaut.py",
+        "services/sahool-platform/tests/test_learn_from_harvest.py",
+        "services/sahool-platform/tests/test_learning.py",
         "services/sahool-platform/tests/test_learning_summary_reconciled_outcomes.py",
         "services/sahool-platform/tests/test_phase9_autonomous_farm_os_api.py",
         "services/sahool-platform/tests/test_planned_vs_executed_lifecycle.py",
@@ -2403,6 +2420,7 @@
         "services/sahool-platform/tests/test_ui4_field_operating_contract_guard.py",
         "services/soil-service/test_farmland_drainage_design.py",
         "shared/test_autonomous_farm_os_phase9.py",
+        "tests_v9/test_calibration_candidate_product_wiring.py",
         "tests_v9/test_export_season_runs_for_golden.py",
         "tests_v9/test_farm_access_backfill_diff.py",
         "tests_v9/test_farm_access_scope.py",
@@ -4925,6 +4943,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_notification_test_endpoint_wiring.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_operational_evidence_artefacts.py",
           "signal": "pytest.mark.unit"
         },
@@ -4970,6 +4993,7 @@
         "tests_v9/test_nats_publisher_coverage.py",
         "tests_v9/test_nats_tls_init.py",
         "tests_v9/test_notification_delivery_reliability.py",
+        "tests_v9/test_notification_test_endpoint_wiring.py",
         "tests_v9/test_operational_evidence_artefacts.py",
         "tests_v9/test_outbox_claim_lease.py",
         "tests_v9/test_outbox_idempotent_consumption.py",
@@ -7170,6 +7194,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "mobile/sahool_app/test/features/maps/live_offline_map_flows_test.dart",
+          "signal": "filename:_test."
+        },
+        {
+          "evidence_type": "unit",
           "path": "mobile/sahool_app/test/features/scouting/device_photo_path_safety_test.dart",
           "signal": "filename:_test."
         },
@@ -7277,6 +7306,7 @@
       "title": "Scouting",
       "unit_test_paths": [
         "mobile/sahool_app/test/features/advisor/pest_escalation_lineage_test.dart",
+        "mobile/sahool_app/test/features/maps/live_offline_map_flows_test.dart",
         "mobile/sahool_app/test/features/scouting/device_photo_path_safety_test.dart",
         "mobile/sahool_app/test/features/scouting/disease_symptoms_dialog_test.dart",
         "mobile/sahool_app/test/features/scouting/new_observation_cubit_test.dart",

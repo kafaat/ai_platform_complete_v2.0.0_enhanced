@@ -37,6 +37,7 @@ from nats.js import JetStreamContext
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from shared.fcm import fcm_push_active, send_push
+from shared.nats_stream_contract import STREAM_NAME
 from shared.notification_consumers import SUBSCRIPTIONS, queue_name, validate_queue
 from shared.notification_delivery_state import transition_guard_sql
 from shared.security.access_tokens import access_token_verification_key, verify_access_token
@@ -627,6 +628,7 @@ async def _deliver_to_recipient(
 # ── NATS subscriptions ────────────────────────────────────────
 _nc: NATS | None = None
 _js: JetStreamContext | None = None
+DEAD_LETTER_SUBJECT = "sahool.notification.dead_letter"
 
 CONSUMER_MODE = os.getenv("NOTIFICATION_CONSUMER_MODE", "legacy")
 
@@ -640,7 +642,7 @@ async def _dead_letter(msg, reason: str) -> None:
     metadata = msg.metadata
     identity = f"{metadata.stream}:{metadata.sequence.stream}"
     await _js.publish(
-        "sahool.notification.dead_letter",
+        DEAD_LETTER_SUBJECT,
         json.dumps(
             {
                 "source_subject": msg.subject,
@@ -996,23 +998,36 @@ async def metrics():
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
-if __name__ == "__main__":
-    import uvicorn
-
-    uvicorn.run(app, host="0.0.0.0", port=8123)
-
-
 # ══ Test publisher for NATS topics (development) ══
 @app.post("/notification/test")
 async def send_test_notification(
     tenant_id: str, event_type: str, data: dict, _: None = Depends(_require_agent_token)
 ):
-    """Test endpoint to publish NATS events for testing notification subscriptions."""
-    from shared.helpers import publish_event
+    """Publish a diagnostic event and wait for its JetStream acknowledgement."""
+    from nats.errors import Error as NATSError
 
-    # حصر نوع الحدث بأحرف/أرقام/فواصل (منع حقن subject NATS عشوائيّ).
-    if not re.fullmatch(r"[A-Za-z0-9_.\-]{1,64}", event_type or ""):
+    if not tenant_id.strip():
+        raise HTTPException(400, "notification_tenant_required")
+    # Restrict the subject to concrete, non-empty tokens and reserve the dead-letter subject.
+    if len(event_type) > 64 or not re.fullmatch(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*", event_type):
         raise HTTPException(400, "event_type غير صالح")
     subject = f"sahool.{event_type}"
-    await publish_event(subject, {**data, "tenant_id": tenant_id})
+    if subject == DEAD_LETTER_SUBJECT:
+        raise HTTPException(400, "notification_subject_reserved")
+
+    if _nc is None or not _nc.is_connected or _js is None:
+        raise HTTPException(503, "nats_not_connected")
+    payload = json.dumps({**data, "tenant_id": tenant_id}, ensure_ascii=False).encode()
+    try:
+        # A core publish or flush alone cannot confirm acceptance by the stream.
+        await _js.publish(subject, payload, stream=STREAM_NAME, timeout=2.0)
+    except NATSError as exc:
+        logger.warning("Diagnostic publish unacknowledged: %s", _nats_error_detail(exc))
+        raise HTTPException(503, "nats_publish_unacknowledged") from exc
     return {"published": subject}
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="0.0.0.0", port=8123)

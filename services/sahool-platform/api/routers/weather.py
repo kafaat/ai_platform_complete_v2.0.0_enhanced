@@ -437,88 +437,6 @@ def _tile_interpolation_points(z: int, x: int, y: int) -> list[dict]:
     ]
 
 
-async def _weather_tile_interpolation_payload(
-    *,
-    z: int,
-    x: int,
-    y: int,
-    layer: str,
-    time: str,
-    model: str,
-    operation: str | None = None,
-) -> tuple[dict | None, str, int | None, str | None, dict | None]:
-    """Fetch a lightweight 2x2+center sample set for smoother client SVG tiles.
-
-    Returns center sample, aggregate cache state/age/error, and an interpolation payload.
-    If all points fail, callers should fall back to the legacy center-only path.
-    """
-    points: list[dict] = []
-    cache_states: list[str] = []
-    ages: list[int] = []
-    errors: list[str] = []
-    center_sample: dict | None = None
-    prefix = f"interp:{operation or layer}:z{z}:x{x}:y{y}"
-    for pt in _tile_interpolation_points(z, x, y):
-        try:
-            sample, state, age, upstream_error = await _get_weather_sample_cached(
-                float(pt["lat"]), float(pt["lon"]), time, model, f"{prefix}:{pt['id']}"
-            )
-            if upstream_error:
-                errors.append(f"{pt['id']}: {upstream_error}")
-            value = (
-                _safe_layer_value(layer, sample)
-                if operation is None
-                else _operation_suitability(sample, operation)["score"]
-            )
-            if pt["id"] == "center":
-                center_sample = sample
-            cache_states.append(state)
-            if age is not None:
-                ages.append(int(age))
-            points.append(
-                {
-                    "id": pt["id"],
-                    "u": pt["u"],
-                    "v": pt["v"],
-                    "lat": round(float(pt["lat"]), 6),
-                    "lon": round(float(pt["lon"]), 6),
-                    "value": value,
-                    "cache_state": state,
-                }
-            )
-        except Exception as exc:  # keep the tile usable when a sub-point fails
-            errors.append(f"{pt['id']}: {exc}")
-    if not points:
-        return None, "miss", None, "; ".join(errors) if errors else None, None
-    numeric_values = [p["value"] for p in points if isinstance(p.get("value"), (int, float))]
-    interp = {
-        "mode": "bilinear_2x2_center",
-        "quality": "smooth" if len(points) >= 5 else "partial",
-        "point_count": len(points),
-        "average_value": round(sum(numeric_values) / len(numeric_values), 4)
-        if numeric_values
-        else None,
-        "points": points,
-    }
-    if center_sample is None:
-        center_sample = {}
-    if "stale_fallback" in cache_states or "stale" in cache_states:
-        cache_state = "stale_fallback" if errors else "stale"
-    elif "refreshed" in cache_states:
-        cache_state = "refreshed"
-    elif all(state == "fresh" for state in cache_states):
-        cache_state = "fresh"
-    else:
-        cache_state = "partial"
-    return (
-        center_sample,
-        cache_state,
-        max(ages) if ages else None,
-        "; ".join(errors) if errors else None,
-        interp,
-    )
-
-
 def _memory_rate_limit_result(request: Request | None, endpoint: str) -> dict:
     limit, window_s = _WEATHER_RATE_LIMITS.get(endpoint, _WEATHER_RATE_LIMITS["default"])
     key = _rate_key(request, endpoint)
@@ -1119,24 +1037,6 @@ async def _get_weather_sample_cached(
         return stale_sample, "stale_fallback", stale_age, upstream_error
 
 
-def _parse_series_hours(hours: str, max_hours: int = 72, max_frames: int = 16) -> list[int]:
-    offsets: list[int] = []
-    for raw in (hours or "").split(","):
-        try:
-            offsets.append(max(0, min(max_hours, int(raw.strip()))))
-        except ValueError:
-            continue
-    if not offsets:
-        offsets = [0, 1, 3, 6, 12, 24]
-    # de-duplicate while preserving order, then limit frames.
-    deduped = list(dict.fromkeys(offsets))
-    return deduped[:max_frames]
-
-
-def _time_key_from_hour(hour: int) -> str:
-    return "now" if hour == 0 else f"+{hour}h"
-
-
 def _operation_advice_ar(decision: dict) -> str:
     op = decision.get("operation")
     suitability = decision.get("suitability")
@@ -1528,12 +1428,6 @@ def _parse_operations_csv(raw: str) -> list[str]:
     if bad:
         raise HTTPException(status_code=400, detail=f"عمليات غير مدعومة: {', '.join(bad)}")
     return list(dict.fromkeys(ops))
-
-
-def _best_operation_frame(frames: list[dict]) -> dict | None:
-    if not frames:
-        return None
-    return max(frames, key=lambda f: f.get("operation", {}).get("score") or 0)
 
 
 def _tile_lon(x: int, z: int) -> float:
@@ -2351,42 +2245,6 @@ _WEATHER_TILE_UNITS = {
     "pressure": "hPa",
     "clouds": "%",
 }
-
-
-def _unavailable_tile_response(
-    *,
-    z: int,
-    x: int,
-    y: int,
-    lat: float,
-    lon: float,
-    layer: str,
-    time: str,
-    model: str,
-    upstream_error: str,
-) -> dict:
-    """بلاطة طقس محايدة (200) عند تعذّر Open-Meteo بلا كاش — بدل 502 الذي يُغرِق
-    السجلّ ويُظهِر بلاطات مكسورة. الواجهة تُصيّر value=null كبلاطة محايدة («—» + لون
-    فاتح). نُبقي cache_state=unavailable وupstream_error للرصد، وavailable=false صريحة.
-    """
-    return {
-        "tile": {"z": z, "x": x, "y": y},
-        "center": {"lat": lat, "lon": lon},
-        "layer": layer,
-        "value": None,
-        "unit": _WEATHER_TILE_UNITS.get(layer, ""),
-        "sample": None,
-        "time": time,
-        "model": model,
-        "source": "open-meteo",
-        "rendered_by": "sahool-client-gridlayer",
-        "cache_ttl_s": int(_WEATHER_TILE_CACHE_TTL_S),
-        "cache_state": "unavailable",
-        "cache_age_s": None,
-        "upstream_error": upstream_error,
-        "interpolation": None,
-        "available": False,
-    }
 
 
 @router.get(

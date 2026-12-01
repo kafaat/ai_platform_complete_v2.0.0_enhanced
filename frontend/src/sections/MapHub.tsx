@@ -4,7 +4,7 @@
 // السطح الموحّد «الحقول والخريطة»: يصهر الأسطح المجزّأة (FarmMapOverview /
 // FieldMapCenter / FieldWorkspaceMapCard / SpatialIndicatorsPage / Satellite)
 // في كابينة واحدة طراز Climate-FieldView:
-//   • لوحة يسرى: قائمة حقول باحثة (Combobox + قائمة) — اختيار مشترك (useSelectedField).
+//   • لوحة يسرى: قائمة حقول باحثة — اختيار مشترك (useSelectedField).
 //   • خريطة Leaflet مركزيّة (HubMap): كلّ الحقول، إبراز المختار، بلاطات مؤشّر.
 //   • مُنتقي خريطة الأساس (CARTO/Esri من layerRegistry).
 //   • مبدّلات الطبقات (NDVI/NDMI/الملوحة + المرتفعات/التربة كطبقات وصفيّة) عبر
@@ -35,8 +35,8 @@ import { fieldRepresentativePoint, geomToPolygon } from '../lib/geo';
 import { kongApi, rasterApi, asApiError, apiErrorMessage, processFieldImageryDate, fetchFieldImageryAvailableDates, runHistoricalImageryBackfill, fetchHistoricalImageryBackfillStatus, isTerminalBackfillStatus, fieldCdseThumbnailUrl, cdseClipParams, fetchTerrainTileJson, fetchFieldContours, hillshadeTileUrl, slopeTileUrl, fetchSoilTileJson, soilTileUrl, fetchSoilSamplingPlan, type FieldImageryDateOption, type TerrainTileJson, type FieldContours, type SoilProperty, type SoilTileJson } from '../services/api';
 import { toastStore } from '../services/websocket';
 import { useAuthStore, UNAUTH_TENANT_KEY } from '../hooks/useAuth';
-import { getAuthScope } from '../lib/authStorage';
-import { canMutate } from '../lib/permissions';
+import { getAccessToken, getAuthScope } from '../lib/authStorage';
+import { can, canMutate } from '../lib/permissions';
 import { availableBasemapLayers, layersOfKind } from '../lib/layerRegistry';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
 import AddFieldWithMap from '../components/AddFieldWithMap';
@@ -308,6 +308,13 @@ type MapHubLocationState = {
   showWeather?: boolean;
 };
 
+function fieldDeleteScope(auth: ReturnType<typeof useAuthStore.getState>) {
+  const account = auth.user?.id ?? auth.user?.email;
+  if (!auth.isAuthenticated || !auth.token || auth.token !== getAccessToken() || !auth.tenantId || account == null) return null;
+  const scope = JSON.stringify([auth.tenantId, String(account)]);
+  return getAuthScope() === scope ? scope : null;
+}
+
 function MapHubCore() {
   const location = useLocation();
   const initialSearch = useMemo(() => new URLSearchParams(location.search), [location.search]);
@@ -324,12 +331,15 @@ function MapHubCore() {
     storedFieldIsInvalid,
     selectionReason,
   } = useSelectedField({ routeFieldId });
-  const { user, tenantId } = useAuthStore();
+  const auth = useAuthStore();
+  const { user, tenantId } = auth;
+  const deleteScope = fieldDeleteScope(auth);
   const drawingOwnerScope = getAuthScope();
   const mutateAllowed = canMutate(user?.role);
   // كتابات الرسم (Pivot/Zones) تتطلّب FIELD_EDIT في الخلفيّة (owner/manager)؛ الدبابيس
   // يقبلها الخادم من أيّ مستخدم مسجَّل (get_current_user) — فلا تُحجَب عن المُشاهِد.
   const fieldEditAllowed = canMutate(user?.role, 'field');
+  const fieldDeleteAllowed = deleteScope !== null && can(user?.role, 'delete', 'field');
   const pinAllowed = !!user;
 
   const detailQ = useFieldDetail(fieldId || undefined);
@@ -507,11 +517,17 @@ function MapHubCore() {
   const [addFieldTool, setAddFieldTool] = useState<'circle' | 'freehand' | null>(null);
   const [showSplitMerge, setShowSplitMerge] = useState(false); // أداة الدمج/التقسيم — مغلقة افتراضيّاً
   const [search, setSearch] = useState('');
-  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{ fieldId: string; scope: string; session: string } | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [geometryHistory, setGeometryHistory] = useState<Array<{ revision: number; changed_at?: string | null; reason?: string | null; source?: string | null }>>([]);
   const [geometryHistoryBusy, setGeometryHistoryBusy] = useState(false);
   const [geometryRevertBusy, setGeometryRevertBusy] = useState<number | null>(null);
+
+  const deleteTargetCurrent = fieldDeleteAllowed && deleteTarget !== null && deleteTarget.fieldId === fieldId
+    && deleteTarget.scope === deleteScope && deleteTarget.session === auth.token;
+  useEffect(() => {
+    if (deleteTarget && !deleteTargetCurrent) setDeleteTarget(null);
+  }, [deleteTarget, deleteTargetCurrent]);
 
   // ── حفظ/استيراد مساحة العمل (.sahool-project.json) — مستوحى من GeoLibre ──────
   // عميل-فقط: التصدير يقرأ الحالة الحاليّة، والاستيراد يستدعي الـsetters القائمة.
@@ -1650,7 +1666,7 @@ function MapHubCore() {
     spanCount: pivotSpanCount,
   }), [pivotEndAngleDeg, pivotRadiusM, pivotRingCount, pivotSpanCount, pivotStartAngleDeg, selectedPoint]);
 
-  // ── إنشاء/استيراد حقل (نفس مسار FieldManagementPage الحقيقيّ) ──
+  // ── إنشاء/استيراد حقل ──
   const handleSaveField = useCallback(async (data: {
     name: string; manager: string; crop: string; soil_type: string;
     field_code?: string; water_source?: string; irrigation_type?: string; pivot?: unknown; country?: string; region?: string;
@@ -1711,24 +1727,44 @@ function MapHubCore() {
 
 
   const handleDeleteSelectedField = useCallback(async () => {
-    if (!selected || deleteBusy) return;
+    // A session or role update can arrive before React removes the old button.
+    if (!deleteTarget || !selected || deleteTarget.fieldId !== selected.id || deleteBusy) return;
+    const authorized = (current: ReturnType<typeof useAuthStore.getState>) =>
+      deleteTarget.scope === fieldDeleteScope(current) && deleteTarget.session === current.token
+        && can(current.user?.role, 'delete', 'field');
+    if (!authorized(useAuthStore.getState())) {
+      setDeleteTarget(null);
+      return;
+    }
     if (selectedHasActiveSeason) {
       toastStore.add('warning', 'لا يمكن حذف الحقل', 'يوجد موسم نشط مرتبط بهذا الحقل. أغلق الموسم أو انقله أولاً.');
       return;
     }
+    const controller = new AbortController();
+    const unsubscribe = useAuthStore.subscribe(current => {
+      if (!authorized(current)) controller.abort();
+    });
     setDeleteBusy(true);
     try {
-      await kongApi.delete(`/api/v1/fields/${selected.id}`);
+      await kongApi.delete(`/api/v1/fields/${deleteTarget.fieldId}`, {
+        expectedAuthScope: deleteTarget.scope, signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
       toastStore.add('success', '🗑️ تم حذف الحقل', selected.name);
-      setDeleteConfirmOpen(false);
+      setDeleteTarget(null);
       setFieldId('');
       await refetch();
     } catch (e) {
-      toastStore.add('error', 'تعذّر حذف الحقل', asApiError(e).message || 'تحقّق من الصلاحيّة أو وجود موسم نشط.');
+      if (controller.signal.aborted) return;
+      const error = asApiError(e);
+      const detail = error.response?.status === 409 ? error.response.data?.detail : undefined;
+      const message = (typeof detail === 'string' && detail) || error.message || 'تحقّق من الصلاحيّة أو وجود موسم نشط.';
+      toastStore.add('error', 'تعذّر حذف الحقل', message);
     } finally {
+      unsubscribe();
       setDeleteBusy(false);
     }
-  }, [deleteBusy, refetch, selected, selectedHasActiveSeason, setFieldId]);
+  }, [deleteBusy, deleteTarget, refetch, selected, selectedHasActiveSeason, setFieldId]);
 
   function openFieldTool(tool: 'circle' | 'freehand') {
     setAddFieldTool(tool);
@@ -1895,11 +1931,17 @@ function MapHubCore() {
                   >
                     تفاصيل الحقل ومواسمه
                   </button>
-                  {mutateAllowed && (
+                  {fieldDeleteAllowed && (
                     <button
                       type="button"
                       data-testid="delete-selected-field"
-                      onClick={() => selectedHasActiveSeason ? toastStore.add('warning', 'لا يمكن حذف الحقل', 'يوجد موسم نشط مرتبط بهذا الحقل.') : setDeleteConfirmOpen(true)}
+                      onClick={() => {
+                        if (selectedHasActiveSeason) {
+                          toastStore.add('warning', 'لا يمكن حذف الحقل', 'يوجد موسم نشط مرتبط بهذا الحقل.');
+                        } else if (deleteScope && auth.token) {
+                          setDeleteTarget({ fieldId: selected.id, scope: deleteScope, session: auth.token });
+                        }
+                      }}
                       title={selectedHasActiveSeason ? 'لا يمكن حذف حقل مرتبط بموسم نشط' : 'حذف الحقل'}
                       className="inline-flex items-center justify-center rounded-lg px-3 py-2 text-xs font-semibold"
                       style={{ background: selectedHasActiveSeason ? '#475569' : '#7f1d1d', color: '#fff', border: `1px solid ${selectedHasActiveSeason ? '#64748b' : '#ef4444'}` }}
@@ -3267,7 +3309,7 @@ function MapHubCore() {
         />
       )}
 
-      {deleteConfirmOpen && selected && (
+      {deleteTargetCurrent && selected && (
         <div className="fixed inset-0 z-1200 flex items-center justify-center p-4" style={{ background: 'rgba(2,6,23,0.72)' }} role="dialog" aria-modal="true">
           <div className="w-full max-w-md rounded-2xl border p-4 shadow-2xl" style={{ background: T.card, borderColor: T.line }}>
             <div className="flex items-center gap-2 text-base font-bold" style={{ color: '#fecaca' }}>
@@ -3280,7 +3322,7 @@ function MapHubCore() {
               يرفض الخادم الحذف إذا كان الحقل مرتبطاً بموسم نشط أو لا تملك الصلاحية المناسبة.
             </p>
             <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={() => setDeleteConfirmOpen(false)} className="rounded-lg px-3 py-2 text-xs font-semibold" style={{ background: T.card2, color: T.ink, border: `1px solid ${T.line}` }}>
+              <button type="button" onClick={() => setDeleteTarget(null)} className="rounded-lg px-3 py-2 text-xs font-semibold" style={{ background: T.card2, color: T.ink, border: `1px solid ${T.line}` }}>
                 إلغاء
               </button>
               <button type="button" data-testid="confirm-delete-field" disabled={deleteBusy} onClick={handleDeleteSelectedField} className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-xs font-semibold" style={{ background: deleteBusy ? '#475569' : '#dc2626', color: '#fff' }}>

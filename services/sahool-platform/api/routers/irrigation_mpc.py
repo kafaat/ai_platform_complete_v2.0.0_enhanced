@@ -26,8 +26,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import logging
 import math
 from dataclasses import dataclass
@@ -204,13 +202,6 @@ async def irrigation_mpc_capabilities(user: UserSchema = Depends(get_current_use
 # للتشغيل، وتجاهلُه يُعيد ما أُزيل من `/plan` — سلطةً أقوى من دليلها.
 
 
-def _facts_snapshot_hash(facts: object) -> str:
-    """بصمة sha256 كاملة على canonical-JSON للقطة حقائق (نَسَب لا يُزوَّر)."""
-    return hashlib.sha256(
-        json.dumps(facts, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
-    ).hexdigest()
-
-
 async def _field_belongs_to_tenant(user: UserSchema, field_id: str) -> bool:
     """تحقّق ملكيّة الحقل للمستأجِر (RLS يحصر النطاق). fail-closed عند تعذّر القراءة."""
     try:
@@ -220,27 +211,6 @@ async def _field_belongs_to_tenant(user: UserSchema, field_id: str) -> bool:
     except Exception:
         logger.warning("fields ownership read failed for field=%s", field_id, exc_info=True)
         return False  # fail-closed: لا نؤكّد الملكيّة ⇒ نمنع
-
-
-async def _source_current_state(user: UserSchema, field_id: str) -> dict | None:
-    """Dr + المرحلة من أحدث صفّ water_ledger (حقيقة الخادم). None إن لا صفّ صالح."""
-    try:
-        async with tenant_connection(user) as conn:
-            row = await conn.fetchrow(
-                "SELECT depletion_mm, stage, ledger_date FROM water_ledger "
-                "WHERE field_id=$1 ORDER BY ledger_date DESC LIMIT 1",
-                field_id,
-            )
-        if row is None or row["depletion_mm"] is None:
-            return None
-        return {
-            "depletion_mm": float(row["depletion_mm"]),
-            "stage": row["stage"],
-            "as_of": str(row["ledger_date"]),
-        }
-    except Exception:
-        logger.warning("water_ledger state read failed for field=%s", field_id, exc_info=True)
-        return None
 
 
 @dataclass(frozen=True)

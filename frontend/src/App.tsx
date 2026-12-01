@@ -109,7 +109,7 @@ const FieldAppPreview     = lazy(() => import('./sections/FieldAppPreview'));
 const OperationCommand    = lazy(() => import('./sections/OperationCommand'));
 // Map Hub الموحّد (المرحلة 1) — السطح الأساسيّ «الحقول والخريطة» طراز FieldView:
 // قائمة حقول باحثة + خريطة طبقات/مقارنة/رسم/دبابيس + درج تفاصيل + إنشاء داخل المركز،
-// مع وضع تضاريس 3D كسول. يَخلُف FieldManagementPage كافتراضيّ لصفحة fields.
+// مع وضع تضاريس 3D كسول. تفتح شاشة «حقولي» الحقل المختار هنا.
 const MapHub              = lazy(() => import('./sections/MapHub'));
 const FarmMapOverview     = lazy(() => import('./sections/FarmMapOverview'));
 const FieldWorkspaceRouteShell = lazy(() => import('./sections/FieldWorkspaceRouteShell'));
@@ -394,10 +394,7 @@ export default function App() {
       case 'field-app':    return <FieldAppPreview />;
       case 'hybrid-index': return <HybridIndexPage />;
       case 'satellite':    return <SatellitePage />;
-      // «الحقول والخريطة»: المرحلة 1 تجعل Map Hub الموحّد السطح الأساسيّ.
-      // FieldManagementPage السابق باقٍ في الشجرة لكنّه غير مُستورَد هنا، فلا يصل إليه مسار.
-      // الـMap Hub يَخلُفه (يشمل إنشاء/استيراد الحقل داخله)، وتشغيل محاكاة الموسم الذي كان
-      // فيه صار في HybridIndexPage عبر SeasonSimulationDialog.
+      // «حقولي» يعرض القائمة المُصفَّحة؛ ينقل اختيار الحقل والإنشاء إلى MapHub.
       case 'fields':       return <MyFieldsPage />;
       case 'recommendations': return <RecommendationPage />;
       case 'lab-sampling': return <LabSamplingPage />;

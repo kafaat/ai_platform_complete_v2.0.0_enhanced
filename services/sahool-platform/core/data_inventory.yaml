@@ -25,10 +25,11 @@
 #   🟡 partial       — مُنفَّذ جزئياً
 #   ⏳ planned       — مُخطَّط له، trigger موجود
 #   ❌ rejected      — مرفوض بمبرّر صريح
+#   ○ offline       — تحليل مرجعي محفوظ بلا مستهلك منتج معتمد
 
 version: 1
 generated_for: "Yemen agriculture decision platform (sahool)"
-last_updated: "2026-06-02"
+last_updated: "2026-12-01"
 
 themes:
 
@@ -152,8 +153,8 @@ themes:
     sources:
       - id: irrigation_scheduling
         type: model
-        connector: core/engines/fao56.py + supplemental_irrigation.py
-        notes: "Kc × ETo - rainfall"
+        connector: core/engines/fao56.py
+        notes: "Kc × ETo - rainfall؛ supplemental_irrigation.py مرجع offline منفصل"
         criticality: A
         status: active
       - id: deficit_irrigation
@@ -187,16 +188,18 @@ themes:
       - id: wofost_simulation
         type: model
         connector: core/engines/suitability.py
-        notes: "WOFOST mechanistic crop growth"
+        notes: "هذا القيد يشير إلى قالب ملاءمة offline؛ الملف لا ينفذ WOFOST"
         license: "Wageningen — open"
         criticality: B
-        status: active
+        status: offline
+        trigger: "ربط موثق بمالك محاكاة WOFOST ومصدر بيانات مؤهل؛ الاختبار النقي لقالب الملاءمة لا يكفي"
       - id: crop_portfolio_advisor
         type: analysis
         connector: core/crop_portfolio.py
-        notes: "تأثير المحفظة (Renard & Tilman 2019 Nature)"
+        notes: "تحليل تنوع مرجعي offline (Renard & Tilman 2019 Nature)؛ بلا مستهلك منتج"
         criticality: C
-        status: active
+        status: offline
+        trigger: "عقد عرض ومصدر بيانات معتمدان؛ api.field_portfolio ليس مستهلك تحليل التنوع"
 
   # ─── ٧. الآفات والأمراض ───────────────────────────────────────
   pests:

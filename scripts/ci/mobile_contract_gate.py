@@ -30,7 +30,13 @@ api = read("mobile/sahool_app/lib/services/api_service.dart")
 ws = read("mobile/sahool_app/lib/services/websocket_service.dart")
 main = read("mobile/sahool_app/lib/main.dart")
 auth_test = read("mobile/sahool_app/test/auth_service_test.dart")
-offline_map = read("mobile/sahool_app/lib/widgets/offline_field_map.dart")
+maps = "mobile/sahool_app/lib/features/maps"
+offline_tiles = read(f"{maps}/data/offline_tiles.dart")
+tile_source = read(f"{maps}/presentation/widgets/map_tile_source.dart")
+sahool_map = read(f"{maps}/presentation/widgets/sahool_map.dart")
+boundary_step = read(f"{maps}/draw/boundary_step.dart")
+draw_map = read(f"{maps}/draw/draw_map.dart")
+scouting_map = read("mobile/sahool_app/lib/features/scouting/presentation/pins_map.dart")
 models = read("services/sahool-platform/api/api_models.py")
 sync_router = read("services/sahool-platform/api/routers/sync.py")
 smoke = read("scripts/mobile/mobile_sync_smoke.sh")
@@ -92,20 +98,25 @@ if "package:sahool_app/utils/jwt.dart" not in auth_test:
 if re.search(r"bool\s+isTokenExpired\s*\(", auth_test):
     errors.append("auth_service_test duplicates JWT expiration logic")
 
-# Offline map path naming should clarify filesystem path, keeping old alias only as deprecated.
-if "offlinePackFilePath" not in offline_map:
-    errors.append("OfflineFieldMap must expose offlinePackFilePath filesystem path")
-if (
-    "File(path).exists" in offline_map
-    and "offlinePackFilePath ?? widget.offlinePackPath" not in offline_map
+# Live map entry points share the filesystem tile source. Flutter widget tests
+# independently exercise pack activation, decoded local imagery and zero network
+# layers while selected, including missing/corrupt archives.
+if "File(path)" not in offline_tiles or "file.absolute.path" not in offline_tiles:
+    errors.append("offline_tiles must open PMTiles/MBTiles from the device filesystem")
+if "assets/maps/aljawf.mbtiles" in (offline_tiles + tile_source + sahool_map):
+    errors.append("live map docs must use a filesystem path for an offline pack")
+for name, source in (
+    ("SahoolMap", sahool_map),
+    ("DrawMap", draw_map),
+    ("ScoutingPinsMap", scouting_map),
 ):
-    errors.append(
-        "OfflineFieldMap must resolve offlinePackFilePath before deprecated offlinePackPath"
-    )
-if "assets/maps/aljawf.mbtiles" in offline_map:
-    errors.append(
-        "OfflineFieldMap docs still imply asset path works directly with File(path).exists"
-    )
+    if "MapTileSource(" not in source or "if (baseLayer != null) baseLayer" not in source:
+        errors.append(f"{name} must render the shared MapTileSource base layer")
+for name, source in (("DrawMap", draw_map), ("ScoutingPinsMap", scouting_map)):
+    if re.search(r"\bTileLayer\s*\(", source):
+        errors.append(f"{name} must use MapTileSource for basemap tile requests")
+if "child: DrawMap(" not in boundary_step:
+    errors.append("BoundaryStep must mount the live offline-capable DrawMap")
 
 # Build artifacts: cannot be generated in static CI here, but make the gap explicit.
 if not (MOBILE / "pubspec.lock").exists():
