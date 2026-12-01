@@ -16,7 +16,7 @@ jobs:
           - mode: red
             sha: 453bfdde7f8baa3bea52d1c6bb763aceb1ba76ac
           - mode: green
-            sha: a73e7285c34b4d09b0bfd4b4b925f4d487318ca7
+            sha: 4306a68b0419728d29b91772cd56a4dbcd5117c5
     env:
       TEST_DATABASE_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
       TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
@@ -82,7 +82,7 @@ jobs:
     env:
       PYTHONDONTWRITEBYTECODE: '1'
       BASE: 6a0c450a6ab0e05782850c6d08d78a3bbb450548
-      SEED: a73e7285c34b4d09b0bfd4b4b925f4d487318ca7
+      SEED: 4306a68b0419728d29b91772cd56a4dbcd5117c5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
