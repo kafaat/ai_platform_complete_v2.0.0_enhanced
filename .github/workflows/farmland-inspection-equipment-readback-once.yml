@@ -1,4 +1,4 @@
-name: Farmland inspection equipment owner readback (isolated)
+name: Farmland inspection approval reference readback (isolated)
 on:
   push:
     branches: [ci/farmland-inspection-equipment-readback-20261130]
@@ -8,13 +8,34 @@ permissions:
 jobs:
   red:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 1d2c82ac4734d33fe35820d24ad826c2b804cfb7
+          ref: e48f182144124a042b3efa721addc73cac5e3307
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = 1d2c82ac4734d33fe35820d24ad826c2b804cfb7 && git rev-parse 'HEAD^{tree}'
+      - run: test "$(git rev-parse HEAD)" = e48f182144124a042b3efa721addc73cac5e3307 && git rev-parse 'HEAD^{tree}'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r tests_v9/requirements-test.txt -r services/field-management-service/requirements.txt
+      - name: Prove the missing owner projection before the fix
+        shell: bash
+        run: |
+          set +e
+          python -m pytest -q -o addopts= -p no:cacheprovider services/field-management-service/tests/test_field_task_routes_unit.py -k test_owner_exposes_current_equipment_reference --junitxml=/tmp/owner-red.xml
+          rc=$?
+          set -e
+          test "$rc" = 1
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          tests = list(ET.parse('/tmp/owner-red.xml').iter('testcase'))
+          assert len(tests) == 2, tests
+          for case in tests:
+              failure = case.find('failure')
+              assert failure is not None and "KeyError" in (failure.text or "") and "approved_equipment_reference" in (failure.text or ""), ET.tostring(case)
+              print("EXPECTED RED:", case.attrib['name'])
+          PY
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: {node-version: "22"}
       - working-directory: frontend
@@ -23,7 +44,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          npm exec -- vitest run src/sections/InspectionHandoff.test.tsx -t 'reads the exact approved asset|does not present a historical approval' --reporter=json --outputFile=/tmp/farmland-red.json
+          npm exec -- vitest run src/sections/InspectionHandoff.test.tsx -t 'does not read equipment without the current owner approval reference|does not read equipment when the owner reference names a different approval revision' --reporter=json --outputFile=/tmp/farmland-red.json
           rc=$?
           set -e
           test "$rc" = 1
@@ -33,30 +54,41 @@ jobs:
           failed = [a for f in r['testResults'] for a in f['assertionResults'] if a['status']=='failed']
           assert len(failed) == 2, failed
           names = {
-              'reads the exact approved asset from the existing equipment owner without creating a maintenance order': 'مطابقة سجل المعدّات',
-              'does not present a historical approval as current or fetch its declared equipment': 'الاعتماد السابق لا يثبت صلاحية الدليل الحالي',
+              'does not read equipment without the current owner approval reference',
+              'does not read equipment when the owner reference names a different approval revision',
           }
+          assert {a['title'] for a in failed} == names, failed
           for a in failed:
-              assert a['title'] in names, a
-              assert names[a['title']] in '\n'.join(a['failureMessages']), a
+              assert 'expected true to be false' in '\n'.join(a['failureMessages']).lower(), a
               print('EXPECTED RED:', a['title'])
           PY
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
           name: inspection-equipment-red
-          path: /tmp/farmland-red.json
+          path: |
+            /tmp/farmland-red.json
+            /tmp/owner-red.xml
           if-no-files-found: warn
   green:
     needs: red
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 9177ca2156bb2bbc479d36be7e87106302267369
+          ref: f463128632d521c0d19d7c73984d26e1920fa387
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = 9177ca2156bb2bbc479d36be7e87106302267369 && git rev-parse 'HEAD^{tree}'
+      - run: test "$(git rev-parse HEAD)" = f463128632d521c0d19d7c73984d26e1920fa387 && git rev-parse 'HEAD^{tree}'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r tests_v9/requirements-test.txt -r services/field-management-service/requirements.txt
+      - name: Measure owner projection and historical evidence guards
+        run: |
+          python -m pytest -q -o addopts= -p no:cacheprovider services/field-management-service/tests/test_field_task_routes_unit.py -k 'test_owner_exposes_current_equipment_reference or test_owner_withholds_noncurrent_equipment_reference' --junitxml=/tmp/owner-green.xml
+          ruff check services/field-management-service/fm_task_inspection.py services/field-management-service/tests/test_field_task_routes_unit.py
+          ruff format --check services/field-management-service/fm_task_inspection.py services/field-management-service/tests/test_field_task_routes_unit.py
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: {node-version: "22"}
       - working-directory: frontend
@@ -69,7 +101,9 @@ jobs:
         if: always()
         with:
           name: inspection-equipment-green
-          path: /tmp/farmland-green.json
+          path: |
+            /tmp/farmland-green.json
+            /tmp/owner-green.xml
           if-no-files-found: warn
 
   regenerate:
@@ -78,8 +112,8 @@ jobs:
     timeout-minutes: 75
     env:
       PYTHONDONTWRITEBYTECODE: '1'
-      BASE: 435be0f68527b9b9cf49b3b25fcf9dda73b24859
-      SEED: 9177ca2156bb2bbc479d36be7e87106302267369
+      BASE: 6a0c450a6ab0e05782850c6d08d78a3bbb450548
+      SEED: f463128632d521c0d19d7c73984d26e1920fa387
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
