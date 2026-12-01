@@ -6354,6 +6354,28 @@
     ]
   },
   {
+    "path": "tests_v9/test_field_task_inspection_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "OPS-001",
+        "score": 14,
+        "signals": [
+          "path:field task",
+          "content:field task"
+        ]
+      },
+      {
+        "capability_id": "OPS-007",
+        "score": 12,
+        "signals": [
+          "content:equipment maintenance",
+          "content:Maintenance"
+        ]
+      }
+    ]
+  },
+  {
     "path": "tests_v9/test_field_task_scouting_anomaly_live_pg.py",
     "kind": "tests",
     "candidates": [

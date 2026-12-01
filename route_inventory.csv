@@ -580,10 +580,10 @@ sahool-platform,services/sahool-platform/api/routers/economics.py,118,POST,/api/
 sahool-platform,services/sahool-platform/api/routers/economics.py,156,GET,/api/v1/economics/break-even,economics_break_even_endpoint
 sahool-platform,services/sahool-platform/api/routers/edge.py,62,POST,/api/v1/edge/sync,edge_sync_receive
 sahool-platform,services/sahool-platform/api/routers/edge.py,62,POST,/v1/edge/sync,edge_sync_receive
-sahool-platform,services/sahool-platform/api/routers/equipment.py,38,POST,/api/v1/equipment,create_equipment
-sahool-platform,services/sahool-platform/api/routers/equipment.py,94,GET,/api/v1/equipment,list_equipment
-sahool-platform,services/sahool-platform/api/routers/equipment.py,152,POST,/api/v1/equipment/{equipment_id}/maintenance,log_maintenance
-sahool-platform,services/sahool-platform/api/routers/equipment.py,224,GET,/api/v1/equipment/{equipment_id}/maintenance,list_maintenance
+sahool-platform,services/sahool-platform/api/routers/equipment.py,61,POST,/api/v1/equipment,create_equipment
+sahool-platform,services/sahool-platform/api/routers/equipment.py,117,GET,/api/v1/equipment,list_equipment
+sahool-platform,services/sahool-platform/api/routers/equipment.py,175,POST,/api/v1/equipment/{equipment_id}/maintenance,log_maintenance
+sahool-platform,services/sahool-platform/api/routers/equipment.py,309,GET,/api/v1/equipment/{equipment_id}/maintenance,list_maintenance
 sahool-platform,services/sahool-platform/api/routers/escalation.py,25,POST,/api/v1/escalation/assess,escalation_assess
 sahool-platform,services/sahool-platform/api/routers/etc_dual.py,269,POST,/api/v1/fields/{field_id}/etc-dual,field_etc_dual
 sahool-platform,services/sahool-platform/api/routers/events.py,30,GET,/api/v1/events/{entity_type}/{entity_id},entity_events

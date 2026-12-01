@@ -6612,10 +6612,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/equipment_models.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/event_upcasting.py",
     "kind": "backend"
   },
