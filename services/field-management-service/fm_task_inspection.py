@@ -18,6 +18,7 @@ What changed from the held code:
 from __future__ import annotations
 
 import hashlib
+import re
 from typing import Literal
 from uuid import UUID
 
@@ -296,7 +297,7 @@ def view(task: dict, events: list[dict], caller: Caller) -> dict:
     )
     evidence_approved = bool(last and last["action"] == "approve" and approved_holds)
     mine = task["assigned_to"] == caller.user_id
-    return {
+    result = {
         "review_state": last["action"] if last else "assigned",
         # Every recorded version stays readable; the approved one is never overwritten.
         "evidence": history,
@@ -330,6 +331,24 @@ def view(task: dict, events: list[dict], caller: Caller) -> dict:
         and not mine
         and caller.can(INSPECTION_REVIEW),
     }
+    # The equipment owner may consume this reference only for a current approval of a
+    # non-cancelled task. Historical evidence remains readable, not an execution grant.
+    if evidence_approved and (open_task or task["status"] == "completed") and approved and approval:
+        equipment_id = approved.get("equipment_id")
+        digest = approved.get("digest")
+        if (
+            isinstance(equipment_id, str)
+            and re.fullmatch(r"[A-Za-z0-9_-]{1,50}", equipment_id)
+            and isinstance(digest, str)
+            and re.fullmatch(r"[a-f0-9]{64}", digest)
+        ):
+            result["approved_equipment_reference"] = {
+                "equipment_id": equipment_id,
+                "evidence_version": approved["version"],
+                "digest": digest,
+                "approval_revision": approval["revision"],
+            }
+    return result
 
 
 # ── routes ──────────────────────────────────────────────────────────────────
