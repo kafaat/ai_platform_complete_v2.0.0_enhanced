@@ -40,13 +40,14 @@ function currentApprovedEquipment(data: History | undefined) {
       approved.equipment_id !== current.equipment_id ||
       reference.equipment_id !== approved.equipment_id || reference.digest !== approved.digest ||
       reference.evidence_version !== approved.version) return null;
-  return {version:approved.version, digest:approved.digest, equipmentId:approved.equipment_id};
+  return {version:approved.version, digest:approved.digest, equipmentId:approved.equipment_id,
+    approvalRevision:reference.approval_revision};
 }
 
 type EquipmentAsset = { equipment_id: string; name: string };
-function ApprovedEquipmentRead({tenant, fieldId, taskId, version, digest, equipmentId}: {
+function ApprovedEquipmentRead({tenant, fieldId, taskId, version, digest, equipmentId, approvalRevision}: {
   tenant: string | undefined; fieldId: string; taskId: string;
-  version: number; digest: string; equipmentId: string;
+  version: number; digest: string; equipmentId: string; approvalRevision: number;
 }) {
   const authTenant = useAuthStore(s => s.tenantId);
   const principal = useAuthStore(s => s.user?.id ?? s.user?.email);
@@ -56,7 +57,7 @@ function ApprovedEquipmentRead({tenant, fieldId, taskId, version, digest, equipm
   const query = useQuery({
     // Equipment mutations invalidate the existing tenant prefix. No cache or
     // pending result is reused across account, role, task or evidence changes.
-    queryKey: ['equipment', tenant, 'inspection-readback', principal, role, fieldId, taskId, version, digest, equipmentId],
+    queryKey: ['equipment', tenant, 'inspection-readback', principal, role, fieldId, taskId, version, digest, equipmentId, approvalRevision],
     enabled, staleTime:0, gcTime:0, retry:false, refetchOnMount:'always',
     queryFn: async ({signal}) => {
       const initial = useAuthStore.getState();
