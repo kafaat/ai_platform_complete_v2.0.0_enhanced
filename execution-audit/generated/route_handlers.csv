@@ -538,7 +538,7 @@ sahool-platform,POST,/api/v1/edge/sync,edge_sync_receive,services/sahool-platfor
 sahool-platform,POST,/api/v1/equipment,create_equipment,services/sahool-platform/api/routers/equipment.py,61
 sahool-platform,GET,/api/v1/equipment,list_equipment,services/sahool-platform/api/routers/equipment.py,117
 sahool-platform,POST,/api/v1/equipment/{equipment_id}/maintenance,log_maintenance,services/sahool-platform/api/routers/equipment.py,175
-sahool-platform,GET,/api/v1/equipment/{equipment_id}/maintenance,list_maintenance,services/sahool-platform/api/routers/equipment.py,309
+sahool-platform,GET,/api/v1/equipment/{equipment_id}/maintenance,list_maintenance,services/sahool-platform/api/routers/equipment.py,312
 sahool-platform,POST,/api/v1/escalation/assess,escalation_assess,services/sahool-platform/api/routers/escalation.py,25
 sahool-platform,POST,/api/v1/fields/{field_id}/etc-dual,field_etc_dual,services/sahool-platform/api/routers/etc_dual.py,269
 sahool-platform,GET,/api/v1/events/{entity_type}/{entity_id},entity_events,services/sahool-platform/api/routers/events.py,30

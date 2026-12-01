@@ -4676,7 +4676,7 @@
       ],
       "apis": [
         "GET /api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:117",
-        "GET /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:309",
+        "GET /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:312",
         "POST /api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:61",
         "POST /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:175"
       ],
@@ -4763,7 +4763,7 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "GET /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:309",
+        "GET /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:312",
         "POST /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:175"
       ],
       "ui_consumers": [],

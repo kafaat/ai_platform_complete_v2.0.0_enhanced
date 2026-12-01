@@ -13536,7 +13536,7 @@
           "score": 20
         },
         {
-          "value": "/api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:308",
+          "value": "/api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:311",
           "score": 20
         },
         {
@@ -15039,7 +15039,7 @@
           "score": 14
         },
         {
-          "value": "field_tasks @ tests_v9/test_field_task_inspection_live_pg.py:769",
+          "value": "field_tasks @ tests_v9/test_field_task_inspection_live_pg.py:770",
           "score": 14
         },
         {
@@ -15083,7 +15083,7 @@
           ]
         },
         {
-          "value": "task_expense_links @ tests_v9/test_field_task_inspection_live_pg.py:2068",
+          "value": "task_expense_links @ tests_v9/test_field_task_inspection_live_pg.py:2069",
           "score": 14
         },
         {
@@ -15141,7 +15141,7 @@
           "score": 14
         },
         {
-          "value": "public.task_cost_history @ tests_v9/test_field_task_inspection_live_pg.py:1556",
+          "value": "public.task_cost_history @ tests_v9/test_field_task_inspection_live_pg.py:1557",
           "score": 14
         },
         {
@@ -17789,7 +17789,7 @@
           "score": 12
         },
         {
-          "value": "field_tasks @ tests_v9/test_field_task_inspection_live_pg.py:769",
+          "value": "field_tasks @ tests_v9/test_field_task_inspection_live_pg.py:770",
           "score": 12
         },
         {
@@ -17801,13 +17801,13 @@
           ]
         },
         {
-          "value": "task_expense_links @ tests_v9/test_field_task_inspection_live_pg.py:2068",
+          "value": "task_expense_links @ tests_v9/test_field_task_inspection_live_pg.py:2069",
           "score": 12
         }
       ],
       "events": [
         {
-          "value": "public.task_cost_history @ tests_v9/test_field_task_inspection_live_pg.py:1556",
+          "value": "public.task_cost_history @ tests_v9/test_field_task_inspection_live_pg.py:1557",
           "score": 12
         }
       ],
@@ -88256,32 +88256,32 @@
         {
           "source": "services/field-management-service/main.py",
           "kind": "loader",
-          "line": 227
+          "line": 228
         },
         {
           "source": "services/field-management-service/main.py",
           "kind": "source_read",
-          "line": 60
+          "line": 61
         },
         {
           "source": "services/sahool-platform/api/irrigation_observations.py",
           "kind": "import",
-          "line": 2108
+          "line": 2109
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 237
+          "line": 238
         },
         {
           "source": "services/sahool-platform/api/task_irrigation_observations.py",
           "kind": "import",
-          "line": 2109
+          "line": 2110
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
-          "line": 270
+          "line": 271
         }
       ],
       "unresolved": []
