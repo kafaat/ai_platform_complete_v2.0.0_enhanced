@@ -4091,9 +4091,9 @@
       ],
       "apis": [
         "GET /api/v1/tasks @ services/sahool-platform/api/routers/tasks.py:65",
-        "GET /internal/field-tasks/fields/{field_id}/inspection-assignees @ services/field-management-service/fm_task_inspection.py:351",
-        "GET /internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:370",
-        "GET /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff @ services/field-management-service/fm_task_inspection.py:435",
+        "GET /internal/field-tasks/fields/{field_id}/inspection-assignees @ services/field-management-service/fm_task_inspection.py:370",
+        "GET /internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:389",
+        "GET /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff @ services/field-management-service/fm_task_inspection.py:454",
         "GET /internal/field-tasks/fields/{field_id}/tasks/{task_id}/verification-context @ services/field-management-service/fm_verification.py:83",
         "GET /internal/field-tasks/fields/{field_id}/verification-assessments/{assessment_id} @ services/field-management-service/fm_verification.py:215",
         "GET /internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id} @ services/field-management-service/fm_verification.py:193",
@@ -4102,10 +4102,10 @@
         "PATCH /api/v1/tasks/{task_id} @ services/sahool-platform/api/routers/tasks.py:140",
         "POST /api/v1/weather/tasks/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2625",
         "POST /internal/field-tasks/farm-book/entries/{entry_id}/task @ services/field-management-service/fm_task_costs.py:88",
-        "POST /internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:385",
-        "POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/accept @ services/field-management-service/fm_task_inspection.py:526",
-        "POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/finding @ services/field-management-service/fm_task_inspection.py:680",
-        "POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/reassign @ services/field-management-service/fm_task_inspection.py:541",
+        "POST /internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:404",
+        "POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/accept @ services/field-management-service/fm_task_inspection.py:545",
+        "POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/finding @ services/field-management-service/fm_task_inspection.py:699",
+        "POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/reassign @ services/field-management-service/fm_task_inspection.py:560",
         "POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/verification-links @ services/field-management-service/fm_verification.py:128",
         "POST /internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id}/deliver @ services/field-management-service/fm_verification.py:525",
         "POST /internal/field-tasks/fields/{field_id}/verification-links/{link_id}/assessments @ services/field-management-service/fm_verification.py:156",
@@ -4675,10 +4675,10 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "GET /api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:94",
-        "GET /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:224",
-        "POST /api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:38",
-        "POST /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:152"
+        "GET /api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:117",
+        "GET /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:312",
+        "POST /api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:61",
+        "POST /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:175"
       ],
       "ui_consumers": [
         "frontend/e2e/equipment-history-keyboard.spec.ts"
@@ -4754,7 +4754,7 @@
       "maturity": 3,
       "evidence_level": 3,
       "status": "runtime_or_workflow_unverified",
-      "confidence": "medium",
+      "confidence": "high",
       "production_certified": false,
       "dependencies": [
         "OPS-006"
@@ -4763,20 +4763,31 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "GET /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:224",
-        "POST /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:152"
+        "GET /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:312",
+        "POST /api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:175"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
-      "tests": [],
+      "tests": [
+        "services/sahool-platform/tests/test_inspection_maintenance_contract.py"
+      ],
       "runtime": {
         "metrics": [],
         "traces": [],
         "receipts": [],
         "audit_events": []
       },
-      "evidence": [],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=0, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "evidence": [
+        {
+          "type": "repository",
+          "path": "migrations/v295_inspection_maintenance_reference.down.sql"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v295_inspection_maintenance_reference.sql"
+        }
+      ],
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=1, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,

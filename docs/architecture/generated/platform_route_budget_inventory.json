@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 623
   },
-  "inventory_sha256": "730709e746ee2ffe36fe6facb6dde65c2fb21be9a99eafc2f168d071a1331724",
+  "inventory_sha256": "084ee75aa6604782ef620e8dbca7b90cc786bb54af2b486809636be49712931f",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "a04888c5318381f620407cbe9c21acb546911cce65374c6f5d7012c53e0e1a75"
+    "policy_sha256": "145a5a7f461fa0fcca2f925de4fe41e5bd5926446b80f2422bcba48a6f76d8cc"
   },
   "routes": [
     {
@@ -818,7 +818,7 @@
     {
       "classification": "domain",
       "function": "list_equipment",
-      "line": 93,
+      "line": 116,
       "method": "GET",
       "path": "/api/v1/equipment",
       "source": "api/routers/equipment.py"
@@ -826,7 +826,7 @@
     {
       "classification": "domain",
       "function": "list_maintenance",
-      "line": 223,
+      "line": 311,
       "method": "GET",
       "path": "/api/v1/equipment/{equipment_id}/maintenance",
       "source": "api/routers/equipment.py"
@@ -3314,7 +3314,7 @@
     {
       "classification": "domain",
       "function": "create_equipment",
-      "line": 37,
+      "line": 60,
       "method": "POST",
       "path": "/api/v1/equipment",
       "source": "api/routers/equipment.py"
@@ -3322,7 +3322,7 @@
     {
       "classification": "domain",
       "function": "log_maintenance",
-      "line": 151,
+      "line": 174,
       "method": "POST",
       "path": "/api/v1/equipment/{equipment_id}/maintenance",
       "source": "api/routers/equipment.py"

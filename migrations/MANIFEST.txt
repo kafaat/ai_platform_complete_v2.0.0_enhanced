@@ -908,6 +908,8 @@ v292_inspection_equipment_evidence.sql
 v293_aquifer_budget_authority.sql
 # v294: partial index for the security-denial read (DATA-05) and a seasons delete guard under ledger history (DATA-02).
 v294_denial_read_index_and_season_ledger_guard.sql
+# v295: durable planned maintenance pointer to a current reviewed equipment finding.
+v295_inspection_maintenance_reference.sql
 # v240: مرورٌ واحد == مروران. كائناتٌ يُنشئها v9_foundation/v9_new_tables/v57 مشروطةً بجداول
 #   تُنشأ لاحقاً فلا تظهر إلّا في المرور الثاني (55 سطر pg_dump مقيسة على قاعدة فارغة).
 #   يُنشئها هنا بالتعريف والشرط نفسيهما؛ no-op على قاعدةٍ أُعيد عليها البيان. قبل v206 مباشرةً.

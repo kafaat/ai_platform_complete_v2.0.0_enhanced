@@ -548,6 +548,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/fieldview/SoilP3ReferenceTrace.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/fieldview/SpecialtyCropsCard.tsx",
     "kind": "web"
   },
@@ -6533,10 +6537,6 @@
   },
   {
     "path": "services/sahool-platform/api/edge_models.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/equipment_models.py",
     "kind": "backend"
   },
   {

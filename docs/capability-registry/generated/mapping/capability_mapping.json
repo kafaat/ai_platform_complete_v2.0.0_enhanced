@@ -14,26 +14,26 @@
     "capabilities_total": 81,
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
-    "capabilities_multidimensional": 46,
-    "files_scanned": 7860,
+    "capabilities_multidimensional": 47,
+    "files_scanned": 7864,
     "files_by_kind": {
       "backend": 1320,
-      "database": 368,
+      "database": 370,
       "governance": 92,
       "mobile": 427,
       "other": 2280,
-      "tests": 2788,
-      "web": 585
+      "tests": 2789,
+      "web": 586
     },
     "unmapped_artifacts": 3738,
-    "ambiguous_artifacts": 271,
+    "ambiguous_artifacts": 272,
     "files_by_reading": {
-      "python_functional": 4294,
-      "raw": 3566
+      "python_functional": 4295,
+      "raw": 3569
     },
-    "test_dependency_files": 2134,
-    "test_dependency_edges": 5852,
-    "test_dependency_bounded_files": 1232,
+    "test_dependency_files": 2135,
+    "test_dependency_edges": 5853,
+    "test_dependency_bounded_files": 1233,
     "test_dependency_unresolved_relations": 582
   },
   "capabilities": [
@@ -13524,19 +13524,19 @@
       ],
       "routes": [
         {
-          "value": "/api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:37",
+          "value": "/api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:116",
           "score": 20
         },
         {
-          "value": "/api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:93",
+          "value": "/api/v1/equipment @ services/sahool-platform/api/routers/equipment.py:60",
           "score": 20
         },
         {
-          "value": "/api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:151",
+          "value": "/api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:174",
           "score": 20
         },
         {
-          "value": "/api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:223",
+          "value": "/api/v1/equipment/{equipment_id}/maintenance @ services/sahool-platform/api/routers/equipment.py:311",
           "score": 20
         },
         {
@@ -15039,7 +15039,7 @@
           "score": 14
         },
         {
-          "value": "field_tasks @ tests_v9/test_field_task_inspection_live_pg.py:768",
+          "value": "field_tasks @ tests_v9/test_field_task_inspection_live_pg.py:770",
           "score": 14
         },
         {
@@ -15083,7 +15083,7 @@
           ]
         },
         {
-          "value": "task_expense_links @ tests_v9/test_field_task_inspection_live_pg.py:2067",
+          "value": "task_expense_links @ tests_v9/test_field_task_inspection_live_pg.py:2069",
           "score": 14
         },
         {
@@ -15141,7 +15141,7 @@
           "score": 14
         },
         {
-          "value": "public.task_cost_history @ tests_v9/test_field_task_inspection_live_pg.py:1555",
+          "value": "public.task_cost_history @ tests_v9/test_field_task_inspection_live_pg.py:1557",
           "score": 14
         },
         {
@@ -15579,31 +15579,31 @@
           "score": 16
         },
         {
-          "value": "/fields/{field_id}/inspection-assignees @ services/field-management-service/fm_task_inspection.py:350",
+          "value": "/fields/{field_id}/inspection-assignees @ services/field-management-service/fm_task_inspection.py:369",
           "score": 8
         },
         {
-          "value": "/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:369",
+          "value": "/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:388",
           "score": 8
         },
         {
-          "value": "/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:384",
+          "value": "/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:403",
           "score": 8
         },
         {
-          "value": "/fields/{field_id}/tasks/{task_id}/handoff @ services/field-management-service/fm_task_inspection.py:434",
+          "value": "/fields/{field_id}/tasks/{task_id}/handoff @ services/field-management-service/fm_task_inspection.py:453",
           "score": 8
         },
         {
-          "value": "/fields/{field_id}/tasks/{task_id}/handoff/accept @ services/field-management-service/fm_task_inspection.py:525",
+          "value": "/fields/{field_id}/tasks/{task_id}/handoff/accept @ services/field-management-service/fm_task_inspection.py:544",
           "score": 8
         },
         {
-          "value": "/fields/{field_id}/tasks/{task_id}/handoff/finding @ services/field-management-service/fm_task_inspection.py:679",
+          "value": "/fields/{field_id}/tasks/{task_id}/handoff/finding @ services/field-management-service/fm_task_inspection.py:698",
           "score": 8
         },
         {
-          "value": "/fields/{field_id}/tasks/{task_id}/handoff/reassign @ services/field-management-service/fm_task_inspection.py:540",
+          "value": "/fields/{field_id}/tasks/{task_id}/handoff/reassign @ services/field-management-service/fm_task_inspection.py:559",
           "score": 8
         },
         {
@@ -17742,9 +17742,44 @@
       "capability_id": "OPS-007",
       "domain": "operations",
       "title": "Maintenance",
-      "backend": [],
+      "backend": [
+        {
+          "path": "services/sahool-platform/api/equipment_models.py",
+          "score": 9,
+          "signals": [
+            "content:equipment maintenance",
+            "content:Maintenance"
+          ]
+        }
+      ],
       "routes": [],
       "database": [
+        {
+          "value": "equipment_maintenance @ migrations/v295_inspection_maintenance_reference.down.sql:28",
+          "score": 20
+        },
+        {
+          "value": "equipment_maintenance @ migrations/v295_inspection_maintenance_reference.sql:9",
+          "score": 20
+        },
+        {
+          "path": "migrations/v295_inspection_maintenance_reference.down.sql",
+          "score": 20,
+          "signals": [
+            "content:equipment maintenance",
+            "path:Maintenance",
+            "content:Maintenance"
+          ]
+        },
+        {
+          "path": "migrations/v295_inspection_maintenance_reference.sql",
+          "score": 20,
+          "signals": [
+            "content:equipment maintenance",
+            "path:Maintenance",
+            "content:Maintenance"
+          ]
+        },
         {
           "value": "equipment @ migrations/v23_equipment.sql:11",
           "score": 12
@@ -17754,15 +17789,28 @@
           "score": 12
         },
         {
+          "value": "field_tasks @ tests_v9/test_field_task_inspection_live_pg.py:770",
+          "score": 12
+        },
+        {
           "path": "migrations/v23_equipment.sql",
           "score": 12,
           "signals": [
             "content:equipment maintenance",
             "content:Maintenance"
           ]
+        },
+        {
+          "value": "task_expense_links @ tests_v9/test_field_task_inspection_live_pg.py:2069",
+          "score": 12
         }
       ],
-      "events": [],
+      "events": [
+        {
+          "value": "public.task_cost_history @ tests_v9/test_field_task_inspection_live_pg.py:1557",
+          "score": 12
+        }
+      ],
       "web": [],
       "mobile": [
         {
@@ -17776,7 +17824,23 @@
       ],
       "tests": [
         {
+          "path": "services/sahool-platform/tests/test_inspection_maintenance_contract.py",
+          "score": 14,
+          "signals": [
+            "path:Maintenance",
+            "content:Maintenance"
+          ]
+        },
+        {
           "path": "tests_v9/test_equipment_schedule_wiring.py",
+          "score": 12,
+          "signals": [
+            "content:equipment maintenance",
+            "content:Maintenance"
+          ]
+        },
+        {
+          "path": "tests_v9/test_field_task_inspection_live_pg.py",
           "score": 12,
           "signals": [
             "content:equipment maintenance",
@@ -17799,17 +17863,17 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 0,
+        "backend": 1,
         "routes": 0,
-        "database": 3,
-        "events": 0,
+        "database": 9,
+        "events": 1,
         "web": 0,
         "mobile": 1,
-        "tests": 2,
+        "tests": 4,
         "governance": 0,
         "other_evidence": 0
       },
-      "coverage_dimensions": 3,
+      "coverage_dimensions": 5,
       "mapped": true
     },
     {
@@ -34479,6 +34543,10 @@
       "kind": "web"
     },
     {
+      "path": "frontend/src/components/fieldview/SoilP3ReferenceTrace.test.tsx",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/components/fieldview/SpecialtyCropsCard.tsx",
       "kind": "web"
     },
@@ -40464,10 +40532,6 @@
     },
     {
       "path": "services/sahool-platform/api/edge_models.py",
-      "kind": "backend"
-    },
-    {
-      "path": "services/sahool-platform/api/equipment_models.py",
       "kind": "backend"
     },
     {
@@ -55200,6 +55264,28 @@
       ]
     },
     {
+      "path": "tests_v9/test_field_task_inspection_live_pg.py",
+      "kind": "tests",
+      "candidates": [
+        {
+          "capability_id": "OPS-001",
+          "score": 14,
+          "signals": [
+            "path:field task",
+            "content:field task"
+          ]
+        },
+        {
+          "capability_id": "OPS-007",
+          "score": 12,
+          "signals": [
+            "content:equipment maintenance",
+            "content:Maintenance"
+          ]
+        }
+      ]
+    },
+    {
       "path": "tests_v9/test_field_task_scouting_anomaly_live_pg.py",
       "kind": "tests",
       "candidates": [
@@ -67486,6 +67572,19 @@
           "source": "services/sahool-platform/core/engines/input_traceability.py",
           "kind": "import",
           "line": 7
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/sahool-platform/tests/test_inspection_maintenance_contract.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/equipment_models.py",
+          "kind": "import",
+          "line": 6
         }
       ],
       "unresolved": []
@@ -88157,32 +88256,32 @@
         {
           "source": "services/field-management-service/main.py",
           "kind": "loader",
-          "line": 227
+          "line": 228
         },
         {
           "source": "services/field-management-service/main.py",
           "kind": "source_read",
-          "line": 60
+          "line": 61
         },
         {
           "source": "services/sahool-platform/api/irrigation_observations.py",
           "kind": "import",
-          "line": 2107
+          "line": 2109
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 237
+          "line": 238
         },
         {
           "source": "services/sahool-platform/api/task_irrigation_observations.py",
           "kind": "import",
-          "line": 2108
+          "line": 2110
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
-          "line": 270
+          "line": 271
         }
       ],
       "unresolved": []

@@ -10,9 +10,11 @@ type Event = {
 // v274 (gap P3): a version names the pin's scout photo evidence record (id + content digest), never a URL.
 type Evidence = {
   version: number | null; photo_evidence_id: string | null; photo_content_sha256: string | null;
-  notes?: string | null; equipment_id?: string | null; recorded_by?: string; recorded_at?: string;
+  notes?: string | null; equipment_id?: string | null; digest?: string; recorded_by?: string; recorded_at?: string;
 };
+type ApprovedEquipmentReference = { equipment_id: string; evidence_version: number; digest: string; approval_revision: number };
 type History = {
+  approved_equipment_reference?: ApprovedEquipmentReference;
   revision: number; accepted: boolean; review_state?: Event['action'] | 'assigned'; assigned_to: string; initial_assignee: string;
   assigned_by: string; assigned_at: string; events: Event[]; can_submit: boolean;
   evidence?: Evidence[]; approved_evidence?: Evidence | null; current_evidence?: Evidence; evidence_approved?: boolean; evidence_pending_review?: boolean; can_review: boolean; can_accept: boolean; can_reassign: boolean;
@@ -22,6 +24,69 @@ function EvidenceLine({ label, item }: { label: string; item: Evidence }) {
     {' · '}{item.photo_evidence_id ? 'صورة الدبوس ' + (item.photo_content_sha256 ?? '').slice(0, 12) : 'بلا صورة'}
     {item.notes && <> · {item.notes}</>}
     {item.equipment_id && <> · المعدّة المصرّح بها: {item.equipment_id}</>}</p>;
+}
+
+// Only a current, exactly versioned owner approval may trigger an equipment read.
+// A declared equipment ID is not a proof of ownership, field assignment or authority to act.
+function currentApprovedEquipment(data: History | undefined) {
+  const approved = data?.approved_evidence;
+  const current = data?.current_evidence;
+  const reference = data?.approved_equipment_reference;
+  if (!reference || reference.approval_revision !== data?.revision || data?.evidence_approved !== true || data.review_state !== 'approve' ||
+      !approved || !current || approved.version == null || approved.version <= 0 ||
+      approved.version !== current.version || !approved.digest ||
+      !/^[a-f0-9]{64}$/.test(approved.digest) || approved.digest !== current.digest ||
+      !approved.equipment_id || !/^[A-Za-z0-9_-]{1,50}$/.test(approved.equipment_id) ||
+      approved.equipment_id !== current.equipment_id ||
+      reference.equipment_id !== approved.equipment_id || reference.digest !== approved.digest ||
+      reference.evidence_version !== approved.version) return null;
+  return {version:approved.version, digest:approved.digest, equipmentId:approved.equipment_id,
+    approvalRevision:reference.approval_revision};
+}
+
+type EquipmentAsset = { equipment_id: string; name: string };
+function ApprovedEquipmentRead({tenant, fieldId, taskId, version, digest, equipmentId, approvalRevision}: {
+  tenant: string | undefined; fieldId: string; taskId: string;
+  version: number; digest: string; equipmentId: string; approvalRevision: number;
+}) {
+  const authTenant = useAuthStore(s => s.tenantId);
+  const principal = useAuthStore(s => s.user?.id ?? s.user?.email);
+  const role = useAuthStore(s => s.user?.role);
+  const authenticated = useAuthStore(s => s.isAuthenticated && !s.isDemoMode && !!s.token);
+  const enabled = authenticated && !!tenant && tenant === authTenant && principal != null && !!role;
+  const query = useQuery({
+    // Equipment mutations invalidate the existing tenant prefix. No cache or
+    // pending result is reused across account, role, task or evidence changes.
+    queryKey: ['equipment', tenant, 'inspection-readback', principal, role, fieldId, taskId, version, digest, equipmentId, approvalRevision],
+    enabled, staleTime:0, gcTime:0, retry:false, refetchOnMount:'always',
+    queryFn: async ({signal}) => {
+      const initial = useAuthStore.getState();
+      const sessionMatches = () => {
+        const state = useAuthStore.getState();
+        return state.isAuthenticated && !state.isDemoMode && !!initial.token &&
+          state.token === initial.token && state.tenantId === tenant &&
+          (state.user?.id ?? state.user?.email) === principal && state.user?.role === role;
+      };
+      if (!sessionMatches()) throw new Error('Equipment session changed');
+      const response = await kongApi.get<EquipmentAsset[]>('/api/v1/equipment', {signal});
+      if (!sessionMatches()) throw new Error('Equipment session changed');
+      if (!Array.isArray(response.data)) throw new Error('Invalid equipment response');
+      const matches = response.data.filter(asset => asset && asset.equipment_id === equipmentId);
+      if (matches.length === 0) return null;
+      if (matches.length !== 1 || typeof matches[0].name !== 'string' || !matches[0].name.trim()) {
+        throw new Error('Invalid or ambiguous equipment identity');
+      }
+      return {name: matches[0].name};
+    },
+  });
+  if (!enabled) return null;
+  return <div aria-label="مطابقة المعدّة مع سجل المالك">
+    {query.isFetching || query.isPending ? <p>جارٍ التحقق من المعدّة عبر سجل المالك…</p>
+      : query.isError || query.data === undefined ? <p role="alert">تعذّر التحقق من المعدّة عبر سجل المالك</p>
+      : query.data === null ? <p>لم تظهر المعدّة المصرّح بها في سجل معدات المستأجر</p>
+      : <p>مطابقة سجل المعدّات: {query.data.name} · {equipmentId}</p>}
+    <p>هذا تحقق للهوية ضمن سجل المستأجر فقط؛ لا يُنشئ أمر صيانة ولا يمنح إذن تشغيل، ولا يثبت تخصيص المعدّة للحقل.</p>
+  </div>;
 }
 
 type Command = {
@@ -39,6 +104,7 @@ export function InspectionHandoff({fieldId, taskId, tenant}: {fieldId: string; t
   const path = fieldPath + '/tasks/' + encodeURIComponent(taskId) + '/handoff';
   const query = useQuery({queryKey: key, queryFn: async () => (await kongApi.get<History>(path)).data});
   const data = query.data;
+  const approvedEquipment = currentApprovedEquipment(data);
   const [person, setPerson] = useState('');
   const [reason, setReason] = useState('');
   const [finding, setFinding] = useState('');
@@ -71,8 +137,11 @@ export function InspectionHandoff({fieldId, taskId, tenant}: {fieldId: string; t
     <p>المستلم الحالي {data.assigned_to} · {data.accepted ? 'قَبِل التكليف' : 'بانتظار تأكيد الاستلام'}</p>
     {data.review_state === 'submit' && <p>رُفعت النتيجة وبانتظار المراجعة</p>}
     {data.review_state === 'return' && <p>أعيدت الزيارة للاستكمال. راجع تعليق المراجع في السجل.</p>}
-    {data.review_state === 'approve' && <p>اعتُمدت النتيجة الفنية</p>}
+    {data.review_state === 'approve' && (data.evidence_approved === true
+      ? <p>اعتُمدت النتيجة الفنية</p>
+      : <p>الاعتماد السابق لا يثبت صلاحية الدليل الحالي</p>)}
     {data.approved_evidence && <EvidenceLine label="النسخة المعتمدة" item={data.approved_evidence} />}
+    {approvedEquipment && <ApprovedEquipmentRead tenant={scope} fieldId={fieldId} taskId={taskId} {...approvedEquipment} />}
     {data.can_review && submittedEvidence
       ? <EvidenceLine label="نسخة بانتظار المراجعة" item={submittedEvidence} />
       : data.current_evidence && data.approved_evidence && data.current_evidence.version !== data.approved_evidence.version
