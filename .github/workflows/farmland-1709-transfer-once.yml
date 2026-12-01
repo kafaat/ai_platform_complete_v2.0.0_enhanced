@@ -1,0 +1,72 @@
+name: Import verified Farmland 1709 generation into audit ref only
+on:
+  push:
+    branches: [ci/farmland-1709-transfer-b6fe9b71]
+    paths: ['.github/workflows/farmland-1709-transfer-once.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  transfer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 2877da66e5c9e07afb5f590e1425618fdcddeacb
+          persist-credentials: true
+      - name: Verify immutable official archive and import exact Git object
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEED: 2877da66e5c9e07afb5f590e1425618fdcddeacb
+          BASE: 6a0c450a6ab0e05782850c6d08d78a3bbb450548
+          DEST: refs/heads/audit/farmland-1709-generated-b6fe9b71
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = kafaat/ai_platform_complete_v2.0.0_enhanced
+          test "$(git rev-parse HEAD)" = "$SEED"
+          test "$(git rev-parse 'HEAD^{tree}')" = e8a66bb2d975d2e144cedf30945b6e13ac65f4f2
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/fix/farmland-standards-reference-trace-20261130 | cut -f1)" = "$SEED"
+          test "$(git ls-remote origin "$DEST" | cut -f1)" = "$SEED"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15452268477/zip" > "$RUNNER_TEMP/official.zip"
+          echo "95e879b204370d2ee4ef6dc3c4496c6fafca48e5f82a263e4d5ba4d5492f3a7b  $RUNNER_TEMP/official.zip" | sha256sum -c -
+          unzip -p "$RUNNER_TEMP/official.zip" identity.txt > "$RUNNER_TEMP/identity.txt"
+          unzip -p "$RUNNER_TEMP/official.zip" carrier.bundle > "$RUNNER_TEMP/carrier.bundle"
+          mapfile -t identities < "$RUNNER_TEMP/identity.txt"
+          test "${#identities[@]}" = 6
+          test "${identities[0]}" = "$SEED"
+          test "${identities[1]}" = "$(git rev-parse 'HEAD^{tree}')"
+          test "${identities[2]}" = "$BASE"
+          git bundle verify "$RUNNER_TEMP/carrier.bundle"
+          git fetch "$RUNNER_TEMP/carrier.bundle" refs/heads/measured
+          GENERATED="$(git rev-parse FETCH_HEAD)"
+          test "$GENERATED" = "${identities[4]}"
+          test "${GENERATED:0:9}" = b6fe9b71b
+          test "$(git rev-parse "$GENERATED^")" = "$SEED"
+          test "$(git rev-parse "$GENERATED^{tree}")" = "${identities[5]}"
+          test "$(git rev-list --count "$SEED..$GENERATED")" = 1
+          git diff --name-only "$SEED" "$GENERATED" | LC_ALL=C sort > "$RUNNER_TEMP/actual-paths"
+          cat > "$RUNNER_TEMP/allowed-paths" <<'EOF'
+          docs/capability-registry/generated/impact/impact_index_summary.json
+          docs/capability-registry/generated/management/management_manifest.json
+          docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md
+          docs/capability-registry/generated/mapping/capability_mapping.json
+          docs/capability-registry/generated/mapping/mapping_manifest.json
+          docs/capability-registry/generated/mapping/unmapped_artifacts.json
+          release/FILE_CHECKSUMS.sha256
+          release/SAHOOL_RELEASE_MANIFEST_20260626.json
+          release/SBOM_MINIMAL.json
+          EOF
+          LC_ALL=C sort -o "$RUNNER_TEMP/allowed-paths" "$RUNNER_TEMP/allowed-paths"
+          diff -u "$RUNNER_TEMP/allowed-paths" "$RUNNER_TEMP/actual-paths"
+          git diff --stat "$SEED" "$GENERATED"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/fix/farmland-standards-reference-trace-20261130 | cut -f1)" = "$SEED"
+          git push origin "$GENERATED:$DEST"
+          test "$(git ls-remote origin "$DEST" | cut -f1)" = "$GENERATED"
+          echo "Verified audit-ref import: $GENERATED; tree ${identities[5]}. PR ref unchanged."
