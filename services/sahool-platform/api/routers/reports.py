@@ -186,7 +186,7 @@ async def report_field_summary(
 def _soil_lab_signals(soil_result) -> dict:
     """يستخرج ph/مادة عضويّة/N/P/K من نتيجة فحص التربة (JSONB) بمفاتيح متسامحة.
 
-    نمط ``_extract_ec`` (field_state_projection): أيّ قيمة غائبة ⇒ None — لا اختلاق.
+    أيّ قيمة غائبة تبقى None.
     N/P/K معلوماتيّة فقط (بُعد المغذّيات يُعلَن needs_data بصدق مهما توفّرت).
     """
     import json as _json

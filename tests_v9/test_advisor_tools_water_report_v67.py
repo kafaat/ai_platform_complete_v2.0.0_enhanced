@@ -4,7 +4,7 @@
 فقط** (منخفضة الخطر، بلا تعديل، بلا موافقة) ومُعلَنتان للمزوّد (read-only allowlist).
 
 - كلتاهما في `TOOLS` بثوابت القراءة (mutating=False, requires_approval=False, risk=low).
-- كلتاهما ضمن `READ_ONLY_TOOL_NAMES` وتظهران في `build_provider_tools` بالصيغتَين.
+- كلتاهما تظهران في `_provider_tools` الحي بالصيغتَين عند منح قدرة القراءة.
 - لا تُعدّلان حالة (صدق: تقرير/قراءة لا إرسال).
 
 منطق صرف — وظيفة Unit Tests.
@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from services.ai_agronomist import provider_tooling as PT  # noqa: E402
+from services.ai_agronomist import ai_generation as G  # noqa: E402
 from shared.ai import tool_registry as REG  # noqa: E402
 
 _NEW = ("get_water_productivity", "generate_report")
@@ -45,13 +45,15 @@ def test_new_tools_do_not_require_human_approval():
 
 
 def test_new_tools_in_provider_read_only_allowlist():
-    for name in _NEW:
-        assert name in PT.READ_ONLY_TOOL_NAMES
+    for wire in ("openai_chat", "messages"):
+        cfg = G.GenConfig("openrouter", "u", {}, "m", wire)
+        assert G._provider_tools(cfg, []) == []
 
 
 def test_new_tools_advertised_openai_and_anthropic():
     for wire in ("openai_chat", "messages"):
-        tools = PT.build_provider_tools(wire)
+        cfg = G.GenConfig("openrouter", "u", {}, "m", wire)
+        tools = G._provider_tools(cfg, ["can_read_field_data"])
         names = {
             (t.get("function", {}).get("name") if wire == "openai_chat" else t.get("name"))
             for t in tools
@@ -61,8 +63,14 @@ def test_new_tools_advertised_openai_and_anthropic():
 
 
 def test_generate_report_params_are_read_shaped():
-    schema = PT._TOOL_PARAMETERS["generate_report"]
-    assert schema["additionalProperties"] is False
+    cfg = G.GenConfig("openrouter", "u", {}, "m", "openai_chat")
+    tool = next(
+        t
+        for t in G._provider_tools(cfg, ["can_read_field_data"])
+        if t["function"]["name"] == "generate_report"
+    )
+    schema = tool["function"]["parameters"]
+    assert schema["required"] == ["field_id"]
     assert set(schema["properties"]) == {"field_id", "period"}
 
 

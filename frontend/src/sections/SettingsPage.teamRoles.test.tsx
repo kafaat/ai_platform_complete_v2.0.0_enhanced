@@ -65,3 +65,15 @@ describe('team members and roles (C-37)', () => {
     expect(changeUserRole).toHaveBeenCalledExactlyOnceWith(3, 'viewer', undefined);
   });
 });
+
+it('directs map preferences to MapHub when an older preferences entry is present', () => {
+  localStorage.setItem('sahool_settings', JSON.stringify({ lang: 'en', map: 'osm' }));
+  try {
+    render(<SettingsPage />);
+    expect(screen.getByText('اللغة والعرض')).toBeInTheDocument();
+    expect(screen.getByText(/واجهة المستخدم الحالية بالعربية/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'فتح مركز الخرائط' })).toHaveAttribute('href', '/');
+  } finally {
+    localStorage.removeItem('sahool_settings');
+  }
+});

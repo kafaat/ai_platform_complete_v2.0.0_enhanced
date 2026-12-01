@@ -7,8 +7,7 @@
 //   body: { crops, cultivar?, irrigation_type?, seed_rate_kg_ha?, sowing_date?,
 //           season_end?, target_yield_kg_ha?, tillage_type?, maturity?,
 //           actual_yield_kg_ha?, notes_ar? }
-// المفردات: المحاصيل من القاموس المشترك lib/cropOptions (نفسه في AddSeasonWithStages،
-// كلّ خيار يُحلّ إلى بطاقة محصول)، والريّ من قاموس AddSeasonWithStages القائم.
+// المحاصيل من القاموس المشترك lib/cropOptions؛ كلّ خيار يُحلّ إلى بطاقة محصول.
 // ═══════════════════════════════════════════════════════════════
 import WheatSeasonPlanner from '../WheatSeasonPlanner';
 import { useState } from 'react';
@@ -18,10 +17,8 @@ import StepShell from './StepShell';
 import type { FieldSetupStepProps } from './types';
 import { CROP_OPTIONS, UNSPECIFIED_CROP_LABEL, isUnspecifiedCrop } from '../../lib/cropOptions';
 
-// نفس مفردات المحاصيل في AddSeasonWithStages (القاموس المشترك lib/cropOptions).
 const CROPS = CROP_OPTIONS;
 
-// نفس مفردات نوع الريّ في AddSeasonWithStages.
 const IRRIGATION_TYPES = [
   { value: 'drip', label: 'تنقيط', icon: '💧' },
   { value: 'pivot', label: 'محوري', icon: '🔄' },

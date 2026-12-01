@@ -173,9 +173,20 @@ void main() {
     expect(find.text('حصاد'), findsNothing);
     expect(find.text('متأخّرة'), findsOneWidget);
     // الطقس من field-weather-summary لمركز المزرعة.
-    expect(find.text('الطقس الآن — مزرعة الوادي'), findsOneWidget);
-    expect(find.text('24 °م'), findsOneWidget);
-    expect(find.text('الرشّ: مناسب'), findsOneWidget);
+    final weatherStrip = find.byKey(const ValueKey('today-weather'));
+    for (final reading in [
+      'الطقس الآن — مزرعة الوادي',
+      '24 °م',
+      '52٪',
+      '9 كم/س',
+      '0 مم',
+      'الرشّ: مناسب',
+    ]) {
+      expect(
+        find.descendant(of: weatherStrip, matching: find.text(reading)),
+        findsOneWidget,
+      );
+    }
     // الحقول بالأولويّة: الحرج أوّلاً، والمساحة 0 «غير مقيس».
     final f2 = tester.getTopLeft(find.byKey(const ValueKey('field-f2'))).dy;
     final f1 = tester.getTopLeft(find.byKey(const ValueKey('field-f1'))).dy;
@@ -187,20 +198,18 @@ void main() {
   });
 
   testWidgets('missing keys render "غير مقيس", never null', (tester) async {
-    final h = TodayHarness(
-      fakeBackend(
-        overrides: {
-          '/api/v1/indicators/dashboard': () => const FakeReply(200, {
-            'fields_summary': [
-              {'field_id': 'f9'},
-            ],
-          }),
-          '/api/v1/farms': () => const FakeReply(200, <dynamic>[]),
-          '/api/v1/tasks': () => const FakeReply(200, {'tasks': <dynamic>[]}),
-        },
-      ),
+    final adapter = fakeBackend(
+      overrides: {
+        '/api/v1/indicators/dashboard': () => const FakeReply(200, {
+          'fields_summary': [
+            {'field_id': 'f9'},
+          ],
+        }),
+        '/api/v1/farms': () => const FakeReply(200, <dynamic>[]),
+        '/api/v1/tasks': () => const FakeReply(200, {'tasks': <dynamic>[]}),
+      },
     );
-    await pumpToday(tester, h);
+    await pumpToday(tester, TodayHarness(adapter));
     expect(tester.takeException(), isNull);
     for (final id in [
       'fields_total',
@@ -219,9 +228,62 @@ void main() {
     }
     expect(find.text('لا تنبيهات نشطة الآن.'), findsOneWidget);
     expect(find.text('لا مهامّ مستحقّة اليوم.'), findsOneWidget);
-    expect(find.textContaining('الطقس غير متاح'), findsOneWidget);
+    final weatherStrip = find.byKey(const ValueKey('today-weather'));
+    expect(
+      find.descendant(
+        of: weatherStrip,
+        matching: find.textContaining('لا إحداثيّات'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: weatherStrip, matching: find.textContaining('°م')),
+      findsNothing,
+    );
+    expect(adapter.to('/api/v1/weather/field-weather-summary'), isEmpty);
     expect(find.text('حقل بلا اسم'), findsOneWidget);
     expectNoNullOrFakes(tester);
+  });
+
+  testWidgets('the live weather strip retries after a service error', (
+    tester,
+  ) async {
+    const endpoint = '/api/v1/weather/field-weather-summary';
+    var weatherUnavailable = true;
+    final adapter = fakeBackend(
+      overrides: {
+        endpoint: () => weatherUnavailable
+            ? const FakeReply(503)
+            : FakeReply(200, realWeather()),
+      },
+    );
+    await pumpToday(tester, TodayHarness(adapter));
+
+    final weatherStrip = find.byKey(const ValueKey('today-weather'));
+    expect(
+      find.descendant(
+        of: weatherStrip,
+        matching: find.textContaining('الخدمة غير متاحة حاليّاً'),
+      ),
+      findsOneWidget,
+    );
+    final retry = find.descendant(
+      of: weatherStrip,
+      matching: find.text('إعادة المحاولة'),
+    );
+    expect(retry, findsOneWidget);
+    final failedRequests = adapter.to(endpoint).length;
+    expect(failedRequests, greaterThan(0));
+
+    weatherUnavailable = false;
+    await tester.tap(retry);
+    await settle(tester);
+    expect(adapter.to(endpoint), hasLength(failedRequests + 1));
+    expect(retry, findsNothing);
+    expect(
+      find.descendant(of: weatherStrip, matching: find.text('24 °م')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('no overflow at 360dp with textScale 1.3', (tester) async {

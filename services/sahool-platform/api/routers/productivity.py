@@ -111,10 +111,15 @@ def daily_ai_brief_endpoint(
     payload: DailyBriefRequest,
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
-    """Compress grounded signals into an actionable daily brief."""
+    """Summarize caller-supplied signals and tasks under FIELD_VIEW permission.
+
+    This computation does not load a field, ingest a worker event, validate the
+    caller's observations, persist a recommendation, or execute an action.
+    """
     out = build_daily_ai_brief(
         field_id=field_id or payload.field_id, signals=payload.signals, tasks=payload.tasks
     )
     out["tenant_id"] = str(user.tenant_id)
     out["source_policy"] = "rule_based_grounded_summary"
+    out["input_source"] = "caller_supplied_signals_and_tasks"
     return out

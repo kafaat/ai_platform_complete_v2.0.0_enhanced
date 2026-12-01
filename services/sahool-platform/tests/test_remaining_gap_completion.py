@@ -1,3 +1,8 @@
+"""Reference behavior checks; the legacy daily brief here is an offline format.
+
+Live endpoint ownership is exercised by test_productivity_router.py.
+"""
+
 from __future__ import annotations
 
 import pytest

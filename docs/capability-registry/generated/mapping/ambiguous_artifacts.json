@@ -1771,28 +1771,6 @@
     ]
   },
   {
-    "path": "frontend/src/components/AddSeasonWithStages.tsx",
-    "kind": "web",
-    "candidates": [
-      {
-        "capability_id": "FM-004",
-        "score": 14,
-        "signals": [
-          "path:season",
-          "content:season"
-        ]
-      },
-      {
-        "capability_id": "FM-005",
-        "score": 12,
-        "signals": [
-          "content:cultivar",
-          "content:variety"
-        ]
-      }
-    ]
-  },
-  {
     "path": "frontend/src/components/FieldIndicatorMap.tsx",
     "kind": "web",
     "candidates": [
@@ -1927,15 +1905,6 @@
         ]
       },
       {
-        "capability_id": "WX-002",
-        "score": 12,
-        "signals": [
-          "content:forecast",
-          "content:Weather forecast",
-          "dedup:Weather forecast=weather forecast"
-        ]
-      },
-      {
         "capability_id": "FM-002",
         "score": 12,
         "signals": [
@@ -2061,36 +2030,6 @@
         "signals": [
           "content:NDVI",
           "dedup:NDVI=ndvi"
-        ]
-      }
-    ]
-  },
-  {
-    "path": "frontend/src/sections/FieldManagementPage.tsx",
-    "kind": "web",
-    "candidates": [
-      {
-        "capability_id": "SAT-001",
-        "score": 11,
-        "signals": [
-          "content:cdse",
-          "content:sentinel"
-        ]
-      },
-      {
-        "capability_id": "SAT-003",
-        "score": 8,
-        "signals": [
-          "content:NDVI",
-          "dedup:NDVI=ndvi"
-        ]
-      },
-      {
-        "capability_id": "FM-005",
-        "score": 8,
-        "signals": [
-          "content:cultivar",
-          "content:variety"
         ]
       }
     ]
@@ -5123,6 +5062,28 @@
           "content:ET0",
           "dedup:ET0=et0",
           "content:reference evapotranspiration"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/sahool-platform/docs/CORE_DOCUMENTATION.md",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "SAT-001",
+        "score": 9,
+        "signals": [
+          "content:cdse",
+          "content:sentinel"
+        ]
+      },
+      {
+        "capability_id": "SAT-003",
+        "score": 8,
+        "signals": [
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
         ]
       }
     ]

@@ -1,4 +1,8 @@
-"""Daily AI Agronomist brief generator.
+"""Offline reference for the older field-state brief format.
+
+The mounted daily-ai-brief endpoint uses core.productivity_zones.build_daily_ai_brief.
+This reference has no product caller or worker ingestion. Its equipment/review
+inputs and DTO are retained for evaluation; they are not a second decision owner.
 
 The brief compresses field-state signals into action items. It does not bypass
 Recommendation Engine; it summarizes already-computed state, risks, tasks, and

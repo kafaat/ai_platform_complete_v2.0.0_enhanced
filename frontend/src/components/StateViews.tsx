@@ -27,29 +27,6 @@ export function LoadingState({ message = 'جارٍ التحميل…' }: { messa
   );
 }
 
-export function SkeletonGrid({
-  count = 6,
-  className = 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3',
-  itemClassName = 'rounded-xl h-28',
-}: {
-  count?: number;
-  className?: string;
-  itemClassName?: string;
-}) {
-  return (
-    <div className={className} role="status" aria-live="polite" aria-busy="true">
-      {Array.from({ length: count }).map((_, i) => (
-        <div
-          key={i}
-          className={`${itemClassName} animate-pulse border border-sahool-border bg-sahool-surface/40`}
-          aria-hidden="true"
-        />
-      ))}
-      <span className="sr-only">جارٍ تحميل المحتوى…</span>
-    </div>
-  );
-}
-
 export function EmptyState({
   icon,
   title,

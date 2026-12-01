@@ -12,7 +12,7 @@
 // ═══════════════════════════════════════════════════════════════
 import type { ReactNode } from 'react';
 import {
-  LineChart, Line, BarChart, Bar, AreaChart, Area,
+  LineChart, Line, BarChart, Bar,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Cell,
 } from 'recharts';
 import type { LucideIcon } from 'lucide-react';
@@ -223,45 +223,6 @@ export function BarChartCard({
             </Bar>
           ))}
         </BarChart>
-      </ResponsiveContainer>
-    </ChartShell>
-  );
-}
-
-// ── AreaChartCard ── بطاقة رسم مساحيّ (حجم/تراكم عبر الزمن) ──────
-export function AreaChartCard({
-  data, xKey, series, height = 220, yDomain,
-  title, icon, isLoading, isError, onRetry, emptyTitle, emptyHint, action,
-  showLegend = false, tooltipFormatter,
-}: BaseChartProps & { series: Series[]; yDomain?: [number | string, number | string] }) {
-  const ax = commonAxes(xKey, yDomain);
-  return (
-    <ChartShell
-      title={title} icon={icon} height={height}
-      isLoading={isLoading} isError={isError} isEmpty={data.length === 0}
-      onRetry={onRetry} emptyTitle={emptyTitle} emptyHint={emptyHint} action={action}
-    >
-      <ResponsiveContainer width="100%" height={height}>
-        <AreaChart data={data}>
-          {ax.grid}{ax.x}{ax.y}
-          <Tooltip contentStyle={tooltipContentStyle} itemStyle={tooltipItemStyle} formatter={tooltipFormatter} />
-          {showLegend && <Legend wrapperStyle={legendWrapperStyle} />}
-          {series.map((s) => {
-            const color = s.color ?? CHART_THEME.accent;
-            return (
-              <Area
-                key={s.dataKey}
-                type="monotone"
-                dataKey={s.dataKey}
-                name={s.name ?? s.dataKey}
-                stroke={color}
-                fill={color}
-                fillOpacity={0.18}
-                strokeWidth={2}
-              />
-            );
-          })}
-        </AreaChart>
       </ResponsiveContainer>
     </ChartShell>
   );

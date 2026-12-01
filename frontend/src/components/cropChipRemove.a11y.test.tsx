@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const files = ['fieldsetup/SeasonStep.tsx', 'AddSeasonWithStages.tsx'];
+// AddSeasonWithStages.tsx was removed as unconsumed (2026-12-01); SeasonStep is the live owner.
+const files = ['fieldsetup/SeasonStep.tsx'];
 
 describe('crop chip remove buttons', () => {
   it.each(files)('%s names every × button', (file) => {

@@ -14,7 +14,5 @@ export * from './forms';      // عناصر النموذج (Input/Textarea/Selec
 export * from './table';      // جدول البيانات العامّ DataTable<T>
 export * from './modal';      // المودال الموحّد (framer-motion + حبس تركيز)
 export * from './tooltip';    // تلميح RTL
-export * from './breadcrumb'; // مسار التنقّل
-export * from './combobox';   // قائمة منسدلة باحثة (اختيار أحاديّ)
 // مُغلِّفات الرسوم (recharts) — ثيم/Tooltip/حالات موحّدة لصفحات التحليل
 export * from './charts';

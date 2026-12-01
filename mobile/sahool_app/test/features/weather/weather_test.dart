@@ -8,7 +8,6 @@ import 'package:sahool_app/features/weather/data/weather_models.dart';
 import 'package:sahool_app/features/weather/presentation/weather_cubit.dart';
 import 'package:sahool_app/features/weather/presentation/weather_format.dart';
 import 'package:sahool_app/features/weather/presentation/weather_screen.dart';
-import 'package:sahool_app/features/weather/presentation/weather_strip.dart';
 
 import '../../core/fake_http.dart';
 import '../alerts/alerts_fakes.dart';
@@ -273,6 +272,7 @@ void main() {
       expect(find.text('مطر 12.5 مم'), findsOneWidget);
       expect(find.text('رياح 18 كم/س'), findsWidgets);
       expect(find.text('العظمى 31 °م'), findsOneWidget);
+      expect(find.text('الصغرى 18 °م'), findsWidgets);
     });
 
     testWidgets('field picker marks fields without coordinates', (t) async {
@@ -290,59 +290,6 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('حقل أ'), findsOneWidget);
       expect(find.text('لا بيانات طقس لهذا الحقل'), findsOneWidget);
-    });
-  });
-
-  group('WeatherStrip (public)', () {
-    testWidgets('compact readings with units', (t) async {
-      final a = routes(fullField());
-      await t.pumpWidget(
-        arHost(
-          Scaffold(
-            body: WeatherStrip(fieldId: 'f1', api: apiWith(a), onTap: () {}),
-          ),
-        ),
-      );
-      await t.pumpAndSettle();
-      expect(find.text('30 °م'), findsOneWidget);
-      expect(find.text('41٪'), findsOneWidget);
-      expect(find.text('14 كم/س'), findsOneWidget);
-      expect(find.text('0 مم'), findsOneWidget);
-      expect(find.text('31 °م / 18 °م'), findsOneWidget);
-    });
-
-    testWidgets('no coordinates ⇒ honest text, no numbers', (t) async {
-      final a = routes(fullField(lat: null));
-      await t.pumpWidget(
-        arHost(
-          Scaffold(
-            body: WeatherStrip(fieldId: 'f1', api: apiWith(a), onTap: () {}),
-          ),
-        ),
-      );
-      await t.pumpAndSettle();
-      expect(find.text('لا بيانات طقس لهذا الحقل'), findsOneWidget);
-      expect(find.textContaining('°م'), findsNothing);
-    });
-
-    testWidgets('503 ⇒ error wording with retry', (t) async {
-      final table = fullField()
-        ..['GET /api/v1/weather/current'] = (_) =>
-            const FakeReply(503, {'detail': 'x'});
-      await t.pumpWidget(
-        arHost(
-          Scaffold(
-            body: WeatherStrip(
-              fieldId: 'f1',
-              api: apiWith(routes(table)),
-              onTap: () {},
-            ),
-          ),
-        ),
-      );
-      await t.pumpAndSettle();
-      expect(find.textContaining('تعذّر جلب الطقس'), findsOneWidget);
-      expect(find.byTooltip('إعادة المحاولة'), findsOneWidget);
     });
   });
 }

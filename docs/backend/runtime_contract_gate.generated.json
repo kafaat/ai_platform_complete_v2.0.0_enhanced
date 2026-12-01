@@ -1,5 +1,8 @@
 {
   "gate": "runtime-contract-gate",
   "passed": true,
-  "failures": []
+  "failures": [],
+  "evidence_scope": "static_source_contracts",
+  "runtime_verified": false,
+  "daily_brief_signal_source": "caller_supplied"
 }

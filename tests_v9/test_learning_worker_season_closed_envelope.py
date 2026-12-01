@@ -12,7 +12,9 @@ season_id, {...})``) حملوا المعرّف هويّةَ كيانٍ في ال
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -150,3 +152,38 @@ def test_fields_router_season_closed_producers_carry_season_id():
     for chunk in chunks:
         head = chunk[:400]
         assert '"season_id":' in head, head
+
+
+@pytest.mark.asyncio
+async def test_conflicting_seasons_roll_back_before_the_learning_owner_is_called(worker):
+    pool = _Pool()
+    with pytest.raises(ValueError, match="SEASON_ID_MISMATCH"):
+        await worker.handle_envelope(pool, _envelope({"field_id": "f", "season_id": "other"}))
+    assert worker._calls == []
+    assert pool.conn.log[-1] == "rollback" and pool.released == 1
+
+
+@pytest.mark.asyncio
+async def test_transient_learning_failure_rolls_back_and_retry_acks_after_commit(
+    worker, monkeypatch
+):
+    envelope = _envelope({"field_id": "f", "season_id": "ssn-42"})
+    message = AsyncMock(data=json.dumps(envelope).encode(), metadata=Mock(num_delivered=1))
+    persist = AsyncMock(
+        side_effect=[RuntimeError("storage unavailable"), {"status": "review_ready"}]
+    )
+    monkeypatch.setattr(worker, "process_season_closed_event", persist)
+    pool = _Pool()
+    assert await worker.settle_delivery(message, pool=pool, js=AsyncMock()) == "nak"
+    assert pool.conn.log[-1] == "rollback"
+    message.ack.assert_not_awaited()
+    message.nak.assert_awaited_once()
+
+    async def ack():
+        assert pool.conn.log[-1] == "commit"
+
+    message.ack.side_effect = ack
+    message.metadata.num_delivered = 2
+    assert await worker.settle_delivery(message, pool=pool, js=AsyncMock()) == "ack"
+    assert persist.await_args_list[0] == persist.await_args_list[1]
+    message.ack.assert_awaited_once()

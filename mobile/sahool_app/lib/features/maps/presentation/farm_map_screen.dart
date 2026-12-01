@@ -44,11 +44,9 @@ class FarmMapScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => BlocProvider(
-    create: (_) => FarmMapCubit(
-      fieldsApi ?? FieldsApi.instance,
-      packStore ?? OfflinePackStore.instance,
-    )..load(),
+    create: (_) => FarmMapCubit(fieldsApi ?? FieldsApi.instance)..load(),
     child: _FarmMapView(
+      packStore: packStore ?? OfflinePackStore.instance,
       tileProviderFactory: tileProviderFactory,
       canAddField: canAddField ?? canMutate(currentRole()),
     ),
@@ -57,18 +55,14 @@ class FarmMapScreen extends StatelessWidget {
 
 class _FarmMapView extends StatelessWidget {
   const _FarmMapView({
+    required this.packStore,
     required this.tileProviderFactory,
     required this.canAddField,
   });
 
+  final OfflinePackStore packStore;
   final TileProvider Function()? tileProviderFactory;
   final bool canAddField;
-
-  Future<void> _openPacks(BuildContext context) async {
-    final cubit = context.read<FarmMapCubit>();
-    await context.openRoute<void>('/maps/offline-packs');
-    await cubit.refreshOfflinePack();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -78,7 +72,7 @@ class _FarmMapView extends StatelessWidget {
         AppIconButton(
           icon: Icons.download_for_offline_outlined,
           tooltip: 'خرائط بلا اتّصال',
-          onPressed: () => _openPacks(context),
+          onPressed: () => context.openRoute<void>('/maps/offline-packs'),
         ),
         BlocBuilder<FarmMapCubit, FarmMapState>(
           buildWhen: (a, b) => a.status != b.status,
@@ -99,7 +93,7 @@ class _FarmMapView extends StatelessWidget {
             allowRotation: true,
             tileProviderFactory: tileProviderFactory,
             view: bounds == null ? null : MapViewTarget.bounds(bounds),
-            offlinePackPath: s.offlinePackPath,
+            packStore: packStore,
             onTap: cubit.tapAt,
             layers: [FieldsLayer(fields: s.drawable, selectedId: s.selectedId)],
             overlays: [

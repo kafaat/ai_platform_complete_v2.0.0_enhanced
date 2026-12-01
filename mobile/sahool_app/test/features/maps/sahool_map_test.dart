@@ -255,9 +255,7 @@ void main() {
     await t.tap(find.byKey(const ValueKey('terrain-toggle')));
     await t.pump();
     // أغلق اللوح والطلب معلّق.
-    Navigator.of(
-      t.element(find.byKey(const ValueKey('terrain-toggle'))),
-    ).pop();
+    Navigator.of(t.element(find.byKey(const ValueKey('terrain-toggle')))).pop();
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('terrain-toggle')), findsNothing);
     pending.complete(const FakeReply(200, {'available': true}));
@@ -301,7 +299,7 @@ void main() {
     expect(find.byType(CircleLayer), findsNothing);
   });
 
-  testWidgets('a missing offline pack falls back to the network honestly', (
+  testWidgets('a missing offline pack stays offline and reports the error', (
     t,
   ) async {
     await t.pumpWidget(
@@ -317,6 +315,7 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
     await settle(t);
+    expect(find.byType(TileLayer), findsNothing);
     expect(
       t.widget<Text>(find.byKey(const ValueKey('map-source-badge'))).data,
       contains('غير متاحة'),

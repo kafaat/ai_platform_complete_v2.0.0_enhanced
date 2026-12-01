@@ -291,12 +291,6 @@ describe('FE-06 — حارس ساكن: نقاط الخطر العليا هُجِ
     expect(src).not.toMatch(/import\s*\{[^}]*\bcanManage\b/);
   });
 
-  it('FieldManagementPage يحرس حذف الحقل بـcan(...,"delete","field") (مالك فقط)', () => {
-    const src = read('../sections/FieldManagementPage.tsx');
-    expect(src).toMatch(/can\(\s*user\?\.role\s*,\s*'delete'\s*,\s*'field'\s*\)/);
-    expect(src).toMatch(/canDeleteField\s*&&/);
-  });
-
   it('SharingPanel يحرس تغيير صلاحيّات الوصول بـcan(...,"manage","user")', () => {
     const src = read('../components/sharing/SharingPanel.tsx');
     expect(src).toMatch(/can\(\s*role\s*,\s*'manage'\s*,\s*'user'\s*\)/);

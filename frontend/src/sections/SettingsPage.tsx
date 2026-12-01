@@ -35,9 +35,6 @@ import { isAssignableRole } from '../services/api/auth';
 
 type Tab = 'general' | 'notifications' | 'services' | 'security' | 'sharing' | 'team';
 
-// حفظ/قراءة تفضيلات العميل (لغة/خريطة) عبر الوحدة المُشترَكة lib/appSettings —
-// نفس المفتاح والمنطق الدفاعيّ يقرأه SetupCabin (منع انحراف نسختَين).
-
 const BASE_TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id:'general',       label:'عام',         icon:Globe  },
   { id:'notifications', label:'الإشعارات',   icon:Bell   },

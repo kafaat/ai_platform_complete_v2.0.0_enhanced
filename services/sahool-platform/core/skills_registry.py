@@ -375,7 +375,7 @@ def _bootstrap_default_skills() -> None:
             name="calibration_loop",
             version="v2.0",
             category=SkillCategory.LEARNING,
-            description_ar="معايرة zone_factor من الحصاد الفعلي + التاريخ",
+            description_ar="تجربة CSV دون اتصال لحساب معامل zone_factor مرشّح للمراجعة",
             required_inputs=["yield_history", "predictions"],
             optional_inputs=["district_id"],
             outputs=["zone_factor", "confidence", "method_used"],

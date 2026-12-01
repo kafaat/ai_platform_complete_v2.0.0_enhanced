@@ -1,0 +1,1088 @@
+[
+  {
+    "file": "frontend/src/components/StateViews.tsx",
+    "line": 30,
+    "name": "SkeletonGrid",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/components/ds/breadcrumb.tsx",
+    "line": 15,
+    "name": "Breadcrumb",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/components/ds/charts.tsx",
+    "line": 232,
+    "name": "AreaChartCard",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/components/ds/combobox.tsx",
+    "line": 19,
+    "name": "Combobox",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/components/insights/scalePresets.ts",
+    "line": 10,
+    "name": "NDVI_BANDS",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/components/insights/ScaleLegend.test.tsx"
+    ]
+  },
+  {
+    "file": "frontend/src/components/insights/scalePresets.ts",
+    "line": 19,
+    "name": "NDVI_GRADIENT",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/components/insights/scalePresets.ts",
+    "line": 22,
+    "name": "IRRIGATION_URGENCY_BANDS",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/components/insights/ScaleLegend.test.tsx"
+    ]
+  },
+  {
+    "file": "frontend/src/components/insights/scalePresets.ts",
+    "line": 53,
+    "name": "WEATHER_QUICK_REFERENCE",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/components/insights/scalePresets.ts",
+    "line": 61,
+    "name": "RISK_BANDS_BY_LAYER",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/components/maphub/drawing/DrawingProvider.ts",
+    "line": 5,
+    "name": "NullDrawingAdapter",
+    "kind": "class",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/components/maphub/drawing/drawingFeatureApi.ts",
+    "line": 75,
+    "name": "validateDrawingFeatureTopology",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/components/maphub/drawing/ZoneDesigner.static.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/components/maphub/drawing/drawingFeatureApi.ts",
+    "line": 129,
+    "name": "updateDrawingFeatureOfflineFirst",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/components/maphub/drawing/DrawingOfflineSync.static.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/components/maphub/drawing/drawingFeatureApi.ts",
+    "line": 152,
+    "name": "deleteDrawingFeatureOfflineFirst",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/components/maphub/drawing/DrawingOfflineSync.static.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/components/maphub/drawing/drawingOfflineSync.ts",
+    "line": 219,
+    "name": "clearOfflineDrawingDrafts",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/components/maphub/drawing/DrawingOfflineSync.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/components/maphub/drawing/drawingOfflineSync.ts",
+    "line": 437,
+    "name": "retryFailedDrawingOperation",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/components/maphub/drawing/drawingTypes.ts",
+    "line": 116,
+    "name": "DRAW_ENGINE_CAPABILITIES",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/components/maphub/drawing/DrawingCore.static.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/components/maphub/drawing/drawingTypes.ts",
+    "line": 187,
+    "name": "getPreferredEngineForWorkflow",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/components/maphub/drawing/DrawingCore.static.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/components/maphub/drawing/pivotDesigner.ts",
+    "line": 170,
+    "name": "buildPivotRings",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/components/maphub/drawing/DrawingRemainingPhases.static.test.ts",
+      "frontend/src/components/maphub/drawing/DrawingRemainingPhases.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/components/maphub/drawing/workflows/agriculturalDrawingWorkflows.ts",
+    "line": 82,
+    "name": "checkWorkflowCommit",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/components/maphub/drawing/DrawingRemainingPhases.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/components/maphub/drawing/zoneDesigner.ts",
+    "line": 77,
+    "name": "zoneKindLabel",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/components/maphub/weather/WeatherTileLayer.ts",
+    "line": 178,
+    "name": "tileDataUrl",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/components/maphub/weather/weatherPreferences.ts",
+    "line": 122,
+    "name": "resetWeatherPreferences",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/components/maphub/weather/WeatherEngine.static.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/components/maphub/weather/weatherPreferences.ts",
+    "line": 134,
+    "name": "WEATHER_PREFERENCES_STORAGE_KEY",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/config/backendCoverageRegistry.ts",
+    "line": 389,
+    "name": "coverageSummary",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/config/backendCoverageRegistry.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/config/backendCoverageRegistry.ts",
+    "line": 396,
+    "name": "criticalCoverageGaps",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/config/backendCoverageRegistry.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/config/backendCoverageRegistry.ts",
+    "line": 400,
+    "name": "endpointCoverageMap",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/config/backendCoverageRegistry.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/config/backendCoverageRegistry.ts",
+    "line": 404,
+    "name": "layerForEndpoint",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/config/backendCoverageRegistry.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/hooks/useAgroZones.ts",
+    "line": 86,
+    "name": "useAgroZoneIdentify",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/hooks/useAgroZones.ts",
+    "line": 121,
+    "name": "useAgroZoneByElevation",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/hooks/useAgroZones.ts",
+    "line": 141,
+    "name": "useAgroZoneIdentifySmart",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/hooks/useApi.ts",
+    "line": 367,
+    "name": "useRefreshFieldImagery",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/hooks/useApi.ts",
+    "line": 696,
+    "name": "useWeatherWofost",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/hooks/useApi.ts",
+    "line": 724,
+    "name": "useWeatherHistory",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/hooks/useApi.ts",
+    "line": 2109,
+    "name": "useFieldState",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/hooks/useApi.ts",
+    "line": 2217,
+    "name": "useImportField",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/hooks/useApi.ts",
+    "line": 2231,
+    "name": "useMergeFields",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/hooks/useApi.ts",
+    "line": 2245,
+    "name": "useSplitField",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/hooks/useApi.ts",
+    "line": 2379,
+    "name": "useIrrigationAdvice",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/hooks/useApi.ts",
+    "line": 2445,
+    "name": "useCreateAlert",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/hooks/useApi.ts",
+    "line": 3052,
+    "name": "useRecordTelemetry",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/hooks/useApi.ts",
+    "line": 3276,
+    "name": "useSeasonReport",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/hooks/useApi.ts",
+    "line": 3420,
+    "name": "useProductivityZones",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/hooks/useApi.ts",
+    "line": 3431,
+    "name": "useZoneSamplingPlan",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/hooks/useApi.ts",
+    "line": 3442,
+    "name": "useDailyAiBrief",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/hooks/useAuth.ts",
+    "line": 199,
+    "name": "useIsAuthenticated",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/hooks/useAuth.ts",
+    "line": 217,
+    "name": "useCurrentUser",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/hooks/TenantFailClosed.static.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/hooks/useClimateAnalogs.ts",
+    "line": 96,
+    "name": "useClimateStrategy",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/hooks/useFeatureRegistry.ts",
+    "line": 31,
+    "name": "resetFeatureRegistryCache",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/hooks/useFeatureRegistry.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/hooks/useYemeniCalendars.ts",
+    "line": 54,
+    "name": "useRegionalProfiles",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/lib/appSettings.ts",
+    "line": 20,
+    "name": "loadSettings",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/appSettings.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/appSettings.ts",
+    "line": 33,
+    "name": "saveSettings",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/appSettings.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/canonicalGeometry.ts",
+    "line": 68,
+    "name": "isCanonicalFieldGeometry",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/canonicalGeometry.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/enterpriseGisPhase7.ts",
+    "line": 50,
+    "name": "buildCollaborationWsUrl",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/enterpriseGisPhase7.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/enterpriseGisPhase7.ts",
+    "line": 56,
+    "name": "summarizeRecommendationPriority",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/enterpriseGisPhase7.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/enterpriseGisPhase7.ts",
+    "line": 63,
+    "name": "isOgcReady",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/enterpriseGisPhase7.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/fieldFarmerMetrics.ts",
+    "line": 84,
+    "name": "worstFarmerStatus",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/fieldFarmerMetrics.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/fieldOperatingContract.ts",
+    "line": 134,
+    "name": "STATE_MACHINES",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/lib/fieldOperatingContract.ts",
+    "line": 141,
+    "name": "PRODUCT_MODES",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/lib/fieldOperatingContract.ts",
+    "line": 164,
+    "name": "MAP_CLUTTER_RULES",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/lib/fieldOperatingContract.ts",
+    "line": 172,
+    "name": "MAP_LAYER_PRESETS",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/lib/fieldOperatingContract.ts",
+    "line": 181,
+    "name": "DATA_COMPLETENESS_CATEGORIES",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/lib/fieldOperatingContract.ts",
+    "line": 197,
+    "name": "UNIFIED_FIELD_TIMELINE_EVENTS",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/lib/fieldOperatingContract.ts",
+    "line": 228,
+    "name": "calculateFieldReadiness",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/lib/fieldOperatingContract.ts",
+    "line": 247,
+    "name": "buildConfidenceBudget",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/lib/fieldOperatingContract.ts",
+    "line": 253,
+    "name": "canRunFieldAnalytics",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/lib/fieldOperatingContract.ts",
+    "line": 257,
+    "name": "hasRequiredPanelStates",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/lib/fields.ts",
+    "line": 54,
+    "name": "resolveActiveFieldId",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/fields.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/fields.ts",
+    "line": 117,
+    "name": "readFieldIdFromSearch",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/fields.fieldview.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/fields.ts",
+    "line": 122,
+    "name": "writeFieldIdToSearch",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/fields.fieldview.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/gisWorkbench.ts",
+    "line": 19,
+    "name": "setLayerOpacity",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/gisWorkbench.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/gisWorkbench.ts",
+    "line": 27,
+    "name": "toggleLayer",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/gisWorkbench.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/gisWorkbench.ts",
+    "line": 34,
+    "name": "setWorkbenchMode",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/lib/gisWorkbench.ts",
+    "line": 38,
+    "name": "buildSwipeCompareConfig",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/gisWorkbench.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/globalScaleRuntime.ts",
+    "line": 23,
+    "name": "releaseGateBadge",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/globalScaleRuntime.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/globalScaleRuntime.ts",
+    "line": 29,
+    "name": "errorBudgetColor",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/globalScaleRuntime.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/layerRegistry.ts",
+    "line": 488,
+    "name": "listLayers",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/layerRegistry.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/layerRegistry.ts",
+    "line": 503,
+    "name": "defaultVisibleLayers",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/layerRegistry.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/layerRegistry.ts",
+    "line": 527,
+    "name": "layersRequiringBackfill",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/layerRegistry.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/layerRegistry.ts",
+    "line": 534,
+    "name": "requiresLayerAvailabilityCheck",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/layerRegistry.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/precisionAgriculture.ts",
+    "line": 27,
+    "name": "precisionAgricultureEndpoints",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/precisionAgriculture.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/precisionAgriculture.ts",
+    "line": 36,
+    "name": "classifyZoneLabel",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/precisionAgriculture.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/realData.ts",
+    "line": 21,
+    "name": "filterRealData",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/realData.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/recommendationsLifecycle.ts",
+    "line": 140,
+    "name": "goalLabel",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/recommendationsLifecycle.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/sceneFreshness.ts",
+    "line": 76,
+    "name": "compareSceneProvenance",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/acquisitionUtcWire.test.ts",
+      "frontend/src/lib/sceneFreshness.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/soilWorkspace.ts",
+    "line": 51,
+    "name": "blockedUseExplanation",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/soilWorkspace.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/waterFieldOps.ts",
+    "line": 421,
+    "name": "stagesForCrop",
+    "kind": "function",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/lib/waterFieldOps.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/lib/whatIfScenarios.ts",
+    "line": 16,
+    "name": "SCENARIO_ENDPOINTS",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/sections/fieldWorkspaceCompletionContract.ts",
+    "line": 4,
+    "name": "FIELD_WORKSPACE_COMPLETION_CONTRACT",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/sections/maphub/MapHubShell.tsx",
+    "line": 12,
+    "name": "MAPHUB_SHELL_REGIONS",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/sections/maphub/MapHubShell.tsx",
+    "line": 22,
+    "name": "MAPHUB_STRANGLER_PHASES",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 2402,
+    "name": "getDocument",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 2944,
+    "name": "fetchSoilProperties",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 3009,
+    "name": "fetchDashboard",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 3016,
+    "name": "fetchIndicatorCatalog",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 3028,
+    "name": "fetchIndicatorsHealth",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 3081,
+    "name": "analyzeVegetation",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 3250,
+    "name": "fetchImageryBackfillPolicy",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/services/api.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 3317,
+    "name": "fetchFoodGrainVariety",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 3325,
+    "name": "fetchVegetationTimeseries",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 3332,
+    "name": "fetchCurrentNDVI",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 3346,
+    "name": "fetchCurrentWeather",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 3352,
+    "name": "fetchWeatherForecast",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 3358,
+    "name": "fetchWeatherHistorical",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 3372,
+    "name": "fetchWofostFormat",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 3393,
+    "name": "fetchAgroIndicators",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 3407,
+    "name": "fetchSoilData",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 3413,
+    "name": "fetchAllSoilData",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 3419,
+    "name": "fetchSoilWofostParams",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 3425,
+    "name": "fetchNitrogenRecommendation",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 3431,
+    "name": "fetchSoilRecommendations",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 3437,
+    "name": "postSoilReading",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "line": 3458,
+    "name": "checkAllServices",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api/gisCloudNative.ts",
+    "line": 11,
+    "name": "GIS_CLOUD_NATIVE_CAPABILITY_ID",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api/gisCloudNative.ts",
+    "line": 67,
+    "name": "fetchStacRoot",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api/gisCloudNative.ts",
+    "line": 70,
+    "name": "searchStacItems",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api/gisCloudNative.ts",
+    "line": 73,
+    "name": "fetchSceneProcessingPlan",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api/gisCloudNative.ts",
+    "line": 80,
+    "name": "fetchTileCachePlan",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api/gisCloudNative.ts",
+    "line": 87,
+    "name": "fetchOgcCollections",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api/gisCloudNative.ts",
+    "line": 90,
+    "name": "planAiBoundaryExtraction",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api/gisCloudNative.ts",
+    "line": 105,
+    "name": "summarizeManagementZones",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api/gisCloudNative.ts",
+    "line": 113,
+    "name": "updateEditingUndoRedo",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api/productivityZones.ts",
+    "line": 11,
+    "name": "PRODUCTIVITY_ZONES_CAPABILITY_ID",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": []
+  },
+  {
+    "file": "frontend/src/services/api/season.ts",
+    "line": 77,
+    "name": "patchSeasonDraft",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/sections/SeasonRecordEntry.static.test.ts"
+    ]
+  },
+  {
+    "file": "frontend/src/services/api/season.ts",
+    "line": 98,
+    "name": "getSeasonLogbookUrl",
+    "kind": "const",
+    "local_refs": 0,
+    "test_files": [
+      "frontend/src/sections/SeasonRecordEntry.static.test.ts"
+    ]
+  }
+]

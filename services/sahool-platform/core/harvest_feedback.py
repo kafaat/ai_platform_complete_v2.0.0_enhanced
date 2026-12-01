@@ -1,8 +1,8 @@
-"""Harvest-grounded feedback learning.
+"""Offline harvest feedback over weighed-harvest provenance supplied by a caller.
 
-Acceptance and rejection are behavioural signals.  Actual weighed harvest is the
-truth source for model/recommendation evaluation.  Calibration remains disabled
-until minimum real outcomes are available.
+These DTOs carry no tenant identity. Product season learning reads persisted
+recommendation outcomes through the tenant-scoped canonical worker instead.
+The 30-pair default here is for offline review.
 """
 
 from __future__ import annotations
@@ -51,11 +51,15 @@ def evaluate_harvest_feedback(
     *,
     min_calibration_pairs: int = 30,
 ) -> FeedbackEvaluation:
-    outcome_index = {
-        (o.field_id, o.season_id, o.field_state_hash): o for o in outcomes if o.weighed
-    }
+    outcome_index: dict[tuple[str, str, str], HarvestOutcome | None] = {}
+    for harvest in outcomes:
+        if harvest.weighed:
+            key = (harvest.field_id, harvest.season_id, harvest.field_state_hash)
+            if outcome_index.setdefault(key, harvest) != harvest:
+                # The input carries no authoritative ordering for conflicting observations.
+                outcome_index[key] = None
     pairs: list[tuple[float, float]] = []
-    for pred in predictions:
+    for pred in dict.fromkeys(predictions):  # Exact retransmissions add no pairs.
         if pred.predicted_yield_t_ha is None:
             continue
         out = outcome_index.get((pred.field_id, pred.season_id, pred.field_state_hash))

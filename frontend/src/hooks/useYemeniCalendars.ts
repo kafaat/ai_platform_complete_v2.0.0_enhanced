@@ -51,6 +51,7 @@ export function useHimyariteMonths(enabled = true): UseQueryResult<HimyariteMont
 }
 
 /** GET /api/v1/calendars/regional-profiles?governorate= — الملفّات الإقليميّة. */
+// Retained for the endpoint UI coverage contract. No mounted caller.
 export function useRegionalProfiles(
   governorate?: string,
   enabled = true,

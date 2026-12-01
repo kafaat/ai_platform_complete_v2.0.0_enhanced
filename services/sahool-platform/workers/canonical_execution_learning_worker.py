@@ -267,15 +267,17 @@ async def _process_projection_request(conn: Any, *, request_id: str) -> dict[str
 
 
 def _season_id_of(envelope: dict[str, Any], payload: dict[str, Any]) -> str:
-    """معرّف الموسم من الحمولة، وإلّا من هويّة كيان المغلّف حين يكون الكيانُ موسماً.
+    """معرّف الموسم من هويّة كيان المغلّف أو الحمولة؛ المصدران يجب أن يتطابقا إن وُجدا.
 
     منتِجو `season.closed` (`routers/fields.py` و`field_aggregate`) حملوا المعرّف في
     `entity_id` وحده (`_emit_domain_event(..., "season", season_id, {field_id, reason})`)،
     فكان `payload["season_id"]` يرفع `KeyError` فيُسقِط العاملُ **كلّ** إغلاق موسم.
     """
     season_id = payload.get("season_id")
-    if not season_id and str(envelope.get("entity_type") or "") == "season":
-        season_id = envelope.get("entity_id")
+    if envelope.get("entity_type") == "season" and (entity_id := envelope.get("entity_id")):
+        if season_id and str(season_id) != str(entity_id):
+            raise ValueError("SEASON_ID_MISMATCH")
+        season_id = entity_id
     if not season_id:
         raise ValueError("SEASON_ID_REQUIRED")
     return str(season_id)

@@ -2,8 +2,8 @@
 
 يوجَّه النموذج من البداية لإرسال tool calls كاملة (لا اعتماد على رفض الـharness وحده):
 - كلّ أداة في المسار الحيّ (``shared/ai/tool_schema.tool_definitions``) تحمل ``required`` قائمةً.
-- كلّ أداة في ``provider_tooling`` (الصيغتان) تحمل ``required`` يتضمّن ``field_id``.
-- **لا انحراف:** ``required`` في ``provider_tooling`` يطابق عقد السجلّ الحيّ لكلّ أداة مشتركة.
+- صيغتا المزوّد في ``ai_generation._provider_tools`` تحفظان required من المالك الحي.
+- **لا انحراف:** الأدوات المعروضة ومتطلباتها تطابق قدرات المستأجر والسجل القانوني.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from services.ai_agronomist import provider_tooling as PT  # noqa: E402
+from services.ai_agronomist import ai_generation as G  # noqa: E402
 from shared.ai import tool_registry as REG  # noqa: E402
 from shared.ai import tool_schema as TS  # noqa: E402
 
@@ -43,34 +43,43 @@ def test_live_tool_schemas_all_declare_required_list():
     assert "field_id" in _live_required_by_name().get("get_field_state", set())
 
 
-def test_provider_tooling_schemas_declare_required_with_field_id():
-    for wire in ("openai_chat", "messages"):
-        for tool in PT.build_provider_tools(wire):
-            params = (
-                tool["function"]["parameters"] if wire == "openai_chat" else tool["input_schema"]
-            )
-            name = tool["function"]["name"] if wire == "openai_chat" else tool["name"]
-            req = params.get("required")
-            assert isinstance(req, list) and "field_id" in req, (
-                f"{name} ({wire}) بلا required.field_id"
-            )
+def _native_schemas(wire: str) -> dict[str, dict]:
+    cfg = G.GenConfig("openrouter" if wire == "openai_chat" else "anthropic", "u", {}, "m", wire)
+    tools = G._provider_tools(cfg, sorted({tool.capability for tool in REG.TOOLS}))
+    return {
+        tool["function"]["name"] if wire == "openai_chat" else tool["name"]: tool["function"][
+            "parameters"
+        ]
+        if wire == "openai_chat"
+        else tool["input_schema"]
+        for tool in tools
+    }
 
 
-def test_provider_tooling_required_matches_live_registry_contract():
-    live = _live_required_by_name()
-    for name in PT.READ_ONLY_TOOL_NAMES:
-        if name not in live:
-            continue  # أداة غير موجودة في السجلّ الحيّ — خارج نطاق فحص الاتّساق.
-        pt_req = set(PT._TOOL_PARAMETERS[name].get("required", []))
-        assert pt_req == live[name], (
-            f"انحراف required لـ{name}: provider={pt_req} live={live[name]}"
-        )
+@pytest.mark.parametrize("wire", ["openai_chat", "messages"])
+def test_provider_tooling_schemas_declare_required_with_field_id(wire):
+    schemas = _native_schemas(wire)
+    assert set(schemas) == {tool.name for tool in REG.TOOLS}
+    for spec in REG.TOOLS:
+        required = schemas[spec.name].get("required")
+        assert isinstance(required, list), spec.name
+        if "field_id" in spec.params and not spec.params["field_id"].endswith("?"):
+            assert "field_id" in required, spec.name
+
+
+@pytest.mark.parametrize("wire", ["openai_chat", "messages"])
+def test_provider_tooling_required_matches_live_registry_contract(wire):
+    schemas = _native_schemas(wire)
+    assert schemas
+    for spec in REG.TOOLS:
+        expected = {name for name, kind in spec.params.items() if not kind.endswith("?")}
+        assert set(schemas[spec.name]["required"]) == expected, spec.name
 
 
 def test_index_timeline_requires_index_and_days():
-    # المؤشّر والنافذة إلزاميّان في السجلّ الحيّ — يجب أن ينعكسا في provider_tooling.
-    assert set(PT._TOOL_PARAMETERS["get_index_timeline"]["required"]) == {
-        "field_id",
-        "index",
-        "days",
-    }
+    for wire in ("openai_chat", "messages"):
+        assert set(_native_schemas(wire)["get_index_timeline"]["required"]) == {
+            "field_id",
+            "index",
+            "days",
+        }

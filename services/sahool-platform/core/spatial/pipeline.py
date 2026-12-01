@@ -75,9 +75,9 @@ def decide_source(cloud_cover_pct: float) -> tuple[Satellite, ImageQuality]:
     """بوابة السحب (C6): يقرّر المصدر حسب الغطاء السحابي.
 
     القرار الذي وصفه المستخدم: سحب → S1، أو دمج S1+S2.
-    العتبة 20% تطابق connectors.base.CLOUD_THRESHOLD_PCT (مصدر الحقيقة الموحّد).
+    الغطاء السحابي دون 20% يُبقي الاختيار على المسار البصريّ.
     """
-    if cloud_cover_pct < 20:  # == base.CLOUD_THRESHOLD_PCT
+    if cloud_cover_pct < 20:
         return Satellite.S2_OPTICAL, ImageQuality.USABLE
     if cloud_cover_pct < 60:
         # سحب جزئي → دمج (S2 المتاح + S1 لسدّ الفجوات)

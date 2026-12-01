@@ -121,20 +121,41 @@ def canonical_patches(monkeypatch):
     monkeypatch.setattr(c, "resolve_canonical_root_zone_profile", root_zone)
 
 
-def test_canonical_state_uses_server_truth_and_digests(canonical_patches):
-    from api.canonical_water_state import resolve_canonical_water_state
+@pytest.mark.asyncio
+async def test_canonical_state_uses_server_truth_and_digests(monkeypatch, canonical_patches):
+    import api.canonical_water_state as water_state
 
-    out = asyncio.run(
-        resolve_canonical_water_state(
-            FakeConn(), tenant_id="tenant-1", field_id="fld-1", horizon_days=3
+    observed_at = datetime.now(UTC)
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return observed_at.astimezone(tz)
+
+    class ReorderedLedger(FakeConn):
+        async def fetchrow(self, sql, *args):
+            row = await super().fetchrow(sql, *args)
+            return Row(reversed(row.items())) if "FROM water_ledger" in sql else row
+
+    monkeypatch.setattr(water_state, "datetime", FixedClock)
+
+    async def resolve(conn):
+        return await water_state.resolve_canonical_water_state(
+            conn, tenant_id="tenant-1", field_id="fld-1", horizon_days=3
         )
-    )
+
+    out = await resolve(FakeConn())
+    reordered = await resolve(ReorderedLedger())
+    changed = await resolve(FakeConn(ledger_values={"depletion_mm": 21.0}))
     assert out.operational_eligible is True
     assert out.depletion_mm == 20.0
     assert out.soil_texture == "governed_hydraulic_profile"
     assert len(out.forecast) == 3
     assert len(out.water_state_digest) == 64
     assert len(out.weather_snapshot_digest) == 64
+    assert out.water_state_digest == reordered.water_state_digest
+    assert out.water_state_digest != changed.water_state_digest
+    assert out.weather_snapshot_digest == changed.weather_snapshot_digest
 
 
 def test_unmodelled_runoff_is_declared_not_reported_as_a_measured_zero(canonical_patches):

@@ -1,7 +1,5 @@
 // SAHOOL — features/scouting/presentation/pins_map.dart
-// خريطة قراءة فقط لدبابيس الحقل. صغيرة ومحلّيّة لهذه الميزة: أدوات الخرائط والرسم
-// يملكها وكيل maps. نفس مصدر البلاطات الافتراضيّ لـOfflineFieldMap (صور ArcGIS
-// World Imagery، userAgentPackageName = ye.sahool.app).
+// خريطة قراءة فقط لدبابيس الحقل، مع مصدر البلاطات المشترك.
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -9,11 +7,9 @@ import 'package:sahool_app/core/theme/sahool_tokens.dart';
 import 'package:sahool_app/core/theme/tokens.dart';
 import 'package:sahool_app/core/widgets/widgets.dart';
 
+import '../../maps/data/offline_pack_store.dart';
+import '../../maps/presentation/widgets/map_tile_source.dart';
 import '../data/scouting_models.dart';
-
-const String kScoutingTileUrl =
-    'https://server.arcgisonline.com/ArcGIS/rest/services/'
-    'World_Imagery/MapServer/tile/{z}/{y}/{x}';
 
 Color severityColor(BuildContext context, PinSeverity? s) {
   final t = context.tokens;
@@ -32,12 +28,14 @@ class ScoutingPinsMap extends StatelessWidget {
     required this.field,
     required this.onPinTap,
     this.showTiles = true,
+    this.packStore,
   });
 
   final List<ScoutingPin> pins;
   final ScoutingField field;
   final ValueChanged<ScoutingPin> onPinTap;
   final bool showTiles;
+  final OfflinePackStore? packStore;
 
   @override
   Widget build(BuildContext context) {
@@ -65,26 +63,26 @@ class ScoutingPinsMap extends StatelessWidget {
         : MapOptions(initialCenter: centre, initialZoom: 16, maxZoom: 19);
     return Semantics(
       label: 'خريطة دبابيس الحقل (${pins.length})',
-      child: FlutterMap(
-        options: options,
-        children: [
-          if (showTiles)
-            TileLayer(
-              urlTemplate: kScoutingTileUrl,
-              userAgentPackageName: 'ye.sahool.app',
+      child: MapTileSource(
+        showTiles: showTiles,
+        packStore: packStore ?? OfflinePackStore.instance,
+        builder: (context, baseLayer, _) => FlutterMap(
+          options: options,
+          children: [
+            if (baseLayer != null) baseLayer,
+            MarkerLayer(
+              markers: [
+                for (final p in pins)
+                  Marker(
+                    point: LatLng(p.lat, p.lng),
+                    width: SahoolSizes.minTouchTarget,
+                    height: SahoolSizes.minTouchTarget,
+                    child: _PinMarker(pin: p, onTap: () => onPinTap(p)),
+                  ),
+              ],
             ),
-          MarkerLayer(
-            markers: [
-              for (final p in pins)
-                Marker(
-                  point: LatLng(p.lat, p.lng),
-                  width: SahoolSizes.minTouchTarget,
-                  height: SahoolSizes.minTouchTarget,
-                  child: _PinMarker(pin: p, onTap: () => onPinTap(p)),
-                ),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
