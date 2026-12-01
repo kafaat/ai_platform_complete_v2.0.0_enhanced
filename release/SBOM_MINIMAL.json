@@ -1005,6 +1005,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "7627dee667acf58035c3bdb72bee15adfb23c23afba812f194444f32b18df845"
+        }
+      ],
+      "name": "frontend/src/components/cropChipRemove.a11y.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "9fc40802960ea2cb22155b8816cff4d8f96f0173c17841d282013a54a22d3657"
         }
       ],
@@ -14695,7 +14705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d0584a5ea8a6be905a590f3e6961f3ba9f2710b6cb100b1a554a613fd91418cc"
+          "content": "828f472a010f4b1e75d4499e38976ff161bfdbaeaebfea04370a0d8a55d7e03c"
         }
       ],
       "name": "mobile/sahool_app/lib/features/maps/data/offline_pack_store.dart",
@@ -15125,7 +15135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0d5995d2e3e6e0aa884744d1fac22fc51870450429bfec13be2e0852756cdabd"
+          "content": "b93e86cb48992f6cd76bb7127ad6ea323049c04d3c619e899c52b4c517d31dd0"
         }
       ],
       "name": "mobile/sahool_app/lib/features/maps/presentation/offline_packs_cubit.dart",
@@ -15155,7 +15165,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "aabf4b9a589f500a73d9f75c19c3866fb84777eb0f46a4fa5ca9e29acf03cdb2"
+          "content": "e54929896627567fbab4b955df9c4defefad21c693a5e4b8ab41aa9a3ce3d562"
         }
       ],
       "name": "mobile/sahool_app/lib/features/maps/presentation/widgets/map_tile_source.dart",
@@ -17715,7 +17725,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cde04f21daf4812f466f69472f31fe61d105364dfcc2d976e5a960850c824d3a"
+          "content": "693e3d8f5ea94669172667b9640a9bec3a17d0c2fc106124d5be8c9d412be19e"
         }
       ],
       "name": "mobile/sahool_app/test/features/maps/live_offline_map_flows_test.dart",
@@ -37655,7 +37665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "97a56dc0083ab9d15314bed22fb40b161e47f16fe7e6bd9dbd3c892f357ce5e0"
+          "content": "44512913807bdd7810ec71696656b9ff4dcd139cdb2e6384190a458cc1c7586a"
         }
       ],
       "name": "services/sahool-platform/tests/test_p3_4_platform_weather_facade_guard.py",

@@ -15,7 +15,7 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 46,
-    "files_scanned": 7859,
+    "files_scanned": 7860,
     "files_by_kind": {
       "backend": 1320,
       "database": 368,
@@ -23,13 +23,13 @@
       "mobile": 427,
       "other": 2280,
       "tests": 2788,
-      "web": 584
+      "web": 585
     },
-    "unmapped_artifacts": 3737,
+    "unmapped_artifacts": 3738,
     "ambiguous_artifacts": 271,
     "files_by_reading": {
       "python_functional": 4294,
-      "raw": 3565
+      "raw": 3566
     },
     "test_dependency_files": 2134,
     "test_dependency_edges": 5852,
@@ -34192,6 +34192,10 @@
     },
     {
       "path": "frontend/src/components/climate/ClimateAnalogsPanel.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/components/cropChipRemove.a11y.test.tsx",
       "kind": "web"
     },
     {
