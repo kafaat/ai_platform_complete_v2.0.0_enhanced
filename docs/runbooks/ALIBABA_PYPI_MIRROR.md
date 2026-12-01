@@ -61,6 +61,20 @@ docker compose -f docker-compose.v9.yml build \
 
 An empty `DEBIAN_MIRROR` preserves the official apt sources. Package authenticity remains protected by the normal apt repository signatures.
 
+Every compose build whose Dockerfile declares `ARG DEBIAN_MIRROR` also forwards
+`DEBIAN_MIRROR: ${DEBIAN_MIRROR:-}`, so setting it once in `.env` is enough:
+
+```bash
+DEBIAN_MIRROR=https://mirrors.aliyun.com
+```
+
+Before 2026-12-01 compose forwarded no `DEBIAN_MIRROR`, so a value in `.env` was ignored
+(the sam2-inference build log showed `if [ -n "" ]` on a host that refuses
+`archive.ubuntu.com:80`). Enforced by
+`tests_v9/test_dockerfile_pip_mirror_guard.py::test_every_compose_apt_build_forwards_the_debian_mirror`.
+The CUDA base `pytorch/pytorch` runtime image ships `ca-certificates`, so an `https://`
+mirror works there.
+
 ## docker compose builds default to Alibaba (2026-10-26)
 
 `docker compose build` uses the Alibaba mirror by default. Every compose build whose

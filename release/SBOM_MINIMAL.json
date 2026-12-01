@@ -55,7 +55,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2821694c923df9d2d942b1f5ad224a591ab0d14a1c2d727c17cae0c06132b4db"
+          "content": "3d3f39221efea8959d1e9042ad524eb0d4b4cd00749b0c04cfa24635ca02fa31"
         }
       ],
       "name": "docker-compose.rag-kg-mcp.yml",
@@ -95,7 +95,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9425fba9da991f97276fbf3f75ee9440e1da219efd9074c36dce05bdf95b51bd"
+          "content": "237d2af1d8bdbeb593946fa247d25f0c5499e48df5ab2900d6a7c6ec043f0284"
         }
       ],
       "name": "docker-compose.v9.gpu.yml",
@@ -105,7 +105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d4b272d1c375b436f7717352d21892ce42f97632583de245f937f53f3054b0fb"
+          "content": "867cef0c05eb8c92de2c25c4e193c99566a704be1bd779f91e44e12ab0584128"
         }
       ],
       "name": "docker-compose.v9.yml",

@@ -9947,3 +9947,11 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** [سجل المصدر والقرارات](../reports/orphan_verification_20261201.md) و[قرارات المجموعات الـ36](../../docs/architecture/orphan_disposition_20261201.csv)، عند الأساس `3523fe89595a62f9752f5d899a0efcd81b9ab554`.
 - **النطاق:** 34 مجموعة أصلية ونتيجتا الواجهة الجديدتان؛ يحتفظ الجدول بتمييز العيب والتقييم غير المفعل والعقد الخارجي غير المقاس والحجز المقصود. لا حذف خدمة كاملة ولا تغيير عقد زراعي ضمن التنظيف.
 - **القبول:** تصحيح المستهلك الفعلي واختباره، ونقل الحراس القديمة، ومراجعة مستقلة، مع فصل قبول التشغيل الحي عن الإصلاح المحلي.
+
+
+## EQUIPMENT-MAINTENANCE-EVENT-INSPECTION-REFERENCE-01 — سجل أحداث الصيانة كشف مرجع تفتيش محكومًا بظهور الحقل
+
+- **الحالة:** fixed في `6508290ee050faf410852dd374acf0c038b48cf3` على #1719 غير المدمج؛ أُعيد فحص المصدر على `793cede88627a5993624080f4f9894be265f5459`.
+- **المصدر:** [ملاحظة المراجعة](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1719#discussion_r4754538144)؛ `services/sahool-platform/api/routers/equipment.py` (`log_maintenance` و`list_maintenance`) و`services/sahool-platform/api/routers/events.py` (`entity_events`). معرّف الصيانة ظاهر لكن مرجع التفتيش قد يُحجب؛ سجل الأحداث يفحص المستأجر وحده.
+- **الإصلاح والشاهد:** الحدث يحمل `inspection_bound: true` دون معرّف الحقل أو المهمة أو بصمة التفتيش؛ المرجع يبقى في `equipment_maintenance.inspection_reference` وقراءته المحكومة بظهور الحقل. اختبار `tests_v9/test_field_task_inspection_live_pg.py::test_approved_inspection_creates_one_durable_planned_maintenance` يقرأ الأحداث ويرفض القيم المحمية. نجح ضمن 32 حالة تفتيش في [CI على شجرة 793cede8](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/actions/runs/46677166177/job/142748120308#step:31:1) مع `FIELD_TASK_CERTIFICATION_REQUIRED=1`.
+- **الحدود:** يمنع الإصلاح إضافة المرجع إلى الأحداث الجديدة؛ لم يُقَس وجود أحداث تاريخية مكشوفة أو يُنفذ تنظيف لها. قبول الدمج والنشر وفحوص رأس المزامنة مستقلة عن نتيجة CI السابقة.

@@ -11078,3 +11078,11 @@ The full local unit run exposed two additional test defects. The requirements co
 - **ARCH-01:** `docs/evidence/arch01_router_load_deploy_note.md` تفصل جرد الملفّات عن الاستيراد الفعليّ وتربط دليل CI برأسه؛ لا دليل تشغيل للخدمات التسع غير Vegetation ولا لبيئة Railway.
 - **المصدر:** patch المتابعة المرفوع من المالك (`SAHOOL_PR1706_Remaining_20261130.patch`، مُعاد على main `3523fe89`)؛ مدخلا `hot.md`/`log.md` فيه لم ينطبقا على main فكُتبا هنا من جديد، والمصنوعات المولَّدة أُعيد توليدها.
 
+
+
+### 2026-12-01 — متابعة خيط الأمان وتعارض #1719
+
+- **التكليف:** طلب المالك حل الخيط `discussion_r4754538144` أو الرد عليه وإصلاح تعارضات #1719. رأس الطلب المقروء `793cede88627a5993624080f4f9894be265f5459`؛ آخر `main` المقروء `614cc75ee63f75d8becdca04be5d66bc686055d6` (#1720).
+- **فحص المصدر المستقل:** الإصلاح موجود في `6508290ee050faf410852dd374acf0c038b48cf3`؛ `services/sahool-platform/api/routers/equipment.py` يرسل `inspection_bound: true` بدل `inspection_reference` ويحفظ `critical=True`. القراءة في `list_maintenance` تبقى مشروطة بظهور الحقل. الفجوة `EQUIPMENT-MAINTENANCE-EVENT-INSPECTION-REFERENCE-01` تسجل حدود هذا الإثبات.
+- **الدليل الحي المقروء:** [Integration Tests، التشغيل 46677166177](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/actions/runs/46677166177/job/142748120308#step:31:1)، مع `FIELD_TASK_CERTIFICATION_REQUIRED=1`: حالات التفتيش الـ32 نجحت ومنها `test_approved_inspection_creates_one_durable_planned_maintenance`؛ الخطوة الجامعة نجحت بـ96 حالة. رأس PR المرتبط هو `793cede8`؛ شجرة merge ref `3edccc3f` تطابق شجرة هذا الرأس `b619cc9c4135b59c6b155ce12f808d415aeae4fc`. هذه قراءة دليل CI سابق، وليست إعادة تنفيذ PostgreSQL محلية أو قبولًا للرأس الجديد.
+- **حل التعارض:** دمج `main` في فرع الطلب يحفظ تعديل Compose من #1720 وإصلاح الأمان واختباره. التعارض النصي الوحيد في `release/SAHOOL_RELEASE_MANIFEST_20260626.json`؛ تعاد الحزمة بواسطة `scripts/release/build_release_bundle.py` ولا تُركّب البصمات يدويًا. نتائج فحوص الرأس المنشور تسجّل في رد الخيط.

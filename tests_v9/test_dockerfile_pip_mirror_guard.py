@@ -117,6 +117,42 @@ def test_every_compose_pip_build_forwards_the_alibaba_default_index():
     )
 
 
+_COMPOSE_APT_ARG = "${DEBIAN_MIRROR:-}"
+_MIN_COMPOSE_APT_BUILDS = 45
+
+
+def test_every_compose_apt_build_forwards_the_debian_mirror():
+    """Compose forwards only listed ARGs: without this, DEBIAN_MIRROR set in .env was ignored.
+
+    Field failure (2026-12-01): sam2-inference failed at apt-get on a host that refuses
+    archive.ubuntu.com:80; the build log showed ``if [ -n "" ]`` because compose never passed
+    the mirror. The default stays empty (official sources), so behaviour only changes when an
+    operator sets DEBIAN_MIRROR.
+    """
+    import yaml
+
+    seen = 0
+    offenders: list[str] = []
+    for name in _COMPOSE_FILES:
+        doc = yaml.safe_load((_ROOT / name).read_text(encoding="utf-8")) or {}
+        for svc, spec in (doc.get("services") or {}).items():
+            build = (spec or {}).get("build")
+            if not isinstance(build, dict):
+                continue
+            df = _ROOT / build.get("context", ".") / build.get("dockerfile", "Dockerfile")
+            if not df.is_file() or "ARG DEBIAN_MIRROR=" not in df.read_text(encoding="utf-8"):
+                continue
+            seen += 1
+            got = (build.get("args") or {}).get("DEBIAN_MIRROR")
+            if got != _COMPOSE_APT_ARG:
+                offenders.append(f"{name}:{svc}: build.args.DEBIAN_MIRROR={got!r}")
+    assert seen >= _MIN_COMPOSE_APT_BUILDS, f"only {seen} compose apt builds found"
+    assert not offenders, (
+        f"compose apt builds must forward DEBIAN_MIRROR as {_COMPOSE_APT_ARG!r}:\n  "
+        + "\n  ".join(offenders)
+    )
+
+
 def test_apt_dockerfiles_support_an_optional_debian_mirror():
     seen = 0
     offenders: list[str] = []
