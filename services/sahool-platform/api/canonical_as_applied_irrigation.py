@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 SCHEMA_VERSION = "canonical_as_applied_irrigation.v1"
-PRODUCT_VERSION = "as-applied-irrigation/1.0.0"
+PRODUCT_VERSION = "as-applied-irrigation/1.1.0"
 REQUIRED_OBSERVATION_TYPES = {"flow", "pressure", "runtime", "position"}
 TERMINAL_RECEIPT_STATES = {"completed", "stopped", "failed", "cancelled"}
 
@@ -295,6 +295,7 @@ def build_canonical_as_applied_irrigation_truth(
     maximum_telemetry_age_minutes: int = 30,
     maximum_volume_variance_percent: float = 15.0,
     minimum_position_coverage_percent: float = 90.0,
+    runtime_window_tolerance_minutes: float = 2.0,
 ) -> CanonicalAsAppliedIrrigationTruth:
     current = _utc(now)
     blockers: list[str] = []
@@ -344,10 +345,16 @@ def build_canonical_as_applied_irrigation_truth(
     for kind in sorted(REQUIRED_OBSERVATION_TYPES):
         if not by_type[kind]:
             blockers.append(f"AS_APPLIED_{kind.upper()}_OBSERVATION_REQUIRED")
-    if valid_observations:
-        latest = max(_utc(o.observed_at) for o in valid_observations)
+    # Freshness is per signal: the freshest reading of one kind (e.g. a position
+    # sample a minute old) must not vouch for a stale reading of another kind
+    # (e.g. a flow sample from three days ago) that the volume is computed from.
+    for kind in sorted(REQUIRED_OBSERVATION_TYPES):
+        if not by_type[kind]:
+            continue
+        latest = max(_utc(o.observed_at) for o in by_type[kind])
         if (current - latest).total_seconds() / 60.0 > maximum_telemetry_age_minutes:
             blockers.append("AS_APPLIED_TELEMETRY_STALE")
+            blockers.append(f"AS_APPLIED_{kind.upper()}_TELEMETRY_STALE")
 
     flow_values = [o.value for o in by_type["flow"]]
     pressure_values = [o.value for o in by_type["pressure"]]
@@ -359,6 +366,10 @@ def build_canonical_as_applied_irrigation_truth(
     coverage = (max(position_values) - min(position_values)) if len(position_values) >= 2 else None
     if coverage is not None and coverage < minimum_position_coverage_percent:
         blockers.append("POSITION_COVERAGE_BELOW_ACCEPTANCE_THRESHOLD")
+    if position_values and coverage is None:
+        # One position sample measures a point, not a swept area: the irrigated
+        # area (and therefore the applied depth) is unknown, not "fully covered".
+        blockers.append("POSITION_COVERAGE_UNMEASURED")
 
     actual_volume = (
         mean_flow * runtime_minutes * 0.06
@@ -391,6 +402,21 @@ def build_canonical_as_applied_irrigation_truth(
         default=None,
     )
     actual_end = _utc(final_receipt.observed_at) if final_receipt else None
+    # The measured runtime must fit inside the window the controller receipts
+    # bracket. Without this, 300 runtime-minutes inside an 18-minute
+    # running->completed window verify whenever the plan volume agrees.
+    if final_receipt is not None and actual_start is None:
+        blockers.append("EXECUTION_START_RECEIPT_REQUIRED")
+    if runtime_minutes is not None and actual_start is not None and actual_end is not None:
+        window_minutes = (actual_end - actual_start).total_seconds() / 60.0
+        if window_minutes < 0:
+            blockers.append("EXECUTION_RECEIPT_WINDOW_INVALID")
+        elif runtime_minutes > window_minutes + runtime_window_tolerance_minutes:
+            blockers.append("AS_APPLIED_RUNTIME_EXCEEDS_RECEIPT_WINDOW")
+    # A ledger-eligible truth must carry the quantities the ledger records;
+    # an unknown depth is not zero millimetres.
+    if actual_volume is None or actual_depth is None:
+        blockers.append("AS_APPLIED_DEPTH_OR_VOLUME_UNDETERMINED")
     blockers = sorted(set(blockers))
     verified = not blockers
     source_lineage = {
@@ -476,6 +502,13 @@ def as_applied_truth_to_water_ledger_event(
     """Return a non-persisting ledger event only for verified measured water."""
     if truth.status != "verified" or not truth.water_ledger_eligible:
         return {"status": "blocked", "blocking_reasons": truth.blocking_reasons}
+    if _finite(truth.actual_volume_m3) is None or _finite(truth.actual_depth_mm) is None:
+        # Defence in depth for the reconciler, which records the depth in the
+        # water ledger: a missing measurement must never be booked as 0 mm.
+        return {
+            "status": "blocked",
+            "blocking_reasons": ["AS_APPLIED_DEPTH_OR_VOLUME_UNDETERMINED"],
+        }
     payload = {
         "event_type": "irrigation_as_applied.v1",
         "tenant_id": truth.tenant_id,

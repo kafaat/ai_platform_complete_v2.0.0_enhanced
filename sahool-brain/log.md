@@ -11022,6 +11022,7 @@ The full local unit run exposed two additional test defects. The requirements co
 - لم تتغيّر حالتها: `PROCESS-1691-BOT-MERGE-NO-REVIEW`، و`PLATFORM-PROD-ALIAS-STARTUP-WIDENING`، و`HUB-REC-ID-NOT-SCOPED`.
 القرارات في `decisions/ledger.md`، ومنها إدخال gitleaks المقيَّد في #1697 بقرار المالك.
 
+2026-11-30 — المراجعة المضادة لتدقيق المصدر على `435be0f6` (45 بندًا من سجل المخاطر الزراعية): الموجة 1 أعادت إنتاج نتائج التدقيق الـ16 وأصلحتها، الموجة 2 فحصت البنود الثلاثين الباقية قراءةً ومِسبارات (منها حية على PG16) فوجدت عيوبًا فاتت التدقيق، الموجة 3 أصلحت ما لا يحتاج قرار المالك. الفرع `claude/audit435-fixes-20261130`؛ أُرجع فحص مرجع lineage لأنه أضاف قراءات لجداول قرار مجمَّدة. الحكم لكل بند والقرارات المعلقة: `sahool-brain/reports/audit_435be0f_counter_review_20261130.md`.
 ## 2026-11-30 — معالجة تدقيق المعمار والبيانات والأداء (ARCH-01..05 · DATA-01..07 · PERF-01..09) والمراجعة المضادّة
 
 - **الفرع:** `devin/1796037707-architecture-audit-remediation` فوق main `435be0f68`؛ طلب واحد، لم يُدمَج. الالتزامات من `20683d843` إلى `ce80c7633`.
@@ -11069,3 +11070,11 @@ The full local unit run exposed two additional test defects. The requirements co
 أساس `3523fe89595a62f9752f5d899a0efcd81b9ab554`؛ نقطة تثبيت التصحيحات بعد المراجعة `a8ad90d1e247b4f625063b82538d1d0296be4cec`. نفذت المهام بوكلاء ذوي ملكية ملفات منفصلة، ودمجت محليًا مع مراجعتين مستقلتين وتصحيحات B-01..B-07 وR1..R6. [التقرير](reports/orphan_implementation_20261201.md) يحدد ما أزيل وما بقي خارج المنتج وما بقي محجوبًا بعقد المالك. سجل ORPHAN-REMEDIATION-20261201 يبقى open للقبول التشغيلي غير المقاس. لا يساوي نجاح SQLite/Flutter/HTTP المعزول شهادة PostgreSQL أو جهاز أو خدمة خارجية. تسجل حزمة التسليم الأصل والـpatch والإيصال النهائي والمراجعات دون جمع نتائج متداخلة.
 
 متابعة المصدر في `1004babff`: فصلت اختبارات قرارات العامل وHTTP عن ادعاء إنفاذ قاعدة البيانات، مع إعادة استعمال حدود المالك القائمة وإبقاء 25 حالة PostgreSQL غير مقاسة محليًا. مر الحارس دون admissions جديدة. خُفض خط أساس وحدات المنصة إلى 688 في `d9f2e4cee`. حمل `8fca65f2a` تغيير CI البعيد #1711 ببايتاته؛ أساس التسليم الآن `792a358f5dcae96aab635d6c6575ad68fa645470`، مع حفظ أساس التدقيق الأصلي. التوليد الأول الموقوف عند إخفاق الحراس ليس قبولًا.
+## 2026-11-30 — متابعة #1706 على main `3523fe89`
+
+- **خارج هذا الطلب:** إصلاح خطوة جلب تعليقات المراجعة في `.github/workflows/capability-governance.yml` (jq «Argument list too long» على صفحة #1708) في #1711 بقرار المالك.
+- **Raster:** `normalize_index(" ")` و`display_index(" ")` كانا يعيدان نصّاً فارغاً؛ الافتراض `ndvi` يُطبَّق الآن بعد إزالة الفراغات في كليهما في `services/raster-service/layer_lookup.py` (وسمُ الاستجابة كان فارغاً رغم إعادة نقاط NDVI؛ مراجعة Devin لـ#1712)، وشاهد HTTP في `services/raster-service/test_timeseries_recent_window_bounds.py` يفحص اكتشاف التواريخ من الذاكرة ومخزن الأصول للقيم الفارغة والأسماء البديلة، ووسمَ `index` في الاستجابة. لا تغيير في `routers/fields.py` ولا في سقفه.
+- **DATA-02:** شواهد `tests_v9/test_v294_season_ledger_guard_and_denial_index_live_pg.py` تحدّد READ COMMITTED وتقرأ `SHOW transaction_isolation`، وترصد انتظار القفل الاستشاريّ لمفتاح الموسم في `pg_locks` بدل `sleep(0.5)`، وحالة جديدة تبقي كاتبَين بمعاملتين مفتوحتين. لا يُعدَّل ملفّ v294: تعديلُ تعليقه يغيّر بصمته فيرفض `migrate.py` كلَّ قاعدةٍ طبّقته (RUNBOOK.md «Checksum drift»؛ مراجعة Devin لـ#1712)، والتوضيح موجود في سجلّ الفجوات. وv294 لم يُطبَّق في الإنتاج ولا التجربة (`MIGRATIONS_NOT_APPLIED reason=apply_not_permitted` بعد دمج #1706). الحدّ باقٍ في `SEASON-LEDGER-DELETE-RACE-ISOLATION-LIMIT-01`.
+- **ARCH-01:** `docs/evidence/arch01_router_load_deploy_note.md` تفصل جرد الملفّات عن الاستيراد الفعليّ وتربط دليل CI برأسه؛ لا دليل تشغيل للخدمات التسع غير Vegetation ولا لبيئة Railway.
+- **المصدر:** patch المتابعة المرفوع من المالك (`SAHOOL_PR1706_Remaining_20261130.patch`، مُعاد على main `3523fe89`)؛ مدخلا `hot.md`/`log.md` فيه لم ينطبقا على main فكُتبا هنا من جديد، والمصنوعات المولَّدة أُعيد توليدها.
+

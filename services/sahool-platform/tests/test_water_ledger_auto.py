@@ -960,3 +960,68 @@ def test_the_forecast_day_is_chosen_by_its_date_not_by_position():
     assert forecast_day_for_ledger_date(forecast, dt.date(2026, 11, 8))["temp_max_c"] == 30
     assert forecast_day_for_ledger_date(forecast, dt.date(2026, 11, 7)) is None
     assert forecast_day_for_ledger_date({"days": [{}]}, dt.date(2026, 11, 8)) is None
+
+
+# ── forecast rain under the latest balance makes depletion a lower bound ──
+
+
+def _chain_row(
+    day,
+    *,
+    rain_source="reanalysis",
+    rain_mm=0.0,
+    decision="auto:daily_balance",
+    created_by="water-balance-auto",
+    depletion_mm=30.0,
+    taw_mm=120.0,
+):
+    return {
+        "ledger_date": f"2026-11-{day:02d}",
+        "decision": decision,
+        "created_by": created_by,
+        "rain_source": rain_source,
+        "rain_mm": rain_mm,
+        "depletion_mm": depletion_mm,
+        "taw_mm": taw_mm,
+    }
+
+
+@pytest.mark.unit
+def test_forecast_rain_in_the_chain_is_flagged():
+    """The worker booked 25 mm of FORECAST rain two days ago; the archive has not confirmed
+    it. Today's depletion rests on it, so it is a lower bound, not a measurement."""
+    from api.water_ledger_auto import ledger_chain_forecast_rain
+
+    rows = [
+        _chain_row(30),
+        _chain_row(29),
+        _chain_row(28, rain_source="forecast", rain_mm=25.0),
+        _chain_row(27),
+    ]
+    assert ledger_chain_forecast_rain(rows) == {
+        "forecast_rain_days": ["2026-11-28"],
+        "forecast_rain_mm": 25.0,
+    }
+
+
+@pytest.mark.unit
+def test_forecast_rain_stops_at_an_anchor_and_ignores_dry_forecasts():
+    from api.water_ledger_auto import ledger_chain_forecast_rain
+
+    wet = _chain_row(25, rain_source="forecast", rain_mm=25.0)
+    # zero forecast rain biases nothing
+    assert ledger_chain_forecast_rain([_chain_row(30, rain_source="forecast")]) is None
+    # a person's entry is the anchor: older forecast rain does not reach today
+    manual = _chain_row(28, decision="manual", created_by="u-farmer")
+    assert ledger_chain_forecast_rain([_chain_row(30), manual, wet]) is None
+    # a balance clipped at TAW is exact, whatever rain the chain counted before it
+    full = _chain_row(28, depletion_mm=120.0)
+    assert ledger_chain_forecast_rain([_chain_row(30), full, wet]) is None
+    # a bootstrap row starts the chain
+    boot = _chain_row(28, decision="auto:bootstrap_assumed_field_capacity")
+    assert ledger_chain_forecast_rain([_chain_row(30), boot, wet]) is None
+    # an uncomputed worker row (a report on a skipped day) and a legacy as-applied row are
+    # not anchors
+    report = _chain_row(29, decision=None, depletion_mm=None)
+    legacy = _chain_row(28, decision="measured_as_applied", created_by="as_applied:" + "a" * 64)
+    assert ledger_chain_forecast_rain([_chain_row(30), report, legacy, wet]) is not None

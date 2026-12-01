@@ -92,8 +92,9 @@ class WeatherInput:
     rh_mean_pct: float | None = None  # الرطوبة النسبيّة %
     wind_2m_ms: float | None = None  # سرعة الرياح عند 2م m/s
     # سياق جغرافي (لـPenman-Monteith و Hargreaves)
-    latitude_deg: float = 15.5  # اليمن ~15°N
-    elevation_m: float = 2000.0  # الهضبة اليمنيّة
+    # Provenance only (ET0 comes from the engine). None = not supplied, never 15.5°N / 2000 m.
+    latitude_deg: float | None = None
+    elevation_m: float | None = None
     day_of_year: int = 100
 
     @property
@@ -117,6 +118,10 @@ class WaterBalanceResult:
     crop_known: bool = True
     advisory_range_mm: tuple[float, float] | None = None
     limitations: list[str] = field(default_factory=list)
+    # Salinity path only: leaching and gross apart from net (gated on drainage + efficiency).
+    leaching_mm: float | None = None
+    gross_irrigation_mm: float | None = None
+    salinity_limitations: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         d = {
@@ -133,6 +138,11 @@ class WaterBalanceResult:
         # القائم تماماً (لا انحدار على المستهلكين/الاختبارات). on ⇒ شفّافيّة opt-in.
         if self.salinity_applied:
             d["salinity_applied"] = self.salinity_applied
+            d["leaching_mm"] = None if self.leaching_mm is None else round(self.leaching_mm, 2)
+            d["gross_irrigation_mm"] = (
+                None if self.gross_irrigation_mm is None else round(self.gross_irrigation_mm, 2)
+            )
+            d["salinity_limitations"] = list(self.salinity_limitations)
         # المحصول المجهول: لا عمقَ قابلاً للتنفيذ في الحمولة — نطاقٌ + قيدٌ مُسمّى. المحصول
         # المعروف يحفظ شكل القاموس القائم تماماً (لا انحدار على المستهلكين).
         if not self.crop_known:
@@ -253,7 +263,8 @@ def _salinity_hook(
 
     يُستدعى فقط عند ``apply_salinity=True``. يبني :class:`CropKcProfile` للمحصول
     لقراءة عتبة تحمّل الملوحة، ثمّ:
-      • يطبّق ``Ks = fao56.salinity_stress_ks(profile, soil_ece)`` على ETc (Eq.81).
+      • يحسب ``Ks = fao56.salinity_stress_ks(profile, soil_ece)`` (Eq.81) ويُعلِنه وصفاً لـETc
+        الفعليّ — ولا يُخفِّض به الاحتياج (الريّ الأقلّ يركّز الأملاح).
       • (اختياريّاً) يضيف احتياج الغسيل ``LR = fao56.leaching_requirement(water_ec,
         threshold)`` فوق الاحتياج الصافي (Eq.82) حين توفّر ``water_ec``.
 
@@ -265,31 +276,74 @@ def _salinity_hook(
         return etc, net, False, ""
 
     note_parts: list[str] = []
+    # Ks describes the stressed crop's ACTUAL ET, not the water to apply: the need stays on the
+    # unstressed ETc (cutting irrigation on a saline field concentrates salt further). Measured
+    # on main: ECe above threshold LOWERED net (and the leached gross) below the clean field's.
     etc_adj = etc
     if soil_ece is not None:
         ks = _fao56_salinity_stress_ks(profile, soil_ece)
-        etc_adj = etc * ks
         if ks < 1.0:
             note_parts.append(
                 f"إجهاد ملحيّ: ECe={soil_ece} يتجاوز العتبة "
-                f"{profile.salt_tolerance_ece} (Ks={ks:.2f})."
+                f"{profile.salt_tolerance_ece} (Ks={ks:.2f}؛ ETc الفعليّ ≈ {etc * ks:.1f} مم). "
+                "لا يُخفَّض ماء الريّ بسببه."
             )
-    # إعادة حساب الصافي على ETc المُعدَّل (المطر الفعّال يُخصَم من ETc المُجهَد).
-    net_adj = max(0.0, etc_adj - (etc - net))
-    if water_ec is not None:
-        lr = _fao56_leaching_requirement(water_ec, profile.salt_tolerance_ece)
-        # LR كسرٌ من الماء المُطبَّق: 1 ⇒ قسمة على صفر، وخارج [0,1) لا معنى فيزيائيّاً له.
-        if not 0.0 <= lr < 1.0:
-            raise ValueError(f"leaching requirement must be in [0, 1); got {lr!r}")
-        if lr > 0.0 and net_adj > 0.0:
-            # FAO-29: الإجماليّ = الصافي / (1 − LR)، لا الصافي × (1 + LR) الذي يُنقِص الماء
-            # (LR=0.5 ⇒ ×1.5 بدل ×2). LR كسرٌ من المُطبَّق لا من الصافي.
-            net_adj = net_adj / (1.0 - lr)
-            note_parts.append(
-                f"غسيل الأملاح: LR={lr * 100:.0f}% ⇒ +{lr / (1.0 - lr) * 100:.0f}% "
-                f"فوق الصافي (ECw={water_ec})."
-            )
-    return etc_adj, net_adj, True, " ".join(note_parts)
+    return etc_adj, net, True, " ".join(note_parts)
+
+
+LEACHING_NEEDS_DRAINAGE = (
+    "leaching_not_computed_drainage_unknown — a leaching fraction is only planned when the "
+    "field drains (drainage fast|medium): on a field that does not drain it raises the water "
+    "table and the salt."
+)
+LEACHING_NEEDS_EFFICIENCY = (
+    "leaching_not_computed_efficiency_unknown — the gross depth needs the irrigation "
+    "efficiency (a fraction in (0, 1])."
+)
+
+
+def _leaching_plan(
+    crop: str,
+    net: float,
+    water_ec: float | None,
+    drainage: str | None,
+    irrigation_efficiency: float | None,
+) -> tuple[float | None, float | None, str, list[str]]:
+    """Leaching and gross depth, gated like ``recommend_irrigation`` — ``(leach, gross, note, lim)``.
+
+    The water balance added a leaching fraction whenever ``water_ec`` was given (the request
+    had no drainage field at all) and returned it inside ``net_irrigation_mm``. Now leaching is
+    planned only with ECw, the crop threshold, a draining field and an efficiency; absent ⇒ no
+    leaching and a named limitation. Net stays net; leaching and gross are reported apart.
+    """
+    from api.irrigation_recommendation_policy import _DRAINAGE_OK
+
+    if water_ec is None:
+        return None, None, "", []
+    profile = crop_kc_profile(resolve_crop_id(crop))
+    if profile is None:
+        return None, None, "", []
+    limitations: list[str] = []
+    if (drainage or "").strip().lower() not in _DRAINAGE_OK:
+        limitations.append(LEACHING_NEEDS_DRAINAGE)
+    if irrigation_efficiency is None:
+        limitations.append(LEACHING_NEEDS_EFFICIENCY)
+    if limitations:
+        return None, None, "", limitations
+    lr = _fao56_leaching_requirement(water_ec, profile.salt_tolerance_ece)
+    # LR كسرٌ من الماء المُطبَّق: 1 ⇒ قسمة على صفر، وخارج [0,1) لا معنى فيزيائيّاً له.
+    if not 0.0 <= lr < 1.0:
+        raise ValueError(f"leaching requirement must be in [0, 1); got {lr!r}")
+    # FAO-29: المُطبَّق = الصافي / (1 − LR) ⇒ الغسل = الصافي × LR/(1 − LR).
+    leaching = net * lr / (1.0 - lr) if net > 0.0 else 0.0
+    gross = (net + leaching) / float(irrigation_efficiency)
+    note = (
+        f"غسيل الأملاح: LR={lr * 100:.0f}% ⇒ غسل {leaching:.1f} مم فوق الصافي (ECw={water_ec})؛ "
+        f"الإجماليّ {gross:.1f} مم بكفاءة {float(irrigation_efficiency):g}."
+        if leaching > 0.0
+        else ""
+    )
+    return leaching, gross, note, []
 
 
 def water_balance(
@@ -308,6 +362,8 @@ def water_balance(
     *,
     et0_mm: float,
     et0_method: str = "weather-engine",
+    drainage: str | None = None,
+    irrigation_efficiency: float | None = None,
 ) -> WaterBalanceResult:
     """يحسب توصية الريّ ليوم/فترة — **ET0 محقون من محرّك الطقس** (WS-C.1b Zero-Legacy).
 
@@ -342,10 +398,17 @@ def water_balance(
     # خطّاف الملوحة (H5) — مُطفأ افتراضيّاً. off ⇒ السلوك أعلاه بلا أيّ تغيير (لا انحدار).
     salinity_note = ""
     salinity_applied = False
+    leaching_mm = gross_mm = None
+    salinity_limitations: list[str] = []
     if apply_salinity:
         etc, net, salinity_applied, salinity_note = _salinity_hook(
             crop, etc, net, soil_ece, water_ec
         )
+        if salinity_applied:
+            leaching_mm, gross_mm, leach_note, salinity_limitations = _leaching_plan(
+                crop, net, water_ec, drainage, irrigation_efficiency
+            )
+            salinity_note = " ".join(x for x in (salinity_note, leach_note) if x)
 
     advisory_range: tuple[float, float] | None = None
     limitations: list[str] = []
@@ -402,6 +465,9 @@ def water_balance(
         crop_known=crop_known,
         advisory_range_mm=advisory_range,
         limitations=limitations,
+        leaching_mm=leaching_mm,
+        gross_irrigation_mm=gross_mm,
+        salinity_limitations=salinity_limitations,
     )
 
 
@@ -424,6 +490,8 @@ def water_balance_auto(
     saline_region: bool = False,
     et0_mm: float,
     et0_method: str = "weather-engine",
+    drainage: str | None = None,
+    irrigation_efficiency: float | None = None,
 ) -> tuple[WaterBalanceResult, object]:
     """ميزان الماء مع **تفعيل الملوحة تلقائيّاً** من جودة التحليل المخبريّ (قرار المستخدم).
 
@@ -458,5 +526,7 @@ def water_balance_auto(
         apply_salinity=decision.enabled,
         et0_mm=et0_mm,
         et0_method=et0_method,
+        drainage=drainage,
+        irrigation_efficiency=irrigation_efficiency,
     )
     return result, decision

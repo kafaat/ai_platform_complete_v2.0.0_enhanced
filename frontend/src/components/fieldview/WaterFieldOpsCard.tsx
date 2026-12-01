@@ -206,7 +206,7 @@ export default function WaterFieldOpsCard({ fieldId, cropLabel, enabled = true }
 
   // — خطّة 4R: قياس مخبريّ واحد على الأقلّ (الخادم يحجب ما يحتاج تحليلاً) —
   const [soil4r, setSoil4r] = useState<Soil4RFormText>({
-    caco3Pct: '', ph: '', pPpm: '', fePpm: '', znPpm: '', omPct: '',
+    caco3Pct: '', ph: '', pPpm: '', pMethod: '', fePpm: '', znPpm: '', omPct: '',
   });
   const set4rField = (k: keyof Soil4RFormText) => (v: string) => setSoil4r((p) => ({ ...p, [k]: v }));
   const soil4rReq = useMemo(() => build4rInput(soil4r), [soil4r]);
@@ -386,12 +386,12 @@ export default function WaterFieldOpsCard({ fieldId, cropLabel, enabled = true }
             </select>
             <NumField id="wfo-wb-tmin" label="الصغرى (°م):" value={wb.tMin} onChange={setWbField('tMin')} width="w-16" />
             <NumField id="wfo-wb-tmax" label="الكبرى (°م):" value={wb.tMax} onChange={setWbField('tMax')} width="w-16" />
-            <NumField id="wfo-wb-rain" label="مطر اليوم (مم، اختياريّ):" value={wb.rainMm} onChange={setWbField('rainMm')} placeholder="افتراض الخادم 0" width="w-24" />
+            <NumField id="wfo-wb-rain" label="مطر اليوم (مم، إلزاميّ — 0 إن لم يهطل):" value={wb.rainMm} onChange={setWbField('rainMm')} placeholder="0" width="w-24" />
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: T.muted }}>
-            <span className="font-bold" style={{ color: T.ink }}>الموقع (اختياريّ — غيابه يُبقي افتراضات الخادم):</span>
-            <NumField id="wfo-wb-lat" label="عرض:" value={wb.latitude} onChange={setWbField('latitude')} placeholder="15.5" width="w-16" />
-            <NumField id="wfo-wb-elev" label="ارتفاع (م):" value={wb.elevation} onChange={setWbField('elevation')} placeholder="2000" width="w-20" />
+            <span className="font-bold" style={{ color: T.ink }}>الموقع (اختياريّ — غيابه يجعل ET₀ متدهوراً مُعلَناً):</span>
+            <NumField id="wfo-wb-lat" label="عرض:" value={wb.latitude} onChange={setWbField('latitude')} placeholder="عرض الحقل" width="w-16" />
+            <NumField id="wfo-wb-elev" label="ارتفاع (م):" value={wb.elevation} onChange={setWbField('elevation')} placeholder="ارتفاع الحقل" width="w-20" />
             <NumField id="wfo-wb-doy" label="يوم السنة:" value={wb.dayOfYear} onChange={setWbField('dayOfYear')} placeholder="100" width="w-16" />
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: T.muted }}>
@@ -403,7 +403,7 @@ export default function WaterFieldOpsCard({ fieldId, cropLabel, enabled = true }
           </div>
 
           {!wbReq ? (
-            <div className="text-[10px]" style={{ color: T.faint }}>أدخِل المحصول وحرارتَي اليوم (من قياس) ليحسب الخادم ET₀ ⇒ ETc ⇒ الصافي.</div>
+            <div className="text-[10px]" style={{ color: T.faint }}>أدخِل المحصول وحرارتَي اليوم والمطر (من قياس) ليحسب الخادم ET₀ ⇒ ETc ⇒ الصافي.</div>
           ) : wbQ.isLoading ? (
             <div className="text-[11px]" style={{ color: T.faint }}>جارٍ حساب ميزان الماء…</div>
           ) : wbQ.isError ? (
@@ -587,6 +587,21 @@ export default function WaterFieldOpsCard({ fieldId, cropLabel, enabled = true }
             <NumField id="wfo-4r-caco3" label="CaCO₃ (٪):" value={soil4r.caco3Pct} onChange={set4rField('caco3Pct')} width="w-14" />
             <NumField id="wfo-4r-ph" label="pH:" value={soil4r.ph} onChange={set4rField('ph')} width="w-14" />
             <NumField id="wfo-4r-p" label="P (ppm):" value={soil4r.pPpm} onChange={set4rField('pPpm')} width="w-14" />
+            <label htmlFor="wfo-4r-pmethod" className="flex items-center gap-1">
+              طريقة P:
+              <select
+                id="wfo-4r-pmethod"
+                value={soil4r.pMethod ?? ''}
+                onChange={(e) => set4rField('pMethod')(e.target.value)}
+                className="rounded border px-1 py-0.5 text-[11px]"
+                style={boxStyle}
+              >
+                <option value="">غير مُعلَنة</option>
+                <option value="olsen">Olsen</option>
+                <option value="bray1">Bray-1</option>
+                <option value="mehlich3">Mehlich-3</option>
+              </select>
+            </label>
             <NumField id="wfo-4r-fe" label="Fe (ppm):" value={soil4r.fePpm} onChange={set4rField('fePpm')} width="w-14" />
             <NumField id="wfo-4r-zn" label="Zn (ppm):" value={soil4r.znPpm} onChange={set4rField('znPpm')} width="w-14" />
             <NumField id="wfo-4r-om" label="مادّة عضويّة (٪):" value={soil4r.omPct} onChange={set4rField('omPct')} width="w-14" />

@@ -13,6 +13,7 @@ Pure Python + stdlib (json/csv/xml via strings). Adapters are registered in
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable
 from typing import Any
 
@@ -84,20 +85,38 @@ def _xml_escape(v: Any) -> str:
     )
 
 
+# ISO 11783-11 DDI 0006 "Setpoint Mass Per Area Application Rate" is in mg/m²
+# (1 kg/ha = 100 mg/m²; 1 t/ha = 100 000 mg/m²). Only mass-per-area rates have
+# this DDI; a rate in another unit gets no PDV rather than a mass DDI it is not.
+_MASS_PER_AREA_TO_MG_M2 = {"kg_ha": 100.0, "kg/ha": 100.0, "t_ha": 100_000.0, "t/ha": 100_000.0}
+
+
+def _mass_rate_pdv(zone: dict[str, Any]) -> str:
+    factor = _MASS_PER_AREA_TO_MG_M2.get(str(zone.get("unit") or "").strip().lower())
+    try:
+        rate = float(zone.get("rate"))
+    except (TypeError, ValueError):
+        return ""
+    if factor is None or not math.isfinite(rate):
+        return ""
+    return f'<PDV A="0006" B="{round(rate * factor)}" C="mg/m2"/>'
+
+
 def build_isoxml(prescription_result: dict[str, Any]) -> dict[str, Any]:
     """Simplified ISO 11783-10 (ISOBUS TaskData) — one treatment zone per prescription zone.
 
     A minimal, structurally-valid TSK/TZN skeleton; a full controller export needs the
-    equipment adapter downstream. Rates are carried as PDV (process-data values).
+    equipment adapter downstream. Mass-per-area rates are carried as DDI 0006 PDVs in
+    the DDI's own unit (mg/m²).
     """
     meta = _meta(prescription_result)
     tzns = []
+    unmapped: set[str] = set()
     for i, z in enumerate(_zones_of(prescription_result)):
-        tzns.append(
-            f'  <TZN A="{i + 1}" B="{_xml_escape(z.get("zone_id"))}">'
-            f'<PDV A="0006" B="{_xml_escape(z.get("rate"))}" '
-            f'C="{_xml_escape(z.get("unit"))}"/></TZN>'
-        )
+        pdv = _mass_rate_pdv(z)
+        if not pdv:
+            unmapped.add(str(z.get("unit")))
+        tzns.append(f'  <TZN A="{i + 1}" B="{_xml_escape(z.get("zone_id"))}">{pdv}</TZN>')
     body = "\n".join(tzns)
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -107,11 +126,18 @@ def build_isoxml(prescription_result: dict[str, Any]) -> dict[str, Any]:
         "  </TSK>\n"
         "</ISO11783_TaskData>\n"
     )
-    return {
+    out = {
         "content_type": "application/xml",
         "filename_hint": "TASKDATA.XML",
         "payload": xml,
     }
+    if unmapped:
+        out["note"] = (
+            "no ISOXML rate DDI mapped for unit(s) "
+            + ", ".join(sorted(unmapped))
+            + "; those zones carry no PDV — export preview only"
+        )
+    return out
 
 
 def build_shp_attributes(prescription_result: dict[str, Any]) -> dict[str, Any]:

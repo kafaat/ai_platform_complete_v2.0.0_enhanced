@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import raster_cloud_mask_strategies
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
@@ -178,7 +179,9 @@ def build_validated_raster_product(
             # the mask identity is published only when a cloud mask was actually
             # applied — an unmasked scene must fail downstream authority honestly.
             qa_mask_version=(
-                f"{cloud_mask_strategy}/1" if quality_flags.get("cloud_mask_applied") else None
+                raster_cloud_mask_strategies.qa_mask_version(cloud_mask_strategy)
+                if quality_flags.get("cloud_mask_applied")
+                else None
             ),
             valid_pixel_pct=round(float(pixel_qa.get("valid_pixel_ratio", 0.0)) * 100.0, 3),
             source_uri=source_uri or getattr(req, "raster_url", None),

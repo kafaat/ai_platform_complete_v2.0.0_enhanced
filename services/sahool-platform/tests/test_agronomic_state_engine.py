@@ -388,3 +388,39 @@ def test_compare_seasons_declares_metric_missing_in_one_season():
     result = compare_seasons(current, previous)
     assert "kc" not in result["deltas"]
     assert any("kc" in n and "غير متاح" in n for n in result["notes_ar"])
+
+
+# ── register case 1: cloud / coverage are evidence, not defaults ──
+# Cloud cover was defaulted to 0 % when absent (recorded as cloud_cover_pct 0.0) and the
+# field coverage of a remote-sensing value was never consulted.
+
+
+def test_unknown_cloud_is_recorded_unknown_not_zero():
+    state = compose_field_state("f", [SignalInput(source="ndvi", value=0.7)])
+    truths = state.operational_truths
+    assert truths["cloud_cover_pct"] is None
+    assert any("cloud cover unknown" in n for n in truths["crop_vigor_notes"])
+
+
+def test_low_field_coverage_value_is_not_fused():
+    state = compose_field_state(
+        "f",
+        [
+            SignalInput(source="ndvi", value=0.78, field_coverage=0.05),
+            SignalInput(source="cloud_cover", value=95.0),
+        ],
+    )
+    assert "crop_vigor" not in state.operational_truths
+    assert any(m.startswith("ndvi (field_coverage 0.05") for m in state.missing_signals)
+
+
+def test_covered_value_is_still_fused():
+    state = compose_field_state(
+        "f",
+        [
+            SignalInput(source="ndvi", value=0.7, field_coverage=0.95),
+            SignalInput(source="cloud_cover", value=5.0),
+        ],
+    )
+    assert state.operational_truths["crop_vigor"] == 0.7
+    assert state.operational_truths["cloud_cover_pct"] == 5.0

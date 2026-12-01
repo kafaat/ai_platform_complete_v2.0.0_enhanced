@@ -69,3 +69,31 @@ def test_timeline_flags_when_quality_not_reported():
     # Legacy point without quality → honest flag + no invented score.
     assert q.score is None
     assert "per_point_quality_not_reported" in q.reason_codes
+
+
+def test_timeline_algorithm_ref_carries_the_product_revision():
+    # RS-F05: the generic "raster-timeseries-real-only" hid algorithm/QA/geometry revisions.
+    def ref(**point):
+        base = {"datetime": "2026-07-01", "mean": 0.5}
+        return runtime.canonicalize_timeseries(
+            field_id="fld_demo",
+            tenant_id=UUID("11111111-1111-4111-8111-111111111111"),
+            season_id="sea_demo",
+            indicator_code="ndvi",
+            points=[{**base, **point}],
+        )[0].indicator.algorithm_ref
+
+    v1 = ref(algorithm_version="sahool.band_math/1", qa_mask_version="sentinel2_scl/1")
+    assert "algorithm_version=sahool.band_math/1" in v1
+    assert "qa_mask_version=sentinel2_scl/1" in v1
+    assert v1 == ref(algorithm_version="sahool.band_math/1", qa_mask_version="sentinel2_scl/1")
+    assert v1 != ref(algorithm_version="sahool.band_math/2", qa_mask_version="sentinel2_scl/1")
+    assert v1 != ref(algorithm_version="sahool.band_math/1", qa_mask_version="sentinel2_scl/2")
+    assert v1 != ref(
+        algorithm_version="sahool.band_math/1",
+        qa_mask_version="sentinel2_scl/1",
+        geometry_revision=2,
+    )
+    assert len(ref(algorithm_version="a" * 300, qa_mask_version="q")) <= 256
+    # A legacy point reporting no revision keeps the former wire value.
+    assert ref() == "raster-timeseries-real-only"

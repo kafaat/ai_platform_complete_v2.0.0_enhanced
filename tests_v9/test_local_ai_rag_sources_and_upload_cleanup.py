@@ -54,7 +54,7 @@ def _functions(names: set[str], namespace: dict) -> dict:
 # ── sources ─────────────────────────────────────────────────────────────────
 
 
-def _query(monkeypatch, metas, answer):
+def _query(monkeypatch, metas, answer, **scope):
     class _Doc:
         def __init__(self, meta):
             self.page_content = "سياق"
@@ -102,7 +102,7 @@ def _query(monkeypatch, metas, answer):
     query_rag = _functions({"query_rag", "_is_refusal_answer", "_source_citation"}, namespace)[
         "query_rag"
     ]
-    return asyncio.run(query_rag("كيف أسمّد القمح؟", "t1"))
+    return asyncio.run(query_rag("كيف أسمّد القمح؟", "t1", **scope))
 
 
 _FILE = {"tenant_id": "t1", "source_file": "wheat.pdf", "page": 3}
@@ -139,6 +139,42 @@ def test_a_global_chunk_is_cited_by_its_uri_and_publisher(monkeypatch):
     assert citation["source"] == "https://www.fao.org/wheat-guide"
     assert citation["publisher"] == "FAO"
     assert citation["page"] is None, "no page is known; page 0 is a fabricated locator"
+
+
+# ── expired references and other fields/crops are neither context nor citation ──────────
+# query_rag filtered by tenant + __global__ only and cited every retrieved chunk: an expired
+# reference or another field's upload was listed as the source of the answer.
+
+
+def test_expired_references_are_not_cited(monkeypatch):
+    expired = {**_GLOBAL, "source_uri": "https://old.example/guide", "effective_to": "2015-01-01"}
+    lapsed = {**_FILE, "source_file": "old.pdf", "valid_until": "2020-06-30T00:00:00+00:00"}
+    unreadable = {**_FILE, "source_file": "bad.pdf", "valid_until": "soon"}
+    current = {**_FILE, "valid_until": "2999-12-31"}
+    out = _query(monkeypatch, [expired, lapsed, unreadable, current], "يُسمَّد القمح على دفعتين.")
+    assert [s["source"] for s in out["sources"]] == ["wheat.pdf"]
+
+
+def test_only_expired_references_give_the_refusal(monkeypatch):
+    out = _query(monkeypatch, [{**_FILE, "effective_to": "2001-01-01"}], "أيّ نصّ")
+    assert out["answer"] == REFUSAL and out["sources"] == []
+
+
+def test_field_and_crop_scope_drop_other_fields_documents(monkeypatch):
+    other_field = {**_FILE, "source_file": "f2-log.pdf", "field_id": "F2"}
+    other_crop = {**_FILE, "source_file": "coffee.pdf", "crop": "coffee"}
+    mine = {**_FILE, "source_file": "f1.pdf", "field_id": "F1", "crop": "wheat"}
+    tenant_wide = {**_FILE, "source_file": "tenant.pdf"}
+    docs = [other_field, other_crop, mine, tenant_wide, _GLOBAL]
+    out = _query(monkeypatch, docs, "يُسمَّد القمح على دفعتين.", field_id="F1", crop="Wheat")
+    assert [s["source"] for s in out["sources"]] == [
+        "f1.pdf",
+        "tenant.pdf",
+        "https://www.fao.org/wheat-guide",
+    ]
+    # without a scope the tenant's documents are all eligible (previous behaviour)
+    unscoped = _query(monkeypatch, docs, "يُسمَّد القمح على دفعتين.")
+    assert len(unscoped["sources"]) == 5
 
 
 # ── upload temp files ─────────────────────────────────────────────────────────

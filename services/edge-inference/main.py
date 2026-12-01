@@ -15,7 +15,7 @@ import model_artifact_gate as artifact_gate
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Response, UploadFile
 from models.errors import ImageTooLarge, ModelNotProvisioned, ModelOutputContractError
 from models.model_bundle import ModelBundle, ModelBundleStore
-from models.pest_detector import EdgePestDetector
+from models.pest_detector import EdgePestDetector, apply_crop_scope
 from models.yield_estimator import EdgeYieldEstimator
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
@@ -374,10 +374,16 @@ async def detect_pest(
         # صورة تالفة/غير صالحة → 400 واضح بدل 500
         raise HTTPException(400, "تعذّر معالجة الصورة — تأكّد أنّها صورة صالحة") from e
     inference_time_ms = (time.time() - start) * 1000
+    # crop_scope per detection; abstain classes (unknown/background/healthy) are not detections.
+    scoped = apply_crop_scope(list(detections), request.crop)
+    abstentions = [d for d in scoped if d.get("abstain")]
+    detections = [d for d in scoped if not d.get("abstain")]
     result = {
         "field_id": request.field_id,
         "crop": request.crop,
         "detections": detections,
+        "abstentions": abstentions,
+        "abstained": bool(abstentions) and not detections,
         "inference_time_ms": round(inference_time_ms, 2),
         "device": DEVICE,
         "timestamp": datetime.now(UTC).isoformat(),
@@ -395,7 +401,10 @@ async def detect_pest(
             "bundle_sha256": bundle.sha256,
         },
     }
-    alert = artifact_gate.high_confidence_alert(detections)
+    # a pest the requested crop cannot host raises no alert (it stays listed, flagged)
+    alert = artifact_gate.high_confidence_alert(
+        [d for d in detections if d.get("crop_scope") != "out_of_scope"]
+    )
     if request.field_id is None:
         # لا حقل ⇒ لا مزامنة: المنصّة لا تقبل نتيجةً بلا حقلٍ موجود، وإعادة محاولتها
         # بلا نهاية كانت تُنمّي طابور المزامنة. الكشف نفسه يُرجَع للمستدعي.

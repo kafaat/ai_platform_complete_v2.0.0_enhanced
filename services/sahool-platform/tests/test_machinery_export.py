@@ -26,12 +26,20 @@ _POLY = {"type": "Polygon", "coordinates": [[[0, 0], [0, 1], [1, 1], [1, 0], [0,
 
 
 def _rx(product_type="fertility", unit="kg/ha", zones=2):
+    # A fertility zone states what its rate meters: product kg/ha of a named product.
+    basis = (
+        {"rate_basis": "product", "product_ref": "urea 46-0-0", "product_grade_pct": 46.0}
+        if product_type == "fertility"
+        else {}
+    )
     return {
         "prescription_id": "rx-1",
         "field_id": "F1",
         "name": "north block",
         "product_type": product_type,
-        "zones": [{"geometry": _POLY, "rate": 100.0 + i, "unit": unit} for i in range(zones)],
+        "zones": [
+            {"geometry": _POLY, "rate": 100.0 + i, "unit": unit, **basis} for i in range(zones)
+        ],
     }
 
 
@@ -52,6 +60,57 @@ def test_fertility_prescription_exports_real_isoxml_taskdata():
     assert root.find("PDT").get("C") == "kg/ha"
     assert len(root.findall(".//TSK")) == 1
     assert len(root.findall(".//TZN")) == 2
+
+
+def test_fertility_product_is_the_metered_product_not_the_title():
+    root = fromstring(
+        build_prescription_isoxml(_rx(), _machine(), approved_recommendation_id="rx-1")
+    )  # noqa: S314
+    assert root.find("PDT").get("B") == "urea 46-0-0"
+
+
+@pytest.mark.parametrize(
+    "strip",
+    [("rate_basis",), ("product_ref",), ("rate_basis", "product_ref", "product_grade_pct")],
+)
+def test_fertility_zone_without_product_basis_fails_closed(strip):
+    # Measured on main: a saved VRA zone {rate: 98.4, unit: kg_ha} exported as
+    # "98.4 kg/ha" of a product named by the prescription's free-text title.
+    rx = _rx()
+    for key in strip:
+        rx["zones"][0].pop(key)
+    with pytest.raises(MachineryExportError, match="product basis"):
+        build_prescription_isoxml(rx, _machine(), approved_recommendation_id="rx-1")
+
+
+def test_fertility_zones_naming_two_products_fail_closed():
+    rx = _rx()
+    rx["zones"][1]["product_ref"] = "ammonium nitrate 34-0-0"
+    with pytest.raises(MachineryExportError, match="one product_ref"):
+        build_prescription_isoxml(rx, _machine(), approved_recommendation_id="rx-1")
+
+
+def test_saved_zone_model_accepts_the_basis_and_rejects_a_nutrient_rate_basis():
+    from api.routers.prescriptions import PrescriptionZone
+    from pydantic import ValidationError
+
+    z = PrescriptionZone(
+        geometry=_POLY,
+        rate=200,
+        unit="kg_ha",
+        rate_basis="product",
+        product_ref="urea",
+        product_grade_pct=46,
+        nutrient="N",
+        nutrient_rate_kg_ha=92,
+    )
+    assert z.unit == "kg/ha" and z.rate_basis == "product"
+    legacy = PrescriptionZone(geometry=_POLY, rate=450, unit="seeds/m2")
+    assert legacy.rate_basis is None and legacy.product_ref is None
+    with pytest.raises(ValidationError):
+        PrescriptionZone(geometry=_POLY, rate=92, unit="kg/ha", rate_basis="nutrient")
+    with pytest.raises(ValidationError):
+        PrescriptionZone(geometry=_POLY, rate=92, unit="kg/ha", product_grade_pct=146)
 
 
 def test_seed_prescription_maps_and_exports():

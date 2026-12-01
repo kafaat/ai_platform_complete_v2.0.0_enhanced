@@ -5,6 +5,7 @@
 يعيد تصديرها فيبقى ``api.routers.irrigation`` يستوردها كما هو.
 
 - ``plan_run_ledger_action`` (v29.5-op-2): أثر تبدّل حالة الصمّام على دفتر irrigation_runs.
+- ``valve_close_volume_conflict``: a valve-close request whose two reported volumes disagree.
 - ``schedules_overlap`` (v29.5-op-3): تداخُل جدولَي ريّ متكرّرَين على دورة أسبوعيّة 7×1440 دقيقة.
 """
 
@@ -26,6 +27,35 @@ def plan_run_ledger_action(status: str) -> str | None:
     if status == "closed":
         return "close_run"
     return None
+
+
+#: Relative tolerance between a reported ``volume_l`` and ``volume_mm`` x field area.
+VALVE_VOLUME_CONSISTENCY_TOLERANCE = 0.10
+
+
+def valve_close_volume_conflict(volume_l, volume_mm, area_ha) -> str | None:
+    """Do the two volumes a valve-close request reports contradict each other?
+
+    The valve-state route records an operator's open/close *intent*; it never measures water.
+    A close that reports ``volume_l=10`` with ``volume_mm=50`` on a 1 ha field (50 mm is
+    500 000 L) is not a measurement of anything. Returns a reason when both volumes are given,
+    the field area is known and positive, and ``volume_l`` differs from
+    ``volume_mm * area_ha * 10 000`` by more than the tolerance; ``None`` otherwise (one volume
+    alone, or an unknown area, cannot be cross-checked here).
+    """
+    if volume_l is None or volume_mm is None or area_ha is None:
+        return None
+    area = float(area_ha)
+    if area <= 0.0:
+        return None
+    expected_l = float(volume_mm) * area * 10_000.0
+    scale = max(expected_l, float(volume_l), 1.0)
+    if abs(float(volume_l) - expected_l) / scale <= VALVE_VOLUME_CONSISTENCY_TOLERANCE:
+        return None
+    return (
+        f"volume_l={float(volume_l):g} contradicts volume_mm={float(volume_mm):g} over "
+        f"{area:g} ha (expected about {expected_l:g} L)"
+    )
 
 
 def _time_to_minutes(value) -> float:

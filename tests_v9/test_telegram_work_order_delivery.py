@@ -105,6 +105,26 @@ async def test_forbidden_explains_the_role_instead_of_asking_to_retry(bot, respx
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(422, json={"detail": {"code": "CHEMICAL_LINEAGE_REQUIRED"}}),
+        httpx.Response(200, json={"inferred": False, "persisted": False}),
+    ],
+)
+async def test_unplannable_or_chemical_recommendation_is_not_a_retry(bot, response, respx_mock):
+    """رفضُ السلسلة الكيميائيّة أو توصيةٌ بلا عملٍ محدَّد ليسا عطلاً عابراً: لا «أعد المحاولة»."""
+    respx_mock.post(f"{bot.PLATFORM_URL}/api/v1/work-orders/from-recommendation").mock(
+        return_value=response
+    )
+    callback, state = context()
+    await bot.cb_create_pest_task(callback, state)
+    callback.message.edit_text.assert_not_awaited()
+    message = callback.answer.call_args.args[0]
+    assert message == bot.WORK_ORDER_NOT_ACTIONABLE_AR and "أعد المحاولة" not in message
+
+
+@pytest.mark.asyncio
 async def test_real_receipt_and_stable_retry_identity(bot, respx_mock):
     route = respx_mock.post(f"{bot.PLATFORM_URL}/api/v1/work-orders/from-recommendation").mock(
         return_value=httpx.Response(200, json={"persisted": True, "work_order_id": "wo-123"})
@@ -122,3 +142,27 @@ async def test_real_receipt_and_stable_retry_identity(bot, respx_mock):
 def test_voice_handler_precedes_generic_text_handler(bot):
     callbacks = [handler.callback.__name__ for handler in bot.router.message.handlers]
     assert callbacks.index("cmd_voice") < callbacks.index("handle_natural_language")
+
+
+@pytest.mark.asyncio
+async def test_pest_photo_flow_does_not_claim_an_image_analysis_it_never_runs(bot, monkeypatch):
+    """The bot keeps only the Telegram file id — the bytes reach no model — yet it said
+    "analysing the image with AI". Now it says the image is not analysed, and the answer
+    carries a disclaimer that it is general guidance."""
+    wait_msg = SimpleNamespace(edit_text=AsyncMock())
+    message = SimpleNamespace(
+        from_user=SimpleNamespace(id=7),
+        photo=[SimpleNamespace(file_id="ph-1", file_size=1000)],
+        answer=AsyncMock(return_value=wait_msg),
+    )
+    state = SimpleNamespace(update_data=AsyncMock(), set_state=AsyncMock(), clear=AsyncMock())
+    monkeypatch.setattr(bot.bot, "get_file", AsyncMock())
+    monkeypatch.setattr(
+        bot, "call_supervisor", AsyncMock(return_value={"response_ar": "راقب الأوراق"})
+    )
+    await bot.process_pest_photo(message, state)
+    first = message.answer.call_args_list[0].args[0]
+    assert "الذكاء الاصطناعي" not in first and "تحليل الصورة" not in first
+    assert first == bot.PEST_PHOTO_NOT_ANALYSED_MD2
+    final = wait_msg.edit_text.call_args.args[0]
+    assert final.startswith(bot.PEST_PHOTO_DISCLAIMER_MD2) and "راقب الأوراق" in final

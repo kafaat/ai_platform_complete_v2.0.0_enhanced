@@ -56,8 +56,8 @@ def rvi_from_vv_vh(vv, vh, *, in_db: bool = False):
 def compute_rvi(vv_grid, vh_grid, *, in_db: bool = False) -> dict:
     """يحسب شبكة RVI + المتوسّط + التغطية من شبكتي VV/VH (نفس الأبعاد).
 
-    Returns dict: rvi_grid (None للفجوات) + rvi_mean + التغطية + note عند غياب
-    بكسلات صالحة. rvi_mean جاهز للتمرير كإشارة source="rvi" (family="sar").
+    Returns dict: rvi_grid (None للفجوات) + rvi_mean (None بلا بكسلات صالحة) + التغطية +
+    note عند غيابها. rvi_mean جاهز للتمرير كإشارة source="rvi" (family="sar").
     """
     import numpy as np
 
@@ -71,7 +71,8 @@ def compute_rvi(vv_grid, vh_grid, *, in_db: bool = False) -> dict:
     grid = [[None if not np.isfinite(v) else round(float(v), 4) for v in row] for row in rvi]
     return {
         "rvi_grid": grid,
-        "rvi_mean": round(float(finite.mean()), 4) if valid else 0.0,
+        # No valid pixel ⇒ no mean (None), never 0.0 — a 0.0 reads as "bare soil" downstream.
+        "rvi_mean": round(float(finite.mean()), 4) if valid else None,
         "rows": rows,
         "cols": cols,
         "valid_pixels": valid,
@@ -80,3 +81,27 @@ def compute_rvi(vv_grid, vh_grid, *, in_db: bool = False) -> dict:
         "in_db": in_db,
         "note": None if valid else "لا بكسلات صالحة (VV/VH مفقودان أو VV+VH ≤ 0)",
     }
+
+
+# Declared backscatter units accepted from a SAR COG (band unit type or a units tag).
+LINEAR_UNITS = frozenset({"linear", "linear_power", "power", "intensity", "sigma0_linear"})
+DB_UNITS = frozenset({"db", "decibel", "decibels", "sigma0_db"})
+
+
+def declared_in_db(units) -> bool | None:
+    """``False`` for declared linear power, ``True`` for declared dB, ``None`` if undeclared.
+
+    Every band must declare the same unit. dB values read as linear make VV+VH negative
+    and leave no valid pixel; linear read as dB is silently wrong. Without a declaration
+    the unit is unknown and the caller must refuse rather than assume.
+    """
+    kinds = set()
+    for unit in units:
+        u = str(unit or "").strip().lower()
+        if u in LINEAR_UNITS:
+            kinds.add(False)
+        elif u in DB_UNITS:
+            kinds.add(True)
+        else:
+            return None
+    return kinds.pop() if len(kinds) == 1 else None

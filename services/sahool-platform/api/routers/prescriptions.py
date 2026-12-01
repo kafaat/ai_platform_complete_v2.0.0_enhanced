@@ -46,6 +46,7 @@ from pydantic import BaseModel, Field, field_validator
 from api import platform_runtime
 from api.machinery_export import (
     MachineryExportError,
+    PrescriptionZoneProductBasis,
     build_prescription_isoxml,
     generate_export_package,
 )
@@ -68,9 +69,8 @@ _PRODUCT_TYPES = {"seed", "fertility"}
 _RX_SELECT_COLS = "prescription_id, field_id, season_id, season_resolution_status, name, product_type, zones, created_by, created_at"
 
 
-# VRA historically emitted underscore unit/product aliases while the persisted
-# machinery path uses ISOXML-style canonical spellings. Normalize only at this
-# boundary so old clients remain accepted but persisted evidence is unambiguous.
+# VRA emitted underscore unit/product aliases; the machinery path uses ISOXML spellings.
+# Normalize only at this boundary: old clients stay accepted, stored evidence unambiguous.
 _UNIT_ALIASES = {
     "kg_ha": "kg/ha",
     "seeds_m2": "seeds/m2",
@@ -84,7 +84,7 @@ _PRODUCT_ALIASES = {"fertilizer": "fertility"}
 # ─── النماذج ─────────────────────────────────────────────────────
 
 
-class PrescriptionZone(BaseModel):
+class PrescriptionZone(PrescriptionZoneProductBasis):
     """منطقة إدارة واحدة: هندسة GeoJSON يرسمها المستخدِم + معدّل + وحدة."""
 
     geometry: dict  # GeoJSON Polygon (يرسمه المستخدِم في الواجهة)

@@ -109,6 +109,7 @@ from persistence import (
 from pydantic import BaseModel, ConfigDict, Field
 
 from shared.contracts.soil import validate_soil_use
+from shared.mlops.agronomic_candidate import holdout_evidence_reasons
 from shared.runtime_identity import load_build_identity
 from shared.security.service_tenant_assertion import (
     TenantAssertionError,
@@ -2408,6 +2409,15 @@ async def register_model_evaluation_run(
     digest = payload.candidate_artifact_digest.lower()
     if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
         raise HTTPException(status_code=422, detail="candidate_artifact_digest must be sha256 hex")
+    # A promotion decision is computed from this run's metrics alone, so the run itself must
+    # carry its field/season holdout (metadata.holdout: >= 2 independent fields and seasons,
+    # dataset frozen before the evaluation completed). It is immutable with the run.
+    holdout_reasons = holdout_evidence_reasons((payload.metadata or {}).get("holdout"))
+    if holdout_reasons:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "HOLDOUT_EVIDENCE_REQUIRED", "reasons": holdout_reasons},
+        )
     if not sor_enabled():
         raise HTTPException(
             status_code=503,

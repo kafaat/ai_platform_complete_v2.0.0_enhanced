@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, date, datetime
 
 from shared.contracts.soil.moisture_policy import WATER_LEDGER_MAX_AGE_HOURS
@@ -24,6 +25,100 @@ from shared.contracts.soil.moisture_policy import WATER_LEDGER_MAX_AGE_HOURS
 # القيمة من السياسة المشتركة (shared/contracts/soil/moisture_policy.py)؛ وفي المنصّة
 # يستوردها canonical_water_state وwater_twin وfield_state_projection من هنا (لا نسخ موازية).
 DEFAULT_MAX_LEDGER_AGE_HOURS = WATER_LEDGER_MAX_AGE_HOURS
+
+# The newest ledger row and its age. The age runs from the EARLIER of the row's last write and
+# the end of its ledger day in the LEDGER's time zone ($2): a row rewritten after its day (a
+# past-day rebuild, a forecast-rain reconciliation) keeps the age of the day it represents.
+# Measured before: age came from updated_at alone, so rebuilding a four-day-old row made it pass
+# the 72 h limit; a UTC day end then read an Aden day as three hours younger than it is.
+LATEST_LEDGER_ROW_SQL = (
+    "SELECT depletion_mm, confidence, soil_moisture_pct, ledger_date, decision, taw_mm, raw_mm,"
+    " EXTRACT(EPOCH FROM (now() - LEAST(updated_at,"
+    " (ledger_date + 1)::timestamp AT TIME ZONE $2))) / 3600.0 AS age_hours"
+    " FROM water_ledger WHERE field_id = $1 ORDER BY ledger_date DESC LIMIT 1"
+)
+
+LIMIT_DEPLETION_UPPER_BOUND = "applied_water_unknown_depletion_is_upper_bound"
+LIMIT_DEPLETION_UNBOUNDED = "applied_water_unknown_and_forecast_rain_depletion_unbounded"
+LIMIT_NOT_DUE_UNPROVEN = "not_due_unproven_forecast_rain"
+
+
+async def fetch_latest_ledger_row(conn, field_id: str):
+    """The field's newest ledger row, aged against the ledger's own day boundary."""
+    from api.water_ledger_compute import ledger_timezone
+
+    return await conn.fetchrow(LATEST_LEDGER_ROW_SQL, field_id, ledger_timezone())
+
+
+def unknown_applied_water_state(
+    depletion_mm, forecast_rain, applied_limitations, taw_source
+) -> tuple[dict, float | None]:
+    """The no-advice state when the chain holds unknown irrigation, and its upper bound.
+
+    Unknown irrigation alone pushes the true depletion DOWN, so the computed value is an upper
+    bound. Unconfirmed forecast rain pushes it UP. With both, the value bounds nothing: no
+    upper bound is published and both causes are named.
+    """
+    from api.water_ledger_auto import FORECAST_RAIN_LIMITATION
+
+    if forecast_rain is not None:
+        limitations = [LIMIT_DEPLETION_UNBOUNDED, *applied_limitations, FORECAST_RAIN_LIMITATION]
+        upper = None
+    else:
+        limitations = [LIMIT_DEPLETION_UPPER_BOUND, *applied_limitations]
+        upper = round(float(depletion_mm), 2)
+    state = {
+        "status": "insufficient_data",
+        "available": False,
+        "limitations": limitations,
+        "depletion_fraction": None,
+        "taw_source": taw_source,
+    }
+    return state, upper
+
+
+def forecast_rain_bound_state(state: dict, forecast_rain, raw_fraction=None) -> dict:
+    """Name unconfirmed forecast rain on an available state; the verdict is judged later.
+
+    Whether "not due" is withheld depends on the policy's own trigger, so it is decided on
+    ``recommend_irrigation``'s result (:func:`withhold_unproven_not_due`), not here.
+    """
+    if forecast_rain is None or not state.get("available"):
+        return state
+    from api.water_ledger_auto import FORECAST_RAIN_LIMITATION
+
+    return {**state, "limitations": [*state["limitations"], FORECAST_RAIN_LIMITATION]}
+
+
+def withhold_unproven_not_due(rec: dict, forecast_rain) -> bool:
+    """A "defer, below trigger" verdict computed on a balance that credits unconfirmed rain.
+
+    If the forecast rain did not fall the field is drier than shown, so "not due" is unproven
+    and withheld; a verdict past the policy's own trigger (``should_irrigate``) stands. The
+    trigger is ``recommend_irrigation``'s (policy fraction x RAW in mm), so both paths agree.
+    """
+    return (
+        forecast_rain is not None
+        and rec.get("should_irrigate") is False
+        and rec.get("trigger_reason") == "defer_below_trigger"
+    )
+
+
+def unavailable_candidate(status, field_id, season_id, inputs, evidence_ids, limitations) -> dict:
+    """The field route's no-recommendation response (fail-closed, limitations named)."""
+    return {
+        "status": status,
+        "field_id": field_id,
+        "season_id": season_id,
+        "inputs": inputs,
+        "recommendation": None,
+        "ownership": "recommendation_candidate → decision-service",
+        "confidence": None,
+        "evidence_ids": evidence_ids,
+        "limitations": limitations,
+        "calibrated": False,
+    }
+
 
 LIMIT_STALE_WATER_LEDGER = "stale_water_ledger"
 LIMIT_WATER_LEDGER_DATE_UNPROVEN = "water_ledger_date_unproven"
@@ -167,3 +262,78 @@ def assess_irrigation_state(
         "depletion_fraction": round(dr / taw, 3),
         "taw_source": taw_source,
     }
+
+
+#: TAW basis label for a ledger row computed on the canonical root zone.
+LEDGER_TAW_SOURCE_ROOT_ZONE = "canonical_root_zone_profile"
+CLIENT_ROOT_DEPTH_IGNORED = (
+    "client_root_depth_ignored — the trigger uses the TAW/RAW the water ledger computed its "
+    "depletion on; a request root depth cannot change that basis."
+)
+
+
+def ledger_trigger_basis(ledger_row, client_root_depth_m=None) -> dict | None:
+    """The TAW/RAW the water ledger used for the depletion it reports, or ``None``.
+
+    The field recommendation recomputed TAW from texture with a 0.6 m default (or the
+    request's ``root_depth_m``) and p=0.5, while the ledger's Dr was computed on the canonical
+    root zone with the crop's Table-22 p: the same field read "irrigate now" on the route and
+    "not due" in the ledger, and a client root depth flipped the trigger. The stored
+    ``taw_mm``/``raw_mm`` are the basis Dr is consistent with; a client depth is ignored.
+    A ledger row whose notes declare ``root_zone_texture_fallback`` keeps an uncalibrated
+    source. Rows without both values (legacy, manual) give ``None``.
+    """
+    if not ledger_row:
+        return None
+    taw, raw = ledger_row.get("taw_mm"), ledger_row.get("raw_mm")
+    try:
+        taw, raw = float(taw), float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not (taw > 0 and 0 < raw <= taw):
+        return None
+    decision = ledger_row.get("decision")
+    fallback = isinstance(decision, str) and "root_zone_texture_fallback" in decision
+    limitations = []
+    if client_root_depth_m is not None:
+        limitations.append(CLIENT_ROOT_DEPTH_IGNORED)
+    return {
+        "taw_mm": taw,
+        "raw_fraction": round(raw / taw, 3),
+        "taw_source": "texture_fallback" if fallback else LEDGER_TAW_SOURCE_ROOT_ZONE,
+        "root_zone_texture_fallback": fallback,
+        "limitations": limitations,
+    }
+
+
+def apply_ledger_trigger_basis(basis: dict, sw: dict, soil_prov: dict):
+    """(taw_mm, taw_source, sw, soil_prov) with the ledger's own TAW/RAW as the trigger basis."""
+    taw_source = basis["taw_source"]
+    sw = {**sw, "raw_fraction": basis["raw_fraction"]}
+    soil_prov = {
+        **soil_prov,
+        "taw": {"source": taw_source},
+        "limitations": [*soil_prov["limitations"], *basis["limitations"]],
+        **({} if basis["root_zone_texture_fallback"] else {"confidence_penalty": 0.0}),
+    }
+    return basis["taw_mm"], taw_source, sw, soil_prov
+
+
+# Moved from routers/irrigation_recommendation.py (router size ceiling); the router re-exports it.
+async def persist_manual_specification(conn, source: dict, user_id: str) -> None:
+    """Append-only v185 storage; deterministic identity makes retries harmless."""
+    spec = source["specification"]
+    await conn.execute(
+        """INSERT INTO irrigation_system_specifications
+           (specification_id,tenant_id,field_id,season_id,system_id,specification,content_digest,created_by)
+           VALUES ($1,$2::uuid,$3,$4,$5,$6::jsonb,$7,$8::uuid)
+           ON CONFLICT (tenant_id,system_id,content_digest) DO NOTHING""",
+        "manual_spec_" + source["specification_digest"],
+        spec["tenant_id"],
+        source["field_id"],
+        source["season_id"],
+        source["system_id"],
+        json.dumps(spec),
+        source["specification_digest"],
+        user_id,
+    )

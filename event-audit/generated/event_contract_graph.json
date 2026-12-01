@@ -79,7 +79,7 @@
       "dynamic_expr": "subject",
       "file": "services/sahool-platform/api/phase_runtime_workers.py",
       "kind": "producer",
-      "line": 194,
+      "line": 193,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -115,7 +115,7 @@
       "dynamic_expr": "subject",
       "file": "services/video-processor/stream_events.py",
       "kind": "producer",
-      "line": 164,
+      "line": 160,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -127,7 +127,7 @@
       "dynamic_expr": "topic",
       "file": "services/video-processor/stream_events.py",
       "kind": "producer",
-      "line": 189,
+      "line": 185,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -238,7 +238,7 @@
           "dynamic_expr": null,
           "file": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "producer",
-          "line": 448,
+          "line": 446,
           "queue": null,
           "resolution": "literal",
           "subject": "sahool.dlq.canonical_execution_learning"
@@ -333,7 +333,7 @@
           "dynamic_expr": null,
           "file": "services/vegetation-analysis-service/vegetation_runtime.py",
           "kind": "producer",
-          "line": 644,
+          "line": 691,
           "queue": null,
           "resolution": "local_token_template",
           "subject": "sahool.tenant.*.satellite.*.computed"
@@ -366,7 +366,7 @@
     "consumer_only_subjects": 4,
     "cross_component_duplicate_durables": 0,
     "dynamic_contracts": 17,
-    "files_scanned": 1342,
+    "files_scanned": 1353,
     "matched_subjects": 0,
     "producer_only_subjects": 3,
     "production_certified": false,

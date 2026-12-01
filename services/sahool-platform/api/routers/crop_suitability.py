@@ -39,6 +39,8 @@ def crop_suitability(
         irrigated=req.irrigated,
     )
     try:
-        return rank_crops(cond, req.crops)
+        result = rank_crops(cond, req.crops)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
+    # F-SN-03: name the EC quantity the scores were computed from.
+    return {**result, "ec_quantity": req.ec_quantity}

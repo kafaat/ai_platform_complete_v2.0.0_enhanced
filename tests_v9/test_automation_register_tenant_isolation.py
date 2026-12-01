@@ -114,10 +114,14 @@ async def test_owned_field_is_written_on_the_tenant_connection_not_the_jobs_pool
 
 
 @pytest.mark.asyncio
-async def test_global_location_without_field_skips_ownership_but_stays_on_tenant_conn(wired):
-    await wired.mod.weather_register_endpoint(lat=16.0, lon=45.0, field_id=None, user=_user())
-    assert not any("FROM fields" in s for s, _ in wired.conn.calls)
-    assert any("weather_automation_locations" in s for s, _ in wired.conn.calls)
+async def test_location_without_field_is_refused_before_any_write(wired):
+    """صفٌّ بلا ``field_id`` مرئيٌّ لكلّ مستأجِر تحت سياسة v73 (``field_id IS NULL OR …``):
+    كان يُكتَب فيُكشَف موقعُ المستأجِر للجميع. الآن 422 قبل فتح أيّ اتّصال."""
+    with pytest.raises(HTTPException) as e:
+        await wired.mod.weather_register_endpoint(lat=16.0, lon=45.0, field_id=None, user=_user())
+    assert e.value.status_code == 422
+    assert wired.conn.calls == [] and wired.opened == []
+    assert wired.wa.registered_count() == 0
 
 
 @pytest.mark.asyncio
@@ -166,3 +170,69 @@ def test_architecture_guard_sees_the_routers_directory():
     # حارسٌ لا يرى شيئاً يمرّ صامتاً — تأكيد أنّ المجموعة غير فارغة وتشمل automation.
     names = {p.name for p, _ in _router_sources()}
     assert "automation.py" in names and len(names) > 10, os.fspath(_ROUTERS)
+
+
+# ── قراءة الطقس المُخزَّن: لا تُخدَم إحداثيّةٌ لم يسجّلها مستأجِر المُستدعي ─────────────────
+# كانت ``GET /automation/weather/cached`` تقرأ ذاكرة العمليّة المشتركة بمفتاح lat/lon وحده
+# لأيّ مستخدم: المستأجِر ب يقرأ طقس حقل أ، و200/404 يكشف أين لمستأجرين آخرين حقول.
+
+
+def _seed_shared_cache(automation, monkeypatch):
+    import time
+
+    from api.weather_automation import CachedWeather, WeatherAutomation
+
+    wa = WeatherAutomation()
+    wa._cache[wa._key(15.111, 44.111)] = CachedWeather(
+        lat=15.111, lon=44.111, data={"field_hint": "A"}, fetched_at=time.time()
+    )
+    monkeypatch.setattr(automation, "weather_automation", wa)
+    return wa
+
+
+@pytest.mark.asyncio
+async def test_cached_weather_of_an_untracked_cell_is_not_served(monkeypatch):
+    automation = _load()
+    _seed_shared_cache(automation, monkeypatch)
+    asked: list[tuple] = []
+
+    async def tracks(user, lat, lon):
+        asked.append((user.tenant_id, lat, lon))
+        return False
+
+    monkeypatch.setattr(automation, "_caller_tracks", tracks)
+    out = await automation.weather_cached_endpoint(lat=15.1112, lon=44.1109, user=_user())
+    assert out.status_code == 404
+    assert b"field_hint" not in out.body
+    assert asked == [(_TENANT, 15.1112, 44.1109)]
+
+
+@pytest.mark.asyncio
+async def test_cached_weather_without_a_database_is_503_not_another_tenants_reading(monkeypatch):
+    """لا قاعدة ⇒ لا تحقّق من التسجيل ⇒ 503؛ لا قراءةٌ من الذاكرة المشتركة بلا تحقّق."""
+    from core.canonical_schemas import UserRole, UserSchema
+
+    automation = _load()
+    _seed_shared_cache(automation, monkeypatch)
+    viewer = UserSchema(user_id="u-b", tenant_id=_TENANT, role=UserRole.VIEWER, name_ar="")
+    with pytest.raises(HTTPException) as e:
+        await automation.weather_cached_endpoint(lat=15.111, lon=44.111, user=viewer)
+    assert e.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_cached_weather_of_a_tracked_cell_and_for_the_platform_operator(monkeypatch):
+    automation = _load()
+    _seed_shared_cache(automation, monkeypatch)
+
+    async def tracks(user, lat, lon):
+        return True
+
+    monkeypatch.setattr(automation, "_caller_tracks", tracks)
+    out = await automation.weather_cached_endpoint(lat=15.111, lon=44.111, user=_user())
+    assert out["found"] is True and out["data"]["field_hint"] == "A"
+    monkeypatch.undo()
+    _seed_shared_cache(automation, monkeypatch)
+    monkeypatch.setattr(automation, "_is_platform_operator", lambda user: True)
+    out = await automation.weather_cached_endpoint(lat=15.111, lon=44.111, user=_user())
+    assert out["found"] is True

@@ -108,6 +108,9 @@ def _req(index, *, scale=None, mask=False, bands=None):
         indicator=NS(value=index),
         reflectance_scale=scale,
         reflectance_offset=None,
+        # The witness rasters (and every Float32 VRT) hold DN; a request scale on them
+        # is only applied when the request says so (reflectance_scale_on_float_raster).
+        pixel_values="raw_dn" if scale is not None else None,
         bands=bands or _bands(red=1, nir=2, green=3, blue=4, swir1=5, swir2=6, scl=7),
         clip_polygon_geojson=None,
         apply_cloud_mask=mask,
@@ -496,7 +499,8 @@ def test_pixel_processing_honors_a_source_internal_mask_without_clipping(env):
         mask[0, 0] = 255
         dst.write_mask(mask)
     with rasterio.open(path) as src:
-        result = _run(env, src, _req("ndvi"))
+        # Declared calibration: untagged uint16 Sentinel-2 DN is refused before any index.
+        result = _run(env, src, _req("ndvi", scale=0.0001))
     assert result["valid_pixels"] == 1
     assert result["mean"] == pytest.approx(0.5)
 
@@ -542,6 +546,12 @@ def test_normalization_claim_through_real_product_contract(env, monkeypatch, sca
     path = _cache_scene(env, name="real_contract")
     with rasterio.open(path) as src:
         result = _run(env, src, _req("evi", scale=scale))
+    if scale is None:
+        # Unscaled integer DN is no longer published with reflectance_normalized=False:
+        # it is refused before any index is computed.
+        assert result["status"] == 422
+        assert result["detail"]["code"] == "reflectance_scale_unresolved"
+        return
     assert result["reflectance_normalized"] is normalized
 
 

@@ -228,8 +228,14 @@ def _redis_cache_key(key: str) -> str:
     return f"{_WEATHER_REDIS_KEY_PREFIX}:{key}"
 
 
+# Redis kept monotonic() stamps: on another host or after a reboot the age went negative ⇒ "fresh".
+def _wall_ts(age_s: float = 0) -> float:
+    """The wall-clock instant ``age_s`` ago — portable across hosts/reboots (monotonic() is not)."""
+    return datetime.now(UTC).timestamp() - float(age_s or 0)
+
+
 def _cache_state_from_ts(ts: float) -> tuple[str, int | None]:
-    age = monotonic() - ts
+    age = _wall_ts() - ts
     if age < _WEATHER_TILE_CACHE_TTL_S:
         return "fresh", int(age)
     if age < _WEATHER_TILE_STALE_TTL_S:
@@ -238,11 +244,8 @@ def _cache_state_from_ts(ts: float) -> tuple[str, int | None]:
 
 
 async def _cache_get_async(key: str) -> tuple[dict | None, str, int | None]:
-    """Get a weather cache entry from Redis when enabled, otherwise memory.
-
-    The return contract intentionally matches the legacy in-memory helper:
-    (sample, state, age_s). States: fresh, stale, expired, miss, backend_error.
-    """
+    """Redis entry when enabled, else memory: (sample, state, age_s) — fresh, stale, expired,
+    miss, backend_error. ``ts`` is wall-clock in both backends, so ages agree across hosts."""
     cfg = _weather_cache_backend_config()
     if cfg["backend"] == "redis":
         client = await _weather_redis_client()
@@ -271,7 +274,7 @@ async def _cache_get_async(key: str) -> tuple[dict | None, str, int | None]:
     return _cache_get(key)
 
 
-async def _cache_set_async(key: str, sample: dict) -> None:
+async def _cache_set_async(key: str, sample: dict, age_s: float = 0) -> None:
     """Set a weather cache entry in Redis when enabled and keep memory fallback hot."""
     cfg = _weather_cache_backend_config()
     wrote_redis = False
@@ -279,7 +282,7 @@ async def _cache_set_async(key: str, sample: dict) -> None:
         client = await _weather_redis_client()
         if client is not None:
             try:
-                payload = json.dumps({"ts": monotonic(), "sample": sample}, ensure_ascii=False)
+                payload = json.dumps({"ts": _wall_ts(age_s), "sample": sample}, ensure_ascii=False)
                 await client.setex(_redis_cache_key(key), int(_WEATHER_TILE_STALE_TTL_S), payload)
                 wrote_redis = True
                 _metric_inc("cache_backends", "redis_set")
@@ -290,7 +293,7 @@ async def _cache_set_async(key: str, sample: dict) -> None:
                 if not cfg["fallback_to_memory"]:
                     return
     if cfg["backend"] == "memory" or cfg["fallback_to_memory"] or not wrote_redis:
-        _cache_set(key, sample)
+        _cache_set(key, sample, age_s)
 
 
 def _weather_cache_backend_status() -> dict:
@@ -987,16 +990,12 @@ def _cache_get(key: str) -> tuple[dict | None, str, int | None]:
     cached = _WEATHER_TILE_CACHE.get(key)
     if not cached:
         return None, "miss", None
-    age = monotonic() - cached[0]
-    if age < _WEATHER_TILE_CACHE_TTL_S:
-        return cached[1], "fresh", int(age)
-    if age < _WEATHER_TILE_STALE_TTL_S:
-        return cached[1], "stale", int(age)
-    return None, "expired", int(age)
+    state, age = _cache_state_from_ts(cached[0])
+    return (None if state == "expired" else cached[1]), state, age
 
 
-def _cache_set(key: str, sample: dict) -> None:
-    _WEATHER_TILE_CACHE[key] = (monotonic(), sample)
+def _cache_set(key: str, sample: dict, age_s: float = 0) -> None:
+    _WEATHER_TILE_CACHE[key] = (_wall_ts(age_s), sample)
     if len(_WEATHER_TILE_CACHE) > 2048:
         oldest = sorted(_WEATHER_TILE_CACHE.items(), key=lambda kv: kv[1][0])[:512]
         for old_key, _ in oldest:
@@ -1027,8 +1026,9 @@ async def _get_weather_sample_cached(
             # عيّنةٌ قديمة من مخبّأ الخدمة: تُنقَل بحالتها وعمرها وخطئها، ولا تُخبَّأ هنا
             # طازجةً فتُقدَّم بعمر صفر طوال TTL المنصّة.
             return point.sample, "stale_fallback", point.cache_age_s, point.upstream_error
-        await _cache_set_async(key, point.sample)
-        return point.sample, "refreshed", 0, None
+        age = int(point.cache_age_s or 0)  # served from weather-service's cache: keep its age
+        await _cache_set_async(key, point.sample, age)
+        return point.sample, ("fresh" if age else "refreshed"), age, None
     except Exception as e:
         upstream_error = str(e)
         stale_sample, stale_state, stale_age = await _cache_get_async(key)

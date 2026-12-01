@@ -39,8 +39,15 @@ class ExecutionStatus(str, Enum):
     SAFETY_BLOCKED = "safety_blocked"
     DISPATCH_READY = "dispatch_ready"
     DISPATCHED = "dispatched"
+    # Also where an acknowledged command stops when no measured delivery came
+    # back: the device took the command, its effect is not verified.
     TELEMETRY_CONFIRMED = "telemetry_confirmed"
     EFFECT_VERIFIED = "effect_verified"
+    # A fertilizer command whose distribution was not measured: an injector ack
+    # and a reported rate do not show where the product went.
+    DELIVERY_UNVERIFIED = "delivery_unverified"
+    # Planned and dispatch-ready, but no device telemetry has come back yet.
+    AWAITING_TELEMETRY = "awaiting_telemetry"
     LEARNING_CAPTURED = "learning_captured"
     FAILED = "failed"
 
@@ -118,6 +125,33 @@ class ModelVersion:
     created_at: str
 
 
+# Fertilizer actions are not executable through this runtime: it has no product
+# compatibility check, no irrigation-water analysis, no injector calibration and
+# no nutrient/product basis for a rate, so a command would carry a dose nobody
+# computed. The gate blocks them and the command builder refuses them.
+FERTILIZER_ACTION_TYPES = frozenset({"fertigation", "fertilization", "nitrogen"})
+FERTILIZER_ACTUATOR_TYPES = frozenset({"fertigation_controller"})
+FERTILIZER_OPERATIONS = frozenset({"apply_fertilizer"})
+FERTIGATION_NOT_ENABLED = "fertigation_not_enabled"
+
+
+def _action_types(recommendation: dict[str, Any]) -> set[str]:
+    decision = recommendation.get("decision") or {}
+    found = set()
+    for raw in (recommendation.get("action_type"), decision.get("action_type")):
+        if isinstance(raw, str) and raw.strip():
+            found.add(raw.strip().lower())
+    return found
+
+
+def is_fertilizer_command(command: dict[str, Any]) -> bool:
+    """True for a command that would put fertilizer through equipment."""
+    payload = command.get("command") or {}
+    return command.get("actuator_type") in FERTILIZER_ACTUATOR_TYPES or (
+        isinstance(payload, dict) and payload.get("operation") in FERTILIZER_OPERATIONS
+    )
+
+
 def evaluate_autonomy_safety_gate(
     recommendation: dict[str, Any],
     *,
@@ -145,6 +179,8 @@ def evaluate_autonomy_safety_gate(
         reasons.append("risk_score_exceeds_policy")
     if mode_value == AutonomyMode.SHADOW.value:
         reasons.append("shadow_mode_no_dispatch")
+    if _action_types(recommendation) & FERTILIZER_ACTION_TYPES:
+        reasons.append(FERTIGATION_NOT_ENABLED)
     if mode_value == AutonomyMode.FULL_AUTONOMY.value and not policy.get(
         "full_autonomy_enabled", False
     ):
@@ -195,12 +231,9 @@ def build_actuator_commands(
             "operation": "apply_irrigation",
             "water_mm": float(decision.get("water_mm", decision.get("amount_mm", 8.0) or 8.0)),
         }
-    elif action_type in {"fertigation", "fertilization", "nitrogen"}:
-        actuator_type = "fertigation_controller"
-        payload = {
-            "operation": "apply_fertilizer",
-            "rate_kg_ha": float(decision.get("rate_kg_ha", 25.0) or 25.0),
-        }
+    elif str(action_type).strip().lower() in FERTILIZER_ACTION_TYPES:
+        # No default rate and no fertigation command: see FERTILIZER_ACTION_TYPES.
+        raise ValueError(f"{FERTIGATION_NOT_ENABLED}: action_type={action_type!r}")
     elif action_type in {"spraying", "spray"}:
         actuator_type = "sprayer_task"
         payload = {
@@ -313,17 +346,30 @@ def verify_execution_effect(
     except Exception:
         ndvi_delta = None
 
-    success = completed and telemetry.get("fault") is None
+    measured = _measured_values(applied)
+    fertilizer = any(is_fertilizer_command(c) for c in commands)
+    distributed = _has_distribution_evidence(telemetry.get("distribution_evidence"))
+    unverified: list[str] = []
+    if telemetry.get("fault") is not None or not completed:
+        status = ExecutionStatus.FAILED.value
+    elif not measured:
+        # An acknowledgement says the device took the command, not that it acted.
+        status = ExecutionStatus.TELEMETRY_CONFIRMED.value
+        unverified.append("acknowledgement_without_measured_application")
+    elif fertilizer and not distributed:
+        status = ExecutionStatus.DELIVERY_UNVERIFIED.value
+        unverified.append("fertilizer_distribution_not_measured")
+    else:
+        status = ExecutionStatus.EFFECT_VERIFIED.value
     return {
         "verification_id": _stable_id(
             {"exec": execution_plan.get("execution_id"), "telemetry": telemetry}, "ver"
         ),
         "execution_id": execution_plan.get("execution_id"),
         "recommendation_id": execution_plan.get("recommendation_id"),
-        "status": ExecutionStatus.EFFECT_VERIFIED.value
-        if success
-        else ExecutionStatus.FAILED.value,
+        "status": status,
         "operation_completed": completed,
+        "unverified_reasons": unverified,
         "target_applied": applied,
         "field_response": {
             "ndvi_delta": ndvi_delta,
@@ -332,6 +378,68 @@ def verify_execution_effect(
         "fault": telemetry.get("fault"),
         "verified_at": _now(),
     }
+
+
+# A measured application is a POSITIVE amount of a quantity that describes applying something.
+# Any finite number used to count ("water_mm": 0, "battery_pct": 87, "rssi": -60 all passed),
+# so a zero or an unrelated reading turned an acknowledgement into EFFECT_VERIFIED.
+APPLICATION_MEASUREMENT_KEYS = frozenset(
+    {
+        "water_mm",
+        "applied_mm",
+        "applied_depth_mm",
+        "volume_m3",
+        "applied_volume_m3",
+        "volume_l",
+        "flow_lps",
+        "flow_m3h",
+        "rate_kg_ha",
+        "rate_l_ha",
+        "product_kg",
+        "product_l",
+        "sprayed_area_ha",
+    }
+)
+
+
+def _measured_values(applied: Any) -> dict[str, float]:
+    """Positive, finite application amounts in an ``applied`` report.
+
+    Only quantities that describe an application count, and only when greater than zero:
+    flags, counters, diagnostics and a zero amount are not evidence that anything was applied.
+    """
+    if not isinstance(applied, dict) or applied.get("simulated"):
+        return {}
+    out: dict[str, float] = {}
+    for k, v in applied.items():
+        if str(k) not in APPLICATION_MEASUREMENT_KEYS:
+            continue
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            continue
+        value = float(v)
+        if math.isfinite(value) and value > 0.0:
+            out[str(k)] = value
+    return out
+
+
+def _has_distribution_evidence(evidence: Any) -> bool:
+    """Measured fertilizer distribution: a named method and a measured rate.
+
+    An injector acknowledgement or a controller-reported set-point is not this;
+    it needs e.g. a flow-weighted injected mass or downstream EC sampling.
+    """
+    if not isinstance(evidence, dict) or evidence.get("simulated"):
+        return False
+    method = evidence.get("method")
+    rate = evidence.get("measured_rate_kg_ha")
+    return (
+        isinstance(method, str)
+        and bool(method.strip())
+        and isinstance(rate, (int, float))
+        and not isinstance(rate, bool)
+        and math.isfinite(float(rate))
+        and float(rate) > 0
+    )
 
 
 def flatten_feature_record(
@@ -525,6 +633,7 @@ PHASE9_EVENT_TRANSITIONS = {
     "CommandDispatched": ExecutionStatus.DISPATCHED.value,
     "TelemetryAcknowledged": ExecutionStatus.TELEMETRY_CONFIRMED.value,
     "ExecutionVerified": ExecutionStatus.EFFECT_VERIFIED.value,
+    "DeliveryUnverified": ExecutionStatus.DELIVERY_UNVERIFIED.value,
     "ExecutionFailed": ExecutionStatus.FAILED.value,
     "ManualOverride": ExecutionStatus.SAFETY_BLOCKED.value,
 }
@@ -654,6 +763,15 @@ def replay_autonomy_events(events: list[dict[str, Any]]) -> dict[str, Any]:
     return state
 
 
+_VERIFICATION_EVENT_BY_STATUS = {
+    ExecutionStatus.EFFECT_VERIFIED.value: "ExecutionVerified",
+    ExecutionStatus.FAILED.value: "ExecutionFailed",
+    ExecutionStatus.DELIVERY_UNVERIFIED.value: "DeliveryUnverified",
+}
+# Only these outcomes are labels a model may learn from.
+_LABEL_STATUSES = frozenset({ExecutionStatus.EFFECT_VERIFIED.value, ExecutionStatus.FAILED.value})
+
+
 def run_command_verification_loop(
     execution_plan: dict[str, Any],
     *,
@@ -672,8 +790,11 @@ def run_command_verification_loop(
         "power_current": [],
         "soil_moisture_delta": [],
     }
+    distribution_evidence: dict[str, Any] | None = None
     for frame in telemetry_frames:
         acked.update(frame.get("acknowledged_command_ids", []) or [])
+        if _has_distribution_evidence(frame.get("distribution_evidence")):
+            distribution_evidence = frame.get("distribution_evidence")
         if frame.get("fault"):
             faults.append(str(frame.get("fault")))
         for key in sensor_evidence:
@@ -691,18 +812,31 @@ def run_command_verification_loop(
             "acknowledged_command_ids": list(acked),
             "applied": {"sensor_ok": sensor_ok},
             "fault": faults[0] if faults else None,
+            "distribution_evidence": distribution_evidence,
         },
         before_state=before_state,
         after_state=after_state,
     )
-    status = (
-        ExecutionStatus.EFFECT_VERIFIED.value
-        if ack_complete and sensor_ok and not faults
-        else ExecutionStatus.FAILED.value
-    )
+    # Pressure and pump current say the system ran; only measured flow says water
+    # was delivered, and only measured distribution says fertilizer was.
+    delivered = any(v > 0 for v in sensor_evidence["flow_rate"])
+    fertilizer = any(is_fertilizer_command(c) for c in execution_plan.get("commands", []))
+    unverified: list[str] = []
+    if faults or not ack_complete:
+        status = ExecutionStatus.FAILED.value
+    elif fertilizer and distribution_evidence is None:
+        status = ExecutionStatus.DELIVERY_UNVERIFIED.value
+        unverified.append("fertilizer_distribution_not_measured")
+    elif not fertilizer and not delivered:
+        status = ExecutionStatus.TELEMETRY_CONFIRMED.value
+        unverified.append("no_measured_flow")
+    else:
+        status = ExecutionStatus.EFFECT_VERIFIED.value
     verification.update(
         {
             "status": status,
+            "unverified_reasons": unverified,
+            "delivery_measured": delivered,
             "ack_complete": ack_complete,
             "sensor_ok": sensor_ok,
             "faults": faults,
@@ -720,18 +854,18 @@ def run_command_verification_loop(
             sequence=90,
         )
     ]
-    events.append(
-        build_autonomy_event(
-            event_type="ExecutionVerified"
-            if status == ExecutionStatus.EFFECT_VERIFIED.value
-            else "ExecutionFailed",
-            aggregate_id=aggregate_id,
-            tenant_id=execution_plan.get("tenant_id"),
-            field_id=execution_plan.get("field_id"),
-            payload=verification,
-            sequence=100,
+    terminal = _VERIFICATION_EVENT_BY_STATUS.get(status)
+    if terminal is not None:
+        events.append(
+            build_autonomy_event(
+                event_type=terminal,
+                aggregate_id=aggregate_id,
+                tenant_id=execution_plan.get("tenant_id"),
+                field_id=execution_plan.get("field_id"),
+                payload=verification,
+                sequence=100,
+            )
         )
-    )
     return {
         "verification": verification,
         "events": events,
@@ -759,27 +893,40 @@ def run_phase9_autonomy_cycle(
     )
     verification = None
     if plan.get("status") == ExecutionStatus.DISPATCH_READY.value:
-        ack_ids = [c["command_id"] for c in plan.get("commands", [])]
-        verification = verify_execution_effect(
-            plan,
-            telemetry={
-                "acknowledged_command_ids": ack_ids,
-                "applied": {"simulated": True},
-                **(telemetry or {}),
-            },
-        )
+        observed = telemetry or {}
+        if observed.get("acknowledged_command_ids"):
+            verification = verify_execution_effect(plan, telemetry=observed)
+        else:
+            # Nothing has come back from the equipment: no acknowledgement is
+            # synthesized and nothing is verified.
+            verification = {
+                "verification_id": None,
+                "execution_id": plan.get("execution_id"),
+                "recommendation_id": plan.get("recommendation_id"),
+                "status": ExecutionStatus.AWAITING_TELEMETRY.value,
+                "operation_completed": None,
+                "unverified_reasons": ["no_device_acknowledgement"],
+                "target_applied": {},
+                "field_response": {},
+                "fault": None,
+                "verified_at": None,
+            }
+    labelled = (
+        verification
+        if verification is not None and verification.get("status") in _LABEL_STATUSES
+        else None
+    )
     features = build_feature_store_batch(
         canonical_runtime=canonical_runtime,
-        execution_verification=verification,
+        execution_verification=labelled,
         decision_at=plan.get("created_at"),
     )
     event_stream = event_source_execution_plan(plan)
-    if verification:
+    terminal = _VERIFICATION_EVENT_BY_STATUS.get((verification or {}).get("status"))
+    if terminal is not None:
         event_stream.append(
             build_autonomy_event(
-                event_type="ExecutionVerified"
-                if verification.get("status") == ExecutionStatus.EFFECT_VERIFIED.value
-                else "ExecutionFailed",
+                event_type=terminal,
                 aggregate_id=str(plan.get("execution_id")),
                 tenant_id=plan.get("tenant_id"),
                 field_id=plan.get("field_id"),
@@ -798,6 +945,10 @@ def run_phase9_autonomy_cycle(
         "event_stream": event_stream,
         "replayed_state": replay_autonomy_events(event_stream),
         "feature_store_batch": features,
-        "learning_ready": bool(features and verification),
+        "learning_ready": bool(
+            features
+            and verification is not None
+            and verification.get("status") == ExecutionStatus.EFFECT_VERIFIED.value
+        ),
         "created_at": _now(),
     }

@@ -4167,6 +4167,7 @@
         "services/sahool-platform/api/field_state_projection.py",
         "services/sahool-platform/api/freshness_store.py",
         "services/sahool-platform/api/imagery_automation.py",
+        "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/lab_store.py",
         "services/sahool-platform/api/main.py",
@@ -4460,6 +4461,7 @@
     {
       "code_readers": [
         "services/sahool-platform/api/irrigation_reservation_adapter.py",
+        "services/sahool-platform/api/irrigation_reservation_lifecycle.py",
         "services/sahool-platform/api/irrigation_source_binding.py"
       ],
       "code_writers": [
@@ -5250,7 +5252,7 @@
     {
       "code_readers": [],
       "code_writers": [
-        "services/sahool-platform/api/routers/irrigation_recommendation.py",
+        "services/sahool-platform/api/irrigation_state_guard.py",
         "services/sahool-platform/tests/test_manual_irrigation_source_boundary.py"
       ],
       "created_in": "v185_vendor_neutral_irrigation_engineering_workspace.sql",
@@ -5322,7 +5324,8 @@
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/irrigation_closed_loop_runtime.py"
+        "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
+        "services/sahool-platform/tests/test_irrigation_closed_loop_runtime.py"
       ],
       "created_in": "v184_irrigation_closed_loop_runtime_reconciliation.sql",
       "has_tenant_id": true,
@@ -6545,6 +6548,7 @@
     {
       "code_readers": [
         "services/sahool-platform/api/field_context.py",
+        "services/sahool-platform/api/routers/agro_intelligence.py",
         "services/sahool-platform/api/routers/recommendations.py"
       ],
       "code_writers": [
@@ -7938,11 +7942,10 @@
         "services/sahool-platform/api/field_state_projection.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
+        "services/sahool-platform/api/irrigation_state_guard.py",
         "services/sahool-platform/api/phase_runtime_workers.py",
         "services/sahool-platform/api/routers/fields.py",
-        "services/sahool-platform/api/routers/irrigation_engineering.py",
         "services/sahool-platform/api/routers/irrigation_mpc.py",
-        "services/sahool-platform/api/routers/irrigation_recommendation.py",
         "services/sahool-platform/api/routers/seasons.py",
         "services/sahool-platform/api/routers/water_ledger.py",
         "services/sahool-platform/api/routers/water_twin.py",
@@ -7956,7 +7959,6 @@
       "code_writers": [
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/phase_runtime_workers.py",
-        "services/sahool-platform/api/routers/irrigation_engineering.py",
         "services/sahool-platform/api/water_ledger_compute.py",
         "services/sahool-platform/tests/test_irrigation_closed_loop_runtime.py"
       ],
@@ -8006,6 +8008,7 @@
       "code_readers": [
         "services/sahool-platform/api/field_state_projection.py",
         "services/sahool-platform/api/freshness_store.py",
+        "services/sahool-platform/api/routers/automation.py",
         "services/sahool-platform/api/weather_automation.py"
       ],
       "code_writers": [

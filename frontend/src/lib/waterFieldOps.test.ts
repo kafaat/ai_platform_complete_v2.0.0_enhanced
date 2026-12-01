@@ -37,7 +37,7 @@ import {
 } from './waterFieldOps';
 
 const wbForm = (over: Partial<WaterBalanceFormText> = {}): WaterBalanceFormText => ({
-  crop: 'wheat', stage: 'mid', tMin: '12', tMax: '28', rainMm: '', latitude: '', elevation: '',
+  crop: 'wheat', stage: 'mid', tMin: '12', tMax: '28', rainMm: '0', latitude: '', elevation: '',
   dayOfYear: '', soilEce: '', waterEcw: '', analysisAgeDays: '', analysisConfidencePct: '', ...over,
 });
 
@@ -116,15 +116,15 @@ describe('stagesForCrop — مفاتيح عقد الخادم فقط، المجه
 });
 
 describe('buildWaterBalanceInput — الإلزاميّ حرارتان ومحصول؛ الاختياريّ عند إدخاله فقط', () => {
-  it('requires crop and both temperatures', () => {
+  it('requires crop, both temperatures and rain', () => {
+    expect(buildWaterBalanceInput(wbForm({ rainMm: '' }))).toBeNull();
     expect(buildWaterBalanceInput(wbForm({ tMin: '' }))).toBeNull();
     expect(buildWaterBalanceInput(wbForm({ tMax: '' }))).toBeNull();
     expect(buildWaterBalanceInput(wbForm({ crop: '  ' }))).toBeNull();
   });
   it('omits untouched optional fields so server defaults stay in charge', () => {
     const input = buildWaterBalanceInput(wbForm());
-    expect(input).toEqual({ crop: 'wheat', stage: 'mid', t_min_c: 12, t_max_c: 28 });
-    expect(input).not.toHaveProperty('rain_mm');
+    expect(input).toEqual({ crop: 'wheat', stage: 'mid', t_min_c: 12, t_max_c: 28, rain_mm: 0 });
     expect(input).not.toHaveProperty('soil_ece');
   });
   it('sends salinity analysis only when provided, confidence as 0-1 fraction', () => {
@@ -223,6 +223,11 @@ describe('build4rInput + planRows + nutrient badges — لا خطّة من لا 
   });
   it('sends only entered values', () => {
     expect(build4rInput({ ...empty4r, caco3Pct: '22', ph: '8.1' })).toEqual({ caco3_pct: 22, ph: 8.1 });
+  });
+  it('sends the phosphorus method only when declared, never assumes Olsen', () => {
+    expect(build4rInput({ ...empty4r, pPpm: '12' })).toEqual({ p_ppm: 12 });
+    expect(build4rInput({ ...empty4r, pPpm: '12', pMethod: 'olsen' })).toEqual({ p_ppm: 12, p_method: 'olsen' });
+    expect(build4rInput({ ...empty4r, ph: '8', pMethod: 'bray1' })).toEqual({ ph: 8 });
   });
   it('planRows empty without array', () => {
     expect(planRows(null)).toEqual([]);

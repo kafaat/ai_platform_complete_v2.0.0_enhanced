@@ -4,26 +4,67 @@
 
 ## Summary
 
-- Python files parsed: **2299**
+- Python files parsed: **2319**
 - FastAPI-style route handlers: **1100**
-- Static function-call edges: **126526**
-- Registration/dynamic-import edges (not tool executions): **1179**
-- Unresolved decorator applications for review: **1813**
-- Dead-code candidates: **688**
-- Duplicate function groups: **68**
+- Static function-call edges: **131007**
+- Dead-code candidates: **712**
+- Duplicate function groups: **69**
 - Automatic deletions: **0**
 
 ## Highest-confidence dead-code candidates
 
 | Owner | Symbol | Kind | File | Line |
 |---|---|---|---|---:|
+| `decision-service` | `_memberships` | function | `services/decision-service/decision_sor_role_certify.py` | 163 |
+| `decision-service` | `_service_token_guard` | function | `services/decision-service/main.py` | 173 |
+| `decision-service` | `_require_live_when_certifying` | function | `services/decision-service/tests/test_eligibility_assessment_live_pg.py` | 119 |
+| `decision-service` | `_clean_policy_env` | function | `services/decision-service/tests/test_sod_single_operator_self_approval.py` | 32 |
+| `knowledge-graph` | `_validation_error` | function | `services/knowledge-graph/main.py` | 47 |
+| `raster-service` | `_endpoint_host` | function | `services/raster-service/object_store.py` | 69 |
 | `raster-service` | `_scene_band_mapping` | function | `services/raster-service/raster_main_compat_exports.py` | 92 |
 | `raster-service` | `_bbox_from_geom` | function | `services/raster-service/raster_main_compat_exports.py` | 97 |
 | `raster-service` | `_evict_field_layers` | function | `services/raster-service/raster_main_runtime.py` | 46 |
 | `raster-service` | `_require_layer_tenant` | function | `services/raster-service/raster_main_runtime.py` | 89 |
 | `raster-service` | `_require_layer_tenant_authorized` | function | `services/raster-service/raster_main_runtime.py` | 93 |
-| `sahool-platform` | `_min_conf` | function | `services/sahool-platform/core/crop_inference.py` | 42 |
+| `raster-service` | `_clean_cache` | function | `services/raster-service/test_c7_latest_cache_provenance.py` | 40 |
+| `raster-service` | `_clean_cache` | function | `services/raster-service/test_cdse_empty_raster_not_cached.py` | 70 |
+| `raster-service` | `_clean_runtime_state` | function | `services/raster-service/test_job_truth_receipts_and_fencing.py` | 77 |
+| `sahool-platform` | `_extract_ec` | function | `services/sahool-platform/api/field_state_projection.py` | 321 |
+| `sahool-platform` | `_record_to_json` | function | `services/sahool-platform/api/routers/field_ai_context.py` | 72 |
+| `sahool-platform` | `_conflict_changed_fields` | function | `services/sahool-platform/api/routers/fields.py` | 1144 |
+| `sahool-platform` | `_facts_snapshot_hash` | function | `services/sahool-platform/api/routers/irrigation_mpc.py` | 207 |
+| `sahool-platform` | `_source_current_state` | function | `services/sahool-platform/api/routers/irrigation_mpc.py` | 225 |
+| `sahool-platform` | `_weather_tile_interpolation_payload` | function | `services/sahool-platform/api/routers/weather.py` | 440 |
+| `sahool-platform` | `_parse_series_hours` | function | `services/sahool-platform/api/routers/weather.py` | 1122 |
+| `sahool-platform` | `_time_key_from_hour` | function | `services/sahool-platform/api/routers/weather.py` | 1136 |
+| `sahool-platform` | `_best_operation_frame` | function | `services/sahool-platform/api/routers/weather.py` | 1533 |
+| `sahool-platform` | `_unavailable_tile_response` | function | `services/sahool-platform/api/routers/weather.py` | 2356 |
+| `sahool-platform` | `_irrigation_validate` | function | `services/sahool-platform/api/workflow_definitions.py` | 182 |
+| `sahool-platform` | `_irrigation_schedule` | function | `services/sahool-platform/api/workflow_definitions.py` | 188 |
+| `sahool-platform` | `_irrigation_execute` | function | `services/sahool-platform/api/workflow_definitions.py` | 194 |
+| `sahool-platform` | `_irrigation_verify` | function | `services/sahool-platform/api/workflow_definitions.py` | 200 |
+| `sahool-platform` | `_irrigation_real_validate` | function | `services/sahool-platform/api/workflow_definitions.py` | 239 |
+| `sahool-platform` | `_irrigation_real_schedule` | function | `services/sahool-platform/api/workflow_definitions.py` | 289 |
+| `sahool-platform` | `_irrigation_real_execute` | function | `services/sahool-platform/api/workflow_definitions.py` | 355 |
+| `sahool-platform` | `_irrigation_real_execute_compensate` | function | `services/sahool-platform/api/workflow_definitions.py` | 405 |
+| `sahool-platform` | `_irrigation_real_verify` | function | `services/sahool-platform/api/workflow_definitions.py` | 419 |
+| `sahool-platform` | `_irrigation_real_approval_gate` | function | `services/sahool-platform/api/workflow_definitions.py` | 463 |
+| `sahool-platform` | `_irrigation_real_suspend_until_approved` | function | `services/sahool-platform/api/workflow_definitions.py` | 477 |
+| `sahool-platform` | `_min_conf` | function | `services/sahool-platform/core/crop_inference.py` | 40 |
+| `sahool-platform` | `_patch_engine_gdd` | function | `services/sahool-platform/tests/test_crop_decision_endpoint.py` | 24 |
+| `sahool-platform` | `_patch_engine_gdd` | function | `services/sahool-platform/tests/test_crop_twin_compose_endpoint.py` | 24 |
+| `sahool-platform` | `_patch_engine_gdd` | function | `services/sahool-platform/tests/test_crop_twin_server_spectral.py` | 20 |
+| `sahool-platform` | `_patch_engine_gdd` | function | `services/sahool-platform/tests/test_decision_lineage_endpoints.py` | 31 |
+| `sahool-platform` | `_stub_field_state_refresh` | function | `services/sahool-platform/tests/test_lab_sampling_router.py` | 15 |
+| `sahool-platform` | `_reset_breaker` | function | `services/sahool-platform/tests/test_openmeteo_circuit.py` | 21 |
+| `sahool-platform` | `_service_env` | function | `services/sahool-platform/tests/test_pest_guardrails_gate.py` | 67 |
+| `sahool-platform` | `_patch_engine_gdd` | function | `services/sahool-platform/tests/test_profit_aware_decision_endpoint.py` | 25 |
 | `sahool-platform` | `_Day` | class | `services/sahool-platform/tests/test_season_spatial_provenance.py` | 95 |
+| `sahool-platform` | `_soil_env` | function | `services/sahool-platform/tests/test_soil_plan_origin_client.py` | 33 |
+| `sahool-platform` | `_unobserved_weather_service` | function | `services/sahool-platform/tests/test_weather_client_routing_w1_22.py` | 26 |
+| `sahool-platform` | `_unobserved_weather_service` | function | `services/sahool-platform/tests/test_weather_engine_v20_readiness_selftest.py` | 12 |
+| `sam2-inference` | `_startup` | function | `services/sam2-inference/main.py` | 43 |
+| `soil-service` | `_tenant_context_mw` | function | `services/soil-service/main.py` | 121 |
 
 ## Duplicate implementation groups
 

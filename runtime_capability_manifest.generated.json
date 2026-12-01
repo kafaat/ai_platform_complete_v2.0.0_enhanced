@@ -23,10 +23,10 @@
         "built": true,
         "configured": null,
         "tested": true,
-        "wired": true
+        "wired": false
       },
       "type": "service",
-      "wiring_disposition": "consumed"
+      "wiring_disposition": "intentional-unconsumed"
     },
     {
       "capability_count": 10,
@@ -519,7 +519,7 @@
       "wiring_disposition": "consumed"
     }
   ],
-  "fingerprint": "817fcbafb80245fcb44b299af816c7d76ef3b492e813cc1440766c3a923d4b93",
+  "fingerprint": "3c76489a4601afd316266b98f81dd2b2225b5f6c7438a2ac3abb9c06ed531158",
   "note": "static declaration only — configured/activated require live readiness; the UI must degrade on live /readyz, never on this file alone",
   "schema": "sahool.runtime_capability_manifest.v1"
 }

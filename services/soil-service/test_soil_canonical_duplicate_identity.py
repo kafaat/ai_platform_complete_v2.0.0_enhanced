@@ -270,6 +270,8 @@ def test_a_lab_correction_gets_its_own_key_and_a_stable_retry_identity():
             source_type=SoilObservationSource.LABORATORY,
             source_id="sample-a",
             properties={"ec_dsm": 1.7},
+            # ``ec`` is ECe only when the extraction is declared (else ec_unspecified).
+            method_by_property={"ec": "saturated_paste"},
             approved=True,
             supersedes_observation_ids={"ec": prior} if prior else None,
         )[0].idempotency_key

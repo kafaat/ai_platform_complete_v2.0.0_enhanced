@@ -14,6 +14,10 @@ soil-service كان يخزّن قراءات الحسّاسات فقط دون أ�
 
 from __future__ import annotations
 
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
 from shared.agronomy.crop_salinity import (
     ContractRecord,
     MeasurementMethod,
@@ -170,3 +174,18 @@ def rank_crops(
     """يُرتّب كلّ المحاصيل تنازليّاً بالملاءمة لظروف تربة معطاة (المُقيَّم أوّلاً)."""
     out = [crop_suitability(crop=c, ph=ph, ec=ec, texture_key=texture_key) for c in CROP_PROFILES]
     return sorted(out, key=lambda r: (r["score"] is None, -(r["score"] or 0.0)))
+
+
+class SoilEceInput(BaseModel):
+    """Base of a request whose ``ec`` is soil ECe (saturated-paste extract, dS/m).
+
+    Crop salinity tolerances here are ECe thresholds (``Quantity.SOIL_ECE``); a 1:5
+    extract, irrigation-water ECw or a sensor's bulk EC compared with them gives a wrong
+    verdict. Unknown fields are refused (422), so method/medium metadata is never
+    silently dropped, and ``ec_quantity`` may only name ``soil_ece``. No conversion
+    between EC methods is made.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    ec_quantity: Literal["soil_ece"] = "soil_ece"

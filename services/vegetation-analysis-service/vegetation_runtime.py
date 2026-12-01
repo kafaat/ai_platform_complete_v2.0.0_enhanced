@@ -473,8 +473,16 @@ async def load_field(
 # vegetation-analysis-service consumes only validated raster-service products.
 
 
-def _derive_water_stress_from_observed(indices: dict[str, float]) -> float:
-    """Interpret observed NDMI/MSI without recomputing spectral indices."""
+WATER_STRESS_INPUTS = ("ndmi", "msi")
+
+
+def _derive_water_stress_from_observed(indices: dict[str, float]) -> float | None:
+    """Interpret observed NDMI/MSI without recomputing spectral indices.
+
+    Neither input observed ⇒ ``None`` (unavailable). A neutral-looking 0.5 here was
+    read downstream as "moderate water stress derived from observed NDMI/MSI",
+    downgraded an NDVI-0.86 canopy to fair/55 and entered the satellite event.
+    """
     ndmi = indices.get("ndmi")
     msi = indices.get("msi")
     components: list[float] = []
@@ -482,15 +490,42 @@ def _derive_water_stress_from_observed(indices: dict[str, float]) -> float:
         components.append(max(0.0, min(1.0, (0.4 - float(ndmi)) / 0.8)))
     if msi is not None:
         components.append(max(0.0, min(1.0, (float(msi) - 0.4) / 1.6)))
-    return round(sum(components) / len(components), 3) if components else 0.5
+    return round(sum(components) / len(components), 3) if components else None
+
+
+# No crop stage, season or expected-harvest context reaches this service (the field
+# record carries name/bbox/area/crop/soil only), so no class below is an agronomic
+# health verdict: NDVI 0.1 is "critical" for a dense vegetative canopy but normal at
+# establishment or after harvest. Every class says so explicitly (RS-F03).
+_NO_PHENOLOGY_CONTEXT = {
+    "agronomic_health": None,
+    "agronomic_health_assessed": False,
+    "phenology_context": "unavailable",
+    "abstention_reason": "crop_stage_and_season_context_unavailable",
+}
+_GREENNESS_LABEL_AR = {
+    "excellent": "خضرة عالية جداً",
+    "good": "خضرة عالية",
+    "fair": "خضرة متوسّطة",
+    "poor": "خضرة منخفضة",
+    "critical": "خضرة منخفضة جداً",
+}
+_GREENNESS_NOTE_AR = (
+    "تصنيف لخضرة الغطاء من NDVI وحده، لا حكم على صحّة المحصول: بلا مرحلة نموّ أو موسم "
+    "قد تكون الخضرة المنخفضة طبيعيّة عند الإنبات أو بعد الحصاد."
+)
 
 
 def _health_classification(ndvi: float, cwsi: float | None = None) -> dict:
-    """Health class from NDVI and, when it was actually measured, CWSI.
+    """Canopy class from NDVI and, when it was actually measured, CWSI.
 
     Without a measured CWSI the class rests on NDVI alone and says so (``basis``) — the
     raster "current" path has no water-stress estimate, and assuming a constant one both
     crashed callers that omitted it and downgraded a dense canopy (0.86) to "fair".
+
+    The legacy keys (status/label_ar/color/score) are kept for consumers, but the
+    NDVI-only class is labelled as canopy greenness and ``agronomic_health`` is null:
+    without crop stage/season context this service abstains from a health verdict.
     """
     if cwsi is None:
         if ndvi >= 0.72:
@@ -503,17 +538,25 @@ def _health_classification(ndvi: float, cwsi: float | None = None) -> dict:
             out = {"status": "poor", "label_ar": "منخفض", "color": "#f97316", "score": 35}
         else:
             out = {"status": "critical", "label_ar": "حرج", "color": "#dc2626", "score": 10}
-        return {**out, "basis": "ndvi_only"}
+        return {
+            **out,
+            "label_ar": _GREENNESS_LABEL_AR[out["status"]],
+            "basis": "ndvi_only",
+            "semantics": "canopy_greenness",
+            "note_ar": _GREENNESS_NOTE_AR,
+            **_NO_PHENOLOGY_CONTEXT,
+        }
     if ndvi >= 0.72 and cwsi < 0.3:
-        return {"status": "excellent", "label_ar": "ممتاز", "color": "#16a34a", "score": 95}
+        out = {"status": "excellent", "label_ar": "ممتاز", "color": "#16a34a", "score": 95}
     elif ndvi >= 0.55 and cwsi < 0.5:
-        return {"status": "good", "label_ar": "جيد", "color": "#65a30d", "score": 75}
+        out = {"status": "good", "label_ar": "جيد", "color": "#65a30d", "score": 75}
     elif ndvi >= 0.38 and cwsi < 0.7:
-        return {"status": "fair", "label_ar": "مقبول", "color": "#ca8a04", "score": 55}
+        out = {"status": "fair", "label_ar": "مقبول", "color": "#ca8a04", "score": 55}
     elif ndvi >= 0.20:
-        return {"status": "poor", "label_ar": "منخفض", "color": "#f97316", "score": 35}
+        out = {"status": "poor", "label_ar": "منخفض", "color": "#f97316", "score": 35}
     else:
-        return {"status": "critical", "label_ar": "حرج", "color": "#dc2626", "score": 10}
+        out = {"status": "critical", "label_ar": "حرج", "color": "#dc2626", "score": 10}
+    return {**out, "semantics": "canopy_greenness_and_moisture_index", **_NO_PHENOLOGY_CONTEXT}
 
 
 def _recommendations_ar(indices: dict, health: dict, crop: str) -> list[str]:
@@ -526,10 +569,14 @@ def _recommendations_ar(indices: dict, health: dict, crop: str) -> list[str]:
     """
     recs = []
     ndvi = indices["ndvi"]
-    cwsi = float(indices.get("water_stress", 0.5))
+    # غياب water_stress (لا NDMI/MSI مرصود) لا يُختلَق له رقم ولا رسالة.
+    _ws = indices.get("water_stress")
+    cwsi = float(_ws) if _ws is not None else None
     ndwi = indices.get("ndwi")
     recl = indices.get("recl")
-    if cwsi > 0.6:
+    if cwsi is None:
+        pass
+    elif cwsi > 0.6:
         recs.append(
             f"⚠️ فرضيّة: إجهاد مائي حاد محتمل (water-stress≈{cwsi:.2f}، مشتقّ من NDMI/MSI المرصود) — "
             "يوصى بالتحقّق الميدانيّ؛ قرار الريّ لخدمة القرار."
@@ -856,6 +903,65 @@ async def _push_vegetation_evidence(snapshot: dict, tenant_id: str) -> dict:
         return {"pushed": False, "reason": f"unreachable:{type(exc).__name__}"}
 
 
+def _effective_resolution_m(sampling: dict | None) -> float | None:
+    """Coarser of the output grid and the native bands; None when the grid is unknown."""
+    if not isinstance(sampling, dict):
+        return None
+    output = sampling.get("output_pixel_size_m") or []
+    native = (sampling.get("native_band_resolution_m") or {}).values()
+    try:
+        sizes = [float(v) for v in output] + [float(v) for v in native if v is not None]
+    except (TypeError, ValueError):
+        return None
+    if not output or not sizes or not all(math.isfinite(v) and v > 0 for v in sizes):
+        return None
+    return max(sizes)
+
+
+_SATELLITE_BY_SOURCE_FORMAT = {
+    "sentinel2_l2a": "Sentinel-2 L2A",
+    "sentinel2_l1c": "Sentinel-2 L1C",
+    "landsat8": "Landsat 8/9",
+}
+# Product-name prefixes: Sentinel-2 (ESA/CDSE/Earth Search) and Landsat Collection 2 scenes.
+_SATELLITE_BY_SCENE_PREFIX = (
+    ("S2A_MSIL2A", "Sentinel-2 L2A"),
+    ("S2B_MSIL2A", "Sentinel-2 L2A"),
+    ("S2C_MSIL2A", "Sentinel-2 L2A"),
+    ("S2A_MSIL1C", "Sentinel-2 L1C"),
+    ("S2B_MSIL1C", "Sentinel-2 L1C"),
+    ("S2C_MSIL1C", "Sentinel-2 L1C"),
+    ("LC08", "Landsat 8"),
+    ("LC09", "Landsat 9"),
+)
+
+
+def _satellite_label(provenance: dict | None) -> str | None:
+    """Mission/product of the NDVI observation from its own provenance, else ``None``.
+
+    The response used to say "Sentinel-2 L2A" for every analysis, including Landsat and
+    custom/drone products. Only the observation's recorded source format or scene id may
+    name the satellite; anything else stays unknown.
+    """
+    if not isinstance(provenance, dict):
+        return None
+    label = _SATELLITE_BY_SOURCE_FORMAT.get(str(provenance.get("source_format") or "").lower())
+    if label:
+        return label
+    scene = str(provenance.get("scene_id") or "").upper()
+    return next(
+        (name for prefix, name in _SATELLITE_BY_SCENE_PREFIX if scene.startswith(prefix)), None
+    )
+
+
+def _response_resolution_m(index_quality: dict, observed: list[str]) -> float | None:
+    """One response-level resolution only when every observed index reported one."""
+    sizes = [_effective_resolution_m(index_quality[k].get("spatial_sampling")) for k in observed]
+    if not sizes or any(v is None for v in sizes):
+        return None
+    return max(sizes)
+
+
 async def run_analysis(
     field_id: str, tenant_id: str, date_from: str, date_to: str, season_id: str | None = None
 ) -> dict:
@@ -921,15 +1027,20 @@ async def run_analysis(
             )
             valid = product.get("valid_pixel_ratio")
             provenance = product.get("provenance") or {}
+            # Per-index sampling from the pixel owner (raster bundle carries it beside the
+            # stats); None = not reported (the canonical contract has no such field).
+            sampling = raw.get("spatial_sampling") or product.get("spatial_sampling")
             index_quality[public_name] = {
                 "quality_score": product.get("quality_score"),
                 "valid_pixel_ratio": valid,
                 "valid_pixel_pct": round(float(valid) * 100.0, 3) if valid is not None else None,
                 "provenance": provenance,
                 "data_available_at": product.get("data_available_at") or product.get("created_at"),
+                "spatial_sampling": sampling if isinstance(sampling, dict) else None,
             }
         if "ndvi" not in indices:
             raise HTTPException(424, "validated real NDVI is required from raster-service")
+        observed_indices = list(indices)
         acq_date = max(acquisition_dates) if acquisition_dates else date_to
         lai = derive_lai_from_ndvi(indices["ndvi"])
         indices["lai"] = lai["value"]
@@ -939,23 +1050,25 @@ async def run_analysis(
             "provenance": {"algorithm": lai["algorithm"], "input": "ndvi"},
             "uncertainty": lai["uncertainty"],
         }
-        indices["water_stress"] = _derive_water_stress_from_observed(indices)
-        index_sources["water_stress"] = "vegetation-interpretation"
-        index_quality["water_stress"] = {
-            "quality_score": min(
-                [
-                    q.get("quality_score")
-                    for k, q in index_quality.items()
-                    if k in {"ndmi", "msi"} and q.get("quality_score") is not None
-                ]
-                or [index_quality.get("ndvi", {}).get("quality_score")]
-            ),
-            "provenance": {
-                "algorithm": "observed-water-stress.v1",
-                "inputs": [k for k in ("ndmi", "msi") if k in indices],
-            },
-        }
-        health = _health_classification(indices["ndvi"], indices["water_stress"])
+        water_stress = _derive_water_stress_from_observed(indices)
+        water_stress_inputs = [k for k in WATER_STRESS_INPUTS if k in indices]
+        if water_stress is not None:
+            indices["water_stress"] = water_stress
+            index_sources["water_stress"] = "vegetation-interpretation"
+            # Quality comes from the moisture inputs only — never borrowed from NDVI.
+            _input_quality = [
+                index_quality[k].get("quality_score")
+                for k in water_stress_inputs
+                if index_quality.get(k, {}).get("quality_score") is not None
+            ]
+            index_quality["water_stress"] = {
+                "quality_score": min(_input_quality) if _input_quality else None,
+                "provenance": {
+                    "algorithm": "observed-water-stress.v1",
+                    "inputs": water_stress_inputs,
+                },
+            }
+        health = _health_classification(indices["ndvi"], indices.get("water_stress"))
         recs = _recommendations_ar(indices, health, field.get("crop") or "wheat")
     # وسم مصدر كلّ مؤشّر بصدق من index_sources: الحقيقيّ (raster) عند توفّره، وإلّا تقدير.
     index_contract = {
@@ -975,6 +1088,11 @@ async def run_analysis(
                         if index_quality[k].get("uncertainty") is not None
                         else {}
                     ),
+                    **(
+                        {"spatial_sampling": index_quality[k]["spatial_sampling"]}
+                        if "spatial_sampling" in index_quality[k]
+                        else {}
+                    ),
                 }
                 if k in index_quality
                 else {}
@@ -983,6 +1101,19 @@ async def run_analysis(
         for k, v in indices.items()
     }
     gate = quality_gate(index_contract, min_quality=VEGETATION_MIN_QUALITY)
+    if "water_stress" not in indices:
+        # Explicitly unavailable, not a value: no number, no quality, no inputs. Added
+        # after the gate so it is neither an authoritative nor a derived index.
+        index_contract["water_stress"] = {
+            "value": None,
+            "unit": "dimensionless",
+            "source": "vegetation-interpretation",
+            "estimated": True,
+            "available": False,
+            "unavailable_reason": "ndmi_msi_not_observed",
+            "quality_score": None,
+            "provenance": {"algorithm": "observed-water-stress.v1", "inputs": []},
+        }
     # OI-02: القبول قبل أيّ أثر نجاح — منتجٌ مرفوض الجودة لا يُعلَن «صورة جديدة» ولا يُعَدّ نجاحاً.
     if not gate["executable"]:
         ANALYSIS_COUNT.labels(source=source, status="quality_rejected").inc()
@@ -1054,8 +1185,11 @@ async def run_analysis(
             "فرضيّات واقتراحات فحص مبنيّة على مؤشّرات تقديريّة؛ القرارات التنفيذيّة لخدمة القرار."
         ),
         "analyzed_at": datetime.now(UTC).isoformat(),
-        "satellite": "Sentinel-2 L2A",
-        "resolution_m": 10,
+        "satellite": _satellite_label((index_quality.get("ndvi") or {}).get("provenance")),
+        # Coarsest effective resolution of the observed indices — null when any of them
+        # did not report its sampling (a fixed 10 m mislabelled 20 m NDMI/MSI products).
+        "resolution_m": _response_resolution_m(index_quality, observed_indices),
+        "resolution_basis": "coarsest_effective_index_resolution",
     }
 
 

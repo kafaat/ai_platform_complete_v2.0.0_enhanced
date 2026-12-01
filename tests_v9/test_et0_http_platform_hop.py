@@ -392,11 +392,12 @@ def test_bff_weather_optional_unknowns_and_existing_defaults_are_preserved(model
         assert result.day_of_year is None
     else:
         # G15: no fixed day-100 default in either model; absence is resolved from the
-        # real date by the route (resolve_day_of_year) and its source is declared.
-        # Legacy site/altitude defaults are unchanged and are not claimed as observations.
+        # real date by the route (resolve_day_of_year) and its source is declared. The site
+        # defaults (15.5°N, 2000 m) were reported as validated ET0; absence is now None: the
+        # engine declares a missing elevation, the route declares an assumed latitude.
         assert (result.latitude_deg, result.elevation_m, result.day_of_year) == (
-            15.5,
-            2000.0,
+            None,
+            None,
             None,
         )
 

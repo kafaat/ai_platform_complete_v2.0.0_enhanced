@@ -300,7 +300,8 @@ async def latest_soil_4r_rows(conn, *, tenant_id: str, field_id: str) -> list:
     """Read one approved sample and its current results together under tenant RLS."""
     return await conn.fetch(
         """WITH sample AS (
-               SELECT s.sample_id, s.tenant_id, s.sampled_on, s.sampling_origin
+               SELECT s.sample_id, s.tenant_id, s.sampled_on, s.sampling_origin,
+                      s.depth_cm_from, s.depth_cm_to
                FROM lab_samples s
                WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND s.kind='soil'
                  AND s.status IN ('approved','published')
@@ -310,6 +311,7 @@ async def latest_soil_4r_rows(conn, *, tenant_id: str, field_id: str) -> list:
            )
            SELECT DISTINCT ON (r.analyte) s.sample_id, s.sampled_on,
                   s.sampling_origin->>'zone_id' AS zone_id,
+                  s.depth_cm_from, s.depth_cm_to,
                   r.analyte, r.result_id, r.unit, r.value_json, r.method_code,
                   r.quality_status, r.approved_at
            FROM sample s JOIN soil_lab_results r
@@ -330,8 +332,8 @@ def approved_soil_lab_block(field_id: str, tenant_id: str, rows) -> dict[str, An
 
     ``rows`` come from ``latest_soil_4r_rows`` (the read the field 4R plan uses). Values are
     passed through as stored, each with its method, unit, sampling date and approval
-    reference; a row without a ``result_id``, not approved, or without a usable value is
-    left out. No approved row ⇒ ``status="unavailable"`` with no results.
+    reference (and the sample's depth interval when the read carries it); a row without a
+    ``result_id``, not approved, or without a usable value is left out. No approved row ⇒ ``status="unavailable"`` with no results.
     """
     results = []
     for row in rows or ():
@@ -356,6 +358,11 @@ def approved_soil_lab_block(field_id: str, tenant_id: str, rows) -> dict[str, An
         }
         if row.get("zone_id"):
             record["zone_id"] = row["zone_id"]
+        # F-SN-01: the sample's depth interval travels with each result, so a consumer can
+        # require a declared depth instead of assuming one (NUMERIC arrives as Decimal).
+        for key in ("depth_cm_from", "depth_cm_to"):
+            if row.get(key) is not None:
+                record[key] = float(row[key])
         results.append(record)
     return {
         "owner": "sahool-platform",

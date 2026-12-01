@@ -573,6 +573,79 @@ async def test_settlement_counts_consumption_once(live):
         )
 
 
+async def test_expiry_holds_a_budgeted_dispatched_reservation_for_reconciliation(live):
+    """A budgeted reservation is written with its dispatch request and no production path
+    records activation, so after its window the water may have been drawn. Expiring it handed
+    the share out again (20 m3 + 20 m3 admitted against 30 m3). It is now held: the remaining
+    share does not move and the row is listed for reconciliation. An unbudgeted reservation
+    (flow capacity only) still expires."""
+    _, adapter, kernel, lifecycle = _modules()
+    app, tenant = live["app"], live["tenant"]
+    await _insert_budget(app, live, share="30")
+    start = PERIOD_START + HOUR
+    async with app.transaction():
+        held = await _reserve(
+            app, live, node_key="n1", field_key="f1", start=start, flow="20", ref="expiry-held"
+        )
+    async with app.transaction():
+        await _scope(app, tenant)
+        free = await adapter.reserve_and_request_dispatch_db(
+            app,
+            tenant_id=tenant,
+            project_id=live["project"],
+            requested_start=start,
+            requested_end=start + HOUR,
+            resources=[
+                adapter.ResourceRequest(
+                    live["nv"], kernel.ResourcePolicy.SHARED_CAPACITY, Decimal("5"), Decimal("100")
+                )
+            ],
+            execution_ref_type="manual_execution",
+            execution_ref_id="expiry-unbudgeted",
+            idempotency_key="expiry-unbudgeted",
+            calculation_model_version="aquifer-cert",
+            execution_port=_Port(),
+            correlation_id=tenant,
+        )
+    before = await _view(live)
+    assert before.remaining_m3 == Decimal("10")
+
+    after_window = start + HOUR + timedelta(minutes=1)
+    async with app.transaction():
+        await _scope(app, tenant)
+        expired = await lifecycle.expire_due(app, tenant_id=tenant, now=after_window)
+    assert expired == 1
+    await _scope(app, tenant)
+    states = {
+        str(r["reservation_id"]): r["state"]
+        for r in await app.fetch(
+            "SELECT reservation_id, state FROM irrigation_resource_reservations "
+            "WHERE reservation_id = ANY($1::uuid[])",
+            [UUID(held.reservation_ids[0]), UUID(free.reservation_ids[0])],
+        )
+    }
+    assert states == {held.reservation_ids[0]: "reserved", free.reservation_ids[0]: "expired"}
+    assert (await _view(live)).remaining_m3 == before.remaining_m3
+    async with app.transaction():
+        await _scope(app, tenant)
+        listed = await lifecycle.held_for_reconciliation(app, tenant_id=tenant, now=after_window)
+    assert [str(r) for r in listed] == [held.reservation_ids[0]]
+
+    # The share is still charged: a second 20 m3 on the other well is refused.
+    with pytest.raises(adapter.CapacityNotAdmissible) as refused:
+        async with app.transaction():
+            await _reserve(
+                app,
+                live,
+                node_key="n2",
+                field_key="f2",
+                start=PERIOD_START + 10 * HOUR,
+                flow="20",
+                ref="expiry-second",
+            )
+    assert refused.value.admission.blocking_code == "PERIOD_VOLUME_EXCEEDED"
+
+
 async def test_revoked_expired_versioned_and_synthetic_budgets_block(live):
     budget, adapter, _, _ = _modules()
     app, tenant = live["app"], live["tenant"]

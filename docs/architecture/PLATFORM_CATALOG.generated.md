@@ -3,7 +3,7 @@
 مُصرِّف كتالوج، لا خدمة: يركّب السجلّات القائمة ويكشف تناقضاتها. أعد التوليد بـ
 `python scripts/architecture/build_platform_catalog.py`؛ التحقّق بـ`--check`.
 
-- fingerprint: `817fcbafb80245fcb44b299af816c7d76ef3b492e813cc1440766c3a923d4b93`
+- fingerprint: `3c76489a4601afd316266b98f81dd2b2225b5f6c7438a2ac3abb9c06ed531158`
 - components: **37** (backend: 33)
 - route rows: **1179** → unique method/path: **1056**
 - capabilities (derived, uncurated): **844**
@@ -16,7 +16,7 @@
 | component | type | domain | aliases | tables | wired |
 |---|---|---|---|---|---|
 | actuator-service | service | execution | sahool-actuator-service | 7 | True |
-| agriai-engine | service | simulation-experimental | sahool-agriai-engine | 21 | True |
+| agriai-engine | service | simulation-experimental | sahool-agriai-engine | 21 | False |
 | ai_agronomist | service | agents | sahool-ai-agronomist | 0 | True |
 | auth | service | identity | sahool-auth | 0 | True |
 | decision-service | service | decision-governance | sahool-decision-service | 44 | True |
@@ -56,8 +56,8 @@
 ## Architecture gates
 
 - ARCH-S1a component classification: `PASS`
-- ARCH-S2 dependency truth: `PASS` — edges **1167**
-- S2 relations: CALLS=47, CONSUMES=4, EMITS=3, READS=637, ROUTES_TO=82, WRITES=394
+- ARCH-S2 dependency truth: `PASS` — edges **1170**
+- S2 relations: CALLS=47, CONSUMES=4, EMITS=3, READS=640, ROUTES_TO=82, WRITES=394
 
 ## Governance gates (U3/U4)
 

@@ -14,7 +14,7 @@ export interface CatalogComponent {
   capabilityCount: number;
 }
 
-export const PLATFORM_CATALOG_FINGERPRINT = '817fcbafb80245fcb44b299af816c7d76ef3b492e813cc1440766c3a923d4b93';
+export const PLATFORM_CATALOG_FINGERPRINT = '3c76489a4601afd316266b98f81dd2b2225b5f6c7438a2ac3abb9c06ed531158';
 
 export const PLATFORM_CATALOG_COUNTS = {
   "backend_components": 33,
@@ -50,8 +50,8 @@ export const PLATFORM_CATALOG_COMPONENTS: CatalogComponent[] = [
     "id": "agriai-engine",
     "tested": true,
     "type": "service",
-    "wired": true,
-    "wiringDisposition": "consumed"
+    "wired": false,
+    "wiringDisposition": "intentional-unconsumed"
   },
   {
     "capabilityCount": 10,

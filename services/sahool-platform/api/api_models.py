@@ -9,10 +9,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from core.irrigation_water_analysis import WaterSourceType
-from pydantic import BaseModel, Field, TypeAdapter, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
 
 class LoginRequest(BaseModel):
@@ -355,6 +355,33 @@ class ZoneInput(BaseModel):
     soil_n_ppm: float | None = None
     soil_texture: str | None = None
     soil_depth_cm: int | None = None
+    # A soil test is read by what it measured. ``soil_n_ppm`` is deducted as
+    # plant-available N only when declared nitrate-N or mineral (NO3+NH4) N;
+    # total (Kjeldahl/combustion) N or an undeclared form is not deducted.
+    soil_n_form: Literal["nitrate_n", "mineral_n", "total_n"] | None = None
+    # ``soil_ec`` cuts the rate as salinity only when it is a saturated-paste ECe
+    # (the extract the 4 dS/m threshold is written for); other extracts, a bulk
+    # sensor EC or an undeclared method are reported, not acted on.
+    soil_ec_method: (
+        Literal[
+            "saturated_paste",
+            "soil_water_1_1",
+            "soil_water_1_2_5",
+            "soil_water_1_5",
+            "sensor_bulk_ec",
+            "unspecified",
+        ]
+        | None
+    ) = None
+
+    def soil_test_declarations(self) -> dict[str, Any]:
+        """The soil tests with what they measured, for ``ZoneCharacteristics``."""
+        return {
+            "soil_ec": self.soil_ec,
+            "soil_ec_method": self.soil_ec_method,
+            "soil_n_ppm": self.soil_n_ppm,
+            "soil_n_form": self.soil_n_form,
+        }
 
 
 class NitrogenRxRequest(BaseModel):
@@ -571,6 +598,9 @@ class Soil4RRequest(BaseModel):
     caco3_pct: float | None = None
     ph: float | None = None
     p_ppm: float | None = None
+    # The lab method behind ``p_ppm``. The P thresholds here are Olsen-P; a Bray-1,
+    # Mehlich-3 or undeclared result is not relabelled Olsen and P stays blocked.
+    p_method: str | None = Field(default=None, max_length=64)
     fe_ppm: float | None = None
     zn_ppm: float | None = None
     om_pct: float | None = None
@@ -643,8 +673,16 @@ class ReadinessRequest(BaseModel):
 
 
 class CropSuitabilityRequest(BaseModel):
+    # F-SN-03: the scoring compares ``ec_dsm`` with ECe tolerances (policy input
+    # ``Quantity.SOIL_ECE``, shared/agronomy/crop_salinity.py). The request says so, and
+    # metadata it cannot honour (another EC quantity, extraction, medium, temperature) is
+    # refused with 422 instead of being silently dropped. Sending only ``ec_dsm`` (the UI
+    # labels it ECe) keeps working.
+    model_config = ConfigDict(extra="forbid")
+
     ph: float
-    ec_dsm: float
+    ec_dsm: float = Field(description="Soil ECe (saturated-paste extract, dS/m at 25 °C)")
+    ec_quantity: Literal["soil_ece"] = "soil_ece"
     season_rain_mm: float | None = None
     temp_mean_c: float | None = None
     irrigated: bool = True
@@ -658,8 +696,8 @@ class WhatIfTempRequest(BaseModel):
     t_max_c: float
     temp_shift_c: float
     rain_mm: float = 0.0
-    latitude_deg: float = 15.5
-    elevation_m: float = 2000.0
+    latitude_deg: float | None = None  # None ⇒ declared assumption (resolve_latitude)
+    elevation_m: float | None = None  # None ⇒ missing for the engine, not 2000 m
     day_of_year: int | None = None  # None ⇒ من التاريخ الفعليّ (resolve_day_of_year)، لا 100
 
 
@@ -676,8 +714,8 @@ class WhatIfRainRequest(BaseModel):
     t_max_c: float
     rain_baseline_mm: float
     rain_scenario_mm: float
-    latitude_deg: float = 15.5
-    elevation_m: float = 2000.0
+    latitude_deg: float | None = None  # None ⇒ declared assumption (resolve_latitude)
+    elevation_m: float | None = None  # None ⇒ missing for the engine, not 2000 m
     day_of_year: int | None = None  # None ⇒ من التاريخ الفعليّ (resolve_day_of_year)، لا 100
 
 
@@ -854,6 +892,21 @@ class PestEscalationRequest(BaseModel):
     severity: float = 0.0
     # للاستئناف بعد التعليق: موافقة الخبير (approved) أو رفضه (rejected)
     approval_status: str | None = None
+
+
+class WorkOrderLineageRefs(BaseModel):
+    """حقول أمر العمل من توصية الإضافيّة (اختياريّة؛ الطلبات القائمة تبقى صالحة).
+
+    ``wo_type`` نوعٌ صريح من ``core.work_order.WO_TYPES`` بدل الاستنتاج من النصّ. الرشّ والتسميد
+    لا يُنشآن إلّا بتوصيةٍ مُخزَّنة للمستأجِر وبسلسلة تشخيصها (diagnosis_ref/season_id/crop) —
+    كما يفرض ``/pest-escalation`` — وإلّا 422 ``CHEMICAL_LINEAGE_REQUIRED``. هنا لا في الراوتر
+    كي يبقى ``agro_intelligence.py`` بمراسي أسطره."""
+
+    wo_type: Literal["irrigation", "fertilization", "spraying", "scouting", "harvest"] | None = None
+    season_id: str | None = None
+    diagnosis_ref: str | None = None
+    evidence_ref: str | None = None
+    crop: str | None = None
 
 
 # ── Farm operations ledger record requests (water, energy, equipment, labour, inputs) ──

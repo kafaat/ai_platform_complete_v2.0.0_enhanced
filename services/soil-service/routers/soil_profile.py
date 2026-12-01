@@ -20,7 +20,7 @@ import soil_science
 import soilgrids_cache
 import soilgrids_client
 from fastapi import APIRouter, Header, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 router = APIRouter()
 
@@ -40,7 +40,7 @@ _CACHE = soilgrids_cache.SoilGridsCache(
 )
 
 
-class SuitabilityRequest(BaseModel):
+class SuitabilityRequest(soil_science.SoilEceInput):
     """خصائص تربة لتقييم القوام + ملاءمة المحصول (كلّها اختياريّة — تُقيَّم المتوفّرة)."""
 
     clay: float | None = Field(None, ge=0, le=100)
@@ -69,7 +69,7 @@ async def soil_suitability(req: SuitabilityRequest, x_agent_token: str = Header(
         result = _interpret(req.clay, req.sand, req.silt, req.ph, req.ec)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
-    return {"source": "input", **result}
+    return {"source": "input", "ec_quantity": req.ec_quantity, **result}
 
 
 @router.get("/v1/soil/soilgrids")
@@ -121,4 +121,15 @@ async def soil_from_soilgrids(
     data = result["data"]
     p = data["properties"]
     result = _interpret(p.get("clay_pct"), p.get("sand_pct"), p.get("silt_pct"), p.get("ph"), None)
-    return {"source": "soilgrids", "lon": lon, "lat": lat, "properties": p, **result}
+    # F-SN-05: the request is always the 0–5 cm mean, so the layer is stated from the
+    # client's constant — also for a cached payload stored before it carried ``layer``.
+    layer = dict(soilgrids_client.POINT_LAYER)
+    return {
+        "source": "soilgrids",
+        "lon": lon,
+        "lat": lat,
+        "properties": p,
+        "units": {k: soilgrids_client.UNITS[k] for k in p if k in soilgrids_client.UNITS},
+        "layer": layer,
+        **result,
+    }

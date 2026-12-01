@@ -70,6 +70,10 @@ class ZoneCharacteristics:
     soil_ec: float | None = None  # ملوحة dS/m
     soil_om: float | None = None  # عضويّة %
     soil_n_ppm: float | None = None
+    # What ``soil_n_ppm`` measured: nitrate_n | mineral_n | total_n | None.
+    soil_n_form: str | None = None
+    # How ``soil_ec`` was measured: saturated_paste (ECe) | soil_water_1_5 | … | None.
+    soil_ec_method: str | None = None
     soil_p_ppm: float | None = None
     soil_k_ppm: float | None = None
     soil_texture: str | None = None  # "sandy", "loamy", "clayey"
@@ -116,6 +120,11 @@ class Prescription:
 # ⚠ UNVALIDATED DEFAULT — needs agronomist review (جلسة التصحيح الذاتي)
 # القيم أدناه تقديريّة ومنطقيّة لكنّها لم تُتحقَّق من مصدر علمي/ميداني موثَّق.
 # يجب مراجعتها مع مهندس زراعي يمني قبل الاعتماد عليها في قرارات حقيقيّة.
+# Soil-N forms that are plant-available and may be deducted from an N rate.
+AVAILABLE_SOIL_N_FORMS = frozenset({"nitrate_n", "mineral_n"})
+# EC extraction methods the salinity thresholds here are written for (ECe).
+SOIL_ECE_METHODS = frozenset({"saturated_paste"})
+
 CROP_BASE_NITROGEN = {
     "wheat": {"low": 80, "medium": 120, "high": 150},
     "barley": {"low": 60, "medium": 90, "high": 110},
@@ -200,19 +209,33 @@ class PrescriptionGenerator:
             # فرقمُ 0.75/0.90 كان ثقةً مختلَقة فوق أساسٍ لم يُراجَع.
             confidence = None
 
-            # تعديل ١: لو لدينا N test (لاب) — هذا أدقّ
-            if zone.soil_n_ppm is not None:
+            # تعديل ١: لو لدينا N test (لاب) — يُخصَم فقط إن كان N متاحاً مُعلَناً.
+            # 900 mg/kg N كلّيّ (٠٫٠٩٪) كان يُقرأ «متاحاً» ٣٦٠٠ kg/ha فتهبط الجرعة إلى ٢٠.
+            if zone.soil_n_ppm is not None and zone.soil_n_form in AVAILABLE_SOIL_N_FORMS:
                 # Rule of thumb: 1 ppm N ≈ 4 kg/ha في top 30cm
                 existing_n_kg = zone.soil_n_ppm * 4.0
                 required_total = base + 30  # crop need + buffer
                 rate = max(20, required_total - existing_n_kg)
                 adjustments.append(f"خُصِم ٤×{zone.soil_n_ppm}={existing_n_kg:.0f} kg/ha من الفحص")
+            elif zone.soil_n_ppm is not None:
+                warnings.append(
+                    f"فحص N ({zone.soil_n_ppm} mg/kg) شكله "
+                    f"«{zone.soil_n_form or 'غير مُعلَن'}»: لم يُخصَم من الجرعة. يُخصَم فقط "
+                    "N النتراتيّ أو المعدنيّ المُعلَن (soil_n_form=nitrate_n|mineral_n)؛ "
+                    "N الكلّيّ ليس متاحاً للنبات."
+                )
 
-            # تعديل ٢: لو منطقة "problem" (ملوحة)، خفّض
-            if zone.zone_class == ZoneClass.PROBLEM:
-                if zone.soil_ec and zone.soil_ec > 4.0:
+            # تعديل ٢: لو منطقة "problem" (ملوحة)، خفّض — فقط بـECe مُعلَن.
+            if zone.zone_class == ZoneClass.PROBLEM and zone.soil_ec and zone.soil_ec > 4.0:
+                if zone.soil_ec_method in SOIL_ECE_METHODS:
                     rate *= 0.7
                     warnings.append(f"خُفّض ٣٠٪ بسبب ملوحة عالية ({zone.soil_ec} dS/m)")
+                else:
+                    warnings.append(
+                        f"EC {zone.soil_ec} dS/m بطريقة «{zone.soil_ec_method or 'غير مُعلَنة'}»: "
+                        "لم تُخفَّض الجرعة. عتبة ٤ dS/m تخصّ ECe (عجينة مشبعة، "
+                        "soil_ec_method=saturated_paste)."
+                    )
 
             # تعديل ٣: لو OM عالٍ، خفّض
             if zone.soil_om and zone.soil_om > 3.0:
@@ -339,8 +362,8 @@ class PrescriptionGenerator:
             elif zone.ndvi_mean > 0.65:
                 return ZoneClass.HIGH
 
-        # problem detection
-        if zone.soil_ec and zone.soil_ec > 4.0:
+        # problem detection (EC only as a declared ECe: the 4 dS/m threshold is ECe)
+        if zone.soil_ec and zone.soil_ec > 4.0 and zone.soil_ec_method in SOIL_ECE_METHODS:
             return ZoneClass.PROBLEM
         if zone.soil_ph and (zone.soil_ph < 5.5 or zone.soil_ph > 8.5):
             return ZoneClass.PROBLEM

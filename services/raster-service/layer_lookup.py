@@ -26,12 +26,12 @@ GRID_INDEX_ALIASES = {
 
 
 def normalize_index(index: str | None) -> str:
-    key = (index or "ndvi").strip().lower().replace(" ", "_").replace("-", "_")
+    key = (index or "").strip().lower().replace(" ", "_").replace("-", "_") or "ndvi"
     return GRID_INDEX_ALIASES.get(key, key)
 
 
 def display_index(index: str | None) -> str:
-    key = (index or "ndvi").strip().lower().replace(" ", "_").replace("-", "_")
+    key = (index or "").strip().lower().replace(" ", "_").replace("-", "_") or "ndvi"
     if key in ("salinity", "salt", "soil_salinity"):
         return "salinity"
     if key == "ndvu":
@@ -399,6 +399,16 @@ async def rvi_from_sar_cog(
         with rasterio.open(path) as src:
             if src.count < 2:
                 return None
+            # The backscatter unit must be declared (band unit type, else a "units" tag);
+            # assuming linear power turned dB COGs into "no valid pixels" or worse.
+            units = [
+                src.units[i] or src.tags(i + 1).get("units") or src.tags(i + 1).get("unit")
+                for i in (0, 1)
+            ]
+            in_db = sar_rvi.declared_in_db(units)
+            if in_db is None:
+                logger.warning("SAR COG for %s has no declared backscatter unit: refused", field_id)
+                return None
             vv = src.read(1).astype("float64")
             vh = src.read(2).astype("float64")
             if src.nodata is not None:
@@ -406,8 +416,8 @@ async def rvi_from_sar_cog(
                 vh = np.where(vh == src.nodata, np.nan, vh)
     except Exception:  # noqa: BLE001
         return None
-    result = sar_rvi.compute_rvi(vv, vh, in_db=False)
-    return result["rvi_mean"] if result["valid_pixels"] else None
+    result = sar_rvi.compute_rvi(vv, vh, in_db=in_db)
+    return result["rvi_mean"]
 
 
 async def real_field_grid(

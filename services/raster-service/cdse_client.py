@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import os
@@ -105,8 +106,20 @@ def _geometry_object(geometry: dict | None) -> dict | None:
     if geom.get("type") == "Feature":
         geom = geom.get("geometry") or {}
     elif geom.get("type") == "FeatureCollection":
-        features = geom.get("features") or []
-        geom = (features[0].get("geometry") if features else None) or {}
+        geoms = [
+            f.get("geometry")
+            for f in geom.get("features") or []
+            if isinstance(f, dict) and f.get("geometry")
+        ]
+        if len(geoms) > 1:
+            # Every feature is part of the field: only features[0] was sent to CDSE.
+            from shapely.geometry import mapping, shape
+            from shapely.ops import unary_union
+
+            geom = mapping(unary_union([shape(g) for g in geoms]))
+            geom = json.loads(json.dumps(geom))  # tuples -> lists for the JSON payload
+        else:
+            geom = (geoms[0] if geoms else None) or {}
     if geom.get("type") not in {"Polygon", "MultiPolygon"}:
         raise ValueError(
             f"CDSE geometry must be Polygon/MultiPolygon EPSG:4326, got {geom.get('type')!r}"

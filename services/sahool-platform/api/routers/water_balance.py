@@ -17,11 +17,16 @@ from __future__ import annotations
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.irrigation_models import resolve_day_of_year
+from api.irrigation_models import declare_assumed_latitude, resolve_day_of_year, resolve_latitude
 from api.platform_runtime import get_current_user
 from api.water_balance import WeatherInput, water_balance, water_balance_auto
 from api.water_balance_models import WaterBalanceRequest
-from api.weather_service_client import et0_unavailable_http_exception, get_et0_product
+from api.weather_advice import precipitation_incomplete_detail
+from api.weather_service_client import (
+    et0_provenance,
+    et0_unavailable_http_exception,
+    get_et0_product,
+)
 
 router = APIRouter()
 
@@ -30,8 +35,12 @@ _ENGINE_DOWN_CODES = (502, 503, 504)
 
 
 async def _engine_et0_from_request(
-    req: WaterBalanceRequest, *, day_of_year: int, tenant_id: str | None = None
-) -> tuple[float, str]:
+    req: WaterBalanceRequest,
+    *,
+    day_of_year: int,
+    tenant_id: str | None = None,
+    latitude_deg: float | None = None,
+) -> tuple[float, str, dict]:
     """يجلب ET0 المرجعيّ من منتج محرّك الطقس (المصدر الوحيد) لمدخلات الطلب.
 
     تعذّر المحرّك/نقص ⇒ HTTPException(503) fail-closed (لا نواة ET0 محلّيّة).
@@ -43,7 +52,7 @@ async def _engine_et0_from_request(
             solar_rad_mj_m2=req.solar_rad_mj_m2,
             rh_mean_pct=req.rh_mean_pct,
             wind_2m_ms=req.wind_2m_ms,
-            lat_deg=req.latitude_deg,
+            lat_deg=req.latitude_deg if latitude_deg is None else latitude_deg,
             elevation_m=req.elevation_m,
             day_of_year=day_of_year,
             tenant_id=tenant_id,
@@ -58,7 +67,7 @@ async def _engine_et0_from_request(
     et0_mm = prod.get("et0_mm")
     if et0_mm is None:
         raise et0_unavailable_http_exception(prod)
-    return float(et0_mm), str(prod.get("method") or "weather-engine")
+    return float(et0_mm), str(prod.get("method") or "weather-engine"), prod
 
 
 @router.post("/api/v1/water-balance")
@@ -73,10 +82,17 @@ async def compute_water_balance(
     (``soil_ece``/``water_ecw`` + العمر + الثقة) — يقرّرها ``salinity_policy`` بصدق، ويُعرَض
     القرار في ``salinity_decision``. غياب التحليل ⇒ شكل الردّ كما كان تماماً (سلوك محفوظ).
     """
+    # Omitted rain is refused before any network call (an input fault, not a dependency one).
+    if req.rain_mm is None:
+        raise HTTPException(
+            status_code=503,
+            detail=precipitation_incomplete_detail(context="water_balance", missing_intervals=[0]),
+        )
     # يوم السنة من الطلب أو من التاريخ الفعليّ — لا 100 صامت؛ مصدره يُعلَن في المخرَج (G15).
     day_of_year, day_of_year_source = resolve_day_of_year(req.day_of_year)
-    et0_mm, et0_method = await _engine_et0_from_request(
-        req, day_of_year=day_of_year, tenant_id=user.tenant_id
+    latitude, latitude_source = resolve_latitude(req.latitude_deg)
+    et0_mm, et0_method, et0_prod = await _engine_et0_from_request(
+        req, day_of_year=day_of_year, tenant_id=user.tenant_id, latitude_deg=latitude
     )
     w = WeatherInput(
         t_min_c=req.t_min_c,
@@ -84,11 +100,17 @@ async def compute_water_balance(
         solar_rad_mj_m2=req.solar_rad_mj_m2,
         rh_mean_pct=req.rh_mean_pct,
         wind_2m_ms=req.wind_2m_ms,
-        latitude_deg=req.latitude_deg,
+        latitude_deg=latitude,
         elevation_m=req.elevation_m,
         day_of_year=day_of_year,
     )
-    doy_provenance = {"day_of_year": day_of_year, "day_of_year_source": day_of_year_source}
+    doy_provenance = {
+        "day_of_year": day_of_year,
+        "day_of_year_source": day_of_year_source,
+        # Additive: the engine's own quality (a missing elevation or an assumed latitude is
+        # degraded, not validated) next to the method the response already carried.
+        "et0": declare_assumed_latitude(et0_provenance(et0_prod), latitude_source),
+    }
     # تحليل ملوحة مُمرَّر؟ ⇒ مسار التفعيل التلقائيّ (مع عرض القرار). وإلّا المسار القائم تماماً.
     has_salinity_analysis = (
         req.soil_ece is not None
@@ -117,6 +139,8 @@ async def compute_water_balance(
             saline_region=req.saline_region,
             et0_mm=et0_mm,
             et0_method=et0_method,
+            drainage=req.drainage,
+            irrigation_efficiency=req.irrigation_efficiency,
         )
         out = result.to_dict()
         out["salinity_decision"] = decision.to_dict()

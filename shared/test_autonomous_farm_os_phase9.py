@@ -1,6 +1,7 @@
 from shared.autonomous_farm_os_phase9 import (
     AutonomyMode,
     assign_experiment_variant,
+    build_actuator_commands,
     build_feature_store_batch,
     evaluate_autonomy_safety_gate,
     plan_closed_loop_execution,
@@ -93,10 +94,26 @@ def test_model_registry_and_experiment_assignment_are_deterministic():
     assert a["variant"] == b["variant"]
 
 
-def test_run_phase9_autonomy_cycle_produces_learning_candidate():
+def test_run_phase9_autonomy_cycle_awaits_telemetry_without_device_ack():
+    # No acknowledgement is synthesized: with no telemetry the cycle waits and
+    # writes no learning labels.
     cycle = run_phase9_autonomy_cycle(
         canonical_runtime=_runtime(), mode="full_autonomy", policy={"full_autonomy_enabled": True}
     )
     assert cycle["phase"] == "phase9_autonomous_farm_os"
+    assert cycle["verification"]["status"] == "awaiting_telemetry"
+    assert cycle["learning_ready"] is False
+    assert cycle["feature_store_batch"][0]["labels"] == {}
+
+
+def test_run_phase9_autonomy_cycle_produces_learning_candidate_from_measured_telemetry():
+    rt = _runtime()
+    cmd_id = build_actuator_commands(rt["recommendation_lifecycle"])[0]["command_id"]
+    cycle = run_phase9_autonomy_cycle(
+        canonical_runtime=rt,
+        mode="full_autonomy",
+        policy={"full_autonomy_enabled": True},
+        telemetry={"acknowledged_command_ids": [cmd_id], "applied": {"water_mm": 9.7}},
+    )
     assert cycle["verification"]["status"] == "effect_verified"
     assert cycle["learning_ready"] is True

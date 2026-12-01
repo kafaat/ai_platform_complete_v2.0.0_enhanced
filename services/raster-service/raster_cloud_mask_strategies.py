@@ -46,10 +46,53 @@ def _pct(np, mask, valid_mask):
     return float(np.mean(mask) * 100.0)
 
 
+# USGS Landsat Collection 2 QA_PIXEL (Landsat 4-9): bit0 Fill, bit1 Dilated Cloud,
+# bit2 Cirrus (high confidence; Landsat 8/9 only, always 0 on 4-7), bit3 Cloud,
+# bit4 Cloud Shadow, bit5 Snow. The one decoder for every Landsat QA consumer
+# (generic optical strategy below and the catalogue LST path in ``landsat_st``).
+LANDSAT_QA_FILL = 1 << 0
+LANDSAT_QA_DILATED_CLOUD = 1 << 1
+LANDSAT_QA_CIRRUS = 1 << 2
+LANDSAT_QA_CLOUD = 1 << 3
+LANDSAT_QA_CLOUD_SHADOW = 1 << 4
+LANDSAT_QA_SNOW = 1 << 5
+LANDSAT_QA_CLOUD_BITS = LANDSAT_QA_DILATED_CLOUD | LANDSAT_QA_CIRRUS | LANDSAT_QA_CLOUD
+LANDSAT_QA_INVALID_OBSERVATION_BITS = (
+    LANDSAT_QA_CLOUD_BITS | LANDSAT_QA_CLOUD_SHADOW | LANDSAT_QA_SNOW
+)
+
+
+@dataclass(frozen=True)
+class LandsatQABits:
+    """Boolean planes decoded from a Landsat C2 QA_PIXEL array."""
+
+    fill: Any
+    cloud: Any
+    shadow: Any
+    snow: Any
+    invalid_observation: Any
+
+
+def decode_landsat_qa_pixel(np, qa) -> LandsatQABits:
+    """Decode QA_PIXEL bits 0-5; any set bit makes the pixel unusable."""
+
+    bits = np.asarray(qa).astype("uint32")
+    return LandsatQABits(
+        fill=(bits & LANDSAT_QA_FILL) != 0,
+        cloud=(bits & LANDSAT_QA_CLOUD_BITS) != 0,
+        shadow=(bits & LANDSAT_QA_CLOUD_SHADOW) != 0,
+        snow=(bits & LANDSAT_QA_SNOW) != 0,
+        invalid_observation=(bits & LANDSAT_QA_INVALID_OBSERVATION_BITS) != 0,
+    )
+
+
 class CloudMaskStrategy(ABC):
     """Abstract strategy for source-native cloud/quality masks."""
 
     name: str
+    # Mask-semantics revision: published as ``qa_mask_version`` (``<name>/<version>``)
+    # and part of downstream product identity, so a semantics change must bump it.
+    version: int = 1
 
     @abstractmethod
     def apply(self, *, np, band_reader, band_mapping, target_shape, valid_mask=None) -> MaskResult:
@@ -157,14 +200,17 @@ class Sentinel2SCLStrategy(CloudMaskStrategy):
 
 
 class LandsatQAPixelStrategy(CloudMaskStrategy):
-    """Landsat QA_PIXEL strategy using common Collection 2 bit positions."""
+    """Landsat QA_PIXEL strategy using the shared Collection 2 bit decoder.
+
+    Every invalid QA_PIXEL condition is masked (``decode_landsat_qa_pixel``):
+    fill is not an observation and leaves the percentage denominator; dilated
+    cloud, cirrus and cloud count as cloud; shadow and snow are masked too.
+    Version 1 masked bits 3-5 only, so fill/dilated-cloud/cirrus pixels passed
+    as clear with quality 1.0 — the identity is bumped so the two never collide.
+    """
 
     name = "landsat_qa_pixel"
-
-    # Common USGS Collection 2 QA_PIXEL bits: 3 cloud, 4 cloud shadow, 5 snow.
-    CLOUD_BIT = 3
-    SHADOW_BIT = 4
-    SNOW_BIT = 5
+    version = 2
 
     def apply(self, *, np, band_reader, band_mapping, target_shape, valid_mask=None) -> MaskResult:
         qa_idx = getattr(band_mapping, "qa_pixel", None) or getattr(band_mapping, "scl", None)
@@ -183,20 +229,21 @@ class LandsatQAPixelStrategy(CloudMaskStrategy):
                 cloud_mask_applied=False,
                 warnings=["landsat_qa_pixel_shape_mismatch_or_unreadable"],
             )
-        qa_i = qa.astype("uint32")
-        cloud = (qa_i & (1 << self.CLOUD_BIT)) > 0
-        shadow = (qa_i & (1 << self.SHADOW_BIT)) > 0
-        snow = (qa_i & (1 << self.SNOW_BIT)) > 0
-        combined = np.logical_or(np.logical_or(cloud, shadow), snow)
+        bits = decode_landsat_qa_pixel(np, qa)
+        combined = np.logical_or(bits.fill, bits.invalid_observation)
+        # بكسل Fill ليس رصداً: لا يُحسَب «صافياً» في مقام النِّسَب.
+        observed = np.logical_not(bits.fill)
+        if valid_mask is not None:
+            observed = np.logical_and(valid_mask, observed)
         return MaskResult(
             strategy=self.name,
             mask=combined,
             cloud_mask_applied=True,
-            cloud_pct=_pct(np, cloud, valid_mask),
-            shadow_mask=shadow,
-            shadow_pct=_pct(np, shadow, valid_mask),
-            snow_mask=snow,
-            snow_pct=_pct(np, snow, valid_mask),
+            cloud_pct=_pct(np, bits.cloud, observed),
+            shadow_mask=bits.shadow,
+            shadow_pct=_pct(np, bits.shadow, observed),
+            snow_mask=bits.snow,
+            snow_pct=_pct(np, bits.snow, observed),
             sources=["QA_PIXEL"],
         )
 
@@ -226,3 +273,13 @@ def strategy_for_source_format(source_format: str | None) -> CloudMaskStrategy:
     if "drone" in value:
         return NoOpCloudMaskStrategy()
     return NoOpCloudMaskStrategy()
+
+
+def qa_mask_version(strategy_name: str) -> str:
+    """Published mask identity for an applied strategy (``<name>/<version>``)."""
+
+    versions = {
+        cls.name: cls.version
+        for cls in (Sentinel2SCLStrategy, LandsatQAPixelStrategy, NoOpCloudMaskStrategy)
+    }
+    return f"{strategy_name}/{versions.get(strategy_name, 1)}"

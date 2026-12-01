@@ -11,6 +11,7 @@ from datetime import datetime
 from urllib.parse import urlsplit
 
 import db_persist
+import raster_cloud_mask_strategies
 import raster_settings
 import raster_stage_receipt
 from fastapi import HTTPException
@@ -217,10 +218,10 @@ def _read_qa(ctx, asset, src, window, inside):
         ):
             reject("qa_grid_mismatch")
         samples = qa.read(1, window=window, masked=True)
-    bits = samples.data
-    observed = inside & ~np.ma.getmaskarray(samples) & ((bits & 1) == 0)
-    clear = observed & ((bits & 0b111110) == 0)
-    cloudy = observed & ((bits & 0b001110) != 0)
+    bits = raster_cloud_mask_strategies.decode_landsat_qa_pixel(np, samples.data)
+    observed = inside & ~np.ma.getmaskarray(samples) & ~bits.fill
+    clear = observed & ~bits.invalid_observation
+    cloudy = observed & bits.cloud
     cloud_pct = 100 * int(cloudy.sum()) / int(observed.sum()) if observed.any() else None
     return (
         clear,
@@ -317,5 +318,14 @@ def read(ctx, req):
         "qa_mask_version": QA_VERSION if req.apply_cloud_mask else None,
         "cloud_pct": cloud_pct,
         "asset_integrity": integrity,
+        # USGS Collection 2 ST derives emissivity from ASTER GED (NDVI-adjusted); where the
+        # GED is unrepresentative of the current cover the LST error grows. The per-pixel
+        # ST_QA uncertainty band is not read on this path, so no uncertainty is claimed.
+        "emissivity_source": "ASTER_GED",
+        "uncertainty_k": None,
+        "limitations": [
+            "emissivity_from_aster_ged_may_not_match_current_cover",
+            "st_qa_uncertainty_not_read",
+        ],
     }
     return arr, transform, crs, receipt

@@ -5768,6 +5768,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/raster-service/raster_indices_evidence.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/raster-service/raster_job_orchestration.py",
     "kind": "backend"
   },
@@ -5928,10 +5932,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/raster-service/test_indicator_observation_bundle.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/raster-service/test_indicator_product_identity.py",
     "kind": "tests"
   },
@@ -5941,6 +5941,10 @@
   },
   {
     "path": "services/raster-service/test_landsat_field_lst.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/raster-service/test_landsat_qa_pixel_all_bits.py",
     "kind": "tests"
   },
   {
@@ -6069,6 +6073,10 @@
   },
   {
     "path": "services/raster-service/test_router_no_main_import_static.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/raster-service/test_sar_rvi_units.py",
     "kind": "tests"
   },
   {
@@ -10812,6 +10820,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/weather-service/tests/test_provider_grid_cell_provenance.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/weather-service/tests/test_readiness_does_not_probe_on_every_call.py",
     "kind": "tests"
   },
@@ -13408,6 +13420,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_phase9_fertigation_and_effect_verification.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_physical_effect_boundary_guard.py",
     "kind": "tests"
   },
@@ -14668,6 +14684,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_vra_fertilizer_rate_basis.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_vra_owner_lab_evidence_w0_12.py",
     "kind": "tests"
   },
@@ -14745,6 +14765,10 @@
   },
   {
     "path": "tests_v9/test_weather_analytics_engine_delegation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_weather_cache_observation_age.py",
     "kind": "tests"
   },
   {

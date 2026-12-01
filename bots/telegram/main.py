@@ -775,9 +775,22 @@ async def cmd_pest_start(message: Message, state: FSMContext):
     await state.set_state(PestDiagnosisStates.waiting_photo)
 
 
+#: الصورة لا تُرسَل إلى أيّ نموذج: لا نقول «تحليل بالذكاء الاصطناعي» (MarkdownV2 مُهرَّب).
+PEST_PHOTO_NOT_ANALYSED_MD2 = _md2(
+    "📷 استُلمت الصورة. لا تُحلَّل الصورة آليّاً في هذه المحادثة؛ جاري إعداد إرشاد عامّ بحسب المحصول..."
+)
+PEST_PHOTO_DISCLAIMER_MD2 = _md2(
+    "⚠️ هذا إرشاد عامّ لم يُبنَ على تحليل الصورة. للتشخيص صِف الأعراض أو اعرض الصورة "
+    "على المهندس الزراعيّ/المشرف قبل أيّ معاملة."
+)
+
+
 @router.message(PestDiagnosisStates.waiting_photo, F.photo)
 async def process_pest_photo(message: Message, state: FSMContext):
-    """Process pest photo via Edge Inference or Supervisor."""
+    """Pest photo: the image is NOT analysed here — say so, and give symptom-based guidance.
+
+    The bot only keeps the Telegram file id; the bytes never reach a model (the edge detector is
+    service-token gated). The message used to say "analysing the image with AI"."""
     user_id = message.from_user.id
     field_id = user_cache.get(user_id, {}).get("field_id", "unknown")
     crop = user_cache.get(user_id, {}).get("crop", "wheat")
@@ -791,11 +804,10 @@ async def process_pest_photo(message: Message, state: FSMContext):
         return
     await bot.get_file(photo.file_id)
 
-    wait_msg = await message.answer("🔬 جاري تحليل الصورة بالذكاء الاصطناعي\\.\\.\\.")
+    wait_msg = await message.answer(PEST_PHOTO_NOT_ANALYSED_MD2)
 
     try:
-        # In production: send to Edge Inference service
-        # For MVP: use Supervisor advisory skill
+        # The photo is not sent to any model: the supervisor answers from the crop/field context.
         result = await call_supervisor(
             user_id,
             f"صورة آفة على محصول {crop}",
@@ -803,9 +815,9 @@ async def process_pest_photo(message: Message, state: FSMContext):
             context={"crop": crop, "image_file_id": photo.file_id},
         )
 
-        response = _supervisor_answer(result, "لم أتمكن من التحليل.")
+        response = _supervisor_answer(result, "لم أتمكن من إعداد الإرشاد.")
 
-        await wait_msg.edit_text(response)
+        await wait_msg.edit_text(f"{PEST_PHOTO_DISCLAIMER_MD2}\n\n{response}")
 
         # Only a structured recommendation can enter the existing work-order
         # workflow. Free text containing "treatment" is not an authorization.
@@ -971,6 +983,11 @@ WORK_ORDER_FORBIDDEN_AR = (
     "إنشاء أمر عمل يتطلّب صلاحية مالك المزرعة أو مديرها أو مهندس زراعيّ. "
     "اطلب من مدير المزرعة إنشاءه من هذه التوصية. لم يُنشأ أمر عمل."
 )
+#: 422 CHEMICAL_LINEAGE_REQUIRED أو inferred=false: ليس عطلاً عابراً فلا يُطلَب إعادة المحاولة.
+WORK_ORDER_NOT_ACTIONABLE_AR = (
+    "لم يُنشأ أمر عمل: التوصية لا تحدّد عملاً ميدانيّاً قابلاً للتخطيط، والرشّ والتسميد يتطلّبان "
+    "توصيةً محفوظة وتشخيصاً مُراجَعاً من المهندس الزراعيّ."
+)
 
 
 @router.callback_query(F.data == "create_pest_task")
@@ -1004,8 +1021,14 @@ async def cb_create_pest_task(callback: CallbackQuery, state: FSMContext):
                 # ACTIVITY_PLAN (مدير/مهندس زراعيّ) على المنصّة — لا نمنحها هنا.
                 await callback.answer(WORK_ORDER_FORBIDDEN_AR, show_alert=True)
                 return
+            if response.status_code == 422:
+                await callback.answer(WORK_ORDER_NOT_ACTIONABLE_AR, show_alert=True)
+                return
             response.raise_for_status()
             receipt = response.json()
+            if receipt.get("inferred") is False:
+                await callback.answer(WORK_ORDER_NOT_ACTIONABLE_AR, show_alert=True)
+                return
         if receipt.get("persisted") is not True or not receipt.get("work_order_id"):
             raise ValueError("work_order_not_persisted")
     except Exception as exc:

@@ -11,6 +11,7 @@ import json
 import math
 from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from api.canonical_as_applied_irrigation import (
     as_applied_truth_to_water_ledger_event,
@@ -21,10 +22,19 @@ from api.canonical_as_applied_irrigation import (
 )
 from api.event_bus import EventSource
 from api.persisted_canonical_repositories import decode_jsonb
+from api.water_ledger_auto import AUTO_CREATED_BY
+from api.water_ledger_compute import ledger_timezone
 
 
 def _rowdict(row: Any) -> dict[str, Any]:
     return dict(row or {})
+
+
+def _timestamp(value: Any) -> datetime | None:
+    """The truth carries ISO strings; asyncpg binds TIMESTAMPTZ only from datetime objects."""
+    if value is None or isinstance(value, datetime):
+        return value
+    return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
 
 
 async def _load_plan(conn, run_id: str):
@@ -124,12 +134,16 @@ async def reconcile_irrigation_run(
 
     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"irrigation-run:{run_id}")
     existing = await conn.fetchrow(
-        "SELECT payload FROM irrigation_water_ledger_reconciliations WHERE run_id=$1::uuid",
+        "SELECT status, payload FROM irrigation_water_ledger_reconciliations WHERE run_id=$1::uuid",
         run_id,
     )
     if existing is not None:
         # jsonb يصل نصّاً (لا codec مُسجَّل على asyncpg) — `dict(str)` كان يرفع ValueError.
         payload = dict(decode_jsonb(existing["payload"], {}) or {})
+        if existing.get("status") == UNBOOKED_RECONCILIATION_STATUS and payload.get("observed_at"):
+            # Verified water that never entered the ledger: a replay books it now (e.g. the
+            # field's efficiency has since been set) instead of returning the old refusal.
+            return await _retry_unbooked_reconciliation(conn, run_id=run_id, payload=payload)
         payload["idempotent_replay"] = True
         return payload
 
@@ -160,8 +174,8 @@ async def reconcile_irrigation_run(
         run_id,
         truth.status,
         truth.verification_status,
-        truth.actual_start_at,
-        truth.actual_end_at,
+        _timestamp(truth.actual_start_at),
+        _timestamp(truth.actual_end_at),
         truth.actual_runtime_minutes,
         truth.actual_depth_mm,
         truth.actual_area_ha,
@@ -189,57 +203,33 @@ async def reconcile_irrigation_run(
         }
 
     observed = datetime.fromisoformat(str(ledger_event["observed_at"]).replace("Z", "+00:00"))
-    ledger_date = observed.date()
-    before = await conn.fetchval(
-        "SELECT depletion_mm FROM water_ledger WHERE field_id=$1 ORDER BY ledger_date DESC LIMIT 1",
-        plan.field_id,
+    applied_depth = float(ledger_event["applied_depth_mm"])
+    booking = await book_verified_irrigation(
+        conn,
+        field_id=plan.field_id,
+        observed_at=observed,
+        gross_depth_mm=applied_depth,
+        reporter=f"as_applied:{truth.as_applied_digest}",
     )
-    applied_depth = float(ledger_event["applied_depth_mm"] or 0.0)
-    depletion_after = None if before is None else max(0.0, float(before) - applied_depth)
-    await conn.execute(
-        """
-        INSERT INTO water_ledger (
-            tenant_id, field_id, ledger_date, irrigation_mm, depletion_mm,
-            decision, created_by
-        ) VALUES (
-            current_setting('app.current_tenant')::uuid, $1, $2, $3, $4,
-            'measured_as_applied', $5
-        ) ON CONFLICT (field_id, ledger_date) DO UPDATE SET
-            irrigation_mm = COALESCE(water_ledger.irrigation_mm, 0) + EXCLUDED.irrigation_mm,
-            irrigation_source = NULL,
-            depletion_mm = EXCLUDED.depletion_mm,
-            decision = EXCLUDED.decision,
-            created_by = EXCLUDED.created_by,
-            updated_at = now()
-        """,
-        plan.field_id,
-        ledger_date,
-        applied_depth,
-        depletion_after,
-        f"as_applied:{truth.as_applied_digest}",
+    result = _with_booking(
+        {
+            "ledger_event_kind": "measured_as_applied",
+            "run_id": run_id,
+            "field_id": plan.field_id,
+            "season_id": plan.season_id,
+            "execution_plan_id": plan.execution_plan_id,
+            "as_applied_digest": truth.as_applied_digest,
+            "water_ledger_event_digest": ledger_event["ledger_event_digest"],
+            "authorization_digest": plan.plan_digest,
+            "execution_plan_digest": plan.plan_digest,
+            "observed_at": observed.isoformat(),
+            "applied_depth_mm": applied_depth,
+            "applied_volume_m3": float(ledger_event["applied_volume_m3"]),
+            "depletion_after_basis": "applied_balance_model",
+            "truth": truth_dict,
+        },
+        booking,
     )
-    result = {
-        "status": "reconciled",
-        "reconciled": True,
-        "run_id": run_id,
-        "field_id": plan.field_id,
-        "season_id": plan.season_id,
-        "execution_plan_id": plan.execution_plan_id,
-        "as_applied_digest": truth.as_applied_digest,
-        "water_ledger_event_digest": ledger_event["ledger_event_digest"],
-        "authorization_digest": plan.plan_digest,
-        "execution_plan_digest": plan.plan_digest,
-        "ledger_date": ledger_date.isoformat(),
-        "applied_depth_mm": applied_depth,
-        "applied_volume_m3": float(ledger_event["applied_volume_m3"] or 0.0),
-        "depletion_before_mm": None if before is None else float(before),
-        # F2: «بعد» = قبل − المُطبَّق — حسابُ ميزانٍ لا رصدُ تربة. الاسم الصادق هو
-        # applied_balance_depletion_mm؛ depletion_after_mm يبقى اسماً مستعاراً للمستهلكين.
-        "applied_balance_depletion_mm": depletion_after,
-        "depletion_after_basis": "applied_balance_model",
-        "depletion_after_mm": depletion_after,
-        "truth": truth_dict,
-    }
     await conn.execute(
         """
         INSERT INTO irrigation_water_ledger_reconciliations (
@@ -249,7 +239,8 @@ async def reconcile_irrigation_run(
             depletion_after_mm, status, payload, reconciled_at
         ) VALUES (
             current_setting('app.current_tenant')::uuid, $1::uuid, $2, $3, $4,
-            $5, $6, $7, $8, $9, $10, $11, 'reconciled', $12::jsonb, now()
+            $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb,
+            CASE WHEN $12::text = 'reconciled' THEN now() END
         ) ON CONFLICT (tenant_id, run_id) DO NOTHING
         """,
         run_id,
@@ -258,14 +249,389 @@ async def reconcile_irrigation_run(
         plan.execution_plan_id,
         truth.as_applied_digest,
         ledger_event["ledger_event_digest"],
-        ledger_date,
+        booking["ledger_date"],
         applied_depth,
         float(ledger_event["applied_volume_m3"] or 0.0),
-        before,
-        depletion_after,
+        booking["depletion_before_mm"],
+        booking["depletion_after_mm"],
+        result["status"],
         json.dumps(result, default=str),
     )
     return result
+
+
+# A run whose verified water did not enter the ledger (no persisted efficiency, or the day held
+# by another writer) is stored 'persisted' — a status v184's CHECK already allows — not
+# 'reconciled'. Measured before: the skipped booking was stored 'reconciled' and a replay
+# returned that payload, so the water could never be booked once the efficiency was set, and the
+# closed loop completed with the water missing from the balance. Nothing was written to the
+# ledger on such an attempt, so re-attempting cannot book the water twice.
+UNBOOKED_RECONCILIATION_STATUS = "persisted"
+VERIFIED_WATER_NOT_BOOKED = "VERIFIED_WATER_NOT_BOOKED"
+
+
+def _with_booking(result: dict[str, Any], booking: dict[str, Any]) -> dict[str, Any]:
+    """``result`` with the ledger booking's outcome (status follows whether it was booked)."""
+    booked = bool(booking["ledger_booked"])
+    depletion_after = booking["depletion_after_mm"]
+    out = {key: value for key, value in result.items() if key != "reason"}
+    out.update(
+        {
+            "status": "reconciled" if booked else UNBOOKED_RECONCILIATION_STATUS,
+            "reconciled": booked,
+            "ledger_date": booking["ledger_date"].isoformat(),
+            "infiltrated_depth_mm": booking["infiltrated_depth_mm"],
+            "application_efficiency": booking["application_efficiency"],
+            "ledger_booked": booked,
+            "ledger_limitations": booking["ledger_limitations"],
+            "balance_recomputed_by_worker": booking.get("balance_recomputed_by_worker", False),
+            "ledger_recomputed_dates": booking.get("ledger_recomputed_dates", []),
+            "ledger_chain_stale_from": booking.get("ledger_chain_stale_from"),
+            "depletion_before_mm": booking["depletion_before_mm"],
+            # F2: «بعد» = قبل − المُطبَّق — حسابُ ميزانٍ لا رصدُ تربة. الاسم الصادق هو
+            # applied_balance_depletion_mm؛ depletion_after_mm يبقى اسماً مستعاراً للمستهلكين.
+            "applied_balance_depletion_mm": depletion_after,
+            "depletion_after_mm": depletion_after,
+        }
+    )
+    if not booked:
+        out["reason"] = VERIFIED_WATER_NOT_BOOKED
+    return out
+
+
+async def _retry_unbooked_reconciliation(
+    conn, *, run_id: str, payload: dict[str, Any]
+) -> dict[str, Any]:
+    """Book the verified water of a run stored 'persisted' (never booked), exactly once."""
+    # Claim first: only the attempt that moves the row off 'persisted' books, so two replays
+    # (even outside one transaction) cannot add the same water twice.
+    claimed = await conn.fetchval(
+        "UPDATE irrigation_water_ledger_reconciliations SET status='reconciled'"
+        " WHERE run_id=$1::uuid AND status=$2 RETURNING 1",
+        run_id,
+        UNBOOKED_RECONCILIATION_STATUS,
+    )
+    if claimed is None:
+        row = await conn.fetchrow(
+            "SELECT payload FROM irrigation_water_ledger_reconciliations WHERE run_id=$1::uuid",
+            run_id,
+        )
+        stored = dict(decode_jsonb(row["payload"], {}) or {}) if row is not None else payload
+        return {**stored, "idempotent_replay": True}
+    booking = await book_verified_irrigation(
+        conn,
+        field_id=str(payload["field_id"]),
+        observed_at=datetime.fromisoformat(str(payload["observed_at"])),
+        gross_depth_mm=float(payload["applied_depth_mm"]),
+        reporter=f"as_applied:{payload['as_applied_digest']}",
+    )
+    result = {
+        **_with_booking(payload, booking),
+        "idempotent_replay": False,
+        "booking_retried": True,
+    }
+    await conn.execute(
+        "UPDATE irrigation_water_ledger_reconciliations SET status=$2, ledger_date=$3,"
+        " depletion_before_mm=$4, depletion_after_mm=$5, payload=$6::jsonb,"
+        " reconciled_at=CASE WHEN $2::text = 'reconciled' THEN now() END"
+        " WHERE run_id=$1::uuid",
+        run_id,
+        result["status"],
+        booking["ledger_date"],
+        booking["depletion_before_mm"],
+        booking["depletion_after_mm"],
+        json.dumps(result, default=str),
+    )
+    return result
+
+
+# ── Verified applied water → daily ledger (shared by the closed loop and the manual bridge) ──
+#
+# Measured on main: both writers subtracted the GROSS applied depth from the root-zone
+# depletion (net 40 mm at efficiency 0.7 is 57.1 mm gross: Dr fell by 57.1, not 40), took the
+# "before" balance from the latest ledger row of ANY date, dated the day in UTC instead of the
+# ledger zone, and wrote created_by='as_applied:...' so the daily worker skipped the day
+# (manual_entry_takes_precedence) and never added its ETc. Now:
+#   * the depth entering the balance is gross x the field's persisted application efficiency
+#     (fields.irrigation_efficiency_pct). Without it nothing enters the balance: the verified
+#     gross depth is recorded in the reconciliation with an explicit limitation, and the day
+#     stays an irrigation the ledger has no infiltrated figure for (no overstated refill);
+#   * the figure is written as a REPORTED irrigation on the worker's row (W0-13 pattern:
+#     irrigation_reported_by), so the worker keeps the day and recomputes ETc around it;
+#   * the ledger date is the observation's date in WATER_LEDGER_TIMEZONE;
+#   * "before" is the latest computed balance strictly before that date.
+VERIFIED_REPORTER_PREFIXES = ("as_applied:", "manual_as_applied:")
+
+_FIELD_EFFICIENCY_SQL = "SELECT irrigation_efficiency_pct FROM fields WHERE field_id = $1"
+_PRIOR_BALANCE_SQL = (
+    "SELECT depletion_mm FROM water_ledger"
+    " WHERE field_id = $1 AND ledger_date < $2 AND depletion_mm IS NOT NULL"
+    " ORDER BY ledger_date DESC LIMIT 1"
+)
+# Adds to an earlier verified report of the same day; a person's report, a farm-ledger
+# projection or another writer's day is left alone (no row returned).
+_VERIFIED_REPORT_UPSERT_SQL = (
+    "INSERT INTO water_ledger"
+    " (tenant_id, field_id, ledger_date, irrigation_mm, created_by, irrigation_reported_by,"
+    " created_at, updated_at)"
+    " VALUES (current_setting('app.current_tenant')::uuid, $1, $2, $3, $4, $5, now(), now())"
+    " ON CONFLICT (field_id, ledger_date) DO UPDATE SET"
+    " irrigation_mm = CASE WHEN water_ledger.irrigation_reported_by IS NOT NULL"
+    " THEN COALESCE(water_ledger.irrigation_mm, 0) ELSE 0 END + EXCLUDED.irrigation_mm,"
+    " irrigation_reported_by = EXCLUDED.irrigation_reported_by,"
+    " irrigation_source = NULL,"
+    " updated_at = now()"
+    " WHERE water_ledger.created_by = EXCLUDED.created_by"
+    " AND (water_ledger.irrigation_reported_by IS NULL"
+    " OR water_ledger.irrigation_reported_by LIKE 'as_applied:%'"
+    " OR water_ledger.irrigation_reported_by LIKE 'manual_as_applied:%')"
+    " RETURNING 1"
+)
+
+APPLICATION_EFFICIENCY_UNKNOWN = (
+    "application_efficiency_unknown — the verified gross depth is recorded, but no persisted "
+    "application efficiency converts it to infiltrated depth, so it does not enter the root-zone "
+    "balance (booking gross would overstate refill)."
+)
+
+
+def ledger_date_for(observed_at: datetime):
+    """The ledger's local date of an observation (WATER_LEDGER_TIMEZONE, not UTC)."""
+    if observed_at.tzinfo is None:
+        observed_at = observed_at.replace(tzinfo=UTC)
+    return observed_at.astimezone(ZoneInfo(ledger_timezone())).date()
+
+
+def application_efficiency_fraction(pct: Any) -> float | None:
+    """``fields.irrigation_efficiency_pct`` as a fraction in (0, 1]; anything else ⇒ None."""
+    if pct is None or isinstance(pct, bool):
+        return None
+    try:
+        value = float(pct)
+    except (TypeError, ValueError):
+        return None
+    return value / 100.0 if math.isfinite(value) and 0.0 < value <= 100.0 else None
+
+
+async def book_verified_irrigation(
+    conn, *, field_id: str, observed_at: datetime, gross_depth_mm: float, reporter: str
+) -> dict[str, Any]:
+    """Book verified applied water into the daily ledger without overstating refill."""
+    ledger_date = ledger_date_for(observed_at)
+    efficiency = application_efficiency_fraction(
+        await conn.fetchval(_FIELD_EFFICIENCY_SQL, field_id)
+    )
+    before = await conn.fetchval(_PRIOR_BALANCE_SQL, field_id, ledger_date)
+    before = None if before is None else float(before)
+    out: dict[str, Any] = {
+        "ledger_date": ledger_date,
+        "gross_applied_depth_mm": float(gross_depth_mm),
+        "application_efficiency": efficiency,
+        "infiltrated_depth_mm": None,
+        "depletion_before_mm": before,
+        "depletion_after_mm": None,
+        "ledger_booked": False,
+        "ledger_limitations": [],
+    }
+    if efficiency is None:
+        out["ledger_limitations"] = [APPLICATION_EFFICIENCY_UNKNOWN]
+        return out
+    infiltrated = float(gross_depth_mm) * efficiency
+    out["infiltrated_depth_mm"] = infiltrated
+    stored = await conn.fetchval(
+        _VERIFIED_REPORT_UPSERT_SQL, field_id, ledger_date, infiltrated, AUTO_CREATED_BY, reporter
+    )
+    if stored is None:
+        out["ledger_limitations"] = [
+            "ledger_day_owned_by_another_writer — a person's entry or report already holds "
+            "this day's applied water; the verified depth is recorded here only."
+        ]
+        return out
+    out["ledger_booked"] = True
+    out["depletion_after_mm"] = None if before is None else max(0.0, before - infiltrated)
+    today = ledger_date_for(datetime.now(UTC))
+    if ledger_date >= today:
+        # Today (or later): the daily worker recomputes the day around the reported water.
+        out.update(
+            balance_recomputed_by_worker=True,
+            ledger_recomputed_dates=[],
+            ledger_chain_stale_from=None,
+        )
+        return out
+    chain = await _recompute_past_chain(
+        conn, field_id=field_id, booked_date=ledger_date, today=today
+    )
+    out.update(chain)
+    if chain["ledger_chain_stale_from"] is not None:
+        out["ledger_limitations"] = [
+            *out["ledger_limitations"],
+            ledger_chain_stale_limitation(ledger_date, chain["ledger_chain_stale_from"]),
+        ]
+    return out
+
+
+# ── A verified booking on a PAST day must reach the stored balance ──
+#
+# Measured: the upsert above changes only irrigation_mm. The daily worker (frozen) recomputes
+# today alone and reads yesterday's STORED depletion as its start, so water booked on a day it
+# had already computed (a run reconciled after midnight for yesterday) never entered the
+# balance: that day's depletion and every later one stayed as if the field had not been
+# watered. Main had stored before - applied on the day itself.
+#
+# Now the booked day and the worker's contiguous days after it, up to yesterday, are rebuilt
+# with the worker's own pure rule (water_ledger_inputs.rebuild_ledger_row, the one its forecast
+# rain reconciliation uses, on the TAW/RAW/ETc/rain stored with each row), under the same
+# conditional UPDATE (the row must still hold the balance that was read). The worker then
+# starts today from the corrected yesterday. A person's entry ends the walk (it anchors what
+# follows). Where a computed day cannot be rebuilt (its start was a skipped-day estimate, or
+# the booked day was never computed but later days were), that first stale day is marked with
+# the note consumers already honour, ``irrigation_unknown_inherited``: its applied-water
+# status becomes inherited_unknown, so the depletion from it on reads as an upper bound (it
+# lacks this water) until the chain re-anchors - never a silently stale balance.
+_PAST_CHAIN_SQL = (
+    "SELECT ledger_date, depletion_mm, created_by, rain_source, rain_mm, etc_mm,"
+    " irrigation_mm, decision, taw_mm, raw_mm FROM water_ledger"
+    " WHERE field_id = $1 AND ledger_date >= $2 AND ledger_date < $3"
+    " ORDER BY ledger_date FOR UPDATE"
+)
+_REBUILT_ROW_SQL = (
+    "UPDATE water_ledger SET depletion_mm=$3, deficit_mm=$4, confidence=$5, decision=$6,"
+    " updated_at=now()"
+    " WHERE field_id=$1 AND ledger_date=$2 AND created_by=$7"
+    " AND depletion_mm IS NOT DISTINCT FROM $8"
+)
+STALE_CHAIN_NOTE = "irrigation_unknown_inherited"
+_STALE_MARK_SQL = (
+    "UPDATE water_ledger SET decision = CASE"
+    " WHEN decision = 'auto:daily_balance' THEN 'auto:' || $4::text"
+    " WHEN ';' || substr(decision, 6) || ';' LIKE '%;' || $4::text || ';%' THEN decision"
+    " ELSE decision || ';' || $4::text END,"
+    " confidence = LEAST(COALESCE(confidence, $5::float8), $5::float8), updated_at=now()"
+    " WHERE field_id=$1 AND ledger_date=$2 AND created_by=$3 AND decision LIKE 'auto:%'"
+)
+# The booked day keeps every flag it had. A verified booking covers ONE run, not the field's
+# day: an unmeasured run on the same day stays unmeasured (irrigation_unobserved /
+# irrigation_volume_untracked keep saying the depletion is an upper bound).
+
+
+def ledger_chain_stale_limitation(booked_date, stale_from) -> str:
+    return (
+        f"ledger_chain_not_recomputed — the verified water is booked on {booked_date}, but the "
+        f"stored balance from {stale_from} on could not be rebuilt from it (a skipped day or an "
+        f"estimated start). That day is marked {STALE_CHAIN_NOTE}: its depletion and the later "
+        "ones read as an upper bound until the chain re-anchors."
+    )
+
+
+def plan_verified_chain_recompute(rows, booked_date, auto_created_by: str = AUTO_CREATED_BY):
+    """Rebuild plan for a verified booking on a past day — pure.
+
+    ``rows``: the field's ledger rows ascending, from before ``booked_date`` to yesterday (the
+    booked row already carries the new ``irrigation_mm``). Returns ``(updates, stale_from,
+    worker_carries)``: the rebuilt rows in order (each with ``expected_depletion_mm``), the
+    first computed day whose stored balance still lacks the water (or ``None``), and whether
+    the worker will count the water itself (the booked day was never computed and no computed
+    day follows it, so the worker reads it as a skipped day's reported water).
+    """
+    from api.water_ledger_inputs import _finite, _row_rebuildable, rebuild_ledger_row
+
+    updates: list[dict[str, Any]] = []
+    previous = None
+    carry: float | None = None
+    booked_uncomputed = False
+    for row in rows:
+        day = row["ledger_date"]
+        if day < booked_date:
+            previous = row
+            continue
+        if row["created_by"] != auto_created_by:
+            return updates, None, False  # a person's entry anchors what follows
+        if row["decision"] is None:  # a day the worker never computed: it holds water only
+            booked_uncomputed = booked_uncomputed or day == booked_date
+            carry, previous = None, row
+            continue
+        contiguous = previous is not None and (day - previous["ledger_date"]).days == 1
+        if day == booked_date:
+            start = _finite(previous["depletion_mm"]) if contiguous else None
+        elif carry is not None and contiguous:
+            start = carry
+        else:
+            return updates, day, False  # its start predates the booked water
+        fixed = None
+        if _row_rebuildable(row, auto_created_by):
+            fixed = rebuild_ledger_row(
+                row,
+                start_depletion_mm=start,
+                rain_mm=float(row["rain_mm"]),
+                rain_source=row["rain_source"],
+                taw_mm=float(row["taw_mm"]),
+                raw_mm=float(row["raw_mm"]),
+            )
+        if fixed is None:
+            return updates, day, False
+        updates.append({**fixed, "ledger_date": day, "expected_depletion_mm": row["depletion_mm"]})
+        carry, previous = fixed["depletion_mm"], row
+    return updates, None, booked_uncomputed
+
+
+async def _recompute_past_chain(conn, *, field_id: str, booked_date, today) -> dict[str, Any]:
+    from datetime import timedelta
+
+    rows = await conn.fetch(_PAST_CHAIN_SQL, field_id, booked_date - timedelta(days=1), today)
+    updates, stale_from, worker_carries = plan_verified_chain_recompute(
+        [dict(r) for r in rows], booked_date
+    )
+    recomputed = []
+    for upd in updates:
+        status = await conn.execute(
+            _REBUILT_ROW_SQL,
+            field_id,
+            upd["ledger_date"],
+            upd["depletion_mm"],
+            upd["deficit_mm"],
+            upd["confidence"],
+            upd["decision"],
+            AUTO_CREATED_BY,
+            upd["expected_depletion_mm"],
+        )
+        if not str(status).endswith(" 1"):  # changed since it was read
+            stale_from = upd["ledger_date"]
+            break
+        recomputed.append(upd["ledger_date"].isoformat())
+    if stale_from is not None:
+        from api.water_ledger_auto import CONFIDENCE_BOOTSTRAP
+
+        await conn.execute(
+            _STALE_MARK_SQL,
+            field_id,
+            stale_from,
+            AUTO_CREATED_BY,
+            STALE_CHAIN_NOTE,
+            CONFIDENCE_BOOTSTRAP,
+        )
+    return {
+        "balance_recomputed_by_worker": worker_carries and stale_from is None,
+        "ledger_recomputed_dates": recomputed,
+        "ledger_chain_stale_from": None if stale_from is None else stale_from.isoformat(),
+    }
+
+
+def unbooked_manual_refusal(booking: dict[str, Any], *, gross_depth_mm: float) -> dict[str, Any]:
+    """The 409 detail when a verified MANUAL execution's water did not enter the ledger.
+
+    The manual reconciliation table is append-only and allows only 'reconciled', so an unbooked
+    attempt writes nothing there: the execution stays 'verified' (no completion event) and the
+    same request books the water once the cause is fixed (e.g. the field's efficiency is set).
+    """
+    return {
+        "code": VERIFIED_WATER_NOT_BOOKED,
+        "retryable": True,
+        "ledger_date": booking["ledger_date"].isoformat(),
+        "applied_depth_mm": float(gross_depth_mm),
+        "application_efficiency": booking["application_efficiency"],
+        "ledger_booked": False,
+        "ledger_limitations": booking["ledger_limitations"],
+    }
 
 
 def _finite_non_negative(value: Any) -> float | None:

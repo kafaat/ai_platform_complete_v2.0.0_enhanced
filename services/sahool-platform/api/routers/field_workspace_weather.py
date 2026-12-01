@@ -337,7 +337,7 @@ async def _irrigation_field_inputs(
     try:
         async with tenant_connection(user) as conn:
             lat, lon, crop, stage, days_since_sowing = await _field_weather_context(conn, field_id)
-            soil_reading = await _latest_soil_moisture(conn, field_id)
+            soil_reading = await _latest_soil_moisture(conn, field_id, root_zone=True)
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
