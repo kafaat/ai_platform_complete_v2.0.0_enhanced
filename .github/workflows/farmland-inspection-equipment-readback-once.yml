@@ -12,30 +12,9 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: e48f182144124a042b3efa721addc73cac5e3307
+          ref: a4166387e35012bbb1f8229edb11f9f20d9db653
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = e48f182144124a042b3efa721addc73cac5e3307 && git rev-parse 'HEAD^{tree}'
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.12'
-      - run: python -m pip install -r tests_v9/requirements-test.txt -r services/field-management-service/requirements.txt
-      - name: Prove the missing owner projection before the fix
-        shell: bash
-        run: |
-          set +e
-          python -m pytest -q -o addopts= -p no:cacheprovider services/field-management-service/tests/test_field_task_routes_unit.py -k test_owner_exposes_current_equipment_reference --junitxml=/tmp/owner-red.xml
-          rc=$?
-          set -e
-          test "$rc" = 1
-          python - <<'PY'
-          import xml.etree.ElementTree as ET
-          tests = list(ET.parse('/tmp/owner-red.xml').iter('testcase'))
-          assert len(tests) == 2, tests
-          for case in tests:
-              failure = case.find('failure')
-              assert failure is not None and "KeyError" in (failure.text or "") and "approved_equipment_reference" in (failure.text or ""), ET.tostring(case)
-              print("EXPECTED RED:", case.attrib['name'])
-          PY
+      - run: test "$(git rev-parse HEAD)" = a4166387e35012bbb1f8229edb11f9f20d9db653 && git rev-parse 'HEAD^{tree}'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: {node-version: "22"}
       - working-directory: frontend
@@ -44,7 +23,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          npm exec -- vitest run src/sections/InspectionHandoff.test.tsx -t 'does not read equipment without the current owner approval reference|does not read equipment when the owner reference names a different approval revision' --reporter=json --outputFile=/tmp/farmland-red.json
+          npm exec -- vitest run src/sections/InspectionHandoff.test.tsx -t 'reads the durable maintenance record|does not associate a legacy row|fails closed on duplicate matching maintenance|does not treat an unavailable maintenance owner' --reporter=json --outputFile=/tmp/farmland-red.json
           rc=$?
           set -e
           test "$rc" = 1
@@ -52,23 +31,24 @@ jobs:
           import json
           r = json.load(open('/tmp/farmland-red.json'))
           failed = [a for f in r['testResults'] for a in f['assertionResults'] if a['status']=='failed']
-          assert len(failed) == 2, failed
-          names = {
-              'does not read equipment without the current owner approval reference',
-              'does not read equipment when the owner reference names a different approval revision',
+          expected = {
+              'reads the durable maintenance record from its owner and distinguishes a plan from completed work': 'صيانة مرتبطة بالتفتيش',
+              'does not associate a legacy row or a different field, task, digest or approval revision': 'لم يرد سجل صيانة مطابق',
+              'fails closed on duplicate matching maintenance records': 'تعذّر التحقق من سجل الصيانة المرتبط',
+              'does not treat an unavailable maintenance owner as an empty result': 'تعذّر التحقق من سجل الصيانة المرتبط',
           }
-          assert {a['title'] for a in failed} == names, failed
+          assert len(failed) == len(expected), failed
+          assert {a['title'] for a in failed} == set(expected), failed
           for a in failed:
-              assert 'expected true to be false' in '\n'.join(a['failureMessages']).lower(), a
+              message = '\n'.join(a['failureMessages'])
+              assert 'Unable to find' in message and expected[a['title']] in message, a
               print('EXPECTED RED:', a['title'])
           PY
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: inspection-equipment-red
-          path: |
-            /tmp/farmland-red.json
-            /tmp/owner-red.xml
+          name: inspection-maintenance-readback-red
+          path: /tmp/farmland-red.json
           if-no-files-found: warn
   green:
     needs: red
@@ -77,9 +57,9 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: f463128632d521c0d19d7c73984d26e1920fa387
+          ref: 38e07fa52da1d0c9d20ae568a4d226ebcb170c68
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = f463128632d521c0d19d7c73984d26e1920fa387 && git rev-parse 'HEAD^{tree}'
+      - run: test "$(git rev-parse HEAD)" = 38e07fa52da1d0c9d20ae568a4d226ebcb170c68 && git rev-parse 'HEAD^{tree}'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
@@ -112,8 +92,8 @@ jobs:
     timeout-minutes: 75
     env:
       PYTHONDONTWRITEBYTECODE: '1'
-      BASE: 6a0c450a6ab0e05782850c6d08d78a3bbb450548
-      SEED: f463128632d521c0d19d7c73984d26e1920fa387
+      BASE: 73ae19c1f83ffb0a99a835524598e0ca634fc7d4
+      SEED: 38e07fa52da1d0c9d20ae568a4d226ebcb170c68
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
