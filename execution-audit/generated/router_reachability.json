@@ -2511,7 +2511,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 70,
+  "include_edge_count": 71,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2610,6 +2610,15 @@
       "prefix": null,
       "resolved": false,
       "source": "services.raster-service.test_indicator_provenance_transport:<dynamic-source>",
+      "target": null
+    },
+    {
+      "expression": "fields.router",
+      "line": 175,
+      "module": "services/raster-service/test_timeseries_recent_window_bounds.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.raster-service.test_timeseries_recent_window_bounds:<dynamic-source>",
       "target": null
     },
     {
@@ -3144,7 +3153,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "9e96efecbc746820fe688a2d5facefc439aab6a1f469b26b4248b2fe80487034",
+  "inventory_sha256": "4c6f48263c619c36c79d71e1558554fd486f58662fc793c1ec38f0f16c43d024",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -5545,7 +5554,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 64,
+  "unresolved_include_count": 65,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5610,6 +5619,14 @@
       "module": "services.raster-service.test_indicator_provenance_transport",
       "source": null,
       "target_expression": "analysis.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/raster-service/test_timeseries_recent_window_bounds.py",
+      "line": 175,
+      "module": "services.raster-service.test_timeseries_recent_window_bounds",
+      "source": null,
+      "target_expression": "fields.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",
