@@ -35,7 +35,7 @@ double offlinePackGateZoom(
   final viewTiles = math.max(1.0, (viewSize.x / 256) * (viewSize.y / 256));
   // Each zoom level below the native one multiplies the tile count by four.
   final levels = math.log(kOfflinePackTileBudget / viewTiles) / math.ln2 / 2;
-  final gate = packMinZoom - math.max(0.0, levels);
+  final double gate = packMinZoom.toDouble() - math.max(0.0, levels);
   return ceiling == null ? gate : math.min(gate, ceiling);
 }
 
