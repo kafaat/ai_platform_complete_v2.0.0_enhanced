@@ -16,7 +16,7 @@ jobs:
           - mode: red
             sha: 453bfdde7f8baa3bea52d1c6bb763aceb1ba76ac
           - mode: green
-            sha: ec5ad94788280a3eaeff14da62a3374a7ed23b27
+            sha: c09b9154070b0d5ab237dbb5ab6d936a055b1df5
     env:
       TEST_DATABASE_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
       TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
@@ -87,7 +87,7 @@ jobs:
     env:
       PYTHONDONTWRITEBYTECODE: '1'
       BASE: c1dcfad8a373cdf67cc70dea6b37bf363aa5c6e4
-      SEED: ec5ad94788280a3eaeff14da62a3374a7ed23b27
+      SEED: c09b9154070b0d5ab237dbb5ab6d936a055b1df5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -114,6 +114,26 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git rev-parse HEAD 'HEAD^{tree}' "$BASE" "$BASE^{tree}" > "$RUNNER_TEMP/verified/identity.txt"
+          python scripts/migrations/validate_migration_manifest.py | tee "$RUNNER_TEMP/verified/migration-manifest.log"
+          target=tests_v9/test_field_task_inspection_live_pg.py
+          git show "$SEED:$target" > "$RUNNER_TEMP/inspection-before.py"
+          ruff format "$target"
+          python - "$RUNNER_TEMP/inspection-before.py" "$target" <<'PY'
+          import ast, pathlib, sys
+          before, after = [ast.dump(ast.parse(pathlib.Path(p).read_text()), include_attributes=False) for p in sys.argv[1:]]
+          assert before == after, "formatter changed the AST"
+          PY
+          ruff check "$target"
+          ruff format --check "$target"
+          git diff --exit-code -- . ":(exclude)$target"
+          git add -- "$target"
+          if ! git diff --cached --quiet; then
+            git commit -m "style: format inspection PostgreSQL regression with pinned Ruff"
+          fi
+          FORMATTED="$(git rev-parse HEAD)"
+          git rev-parse "$FORMATTED" "$FORMATTED^{tree}" > "$RUNNER_TEMP/verified/format-identity.txt"
+          git diff --name-status "$SEED" "$FORMATTED" > "$RUNNER_TEMP/verified/format-paths.txt"
+          git diff --exit-code
           python scripts/ci/guard_mutation_guard.py
           python scripts/ci/capability_traceability_report.py
           git add -- capabilities/generated
@@ -133,7 +153,7 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m "chore: regenerate inspection maintenance persistence artifacts"
           fi
-          git diff --exit-code "$SEED" HEAD -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations ':(exclude)frontend/src/lib/platformCatalog.generated.ts' ':(exclude)migrations/MANIFEST.md'
+          git diff --exit-code "$FORMATTED" HEAD -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations ':(exclude)frontend/src/lib/platformCatalog.generated.ts' ':(exclude)migrations/MANIFEST.md'
           git diff --exit-code
           python scripts/release/validate_release_package.py | tee "$RUNNER_TEMP/verified/release.log"
           set +e
@@ -148,8 +168,8 @@ jobs:
           PY
           git rev-parse HEAD 'HEAD^{tree}' >> "$RUNNER_TEMP/verified/identity.txt"
           git -c pack.window=0 -c pack.depth=0 bundle create "$RUNNER_TEMP/verified/carrier.bundle" refs/heads/measured "^$SEED"
-          git diff --binary --full-index "$SEED" HEAD > "$RUNNER_TEMP/verified/generated.patch"
-          git diff --name-status "$SEED" HEAD > "$RUNNER_TEMP/verified/paths.txt"
+          git diff --binary --full-index "$FORMATTED" HEAD > "$RUNNER_TEMP/verified/generated.patch"
+          git diff --name-status "$FORMATTED" HEAD > "$RUNNER_TEMP/verified/paths.txt"
       - name: Preserve generated candidate and evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
