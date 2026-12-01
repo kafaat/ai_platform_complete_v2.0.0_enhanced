@@ -9949,6 +9949,8 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **القبول:** تصحيح المستهلك الفعلي واختباره، ونقل الحراس القديمة، ومراجعة مستقلة، مع فصل قبول التشغيل الحي عن الإصلاح المحلي.
 
 
+<a name="equipment-maintenance-event-inspection-reference-01"></a>
+
 ## EQUIPMENT-MAINTENANCE-EVENT-INSPECTION-REFERENCE-01 — سجل أحداث الصيانة كشف مرجع تفتيش محكومًا بظهور الحقل
 
 - **الحالة:** fixed في `6508290ee050faf410852dd374acf0c038b48cf3` على #1719 غير المدمج؛ أُعيد فحص المصدر على `793cede88627a5993624080f4f9894be265f5459`.
