@@ -84,7 +84,7 @@ SAHOOL_AGENT_TOKEN=<توكن قويّ عشوائيّ>
 
 # تفعيل المسار من field-segmentation نحو خادم SAM2.
 SEGMENTATION_BACKEND=sam2
-SEGMENTATION_INFERENCE_URL=http://sahool-sam2-inference:8080/predict
+SEGMENTATION_INFERENCE_URL=http://sahool-sam2-inference:8080/v1/predict
 
 # إعداد الوزن الذي تحققت منه أداة التزويد.
 SAM2_CHECKPOINT=/models/sam2_hiera_large.pt
@@ -99,9 +99,42 @@ SAM2_MODEL_CFG=sam2_hiera_l.yaml
 
 ## الخطوة ٤ — البناء والتشغيل (profile=gpu)
 
+البناء لا يحتاج GPU ولا أسرار التشغيل؛ الاستدلال يحتاج CUDA فعليّاً. استعمل
+`docker-bake.gpu.hcl` لبناء الصورة وحدها، لأنّ `docker compose build` يستوفي
+متغيّرات المكدّس كلّه قبل البناء. `SAM2_UBUNTU_MIRROR` أدناه هو أصل مرآة Ubuntu
+موثوقة وقابلة للوصول من مضيف البناء، دون لاحقة `/ubuntu`؛ يمرّره الأمر إلى
+`DEBIAN_MIRROR` الموجود في Dockerfile. لا يغيّر هذا تثبيت SAM2 أو بصمة الأوزان.
+
 ```bash
-# v9 (المكدّس الكامل) — يرفع field-segmentation + خادم SAM2:
-docker compose -f docker-compose.v9.yml --profile gpu up -d \
+# من جذر المستودع. استعمل اسم مشروع Compose القائم نفسه. الصدفة لا تقرأ .env:
+# إن ضُبط COMPOSE_PROJECT_NAME أو SAM2_INFERENCE_HOST_PORT هناك وحده فصدِّرهما أوّلاً
+# (لا تستورد .env كاملاً بـsource: بعض قيمه غير مقتبسة للصدفة، مثل METNO_USER_AGENT)،
+# وإلّا بحث --no-build عن صور sahool-* وفحص الجاهزيّة المنفذَ 8080.
+for key in COMPOSE_PROJECT_NAME SAM2_INFERENCE_HOST_PORT; do
+  value="$(sed -n "s/^${key}=//p" .env | tail -n 1)"
+  case "$value" in
+    \"*\") value="${value#\"}"; value="${value%\"}" ;;
+    \'*\') value="${value#\'}"; value="${value%\'}" ;;
+    *) value="${value%% #*}" ;;
+  esac
+  [ -n "$value" ] && export "$key=$value"
+done
+export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-sahool}"
+: "${SAM2_UBUNTU_MIRROR:?اضبط أصل مرآة Ubuntu الموثوقة والقابلة للوصول}"
+docker buildx bake -f docker-bake.gpu.hcl --progress=plain \
+  --set "sahool-sam2-inference.args.DEBIAN_MIRROR=${SAM2_UBUNTU_MIRROR}" \
+  --set "sahool-sam2-inference.args.PIP_INDEX_URL=https://pypi.org/simple" \
+  sahool-sam2-inference
+```
+
+يتطلّب التشغيل ملفّ بيئة v9 الصحيح وتوكن الخدمة وبصمة الوزن من الخطوة السابقة.
+يجب أن تكون صورة `sahool-field-segmentation` مبنيّة مسبقاً بالاسم نفسه عند استخدام
+`--no-build`. لا تضع أسراراً وهميّة لتجاوز فحص Compose.
+
+```bash
+# v9 + GPU overlay — يربط مسار الاستدلال ويعرض فحص SAM2 على loopback المضيف:
+docker compose -p "$COMPOSE_PROJECT_NAME" \
+  -f docker-compose.v9.yml -f docker-compose.v9.gpu.yml --profile gpu up -d --no-build \
   sahool-sam2-inference sahool-field-segmentation
 ```
 
@@ -111,14 +144,28 @@ docker compose -f docker-compose.v9.yml --profile gpu up -d \
 # داخل الشبكة الداخليّة (أو عبر exec):
 docker exec -it sahool-v9-sam2-inference \
   python -c "import urllib.request,json; print(urllib.request.urlopen('http://localhost:8080/readyz').read().decode())"
-# المتوقّع بعد نجاح التحميل: {"status":"ready","model_loaded":true,"load_error":null}
-# لو model_loaded=false، راجع load_error (لا CUDA؟ أوزان مفقودة؟).
+# المتوقّع: status=ready، model_loaded=true، implemented_runtime=true،
+# artifact_digest_verified=true، وartifact_digest يطابق البصمة المعتمدة.
+# عند 503 راجع reason_code وreason وسجلّ الخدمة (لا CUDA؟ أوزان مفقودة؟).
+
+# البوّابة تقرأ البصمة من بيئة عمليّتها؛ وجودها في .env وحده لا يصدّرها إلى Python.
+SAM2_CHECKPOINT_SHA256=7442e4e9b732a508f80e141e7c2913437a3610ee0c77381a66658c3a445df87b \
+  SAM2_BASE_URL="http://127.0.0.1:${SAM2_INFERENCE_HOST_PORT:-8080}" \
+  python scripts/e2e/sam2_live_gpu_gate.py
 ```
+
+نجاح البوّابة يثبت استجابة جاهزيّة متّسقة مع هويّة الوزن، ولا يثبت نجاح التنبّؤ
+أو جودة الحدود. يلزم طلب حقيقيّ وصورة حقل مثبتة المصدر بعده؛ اتّبع
+[خطة التشغيل وقبول الحقول](SAM2_REAL_FIELD_ACCEPTANCE.md).
 
 ## الخطوة ٥ — التحقّق عبر مسار المنصّة
 
-استدعِ `POST /api/segmentation` (عبر البوّابة، تحقن البوّابة `X-Agent-Token`) أو
-استدعِ `field-segmentation` مباشرة بمسار `/v1/segment`:
+المسار العامّ هو `POST /api/segmentation/v1/segment` مع JWT مستخدم؛ تمرّره المنصّة
+إلى خدمة التقطيع بتوكن الخدمة. يستخدم العقد العامّ `bbox` و`hints`، بينما أمثلة
+العقد الداخليّ أدناه تستخدم `field_bbox` و`user_polygon`. شغّل
+`scripts/e2e/segmentation_platform_live_gate.py` مع `SEGMENTATION_REQUIRE_MODEL=true`
+و`SEGMENTATION_MODE=auto` أو `hybrid` للتحقّق من المسار العامّ بعد جاهزيّة SAM2.
+يمكن استدعاء `field-segmentation` مباشرة بمسار `/v1/segment` للتشخيص الداخليّ:
 
 ```bash
 # auto: تقطيع كامل من صورة الـbbox.
@@ -149,10 +196,15 @@ curl -s -X POST http://sahool-field-segmentation:8000/v1/segment \
 
 ## مصدر الصورة
 
-- إن مرّرت `image_ref` رابط COG (http/https/s3/مسار محلّيّ) يقرؤه الخادم عبر
-  `/vsicurl/` (rasterio/GDAL).
-- إن كان `image_ref=null` (أو غير قابل للقراءة) يستعلم الخادم **Element84 STAC**
+- يقبل `image_ref` رابط COG عبر **HTTPS فقط** إلى مضيف مسموح في
+  `SAM2_IMAGE_HOST_ALLOWLIST`؛ الافتراض مضيفا دلو `sentinel-cogs` العامّ. يرفض
+  HTTP وS3 والمسارات المحلّيّة وروابط المضيفين غير المسموحين بـ422 قبل GDAL.
+  لا تعطّل هذا القيد لأجل الاختبار؛ استعمل أصلاً مسموحاً أو اضبط مضيف اختبار
+  موثوقاً بعينه على الحاوية المعزولة.
+- إن كان `image_ref=null` يستعلم الخادم **Element84 STAC**
   (`sentinel-2-l2a`) عن أحدث صورة صافية للـ`field_bbox` ويستخدم أصل `visual` (RGB).
+- للمقارنة، ثبّت رابط الأصل وتاريخ الصورة وبصمة بايتاتها. لا تستعمل بحث
+  «أحدث صورة» لكلّ نموذج، فقد تختلف الصورتان.
 - تعذّر إيجاد/قراءة صورة ⇒ **503 صادق** (`no_imagery_for_bbox` /
   `image_read_failed`)، لا اختراع.
 
@@ -160,9 +212,10 @@ curl -s -X POST http://sahool-field-segmentation:8000/v1/segment \
 
 | الحالة | الردّ |
 |---|---|
-| النموذج غير محمّل (لا CUDA / أوزان مفقودة) | `503 model_not_loaded` (+ `load_error`) |
+| النموذج غير محمّل (لا CUDA / أوزان مفقودة) | `503 model_not_loaded` مع `load_error_present`؛ التشخيص في `/readyz` عبر `reason_code` و`reason` |
 | لا توكن صالح | `401` |
 | لا `image_ref` ولا `field_bbox` | `422 no_image_and_no_bbox` |
+| رابط صورة غير مسموح | `422 image_ref_not_allowed` |
 | لا صورة Sentinel صافية للنطاق | `503 no_imagery_for_bbox` |
 | تعذّرت قراءة COG (شبكة/مصدر) | `503 image_read_failed` |
 | SAM2 لم يُنتج قناعاً / قناع فارغ | `500 no_mask` / `500 empty_mask` |
@@ -173,10 +226,13 @@ curl -s -X POST http://sahool-field-segmentation:8000/v1/segment \
 - **جودة التقطيع تعتمد على النموذج + الصورة:** الغيوم، الدقّة (Sentinel-2 = 10م)،
   وتوقيت الصورة كلّها تؤثّر. SAM2 عامّ (segment-anything) لا مُدرَّب على الحقول
   تحديداً — البادرة (نقطة مركز/مربّع user_polygon) توجّهه، لكن دقّقها على بياناتك.
-- **بادرة auto** نقطة مركز الـbbox الحاليّة؛ قد تحتاج لشبكة نقاط أو بادرة أذكى
-  لحقول غير مركزيّة — وسّعها في `_build_prompt` بعد التحقّق.
+- **البادرة:** تبدأ `auto` من مركز الصورة. مع `exg` أو `auto_exg` قد تستبدلها
+  `_apply_preprocessing` بنقطة ومربّع لمكوّن غطاء نباتيّ متّصل واحد. في الهجين
+  يُستخدم المكوّن تحت النقرة إن وجد؛ أمّا بادرة مضلّع المستخدم فتُحفظ.
+  سجّل الإعداد الفعليّ والبادرة الناتجة عند قياس الجودة.
 - **decimation:** نحدّ أبعاد القراءة بـ`MAX_IMAGE_DIM` (افتراضاً 1024px) لحماية
   ذاكرة GPU. ارفعها لو احتجت تفاصيل أدقّ وذاكرتك تكفي.
 - **pip-audit:** شغّله على صورة الـGPU النهائيّة لديك بعد البناء
   (`pip-audit` على `services/sam2-inference/requirements.txt` + ما يثبّته
-  Dockerfile من torch/sam2). لا يمكن تثبيت torch بنسخة CUDA في بيئة بلا GPU.
+  Dockerfile من torch/sam2). فحص التبعيات وبناء الصورة لا يثبتان استدلال CUDA؛
+  إثباته يحتاج تشغيل النموذج على GPU.

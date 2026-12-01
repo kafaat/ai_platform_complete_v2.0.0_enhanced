@@ -14108,6 +14108,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_sam2_live_gpu_gate.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_sam2_polygon_cleaning_20260702.py",
     "kind": "tests"
   },
