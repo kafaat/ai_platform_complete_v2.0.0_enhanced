@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7864,
+    "files_scanned": 7866,
     "files_by_kind": {
       "backend": 1320,
       "database": 370,
       "governance": 92,
       "mobile": 427,
-      "other": 2280,
-      "tests": 2789,
+      "other": 2281,
+      "tests": 2790,
       "web": 586
     },
-    "unmapped_artifacts": 3738,
+    "unmapped_artifacts": 3739,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
-      "python_functional": 4295,
-      "raw": 3569
+      "python_functional": 4296,
+      "raw": 3570
     },
-    "test_dependency_files": 2135,
-    "test_dependency_edges": 5853,
-    "test_dependency_bounded_files": 1233,
+    "test_dependency_files": 2136,
+    "test_dependency_edges": 5855,
+    "test_dependency_bounded_files": 1234,
     "test_dependency_unresolved_relations": 582
   },
   "capabilities": [
@@ -20992,6 +20992,14 @@
           ]
         },
         {
+          "path": "docs/SAM2_DEPLOYMENT.md",
+          "score": 9,
+          "signals": [
+            "content:sentinel",
+            "content:stac"
+          ]
+        },
+        {
           "path": "docs/architecture/GIS_CLOUD_NATIVE_BEST_PRACTICES_PHASE4.md",
           "score": 9,
           "signals": [
@@ -21109,14 +21117,6 @@
           "score": 8,
           "signals": [
             "content:cdse",
-            "content:stac"
-          ]
-        },
-        {
-          "path": "docs/SAM2_DEPLOYMENT.md",
-          "score": 8,
-          "signals": [
-            "content:sentinel",
             "content:stac"
           ]
         },
@@ -48108,6 +48108,10 @@
     },
     {
       "path": "tests_v9/test_sam2_artifact_digest.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_sam2_live_gpu_gate.py",
       "kind": "tests"
     },
     {
@@ -100213,6 +100217,24 @@
           "call": "spec_from_file_location"
         }
       ]
+    },
+    {
+      "test": "tests_v9/test_sam2_live_gpu_gate.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "scripts/e2e/sam2_live_gpu_gate.py",
+          "kind": "loader",
+          "line": 20
+        },
+        {
+          "source": "scripts/e2e/sam2_live_gpu_gate.py",
+          "kind": "source_read",
+          "line": 19
+        }
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_sam2_polygon_cleaning_20260702.py",
