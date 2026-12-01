@@ -2488,13 +2488,16 @@ def test_approved_inspection_creates_one_durable_planned_maintenance():
                 assert readback.json()[0]["inspection_reference"] == reference
 
                 # The receipt is owned by equipment_maintenance and is not only an API echo.
-                assert await live.admin.fetchval(
-                    "SELECT count(*) FROM equipment_maintenance WHERE tenant_id=$1::uuid"
-                    " AND equipment_id=$2 AND inspection_reference->>'task_id'=$3",
-                    live.tenant,
-                    equipment_id,
-                    task,
-                ) == 1
+                assert (
+                    await live.admin.fetchval(
+                        "SELECT count(*) FROM equipment_maintenance WHERE tenant_id=$1::uuid"
+                        " AND equipment_id=$2 AND inspection_reference->>'task_id'=$3",
+                        live.tenant,
+                        equipment_id,
+                        task,
+                    )
+                    == 1
+                )
             finally:
                 await live.admin.execute(
                     "DELETE FROM equipment_maintenance WHERE equipment_id=ANY($1::text[])",
