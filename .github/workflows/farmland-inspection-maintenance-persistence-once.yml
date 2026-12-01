@@ -1,4 +1,4 @@
-name: Farmland 1714 schema probe contract repair (isolated)
+name: Farmland 1714 schema probe public-qualified repair on current main (isolated)
 on:
   push:
     branches: [ci/farmland-inspection-maintenance-persistence-20261201]
@@ -11,7 +11,8 @@ jobs:
     timeout-minutes: 75
     env:
       PYTHONDONTWRITEBYTECODE: '1'
-      BASE: c1dcfad8a373cdf67cc70dea6b37bf363aa5c6e4
+      BASE: 73ae19c1f83ffb0a99a835524598e0ca634fc7d4
+      OLD_BASE: c1dcfad8a373cdf67cc70dea6b37bf363aa5c6e4
       SEED: 01176a598ae627d28fa109a5a1a1a1b35cdde87d
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -33,14 +34,62 @@ jobs:
           set -euo pipefail
           mkdir "$RUNNER_TEMP/verified"
           test "$(git rev-parse HEAD)" = "$SEED"
-          git merge-base --is-ancestor "$BASE" HEAD
+          git merge-base --is-ancestor "$OLD_BASE" HEAD
+          git merge-base --is-ancestor "$OLD_BASE" "$BASE"
           git diff --exit-code
-          git switch -c measured
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git rev-parse HEAD 'HEAD^{tree}' "$BASE" "$BASE^{tree}" > "$RUNNER_TEMP/verified/identity.txt"
+          git switch -c measured "$BASE"
+          source_paths=(docs/architecture/platform_extraction_map.json docs/capability-registry/reconciliation_drift_baseline.json migrations/MANIFEST.txt migrations/v295_inspection_maintenance_reference.down.sql migrations/v295_inspection_maintenance_reference.sql scripts_v9/run_migrations.sql services/sahool-platform/api/equipment_models.py services/sahool-platform/api/routers/equipment.py services/sahool-platform/tests/test_inspection_maintenance_contract.py tests_v9/test_field_task_inspection_live_pg.py)
+          git diff --binary --full-index "$OLD_BASE" "$SEED" -- "${source_paths[@]}" > /tmp/1714-source.patch
+          git apply --index /tmp/1714-source.patch
+          git diff --cached --check
+          git commit -m "fix(farmland): replay inspection maintenance source on current main"
+          git diff --exit-code "$SEED" HEAD -- "${source_paths[@]}"
           python scripts/migrations/validate_migration_manifest.py | tee "$RUNNER_TEMP/verified/migration-manifest.log"
           guard=tests_v9/test_apply_in_compose_fail_closed.py
+
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("tests_v9/test_apply_in_compose_fail_closed.py")
+          p.write_text(p.read_text(encoding="utf-8").rstrip() + "\n\n" + "\ndef test_public_qualified_column_is_queried_and_missing_is_reported(tmp_path):\n    \"\"\"A public-qualified ALTER must never disappear from the read-only presence query.\"\"\"\n    log = _probe_workspace(tmp_path)\n    (tmp_path / \"migrations\" / \"v001.sql\").write_text(\n        \"CREATE TABLE IF NOT EXISTS alpha (id int);\\n\"\n        \"ALTER TABLE public.alpha\\n ADD COLUMN IF NOT EXISTS extra text;\\n\",\n        encoding=\"utf-8\",\n    )\n    # A permissive old contract demonstrates the false PASS, rather than a count-only error.\n    _write_contract(tmp_path, min_columns=0)\n    _fake(\n        tmp_path / \"psql\",\n        f'echo \"psql $*\" >> \"{log}\"\\n'\n        'echo \"RO_CONFIRMED=on pgoptions_honored=on\"\\n'\n        'case \"$*\" in\\n'\n        '  *\"version()\"*) echo \"on|PostgreSQL fake|sahool|probe_user|local|f\";;\\n'\n        \"  *\\\"WITH expected\\\"*\\\"'column','alpha','extra'\\\"*) echo '2|v001.sql|column|alpha|extra';;\\n\"\n        \"esac\\nexit 0\\n\",\n    )\n    result = _run(tmp_path)\n    assert result.returncode == 0, result.stdout + result.stderr\n    assert \"SCHEMA_INSPECTION status=INCOMPLETE read_only=true\" in result.stdout\n    assert \"expected_columns=1 present_columns=0\" in result.stdout\n    assert \"first_missing=v001.sql\" in result.stdout\n    assert \"'column','alpha','extra'\" in log.read_text(encoding=\"utf-8\")\n    assert _extracted(tmp_path / \"migrations\")[2] == 1\n" + "\n", encoding="utf-8")
+          PY
+          python -m ruff format "$guard"
+          git add -- "$guard"
+          git commit -m "test(migrations): expose omitted public-qualified column"
+          set +e
+          python -m pytest -q -o addopts= -p no:cacheprovider "$guard" -k test_public_qualified_column_is_queried_and_missing_is_reported --junitxml="$RUNNER_TEMP/verified/qualified-red.xml" | tee "$RUNNER_TEMP/verified/qualified-red.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          test "$rc" = 1
+          python - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "verified"
+          cases = list(ET.parse(out / "qualified-red.xml").iter("testcase"))
+          assert len(cases) == 1
+          failure = cases[0].find("failure")
+          assert failure is not None and "SCHEMA_INSPECTION status=INCOMPLETE" in (failure.text or "")
+          p = pathlib.Path("migrations/probe_schema_state.sh")
+          text = p.read_text(encoding="utf-8")
+          old = r"ALTER TABLE\s+[a-z0-9_]+\s+ADD COLUMN IF NOT EXISTS\s+[a-z0-9_]+"
+          new = r"ALTER TABLE\s+(public\.)?[a-z0-9_]+\s+ADD COLUMN IF NOT EXISTS\s+[a-z0-9_]+"
+          assert text.count(old) == 1
+          text = text.replace(old, new)
+          old_awk = r'{print f"|column|"tolower($3)"|"tolower($NF)}'
+          new_awk = r'{tbl=tolower($3); sub(/^public\./,"",tbl); print f"|column|"tbl"|"tolower($NF)}'
+          assert text.count(old_awk) == 1
+          p.write_text(text.replace(old_awk, new_awk), encoding="utf-8")
+          t = pathlib.Path("tests_v9/test_apply_in_compose_fail_closed.py")
+          text = t.read_text(encoding="utf-8")
+          assert text.count(old) == 1
+          t.write_text(text.replace(old, new), encoding="utf-8")
+          PY
+          bash -n migrations/probe_schema_state.sh
+          python -m ruff format "$guard"
+          python -m pytest -q -o addopts= -p no:cacheprovider "$guard" -k test_public_qualified_column_is_queried_and_missing_is_reported --junitxml="$RUNNER_TEMP/verified/qualified-green.xml" | tee "$RUNNER_TEMP/verified/qualified-green.log"
+          git add -- migrations/probe_schema_state.sh "$guard"
+          git commit -m "fix(migrations): include public-qualified columns in read-only schema probe"
           set +e
           python -m pytest -q -o addopts= -p no:cacheprovider "$guard" -k test_the_schema_probe_contract_matches_the_manifest --junitxml="$RUNNER_TEMP/verified/schema-red.xml" | tee "$RUNNER_TEMP/verified/schema-red.log"
           rc=${PIPESTATUS[0]}
@@ -58,7 +107,7 @@ jobs:
           contract = pathlib.Path("migrations/schema_probe_contract.env")
           old = dict(line.split("=", 1) for line in contract.read_text().splitlines() if "=" in line and not line.startswith("#"))
           assert sha.startswith("bc88d5942122") and old["MANIFEST_SHA256"].startswith("ad138aa8e7a8")
-          assert tables >= int(old["MIN_TABLES"]) and columns >= int(old["MIN_COLUMNS"])
+          assert tables >= int(old["MIN_TABLES"]) and columns > int(old["MIN_COLUMNS"])
           vals = {"MANIFEST_SHA256": sha, "MIN_TABLES": str(tables), "MIN_COLUMNS": str(columns)}
           lines = contract.read_text().splitlines(keepends=True)
           contract.write_text("".join(f"{line.split('=', 1)[0]}={vals[line.split('=', 1)[0]]}\n" if line.split("=", 1)[0] in vals else line for line in lines), encoding="utf-8")
@@ -72,7 +121,7 @@ jobs:
           git commit -m "fix(migrations): regenerate schema probe contract from v295 manifest using repository guard"
           FORMATTED="$(git rev-parse HEAD)"
           git rev-parse "$FORMATTED" "$FORMATTED^{tree}" > "$RUNNER_TEMP/verified/format-identity.txt"
-          git diff --name-status "$SEED" "$FORMATTED" > "$RUNNER_TEMP/verified/format-paths.txt"
+          git diff --name-status "$BASE" "$FORMATTED" > "$RUNNER_TEMP/verified/format-paths.txt"
           git diff --exit-code
           python scripts/ci/guard_mutation_guard.py
           python scripts/ci/capability_traceability_report.py
@@ -107,14 +156,14 @@ jobs:
           print("Derived direct capabilities:", ",".join(data["direct"]) or "NONE")
           PY
           git rev-parse HEAD 'HEAD^{tree}' >> "$RUNNER_TEMP/verified/identity.txt"
-          git -c pack.window=0 -c pack.depth=0 bundle create "$RUNNER_TEMP/verified/carrier.bundle" refs/heads/measured "^$SEED"
+          git -c pack.window=0 -c pack.depth=0 bundle create "$RUNNER_TEMP/verified/carrier.bundle" refs/heads/measured "^$BASE"
           git diff --binary --full-index "$FORMATTED" HEAD > "$RUNNER_TEMP/verified/generated.patch"
           git diff --name-status "$FORMATTED" HEAD > "$RUNNER_TEMP/verified/paths.txt"
       - name: Preserve generated candidate and evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: farmland-1714-schema-contract-official-generation
+          name: farmland-1714-public-qualified-rebase-official-generation
           path: ${{ runner.temp }}/verified/
           if-no-files-found: warn
           retention-days: 7
