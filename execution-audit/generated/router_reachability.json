@@ -1045,7 +1045,7 @@
     },
     {
       "kind": "router",
-      "line": 34,
+      "line": 36,
       "module": "services.sahool-platform.api.routers.equipment",
       "node_id": "services.sahool-platform.api.routers.equipment:router",
       "route_count": 4,
@@ -1414,7 +1414,7 @@
     },
     {
       "kind": "router",
-      "line": 62,
+      "line": 60,
       "module": "services.sahool-platform.api.routers.irrigation_mpc",
       "node_id": "services.sahool-platform.api.routers.irrigation_mpc:router",
       "route_count": 6,
@@ -2511,7 +2511,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 70,
+  "include_edge_count": 71,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2610,6 +2610,15 @@
       "prefix": null,
       "resolved": false,
       "source": "services.raster-service.test_indicator_provenance_transport:<dynamic-source>",
+      "target": null
+    },
+    {
+      "expression": "fields.router",
+      "line": 175,
+      "module": "services/raster-service/test_timeseries_recent_window_bounds.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.raster-service.test_timeseries_recent_window_bounds:<dynamic-source>",
       "target": null
     },
     {
@@ -3144,7 +3153,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "30acd211b00c9db3a2744e918ad0e961d9d7992c9d0e4573477dc33433994af5",
+  "inventory_sha256": "781da745bf224ddf3479d5772f7763b51867d8e64bad7045266fe08926db2489",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -4030,7 +4039,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 34,
+      "line": 36,
       "module": "services.sahool-platform.api.routers.equipment",
       "node_id": "services.sahool-platform.api.routers.equipment:router",
       "route_count": 4,
@@ -4440,7 +4449,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 62,
+      "line": 60,
       "module": "services.sahool-platform.api.routers.irrigation_mpc",
       "node_id": "services.sahool-platform.api.routers.irrigation_mpc:router",
       "route_count": 6,
@@ -5545,7 +5554,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 64,
+  "unresolved_include_count": 65,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5610,6 +5619,14 @@
       "module": "services.raster-service.test_indicator_provenance_transport",
       "source": null,
       "target_expression": "analysis.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/raster-service/test_timeseries_recent_window_bounds.py",
+      "line": 175,
+      "module": "services.raster-service.test_timeseries_recent_window_bounds",
+      "source": null,
+      "target_expression": "fields.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",

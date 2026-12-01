@@ -8645,7 +8645,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6bfd24a2012c2f13292af346aae95e07bf4f06b406c74bc85f176a0035c60122"
+          "content": "50ecbcfe689e2becead9c485bffbd9d60aec4e71a62c73f3c6ee5d3d5a6cfa56"
         }
       ],
       "name": "migrations/schema_probe_contract.env",

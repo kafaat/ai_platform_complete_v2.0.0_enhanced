@@ -11,10 +11,10 @@
 - Capabilities: **81**
 - Mapped: **77**
 - Unmapped: **4**
-- Multi-dimensional mappings: **46**
-- Files scanned: **7876**
+- Multi-dimensional mappings: **47**
+- Files scanned: **7864**
 - Ambiguous artifacts queued: **272**
-- Unmapped artifacts queued: **3758**
+- Unmapped artifacts queued: **3738**
 
 ## Capability coverage
 
@@ -29,21 +29,21 @@
 | DEC-007 | decision | 4 | 8 | 4 | 3 | 1 | 0 | 5 | 6 |
 | DEC-008 | decision | 0 | 1 | 2 | 1 | 0 | 0 | 1 | 4 |
 | DEC-009 | decision | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
-| DEC-010 | decision | 4 | 93 | 59 | 8 | 0 | 0 | 9 | 5 |
+| DEC-010 | decision | 4 | 93 | 59 | 9 | 0 | 0 | 9 | 5 |
 | FM-001 | farm_management | 17 | 2 | 30 | 12 | 1 | 0 | 49 | 6 |
-| FM-002 | farm_management | 41 | 47 | 100 | 31 | 20 | 35 | 70 | 7 |
+| FM-002 | farm_management | 41 | 47 | 100 | 31 | 20 | 35 | 73 | 7 |
 | FM-003 | farm_management | 15 | 56 | 5 | 62 | 3 | 2 | 18 | 7 |
-| FM-004 | farm_management | 34 | 82 | 74 | 51 | 20 | 15 | 65 | 7 |
-| FM-005 | farm_management | 13 | 0 | 0 | 15 | 6 | 1 | 8 | 5 |
+| FM-004 | farm_management | 34 | 82 | 74 | 51 | 18 | 15 | 65 | 7 |
+| FM-005 | farm_management | 13 | 0 | 0 | 15 | 4 | 1 | 8 | 5 |
 | FM-006 | farm_management | 1 | 0 | 0 | 0 | 2 | 0 | 1 | 3 |
 | FM-007 | farm_management | 9 | 19 | 8 | 0 | 1 | 4 | 9 | 6 |
 | FM-008 | farm_management | 10 | 32 | 5 | 2 | 0 | 0 | 11 | 5 |
 | GIS-001 | gis | 0 | 0 | 1 | 0 | 1 | 0 | 0 | 2 |
 | GIS-002 | gis | 2 | 4 | 0 | 0 | 4 | 0 | 2 | 4 |
-| GIS-003 | gis | 33 | 100 | 11 | 69 | 13 | 4 | 44 | 7 |
+| GIS-003 | gis | 33 | 100 | 11 | 68 | 13 | 4 | 44 | 7 |
 | GIS-004 | gis | 1 | 0 | 1 | 0 | 0 | 0 | 1 | 3 |
 | INT-001 | farm_management | 0 | 3 | 0 | 0 | 0 | 0 | 1 | 2 |
-| INT-002 | farm_management | 8 | 19 | 2 | 100 | 0 | 0 | 24 | 5 |
+| INT-002 | farm_management | 8 | 19 | 2 | 100 | 0 | 0 | 25 | 5 |
 | INT-003 | irrigation | 1 | 0 | 0 | 0 | 0 | 0 | 2 | 2 |
 | INT-004 | precision | 5 | 9 | 8 | 12 | 0 | 0 | 3 | 5 |
 | IRR-001 | irrigation | 0 | 0 | 8 | 0 | 0 | 0 | 1 | 2 |
@@ -58,20 +58,20 @@
 | IRR-010 | irrigation | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | OPS-001 | operations | 0 | 0 | 20 | 9 | 0 | 1 | 4 | 4 |
 | OPS-002 | operations | 4 | 9 | 6 | 4 | 1 | 0 | 8 | 6 |
-| OPS-003 | operations | 10 | 28 | 50 | 19 | 6 | 18 | 24 | 7 |
+| OPS-003 | operations | 10 | 28 | 50 | 20 | 6 | 18 | 25 | 7 |
 | OPS-004 | operations | 3 | 12 | 14 | 12 | 0 | 21 | 28 | 6 |
 | OPS-005 | operations | 2 | 2 | 9 | 14 | 1 | 13 | 12 | 7 |
 | OPS-006 | operations | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| OPS-007 | operations | 0 | 0 | 3 | 0 | 0 | 1 | 2 | 3 |
+| OPS-007 | operations | 1 | 0 | 9 | 1 | 0 | 1 | 4 | 5 |
 | OPS-008 | operations | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | PA-001 | precision | 9 | 34 | 8 | 2 | 2 | 0 | 12 | 6 |
 | PA-002 | precision | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | PA-003 | precision | 4 | 4 | 12 | 1 | 0 | 0 | 5 | 5 |
 | PA-004 | precision | 1 | 0 | 18 | 2 | 0 | 0 | 1 | 4 |
 | PA-005 | precision | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| SAT-001 | satellite | 44 | 100 | 5 | 38 | 7 | 0 | 60 | 6 |
-| SAT-002 | satellite | 0 | 1 | 0 | 1 | 1 | 0 | 5 | 4 |
-| SAT-003 | satellite | 59 | 43 | 5 | 100 | 39 | 5 | 80 | 7 |
+| SAT-001 | satellite | 45 | 100 | 5 | 38 | 6 | 0 | 60 | 6 |
+| SAT-002 | satellite | 0 | 1 | 0 | 1 | 1 | 0 | 4 | 4 |
+| SAT-003 | satellite | 59 | 43 | 5 | 100 | 36 | 5 | 80 | 7 |
 | SAT-004 | satellite | 9 | 4 | 5 | 13 | 3 | 0 | 11 | 6 |
 | SAT-005 | satellite | 6 | 6 | 0 | 1 | 0 | 0 | 14 | 4 |
 | SAT-006 | satellite | 1 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |
@@ -92,12 +92,12 @@
 | SOIL-004 | soil | 3 | 6 | 7 | 3 | 0 | 0 | 0 | 4 |
 | SOIL-005 | soil | 7 | 0 | 0 | 8 | 0 | 0 | 2 | 3 |
 | WX-001 | weather | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
-| WX-002 | weather | 14 | 20 | 6 | 31 | 9 | 1 | 20 | 7 |
+| WX-002 | weather | 14 | 20 | 6 | 31 | 8 | 1 | 20 | 7 |
 | WX-003 | weather | 2 | 6 | 4 | 0 | 0 | 0 | 1 | 4 |
 | WX-004 | weather | 3 | 0 | 22 | 1 | 0 | 0 | 10 | 4 |
 | WX-005 | weather | 3 | 0 | 0 | 1 | 0 | 0 | 4 | 3 |
 | WX-006 | weather | 6 | 1 | 0 | 1 | 0 | 0 | 11 | 4 |
 | WX-007 | weather | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| WX-008 | weather | 3 | 6 | 0 | 2 | 0 | 1 | 3 | 5 |
+| WX-008 | weather | 2 | 6 | 0 | 2 | 0 | 1 | 3 | 5 |
 | WX-009 | weather | 1 | 29 | 0 | 0 | 2 | 0 | 2 | 4 |
 | WX-010 | weather | 2 | 0 | 0 | 3 | 0 | 0 | 2 | 3 |
