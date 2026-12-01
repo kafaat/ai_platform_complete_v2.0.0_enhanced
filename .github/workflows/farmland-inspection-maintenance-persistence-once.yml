@@ -16,7 +16,7 @@ jobs:
           - mode: red
             sha: 453bfdde7f8baa3bea52d1c6bb763aceb1ba76ac
           - mode: green
-            sha: 4306a68b0419728d29b91772cd56a4dbcd5117c5
+            sha: ec5ad94788280a3eaeff14da62a3374a7ed23b27
     env:
       TEST_DATABASE_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
       TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
@@ -68,11 +68,16 @@ jobs:
           else:
               assert f is None, ET.tostring(case)
           PY
+      - name: Run complete inspection PostgreSQL regression on GREEN
+        if: matrix.mode == 'green'
+        run: python -m pytest -q -o addopts= -p no:cacheprovider tests_v9/test_field_task_inspection_live_pg.py --junitxml=/tmp/inspection-full.xml
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: maintenance-pg-${{ matrix.mode }}
-          path: /tmp/maintenance.xml
+          path: |
+            /tmp/maintenance.xml
+            /tmp/inspection-full.xml
           if-no-files-found: warn
           retention-days: 7
 
@@ -81,8 +86,8 @@ jobs:
     timeout-minutes: 75
     env:
       PYTHONDONTWRITEBYTECODE: '1'
-      BASE: 6a0c450a6ab0e05782850c6d08d78a3bbb450548
-      SEED: 4306a68b0419728d29b91772cd56a4dbcd5117c5
+      BASE: c1dcfad8a373cdf67cc70dea6b37bf363aa5c6e4
+      SEED: ec5ad94788280a3eaeff14da62a3374a7ed23b27
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
