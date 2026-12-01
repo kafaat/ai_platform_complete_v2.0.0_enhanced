@@ -217,7 +217,7 @@
     },
     {
       "kind": "router",
-      "line": 37,
+      "line": 38,
       "module": "services.field-management-service.fm_task_inspection",
       "node_id": "services.field-management-service.fm_task_inspection:router",
       "route_count": 7,
@@ -1045,7 +1045,7 @@
     },
     {
       "kind": "router",
-      "line": 36,
+      "line": 34,
       "module": "services.sahool-platform.api.routers.equipment",
       "node_id": "services.sahool-platform.api.routers.equipment:router",
       "route_count": 4,
@@ -2511,7 +2511,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 71,
+  "include_edge_count": 70,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2610,15 +2610,6 @@
       "prefix": null,
       "resolved": false,
       "source": "services.raster-service.test_indicator_provenance_transport:<dynamic-source>",
-      "target": null
-    },
-    {
-      "expression": "fields.router",
-      "line": 175,
-      "module": "services/raster-service/test_timeseries_recent_window_bounds.py",
-      "prefix": null,
-      "resolved": false,
-      "source": "services.raster-service.test_timeseries_recent_window_bounds:<dynamic-source>",
       "target": null
     },
     {
@@ -3153,7 +3144,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "9ad8b5b8c75686ad6d3b48a4c0216b6fce3198416f6d5ef5033d6ff86be97985",
+  "inventory_sha256": "30acd211b00c9db3a2744e918ad0e961d9d7992c9d0e4573477dc33433994af5",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -4039,7 +4030,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 36,
+      "line": 34,
       "module": "services.sahool-platform.api.routers.equipment",
       "node_id": "services.sahool-platform.api.routers.equipment:router",
       "route_count": 4,
@@ -5554,7 +5545,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 65,
+  "unresolved_include_count": 64,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5619,14 +5610,6 @@
       "module": "services.raster-service.test_indicator_provenance_transport",
       "source": null,
       "target_expression": "analysis.router"
-    },
-    {
-      "classification": "review_only_dynamic_or_unresolved_include",
-      "file": "services/raster-service/test_timeseries_recent_window_bounds.py",
-      "line": 175,
-      "module": "services.raster-service.test_timeseries_recent_window_bounds",
-      "source": null,
-      "target_expression": "fields.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",
