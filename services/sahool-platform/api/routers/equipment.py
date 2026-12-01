@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+import json
+
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from core.equipment_intelligence import summarize_equipment
@@ -22,7 +24,7 @@ from api.equipment_models import (
     EquipmentRequest,
     MaintenanceRequest,
 )
-from api.idempotency import _idem_key, _idempotent, model_digest
+from api.idempotency import _idem_key, _idempotent, model_digest, request_digest
 from api.platform_runtime import (
     _emit_domain_event,
     _parse_date,
@@ -32,6 +34,27 @@ from api.platform_runtime import (
 )
 
 router = APIRouter()
+
+
+_INSPECTION_REFERENCE_COLUMN = """
+    SELECT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_attribute
+        WHERE attrelid = to_regclass('public.equipment_maintenance')
+          AND attname = 'inspection_reference' AND attnum > 0 AND NOT attisdropped
+    )
+"""
+
+
+def _maintenance_digest(req: MaintenanceRequest, equipment_id: str) -> str:
+    # Preserve pre-v295 command digests when the optional pointer is absent or null.
+    if req.inspection_reference is None:
+        return request_digest(
+            {
+                "scope": equipment_id,
+                "request": req.model_dump(mode="json", exclude={"inspection_reference"}),
+            }
+        )
+    return model_digest(req, equipment_id)
 
 
 @router.post("/api/v1/equipment", status_code=201)
@@ -161,6 +184,13 @@ async def log_maintenance(
     sched = _parse_date(req.scheduled_date, "scheduled_date")
     performed = _parse_date(req.performed_date, "performed_date")
     async with tenant_connection(user) as conn:
+        # A cached command result must not bypass the field visibility check on a replay.
+        if req.inspection_reference is not None and not await conn.fetchval(
+            "SELECT 1 FROM fields WHERE tenant_id = $1::uuid AND field_id = $2",
+            str(user.tenant_id),
+            req.inspection_reference.field_id,
+        ):
+            raise HTTPException(409, detail="inspection_reference_not_current")
 
         async def _work():
             exists = await conn.fetchval(
@@ -170,11 +200,7 @@ async def log_maintenance(
             )
             if not exists:
                 raise HTTPException(status_code=404, detail="المعدّة غير موجودة")
-            await conn.execute(
-                """INSERT INTO equipment_maintenance
-                    (maintenance_id, tenant_id, equipment_id, kind, status,
-                     scheduled_date, performed_date, cost_usd, notes)
-                   VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9)""",
+            args = (
                 maintenance_id,
                 str(user.tenant_id),
                 equipment_id,
@@ -185,6 +211,44 @@ async def log_maintenance(
                 req.cost_usd,
                 req.notes,
             )
+            reference = (
+                req.inspection_reference.model_dump(mode="json")
+                if req.inspection_reference is not None
+                else None
+            )
+            if reference is None:
+                await conn.execute(
+                    """INSERT INTO equipment_maintenance
+                        (maintenance_id, tenant_id, equipment_id, kind, status,
+                         scheduled_date, performed_date, cost_usd, notes)
+                       VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9)""",
+                    *args,
+                )
+            else:
+                if not await conn.fetchval(_INSPECTION_REFERENCE_COLUMN):
+                    raise HTTPException(409, detail="inspection_maintenance_schema_unavailable")
+                try:
+                    # The DB guard reads the owner's current evidence under the same
+                    # transaction and serialises conflicting changes. No caller assertion
+                    # can grant approval, and no field-management row is written here.
+                    await conn.execute(
+                        """INSERT INTO equipment_maintenance
+                            (maintenance_id, tenant_id, equipment_id, kind, status,
+                             scheduled_date, performed_date, cost_usd, notes, inspection_reference)
+                           VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)""",
+                        *args,
+                        json.dumps(reference),
+                    )
+                except Exception as exc:  # noqa: BLE001 - map only the two expected SQL states
+                    if getattr(exc, "sqlstate", None) == "SH020":
+                        raise HTTPException(409, detail="inspection_reference_not_current") from exc
+                    if (
+                        getattr(exc, "sqlstate", None) == "23505"
+                        and getattr(exc, "constraint_name", None)
+                        == "uq_equipment_maintenance_inspection_version"
+                    ):
+                        raise HTTPException(409, detail="inspection_maintenance_exists") from exc
+                    raise
             # عطل قيد التنفيذ ⇒ حدّث حالة المعدّة (تتبّع تشغيليّ)
             if req.kind == "breakdown" and req.status == "planned":
                 await conn.execute(
@@ -193,15 +257,36 @@ async def log_maintenance(
                     equipment_id,
                     str(user.tenant_id),
                 )
-            await _emit_domain_event(
-                conn,
-                user,
-                "MAINTENANCE_LOGGED",
-                "equipment_maintenance",
-                maintenance_id,
-                {"equipment_id": equipment_id, "kind": req.kind, "status": req.status},
-            )
-            return {"maintenance_id": maintenance_id, "message_ar": "سُجّلت الصيانة"}
+            payload: dict[str, object] = {
+                "equipment_id": equipment_id,
+                "kind": req.kind,
+                "status": req.status,
+            }
+            result: dict[str, object] = {
+                "maintenance_id": maintenance_id,
+                "message_ar": "سُجّلت الصيانة",
+            }
+            if reference is None:
+                await _emit_domain_event(
+                    conn,
+                    user,
+                    "MAINTENANCE_LOGGED",
+                    "equipment_maintenance",
+                    maintenance_id,
+                    payload,
+                )
+            else:
+                await _emit_domain_event(
+                    conn,
+                    user,
+                    "MAINTENANCE_LOGGED",
+                    "equipment_maintenance",
+                    maintenance_id,
+                    payload | {"inspection_reference": reference},
+                    critical=True,
+                )
+                result["inspection_reference"] = reference
+            return result
 
         # idempotent عند توفّر مفتاح (إعادة الموبايل لا تُكرّر)؛ وإلّا تنفيذ عاديّ.
         if idem:
@@ -213,7 +298,7 @@ async def log_maintenance(
                 actor_id=str(user.user_id),
                 tenant_id=str(user.tenant_id),
                 payload={"equipment_id": equipment_id, "maintenance_id": maintenance_id},
-                request_digest=model_digest(req, equipment_id),
+                request_digest=_maintenance_digest(req, equipment_id),
             )
         else:
             result = await _work()
@@ -226,13 +311,28 @@ async def list_maintenance(
     user: UserSchema = Depends(require_permission(Permission.EQUIPMENT_VIEW)),
 ):
     async with tenant_connection(user) as conn:
-        rows = await conn.fetch(
-            "SELECT maintenance_id, kind, status, scheduled_date, performed_date, cost_usd, notes "
-            "FROM equipment_maintenance WHERE equipment_id = $1 AND tenant_id = $2::uuid "
-            "ORDER BY COALESCE(performed_date, scheduled_date) DESC NULLS LAST",
-            equipment_id,
-            str(user.tenant_id),
-        )
+        if await conn.fetchval(_INSPECTION_REFERENCE_COLUMN):
+            rows = await conn.fetch(
+                """SELECT m.maintenance_id, m.kind, m.status, m.scheduled_date,
+                          m.performed_date, m.cost_usd, m.notes,
+                          CASE WHEN EXISTS (
+                              SELECT 1 FROM fields f WHERE f.tenant_id = m.tenant_id
+                              AND f.field_id = m.inspection_reference->>'field_id'
+                          ) THEN m.inspection_reference::text END AS inspection_reference_json
+                   FROM equipment_maintenance m
+                   WHERE m.equipment_id = $1 AND m.tenant_id = $2::uuid
+                   ORDER BY COALESCE(m.performed_date, m.scheduled_date) DESC NULLS LAST""",
+                equipment_id,
+                str(user.tenant_id),
+            )
+        else:
+            rows = await conn.fetch(
+                "SELECT maintenance_id, kind, status, scheduled_date, performed_date, cost_usd, notes "
+                "FROM equipment_maintenance WHERE equipment_id = $1 AND tenant_id = $2::uuid "
+                "ORDER BY COALESCE(performed_date, scheduled_date) DESC NULLS LAST",
+                equipment_id,
+                str(user.tenant_id),
+            )
     return [
         {
             "maintenance_id": r["maintenance_id"],
@@ -243,5 +343,10 @@ async def list_maintenance(
             "cost_usd": float(r["cost_usd"]) if r["cost_usd"] is not None else None,
             "notes": r["notes"],
         }
+        | (
+            {"inspection_reference": json.loads(r["inspection_reference_json"])}
+            if r.get("inspection_reference_json") is not None
+            else {}
+        )
         for r in rows
     ]
