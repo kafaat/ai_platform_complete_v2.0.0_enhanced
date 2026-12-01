@@ -182,9 +182,12 @@ def test_the_bake_file_needs_no_runtime_secret():
         if not line.lstrip().startswith("#")
     )
     names = set(re.findall(r'^variable\s+"([^"]+)"', text, re.M))
-    assert names == {"COMPOSE_PROJECT_NAME", "PIP_INDEX_URL", "PYTORCH_CUDA_IMAGE"}, (
-        f"bake variables are build settings only, got {sorted(names)}"
-    )
+    assert names == {
+        "COMPOSE_PROJECT_NAME",
+        "DEBIAN_MIRROR",
+        "PIP_INDEX_URL",
+        "PYTORCH_CUDA_IMAGE",
+    }, f"bake variables are build settings only, got {sorted(names)}"
     for name in names:
         block = re.search(rf'variable\s+"{name}"\s*\{{([^}}]*)\}}', text)
         assert block and "default" in block.group(1), f"{name} must have a default"
@@ -206,14 +209,19 @@ def _buildx_available() -> bool:
 @pytest.mark.skipif(not _buildx_available(), reason="docker buildx not installed")
 @pytest.mark.parametrize(
     "overrides",
-    [{}, {"PIP_INDEX_URL": "", "PYTORCH_CUDA_IMAGE": ""}, {"PIP_INDEX_URL": "https://m/simple"}],
+    [
+        {},
+        {"PIP_INDEX_URL": "", "PYTORCH_CUDA_IMAGE": "", "DEBIAN_MIRROR": ""},
+        {"PIP_INDEX_URL": "https://m/simple"},
+        {"DEBIAN_MIRROR": "https://mirrors.aliyun.com"},
+    ],
 )
 def test_bake_resolves_args_like_compose_interpolates_them(overrides, tmp_path):
     """`docker buildx bake --print` (no daemon needed) against Compose's `${VAR:-default}`."""
     env = {
         k: v
         for k, v in os.environ.items()
-        if k not in {"PIP_INDEX_URL", "PYTORCH_CUDA_IMAGE", "COMPOSE_PROJECT_NAME"}
+        if k not in {"PIP_INDEX_URL", "PYTORCH_CUDA_IMAGE", "COMPOSE_PROJECT_NAME", "DEBIAN_MIRROR"}
     }
     env.update(overrides)
     env.setdefault("DOCKER_CONFIG", str(tmp_path))
