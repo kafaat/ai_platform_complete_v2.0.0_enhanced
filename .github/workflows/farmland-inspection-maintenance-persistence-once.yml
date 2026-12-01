@@ -1,0 +1,155 @@
+name: Farmland inspection maintenance persistence (isolated)
+on:
+  push:
+    branches: [ci/farmland-inspection-maintenance-persistence-20261201]
+    paths: ['.github/workflows/farmland-inspection-maintenance-persistence-once.yml']
+permissions:
+  contents: read
+jobs:
+  pg:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: red
+            sha: 453bfdde7f8baa3bea52d1c6bb763aceb1ba76ac
+          - mode: green
+            sha: 9f963faf88bafee337b38e12f776e7db1e00f799
+    env:
+      TEST_DATABASE_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+      TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+      JWT_SECRET: test_secret_min_32_chars_for_sahool_v9
+      FIELD_TASK_CERTIFICATION_REQUIRED: "1"
+      PGPASSWORD: test_password
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "${{ matrix.sha }}" && git rev-parse 'HEAD^{tree}'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: pip install -r tests_v9/requirements-test.txt -r requirements-irr-f01-test.txt
+      - name: Disposable PostgreSQL / PostGIS (repository test image)
+        run: |
+          set -euo pipefail
+          scripts/ci/build_postgis_test_image.sh public.ecr.aws/docker/library/postgres@sha256:d4a8e1f88f475ee3e0137fa89d21ebc59f6c6ab16bf369ee92907607cc3455ae 15 sahool-postgis-15:ci
+          docker run -d --name sahool-pg -e POSTGRES_DB=sahool_test -e POSTGRES_USER=sahool_test -e POSTGRES_PASSWORD=test_password -p 5433:5432 --pull=never sahool-postgis-15:ci
+          bash scripts/ci/provision_pg_client.sh sahool-pg
+          export PATH="${RUNNER_TEMP}/pg-client-shims:$PATH"
+          for i in $(seq 1 30); do
+            pg_isready -h localhost -p 5433 -U sahool_test && break
+            sleep 2
+          done
+          pg_isready -h localhost -p 5433 -U sahool_test
+          bash scripts/ci/apply_migration_manifest.sh --port 5433 --user sahool_test --db sahool_test
+      - name: Measure exact endpoint regression with restricted role
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          set +e
+          python -m pytest -q -o addopts= -p no:cacheprovider tests_v9/test_field_task_inspection_live_pg.py -k test_approved_inspection_creates_one_durable_planned_maintenance --junitxml=/tmp/maintenance.xml
+          rc=$?
+          set -e
+          if [ "$MODE" = red ]; then test "$rc" = 1; else test "$rc" = 0; fi
+          python - <<'PY'
+          import os, xml.etree.ElementTree as ET
+          cases = list(ET.parse('/tmp/maintenance.xml').iter('testcase'))
+          assert len(cases) == 1, cases
+          case = cases[0]
+          assert case.find('skipped') is None and case.find('error') is None
+          f = case.find('failure')
+          if os.environ['MODE'] == 'red':
+              assert f is not None and 'assert 201 == 409' in (f.text or ''), ET.tostring(case)
+          else:
+              assert f is None, ET.tostring(case)
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: maintenance-pg-${{ matrix.mode }}
+          path: /tmp/maintenance.xml
+          if-no-files-found: warn
+          retention-days: 7
+
+  regenerate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      BASE: 6a0c450a6ab0e05782850c6d08d78a3bbb450548
+      SEED: 9f963faf88bafee337b38e12f776e7db1e00f799
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.SEED }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install existing declared dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install -c constraints-ci-tools.txt ruff
+          python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt
+          python -m pip check
+      - name: Official regeneration and immutable source binding
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/verified"
+          test "$(git rev-parse HEAD)" = "$SEED"
+          git merge-base --is-ancestor "$BASE" HEAD
+          git diff --exit-code
+          git switch -c measured
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rev-parse HEAD 'HEAD^{tree}' "$BASE" "$BASE^{tree}" > "$RUNNER_TEMP/verified/identity.txt"
+          python scripts/ci/guard_mutation_guard.py
+          python scripts/ci/capability_traceability_report.py
+          git add -- capabilities/generated
+          bash scripts/ci/regenerate_all_generated.sh
+          git add -u
+          python scripts/ci/capability_traceability_report.py
+          if ! git diff --quiet -- capabilities/generated; then
+            git add -- capabilities/generated
+            bash scripts/ci/regenerate_all_generated.sh
+          fi
+          python -m pytest -q -o addopts= -p no:cacheprovider tests/architecture/test_capability_traceability.py | tee "$RUNNER_TEMP/verified/traceability.log"
+          test -z "$(git ls-files --others --exclude-standard)"
+          git add -u
+          git -c core.whitespace=cr-at-eol diff --cached --check
+          python scripts/architecture/build_platform_catalog.py --check
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations ':(exclude)frontend/src/lib/platformCatalog.generated.ts' ':(exclude)migrations/MANIFEST.md'
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: regenerate inspection maintenance persistence artifacts"
+          fi
+          git diff --exit-code "$SEED" HEAD -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations ':(exclude)frontend/src/lib/platformCatalog.generated.ts' ':(exclude)migrations/MANIFEST.md'
+          git diff --exit-code
+          python scripts/release/validate_release_package.py | tee "$RUNNER_TEMP/verified/release.log"
+          set +e
+          python scripts/ci/pr_capability_impact_gate.py --base "$BASE" --head HEAD --output "$RUNNER_TEMP/verified/capability-impact.json" > "$RUNNER_TEMP/verified/capability.log"
+          RC=$?
+          set -e
+          test "$RC" -le 1
+          python - "$RUNNER_TEMP/verified/capability-impact.json" <<'PY'
+          import json, pathlib, sys
+          data = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          print("Derived direct capabilities:", ",".join(data["direct"]) or "NONE")
+          PY
+          git rev-parse HEAD 'HEAD^{tree}' >> "$RUNNER_TEMP/verified/identity.txt"
+          git -c pack.window=0 -c pack.depth=0 bundle create "$RUNNER_TEMP/verified/carrier.bundle" refs/heads/measured "^$SEED"
+          git diff --binary --full-index "$SEED" HEAD > "$RUNNER_TEMP/verified/generated.patch"
+          git diff --name-status "$SEED" HEAD > "$RUNNER_TEMP/verified/paths.txt"
+      - name: Preserve generated candidate and evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: farmland-inspection-maintenance-official-generation
+          path: ${{ runner.temp }}/verified/
+          if-no-files-found: warn
+          retention-days: 7
