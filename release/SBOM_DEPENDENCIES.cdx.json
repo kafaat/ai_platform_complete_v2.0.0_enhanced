@@ -236,6 +236,19 @@
       "version": "6.5.0"
     },
     {
+      "bom-ref": "urn:uuid:fc7a5b7090c43b4d118d00e3defe3abd",
+      "name": "@types/dom-mediacapture-record",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "frontend/package.json"
+        }
+      ],
+      "purl": "pkg:npm/@types/dom-mediacapture-record@1.0.22",
+      "type": "library",
+      "version": "1.0.22"
+    },
+    {
       "bom-ref": "urn:uuid:1f1b0575e78c95e6c7f469beaf0e750c",
       "name": "@types/leaflet",
       "properties": [
@@ -444,6 +457,19 @@
       "version": "1.0.4"
     },
     {
+      "bom-ref": "urn:uuid:22f247f8b531cf1b7e4a185e468217ed",
+      "name": "livekit-client",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "frontend/package.json"
+        }
+      ],
+      "purl": "pkg:npm/livekit-client@2.23.0",
+      "type": "library",
+      "version": "2.23.0"
+    },
+    {
       "bom-ref": "urn:uuid:4c408564a504b034f9f1c7df4eeccf82",
       "name": "lucide-react",
       "properties": [
@@ -535,7 +561,7 @@
       "version": "5.0.0"
     },
     {
-      "bom-ref": "urn:uuid:c43f2040142e7e1690f2d136fcbd64cf",
+      "bom-ref": "urn:uuid:55c22ca8ebf2150ad9479854b3436224",
       "name": "react-router",
       "properties": [
         {
@@ -543,9 +569,9 @@
           "value": "frontend/package.json"
         }
       ],
-      "purl": "pkg:npm/react-router@8.3.0",
+      "purl": "pkg:npm/react-router@8.5.1",
       "type": "library",
-      "version": "8.3.0"
+      "version": "8.5.1"
     },
     {
       "bom-ref": "urn:uuid:03199d62ae34a1eec6e116ac0971c767",
@@ -559,6 +585,19 @@
       "purl": "pkg:npm/react-window@1.8.11",
       "type": "library",
       "version": "1.8.11"
+    },
+    {
+      "bom-ref": "urn:uuid:b1ff0e03ae4a653edb78ee1c5b26cedf",
+      "name": "read-excel-file",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "frontend/package.json"
+        }
+      ],
+      "purl": "pkg:npm/read-excel-file@9.3.14",
+      "type": "library",
+      "version": "9.3.14"
     },
     {
       "bom-ref": "urn:uuid:8f87e63e4806b3c70454d12a898035dd",
@@ -652,7 +691,7 @@
       "version": "8.46.0"
     },
     {
-      "bom-ref": "urn:uuid:4607b3de152ae67b08bb9ea52d14604e",
+      "bom-ref": "urn:uuid:8d1b60ad187d0406a0c8775f74a20cab",
       "name": "vite",
       "properties": [
         {
@@ -660,12 +699,12 @@
           "value": "frontend/package.json"
         }
       ],
-      "purl": "pkg:npm/vite@8.0.16",
+      "purl": "pkg:npm/vite@8.3.5",
       "type": "library",
-      "version": "8.0.16"
+      "version": "8.3.5"
     },
     {
-      "bom-ref": "urn:uuid:227520c8af697ce4d4fa7878e7f93f25",
+      "bom-ref": "urn:uuid:2f07dbbe58dc4463d1e7fdfa92abcec6",
       "name": "vitest",
       "properties": [
         {
@@ -673,9 +712,9 @@
           "value": "frontend/package.json"
         }
       ],
-      "purl": "pkg:npm/vitest@5.0.2",
+      "purl": "pkg:npm/vitest@5.0.5",
       "type": "library",
-      "version": "5.0.2"
+      "version": "5.0.5"
     },
     {
       "bom-ref": "urn:uuid:b7808827cbd779d6bed26d77395db77c",
@@ -719,6 +758,32 @@
       "purl": "pkg:pypi/aiogram@3.31.0",
       "type": "library",
       "version": "3.31.0"
+    },
+    {
+      "bom-ref": "urn:uuid:19c631740821e7381338b1c68cb790e3",
+      "name": "aiomqtt",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "requirements-irr-f01-test.txt"
+        }
+      ],
+      "purl": "pkg:pypi/aiomqtt@2.5.1",
+      "type": "library",
+      "version": "2.5.1"
+    },
+    {
+      "bom-ref": "urn:uuid:6a7360cc2f05235d71b48db5dbecb350",
+      "name": "amqtt",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "requirements-irr-f01-test.txt"
+        }
+      ],
+      "purl": "pkg:pypi/amqtt@0.12.2",
+      "type": "library",
+      "version": "0.12.2"
     },
     {
       "bom-ref": "urn:uuid:18ef35a04cd991de5c8098cdefc1f2a2",
@@ -773,12 +838,29 @@
         },
         {
           "name": "sahool:source-manifest",
+          "value": "services/indicators-service/requirements.txt"
+        },
+        {
+          "name": "sahool:source-manifest",
           "value": "services/scout-ingest-service/requirements.txt"
         }
       ],
       "purl": "pkg:pypi/asyncpg@0.30.0",
       "type": "library",
       "version": "0.30.0"
+    },
+    {
+      "bom-ref": "urn:uuid:10c1e4ac2fbff2dfd3760b938250fa08",
+      "name": "asyncpg",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "requirements-irr-f01-test.txt"
+        }
+      ],
+      "purl": "pkg:pypi/asyncpg@0.31.0",
+      "type": "library",
+      "version": "0.31.0"
     },
     {
       "bom-ref": "urn:uuid:2c6a2c571768674b63a48375a926a6cd",
@@ -796,6 +878,36 @@
       "purl": "pkg:pypi/attrs@26.1.0",
       "type": "library",
       "version": "26.1.0"
+    },
+    {
+      "bom-ref": "urn:uuid:cbaaaedd65c55d9a912512f972539c14",
+      "name": "av",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/realtime-agent/requirements.txt"
+        }
+      ],
+      "purl": "pkg:pypi/av@19.0.2",
+      "type": "library",
+      "version": "19.0.2"
+    },
+    {
+      "bom-ref": "urn:uuid:3b6c54ed75e8f8528b85944e7f4d5379",
+      "name": "bcrypt",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/auth/requirements.txt"
+        },
+        {
+          "name": "sahool:source-manifest",
+          "value": "tests_v9/requirements-test.txt"
+        }
+      ],
+      "purl": "pkg:pypi/bcrypt@5.0.0",
+      "type": "library",
+      "version": "5.0.0"
     },
     {
       "bom-ref": "urn:uuid:44dcdcd07ce45e64679f3350c4db3319",
@@ -1007,7 +1119,7 @@
         },
         {
           "name": "sahool:source-manifest",
-          "value": "services/edge-inference/requirements.txt"
+          "value": "services/edge-inference/requirements-common.txt"
         },
         {
           "name": "sahool:source-manifest",
@@ -1048,6 +1160,10 @@
         {
           "name": "sahool:source-manifest",
           "value": "services/raster-service/requirements.txt"
+        },
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/realtime-session/requirements.txt"
         },
         {
           "name": "sahool:source-manifest",
@@ -1106,6 +1222,32 @@
       "purl": "pkg:pypi/fastapi@0.141.1",
       "type": "library",
       "version": "0.141.1"
+    },
+    {
+      "bom-ref": "urn:uuid:25bd2e64e3867b7f5e2d9b9faab12b8d",
+      "name": "faster-whisper",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/realtime-agent/requirements.txt"
+        }
+      ],
+      "purl": "pkg:pypi/faster-whisper@1.2.1",
+      "type": "library",
+      "version": "1.2.1"
+    },
+    {
+      "bom-ref": "urn:uuid:ffe0a6ac74a39cf0a1725c531f73d291",
+      "name": "flatbuffers",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/tts-service/requirements-piper.txt"
+        }
+      ],
+      "purl": "pkg:pypi/flatbuffers@25.12.19",
+      "type": "library",
+      "version": "25.12.19"
     },
     {
       "bom-ref": "urn:uuid:f59613a1d91b65521623bc7546b0cb8c",
@@ -1182,6 +1324,10 @@
       "properties": [
         {
           "name": "sahool:source-manifest",
+          "value": "requirements-irr-f01-test.txt"
+        },
+        {
+          "name": "sahool:source-manifest",
           "value": "services/ai_agronomist/requirements.txt"
         },
         {
@@ -1190,11 +1336,23 @@
         },
         {
           "name": "sahool:source-manifest",
+          "value": "services/field-management-service/requirements.txt"
+        },
+        {
+          "name": "sahool:source-manifest",
           "value": "services/indicators-service/requirements.txt"
         },
         {
           "name": "sahool:source-manifest",
           "value": "services/raster-tiler-service/requirements.txt"
+        },
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/realtime-agent/requirements.txt"
+        },
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/realtime-session/requirements.txt"
         },
         {
           "name": "sahool:source-manifest",
@@ -1310,6 +1468,45 @@
       "version": "1.1.2"
     },
     {
+      "bom-ref": "urn:uuid:e34182d1c3f08734e464515bc73a4f0a",
+      "name": "livekit",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "tests/acceptance/livekit/requirements.txt"
+        }
+      ],
+      "purl": "pkg:pypi/livekit@1.1.21",
+      "type": "library",
+      "version": "1.1.21"
+    },
+    {
+      "bom-ref": "urn:uuid:c50033829a8688407821438a404bacf9",
+      "name": "livekit-agents",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/realtime-agent/requirements.txt"
+        }
+      ],
+      "purl": "pkg:pypi/livekit-agents@1.8.8",
+      "type": "library",
+      "version": "1.8.8"
+    },
+    {
+      "bom-ref": "urn:uuid:5cbdf67c417ef09ba3bcae61e0fc6788",
+      "name": "livekit-api",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/realtime-session/requirements.txt"
+        }
+      ],
+      "purl": "pkg:pypi/livekit-api@1.2.2",
+      "type": "library",
+      "version": "1.2.2"
+    },
+    {
       "bom-ref": "urn:uuid:1437454b377f67fd3401dc578ac7eaf1",
       "name": "markupsafe",
       "properties": [
@@ -1422,7 +1619,72 @@
       "version": "2.5.3"
     },
     {
-      "bom-ref": "urn:uuid:00f04552e5c0485d79599fd47413d0bc",
+      "bom-ref": "urn:uuid:4661059766a6d4dbd241994967bd6360",
+      "name": "numpy",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/realtime-agent/requirements.txt"
+        }
+      ],
+      "purl": "pkg:pypi/numpy@2.5.4",
+      "type": "library",
+      "version": "2.5.4"
+    },
+    {
+      "bom-ref": "urn:uuid:f2b3ebe6b1a2e6c95443c4ca14b39c41",
+      "name": "numpy",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/tts-service/requirements-piper.txt"
+        }
+      ],
+      "purl": "pkg:pypi/numpy@2.5.5",
+      "type": "library",
+      "version": "2.5.5"
+    },
+    {
+      "bom-ref": "urn:uuid:bb05930c5b555bcf778fce6ef871d753",
+      "name": "onnxruntime",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/tts-service/requirements-piper.txt"
+        }
+      ],
+      "purl": "pkg:pypi/onnxruntime@1.32.0",
+      "type": "library",
+      "version": "1.32.0"
+    },
+    {
+      "bom-ref": "urn:uuid:868b140feb7c66aa8459acdeb6253511",
+      "name": "opentelemetry-api",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/realtime-agent/requirements.txt"
+        }
+      ],
+      "purl": "pkg:pypi/opentelemetry-api@1.45.2",
+      "type": "library",
+      "version": "1.45.2"
+    },
+    {
+      "bom-ref": "urn:uuid:9d0c71936196c0bf4a8be8e46276b674",
+      "name": "opentelemetry-exporter-otlp",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/realtime-agent/requirements.txt"
+        }
+      ],
+      "purl": "pkg:pypi/opentelemetry-exporter-otlp@1.45.2",
+      "type": "library",
+      "version": "1.45.2"
+    },
+    {
+      "bom-ref": "urn:uuid:513ab03216714153b8c4e547194a3110",
       "name": "opentelemetry-exporter-otlp-proto-http",
       "properties": [
         {
@@ -1442,12 +1704,12 @@
           "value": "tests_v9/requirements-test.txt"
         }
       ],
-      "purl": "pkg:pypi/opentelemetry-exporter-otlp-proto-http@1.45.1",
+      "purl": "pkg:pypi/opentelemetry-exporter-otlp-proto-http@1.45.2",
       "type": "library",
-      "version": "1.45.1"
+      "version": "1.45.2"
     },
     {
-      "bom-ref": "urn:uuid:afb0801de3ed6c33c7d6a83f310ce33a",
+      "bom-ref": "urn:uuid:cc98cb68b606477a859974d309672d72",
       "name": "opentelemetry-instrumentation-fastapi",
       "properties": [
         {
@@ -1467,12 +1729,12 @@
           "value": "tests_v9/requirements-test.txt"
         }
       ],
-      "purl": "pkg:pypi/opentelemetry-instrumentation-fastapi@0.66b1",
+      "purl": "pkg:pypi/opentelemetry-instrumentation-fastapi@0.66b2",
       "type": "library",
-      "version": "0.66b1"
+      "version": "0.66b2"
     },
     {
-      "bom-ref": "urn:uuid:789f85209bb587dd7e3372b9df5df616",
+      "bom-ref": "urn:uuid:6c715ae142bfd1b363692ebc8563ac1c",
       "name": "opentelemetry-sdk",
       "properties": [
         {
@@ -1485,6 +1747,10 @@
         },
         {
           "name": "sahool:source-manifest",
+          "value": "services/realtime-agent/requirements.txt"
+        },
+        {
+          "name": "sahool:source-manifest",
           "value": "services/sahool-platform/api/requirements.txt"
         },
         {
@@ -1492,9 +1758,35 @@
           "value": "tests_v9/requirements-test.txt"
         }
       ],
-      "purl": "pkg:pypi/opentelemetry-sdk@1.45.1",
+      "purl": "pkg:pypi/opentelemetry-sdk@1.45.2",
       "type": "library",
-      "version": "1.45.1"
+      "version": "1.45.2"
+    },
+    {
+      "bom-ref": "urn:uuid:84407c5636a0f783dbf74dafbc53b54e",
+      "name": "packaging",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/tts-service/requirements-piper.txt"
+        }
+      ],
+      "purl": "pkg:pypi/packaging@26.3",
+      "type": "library",
+      "version": "26.3"
+    },
+    {
+      "bom-ref": "urn:uuid:1b921841f6145052fcdbb3c7e178fec1",
+      "name": "pathvalidate",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/tts-service/requirements-piper.txt"
+        }
+      ],
+      "purl": "pkg:pypi/pathvalidate@3.3.1",
+      "type": "library",
+      "version": "3.3.1"
     },
     {
       "bom-ref": "urn:uuid:afe1b7da82665a86281604bac4f3a897",
@@ -1508,6 +1800,19 @@
       "purl": "pkg:pypi/pcse@6.0.13",
       "type": "library",
       "version": "6.0.13"
+    },
+    {
+      "bom-ref": "urn:uuid:78ab3150d14479aaf7e77e33bbf14afe",
+      "name": "piper-tts",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/tts-service/requirements-piper.txt"
+        }
+      ],
+      "purl": "pkg:pypi/piper-tts@1.8.0",
+      "type": "library",
+      "version": "1.8.0"
     },
     {
       "bom-ref": "urn:uuid:c0e9bfaa8c36079d8a5e21279cd2d023",
@@ -1546,6 +1851,19 @@
       "purl": "pkg:pypi/prometheus-client@0.20.0",
       "type": "library",
       "version": "0.20.0"
+    },
+    {
+      "bom-ref": "urn:uuid:a6febefcbb34d2967ce45a0d1cd9043d",
+      "name": "protobuf",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/tts-service/requirements-piper.txt"
+        }
+      ],
+      "purl": "pkg:pypi/protobuf@7.36.2",
+      "type": "library",
+      "version": "7.36.2"
     },
     {
       "bom-ref": "urn:uuid:457adf3caa7f7fea95e00c526bd26fba",
@@ -1594,7 +1912,11 @@
         },
         {
           "name": "sahool:source-manifest",
-          "value": "services/edge-inference/requirements.txt"
+          "value": "services/edge-inference/requirements-common.txt"
+        },
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/field-management-service/requirements.txt"
         },
         {
           "name": "sahool:source-manifest",
@@ -1627,6 +1949,10 @@
         {
           "name": "sahool:source-manifest",
           "value": "services/raster-service/requirements.txt"
+        },
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/realtime-session/requirements.txt"
         },
         {
           "name": "sahool:source-manifest",
@@ -1705,6 +2031,19 @@
         }
       ],
       "purl": "pkg:pypi/pydantic-settings@2.15.0",
+      "type": "library",
+      "version": "2.15.0"
+    },
+    {
+      "bom-ref": "urn:uuid:eeb97aad5d576d3ed18fd1418643ada7",
+      "name": "pyjwt",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "requirements-irr-f01-test.txt"
+        }
+      ],
+      "purl": "pkg:pypi/pyjwt@2.15.0",
       "type": "library",
       "version": "2.15.0"
     },
@@ -2090,6 +2429,19 @@
       "version": "9.1.1"
     },
     {
+      "bom-ref": "urn:uuid:7a22e33c84c7019470e0d89987937e2b",
+      "name": "pytest",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "requirements-irr-f01-test.txt"
+        }
+      ],
+      "purl": "pkg:pypi/pytest@9.2.0",
+      "type": "library",
+      "version": "9.2.0"
+    },
+    {
       "bom-ref": "urn:uuid:7bc6afbc47dbab14f1a8264f80d8678e",
       "name": "pytest-asyncio",
       "properties": [
@@ -2101,6 +2453,19 @@
       "purl": "pkg:pypi/pytest-asyncio@1.4.0",
       "type": "library",
       "version": "1.4.0"
+    },
+    {
+      "bom-ref": "urn:uuid:b9ac1ad73b20b1f91ce054d9d023eef4",
+      "name": "pytest-asyncio",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "requirements-irr-f01-test.txt"
+        }
+      ],
+      "purl": "pkg:pypi/pytest-asyncio@1.5.0",
+      "type": "library",
+      "version": "1.5.0"
     },
     {
       "bom-ref": "urn:uuid:375aaea016baedad0b546ce1e96817bc",
@@ -2135,6 +2500,10 @@
         {
           "name": "sahool:source-manifest",
           "value": "services/sahool-platform/api/requirements.txt"
+        },
+        {
+          "name": "sahool:source-manifest",
+          "value": "tests_v9/requirements-test.txt"
         }
       ],
       "purl": "pkg:pypi/python-multipart@0.0.31",
@@ -2183,6 +2552,19 @@
       "purl": "pkg:pypi/rasterio@1.3.10",
       "type": "library",
       "version": "1.3.10"
+    },
+    {
+      "bom-ref": "urn:uuid:07fb5fa3bedbe5e7b106714bcf0fcc4f",
+      "name": "rasterio",
+      "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/ai_agronomist/requirements.txt"
+        }
+      ],
+      "purl": "pkg:pypi/rasterio@1.4.4",
+      "type": "library",
+      "version": "1.4.4"
     },
     {
       "bom-ref": "urn:uuid:800ec9cf29af9310220ca592594d4211",
@@ -2320,6 +2702,10 @@
         {
           "name": "sahool:source-manifest",
           "value": "services/sahool-platform/api/requirements.txt"
+        },
+        {
+          "name": "sahool:source-manifest",
+          "value": "tests_v9/requirements-test.txt"
         }
       ],
       "purl": "pkg:pypi/scikit-learn@1.5.2",
@@ -2347,6 +2733,10 @@
       "bom-ref": "urn:uuid:90e040c43011ba4a448dc7b298197ca9",
       "name": "shapely",
       "properties": [
+        {
+          "name": "sahool:source-manifest",
+          "value": "services/ai_agronomist/requirements.txt"
+        },
         {
           "name": "sahool:source-manifest",
           "value": "services/sahool-platform/api/requirements.txt"
