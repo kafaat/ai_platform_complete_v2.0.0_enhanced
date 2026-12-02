@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -147,6 +148,23 @@ def evaluate_advisor_response(binding: dict[str, Any], response: Any) -> dict[st
         problems.append("advisor_must_be_advisory_only")
     if response.get("confidence_calibrated") is not False:
         problems.append("confidence_calibration_unproven")
+    # #1725: nullable confidence means NOT MEASURED, not a measured zero.
+    # Older advisory responses may omit the field; never require a numeric value.
+    if "confidence" in response:
+        value = response["confidence"]
+        if value is not None and (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not 0 <= value <= 1
+            or (isinstance(value, float) and not math.isfinite(value))
+        ):
+            problems.append("confidence_value_invalid")
+    if "confidence_unscored" in response:
+        unscored = response["confidence_unscored"]
+        if not isinstance(unscored, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in unscored.items()
+        ):
+            problems.append("confidence_unscored_invalid")
     if response.get("pending_approvals"):
         problems.append("unexpected_advisor_approval_request")
     annotations = response.get("annotations")
@@ -185,10 +203,22 @@ def evaluate_advisor_response(binding: dict[str, Any], response: Any) -> dict[st
             problems.append("negative_rag_case_not_degraded")
         elif not response.get("rag_unavailable_reason"):
             missing.append("negative_rag_reason_missing")
+    elif binding["knowledge_required"]:
+        # A positive knowledge case cannot pass without an approved readable corpus.
+        if response.get("rag_available") is not True:
+            missing.append("rag_unavailable")
+        elif not rag:
+            missing.append("no_knowledge_citations_for_knowledge_case")
+    elif response.get("rag_available") is False:
+        # Non-knowledge cases remain testable without RAG, but degradation must
+        # be explicit. Other guards (tenant, citations, owner, audit) still run.
+        reason = response.get("rag_unavailable_reason")
+        if not isinstance(reason, str) or not reason.strip():
+            missing.append("rag_unavailable_reason_missing")
+        if rag:
+            problems.append("rag_unavailable_but_annotations_present")
     elif response.get("rag_available") is not True:
-        missing.append("rag_unavailable")
-    elif binding["knowledge_required"] and not rag:
-        missing.append("no_knowledge_citations_for_knowledge_case")
+        missing.append("rag_availability_undetermined")
     if problems:
         status = "FAIL"
     elif missing:
