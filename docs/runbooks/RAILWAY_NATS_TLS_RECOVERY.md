@@ -16,7 +16,7 @@ Railway resources, generates the secrets and runs the live stages.
 | `Dockerfile.init`, `init-nats-volume.sh` | One-shot root job for a NEW EMPTY volume: ownership handoff + fresh CA and CA-issued leaf. |
 | `nats_ca_materialize.py`, `nats_ca_materialize.b64` | Client CA adapter (public CA in, `SSL_CERT_DIR` out, then `exec`) and its committed bootstrap blob. |
 | `Dockerfile.acceptance`, `nats_acceptance.py`, `nats_acl_matrix.py`, `requirements-acceptance.txt` | Manual acceptance job: stages `preflight`, `write`, `read`. |
-| `tests_v9/test_railway_nats_adapter.py` | 149 unit tests + 1 opt-in Docker test (149 passed, 1 skipped by default). |
+| `tests_v9/test_railway_nats_adapter.py` | 152 unit tests + 1 opt-in Docker test (152 passed, 1 skipped by default). |
 
 Build context for all images is the **repository root** (they copy `nats/` and `scripts/tls/`).
 Set `RAILWAY_DOCKERFILE_PATH=deploy/railway/nats/Dockerfile.<name>`, root directory `/`.
@@ -174,7 +174,7 @@ exit 0 only if all checks pass. The job connects only to the broker FQDN.
    "already acknowledged", each durable is re-read and must equal the consumer the write receipt recorded (name,
    creation time, filter, deliver subject) AND the full source ACK contract (explicit ack, ack_wait 120, max_deliver -1,
    deliver all, `_INBOX.` deliver subject); a recreated durable or a changed ack policy fails with zero binds and
-   zero ACKs. The `read-verified` receipt stores that consumer identity plus the SHA-256 of the write receipt, and a
+   zero ACKs. The check repeats on the consumer snapshot taken after the delivery wait, so a consumer changed meanwhile cannot supply an `ack_floor`. The `read-verified` receipt stores that consumer identity plus the SHA-256 of the write receipt, and a
    recovery run refuses a verified receipt that is not bound to this run's write receipt. Then: no publish, create, update, delete or purge. Phase A delivers and
    verifies, WITHOUT acknowledging: stream creation time unchanged, broker server id changed, existing durables bound,
    subject, byte length, sha256 and stream sequence of BOTH messages. Any failed guard or missing or mismatched message

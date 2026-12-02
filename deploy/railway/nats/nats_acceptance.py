@@ -1094,6 +1094,24 @@ async def stage_read(cfg, rep: Report):
                 need.discard(mid)
             for mid in sorted(need):
                 ci2 = await js.consumer_info(STREAM, durable)
+                # The consumer may have changed during the wait: its ack_floor counts only if THIS snapshot
+                # is still the original consumer with the full source ACK contract.
+                try:
+                    facts2 = durable_facts(ci2)
+                except (AttributeError, TypeError, ValueError):
+                    facts2 = {}
+                id2_ok, id2_detail = durable_identity_ok(
+                    facts2,
+                    durable,
+                    None if expected_durables is None else expected_durables.get(durable, {}),
+                )
+                if not id2_ok:
+                    rep.check(
+                        f"durable_identity_matches_write_receipt_after_wait:{mid}",
+                        False,
+                        id2_detail,
+                    )
+                    continue  # ack_floor of a different consumer is never evidence
                 want = wanted[mid]
                 already = (
                     recovery

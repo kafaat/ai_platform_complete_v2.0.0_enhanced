@@ -2352,3 +2352,48 @@ def test_a_failed_post_link_directory_fsync_is_not_trusted_until_durable(tmp_pat
     before = final.read_bytes()
     assert acc.load_receipt(cfg, "write-intent")["receipt_kind"] == "write-intent"
     assert final.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"created": "2026-12-09T00:00:00+00:00"}, {"ack_policy": "none"}, {"ack_wait": 30}],
+)
+def test_consumer_changed_after_the_first_snapshot_cannot_supply_already_acked(
+    tmp_path, monkeypatch, change
+):
+    events: list[str] = []
+    cfg, msgs, _js = _read_setup(tmp_path, monkeypatch, events, ack_fail=1)
+    asyncio.run(acc.stage_read(cfg, acc.Report("read", cfg["run_id"])))  # leaves read-verified
+    events2: list[str] = []
+    deliveries = {msgs[1]["durable"]: [FakeMsg(msgs[1], 2, events2, str(tmp_path), cfg["run_id"])]}
+    js2 = ReadJS(events2, deliveries, ack_floor=2)
+    real_info = js2.consumer_info
+    calls = {"n": 0}
+
+    async def info(stream, durable):
+        calls["n"] += 1
+        if calls["n"] == 1 or durable != msgs[0]["durable"]:
+            return await real_info(stream, durable)  # first snapshot: the original consumer
+        js2.override = {
+            "*": change
+        }  # second snapshot (after the wait): changed consumer, high ack_floor
+        return await real_info(stream, durable)
+
+    js2.consumer_info = info
+
+    async def fake_connect(cfg_, identity=None, **kw):
+        nc = FakeNC(js2)
+        nc._server_info = {"server_id": "SRV2", "version": "2.14.6"}
+        return acc.Conn(nc, [])
+
+    monkeypatch.setattr(acc, "connect", fake_connect)
+    rep = acc.Report("read", cfg["run_id"])
+    asyncio.run(acc.stage_read(cfg, rep))
+    assert not rep.ok
+    assert any(
+        c["name"].startswith("durable_identity_matches_write_receipt_after_wait:") and not c["ok"]
+        for c in rep.checks
+    )
+    assert not any(c["name"].startswith("stored_message_already_acked") for c in rep.checks)
+    assert [e for e in events2 if e.startswith("ack")] == []
+    assert not Path(acc.receipt_path(cfg, "read")).exists()
