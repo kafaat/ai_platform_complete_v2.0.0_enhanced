@@ -5285,7 +5285,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "eec4506815f03b4fd11dc358fa515290dad76bdb6e541521d4e2ea4807f7ae38"
+          "content": "8de417a05f7e24f159d3823a6eba4159060186117d4dd942df1d73186d52b19c"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -8625,7 +8625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1eba5797e9a27bd3a6e3a0ab5ad07203fe3d3e59b9a52689d5d63baf23cc221c"
+          "content": "587d32ce93a81b821dbc38075b31ce0dbcd40c37b4c9166dea5b02861743f070"
         }
       ],
       "name": "migrations/helpers/provision_water_budget_approver.psql",
@@ -8655,7 +8655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "777402c2694089c545c7435d7956bfe66ab2f3e253c6ec62d09e502e20935e22"
+          "content": "fa9bd9730bd323fd4fb5b105828a2d9c7f0f6d16fb8df425b6be21a831964cc4"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -10915,7 +10915,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "60a6a1bf06499603f021e8c2fe105efc292fb2105721d76c82aaa47fc9de647b"
+          "content": "2b1b4acea9a7e2e3111c96a63abeeb5273c650e43b616faa8afeb97d19c96cee"
         }
       ],
       "name": "migrations/v298_aquifer_reservation_settlement_guard.down.sql",
@@ -10925,7 +10925,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a98c79a02de52dff140869717e316f2fd3861f899ba0d9fd3f49c9059f47af3e"
+          "content": "2a22eb1674687aecde49edc554b0e0943c775a87e35b8886f78cb41cdba388d3"
         }
       ],
       "name": "migrations/v298_aquifer_reservation_settlement_guard.sql",
@@ -27665,7 +27665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8528e09610152b834de853a1b4513dcb78475f399503d76b9a090a2d4332ddd7"
+          "content": "93e42a269f003a843b914dd5cf7aa23ed53dd73bd6a1b31eb8eb4b5df4a2a36a"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_source_binding.py",

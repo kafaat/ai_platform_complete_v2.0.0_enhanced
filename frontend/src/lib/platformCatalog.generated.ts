@@ -14,7 +14,7 @@ export interface CatalogComponent {
   capabilityCount: number;
 }
 
-export const PLATFORM_CATALOG_FINGERPRINT = '0828d7e7ca9ae70f47660446eac12b76063fc874e25bd829c6ce4fbf5693b88c';
+export const PLATFORM_CATALOG_FINGERPRINT = '98c3b795e392c30a28938c0f556d840983ff1185fe1cdc5b3b9fc6f0b3678718';
 
 export const PLATFORM_CATALOG_COUNTS = {
   "backend_components": 33,

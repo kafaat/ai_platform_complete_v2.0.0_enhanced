@@ -25,7 +25,7 @@
       "tests": 2790,
       "web": 586
     },
-    "unmapped_artifacts": 3740,
+    "unmapped_artifacts": 3741,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
       "python_functional": 4296,
@@ -28242,7 +28242,7 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_truncated": {
-        "database": 888
+        "database": 884
       },
       "evidence_counts": {
         "backend": 17,
@@ -37001,6 +37001,10 @@
     },
     {
       "path": "migrations/v298_aquifer_reservation_settlement_guard.down.sql",
+      "kind": "database"
+    },
+    {
+      "path": "migrations/v298_aquifer_reservation_settlement_guard.sql",
       "kind": "database"
     },
     {

@@ -9922,16 +9922,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_source_binding.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://irrigation_aquifer_settlements",
-      "to": "db://irrigation_aquifer_settlements",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -10053,6 +10043,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/irrigation_reservation_adapter.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://irrigation_resource_reservations",
+      "to": "db://irrigation_resource_reservations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/irrigation_source_binding.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
