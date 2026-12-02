@@ -34,6 +34,12 @@ from tool_contracts import (
 )
 
 from shared.security.access_tokens import decode_access_token
+from shared.security.jwt_key_validation import (
+    configured_asymmetric_algorithm as _jwt_configured_alg,
+)
+from shared.security.jwt_key_validation import (
+    validate_public_key_pem as _jwt_validate_pub,
+)
 from shared.security.tenant_assertion_headers import (
     TenantAssertionError,
     tenant_assertion_headers,
@@ -229,7 +235,10 @@ async def _get_current_user(credentials: Optional = Depends(security)):
     try:
         # RS256 (public key) لو مضبوط، وإلّا HS256 fallback
         _vkey = _pub if _pub else secret
-        _valg = "RS256" if _pub else "HS256"
+        # الخوارزميّة من إعداد الخادم (SAHOOL_JWT_ALGORITHM، الافتراضيّ RS256) لا من الترويسة.
+        _valg = _jwt_configured_alg() if _pub else "HS256"
+        if _pub and os.getenv("SAHOOL_JWT_ALGORITHM", "").strip():
+            _vkey = _jwt_validate_pub(_pub, _valg)
         # FIX (اتّساق audience): auth/platform يُصدران aud="sahool" وmcp يتطلّبه.
         # الفكّ بلا audience يرمي InvalidAudienceError ويرفض توكنات auth الصالحة.
         payload = decode_access_token(

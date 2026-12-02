@@ -47,7 +47,11 @@ import threading
 from collections import Counter
 from typing import Literal
 
-from .jwt_key_validation import looks_like_placeholder, validate_rsa_public_key_pem
+from .jwt_key_validation import (
+    configured_asymmetric_algorithm,
+    looks_like_placeholder,
+    validate_public_key_pem,
+)
 
 logger = logging.getLogger("sahool.security.access_tokens")
 
@@ -58,7 +62,7 @@ ALLOWED_ISSUERS = frozenset({"sahool-auth", "sahool-platform"})
 #: Claims the stricter policy requires to be present (a token without ``exp`` never expires).
 STRICT_REQUIRED_CLAIMS = ("exp", "sub", "aud", "iss")
 #: The only algorithms a caller may pin; one per call, never taken from the token header.
-PINNED_ALGORITHMS = frozenset({"RS256", "HS256"})
+PINNED_ALGORITHMS = frozenset({"RS256", "ES256", "HS256"})
 #: ``enforce`` (default) rejects; ``observe`` (explicit only) counts without rejecting.
 CLAIM_POLICY_ENV = "SAHOOL_ACCESS_TOKEN_CLAIM_POLICY"
 
@@ -87,9 +91,13 @@ except ImportError:  # pragma: no cover - depends on the image
 
 
 def access_token_verification_key() -> tuple[str, str]:
-    public_key = validate_rsa_public_key_pem(os.getenv("JWT_PUBLIC_KEY", ""))
+    asymmetric = configured_asymmetric_algorithm()
+    public_key = validate_public_key_pem(os.getenv("JWT_PUBLIC_KEY", ""), asymmetric)
     if public_key:
-        return public_key, "RS256"
+        return public_key, asymmetric
+    if os.getenv("SAHOOL_JWT_ALGORITHM", "").strip():
+        # An explicitly selected asymmetric algorithm never silently falls back to HS256.
+        raise ValueError(f"{asymmetric} selected but JWT_PUBLIC_KEY is not configured")
     production = os.getenv("SAHOOL_ENV", "development").strip().lower() in {"production", "prod"}
     migration = os.getenv("SAHOOL_ALLOW_HS256_IN_PROD", "").strip().lower() in {
         "1",
@@ -98,7 +106,7 @@ def access_token_verification_key() -> tuple[str, str]:
         "on",
     }
     if production and not migration:
-        raise ValueError("RS256 required in production")
+        raise ValueError("RS256 or ES256 required in production")
     secret = os.getenv("JWT_SECRET", "")
     if len(secret) < 32 or looks_like_placeholder(secret):
         raise ValueError("Access-token verification is not configured")

@@ -16,7 +16,7 @@ def issue_enrollment_token(
     *, subject: str, stage: str, state: str, key: str, algorithm: str, secret_state: str = ""
 ) -> str:
     """Only the configured signing algorithm is used, never an untrusted header."""
-    if algorithm not in {"HS256", "RS256"} or not key or stage not in {"setup", "activate"}:
+    if algorithm not in {"HS256", "RS256", "ES256"} or not key or stage not in {"setup", "activate"}:
         raise ValueError("Invalid enrollment token configuration")
     now = int(time.time())
     return jwt.encode(
@@ -41,7 +41,7 @@ def issue_enrollment_token(
 
 def verify_enrollment_token(token: str, *, key: str, algorithm: str, stage: str) -> dict:
     """Separate audience/purpose prevent a proof granting access to other services."""
-    if algorithm not in {"HS256", "RS256"} or not key:
+    if algorithm not in {"HS256", "RS256", "ES256"} or not key:
         raise jwt.InvalidTokenError("Enrollment verification is not configured")
     claims = jwt.decode(
         token,

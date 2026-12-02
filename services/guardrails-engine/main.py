@@ -39,6 +39,12 @@ from tiers.economic_tier import EconomicSafetyTier
 from tiers.environmental_tier import EnvironmentalSafetyTier
 
 from shared.security.access_tokens import decode_access_token
+from shared.security.jwt_key_validation import (
+    configured_asymmetric_algorithm as _jwt_configured_alg,
+)
+from shared.security.jwt_key_validation import (
+    validate_public_key_pem as _jwt_validate_pub,
+)
 from shared.security.cors_policy import parse_cors_origins
 
 # CRITICAL findings that reject an action outright (no human approval path).
@@ -411,7 +417,19 @@ app.add_middleware(
 # ── مصادقة بوابة الموافقة البشريّة (أمان) ──
 _GR_JWT_PUBLIC = os.getenv("JWT_PUBLIC_KEY", "")
 _GR_JWT_SECRET = _GR_JWT_PUBLIC if _GR_JWT_PUBLIC else os.getenv("JWT_SECRET", "")
-_GR_JWT_ALG = "RS256" if _GR_JWT_PUBLIC else "HS256"
+# ES256 اختياريّ صريحاً عبر SAHOOL_JWT_ALGORITHM (الافتراضيّ RS256)؛ الخوارزميّة من
+# إعداد الخادم فقط، لا من ترويسة أيّ توكن. مع الاختيار الصريح يُتحقَّق من المفتاح عند
+# الإقلاع (فشل-مغلق، لا رجوع صامت إلى HS256).
+_GR_ASYM_ALG = _jwt_configured_alg()
+if os.getenv("SAHOOL_JWT_ALGORITHM", "").strip():
+    if not _GR_JWT_PUBLIC.strip():
+        raise RuntimeError(f"{_GR_ASYM_ALG} selected but JWT_PUBLIC_KEY is not configured")
+    try:
+        _GR_JWT_PUBLIC = _jwt_validate_pub(_GR_JWT_PUBLIC, _GR_ASYM_ALG)
+    except ValueError as _exc:
+        raise RuntimeError(f"Invalid JWT_PUBLIC_KEY for {_GR_ASYM_ALG}: {_exc}") from _exc
+    _GR_JWT_SECRET = _GR_JWT_PUBLIC
+_GR_JWT_ALG = _GR_ASYM_ALG if _GR_JWT_PUBLIC else "HS256"
 # المُصدِرون الداخليّون المسموح بهم — يُفرَض بعد فكّ التوكن (تدقيق B: iss لم يُفحَص).
 _ALLOWED_ISS = {"sahool-auth", "sahool-platform"}
 
