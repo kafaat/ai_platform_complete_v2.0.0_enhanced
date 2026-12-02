@@ -25,6 +25,9 @@ describe('Chatbot shows what the answer rests on', () => {
 
   it('shows the not-measured reasons as visible text, not only a hover tooltip', () => {
     expect(chatbot).toContain('data-testid="ai-confidence-not-measured-reasons">{msg.confidenceNotMeasured}</p>');
+    // The bubble is light in every theme; --ops-warning turns pale in dark mode (1.34:1), so the
+    // reasons use the badge's fixed foreground.
+    expect(chatbot).toContain('<p className="text-[10px] text-amber-800" data-testid="ai-confidence-not-measured-reasons">');
     expect(chatbot).not.toContain('title={msg.confidenceNotMeasured}');
   });
 
