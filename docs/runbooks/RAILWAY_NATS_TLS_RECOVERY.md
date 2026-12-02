@@ -16,7 +16,7 @@ Railway resources, generates the secrets and runs the live stages.
 | `Dockerfile.init`, `init-nats-volume.sh` | One-shot root job for a NEW EMPTY volume: ownership handoff + fresh CA and CA-issued leaf. |
 | `nats_ca_materialize.py`, `nats_ca_materialize.b64` | Client CA adapter (public CA in, `SSL_CERT_DIR` out, then `exec`) and its committed bootstrap blob. |
 | `Dockerfile.acceptance`, `nats_acceptance.py`, `nats_acl_matrix.py`, `requirements-acceptance.txt` | Manual acceptance job: stages `preflight`, `write`, `read`. |
-| `tests_v9/test_railway_nats_adapter.py` | 148 unit tests + 1 opt-in Docker test (148 passed, 1 skipped by default). |
+| `tests_v9/test_railway_nats_adapter.py` | 149 unit tests + 1 opt-in Docker test (149 passed, 1 skipped by default). |
 
 Build context for all images is the **repository root** (they copy `nats/` and `scripts/tls/`).
 Set `RAILWAY_DOCKERFILE_PATH=deploy/railway/nats/Dockerfile.<name>`, root directory `/`.
@@ -134,7 +134,7 @@ directory (`O_EXCL|O_NOFOLLOW`, mode 0640), hard-linked to the final name (which
 so nothing is ever overwritten), then the directory is fsynced and only that temp is removed. A crash leaves at most an
 orphan `*.tmp.*` file, never a partial final receipt; orphans block nothing and root may delete them. A symlink,
 non-regular file, invalid JSON or digest mismatch is refused on load. If a receipt cannot be published, the stage stops:
-no later publish and no ACK happens. Every receipt carries a context (broker host, port, CA SHA-256 from
+no later publish and no ACK happens. A complete final receipt left by a failed post-link directory fsync is never deleted or overwritten, but `load_receipt` fsyncs the directory before returning it, so it is not trusted evidence (no write, no ACK) until durability succeeds. Every receipt carries a context (broker host, port, CA SHA-256 from
 `NATS_CA_SHA256`, and `RAILWAY_PROJECT_ID` / `RAILWAY_ENVIRONMENT_ID`) that must equal the current one on load. In
 live mode the two Railway ids must be the integration project and environment named in this runbook, otherwise the job
 refuses to start; `NATS_ACCEPT_TEST_FIXTURE=1` exists only for local fixtures. The context stays the same across the

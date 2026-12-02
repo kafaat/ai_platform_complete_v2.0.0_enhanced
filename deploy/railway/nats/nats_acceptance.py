@@ -417,6 +417,14 @@ def load_receipt(cfg, kind: str) -> dict | None:
         raise Check(
             f"receipts:{kind} receipt was made for a different broker address, CA, project or environment"
         )
+    # A final receipt may exist from a publication whose directory fsync failed. It is trusted evidence only
+    # once the directory entry is durable, so make it so here; failure stops every downstream write and ACK.
+    try:
+        _fsync_dir(cfg["receipts"])
+    except OSError:
+        raise Check(
+            f"receipts:{kind} receipt exists but its directory entry could not be made durable — not trusted"
+        ) from None
     doc["digest_sha256"] = claimed
     return doc
 

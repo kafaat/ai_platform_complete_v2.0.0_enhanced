@@ -2309,3 +2309,46 @@ def test_an_earlier_failed_proof_prevents_every_acl_probe(monkeypatch, failing):
         asyncio.run(acc.stage_preflight(_cfg(Path("/nonexistent")), rep))
     assert probes == [], failing
     assert not rep.ok
+
+
+def test_a_failed_post_link_directory_fsync_is_not_trusted_until_durable(tmp_path, monkeypatch):
+    events: list[str] = []
+    cfg, _msgs, _js = _read_setup(tmp_path, monkeypatch, events, ack_fail=1)
+    real = acc._fsync_dir
+    state = {"fail": False}
+
+    def flaky(path):
+        if state["fail"]:
+            raise OSError("directory fsync failed")
+        return real(path)
+
+    monkeypatch.setattr(acc, "_fsync_dir", flaky)
+    # the post-link (second) fsync fails while publishing: the complete final file stays, never deleted
+    state["fail"] = True
+    with pytest.raises(acc.Check, match="could not be published"):
+        acc.save_receipt(cfg, "write-intent", {"run_id": cfg["run_id"], "messages": []})
+    final = Path(acc.receipt_path(cfg, "write-intent"))
+    assert final.exists()
+    # loading it while fsync still fails is NOT trust
+    with pytest.raises(acc.Check, match="not trusted"):
+        acc.load_receipt(cfg, "write-intent")
+    # a verified receipt whose publication hit the same failure blocks every ACK in recovery
+    state["fail"] = False
+    asyncio.run(acc.stage_read(cfg, acc.Report("read", cfg["run_id"])))  # leaves read-verified
+    state["fail"] = True
+    events2: list[str] = []
+    js2 = ReadJS(events2, {}, ack_floor=2)
+
+    async def fake_connect(cfg_, identity=None, **kw):
+        return acc.Conn(FakeNC(js2), [])
+
+    monkeypatch.setattr(acc, "connect", fake_connect)
+    with pytest.raises(acc.Check, match="not trusted"):
+        asyncio.run(acc.stage_read(cfg, acc.Report("read", cfg["run_id"])))
+    assert [e for e in events2 if e.startswith(("ack", "subscribe"))] == []
+    assert not Path(acc.receipt_path(cfg, "read")).exists()
+    # once durability succeeds the same untouched final file is accepted
+    state["fail"] = False
+    before = final.read_bytes()
+    assert acc.load_receipt(cfg, "write-intent")["receipt_kind"] == "write-intent"
+    assert final.read_bytes() == before
