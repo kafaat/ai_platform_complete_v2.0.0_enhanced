@@ -223,3 +223,46 @@ def test_gate_ignores_inherited_aws_virtual_hosting():
     env = {"S3_ENDPOINT": RAILWAY, "S3_BUCKET": BUCKET, "AWS_VIRTUAL_HOSTING": "TRUE"}
     gate.apply_gdal_env(env)
     assert env["AWS_VIRTUAL_HOSTING"] == "FALSE"  # only S3_ADDRESSING_STYLE can opt in
+
+
+# ── gate and object_store reject the same ambiguous configurations before any I/O ──────────
+_AMBIGUOUS = [
+    ("virtual", {"S3_ENDPOINT": "https://10.1.2.3"}, "virtual_style_requires_https_dns_endpoint"),
+    ("virtual", {"S3_ENDPOINT": "https://[::1]:9000"}, "virtual_style_requires_https_dns_endpoint"),
+    ("virtual", {"S3_ENDPOINT": "https://localhost"}, "virtual_style_requires_https_dns_endpoint"),
+    ("virtual", {"S3_ENDPOINT": "https://storage"}, "virtual_style_requires_https_dns_endpoint"),
+    (
+        "virtual",
+        {"S3_BUCKET": "my.bucket"},
+        "virtual_style_invalid_bucket_name",
+    ),  # dot breaks TLS wildcard
+    ("virtual", {"S3_BUCKET": "UPPER"}, "virtual_style_invalid_bucket_name"),
+    ("virtual", {"S3_BUCKET": "-lead"}, "virtual_style_invalid_bucket_name"),
+    ("virtual", {"S3_BUCKET": "a"}, "virtual_style_invalid_bucket_name"),
+    ("virtual", {"S3_USE_SSL": "false"}, "scheme_flag_conflict"),  # contradiction with endpoint
+    ("auto", {}, "invalid_addressing_style"),
+    ("path-style", {}, "invalid_addressing_style"),
+]
+
+
+@pytest.mark.parametrize(("style", "override", "code"), _AMBIGUOUS)
+def test_gate_and_object_store_reject_ambiguous_config_identically(
+    monkeypatch, style, override, code
+):
+    env = {"S3_ENDPOINT": RAILWAY, "S3_BUCKET": BUCKET, "S3_ADDRESSING_STYLE": style, **override}
+    gate = _gate()
+    with pytest.raises(gate.EndpointPolicyError, match=code):
+        gate.derive_gdal_env(env)
+    with pytest.raises(Exception, match=code):
+        _load_store(monkeypatch, **{**env, "S3_ACCESS_KEY": "a", "S3_SECRET_KEY": "b"})
+
+
+def test_gate_and_object_store_agree_on_every_accepted_style(monkeypatch):
+    for style, expected in ((None, "FALSE"), ("path", "FALSE"), ("virtual", "TRUE")):
+        env = {"S3_ENDPOINT": RAILWAY, "S3_BUCKET": BUCKET}
+        if style:
+            env["S3_ADDRESSING_STYLE"] = style
+        derived = _gate().derive_gdal_env(env)
+        _load_store(monkeypatch, **env)
+        assert derived["AWS_VIRTUAL_HOSTING"] == os.environ["AWS_VIRTUAL_HOSTING"] == expected
+        assert derived["AWS_S3_ENDPOINT"] == os.environ["AWS_S3_ENDPOINT"]
