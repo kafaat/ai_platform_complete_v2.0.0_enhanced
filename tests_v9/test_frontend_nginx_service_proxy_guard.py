@@ -115,6 +115,18 @@ def test_auth_request_only_in_authenticated_dev_gateways():
             "location ~ ^/api/v1/seasons {",
         )
     }
+    # GATEWAY-READINESS-ALIAS-01: exact readyz/metrics aliases. Same auth gate as their prefix
+    # blocks, but they carry no tenant to the service (probes are tenant-less), so they are
+    # held to "auth_request + no client identity" instead of "takes identity from auth".
+    alias_spans = {
+        header: _block_span(src, header)
+        for header in (
+            "location = /api/rag/readyz",
+            "location = /api/rag/metrics",
+            "location = /api/ai-agronomist/readyz",
+            "location = /api/ai-agronomist/metrics",
+        )
+    }
 
     def _allowed(pos: int) -> bool:
         return (
@@ -125,6 +137,7 @@ def test_auth_request_only_in_authenticated_dev_gateways():
             or (rag_span[0] <= pos < rag_span[1])
             or (tts_span[0] <= pos < tts_span[1])
             or any(a <= pos < b for a, b in ported_spans.values())
+            or any(a <= pos < b for a, b in alias_spans.values())
         )
 
     offenders = []
@@ -161,6 +174,11 @@ def test_auth_request_only_in_authenticated_dev_gateways():
         assert f"auth_request {verifier};" in block, f"{header} is not behind {verifier}"
         assert "$http_x_tenant_id" not in block, f"{header} forwards the caller's tenant"
         assert "auth_request_set" in block, f"{header} takes no identity from auth"
+    for header, span in alias_spans.items():
+        block = src[span[0] : span[1]]
+        assert "auth_request /_auth_verify;" in block, f"{header} is not behind /_auth_verify"
+        assert "$http_x_tenant_id" not in block, f"{header} forwards the caller's tenant"
+        assert 'proxy_set_header X-Agent-Token "";' in block
 
 
 def test_raster_still_present_before_catchall():

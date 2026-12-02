@@ -51,16 +51,6 @@ NOT_PORTED = {
     "/api/knowledge-graph/": "knowledge-graph is not in the Railway fleet (deploy-5, W3-10)",
     "= /api/knowledge-graph/readyz": "knowledge-graph is not in the Railway fleet (as above)",
     "= /api/knowledge-graph/metrics": "knowledge-graph is not in the Railway fleet (as above)",
-    # F10 (2026-11-22): the four below are NOT equivalent on Railway. frontend/nginx.conf
-    # still sends them through its /v1/ prefixes to /v1/readyz and /v1/metrics, which no
-    # service declares. Not ported here because frontend/** was frozen for #1572/#1573;
-    # porting them removes these entries (test_declarations_are_neither_stale... fails).
-    "= /api/rag/readyz": "OPEN DEFECT on Railway: prefix rewrites to /v1/readyz (no handler)",
-    "= /api/rag/metrics": "OPEN DEFECT on Railway: prefix rewrites to /v1/metrics (no handler)",
-    "= /api/ai-agronomist/readyz": "OPEN DEFECT on Railway: prefix rewrites to /v1/readyz "
-    "(no handler)",
-    "= /api/ai-agronomist/metrics": "OPEN DEFECT on Railway: prefix rewrites to /v1/metrics "
-    "(no handler)",
     "/api/video/": "video-processor is not in the Railway fleet (deploy-5, W3-10)",
     "/api/agriai/": "agriai-engine is not in the Railway fleet (deploy-5, W3-10)",
     "/api/": "v9's JSON 404 guard; on Railway the same prefix is the platform catch-all",
@@ -74,6 +64,15 @@ PORTED = {
     "~ ^/api/v1/seasons/[^/]+/simulate$": ("frontend_platform", None),
     "~ ^/api/v1/seasons/[^/]+/accept$": ("frontend_scout_ingest", "X-Season-Entry-Token"),
     "~ ^/api/v1/seasons": ("frontend_scout_ingest", "X-Season-Entry-Token"),
+}
+
+#: Readiness/metrics aliases ported from v9's F10 block: exact path -> (upstream, service-root
+#: target). The prefix blocks rewrite to /v1/, where no service declares these handlers.
+READINESS_ALIASES = {
+    "= /api/rag/readyz": ("frontend_rag", "/readyz", "/api/rag/"),
+    "= /api/rag/metrics": ("frontend_rag", "/metrics", "/api/rag/"),
+    "= /api/ai-agronomist/readyz": ("frontend_ai_agronomist", "/readyz", "/api/ai-agronomist/"),
+    "= /api/ai-agronomist/metrics": ("frontend_ai_agronomist", "/metrics", "/api/ai-agronomist/"),
 }
 
 _HEADER = re.compile(r"(?m)^\s*location\s+((?:=|\^~|~\*|~)\s+)?(\S+)\s*\{")
@@ -204,6 +203,48 @@ def test_ported_blocks_reach_the_owner_with_verified_identity_only() -> None:
             assert re.search(rf'proxy_set_header\s+{token}\s+"@[A-Z_]+_TOKEN@";', body), (
                 f"{key} must set {token} from a render placeholder, never from the client"
             )
+
+
+def test_readiness_aliases_route_to_service_root_behind_the_same_boundary() -> None:
+    """RAG / AI Agronomist readyz+metrics reach the service-root handler, not /v1/*, and keep
+    the prefix block's boundary: rate limit + auth_request, no client identity forwarded."""
+    frontend = _locations(FRONTEND.read_text(encoding="utf-8"))
+    v9 = _v9_api_locations()
+    for key, (upstream, target, prefix) in READINESS_ALIASES.items():
+        assert key in v9, f"{key!r} is not a v9 location any more"
+        body = frontend.get(key)
+        assert body is not None, f"frontend/nginx.conf has no `location {key}` (/v1/ rewrite 404)"
+        assert re.search(rf"proxy_pass\s+http://{upstream}{re.escape(target)};", body), (
+            f"{key} must proxy to {upstream}{target} (no /v1/ prefix)"
+        )
+        assert "auth_request /_auth_verify;" in body, f"{key} lost the auth boundary"
+        assert "limit_req zone=" in body, f"{key} has no rate limit"
+        assert "$http_x_tenant_id" not in body, f"{key} forwards the caller's tenant header"
+        for header in ("Cookie", "X-Tenant-Id", "X-Agent-Token", "X-User-Id", "X-User-Role"):
+            assert re.search(rf'proxy_set_header\s+{header}\s+"";', body), (
+                f"{key} does not clear {header}"
+            )
+        # The guarded prefix block (and its /v1/ rewrite) must survive for everything else.
+        prefix_body = frontend[f"^~ {prefix}"]
+        assert f"proxy_pass http://{upstream}/v1/;" in prefix_body
+        assert "auth_request /_auth_verify;" in prefix_body
+    assert "= /api/ai-agronomist/healthz" in frontend, "existing liveness alias was removed"
+    assert "= /api/agent/health" in frontend, "existing supervisor health alias was removed"
+    # Only exact paths: the gateway's own readiness, SPA fallback and stub remain untouched.
+    assert "= /readyz" in frontend and "/" in frontend
+
+
+def test_readiness_aliases_survive_rendering_and_absent_upstreams() -> None:
+    adapter = _adapter()
+    env = {
+        "SAHOOL_AUTH_UPSTREAM": "sahool-auth.railway.internal:8000",
+        "SAHOOL_PLATFORM_UPSTREAM": "sahool-platform.railway.internal:8000",
+    }
+    config = adapter.render(FRONTEND.read_text(encoding="utf-8"), env, ["10.0.0.2"])
+    rendered = _locations(config)
+    for key in READINESS_ALIASES:
+        assert key in rendered, f"{key} lost in the canonical render"
+        assert "auth_request /_auth_verify;" in rendered[key]
 
 
 def test_cookie_bridge_and_edge_signature_are_present() -> None:
