@@ -8625,7 +8625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b1b6e7c1e4912ffaeb1b61fee7db7c4c8a993ed46add77886e4999004d01aca2"
+          "content": "930d03702a672fa6e65d1cd03333bb593645742ac0fd8f518b9f508b6b467610"
         }
       ],
       "name": "migrations/helpers/provision_water_budget_approver.psql",
@@ -10885,7 +10885,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7a05d5bcf38ebd973c982483668686661ec1c2a576472bd8ef5a0e54dca851c7"
+          "content": "151f73f5c5ae7bc95c8531032725598b22ccb87224ea8cb7608ad8fc5b105fdd"
         }
       ],
       "name": "migrations/v296_aquifer_budget_approver_authority.sql",
