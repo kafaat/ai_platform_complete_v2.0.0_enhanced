@@ -146,6 +146,7 @@ inventory_items,v22_inventory.sql,26,True,False,False,0,False,True,2,1
 invitations,v89_invitations.sql,94,True,True,True,1,True,False,1,1
 iot_command_dispatch,v109_phase9_iot_execution_adapters.sql,115,True,True,True,2,True,False,0,1
 iot_devices,v24_iot_devices.sql,28,True,False,False,0,False,True,8,1
+irrigation_aquifer_settlements,v298_aquifer_reservation_settlement_guard.sql,284,True,True,True,1,True,False,0,1
 irrigation_battery_systems,v174_energy_agricultural_microgrid_capability.sql,179,True,False,False,0,False,True,0,0
 irrigation_capability_graph_edges,v175_unified_irrigation_capability_graph.sql,180,True,False,False,0,False,True,0,0
 irrigation_capability_graph_nodes,v175_unified_irrigation_capability_graph.sql,180,True,False,False,0,False,True,0,0

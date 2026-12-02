@@ -528,3 +528,24 @@ def test_the_approver_helper_strips_a_direct_grant_and_refuses_a_nested_one(pg_e
             f"DROP ROLE IF EXISTS {runtime}; "
             f"REVOKE sahool_water_budget_approver FROM {group}; DROP ROLE IF EXISTS {group};",
         )
+
+
+def test_the_approver_helper_names_a_runtime_role_with_a_percent_sign_verbatim(pg_env):
+    """A '%' in a runtime role name must not become a RAISE placeholder (lab, #1723).
+
+    Before, the role name sat in RAISE's format string, so a superuser runtime role named with
+    '%' was still refused, but with "too few parameters specified for RAISE" instead of its name.
+    """
+    runtime = "sahool_cert_pct%s%probe"
+    quoted = '"' + runtime.replace('"', '""') + '"'
+    _sql(pg_env, f"DROP ROLE IF EXISTS {quoted}; CREATE ROLE {quoted} NOLOGIN SUPERUSER")
+    try:
+        refused = _approver_helper(pg_env, runtime)
+        assert refused.returncode != 0
+        assert (
+            f"runtime role {runtime} still reaches sahool_water_budget_approver" in refused.stderr
+        )
+        assert "it is a superuser" in refused.stderr
+        assert "too few parameters" not in refused.stderr
+    finally:
+        _sql(pg_env, f"DROP ROLE IF EXISTS {quoted}")

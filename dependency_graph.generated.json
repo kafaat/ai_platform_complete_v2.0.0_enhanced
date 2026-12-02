@@ -1,5 +1,5 @@
 {
-  "edge_count": 1171,
+  "edge_count": 1172,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -9922,6 +9922,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/irrigation_source_binding.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://irrigation_aquifer_settlements",
+      "to": "db://irrigation_aquifer_settlements",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -11732,7 +11742,7 @@
     "EMITS": 3,
     "READS": 641,
     "ROUTES_TO": 82,
-    "WRITES": 394
+    "WRITES": 395
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -11747,8 +11757,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1036,
-      "resolved": 1035,
+      "observed": 1037,
+      "resolved": 1036,
       "unresolved_component_paths": 0
     }
   }

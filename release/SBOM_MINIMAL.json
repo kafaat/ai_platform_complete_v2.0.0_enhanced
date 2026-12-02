@@ -5285,7 +5285,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "844f4a8b5f8ccf62cbddd25770dd2c93de448fd14e691c61c89828db19d8743f"
+          "content": "eec4506815f03b4fd11dc358fa515290dad76bdb6e541521d4e2ea4807f7ae38"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -8575,7 +8575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "77241ae6d97291a5ac88847366a45ee9d25690ebf615143a8fb9aca5810b7c79"
+          "content": "3b1d3d6bafcc41fc92c2c8e4fb2d5181010a2165b66870759cf330313c0d2870"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -8655,7 +8655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a7450a9fc0a9f848397a0296deac7c7ac79edbcac38995fc937428ba7e0fa98e"
+          "content": "777402c2694089c545c7435d7956bfe66ab2f3e253c6ec62d09e502e20935e22"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -10889,6 +10889,46 @@
         }
       ],
       "name": "migrations/v296_aquifer_budget_approver_authority.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cfce03083ee87a3f91caf626735268d70fa47450811a955be241cdb5c164fa2e"
+        }
+      ],
+      "name": "migrations/v297_hydraulic_source_node_water_source.down.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "57d2c3a8a770d021f140676508732f7dc7960c4276fdf562155bbce682f07065"
+        }
+      ],
+      "name": "migrations/v297_hydraulic_source_node_water_source.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "60a6a1bf06499603f021e8c2fe105efc292fb2105721d76c82aaa47fc9de647b"
+        }
+      ],
+      "name": "migrations/v298_aquifer_reservation_settlement_guard.down.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a98c79a02de52dff140869717e316f2fd3861f899ba0d9fd3f49c9059f47af3e"
+        }
+      ],
+      "name": "migrations/v298_aquifer_reservation_settlement_guard.sql",
       "type": "file"
     },
     {
@@ -27585,7 +27625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f6d33c91e3dcb3f004af9bf8c64641ff3965e8065e69b2b97bb386f7aae620aa"
+          "content": "72c1ea88c488672475873ed0e22c38a1d507382eac004cc00ff1e08390da32ab"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_reservation_adapter.py",
@@ -27625,7 +27665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "005926b76069e6c643e826edb13ab91d8fd0483795d3587f5d244d4e15a14e38"
+          "content": "8528e09610152b834de853a1b4513dcb78475f399503d76b9a090a2d4332ddd7"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_source_binding.py",

@@ -711,7 +711,11 @@
 \i migrations/v295_inspection_maintenance_reference.sql
 \echo '═══ 283. v296_aquifer_budget_approver_authority.sql ═══'
 \i migrations/v296_aquifer_budget_approver_authority.sql
-\echo '═══ 284. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 284. v297_hydraulic_source_node_water_source.sql ═══'
+\i migrations/v297_hydraulic_source_node_water_source.sql
+\echo '═══ 285. v298_aquifer_reservation_settlement_guard.sql ═══'
+\i migrations/v298_aquifer_reservation_settlement_guard.sql
+\echo '═══ 286. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 285. v206_rls_final_hardening.sql ═══'
+\echo '═══ 287. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql

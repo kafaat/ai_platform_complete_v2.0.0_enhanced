@@ -24,7 +24,7 @@ Requires (env), mirroring the IRR-F01 / H5.1 certification pattern:
   TEST_DATABASE_URL        — restricted app-role DSN (NOSUPERUSER, NOBYPASSRLS), TCP.
   TEST_DATABASE_ADMIN_URL  — owner DSN, used ONLY to seed projects, sources and nodes.
   AQUIFER_BUDGET_CERTIFICATION_REQUIRED=1 — every skip becomes a HARD failure.
-The database must already have migrations through v296 applied.
+The database must already have migrations through v297 applied.
 """
 
 from __future__ import annotations
@@ -123,15 +123,24 @@ async def _seed_tenant(admin, tenant: UUID) -> dict:
             name,
         )
     nodes = {}
-    for key, node_type in (("n1", "source"), ("n2", "source"), ("n3", "source"), ("nv", "valve")):
+    # v297 (O7): a source node names the water source it draws on. n1/n2 are the wells of
+    # ``source``; n3 belongs to ``other_source`` in the same project; n4 is left unbound.
+    for key, node_type, bound in (
+        ("n1", "source", source),
+        ("n2", "source", source),
+        ("n3", "source", other_source),
+        ("n4", "source", None),
+        ("nv", "valve", None),
+    ):
         nodes[key] = uuid4()
         await admin.execute(
             "INSERT INTO irrigation_hydraulic_nodes (id, tenant_id, project_id, node_type, "
-            "elevation_m) VALUES ($1,$2,$3,$4,0)",
+            "elevation_m, water_source_id) VALUES ($1,$2,$3,$4,0,$5)",
             nodes[key],
             tenant,
             project,
             node_type,
+            bound,
         )
     fields = {key: f"aq-{key}-{uuid4()}" for key in ("f1", "f2", "other")}
     for key, sid in (("f1", source), ("f2", source), ("other", other_source)):
@@ -460,6 +469,67 @@ async def test_an_aquifer_share_is_charged_only_at_a_source_node(live):
             )
     await _scope(app, live["tenant"])
     assert await app.fetchval("SELECT count(*) FROM irrigation_resource_reservations") == 0
+
+
+@pytest.mark.parametrize(
+    ("node_key", "code"),
+    [("n4", "AQUIFER_BUDGET_NODE_SOURCE_UNBOUND"), ("n3", "AQUIFER_BUDGET_NODE_SOURCE_MISMATCH")],
+)
+async def test_an_aquifer_share_is_charged_only_at_the_fields_own_source_node(live, node_key, code):
+    """O7 (v297): a source node with no water source, or with another source of the same
+    project, never carries the field's aquifer share; nothing is written.
+
+    Before v297 both reserved: the resolver checked only ``node_type = 'source'``.
+    """
+    app = live["app"]
+    await _insert_budget(app, live)
+    with pytest.raises(ValueError, match=f"^{code}$"):
+        async with app.transaction():
+            await _reserve(
+                app,
+                live,
+                node_key=node_key,
+                field_key="f1",
+                start=PERIOD_START + HOUR,
+                flow="10",
+                ref=f"o7-{node_key}",
+            )
+    await _scope(app, live["tenant"])
+    assert await app.fetchval("SELECT count(*) FROM irrigation_resource_reservations") == 0
+
+
+async def test_the_database_binds_a_node_only_to_a_source_of_its_tenant(live):
+    """v297 refuses a binding on a non-source node and a binding to another tenant's source."""
+    admin, project = live["admin"], live["project"]
+    insert = (
+        "INSERT INTO irrigation_hydraulic_nodes (id, tenant_id, project_id, node_type, "
+        "elevation_m, water_source_id) VALUES ($1,$2,$3,$4,0,$5)"
+    )
+    for args, sqlstate in (
+        ((uuid4(), live["tenant"], project, "valve", live["source"]), "23514"),
+        ((uuid4(), live["tenant"], project, "source", uuid4()), "23503"),
+    ):
+        with pytest.raises(asyncpg.PostgresError) as exc:
+            await admin.execute(insert, *args)
+        assert exc.value.sqlstate == sqlstate, exc.value
+    # A bound source cannot be deleted from under its node (only the node references it here).
+    lone = uuid4()
+    await admin.execute(
+        "INSERT INTO irrigation_water_sources (id, tenant_id, project_id, source_type, name) "
+        "VALUES ($1,$2,$3,'well','o7-lone')",
+        lone,
+        live["tenant"],
+        project,
+    )
+    await admin.execute(insert, uuid4(), live["tenant"], project, "source", lone)
+    with pytest.raises(asyncpg.PostgresError) as exc:
+        await admin.execute(
+            "DELETE FROM irrigation_water_sources WHERE id = $1 AND tenant_id = $2",
+            lone,
+            live["tenant"],
+        )
+    assert exc.value.sqlstate == "23503", exc.value
+    assert exc.value.constraint_name == "fk_hydraulic_node_water_source", exc.value
 
 
 async def test_two_budgeted_nodes_of_one_request_are_refused_before_any_write(live):
@@ -1594,3 +1664,145 @@ async def test_only_the_approver_role_writes_an_approved_budget(live):
     assert final["budget_version"] == "v2"
     assert final["budget_approved_by"] == "aquifer-cert-fixture"
     assert final["revoked"] is True
+
+
+async def _active_budgeted_reservation(live, ref: str) -> UUID:
+    _, _, _, lifecycle = _modules()
+    app, tenant = live["app"], live["tenant"]
+    await _insert_budget(app, live)
+    async with app.transaction():
+        outcome = await _reserve(
+            app, live, node_key="n1", field_key="f1", start=PERIOD_START + HOUR, flow="100", ref=ref
+        )
+    reservation = UUID(outcome.reservation_ids[0])
+    async with app.transaction():
+        await _scope(app, tenant)
+        await lifecycle.transition(
+            app, tenant_id=tenant, reservation_id=reservation, target_state="active"
+        )
+    return reservation
+
+
+async def test_an_aquifer_charged_reservation_leaves_active_only_through_settlement(live):
+    """O8 (v298): release or cancel without settlement is refused; the share stays counted.
+
+    Before v298 the v205 transition (and the compensation's direct UPDATE) freed the share
+    with no proven use recorded. Settlement, zero use included, is the only exit.
+    """
+    budget, _, _, lifecycle = _modules()
+    app, tenant = live["app"], live["tenant"]
+    reservation = await _active_budgeted_reservation(live, "o8-exit")
+
+    for target in ("released", "cancelled"):
+        with pytest.raises(asyncpg.PostgresError) as exc:
+            async with app.transaction():
+                await _scope(app, tenant)
+                await lifecycle.transition(
+                    app, tenant_id=tenant, reservation_id=reservation, target_state=target
+                )
+        assert exc.value.sqlstate == "55000", exc.value
+    await _scope(app, tenant)
+    await _refused(
+        app,
+        "UPDATE irrigation_resource_reservations SET state = 'cancelled', released_at = NOW() "
+        "WHERE reservation_id = $1",
+        reservation,
+        sqlstate="55000",
+    )
+    assert (await _view(live)).unsettled_reserved_m3 == Decimal("100")
+
+    # Settlement, zero use included, is the only exit.
+    async with app.transaction():
+        settled = await budget.settle_aquifer_reservation(
+            app, tenant_id=str(tenant), reservation_id=reservation, proven_m3=Decimal("0")
+        )
+    assert settled.proven_m3 == Decimal("0")
+    await _scope(app, tenant)
+    row = await app.fetchrow(
+        "SELECT state, aquifer_settled_proven_m3, aquifer_settled_budget_id, aquifer_settled_at "
+        "FROM irrigation_resource_reservations WHERE reservation_id = $1",
+        reservation,
+    )
+    assert row["state"] == "released"
+    assert row["aquifer_settled_proven_m3"] == Decimal("0")
+    assert row["aquifer_settled_budget_id"] is not None and row["aquifer_settled_at"] is not None
+    # The settlement is frozen once the reservation has left active.
+    for change in (
+        "aquifer_settled_proven_m3 = 5",
+        "aquifer_settled_budget_id = NULL, aquifer_settled_proven_m3 = NULL, "
+        "aquifer_settled_xact = NULL, aquifer_settled_at = NULL",
+    ):
+        await _refused(
+            app,
+            f"UPDATE irrigation_resource_reservations SET {change} WHERE reservation_id = $1",
+            reservation,
+            sqlstate="55000",
+        )
+
+
+async def test_dispatch_compensation_keeps_an_aquifer_charged_active_member_counted(live):
+    """O8 (v298): a failed-dispatch compensation never cancels an active aquifer-charged member;
+    it is refused before any write and the share stays reserved until settlement."""
+    _, adapter, _, lifecycle = _modules()
+    app, tenant = live["app"], live["tenant"]
+    reservation = await _active_budgeted_reservation(live, "o8-compensate")
+    with pytest.raises(ValueError, match="^COMPENSATION_AQUIFER_SETTLEMENT_REQUIRED$"):
+        async with app.transaction():
+            await _scope(app, tenant)
+            await adapter.compensate_dispatch_failure(
+                app,
+                tenant_id=tenant,
+                reservation_ids=[str(reservation)],
+                execution_request_ref="o8-compensate",
+                execution_port=_Port(),
+                reason="o8-dispatch-failed",
+            )
+    await _scope(app, tenant)
+    assert (
+        await app.fetchval(
+            "SELECT state FROM irrigation_resource_reservations WHERE reservation_id = $1",
+            reservation,
+        )
+        == "active"
+    )
+    assert (await _view(live)).unsettled_reserved_m3 == Decimal("100")
+
+    # A settlement committed by an earlier transaction does not open the exit: the guard
+    # accepts only a settlement stamped with the transaction that releases the reservation.
+    await _scope(app, tenant)
+    budget_id = await app.fetchval(
+        "SELECT id FROM irrigation_water_allocations WHERE shared_resource_ref = $1", AQUIFER
+    )
+    record = (
+        "UPDATE irrigation_resource_reservations SET aquifer_settled_budget_id = $2, "
+        "aquifer_settled_proven_m3 = 0, aquifer_settled_xact = {xact}, aquifer_settled_at = NOW() "
+        "WHERE reservation_id = $1"
+    )
+    async with app.transaction():
+        await _scope(app, tenant)
+        await app.execute(record.format(xact="pg_current_xact_id()"), reservation, budget_id)
+    with pytest.raises(asyncpg.PostgresError) as exc:
+        async with app.transaction():
+            await _scope(app, tenant)
+            await lifecycle.transition(
+                app, tenant_id=tenant, reservation_id=reservation, target_state="released"
+            )
+    assert exc.value.sqlstate == "55000", exc.value
+    # A settlement cannot claim another transaction's id.
+    await _scope(app, tenant)
+    await _refused(app, record.format(xact="'1'::xid8"), reservation, budget_id, sqlstate="55000")
+    # The stray earlier settlement does not wedge the reservation: while it is still active a
+    # real settlement replaces it and releases it.
+    budget, *_ = _modules()
+    async with app.transaction():
+        settled = await budget.settle_aquifer_reservation(
+            app, tenant_id=str(tenant), reservation_id=reservation, proven_m3=Decimal("40")
+        )
+    assert settled.proven_m3 == Decimal("40")
+    await _scope(app, tenant)
+    row = await app.fetchrow(
+        "SELECT state, aquifer_settled_proven_m3 FROM irrigation_resource_reservations "
+        "WHERE reservation_id = $1",
+        reservation,
+    )
+    assert (row["state"], row["aquifer_settled_proven_m3"]) == ("released", Decimal("40"))

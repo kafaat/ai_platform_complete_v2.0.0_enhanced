@@ -284,6 +284,8 @@
       "v294_denial_read_index_and_season_ledger_guard.sql",
       "v295_inspection_maintenance_reference.sql",
       "v296_aquifer_budget_approver_authority.sql",
+      "v297_hydraulic_source_node_water_source.sql",
+      "v298_aquifer_reservation_settlement_guard.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -1137,6 +1139,13 @@
       "name": "iot_command_dispatch_tenant_isolation",
       "source": "v109_phase9_iot_execution_adapters.sql",
       "table": "iot_command_dispatch"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "name": "tenant_isolation",
+      "source": "v298_aquifer_reservation_settlement_guard.sql",
+      "table": "irrigation_aquifer_settlements"
     },
     {
       "has_using": true,
@@ -2002,17 +2011,17 @@
   ],
   "schema_version": 1,
   "summary": {
-    "manifest_entries": 285,
+    "manifest_entries": 287,
     "manifest_missing_count": 0,
-    "policies": 244,
+    "policies": 245,
     "production_certified": false,
-    "rls_enabled": 237,
-    "rls_forced": 218,
+    "rls_enabled": 238,
+    "rls_forced": 219,
     "runtime_verified": false,
-    "sql_files": 312,
-    "tables": 367,
+    "sql_files": 316,
+    "tables": 368,
     "tenant_rls_gaps": 139,
-    "tenant_tables": 348,
+    "tenant_tables": 349,
     "unlisted_sql_count": 0
   },
   "tables": [
@@ -4630,6 +4639,21 @@
       "table": "iot_devices",
       "tenant_rls_gap": true,
       "write_policy_with_check": false
+    },
+    {
+      "code_readers": [],
+      "code_writers": [
+        "services/sahool-platform/api/irrigation_source_binding.py"
+      ],
+      "created_in": "v298_aquifer_reservation_settlement_guard.sql",
+      "has_tenant_id": true,
+      "manifest_position": 284,
+      "policy_count": 1,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "table": "irrigation_aquifer_settlements",
+      "tenant_rls_gap": false,
+      "write_policy_with_check": true
     },
     {
       "code_readers": [],

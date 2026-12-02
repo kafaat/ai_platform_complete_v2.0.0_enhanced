@@ -2948,6 +2948,10 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v298_aquifer_reservation_settlement_guard.down.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v31_fields_manager.sql",
     "kind": "database"
   },
