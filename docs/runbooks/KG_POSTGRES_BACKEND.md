@@ -21,6 +21,9 @@ SQLite هو الافتراضيّ ولا يتغيّر. PostgreSQL **اختيار 
   السائق ولا SQL (والاستثناء الأصليّ لا يبقى حتّى كـ`__context__`). وفي التشغيل: `503
   knowledge_graph_store_unavailable`؛ و`/readyz` يعيد `503 knowledge graph store not ready` لكلّ
   الخلفيّات (كان يُدرج نصّ الاستثناء).
+- **دور مخصّص (حماية مستقلّة عن الشيفرة):** اتّصل بدور يملك قاعدة الـKG وحدها ولا يملك `CONNECT` ولا أيّ صلاحية كتابة
+  على قاعدة الأعمال، فلو أخطأ الضبط وأفلت من فحصَي الوجهة (تحليل libpq ورفض قاعدة فيها جداول غير `kg_*`)، لرفض
+  الخادم إنشاء الجداول والبذر. مثال: `CREATE ROLE kg_app LOGIN; CREATE DATABASE kg OWNER kg_app; REVOKE CONNECT ON DATABASE <business> FROM PUBLIC, kg_app;`
 - TLS: ضمّن `?sslmode=require` (أو أقوى) في الـDSN حين لا تكون الشبكة خاصّة. الشيفرة لا تُضعف شيئاً.
 - على Railway: عند وجود قاعدة مخصّصة، اضبط `KG_STORE_BACKEND=postgres` و`KG_DATABASE_URL` على الخدمة
   (الثاني بمتغيّر مرجعيّ `${{<KG-Postgres>.DATABASE_URL}}` عبر الشبكة الخاصّة)، **بعد دمج هذا التغيير
