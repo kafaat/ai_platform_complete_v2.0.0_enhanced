@@ -8575,7 +8575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bc88d594212275534ff31fd0b06b319df0eb21aa7303d6d3994c7e4d6d0d7c10"
+          "content": "77241ae6d97291a5ac88847366a45ee9d25690ebf615143a8fb9aca5810b7c79"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -8595,7 +8595,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f4656715ec555edb521a2d2529c4c578303beb6feef0aa04cdc6c48db6001b05"
+          "content": "3faa86adb2d9767a81c71af6d80d0c33d91c6d4f03fe890626bbc65a7d1874e6"
         }
       ],
       "name": "migrations/apply_in_compose.sh",
@@ -8605,7 +8605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1a084d99c402faeb96fb8a3e5e4b042db1ef75c17de3ec0d4d5e6fe4f5ab86b8"
+          "content": "ae2944bdd30ba71be854c03a1666d8d0a3c420349c6226246709fecf7892dbf8"
         }
       ],
       "name": "migrations/bootstrap_postgres.sh",
@@ -8619,6 +8619,16 @@
         }
       ],
       "name": "migrations/helpers/provision_scout_photo_grant_admin.psql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b1b6e7c1e4912ffaeb1b61fee7db7c4c8a993ed46add77886e4999004d01aca2"
+        }
+      ],
+      "name": "migrations/helpers/provision_water_budget_approver.psql",
       "type": "file"
     },
     {
@@ -8645,7 +8655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dd3ab16990ddd4d6a6484526b1b31c52592848bd8c993f3a71b1720ed8115e97"
+          "content": "a7450a9fc0a9f848397a0296deac7c7ac79edbcac38995fc937428ba7e0fa98e"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -10859,6 +10869,26 @@
         }
       ],
       "name": "migrations/v295_inspection_maintenance_reference.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a7e53b16799021a45303325d9c19d86663df4f02954ff3317e269941894b9b61"
+        }
+      ],
+      "name": "migrations/v296_aquifer_budget_approver_authority.down.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7a05d5bcf38ebd973c982483668686661ec1c2a576472bd8ef5a0e54dca851c7"
+        }
+      ],
+      "name": "migrations/v296_aquifer_budget_approver_authority.sql",
       "type": "file"
     },
     {

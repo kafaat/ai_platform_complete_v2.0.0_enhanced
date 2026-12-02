@@ -2940,6 +2940,14 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v296_aquifer_budget_approver_authority.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v296_aquifer_budget_approver_authority.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v31_fields_manager.sql",
     "kind": "database"
   },

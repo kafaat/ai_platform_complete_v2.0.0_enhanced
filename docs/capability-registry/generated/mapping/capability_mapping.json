@@ -15,21 +15,21 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7866,
+    "files_scanned": 7868,
     "files_by_kind": {
       "backend": 1320,
-      "database": 370,
+      "database": 372,
       "governance": 92,
       "mobile": 427,
       "other": 2281,
       "tests": 2790,
       "web": 586
     },
-    "unmapped_artifacts": 3737,
+    "unmapped_artifacts": 3739,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
       "python_functional": 4296,
-      "raw": 3570
+      "raw": 3572
     },
     "test_dependency_files": 2136,
     "test_dependency_edges": 5855,
@@ -30400,27 +30400,27 @@
       "routes": [],
       "database": [
         {
-          "value": "Beta @ tests_v9/test_apply_in_compose_fail_closed.py:183",
+          "value": "Beta @ tests_v9/test_apply_in_compose_fail_closed.py:185",
           "score": 8
         },
         {
-          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:178",
+          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:180",
           "score": 8
         },
         {
-          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:179",
+          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:181",
           "score": 8
         },
         {
-          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:574",
+          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:576",
           "score": 8
         },
         {
-          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:575",
+          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:577",
           "score": 8
         },
         {
-          "value": "stray @ tests_v9/test_apply_in_compose_fail_closed.py:297",
+          "value": "stray @ tests_v9/test_apply_in_compose_fail_closed.py:299",
           "score": 8
         }
       ],
@@ -30434,7 +30434,7 @@
           "score": 11
         },
         {
-          "value": "sahool-postgres.railway.internal @ tests_v9/test_apply_in_compose_fail_closed.py:71",
+          "value": "sahool-postgres.railway.internal @ tests_v9/test_apply_in_compose_fail_closed.py:73",
           "score": 8
         }
       ],
@@ -36957,6 +36957,14 @@
     },
     {
       "path": "migrations/v293_aquifer_budget_authority.sql",
+      "kind": "database"
+    },
+    {
+      "path": "migrations/v296_aquifer_budget_approver_authority.down.sql",
+      "kind": "database"
+    },
+    {
+      "path": "migrations/v296_aquifer_budget_approver_authority.sql",
       "kind": "database"
     },
     {
@@ -80099,7 +80107,7 @@
         {
           "source": "tests_v9/test_apply_in_compose_live_pg.py",
           "kind": "source_read",
-          "line": 398
+          "line": 400
         }
       ],
       "unresolved": []
@@ -80153,47 +80161,47 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 77
+          "line": 81
         },
         {
           "source": "services/sahool-platform/api/irrigation_authoritative_reservation.py",
           "kind": "import",
-          "line": 1241
+          "line": 1310
         },
         {
           "source": "services/sahool-platform/api/irrigation_capacity_reservation.py",
           "kind": "import",
-          "line": 77
+          "line": 81
         },
         {
           "source": "services/sahool-platform/api/irrigation_reservation_adapter.py",
           "kind": "import",
-          "line": 78
+          "line": 82
         },
         {
           "source": "services/sahool-platform/api/irrigation_reservation_lifecycle.py",
           "kind": "import",
-          "line": 79
+          "line": 83
         },
         {
           "source": "services/sahool-platform/api/irrigation_source_binding.py",
           "kind": "import",
-          "line": 80
+          "line": 84
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 1073
+          "line": 1142
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 1074
+          "line": 1143
         },
         {
           "source": "services/sahool-platform/api/routers/irrigation_mpc.py",
           "kind": "import",
-          "line": 1074
+          "line": 1143
         }
       ],
       "unresolved": []
