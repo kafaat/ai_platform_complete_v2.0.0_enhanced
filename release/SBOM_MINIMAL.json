@@ -41595,6 +41595,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "dd33689635a6a518bc2856f07a0859bfe642123cf3fce7890b1e7aba58fa1150"
+        }
+      ],
+      "name": "services/vegetation-analysis-service/test_es256_jwt_verification.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "876419eab6910a919cde11be53a9c3ee01f0f7dec6ed33d1a2ed226337b57ddd"
         }
       ],
@@ -41765,7 +41775,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4f2c77b6fabfb598d9d4b4f6dfa0309ddaf5e3c4208bf5e1ec982396e926d55a"
+          "content": "5a4cf6fc5456cce4ad6be88f2767d6a6a3ca547e07c748422e67b1254a09cb5a"
         }
       ],
       "name": "services/vegetation-analysis-service/vegetation_runtime.py",

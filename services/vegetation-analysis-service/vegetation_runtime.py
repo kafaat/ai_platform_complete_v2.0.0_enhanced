@@ -36,6 +36,10 @@ from vegetation_contracts import (
 from shared.contracts.remote_sensing import CanonicalObservationV1
 from shared.security.access_tokens import decode_access_token
 from shared.security.cors_policy import parse_cors_origins
+from shared.security.jwt_key_validation import (
+    configured_asymmetric_algorithm,
+    validate_public_key_pem,
+)
 from shared.security.service_tenant_assertion import create_tenant_assertion
 
 try:
@@ -152,8 +156,24 @@ security = HTTPBearer(auto_error=False)
 # RS256 (غير متماثل) لإنهاء shared trust domain: auth يوقّع بمفتاحه الخاصّ والخدمة تتحقّق
 # بالمفتاح العامّ (آمن للتوزيع). عند ضبط JWT_PUBLIC_KEY نتحقّق بـRS256؛ وإلّا HS256 (تطوير).
 _VEG_JWT_PUBLIC = os.getenv("JWT_PUBLIC_KEY", "").strip()
+# الخوارزميّة غير المتماثلة من إعداد الخادم فقط (SAHOOL_JWT_ALGORITHM: RS256 افتراضيّاً | ES256)،
+# لا من ترويسة التوكن أبداً. اختيارٌ صريح بلا مفتاح عامّ ⇒ فشل إقلاع (لا تدهور صامت إلى HS256)،
+# ومع الاختيار الصريح يُتحقَّق من المفتاح (النوع/المنحنى P-256) قبل أيّ طلب. لا مفتاح خاصّ هنا.
+try:
+    _VEG_ASYMMETRIC_ALG = configured_asymmetric_algorithm()
+except ValueError as _exc:
+    raise RuntimeError(f"Invalid JWT algorithm configuration: {_exc}") from None
+if os.getenv("SAHOOL_JWT_ALGORITHM", "").strip():
+    if not _VEG_JWT_PUBLIC:
+        raise RuntimeError(
+            f"{_VEG_ASYMMETRIC_ALG} selected via SAHOOL_JWT_ALGORITHM but JWT_PUBLIC_KEY is not set"
+        )
+    try:
+        _VEG_JWT_PUBLIC = validate_public_key_pem(_VEG_JWT_PUBLIC, _VEG_ASYMMETRIC_ALG)
+    except ValueError as _exc:
+        raise RuntimeError(f"Invalid JWT_PUBLIC_KEY for {_VEG_ASYMMETRIC_ALG}: {_exc}") from None
 _VEG_JWT_SECRET = _VEG_JWT_PUBLIC if _VEG_JWT_PUBLIC else os.getenv("JWT_SECRET", "")
-_VEG_JWT_ALG = "RS256" if _VEG_JWT_PUBLIC else "HS256"
+_VEG_JWT_ALG = _VEG_ASYMMETRIC_ALG if _VEG_JWT_PUBLIC else "HS256"
 # المُصدِرون الداخليّون المسموح بهم — يُفرَض بعد فكّ التوكن (تدقيق B: iss لم يُفحَص).
 _ALLOWED_ISS = {"sahool-auth", "sahool-platform"}
 

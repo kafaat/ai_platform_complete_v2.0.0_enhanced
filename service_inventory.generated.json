@@ -350,9 +350,9 @@
   {
     "service": "vegetation-analysis-service",
     "domain": "Vegetation Analytics",
-    "python_files": 52,
-    "python_loc": 7766,
-    "tests": 25,
+    "python_files": 53,
+    "python_loc": 7996,
+    "tests": 26,
     "routes": 24,
     "main": "services/vegetation-analysis-service/main.py",
     "dockerfile": "services/vegetation-analysis-service/Dockerfile",
