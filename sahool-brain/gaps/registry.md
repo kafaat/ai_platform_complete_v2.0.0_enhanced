@@ -9957,3 +9957,57 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** [ملاحظة المراجعة](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1719#discussion_r4754538144)؛ `services/sahool-platform/api/routers/equipment.py` (`log_maintenance` و`list_maintenance`) و`services/sahool-platform/api/routers/events.py` (`entity_events`). معرّف الصيانة ظاهر لكن مرجع التفتيش قد يُحجب؛ سجل الأحداث يفحص المستأجر وحده.
 - **الإصلاح والشاهد:** الحدث يحمل `inspection_bound: true` دون معرّف الحقل أو المهمة أو بصمة التفتيش؛ المرجع يبقى في `equipment_maintenance.inspection_reference` وقراءته المحكومة بظهور الحقل. اختبار `tests_v9/test_field_task_inspection_live_pg.py::test_approved_inspection_creates_one_durable_planned_maintenance` يقرأ الأحداث ويرفض القيم المحمية. نجح ضمن 32 حالة تفتيش في [CI على شجرة 793cede8](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/actions/runs/46677166177/job/142748120308#step:31:1) مع `FIELD_TASK_CERTIFICATION_REQUIRED=1`.
 - **الحدود:** يمنع الإصلاح إضافة المرجع إلى الأحداث الجديدة؛ لم يُقَس وجود أحداث تاريخية مكشوفة أو يُنفذ تنظيف لها. قبول الدمج والنشر وفحوص رأس المزامنة مستقلة عن نتيجة CI السابقة.
+
+<a name="aquifer-budget-approver-authority-01"></a>
+
+## AQUIFER-BUDGET-APPROVER-AUTHORITY-01 — الدور التشغيليّ المقيَّد يعتمد حصّة مائيّة جوفيّة (O1)
+
+- **الحالة:** open — الإصلاح مقترح في `migrations/v296_aquifer_budget_approver_authority.sql` على الفرع `claude/aquifer-approver-authority-20261202`، وهو غير مدموج وغير مطبَّق في أيّ بيئة.
+- **المصدر:**
+  - `migrations/v293_aquifer_budget_authority.sql`: يتحقّق من شكل الصفّ المعتمد (جهة وإصدار وصلاحية) ولا يتحقّق من هويّة الكاتب.
+  - `docs/farmland/AQUIFER_BUDGET_DESIGN.md` §6 O1.
+  - اختبار المختبر O1 على رأس سهول `7fb40772` (2026-12-02): نجح الدور المقيَّد في اعتماد حصّة، وأنتج المسار `services/sahool-platform/api/routers/irrigation_mpc.py:234` خطّة منها. هذا البلاغ منقول عن المالك، ورابطا السجلّ والحزمة لم يصلا إلى هذه الجلسة.
+  - قياس محلّيّ على PG16 معزولة: `has_column_privilege('sahool_app_test', ..., 'budget_approved_by', 'INSERT')` صحيح، والدور بلا SUPERUSER وبلا BYPASSRLS.
+- **الإصلاح والشاهد:**
+  - يرفض المشغّل `trg_water_allocation_budget_guard_approver` بالرمز `42501` كلّ كتابة لصفّ معتمد ما لم يكن الكاتب عضوًا في `sahool_water_budget_approver`. يُستثنى الاستهلاك المثبت والإلغاء أحاديّ الاتّجاه، لأنّهما يخفضان السلطة ولا يرفعانها.
+  - الدور NOLOGIN بلا أعضاء، يُنشئه `migrations/helpers/provision_water_budget_approver.psql`، الذي ينزع العضويّة المباشرة عن دورَي التطبيق والمهامّ في كلّ تشغيل، ويفشل إن بلغ أحدهما الدور عبر منح متداخل. قبل إنشاء الدور يُرفض الجميع، والمستخدم الفائق ضمنًا.
+  - الاختبار `tests_v9/test_aquifer_budget_live_pg.py::test_only_the_approver_role_writes_an_approved_budget` يفشل محلّيًّا من دون v296 (`DID NOT RAISE`)، وينجح الملفّ كلّه 22/22 مع v296.
+- **الحدود:**
+  - الصفوف المعتمدة قبل v296 لا يُعاد التحقّق منها؛ استعلام المراجعة في وثيقة التصميم.
+  - هويّة الجهة المانحة نفسها خارج هذا الإصلاح، وهي O2 (مرجع الجهة ما زال نصًّا معتمًا).
+  - منح العضويّة لمعتمِد مسمّى قرارٌ تشغيليّ للمالك.
+  - تطبيق v296 ينتظر إذن المالك بالهجرات.
+
+## AQUIFER-BUDGET-SOURCE-NODE-BINDING-01 — عقدة المصدر المحمَّلة بالحصّة غير مربوطة بمصدر الحقل (O7)
+
+- **الحالة:** open — الإصلاح مقترح في `migrations/v297_hydraulic_source_node_water_source.sql` على الفرع `claude/aquifer-source-binding-settlement-20261202`، وهو غير مدموج وغير مطبَّق في أيّ بيئة.
+- **المصدر:**
+  - `migrations/v171_pump_hydraulic_network_capability.sql`: العقدة تحمل `asset_ref` نصًّا حرًّا بلا مفتاح أجنبيّ إلى `irrigation_water_sources`.
+  - `docs/farmland/AQUIFER_BUDGET_DESIGN.md` §6 O7.
+  - بلاغ المختبر الذي نقله المالك: حالتا قبول O7 (مصدر مجهول ومصدر مختلف).
+- **الإصلاح والشاهد:**
+  - العمود `irrigation_hydraulic_nodes.water_source_id` بمفتاح مركّب `(water_source_id, tenant_id)` إلى `irrigation_water_sources (id, tenant_id)` مع `ON DELETE RESTRICT`. القيد `ck_hydraulic_node_water_source_kind` يقصره على عقد `source`.
+  - المحلِّل في `services/sahool-platform/api/irrigation_source_binding.py` يرفض بـ`AQUIFER_BUDGET_NODE_SOURCE_UNBOUND` أو `AQUIFER_BUDGET_NODE_SOURCE_MISMATCH`.
+  - الاختباران `test_an_aquifer_share_is_charged_only_at_the_fields_own_source_node` و`test_the_database_binds_a_node_only_to_a_source_of_its_tenant` يفشلان على المحلِّل السابق.
+- **الحدود:**
+  - عقد المصدر القائمة تبدأ غير مربوطة، فتُرفض الحجوزات المحمَّلة بالحصّة عليها حتّى يُسجَّل الربط. هذا تشغيل يحتاج قرار المالك.
+  - تطبيق v297 ينتظر إذن المالك بالهجرات.
+
+## AQUIFER-RESERVATION-UNSETTLED-EXIT-01 — حجز محمَّل بحصّة جوفيّة يخرج من الحالة النشطة بلا تسوية (O8)
+
+- **الحالة:** open — الإصلاح مقترح في `migrations/v298_aquifer_reservation_settlement_guard.sql` على الفرع `claude/aquifer-source-binding-settlement-20261202`، وهو غير مدموج وغير مطبَّق في أيّ بيئة.
+- **المصدر:**
+  - `migrations/v205_irrigation_reservation_runtime_hardening.sql:118-119`: الانتقال `active → released|cancelled` بلا استهلاك مثبت.
+  - تعويض فشل الإرسال في `services/sahool-platform/api/irrigation_reservation_adapter.py` كان يلغي الصفوف النشطة مباشرة.
+  - `docs/farmland/AQUIFER_BUDGET_DESIGN.md` §6 O8.
+- **الإصلاح والشاهد:**
+  - التسوية تُسجَّل على صفّ الحجز نفسه (`aquifer_settled_*`: الحصّة بمفتاح مركّب، والحجم المثبت ≥ 0، ومعرّف المعاملة، والوقت)، لا في جدول جديد، لأنّ راتشِت تقليص المنصّة يمنع جداول نطاق جديدة تملكها المنصّة.
+  - المشغّل `trg_aquifer_reservation_settlement` (إدراج وتحديث وحذف) يقرأ الحمل الجوفيّ من الصفّ المخزَّن. الحجز النشط المحمَّل لا يتغيّر فيه إلّا تسويته وإطلاقه، ولا يخرج من `active` إلّا إلى `released` مع تسوية كتبتها المعاملة نفسها؛ ويُرفض الإلغاء والانتهاء والعودة إلى `reserved` وتغيير الحجم أو المدّة أو التقييم أو العقدة، ولو بـSQL مباشر يتجاوز دالّة v205. ولا يُحذف حجز نشط محمَّل أو مُسوّى.
+  - تُكتب التسوية مرّة واحدة والحجز `active`، بمعرّف المعاملة الكاتبة، وباسم حصّة الخزّان المحمَّل نفسه (المستأجر والخزّان وفترة تغطّي الحجز). وكتابتها تحجز الاستهلاك المثبت في `daily_used_m3` للحصّة في العبارة نفسها، فلا توجد تسوية بلا حجز (ملاحظة المختبر على #1724). ولا تتغيّر بعدها. (مراجعة المستشفى على #1724 أثبتت منافذ الانتهاء والعودة والحذف وتسوية بحصّة غير مرتبطة.)
+  - `settle_aquifer_reservation` يسجّل التسوية في نقطة الحفظ نفسها التي تضيف الاستهلاك المثبت، وتُقبل التسوية الصفريّة.
+  - التعويض يرفض بـ`COMPENSATION_AQUIFER_SETTLEMENT_REQUIRED` دون كتابة.
+  - الاختباران `test_an_aquifer_charged_reservation_leaves_active_only_through_settlement` و`test_dispatch_compensation_keeps_an_aquifer_charged_active_member_counted` يفشلان من دون المشغّل، ومع المشغّل والشيفرة السابقة.
+- **الحدود:**
+  - «الإيقاف غير المسوّى» ضمنيّ: الحجز يبقى `active` ويُحسب حتّى التسوية. لا يوجد سجلّ إيقاف مستقلّ، لأنّ قيد أنواع الأحداث ثابت.
+  - القاعدة تربط التسوية بحجزها لا بالقياس: الحجم المثبت هو ما يبلغه دور التطبيق، كما في كلّ مسار تسوية.
+  - تطبيق v298 ينتظر إذن المالك بالهجرات.

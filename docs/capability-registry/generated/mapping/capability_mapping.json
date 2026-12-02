@@ -15,26 +15,26 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7870,
+    "files_scanned": 7872,
     "files_by_kind": {
-      "backend": 1321,
-      "database": 370,
+      "backend": 1320,
+      "database": 376,
       "governance": 92,
       "mobile": 427,
-      "other": 2282,
-      "tests": 2792,
+      "other": 2281,
+      "tests": 2790,
       "web": 586
     },
-    "unmapped_artifacts": 3740,
+    "unmapped_artifacts": 3741,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
-      "python_functional": 4299,
-      "raw": 3571
+      "python_functional": 4296,
+      "raw": 3576
     },
-    "test_dependency_files": 2138,
-    "test_dependency_edges": 5860,
-    "test_dependency_bounded_files": 1235,
-    "test_dependency_unresolved_relations": 583
+    "test_dependency_files": 2136,
+    "test_dependency_edges": 5855,
+    "test_dependency_bounded_files": 1234,
+    "test_dependency_unresolved_relations": 582
   },
   "capabilities": [
     {
@@ -2352,11 +2352,11 @@
           "score": 13
         },
         {
-          "value": "kg_edges @ services/knowledge-graph/kg_store.py:638",
+          "value": "kg_edges @ services/knowledge-graph/kg_store.py:614",
           "score": 11
         },
         {
-          "value": "kg_nodes @ services/knowledge-graph/kg_store.py:630",
+          "value": "kg_nodes @ services/knowledge-graph/kg_store.py:606",
           "score": 11
         }
       ],
@@ -13796,6 +13796,22 @@
           "score": 14
         },
         {
+          "value": "irrigation_hydraulic_nodes @ migrations/v297_hydraulic_source_node_water_source.down.sql:13",
+          "score": 14
+        },
+        {
+          "value": "irrigation_hydraulic_nodes @ migrations/v297_hydraulic_source_node_water_source.sql:15",
+          "score": 14
+        },
+        {
+          "value": "irrigation_hydraulic_nodes @ migrations/v297_hydraulic_source_node_water_source.sql:17",
+          "score": 14
+        },
+        {
+          "value": "irrigation_hydraulic_nodes @ migrations/v297_hydraulic_source_node_water_source.sql:20",
+          "score": 14
+        },
+        {
           "value": "irrigation_water_allocations @ migrations/v170_water_source_well_digital_twin.sql:71",
           "score": 14
         },
@@ -13821,6 +13837,22 @@
         },
         {
           "path": "migrations/v170_water_source_well_digital_twin.sql",
+          "score": 14,
+          "signals": [
+            "path:water source",
+            "content:water source"
+          ]
+        },
+        {
+          "path": "migrations/v297_hydraulic_source_node_water_source.down.sql",
+          "score": 14,
+          "signals": [
+            "path:water source",
+            "content:water source"
+          ]
+        },
+        {
+          "path": "migrations/v297_hydraulic_source_node_water_source.sql",
           "score": 14,
           "signals": [
             "path:water source",
@@ -13858,7 +13890,7 @@
       "evidence_counts": {
         "backend": 0,
         "routes": 0,
-        "database": 8,
+        "database": 14,
         "events": 0,
         "web": 0,
         "mobile": 0,
@@ -30400,27 +30432,27 @@
       "routes": [],
       "database": [
         {
-          "value": "Beta @ tests_v9/test_apply_in_compose_fail_closed.py:183",
+          "value": "Beta @ tests_v9/test_apply_in_compose_fail_closed.py:188",
           "score": 8
         },
         {
-          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:178",
+          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:183",
           "score": 8
         },
         {
-          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:179",
+          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:184",
           "score": 8
         },
         {
-          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:574",
+          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:579",
           "score": 8
         },
         {
-          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:575",
+          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:580",
           "score": 8
         },
         {
-          "value": "stray @ tests_v9/test_apply_in_compose_fail_closed.py:297",
+          "value": "stray @ tests_v9/test_apply_in_compose_fail_closed.py:302",
           "score": 8
         }
       ],
@@ -30434,7 +30466,7 @@
           "score": 11
         },
         {
-          "value": "sahool-postgres.railway.internal @ tests_v9/test_apply_in_compose_fail_closed.py:71",
+          "value": "sahool-postgres.railway.internal @ tests_v9/test_apply_in_compose_fail_closed.py:76",
           "score": 8
         }
       ],
@@ -36960,6 +36992,22 @@
       "kind": "database"
     },
     {
+      "path": "migrations/v296_aquifer_budget_approver_authority.down.sql",
+      "kind": "database"
+    },
+    {
+      "path": "migrations/v296_aquifer_budget_approver_authority.sql",
+      "kind": "database"
+    },
+    {
+      "path": "migrations/v298_aquifer_reservation_settlement_guard.down.sql",
+      "kind": "database"
+    },
+    {
+      "path": "migrations/v298_aquifer_reservation_settlement_guard.sql",
+      "kind": "database"
+    },
+    {
       "path": "migrations/v31_fields_manager.sql",
       "kind": "database"
     },
@@ -39546,10 +39594,6 @@
     {
       "path": "services/indicators-service/tests/test_observation_timeline.py",
       "kind": "tests"
-    },
-    {
-      "path": "services/knowledge-graph/kg_pg_store.py",
-      "kind": "backend"
     },
     {
       "path": "services/knowledge-graph/main.py",
@@ -47025,14 +47069,6 @@
     },
     {
       "path": "tests_v9/test_kg_global_reference_only.py",
-      "kind": "tests"
-    },
-    {
-      "path": "tests_v9/test_kg_postgres_backend_unit.py",
-      "kind": "tests"
-    },
-    {
-      "path": "tests_v9/test_kg_postgres_parity.py",
       "kind": "tests"
     },
     {
@@ -80111,7 +80147,7 @@
         {
           "source": "tests_v9/test_apply_in_compose_live_pg.py",
           "kind": "source_read",
-          "line": 398
+          "line": 403
         }
       ],
       "unresolved": []
@@ -80165,47 +80201,47 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 77
+          "line": 81
         },
         {
           "source": "services/sahool-platform/api/irrigation_authoritative_reservation.py",
           "kind": "import",
-          "line": 1241
+          "line": 1382
         },
         {
           "source": "services/sahool-platform/api/irrigation_capacity_reservation.py",
           "kind": "import",
-          "line": 77
+          "line": 81
         },
         {
           "source": "services/sahool-platform/api/irrigation_reservation_adapter.py",
           "kind": "import",
-          "line": 78
+          "line": 82
         },
         {
           "source": "services/sahool-platform/api/irrigation_reservation_lifecycle.py",
           "kind": "import",
-          "line": 79
+          "line": 83
         },
         {
           "source": "services/sahool-platform/api/irrigation_source_binding.py",
           "kind": "import",
-          "line": 80
+          "line": 84
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 1073
+          "line": 1214
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 1074
+          "line": 1215
         },
         {
           "source": "services/sahool-platform/api/routers/irrigation_mpc.py",
           "kind": "import",
-          "line": 1074
+          "line": 1215
         }
       ],
       "unresolved": []
@@ -91822,54 +91858,6 @@
       "unresolved": [
         {
           "line": 169,
-          "call": "spec_from_file_location"
-        }
-      ]
-    },
-    {
-      "test": "tests_v9/test_kg_postgres_backend_unit.py",
-      "bounded": true,
-      "unbounded_reasons": [],
-      "edges": [
-        {
-          "source": "scripts/architecture/s4_kg_runtime_parity_receipt_guard.py",
-          "kind": "source_read",
-          "line": 99
-        },
-        {
-          "source": "scripts/staging/kg_runtime_parity_collector.py",
-          "kind": "source_read",
-          "line": 98
-        },
-        {
-          "source": "services/knowledge-graph/kg_store.py",
-          "kind": "import",
-          "line": 30
-        }
-      ],
-      "unresolved": []
-    },
-    {
-      "test": "tests_v9/test_kg_postgres_parity.py",
-      "bounded": false,
-      "unbounded_reasons": [
-        "unresolved_dynamic_relation"
-      ],
-      "edges": [
-        {
-          "source": "services/knowledge-graph/kg_pg_store.py",
-          "kind": "import",
-          "line": 42
-        },
-        {
-          "source": "services/knowledge-graph/kg_store.py",
-          "kind": "import",
-          "line": 42
-        }
-      ],
-      "unresolved": [
-        {
-          "line": 294,
           "call": "spec_from_file_location"
         }
       ]

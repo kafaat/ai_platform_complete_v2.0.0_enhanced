@@ -444,3 +444,108 @@ def test_empty_and_repeated_catalog_entries_are_dropped_and_names_are_shown_sani
     )
     assert " files=x,status?PASS " in odd_line, odd_line
     assert odd_line.count("status=") == 1, "the input must not add a second status field"
+
+
+APPROVER_HELPER = ROOT / "migrations" / "helpers" / "provision_water_budget_approver.psql"
+
+
+def _sql(env: dict[str, str], sql: str) -> str:
+    out = subprocess.run(
+        ["psql", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", sql],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert out.returncode == 0, out.stderr
+    return out.stdout.strip()
+
+
+def _approver_helper(env: dict[str, str], runtime: str) -> subprocess.CompletedProcess[str]:
+    # No ON_ERROR_STOP here on purpose: the helper sets it itself, so a refusal stops the run
+    # even when a caller forgets the flag (lab observation on #1723).
+    return subprocess.run(
+        [
+            "psql",
+            "-X",
+            "-v",
+            f"app_role={runtime}",
+            "-v",
+            f"jobs_role={runtime}",
+            "-v",
+            f"dbname={env['PGDATABASE']}",
+            "-f",
+            str(APPROVER_HELPER),
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+
+
+def test_the_approver_helper_strips_a_direct_grant_and_refuses_a_nested_one(pg_env):
+    """v296 helper (O1 review, 2026-12-02): pg_has_role(..., 'MEMBER') is transitive and true
+    for a superuser.
+
+    A direct grant of sahool_water_budget_approver to a runtime role is revoked. A grant that
+    reaches it through an intermediate group, or a runtime role that is a superuser, would still
+    pass the v296 trigger, so the helper must exit non-zero and name the role.
+    """
+    runtime, group = "sahool_cert_runtime_probe", "sahool_cert_nested_group"
+    _sql(
+        pg_env,
+        f"DROP ROLE IF EXISTS {runtime}; DROP ROLE IF EXISTS {group}; "
+        f"CREATE ROLE {runtime} NOLOGIN; CREATE ROLE {group} NOLOGIN;",
+    )
+    member = f"SELECT pg_has_role('{runtime}', 'sahool_water_budget_approver', 'MEMBER')"
+    try:
+        first = _approver_helper(pg_env, runtime)
+        assert first.returncode == 0, first.stderr
+
+        _sql(pg_env, f"GRANT sahool_water_budget_approver TO {runtime}")
+        assert _sql(pg_env, member) == "t"
+        direct = _approver_helper(pg_env, runtime)
+        assert direct.returncode == 0, direct.stderr
+        assert _sql(pg_env, member) == "f"
+
+        _sql(pg_env, f"GRANT sahool_water_budget_approver TO {group}; GRANT {group} TO {runtime}")
+        nested = _approver_helper(pg_env, runtime)
+        assert nested.returncode != 0
+        assert f"runtime role {runtime} still reaches sahool_water_budget_approver" in nested.stderr
+        assert "through a nested grant" in nested.stderr
+        assert _sql(pg_env, member) == "t"
+
+        _sql(pg_env, f"REVOKE {group} FROM {runtime}; ALTER ROLE {runtime} SUPERUSER")
+        superuser = _approver_helper(pg_env, runtime)
+        assert superuser.returncode != 0
+        assert "it is a superuser" in superuser.stderr
+    finally:
+        _sql(
+            pg_env,
+            f"DROP ROLE IF EXISTS {runtime}; "
+            f"REVOKE sahool_water_budget_approver FROM {group}; DROP ROLE IF EXISTS {group};",
+        )
+
+
+def test_the_approver_helper_names_a_runtime_role_with_a_percent_sign_verbatim(pg_env):
+    """A '%' in a runtime role name must not become a RAISE placeholder (lab, #1723).
+
+    Before, the role name sat in RAISE's format string, so a superuser runtime role named with
+    '%' was still refused, but with "too few parameters specified for RAISE" instead of its name.
+    """
+    runtime = "sahool_cert_pct%s%probe"
+    quoted = '"' + runtime.replace('"', '""') + '"'
+    _sql(pg_env, f"DROP ROLE IF EXISTS {quoted}; CREATE ROLE {quoted} NOLOGIN SUPERUSER")
+    try:
+        refused = _approver_helper(pg_env, runtime)
+        assert refused.returncode != 0
+        assert (
+            f"runtime role {runtime} still reaches sahool_water_budget_approver" in refused.stderr
+        )
+        assert "it is a superuser" in refused.stderr
+        assert "too few parameters" not in refused.stderr
+    finally:
+        _sql(pg_env, f"DROP ROLE IF EXISTS {quoted}")

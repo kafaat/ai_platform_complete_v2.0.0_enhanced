@@ -139,6 +139,17 @@ WHERE tenant_id = $1 AND reservation_id = ANY($2::uuid[])
   AND event_type IN ('activated', 'released')
 """
 
+# v298 (O8): an active member that charged an aquifer leaves 'active' only through
+# settle_aquifer_reservation, so compensation must not cancel it.
+AQUIFER_CHARGED_ACTIVE_SQL = """
+SELECT r.reservation_id FROM irrigation_resource_reservations r
+JOIN hydraulic_capacity_evaluations e
+  ON e.evaluation_id = r.evaluation_id AND e.tenant_id = r.tenant_id
+WHERE r.tenant_id = $1 AND r.reservation_id = ANY($2::uuid[]) AND r.state = 'active'
+  AND e.derating_factors -> 'period_volume_budgets' -> (r.resource_node_id::text)
+        ->> 'shared_resource_id' IS NOT NULL
+"""
+
 TERMINAL_STATES = frozenset({"released", "expired", "cancelled"})
 LIVE_STATES = frozenset({"reserved", "active"})
 
@@ -644,8 +655,11 @@ async def compensate_dispatch_failure(
             raise ValueError("COMPENSATION_CONFLICT")
 
         if states <= LIVE_STATES:
-            # Whole group live: the original full compensation, unchanged. It cancels an
-            # 'active' member too (IRR-DISPATCH-ALL-LIVE-ACTIVE-CANCEL-01, open).
+            # Whole group live: the original full compensation. It cancels an 'active' member
+            # too (IRR-DISPATCH-ALL-LIVE-ACTIVE-CANCEL-01, open), except one that charged an
+            # aquifer: v298 (O8) keeps it active and counted until it is settled.
+            if "active" in states and await conn.fetch(AQUIFER_CHARGED_ACTIVE_SQL, tenant_id, ids):
+                raise ValueError("COMPENSATION_AQUIFER_SETTLEMENT_REQUIRED")
             mark_failed, kwargs = _bind_mark_failed(
                 execution_port,
                 conn,
