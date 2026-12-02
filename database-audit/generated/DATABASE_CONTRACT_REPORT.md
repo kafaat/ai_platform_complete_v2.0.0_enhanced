@@ -4,8 +4,8 @@
 
 ## Summary
 
-- **manifest_entries**: 285
-- **sql_files**: 312
+- **manifest_entries**: 287
+- **sql_files**: 316
 - **manifest_missing_count**: 0
 - **unlisted_sql_count**: 0
 - **tables**: 367

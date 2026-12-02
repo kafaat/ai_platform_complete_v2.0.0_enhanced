@@ -39,9 +39,10 @@ WHERE r.rolname IN ('sahool_app', 'sahool_jobs', :'app_role', :'jobs_role')
 -- operator's call, so fail and name the role instead of guessing (ON_ERROR_STOP is set above).
 -- apply_in_compose.sh forces both runtime roles NOSUPERUSER before this point; bootstrap_postgres.sh
 -- does not force the jobs role, so a superuser one is refused here rather than passed silently.
--- The DO body is a %L literal, not a dollar-quoted block, so no role name can end it early.
+-- The DO body is a %L literal, not a dollar-quoted block, so no role name can end it early, and
+-- the message is RAISE's argument, not its format string, so a '%' in a role name prints as is.
 SELECT format('DO %L', format(
-    'BEGIN RAISE EXCEPTION %L USING ERRCODE = %L; END',
+    'BEGIN RAISE EXCEPTION ''%%'', %L USING ERRCODE = %L; END',
     'runtime role ' || r.rolname || ' still reaches sahool_water_budget_approver ('
         || CASE WHEN r.rolsuper THEN 'it is a superuser; make it NOSUPERUSER'
                 ELSE 'through a nested grant; revoke the intermediate membership' END || ')',

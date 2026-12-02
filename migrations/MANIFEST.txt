@@ -912,6 +912,10 @@ v294_denial_read_index_and_season_ledger_guard.sql
 v295_inspection_maintenance_reference.sql
 # v296: only sahool_water_budget_approver may write an approved aquifer budget (O1).
 v296_aquifer_budget_approver_authority.sql
+# v297: a hydraulic source node names the water source it draws from (O7, composite tenant FK).
+v297_hydraulic_source_node_water_source.sql
+# v298: an aquifer-charged reservation leaves active only through same-transaction settlement (O8).
+v298_aquifer_reservation_settlement_guard.sql
 # v240: مرورٌ واحد == مروران. كائناتٌ يُنشئها v9_foundation/v9_new_tables/v57 مشروطةً بجداول
 #   تُنشأ لاحقاً فلا تظهر إلّا في المرور الثاني (55 سطر pg_dump مقيسة على قاعدة فارغة).
 #   يُنشئها هنا بالتعريف والشرط نفسيهما؛ no-op على قاعدةٍ أُعيد عليها البيان. قبل v206 مباشرةً.

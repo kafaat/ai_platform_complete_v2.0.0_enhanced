@@ -126,13 +126,14 @@ adding to the second. An `active` reservation whose window has passed stays coun
 is settled, which errs toward refusing.
 
 "Never counted twice" holds for reservations settled through `settle_aquifer_reservation`.
-It is **not** enforced by the database for other exits: an `active` budgeted reservation can
-still leave the lifecycle without recording use, through the adapter's dispatch-failure
-compensation (`SP/api/irrigation_reservation_adapter.py:117-121`, `state IN ('reserved',
-'active')` → `cancelled`) or a plain v205 transition `active → released|cancelled`
-(`migrations/v205_irrigation_reservation_runtime_hardening.sql:118-119`). Water drawn on
-such a reservation is then **under-counted** (it leaves the third term and never reaches the
-second). Owner decision O8.
+Before v298 the database did not enforce it for other exits: an `active` budgeted reservation
+could leave the lifecycle without recording use, through the adapter's dispatch-failure
+compensation (`state IN ('reserved', 'active')` → `cancelled`) or a plain v205 transition
+`active → released|cancelled`
+(`migrations/v205_irrigation_reservation_runtime_hardening.sql:118-119`), so water drawn on it
+was **under-counted**. With v298 (owner decision O8, atomic settlement) an aquifer-charged
+reservation leaves `active` only as `released`, and only in the transaction that recorded its
+settlement on the reservation row (`aquifer_settled_*`); see §6 O8.
 
 The reservation path follows the `PeriodVolumeBudget` contract as written
 (`SP/api/irrigation_capacity_reservation.py:64-70`): the resolver returns
@@ -176,10 +177,10 @@ owner decision (open issue O3).
   `AQUIFER_BUDGET_VERSION_CHANGED`, or with `PERIOD_VOLUME_BUDGET_REQUIRED` when no active
   budget covers the window. Volume is re-checked under the lock regardless.
 - The budgeted resource must be a `source` hydraulic node (`AQUIFER_BUDGET_NODE_NOT_SOURCE`),
-  so a valve, zone or junction never carries the aquifer charge. That the source node is the
-  field's water source is **not** proven: no column links `irrigation_hydraulic_nodes` to
-  `irrigation_water_sources` (`migrations/v171_pump_hydraulic_network_capability.sql`, the
-  node has only a free-text `asset_ref`). Owner decision O7.
+  so a valve, zone or junction never carries the aquifer charge. With v297 (owner decision O7)
+  the node must also name the field's own water source: `AQUIFER_BUDGET_NODE_SOURCE_UNBOUND`
+  when its `water_source_id` is NULL, `AQUIFER_BUDGET_NODE_SOURCE_MISMATCH` when it names
+  another source. See §6 O7.
 - A `declared_synthetic` budget is visible to the read (with `operational_authority=False`)
   but the reservation resolver refuses it with `AQUIFER_BUDGET_SYNTHETIC_NOT_OPERATIONAL` unless
   the caller passes `allow_synthetic=True`. Only certification tests pass it. Real dispatch
@@ -280,16 +281,55 @@ budget and the MPC produced a plan from it. v296 closes it (see §6 O1).
   an aquifer-level authority row that several source rows reference (option B of §5), or
   per-source sub-shares of one approved aquifer share with a database-enforced sum. The MPC
   wiring track must not assume multi-source support.
-- **O7 — which hydraulic node is a water source's node.** The resolver refuses non-`source`
-  nodes, but nothing proves the budgeted `source` node belongs to the field's well source:
-  `irrigation_hydraulic_nodes.asset_ref` is free text with no foreign key (v171). Options: a
-  `water_source_id` column on source nodes with a composite FK, or a declared `asset_ref`
-  format checked by a constraint. Until then the caller (the MPC track, via the authoritative
-  resolver's path) is trusted to budget the path's source node.
-- **O8 — budgeted reservations leaving the lifecycle without settlement.** Options: a trigger
-  on `irrigation_resource_reservations` that refuses `active → released|cancelled` for a
-  reservation whose evaluation recorded a `shared_resource_id`, unless the same transaction
-  settled it; or a required `proven_m3` (possibly zero, with evidence) on those transitions.
-  Either changes the dispatch-failure compensation path, which today cancels `active` rows
-  with no use recorded; whether a failed dispatch may be cancelled as zero use is the policy
-  question.
+- **O7 — which hydraulic node is a water source's node. Decided 2026-12-02: composite FK.**
+  - `migrations/v297_hydraulic_source_node_water_source.sql` adds
+    `irrigation_hydraulic_nodes.water_source_id` with
+    `FOREIGN KEY (water_source_id, tenant_id) REFERENCES irrigation_water_sources (id, tenant_id)
+    ON DELETE RESTRICT`, plus a CHECK that only a `source` node carries it.
+  - The resolver (`SP/api/irrigation_source_binding.py`) charges an aquifer only at a source
+    node bound to the field's resolved water source. Otherwise it refuses with
+    `AQUIFER_BUDGET_NODE_SOURCE_UNBOUND` or `AQUIFER_BUDGET_NODE_SOURCE_MISMATCH`.
+  - Certified by `test_an_aquifer_share_is_charged_only_at_the_fields_own_source_node` and
+    `test_the_database_binds_a_node_only_to_a_source_of_its_tenant`. Both fail on the
+    previous resolver.
+  - Existing source nodes start unbound, so aquifer-charged reservations on them are refused
+    until an operator records each binding. This errs toward refusing.
+- **O8 — budgeted reservations leaving the lifecycle without settlement. Decided 2026-12-02:
+  atomic settlement.**
+  - `migrations/v298_aquifer_reservation_settlement_guard.sql` records the settlement on the
+    reservation row: `aquifer_settled_budget_id` (composite FK to the budget, RESTRICT),
+    `aquifer_settled_proven_m3` (≥ 0), `aquifer_settled_xact` and `aquifer_settled_at`,
+    all-or-none. It adds no table, because the platform shrink ratchet
+    (`docs/architecture/platform_shrink_ratchet.json`) forbids new platform-owned domain tables.
+  - The trigger `trg_aquifer_reservation_settlement` (INSERT, UPDATE, DELETE) applies to a
+    reservation whose stored evaluation recorded a `shared_resource_id`, read from the old row so
+    re-pointing the evaluation or node cannot remove it.
+    - While the reservation is `active` it may change only its settlement and its release. Its
+      only exit is `released`, once its settlement is written: `cancelled`,
+      `expired`, a return to `reserved`, and any change to volume, interval, evaluation or node
+      are refused, even through direct SQL that bypasses the v205 function.
+    - An active or settled reservation is never deleted.
+    - A settlement is written once, only while the reservation is `active`, stamped with the
+      writing transaction, and naming the budget of the charged aquifer (same tenant,
+      `shared_resource_ref`, period covering the reservation). **Writing it books its proven use**
+      into that budget's `daily_used_m3` in the same statement (v170's share CHECK still applies),
+      so a settlement can never claim use the budget did not record. It is never changed after.
+  - `settle_aquifer_reservation` records the settlement (which books the proven use, zero
+    included) and releases, in one savepoint.
+  - The dispatch-failure compensation (`SP/api/irrigation_reservation_adapter.py`) refuses
+    with `COMPENSATION_AQUIFER_SETTLEMENT_REQUIRED` when a live group holds an active
+    aquifer-charged member. It writes nothing, so the share stays counted.
+  - The equipment emergency stop never touches reservations. After a stop the reservation
+    stays `active` and keeps blocking the share until a settlement reconciles it.
+  - Certified by `test_an_aquifer_charged_reservation_leaves_active_only_through_settlement`
+    and `test_dispatch_compensation_keeps_an_aquifer_charged_active_member_counted`. They
+    fail without the trigger, and also with the trigger but the previous code.
+  - Limits:
+    - The "unsettled stop" is implicit (an `active` row past its window). It is not a
+      separate record, because the reservation event CHECK fixes the event types.
+    - The database binds a settlement to its booking, not to a measurement: the proven volume is
+      whatever the app role reports, as for every settlement path.
+    - Between a settlement and the release, the reservation is still counted while its use is
+      already booked. That errs toward refusing; `settle_aquifer_reservation` does both in one
+      savepoint. The app role can write both, as it
+      can every other settlement write.

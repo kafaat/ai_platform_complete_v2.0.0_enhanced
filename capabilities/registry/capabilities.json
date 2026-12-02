@@ -3087,6 +3087,14 @@
         {
           "type": "repository",
           "path": "services/sahool-platform/examples/tenant_data/tenants_001-aljawf-142ha/well_specs.yaml"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v297_hydraulic_source_node_water_source.down.sql"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v297_hydraulic_source_node_water_source.sql"
         }
       ],
       "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=0, tests=1, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",

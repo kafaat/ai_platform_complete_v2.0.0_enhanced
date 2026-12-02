@@ -312,11 +312,11 @@ ORDER BY lower(quota_period)
 """
 
 # The budgeted hydraulic node. An aquifer share is drawn at a supply ('source') node, never at
-# a valve, zone or junction. No column links a node to its water source (v171 asset_ref is free
-# text), so node-to-source proof is an owner decision (design §6 O7); this check is the part the
-# schema can enforce today.
-BUDGETED_NODE_TYPE_SQL = """
-SELECT node_type FROM irrigation_hydraulic_nodes WHERE tenant_id = $1::uuid AND id = $2
+# a valve, zone or junction, and only at the node of the field's own well source: v297 (O7)
+# binds a source node to its water source with a composite FK (water_source_id, tenant_id).
+BUDGETED_NODE_SQL = """
+SELECT node_type, water_source_id FROM irrigation_hydraulic_nodes
+WHERE tenant_id = $1::uuid AND id = $2
 """
 
 # Settlement: the reservation, its state and the budget its evaluation charged it to.
@@ -341,11 +341,15 @@ WHERE tenant_id = $1::uuid AND shared_resource_ref = $2 AND budget_kind IS NOT N
   AND quota_period @> tstzrange($3, $4, '[)')
 FOR UPDATE
 """
-ADD_PROVEN_USE_SQL = """
-UPDATE irrigation_water_allocations
-SET daily_used_m3 = daily_used_m3 + $3, updated_at = NOW()
-WHERE tenant_id = $1::uuid AND id = $2
-RETURNING daily_used_m3
+# v298 (O8): the settlement the reservation guard requires; v298 books proven_m3 when it is written.
+BUDGET_USED_SQL = """
+SELECT daily_used_m3 FROM irrigation_water_allocations WHERE tenant_id = $1::uuid AND id = $2
+"""
+RECORD_SETTLEMENT_SQL = """
+UPDATE irrigation_resource_reservations
+SET aquifer_settled_budget_id = $3, aquifer_settled_proven_m3 = $4,
+    aquifer_settled_xact = pg_current_xact_id(), aquifer_settled_at = NOW()
+WHERE tenant_id = $1::uuid AND reservation_id = $2 AND state = 'active'
 """
 REVOKE_BUDGET_SQL = """
 UPDATE irrigation_water_allocations
@@ -703,7 +707,8 @@ def aquifer_period_budget_resolver(
     """A ``resolve_period_volume_budget`` for the existing reservation adapter.
 
     Mark exactly one resource of the request ``requires_period_volume_budget=True``; it must
-    be a ``source`` node (``AQUIFER_BUDGET_NODE_NOT_SOURCE``). Inside the adapter's
+    be a ``source`` node (``AQUIFER_BUDGET_NODE_NOT_SOURCE``) bound to the field's own well
+    source (v297: ``AQUIFER_BUDGET_NODE_SOURCE_UNBOUND`` / ``AQUIFER_BUDGET_NODE_SOURCE_MISMATCH``). Inside the adapter's
     transaction (node locks already held) the resolver locks the aquifer, re-reads the budget
     row ``FOR SHARE`` so a concurrent revocation waits for this transaction, refuses any
     version other than the planned one and refuses a declared synthetic budget unless
@@ -722,14 +727,17 @@ def aquifer_period_budget_resolver(
 
     async def resolve(conn: Any, request: ResourceRequest) -> PeriodVolumeBudget | None:
         await _require_tenant_scope(conn, tenant_id)
-        node_type = await conn.fetchval(
-            BUDGETED_NODE_TYPE_SQL, str(tenant_id), request.resource_node_id
-        )
-        if node_type != "source":
+        node = await conn.fetchrow(BUDGETED_NODE_SQL, str(tenant_id), request.resource_node_id)
+        if node is None or node["node_type"] != "source":
             raise ValueError("AQUIFER_BUDGET_NODE_NOT_SOURCE")
         source = await _field_well_source(conn, tenant_id, field_id, start, end)
         if source is None:
             return None
+        # O7 (v297): the charged node must be proven to draw on the field's own well source.
+        if node["water_source_id"] is None:
+            raise ValueError("AQUIFER_BUDGET_NODE_SOURCE_UNBOUND")
+        if str(node["water_source_id"]) != str(source):
+            raise ValueError("AQUIFER_BUDGET_NODE_SOURCE_MISMATCH")
         seen = await conn.fetchrow(ACTIVE_BUDGET_SQL, str(tenant_id), source, start, end)
         if seen is None:
             return None
@@ -774,9 +782,11 @@ async def settle_aquifer_reservation(
     """Record a reservation's proven volume and release it, atomically.
 
     The reservation must be ``active`` and charged to an aquifer budget. Under the aquifer
-    lock the budget row (revoked or not) is locked ``FOR UPDATE``, ``daily_used_m3`` grows by
-    ``proven_m3`` and the reservation moves to ``released`` through the v205 transition
-    function, inside one savepoint: either both happen or neither. A second settlement finds
+    lock the budget row (revoked or not) is locked ``FOR UPDATE``; recording the settlement on
+    the reservation row (``aquifer_settled_*``) makes v298 book ``proven_m3`` into the budget's
+    ``daily_used_m3``, and the reservation moves to ``released`` through the v205 transition
+    function, inside one savepoint: either all happen or none. v298 (O8) refuses every other
+    way out of ``active`` for an aquifer-charged reservation. A second settlement finds
     the reservation released and is refused. Proven use above the share is refused by v170's
     CHECK (``AQUIFER_PROVEN_USE_EXCEEDS_SHARE``); nothing is written and the reservation stays
     counted.
@@ -804,7 +814,13 @@ async def settle_aquifer_reservation(
 
     try:
         async with conn.transaction():
-            used = await conn.fetchval(ADD_PROVEN_USE_SQL, str(tenant_id), budget_id, proven_m3)
+            # v298 books proven_m3 into the budget when the settlement is written.
+            recorded = await conn.execute(
+                RECORD_SETTLEMENT_SQL, str(tenant_id), reservation_id, budget_id, proven_m3
+            )
+            if recorded != "UPDATE 1":
+                raise ValueError("AQUIFER_SETTLEMENT_REQUIRES_ACTIVE")
+            used = await conn.fetchval(BUDGET_USED_SQL, str(tenant_id), budget_id)
             await transition(
                 conn,
                 tenant_id=uuid.UUID(str(tenant_id)),

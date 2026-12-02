@@ -15,21 +15,21 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7868,
+    "files_scanned": 7872,
     "files_by_kind": {
       "backend": 1320,
-      "database": 372,
+      "database": 376,
       "governance": 92,
       "mobile": 427,
       "other": 2281,
       "tests": 2790,
       "web": 586
     },
-    "unmapped_artifacts": 3739,
+    "unmapped_artifacts": 3741,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
       "python_functional": 4296,
-      "raw": 3572
+      "raw": 3576
     },
     "test_dependency_files": 2136,
     "test_dependency_edges": 5855,
@@ -13796,6 +13796,22 @@
           "score": 14
         },
         {
+          "value": "irrigation_hydraulic_nodes @ migrations/v297_hydraulic_source_node_water_source.down.sql:13",
+          "score": 14
+        },
+        {
+          "value": "irrigation_hydraulic_nodes @ migrations/v297_hydraulic_source_node_water_source.sql:15",
+          "score": 14
+        },
+        {
+          "value": "irrigation_hydraulic_nodes @ migrations/v297_hydraulic_source_node_water_source.sql:17",
+          "score": 14
+        },
+        {
+          "value": "irrigation_hydraulic_nodes @ migrations/v297_hydraulic_source_node_water_source.sql:20",
+          "score": 14
+        },
+        {
           "value": "irrigation_water_allocations @ migrations/v170_water_source_well_digital_twin.sql:71",
           "score": 14
         },
@@ -13821,6 +13837,22 @@
         },
         {
           "path": "migrations/v170_water_source_well_digital_twin.sql",
+          "score": 14,
+          "signals": [
+            "path:water source",
+            "content:water source"
+          ]
+        },
+        {
+          "path": "migrations/v297_hydraulic_source_node_water_source.down.sql",
+          "score": 14,
+          "signals": [
+            "path:water source",
+            "content:water source"
+          ]
+        },
+        {
+          "path": "migrations/v297_hydraulic_source_node_water_source.sql",
           "score": 14,
           "signals": [
             "path:water source",
@@ -13858,7 +13890,7 @@
       "evidence_counts": {
         "backend": 0,
         "routes": 0,
-        "database": 8,
+        "database": 14,
         "events": 0,
         "web": 0,
         "mobile": 0,
@@ -36965,6 +36997,14 @@
     },
     {
       "path": "migrations/v296_aquifer_budget_approver_authority.sql",
+      "kind": "database"
+    },
+    {
+      "path": "migrations/v298_aquifer_reservation_settlement_guard.down.sql",
+      "kind": "database"
+    },
+    {
+      "path": "migrations/v298_aquifer_reservation_settlement_guard.sql",
       "kind": "database"
     },
     {
@@ -80166,7 +80206,7 @@
         {
           "source": "services/sahool-platform/api/irrigation_authoritative_reservation.py",
           "kind": "import",
-          "line": 1312
+          "line": 1382
         },
         {
           "source": "services/sahool-platform/api/irrigation_capacity_reservation.py",
@@ -80191,17 +80231,17 @@
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 1144
+          "line": 1214
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 1145
+          "line": 1215
         },
         {
           "source": "services/sahool-platform/api/routers/irrigation_mpc.py",
           "kind": "import",
-          "line": 1145
+          "line": 1215
         }
       ],
       "unresolved": []
