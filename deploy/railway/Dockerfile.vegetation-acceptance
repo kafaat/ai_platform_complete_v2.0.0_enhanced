@@ -1,0 +1,24 @@
+# SAHOOL recovery — MANUAL Vegetation acceptance job (build context = project root).
+# Runs once, prints one JSON document, exits. No listener, no cron, no application
+# imports. Helpers are pinned by SHA-256 at build time AND re-verified at start.
+FROM python:3.11-slim-bookworm
+ARG PIP_INDEX_URL=https://pypi.org/simple
+ENV PIP_INDEX_URL=${PIP_INDEX_URL} PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# Same exact pin as requirements-irr-f01-test.txt (the service range is >=0.30,<1).
+RUN pip install --no-cache-dir --timeout 300 --retries 10 "asyncpg==0.31.0"
+WORKDIR /opt/acceptance
+COPY tests/railway_recovery/http_acceptance.py tests/railway_recovery/raster_field_fixture.py tests/railway_recovery/vegetation_acceptance.py /opt/acceptance/
+RUN printf '%s  %s\n' \
+      108570726919c30433ea749d61506122c957bcce734f8267f34f7d27372fec78 http_acceptance.py \
+      48262b5b7a270e1751594fa2e8235d7e315ea43591bdbea2d5a1f2117610c112 raster_field_fixture.py \
+      > /tmp/helpers.sha256 \
+    && sha256sum -c /tmp/helpers.sha256 \
+    && rm /tmp/helpers.sha256 \
+    && useradd --system --no-create-home --shell /usr/sbin/nologin acceptance \
+    && chmod 0444 /opt/acceptance/*.py
+USER acceptance
+# Required env (values come from Railway references, never from this file):
+#   AUTH_BASE_URL PLATFORM_BASE_URL FRONTEND_BASE_URL VEGETATION_BASE_URL DATABASE_URL
+#   EXPECTED_FIELD_TRIGGER_SHA256 RUN_ID (fresh, sahool-vegetation-...) EXPECTED_JWT_ALGORITHM=ES256
+# Start command (manual, one execution; NEVER auto-restart):
+CMD ["python", "/opt/acceptance/vegetation_acceptance.py"]
