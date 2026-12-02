@@ -325,7 +325,7 @@
         },
         {
           "function": "healthz",
-          "line": 166,
+          "line": 175,
           "method": "GET",
           "module": "services/knowledge-graph/main.py",
           "path": "/healthz",
@@ -548,7 +548,7 @@
         },
         {
           "function": "metrics",
-          "line": 171,
+          "line": 180,
           "method": "GET",
           "module": "services/knowledge-graph/main.py",
           "path": "/metrics",
@@ -707,7 +707,7 @@
         },
         {
           "function": "readyz",
-          "line": 188,
+          "line": 197,
           "method": "GET",
           "module": "services/knowledge-graph/main.py",
           "path": "/readyz",
@@ -1215,7 +1215,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1161,
-  "route_inventory_sha256": "ab0e7c1564e32e91d34ac9b95dd2b804bfba74619b38408f1f5a50ac41ce9b7b",
+  "route_inventory_sha256": "958d8fcc768cd250fae01bc24fbc13e88111e6ad88d1725e78735e1a27314cc7",
   "runtime_verified": false,
   "schema_version": 1
 }

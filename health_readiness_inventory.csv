@@ -13,8 +13,8 @@ services/field-segmentation/main.py,healthz,/healthz,546,True,True,True,ok
 services/field-segmentation/main.py,readyz,/readyz,556,True,True,True,ok
 services/indicators-service/main.py,healthz,/healthz,114,True,True,True,ok
 services/indicators-service/main.py,ready,/readyz,135,True,True,True,ok
-services/knowledge-graph/main.py,healthz,/healthz,166,True,True,True,ok
-services/knowledge-graph/main.py,readyz,/readyz,188,True,True,True,ok
+services/knowledge-graph/main.py,healthz,/healthz,175,True,True,True,ok
+services/knowledge-graph/main.py,readyz,/readyz,197,True,True,True,ok
 services/local-ai-rag/main.py,healthz,/healthz,1070,True,True,True,ok
 services/local-ai-rag/main.py,readyz,/readyz,1093,True,True,True,ok
 services/rag-retrieval/main.py,healthz,/healthz,219,True,True,True,ok

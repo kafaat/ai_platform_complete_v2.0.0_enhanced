@@ -15,10 +15,10 @@ from kg_store import (
     GraphEdge,
     GraphNode,
     GraphWriteRefused,
-    SQLiteAgGraphStore,
+    KGStoreUnavailableError,
     assert_global_reference_payload,
+    build_store_from_env,
     graphql_readonly,
-    seed_reference_ontology,
 )
 from pydantic import BaseModel, ConfigDict
 
@@ -62,8 +62,16 @@ async def _validation_error(request: Request, exc: RequestValidationError) -> Re
     return await request_validation_exception_handler(request, exc)
 
 
-store = SQLiteAgGraphStore(os.getenv("KG_SQLITE_PATH", "/data/kg.sqlite"))
-seed_reference_ontology(store)
+# SQLite is the default. KG_DATABASE_URL opts into the dedicated PostgreSQL backend and
+# fails closed (startup error, fixed message, no DSN) when it is unusable. The environment
+# is only read here, never written.
+store = build_store_from_env(os.environ)
+
+
+@app.exception_handler(KGStoreUnavailableError)
+async def _store_unavailable(request: Request, exc: KGStoreUnavailableError) -> Response:
+    return JSONResponse(status_code=503, content={"detail": "knowledge_graph_store_unavailable"})
+
 
 MAX_GRAPHQL_QUERY_BYTES = int(os.getenv("KG_GRAPHQL_MAX_QUERY_BYTES", "4096"))
 MAX_GRAPHQL_DEPTH = int(os.getenv("KG_GRAPHQL_MAX_DEPTH", "6"))
@@ -91,6 +99,7 @@ def _runtime_source_identity() -> dict[str, str]:
     return {
         "main_sha256": _source_sha256(source),
         "kg_store_sha256": _source_sha256(here / "kg_store.py"),
+        "kg_pg_store_sha256": _source_sha256(here / "kg_pg_store.py"),
         "gateway_deps_sha256": _source_sha256(gateway),
     }
 
@@ -188,8 +197,8 @@ async def metrics():
 async def readyz():
     try:
         edge_count = store.count_edges()
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(503, f"knowledge graph store not ready: {exc}") from exc
+    except Exception:  # noqa: BLE001 - the cause (driver text, DSN, path) is never echoed
+        raise HTTPException(503, "knowledge graph store not ready") from None
     return {
         "status": "ready",
         "service": "knowledge-graph",

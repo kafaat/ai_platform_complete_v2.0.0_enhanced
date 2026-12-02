@@ -1160,7 +1160,7 @@
     {
       "service": "knowledge-graph",
       "file": "services/knowledge-graph/main.py",
-      "line": 166,
+      "line": 175,
       "method": "GET",
       "path": "/healthz",
       "function": "healthz",
@@ -1169,7 +1169,7 @@
     {
       "service": "knowledge-graph",
       "file": "services/knowledge-graph/main.py",
-      "line": 171,
+      "line": 180,
       "method": "GET",
       "path": "/metrics",
       "function": "metrics",
@@ -1178,7 +1178,7 @@
     {
       "service": "knowledge-graph",
       "file": "services/knowledge-graph/main.py",
-      "line": 188,
+      "line": 197,
       "method": "GET",
       "path": "/readyz",
       "function": "readyz",
@@ -1187,7 +1187,7 @@
     {
       "service": "knowledge-graph",
       "file": "services/knowledge-graph/main.py",
-      "line": 212,
+      "line": 221,
       "method": "POST",
       "path": "/v1/nodes",
       "function": "upsert_node",
@@ -1196,7 +1196,7 @@
     {
       "service": "knowledge-graph",
       "file": "services/knowledge-graph/main.py",
-      "line": 225,
+      "line": 234,
       "method": "POST",
       "path": "/v1/edges",
       "function": "upsert_edge",
@@ -1205,7 +1205,7 @@
     {
       "service": "knowledge-graph",
       "file": "services/knowledge-graph/main.py",
-      "line": 239,
+      "line": 248,
       "method": "GET",
       "path": "/v1/edges",
       "function": "edges",
@@ -1214,7 +1214,7 @@
     {
       "service": "knowledge-graph",
       "file": "services/knowledge-graph/main.py",
-      "line": 259,
+      "line": 268,
       "method": "POST",
       "path": "/graphql",
       "function": "graphql",

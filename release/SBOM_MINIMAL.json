@@ -22105,7 +22105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "087a38e84349e66ca0abe27d8b1a8fcf90a07cf942869988b07d11f31800afbd"
+          "content": "d25cd10302ee71386a1fcbddd56da4f61303aceefcd3a00602cb71dc341ec5e5"
         }
       ],
       "name": "services/knowledge-graph/Dockerfile",
@@ -22115,7 +22115,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6bea7dbb712c77bfc2211f0d6d782f3cf471a0fffc473d706860a0971f2bf03c"
+          "content": "8cf0e2de6b0bd75298384b71e9be625512f50e7ee5896733cb83e8ab3225334e"
+        }
+      ],
+      "name": "services/knowledge-graph/kg_pg_store.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6232fa59feb7deeab8bd0ce21ba2b68effe611570674e111f3e19f072fdb707d"
         }
       ],
       "name": "services/knowledge-graph/kg_store.py",
@@ -22125,7 +22135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e63200523629d957a08e9b12bd7b437c8e439b8aa8268bf17547e843c05c7544"
+          "content": "7936de40eb44eb76dfd87e429c2ae4fb493435160d09c2d3f6f4870f5a8ffba7"
         }
       ],
       "name": "services/knowledge-graph/main.py",
@@ -22135,7 +22145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c6165468c794802ad74203ca9335fcb0ae95f37c33e887c573244cde90a27778"
+          "content": "d6aa79ee1cb80b868c346c744deeb41b690c1fd03b96b797a9537a786b50e433"
         }
       ],
       "name": "services/knowledge-graph/requirements.txt",
