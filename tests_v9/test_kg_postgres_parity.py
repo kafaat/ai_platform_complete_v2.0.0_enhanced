@@ -404,6 +404,7 @@ def _boot(env: dict[str, str], step: str) -> dict:
         env={**os.environ, **env, "KG_SERVICE_DIR": str(SERVICE)},
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=60,
         check=True,
     )
