@@ -37,10 +37,12 @@ except ImportError:  # pragma: no cover - the gate below reports it
 # No module-level skip: every test here is `integration`, so `-m unit` deselects them without
 # importing a driver or recording a skip (unit_skip_inventory_guard counts a module-level skip
 # as an undeclared one). Where they are selected, the gate decides.
-if not URL and os.getenv("KG_REQUIRE_LIVE_PG") == "1":  # pragma: no cover
+if not URL and os.getenv("KG_POSTGRES_CERTIFICATION_REQUIRED") == "1":  # pragma: no cover
     # The CI job that provides the database sets this: absence there is a failure, never a
     # green skip — and it fails at collection, before any test could read as passed.
-    pytest.fail("KG_REQUIRE_LIVE_PG=1 but KG_TEST_POSTGRES_URL is not set", pytrace=False)
+    pytest.fail(
+        "KG_POSTGRES_CERTIFICATION_REQUIRED=1 but KG_TEST_POSTGRES_URL is not set", pytrace=False
+    )
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -48,8 +50,10 @@ def live_pg_required():
     if not URL:  # pragma: no cover
         pytest.skip("KG_TEST_POSTGRES_URL not set (real PostgreSQL required)")
     if psycopg is None:  # pragma: no cover
-        if os.getenv("KG_REQUIRE_LIVE_PG") == "1":
-            pytest.fail("KG_REQUIRE_LIVE_PG=1 but psycopg is not installed", pytrace=False)
+        if os.getenv("KG_POSTGRES_CERTIFICATION_REQUIRED") == "1":
+            pytest.fail(
+                "KG_POSTGRES_CERTIFICATION_REQUIRED=1 but psycopg is not installed", pytrace=False
+            )
         pytest.skip("psycopg not installed")
 
 

@@ -78,7 +78,7 @@ pytest tests_v9/test_kg_*.py -m unit
 ```
 
 بلا `KG_TEST_POSTGRES_URL` يُتخطّى ملفّ التكافؤ محلّيّاً. في CI يشغّله وظيفة **Live PG Proofs**
-على قاعدة مخصّصة `kg_parity` في خادم PostgreSQL 16 نفسه، مع `KG_REQUIRE_LIVE_PG=1` فيصير غياب الـURL
+على قاعدة مخصّصة `kg_parity` في خادم PostgreSQL 16 نفسه، مع `KG_POSTGRES_CERTIFICATION_REQUIRED=1` فيصير غياب الـURL
 فشلاً لا تخطّياً، ويُرفض تقرير junit فيه صفر مُنفَّذ أو أيّ مُتخطّى.
 
 ## قيود معروفة

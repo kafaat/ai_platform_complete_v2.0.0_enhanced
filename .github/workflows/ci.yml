@@ -2065,11 +2065,11 @@ jobs:
       # contract-checked) in Live PG Proofs, which uploads no coverage, so kg_pg_store.py read
       # as uncovered on codecov/patch (#1729: 55.6%). Same tests here on a dedicated ICU
       # database on this job's server, appending to the shared live data file. A missing URL
-      # or driver is a failure (KG_REQUIRE_LIVE_PG), never a skip.
+      # or driver is a failure (KG_POSTGRES_CERTIFICATION_REQUIRED), never a skip.
       - name: Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
         env:
           PGPASSWORD: test_password
-          KG_REQUIRE_LIVE_PG: "1"
+          KG_POSTGRES_CERTIFICATION_REQUIRED: "1"
           KG_TEST_POSTGRES_URL: postgresql://sahool_test:test_password@localhost:5433/kg_parity_cov
           COVERAGE_FILE: .coverage.integration-auth
         run: |
@@ -2792,13 +2792,13 @@ jobs:
         # The opt-in KG backend (services/knowledge-graph/kg_pg_store.py) against a real server:
         # SQLite/PostgreSQL parity, restart and redeploy persistence, concurrent writes, orphan
         # refusal. A dedicated database on the same server, never the business one, and
-        # KG_REQUIRE_LIVE_PG turns a missing URL into a failure instead of a green skip.
+        # KG_POSTGRES_CERTIFICATION_REQUIRED turns a missing URL into a failure instead of a green skip.
         # The database is ICU-collated (en-US) on purpose: under the server's C collation a
         # store that drops `COLLATE "C"` still orders bytewise and passes; under ICU the page
         # parity tests fail, so the bytewise ordering contract is actually exercised.
         env:
           PGPASSWORD: test_password
-          KG_REQUIRE_LIVE_PG: "1"
+          KG_POSTGRES_CERTIFICATION_REQUIRED: "1"
           KG_TEST_POSTGRES_URL: postgresql://sahool_user:test_password@localhost:5435/kg_parity
         run: |
           set -euo pipefail
