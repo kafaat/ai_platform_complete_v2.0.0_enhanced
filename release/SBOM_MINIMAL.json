@@ -6065,7 +6065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "801b2b9b210a330327a081020b982087986bed62799aad82855fa7f10fee640d"
+          "content": "038827b5dcaabf14eddc8fa8d7da4efa7d5c3d88907880682e1afc81f6255599"
         }
       ],
       "name": "frontend/src/sections/ChatbotEvidenceHonesty.static.test.ts",
@@ -6105,7 +6105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "068c6c1e129e88fe8627642788de5736bb5f617e0b02c3440985eb61ce90a1a6"
+          "content": "6129b9f1376c2207059407cc6b1c48a860b3b8d2efb8e47ec68f5f1475b632ed"
         }
       ],
       "name": "frontend/src/sections/ChatbotPage.tsx",

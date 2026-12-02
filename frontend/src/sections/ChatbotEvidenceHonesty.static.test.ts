@@ -23,6 +23,11 @@ describe('Chatbot shows what the answer rests on', () => {
     expect(chatbot).toContain('confidenceNotMeasuredText(data.confidence, data.confidence_unscored)');
   });
 
+  it('shows the not-measured reasons as visible text, not only a hover tooltip', () => {
+    expect(chatbot).toContain('data-testid="ai-confidence-not-measured-reasons">{msg.confidenceNotMeasured}</p>');
+    expect(chatbot).not.toContain('title={msg.confidenceNotMeasured}');
+  });
+
   it('does not badge every answer with sources it may not have had', () => {
     expect(chatbot).not.toContain('SAHOOL AI Runtime · RAG/KG/Field Memory');
     expect(chatbot).toContain('sourceBadgeText(msg.evidenceSources)');

@@ -229,7 +229,7 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
                   </span>
                 )}
                 {msg.confidence == null && msg.confidenceNotMeasured && (
-                  <span data-testid="ai-confidence-not-measured" title={msg.confidenceNotMeasured} className="text-[10px] text-amber-800 bg-amber-50 border border-amber-100 rounded-full px-1.5 py-0.5">
+                  <span data-testid="ai-confidence-not-measured" className="text-[10px] text-amber-800 bg-amber-50 border border-amber-100 rounded-full px-1.5 py-0.5">
                     جودة الدليل غير مقيسة
                   </span>
                 )}
@@ -266,6 +266,10 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
                     </li>
                   ))}
                 </ul>
+              )}
+              {msg.confidence == null && msg.confidenceNotMeasured && (
+                // Visible text, not a hover tooltip: keyboard and touch users read why too.
+                <p className="text-[10px] text-ops-warning" data-testid="ai-confidence-not-measured-reasons">{msg.confidenceNotMeasured}</p>
               )}
               {msg.ragUnavailable && (
                 <p className="text-[10px] text-ops-warning" data-testid="ai-rag-unavailable">{msg.ragUnavailable}</p>
