@@ -2061,6 +2061,23 @@ jobs:
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_recommendation_policy_savepoint_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
+      # Knowledge Graph PostgreSQL store, coverage lane: the parity proof itself runs (and is
+      # contract-checked) in Live PG Proofs, which uploads no coverage, so kg_pg_store.py read
+      # as uncovered on codecov/patch (#1729: 55.6%). Same tests here on a dedicated ICU
+      # database on this job's server, appending to the shared live data file. A missing URL
+      # or driver is a failure (KG_REQUIRE_LIVE_PG), never a skip.
+      - name: Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
+        env:
+          PGPASSWORD: test_password
+          KG_REQUIRE_LIVE_PG: "1"
+          KG_TEST_POSTGRES_URL: postgresql://sahool_test:test_password@localhost:5433/kg_parity_cov
+          COVERAGE_FILE: .coverage.integration-auth
+        run: |
+          set -euo pipefail
+          psql -h localhost -p 5433 -U sahool_test -d sahool_test -v ON_ERROR_STOP=1 \
+            -c "create database kg_parity_cov template template0 locale_provider icu icu_locale 'en-US'"
+          pytest -v -m integration -rs tests_v9/test_kg_postgres_parity.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+
       # Live coverage (#1427 follow-up, extended by CI-LIVE-PG-COVERAGE-UNREPORTED-01): every
       # certification step after the shared run appends to .coverage.integration-auth with
       # --cov-append. The auth and platform steps measure their app; the others measure
