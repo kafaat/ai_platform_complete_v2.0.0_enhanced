@@ -709,7 +709,9 @@
 \i migrations/v294_denial_read_index_and_season_ledger_guard.sql
 \echo '═══ 282. v295_inspection_maintenance_reference.sql ═══'
 \i migrations/v295_inspection_maintenance_reference.sql
-\echo '═══ 283. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 283. v296_aquifer_budget_approver_authority.sql ═══'
+\i migrations/v296_aquifer_budget_approver_authority.sql
+\echo '═══ 284. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 284. v206_rls_final_hardening.sql ═══'
+\echo '═══ 285. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql

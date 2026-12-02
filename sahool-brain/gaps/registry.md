@@ -9957,3 +9957,23 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** [ملاحظة المراجعة](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1719#discussion_r4754538144)؛ `services/sahool-platform/api/routers/equipment.py` (`log_maintenance` و`list_maintenance`) و`services/sahool-platform/api/routers/events.py` (`entity_events`). معرّف الصيانة ظاهر لكن مرجع التفتيش قد يُحجب؛ سجل الأحداث يفحص المستأجر وحده.
 - **الإصلاح والشاهد:** الحدث يحمل `inspection_bound: true` دون معرّف الحقل أو المهمة أو بصمة التفتيش؛ المرجع يبقى في `equipment_maintenance.inspection_reference` وقراءته المحكومة بظهور الحقل. اختبار `tests_v9/test_field_task_inspection_live_pg.py::test_approved_inspection_creates_one_durable_planned_maintenance` يقرأ الأحداث ويرفض القيم المحمية. نجح ضمن 32 حالة تفتيش في [CI على شجرة 793cede8](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/actions/runs/46677166177/job/142748120308#step:31:1) مع `FIELD_TASK_CERTIFICATION_REQUIRED=1`.
 - **الحدود:** يمنع الإصلاح إضافة المرجع إلى الأحداث الجديدة؛ لم يُقَس وجود أحداث تاريخية مكشوفة أو يُنفذ تنظيف لها. قبول الدمج والنشر وفحوص رأس المزامنة مستقلة عن نتيجة CI السابقة.
+
+<a name="aquifer-budget-approver-authority-01"></a>
+
+## AQUIFER-BUDGET-APPROVER-AUTHORITY-01 — الدور التشغيليّ المقيَّد يعتمد حصّة مائيّة جوفيّة (O1)
+
+- **الحالة:** open — الإصلاح مقترح في `migrations/v296_aquifer_budget_approver_authority.sql` على الفرع `claude/aquifer-approver-authority-20261202`، وهو غير مدموج وغير مطبَّق في أيّ بيئة.
+- **المصدر:**
+  - `migrations/v293_aquifer_budget_authority.sql`: يتحقّق من شكل الصفّ المعتمد (جهة وإصدار وصلاحية) ولا يتحقّق من هويّة الكاتب.
+  - `docs/farmland/AQUIFER_BUDGET_DESIGN.md` §6 O1.
+  - اختبار المختبر O1 على رأس سهول `7fb40772` (2026-12-02): نجح الدور المقيَّد في اعتماد حصّة، وأنتج المسار `services/sahool-platform/api/routers/irrigation_mpc.py:234` خطّة منها. هذا البلاغ منقول عن المالك، ورابطا السجلّ والحزمة لم يصلا إلى هذه الجلسة.
+  - قياس محلّيّ على PG16 معزولة: `has_column_privilege('sahool_app_test', ..., 'budget_approved_by', 'INSERT')` صحيح، والدور بلا SUPERUSER وبلا BYPASSRLS.
+- **الإصلاح والشاهد:**
+  - يرفض المشغّل `trg_water_allocation_budget_guard_approver` بالرمز `42501` كلّ كتابة لصفّ معتمد ما لم يكن الكاتب عضوًا في `sahool_water_budget_approver`. يُستثنى الاستهلاك المثبت والإلغاء أحاديّ الاتّجاه، لأنّهما يخفضان السلطة ولا يرفعانها.
+  - الدور NOLOGIN بلا أعضاء، يُنشئه `migrations/helpers/provision_water_budget_approver.psql`، الذي ينزع العضويّة عن دورَي التطبيق والمهامّ في كلّ تشغيل.
+  - الاختبار `tests_v9/test_aquifer_budget_live_pg.py::test_only_the_approver_role_writes_an_approved_budget` يفشل محلّيًّا من دون v296 (`DID NOT RAISE`)، وينجح الملفّ كلّه 22/22 مع v296.
+- **الحدود:**
+  - الصفوف المعتمدة قبل v296 لا يُعاد التحقّق منها؛ استعلام المراجعة في وثيقة التصميم.
+  - هويّة الجهة المانحة نفسها خارج هذا الإصلاح، وهي O2 (مرجع الجهة ما زال نصًّا معتمًا).
+  - منح العضويّة لمعتمِد مسمّى قرارٌ تشغيليّ للمالك.
+  - تطبيق v296 ينتظر إذن المالك بالهجرات.

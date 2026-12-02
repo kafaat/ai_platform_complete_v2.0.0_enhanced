@@ -17,23 +17,26 @@ lifecycle) over the REAL tables as a NOSUPERUSER/NOBYPASSRLS role:
   * both MPC routes pass the well gate only with approved periods covering the plan window.
 
 Rows of kind ``approved`` use ``cert-fixture:`` references: they exercise the approved code
-path and are not evidence of any real authority.
+path and are not evidence of any real authority. Since v296 (O1) they are written by a temporary
+login that is a member of ``sahool_water_budget_approver``; the restricted app role is refused.
 
 Requires (env), mirroring the IRR-F01 / H5.1 certification pattern:
   TEST_DATABASE_URL        — restricted app-role DSN (NOSUPERUSER, NOBYPASSRLS), TCP.
   TEST_DATABASE_ADMIN_URL  — owner DSN, used ONLY to seed projects, sources and nodes.
   AQUIFER_BUDGET_CERTIFICATION_REQUIRED=1 — every skip becomes a HARD failure.
-The database must already have migrations through v293 applied.
+The database must already have migrations through v296 applied.
 """
 
 from __future__ import annotations
 
 import asyncio
 import os
+import secrets
 import sys
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from urllib.parse import quote, urlsplit, urlunsplit
 from uuid import UUID, uuid4
 
 import pytest
@@ -64,6 +67,7 @@ PERIOD_END = PERIOD_START + timedelta(days=1)
 VALID_FROM = datetime.now(UTC) - HOUR
 VALID_TO = PERIOD_END + timedelta(days=2)
 AQUIFER = "synthetic:aquifer-cert-a"
+APPROVER_GROUP = "sahool_water_budget_approver"
 AUTHORITY = "synthetic:declared-test-budget"
 
 
@@ -164,7 +168,13 @@ async def _insert_budget(
     seasonal: str | None = None,
     season: str = "cert-season",
 ) -> UUID:
-    """Insert a budget row as the RESTRICTED role under the tenant's RLS scope."""
+    """Insert a budget row under the tenant's RLS scope.
+
+    Synthetic rows go through the RESTRICTED app role. Approved rows go through the approver
+    login (v296): the app role may no longer write them.
+    """
+    if kind == "approved" and conn is ctx.get("app"):
+        conn = ctx["approver"]
     await _scope(conn, ctx["tenant"])
     return await conn.fetchval(
         """
@@ -221,16 +231,75 @@ async def live():
     if not has_column:
         await app.close()
         _skip_or_fail("irrigation_water_allocations.quota_period absent — migrate to v293 first")
+    has_approver_guard = await app.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = "
+        "'trg_water_allocation_budget_guard_approver')"
+    )
+    if not has_approver_guard:
+        await app.close()
+        _skip_or_fail("trg_water_allocation_budget_guard_approver absent — migrate to v296 first")
     admin = await asyncpg.connect(ADMIN_DSN, statement_cache_size=0)
+    login = f"aquifer_approver_{uuid4().hex[:12]}"
+    approver = None
     try:
+        dbname = await admin.fetchval("SELECT current_database()")
+        password = await _provision_approver_login(admin, login, dbname)
+        approver = await asyncpg.connect(
+            _with_credentials(ADMIN_DSN, login, password), statement_cache_size=0
+        )
         ctx = await _seed_tenant(admin, uuid4())
-        ctx["app"], ctx["admin"] = app, admin
+        ctx["app"], ctx["admin"], ctx["approver"] = app, admin, approver
         # Budget rows are never deleted (v293) and reservation rows are RESTRICT-referenced;
         # this random, RLS-isolated tenant's rows are left behind, as in the IRR-F01 gate.
         yield ctx
     finally:
+        if approver is not None:
+            await approver.close()
+        await _drop_approver_login(admin, login, dbname)
         await admin.close()
         await app.close()
+
+
+def _with_credentials(dsn: str, user: str, password: str) -> str:
+    parts = urlsplit(dsn)
+    host = parts.hostname or "localhost"
+    netloc = f"{quote(user)}:{quote(password)}@{host}" + (f":{parts.port}" if parts.port else "")
+    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+
+
+async def _provision_approver_login(admin, login: str, dbname: str) -> str:
+    """The v296 group role as provision_water_budget_approver.psql creates it, plus one
+    temporary NOSUPERUSER/NOBYPASSRLS login that is its only member for this test."""
+    await admin.execute(
+        f"""DO $$ BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{APPROVER_GROUP}') THEN
+                CREATE ROLE {APPROVER_GROUP} NOLOGIN NOINHERIT;
+            END IF;
+        END $$"""
+    )
+    await admin.execute(f"GRANT USAGE ON SCHEMA public TO {APPROVER_GROUP}")
+    await admin.execute(
+        f"GRANT SELECT, INSERT, UPDATE ON irrigation_water_allocations TO {APPROVER_GROUP}"
+    )
+    await admin.execute(f"GRANT SELECT ON irrigation_water_sources TO {APPROVER_GROUP}")
+    password = secrets.token_hex(16)
+    await admin.execute(
+        f"CREATE ROLE {login} LOGIN PASSWORD '{password}' NOSUPERUSER NOBYPASSRLS INHERIT "
+        f"IN ROLE {APPROVER_GROUP}"
+    )
+    await admin.execute(f'GRANT CONNECT ON DATABASE "{dbname}" TO {login}')
+    flags = await admin.fetchrow(
+        "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = $1", login
+    )
+    assert (flags["rolsuper"], flags["rolbypassrls"]) == (False, False)
+    return password
+
+
+async def _drop_approver_login(admin, login: str, dbname: str) -> None:
+    if not await admin.fetchval("SELECT 1 FROM pg_roles WHERE rolname = $1", login):
+        return
+    await admin.execute(f'REVOKE CONNECT ON DATABASE "{dbname}" FROM {login}')
+    await admin.execute(f"DROP ROLE {login}")
 
 
 async def _reserve(
@@ -1452,3 +1521,74 @@ async def test_governed_reservation_refuses_an_aquifer_charge_on_a_reservoir_ori
             digest=(await _view(live, field_key="f2")).budget_digest,
         )
     assert await _written(live) == (0, 0)
+
+
+async def test_only_the_approver_role_writes_an_approved_budget(live):
+    """O1 (v296): the restricted app role cannot mint, widen or re-version an approved budget.
+
+    It keeps the two writes that only lower authority: proven use (settlement) and one-way
+    revocation. A member of ``sahool_water_budget_approver`` can approve and re-version.
+    Before v296 the app-role INSERT below succeeded and the MPC planned on it (lab O1).
+    """
+    app, approver, tenant = live["app"], live["approver"], live["tenant"]
+    assert not await app.fetchval(
+        "SELECT pg_has_role(current_user, $1, 'MEMBER')", APPROVER_GROUP
+    ), "the runtime app role must never hold the approver membership"
+    approved = dict(kind="approved", aquifer=GOVERNED_AQUIFER, authority=GOVERNED_AUTHORITY)
+
+    # The app role cannot mint an approved budget (routing disabled by a ctx without "app").
+    with pytest.raises(asyncpg.PostgresError) as exc:
+        async with app.transaction():
+            await _insert_budget(app, {**live, "app": None}, **approved)
+    assert exc.value.sqlstate == "42501", exc.value
+    await _scope(app, tenant)
+    assert (
+        await app.fetchval(
+            "SELECT count(*) FROM irrigation_water_allocations WHERE budget_kind = 'approved'"
+        )
+        == 0
+    )
+
+    # The approver can.
+    row = await _insert_budget(approver, live, **approved)
+    update = "UPDATE irrigation_water_allocations SET {} WHERE id = $1"
+    await _scope(app, tenant)
+    # Settlement stays with the app role: proven use only grows the used volume.
+    await app.execute(update.format("daily_used_m3 = 100, updated_at = NOW()"), row)
+    # Widening the share, re-pointing the approver or re-versioning needs the approver.
+    for change in (
+        "daily_allocation_m3 = 9999, budget_version = 'v2'",
+        "budget_approved_by = 'self-approved', budget_version = 'v2'",
+        "budget_valid_to = budget_valid_to + interval '30 days', budget_version = 'v2'",
+        "evidence = '{\"approved\": true}'::jsonb",
+    ):
+        await _refused(app, update.format(change), row, sqlstate="42501")
+    await _scope(approver, tenant)
+    await approver.execute(
+        update.format("daily_allocation_m3 = 3000, budget_version = 'v2'"), row
+    )
+    # Revocation lowers authority, so the app role may revoke; it cannot reinstate.
+    await app.execute(
+        update.format("budget_revoked_at = NOW(), budget_revocation_reason = 'cert revoke'"),
+        row,
+    )
+    with pytest.raises(asyncpg.PostgresError) as exc:
+        async with app.transaction():
+            await app.execute(
+                update.format(
+                    "budget_revoked_at = NULL, budget_revocation_reason = NULL, "
+                    "budget_version = 'v3'"
+                ),
+                row,
+            )
+    assert exc.value.sqlstate in {"42501", "55000", "23514"}, exc.value
+    final = await app.fetchrow(
+        "SELECT daily_allocation_m3, daily_used_m3, budget_version, budget_approved_by, "
+        "budget_revoked_at IS NOT NULL AS revoked FROM irrigation_water_allocations WHERE id = $1",
+        row,
+    )
+    assert final["daily_allocation_m3"] == Decimal("3000")
+    assert final["daily_used_m3"] == Decimal("100")
+    assert final["budget_version"] == "v2"
+    assert final["budget_approved_by"] == "aquifer-cert-fixture"
+    assert final["revoked"] is True
