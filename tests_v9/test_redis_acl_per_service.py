@@ -445,6 +445,7 @@ _KEYED = {
     "expire": ["{k}", "10"],
     "ttl": ["{k}"],
     "incr": ["{k}"],
+    "incrby": ["{k}", "1"],
     "getdel": ["{k}"],
     "sadd": ["{k}", "m"],
     "srem": ["{k}", "m"],
@@ -638,3 +639,90 @@ def test_live_scripts_are_held_to_the_callers_acl(live_server):
             client.eval("return redis.call('get', KEYS[1])", 1, "sahool:refresh:acl-probe")
     finally:
         client.close()
+
+
+# ── INCR ⇒ INCRBY: ما يرسله redis-py فعلاً ───────────────────────────────────────
+# تقريرٌ حيّ: ``check_ip_rate`` (``await _redis.incr(key)``) سقط بـ``NoPermissionError: User
+# sahool-auth has no permissions to run 'incrby'`` لأنّ ACL منحت ``+incr`` وحده، بينما redis-py
+# يُرسل ``INCRBY name 1`` لـ``incr()`` (مقيس هنا على النسخة المثبَّتة في الـvenv، لا مُفترَض).
+
+#: مستخدمو العملاء الذين يستدعون ``.incr(`` فعلاً ⇒ (الخادم، مفتاحٌ ضمن النمط، مفتاحٌ خارجه).
+_INCR_CLIENTS = {
+    "sahool-auth": ("sahool-redis-state", "sahool:ip_rate:acl-probe", "sahool:acl-outsider:ctr"),
+    "sahool-platform": ("sahool-redis", "sahool:ratelimit:acl-probe", "sahool:acl-outsider:ctr"),
+}
+
+
+def test_redis_py_incr_sends_incrby_sync_and_async(monkeypatch):
+    """النسخةُ المثبَّتة تترجم ``incr`` إلى ``INCRBY`` — العقدُ الذي تبني عليه الـACL."""
+    import asyncio
+
+    import redis
+    import redis.asyncio as aioredis
+
+    sent: list[tuple] = []
+    monkeypatch.setattr(redis.Redis, "execute_command", lambda self, *a, **k: sent.append(a) or 1)
+
+    async def _aexec(self, *a, **k):
+        sent.append(a)
+        return 1
+
+    monkeypatch.setattr(aioredis.Redis, "execute_command", _aexec)
+    redis.Redis().incr("k")
+    asyncio.run(aioredis.Redis().incr("k"))
+    assert sent == [("INCRBY", "k", 1), ("INCRBY", "k", 1)]
+
+
+@pytest.mark.parametrize("user", sorted(_INCR_CLIENTS))
+def test_incr_clients_are_granted_incrby_and_keep_incr_in_their_namespaces(user):
+    server, _, _ = _INCR_CLIENTS[user]
+    entry = _matrix()["servers"][server]["users"][user]
+    assert {"incr", "incrby"} <= set(entry["commands"])
+    # narrow: no decrement/float/other counter commands, no widened key space
+    assert not {"decr", "decrby", "incrbyfloat", "hincrby", "eval", "@all"} & set(entry["commands"])
+    assert all(k.startswith("sahool:") and k != "sahool:*" for k in entry["keys"])
+    assert "+incrby" in _expected_rules(server)[user]
+
+
+@pytest.mark.integration
+def test_live_incr_clients_count_inside_their_namespace_and_nothing_else(live_server):
+    """redis-server حقيقيّ + redis-py: ``incr`` ينجح على مفاتيح العميل فقط؛ غيرها NOPERM."""
+    import redis
+    import redis.asyncio as aioredis
+
+    server, port, admin = live_server
+    admin.set(_INCR_CLIENTS["sahool-auth"][2], "7")
+    for name, (srv, allowed, denied) in _INCR_CLIENTS.items():
+        if srv != server:
+            continue
+        pw = _password_for(_matrix()["servers"][server]["users"][name]["password_env"])
+        sync = _login(port, name, pw)
+        try:
+            assert sync.incr(allowed) == 1 and sync.incr(allowed) == 2
+            assert sync.expire(allowed, 60) and sync.ttl(allowed) > 0
+            for cmd in (
+                ("INCRBY", denied, 1),  # key outside the user's namespaces
+                ("DECRBY", allowed, 1),  # DECRBY was never granted
+                ("INCRBYFLOAT", allowed, "1.5"),
+                ("HINCRBY", allowed, "f", 1),
+            ):
+                with pytest.raises(redis.exceptions.NoPermissionError):
+                    sync.execute_command(*cmd)
+        finally:
+            sync.close()
+        assert admin.get(denied) == "7", "an unauthorized counter was modified"
+
+        import asyncio
+
+        async def _async_incr(user=name, pw=pw, key=allowed, bad=denied):
+            c = aioredis.Redis(
+                host="127.0.0.1", port=port, username=user, password=pw, decode_responses=True
+            )
+            try:
+                assert await c.incr(key) == 3  # the exact call shape of check_ip_rate
+                with pytest.raises(redis.exceptions.NoPermissionError):
+                    await c.incr(bad)
+            finally:
+                await c.aclose()
+
+        asyncio.run(_async_incr())

@@ -61,6 +61,7 @@
             "get",
             "setex",
             "incr",
+            "incrby",
             "expire",
             "ttl"
           ],
@@ -668,6 +669,7 @@
             "expire",
             "ttl",
             "incr",
+            "incrby",
             "sadd",
             "smembers"
           ],
