@@ -10012,6 +10012,31 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
   - القاعدة تربط التسوية بحجزها لا بالقياس: الحجم المثبت هو ما يبلغه دور التطبيق، كما في كلّ مسار تسوية.
   - تطبيق v298 ينتظر إذن المالك بالهجرات.
 
+## KG-POSTGRES-BACKEND-DEPLOYED-BEFORE-REVIEW-01 — خلفيّة PostgreSQL للـKG نُشرت على بيئة التكامل قبل أيّ PR
+
+- **الحالة:** open — PR المراجعة على الفرع `claude/kg-postgres-optin-20261202` (من `recovery/kg-postgres-optin` @ `5095e1f8` + `main`)، غير مدموج. إيقاف النشر الحيّ قرار المالك وتنفيذه خارج هذه الجلسة.
+- **المصدر:**
+  - الالتزام `5095e1f8` (2026-12-02 16:56Z) بلا trailer جلسة، ومؤلِّفه المشارك الوحيد `Railway <railway-app[bot]>`، فهو على الأرجح من Railway Agent.
+  - نُشر على `sahool-integration` (نشر `2ccbb51a`، `KG_STORE_BACKEND`/`KG_DATABASE_URL` مضبوطان، `sahool-kg-postgres` قائم) قبل أيّ PR أو مراجعة (رسالة المستشفى 2026-12-02، قراءة فقط). والـrunbook في الالتزام نفسه قال «لم يُنشر ولم يمسّ Railway».
+- **ما وُجد في المراجعة وأُصلح على الفرع:**
+  - حافة يتيمة ⇒ 500 على الخلفيّتين (SQLite يرمي `sqlite3.IntegrityError`، وPostgreSQL `OrphanEdgeError`، وكلاهما غير مُعالَج): صارت `OrphanEdgeError` على الخلفيّتين و`422 edge_references_missing_node` (`services/knowledge-graph/main.py`).
+  - `KG_DATABASE_URL` وحده كان يحوّل التخزين إلى PostgreSQL مع `KG_STORE_BACKEND` غير مضبوط: الاختيار صار بالمفتاحين، والـURL وحده فشل إقلاع (`services/knowledge-graph/kg_store.py` `build_store_from_env`).
+  - اختبارات التكافؤ كانت تُتخطّى في CI (لا وظيفة تضبط `KG_TEST_POSTGRES_URL`): أُضيفت خطوة في وظيفة Live PG Proofs على قاعدة `kg_parity` مع `KG_REQUIRE_LIVE_PG=1`، ورفض junit بصفر مُنفَّذ أو أيّ مُتخطّى.
+- **الشواهد:** `tests_v9/test_kg_postgres_parity.py` (26 على PostgreSQL 16 حقيقيّ، بينها: البقاء عبر إعادة تشغيل وإعادة نشر، والكتابة المتزامنة بلا فقد ولا تكرار، ورفض اليتيمة 422 على الخلفيّتين)، و`tests_v9/test_kg_postgres_backend_unit.py`. أربعة منها تفشل على كود `5095e1f8`. وإعادة تشغيل خادم حقيقيّة (`pg_ctl restart`) أبقت البصمة `9fb47a5bf0463483` والتعديل على حافة البذر.
+- **الحدود:** لا ترحيل من SQLite ولا نسخ بيانات (بالتصميم). اتّصال لكلّ عمليّة بلا pool. لا شيء من هذا يمسّ Railway؛ النشر بعد الدمج وبإذن المالك فقط.
+
+## ADVISOR-BUBBLE-NOTICES-DARK-MODE-CONTRAST-01 — إشعارات فقاعة المستشار شبه غير مقروءة في الوضع الداكن
+
+- **الحالة:** open — لم يُبدأ. سجّلتُه بطلب المستشفى (مراجعة #1725 @ `41059916`).
+- **المصدر:** فقاعة المستشار `bg-slate-50` في كلّ السمات (`frontend/src/sections/ChatbotPage.tsx:212`)، و`--ops-warning` تصير `#ffd47c` تحت `[data-theme="dark"]` (`frontend/src/styles/operations.css:143`)، فالتباين نحو 1.34:1 (Devin على #1725). الأسطر المتأثّرة على `main`: `ai-rag-unavailable` و`ai-audit-not-persisted` و`ai-readiness-warnings` وسطر الإجابة المُخمَدة وسطر المراجعة البشريّة (كلّها `text-ops-warning`).
+- **ما أُصلح:** سطر أسباب «جودة الدليل غير مقيسة» وحده، في #1725 (`text-amber-800`). الباقي سابق لذلك الـPR وخارج نطاقه.
+- **ما يلزم:** لون إنذار ثابت على الفقاعة الفاتحة (أو فقاعة تتبع السمة)، مع اختبار يثبّت التباين.
+
+## FIELD-DELETE-409-NAMES-FIRST-REPORTED-FK-01 — رسالة 409 لحذف الحقل تسمّي أوّل مفتاح أجنبيّ يُبلَّغ عنه
+
+- **الحالة:** open — لم يُبدأ.
+- **المصدر:** `protected_reference_conflict` (`services/sahool-platform/api/field_context.py:569`) تسمّي `exc.table_name`، أي الجدول الذي أبلغ عنه PostgreSQL أوّلاً. وحقلٌ عليه سجلّ تحقّق ميدانيّ وإصدار دليل تفتيش معاً ترفضه قيدان. فـ`tests_v9/test_scouting_verification_bridge_counterexamples_live_pg.py::test_the_platform_refuses_deleting_a_verified_field_with_409_through_the_real_delete` نجح على `1c925fda` و`2c9bccd2`، وفشل على `41059916` (الخلفيّة بايتاً ببايت، والفرق واجهة فقط) لأنّ الرسالة سمّت `inspection_evidence_versions`. رمز 409 نفسه صحيح.
+- **ما يلزم:** إمّا ترتيب حتميّ للأسباب (فحص صريح قبل الحذف يسمّي التحقّق الميدانيّ أوّلاً)، وإمّا اختبار يقبل أيّ سجلّ محميّ مسمّى. القرار للمالك أو لمالك المسار.
 ## AI-EVIDENCE-QUALITY-STRUCTURAL-ZERO-01 — «جودة الدليل 0٪» على كلّ إجابة لأنّ أحداً لم يقِسها
 
 - **الحالة:** open — الإصلاح مقترح على الفرع `claude/ai-evidence-confidence-honesty-20261202`، غير مدموج وغير منشور.

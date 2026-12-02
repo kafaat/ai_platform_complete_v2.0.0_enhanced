@@ -107,6 +107,7 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 48. Feasibility from a stored hourly schedule (real-PG, restricted role)
 49. Aquifer budget allocation (restricted role)
 50. Recommendation policy read rolls back to a savepoint (restricted role)
+51. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
 
 The raster step loads `scripts.raster_pg.required_cases`, which requires all seven
 live cases without skips, failures or duplicates. It validates the JUnit path

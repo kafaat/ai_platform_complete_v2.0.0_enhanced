@@ -119,6 +119,7 @@ prometheus-client==0.20.0
 fastapi==0.136.3
 uvicorn[standard]==0.30.6
 pydantic==2.13.4
+psycopg[binary]==3.3.6
 
 # --- services/local-ai-rag/requirements.txt ---
 fastapi==0.136.3

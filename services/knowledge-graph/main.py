@@ -15,10 +15,11 @@ from kg_store import (
     GraphEdge,
     GraphNode,
     GraphWriteRefused,
-    SQLiteAgGraphStore,
+    KGStoreUnavailableError,
+    OrphanEdgeError,
     assert_global_reference_payload,
+    build_store_from_env,
     graphql_readonly,
-    seed_reference_ontology,
 )
 from pydantic import BaseModel, ConfigDict
 
@@ -62,8 +63,21 @@ async def _validation_error(request: Request, exc: RequestValidationError) -> Re
     return await request_validation_exception_handler(request, exc)
 
 
-store = SQLiteAgGraphStore(os.getenv("KG_SQLITE_PATH", "/data/kg.sqlite"))
-seed_reference_ontology(store)
+# Every route that touches the store is a plain ``def``: FastAPI runs it in its thread pool, so
+# a slow PostgreSQL connect or statement (5 s / 10 s timeouts) never blocks the event loop and
+# with it every other request and the 3 s health probe (Devin/Copilot on #1728). Each store call
+# opens, uses and closes its own connection on that one thread.
+#
+# SQLite is the default. KG_DATABASE_URL opts into the dedicated PostgreSQL backend and
+# fails closed (startup error, fixed message, no DSN) when it is unusable. The environment
+# is only read here, never written.
+store = build_store_from_env(os.environ)
+
+
+@app.exception_handler(KGStoreUnavailableError)
+async def _store_unavailable(request: Request, exc: KGStoreUnavailableError) -> Response:
+    return JSONResponse(status_code=503, content={"detail": "knowledge_graph_store_unavailable"})
+
 
 MAX_GRAPHQL_QUERY_BYTES = int(os.getenv("KG_GRAPHQL_MAX_QUERY_BYTES", "4096"))
 MAX_GRAPHQL_DEPTH = int(os.getenv("KG_GRAPHQL_MAX_DEPTH", "6"))
@@ -91,6 +105,7 @@ def _runtime_source_identity() -> dict[str, str]:
     return {
         "main_sha256": _source_sha256(source),
         "kg_store_sha256": _source_sha256(here / "kg_store.py"),
+        "kg_pg_store_sha256": _source_sha256(here / "kg_pg_store.py"),
         "gateway_deps_sha256": _source_sha256(gateway),
     }
 
@@ -163,12 +178,12 @@ class GraphQLRequest(BaseModel):
 
 
 @app.get("/healthz")
-async def healthz():
+def healthz():
     return {"status": "ok", "service": "knowledge-graph", "edges": store.count_edges()}
 
 
 @app.get("/metrics")
-async def metrics():
+def metrics():
     try:
         edge_count = store.count_edges()
     except Exception:
@@ -185,11 +200,11 @@ async def metrics():
 
 
 @app.get("/readyz")
-async def readyz():
+def readyz():
     try:
         edge_count = store.count_edges()
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(503, f"knowledge graph store not ready: {exc}") from exc
+    except Exception:  # noqa: BLE001 - the cause (driver text, DSN, path) is never echoed
+        raise HTTPException(503, "knowledge graph store not ready") from None
     return {
         "status": "ready",
         "service": "knowledge-graph",
@@ -209,7 +224,7 @@ def _declared_fields(model: BaseModel) -> dict[str, Any]:
 
 
 @app.post("/v1/nodes")
-async def upsert_node(node: NodeIn, _token: None = Depends(require_service_token)):
+def upsert_node(node: NodeIn, _token: None = Depends(require_service_token)):
     # SEC-3: graph writes are internal-only; require the trusted service token
     # (X-Agent-Token == SAHOOL_AGENT_TOKEN). Reads require gateway-injected tenant.
     try:
@@ -222,7 +237,7 @@ async def upsert_node(node: NodeIn, _token: None = Depends(require_service_token
 
 
 @app.post("/v1/edges")
-async def upsert_edge(edge: EdgeIn, _token: None = Depends(require_service_token)):
+def upsert_edge(edge: EdgeIn, _token: None = Depends(require_service_token)):
     try:
         assert_global_reference_payload(edge.model_dump())
         store.upsert_edge(GraphEdge(**_declared_fields(edge)))
@@ -230,13 +245,16 @@ async def upsert_edge(edge: EdgeIn, _token: None = Depends(require_service_token
         raise _refuse_tenant_scoped(exc) from exc
     except EdgeConflictError as exc:
         raise HTTPException(409, str(exc)) from exc
+    except OrphanEdgeError:
+        # Both backends refuse it the same way; nothing is stored.
+        raise HTTPException(422, "edge_references_missing_node") from None
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return {"ok": True}
 
 
 @app.get("/v1/edges")
-async def edges(
+def edges(
     subject_id: str | None = None,
     relation: str | None = None,
     object_id: str | None = None,
@@ -250,13 +268,18 @@ async def edges(
     # Bounded and ordered: a limit above EDGE_QUERY_MAX_LIMIT is refused (422); a read with
     # no filter is capped at EDGE_QUERY_UNFILTERED_MAX rows and says so (filtered/truncated),
     # so it can no longer enumerate the whole graph.
+    # A NUL cannot be stored on either backend, so a filter holding one matches nothing by
+    # construction; refuse it as a client error on both backends (PostgreSQL rejects the bind,
+    # which surfaced as a 500, while SQLite answered an empty page).
+    if any(value is not None and "\x00" in value for value in (subject_id, relation, object_id)):
+        raise HTTPException(422, "filter contains a NUL character")
     return store.query_edges_page(
         subject_id=subject_id, relation=relation, object_id=object_id, limit=limit
     )
 
 
 @app.post("/graphql")
-async def graphql(req: GraphQLRequest, _tenant: str = Depends(require_trusted_tenant)):
+def graphql(req: GraphQLRequest, _tenant: str = Depends(require_trusted_tenant)):
     # Authentication only (see edges()); the facade is read-only, so no write path.
     _assert_graphql_query_budget(req.query)
     try:
