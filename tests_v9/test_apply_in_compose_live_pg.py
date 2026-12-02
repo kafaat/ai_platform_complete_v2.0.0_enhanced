@@ -463,12 +463,12 @@ def _sql(env: dict[str, str], sql: str) -> str:
 
 
 def _approver_helper(env: dict[str, str], runtime: str) -> subprocess.CompletedProcess[str]:
+    # No ON_ERROR_STOP here on purpose: the helper sets it itself, so a refusal stops the run
+    # even when a caller forgets the flag (lab observation on #1723).
     return subprocess.run(
         [
             "psql",
             "-X",
-            "-v",
-            "ON_ERROR_STOP=1",
             "-v",
             f"app_role={runtime}",
             "-v",
@@ -487,11 +487,12 @@ def _approver_helper(env: dict[str, str], runtime: str) -> subprocess.CompletedP
 
 
 def test_the_approver_helper_strips_a_direct_grant_and_refuses_a_nested_one(pg_env):
-    """v296 helper (O1 review, 2026-12-02): pg_has_role(..., 'MEMBER') is transitive.
+    """v296 helper (O1 review, 2026-12-02): pg_has_role(..., 'MEMBER') is transitive and true
+    for a superuser.
 
     A direct grant of sahool_water_budget_approver to a runtime role is revoked. A grant that
-    reaches it through an intermediate group would still pass the v296 trigger, so the helper
-    must exit non-zero and name the role rather than report success.
+    reaches it through an intermediate group, or a runtime role that is a superuser, would still
+    pass the v296 trigger, so the helper must exit non-zero and name the role.
     """
     runtime, group = "sahool_cert_runtime_probe", "sahool_cert_nested_group"
     _sql(
@@ -514,7 +515,13 @@ def test_the_approver_helper_strips_a_direct_grant_and_refuses_a_nested_one(pg_e
         nested = _approver_helper(pg_env, runtime)
         assert nested.returncode != 0
         assert f"runtime role {runtime} still reaches sahool_water_budget_approver" in nested.stderr
+        assert "through a nested grant" in nested.stderr
         assert _sql(pg_env, member) == "t"
+
+        _sql(pg_env, f"REVOKE {group} FROM {runtime}; ALTER ROLE {runtime} SUPERUSER")
+        superuser = _approver_helper(pg_env, runtime)
+        assert superuser.returncode != 0
+        assert "it is a superuser" in superuser.stderr
     finally:
         _sql(
             pg_env,

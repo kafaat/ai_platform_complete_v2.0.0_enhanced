@@ -5,6 +5,9 @@
 --   GRANT sahool_water_budget_approver TO <approver_login>;
 -- and never to the runtime app or jobs roles (refused below on every reapplication).
 -- Psql variables: app_role, jobs_role, dbname. No secret is read here.
+-- Self-contained fail-closed: a refusal below stops the run whatever flags the caller passed.
+\set ON_ERROR_STOP on
+
 SELECT format('CREATE ROLE %I NOLOGIN', 'sahool_water_budget_approver')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_water_budget_approver')
 \gexec
@@ -30,18 +33,20 @@ JOIN pg_roles g ON g.oid = m.roleid AND g.rolname = 'sahool_water_budget_approve
 WHERE r.rolname IN ('sahool_app', 'sahool_jobs', :'app_role', :'jobs_role')
 \gexec
 
--- pg_has_role(..., 'MEMBER') is transitive: a runtime role that reaches the approver through an
--- intermediate group still passes v296. Revoking that intermediate grant could break unrelated
--- access, so fail and name the role instead of guessing (psql runs with ON_ERROR_STOP=1).
--- A superuser passes pg_has_role for every role; runtime roles are forced NOSUPERUSER above and
--- the managed-role check in apply_in_compose.sh reports one that is not, so it is skipped here.
-SELECT format(
-    'DO $refuse$ BEGIN RAISE EXCEPTION %L USING ERRCODE = %L; END $refuse$',
-    'runtime role ' || r.rolname || ' still reaches sahool_water_budget_approver through a nested '
-        || 'grant; revoke the intermediate membership',
-    '42501')
+-- pg_has_role(..., 'MEMBER') is transitive, and it is true for a superuser: a runtime role that
+-- reaches the approver through an intermediate group, or that is a superuser, still passes v296.
+-- Revoking an intermediate grant could break unrelated access, and demoting a superuser is the
+-- operator's call, so fail and name the role instead of guessing (ON_ERROR_STOP is set above).
+-- apply_in_compose.sh forces both runtime roles NOSUPERUSER before this point; bootstrap_postgres.sh
+-- does not force the jobs role, so a superuser one is refused here rather than passed silently.
+-- The DO body is a %L literal, not a dollar-quoted block, so no role name can end it early.
+SELECT format('DO %L', format(
+    'BEGIN RAISE EXCEPTION %L USING ERRCODE = %L; END',
+    'runtime role ' || r.rolname || ' still reaches sahool_water_budget_approver ('
+        || CASE WHEN r.rolsuper THEN 'it is a superuser; make it NOSUPERUSER'
+                ELSE 'through a nested grant; revoke the intermediate membership' END || ')',
+    '42501'))
 FROM pg_roles r
 WHERE r.rolname IN ('sahool_app', 'sahool_jobs', :'app_role', :'jobs_role')
-  AND NOT r.rolsuper
   AND pg_has_role(r.oid, 'sahool_water_budget_approver', 'MEMBER')
 \gexec
