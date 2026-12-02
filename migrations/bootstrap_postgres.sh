@@ -407,6 +407,12 @@ psql_exec_admin -v admin_enabled="$SCOUT_GRANT_ADMIN_DB_ENABLED" \
   -v app_role="$APP_ROLE" -v jobs_role="${JOBS_DB_ROLE:-sahool_jobs}" -v dbname="$PG_DB" \
   < "$MIG_DIR/helpers/provision_scout_photo_grant_admin.psql"
 
+# v296/O1: the only principal allowed to write an APPROVED aquifer budget. NOLOGIN, no members;
+# the owner grants it to a named approver login. Runtime roles never hold it.
+echo "─ Configure water-budget approver (NOLOGIN, no members) ─"
+psql_exec_admin -v app_role="$APP_ROLE" -v jobs_role="${JOBS_DB_ROLE:-sahool_jobs}" -v dbname="$PG_DB" \
+  < "$MIG_DIR/helpers/provision_water_budget_approver.psql"
+
 echo ""
 echo "═══ تمّ ✓ ═══"
 # نموذج الدورين: الهجرات بالمالك المُمتاز، التطبيق بالدور المقيّد ليبقى RLS فعّالاً.

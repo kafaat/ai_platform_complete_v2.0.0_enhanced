@@ -233,17 +233,36 @@ wants per-version history. C is rejected because JSONB cannot carry constraints.
 
 Effect on grants/RLS: none beyond the existing table. `tenant_isolation`
 (`v170:132-134`) already scopes every new column. The restricted app role keeps
-`SELECT/INSERT/UPDATE` on the table, so **who may write an approved row is not enforced by
-the database** (open issue O1).
+`SELECT/INSERT/UPDATE` on the table, so before v296 **who may write an approved row was not
+enforced by the database** (O1). The lab proved it on 2026-12-02: the restricted role approved a
+budget and the MPC produced a plan from it. v296 closes it (see §6 O1).
 
 ## 6. Decisions only the owner can make (also in the track report)
 
-- **O1 — approver write authority.** In every environment the app role has DML on the table
-  (`.github/workflows/ci.yml:1474`). The constraints guarantee an approved row names an
-  authority, a version and a validity, but not that the writer was entitled to approve. Options:
-  a dedicated NOLOGIN approver role with column-level `UPDATE`/`INSERT` on the `budget_*`
-  columns revoked from the app role, or a signed authority document verified on insert. Both
-  touch every environment's role setup.
+- **O1 — approver write authority. Decided 2026-12-02: a dedicated approver role, enforced by
+  the database (v296).** In every environment the app role has DML on the table
+  (`.github/workflows/ci.yml:1474`), and the v293 constraints guarantee an approved row names an
+  authority, a version and a validity, not that the writer was entitled to approve.
+  - `migrations/v296_aquifer_budget_approver_authority.sql` adds
+    `trg_water_allocation_budget_guard_approver` (it sorts after the v293 guard, so existing
+    SQLSTATEs are unchanged). An INSERT of `budget_kind = 'approved'`, or any UPDATE of an
+    approved row, needs membership of `sahool_water_budget_approver`, else `42501`.
+  - Proven use (`daily_used_m3`, `seasonal_used_m3`), `updated_at` and one-way revocation stay
+    with the app role, because they only lower authority. Every other column, including any
+    added later, is approver-only on an approved row. `declared_synthetic` and legacy rows are
+    unchanged.
+  - The role is a NOLOGIN group with no members, created by
+    `migrations/helpers/provision_water_budget_approver.psql` from both bootstrap paths. The
+    helper strips a direct membership from the app and jobs roles on every run, and fails if
+    either still reaches the role through a nested grant. Until the role exists, nobody can write
+    an approved budget, a superuser included (fail closed). The owner grants it to a named
+    approver login: `GRANT sahool_water_budget_approver TO <login>;`.
+  - Not re-validated: approved rows written before v296. Review them with
+    `SELECT id, tenant_id, budget_authority_ref, budget_version, budget_approved_by,
+    budget_approved_at FROM irrigation_water_allocations WHERE budget_kind = 'approved'`.
+  - Certified by `tests_v9/test_aquifer_budget_live_pg.py::test_only_the_approver_role_writes_an_approved_budget`.
+    It fails without v296: the app role's INSERT succeeds.
+  - The signed-authority alternative remains part of O2.
 - **O2 — which authorities count, and how their references are verified** (registry, document
   hash, signature). Today `budget_authority_ref` is an opaque, required string.
 - **O3 — proven use above the share.** v170 refuses it. Recording overuse needs either relaxing

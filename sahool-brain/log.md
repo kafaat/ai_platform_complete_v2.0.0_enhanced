@@ -11087,3 +11087,23 @@ The full local unit run exposed two additional test defects. The requirements co
 - **الدليل الحي المقروء:** [Integration Tests، التشغيل 46677166177](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/actions/runs/46677166177/job/142748120308#step:31:1)، مع `FIELD_TASK_CERTIFICATION_REQUIRED=1`: حالات التفتيش الـ32 نجحت ومنها `test_approved_inspection_creates_one_durable_planned_maintenance`؛ الخطوة الجامعة نجحت بـ96 حالة. رأس PR المرتبط هو `793cede8`؛ شجرة merge ref `3edccc3f` تطابق شجرة هذا الرأس `b619cc9c4135b59c6b155ce12f808d415aeae4fc`. هذه قراءة دليل CI سابق، وليست إعادة تنفيذ PostgreSQL محلية أو قبولًا للرأس الجديد.
 - **حل التعارض:** دمج `main` في فرع الطلب يحفظ تعديل Compose من #1720 وإصلاح الأمان واختباره. التعارض النصي الوحيد في `release/SAHOOL_RELEASE_MANIFEST_20260626.json`؛ تعاد الحزمة بواسطة `scripts/release/build_release_bundle.py` ولا تُركّب البصمات يدويًا. نتائج فحوص الرأس المنشور تسجّل في رد الخيط.
 - **تصحيح رابط المتابعة:** بعد نشر `5171b097`، أثبتت [ملاحظة الرابط](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1719#discussion_r4757354098) أن جزء الرابط المختصر في `hot.md` لا يطابق العنوان العربي الكامل. أُضيفت مرساة HTML فريدة قبل العنوان تحفظ المعرّف والرابط الحاليين؛ هذا تصحيح توثيقي للفجوة `EQUIPMENT-MAINTENANCE-EVENT-INSPECTION-REFERENCE-01`، دون تغيير الشيفرة أو دليل اختبارها.
+
+### 2026-12-02 — O1: سلطة اعتماد الحصّة المائيّة الجوفيّة
+
+- **البلاغ:** نقل المالك نتيجة المسار 06 من المختبر: اختبار O1 على رأس المختبر `a38931a0` مقابل سهول `7fb40772` أثبت في PostgreSQL معزولة أنّ الدور التشغيليّ المقيَّد اعتمد حصّة وأنتج خطّة تشغيليّة. لم يصل إلى الجلسة رابط السجلّ ولا حزمة الأدلّة.
+- **التحقّق المستقلّ:**
+  - `migrations/v293_aquifer_budget_authority.sql` يقيّد شكل الصفّ المعتمد دون هويّة كاتبه.
+  - `.github/workflows/ci.yml:1144` يمنح الدور المقيَّد `INSERT, UPDATE` على كلّ الجداول.
+  - على PG16 محلّيّة بالبيان كاملًا (284): `has_column_privilege` صحيح للدور المقيَّد على أعمدة الاعتماد، والدور بلا SUPERUSER وبلا BYPASSRLS.
+  - المسار المستهلك: `routers/irrigation_mpc.py:234` (`approved_aquifer_plan_budget`).
+- **قرار المالك:** دور معتمِد مسمّى تفرضه القاعدة (الخيار الموصى به).
+- **التنفيذ (فرع `claude/aquifer-approver-authority-20261202`):**
+  - هجرة `v296` بعد v295 وقبل v240/v206، وملفّ تراجعها.
+  - مساعد إنشاء الدور، موصول بمسارَي التمهيد.
+  - تحديث بصمة البيان في `schema_probe_contract.env`، وموضع v208 في دليله (٢١٣ من ٢٨٥).
+  - تعديل الشاهد الحيّ ليكتب الصفوف المعتمدة عبر دخول معتمِد مؤقّت، مع حالة جديدة للرفض.
+- **القياس المحلّيّ:**
+  - ملفّ الحصّة الجوفيّة 22/22 مع v296.
+  - الحالة الجديدة تفشل من دون v296.
+  - المساعد يعمل مرّتين وينزع العضويّة الممنوحة خطأً لدور التطبيق.
+  - `test_apply_in_compose_fail_closed` و`test_scout_ingest_service_ownership` 62/62.
