@@ -826,7 +826,9 @@ class InternalAIAdviceEventRequest(BaseModel):
     field_id: str | None = None
     question: str = Field(min_length=1, max_length=4000)
     evidence_ids: list[str] = Field(default_factory=list)
-    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    # None: evidence quality not measured (no canonical product declared one). Never coerced
+    # to 0, which would record a measured zero (AI-EVIDENCE-QUALITY-STRUCTURAL-ZERO-01).
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     selected_imagery_date: str | None = None
     endpoint_mode: str = "chat"
     model_output: str | None = Field(default=None, max_length=32768)

@@ -79,4 +79,4 @@ WX-006,weather,GDD,True,4,6,1,0,1,0,0,11,0
 WX-007,weather,Frost and heat risk,True,1,1,0,0,0,0,0,0,0
 WX-008,weather,Operation windows,True,5,2,6,0,2,0,1,3,0
 WX-009,weather,Disease weather models,True,4,1,29,0,0,2,0,2,0
-WX-010,weather,Weather provenance and quality,True,3,2,0,0,3,0,0,2,0
+WX-010,weather,Weather provenance and quality,True,3,2,0,0,6,0,0,3,0

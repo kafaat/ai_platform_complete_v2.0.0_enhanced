@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  advisoryNotices, auditNotPersistedText, citationsFromAnnotations, ragUnavailableText, sourceBadgeText,
-  unverifiedReferenceCount,
+  advisoryNotices, auditNotPersistedText, citationsFromAnnotations, confidenceNotMeasuredText, evidenceSourceText,
+  ragUnavailableText, sourceBadgeText, unverifiedReferenceCount,
 } from './advisorEvidence';
 
 describe('citationsFromAnnotations', () => {
@@ -83,6 +83,29 @@ describe('ragUnavailableText', () => {
   });
 });
 
+describe('evidenceSourceText', () => {
+  it('distinguishes a reachable KG with no edges from an outage', () => {
+    expect(evidenceSourceText({ key: 'knowledge_graph', label_ar: 'Knowledge Graph', count: 0, available: false, result_status: 'no_results' })).toBe('Knowledge Graph · 0 · لا نتائج');
+    expect(evidenceSourceText({ key: 'knowledge_graph', count: 0, available: false, result_status: 'unavailable' })).toBe('knowledge_graph · 0 · غير متاح');
+  });
+
+  it('distinguishes an empty tenant corpus from a transport outage', () => {
+    expect(evidenceSourceText({ key: 'rag', label_ar: 'RAG', count: 0, available: false, result_status: 'no_results' })).toBe('RAG · 0 · لا نتائج');
+    expect(evidenceSourceText({ key: 'rag', label_ar: 'RAG', count: 0, available: false, result_status: 'unavailable' })).toBe('RAG · 0 · غير متاح');
+  });
+
+  it('does not equate no query, unknown availability and usable evidence', () => {
+    expect(evidenceSourceText({ key: 'knowledge_graph', count: 0, available: false, result_status: 'not_queried' })).toContain('لم يُستعلم');
+    expect(evidenceSourceText({ key: 'knowledge_graph', count: 0, result_status: 'unknown' })).toContain('الحالة غير مؤكدة');
+    expect(evidenceSourceText({ key: 'rag', count: 2, available: true, result_status: 'has_results' })).toBe('rag · 2');
+  });
+
+  it('preserves the legacy behavior for responses without result_status', () => {
+    expect(evidenceSourceText({ key: 'rag', count: 0, available: false })).toBe('rag · 0 · غير متاح');
+    expect(evidenceSourceText({ key: 'rag', count: 0 })).toContain('التوافر غير مؤكّد');
+  });
+});
+
 describe('sourceBadgeText', () => {
   it('names only the sources the answer had', () => {
     expect(sourceBadgeText([
@@ -101,5 +124,29 @@ describe('auditNotPersistedText', () => {
     expect(auditNotPersistedText({ status: 'unconfirmed' })).toBe('لم يتأكّد حفظ سجلّ تدقيق لهذه الإجابة.');
     expect(auditNotPersistedText({ status: 'recorded', persisted: true })).toBeNull();
     expect(auditNotPersistedText(undefined)).toBeNull();
+  });
+});
+
+describe('confidenceNotMeasuredText', () => {
+  it('is silent when the runtime measured a confidence, including a measured zero', () => {
+    expect(confidenceNotMeasuredText(0.8, {})).toBeNull();
+    expect(confidenceNotMeasuredText(0, { soil: 'product_absent' })).toBeNull();
+  });
+
+  it('says not measured, never 0%, and names why each product did not count', () => {
+    const textOut = confidenceNotMeasuredText(null, {
+      soil: 'product_absent',
+      weather: 'no_numeric_confidence',
+      spectral: 'limitations_declared',
+    });
+    expect(textOut).toBe(
+      'جودة الدليل غير مقيسة — التربة: غير متاح · الطقس: لا يُصدر مالكه درجة ثقة · الطيف: أعلن مالكه قيوداً',
+    );
+    expect(textOut).not.toContain('0٪');
+  });
+
+  it('keeps an unknown reason code visible and works without reasons', () => {
+    expect(confidenceNotMeasuredText(undefined, { weather: 'new_code' })).toBe('جودة الدليل غير مقيسة — الطقس: new_code');
+    expect(confidenceNotMeasuredText(null, null)).toBe('جودة الدليل غير مقيسة');
   });
 });

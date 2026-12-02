@@ -22,7 +22,7 @@ export interface AdvisorNotices {
   evidenceMissing: string[];
 }
 
-interface EvidenceSourceLike { key: string; label_ar?: string; available?: boolean }
+interface EvidenceSourceLike { key: string; label_ar?: string; available?: boolean; count?: number; result_status?: string }
 
 const LIMITATION_LABELS: Record<string, string> = {
   generation_failed_evidence_only: 'فشل التوليد — أدلّة فقط',
@@ -131,6 +131,57 @@ export function ragUnavailableText(ragAvailable: unknown, reason: unknown): stri
   const code = text(reason);
   const label = code ? RAG_REASON_LABELS[code.toLowerCase()] : null;
   return label ?? `المراجع غير متاحة لهذه الإجابة${code ? ` (${code})` : ''}`;
+}
+
+const PRODUCT_LABELS: Record<string, string> = {
+  soil: 'التربة',
+  weather: 'الطقس',
+  spectral: 'الطيف',
+  field_state: 'حالة الحقل',
+};
+
+const UNSCORED_LABELS: Record<string, string> = {
+  product_absent: 'غير متاح',
+  quality_not_validated: 'جودته غير معتمدة',
+  not_operationally_eligible: 'غير مؤهَّل تشغيليّاً',
+  limitations_declared: 'أعلن مالكه قيوداً',
+  no_numeric_confidence: 'لا يُصدر مالكه درجة ثقة',
+  confidence_out_of_range: 'درجة ثقته خارج المدى',
+  not_canonical_field_state: 'لا حالة حقل قانونيّة',
+};
+
+// AI-EVIDENCE-QUALITY-STRUCTURAL-ZERO-01: with no product declaring a confidence the runtime
+// returns ``confidence: null``. It is shown as not measured, with why each product did not
+// count, never as "0%".
+export function confidenceNotMeasuredText(confidence: unknown, unscored: unknown): string | null {
+  if (typeof confidence === 'number') return null;
+  const reasons = record(unscored);
+  const parts = reasons
+    ? Object.entries(reasons).map(([product, code]) => {
+        const c = text(code);
+        return `${PRODUCT_LABELS[product] ?? product}: ${(c && UNSCORED_LABELS[c]) ?? c ?? 'غير معروف'}`;
+      })
+    : [];
+  return parts.length ? `جودة الدليل غير مقيسة — ${parts.join(' · ')}` : 'جودة الدليل غير مقيسة';
+}
+
+// Presentation status is distinct from `available`, which means that the
+// answer actually contains usable evidence. A reachable KG with zero edges
+// must not be announced as an outage; the same applies to a tenant RAG corpus
+// with no approved readable content. Older responses retain legacy wording.
+export function evidenceSourceText(src: EvidenceSourceLike): string {
+  const label = src.label_ar || src.key;
+  const description = typeof src.count === 'number' ? `${label} · ${src.count}` : label;
+  switch (src.result_status) {
+    case 'no_results': return `${description} · لا نتائج`;
+    case 'unavailable': return `${description} · غير متاح`;
+    case 'not_queried': return `${description} · لم يُستعلم`;
+    case 'unknown': return `${description} · الحالة غير مؤكدة`;
+    case 'has_results': return description;
+    default: return src.available === true
+      ? description
+      : `${description} · ${src.available === false ? 'غير متاح' : 'التوافر غير مؤكّد'}`;
+  }
 }
 
 // The badge names only the sources this answer actually had.

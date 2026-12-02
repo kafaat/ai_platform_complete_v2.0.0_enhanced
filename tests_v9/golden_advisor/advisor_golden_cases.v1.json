@@ -1,7 +1,7 @@
 {
   "schema": "sahool.advisor_golden_eval",
   "schema_version": 1,
-  "cases_revision": "2026-11-22.1",
+  "cases_revision": "2026-12-02.1",
   "runner": "tests_v9/golden_advisor/test_advisor_golden_eval.py",
   "scope": "Structural checks of the advisor's evidence behaviour, run offline against the real service functions with canned inputs. No network, no model call, no database. A case checks shape and codes, never agronomic correctness.",
   "known_gap_policy": "A case whose expected behaviour is not on main carries known_gap and runs as a strict expected failure (pytest xfail strict=True, raises=AssertionError). When the fix lands the case passes, the strict xfail turns the run red, and the known_gap entry is removed in the same change. names_code_containing matches a fragment of a code, not a fixed code name: if the fix names its code differently, the case stays an expected failure until the fragment is updated, so check the gap cases when landing a fix.",
@@ -24,7 +24,7 @@
         "requires_human_review": true,
         "decision": "advisory_only",
         "evidence_missing_include": ["no_grounding_evidence"],
-        "limitations_include": ["generation_disabled_evidence_only", "low_confidence"],
+        "limitations_include": ["generation_disabled_evidence_only", "confidence_unavailable"],
         "generation_surfaced": false,
         "no_dose_or_product_name": true
       },
