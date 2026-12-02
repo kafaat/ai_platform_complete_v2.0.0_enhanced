@@ -15524,6 +15524,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_ai_evidence_quality_not_measured.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_wofost_weather_provenance.py",
           "signal": "pytest.mark.unit"
         }
@@ -15531,6 +15536,7 @@
       "title": "Weather provenance and quality",
       "unit_test_paths": [
         "services/weather-service/tests/test_canonical_weather_state.py",
+        "tests_v9/test_ai_evidence_quality_not_measured.py",
         "tests_v9/test_wofost_weather_provenance.py"
       ]
     }
