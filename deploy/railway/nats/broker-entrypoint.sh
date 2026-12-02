@@ -56,7 +56,8 @@ env SAHOOL_ENV=production TLS_CODE=NATS TLS_SERVICE_HOST="$FQDN" TLS_DIR="$TLS_D
 # '::' is dual-stack on Linux (Railway private network is IPv6 and, on newer environments, IPv4);
 # fall back to 0.0.0.0 only if the container has no IPv6 at all.
 mkdir -p "$STAGE_DIR" && chmod 0700 "$STAGE_DIR"
-if [ -r /proc/net/if_inet6 ] && [ -s /proc/net/if_inet6 ]; then LISTEN='::'; else LISTEN='0.0.0.0'; fi
+# (listen-host.sh reads the file CONTENTS: /proc files report size 0, so `test -s` would wrongly pick IPv4.)
+LISTEN=$(/bin/sh /etc/nats/listen-host.sh)
 GEN="$STAGE_DIR/railway-listen.conf"
 # nats-server resolves include paths relative to the including file, so link the untouched original.
 ln -sf "$CONF" "$STAGE_DIR/nats.conf"

@@ -18,9 +18,11 @@ one certificate, a non-CA certificate, an expired one, and any fingerprint/hash/
 It never relaxes verification (no bypass of any kind) and touches nothing about JWT or other TLS.
 
 Bootstrap without changing a service image (the Vegetation Dockerfile does not copy this file):
-``python3 nats_ca_materialize.py --emit-bootstrap-b64`` prints a base64 blob; store it in a variable
-and use  ``python3 -c "import base64,os;exec(base64.b64decode(os.environ['SAHOOL_NATS_CA_BOOTSTRAP']))" -- <cmd>``
-as the start command prefix. (``cryptography`` must be installed — Vegetation pins it.)
+``--emit-bootstrap-b64`` prints the base64 of this file (store it in a variable);
+``--emit-start-prefix`` prints the start-command prefix that decodes it with STRICT base64, enforces a size
+cap and compares its SHA-256 with a value HARD-CODED in the command itself (never read from the
+environment) BEFORE any of it is executed. The prefix must be regenerated whenever this file changes; the
+committed deploy/railway/nats/nats_ca_materialize.b64 and the runbook are checked against this file by tests.
 """
 
 from __future__ import annotations
@@ -157,10 +159,31 @@ def materialize(env: dict[str, str]) -> tuple[str, dict[str, str]]:
     return target, info
 
 
+BOOTSTRAP_MAX_B64 = 12000
+
+
+def start_prefix(code: bytes) -> str:
+    """Start-command prefix: strict base64 + size cap + hard-coded SHA-256 checked before exec."""
+    digest = hashlib.sha256(code).hexdigest()
+    py = (
+        "import base64,hashlib,os;"
+        "b=os.environ.get('SAHOOL_NATS_CA_BOOTSTRAP','');"
+        f"assert 0<len(b)<={BOOTSTRAP_MAX_B64},'bootstrap size';"
+        "d=base64.b64decode(b,validate=True);"
+        f"assert hashlib.sha256(d).hexdigest()=='{digest}','bootstrap sha256 mismatch';"
+        "exec(compile(d,'nats_ca_materialize.py','exec'))"
+    )
+    return f'python3 -c "{py}" --'
+
+
 def main(argv: list[str]) -> int:
     if argv[:1] == ["--emit-bootstrap-b64"]:
         with open(__file__, "rb") as fh:
             sys.stdout.write(base64.b64encode(fh.read()).decode("ascii") + "\n")
+        return 0
+    if argv[:1] == ["--emit-start-prefix"]:
+        with open(__file__, "rb") as fh:
+            sys.stdout.write(start_prefix(fh.read()) + "\n")
         return 0
     if "--" not in argv or argv.index("--") == len(argv) - 1:
         sys.stderr.write("usage: nats_ca_materialize.py -- <command> [args...]\n")

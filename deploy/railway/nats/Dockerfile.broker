@@ -17,7 +17,8 @@ COPY nats/nats.conf /etc/nats/nats.conf
 COPY nats/start-nats.sh /etc/nats/start-nats.sh
 COPY scripts/tls/ensure_service_tls.sh /etc/nats/ensure_service_tls.sh
 COPY deploy/railway/nats/broker-entrypoint.sh /etc/nats/broker-entrypoint.sh
-RUN chmod 0555 /etc/nats/start-nats.sh /etc/nats/ensure_service_tls.sh /etc/nats/broker-entrypoint.sh \
+COPY deploy/railway/nats/listen-host.sh /etc/nats/listen-host.sh
+RUN chmod 0555 /etc/nats/start-nats.sh /etc/nats/ensure_service_tls.sh /etc/nats/broker-entrypoint.sh /etc/nats/listen-host.sh \
     && chmod 0444 /etc/nats/nats.conf /etc/nats/IMAGE_PIN
 
 # Railway mounts the volume (planned: /data, 3072 MB) root-owned; deploy/railway/nats/Dockerfile.init

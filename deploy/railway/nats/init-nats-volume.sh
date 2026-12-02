@@ -21,6 +21,16 @@
 # committed: private keys. Printed: PUBLIC CA PEM + fingerprint + hash (clients pin these).
 # A complete, valid, same-FQDN volume => validation only. Partial / unexpected content / mismatch => fail
 # and replace nothing.
+#
+# Root-write containment: this job runs as root, so before ANY gate run or write it proves the volume
+# structurally: no symlink anywhere on the volume, only the expected names, real directories / regular
+# files with link count 1, every expected node owned 10001:10001 with the expected mode, and the single
+# public hash entry named exactly the OpenSSL subject hash of ca.pem with identical bytes. Only then is the
+# UNCHANGED source verifier (scripts/tls/ensure_service_tls.sh) run, and it runs on a private COPY of the
+# TLS files in a temporary tree, never on the volume: the verifier may rewrite the public CA hash index
+# (rm/cp/chmod), and that must never happen as root on volume-controlled paths. Existing volumes are
+# therefore validated strictly read-only. The broker (uid 10001) later runs the same verifier on the real
+# volume, where it may refresh only the public ca/<hash>.0 index.
 set -eu
 
 DATA_DIR="${NATS_DATA_DIR:-/data}"
@@ -72,12 +82,33 @@ if [ "${NATS_INIT_REQUIRE_MOUNT:-1}" = 1 ]; then
         die INIT_NOT_A_MOUNT "$DATA_DIR is not a mount point — the volume is not attached; refusing to write to the container filesystem"
 fi
 
-run_gate() {
-    env SAHOOL_ENV=production TLS_CODE=NATS TLS_SERVICE_HOST="$FQDN" TLS_DIR="$TLS_DIR" \
-        /bin/sh "$GATE" >/dev/null || die INIT_TLS_GATE_FAILED "production TLS gate rejected $TLS_DIR (its FATAL line is above)"
+mk_work() {
+    [ -n "$WORK" ] && return 0
+    for base in /dev/shm /tmp; do
+        [ -d "$base" ] && [ -w "$base" ] && WORK=$(mktemp -d "$base/nats-pki.XXXXXX") && break
+    done
+    [ -n "$WORK" ] || die INIT_NO_TMP "no writable temporary directory"
+    chmod 700 "$WORK"
 }
 
-# Exactly what a complete initialised volume may contain (besides lost+found).
+# Run the unchanged production verifier on the TLS tree $1 (server/ and ca/ beneath it).
+run_gate_on() {
+    env SAHOOL_ENV=production TLS_CODE=NATS TLS_SERVICE_HOST="$FQDN" TLS_DIR="$1" \
+        /bin/sh "$GATE" >/dev/null || die INIT_TLS_GATE_FAILED "production TLS gate rejected the TLS material (its FATAL line is above)"
+}
+# Validate the volume's TLS files by verifying a private copy (volume stays strictly read-only).
+run_gate_on_copy() {
+    mk_work
+    rm -rf "$WORK/gate"
+    mkdir -p "$WORK/gate/server" "$WORK/gate/ca"
+    cp "$SRV_DIR/server.pem" "$SRV_DIR/server-key.pem" "$WORK/gate/server/"
+    cp "$CA_DIR/ca.pem" "$CA_DIR/$1.0" "$WORK/gate/ca/"
+    run_gate_on "$WORK/gate"
+}
+
+unsafe() { die INIT_UNSAFE_VOLUME "$1 — nothing written, verifier not run"; }
+
+# Exactly what a complete initialised volume may contain (besides lost+found and the JetStream store).
 expected_entry() {
     case "$1" in
         jetstream | nats | nats/tls | nats/tls/server | nats/tls/ca | nats/tls/server/server.pem | nats/tls/server/server-key.pem | nats/tls/ca/ca.pem) return 0 ;;
@@ -85,14 +116,52 @@ expected_entry() {
     esac
     return 1
 }
-unexpected_content() {
-    (cd "$DATA_DIR" && find . -mindepth 1 -not -path './lost+found' -not -path './lost+found/*' | sed 's|^\./||') |
-        while IFS= read -r entry; do
-            case "$entry" in
-                jetstream/*) continue ;; # broker-owned JetStream store
-            esac
-            expected_entry "$entry" || printf '%s\n' "$entry"
-        done
+list_entries() {
+    (cd "$DATA_DIR" && find . -mindepth 1 -not -path './lost+found' -not -path './lost+found/*' | sed 's|^\./||')
+}
+
+# $1 relative path, $2 d|f, $3 mode. Real node (never a link), owner 10001:10001, exact mode, files nlink 1.
+check_node() {
+    cn_p="$DATA_DIR/$1"
+    [ ! -L "$cn_p" ] || unsafe "$1 is a symlink"
+    cn_t=$(stat -c '%F' "$cn_p" 2>/dev/null) || unsafe "$1 cannot be inspected"
+    case "$2:$cn_t" in
+        d:directory | f:"regular file") ;;
+        *) unsafe "$1 has type '$cn_t', expected $2" ;;
+    esac
+    [ "$(stat -c '%u:%g' "$cn_p")" = "$OWNER" ] || unsafe "$1 is not owned by $OWNER"
+    [ "$(stat -c '%a' "$cn_p")" = "$3" ] || unsafe "$1 mode is $(stat -c '%a' "$cn_p"), expected $3"
+    if [ "$2" = f ]; then [ "$(stat -c '%h' "$cn_p")" = 1 ] || unsafe "$1 has extra hard links"; fi
+}
+
+# Full structural proof on a NON-EMPTY volume. Order: links, unexpected names, completeness, types/owners/modes.
+verify_structure() {
+    [ ! -L "$DATA_DIR" ] || unsafe "$DATA_DIR itself is a symlink"
+    [ ! -L "$DATA_DIR/lost+found" ] || unsafe "lost+found is a symlink"
+    links=$(find "$DATA_DIR" -mindepth 1 -not -path "$DATA_DIR/lost+found/*" -type l | head -3 | tr '\n' ' ')
+    [ -z "$links" ] || unsafe "symlink(s) on the volume: $links"
+    bad=$(list_entries | while IFS= read -r entry; do
+        case "$entry" in jetstream/*) continue ;; esac
+        expected_entry "$entry" || printf '%s\n' "$entry"
+    done)
+    [ -z "$bad" ] || die INIT_VOLUME_NOT_CLEAN "unexpected content on the volume (first entries: $(printf '%s' "$bad" | head -3 | tr '\n' ' ')) — nothing replaced"
+    nhash=$(ls "$CA_DIR" 2>/dev/null | grep -c '^........\.0$' || true)
+    # presence only (type, owner and mode are proven by check_node below, so a wrong-type node is UNSAFE, not "partial")
+    present() { [ -e "$1" ] || [ -L "$1" ]; }
+    present "$SRV_DIR/server.pem" && present "$SRV_DIR/server-key.pem" && present "$CA_DIR/ca.pem" && [ "$nhash" = 1 ] && present "$DATA_DIR/jetstream" ||
+        die INIT_PARTIAL "volume is non-empty but TLS material is incomplete — nothing replaced; reconcile manually"
+    [ "$(stat -c '%F' "$DATA_DIR")" = directory ] && [ "$(stat -c '%u:%g' "$DATA_DIR")" = "$OWNER" ] && [ "$(stat -c '%a' "$DATA_DIR")" = 750 ] ||
+        unsafe "$DATA_DIR is not a directory owned by $OWNER with mode 750"
+    for d in jetstream nats nats/tls nats/tls/server nats/tls/ca; do check_node "$d" d 750; done
+    check_node nats/tls/server/server-key.pem f 600
+    check_node nats/tls/server/server.pem f 644
+    check_node nats/tls/ca/ca.pem f 644
+    ca_hash=$(openssl x509 -in "$CA_DIR/ca.pem" -noout -hash 2>/dev/null) || unsafe "ca.pem is not a readable certificate"
+    case "$ca_hash" in ????????) ;; *) unsafe "ca.pem hash is malformed" ;; esac
+    [ -f "$CA_DIR/$ca_hash.0" ] || unsafe "the CA hash entry is not named $ca_hash.0"
+    check_node "nats/tls/ca/$ca_hash.0" f 644
+    cmp -s "$CA_DIR/ca.pem" "$CA_DIR/$ca_hash.0" || unsafe "ca/$ca_hash.0 differs from ca.pem"
+    VERIFIED_HASH="$ca_hash"
 }
 
 public_report() {
@@ -108,19 +177,12 @@ public_report() {
     echo "-----END PUBLIC CA PEM-----"
 }
 
+[ ! -L "$DATA_DIR" ] || unsafe "$DATA_DIR itself is a symlink"
 entries=$(cd "$DATA_DIR" && find . -mindepth 1 -maxdepth 1 -not -name lost+found | wc -l | tr -d ' ')
-have_all=0
-if [ -f "$SRV_DIR/server.pem" ] && [ -f "$SRV_DIR/server-key.pem" ] && [ -f "$CA_DIR/ca.pem" ]; then have_all=1; fi
 
 if [ "$entries" != 0 ]; then
-    bad=$(unexpected_content)
-    [ -z "$bad" ] || die INIT_VOLUME_NOT_CLEAN "unexpected content on the volume (first entries: $(printf '%s' "$bad" | head -3 | tr '\n' ' ')) — nothing replaced"
-    [ "$have_all" = 1 ] || die INIT_PARTIAL "volume is non-empty but TLS material is incomplete — nothing replaced; reconcile manually"
-    run_gate
-    owner_bad=$(find "$DATA_DIR" -mindepth 0 -not -path "$DATA_DIR/lost+found" -not -path "$DATA_DIR/lost+found/*" \( -not -user 10001 -o -not -group 10001 \) 2>/dev/null | head -1)
-    [ -z "$owner_bad" ] || die INIT_OWNERSHIP_DRIFT "an entry is not owned by $OWNER: validation does not chown an initialised volume"
-    key_mode=$(stat -c '%a' "$SRV_DIR/server-key.pem")
-    [ "$key_mode" = 600 ] || die INIT_KEY_MODE "server-key.pem mode $key_mode, expected 600"
+    verify_structure
+    run_gate_on_copy "$VERIFIED_HASH"
     public_report validated-existing
     exit 0
 fi
@@ -128,11 +190,7 @@ fi
 [ "$MODE" = issue-fresh-pki ] || die INIT_VOLUME_EMPTY "mode validate on an empty volume: nothing to validate (use issue-fresh-pki once)"
 
 # ── fresh issuance on a proven-empty volume ──
-for base in /dev/shm /tmp; do
-    [ -d "$base" ] && [ -w "$base" ] && WORK=$(mktemp -d "$base/nats-pki.XXXXXX") && break
-done
-[ -n "$WORK" ] || die INIT_NO_TMP "no writable temporary directory for the ephemeral CA key"
-chmod 700 "$WORK"
+mk_work
 umask 077
 SHORT=${FQDN%%.*}
 cat >"$WORK/ca.cnf" <<CNF
@@ -175,6 +233,12 @@ CNF
 # The CA key is gone before anything touches the volume.
 rm -f "$WORK/ca-key.pem" "$WORK/server.csr"
 HASH=$(openssl x509 -in "$WORK/ca.pem" -noout -hash)
+# Verify the new material with the unchanged verifier BEFORE anything is written to the volume.
+mkdir -p "$WORK/fresh/server" "$WORK/fresh/ca"
+cp "$WORK/server-key.pem" "$WORK/server.pem" "$WORK/fresh/server/"
+cp "$WORK/ca.pem" "$WORK/fresh/ca/ca.pem"
+cp "$WORK/ca.pem" "$WORK/fresh/ca/$HASH.0"
+run_gate_on "$WORK/fresh"
 
 mkdir -p "$DATA_DIR/jetstream" "$SRV_DIR" "$CA_DIR"
 cp "$WORK/server-key.pem" "$SRV_DIR/server-key.pem"
@@ -186,5 +250,8 @@ chmod 0644 "$SRV_DIR/server.pem" "$CA_DIR/ca.pem" "$CA_DIR/$HASH.0"
 chmod 0750 "$DATA_DIR" "$DATA_DIR/jetstream" "$DATA_DIR/nats" "$TLS_DIR" "$SRV_DIR" "$CA_DIR"
 chown "$OWNER" "$DATA_DIR" "$DATA_DIR/jetstream" "$DATA_DIR/nats" "$TLS_DIR" "$SRV_DIR" "$CA_DIR" \
     "$SRV_DIR/server-key.pem" "$SRV_DIR/server.pem" "$CA_DIR/ca.pem" "$CA_DIR/$HASH.0"
-run_gate
+# The written volume must pass the same structural proof and verification as any later validate run.
+verify_structure
+[ "$VERIFIED_HASH" = "$HASH" ] || unsafe "written CA hash entry does not match"
+run_gate_on_copy "$HASH"
 public_report issued-fresh

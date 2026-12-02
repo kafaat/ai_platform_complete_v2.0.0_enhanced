@@ -5,8 +5,12 @@
                         broker startup evidence. Refuses to run once stream ``sahool`` exists.
     --stage write       Stream plan/apply (notification identity, create-only), the two legacy
                         durables the source allowlists, two synthetic messages (+ dedup repeat), receipt.
-    --stage read        After a broker redeploy: read-only. Binds the existing durables, verifies the
-                        stored bytes/hash/sequence against the receipt, ACK_SYNCs only those two.
+                        FAIL-CLOSED: every failed check stops the stage before any later write. There is
+                        NO resume: an existing write intent without a write receipt is refused (reconcile
+                        with --stage read).
+    --stage read        After a broker redeploy: no publish/create/update/delete/purge. Delivers and
+                        VERIFIES both messages first (zero acks on any failure), persists an exclusive
+                        read-verified receipt, and only then ACK_SYNCs the two messages (declared writes).
 
 Environment (names only here; values come from Railway variable references, never printed):
   NATS_ACCEPT_FQDN (<broker>.railway.internal) · NATS_ACCEPT_RUN_ID · NATS_ACCEPT_RECEIPT_DIR
@@ -51,7 +55,6 @@ DURABLES = (
 )
 ACK_WAIT = 120
 DEDUP_WINDOW = 120
-RESUME_MAX_AGE = 90  # an unfinished write may be resumed (same ids) only inside the dedup window
 CONNECT_TIMEOUT = 5
 RUN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{7,39}$")
 
@@ -84,12 +87,7 @@ class Report:
             "facts": self.facts,
             "checks": self.checks,
         }
-        text = json.dumps(body, sort_keys=True, ensure_ascii=False)
-        for key in PASSWORD_ENV.values():
-            value = os.environ.get(key)
-            if value:
-                text = text.replace(value, "[redacted]")
-        return text
+        return redact(json.dumps(body, sort_keys=True, ensure_ascii=False))
 
 
 def now() -> str:
@@ -100,13 +98,28 @@ def sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def clean(exc: BaseException) -> str:
-    """Type + a short, credential-free reason."""
-    text = " ".join(str(exc).split())[:160]
+def _secret_variants() -> list[str]:
+    from urllib.parse import quote, quote_plus
+
+    out: set[str] = set()
     for key in PASSWORD_ENV.values():
         value = os.environ.get(key)
         if value:
-            text = text.replace(value, "[redacted]")
+            out.update({value, quote(value, safe=""), quote_plus(value)})
+    return sorted(out, key=len, reverse=True)
+
+
+def redact(text: str) -> str:
+    """Replace every configured password (plain and URI-encoded) in the FULL string."""
+    for secret in _secret_variants():
+        text = text.replace(secret, "[redacted]")
+    return text
+
+
+def clean(exc: BaseException) -> str:
+    """Type + a short credential-free reason. Redaction runs on the whole string BEFORE truncation, so a
+    password that straddles the cut can never leave a prefix behind."""
+    text = " ".join(redact(str(exc)).split())[:160]
     return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
 
 
@@ -198,6 +211,74 @@ async def expect_connect_failure(cfg, label, predicate, rep: Report, **kw):
         return
     await conn.nc.close()
     rep.check(label, False, "connection unexpectedly succeeded")
+
+
+def classify_plaintext_exchange(info_line: bytes, data: bytes, closed: bool) -> tuple[bool, str]:
+    """Judge a raw plaintext exchange with the broker. PASS only if the server advertised TLS and then
+    explicitly refused the non-TLS CONNECT (or closed the connection without any protocol success).
+    An authorization error, +OK or PONG means the server evaluated the (fake) credentials over plaintext
+    — that is a FAIL, never a pass."""
+    if not info_line.startswith(b"INFO "):
+        return False, "server did not send INFO first"
+    try:
+        info = json.loads(info_line[5:].decode("utf-8", "replace"))
+    except ValueError:
+        return False, "INFO is not JSON"
+    if not info.get("tls_required"):
+        return False, "server INFO does not require TLS"
+    low = data.lower()
+    if b"authorization violation" in low or b"authentication" in low:
+        return False, "server evaluated credentials over plaintext"
+    if b"+ok" in low or b"pong" in low:
+        return False, "server accepted a plaintext session"
+    if b"tls required" in low or b"secure connection" in low:
+        return True, "explicit TLS-required rejection"
+    if closed and not data:
+        return True, "server closed the plaintext connection with no protocol response"
+    return False, "unrecognised plaintext response"
+
+
+async def plaintext_probe(cfg) -> tuple[bool, str]:
+    """Bounded raw TCP probe (no TLS, no nats-py auto-upgrade): read INFO, send a fake CONNECT + PING."""
+    fake_user, fake_pass = "FAKE-" + secrets.token_hex(6), "FAKE-" + secrets.token_hex(12)
+    reader, writer = await asyncio.wait_for(
+        asyncio.open_connection(cfg["host"], cfg["port"]), CONNECT_TIMEOUT
+    )
+    try:
+        info_line = await asyncio.wait_for(reader.readline(), CONNECT_TIMEOUT)
+        connect_line = json.dumps(
+            {
+                "verbose": False,
+                "pedantic": False,
+                "tls_required": False,
+                "user": fake_user,
+                "pass": fake_pass,
+                "lang": "probe",
+                "version": "0",
+                "protocol": 1,
+            }
+        )
+        writer.write(f"CONNECT {connect_line}\r\nPING\r\n".encode())
+        await writer.drain()
+        data, closed = b"", False
+        end = time.monotonic() + 3.0
+        while time.monotonic() < end and len(data) < 4096:
+            try:
+                chunk = await asyncio.wait_for(reader.read(1024), max(0.05, end - time.monotonic()))
+            except TimeoutError:
+                break
+            if not chunk:
+                closed = True
+                break
+            data += chunk
+        ok, reason = classify_plaintext_exchange(info_line.strip(), data, closed)
+        return ok, reason
+    finally:
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except Exception:  # noqa: BLE001, S110
+            pass
 
 
 def is_auth_error(e: BaseException) -> bool:
@@ -449,20 +530,13 @@ async def stage_preflight(cfg, rep: Report):
         tls=ssl.create_default_context(),
         tls_hostname="not-this-broker.railway.internal",
     )
-    fake = "FAKE-" + secrets.token_hex(12)
-    await expect_connect_failure(
-        cfg,
-        "plaintext_refused_fake_credentials",
-        lambda e: (
-            is_auth_error(e)
-            or "secure connection required" in str(e).lower()
-            or "tls" in str(e).lower()
-        ),
-        rep,
-        identity=NOTIFICATION,
-        pw=fake,
-        scheme="nats",
-    )
+    try:
+        pt_ok, pt_reason = await plaintext_probe(cfg)
+    except BaseException as exc:  # noqa: BLE001
+        if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+            raise
+        pt_ok, pt_reason = False, clean(exc)
+    rep.check("plaintext_refused_fake_credentials", pt_ok, pt_reason)
 
     # 3 — authentication
     for identity in IDENTITIES:
@@ -524,8 +598,10 @@ async def stage_preflight(cfg, rep: Report):
 # ── stage: write ───────────────────────────────────────────────────────────
 
 
-def _age_seconds(iso: str) -> float:
-    return (datetime.now(UTC) - datetime.fromisoformat(iso)).total_seconds()
+def require(rep: Report, name: str, ok: bool, detail: Any = None) -> None:
+    """Record a check and FAIL CLOSED: a false result stops the stage before any later write."""
+    if not rep.check(name, ok, detail):
+        raise Check(f"write:{name} failed — stopped before any later write")
 
 
 async def stage_write(cfg, rep: Report):
@@ -535,31 +611,17 @@ async def stage_write(cfg, rep: Report):
         raise Check(
             "write:a complete write receipt exists for this run — use --stage read, never republish"
         )
+    if load_receipt(cfg, "write-intent"):
+        # No resume, ever: a later network pass could outlive the 120 s dedup window and publish twice.
+        raise Check(
+            "write:a write intent exists without a write receipt — an earlier write stage was interrupted. "
+            "There is no resume: reconcile read-only with --stage read, never republish"
+        )
     pre = load_receipt(cfg, "preflight")
     if not pre or not pre.get("ok"):
         raise Check(
             "write:no passing preflight receipt for this run (the ACL matrix must precede any stream)"
         )
-    intent = load_receipt(cfg, "write-intent")
-    if intent:
-        age = _age_seconds(intent["created_at"])
-        if age > RESUME_MAX_AGE:
-            raise Check(
-                f"write:an unfinished write intent is {int(age)}s old (> {RESUME_MAX_AGE}s, inside the {DEDUP_WINDOW}s "
-                "dedup window only a fresh resume is safe). Reconcile read-only with --stage read; never republish"
-            )
-        created_at = intent["created_at"]
-        rep.facts["resumed_intent_age_s"] = int(age)
-    else:
-        created_at = now()
-        # The intent exists on disk BEFORE the first publish.
-        probe = synthetic_messages(cfg["run_id"], created_at)
-        save_receipt(
-            cfg,
-            "write-intent",
-            {"run_id": cfg["run_id"], "created_at": created_at, "messages": public_view(probe)},
-        )
-    msgs = synthetic_messages(cfg["run_id"], created_at)
 
     notif = await connect(cfg, NOTIFICATION)
     nc, js = notif.nc, notif.nc.jetstream()
@@ -567,30 +629,47 @@ async def stage_write(cfg, rep: Report):
         version = nc.connected_server_version
         rep.facts["server_id"] = nc._server_info.get("server_id")  # noqa: SLF001
         rep.facts["server_version"] = str(nc._server_info.get("version"))  # noqa: SLF001
-        rep.check(
+        require(
+            rep,
             "server_version_is_2_14_x_of_pinned_image",
             (version.major, version.minor) == (2, 14),
             rep.facts["server_version"],
         )
-
-        plan = await ensure_stream(js, apply=False)
+        require(rep, "stream_sahool_absent_before_write", await stream_absent(nc))
+        plan = await ensure_stream(js, apply=False)  # read-only plan
         exists_before = plan.get("exists")
-        if intent is None:
-            rep.check("stream_plan_would_create", plan.get("action") == "would_create", plan)
-        applied = await ensure_stream(js, apply=True)
-        rep.check(
-            "stream_apply_created_or_resumed",
-            applied.get("action") in ("created", "none") and not applied.get("drift"),
+        require(rep, "stream_plan_would_create", plan.get("action") == "would_create", plan)
+
+        # Every prerequisite passed. The intent is on disk BEFORE the first write.
+        created_at = now()
+        save_receipt(
+            cfg,
+            "write-intent",
+            {
+                "run_id": cfg["run_id"],
+                "created_at": created_at,
+                "messages": public_view(synthetic_messages(cfg["run_id"], created_at)),
+            },
+        )
+        msgs = synthetic_messages(cfg["run_id"], created_at)
+
+        applied = await ensure_stream(js, apply=True)  # create-only canonical contract
+        require(
+            rep,
+            "stream_apply_created",
+            applied.get("action") == "created" and not applied.get("drift"),
             applied,
         )
         again = await ensure_stream(js, apply=True)
-        rep.check(
+        require(
+            rep,
             "stream_second_apply_none_no_drift",
             again.get("action") == "none" and again.get("drift") == [],
             again,
         )
         info = await js.stream_info(STREAM)
-        rep.check(
+        require(
+            rep,
             "stream_matches_contract",
             list(info.config.subjects) == STREAM_SPEC["subjects"] and info.config.num_replicas == 1,
             {"subjects": list(info.config.subjects)},
@@ -621,7 +700,7 @@ async def stage_write(cfg, rep: Report):
                 and bool(cfgc.deliver_subject)
                 and cfgc.deliver_subject.startswith("_INBOX.")
             )
-            rep.check(f"durable_matches_source:{durable}", good, {"filter": cfgc.filter_subject})
+            require(rep, f"durable_matches_source:{durable}", good, {"filter": cfgc.filter_subject})
             durable_info.append(
                 {
                     "name": durable,
@@ -633,7 +712,9 @@ async def stage_write(cfg, rep: Report):
     finally:
         await nc.close()
 
-    # publish: PubAck mandatory; the same Nats-Msg-Id again inside the dedup window must dedupe
+    # Publish only after every check above passed. PubAck mandatory; an immediate same-id repeat must
+    # dedupe. Each publish has a bounded timeout and the whole stage a deadline far below the 120 s window
+    # is NOT relied on: nothing is ever retried or resumed, so a late second publish cannot happen.
     published = []
     for m in msgs:
         conn = await connect(cfg, m["identity"])
@@ -645,9 +726,10 @@ async def stage_write(cfg, rep: Report):
                 headers={"Nats-Msg-Id": m["msg_id"]},
                 timeout=CONNECT_TIMEOUT,
             )
-            rep.check(
+            require(
+                rep,
                 f"puback:{m['identity']}",
-                ack.stream == STREAM and ack.seq > 0,
+                ack.stream == STREAM and ack.seq > 0 and not ack.duplicate,
                 {"seq": ack.seq, "duplicate": bool(ack.duplicate)},
             )
             dup = await pjs.publish(
@@ -656,7 +738,8 @@ async def stage_write(cfg, rep: Report):
                 headers={"Nats-Msg-Id": m["msg_id"]},
                 timeout=CONNECT_TIMEOUT,
             )
-            rep.check(
+            require(
+                rep,
                 f"dedup_within_window:{m['identity']}",
                 bool(dup.duplicate) and dup.seq == ack.seq,
                 {"seq": dup.seq, "duplicate": bool(dup.duplicate)},
@@ -688,7 +771,19 @@ async def stage_write(cfg, rep: Report):
         rep.facts["receipt"] = save_receipt(cfg, "write", receipt)
 
 
-# ── stage: read (read-only on topology; ACK_SYNC of the two synthetic messages only) ──
+# ── stage: read ────────────────────────────────────────────────────────────
+# Topology is never written (no publish/create/update/delete/purge). The ONLY writes are the two ACK_SYNCs,
+# declared as such, and they happen strictly after both messages are verified AND the exclusive
+# "read-verified" receipt is on disk.
+
+
+def message_matches(want: dict, data: bytes, subject: str, seq: int) -> bool:
+    return (
+        sha256_hex(data) == want["sha256"]
+        and subject == want["subject"]
+        and len(data) == want["size"]
+        and (want.get("stream_seq") is None or seq == want["stream_seq"])
+    )
 
 
 async def stage_read(cfg, rep: Report):
@@ -696,27 +791,40 @@ async def stage_read(cfg, rep: Report):
     from nats.js.errors import NotFoundError
 
     if load_receipt(cfg, "read"):
-        raise Check("read:a read receipt already exists for this run (the two messages are acked)")
-    receipt = load_receipt(cfg, "write")
+        raise Check(
+            "read:a final read receipt already exists for this run (both messages are acked)"
+        )
+    verified_receipt = load_receipt(cfg, "read-verified")
+    recovery = verified_receipt is not None  # verified earlier; an ACK step did not finish
     reconciled = False
-    if receipt is None:
-        intent = load_receipt(cfg, "write-intent")
-        if not intent:
-            raise Check("read:neither a write receipt nor a write intent exists for this run")
-        # Partial write: reconcile READ-ONLY. Sequences are learned from the stream, never republished.
-        reconciled = True
+    if recovery:
         receipt = {
-            "messages": [{**m, "stream_seq": None} for m in intent["messages"]],
-            "stream_created": None,
+            "messages": verified_receipt["messages"],
+            "stream_created": verified_receipt.get("stream_created"),
             "server_id": None,
         }
+    else:
+        receipt = load_receipt(cfg, "write")
+        if receipt is None:
+            intent = load_receipt(cfg, "write-intent")
+            if not intent:
+                raise Check("read:neither a write receipt nor a write intent exists for this run")
+            # Interrupted write: reconcile READ-ONLY. Sequences are learned from the stream, never republished.
+            reconciled = True
+            receipt = {
+                "messages": [{**m, "stream_seq": None} for m in intent["messages"]],
+                "stream_created": None,
+                "server_id": None,
+            }
     wanted = {m["msg_id"]: m for m in receipt["messages"]}
+    verified: dict[str, dict] = {}  # mid -> {"msg": message or None, "seq", "evidence"}
+    subs = []
     notif = await connect(cfg, NOTIFICATION)
     nc, js = notif.nc, notif.nc.jetstream()
     try:
         rep.facts["server_id"] = nc._server_info.get("server_id")  # noqa: SLF001
         rep.facts["server_version"] = str(nc._server_info.get("version"))  # noqa: SLF001
-        if cfg["require_redeploy"] and receipt.get("server_id"):
+        if cfg["require_redeploy"] and not recovery and receipt.get("server_id"):
             rep.check(
                 "broker_was_redeployed_since_write",
                 receipt["server_id"] != rep.facts["server_id"],
@@ -727,19 +835,23 @@ async def stage_read(cfg, rep: Report):
         except NotFoundError:
             rep.check("stream_survived", False, "stream sahool is gone")
             return
-        if receipt["stream_created"]:
+        stream_created = info.created.isoformat()
+        if receipt.get("stream_created"):
             rep.check(
                 "stream_created_timestamp_unchanged",
-                info.created.isoformat() == receipt["stream_created"],
+                stream_created == receipt["stream_created"],
             )
         else:
             rep.check("stream_present", True)
+
         by_consumer: dict[str, list[dict]] = {}
         for m in wanted.values():
             by_consumer.setdefault(m["durable"], []).append(m)
-        found: dict[str, dict] = {}
-        deadline = time.monotonic() + cfg["read_timeout"]
+        # PHASE A — deliver and verify; nothing is acknowledged here.
         for durable, items in by_consumer.items():
+            deadline = (
+                time.monotonic() + cfg["read_timeout"]
+            )  # per consumer: one slow durable cannot starve the next
             try:
                 ci = await js.consumer_info(STREAM, durable)  # read-only; never creates
             except NotFoundError:
@@ -757,68 +869,132 @@ async def stage_read(cfg, rep: Report):
             sub = await js.subscribe_bind(
                 stream=STREAM, consumer=durable, config=ci.config, manual_ack=True
             )
-            try:
-                need = {m["msg_id"] for m in items}
-                while need and time.monotonic() < deadline:
-                    try:
-                        msg = await sub.next_msg(
-                            timeout=min(3.0, max(0.2, deadline - time.monotonic()))
-                        )
-                    except nats.errors.TimeoutError:
-                        continue
-                    mid = (msg.headers or {}).get("Nats-Msg-Id")
-                    if mid not in need:
-                        continue  # not ours: never acked
-                    want = wanted[mid]
-                    seq = msg.metadata.sequence.stream
-                    ok = (
-                        sha256_hex(msg.data) == want["sha256"]
-                        and msg.subject == want["subject"]
-                        and len(msg.data) == want["size"]
-                        and (want["stream_seq"] is None or seq == want["stream_seq"])
+            subs.append(sub)
+            need = {m["msg_id"] for m in items}
+            while need and time.monotonic() < deadline:
+                try:
+                    msg = await sub.next_msg(
+                        timeout=min(3.0, max(0.2, deadline - time.monotonic()))
                     )
-                    rep.check(
-                        f"stored_message_matches:{mid}",
-                        ok,
-                        {"seq": seq, "sha256": sha256_hex(msg.data)[:16]},
-                    )
-                    if ok:
-                        await msg.ack_sync(timeout=CONNECT_TIMEOUT)
-                        found[mid] = {
-                            "stream_seq": seq,
-                            "sha256": want["sha256"],
-                            "subject": want["subject"],
-                            "acked": True,
+                except nats.errors.TimeoutError:
+                    continue
+                mid = (msg.headers or {}).get("Nats-Msg-Id")
+                if mid not in need:
+                    continue  # not ours: never acked
+                seq = msg.metadata.sequence.stream
+                ok = message_matches(wanted[mid], msg.data, msg.subject, seq)
+                rep.check(
+                    f"stored_message_matches:{mid}",
+                    ok,
+                    {"seq": seq, "sha256": sha256_hex(msg.data)[:16]},
+                )
+                if ok:
+                    verified[mid] = {"msg": msg, "seq": seq, "evidence": "delivered_and_verified"}
+                need.discard(mid)
+            for mid in sorted(need):
+                ci2 = await js.consumer_info(STREAM, durable)
+                want = wanted[mid]
+                already = (
+                    recovery
+                    and want.get("stream_seq") is not None
+                    and ci2.ack_floor.stream_seq >= want["stream_seq"]
+                    and ci2.num_ack_pending == 0
+                )
+                if already:
+                    verified[mid] = {
+                        "msg": None,
+                        "seq": want["stream_seq"],
+                        "evidence": f"already acknowledged by an earlier attempt (ack_floor={ci2.ack_floor.stream_seq}, ack_pending=0)",
+                    }
+                    rep.check(f"stored_message_already_acked:{mid}", True)
+                    continue
+                rep.check(
+                    f"stored_message_received:{mid}",
+                    False,
+                    f"not delivered within {cfg['read_timeout']}s (ack_pending={ci2.num_ack_pending}, ack_floor={ci2.ack_floor.stream_seq}); "
+                    f"an unacked message is redelivered after ack_wait={ACK_WAIT}s — rerun then. A timeout is not a pass.",
+                )
+
+        all_verified = rep.ok and set(verified) == set(wanted)
+        if not all_verified:
+            if rep.ok:
+                rep.check("all_messages_verified", False, f"{len(verified)}/{len(wanted)}")
+            return  # ZERO acknowledgements on any failure
+
+        # PHASE B — durable verification proof BEFORE any acknowledgement.
+        if not recovery:
+            rep.facts["verified_receipt"] = save_receipt(
+                cfg,
+                "read-verified",
+                {
+                    "run_id": cfg["run_id"],
+                    "at": now(),
+                    "reconciled_from_intent": reconciled,
+                    "server_id": rep.facts["server_id"],
+                    "server_version": rep.facts["server_version"],
+                    "stream_created": stream_created,
+                    "acks_performed": False,
+                    "messages": [
+                        {
+                            **{
+                                k: v
+                                for k, v in wanted[mid].items()
+                                if k not in ("data", "stream_seq")
+                            },
+                            "stream_seq": v["seq"],
                         }
-                    need.discard(mid)
-                for mid in need:
-                    ci2 = await js.consumer_info(STREAM, durable)
-                    rep.check(
-                        f"stored_message_received:{mid}",
-                        False,
-                        f"not delivered within {cfg['read_timeout']}s (ack_pending={ci2.num_ack_pending}, ack_floor={ci2.ack_floor.stream_seq}); "
-                        f"if a prior read left it unacked it is redelivered after ack_wait={ACK_WAIT}s — rerun then. A timeout is not a pass.",
-                    )
-            finally:
-                await sub.unsubscribe()
+                        for mid, v in sorted(verified.items())
+                    ],
+                },
+            )
+
+        # PHASE C — the two declared ACK writes, each independent; a failure never erases the proof above.
+        acked: dict[str, dict] = {}
+        for mid, v in sorted(verified.items()):
+            if v["msg"] is None:
+                acked[mid] = {"stream_seq": v["seq"], "ack": v["evidence"]}
+                continue
+            try:
+                await v["msg"].ack_sync(timeout=CONNECT_TIMEOUT)
+                rep.check(f"ack_sync:{mid}", True)
+                acked[mid] = {"stream_seq": v["seq"], "ack": "ack_sync"}
+            except BaseException as exc:  # noqa: BLE001
+                if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                    raise
+                rep.check(
+                    f"ack_sync:{mid}",
+                    False,
+                    f"{clean(exc)} — the read-verified receipt stands; rerun --stage read (never republish) after ack_wait={ACK_WAIT}s",
+                )
     finally:
+        for sub in subs:
+            try:
+                await sub.unsubscribe()
+            except Exception:  # noqa: BLE001, S110
+                pass
         await nc.close()
-    if rep.ok and len(found) == len(wanted):
-        path = save_receipt(
+    if rep.ok and len(acked) == len(wanted):
+        rep.facts["receipt"] = save_receipt(
             cfg,
             "read",
             {
                 "run_id": cfg["run_id"],
                 "at": now(),
                 "reconciled_from_intent": reconciled,
+                "recovered_after_partial_ack": recovery,
                 "server_id": rep.facts["server_id"],
                 "server_version": rep.facts["server_version"],
-                "messages": found,
+                "messages": {
+                    mid: {
+                        "stream_seq": a["stream_seq"],
+                        "sha256": wanted[mid]["sha256"],
+                        "subject": wanted[mid]["subject"],
+                        "ack": a["ack"],
+                    }
+                    for mid, a in sorted(acked.items())
+                },
             },
         )
-        rep.facts["receipt"] = path
-    elif rep.ok:
-        rep.check("all_messages_verified", False, f"{len(found)}/{len(wanted)}")
 
 
 STAGES = {"preflight": stage_preflight, "write": stage_write, "read": stage_read}

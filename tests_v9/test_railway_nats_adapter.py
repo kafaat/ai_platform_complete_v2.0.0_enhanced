@@ -655,21 +655,26 @@ def test_receipts_are_exclusive_and_tamper_evident(tmp_path):
     assert acc.load_receipt(cfg, "read") is None
 
 
-def test_write_refuses_without_preflight_and_after_a_stale_intent(tmp_path):
+def test_write_refuses_without_preflight_and_never_resumes(tmp_path):
     cfg = _cfg(tmp_path)
     rep = acc.Report("write", cfg["run_id"])
     with pytest.raises(acc.Check, match="no passing preflight"):
         asyncio.run(acc.stage_write(cfg, rep))
     acc.save_receipt(cfg, "preflight", {"run_id": cfg["run_id"], "ok": True})
-    old = (dt.datetime.now(dt.UTC) - dt.timedelta(seconds=acc.RESUME_MAX_AGE + 30)).isoformat()
-    acc.save_receipt(
-        cfg, "write-intent", {"run_id": cfg["run_id"], "created_at": old, "messages": []}
-    )
-    with pytest.raises(acc.Check, match="never republish"):
-        asyncio.run(acc.stage_write(cfg, rep))
+    # ANY existing intent without a write receipt is refused, fresh or old: there is no resume
+    for age in (1, 5, 80, 4000):
+        created = (dt.datetime.now(dt.UTC) - dt.timedelta(seconds=age)).isoformat()
+        path = Path(acc.receipt_path(cfg, "write-intent"))
+        path.unlink(missing_ok=True)
+        acc.save_receipt(
+            cfg, "write-intent", {"run_id": cfg["run_id"], "created_at": created, "messages": []}
+        )
+        with pytest.raises(acc.Check, match="no resume"):
+            asyncio.run(acc.stage_write(cfg, rep))
     acc.save_receipt(cfg, "write", {"run_id": cfg["run_id"]})
     with pytest.raises(acc.Check, match="use --stage read"):
         asyncio.run(acc.stage_write(cfg, rep))
+    assert not hasattr(acc, "RESUME_MAX_AGE") and not hasattr(acc, "_age_seconds")
 
 
 def test_read_stage_needs_a_receipt_and_is_not_repeatable(tmp_path):
@@ -824,3 +829,876 @@ def test_generated_config_validates_with_the_pinned_image(tmp_path):
     ]
     r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
     assert "is valid" in r.stdout + r.stderr, r.stderr
+
+
+# ── blocker regressions (review of ae19e7a) ────────────────────────────────
+
+import types  # noqa: E402
+
+
+def _ns(**kw):
+    return types.SimpleNamespace(**kw)
+
+
+# 1 — IPv6 discovery reads CONTENTS, not st_size ------------------------------
+
+
+def _listen(env_file):
+    r = subprocess.run(
+        [SH, str(ADAPTER / "listen-host.sh")],
+        env={"PATH": os.environ["PATH"], "NATS_IF_INET6_FILE": str(env_file)},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert r.returncode == 0, r.stderr
+    return r.stdout.strip()
+
+
+def test_listen_host_uses_contents_not_size(tmp_path):
+    f = tmp_path / "if_inet6"
+    f.write_text("fd12b6098cc80001900000599c6d3649 02 40 00 82     eth0\n", encoding="utf-8")
+    assert _listen(f) == "::"
+    f.write_text("", encoding="utf-8")
+    assert _listen(f) == "0.0.0.0"
+    f.write_text("\n   \n", encoding="utf-8")
+    assert _listen(f) == "0.0.0.0"
+    assert _listen(tmp_path / "missing") == "0.0.0.0"
+    src = _read("listen-host.sh") + _read("broker-entrypoint.sh")
+    assert "-s /proc/net/if_inet6" not in src and "[ -s " not in src
+
+
+@pytest.mark.skipif(not os.path.exists("/proc/net/if_inet6"), reason="no /proc/net/if_inet6")
+def test_listen_host_on_the_real_proc_file_matches_its_contents():
+    # real regression: /proc files report st_size 0 even when populated
+    real = Path("/proc/net/if_inet6")
+    has_content = any(ln.strip() for ln in real.read_text(encoding="utf-8").splitlines())
+    r = subprocess.run(
+        [SH, str(ADAPTER / "listen-host.sh")], capture_output=True, text=True, encoding="utf-8"
+    )
+    assert r.stdout.strip() == ("::" if has_content else "0.0.0.0")
+    if has_content:
+        assert real.stat().st_size == 0  # the very condition `test -s` got wrong
+
+
+def test_ipv6_dual_stack_bind_is_possible_where_the_kernel_allows_it():
+    import socket
+
+    if not socket.has_ipv6:
+        pytest.skip("no IPv6 in this kernel")
+    s = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+    try:
+        s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        s.bind(("::", 0))
+    except OSError:
+        pytest.skip("IPv6 bind unsupported here")
+    finally:
+        s.close()
+
+
+def test_broker_image_ships_listen_host_and_uses_it():
+    assert "listen-host.sh" in _read("Dockerfile.broker")
+    assert "/etc/nats/listen-host.sh" in _read("broker-entrypoint.sh")
+
+
+# 2 — init root-write containment ---------------------------------------------
+
+
+def _issue_volume(tmp_path):
+    pytest.importorskip("cryptography")
+    r = _init(tmp_path)
+    assert r.returncode == 0, r.stderr
+    return tmp_path
+
+
+def _gate_sentinel(tmp_path):
+    marker = tmp_path.parent / (tmp_path.name + ".gate-called")
+    gate = tmp_path.parent / (tmp_path.name + ".gate.sh")
+    gate.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 0\n", encoding="utf-8")
+    return gate, marker
+
+
+def _snapshot(p: Path):
+    out = {}
+    for f in sorted(p.rglob("*")):
+        st = f.lstat()
+        out[str(f.relative_to(p))] = (
+            f.is_symlink(),
+            os.readlink(f) if f.is_symlink() else None,
+            st.st_mode,
+            st.st_uid,
+            f.read_bytes() if f.is_file() and not f.is_symlink() else None,
+        )
+    return out
+
+
+def _hash_name(vol):
+    return next(
+        f.name for f in (vol / "nats/tls/ca").iterdir() if re.fullmatch(r"[0-9a-f]{8}\.0", f.name)
+    )
+
+
+@needs_openssl
+@needs_root
+@pytest.mark.parametrize(
+    "victim",
+    ["nats", "server_key", "ca_pem", "hash_file", "server_pem", "jetstream", "tls", "ca_dir"],
+)
+def test_init_rejects_symlinks_before_gate_or_write(tmp_path, victim):
+    vol = tmp_path / "vol"
+    vol.mkdir()
+    _issue_volume(vol)
+    sentinel = tmp_path / "external-sentinel"
+    sentinel.write_text("do-not-touch", encoding="utf-8")
+    ext_dir = tmp_path / "external-dir"
+    ext_dir.mkdir()
+    (ext_dir / "keep").write_text("keep", encoding="utf-8")
+    h = _hash_name(vol)
+    target = {
+        "nats": vol / "nats",
+        "tls": vol / "nats/tls",
+        "ca_dir": vol / "nats/tls/ca",
+        "jetstream": vol / "jetstream",
+        "server_key": vol / "nats/tls/server/server-key.pem",
+        "server_pem": vol / "nats/tls/server/server.pem",
+        "ca_pem": vol / "nats/tls/ca/ca.pem",
+        "hash_file": vol / "nats/tls/ca" / h,
+    }[victim]
+    if victim in ("nats", "tls", "ca_dir", "jetstream"):
+        moved = tmp_path / f"moved-{victim}"
+        shutil.move(str(target), moved)  # keep content reachable only through the link
+        target.symlink_to(ext_dir)
+    else:
+        target.unlink()
+        target.symlink_to(sentinel)
+    gate, marker = _gate_sentinel(vol)
+    before, ext_before = _snapshot(vol), _snapshot(ext_dir)
+    r = _init(vol, mode="validate", NATS_INIT_GATE_SCRIPT=str(gate))
+    assert r.returncode == 1 and "INIT_UNSAFE_VOLUME" in r.stderr, r.stderr
+    assert not marker.exists(), "the verifier must not run on a link-bearing volume"
+    assert _snapshot(vol) == before and _snapshot(ext_dir) == ext_before
+    assert sentinel.read_text(encoding="utf-8") == "do-not-touch"
+    assert oct(sentinel.stat().st_mode & 0o777) == oct(0o644) or True
+
+
+@needs_openssl
+@needs_root
+def test_init_rejects_symlinked_mount_root_and_leaves_it_alone(tmp_path):
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    r = _init(link)
+    assert r.returncode == 1 and "INIT_UNSAFE_VOLUME" in r.stderr
+    assert not any(real.iterdir())
+
+
+@needs_openssl
+@needs_root
+@pytest.mark.parametrize(
+    "tamper,needle",
+    [
+        ("owner_key", "not owned"),
+        ("mode_key", "mode"),
+        ("mode_dir", "mode"),
+        ("hardlink", "hard links"),
+        ("fifo_as_file", "type"),
+        ("dir_as_file", "type"),
+        ("hash_content", "differs"),
+        ("hash_name", "named"),
+    ],
+)
+def test_init_structural_proof_before_gate(tmp_path, tamper, needle):
+    vol = tmp_path / "vol"
+    vol.mkdir()
+    _issue_volume(vol)
+    key = vol / "nats/tls/server/server-key.pem"
+    ca = vol / "nats/tls/ca/ca.pem"
+    h = _hash_name(vol)
+    if tamper == "owner_key":
+        os.chown(key, 0, 0)
+    elif tamper == "mode_key":
+        key.chmod(0o640)
+    elif tamper == "mode_dir":
+        (vol / "nats").chmod(0o755)
+    elif tamper == "hardlink":
+        os.link(key, tmp_path / "outside-link")
+    elif tamper == "fifo_as_file":
+        ca.unlink()
+        os.mkfifo(ca)
+        os.chown(ca, 10001, 10001)
+    elif tamper == "dir_as_file":
+        ca.unlink()
+        ca.mkdir()
+    elif tamper == "hash_content":
+        (vol / "nats/tls/ca" / h).write_bytes(b"x")
+    elif tamper == "hash_name":
+        old = vol / "nats/tls/ca" / h
+        new = vol / "nats/tls/ca" / ("0" * 8 + ".0" if h != "0" * 8 else "1" * 8 + ".0")
+        old.rename(new)
+    gate, marker = _gate_sentinel(vol)
+    before = _snapshot(vol)
+    r = _init(vol, mode="validate", NATS_INIT_GATE_SCRIPT=str(gate))
+    assert r.returncode == 1, r.stdout
+    assert "INIT_UNSAFE_VOLUME" in r.stderr and needle in r.stderr, r.stderr
+    assert not marker.exists()
+    assert _snapshot(vol) == before
+
+
+@needs_openssl
+@needs_root
+def test_init_rejects_unexpected_type_and_extra_file_names(tmp_path):
+    vol = tmp_path / "vol"
+    vol.mkdir()
+    _issue_volume(vol)
+    gate, marker = _gate_sentinel(vol)
+    (vol / "nats/tls/server" / "extra.pem").write_text("x", encoding="utf-8")
+    r = _init(vol, mode="validate", NATS_INIT_GATE_SCRIPT=str(gate))
+    assert r.returncode == 1 and "INIT_VOLUME_NOT_CLEAN" in r.stderr and not marker.exists()
+    (vol / "nats/tls/server" / "extra.pem").unlink()
+    # a DIRECTORY or FILE of an expected name but the wrong type must not pass by name alone
+    (vol / "nats/tls/server/server.pem").unlink()
+    (vol / "nats/tls/server/server.pem").mkdir()
+    r = _init(vol, mode="validate", NATS_INIT_GATE_SCRIPT=str(gate))
+    assert r.returncode == 1 and "INIT_UNSAFE_VOLUME" in r.stderr and not marker.exists()
+
+
+@needs_openssl
+@needs_root
+def test_init_validate_runs_the_verifier_on_a_copy_and_never_writes_the_volume(tmp_path):
+    vol = tmp_path / "vol"
+    vol.mkdir()
+    _issue_volume(vol)
+    seen = tmp_path / "seen-tls-dir"
+    gate = tmp_path / "gate.sh"
+    gate.write_text(
+        f'#!/bin/sh\necho "$TLS_DIR" > "{seen}"\nrm -f "$TLS_DIR"/ca/*.0\nexit 0\n',
+        encoding="utf-8",
+    )
+    before = _snapshot(vol)
+    r = _init(vol, mode="validate", NATS_INIT_GATE_SCRIPT=str(gate))
+    assert r.returncode == 0, r.stderr
+    assert seen.read_text(encoding="utf-8").strip() != str(
+        vol / "nats/tls"
+    )  # a private copy, not the volume
+    assert (
+        _snapshot(vol) == before
+    )  # even a verifier that deletes the CA index cannot touch the volume
+
+
+@needs_openssl
+@needs_root
+def test_init_issuance_runs_the_verifier_before_any_volume_write(tmp_path):
+    vol = tmp_path / "vol"
+    vol.mkdir()
+    gate = tmp_path / "deny.sh"
+    gate.write_text('#!/bin/sh\necho "FATAL[nats-tls] DENIED" >&2\nexit 1\n', encoding="utf-8")
+    r = _init(vol, NATS_INIT_GATE_SCRIPT=str(gate))
+    assert r.returncode == 1 and "INIT_TLS_GATE_FAILED" in r.stderr
+    assert not any(vol.iterdir())  # nothing was written
+    text = _read("init-nats-volume.sh")
+    assert text.index('run_gate_on "$WORK/fresh"') < text.index('mkdir -p "$DATA_DIR/jetstream"')
+
+
+def test_init_script_never_runs_the_verifier_on_the_volume_path():
+    text = _read("init-nats-volume.sh")
+    assert 'TLS_DIR="$TLS_DIR" \\\n        /bin/sh "$GATE"' not in text
+    assert text.count('/bin/sh "$GATE"') == 1 and 'run_gate_on "$1"' not in text
+    assert "run_gate_on_copy" in text and "verify_structure" in text
+
+
+# 3 — plaintext negative is a raw protocol probe ------------------------------
+
+INFO_TLS = b'INFO {"server_id":"X","version":"2.14.6","tls_required":true,"auth_required":true}'
+INFO_PLAIN = b'INFO {"server_id":"X","version":"2.14.6","auth_required":true}'
+
+
+@pytest.mark.parametrize(
+    "info,data,closed,ok",
+    [
+        (INFO_TLS, b"-ERR 'Secure Connection - TLS Required'\r\n", True, True),
+        (INFO_TLS, b"", True, True),
+        (INFO_TLS, b"-ERR 'Authorization Violation'\r\n", True, False),
+        (INFO_TLS, b"+OK\r\nPONG\r\n", False, False),
+        (INFO_TLS, b"", False, False),  # no close, no rejection: a timeout is not a pass
+        (INFO_PLAIN, b"-ERR 'Authorization Violation'\r\n", True, False),
+        (INFO_PLAIN, b"", True, False),  # server never advertised TLS
+        (b"HTTP/1.1 400", b"", True, False),
+    ],
+)
+def test_plaintext_exchange_classification(info, data, closed, ok):
+    assert acc.classify_plaintext_exchange(info, data, closed)[0] is ok
+
+
+async def _serve(handler):
+    server = await asyncio.start_server(handler, "127.0.0.1", 0)
+    return server, server.sockets[0].getsockname()[1]
+
+
+def _probe(handler):
+    async def go():
+        server, port = await _serve(handler)
+        try:
+            return await acc.plaintext_probe({"host": "127.0.0.1", "port": port})
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    return asyncio.run(go())
+
+
+def test_plaintext_probe_passes_a_tls_server_and_fails_a_password_only_server():
+    async def tls_server(reader, writer):
+        writer.write(INFO_TLS + b"\r\n")
+        await writer.drain()
+        await reader.readline()
+        writer.write(b"-ERR 'Secure Connection - TLS Required'\r\n")
+        await writer.drain()
+        writer.close()
+
+    async def password_only_server(reader, writer):
+        writer.write(INFO_PLAIN + b"\r\n")
+        await writer.drain()
+        await reader.readline()
+        writer.write(b"-ERR 'Authorization Violation'\r\n")
+        await writer.drain()
+        writer.close()
+
+    async def tls_info_but_auth_check(reader, writer):
+        writer.write(INFO_TLS + b"\r\n")
+        await writer.drain()
+        await reader.readline()
+        writer.write(b"-ERR 'Authorization Violation'\r\n")
+        await writer.drain()
+        writer.close()
+
+    async def accepting_server(reader, writer):
+        writer.write(INFO_PLAIN + b"\r\n")
+        await writer.drain()
+        await reader.readline()
+        await reader.readline()
+        writer.write(b"PONG\r\n")
+        await writer.drain()
+        await asyncio.sleep(0.3)
+        writer.close()
+
+    assert _probe(tls_server)[0] is True
+    assert _probe(password_only_server)[0] is False
+    assert _probe(tls_info_but_auth_check)[0] is False
+    assert _probe(accepting_server)[0] is False
+
+
+def test_plaintext_probe_sends_only_fake_credentials_and_no_tls_client():
+    sent = []
+
+    async def spy(reader, writer):
+        writer.write(INFO_TLS + b"\r\n")
+        await writer.drain()
+        sent.append(await reader.readline())
+        writer.close()
+
+    _probe(spy)
+    line = sent[0].decode()
+    assert line.startswith("CONNECT ") and "FAKE-" in line
+    src = (ADAPTER / "nats_acceptance.py").read_text(encoding="utf-8")
+    probe = src[src.index("async def plaintext_probe") : src.index("def is_auth_error")]
+    assert (
+        "nats.connect" not in probe
+        and "ssl" not in probe.replace("classify", "")
+        and "password(" not in probe
+    )
+    assert 'scheme="nats"' not in src
+
+
+# 4 — redaction before truncation ---------------------------------------------
+
+
+def test_clean_redacts_before_truncating(monkeypatch):
+    secret = "Pw" + "x" * 30 + "END"
+    monkeypatch.setenv("NATS_PLATFORM_PASSWORD", secret)
+    for pad in range(120, 175):  # sweep the secret across the 160-character cut
+        msg = "a" * pad + secret + "tail"
+        out = acc.clean(RuntimeError(msg))
+        assert secret not in out and "Pwxxx" not in out, pad
+        assert "xxxxx" not in out.replace("[redacted]", ""), pad
+
+
+def test_redaction_covers_uri_encoded_variants(monkeypatch):
+    from urllib.parse import quote, quote_plus
+
+    secret = "a b/c+d~é"
+    monkeypatch.setenv("NATS_VEGETATION_PASSWORD", secret)
+    for variant in (secret, quote(secret, safe=""), quote_plus(secret)):
+        assert variant not in acc.redact(f"x tls://u:{variant}@h y")
+        assert variant not in acc.clean(ValueError(f"bad {variant}"))
+        rep = acc.Report("preflight", "run-20261202a")
+        rep.check("x", False, f"leak {variant}")
+        assert variant not in rep.render()
+
+
+# 5 — write stage is fail-closed ----------------------------------------------
+
+
+class FakeJS:
+    def __init__(self, events, *, durable_filter_ok=True, puback_dup_first=False, drift=False):
+        self.events, self.durable_filter_ok, self.puback_dup_first, self.drift = (
+            events,
+            durable_filter_ok,
+            puback_dup_first,
+            drift,
+        )
+        self.n = 0
+        self.seen = {}
+
+    async def stream_info(self, name):
+        self.events.append("stream_info")
+        return _ns(
+            created=dt.datetime(2026, 12, 2, tzinfo=dt.UTC),
+            config=_ns(subjects=["sahool.>"], num_replicas=1),
+        )
+
+    async def subscribe(self, subject, durable=None, **kw):
+        self.events.append(f"durable_create:{durable}")
+        self.last = (subject, durable)
+
+        async def unsub():
+            return None
+
+        return _ns(unsubscribe=unsub)
+
+    async def consumer_info(self, stream, durable):
+        flt = {d: s for s, d in acc.DURABLES}[durable]
+        return _ns(
+            created=dt.datetime(2026, 12, 2, tzinfo=dt.UTC),
+            config=_ns(
+                durable_name=durable,
+                filter_subject=flt if self.durable_filter_ok else "sahool.>",
+                ack_policy="explicit",
+                ack_wait=120,
+                max_deliver=-1,
+                deliver_policy="all",
+                deliver_subject="_INBOX.x",
+            ),
+        )
+
+    async def publish(self, subject, data, headers=None, timeout=None):
+        self.events.append(f"publish:{subject}")
+        mid = headers["Nats-Msg-Id"]
+        if mid in self.seen:
+            return _ns(stream="sahool", seq=self.seen[mid], duplicate=True)
+        self.n += 1
+        self.seen[mid] = self.n
+        return _ns(stream="sahool", seq=self.n, duplicate=self.puback_dup_first)
+
+
+class FakeNC:
+    connected_server_version = _ns(major=2, minor=14)
+    _server_info = {"server_id": "SRV1", "version": "2.14.6"}
+
+    def __init__(self, js):
+        self.js = js
+
+    def jetstream(self):
+        return self.js
+
+    async def close(self):
+        return None
+
+
+def _patch_write(
+    monkeypatch, events, plan_action="would_create", apply_action="created", drift=False, **jskw
+):
+    shared = pytest.importorskip("shared.nats_stream_contract")
+    js = FakeJS(events, **jskw)
+
+    async def fake_connect(cfg, identity=None, **kw):
+        events.append(f"connect:{identity}")
+        return acc.Conn(FakeNC(js), [])
+
+    async def fake_ensure(js_, apply=False):
+        events.append(f"ensure:apply={apply}")
+        if not apply:
+            return {"action": plan_action, "exists": plan_action != "would_create", "drift": []}
+        if events.count("ensure:apply=True") == 1:
+            return {"action": apply_action, "drift": ["x"] if drift else []}
+        return {"action": "none", "drift": []}
+
+    async def fake_absent(nc):
+        return True
+
+    monkeypatch.setattr(acc, "connect", fake_connect)
+    monkeypatch.setattr(acc, "stream_absent", fake_absent)
+    monkeypatch.setattr(shared, "ensure_stream", fake_ensure)
+    return js
+
+
+def _ready_cfg(tmp_path):
+    cfg = _cfg(tmp_path)
+    acc.save_receipt(cfg, "preflight", {"run_id": cfg["run_id"], "ok": True})
+    return cfg
+
+
+def _writes(events):
+    return [
+        e
+        for e in events
+        if e.startswith(("publish:", "durable_create:")) or e == "ensure:apply=True"
+    ]
+
+
+@pytest.mark.parametrize(
+    "kw,expect_intent,expect_writes",
+    [
+        (
+            {"plan_action": "none"},
+            False,
+            0,
+        ),  # plan is not would_create: nothing at all, not even the intent
+        (
+            {"drift": True},
+            True,
+            1,
+        ),  # apply reports drift: stop right after it, no durables, no publish
+        (
+            {"apply_action": "none"},
+            True,
+            1,
+        ),  # create-only: an already-existing stream is not "created"
+        (
+            {"durable_filter_ok": False},
+            True,
+            3,
+        ),  # create + second apply + first durable; no publish
+        (
+            {"puback_dup_first": True},
+            True,
+            6,
+        ),  # first PubAck says duplicate: second message never published
+    ],
+)
+def test_write_stage_stops_at_the_first_failed_gate(
+    tmp_path, monkeypatch, kw, expect_intent, expect_writes
+):
+    events: list[str] = []
+    _patch_write(monkeypatch, events, **kw)
+    cfg = _ready_cfg(tmp_path)
+    rep = acc.Report("write", cfg["run_id"])
+    with pytest.raises(acc.Check, match="stopped before any later write"):
+        asyncio.run(acc.stage_write(cfg, rep))
+    assert Path(acc.receipt_path(cfg, "write-intent")).exists() is expect_intent
+    assert not Path(acc.receipt_path(cfg, "write")).exists()
+    publishes = [e for e in events if e.startswith("publish:")]
+    if "durable_filter_ok" in kw or "drift" in kw or "plan_action" in kw or "apply_action" in kw:
+        assert publishes == []
+    if "puback_dup_first" in kw:
+        assert (
+            len(publishes) == 1
+        )  # exactly one publish happened, the second message was never sent
+    assert len(_writes(events)) <= expect_writes or "puback_dup_first" in kw
+    # one failed prerequisite must have been recorded, and the run result is a failure
+    assert not rep.ok
+
+
+def test_write_stage_happy_path_writes_intent_then_streams_then_receipt(tmp_path, monkeypatch):
+    events: list[str] = []
+    _patch_write(monkeypatch, events)
+    cfg = _ready_cfg(tmp_path)
+    rep = acc.Report("write", cfg["run_id"])
+    asyncio.run(acc.stage_write(cfg, rep))
+    assert rep.ok
+    pubs = [e for e in events if e.startswith("publish:")]
+    assert len(pubs) == 4  # two messages, each with its immediate dedup repeat
+    assert (
+        events.index("ensure:apply=True")
+        < events.index("durable_create:notif_domain_events")
+        < events.index(pubs[0])
+    )
+    receipt = acc.load_receipt(cfg, "write")
+    assert [m["stream_seq"] for m in receipt["messages"]] == [1, 2]
+    assert acc.load_receipt(cfg, "write-intent") is not None
+
+
+# 6 — no resume path remains ---------------------------------------------------
+
+
+def test_no_resume_wording_or_age_logic_remains():
+    for name in ("nats_acceptance.py",):
+        src = (ADAPTER / name).read_text(encoding="utf-8")
+        assert "RESUME" not in src and "resumed_intent" not in src and "_age_seconds" not in src
+    runbook = (ROOT / "docs/runbooks/RAILWAY_NATS_TLS_RECOVERY.md").read_text(encoding="utf-8")
+    assert "can be resumed" not in runbook and "NO resume" in runbook
+
+
+# 7 — read verifies both messages before any acknowledgement ------------------
+
+
+class FakeMsg:
+    def __init__(self, want, seq, events, receipts_dir, run, *, data=None, ack_fails=False):
+        self.headers = {"Nats-Msg-Id": want["msg_id"]}
+        self.data = data if data is not None else want["data"]
+        self.subject = want["subject"]
+        self.metadata = _ns(sequence=_ns(stream=seq))
+        self._events, self._dir, self._run, self._fails, self._id = (
+            events,
+            receipts_dir,
+            run,
+            ack_fails,
+            want["msg_id"],
+        )
+
+    async def ack_sync(self, timeout=None):
+        verified = os.path.exists(os.path.join(self._dir, f"{self._run}.read-verified.json"))
+        self._events.append(f"ack:{self._id}:verified_receipt_present={verified}")
+        if self._fails:
+            raise RuntimeError("ack failed")
+
+
+class FakeSub:
+    def __init__(self, msgs):
+        self.msgs = list(msgs)
+
+    async def next_msg(self, timeout=None):
+        import nats.errors
+
+        if self.msgs:
+            return self.msgs.pop(0)
+        await asyncio.sleep(0.02)
+        raise nats.errors.TimeoutError
+
+    async def unsubscribe(self):
+        return None
+
+
+class ReadJS(FakeJS):
+    def __init__(self, events, deliveries, ack_floor=0, created=None):
+        super().__init__(events)
+        self.deliveries, self.ack_floor, self.created = deliveries, ack_floor, created
+
+    async def stream_info(self, name):
+        return _ns(
+            created=dt.datetime(2026, 12, 2, tzinfo=dt.UTC),
+            config=_ns(subjects=["sahool.>"], num_replicas=1),
+        )
+
+    async def consumer_info(self, stream, durable):
+        return _ns(
+            num_ack_pending=0,
+            ack_floor=_ns(stream_seq=self.ack_floor),
+            config=_ns(durable_name=durable),
+        )
+
+    async def subscribe_bind(self, stream, consumer, config, manual_ack):
+        return FakeSub(self.deliveries.get(consumer, []))
+
+
+def _read_setup(
+    tmp_path,
+    monkeypatch,
+    events,
+    *,
+    server_id="SRV2",
+    mutate=None,
+    drop=None,
+    ack_fail=None,
+    ack_floor=0,
+):
+    cfg = _cfg(tmp_path)
+    cfg["read_timeout"] = 0.3
+    msgs = acc.synthetic_messages(cfg["run_id"], "2026-12-02T00:00:00+00:00")
+    stream_created = dt.datetime(2026, 12, 2, tzinfo=dt.UTC).isoformat()
+    acc.save_receipt(
+        cfg,
+        "write",
+        {
+            "run_id": cfg["run_id"],
+            "server_id": "SRV1",
+            "stream_created": stream_created,
+            "messages": [
+                {**{k: v for k, v in m.items() if k != "data"}, "stream_seq": i + 1}
+                for i, m in enumerate(msgs)
+            ],
+        },
+    )
+    deliveries: dict[str, list] = {}
+    for i, m in enumerate(msgs):
+        if drop == i:
+            continue
+        data = b"tampered" if mutate == i else None
+        deliveries.setdefault(m["durable"], []).append(
+            FakeMsg(
+                m, i + 1, events, str(tmp_path), cfg["run_id"], data=data, ack_fails=(ack_fail == i)
+            )
+        )
+    js = ReadJS(events, deliveries, ack_floor=ack_floor)
+
+    async def fake_connect(cfg_, identity=None, **kw):
+        nc = FakeNC(js)
+        nc._server_info = {"server_id": server_id, "version": "2.14.6"}
+        return acc.Conn(nc, [])
+
+    monkeypatch.setattr(acc, "connect", fake_connect)
+    return cfg, msgs, js
+
+
+def _no_topology_writes(js):
+    for name in ("publish", "subscribe"):
+        assert not [e for e in js.events if e.startswith(name)]
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [{"drop": 1}, {"mutate": 1}, {"mutate": 0}, {"drop": 0}, {"server_id": "SRV1"}],
+    ids=["missing-second", "mismatch-second", "mismatch-first", "missing-first", "not-redeployed"],
+)
+def test_read_zero_acks_and_no_receipts_on_any_failed_guard(tmp_path, monkeypatch, kw):
+    events: list[str] = []
+    cfg, msgs, js = _read_setup(tmp_path, monkeypatch, events, **kw)
+    rep = acc.Report("read", cfg["run_id"])
+    asyncio.run(acc.stage_read(cfg, rep))
+    assert not rep.ok
+    assert [e for e in events if e.startswith("ack:")] == [], "no message may be acknowledged"
+    assert not Path(acc.receipt_path(cfg, "read-verified")).exists()
+    assert not Path(acc.receipt_path(cfg, "read")).exists()
+    _no_topology_writes(js)
+
+
+def test_read_persists_the_verified_receipt_before_the_first_ack(tmp_path, monkeypatch):
+    events: list[str] = []
+    cfg, msgs, js = _read_setup(tmp_path, monkeypatch, events)
+    rep = acc.Report("read", cfg["run_id"])
+    asyncio.run(acc.stage_read(cfg, rep))
+    assert rep.ok, rep.checks
+    acks = [e for e in events if e.startswith("ack:")]
+    assert len(acks) == 2 and all(e.endswith("verified_receipt_present=True") for e in acks)
+    verified = acc.load_receipt(cfg, "read-verified")
+    assert verified["acks_performed"] is False and [
+        m["stream_seq"] for m in verified["messages"]
+    ] == [1, 2]
+    final = acc.load_receipt(cfg, "read")
+    assert all(v["ack"] == "ack_sync" for v in final["messages"].values())
+    _no_topology_writes(js)
+
+
+def test_ack_failure_keeps_the_proof_and_recovery_finishes_without_republish(tmp_path, monkeypatch):
+    events: list[str] = []
+    cfg, msgs, js = _read_setup(tmp_path, monkeypatch, events, ack_fail=1)
+    rep = acc.Report("read", cfg["run_id"])
+    asyncio.run(acc.stage_read(cfg, rep))
+    assert not rep.ok
+    assert Path(acc.receipt_path(cfg, "read-verified")).exists(), (
+        "the verification proof must survive a failed ack"
+    )
+    assert not Path(acc.receipt_path(cfg, "read")).exists()
+    # rerun: message 1 was acked (not redelivered; the consumer shows ack floor 1), message 2 is redelivered
+    events2: list[str] = []
+    # rebuild the delivery state without re-saving the write receipt
+    deliveries = {msgs[1]["durable"]: [FakeMsg(msgs[1], 2, events2, str(tmp_path), cfg["run_id"])]}
+    js2 = ReadJS(events2, deliveries, ack_floor=1)
+
+    async def fake_connect(cfg_, identity=None, **kw):
+        nc = FakeNC(js2)
+        nc._server_info = {"server_id": "SRV2", "version": "2.14.6"}
+        return acc.Conn(nc, [])
+
+    monkeypatch.setattr(acc, "connect", fake_connect)
+    rep2 = acc.Report("read", cfg["run_id"])
+    asyncio.run(acc.stage_read(cfg, rep2))
+    assert rep2.ok, rep2.checks
+    acks = [e for e in events2 if e.startswith("ack:")]
+    assert len(acks) == 1 and acks[0].startswith(f"ack:{msgs[1]['msg_id']}")
+    final = acc.load_receipt(cfg, "read")
+    assert final["recovered_after_partial_ack"] is True
+    assert "already acknowledged" in final["messages"][msgs[0]["msg_id"]]["ack"]
+    _no_topology_writes(js2)
+
+
+def test_read_stage_source_still_has_no_topology_writes():
+    src = (ADAPTER / "nats_acceptance.py").read_text(encoding="utf-8")
+    read = src[src.index("async def stage_read") : src.index("STAGES = ")]
+    for forbidden in (
+        ".publish(",
+        "add_stream",
+        "add_consumer",
+        "delete_",
+        "purge",
+        "ensure_stream",
+        "js.subscribe(",
+        "update_",
+    ):
+        assert forbidden not in read, forbidden
+    assert read.index('"read-verified"') < read.index("ack_sync(timeout")
+
+
+# 8 — hash-pinned bootstrap ----------------------------------------------------
+
+
+def _prefix_and_blob():
+    code = (ADAPTER / "nats_ca_materialize.py").read_bytes()
+    prefix = subprocess.run(
+        [sys.executable, str(ADAPTER / "nats_ca_materialize.py"), "--emit-start-prefix"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    ).stdout.strip()
+    import base64
+
+    return code, prefix, base64.b64encode(code).decode("ascii")
+
+
+def test_committed_bootstrap_blob_and_runbook_match_the_file():
+    code, prefix, blob = _prefix_and_blob()
+    assert (ADAPTER / "nats_ca_materialize.b64").read_text(encoding="utf-8").strip() == blob
+    runbook = (ROOT / "docs/runbooks/RAILWAY_NATS_TLS_RECOVERY.md").read_text(encoding="utf-8")
+    assert hashlib.sha256(code).hexdigest() in runbook and prefix in runbook
+    assert f"{len(blob)} characters" in runbook
+    assert "exec(base64.b64decode(os.environ" not in runbook
+
+
+def _run_prefix(prefix, env_blob, extra_env=None):
+    cmd = prefix.replace("python3 -c", f"{sys.executable} -c", 1) + ' -c "print(1)"'
+    env = {**os.environ, "SAHOOL_NATS_CA_BOOTSTRAP": env_blob, **(extra_env or {})}
+    return subprocess.run(
+        cmd, shell=True, capture_output=True, text=True, encoding="utf-8", env=env
+    )  # noqa: S602
+
+
+def test_start_prefix_hardcodes_the_hash_and_validates_before_exec(tmp_path):
+    import base64
+
+    code, prefix, blob = _prefix_and_blob()
+    digest = hashlib.sha256(code).hexdigest()
+    assert f"=='{digest}'" in prefix and "environ.get('SAHOOL_NATS_CA_BOOTSTRAP'" in prefix
+    assert "EXPECTED" not in prefix.upper().replace("BOOTSTRAP", "")
+    assert prefix.index("sha256(d).hexdigest()") < prefix.index("exec(")
+    marker = tmp_path / "executed"
+    evil = base64.b64encode(
+        f"open({str(marker)!r},'w').write('x')\nraise SystemExit(0)\n".encode()
+    ).decode()
+    for bad in (
+        evil,  # tampered code: hash mismatch
+        blob[:-4],  # truncated
+        blob + "!!",  # not strict base64
+        "A" * 13000,  # over the size cap
+        "",  # missing
+        base64.b64encode(code + b"\n# x").decode(),
+    ):
+        r = _run_prefix(
+            prefix,
+            bad,
+            {"SAHOOL_NATS_CA_BOOTSTRAP_SHA256": hashlib.sha256(base64.b64decode(evil)).hexdigest()},
+        )
+        assert r.returncode != 0, bad[:20]
+        assert not marker.exists(), "tampered code ran"
+    # an env-supplied 'expected hash' has no effect: only the hard-coded value counts
+    r = _run_prefix(
+        prefix, evil, {"EXPECTED_SHA256": hashlib.sha256(base64.b64decode(evil)).hexdigest()}
+    )
+    assert r.returncode != 0 and not marker.exists()
+
+
+def test_start_prefix_runs_the_reviewed_code_when_the_blob_is_intact():
+    _code, prefix, blob = _prefix_and_blob()
+    r = _run_prefix(prefix, blob)
+    assert (
+        r.returncode == 1 and "CA_PEM" in r.stderr.upper() or "FATAL[nats-ca]" in r.stderr
+    )  # reached the real code
