@@ -151,7 +151,22 @@ def tamper(token: str) -> str:
 
 # ── database gates ──────────────────────────────────────────────────────────
 async def catalog_gate(conn: Any, require: Any) -> dict[str, int]:
-    """Read-only v191 signal_anomalies catalog check; any drift fails closed."""
+    """Initial v191 catalog check inside a READ ONLY transaction; any drift fails closed."""
+    tx = conn.transaction(readonly=True)
+    await tx.start()
+    try:
+        return await inspect_catalog(conn, require)
+    finally:
+        await tx.rollback()
+
+
+async def inspect_catalog(conn: Any, require: Any) -> dict[str, int]:
+    """Full identity/role/schema/RLS/policy/constraint/trigger inspection.
+
+    Opens NO transaction: the caller owns it (read-only for the initial gate, the
+    locked write transaction for the pre-INSERT re-check).  Any trigger, external or
+    internal, fails closed.
+    """
     async def q(label: str, sql: str, *args: Any) -> list[Any]:
         try:
             return list(await conn.fetch(sql, *args))
@@ -159,75 +174,71 @@ async def catalog_gate(conn: Any, require: Any) -> dict[str, int]:
             require(False, label)
             return []
 
-    tx = conn.transaction(readonly=True)
-    await tx.start()
-    try:
-        role = await q(
-            "db_catalog_role",
-            "SELECT current_database() d, current_user u, r.rolsuper s, r.rolbypassrls b, "
-            "current_setting('row_security') rs, current_setting('session_replication_role') rr "
-            "FROM pg_catalog.pg_roles r WHERE r.rolname = current_user",
-        )
-        row = role[0] if role else None
-        require(row is not None and row["d"] == "sahool_recovery" and row["u"] == "sahool_app",
-                "db_catalog_identity")
-        require(row["s"] is False and row["b"] is False, "db_catalog_role_flags")
-        require(row["rs"] == "on" and row["rr"] == "origin", "db_catalog_row_security")
-        rel = await q(
-            "db_catalog_relation",
-            "SELECT c.oid::int8 AS oid, c.relkind::text k, c.relrowsecurity r, "
-            "c.relforcerowsecurity f, "
-            "has_table_privilege(current_user, c.oid, 'SELECT') s, "
-            "has_table_privilege(current_user, c.oid, 'INSERT') i, "
-            "has_table_privilege(current_user, c.oid, 'UPDATE') u "
-            "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace "
-            "WHERE n.nspname='public' AND c.relname='signal_anomalies'",
-        )
-        require(len(rel) == 1, "db_catalog_table_present")
-        t = rel[0]
-        require(t["k"] == "r", "db_catalog_table_regular")
-        require(t["r"] is True and t["f"] is True, "db_catalog_rls_force")
-        require(t["s"] is True and t["i"] is True and t["u"] is True, "db_catalog_grants")
-        oid = t["oid"]
-        cols = await q(
-            "db_catalog_columns",
-            "SELECT a.attnum::int n, a.attname::text name, "
-            "pg_catalog.format_type(a.atttypid, a.atttypmod) typ, a.attnotnull nn "
-            "FROM pg_catalog.pg_attribute a WHERE a.attrelid=$1::oid AND a.attnum>0 "
-            "AND NOT a.attisdropped ORDER BY a.attnum", oid,
-        )
-        require([(c["n"], c["name"], c["typ"], c["nn"]) for c in cols] == EXPECTED_COLUMNS,
-                "db_catalog_columns_exact")
-        cons = await q(
-            "db_catalog_constraints",
-            "SELECT conname::text name, contype::text typ, "
-            "pg_catalog.pg_get_constraintdef(oid) def FROM pg_catalog.pg_constraint "
-            "WHERE conrelid=$1::oid AND contype <> 'n'", oid,
-        )
-        require({(c["name"], c["typ"]): c["def"] for c in cons} == EXPECTED_CONSTRAINTS
-                and len(cons) == len(EXPECTED_CONSTRAINTS), "db_catalog_constraints_exact")
-        pols = await q(
-            "db_catalog_policies",
-            "SELECT polname::text name, polcmd::text cmd, polpermissive perm, "
-            "ARRAY(SELECT x::text FROM unnest(polroles) x) roles, "
-            "pg_catalog.pg_get_expr(polqual, polrelid) qual, "
-            "pg_catalog.pg_get_expr(polwithcheck, polrelid) chk "
-            "FROM pg_catalog.pg_policy WHERE polrelid=$1::oid", oid,
-        )
-        require(len(pols) == 1 and (pols[0]["name"], pols[0]["cmd"], pols[0]["perm"],
-                                    list(pols[0]["roles"]), pols[0]["qual"], pols[0]["chk"])
-                == EXPECTED_POLICY, "db_catalog_policy_exact")
-        trg = await q(
-            "db_catalog_triggers",
-            "SELECT count(*) FILTER (WHERE NOT tgisinternal) AS ext, "
-            "count(*) FILTER (WHERE tgisinternal) AS internal "
-            "FROM pg_catalog.pg_trigger WHERE tgrelid=$1::oid", oid,
-        )
-        require(len(trg) == 1 and trg[0]["ext"] == 0, "db_catalog_no_triggers")
-        return {"catalog_columns": len(cols), "catalog_policies": len(pols),
-                "catalog_constraints": len(cons), "catalog_internal_triggers": trg[0]["internal"]}
-    finally:
-        await tx.rollback()
+    role = await q(
+        "db_catalog_role",
+        "SELECT current_database() d, current_user u, r.rolsuper s, r.rolbypassrls b, "
+        "current_setting('row_security') rs, current_setting('session_replication_role') rr "
+        "FROM pg_catalog.pg_roles r WHERE r.rolname = current_user",
+    )
+    row = role[0] if role else None
+    require(row is not None and row["d"] == "sahool_recovery" and row["u"] == "sahool_app",
+            "db_catalog_identity")
+    require(row["s"] is False and row["b"] is False, "db_catalog_role_flags")
+    require(row["rs"] == "on" and row["rr"] == "origin", "db_catalog_row_security")
+    rel = await q(
+        "db_catalog_relation",
+        "SELECT c.oid::int8 AS oid, c.relkind::text k, c.relrowsecurity r, "
+        "c.relforcerowsecurity f, "
+        "has_table_privilege(current_user, c.oid, 'SELECT') s, "
+        "has_table_privilege(current_user, c.oid, 'INSERT') i, "
+        "has_table_privilege(current_user, c.oid, 'UPDATE') u "
+        "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace "
+        "WHERE n.nspname='public' AND c.relname='signal_anomalies'",
+    )
+    require(len(rel) == 1, "db_catalog_table_present")
+    t = rel[0]
+    require(t["k"] == "r", "db_catalog_table_regular")
+    require(t["r"] is True and t["f"] is True, "db_catalog_rls_force")
+    require(t["s"] is True and t["i"] is True and t["u"] is True, "db_catalog_grants")
+    oid = t["oid"]
+    cols = await q(
+        "db_catalog_columns",
+        "SELECT a.attnum::int n, a.attname::text name, "
+        "pg_catalog.format_type(a.atttypid, a.atttypmod) typ, a.attnotnull nn "
+        "FROM pg_catalog.pg_attribute a WHERE a.attrelid=$1::oid AND a.attnum>0 "
+        "AND NOT a.attisdropped ORDER BY a.attnum", oid,
+    )
+    require([(c["n"], c["name"], c["typ"], c["nn"]) for c in cols] == EXPECTED_COLUMNS,
+            "db_catalog_columns_exact")
+    cons = await q(
+        "db_catalog_constraints",
+        "SELECT conname::text name, contype::text typ, "
+        "pg_catalog.pg_get_constraintdef(oid) def FROM pg_catalog.pg_constraint "
+        "WHERE conrelid=$1::oid AND contype <> 'n'", oid,
+    )
+    require({(c["name"], c["typ"]): c["def"] for c in cons} == EXPECTED_CONSTRAINTS
+            and len(cons) == len(EXPECTED_CONSTRAINTS), "db_catalog_constraints_exact")
+    pols = await q(
+        "db_catalog_policies",
+        "SELECT polname::text name, polcmd::text cmd, polpermissive perm, "
+        "ARRAY(SELECT x::text FROM unnest(polroles) x) roles, "
+        "pg_catalog.pg_get_expr(polqual, polrelid) qual, "
+        "pg_catalog.pg_get_expr(polwithcheck, polrelid) chk "
+        "FROM pg_catalog.pg_policy WHERE polrelid=$1::oid", oid,
+    )
+    require(len(pols) == 1 and (pols[0]["name"], pols[0]["cmd"], pols[0]["perm"],
+                                list(pols[0]["roles"]), pols[0]["qual"], pols[0]["chk"])
+            == EXPECTED_POLICY, "db_catalog_policy_exact")
+    trg = await q(
+        "db_catalog_triggers",
+        "SELECT count(*) FILTER (WHERE NOT tgisinternal) AS ext, "
+        "count(*) FILTER (WHERE tgisinternal) AS internal "
+        "FROM pg_catalog.pg_trigger WHERE tgrelid=$1::oid", oid,
+    )
+    require(len(trg) == 1 and trg[0]["ext"] == 0 and trg[0]["internal"] == 0,
+            "db_catalog_no_triggers")
+    return {"catalog_columns": len(cols), "catalog_policies": len(pols),
+            "catalog_constraints": len(cons), "catalog_internal_triggers": 0}
 
 
 async def rls_probe(conn: Any, require: Any, tenant_a: str, tenant_b: str, field_a: str,
@@ -253,6 +264,14 @@ async def rls_probe(conn: Any, require: Any, tenant_a: str, tenant_b: str, field
     try:
         await run("db_probe_begin", tx.start)
         state["started"] = True
+        await run("db_probe_lock_timeout", conn.execute,
+                  "SET LOCAL lock_timeout = '5s'")
+        await run("db_probe_statement_timeout", conn.execute,
+                  "SET LOCAL statement_timeout = '15s'")
+        await run("db_probe_table_lock", conn.execute,
+                  "LOCK TABLE public.signal_anomalies IN ROW EXCLUSIVE MODE")
+        # Same full inspection, now under the lock and immediately before any INSERT.
+        await inspect_catalog(conn, require)
         await tenant(tenant_a)
         await run("db_probe_insert_a", conn.execute,
                   "INSERT INTO public.signal_anomalies (anomaly_ref,tenant_id,field_id,season_id,"

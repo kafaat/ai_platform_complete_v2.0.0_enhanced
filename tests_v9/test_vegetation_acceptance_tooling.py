@@ -209,6 +209,9 @@ class FakeConn:
     def __init__(self, cat=None, mode="rls"):
         self.cat, self.mode = cat or _catalog(), mode
         self.rows, self.snapshot, self.depth, self.events, self.tenant = [], [], 0, [], None
+        self.drift_after = None  # (inspection_number, mutate) applied once that inspection starts
+        self.inspections = 0
+        self.insert_attempts = 0
 
     def transaction(self, readonly=False):
         return _Tx(self, readonly)
@@ -216,6 +219,10 @@ class FakeConn:
     async def fetch(self, sql, *args):
         c = self.cat
         if "pg_roles" in sql:
+            self.inspections += 1
+            self.events.append("inspect")
+            if self.drift_after and self.inspections == self.drift_after[0]:
+                self.drift_after[1](c)
             return [c["role"]]
         if "pg_class" in sql:
             return [c["rel"]] if c["rel"] else []
@@ -239,10 +246,21 @@ class FakeConn:
         return len([r for r in self._visible() if r["ref"] in args or r["field"] in args])
 
     async def execute(self, sql, *args):
+        if sql.startswith("SET LOCAL"):
+            self.events.append("set_local")
+            return "SET"
+        if sql.startswith("LOCK TABLE"):
+            assert "ROW EXCLUSIVE MODE" in sql and self.depth >= 1
+            self.events.append("lock")
+            return "LOCK TABLE"
         if sql.startswith("INSERT"):
+            self.insert_attempts += 1
+            self.events.append("insert")
             ref, tenant = args[0], args[1]
             if tenant != self.tenant and self.mode == "rls":
                 raise _SqlError("42501")
+            if tenant != self.tenant and self.mode.startswith("sqlstate_"):
+                raise _SqlError(self.mode.split("_", 1)[1])
             if tenant != self.tenant and self.mode == "wrong_sqlstate":
                 raise _SqlError("23505")
             self.rows.append({"ref": ref, "tenant": tenant, "field": args[2]})
@@ -282,6 +300,7 @@ def test_catalog_gate_accepts_reviewed_v191_catalog():
         (lambda c: c["pols"][0].update(qual="true"), "db_catalog_policy_exact"),
         (lambda c: c["pols"][0].update(roles=["16384"]), "db_catalog_policy_exact"),
         (lambda c: c["trg"].update(ext=1), "db_catalog_no_triggers"),
+        (lambda c: c["trg"].update(internal=1), "db_catalog_no_triggers"),
     ],
 )
 def test_catalog_drift_fails_closed(mutate, label):
@@ -301,6 +320,70 @@ def test_rls_probe_passes_and_rolls_back_everything():
     out = _probe(conn)
     assert out["rls_probe_rows_persisted"] == 0 and conn.rows == []
     assert conn.events.count("rollback") >= 2  # savepoint + outer (+ read-only check)
+
+
+@pytest.mark.parametrize("state", ["23505", "57014", "55P03", "40001", "23514"])
+def test_other_sqlstates_are_never_rls_denial_success(state):
+    conn = FakeConn(mode="sqlstate_" + state)
+    with pytest.raises(core.AcceptanceFailure, match="db_probe_cross_tenant_insert_sqlstate"):
+        _probe(conn)
+    assert conn.rows == [] and conn.depth == 0
+
+
+def test_probe_orders_timeouts_lock_full_inspection_then_insert():
+    conn = FakeConn()
+    _probe(conn)
+    ev = conn.events
+    first_insert = ev.index("insert")
+    assert ev.index("set_local") < ev.index("lock") < first_insert
+    # the re-inspection under the lock is the one immediately before the first INSERT
+    assert [e for e in ev[:first_insert] if e in ("inspect", "lock")][-2:] == ["lock", "inspect"]
+    assert conn.inspections == 1  # probe alone: exactly one locked inspection
+
+
+def test_initial_gate_runs_in_read_only_transaction_and_is_not_nested():
+    conn = FakeConn()
+    asyncio.run(va.catalog_gate(conn, _require()))
+    assert conn.events == ["start", "inspect", "rollback"] and conn.depth == 0
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda c: c["trg"].update(internal=1),
+        lambda c: c["trg"].update(ext=1),
+        lambda c: c["rel"].update(f=False),
+        lambda c: c["pols"][0].update(qual="true"),
+        lambda c: c["role"].update(u="someone_else"),
+        lambda c: c["cols"].pop(),
+    ],
+)
+def test_drift_after_initial_gate_means_zero_inserts_and_rollback(mutate):
+    conn = FakeConn()
+    asyncio.run(va.catalog_gate(conn, _require()))  # initial gate passes on a clean catalog
+    conn.events.clear()
+    conn.inspections = 0
+    conn.drift_after = (1, mutate)  # catalog changes before the locked re-inspection
+    with pytest.raises(core.AcceptanceFailure):
+        _probe(conn)
+    assert conn.insert_attempts == 0 and "insert" not in conn.events
+    assert conn.events.count("start") == conn.events.count("rollback") and conn.depth == 0
+    assert conn.rows == []
+
+
+def test_lock_failure_aborts_before_any_insert():
+    conn = FakeConn()
+    real = conn.execute
+
+    async def boom(sql, *a):
+        if sql.startswith("LOCK TABLE"):
+            raise _SqlError("55P03")
+        return await real(sql, *a)
+
+    conn.execute = boom
+    with pytest.raises(core.AcceptanceFailure, match="db_probe_table_lock"):
+        _probe(conn)
+    assert conn.insert_attempts == 0 and conn.depth == 0
 
 
 @pytest.mark.parametrize(
