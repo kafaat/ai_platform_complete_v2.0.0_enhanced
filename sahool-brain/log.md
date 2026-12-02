@@ -11121,3 +11121,12 @@ The full local unit run exposed two additional test defects. The requirements co
   - حالتا O7 تفشلان على المحلِّل السابق.
   - حالة الخروج تفشل من دون المشغّل؛ وحالات O8 الثلاث تفشل مع المشغّل والشيفرة السابقة.
 - **ما لم يحدث:** لا تطبيق هجرة ولا دمج ولا نشر.
+
+### 2026-12-02 — مراجعة خلفيّة PostgreSQL للـKG (قرار المالك: PR لا نشر)
+
+- **التكليف:** قرار المالك عبر المستشفى: هذه الجلسة تملك PR الفرع `recovery/kg-postgres-optin` (`5095e1f8`)، بستّة معايير، ودون أيّ إجراء Railway أو دمج.
+- **التنفيذ (فرع `claude/kg-postgres-optin-20261202`):** دمج `main` (المصنوعات المولَّدة أُخذت من `main` ثمّ أُعيد توليدها)؛ اختيار بالمفتاحين؛ رفض اليتيمة 422 على الخلفيّتين؛ اختبارات البقاء والكتابة المتزامنة؛ خطوة CI على PostgreSQL حقيقيّ بلا تخطٍّ؛ تصحيح النَّسَب في الـrunbook.
+- **الفجوة:** `KG-POSTGRES-BACKEND-DEPLOYED-BEFORE-REVIEW-01`.
+- **القياس المحلّيّ (PostgreSQL 16.15 معزولة):** تكافؤ 26/26 و44/44 مع الوحدة؛ 4 تفشل على كود `5095e1f8`؛ `pg_ctl restart` تُبقي البيانات؛ اختبارات الـKG للوحدة 766 ناجحاً؛ `pip-audit` على `services/knowledge-graph/requirements.txt` بلا ثغرات.
+- **ما لم يحدث:** لا Railway ولا دمج ولا نشر.
+- **إضافة (2026-12-02، الفرع نفسه):** فجوتان بطلب المستشفى وبقياس CI: `ADVISOR-BUBBLE-NOTICES-DARK-MODE-CONTRAST-01` و`FIELD-DELETE-409-NAMES-FIRST-REPORTED-FK-01`. وتصحيح ترميز في اختبار البقاء (`encoding="utf-8"` لـsubprocess، حارس `test_text_encoding_locale`).

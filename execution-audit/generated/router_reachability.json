@@ -289,7 +289,7 @@
     },
     {
       "kind": "app",
-      "line": 27,
+      "line": 28,
       "module": "services.knowledge-graph.main",
       "node_id": "services.knowledge-graph.main:app",
       "route_count": 7,
@@ -3153,7 +3153,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "781da745bf224ddf3479d5772f7763b51867d8e64bad7045266fe08926db2489",
+  "inventory_sha256": "57d2c7b332383722e97e746acf8d190bf90e7f8c65aebe11e835a8b0d9055662",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {

@@ -18,6 +18,7 @@ import json
 import re
 import sqlite3
 import unicodedata
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -562,6 +563,29 @@ EDGE_QUERY_MAX_LIMIT = 500
 EDGE_QUERY_UNFILTERED_MAX = 100
 
 
+def resolve_page_limit(filtered: bool, limit: int | None) -> int:
+    """The effective page size, shared by every storage backend (one rule, one place)."""
+    ceiling = EDGE_QUERY_MAX_LIMIT if filtered else EDGE_QUERY_UNFILTERED_MAX
+    if limit is None:
+        limit = ceiling
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+        raise ValueError("limit must be a positive integer")
+    return min(limit, ceiling)
+
+
+class KGStoreConfigError(Exception):
+    """The storage backend is misconfigured. The message never carries a DSN."""
+
+
+class KGStoreUnavailableError(Exception):
+    """The configured storage backend cannot be used. The message is fixed text:
+    no DSN, host, driver message or SQL ever reaches a log line or a response."""
+
+
+class OrphanEdgeError(Exception):
+    """An edge names a node that does not exist (PostgreSQL foreign-key refusal)."""
+
+
 class SQLiteAgGraphStore:
     def __init__(self, db_path: str | Path) -> None:
         self.db_path = Path(db_path)
@@ -649,20 +673,31 @@ class SQLiteAgGraphStore:
         with self._connect() as conn:
             # The WHERE makes the conflict path a no-op when the stored endpoints differ;
             # rowcount 0 then means the edge_id is taken by another (subject, object).
-            cursor = conn.execute(
-                "INSERT INTO kg_edges(edge_id,subject_id,relation,object_id,confidence,prescriptive,properties_json) "
-                "VALUES(?,?,?,?,?,?,?) ON CONFLICT(edge_id) DO UPDATE SET relation=excluded.relation,properties_json=excluded.properties_json "
-                "WHERE kg_edges.subject_id=excluded.subject_id AND kg_edges.object_id=excluded.object_id",
-                (
-                    edge.edge_id,
-                    edge.subject_id,
-                    edge.relation,
-                    edge.object_id,
-                    edge.confidence,
-                    0,
-                    json.dumps(edge.properties or {}, ensure_ascii=False),
-                ),
-            )
+            try:
+                cursor = conn.execute(
+                    "INSERT INTO kg_edges(edge_id,subject_id,relation,object_id,confidence,prescriptive,properties_json) "
+                    "VALUES(?,?,?,?,?,?,?) ON CONFLICT(edge_id) DO UPDATE SET relation=excluded.relation,properties_json=excluded.properties_json "
+                    "WHERE kg_edges.subject_id=excluded.subject_id AND kg_edges.object_id=excluded.object_id",
+                    (
+                        edge.edge_id,
+                        edge.subject_id,
+                        edge.relation,
+                        edge.object_id,
+                        edge.confidence,
+                        0,
+                        json.dumps(edge.properties or {}, ensure_ascii=False),
+                    ),
+                )
+            except sqlite3.IntegrityError as exc:
+                # Same refusal as the PostgreSQL backend: an orphan edge is a client error
+                # (422 at the API), never an unhandled 500.
+                if "FOREIGN KEY" not in str(exc):
+                    raise
+                orphan = True
+            else:
+                orphan = False
+            if orphan:
+                raise OrphanEdgeError("edge references a node that does not exist")
             if cursor.rowcount == 0:
                 raise EdgeConflictError(
                     f"edge_id {edge.edge_id!r} already links different endpoints; "
@@ -690,12 +725,7 @@ class SQLiteAgGraphStore:
         says whether more rows matched than were returned.
         """
         filtered = bool(subject_id or relation or object_id)
-        ceiling = EDGE_QUERY_MAX_LIMIT if filtered else EDGE_QUERY_UNFILTERED_MAX
-        if limit is None:
-            limit = ceiling
-        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
-            raise ValueError("limit must be a positive integer")
-        effective = min(limit, ceiling)
+        effective = resolve_page_limit(filtered, limit)
         query = """
             SELECT e.edge_id,e.subject_id,s.name AS subject_name,e.relation,e.object_id,o.name AS object_name,
                    e.confidence,e.prescriptive,e.properties_json
@@ -747,9 +777,8 @@ class SQLiteAgGraphStore:
         }
 
 
-def seed_reference_ontology(store: SQLiteAgGraphStore) -> int:
-    if store.count_edges() > 0:
-        return 0
+def reference_seed() -> tuple[list[GraphNode], list[GraphEdge]]:
+    """The seed reference ontology (shared by every backend)."""
     nodes = [
         GraphNode("wheat", "Crop", "Wheat"),
         GraphNode("stripe_rust", "Disease", "Stripe rust"),
@@ -763,8 +792,6 @@ def seed_reference_ontology(store: SQLiteAgGraphStore) -> int:
             {"requires_phi": True},
         ),
     ]
-    for node in nodes:
-        store.upsert_node(node)
     edges = [
         GraphEdge("e1", "wheat", SEED_REFERENCE_RELATIONS[0], "stripe_rust"),
         GraphEdge("e2", "stripe_rust", SEED_REFERENCE_RELATIONS[1], "cool_humid_weather"),
@@ -777,9 +804,53 @@ def seed_reference_ontology(store: SQLiteAgGraphStore) -> int:
             properties={"human_review_required": True},
         ),
     ]
+    return nodes, edges
+
+
+def seed_reference_ontology(store: SQLiteAgGraphStore) -> int:
+    if store.count_edges() > 0:
+        return 0
+    nodes, edges = reference_seed()
+    for node in nodes:
+        store.upsert_node(node)
     for edge in edges:
         store.upsert_edge(edge)
     return len(edges)
+
+
+def build_store_from_env(env: Mapping[str, str]) -> Any:
+    """Pick the storage backend from ``env`` (read only; the mapping is never mutated).
+
+    SQLite stays the default whenever ``KG_STORE_BACKEND`` is unset. PostgreSQL is an explicit
+    opt-in that takes both keys: ``KG_STORE_BACKEND=postgres`` and ``KG_DATABASE_URL``. A configured PostgreSQL backend fails
+    closed: it never falls back to SQLite, and every error is a fixed message without the DSN.
+    The seed is applied here too: SQLite as before; PostgreSQL insert-if-absent.
+    """
+    backend = (env.get("KG_STORE_BACKEND") or "").strip().lower()
+    url = (env.get("KG_DATABASE_URL") or "").strip()
+    if backend not in ("", "sqlite", "postgres"):
+        raise KGStoreConfigError("KG_STORE_BACKEND must be 'sqlite' or 'postgres'")
+    if backend == "sqlite" and url:
+        raise KGStoreConfigError("KG_DATABASE_URL is set but KG_STORE_BACKEND=sqlite")
+    if backend == "postgres" and not url:
+        raise KGStoreConfigError("KG_STORE_BACKEND=postgres requires KG_DATABASE_URL")
+    if backend == "" and url:
+        # The opt-in takes both keys. A stray KG_DATABASE_URL alone neither switches the
+        # store (KG_STORE_BACKEND unset keeps SQLite the default) nor is silently ignored.
+        raise KGStoreConfigError(
+            "KG_DATABASE_URL is set without KG_STORE_BACKEND=postgres; "
+            "set KG_STORE_BACKEND=postgres to opt in, or unset KG_DATABASE_URL"
+        )
+    if backend == "postgres":
+        from kg_pg_store import PostgresAgGraphStore, seed_reference_ontology_if_absent
+
+        PostgresAgGraphStore.assert_dedicated(url, env.get("DATABASE_URL"))
+        pg_store = PostgresAgGraphStore(url)
+        seed_reference_ontology_if_absent(pg_store)
+        return pg_store
+    sqlite_store = SQLiteAgGraphStore(env.get("KG_SQLITE_PATH") or "/data/kg.sqlite")
+    seed_reference_ontology(sqlite_store)
+    return sqlite_store
 
 
 def graphql_readonly(store: SQLiteAgGraphStore, query: str) -> dict[str, Any]:

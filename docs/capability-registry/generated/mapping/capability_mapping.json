@@ -15,26 +15,26 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7872,
+    "files_scanned": 7876,
     "files_by_kind": {
-      "backend": 1320,
+      "backend": 1321,
       "database": 376,
       "governance": 92,
       "mobile": 427,
-      "other": 2281,
-      "tests": 2790,
+      "other": 2282,
+      "tests": 2792,
       "web": 586
     },
-    "unmapped_artifacts": 3741,
+    "unmapped_artifacts": 3744,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
-      "python_functional": 4296,
-      "raw": 3576
+      "python_functional": 4299,
+      "raw": 3577
     },
-    "test_dependency_files": 2136,
-    "test_dependency_edges": 5855,
-    "test_dependency_bounded_files": 1234,
-    "test_dependency_unresolved_relations": 582
+    "test_dependency_files": 2138,
+    "test_dependency_edges": 5860,
+    "test_dependency_bounded_files": 1235,
+    "test_dependency_unresolved_relations": 583
   },
   "capabilities": [
     {
@@ -2352,11 +2352,11 @@
           "score": 13
         },
         {
-          "value": "kg_edges @ services/knowledge-graph/kg_store.py:614",
+          "value": "kg_edges @ services/knowledge-graph/kg_store.py:638",
           "score": 11
         },
         {
-          "value": "kg_nodes @ services/knowledge-graph/kg_store.py:606",
+          "value": "kg_nodes @ services/knowledge-graph/kg_store.py:630",
           "score": 11
         }
       ],
@@ -39596,6 +39596,10 @@
       "kind": "tests"
     },
     {
+      "path": "services/knowledge-graph/kg_pg_store.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/knowledge-graph/main.py",
       "kind": "backend"
     },
@@ -47069,6 +47073,14 @@
     },
     {
       "path": "tests_v9/test_kg_global_reference_only.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_kg_postgres_backend_unit.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_kg_postgres_parity.py",
       "kind": "tests"
     },
     {
@@ -91858,6 +91870,55 @@
       "unresolved": [
         {
           "line": 169,
+          "call": "spec_from_file_location"
+        }
+      ]
+    },
+    {
+      "test": "tests_v9/test_kg_postgres_backend_unit.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "scripts/architecture/s4_kg_runtime_parity_receipt_guard.py",
+          "kind": "source_read",
+          "line": 117
+        },
+        {
+          "source": "scripts/staging/kg_runtime_parity_collector.py",
+          "kind": "source_read",
+          "line": 116
+        },
+        {
+          "source": "services/knowledge-graph/kg_store.py",
+          "kind": "import",
+          "line": 33
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_kg_postgres_parity.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "subprocess",
+        "unresolved_dynamic_relation"
+      ],
+      "edges": [
+        {
+          "source": "services/knowledge-graph/kg_pg_store.py",
+          "kind": "import",
+          "line": 46
+        },
+        {
+          "source": "services/knowledge-graph/kg_store.py",
+          "kind": "import",
+          "line": 46
+        }
+      ],
+      "unresolved": [
+        {
+          "line": 305,
           "call": "spec_from_file_location"
         }
       ]
