@@ -44,8 +44,6 @@ SAME_PLATFORM_PATH = {
 #: v9 locations deliberately not on the Railway gateway, each with the reason. Adding a
 #: block for one of them later removes it from here (the test fails while both exist).
 NOT_PORTED = {
-    "= /api/indicators/readyz": "compose fleet probe of the indicators container; Railway "
-    "has no indicators service and /api/indicators/ goes to the platform",
     "= /api/weather/readyz": "compose fleet probe; Railway weather goes to the platform",
     "= /api/vegetation/readyz": "compose fleet probe; /api/vegetation/ forwards it as-is",
     "/api/knowledge-graph/": "knowledge-graph is not in the Railway fleet (deploy-5, W3-10)",
