@@ -19,6 +19,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from shared.security.access_tokens import decode_access_token
+from shared.security.jwt_key_validation import (
+    JWT_ALGORITHM_ENV,
+    configured_asymmetric_algorithm,
+    validate_public_key_pem,
+)
 
 _TENANT_RE = re.compile(r"^[a-zA-Z0-9_\-]{1,64}$")
 # المُصدِرون الداخليّون المسموح بهم — يُفرَض بعد فكّ توكن sahool الداخليّ (تدقيق B).
@@ -59,6 +64,10 @@ def access_token_key() -> tuple[str, str]:
     ``JWT_PUBLIC_KEY`` set ⇒ RS256 alone: an HS256 token signed with ``JWT_SECRET`` is then
     rejected even when that secret is still configured (S1: كان market يقبله ⇒ أوامر في أيّ
     مستأجِر). Every MCP surface — the scope dependency and market's REST routes — uses this.
+
+    The asymmetric algorithm is ``RS256`` unless the server sets ``SAHOOL_JWT_ALGORITHM=ES256``
+    (same convention as auth/platform/supervisor/guardrails). An explicit selection validates
+    the key (EC P-256) and never falls back to HS256: a missing or wrong-type key is a 503.
     """
     secret = os.getenv("JWT_SECRET", "")
     public_key = os.getenv("JWT_PUBLIC_KEY", "").strip()
@@ -69,8 +78,19 @@ def access_token_key() -> tuple[str, str]:
         "yes",
         "on",
     }
+    explicit = bool(os.getenv(JWT_ALGORITHM_ENV, "").strip())
+    try:
+        asymmetric = configured_asymmetric_algorithm()
+        if explicit:
+            if not public_key:
+                raise ValueError(f"{asymmetric} selected but JWT_PUBLIC_KEY is not configured")
+            public_key = validate_public_key_pem(public_key, asymmetric)
+    except ValueError as e:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Invalid JWT verification configuration"
+        ) from e
     if public_key:
-        return public_key, "RS256"
+        return public_key, asymmetric
     if production and not allow_hs256:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "RS256 verification required")
     if len(secret) < 32:
