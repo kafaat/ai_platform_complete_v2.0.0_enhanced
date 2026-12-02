@@ -79,6 +79,25 @@ def test_misconfiguration_fails_closed_without_the_dsn(kg, env, tmp_path):
     assert not (tmp_path / "must-not-be-created.sqlite").exists(), "no silent SQLite fallback"
 
 
+@pytest.mark.parametrize(
+    ("kg_url", "business_url"),
+    [
+        ("postgresql://u@db.internal:5432/%73ahool", "postgresql://o@db.internal:5432/sahool"),
+        ("postgresql://u@db.internal:5432?dbname=sahool", "postgresql://o@db.internal/sahool"),
+        ("postgresql://u@localhost:5432/sahool", "postgresql://o@127.0.0.1/sahool"),
+        ("postgresql://u@[::1]/sahool", "postgresql://o@localhost:5432/sahool"),
+    ],
+    ids=["percent-encoded-dbname", "dbname-query", "localhost-vs-127", "ipv6-loopback"],
+)
+def test_equivalent_spellings_of_the_business_database_are_refused(kg, kg_url, business_url):
+    """Copilot/Devin/hospital F3 on #1728: libpq resolves these to the same database."""
+    pytest.importorskip("psycopg")
+    sys.modules.pop("kg_pg_store", None)
+    pg = importlib.import_module("kg_pg_store")
+    with pytest.raises(kg.KGStoreConfigError):
+        pg.PostgresAgGraphStore.assert_dedicated(kg_url, business_url)
+
+
 def test_business_database_is_refused(kg, tmp_path):
     url = f"postgresql://u:{DSN_CANARY}@db.internal:5432/sahool"
     env = {

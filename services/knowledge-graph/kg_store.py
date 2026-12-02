@@ -530,6 +530,12 @@ def assert_global_reference_identifiers(record: Any) -> None:
             raise PayloadLimitError(
                 PAYLOAD_UNPROCESSABLE_ERROR, field_name, "value is not valid Unicode", 422
             )
+        if isinstance(value, str) and "\x00" in value:
+            # PostgreSQL text cannot hold NUL, and SQLite stored it silently: the same 422 on
+            # both backends instead of a 200 on one and a 503 "store unavailable" on the other.
+            raise PayloadLimitError(
+                PAYLOAD_UNPROCESSABLE_ERROR, field_name, "value contains a NUL character", 422
+            )
         try:
             reason = identifier_scope_reason(value)
         except Exception as exc:  # noqa: BLE001 - any guard failure is a 4xx

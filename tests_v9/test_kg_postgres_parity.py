@@ -356,7 +356,12 @@ def test_rest_and_graphql_shapes_on_both_backends(monkeypatch, tmp_path, backend
     )
     page = c.get("/v1/edges", params={"subject_id": "wheat"}, headers=read).json()
     assert set(page) == {"edges", "truncated", "limit", "filtered"}
-    assert [r["edge_id"] for r in page["edges"]] == ["e50", "e1"] or len(page["edges"]) == 2
+    # The exact bytewise order (subject, relation, object, edge_id), not merely the length:
+    # both rows share subject "wheat", so the relation decides.
+    seed_relation = sys.modules["kg_store"].SEED_REFERENCE_RELATIONS[0]
+    rows = {"e50": ("historically_limits", "n9"), "e1": (seed_relation, "stripe_rust")}
+    expected = sorted(rows, key=lambda e: (rows[e][0].encode(), rows[e][1].encode(), e.encode()))
+    assert [r["edge_id"] for r in page["edges"]] == expected
     assert c.get("/v1/edges").status_code == 403
     gq = c.post("/graphql", json={"query": '{ edges(subject:"wheat") }'}, headers=read).json()
     assert set(gq) == {"edges", "truncated", "limit"}
@@ -523,3 +528,186 @@ def test_orphan_edge_is_a_422_at_the_api_and_stores_nothing(monkeypatch, tmp_pat
         assert r.status_code == 422, r.text
         assert r.json() == {"detail": "edge_references_missing_node"}
     assert c.get("/readyz").json()["edges"] == before
+
+
+# ── Review of #1728 (hospital independent review, Copilot, Devin) ──────────────────────────
+
+
+def _psql(sql: str) -> None:
+    with psycopg.connect(URL, autocommit=True) as c:
+        c.execute(sql)
+
+
+def test_a_database_holding_other_tables_is_refused_whatever_the_url(mods):
+    """Server-side dedication: the business database is refused even when its URL is spelled
+    so that the URL comparison cannot tell (percent-encoding, ?dbname=, a host alias)."""
+    kg, pg = mods
+    _psql("CREATE TABLE IF NOT EXISTS fields (id int)")
+    try:
+        with pytest.raises(kg.KGStoreConfigError, match="not the knowledge graph"):
+            pg.PostgresAgGraphStore(URL)
+    finally:
+        _psql("DROP TABLE IF EXISTS fields")
+    assert pg.PostgresAgGraphStore(URL).count_edges() == 0
+
+
+@pytest.mark.parametrize(
+    "edges_ddl",
+    [
+        # two foreign keys, both on subject_id: a count of 2 passed, object_id unprotected
+        """CREATE TABLE kg_edges (edge_id TEXT PRIMARY KEY,
+             subject_id TEXT NOT NULL REFERENCES kg_nodes(node_id),
+             relation TEXT NOT NULL,
+             object_id TEXT NOT NULL,
+             confidence TEXT NOT NULL CHECK(confidence='reference'),
+             prescriptive INTEGER NOT NULL CHECK(prescriptive=0),
+             properties_json TEXT NOT NULL DEFAULT '{}',
+             CONSTRAINT second_fk FOREIGN KEY (subject_id) REFERENCES kg_nodes(node_id))""",
+        # both foreign keys present but the reference-only CHECKs missing
+        """CREATE TABLE kg_edges (edge_id TEXT PRIMARY KEY,
+             subject_id TEXT NOT NULL REFERENCES kg_nodes(node_id),
+             relation TEXT NOT NULL,
+             object_id TEXT NOT NULL REFERENCES kg_nodes(node_id),
+             confidence TEXT NOT NULL,
+             prescriptive INTEGER NOT NULL,
+             properties_json TEXT NOT NULL DEFAULT '{}')""",
+    ],
+    ids=["fks-on-one-column", "no-reference-checks"],
+)
+def test_existing_tables_without_the_full_protections_fail_closed(mods, edges_ddl):
+    kg, pg = mods
+    _psql(
+        "CREATE TABLE kg_nodes (node_id TEXT PRIMARY KEY, label TEXT NOT NULL, "
+        "name TEXT NOT NULL, properties_json TEXT NOT NULL DEFAULT '{}')"
+    )
+    _psql(edges_ddl)
+    with pytest.raises(kg.KGStoreConfigError):
+        pg.PostgresAgGraphStore(URL)
+
+
+@pytest.mark.parametrize("backend", ["sqlite", "postgres"])
+def test_a_nul_character_is_a_422_on_both_backends_not_an_outage(monkeypatch, tmp_path, backend):
+    env = (
+        {"KG_SQLITE_PATH": str(tmp_path / "nul.sqlite")}
+        if backend == "sqlite"
+        else {"KG_STORE_BACKEND": "postgres", "KG_DATABASE_URL": URL}
+    )
+    if backend == "sqlite":
+        monkeypatch.delenv("KG_DATABASE_URL", raising=False)
+        monkeypatch.delenv("KG_STORE_BACKEND", raising=False)
+    main, c = _client(monkeypatch, tmp_path, env)
+    r = c.post(
+        "/v1/nodes",
+        json={"node_id": "nul", "label": "T", "name": "bad\u0000name"},
+        headers={"X-Agent-Token": "k" * 32},
+    )
+    assert r.status_code == 422, r.text
+    assert "knowledge_graph_store_unavailable" not in r.text
+
+
+def test_the_seed_runs_the_global_reference_guard(mods):
+    kg, pg = mods
+    store = pg.PostgresAgGraphStore(URL)
+    scoped = kg.GraphNode("tenant:abc:field", "Field", "Scoped")
+    with pytest.raises(kg.GraphWriteRefused):
+        store.seed_if_absent([scoped], [])
+    assert store.count_edges() == 0
+
+
+def test_a_failing_statement_is_redacted_not_raised_raw(mods):
+    kg, pg = mods
+    store = pg.PostgresAgGraphStore(URL)
+    _psql("DROP TABLE kg_edges")
+    with pytest.raises(kg.KGStoreUnavailableError) as err:
+        store.count_edges()
+    text = f"{err.value!r}{err.value.__context__!r}{err.value.__cause__!r}"
+    assert "kg_edges" not in text and "UndefinedTable" not in text and "psycopg" not in text
+
+
+def test_every_store_call_closes_its_connection_and_sets_timeouts(mods):
+    kg, pg = mods
+    store = pg.PostgresAgGraphStore(URL)
+    for _ in range(25):
+        store.count_edges()
+        store.query_edges_page(limit=5)
+    with psycopg.connect(URL) as c:
+        left = c.execute(
+            "SELECT count(*) FROM pg_stat_activity "
+            "WHERE application_name = 'sahool-knowledge-graph' AND pid <> pg_backend_pid()"
+        ).fetchone()[0]
+    assert left == 0, "a store call left its connection open"
+    conn = store._connect()
+    try:
+        assert conn.execute("SHOW statement_timeout").fetchone()["statement_timeout"] == "10s"
+        assert (
+            conn.execute("SHOW idle_in_transaction_session_timeout").fetchone()[
+                "idle_in_transaction_session_timeout"
+            ]
+            == "15s"
+        )
+    finally:
+        conn.close()
+
+
+def test_store_routes_never_run_on_the_event_loop(monkeypatch, tmp_path):
+    """Devin/Copilot on #1728: a sync driver call inside ``async def`` blocks every request."""
+    import inspect
+
+    main, _ = _client(
+        monkeypatch, tmp_path, {"KG_STORE_BACKEND": "postgres", "KG_DATABASE_URL": URL}
+    )
+    for name in ("healthz", "metrics", "readyz", "upsert_node", "upsert_edge", "edges", "graphql"):
+        assert not inspect.iscoroutinefunction(getattr(main, name)), name
+
+
+def test_a_write_waiting_on_a_row_lock_does_not_hold_up_readiness(monkeypatch, tmp_path):
+    """Devin on #1729: one slow database operation must not stall an independent request.
+
+    A second connection holds the row lock on seed edge ``e1``; a write to ``e1`` then waits
+    inside PostgreSQL. ``/readyz`` sent meanwhile must answer at once. With store calls inside
+    ``async def`` the waiting write held the event loop, so readiness (and the lock release
+    below) could not run until the statement timeout fired.
+    """
+    import asyncio
+    import time
+
+    import httpx
+
+    main, _ = _client(
+        monkeypatch, tmp_path, {"KG_STORE_BACKEND": "postgres", "KG_DATABASE_URL": URL}
+    )
+    seed_relation = sys.modules["kg_store"].SEED_REFERENCE_RELATIONS[0]
+    edge = {
+        "edge_id": "e1",
+        "subject_id": "wheat",
+        "relation": seed_relation,
+        "object_id": "stripe_rust",
+        "properties": {"edited": True},
+    }
+    holder = psycopg.connect(URL)
+    holder.execute("SELECT 1 FROM kg_edges WHERE edge_id = 'e1' FOR UPDATE")
+
+    async def scenario():
+        transport = httpx.ASGITransport(app=main.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://kg") as client:
+            write = asyncio.create_task(
+                client.post("/v1/edges", json=edge, headers={"X-Agent-Token": "k" * 32})
+            )
+            await asyncio.sleep(0.5)
+            # Done already means the loop was held: the write ran to its statement timeout
+            # before this coroutine could resume.
+            assert not write.done(), "the waiting write held the event loop"
+            started = time.monotonic()
+            ready = await asyncio.wait_for(client.get("/readyz"), timeout=5)
+            ready_seconds = time.monotonic() - started
+            holder.commit()
+            written = await asyncio.wait_for(write, timeout=5)
+            return ready, ready_seconds, written
+
+    try:
+        ready, ready_seconds, written = asyncio.run(scenario())
+    finally:
+        holder.close()
+    assert ready.status_code == 200, ready.text
+    assert ready_seconds < 2, f"/readyz waited {ready_seconds:.1f}s behind a blocked write"
+    assert written.status_code == 200, written.text

@@ -63,6 +63,11 @@ async def _validation_error(request: Request, exc: RequestValidationError) -> Re
     return await request_validation_exception_handler(request, exc)
 
 
+# Every route that touches the store is a plain ``def``: FastAPI runs it in its thread pool, so
+# a slow PostgreSQL connect or statement (5 s / 10 s timeouts) never blocks the event loop and
+# with it every other request and the 3 s health probe (Devin/Copilot on #1728). Each store call
+# opens, uses and closes its own connection on that one thread.
+#
 # SQLite is the default. KG_DATABASE_URL opts into the dedicated PostgreSQL backend and
 # fails closed (startup error, fixed message, no DSN) when it is unusable. The environment
 # is only read here, never written.
@@ -173,12 +178,12 @@ class GraphQLRequest(BaseModel):
 
 
 @app.get("/healthz")
-async def healthz():
+def healthz():
     return {"status": "ok", "service": "knowledge-graph", "edges": store.count_edges()}
 
 
 @app.get("/metrics")
-async def metrics():
+def metrics():
     try:
         edge_count = store.count_edges()
     except Exception:
@@ -195,7 +200,7 @@ async def metrics():
 
 
 @app.get("/readyz")
-async def readyz():
+def readyz():
     try:
         edge_count = store.count_edges()
     except Exception:  # noqa: BLE001 - the cause (driver text, DSN, path) is never echoed
@@ -219,7 +224,7 @@ def _declared_fields(model: BaseModel) -> dict[str, Any]:
 
 
 @app.post("/v1/nodes")
-async def upsert_node(node: NodeIn, _token: None = Depends(require_service_token)):
+def upsert_node(node: NodeIn, _token: None = Depends(require_service_token)):
     # SEC-3: graph writes are internal-only; require the trusted service token
     # (X-Agent-Token == SAHOOL_AGENT_TOKEN). Reads require gateway-injected tenant.
     try:
@@ -232,7 +237,7 @@ async def upsert_node(node: NodeIn, _token: None = Depends(require_service_token
 
 
 @app.post("/v1/edges")
-async def upsert_edge(edge: EdgeIn, _token: None = Depends(require_service_token)):
+def upsert_edge(edge: EdgeIn, _token: None = Depends(require_service_token)):
     try:
         assert_global_reference_payload(edge.model_dump())
         store.upsert_edge(GraphEdge(**_declared_fields(edge)))
@@ -249,7 +254,7 @@ async def upsert_edge(edge: EdgeIn, _token: None = Depends(require_service_token
 
 
 @app.get("/v1/edges")
-async def edges(
+def edges(
     subject_id: str | None = None,
     relation: str | None = None,
     object_id: str | None = None,
@@ -269,7 +274,7 @@ async def edges(
 
 
 @app.post("/graphql")
-async def graphql(req: GraphQLRequest, _tenant: str = Depends(require_trusted_tenant)):
+def graphql(req: GraphQLRequest, _tenant: str = Depends(require_trusted_tenant)):
     # Authentication only (see edges()); the facade is read-only, so no write path.
     _assert_graphql_query_budget(req.query)
     try:

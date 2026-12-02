@@ -34,7 +34,6 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from typing import Any
-from urllib.parse import urlsplit
 
 from kg_store import (
     EdgeConflictError,
@@ -85,6 +84,30 @@ _EXPECTED_COLUMNS = {
     },
 }
 
+# Ordinary or partitioned tables in user schemas, other than ours and those an extension owns.
+_FOREIGN_TABLES_SQL = """
+SELECT count(*) AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE c.relkind IN ('r', 'p')
+   AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+   AND n.nspname NOT LIKE 'pg\\_toast%'
+   AND c.relname NOT IN ('kg_nodes', 'kg_edges')
+   AND NOT EXISTS (SELECT 1 FROM pg_depend d
+                    WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
+"""
+_EDGE_FK_SQL = """
+SELECT a.attname AS col, con.convalidated AS valid
+  FROM pg_constraint con
+  JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = con.conkey[1]
+  JOIN pg_attribute ra ON ra.attrelid = con.confrelid AND ra.attnum = con.confkey[1]
+ WHERE con.contype = 'f' AND con.conrelid = 'kg_edges'::regclass
+   AND con.confrelid = 'kg_nodes'::regclass AND cardinality(con.conkey) = 1
+   AND ra.attname = 'node_id'
+"""
+_EDGE_CHECK_SQL = """
+SELECT pg_get_constraintdef(oid) AS def, convalidated AS valid
+  FROM pg_constraint WHERE contype = 'c' AND conrelid = 'kg_edges'::regclass
+"""
+
 _NODE_INSERT = "INSERT INTO kg_nodes(node_id,label,name,properties_json) VALUES(%s,%s,%s,%s)"
 _EDGE_INSERT = (
     "INSERT INTO kg_edges(edge_id,subject_id,relation,object_id,confidence,prescriptive,"
@@ -92,14 +115,36 @@ _EDGE_INSERT = (
 )
 
 
+_LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1", "[::1]"})
+
+
 def _endpoint(url: str | None) -> tuple[str, int, str] | None:
+    """The database libpq would actually reach: (host, port, dbname), as libpq parses the DSN.
+
+    Percent-decoding, ``?dbname=``/``?host=``/``?port=`` query overrides and libpq's defaults
+    (dbname = user) are applied by the driver's own parser, so equivalent spellings of one
+    database compare equal. Loopback aliases collapse to one host. A DSN the parser rejects is
+    an error, never proof that two databases differ.
+    """
     if not url or not url.strip():
         return None
     try:
-        parts = urlsplit(url.strip())
-        return ((parts.hostname or "").lower(), parts.port or 5432, parts.path.lstrip("/"))
+        from psycopg.conninfo import conninfo_to_dict
+
+        params = conninfo_to_dict(url.strip())
+    except Exception:  # noqa: BLE001 - parser text can carry the DSN; never echo it
+        params = None
+    if params is None:
+        raise KGStoreConfigError("a database URL could not be parsed")
+    host = str(params.get("host") or "localhost").split(",")[0].strip().lower()
+    if host in _LOOPBACK or host.startswith("/"):
+        host = "localhost"
+    try:
+        port = int(str(params.get("port") or "5432").split(",")[0])
     except ValueError:
-        return None
+        raise KGStoreConfigError("a database URL has an invalid port") from None
+    dbname = str(params.get("dbname") or params.get("user") or "")
+    return host, port, dbname
 
 
 def _node_params(node: GraphNode) -> tuple[Any, ...]:
@@ -168,6 +213,7 @@ class PostgresAgGraphStore:
 
         conn = self._connect()
         orphan = False
+        bad_input = False
         try:
             with conn:
                 return work(conn)
@@ -175,18 +221,31 @@ class PostgresAgGraphStore:
             raise
         except psycopg.errors.ForeignKeyViolation:
             orphan = True
+        except psycopg.DataError:
+            bad_input = True
         except Exception:  # noqa: BLE001
             pass
         finally:
             conn.close()
         if orphan:
             raise OrphanEdgeError("edge references a node that does not exist")
+        if bad_input:
+            raise ValueError("a value is not storable in the knowledge graph")
         raise KGStoreUnavailableError(_UNAVAILABLE)
 
     # ── schema ───────────────────────────────────────────────────────────────────
     def _init_schema(self) -> None:
         def work(conn: Any) -> None:
             conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (_SCHEMA_LOCK_KEY,))
+            # Server-side dedication: whatever the URL spelling or host alias, a database that
+            # already holds tables other than kg_* (outside extension-owned ones) is not ours.
+            # This catches the business database even when the URL comparison cannot.
+            foreign = conn.execute(_FOREIGN_TABLES_SQL).fetchone()["n"]
+            if foreign:
+                raise KGStoreConfigError(
+                    "the database holds tables that are not the knowledge graph's; "
+                    "point KG_DATABASE_URL at a dedicated, empty database"
+                )
             for statement in _DDL:
                 conn.execute(statement)
             for table, expected in _EXPECTED_COLUMNS.items():
@@ -200,13 +259,25 @@ class PostgresAgGraphStore:
                         "existing kg_* tables do not match the expected schema; "
                         "point KG_DATABASE_URL at a dedicated, empty database"
                     )
-            fks = conn.execute(
-                "SELECT count(*) AS n FROM pg_constraint "
-                "WHERE contype='f' AND conrelid='kg_edges'::regclass"
-            ).fetchone()["n"]
-            if fks != 2:
+            # Both endpoints, each referencing kg_nodes(node_id), validated: a table whose two
+            # foreign keys sit on one column would pass a mere count and accept orphan objects.
+            fk_columns = {r["col"] for r in conn.execute(_EDGE_FK_SQL).fetchall() if r["valid"]}
+            if fk_columns != {"subject_id", "object_id"}:
                 raise KGStoreConfigError(
-                    "kg_edges lacks its foreign keys; refusing to run without orphan protection"
+                    "kg_edges lacks validated foreign keys on both endpoints; "
+                    "refusing to run without orphan protection"
+                )
+            checks = " ".join(
+                r["def"].replace(" ", "").lower()
+                for r in conn.execute(_EDGE_CHECK_SQL).fetchall()
+                if r["valid"]
+            )
+            if "confidence='reference'" not in checks.replace("::text", "") or (
+                "prescriptive=0" not in checks
+            ):
+                raise KGStoreConfigError(
+                    "kg_edges lacks its reference-only CHECK constraints; "
+                    "point KG_DATABASE_URL at a dedicated, empty database"
                 )
 
         self._run(work)

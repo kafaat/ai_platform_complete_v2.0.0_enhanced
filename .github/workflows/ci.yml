@@ -2776,6 +2776,9 @@ jobs:
         # SQLite/PostgreSQL parity, restart and redeploy persistence, concurrent writes, orphan
         # refusal. A dedicated database on the same server, never the business one, and
         # KG_REQUIRE_LIVE_PG turns a missing URL into a failure instead of a green skip.
+        # The database is ICU-collated (en-US) on purpose: under the server's C collation a
+        # store that drops `COLLATE "C"` still orders bytewise and passes; under ICU the page
+        # parity tests fail, so the bytewise ordering contract is actually exercised.
         env:
           PGPASSWORD: test_password
           KG_REQUIRE_LIVE_PG: "1"
@@ -2783,7 +2786,9 @@ jobs:
         run: |
           set -euo pipefail
           psql -h localhost -p 5435 -U sahool_user -d sahool -v ON_ERROR_STOP=1 \
-            -c "create database kg_parity"
+            -c "create database kg_parity template template0 locale_provider icu icu_locale 'en-US'"
+          test "$(psql -h localhost -p 5435 -U sahool_user -d sahool -Atc \
+            "select datlocprovider from pg_database where datname = 'kg_parity'")" = i
           pip install 'psycopg[binary]==3.3.6'
           pytest tests_v9/test_kg_postgres_parity.py -m integration -v --tb=short \
             -p no:cacheprovider -o addopts= --junitxml=kg_parity.xml

@@ -32,7 +32,7 @@
       "raw": 3577
     },
     "test_dependency_files": 2138,
-    "test_dependency_edges": 5860,
+    "test_dependency_edges": 5862,
     "test_dependency_bounded_files": 1235,
     "test_dependency_unresolved_relations": 583
   },
@@ -2352,11 +2352,11 @@
           "score": 13
         },
         {
-          "value": "kg_edges @ services/knowledge-graph/kg_store.py:638",
+          "value": "kg_edges @ services/knowledge-graph/kg_store.py:644",
           "score": 11
         },
         {
-          "value": "kg_nodes @ services/knowledge-graph/kg_store.py:630",
+          "value": "kg_nodes @ services/knowledge-graph/kg_store.py:636",
           "score": 11
         }
       ],
@@ -86691,6 +86691,11 @@
           "source": "export_openapi.py",
           "kind": "source_read",
           "line": 24
+        },
+        {
+          "source": "services/knowledge-graph/main.py",
+          "kind": "source_read",
+          "line": 351
         }
       ],
       "unresolved": []
@@ -91882,12 +91887,17 @@
         {
           "source": "scripts/architecture/s4_kg_runtime_parity_receipt_guard.py",
           "kind": "source_read",
-          "line": 117
+          "line": 136
         },
         {
           "source": "scripts/staging/kg_runtime_parity_collector.py",
           "kind": "source_read",
-          "line": 116
+          "line": 135
+        },
+        {
+          "source": "services/knowledge-graph/kg_pg_store.py",
+          "kind": "import",
+          "line": 96
         },
         {
           "source": "services/knowledge-graph/kg_store.py",

@@ -13,7 +13,8 @@ SQLite هو الافتراضيّ ولا يتغيّر. PostgreSQL **اختيار 
 | `KG_DATABASE_URL` وحده بلا `KG_STORE_BACKEND` | **فشل إقلاع**: الـURL وحده ليس اختياراً، ولا يُتجاهَل صامتاً |
 | `KG_STORE_BACKEND=postgres` بلا URL | **فشل إقلاع** (`KGStoreConfigError`) |
 | `KG_STORE_BACKEND=sqlite` مع URL | **فشل إقلاع** (تعارض) |
-| `KG_DATABASE_URL` يطابق `DATABASE_URL` (مضيف+منفذ+اسم قاعدة) | **فشل إقلاع**: قاعدة الأعمال مرفوضة |
+| `KG_DATABASE_URL` يطابق `DATABASE_URL` (مضيف+منفذ+اسم قاعدة بعد تحليل libpq: `%73ahool` و`?dbname=` و`localhost`/`127.0.0.1`/`::1` تُطبَّع) | **فشل إقلاع**: قاعدة الأعمال مرفوضة |
+| القاعدة تحوي أيّ جدول مستخدم غير `kg_nodes`/`kg_edges` (عدا جداول الإضافات) | **فشل إقلاع**: فحص من جهة الخادم لا يخدعه اسم مضيف بديل أو DNS |
 
 - مُعلَن مسبقاً: عند ضبط `KG_DATABASE_URL` وتعذّر استخدامه **لا رجوع إلى SQLite** — تنهار العمليّة
   عند الإقلاع برسالة ثابتة (`knowledge graph PostgreSQL store unavailable`) بلا DSN ولا مضيف ولا نصّ
@@ -34,7 +35,12 @@ BINARY في SQLite) · هويّة `edge_id` ذرّيّة (`INSERT … ON CONFLIC
 
 التهيئة والبذر في معاملة واحدة خلف `pg_advisory_xact_lock` فتتقارب إعادات التشغيل المتزامنة. البذر
 **insert-if-absent** (`ON CONFLICT DO NOTHING`) فتعديلات المستخدم على صفوف قائمة تبقى بعد كلّ إعادة تشغيل.
-جداول `kg_*` موجودة بشكل مخالف ← فشل إقلاع مغلق.
+جداول `kg_*` موجودة بشكل مخالف ← فشل إقلاع مغلق: يُشترط مفتاحان أجنبيّان مُتحقَّقان على `subject_id` و`object_id`
+بالضبط نحو `kg_nodes(node_id)`، وCHECK مُتحقَّق لكلّ من `confidence='reference'` و`prescriptive=0` (العدّ وحده كان يقبل مفتاحين على العمود نفسه).
+
+المدخلات: حرف NUL في أيّ معرّف أو قيمة ← `422` على الخلفيّتين (كان 503 على PostgreSQL)؛ وكلّ `DataError` من السائق
+← `ValueError` ثابت النصّ لا انقطاع. المسارات التي تنادي المخزن `def` لا `async def` فيُنفّذها threadpool ولا يحجب
+استدعاءٌ بطيء حلقةَ الأحداث. ومُصدِّر OpenAPI يفرض `KG_STORE_BACKEND=sqlite` ويحذف `KG_DATABASE_URL` فلا يفتح التصديرُ قاعدةً حيّة.
 
 ## قبول هويّة المصدر (Source identity)
 

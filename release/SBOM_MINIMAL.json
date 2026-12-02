@@ -22185,7 +22185,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8cf0e2de6b0bd75298384b71e9be625512f50e7ee5896733cb83e8ab3225334e"
+          "content": "e96147da4b2ef17a8d74508263964d11f017f5964a19cbac1a1f339018738ead"
         }
       ],
       "name": "services/knowledge-graph/kg_pg_store.py",
@@ -22195,7 +22195,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a7dfcbe4afee07cfae218e2aee29d3b2fbc39fcd924a01f3ddf4734772e7ee5d"
+          "content": "4f701991f69a67e11b35f8dd5889bff9893b60259843e2181f9dad6c60ae4cd2"
         }
       ],
       "name": "services/knowledge-graph/kg_store.py",
@@ -22205,7 +22205,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cdeb4213a8b7b904fbf7ed718ad714b4914a4c297b05395700a931436a53f9b0"
+          "content": "6a6df8e1c3081152f98746c239ecc28eabfed60bd7ee6e6dc251e13097ff6628"
         }
       ],
       "name": "services/knowledge-graph/main.py",

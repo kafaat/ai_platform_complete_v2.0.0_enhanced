@@ -14,7 +14,7 @@ low,decision-service,function,_clean_policy_env,services/decision-service/tests/
 low,guardrails-engine,function,invalid_request_handler,services/guardrails-engine/main.py,384,0,review_before_delete,False,True,False
 low,guardrails-engine,function,workflow_unavailable_handler,services/guardrails-engine/main.py,391,0,review_before_delete,False,True,False
 low,knowledge-graph,function,_validation_error,services/knowledge-graph/main.py,48,0,review_before_delete,False,True,False
-low,knowledge-graph,function,_store_unavailable,services/knowledge-graph/main.py,73,0,review_before_delete,False,True,False
+low,knowledge-graph,function,_store_unavailable,services/knowledge-graph/main.py,78,0,review_before_delete,False,True,False
 low,raster-service,function,_clean_cache,services/raster-service/test_c7_latest_cache_provenance.py,40,0,review_before_delete,False,False,True
 low,raster-service,function,isolated,services/raster-service/test_cdse_cause_evidence.py,62,0,review_before_delete,False,False,True
 low,raster-service,function,isolated_storage,services/raster-service/test_cdse_durable_diagnostics.py,42,0,review_before_delete,False,False,True
