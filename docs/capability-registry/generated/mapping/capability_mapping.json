@@ -30400,27 +30400,27 @@
       "routes": [],
       "database": [
         {
-          "value": "Beta @ tests_v9/test_apply_in_compose_fail_closed.py:185",
+          "value": "Beta @ tests_v9/test_apply_in_compose_fail_closed.py:188",
           "score": 8
         },
         {
-          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:180",
+          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:183",
           "score": 8
         },
         {
-          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:181",
+          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:184",
           "score": 8
         },
         {
-          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:576",
+          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:579",
           "score": 8
         },
         {
-          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:577",
+          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:580",
           "score": 8
         },
         {
-          "value": "stray @ tests_v9/test_apply_in_compose_fail_closed.py:299",
+          "value": "stray @ tests_v9/test_apply_in_compose_fail_closed.py:302",
           "score": 8
         }
       ],
@@ -30434,7 +30434,7 @@
           "score": 11
         },
         {
-          "value": "sahool-postgres.railway.internal @ tests_v9/test_apply_in_compose_fail_closed.py:73",
+          "value": "sahool-postgres.railway.internal @ tests_v9/test_apply_in_compose_fail_closed.py:76",
           "score": 8
         }
       ],
@@ -80107,7 +80107,7 @@
         {
           "source": "tests_v9/test_apply_in_compose_live_pg.py",
           "kind": "source_read",
-          "line": 400
+          "line": 403
         }
       ],
       "unresolved": []
