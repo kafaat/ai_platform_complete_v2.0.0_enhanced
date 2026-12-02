@@ -10925,7 +10925,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2a22eb1674687aecde49edc554b0e0943c775a87e35b8886f78cb41cdba388d3"
+          "content": "6382fa09f079878ecd612e11caf7b5a24266623ecb7a3701f6b6a5eec76c6319"
         }
       ],
       "name": "migrations/v298_aquifer_reservation_settlement_guard.sql",
@@ -27665,7 +27665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "93e42a269f003a843b914dd5cf7aa23ed53dd73bd6a1b31eb8eb4b5df4a2a36a"
+          "content": "af6181782423425f0feaf1d1092cba3074c36096e56df4d9914355f088ee4883"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_source_binding.py",
