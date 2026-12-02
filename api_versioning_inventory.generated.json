@@ -1748,7 +1748,7 @@
   {
     "service": "knowledge-graph",
     "file": "services/knowledge-graph/main.py",
-    "line": 277,
+    "line": 282,
     "method": "POST",
     "path": "/graphql",
     "handler": "graphql",

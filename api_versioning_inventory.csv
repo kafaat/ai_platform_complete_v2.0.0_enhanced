@@ -193,7 +193,7 @@ knowledge-graph,services/knowledge-graph/main.py,203,GET,/readyz,readyz,infra
 knowledge-graph,services/knowledge-graph/main.py,227,POST,/v1/nodes,upsert_node,versioned
 knowledge-graph,services/knowledge-graph/main.py,240,POST,/v1/edges,upsert_edge,versioned
 knowledge-graph,services/knowledge-graph/main.py,257,GET,/v1/edges,edges,versioned
-knowledge-graph,services/knowledge-graph/main.py,277,POST,/graphql,graphql,graphql_facade
+knowledge-graph,services/knowledge-graph/main.py,282,POST,/graphql,graphql,graphql_facade
 local-ai-rag,services/local-ai-rag/main.py,995,POST,/v1/query,query_endpoint,versioned
 local-ai-rag,services/local-ai-rag/main.py,1011,POST,/v1/ingest,ingest_endpoint,versioned
 local-ai-rag,services/local-ai-rag/main.py,1070,GET,/healthz,healthz,infra
