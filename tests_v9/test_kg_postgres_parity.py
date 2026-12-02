@@ -605,6 +605,24 @@ def test_a_nul_character_is_a_422_on_both_backends_not_an_outage(monkeypatch, tm
     assert "knowledge_graph_store_unavailable" not in r.text
 
 
+@pytest.mark.parametrize("backend", ["sqlite", "postgres"])
+@pytest.mark.parametrize("field", ["subject_id", "relation", "object_id"])
+def test_a_nul_in_a_read_filter_is_a_422_on_both_backends(monkeypatch, tmp_path, backend, field):
+    """Devin on #1729: PostgreSQL answered 500 where SQLite answered an empty page."""
+    env = (
+        {"KG_SQLITE_PATH": str(tmp_path / "nulf.sqlite")}
+        if backend == "sqlite"
+        else {"KG_STORE_BACKEND": "postgres", "KG_DATABASE_URL": URL}
+    )
+    if backend == "sqlite":
+        monkeypatch.delenv("KG_DATABASE_URL", raising=False)
+        monkeypatch.delenv("KG_STORE_BACKEND", raising=False)
+    _, c = _client(monkeypatch, tmp_path, env)
+    r = c.get("/v1/edges", params={field: "wh\x00eat"}, headers={"X-Tenant-Id": "t"})
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"] == "filter contains a NUL character"
+
+
 def test_the_seed_runs_the_global_reference_guard(mods):
     kg, pg = mods
     store = pg.PostgresAgGraphStore(URL)

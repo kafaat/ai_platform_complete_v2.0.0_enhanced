@@ -268,6 +268,11 @@ def edges(
     # Bounded and ordered: a limit above EDGE_QUERY_MAX_LIMIT is refused (422); a read with
     # no filter is capped at EDGE_QUERY_UNFILTERED_MAX rows and says so (filtered/truncated),
     # so it can no longer enumerate the whole graph.
+    # A NUL cannot be stored on either backend, so a filter holding one matches nothing by
+    # construction; refuse it as a client error on both backends (PostgreSQL rejects the bind,
+    # which surfaced as a 500, while SQLite answered an empty page).
+    if any(value is not None and "\x00" in value for value in (subject_id, relation, object_id)):
+        raise HTTPException(422, "filter contains a NUL character")
     return store.query_edges_page(
         subject_id=subject_id, relation=relation, object_id=object_id, limit=limit
     )
