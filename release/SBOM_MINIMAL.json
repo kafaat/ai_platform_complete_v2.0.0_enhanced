@@ -3775,7 +3775,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "abf066bd15daccae16c2ee22aa0873b83b12cc78d39cedbebf174d03c1813441"
+          "content": "3896c384791627970c5fdccc173f634b833b92247bdcd17a62473d3c8182e908"
         }
       ],
       "name": "frontend/src/lib/advisorEvidence.test.ts",
@@ -3785,7 +3785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "36d9224d0bf38b7f11e7e438cb6f3e5e1f3dad125a68943f226cf4337d5236c4"
+          "content": "57076d557d270317db32e94697d0e028eb0278eb494f6bd24733c5102eb75141"
         }
       ],
       "name": "frontend/src/lib/advisorEvidence.ts",
@@ -6065,7 +6065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "33c77123a85ffee3eaf8a984dc97083bb47fb0021bff7594eda7f6227c33228c"
+          "content": "71600174d6da35947dc7f361839c066657bed913361986f391a7b55a6bab1043"
         }
       ],
       "name": "frontend/src/sections/ChatbotEvidenceHonesty.static.test.ts",
@@ -6105,7 +6105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c76430f610e71575f6a90b4a491d28ff54e7d4f3eb8192377c075bfa47b80722"
+          "content": "a977eb8b067ae2772263a1455da90a6cd262a31eb910482ca7b1b19912ae3385"
         }
       ],
       "name": "frontend/src/sections/ChatbotPage.tsx",
@@ -19005,7 +19005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2a34a817ec6ccb1043bad586cacf88262efffb99d4a92a547c1a41c558999f19"
+          "content": "8e5474a0118b27945c4c06a2dd89f858345e5144ad171b04759e883c30151f3d"
         }
       ],
       "name": "services/ai_agronomist/ai_evidence_runtime.py",
@@ -19345,7 +19345,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8621a590a882e7c78925304a54822a5a6a202432a1840a84c1608ed85709e01c"
+          "content": "10bc9fd1973e60ea9838d8342458f52abbcf01f9f98dd888581a45a7cb05bc9a"
         }
       ],
       "name": "services/ai_agronomist/test_ai_field_memory_v49.py",
@@ -26095,7 +26095,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a7b34952d829c3d96c55692e580fba94bc920761dc0e31e3752b64b22856e007"
+          "content": "09acc1863eb88ab5736331e2aabacb0f4956eb32015a71ddd8a8fa7976db3f6a"
         }
       ],
       "name": "services/sahool-platform/api/api_models.py",

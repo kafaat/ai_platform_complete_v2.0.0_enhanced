@@ -35,8 +35,8 @@ import { useSelectedField } from '../hooks/useSelectedField';
 import { kongApi } from '../services/api';
 import { describeAdvisorFailure } from '../lib/advisorError';
 import {
-  advisoryNotices, auditNotPersistedText, citationsFromAnnotations, ragUnavailableText, sourceBadgeText,
-  unverifiedReferenceCount, type AdvisorCitation, type AdvisorNotices,
+  advisoryNotices, auditNotPersistedText, citationsFromAnnotations, confidenceNotMeasuredText, evidenceSourceText,
+  ragUnavailableText, sourceBadgeText, unverifiedReferenceCount, type AdvisorCitation, type AdvisorNotices,
 } from '@/lib/advisorEvidence';
 import { FieldBoundaryProposalPanel } from '../components/maphub/FieldBoundaryProposalPanel';
 import { ProductivityZonesPanel } from '../components/maphub/ProductivityZonesPanel';
@@ -77,7 +77,7 @@ interface FieldAiContextPack {
 // نموذج ذكاء قابل للاختيار (يأتي من كتالوج AI_MODELS عبر /api/v1/ai/models).
 interface AiModel { id: string; label: string }
 interface AiModelsCatalog { provider?: string; default_model?: string | null; available?: boolean; models?: AiModel[] }
-interface AiEvidenceSource { key: string; label_ar?: string; available?: boolean; count?: number }
+interface AiEvidenceSource { key: string; label_ar?: string; available?: boolean; count?: number; result_status?: string }
 // شفافيّة الـHarness (V55 المرحلة ٥): ماذا يرى الوكيل، قدراته، أدواته، وموافقاته.
 interface HarnessToolCall { tool?: string; outcome?: string; risk?: string; requires_approval?: boolean; reason?: string; data?: Record<string, unknown> | null }
 interface HarnessApproval { id?: string; tool?: string; risk?: string; status?: string; params?: Record<string, unknown>; capability?: string }
@@ -106,16 +106,10 @@ interface AiChatResponse {
   rag_available?: boolean;
   rag_unavailable_reason?: string | null;
   confidence_calibrated?: boolean;
+  confidence_unscored?: unknown;
   audit_event?: unknown;
 }
 const MODEL_STORE_KEY = 'sahool.ai.model';
-
-function evidenceSourceText(src: AiEvidenceSource): string {
-  const label = src.label_ar || src.key;
-  const description = typeof src.count === 'number' ? `${label} · ${src.count}` : label;
-  if (src.available === true) return description;
-  return `${description} · ${src.available === false ? 'غير متاح' : 'التوافر غير مؤكّد'}`;
-}
 
 function toolDataFor(harness: HarnessTransparency | undefined, toolName: string): Record<string, unknown> | null {
   const found = harness?.tool_calls?.find((tc) => tc.tool === toolName && tc.data && typeof tc.data === 'object');
@@ -176,6 +170,7 @@ interface Msg {
   notices?: AdvisorNotices;
   ragUnavailable?: string | null;
   confidenceCalibrated?: boolean;
+  confidenceNotMeasured?: string | null;
   auditNotPersisted?: string | null;
 }
 
@@ -233,6 +228,11 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
                     جودة الدليل {Math.round(msg.confidence * 100)}٪{msg.confidenceCalibrated ? '' : ' · غير معايَرة'}
                   </span>
                 )}
+                {msg.confidence == null && msg.confidenceNotMeasured && (
+                  <span data-testid="ai-confidence-not-measured" className="text-[10px] text-amber-800 bg-amber-50 border border-amber-100 rounded-full px-1.5 py-0.5">
+                    جودة الدليل غير مقيسة
+                  </span>
+                )}
                 {msg.mode && <span className="text-[10px] text-sahool-muted">{msg.mode}</span>}
                 {msg.generationProvider && <span className="text-[10px] text-ops-info">{msg.generationProvider}{msg.generationModel ? ` · ${msg.generationModel}` : ''}</span>}
                 {msg.tokens && <span className="text-[10px] text-sahool-text mr-auto">{msg.tokens} token</span>}
@@ -266,6 +266,10 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
                     </li>
                   ))}
                 </ul>
+              )}
+              {msg.confidence == null && msg.confidenceNotMeasured && (
+                // Visible text, not a hover tooltip: keyboard and touch users read why too.
+                <p className="text-[10px] text-amber-800" data-testid="ai-confidence-not-measured-reasons">{msg.confidenceNotMeasured}</p>
               )}
               {msg.ragUnavailable && (
                 <p className="text-[10px] text-ops-warning" data-testid="ai-rag-unavailable">{msg.ragUnavailable}</p>
@@ -582,6 +586,7 @@ export function ChatbotPage() {
         notices: advisoryNotices(data.advisory),
         ragUnavailable: ragUnavailableText(data.rag_available, data.rag_unavailable_reason),
         confidenceCalibrated: data.confidence_calibrated === true,
+        confidenceNotMeasured: confidenceNotMeasuredText(data.confidence, data.confidence_unscored),
         auditNotPersisted: auditNotPersistedText(data.audit_event),
         readinessWarnings: Array.isArray(data.ai_context_pack_readiness?.warnings)
           ? data.ai_context_pack_readiness?.warnings

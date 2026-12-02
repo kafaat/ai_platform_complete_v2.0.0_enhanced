@@ -11130,3 +11130,18 @@ The full local unit run exposed two additional test defects. The requirements co
 - **القياس المحلّيّ (PostgreSQL 16.15 معزولة):** تكافؤ 26/26 و44/44 مع الوحدة؛ 4 تفشل على كود `5095e1f8`؛ `pg_ctl restart` تُبقي البيانات؛ اختبارات الـKG للوحدة 766 ناجحاً؛ `pip-audit` على `services/knowledge-graph/requirements.txt` بلا ثغرات.
 - **ما لم يحدث:** لا Railway ولا دمج ولا نشر.
 - **إضافة (2026-12-02، الفرع نفسه):** فجوتان بطلب المستشفى وبقياس CI: `ADVISOR-BUBBLE-NOTICES-DARK-MODE-CONTRAST-01` و`FIELD-DELETE-409-NAMES-FIRST-REPORTED-FK-01`. وتصحيح ترميز في اختبار البقاء (`encoding="utf-8"` لـsubprocess، حارس `test_text_encoding_locale`).
+### 2026-12-02 — جودة الدليل 0٪: غير مقيسة لا صفر
+
+- **السبب:** لوحة المستخدم أظهرت «جودة الدليل 0٪» مع 738 دليلاً. الفحص (قراءة فقط) أثبت أنّ المُقيِّم يعيد 0 لكلّ حقل لأنّ لا منتج قانونيّ يُصدر `confidence` رقميّاً.
+- **التنفيذ (فرع `claude/ai-evidence-confidence-honesty-20261202`):** المُقيِّم يعيد `None` مع سبب لكلّ منتج؛ الحدث يحذف المفتاح؛ المنصّة تقبل `None`؛ الويب يعرض «غير مقيسة» مع الأسباب.
+- **الفجوات:** `AI-EVIDENCE-QUALITY-STRUCTURAL-ZERO-01` (مرشّح إصلاح)، `CANONICAL-PRODUCTS-EMIT-NO-CALIBRATED-CONFIDENCE-01` (قرار مالك).
+- **القياس المحلّيّ:** `tests_v9/test_ai_evidence_quality_not_measured.py` 7/7، `tests_v9/test_readiness_software_repairs.py` أخضر، vitest 17/17، `tsc` نظيف.
+- **ما لم يحدث:** لا دمج ولا نشر ولا تعديل Railway.
+
+### 2026-12-02 — رقعة حالات مصادر الأدلّة (RAG/KG) على فرع الصدق نفسه
+
+- **المصدر:** رقعة مراجعة أرسلها المالك (`SAHOOL_Advisor_Evidence_State_Fix_2026-12-02.zip`، أداة تطبيق بمراسٍ ثابتة على 1c925fda). قُرئت كاملةً قبل التشغيل، وطابقت بصماتها `SHA256SUMS.txt`.
+- **التحقّق من الافتراضات في الشيفرة:** `kg_available` = حالة KG < 400؛ KG لا يُستعلم بلا `retrieval_crop`؛ `TENANT_CORPUS_EMPTY` ضمن `_RAG_UNAVAILABLE_REASON_CODES`.
+- **التطبيق:** ٩ مراسٍ كما هي، ومرساتا الاستيراد نُقلتا يدويّاً لأنّ هذا الفرع غيّر سطر الاستيراد نفسه. الفجوة: `AI-ADVISOR-EVIDENCE-SOURCE-EMPTY-SHOWN-AS-OUTAGE-01`.
+- **وقياس جانبيّ:** حالة التقييم الذهبيّ `missing_evidence.no_sources` كانت تتوقّع `low_confidence` لثقة 0 غير مقيسة؛ صارت `confidence_unavailable` (`cases_revision` 2026-12-02.1).
+- **القياس المحلّيّ:** pytest 87 + 4 xfail؛ vitest 542/542؛ `tsc` و`eslint` نظيفان؛ اختبارات الرقعة نفسها 10/10.
