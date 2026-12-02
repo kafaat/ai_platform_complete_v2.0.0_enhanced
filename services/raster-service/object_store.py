@@ -21,6 +21,7 @@ from shared.storage.s3_endpoint_security import (
     EndpointPolicyError,
     hint_for,
     require_path_style_service_root,
+    resolve_addressing_style,
     resolve_configured_s3_endpoint,
 )
 
@@ -33,6 +34,8 @@ S3_ACCESS_KEY = os.getenv("S3_ACCESS_KEY", "")
 S3_SECRET_KEY = os.getenv("S3_SECRET_KEY", "")
 S3_REGION = os.getenv("S3_REGION", "us-east-1")
 S3_USE_SSL = os.getenv("S3_USE_SSL")
+# path (default, MinIO) | virtual (opt-in, Railway Buckets). Validated; invalid fails closed.
+S3_ADDRESSING_STYLE = os.getenv("S3_ADDRESSING_STYLE", "")
 S3_ALLOW_PLAINTEXT_INTERNAL = os.getenv("S3_ALLOW_PLAINTEXT_INTERNAL", "false")
 S3_ALLOW_PLAINTEXT_LOOPBACK = os.getenv("S3_ALLOW_PLAINTEXT_LOOPBACK", "false")
 # fail-closed افتراضيّاً: حين تكون S3 مُهيّأة لكنّ الرفع يفشل، لا نتدهور بصمت إلى
@@ -56,6 +59,17 @@ def _s3_endpoint_decision():
         )
         require_path_style_service_root(decision, S3_BUCKET)
         return decision
+    except EndpointPolicyError as exc:
+        raise ObjectStoreUploadError(
+            f"unsafe S3 endpoint configuration: {exc}{hint_for(exc)}"
+        ) from exc
+
+
+def _addressing_style() -> str:
+    """``path`` or ``virtual`` — one decision shared by boto3 (upload) and GDAL (reads)."""
+    decision = _s3_endpoint_decision()
+    try:
+        return resolve_addressing_style(S3_ADDRESSING_STYLE, decision, S3_BUCKET)
     except EndpointPolicyError as exc:
         raise ObjectStoreUploadError(
             f"unsafe S3 endpoint configuration: {exc}{hint_for(exc)}"
@@ -97,8 +111,9 @@ def gdal_configure() -> None:
         os.environ["AWS_SECRET_ACCESS_KEY"] = S3_SECRET_KEY
     os.environ["AWS_DEFAULT_REGION"] = S3_REGION
     os.environ["AWS_HTTPS"] = "YES" if decision.tls else "NO"
-    # MinIO يستخدم path-style (bucket في المسار) لا virtual-hosting (bucket في النطاق).
-    os.environ["AWS_VIRTUAL_HOSTING"] = "FALSE"
+    # الافتراضيّ path-style (MinIO: bucket في المسار)؛ virtual اختياريّ صريح (Railway Buckets)
+    # ويتّفق مع boto3 في upload_cog لأنّ القرارَ واحدٌ (_addressing_style).
+    os.environ["AWS_VIRTUAL_HOSTING"] = "TRUE" if _addressing_style() == "virtual" else "FALSE"
     # تحسين القراءة الجزئيّة من /vsis3 (لا فهرسة دليل عند الفتح).
     os.environ["GDAL_DISABLE_READDIR_ON_OPEN"] = "EMPTY_DIR"
     os.environ["CPL_VSIL_CURL_ALLOWED_EXTENSIONS"] = ".tif"
@@ -137,6 +152,7 @@ def upload_cog(local_path: str, key: str) -> str:
     if not enabled():
         return f"file://{local_path}"
     _s3_endpoint_decision()  # a rejected endpoint raises here, before any file:// degradation
+    addressing_style = _addressing_style()  # invalid style also fails closed, never file://
     if not S3_ACCESS_KEY or not S3_SECRET_KEY:
         # S3 مُهيّأة (bucket/endpoint) لكن بلا مفاتيح: fail-closed افتراضاً كبقيّة أخطاء
         # الرفع — إلّا إذا سُمِح fallback (تطوير) فنتدهور إلى file:// بتحذير (لا رفع صامت
@@ -160,7 +176,7 @@ def upload_cog(local_path: str, key: str) -> str:
             aws_secret_access_key=S3_SECRET_KEY or None,
             region_name=S3_REGION,
             use_ssl=_use_ssl(),
-            config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+            config=Config(signature_version="s3v4", s3={"addressing_style": addressing_style}),
         )
         # أنشئ الدلو إن لم يكن موجوداً (best-effort — قد يكون موجوداً سلفاً).
         try:

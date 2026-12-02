@@ -105,7 +105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "026c3a39ebb8d0c8a606d8a390232cc347ec21ae4ab6341753a1a4385da5e5e2"
+          "content": "2bdcdad87eda493fb936271750990e6acc40ac77d88b2b193b32028b4a04159f"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -23055,7 +23055,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "20f3bdef26e25517310aa28bfd63fec29f226310a4b3dcbe5ef5a960a045238d"
+          "content": "6d5418813e705f239ca186478e2df6149a015ae838435e85b15edb17f8a041d8"
         }
       ],
       "name": "services/raster-service/object_store.py",
@@ -44405,7 +44405,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7dd74b57ff7b2647705359d53835625792bea2dd26985a6ff419bd8b94dc011e"
+          "content": "ceb5f652ee14328a00ae0fcd531af30d959e5675a50f84d6163f5040d01e35ac"
         }
       ],
       "name": "shared/storage/gdal_s3_env_gate.py",
@@ -44415,7 +44415,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f6ee0f7a8fde8b685e5ab6ede8aa989bab5301e63565bcabe8864839b1607acb"
+          "content": "5b03f164467fa98e20e6dbd52674b6f1ea20fa7883ad47ac2edd2fad43b66b1f"
         }
       ],
       "name": "shared/storage/s3_endpoint_security.py",

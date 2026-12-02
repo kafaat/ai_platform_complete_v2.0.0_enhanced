@@ -149,6 +149,36 @@ def require_path_style_service_root(decision: EndpointDecision, bucket: str) -> 
         raise EndpointPolicyError("bucket_prefixed_endpoint_forbidden_in_path_style")
 
 
+_BUCKET_DNS_LABEL = re.compile(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]")
+
+
+def resolve_addressing_style(raw: str | None, decision: EndpointDecision, bucket: str) -> str:
+    """Validated S3 addressing style from server config only: ``path`` (default) or ``virtual``.
+
+    ``path`` keeps MinIO behaviour (bucket in the URL path). ``virtual`` (bucket as a
+    sub-domain of the endpoint, as Railway Buckets) is an explicit opt-in and is only
+    accepted for an HTTPS endpoint whose host is a DNS name (never an IP literal or
+    ``localhost``) with a bucket name that is a single DNS label, so the derived
+    ``<bucket>.<host>`` can never point at an unintended host. Anything else fails closed.
+    """
+    value = str(raw if raw is not None else "").strip().lower()
+    if not value or value == "path":
+        return "path"
+    if value != "virtual":
+        raise EndpointPolicyError("invalid_addressing_style")
+    host = decision.host
+    try:
+        ipaddress.ip_address(host)
+        ip_host = True
+    except ValueError:
+        ip_host = False
+    if not decision.tls or ip_host or host == "localhost" or "." not in host:
+        raise EndpointPolicyError("virtual_style_requires_https_dns_endpoint")
+    if not _BUCKET_DNS_LABEL.fullmatch(str(bucket or "").strip()):
+        raise EndpointPolicyError("virtual_style_invalid_bucket_name")
+    return "virtual"
+
+
 # Only explicit service identifiers, never substring checks such as "minio" in a URL.
 # Railway currently has no MinIO service; these are local Compose identities only.
 TRUSTED_S3_SERVICE_HOSTS = frozenset({"sahool-minio", "sahool-minio.railway.internal"})
@@ -172,6 +202,13 @@ ENDPOINT_ERROR_HINTS: dict[str, str] = {
     "invalid_ssl_flag": "S3_USE_SSL must be true, false or empty",
     "empty_endpoint": "set S3_ENDPOINT, e.g. http://sahool-minio:9000 under local Compose",
     "endpoint_must_be_host_only": "S3_ENDPOINT must be scheme://host[:port], no path or query",
+    "invalid_addressing_style": "S3_ADDRESSING_STYLE must be path (default) or virtual",
+    "virtual_style_requires_https_dns_endpoint": (
+        "S3_ADDRESSING_STYLE=virtual needs an https:// S3_ENDPOINT with a DNS host name"
+    ),
+    "virtual_style_invalid_bucket_name": (
+        "S3_ADDRESSING_STYLE=virtual needs S3_BUCKET to be one lowercase DNS label (a-z 0-9 -)"
+    ),
     "bucket_prefixed_endpoint_forbidden_in_path_style": (
         "remove the bucket from the S3_ENDPOINT host; set it in S3_BUCKET"
     ),

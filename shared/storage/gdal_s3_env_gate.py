@@ -56,10 +56,11 @@ def derive_gdal_env(environ: Mapping[str, str]) -> dict[str, str]:
         environ.get("S3_ALLOW_PLAINTEXT_LOOPBACK", "false"),
     )
     _policy.require_path_style_service_root(decision, bucket)
+    style = _policy.resolve_addressing_style(environ.get("S3_ADDRESSING_STYLE"), decision, bucket)
     return {
         "AWS_S3_ENDPOINT": decision.authority,
         "AWS_HTTPS": "YES" if decision.tls else "NO",
-        "AWS_VIRTUAL_HOSTING": "FALSE",
+        "AWS_VIRTUAL_HOSTING": "TRUE" if style == "virtual" else "FALSE",
     }
 
 
