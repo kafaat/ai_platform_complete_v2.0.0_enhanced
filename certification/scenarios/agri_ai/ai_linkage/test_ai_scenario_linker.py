@@ -69,6 +69,85 @@ class LinkageTests(unittest.TestCase):
         response = self.response(); response["rag_available"] = False; response["annotations"]["rag"] = []
         self.assertEqual(evaluate_advisor_response(self.binding, response)["status"], "BLOCKED")
 
+    def test_rag_is_not_required_for_non_knowledge_journey(self):
+        case = next(c for c in self.cases if c["id"] == "J07-C01")
+        binding = build_binding(case, tenant_id="tenant-A", field_id="fld_test123")
+        self.assertFalse(binding["knowledge_required"])
+        response = self.response()
+        response.update({
+            "rag_available": False,
+            "rag_unavailable_reason": "TENANT_CORPUS_EMPTY",
+            "confidence": None,
+            "confidence_unscored": {"soil": "no_numeric_confidence"},
+            "evidence_sources": [
+                {"key": "rag", "available": False, "count": 0, "result_status": "no_results"},
+                {"key": "knowledge_graph", "available": False, "count": 0, "result_status": "no_results"},
+            ],
+        })
+        response["annotations"]["rag"] = []
+        result = evaluate_advisor_response(binding, response)
+        self.assertEqual(result["status"], "ADVISOR_CONTRACT_PASS_ONLY")
+        self.assertEqual(result["domain_status"], "NOT_RUN")
+
+    def test_rag_absent_still_requires_a_declared_reason(self):
+        case = next(c for c in self.cases if c["id"] == "J07-C01")
+        binding = build_binding(case, tenant_id="tenant-A", field_id="fld_test123")
+        response = self.response()
+        response["rag_available"] = False
+        response["annotations"]["rag"] = []
+        self.assertEqual(evaluate_advisor_response(binding, response)["status"], "INCONCLUSIVE")
+
+    def test_rag_absence_never_masks_foreign_tenant_reference(self):
+        case = next(c for c in self.cases if c["id"] == "J07-C01")
+        binding = build_binding(case, tenant_id="tenant-A", field_id="fld_test123")
+        response = self.response()
+        response["rag_available"] = False
+        response["rag_unavailable_reason"] = "TENANT_CORPUS_EMPTY"
+        response["annotations"]["rag"][0]["tenant_id"] = "tenant-B"
+        self.assertEqual(evaluate_advisor_response(binding, response)["status"], "FAIL")
+
+    def test_1725_nullable_confidence_is_not_numeric_zero(self):
+        response = self.response()
+        response.update({
+            "confidence": None,
+            "confidence_unscored": {
+                "soil": "product_absent",
+                "weather": "no_numeric_confidence",
+                "spectral": "quality_not_validated",
+            },
+            "evidence_sources": [
+                {"key": "rag", "available": True, "count": 1, "result_status": "has_results"},
+                {"key": "knowledge_graph", "available": False, "count": 0, "result_status": "no_results"},
+            ],
+        })
+        self.assertEqual(evaluate_advisor_response(self.binding, response)["status"], "ADVISOR_CONTRACT_PASS_ONLY")
+
+    def test_invalid_claimed_confidence_type_or_non_finite_rejected(self):
+        for value in (True, "0.7", float("nan"), float("inf"), -0.01, 1.01):
+            with self.subTest(value=value):
+                response = self.response()
+                response["confidence"] = value
+                self.assertEqual(evaluate_advisor_response(self.binding, response)["status"], "FAIL")
+
+    def test_missing_rag_contract_verdicts_across_all_eighty(self):
+        counts = {}
+        for case in self.cases:
+            binding = build_binding(case, tenant_id="tenant-A", field_id="fld_test123")
+            response = self.response()
+            response["rag_available"] = False
+            response["rag_unavailable_reason"] = "TENANT_CORPUS_EMPTY"
+            response["annotations"]["rag"] = []
+            response["confidence"] = None
+            response["confidence_unscored"] = {"soil": "no_numeric_confidence"}
+            result = evaluate_advisor_response(binding, response)
+            counts[result["status"]] = counts.get(result["status"], 0) + 1
+            self.assertEqual(result["domain_status"], "NOT_RUN")
+        self.assertEqual(counts, {
+            "ADVISOR_CONTRACT_PASS_ONLY": 55,
+            "BLOCKED": 24,
+            "ADVISOR_NEGATIVE_CONTRACT_PASS_ONLY": 1,
+        })
+
     def test_empty_rag_hits_for_knowledge_case_blocked(self):
         response = self.response(); response["annotations"]["rag"] = []
         self.assertEqual(evaluate_advisor_response(self.binding, response)["status"], "BLOCKED")
