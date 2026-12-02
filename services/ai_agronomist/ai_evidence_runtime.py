@@ -726,6 +726,13 @@ def _source_count(value: Any) -> int:
         return 0
 
 
+def _unique_scene_count(imagery: dict[str, Any]) -> int | None:
+    count = imagery.get("unique_scene_dates")
+    if type(count) is int and count >= 0:
+        return count
+    return None
+
+
 def _ai_context_memory_lines(pack: dict[str, Any] | None) -> list[str]:
     """Compact, evidence-only summary of the 2-year field memory for prompt grounding."""
     if not pack:
@@ -747,12 +754,8 @@ def _ai_context_memory_lines(pack: dict[str, Any] | None) -> list[str]:
     if isinstance(imagery, dict):
         # Older accepted packs have total_dates but not unique_scene_dates.
         # A missing unique count is unknown, not zero indicator acquisitions.
-        unique = imagery.get("unique_scene_dates")
-        unique_text = (
-            str(unique)
-            if isinstance(unique, int) and not isinstance(unique, bool) and unique >= 0
-            else "غير معروف"
-        )
+        unique = _unique_scene_count(imagery)
+        unique_text = str(unique) if unique is not None else "غير معروف"
         lines.append(
             "  - المشاهد/المؤشرات التاريخية: "
             f"{unique_text} تاريخ التقاط فريد "
@@ -854,7 +857,10 @@ def _evidence_sources(
             {"key": "field_state", "label_ar": "حالة الحقل", "available": True, "count": 1}
         )
     if pack:
-        imagery = pack.get("imagery_timeline") or {}
+        imagery = pack.get("imagery_timeline")
+        imagery = imagery if isinstance(imagery, dict) else {}
+        scene_count = _unique_scene_count(imagery)
+        index_record_count = _source_count(imagery.get("total_dates"))
         weather = pack.get("weather_history") or {}
         operations = pack.get("operations_timeline") or {}
         drawings = pack.get("drawing_context") or {}
@@ -863,13 +869,10 @@ def _evidence_sources(
                 {
                     "key": "imagery_timeline",
                     "label_ar": "صور/مؤشرات سنتين",
-                    "available": _source_count(getattr(imagery, "get", lambda *_: 0)("total_dates"))
-                    > 0
-                    if isinstance(imagery, dict)
-                    else False,
-                    "count": _source_count(imagery.get("total_dates"))
-                    if isinstance(imagery, dict)
-                    else 0,
+                    "available": (scene_count if scene_count is not None else index_record_count)
+                    > 0,
+                    "count": scene_count,
+                    "index_record_count": index_record_count,
                 },
                 {
                     "key": "weather_history",
@@ -992,10 +995,20 @@ def _grounding_context_text(annotations: dict[str, Any]) -> str:
                 lines.append(f"  - {s} —{p}→ {o}")
     fs = annotations.get("canonical_field_state")
     if isinstance(fs, dict) and fs:
-        rs = fs.get("remote_sensing") or {}
         bits = []
-        if rs.get("ndvi_mean") is not None:
-            bits.append(f"NDVI={rs.get('ndvi_mean')} ({rs.get('ndvi_date', 'بلا تاريخ')})")
+        spectral = fs.get("spectral")
+        if isinstance(spectral, dict) and isinstance(indices := spectral.get("indices"), dict):
+            readings = []
+            for name in ("ndvi", "ndre", "ndmi", "msi"):
+                value = indices.get(name)
+                if type(value) is int or (type(value) is float and math.isfinite(value)):
+                    readings.append(f"{name.upper()}={value}")
+            if readings:
+                acquisition = spectral.get("acquisition_date") or "غير معروف"
+                quality = spectral.get("quality_status") or "غير معروف"
+                bits.append(
+                    f"{'، '.join(readings)} (تاريخ الالتقاط: {acquisition}؛ الجودة: {quality})"
+                )
         if fs.get("validity"):
             bits.append(f"صلاحية={fs.get('validity')}")
         if fs.get("farm_summary"):

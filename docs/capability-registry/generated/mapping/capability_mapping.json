@@ -32,7 +32,7 @@
       "raw": 3576
     },
     "test_dependency_files": 2136,
-    "test_dependency_edges": 5855,
+    "test_dependency_edges": 5860,
     "test_dependency_bounded_files": 1234,
     "test_dependency_unresolved_relations": 582
   },
@@ -28304,7 +28304,7 @@
           "score": 9
         },
         {
-          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1080",
+          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1093",
           "score": 9
         }
       ],
@@ -31303,7 +31303,7 @@
           "score": 12
         },
         {
-          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1080",
+          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1093",
           "score": 12
         },
         {
@@ -56268,7 +56268,7 @@
         {
           "source": "services/ai_agronomist/main.py",
           "kind": "import",
-          "line": 1
+          "line": 3
         }
       ],
       "unresolved": []
@@ -87558,18 +87558,44 @@
       "test": "tests_v9/test_field_ai_context_hardening_v49_5.py",
       "bounded": false,
       "unbounded_reasons": [
-        "reads_repository_data_file"
+        "reads_repository_data_file",
+        "tree_wide_scan"
       ],
       "edges": [
         {
+          "source": "services/ai_agronomist/ai_evidence_runtime.py",
+          "kind": "import",
+          "line": 115
+        },
+        {
           "source": "services/sahool-platform/api/field_context.py",
           "kind": "source_read",
-          "line": 22
+          "line": 33
+        },
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 113
+        },
+        {
+          "source": "services/sahool-platform/api/routers/field_ai_context.py",
+          "kind": "import",
+          "line": 113
         },
         {
           "source": "services/sahool-platform/api/routers/field_ai_context.py",
           "kind": "source_read",
-          "line": 9
+          "line": 13
+        },
+        {
+          "source": "services/sahool-platform/core/canonical_field_state.py",
+          "kind": "import",
+          "line": 147
+        },
+        {
+          "source": "services/sahool-platform/core/crop_intelligence/spectral.py",
+          "kind": "import",
+          "line": 148
         }
       ],
       "unresolved": []

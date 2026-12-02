@@ -332,6 +332,7 @@ async def read_ai_context_events(conn, field_id, tenant_id, limit):
             FROM events
             WHERE tenant_id = $2::uuid
               AND (entity_id = $1 OR payload->>'field_id' = $1)
+              AND event_type <> 'ai.suggestion.generated'
             ORDER BY occurred_at DESC
             LIMIT $3
             """,

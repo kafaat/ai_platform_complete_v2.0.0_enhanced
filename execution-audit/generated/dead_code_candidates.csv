@@ -60,7 +60,7 @@ medium,agriai-engine,function,is_supported,services/agriai-engine/sim_crop_regis
 medium,agriai-engine,function,simulation_capability_report,services/agriai-engine/simulation_capability.py,109,0,review_before_delete,False,False,False
 medium,agriai-engine,function,teardown_module,services/agriai-engine/tests/test_production_readiness_truth.py,60,0,review_before_delete,False,False,False
 medium,ai-agronomist,function,store_backend_name,services/ai_agronomist/agent_stores.py,365,0,review_before_delete,False,False,False
-medium,ai-agronomist,function,build_evidence_response,services/ai_agronomist/ai_evidence_runtime.py,1009,0,review_before_delete,False,False,False
+medium,ai-agronomist,function,build_evidence_response,services/ai_agronomist/ai_evidence_runtime.py,1022,0,review_before_delete,False,False,False
 medium,ai-agronomist,class,InMemoryFeedbackRepository,services/ai_agronomist/feedback_repository.py,32,0,review_before_delete,False,False,False
 medium,ai-agronomist,function,new_feedback_id,services/ai_agronomist/feedback_repository.py,73,0,review_before_delete,False,False,False
 medium,ai-agronomist,function,select_backend_name,services/ai_agronomist/field_boundary_backends.py,317,0,review_before_delete,False,False,False
@@ -135,7 +135,7 @@ medium,sahool-platform,function,ndvi_evidence_entry,services/sahool-platform/api
 medium,sahool-platform,function,highest_severity,services/sahool-platform/api/failure_modes.py,355,0,review_before_delete,False,False,False
 medium,sahool-platform,function,insert_tenant_grants,services/sahool-platform/api/farm_scope.py,100,0,review_before_delete,False,False,False
 medium,sahool-platform,function,monitoring_summary,services/sahool-platform/api/field_cameras.py,144,0,review_before_delete,False,False,False
-medium,sahool-platform,function,field_elevation_or_none,services/sahool-platform/api/field_context.py,524,0,review_before_delete,False,False,False
+medium,sahool-platform,function,field_elevation_or_none,services/sahool-platform/api/field_context.py,525,0,review_before_delete,False,False,False
 medium,sahool-platform,class,FieldLifecycleEngine,services/sahool-platform/api/field_lifecycle.py,95,0,review_before_delete,False,False,False
 medium,sahool-platform,function,build_field_runtime_payload,services/sahool-platform/api/field_runtime_cohesion.py,14,0,review_before_delete,False,False,False
 medium,sahool-platform,class,DailyTemp,services/sahool-platform/api/gdd_tracker.py,111,0,review_before_delete,False,False,False

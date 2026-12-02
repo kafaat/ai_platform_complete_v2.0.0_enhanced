@@ -11121,3 +11121,5 @@ The full local unit run exposed two additional test defects. The requirements co
   - حالتا O7 تفشلان على المحلِّل السابق.
   - حالة الخروج تفشل من دون المشغّل؛ وحالات O8 الثلاث تفشل مع المشغّل والشيفرة السابقة.
 - **ما لم يحدث:** لا تطبيق هجرة ولا دمج ولا نشر.
+
+- 2026-12-02 · `claude/advisor-context-honesty-20261202` · Added regressions for advisor event eviction, scene counts and canonical spectral grounding. Each fails on the `1c925fda` source before the three fixes in `field_context.py` and `ai_evidence_runtime.py`. [Gap registry](gaps/registry.md#2026-12-02--advisor-context-honesty).

@@ -10011,3 +10011,11 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
   - «الإيقاف غير المسوّى» ضمنيّ: الحجز يبقى `active` ويُحسب حتّى التسوية. لا يوجد سجلّ إيقاف مستقلّ، لأنّ قيد أنواع الأحداث ثابت.
   - القاعدة تربط التسوية بحجزها لا بالقياس: الحجم المثبت هو ما يبلغه دور التطبيق، كما في كلّ مسار تسوية.
   - تطبيق v298 ينتظر إذن المالك بالهجرات.
+
+## 2026-12-02 — Advisor context honesty
+
+| ID | Description | Source | Status |
+|---|---|---|---|
+| ADVISOR-CONTEXT-SELF-EVENT-EVICTION-01 | Advisor suggestion events consume the bounded field timeline before real field activity can be read. | `services/sahool-platform/api/field_context.py:327` | open — fix on branch `claude/advisor-context-honesty-20261202` |
+| ADVISOR-IMAGERY-SCENE-COUNT-01 | The imagery card counts index records as acquisitions when several indices share one acquisition date. | `services/ai_agronomist/ai_evidence_runtime.py:862` | open — fix on branch `claude/advisor-context-honesty-20261202` |
+| ADVISOR-GROUNDING-CANONICAL-SPECTRAL-01 | The advisor prompt reads a legacy key and omits the canonical spectral indices. | `services/ai_agronomist/ai_evidence_runtime.py:999` | open — fix on branch `claude/advisor-context-honesty-20261202` |
