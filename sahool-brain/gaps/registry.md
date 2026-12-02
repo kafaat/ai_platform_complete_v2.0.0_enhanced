@@ -9970,7 +9970,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
   - قياس محلّيّ على PG16 معزولة: `has_column_privilege('sahool_app_test', ..., 'budget_approved_by', 'INSERT')` صحيح، والدور بلا SUPERUSER وبلا BYPASSRLS.
 - **الإصلاح والشاهد:**
   - يرفض المشغّل `trg_water_allocation_budget_guard_approver` بالرمز `42501` كلّ كتابة لصفّ معتمد ما لم يكن الكاتب عضوًا في `sahool_water_budget_approver`. يُستثنى الاستهلاك المثبت والإلغاء أحاديّ الاتّجاه، لأنّهما يخفضان السلطة ولا يرفعانها.
-  - الدور NOLOGIN بلا أعضاء، يُنشئه `migrations/helpers/provision_water_budget_approver.psql`، الذي ينزع العضويّة عن دورَي التطبيق والمهامّ في كلّ تشغيل.
+  - الدور NOLOGIN بلا أعضاء، يُنشئه `migrations/helpers/provision_water_budget_approver.psql`، الذي ينزع العضويّة المباشرة عن دورَي التطبيق والمهامّ في كلّ تشغيل، ويفشل إن بلغ أحدهما الدور عبر منح متداخل. قبل إنشاء الدور يُرفض الجميع، والمستخدم الفائق ضمنًا.
   - الاختبار `tests_v9/test_aquifer_budget_live_pg.py::test_only_the_approver_role_writes_an_approved_budget` يفشل محلّيًّا من دون v296 (`DID NOT RAISE`)، وينجح الملفّ كلّه 22/22 مع v296.
 - **الحدود:**
   - الصفوف المعتمدة قبل v296 لا يُعاد التحقّق منها؛ استعلام المراجعة في وثيقة التصميم.

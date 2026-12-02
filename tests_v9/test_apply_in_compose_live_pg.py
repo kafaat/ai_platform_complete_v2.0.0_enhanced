@@ -444,3 +444,80 @@ def test_empty_and_repeated_catalog_entries_are_dropped_and_names_are_shown_sani
     )
     assert " files=x,status?PASS " in odd_line, odd_line
     assert odd_line.count("status=") == 1, "the input must not add a second status field"
+
+
+APPROVER_HELPER = ROOT / "migrations" / "helpers" / "provision_water_budget_approver.psql"
+
+
+def _sql(env: dict[str, str], sql: str) -> str:
+    out = subprocess.run(
+        ["psql", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", sql],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert out.returncode == 0, out.stderr
+    return out.stdout.strip()
+
+
+def _approver_helper(env: dict[str, str], runtime: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            "psql",
+            "-X",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-v",
+            f"app_role={runtime}",
+            "-v",
+            f"jobs_role={runtime}",
+            "-v",
+            f"dbname={env['PGDATABASE']}",
+            "-f",
+            str(APPROVER_HELPER),
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+
+
+def test_the_approver_helper_strips_a_direct_grant_and_refuses_a_nested_one(pg_env):
+    """v296 helper (O1 review, 2026-12-02): pg_has_role(..., 'MEMBER') is transitive.
+
+    A direct grant of sahool_water_budget_approver to a runtime role is revoked. A grant that
+    reaches it through an intermediate group would still pass the v296 trigger, so the helper
+    must exit non-zero and name the role rather than report success.
+    """
+    runtime, group = "sahool_cert_runtime_probe", "sahool_cert_nested_group"
+    _sql(
+        pg_env,
+        f"DROP ROLE IF EXISTS {runtime}; DROP ROLE IF EXISTS {group}; "
+        f"CREATE ROLE {runtime} NOLOGIN; CREATE ROLE {group} NOLOGIN;",
+    )
+    member = f"SELECT pg_has_role('{runtime}', 'sahool_water_budget_approver', 'MEMBER')"
+    try:
+        first = _approver_helper(pg_env, runtime)
+        assert first.returncode == 0, first.stderr
+
+        _sql(pg_env, f"GRANT sahool_water_budget_approver TO {runtime}")
+        assert _sql(pg_env, member) == "t"
+        direct = _approver_helper(pg_env, runtime)
+        assert direct.returncode == 0, direct.stderr
+        assert _sql(pg_env, member) == "f"
+
+        _sql(pg_env, f"GRANT sahool_water_budget_approver TO {group}; GRANT {group} TO {runtime}")
+        nested = _approver_helper(pg_env, runtime)
+        assert nested.returncode != 0
+        assert f"runtime role {runtime} still reaches sahool_water_budget_approver" in nested.stderr
+        assert _sql(pg_env, member) == "t"
+    finally:
+        _sql(
+            pg_env,
+            f"DROP ROLE IF EXISTS {runtime}; "
+            f"REVOKE sahool_water_budget_approver FROM {group}; DROP ROLE IF EXISTS {group};",
+        )

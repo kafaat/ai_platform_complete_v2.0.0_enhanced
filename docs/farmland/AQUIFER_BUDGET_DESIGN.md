@@ -253,8 +253,9 @@ budget and the MPC produced a plan from it. v296 closes it (see §6 O1).
     unchanged.
   - The role is a NOLOGIN group with no members, created by
     `migrations/helpers/provision_water_budget_approver.psql` from both bootstrap paths. The
-    helper strips the membership from the app and jobs roles on every run. Until the role exists,
-    only a superuser can write an approved budget (fail closed). The owner grants it to a named
+    helper strips a direct membership from the app and jobs roles on every run, and fails if
+    either still reaches the role through a nested grant. Until the role exists, nobody can write
+    an approved budget, a superuser included (fail closed). The owner grants it to a named
     approver login: `GRANT sahool_water_budget_approver TO <login>;`.
   - Not re-validated: approved rows written before v296. Review them with
     `SELECT id, tenant_id, budget_authority_ref, budget_version, budget_approved_by,

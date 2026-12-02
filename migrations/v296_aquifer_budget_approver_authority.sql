@@ -10,7 +10,8 @@
 --     revocation only lower the authority and stay with the app role.
 --   * declared_synthetic and legacy rows are unchanged.
 -- The role is created by migrations/helpers/provision_water_budget_approver.psql, never here.
--- Until it exists, nobody but a superuser can write an approved budget (fail closed).
+-- Until it exists, nobody can write an approved budget, a superuser included (fail closed).
+-- Once it exists, a superuser passes the membership check like any member.
 -- Rows approved before this migration are not re-validated; review them (see the design doc).
 BEGIN;
 SET LOCAL lock_timeout = '15s';

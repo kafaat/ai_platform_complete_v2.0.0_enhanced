@@ -29,3 +29,19 @@ JOIN pg_auth_members m ON m.member = r.oid
 JOIN pg_roles g ON g.oid = m.roleid AND g.rolname = 'sahool_water_budget_approver'
 WHERE r.rolname IN ('sahool_app', 'sahool_jobs', :'app_role', :'jobs_role')
 \gexec
+
+-- pg_has_role(..., 'MEMBER') is transitive: a runtime role that reaches the approver through an
+-- intermediate group still passes v296. Revoking that intermediate grant could break unrelated
+-- access, so fail and name the role instead of guessing (psql runs with ON_ERROR_STOP=1).
+-- A superuser passes pg_has_role for every role; runtime roles are forced NOSUPERUSER above and
+-- the managed-role check in apply_in_compose.sh reports one that is not, so it is skipped here.
+SELECT format(
+    'DO $refuse$ BEGIN RAISE EXCEPTION %L USING ERRCODE = %L; END $refuse$',
+    'runtime role ' || r.rolname || ' still reaches sahool_water_budget_approver through a nested '
+        || 'grant; revoke the intermediate membership',
+    '42501')
+FROM pg_roles r
+WHERE r.rolname IN ('sahool_app', 'sahool_jobs', :'app_role', :'jobs_role')
+  AND NOT r.rolsuper
+  AND pg_has_role(r.oid, 'sahool_water_budget_approver', 'MEMBER')
+\gexec
