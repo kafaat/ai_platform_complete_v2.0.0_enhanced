@@ -263,6 +263,8 @@ async def live():
 def _with_credentials(dsn: str, user: str, password: str) -> str:
     parts = urlsplit(dsn)
     host = parts.hostname or "localhost"
+    if ":" in host:  # urlsplit drops the brackets of an IPv6 literal; the netloc needs them back.
+        host = f"[{host}]"
     netloc = f"{quote(user)}:{quote(password)}@{host}" + (f":{parts.port}" if parts.port else "")
     return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
 
@@ -1565,7 +1567,9 @@ async def test_only_the_approver_role_writes_an_approved_budget(live):
         await _refused(app, update.format(change), row, sqlstate="42501")
     await _scope(approver, tenant)
     await approver.execute(update.format("daily_allocation_m3 = 3000, budget_version = 'v2'"), row)
-    # Revocation lowers authority, so the app role may revoke; it cannot reinstate.
+    # Revocation lowers authority, so the app role may revoke. Reinstating raises it: v293
+    # accepts a reinstatement that carries a new budget_version (the change below does), so
+    # v296 is the only guard that refuses it for the app role.
     await app.execute(
         update.format("budget_revoked_at = NOW(), budget_revocation_reason = 'cert revoke'"),
         row,
@@ -1579,7 +1583,7 @@ async def test_only_the_approver_role_writes_an_approved_budget(live):
                 ),
                 row,
             )
-    assert exc.value.sqlstate in {"42501", "55000", "23514"}, exc.value
+    assert exc.value.sqlstate == "42501", exc.value
     final = await app.fetchrow(
         "SELECT daily_allocation_m3, daily_used_m3, budget_version, budget_approved_by, "
         "budget_revoked_at IS NOT NULL AS revoked FROM irrigation_water_allocations WHERE id = $1",
