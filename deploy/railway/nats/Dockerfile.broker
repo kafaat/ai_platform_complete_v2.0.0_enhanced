@@ -1,0 +1,28 @@
+# SAHOOL Railway NATS broker — thin adapter over the compose-pinned image.
+# Build context = repository root (railway: RAILWAY_DOCKERFILE_PATH=deploy/railway/nats/Dockerfile.broker).
+# Source contracts retained byte-for-byte: nats/nats.conf (auth/ACL/JetStream limits), nats/start-nats.sh
+# (password quoting), scripts/tls/ensure_service_tls.sh (production TLS verifier). Nothing here edits them.
+FROM nats:2-alpine@sha256:ad7a43eb7e3337c3c38ce5d784d1461791f95f730f252d2b25eee699752a0ca3
+
+# openssl: the copied verifier needs the CLI. Build-time dependency only (Alpine mirror).
+RUN apk add --no-cache openssl \
+    && addgroup -g 10001 -S natsrun \
+    && adduser -S -D -H -u 10001 -G natsrun -s /sbin/nologin natsrun \
+    && mkdir -p /etc/nats /data \
+    && ln -s /data/nats/tls/server /etc/nats/tls \
+    && printf '%s\n' 'nats:2-alpine@sha256:ad7a43eb7e3337c3c38ce5d784d1461791f95f730f252d2b25eee699752a0ca3' \
+        > /etc/nats/IMAGE_PIN
+
+COPY nats/nats.conf /etc/nats/nats.conf
+COPY nats/start-nats.sh /etc/nats/start-nats.sh
+COPY scripts/tls/ensure_service_tls.sh /etc/nats/ensure_service_tls.sh
+COPY deploy/railway/nats/broker-entrypoint.sh /etc/nats/broker-entrypoint.sh
+RUN chmod 0555 /etc/nats/start-nats.sh /etc/nats/ensure_service_tls.sh /etc/nats/broker-entrypoint.sh \
+    && chmod 0444 /etc/nats/nats.conf /etc/nats/IMAGE_PIN
+
+# Railway mounts the volume (planned: /data, 3072 MB) root-owned; deploy/railway/nats/Dockerfile.init
+# hands it to 10001:10001 beforehand. The broker never chowns and never runs as root.
+USER 10001:10001
+EXPOSE 4222
+ENTRYPOINT ["/bin/sh", "/etc/nats/broker-entrypoint.sh"]
+CMD ["nats-server"]

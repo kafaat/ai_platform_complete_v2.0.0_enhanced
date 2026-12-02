@@ -1,0 +1,11 @@
+# SAHOOL Railway NATS volume initializer — an explicitly invoked ONE-SHOT job, never the broker.
+# Build context = repository root. Runs as root ONLY to set ownership 10001:10001 on a NEW EMPTY volume
+# (and to run the production TLS gate); the broker image runs as 10001. Deploy it as a separate service
+# with restartPolicy NEVER, mount the same volume at /data, run once, then remove the service.
+FROM nats:2-alpine@sha256:ad7a43eb7e3337c3c38ce5d784d1461791f95f730f252d2b25eee699752a0ca3
+RUN apk add --no-cache openssl
+COPY scripts/tls/ensure_service_tls.sh /opt/init/ensure_service_tls.sh
+COPY deploy/railway/nats/init-nats-volume.sh /opt/init/init-nats-volume.sh
+RUN chmod 0555 /opt/init/*.sh
+USER root
+ENTRYPOINT ["/bin/sh", "/opt/init/init-nats-volume.sh"]

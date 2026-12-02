@@ -1,0 +1,16 @@
+# SAHOOL Railway NATS acceptance job — bounded, manually triggered, no listener, no cron, no app imports.
+# Build context = repository root.  Also ships the client CA materializer, so a job start command is:
+#   python /opt/nats/nats_ca_materialize.py -- python /opt/nats/nats_acceptance.py --stage preflight
+# Run it as a Railway job service with cronSchedule UNSET and restartPolicy NEVER.
+FROM python:3.11-slim-bookworm
+WORKDIR /opt/nats
+COPY deploy/railway/nats/requirements-acceptance.txt /tmp/requirements-acceptance.txt
+RUN pip install --no-cache-dir -r /tmp/requirements-acceptance.txt
+# The ORIGINAL stream contract (plan/apply/drift) — imported, not re-implemented.
+COPY shared/__init__.py /opt/nats/shared/__init__.py
+COPY shared/nats_stream_contract.py /opt/nats/shared/nats_stream_contract.py
+COPY deploy/railway/nats/nats_acceptance.py deploy/railway/nats/nats_acl_matrix.py deploy/railway/nats/nats_ca_materialize.py /opt/nats/
+RUN useradd -u 10002 -M -s /usr/sbin/nologin accept && mkdir -p /receipts && chown 10002:10002 /receipts
+ENV PYTHONPATH=/opt/nats PYTHONUNBUFFERED=1
+USER 10002:10002
+ENTRYPOINT ["python", "/opt/nats/nats_ca_materialize.py", "--", "python", "/opt/nats/nats_acceptance.py"]
