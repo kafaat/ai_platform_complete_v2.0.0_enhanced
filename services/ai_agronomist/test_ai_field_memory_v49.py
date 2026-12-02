@@ -66,6 +66,51 @@ def test_evidence_sources_expose_user_facing_source_cards():
     assert next(s for s in sources if s["key"] == "imagery_timeline")["count"] == 8
 
 
+def test_rag_corpus_empty_is_not_reported_as_transport_outage():
+    sources = _evidence_sources(
+        {"annotations": []},
+        {"edges": []},
+        None,
+        rag_retrieval={"available": False, "reason_code": "TENANT_CORPUS_EMPTY"},
+        knowledge_graph_available=True,
+        knowledge_graph_queried=True,
+    )
+    by_key = {source["key"]: source for source in sources}
+    assert by_key["rag"]["result_status"] == "no_results"
+    assert by_key["rag"]["available"] is False
+    assert by_key["knowledge_graph"]["result_status"] == "no_results"
+    assert by_key["knowledge_graph"]["available"] is False
+
+
+def test_unavailable_dependencies_stay_unavailable_and_not_queried_is_explicit():
+    sources = _evidence_sources(
+        {"annotations": []},
+        {"edges": []},
+        None,
+        rag_retrieval={"available": False, "reason_code": "rag_transport_unavailable"},
+        knowledge_graph_available=False,
+        knowledge_graph_queried=True,
+    )
+    assert [s["result_status"] for s in sources[:2]] == ["unavailable", "unavailable"]
+    not_queried = _evidence_sources(
+        {"annotations": []}, {"edges": []}, None, knowledge_graph_queried=False
+    )
+    assert not_queried[1]["result_status"] == "not_queried"
+
+
+def test_only_usable_refs_are_counted_as_available():
+    sources = _evidence_sources(
+        {"annotations": [{"chunk_id": "approved"}]},
+        {"edges": [{"edge_id": "governed"}]},
+        None,
+        rag_retrieval={"available": True},
+        knowledge_graph_available=True,
+        knowledge_graph_queried=True,
+    )
+    assert [s["result_status"] for s in sources[:2]] == ["has_results", "has_results"]
+    assert all(s["available"] is True for s in sources[:2])
+
+
 def test_legacy_pack_reports_unknown_not_zero_unique_scene_dates():
     pack = _pack()
     pack["imagery_timeline"]["total_dates"] = 12

@@ -11129,3 +11129,11 @@ The full local unit run exposed two additional test defects. The requirements co
 - **الفجوات:** `AI-EVIDENCE-QUALITY-STRUCTURAL-ZERO-01` (مرشّح إصلاح)، `CANONICAL-PRODUCTS-EMIT-NO-CALIBRATED-CONFIDENCE-01` (قرار مالك).
 - **القياس المحلّيّ:** `tests_v9/test_ai_evidence_quality_not_measured.py` 7/7، `tests_v9/test_readiness_software_repairs.py` أخضر، vitest 17/17، `tsc` نظيف.
 - **ما لم يحدث:** لا دمج ولا نشر ولا تعديل Railway.
+
+### 2026-12-02 — رقعة حالات مصادر الأدلّة (RAG/KG) على فرع الصدق نفسه
+
+- **المصدر:** رقعة مراجعة أرسلها المالك (`SAHOOL_Advisor_Evidence_State_Fix_2026-12-02.zip`، أداة تطبيق بمراسٍ ثابتة على 1c925fda). قُرئت كاملةً قبل التشغيل، وطابقت بصماتها `SHA256SUMS.txt`.
+- **التحقّق من الافتراضات في الشيفرة:** `kg_available` = حالة KG < 400؛ KG لا يُستعلم بلا `retrieval_crop`؛ `TENANT_CORPUS_EMPTY` ضمن `_RAG_UNAVAILABLE_REASON_CODES`.
+- **التطبيق:** ٩ مراسٍ كما هي، ومرساتا الاستيراد نُقلتا يدويّاً لأنّ هذا الفرع غيّر سطر الاستيراد نفسه. الفجوة: `AI-ADVISOR-EVIDENCE-SOURCE-EMPTY-SHOWN-AS-OUTAGE-01`.
+- **وقياس جانبيّ:** حالة التقييم الذهبيّ `missing_evidence.no_sources` كانت تتوقّع `low_confidence` لثقة 0 غير مقيسة؛ صارت `confidence_unavailable` (`cases_revision` 2026-12-02.1).
+- **القياس المحلّيّ:** pytest 87 + 4 xfail؛ vitest 542/542؛ `tsc` و`eslint` نظيفان؛ اختبارات الرقعة نفسها 10/10.

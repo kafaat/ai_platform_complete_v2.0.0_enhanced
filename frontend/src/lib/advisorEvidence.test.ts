@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  advisoryNotices, auditNotPersistedText, citationsFromAnnotations, confidenceNotMeasuredText, ragUnavailableText,
-  sourceBadgeText, unverifiedReferenceCount,
+  advisoryNotices, auditNotPersistedText, citationsFromAnnotations, confidenceNotMeasuredText, evidenceSourceText,
+  ragUnavailableText, sourceBadgeText, unverifiedReferenceCount,
 } from './advisorEvidence';
 
 describe('citationsFromAnnotations', () => {
@@ -80,6 +80,29 @@ describe('ragUnavailableText', () => {
     expect(ragUnavailableText(false, 'TENANT_CORPUS_EMPTY')).toBe('لا توجد قاعدة معرفة مراجَعة لهذا الحساب بعد');
     expect(ragUnavailableText(false, 'rag_upstream_http_503')).toContain('rag_upstream_http_503');
     expect(ragUnavailableText(false, null)).toBe('المراجع غير متاحة لهذه الإجابة');
+  });
+});
+
+describe('evidenceSourceText', () => {
+  it('distinguishes a reachable KG with no edges from an outage', () => {
+    expect(evidenceSourceText({ key: 'knowledge_graph', label_ar: 'Knowledge Graph', count: 0, available: false, result_status: 'no_results' })).toBe('Knowledge Graph · 0 · لا نتائج');
+    expect(evidenceSourceText({ key: 'knowledge_graph', count: 0, available: false, result_status: 'unavailable' })).toBe('knowledge_graph · 0 · غير متاح');
+  });
+
+  it('distinguishes an empty tenant corpus from a transport outage', () => {
+    expect(evidenceSourceText({ key: 'rag', label_ar: 'RAG', count: 0, available: false, result_status: 'no_results' })).toBe('RAG · 0 · لا نتائج');
+    expect(evidenceSourceText({ key: 'rag', label_ar: 'RAG', count: 0, available: false, result_status: 'unavailable' })).toBe('RAG · 0 · غير متاح');
+  });
+
+  it('does not equate no query, unknown availability and usable evidence', () => {
+    expect(evidenceSourceText({ key: 'knowledge_graph', count: 0, available: false, result_status: 'not_queried' })).toContain('لم يُستعلم');
+    expect(evidenceSourceText({ key: 'knowledge_graph', count: 0, result_status: 'unknown' })).toContain('الحالة غير مؤكدة');
+    expect(evidenceSourceText({ key: 'rag', count: 2, available: true, result_status: 'has_results' })).toBe('rag · 2');
+  });
+
+  it('preserves the legacy behavior for responses without result_status', () => {
+    expect(evidenceSourceText({ key: 'rag', count: 0, available: false })).toBe('rag · 0 · غير متاح');
+    expect(evidenceSourceText({ key: 'rag', count: 0 })).toContain('التوافر غير مؤكّد');
   });
 });
 

@@ -35,8 +35,8 @@ import { useSelectedField } from '../hooks/useSelectedField';
 import { kongApi } from '../services/api';
 import { describeAdvisorFailure } from '../lib/advisorError';
 import {
-  advisoryNotices, auditNotPersistedText, citationsFromAnnotations, confidenceNotMeasuredText, ragUnavailableText,
-  sourceBadgeText, unverifiedReferenceCount, type AdvisorCitation, type AdvisorNotices,
+  advisoryNotices, auditNotPersistedText, citationsFromAnnotations, confidenceNotMeasuredText, evidenceSourceText,
+  ragUnavailableText, sourceBadgeText, unverifiedReferenceCount, type AdvisorCitation, type AdvisorNotices,
 } from '@/lib/advisorEvidence';
 import { FieldBoundaryProposalPanel } from '../components/maphub/FieldBoundaryProposalPanel';
 import { ProductivityZonesPanel } from '../components/maphub/ProductivityZonesPanel';
@@ -77,7 +77,7 @@ interface FieldAiContextPack {
 // نموذج ذكاء قابل للاختيار (يأتي من كتالوج AI_MODELS عبر /api/v1/ai/models).
 interface AiModel { id: string; label: string }
 interface AiModelsCatalog { provider?: string; default_model?: string | null; available?: boolean; models?: AiModel[] }
-interface AiEvidenceSource { key: string; label_ar?: string; available?: boolean; count?: number }
+interface AiEvidenceSource { key: string; label_ar?: string; available?: boolean; count?: number; result_status?: string }
 // شفافيّة الـHarness (V55 المرحلة ٥): ماذا يرى الوكيل، قدراته، أدواته، وموافقاته.
 interface HarnessToolCall { tool?: string; outcome?: string; risk?: string; requires_approval?: boolean; reason?: string; data?: Record<string, unknown> | null }
 interface HarnessApproval { id?: string; tool?: string; risk?: string; status?: string; params?: Record<string, unknown>; capability?: string }
@@ -110,13 +110,6 @@ interface AiChatResponse {
   audit_event?: unknown;
 }
 const MODEL_STORE_KEY = 'sahool.ai.model';
-
-function evidenceSourceText(src: AiEvidenceSource): string {
-  const label = src.label_ar || src.key;
-  const description = typeof src.count === 'number' ? `${label} · ${src.count}` : label;
-  if (src.available === true) return description;
-  return `${description} · ${src.available === false ? 'غير متاح' : 'التوافر غير مؤكّد'}`;
-}
 
 function toolDataFor(harness: HarnessTransparency | undefined, toolName: string): Record<string, unknown> | null {
   const found = harness?.tool_calls?.find((tc) => tc.tool === toolName && tc.data && typeof tc.data === 'object');

@@ -10033,3 +10033,15 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — قرار مالك. لم يُبدأ.
 - **المصدر:** كما في `AI-EVIDENCE-QUALITY-STRUCTURAL-ZERO-01` (الطقس والتربة بلا ثقة؛ الطيف ثقة نصّيّة داخل `water_stress` أساسها `single_spectral_dependency_group`).
 - **ما يلزم:** لكلّ مالك (weather-service · soil-service · raster-service) منهجيّة معايرة موثّقة تُنتج `confidence` في [0,1] على المنتج القانونيّ، مع شاهد معايرة. لا يُشتقّ الرقم في المُقيِّم من حالة الجودة وحدها، لأنّ ذلك يُلغي ضمانة «التوفّر وحده لا يمنح درجة» (`ai_evidence_runtime.py`، تعليق المُقيِّم).
+
+## AI-ADVISOR-EVIDENCE-SOURCE-EMPTY-SHOWN-AS-OUTAGE-01 — «لا نتائج» من KG/RAG تُعرض «غير متاح» كأنّها عطل
+
+- **الحالة:** open — الإصلاح مقترح على الفرع `claude/ai-evidence-confidence-honesty-20261202` (رقعة مراجعة خارجيّة أرسلها المالك 2026-12-02، مُطبَّقة بمراسيها على هذا الفرع)، غير مدموج وغير منشور.
+- **المصدر:**
+  - `services/ai_agronomist/ai_evidence_runtime.py` (`_evidence_sources` على `origin/main` 1c925fda): `available` = عدد المقتطفات/الحواف > 0 فقط.
+  - `frontend/src/sections/ChatbotPage.tsx:114` على `origin/main`: `available=false` ⇒ «غير متاح» — فـKG أجاب HTTP 200 بصفر حواف، وRAG ردّ 424 `TENANT_CORPUS_EMPTY`، يُعرضان عطلاً.
+- **الإصلاح والشاهد:**
+  - `result_status` مستقلّ لكلّ مصدر: `has_results` · `no_results` (KG < 400 بلا حواف، أو RAG ناجح بلا مقتطفات، أو `TENANT_CORPUS_EMPTY`) · `unavailable` (نقل/خدمة) · `not_queried` (لا محصول موثوق) · `unknown`. ومعنى `available` باقٍ «دليل قابل للاستخدام»، ولا يرفع أيّ ثقة.
+  - `evidenceSourceText` انتقل إلى `frontend/src/lib/advisorEvidence.ts` ويقرأ `result_status`، وردّ بلا الحقل يحتفظ بالعرض القديم.
+  - الشواهد: `services/ai_agronomist/test_ai_field_memory_v49.py` (ثلاث حالات) و`frontend/src/lib/advisorEvidence.test.ts` (`evidenceSourceText`).
+- **الحدود:** لا يملأ قاعدة المعرفة ولا علاقات KG للذرة، ولا يمسّ التوليد (`AI_GENERATION_ENABLED`) ولا التأريض. تطبيق الجوّال لا يقرأ `result_status` بعد.

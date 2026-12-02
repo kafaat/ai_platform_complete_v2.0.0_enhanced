@@ -861,19 +861,56 @@ def _field_memory_evidence_ids(pack: dict[str, Any] | None) -> list[str]:
 
 
 def _evidence_sources(
-    rag_payload: dict[str, Any], kg_payload: dict[str, Any], field_state: dict[str, Any] | None
+    rag_payload: dict[str, Any],
+    kg_payload: dict[str, Any],
+    field_state: dict[str, Any] | None,
+    *,
+    rag_retrieval: dict[str, Any] | None = None,
+    knowledge_graph_available: bool | None = None,
+    knowledge_graph_queried: bool | None = None,
 ) -> list[dict[str, Any]]:
-    """User-facing evidence cards, without leaking raw private payloads or secrets."""
+    """Evidence cards distinguish search outcome from service availability.
+
+    `available` retains its existing meaning: *usable evidence exists*. In
+    particular, an empty/quarantined RAG corpus never becomes usable. The new
+    `result_status` is presentation-only and carries no decision authority.
+    """
     pack = _extract_ai_context_pack(field_state)
     rag_count = len(rag_payload.get("annotations", []) or [])
     kg_count = len(kg_payload.get("edges", []) or [])
+    rag_result_status = "has_results" if rag_count > 0 else "unknown"
+    if not rag_count and isinstance(rag_retrieval, dict):
+        if (
+            rag_retrieval.get("reason_code") == "TENANT_CORPUS_EMPTY"
+            or rag_retrieval.get("available") is True
+        ):
+            rag_result_status = "no_results"
+        elif rag_retrieval.get("available") is False:
+            rag_result_status = "unavailable"
+    if kg_count:
+        kg_result_status = "has_results"
+    elif knowledge_graph_queried is False:
+        kg_result_status = "not_queried"
+    elif knowledge_graph_available is True:
+        kg_result_status = "no_results"
+    elif knowledge_graph_available is False:
+        kg_result_status = "unavailable"
+    else:
+        kg_result_status = "unknown"
     sources: list[dict[str, Any]] = [
-        {"key": "rag", "label_ar": "RAG", "available": rag_count > 0, "count": rag_count},
+        {
+            "key": "rag",
+            "label_ar": "RAG",
+            "available": rag_count > 0,
+            "count": rag_count,
+            "result_status": rag_result_status,
+        },
         {
             "key": "knowledge_graph",
             "label_ar": "Knowledge Graph",
             "available": kg_count > 0,
             "count": kg_count,
+            "result_status": kg_result_status,
         },
     ]
     if isinstance(field_state, dict):
@@ -1274,7 +1311,14 @@ async def build_evidence_response(
     )
     # Keep order, remove duplicates, and cap the user-facing evidence list.
     evidence_ids = list(dict.fromkeys(evidence_ids))[:30]
-    evidence_sources = _evidence_sources(rag_payload, kg_payload, field_state)
+    evidence_sources = _evidence_sources(
+        rag_payload,
+        kg_payload,
+        field_state,
+        rag_retrieval=rag_retrieval,
+        knowledge_graph_available=kg_available,
+        knowledge_graph_queried=bool(retrieval_crop),
+    )
     confidence, confidence_unscored = _confidence_assessment(field_state)
     available_sources = [s["label_ar"] for s in evidence_sources if s.get("available")]
     answer_ar = (

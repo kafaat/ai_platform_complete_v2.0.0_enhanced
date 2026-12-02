@@ -3775,7 +3775,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d1a84596e966bc6803281909f5bf309501441a2cc92cdf0ad87590a8a846b615"
+          "content": "3896c384791627970c5fdccc173f634b833b92247bdcd17a62473d3c8182e908"
         }
       ],
       "name": "frontend/src/lib/advisorEvidence.test.ts",
@@ -3785,7 +3785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4730597b5086202fe000a444c6bea7318312022708f4803d0b490af8bb60180d"
+          "content": "57076d557d270317db32e94697d0e028eb0278eb494f6bd24733c5102eb75141"
         }
       ],
       "name": "frontend/src/lib/advisorEvidence.ts",
@@ -6105,7 +6105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5a7d575f3f924dc1a85e747c80f08a5025362e775d44f0b23b6fb6410621a95c"
+          "content": "068c6c1e129e88fe8627642788de5736bb5f617e0b02c3440985eb61ce90a1a6"
         }
       ],
       "name": "frontend/src/sections/ChatbotPage.tsx",
@@ -19005,7 +19005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0a07d5aa4740f451788d9cf773b38c0786547a92e13cf785ea36cdfe1f0b362c"
+          "content": "8e5474a0118b27945c4c06a2dd89f858345e5144ad171b04759e883c30151f3d"
         }
       ],
       "name": "services/ai_agronomist/ai_evidence_runtime.py",
@@ -19345,7 +19345,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8621a590a882e7c78925304a54822a5a6a202432a1840a84c1608ed85709e01c"
+          "content": "10bc9fd1973e60ea9838d8342458f52abbcf01f9f98dd888581a45a7cb05bc9a"
         }
       ],
       "name": "services/ai_agronomist/test_ai_field_memory_v49.py",

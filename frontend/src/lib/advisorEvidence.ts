@@ -22,7 +22,7 @@ export interface AdvisorNotices {
   evidenceMissing: string[];
 }
 
-interface EvidenceSourceLike { key: string; label_ar?: string; available?: boolean }
+interface EvidenceSourceLike { key: string; label_ar?: string; available?: boolean; count?: number; result_status?: string }
 
 const LIMITATION_LABELS: Record<string, string> = {
   generation_failed_evidence_only: 'فشل التوليد — أدلّة فقط',
@@ -163,6 +163,25 @@ export function confidenceNotMeasuredText(confidence: unknown, unscored: unknown
       })
     : [];
   return parts.length ? `جودة الدليل غير مقيسة — ${parts.join(' · ')}` : 'جودة الدليل غير مقيسة';
+}
+
+// Presentation status is distinct from `available`, which means that the
+// answer actually contains usable evidence. A reachable KG with zero edges
+// must not be announced as an outage; the same applies to a tenant RAG corpus
+// with no approved readable content. Older responses retain legacy wording.
+export function evidenceSourceText(src: EvidenceSourceLike): string {
+  const label = src.label_ar || src.key;
+  const description = typeof src.count === 'number' ? `${label} · ${src.count}` : label;
+  switch (src.result_status) {
+    case 'no_results': return `${description} · لا نتائج`;
+    case 'unavailable': return `${description} · غير متاح`;
+    case 'not_queried': return `${description} · لم يُستعلم`;
+    case 'unknown': return `${description} · الحالة غير مؤكدة`;
+    case 'has_results': return description;
+    default: return src.available === true
+      ? description
+      : `${description} · ${src.available === false ? 'غير متاح' : 'التوافر غير مؤكّد'}`;
+  }
 }
 
 // The badge names only the sources this answer actually had.
