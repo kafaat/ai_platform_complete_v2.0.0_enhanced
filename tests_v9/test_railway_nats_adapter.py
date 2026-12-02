@@ -1482,10 +1482,24 @@ class FakeSub:
         return None
 
 
+def _durable_facts(durable):
+    return {
+        "name": durable,
+        "filter": {d: s for s, d in acc.DURABLES}[durable],
+        "created": dt.datetime(2026, 12, 2, 0, 0, 5, tzinfo=dt.UTC).isoformat(),
+        "deliver_subject": "_INBOX.orig",
+        "ack_policy": "explicit",
+        "ack_wait": 120,
+        "max_deliver": -1,
+        "deliver_policy": "all",
+    }
+
+
 class ReadJS(FakeJS):
-    def __init__(self, events, deliveries, ack_floor=0, created=None):
+    def __init__(self, events, deliveries, ack_floor=0, created=None, consumer_override=None):
         super().__init__(events)
         self.deliveries, self.ack_floor, self.created = deliveries, ack_floor, created
+        self.override = consumer_override or {}
 
     async def stream_info(self, name):
         return _ns(
@@ -1494,10 +1508,23 @@ class ReadJS(FakeJS):
         )
 
     async def consumer_info(self, stream, durable):
+        facts = {
+            **_durable_facts(durable),
+            **self.override.get(durable, self.override.get("*", {})),
+        }
         return _ns(
             num_ack_pending=0,
             ack_floor=_ns(stream_seq=self.ack_floor),
-            config=_ns(durable_name=durable),
+            created=dt.datetime.fromisoformat(facts["created"]),
+            config=_ns(
+                durable_name=facts["name"],
+                filter_subject=facts["filter"],
+                ack_policy=facts["ack_policy"],
+                ack_wait=facts["ack_wait"],
+                max_deliver=facts["max_deliver"],
+                deliver_policy=facts["deliver_policy"],
+                deliver_subject=facts["deliver_subject"],
+            ),
         )
 
     async def subscribe_bind(self, stream, consumer, config, manual_ack):
@@ -1514,6 +1541,7 @@ def _read_setup(
     drop=None,
     ack_fail=None,
     ack_floor=0,
+    consumer_override=None,
 ):
     cfg = _cfg(tmp_path)
     cfg["read_timeout"] = 0.3
@@ -1526,6 +1554,7 @@ def _read_setup(
             "run_id": cfg["run_id"],
             "server_id": "SRV1",
             "stream_created": stream_created,
+            "durables": [_durable_facts(d) for _s, d in acc.DURABLES],
             "messages": [
                 {**{k: v for k, v in m.items() if k != "data"}, "stream_seq": i + 1}
                 for i, m in enumerate(msgs)
@@ -1542,7 +1571,7 @@ def _read_setup(
                 m, i + 1, events, str(tmp_path), cfg["run_id"], data=data, ack_fails=(ack_fail == i)
             )
         )
-    js = ReadJS(events, deliveries, ack_floor=ack_floor)
+    js = ReadJS(events, deliveries, ack_floor=ack_floor, consumer_override=consumer_override)
 
     async def fake_connect(cfg_, identity=None, **kw):
         nc = FakeNC(js)
@@ -2123,3 +2152,160 @@ def test_another_stream_aborts_preflight_before_any_acl_probe(monkeypatch):
     assert any(
         c["name"] == "stream_inventory_empty_before_acl_probes" and not c["ok"] for c in rep.checks
     )
+
+
+# ── round 5: consumer identity gate, verified-receipt binding, preflight barrier ─
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"created": "2026-12-03T00:00:00+00:00"},  # deleted and recreated durable
+        {"ack_policy": "none"},
+        {"ack_policy": "all"},
+        {"ack_wait": 30},
+        {"max_deliver": 5},
+        {"deliver_policy": "last"},
+        {"filter": "sahool.>"},
+        {"deliver_subject": "other.inbox"},  # not an _INBOX
+        {"deliver_subject": "_INBOX.recreated"},  # differs from the original consumer
+    ],
+)
+def test_altered_or_recreated_durable_fails_before_any_bind_or_ack(tmp_path, monkeypatch, override):
+    events: list[str] = []
+    cfg, _msgs, js = _read_setup(tmp_path, monkeypatch, events, consumer_override={"*": override})
+    bound: list[str] = []
+    real_bind = js.subscribe_bind
+
+    async def spy(*a, **k):
+        bound.append(k.get("consumer"))
+        return await real_bind(*a, **k)
+
+    js.subscribe_bind = spy
+    rep = acc.Report("read", cfg["run_id"])
+    asyncio.run(acc.stage_read(cfg, rep))
+    assert not rep.ok and bound == []
+    assert [e for e in events if e.startswith("ack")] == []
+    assert any(
+        c["name"].startswith("durable_identity_matches_write_receipt:") and not c["ok"]
+        for c in rep.checks
+    )
+    assert not Path(acc.receipt_path(cfg, "read-verified")).exists()
+    assert not Path(acc.receipt_path(cfg, "read")).exists()
+
+
+def test_recreated_durable_cannot_turn_ack_floor_into_already_acked(tmp_path, monkeypatch):
+    events: list[str] = []
+    cfg, msgs, _js = _read_setup(tmp_path, monkeypatch, events, ack_fail=1)
+    asyncio.run(acc.stage_read(cfg, acc.Report("read", cfg["run_id"])))  # leaves read-verified
+    events2: list[str] = []
+    js2 = ReadJS(
+        events2,
+        {},
+        ack_floor=2,  # a recreated consumer that merely reports a high ack floor
+        consumer_override={"*": {"created": "2026-12-09T00:00:00+00:00"}},
+    )
+
+    async def fake_connect(cfg_, identity=None, **kw):
+        nc = FakeNC(js2)
+        nc._server_info = {"server_id": "SRV2", "version": "2.14.6"}
+        return acc.Conn(nc, [])
+
+    monkeypatch.setattr(acc, "connect", fake_connect)
+    rep2 = acc.Report("read", cfg["run_id"])
+    asyncio.run(acc.stage_read(cfg, rep2))
+    assert not rep2.ok
+    assert not any(c["name"].startswith("stored_message_already_acked") for c in rep2.checks)
+    assert [e for e in events2 if e.startswith("ack")] == []
+    assert not Path(acc.receipt_path(cfg, "read")).exists()
+
+
+def test_read_verified_preserves_identity_and_is_bound_to_the_write_receipt(tmp_path, monkeypatch):
+    events: list[str] = []
+    cfg, _msgs, _js = _read_setup(tmp_path, monkeypatch, events)
+    asyncio.run(acc.stage_read(cfg, acc.Report("read", cfg["run_id"])))
+    write = acc.load_receipt(cfg, "write")
+    verified = acc.load_receipt(cfg, "read-verified")
+    assert verified["write_receipt_sha256"] == write["digest_sha256"]
+    assert verified["durables"] == sorted(write["durables"], key=lambda d: d["name"])
+    assert {d["created"] for d in verified["durables"]} == {
+        _durable_facts(acc.DURABLES[0][1])["created"]
+    }
+
+
+def test_a_verified_receipt_not_bound_to_the_write_receipt_is_refused(tmp_path, monkeypatch):
+    events: list[str] = []
+    cfg, _msgs, _js = _read_setup(tmp_path, monkeypatch, events, ack_fail=1)
+    asyncio.run(acc.stage_read(cfg, acc.Report("read", cfg["run_id"])))
+    ver = Path(acc.receipt_path(cfg, "read-verified"))
+    doc = json.loads(ver.read_text(encoding="utf-8"))
+    ver.unlink()
+    doc.pop("digest_sha256")
+    doc["durables"][0]["created"] = (
+        "2026-12-09T00:00:00+00:00"  # forged identity, re-digested below
+    )
+    acc.save_receipt(cfg, "read-verified", {k: v for k, v in doc.items() if k not in ("context",)})
+    events2: list[str] = []
+    js2 = ReadJS(events2, {}, ack_floor=2)
+
+    async def fake_connect(cfg_, identity=None, **kw):
+        return acc.Conn(FakeNC(js2), [])
+
+    monkeypatch.setattr(acc, "connect", fake_connect)
+    with pytest.raises(acc.Check, match="not bound to this run's write receipt"):
+        asyncio.run(acc.stage_read(cfg, acc.Report("read", cfg["run_id"])))
+    assert [e for e in events2 if e.startswith(("ack", "subscribe"))] == []
+
+
+@pytest.mark.parametrize("failing", ["startup", "wrong_hostname", "auth"])
+def test_an_earlier_failed_proof_prevents_every_acl_probe(monkeypatch, failing):
+    probes: list[str] = []
+    for var in matrix.PASSWORD_ENV.values():
+        monkeypatch.setenv(var, "pw-" + var.lower())
+
+    class NC:
+        _server_info = {
+            "server_id": "SRV1",
+            "version": "2.14.6",
+            "tls_required": True,
+            "auth_required": True,
+            "jetstream": True,
+        }
+
+        async def rtt(self):
+            return 0.001
+
+        async def request(self, subject, payload, timeout=None):
+            return _ns(data=b'{"streams":[],"total":0}')
+
+        async def close(self):
+            return None
+
+    async def fake_connect(cfg, identity=None, **kw):
+        if failing == "auth" and identity == acc.PLATFORM:
+            raise RuntimeError("auth failed")
+        return acc.Conn(NC(), [])
+
+    async def fake_expect(cfg, name, pred, rep, **kw):
+        rep.check(name, not (failing == "wrong_hostname" and name == "tls_wrong_hostname_refused"))
+
+    async def fake_plain(*a, **k):
+        return True, "ok"
+
+    async def probe(cfg, identity, rep):
+        probes.append(identity)
+
+    monkeypatch.setattr(acc, "connect", fake_connect)
+    monkeypatch.setattr(acc, "expect_connect_failure", fake_expect)
+    monkeypatch.setattr(acc, "plaintext_probe", fake_plain, raising=False)
+    monkeypatch.setattr(acc, "probe_identity_acl", probe)
+    monkeypatch.setattr(
+        acc,
+        "check_startup_evidence",
+        lambda rep, cfg, version: rep.check("broker_startup_evidence", failing != "startup"),
+    )
+    rep = acc.Report("preflight", "run-20261202a")
+    with pytest.raises(acc.Check, match="ACL probes not run"):
+        asyncio.run(acc.stage_preflight(_cfg(Path("/nonexistent")), rep))
+    assert probes == [], failing
+    assert not rep.ok

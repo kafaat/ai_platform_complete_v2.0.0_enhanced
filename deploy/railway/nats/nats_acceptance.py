@@ -660,6 +660,14 @@ async def stage_preflight(cfg, rep: Report):
         pw=password(VEGETATION),
     )
 
+    # BARRIER: the ACL matrix publishes (probe PUBs). Any earlier failed TLS / hostname / plaintext / auth /
+    # startup-evidence / inventory check stops the stage before the first probe.
+    if not rep.ok:
+        failed = [c["name"] for c in rep.checks if not c["ok"]]
+        raise Check(
+            f"preflight:earlier checks failed ({', '.join(failed)[:200]}) — ACL probes not run"
+        )
+
     # 4 — ACL matrix (explicit PermissionsViolation per denied probe)
     for identity in IDENTITIES:
         try:
@@ -793,25 +801,10 @@ async def stage_write(cfg, rep: Report):
             await sub.unsubscribe()
             ci = await js.consumer_info(STREAM, durable)
             cfgc = ci.config
-            good = (
-                cfgc.durable_name == durable
-                and cfgc.filter_subject == subject
-                and str(getattr(cfgc.ack_policy, "value", cfgc.ack_policy)) == "explicit"
-                and int(cfgc.ack_wait) == ACK_WAIT
-                and cfgc.max_deliver == -1
-                and str(getattr(cfgc.deliver_policy, "value", cfgc.deliver_policy)) == "all"
-                and bool(cfgc.deliver_subject)
-                and cfgc.deliver_subject.startswith("_INBOX.")
-            )
+            facts = durable_facts(ci)
+            good = durable_contract_ok(facts, subject, durable)
             require(rep, f"durable_matches_source:{durable}", good, {"filter": cfgc.filter_subject})
-            durable_info.append(
-                {
-                    "name": durable,
-                    "filter": subject,
-                    "created": ci.created.isoformat(),
-                    "deliver_subject": cfgc.deliver_subject,
-                }
-            )
+            durable_info.append(facts)
     finally:
         await nc.close()
 
@@ -880,6 +873,67 @@ async def stage_write(cfg, rep: Report):
 # "read-verified" receipt is on disk.
 
 
+def _enum(value) -> str:
+    return str(getattr(value, "value", value))
+
+
+def durable_facts(ci) -> dict[str, Any]:
+    """Identity and ACK contract of a consumer, as recorded in the write receipt and re-read before binding."""
+    cfgc = ci.config
+    return {
+        "name": cfgc.durable_name,
+        "filter": cfgc.filter_subject,
+        "created": ci.created.isoformat(),
+        "deliver_subject": cfgc.deliver_subject,
+        "ack_policy": _enum(cfgc.ack_policy),
+        "ack_wait": int(cfgc.ack_wait),
+        "max_deliver": cfgc.max_deliver,
+        "deliver_policy": _enum(cfgc.deliver_policy),
+    }
+
+
+def durable_contract_ok(facts: dict[str, Any], subject: str, durable: str) -> bool:
+    """The full source contract (notification agent: explicit ack, ack_wait 120, max_deliver -1, deliver all)."""
+    ds = facts.get("deliver_subject")
+    return (
+        facts.get("name") == durable
+        and facts.get("filter") == subject
+        and facts.get("ack_policy") == "explicit"
+        and facts.get("ack_wait") == ACK_WAIT
+        and facts.get("max_deliver") == -1
+        and facts.get("deliver_policy") == "all"
+        and isinstance(ds, str)
+        and ds.startswith("_INBOX.")
+    )
+
+
+def durable_identity_ok(
+    facts: dict[str, Any], durable: str, expected: dict[str, Any] | None
+) -> tuple[bool, dict]:
+    """Source contract always; and, when a trusted receipt recorded the original consumer, the SAME consumer
+    (name, creation time, filter, deliver subject and ACK contract), so a recreated or altered durable fails."""
+    subject = dict((d, s) for s, d in DURABLES).get(durable)
+    ok = subject is not None and durable_contract_ok(facts, subject, durable)
+    detail: dict[str, Any] = {"contract": ok}
+    if expected is not None:
+        same = {k: facts.get(k) == expected.get(k) for k in _IDENTITY_KEYS}
+        detail["same_as_write_receipt"] = same
+        ok = ok and all(same.values())
+    return ok, detail
+
+
+_IDENTITY_KEYS = (
+    "name",
+    "filter",
+    "created",
+    "deliver_subject",
+    "ack_policy",
+    "ack_wait",
+    "max_deliver",
+    "deliver_policy",
+)
+
+
 def message_matches(want: dict, data: bytes, subject: str, seq: int) -> bool:
     return (
         sha256_hex(data) == want["sha256"]
@@ -887,6 +941,10 @@ def message_matches(want: dict, data: bytes, subject: str, seq: int) -> bool:
         and len(data) == want["size"]
         and (want.get("stream_seq") is None or seq == want["stream_seq"])
     )
+
+
+def receipt_durables(expected: dict[str, dict] | None) -> list[dict]:
+    return [expected[name] for name in sorted(expected or {})]
 
 
 async def stage_read(cfg, rep: Report):
@@ -900,7 +958,23 @@ async def stage_read(cfg, rep: Report):
     verified_receipt = load_receipt(cfg, "read-verified")
     recovery = verified_receipt is not None  # verified earlier; an ACK step did not finish
     reconciled = False
+    expected_durables: dict[str, dict] | None = None  # trusted original consumer identity, by name
+    write_digest: str | None = None
     if recovery:
+        # The verified receipt must be bound to the write receipt that recorded the original consumers.
+        written = load_receipt(cfg, "write")
+        if (
+            written is None
+            or verified_receipt.get("write_receipt_sha256") != written["digest_sha256"]
+            or verified_receipt.get("durables")
+            != receipt_durables({d["name"]: d for d in written.get("durables") or []})
+        ):
+            raise Check(
+                "read:the read-verified receipt is not bound to this run's write receipt (digest or consumer "
+                "identity differs) — refusing to acknowledge or accept anything"
+            )
+        write_digest = written["digest_sha256"]
+        expected_durables = {d["name"]: d for d in written["durables"]}
         receipt = {
             "messages": verified_receipt["messages"],
             "stream_created": verified_receipt.get("stream_created"),
@@ -908,6 +982,9 @@ async def stage_read(cfg, rep: Report):
         }
     else:
         receipt = load_receipt(cfg, "write")
+        if receipt is not None:
+            write_digest = receipt["digest_sha256"]
+            expected_durables = {d["name"]: d for d in receipt.get("durables") or []}
         if receipt is None:
             intent = load_receipt(cfg, "write-intent")
             if not intent:
@@ -969,6 +1046,19 @@ async def stage_read(cfg, rep: Report):
                 True,
                 {"ack_pending": ci.num_ack_pending, "ack_floor": ci.ack_floor.stream_seq},
             )
+            # Identity gate BEFORE any bind and before ack_floor is trusted for already-acked evidence.
+            try:
+                facts = durable_facts(ci)
+            except (AttributeError, TypeError, ValueError):
+                facts = {}
+            id_ok, id_detail = durable_identity_ok(
+                facts,
+                durable,
+                None if expected_durables is None else expected_durables.get(durable, {}),
+            )
+            rep.check(f"durable_identity_matches_write_receipt:{durable}", id_ok, id_detail)
+            if not id_ok:
+                continue  # never bound, never acked; the missing messages fail the stage
             sub = await js.subscribe_bind(
                 stream=STREAM, consumer=durable, config=ci.config, manual_ack=True
             )
@@ -1056,6 +1146,8 @@ async def stage_read(cfg, rep: Report):
                     "server_id": rep.facts["server_id"],
                     "server_version": rep.facts["server_version"],
                     "stream_created": stream_created,
+                    "write_receipt_sha256": write_digest,
+                    "durables": (receipt_durables(expected_durables)),
                     "acks_performed": False,
                     "messages": [
                         {

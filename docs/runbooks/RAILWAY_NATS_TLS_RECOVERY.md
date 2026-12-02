@@ -16,7 +16,7 @@ Railway resources, generates the secrets and runs the live stages.
 | `Dockerfile.init`, `init-nats-volume.sh` | One-shot root job for a NEW EMPTY volume: ownership handoff + fresh CA and CA-issued leaf. |
 | `nats_ca_materialize.py`, `nats_ca_materialize.b64` | Client CA adapter (public CA in, `SSL_CERT_DIR` out, then `exec`) and its committed bootstrap blob. |
 | `Dockerfile.acceptance`, `nats_acceptance.py`, `nats_acl_matrix.py`, `requirements-acceptance.txt` | Manual acceptance job: stages `preflight`, `write`, `read`. |
-| `tests_v9/test_railway_nats_adapter.py` | 133 unit tests + 1 opt-in Docker test (133 passed, 1 skipped by default). |
+| `tests_v9/test_railway_nats_adapter.py` | 148 unit tests + 1 opt-in Docker test (148 passed, 1 skipped by default). |
 
 Build context for all images is the **repository root** (they copy `nats/` and `scripts/tls/`).
 Set `RAILWAY_DOCKERFILE_PATH=deploy/railway/nats/Dockerfile.<name>`, root directory `/`.
@@ -143,7 +143,8 @@ deployed SHA externally.
 Start command per stage: `--stage preflight`, `--stage write`, `--stage read`. Output: one sanitized JSON object;
 exit 0 only if all checks pass. The job connects only to the broker FQDN.
 
-1. `preflight` (the JetStream inventory must be EMPTY, not just free of `sahool`, before and after the ACL probes,
+1. `preflight` (one fail-closed barrier: any earlier failed TLS, hostname, plaintext, authentication, startup-evidence
+   or inventory check stops the stage BEFORE the first ACL probe publish; the JetStream inventory must be EMPTY, not just free of `sahool`, before and after the ACL probes,
    because a probe publish could be stored by any stream; refuses otherwise). Needs `NATS_BROKER_STARTUP_JSON` = the broker's
    `nats-broker-start` log line. Checks: verified TLS on the private FQDN, PONG, server version 2.14.x, startup
    evidence (uid/gid, pinned image, volume owner, key mode, FQDN); untrusted CA and wrong hostname rejected as
@@ -169,7 +170,12 @@ exit 0 only if all checks pass. The job connects only to the broker FQDN.
    `facts.reconciliation.status = partial-write-not-accepted` with what it observed, and always exits 1. Acceptance
    needs a complete write receipt, a broker redeploy and a normal read; use a new run id only after root has
    reviewed the stream state.
-3. Redeploy the broker (same volume), then `read`: no publish, create, update, delete or purge. Phase A delivers and
+3. Redeploy the broker (same volume), then `read`. Before ANY bind, and before `ack_floor` is trusted as
+   "already acknowledged", each durable is re-read and must equal the consumer the write receipt recorded (name,
+   creation time, filter, deliver subject) AND the full source ACK contract (explicit ack, ack_wait 120, max_deliver -1,
+   deliver all, `_INBOX.` deliver subject); a recreated durable or a changed ack policy fails with zero binds and
+   zero ACKs. The `read-verified` receipt stores that consumer identity plus the SHA-256 of the write receipt, and a
+   recovery run refuses a verified receipt that is not bound to this run's write receipt. Then: no publish, create, update, delete or purge. Phase A delivers and
    verifies, WITHOUT acknowledging: stream creation time unchanged, broker server id changed, existing durables bound,
    subject, byte length, sha256 and stream sequence of BOTH messages. Any failed guard or missing or mismatched message
    means zero acknowledgements. Phase B writes the exclusive `read-verified` receipt (proof persists before any ack).
