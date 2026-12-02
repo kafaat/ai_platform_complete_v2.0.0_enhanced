@@ -42,7 +42,10 @@ def _workspace(tmp_path: Path, *, ready: bool) -> Path:
     # The script feeds the scout grant-admin and water-budget approver helpers to psql after
     # the roles (MIG_DIR/helpers).
     (mig / "helpers").mkdir()
-    for helper in ("provision_scout_photo_grant_admin.psql", "provision_water_budget_approver.psql"):
+    for helper in (
+        "provision_scout_photo_grant_admin.psql",
+        "provision_water_budget_approver.psql",
+    ):
         (mig / "helpers" / helper).write_text(
             (ROOT / "migrations" / "helpers" / helper).read_text(encoding="utf-8"),
             encoding="utf-8",

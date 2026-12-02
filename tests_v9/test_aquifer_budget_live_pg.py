@@ -1564,9 +1564,7 @@ async def test_only_the_approver_role_writes_an_approved_budget(live):
     ):
         await _refused(app, update.format(change), row, sqlstate="42501")
     await _scope(approver, tenant)
-    await approver.execute(
-        update.format("daily_allocation_m3 = 3000, budget_version = 'v2'"), row
-    )
+    await approver.execute(update.format("daily_allocation_m3 = 3000, budget_version = 'v2'"), row)
     # Revocation lowers authority, so the app role may revoke; it cannot reinstate.
     await app.execute(
         update.format("budget_revoked_at = NOW(), budget_revocation_reason = 'cert revoke'"),
