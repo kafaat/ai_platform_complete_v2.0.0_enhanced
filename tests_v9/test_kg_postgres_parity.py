@@ -30,6 +30,10 @@ URL = os.getenv("KG_TEST_POSTGRES_URL", "")
 SECRET_FRAGMENT = "pw"
 
 if not URL:  # pragma: no cover
+    if os.getenv("KG_REQUIRE_LIVE_PG") == "1":
+        # The CI job that provides the database sets this: absence there is a failure, never
+        # a green skip.
+        pytest.fail("KG_REQUIRE_LIVE_PG=1 but KG_TEST_POSTGRES_URL is not set", pytrace=False)
     pytest.skip("KG_TEST_POSTGRES_URL not set (real PostgreSQL required)", allow_module_level=True)
 psycopg = pytest.importorskip("psycopg")
 
@@ -122,9 +126,10 @@ def test_edge_identity_conflict_is_refused_and_leaves_the_row(mods, store):
 def test_orphan_edge_is_refused_and_stores_nothing(mods, store):
     kg, _ = mods
     _nodes(kg, store, ["a"])
-    with pytest.raises((sqlite3.IntegrityError, kg.OrphanEdgeError)):
+    # The same domain refusal on both backends (SQLite used to leak sqlite3.IntegrityError).
+    with pytest.raises(kg.OrphanEdgeError):
         store.upsert_edge(kg.GraphEdge("e1", "a", "historically_limits", "ghost"))
-    with pytest.raises((sqlite3.IntegrityError, kg.OrphanEdgeError)):
+    with pytest.raises(kg.OrphanEdgeError):
         store.upsert_edge(kg.GraphEdge("e2", "ghost", "historically_limits", "a"))
     assert store.count_edges() == 0 and store.query_edges() == []
 
@@ -270,7 +275,13 @@ def test_unusable_database_fails_closed_without_leaking(mods, tmp_path):
     kg, pg = mods
     bad = "postgresql://kguser:S3cretLeak@127.0.0.1:1/kgdb?connect_timeout=1"
     with pytest.raises(kg.KGStoreUnavailableError) as err:
-        kg.build_store_from_env({"KG_DATABASE_URL": bad, "KG_SQLITE_PATH": str(tmp_path / "f.db")})
+        kg.build_store_from_env(
+            {
+                "KG_STORE_BACKEND": "postgres",
+                "KG_DATABASE_URL": bad,
+                "KG_SQLITE_PATH": str(tmp_path / "f.db"),
+            }
+        )
     assert not (tmp_path / "f.db").exists()
     text = f"{err.value!r}{err.value.__cause__!r}{err.value.__context__!r}"
     assert "S3cretLeak" not in text and "kguser" not in text
@@ -303,10 +314,11 @@ def test_rest_and_graphql_shapes_on_both_backends(monkeypatch, tmp_path, backend
     env = (
         {"KG_SQLITE_PATH": str(tmp_path / "a.sqlite")}
         if backend == "sqlite"
-        else {"KG_DATABASE_URL": URL}
+        else {"KG_STORE_BACKEND": "postgres", "KG_DATABASE_URL": URL}
     )
     if backend == "sqlite":
         monkeypatch.delenv("KG_DATABASE_URL", raising=False)
+        monkeypatch.delenv("KG_STORE_BACKEND", raising=False)
     main, c = _client(monkeypatch, tmp_path, env)
     read, write = {"X-Tenant-Id": "t"}, {"X-Agent-Token": "k" * 32}
     ready = c.get("/readyz").json()
@@ -351,10 +363,162 @@ def test_rest_and_graphql_shapes_on_both_backends(monkeypatch, tmp_path, backend
 
 
 def test_runtime_outage_is_503_with_fixed_text(monkeypatch, tmp_path):
-    main, c = _client(monkeypatch, tmp_path, {"KG_DATABASE_URL": URL})
+    main, c = _client(
+        monkeypatch, tmp_path, {"KG_STORE_BACKEND": "postgres", "KG_DATABASE_URL": URL}
+    )
     main.store._dsn = "postgresql://leakyuser:LeakyPw@127.0.0.1:1/leakydb?connect_timeout=1"
     for r in (c.get("/readyz"), c.get("/v1/edges", headers={"X-Tenant-Id": "t"})):
         assert r.status_code == 503
         for leaked in ("LeakyPw", "leakyuser", "127.0.0.1", "leakydb", "psycopg", "Traceback"):
             assert leaked not in r.text
     assert "sahool_knowledge_graph_edges -1" in c.get("/metrics").text
+
+
+# ── Owner acceptance criteria (2026-12-02): persistence, concurrent writes, orphan refusal ──
+
+_PROBE = r"""
+import json, os, sys
+sys.path.insert(0, os.environ["KG_SERVICE_DIR"])
+import kg_store
+store = kg_store.build_store_from_env(os.environ)
+if sys.argv[1] == "write":
+    store.upsert_node(kg_store.GraphNode("persist_node", "Thing", "Persisted", {"v": 1}))
+    store.upsert_edge(kg_store.GraphEdge("persist_edge", "wheat", "historically_limits", "persist_node"))
+    # A user's change to a seeded row: a later boot must not overwrite it.
+    store.upsert_edge(
+        kg_store.GraphEdge("e1", "wheat", kg_store.SEED_REFERENCE_RELATIONS[0], "stripe_rust",
+                           properties={"edited_by": "user"})
+    )
+page = store.query_edges_page(limit=100)
+print(json.dumps({"count": store.count_edges(), "edges": page["edges"]}, sort_keys=True, default=str))
+"""
+
+
+def _boot(env: dict[str, str], step: str) -> dict:
+    """One fresh interpreter = one service start (a restart or a redeploy of the same image)."""
+    import json
+    import subprocess
+
+    out = subprocess.run(
+        [sys.executable, "-c", _PROBE, step],
+        env={**os.environ, **env, "KG_SERVICE_DIR": str(SERVICE)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    return json.loads(out.stdout.strip().splitlines()[-1])
+
+
+def _terminate_other_sessions() -> int:
+    """Drop every other server session on the test database: what a server restart does to
+    the service's connections (each store call opens its own, so nothing may be cached)."""
+    with psycopg.connect(URL, autocommit=True) as c:
+        return c.execute(
+            "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity "
+            "WHERE datname = current_database() AND pid <> pg_backend_pid()"
+        ).fetchone()[0]
+
+
+@pytest.mark.parametrize("backend", ["sqlite", "postgres"])
+def test_data_survives_restart_and_redeploy(tmp_path, backend):
+    env = (
+        {"KG_STORE_BACKEND": "postgres", "KG_DATABASE_URL": URL}
+        if backend == "postgres"
+        else {"KG_SQLITE_PATH": str(tmp_path / "kg.sqlite")}
+    )
+    if backend == "sqlite":
+        env.update({"KG_STORE_BACKEND": "", "KG_DATABASE_URL": ""})
+    written = _boot(env, "write")
+    assert written["count"] == 5
+    if backend == "postgres":
+        _terminate_other_sessions()
+    restarted = _boot(env, "read")
+    redeployed = _boot(env, "read")
+    for after in (restarted, redeployed):
+        assert after == written, "a restart or a redeploy changed what the graph holds"
+    e1 = next(e for e in redeployed["edges"] if e["edge_id"] == "e1")
+    assert '"edited_by": "user"' in e1["properties_json"], "the boot seed overwrote a user edit"
+
+
+def test_concurrent_writes_lose_nothing_and_duplicate_nothing(mods):
+    kg, pg = mods
+    base = pg.PostgresAgGraphStore(URL)
+    pg.seed_reference_ontology_if_absent(base)
+    workers, per_worker = 8, 15
+    barrier = threading.Barrier(workers)
+    errors: list[BaseException] = []
+    conflicts: list[int] = []
+    _nodes(kg, base, ["race_a", "race_b"])
+
+    def write(worker: int) -> None:
+        store = pg.PostgresAgGraphStore(URL, init_schema=False)
+        try:
+            barrier.wait()
+            for i in range(per_worker):
+                node = f"w{worker}_n{i}"
+                store.upsert_node(kg.GraphNode(node, "Thing", node))
+                store.upsert_edge(
+                    kg.GraphEdge(f"w{worker}_e{i}", "wheat", "historically_limits", node)
+                )
+                # Every worker re-posts the same identity with the same endpoints: idempotent.
+                store.upsert_edge(
+                    kg.GraphEdge("race_same", "race_a", "historically_limits", "race_b")
+                )
+            # Every worker claims one edge_id with its own endpoint: exactly one may win.
+            mine = f"claim_{worker}"
+            store.upsert_node(kg.GraphNode(mine, "Thing", mine))
+            try:
+                store.upsert_edge(kg.GraphEdge("race_claim", "race_a", "historically_limits", mine))
+            except kg.EdgeConflictError:
+                conflicts.append(worker)
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=write, args=(w,)) for w in range(workers)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert errors == []
+    assert len(conflicts) == workers - 1, "two writers both took one edge identity"
+    with psycopg.connect(URL) as c:
+        edges = c.execute("SELECT count(*), count(DISTINCT edge_id) FROM kg_edges").fetchone()
+        nodes = c.execute("SELECT count(*), count(DISTINCT node_id) FROM kg_nodes").fetchone()
+        winner = c.execute("SELECT object_id FROM kg_edges WHERE edge_id='race_claim'").fetchone()
+    expected_edges = 4 + workers * per_worker + 2  # seed + own edges + race_same + race_claim
+    expected_nodes = 6 + 2 + workers * per_worker + workers
+    assert edges == (expected_edges, expected_edges), "an edge was lost or duplicated"
+    assert nodes == (expected_nodes, expected_nodes), "a node was lost or duplicated"
+    assert winner[0] == f"claim_{sorted(set(range(workers)) - set(conflicts))[0]}"
+
+
+@pytest.mark.parametrize("backend", ["sqlite", "postgres"])
+def test_orphan_edge_is_a_422_at_the_api_and_stores_nothing(monkeypatch, tmp_path, backend):
+    env = (
+        {"KG_SQLITE_PATH": str(tmp_path / "o.sqlite")}
+        if backend == "sqlite"
+        else {"KG_STORE_BACKEND": "postgres", "KG_DATABASE_URL": URL}
+    )
+    if backend == "sqlite":
+        monkeypatch.delenv("KG_DATABASE_URL", raising=False)
+        monkeypatch.delenv("KG_STORE_BACKEND", raising=False)
+    main, c = _client(monkeypatch, tmp_path, env)
+    write = {"X-Agent-Token": "k" * 32}
+    before = c.get("/readyz").json()["edges"]
+    for edge in (
+        {
+            "edge_id": "o1",
+            "subject_id": "wheat",
+            "relation": "historically_limits",
+            "object_id": "ghost",
+        },
+        {
+            "edge_id": "o2",
+            "subject_id": "ghost",
+            "relation": "historically_limits",
+            "object_id": "wheat",
+        },
+    ):
+        r = c.post("/v1/edges", json=edge, headers=write)
+        assert r.status_code == 422, r.text
+        assert r.json() == {"detail": "edge_references_missing_node"}
+    assert c.get("/readyz").json()["edges"] == before

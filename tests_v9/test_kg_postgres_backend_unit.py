@@ -1,6 +1,7 @@
 """Knowledge Graph PostgreSQL backend: selection, fail-closed, redaction, shipping (no server).
 
-SQLite stays the default; PostgreSQL is an explicit opt-in (``KG_DATABASE_URL``). These tests
+SQLite stays the default; PostgreSQL is an explicit opt-in (``KG_STORE_BACKEND=postgres`` with
+``KG_DATABASE_URL``). These tests
 need neither a server nor the psycopg driver. The real-server parity tests are in
 ``test_kg_postgres_parity.py``.
 """
@@ -30,6 +31,16 @@ def kg(monkeypatch):
     return importlib.import_module("kg_store")
 
 
+@pytest.mark.parametrize("backend", [None, "", "sqlite", "SQLite "])
+def test_sqlite_is_the_default_when_kg_store_backend_is_unset(kg, tmp_path, backend):
+    env = {"KG_SQLITE_PATH": str(tmp_path / "kg.sqlite")}
+    if backend is not None:
+        env["KG_STORE_BACKEND"] = backend
+    store = kg.build_store_from_env(env)
+    assert isinstance(store, kg.SQLiteAgGraphStore)
+    assert "kg_pg_store" not in sys.modules
+
+
 def test_default_is_sqlite_and_env_is_not_mutated(kg, tmp_path):
     env = {"KG_SQLITE_PATH": str(tmp_path / "kg.sqlite")}
     before = dict(env)
@@ -52,7 +63,10 @@ def test_blank_database_url_keeps_sqlite(kg, tmp_path, blank):
         {"KG_STORE_BACKEND": "postgres"},
         {"KG_STORE_BACKEND": "mysql"},
         {"KG_STORE_BACKEND": "sqlite", "KG_DATABASE_URL": f"postgresql://u:{SECRET}@h/db"},
-        {"KG_DATABASE_URL": f"mysql://u:{SECRET}@h/db"},
+        {"KG_STORE_BACKEND": "postgres", "KG_DATABASE_URL": f"mysql://u:{SECRET}@h/db"},
+        # A URL alone is not an opt-in: KG_STORE_BACKEND unset keeps SQLite the default, and
+        # a stray KG_DATABASE_URL is refused rather than silently ignored.
+        {"KG_DATABASE_URL": f"postgresql://u:{SECRET}@h/db"},
     ],
 )
 def test_misconfiguration_fails_closed_without_the_dsn(kg, env, tmp_path):
@@ -66,6 +80,7 @@ def test_misconfiguration_fails_closed_without_the_dsn(kg, env, tmp_path):
 def test_business_database_is_refused(kg, tmp_path):
     url = f"postgresql://u:{SECRET}@db.internal:5432/sahool"
     env = {
+        "KG_STORE_BACKEND": "postgres",
         "KG_DATABASE_URL": url,
         "DATABASE_URL": "postgres://other:pw@DB.internal/sahool",
         "KG_SQLITE_PATH": str(tmp_path / "x.sqlite"),
@@ -78,6 +93,7 @@ def test_business_database_is_refused(kg, tmp_path):
 def test_unreachable_database_fails_closed_and_redacts(kg, tmp_path):
     pytest.importorskip("psycopg")
     env = {
+        "KG_STORE_BACKEND": "postgres",
         "KG_DATABASE_URL": f"postgresql://kguser:{SECRET}@127.0.0.1:1/kgdb?connect_timeout=1",
         "KG_SQLITE_PATH": str(tmp_path / "x.sqlite"),
     }

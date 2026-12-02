@@ -8,8 +8,9 @@ SQLite هو الافتراضيّ ولا يتغيّر. PostgreSQL **اختيار 
 
 | المتغيّر | الأثر |
 |---|---|
-| (لا شيء) أو `KG_DATABASE_URL` فارغ | SQLite عبر `KG_SQLITE_PATH` (الافتراضيّ) |
-| `KG_DATABASE_URL=postgresql://…` | خلفيّة PostgreSQL (مفعّلة صراحةً) |
+| `KG_STORE_BACKEND` غير مضبوط (أو `sqlite`) و`KG_DATABASE_URL` فارغ | SQLite عبر `KG_SQLITE_PATH` (الافتراضيّ) |
+| `KG_STORE_BACKEND=postgres` **و**`KG_DATABASE_URL=postgresql://…` | خلفيّة PostgreSQL (مفعّلة صراحةً بالمفتاحين) |
+| `KG_DATABASE_URL` وحده بلا `KG_STORE_BACKEND` | **فشل إقلاع**: الـURL وحده ليس اختياراً، ولا يُتجاهَل صامتاً |
 | `KG_STORE_BACKEND=postgres` بلا URL | **فشل إقلاع** (`KGStoreConfigError`) |
 | `KG_STORE_BACKEND=sqlite` مع URL | **فشل إقلاع** (تعارض) |
 | `KG_DATABASE_URL` يطابق `DATABASE_URL` (مضيف+منفذ+اسم قاعدة) | **فشل إقلاع**: قاعدة الأعمال مرفوضة |
@@ -20,8 +21,10 @@ SQLite هو الافتراضيّ ولا يتغيّر. PostgreSQL **اختيار 
   knowledge_graph_store_unavailable`؛ و`/readyz` يعيد `503 knowledge graph store not ready` لكلّ
   الخلفيّات (كان يُدرج نصّ الاستثناء).
 - TLS: ضمّن `?sslmode=require` (أو أقوى) في الـDSN حين لا تكون الشبكة خاصّة. الشيفرة لا تُضعف شيئاً.
-- على Railway: عند وجود قاعدة مخصّصة، اضبط `KG_DATABASE_URL` على الخدمة بمتغيّر مرجعيّ
-  (`${{<KG-Postgres>.DATABASE_URL}}` عبر الشبكة الخاصّة). **هذا التغيير لم يُنشر ولم يمسّ Railway.**
+- على Railway: عند وجود قاعدة مخصّصة، اضبط `KG_STORE_BACKEND=postgres` و`KG_DATABASE_URL` على الخدمة
+  (الثاني بمتغيّر مرجعيّ `${{<KG-Postgres>.DATABASE_URL}}` عبر الشبكة الخاصّة)، **بعد دمج هذا التغيير
+  وبإذن المالك فقط**. ملاحظة نَسَب: الالتزام الأصليّ `5095e1f8` نُشر على `sahool-integration` (نشر
+  `2ccbb51a`) قبل أيّ PR أو مراجعة؛ قرّر المالك إيقاف ذلك النشر مع إبقاء قاعدة `kg-postgres` ووحدة SQLite.
 
 ## ما يُحفَظ (تكافؤ مع SQLite، مُثبَت باختبارات خادم حقيقيّ)
 
@@ -58,10 +61,12 @@ KG_TEST_POSTGRES_URL=postgresql://postgres:pw@127.0.0.1:55432/kgtest pytest test
 pytest tests_v9/test_kg_*.py -m unit
 ```
 
-بلا `KG_TEST_POSTGRES_URL` تُتخطّى ملفّات التكافؤ كاملةً (لا CI يشغّلها بعد — لم يُضَف workflow).
+بلا `KG_TEST_POSTGRES_URL` يُتخطّى ملفّ التكافؤ محلّيّاً. في CI يشغّله وظيفة **Live PG Proofs**
+على قاعدة مخصّصة `kg_parity` في خادم PostgreSQL 16 نفسه، مع `KG_REQUIRE_LIVE_PG=1` فيصير غياب الـURL
+فشلاً لا تخطّياً، ويُرفض تقرير junit فيه صفر مُنفَّذ أو أيّ مُتخطّى.
 
 ## قيود معروفة
 
-- إدراج حافة يتيمة: SQLite يرمي `sqlite3.IntegrityError` وPostgreSQL `OrphanEdgeError`؛ كلاهما غير مُعالَج في `main.py`
-  (500 عامّ بلا تفاصيل) — حفاظاً على سلوك SQLite الحاليّ، وتوحيدهما إلى 4xx متابعة منفصلة.
+- إدراج حافة يتيمة: الخلفيّتان ترفضانها بـ`OrphanEdgeError` نفسه، و`POST /v1/edges` يعيد `422
+  edge_references_missing_node` ولا يُخزَّن شيء (كانت 500 على الخلفيّتين قبل هذا التغيير).
 - اتّصال لكلّ عمليّة (بلا pool)؛ كافٍ لحجم المرجع العامّ، وقابل للتحسين لاحقاً.

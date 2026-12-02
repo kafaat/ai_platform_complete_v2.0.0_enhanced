@@ -16,6 +16,7 @@ from kg_store import (
     GraphNode,
     GraphWriteRefused,
     KGStoreUnavailableError,
+    OrphanEdgeError,
     assert_global_reference_payload,
     build_store_from_env,
     graphql_readonly,
@@ -239,6 +240,9 @@ async def upsert_edge(edge: EdgeIn, _token: None = Depends(require_service_token
         raise _refuse_tenant_scoped(exc) from exc
     except EdgeConflictError as exc:
         raise HTTPException(409, str(exc)) from exc
+    except OrphanEdgeError:
+        # Both backends refuse it the same way; nothing is stored.
+        raise HTTPException(422, "edge_references_missing_node") from None
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return {"ok": True}
