@@ -874,6 +874,10 @@ def graphql_readonly(store: SQLiteAgGraphStore, query: str) -> dict[str, Any]:
         subject = query.split('subject:"', 1)[1].split('"', 1)[0]
     if 'relation:"' in query:
         relation = query.split('relation:"', 1)[1].split('"', 1)[0]
+    # Neither backend can store a NUL, so a filter holding one matches nothing; refuse it the
+    # same way on both (PostgreSQL rejected the bind as "not storable", SQLite answered 200).
+    if any(value is not None and "\x00" in value for value in (subject, relation)):
+        raise ValueError("filter contains a NUL character")
     page = store.query_edges_page(subject_id=subject, relation=relation)
     return {"edges": page["edges"], "truncated": page["truncated"], "limit": page["limit"]}
 

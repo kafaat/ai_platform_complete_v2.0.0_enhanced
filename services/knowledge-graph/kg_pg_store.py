@@ -95,7 +95,8 @@ SELECT count(*) AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespa
                     WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
 """
 _EDGE_FK_SQL = """
-SELECT a.attname AS col, con.convalidated AS valid
+SELECT a.attname AS col, con.convalidated AS valid,
+       con.confdeltype AS on_delete, con.confupdtype AS on_update
   FROM pg_constraint con
   JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = con.conkey[1]
   JOIN pg_attribute ra ON ra.attrelid = con.confrelid AND ra.attnum = con.confkey[1]
@@ -250,31 +251,40 @@ class PostgresAgGraphStore:
                 conn.execute(statement)
             for table, expected in _EXPECTED_COLUMNS.items():
                 rows = conn.execute(
-                    "SELECT column_name FROM information_schema.columns "
+                    "SELECT column_name, is_nullable FROM information_schema.columns "
                     "WHERE table_schema=current_schema() AND table_name=%s",
                     (table,),
                 ).fetchall()
-                if {r["column_name"] for r in rows} != expected:
+                # Every column is NOT NULL in the DDL; a dropped NOT NULL is a different schema.
+                if {r["column_name"] for r in rows} != expected or any(
+                    r["is_nullable"] != "NO" for r in rows
+                ):
                     raise KGStoreConfigError(
                         "existing kg_* tables do not match the expected schema; "
                         "point KG_DATABASE_URL at a dedicated, empty database"
                     )
             # Both endpoints, each referencing kg_nodes(node_id), validated: a table whose two
             # foreign keys sit on one column would pass a mere count and accept orphan objects.
-            fk_columns = {r["col"] for r in conn.execute(_EDGE_FK_SQL).fetchall() if r["valid"]}
+            # Only NO ACTION ('a') or RESTRICT ('r'): CASCADE or SET NULL/DEFAULT on a node
+            # delete would erase or rewrite edges instead of refusing the delete.
+            fk_columns = {
+                r["col"]
+                for r in conn.execute(_EDGE_FK_SQL).fetchall()
+                if r["valid"] and r["on_delete"] in ("a", "r") and r["on_update"] in ("a", "r")
+            }
             if fk_columns != {"subject_id", "object_id"}:
                 raise KGStoreConfigError(
                     "kg_edges lacks validated foreign keys on both endpoints; "
                     "refusing to run without orphan protection"
                 )
-            checks = " ".join(
-                r["def"].replace(" ", "").lower()
+            # Each predicate in its own validated CHECK, matched exactly: a single combined
+            # ``confidence='reference' OR prescriptive=0`` would pass a substring match.
+            checks = {
+                r["def"].replace(" ", "").replace("::text", "").lower()
                 for r in conn.execute(_EDGE_CHECK_SQL).fetchall()
                 if r["valid"]
-            )
-            if "confidence='reference'" not in checks.replace("::text", "") or (
-                "prescriptive=0" not in checks
-            ):
+            }
+            if not {"check((confidence='reference'))", "check((prescriptive=0))"} <= checks:
                 raise KGStoreConfigError(
                     "kg_edges lacks its reference-only CHECK constraints; "
                     "point KG_DATABASE_URL at a dedicated, empty database"

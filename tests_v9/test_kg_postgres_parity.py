@@ -29,13 +29,28 @@ SERVICE = ROOT / "services" / "knowledge-graph"
 URL = os.getenv("KG_TEST_POSTGRES_URL", "")
 SECRET_FRAGMENT = "pw"
 
-if not URL:  # pragma: no cover
-    if os.getenv("KG_REQUIRE_LIVE_PG") == "1":
-        # The CI job that provides the database sets this: absence there is a failure, never
-        # a green skip.
-        pytest.fail("KG_REQUIRE_LIVE_PG=1 but KG_TEST_POSTGRES_URL is not set", pytrace=False)
-    pytest.skip("KG_TEST_POSTGRES_URL not set (real PostgreSQL required)", allow_module_level=True)
-psycopg = pytest.importorskip("psycopg")
+try:
+    import psycopg
+except ImportError:  # pragma: no cover - the gate below reports it
+    psycopg = None
+
+# No module-level skip: every test here is `integration`, so `-m unit` deselects them without
+# importing a driver or recording a skip (unit_skip_inventory_guard counts a module-level skip
+# as an undeclared one). Where they are selected, the gate decides.
+if not URL and os.getenv("KG_REQUIRE_LIVE_PG") == "1":  # pragma: no cover
+    # The CI job that provides the database sets this: absence there is a failure, never a
+    # green skip — and it fails at collection, before any test could read as passed.
+    pytest.fail("KG_REQUIRE_LIVE_PG=1 but KG_TEST_POSTGRES_URL is not set", pytrace=False)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def live_pg_required():
+    if not URL:  # pragma: no cover
+        pytest.skip("KG_TEST_POSTGRES_URL not set (real PostgreSQL required)")
+    if psycopg is None:  # pragma: no cover
+        if os.getenv("KG_REQUIRE_LIVE_PG") == "1":
+            pytest.fail("KG_REQUIRE_LIVE_PG=1 but psycopg is not installed", pytrace=False)
+        pytest.skip("psycopg not installed")
 
 
 @pytest.fixture
@@ -47,7 +62,7 @@ def mods(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def clean_db():
+def clean_db(live_pg_required):
     with psycopg.connect(URL, autocommit=True) as conn:
         conn.execute("DROP TABLE IF EXISTS kg_edges, kg_nodes CASCADE")
     yield
@@ -571,8 +586,49 @@ def test_a_database_holding_other_tables_is_refused_whatever_the_url(mods):
              confidence TEXT NOT NULL,
              prescriptive INTEGER NOT NULL,
              properties_json TEXT NOT NULL DEFAULT '{}')""",
+        # foreign keys present but NOT VALID: existing orphans would pass unseen
+        """CREATE TABLE kg_edges (edge_id TEXT PRIMARY KEY,
+             subject_id TEXT NOT NULL, relation TEXT NOT NULL, object_id TEXT NOT NULL,
+             confidence TEXT NOT NULL CHECK(confidence='reference'),
+             prescriptive INTEGER NOT NULL CHECK(prescriptive=0),
+             properties_json TEXT NOT NULL DEFAULT '{}');
+           ALTER TABLE kg_edges ADD FOREIGN KEY (subject_id) REFERENCES kg_nodes(node_id)
+             NOT VALID;
+           ALTER TABLE kg_edges ADD FOREIGN KEY (object_id) REFERENCES kg_nodes(node_id)
+             NOT VALID""",
+        # one combined CHECK instead of two: a substring match accepted it
+        """CREATE TABLE kg_edges (edge_id TEXT PRIMARY KEY,
+             subject_id TEXT NOT NULL REFERENCES kg_nodes(node_id),
+             relation TEXT NOT NULL,
+             object_id TEXT NOT NULL REFERENCES kg_nodes(node_id),
+             confidence TEXT NOT NULL, prescriptive INTEGER NOT NULL,
+             properties_json TEXT NOT NULL DEFAULT '{}',
+             CHECK (confidence='reference' OR prescriptive=0))""",
+        # a node delete would cascade into the edges instead of being refused
+        """CREATE TABLE kg_edges (edge_id TEXT PRIMARY KEY,
+             subject_id TEXT NOT NULL REFERENCES kg_nodes(node_id) ON DELETE CASCADE,
+             relation TEXT NOT NULL,
+             object_id TEXT NOT NULL REFERENCES kg_nodes(node_id) ON DELETE CASCADE,
+             confidence TEXT NOT NULL CHECK(confidence='reference'),
+             prescriptive INTEGER NOT NULL CHECK(prescriptive=0),
+             properties_json TEXT NOT NULL DEFAULT '{}')""",
+        # confidence nullable: a NULL passes CHECK(confidence='reference')
+        """CREATE TABLE kg_edges (edge_id TEXT PRIMARY KEY,
+             subject_id TEXT NOT NULL REFERENCES kg_nodes(node_id),
+             relation TEXT NOT NULL,
+             object_id TEXT NOT NULL REFERENCES kg_nodes(node_id),
+             confidence TEXT CHECK(confidence='reference'),
+             prescriptive INTEGER NOT NULL CHECK(prescriptive=0),
+             properties_json TEXT NOT NULL DEFAULT '{}')""",
     ],
-    ids=["fks-on-one-column", "no-reference-checks"],
+    ids=[
+        "fks-on-one-column",
+        "no-reference-checks",
+        "fks-not-valid",
+        "combined-check",
+        "fk-on-delete-cascade",
+        "confidence-nullable",
+    ],
 )
 def test_existing_tables_without_the_full_protections_fail_closed(mods, edges_ddl):
     kg, pg = mods
@@ -620,6 +676,27 @@ def test_a_nul_in_a_read_filter_is_a_422_on_both_backends(monkeypatch, tmp_path,
     _, c = _client(monkeypatch, tmp_path, env)
     r = c.get("/v1/edges", params={field: "wh\x00eat"}, headers={"X-Tenant-Id": "t"})
     assert r.status_code == 422, r.text
+    assert r.json()["detail"] == "filter contains a NUL character"
+
+
+@pytest.mark.parametrize("backend", ["sqlite", "postgres"])
+@pytest.mark.parametrize("field", ["subject", "relation"])
+def test_a_nul_in_a_graphql_filter_is_the_same_400_on_both_backends(
+    monkeypatch, tmp_path, backend, field
+):
+    """Hospital review of cb458711: GraphQL gave 400 "not storable" on PG and 200 on SQLite."""
+    env = (
+        {"KG_SQLITE_PATH": str(tmp_path / "nulg.sqlite")}
+        if backend == "sqlite"
+        else {"KG_STORE_BACKEND": "postgres", "KG_DATABASE_URL": URL}
+    )
+    if backend == "sqlite":
+        monkeypatch.delenv("KG_DATABASE_URL", raising=False)
+        monkeypatch.delenv("KG_STORE_BACKEND", raising=False)
+    _, c = _client(monkeypatch, tmp_path, env)
+    query = f'{{ edges({field}:"wh\x00eat") }}'
+    r = c.post("/graphql", json={"query": query}, headers={"X-Tenant-Id": "t"})
+    assert r.status_code == 400, r.text
     assert r.json()["detail"] == "filter contains a NUL character"
 
 

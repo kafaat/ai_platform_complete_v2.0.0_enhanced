@@ -21,6 +21,12 @@ SQLite هو الافتراضيّ ولا يتغيّر. PostgreSQL **اختيار 
   السائق ولا SQL (والاستثناء الأصليّ لا يبقى حتّى كـ`__context__`). وفي التشغيل: `503
   knowledge_graph_store_unavailable`؛ و`/readyz` يعيد `503 knowledge graph store not ready` لكلّ
   الخلفيّات (كان يُدرج نصّ الاستثناء).
+- **`DATABASE_URL` بصيغة لا يفهمها libpq** (مثل `postgresql+asyncpg://` أو `sqlite:///`) يوقف إقلاع الـKG برسالة
+  «could not be parsed» حين `KG_STORE_BACKEND=postgres`: لا يمكن مقارنة الوجهتين فيُفشَل مغلقاً. هذه الصيغ لا تظهر إلا في
+  ملفّات compose تاريخيّة؛ اضبط `DATABASE_URL` بصيغة `postgresql://` على الخدمة إن ظهر ذلك.
+- **حدود مقارنة العنوان (بقايا معروفة):** `hostaddr=` و`service=` واسم مضيف بنقطة ختاميّة و`127.0.0.2` و`0.0.0.0` و`::ffff:127.0.0.1`
+  قد تفلت من المقارنة النصّيّة بعد التحليل. الحماية الفعليّة لها **فحص الخادم** (قاعدة فيها جدول غير `kg_*` تُرفض؛ أوقف
+  `hostaddr=` على PostgreSQL حيّ في مراجعة المستشفى) **والدور المخصّص** أدناه. مقارنة العنوان دفاع في العمق لا الحدّ الوحيد.
 - **دور مخصّص (حماية مستقلّة عن الشيفرة):** اتّصل بدور يملك قاعدة الـKG وحدها ولا يملك `CONNECT` ولا أيّ صلاحية كتابة
   على قاعدة الأعمال، فلو أخطأ الضبط وأفلت من فحصَي الوجهة (تحليل libpq ورفض قاعدة فيها جداول غير `kg_*`)، لرفض
   الخادم إنشاء الجداول والبذر. مثال: `CREATE ROLE kg_app LOGIN; CREATE DATABASE kg OWNER kg_app; REVOKE CONNECT ON DATABASE <business> FROM PUBLIC, kg_app;`
@@ -39,9 +45,10 @@ BINARY في SQLite) · هويّة `edge_id` ذرّيّة (`INSERT … ON CONFLIC
 التهيئة والبذر في معاملة واحدة خلف `pg_advisory_xact_lock` فتتقارب إعادات التشغيل المتزامنة. البذر
 **insert-if-absent** (`ON CONFLICT DO NOTHING`) فتعديلات المستخدم على صفوف قائمة تبقى بعد كلّ إعادة تشغيل.
 جداول `kg_*` موجودة بشكل مخالف ← فشل إقلاع مغلق: يُشترط مفتاحان أجنبيّان مُتحقَّقان على `subject_id` و`object_id`
-بالضبط نحو `kg_nodes(node_id)`، وCHECK مُتحقَّق لكلّ من `confidence='reference'` و`prescriptive=0` (العدّ وحده كان يقبل مفتاحين على العمود نفسه).
+بالضبط نحو `kg_nodes(node_id)` بسلوك حذف/تحديث NO ACTION أو RESTRICT (لا CASCADE ولا SET NULL)، وCHECK مُتحقَّق مستقلّ يطابق
+تعريفه حرفيّاً لكلّ من `confidence='reference'` و`prescriptive=0` (لا قيد مدمج بـOR)، وكلّ الأعمدة NOT NULL.
 
-المدخلات: حرف NUL في أيّ معرّف أو قيمة ← `422` على الخلفيّتين (كان 503 على PostgreSQL)؛ وكلّ `DataError` من السائق
+المدخلات: حرف NUL في أيّ معرّف أو قيمة ← `422` على الخلفيّتين، وفي فلاتر القراءة: `GET /v1/edges` ← `422`، و`/graphql` ← `400` (كلاهما متطابق على الخلفيّتين) (كان 503 على PostgreSQL)؛ وكلّ `DataError` من السائق
 ← `ValueError` ثابت النصّ لا انقطاع. المسارات التي تنادي المخزن `def` لا `async def` فيُنفّذها threadpool ولا يحجب
 استدعاءٌ بطيء حلقةَ الأحداث. ومُصدِّر OpenAPI يفرض `KG_STORE_BACKEND=sqlite` ويحذف `KG_DATABASE_URL` فلا يفتح التصديرُ قاعدةً حيّة.
 
