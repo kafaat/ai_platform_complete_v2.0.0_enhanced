@@ -234,7 +234,7 @@
   {
     "service": "auth",
     "file": "services/auth/main.py",
-    "line": 410,
+    "line": 418,
     "method": "GET",
     "path": "/runtime-identity",
     "function": "runtime_identity"

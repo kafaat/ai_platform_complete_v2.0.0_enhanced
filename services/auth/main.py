@@ -42,7 +42,10 @@ from shared.pool_shutdown import close_client_bounded, close_pools_bounded
 from shared.runtime_identity import load_build_identity
 from shared.security.access_tokens import decode_access_token
 from shared.security.cors_policy import parse_cors_origins
-from shared.security.jwt_key_validation import validate_rsa_key_pair
+from shared.security.jwt_key_validation import (
+    configured_asymmetric_algorithm,
+    validate_key_pair,
+)
 from shared.startup_retry import retry_startup_connect
 
 # تسجيل منظّم موحّد (JSON) — يهرّب الاقتباسات/العربي صحيحاً (لا JSON مكسور).
@@ -65,13 +68,18 @@ JWT_SECRET = os.getenv("JWT_SECRET", "")
 # المفاتيح بعد (ترحيل آمن بلا flag-day). المفاتيح عبر env (PEM).
 # P0-fix: validate RSA PEMs AND prove private/public form a matching pair at startup
 # (fail-closed on a mismatched pair, which would otherwise boot but reject every token).
+# ES256 (EC P-256) اختياريّ صريحاً عبر SAHOOL_JWT_ALGORITHM=ES256؛ الافتراضيّ RS256.
+# الخوارزميّة من إعداد الخادم فقط — لا من ترويسة أيّ توكن.
 try:
-    JWT_PRIVATE_KEY, JWT_PUBLIC_KEY = validate_rsa_key_pair(
-        os.getenv("JWT_PRIVATE_KEY", ""), os.getenv("JWT_PUBLIC_KEY", "")
+    _ASYMMETRIC_ALGORITHM = configured_asymmetric_algorithm()
+    JWT_PRIVATE_KEY, JWT_PUBLIC_KEY = validate_key_pair(
+        os.getenv("JWT_PRIVATE_KEY", ""), os.getenv("JWT_PUBLIC_KEY", ""), _ASYMMETRIC_ALGORITHM
     )
+    if os.getenv("SAHOOL_JWT_ALGORITHM", "").strip() and not JWT_PRIVATE_KEY:
+        raise ValueError(f"{_ASYMMETRIC_ALGORITHM} selected but no key pair is configured")
 except ValueError as exc:
-    raise RuntimeError(f"Invalid JWT RSA configuration: {exc}") from exc
-JWT_ALGORITHM = "RS256" if JWT_PRIVATE_KEY else "HS256"
+    raise RuntimeError(f"Invalid JWT asymmetric key configuration: {exc}") from exc
+JWT_ALGORITHM = _ASYMMETRIC_ALGORITHM if JWT_PRIVATE_KEY else "HS256"
 JWT_SIGNING_KEY = JWT_PRIVATE_KEY if JWT_PRIVATE_KEY else JWT_SECRET
 JWT_VERIFY_KEY = JWT_PUBLIC_KEY if JWT_PUBLIC_KEY else JWT_SECRET
 # المُصدِرون الداخليّون المسموح بهم — يُفرَض بعد فكّ التوكن (تدقيق B: iss لم يُفحَص).

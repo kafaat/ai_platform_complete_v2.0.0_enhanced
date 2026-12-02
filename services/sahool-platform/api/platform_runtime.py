@@ -57,6 +57,10 @@ from api.prescriptions import PrescriptionGenerator
 from api.trueup import TrueUpEngine
 from api.walk_plan import ZoneRateInput, generate_walk_plan
 from shared.security.access_tokens import decode_access_token
+from shared.security.jwt_key_validation import (
+    configured_asymmetric_algorithm,
+    validate_public_key_pem,
+)
 
 logger = logging.getLogger("sahool.api")
 
@@ -68,7 +72,17 @@ JWT_EXPIRY_HOURS = 24
 # تتحقّق بالمفتاح العامّ (آمن للتوزيع). عند ضبط JWT_PUBLIC_KEY تتحقّق المنصّة بـRS256 من
 # توكنات auth؛ وإلّا HS256 (سرّ مشترَك — تطوير). تطابق أسماء متغيّرات خدمة auth.
 JWT_PUBLIC_KEY = os.getenv("JWT_PUBLIC_KEY", "").strip()  # PEM للتحقّق (RS256)
-JWT_VERIFY_ALGORITHM = "RS256" if JWT_PUBLIC_KEY else "HS256"
+# ES256 (EC P-256) اختياريّ صريحاً عبر SAHOOL_JWT_ALGORITHM=ES256 (الافتراضيّ RS256).
+# الخوارزميّة من إعداد الخادم فقط، ومع ES256 يُتحقَّق من المفتاح (نوع/منحنى) عند الإقلاع.
+_ASYMMETRIC_ALGORITHM = configured_asymmetric_algorithm()
+if os.getenv("SAHOOL_JWT_ALGORITHM", "").strip():
+    if not JWT_PUBLIC_KEY:
+        raise RuntimeError(f"{_ASYMMETRIC_ALGORITHM} selected but JWT_PUBLIC_KEY is not configured")
+    try:
+        JWT_PUBLIC_KEY = validate_public_key_pem(JWT_PUBLIC_KEY, _ASYMMETRIC_ALGORITHM)
+    except ValueError as exc:
+        raise RuntimeError(f"Invalid JWT_PUBLIC_KEY for {_ASYMMETRIC_ALGORITHM}: {exc}") from exc
+JWT_VERIFY_ALGORITHM = _ASYMMETRIC_ALGORITHM if JWT_PUBLIC_KEY else "HS256"
 # المُصدِرون الداخليّون المسموح بهم — يُفرَض بعد فكّ التوكن لرفض توكن
 # من مُصدِر مجهول رغم صحّة التوقيع/الجمهور (تدقيق B: لم يكن iss يُفحَص).
 _ALLOWED_ISS = {"sahool-auth", "sahool-platform"}
