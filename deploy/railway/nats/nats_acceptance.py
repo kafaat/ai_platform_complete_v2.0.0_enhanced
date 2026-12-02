@@ -32,6 +32,7 @@ import os
 import re
 import secrets
 import ssl
+import stat
 import sys
 import time
 from datetime import UTC, datetime
@@ -40,6 +41,8 @@ from typing import Any
 from nats_acl_matrix import IDENTITIES, MATRIX, PASSWORD_ENV
 
 STREAM = "sahool"
+EXPECT_PROJECT_ID = "bc906195-22f7-4d49-85f5-3e9e61acafec"
+EXPECT_ENVIRONMENT_ID = "52d69fd0-3e83-4256-acea-274904d5babc"
 PINNED_IMAGE = (
     "nats:2-alpine@sha256:ad7a43eb7e3337c3c38ce5d784d1461791f95f730f252d2b25eee699752a0ca3"
 )
@@ -148,13 +151,45 @@ def config() -> dict[str, Any]:
     missing = [v for v in PASSWORD_ENV.values() if not os.environ.get(v)]
     if missing:
         raise Check("config:missing password variables: " + ",".join(missing))
+    port = int(os.environ.get("NATS_ACCEPT_PORT", "4222"))
     return {
         "host": host,
-        "port": int(os.environ.get("NATS_ACCEPT_PORT", "4222")),
+        "port": port,
+        "context": receipt_context(host, port),
         "run_id": run_id,
         "receipts": os.environ.get("NATS_ACCEPT_RECEIPT_DIR", ""),
         "read_timeout": float(os.environ.get("NATS_ACCEPT_READ_TIMEOUT", "25")),
         "require_redeploy": os.environ.get("NATS_ACCEPT_REQUIRE_REDEPLOY", "1") == "1",
+    }
+
+
+def receipt_context(host: str, port: int) -> dict[str, Any]:
+    """What a receipt is bound to: this broker address, this CA, this Railway project and environment.
+
+    The ids come from the platform-provided RAILWAY_PROJECT_ID / RAILWAY_ENVIRONMENT_ID and must equal the
+    integration environment. NATS_ACCEPT_TEST_FIXTURE=1 is the only override, for local fixtures; it never
+    changes what is stored, so a fixture receipt can never be mistaken for a live one by its context alone."""
+    fixture = os.environ.get("NATS_ACCEPT_TEST_FIXTURE") == "1"
+    project = os.environ.get("RAILWAY_PROJECT_ID", "")
+    environment = os.environ.get("RAILWAY_ENVIRONMENT_ID", "")
+    if not fixture and (project, environment) != (EXPECT_PROJECT_ID, EXPECT_ENVIRONMENT_ID):
+        raise Check(
+            "config:RAILWAY_PROJECT_ID / RAILWAY_ENVIRONMENT_ID are not the integration project and environment "
+            "this job is bound to"
+        )
+    if fixture and not (project and environment):
+        raise Check(
+            "config:test fixture mode still needs RAILWAY_PROJECT_ID and RAILWAY_ENVIRONMENT_ID"
+        )
+    ca = os.environ.get("NATS_CA_SHA256", "").replace(":", "").strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", ca):
+        raise Check("config:NATS_CA_SHA256 must be the 64-hex SHA-256 of the CA certificate")
+    return {
+        "host": host,
+        "port": port,
+        "ca_sha256": ca,
+        "project_id": project,
+        "environment_id": environment,
     }
 
 
@@ -313,29 +348,75 @@ def receipt_path(cfg, kind: str) -> str:
     return os.path.join(cfg["receipts"], f"{cfg['run_id']}.{kind}.json")
 
 
+def _fsync_dir(path: str) -> None:
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def save_receipt(cfg, kind: str, body: dict) -> str:
+    """Durable, atomic, exclusive publication. The JSON is fully written and fsynced to a private temp file in
+    the same directory, then hard-linked to the final name (link never overwrites), then the directory is
+    fsynced. A crash can leave an orphan temp file, never a partial or replaced final receipt."""
     if not cfg["receipts"] or not os.path.isdir(cfg["receipts"]):
         raise Check("receipts:NATS_ACCEPT_RECEIPT_DIR must be a mounted writable directory")
-    doc = {**body, "receipt_kind": kind, "receipt_version": 1}
+    doc = {**body, "receipt_kind": kind, "receipt_version": 2, "context": cfg["context"]}
     doc["digest_sha256"] = sha256_hex(_canonical(doc))
     path = receipt_path(cfg, kind)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640)  # never overwrite a receipt
-    with os.fdopen(fd, "w") as fh:
-        fh.write(json.dumps(doc, indent=2, sort_keys=True) + "\n")
-        fh.flush()
-        os.fsync(fh.fileno())
+    tmp = f"{path}.tmp.{os.getpid()}.{secrets.token_hex(6)}"
+    created = False
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)
+        created = True
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(doc, indent=2, sort_keys=True) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        try:
+            os.link(
+                tmp, path
+            )  # atomic, fails if the final name exists in ANY form (never overwrites)
+        except FileExistsError:
+            raise Check(f"receipts:{kind} receipt already exists — never overwritten") from None
+        _fsync_dir(cfg["receipts"])
+    except OSError as exc:
+        raise Check(
+            f"receipts:{kind} receipt could not be published ({type(exc).__name__})"
+        ) from None
+    finally:
+        if created:
+            try:
+                os.unlink(tmp)  # only our own temp
+            except OSError:
+                pass
     return path
 
 
 def load_receipt(cfg, kind: str) -> dict | None:
     path = receipt_path(cfg, kind)
-    if not os.path.exists(path):
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
         return None
-    with open(path) as fh:
-        doc = json.load(fh)
+    if not stat.S_ISREG(st.st_mode):  # symlink, directory, fifo ...
+        raise Check(f"receipts:{kind} receipt is not a regular file — refusing to trust it")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(fd, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError):
+        raise Check(f"receipts:{kind} receipt is unreadable or not valid JSON") from None
+    if not isinstance(doc, dict):
+        raise Check(f"receipts:{kind} receipt is not a JSON object")
     claimed = doc.pop("digest_sha256", None)
     if claimed != sha256_hex(_canonical(doc)) or doc.get("run_id") != cfg["run_id"]:
         raise Check(f"receipts:{kind} receipt digest or run_id invalid — refusing to trust it")
+    if doc.get("context") != cfg["context"]:
+        raise Check(
+            f"receipts:{kind} receipt was made for a different broker address, CA, project or environment"
+        )
     doc["digest_sha256"] = claimed
     return doc
 
@@ -448,6 +529,15 @@ async def stream_absent(nc) -> bool:
     return STREAM not in (data.get("streams") or [])
 
 
+async def stream_inventory_empty(nc) -> bool:
+    """True only for a brand-new broker: no stream at all (ACL probe publishes could land in any stream)."""
+    resp = await nc.request("$JS.API.STREAM.NAMES", b"{}", timeout=CONNECT_TIMEOUT)
+    data = json.loads(resp.data)
+    if "error" in data:
+        raise Check(f"jetstream:STREAM.NAMES error {data['error'].get('description', '')}")
+    return (data.get("streams") or []) == [] and data.get("total") == 0
+
+
 def check_startup_evidence(rep: Report, cfg, version: str):
     raw = os.environ.get("NATS_BROKER_STARTUP_JSON", "")
     if not raw:
@@ -504,11 +594,12 @@ async def stage_preflight(cfg, rep: Report):
         )
         rep.check("jetstream_enabled", bool(info.get("jetstream")))
         rep.check("server_version_is_2_14_x_of_pinned_image", version.startswith("2.14."), version)
-        absent = await stream_absent(nc)
-        rep.check("stream_sahool_absent_before_acl_probes", absent)
-        if not absent:
+        empty = await stream_inventory_empty(nc)
+        rep.check("stream_inventory_empty_before_acl_probes", empty)
+        if not empty:
             raise Check(
-                "preflight:stream 'sahool' already exists — the ACL matrix must run before any stream"
+                "preflight:the broker already has a stream — the ACL matrix must run on an empty JetStream, "
+                "because a probe publish could be stored by any stream"
             )
     finally:
         await nc.close()
@@ -581,7 +672,7 @@ async def stage_preflight(cfg, rep: Report):
     # 5 — still no stream after the probes
     chk = await connect(cfg, NOTIFICATION)
     try:
-        rep.check("stream_sahool_absent_after_acl_probes", await stream_absent(chk.nc))
+        rep.check("stream_inventory_empty_after_acl_probes", await stream_inventory_empty(chk.nc))
     finally:
         await chk.nc.close()
 
@@ -640,6 +731,12 @@ async def stage_write(cfg, rep: Report):
             "server_version_is_2_14_x_of_pinned_image",
             (version.major, version.minor) == (2, 14),
             rep.facts["server_version"],
+        )
+        require(
+            rep,
+            "server_is_the_preflighted_broker",
+            bool(pre.get("server_id")) and pre["server_id"] == rep.facts["server_id"],
+            {"preflight": pre.get("server_id"), "now": rep.facts["server_id"]},
         )
         require(rep, "stream_sahool_absent_before_write", await stream_absent(nc))
         plan = await ensure_stream(js, apply=False)  # read-only plan

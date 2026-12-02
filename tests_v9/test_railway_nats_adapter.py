@@ -612,11 +612,21 @@ def test_nine_password_variables_match_the_broker_wrapper():
 # ── acceptance job logic ───────────────────────────────────────────────────
 
 
+CONTEXT = {
+    "host": "sahool-nats.railway.internal",
+    "port": 4222,
+    "ca_sha256": "ab" * 32,
+    "project_id": "bc906195-22f7-4d49-85f5-3e9e61acafec",
+    "environment_id": "52d69fd0-3e83-4256-acea-274904d5babc",
+}
+
+
 def _cfg(tmp_path, run="run-20261202a"):
     return {
         "host": "sahool-nats.railway.internal",
         "port": 4222,
         "run_id": run,
+        "context": dict(CONTEXT),
         "receipts": str(tmp_path),
         "read_timeout": 1.0,
         "require_redeploy": True,
@@ -646,7 +656,7 @@ def test_synthetic_messages_are_deterministic_marked_and_allowed_subjects():
 def test_receipts_are_exclusive_and_tamper_evident(tmp_path):
     cfg = _cfg(tmp_path)
     acc.save_receipt(cfg, "write", {"run_id": cfg["run_id"], "x": 1})
-    with pytest.raises(FileExistsError):
+    with pytest.raises(acc.Check, match="already exists"):
         acc.save_receipt(cfg, "write", {"run_id": cfg["run_id"], "x": 2})
     assert acc.load_receipt(cfg, "write")["x"] == 1
     p = Path(acc.receipt_path(cfg, "write"))
@@ -707,8 +717,10 @@ def test_read_stage_source_has_no_topology_writes():
 def test_preflight_runs_acl_probes_only_before_the_stream_exists():
     src = (ADAPTER / "nats_acceptance.py").read_text(encoding="utf-8")
     pre = src[src.index("async def stage_preflight") : src.index("# ── stage: write")]
-    assert pre.index("stream_sahool_absent_before_acl_probes") < pre.index("probe_identity_acl(cfg")
-    assert "stream_sahool_absent_after_acl_probes" in pre
+    assert pre.index("stream_inventory_empty_before_acl_probes") < pre.index(
+        "probe_identity_acl(cfg"
+    )
+    assert "stream_inventory_empty_after_acl_probes" in pre
     assert "ensure_stream" not in pre and "add_stream" not in pre
     probe = src[src.index("async def probe_identity_acl") : src.index("async def stream_absent")]
     assert "permissions violation" in probe and "a timeout is not a denial" in probe
@@ -1335,7 +1347,7 @@ def _patch_write(
 
 def _ready_cfg(tmp_path):
     cfg = _cfg(tmp_path)
-    acc.save_receipt(cfg, "preflight", {"run_id": cfg["run_id"], "ok": True})
+    acc.save_receipt(cfg, "preflight", {"run_id": cfg["run_id"], "ok": True, "server_id": "SRV1"})
     return cfg
 
 
@@ -1697,6 +1709,35 @@ def test_start_prefix_hardcodes_the_hash_and_validates_before_exec(tmp_path):
     assert r.returncode != 0 and not marker.exists()
 
 
+@pytest.mark.parametrize("optimize", ["1", "2"])
+def test_start_prefix_checks_survive_python_optimize(tmp_path, optimize):
+    """assert statements vanish under PYTHONOPTIMIZE=1/2; the checks must not be asserts."""
+    import base64
+
+    _code, prefix, blob = _prefix_and_blob()
+    assert "assert" not in prefix
+    marker = tmp_path / "executed"
+    evil = base64.b64encode(
+        f"open({str(marker)!r},'w').write('x')\nraise SystemExit(0)\n".encode()
+    ).decode()
+    cases = {
+        "tampered": (evil, "sha256"),
+        "oversized": ("A" * 13000, "size-or-format"),
+        "missing": ("", "size-or-format"),
+        "non-base64": (blob + "!!", "size-or-format"),
+        "truncated": (blob[:-4], "sha256"),
+        "bad-length": (blob[:-1], "size-or-format"),
+    }
+    for name, (bad, reason) in cases.items():
+        r = _run_prefix(prefix, bad, {"PYTHONOPTIMIZE": optimize})
+        assert r.returncode == 1, name
+        assert f"FATAL[nats-ca-bootstrap] {reason}" in r.stderr, (name, r.stderr[-200:])
+        assert "Traceback" not in r.stderr and len(r.stderr) < 200, name
+        assert not marker.exists(), "tampered code ran"
+    ok = _run_prefix(prefix, blob, {"PYTHONOPTIMIZE": optimize})
+    assert "FATAL[nats-ca-bootstrap]" not in ok.stderr and "FATAL[nats-ca]" in ok.stderr
+
+
 def test_start_prefix_runs_the_reviewed_code_when_the_blob_is_intact():
     _code, prefix, blob = _prefix_and_blob()
     r = _run_prefix(prefix, blob)
@@ -1801,6 +1842,7 @@ def test_the_stage_deadline_survives_a_hanging_connect(tmp_path, monkeypatch):
         "NATS_ACCEPT_RECEIPT_DIR": str(tmp_path),
     }.items():
         monkeypatch.setenv(k, v)
+    _ctx_env(monkeypatch)
     for var in matrix.PASSWORD_ENV.values():
         monkeypatch.setenv(var, "pw-" + var.lower())
 
@@ -1845,3 +1887,239 @@ def test_matrix_denies_wildcards_and_direct_message_reads_for_every_identity():
         assert not any(_covered(p, "sahool.>") or _covered(p, ">") for p in sub), ident
         assert not any(_covered(p, "$JS.API.STREAM.MSG.GET.sahool") for p in pub), ident
     assert "MSG.GET" not in (ROOT / "nats/nats.conf").read_text(encoding="utf-8")
+
+
+# ── round 4: atomic receipts, context binding, server id, empty inventory ───
+
+
+def test_interrupted_receipt_write_leaves_a_temp_and_never_a_partial_final(tmp_path, monkeypatch):
+    cfg = _cfg(tmp_path)
+    real_fsync = os.fsync
+
+    def boom(fd):
+        raise OSError("disk died mid-write")
+
+    monkeypatch.setattr(acc.os, "fsync", boom)
+    with pytest.raises(acc.Check, match="could not be published"):
+        acc.save_receipt(cfg, "write-intent", {"run_id": cfg["run_id"], "messages": []})
+    monkeypatch.setattr(acc.os, "fsync", real_fsync)
+    assert not Path(acc.receipt_path(cfg, "write-intent")).exists()
+    assert acc.load_receipt(cfg, "write-intent") is None  # reconciliation is not blocked
+    # a hard crash (no finally) leaves only an orphan temp, which blocks nothing
+    orphan = tmp_path / f"{cfg['run_id']}.write-intent.json.tmp.1.dead"
+    orphan.write_text('{"partial', encoding="utf-8")
+    assert acc.load_receipt(cfg, "write-intent") is None
+    path = acc.save_receipt(cfg, "write-intent", {"run_id": cfg["run_id"], "messages": []})
+    assert Path(path).exists() and orphan.exists()
+    assert [p.name for p in tmp_path.iterdir() if ".tmp." in p.name] == [orphan.name]
+    assert oct(Path(path).stat().st_mode & 0o777) == "0o640"
+
+
+def test_receipt_publication_never_overwrites_and_rejects_links_and_garbage(tmp_path):
+    cfg = _cfg(tmp_path)
+    final = Path(acc.receipt_path(cfg, "write"))
+    outside = tmp_path / "outside.json"
+    outside.write_text("keep", encoding="utf-8")
+    final.symlink_to(outside)
+    with pytest.raises(acc.Check, match="already exists"):
+        acc.save_receipt(cfg, "write", {"run_id": cfg["run_id"]})
+    with pytest.raises(acc.Check, match="not a regular file"):
+        acc.load_receipt(cfg, "write")
+    assert outside.read_text(encoding="utf-8") == "keep"
+    final.unlink()
+    for junk in ('{"partial', "[]", "\xff\xfe"):
+        final.write_bytes(junk.encode("latin-1"))
+        with pytest.raises(acc.Check):
+            acc.load_receipt(cfg, "write")
+    final.unlink()
+    acc.save_receipt(cfg, "write", {"run_id": cfg["run_id"], "x": 1})
+    before = final.read_bytes()
+    with pytest.raises(acc.Check, match="already exists"):
+        acc.save_receipt(cfg, "write", {"run_id": cfg["run_id"], "x": 2})
+    assert final.read_bytes() == before
+    assert [p.name for p in tmp_path.iterdir() if ".tmp." in p.name] == []
+
+
+def test_failed_intent_publication_blocks_every_publish(tmp_path, monkeypatch):
+    events: list[str] = []
+    _patch_write(monkeypatch, events)
+    cfg = _ready_cfg(tmp_path)
+
+    def refuse(cfg_, kind, body):
+        raise acc.Check("receipts:simulated publication failure")
+
+    monkeypatch.setattr(acc, "save_receipt", refuse)
+    with pytest.raises(acc.Check, match="simulated"):
+        asyncio.run(acc.stage_write(cfg, acc.Report("write", cfg["run_id"])))
+    assert _writes(events) == []
+
+
+def test_failed_read_verified_publication_blocks_every_ack(tmp_path, monkeypatch):
+    events: list[str] = []
+    cfg, _msgs, _js = _read_setup(tmp_path, monkeypatch, events)
+    real = acc.save_receipt
+
+    def selective(cfg_, kind, body):
+        if kind == "read-verified":
+            raise acc.Check("receipts:simulated publication failure")
+        return real(cfg_, kind, body)
+
+    monkeypatch.setattr(acc, "save_receipt", selective)
+    with pytest.raises(acc.Check, match="simulated"):
+        asyncio.run(acc.stage_read(cfg, acc.Report("read", cfg["run_id"])))
+    assert [e for e in events if e.startswith("ack")] == []
+    assert not Path(acc.receipt_path(cfg, "read")).exists()
+
+
+def test_receipts_are_bound_to_host_port_ca_project_and_environment(tmp_path):
+    cfg = _cfg(tmp_path)
+    acc.save_receipt(cfg, "write", {"run_id": cfg["run_id"]})
+    assert acc.load_receipt(cfg, "write")["context"] == CONTEXT
+    for key, other in (
+        ("host", "other.railway.internal"),
+        ("port", 4223),
+        ("ca_sha256", "cd" * 32),
+        ("project_id", "p2"),
+        ("environment_id", "e2"),
+    ):
+        moved = {**cfg, "context": {**CONTEXT, key: other}}
+        with pytest.raises(acc.Check, match="different broker address, CA, project or environment"):
+            acc.load_receipt(moved, "write")
+        with pytest.raises(
+            acc.Check, match="already exists"
+        ):  # and it cannot be re-minted under the new one
+            acc.save_receipt(moved, "write", {"run_id": cfg["run_id"]})
+
+
+def _ctx_env(monkeypatch, **over):
+    env = {
+        "RAILWAY_PROJECT_ID": CONTEXT["project_id"],
+        "RAILWAY_ENVIRONMENT_ID": CONTEXT["environment_id"],
+        "NATS_CA_SHA256": "AB:" * 31 + "AB",
+    }
+    env.update(over)
+    for k in ("NATS_ACCEPT_TEST_FIXTURE", *env):
+        monkeypatch.delenv(k, raising=False)
+    for k, v in env.items():
+        if v is not None:
+            monkeypatch.setenv(k, v)
+
+
+def test_context_requires_the_integration_ids_unless_the_explicit_fixture_flag(monkeypatch):
+    host = CONTEXT["host"]
+    _ctx_env(monkeypatch)
+    assert (
+        acc.receipt_context(host, 4222) == CONTEXT
+    )  # fingerprint normalised: lowercase, no colons
+    for var in ("RAILWAY_PROJECT_ID", "RAILWAY_ENVIRONMENT_ID"):
+        for bad in (None, "", "someone-else"):
+            _ctx_env(monkeypatch, **{var: bad})
+            with pytest.raises(acc.Check, match="integration project and environment"):
+                acc.receipt_context(host, 4222)
+    _ctx_env(monkeypatch, RAILWAY_PROJECT_ID="fx-p", RAILWAY_ENVIRONMENT_ID="fx-e")
+    with pytest.raises(acc.Check, match="integration project"):
+        acc.receipt_context(host, 4222)
+    monkeypatch.setenv("NATS_ACCEPT_TEST_FIXTURE", "1")
+    assert acc.receipt_context(host, 4222)["project_id"] == "fx-p"
+    _ctx_env(monkeypatch, RAILWAY_PROJECT_ID=None, NATS_CA_SHA256=None)
+    monkeypatch.setenv("NATS_ACCEPT_TEST_FIXTURE", "1")
+    with pytest.raises(acc.Check, match="fixture mode still needs"):
+        acc.receipt_context(host, 4222)
+    for bad_ca in ("", "zz" * 32, "ab" * 31):
+        _ctx_env(monkeypatch, NATS_CA_SHA256=bad_ca)
+        with pytest.raises(acc.Check, match="NATS_CA_SHA256"):
+            acc.receipt_context(host, 4222)
+
+
+def test_write_refuses_a_broker_that_is_not_the_preflighted_one(tmp_path, monkeypatch):
+    events: list[str] = []
+    _patch_write(monkeypatch, events)
+    cfg = _cfg(tmp_path)
+    acc.save_receipt(cfg, "preflight", {"run_id": cfg["run_id"], "ok": True, "server_id": "OTHER"})
+    rep = acc.Report("write", cfg["run_id"])
+    with pytest.raises(acc.Check, match="server_is_the_preflighted_broker"):
+        asyncio.run(acc.stage_write(cfg, rep))
+    assert _writes(events) == [] and not Path(acc.receipt_path(cfg, "write-intent")).exists()
+    # a preflight receipt with no server id at all is no better
+    Path(acc.receipt_path(cfg, "preflight")).unlink()
+    acc.save_receipt(cfg, "preflight", {"run_id": cfg["run_id"], "ok": True})
+    with pytest.raises(acc.Check, match="server_is_the_preflighted_broker"):
+        asyncio.run(acc.stage_write(cfg, acc.Report("write", cfg["run_id"])))
+    assert _writes(events) == []
+
+
+def test_redeploy_changes_the_expected_server_id_but_not_the_context(tmp_path, monkeypatch):
+    events: list[str] = []
+    cfg, _m, _j = _read_setup(tmp_path, monkeypatch, events, server_id="SRV2")
+    rep = acc.Report("read", cfg["run_id"])
+    asyncio.run(acc.stage_read(cfg, rep))
+    assert rep.ok
+    write, final = acc.load_receipt(cfg, "write"), acc.load_receipt(cfg, "read")
+    assert write["server_id"] == "SRV1" and final["server_id"] == "SRV2"
+    assert write["context"] == final["context"] == CONTEXT
+
+
+class _InvNC:
+    def __init__(self, names):
+        self.names, self.calls = names, []
+
+    async def request(self, subject, payload, timeout=None):
+        self.calls.append(subject)
+        return _ns(data=json.dumps(self.names).encode())
+
+
+@pytest.mark.parametrize(
+    "names,empty",
+    [
+        ({"streams": [], "total": 0}, True),
+        ({"streams": None, "total": 0}, True),
+        ({"streams": ["other"], "total": 1}, False),
+        ({"streams": ["sahool"], "total": 1}, False),
+        ({"streams": [], "total": 3}, False),  # paged result hiding names is not empty
+        ({"streams": []}, False),  # no total, no proof
+    ],
+)
+def test_stream_inventory_must_be_provably_empty(names, empty):
+    nc = _InvNC(names)
+    assert asyncio.run(acc.stream_inventory_empty(nc)) is empty
+    assert nc.calls == ["$JS.API.STREAM.NAMES"]
+
+
+def test_another_stream_aborts_preflight_before_any_acl_probe(monkeypatch):
+    calls: list[str] = []
+
+    class NC:
+        _server_info = {
+            "server_id": "SRV1",
+            "version": "2.14.6",
+            "tls_required": True,
+            "auth_required": True,
+            "jetstream": True,
+        }
+
+        async def rtt(self):
+            return 0.001
+
+        async def request(self, subject, payload, timeout=None):
+            calls.append(subject)
+            return _ns(data=b'{"streams":["not-sahool"],"total":1}')
+
+        async def close(self):
+            return None
+
+    async def fake_connect(cfg, identity=None, **kw):
+        calls.append(f"connect:{identity}")
+        return acc.Conn(NC(), [])
+
+    async def never(*a, **k):
+        calls.append("PROBE")
+
+    monkeypatch.setattr(acc, "connect", fake_connect)
+    monkeypatch.setattr(acc, "probe_identity_acl", never)
+    rep = acc.Report("preflight", "run-20261202a")
+    with pytest.raises(acc.Check, match="already has a stream"):
+        asyncio.run(acc.stage_preflight(_cfg(Path("/nonexistent")), rep))
+    assert "PROBE" not in calls and calls == [f"connect:{acc.NOTIFICATION}", "$JS.API.STREAM.NAMES"]
+    assert any(
+        c["name"] == "stream_inventory_empty_before_acl_probes" and not c["ok"] for c in rep.checks
+    )

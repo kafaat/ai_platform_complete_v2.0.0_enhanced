@@ -166,11 +166,12 @@ def start_prefix(code: bytes) -> str:
     """Start-command prefix: strict base64 + size cap + hard-coded SHA-256 checked before exec."""
     digest = hashlib.sha256(code).hexdigest()
     py = (
-        "import base64,hashlib,os;"
+        "import base64,hashlib,os,re,sys;"
         "b=os.environ.get('SAHOOL_NATS_CA_BOOTSTRAP','');"
-        f"assert 0<len(b)<={BOOTSTRAP_MAX_B64},'bootstrap size';"
+        f"(0<len(b)<={BOOTSTRAP_MAX_B64} and len(b)%4==0 and re.fullmatch('[A-Za-z0-9+/]+={{0,2}}',b))"
+        " or sys.exit('FATAL[nats-ca-bootstrap] size-or-format');"
         "d=base64.b64decode(b,validate=True);"
-        f"assert hashlib.sha256(d).hexdigest()=='{digest}','bootstrap sha256 mismatch';"
+        f"hashlib.sha256(d).hexdigest()=='{digest}' or sys.exit('FATAL[nats-ca-bootstrap] sha256');"
         "exec(compile(d,'nats_ca_materialize.py','exec'))"
     )
     return f'python3 -c "{py}" --'
