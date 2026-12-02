@@ -35,8 +35,8 @@ import { useSelectedField } from '../hooks/useSelectedField';
 import { kongApi } from '../services/api';
 import { describeAdvisorFailure } from '../lib/advisorError';
 import {
-  advisoryNotices, auditNotPersistedText, citationsFromAnnotations, ragUnavailableText, sourceBadgeText,
-  unverifiedReferenceCount, type AdvisorCitation, type AdvisorNotices,
+  advisoryNotices, auditNotPersistedText, citationsFromAnnotations, confidenceNotMeasuredText, ragUnavailableText,
+  sourceBadgeText, unverifiedReferenceCount, type AdvisorCitation, type AdvisorNotices,
 } from '@/lib/advisorEvidence';
 import { FieldBoundaryProposalPanel } from '../components/maphub/FieldBoundaryProposalPanel';
 import { ProductivityZonesPanel } from '../components/maphub/ProductivityZonesPanel';
@@ -106,6 +106,7 @@ interface AiChatResponse {
   rag_available?: boolean;
   rag_unavailable_reason?: string | null;
   confidence_calibrated?: boolean;
+  confidence_unscored?: unknown;
   audit_event?: unknown;
 }
 const MODEL_STORE_KEY = 'sahool.ai.model';
@@ -176,6 +177,7 @@ interface Msg {
   notices?: AdvisorNotices;
   ragUnavailable?: string | null;
   confidenceCalibrated?: boolean;
+  confidenceNotMeasured?: string | null;
   auditNotPersisted?: string | null;
 }
 
@@ -231,6 +233,11 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
                 {msg.confidence != null && (
                   <span title="جودة الأدلة كما أبلغت عنها مصادرها؛ ليست احتمال صحة الإجابة" className="text-[10px] text-emerald-800 bg-emerald-50 border border-emerald-100 rounded-full px-1.5 py-0.5">
                     جودة الدليل {Math.round(msg.confidence * 100)}٪{msg.confidenceCalibrated ? '' : ' · غير معايَرة'}
+                  </span>
+                )}
+                {msg.confidence == null && msg.confidenceNotMeasured && (
+                  <span data-testid="ai-confidence-not-measured" title={msg.confidenceNotMeasured} className="text-[10px] text-amber-800 bg-amber-50 border border-amber-100 rounded-full px-1.5 py-0.5">
+                    جودة الدليل غير مقيسة
                   </span>
                 )}
                 {msg.mode && <span className="text-[10px] text-sahool-muted">{msg.mode}</span>}
@@ -582,6 +589,7 @@ export function ChatbotPage() {
         notices: advisoryNotices(data.advisory),
         ragUnavailable: ragUnavailableText(data.rag_available, data.rag_unavailable_reason),
         confidenceCalibrated: data.confidence_calibrated === true,
+        confidenceNotMeasured: confidenceNotMeasuredText(data.confidence, data.confidence_unscored),
         auditNotPersisted: auditNotPersistedText(data.audit_event),
         readinessWarnings: Array.isArray(data.ai_context_pack_readiness?.warnings)
           ? data.ai_context_pack_readiness?.warnings

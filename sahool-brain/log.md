@@ -11121,3 +11121,11 @@ The full local unit run exposed two additional test defects. The requirements co
   - حالتا O7 تفشلان على المحلِّل السابق.
   - حالة الخروج تفشل من دون المشغّل؛ وحالات O8 الثلاث تفشل مع المشغّل والشيفرة السابقة.
 - **ما لم يحدث:** لا تطبيق هجرة ولا دمج ولا نشر.
+
+### 2026-12-02 — جودة الدليل 0٪: غير مقيسة لا صفر
+
+- **السبب:** لوحة المستخدم أظهرت «جودة الدليل 0٪» مع 738 دليلاً. الفحص (قراءة فقط) أثبت أنّ المُقيِّم يعيد 0 لكلّ حقل لأنّ لا منتج قانونيّ يُصدر `confidence` رقميّاً.
+- **التنفيذ (فرع `claude/ai-evidence-confidence-honesty-20261202`):** المُقيِّم يعيد `None` مع سبب لكلّ منتج؛ الحدث يحذف المفتاح؛ المنصّة تقبل `None`؛ الويب يعرض «غير مقيسة» مع الأسباب.
+- **الفجوات:** `AI-EVIDENCE-QUALITY-STRUCTURAL-ZERO-01` (مرشّح إصلاح)، `CANONICAL-PRODUCTS-EMIT-NO-CALIBRATED-CONFIDENCE-01` (قرار مالك).
+- **القياس المحلّيّ:** `tests_v9/test_ai_evidence_quality_not_measured.py` 7/7، `tests_v9/test_readiness_software_repairs.py` أخضر، vitest 17/17، `tsc` نظيف.
+- **ما لم يحدث:** لا دمج ولا نشر ولا تعديل Railway.

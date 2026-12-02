@@ -3775,7 +3775,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "abf066bd15daccae16c2ee22aa0873b83b12cc78d39cedbebf174d03c1813441"
+          "content": "d1a84596e966bc6803281909f5bf309501441a2cc92cdf0ad87590a8a846b615"
         }
       ],
       "name": "frontend/src/lib/advisorEvidence.test.ts",
@@ -3785,7 +3785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "36d9224d0bf38b7f11e7e438cb6f3e5e1f3dad125a68943f226cf4337d5236c4"
+          "content": "4730597b5086202fe000a444c6bea7318312022708f4803d0b490af8bb60180d"
         }
       ],
       "name": "frontend/src/lib/advisorEvidence.ts",
@@ -6065,7 +6065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "33c77123a85ffee3eaf8a984dc97083bb47fb0021bff7594eda7f6227c33228c"
+          "content": "801b2b9b210a330327a081020b982087986bed62799aad82855fa7f10fee640d"
         }
       ],
       "name": "frontend/src/sections/ChatbotEvidenceHonesty.static.test.ts",
@@ -6105,7 +6105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c76430f610e71575f6a90b4a491d28ff54e7d4f3eb8192377c075bfa47b80722"
+          "content": "5a7d575f3f924dc1a85e747c80f08a5025362e775d44f0b23b6fb6410621a95c"
         }
       ],
       "name": "frontend/src/sections/ChatbotPage.tsx",
@@ -19005,7 +19005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2a34a817ec6ccb1043bad586cacf88262efffb99d4a92a547c1a41c558999f19"
+          "content": "0a07d5aa4740f451788d9cf773b38c0786547a92e13cf785ea36cdfe1f0b362c"
         }
       ],
       "name": "services/ai_agronomist/ai_evidence_runtime.py",
@@ -26085,7 +26085,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a7b34952d829c3d96c55692e580fba94bc920761dc0e31e3752b64b22856e007"
+          "content": "09acc1863eb88ab5736331e2aabacb0f4956eb32015a71ddd8a8fa7976db3f6a"
         }
       ],
       "name": "services/sahool-platform/api/api_models.py",

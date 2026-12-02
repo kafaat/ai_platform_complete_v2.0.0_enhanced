@@ -18,6 +18,11 @@ describe('Chatbot shows what the answer rests on', () => {
     expect(chatbot).toContain("confidenceCalibrated: data.confidence_calibrated === true");
   });
 
+  it('shows unmeasured evidence quality as not measured, not as 0%', () => {
+    expect(chatbot).toContain('data-testid="ai-confidence-not-measured"');
+    expect(chatbot).toContain('confidenceNotMeasuredText(data.confidence, data.confidence_unscored)');
+  });
+
   it('does not badge every answer with sources it may not have had', () => {
     expect(chatbot).not.toContain('SAHOOL AI Runtime · RAG/KG/Field Memory');
     expect(chatbot).toContain('sourceBadgeText(msg.evidenceSources)');

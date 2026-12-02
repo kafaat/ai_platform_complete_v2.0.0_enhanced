@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  advisoryNotices, auditNotPersistedText, citationsFromAnnotations, ragUnavailableText, sourceBadgeText,
-  unverifiedReferenceCount,
+  advisoryNotices, auditNotPersistedText, citationsFromAnnotations, confidenceNotMeasuredText, ragUnavailableText,
+  sourceBadgeText, unverifiedReferenceCount,
 } from './advisorEvidence';
 
 describe('citationsFromAnnotations', () => {
@@ -101,5 +101,29 @@ describe('auditNotPersistedText', () => {
     expect(auditNotPersistedText({ status: 'unconfirmed' })).toBe('لم يتأكّد حفظ سجلّ تدقيق لهذه الإجابة.');
     expect(auditNotPersistedText({ status: 'recorded', persisted: true })).toBeNull();
     expect(auditNotPersistedText(undefined)).toBeNull();
+  });
+});
+
+describe('confidenceNotMeasuredText', () => {
+  it('is silent when the runtime measured a confidence, including a measured zero', () => {
+    expect(confidenceNotMeasuredText(0.8, {})).toBeNull();
+    expect(confidenceNotMeasuredText(0, { soil: 'product_absent' })).toBeNull();
+  });
+
+  it('says not measured, never 0%, and names why each product did not count', () => {
+    const textOut = confidenceNotMeasuredText(null, {
+      soil: 'product_absent',
+      weather: 'no_numeric_confidence',
+      spectral: 'limitations_declared',
+    });
+    expect(textOut).toBe(
+      'جودة الدليل غير مقيسة — التربة: غير متاح · الطقس: لا يُصدر مالكه درجة ثقة · الطيف: أعلن مالكه قيوداً',
+    );
+    expect(textOut).not.toContain('0٪');
+  });
+
+  it('keeps an unknown reason code visible and works without reasons', () => {
+    expect(confidenceNotMeasuredText(undefined, { weather: 'new_code' })).toBe('جودة الدليل غير مقيسة — الطقس: new_code');
+    expect(confidenceNotMeasuredText(null, null)).toBe('جودة الدليل غير مقيسة');
   });
 });

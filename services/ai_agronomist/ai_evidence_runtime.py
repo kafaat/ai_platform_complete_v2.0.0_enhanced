@@ -336,17 +336,23 @@ def _extract_evidence_ids(rag_payload: dict[str, Any], kg_payload: dict[str, Any
     return ids[:20]
 
 
-def _confidence_from_payloads(
-    rag_payload: dict[str, Any], kg_payload: dict[str, Any], field_state: dict[str, Any] | None
-) -> float:
-    # Retrieval ranking scores (including RRF) and KG edges are not calibrated
-    # confidence. Only owner-declared, usable canonical products contribute.
-    items: list[EvidenceItem] = []
+def _confidence_assessment(
+    field_state: dict[str, Any] | None,
+) -> tuple[float | None, dict[str, str]]:
+    """Owner-declared evidence quality, and why each canonical product did not count.
+
+    ``None`` means not measured: no product declared a usable confidence. It is never 0, which
+    would read as a measured zero (AI-EVIDENCE-QUALITY-STRUCTURAL-ZERO-01: no canonical
+    product owner emits a top-level numeric ``confidence`` today, so a zero here was shown as
+    "evidence quality 0%" on every answer).
+    """
     if (
         not isinstance(field_state, dict)
         or field_state.get("schema_version") != "canonical_field_state.v1"
     ):
-        return 0.0
+        return None, {"field_state": "not_canonical_field_state"}
+    items: list[EvidenceItem] = []
+    unscored: dict[str, str] = {}
     for name, strength in (
         ("soil", EvidenceStrength.LAB),
         ("weather", EvidenceStrength.WEATHER),
@@ -354,18 +360,37 @@ def _confidence_from_payloads(
     ):
         product = field_state.get(name)
         if not isinstance(product, dict):
+            unscored[name] = "product_absent"
             continue
         if product.get("quality_status") not in {"validated", "verified"}:
+            unscored[name] = "quality_not_validated"
             continue
-        if product.get("operational_eligible") is False or product.get("limitations"):
+        if product.get("operational_eligible") is False:
+            unscored[name] = "not_operationally_eligible"
+            continue
+        if product.get("limitations"):
+            unscored[name] = "limitations_declared"
             continue
         # Preserve an explicit zero. Availability alone never supplies a score.
         value = product.get("confidence")
         if isinstance(value, bool) or not isinstance(value, (int, float)):
+            unscored[name] = "no_numeric_confidence"
             continue
-        if math.isfinite(value) and 0 <= value <= 1:
-            items.append(EvidenceItem(strength, value, verified=True))
-    return compose_confidence(items)
+        if not (math.isfinite(value) and 0 <= value <= 1):
+            unscored[name] = "confidence_out_of_range"
+            continue
+        items.append(EvidenceItem(strength, value, verified=True))
+    if not items:
+        return None, unscored
+    return compose_confidence(items), unscored
+
+
+def _confidence_from_payloads(
+    rag_payload: dict[str, Any], kg_payload: dict[str, Any], field_state: dict[str, Any] | None
+) -> float | None:
+    # Retrieval ranking scores (including RRF) and KG edges are not calibrated
+    # confidence. Only owner-declared, usable canonical products contribute.
+    return _confidence_assessment(field_state)[0]
 
 
 async def _record_ai_advice_event(
@@ -374,7 +399,7 @@ async def _record_ai_advice_event(
     field_id: str | None,
     question: str,
     evidence_ids: list[str],
-    confidence: float,
+    confidence: float | None,
     selected_imagery_date: str | None,
     endpoint_mode: str,
     model_output: str | None = None,
@@ -401,7 +426,9 @@ async def _record_ai_advice_event(
                     "field_id": field_id,
                     "question": question,
                     "evidence_ids": evidence_ids,
-                    "confidence": confidence,
+                    # Not measured is left out, never sent as 0: a platform that predates
+                    # nullable confidence still accepts the body (it records its old default).
+                    **({"confidence": confidence} if confidence is not None else {}),
                     "selected_imagery_date": selected_imagery_date,
                     "endpoint_mode": endpoint_mode,
                     **({"model_output": model_output} if model_output is not None else {}),
@@ -1248,7 +1275,7 @@ async def build_evidence_response(
     # Keep order, remove duplicates, and cap the user-facing evidence list.
     evidence_ids = list(dict.fromkeys(evidence_ids))[:30]
     evidence_sources = _evidence_sources(rag_payload, kg_payload, field_state)
-    confidence = _confidence_from_payloads(rag_payload, kg_payload, field_state)
+    confidence, confidence_unscored = _confidence_assessment(field_state)
     available_sources = [s["label_ar"] for s in evidence_sources if s.get("available")]
     answer_ar = (
         "المصادر المتاحة: " + "، ".join(available_sources) + "."
@@ -1509,6 +1536,8 @@ async def build_evidence_response(
         "confidence": confidence,
         "confidence_basis": "owner_reported_evidence_quality",
         "confidence_calibrated": False,
+        # Why each canonical product did not count; with ``confidence`` None nothing counted.
+        "confidence_unscored": confidence_unscored,
         # The publication boundary is separate from typed decision validation.
         "guardrail_result": _guardrail_result(mode, generation_status),
         "advisory_validation": validation,

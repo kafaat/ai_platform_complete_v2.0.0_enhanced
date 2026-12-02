@@ -15,26 +15,26 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7872,
+    "files_scanned": 7873,
     "files_by_kind": {
       "backend": 1320,
       "database": 376,
       "governance": 92,
       "mobile": 427,
       "other": 2281,
-      "tests": 2790,
+      "tests": 2791,
       "web": 586
     },
     "unmapped_artifacts": 3741,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
-      "python_functional": 4296,
+      "python_functional": 4297,
       "raw": 3576
     },
-    "test_dependency_files": 2136,
-    "test_dependency_edges": 5855,
+    "test_dependency_files": 2137,
+    "test_dependency_edges": 5860,
     "test_dependency_bounded_files": 1234,
-    "test_dependency_unresolved_relations": 582
+    "test_dependency_unresolved_relations": 586
   },
   "capabilities": [
     {
@@ -22056,11 +22056,11 @@
           "score": 8
         },
         {
-          "value": "canonical_field_state.v1 @ tests_v9/test_readiness_software_repairs.py:283",
+          "value": "canonical_field_state.v1 @ tests_v9/test_readiness_software_repairs.py:284",
           "score": 8
         },
         {
-          "value": "canonical_field_state.v1 @ tests_v9/test_readiness_software_repairs.py:293",
+          "value": "canonical_field_state.v1 @ tests_v9/test_readiness_software_repairs.py:294",
           "score": 8
         },
         {
@@ -22344,7 +22344,7 @@
           "score": 8
         },
         {
-          "value": "sahool.ai.model @ frontend/src/sections/ChatbotPage.tsx:111",
+          "value": "sahool.ai.model @ frontend/src/sections/ChatbotPage.tsx:112",
           "score": 8
         },
         {
@@ -28296,15 +28296,15 @@
           "score": 9
         },
         {
-          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:347",
+          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:351",
           "score": 9
         },
         {
-          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:628",
+          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:655",
           "score": 9
         },
         {
-          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1080",
+          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1107",
           "score": 9
         }
       ],
@@ -31295,15 +31295,15 @@
           "score": 12
         },
         {
-          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:347",
+          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:351",
           "score": 12
         },
         {
-          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:628",
+          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:655",
           "score": 12
         },
         {
-          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1080",
+          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1107",
           "score": 12
         },
         {
@@ -34007,6 +34007,18 @@
         {
           "value": "fields.elevation_m @ services/supervisor-agent/server_facts.py:333",
           "score": 9
+        },
+        {
+          "value": "canonical_field_state.v1 @ tests_v9/test_ai_evidence_quality_not_measured.py:117",
+          "score": 8
+        },
+        {
+          "value": "canonical_field_state.v1 @ tests_v9/test_ai_evidence_quality_not_measured.py:129",
+          "score": 8
+        },
+        {
+          "value": "canonical_field_state.v1 @ tests_v9/test_ai_evidence_quality_not_measured.py:142",
+          "score": 8
         }
       ],
       "web": [],
@@ -34027,6 +34039,14 @@
             "path:weather provenance",
             "content:weather provenance"
           ]
+        },
+        {
+          "path": "tests_v9/test_ai_evidence_quality_not_measured.py",
+          "score": 8,
+          "signals": [
+            "content:canonical weather",
+            "content:weather quality"
+          ]
         }
       ],
       "governance": [],
@@ -34039,10 +34059,10 @@
         "backend": 2,
         "routes": 0,
         "database": 0,
-        "events": 3,
+        "events": 6,
         "web": 0,
         "mobile": 0,
-        "tests": 2,
+        "tests": 3,
         "governance": 0,
         "other_evidence": 0
       },
@@ -78988,6 +79008,58 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_ai_evidence_quality_not_measured.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "unresolved_dynamic_relation"
+      ],
+      "edges": [
+        {
+          "source": "services/ai_agronomist/__init__.py",
+          "kind": "import",
+          "line": 82
+        },
+        {
+          "source": "services/ai_agronomist/advisory_contract.py",
+          "kind": "import",
+          "line": 162
+        },
+        {
+          "source": "services/ai_agronomist/ai_evidence_runtime.py",
+          "kind": "import",
+          "line": 82
+        },
+        {
+          "source": "services/weather-service/canonical_weather_state.py",
+          "kind": "import",
+          "line": 51
+        },
+        {
+          "source": "services/weather-service/open_meteo.py",
+          "kind": "import",
+          "line": 52
+        }
+      ],
+      "unresolved": [
+        {
+          "line": 64,
+          "import": "api"
+        },
+        {
+          "line": 65,
+          "import": "core.canonical_field_state"
+        },
+        {
+          "line": 102,
+          "import": "core.crop_intelligence.spectral"
+        },
+        {
+          "line": 219,
+          "import": "api.api_models"
+        }
+      ]
+    },
+    {
       "test": "tests_v9/test_ai_generation_gating.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -97771,17 +97843,17 @@
         {
           "source": "services/ai_agronomist/main.py",
           "kind": "import",
-          "line": 471
+          "line": 472
         },
         {
           "source": "services/local-ai-rag/main.py",
           "kind": "source_read",
-          "line": 438
+          "line": 439
         },
         {
           "source": "tests_v9/test_reference_approval_manifest.py",
           "kind": "import",
-          "line": 472
+          "line": 473
         }
       ],
       "unresolved": [
@@ -97802,11 +97874,11 @@
           "import": "raster_api_models"
         },
         {
-          "line": 533,
+          "line": 534,
           "import": "api.imagery_automation"
         },
         {
-          "line": 551,
+          "line": 552,
           "import": "api.imagery_automation"
         }
       ]

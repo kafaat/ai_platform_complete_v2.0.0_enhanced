@@ -261,7 +261,7 @@ def test_unavailable_fields_and_rrf_scores_do_not_gain_confidence():
             {"edges": [{"edge_id": "e1"}]},
             {"validity": "insufficient", "remote_sensing": {"available": False}},
         )
-        == 0
+        is None
     )
     state = {
         "schema_version": "canonical_field_state.v1",
@@ -269,7 +269,8 @@ def test_unavailable_fields_and_rrf_scores_do_not_gain_confidence():
     }
     assert runtime._confidence_from_payloads({}, {}, state) == 0.8
     state["weather"]["limitations"] = ["stale"]
-    assert runtime._confidence_from_payloads({}, {}, state) == 0
+    # Nothing counted is not measured, not a measured zero (AI-EVIDENCE-QUALITY-STRUCTURAL-ZERO-01).
+    assert runtime._confidence_from_payloads({}, {}, state) is None
 
 
 async def test_canonical_context_is_requested_and_identity_bound(monkeypatch):

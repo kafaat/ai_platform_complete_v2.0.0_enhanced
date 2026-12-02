@@ -10011,3 +10011,25 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
   - «الإيقاف غير المسوّى» ضمنيّ: الحجز يبقى `active` ويُحسب حتّى التسوية. لا يوجد سجلّ إيقاف مستقلّ، لأنّ قيد أنواع الأحداث ثابت.
   - القاعدة تربط التسوية بحجزها لا بالقياس: الحجم المثبت هو ما يبلغه دور التطبيق، كما في كلّ مسار تسوية.
   - تطبيق v298 ينتظر إذن المالك بالهجرات.
+
+## AI-EVIDENCE-QUALITY-STRUCTURAL-ZERO-01 — «جودة الدليل 0٪» على كلّ إجابة لأنّ أحداً لم يقِسها
+
+- **الحالة:** open — الإصلاح مقترح على الفرع `claude/ai-evidence-confidence-honesty-20261202`، غير مدموج وغير منشور.
+- **المصدر:**
+  - `services/ai_agronomist/ai_evidence_runtime.py:339` (`_confidence_assessment`، وكانت `_confidence_from_payloads`): لا يُحتسب إلّا منتج قانونيّ (تربة/طقس/طيف) معتمد بلا قيود يُعلن `confidence` رقميّاً في المستوى الأعلى، وكان يعيد 0.0 حين لا يُحتسب شيء.
+  - لا مالك يُعلن هذا الرقم: محوِّل الطقس `services/sahool-platform/api/weather_service_client.py:633-701` بلا مفتاح `confidence`؛ منتج التربة `services/sahool-platform/api/canonical_soil_state.py` بلا ثقة؛ الطيف يضع ثقة نصّيّة (`"moderate"`/`"none"`) داخل `water_stress` (`services/sahool-platform/core/crop_intelligence/spectral.py:96`، `services/sahool-platform/core/engines/spectral_stress_bridge.py:163-175`).
+  - فظهرت «جودة الدليل 0٪ · غير معايَرة» بجوار مئات الأدلّة (لوحة المستخدم 2026-12-02، الحقل `fld_75a1e0aafdc8`: طقس 731، أحداث 3، صور 3).
+  - شاهد المُقيِّم القديم (`tests_v9/test_readiness_software_repairs.py`) غذّاه بمنتجات مصنوعة يدويّاً تحمل رقماً، فلم يرَ شكل الإنتاج.
+- **الإصلاح والشاهد:**
+  - لا شيء محتسَب ⇒ `confidence: null` (غير مقيس)، والصفر المُعلَن يبقى صفراً مقيساً. ويحمل الردّ `confidence_unscored` بسبب كلّ منتج (`product_absent` · `quality_not_validated` · `not_operationally_eligible` · `limitations_declared` · `no_numeric_confidence` · `confidence_out_of_range`).
+  - المظروف الاستشاريّ صُمِّم لهذا أصلاً: `services/ai_agronomist/advisory_contract.py:139,179` يُسمّي `confidence_unavailable` ويطلب المراجعة البشريّة.
+  - حدث التدقيق يحذف المفتاح حين لا قياس (`ai_evidence_runtime.py:431`)، والمنصّة تقبل الغياب `None` (`services/sahool-platform/api/api_models.py:831`، كانت `0.0`). منصّة أقدم تقبل الجسم وتسجّل افتراضها القديم، فلا كسر بترتيب النشر.
+  - الويب يعرض «جودة الدليل غير مقيسة» مع الأسباب (`frontend/src/sections/ChatbotPage.tsx:239`، `frontend/src/lib/advisorEvidence.ts` `confidenceNotMeasuredText`)؛ الجوّال كان يعرض «غير مقيس» لـ`null` أصلاً.
+  - `tests_v9/test_ai_evidence_quality_not_measured.py` يُشغّل مُنتِج خدمة الطقس الحقيقيّ ⇒ محوِّل المنصّة ⇒ `compose_canonical_field_state` ⇒ المُقيِّم: قراءة `validated` بلا قيود تُعطي `None` وسبب `no_numeric_confidence`.
+- **الحدود:** هذا يُصلح الصدق لا القياس. الثقة المعايَرة نفسها فجوة مستقلّة: `CANONICAL-PRODUCTS-EMIT-NO-CALIBRATED-CONFIDENCE-01`.
+
+## CANONICAL-PRODUCTS-EMIT-NO-CALIBRATED-CONFIDENCE-01 — لا منتج قانونيّ يُصدر ثقة معايَرة رقميّة
+
+- **الحالة:** open — قرار مالك. لم يُبدأ.
+- **المصدر:** كما في `AI-EVIDENCE-QUALITY-STRUCTURAL-ZERO-01` (الطقس والتربة بلا ثقة؛ الطيف ثقة نصّيّة داخل `water_stress` أساسها `single_spectral_dependency_group`).
+- **ما يلزم:** لكلّ مالك (weather-service · soil-service · raster-service) منهجيّة معايرة موثّقة تُنتج `confidence` في [0,1] على المنتج القانونيّ، مع شاهد معايرة. لا يُشتقّ الرقم في المُقيِّم من حالة الجودة وحدها، لأنّ ذلك يُلغي ضمانة «التوفّر وحده لا يمنح درجة» (`ai_evidence_runtime.py`، تعليق المُقيِّم).
