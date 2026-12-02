@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -1702,3 +1703,145 @@ def test_start_prefix_runs_the_reviewed_code_when_the_blob_is_intact():
     assert (
         r.returncode == 1 and "CA_PEM" in r.stderr.upper() or "FATAL[nats-ca]" in r.stderr
     )  # reached the real code
+
+
+# ── follow-up: partial-write reconciliation, cancellation, matrix additions ─
+
+
+def test_reconciliation_from_an_incomplete_write_intent_is_never_an_acceptance(
+    tmp_path, monkeypatch
+):
+    events: list[str] = []
+    cfg = _cfg(tmp_path)
+    cfg["read_timeout"] = 0.3
+    msgs = acc.synthetic_messages(cfg["run_id"], "2026-12-02T00:00:00+00:00")
+    acc.save_receipt(
+        cfg,
+        "write-intent",
+        {
+            "run_id": cfg["run_id"],
+            "created_at": "2026-12-02T00:00:00+00:00",
+            "messages": acc.public_view(msgs),
+        },
+    )
+    deliveries: dict[str, list] = {}
+    for i, m in enumerate(msgs):  # both messages are present and match the intent exactly
+        deliveries.setdefault(m["durable"], []).append(
+            FakeMsg(m, i + 1, events, str(tmp_path), cfg["run_id"])
+        )
+    js = ReadJS(events, deliveries)
+
+    async def fake_connect(cfg_, identity=None, **kw):
+        nc = FakeNC(js)
+        nc._server_info = {"server_id": "SRV2", "version": "2.14.6"}
+        return acc.Conn(nc, [])
+
+    monkeypatch.setattr(acc, "connect", fake_connect)
+    rep = acc.Report("read", cfg["run_id"])
+    asyncio.run(acc.stage_read(cfg, rep))
+    assert not rep.ok, "a reconciliation must never pass"
+    assert [c["name"] for c in rep.checks if not c["ok"]] == ["accepting_proof_baseline_missing"]
+    recon = rep.facts["reconciliation"]
+    assert recon["status"] == "partial-write-not-accepted" and recon["acknowledged"] == 0
+    assert sorted(recon["messages_found_matching_intent"]) == sorted(m["msg_id"] for m in msgs)
+    assert "nothing invented" in recon["baseline"]
+    assert [e for e in events if e.startswith("ack:")] == []
+    assert not Path(acc.receipt_path(cfg, "read-verified")).exists()
+    assert not Path(acc.receipt_path(cfg, "read")).exists()
+    # and the stage is repeatable (nothing was consumed or recorded)
+    rep2 = acc.Report("read", cfg["run_id"])
+    js.deliveries = {k: [] for k in deliveries}
+    asyncio.run(acc.stage_read(cfg, rep2))
+    assert not rep2.ok
+
+
+def test_normal_read_still_requires_the_redeploy_proof(tmp_path, monkeypatch):
+    events: list[str] = []
+    cfg, msgs, js = _read_setup(
+        tmp_path, monkeypatch, events, server_id="SRV1"
+    )  # same server id as the write
+    rep = acc.Report("read", cfg["run_id"])
+    asyncio.run(acc.stage_read(cfg, rep))
+    assert not rep.ok and any(
+        c["name"] == "broker_was_redeployed_since_write" and not c["ok"] for c in rep.checks
+    )
+    assert [e for e in events if e.startswith("ack:")] == []
+
+
+def test_cancellation_is_never_swallowed_by_the_broad_handlers(monkeypatch):
+    async def hang(cfg, identity=None, **kw):
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(acc, "connect", hang)
+    rep = acc.Report("preflight", "run-20261202a")
+
+    async def go():
+        # the outer deadline cancels expect_connect_failure; it must propagate, not be recorded as a check
+        await asyncio.wait_for(acc.expect_connect_failure({}, "x", lambda e: True, rep), 0.2)
+
+    start = time.monotonic()
+    with pytest.raises(TimeoutError):
+        asyncio.run(go())
+    assert time.monotonic() - start < 3 and rep.checks == []
+
+    async def raise_cancel(cfg, identity=None, **kw):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(acc, "connect", raise_cancel)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(acc.expect_connect_failure({}, "x", lambda e: True, rep))
+    assert rep.checks == []
+
+
+def test_the_stage_deadline_survives_a_hanging_connect(tmp_path, monkeypatch):
+    for k, v in {
+        "NATS_ACCEPT_FQDN": FQDN,
+        "NATS_ACCEPT_RUN_ID": "run-20261202a",
+        "NATS_ACCEPT_DEADLINE": "0.3",
+        "NATS_ACCEPT_RECEIPT_DIR": str(tmp_path),
+    }.items():
+        monkeypatch.setenv(k, v)
+    for var in matrix.PASSWORD_ENV.values():
+        monkeypatch.setenv(var, "pw-" + var.lower())
+
+    async def hang(cfg, identity=None, **kw):
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(acc, "connect", hang)
+
+    async def loops(
+        cfg, rep
+    ):  # shaped like the preflight auth loop: broad handler around a hanging connect
+        for identity in matrix.IDENTITIES:
+            try:
+                await acc.connect(cfg, identity)
+            except BaseException as exc:  # noqa: BLE001
+                if isinstance(exc, acc.PASSTHROUGH):
+                    raise
+                rep.check("x", False, acc.clean(exc))
+
+    monkeypatch.setitem(acc.STAGES, "preflight", loops)
+    start = time.monotonic()
+    rep = asyncio.run(acc.run("preflight"))
+    assert time.monotonic() - start < 3
+    assert not rep.ok and [c["name"] for c in rep.checks] == ["stage_deadline"]
+
+
+def test_every_broad_handler_in_the_acceptance_job_rethrows_cancellation():
+    src = (ADAPTER / "nats_acceptance.py").read_text(encoding="utf-8")
+    handlers = [m.start() for m in re.finditer(r"except BaseException as exc:", src)]
+    assert handlers
+    for start in handlers:
+        assert "isinstance(exc, PASSTHROUGH)" in src[start : start + 220], src[start : start + 120]
+    assert "PASSTHROUGH = (KeyboardInterrupt, SystemExit, asyncio.CancelledError)" in src
+
+
+def test_matrix_denies_wildcards_and_direct_message_reads_for_every_identity():
+    conf = _conf_acl()
+    for ident, spec in matrix.MATRIX.items():
+        assert ">" in spec["sub_denied"] and "sahool.>" in spec["sub_denied"], ident
+        assert "$JS.API.STREAM.MSG.GET.sahool" in spec["pub_denied"], ident
+        pub, sub = conf[ident]
+        assert not any(_covered(p, "sahool.>") or _covered(p, ">") for p in sub), ident
+        assert not any(_covered(p, "$JS.API.STREAM.MSG.GET.sahool") for p in pub), ident
+    assert "MSG.GET" not in (ROOT / "nats/nats.conf").read_text(encoding="utf-8")

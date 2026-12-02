@@ -56,6 +56,8 @@ DURABLES = (
 ACK_WAIT = 120
 DEDUP_WINDOW = 120
 CONNECT_TIMEOUT = 5
+#: never swallowed by a broad `except BaseException`: the stage deadline (wait_for) cancels via CancelledError.
+PASSTHROUGH = (KeyboardInterrupt, SystemExit, asyncio.CancelledError)
 RUN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{7,39}$")
 
 
@@ -204,7 +206,7 @@ async def expect_connect_failure(cfg, label, predicate, rep: Report, **kw):
     try:
         conn = await connect(cfg, **kw)
     except BaseException as exc:  # noqa: BLE001
-        if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+        if isinstance(exc, PASSTHROUGH):
             raise
         matched = any(predicate(e) for e in chain(exc))
         rep.check(label, matched, clean(exc) if not matched else {"error": clean(exc)})
@@ -533,7 +535,7 @@ async def stage_preflight(cfg, rep: Report):
     try:
         pt_ok, pt_reason = await plaintext_probe(cfg)
     except BaseException as exc:  # noqa: BLE001
-        if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+        if isinstance(exc, PASSTHROUGH):
             raise
         pt_ok, pt_reason = False, clean(exc)
     rep.check("plaintext_refused_fake_credentials", pt_ok, pt_reason)
@@ -546,6 +548,8 @@ async def stage_preflight(cfg, rep: Report):
             await c.nc.close()
             rep.check(f"auth_ok:{identity}", True)
         except BaseException as exc:  # noqa: BLE001
+            if isinstance(exc, PASSTHROUGH):
+                raise
             rep.check(f"auth_ok:{identity}", False, clean(exc))
     await expect_connect_failure(cfg, "auth_anonymous_refused", is_auth_error, rep)
     await expect_connect_failure(
@@ -570,6 +574,8 @@ async def stage_preflight(cfg, rep: Report):
         try:
             await probe_identity_acl(cfg, identity, rep)
         except BaseException as exc:  # noqa: BLE001
+            if isinstance(exc, PASSTHROUGH):
+                raise
             rep.check(f"acl:{identity}", False, clean(exc))
 
     # 5 — still no stream after the probes
@@ -915,6 +921,26 @@ async def stage_read(cfg, rep: Report):
                     f"an unacked message is redelivered after ack_wait={ACK_WAIT}s — rerun then. A timeout is not a pass.",
                 )
 
+        if reconciled:
+            # An interrupted write has NO trusted baseline recorded before the writes (no server id, stream
+            # creation time or sequences), so the persistence/redeploy claim can never be accepted from it.
+            # Report what was observed, acknowledge nothing, write no verified/final receipt, and FAIL.
+            rep.facts["reconciliation"] = {
+                "status": "partial-write-not-accepted",
+                "messages_found_matching_intent": sorted(verified),
+                "messages_expected": sorted(wanted),
+                "acknowledged": 0,
+                "stream_created_observed": stream_created,
+                "baseline": "none recorded before the writes (nothing invented)",
+            }
+            rep.check(
+                "accepting_proof_baseline_missing",
+                False,
+                "write was interrupted before its receipt: this read only reconciles and is NEVER an acceptance. "
+                "Acceptance needs a complete write receipt, a broker redeploy, then a normal read; use a new run id "
+                "after root has reviewed the stream state",
+            )
+            return
         all_verified = rep.ok and set(verified) == set(wanted)
         if not all_verified:
             if rep.ok:
@@ -959,7 +985,7 @@ async def stage_read(cfg, rep: Report):
                 rep.check(f"ack_sync:{mid}", True)
                 acked[mid] = {"stream_seq": v["seq"], "ack": "ack_sync"}
             except BaseException as exc:  # noqa: BLE001
-                if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                if isinstance(exc, PASSTHROUGH):
                     raise
                 rep.check(
                     f"ack_sync:{mid}",
@@ -1016,7 +1042,7 @@ async def run(stage: str) -> Report:
     except TimeoutError:
         rep.check("stage_deadline", False, f"exceeded {deadline}s")
     except BaseException as exc:  # noqa: BLE001
-        if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+        if isinstance(exc, PASSTHROUGH):
             raise
         rep.check("stage_error", False, clean(exc))
     return rep

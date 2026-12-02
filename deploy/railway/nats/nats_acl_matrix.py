@@ -19,8 +19,10 @@ ADMIN_DENIED = (
     "$JS.API.CONSUMER.DELETE.sahool.notif_domain_events",
     "$SYS.REQ.SERVER.PING",
     "$JS.API.STREAM.CREATE.acl_probe_other",
+    "$JS.API.STREAM.MSG.GET.sahool",  # no identity may read stored messages directly (not in nats.conf)
 )
-SUB_DENIED_COMMON = ("sahool.events.acl.{R}", "$JS.API.acl.{R}", "$SYS.acl.{R}")
+#: ">" and "sahool.>" are wildcard subscriptions no identity may hold (every allow list is _INBOX-scoped).
+SUB_DENIED_COMMON = ("sahool.events.acl.{R}", "$JS.API.acl.{R}", "$SYS.acl.{R}", ">", "sahool.>")
 
 
 def _inbox(identity: str) -> str:

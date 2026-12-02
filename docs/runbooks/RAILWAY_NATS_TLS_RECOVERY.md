@@ -16,7 +16,7 @@ Railway resources, generates the secrets and runs the live stages.
 | `Dockerfile.init`, `init-nats-volume.sh` | One-shot root job for a NEW EMPTY volume: ownership handoff + fresh CA and CA-issued leaf. |
 | `nats_ca_materialize.py`, `nats_ca_materialize.b64` | Client CA adapter (public CA in, `SSL_CERT_DIR` out, then `exec`) and its committed bootstrap blob. |
 | `Dockerfile.acceptance`, `nats_acceptance.py`, `nats_acl_matrix.py`, `requirements-acceptance.txt` | Manual acceptance job: stages `preflight`, `write`, `read`. |
-| `tests_v9/test_railway_nats_adapter.py` | 109 unit tests + 1 opt-in Docker test (110 passed, 1 skipped by default). |
+| `tests_v9/test_railway_nats_adapter.py` | 115 unit tests + 1 opt-in Docker test (116 passed, 1 skipped by default). |
 
 Build context for all images is the **repository root** (they copy `nats/` and `scripts/tls/`).
 Set `RAILWAY_DOCKERFILE_PATH=deploy/railway/nats/Dockerfile.<name>`, root directory `/`.
@@ -140,7 +140,7 @@ exit 0 only if all checks pass. The job connects only to the broker FQDN.
    TLS (an authorization error, `+OK` or `PONG` over plaintext is a FAIL); all nine identities authenticate;
    anonymous, bad password and another identity's password get `Authorization Violation`; the hand-written ACL
    matrix (`nats_acl_matrix.py`: publish, subscribe, inbox, admin) per identity, where every denied probe needs an
-   explicit `Permissions Violation` naming that subject (a timeout never counts); the stream still absent after the probes.
+   explicit `Permissions Violation` naming that subject (a timeout never counts); every identity is also probed on the wildcard subscriptions `>` and `sahool.>` and on `$JS.API.STREAM.MSG.GET.sahool` (direct message reads), all denied by the unchanged conf; the stream still absent after the probes.
 2. `write` (needs the passing preflight receipt; FAIL-CLOSED: every failed check stops the stage before any later
    write, so no durable or publish follows a failed plan, drift or durable mismatch). After the read-only prerequisites
    it writes the intent receipt first, then the original
@@ -150,8 +150,12 @@ exit 0 only if all checks pass. The job connects only to the broker FQDN.
    then one synthetic message each as `sahool-platform` and `sahool-vegetation-analysis` with `Nats-Msg-Id`,
    PubAck required, an immediate same-id repeat that must report `duplicate`. Receipt: sequences, sha256, sizes, stream
    creation time, server id. There is NO resume: an existing write intent without a write receipt (interrupted run) is
-   refused, because a later pass could outlive the 120 s dedup window and publish twice. Reconcile with `--stage read`
-   (read-only, learns sequences from the stream); use a new run id only after root confirms the stream state.
+   refused, because a later pass could outlive the 120 s dedup window and publish twice. `--stage read` on such a run is a
+   NON-ACCEPTING reconciliation: no trusted baseline (server id, stream creation time, sequences) was recorded before
+   the writes and none is invented, so it acknowledges nothing, writes no verified or final receipt, reports
+   `facts.reconciliation.status = partial-write-not-accepted` with what it observed, and always exits 1. Acceptance
+   needs a complete write receipt, a broker redeploy and a normal read; use a new run id only after root has
+   reviewed the stream state.
 3. Redeploy the broker (same volume), then `read`: no publish, create, update, delete or purge. Phase A delivers and
    verifies, WITHOUT acknowledging: stream creation time unchanged, broker server id changed, existing durables bound,
    subject, byte length, sha256 and stream sequence of BOTH messages. Any failed guard or missing or mismatched message
@@ -172,6 +176,8 @@ The other seven legacy durables are created by the notification agent at its fir
 
 ## Verification status
 
+Cancellation: every broad handler re-raises `CancelledError`, so the stage deadline (`NATS_ACCEPT_DEADLINE`) is never swallowed.
+
 Done in source/unit (`pytest tests_v9/test_railway_nats_adapter.py`): retained files byte-identical (hashes pinned);
 pinned digest consistency; production TLS gate denials; init scope guards, issuance, validate-only, symlink / type /
 owner / mode / hard-link / hash-entry rejection with the verifier provably not run and the volume (and an external
@@ -184,8 +190,8 @@ failed plan, drift, durable mismatch or PubAck); no resume; read verifies both m
 before any ack, zero acks on any failed guard, and recovers from a failed ack.
 Run locally in Docker against the pinned image (not CI-reproducible): init issue and validate, broker start (the
 container had IPv6, `listen` was `::`, `/proc/net/tcp6` showed 4222 and 8222 bound, `/healthz?js-enabled-only=true`
-returned ok over IPv4), acceptance `preflight` (31 checks, including the raw plaintext probe), `write` (12),
-broker restart, `read` (8), and refusal of a repeat `write` and `read`.
+returned ok over IPv4), acceptance `preflight` (31 checks, including the raw plaintext probe and the wildcard / MSG.GET denials), `write` (12),
+broker restart, `read` (8), and an interrupted-write reconciliation that failed closed with zero acks and no receipt, and refusal of a repeat `write` and `read`.
 Not verified: anything on Railway (volume ownership behaviour, IPv6 private networking, `RAILWAY_PRIVATE_DOMAIN`
 resolution, the Vegetation CA bootstrap on image `7bc`, vegetation publishing, Railway healthcheck on `PORT=8222`).
 The init job cannot verify the broker FQDN itself. Backups and historical messages are not claimed.
