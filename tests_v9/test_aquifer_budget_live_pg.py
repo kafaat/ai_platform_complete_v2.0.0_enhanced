@@ -1702,11 +1702,49 @@ async def test_an_aquifer_charged_reservation_leaves_active_only_through_settlem
                 )
         assert exc.value.sqlstate == "55000", exc.value
     await _scope(app, tenant)
-    await _refused(
-        app,
+    # Direct SQL never goes through the v205 function: every other way out of active is refused
+    # (hospital review of #1724: expired, back to reserved, DELETE), and so is any change to what
+    # is counted against the aquifer.
+    for sql in (
         "UPDATE irrigation_resource_reservations SET state = 'cancelled', released_at = NOW() "
         "WHERE reservation_id = $1",
+        "UPDATE irrigation_resource_reservations SET state = 'expired', released_at = NOW() "
+        "WHERE reservation_id = $1",
+        "UPDATE irrigation_resource_reservations SET state = 'reserved' WHERE reservation_id = $1",
+        "DELETE FROM irrigation_resource_reservations WHERE reservation_id = $1",
+        "UPDATE irrigation_resource_reservations SET reserved_flow_m3h = 1 WHERE reservation_id = $1",
+        # Re-pointing the node or evaluation would drop the aquifer charge (Copilot, #1724).
+        "UPDATE irrigation_resource_reservations SET resource_node_id = gen_random_uuid() "
+        "WHERE reservation_id = $1",
+        "UPDATE irrigation_resource_reservations SET evaluation_id = gen_random_uuid() "
+        "WHERE reservation_id = $1",
+    ):
+        await _refused(app, sql, reservation, sqlstate="55000")
+    # All-or-none: a settlement without its volume is refused by the CHECK (Copilot, #1724).
+    budget_for_shape = await app.fetchval(
+        "SELECT id FROM irrigation_water_allocations WHERE shared_resource_ref = $1", AQUIFER
+    )
+    await _refused(
+        app,
+        "UPDATE irrigation_resource_reservations SET aquifer_settled_budget_id = $2, "
+        "aquifer_settled_xact = pg_current_xact_id(), aquifer_settled_at = NOW() "
+        "WHERE reservation_id = $1",
         reservation,
+        budget_for_shape,
+        sqlstate="23514",
+    )
+    # A settlement must name the budget of the charged aquifer, not any budget of the tenant.
+    other_budget = await _insert_budget(
+        app, live, source=live["other_source"], aquifer="synthetic:unrelated-aquifer"
+    )
+    await _scope(app, tenant)
+    await _refused(
+        app,
+        "UPDATE irrigation_resource_reservations SET aquifer_settled_budget_id = $2, "
+        "aquifer_settled_proven_m3 = 0, aquifer_settled_xact = pg_current_xact_id(), "
+        "aquifer_settled_at = NOW() WHERE reservation_id = $1",
+        reservation,
+        other_budget,
         sqlstate="55000",
     )
     assert (await _view(live)).unsettled_reserved_m3 == Decimal("100")
@@ -1726,7 +1764,13 @@ async def test_an_aquifer_charged_reservation_leaves_active_only_through_settlem
     assert row["state"] == "released"
     assert row["aquifer_settled_proven_m3"] == Decimal("0")
     assert row["aquifer_settled_budget_id"] is not None and row["aquifer_settled_at"] is not None
-    # The settlement is frozen once the reservation has left active.
+    # A settled reservation is never deleted, and its settlement is frozen once it left active.
+    await _refused(
+        app,
+        "DELETE FROM irrigation_resource_reservations WHERE reservation_id = $1",
+        reservation,
+        sqlstate="55000",
+    )
     for change in (
         "aquifer_settled_proven_m3 = 5",
         "aquifer_settled_budget_id = NULL, aquifer_settled_proven_m3 = NULL, "
@@ -1767,38 +1811,44 @@ async def test_dispatch_compensation_keeps_an_aquifer_charged_active_member_coun
     )
     assert (await _view(live)).unsettled_reserved_m3 == Decimal("100")
 
-    # A settlement committed by an earlier transaction does not open the exit: the guard
-    # accepts only a settlement stamped with the transaction that releases the reservation.
+    # Writing a settlement books its proven use into the charged budget in the same statement
+    # (lab, #1724): a settlement can never claim use that the budget did not record.
     await _scope(app, tenant)
     budget_id = await app.fetchval(
         "SELECT id FROM irrigation_water_allocations WHERE shared_resource_ref = $1", AQUIFER
     )
+    used_before = (await _view(live)).used_m3
     record = (
         "UPDATE irrigation_resource_reservations SET aquifer_settled_budget_id = $2, "
-        "aquifer_settled_proven_m3 = 0, aquifer_settled_xact = {xact}, aquifer_settled_at = NOW() "
+        "aquifer_settled_proven_m3 = {m3}, aquifer_settled_xact = {xact}, aquifer_settled_at = NOW() "
         "WHERE reservation_id = $1"
+    )
+    # A settlement cannot claim another transaction's id.
+    await _scope(app, tenant)
+    await _refused(
+        app, record.format(m3="40", xact="'1'::xid8"), reservation, budget_id, sqlstate="55000"
     )
     async with app.transaction():
         await _scope(app, tenant)
-        await app.execute(record.format(xact="pg_current_xact_id()"), reservation, budget_id)
-    with pytest.raises(asyncpg.PostgresError) as exc:
-        async with app.transaction():
-            await _scope(app, tenant)
-            await lifecycle.transition(
-                app, tenant_id=tenant, reservation_id=reservation, target_state="released"
-            )
-    assert exc.value.sqlstate == "55000", exc.value
-    # A settlement cannot claim another transaction's id.
-    await _scope(app, tenant)
-    await _refused(app, record.format(xact="'1'::xid8"), reservation, budget_id, sqlstate="55000")
-    # The stray earlier settlement does not wedge the reservation: while it is still active a
-    # real settlement replaces it and releases it.
-    budget, *_ = _modules()
-    async with app.transaction():
-        settled = await budget.settle_aquifer_reservation(
-            app, tenant_id=str(tenant), reservation_id=reservation, proven_m3=Decimal("40")
+        await app.execute(
+            record.format(m3="40", xact="pg_current_xact_id()"), reservation, budget_id
         )
-    assert settled.proven_m3 == Decimal("40")
+    assert (await _view(live)).used_m3 == used_before + Decimal("40")
+    # Written once: rewriting it (to unbook or double-book) is refused.
+    await _scope(app, tenant)
+    await _refused(
+        app,
+        record.format(m3="0", xact="pg_current_xact_id()"),
+        reservation,
+        budget_id,
+        sqlstate="55000",
+    )
+    # The booked settlement lets the reservation be released, in a later transaction too.
+    async with app.transaction():
+        await _scope(app, tenant)
+        await lifecycle.transition(
+            app, tenant_id=tenant, reservation_id=reservation, target_state="released"
+        )
     await _scope(app, tenant)
     row = await app.fetchrow(
         "SELECT state, aquifer_settled_proven_m3 FROM irrigation_resource_reservations "
@@ -1806,3 +1856,5 @@ async def test_dispatch_compensation_keeps_an_aquifer_charged_active_member_coun
         reservation,
     )
     assert (row["state"], row["aquifer_settled_proven_m3"]) == ("released", Decimal("40"))
+    view = await _view(live)
+    assert (view.used_m3, view.unsettled_reserved_m3) == (used_before + Decimal("40"), Decimal("0"))

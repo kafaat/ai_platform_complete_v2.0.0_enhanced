@@ -2,16 +2,19 @@
 -- Design: docs/farmland/AQUIFER_BUDGET_DESIGN.md §6 O8 (owner decision 2026-12-02).
 -- Before this, active -> released|cancelled through the v205 transition function (or the
 -- dispatch compensation's direct UPDATE) freed the aquifer share with no proven use recorded.
---   * The settlement is recorded on the reservation row itself (aquifer_settled_*), written by
---     settle_aquifer_reservation in the same savepoint that adds the proven use to the budget.
+--   * The settlement is recorded on the reservation row itself (aquifer_settled_*). Writing it
+--     books its proven use into the charged budget's daily_used_m3 in the same statement, so a
+--     settlement can never exist without its booking.
 --     No new table: the platform shrink ratchet forbids new platform-owned domain tables.
---   * trg_aquifer_reservation_settlement:
---       - a settlement may be written or rewritten only while the reservation is 'active', only
---         with aquifer_settled_xact = the writing transaction, and is frozen once it leaves
---         'active' (a stray earlier write can be replaced, never kept past the exit);
---       - for a reservation whose evaluation charged an aquifer
---         (derating_factors.period_volume_budgets.<node>.shared_resource_id), active -> released
---         needs a settlement written by THIS transaction, and active -> cancelled is refused.
+--   * trg_aquifer_reservation_settlement (INSERT, UPDATE, DELETE), for a reservation whose stored
+--     evaluation charged an aquifer (derating_factors.period_volume_budgets.<node>.shared_resource_id):
+--       - while it is 'active' it changes only its settlement and its release; it leaves 'active'
+--         only as 'released', and only once its settlement is written (booked). Every other exit
+--         (cancelled, expired, back to reserved) and any other column change is refused;
+--       - an active or settled one is never deleted;
+--       - a settlement is written once, only while the reservation is 'active', stamped with the
+--         writing transaction, naming the budget of the charged aquifer (tenant, aquifer, period
+--         covering the reservation); it books its proven use and is never changed afterwards.
 --   * Emergency stop is not water accounting: stopping the equipment never waits on this. The
 --     reservation stays 'active', so its share stays counted, until a settlement (zero use
 --     allowed) reconciles it.
@@ -30,7 +33,8 @@ ALTER TABLE irrigation_resource_reservations
     ADD CONSTRAINT ck_reservation_aquifer_settlement_shape CHECK (
         (aquifer_settled_budget_id IS NULL AND aquifer_settled_proven_m3 IS NULL
          AND aquifer_settled_xact IS NULL AND aquifer_settled_at IS NULL)
-        OR (aquifer_settled_budget_id IS NOT NULL AND aquifer_settled_proven_m3 >= 0
+        OR (aquifer_settled_budget_id IS NOT NULL
+            AND aquifer_settled_proven_m3 IS NOT NULL AND aquifer_settled_proven_m3 >= 0
             AND aquifer_settled_xact IS NOT NULL AND aquifer_settled_at IS NOT NULL));
 
 ALTER TABLE irrigation_resource_reservations
@@ -43,6 +47,13 @@ ALTER TABLE irrigation_resource_reservations
 CREATE OR REPLACE FUNCTION guard_aquifer_reservation_settlement() RETURNS trigger
     LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
+    -- Columns an active aquifer-charged reservation may change: its settlement, and the release
+    -- written by the v205 transition function. Anything else (volume, interval, evaluation,
+    -- node, ...) would change what is counted against the aquifer, so it is refused.
+    exit_columns CONSTANT text[] := ARRAY[
+        'state', 'released_at', 'release_reason',
+        'aquifer_settled_budget_id', 'aquifer_settled_proven_m3',
+        'aquifer_settled_xact', 'aquifer_settled_at'];
     shared TEXT;
 BEGIN
     IF TG_OP = 'INSERT' THEN
@@ -53,36 +64,80 @@ BEGIN
         RETURN NEW;
     END IF;
 
+    -- The aquifer charge is read from the stored row (OLD): re-pointing the evaluation or the
+    -- node cannot remove it. Evaluations are immutable (v205).
+    SELECT e.derating_factors -> 'period_volume_budgets' -> (OLD.resource_node_id::text)
+             ->> 'shared_resource_id'
+      INTO shared
+      FROM public.hydraulic_capacity_evaluations e
+     WHERE e.evaluation_id = OLD.evaluation_id AND e.tenant_id = OLD.tenant_id;
+
+    IF TG_OP = 'DELETE' THEN
+        IF OLD.aquifer_settled_xact IS NOT NULL
+           OR (OLD.state = 'active' AND shared IS NOT NULL) THEN
+            RAISE EXCEPTION 'an active or settled aquifer-charged reservation is never deleted'
+                USING ERRCODE = '55000';
+        END IF;
+        RETURN OLD;
+    END IF;
+
     IF (NEW.aquifer_settled_budget_id, NEW.aquifer_settled_proven_m3,
         NEW.aquifer_settled_xact, NEW.aquifer_settled_at)
        IS DISTINCT FROM
        (OLD.aquifer_settled_budget_id, OLD.aquifer_settled_proven_m3,
         OLD.aquifer_settled_xact, OLD.aquifer_settled_at) THEN
-        IF OLD.state IS DISTINCT FROM 'active' THEN
-            RAISE EXCEPTION 'an aquifer settlement is written only while the reservation is active, and is frozen after'
+        -- A settlement is written once: rewriting or clearing it would unbook or double-book.
+        IF OLD.aquifer_settled_xact IS NOT NULL THEN
+            RAISE EXCEPTION 'an aquifer settlement is written once and never changed'
                 USING ERRCODE = '55000';
         END IF;
-        IF NEW.aquifer_settled_xact IS DISTINCT FROM pg_current_xact_id()
-           AND NEW.aquifer_settled_xact IS NOT NULL THEN
-            RAISE EXCEPTION 'aquifer_settled_xact must be the transaction that writes the settlement'
+        IF OLD.state IS DISTINCT FROM 'active' THEN
+            RAISE EXCEPTION 'an aquifer settlement is written only while the reservation is active'
                 USING ERRCODE = '55000';
+        END IF;
+        IF NEW.aquifer_settled_xact IS NOT NULL THEN
+            IF NEW.aquifer_settled_xact IS DISTINCT FROM pg_current_xact_id() THEN
+                RAISE EXCEPTION 'aquifer_settled_xact must be the transaction that writes the settlement'
+                    USING ERRCODE = '55000';
+            END IF;
+            -- The settlement names the budget the reservation was charged to: same tenant, the
+            -- evaluation's aquifer, a period covering the reservation (as settle_aquifer_reservation
+            -- selects it).
+            IF shared IS NULL OR NOT EXISTS (
+                SELECT 1 FROM public.irrigation_water_allocations b
+                 WHERE b.id = NEW.aquifer_settled_budget_id AND b.tenant_id = OLD.tenant_id
+                   AND b.budget_kind IS NOT NULL AND b.shared_resource_ref = shared
+                   AND b.quota_period @> tstzrange(lower(OLD.active_interval),
+                                                   upper(OLD.active_interval), '[)')
+            ) THEN
+                RAISE EXCEPTION 'an aquifer settlement must name the budget of the aquifer the reservation was charged to'
+                    USING ERRCODE = '55000';
+            END IF;
+            -- Writing the settlement books its proven use: the claim and the budget move together,
+            -- in this statement. v170's share CHECK still refuses use above the share (23514).
+            -- A settlement without a volume is left to ck_reservation_aquifer_settlement_shape.
+            IF NEW.aquifer_settled_proven_m3 IS NOT NULL THEN
+                UPDATE public.irrigation_water_allocations
+                   SET daily_used_m3 = daily_used_m3 + NEW.aquifer_settled_proven_m3,
+                       updated_at = NOW()
+                 WHERE id = NEW.aquifer_settled_budget_id AND tenant_id = OLD.tenant_id;
+            END IF;
         END IF;
     END IF;
 
-    IF OLD.state IS DISTINCT FROM 'active' OR NEW.state NOT IN ('released', 'cancelled') THEN
+    IF OLD.state IS DISTINCT FROM 'active' OR shared IS NULL THEN
         RETURN NEW;
     END IF;
-    SELECT e.derating_factors -> 'period_volume_budgets' -> (NEW.resource_node_id::text)
-             ->> 'shared_resource_id'
-      INTO shared
-      FROM public.hydraulic_capacity_evaluations e
-     WHERE e.evaluation_id = NEW.evaluation_id AND e.tenant_id = NEW.tenant_id;
-    IF shared IS NULL THEN
+    -- OLD is an active aquifer-charged reservation from here on.
+    IF (to_jsonb(NEW) - exit_columns) IS DISTINCT FROM (to_jsonb(OLD) - exit_columns) THEN
+        RAISE EXCEPTION 'an active aquifer-charged reservation changes only its settlement and its release'
+            USING ERRCODE = '55000';
+    END IF;
+    IF NEW.state = 'active' THEN
         RETURN NEW;
     END IF;
-    IF NEW.state = 'released'
-       AND NEW.aquifer_settled_proven_m3 IS NOT NULL
-       AND NEW.aquifer_settled_xact = pg_current_xact_id() THEN
+    -- A written settlement has booked its proven use, so the reservation may be released.
+    IF NEW.state = 'released' AND NEW.aquifer_settled_proven_m3 IS NOT NULL THEN
         RETURN NEW;
     END IF;
     RAISE EXCEPTION 'an aquifer-charged reservation leaves active only through settle_aquifer_reservation'
@@ -90,7 +145,7 @@ BEGIN
 END $$;
 DROP TRIGGER IF EXISTS trg_aquifer_reservation_settlement ON irrigation_resource_reservations;
 CREATE TRIGGER trg_aquifer_reservation_settlement
-BEFORE INSERT OR UPDATE ON irrigation_resource_reservations
+BEFORE INSERT OR UPDATE OR DELETE ON irrigation_resource_reservations
 FOR EACH ROW EXECUTE FUNCTION guard_aquifer_reservation_settlement();
 
 COMMENT ON COLUMN irrigation_resource_reservations.aquifer_settled_proven_m3 IS

@@ -341,18 +341,15 @@ WHERE tenant_id = $1::uuid AND shared_resource_ref = $2 AND budget_kind IS NOT N
   AND quota_period @> tstzrange($3, $4, '[)')
 FOR UPDATE
 """
-# v298 (O8): the settlement ledger row the reservation guard requires in the same transaction.
+# v298 (O8): the settlement the reservation guard requires; v298 books proven_m3 when it is written.
+BUDGET_USED_SQL = """
+SELECT daily_used_m3 FROM irrigation_water_allocations WHERE tenant_id = $1::uuid AND id = $2
+"""
 RECORD_SETTLEMENT_SQL = """
 UPDATE irrigation_resource_reservations
 SET aquifer_settled_budget_id = $3, aquifer_settled_proven_m3 = $4,
     aquifer_settled_xact = pg_current_xact_id(), aquifer_settled_at = NOW()
 WHERE tenant_id = $1::uuid AND reservation_id = $2 AND state = 'active'
-"""
-ADD_PROVEN_USE_SQL = """
-UPDATE irrigation_water_allocations
-SET daily_used_m3 = daily_used_m3 + $3, updated_at = NOW()
-WHERE tenant_id = $1::uuid AND id = $2
-RETURNING daily_used_m3
 """
 REVOKE_BUDGET_SQL = """
 UPDATE irrigation_water_allocations
@@ -785,12 +782,11 @@ async def settle_aquifer_reservation(
     """Record a reservation's proven volume and release it, atomically.
 
     The reservation must be ``active`` and charged to an aquifer budget. Under the aquifer
-    lock the budget row (revoked or not) is locked ``FOR UPDATE``, ``daily_used_m3`` grows by
-    ``proven_m3`` and the reservation moves to ``released`` through the v205 transition
-    function, inside one savepoint: either both happen or neither. The same savepoint records
-    the settlement on the reservation row (``aquifer_settled_*``, stamped with this transaction),
-    which v298 (O8) requires before an aquifer-charged reservation may leave ``active``; no
-    other path can release it. A second settlement finds
+    lock the budget row (revoked or not) is locked ``FOR UPDATE``; recording the settlement on
+    the reservation row (``aquifer_settled_*``) makes v298 book ``proven_m3`` into the budget's
+    ``daily_used_m3``, and the reservation moves to ``released`` through the v205 transition
+    function, inside one savepoint: either all happen or none. v298 (O8) refuses every other
+    way out of ``active`` for an aquifer-charged reservation. A second settlement finds
     the reservation released and is refused. Proven use above the share is refused by v170's
     CHECK (``AQUIFER_PROVEN_USE_EXCEEDS_SHARE``); nothing is written and the reservation stays
     counted.
@@ -818,12 +814,13 @@ async def settle_aquifer_reservation(
 
     try:
         async with conn.transaction():
-            used = await conn.fetchval(ADD_PROVEN_USE_SQL, str(tenant_id), budget_id, proven_m3)
+            # v298 books proven_m3 into the budget when the settlement is written.
             recorded = await conn.execute(
                 RECORD_SETTLEMENT_SQL, str(tenant_id), reservation_id, budget_id, proven_m3
             )
             if recorded != "UPDATE 1":
                 raise ValueError("AQUIFER_SETTLEMENT_REQUIRES_ACTIVE")
+            used = await conn.fetchval(BUDGET_USED_SQL, str(tenant_id), budget_id)
             await transition(
                 conn,
                 tenant_id=uuid.UUID(str(tenant_id)),

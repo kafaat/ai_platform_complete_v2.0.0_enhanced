@@ -301,14 +301,21 @@ budget and the MPC produced a plan from it. v296 closes it (see §6 O1).
     `aquifer_settled_proven_m3` (≥ 0), `aquifer_settled_xact` and `aquifer_settled_at`,
     all-or-none. It adds no table, because the platform shrink ratchet
     (`docs/architecture/platform_shrink_ratchet.json`) forbids new platform-owned domain tables.
-  - The trigger `trg_aquifer_reservation_settlement` lets a settlement be written only while
-    the reservation is `active`, only stamped with the writing transaction, and freezes it once
-    the reservation leaves `active`. For a reservation whose evaluation recorded a
-    `shared_resource_id`, it refuses `active → cancelled` and allows `active → released` only
-    with a settlement stamped by the same transaction. A stray earlier settlement can be
-    replaced while the reservation is still active, so it cannot wedge it.
-  - `settle_aquifer_reservation` records the settlement in the savepoint that adds the proven
-    use, zero included, then releases.
+  - The trigger `trg_aquifer_reservation_settlement` (INSERT, UPDATE, DELETE) applies to a
+    reservation whose stored evaluation recorded a `shared_resource_id`, read from the old row so
+    re-pointing the evaluation or node cannot remove it.
+    - While the reservation is `active` it may change only its settlement and its release. Its
+      only exit is `released`, once its settlement is written: `cancelled`,
+      `expired`, a return to `reserved`, and any change to volume, interval, evaluation or node
+      are refused, even through direct SQL that bypasses the v205 function.
+    - An active or settled reservation is never deleted.
+    - A settlement is written once, only while the reservation is `active`, stamped with the
+      writing transaction, and naming the budget of the charged aquifer (same tenant,
+      `shared_resource_ref`, period covering the reservation). **Writing it books its proven use**
+      into that budget's `daily_used_m3` in the same statement (v170's share CHECK still applies),
+      so a settlement can never claim use the budget did not record. It is never changed after.
+  - `settle_aquifer_reservation` records the settlement (which books the proven use, zero
+    included) and releases, in one savepoint.
   - The dispatch-failure compensation (`SP/api/irrigation_reservation_adapter.py`) refuses
     with `COMPENSATION_AQUIFER_SETTLEMENT_REQUIRED` when a live group holds an active
     aquifer-charged member. It writes nothing, so the share stays counted.
@@ -320,6 +327,9 @@ budget and the MPC produced a plan from it. v296 closes it (see §6 O1).
   - Limits:
     - The "unsettled stop" is implicit (an `active` row past its window). It is not a
       separate record, because the reservation event CHECK fixes the event types.
-    - The settlement columns prove a settlement was recorded in the releasing transaction, not
-      that the budget row was incremented by the same amount. The app role can write both, as it
+    - The database binds a settlement to its booking, not to a measurement: the proven volume is
+      whatever the app role reports, as for every settlement path.
+    - Between a settlement and the release, the reservation is still counted while its use is
+      already booked. That errs toward refusing; `settle_aquifer_reservation` does both in one
+      savepoint. The app role can write both, as it
       can every other settlement write.
