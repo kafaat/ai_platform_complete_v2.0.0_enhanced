@@ -2919,15 +2919,14 @@ async def create_execution_request(
     request_hash = _execution_request_hash(
         dispatch_authorization_id=dispatch_authorization_id, payload=payload
     )
+    replay_query = (
+        "SELECT * FROM decision_execution_requests WHERE tenant_id=$1::uuid AND idempotency_key=$2"
+    )
     conn = await _connect()
     try:
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant_id)
-            prior = await conn.fetchrow(
-                "SELECT * FROM decision_execution_requests WHERE tenant_id=$1::uuid AND idempotency_key=$2",
-                tenant_id,
-                payload.idempotency_key,
-            )
+            prior = await conn.fetchrow(replay_query, tenant_id, payload.idempotency_key)
             if prior:
                 if prior["request_hash"] != request_hash:
                     return {"status": "conflict", "reason": "idempotency_key_payload_mismatch"}
@@ -2987,7 +2986,13 @@ async def create_execution_request(
                 requested_by,
             )
             if row is None:
-                return {"status": "conflict", "reason": "execution_request_already_exists"}
+                # A concurrent submission may have committed after the first replay lookup.
+                prior = await conn.fetchrow(replay_query, tenant_id, payload.idempotency_key)
+                if prior is None:
+                    return {"status": "conflict", "reason": "execution_request_already_exists"}
+                if prior["request_hash"] != request_hash:
+                    return {"status": "conflict", "reason": "idempotency_key_payload_mismatch"}
+                return _authoritative_execution_request(prior, replay=True)
             await emit_outbox_event(
                 conn,
                 tenant_id=tenant_id,

@@ -125,6 +125,63 @@ def test_create_execution_request_and_outbox():
     assert _run(counts()) == (1, 1)
 
 
+def test_concurrent_execution_request_replays_after_conflicting_insert(monkeypatch):
+    import persistence
+
+    async def exercise():
+        aid, pid, did = await _seed()
+        payload = _payload(aid, pid, did)
+        both_read = asyncio.Barrier(2)
+        connect = persistence._connect
+
+        class CoordinatedConnection:
+            def __init__(self, conn):
+                self.conn = conn
+                self.checked = False
+
+            def __getattr__(self, name):
+                return getattr(self.conn, name)
+
+            async def fetchrow(self, sql, *args):
+                row = await self.conn.fetchrow(sql, *args)
+                if "AND idempotency_key=$2" in sql and not self.checked:
+                    self.checked = True
+                    assert row is None
+                    await asyncio.wait_for(both_read.wait(), timeout=10)
+                return row
+
+        async def open_connection():
+            return CoordinatedConnection(await connect())
+
+        async def submit():
+            return await persistence.create_execution_request(
+                tenant_id=TENANT,
+                dispatch_authorization_id=aid,
+                requested_by="operator",
+                payload=payload,
+            )
+
+        monkeypatch.setattr(persistence, "_connect", open_connection)
+        first, second = await asyncio.gather(submit(), submit())
+        assert first["status"] == second["status"] == "ok"
+        assert first["execution_request_id"] == second["execution_request_id"]
+        assert {first["replay"], second["replay"]} == {True, False}
+        conn = await _connect()
+        try:
+            assert (
+                await conn.fetchval(
+                    "SELECT count(*) FROM decision_outbox_events "
+                    "WHERE event_type='EXECUTION_REQUEST_CREATED' AND aggregate_id=$1",
+                    first["execution_request_id"],
+                )
+                == 1
+            )
+        finally:
+            await conn.close()
+
+    _run(exercise())
+
+
 def test_equipment_request_uses_field_and_device_from_the_approved_chain():
     from persistence import create_execution_request
 
