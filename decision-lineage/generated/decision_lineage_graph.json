@@ -1816,7 +1816,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 441,
+      "evidence_count": 442,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2058,6 +2058,7 @@
         "services/sahool-platform/api/routers/decision_review.py",
         "services/sahool-platform/api/routers/etc_dual.py",
         "services/sahool-platform/api/routers/farm_operations_ledger.py",
+        "services/sahool-platform/api/routers/field_ai_context.py",
         "services/sahool-platform/api/routers/field_single.py",
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/routers/gis_cloud_native.py",
@@ -3720,7 +3721,7 @@
         "shared/federated_agent_runtime.py"
       ],
       "source_evidence_count": 217,
-      "target_evidence_count": 441,
+      "target_evidence_count": 442,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3767,7 +3768,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 441,
+      "source_evidence_count": 442,
       "target_evidence_count": 52,
       "static_supported": true,
       "runtime_verified": false
@@ -3978,5 +3979,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "c60a92e1485b0c0d19dac7634f5740d805c7e43baa036524f810f9ce2c4f56ce"
+  "content_sha256": "29a151bf0f8c0e1e5082d9b7f998e801fd89c5701a196ad01ddf1ec78cb89c85"
 }

@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7877,
+    "files_scanned": 7878,
     "files_by_kind": {
       "backend": 1321,
       "database": 376,
       "governance": 92,
       "mobile": 427,
       "other": 2282,
-      "tests": 2793,
+      "tests": 2794,
       "web": 586
     },
-    "unmapped_artifacts": 3744,
+    "unmapped_artifacts": 3745,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
-      "python_functional": 4300,
+      "python_functional": 4301,
       "raw": 3577
     },
-    "test_dependency_files": 2139,
-    "test_dependency_edges": 5880,
-    "test_dependency_bounded_files": 1235,
+    "test_dependency_files": 2140,
+    "test_dependency_edges": 5881,
+    "test_dependency_bounded_files": 1236,
     "test_dependency_unresolved_relations": 587
   },
   "capabilities": [
@@ -21877,7 +21877,7 @@
           "score": 8
         },
         {
-          "value": "/api/v1/fields/{field_id}/ai-context-pack @ services/sahool-platform/api/routers/field_ai_context.py:656",
+          "value": "/api/v1/fields/{field_id}/ai-context-pack @ services/sahool-platform/api/routers/field_ai_context.py:907",
           "score": 8
         },
         {
@@ -32901,7 +32901,7 @@
           "score": 11
         },
         {
-          "value": "/api/v1/fields/{field_id}/ai-context-pack @ services/sahool-platform/api/routers/field_ai_context.py:656",
+          "value": "/api/v1/fields/{field_id}/ai-context-pack @ services/sahool-platform/api/routers/field_ai_context.py:907",
           "score": 9
         }
       ],
@@ -46505,6 +46505,10 @@
     },
     {
       "path": "tests_v9/test_fertigation_plan.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_field_ai_context_budget_regression.py",
       "kind": "tests"
     },
     {
@@ -87667,6 +87671,19 @@
           "import": "api.field_aggregate_ports"
         }
       ]
+    },
+    {
+      "test": "tests_v9/test_field_ai_context_budget_regression.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/routers/field_ai_context.py",
+          "kind": "source_read",
+          "line": 22
+        }
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_field_ai_context_hardening_v49_5.py",

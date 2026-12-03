@@ -5,9 +5,9 @@
     "mapped_routes": 627,
     "surface_routes": 627
   },
-  "inventory_sha256": "eb4a8e5a34a290fb7eaa8bfd366fde70409ba221008777bc8a2cba5af2547f81",
+  "inventory_sha256": "ed111e7593d33325badc7d0aa9a21e34cf926ff1479c5f55187f0fa7b10e1cab",
   "map_file": "docs/architecture/platform_extraction_map.json",
-  "map_sha256": "145a5a7f461fa0fcca2f925de4fe41e5bd5926446b80f2422bcba48a6f76d8cc",
+  "map_sha256": "ac6052fff569a74a5de6f6cd430455f6eca85d3d445aff4c5a5496a0796421bb",
   "routes": [
     {
       "classification": null,
@@ -1863,7 +1863,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/field_ai_context.py",
       "function": "field_ai_context_pack",
-      "line": 656,
+      "line": 907,
       "method": "GET",
       "owner": "field-management-service",
       "owner_type": "system-of-record-target",

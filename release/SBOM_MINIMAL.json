@@ -28755,7 +28755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0860312a25b15600ffb5c17823618d4066b6d883cf0009c16904dd156a4b36d5"
+          "content": "cfb53e6b6b06c2f7e57eb01df65ee59f44d9563c6ee1eaba2b2998bde4dd66f3"
         }
       ],
       "name": "services/sahool-platform/api/routers/field_ai_context.py",
