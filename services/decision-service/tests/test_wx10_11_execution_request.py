@@ -125,44 +125,49 @@ def test_create_execution_request_and_outbox():
     assert _run(counts()) == (1, 1)
 
 
-def test_concurrent_execution_request_replays_after_conflicting_insert(monkeypatch):
-    import persistence
+def test_concurrent_execution_request_replays_after_conflicting_insert():
+    from persistence import create_execution_request
 
     async def exercise():
         aid, pid, did = await _seed()
         payload = _payload(aid, pid, did)
-        both_read = asyncio.Barrier(2)
-        connect = persistence._connect
-
-        class CoordinatedConnection:
-            def __init__(self, conn):
-                self.conn = conn
-                self.checked = False
-
-            def __getattr__(self, name):
-                return getattr(self.conn, name)
-
-            async def fetchrow(self, sql, *args):
-                row = await self.conn.fetchrow(sql, *args)
-                if "AND idempotency_key=$2" in sql and not self.checked:
-                    self.checked = True
-                    assert row is None
-                    await asyncio.wait_for(both_read.wait(), timeout=10)
-                return row
-
-        async def open_connection():
-            return CoordinatedConnection(await connect())
 
         async def submit():
-            return await persistence.create_execution_request(
+            return await create_execution_request(
                 tenant_id=TENANT,
                 dispatch_authorization_id=aid,
                 requested_by="operator",
                 payload=payload,
             )
 
-        monkeypatch.setattr(persistence, "_connect", open_connection)
-        first, second = await asyncio.gather(submit(), submit())
+        conn = await _connect()
+        tasks = []
+        try:
+            async with conn.transaction():
+                await conn.fetchval(
+                    "SELECT 1 FROM decision_dispatch_authorizations "
+                    "WHERE dispatch_authorization_id=$1 FOR UPDATE",
+                    aid,
+                )
+                tasks = [asyncio.create_task(submit()) for _ in range(2)]
+                # Both requests must miss the replay lookup before either can write.
+                async with asyncio.timeout(10):
+                    while True:
+                        await conn.execute("SELECT pg_stat_clear_snapshot()")
+                        blocked = await conn.fetchval(
+                            "SELECT count(*) FROM pg_stat_activity "
+                            "WHERE datname=current_database() AND wait_event_type='Lock' "
+                            "AND query LIKE '%FOR UPDATE OF a%'"
+                        )
+                        if blocked == 2:
+                            break
+                        await asyncio.sleep(0.01)
+            first, second = await asyncio.gather(*tasks)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await conn.close()
         assert first["status"] == second["status"] == "ok"
         assert first["execution_request_id"] == second["execution_request_id"]
         assert {first["replay"], second["replay"]} == {True, False}
