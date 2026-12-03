@@ -34,7 +34,7 @@
     "test_dependency_files": 2140,
     "test_dependency_edges": 5882,
     "test_dependency_bounded_files": 1235,
-    "test_dependency_unresolved_relations": 589
+    "test_dependency_unresolved_relations": 590
   },
   "capabilities": [
     {
@@ -76743,7 +76743,7 @@
         {
           "source": "services/sahool-platform/api/worker_heartbeat.py",
           "kind": "import",
-          "line": 81
+          "line": 96
         }
       ],
       "unresolved": []
@@ -80366,7 +80366,7 @@
         {
           "source": "services/sahool-platform/api/irrigation_reservation_lifecycle_worker.py",
           "kind": "import",
-          "line": 1779
+          "line": 1781
         },
         {
           "source": "services/sahool-platform/api/irrigation_source_binding.py",
@@ -91132,11 +91132,15 @@
           "import": "api"
         },
         {
-          "line": 527,
+          "line": 531,
           "import": "api"
         },
         {
-          "line": 668,
+          "line": 551,
+          "import": "api"
+        },
+        {
+          "line": 692,
           "import": "api.irrigation_execution_request_port"
         }
       ]

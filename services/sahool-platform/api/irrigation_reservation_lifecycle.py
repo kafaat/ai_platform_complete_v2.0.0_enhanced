@@ -76,6 +76,11 @@ async def transition(
 
 
 async def expire_due(conn: Any, *, tenant_id: UUID, now: datetime | None = None) -> int:
+    """Hold candidate row locks and use a fresh snapshot for the reconciliation recheck."""
+    if not conn.is_in_transaction():
+        raise ValueError("EXPIRY_TRANSACTION_REQUIRED")
+    if await conn.fetchval("SHOW transaction_isolation") != "read committed":
+        raise ValueError("EXPIRY_READ_COMMITTED_REQUIRED")
     instant = now or datetime.now(UTC)
     rows = await conn.fetch(EXPIRED_SQL, tenant_id, instant)
     if not rows:
