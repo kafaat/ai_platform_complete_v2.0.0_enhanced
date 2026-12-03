@@ -668,3 +668,47 @@ def test_p6_a_plan_id_without_a_plan_point_is_rejected():
         mod.LabSampleIn(**{**_SAMPLE, "sampling_plan_id": "ssp-1"})
     with pytest.raises(ValidationError):
         mod.LabSampleIn(**{**_SAMPLE, "deviation_reason": "no plan to deviate from"})
+
+
+def test_lab_context_keeps_water_advisory_in_its_tenant_and_field(monkeypatch):
+    from core.irrigation_water_analysis import WaterSample, analyze_water_sample
+
+    water = analyze_water_sample(
+        WaterSample(sample_id="synthetic", na=2, ca=1, mg=1, co3=0, hco3=1, ec_dsm=0.4)
+    )
+    assert water["advisories_ar"]
+    owner = _user()
+    other = owner.model_copy(update={"tenant_id": "00000000-0000-0000-0000-000000000002"})
+    current = [owner]
+
+    @asynccontextmanager
+    async def scoped_connection(user):
+        yield str(user.tenant_id)
+
+    async def latest_soil(conn, *, tenant_id, field_id):
+        assert conn == tenant_id
+        return None
+
+    async def latest_water(conn, *, tenant_id, field_id):
+        assert conn == tenant_id
+        if tenant_id == str(owner.tenant_id) and field_id == "field-a":
+            return water
+        return None
+
+    monkeypatch.setattr(mod, "tenant_connection", scoped_connection)
+    monkeypatch.setattr(mod.lab_store, "latest_soil_analysis", latest_soil)
+    monkeypatch.setattr(mod.lab_store, "latest_water_analysis", latest_water)
+    app = FastAPI()
+    app.include_router(mod.router)
+    app.dependency_overrides[get_current_user] = lambda: current[0]
+    with TestClient(app) as client:
+        response = client.get("/api/v1/fields/field-a/lab-context")
+        assert response.status_code == 200
+        assert response.json()["water_lab_available"] is True
+        assert all(a in response.json()["warnings_ar"] for a in water["advisories_ar"])
+        for user, field in ((owner, "field-b"), (other, "field-a")):
+            current[0] = user
+            response = client.get(f"/api/v1/fields/{field}/lab-context")
+            assert response.status_code == 200
+            assert response.json()["water_lab_available"] is False
+            assert all(a not in response.json()["warnings_ar"] for a in water["advisories_ar"])
