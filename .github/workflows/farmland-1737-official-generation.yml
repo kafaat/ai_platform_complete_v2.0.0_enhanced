@@ -1,0 +1,85 @@
+name: Prepare Farmland 1737 official generated evidence (read-only)
+on:
+  push:
+    branches: [ci/prepare-farmland-1737-ed067070]
+permissions:
+  contents: read
+env:
+  BASE: ed067070999321800f5222bba83c9a43300cf514
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  regenerate:
+    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/ci/prepare-farmland-1737-ed067070'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: 1737
+            sha: b78a58ed022ec536a6e53fd9447d05164be1e8d8
+            paths: |
+              services/sahool-platform/api/irrigation_reservation_lifecycle.py
+              services/sahool-platform/api/irrigation_reservation_lifecycle_worker.py
+              tests/irrigation/test_irrigation_reservation_lifecycle_worker.py
+              tests_v9/test_irr_f01_compensation_live_pg.py
+    env:
+      SEED: ${{ matrix.sha }}
+      EXPECTED_PATHS: ${{ matrix.paths }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ matrix.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install generation dependencies
+        run: |
+          python -m pip install -c constraints-ci-tools.txt ruff
+          python -m pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 shapely==2.0.6 httpx==0.28.1 pydantic==2.13.4 'PyJWT[crypto]==2.15.0'
+      - name: Official regeneration on exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          git merge-base --is-ancestor "$BASE" HEAD
+          diff -u <(printf "%s" "$EXPECTED_PATHS" | sort) <(git diff --name-only "$BASE" HEAD | sort)
+          git switch -c measured
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mapfile -t paths < <(git diff --name-only "$BASE" HEAD)
+          ruff check "${paths[@]}"
+          ruff format --check "${paths[@]}"
+          python scripts/ci/guard_mutation_guard.py
+          python scripts/ci/capability_traceability_report.py
+          git add -- capabilities/generated
+          bash scripts/ci/regenerate_all_generated.sh
+          git add -u
+          python scripts/ci/capability_traceability_report.py
+          if ! git diff --quiet -- capabilities/generated; then
+            git add -- capabilities/generated
+            bash scripts/ci/regenerate_all_generated.sh
+          fi
+          python -m pytest -q -o addopts= -p no:cacheprovider tests/architecture/test_capability_traceability.py
+          test -z "$(git ls-files --others --exclude-standard)"
+          git add -u
+          git -c core.whitespace=cr-at-eol diff --cached --check
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations
+          git diff --cached --stat
+          mkdir "$RUNNER_TEMP/verified"
+          git diff --cached --binary > "$RUNNER_TEMP/verified/generated.patch"
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: regenerate Farmland candidate artifacts on fixed base"
+            git bundle create "$RUNNER_TEMP/verified/carrier.bundle" refs/heads/measured "^$SEED"
+          fi
+          git rev-parse HEAD 'HEAD^{tree}' > "$RUNNER_TEMP/verified/identity"
+          printf "%s\n" "$SEED" "$BASE" > "$RUNNER_TEMP/verified/source-base"
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-farmland-${{ matrix.pr }}-ed067070
+          path: ${{ runner.temp }}/verified/
+          if-no-files-found: error
+          retention-days: 7
