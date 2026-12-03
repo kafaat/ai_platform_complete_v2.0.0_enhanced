@@ -17,6 +17,7 @@ from typing import Any
 from uuid import UUID
 
 from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
+from api.irrigation_activation_gate import activation_guard as build_activation_guard
 from api.irrigation_authoritative_resolver import resolve_authoritative_intent
 from api.irrigation_reservation_adapter import (
     ExecutionRequestPort,
@@ -70,6 +71,8 @@ async def reserve_authoritative_intent(
     ``aquifer_budget_digest`` is the ``budget_digest`` of the ``remaining_aquifer_allocation``
     view the plan was made from. It is required when the field draws on a well
     (``AQUIFER_BUDGET_DIGEST_REQUIRED``) and ignored otherwise.
+    Unless explicitly injected by an internal test, use the existing owner activation
+    adapter; it reads the enforcement flag fresh and refuses before reservation writes.
     """
     resolved = await resolve_authoritative_intent(
         conn,
@@ -125,6 +128,8 @@ async def reserve_authoritative_intent(
         correlation_id=correlation_id,
         canonical_hydraulic_capability_id=resolved.capability_id,
         capability_digest=resolved.capability_digest,
-        activation_guard=activation_guard,
+        activation_guard=(
+            activation_guard if activation_guard is not None else build_activation_guard()
+        ),
         resolve_period_volume_budget=resolve_budget,
     )
