@@ -2511,7 +2511,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 71,
+  "include_edge_count": 72,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2893,6 +2893,15 @@
     },
     {
       "expression": "mod.router",
+      "line": 707,
+      "module": "services/sahool-platform/tests/test_lab_sampling_router.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.sahool-platform.tests.test_lab_sampling_router:<dynamic-source>",
+      "target": null
+    },
+    {
+      "expression": "mod.router",
       "line": 66,
       "module": "services/sahool-platform/tests/test_me_ai_policy_envelope.py",
       "prefix": null,
@@ -3153,7 +3162,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "57d2c7b332383722e97e746acf8d190bf90e7f8c65aebe11e835a8b0d9055662",
+  "inventory_sha256": "696e109b0af5a01f24be8fc9858ba4b0578fd6c8cfd232190b147454d6655f72",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -5554,7 +5563,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 65,
+  "unresolved_include_count": 66,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5864,6 +5873,14 @@
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_lab_sampling_router.py",
       "line": 417,
+      "module": "services.sahool-platform.tests.test_lab_sampling_router",
+      "source": null,
+      "target_expression": "mod.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/sahool-platform/tests/test_lab_sampling_router.py",
+      "line": 707,
       "module": "services.sahool-platform.tests.test_lab_sampling_router",
       "source": null,
       "target_expression": "mod.router"

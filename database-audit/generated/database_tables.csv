@@ -166,7 +166,7 @@ irrigation_execution_authorizations_v2,v186_irrx1_digital_commissioning_runtime.
 irrigation_generators,v174_energy_agricultural_microgrid_capability.sql,179,True,False,False,0,False,True,0,0
 irrigation_grid_connections,v174_energy_agricultural_microgrid_capability.sql,179,True,False,False,0,False,True,0,0
 irrigation_hybrid_inverters,v174_energy_agricultural_microgrid_capability.sql,179,True,False,False,0,False,True,0,0
-irrigation_hydraulic_nodes,v171_pump_hydraulic_network_capability.sql,176,True,False,False,0,False,True,3,0
+irrigation_hydraulic_nodes,v171_pump_hydraulic_network_capability.sql,176,True,False,False,0,False,True,4,0
 irrigation_hydraulic_segments,v171_pump_hydraulic_network_capability.sql,176,True,False,False,0,False,True,1,0
 irrigation_learning_proposals,v181_irrigation_closed_loop_learning_production_certification.sql,186,True,False,False,0,False,True,1,2
 irrigation_machine_spans,v172_irrigation_machine_capability.sql,177,True,False,False,0,False,True,0,0
@@ -196,7 +196,7 @@ irrigation_water_ledger_reconciliations,v184_irrigation_closed_loop_runtime_reco
 irrigation_water_profiles,v161_soil_p1_products.sql,166,True,False,False,0,False,True,0,1
 irrigation_water_quality_samples,v170_water_source_well_digital_twin.sql,175,True,False,False,0,False,True,1,0
 irrigation_water_samples,v161_soil_p1_products.sql,166,True,False,False,0,False,True,0,1
-irrigation_water_sources,v168_irrigation_engineering_foundation.sql,173,True,False,False,0,False,True,1,0
+irrigation_water_sources,v168_irrigation_engineering_foundation.sql,173,True,False,False,0,False,True,2,0
 irrigation_well_measurements,v170_water_source_well_digital_twin.sql,175,True,False,False,0,False,True,0,0
 irrigation_well_pumping_tests,v170_water_source_well_digital_twin.sql,175,True,False,False,0,False,True,0,0
 irrigation_wells,v168_irrigation_engineering_foundation.sql,173,True,False,False,0,False,True,0,0

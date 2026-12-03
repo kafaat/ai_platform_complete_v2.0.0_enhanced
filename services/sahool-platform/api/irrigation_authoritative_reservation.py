@@ -3,7 +3,8 @@
 Shared-aquifer share (IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01): when the target's field
 draws on a well (``aquifer_allocation_blocker``), the path's origin ``source`` node carries
 the aquifer budget and the adapter receives ``aquifer_period_budget_resolver`` with the
-planned ``budget_digest``; approved budgets only. A field without a well reserves as before.
+planned ``budget_digest``; approved budgets only. A known well origin without a field
+assignment is refused. Non-well origins reserve as before.
 Everything here before the adapter is a read on the caller's tenant-scoped connection; the
 adapter's ``activation_guard`` still precedes every tenant GUC, lock and write.
 """
@@ -17,6 +18,7 @@ from typing import Any
 from uuid import UUID
 
 from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
+from api.irrigation_activation_gate import activation_guard as build_activation_guard
 from api.irrigation_authoritative_resolver import resolve_authoritative_intent
 from api.irrigation_reservation_adapter import (
     ExecutionRequestPort,
@@ -33,6 +35,16 @@ ZONE_FIELD_SQL = """
 SELECT DISTINCT field_id FROM management_zones
 WHERE tenant_id = $1::uuid AND zone_id = $2
 LIMIT 2
+"""
+
+# A missing field assignment must not make a known well origin unbudgeted.
+ORIGIN_SOURCE_SQL = """
+SELECT n.water_source_id, s.source_type
+FROM irrigation_hydraulic_nodes n
+LEFT JOIN irrigation_water_sources s
+  ON (s.id, s.tenant_id) = (n.water_source_id, n.tenant_id)
+WHERE n.tenant_id = $1 AND n.project_id = $2 AND n.id = $3
+  AND n.node_type = 'source'
 """
 
 
@@ -70,6 +82,8 @@ async def reserve_authoritative_intent(
     ``aquifer_budget_digest`` is the ``budget_digest`` of the ``remaining_aquifer_allocation``
     view the plan was made from. It is required when the field draws on a well
     (``AQUIFER_BUDGET_DIGEST_REQUIRED``) and ignored otherwise.
+    Unless explicitly injected by an internal test, use the existing owner activation
+    adapter; it reads the enforcement flag fresh and refuses before reservation writes.
     """
     resolved = await resolve_authoritative_intent(
         conn,
@@ -111,6 +125,16 @@ async def reserve_authoritative_intent(
     elif blocker is not None:
         # "water_source_binding_unresolved": no tenant scope or a failed read — never guess.
         raise ValueError("WATER_SOURCE_BINDING_UNRESOLVED")
+    elif resolved.node_types and resolved.node_types[0] == "source":
+        origin = await conn.fetchrow(
+            ORIGIN_SOURCE_SQL, tenant_id, project_id, resolved.path_node_ids[0]
+        )
+        if origin is None or (
+            origin["water_source_id"] is not None and origin["source_type"] is None
+        ):
+            raise ValueError("WATER_SOURCE_BINDING_UNRESOLVED")
+        if origin["source_type"] == "well":
+            raise ValueError("AQUIFER_FIELD_SOURCE_BINDING_REQUIRED")
     return await reserve_and_request_dispatch_db(
         conn,
         tenant_id=tenant_id,
@@ -125,6 +149,8 @@ async def reserve_authoritative_intent(
         correlation_id=correlation_id,
         canonical_hydraulic_capability_id=resolved.capability_id,
         capability_digest=resolved.capability_digest,
-        activation_guard=activation_guard,
+        activation_guard=(
+            activation_guard if activation_guard is not None else build_activation_guard()
+        ),
         resolve_period_volume_budget=resolve_budget,
     )
