@@ -25,7 +25,7 @@
       "tests": 2794,
       "web": 586
     },
-    "unmapped_artifacts": 3745,
+    "unmapped_artifacts": 3744,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
       "python_functional": 4301,
@@ -34,7 +34,7 @@
     "test_dependency_files": 2140,
     "test_dependency_edges": 5885,
     "test_dependency_bounded_files": 1235,
-    "test_dependency_unresolved_relations": 590
+    "test_dependency_unresolved_relations": 591
   },
   "capabilities": [
     {
@@ -22376,6 +22376,10 @@
           "score": 8
         },
         {
+          "value": "sensor.reading @ tests_v9/test_field_ai_context_compaction.py:73",
+          "score": 8
+        },
+        {
           "value": "soil-observation.v1 @ tests_v9/test_freshness_page_live_pg.py:69",
           "score": 8
         },
@@ -22433,10 +22437,6 @@
         },
         {
           "value": "weather.forecast @ services/supervisor-agent/tool_contracts.py:596",
-          "score": 8
-        },
-        {
-          "value": "weather.moisture.low @ services/sahool-platform/api/event_replay.py:317",
           "score": 8
         }
       ],
@@ -23312,6 +23312,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_field_ai_context_compaction.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "tests_v9/test_field_state_unification.py",
           "score": 8,
           "signals": [
@@ -23702,7 +23710,7 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_truncated": {
-        "events": 5
+        "events": 6
       },
       "evidence_counts": {
         "backend": 59,
@@ -23711,7 +23719,7 @@
         "events": 100,
         "web": 36,
         "mobile": 5,
-        "tests": 80,
+        "tests": 81,
         "governance": 0,
         "other_evidence": 32
       },
@@ -46505,10 +46513,6 @@
     },
     {
       "path": "tests_v9/test_fertigation_plan.py",
-      "kind": "tests"
-    },
-    {
-      "path": "tests_v9/test_field_ai_context_compaction.py",
       "kind": "tests"
     },
     {
@@ -76716,7 +76720,7 @@
         {
           "source": "services/sahool-platform/api/worker_heartbeat.py",
           "kind": "import",
-          "line": 81
+          "line": 96
         }
       ],
       "unresolved": []
@@ -80344,7 +80348,7 @@
         {
           "source": "services/sahool-platform/api/irrigation_reservation_lifecycle_worker.py",
           "kind": "import",
-          "line": 1779
+          "line": 1781
         },
         {
           "source": "services/sahool-platform/api/irrigation_source_binding.py",
@@ -91130,11 +91134,15 @@
           "import": "api"
         },
         {
-          "line": 527,
+          "line": 531,
           "import": "api"
         },
         {
-          "line": 668,
+          "line": 551,
+          "import": "api"
+        },
+        {
+          "line": 692,
           "import": "api.irrigation_execution_request_port"
         }
       ]

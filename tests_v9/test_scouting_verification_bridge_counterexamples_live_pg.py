@@ -1422,8 +1422,8 @@ def test_initial_delivery_migration_reapplies_and_rolls_back_without_rewriting_d
 def test_the_platform_refuses_deleting_a_verified_field_with_409_through_the_real_delete(
     monkeypatch, tmp_path
 ):
-    # Lab 1611-v1: the platform's 409 tests call protected_reference_conflict directly. Here the
-    # platform's own field-row DELETE meets v289's RESTRICT reference on a live database.
+    # Lab 1611-v1: the real field-row DELETE must preserve protected records.
+    # The fixture has several references, and PostgreSQL may report any one first.
     import importlib.util
 
     from fastapi import HTTPException
@@ -1440,7 +1440,13 @@ def test_the_platform_refuses_deleting_a_verified_field_with_409_through_the_rea
                 async with live.admin.transaction():
                     await field_context.delete_field_row(live.admin, live.field, "حذف الحقل")
             assert caught.value.status_code == 409, caught.value.detail
-            assert "scouting_verification" in caught.value.detail, caught.value.detail
+            violation = caught.value.__cause__
+            assert isinstance(violation, asyncpg.ForeignKeyViolationError)
+            assert violation.table_name
+            reference = violation.table_name
+            if reference.startswith("scouting_verification_"):
+                reference = "scouting_verification"
+            assert f"({reference})" in caught.value.detail, caught.value.detail
             remaining = await live.admin.fetchval(
                 "SELECT count(*) FROM fields WHERE tenant_id=$1::uuid AND field_id=$2",
                 live.tenant,

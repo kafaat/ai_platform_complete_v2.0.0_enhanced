@@ -19355,7 +19355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1df30a11f0d3cdfc7dbccc0c11c2e7dd777872eb2c84121f8e56763cec0b1c71"
+          "content": "4bd2d9f7cb9c1bbcb5b7036fd85ed0dd62b1ac5ff0f0371392c82912c461742a"
         }
       ],
       "name": "services/ai_agronomist/tool_executor.py",
@@ -26995,7 +26995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c20ff21fdfb54a1973aaec20dcda19afd4417df49d3f0648ceb50fb97c41f9e4"
+          "content": "3b3fc4a1c8fe3e94152cc333e9f3ef939b34de57e90438fab6c5546ca5f75bf4"
         }
       ],
       "name": "services/sahool-platform/api/field_context.py",
@@ -27645,7 +27645,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a63e9ee332285a6c52eb98793bae97264fd1c4d23e66aaf91b6d583150fad2ac"
+          "content": "c60faa84403efff34ae68ac41f4c95cdc2b9e9e5ebe790ec6aff593d85650bdb"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_reservation_lifecycle.py",

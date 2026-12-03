@@ -308,6 +308,94 @@ def test_large_imagery_history_leaves_priority_evidence_and_reports_omissions():
     assert timeline["loaded_in_window"] == len(block["dates"])
 
 
+def test_scene_history_shrinks_before_current_zoning_grid():
+    pack = _pack()
+    imagery = _imagery(90, "truecolor", "ndvi")
+    grid = [[0.35 + (row + col) / 100 for col in range(16)] for row in range(16)]
+    quality = {"acquisition_date": imagery["until"], "source": "observed"}
+    metadata = {"ndvi": {"acquisition_date": imagery["until"], "geometry_revision": 5}}
+    imagery.update(ndvi_grid=grid, ndvi_grid_quality=quality, grid_metadata=metadata)
+    pack["imagery_timeline"] = imagery
+
+    payload, budget, _ = apply_final_context_budget(pack)
+    _assert_bound(payload, budget)
+    observed = payload["imagery_timeline"]
+    assert observed["ndvi_grid"] == grid
+    assert observed["ndvi_grid_quality"] == quality
+    assert observed["grid_metadata"] == metadata
+    assert observed["per_indicator"]["truecolor"]["dates_omitted_by_budget"] > 0
+
+
+def test_pruning_routine_events_keeps_approved_lab_authority_and_records():
+    pack = _pack(events=[_event(i, size=450) for i in range(100)])
+    lab = {
+        "owner": "sahool-platform",
+        "tenant_id": pack["tenant_id"],
+        "field_id": pack["field_id"],
+        "status": "available",
+        "results": [
+            {
+                "result_id": "p1",
+                "quality_status": "approved",
+                "analyte": "phosphorus_mg_kg",
+                "value": 12,
+            }
+        ],
+    }
+    pack["approved_soil_lab"] = lab
+
+    payload, budget, _ = apply_final_context_budget(pack)
+    _assert_bound(payload, budget)
+    assert payload["operations_timeline"]["events_omitted_by_budget"] > 0
+    assert payload["approved_soil_lab"] == lab
+
+
+def test_oversized_approved_lab_keeps_scope_and_counts_omitted_results():
+    pack = _pack()
+    results = [{"result_id": str(i), "detail": "q" * 450} for i in range(100)]
+    pack["approved_soil_lab"] = {
+        "owner": "sahool-platform",
+        "tenant_id": pack["tenant_id"],
+        "field_id": pack["field_id"],
+        "status": "available",
+        "results": results,
+    }
+
+    payload, budget, _ = apply_final_context_budget(pack)
+    _assert_bound(payload, budget)
+    lab = payload["approved_soil_lab"]
+    assert lab["owner"] == "sahool-platform"
+    assert lab["tenant_id"] == pack["tenant_id"]
+    assert lab["field_id"] == pack["field_id"]
+    assert lab["results"]
+    assert lab["results"] == results[: len(lab["results"])]
+    assert lab["results_omitted_by_budget"] == 100 - len(lab["results"]) > 0
+
+
+def test_older_omissions_do_not_invalidate_recent_scene_and_timeline_requests():
+    pack = _pack()
+    imagery = _imagery(120, "truecolor", "ndvi")
+    recent_missing = imagery["per_indicator"]["truecolor"]["dates"].pop(2)["date"]
+    old = imagery["per_indicator"]["truecolor"]["dates"][-1]["date"]
+    pack["imagery_timeline"] = imagery
+
+    payload, budget, _ = apply_final_context_budget(pack)
+    _assert_bound(payload, budget)
+    block = payload["imagery_timeline"]["per_indicator"]["truecolor"]
+    assert block["latest_omitted_date"] < recent_missing
+    assert block["earliest_omitted_date"] == old
+    assert (
+        truecolor_scene(payload, "field-A", old, {})["reason"] == "imagery_dates_omitted_by_budget"
+    )
+    assert (
+        truecolor_scene(payload, "field-A", recent_missing, {})["reason"]
+        == "no_truecolor_scene_on_requested_date"
+    )
+    recent = index_timeline(payload, "field-A", "truecolor", 7)["index_timeline"]
+    assert not recent["truncated"]
+    assert recent["total_in_window"] == 7
+
+
 @pytest.mark.parametrize("large", [False, True])
 def test_weather_months_are_retained_or_counted_before_priority_evidence_is_removed(large):
     pack = _pack(events=[_event(0, "FIELD_GEOMETRY_CHANGED")])

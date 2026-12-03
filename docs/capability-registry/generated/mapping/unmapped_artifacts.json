@@ -12436,10 +12436,6 @@
     "kind": "tests"
   },
   {
-    "path": "tests_v9/test_field_ai_context_compaction.py",
-    "kind": "tests"
-  },
-  {
     "path": "tests_v9/test_field_ai_context_hardening_v49_5.py",
     "kind": "tests"
   },

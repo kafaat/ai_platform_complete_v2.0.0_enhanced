@@ -866,10 +866,15 @@ def _context_slim_block(section: str, block: Any) -> Any:
             "limitations_omitted_by_budget",
         ),
         "approved_soil_lab": (
+            "owner",
+            "tenant_id",
+            "field_id",
             "available",
             "status",
+            "reason",
             "source",
             "provenance",
+            "results",
             "lab_id",
             "approved_at",
             "approval_status",
@@ -883,6 +888,17 @@ def _context_slim_block(section: str, block: Any) -> Any:
     if len(result) != len(block):
         result["details_omitted_by_budget"] = True
     return result
+
+
+def _imagery_date(item: Any) -> str | None:
+    if isinstance(item, dict):
+        item = item.get("date") or item.get("acquisition_date") or item.get("acquisition_datetime")
+    if isinstance(item, str):
+        try:
+            return date.fromisoformat(item[:10]).isoformat()
+        except ValueError:
+            pass
+    return None
 
 
 def _compact_imagery_dates(imagery: dict[str, Any], size: Callable[[], int]) -> None:
@@ -900,10 +916,9 @@ def _compact_imagery_dates(imagery: dict[str, Any], size: Callable[[], int]) -> 
         for block, dates in blocks:
             block["dates"] = dates[:limit]
             count = len(dates) - len(block["dates"])
-            if count:
-                block["dates_omitted_by_budget"] = count
-            else:
-                block.pop("dates_omitted_by_budget", None)
+            block["dates_omitted_by_budget"] = count
+            block["latest_omitted_date"] = _imagery_date(dates[limit]) if count else None
+            block["earliest_omitted_date"] = _imagery_date(dates[-1]) if count else None
 
     best, high = 0, max(len(dates) for _, dates in blocks) - 1
     while best < high:
@@ -914,6 +929,35 @@ def _compact_imagery_dates(imagery: dict[str, Any], size: Callable[[], int]) -> 
         else:
             high = middle - 1
     keep_dates(best)
+    for block, _ in blocks:
+        if not block["dates_omitted_by_budget"]:
+            for key in ("dates_omitted_by_budget", "latest_omitted_date", "earliest_omitted_date"):
+                del block[key]
+
+
+def _compact_soil_lab_results(block: dict[str, Any], size: Callable[[], int]) -> None:
+    """Preserve the authority and as many complete approved records as can fit."""
+    results = block.get("results")
+    if not isinstance(results, list) or not results:
+        return
+    block["details_omitted_by_budget"] = True
+
+    def keep_results(limit: int) -> None:
+        block["results"] = results[:limit]
+        block["results_omitted_by_budget"] = len(results) - limit
+
+    best, high = 0, len(results) - 1
+    while best < high:
+        middle = (best + high + 1) // 2
+        keep_results(middle)
+        if size() <= _CONTEXT_MAX_BYTES:
+            best = middle
+        else:
+            high = middle - 1
+    keep_results(best)
+    if not best:
+        block["status"] = "omitted_by_budget"
+        block["reason"] = "approved_soil_lab_results_omitted_by_budget"
 
 
 def apply_final_context_budget(
@@ -937,11 +981,10 @@ def apply_final_context_budget(
     for section in (
         "field_profile",
         "crop_knowledge",
-        "approved_soil_lab",
     ):
         payload[section] = redact_context(payload.get(section) or {})
-    # Ordered histories retain their dates until the byte budget can report omissions.
-    for section in ("imagery_timeline", "weather_history"):
+    # Source records stay intact until the byte budget can report omissions.
+    for section in ("imagery_timeline", "weather_history", "approved_soil_lab"):
         payload[section] = _redact_value("", payload.get(section) or {}, limit_lists=False)
     payload["active_season"] = (
         redact_context(payload.get("active_season")) if payload.get("active_season") else None
@@ -1017,13 +1060,8 @@ def apply_final_context_budget(
 
     if budget["trimmed"]:
         flag_trim()
-    # Spend the budget on priority evidence before bulky imagery and weather detail.
+    # Trim bulky history before evicting any evidence rows.
     details = (
-        ("imagery_timeline", "ndvi_grid"),
-        ("imagery_timeline", "ndmi_grid"),
-        ("imagery_timeline", "reci_grid"),
-        ("imagery_timeline", "msavi_grid"),
-        ("imagery_timeline", "grid_metadata"),
         ("weather_history", "days"),
         ("weather_history", "monthly"),
         ("weather_history", "limitations"),
@@ -1046,13 +1084,33 @@ def apply_final_context_budget(
         flag_trim()
         _compact_imagery_dates(payload["imagery_timeline"], size)
 
+    # Discard routine rows before slimming current grids or approved soil results.
+    # Retain row order within each section and keep source-side omission counts.
+    dropped: dict[str, set[int]] = {section: set() for section, _, _ in specs}
+
+    def discard_rows(rows: list[tuple[int, int, int, str]]) -> None:
+        for _, neg_index, order, section in rows:
+            if size() <= _CONTEXT_MAX_BYTES:
+                break
+            dropped[section].add(-neg_index)
+            _, list_key, _ = specs[order]
+            block = payload[section]
+            block[list_key] = [
+                row for i, row in enumerate(original_rows[section]) if i not in dropped[section]
+            ]
+            count = len(dropped[section])
+            block[f"{list_key}_omitted_by_budget"] = initial_list_omissions[section] + count
+            block["omitted_by_budget"] = initial_omissions[section] + count
+
+    ordered = sorted(candidates)
+    discard_rows([row for row in ordered if row[0] < 75])
+
     for section in (
-        "imagery_timeline",
         "weather_history",
         "crop_knowledge",
         "field_profile",
         "active_season",
-        "approved_soil_lab",
+        "imagery_timeline",
     ):
         if size() <= _CONTEXT_MAX_BYTES:
             break
@@ -1060,27 +1118,13 @@ def apply_final_context_budget(
         if reduced != payload.get(section):
             payload[section] = reduced
             flag_trim()
+    discard_rows([row for row in ordered if row[0] >= 75])
 
-    if size() > _CONTEXT_MAX_BYTES:
-        flag_trim()
-        # Drop low-priority rows first; on ties remove later list positions.
-        # Rebuild from immutable originals so survivors keep source order.
-        dropped: dict[str, set[int]] = {section: set() for section, _, _ in specs}
-        for _, neg_index, _, section in sorted(candidates):
-            if size() <= _CONTEXT_MAX_BYTES:
-                break
-            idx = -neg_index
-            dropped[section].add(idx)
-            list_key = next(key for name, key, _ in specs if name == section)
-            block = payload[section]
-            block[list_key] = [
-                row for i, row in enumerate(original_rows[section]) if i not in dropped[section]
-            ]
-            block[f"{list_key}_omitted_by_budget"] = initial_list_omissions[section] + len(
-                dropped[section]
-            )
-            # Include source-side pre-limit omissions without counting them twice.
-            block["omitted_by_budget"] = initial_omissions[section] + len(dropped[section])
+    if size() > _CONTEXT_MAX_BYTES and isinstance(payload["approved_soil_lab"], dict):
+        lab = _context_slim_block("approved_soil_lab", payload["approved_soil_lab"])
+        payload["approved_soil_lab"] = lab
+        if size() > _CONTEXT_MAX_BYTES:
+            _compact_soil_lab_results(lab, size)
 
     # A huge policy envelope or uncompressible provenance must fail closed.
     # Never return an oversized pack with an apparently successful budget claim.

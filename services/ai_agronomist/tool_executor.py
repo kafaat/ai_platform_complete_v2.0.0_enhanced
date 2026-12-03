@@ -291,6 +291,14 @@ _INDEX_NOTES_AR = {
 }
 
 
+def _overlaps_omitted_dates(block: dict[str, Any], start: date, end: date) -> bool:
+    if not block.get("dates_omitted_by_budget"):
+        return False
+    earliest = _iso_day(block.get("earliest_omitted_date"))
+    latest = _iso_day(block.get("latest_omitted_date"))
+    return (earliest is None or end >= earliest) and (latest is None or start <= latest)
+
+
 def index_timeline(pack: dict[str, Any], field_id: Any, index: Any, days: Any) -> dict[str, Any]:
     """The acquisition dates of ``index`` inside the last ``days`` days of the loaded window."""
     base = {"field_id": field_id, "index": index, "days": days}
@@ -311,7 +319,8 @@ def index_timeline(pack: dict[str, Any], field_id: Any, index: Any, days: Any) -
     if block.get("available") is False:
         reason = "owner_read_unavailable_for_index"
         return _unavailable(base, reason, _INDEX_NOTES_AR[reason], loaded_window=loaded)
-    since = (until - timedelta(days=days)).isoformat()
+    start = until - timedelta(days=days)
+    since = start.isoformat()
     in_window = sorted(
         (
             item
@@ -321,17 +330,17 @@ def index_timeline(pack: dict[str, Any], field_id: Any, index: Any, days: Any) -
         key=lambda item: _item_day(item, _SCENE_DATE_KEYS),
         reverse=True,
     )
-    omitted = block.get("dates_omitted_by_budget") or 0
+    incomplete = _overlaps_omitted_dates(block, start, until)
     kept = _fit_budget(in_window)
     timeline = {
         "dates": kept,
         "returned": len(kept),
-        "total_in_window": None if omitted else len(in_window),
-        "truncated": bool(omitted) or len(kept) < len(in_window),
+        "total_in_window": None if incomplete else len(in_window),
+        "truncated": incomplete or len(kept) < len(in_window),
     }
-    if omitted:
+    if incomplete:
         timeline["loaded_in_window"] = len(in_window)
-        timeline["dates_omitted_by_budget"] = omitted
+        timeline["dates_omitted_by_budget"] = block["dates_omitted_by_budget"]
     return {
         **base,
         "available": True,
@@ -376,7 +385,7 @@ def truecolor_scene(
     for item in scenes:
         if _item_day(item, _SCENE_DATE_KEYS) == wanted.isoformat():
             return {**base, "available": True, "scene": item}
-    if block.get("dates_omitted_by_budget"):
+    if _overlaps_omitted_dates(block, wanted, wanted):
         reason = "imagery_dates_omitted_by_budget"
         return _unavailable(base, reason, _INDEX_NOTES_AR[reason])
     return _unavailable(
