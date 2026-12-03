@@ -10077,3 +10077,10 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
   - `evidenceSourceText` انتقل إلى `frontend/src/lib/advisorEvidence.ts` ويقرأ `result_status`، وردّ بلا الحقل يحتفظ بالعرض القديم.
   - الشواهد: `services/ai_agronomist/test_ai_field_memory_v49.py` (ثلاث حالات) و`frontend/src/lib/advisorEvidence.test.ts` (`evidenceSourceText`).
 - **الحدود:** لا يملأ قاعدة المعرفة ولا علاقات KG للذرة، ولا يمسّ التوليد (`AI_GENERATION_ENABLED`) ولا التأريض. تطبيق الجوّال لا يقرأ `result_status` بعد.
+
+## IRRIGATION-UNBUDGETED-ORIGIN-REBIND-RACE-01 — تبدّل مصدر الحجز غير المحمّل بحصّة خلال التفعيل
+
+- **الحالة:** open — إصلاح على فرع `fix/farmland-reservation-origin-lock-20261204`، بانتظار الفحوص والقبول المستقل.
+- **المصدر:** `services/sahool-platform/api/irrigation_authoritative_reservation.py:129` عند `6974a0ab8`؛ [خيط مراجعة #1735](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1735#discussion_r4784635572).
+- **الإصلاح:** يتحقق مسار الحجز من ربط العقدة وتصنيف المصدر تحت أقفال الصفوف بعد التفعيل وقبل التقييم والكتابة. تبقى الأقفال حتى إتمام معاملة الحجز.
+- **الشاهد:** أربع حالات PostgreSQL بدور تطبيق مقيّد أخفقت على الأساس ونجحت بالإصلاح. تقيس إعادة الربط وتغيير تصنيف المصدر قبل التحقق وبعده.

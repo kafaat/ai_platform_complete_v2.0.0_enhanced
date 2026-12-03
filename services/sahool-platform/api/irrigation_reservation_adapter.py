@@ -262,6 +262,7 @@ async def reserve_and_request_dispatch_db(
     idempotency_key: str | None = None,
     activation_guard: Callable[[], Awaitable[None]] | None = None,
     after_locks_acquired: Callable[[], Awaitable[None]] | None = None,
+    validate_locked_resources: Callable[[], Awaitable[None]] | None = None,
     resolve_period_volume_budget: (
         Callable[[Any, ResourceRequest], Awaitable[PeriodVolumeBudget | None]] | None
     ) = None,
@@ -279,6 +280,9 @@ async def reserve_and_request_dispatch_db(
     ``None``; production callers never pass it): it is awaited once, with every
     advisory lock held but BEFORE the fresh overlap read, so a concurrency test can
     interleave a second transaction and certify end-to-end serialization without sleeps.
+
+    ``validate_locked_resources`` lets the governed caller validate mutable resource
+    bindings and hold their row locks after activation and before admission or writes.
 
     The caller must use a PostgreSQL READ COMMITTED transaction (READ UNCOMMITTED
     has equivalent statement snapshots). After a lock wait, admission must see
@@ -342,6 +346,8 @@ async def reserve_and_request_dispatch_db(
     # All advisory locks held, nothing read/written yet — deterministic test interleave point.
     if after_locks_acquired is not None:
         await after_locks_acquired()
+    if validate_locked_resources is not None:
+        await validate_locked_resources()
 
     idem = idempotency_key or f"{execution_ref_type}:{execution_ref_id}"
     reservation_ids: list[str] = []
