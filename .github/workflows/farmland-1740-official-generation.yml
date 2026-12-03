@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  BASE: ad19e01ff468a5b4134c4b5463144d22faa0039a
+  BASE: 571ad6ea2560843fe01d8bb7e7a9a4034bf48eab
   PYTHONDONTWRITEBYTECODE: '1'
 jobs:
   regenerate:
@@ -17,7 +17,7 @@ jobs:
       matrix:
         include:
           - pr: 1740
-            sha: 7d7ad476e015e044122d0f1068064274403f9a3b
+            sha: 1c6c1267d5b4c90effd7bc0d35944f40a69281f1
             paths: |
               services/soil-service/compliance_engine.py
               services/soil-service/test_soil_standards_compliance.py
@@ -116,7 +116,7 @@ jobs:
           test -z "$(git status --porcelain)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: verified-farmland-${{ matrix.pr }}-ad19e01f
+          name: verified-farmland-${{ matrix.pr }}-571ad6ea
           path: ${{ runner.temp }}/verified/
           if-no-files-found: error
           retention-days: 7
