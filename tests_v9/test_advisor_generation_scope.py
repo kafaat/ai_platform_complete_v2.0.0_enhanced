@@ -233,7 +233,9 @@ def test_the_owner_pack_reads_the_whole_field_row_so_region_reaches_field_profil
 
 def test_the_pack_budget_and_redaction_keep_the_field_region():
     fac = _field_ai_context()
-    payload, _, _ = fac._apply_final_context_budget(
+    from api.field_context import apply_final_context_budget  # noqa: PLC0415
+
+    payload, _, _ = apply_final_context_budget(
         {"field_profile": {"field_id": "f-1", "region": "unit-region"}, "active_season": None}
     )
     assert payload["field_profile"]["region"] == "unit-region"

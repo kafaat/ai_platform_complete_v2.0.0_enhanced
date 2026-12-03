@@ -268,7 +268,11 @@ _SCENE_DATE_KEYS = ("date", "acquisition_date", "acquisition_datetime")
 def _indicator_block(pack: dict[str, Any], index: Any) -> tuple[dict[str, Any] | None, str]:
     """(block, "") for a readable index, else (None, reason)."""
     imagery = pack.get("imagery_timeline")
-    if not isinstance(imagery, dict) or not isinstance(imagery.get("per_indicator"), dict):
+    if not isinstance(imagery, dict):
+        return None, "imagery_timeline_not_loaded"
+    if imagery.get("index_details_omitted_by_budget"):
+        return None, "imagery_dates_omitted_by_budget"
+    if not isinstance(imagery.get("per_indicator"), dict):
         return None, "imagery_timeline_not_loaded"
     block = imagery["per_indicator"].get(index) if isinstance(index, str) else None
     if not isinstance(block, dict):
@@ -277,6 +281,7 @@ def _indicator_block(pack: dict[str, Any], index: Any) -> tuple[dict[str, Any] |
 
 
 _INDEX_NOTES_AR = {
+    "imagery_dates_omitted_by_budget": "حُذفت تواريخ من خطّ زمن الصور بسبب حدّ حجم حزمة السياق.",
     "imagery_timeline_not_loaded": "حزمة السياق لا تحمل خطّ زمن الصور لهذا الحقل.",
     "index_not_in_owner_product": "المؤشّر المطلوب غير موجود في خطّ زمن الصور المحمَّل.",
     "owner_read_unavailable_for_index": "تعذّرت قراءة هذا المؤشّر من خدمة الراستر عند تحميل الحزمة.",
@@ -284,6 +289,14 @@ _INDEX_NOTES_AR = {
     "loaded_window_unknown": "الحزمة لا تُعلن النافذة الزمنيّة المحمَّلة، فلا يمكن إثبات النافذة المطلوبة.",
     "requested_window_wider_than_loaded_window": "النافذة المطلوبة أوسع من النافذة المحمَّلة في الحزمة.",
 }
+
+
+def _overlaps_omitted_dates(block: dict[str, Any], start: date, end: date) -> bool:
+    if not block.get("dates_omitted_by_budget"):
+        return False
+    earliest = _iso_day(block.get("earliest_omitted_date"))
+    latest = _iso_day(block.get("latest_omitted_date"))
+    return (earliest is None or end >= earliest) and (latest is None or start <= latest)
 
 
 def index_timeline(pack: dict[str, Any], field_id: Any, index: Any, days: Any) -> dict[str, Any]:
@@ -306,7 +319,8 @@ def index_timeline(pack: dict[str, Any], field_id: Any, index: Any, days: Any) -
     if block.get("available") is False:
         reason = "owner_read_unavailable_for_index"
         return _unavailable(base, reason, _INDEX_NOTES_AR[reason], loaded_window=loaded)
-    since = (until - timedelta(days=days)).isoformat()
+    start = until - timedelta(days=days)
+    since = start.isoformat()
     in_window = sorted(
         (
             item
@@ -316,17 +330,22 @@ def index_timeline(pack: dict[str, Any], field_id: Any, index: Any, days: Any) -
         key=lambda item: _item_day(item, _SCENE_DATE_KEYS),
         reverse=True,
     )
+    incomplete = _overlaps_omitted_dates(block, start, until)
     kept = _fit_budget(in_window)
+    timeline = {
+        "dates": kept,
+        "returned": len(kept),
+        "total_in_window": None if incomplete else len(in_window),
+        "truncated": incomplete or len(kept) < len(in_window),
+    }
+    if incomplete:
+        timeline["loaded_in_window"] = len(in_window)
+        timeline["dates_omitted_by_budget"] = block["dates_omitted_by_budget"]
     return {
         **base,
         "available": True,
         "window": {"since": since, "until": until.isoformat()},
-        "index_timeline": {
-            "dates": kept,
-            "returned": len(kept),
-            "total_in_window": len(in_window),
-            "truncated": len(kept) < len(in_window),
-        },
+        "index_timeline": timeline,
     }
 
 
@@ -348,6 +367,9 @@ def truecolor_scene(
         return _unavailable(base, reason, _INDEX_NOTES_AR[reason])
     scenes = [item for item in block.get("dates") or [] if _item_day(item, _SCENE_DATE_KEYS)]
     if requested_date is None:
+        if not scenes and block.get("dates_omitted_by_budget"):
+            reason = "imagery_dates_omitted_by_budget"
+            return _unavailable(base, reason, _INDEX_NOTES_AR[reason])
         if not scenes:
             return _unavailable(
                 base, "no_truecolor_scene_loaded", "لا مشهد TrueColor في النافذة المحمَّلة."
@@ -363,6 +385,9 @@ def truecolor_scene(
     for item in scenes:
         if _item_day(item, _SCENE_DATE_KEYS) == wanted.isoformat():
             return {**base, "available": True, "scene": item}
+    if _overlaps_omitted_dates(block, wanted, wanted):
+        reason = "imagery_dates_omitted_by_budget"
+        return _unavailable(base, reason, _INDEX_NOTES_AR[reason])
     return _unavailable(
         base,
         "no_truecolor_scene_on_requested_date",

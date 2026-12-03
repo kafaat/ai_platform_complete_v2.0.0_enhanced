@@ -609,7 +609,7 @@ sahool-platform,services/sahool-platform/api/routers/farms.py,35,POST,/api/v1/fa
 sahool-platform,services/sahool-platform/api/routers/farms.py,105,GET,/api/v1/farms,list_farms
 sahool-platform,services/sahool-platform/api/routers/farms.py,140,GET,/api/v1/farms/{farm_id}/fields,list_farm_fields
 sahool-platform,services/sahool-platform/api/routers/features.py,60,GET,/api/v1/features,get_features
-sahool-platform,services/sahool-platform/api/routers/field_ai_context.py,657,GET,/api/v1/fields/{field_id}/ai-context-pack,field_ai_context_pack
+sahool-platform,services/sahool-platform/api/routers/field_ai_context.py,540,GET,/api/v1/fields/{field_id}/ai-context-pack,field_ai_context_pack
 sahool-platform,services/sahool-platform/api/routers/field_completeness.py,52,GET,/api/v1/fields/{field_id}/data-completeness,field_data_completeness
 sahool-platform,services/sahool-platform/api/routers/field_intelligence.py,529,POST,/api/v1/field-intelligence/analyze,field_intelligence_analyze
 sahool-platform,services/sahool-platform/api/routers/field_intelligence.py,584,GET,/api/v1/field-intelligence/analyze/jobs/{job_id},field_intelligence_analyze_job_status
