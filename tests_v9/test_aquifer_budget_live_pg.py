@@ -1741,6 +1741,27 @@ async def _active_budgeted_reservation(live, ref: str) -> UUID:
     return reservation
 
 
+async def test_elapsed_active_aquifer_reservation_requires_reconciliation(live):
+    """An activated but unsettled aquifer reservation must not disappear from recovery."""
+    budget, _, _, lifecycle = _modules()
+    app, tenant = live["app"], live["tenant"]
+    reservation = await _active_budgeted_reservation(live, "active-reconciliation")
+    after_window = PERIOD_START + 2 * HOUR + timedelta(minutes=1)
+    await _scope(app, tenant)
+    assert await lifecycle.held_for_reconciliation(app, tenant_id=tenant, now=PERIOD_START) == []
+    assert await lifecycle.expire_due(app, tenant_id=tenant, now=after_window) == 0
+    assert await lifecycle.held_for_reconciliation(
+        app, tenant_id=tenant, now=after_window, limit=1
+    ) == [reservation]
+    assert (await _view(live)).unsettled_reserved_m3 == Decimal("100")
+    async with app.transaction():
+        await budget.settle_aquifer_reservation(
+            app, tenant_id=str(tenant), reservation_id=reservation, proven_m3=Decimal("0")
+        )
+    await _scope(app, tenant)
+    assert await lifecycle.held_for_reconciliation(app, tenant_id=tenant, now=after_window) == []
+
+
 async def test_an_aquifer_charged_reservation_leaves_active_only_through_settlement(live):
     """O8 (v298): release or cancel without settlement is refused; the share stays counted.
 
