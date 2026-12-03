@@ -2062,3 +2062,36 @@ async def test_dispatch_compensation_keeps_an_aquifer_charged_active_member_coun
     assert (row["state"], row["aquifer_settled_proven_m3"]) == ("released", Decimal("40"))
     view = await _view(live)
     assert (view.used_m3, view.unsettled_reserved_m3) == (used_before + Decimal("40"), Decimal("0"))
+
+
+async def test_reservoir_retyped_to_well_during_activation(live, monkeypatch):
+    from api import irrigation_activation_gate as gate
+
+    target = f"aq-retype-{uuid4()}"
+    await live["admin"].execute(
+        "UPDATE irrigation_hydraulic_nodes SET node_type='reservoir' WHERE id=$1", live["n4"]
+    )
+    await _seed_governed_path(live, ("field", target), origin="n4")
+    dispatches = []
+
+    async def enforce(**kwargs):
+        await live["admin"].execute(
+            "UPDATE irrigation_hydraulic_nodes SET node_type='source', water_source_id=$1 WHERE id=$2",
+            live["source"],
+            live["n4"],
+        )
+        return {"enforced": True, "gate_state": "enabled"}
+
+    async def request_dispatch(self, conn, **kwargs):
+        dispatches.append(kwargs["evaluation_id"])
+        return "aquifer-cert"
+
+    monkeypatch.setenv("IRR_F01_RESERVATION_ENFORCE_ACTIVATION", "1")
+    monkeypatch.setattr(gate, "enforce_or_raise", enforce)
+    monkeypatch.setattr(_Port, "request_dispatch", request_dispatch)
+    with pytest.raises(ValueError, match="^WATER_SOURCE_BINDING_UNRESOLVED$"):
+        await _reserve_governed(
+            live, target_id=target, start=PERIOD_START + HOUR, flow="10", ref="retyped-reservoir"
+        )
+    assert await _written(live) == (0, 0)
+    assert dispatches == []

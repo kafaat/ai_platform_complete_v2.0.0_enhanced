@@ -41,7 +41,7 @@ LIMIT 2
 # Lock the binding first, then read the current source type in a fresh statement.
 LOCK_ORIGIN_NODE_SQL = """
 SELECT water_source_id FROM irrigation_hydraulic_nodes
-WHERE tenant_id = $1 AND project_id = $2 AND id = $3 AND node_type = 'source'
+WHERE tenant_id = $1 AND project_id = $2 AND id = $3 AND node_type = $4
 FOR SHARE
 """
 
@@ -63,11 +63,11 @@ async def _target_field_id(conn: Any, *, tenant_id: UUID, target_type: str, targ
 
 
 async def _validate_unbudgeted_origin(
-    conn: Any, tenant_id: UUID, project_id: UUID, origin_id: UUID
+    conn: Any, tenant_id: UUID, project_id: UUID, origin_id: UUID, origin_type: str
 ) -> None:
     # PostgreSQL holds these locks through the caller's commit. Protect both the
     # node's source ID and the linked source's classification from concurrent edits.
-    node = await conn.fetchrow(LOCK_ORIGIN_NODE_SQL, tenant_id, project_id, origin_id)
+    node = await conn.fetchrow(LOCK_ORIGIN_NODE_SQL, tenant_id, project_id, origin_id, origin_type)
     if node is None:
         raise ValueError("WATER_SOURCE_BINDING_UNRESOLVED")
     source_id = node["water_source_id"]
@@ -148,9 +148,14 @@ async def reserve_authoritative_intent(
     elif blocker is not None:
         # "water_source_binding_unresolved": no tenant scope or a failed read — never guess.
         raise ValueError("WATER_SOURCE_BINDING_UNRESOLVED")
-    elif resolved.node_types and resolved.node_types[0] == "source":
+    elif resolved.node_types:
         validate_locked_resources = partial(
-            _validate_unbudgeted_origin, conn, tenant_id, project_id, resolved.path_node_ids[0]
+            _validate_unbudgeted_origin,
+            conn,
+            tenant_id,
+            project_id,
+            resolved.path_node_ids[0],
+            resolved.node_types[0],
         )
     return await reserve_and_request_dispatch_db(
         conn,
