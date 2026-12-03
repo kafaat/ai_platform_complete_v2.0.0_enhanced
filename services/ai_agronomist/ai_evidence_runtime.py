@@ -1062,16 +1062,22 @@ def _grounding_context_text(annotations: dict[str, Any]) -> str:
         bits = []
         spectral = fs.get("spectral")
         if isinstance(spectral, dict) and isinstance(indices := spectral.get("indices"), dict):
-            readings = []
+            provenance = spectral.get("index_provenance")
+            provenance = provenance if isinstance(provenance, dict) else {}
             for name in ("ndvi", "ndre", "ndmi", "msi"):
                 value = indices.get(name)
-                if type(value) is int or (type(value) is float and math.isfinite(value)):
-                    readings.append(f"{name.upper()}={value}")
-            if readings:
-                acquisition = spectral.get("acquisition_date") or "غير معروف"
-                quality = spectral.get("quality_status") or "غير معروف"
+                if type(value) not in (int, float) or (
+                    type(value) is float and not math.isfinite(value)
+                ):
+                    continue
+                metadata = provenance.get(name)
+                if not isinstance(metadata, dict):
+                    # The legacy top-level acquisition date belongs to NDVI.
+                    metadata = spectral if name == "ndvi" else {}
+                acquisition = metadata.get("acquisition_date") or "غير معروف"
+                quality = metadata.get("quality_status") or "غير معروف"
                 bits.append(
-                    f"{'، '.join(readings)} (تاريخ الالتقاط: {acquisition}؛ الجودة: {quality})"
+                    f"{name.upper()}={value} (تاريخ الالتقاط: {acquisition}؛ الجودة: {quality})"
                 )
         if fs.get("validity"):
             bits.append(f"صلاحية={fs.get('validity')}")

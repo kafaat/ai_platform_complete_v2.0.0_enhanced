@@ -166,3 +166,43 @@ def test_grounding_text_uses_canonical_spectral_indices_with_provenance(monkeypa
     assert "validated" in text
     assert "NDRE=" not in text
     assert "MSI=" not in text
+    assert "NDMI=-0.2 (تاريخ الالتقاط: غير معروف؛ الجودة: غير معروف)" in text
+
+
+@pytest.mark.asyncio
+async def test_grounding_text_uses_each_spectral_index_date_and_quality(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "services/sahool-platform"))
+    from api import raster_service_client
+    from api.canonical_spectral_state import resolve_canonical_spectral_state
+    from core.canonical_field_state import compose_canonical_field_state
+
+    from services.ai_agronomist.ai_evidence_runtime import _grounding_context_text
+
+    observations = {
+        "ndvi": (0.61, "2026-11-28", "validated"),
+        "ndre": (0.4, "2026-11-18", "degraded"),
+        "ndmi": (-0.2, "2026-11-08", "unknown"),
+        "msi": (1.2, None, None),
+    }
+
+    async def get_indicator_grid(field_id, *, index, **kwargs):
+        value, acquisition_date, quality = observations[index]
+        return {
+            "field_id": field_id,
+            "real_data": True,
+            "date": acquisition_date,
+            "quality_status": quality,
+            "stats": {"mean": value},
+        }
+
+    monkeypatch.setattr(raster_service_client, "get_indicator_grid", get_indicator_grid)
+    spectral = await resolve_canonical_spectral_state(tenant_id="tenant", field_id="field")
+    state = compose_canonical_field_state(
+        field_id="field", season_id=None, as_of_time="2026-12-02T00:00:00Z", spectral=spectral
+    ).to_dict()
+    text = _grounding_context_text({"canonical_field_state": state})
+
+    assert "NDVI=0.61 (تاريخ الالتقاط: 2026-11-28؛ الجودة: validated)" in text
+    assert "NDRE=0.4 (تاريخ الالتقاط: 2026-11-18؛ الجودة: degraded)" in text
+    assert "NDMI=-0.2 (تاريخ الالتقاط: 2026-11-08؛ الجودة: unknown)" in text
+    assert "MSI=1.2 (تاريخ الالتقاط: غير معروف؛ الجودة: unknown)" in text

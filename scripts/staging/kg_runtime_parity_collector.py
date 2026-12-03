@@ -25,6 +25,7 @@ FREEZE = ROOT / "docs/architecture/s4_kg_consumer_freeze.json"
 DEFAULT_CASES = ROOT / "docs/architecture/evidence/s4_kg_parity_cases.json"
 MAIN = ROOT / "services/knowledge-graph/main.py"
 STORE = ROOT / "services/knowledge-graph/kg_store.py"
+PG_STORE = ROOT / "services/knowledge-graph/kg_pg_store.py"
 GATEWAY = ROOT / "shared/security/gateway_deps.py"
 SCHEMA = "sahool.s4-kg-runtime-parity/v2"
 _ID = re.compile(r"^[A-Za-z0-9_.:-]+$")
@@ -92,6 +93,7 @@ def expected_source_identity() -> dict[str, str]:
     return {
         "main_sha256": sha256_file(MAIN),
         "kg_store_sha256": sha256_file(STORE),
+        "kg_pg_store_sha256": sha256_file(PG_STORE),
         "gateway_deps_sha256": sha256_file(GATEWAY),
     }
 

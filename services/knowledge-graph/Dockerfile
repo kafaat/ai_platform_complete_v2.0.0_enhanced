@@ -25,6 +25,9 @@ COPY services/knowledge-graph/main.py /app/main.py
 # `kg_store` في أعلى الملفّ — بلا هذا السطر تنهار الحاوية عند الإقلاع
 # (ModuleNotFoundError: kg_store)، ويصير «النقل» إعلاناً لا شحناً.
 COPY services/knowledge-graph/kg_store.py /app/kg_store.py
+# Opt-in PostgreSQL backend (KG_DATABASE_URL). Shipped always: it is part of the source identity
+# reported by /readyz (kg_pg_store_sha256), whichever backend is selected.
+COPY services/knowledge-graph/kg_pg_store.py /app/kg_pg_store.py
 ENV PYTHONPATH=/app KG_SQLITE_PATH=/data/kg.sqlite
 # مستخدم غير جذري (SEC-2). /data قابل للكتابة (KG_SQLITE_PATH) ويُملَّك للمستخدم؛ المجلّد
 # المسمّى في compose (kg-storage:/data) يُملأ من محتوى الصورة عند أوّل تركيب فتبقى الملكيّة.
