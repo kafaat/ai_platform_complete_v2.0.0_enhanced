@@ -150,11 +150,19 @@ def test_chat_preserves_spectral_evidence_under_provider_policy(monkeypatch, pro
     field_state = state()
     field_state["spectral"] = build_canonical_spectral_state(
         ndvi=0.61234567,
+        ndre=0.25,
         ndmi=0.0000001234,
         msi=124.123456,
         index_provenance={
-            "ndvi": {"acquisition_date": "2026-11-28", "quality_status": "validated"},
-            "ndmi": {"acquisition_date": "2026-11-18", "quality_status": "degraded"},
+            "ndvi": {
+                "acquisition_date": "2026-11-28T08:30:00Z",
+                "quality_status": "validated",
+            },
+            "ndre": {"acquisition_date": "2026-11-28", "quality_status": "validated"},
+            "ndmi": {
+                "acquisition_date": "2026-11-19T00:30:00.123+03:00",
+                "quality_status": "degraded",
+            },
             "msi": {"acquisition_date": "2026-02-31", "quality_status": "unknown"},
         },
     )
@@ -190,10 +198,14 @@ def test_chat_preserves_spectral_evidence_under_provider_policy(monkeypatch, pro
         assert (
             "NDMI=1.23400e-07 (تاريخ الالتقاط: سنة 2026 شهر 11 يوم 18؛ الجودة: degraded)" in context
         )
+        assert "NDRE=0.25 (تاريخ الالتقاط: سنة 2026 شهر 11 يوم 28؛ الجودة: validated)" in context
         assert "MSI=1.24123e+02 (تاريخ الالتقاط: غير معروف؛ الجودة: unknown)" in context
         assert "Contact [redacted-email] at [redacted-number] for [redacted-number]" in context
     else:
-        assert "NDVI=0.61234567 (تاريخ الالتقاط: 2026-11-28؛ الجودة: validated)" in context
+        assert (
+            "NDVI=0.61234567 (تاريخ الالتقاط: 2026-11-28T08:30:00Z؛ الجودة: validated)" in context
+        )
+        assert "2026-11-19T00:30:00.123+03:00" in context
         assert "Contact user@example.com at 123456789 for 2026-11-28" in context
 
 

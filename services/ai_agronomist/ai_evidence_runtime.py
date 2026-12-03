@@ -9,7 +9,7 @@ import re
 import uuid
 from collections.abc import Callable
 from contextlib import asynccontextmanager
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
 
@@ -1050,11 +1050,18 @@ def _redacted_spectral_value(name: str, value: int | float) -> str | None:
 
 
 def _redacted_spectral_date(value: object) -> str:
-    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+        r"(?:[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?"
+        r"(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?)?",
+        value,
+    ):
         return "غير معروف"
     try:
-        parsed = date.fromisoformat(value)
-    except ValueError:
+        instant = datetime.fromisoformat(value)
+        # Match the raster service's UTC-day convention, including naive input.
+        parsed = instant.astimezone(UTC) if instant.tzinfo is not None else instant
+    except (ValueError, OverflowError):
         return "غير معروف"
     return f"سنة {parsed.year:04d} شهر {parsed.month:02d} يوم {parsed.day:02d}"
 
