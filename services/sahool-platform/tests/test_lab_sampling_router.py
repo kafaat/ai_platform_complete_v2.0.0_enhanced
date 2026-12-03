@@ -678,7 +678,12 @@ def test_lab_context_keeps_water_advisory_in_its_tenant_and_field(monkeypatch):
     )
     assert water["advisories_ar"]
     owner = _user()
-    other = owner.model_copy(update={"tenant_id": "00000000-0000-0000-0000-000000000002"})
+    other = UserSchema(
+        user_id=owner.user_id,
+        tenant_id="00000000-0000-0000-0000-000000000002",
+        role=owner.role,
+        name_ar=owner.name_ar,
+    )
     current = [owner]
 
     @asynccontextmanager
