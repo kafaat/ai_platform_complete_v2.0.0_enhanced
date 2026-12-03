@@ -107,64 +107,6 @@ def _centroid_from_geojson(geometry: Any) -> dict[str, float] | None:
     return {"lat": round(lat, 6), "lon": round(lon, 6)}
 
 
-# v49.5 hardening: keep the AI context compact, tenant-scoped, and safe to pass to an LLM.
-_CONTEXT_MAX_ITEMS = {
-    "events": 120,
-    "drawings": 80,
-    "alerts": 40,
-    "recommendations": 40,
-}
-_CONTEXT_MAX_BYTES = 36_000
-_REDACT_KEYS = {
-    "password",
-    "secret",
-    "token",
-    "api_key",
-    "apikey",
-    "authorization",
-    "cookie",
-    "email",
-    "phone",
-    "mobile",
-    "sms_number",
-    "whatsapp_number",
-    "owner_name",
-    "registry_no",
-    "national_id",
-    "file_url",
-    "signed_url",
-    "url",
-}
-
-
-def _is_sensitive_key(key: Any) -> bool:
-    k = str(key).lower()
-    return any(marker in k for marker in _REDACT_KEYS)
-
-
-def _redact_value(key: Any, value: Any) -> Any:
-    if _is_sensitive_key(key):
-        return "[redacted]"
-    if isinstance(value, dict):
-        return {str(k): _redact_value(k, v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_redact_value(key, item) for item in value[:50]]
-    if isinstance(value, str) and len(value) > 500:
-        return value[:500] + "…[truncated]"
-    return value
-
-
-def _redact_context(value: Any) -> Any:
-    return _redact_value("", value)
-
-
-def _json_size(value: Any) -> int:
-    try:
-        return len(json.dumps(value, ensure_ascii=False, default=str).encode("utf-8"))
-    except Exception:  # noqa: BLE001
-        return 0
-
-
 def _budget_list(
     items: list[dict[str, Any]], *, max_items: int
 ) -> tuple[list[dict[str, Any]], int]:
@@ -226,46 +168,6 @@ def _freshness_score(items: list[dict[str, Any]], date_keys: tuple[str, ...]) ->
     return round(max(0.0, 1.0 - (age_days / 730.0)), 3)
 
 
-def _apply_final_context_budget(
-    payload: dict[str, Any],
-) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
-    warnings: list[str] = []
-    budget = {
-        "max_bytes": _CONTEXT_MAX_BYTES,
-        "actual_bytes_before_final_trim": _json_size(payload),
-        "trimmed": False,
-    }
-    # Field profile is useful but can contain long/free-text or PII-like attributes.
-    payload["field_profile"] = _redact_context(payload.get("field_profile") or {})
-    payload["active_season"] = (
-        _redact_context(payload.get("active_season")) if payload.get("active_season") else None
-    )
-    payload["crop_knowledge"] = _redact_context(payload.get("crop_knowledge") or {})
-    for section in (
-        "operations_timeline",
-        "drawing_context",
-        "alerts_context",
-        "recommendations_context",
-    ):
-        payload[section] = _redact_context(payload.get(section) or {})
-    if _json_size(payload) > _CONTEXT_MAX_BYTES:
-        budget["trimmed"] = True
-        warnings.append("تم تقليص سياق AI لأنه تجاوز ميزانية الحجم الآمنة.")
-        # Last-resort compaction: keep summaries/counts/provenance, drop bulky lists.
-        for section, key in (
-            ("operations_timeline", "events"),
-            ("drawing_context", "features"),
-            ("alerts_context", "items"),
-            ("recommendations_context", "items"),
-        ):
-            block = payload.get(section)
-            if isinstance(block, dict) and key in block:
-                block[f"{key}_omitted_by_budget"] = len(block.get(key) or [])
-                block[key] = []
-    budget["actual_bytes_after_final_trim"] = _json_size(payload)
-    return payload, budget, warnings
-
-
 async def _fetch_field_profile(
     conn, field_id: str, tenant_id: str
 ) -> tuple[dict[str, Any], dict[str, float] | None]:
@@ -296,7 +198,7 @@ async def _optional_events(
 ) -> tuple[dict[str, Any], str | None]:
     try:
         rows = await context_reads.read_ai_context_events(
-            conn, field_id, tenant_id, max(1, min(limit, _CONTEXT_MAX_ITEMS["events"]))
+            conn, field_id, tenant_id, max(1, min(limit, context_reads.CONTEXT_MAX_ITEMS["events"]))
         )
         raw_events = [
             {
@@ -304,11 +206,13 @@ async def _optional_events(
                 "event_type": r["event_type"],
                 "occurred_at": r["occurred_at"].isoformat() if r["occurred_at"] else None,
                 "actor_id": r["actor_id"],
-                "payload": _redact_context(_as_json(r["payload"], {}) or {}),
+                "payload": context_reads.redact_context(_as_json(r["payload"], {}) or {}),
             }
             for r in rows
         ]
-        events, omitted = _budget_list(raw_events, max_items=_CONTEXT_MAX_ITEMS["events"])
+        events, omitted = _budget_list(
+            raw_events, max_items=context_reads.CONTEXT_MAX_ITEMS["events"]
+        )
         return {
             "available": True,
             "events": events,
@@ -333,15 +237,17 @@ async def _optional_drawings(
                 "id": r["feature_id"],
                 "kind": r["kind"],
                 "workflow": r["workflow"],
-                "properties": _redact_context(_as_json(r["properties"], {}) or {}),
-                "measurements": _redact_context(_as_json(r["measurements"], {}) or {}),
-                "validation": _redact_context(_as_json(r["validation"], {}) or {}),
+                "properties": context_reads.redact_context(_as_json(r["properties"], {}) or {}),
+                "measurements": context_reads.redact_context(_as_json(r["measurements"], {}) or {}),
+                "validation": context_reads.redact_context(_as_json(r["validation"], {}) or {}),
                 "version": r["version"],
                 "updated_at": r["updated_at"].isoformat() if r["updated_at"] else None,
             }
             for r in rows
         ]
-        features, omitted = _budget_list(raw_features, max_items=_CONTEXT_MAX_ITEMS["drawings"])
+        features, omitted = _budget_list(
+            raw_features, max_items=context_reads.CONTEXT_MAX_ITEMS["drawings"]
+        )
         by_kind: dict[str, int] = {}
         for item in features:
             by_kind[item["kind"]] = by_kind.get(item["kind"], 0) + 1
@@ -375,8 +281,10 @@ async def _optional_alerts(
 ) -> tuple[dict[str, Any], str | None]:
     try:
         rows = await context_reads.read_ai_context_alerts(conn, field_id, tenant_id)
-        raw_alerts = [_redact_context(_normalise_row_dict(r["payload"])) for r in rows]
-        alerts, omitted = _budget_list(raw_alerts, max_items=_CONTEXT_MAX_ITEMS["alerts"])
+        raw_alerts = [context_reads.redact_context(_normalise_row_dict(r["payload"])) for r in rows]
+        alerts, omitted = _budget_list(
+            raw_alerts, max_items=context_reads.CONTEXT_MAX_ITEMS["alerts"]
+        )
         return {
             "available": True,
             "items": alerts,
@@ -398,9 +306,11 @@ async def _optional_recommendations(
 ) -> tuple[dict[str, Any], str | None]:
     try:
         rows = await context_reads.read_ai_context_recommendations(conn, field_id, tenant_id)
-        raw_recommendations = [_redact_context(_normalise_row_dict(r["payload"])) for r in rows]
+        raw_recommendations = [
+            context_reads.redact_context(_normalise_row_dict(r["payload"])) for r in rows
+        ]
         recommendations, omitted = _budget_list(
-            raw_recommendations, max_items=_CONTEXT_MAX_ITEMS["recommendations"]
+            raw_recommendations, max_items=context_reads.CONTEXT_MAX_ITEMS["recommendations"]
         )
         return {
             "available": True,
@@ -626,33 +536,6 @@ async def _optional_weather_history(
         }, f"تعذّر جلب طقس سنتين: {exc}"
 
 
-def _summary_ar(pack: dict[str, Any]) -> str:
-    field = pack.get("field_profile") or {}
-    imagery = pack.get("imagery_timeline") or {}
-    weather = pack.get("weather_history") or {}
-    drawings = pack.get("drawing_context") or {}
-    events = pack.get("operations_timeline") or {}
-    name = field.get("name") or field.get("field_name") or pack.get("field_id")
-    parts = [
-        f"سياق الحقل {name}:",
-        f"نطاق الذاكرة {pack.get('days')} يوم.",
-        f"تواريخ التصوير الفريدة: {imagery.get('unique_scene_dates', 0)}؛ "
-        f"سجلات المؤشرات: {imagery.get('total_dates', 0)}.",
-        f"أحداث timeline: {events.get('total', 0)}.",
-        f"هندسات ومناطق محفوظة: {drawings.get('total', 0)}.",
-    ]
-    if weather.get("available"):
-        s = weather.get("summary") or {}
-        rain = s.get("total_precipitation_mm")
-        et0 = s.get("total_et0_mm")
-        rain_txt = f"{rain} مم" if rain is not None else "غير مكتمل"
-        et0_txt = f"{et0} مم" if et0 is not None else "غير مكتمل"
-        parts.append(f"طقس تاريخي: {s.get('days')} يوم، مطر تراكمي {rain_txt}، ET0 {et0_txt}.")
-    else:
-        parts.append("الطقس التاريخي غير متاح لهذا الحقل حالياً.")
-    return " ".join(parts)
-
-
 @router.get("/api/v1/fields/{field_id}/ai-context-pack", response_model=FieldAiContextPack)
 async def field_ai_context_pack(
     field_id: str,
@@ -782,12 +665,12 @@ async def field_ai_context_pack(
             "evidence_provenance": evidence_provenance,
         },
     }
-    payload, context_budget, budget_warnings = _apply_final_context_budget(payload)
-    payload["readiness"]["context_budget"] = context_budget
-    payload["readiness"]["warnings"].extend(budget_warnings)
-    payload["readiness"]["complete"] = not payload["readiness"]["warnings"]
-    payload["ai_context_summary_ar"] = _summary_ar(payload)
-    # V52 — stamp the trusted policy envelope AFTER budgeting so this small control block is
-    # never trimmed. It is the authority the ai_agronomist consumer enforces (fail-closed).
+    # Include the mandatory policy authority *before* the 36 KB final measurement.
+    # The budgeter will preserve the envelope and build the redacted summary.
     payload["ai_policy_envelope"] = build_ai_policy_envelope(str(user.tenant_id), ai_policy_row)
+
+    def wire_size(pack: dict[str, Any]) -> int:
+        return len(FieldAiContextPack(**pack).model_dump_json().encode("utf-8"))
+
+    payload, _, _ = context_reads.apply_final_context_budget(payload, measure=wire_size)
     return FieldAiContextPack(**payload)

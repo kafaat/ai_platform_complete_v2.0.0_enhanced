@@ -6596,10 +6596,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/field_context.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/field_lifecycle.py",
     "kind": "backend"
   },

@@ -47,13 +47,17 @@ def _events_query() -> str:
 
 def test_v49_5_ai_context_has_redaction_and_budget_controls():
     src = _src()
-    assert "_REDACT_KEYS" in src
-    assert "_redact_context" in src
-    assert "_CONTEXT_MAX_BYTES" in src
-    assert "_CONTEXT_MAX_ITEMS" in src
-    assert "_apply_final_context_budget" in src
-    assert "context_budget" in src
-    assert "omitted_by_budget" in src
+    compaction = (ROUTER.parent.parent / "field_context.py").read_text(encoding="utf-8")
+    assert "apply_final_context_budget(" in src
+    assert "redact_context" in src
+    for control in (
+        "_REDACT_KEYS",
+        "_CONTEXT_MAX_BYTES",
+        "CONTEXT_MAX_ITEMS",
+        "context_budget",
+        "omitted_by_budget",
+    ):
+        assert control in compaction
 
 
 def test_v49_5_ai_context_has_freshness_and_provenance_cards():

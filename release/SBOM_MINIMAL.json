@@ -19355,7 +19355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5645bd239b4472be715c494e9076f487b570d7e06928d6d9a9608d30d7286bc8"
+          "content": "4bd2d9f7cb9c1bbcb5b7036fd85ed0dd62b1ac5ff0f0371392c82912c461742a"
         }
       ],
       "name": "services/ai_agronomist/tool_executor.py",
@@ -26995,7 +26995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3c838cba8e63fa59a6e22e20fbd67a3e1c8727abcfbb5cc6243bbb0da37e76bb"
+          "content": "7f25327ebce702cead03a2a721d49185666941c3b5993bcc89e49c22fe03b321"
         }
       ],
       "name": "services/sahool-platform/api/field_context.py",
@@ -28755,7 +28755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0860312a25b15600ffb5c17823618d4066b6d883cf0009c16904dd156a4b36d5"
+          "content": "7086b72062112c8f7ef5400d80579d4d11e3694946771f0c90f9b01215149e91"
         }
       ],
       "name": "services/sahool-platform/api/routers/field_ai_context.py",
@@ -39435,7 +39435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "10a25afeb2a7991c5843dc3b19cbbd74153da88738034f683519a04789d4e62b"
+          "content": "f828643facf3a2e9bc4251d76e58fd2a8b5c3d7b44b81d34d5b86e29398c2325"
         }
       ],
       "name": "services/sahool-platform/tests/test_weather_client_routing_w1_22.py",

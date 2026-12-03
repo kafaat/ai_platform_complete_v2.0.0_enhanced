@@ -9967,6 +9967,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_field_ai_context_compaction.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_field_state_ndvi_enrichment.py",
           "signal": "pytest.mark.unit"
         },
@@ -10143,6 +10148,7 @@
         "tests_v9/test_etc_dual_fresh_ndvi.py",
         "tests_v9/test_etc_dual_router.py",
         "tests_v9/test_evidence_contract_v62_3.py",
+        "tests_v9/test_field_ai_context_compaction.py",
         "tests_v9/test_field_state_ndvi_enrichment.py",
         "tests_v9/test_field_state_unification.py",
         "tests_v9/test_imagery_batch_wait_before_read.py",

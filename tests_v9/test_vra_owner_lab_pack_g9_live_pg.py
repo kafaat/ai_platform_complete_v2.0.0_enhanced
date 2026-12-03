@@ -25,6 +25,7 @@ import sys
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -119,7 +120,45 @@ async def _seed_sample(admin, *, tenant, field, status, sampled_on, results):
     return sid, ids
 
 
-async def _scenario(monkeypatch) -> dict:
+async def _check_wire_context(monkeypatch, user, field):
+    from api.routers import field_ai_context as target  # noqa: PLC0415
+    from fastapi import FastAPI  # noqa: PLC0415
+    from httpx import ASGITransport, AsyncClient  # noqa: PLC0415
+
+    from tests_v9.test_field_ai_context_compaction import _imagery  # noqa: PLC0415
+
+    app = FastAPI()
+    app.include_router(target.router)
+    route = next(
+        route
+        for route in app.routes
+        if getattr(route, "endpoint", None) is target.field_ai_context_pack
+    )
+    app.dependency_overrides[route.dependant.dependencies[0].call] = lambda: user
+    imagery = _imagery(20, "truecolor", "ndvi", "ndmi", "ndre", "reci", "msavi")
+    envelope = {"tenant_id": str(user.tenant_id), "enabled": False, "padding": ""}
+    with monkeypatch.context() as mp:
+        mp.setattr(target, "_optional_imagery_timeline", AsyncMock(return_value=(imagery, None)))
+        mp.setattr(target, "build_ai_policy_envelope", lambda *_: envelope.copy())
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            url = f"/api/v1/fields/{field}/ai-context-pack"
+            params = {"include_weather": "false", "include_events": "false"}
+            response = await client.get(url, params=params)
+            assert response.status_code == 200
+            envelope["padding"] = "x" * (35_800 - len(response.content))
+            response = await client.get(url, params=params)
+            assert response.status_code == 200
+            document = response.json()
+            budget = document["readiness"]["context_budget"]
+            assert 35_750 < len(response.content) <= 36_000
+            assert budget["actual_bytes_after_final_trim"] == len(response.content)
+            assert not budget["trimmed"]
+            assert len(document["imagery_timeline"]["per_indicator"]["truecolor"]["dates"]) == 20
+            envelope["padding"] = "x" * 40_000
+            assert (await client.get(url, params=params)).status_code == 413
+
+
+async def _scenario(monkeypatch, *, check_wire: bool = False) -> dict:
     main = _platform()
     from api.routers.field_ai_context import field_ai_context_pack
     from core.canonical_schemas import UserRole, UserSchema
@@ -196,6 +235,9 @@ async def _scenario(monkeypatch) -> dict:
         user = UserSchema(
             user_id="advisor", tenant_id=tenant, role=UserRole.MANAGER, name_ar="مستشار"
         )
+        if check_wire:
+            await _check_wire_context(monkeypatch, user, lab_field)
+            return out
         for key, field in (("lab", lab_field), ("bare", bare_field)):
             pack = await field_ai_context_pack(
                 field,
@@ -243,6 +285,10 @@ def scenario():
         yield asyncio.run(_scenario(mp))
     finally:
         mp.undo()
+
+
+def test_field_context_budget_matches_the_http_body(monkeypatch):
+    asyncio.run(_scenario(monkeypatch, check_wire=True))
 
 
 def _levels(out):
