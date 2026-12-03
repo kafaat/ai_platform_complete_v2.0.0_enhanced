@@ -32765,7 +32765,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "22165b9a8cf51b52d0d6cb52bebe9a4d4515aac7bbb1a8a173513593ea576f23"
+          "content": "737a86bfda13f9ae67e5a219e62283080fb0ae551cf5f3d7991a8ce8d41292d1"
         }
       ],
       "name": "services/sahool-platform/core/lab_sampling.py",
@@ -37165,7 +37165,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e85b76da26ea1807195a57295c35f5e0129111b90d3898f13f97632debfb04f4"
+          "content": "a357ace50095756937d6e0e04409c1ebe7a4b658a6c446f7ad70cb247863cf5c"
         }
       ],
       "name": "services/sahool-platform/tests/test_lab_sampling.py",
@@ -37175,7 +37175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cdafce087d0edef84d949fbbc0d4c2d6fc7f5fe0d2fc7ab53271b23d9bd60013"
+          "content": "92039cfe3dad847dc2d35ba009d6e5cef232816b448a420ebe914a7f74514f2c"
         }
       ],
       "name": "services/sahool-platform/tests/test_lab_sampling_router.py",
