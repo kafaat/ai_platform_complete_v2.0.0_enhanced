@@ -19355,7 +19355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5645bd239b4472be715c494e9076f487b570d7e06928d6d9a9608d30d7286bc8"
+          "content": "1df30a11f0d3cdfc7dbccc0c11c2e7dd777872eb2c84121f8e56763cec0b1c71"
         }
       ],
       "name": "services/ai_agronomist/tool_executor.py",
@@ -26995,7 +26995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f1845021796cc787b90b161975d894d1e117f3572c0bf5e91c0e9db74f6c7bc1"
+          "content": "c20ff21fdfb54a1973aaec20dcda19afd4417df49d3f0648ceb50fb97c41f9e4"
         }
       ],
       "name": "services/sahool-platform/api/field_context.py",
@@ -28755,7 +28755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ef4d1f9c65a160f90547f439f10e955d639657ea23ecd7269f1ddea79ac08375"
+          "content": "7086b72062112c8f7ef5400d80579d4d11e3694946771f0c90f9b01215149e91"
         }
       ],
       "name": "services/sahool-platform/api/routers/field_ai_context.py",

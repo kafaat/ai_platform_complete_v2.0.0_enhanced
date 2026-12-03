@@ -8,15 +8,15 @@ from __future__ import annotations
 
 import copy
 import json
-from pathlib import Path
+from datetime import date, timedelta
 
 import pytest
 from api.field_context import apply_final_context_budget
 from fastapi import HTTPException
 
+from services.ai_agronomist.tool_executor import index_timeline, truecolor_scene, weather_history
+
 pytestmark = pytest.mark.unit
-ROOT = Path(__file__).resolve().parents[1]
-ROUTER = ROOT / "services/sahool-platform/api/routers/field_ai_context.py"
 
 
 def _pack(*, events=None, alerts=None, recommendations=None, drawings=None) -> dict:
@@ -80,7 +80,9 @@ def _event(i: int, kind: str = "sensor.reading", size: int = 450) -> dict:
 
 
 def _assert_bound(payload: dict, budget: dict):
-    actual = len(json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8"))
+    actual = len(
+        json.dumps(payload, ensure_ascii=False, default=str, separators=(",", ":")).encode("utf-8")
+    )
     assert actual <= 36_000
     assert budget["actual_bytes_after_final_trim"] == actual
     assert payload["readiness"]["context_budget"] == budget
@@ -243,17 +245,101 @@ def test_source_side_count_limit_is_recorded_separately_from_byte_trim():
     _assert_bound(payload, budget)
 
 
-def test_route_includes_policy_and_redacted_summary_before_final_size_check():
-    source = ROUTER.read_text(encoding="utf-8")
-    # The real route has no further mutation of the pack after this last check.
-    route = source[source.rindex('    payload["ai_policy_envelope"] = build_ai_policy_envelope(') :]
-    assert route.index('    payload["ai_policy_envelope"]') < route.index(
-        "    payload, _, _ = context_reads.apply_final_context_budget(payload)"
+def _imagery(count: int, *indices: str) -> dict:
+    until = date(2026, 12, 3)
+    dates = [
+        {
+            "date": (until - timedelta(days=i)).isoformat(),
+            "scene_id": f"scene-{i:03d}",
+            "acquisition_datetime": f"{until - timedelta(days=i)}T09:00:00Z",
+            "has_cog": True,
+            "cloud_pct": 12.5,
+            "scene_cloud_pct": 12.5,
+            "aoi_cloud_pct": None,
+            "clear_pct": 87.5,
+            "quality_label": "clear",
+            "contributors": 2,
+        }
+        for i in range(count)
+    ]
+    return {
+        "available": True,
+        "since": "2024-12-03",
+        "until": until.isoformat(),
+        "range_days": 730,
+        "total_dates": count * len(indices),
+        "unique_scene_dates": count,
+        "per_indicator": {
+            index: {"available": True, "dates": dates, "total": count} for index in indices
+        },
+    }
+
+
+def test_full_imagery_history_keeps_dates_beyond_redactor_limit():
+    pack = _pack()
+    imagery = _imagery(64, "truecolor")
+    pack["imagery_timeline"] = imagery
+    requested = imagery["per_indicator"]["truecolor"]["dates"][-1]["date"]
+    payload, budget, _ = apply_final_context_budget(pack)
+    assert not budget["trimmed"]
+    answer = truecolor_scene(payload, "field-A", requested, {})
+    assert answer["scene"]["scene_id"] == "scene-063"
+    assert (
+        index_timeline(payload, "field-A", "truecolor", 730)["index_timeline"]["total_in_window"]
+        == 64
     )
-    suffix = route.split(
-        "    payload, _, _ = context_reads.apply_final_context_budget(payload)", 1
-    )[1]
-    assert suffix.strip() == "return FieldAiContextPack(**payload)"
+
+
+def test_large_imagery_history_leaves_priority_evidence_and_reports_omissions():
+    pack = _pack(events=[_event(0, "FIELD_GEOMETRY_CHANGED")])
+    imagery = _imagery(32, "truecolor", "ndvi", "ndmi", "ndre", "reci", "msavi")
+    pack["imagery_timeline"] = imagery
+    requested = imagery["per_indicator"]["truecolor"]["dates"][-1]["date"]
+    payload, budget, _ = apply_final_context_budget(pack)
+    assert payload["operations_timeline"]["events"][0]["event_type"] == "FIELD_GEOMETRY_CHANGED"
+    _assert_bound(payload, budget)
+    block = payload["imagery_timeline"]["per_indicator"]["truecolor"]
+    assert block["dates_omitted_by_budget"] == 32 - len(block["dates"]) > 0
+    assert block["dates"]
+    answer = truecolor_scene(payload, "field-A", requested, {})
+    assert answer["reason"] == "imagery_dates_omitted_by_budget"
+    timeline = index_timeline(payload, "field-A", "truecolor", 730)["index_timeline"]
+    assert timeline["truncated"] and timeline["total_in_window"] is None
+    assert timeline["loaded_in_window"] == len(block["dates"])
+
+
+@pytest.mark.parametrize("large", [False, True])
+def test_weather_months_are_retained_or_counted_before_priority_evidence_is_removed(large):
+    pack = _pack(events=[_event(0, "FIELD_GEOMETRY_CHANGED")])
+    monthly = [
+        {"month": f"{2021 + i // 12}-{i % 12 + 1:02d}", "total_et0_mm": i} for i in range(61)
+    ]
+    if large:
+        for record in monthly:
+            record.update(quality_detail="a" * 450, coverage_detail="b" * 450)
+    start, end = date(2021, 1, 1), date(2026, 1, 1)
+    pack["weather_history"] = {
+        "available": True,
+        "range": {"start": start.isoformat(), "end": end.isoformat()},
+        "summary": {"days": 61, "total_et0_mm": 123.0},
+        "monthly": monthly,
+    }
+
+    payload, budget, _ = apply_final_context_budget(pack)
+    assert payload["operations_timeline"]["events"][0]["event_type"] == "FIELD_GEOMETRY_CHANGED"
+    _assert_bound(payload, budget)
+    block = weather_history(payload, "field-A", (end - start).days)["weather_history"]
+    assert block["summary"]["total_et0_mm"] == 123.0
+    if large:
+        assert budget["trimmed"]
+        assert not payload["readiness"]["complete"]
+        assert block["monthly_omitted_by_budget"] == 61
+        assert "monthly" not in block
+    else:
+        assert not budget["trimmed"]
+        assert payload["readiness"]["complete"]
+        assert block["monthly"] == monthly
+        assert block["monthly"][-1]["month"] == "2026-01"
 
 
 @pytest.mark.parametrize(

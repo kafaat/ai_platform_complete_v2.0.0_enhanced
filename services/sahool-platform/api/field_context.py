@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -724,13 +725,14 @@ def _is_sensitive_key(key: Any) -> bool:
     return any(marker in k for marker in _REDACT_KEYS)
 
 
-def _redact_value(key: Any, value: Any) -> Any:
+def _redact_value(key: Any, value: Any, *, limit_lists: bool = True) -> Any:
     if _is_sensitive_key(key):
         return "[redacted]"
     if isinstance(value, dict):
-        return {str(k): _redact_value(k, v) for k, v in value.items()}
+        return {str(k): _redact_value(k, v, limit_lists=limit_lists) for k, v in value.items()}
     if isinstance(value, list):
-        return [_redact_value(key, item) for item in value[:50]]
+        items = value[:50] if limit_lists else value
+        return [_redact_value(key, item, limit_lists=limit_lists) for item in items]
     if isinstance(value, str) and len(value) > 500:
         return value[:500] + "…[truncated]"
     return value
@@ -742,7 +744,11 @@ def redact_context(value: Any) -> Any:
 
 def _json_size(value: Any) -> int:
     try:
-        return len(json.dumps(value, ensure_ascii=False, default=str).encode("utf-8"))
+        return len(
+            json.dumps(value, ensure_ascii=False, default=str, separators=(",", ":")).encode(
+                "utf-8"
+            )
+        )
     except Exception:  # noqa: BLE001
         return 0
 
@@ -785,10 +791,12 @@ def _budget_item_is_foreign(item: dict[str, Any], tenant_id: Any, field_id: Any)
     return False
 
 
-def _final_context_json_size(payload: dict[str, Any], budget: dict[str, Any]) -> int:
+def _final_context_json_size(
+    payload: dict[str, Any], budget: dict[str, Any], measure: Callable[[dict[str, Any]], int]
+) -> int:
     """Measure the *entire* response, including the byte-count field itself."""
     for _ in range(12):
-        size = _json_size(payload)
+        size = measure(payload)
         if size == 0:  # `_json_size` returns zero for unserialisable data.
             raise HTTPException(status_code=413, detail="تعذّر قياس حجم سياق الحقل بأمان")
         if budget.get("actual_bytes_after_final_trim") == size:
@@ -853,6 +861,9 @@ def _context_slim_block(section: str, block: Any) -> Any:
             "coverage",
             "freshness_score",
             "provenance",
+            "days_omitted_by_budget",
+            "monthly_omitted_by_budget",
+            "limitations_omitted_by_budget",
         ),
         "approved_soil_lab": (
             "available",
@@ -867,13 +878,48 @@ def _context_slim_block(section: str, block: Any) -> Any:
     if not isinstance(block, dict) or section not in keep:
         return block
     result = {key: block[key] for key in keep[section] if key in block}
+    if section == "imagery_timeline" and block.get("per_indicator"):
+        result["index_details_omitted_by_budget"] = True
     if len(result) != len(block):
         result["details_omitted_by_budget"] = True
     return result
 
 
+def _compact_imagery_dates(imagery: dict[str, Any], size: Callable[[], int]) -> None:
+    """Keep the largest common prefix that fits across the newest-first index timelines."""
+    blocks = [
+        (block, block["dates"])
+        for block in (imagery.get("per_indicator") or {}).values()
+        if isinstance(block, dict) and isinstance(block.get("dates"), list) and block["dates"]
+    ]
+    if not blocks:
+        return
+    imagery["details_omitted_by_budget"] = True
+
+    def keep_dates(limit: int) -> None:
+        for block, dates in blocks:
+            block["dates"] = dates[:limit]
+            count = len(dates) - len(block["dates"])
+            if count:
+                block["dates_omitted_by_budget"] = count
+            else:
+                block.pop("dates_omitted_by_budget", None)
+
+    best, high = 0, max(len(dates) for _, dates in blocks) - 1
+    while best < high:
+        middle = (best + high + 1) // 2
+        keep_dates(middle)
+        if size() <= _CONTEXT_MAX_BYTES:
+            best = middle
+        else:
+            high = middle - 1
+    keep_dates(best)
+
+
 def apply_final_context_budget(
     payload: dict[str, Any],
+    *,
+    measure: Callable[[dict[str, Any]], int] = _json_size,
 ) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
     """Redact, retain priority evidence, then enforce 36 KB on the final packet.
 
@@ -891,11 +937,12 @@ def apply_final_context_budget(
     for section in (
         "field_profile",
         "crop_knowledge",
-        "imagery_timeline",
-        "weather_history",
         "approved_soil_lab",
     ):
         payload[section] = redact_context(payload.get(section) or {})
+    # Ordered histories retain their dates until the byte budget can report omissions.
+    for section in ("imagery_timeline", "weather_history"):
+        payload[section] = _redact_value("", payload.get(section) or {}, limit_lists=False)
     payload["active_season"] = (
         redact_context(payload.get("active_season")) if payload.get("active_season") else None
     )
@@ -959,7 +1006,7 @@ def apply_final_context_budget(
     readiness["complete"] = not existing_warnings
 
     def size() -> int:
-        return _final_context_json_size(payload, budget)
+        return _final_context_json_size(payload, budget, measure)
 
     def flag_trim() -> None:
         if not warnings:
@@ -970,6 +1017,50 @@ def apply_final_context_budget(
 
     if budget["trimmed"]:
         flag_trim()
+    # Spend the budget on priority evidence before bulky imagery and weather detail.
+    details = (
+        ("imagery_timeline", "ndvi_grid"),
+        ("imagery_timeline", "ndmi_grid"),
+        ("imagery_timeline", "reci_grid"),
+        ("imagery_timeline", "msavi_grid"),
+        ("imagery_timeline", "grid_metadata"),
+        ("weather_history", "days"),
+        ("weather_history", "monthly"),
+        ("weather_history", "limitations"),
+        ("field_profile", "geometry"),
+        ("field_profile", "geom"),
+        ("field_profile", "metadata"),
+    )
+    for section, key in details:
+        if size() <= _CONTEXT_MAX_BYTES:
+            break
+        block = payload.get(section)
+        if isinstance(block, dict) and key in block:
+            removed = block.pop(key)
+            if isinstance(removed, list):
+                block[f"{key}_omitted_by_budget"] = len(removed)
+            block["details_omitted_by_budget"] = True
+            flag_trim()
+
+    if size() > _CONTEXT_MAX_BYTES:
+        flag_trim()
+        _compact_imagery_dates(payload["imagery_timeline"], size)
+
+    for section in (
+        "imagery_timeline",
+        "weather_history",
+        "crop_knowledge",
+        "field_profile",
+        "active_season",
+        "approved_soil_lab",
+    ):
+        if size() <= _CONTEXT_MAX_BYTES:
+            break
+        reduced = _context_slim_block(section, payload.get(section))
+        if reduced != payload.get(section):
+            payload[section] = reduced
+            flag_trim()
+
     if size() > _CONTEXT_MAX_BYTES:
         flag_trim()
         # Drop low-priority rows first; on ties remove later list positions.
@@ -990,46 +1081,6 @@ def apply_final_context_budget(
             )
             # Include source-side pre-limit omissions without counting them twice.
             block["omitted_by_budget"] = initial_omissions[section] + len(dropped[section])
-
-    # If non-list data dominates, discard bulky details first while
-    # favoring source provenance, recorded counts and policy authority.
-    details = (
-        ("imagery_timeline", "ndvi_grid"),
-        ("imagery_timeline", "ndmi_grid"),
-        ("imagery_timeline", "reci_grid"),
-        ("imagery_timeline", "msavi_grid"),
-        ("imagery_timeline", "per_indicator"),
-        ("imagery_timeline", "grid_metadata"),
-        ("weather_history", "days"),
-        ("weather_history", "monthly"),
-        ("weather_history", "limitations"),
-        ("field_profile", "geometry"),
-        ("field_profile", "geom"),
-        ("field_profile", "metadata"),
-    )
-    for section, key in details:
-        if size() <= _CONTEXT_MAX_BYTES:
-            break
-        block = payload.get(section)
-        if isinstance(block, dict) and key in block:
-            block.pop(key)
-            block["details_omitted_by_budget"] = True
-            flag_trim()
-
-    for section in (
-        "imagery_timeline",
-        "weather_history",
-        "crop_knowledge",
-        "field_profile",
-        "active_season",
-        "approved_soil_lab",
-    ):
-        if size() <= _CONTEXT_MAX_BYTES:
-            break
-        reduced = _context_slim_block(section, payload.get(section))
-        if reduced != payload.get(section):
-            payload[section] = reduced
-            flag_trim()
 
     # A huge policy envelope or uncompressible provenance must fail closed.
     # Never return an oversized pack with an apparently successful budget claim.

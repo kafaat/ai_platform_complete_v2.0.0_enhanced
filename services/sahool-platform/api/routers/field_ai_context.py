@@ -668,5 +668,9 @@ async def field_ai_context_pack(
     # Include the mandatory policy authority *before* the 36 KB final measurement.
     # The budgeter will preserve the envelope and build the redacted summary.
     payload["ai_policy_envelope"] = build_ai_policy_envelope(str(user.tenant_id), ai_policy_row)
-    payload, _, _ = context_reads.apply_final_context_budget(payload)
+
+    def wire_size(pack: dict[str, Any]) -> int:
+        return len(FieldAiContextPack(**pack).model_dump_json().encode("utf-8"))
+
+    payload, _, _ = context_reads.apply_final_context_budget(payload, measure=wire_size)
     return FieldAiContextPack(**payload)

@@ -32,7 +32,7 @@
       "raw": 3577
     },
     "test_dependency_files": 2140,
-    "test_dependency_edges": 5883,
+    "test_dependency_edges": 5885,
     "test_dependency_bounded_files": 1235,
     "test_dependency_unresolved_relations": 590
   },
@@ -87690,9 +87690,9 @@
       ],
       "edges": [
         {
-          "source": "services/sahool-platform/api/routers/field_ai_context.py",
-          "kind": "source_read",
-          "line": 19
+          "source": "services/ai_agronomist/tool_executor.py",
+          "kind": "import",
+          "line": 17
         }
       ],
       "unresolved": [
@@ -104970,17 +104970,22 @@
         {
           "source": "services/ai_agronomist/__init__.py",
           "kind": "import",
-          "line": 127
+          "line": 166
         },
         {
           "source": "services/ai_agronomist/ai_evidence_runtime.py",
           "kind": "import",
-          "line": 127
+          "line": 166
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 80
+          "line": 81
+        },
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 124
         },
         {
           "source": "services/sahool-platform/api/routers/field_ai_context.py",
@@ -104990,7 +104995,12 @@
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
-          "line": 125
+          "line": 164
+        },
+        {
+          "source": "tests_v9/test_field_ai_context_compaction.py",
+          "kind": "import",
+          "line": 128
         }
       ],
       "unresolved": []

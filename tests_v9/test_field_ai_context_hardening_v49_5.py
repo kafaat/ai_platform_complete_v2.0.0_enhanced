@@ -48,7 +48,7 @@ def _events_query() -> str:
 def test_v49_5_ai_context_has_redaction_and_budget_controls():
     src = _src()
     compaction = (ROUTER.parent.parent / "field_context.py").read_text(encoding="utf-8")
-    assert "apply_final_context_budget(payload)" in src
+    assert "apply_final_context_budget(" in src
     assert "redact_context" in src
     for control in (
         "_REDACT_KEYS",
