@@ -1,0 +1,122 @@
+name: Prepare Farmland 1740 official generated evidence (read-only)
+on:
+  push:
+    branches: [ci/prepare-farmland-1740-ad19e01f]
+permissions:
+  contents: read
+env:
+  BASE: ad19e01ff468a5b4134c4b5463144d22faa0039a
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  regenerate:
+    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/ci/prepare-farmland-1740-ad19e01f'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: 1740
+            sha: 7d7ad476e015e044122d0f1068064274403f9a3b
+            paths: |
+              services/soil-service/compliance_engine.py
+              services/soil-service/test_soil_standards_compliance.py
+    env:
+      SEED: ${{ matrix.sha }}
+      EXPECTED_PATHS: ${{ matrix.paths }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ matrix.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install generation dependencies
+        run: |
+          python -m pip install -c constraints-ci-tools.txt ruff
+          python -m pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 shapely==2.0.6 httpx==0.28.1 pydantic==2.13.4 'PyJWT[crypto]==2.15.0'
+      - name: Native RED GREEN on exact compliance source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          source_file=services/soil-service/compliance_engine.py
+          test_file=services/soil-service/test_soil_standards_compliance.py
+          mkdir -p "$RUNNER_TEMP/verified"
+          export PYTHONPATH="$PWD/services/soil-service:$PWD"
+          trap 'git restore --source="$SEED" -- "$source_file"' EXIT
+          git show "$BASE:$source_file" > "$source_file"
+          set +e
+          python -m pytest -q -o addopts= -p no:cacheprovider --confcutdir=services/soil-service "$test_file" -k test_observation_cannot_postdate_evaluation_without_an_age_limit --junitxml="$RUNNER_TEMP/verified/red.xml" > "$RUNNER_TEMP/verified/red.log" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/verified/red.log"
+          test "$rc" = 1
+          python - "$RUNNER_TEMP/verified/red.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = list(ET.parse(sys.argv[1]).iter("testcase"))
+          failures = [c for c in cases if c.find("failure") is not None]
+          assert len(cases) == 8 and len(failures) == 1
+          assert not any(c.find("error") is not None or c.find("skipped") is not None for c in cases)
+          assert "compliant" in (failures[0].find("failure").text or "")
+          PY
+          git restore --source="$SEED" -- "$source_file"
+          trap - EXIT
+          python -m pytest -q -o addopts= -p no:cacheprovider --confcutdir=services/soil-service "$test_file" --junitxml="$RUNNER_TEMP/verified/green.xml" | tee "$RUNNER_TEMP/verified/green.log"
+          python - "$RUNNER_TEMP/verified/green.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = list(ET.parse(sys.argv[1]).iter("testcase"))
+          focused = [c for c in cases if "test_observation_cannot_postdate_evaluation_without_an_age_limit" in c.attrib.get("name", "")]
+          assert len(focused) == 8
+          assert not any(c.find("failure") is not None or c.find("error") is not None or c.find("skipped") is not None for c in cases)
+          print("standards tests passed:", len(cases))
+          PY
+          git diff --exit-code
+      - name: Official regeneration on exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          git merge-base --is-ancestor "$BASE" HEAD
+          diff -u <(printf "%s" "$EXPECTED_PATHS" | sort) <(git diff --name-only "$BASE" HEAD | sort)
+          git switch -c measured
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mapfile -t paths < <(git diff --name-only "$BASE" HEAD)
+          ruff check "${paths[@]}"
+          ruff format --check "${paths[@]}"
+          python scripts/ci/guard_mutation_guard.py
+          python scripts/ci/capability_traceability_report.py
+          git add -- capabilities/generated
+          bash scripts/ci/regenerate_all_generated.sh
+          git add -u
+          python scripts/ci/capability_traceability_report.py
+          if ! git diff --quiet -- capabilities/generated; then
+            git add -- capabilities/generated
+            bash scripts/ci/regenerate_all_generated.sh
+          fi
+          python -m pytest -q -o addopts= -p no:cacheprovider tests/architecture/test_capability_traceability.py
+          test -z "$(git ls-files --others --exclude-standard)"
+          git add -u
+          git -c core.whitespace=cr-at-eol diff --cached --check
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations
+          git diff --cached --stat
+          mkdir -p "$RUNNER_TEMP/verified"
+          git diff --cached --binary > "$RUNNER_TEMP/verified/generated.patch"
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: regenerate Farmland candidate artifacts on fixed base"
+            git bundle create "$RUNNER_TEMP/verified/carrier.bundle" refs/heads/measured "^$SEED"
+          fi
+          git rev-parse HEAD 'HEAD^{tree}' > "$RUNNER_TEMP/verified/identity"
+          printf "%s\n" "$SEED" "$BASE" > "$RUNNER_TEMP/verified/source-base"
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-farmland-${{ matrix.pr }}-ad19e01f
+          path: ${{ runner.temp }}/verified/
+          if-no-files-found: error
+          retention-days: 7
