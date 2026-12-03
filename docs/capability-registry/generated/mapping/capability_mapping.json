@@ -15,24 +15,24 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7877,
+    "files_scanned": 7883,
     "files_by_kind": {
       "backend": 1321,
       "database": 376,
       "governance": 92,
       "mobile": 427,
-      "other": 2282,
-      "tests": 2793,
+      "other": 2286,
+      "tests": 2795,
       "web": 586
     },
-    "unmapped_artifacts": 3744,
+    "unmapped_artifacts": 3746,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
-      "python_functional": 4300,
-      "raw": 3577
+      "python_functional": 4303,
+      "raw": 3580
     },
-    "test_dependency_files": 2139,
-    "test_dependency_edges": 5880,
+    "test_dependency_files": 2140,
+    "test_dependency_edges": 5882,
     "test_dependency_bounded_files": 1235,
     "test_dependency_unresolved_relations": 587
   },
@@ -5467,6 +5467,14 @@
           ]
         },
         {
+          "path": "certification/scenarios/agri_ai/SAHOOL_Scenario_Pack_2026-11-30/sources.json",
+          "score": 9,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "docs/history/COMPETITIVE_ANALYSIS.md",
           "score": 9,
           "signals": [
@@ -5506,7 +5514,7 @@
         "mobile": 35,
         "tests": 73,
         "governance": 0,
-        "other_evidence": 31
+        "other_evidence": 32
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -34096,6 +34104,10 @@
       "kind": "database"
     },
     {
+      "path": "certification/scenarios/agri_ai/ai_linkage/test_ai_scenario_linker.py",
+      "kind": "tests"
+    },
+    {
       "path": "docs/architecture/test_impact_policy.json",
       "kind": "tests"
     },
@@ -45005,6 +45017,10 @@
     },
     {
       "path": "tests/acceptance/livekit/live_protocol.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests/certification/test_agri_ai_scenario_linkage.py",
       "kind": "tests"
     },
     {
@@ -55952,6 +55968,26 @@
           "source": ".claude/skills/work-router/scripts/verify_pack.py",
           "kind": "source_read",
           "line": 24
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "certification/scenarios/agri_ai/ai_linkage/test_ai_scenario_linker.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "reads_repository_data_file"
+      ],
+      "edges": [
+        {
+          "source": "certification/scenarios/agri_ai/ai_linkage/ai_scenario_linker.py",
+          "kind": "import",
+          "line": 13
+        },
+        {
+          "source": "certification/scenarios/agri_ai/ai_linkage/ai_scenario_linker.py",
+          "kind": "source_read",
+          "line": 303
         }
       ],
       "unresolved": []

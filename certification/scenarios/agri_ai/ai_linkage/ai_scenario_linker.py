@@ -5,6 +5,7 @@ No farm, knowledge base or decision-service writes. The optional sandbox probe
 calls only ai_agronomist /v1/query (the advisor may persist its normal audit).
 The complete agricultural scenario remains NOT_RUN until its domain checks run.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -12,8 +13,8 @@ import hashlib
 import json
 import math
 import os
-from pathlib import Path
 import re
+from pathlib import Path
 from typing import Any
 from urllib import error, request
 from urllib.parse import urlsplit
@@ -31,19 +32,29 @@ KNOWLEDGE_CRITICAL_JOURNEYS = frozenset({"J02", "J08", "J09", "J14", "J15"})
 EXPECTED_ABSENCE_CASES = frozenset({"J02-C03"})
 FIELD_MEMORY_CASES = frozenset({"J02-C01", "J14-C01", "J14-C02", "J14-C03", "J14-C04"})
 DOMAINS = {
-    "J01": "identity_boundary", "J02": "historical_evidence",
-    "J03": "season_planning", "J04": "irrigation_infrastructure",
-    "J05": "planting_operations", "J06": "remote_sensing",
-    "J07": "water_budget", "J08": "soil_and_4r",
-    "J09": "pest_and_ipm", "J10": "field_execution",
-    "J11": "shock_and_recovery", "J12": "harvest_traceability",
-    "J13": "cost_erp", "J14": "season_comparison",
-    "J15": "crop_systems", "J16": "cross_cutting_governance",
+    "J01": "identity_boundary",
+    "J02": "historical_evidence",
+    "J03": "season_planning",
+    "J04": "irrigation_infrastructure",
+    "J05": "planting_operations",
+    "J06": "remote_sensing",
+    "J07": "water_budget",
+    "J08": "soil_and_4r",
+    "J09": "pest_and_ipm",
+    "J10": "field_execution",
+    "J11": "shock_and_recovery",
+    "J12": "harvest_traceability",
+    "J13": "cost_erp",
+    "J14": "season_comparison",
+    "J15": "crop_systems",
+    "J16": "cross_cutting_governance",
 }
 
 
 def _digest(value: Any) -> str:
-    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
 
 
 def load_cases(path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -62,7 +73,11 @@ def load_cases(path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
             raise ValueError("case title required")
         if not isinstance(case.get("steps"), str):
             raise ValueError("case steps required")
-    if len(cases) != 80 or len(ids) != 80 or any(sum(c["journey_id"] == j for c in cases) != 5 for j in DOMAINS):
+    if (
+        len(cases) != 80
+        or len(ids) != 80
+        or any(sum(c["journey_id"] == j for c in cases) != 5 for j in DOMAINS)
+    ):
         raise ValueError("expected exactly 80 unique cases across 16 five-case journeys")
     return data, cases
 
@@ -74,18 +89,26 @@ def load_reference_catalog(path: Path) -> dict[str, dict[str, Any]]:
     entries = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(entries, list):
         raise ValueError("sources.json must contain an array")
-    return {entry["id"]: entry for entry in entries if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
+    return {
+        entry["id"]: entry
+        for entry in entries
+        if isinstance(entry, dict) and isinstance(entry.get("id"), str)
+    }
 
 
 def attach_catalog_references(binding: dict[str, Any], catalog: dict[str, dict[str, Any]]) -> None:
     binding["research_reference_pointers"] = [
-        {"id": source_id, "title": catalog[source_id].get("title"),
-         "url": catalog[source_id].get("url"),
-         "source_version": catalog[source_id].get("source_version"),
-         "source_kind": catalog[source_id].get("source_kind"),
-         "kb_ingest_status": "NOT_INGESTED_BY_THIS_ADAPTER",
-         "license_status": "REVIEW_REQUIRED_FOR_KB_ADMISSION"}
-        for source_id in binding.get("source_ids", []) if source_id in catalog
+        {
+            "id": source_id,
+            "title": catalog[source_id].get("title"),
+            "url": catalog[source_id].get("url"),
+            "source_version": catalog[source_id].get("source_version"),
+            "source_kind": catalog[source_id].get("source_kind"),
+            "kb_ingest_status": "NOT_INGESTED_BY_THIS_ADAPTER",
+            "license_status": "REVIEW_REQUIRED_FOR_KB_ADMISSION",
+        }
+        for source_id in binding.get("source_ids", [])
+        if source_id in catalog
     ]
 
 
@@ -106,21 +129,40 @@ def build_binding(case: dict[str, Any], *, tenant_id: str, field_id: str) -> dic
     )[:3900]
     journey = case["journey_id"]
     return {
-        "case_id": case["id"], "journey_id": journey,
-        "priority": case["priority"], "agricultural_domain": DOMAINS[journey],
+        "case_id": case["id"],
+        "journey_id": journey,
+        "priority": case["priority"],
+        "agricultural_domain": DOMAINS[journey],
         "source_ref": case.get("source_sha"),
         "source_ids": case.get("source_ids", []),
         "previous_acceptance_ids": case.get("prior_case_ids", []),
-        "linked_components": sorted(set(case.get("components", [])) | {AI_SERVICE, RAG_SERVICE, KG_SERVICE, OWNER}),
-        "data_flow": ["sahool-platform:canonical_field_state.v1", "knowledge-graph:/v1/edges:reference_only", "rag-retrieval:/v1/search:tenant_scoped", "ai_agronomist:/v1/query:evidence_only", "field_intelligence_coordinator:authority_only", "operations/ledger/outcomes:separate_domain_acceptance"],
-        "knowledge_required": journey in KNOWLEDGE_CRITICAL_JOURNEYS and case["id"] not in EXPECTED_ABSENCE_CASES,
+        "linked_components": sorted(
+            set(case.get("components", [])) | {AI_SERVICE, RAG_SERVICE, KG_SERVICE, OWNER}
+        ),
+        "data_flow": [
+            "sahool-platform:canonical_field_state.v1",
+            "knowledge-graph:/v1/edges:reference_only",
+            "rag-retrieval:/v1/search:tenant_scoped",
+            "ai_agronomist:/v1/query:evidence_only",
+            "field_intelligence_coordinator:authority_only",
+            "operations/ledger/outcomes:separate_domain_acceptance",
+        ],
+        "knowledge_required": journey in KNOWLEDGE_CRITICAL_JOURNEYS
+        and case["id"] not in EXPECTED_ABSENCE_CASES,
         "expected_rag_unavailability": case["id"] in EXPECTED_ABSENCE_CASES,
         "requires_prior_field_memory": case["id"] in FIELD_MEMORY_CASES,
-        "advisor_request": {"question": question, "tenant_id": tenant_id, "field_id": field_id, "language": "ar", "final_k": 5},
+        "advisor_request": {
+            "question": question,
+            "tenant_id": tenant_id,
+            "field_id": field_id,
+            "language": "ar",
+            "final_k": 5,
+        },
         "expected_domain_result": case.get("expected_result"),
         "evidence_required": case.get("required_evidence"),
         "next_season_effect": case.get("next_season_effect"),
-        "advisor_status": "NOT_RUN", "domain_status": "NOT_RUN",
+        "advisor_status": "NOT_RUN",
+        "domain_status": "NOT_RUN",
         "scope": "synthetic_sandbox_only",
     }
 
@@ -186,17 +228,27 @@ def evaluate_advisor_response(binding: dict[str, Any], response: Any) -> dict[st
             problems.append("foreign_or_unscoped_rag_annotation")
         if item.get("decision_authority") != "none":
             problems.append("rag_decision_authority_injection")
-        if not all(item.get(k) for k in ("document_id", "chunk_id", "source_uri", "source_revision")):
+        if not all(
+            item.get(k) for k in ("document_id", "chunk_id", "source_uri", "source_revision")
+        ):
             missing.append("rag_citation_provenance_incomplete")
-        if item.get("tenant_id") == "__global__" and not all(item.get(k) for k in ("publisher", "license")):
+        if item.get("tenant_id") == "__global__" and not all(
+            item.get(k) for k in ("publisher", "license")
+        ):
             missing.append("global_reference_provenance_incomplete")
-    evidence_ids = response.get("evidence_ids") or []
-    if binding.get("requires_prior_field_memory") and not any(
-        isinstance(item, str) and item.startswith(f"field-memory:{req['field_id']}:")
-        for item in evidence_ids if isinstance(evidence_ids, list)
+    evidence_ids = response.get("evidence_ids")
+    if binding.get("requires_prior_field_memory") and not (
+        isinstance(evidence_ids, list)
+        and any(
+            isinstance(item, str) and item.startswith(f"field-memory:{req['field_id']}:")
+            for item in evidence_ids
+        )
     ):
         missing.append("historical_field_memory_missing")
-    if not isinstance(response.get("audit_event"), dict) or response["audit_event"].get("persisted") is not True:
+    if (
+        not isinstance(response.get("audit_event"), dict)
+        or response["audit_event"].get("persisted") is not True
+    ):
         missing.append("advisor_audit_not_persisted")
     if binding.get("expected_rag_unavailability"):
         if response.get("rag_available") is not False or rag:
@@ -222,26 +274,64 @@ def evaluate_advisor_response(binding: dict[str, Any], response: Any) -> dict[st
     if problems:
         status = "FAIL"
     elif missing:
-        status = "BLOCKED" if "rag_unavailable" in missing or "no_knowledge_citations_for_knowledge_case" in missing else "INCONCLUSIVE"
+        status = (
+            "BLOCKED"
+            if "rag_unavailable" in missing
+            or "no_knowledge_citations_for_knowledge_case" in missing
+            else "INCONCLUSIVE"
+        )
     else:
-        status = "ADVISOR_NEGATIVE_CONTRACT_PASS_ONLY" if binding.get("expected_rag_unavailability") else "ADVISOR_CONTRACT_PASS_ONLY"
-    return {"status": status, "problems": sorted(set(problems)), "missing": sorted(set(missing)), "rag_count": len(rag), "audit_persisted": isinstance(response.get("audit_event"), dict) and response["audit_event"].get("persisted") is True, "response_sha256": _digest(response), "domain_status": "NOT_RUN"}
+        status = (
+            "ADVISOR_NEGATIVE_CONTRACT_PASS_ONLY"
+            if binding.get("expected_rag_unavailability")
+            else "ADVISOR_CONTRACT_PASS_ONLY"
+        )
+    return {
+        "status": status,
+        "problems": sorted(set(problems)),
+        "missing": sorted(set(missing)),
+        "rag_count": len(rag),
+        "audit_persisted": isinstance(response.get("audit_event"), dict)
+        and response["audit_event"].get("persisted") is True,
+        "response_sha256": _digest(response),
+        "domain_status": "NOT_RUN",
+    }
 
 
-def probe_sandbox(binding: dict[str, Any], *, base_url: str, service_token: str, timeout: float = 25.0) -> dict[str, Any]:
+def probe_sandbox(
+    binding: dict[str, Any], *, base_url: str, service_token: str, timeout: float = 25.0
+) -> dict[str, Any]:
     parsed = urlsplit(base_url)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
         raise ValueError("explicit sandbox URL without credentials or query parameters required")
-    if parsed.scheme == "http" and parsed.hostname not in {"localhost", "127.0.0.1", "::1", "sahool-ai-agronomist"} and not parsed.hostname.endswith(".railway.internal"):
+    if (
+        parsed.scheme == "http"
+        and parsed.hostname not in {"localhost", "127.0.0.1", "::1", "sahool-ai-agronomist"}
+        and not parsed.hostname.endswith(".railway.internal")
+    ):
         raise ValueError("service token requires HTTPS or a named internal/loopback sandbox")
     if not service_token:
         raise ValueError("SAHOOL_AGENT_TOKEN required for authenticated sandbox probe")
     url = base_url.rstrip("/") + ADVISOR_PATH
     body = json.dumps(binding["advisor_request"], ensure_ascii=False).encode("utf-8")
-    req = request.Request(url, data=body, method="POST", headers={
-        "Content-Type": "application/json", "X-Tenant-Id": binding["advisor_request"]["tenant_id"],
-        "X-Agent-Token": service_token,
-    })
+    req = request.Request(
+        url,
+        data=body,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "X-Tenant-Id": binding["advisor_request"]["tenant_id"],
+            "X-Agent-Token": service_token,
+        },
+    )
+
     class _NoRedirect(request.HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):
             raise ValueError("redirect_refused_for_authenticated_probe")
@@ -252,20 +342,36 @@ def probe_sandbox(binding: dict[str, Any], *, base_url: str, service_token: str,
             payload = json.loads(res.read(1_000_001).decode("utf-8"))
     except error.HTTPError as exc:
         # Intentionally discard upstream error text to prevent secret/data leakage.
-        return {"status": "BLOCKED", "reason": "advisor_http_error", "http_status": exc.code, "domain_status": "NOT_RUN"}
+        return {
+            "status": "BLOCKED",
+            "reason": "advisor_http_error",
+            "http_status": exc.code,
+            "domain_status": "NOT_RUN",
+        }
     except (error.URLError, TimeoutError, ValueError, UnicodeDecodeError) as exc:
-        return {"status": "BLOCKED", "reason": "advisor_transport_or_decode_error", "error_type": type(exc).__name__, "domain_status": "NOT_RUN"}
+        return {
+            "status": "BLOCKED",
+            "reason": "advisor_transport_or_decode_error",
+            "error_type": type(exc).__name__,
+            "domain_status": "NOT_RUN",
+        }
     return evaluate_advisor_response(binding, payload)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--scenarios", type=Path, required=True, help="Unpacked prior scenario pack scenarios.json")
+    ap.add_argument(
+        "--scenarios", type=Path, required=True, help="Unpacked prior scenario pack scenarios.json"
+    )
     ap.add_argument("--output", type=Path, required=True)
     ap.add_argument("--tenant-id", default="tenant-synthetic-acceptance")
     ap.add_argument("--field-id", default="fld_synthetic_acceptance")
     ap.add_argument("--case-id", action="append", default=[])
-    ap.add_argument("--execute-sandbox", action="store_true", help="Explicitly permit authenticated advisor probes; no farm writes")
+    ap.add_argument(
+        "--execute-sandbox",
+        action="store_true",
+        help="Explicitly permit authenticated advisor probes; no farm writes",
+    )
     ap.add_argument("--sandbox-url", default="")
     ap.add_argument("--limit", type=int, default=3)
     args = ap.parse_args()
@@ -279,11 +385,14 @@ def main() -> None:
     for binding in bindings:
         attach_catalog_references(binding, catalog)
     result: dict[str, Any] = {
-        "schema": "sahool.agri_scenario_ai_linkage.v1", "input_source_sha": data.get("source_sha"),
-        "cases_linked": len(bindings), "executed_count": 0,
+        "schema": "sahool.agri_scenario_ai_linkage.v1",
+        "input_source_sha": data.get("source_sha"),
+        "cases_linked": len(bindings),
+        "executed_count": 0,
         "research_source_catalog_count": len(catalog),
         "knowledge_required_count": sum(x["knowledge_required"] for x in bindings),
-        "adapter_status": "CONTRACT_MAPPED_ONLY", "scenario_execution_status": "NOT_RUN",
+        "adapter_status": "CONTRACT_MAPPED_ONLY",
+        "scenario_execution_status": "NOT_RUN",
         "bindings": bindings,
     }
     if args.execute_sandbox:
@@ -291,15 +400,38 @@ def main() -> None:
             ap.error("sandbox probe needs --sandbox-url, explicit --case-id and SAHOOL_AGENT_TOKEN")
         if args.limit < 1 or args.limit > 80:
             ap.error("--limit must be between 1 and 80")
+        selected_case_ids = set(args.case_id)
+        selected_bindings = [
+            binding for binding in bindings if binding["case_id"] in selected_case_ids
+        ]
         result["probes"] = [
-            {"case_id": b["case_id"], **probe_sandbox(b, base_url=args.sandbox_url, service_token=os.environ["SAHOOL_AGENT_TOKEN"])}
-            for b in bindings if b["case_id"] in set(args.case_id)
-        ][:args.limit]
+            {
+                "case_id": binding["case_id"],
+                **probe_sandbox(
+                    binding,
+                    base_url=args.sandbox_url,
+                    service_token=os.environ["SAHOOL_AGENT_TOKEN"],
+                ),
+            }
+            for binding in selected_bindings[: args.limit]
+        ]
         result["executed_count"] = len(result["probes"])
         result["adapter_status"] = "SANDBOX_ADVISOR_PROBED_ONLY"
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"cases_linked": len(bindings), "advisor_probes": result["executed_count"], "domain_tests": 0, "status": result["adapter_status"]}, ensure_ascii=False))
+    args.output.write_text(
+        json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    print(
+        json.dumps(
+            {
+                "cases_linked": len(bindings),
+                "advisor_probes": result["executed_count"],
+                "domain_tests": 0,
+                "status": result["adapter_status"],
+            },
+            ensure_ascii=False,
+        )
+    )
 
 
 if __name__ == "__main__":
