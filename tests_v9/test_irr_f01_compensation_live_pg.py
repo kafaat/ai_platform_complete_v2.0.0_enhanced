@@ -503,6 +503,30 @@ async def test_member_that_may_have_executed_is_held_and_flagged(live, evidence)
     assert await _group_state(live, args["reservation_ids"]) == after
 
 
+async def test_expiry_requires_transaction_and_read_committed_snapshot(live):
+    from api import irrigation_reservation_lifecycle as lifecycle
+
+    args, _ = await _reserve_group(live, ("n1", "n2"))
+    conn = live["app"]
+    before = await _group_state(live, args["reservation_ids"])
+    with pytest.raises(ValueError, match="^EXPIRY_TRANSACTION_REQUIRED$"):
+        await lifecycle.expire_due(conn, tenant_id=live["tenant"], now=END)
+    assert await _group_state(live, args["reservation_ids"]) == before
+
+    for isolation in ("repeatable_read", "serializable"):
+        async with conn.transaction(isolation=isolation):
+            with pytest.raises(ValueError, match="^EXPIRY_READ_COMMITTED_REQUIRED$"):
+                await lifecycle.expire_due(conn, tenant_id=live["tenant"], now=END)
+        assert await _group_state(live, args["reservation_ids"]) == before
+
+    # The certification request role is not the lifecycle worker role. A valid
+    # transaction must pass the guard, but must not be granted expiry authority
+    # just for this test. Before the interval ends there is nothing to expire.
+    async with conn.transaction(isolation="read_committed"):
+        assert await lifecycle.expire_due(conn, tenant_id=live["tenant"], now=START) == 0
+    assert await _group_state(live, args["reservation_ids"]) == before
+
+
 async def test_elapsed_partial_recovery_members_are_not_silently_expired(live):
     from api import irrigation_reservation_lifecycle as lifecycle
 

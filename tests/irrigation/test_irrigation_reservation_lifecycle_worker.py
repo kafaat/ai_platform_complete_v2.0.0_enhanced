@@ -15,16 +15,31 @@ TENANT = UUID("11111111-1111-1111-1111-111111111111")
 
 
 class _Tx:
+    def __init__(self, conn, isolation):
+        self.conn = conn
+        self.isolation = isolation
+
     async def __aenter__(self):
+        assert self.conn.isolation is None
+        self.conn.isolation = self.isolation
         return self
 
     async def __aexit__(self, *_):
+        self.conn.isolation = None
         return False
 
 
 class _Conn:
     def __init__(self):
         self.executed = []
+        self.isolation = None
+
+    def is_in_transaction(self):
+        return self.isolation is not None
+
+    async def fetchval(self, sql):
+        assert sql == "SHOW transaction_isolation" and self.is_in_transaction()
+        return self.isolation.replace("_", " ")
 
     async def fetch(self, _sql, *args):
         return [] if args else [{"tenant_id": TENANT}]
@@ -34,7 +49,7 @@ class _Conn:
 
     def transaction(self, *, isolation):
         assert isolation == "read_committed"
-        return _Tx()
+        return _Tx(self, isolation)
 
 
 class _Acquire:
