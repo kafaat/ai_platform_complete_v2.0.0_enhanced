@@ -100,3 +100,23 @@ def test_water_restrictions_reach_the_decision_context_as_warnings():
     # analyses stored before the tier existed carry no restriction key
     legacy = {k: v for k, v in water.items() if k != "restriction_flags_ar"}
     assert lab_decision_context(soil=None, water=legacy)["water_lab_available"] is True
+
+
+def test_low_salinity_infiltration_advisory_reaches_lab_decision_context():
+    from core.irrigation_water_analysis import WaterSample, analyze_water_sample
+
+    water = analyze_water_sample(
+        WaterSample(sample_id="synthetic", na=2, ca=1, mg=1, co3=0, hco3=1, ec_dsm=0.4)
+    )
+    assert water["classification"]["infiltration_fao29"]["degree"] == "slight_to_moderate"
+    assert water["advisories_ar"]
+    soil = {"approved": True, "decision_usable": True}
+    ctx = lab_decision_context(soil=soil, water=water)
+    for advisory in water["advisories_ar"]:
+        assert ctx["warnings_ar"].count(advisory) == 1
+    assert ctx["recommendation_gate"] == "allow"
+    assert ctx["soil_lab_ready_for_fertilizer"] is True
+
+    # Legacy stored analyses without this optional key still work.
+    legacy = {key: value for key, value in water.items() if key != "advisories_ar"}
+    assert lab_decision_context(soil=soil, water=legacy)["water_lab_available"] is True

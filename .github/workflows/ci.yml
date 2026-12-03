@@ -2061,6 +2061,23 @@ jobs:
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_recommendation_policy_savepoint_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
+      # Knowledge Graph PostgreSQL store, coverage lane: the parity proof itself runs (and is
+      # contract-checked) in Live PG Proofs, which uploads no coverage, so kg_pg_store.py read
+      # as uncovered on codecov/patch (#1729: 55.6%). Same tests here on a dedicated ICU
+      # database on this job's server, appending to the shared live data file. A missing URL
+      # or driver is a failure (KG_POSTGRES_CERTIFICATION_REQUIRED), never a skip.
+      - name: Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
+        env:
+          PGPASSWORD: test_password
+          KG_POSTGRES_CERTIFICATION_REQUIRED: "1"
+          KG_TEST_POSTGRES_URL: postgresql://sahool_test:test_password@localhost:5433/kg_parity_cov
+          COVERAGE_FILE: .coverage.integration-auth
+        run: |
+          set -euo pipefail
+          psql -h localhost -p 5433 -U sahool_test -d sahool_test -v ON_ERROR_STOP=1 \
+            -c "create database kg_parity_cov template template0 locale_provider icu icu_locale 'en-US'"
+          pytest -v -m integration -rs tests_v9/test_kg_postgres_parity.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+
       # Live coverage (#1427 follow-up, extended by CI-LIVE-PG-COVERAGE-UNREPORTED-01): every
       # certification step after the shared run appends to .coverage.integration-auth with
       # --cov-append. The auth and platform steps measure their app; the others measure
@@ -2771,6 +2788,35 @@ jobs:
             tests_v9/test_sql_prepare_contract_live_pg.py \
             tests_v9/test_migration_rerun_safety_live_pg.py -v --tb=short \
             -p no:cacheprovider -o addopts= --junitxml=live_pg_evidence.xml
+      - name: Knowledge Graph PostgreSQL parity — dedicated database, never a skip
+        # The opt-in KG backend (services/knowledge-graph/kg_pg_store.py) against a real server:
+        # SQLite/PostgreSQL parity, restart and redeploy persistence, concurrent writes, orphan
+        # refusal. A dedicated database on the same server, never the business one, and
+        # KG_POSTGRES_CERTIFICATION_REQUIRED turns a missing URL into a failure instead of a green skip.
+        # The database is ICU-collated (en-US) on purpose: under the server's C collation a
+        # store that drops `COLLATE "C"` still orders bytewise and passes; under ICU the page
+        # parity tests fail, so the bytewise ordering contract is actually exercised.
+        env:
+          PGPASSWORD: test_password
+          KG_POSTGRES_CERTIFICATION_REQUIRED: "1"
+          KG_TEST_POSTGRES_URL: postgresql://sahool_user:test_password@localhost:5435/kg_parity
+        run: |
+          set -euo pipefail
+          psql -h localhost -p 5435 -U sahool_user -d sahool -v ON_ERROR_STOP=1 \
+            -c "create database kg_parity template template0 locale_provider icu icu_locale 'en-US'"
+          test "$(psql -h localhost -p 5435 -U sahool_user -d sahool -Atc \
+            "select datlocprovider from pg_database where datname = 'kg_parity'")" = i
+          pip install 'psycopg[binary]==3.3.6'
+          pytest tests_v9/test_kg_postgres_parity.py -m integration -v --tb=short \
+            -p no:cacheprovider -o addopts= --junitxml=kg_parity.xml
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse("kg_parity.xml").getroot()
+          s = root if root.tag == "testsuite" else root.find("testsuite")
+          ran, skipped = int(s.get("tests", 0)), int(s.get("skipped", 0))
+          print(f"kg parity: tests={ran} skipped={skipped}")
+          assert ran > 0 and skipped == 0, "KG parity ran nothing or skipped"
+          PY
       - name: Enforce the dedicated-job contract and emit the measured summary
         # يستبدل عدّ `--collect-only | grep -c '::'`، وكان يقيس **الجمع** لا التنفيذ:
         # ملفٌّ يُجمَع ٣٠ اختباراً ثمّ يتخطّاها كلّها كان يمرّ. والعقد الآن يُفرَض من

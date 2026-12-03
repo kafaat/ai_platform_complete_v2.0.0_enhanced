@@ -336,17 +336,23 @@ def _extract_evidence_ids(rag_payload: dict[str, Any], kg_payload: dict[str, Any
     return ids[:20]
 
 
-def _confidence_from_payloads(
-    rag_payload: dict[str, Any], kg_payload: dict[str, Any], field_state: dict[str, Any] | None
-) -> float:
-    # Retrieval ranking scores (including RRF) and KG edges are not calibrated
-    # confidence. Only owner-declared, usable canonical products contribute.
-    items: list[EvidenceItem] = []
+def _confidence_assessment(
+    field_state: dict[str, Any] | None,
+) -> tuple[float | None, dict[str, str]]:
+    """Owner-declared evidence quality, and why each canonical product did not count.
+
+    ``None`` means not measured: no product declared a usable confidence. It is never 0, which
+    would read as a measured zero (AI-EVIDENCE-QUALITY-STRUCTURAL-ZERO-01: no canonical
+    product owner emits a top-level numeric ``confidence`` today, so a zero here was shown as
+    "evidence quality 0%" on every answer).
+    """
     if (
         not isinstance(field_state, dict)
         or field_state.get("schema_version") != "canonical_field_state.v1"
     ):
-        return 0.0
+        return None, {"field_state": "not_canonical_field_state"}
+    items: list[EvidenceItem] = []
+    unscored: dict[str, str] = {}
     for name, strength in (
         ("soil", EvidenceStrength.LAB),
         ("weather", EvidenceStrength.WEATHER),
@@ -354,18 +360,37 @@ def _confidence_from_payloads(
     ):
         product = field_state.get(name)
         if not isinstance(product, dict):
+            unscored[name] = "product_absent"
             continue
         if product.get("quality_status") not in {"validated", "verified"}:
+            unscored[name] = "quality_not_validated"
             continue
-        if product.get("operational_eligible") is False or product.get("limitations"):
+        if product.get("operational_eligible") is False:
+            unscored[name] = "not_operationally_eligible"
+            continue
+        if product.get("limitations"):
+            unscored[name] = "limitations_declared"
             continue
         # Preserve an explicit zero. Availability alone never supplies a score.
         value = product.get("confidence")
         if isinstance(value, bool) or not isinstance(value, (int, float)):
+            unscored[name] = "no_numeric_confidence"
             continue
-        if math.isfinite(value) and 0 <= value <= 1:
-            items.append(EvidenceItem(strength, value, verified=True))
-    return compose_confidence(items)
+        if not (math.isfinite(value) and 0 <= value <= 1):
+            unscored[name] = "confidence_out_of_range"
+            continue
+        items.append(EvidenceItem(strength, value, verified=True))
+    if not items:
+        return None, unscored
+    return compose_confidence(items), unscored
+
+
+def _confidence_from_payloads(
+    rag_payload: dict[str, Any], kg_payload: dict[str, Any], field_state: dict[str, Any] | None
+) -> float | None:
+    # Retrieval ranking scores (including RRF) and KG edges are not calibrated
+    # confidence. Only owner-declared, usable canonical products contribute.
+    return _confidence_assessment(field_state)[0]
 
 
 async def _record_ai_advice_event(
@@ -374,7 +399,7 @@ async def _record_ai_advice_event(
     field_id: str | None,
     question: str,
     evidence_ids: list[str],
-    confidence: float,
+    confidence: float | None,
     selected_imagery_date: str | None,
     endpoint_mode: str,
     model_output: str | None = None,
@@ -401,7 +426,9 @@ async def _record_ai_advice_event(
                     "field_id": field_id,
                     "question": question,
                     "evidence_ids": evidence_ids,
-                    "confidence": confidence,
+                    # Not measured is left out, never sent as 0: a platform that predates
+                    # nullable confidence still accepts the body (it records its old default).
+                    **({"confidence": confidence} if confidence is not None else {}),
                     "selected_imagery_date": selected_imagery_date,
                     "endpoint_mode": endpoint_mode,
                     **({"model_output": model_output} if model_output is not None else {}),
@@ -726,6 +753,13 @@ def _source_count(value: Any) -> int:
         return 0
 
 
+def _unique_scene_count(imagery: dict[str, Any]) -> int | None:
+    count = imagery.get("unique_scene_dates")
+    if type(count) is int and count >= 0:
+        return count
+    return None
+
+
 def _ai_context_memory_lines(pack: dict[str, Any] | None) -> list[str]:
     """Compact, evidence-only summary of the 2-year field memory for prompt grounding."""
     if not pack:
@@ -747,12 +781,8 @@ def _ai_context_memory_lines(pack: dict[str, Any] | None) -> list[str]:
     if isinstance(imagery, dict):
         # Older accepted packs have total_dates but not unique_scene_dates.
         # A missing unique count is unknown, not zero indicator acquisitions.
-        unique = imagery.get("unique_scene_dates")
-        unique_text = (
-            str(unique)
-            if isinstance(unique, int) and not isinstance(unique, bool) and unique >= 0
-            else "غير معروف"
-        )
+        unique = _unique_scene_count(imagery)
+        unique_text = str(unique) if unique is not None else "غير معروف"
         lines.append(
             "  - المشاهد/المؤشرات التاريخية: "
             f"{unique_text} تاريخ التقاط فريد "
@@ -834,19 +864,56 @@ def _field_memory_evidence_ids(pack: dict[str, Any] | None) -> list[str]:
 
 
 def _evidence_sources(
-    rag_payload: dict[str, Any], kg_payload: dict[str, Any], field_state: dict[str, Any] | None
+    rag_payload: dict[str, Any],
+    kg_payload: dict[str, Any],
+    field_state: dict[str, Any] | None,
+    *,
+    rag_retrieval: dict[str, Any] | None = None,
+    knowledge_graph_available: bool | None = None,
+    knowledge_graph_queried: bool | None = None,
 ) -> list[dict[str, Any]]:
-    """User-facing evidence cards, without leaking raw private payloads or secrets."""
+    """Evidence cards distinguish search outcome from service availability.
+
+    `available` retains its existing meaning: *usable evidence exists*. In
+    particular, an empty/quarantined RAG corpus never becomes usable. The new
+    `result_status` is presentation-only and carries no decision authority.
+    """
     pack = _extract_ai_context_pack(field_state)
     rag_count = len(rag_payload.get("annotations", []) or [])
     kg_count = len(kg_payload.get("edges", []) or [])
+    rag_result_status = "has_results" if rag_count > 0 else "unknown"
+    if not rag_count and isinstance(rag_retrieval, dict):
+        if (
+            rag_retrieval.get("reason_code") == "TENANT_CORPUS_EMPTY"
+            or rag_retrieval.get("available") is True
+        ):
+            rag_result_status = "no_results"
+        elif rag_retrieval.get("available") is False:
+            rag_result_status = "unavailable"
+    if kg_count:
+        kg_result_status = "has_results"
+    elif knowledge_graph_queried is False:
+        kg_result_status = "not_queried"
+    elif knowledge_graph_available is True:
+        kg_result_status = "no_results"
+    elif knowledge_graph_available is False:
+        kg_result_status = "unavailable"
+    else:
+        kg_result_status = "unknown"
     sources: list[dict[str, Any]] = [
-        {"key": "rag", "label_ar": "RAG", "available": rag_count > 0, "count": rag_count},
+        {
+            "key": "rag",
+            "label_ar": "RAG",
+            "available": rag_count > 0,
+            "count": rag_count,
+            "result_status": rag_result_status,
+        },
         {
             "key": "knowledge_graph",
             "label_ar": "Knowledge Graph",
             "available": kg_count > 0,
             "count": kg_count,
+            "result_status": kg_result_status,
         },
     ]
     if isinstance(field_state, dict):
@@ -854,7 +921,10 @@ def _evidence_sources(
             {"key": "field_state", "label_ar": "حالة الحقل", "available": True, "count": 1}
         )
     if pack:
-        imagery = pack.get("imagery_timeline") or {}
+        imagery = pack.get("imagery_timeline")
+        imagery = imagery if isinstance(imagery, dict) else {}
+        scene_count = _unique_scene_count(imagery)
+        index_record_count = _source_count(imagery.get("total_dates"))
         weather = pack.get("weather_history") or {}
         operations = pack.get("operations_timeline") or {}
         drawings = pack.get("drawing_context") or {}
@@ -863,13 +933,10 @@ def _evidence_sources(
                 {
                     "key": "imagery_timeline",
                     "label_ar": "صور/مؤشرات سنتين",
-                    "available": _source_count(getattr(imagery, "get", lambda *_: 0)("total_dates"))
-                    > 0
-                    if isinstance(imagery, dict)
-                    else False,
-                    "count": _source_count(imagery.get("total_dates"))
-                    if isinstance(imagery, dict)
-                    else 0,
+                    "available": (scene_count if scene_count is not None else index_record_count)
+                    > 0,
+                    "count": scene_count,
+                    "index_record_count": index_record_count,
                 },
                 {
                     "key": "weather_history",
@@ -964,7 +1031,44 @@ def _guardrail_result(mode: str, generation_status: str) -> dict[str, Any]:
     }
 
 
-def _grounding_context_text(annotations: dict[str, Any]) -> str:
+def _redacted_spectral_value(name: str, value: int | float) -> str | None:
+    """Keep typed index values short enough for the normal external redactor."""
+    """Use short numeric tokens for canonical readings in the redacted prompt."""
+    if name == "msi":
+        if value < 0:
+            return None
+    elif not -1 <= value <= 1:
+        return None
+
+    magnitude = abs(value)
+    try:
+        if magnitude >= 100 or 0 < magnitude < 0.00001:
+            return f"{value:.5e}"
+        return f"{value:.5f}".rstrip("0").rstrip(".")
+    except OverflowError:
+        return None
+
+
+def _redacted_spectral_date(value: object) -> str:
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+        r"(?:[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?"
+        r"(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?)?",
+        value,
+    ):
+        return "غير معروف"
+    try:
+        instant = datetime.fromisoformat(value)
+        # Match the raster service's UTC-day convention, including naive input.
+        parsed = instant.astimezone(UTC) if instant.tzinfo is not None else instant
+    except (ValueError, OverflowError):
+        return "غير معروف"
+    return f"سنة {parsed.year:04d} شهر {parsed.month:02d} يوم {parsed.day:02d}"
+
+
+def _grounding_context_text(
+    annotations: dict[str, Any], *, for_external_redaction: bool = False
+) -> str:
     """يحوّل أدلّة RAG+KG+حالة الحقل+ذاكرة سنتين إلى نصّ سياق مقتضب للتأريض.
 
     لا تلفيق: يُلخّص الموجود فقط؛ غياب مصدر يُذكَر صراحةً كي يلتزم النموذج بالأدلّة.
@@ -992,10 +1096,33 @@ def _grounding_context_text(annotations: dict[str, Any]) -> str:
                 lines.append(f"  - {s} —{p}→ {o}")
     fs = annotations.get("canonical_field_state")
     if isinstance(fs, dict) and fs:
-        rs = fs.get("remote_sensing") or {}
         bits = []
-        if rs.get("ndvi_mean") is not None:
-            bits.append(f"NDVI={rs.get('ndvi_mean')} ({rs.get('ndvi_date', 'بلا تاريخ')})")
+        spectral = fs.get("spectral")
+        if isinstance(spectral, dict) and isinstance(indices := spectral.get("indices"), dict):
+            provenance = spectral.get("index_provenance")
+            provenance = provenance if isinstance(provenance, dict) else {}
+            for name in ("ndvi", "ndre", "ndmi", "msi"):
+                value = indices.get(name)
+                if type(value) not in (int, float) or (
+                    type(value) is float and not math.isfinite(value)
+                ):
+                    continue
+                metadata = provenance.get(name)
+                if not isinstance(metadata, dict):
+                    # The legacy top-level acquisition date belongs to NDVI.
+                    metadata = spectral if name == "ndvi" else {}
+                acquisition = metadata.get("acquisition_date") or "غير معروف"
+                quality = metadata.get("quality_status") or "غير معروف"
+                if for_external_redaction:
+                    reading = _redacted_spectral_value(name, value)
+                    if reading is None:
+                        continue
+                    acquisition = _redacted_spectral_date(acquisition)
+                else:
+                    reading = str(value)
+                bits.append(
+                    f"{name.upper()}={reading} (تاريخ الالتقاط: {acquisition}؛ الجودة: {quality})"
+                )
         if fs.get("validity"):
             bits.append(f"صلاحية={fs.get('validity')}")
         if fs.get("farm_summary"):
@@ -1247,8 +1374,15 @@ async def build_evidence_response(
     )
     # Keep order, remove duplicates, and cap the user-facing evidence list.
     evidence_ids = list(dict.fromkeys(evidence_ids))[:30]
-    evidence_sources = _evidence_sources(rag_payload, kg_payload, field_state)
-    confidence = _confidence_from_payloads(rag_payload, kg_payload, field_state)
+    evidence_sources = _evidence_sources(
+        rag_payload,
+        kg_payload,
+        field_state,
+        rag_retrieval=rag_retrieval,
+        knowledge_graph_available=kg_available,
+        knowledge_graph_queried=bool(retrieval_crop),
+    )
+    confidence, confidence_unscored = _confidence_assessment(field_state)
     available_sources = [s["label_ar"] for s in evidence_sources if s.get("available")]
     answer_ar = (
         "المصادر المتاحة: " + "، ".join(available_sources) + "."
@@ -1289,16 +1423,13 @@ async def build_evidence_response(
         voice_read_only=voice_read_only,
     )
     if endpoint_mode == "chat" and _generation_allowed(tenant_id):
-        context_text = _grounding_context_text(annotations)
         selection = None
         if req.field_id and isinstance(field_state, dict):
             try:
                 selection = model_selection_context(
                     tenant_id=tenant_id, field_id=req.field_id, state=field_state, candidates=[]
                 )
-                if selection["available_claims"]:
-                    context_text += "\n\n" + json.dumps(selection, ensure_ascii=False)
-                else:
+                if not selection["available_claims"]:
                     selection = None
             except AdvisoryRejected:
                 selection = None
@@ -1322,6 +1453,11 @@ async def build_evidence_response(
             if _external and _gen_gate.get("policy_mode"):
                 _policy_for_generation = dict(_policy_for_generation)
                 _policy_for_generation["data_sharing_level"] = _gen_gate["policy_mode"]
+            context_text = _grounding_context_text(
+                annotations, for_external_redaction=_gen_gate.get("requires_redaction") is True
+            )
+            if selection is not None:
+                context_text += "\n\n" + json.dumps(selection, ensure_ascii=False)
             gen = await ai_generation.generate(
                 req.question,
                 context_text,
@@ -1509,6 +1645,8 @@ async def build_evidence_response(
         "confidence": confidence,
         "confidence_basis": "owner_reported_evidence_quality",
         "confidence_calibrated": False,
+        # Why each canonical product did not count; with ``confidence`` None nothing counted.
+        "confidence_unscored": confidence_unscored,
         # The publication boundary is separate from typed decision validation.
         "guardrail_result": _guardrail_result(mode, generation_status),
         "advisory_validation": validation,

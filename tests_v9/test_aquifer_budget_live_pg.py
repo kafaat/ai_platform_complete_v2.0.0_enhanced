@@ -30,6 +30,7 @@ The database must already have migrations through v297 applied.
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import secrets
 import sys
@@ -172,6 +173,7 @@ async def _insert_budget(
     aquifer: str = AQUIFER,
     authority: str = AUTHORITY,
     version: str = "v1",
+    valid_from: datetime = VALID_FROM,
     valid_to: datetime = VALID_TO,
     period: tuple[datetime, datetime] = (PERIOD_START, PERIOD_END),
     seasonal: str | None = None,
@@ -206,11 +208,11 @@ async def _insert_budget(
         authority,
         version,
         aquifer,
-        VALID_FROM,
+        valid_from,
         valid_to,
         period[0],
         period[1],
-        VALID_FROM,
+        valid_from,
     )
 
 
@@ -1424,6 +1426,38 @@ async def _written(ctx) -> tuple[int, int]:
     )
 
 
+async def test_governed_reservation_uses_owner_activation_gate_by_default(live, monkeypatch):
+    """Omitting the optional injection must not omit production gate enforcement."""
+    from api import irrigation_activation_gate as gate
+
+    await _seed_governed_path(live, ("field", live["f1"]))
+    await _approved_budget(live)
+    start = PERIOD_START + HOUR
+    digest = (await _view(live, start=start)).budget_digest
+    calls = []
+
+    async def enforce(**kwargs):
+        calls.append("called")
+        if len(calls) == 1:
+            raise gate.IrrigationActivationNotEnabled("test", "revoked")
+        return {"enforced": True, "gate_state": "enabled"}
+
+    monkeypatch.setenv("IRR_F01_RESERVATION_ENFORCE_ACTIVATION", "1")
+    monkeypatch.setattr(gate, "enforce_or_raise", enforce)
+    with pytest.raises(gate.IrrigationActivationNotEnabled):
+        await _reserve_governed(
+            live, target_id=live["f1"], start=start, flow="10", ref="gate-deny", digest=digest
+        )
+    assert calls == ["called"]
+    assert await _written(live) == (0, 0)
+    outcome = await _reserve_governed(
+        live, target_id=live["f1"], start=start, flow="10", ref="gate-admit", digest=digest
+    )
+    assert len(outcome.reservation_ids) == 2
+    assert calls == ["called", "called"]
+    assert await _written(live) == (1, 2)
+
+
 async def test_governed_reservation_charges_the_approved_share_of_a_well_field(live):
     await _seed_governed_path(live, ("field", live["f1"]))
     await _approved_budget(live)
@@ -1516,10 +1550,36 @@ async def test_governed_reservation_refuses_a_synthetic_only_budget(live):
     assert await _written(live) == (0, 0)
 
 
-async def test_governed_reservation_of_a_field_without_a_well_is_unchanged(live):
-    """Control: no well assignment, no digest, no budget resource, no aquifer charge."""
+async def test_governed_reservation_refuses_well_origin_without_field_binding(live):
+    """The persisted well origin is not made unbudgeted by a missing field binding."""
     no_well = f"aq-nowell-{uuid4()}"
     await _seed_governed_path(live, ("field", no_well))
+    await _approved_budget(live)
+    with pytest.raises(ValueError, match="^AQUIFER_FIELD_SOURCE_BINDING_REQUIRED$"):
+        await _reserve_governed(
+            live, target_id=no_well, start=PERIOD_START + HOUR, flow="10", ref="unbound-well"
+        )
+    assert await _written(live) == (0, 0)
+
+
+async def test_governed_reservation_of_a_field_without_a_well_is_unchanged(live):
+    """Control: actual non-well origin, no digest and no aquifer charge."""
+    no_well = f"aq-nowell-{uuid4()}"
+    surface_source = uuid4()
+    await live["admin"].execute(
+        "INSERT INTO irrigation_water_sources (id, tenant_id, project_id, source_type, name) "
+        "VALUES ($1,$2,$3,'canal','cert-canal')",
+        surface_source,
+        live["tenant"],
+        live["project"],
+    )
+    await live["admin"].execute(
+        "UPDATE irrigation_hydraulic_nodes SET water_source_id=$1 WHERE tenant_id=$2 AND id=$3",
+        surface_source,
+        live["tenant"],
+        live["n4"],
+    )
+    await _seed_governed_path(live, ("field", no_well), origin="n4")
     await _approved_budget(live)
     outcome = await _reserve_governed(
         live, target_id=no_well, start=PERIOD_START + HOUR, flow="1000", ref="governed-no-well"
@@ -1666,13 +1726,21 @@ async def test_only_the_approver_role_writes_an_approved_budget(live):
     assert final["revoked"] is True
 
 
-async def _active_budgeted_reservation(live, ref: str) -> UUID:
+async def _active_budgeted_reservation(
+    live, ref: str, *, start: datetime = PERIOD_START + HOUR
+) -> UUID:
     _, _, _, lifecycle = _modules()
     app, tenant = live["app"], live["tenant"]
-    await _insert_budget(app, live)
+    quota_start = start - HOUR
+    await _insert_budget(
+        app,
+        live,
+        period=(quota_start, quota_start + timedelta(days=1)),
+        valid_from=min(VALID_FROM, quota_start),
+    )
     async with app.transaction():
         outcome = await _reserve(
-            app, live, node_key="n1", field_key="f1", start=PERIOD_START + HOUR, flow="100", ref=ref
+            app, live, node_key="n1", field_key="f1", start=start, flow="100", ref=ref
         )
     reservation = UUID(outcome.reservation_ids[0])
     async with app.transaction():
@@ -1681,6 +1749,74 @@ async def _active_budgeted_reservation(live, ref: str) -> UUID:
             app, tenant_id=tenant, reservation_id=reservation, target_state="active"
         )
     return reservation
+
+
+async def test_elapsed_active_aquifer_reservation_requires_reconciliation(live):
+    """An activated but unsettled aquifer reservation must not disappear from recovery."""
+    budget, _, _, lifecycle = _modules()
+    app, tenant = live["app"], live["tenant"]
+    reservation = await _active_budgeted_reservation(live, "active-reconciliation")
+    after_window = PERIOD_START + 2 * HOUR + timedelta(minutes=1)
+    await _scope(app, tenant)
+    assert await lifecycle.held_for_reconciliation(app, tenant_id=tenant, now=PERIOD_START) == []
+    assert await lifecycle.expire_due(app, tenant_id=tenant, now=after_window) == 0
+    assert await lifecycle.held_for_reconciliation(
+        app, tenant_id=tenant, now=after_window, limit=1
+    ) == [reservation]
+    assert (await _view(live)).unsettled_reserved_m3 == Decimal("100")
+    async with app.transaction():
+        await budget.settle_aquifer_reservation(
+            app, tenant_id=str(tenant), reservation_id=reservation, proven_m3=Decimal("0")
+        )
+    await _scope(app, tenant)
+    assert await lifecycle.held_for_reconciliation(app, tenant_id=tenant, now=after_window) == []
+
+
+async def test_lifecycle_worker_warns_for_tenant_with_only_elapsed_active_aquifer_hold(
+    live, caplog
+):
+    """Run real discovery and reconciliation SQL on an isolated tenant."""
+    from api import irrigation_reservation_lifecycle_worker as worker
+
+    app, tenant = live["app"], live["tenant"]
+    start = await app.fetchval("SELECT NOW()") - 2 * HOUR
+    reservation = await _active_budgeted_reservation(live, "worker-reconciliation", start=start)
+    await _scope(app, tenant)
+    assert (
+        await app.fetchval(
+            "SELECT count(*) FROM irrigation_resource_reservations "
+            "WHERE tenant_id=$1 AND state='reserved'",
+            tenant,
+        )
+        == 0
+    )
+
+    # Limit the sweep to this test tenant while still exercising the production worker
+    # with a real pool. Other integration tests may share the same database.
+    async def scope_worker(conn):
+        await _scope(conn, tenant)
+
+    with caplog.at_level("WARNING", logger=worker.logger.name):
+        async with asyncpg.create_pool(
+            APP_DSN, min_size=1, max_size=1, statement_cache_size=0, setup=scope_worker
+        ) as pool:
+            assert await worker.expire_all_tenants(pool) == 0
+
+    assert (
+        worker.logger.name,
+        logging.WARNING,
+        "AQUIFER_RECONCILIATION_REQUIRED affected_tenants=1",
+    ) in caplog.record_tuples
+    assert (
+        await app.fetchval(
+            "SELECT state FROM irrigation_resource_reservations "
+            "WHERE tenant_id=$1 AND reservation_id=$2",
+            tenant,
+            reservation,
+        )
+        == "active"
+    )
+    assert (await _view(live, start=start)).unsettled_reserved_m3 == Decimal("100")
 
 
 async def test_an_aquifer_charged_reservation_leaves_active_only_through_settlement(live):

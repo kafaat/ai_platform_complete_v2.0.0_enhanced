@@ -50,8 +50,10 @@ def test_knowledge_graph_reads_and_writes_have_internal_identity_guards():
     src = read("services/knowledge-graph/main.py")
     assert "Depends(require_service_token)" in src
     assert "Depends(require_trusted_tenant)" in src
-    assert "async def edges(" in src
-    assert "async def graphql(" in src
+    # Sync on purpose since #1729: a sync driver call inside ``async def`` held the event loop,
+    # so FastAPI must run these in its threadpool (test_kg_postgres_parity proves it over HTTP).
+    assert "\ndef edges(" in src and "async def edges(" not in src
+    assert "\ndef graphql(" in src and "async def graphql(" not in src
 
 
 def test_v9_ai_uses_redis_backed_agent_store_by_default():

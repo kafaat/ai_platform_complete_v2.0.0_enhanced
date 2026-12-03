@@ -12,9 +12,9 @@
 - Mapped: **77**
 - Unmapped: **4**
 - Multi-dimensional mappings: **47**
-- Files scanned: **7872**
+- Files scanned: **7877**
 - Ambiguous artifacts queued: **272**
-- Unmapped artifacts queued: **3741**
+- Unmapped artifacts queued: **3744**
 
 ## Capability coverage
 
@@ -100,4 +100,4 @@
 | WX-007 | weather | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | WX-008 | weather | 2 | 6 | 0 | 2 | 0 | 1 | 3 | 5 |
 | WX-009 | weather | 1 | 29 | 0 | 0 | 2 | 0 | 2 | 4 |
-| WX-010 | weather | 2 | 0 | 0 | 3 | 0 | 0 | 2 | 3 |
+| WX-010 | weather | 2 | 0 | 0 | 6 | 0 | 0 | 3 | 3 |

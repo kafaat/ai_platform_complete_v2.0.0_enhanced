@@ -4905,6 +4905,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/irrigation_authoritative_reservation.py",
         "services/sahool-platform/api/irrigation_authoritative_resolver.py",
         "services/sahool-platform/api/irrigation_path_query.py",
         "services/sahool-platform/api/irrigation_source_binding.py"
@@ -5390,6 +5391,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/irrigation_authoritative_reservation.py",
         "services/sahool-platform/api/irrigation_source_binding.py"
       ],
       "code_writers": [],

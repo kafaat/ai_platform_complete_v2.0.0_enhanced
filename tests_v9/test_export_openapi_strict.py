@@ -334,3 +334,21 @@ def test_import_time_state_path_is_redirected_to_a_temp_dir(tmp_path, monkeypatc
 def test_knowledge_graph_state_path_is_declared():
     mod = _load_module()
     assert mod.IMPORT_ENV_PATHS["knowledge-graph"] == {"KG_SQLITE_PATH": "kg.sqlite"}
+
+
+def test_knowledge_graph_export_never_inherits_a_postgres_opt_in(monkeypatch):
+    """Devin on #1728: a schema export must not open, create or seed a live graph database."""
+    mod = _load_module()
+    seen: dict = {}
+
+    def fake_run(cmd, **kwargs):
+        seen.update(kwargs["env"])
+        raise mod.subprocess.TimeoutExpired(cmd, 1)
+
+    monkeypatch.setenv("KG_STORE_BACKEND", "postgres")
+    monkeypatch.setenv("KG_DATABASE_URL", "postgresql://u@db.internal/kg")
+    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    mod.export_one("knowledge-graph", "services/knowledge-graph/main.py", timeout=1)
+    assert seen["KG_STORE_BACKEND"] == "sqlite"
+    assert "KG_DATABASE_URL" not in seen
+    assert seen["KG_SQLITE_PATH"].endswith("kg.sqlite")

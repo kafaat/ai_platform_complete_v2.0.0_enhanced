@@ -107,6 +107,12 @@ OPTIONAL = {
 IMPORT_ENV_PATHS = {
     "knowledge-graph": {"KG_SQLITE_PATH": "kg.sqlite"},
 }
+# Variables forced (str) or removed (None) in a child's copied environment. Importing the KG app
+# builds its store; a PostgreSQL opt-in inherited from the shell would make a schema export open,
+# create and seed that database (Devin on #1728). The scratch SQLite above is all it needs.
+IMPORT_ENV_OVERRIDES: dict[str, dict[str, str | None]] = {
+    "knowledge-graph": {"KG_STORE_BACKEND": "sqlite", "KG_DATABASE_URL": None},
+}
 
 
 class RegistryError(Exception):
@@ -217,6 +223,11 @@ def export_one(service: str, main_path: str, timeout: int = DEFAULT_TIMEOUT):
     env = dict(os.environ)
     for var, name in IMPORT_ENV_PATHS.get(service, {}).items():
         env[var] = os.path.join(state_dir, name)
+    for var, value in IMPORT_ENV_OVERRIDES.get(service, {}).items():
+        if value is None:
+            env.pop(var, None)
+        else:
+            env[var] = value
     try:
         try:
             proc = subprocess.run(
