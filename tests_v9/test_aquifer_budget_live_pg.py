@@ -1424,6 +1424,38 @@ async def _written(ctx) -> tuple[int, int]:
     )
 
 
+async def test_governed_reservation_uses_owner_activation_gate_by_default(live, monkeypatch):
+    """Omitting the optional injection must not omit production gate enforcement."""
+    from api import irrigation_activation_gate as gate
+
+    await _seed_governed_path(live, ("field", live["f1"]))
+    await _approved_budget(live)
+    start = PERIOD_START + HOUR
+    digest = (await _view(live, start=start)).budget_digest
+    calls = []
+
+    async def enforce(**kwargs):
+        calls.append("called")
+        if len(calls) == 1:
+            raise gate.IrrigationActivationNotEnabled("test", "revoked")
+        return {"enforced": True, "gate_state": "enabled"}
+
+    monkeypatch.setenv("IRR_F01_RESERVATION_ENFORCE_ACTIVATION", "1")
+    monkeypatch.setattr(gate, "enforce_or_raise", enforce)
+    with pytest.raises(gate.IrrigationActivationNotEnabled):
+        await _reserve_governed(
+            live, target_id=live["f1"], start=start, flow="10", ref="gate-deny", digest=digest
+        )
+    assert calls == ["called"]
+    assert await _written(live) == (0, 0)
+    outcome = await _reserve_governed(
+        live, target_id=live["f1"], start=start, flow="10", ref="gate-admit", digest=digest
+    )
+    assert len(outcome.reservation_ids) == 2
+    assert calls == ["called", "called"]
+    assert await _written(live) == (1, 2)
+
+
 async def test_governed_reservation_charges_the_approved_share_of_a_well_field(live):
     await _seed_governed_path(live, ("field", live["f1"]))
     await _approved_budget(live)
