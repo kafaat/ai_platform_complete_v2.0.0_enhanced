@@ -44,6 +44,8 @@ COMPENSATION = {
     "test_member_that_may_have_executed_is_held_and_flagged[active]",
     "test_member_that_may_have_executed_is_held_and_flagged[reserved_with_activation_history]",
     "test_member_that_may_have_executed_is_held_and_flagged[sibling_cancelled_after_activation]",
+    "test_elapsed_partial_recovery_members_are_not_silently_expired",
+    "test_expiry_rechecks_a_hold_committed_after_candidate_snapshot",
     "test_partial_recovery_replay_is_idempotent_and_other_operations_conflict",
     "test_concurrent_partial_recovery_produces_one_outcome",
     "test_terminal_member_never_changes_during_partial_recovery",
