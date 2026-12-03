@@ -1562,8 +1562,7 @@ async def test_governed_reservation_refuses_well_origin_without_field_binding(li
     assert await _written(live) == (0, 0)
 
 
-async def test_governed_reservation_of_a_field_without_a_well_is_unchanged(live):
-    """Control: actual non-well origin, no digest and no aquifer charge."""
+async def _seed_governed_canal(live):
     no_well = f"aq-nowell-{uuid4()}"
     surface_source = uuid4()
     await live["admin"].execute(
@@ -1580,6 +1579,12 @@ async def test_governed_reservation_of_a_field_without_a_well_is_unchanged(live)
         live["n4"],
     )
     await _seed_governed_path(live, ("field", no_well), origin="n4")
+    return no_well, surface_source
+
+
+async def test_governed_reservation_of_a_field_without_a_well_is_unchanged(live):
+    """Control: actual non-well origin, no digest and no aquifer charge."""
+    no_well, _ = await _seed_governed_canal(live)
     await _approved_budget(live)
     outcome = await _reserve_governed(
         live, target_id=no_well, start=PERIOD_START + HOUR, flow="1000", ref="governed-no-well"
@@ -1593,6 +1598,67 @@ async def test_governed_reservation_of_a_field_without_a_well_is_unchanged(live)
     )
     assert factors == "{}"
     assert (await _view(live)).unsettled_reserved_m3 == Decimal("0")
+
+
+async def _change_canal_origin(live, surface_source, change):
+    if change == "node_binding":
+        await live["admin"].execute(
+            "UPDATE irrigation_hydraulic_nodes SET water_source_id=$1 WHERE tenant_id=$2 AND id=$3",
+            live["source"],
+            live["tenant"],
+            live["n4"],
+        )
+    else:
+        await live["admin"].execute(
+            "UPDATE irrigation_water_sources SET source_type='well' WHERE tenant_id=$1 AND id=$2",
+            live["tenant"],
+            surface_source,
+        )
+
+
+@pytest.mark.parametrize("change", ["node_binding", "source_type"])
+async def test_governed_reservation_rechecks_origin_after_activation(live, monkeypatch, change):
+    from api import irrigation_activation_gate as gate
+
+    target, surface_source = await _seed_governed_canal(live)
+    dispatches = []
+
+    async def enforce(**kwargs):
+        await _change_canal_origin(live, surface_source, change)
+        return {"enforced": True, "gate_state": "enabled"}
+
+    async def request_dispatch(self, conn, **kwargs):
+        dispatches.append(kwargs["evaluation_id"])
+        return "aquifer-cert"
+
+    monkeypatch.setenv("IRR_F01_RESERVATION_ENFORCE_ACTIVATION", "1")
+    monkeypatch.setattr(gate, "enforce_or_raise", enforce)
+    monkeypatch.setattr(_Port, "request_dispatch", request_dispatch)
+    with pytest.raises(ValueError, match="^AQUIFER_FIELD_SOURCE_BINDING_REQUIRED$"):
+        await _reserve_governed(
+            live, target_id=target, start=PERIOD_START + HOUR, flow="10", ref="rebound-canal"
+        )
+    assert await _written(live) == (0, 0)
+    assert dispatches == []
+
+
+@pytest.mark.parametrize("change", ["node_binding", "source_type"])
+async def test_governed_reservation_locks_canal_origin_until_commit(live, monkeypatch, change):
+    target, surface_source = await _seed_governed_canal(live)
+
+    async def request_dispatch(self, conn, **kwargs):
+        with pytest.raises(asyncpg.LockNotAvailableError):
+            async with live["admin"].transaction():
+                await live["admin"].execute("SET LOCAL lock_timeout = '250ms'")
+                await _change_canal_origin(live, surface_source, change)
+        return "aquifer-cert"
+
+    monkeypatch.setattr(_Port, "request_dispatch", request_dispatch)
+    outcome = await _reserve_governed(
+        live, target_id=target, start=PERIOD_START + HOUR, flow="10", ref="locked-canal"
+    )
+    assert len(outcome.reservation_ids) == 2
+    await _change_canal_origin(live, surface_source, change)
 
 
 async def test_governed_reservation_resolves_a_management_zone_to_its_field(live):

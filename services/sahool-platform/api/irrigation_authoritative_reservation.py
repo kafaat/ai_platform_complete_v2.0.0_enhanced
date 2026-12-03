@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
+from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -37,14 +38,17 @@ WHERE tenant_id = $1::uuid AND zone_id = $2
 LIMIT 2
 """
 
-# A missing field assignment must not make a known well origin unbudgeted.
-ORIGIN_SOURCE_SQL = """
-SELECT n.water_source_id, s.source_type
-FROM irrigation_hydraulic_nodes n
-LEFT JOIN irrigation_water_sources s
-  ON (s.id, s.tenant_id) = (n.water_source_id, n.tenant_id)
-WHERE n.tenant_id = $1 AND n.project_id = $2 AND n.id = $3
-  AND n.node_type = 'source'
+# Lock the binding first, then read the current source type in a fresh statement.
+LOCK_ORIGIN_NODE_SQL = """
+SELECT water_source_id FROM irrigation_hydraulic_nodes
+WHERE tenant_id = $1 AND project_id = $2 AND id = $3 AND node_type = 'source'
+FOR SHARE
+"""
+
+LOCK_ORIGIN_SOURCE_SQL = """
+SELECT source_type FROM irrigation_water_sources
+WHERE tenant_id = $1 AND id = $2
+FOR SHARE
 """
 
 
@@ -56,6 +60,24 @@ async def _target_field_id(conn: Any, *, tenant_id: UUID, target_type: str, targ
         if len(rows) == 1 and rows[0]["field_id"]:
             return str(rows[0]["field_id"])
     raise ValueError("AQUIFER_TARGET_FIELD_UNRESOLVED")
+
+
+async def _validate_unbudgeted_origin(
+    conn: Any, tenant_id: UUID, project_id: UUID, origin_id: UUID
+) -> None:
+    # PostgreSQL holds these locks through the caller's commit. Protect both the
+    # node's source ID and the linked source's classification from concurrent edits.
+    node = await conn.fetchrow(LOCK_ORIGIN_NODE_SQL, tenant_id, project_id, origin_id)
+    if node is None:
+        raise ValueError("WATER_SOURCE_BINDING_UNRESOLVED")
+    source_id = node["water_source_id"]
+    if source_id is None:
+        return
+    source_type = await conn.fetchval(LOCK_ORIGIN_SOURCE_SQL, tenant_id, source_id)
+    if source_type is None:
+        raise ValueError("WATER_SOURCE_BINDING_UNRESOLVED")
+    if source_type == "well":
+        raise ValueError("AQUIFER_FIELD_SOURCE_BINDING_REQUIRED")
 
 
 async def reserve_authoritative_intent(
@@ -104,6 +126,7 @@ async def reserve_authoritative_intent(
     )
     resources = resolved.resources
     resolve_budget = None
+    validate_locked_resources = None
     if blocker == AQUIFER_ALLOCATION_UNVERIFIED:
         if not isinstance(aquifer_budget_digest, str) or not aquifer_budget_digest.strip():
             raise ValueError("AQUIFER_BUDGET_DIGEST_REQUIRED")
@@ -126,15 +149,9 @@ async def reserve_authoritative_intent(
         # "water_source_binding_unresolved": no tenant scope or a failed read — never guess.
         raise ValueError("WATER_SOURCE_BINDING_UNRESOLVED")
     elif resolved.node_types and resolved.node_types[0] == "source":
-        origin = await conn.fetchrow(
-            ORIGIN_SOURCE_SQL, tenant_id, project_id, resolved.path_node_ids[0]
+        validate_locked_resources = partial(
+            _validate_unbudgeted_origin, conn, tenant_id, project_id, resolved.path_node_ids[0]
         )
-        if origin is None or (
-            origin["water_source_id"] is not None and origin["source_type"] is None
-        ):
-            raise ValueError("WATER_SOURCE_BINDING_UNRESOLVED")
-        if origin["source_type"] == "well":
-            raise ValueError("AQUIFER_FIELD_SOURCE_BINDING_REQUIRED")
     return await reserve_and_request_dispatch_db(
         conn,
         tenant_id=tenant_id,
@@ -152,5 +169,6 @@ async def reserve_authoritative_intent(
         activation_guard=(
             activation_guard if activation_guard is not None else build_activation_guard()
         ),
+        validate_locked_resources=validate_locked_resources,
         resolve_period_volume_budget=resolve_budget,
     )
