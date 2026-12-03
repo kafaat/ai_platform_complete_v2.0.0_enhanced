@@ -875,3 +875,31 @@ def test_multiple_editions_require_an_explicit_local_adoption_edition():
                 adoption=(replace(adoption, version="v2"),),
             )
         )
+
+
+@pytest.mark.parametrize(
+    "max_age_days, observed_on, verdict, reason",
+    [
+        (None, date(2027, 1, 1), "incomplete", "observation_in_future"),
+        (365, date(2027, 1, 1), "incomplete", "observation_in_future"),
+        (None, ON, "compliant", None),
+        (None, None, "compliant", None),
+        (365, None, "incomplete", "observation_date_missing"),
+        (365, date(2020, 1, 1), "incomplete", "observation_stale"),
+        (365, ON, "compliant", None),
+        (None, date(2020, 1, 1), "compliant", None),
+    ],
+)
+def test_observation_cannot_postdate_evaluation_without_an_age_limit(
+    max_age_days, observed_on, verdict, reason
+):
+    standard = _std("v1", date(2000, 1, 1))
+    standard = replace(standard, clauses=(replace(standard.clauses[0], max_age_days=max_age_days),))
+    report = evaluate_standards(
+        [standard], [_obs("ece_ds_m", 3.0, "dS/m", observed_on=observed_on)], on=ON
+    )
+    assert report.verdict == verdict
+    if reason is not None:
+        assert report.results[0].reason == reason
+    if reason == "observation_in_future":
+        assert report.results[0].evidence["observed"]["age_days"] < 0
