@@ -1548,10 +1548,36 @@ async def test_governed_reservation_refuses_a_synthetic_only_budget(live):
     assert await _written(live) == (0, 0)
 
 
-async def test_governed_reservation_of_a_field_without_a_well_is_unchanged(live):
-    """Control: no well assignment, no digest, no budget resource, no aquifer charge."""
+async def test_governed_reservation_refuses_well_origin_without_field_binding(live):
+    """The persisted well origin is not made unbudgeted by a missing field binding."""
     no_well = f"aq-nowell-{uuid4()}"
     await _seed_governed_path(live, ("field", no_well))
+    await _approved_budget(live)
+    with pytest.raises(ValueError, match="^AQUIFER_FIELD_SOURCE_BINDING_REQUIRED$"):
+        await _reserve_governed(
+            live, target_id=no_well, start=PERIOD_START + HOUR, flow="10", ref="unbound-well"
+        )
+    assert await _written(live) == (0, 0)
+
+
+async def test_governed_reservation_of_a_field_without_a_well_is_unchanged(live):
+    """Control: actual non-well origin, no digest and no aquifer charge."""
+    no_well = f"aq-nowell-{uuid4()}"
+    surface_source = uuid4()
+    await live["admin"].execute(
+        "INSERT INTO irrigation_water_sources (id, tenant_id, project_id, source_type, name) "
+        "VALUES ($1,$2,$3,'canal','cert-canal')",
+        surface_source,
+        live["tenant"],
+        live["project"],
+    )
+    await live["admin"].execute(
+        "UPDATE irrigation_hydraulic_nodes SET water_source_id=$1 WHERE tenant_id=$2 AND id=$3",
+        surface_source,
+        live["tenant"],
+        live["n4"],
+    )
+    await _seed_governed_path(live, ("field", no_well), origin="n4")
     await _approved_budget(live)
     outcome = await _reserve_governed(
         live, target_id=no_well, start=PERIOD_START + HOUR, flow="1000", ref="governed-no-well"
