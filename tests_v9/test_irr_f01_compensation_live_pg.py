@@ -503,6 +503,28 @@ async def test_member_that_may_have_executed_is_held_and_flagged(live, evidence)
     assert await _group_state(live, args["reservation_ids"]) == after
 
 
+async def test_elapsed_partial_recovery_members_are_not_silently_expired(live):
+    from api import irrigation_reservation_lifecycle as lifecycle
+
+    args, m = await _reserve_group(live, ("n1", "n2", "n3"))
+    await _seed(live, m["n1"], "cancelled")
+    await _seed(live, m["n3"], "active")
+    async with live["app"].transaction():
+        outcome = await _adapter()[0].compensate_dispatch_failure(live["app"], **args)
+    assert outcome.held_for_reconciliation_ids == _ids(m["n2"], m["n3"])
+    before = await _group_state(live, args["reservation_ids"])
+    async with live["app"].transaction():
+        assert await lifecycle.expire_due(live["app"], tenant_id=live["tenant"], now=END) == 0
+        held = await lifecycle.held_partial_recovery(
+            live["app"], tenant_id=live["tenant"], now=END, limit=2
+        )
+        assert _ids(*held) == _ids(m["n2"], m["n3"])
+        assert await lifecycle.held_partial_recovery(
+            live["app"], tenant_id=uuid4(), now=END
+        ) == []
+    assert await _group_state(live, args["reservation_ids"]) == before
+
+
 async def test_partial_recovery_replay_is_idempotent_and_other_operations_conflict(live):
     compensate = _adapter()[0].compensate_dispatch_failure
     args, m = await _reserve_group(live, ("n1", "n2", "n3"))

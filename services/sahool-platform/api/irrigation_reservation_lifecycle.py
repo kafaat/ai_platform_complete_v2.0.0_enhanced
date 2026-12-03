@@ -20,14 +20,32 @@ _BUDGETED = """EXISTS (
     WHERE e.evaluation_id = r.evaluation_id AND e.tenant_id = r.tenant_id
       AND (e.derating_factors -> 'period_volume_budgets') ? (r.resource_node_id::text))"""
 
+# Consume only the existing compensation record for this exact tenant, evaluation and
+# member. The record says execution may have occurred; elapsed time cannot prove
+# otherwise. Do not treat an unrelated group's flag as evidence.
+_PARTIAL_HELD = """EXISTS (
+    SELECT 1 FROM events e
+    WHERE e.tenant_id = r.tenant_id AND e.entity_type = 'operation'
+      AND e.entity_id = r.evaluation_id::text
+      AND e.event_type = 'irrigation.reservation.partially_terminal_recovered'
+      AND e.payload -> 'reconciliation_required' = 'true'::jsonb
+      AND (e.payload -> 'held_for_reconciliation_ids') ? (r.reservation_id::text))"""
+
 EXPIRED_SQL = f"""SELECT r.reservation_id FROM irrigation_resource_reservations r
 WHERE r.tenant_id=$1 AND r.state='reserved' AND upper(r.active_interval) <= $2
-  AND NOT {_BUDGETED}
+  AND NOT {_BUDGETED} AND NOT {_PARTIAL_HELD}
 FOR UPDATE OF r SKIP LOCKED"""
 
 HELD_FOR_RECONCILIATION_SQL = f"""SELECT r.reservation_id FROM irrigation_resource_reservations r
 WHERE r.tenant_id=$1 AND r.state IN ('reserved', 'active') AND upper(r.active_interval) <= $2
   AND {_BUDGETED}
+ORDER BY upper(r.active_interval), r.reservation_id
+LIMIT $3"""
+
+
+HELD_PARTIAL_RECOVERY_SQL = f"""SELECT r.reservation_id FROM irrigation_resource_reservations r
+WHERE r.tenant_id=$1 AND r.state IN ('reserved', 'active') AND upper(r.active_interval) <= $2
+  AND {_PARTIAL_HELD}
 ORDER BY upper(r.active_interval), r.reservation_id
 LIMIT $3"""
 
@@ -75,4 +93,15 @@ async def held_for_reconciliation(
         raise ValueError("reconciliation limit must be positive")
     instant = now or datetime.now(UTC)
     rows = await conn.fetch(HELD_FOR_RECONCILIATION_SQL, tenant_id, instant, limit)
+    return [row["reservation_id"] for row in rows]
+
+
+async def held_partial_recovery(
+    conn: Any, *, tenant_id: UUID, now: datetime | None = None, limit: int = 1
+) -> list[UUID]:
+    """Elapsed live members named in an existing partial-recovery record."""
+    if limit < 1:
+        raise ValueError("partial recovery limit must be positive")
+    instant = now or datetime.now(UTC)
+    rows = await conn.fetch(HELD_PARTIAL_RECOVERY_SQL, tenant_id, instant, limit)
     return [row["reservation_id"] for row in rows]

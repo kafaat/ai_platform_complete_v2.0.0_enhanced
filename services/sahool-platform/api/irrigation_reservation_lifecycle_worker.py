@@ -14,7 +14,11 @@ import sys
 from datetime import UTC, datetime
 from uuid import UUID
 
-from api.irrigation_reservation_lifecycle import expire_due, held_for_reconciliation
+from api.irrigation_reservation_lifecycle import (
+    expire_due,
+    held_for_reconciliation,
+    held_partial_recovery,
+)
 from api.worker_heartbeat import HeartbeatState
 from shared.startup_retry import retry_startup_connect
 
@@ -60,6 +64,7 @@ async def expire_all_tenants(pool) -> int:
     """Run one bounded sweep; requires the dedicated cross-tenant worker DB role."""
     total = 0
     held_tenants = 0
+    partial_tenants = 0
     async with pool.acquire() as conn:
         tenant_rows = await conn.fetch(
             """SELECT DISTINCT tenant_id
@@ -80,8 +85,12 @@ async def expire_all_tenants(pool) -> int:
                 # The hold is not a settlement or an expiry and must not inflate progress.
                 if await held_for_reconciliation(conn, tenant_id=tenant_id, now=now, limit=1):
                     held_tenants += 1
+                if await held_partial_recovery(conn, tenant_id=tenant_id, now=now):
+                    partial_tenants += 1
     if held_tenants:
         logger.warning("AQUIFER_RECONCILIATION_REQUIRED affected_tenants=%s", held_tenants)
+    if partial_tenants:
+        logger.warning("PARTIAL_RECOVERY_RECONCILIATION_REQUIRED affected_tenants=%s", partial_tenants)
     return total
 
 
