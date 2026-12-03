@@ -32,7 +32,7 @@
       "raw": 3577
     },
     "test_dependency_files": 2139,
-    "test_dependency_edges": 5867,
+    "test_dependency_edges": 5868,
     "test_dependency_bounded_files": 1235,
     "test_dependency_unresolved_relations": 587
   },
@@ -68439,6 +68439,11 @@
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
           "line": 7
+        },
+        {
+          "source": "services/sahool-platform/core/irrigation_water_analysis.py",
+          "kind": "import",
+          "line": 674
         },
         {
           "source": "services/soil-service/plan_origin.py",
