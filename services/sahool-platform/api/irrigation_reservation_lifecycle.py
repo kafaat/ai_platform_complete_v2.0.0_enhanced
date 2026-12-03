@@ -26,7 +26,7 @@ WHERE r.tenant_id=$1 AND r.state='reserved' AND upper(r.active_interval) <= $2
 FOR UPDATE OF r SKIP LOCKED"""
 
 HELD_FOR_RECONCILIATION_SQL = f"""SELECT r.reservation_id FROM irrigation_resource_reservations r
-WHERE r.tenant_id=$1 AND r.state='reserved' AND upper(r.active_interval) <= $2
+WHERE r.tenant_id=$1 AND r.state IN ('reserved', 'active') AND upper(r.active_interval) <= $2
   AND {_BUDGETED}
 ORDER BY upper(r.active_interval), r.reservation_id
 LIMIT $3"""
@@ -70,7 +70,7 @@ async def expire_due(conn: Any, *, tenant_id: UUID, now: datetime | None = None)
 async def held_for_reconciliation(
     conn: Any, *, tenant_id: UUID, now: datetime | None = None, limit: int | None = None
 ) -> list[UUID]:
-    """Elapsed budgeted reservations awaiting settlement; optionally bound the result."""
+    """Elapsed reserved or active budgeted rows awaiting reconciliation; bound the result."""
     if limit is not None and limit < 1:
         raise ValueError("reconciliation limit must be positive")
     instant = now or datetime.now(UTC)
