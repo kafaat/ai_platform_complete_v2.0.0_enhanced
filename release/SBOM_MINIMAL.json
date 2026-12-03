@@ -5285,7 +5285,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bd98e81f6ecdc0350305a02893b612bc2d8567fa450b4a7dea81429ca81b1f3d"
+          "content": "1b04840dbf3556d4dbc912ea0adaabecb39bf340df675d8b3570214e14e15138"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -27645,7 +27645,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8600a77b915604b9fd49524a2d6e7b3c89204aa015b83f18b9720f0d2258622c"
+          "content": "a63e9ee332285a6c52eb98793bae97264fd1c4d23e66aaf91b6d583150fad2ac"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_reservation_lifecycle.py",
@@ -27655,7 +27655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "294f9e81a1da3e72066a6071ed8ae2780c7a9c9cf5dfdb6313b0ee38fb9eef9f"
+          "content": "88126087c8a612e23992aa2c099eb923f957debfacbd72583a2dd4bfc54b9f67"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_reservation_lifecycle_worker.py",

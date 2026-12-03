@@ -3262,6 +3262,7 @@
         "services/sahool-platform/api/event_replay.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/irrigation_execution_request_port.py",
+        "services/sahool-platform/api/irrigation_reservation_lifecycle.py",
         "services/sahool-platform/api/routers/admin.py",
         "services/sahool-platform/api/routers/field_workspace_timeline.py",
         "services/sahool-platform/api/routers/fields.py",

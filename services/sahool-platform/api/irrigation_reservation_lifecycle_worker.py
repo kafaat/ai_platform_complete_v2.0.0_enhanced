@@ -75,7 +75,7 @@ async def expire_all_tenants(pool) -> int:
     for row in tenant_rows:
         tenant_id = UUID(str(row["tenant_id"]))
         async with pool.acquire() as conn:
-            async with conn.transaction():
+            async with conn.transaction(isolation="read_committed"):
                 await conn.execute(
                     "SELECT set_config('app.current_tenant', $1, true)", str(tenant_id)
                 )
@@ -90,7 +90,9 @@ async def expire_all_tenants(pool) -> int:
     if held_tenants:
         logger.warning("AQUIFER_RECONCILIATION_REQUIRED affected_tenants=%s", held_tenants)
     if partial_tenants:
-        logger.warning("PARTIAL_RECOVERY_RECONCILIATION_REQUIRED affected_tenants=%s", partial_tenants)
+        logger.warning(
+            "PARTIAL_RECOVERY_RECONCILIATION_REQUIRED affected_tenants=%s", partial_tenants
+        )
     return total
 
 

@@ -36,6 +36,10 @@ WHERE r.tenant_id=$1 AND r.state='reserved' AND upper(r.active_interval) <= $2
   AND NOT {_BUDGETED} AND NOT {_PARTIAL_HELD}
 FOR UPDATE OF r SKIP LOCKED"""
 
+LOCKED_PARTIAL_HOLDS_SQL = f"""SELECT r.reservation_id FROM irrigation_resource_reservations r
+WHERE r.tenant_id=$1 AND r.reservation_id=ANY($2::uuid[]) AND {_PARTIAL_HELD}"""
+
+
 HELD_FOR_RECONCILIATION_SQL = f"""SELECT r.reservation_id FROM irrigation_resource_reservations r
 WHERE r.tenant_id=$1 AND r.state IN ('reserved', 'active') AND upper(r.active_interval) <= $2
   AND {_BUDGETED}
@@ -74,15 +78,25 @@ async def transition(
 async def expire_due(conn: Any, *, tenant_id: UUID, now: datetime | None = None) -> int:
     instant = now or datetime.now(UTC)
     rows = await conn.fetch(EXPIRED_SQL, tenant_id, instant)
-    for row in rows:
+    if not rows:
+        return 0
+    candidate_ids = [row["reservation_id"] for row in rows]
+    # Compensation locks the same reservation rows. In READ COMMITTED, a new
+    # statement sees a hold committed after the candidate query's snapshot.
+    held_rows = await conn.fetch(LOCKED_PARTIAL_HOLDS_SQL, tenant_id, candidate_ids)
+    held_ids = {row["reservation_id"] for row in held_rows}
+    expiring_ids = [
+        reservation_id for reservation_id in candidate_ids if reservation_id not in held_ids
+    ]
+    for reservation_id in expiring_ids:
         await transition(
             conn,
             tenant_id=tenant_id,
-            reservation_id=row["reservation_id"],
+            reservation_id=reservation_id,
             target_state="expired",
             reason="interval_elapsed",
         )
-    return len(rows)
+    return len(expiring_ids)
 
 
 async def held_for_reconciliation(

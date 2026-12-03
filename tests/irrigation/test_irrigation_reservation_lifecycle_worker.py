@@ -32,7 +32,8 @@ class _Conn:
     async def execute(self, sql, *args):
         self.executed.append((sql, args))
 
-    def transaction(self):
+    def transaction(self, *, isolation):
+        assert isolation == "read_committed"
         return _Tx()
 
 
