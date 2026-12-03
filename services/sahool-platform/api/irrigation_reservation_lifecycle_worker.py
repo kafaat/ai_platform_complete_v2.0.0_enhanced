@@ -11,9 +11,10 @@ import asyncio
 import logging
 import os
 import sys
+from datetime import UTC, datetime
 from uuid import UUID
 
-from api.irrigation_reservation_lifecycle import expire_due
+from api.irrigation_reservation_lifecycle import expire_due, held_for_reconciliation
 from api.worker_heartbeat import HeartbeatState
 from shared.startup_retry import retry_startup_connect
 
@@ -58,6 +59,7 @@ def run_probe() -> int:
 async def expire_all_tenants(pool) -> int:
     """Run one bounded sweep; requires the dedicated cross-tenant worker DB role."""
     total = 0
+    held_tenants = 0
     async with pool.acquire() as conn:
         tenant_rows = await conn.fetch(
             """SELECT DISTINCT tenant_id
@@ -72,7 +74,14 @@ async def expire_all_tenants(pool) -> int:
                 await conn.execute(
                     "SELECT set_config('app.current_tenant', $1, true)", str(tenant_id)
                 )
-                total += await expire_due(conn, tenant_id=tenant_id)
+                now = datetime.now(UTC)
+                total += await expire_due(conn, tenant_id=tenant_id, now=now)
+                # Probe only for existence, not an unbounded list of held reservations.
+                # The hold is not a settlement or an expiry and must not inflate progress.
+                if await held_for_reconciliation(conn, tenant_id=tenant_id, now=now, limit=1):
+                    held_tenants += 1
+    if held_tenants:
+        logger.warning("AQUIFER_RECONCILIATION_REQUIRED affected_tenants=%s", held_tenants)
     return total
 
 
