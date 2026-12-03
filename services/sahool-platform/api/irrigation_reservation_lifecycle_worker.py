@@ -64,7 +64,7 @@ async def expire_all_tenants(pool) -> int:
         tenant_rows = await conn.fetch(
             """SELECT DISTINCT tenant_id
                  FROM irrigation_resource_reservations
-                WHERE state='reserved' AND upper(active_interval) <= NOW()
+                WHERE state IN ('reserved', 'active') AND upper(active_interval) <= NOW()
                 ORDER BY tenant_id"""
         )
     for row in tenant_rows:
