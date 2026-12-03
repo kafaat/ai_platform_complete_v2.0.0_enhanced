@@ -226,21 +226,22 @@ def evaluate_clause(
         return ClauseResult(
             **base, status="not_evaluated", reason="observation_date_not_a_date", evidence=evidence
         )
-    if clause.max_age_days is not None:
-        if observation.observed_on is None:
-            return ClauseResult(
-                **base, status="not_evaluated", reason="observation_date_missing", evidence=evidence
-            )
+    if observation.observed_on is not None:
         age = (on - observation.observed_on).days
-        evidence["observed"]["age_days"] = age
+        if clause.max_age_days is not None or age < 0:
+            evidence["observed"]["age_days"] = age
         if age < 0:
             return ClauseResult(
                 **base, status="not_evaluated", reason="observation_in_future", evidence=evidence
             )
-        if age > clause.max_age_days:
+        if clause.max_age_days is not None and age > clause.max_age_days:
             return ClauseResult(
                 **base, status="not_evaluated", reason="observation_stale", evidence=evidence
             )
+    elif clause.max_age_days is not None:
+        return ClauseResult(
+            **base, status="not_evaluated", reason="observation_date_missing", evidence=evidence
+        )
 
     value = float(observation.value)
     if clause.limit_kind == "bands":
