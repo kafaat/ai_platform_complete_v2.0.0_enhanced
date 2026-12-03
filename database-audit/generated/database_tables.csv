@@ -71,7 +71,7 @@ equipment_maintenance,v23_equipment.sql,27,True,False,False,0,False,True,2,1
 equipment_telemetry_frames,v109_phase9_iot_execution_adapters.sql,115,True,True,True,1,True,False,0,0
 erp_reconciliation_ledger,v210_erp_reconciliation_ledger.sql,214,True,True,True,1,True,False,1,1
 event_outbox,v11_events_bus.sql,14,False,True,True,1,True,False,2,2
-events,v11_events_bus.sql,14,True,True,False,1,False,True,9,2
+events,v11_events_bus.sql,14,True,True,False,1,False,True,10,2
 evidence_graph_edges,v149_evidence_graph_nodes_edges.sql,154,True,True,True,1,True,False,1,1
 evidence_graph_nodes,v149_evidence_graph_nodes_edges.sql,154,True,True,True,1,True,False,1,1
 execution_ledger,v68_execution_ledger.sql,73,True,False,False,0,False,True,5,2

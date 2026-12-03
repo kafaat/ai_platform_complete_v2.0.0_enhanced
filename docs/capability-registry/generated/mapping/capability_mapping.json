@@ -34,7 +34,7 @@
     "test_dependency_files": 2140,
     "test_dependency_edges": 5882,
     "test_dependency_bounded_files": 1235,
-    "test_dependency_unresolved_relations": 587
+    "test_dependency_unresolved_relations": 589
   },
   "capabilities": [
     {
@@ -76743,7 +76743,7 @@
         {
           "source": "services/sahool-platform/api/worker_heartbeat.py",
           "kind": "import",
-          "line": 80
+          "line": 81
         }
       ],
       "unresolved": []
@@ -91128,7 +91128,15 @@
           "import": "api.irrigation_execution_request_port"
         },
         {
-          "line": 622,
+          "line": 507,
+          "import": "api"
+        },
+        {
+          "line": 527,
+          "import": "api"
+        },
+        {
+          "line": 668,
           "import": "api.irrigation_execution_request_port"
         }
       ]

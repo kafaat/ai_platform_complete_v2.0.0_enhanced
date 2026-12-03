@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 874,
+      "evidence_count": 875,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -385,6 +385,7 @@
         "services/sahool-platform/api/irrigation_observations.py",
         "services/sahool-platform/api/irrigation_recommendation_policy.py",
         "services/sahool-platform/api/irrigation_reservation_adapter.py",
+        "services/sahool-platform/api/irrigation_reservation_lifecycle.py",
         "services/sahool-platform/api/irrigation_reservation_lifecycle_worker.py",
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/irrigation_source_binding.py",
@@ -922,7 +923,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 619,
+      "evidence_count": 620,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1158,6 +1159,7 @@
         "services/sahool-platform/api/irrigation_manual_execution.py",
         "services/sahool-platform/api/irrigation_models.py",
         "services/sahool-platform/api/irrigation_recommendation_policy.py",
+        "services/sahool-platform/api/irrigation_reservation_lifecycle.py",
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/irrigation_source_binding.py",
         "services/sahool-platform/api/irrigation_state_guard.py",
@@ -3501,10 +3503,10 @@
         "services/sahool-platform/api/irrigation_manual_execution.py",
         "services/sahool-platform/api/irrigation_models.py",
         "services/sahool-platform/api/irrigation_recommendation_policy.py",
-        "services/sahool-platform/api/irrigation_runtime_orchestrator.py"
+        "services/sahool-platform/api/irrigation_reservation_lifecycle.py"
       ],
-      "source_evidence_count": 874,
-      "target_evidence_count": 619,
+      "source_evidence_count": 875,
+      "target_evidence_count": 620,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3615,7 +3617,7 @@
         "services/sahool-platform/tests/test_crop_decision_bridge.py",
         "services/sahool-platform/tests/test_crop_decision_candidate_endpoint.py"
       ],
-      "source_evidence_count": 619,
+      "source_evidence_count": 620,
       "target_evidence_count": 217,
       "static_supported": true,
       "runtime_verified": false
@@ -3978,5 +3980,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "c60a92e1485b0c0d19dac7634f5740d805c7e43baa036524f810f9ce2c4f56ce"
+  "content_sha256": "11748c50bfedec3392075dc1f9607610db63506d8c79a25103e78f3ad0ed44db"
 }

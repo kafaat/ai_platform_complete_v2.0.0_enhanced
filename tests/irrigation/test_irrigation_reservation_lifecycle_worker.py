@@ -32,7 +32,8 @@ class _Conn:
     async def execute(self, sql, *args):
         self.executed.append((sql, args))
 
-    def transaction(self):
+    def transaction(self, *, isolation):
+        assert isolation == "read_committed"
         return _Tx()
 
 
@@ -154,10 +155,11 @@ HELD = UUID("33333333-3333-3333-3333-333333333333")
 
 
 class _ReconciliationConn(_Conn):
-    def __init__(self, *, held=True, fail=False):
+    def __init__(self, *, held=True, fail=False, partial=False):
         super().__init__()
         self.held = held
         self.fail = fail
+        self.partial = partial
         self.scope = None
         self.reads = []
         self.expiry_cutoffs = {}
@@ -169,6 +171,10 @@ class _ReconciliationConn(_Conn):
         if "NOT EXISTS" in sql:
             self.expiry_cutoffs[args[0]] = args[1]
             return []
+        if "period_volume_budgets" not in sql:
+            assert "partially_terminal_recovered" in sql
+            assert args[2] == 1 and self.expiry_cutoffs[args[0]] == args[1]
+            return [{"reservation_id": HELD}] if self.partial and args[0] == TENANT else []
         assert "period_volume_budgets" in sql
         assert self.expiry_cutoffs[args[0]] == args[1]
         if self.fail:
@@ -210,3 +216,11 @@ def test_failed_reconciliation_read_is_not_reported_as_healthy(tmp_path, monkeyp
     data = read(worker.WORKER_NAME)
     assert data["current_state"] == "failed"
     assert "reconciliation read unavailable" in data["last_error"]
+
+
+def test_partial_recovery_warning_is_distinct_and_not_expiry(caplog):
+    conn = _ReconciliationConn(held=False, partial=True)
+    assert asyncio.run(worker.expire_all_tenants(_Pool(conn))) == 0
+    assert "PARTIAL_RECOVERY_RECONCILIATION_REQUIRED affected_tenants=1" in caplog.text
+    assert "AQUIFER_RECONCILIATION_REQUIRED" not in caplog.text
+    assert str(HELD) not in caplog.text and str(TENANT) not in caplog.text
