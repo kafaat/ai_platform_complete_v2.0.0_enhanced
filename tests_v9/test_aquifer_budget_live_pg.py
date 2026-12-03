@@ -1759,7 +1759,9 @@ async def test_elapsed_active_aquifer_reservation_requires_reconciliation(live):
     after_window = PERIOD_START + 2 * HOUR + timedelta(minutes=1)
     await _scope(app, tenant)
     assert await lifecycle.held_for_reconciliation(app, tenant_id=tenant, now=PERIOD_START) == []
-    assert await lifecycle.expire_due(app, tenant_id=tenant, now=after_window) == 0
+    async with app.transaction(isolation="read_committed"):
+        await _scope(app, tenant)
+        assert await lifecycle.expire_due(app, tenant_id=tenant, now=after_window) == 0
     assert await lifecycle.held_for_reconciliation(
         app, tenant_id=tenant, now=after_window, limit=1
     ) == [reservation]
