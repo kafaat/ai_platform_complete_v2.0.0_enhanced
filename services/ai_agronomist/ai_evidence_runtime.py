@@ -9,7 +9,7 @@ import re
 import uuid
 from collections.abc import Callable
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import quote
 
@@ -1031,7 +1031,37 @@ def _guardrail_result(mode: str, generation_status: str) -> dict[str, Any]:
     }
 
 
-def _grounding_context_text(annotations: dict[str, Any]) -> str:
+def _redacted_spectral_value(name: str, value: int | float) -> str | None:
+    """Keep typed index values short enough for the normal external redactor."""
+    """Use short numeric tokens for canonical readings in the redacted prompt."""
+    if name == "msi":
+        if value < 0:
+            return None
+    elif not -1 <= value <= 1:
+        return None
+
+    magnitude = abs(value)
+    try:
+        if magnitude >= 100 or 0 < magnitude < 0.00001:
+            return f"{value:.5e}"
+        return f"{value:.5f}".rstrip("0").rstrip(".")
+    except OverflowError:
+        return None
+
+
+def _redacted_spectral_date(value: object) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        return "غير معروف"
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError:
+        return "غير معروف"
+    return f"سنة {parsed.year:04d} شهر {parsed.month:02d} يوم {parsed.day:02d}"
+
+
+def _grounding_context_text(
+    annotations: dict[str, Any], *, for_external_redaction: bool = False
+) -> str:
     """يحوّل أدلّة RAG+KG+حالة الحقل+ذاكرة سنتين إلى نصّ سياق مقتضب للتأريض.
 
     لا تلفيق: يُلخّص الموجود فقط؛ غياب مصدر يُذكَر صراحةً كي يلتزم النموذج بالأدلّة.
@@ -1076,8 +1106,15 @@ def _grounding_context_text(annotations: dict[str, Any]) -> str:
                     metadata = spectral if name == "ndvi" else {}
                 acquisition = metadata.get("acquisition_date") or "غير معروف"
                 quality = metadata.get("quality_status") or "غير معروف"
+                if for_external_redaction:
+                    reading = _redacted_spectral_value(name, value)
+                    if reading is None:
+                        continue
+                    acquisition = _redacted_spectral_date(acquisition)
+                else:
+                    reading = str(value)
                 bits.append(
-                    f"{name.upper()}={value} (تاريخ الالتقاط: {acquisition}؛ الجودة: {quality})"
+                    f"{name.upper()}={reading} (تاريخ الالتقاط: {acquisition}؛ الجودة: {quality})"
                 )
         if fs.get("validity"):
             bits.append(f"صلاحية={fs.get('validity')}")
@@ -1379,16 +1416,13 @@ async def build_evidence_response(
         voice_read_only=voice_read_only,
     )
     if endpoint_mode == "chat" and _generation_allowed(tenant_id):
-        context_text = _grounding_context_text(annotations)
         selection = None
         if req.field_id and isinstance(field_state, dict):
             try:
                 selection = model_selection_context(
                     tenant_id=tenant_id, field_id=req.field_id, state=field_state, candidates=[]
                 )
-                if selection["available_claims"]:
-                    context_text += "\n\n" + json.dumps(selection, ensure_ascii=False)
-                else:
+                if not selection["available_claims"]:
                     selection = None
             except AdvisoryRejected:
                 selection = None
@@ -1412,6 +1446,11 @@ async def build_evidence_response(
             if _external and _gen_gate.get("policy_mode"):
                 _policy_for_generation = dict(_policy_for_generation)
                 _policy_for_generation["data_sharing_level"] = _gen_gate["policy_mode"]
+            context_text = _grounding_context_text(
+                annotations, for_external_redaction=_gen_gate.get("requires_redaction") is True
+            )
+            if selection is not None:
+                context_text += "\n\n" + json.dumps(selection, ensure_ascii=False)
             gen = await ai_generation.generate(
                 req.question,
                 context_text,

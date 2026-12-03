@@ -32,7 +32,7 @@
       "raw": 3577
     },
     "test_dependency_files": 2139,
-    "test_dependency_edges": 5875,
+    "test_dependency_edges": 5877,
     "test_dependency_bounded_files": 1235,
     "test_dependency_unresolved_relations": 587
   },
@@ -28304,7 +28304,7 @@
           "score": 9
         },
         {
-          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1163",
+          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1200",
           "score": 9
         }
       ],
@@ -31303,7 +31303,7 @@
           "score": 12
         },
         {
-          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1163",
+          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1200",
           "score": 12
         },
         {
@@ -79545,12 +79545,22 @@
         {
           "source": "services/rag-retrieval/main.py",
           "kind": "loader",
-          "line": 266
+          "line": 334
+        },
+        {
+          "source": "services/sahool-platform/core/ai_policy_envelope.py",
+          "kind": "import",
+          "line": 146
+        },
+        {
+          "source": "services/sahool-platform/core/crop_intelligence/spectral.py",
+          "kind": "import",
+          "line": 147
         },
         {
           "source": "tests_v9/service_module.py",
           "kind": "import",
-          "line": 263
+          "line": 331
         },
         {
           "source": "tests_v9/test_b6m4_structured_advisory.py",
@@ -79560,7 +79570,7 @@
         {
           "source": "tests_v9/test_rag_owned_gap_witnesses.py",
           "kind": "import",
-          "line": 264
+          "line": 332
         }
       ],
       "unresolved": []
