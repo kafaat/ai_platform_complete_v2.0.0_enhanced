@@ -125,14 +125,19 @@ def test_create_execution_request_and_outbox():
     assert _run(counts()) == (1, 1)
 
 
-def test_concurrent_execution_request_replays_after_conflicting_insert():
+@pytest.mark.parametrize("second_minutes", [20, 30], ids=["same-payload", "different-payload"])
+def test_concurrent_execution_request_handles_conflicting_insert(second_minutes):
+    from main import ExecutionRequestIn
     from persistence import create_execution_request
 
     async def exercise():
         aid, pid, did = await _seed()
-        payload = _payload(aid, pid, did)
+        first = ExecutionRequestIn.model_validate(vars(_payload(aid, pid, did)))
+        second = ExecutionRequestIn.model_validate(
+            {**first.model_dump(), "command_payload": {"minutes": second_minutes}}
+        )
 
-        async def submit():
+        async def submit(payload):
             return await create_execution_request(
                 tenant_id=TENANT,
                 dispatch_authorization_id=aid,
@@ -149,7 +154,7 @@ def test_concurrent_execution_request_replays_after_conflicting_insert():
                     "WHERE dispatch_authorization_id=$1 FOR UPDATE",
                     aid,
                 )
-                tasks = [asyncio.create_task(submit()) for _ in range(2)]
+                tasks = [asyncio.create_task(submit(payload)) for payload in (first, second)]
                 # Both requests must miss the replay lookup before either can write.
                 async with asyncio.timeout(10):
                     while True:
@@ -162,25 +167,42 @@ def test_concurrent_execution_request_replays_after_conflicting_insert():
                         if blocked == 2:
                             break
                         await asyncio.sleep(0.01)
-            first, second = await asyncio.gather(*tasks)
+            results = await asyncio.gather(*tasks)
         finally:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await conn.close()
-        assert first["status"] == second["status"] == "ok"
-        assert first["execution_request_id"] == second["execution_request_id"]
-        assert {first["replay"], second["replay"]} == {True, False}
+        created = [result for result in results if result.get("replay") is False]
+        assert len(created) == 1
+        winner = created[0]
+        assert winner["status"] == "ok"
+        request_id = winner["execution_request_id"]
+        other = next(result for result in results if result is not winner)
+        if first.command_payload == second.command_payload:
+            assert other["status"] == "ok"
+            assert other["execution_request_id"] == request_id
+            assert other["replay"] is True
+        else:
+            assert other["status"] == "conflict"
+            assert other["reason"] == "idempotency_key_payload_mismatch"
         conn = await _connect()
         try:
-            assert (
-                await conn.fetchval(
-                    "SELECT count(*) FROM decision_outbox_events "
-                    "WHERE event_type='EXECUTION_REQUEST_CREATED' AND aggregate_id=$1",
-                    first["execution_request_id"],
-                )
-                == 1
+            requests = await conn.fetch(
+                "SELECT execution_request_id FROM decision_execution_requests "
+                "WHERE tenant_id=$1::uuid AND idempotency_key=$2",
+                TENANT,
+                first.idempotency_key,
             )
+            events = await conn.fetch(
+                "SELECT aggregate_id FROM decision_outbox_events "
+                "WHERE tenant_id=$1::uuid AND event_type='EXECUTION_REQUEST_CREATED' "
+                "AND payload->>'dispatch_authorization_id'=$2",
+                TENANT,
+                aid,
+            )
+            assert [row["execution_request_id"] for row in requests] == [request_id]
+            assert [row["aggregate_id"] for row in events] == [request_id]
         finally:
             await conn.close()
 
