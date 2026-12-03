@@ -26955,16 +26955,6 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0bb76447a4a9c37c2471b23dc11be075938d9e0752a8fc56a6c1350a3142dee2"
-        }
-      ],
-      "name": "services/sahool-platform/api/field_ai_context_compaction.py",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
           "content": "eed7f301654991601f674131a60db1eeef34183bdbd2e74c236ce85ee6589c41"
         }
       ],
@@ -27005,7 +26995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3c838cba8e63fa59a6e22e20fbd67a3e1c8727abcfbb5cc6243bbb0da37e76bb"
+          "content": "f1845021796cc787b90b161975d894d1e117f3572c0bf5e91c0e9db74f6c7bc1"
         }
       ],
       "name": "services/sahool-platform/api/field_context.py",
@@ -28765,7 +28755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b7f4d3d9312e8560005f182010e365076b4abf9ed9a3aeeea7e055a645e7822b"
+          "content": "ef4d1f9c65a160f90547f439f10e955d639657ea23ecd7269f1ddea79ac08375"
         }
       ],
       "name": "services/sahool-platform/api/routers/field_ai_context.py",
@@ -39445,7 +39435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "10a25afeb2a7991c5843dc3b19cbbd74153da88738034f683519a04789d4e62b"
+          "content": "f828643facf3a2e9bc4251d76e58fd2a8b5c3d7b44b81d34d5b86e29398c2325"
         }
       ],
       "name": "services/sahool-platform/tests/test_weather_client_routing_w1_22.py",

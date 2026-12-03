@@ -6592,10 +6592,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/field_ai_context_compaction.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/field_cameras.py",
     "kind": "backend"
   },

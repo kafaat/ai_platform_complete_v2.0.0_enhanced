@@ -152,7 +152,9 @@ async def test_pack_reads_weather_service_with_the_tenant_and_reports_incomplete
     assert pack["quality_status"] == "degraded", "the owner's quality must reach the pack"
     assert pack["limitations"], "the owner's limitations must reach the pack"
 
-    text = field_ai_context._summary_ar({"weather_history": pack, "days": 30, "field_id": "f1"})
+    from api.field_context import summarize_field_context_ar  # noqa: PLC0415
+
+    text = summarize_field_context_ar({"weather_history": pack, "days": 30, "field_id": "f1"})
     assert "مطر تراكمي غير مكتمل" in text, f"the Arabic summary hides the gap: {text}"
     assert "None" not in text, f"the Arabic summary leaks a raw None: {text}"
 

@@ -21,11 +21,6 @@ from pydantic import BaseModel, Field
 
 from api import field_context as context_reads
 from api import lab_store
-from api.field_ai_context_compaction import (
-    CONTEXT_MAX_ITEMS,
-    apply_final_context_budget,
-    redact_context,
-)
 from api.platform_runtime import UserSchema, require_permission, tenant_connection
 from api.raster_service_client import (
     get_available_dates,
@@ -203,7 +198,7 @@ async def _optional_events(
 ) -> tuple[dict[str, Any], str | None]:
     try:
         rows = await context_reads.read_ai_context_events(
-            conn, field_id, tenant_id, max(1, min(limit, CONTEXT_MAX_ITEMS["events"]))
+            conn, field_id, tenant_id, max(1, min(limit, context_reads.CONTEXT_MAX_ITEMS["events"]))
         )
         raw_events = [
             {
@@ -211,11 +206,13 @@ async def _optional_events(
                 "event_type": r["event_type"],
                 "occurred_at": r["occurred_at"].isoformat() if r["occurred_at"] else None,
                 "actor_id": r["actor_id"],
-                "payload": redact_context(_as_json(r["payload"], {}) or {}),
+                "payload": context_reads.redact_context(_as_json(r["payload"], {}) or {}),
             }
             for r in rows
         ]
-        events, omitted = _budget_list(raw_events, max_items=CONTEXT_MAX_ITEMS["events"])
+        events, omitted = _budget_list(
+            raw_events, max_items=context_reads.CONTEXT_MAX_ITEMS["events"]
+        )
         return {
             "available": True,
             "events": events,
@@ -240,15 +237,17 @@ async def _optional_drawings(
                 "id": r["feature_id"],
                 "kind": r["kind"],
                 "workflow": r["workflow"],
-                "properties": redact_context(_as_json(r["properties"], {}) or {}),
-                "measurements": redact_context(_as_json(r["measurements"], {}) or {}),
-                "validation": redact_context(_as_json(r["validation"], {}) or {}),
+                "properties": context_reads.redact_context(_as_json(r["properties"], {}) or {}),
+                "measurements": context_reads.redact_context(_as_json(r["measurements"], {}) or {}),
+                "validation": context_reads.redact_context(_as_json(r["validation"], {}) or {}),
                 "version": r["version"],
                 "updated_at": r["updated_at"].isoformat() if r["updated_at"] else None,
             }
             for r in rows
         ]
-        features, omitted = _budget_list(raw_features, max_items=CONTEXT_MAX_ITEMS["drawings"])
+        features, omitted = _budget_list(
+            raw_features, max_items=context_reads.CONTEXT_MAX_ITEMS["drawings"]
+        )
         by_kind: dict[str, int] = {}
         for item in features:
             by_kind[item["kind"]] = by_kind.get(item["kind"], 0) + 1
@@ -282,8 +281,10 @@ async def _optional_alerts(
 ) -> tuple[dict[str, Any], str | None]:
     try:
         rows = await context_reads.read_ai_context_alerts(conn, field_id, tenant_id)
-        raw_alerts = [redact_context(_normalise_row_dict(r["payload"])) for r in rows]
-        alerts, omitted = _budget_list(raw_alerts, max_items=CONTEXT_MAX_ITEMS["alerts"])
+        raw_alerts = [context_reads.redact_context(_normalise_row_dict(r["payload"])) for r in rows]
+        alerts, omitted = _budget_list(
+            raw_alerts, max_items=context_reads.CONTEXT_MAX_ITEMS["alerts"]
+        )
         return {
             "available": True,
             "items": alerts,
@@ -305,9 +306,11 @@ async def _optional_recommendations(
 ) -> tuple[dict[str, Any], str | None]:
     try:
         rows = await context_reads.read_ai_context_recommendations(conn, field_id, tenant_id)
-        raw_recommendations = [redact_context(_normalise_row_dict(r["payload"])) for r in rows]
+        raw_recommendations = [
+            context_reads.redact_context(_normalise_row_dict(r["payload"])) for r in rows
+        ]
         recommendations, omitted = _budget_list(
-            raw_recommendations, max_items=CONTEXT_MAX_ITEMS["recommendations"]
+            raw_recommendations, max_items=context_reads.CONTEXT_MAX_ITEMS["recommendations"]
         )
         return {
             "available": True,
@@ -665,5 +668,5 @@ async def field_ai_context_pack(
     # Include the mandatory policy authority *before* the 36 KB final measurement.
     # The budgeter will preserve the envelope and build the redacted summary.
     payload["ai_policy_envelope"] = build_ai_policy_envelope(str(user.tenant_id), ai_policy_row)
-    payload, _, _ = apply_final_context_budget(payload)
+    payload, _, _ = context_reads.apply_final_context_budget(payload)
     return FieldAiContextPack(**payload)

@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 
 import pytest
-from api.field_ai_context_compaction import apply_final_context_budget
+from api.field_context import apply_final_context_budget
 from fastapi import HTTPException
 
 pytestmark = pytest.mark.unit
@@ -248,9 +248,11 @@ def test_route_includes_policy_and_redacted_summary_before_final_size_check():
     # The real route has no further mutation of the pack after this last check.
     route = source[source.rindex('    payload["ai_policy_envelope"] = build_ai_policy_envelope(') :]
     assert route.index('    payload["ai_policy_envelope"]') < route.index(
-        "    payload, _, _ = apply_final_context_budget(payload)"
+        "    payload, _, _ = context_reads.apply_final_context_budget(payload)"
     )
-    suffix = route.split("    payload, _, _ = apply_final_context_budget(payload)", 1)[1]
+    suffix = route.split(
+        "    payload, _, _ = context_reads.apply_final_context_budget(payload)", 1
+    )[1]
     assert suffix.strip() == "return FieldAiContextPack(**payload)"
 
 

@@ -15,9 +15,9 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7879,
+    "files_scanned": 7878,
     "files_by_kind": {
-      "backend": 1322,
+      "backend": 1321,
       "database": 376,
       "governance": 92,
       "mobile": 427,
@@ -25,14 +25,14 @@
       "tests": 2794,
       "web": 586
     },
-    "unmapped_artifacts": 3746,
+    "unmapped_artifacts": 3745,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
-      "python_functional": 4302,
+      "python_functional": 4301,
       "raw": 3577
     },
     "test_dependency_files": 2140,
-    "test_dependency_edges": 5882,
+    "test_dependency_edges": 5883,
     "test_dependency_bounded_files": 1235,
     "test_dependency_unresolved_relations": 590
   },
@@ -21877,7 +21877,7 @@
           "score": 8
         },
         {
-          "value": "/api/v1/fields/{field_id}/ai-context-pack @ services/sahool-platform/api/routers/field_ai_context.py:536",
+          "value": "/api/v1/fields/{field_id}/ai-context-pack @ services/sahool-platform/api/routers/field_ai_context.py:539",
           "score": 8
         },
         {
@@ -32901,7 +32901,7 @@
           "score": 11
         },
         {
-          "value": "/api/v1/fields/{field_id}/ai-context-pack @ services/sahool-platform/api/routers/field_ai_context.py:536",
+          "value": "/api/v1/fields/{field_id}/ai-context-pack @ services/sahool-platform/api/routers/field_ai_context.py:539",
           "score": 9
         }
       ],
@@ -40661,10 +40661,6 @@
     },
     {
       "path": "services/sahool-platform/api/field_aggregate_ports.py",
-      "kind": "backend"
-    },
-    {
-      "path": "services/sahool-platform/api/field_ai_context_compaction.py",
       "kind": "backend"
     },
     {
@@ -73084,7 +73080,7 @@
         {
           "source": "services/ai_agronomist/ai_evidence_runtime.py",
           "kind": "source_read",
-          "line": 830
+          "line": 832
         },
         {
           "source": "services/sahool-platform/api/__init__.py",
@@ -73094,12 +73090,17 @@
         {
           "source": "services/sahool-platform/api/connectors/__init__.py",
           "kind": "import",
-          "line": 586
+          "line": 588
         },
         {
           "source": "services/sahool-platform/api/connectors/openmeteo.py",
           "kind": "import",
-          "line": 586
+          "line": 588
+        },
+        {
+          "source": "services/sahool-platform/api/field_context.py",
+          "kind": "import",
+          "line": 155
         },
         {
           "source": "services/sahool-platform/api/main.py",
@@ -73119,17 +73120,17 @@
         {
           "source": "services/sahool-platform/api/routers/weather.py",
           "kind": "import",
-          "line": 303
+          "line": 305
         },
         {
           "source": "services/sahool-platform/api/weather_alerts.py",
           "kind": "import",
-          "line": 304
+          "line": 306
         },
         {
           "source": "services/sahool-platform/api/weather_automation.py",
           "kind": "import",
-          "line": 475
+          "line": 477
         },
         {
           "source": "services/sahool-platform/api/weather_service_client.py",
@@ -73139,12 +73140,12 @@
         {
           "source": "services/weather-service/open_meteo.py",
           "kind": "loader",
-          "line": 247
+          "line": 249
         },
         {
           "source": "services/weather-service/open_meteo.py",
           "kind": "source_read",
-          "line": 246
+          "line": 248
         }
       ],
       "unresolved": []
@@ -78249,7 +78250,7 @@
           "line": 29
         },
         {
-          "source": "services/sahool-platform/api/field_ai_context_compaction.py",
+          "source": "services/sahool-platform/api/field_context.py",
           "kind": "import",
           "line": 236
         },
@@ -87697,7 +87698,7 @@
       "unresolved": [
         {
           "line": 14,
-          "import": "api.field_ai_context_compaction"
+          "import": "api.field_context"
         }
       ]
     },
@@ -87712,17 +87713,17 @@
         {
           "source": "services/ai_agronomist/ai_evidence_runtime.py",
           "kind": "import",
-          "line": 121
+          "line": 119
         },
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 181
+          "line": 179
         },
         {
           "source": "services/sahool-platform/api/canonical_spectral_state.py",
           "kind": "import",
-          "line": 182
+          "line": 180
         },
         {
           "source": "services/sahool-platform/api/field_context.py",
@@ -87732,17 +87733,17 @@
         {
           "source": "services/sahool-platform/api/raster_service_client.py",
           "kind": "import",
-          "line": 181
+          "line": 179
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 119
+          "line": 117
         },
         {
           "source": "services/sahool-platform/api/routers/field_ai_context.py",
           "kind": "import",
-          "line": 119
+          "line": 117
         },
         {
           "source": "services/sahool-platform/api/routers/field_ai_context.py",
@@ -87752,12 +87753,12 @@
         {
           "source": "services/sahool-platform/core/canonical_field_state.py",
           "kind": "import",
-          "line": 153
+          "line": 151
         },
         {
           "source": "services/sahool-platform/core/crop_intelligence/spectral.py",
           "kind": "import",
-          "line": 154
+          "line": 152
         }
       ],
       "unresolved": []
