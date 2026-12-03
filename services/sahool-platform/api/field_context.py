@@ -901,26 +901,52 @@ def _imagery_date(item: Any) -> str | None:
     return None
 
 
-def _compact_imagery_dates(imagery: dict[str, Any], size: Callable[[], int]) -> None:
-    """Keep the largest common prefix that fits across the newest-first index timelines."""
-    blocks = [
+def _imagery_histories(imagery: dict[str, Any]) -> list[tuple[dict[str, Any], list[Any]]]:
+    return [
         (block, block["dates"])
         for block in (imagery.get("per_indicator") or {}).values()
         if isinstance(block, dict) and isinstance(block.get("dates"), list) and block["dates"]
     ]
-    if not blocks:
+
+
+def _compact_imagery_dates(
+    imagery: dict[str, Any],
+    histories: list[tuple[dict[str, Any], list[Any]]],
+    size: Callable[[], int],
+) -> None:
+    """Refit the owner's newest-first histories after other evidence releases space."""
+    if imagery.get("index_details_omitted_by_budget"):
         return
-    imagery["details_omitted_by_budget"] = True
+    if not histories:
+        return
 
     def keep_dates(limit: int) -> None:
-        for block, dates in blocks:
+        if imagery.get("grid_details_omitted_by_budget") or any(
+            len(dates) > limit for _, dates in histories
+        ):
+            imagery["details_omitted_by_budget"] = True
+        else:
+            imagery.pop("details_omitted_by_budget", None)
+        for block, dates in histories:
             block["dates"] = dates[:limit]
             count = len(dates) - len(block["dates"])
-            block["dates_omitted_by_budget"] = count
-            block["latest_omitted_date"] = _imagery_date(dates[limit]) if count else None
-            block["earliest_omitted_date"] = _imagery_date(dates[-1]) if count else None
+            if count:
+                block["dates_omitted_by_budget"] = count
+                block["latest_omitted_date"] = _imagery_date(dates[limit])
+                block["earliest_omitted_date"] = _imagery_date(dates[-1])
+            else:
+                for key in (
+                    "dates_omitted_by_budget",
+                    "latest_omitted_date",
+                    "earliest_omitted_date",
+                ):
+                    block.pop(key, None)
 
-    best, high = 0, max(len(dates) for _, dates in blocks) - 1
+    full = max(len(dates) for _, dates in histories)
+    keep_dates(full)
+    if size() <= _CONTEXT_MAX_BYTES:
+        return
+    best, high = 0, full - 1
     while best < high:
         middle = (best + high + 1) // 2
         keep_dates(middle)
@@ -929,10 +955,22 @@ def _compact_imagery_dates(imagery: dict[str, Any], size: Callable[[], int]) -> 
         else:
             high = middle - 1
     keep_dates(best)
-    for block, _ in blocks:
-        if not block["dates_omitted_by_budget"]:
-            for key in ("dates_omitted_by_budget", "latest_omitted_date", "earliest_omitted_date"):
-                del block[key]
+
+
+def _drop_imagery_grids(imagery: dict[str, Any], size: Callable[[], int]) -> None:
+    """Release optional grids before sacrificing the master NDVI grid or scene dates."""
+    for index in ("msavi", "reci", "ndmi", "ndvi"):
+        if size() <= _CONTEXT_MAX_BYTES:
+            break
+        if f"{index}_grid" not in imagery:
+            continue
+        del imagery[f"{index}_grid"]
+        imagery.pop(f"{index}_grid_quality", None)
+        metadata = imagery.get("grid_metadata")
+        if isinstance(metadata, dict):
+            metadata.pop(index, None)
+        imagery["grid_details_omitted_by_budget"] = True
+        imagery["details_omitted_by_budget"] = True
 
 
 def _compact_soil_lab_results(block: dict[str, Any], size: Callable[[], int]) -> None:
@@ -1080,9 +1118,11 @@ def apply_final_context_budget(
             block["details_omitted_by_budget"] = True
             flag_trim()
 
+    imagery = payload["imagery_timeline"]
+    histories = _imagery_histories(imagery)
     if size() > _CONTEXT_MAX_BYTES:
         flag_trim()
-        _compact_imagery_dates(payload["imagery_timeline"], size)
+        _compact_imagery_dates(imagery, histories, size)
 
     # Discard routine rows before slimming current grids or approved soil results.
     # Retain row order within each section and keep source-side omission counts.
@@ -1104,6 +1144,9 @@ def apply_final_context_budget(
 
     ordered = sorted(candidates)
     discard_rows([row for row in ordered if row[0] < 75])
+    _drop_imagery_grids(imagery, size)
+    if budget["trimmed"]:
+        _compact_imagery_dates(imagery, histories, size)
 
     for section in (
         "weather_history",
@@ -1125,6 +1168,9 @@ def apply_final_context_budget(
         payload["approved_soil_lab"] = lab
         if size() > _CONTEXT_MAX_BYTES:
             _compact_soil_lab_results(lab, size)
+
+    if budget["trimmed"] and payload["imagery_timeline"] is imagery:
+        _compact_imagery_dates(imagery, histories, size)
 
     # A huge policy envelope or uncompressible provenance must fail closed.
     # Never return an oversized pack with an apparently successful budget claim.

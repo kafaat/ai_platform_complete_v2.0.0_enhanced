@@ -326,6 +326,31 @@ def test_scene_history_shrinks_before_current_zoning_grid():
     assert observed["per_indicator"]["truecolor"]["dates_omitted_by_budget"] > 0
 
 
+def test_grid_fallback_refits_recent_scene_history():
+    pack = _pack(events=[_event(i, "irrigation.completed", size=500) for i in range(28)])
+    indices = ("ndvi", "ndmi", "reci", "msavi")
+    imagery = _imagery(4, "truecolor", *indices)
+    grid = [[0.12345678901234567] * 16 for _ in range(16)]
+    imagery["grid_metadata"] = {index: {"acquisition_date": imagery["until"]} for index in indices}
+    for index in indices:
+        imagery[f"{index}_grid"] = grid
+        imagery[f"{index}_grid_quality"] = {"acquisition_date": imagery["until"]}
+    pack["imagery_timeline"] = imagery
+
+    payload, budget, _ = apply_final_context_budget(pack)
+    _assert_bound(payload, budget)
+    observed = payload["imagery_timeline"]
+    removed = {index for index in indices if f"{index}_grid" not in observed}
+    assert removed
+    for index in removed:
+        assert f"{index}_grid_quality" not in observed
+        assert index not in observed.get("grid_metadata", {})
+    assert len(payload["operations_timeline"]["events"]) == 28
+    latest = truecolor_scene(payload, "field-A", None, {})
+    assert latest["available"]
+    assert latest["scene"]["date"] == imagery["until"]
+
+
 def test_pruning_routine_events_keeps_approved_lab_authority_and_records():
     pack = _pack(events=[_event(i, size=450) for i in range(100)])
     lab = {

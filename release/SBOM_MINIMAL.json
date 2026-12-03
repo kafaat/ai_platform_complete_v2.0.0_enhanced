@@ -26995,7 +26995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3b3fc4a1c8fe3e94152cc333e9f3ef939b34de57e90438fab6c5546ca5f75bf4"
+          "content": "98579e5f975c75aeffed2902ccba89af73d3b0240a70e7078a6444e66c7375ae"
         }
       ],
       "name": "services/sahool-platform/api/field_context.py",

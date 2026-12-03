@@ -22228,6 +22228,10 @@
           "score": 8
         },
         {
+          "value": "irrigation.completed @ tests_v9/test_field_ai_context_compaction.py:330",
+          "score": 8
+        },
+        {
           "value": "irrigation.schedule.created @ services/sahool-platform/api/event_replay.py:311",
           "score": 8
         },
@@ -22433,10 +22437,6 @@
         },
         {
           "value": "weather.forecast @ services/supervisor-agent/tool_contracts.py:58",
-          "score": 8
-        },
-        {
-          "value": "weather.forecast @ services/supervisor-agent/tool_contracts.py:596",
           "score": 8
         }
       ],
@@ -23710,7 +23710,7 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_truncated": {
-        "events": 6
+        "events": 7
       },
       "evidence_counts": {
         "backend": 59,
