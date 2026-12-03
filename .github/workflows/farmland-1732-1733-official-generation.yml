@@ -1,90 +1,85 @@
-name: Prepare Farmland 1732 and 1733 official generated evidence (read-only)
+name: Transfer verified Farmland 1732 and 1733 bundles (isolated branches only)
 on:
   push:
     branches: [ci/prepare-farmland-1732-1733-06bb5f43]
 permissions:
   contents: read
-env:
-  BASE: 06bb5f434c13eea7a9367ee6038f2240f0fedf53
-  PYTHONDONTWRITEBYTECODE: '1'
 jobs:
-  regenerate:
+  transfer:
     if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/ci/prepare-farmland-1732-1733-06bb5f43'
+    permissions:
+      contents: write
+      actions: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         include:
           - pr: 1732
-            sha: 99624c6c7a1ceb656432c50caa349f752b6bd696
-            paths: |
-              services/sahool-platform/api/irrigation_reservation_lifecycle.py
-              services/sahool-platform/api/irrigation_reservation_lifecycle_worker.py
-              tests/irrigation/test_irrigation_reservation_lifecycle_worker.py
+            seed: 99624c6c7a1ceb656432c50caa349f752b6bd696
+            verified: c785a2ece39d684247e47bc08d67840ca1d5a345
+            tree: d7b423be364ffdb3a6b366e7294c87f902523970
+            artifact: 15692169131
+            digest: bbb0f3d23af8f5003642cb8462acc2dc7f53c9bcc24c2a75aa58462ca4901194
+            count: 13
+            extra: docs/architecture/tenant_guc_scope_baseline.json
           - pr: 1733
-            sha: 6ac9992dfc6e04087c1d68cbaf35e59fdd16250d
-            paths: |
-              services/sahool-platform/core/lab_sampling.py
-              services/sahool-platform/tests/test_lab_sampling.py
-              services/sahool-platform/tests/test_lab_sampling_router.py
+            seed: 6ac9992dfc6e04087c1d68cbaf35e59fdd16250d
+            verified: c33669a3a614bb5ce38b9a3eb85011f406b9e23a
+            tree: f08268644fde30e91acda6ed069ebc7433b90018
+            artifact: 15693885561
+            digest: eb531b483bd13078d7b8ca6e5e638f0192dbf413016c1d7153de2889a511bd4d
+            count: 16
+            extra: none
     env:
-      SEED: ${{ matrix.sha }}
-      EXPECTED_PATHS: ${{ matrix.paths }}
+      BASE: 06bb5f434c13eea7a9367ee6038f2240f0fedf53
+      SEED: ${{ matrix.seed }}
+      VERIFIED: ${{ matrix.verified }}
+      TREE: ${{ matrix.tree }}
+      ARTIFACT: ${{ matrix.artifact }}
+      DIGEST: ${{ matrix.digest }}
+      COUNT: ${{ matrix.count }}
+      EXTRA: ${{ matrix.extra }}
+      TARGET: refs/heads/audit/farmland-${{ matrix.pr }}-generated-06bb5f43
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ matrix.sha }}
+          ref: ${{ matrix.seed }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.12'
-      - name: Install generation dependencies
-        run: |
-          python -m pip install -c constraints-ci-tools.txt ruff
-          python -m pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 shapely==2.0.6 httpx==0.28.1 pydantic==2.13.4 'PyJWT[crypto]==2.15.0'
-      - name: Official regeneration on exact source
+      - name: Verify original read-only artifact and transfer exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SEED"
-          git merge-base --is-ancestor "$BASE" HEAD
-          diff -u <(printf "%s" "$EXPECTED_PATHS" | sort) <(git diff --name-only "$BASE" HEAD | sort)
-          git switch -c measured
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          mapfile -t paths < <(git diff --name-only "$BASE" HEAD)
-          ruff check "${paths[@]}"
-          ruff format --check "${paths[@]}"
-          python scripts/ci/guard_mutation_guard.py
-          python scripts/ci/capability_traceability_report.py
-          git add -- capabilities/generated
-          bash scripts/ci/regenerate_all_generated.sh
-          git add -u
-          python scripts/ci/capability_traceability_report.py
-          if ! git diff --quiet -- capabilities/generated; then
-            git add -- capabilities/generated
-            bash scripts/ci/regenerate_all_generated.sh
-          fi
-          python -m pytest -q -o addopts= -p no:cacheprovider tests/architecture/test_capability_traceability.py
-          test -z "$(git ls-files --others --exclude-standard)"
-          git add -u
-          git -c core.whitespace=cr-at-eol diff --cached --check
-          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations
-          git diff --cached --stat
-          mkdir "$RUNNER_TEMP/verified"
-          git diff --cached --binary > "$RUNNER_TEMP/verified/generated.patch"
-          if ! git diff --cached --quiet; then
-            git commit -m "chore: regenerate Farmland candidate artifacts on fixed base"
-            git bundle create "$RUNNER_TEMP/verified/carrier.bundle" refs/heads/measured "^$SEED"
-          fi
-          git rev-parse HEAD 'HEAD^{tree}' > "$RUNNER_TEMP/verified/identity"
-          printf "%s\n" "$SEED" "$BASE" > "$RUNNER_TEMP/verified/source-base"
-          test -z "$(git status --porcelain)"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: verified-farmland-${{ matrix.pr }}-06bb5f43
-          path: ${{ runner.temp }}/verified/
-          if-no-files-found: error
-          retention-days: 7
+          git merge-base --is-ancestor "$BASE" "$SEED"
+          temp="$(mktemp -d)"
+          gh api "repos/kafaat/ai_platform_complete_v2.0.0_enhanced/actions/artifacts/$ARTIFACT/zip" > "$temp/artifact.zip"
+          printf '%s  %s\n' "$DIGEST" "$temp/artifact.zip" | sha256sum --check
+          unzip -q "$temp/artifact.zip" -d "$temp"
+          printf '%s\n' "$VERIFIED" "$TREE" | cmp - "$temp/identity"
+          printf '%s\n' "$SEED" "$BASE" | cmp - "$temp/source-base"
+          git bundle verify "$temp/carrier.bundle"
+          git fetch --no-tags "$temp/carrier.bundle" refs/heads/measured
+          test "$(git rev-parse FETCH_HEAD)" = "$VERIFIED"
+          test "$(git rev-parse "$VERIFIED^{tree}")" = "$TREE"
+          test "$(git rev-list --parents -n1 "$VERIFIED")" = "$VERIFIED $SEED"
+          git diff --binary "$SEED" "$VERIFIED" | cmp - "$temp/generated.patch"
+          test "$(git diff --name-only "$SEED" "$VERIFIED" | wc -l)" = "$COUNT"
+          git diff --exit-code "$SEED" "$VERIFIED" -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations
+          while IFS= read -r path; do
+            case "$path" in
+              SERVICE_REGISTRY.md|service_inventory.csv|service_inventory.generated.json|docs/capability-registry/generated/*|execution-audit/generated/*|governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256|release/FILE_CHECKSUMS.sha256|release/SAHOOL_RELEASE_MANIFEST_20260626.json|release/SBOM_MINIMAL.json) ;;
+              "$EXTRA") test "$EXTRA" != none ;;
+              *) printf 'Unexpected generated path: %s\n' "$path"; exit 1 ;;
+            esac
+          done < <(git diff --name-only "$SEED" "$VERIFIED")
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' ls-remote origin refs/heads/main "$TARGET" > "$temp/refs"
+          test "$(awk '$2=="refs/heads/main" {print $1}' "$temp/refs")" = "$BASE"
+          test "$(awk -v target="$TARGET" '$2==target {print $1}' "$temp/refs")" = "$SEED"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "$VERIFIED:$TARGET"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' ls-remote origin "$TARGET" | grep -Fx "$(printf '%s\t%s' "$VERIFIED" "$TARGET")"
+          printf 'Verified artifact transferred: %s tree %s\n' "$VERIFIED" "$TREE"
