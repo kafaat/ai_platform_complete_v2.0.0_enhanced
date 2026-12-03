@@ -24,6 +24,7 @@ from api import canonical_root_zone_profile as root_zone
 from api import canonical_water_state as water
 from api import irrigation_runtime_orchestrator as orchestrator
 from api.connection_lease import TenantConnectionLease, released
+from freezegun import freeze_time
 
 pytestmark = [pytest.mark.unit, pytest.mark.asyncio]
 
@@ -278,8 +279,10 @@ async def test_a_plain_connection_is_what_the_lease_changes(harness):
 
 
 async def test_the_lease_does_not_change_the_recommendation(harness):
-    leased = await _with_lease(harness)
-    plain = await _with_plain_connection(harness)
+    # Ledger age participates in the digest. Compare the connections at the same instant.
+    with freeze_time("2026-01-15 12:00:00", real_asyncio=True):
+        leased = await _with_lease(harness)
+        plain = await _with_plain_connection(harness)
     assert leased["schedule_digest"] == plain["schedule_digest"]
     assert leased["orchestration_digest"] == plain["orchestration_digest"]
     assert leased["source_digests"] == plain["source_digests"]

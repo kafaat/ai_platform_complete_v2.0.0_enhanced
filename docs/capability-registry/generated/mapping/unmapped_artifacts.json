@@ -6592,6 +6592,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/sahool-platform/api/field_ai_context_compaction.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/sahool-platform/api/field_cameras.py",
     "kind": "backend"
   },
@@ -12436,7 +12440,7 @@
     "kind": "tests"
   },
   {
-    "path": "tests_v9/test_field_ai_context_budget_regression.py",
+    "path": "tests_v9/test_field_ai_context_compaction.py",
     "kind": "tests"
   },
   {
