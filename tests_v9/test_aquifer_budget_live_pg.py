@@ -30,6 +30,7 @@ The database must already have migrations through v297 applied.
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import secrets
 import sys
@@ -172,6 +173,7 @@ async def _insert_budget(
     aquifer: str = AQUIFER,
     authority: str = AUTHORITY,
     version: str = "v1",
+    valid_from: datetime = VALID_FROM,
     valid_to: datetime = VALID_TO,
     period: tuple[datetime, datetime] = (PERIOD_START, PERIOD_END),
     seasonal: str | None = None,
@@ -206,11 +208,11 @@ async def _insert_budget(
         authority,
         version,
         aquifer,
-        VALID_FROM,
+        valid_from,
         valid_to,
         period[0],
         period[1],
-        VALID_FROM,
+        valid_from,
     )
 
 
@@ -1724,13 +1726,21 @@ async def test_only_the_approver_role_writes_an_approved_budget(live):
     assert final["revoked"] is True
 
 
-async def _active_budgeted_reservation(live, ref: str) -> UUID:
+async def _active_budgeted_reservation(
+    live, ref: str, *, start: datetime = PERIOD_START + HOUR
+) -> UUID:
     _, _, _, lifecycle = _modules()
     app, tenant = live["app"], live["tenant"]
-    await _insert_budget(app, live)
+    quota_start = start - HOUR
+    await _insert_budget(
+        app,
+        live,
+        period=(quota_start, quota_start + timedelta(days=1)),
+        valid_from=min(VALID_FROM, quota_start),
+    )
     async with app.transaction():
         outcome = await _reserve(
-            app, live, node_key="n1", field_key="f1", start=PERIOD_START + HOUR, flow="100", ref=ref
+            app, live, node_key="n1", field_key="f1", start=start, flow="100", ref=ref
         )
     reservation = UUID(outcome.reservation_ids[0])
     async with app.transaction():
@@ -1739,6 +1749,74 @@ async def _active_budgeted_reservation(live, ref: str) -> UUID:
             app, tenant_id=tenant, reservation_id=reservation, target_state="active"
         )
     return reservation
+
+
+async def test_elapsed_active_aquifer_reservation_requires_reconciliation(live):
+    """An activated but unsettled aquifer reservation must not disappear from recovery."""
+    budget, _, _, lifecycle = _modules()
+    app, tenant = live["app"], live["tenant"]
+    reservation = await _active_budgeted_reservation(live, "active-reconciliation")
+    after_window = PERIOD_START + 2 * HOUR + timedelta(minutes=1)
+    await _scope(app, tenant)
+    assert await lifecycle.held_for_reconciliation(app, tenant_id=tenant, now=PERIOD_START) == []
+    assert await lifecycle.expire_due(app, tenant_id=tenant, now=after_window) == 0
+    assert await lifecycle.held_for_reconciliation(
+        app, tenant_id=tenant, now=after_window, limit=1
+    ) == [reservation]
+    assert (await _view(live)).unsettled_reserved_m3 == Decimal("100")
+    async with app.transaction():
+        await budget.settle_aquifer_reservation(
+            app, tenant_id=str(tenant), reservation_id=reservation, proven_m3=Decimal("0")
+        )
+    await _scope(app, tenant)
+    assert await lifecycle.held_for_reconciliation(app, tenant_id=tenant, now=after_window) == []
+
+
+async def test_lifecycle_worker_warns_for_tenant_with_only_elapsed_active_aquifer_hold(
+    live, caplog
+):
+    """Run real discovery and reconciliation SQL on an isolated tenant."""
+    from api import irrigation_reservation_lifecycle_worker as worker
+
+    app, tenant = live["app"], live["tenant"]
+    start = await app.fetchval("SELECT NOW()") - 2 * HOUR
+    reservation = await _active_budgeted_reservation(live, "worker-reconciliation", start=start)
+    await _scope(app, tenant)
+    assert (
+        await app.fetchval(
+            "SELECT count(*) FROM irrigation_resource_reservations "
+            "WHERE tenant_id=$1 AND state='reserved'",
+            tenant,
+        )
+        == 0
+    )
+
+    # Limit the sweep to this test tenant while still exercising the production worker
+    # with a real pool. Other integration tests may share the same database.
+    async def scope_worker(conn):
+        await _scope(conn, tenant)
+
+    with caplog.at_level("WARNING", logger=worker.logger.name):
+        async with asyncpg.create_pool(
+            APP_DSN, min_size=1, max_size=1, statement_cache_size=0, setup=scope_worker
+        ) as pool:
+            assert await worker.expire_all_tenants(pool) == 0
+
+    assert (
+        worker.logger.name,
+        logging.WARNING,
+        "AQUIFER_RECONCILIATION_REQUIRED affected_tenants=1",
+    ) in caplog.record_tuples
+    assert (
+        await app.fetchval(
+            "SELECT state FROM irrigation_resource_reservations "
+            "WHERE tenant_id=$1 AND reservation_id=$2",
+            tenant,
+            reservation,
+        )
+        == "active"
+    )
+    assert (await _view(live, start=start)).unsettled_reserved_m3 == Decimal("100")
 
 
 async def test_an_aquifer_charged_reservation_leaves_active_only_through_settlement(live):
