@@ -9,11 +9,13 @@ from __future__ import annotations
 import copy
 import json
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 from api.field_context import apply_final_context_budget
 from fastapi import HTTPException
 
+from services.ai_agronomist.ai_evidence_runtime import _trusted_crop_for_retrieval
 from services.ai_agronomist.tool_executor import index_timeline, truecolor_scene, weather_history
 
 pytestmark = pytest.mark.unit
@@ -371,6 +373,56 @@ def test_grid_fallback_refits_recent_scene_history():
     latest = truecolor_scene(payload, "field-A", None, {})
     assert latest["available"]
     assert latest["scene"]["date"] == imagery["until"]
+
+
+def test_compaction_preserves_owner_facts_for_downstream_consumers(monkeypatch):
+    supervisor_path = Path(__file__).resolve().parents[1] / "services" / "supervisor-agent"
+    monkeypatch.syspath_prepend(str(supervisor_path))
+    from server_facts import field_elevation_m, field_location, season_facts, weather_window
+
+    pack = _pack(events=[_event(i, "irrigation.completed", size=500) for i in range(28)])
+    indices = ("ndvi", "ndmi", "reci", "msavi")
+    imagery = _imagery(4, "truecolor", *indices)
+    for index in indices:
+        imagery[f"{index}_grid"] = [[0.12345678901234567] * 16 for _ in range(16)]
+    pack["imagery_timeline"] = imagery
+    pack["field_profile"].update(lat=15.4, lon=44.2, elevation_m=2200)
+    pack["active_season"].update(
+        season_id="season-1",
+        crops=["wheat"],
+        cultivar="local",
+        sowing_date="2026-01-03",
+        season_end="2026-05-01",
+        seed_rate_kg_ha=120,
+    )
+    pack["weather_history"].update(available=True, location={"lat": 15.4, "lon": 44.2})
+    pack["crop_knowledge"].update(status="reference_only", crop_id="wheat", variety_id="local")
+    for section in ("field_profile", "active_season", "weather_history", "crop_knowledge"):
+        pack[section]["extra_details"] = ["x" * 450] * 28
+
+    payload, budget, _ = apply_final_context_budget(pack)
+    _assert_bound(payload, budget)
+    for section in ("field_profile", "active_season", "weather_history", "crop_knowledge"):
+        assert payload[section]["details_omitted_by_budget"]
+    facts, provenance = season_facts(payload)
+    assert provenance["status"] == "bound"
+    assert facts == {
+        "crop": "wheat",
+        "cultivar": "local",
+        "planting_date": "2026-01-03",
+        "season_end": "2026-05-01",
+        "seed_rate_kg_ha": 120,
+        "season_id": "season-1",
+    }
+    assert weather_window(facts["planting_date"], facts["season_end"], date(2026, 6, 1)) == (
+        date(2026, 1, 3),
+        date(2026, 5, 1),
+    )
+    assert field_elevation_m(payload) == 2200
+    assert field_location({"field_profile": payload["field_profile"]}) == (15.4, 44.2)
+    assert field_location({"weather_history": payload["weather_history"]}) == (15.4, 44.2)
+    assert _trusted_crop_for_retrieval("barley", {"ai_context_pack": payload}, "field-A") == "wheat"
+    assert payload["crop_knowledge"]["variety_id"] == "local"
 
 
 def test_pruning_routine_events_keeps_approved_lab_authority_and_records():

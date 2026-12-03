@@ -25,14 +25,14 @@
       "tests": 2794,
       "web": 586
     },
-    "unmapped_artifacts": 3744,
+    "unmapped_artifacts": 3743,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
       "python_functional": 4301,
       "raw": 3577
     },
     "test_dependency_files": 2140,
-    "test_dependency_edges": 5885,
+    "test_dependency_edges": 5887,
     "test_dependency_bounded_files": 1235,
     "test_dependency_unresolved_relations": 591
   },
@@ -8775,6 +8775,14 @@
           ]
         },
         {
+          "path": "services/sahool-platform/api/field_context.py",
+          "score": 9,
+          "signals": [
+            "content:cultivar",
+            "content:variety"
+          ]
+        },
+        {
           "path": "services/sahool-platform/api/phase_runtime_workers.py",
           "score": 9,
           "signals": [
@@ -8998,7 +9006,7 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 13,
+        "backend": 14,
         "routes": 0,
         "database": 0,
         "events": 15,
@@ -22228,7 +22236,11 @@
           "score": 8
         },
         {
-          "value": "irrigation.completed @ tests_v9/test_field_ai_context_compaction.py:352",
+          "value": "irrigation.completed @ tests_v9/test_field_ai_context_compaction.py:354",
+          "score": 8
+        },
+        {
+          "value": "irrigation.completed @ tests_v9/test_field_ai_context_compaction.py:383",
           "score": 8
         },
         {
@@ -22380,7 +22392,7 @@
           "score": 8
         },
         {
-          "value": "sensor.reading @ tests_v9/test_field_ai_context_compaction.py:73",
+          "value": "sensor.reading @ tests_v9/test_field_ai_context_compaction.py:75",
           "score": 8
         },
         {
@@ -22433,10 +22445,6 @@
         },
         {
           "value": "weather.forecast @ services/supervisor-agent/tool_contracts.py:497",
-          "score": 8
-        },
-        {
-          "value": "weather.forecast @ services/supervisor-agent/tool_contracts.py:58",
           "score": 8
         }
       ],
@@ -23710,7 +23718,7 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_truncated": {
-        "events": 7
+        "events": 8
       },
       "evidence_counts": {
         "backend": 59,
@@ -40673,10 +40681,6 @@
     },
     {
       "path": "services/sahool-platform/api/field_cameras.py",
-      "kind": "backend"
-    },
-    {
-      "path": "services/sahool-platform/api/field_context.py",
       "kind": "backend"
     },
     {
@@ -87694,14 +87698,24 @@
       ],
       "edges": [
         {
+          "source": "services/ai_agronomist/ai_evidence_runtime.py",
+          "kind": "import",
+          "line": 18
+        },
+        {
           "source": "services/ai_agronomist/tool_executor.py",
           "kind": "import",
-          "line": 17
+          "line": 19
+        },
+        {
+          "source": "services/supervisor-agent/server_facts.py",
+          "kind": "import",
+          "line": 381
         }
       ],
       "unresolved": [
         {
-          "line": 14,
+          "line": 15,
           "import": "api.field_context"
         }
       ]
