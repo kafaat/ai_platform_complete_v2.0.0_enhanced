@@ -32,7 +32,7 @@
       "raw": 3577
     },
     "test_dependency_files": 2139,
-    "test_dependency_edges": 5879,
+    "test_dependency_edges": 5880,
     "test_dependency_bounded_files": 1235,
     "test_dependency_unresolved_relations": 587
   },
@@ -80300,52 +80300,57 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 81
+          "line": 82
         },
         {
           "source": "services/sahool-platform/api/irrigation_activation_gate.py",
           "kind": "import",
-          "line": 1429
+          "line": 1431
         },
         {
           "source": "services/sahool-platform/api/irrigation_authoritative_reservation.py",
           "kind": "import",
-          "line": 1382
+          "line": 1384
         },
         {
           "source": "services/sahool-platform/api/irrigation_capacity_reservation.py",
           "kind": "import",
-          "line": 81
+          "line": 82
         },
         {
           "source": "services/sahool-platform/api/irrigation_reservation_adapter.py",
           "kind": "import",
-          "line": 82
+          "line": 83
         },
         {
           "source": "services/sahool-platform/api/irrigation_reservation_lifecycle.py",
           "kind": "import",
-          "line": 83
+          "line": 84
+        },
+        {
+          "source": "services/sahool-platform/api/irrigation_reservation_lifecycle_worker.py",
+          "kind": "import",
+          "line": 1779
         },
         {
           "source": "services/sahool-platform/api/irrigation_source_binding.py",
           "kind": "import",
-          "line": 84
+          "line": 85
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 1214
+          "line": 1216
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 1215
+          "line": 1217
         },
         {
           "source": "services/sahool-platform/api/routers/irrigation_mpc.py",
           "kind": "import",
-          "line": 1215
+          "line": 1217
         }
       ],
       "unresolved": []
