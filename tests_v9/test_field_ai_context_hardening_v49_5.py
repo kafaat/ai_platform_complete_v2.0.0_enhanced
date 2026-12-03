@@ -1,4 +1,8 @@
 import ast
+import re
+import sqlite3
+from contextlib import closing
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -19,14 +23,26 @@ def test_v49_5_events_query_is_explicitly_tenant_scoped():
     assert "async def _optional_events(" in src
     assert "tenant_id: str" in src
     assert "await context_reads.read_ai_context_events(" in src
+    assert "WHERE tenant_id = $2::uuid" in _events_query()
+    assert (
+        "operations, warn = await _optional_events(conn, field_id, str(user.tenant_id), 300)" in src
+    )
+
+
+def _events_query() -> str:
     reads = (ROOT / "services/sahool-platform/api/field_context.py").read_text(encoding="utf-8")
-    query = next(
+    reader = next(
         node
         for node in ast.parse(reads).body
         if isinstance(node, ast.AsyncFunctionDef) and node.name == "read_ai_context_events"
     )
-    assert "WHERE tenant_id = $2::uuid" in ast.get_source_segment(reads, query)
-    assert "operations, warn = await _optional_events(conn, field_id, str(user.tenant_id)" in src
+    return next(
+        node.value
+        for node in ast.walk(reader)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and "FROM events" in node.value
+    )
 
 
 def test_v49_5_ai_context_has_redaction_and_budget_controls():
@@ -56,3 +72,137 @@ def test_v49_5_recommendation_outcome_rls_migration_contract():
     assert "tenant_id IS NOT NULL" in sql
     assert "predicted_yield_t_ha IS NULL OR predicted_yield_t_ha >= 0" in sql
     assert "actual_yield_t_ha IS NULL OR actual_yield_t_ha >= 0" in sql
+
+
+def test_advisor_context_keeps_real_events_before_applying_the_limit():
+    # Adapt placeholders and the UUID cast so SQLite can execute the actual SELECT.
+    query = re.sub(r"\$(\d+)(?:::uuid)?", r"?\1", _events_query())
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute(
+            "CREATE TABLE events (event_id TEXT, event_type TEXT, payload TEXT, actor_id TEXT,"
+            " occurred_at INTEGER, tenant_id TEXT, entity_id TEXT)"
+        )
+        events = [
+            ("create", "FIELD_CREATED", "{}", None, 1, "tenant", "field"),
+            (
+                "boundary",
+                "FIELD_GEOMETRY_CHANGED",
+                '{"field_id":"field"}',
+                None,
+                2,
+                "tenant",
+                "boundary",
+            ),
+            ("other", "FIELD_CREATED", "{}", None, 3, "other-tenant", "field"),
+            ("anomaly", "ai.anomaly.detected", "{}", None, 4, "tenant", "field"),
+            ("review", "ai.suggestion.reviewed", "{}", None, 5, "tenant", "field"),
+            *(
+                (f"answer-{i}", "ai.suggestion.generated", "{}", None, i + 6, "tenant", "field")
+                for i in range(125)
+            ),
+        ]
+        db.executemany("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?)", events)
+        rows = db.execute(query, ("field", "tenant", 120)).fetchall()
+        assert [row[0] for row in rows] == ["review", "anomaly", "boundary", "create"]
+        assert db.execute("SELECT COUNT(*) FROM events").fetchone()[0] == len(events)
+
+
+@pytest.mark.asyncio
+async def test_imagery_card_counts_unique_scenes_from_the_context_producer(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "services/sahool-platform"))
+    from api.routers import field_ai_context
+
+    from services.ai_agronomist.ai_evidence_runtime import _evidence_sources
+
+    async def dates(_field_id, *, tenant_id, index, limit):
+        return {
+            "dates": [{"date": date.today().isoformat()}]
+            if index in {"ndvi", "ndre", "ndmi"}
+            else []
+        }
+
+    async def grid(_field_id, _tenant_id):
+        return None, None, None
+
+    monkeypatch.setattr(field_ai_context, "get_available_dates", dates)
+    monkeypatch.setattr(field_ai_context, "_optional_ndvi_grid", grid)
+    timeline, _ = await field_ai_context._optional_imagery_timeline("field", "tenant", 730)
+    assert (timeline["unique_scene_dates"], timeline["total_dates"]) == (1, 3)
+
+    def card_for(imagery):
+        cards = _evidence_sources({}, {}, {"ai_context_pack": {"imagery_timeline": imagery}})
+        return next(card for card in cards if card["key"] == "imagery_timeline")
+
+    assert card_for(timeline)["count"] == 1
+    assert card_for(timeline)["index_record_count"] == 3
+    for invalid in (None, True, -1, 1.5, "1"):
+        legacy = card_for(dict(timeline, unique_scene_dates=invalid))
+        assert legacy.get("count") is None
+        assert legacy["available"] is True
+    assert card_for(dict(timeline, unique_scene_dates=0))["count"] == 0
+
+
+def test_grounding_text_uses_canonical_spectral_indices_with_provenance(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "services/sahool-platform"))
+    from core.canonical_field_state import compose_canonical_field_state
+    from core.crop_intelligence.spectral import build_canonical_spectral_state
+
+    from services.ai_agronomist.ai_evidence_runtime import _grounding_context_text
+
+    spectral = build_canonical_spectral_state(
+        ndvi=0.61,
+        ndre=float("nan"),
+        ndmi=-0.2,
+        acquisition_date="2026-11-28",
+        quality_status="validated",
+    )
+    state = compose_canonical_field_state(
+        field_id="field", season_id=None, as_of_time="2026-12-02T00:00:00Z", spectral=spectral
+    ).to_dict()
+    text = _grounding_context_text({"canonical_field_state": state})
+    assert "NDVI=0.61" in text
+    assert "NDMI=-0.2" in text
+    assert "2026-11-28" in text
+    assert "validated" in text
+    assert "NDRE=" not in text
+    assert "MSI=" not in text
+    assert "NDMI=-0.2 (تاريخ الالتقاط: غير معروف؛ الجودة: غير معروف)" in text
+
+
+@pytest.mark.asyncio
+async def test_grounding_text_uses_each_spectral_index_date_and_quality(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "services/sahool-platform"))
+    from api import raster_service_client
+    from api.canonical_spectral_state import resolve_canonical_spectral_state
+    from core.canonical_field_state import compose_canonical_field_state
+
+    from services.ai_agronomist.ai_evidence_runtime import _grounding_context_text
+
+    observations = {
+        "ndvi": (0.61, "2026-11-28", "validated"),
+        "ndre": (0.4, "2026-11-18", "degraded"),
+        "ndmi": (-0.2, "2026-11-08", "unknown"),
+        "msi": (1.2, None, None),
+    }
+
+    async def get_indicator_grid(field_id, *, index, **kwargs):
+        value, acquisition_date, quality = observations[index]
+        return {
+            "field_id": field_id,
+            "real_data": True,
+            "date": acquisition_date,
+            "quality_status": quality,
+            "stats": {"mean": value},
+        }
+
+    monkeypatch.setattr(raster_service_client, "get_indicator_grid", get_indicator_grid)
+    spectral = await resolve_canonical_spectral_state(tenant_id="tenant", field_id="field")
+    state = compose_canonical_field_state(
+        field_id="field", season_id=None, as_of_time="2026-12-02T00:00:00Z", spectral=spectral
+    ).to_dict()
+    text = _grounding_context_text({"canonical_field_state": state})
+
+    assert "NDVI=0.61 (تاريخ الالتقاط: 2026-11-28؛ الجودة: validated)" in text
+    assert "NDRE=0.4 (تاريخ الالتقاط: 2026-11-18؛ الجودة: degraded)" in text
+    assert "NDMI=-0.2 (تاريخ الالتقاط: 2026-11-08؛ الجودة: unknown)" in text
+    assert "MSI=1.2 (تاريخ الالتقاط: غير معروف؛ الجودة: unknown)" in text
