@@ -1144,23 +1144,21 @@ def apply_final_context_budget(
 
     ordered = sorted(candidates)
     discard_rows([row for row in ordered if row[0] < 75])
-    _drop_imagery_grids(imagery, size)
-    if budget["trimmed"]:
-        _compact_imagery_dates(imagery, histories, size)
-
-    for section in (
-        "weather_history",
-        "crop_knowledge",
-        "field_profile",
-        "active_season",
-        "imagery_timeline",
-    ):
+    # Keep the observed zoning grid while there are lower-priority source details to slim.
+    for section in ("weather_history", "crop_knowledge", "field_profile", "active_season"):
         if size() <= _CONTEXT_MAX_BYTES:
             break
         reduced = _context_slim_block(section, payload.get(section))
         if reduced != payload.get(section):
             payload[section] = reduced
             flag_trim()
+
+    _drop_imagery_grids(imagery, size)
+    if budget["trimmed"]:
+        _compact_imagery_dates(imagery, histories, size)
+    if size() > _CONTEXT_MAX_BYTES:
+        payload["imagery_timeline"] = _context_slim_block("imagery_timeline", imagery)
+
     discard_rows([row for row in ordered if row[0] >= 75])
 
     if size() > _CONTEXT_MAX_BYTES and isinstance(payload["approved_soil_lab"], dict):

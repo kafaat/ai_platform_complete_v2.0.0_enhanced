@@ -326,6 +326,28 @@ def test_scene_history_shrinks_before_current_zoning_grid():
     assert observed["per_indicator"]["truecolor"]["dates_omitted_by_budget"] > 0
 
 
+def test_slimming_crop_details_preserves_master_grid_and_critical_alerts():
+    pack = _pack(
+        alerts=[{"id": str(i), "severity": "critical", "text": "a" * 500} for i in range(40)]
+    )
+    imagery = _imagery(4, "truecolor", "ndvi")
+    grid = [[0.12345678901234567] * 16 for _ in range(16)]
+    quality = {"acquisition_date": imagery["until"], "source": "observed"}
+    metadata = {"ndvi": {"acquisition_date": imagery["until"], "geometry_revision": 5}}
+    imagery.update(ndvi_grid=grid, ndvi_grid_quality=quality, grid_metadata=metadata)
+    pack["imagery_timeline"] = imagery
+    pack["crop_knowledge"]["reference_sections"] = ["x" * 450] * 28
+
+    payload, budget, _ = apply_final_context_budget(pack)
+    _assert_bound(payload, budget)
+    assert payload["crop_knowledge"]["details_omitted_by_budget"]
+    assert len(payload["alerts_context"]["items"]) == 40
+    observed = payload["imagery_timeline"]
+    assert observed["ndvi_grid"] == grid
+    assert observed["ndvi_grid_quality"] == quality
+    assert observed["grid_metadata"] == metadata
+
+
 def test_grid_fallback_refits_recent_scene_history():
     pack = _pack(events=[_event(i, "irrigation.completed", size=500) for i in range(28)])
     indices = ("ndvi", "ndmi", "reci", "msavi")
