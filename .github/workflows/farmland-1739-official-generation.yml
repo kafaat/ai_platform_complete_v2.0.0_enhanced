@@ -17,12 +17,13 @@ jobs:
       matrix:
         include:
           - pr: 1739
-            sha: 9984efc45bf7a4ab2172863b90a69437b8231ae1
+            sha: 836cf88fe1001bb695e7b254f17caee2f0a8bddc
             paths: |
               services/sahool-platform/api/irrigation_reservation_lifecycle.py
               scripts/irr_f01/required_cases.py
               tests/irrigation/test_irrigation_reservation_lifecycle_worker.py
               tests_v9/test_irr_f01_compensation_live_pg.py
+              tests_v9/test_aquifer_budget_live_pg.py
     env:
       SEED: ${{ matrix.sha }}
       EXPECTED_PATHS: ${{ matrix.paths }}
