@@ -1,8 +1,12 @@
+import pytest
+
 from services.ai_agronomist.main import (
     _evidence_sources,
     _field_memory_evidence_ids,
     _grounding_context_text,
 )
+
+pytestmark = pytest.mark.unit
 
 
 def _pack():
@@ -63,7 +67,10 @@ def test_evidence_sources_expose_user_facing_source_cards():
         "weather_history",
         "drawing_context",
     }.issubset(keys)
-    assert next(s for s in sources if s["key"] == "imagery_timeline")["count"] == 8
+    imagery = next(s for s in sources if s["key"] == "imagery_timeline")
+    assert imagery["count"] is None
+    assert imagery["index_record_count"] == 8
+    assert imagery["available"] is True
 
 
 def test_rag_corpus_empty_is_not_reported_as_transport_outage():

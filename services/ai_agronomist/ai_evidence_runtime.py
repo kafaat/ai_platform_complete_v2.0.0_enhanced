@@ -753,6 +753,13 @@ def _source_count(value: Any) -> int:
         return 0
 
 
+def _unique_scene_count(imagery: dict[str, Any]) -> int | None:
+    count = imagery.get("unique_scene_dates")
+    if type(count) is int and count >= 0:
+        return count
+    return None
+
+
 def _ai_context_memory_lines(pack: dict[str, Any] | None) -> list[str]:
     """Compact, evidence-only summary of the 2-year field memory for prompt grounding."""
     if not pack:
@@ -774,12 +781,8 @@ def _ai_context_memory_lines(pack: dict[str, Any] | None) -> list[str]:
     if isinstance(imagery, dict):
         # Older accepted packs have total_dates but not unique_scene_dates.
         # A missing unique count is unknown, not zero indicator acquisitions.
-        unique = imagery.get("unique_scene_dates")
-        unique_text = (
-            str(unique)
-            if isinstance(unique, int) and not isinstance(unique, bool) and unique >= 0
-            else "غير معروف"
-        )
+        unique = _unique_scene_count(imagery)
+        unique_text = str(unique) if unique is not None else "غير معروف"
         lines.append(
             "  - المشاهد/المؤشرات التاريخية: "
             f"{unique_text} تاريخ التقاط فريد "
@@ -918,7 +921,10 @@ def _evidence_sources(
             {"key": "field_state", "label_ar": "حالة الحقل", "available": True, "count": 1}
         )
     if pack:
-        imagery = pack.get("imagery_timeline") or {}
+        imagery = pack.get("imagery_timeline")
+        imagery = imagery if isinstance(imagery, dict) else {}
+        scene_count = _unique_scene_count(imagery)
+        index_record_count = _source_count(imagery.get("total_dates"))
         weather = pack.get("weather_history") or {}
         operations = pack.get("operations_timeline") or {}
         drawings = pack.get("drawing_context") or {}
@@ -927,13 +933,10 @@ def _evidence_sources(
                 {
                     "key": "imagery_timeline",
                     "label_ar": "صور/مؤشرات سنتين",
-                    "available": _source_count(getattr(imagery, "get", lambda *_: 0)("total_dates"))
-                    > 0
-                    if isinstance(imagery, dict)
-                    else False,
-                    "count": _source_count(imagery.get("total_dates"))
-                    if isinstance(imagery, dict)
-                    else 0,
+                    "available": (scene_count if scene_count is not None else index_record_count)
+                    > 0,
+                    "count": scene_count,
+                    "index_record_count": index_record_count,
                 },
                 {
                     "key": "weather_history",
@@ -1028,7 +1031,44 @@ def _guardrail_result(mode: str, generation_status: str) -> dict[str, Any]:
     }
 
 
-def _grounding_context_text(annotations: dict[str, Any]) -> str:
+def _redacted_spectral_value(name: str, value: int | float) -> str | None:
+    """Keep typed index values short enough for the normal external redactor."""
+    """Use short numeric tokens for canonical readings in the redacted prompt."""
+    if name == "msi":
+        if value < 0:
+            return None
+    elif not -1 <= value <= 1:
+        return None
+
+    magnitude = abs(value)
+    try:
+        if magnitude >= 100 or 0 < magnitude < 0.00001:
+            return f"{value:.5e}"
+        return f"{value:.5f}".rstrip("0").rstrip(".")
+    except OverflowError:
+        return None
+
+
+def _redacted_spectral_date(value: object) -> str:
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+        r"(?:[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?"
+        r"(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?)?",
+        value,
+    ):
+        return "غير معروف"
+    try:
+        instant = datetime.fromisoformat(value)
+        # Match the raster service's UTC-day convention, including naive input.
+        parsed = instant.astimezone(UTC) if instant.tzinfo is not None else instant
+    except (ValueError, OverflowError):
+        return "غير معروف"
+    return f"سنة {parsed.year:04d} شهر {parsed.month:02d} يوم {parsed.day:02d}"
+
+
+def _grounding_context_text(
+    annotations: dict[str, Any], *, for_external_redaction: bool = False
+) -> str:
     """يحوّل أدلّة RAG+KG+حالة الحقل+ذاكرة سنتين إلى نصّ سياق مقتضب للتأريض.
 
     لا تلفيق: يُلخّص الموجود فقط؛ غياب مصدر يُذكَر صراحةً كي يلتزم النموذج بالأدلّة.
@@ -1056,10 +1096,33 @@ def _grounding_context_text(annotations: dict[str, Any]) -> str:
                 lines.append(f"  - {s} —{p}→ {o}")
     fs = annotations.get("canonical_field_state")
     if isinstance(fs, dict) and fs:
-        rs = fs.get("remote_sensing") or {}
         bits = []
-        if rs.get("ndvi_mean") is not None:
-            bits.append(f"NDVI={rs.get('ndvi_mean')} ({rs.get('ndvi_date', 'بلا تاريخ')})")
+        spectral = fs.get("spectral")
+        if isinstance(spectral, dict) and isinstance(indices := spectral.get("indices"), dict):
+            provenance = spectral.get("index_provenance")
+            provenance = provenance if isinstance(provenance, dict) else {}
+            for name in ("ndvi", "ndre", "ndmi", "msi"):
+                value = indices.get(name)
+                if type(value) not in (int, float) or (
+                    type(value) is float and not math.isfinite(value)
+                ):
+                    continue
+                metadata = provenance.get(name)
+                if not isinstance(metadata, dict):
+                    # The legacy top-level acquisition date belongs to NDVI.
+                    metadata = spectral if name == "ndvi" else {}
+                acquisition = metadata.get("acquisition_date") or "غير معروف"
+                quality = metadata.get("quality_status") or "غير معروف"
+                if for_external_redaction:
+                    reading = _redacted_spectral_value(name, value)
+                    if reading is None:
+                        continue
+                    acquisition = _redacted_spectral_date(acquisition)
+                else:
+                    reading = str(value)
+                bits.append(
+                    f"{name.upper()}={reading} (تاريخ الالتقاط: {acquisition}؛ الجودة: {quality})"
+                )
         if fs.get("validity"):
             bits.append(f"صلاحية={fs.get('validity')}")
         if fs.get("farm_summary"):
@@ -1360,16 +1423,13 @@ async def build_evidence_response(
         voice_read_only=voice_read_only,
     )
     if endpoint_mode == "chat" and _generation_allowed(tenant_id):
-        context_text = _grounding_context_text(annotations)
         selection = None
         if req.field_id and isinstance(field_state, dict):
             try:
                 selection = model_selection_context(
                     tenant_id=tenant_id, field_id=req.field_id, state=field_state, candidates=[]
                 )
-                if selection["available_claims"]:
-                    context_text += "\n\n" + json.dumps(selection, ensure_ascii=False)
-                else:
+                if not selection["available_claims"]:
                     selection = None
             except AdvisoryRejected:
                 selection = None
@@ -1393,6 +1453,11 @@ async def build_evidence_response(
             if _external and _gen_gate.get("policy_mode"):
                 _policy_for_generation = dict(_policy_for_generation)
                 _policy_for_generation["data_sharing_level"] = _gen_gate["policy_mode"]
+            context_text = _grounding_context_text(
+                annotations, for_external_redaction=_gen_gate.get("requires_redaction") is True
+            )
+            if selection is not None:
+                context_text += "\n\n" + json.dumps(selection, ensure_ascii=False)
             gen = await ai_generation.generate(
                 req.question,
                 context_text,

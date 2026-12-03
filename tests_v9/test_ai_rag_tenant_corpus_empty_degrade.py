@@ -129,6 +129,86 @@ def test_healthy_rag_declares_available(monkeypatch):
     assert body["annotations"]["rag_retrieval"] == {"available": True}, body["annotations"]
 
 
+@pytest.mark.parametrize(
+    "provider,mode",
+    [
+        ("openrouter", "redacted_external"),
+        ("openrouter", "full_external"),
+        ("local", "redacted_external"),
+    ],
+)
+def test_chat_preserves_spectral_evidence_under_provider_policy(monkeypatch, provider, mode):
+    from pathlib import Path
+
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "services/sahool-platform")
+    )
+    from core.ai_policy_envelope import build_ai_policy_envelope
+    from core.crop_intelligence.spectral import build_canonical_spectral_state
+
+    _wire(monkeypatch, _corpus_empty)
+    field_state = state()
+    field_state["spectral"] = build_canonical_spectral_state(
+        ndvi=0.61234567,
+        ndre=0.25,
+        ndmi=0.0000001234,
+        msi=124.123456,
+        index_provenance={
+            "ndvi": {
+                "acquisition_date": "2026-11-28T08:30:00Z",
+                "quality_status": "validated",
+            },
+            "ndre": {"acquisition_date": "2026-11-28", "quality_status": "validated"},
+            "ndmi": {
+                "acquisition_date": "2026-11-19T00:30:00.123+03:00",
+                "quality_status": "degraded",
+            },
+            "msi": {"acquisition_date": "2026-02-31", "quality_status": "unknown"},
+        },
+    )
+    field_state["ai_context_pack"] = {
+        "ai_policy_envelope": build_ai_policy_envelope(
+            TENANT, {"ai_generation_allowed": True, "external_data_sharing_level": mode}
+        )
+    }
+    field_state["farm_summary"] = "Contact user@example.com at 123456789 for 2026-11-28"
+    monkeypatch.setattr(
+        runtime, "_fetch_canonical_field_state", AsyncMock(return_value=field_state)
+    )
+    monkeypatch.setattr(runtime, "_generation_allowed", lambda _: True)
+    cfg = runtime.ai_generation.GenConfig(
+        provider, "https://example.invalid", {}, "m", "openai_chat"
+    )
+    monkeypatch.setattr(runtime.ai_generation, "resolve_generation", lambda _: cfg)
+    received = []
+
+    async def capture(_question, context_text, _model, *, policy, **_kwargs):
+        received.append(
+            runtime.ai_generation.prepare_context_for_provider(cfg, context_text, policy)
+        )
+        return None
+
+    monkeypatch.setattr(runtime.ai_generation, "generate", capture)
+    response = _chat(monkeypatch)
+    assert response.status_code == 200, response.text
+    assert len(received) == 1 and received[0] is not None
+    context = received[0]
+    if provider == "openrouter" and mode == "redacted_external":
+        assert "NDVI=0.61235 (تاريخ الالتقاط: سنة 2026 شهر 11 يوم 28؛ الجودة: validated)" in context
+        assert (
+            "NDMI=1.23400e-07 (تاريخ الالتقاط: سنة 2026 شهر 11 يوم 18؛ الجودة: degraded)" in context
+        )
+        assert "NDRE=0.25 (تاريخ الالتقاط: سنة 2026 شهر 11 يوم 28؛ الجودة: validated)" in context
+        assert "MSI=1.24123e+02 (تاريخ الالتقاط: غير معروف؛ الجودة: unknown)" in context
+        assert "Contact [redacted-email] at [redacted-number] for [redacted-number]" in context
+    else:
+        assert (
+            "NDVI=0.61234567 (تاريخ الالتقاط: 2026-11-28T08:30:00Z؛ الجودة: validated)" in context
+        )
+        assert "2026-11-19T00:30:00.123+03:00" in context
+        assert "Contact user@example.com at 123456789 for 2026-11-28" in context
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("endpoint_mode", ["chat", "query", "explain", "recommend_evidence_only"])
 @pytest.mark.parametrize(
