@@ -947,3 +947,21 @@ async def record_manual_execution_outcome(
         "outcome_evidence_digest": digest,
         "executed_as_approved": body["questions"]["executed_as_approved"]["answer"],
     }
+
+
+async def reconcile_irrigation_run_for_user(conn, *, run_id: str) -> dict[str, Any]:
+    """Apply the authenticated caller's v287 write scope before reconciling or replaying."""
+    # The runs table is tenant-scoped, but fields also have farm-scope RLS.
+    # Reuse field visibility and v287's farm-less write restriction; do not
+    # require the v287 functions when the migration/flag is not active.
+    allowed = await conn.fetchval(
+        "SELECT current_setting('app.enforce_farm_scope', true) IS DISTINCT FROM 'on' "
+        "OR EXISTS (SELECT 1 FROM as_applied_irrigation_runs r "
+        "JOIN fields f ON f.field_id = r.field_id AND f.tenant_id = r.tenant_id "
+        "WHERE r.id = $1::uuid AND (current_setting('app.current_role', true) = 'owner' "
+        "OR f.farm_id IS NOT NULL))",
+        run_id,
+    )
+    if allowed is not True:
+        return {"status": "blocked", "reason": "AS_APPLIED_RUN_NOT_FOUND"}
+    return await reconcile_irrigation_run(conn, run_id=run_id)
