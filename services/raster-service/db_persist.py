@@ -1110,9 +1110,8 @@ async def fetch_latest_asset(
         # ⇒ يُختار **الأحدث** بدل التاريخ المطلوب. التاريخ الصريح صارم: لا أصل.
         logger.warning("raster_assets fetch: malformed explicit date rejected: %r", date)
         return None
-    conn = await _connect()
-    if conn is None:
-        return None
+    from raster_read_pool import connect as connect_read
+
     from ndvi_revision import NoReadyNativeAsset, serveable_sql
 
     sql = """
@@ -1157,6 +1156,9 @@ async def fetch_latest_asset(
         "/* applicable_ndvi_revision */",
         serveable_sql(pinned=True, exclude_missing=unreadable_signed_uri is not None),
     )
+    conn = await connect_read(DATABASE_URL, _connect)
+    if conn is None:
+        return None
     try:
         await conn.execute(
             "SELECT set_config('app.current_tenant', $1, false)",
@@ -1413,7 +1415,9 @@ async def field_owner_tenant(field_id: str) -> str | None:
       الاستعلام/الدالّة غائبة ⇒ لا يمكن إثبات الملكيّة ⇒ يقرّر المنادي fail-closed."""
     if not DATABASE_URL:
         return None  # وضع بلا قاعدة مقصود — لا مصدر ملكيّة (يبقى فحص الذاكرة فقط)
-    conn = await _connect()
+    from raster_read_pool import connect as connect_read
+
+    conn = await connect_read(DATABASE_URL, _connect)
     if conn is None:
         # DATABASE_URL مضبوط لكنّ الاتّصال فشل ⇒ الإثبات غير متاح (لا fail-safe صامت)
         raise OwnerLookupUnavailable(f"connect failed for field {field_id}")
