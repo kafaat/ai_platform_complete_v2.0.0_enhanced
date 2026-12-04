@@ -1,5 +1,5 @@
 {
-  "edge_count": 1175,
+  "edge_count": 1203,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -1552,7 +1552,27 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/cdse_backfill_recovery.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://backfill_run_items",
+      "to": "db://backfill_run_items",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/db_persist.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://backfill_run_items",
+      "to": "db://backfill_run_items",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -1583,6 +1603,26 @@
     },
     {
       "evidence": "services/raster-service/db_persist.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://backfill_runs",
+      "to": "db://backfill_runs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_backfill_admission_policy.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://backfill_runs",
+      "to": "db://backfill_runs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -1652,6 +1692,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/backfill_scan_worker.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -1672,6 +1722,26 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/ndvi_revision.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/ndvi_revision_inventory.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/observation_sweep.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -1682,7 +1752,27 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/raster_field_ownership.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/test_backfill_processing_version_preflight.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -1709,6 +1799,56 @@
       "relation": "READS",
       "resource": "db://raster_assets",
       "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_field_product_ownership_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_ndvi_revision_inventory.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_ndvi_revision_resolution.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/cdse_recovery_store.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_batch_jobs",
+      "to": "db://raster_batch_jobs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_recovery.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_batch_jobs",
+      "to": "db://raster_batch_jobs",
       "to_kind": "resource"
     },
     {
@@ -8542,7 +8682,27 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/cdse_backfill_recovery.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://backfill_run_items",
+      "to": "db://backfill_run_items",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/db_persist.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://backfill_run_items",
+      "to": "db://backfill_run_items",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_backfill_admission_policy.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -8602,7 +8762,37 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/cdse_backfill_recovery.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://backfill_runs",
+      "to": "db://backfill_runs",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/db_persist.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://backfill_runs",
+      "to": "db://backfill_runs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_backfill_admission_policy.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://backfill_runs",
+      "to": "db://backfill_runs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -8642,6 +8832,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/cache_invalidation_worker.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -8662,7 +8862,37 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/raster_field_ownership.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_backfill_admission_policy.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/test_backfill_processing_version_preflight.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -8682,6 +8912,36 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/test_field_product_ownership_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_ndvi_revision_inventory.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_ndvi_revision_resolution.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/test_raster_publication_gate.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -8692,7 +8952,27 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/cdse_recovery_store.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_batch_jobs",
+      "to": "db://raster_batch_jobs",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/raster_batch_job_store.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_batch_jobs",
+      "to": "db://raster_batch_jobs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_recovery.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -11770,9 +12050,9 @@
     "CALLS": 47,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 644,
+    "READS": 658,
     "ROUTES_TO": 82,
-    "WRITES": 395
+    "WRITES": 409
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -11787,8 +12067,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1040,
-      "resolved": 1039,
+      "observed": 1068,
+      "resolved": 1067,
       "unresolved_component_paths": 0
     }
   }

@@ -111,7 +111,7 @@ def test_sync_backfill_marks_the_job_failed_permanently_without_processing(monke
     monkeypatch.setattr(fields, "_require_field_tenant", _noop_async)
     monkeypatch.setattr(fields, "_async_backfill_enabled", lambda: False)
     monkeypatch.setattr(fields, "_authenticated_tenant", lambda _t: TENANT)
-    monkeypatch.setattr(fields, "_stac_search", _search)
+    monkeypatch.setattr(fields, "_stac_search_element84", _search)
     monkeypatch.setattr(
         fields, "_select_backfill_scenes_by_policy", lambda items, **_k: list(items)
     )

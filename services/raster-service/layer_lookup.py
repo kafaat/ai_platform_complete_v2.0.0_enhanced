@@ -13,6 +13,7 @@ from collections.abc import Callable
 from math import isfinite
 from typing import Any
 
+import ndvi_revision
 from raster_available_dates import utc_day, utc_instant
 
 GRID_INDEX_ALIASES = {
@@ -82,6 +83,12 @@ def find_field_layer(
         owner = layer.get("tenant_id")
         if owner and str(owner) != str(tenant_id or ""):
             continue
+        if (
+            internal == "ndvi"
+            and layer.get("algorithm_version") == ndvi_revision.SIGNED_NATIVE
+            and layer.get("signed_ndvi_verified") is not True
+        ):
+            continue
         if layer.get("index") != internal:
             continue
         # Older memory records lack lifecycle/coverage metadata. When present,
@@ -100,6 +107,23 @@ def find_field_layer(
         candidates.append(layer)
     if not candidates:
         return None
+
+    if internal == "ndvi":
+        corrected = {
+            ndvi_revision.scope(row)
+            for row in candidates
+            if row.get("algorithm_version") == ndvi_revision.SIGNED_NATIVE
+            and row.get("signed_ndvi_verified") is True
+        }
+        corrected.discard(None)
+        candidates = [
+            row
+            for row in candidates
+            if not (
+                row.get("algorithm_version") == ndvi_revision.LEGACY_NATIVE
+                and ndvi_revision.scope(row) in corrected
+            )
+        ]
 
     # A PostgreSQL DATE supplies no within-day instant. If the candidates cannot
     # all be ordered by capture time, use fetch_latest_asset's same-day ordering.
@@ -120,6 +144,10 @@ def find_field_layer(
         )
 
     return max(candidates, key=metadata_rank)
+
+
+class CogReadFailure(RuntimeError):
+    """I/O/decode failed; distinct from reading valid all-NoData pixels."""
 
 
 def grid_from_cog(
@@ -186,6 +214,10 @@ def grid_from_cog(
                 bbox = list(transform_bounds(src.crs, "EPSG:4326", *src.bounds))
             else:
                 bbox = list(src.bounds)
+    except (OSError, rasterio.errors.RasterioError) as exc:
+        if layer.get("_report_cog_io_failure"):
+            raise CogReadFailure(type(exc).__name__) from exc
+        return None
     except Exception:  # noqa: BLE001
         return None
 
@@ -264,18 +296,50 @@ async def rehydrate_field_layer_from_db(
     tenant_getter: Callable[[], str | None],
     logger: Any,
     object_store_module: Any,
+    unreadable_signed_uri: str | None = None,
+    confirm_absence: bool = False,
 ) -> dict[str, Any] | None:
     """Restore a COG layer from ``raster_assets`` into in-memory layer maps."""
     try:
         import db_persist
 
         tenant_id = tenant_getter()
-        asset = await db_persist.fetch_latest_asset(field_id, internal, date, tenant_id=tenant_id)
+        extra = (
+            {"unreadable_signed_uri": unreadable_signed_uri}
+            if unreadable_signed_uri is not None
+            else {}
+        )
+        if confirm_absence:
+            extra["confirm_absence"] = True
+        asset = await db_persist.fetch_latest_asset(
+            field_id, internal, date, tenant_id=tenant_id, **extra
+        )
         if not asset or not asset.get("cog_url"):
             return None
         if not object_store_module.exists_locally(asset["cog_url"]):
-            logger.warning("raster_assets hit but COG missing on host: %s", asset["cog_url"])
-            return None
+            if logger:
+                logger.warning("raster_assets hit but COG missing on host: %s", asset["cog_url"])
+            if (
+                unreadable_signed_uri
+                or internal != "ndvi"
+                or asset.get("algorithm_version") != ndvi_revision.SIGNED_NATIVE
+            ):
+                return None
+            # A ready DB row cannot hide the previous readable COG if the successor
+            # has vanished on this host. Retry once, on exactly the selected day.
+            asset = await db_persist.fetch_latest_asset(
+                field_id,
+                internal,
+                asset["acquisition_date"],
+                tenant_id=tenant_id,
+                unreadable_signed_uri=asset["cog_url"],
+            )
+            if (
+                not asset
+                or not asset.get("cog_url")
+                or not object_store_module.exists_locally(asset["cog_url"])
+            ):
+                return None
         acquisition_date = asset.get("acquisition_date")
         layer_id = f"db_{field_id}_{internal}_{acquisition_date or 'nodate'}"
         layers[layer_id] = {
@@ -303,6 +367,10 @@ async def rehydrate_field_layer_from_db(
             "cloud_mask_applied": asset.get("cloud_mask_applied"),
             "scene_id": asset.get("scene_id"),
             "geometry_revision": asset.get("geometry_revision"),
+            "field_geometry_hash": asset.get("field_geometry_hash"),
+            # fetch_latest_asset verified the native evidence for this exact digest.
+            "signed_ndvi_verified": internal == "ndvi"
+            and asset.get("algorithm_version") == ndvi_revision.SIGNED_NATIVE,
             "asset_status": asset.get("asset_status"),
             "processing_job_id": asset.get("processing_job_id"),
             "created_at": asset.get("created_at"),
@@ -311,8 +379,11 @@ async def rehydrate_field_layer_from_db(
         if layer_id not in field_layers[field_id]:
             field_layers[field_id].append(layer_id)
         return layers[layer_id]
+    except ndvi_revision.NoReadyNativeAsset:
+        raise
     except Exception as exc:  # noqa: BLE001
-        logger.warning("DB rehydrate skipped (%s): %s", field_id, exc)
+        if logger:
+            logger.warning("DB rehydrate skipped (%s): %s", field_id, exc)
         return None
 
 
@@ -330,28 +401,56 @@ async def resolve_field_layer(
     """Resolve a field layer from memory or DB with strict-date semantics."""
     internal = normalize_index(index)
     tenant_id = tenant_getter()
-    if date and date != "latest":
-        wanted = utc_day(date)
-        if wanted is None:
+    exact = bool(date and date != "latest")
+    if exact:
+        date = utc_day(date)
+        if date is None:
             return None
-        mem = find_field_layer(layers, field_layers, field_id, index, wanted, tenant_id=tenant_id)
-        if mem is not None:
-            return mem
-        date = wanted
+    mem = find_field_layer(layers, field_layers, field_id, index, date, tenant_id=tenant_id)
+    audited = ndvi_revision.is_native_layer(mem)
+    if exact and mem is not None and not audited:
+        return mem
 
-    # Rehydration registers the database row. Rank the entire day's candidates
-    # together, including when a DATE-only row supplies no acquisition time.
-    await rehydrate_field_layer_from_db(
-        field_id,
-        internal,
-        date or "latest",
-        layers=layers,
-        field_layers=field_layers,
-        tenant_getter=tenant_getter,
-        logger=logger,
-        object_store_module=object_store_module,
-    )
-    return find_field_layer(layers, field_layers, field_id, index, date, tenant_id=tenant_id)
+    def forget_withdrawn(*, after=None):
+        # Only invalidate rows for this tenant/index and the dates the successful
+        # DB query proved to have no ready product. Do not retain withdrawn COGs
+        # for the next time the DB is transiently offline.
+        for key in field_layers.get(field_id, []):
+            row = layers.get(key)
+            if not ndvi_revision.is_native_layer(row) or row.get("tenant_id") != tenant_id:
+                continue
+            day = utc_day(row.get("acquisition_date"))
+            if day and (not exact or day == date) and (after is None or day > after):
+                row["asset_status"] = "stale"
+
+    try:
+        # Keep the existing degraded-mode cache when SQL is unavailable, but
+        # distinguish a successful empty result (withdrawn/failed products).
+        durable = await rehydrate_field_layer_from_db(
+            field_id,
+            internal,
+            date or "latest",
+            layers=layers,
+            field_layers=field_layers,
+            tenant_getter=tenant_getter,
+            logger=logger,
+            object_store_module=object_store_module,
+            **({"confirm_absence": True} if audited else {}),
+        )
+    except ndvi_revision.NoReadyNativeAsset:
+        forget_withdrawn()
+        return None
+
+    selected = find_field_layer(layers, field_layers, field_id, index, date, tenant_id=tenant_id)
+    if durable and ndvi_revision.is_native_layer(selected):
+        # SQL ranked all persisted scenes after removing superseded/failed rows.
+        # Its winner may be an independent scene or the last still-ready date.
+        day = utc_day(durable.get("acquisition_date"))
+        if day:
+            if not exact:
+                forget_withdrawn(after=day)
+            return durable
+    return selected
 
 
 async def rvi_from_sar_cog(

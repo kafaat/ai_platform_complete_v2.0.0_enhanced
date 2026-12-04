@@ -146,6 +146,7 @@ async def insert_raster_asset(
     asset_status: str = "ready",
     product_identity_key: str | None = None,
     legacy_product_identity_key: str | None = None,
+    previous_product_identity_key: str | None = None,
     algorithm_version: str | None = None,
     qa_mask_version: str | None = None,
     field_geometry_hash: str | None = None,
@@ -161,6 +162,18 @@ async def insert_raster_asset(
     if tenant_id is not None and str(tenant_id).strip() and not _valid_uuid_text(tenant_id):
         logger.warning("raster_assets insert skipped: invalid tenant_id=%r", tenant_id)
         return False
+
+    # New rows may not carry another parcel's observation envelope. A writer
+    # without a canonical observation is still allowed to retain the asset.
+    if provenance and "observation_payload" in provenance:
+        payload = provenance["observation_payload"]
+        if (
+            not isinstance(payload, dict)
+            or payload.get("field_id") != field_id
+            or payload.get("tenant_id") != str(tenant_id)
+        ):
+            logger.warning("raster_assets skipped: observation ownership mismatch")
+            return False
 
     # An all-masked COG is a retained processing artifact, not an observation.
     # Keep the asset/provenance for diagnosis, but never publish it as ready.
@@ -231,57 +244,78 @@ async def insert_raster_asset(
             algorithm_version = EXCLUDED.algorithm_version,
             qa_mask_version = EXCLUDED.qa_mask_version,
             field_geometry_hash = EXCLUDED.field_geometry_hash
+        WHERE raster_assets.field_id = EXCLUDED.field_id
+          AND raster_assets.tenant_id IS NOT DISTINCT FROM EXCLUDED.tenant_id
     """
     try:
         await conn.execute(
             "SELECT set_config('app.current_tenant', $1, false)",
             str(tenant_id) if tenant_id else "",
         )
-        # PR1-b dual-read/single-write: رحّل صفّاً قديماً بهويّة بلا provider إلى الهويّة v2
-        # (بـprovider) مرّةً واحدةً عند إمكان إثبات التطابق دون غموض — كي لا تُنتِج إعادة
-        # المعالجة صفّاً مكرّراً بعد تغيّر البصمة. forward-repair لصفّ واحد، لا إعادة كتابة جماعيّة.
-        if (
-            product_identity_key
-            and legacy_product_identity_key
-            and legacy_product_identity_key != product_identity_key
-        ):
-            await conn.execute(
-                "UPDATE raster_assets SET product_identity_key=$1 "
-                "WHERE product_identity_key=$2 "
-                "AND NOT EXISTS (SELECT 1 FROM raster_assets r2 WHERE r2.product_identity_key=$1)",
+        async with conn.transaction():
+            if product_identity_key and any(
+                k and k != product_identity_key
+                for k in (previous_product_identity_key, legacy_product_identity_key)
+            ):
+                # Two writers may simultaneously see the same legacy row. Serialize
+                # key promotion + upsert and publish neither change until both succeed.
+                await conn.execute(
+                    "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", product_identity_key
+                )
+                await conn.execute(
+                    """
+                    UPDATE raster_assets SET product_identity_key=$1
+                    WHERE id = (
+                        SELECT r.id FROM raster_assets r
+                        WHERE r.tenant_id IS NOT DISTINCT FROM $4::uuid AND r.field_id=$5
+                          AND (r.product_identity_key=$2 OR (
+                              r.product_identity_key=$3 AND $6::text IS NOT NULL
+                              AND lower(r.provenance->>'provider')=lower($6)
+                          ))
+                          AND r.product_identity_key<>$1
+                          AND NOT EXISTS (SELECT 1 FROM raster_assets current
+                                          WHERE current.product_identity_key=$1)
+                        ORDER BY (r.product_identity_key=$2) DESC NULLS LAST, r.id
+                        LIMIT 1
+                    )
+                    """,
+                    product_identity_key,
+                    previous_product_identity_key,
+                    legacy_product_identity_key,
+                    tenant_id,
+                    field_id,
+                    (provenance or {}).get("provider"),
+                )
+            result = await conn.execute(
+                sql,
+                field_id,
+                tenant_id,
+                scene_id,
+                acq_date,
+                satellite,
+                index_name,
+                cloud_pct,
+                srid,
+                cog_uri,
+                bands_json,
+                nodata,
+                footprint_geojson,
+                provenance_json,
+                valid_pixel_ratio,
+                coverage_ratio,
+                flags_json,
+                processing_job_id,
+                quality_score,
+                aoi_cloud_pct,
+                mask_sources_json,
+                geometry_revision,
+                asset_status,
                 product_identity_key,
-                legacy_product_identity_key,
+                algorithm_version,
+                qa_mask_version,
+                field_geometry_hash,
             )
-        await conn.execute(
-            sql,
-            field_id,
-            tenant_id,
-            scene_id,
-            acq_date,
-            satellite,
-            index_name,
-            cloud_pct,
-            srid,
-            cog_uri,
-            bands_json,
-            nodata,
-            footprint_geojson,
-            provenance_json,
-            valid_pixel_ratio,
-            coverage_ratio,
-            flags_json,
-            processing_job_id,
-            quality_score,
-            aoi_cloud_pct,
-            mask_sources_json,
-            geometry_revision,
-            asset_status,
-            product_identity_key,
-            algorithm_version,
-            qa_mask_version,
-            field_geometry_hash,
-        )
-        return True
+        return result == "INSERT 0 1"
     except Exception as e:  # noqa: BLE001 — صدق: لا نُفشل المعالجة لغياب القاعدة
         logger.warning("raster_assets insert skipped: %s", e)
         return False
@@ -664,6 +698,7 @@ async def insert_backfill_run(
     limit_per_month: int = 2,
     source: str = "sentinel-2",
     run_kind: str = "backfill",
+    admission_plan: dict | None = None,
 ) -> int | None:
     """يُنشئ تشغيلة backfill (status='planned') ويُرجِع id — يمكّن الردّ الفوريّ بلا
     مسح STAC في مسار الطلب (v5-F1/F2). العامل يلتقطها لاحقاً. RLS: يضبط app.current_tenant.
@@ -681,10 +716,10 @@ async def insert_backfill_run(
         INSERT INTO backfill_runs (
             tenant_id, field_id, preset, from_date, to_date, months, indices,
             max_cloud_pct, geometry_revision, clip_polygon_geojson, apply_cloud_mask,
-            limit_per_month, source, run_kind, status
+            limit_per_month, source, run_kind, status, cdse_scene_plan
         ) VALUES (
             $1::uuid, $2, $3, $4::text::date, $5::text::date, $6, COALESCE($7::jsonb, '[]'::jsonb),
-            $8, $9, $10::jsonb, $11, $12, $13, $14, 'planned'
+            $8, $9, $10::jsonb, $11, $12, $13, $14, 'planned', $15::jsonb
         )
         RETURNING id
     """
@@ -706,6 +741,7 @@ async def insert_backfill_run(
             int(limit_per_month),
             source,
             run_kind,
+            json.dumps(admission_plan) if admission_plan else None,
         )
         return int(run_id) if run_id is not None else None
     except Exception as e:  # noqa: BLE001 — غياب الجدول لا يُفشل الطلب (يسقط للمسار المتزامن)
@@ -734,6 +770,8 @@ async def get_backfill_run_status(run_id: int, tenant_id: str | None = None) -> 
             """
             SELECT id, field_id, status, months_scanned, scenes_selected, jobs_scheduled,
                    items_persisted, items_failed, items_skipped, error,
+                   cdse_retry_attempts, cdse_retry_due_at::text AS retry_due_at,
+                   cdse_retry_started_at::text AS retry_started_at,
                    created_at::text AS created_at, updated_at::text AS updated_at
             FROM backfill_runs
             WHERE id = $1 AND ($2::uuid IS NULL OR tenant_id = $2::uuid)
@@ -790,7 +828,7 @@ async def enqueue_single_scene_process(
     clip_polygon_geojson: dict | None = None,
     max_cloud_pct: float = 60.0,
     apply_cloud_mask: bool = True,
-    provider: str = "cdse",
+    provider: str | None = None,
 ) -> dict | None:
     """يُجدوِل معالجة مشهد مفرد لتاريخ اختاره المستخدم بإعادة استعمال نموذج backfill (v213، V8-05 PR1-a).
 
@@ -813,9 +851,6 @@ async def enqueue_single_scene_process(
     acq = str(acquisition_date or "")[:10]
     if not scene_id or not index_name or len(acq) != 10:
         return None
-    conn = await _connect()
-    if conn is None:
-        return None
     # PR1-b: المفتاح القانونيّ v2 عبر كائن القيمة الوحيد (يشمل processing_version من مسار
     # المعالجة القانونيّ لا من العميل) — مطابق تماماً لبناء العامل الجماعيّ.
     import sys
@@ -824,9 +859,15 @@ async def enqueue_single_scene_process(
     _svc = str(_Path(__file__).resolve().parent)
     if _svc not in sys.path:
         sys.path.insert(0, _svc)
+    import backfill_admission_policy as scan_policy
     import radiometry_containment
     from imagery_product_identity import ImageryProductIdentity, canonical_processing_version
 
+    active_provider, stamp = await scan_policy.historical_selection()
+    if provider is None:
+        provider = active_provider
+    if scene_id.lower().startswith("cdse:"):
+        provider = "cdse"
     identity = ImageryProductIdentity.create(
         tenant_id=tenant_id,
         field_id=field_id,
@@ -837,6 +878,14 @@ async def enqueue_single_scene_process(
         processing_version=canonical_processing_version(),
     )
     key = identity.to_canonical_key()
+    conn = await _connect()
+    if conn is None:
+        if identity.provider == "cdse":
+            return {
+                "status": "scan_unavailable",
+                **scan_policy.refusal("worker_status_unavailable"),
+            }
+        return None
     try:
         await conn.execute("SELECT set_config('app.current_tenant', $1, false)", str(tenant_id))
         async with conn.transaction():
@@ -883,7 +932,7 @@ async def enqueue_single_scene_process(
             # ٢. عنصر قائم بنفس المفتاح؟ إعادة استعمال حيّ (queued/processing) أو جاهز (persisted).
             existing = await conn.fetchrow(
                 "SELECT id, run_id, status, error FROM backfill_run_items "
-                "WHERE tenant_id=$1::uuid AND idempotency_key=$2",
+                "WHERE tenant_id=$1::uuid AND idempotency_key=$2 FOR UPDATE",
                 str(tenant_id),
                 key,
             )
@@ -903,11 +952,18 @@ async def enqueue_single_scene_process(
                     "retryable": False,
                     "error": str(existing["error"]),
                 }
-            if existing is not None and str(existing["status"]) in (
-                "queued",
-                "processing",
-                "persisted",
-            ):
+            if identity.provider == "cdse" and active_provider != "cdse":
+                return {"status": "scan_unavailable", **scan_policy.refusal("provider_changed")}
+            if identity.provider == "cdse":
+                refusal = await scan_policy.blocked(str(tenant_id), conn)
+                if refusal:
+                    return {"status": "scan_unavailable", **refusal}
+            # A historical item may outlive its asset. Only the ready-asset lookup
+            # above can prove a CDSE result exists at this revision and version.
+            reusable = {"queued", "processing"}
+            if identity.provider != "cdse":
+                reusable.add("persisted")
+            if existing is not None and str(existing["status"]) in reusable:
                 st = str(existing["status"])
                 return {
                     "status": "already_ready" if st == "persisted" else "in_progress",
@@ -921,11 +977,11 @@ async def enqueue_single_scene_process(
                 INSERT INTO backfill_runs (
                     tenant_id, field_id, preset, from_date, to_date, months, indices,
                     max_cloud_pct, geometry_revision, clip_polygon_geojson, apply_cloud_mask,
-                    limit_per_month, source, run_kind, status
+                    limit_per_month, source, run_kind, status, cdse_scene_plan
                 ) VALUES (
                     $1::uuid, $2, 'single_scene', $3::text::date, $3::text::date, 1,
                     COALESCE($4::jsonb, '[]'::jsonb), $5, $6, $7::jsonb, $8, 1, 'sentinel-2',
-                    'single_scene', 'planned'
+                    'single_scene', 'planned', $9::jsonb
                 )
                 RETURNING id
                 """,
@@ -937,6 +993,9 @@ async def enqueue_single_scene_process(
                 geometry_revision,
                 json.dumps(clip_polygon_geojson) if clip_polygon_geojson else None,
                 apply_cloud_mask,
+                json.dumps(scan_policy.pending_catalog(identity.provider, stamp))
+                if identity.provider in {"cdse", "element84"}
+                else None,
             )
             if run_id is None:
                 return None
@@ -1030,6 +1089,9 @@ async def fetch_latest_asset(
     date: str | None = None,
     tenant_id: str | None = None,
     asset_id: int | None = None,
+    *,
+    unreadable_signed_uri: str | None = None,
+    confirm_absence: bool = False,
 ) -> dict | None:
     """يقرأ أحدث COG مُخزَّن لحقل+مؤشّر من raster_assets (لإعادة ترطيب الذاكرة).
 
@@ -1051,6 +1113,8 @@ async def fetch_latest_asset(
     conn = await _connect()
     if conn is None:
         return None
+    from ndvi_revision import NoReadyNativeAsset, serveable_sql
+
     sql = """
         SELECT cog_uri, acquisition_date::text AS acq, srid, cloud_pct,
                valid_pixel_ratio, coverage_ratio, index_quality_flags::text AS quality_flags,
@@ -1060,17 +1124,17 @@ async def fetch_latest_asset(
                provenance ->> 'field_coverage' AS field_coverage,
                provenance #>> '{stats,quality}' AS quality,
                provenance #>> '{stats,cloud_mask_applied}' AS cloud_mask_applied,
-               scene_id, geometry_revision, asset_status, processing_job_id,
+               scene_id, field_geometry_hash, geometry_revision, asset_status, processing_job_id,
                quality_score, algorithm_version, qa_mask_version, created_at::text AS created_at,
                ST_XMin(env) AS minx, ST_YMin(env) AS miny,
                ST_XMax(env) AS maxx, ST_YMax(env) AS maxy
         FROM (
             SELECT cog_uri, acquisition_date, srid, cloud_pct,
                    valid_pixel_ratio, coverage_ratio, index_quality_flags,
-                   provenance, scene_id, geometry_revision, asset_status, processing_job_id,
+                   provenance, scene_id, field_geometry_hash, geometry_revision, asset_status, processing_job_id,
                    quality_score, algorithm_version, qa_mask_version, created_at,
                    ST_Envelope(footprint) AS env
-            FROM raster_assets
+            FROM raster_assets a
             WHERE field_id = $1 AND index_name = $2
               AND ($3::date IS NULL OR acquisition_date = $3::date)
               AND ($5::bigint IS NULL OR id = $5)
@@ -1078,6 +1142,8 @@ async def fetch_latest_asset(
               -- v9-F10/v11-F1: 'ready' حصراً — 'stale' (هندسة قديمة بعد تغيّر الحدود)
               -- لا يُقدَّم كصورة صالحة للخريطة. الاستعادة بإعادة معالجة تُنتج 'ready'.
               -- (يستفيد من idx_raster_assets_ready الجزئيّ WHERE asset_status='ready'.)
+              AND NULLIF(cog_uri, '') IS NOT NULL
+              AND /* applicable_ndvi_revision */
               AND asset_status = 'ready'
               AND (valid_pixel_ratio IS NULL OR valid_pixel_ratio > 0)
             -- أحدث تاريخ يفوز (دلالة latest)، ثمّ الأفضل جودةً (idx_raster_assets_quality_pick).
@@ -1087,16 +1153,22 @@ async def fetch_latest_asset(
                      created_at DESC
             LIMIT 1
         ) s
-    """
+    """.replace(
+        "/* applicable_ndvi_revision */",
+        serveable_sql(pinned=True, exclude_missing=unreadable_signed_uri is not None),
+    )
     try:
         await conn.execute(
             "SELECT set_config('app.current_tenant', $1, false)",
             str(tenant_id) if tenant_id else "",
         )
-        row = await conn.fetchrow(
-            sql, field_id, index_name, d, str(tenant_id) if tenant_id else None, asset_id
-        )
+        args = [field_id, index_name, d, str(tenant_id) if tenant_id else None, asset_id]
+        if unreadable_signed_uri is not None:
+            args.append(unreadable_signed_uri)
+        row = await conn.fetchrow(sql, *args)
         if not row or not row["cog_uri"]:
+            if confirm_absence:
+                raise NoReadyNativeAsset
             return None
         bounds = None
         if row["minx"] is not None:
@@ -1143,9 +1215,12 @@ async def fetch_latest_asset(
             # ولا تعود شبكة بلا هويّة. field_id يُضيفه المُستدعي (معروف لديه).
             "scene_id": row["scene_id"],
             "geometry_revision": row["geometry_revision"],
+            "field_geometry_hash": row.get("field_geometry_hash"),
             "asset_status": row["asset_status"],
             "processing_job_id": row["processing_job_id"],
         }
+    except NoReadyNativeAsset:
+        raise
     except Exception as e:  # noqa: BLE001 — غياب القاعدة/الجدول لا يُفشل القراءة
         logger.warning("raster_assets fetch skipped: %s", e)
         return None
@@ -1174,11 +1249,14 @@ async def list_asset_dates(
     if conn is None:
         return []
     # DESC + LIMIT ⇒ نحتفظ بأحدث `limit` تاريخاً؛ ثمّ نعكس للترتيب التصاعديّ.
+    from ndvi_revision import serveable_sql
+
     sql = """
         SELECT acq FROM (
             SELECT DISTINCT acquisition_date::text AS acq, acquisition_date AS ad
-            FROM raster_assets
+            FROM raster_assets a
             WHERE field_id = $1 AND index_name = $2
+              AND /* applicable_ndvi_revision */
               AND acquisition_date IS NOT NULL
               AND tenant_id = $3::uuid
               AND asset_status = 'ready'  -- v11-F1: الشريط الزمنيّ يعرض الجاهز فقط (لا stale)
@@ -1187,7 +1265,7 @@ async def list_asset_dates(
             LIMIT $4
         ) recent
         ORDER BY ad ASC
-    """
+    """.replace("/* applicable_ndvi_revision */", serveable_sql())
     try:
         await conn.execute(
             "SELECT set_config('app.current_tenant', $1, false)",
@@ -1223,12 +1301,15 @@ async def list_available_asset_dates(
     # ثمّ DISTINCT ON ينتقي صفّاً واحداً متماسكاً لكلّ (تاريخ، مؤشّر) بدل خلط
     # MIN(cloud_pct) مع MIN(scene_id) من صفَّين مختلفَين (v3-Finding-4): نفضّل صفّاً
     # يملك COG (has_cog محفوظ) ثمّ الأفضل جودةً — فيعود scene_id/cloud_pct/has_cog من نفس السطر.
+    from ndvi_revision import serveable_sql
+
     sql = """
         WITH recent_dates AS (
             SELECT DISTINCT acquisition_date
-            FROM raster_assets
+            FROM raster_assets a
             WHERE field_id = $1
               AND tenant_id = $2::uuid
+              AND /* applicable_ndvi_revision */
               AND acquisition_date IS NOT NULL
               AND asset_status = 'ready'  -- v11-F1: التواريخ المتاحة = الجاهزة فقط (لا stale)
               AND (valid_pixel_ratio IS NULL OR valid_pixel_ratio > 0)
@@ -1261,8 +1342,9 @@ async def list_available_asset_dates(
                          AND native.qa ->> 'algorithm_version' = a.algorithm_version
                          AND native.qa ->> 'input_checksum' ~ '^[0-9a-f]{64}$'
                          AND native.qa ->> 'native_valid_pixels' ~ '^[1-9][0-9]*$'
+                         AND left(native.qa ->> 'acquisition_datetime', 10) = a.acquisition_date::text
                          AND native.qa ->> 'acquisition_datetime'
-                             LIKE a.acquisition_date::text || 'T__:__:__%+00:00'
+                             ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+]00:00)$'
                         THEN replace(native.qa ->> 'acquisition_datetime', '+00:00', 'Z') END,
                    CASE WHEN a.provenance ->> 'provider' IS DISTINCT FROM 'cdse'
                          AND a.scene_id NOT LIKE 'cdse:%'
@@ -1276,7 +1358,8 @@ async def list_available_asset_dates(
         JOIN recent_dates rd ON rd.acquisition_date = a.acquisition_date
         LEFT JOIN stac_item_registry si
                ON si.tenant_id = a.tenant_id AND si.scene_id = a.scene_id
-        WHERE a.field_id = $1
+        WHERE /* applicable_ndvi_revision */
+          AND a.field_id = $1
           AND a.tenant_id = $2::uuid
           AND a.asset_status = 'ready'  -- v11-F1: صفوف جاهزة فقط (لا stale/pending)
           AND (a.valid_pixel_ratio IS NULL OR a.valid_pixel_ratio > 0)
@@ -1285,7 +1368,7 @@ async def list_available_asset_dates(
                  (a.cog_uri IS NOT NULL AND a.cog_uri <> '') DESC,
                  a.quality_score DESC NULLS LAST,
                  a.cloud_pct ASC NULLS LAST
-    """
+    """.replace("/* applicable_ndvi_revision */", serveable_sql())
     try:
         await conn.execute(
             "SELECT set_config('app.current_tenant', $1, false)",

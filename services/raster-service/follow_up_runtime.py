@@ -205,7 +205,7 @@ async def process(row: dict, lease_store: FollowUpStore) -> dict:
             max_cloud_pct=30,
             apply_cloud_mask=True,
         )
-        if not job:
+        if not job or job.get("status") == "scan_unavailable":
             raise RetryLater("raster_enqueue_unavailable")
         if job.get("status") == "radiometry_unresolved":
             raise PermanentFailure("radiometry_unresolved")
