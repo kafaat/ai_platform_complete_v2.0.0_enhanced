@@ -3557,15 +3557,15 @@
           "score": 10
         },
         {
-          "value": "/api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:155",
+          "value": "/api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:158",
           "score": 8
         },
         {
-          "value": "/api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:111",
+          "value": "/api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:114",
           "score": 8
         },
         {
-          "value": "/api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:117",
+          "value": "/api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:120",
           "score": 8
         },
         {
