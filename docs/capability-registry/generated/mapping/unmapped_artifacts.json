@@ -24,6 +24,10 @@
     "kind": "database"
   },
   {
+    "path": "certification/scenarios/agri_ai/ai_linkage/test_ai_scenario_linker.py",
+    "kind": "tests"
+  },
+  {
     "path": "docs/architecture/test_impact_policy.json",
     "kind": "tests"
   },
@@ -10929,6 +10933,10 @@
   },
   {
     "path": "tests/acceptance/livekit/live_protocol.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests/certification/test_agri_ai_scenario_linkage.py",
     "kind": "tests"
   },
   {
