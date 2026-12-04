@@ -1,0 +1,532 @@
+[
+  {
+    "id": "P01",
+    "title": "USGS — Landsat Collection 2 Surface Temperature",
+    "url": "https://www.usgs.gov/landsat-missions/landsat-collection-2-surface-temperature",
+    "source_kind": "primary_official",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "عامل التحويل إلى Kelvin، الفرق بين حرارة السطح والهواء، قيود المنتج وضرورة QA.",
+    "limits": "لا يثبت أن بكسلًا بعينه يمثل قطعة صغيرة ولا أن انخفاض الحرارة سببه الري؛ التحويل خاص بهذا المنتج."
+  },
+  {
+    "id": "P02",
+    "title": "FAO-56 — Chapter 8: ETc under soil water stress conditions",
+    "url": "https://www.fao.org/4/X0490E/x0490e0e.htm",
+    "source_kind": "primary_official",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "ميزان ماء منطقة الجذور، الاستنزاف والإجهاد، وفصل ET0 عن الاحتياج الصافي والإجمالي.",
+    "limits": "لا يكفي الميزان المبسط وحده لمحاكاة الغمر الطويل أو نقص الأكسجين؛ المعاملات تحتاج ملاءمة محلية."
+  },
+  {
+    "id": "P03",
+    "title": "FAO — Water quality for agriculture: salinity problems",
+    "url": "https://www.fao.org/4/T0234E/T0234E02.htm",
+    "source_kind": "primary_official",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "فصل ECw عن ECe وتأثير الصرف والغسيل وتوازن الأملاح.",
+    "limits": "التقريبات طويلة المدى ذات افتراضات ليست تحويلًا يوميًا ثابتًا؛ لا يبرر رقم جرعة أو غسيل بلا بيانات."
+  },
+  {
+    "id": "P04",
+    "title": "FAO — AquaCrop calculation scheme",
+    "url": "https://www.fao.org/aquacrop/overview/calculation-scheme/en",
+    "source_kind": "primary_official",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "سلسلة الغطاء والنتح والكتلة الحيوية ودليل الحصاد وتوقع الغلة.",
+    "limits": "معرفة بنية النموذج لا تثبت معايرته للصنف أو المنطقة ولا صلاحية تشغيل خدمة المنصة."
+  },
+  {
+    "id": "P05",
+    "title": "FAO — WaPOR data and water productivity",
+    "url": "https://www.fao.org/in-action/remote-sensing-for-water-productivity/wapor-data/en",
+    "source_kind": "primary_official",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "تعريف إنتاجية الماء نسبةً إلى الاستهلاك الفعلي ETa وتمييز مستويات البيانات.",
+    "limits": "إنتاجية ماء الري المقاس IWP ليست إنتاجية ETa؛ لا نفترض توافر مستوى مكاني معين للحقل التجريبي."
+  },
+  {
+    "id": "P06",
+    "title": "FAO — Guidance on realizing real water savings with crop water productivity interventions",
+    "url": "https://openknowledge.fao.org/3/cb3844en/cb3844en.pdf",
+    "source_kind": "primary_official",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "تمييز انخفاض السحب عن وفورات الماء الحقيقية وحدود المياه الراجعة ونطاق الحوض.",
+    "limits": "لا تُستنتج استدامة الخزان الجوفي أو وفورات الحوض من عداد مزرعة منفرد؛ وثيقة 2021."
+  },
+  {
+    "id": "P07",
+    "title": "FAO — About AGROVOC",
+    "url": "https://www.fao.org/agrovoc/about",
+    "source_kind": "primary_official",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "مصطلحات ومفاهيم متعددة اللغات وربط الاسم المحلي بمفهوم مستقر.",
+    "limits": "توحيد المفهوم لا يحل وحده اختلاف الأصناف والوحدات المحلية أو صلاحية التوصية."
+  },
+  {
+    "id": "P08",
+    "title": "OGC — SensorThings API Part 1: Sensing, version 2.0",
+    "url": "https://docs.ogc.org/is/23-019/23-019.html",
+    "source_kind": "primary_standard",
+    "retrieved_on": "2026-11-30",
+    "source_version": "OGC 23-019 / 2.0",
+    "supports": "فصل phenomenonTime وresultTime، هوية الرصد والسياق المكاني والعلاقات والصفحات.",
+    "limits": "مرجع تصميم وليس إثبات تطبيق المنصة للمعيار؛ وقت يعينه الخادم لا يثبت وقت القياس الحقيقي."
+  },
+  {
+    "id": "P09",
+    "title": "GS1 — EPCIS TransformationEvent",
+    "url": "https://ref.gs1.org/epcis/TransformationEvent",
+    "source_kind": "primary_standard",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "تتبع المدخلات والمخرجات والتحويل والخلط، وفصل وقت الحدث عن التسجيل.",
+    "limits": "نسب الأصل الحسابية لا تعني إمكانية فصل جزء ملوث ماديًا من خليط؛ تصميم الاستدعاء يحتاج قرار الجودة."
+  },
+  {
+    "id": "P10",
+    "title": "USDA ERS — Commodity Costs and Returns documentation",
+    "url": "https://ers.usda.gov/data-products/commodity-costs-and-returns/documentation",
+    "source_kind": "primary_official",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "تحديد نطاق التكلفة والتمييز بين سجلات تاريخية وتقديرات موازنات إنتاج.",
+    "limits": "لا تنقل أسعارًا أمريكية أو نطاق استثناء التخزين والتسويق إلى المثال اليمني؛ المثال هنا اصطناعي شامل البنود المعلنة."
+  },
+  {
+    "id": "P11",
+    "title": "UC ANR — How to determine your cost of production",
+    "url": "https://ucanr.edu/program/uc-small-farms-network/how-determine-your-cost-production",
+    "source_kind": "primary_extension",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "تكلفة كمية المدخل مضروبة في السعر، والتمييز بين التشغيل وبنود غير نقدية.",
+    "limits": "لا تتبنى معدلات ضريبة أو إهلاك من الأمثلة القديمة؛ سياسة المثال يجب إعلانها."
+  },
+  {
+    "id": "P12",
+    "title": "University of Minnesota Extension — How to do research on your farm",
+    "url": "https://extension.umn.edu/courses-and-events/for-professionals/on-farm-research/how-to-do-research-on-your-farm",
+    "source_kind": "primary_extension",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "التكرار والمقارنة وتصميم تجارب المزرعة والتعامل مع التباين.",
+    "limits": "فرق موسمين وصفي لا يثبت أثرًا سببيًا؛ زيادة عدد حساسات القطعة نفسها لا تصنع قطعًا تجريبية مستقلة."
+  },
+  {
+    "id": "P13",
+    "title": "UF/IFAS — Adjusting crop yields to standard moisture content",
+    "url": "https://edis.ifas.ufl.edu/publication/AG442/pdf",
+    "source_kind": "primary_extension",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "توحيد وزن الحبوب على أساس رطوبة معلن قبل المقارنة.",
+    "limits": "المعادلة تفترض حفظ المادة الجافة؛ لا يجوز خلط فقد المادة الجافة بفقد الماء أو إخفاء الوزن الخام."
+  },
+  {
+    "id": "P14",
+    "title": "ICARDA — Wheat-based rotations and soil water in a Mediterranean environment",
+    "url": "https://repo.mel.cgiar.org/items/82f755c9-4cd6-4edc-981a-e5dce7620142",
+    "source_kind": "primary_research",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "امتداد أثر الدورة السابقة ورطوبة التربة إلى الموسم التالي.",
+    "limits": "نتائج موقع وتجربة محددين لا تعطي مكافأة ثابتة عامة أو تقويمًا محليًا لليمن."
+  },
+  {
+    "id": "P15",
+    "title": "ICARDA — Rotation nitrogen balance, DOI 10.1071/A97015",
+    "url": "https://repo.mel.cgiar.org/items/b48c3822-1e82-4734-92cd-9371f6b5dfee/full",
+    "source_kind": "primary_research",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "ميزانية N تعتمد على التثبيت والحصاد والمخلفات ومسار الدورة.",
+    "limits": "وجود محصول بقولي لا يبرر رصيد N موجبًا ثابتًا لكل حقل أو موسم."
+  },
+  {
+    "id": "P16",
+    "title": "University of Minnesota Extension — Tomato disorders",
+    "url": "https://extension.umn.edu/garden-and-home/yard-and-garden/gardening-in-minnesota/yard-and-garden-problems/tomato-disorders",
+    "source_kind": "primary_extension",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "فروع الإجهاد واضطرابات جودة محصول الطماطم ضمن رحلة الرصد والحصاد.",
+    "limits": "لا تُحوّل الأعراض إلى تشخيص وحيد من صورة، ولا تنقل توصيات مناخية بلا تكييف محلي."
+  },
+  {
+    "id": "P17",
+    "title": "UC IPM — Tomato: crop rotation",
+    "url": "https://ipm.ucanr.edu/agriculture/tomato/crop-rotation/",
+    "source_kind": "primary_extension",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "الدورة الزراعية والآفة/الممرض والعائل السابق في قرار المكافحة.",
+    "limits": "مدد الدورة وقائمة غير العوائل مرتبطة بالممرض والمنطقة ولا تعمم آليًا."
+  },
+  {
+    "id": "P18",
+    "title": "NC State Extension — Grapevine water relations and vineyard irrigation",
+    "url": "https://content.ces.ncsu.edu/north-carolina-winegrape-growers-guide/chapter-10-grapevine-water-relations-and-vineyard-irrigation",
+    "source_kind": "primary_extension",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "فروع البستان متعدد السنوات وأثر الإجهاد المائي في نمو العنب واستمراريته.",
+    "limits": "المرجع خاص بالعنب؛ لا يثبت بيولوجيا البن أو عتبات ري محلية لأي بستان."
+  },
+  {
+    "id": "P19",
+    "title": "USDA NRCS — Cover Crop, Conservation Practice Standard 340, May 2024",
+    "url": "https://www.nrcs.usda.gov/sites/default/files/2024-06/340-nhcp-cps-cover-crop-2024.pdf",
+    "source_kind": "primary_official",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "غطاء التربة والإنهاء وإدارة المخلفات ضمن التخطيط للموسم التالي.",
+    "limits": "معيار إدارة عام؛ اختيار النوع وتوقيت الإنهاء يحتاجان قيود الموقع والماء والمحصول التالي."
+  },
+  {
+    "id": "P20",
+    "title": "USDA NRCS — High tunnel salinity fact sheet, January 2024",
+    "url": "https://www.nrcs.usda.gov/sites/default/files/2024-01/high%20tunnel%20salinity%20fact%20sheet%20V5.pdf",
+    "source_kind": "primary_official",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "الملوحة في الأنفاق والمحميات وتمييز نظام المطر والصرف عن الحقل المكشوف.",
+    "limits": "لا يثبت وجود تحكم مناخ محمي أو هيدروبونيك عامل في المنصة."
+  },
+  {
+    "id": "P21",
+    "title": "FAO — Crop information resources and crop calendar",
+    "url": "https://www.fao.org/agriculture/crops/information-resources/de/",
+    "source_kind": "primary_official",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "تقويم المحصول يربط بالمحصول والمنطقة البيئية الزراعية.",
+    "limits": "لم يُستخرج تقويم محلي يمني قابل للتحقق من البوابة التفاعلية؛ تستخدم البيانات أيامًا نسبية ولا تخترع تواريخ زراعة."
+  },
+  {
+    "id": "P22",
+    "title": "OneSoil — Analyzing field data",
+    "url": "https://help.onesoil.ai/en/articles/6998999-analyzing-field-data",
+    "source_kind": "primary_product_documentation",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "نسخ حدود الحقل والمناطق الإنتاجية عبر السنوات ومراعاة اختلاف المحاصيل.",
+    "limits": "سلوك منتج مقارن؛ عتباته لا تصبح تلقائيًا معيار قبول علمي لسهول."
+  },
+  {
+    "id": "P23",
+    "title": "FAO — Integrated Pest Management",
+    "url": "https://www.fao.org/pest-and-pesticide-management/ipm/integrated-pest-management/en/",
+    "source_kind": "primary_official",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "الرصد والقرار والمكافحة المتكاملة وقياس النتيجة.",
+    "limits": "لا يحدد تسجيل مبيد أو جرعة أو فترات دخول وحصاد محلية؛ يجب استرجاع المرجع المحلي الساري."
+  },
+  {
+    "id": "P24",
+    "title": "FAO — Irrigation performance and application efficiency",
+    "url": "https://www.fao.org/4/w4367e/w4367e0c.htm",
+    "source_kind": "primary_official",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "تمييز تجانس التوزيع CU/DU عن كفاءة التطبيق والتوصيل.",
+    "limits": "لا يجوز استعمال DU باعتباره كفاءة تحويل الصافي إلى الإجمالي بلا تعريف مستقل."
+  },
+  {
+    "id": "R01",
+    "title": "farmOS documentation — Inventory management logic",
+    "url": "https://farmos.org/model/logic/inventory/",
+    "source_kind": "primary_repository_documentation",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "حركات كمية مرتبطة بالأصول والسجلات والوحدات وتصحيحات المخزون.",
+    "limits": "نموذج مرجعي؛ لا يُفترض أن سهول يطبق بنية farmOS أو أن reset واحد مناسب لكل سياسة دفتر."
+  },
+  {
+    "id": "R02",
+    "title": "PCSE — Reference guide",
+    "url": "https://pcse.readthedocs.io/en/stable/reference_guide.html",
+    "source_kind": "primary_repository_documentation",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "AgroManagement، ترتيب أحداث المحصول، حالات النموذج وإعادة الإنتاج.",
+    "limits": "وثائق stable قابلة للتغير؛ التنفيذ يجب تثبيته على إصدار ومعاملات ومدخلات محددة."
+  },
+  {
+    "id": "R03",
+    "title": "WOFOST crop parameters repository",
+    "url": "https://github.com/ajwdewit/WOFOST_crop_parameters",
+    "source_kind": "primary_repository",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "توافق نسخة معاملات المحصول مع نسخة النموذج وتثبيتهما معًا.",
+    "limits": "لا اختيرت مجموعة معايرة لليمن ولا نُفذ النموذج؛ فروع الإصدارات لا تستبدل hash مثبتًا عند التنفيذ."
+  },
+  {
+    "id": "R04",
+    "title": "AgGateway ADAPT — StandardPlugin",
+    "url": "https://github.com/AgGateway-ADAPT/StandardPlugin",
+    "source_kind": "primary_repository",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "تبادل بيانات عمليات الآلات ومعايرة التأخر والبيانات التنفيذية.",
+    "limits": "استيراد ملف ليس دليل جودة calibration ولا اكتمال تتبع سلسلة الغذاء؛ توافق الصيغ يحتاج fixture مثبتة."
+  },
+  {
+    "id": "R05",
+    "title": "APSIM — Science contributions and model validation",
+    "url": "https://docs.apsim.info/docs/contribute/science-contributions",
+    "source_kind": "primary_repository_documentation",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "حالات تحقق علمي وبيانات مرجعية مستقلة وإعادة تشغيل نماذج المحاصيل.",
+    "limits": "ليس إثباتًا أن محرك سهول معاير أو أن APSIM مدمج في المنصة."
+  },
+  {
+    "id": "R06",
+    "title": "AgGateway — Modus",
+    "url": "https://github.com/AgGateway/Modus",
+    "source_kind": "primary_repository",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "تبادل نتائج المختبر مع الطريقة والوحدة والعينة وعمقها.",
+    "limits": "توحيد الصيغة لا يجعل الطرائق المخبرية المختلفة قابلة للاستبدال أو يعطي توصية سمادية تلقائيًا."
+  },
+  {
+    "id": "R07",
+    "title": "STAC — Item specification",
+    "url": "https://github.com/radiantearth/stac-spec/blob/master/item-spec/item-spec.md",
+    "source_kind": "primary_standard_repository",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "هوية مشهد الرصد ووقته وهندسته وخصائصه وأصوله.",
+    "limits": "يجب تثبيت الإصدار المستخدم؛ لا تُساوى لحظة اقتناء الصورة بتاريخ معالجتها أو إتاحتها."
+  },
+  {
+    "id": "R08",
+    "title": "STAC — Processing extension",
+    "url": "https://github.com/stac-extensions/processing",
+    "source_kind": "primary_standard_repository",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "معرّفات المعالجة وإصدار البرنامج وسلسلة اشتقاق المنتج.",
+    "limits": "وجود metadata لا يثبت صلاحية القيمة الزراعية أو جودة QA."
+  },
+  {
+    "id": "R09",
+    "title": "Common Farm Conventions — Fertilizer input log 0.0.2",
+    "url": "https://our-sci.gitlab.io/conventions/common_farm_conventions/wiki/Conventions/log/log--input--fertilizer_0.0.2/",
+    "source_kind": "primary_schema_documentation",
+    "retrieved_on": "2026-11-30",
+    "source_version": "0.0.2",
+    "supports": "سجل استعمال سماد بكمية ووحدة وربط محلي بالأحداث.",
+    "limits": "صيغة سجل done ليست ترخيصًا لتحويل توصية أو عرض سعر إلى تطبيق فعلي."
+  },
+  {
+    "id": "F01",
+    "title": "farmOS forum — Tracking grain location",
+    "url": "https://farmos.discourse.group/t/tracking-grain-location/2427",
+    "source_kind": "practitioner_forum",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "حالة تقسيم الحبوب ونقلها بين مخازن وبقاء أصل الدفعة وتوازن الكمية.",
+    "limits": "نقاش مستخدمين في أكتوبر 2025؛ مصدر واقعة اختبار لا معيار محاسبي أو عيب مؤكد في الإصدار الحالي."
+  },
+  {
+    "id": "F02",
+    "title": "farmOS forum — Harvest export missing quantity and inventory",
+    "url": "https://farmos.discourse.group/t/exporting-harvest-log-is-not-including-quantity-and-inventory/1949",
+    "source_kind": "practitioner_forum",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "فشل محتمل في اكتمال التصدير، وضرورة مطابقة صفوف الحركات والكميات.",
+    "limits": "بلاغ تاريخي مارس–أبريل 2024؛ لا ينسب إلى الإصدار الحالي ولا إلى سهول دون إعادة إنتاج."
+  },
+  {
+    "id": "F03",
+    "title": "farmOS forum — Custom reports for economic analysis",
+    "url": "https://farmos.discourse.group/t/custom-reports-for-economic-analysis/1142",
+    "source_kind": "practitioner_forum",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "متطلبات المزارع للتكلفة لكل وحدة وربط المصروف بالعملية والمحصول.",
+    "limits": "نقاش تصميم من 2022 وتحديثات 2024، وليس إثباتًا لصحة أداة تحليل أو سياسة حسابية."
+  },
+  {
+    "id": "F04",
+    "title": "farmOS forum — Field Kit status update",
+    "url": "https://farmos.discourse.group/t/field-kit-status-update/1457",
+    "source_kind": "practitioner_forum",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "العمل دون اتصال، تغير schema، مزامنة مدخلات العامل.",
+    "limits": "سياق تاريخي 2022–2023؛ تستخدم الدروس كاختبارات انحدار ولا يُستنتج وضع المنتج الحالي."
+  },
+  {
+    "id": "F05",
+    "title": "farmOS forum — Crop planning conventions, farmer-led project",
+    "url": "https://farmos.discourse.group/t/looking-for-guidance-on-farmos-crop-planning-conventions-farmer-led-project/2466/4",
+    "source_kind": "practitioner_forum",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "تخطيط المحصول وربط الخطة بالأصول والأحداث، وحالات إنشاء parent/child عبر API.",
+    "limits": "نقاش فبراير 2026؛ روابط القضايا والإصلاحات تتغير ولا يثبت النقاش وجود خلل حالي."
+  },
+  {
+    "id": "F06",
+    "title": "AgOpenGPS forum — Section control overlap",
+    "url": "https://discourse.agopengps.com/t/section-control-overlap/15952",
+    "source_kind": "practitioner_forum",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "فصل تكرار الرسائل عن مرور الآلة الحقيقي وتداخل تغطية الأقسام.",
+    "limits": "خبرة مستخدم في مارس 2024؛ إعدادات الجهاز ليست قيمًا عامة أو توصية ميدانية."
+  },
+  {
+    "id": "F07",
+    "title": "AgOpenGPS forum — Section control at boundary",
+    "url": "https://discourse.agopengps.com/t/section-control-at-boundary/19375",
+    "source_kind": "practitioner_forum",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "حالات الحد والهندسة وتأخر التشغيل وlook-ahead عند طرف الحقل.",
+    "limits": "نقاش مايو 2025؛ التحقق يحتاج أثر آلة ومعدل تدفق ومعايرة، لا إعدادًا منقولًا آليًا."
+  },
+  {
+    "id": "C01",
+    "title": "SAHOOL — Component registry",
+    "url": "https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/blob/435be0f68527b9b9cf49b3b25fcf9dda73b24859/docs/architecture/component_registry.json",
+    "source_kind": "platform_pinned_source",
+    "retrieved_on": "2026-11-30",
+    "source_version": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+    "supports": "هوية المكونات المعمارية والحدود والملكية.",
+    "limits": "قراءة ساكنة مثبتة على commit؛ وجود كود أو tested=true في مولد الجرد ليس تنفيذًا لاختبارات هذه الحزمة ولا شهادة تشغيل."
+  },
+  {
+    "id": "C02",
+    "title": "SAHOOL — Runtime capability manifest",
+    "url": "https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/blob/435be0f68527b9b9cf49b3b25fcf9dda73b24859/runtime_capability_manifest.generated.json",
+    "source_kind": "platform_pinned_source",
+    "retrieved_on": "2026-11-30",
+    "source_version": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+    "supports": "مجموعات القدرات وحالات wiring وعقود المستهلك المعلنة.",
+    "limits": "قراءة ساكنة مثبتة على commit؛ وجود كود أو tested=true في مولد الجرد ليس تنفيذًا لاختبارات هذه الحزمة ولا شهادة تشغيل."
+  },
+  {
+    "id": "C03",
+    "title": "SAHOOL — Route inventory",
+    "url": "https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/blob/435be0f68527b9b9cf49b3b25fcf9dda73b24859/route_inventory.generated.json",
+    "source_kind": "platform_pinned_source",
+    "retrieved_on": "2026-11-30",
+    "source_version": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+    "supports": "مسارات المصدر HTTP/WebSocket/ANY والأماكن المصدرية.",
+    "limits": "قراءة ساكنة مثبتة على commit؛ وجود كود أو tested=true في مولد الجرد ليس تنفيذًا لاختبارات هذه الحزمة ولا شهادة تشغيل."
+  },
+  {
+    "id": "C04",
+    "title": "SAHOOL — Platform catalogue",
+    "url": "https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/blob/435be0f68527b9b9cf49b3b25fcf9dda73b24859/platform_catalog.generated.json",
+    "source_kind": "platform_pinned_source",
+    "retrieved_on": "2026-11-30",
+    "source_version": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+    "supports": "الجرد المجمع للقدرات والواجهات ومستهلكيها.",
+    "limits": "قراءة ساكنة مثبتة على commit؛ وجود كود أو tested=true في مولد الجرد ليس تنفيذًا لاختبارات هذه الحزمة ولا شهادة تشغيل."
+  },
+  {
+    "id": "C05",
+    "title": "SAHOOL — Compose declarations",
+    "url": "https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/blob/435be0f68527b9b9cf49b3b25fcf9dda73b24859/docker-compose.v9.yml",
+    "source_kind": "platform_pinned_source",
+    "retrieved_on": "2026-11-30",
+    "source_version": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+    "supports": "وحدات النشر والملفات الاختيارية والبنية التشغيلية المعلنة.",
+    "limits": "قراءة ساكنة مثبتة على commit؛ وجود كود أو tested=true في مولد الجرد ليس تنفيذًا لاختبارات هذه الحزمة ولا شهادة تشغيل."
+  },
+  {
+    "id": "C06",
+    "title": "SAHOOL — Full-season forensic test source",
+    "url": "https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/blob/435be0f68527b9b9cf49b3b25fcf9dda73b24859/services/sahool-platform/tests/test_farm_full_season_forensic.py",
+    "source_kind": "platform_pinned_source",
+    "retrieved_on": "2026-11-30",
+    "source_version": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+    "supports": "مثال مرجعي قائم للموسم والتكلفة والمشتقات؛ لا يشمل وحده DB/ERP/المخزون الحي.",
+    "limits": "قراءة ساكنة مثبتة على commit؛ وجود كود أو tested=true في مولد الجرد ليس تنفيذًا لاختبارات هذه الحزمة ولا شهادة تشغيل."
+  },
+  {
+    "id": "C07",
+    "title": "SAHOOL — Fertilizer quote consumer test source",
+    "url": "https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/blob/435be0f68527b9b9cf49b3b25fcf9dda73b24859/tests_v9/test_farmland_fertilizer_cost_consumer.py",
+    "source_kind": "platform_pinned_source",
+    "retrieved_on": "2026-11-30",
+    "source_version": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+    "supports": "عرض شراء السماد و4R والجدوى وحدود عدم الترحيل أو التفويض التلقائي.",
+    "limits": "قراءة ساكنة مثبتة على commit؛ وجود كود أو tested=true في مولد الجرد ليس تنفيذًا لاختبارات هذه الحزمة ولا شهادة تشغيل."
+  },
+  {
+    "id": "C08",
+    "title": "SAHOOL — Indicator catalogue",
+    "url": "https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/blob/435be0f68527b9b9cf49b3b25fcf9dda73b24859/services/sahool-platform/api/indicator_catalog.generated.json",
+    "source_kind": "platform_pinned_source",
+    "retrieved_on": "2026-11-30",
+    "source_version": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+    "supports": "34 منتجًا معلنًا؛ 32 implemented وrecl/cwsi معلنان not_implemented.",
+    "limits": "قراءة ساكنة مثبتة على commit؛ وجود كود أو tested=true في مولد الجرد ليس تنفيذًا لاختبارات هذه الحزمة ولا شهادة تشغيل."
+  },
+  {
+    "id": "C09",
+    "title": "SAHOOL — Landsat LST test source",
+    "url": "https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/blob/435be0f68527b9b9cf49b3b25fcf9dda73b24859/services/raster-service/test_landsat_field_lst.py",
+    "source_kind": "platform_pinned_source",
+    "retrieved_on": "2026-11-30",
+    "source_version": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+    "supports": "اختبارات مصدرية للرستر QA/UTM/GeoTIFF/scale/offset/COG؛ وجود LST خارج كتالوج34.",
+    "limits": "قراءة ساكنة مثبتة على commit؛ وجود كود أو tested=true في مولد الجرد ليس تنفيذًا لاختبارات هذه الحزمة ولا شهادة تشغيل."
+  },
+  {
+    "id": "C10",
+    "title": "SAHOOL — Service inventory",
+    "url": "https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/blob/435be0f68527b9b9cf49b3b25fcf9dda73b24859/service_inventory.generated.json",
+    "source_kind": "platform_pinned_source",
+    "retrieved_on": "2026-11-30",
+    "source_version": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+    "supports": "تمييز أدلة المجلدات والخدمات والوحدات عن بعضها.",
+    "limits": "قراءة ساكنة مثبتة على commit؛ وجود كود أو tested=true في مولد الجرد ليس تنفيذًا لاختبارات هذه الحزمة ولا شهادة تشغيل."
+  },
+  {
+    "id": "K01",
+    "title": "المعرفة السابقة — مراجعة المخاطر الزراعية، 30 نوفمبر 2026",
+    "url": "https://chatgpt.com/library?file_id=libfile_fde3_f-a0b60b5377ac81919b7cbea5c98abf77_7d0d23f4aa188191ad3b735dd6471ce9&account_id=personal",
+    "source_kind": "prior_user_artifact",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "إعادة استخدام مخاطر RS/SN/WI/SX/DX كفرضيات قبول وانحدار.",
+    "limits": "مراجعة بحثية سابقة لا تثبت بقاء أي عيب في commit الحالي أو تنفيذ الاختبارات."
+  },
+  {
+    "id": "K02",
+    "title": "المعرفة السابقة — سهول: ملحق مرجع القبول، 3 أكتوبر 2026",
+    "url": "https://chatgpt.com/library?file_id=libfile_879dbbabdb888191be880adbe56e55c0&account_id=personal",
+    "source_kind": "prior_user_artifact",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "إعادة ربط INS-01..INS-29 بالرحلات: التفويض والمزامنة والمقارنة والتصحيح والأدلة.",
+    "limits": "لا تُنقل أعداد 351 سيناريو و32 مجلدًا القديمة إلى جرد اليوم؛ لا تُعتمد عتبات 30 عينة أو3 مواسم كقواعد عامة."
+  },
+  {
+    "id": "K03",
+    "title": "المعرفة السابقة — مرجعية سهول الأصلية، 3 أكتوبر 2026: عشر بطاقات مختارة",
+    "url": "https://chatgpt.com/library?file_id=libfile_d0d1561efcc08191a7e453cb2a2ddb82&account_id=personal",
+    "source_kind": "prior_user_artifact",
+    "retrieved_on": "2026-11-30",
+    "source_version": "retrieved_document",
+    "supports": "فُحصت تعريفات AGR-36 وAGR-62 وE2E-001/006/008 وUXI-40/42 وWEX-15/32/59 لربط الرحلة السابقة بالتصميم الحالي.",
+    "limits": "قراءة انتقائية لعشر بطاقات، لا إعادة مراجعة لجميع351 ولا نقل ملاحظات commit أكتوبر إلى نسخة نوفمبر؛ كلها مصممة لا منفذة."
+  }
+]
