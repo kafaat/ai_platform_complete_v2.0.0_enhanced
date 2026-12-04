@@ -30,13 +30,15 @@ async def get_tile(
     """بلاطة خريطة لطبقة (MapLibre)."""
     require_layer_tenant(layer_id, layers=LAYERS)
     await require_layer_tenant_authorized(layer_id, layers=LAYERS, logger=logger)
-    if layer_id not in LAYERS:
+    layer = LAYERS.get(layer_id)
+    # A previously issued URL must respect a confirmed withdrawal too. Check
+    # before the pregenerated PNG shortcut, not only before a remote COG read.
+    if layer is None or layer.get("asset_status") not in (None, "ready"):
         raise HTTPException(404, "طبقة غير موجودة")
     tile_path = os.path.join(UPLOAD_DIR, layer_id, f"{z}_{x}_{y}.png")
     if os.path.exists(tile_path):
         with open(tile_path, "rb") as fh:
             return Response(content=fh.read(), media_type="image/png")
-    layer = LAYERS[layer_id]
     cog_url = public_cog_url(layer.get("cog_url") or layer.get("raster_url"))
     if cog_url:
         display = display_for_cog(layer.get("index"), rescale)
@@ -62,9 +64,9 @@ async def layer_tilejson(
     """يُرجِع قالب رابط البلاطات لـMapLibre."""
     require_layer_tenant(layer_id, layers=LAYERS)
     await require_layer_tenant_authorized(layer_id, layers=LAYERS, logger=logger)
-    if layer_id not in LAYERS:
+    layer = LAYERS.get(layer_id)
+    if layer is None or layer.get("asset_status") not in (None, "ready"):
         raise HTTPException(404, "طبقة غير موجودة")
-    layer = LAYERS[layer_id]
     cog_url = public_cog_url(layer.get("cog_url") or layer.get("raster_url"))
 
     if TITILER_URL and cog_url:

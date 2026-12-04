@@ -441,6 +441,31 @@ async def resolve_field_layer(
         forget_withdrawn()
         return None
 
+    if (
+        durable
+        and internal == "ndvi"
+        and durable.get("algorithm_version") == ndvi_revision.LEGACY_NATIVE
+        and (durable_scope := ndvi_revision.scope(durable)) is not None
+    ):
+        # The SQL supersession rule cannot select this predecessor while a
+        # serveable signed successor exists in the same lineage. Invalidate
+        # separately cached producer layers too, so a later DB outage cannot
+        # resurrect that rejected successor. A different scene/geometry winning
+        # the quality ranking does not prove withdrawal of this observation.
+        durable_day = utc_day(durable.get("acquisition_date"))
+        for key in field_layers.get(field_id, []):
+            row = layers.get(key)
+            if (
+                row
+                and row.get("index") == internal
+                and row.get("field_id") == field_id
+                and row.get("tenant_id") == tenant_id
+                and row.get("algorithm_version") == ndvi_revision.SIGNED_NATIVE
+                and utc_day(row.get("acquisition_date")) == durable_day
+                and ndvi_revision.scope(row) == durable_scope
+            ):
+                row["asset_status"] = "stale"
+
     selected = find_field_layer(layers, field_layers, field_id, index, date, tenant_id=tenant_id)
     if durable and ndvi_revision.is_native_layer(selected):
         # SQL ranked all persisted scenes after removing superseded/failed rows.

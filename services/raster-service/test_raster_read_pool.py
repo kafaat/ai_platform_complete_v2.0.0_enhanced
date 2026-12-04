@@ -4,7 +4,6 @@ import os
 import uuid
 
 import pytest
-
 import raster_read_pool as reader
 
 

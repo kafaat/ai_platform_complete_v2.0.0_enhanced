@@ -15,6 +15,7 @@ from typing import Any
 
 import raster_date_geo
 import scene_policy
+from cdse_recovery_tasks import stop_requested
 
 
 def run_cdse_processing(ctx: Any, job_id: str, field_id: str, req: Any) -> None:
@@ -33,6 +34,10 @@ def run_cdse_processing(ctx: Any, job_id: str, field_id: str, req: Any) -> None:
     ctx._jobs.set(job_id, job)
 
     durable = bool(job.get("_durable_anchor"))
+    if durable and stop_requested():
+        job["_cdse_deferred"] = list(req.indicators)
+        ctx._jobs.set(job_id, job)
+        return
     dt_to = datetime.fromisoformat(job["_durable_anchor"]) if durable else datetime.now(UTC)
     dt_from = dt_to - timedelta(days=max(int(req.lookback_days), 1))
 
@@ -121,6 +126,9 @@ def run_cdse_processing(ctx: Any, job_id: str, field_id: str, req: Any) -> None:
     persisted_indices: dict[str, bool] = {}
     total = max(len(req.indicators), 1)
     for i, ind in enumerate(req.indicators):
+        if durable and stop_requested():
+            job["_cdse_deferred"] = list(req.indicators[i:])
+            break
         if ind not in supported:
             failed[ind] = "unsupported_index"
             continue

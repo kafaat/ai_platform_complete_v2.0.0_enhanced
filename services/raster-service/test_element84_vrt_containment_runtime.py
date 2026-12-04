@@ -204,6 +204,15 @@ class _Conn:
 
     async def fetchval(self, sql, *args):
         flat = " ".join(sql.split())
+        if flat.startswith("SELECT count(*) FROM backfill_run_items"):
+            return int(
+                any(
+                    statement.startswith(
+                        "UPDATE backfill_run_items SET status='processing', job_id="
+                    )
+                    for statement, _ in self.db["executed"]
+                )
+            )
         if flat.startswith("SELECT 1 FROM raster_assets"):
             return None  # لا أصل جاهز
         if "INSERT INTO backfill_run_items" in flat:

@@ -9,6 +9,7 @@ import os
 
 import cdse_recovery_store as store
 import imagery_source_gate
+from cdse_recovery_tasks import finish_claim, stop_requested
 from fastapi import HTTPException
 
 log = logging.getLogger(__name__)
@@ -72,6 +73,8 @@ async def _run(row, req, state, gate):
     from raster_field_runtime import _cdse_request_on_stored_field, _run_cdse_processing
     from raster_runtime_state import JOBS
 
+    if stop_requested():
+        return {"_cdse_deferred": list(req.indicators)}
     tenant = str(row["tenant_id"])
     if imagery_source_gate.enforce_enabled() or gate:
         decision = await imagery_source_gate.resolve_active_source()
@@ -88,6 +91,8 @@ async def _run(row, req, state, gate):
     bound = await _cdse_request_on_stored_field(row["field_id"], req, tenant)
     if bound.geometry != req.geometry or bound.geometry_revision != req.geometry_revision:
         raise ValueError("cdse_field_geometry_changed")
+    if stop_requested():
+        return {"_cdse_deferred": list(req.indicators)}
     job_id = row["job_id"]
     JOBS.set(
         job_id,
@@ -105,94 +110,94 @@ async def _run(row, req, state, gate):
         _run_cdse_processing(job_id, row["field_id"], req)
         return JOBS.get(job_id) or {}
 
-    task = asyncio.create_task(asyncio.to_thread(process))
-    try:
-        return await asyncio.shield(task)
-    except asyncio.CancelledError:
-        # asyncio cancellation cannot stop the native thread. Keep the session lock until
-        # it returns; a real process crash releases the session at the server.
-        await task
-        raise
+    return await asyncio.to_thread(process)
 
 
 async def work_one(tenant):
-    from raster_api_models import ProcessCdseRequest
-
     async with store.connection(tenant) as conn:
         row = await store.claim(conn, tenant)
         if not row:
             return False
-        state = store._obj(row["result_payload"])
-        try:
-            wire = store._obj(row["request_payload"])
-            req = ProcessCdseRequest.model_validate(wire["request"])
-        except (ValueError, TypeError, KeyError):
-            await store.settle(conn, row, {}, "failed", 0.0, "invalid_durable_request")
-            return True
-        remaining = state.get("remaining", req.indicators)
-        state.setdefault("cdse_results", {})
-        state.setdefault("cdse_failed", {})
-        state.setdefault("cdse_persisted", {})
-        limit = int(_seconds("RASTER_CDSE_RECOVERY_MAX_ATTEMPTS", 128, 1, 256))
-        attempt = row["attempt_count"]
-        if attempt > limit:  # Includes process death during the previous attempt.
-            await store.settle(conn, row, state, "failed", 0.0, "cdse_retry_exhausted")
-            return True
-        req = req.model_copy(update={"indicators": remaining})
-        from raster_security_context import REQ_TENANT
-
-        token = REQ_TENANT.set(tenant)
-        try:
-            result = await _run(row, req, state, wire.get("gate"))
-        except Exception as exc:
-            code = getattr(exc, "detail", None) if isinstance(exc, HTTPException) else None
-            # A temporary outage of the geometry authority is retryable; wrong owner,
-            # changed revision, missing geometry and revoked gates are terminal.
-            again = isinstance(exc, HTTPException) and exc.status_code == 503
-            result = {
-                "cdse_failed": {
-                    i: (str(code) if isinstance(code, str) else type(exc).__name__)
-                    for i in remaining
-                },
-                "_cdse_retry": dict.fromkeys(remaining, 0.0) if again else {},
-            }
-        finally:
-            REQ_TENANT.reset(token)
-        retries = result.get("_cdse_retry", {})
-        failed = result.get("cdse_failed", {})
-        for ind in remaining:
-            if result.get("cdse_persisted", {}).get(ind) is True and ind in result.get(
-                "cdse_results", {}
-            ):
-                state["cdse_results"][ind] = result["cdse_results"][ind]
-                state["cdse_persisted"][ind] = True
-            elif ind not in retries:
-                state["cdse_failed"][ind] = failed.get(ind, "output_not_persisted")
-        if result.get("_durable_window"):
-            state["_durable_window"] = result["_durable_window"]
-        state["remaining"] = [i for i in remaining if i in retries]
-        if state["remaining"]:
-            base = _seconds("RASTER_CDSE_RECOVERY_BACKOFF_SECONDS", 5, 0.1, 120)
-            delay = max(min(300.0, base * 2 ** min(10, attempt - 1)), *retries.values())
-            # Refuse extremely long holds instead of retrying early, or scheduling forever.
-            if attempt < limit and math.isfinite(delay) and delay <= 86400:
-                await store.settle(
-                    conn, row, state, "pending", delay, "provider_temporarily_unavailable"
-                )
-                return True
-            for i in state["remaining"]:
-                state["cdse_failed"][i] = failed.get(i, "cdse_retry_exhausted")
-            state["remaining"] = []
-        completed = bool(state["cdse_results"])
-        await store.settle(
-            conn,
-            row,
-            state,
-            "completed" if completed else "failed",
-            0.0,
-            None if completed else "cdse_processing_failed",
-        )
+        await finish_claim(_work_claimed(conn, row, tenant))
     return True
+
+
+async def _work_claimed(conn, row, tenant):
+    from raster_api_models import ProcessCdseRequest
+
+    state = store._obj(row["result_payload"])
+    try:
+        wire = store._obj(row["request_payload"])
+        req = ProcessCdseRequest.model_validate(wire["request"])
+    except (ValueError, TypeError, KeyError):
+        await store.settle(conn, row, {}, "failed", 0.0, "invalid_durable_request")
+        return
+    remaining = state.get("remaining", req.indicators)
+    state.setdefault("cdse_results", {})
+    state.setdefault("cdse_failed", {})
+    state.setdefault("cdse_persisted", {})
+    limit = int(_seconds("RASTER_CDSE_RECOVERY_MAX_ATTEMPTS", 128, 1, 256))
+    attempt = row["attempt_count"]
+    if attempt > limit:  # Includes process death during the previous attempt.
+        await store.settle(conn, row, state, "failed", 0.0, "cdse_retry_exhausted")
+        return
+    req = req.model_copy(update={"indicators": remaining})
+    from raster_security_context import REQ_TENANT
+
+    token = REQ_TENANT.set(tenant)
+    try:
+        result = await _run(row, req, state, wire.get("gate"))
+    except Exception as exc:
+        code = getattr(exc, "detail", None) if isinstance(exc, HTTPException) else None
+        # A temporary outage of the geometry authority is retryable; wrong owner,
+        # changed revision, missing geometry and revoked gates are terminal.
+        again = isinstance(exc, HTTPException) and exc.status_code == 503
+        result = {
+            "cdse_failed": {
+                i: (str(code) if isinstance(code, str) else type(exc).__name__) for i in remaining
+            },
+            "_cdse_retry": dict.fromkeys(remaining, 0.0) if again else {},
+        }
+    finally:
+        REQ_TENANT.reset(token)
+    retries = result.get("_cdse_retry", {})
+    deferred = result.get("_cdse_deferred", ())
+    failed = result.get("cdse_failed", {})
+    for ind in remaining:
+        if result.get("cdse_persisted", {}).get(ind) is True and ind in result.get(
+            "cdse_results", {}
+        ):
+            state["cdse_results"][ind] = result["cdse_results"][ind]
+            state["cdse_persisted"][ind] = True
+        elif ind not in retries and ind not in deferred:
+            state["cdse_failed"][ind] = failed.get(ind, "output_not_persisted")
+    if result.get("_durable_window"):
+        state["_durable_window"] = result["_durable_window"]
+    state["remaining"] = [i for i in remaining if i in retries or i in deferred]
+    if retries:
+        base = _seconds("RASTER_CDSE_RECOVERY_BACKOFF_SECONDS", 5, 0.1, 120)
+        delay = max(min(300.0, base * 2 ** min(10, attempt - 1)), *retries.values())
+        # Refuse extremely long holds instead of retrying early, or scheduling forever.
+        if attempt < limit and math.isfinite(delay) and delay <= 86400:
+            await store.settle(
+                conn, row, state, "pending", delay, "provider_temporarily_unavailable"
+            )
+            return
+        for i in state["remaining"]:
+            state["cdse_failed"][i] = failed.get(i, "cdse_retry_exhausted")
+        state["remaining"] = []
+    elif state["remaining"]:
+        await store.settle(conn, row, state, "pending", 0.0, "worker_interrupted")
+        return
+    completed = bool(state["cdse_results"])
+    await store.settle(
+        conn,
+        row,
+        state,
+        "completed" if completed else "failed",
+        0.0,
+        None if completed else "cdse_processing_failed",
+    )
 
 
 async def serve(tenants):
