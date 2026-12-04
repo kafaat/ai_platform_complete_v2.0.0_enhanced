@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7912,
+    "files_scanned": 7914,
     "files_by_kind": {
-      "backend": 1330,
+      "backend": 1331,
       "database": 378,
       "governance": 92,
       "mobile": 427,
       "other": 2288,
-      "tests": 2808,
+      "tests": 2809,
       "web": 589
     },
-    "unmapped_artifacts": 3748,
+    "unmapped_artifacts": 3750,
     "ambiguous_artifacts": 274,
     "files_by_reading": {
-      "python_functional": 4325,
+      "python_functional": 4327,
       "raw": 3587
     },
-    "test_dependency_files": 2153,
-    "test_dependency_edges": 5937,
-    "test_dependency_bounded_files": 1246,
+    "test_dependency_files": 2154,
+    "test_dependency_edges": 5940,
+    "test_dependency_bounded_files": 1247,
     "test_dependency_unresolved_relations": 591
   },
   "capabilities": [
@@ -40197,6 +40197,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/raster-service/raster_read_pool.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/raster-service/raster_runtime_state.py",
       "kind": "backend"
     },
@@ -40454,6 +40458,10 @@
     },
     {
       "path": "services/raster-service/test_raster_quality_gate_wiring_static.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/raster-service/test_raster_read_pool.py",
       "kind": "tests"
     },
     {
@@ -61842,6 +61850,29 @@
           "source": "scripts/release/build_release_bundle.py",
           "kind": "source_read",
           "line": 21
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/raster-service/test_raster_read_pool.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/raster-service/db_persist.py",
+          "kind": "import",
+          "line": 34
+        },
+        {
+          "source": "services/raster-service/ndvi_revision.py",
+          "kind": "import",
+          "line": 79
+        },
+        {
+          "source": "services/raster-service/raster_read_pool.py",
+          "kind": "import",
+          "line": 8
         }
       ],
       "unresolved": []

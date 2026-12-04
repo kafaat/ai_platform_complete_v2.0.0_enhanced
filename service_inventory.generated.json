@@ -218,9 +218,9 @@
   {
     "service": "raster-service",
     "domain": "Imagery & Raster",
-    "python_files": 275,
-    "python_loc": 49091,
-    "tests": 154,
+    "python_files": 277,
+    "python_loc": 49259,
+    "tests": 155,
     "routes": 89,
     "main": "services/raster-service/main.py",
     "dockerfile": "services/raster-service/Dockerfile",
