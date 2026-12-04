@@ -480,9 +480,7 @@ async def test_route_rejects_mismatched_stored_season_identity(farm_scope_on):
         payload = _scenario_referencing(digest)
         readers = (("manager", _SCOPED_READER), ("owner", "feasibility-owner"))
         for role, user_id in readers:
-            response = await live.feasibility(
-                live.tenant, payload, role=role, user_id=user_id
-            )
+            response = await live.feasibility(live.tenant, payload, role=role, user_id=user_id)
             assert response.status_code == 200, response.text
         changed = await live.admin.execute(
             "UPDATE hourly_irrigation_mpc_schedules SET season_id = $1 "
@@ -493,9 +491,7 @@ async def test_route_rejects_mismatched_stored_season_identity(farm_scope_on):
         )
         assert changed == "UPDATE 1"
         for role, user_id in readers:
-            response = await live.feasibility(
-                live.tenant, payload, role=role, user_id=user_id
-            )
+            response = await live.feasibility(live.tenant, payload, role=role, user_id=user_id)
             assert response.status_code == 422, response.text
             assert "no stored schedule" in response.text
         restored = await live.admin.execute(
@@ -507,9 +503,7 @@ async def test_route_rejects_mismatched_stored_season_identity(farm_scope_on):
         )
         assert restored == "UPDATE 1"
         for role, user_id in readers:
-            response = await live.feasibility(
-                live.tenant, payload, role=role, user_id=user_id
-            )
+            response = await live.feasibility(live.tenant, payload, role=role, user_id=user_id)
             assert response.status_code == 200, response.text
 
 
