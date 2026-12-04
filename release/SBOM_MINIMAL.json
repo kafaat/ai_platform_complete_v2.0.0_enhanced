@@ -5315,7 +5315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f442afdb78b40e72dbe5ecbca5f484efb80ad54332b82e0fa78148cf827ea117"
+          "content": "b52043b2968faa5bb86f3370e49f943aec2728aeb207b2f198fdc8c062e5cf08"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -22885,7 +22885,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "28424b7d2c8d407363f488fc6e20375a9da2b913af620916065694024fb02605"
+          "content": "7d4548630b895d4c10e61cdc92bedcad0f848ea1636ed1b36749ab3cdbe74597"
         }
       ],
       "name": "services/raster-service/CDSE_RECOVERY.md",
@@ -22915,7 +22915,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9e190b36085be127fdfbc1ac09bb65538d5748ca96ffaa1cb5dd24a7949e7fe8"
+          "content": "305388337c4e6066fe6e812f33c25d77a5bcee96deaede947c0f2cde5e2d3b90"
         }
       ],
       "name": "services/raster-service/backfill_scan_worker.py",
@@ -22945,7 +22945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4d905038c1f1d4cf0bff843d200d556d6bdbfe98c7120b9b5b7ee32a28233463"
+          "content": "eeebb4c72c984ff2180c998dd4dadabd6dc994e70ec9bb0e5ee96993a550f01c"
         }
       ],
       "name": "services/raster-service/cdse_backfill_recovery.py",
@@ -22985,7 +22985,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6715c9ea75aa5b17ff84fcc497816ef40394f3953965f38e96f8fc3fe3602a33"
+          "content": "164c3080524cc3055e0107a0cce17195858704a9f0c222ac302f2abe5bf9a1b5"
         }
       ],
       "name": "services/raster-service/cdse_recovery.py",
@@ -22999,6 +22999,16 @@
         }
       ],
       "name": "services/raster-service/cdse_recovery_store.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7ecfb8ea8da40260629bca14b01ab4745e6d6f6e4a1ca4973cc05b8e47c1f7a9"
+        }
+      ],
+      "name": "services/raster-service/cdse_recovery_tasks.py",
       "type": "file"
     },
     {
@@ -23065,7 +23075,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8868dcddc5e3a1f17e814400f51a967e83cbc65fa9f762660a9d49c80bf441d3"
+          "content": "c0a7a05ca834015e52189b5ec5bf7a35bd9769ec5bab964b93d9d0560407226b"
         }
       ],
       "name": "services/raster-service/db_persist.py",
@@ -23215,7 +23225,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0f3578cc613293aa1c7e19e3c7d1cca623695df2208232c0795af78e27bfd440"
+          "content": "d5ea2bef1471f74ef195d704dec38204e032321098bb589689c7bbd3a61cb2a1"
         }
       ],
       "name": "services/raster-service/layer_lookup.py",
@@ -23405,7 +23415,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "745468e34f8b8601e082917749d138de061d56f5722f5793a9c3f8489d5fffa8"
+          "content": "a409c5245ade2a0723854cc09dafa67017d738ec021cb027fedff17cc5af71ca"
         }
       ],
       "name": "services/raster-service/raster_cdse_processing.py",
@@ -23895,7 +23905,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "220df4c263723b8613bcea14e8e0e406978aa5f204e03f5a685c0904d66fbff2"
+          "content": "52ca43dd37fe586dbd27f0712c9c1a02829d8aa15f9be51ecad5c9375b57746a"
         }
       ],
       "name": "services/raster-service/routers/tiles.py",
@@ -24205,7 +24215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e52510ba6f918ff6598785c04c6235f0b8978f5620036ae1d3fb457730dd213e"
+          "content": "0b8774348d4ee5737a295737a6943642979024bbacc683322ef2a033cef469b3"
         }
       ],
       "name": "services/raster-service/test_cdse_backfill_recovery_pg.py",
@@ -24345,10 +24355,30 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "870f2656fc0271bd8bebef525ec3ef5399b51087d39391eb39c9f32df8950f1d"
+        }
+      ],
+      "name": "services/raster-service/test_cdse_recovery_cancellation.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "989f88cc5b531b8ec83021df2194a41fb15fa8400b9b6d99946d314fd8d29851"
         }
       ],
       "name": "services/raster-service/test_cdse_reflectance.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cc7aa07e020c1b1310ce8de5ae3b6a31ebd9220ffd5464f890be7e8b318fea99"
+        }
+      ],
+      "name": "services/raster-service/test_cdse_shutdown_pg.py",
       "type": "file"
     },
     {
@@ -24555,7 +24585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "edcbe98260c878d3135bcb3475773482db580ee98f56e395723cf2d775e34e98"
+          "content": "5214069435eddaf27358c622f6497a8dfc27dc1f549c61ade9b78642327ebe82"
         }
       ],
       "name": "services/raster-service/test_element84_vrt_containment_runtime.py",
@@ -24845,10 +24875,30 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0d39df5a76943f09c72301c72de67a04d1efe247faf95c116e175b6cd400b28b"
+          "content": "afb7344a61d9ca9922a15ff3db160293f9b0558449824a838ca6befbeab8ab5d"
         }
       ],
       "name": "services/raster-service/test_ndvi_revision_resolution.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bdd899505246f8893f5cdefe7fd551794b17c41349ce54ac3f286010de6ff246"
+        }
+      ],
+      "name": "services/raster-service/test_ndvi_same_day_withdrawal.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bba9a0b6a3c10d6a395b29ae846b43c7129cbefd6c96ba16af792099703f8623"
+        }
+      ],
+      "name": "services/raster-service/test_ndvi_withdrawn_layer_tiles.py",
       "type": "file"
     },
     {
@@ -25175,7 +25225,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "379dedf9d8fc72456da1413525dcd4e689c23e56e0a2f8bd38d2ef3f7f258a52"
+          "content": "0a0227c8e2ba7e21334242d550cd67da3a89e5f0305c79a09ee862f506deb6a8"
         }
       ],
       "name": "services/raster-service/test_raster_read_pool.py",

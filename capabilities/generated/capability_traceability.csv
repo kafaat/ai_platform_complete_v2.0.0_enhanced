@@ -50,7 +50,7 @@ PA-004,As-applied data,precision,UNASSIGNED,0,0,1,0,0,4,17,"service,api,ui,mobil
 PA-005,Machine telemetry,precision,UNASSIGNED,0,3,6,0,0,5,33,"service,ui,mobile,owner"
 SAT-001,Satellite scene search,satellite,raster-service,1,26,25,1,7,9,100,
 SAT-002,True color imagery,satellite,raster-service,1,0,2,0,0,0,50,"api,ui,mobile"
-SAT-003,NDVI,satellite,raster-service+vegetation-analysis-service,2,3,18,1,0,7,83,mobile
+SAT-003,NDVI,satellite,raster-service+vegetation-analysis-service,2,3,20,1,0,7,83,mobile
 SAT-004,NDMI,satellite,raster-service+vegetation-analysis-service,2,0,0,0,0,0,33,"api,test,ui,mobile"
 SAT-005,Cloud screening,satellite,raster-service,1,31,9,0,0,5,67,"ui,mobile"
 SAT-006,Historical imagery timeline,satellite,raster-service,1,16,25,1,0,5,83,mobile

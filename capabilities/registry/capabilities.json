@@ -1187,7 +1187,7 @@
         "GET /api/v1/indicators/map-layers @ services/sahool-platform/api/routers/indicators.py:53",
         "GET /api/v1/weather/layers @ services/sahool-platform/api/routers/weather.py:1966",
         "GET /v1/info/{layer_id} @ services/raster-service/routers/observability.py:290",
-        "GET /v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:59",
+        "GET /v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:61",
         "GET /v1/tiles/{layer_id}/{z}/{x}/{y}.png @ services/raster-service/routers/tiles.py:27",
         "POST /api/v1/fields/{field_id}/yield-maps/ingestions @ services/sahool-platform/api/routers/yield_map_ingestion.py:85",
         "POST /api/v1/gis/cloud-native/phase6/prescriptions/generate @ services/sahool-platform/api/routers/gis_cloud_native.py:747",
@@ -1223,6 +1223,7 @@
         "services/gis-workflow-service/tests/test_map_layout.py",
         "services/gis-workflow-service/tests/test_publication_map_render.py",
         "services/raster-service/test_layer_lookup_chronology.py",
+        "services/raster-service/test_ndvi_withdrawn_layer_tiles.py",
         "services/raster-service/test_raster_map_deep_hardening_static.py",
         "services/sahool-platform/tests/test_crop_intelligence_knowledge_layer.py",
         "services/sahool-platform/tests/test_evidence_map_owner.py",
@@ -1236,8 +1237,7 @@
         "tests_v9/test_a6_print_map.py",
         "tests_v9/test_evidence_map_shape.py",
         "tests_v9/test_layer_evict_v30_9.py",
-        "tests_v9/test_map_and_weather_data_credit.py",
-        "tests_v9/test_service_map_image_pin_parity.py"
+        "tests_v9/test_map_and_weather_data_credit.py"
       ],
       "runtime": {
         "metrics": [],
@@ -1284,7 +1284,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 3
+        "tests": 4
       }
     },
     {
@@ -1526,11 +1526,11 @@
         "services/raster-service/test_cdse_poly_contract.py",
         "services/raster-service/test_cdse_process_rate_limit.py",
         "services/raster-service/test_cdse_recovery.py",
+        "services/raster-service/test_cdse_recovery_cancellation.py",
         "services/raster-service/test_cdse_reflectance.py",
+        "services/raster-service/test_cdse_shutdown_pg.py",
         "services/raster-service/test_cdse_tilejson_availability.py",
-        "services/raster-service/test_cdse_timeline_pg.py",
-        "services/raster-service/test_scene_cloud_unknown_never_clear.py",
-        "services/raster-service/test_single_scene_concurrent_pg.py"
+        "services/raster-service/test_cdse_timeline_pg.py"
       ],
       "runtime": {
         "metrics": [],
@@ -1585,7 +1585,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 24
+        "tests": 26
       }
     },
     {
@@ -1661,6 +1661,8 @@
         "services/raster-service/test_ndvi_numeric_contract.py",
         "services/raster-service/test_ndvi_revision_inventory.py",
         "services/raster-service/test_ndvi_revision_resolution.py",
+        "services/raster-service/test_ndvi_same_day_withdrawal.py",
+        "services/raster-service/test_ndvi_withdrawn_layer_tiles.py",
         "services/sahool-platform/tests/test_ndvi_analysis.py",
         "services/vegetation-analysis-service/test_current_ndvi_requests_a_bounded_read.py",
         "services/vegetation-analysis-service/test_last_recorded_ndvi.py",
@@ -1712,7 +1714,7 @@
           "path": "services/raster-service/ndvi_revision_inventory.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=2, apis=3, tests=18, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=2, apis=3, tests=20, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": "3",
         "CropX": "3",
@@ -2243,7 +2245,7 @@
       },
       "evidence_truncated": {
         "apis": 66,
-        "tests": 192
+        "tests": 196
       }
     },
     {

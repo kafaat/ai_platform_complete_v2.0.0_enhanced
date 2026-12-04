@@ -1,5 +1,5 @@
 {
-  "edge_count": 1205,
+  "edge_count": 1214,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -1582,6 +1582,26 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/test_cdse_shutdown_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://backfill_run_items",
+      "to": "db://backfill_run_items",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_element84_vrt_containment_runtime.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://backfill_run_items",
+      "to": "db://backfill_run_items",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/test_single_scene_concurrent_pg.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -1623,6 +1643,16 @@
     },
     {
       "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://backfill_runs",
+      "to": "db://backfill_runs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_shutdown_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -1792,6 +1822,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/test_cdse_shutdown_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/test_cdse_timeline_pg.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -1853,6 +1893,16 @@
     },
     {
       "evidence": "services/raster-service/test_cdse_recovery.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_batch_jobs",
+      "to": "db://raster_batch_jobs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_shutdown_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -8742,6 +8792,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/test_cdse_shutdown_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://backfill_run_items",
+      "to": "db://backfill_run_items",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/test_element84_vrt_containment_runtime.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -8803,6 +8863,16 @@
     },
     {
       "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://backfill_runs",
+      "to": "db://backfill_runs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_shutdown_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -8922,6 +8992,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/test_cdse_shutdown_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/test_cdse_timeline_pg.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -8993,6 +9073,16 @@
     },
     {
       "evidence": "services/raster-service/test_cdse_recovery.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_batch_jobs",
+      "to": "db://raster_batch_jobs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_shutdown_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -12070,9 +12160,9 @@
     "CALLS": 47,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 659,
+    "READS": 664,
     "ROUTES_TO": 82,
-    "WRITES": 410
+    "WRITES": 414
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -12087,8 +12177,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1070,
-      "resolved": 1069,
+      "observed": 1079,
+      "resolved": 1078,
       "unresolved_component_paths": 0
     }
   }

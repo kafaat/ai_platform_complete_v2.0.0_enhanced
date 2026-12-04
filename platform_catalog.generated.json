@@ -18177,7 +18177,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "a2ce06a642e6ec9a0f540ef716056e060a0b2aea776f1fdbad30b09f46372394",
+  "fingerprint": "4b3bc51b39fb5ab16b06ed5274124d12326033aaa519dbd9c3f43fa1759991a7",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18231,16 +18231,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1205,
+      "edge_count": 1214,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 47,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 659,
+        "READS": 664,
         "ROUTES_TO": 82,
-        "WRITES": 410
+        "WRITES": 414
       }
     },
     "u3_wiring_ownership": {

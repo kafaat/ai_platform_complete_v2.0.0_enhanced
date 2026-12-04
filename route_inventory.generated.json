@@ -2698,7 +2698,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/tiles.py",
-    "line": 59,
+    "line": 61,
     "method": "GET",
     "path": "/v1/layers/{layer_id}/tilejson",
     "function": "layer_tilejson"

@@ -2511,7 +2511,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 73,
+  "include_edge_count": 74,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2611,6 +2611,15 @@
       "resolved": false,
       "source": "services.raster-service.test_indicator_provenance_transport:<dynamic-source>",
       "target": null
+    },
+    {
+      "expression": "tiles.router",
+      "line": 65,
+      "module": "services/raster-service/test_ndvi_withdrawn_layer_tiles.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.raster-service.test_ndvi_withdrawn_layer_tiles:<dynamic-source>",
+      "target": "services.raster-service.routers.tiles:router"
     },
     {
       "expression": "fields.router",
@@ -3171,7 +3180,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "e5ca33389ab6b6d727553b33acc1b9dc560946373e33d84f1953420f258d797a",
+  "inventory_sha256": "2ed52ea279023744fe7c758feab9b900415fd4aa375363e36a39e2b983f26518",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -5572,7 +5581,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 67,
+  "unresolved_include_count": 68,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5637,6 +5646,14 @@
       "module": "services.raster-service.test_indicator_provenance_transport",
       "source": null,
       "target_expression": "analysis.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/raster-service/test_ndvi_withdrawn_layer_tiles.py",
+      "line": 65,
+      "module": "services.raster-service.test_ndvi_withdrawn_layer_tiles",
+      "source": null,
+      "target_expression": "tiles.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",

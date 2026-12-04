@@ -9183,8 +9183,18 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_cdse_recovery_cancellation.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_cdse_reflectance.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/raster-service/test_cdse_shutdown_pg.py",
+          "signal": "filename:test_"
         },
         {
           "evidence_type": "unit",
@@ -9424,7 +9434,9 @@
         "services/raster-service/test_cdse_poly_contract.py",
         "services/raster-service/test_cdse_process_rate_limit.py",
         "services/raster-service/test_cdse_recovery.py",
+        "services/raster-service/test_cdse_recovery_cancellation.py",
         "services/raster-service/test_cdse_reflectance.py",
+        "services/raster-service/test_cdse_shutdown_pg.py",
         "services/raster-service/test_cdse_tilejson_availability.py",
         "services/raster-service/test_cdse_timeline_pg.py",
         "services/raster-service/test_clip_polygon_all_paths.py",
@@ -9813,6 +9825,16 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_ndvi_same_day_withdrawal.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/raster-service/test_ndvi_withdrawn_layer_tiles.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_persisted_thumbnail_path.py",
           "signal": "pytest.mark.unit"
         },
@@ -10168,6 +10190,8 @@
         "services/raster-service/test_ndvi_numeric_contract.py",
         "services/raster-service/test_ndvi_revision_inventory.py",
         "services/raster-service/test_ndvi_revision_resolution.py",
+        "services/raster-service/test_ndvi_same_day_withdrawal.py",
+        "services/raster-service/test_ndvi_withdrawn_layer_tiles.py",
         "services/raster-service/test_persisted_thumbnail_path.py",
         "services/raster-service/test_raster_publication_gate.py",
         "services/raster-service/test_reflectance_decode_gate.py",

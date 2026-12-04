@@ -218,14 +218,14 @@
   {
     "service": "raster-service",
     "domain": "Imagery & Raster",
-    "python_files": 277,
-    "python_loc": 49259,
-    "tests": 155,
+    "python_files": 282,
+    "python_loc": 50544,
+    "tests": 159,
     "routes": 89,
     "main": "services/raster-service/main.py",
     "dockerfile": "services/raster-service/Dockerfile",
     "requirements": "services/raster-service/requirements.txt",
-    "risk": "normal"
+    "risk": "critical-core-concentration"
   },
   {
     "service": "raster-tiler-service",

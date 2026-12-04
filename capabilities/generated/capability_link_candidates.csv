@@ -1501,7 +1501,7 @@ GIS-002,api,GET /api/v1/fields/{field_id}/yield-maps/ingestions @ services/sahoo
 GIS-002,api,GET /api/v1/indicators/map-layers @ services/sahool-platform/api/routers/indicators.py:53,4,applied
 GIS-002,api,GET /api/v1/weather/layers @ services/sahool-platform/api/routers/weather.py:1966,2,applied
 GIS-002,api,GET /v1/info/{layer_id} @ services/raster-service/routers/observability.py:290,3,applied
-GIS-002,api,GET /v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:59,5,applied
+GIS-002,api,GET /v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:61,5,applied
 GIS-002,api,GET /v1/tiles/{layer_id}/{z}/{x}/{y}.png @ services/raster-service/routers/tiles.py:27,3,applied
 GIS-002,api,POST /api/v1/fields/{field_id}/yield-maps/ingestions @ services/sahool-platform/api/routers/yield_map_ingestion.py:85,2,applied
 GIS-002,api,POST /api/v1/gis/cloud-native/phase6/prescriptions/generate @ services/sahool-platform/api/routers/gis_cloud_native.py:747,2,applied
@@ -1531,6 +1531,7 @@ GIS-002,test,mobile/sahool_app/test/features/maps/sahool_map_test.dart,3,applied
 GIS-002,test,services/gis-workflow-service/tests/test_map_layout.py,3,applied
 GIS-002,test,services/gis-workflow-service/tests/test_publication_map_render.py,3,applied
 GIS-002,test,services/raster-service/test_layer_lookup_chronology.py,3,applied
+GIS-002,test,services/raster-service/test_ndvi_withdrawn_layer_tiles.py,3,applied
 GIS-002,test,services/raster-service/test_raster_map_deep_hardening_static.py,3,applied
 GIS-002,test,services/sahool-platform/tests/test_crop_intelligence_knowledge_layer.py,3,applied
 GIS-002,test,services/sahool-platform/tests/test_evidence_map_owner.py,3,applied
@@ -2155,7 +2156,9 @@ SAT-001,test,services/raster-service/test_cdse_oauth_retry_units.py,3,applied
 SAT-001,test,services/raster-service/test_cdse_poly_contract.py,3,applied
 SAT-001,test,services/raster-service/test_cdse_process_rate_limit.py,3,applied
 SAT-001,test,services/raster-service/test_cdse_recovery.py,3,applied
+SAT-001,test,services/raster-service/test_cdse_recovery_cancellation.py,3,applied
 SAT-001,test,services/raster-service/test_cdse_reflectance.py,3,applied
+SAT-001,test,services/raster-service/test_cdse_shutdown_pg.py,3,applied
 SAT-001,test,services/raster-service/test_cdse_tilejson_availability.py,3,applied
 SAT-001,test,services/raster-service/test_cdse_timeline_pg.py,3,applied
 SAT-001,test,services/raster-service/test_scene_cloud_unknown_never_clear.py,3,applied
@@ -2197,6 +2200,8 @@ SAT-003,test,services/raster-service/test_cdse_ndvi_signed_reflectance.py,3,appl
 SAT-003,test,services/raster-service/test_ndvi_numeric_contract.py,3,applied
 SAT-003,test,services/raster-service/test_ndvi_revision_inventory.py,3,applied
 SAT-003,test,services/raster-service/test_ndvi_revision_resolution.py,3,applied
+SAT-003,test,services/raster-service/test_ndvi_same_day_withdrawal.py,3,applied
+SAT-003,test,services/raster-service/test_ndvi_withdrawn_layer_tiles.py,3,applied
 SAT-003,test,services/sahool-platform/tests/test_ndvi_analysis.py,3,applied
 SAT-003,test,services/vegetation-analysis-service/test_current_ndvi_requests_a_bounded_read.py,3,applied
 SAT-003,test,services/vegetation-analysis-service/test_last_recorded_ndvi.py,3,applied
@@ -2386,7 +2391,7 @@ SAT-009,api,GET /v1/indices @ services/raster-service/routers/observability.py:3
 SAT-009,api,GET /v1/info/{layer_id} @ services/raster-service/routers/observability.py:290,3,applied
 SAT-009,api,GET /v1/jobs/{job_id} @ services/raster-service/routers/jobs.py:28,3,applied
 SAT-009,api,GET /v1/jobs/{job_id}/result @ services/raster-service/routers/jobs.py:58,3,applied
-SAT-009,api,GET /v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:59,5,applied
+SAT-009,api,GET /v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:61,5,applied
 SAT-009,api,GET /v1/offline/packs @ services/raster-service/routers/storage.py:124,3,applied
 SAT-009,api,GET /v1/offline/packs/{pack_name} @ services/raster-service/routers/storage.py:152,3,applied
 SAT-009,api,GET /v1/providers/status @ services/raster-service/routers/observability.py:300,3,applied
@@ -2479,7 +2484,9 @@ SAT-009,test,services/raster-service/test_cdse_oauth_retry_units.py,3,applied
 SAT-009,test,services/raster-service/test_cdse_poly_contract.py,3,applied
 SAT-009,test,services/raster-service/test_cdse_process_rate_limit.py,3,applied
 SAT-009,test,services/raster-service/test_cdse_recovery.py,3,applied
+SAT-009,test,services/raster-service/test_cdse_recovery_cancellation.py,3,applied
 SAT-009,test,services/raster-service/test_cdse_reflectance.py,3,applied
+SAT-009,test,services/raster-service/test_cdse_shutdown_pg.py,3,applied
 SAT-009,test,services/raster-service/test_cdse_tilejson_availability.py,5,applied
 SAT-009,test,services/raster-service/test_cdse_timeline_pg.py,3,applied
 SAT-009,test,services/raster-service/test_change_detection_grid.py,3,applied
@@ -2530,6 +2537,8 @@ SAT-009,test,services/raster-service/test_masked_read_cast_before_fill.py,3,appl
 SAT-009,test,services/raster-service/test_ndvi_numeric_contract.py,3,applied
 SAT-009,test,services/raster-service/test_ndvi_revision_inventory.py,3,applied
 SAT-009,test,services/raster-service/test_ndvi_revision_resolution.py,3,applied
+SAT-009,test,services/raster-service/test_ndvi_same_day_withdrawal.py,3,applied
+SAT-009,test,services/raster-service/test_ndvi_withdrawn_layer_tiles.py,3,applied
 SAT-009,test,services/raster-service/test_normalized_difference_validity.py,3,applied
 SAT-009,test,services/raster-service/test_object_store.py,3,applied
 SAT-009,test,services/raster-service/test_observation_feed.py,3,applied
