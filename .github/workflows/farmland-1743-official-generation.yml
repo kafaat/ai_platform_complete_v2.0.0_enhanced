@@ -17,10 +17,11 @@ jobs:
       matrix:
         include:
           - pr: 1743
-            sha: 0b76db55c694565fe305b251dcd6b429fedb8bc7
+            sha: 2e93e0a8144bd5c489f2a3bb0ffacc1fe438bc32
             paths: |
               services/sahool-platform/api/routers/economics.py
               tests_v9/test_feasibility_stored_schedule_live_pg.py
+              docs/architecture/platform_extraction_map.json
     env:
       SEED: ${{ matrix.sha }}
       EXPECTED_PATHS: ${{ matrix.paths }}
@@ -47,7 +48,7 @@ jobs:
           git switch -c measured
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          mapfile -t paths < <(git diff --name-only "$BASE" HEAD)
+          mapfile -t paths < <(git diff --name-only "$BASE" HEAD -- "*.py")
           ruff check "${paths[@]}"
           ruff format --check "${paths[@]}"
           python scripts/ci/guard_mutation_guard.py
