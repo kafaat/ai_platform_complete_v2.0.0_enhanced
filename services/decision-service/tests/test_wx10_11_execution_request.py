@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -30,7 +31,7 @@ async def _connect():
     return await asyncpg.connect(DB, statement_cache_size=0)
 
 
-async def _seed(field_id=None, resources=None):
+async def _seed(field_id=None, resources=None, *, planned_end=None):
     did = "dec_" + uuid4().hex
     rid = "rev_" + uuid4().hex
     lin = "lin_" + uuid4().hex
@@ -56,7 +57,7 @@ async def _seed(field_id=None, resources=None):
             uuid4().hex,
         )
         await c.execute(
-            "INSERT INTO decision_execution_plans(execution_plan_id,tenant_id,decision_id,review_id,candidate_lineage_id,operation_type,status,idempotency_key,request_hash,created_by,required_resources) VALUES($1,$2::uuid,$3,$4,$5,'irrigation','planned',$6,$7,'p',$8::jsonb)",
+            "INSERT INTO decision_execution_plans(execution_plan_id,tenant_id,decision_id,review_id,candidate_lineage_id,operation_type,status,idempotency_key,request_hash,created_by,required_resources,planned_end) VALUES($1,$2::uuid,$3,$4,$5,'irrigation','planned',$6,$7,'p',$8::jsonb,$9)",
             pid,
             TENANT,
             did,
@@ -65,6 +66,7 @@ async def _seed(field_id=None, resources=None):
             "p-" + uuid4().hex,
             uuid4().hex,
             json.dumps(resources or []),
+            planned_end,
         )
         await c.execute(
             "INSERT INTO decision_dispatch_authorizations(dispatch_authorization_id,tenant_id,execution_plan_id,decision_id,review_id,candidate_lineage_id,expected_plan_state,status,policy_version,weather_snapshot_id,resource_snapshot_id,authorization_reason,idempotency_key,request_hash,authorized_by) VALUES($1,$2::uuid,$3,$4,$5,$6,'planned','authorized','p1','w1','r1','ok',$7,$8,'m')",
@@ -125,20 +127,31 @@ def test_create_execution_request_and_outbox():
     assert _run(counts()) == (1, 1)
 
 
-@pytest.mark.parametrize("second_minutes", [20, 30], ids=["same-payload", "different-payload"])
-def test_concurrent_execution_request_handles_conflicting_insert(second_minutes):
+@pytest.mark.parametrize(
+    ("second_minutes", "expires_during_wait"),
+    [
+        pytest.param(20, False, id="same-payload"),
+        pytest.param(30, False, id="different-payload"),
+        pytest.param(20, True, id="same-payload-plan-expires"),
+    ],
+)
+def test_concurrent_execution_request_handles_conflicting_insert(
+    second_minutes, expires_during_wait, monkeypatch
+):
+    import persistence
     from main import ExecutionRequestIn
-    from persistence import create_execution_request
 
     async def exercise():
-        aid, pid, did = await _seed()
+        before_expiry = datetime.now(UTC)
+        planned_end = before_expiry + timedelta(hours=1) if expires_during_wait else None
+        aid, pid, did = await _seed(planned_end=planned_end)
         first = ExecutionRequestIn.model_validate(vars(_payload(aid, pid, did)))
         second = ExecutionRequestIn.model_validate(
             {**first.model_dump(), "command_payload": {"minutes": second_minutes}}
         )
 
         async def submit(payload):
-            return await create_execution_request(
+            return await persistence.create_execution_request(
                 tenant_id=TENANT,
                 dispatch_authorization_id=aid,
                 requested_by="operator",
@@ -147,6 +160,26 @@ def test_concurrent_execution_request_handles_conflicting_insert(second_minutes)
 
         conn = await _connect()
         tasks = []
+        if planned_end is not None:
+            clock = before_expiry
+
+            validate = persistence._execution_request_plan_violation
+
+            def validate_at_controlled_time(plan, payload, *, now):
+                return validate(plan, payload, now=clock)
+
+            emit = persistence.emit_outbox_event
+
+            async def emit_at_expiry(*args, **kwargs):
+                nonlocal clock
+                await emit(*args, **kwargs)
+                # The winner has written its request and still holds the authorization lock.
+                clock = planned_end + timedelta(seconds=1)
+
+            monkeypatch.setattr(
+                persistence, "_execution_request_plan_violation", validate_at_controlled_time
+            )
+            monkeypatch.setattr(persistence, "emit_outbox_event", emit_at_expiry)
         try:
             async with conn.transaction():
                 await conn.fetchval(
@@ -180,7 +213,7 @@ def test_concurrent_execution_request_handles_conflicting_insert(second_minutes)
         request_id = winner["execution_request_id"]
         other = next(result for result in results if result is not winner)
         if first.command_payload == second.command_payload:
-            assert other["status"] == "ok"
+            assert other["status"] == "ok", other
             assert other["execution_request_id"] == request_id
             assert other["replay"] is True
         else:
