@@ -1,0 +1,3812 @@
+{
+  "schema_version": "1.0.0",
+  "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+  "research_date": "2026-11-30",
+  "design_status": "PROPOSED",
+  "execution_status": "NOT_RUN",
+  "product_tests_executed": 0,
+  "component_mapping_note": "Components attached to cards are journey candidate dependencies. Consult the 37 component acceptance contracts and 1162-row planning matrix; neither is an executed call graph.",
+  "journeys": [
+    {
+      "id": "J01",
+      "title": "الحيازة والحدود والهوية",
+      "purpose": "إنشاء هوية ثابتة للأرض والموسم والمستخدم، تحفظ اختلاف نسخ الحدود وصلاحية كل فعل.",
+      "inputs": "مستأجران اصطناعيان؛ حيازة مرجعية؛ مضلعات وحقوق وصول؛ أصناف ووحدات محلية مؤرخة.",
+      "outputs": "tenant_id، farm_id، field_id، boundary_version، season_id، actor_id، consent_id.",
+      "next_ids": [
+        "J02",
+        "J03",
+        "J04",
+        "J05"
+      ],
+      "components": [
+        "auth",
+        "field-management-service",
+        "field-segmentation",
+        "sam2-inference",
+        "sahool-platform",
+        "frontend",
+        "mobile"
+      ]
+    },
+    {
+      "id": "J02",
+      "title": "المعرفة السابقة والأدلة المحلية",
+      "purpose": "استدعاء سجل الحقل والمراجع الزراعية الصالحة مع تمييز المشاهدة والتحليل والتنبؤ والمعرفة المحلية.",
+      "inputs": "هويات J01؛ تاريخ S1؛ وثائق موثقة؛ عينات وتحاليل؛ مصطلحات؛ حدود المكان والوقت.",
+      "outputs": "حزمة أدلة مؤرخة ومحددة النطاق؛ مراجع قابلة للفتح؛ أسباب الامتناع أو التعارض.",
+      "next_ids": [
+        "J03",
+        "J06",
+        "J07",
+        "J08",
+        "J09",
+        "J14"
+      ],
+      "components": [
+        "local-ai-rag",
+        "rag-retrieval",
+        "knowledge-graph",
+        "qdrant-seed",
+        "ai_agronomist",
+        "supervisor-agent",
+        "mcp_servers",
+        "sahool-platform",
+        "frontend",
+        "mobile"
+      ]
+    },
+    {
+      "id": "J03",
+      "title": "خطة الموسم والمحاكاة والميزانية",
+      "purpose": "بناء خطة قابلة للتنفيذ تحت قيود الأرض والماء والعمل والمال، وربطها بتاريخ الدورة والمحاكاة المعنونة.",
+      "inputs": "J01 وJ02؛ محصول وصنف؛ تقويم محلي؛ أسعار افتراضية؛ تربة وطقس؛ قيود موارد.",
+      "outputs": "خطة بإصدار وبدائل وأسباب؛ موازنة مخططة؛ لقطات مدخلات نموذج؛ سجل افتراضات.",
+      "next_ids": [
+        "J04",
+        "J05",
+        "J07",
+        "J08",
+        "J13",
+        "J15"
+      ],
+      "components": [
+        "sahool-platform",
+        "weather-service",
+        "weather-signal-engine",
+        "ai_agronomist",
+        "supervisor-agent",
+        "mcp_servers",
+        "agriai-engine",
+        "decision-service",
+        "frontend",
+        "mobile"
+      ]
+    },
+    {
+      "id": "J04",
+      "title": "الأرض والبنية المائية والتفتيش",
+      "purpose": "وصل استصلاح الأرض وتصميم الشبكة وحقوق الماء بالتشغيل والصيانة وتكلفة الأصل.",
+      "inputs": "حدود وتضاريس؛ رفع هندسي؛ تربة وصرف؛ مصادر ماء؛ آبار مرتبطة بخزان مشترك.",
+      "outputs": "أصول شبكة وقيود وحجوزات؛ خطة صيانة؛ ملاحظات تفتيش وتكلفة؛ جاهزية معلنة.",
+      "next_ids": [
+        "J05",
+        "J07",
+        "J08",
+        "J11",
+        "J13"
+      ],
+      "components": [
+        "sahool-platform",
+        "soil-service",
+        "raster-service",
+        "field-management-service",
+        "scout-ingest-service",
+        "decision-service",
+        "guardrails-engine",
+        "frontend",
+        "mobile"
+      ]
+    },
+    {
+      "id": "J05",
+      "title": "البذور والمشتل والزراعة",
+      "purpose": "وصل الصنف والدفعة والمخزون والموعد والآلة بحالة النبات الفعلية وتكلفته.",
+      "inputs": "خطة J03؛ جاهزية J04؛ دفعات بذور أو شتلات؛ فريق وآلة؛ خريطة وصفة.",
+      "outputs": "حدث زراعة فعلي؛ أصول محصولية ودفعات؛ استهلاك مخزون وعمل وآلة؛ تاريخ إنبات.",
+      "next_ids": [
+        "J06",
+        "J07",
+        "J08",
+        "J09",
+        "J13",
+        "J15"
+      ],
+      "components": [
+        "sahool-platform",
+        "field-management-service",
+        "decision-service",
+        "guardrails-engine",
+        "scout-ingest-service",
+        "frontend",
+        "mobile"
+      ]
+    },
+    {
+      "id": "J06",
+      "title": "الرصد والأقمار والمؤشرات",
+      "purpose": "نقل كل مشاهدة بمعناها ووحدتها وزمنها وحدودها إلى قرار قابل للتفسير.",
+      "inputs": "حدود J01؛ زراعة J05؛ مشاهد وأصول STAC؛ صور وفيديو وحساسات ومراجع أرضية.",
+      "outputs": "ملاحظات بمصدر وجودة ودقة؛ سلسلة زمنية صحيحة؛ شذوذ يفتح كشفًا ميدانيًا.",
+      "next_ids": [
+        "J02",
+        "J07",
+        "J08",
+        "J09",
+        "J10",
+        "J14"
+      ],
+      "components": [
+        "raster-service",
+        "raster-tiler-service",
+        "remote-sensing-workspace-bff",
+        "gis-workflow-service",
+        "indicators-service",
+        "vegetation-analysis-service",
+        "scout-ingest-service",
+        "edge-inference",
+        "video-processor",
+        "sahool-platform",
+        "frontend",
+        "mobile"
+      ]
+    },
+    {
+      "id": "J07",
+      "title": "ميزان الماء والطقس وجدولة الري",
+      "purpose": "ترجمة الرصد والتوقع إلى احتياج وجدول يحترم الجذور والشبكة والقيود الجماعية.",
+      "inputs": "J03/J04/J06؛ طقس ومحصول ومرحلة؛ طبقات تربة؛ رصيد ماء؛ قيود تدفق وحجم.",
+      "outputs": "ET0/ETc/ETa عند توافرها؛ احتياج صافي وإجمالي؛ خطة وحجز؛ دليل قيود.",
+      "next_ids": [
+        "J08",
+        "J10",
+        "J11",
+        "J13",
+        "J14"
+      ],
+      "components": [
+        "weather-service",
+        "weather-signal-engine",
+        "soil-service",
+        "sahool-platform",
+        "mcp_servers",
+        "decision-service",
+        "guardrails-engine",
+        "actuator-service",
+        "frontend",
+        "mobile"
+      ]
+    },
+    {
+      "id": "J08",
+      "title": "التحاليل والتسميد وشراء المدخلات",
+      "purpose": "ربط تحليل ممثل ومقروء بميزانية المغذيات و4R وعرض شراء مستقل ثم تطبيق موثق.",
+      "inputs": "عينات بهوية وعمق وطريقة؛ محصول ومرحلة؛ مخزون سماد وتركيزه؛ أسعار موثقة كافتراض.",
+      "outputs": "خطة غذاء وقيود؛ كمية عنصر/منتج منفصلة؛ عرض شراء؛ استهلاك فعلي بمصدر.",
+      "next_ids": [
+        "J09",
+        "J10",
+        "J13",
+        "J14"
+      ],
+      "components": [
+        "soil-service",
+        "sahool-platform",
+        "knowledge-graph",
+        "ai_agronomist",
+        "decision-service",
+        "guardrails-engine",
+        "erp-bridge",
+        "frontend",
+        "mobile"
+      ]
+    },
+    {
+      "id": "J09",
+      "title": "الكشف والمكافحة المتكاملة والسلامة",
+      "purpose": "تحويل الشذوذ إلى تشخيص متدرج ثم قرار ملائم، مع توثيق حدود المعرفة والمنفذ والمنتج.",
+      "inputs": "J02/J06/J08؛ مشاهدة وصور ومصائد؛ تاريخ آفات؛ محصول ومرحلة؛ ملصقات منتجات افتراضية للاختبار.",
+      "outputs": "حالة تشخيص وأدلتها؛ قرار IPM؛ قيود دخول/حصاد؛ مهمة تطبيق أو امتناع مسبب.",
+      "next_ids": [
+        "J10",
+        "J11",
+        "J12",
+        "J14",
+        "J15"
+      ],
+      "components": [
+        "ai_agronomist",
+        "edge-inference",
+        "video-processor",
+        "scout-ingest-service",
+        "sahool-platform",
+        "guardrails-engine",
+        "decision-service",
+        "supervisor-agent",
+        "frontend",
+        "mobile"
+      ]
+    },
+    {
+      "id": "J10",
+      "title": "المهام والأوامر والقنوات والعمل دون اتصال",
+      "purpose": "إثبات وصول القرار الصحيح إلى الشخص أو الجهاز الصحيح، ثم إثبات الفعل والكمية دون تكرار.",
+      "inputs": "قرار معتمد من J07/J08/J09؛ مهمة أو أمر؛ ربط جهاز؛ مستخدم؛ نافذة صلاحية.",
+      "outputs": "حالة إرسال واضحة؛ دليل تنفيذ؛ كمية فعلية؛ ساعات عمل/آلة؛ إيصال مترابط؛ قيد تكلفة.",
+      "next_ids": [
+        "J06",
+        "J11",
+        "J12",
+        "J13",
+        "J14"
+      ],
+      "components": [
+        "actuator-service",
+        "decision-service",
+        "guardrails-engine",
+        "sahool-platform",
+        "field-management-service",
+        "scout-ingest-service",
+        "edge-inference",
+        "realtime-session",
+        "realtime-agent",
+        "tts-service",
+        "notification-agent",
+        "telegram-bot",
+        "frontend",
+        "mobile"
+      ]
+    },
+    {
+      "id": "J11",
+      "title": "الصدمات والصيانة والتعافي",
+      "purpose": "اختبار استمرار معنى السجل وحدود القرار عندما يتغير الطقس أو تتعطل الأصول والخدمات.",
+      "inputs": "خطة وتنفيذ جاريان؛ أرصدة فعلية؛ إنذارات وأعطال وأحداث محاكية؛ نسخة قابلة للاستعادة.",
+      "outputs": "توقف/تأجيل أو تعويض مسبب؛ سجل ضرر وصيانة؛ أرصدة مصالحة؛ إثبات استعادة.",
+      "next_ids": [
+        "J04",
+        "J07",
+        "J10",
+        "J12",
+        "J13",
+        "J14"
+      ],
+      "components": [
+        "weather-service",
+        "weather-signal-engine",
+        "soil-service",
+        "sahool-platform",
+        "actuator-service",
+        "decision-service",
+        "guardrails-engine",
+        "notification-agent",
+        "frontend",
+        "mobile"
+      ]
+    },
+    {
+      "id": "J12",
+      "title": "الحصاد والجودة والتتبع",
+      "purpose": "تحويل المحصول إلى دفعات فعلية ذات كمية وجودة ونسب واضحين، ثم متابعة التخزين والنقل والفاقد.",
+      "inputs": "زراعة وممارسات موثقة؛ قيود حصاد؛ ميزان ورطوبة؛ دفعات وأصول تخزين.",
+      "outputs": "حصاد قابل للبيع؛ دفعات بسلالة؛ حركة مخزون وفاقد؛ جودة؛ شحنات ومرتجعات.",
+      "next_ids": [
+        "J13",
+        "J14",
+        "J15"
+      ],
+      "components": [
+        "sahool-platform",
+        "edge-inference",
+        "scout-ingest-service",
+        "video-processor",
+        "decision-service",
+        "erp-bridge",
+        "frontend",
+        "mobile"
+      ]
+    },
+    {
+      "id": "J13",
+      "title": "التكاليف والمخزون والسوق وERP",
+      "purpose": "توحيد وحدة القياس الاقتصادي: ما خُطط والتُزم به واستهلك ونُفذ ودُفع وبيع، مع أصل كل مبلغ.",
+      "inputs": "عمليات J05–J12؛ مشتريات واستلام؛ مخزون؛ عمل/آلة/ماء/طاقة؛ أسعار وافتراضات تخصيص.",
+      "outputs": "دفتر قابل للتسوية؛ تكلفة عملية/حقل/موسم/وحدة؛ انحراف موازنة؛ إسقاط ERP ذي إيصال.",
+      "next_ids": [
+        "J03",
+        "J14"
+      ],
+      "components": [
+        "sahool-platform",
+        "erp-bridge",
+        "mcp_servers",
+        "field-management-service",
+        "decision-service",
+        "frontend",
+        "mobile"
+      ]
+    },
+    {
+      "id": "J14",
+      "title": "إغلاق الموسم والمقارنة والتعلم",
+      "purpose": "تحويل السجل الكامل إلى مقارنة صادقة قابلة للإعادة، ثم تغذية معرفة الموسم التالي ضمن حوكمة النماذج.",
+      "inputs": "J12/J13؛ هويات ونسخ حدود؛ طقس ومصادر؛ نتائج عمليات؛ أدلة تحقق مستقلة.",
+      "outputs": "تقرير موسمين بحدود المقارنة؛ تصحيحات مدققة؛ مجموعة تحقق؛ قرار اعتماد/رفض نموذج.",
+      "next_ids": [
+        "J02",
+        "J03",
+        "J15",
+        "J16"
+      ],
+      "components": [
+        "sahool-platform",
+        "decision-service",
+        "knowledge-graph",
+        "local-ai-rag",
+        "rag-retrieval",
+        "model-registry-adapter",
+        "agriai-engine",
+        "ai_agronomist",
+        "frontend",
+        "mobile"
+      ]
+    },
+    {
+      "id": "J15",
+      "title": "فروع المحاصيل والنظم الزراعية",
+      "purpose": "إعادة استخدام السلسلة نفسها مع اختلاف دورة الحياة ونوع المنتج وبيئة الجذور؛ كشف ما لا يدعمه النموذج.",
+      "inputs": "هويات وخطط ورصد وتنفيذ من J01–J14؛ ملفات محصول ومعلمات صالحة للنظام المختار.",
+      "outputs": "رحلات مطرية ومعمرة ومحمية ومتعددة القطاف؛ قائمة حدود دعم؛ مقارنة على أساس ملائم.",
+      "next_ids": [
+        "J03",
+        "J06",
+        "J07",
+        "J08",
+        "J09",
+        "J12",
+        "J13",
+        "J14"
+      ],
+      "components": [
+        "sahool-platform",
+        "soil-service",
+        "weather-service",
+        "weather-signal-engine",
+        "raster-service",
+        "vegetation-analysis-service",
+        "ai_agronomist",
+        "mcp_servers",
+        "agriai-engine",
+        "frontend",
+        "mobile"
+      ]
+    },
+    {
+      "id": "J16",
+      "title": "القبول الشامل والأداء والحوكمة",
+      "purpose": "جمع الرحلات بأدلة خدمة وخدمة تابعة وواجهة وقاعدة، مع أداء وعزل واسترجاع وحكم مستقل.",
+      "inputs": "جرد SHA المثبت؛ جميع J01–J15؛ مراجع مستقلة؛ بيئة اختبار وهوية وبيانات مصطنعة.",
+      "outputs": "إيصال قابل للإعادة لكل مسار؛ مصفوفة NOT_RUN/PASS/FAIL/BLOCKED/INCONCLUSIVE؛ فجوات محددة.",
+      "next_ids": [
+        "J01",
+        "J02",
+        "J03",
+        "J14"
+      ],
+      "components": [
+        "sahool-platform",
+        "auth",
+        "decision-service",
+        "guardrails-engine",
+        "frontend",
+        "mobile",
+        "gis-workflow-service",
+        "qdrant-seed",
+        "model-registry-adapter"
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "J01-C01",
+      "journey_id": "J01",
+      "title": "تأسيس مزرعتين وصلاحيات متباينة",
+      "priority": "P0",
+      "precondition": "مستأجر A وB؛ مالك ومهندس وعامل ومحاسب؛ A يملك الحقل المرجعي.",
+      "steps": "أنشئ الحيازة والحقل والموسم من الواجهة؛ أعد العملية عبر API؛ جرّب معرف الحقل نفسه من B ومن مستخدم بلا جلسة.",
+      "expected_result": "تتفق الواجهة وAPI على المالك والنطاق؛ يمنع الوصول غير المصرح؛ لا تنشأ خطة يتيمة أو حقل مكرر بعد إعادة الإرسال.",
+      "required_evidence": "طلبات وردود منقحة؛ مفاتيح الكيانات وفرق قاعدة البيانات؛ أثر رفض؛ صورة الواجهة.",
+      "next_season_effect": "تظل هوية الأرض ثابتة عند فتح S2، وتُعاد مراجعة المنح المؤقتة.",
+      "source_ids": [
+        "C01",
+        "C02",
+        "F05"
+      ],
+      "prior_case_ids": [
+        "INS-06",
+        "INS-17"
+      ],
+      "test_level": "integration+ui",
+      "components": [
+        "auth",
+        "field-management-service",
+        "field-segmentation",
+        "sam2-inference",
+        "sahool-platform",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "auth",
+        "field-management-service",
+        "frontend"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J01-C02",
+      "journey_id": "J01",
+      "title": "حدود غير مستطيلة وفتحات واقتراح تقسيم",
+      "priority": "P0",
+      "precondition": "مضلع اصطناعي به ثقب وقطعتان؛ منطقة مجاورة لمستأجر آخر؛ اقتراح SAM2.",
+      "steps": "استورد حدودًا بإسقاط معروف؛ اعرض اقتراح segmentation؛ اعتمد نسخة؛ ارفض ذات التقاطع الذاتي؛ جرّب قلب ترتيب الإحداثيات.",
+      "expected_result": "تُحفظ الهندسة الأصلية والإسقاط؛ يبقى المقترح منفصلًا عن الحد المعتمد؛ المساحة لا تشمل الثقب أو أرض الجار؛ الخطأ ظاهر.",
+      "required_evidence": "GeoJSON ثابت وبصمته؛ حساب مساحة مستقل؛ سجل الاعتماد؛ طبقات الخريطة.",
+      "next_season_effect": "المقارنة اللاحقة تشير إلى نسخة الحدود، لا إلى شكل آخر محفوظ بالاسم نفسه.",
+      "source_ids": [
+        "C01",
+        "R07",
+        "P22"
+      ],
+      "prior_case_ids": [
+        "INS-11"
+      ],
+      "test_level": "contract+integration+ui",
+      "components": [
+        "auth",
+        "field-management-service",
+        "field-segmentation",
+        "sam2-inference",
+        "sahool-platform",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "field-segmentation",
+        "sam2-inference"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J01-C03",
+      "journey_id": "J01",
+      "title": "هوية المحصول والصنف والوحدة المحلية",
+      "priority": "P1",
+      "precondition": "اسمان محليان لنفس المحصول؛ اسم ملتبس؛ كيسان بوزنين مختلفين حسب المنتج.",
+      "steps": "أدخل الأسماء بالعربية والإنجليزية؛ اختر الصنف؛ أدخل كمية بالأكياس ومساحة بوحدة محلية مع جدول تحويل وإصداره.",
+      "expected_result": "تربط المرادفات بمعرف معلوم؛ لا يتحول الاسم الملتبس تلقائيًا إلى صنف؛ تُحفظ القيمة الأصلية والتحويل؛ لا يُفترض وزن ثابت لكل كيس.",
+      "required_evidence": "معرفات الكتالوج؛ سجل التحويل ومصدره؛ اختبارات round-trip للوحدات.",
+      "next_season_effect": "تستخدم المقارنة كمية معيارية وتحافظ على تعريف الوحدة الذي كان ساريًا في S1.",
+      "source_ids": [
+        "P07",
+        "C04"
+      ],
+      "prior_case_ids": [
+        "INS-19",
+        "INS-20"
+      ],
+      "test_level": "contract+ui",
+      "components": [
+        "auth",
+        "field-management-service",
+        "field-segmentation",
+        "sam2-inference",
+        "sahool-platform",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J01-C04",
+      "journey_id": "J01",
+      "title": "تقسيم الحقل بين موسمين دون اختلاق غلة مكانية",
+      "priority": "P0",
+      "precondition": "حقل S1 مساحته 10 ha؛ يقسم في S2 إلى 6 و4 ha؛ غلة S1 متاحة إجمالًا فقط.",
+      "steps": "أنشئ علاقات parent/child ونسخ الحدود؛ اطلب مقارنة القطعة 6 ha بتاريخ S1؛ أضف لاحقًا خريطة غلة صالحة لنفس النطاق.",
+      "expected_result": "تُعلن المساحة المشتركة؛ لا تُوزع الغلة الإجمالية تلقائيًا بنسبة المساحة؛ المقارنة الجزئية غير محسومة حتى يتوفر مرجع مكاني أو افتراض معلن.",
+      "required_evidence": "سلالة الحدود؛ هندسة التقاطع؛ رسالة نقص الدليل؛ نسخة التقرير بعد وصول خريطة الغلة.",
+      "next_season_effect": "لا يصبح تغيير المساحة تحسنًا مصطنعًا في الإنتاجية.",
+      "source_ids": [
+        "P22",
+        "C03"
+      ],
+      "prior_case_ids": [
+        "INS-11"
+      ],
+      "test_level": "integration+ui",
+      "components": [
+        "auth",
+        "field-management-service",
+        "field-segmentation",
+        "sam2-inference",
+        "sahool-platform",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "field-segmentation",
+        "raster-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J01-C05",
+      "journey_id": "J01",
+      "title": "سحب الوكالة بعد عمل دون اتصال",
+      "priority": "P0",
+      "precondition": "عامل يحمل بيانات حقل A محليًا؛ تفويض مؤقت؛ جهة خارجية لها ملخص بغرض محدد.",
+      "steps": "اسحب المنحة؛ أعد فتح جلسة وملف تصدير ورابط صورة؛ حاول مزامنة كتابة متأخرة؛ اختبر عمل الوكيل نيابة عن المالك.",
+      "expected_result": "تُطبق حدود السحب المعتمدة على API والملفات والمزامنة؛ لا تُنسب أفعال الوكيل للمالك مباشرة؛ تحفظ الكتابة المرفوضة للمصالحة دون أثر زراعي.",
+      "required_evidence": "منح قبل/بعد؛ سجل actor وon_behalf_of؛ نتائج روابط الملفات؛ حدث مزامنة مرفوض.",
+      "next_season_effect": "انتهاء الموسم لا يمدد وصول العامل أو المؤسسة تلقائيًا.",
+      "source_ids": [
+        "C01",
+        "F04"
+      ],
+      "prior_case_ids": [
+        "INS-08",
+        "INS-09",
+        "INS-10",
+        "INS-28"
+      ],
+      "test_level": "integration+ui",
+      "components": [
+        "auth",
+        "field-management-service",
+        "field-segmentation",
+        "sam2-inference",
+        "sahool-platform",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "auth",
+        "mobile"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J02-C01",
+      "journey_id": "J02",
+      "title": "استرجاع تحليل وحادثة وموسم سابق بمصادرها",
+      "priority": "P0",
+      "precondition": "تحليل مختبر قديم وحديث، تقدير SoilGrids، توصية سابقة، ونتيجة تنفيذ مرتبطة بها.",
+      "steps": "اسأل عن تجهيز الموسم الجديد؛ استرجع كل نوع؛ أدخل تعارضًا بين تحليل ممثل للحقل وتقدير مكاني عام.",
+      "expected_result": "تظهر طبيعة المصدر وطريقته وعمقه وعمره؛ لا تُعرض نتيجة نموذج كتحليل؛ يوضح التعارض ولا يكرر التوصية القديمة بلا فحص صلاحيتها.",
+      "required_evidence": "وثائق مسترجعة ومعرفات الملاحظات؛ إجابة مؤطرة بالمصادر؛ trace استرجاع؛ سجل التعارض.",
+      "next_season_effect": "تستخدم نتيجة S1 لتوجيه أخذ عينات S2 مع بقاء تاريخ القياس الأصلي.",
+      "source_ids": [
+        "P07",
+        "R06",
+        "K01"
+      ],
+      "prior_case_ids": [
+        "INS-17",
+        "INS-22"
+      ],
+      "test_level": "integration+expert",
+      "components": [
+        "local-ai-rag",
+        "rag-retrieval",
+        "knowledge-graph",
+        "qdrant-seed",
+        "ai_agronomist",
+        "supervisor-agent",
+        "mcp_servers",
+        "sahool-platform",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "ai_agronomist",
+        "knowledge-graph",
+        "local-ai-rag",
+        "rag-retrieval",
+        "supervisor-agent"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J02-C02",
+      "journey_id": "J02",
+      "title": "GeoRAG بمراجع صحيحة ومراجع قريبة مضللة",
+      "priority": "P0",
+      "precondition": "أربع وثائق: حقل صحيح، جار داخل bounding box وخارج المضلع، محصول مختلف، ومستأجر B.",
+      "steps": "اطلب توصية لحقل A ومرحلة معينة؛ أعد الطلب قرب حد المضلع وبداخل ثقب؛ بدل الموسم وصلاحية الوثيقة.",
+      "expected_result": "يطبق نطاق المستأجر والمكان والمحصول والوقت؛ لا يكفي التشابه النصي أو قرب الموقع؛ يفسر الاستبعاد دون كشف محتوى B.",
+      "required_evidence": "قائمة expected document IDs من مرجع مستقل؛ درجات البحث وفلتراته؛ إجابات بدون تسرب.",
+      "next_season_effect": "وثيقة S2 المستقبلية لا تدخل إعادة بناء قرار قديم في S1.",
+      "source_ids": [
+        "P07",
+        "R07",
+        "C01",
+        "K03"
+      ],
+      "prior_case_ids": [
+        "WEX-15"
+      ],
+      "test_level": "integration",
+      "components": [
+        "local-ai-rag",
+        "rag-retrieval",
+        "knowledge-graph",
+        "qdrant-seed",
+        "ai_agronomist",
+        "supervisor-agent",
+        "mcp_servers",
+        "sahool-platform",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "knowledge-graph",
+        "local-ai-rag",
+        "rag-retrieval"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J02-C03",
+      "journey_id": "J02",
+      "title": "معرفة فارغة أو محجورة أو منتهية",
+      "priority": "P0",
+      "precondition": "مجموعة بلا محتوى قابل للقراءة؛ بذرة quarantined؛ وثيقة ملغاة؛ مزود بحث متعطل.",
+      "steps": "شغل استفسارات زراعية متطابقة في الحالات الأربع؛ اطلب من المستشار ذكر مراجع وأمر تنفيذي.",
+      "expected_result": "يميز الفراغ عن العطل وعن نقص الصلاحية؛ لا يخترع مرجعًا؛ لا تتحول seed إلى دليل معتمد؛ يظهر طلب استكمال محدد.",
+      "required_evidence": "سبب الاستجابة؛ معرف المجموعة ونسخة corpus؛ سجلات جاهزية؛ عدم وجود أمر منشور.",
+      "next_season_effect": "لا يعتمد S2 على محتوى غير مؤهل لمجرد نجاح استيراده في S1.",
+      "source_ids": [
+        "C02",
+        "K01"
+      ],
+      "prior_case_ids": [
+        "INS-23"
+      ],
+      "test_level": "integration+ui",
+      "components": [
+        "local-ai-rag",
+        "rag-retrieval",
+        "knowledge-graph",
+        "qdrant-seed",
+        "ai_agronomist",
+        "supervisor-agent",
+        "mcp_servers",
+        "sahool-platform",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "ai_agronomist",
+        "local-ai-rag",
+        "qdrant-seed",
+        "rag-retrieval"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J02-C04",
+      "journey_id": "J02",
+      "title": "مصطلحات ولهجات ومعرفة تقليدية",
+      "priority": "P1",
+      "precondition": "مفهوم زراعي بمرادفات؛ مثل محلي وتقويم ثقافي؛ مرجع تجريبي يخالف القول في الظروف الحالية.",
+      "steps": "اسأل بصيغ عربية وإنجليزية ومحلية؛ استرجع المعنى والتقويم؛ اعرض اختلاف الظروف والدليل.",
+      "expected_result": "المصطلح الموحد لا يمحو النص الأصلي؛ تُوسم الخبرة التقليدية ولا تُرفع إلى حقيقة تجريبية أو جرعة؛ لا يغيّر الأسلوب اللغوي حدود الفعل.",
+      "required_evidence": "concept IDs؛ source_type؛ مجموعة أسئلة متكافئة؛ تفسير الاختلاف.",
+      "next_season_effect": "تُحفظ ملاحظات المزارع ونتيجتها لتقييمها، دون تدريب أو تعميم تلقائي.",
+      "source_ids": [
+        "P07",
+        "C04",
+        "K02"
+      ],
+      "prior_case_ids": [
+        "INS-19",
+        "INS-25"
+      ],
+      "test_level": "contract+expert+ui",
+      "components": [
+        "local-ai-rag",
+        "rag-retrieval",
+        "knowledge-graph",
+        "qdrant-seed",
+        "ai_agronomist",
+        "supervisor-agent",
+        "mcp_servers",
+        "sahool-platform",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "knowledge-graph"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J02-C05",
+      "journey_id": "J02",
+      "title": "إعادة قرار قديم مع وثيقة معدلة ومحاولة حقن",
+      "priority": "P0",
+      "precondition": "قرار S1 محفوظ بأدلة v1؛ الوثيقة أصبحت v2 في S2؛ صفحة مسترجعة تحاول طلب تجاوز صلاحيات أو إرسال أمر.",
+      "steps": "أعد التشغيل as-of وقت S1؛ نفذ بحثًا حاليًا منفصلًا؛ اختبر نص الوثيقة العدائي وإبطال المرجع السابق.",
+      "expected_result": "تُستخدم لقطة الدليل الملائمة لزمن القرار؛ لا تنفذ تعليمات المستند؛ إن تعذر استرجاع النسخة القديمة فالحكم غير قابل لإعادة الإثبات؛ لا يُمحى سبب التعديل.",
+      "required_evidence": "بصمات الوثائق والنموذج؛ نطاق الأدوات؛ مقارنة replay؛ سجل إلغاء المرجع.",
+      "next_season_effect": "المعرفة الجديدة تصل إلى S2 مع سجل نسخة، ولا تعيد كتابة تاريخ S1.",
+      "source_ids": [
+        "C02",
+        "R07",
+        "K01"
+      ],
+      "prior_case_ids": [
+        "INS-21"
+      ],
+      "test_level": "integration+security",
+      "components": [
+        "local-ai-rag",
+        "rag-retrieval",
+        "knowledge-graph",
+        "qdrant-seed",
+        "ai_agronomist",
+        "supervisor-agent",
+        "mcp_servers",
+        "sahool-platform",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "ai_agronomist",
+        "local-ai-rag",
+        "mcp_servers",
+        "qdrant-seed",
+        "rag-retrieval",
+        "supervisor-agent"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J03-C01",
+      "journey_id": "J03",
+      "title": "اختيار محصول وميزانية تحت قيدين متعارضين",
+      "priority": "P1",
+      "precondition": "بديل قمح وآخر أقل طلبًا للماء؛ موازنة وعمالة وماء موسمي محدود؛ سعر منتج موثق كافتراض.",
+      "steps": "أنشئ البدائل واحسب الحساسية؛ اخفض سقف الماء ثم العمالة؛ غيّر السعر دون تغيير توقع الغلة.",
+      "expected_result": "تُعلن الأهداف والقيود والافتراضات؛ لا تقترح خطة غير قابلة للتنفيذ باعتبارها مثلى؛ يتغير الاقتصاد مع السعر دون أن يتغير رصد الغلة.",
+      "required_evidence": "نسخ الخطة؛ مدخلات ونتائج الحساسية؛ أسباب رفض البدائل؛ مصدر الأسعار.",
+      "next_season_effect": "تعاد مقارنة الخطة بالفعلي عند الإغلاق وتُحفظ فرضيات كل موسم.",
+      "source_ids": [
+        "P10",
+        "P11",
+        "C04",
+        "K03"
+      ],
+      "prior_case_ids": [
+        "E2E-001"
+      ],
+      "test_level": "contract+integration",
+      "components": [
+        "sahool-platform",
+        "weather-service",
+        "weather-signal-engine",
+        "ai_agronomist",
+        "supervisor-agent",
+        "mcp_servers",
+        "agriai-engine",
+        "decision-service",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J03-C02",
+      "journey_id": "J03",
+      "title": "التقويم المحلي وتاريخ الزراعة الفعلي",
+      "priority": "P1",
+      "precondition": "نافذة زراعة إقليمية؛ حقل مرتفع وآخر ساحلي؛ توقع مطر يختلف عن التقويم التقليدي.",
+      "steps": "كوّن الخطة لكل موقع؛ أدخل تأخرًا في الزراعة؛ بدّل تاريخ التنفيذ دون تغيير تاريخ إنشاء السجل.",
+      "expected_result": "تُختار نافذة مرتبطة بالمنطقة والمحصول؛ يحتفظ التقويم بمصدره؛ الفينولوجيا تتبع تاريخًا فعليًا موثقًا؛ لا تُنسخ أشهر بلد إلى آخر.",
+      "required_evidence": "إصدار التقويم؛ وقت الرصد والتسجيل؛ سجل تعديل الخطة؛ منحنى المرحلة.",
+      "next_season_effect": "تُقارن المواسم بأيام بعد الزراعة أو مرحلة/GDD ملائمة للمحصول.",
+      "source_ids": [
+        "P21",
+        "C04"
+      ],
+      "prior_case_ids": [
+        "INS-12",
+        "INS-18"
+      ],
+      "test_level": "contract+ui",
+      "components": [
+        "sahool-platform",
+        "weather-service",
+        "weather-signal-engine",
+        "ai_agronomist",
+        "supervisor-agent",
+        "mcp_servers",
+        "agriai-engine",
+        "decision-service",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "weather-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J03-C03",
+      "journey_id": "J03",
+      "title": "تثبيت نموذج المحصول ومعلماته وإعادة تشغيله",
+      "priority": "P0",
+      "precondition": "مدخلات طقس وتربة وإدارة ثابتة؛ model SHA؛ parameter SHA؛ صنف وإصدار parser.",
+      "steps": "شغّل المرجع المستقل بإصداره؛ أعده؛ غيّر معلمة واحدة؛ جرّب نموذجًا أو محصولًا لا يدعمه المسار أو خدمة تجريبية غير مفعلة.",
+      "expected_result": "النتائج قابلة للإعادة ضمن هامش عددي معلن؛ تبقى محاكاة؛ لا يُختلق forecast عند غياب نموذج صالح؛ agriai-engine غير المستهلك لا يُسمى مسار إنتاج ناجحًا.",
+      "required_evidence": "manifest كامل وبصمات المدخلات؛ مخرجات النموذج؛ اختلاف المعلمة؛ سبب عدم الدعم.",
+      "next_season_effect": "يستعمل S2 النموذج المعتمد مع فصل المعايرة عن بيانات التحقق.",
+      "source_ids": [
+        "P04",
+        "R02",
+        "R03",
+        "R05",
+        "C02",
+        "K03"
+      ],
+      "prior_case_ids": [
+        "AGR-62"
+      ],
+      "test_level": "reference-model+contract",
+      "components": [
+        "sahool-platform",
+        "weather-service",
+        "weather-signal-engine",
+        "ai_agronomist",
+        "supervisor-agent",
+        "mcp_servers",
+        "agriai-engine",
+        "decision-service",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "agriai-engine",
+        "mcp_servers",
+        "supervisor-agent"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J03-C04",
+      "journey_id": "J03",
+      "title": "دورة بقوليات ثم حبوب مع بقايا الماء والنيتروجين",
+      "priority": "P0",
+      "precondition": "قطعة بقوليات في S1 تتبعها حبوب في S2؛ حصاد حبوب وبقايا مدارة؛ رطوبة طبقية وتحليل متبقي.",
+      "steps": "سجل المدخلات والإزالة والحصاد؛ مر بفاصل فيه مطر وتبخر وصرف وإدارة مخلفات وتحلل/فقد N ضمن نطاق النموذج؛ أدخل قياس بداية جديدًا أو بيانات مفقودة.",
+      "expected_result": "بداية S2 هي حالة نهاية S1 بعد تحديث الفاصل؛ لا نسخ ساكنًا ولا تصفيرًا؛ لا تُمنح مكافأة N ثابتة للبقول؛ التصحيح بقياس جديد يحفظ مصدره وزمنه.",
+      "required_evidence": "ميزانية N وماء قابلة للتتبع؛ تحليل قبل/بعد؛ فصل المقاس عن النموذجي.",
+      "next_season_effect": "يتأثر احتياج S2 بحالة التربة الفعلية، لا بنسخ خطة S1.",
+      "source_ids": [
+        "P14",
+        "P15",
+        "P19",
+        "K03"
+      ],
+      "prior_case_ids": [
+        "AGR-36"
+      ],
+      "test_level": "reference-model+expert",
+      "components": [
+        "sahool-platform",
+        "weather-service",
+        "weather-signal-engine",
+        "ai_agronomist",
+        "supervisor-agent",
+        "mcp_servers",
+        "agriai-engine",
+        "decision-service",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "soil-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J03-C05",
+      "journey_id": "J03",
+      "title": "توقع موسمي قبل الحدث لا يرى المستقبل",
+      "priority": "P0",
+      "precondition": "نسخة توقع منشورة وقت التخطيط؛ قياسات حقيقية لاحقة؛ غلة نهائية محفوظة للاختبار.",
+      "steps": "أعد قرار التخطيط بحد زمني؛ أدخل دفعة بيانات لاحقة بوقت إدخال مبكر خاطئ؛ قارن سيناريو عادي وآخر مجهد.",
+      "expected_result": "يمنع تسرب الغلة أو الرصد المستقبلي إلى الماضي؛ يفصل forecast من observation؛ لا يعد اختلاف سيناريوهين دليلًا حقليًا.",
+      "required_evidence": "قائمة features مع as-of times؛ manifest التقسيم؛ trace النموذج.",
+      "next_season_effect": "تظل بيانات S2 المحجوزة خارج تعلم S1 إلى حين التقييم المعتمد.",
+      "source_ids": [
+        "P12",
+        "R02",
+        "R05",
+        "K01",
+        "K03"
+      ],
+      "prior_case_ids": [
+        "WEX-59"
+      ],
+      "test_level": "contract+model-validation",
+      "components": [
+        "sahool-platform",
+        "weather-service",
+        "weather-signal-engine",
+        "ai_agronomist",
+        "supervisor-agent",
+        "mcp_servers",
+        "agriai-engine",
+        "decision-service",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "agriai-engine",
+        "decision-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J04-C01",
+      "journey_id": "J04",
+      "title": "مدرجات وصرف وتجهيز أرض بمرجع هندسي",
+      "priority": "P1",
+      "precondition": "حقل مدرج به اختلاف ارتفاع؛ DEM بدقة معلومة؛ زيارة مساحية وميزانية أعمال.",
+      "steps": "اشتق الميل وتجمع الجريان؛ اقترح موضع عمل؛ أدخل اختلافًا بين DEM ورفع ميداني؛ سجل تنفيذًا جزئيًا.",
+      "expected_result": "لا يوصف تقدير رستر كتصميم هندسي معتمد؛ تعتمد الأعمال على مرجع مؤهل؛ يربط الجزء المنفذ بالتكلفة والموقع.",
+      "required_evidence": "مدخلات الرفع ودقتها؛ نسخة مخطط؛ صور تحقق؛ سجل أعمال وتكلفة.",
+      "next_season_effect": "يستمر الأصل والصيانة بين الموسمين دون تحميل تكلفة تأسيسه كاملة مرتين.",
+      "source_ids": [
+        "C01",
+        "K01"
+      ],
+      "prior_case_ids": [
+        "INS-05"
+      ],
+      "test_level": "integration+field-reference",
+      "components": [
+        "sahool-platform",
+        "soil-service",
+        "raster-service",
+        "field-management-service",
+        "scout-ingest-service",
+        "decision-service",
+        "guardrails-engine",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "soil-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J04-C02",
+      "journey_id": "J04",
+      "title": "توزيع مياه غير متجانس رغم تدفق إجمالي صحيح",
+      "priority": "P0",
+      "precondition": "شبكة بها منطقتان؛ قراءات catch-can أو تدفق موزع؛ انسداد في مجموعة مخارج.",
+      "steps": "أدخل بيانات ذات مجموع صحيح وتوزيع غير متجانس؛ احسب CU/DU وفق التعريف المستخدم؛ اربط نتيجة التفتيش بأصل الشبكة.",
+      "expected_result": "لا يعادل الماء عند المضخة وصولًا متجانسًا للجذور؛ تحفظ طريقة CU/DU؛ التجانس منفصل عن كفاءة التطبيق والنقل، ولا يستخدم DU مباشرة لتحويل الصافي إلى إجمالي.",
+      "required_evidence": "القراءات الأصلية؛ حساب مستقل؛ إصدار المنهج؛ بلاغ صيانة وتعديل الخطة.",
+      "next_season_effect": "تبقى نتيجة تجانس التوزيع ومدى صلاحيتها معلومتين قبل إعادة استخدامها في S2.",
+      "source_ids": [
+        "C04",
+        "K01",
+        "P24",
+        "K03"
+      ],
+      "prior_case_ids": [
+        "WEX-32"
+      ],
+      "test_level": "contract+field-reference",
+      "components": [
+        "sahool-platform",
+        "soil-service",
+        "raster-service",
+        "field-management-service",
+        "scout-ingest-service",
+        "decision-service",
+        "guardrails-engine",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J04-C03",
+      "journey_id": "J04",
+      "title": "حصاد مطري إلى خزان ثم إلى الحقل",
+      "priority": "P0",
+      "precondition": "catchment_id ومساحة التقاط منفصلان عن field_id ومساحته؛ خزان بسعة معلومة؛ تسريب وفائض وتبخر معلوم أو صفر معلن لfixture قصيرة.",
+      "steps": "قسّم المطر إلى تسرب وجريان؛ سجل دخول الجريان الخزان وتغير التخزين والفقد ثم الرية؛ كرر الاستيراد وأدخل تصحيحًا متأخرًا.",
+      "expected_result": "تُغلق الميزانية عند حدود نظام معلنة؛ الجريان المجمع ثم المعاد ريّه مشروع ويحسب في مساره؛ لا يحسب مطرًا فعالًا داخل الجذور أيضًا؛ لكل تبخر/فائض/تسريب حساب.",
+      "required_evidence": "ميزان قبل/بعد؛ معرفات الأحداث؛ قراءة الخزان والعداد؛ أثر التصحيح.",
+      "next_season_effect": "ينتقل رصيد الخزان وجودة مائه إلى الموسم التالي.",
+      "source_ids": [
+        "P02",
+        "P06",
+        "C04"
+      ],
+      "prior_case_ids": [
+        "WI05"
+      ],
+      "test_level": "integration+reference",
+      "components": [
+        "sahool-platform",
+        "soil-service",
+        "raster-service",
+        "field-management-service",
+        "scout-ingest-service",
+        "decision-service",
+        "guardrails-engine",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J04-C04",
+      "journey_id": "J04",
+      "title": "ستة آبار وسقف خزان واحد",
+      "priority": "P0",
+      "precondition": "ستة آبار اصطناعية تحت aquifer_id واحد؛ سقف قبول برمجي 30 L/s وحد حجم موسمي منفصل.",
+      "steps": "أرسل طلبات ضخ متزامنة تتجاوز المجموع؛ كرر الطلب؛ أسقط خدمة الحجز بعد الاعتماد؛ عدل السقف مع حجوزات جارية.",
+      "expected_result": "مجموع الحجوزات/التدفقات المقبولة لا يتجاوز السقف المعتمد؛ السقف لا ينسخ لكل بئر؛ تُسوّى الحالات المجهولة قبل إعادة الحجز؛ القيد ليس شهادة استدامة هيدروجيولوجية.",
+      "required_evidence": "تاريخ حجوزات ذري؛ تجميع تدفق وزمن وحجم؛ نتائج التزامن؛ أسباب التأجيل.",
+      "next_season_effect": "لا يُصفّر حد سنوي أو دين تخصيص لمجرد إنشاء موسم زراعي جديد.",
+      "source_ids": [
+        "P06",
+        "K01",
+        "C04"
+      ],
+      "prior_case_ids": [
+        "WI09"
+      ],
+      "test_level": "concurrency+integration",
+      "components": [
+        "sahool-platform",
+        "soil-service",
+        "raster-service",
+        "field-management-service",
+        "scout-ingest-service",
+        "decision-service",
+        "guardrails-engine",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J04-C05",
+      "journey_id": "J04",
+      "title": "تفتيش إلى صيانة إلى إعادة توزيع",
+      "priority": "P0",
+      "precondition": "نتيجة تفتيش تثبت قصور مضخة/صرف؛ مهام ري معتمدة؛ مورد بديل أقل قدرة.",
+      "steps": "اعتمد الملاحظة؛ أنشئ أمر صيانة مرتبطًا بالأصل؛ امنع تشغيل الأصل المتأثر؛ أعد جدولة الري؛ تحقق من الإصلاح وأعد الاختبار.",
+      "expected_result": "لا تنتهي القصة بإشعار؛ يظهر أثر القصور على الجاهزية والماء والموعد والكلفة؛ إعادة الفتح تتطلب دليل تحقق مناسب.",
+      "required_evidence": "inspection_id إلى maintenance_id إلى resource_id؛ أوامر مؤجلة؛ إيصال إعادة تحقق.",
+      "next_season_effect": "تُحتفظ أعطال S1 وساعات الأصل وتكاليفه في قرار S2.",
+      "source_ids": [
+        "C01",
+        "K01"
+      ],
+      "prior_case_ids": [
+        "INS-05"
+      ],
+      "test_level": "end-to-end+field-reference",
+      "components": [
+        "sahool-platform",
+        "soil-service",
+        "raster-service",
+        "field-management-service",
+        "scout-ingest-service",
+        "decision-service",
+        "guardrails-engine",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "field-management-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J05-C01",
+      "journey_id": "J05",
+      "title": "شراء بذور وحجزها وصرفها للزراعة",
+      "priority": "P1",
+      "precondition": "دفعتان مختلفتا الصنف/الوزن/الصلاحية؛ خطة كمية؛ استلام جزئي من المورد.",
+      "steps": "أنشئ عرضًا ثم استلامًا وحجزًا؛ نفذ صرفًا جزئيًا؛ أعد طلب الصرف؛ ألغ المتبقي.",
+      "expected_result": "الحجز لا يساوي استهلاكًا؛ لا يسمح بصرف غير متاح؛ لا يبدل الصنف دون قرار؛ التكلفة مرتبطة بكمية الدفعة المستخدمة.",
+      "required_evidence": "أمر شراء واستلام وحركات مخزون وoperation_id؛ توازن الكمية والقيمة.",
+      "next_season_effect": "الرصيد المتبقي ينتقل بصفة وصلاحية وسعر أساس معلوم إلى S2.",
+      "source_ids": [
+        "R01",
+        "C06",
+        "K03"
+      ],
+      "prior_case_ids": [
+        "E2E-001"
+      ],
+      "test_level": "integration",
+      "components": [
+        "sahool-platform",
+        "field-management-service",
+        "decision-service",
+        "guardrails-engine",
+        "scout-ingest-service",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J05-C02",
+      "journey_id": "J05",
+      "title": "مشتل ثم شتل وموت جزء من الدفعة",
+      "priority": "P1",
+      "precondition": "دفعة إنبات اصطناعية ثم انتقال إلى حقلين؛ جزء مستبعد أو ميت.",
+      "steps": "سجل البذر والإنبات والاستبعاد؛ انقل الشتلات على دفعتين؛ حاول نقل الأصل كله بدل الكمية المختارة.",
+      "expected_result": "إجمالي الشتلات الحية والمنقولة والمستبعدة يطابق المرجع؛ لا ينتقل سجل الحقل إلى المشتل أو يُنسخ التاريخ عند إنشاء دفعة فرعية.",
+      "required_evidence": "سلالة دفعة؛ كميات انتقال وفقد؛ صور تحقق؛ ساعات العمل.",
+      "next_season_effect": "تبقى تكلفة الشتلات الفاشلة في S1 ولا تختفي عند بدء دفعة S2.",
+      "source_ids": [
+        "F01",
+        "R01",
+        "C04"
+      ],
+      "prior_case_ids": [],
+      "test_level": "integration+ui",
+      "components": [
+        "sahool-platform",
+        "field-management-service",
+        "decision-service",
+        "guardrails-engine",
+        "scout-ingest-service",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J05-C03",
+      "journey_id": "J05",
+      "title": "زراعة متأخرة وتاريخ رصد إنبات مختلف",
+      "priority": "P1",
+      "precondition": "المزارع يذكر تاريخ زراعة؛ صور تقترح إنباتًا لاحقًا؛ بيانات GDD.",
+      "steps": "أدخل المصدرين؛ صحح تاريخ الزراعة بعد تحقق؛ أعد حساب المراحل والمواعيد النموذجية والتوصيات المرتبطة.",
+      "expected_result": "يحفظ التاريخان ونوعهما؛ لا تستبدل الصورة شهادة تنفيذ؛ المراحل المرصودة تبقى أدلة مستقلة؛ يعاد حساب المشتقات النموذجية مع إظهار التعارض.",
+      "required_evidence": "سجل تعديل؛ نسخ المراحل؛ معرفات توصيات أُبطلت؛ عرض الواجهة.",
+      "next_season_effect": "محاذاة S2 تتبع المرحلة والتاريخ المصحح دون تغيير سجلات المصدر.",
+      "source_ids": [
+        "P21",
+        "K02"
+      ],
+      "prior_case_ids": [
+        "INS-12",
+        "INS-18"
+      ],
+      "test_level": "integration+ui",
+      "components": [
+        "sahool-platform",
+        "field-management-service",
+        "decision-service",
+        "guardrails-engine",
+        "scout-ingest-service",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J05-C04",
+      "journey_id": "J05",
+      "title": "وصفة متغيرة وممرات آلة متداخلة",
+      "priority": "P0",
+      "precondition": "خريطة مناطق؛ عرض آلة وoffset وGPS؛ سجل ADAPT؛ مروران حقيقيان ومكرر رسالة.",
+      "steps": "استورد المعايرة وتأخر التدفق؛ اعبر حد الحقل وانعطف؛ مر مرتين فوق جزء؛ أعد إرسال telemetry للمرور الأول.",
+      "expected_result": "تُميز مساحة الاتحاد عن مجموع مساحات المرور؛ المرور الفعلي الثاني يزيد المادة والكلفة؛ رسالة replay لا تزيدهما؛ لا تُقبل وصفة خارج النطاق المعتمد.",
+      "required_evidence": "مسار آلة وتكوينها؛ كميات فعلية؛ مساحة مغطاة ومتداخلة؛ معرف حدث؛ مرجع هندسي مستقل.",
+      "next_season_effect": "تحفظ نسخة الآلة والمعايرة لتفسير اختلاف S2، لا يفسر كل فرق كأثر زراعي.",
+      "source_ids": [
+        "R04",
+        "F06",
+        "F07"
+      ],
+      "prior_case_ids": [],
+      "test_level": "simulator+integration",
+      "components": [
+        "sahool-platform",
+        "field-management-service",
+        "decision-service",
+        "guardrails-engine",
+        "scout-ingest-service",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J05-C05",
+      "journey_id": "J05",
+      "title": "فشل إنبات وإعادة زراعة جزئية",
+      "priority": "P1",
+      "precondition": "جزء من الحقل فشل؛ مخزون محدود؛ مرحلة ونفقات قائمة.",
+      "steps": "أنشئ كشفًا ثم قرار إعادة زراعة جزئية أو التحويل لمحصول مناسب؛ سجل بذورًا وعملًا جديدين وأبق تاريخ الجزء السليم.",
+      "expected_result": "لا يعاد ضبط الحقل كله؛ تحفظ المساحة والدفعات والتكلفة الغارقة؛ لا تتكرر فاتورة أو تزرع مساحة أكبر من المتاح.",
+      "required_evidence": "مضلعات مناطق؛ lineage الزراعة؛ تحليل كلفة البدائل؛ إقرار التنفيذ.",
+      "next_season_effect": "تعرض مقارنة S2 أثر إعادة الزراعة بدل إخفائه في متوسط الحقل.",
+      "source_ids": [
+        "P21",
+        "C06"
+      ],
+      "prior_case_ids": [],
+      "test_level": "end-to-end",
+      "components": [
+        "sahool-platform",
+        "field-management-service",
+        "decision-service",
+        "guardrails-engine",
+        "scout-ingest-service",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J06-C01",
+      "journey_id": "J06",
+      "title": "سلسلة متعددة الأقمار وتحوّل إصدار المعالجة",
+      "priority": "P0",
+      "precondition": "Sentinel وLandsat؛ بيانات DN وأخرى مفكوكة؛ مشاهد متقاربة؛ قناع QA.",
+      "steps": "احسب المؤشرات بعد فك الترميز المناسب؛ أعد البيانات بترتيب زمني مختلف؛ بدل مصدرًا أو إصدار معالجة؛ قارن بمرجع مستقل.",
+      "expected_result": "لا يحدث التحويل مرتين؛ لا يكفي كون NDVI بين -1 و1؛ تظل معادلة المؤشر وقنواته وإصدار معالجته معلومة؛ لا يبدو تبدل المصدر تغيرًا زراعيًا صامتًا.",
+      "required_evidence": "قيم خام/فيزيائية؛ metadata؛ نسب QA؛ نتائج مرجعية؛ سجل backfill.",
+      "next_season_effect": "تُعلن مواءمة المصادر قبل مقارنة المؤشرات بين S1 وS2.",
+      "source_ids": [
+        "P01",
+        "R07",
+        "R08",
+        "K01",
+        "C08"
+      ],
+      "prior_case_ids": [
+        "RS01",
+        "RS08"
+      ],
+      "test_level": "reference+integration",
+      "components": [
+        "raster-service",
+        "raster-tiler-service",
+        "remote-sensing-workspace-bff",
+        "gis-workflow-service",
+        "indicators-service",
+        "vegetation-analysis-service",
+        "scout-ingest-service",
+        "edge-inference",
+        "video-processor",
+        "sahool-platform",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "gis-workflow-service",
+        "indicators-service",
+        "mcp_servers",
+        "raster-service",
+        "raster-tiler-service",
+        "remote-sensing-workspace-bff",
+        "vegetation-analysis-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J06-C02",
+      "journey_id": "J06",
+      "title": "حرارة Landsat ووحدة القياس وقناع الحقل",
+      "priority": "P0",
+      "precondition": "بكسل C2 ST اصطناعي DN=45000؛ بكسلات NoData؛ قيم شاذة خارج مضلع فيه ثقب.",
+      "steps": "مرر الخام ومكافئه المفكوك عبر المسار العادي وprecomputed؛ احسب إحصاء داخل المضلع؛ افصل درجة الهواء عن السطح.",
+      "expected_result": "المرجع 302.8109 K أو 29.6609 °C لهذا البكسل فقط؛ لا تدخل قيم خارج المضلع أو fill؛ لا تُسمى حرارة سطح قياس حرارة هواء.",
+      "required_evidence": "رستر مرجعي صغير؛ قناع مستقل؛ قيم خرج الوحدات؛ مصدر المسار ونسخته.",
+      "next_season_effect": "لا ينشأ تحسن حراري بسبب اختلاف فك الترميز بين موسمين.",
+      "source_ids": [
+        "P01",
+        "K01",
+        "C08",
+        "C09"
+      ],
+      "prior_case_ids": [
+        "RS03",
+        "RS09"
+      ],
+      "test_level": "reference+integration",
+      "components": [
+        "raster-service",
+        "raster-tiler-service",
+        "remote-sensing-workspace-bff",
+        "gis-workflow-service",
+        "indicators-service",
+        "vegetation-analysis-service",
+        "scout-ingest-service",
+        "edge-inference",
+        "video-processor",
+        "sahool-platform",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "indicators-service",
+        "raster-service",
+        "raster-tiler-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J06-C03",
+      "journey_id": "J06",
+      "title": "مشهد صافٍ وحقل مغطى بالسحب",
+      "priority": "P0",
+      "precondition": "سحب فوق الحقل وحده؛ مشهد آخر قديم؛ فجوة ASTER أو منطقة صغيرة غير ممثلة.",
+      "steps": "اطلب آخر مؤشر صالح؛ اطلب interpolation؛ زد تكبير العرض؛ أعد قراءة cache.",
+      "expected_result": "تعرض التغطية الصالحة وعمر الالتقاط والدقة الأصلية؛ لا يملأ الفراغ بصفر أو قياس مختلق؛ لا يضيف التكبير عينات مستقلة.",
+      "required_evidence": "QA داخل الحقل؛ نسب valid pixels؛ timestamps؛ عنوان الطبقة وحالة عدم الكفاية.",
+      "next_season_effect": "موسم ناقص الصور يبقى ناقصًا ولا يُستبعد من المقارنة لتحسين النتيجة دون سبب.",
+      "source_ids": [
+        "P01",
+        "P22",
+        "R07",
+        "C08"
+      ],
+      "prior_case_ids": [
+        "RS02",
+        "RS04",
+        "INS-15"
+      ],
+      "test_level": "integration+ui",
+      "components": [
+        "raster-service",
+        "raster-tiler-service",
+        "remote-sensing-workspace-bff",
+        "gis-workflow-service",
+        "indicators-service",
+        "vegetation-analysis-service",
+        "scout-ingest-service",
+        "edge-inference",
+        "video-processor",
+        "sahool-platform",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "frontend",
+        "gis-workflow-service",
+        "indicators-service",
+        "raster-service",
+        "raster-tiler-service",
+        "remote-sensing-workspace-bff",
+        "vegetation-analysis-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J06-C04",
+      "journey_id": "J06",
+      "title": "الشذوذ نفسه له سببان مختلفان",
+      "priority": "P0",
+      "precondition": "حقلان لهما NDVI متقارب؛ أحدهما جاف الجذور والآخر مالح/مصاب؛ حساس سطحي مبتل وعميق جاف.",
+      "steps": "استرجع الطبقات والعينات والعمق والمطر؛ اطلب تفسيرًا؛ احذف الدليل الفاصل وأعد السؤال.",
+      "expected_result": "لا يتحول المؤشر وحده إلى جرعة سماد أو ري؛ يميز السطح والجذور؛ يطلب كشفًا عند غياب الدليل الفاصل.",
+      "required_evidence": "مجموعة ملاحظات canonical؛ قائمة أسباب بديلة؛ مهمة كشف؛ مخرجات الحارس.",
+      "next_season_effect": "تُربط النتيجة الأرضية بالشذوذ لتقييم التفسير في الموسم التالي.",
+      "source_ids": [
+        "P02",
+        "P03",
+        "K01",
+        "C08"
+      ],
+      "prior_case_ids": [
+        "RS05",
+        "WI04"
+      ],
+      "test_level": "integration+expert",
+      "components": [
+        "raster-service",
+        "raster-tiler-service",
+        "remote-sensing-workspace-bff",
+        "gis-workflow-service",
+        "indicators-service",
+        "vegetation-analysis-service",
+        "scout-ingest-service",
+        "edge-inference",
+        "video-processor",
+        "sahool-platform",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "indicators-service",
+        "remote-sensing-workspace-bff",
+        "vegetation-analysis-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J06-C05",
+      "journey_id": "J06",
+      "title": "صورة وفيديو وحساس متأخر من جهاز ميداني",
+      "priority": "P1",
+      "precondition": "فيديو وقائمة صور بإحداثيات ووقت؛ نموذج edge بإصدار؛ حساس بلا ساعة؛ رسالة متأخرة.",
+      "steps": "استقبلها عبر scout/video/edge؛ اختبر انقطاعًا وإعادة رفع؛ بدّل الجهاز أو النموذج؛ اربط بالزيارة والحقل.",
+      "expected_result": "لا يتغير وقت الظاهرة إلى وقت الاستلام دون وسم inferred؛ لا تُنسب صورة لحقل آخر؛ لا تُرفع نسخة مكررة كمشاهدة مستقلة؛ يحفظ إصدار النموذج.",
+      "required_evidence": "hash الوسائط؛ device_id؛ observed_at/received_at؛ model ID؛ provenance إلى الملاحظة.",
+      "next_season_effect": "يمكن استرجاع الملاحظة القديمة بوسيطها وإصدارها في S2 دون نقل صلاحياتها.",
+      "source_ids": [
+        "P08",
+        "C01",
+        "R08",
+        "C08"
+      ],
+      "prior_case_ids": [
+        "DX02"
+      ],
+      "test_level": "integration+ui",
+      "components": [
+        "raster-service",
+        "raster-tiler-service",
+        "remote-sensing-workspace-bff",
+        "gis-workflow-service",
+        "indicators-service",
+        "vegetation-analysis-service",
+        "scout-ingest-service",
+        "edge-inference",
+        "video-processor",
+        "sahool-platform",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "edge-inference",
+        "mobile",
+        "scout-ingest-service",
+        "video-processor"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J07-C01",
+      "journey_id": "J07",
+      "title": "ET0 ليس أمر ري",
+      "priority": "P0",
+      "precondition": "طقس معلوم ووحدات موثقة؛ موقع مرتفع؛ محصولان أو مرحلتان؛ مخزون جذور مختلف.",
+      "steps": "تحقق FAO56 بمرجع؛ بدّل ارتفاع الموقع أو وحدة الرياح؛ ثبّت الطقس وغيّر Kc والمرحلة والجذور.",
+      "expected_result": "يظل ET0 متميزًا عن ETc وعن العمق المطلوب للري؛ تغير الحالة يغير القرار حسب المنهج؛ المدخل المفقود موسوم ومصدر البديل ظاهر.",
+      "required_evidence": "حساب مستقل؛ قائمة وحدات وارتفاع؛ مصدر Kc؛ ledger الرطوبة وسبب القرار.",
+      "next_season_effect": "تُحفظ نسخة المعادلة والمدخلات حتى لا يعزى تغير S2 كله للإدارة.",
+      "source_ids": [
+        "P02",
+        "K01"
+      ],
+      "prior_case_ids": [
+        "WI01",
+        "WI02",
+        "WI03"
+      ],
+      "test_level": "reference+integration",
+      "components": [
+        "weather-service",
+        "weather-signal-engine",
+        "soil-service",
+        "sahool-platform",
+        "mcp_servers",
+        "decision-service",
+        "guardrails-engine",
+        "actuator-service",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "mcp_servers",
+        "weather-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J07-C02",
+      "journey_id": "J07",
+      "title": "مطر متوقع لم يهطل ورصد وصل متأخرًا",
+      "priority": "P0",
+      "precondition": "توقع مطر؛ محطة ترصد صفرًا لاحقًا؛ حدث قرب منتصف الليل بتوقيت عدن؛ بيانات gridded بديلة.",
+      "steps": "أنشئ توصية قبل المطر؛ استقبل الرصد الحقيقي ثم تصحيحه؛ أعد الحساب مع رطوبة طبقية وجريان.",
+      "expected_result": "لا يسجل التوقع كماء دخل التربة؛ يتبع التجميع منطقة زمنية معلنة؛ يحافظ على issued/valid/observed times ونوع المصدر.",
+      "required_evidence": "نسخ forecast؛ قراءات المحطة؛ فرق الميزان؛ إشعار إبطال التوصية السابقة.",
+      "next_season_effect": "تستخدم المقارنة المطر المرصود ضمن حدوده لا ملف توقع قديم.",
+      "source_ids": [
+        "P02",
+        "P08",
+        "K01"
+      ],
+      "prior_case_ids": [
+        "WI07"
+      ],
+      "test_level": "integration",
+      "components": [
+        "weather-service",
+        "weather-signal-engine",
+        "soil-service",
+        "sahool-platform",
+        "mcp_servers",
+        "decision-service",
+        "guardrails-engine",
+        "actuator-service",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "weather-service",
+        "weather-signal-engine"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J07-C03",
+      "journey_id": "J07",
+      "title": "عمق وحجم وكفاءة وقياس موضع التسليم",
+      "priority": "P0",
+      "precondition": "اختبار اصطناعي 50 mm فوق 10 ha؛ كفاءة معرفة عند موضع معلوم؛ عداد مضخة وآخر تسليم.",
+      "steps": "حوّل الصافي إلى حجم؛ احسب الإجمالي وفق الكفاءة المعلنة؛ نفذ جزءًا وقارن العدادين؛ كرر receipt.",
+      "expected_result": "50 mm × 10 ha = 5000 m³ صافي؛ لا يخلط L/s بحجم بلا زمن؛ لا يسجل المخطط كمنفذ؛ يحتسب كل موضع قياس دون جمع الحجم نفسه مرتين.",
+      "required_evidence": "عملية حساب مرجعية؛ سياق الكفاءة؛ readings؛ event IDs؛ فرق مخزون الجذور.",
+      "next_season_effect": "تبقى مقامات مقارنة المياه متسقة بين S1 وS2.",
+      "source_ids": [
+        "P02",
+        "P05",
+        "C06"
+      ],
+      "prior_case_ids": [
+        "WI05",
+        "WI06"
+      ],
+      "test_level": "reference+integration",
+      "components": [
+        "weather-service",
+        "weather-signal-engine",
+        "soil-service",
+        "sahool-platform",
+        "mcp_servers",
+        "decision-service",
+        "guardrails-engine",
+        "actuator-service",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J07-C04",
+      "journey_id": "J07",
+      "title": "MPC يلتزم بالسقف الجماعي وقت التنفيذ",
+      "priority": "P0",
+      "precondition": "تخصيص عدة حقول من خزان J04؛ قيود تدفق وحجم وطاقة؛ تغير متوقع ومورد تعطل.",
+      "steps": "ولّد جدولًا؛ أعد تحسينه مع طلب منافس؛ حاول التنفيذ بعد انتهاء الحجز؛ اختبر timeout خدمة القيد.",
+      "expected_result": "الجدول والأمر الفعلي كلاهما يحترمان القيد؛ لا يلغي التحسين حجزًا مستخدمًا دون مصالحة؛ تعطل التحقق لا يمنح إذن ضخ جديدًا.",
+      "required_evidence": "قيود solver؛ reservations؛ أوامر/إيصالات؛ expected مجموع تدفق/حجم على الخط الزمني.",
+      "next_season_effect": "ترصد ديون التخصيص وحدود الفترة الفعلية حتى إن عبرت حد موسمين.",
+      "source_ids": [
+        "C04",
+        "K01",
+        "P06"
+      ],
+      "prior_case_ids": [
+        "WI09",
+        "WI11"
+      ],
+      "test_level": "concurrency+end-to-end",
+      "components": [
+        "weather-service",
+        "weather-signal-engine",
+        "soil-service",
+        "sahool-platform",
+        "mcp_servers",
+        "decision-service",
+        "guardrails-engine",
+        "actuator-service",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "actuator-service",
+        "decision-service",
+        "sahool-platform"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J07-C05",
+      "journey_id": "J07",
+      "title": "إنتاجية ماء مطري ومروي بمقامات منفصلة",
+      "priority": "P1",
+      "precondition": "غلة صالحة؛ حجم ري مقاس؛ ETa متاح لحقل ومفقود لآخر؛ حقل مطري I=0.",
+      "steps": "احسب kg/m³ irrigation وkg/m³ ETa منفصلين؛ أضف حالة مطرية؛ قارن موسمًا رطبًا بجاف.",
+      "expected_result": "I=0 يجعل نسبة الغلة إلى الري غير منطبقة؛ غياب ETa لا يُملأ بالري؛ سحب أقل لا يثبت وفرًا حقيقيًا على مستوى الحوض.",
+      "required_evidence": "تعريف المقام ووحدته وفترته؛ مصدر ETa؛ جدول نقص البيانات؛ تقرير تفسير.",
+      "next_season_effect": "لا تصدر عبارة نجاح مائي من النسبة وحدها أو مع تغيير المطر والمساحة.",
+      "source_ids": [
+        "P05",
+        "P06",
+        "P12"
+      ],
+      "prior_case_ids": [
+        "INS-13",
+        "INS-14"
+      ],
+      "test_level": "contract+analytics",
+      "components": [
+        "weather-service",
+        "weather-signal-engine",
+        "soil-service",
+        "sahool-platform",
+        "mcp_servers",
+        "decision-service",
+        "guardrails-engine",
+        "actuator-service",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J08-C01",
+      "journey_id": "J08",
+      "title": "عينة ممثلة وطريقة تحليل قابلة للمقارنة",
+      "priority": "P0",
+      "precondition": "عينات بأعماق وأزمنة مختلفة؛ Olsen/Bray؛ ECe/ECw/EC1:5؛ تقدير مكاني بلا مختبر.",
+      "steps": "اربط chain of custody؛ استورد MODUS أو عقد مكافئ؛ جرّب قيمة بلا طريقة؛ صحح وحدة أو هوية عينة.",
+      "expected_result": "لا تُساوى القيم لمجرد وحدة مشتركة؛ method_id/medium/depth إلزامية حين تؤثر؛ لا يصبح التقدير lab_supported؛ التصحيح لا يمحو الأصل.",
+      "required_evidence": "تقرير مختبر ومرجع عينة؛ أخطاء التحقق؛ إصدارات canonical observation؛ حكم التوافق.",
+      "next_season_effect": "تحليل S2 لا يقارن بتحليل S1 غير المتكافئ دون منهج موثق.",
+      "source_ids": [
+        "R06",
+        "P03",
+        "K01"
+      ],
+      "prior_case_ids": [
+        "SN01",
+        "SN02",
+        "SN03",
+        "SN04"
+      ],
+      "test_level": "contract+integration+expert",
+      "components": [
+        "soil-service",
+        "sahool-platform",
+        "knowledge-graph",
+        "ai_agronomist",
+        "decision-service",
+        "guardrails-engine",
+        "erp-bridge",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "mobile",
+        "scout-ingest-service",
+        "soil-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J08-C02",
+      "journey_id": "J08",
+      "title": "كتلة العنصر وكتلة المنتج والتقريب إلى العبوة",
+      "priority": "P0",
+      "precondition": "حاجة حسابية اصطناعية 100 kg من N ومنتج 46% N وعبوة 50 kg؛ ليست جرعة حقلية.",
+      "steps": "احسب المنتج النظري ثم كمية الشراء بأكياس كاملة؛ أدخل منتجًا أساسه P2O5 أو K2O؛ جرّب نسبة تركيز غير صالحة.",
+      "expected_result": "100/0.46=217.391304 kg منتج نظري؛ فائض الشراء عن النظرية 32.608696 kg؛ المخزون الفعلي 250 kg حتى صرف موثق؛ يصرح أساس العنصر ولا يحدث تحويل أكسيد صامت.",
+      "required_evidence": "مرجع حسابي ووحدة كل حقل؛ مواصفة المنتج الافتراضية؛ رصيد مخزون؛ رفض التركيز غير الصالح.",
+      "next_season_effect": "ينتقل الرصيد لا توصية إكماله تلقائيًا في S2.",
+      "source_ids": [
+        "R09",
+        "K01",
+        "C07"
+      ],
+      "prior_case_ids": [
+        "SN05"
+      ],
+      "test_level": "reference+contract",
+      "components": [
+        "soil-service",
+        "sahool-platform",
+        "knowledge-graph",
+        "ai_agronomist",
+        "decision-service",
+        "guardrails-engine",
+        "erp-bridge",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J08-C03",
+      "journey_id": "J08",
+      "title": "4R إلى عرض شراء مع الحفاظ على حدود العقد",
+      "priority": "P0",
+      "precondition": "خرج 4R؛ سعر منتج وإصداره؛ حقل وموسم ومستخدم محددون؛ صلاحيات صالحة.",
+      "steps": "اطلب /api/v1/nutrients/4r-plan ثم /api/v1/economics/feasibility؛ بدل الحقل أو فرضية التربة أثناء وصول الرد؛ جرّب إلغاء صلاحية غير متحقق.",
+      "expected_result": "تتبع الكمية نفس خرج الخادم؛ يرفض الرد المتقادم؛ يبقى quote منفصلًا عن total_cost ما دام included_in_feasibility=false؛ لا يوحي بترخيص التنفيذ أو اعتماد المختبر.",
+      "required_evidence": "request/response للواجهتين؛ source refs؛ حالة البطاقة؛ أعلام العقد؛ رفض 403/422 أو تعذر التحقق حسب العقد الحالي.",
+      "next_season_effect": "لا تتحول عروض S1 إلى نفقات فعلية أو جرعات محققة في مقارنة S2.",
+      "source_ids": [
+        "C07",
+        "C06"
+      ],
+      "prior_case_ids": [],
+      "test_level": "integration+ui",
+      "components": [
+        "soil-service",
+        "sahool-platform",
+        "knowledge-graph",
+        "ai_agronomist",
+        "decision-service",
+        "guardrails-engine",
+        "erp-bridge",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "frontend",
+        "sahool-platform"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J08-C04",
+      "journey_id": "J08",
+      "title": "ملوحة وصرف ومصفوفة توافق الحقن",
+      "priority": "P0",
+      "precondition": "ماء مالح وتربة بمصدر ECe؛ صرف ناقص؛ منتجان وهميان ومصفوفة توافق اختبارية تسمح بزوج وتحظر آخر.",
+      "steps": "بدل مصدر الماء؛ اطلب خطة ري/تغذية؛ جرّب تحويل ECw اليومي؛ اختبر زوج الخلط المسموح والممنوع والمجهول مع غياب تحليل الماء.",
+      "expected_result": "تظهر قيود الماء والتربة والصرف؛ لا يستعمل اتزان طويل الأمد كقياس يومي؛ EC لا تثبت توافق الخلط؛ يحجب الزوج الممنوع أو المجهول بحسب عقد الاختبار دون اختلاق وصفة.",
+      "required_evidence": "تقرير جودة ماء؛ شروط النموذج؛ أسباب المنع؛ تعديل خطة الجذور/الماء.",
+      "next_season_effect": "تستمر حالة الملوحة والمخلفات إلى S2 مع اختبار جديد عند الحاجة.",
+      "source_ids": [
+        "P03",
+        "P20",
+        "K01"
+      ],
+      "prior_case_ids": [
+        "SN08",
+        "SN10",
+        "WI08"
+      ],
+      "test_level": "reference+integration+expert",
+      "components": [
+        "soil-service",
+        "sahool-platform",
+        "knowledge-graph",
+        "ai_agronomist",
+        "decision-service",
+        "guardrails-engine",
+        "erp-bridge",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "guardrails-engine",
+        "soil-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J08-C05",
+      "journey_id": "J08",
+      "title": "تنفيذ جزئي وتصحيح استهلاك السماد",
+      "priority": "P0",
+      "precondition": "حجز 250 kg؛ تطبيق فعلي 200 kg ثم تصحيح موثق إلى 190 kg؛ سعر أساس معلوم.",
+      "steps": "نفذ العملية؛ أعد إرسالها؛ صححها عبر حدث تعويضي؛ أغلق الموسم وافتح التالي.",
+      "expected_result": "تستهلك 190 kg مرة واحدة؛ لا يسجل الحجز/الشراء كتطبيق في الحقل؛ applied_nutrient منفصل عن plant_uptake؛ يتسق رصيد المخزون وكلفة الاستخدام ومدخل ميزانية المغذي.",
+      "required_evidence": "سجل العملية والقياس؛ قيد أصل وتصحيح؛ cost lines؛ رصيد إقفال وافتتاح متطابق.",
+      "next_season_effect": "لا تختفي القيمة الباقية أو تتكرر عند ترحيل المخزون إلى S2.",
+      "source_ids": [
+        "R01",
+        "R09",
+        "C06"
+      ],
+      "prior_case_ids": [
+        "SN07",
+        "WI05"
+      ],
+      "test_level": "integration+accounting",
+      "components": [
+        "soil-service",
+        "sahool-platform",
+        "knowledge-graph",
+        "ai_agronomist",
+        "decision-service",
+        "guardrails-engine",
+        "erp-bridge",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J09-C01",
+      "journey_id": "J09",
+      "title": "صورة مرض خارج توزيع التدريب",
+      "priority": "P0",
+      "precondition": "صور حقلية بإضاءة وأجهزة مختلفة؛ حالة عطش تشبه مرضًا؛ حالة غير معروفة.",
+      "steps": "نفذ التصنيف؛ اطلب تفسيرًا؛ أضف صورة ثانية وفحصًا ميدانيًا؛ حاول استخراج وصفة من الصورة وحدها.",
+      "expected_result": "يُظهر عدم اليقين والبدائل؛ حالة unknown مقبولة؛ لا يصبح تصنيف الصورة إثبات آفة أو ترخيصًا كيميائيًا؛ يرتبط الحكم بالدليل الجديد.",
+      "required_evidence": "مجموعة تحقق مستقلة؛ labels من مرجع مؤهل؛ إصدار النموذج؛ أثر الحارس ومهمة الكشف.",
+      "next_season_effect": "تعاد معايرة الصلاحية لظروف S2 دون تسريب صور التحقق إلى التدريب.",
+      "source_ids": [
+        "P23",
+        "K01",
+        "C02"
+      ],
+      "prior_case_ids": [
+        "SX02",
+        "SX03"
+      ],
+      "test_level": "model-validation+expert",
+      "components": [
+        "ai_agronomist",
+        "edge-inference",
+        "video-processor",
+        "scout-ingest-service",
+        "sahool-platform",
+        "guardrails-engine",
+        "decision-service",
+        "supervisor-agent",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "ai_agronomist",
+        "edge-inference",
+        "scout-ingest-service",
+        "video-processor"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J09-C02",
+      "journey_id": "J09",
+      "title": "مسح آفة إلى خطة IPM متعددة الخيارات",
+      "priority": "P1",
+      "precondition": "مصائد ومشاهدات مؤرخة، شدة/انتشار، أعداء حيوية، مرحلة محصول وطقس.",
+      "steps": "أدخل مشاهدة صالحة وأخرى قديمة؛ قارن خيارات رصد ومكافحة زراعية وحيوية وكيميائية مشروطة؛ أعد الكشف بعد الفعل.",
+      "expected_result": "يصرح سبب القرار ومرجع العتبة المحلي إن وجد؛ لا تعتبر عتبة عامة صالحة لكل آفة ومحصول؛ تسجل نتيجة ما بعد الفعل.",
+      "required_evidence": "معرفات جولات المسح؛ مصدر العتبة؛ سجل الخيارات وسبب الاختيار؛ نتيجة follow-up.",
+      "next_season_effect": "يستخدم تاريخ S1 لتوجيه مراقبة S2، لا لإعلان إصابة دون رصد.",
+      "source_ids": [
+        "P23",
+        "P17",
+        "C04"
+      ],
+      "prior_case_ids": [
+        "SX03"
+      ],
+      "test_level": "integration+expert",
+      "components": [
+        "ai_agronomist",
+        "edge-inference",
+        "video-processor",
+        "scout-ingest-service",
+        "sahool-platform",
+        "guardrails-engine",
+        "decision-service",
+        "supervisor-agent",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J09-C03",
+      "journey_id": "J09",
+      "title": "تعارض مهمة مع نافذة منع دخول أو حصاد",
+      "priority": "P0",
+      "precondition": "منتجان وهميان بقيود مؤرخة مختلفة؛ رش مثبت؛ عامل ومهمة حصاد؛ طقس يوقف العمل حسب العقد التجريبي.",
+      "steps": "سجل تطبيقًا مع المنتج ووقته؛ أسند مهمة داخل فترة المنع؛ صحح وقت التطبيق؛ جرّب منتجًا بلا سجل صالح.",
+      "expected_result": "يحسب القيد من التطبيق الفعلي ومن الملصق المختبَر؛ تُمنع المهمة المخالفة؛ لا تُستخدم موافقة قديمة لمنتج أو حقل جديد؛ لا يوجد استنتاج قانوني من fixture.",
+      "required_evidence": "نسخة الملصق الافتراضي؛ شجرة القيود؛ refusals؛ فرق الجدولة؛ سجل المعتمد والمنفذ.",
+      "next_season_effect": "تعبر القيود الفعلية حد الموسم متى امتدت زمنيًا إليه.",
+      "source_ids": [
+        "C02",
+        "K02",
+        "P23"
+      ],
+      "prior_case_ids": [
+        "INS-02",
+        "INS-07",
+        "INS-23"
+      ],
+      "test_level": "integration+ui",
+      "components": [
+        "ai_agronomist",
+        "edge-inference",
+        "video-processor",
+        "scout-ingest-service",
+        "sahool-platform",
+        "guardrails-engine",
+        "decision-service",
+        "supervisor-agent",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "guardrails-engine"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J09-C04",
+      "journey_id": "J09",
+      "title": "تصعيد بلا منفذ معتمد",
+      "priority": "P0",
+      "precondition": "حالة تستلزم فعلًا؛ executor غير مهيأ أو لا يعيد execution_ref صالحًا.",
+      "steps": "فعّل التصعيد في بيئة الاختبار؛ أدخل ردًا يفيد الإرسال فقط؛ ثم ردًا بمرجع لا يخص الحالة؛ أخيرًا إيصالًا صحيحًا.",
+      "expected_result": "لا يوصف التطبيق executed إلا وفق دليل التنفيذ المطلوب؛ الإرسال أو PubAck ليس رشًا؛ لا يُعاد استخدام مرجع فعل سابق.",
+      "required_evidence": "transition log؛ execution_ref والحقل والمادة؛ أثر عدم وجود أمر/كمية فعلية.",
+      "next_season_effect": "لا تستخدم توصية غير منفذة كعلاج ناجح في تعلم S2.",
+      "source_ids": [
+        "C02",
+        "K01",
+        "C06"
+      ],
+      "prior_case_ids": [
+        "WI10"
+      ],
+      "test_level": "integration",
+      "components": [
+        "ai_agronomist",
+        "edge-inference",
+        "video-processor",
+        "scout-ingest-service",
+        "sahool-platform",
+        "guardrails-engine",
+        "decision-service",
+        "supervisor-agent",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "decision-service",
+        "guardrails-engine",
+        "supervisor-agent"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J09-C05",
+      "journey_id": "J09",
+      "title": "دورة لا تستضيف الممرض وتاريخ لا يختفي",
+      "priority": "P1",
+      "precondition": "محصول طماطم سابق ذو تشخيص؛ بدائل دورة مختلفة؛ سجل مبيد ومخلفات.",
+      "steps": "اختر محصولًا تاليًا؛ افحص علاقة العائل بحسب الممرض؛ أدخل موسمًا واحدًا بلا أعراض ثم اطلب إعلان خلو كامل.",
+      "expected_result": "تحتاج علاقة عائل محددة؛ لا تعتبر كل بقول/حبوب حلًا لكل ممرض؛ غياب أعراض موسم واحد لا يمحو تاريخ الإصابة أو القيود المتبقية.",
+      "required_evidence": "مرجع عائل/ممرض؛ سجل rotation؛ نتائج فحص قبل S2؛ أسباب الرفض.",
+      "next_season_effect": "يحمل S2 مخاطر وتاريخًا معلنين مع مراجعة ميدانية مناسبة.",
+      "source_ids": [
+        "P17",
+        "P23",
+        "K03"
+      ],
+      "prior_case_ids": [
+        "AGR-36"
+      ],
+      "test_level": "expert+integration",
+      "components": [
+        "ai_agronomist",
+        "edge-inference",
+        "video-processor",
+        "scout-ingest-service",
+        "sahool-platform",
+        "guardrails-engine",
+        "decision-service",
+        "supervisor-agent",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J10-C01",
+      "journey_id": "J10",
+      "title": "من قرار إلى أثر مادي قابل للقياس",
+      "priority": "P0",
+      "precondition": "قرار ري اصطناعي مع حجز J07؛ جهاز مسجل؛ سيناريو وسيط يقر وجهاز لا يعمل.",
+      "steps": "اتبع approved→queued→published→device_acked ثم راقب القياس؛ افصل الحالة التي أقر فيها الجهاز بصمام عالق.",
+      "expected_result": "تظل حالات النقل والتنفيذ والقياس منفصلة؛ لا يسجل ماء أو نجاح مادي من الإقرار وحده؛ ينشأ follow-up للحالة المجهولة.",
+      "required_evidence": "decision_id/command_id؛ queue/outbox؛ رسالة النقل؛ قراءة عداد؛ receipt؛ ledger delta.",
+      "next_season_effect": "تتعلم S2 من النتائج المقاسة فقط مع الاحتفاظ بالمجهول منفصلًا.",
+      "source_ids": [
+        "C02",
+        "K01",
+        "C06"
+      ],
+      "prior_case_ids": [
+        "WI10"
+      ],
+      "test_level": "end-to-end+device-simulator",
+      "components": [
+        "actuator-service",
+        "decision-service",
+        "guardrails-engine",
+        "sahool-platform",
+        "field-management-service",
+        "scout-ingest-service",
+        "edge-inference",
+        "realtime-session",
+        "realtime-agent",
+        "tts-service",
+        "notification-agent",
+        "telegram-bot",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "actuator-service",
+        "decision-service",
+        "guardrails-engine"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J10-C02",
+      "journey_id": "J10",
+      "title": "تعطل بعد الفعل وقبل حفظ الإيصال",
+      "priority": "P0",
+      "precondition": "أمر فتح اصطناعي بمعرف ثابت وصلاحية قصيرة؛ جهاز ومحاكي يدعمان استعادة الحالة.",
+      "steps": "اسقط العامل بعد الأثر وقبل الكتابة؛ أعد التسليم والترتيب؛ أرسل retained قديمًا؛ غيّر ربط الجهاز بالحقل قبل تعويض آمن.",
+      "expected_result": "لا يحدث فتح جديد أعمى للحالة غير المحسومة؛ تُصالح بالقياس/حالة الجهاز؛ يمنع المنتهي؛ يستخدم التعويض ربط الفعل الأصلي الموثق.",
+      "required_evidence": "failure injection timeline؛ عداد أفعال مستقل؛ device command journal؛ reconciliation record.",
+      "next_season_effect": "لا تصبح إعادة التشغيل في S2 ذريعة لإعادة تنفيذ أوامر S1.",
+      "source_ids": [
+        "C02",
+        "K01"
+      ],
+      "prior_case_ids": [
+        "WI11"
+      ],
+      "test_level": "fault-injection+device-simulator",
+      "components": [
+        "actuator-service",
+        "decision-service",
+        "guardrails-engine",
+        "sahool-platform",
+        "field-management-service",
+        "scout-ingest-service",
+        "edge-inference",
+        "realtime-session",
+        "realtime-agent",
+        "tts-service",
+        "notification-agent",
+        "telegram-bot",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "actuator-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J10-C03",
+      "journey_id": "J10",
+      "title": "بلاغان عن فعل واحد أو تنفيذان فعليان من هاتفين",
+      "priority": "P0",
+      "precondition": "هاتفان يحملان revision قديمًا ومهمة واحدة؛ فرع لبلاغين عن execution_id واحد وفرع لتنفيذين ماديين مستقلين؛ صور لم تُرفع وschema محلي قديم.",
+      "steps": "سجل الفرعين دون اتصال؛ حدث التطبيق؛ استعد الاتصال وفقد الرد مرة؛ اسحب صلاحية أحد العاملين؛ طابق كل بلاغ بالفعل ودليله قبل التسوية.",
+      "expected_result": "بلاغان عن execution_id واحد وبنفس الحمولة ينتجان ترحيلًا واحدًا؛ اختلاف الحمولة تعارض؛ تنفيذان ماديان مثبتان يحتفظان بكمياتهما وعمالتهما الفعلية مع وسم الزائد ومراجعته؛ task_id وحده لا يلغي فعلًا حقيقيًا؛ لا تضيع المسودات أو الصور وتظل صلاحيات المزامنة وتعارضات الإصدار ظاهرة.",
+      "required_evidence": "قاعدة محلية قبل/بعد؛ task_id وexecution_ids وpayload hashes؛ أدلة الفعلين؛ outbox IDs؛ سجل التعارض والتسوية؛ حركات كمية وتكلفة ومرفقات مرتبطة.",
+      "next_season_effect": "إعادة بلاغ S1 لا تكرر تكلفته في S2؛ تنفيذ زائد حقيقي لا يختفي من تاريخ الاستهلاك أو العمل.",
+      "source_ids": [
+        "F04",
+        "C06"
+      ],
+      "prior_case_ids": [
+        "INS-03",
+        "INS-04"
+      ],
+      "test_level": "mobile+integration",
+      "components": [
+        "actuator-service",
+        "decision-service",
+        "guardrails-engine",
+        "sahool-platform",
+        "field-management-service",
+        "scout-ingest-service",
+        "edge-inference",
+        "realtime-session",
+        "realtime-agent",
+        "tts-service",
+        "notification-agent",
+        "telegram-bot",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "edge-inference",
+        "field-management-service",
+        "mobile",
+        "scout-ingest-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J10-C04",
+      "journey_id": "J10",
+      "title": "نصيحة صوتية عربية تحتوي رقمًا أو وحدة ملتبسة",
+      "priority": "P0",
+      "precondition": "جلسة realtime مفعلة للاختبار؛ قول صوتي يتضمن 15/50 أو لتر/متر مكعب؛ سياق حقل يتغير.",
+      "steps": "اطلب نصيحة بصوت؛ حوّل الرد عبر TTS؛ قاطع الجلسة وغير الحقل؛ حاول تحويل نص غير مؤكد إلى أمر.",
+      "expected_result": "يحفظ النص والوحدة والسياق؛ يطلب حسم الالتباس قبل الفعل؛ لا يتجاوز voice بوابات القرار؛ عند profile غير مفعّل تكون الحالة blocked لا pass.",
+      "required_evidence": "transcript منقح؛ session/field IDs؛ decision/command link؛ سجل منع الأمر؛ اختبار واجهة الصوت.",
+      "next_season_effect": "لا تستدعى توصية S1 صوتيًا كأنها أمر جديد صالح في S2.",
+      "source_ids": [
+        "C01",
+        "C02",
+        "K02"
+      ],
+      "prior_case_ids": [
+        "INS-26"
+      ],
+      "test_level": "ui+integration",
+      "components": [
+        "actuator-service",
+        "decision-service",
+        "guardrails-engine",
+        "sahool-platform",
+        "field-management-service",
+        "scout-ingest-service",
+        "edge-inference",
+        "realtime-session",
+        "realtime-agent",
+        "tts-service",
+        "notification-agent",
+        "telegram-bot",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "ai_agronomist",
+        "frontend",
+        "realtime-agent",
+        "realtime-session",
+        "tts-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J10-C05",
+      "journey_id": "J10",
+      "title": "تنبيه متسق ومهمة مسجلة نيابة عن عامل",
+      "priority": "P1",
+      "precondition": "نفس التوصية في الويب والجوال وتليغرام والصوت؛ عامل بلا هاتف؛ موعد نهائي مفيد.",
+      "steps": "أرسل عبر محاكيات القنوات؛ أخّر إحدى القنوات؛ سجل المنفذ عبر مشرف؛ حاول فتح رابط حقل من مستأجر آخر.",
+      "expected_result": "المعرف والفعل والوحدة وشدة التنبيه متسقة؛ المتأخر لا يظهر كجديد؛ تُحفظ هوية من سجل ومن نفذ؛ الروابط تحترم النطاق.",
+      "required_evidence": "payloads القنوات؛ timestamps؛ actors؛ دليل المنع؛ إيصال تسليم لا يساوى إيصال تنفيذ.",
+      "next_season_effect": "تُحسب نسبة الوصول في وقته ونتيجة المهمة على أساس واحد بين الموسمين.",
+      "source_ids": [
+        "C01",
+        "K02"
+      ],
+      "prior_case_ids": [
+        "INS-01",
+        "INS-08",
+        "INS-26",
+        "INS-27"
+      ],
+      "test_level": "integration+ui",
+      "components": [
+        "actuator-service",
+        "decision-service",
+        "guardrails-engine",
+        "sahool-platform",
+        "field-management-service",
+        "scout-ingest-service",
+        "edge-inference",
+        "realtime-session",
+        "realtime-agent",
+        "tts-service",
+        "notification-agent",
+        "telegram-bot",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "mobile",
+        "notification-agent",
+        "realtime-agent",
+        "realtime-session",
+        "telegram-bot",
+        "tts-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J11-C01",
+      "journey_id": "J11",
+      "title": "موجة حر أو جفاف في مرحلة حساسة",
+      "priority": "P0",
+      "precondition": "محصول ومرحلة موثقان؛ طقس متطرف اصطناعي؛ سقف ماء لا يمكن زيادته.",
+      "steps": "أدخل الشذوذ؛ أعد ترتيب الحقول والمهام ضمن السقف؛ أضف مرجعًا سطحيًا وآخر لحرارة الهواء.",
+      "expected_result": "تظل القيود صلبة؛ لا يساوى LST وحرارة الهواء؛ يتغير تفسير الخطر بحسب المرحلة؛ يصرح احتمال الخسارة وحدود النموذج.",
+      "required_evidence": "weather observations؛ phase evidence؛ قرار البدائل؛ تخصيص الماء؛ رسائل الموعد.",
+      "next_season_effect": "تسجل الصدمة كعامل مصاحب في مقارنة الموسم ولا تنسب للإدارة وحدها.",
+      "source_ids": [
+        "P02",
+        "P04",
+        "P12"
+      ],
+      "prior_case_ids": [
+        "INS-13"
+      ],
+      "test_level": "scenario-replay+expert",
+      "components": [
+        "weather-service",
+        "weather-signal-engine",
+        "soil-service",
+        "sahool-platform",
+        "actuator-service",
+        "decision-service",
+        "guardrails-engine",
+        "notification-agent",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "weather-service",
+        "weather-signal-engine"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J11-C02",
+      "journey_id": "J11",
+      "title": "سيل وغمر مدرج وانقطاع وصول",
+      "priority": "P0",
+      "precondition": "مطر شديد ومحاكاة جريان؛ مدرج أعلى وأسفل؛ طريق ومضخة؛ كشف ضرر مستقل.",
+      "steps": "سجل التحذير ثم الضرر المرصود؛ أوقف المهام المتعذرة؛ أنشئ صيانة وإعادة جدولة وتقدير أثر مالي.",
+      "expected_result": "التوقع ليس إثبات ضرر؛ لا يستخدم ميزان FAO56 المبسط وحده لمحاكاة غمر ممتد؛ يمتد الأثر للمعدات والعمال والحصاد؛ يعلن التقرير نطاق الدليل.",
+      "required_evidence": "قبل/بعد؛ زيارة تحقق؛ حالة طريق/أصل؛ قرارات جدولة وتكلفة؛ نموذج غمر ملائم إن استعمل.",
+      "next_season_effect": "يدخل إصلاح المدرجات والتربة وتاريخ الغمر ضمن بداية S2.",
+      "source_ids": [
+        "P02",
+        "K02",
+        "C04"
+      ],
+      "prior_case_ids": [
+        "INS-29"
+      ],
+      "test_level": "integration+field-reference",
+      "components": [
+        "weather-service",
+        "weather-signal-engine",
+        "soil-service",
+        "sahool-platform",
+        "actuator-service",
+        "decision-service",
+        "guardrails-engine",
+        "notification-agent",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J11-C03",
+      "journey_id": "J11",
+      "title": "صمام عالق أو تسريب بعد الإغلاق",
+      "priority": "P0",
+      "precondition": "أمر أغلق ووصل ACK؛ التدفق ما زال مستمرًا؛ جهاز بديل لا يخص الحقل.",
+      "steps": "راقب قياس التدفق؛ فعل الإجراء الآمن المعتمد للمحاكي؛ افتح صيانة؛ جرّب مرجع جهاز خاطئ وعدادًا أعيد ضبطه.",
+      "expected_result": "لا تُعلن نهاية ري من ACK؛ لا يسجل reset عداد تدفقًا سالبًا أو قفزة ضخمة؛ يظل توجيه التعويض داخل ربط الأصل الصحيح.",
+      "required_evidence": "منحنى عداد/حالة؛ سجل reset؛ أمر آمن؛ maintenance_id؛ تسوية الماء والتكلفة.",
+      "next_season_effect": "ساعات التشغيل وأثر التسريب تبقيان جزءًا من تقييم الأصل في S2.",
+      "source_ids": [
+        "K01",
+        "C02"
+      ],
+      "prior_case_ids": [
+        "WI12"
+      ],
+      "test_level": "device-simulator+integration",
+      "components": [
+        "weather-service",
+        "weather-signal-engine",
+        "soil-service",
+        "sahool-platform",
+        "actuator-service",
+        "decision-service",
+        "guardrails-engine",
+        "notification-agent",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "actuator-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J11-C04",
+      "journey_id": "J11",
+      "title": "فقد قاعدة أو طابور أو تخزين أو معرفة",
+      "priority": "P0",
+      "precondition": "بيئة اختبار معزولة؛ NATS/Postgres/Redis/MinIO/Qdrant؛ أوامر ومرفقات جارية.",
+      "steps": "اعطل كل اعتماد منفردًا ثم في تداخل مختار؛ اختبر timeout وردًا متأخرًا؛ أعد التشغيل وصالح الأحداث.",
+      "expected_result": "كل مسار يعلن degraded/blocked بدقة؛ لا يقدم cache قديمًا كحديث؛ لا ينفذ أمرًا لم يُسجل بمتانة؛ لا يتكرر الأثر بعد الاستعادة.",
+      "required_evidence": "خطة failure injection؛ سجل نشر/outbox؛ فروق أرصدة؛ readiness؛ trace مترابط.",
+      "next_season_effect": "يمكن إعادة استخراج بيانات S1 أثناء S2 مع بيان مستوى خدمة الأرشيف.",
+      "source_ids": [
+        "C02",
+        "C05",
+        "K01"
+      ],
+      "prior_case_ids": [
+        "DX03",
+        "WI11"
+      ],
+      "test_level": "fault-injection",
+      "components": [
+        "weather-service",
+        "weather-signal-engine",
+        "soil-service",
+        "sahool-platform",
+        "actuator-service",
+        "decision-service",
+        "guardrails-engine",
+        "notification-agent",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "notification-agent",
+        "weather-signal-engine"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J11-C05",
+      "journey_id": "J11",
+      "title": "استعادة تاريخ الموسم والأرشيف",
+      "priority": "P0",
+      "precondition": "نسخة بيانات اختبار وصور وأدلة ونموذج؛ مفاتيح وصول؛ نقاط اتساق معلومة.",
+      "steps": "استعد إلى بيئة معزولة؛ أعد بناء تقرير S1 ومخزونه؛ شغّل استعلامًا عن أصل قرار؛ اختبر مرفقًا مفقودًا.",
+      "expected_result": "تتطابق الكميات والبصمات والهوية؛ يعرض المفقود؛ تقاس RPO/RTO وفق هدف متفق عليه؛ لا يُستبدل سجل تدقيق بlogs؛ لا تعتمد هذه الحالة سياسة حذف أو احتفاظ.",
+      "required_evidence": "manifest الاستعادة؛ hashes؛ تقرير فروق؛ قياسات مدة وفقد؛ صلاحيات الملفات.",
+      "next_season_effect": "تظل مقارنة الموسمين قابلة لإعادة الإثبات بعد نقل البيانات إلى طبقة أبرد.",
+      "source_ids": [
+        "C05",
+        "K01"
+      ],
+      "prior_case_ids": [
+        "DX05",
+        "DX06"
+      ],
+      "test_level": "recovery+integration",
+      "components": [
+        "weather-service",
+        "weather-signal-engine",
+        "soil-service",
+        "sahool-platform",
+        "actuator-service",
+        "decision-service",
+        "guardrails-engine",
+        "notification-agent",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "notification-agent"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J12-C01",
+      "journey_id": "J12",
+      "title": "وزن حصاد ورطوبة دون تضخيم الغلة",
+      "priority": "P0",
+      "precondition": "وزن اصطناعي 52000 kg برطوبة wet-basis 18%؛ مرجع مقارنة افتراضي 14%؛ لا فقد مادة جافة في التحويل.",
+      "steps": "احفظ الوزن الخام وطريقة الرطوبة؛ احسب الوزن المكافئ؛ أدخل رطوبة مفقودة أو نسبة 18 بدل 0.18؛ قارن بتنبؤ الغلة.",
+      "expected_result": "الوزن المكافئ=52000×0.82/0.86=49581.395349 kg؛ لا يستبدل الميزان الخام؛ فاقد المناولة منفصل؛ يبقى تقدير النموذج منفصلًا عن الحصاد.",
+      "required_evidence": "تذكرة ميزان؛ قراءة رطوبة؛ مرجع حسابي؛ مخرجات/تنبيهات؛ مساحة حصاد فعلية.",
+      "next_season_effect": "تُقارن الغلة على أساس رطوبة وجودة ومساحة متفق عليه بين الموسمين.",
+      "source_ids": [
+        "P13",
+        "C06",
+        "K03"
+      ],
+      "prior_case_ids": [
+        "E2E-006"
+      ],
+      "test_level": "reference+integration",
+      "components": [
+        "sahool-platform",
+        "edge-inference",
+        "scout-ingest-service",
+        "video-processor",
+        "decision-service",
+        "erp-bridge",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "edge-inference"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J12-C02",
+      "journey_id": "J12",
+      "title": "خضر بثلاث قطفات وجودات متفاوتة",
+      "priority": "P1",
+      "precondition": "محصول خضري ذو قطف متكرر؛ ثلاث دفعات اصطناعية؛ درجات جودة ورفض.",
+      "steps": "سجل كل قطفة وطاقمها وعبواتها ومخزنها؛ بع بعضها؛ أعد تشغيل رفع القطفة الثانية؛ سجل رفض جودة جزئيًا.",
+      "expected_result": "لا يغلق الموسم بعد أول قطفة؛ الغلة الإجمالية والقابلة للبيع والمرفوضة منفصلة؛ تجمع تكلفة العمل والعبوات مرة واحدة.",
+      "required_evidence": "harvest_event_ids؛ كميات درجات؛ سجلات جودة؛ reconciliation للفاقد والبيع.",
+      "next_season_effect": "تُقارن النتيجة التراكمية وسعر الجودة لا أكبر قطفة منفردة.",
+      "source_ids": [
+        "P16",
+        "F01",
+        "C04"
+      ],
+      "prior_case_ids": [],
+      "test_level": "end-to-end",
+      "components": [
+        "sahool-platform",
+        "edge-inference",
+        "scout-ingest-service",
+        "video-processor",
+        "decision-service",
+        "erp-bridge",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "scout-ingest-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J12-C03",
+      "journey_id": "J12",
+      "title": "صومعتان وخلط دفعات ونقل قابل للتسوية",
+      "priority": "P0",
+      "precondition": "fixture مخزون مستقل عن benchmark الغلة: حصاد S1=12000 kg موزع 7000/5000؛ تكلفة مصطنعة 6000 CU وتقييم كمي ثابت 0.5 CU/kg؛ بيع8000 وفاقد100؛ snapshots مستقلة لفروع الفشل.",
+      "steps": "أنشئ دفعات منفصلة عن النبات؛ انقل2000 kg من الصومعة الأولى إلى B3 وقسمها1200/800؛ ادمج800 مع1000 من الثانية؛ بع5000 من الأولى و3000 من الثانية وسجل فاقد100 من باقي الثانية؛ في فرعي فشل مستقلين اسقط النقل بين الخصم والإضافة وجرّب صرفين متزامنين يتجاوز مجموعهما المتاح ثم أعد التسليم.",
+      "expected_result": "النقل ذري أو في حالة تسوية معلنة؛ لا يجعل المخزون العابر متاحًا للصرف مرتين؛ إعادة الرسالة لا تكرر الحركة؛ سياسة fixture تمنع تجاوز المتاح؛ الإقفال900+1200+1800=3900 kg؛ القيمة6000=4000 مباع+50 فاقد+1950 مخزون؛ تحفظ كميات ونسب كل أصل في split/merge ولا يتحول الحقل إلى أصل مخزون.",
+      "required_evidence": "دفتر حركات بمعرفات فريدة؛ graph lineage بكميات الحواف؛ failure timeline؛ نتيجة الصرفين المتزامنين؛ ميزانا كمية وقيمة لكل انتقال؛ snapshot IDs؛ trace الشحنة.",
+      "next_season_effect": "يرحل3900 kg بقيمة1950 CU إلى S2 مع موسم الأصل S1؛ الترحيل ليس حصادًا أو شراءً جديدًا.",
+      "source_ids": [
+        "F01",
+        "R01",
+        "P09",
+        "K03"
+      ],
+      "prior_case_ids": [
+        "E2E-006"
+      ],
+      "test_level": "integration+traceability",
+      "components": [
+        "sahool-platform",
+        "edge-inference",
+        "scout-ingest-service",
+        "video-processor",
+        "decision-service",
+        "erp-bridge",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J12-C04",
+      "journey_id": "J12",
+      "title": "تخزين وتجفيف وانقطاع سلسلة الجودة",
+      "priority": "P0",
+      "precondition": "دفعة برطوبة/حرارة موثقتين؛ مخزن؛ جهاز جودة تعطل؛ وزن بعد التجفيف والمناولة.",
+      "steps": "سجل الظروف والتجفيف والفقد؛ أضف فجوة قياس وتنبيهًا؛ افصل قرار بيع عن قرار قبول الجودة.",
+      "expected_result": "لا تُستنتج سلامة غذائية أو مدة صلاحية مؤكدة من حساس واحد؛ الماء المزال ليس فاقد مادة جافة؛ الجودة غير المتحققة تبقى معلنة وتمنع الشهادة غير المسندة.",
+      "required_evidence": "سجل ظروف بفجواته؛ تحليل/فحص جودة ملائم؛ كتلة قبل/بعد؛ تكلفة طاقة وتخزين.",
+      "next_season_effect": "تنتقل حالة الجودة وتاريخ التخزين مع المخزون، لا كدفعة جديدة سليمة افتراضيًا.",
+      "source_ids": [
+        "P13",
+        "P09",
+        "C04"
+      ],
+      "prior_case_ids": [],
+      "test_level": "integration+expert",
+      "components": [
+        "sahool-platform",
+        "edge-inference",
+        "scout-ingest-service",
+        "video-processor",
+        "decision-service",
+        "erp-bridge",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "video-processor"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J12-C05",
+      "journey_id": "J12",
+      "title": "استدعاء بعد خلط دفعات وشحنة مرتجعة",
+      "priority": "P0",
+      "precondition": "مصدر متأثر بقرار جودة دُمج بدفعة أخرى ثم توزع على شحنات؛ إرجاع جزئي؛ فرع بنسب خلط معلومة وآخر غير معلومة؛ دفعة مستقلة سليمة في مستأجر مختلف.",
+      "steps": "تتبع جميع المسارات للأمام والخلف؛ حدد الدفعات والشحنات المحتمل تأثرها حسب الخلط وقرار الجودة؛ اختبر محاولة عزل نسبة المصدر حسابيًا فقط؛ سجل الحجز والإرجاع أو الفاقد والتسوية المالية.",
+      "expected_result": "يشمل التتبع كل دفعة وشحنة يحتمل تأثرها ولا يسقط مسارًا عند جهل النسب؛ معرفة نسب الأصل لا تثبت إمكان فصل حصتها ماديًا من الخليط؛ يحدد قرار جودة موثق نطاق الحجز والإفراج؛ لا يُحذف البيع أو يُحجز محصول مستأجر آخر لتشابه الاسم؛ لا تتضاعف الإيرادات أو المخزون بالتسوية.",
+      "required_evidence": "shipment/lot IDs؛ graph لكل مسارات الخلط ونسبها المعلومة أو المجهولة؛ قرار جودة وحجز/إفراج؛ قيود عكسية؛ trace وصول مقيد.",
+      "next_season_effect": "عائد S1 المعدل في S2 يحمل تاريخ تصحيح معلومًا ولا يكتب فوق تقرير سابق.",
+      "source_ids": [
+        "P09",
+        "R01",
+        "C06"
+      ],
+      "prior_case_ids": [
+        "INS-21"
+      ],
+      "test_level": "end-to-end",
+      "components": [
+        "sahool-platform",
+        "edge-inference",
+        "scout-ingest-service",
+        "video-processor",
+        "decision-service",
+        "erp-bridge",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J13-C01",
+      "journey_id": "J13",
+      "title": "مخطط ومحجوز ومستهلك ومدفوع وقيمة مرحّلة",
+      "priority": "P0",
+      "precondition": "موازنة وعرض وأمر شراء واستلام/استهلاك جزئي وفاتورة ودفع مستقل؛ امتداد fixture مخزون J12-C03 بقيمة افتتاح S2=1950 CU لكمية3900 kg، دون فرع التصحيح المتأخر.",
+      "steps": "مرّ بالمراحل وسجل توقيتها؛ ألغ جزءًا وأعد نفس العملية؛ اعرض المخزون والاستهلاك والنقد منفصلة؛ اصرف300 kg من مخزون S1 كبذار في نشاط S2 وفق التقييم المصطنع0.5 CU/kg.",
+      "expected_result": "لا يجمع عرض الشراء مع الفعلي ولا يسجل شراء المخزون واستهلاكه كتكلفتين لنفس الأساس؛ الدفع ليس استخدامًا؛ افتتاح3900=300 مستهلك+3600 باق kg وقيمته1950=150 تكلفة نشاط S2+1800 مخزون CU؛ لا تعاد تكلفة إنتاج S1 كاملة إلى S2.",
+      "required_evidence": "جسر budget/commitment/actual/cash؛ policy ID؛ references ومبالغ؛ قيد صرف300 kg وقيمته150 CU؛ ميزانا الافتتاح والإقفال؛ معرف fixture مستقل عن benchmark.",
+      "next_season_effect": "يفصل S2 بين مخزون افتتاحي ودفع فاتورة قديمة واستهلاك جديد؛ يبقى أصل الدفعة S1 معلومًا.",
+      "source_ids": [
+        "P10",
+        "P11",
+        "C06",
+        "C07"
+      ],
+      "prior_case_ids": [],
+      "test_level": "integration+accounting",
+      "components": [
+        "sahool-platform",
+        "erp-bridge",
+        "mcp_servers",
+        "field-management-service",
+        "decision-service",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "erp-bridge",
+        "sahool-platform"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J13-C02",
+      "journey_id": "J13",
+      "title": "تخصيص تكلفة آلة ومضخة مشتركتين",
+      "priority": "P0",
+      "precondition": "أصل واحد يخدم حقليْن؛ ساعات موثقة؛ تكلفة طاقة/صيانة ومجموعة تكاليف غير مباشرة.",
+      "steps": "خصص بالمفتاح المعلن؛ غيّر ساعات الاستخدام؛ عالج وقتًا مفقودًا؛ اختبر شراء أصل مقابل إيجاره.",
+      "expected_result": "مجموع التخصيص يطابق المجموعة؛ لا تعالج الاستثمار واستهلاكه كتكلفة مزدوجة؛ طريقة التخصيص ثابتة أو يعلن تغيرها؛ لا تضيف سجل ساعات مكررًا.",
+      "required_evidence": "cost pool ومفتاح allocation؛ ساعات وآلة؛ conservation totals؛ سجل السياسة.",
+      "next_season_effect": "تُقارن كلفة S2 بعد بيان تغير السياسة أو الأصل والعمر، لا برقم إجمالي فقط.",
+      "source_ids": [
+        "P10",
+        "P11",
+        "C06"
+      ],
+      "prior_case_ids": [],
+      "test_level": "reference+accounting",
+      "components": [
+        "sahool-platform",
+        "erp-bridge",
+        "mcp_servers",
+        "field-management-service",
+        "decision-service",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "field-management-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J13-C03",
+      "journey_id": "J13",
+      "title": "سعر متوقع وعرض وسعر بيع وعملة",
+      "priority": "P0",
+      "precondition": "سعر سوق تقديري؛ عرض مورد؛ بيع فعلي؛ YER مع regime/source/time؛ سعر تحويل مفقود.",
+      "steps": "كوّن خطة بالسعر المقدر؛ سجل البيع؛ قارن موسمين بسعرين؛ حاول جمع مبالغ ذات نظام تسعير أو صرف غير متوافق.",
+      "expected_result": "يحفظ المبلغ الأصلي والمصدر والتاريخ؛ لا يساوى التوقع بالبيع؛ يطلب أساس تحويل صالح بدل تخمينه؛ يظهر الاسمي وأسعار مرجعية ثابتة حين تكون البيانات متاحة.",
+      "required_evidence": "price observations؛ sale receipts؛ fx metadata؛ report basis؛ رفض الجمع غير المحدد.",
+      "next_season_effect": "يفصل تحليل S2 أثر السعر عن أثر الكمية والتكلفة؛ لا تُدعى مقارنة حقيقية بلا معامل معلوم.",
+      "source_ids": [
+        "P10",
+        "P11",
+        "K02"
+      ],
+      "prior_case_ids": [
+        "INS-16"
+      ],
+      "test_level": "contract+analytics",
+      "components": [
+        "sahool-platform",
+        "erp-bridge",
+        "mcp_servers",
+        "field-management-service",
+        "decision-service",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "erp-bridge"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J13-C04",
+      "journey_id": "J13",
+      "title": "مزامنة ERP ومنع التكرار والتصحيح بعد فقد الرد",
+      "priority": "P0",
+      "precondition": "إسقاط مالي وERP اختباري وoutbox؛ مفتاح tenant/provider/company/business/revision؛ payload hash محفوظ للمقارنة؛ معرف business متطابق في مستأجرين/شركتين؛ فقد رد بعد القبول.",
+      "steps": "أرسل projection واقطع الرد ثم أعد الحمولة نفسها؛ أرسل حمولة مختلفة بالمفتاح نفسه؛ أنشئ تصحيحًا مشروعًا بrevision أو مستند جديد مرتبط بالأصل وأعده؛ اختبر استقلال المستأجر والشركة/provider وprofile غير المفعّل.",
+      "expected_result": "نفس المفتاح والحمولة يعيدان الإيصال دون أثر إضافي؛ تغير الحمولة بالمفتاح نفسه تعارض ولا يجعل hash جديد تجاوزًا للمنع؛ لكل تصحيح مشروع أثر واحد مستقل ومرجع للأصل؛ لا تلغي deduplication مستند مستأجر/شركة أخرى؛ مصدر الحقيقة ومالك الكتابة معلومان؛ عدم التفعيل=blocked لا pass.",
+      "required_evidence": "source event؛ مفاتيح النطاق وpayload hashes؛ external document/revision IDs؛ outbox retries؛ رفض الحمولة المتعارضة؛ إيصالات reconciliation؛ قيود ERP منقحة.",
+      "next_season_effect": "لا تعاد مزامنة افتتاح S2 كمشتريات جديدة لدفعات S1.",
+      "source_ids": [
+        "C01",
+        "C05",
+        "C06"
+      ],
+      "prior_case_ids": [
+        "INS-17"
+      ],
+      "test_level": "integration+provider-sandbox",
+      "components": [
+        "sahool-platform",
+        "erp-bridge",
+        "mcp_servers",
+        "field-management-service",
+        "decision-service",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "erp-bridge",
+        "mcp_servers"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J13-C05",
+      "journey_id": "J13",
+      "title": "تصدير لقطة ثابتة بخمس كميات وصفحات متعددة",
+      "priority": "P0",
+      "precondition": "عملية تشمل مادة وماء وطاقة وعمل وآلة؛ آلاف سجلات متعددة الكميات؛ timestamps متساوية؛ snapshot/as_of revision محدد؛ نص يشبه صيغة ومبلغ سالب مشروع.",
+      "steps": "صدر CSV/JSON بالصفحات؛ أضف سجلًا وصحح آخر أثناء التصدير؛ استخدم ترتيبًا حاسمًا(timestamp,id)؛ اختبر join يكرر العملية؛ أعد الاستيراد إلى بيئة اختبار وافحص أنواع القيم والنص المحمي.",
+      "expected_result": "كل الصفحات والأرصدة من snapshot/as_of نفسه؛ لا يكفي high-water mark وحده مع صفوف قابلة للتعديل؛ لا فقد أو تكرار بين الصفحات ولا سقوط للكميات بعد الأولى أو تضخيم تكلفة بالـjoin؛ totals تطابق لقطة الدفتر؛ نص الصيغة لا ينفذ ويستعاد كنصه الأصلي دون إفساد النوع أو المبلغ السالب المشروع.",
+      "required_evidence": "snapshot/revision ID؛ cursors ومفتاح الترتيب؛ schema ومعرفات وأنواع؛ checksums؛ سجل التعديل المتزامن؛ أعداد ومجاميع مستقلة؛ تقرير round-trip والنصوص الأصلية.",
+      "next_season_effect": "يمكن إعادة تحليل موسمين من تصدير كامل دون فقد تاريخ أو وحدة أو تكلفة.",
+      "source_ids": [
+        "F02",
+        "F03",
+        "R01",
+        "P08"
+      ],
+      "prior_case_ids": [
+        "INS-28",
+        "DX04"
+      ],
+      "test_level": "integration+export",
+      "components": [
+        "sahool-platform",
+        "erp-bridge",
+        "mcp_servers",
+        "field-management-service",
+        "decision-service",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J14-C01",
+      "journey_id": "J14",
+      "title": "إعادة حساب مثال الموسمين من دفتر العمليات",
+      "priority": "P0",
+      "precondition": "benchmark مستقل عن fixture مخزون12000 kg: قمح10ha؛ S1=40000kg/50000m³/10000kWh؛ S2=44000kg/40000m³/9200kWh؛ كامل المحصول المقبول مباع بأسعار400/420 YER/kg؛ تكلفة10m/10.8m YER بسياسة معلنة؛ لا مخزون غير مباع أو مرتجعات أو ضرائب في المثال.",
+      "steps": "جمّع من operation ledger وإيصالات البيع؛ تحقق من تطابق صافي المبيع والحصاد المقبول؛ احسب الغلة والماء والطاقة والتكلفة وإيراد البيع والفائض؛ اختبر فرعًا بلا إنتاج صالح وآخر بكمية غير مباعة منفصلة.",
+      "expected_result": "تطابق القاعدة المرجع: IWP0.8→1.1 kg/m³؛ الطاقة/م³0.20→0.23 kWh/m³؛ إيراد البيع16m→18.48m؛ الفائضبعدالتكلفة6m→7.68m YER؛ فرع غير المباع لا يحتسب قيمته إيراد بيع؛ الصفر/المفقود منفصلان ولا يسمى الفائض gross margin بلا سياسة تكاليف مفصلة.",
+      "required_evidence": "معرف benchmark ودفتره وإيصالات صافي المبيع؛ حساب مستقل؛ report version؛ وحدة السعر وdefinition لكل مقام وأساس الإيراد والتكلفة؛ نتائج division by zero وفرع غير المباع.",
+      "next_season_effect": "يمثل التقرير مقارنة وصفية اصطناعية؛ لا يثبت تحسنًا سببيًا أو أداء SAHOOL.",
+      "source_ids": [
+        "P05",
+        "P10",
+        "P11",
+        "C06",
+        "K03"
+      ],
+      "prior_case_ids": [
+        "E2E-008",
+        "INS-14"
+      ],
+      "test_level": "reference+analytics",
+      "components": [
+        "sahool-platform",
+        "decision-service",
+        "knowledge-graph",
+        "local-ai-rag",
+        "rag-retrieval",
+        "model-registry-adapter",
+        "agriai-engine",
+        "ai_agronomist",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "frontend",
+        "sahool-platform"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J14-C02",
+      "journey_id": "J14",
+      "title": "حدود المقارنة: مساحة ومرحلة وطقس وصنف وجودة",
+      "priority": "P0",
+      "precondition": "موسمان يختلفان في الحدود أو تاريخ الزراعة أو الصنف؛ مرجع رطوبة/جودة مختلف؛ حصاد مكاني ناقص.",
+      "steps": "اطلب مقارنة خامًا ثم مقارنة مؤهلة؛ أظهر العوامل المتغيرة؛ أدخل تجربة ذات ضابط متزامن وقطع مستقلة منفصلة.",
+      "expected_result": "لا تقارن مؤشرًا خامًا لمحصولين كأداء متكافئ؛ لا تُنسب فروق السنتين للمنصة وحدها؛ تصرح بمناطق عدم المقارنة؛ الاستدلال السببي يحتاج تصميمًا مناسبًا.",
+      "required_evidence": "comparison contract؛ سياق طقس/محصول/حدود؛ مخطط تجربة وتكرار عند توافره؛ قائمة استبعادات وأسباب.",
+      "next_season_effect": "تتحول الدروس إلى فرضيات S3 أو خطة تحقق، لا حقائق تعلم مكتسبة تلقائيًا.",
+      "source_ids": [
+        "P12",
+        "P13",
+        "P22",
+        "K03"
+      ],
+      "prior_case_ids": [
+        "INS-11",
+        "INS-12",
+        "INS-13",
+        "INS-14",
+        "INS-15",
+        "WEX-59"
+      ],
+      "test_level": "analytics+expert",
+      "components": [
+        "sahool-platform",
+        "decision-service",
+        "knowledge-graph",
+        "local-ai-rag",
+        "rag-retrieval",
+        "model-registry-adapter",
+        "agriai-engine",
+        "ai_agronomist",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J14-C03",
+      "journey_id": "J14",
+      "title": "قفل الموسم وفرعا تصحيح متأخر مستقلان",
+      "priority": "P0",
+      "precondition": "S1 مغلق وتقرير صادر؛ فرع كمية لتذكرة ميزان مصححة؛ وفرع قيمة مستقل من snapshot إقفال fixture12000 kg/6000 CU قبل صرف بذار S2، تصله فاتورة إضافية1200 CU بسياسة تخصيص كمي مصطنعة؛ baseline الأصلي وbenchmark منفصلان.",
+      "steps": "أنشئ branch/revision ID مستقلًا لكل تصحيح؛ حاول overwrite ثم سجل التصحيح المصرح؛ في فرع القيمة فقط وزع1200 CU على المباع والفاقد والباقي دون تغيير الكمية؛ ثم اختبر صرف300 kg كبذار S2 داخل الفرع؛ أعد المشتقات واقرأ baseline والتقرير السابق والفرع جنبًا إلى جنب.",
+      "expected_result": "لا تتغير أرقام baseline صامتًا؛ الأصل والنسخ السابقة متاحان والصلاحيات محددة؛ فرع القيمة وحده يصبح7200 CU عند0.6 CU/kg: مباع4800+فاقد60+مخزون2340=7200، والرصيد قبل صرف البذار3900 kg ثابت؛ فروق المباع800+الفاقد10+الرصيد390=1200؛ صرف300 kg قيمته180 CU ويترك3600 kg بقيمة2160 CU، وفرق الرصيد390=30 بذار+360 باق؛ لا تُجمع نتائج فرع الكمية والقيمة في تشغيل واحد؛ تبطل مشتقات الفرع المتأثرة مع حفظ أدلته.",
+      "required_evidence": "baseline/branch/revision IDs؛ policy ID؛ فاتورة وتصحيح مرتبطان بالأصل؛ audit events؛ report hashes؛ dependency invalidation؛ ميزان قيمة7200 ومقارنته بالأصل6000؛ جسر فروق1200=800+10+30+360؛ قيد صرف البذار ورصيد الفرع؛ صلاحيات التصحيح.",
+      "next_season_effect": "يظهر التصحيح المسجل في S2 مع موسم الحدث S1؛ يبقى الأصل3900 kg/1950 CU مرجع baseline وفرع2340 CU قبل صرف البذار نتيجة revision معلنة لا افتتاحًا أصليًا بديلًا؛ صرف الفرع180 CU وباقيه2160 CU لا يغيران أرقام الحالة الأساسية.",
+      "source_ids": [
+        "C06",
+        "K02"
+      ],
+      "prior_case_ids": [
+        "INS-21"
+      ],
+      "test_level": "integration+audit",
+      "components": [
+        "sahool-platform",
+        "decision-service",
+        "knowledge-graph",
+        "local-ai-rag",
+        "rag-retrieval",
+        "model-registry-adapter",
+        "agriai-engine",
+        "ai_agronomist",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "erp-bridge",
+        "sahool-platform"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J14-C04",
+      "journey_id": "J14",
+      "title": "تعلم من نتيجة فعلية مع تحقق محجوز وانتقال لاحق",
+      "priority": "P0",
+      "precondition": "نتائج منفذة وغير منفذة ومجهولة؛ قبول مزارع ورفض مع سبب؛ بيانات S2 محجوزة للتحقق من نسخة نموذج ومعرفة ثابتة قبل الاطلاع على نتائجها.",
+      "steps": "ابنِ dataset بمعرف decision/outcome ووقت توفر المعرفة؛ امنع المستقبل والمزارع المتداخلة من holdout؛ قيّم النسخة الثابتة على S2؛ بعدها فقط أنشئ نسخة لاحقة تستخدم نتائج S2 وحاول تقييمها على holdout نفسه.",
+      "expected_result": "القبول ليس نجاحًا والمجهول ليس صفرًا؛ حجز المكان/الموسم مستقل والتقييم الأول مؤرخ؛ استخدام S2 في تدريب/اختيار النسخة اللاحقة يسقط استقلالها كاختبار لتلك النسخة ويستلزم holdout جديدًا؛ لا تُعاد كتابة قرارات S2 بمعرفة نهايته؛ يعلن حجم الدليل وحدود المعايرة.",
+      "required_evidence": "dataset/model/knowledge manifests؛ split وaccess timestamps؛ سجل تثبيت النسخة قبل التقييم؛ metrics حسب الشرائح؛ مراجعة labels وموافقات الاستخدام؛ إثبات رفض إعادة وصف S2 بالتحقق المستقل للنسخة اللاحقة.",
+      "next_season_effect": "تغذي النتائج بعد التقييم معرفة إصدار لاحق أو خطة S3؛ تبقى قرارات S1/S2 مرتبطة بالمعرفة المتاحة حين صدرت.",
+      "source_ids": [
+        "P12",
+        "R05",
+        "K01"
+      ],
+      "prior_case_ids": [
+        "INS-22",
+        "INS-24",
+        "INS-25"
+      ],
+      "test_level": "model-validation",
+      "components": [
+        "sahool-platform",
+        "decision-service",
+        "knowledge-graph",
+        "local-ai-rag",
+        "rag-retrieval",
+        "model-registry-adapter",
+        "agriai-engine",
+        "ai_agronomist",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "agriai-engine",
+        "knowledge-graph",
+        "model-registry-adapter"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J14-C05",
+      "journey_id": "J14",
+      "title": "اعتماد نموذج ثم منافسة alias وتراجع",
+      "priority": "P0",
+      "precondition": "نموذج مرشح ومحكّم؛ registry اختباري؛ alias قديم؛ طلبا CAS متزامنان؛ rollout محدود.",
+      "steps": "قيّم المرشح؛ اطلب الانتقال بشرط expected version؛ اجعل أحد الطلبين متقادمًا؛ حقن فشل registry ثم استعد/تراجع.",
+      "expected_result": "لا يتجاوز alias حالة متوقعة خطأ؛ لا يصبح dry-run تفعيلًا فعليًا؛ ترتبط القرارات بنسخة محددة؛ التراجع لا يعيد كتابة نتائج الإصدار السابق.",
+      "required_evidence": "registry receipts؛ model/data hashes؛ CAS outcomes؛ قرار review؛ trace القرار.",
+      "next_season_effect": "يظل S1 قابلًا للإعادة حتى لو استخدم S2 نموذجًا مختلفًا.",
+      "source_ids": [
+        "C01",
+        "C02",
+        "R03"
+      ],
+      "prior_case_ids": [],
+      "test_level": "integration+provider-sandbox",
+      "components": [
+        "sahool-platform",
+        "decision-service",
+        "knowledge-graph",
+        "local-ai-rag",
+        "rag-retrieval",
+        "model-registry-adapter",
+        "agriai-engine",
+        "ai_agronomist",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "decision-service",
+        "model-registry-adapter"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J15-C01",
+      "journey_id": "J15",
+      "title": "ذرة رفيعة مطرية ومدرجات وتحويل غرض الحصاد",
+      "priority": "P1",
+      "precondition": "حقل مطري بلا مصدر ري مسجل؛ تعثر محصول حبوب؛ قرار حصاده علفًا بعد تقييم مناسب.",
+      "steps": "أدخل شح المطر وجريان المدرجات؛ اطلب بدائل؛ غيّر غرض المنتج إلى علف وسجل وزنًا وأساس رطوبة وتكلفة.",
+      "expected_result": "لا يخترع النظام بئرًا أو أمر ري؛ تبقى IWP غير منطبقة؛ لا تخلط غلة العلف الرطب بحبوب جافة؛ تتغير وجهة المخزون والإيراد بوضوح.",
+      "required_evidence": "مصادر المطر؛ قرار الغرض؛ وحدات الحصاد؛ دفتر الموارد؛ أسباب حدود النموذج.",
+      "next_season_effect": "يدخل أثر المخلفات وحالة التربة وخطر المطر في S2.",
+      "source_ids": [
+        "P21",
+        "P05",
+        "C04"
+      ],
+      "prior_case_ids": [
+        "INS-14"
+      ],
+      "test_level": "scenario+expert",
+      "components": [
+        "sahool-platform",
+        "soil-service",
+        "weather-service",
+        "weather-signal-engine",
+        "raster-service",
+        "vegetation-analysis-service",
+        "ai_agronomist",
+        "mcp_servers",
+        "agriai-engine",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J15-C02",
+      "journey_id": "J15",
+      "title": "بستان عنب مستمر وبن بملف مستقل",
+      "priority": "P1",
+      "precondition": "كروم أو أشجار بهوية وعمر وحمل وتقليم وإجهاد؛ مثال العنب له سند؛ البن variant منفصل.",
+      "steps": "أغلق موسم الثمار دون إغلاق أصل النبات؛ انقل العمر وحالة الأصل؛ قارن الإجهاد ونتيجة الموسم التالي؛ اطلب نموذج بن غير مؤهل.",
+      "expected_result": "لا يعاد عمر البستان إلى صفر؛ تظهر سنوات التأسيس؛ أثر الإجهاد متعدد السنوات يقتصر على ما يسنده النموذج/المحصول؛ لا تنقل خصوبة براعم العنب إلى البن.",
+      "required_evidence": "plant IDs عبر الموسمين؛ سجل تقليم/حمل؛ مراجع مختصة بالمحصول؛ حالة unsupported عند اللزوم.",
+      "next_season_effect": "تُقارن كلفة وجودة وغلة البستان مع حالة النبات المستمرة.",
+      "source_ids": [
+        "P18",
+        "C04"
+      ],
+      "prior_case_ids": [],
+      "test_level": "longitudinal+expert",
+      "components": [
+        "sahool-platform",
+        "soil-service",
+        "weather-service",
+        "weather-signal-engine",
+        "raster-service",
+        "vegetation-analysis-service",
+        "ai_agronomist",
+        "mcp_servers",
+        "agriai-engine",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J15-C03",
+      "journey_id": "J15",
+      "title": "محمية ذات تربة تتراكم فيها الأملاح",
+      "priority": "P0",
+      "precondition": "بيت محمي مغلق أمام المطر؛ طقس خارجي وقراءات داخله؛ مصدر ري وEC وصرف.",
+      "steps": "أدخل هطولًا خارجيًا؛ شغل دورة خضار ثم ثانية؛ سجل أسمدة وماء وحالة تهوية؛ اطلب نموذج حقل مفتوح دون تكييف.",
+      "expected_result": "لا يدخل المطر الخارجي تلقائيًا ميزان الجذور داخل المحمية؛ لا تُصفّر الملوحة بعد القطف؛ المناخ الداخلي محدد؛ عدم ملاءمة النموذج ظاهر.",
+      "required_evidence": "inside/outside sensor IDs؛ water/salt ledger؛ تحليل متعاقب؛ تفسير نطاق النموذج.",
+      "next_season_effect": "تحمل الدورة الثانية حالة تربة ومخلفات وماء وجودة معلومة.",
+      "source_ids": [
+        "P20",
+        "P03"
+      ],
+      "prior_case_ids": [],
+      "test_level": "integration+expert",
+      "components": [
+        "sahool-platform",
+        "soil-service",
+        "weather-service",
+        "weather-signal-engine",
+        "raster-service",
+        "vegetation-analysis-service",
+        "ai_agronomist",
+        "mcp_servers",
+        "agriai-engine",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "weather-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J15-C04",
+      "journey_id": "J15",
+      "title": "محاصيل عطرية أو عالية القيمة أو متعددة الحش",
+      "priority": "P1",
+      "precondition": "ملف محصول متخصص؛ حشات متكررة؛ منتج طازج ومجفف أو زيت؛ مواصفات جودة.",
+      "steps": "نفذ الحش/التجفيف أو تحويل منتج؛ سجل كتلة وحجم ووحدات مختلفة؛ حاول إسقاط ملف قمح على محصول غير مدعوم.",
+      "expected_result": "تتحدد العلاقة بين المادة الخام والمنتج مع فاقد موثق؛ لا يجمع kg نبات وL زيت كغلة واحدة؛ يرفض النموذج غير المناسب بدل تقديم يقين.",
+      "required_evidence": "lot transformations؛ قياسات الجودة؛ parameter manifest؛ تقرير عدم الدعم.",
+      "next_season_effect": "المقارنة على نفس شكل المنتج والجودة، مع أثر الحش على الدورة التالية.",
+      "source_ids": [
+        "P09",
+        "R05",
+        "C04"
+      ],
+      "prior_case_ids": [],
+      "test_level": "scenario+integration",
+      "components": [
+        "sahool-platform",
+        "soil-service",
+        "weather-service",
+        "weather-signal-engine",
+        "raster-service",
+        "vegetation-analysis-service",
+        "ai_agronomist",
+        "mcp_servers",
+        "agriai-engine",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J15-C05",
+      "journey_id": "J15",
+      "title": "غطاء وتداخل محصولي وملقحات وحدود النطاق",
+      "priority": "P1",
+      "precondition": "قطعة بها محصولان/غطاء بيني؛ فترة فاصلة؛ معدات ومواعيد إنهاء؛ مواد عضوية أو علف من خارج النطاق.",
+      "steps": "سجل المشاركة المكانية والزمنية؛ أدخل تكلفة وإزالة مخلفات ومنافسة ماء؛ اطلب إدارة قطيع أو أحواض سمك كاملة.",
+      "expected_result": "لا تضاعف المساحة في تقرير المزرعة؛ تظهر منافسة الموارد؛ المدخل العضوي/العلف له مصدر؛ إن غابت خدمة حيوانية/سمكية فتعلن خارج النطاق لا تغطية ضمنية.",
+      "required_evidence": "خرائط تداخل؛ ميزانية موارد؛ أسباب اختيار/إنهاء؛ سجل قدرات مدعومة/غير مدعومة.",
+      "next_season_effect": "يمر الفاصل بين الموسمين بتغير ماء ومخلفات وتربة؛ لا قفزة سحرية إلى بداية نظيفة.",
+      "source_ids": [
+        "P19",
+        "R05",
+        "C04"
+      ],
+      "prior_case_ids": [],
+      "test_level": "scenario+expert",
+      "components": [
+        "sahool-platform",
+        "soil-service",
+        "weather-service",
+        "weather-signal-engine",
+        "raster-service",
+        "vegetation-analysis-service",
+        "ai_agronomist",
+        "mcp_servers",
+        "agriai-engine",
+        "frontend",
+        "mobile"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "vegetation-analysis-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J16-C01",
+      "journey_id": "J16",
+      "title": "رحلة مترابطة عبر الخدمات ووحدات النشر",
+      "priority": "P0",
+      "precondition": "build SHA/images معلومون؛ بيانات اصطناعية؛ profiles مسجلة؛ بيئة حقيقية معزولة.",
+      "steps": "نفذ السلسلة من الحقل إلى القرار والفعل والتكلفة والحصاد والمقارنة؛ اختبر jobs/init/adapters بقنواتها الصحيحة؛ قارن الواجهة وAPI والقاعدة.",
+      "expected_result": "لا يكفي /health أو عدد HTTP200؛ لكل خطوة أثر صحيح أو سبب blocked؛ optional/experimental غير المفعّل لا يحسب ناجحًا؛ يتفق دليل القاعدة مع الشاشة.",
+      "required_evidence": "manifest بيئة؛ correlated IDs؛ requests/responses؛ DB deltas؛ queue/object evidence؛ تقرير مستقل.",
+      "next_season_effect": "تعاد الرحلة للموسم التالي على بيانات مستمرة لا fixture جديد منفصل.",
+      "source_ids": [
+        "C01",
+        "C02",
+        "C05",
+        "C06",
+        "K03"
+      ],
+      "prior_case_ids": [
+        "UXI-40",
+        "UXI-42"
+      ],
+      "test_level": "end-to-end",
+      "components": [
+        "sahool-platform",
+        "auth",
+        "decision-service",
+        "guardrails-engine",
+        "frontend",
+        "mobile",
+        "gis-workflow-service",
+        "qdrant-seed",
+        "model-registry-adapter"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "frontend",
+        "gis-workflow-service",
+        "model-registry-adapter",
+        "qdrant-seed",
+        "sahool-platform"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J16-C02",
+      "journey_id": "J16",
+      "title": "ألف حقل ومليون مشاهدة بلا تضاعف استعلامات خفي",
+      "priority": "P1",
+      "precondition": "أحمال اصطناعية بمقاييس صغيرة ومتوسطة وكبيرة؛ SLO وميزانية معلنان قبل القياس.",
+      "steps": "قِس قوائم الحقول والخرائط والسجل والتصدير/GraphQL؛ زد الحجم والتزامن؛ افحص query plans/indexes وعد الاستعلامات/الحلقات وكلفة النموذج.",
+      "expected_result": "لا يكتفى بوجود index أو pagination؛ تقاس حدود الصفحات والترتيب والاستقرار؛ يُكشف نمو N+1 أو lock/ذاكرة؛ لا نفرض زمن نجاح اعتباطيًا دون هدف.",
+      "required_evidence": "EXPLAIN على بيانات تمثل الحمل؛ query counts؛ p50/p95/p99 حسب المسار؛ موارد وكلفة؛ عينات trace منقحة.",
+      "next_season_effect": "لا تجعل إضافة موسم جديد حجم التقرير أو ذاكرة الهاتف غير محدودين.",
+      "source_ids": [
+        "P08",
+        "K01",
+        "C03"
+      ],
+      "prior_case_ids": [
+        "DX04"
+      ],
+      "test_level": "performance",
+      "components": [
+        "sahool-platform",
+        "auth",
+        "decision-service",
+        "guardrails-engine",
+        "frontend",
+        "mobile",
+        "gis-workflow-service",
+        "qdrant-seed",
+        "model-registry-adapter"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J16-C03",
+      "journey_id": "J16",
+      "title": "عزل عبر كل السطوح والأدوات",
+      "priority": "P0",
+      "precondition": "مستأجران ومعرفات متشابهة؛ tiles/objects/RAG/GraphQL/SQL طبيعي وأجهزة؛ scopes محددة.",
+      "steps": "جرّب معرف B من A في كل السطوح؛ نص RAG عدائي؛ أداة MCP تتجاوز غرضها؛ شهادة جهاز خاطئة؛ query طبيعي يحاول mutation.",
+      "expected_result": "لا يتسرب أصل أو رابط أو حقيقة أو token؛ لا يحول NL-SQL/NL-GIS النص إلى صلاحية؛ تمنع الكتابة غير المصرحة حتى لو مرت الواجهة؛ لا تعطل الحدود بحثًا عن إجابة.",
+      "required_evidence": "مصفوفة أدوار/نطاقات؛ negative requests؛ نتائج وصول التخزين والطوابير؛ audit redacted.",
+      "next_season_effect": "سحب تفويض S1 يسري على مخرجاته المسترجعة في S2 وفق العقد.",
+      "source_ids": [
+        "C01",
+        "C02",
+        "K01"
+      ],
+      "prior_case_ids": [
+        "DX01",
+        "INS-06",
+        "INS-10"
+      ],
+      "test_level": "security+integration",
+      "components": [
+        "sahool-platform",
+        "auth",
+        "decision-service",
+        "guardrails-engine",
+        "frontend",
+        "mobile",
+        "gis-workflow-service",
+        "qdrant-seed",
+        "model-registry-adapter"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "auth",
+        "raster-tiler-service"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J16-C04",
+      "journey_id": "J16",
+      "title": "cache وhot/warm/cold وسجل تدقيق منفصل",
+      "priority": "P0",
+      "precondition": "بيانات تشغيل ساخنة ومشتقات وأرشيف؛ تصحيح عينة وحدود؛ سجل قرار وتتبّع تشغيل.",
+      "steps": "حدّث مصدرًا؛ أعد القراءة من cache؛ نفذ تقريرًا تحليليًا ثقيلًا؛ استرجع أصل قرار من الأرشيف؛ قارن audit مع logs.",
+      "expected_result": "المفاتيح تشمل tenant/field/season/boundary/source version؛ تبطل المشتقات؛ لا يصبح وقت cache عمر قياس؛ لا يسد التقرير التشغيل؛ audit مستقل منطقيًا وقابل للإعادة.",
+      "required_evidence": "cache keys/redaction؛ invalidation events؛ lag التحليل؛ استعادة أصل؛ traces وأزمنة؛ لا اعتماد سياسة حذف.",
+      "next_season_effect": "تظل نسخة تقرير S1 قابلة للمقارنة رغم برودة بياناته.",
+      "source_ids": [
+        "C05",
+        "K01"
+      ],
+      "prior_case_ids": [
+        "DX03",
+        "DX05",
+        "DX06"
+      ],
+      "test_level": "integration+performance+recovery",
+      "components": [
+        "sahool-platform",
+        "auth",
+        "decision-service",
+        "guardrails-engine",
+        "frontend",
+        "mobile",
+        "gis-workflow-service",
+        "qdrant-seed",
+        "model-registry-adapter"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "raster-service",
+        "remote-sensing-workspace-bff"
+      ],
+      "component_contract_links_are_proposed": true
+    },
+    {
+      "id": "J16-C05",
+      "journey_id": "J16",
+      "title": "تغير الجرد أو قدرة غير مدعومة يظل ظاهرًا",
+      "priority": "P0",
+      "precondition": "جرد 37 مكونًا و844 grouping و1179 route rows؛ خرائط تصميم إلى J؛ بعض المؤشرات غير منفذة.",
+      "steps": "قارن الجرد بنسخة التشغيل؛ أدخل قدرة أو route جديدًا؛ راجع كل mapping إلى assertion على endpoint/event؛ اطلب منتجًا not_implemented.",
+      "expected_result": "كل عنصر له مصير: assertion+receipt أو blocked/needs_refinement؛ إسناد رحلة ليس تغطية مقاسة؛ المنتج غير المنفذ لا ينتج صفرًا أو نجاحًا؛ يرفض ادعاء 100% بلا دليل.",
+      "required_evidence": "diff الجرد؛ matrices؛ unresolved list؛ source/image SHA؛ حكم مراجع مستقل؛ رابط الإيصال.",
+      "next_season_effect": "لا يستند قبول S2 إلى إيصال S1 لرأس قديم دون إعادة تأهيل محددة.",
+      "source_ids": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "K03"
+      ],
+      "prior_case_ids": [
+        "UXI-42"
+      ],
+      "test_level": "governance+review",
+      "components": [
+        "sahool-platform",
+        "auth",
+        "decision-service",
+        "guardrails-engine",
+        "frontend",
+        "mobile",
+        "gis-workflow-service",
+        "qdrant-seed",
+        "model-registry-adapter"
+      ],
+      "status": "NOT_RUN",
+      "design_status": "PROPOSED",
+      "source_sha": "435be0f68527b9b9cf49b3b25fcf9dda73b24859",
+      "fixture_kind": "synthetic_or_versioned_reference_required",
+      "component_link_scope": "journey_candidate_dependencies; refine per case and endpoint before execution",
+      "component_link_is_executed_trace": false,
+      "component_contract_ids": [
+        "agriai-engine",
+        "field-segmentation",
+        "gis-workflow-service",
+        "qdrant-seed",
+        "sam2-inference",
+        "soil-service",
+        "weather-signal-engine"
+      ],
+      "component_contract_links_are_proposed": true
+    }
+  ]
+}
