@@ -11146,3 +11146,12 @@ The full local unit run exposed two additional test defects. The requirements co
 - **التطبيق:** ٩ مراسٍ كما هي، ومرساتا الاستيراد نُقلتا يدويّاً لأنّ هذا الفرع غيّر سطر الاستيراد نفسه. الفجوة: `AI-ADVISOR-EVIDENCE-SOURCE-EMPTY-SHOWN-AS-OUTAGE-01`.
 - **وقياس جانبيّ:** حالة التقييم الذهبيّ `missing_evidence.no_sources` كانت تتوقّع `low_confidence` لثقة 0 غير مقيسة؛ صارت `confidence_unavailable` (`cases_revision` 2026-12-02.1).
 - **القياس المحلّيّ:** pytest 87 + 4 xfail؛ vitest 542/542؛ `tsc` و`eslint` نظيفان؛ اختبارات الرقعة نفسها 10/10.
+
+## 2026-12-04 — إصلاح عقد أدلة حزمة السيناريوهات بعد #1726
+
+- **الأساس:** `33e7022cdb8a9eb9a8cb8f6ce1efeb9b0b21591f`؛ **الإصلاح:** `edb407b448b21469d012c70da9a92447ff23a307` على الفرع `fix/agri-ai-contract-evidence-20261204`.
+- **التغيير:** بوابة زمنية لشواهد الأحداث/الصور، تمييز حجب المراجع من تعطل RAG، إقرار sandbox وآثار الكتابة قبل probe، والتحقق من أنواع الاستشهادات وهوية البذور المحجورة دون انهيار الدفعة. التفاصيل في `certification/scenarios/agri_ai/ai_linkage/ai_scenario_linker.py` وREADME بجانبه.
+- **القياس المحلي:** الاختبارات الأصلية 32/32 على الأساس؛ 11 اختبار انحدار محدد أخفق على الأساس نفسه؛ الإصلاح 61/61 في الجناح المستقل و2/2 في wrapper، وruff check/format على كامل الشجرة. هذه قياسات offline وليست CI ولا قبولًا حيًا.
+- **المراجعة:** مراجعتان مستقلتان لمسار الزمن وللحجب/provenance؛ أغلقت ملاحظاتهما المحددة بشواهد إضافية.
+- **الفجوات:** `AGRI-AI-MEMORY-PREFIX-NOT-TEMPORAL-01`, `AGRI-AI-NEGATIVE-RAG-TRANSPORT-CONFLATION-01`, `AGRI-AI-PROBE-PROJECTION-WRITES-01`, `AGRI-AI-CITATION-TYPE-CRASH-01`.
+- **الحد المتبقي:** تجهيز fixture معزول حقيقي وقياس المستشار عليه، ثم تنفيذ اختبارات المجالات والعمليات/التكاليف/الموسمين. لم يُدخل محتوى RAG أو حواف KG ولم يُفعّل نموذج ولم تُستهلك حصة صور.

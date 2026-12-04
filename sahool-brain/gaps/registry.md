@@ -10084,3 +10084,39 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `services/sahool-platform/api/irrigation_authoritative_reservation.py:129` عند `6974a0ab8`؛ [خيط مراجعة #1735](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1735#discussion_r4784635572).
 - **الإصلاح:** يتحقق مسار الحجز من ربط العقدة وتصنيف المصدر تحت أقفال الصفوف بعد التفعيل وقبل التقييم والكتابة. تبقى الأقفال حتى إتمام معاملة الحجز.
 - **الشاهد:** أربع حالات PostgreSQL بدور تطبيق مقيّد أخفقت على الأساس ونجحت بالإصلاح. تقيس إعادة الربط وتغيير تصنيف المصدر قبل التحقق وبعده.
+
+## AGRI-AI-MEMORY-PREFIX-NOT-TEMPORAL-01 — مؤشر الذاكرة لا يثبت تاريخًا أو موسمين
+
+- **الحالة:** fixed — في الالتزام `edb407b448b21469d012c70da9a92447ff23a307` على فرع `fix/agri-ai-contract-evidence-20261204`؛ غير مدموج وقت التسجيل، ودون قياس حي.
+- **المصدر:** https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1726#discussion_r4798782249؛ `certification/scenarios/agri_ai/ai_linkage/ai_scenario_linker.py` على الأساس `33e7022cdb8a9eb9a8cb8f6ce1efeb9b0b21591f`.
+- **العيب:** قبول field-memory قائم على بادئة وعدّاد، ولو كان مصدره صورة اليوم.
+- **الإصلاح:** نوافذ نصف مفتوحة وتوقيت قطع وهوية الحزمة وسجلات أحداث/صور مؤرخة؛ استبعاد سجل المستشار وفحص تناقض الإتاحة. وجود سجل تالٍ للقطع يمنع النجاح، وتبقى التجميعات بلا شاهد غير حاسمة.
+- **الشاهد:** `certification/scenarios/agri_ai/ai_linkage/test_ai_scenario_linker.py`: test_memory_prefix_without_dated_records_cannot_pass وtest_two_season_memory_requires_records_in_both_windows وtest_unavailable_history_sources_cannot_supply_memory_witnesses. شواهد الانحدار المختارة أخفقت على الأساس ونجحت في الإصلاح؛ الجناح المستقل 61/61، وربط المستودع 2/2.
+- **الحدود:** وجود شواهد أحداث/صور ضمن النوافذ فقط؛ ليس قياسًا لاكتمال الموسم ولا فحصًا لكل تواريخ الحزمة. تبقى جميع المجالات الزراعية `NOT_RUN`.
+
+## AGRI-AI-NEGATIVE-RAG-TRANSPORT-CONFLATION-01 — الحالة السلبية تخلط إتاحة النقل بقبول المرجع
+
+- **الحالة:** fixed — في الالتزام `edb407b448b21469d012c70da9a92447ff23a307` على فرع `fix/agri-ai-contract-evidence-20261204`؛ غير مدموج وقت التسجيل، ودون قياس حي.
+- **المصدر:** https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1726#discussion_r4798782039؛ `certification/scenarios/agri_ai/ai_linkage/ai_scenario_linker.py` على الأساس `33e7022cdb8a9eb9a8cb8f6ce1efeb9b0b21591f`.
+- **العيب:** حجب مرجع منتهي صحيح مع rag_available=true يتحول إلى FAIL.
+- **الإصلاح:** تمييز empty_corpus وretrieval_unavailable وreferences_withheld؛ أسباب مسموحة ومؤشرات بلا نص، والتحقق من اتساق بطاقات الاسترجاع مع بقاء الاستشهاد القابل للاستخدام فشلًا في الحالة السلبية.
+- **الشاهد:** `certification/scenarios/agri_ai/ai_linkage/test_ai_scenario_linker.py`: test_reachable_rag_with_expected_held_references_passes_negative_contract وtest_negative_contract_rejects_contradictory_retrieval_cards. شواهد الانحدار المختارة أخفقت على الأساس ونجحت في الإصلاح؛ الجناح المستقل 61/61، وربط المستودع 2/2.
+- **الحدود:** لا تدخل مؤشرات الحجب في نجاح حالة معرفية إيجابية، ولا يستنتج توفر corpus حقيقي. تبقى جميع المجالات الزراعية `NOT_RUN`.
+
+## AGRI-AI-PROBE-PROJECTION-WRITES-01 — probe المستشار قد يكتب إسقاط حالة الحقل
+
+- **الحالة:** fixed — في الالتزام `edb407b448b21469d012c70da9a92447ff23a307` على فرع `fix/agri-ai-contract-evidence-20261204`؛ غير مدموج وقت التسجيل، ودون قياس حي.
+- **المصدر:** https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1726#discussion_r4798781878؛ `certification/scenarios/agri_ai/ai_linkage/ai_scenario_linker.py` على الأساس `33e7022cdb8a9eb9a8cb8f6ce1efeb9b0b21591f`.
+- **العيب:** وصف no farm writes يخالف مسار internal_service إلى recompute_field_state وupsert/version في field_state_projection.
+- **الإصلاح:** إقرار sandbox-fixture إلزامي يربط الرابط والمستأجر والحقل الاصطناعيين ويصرح بأثر التدقيق والإسقاط؛ فحص كل الاختيارات قبل أول طلب، وتسجيل الآثار الممكنة حتى عند المهلة.
+- **الشاهد:** `certification/scenarios/agri_ai/ai_linkage/test_ai_scenario_linker.py`: test_probe_requires_declared_synthetic_sandbox_and_known_write_effects وtests/certification/test_agri_ai_scenario_linkage.py::test_live_cli_requires_explicit_synthetic_fixture_before_any_probe. شواهد الانحدار المختارة أخفقت على الأساس ونجحت في الإصلاح؛ الجناح المستقل 61/61، وربط المستودع 2/2.
+- **الحدود:** الإقرار ليس إثبات عزل مستقلًا ولا ينشئ fixture. لم يتغير مسار خدمة الحقل ولم يجر probe حي. تبقى جميع المجالات الزراعية `NOT_RUN`.
+
+## AGRI-AI-CITATION-TYPE-CRASH-01 — نوع بيانات الاستشهاد قد يمر أو يسقط الدفعة
+
+- **الحالة:** fixed — في الالتزام `edb407b448b21469d012c70da9a92447ff23a307` على فرع `fix/agri-ai-contract-evidence-20261204`؛ غير مدموج وقت التسجيل، ودون قياس حي.
+- **المصدر:** 33e7022cdb8a9eb9a8cb8f6ce1efeb9b0b21591f:certification/scenarios/agri_ai/ai_linkage/ai_scenario_linker.py؛ `certification/scenarios/agri_ai/ai_linkage/ai_scenario_linker.py` على الأساس `33e7022cdb8a9eb9a8cb8f6ce1efeb9b0b21591f`.
+- **العيب:** truthiness يقبل provenance كقائمة/قاموس، وtenant_id كقائمة يرفع TypeError قبل الحكم.
+- **الإصلاح:** نص UTF-8 غير فارغ ومعرّف نطاق صحيح وURI مطلق صالح؛ منع هويات البذور المحجورة القديمة؛ تجزئة لا تنهار على surrogate مع حفظ بصمات النص السليم.
+- **الشاهد:** `certification/scenarios/agri_ai/ai_linkage/test_ai_scenario_linker.py`: test_citation_scope_containers_fail_without_crashing وtest_citation_provenance_requires_nonblank_strings وtest_surrogate_text_in_json_citation_returns_verdict_without_digest_crash. شواهد الانحدار المختارة أخفقت على الأساس ونجحت في الإصلاح؛ الجناح المستقل 61/61، وربط المستودع 2/2.
+- **الحدود:** حكم العقد لا يثبت ترخيص المحتوى أو صحة المعلومة الزراعية؛ يظل إدخال corpus ومراجعته عملًا منفصلًا. تبقى جميع المجالات الزراعية `NOT_RUN`.
