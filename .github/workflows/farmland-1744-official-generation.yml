@@ -34,10 +34,12 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install generation dependencies
+        id: install
         run: |
           python -m pip install -c constraints-ci-tools.txt ruff
           python -m pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 shapely==2.0.6 httpx==0.28.1 pydantic==2.13.4 'PyJWT[crypto]==2.15.0'
-      - name: Official regeneration on exact source
+      - name: Verify pinned source and format without semantic change
+        id: prepare
         shell: bash
         run: |
           set -euo pipefail
@@ -61,6 +63,11 @@ jobs:
           git commit -m "style: format activation envelope guard without semantic change"
           ruff check "${paths[@]}"
           ruff format --check "${paths[@]}"
+      - name: Generate and validate official artifacts
+        id: generate
+        shell: bash
+        run: |
+          set -euo pipefail
           python scripts/ci/guard_mutation_guard.py
           python scripts/ci/capability_traceability_report.py
           git add -- capabilities/generated
@@ -77,6 +84,11 @@ jobs:
           git -c core.whitespace=cr-at-eol diff --cached --check
           git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations
           git diff --cached --stat
+      - name: Package verified outputs
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
           mkdir -p "$RUNNER_TEMP/verified"
           git diff --cached --binary > "$RUNNER_TEMP/verified/generated.patch"
           if ! git diff --cached --quiet; then
@@ -91,5 +103,22 @@ jobs:
         with:
           name: verified-farmland-${{ matrix.pr }}-e42af5c8
           path: ${{ runner.temp }}/verified/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Record failure stage (no source or credentials)
+        if: failure()
+        env:
+          INSTALL_OUTCOME: ${{ steps.install.outcome }}
+          PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
+          GENERATE_OUTCOME: ${{ steps.generate.outcome }}
+          PACKAGE_OUTCOME: ${{ steps.package.outcome }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/diagnostics"
+          printf 'seed=%s\nbase=%s\ninstall=%s\nprepare=%s\ngenerate=%s\npackage=%s\n' "$SEED" "$BASE" "$INSTALL_OUTCOME" "$PREPARE_OUTCOME" "$GENERATE_OUTCOME" "$PACKAGE_OUTCOME" > "$RUNNER_TEMP/diagnostics/stages.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: failure()
+        with:
+          name: failure-stage-farmland-1744
+          path: ${{ runner.temp }}/diagnostics/
           if-no-files-found: error
           retention-days: 7
