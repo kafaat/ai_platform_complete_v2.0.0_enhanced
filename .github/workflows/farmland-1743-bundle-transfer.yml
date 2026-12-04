@@ -1,0 +1,53 @@
+name: Import verified Farmland 1743 Git bundle (transfer only)
+on:
+  push:
+    branches: [ci/import-farmland-1743-1957181e]
+    paths: ['.github/workflows/farmland-1743-bundle-transfer.yml']
+permissions: {}
+jobs:
+  transfer:
+    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/ci/import-farmland-1743-1957181e'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      SEED: 2e93e0a8144bd5c489f2a3bb0ffacc1fe438bc32
+      BASE: e42af5c8c529e843760092edcd5ab259835be859
+      CANDIDATE: 1957181e9ab965879801785141ca0d4f36da10c7
+      TREE: 4ed49af41fdaf89eb7c2c8b285496b562dd3a252
+      TRANSFER: audit/farmland-1743-generated-1957181e
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 2e93e0a8144bd5c489f2a3bb0ffacc1fe438bc32
+          fetch-depth: 0
+      - name: Verify immutable artifact and transfer Git objects only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/fix/farmland-stored-mpc-season-custody-20261203 | cut -f1)" = "$SEED"
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/15791932733/zip" > "$RUNNER_TEMP/verified.zip"
+          echo "0903c18b64d24ddce1cb10fd9098b72fef03ec953c60f46371a8471859d44a85  $RUNNER_TEMP/verified.zip" | sha256sum --check
+          mkdir "$RUNNER_TEMP/verified"
+          unzip -q "$RUNNER_TEMP/verified.zip" -d "$RUNNER_TEMP/verified"
+          diff -u <(printf '%s\n' "$CANDIDATE" "$TREE") "$RUNNER_TEMP/verified/identity"
+          diff -u <(printf '%s\n' "$SEED" "$BASE") "$RUNNER_TEMP/verified/source-base"
+          git bundle verify "$RUNNER_TEMP/verified/carrier.bundle"
+          git fetch "$RUNNER_TEMP/verified/carrier.bundle" refs/heads/measured
+          test "$(git rev-parse FETCH_HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse "$CANDIDATE^{tree}")" = "$TREE"
+          test "$(git rev-list --parents -n 1 "$CANDIDATE")" = "$CANDIDATE $SEED"
+          test "$(git diff --name-only "$SEED" "$CANDIDATE" | wc -l)" -eq 25
+          git diff --exit-code "$SEED" "$CANDIDATE" -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations
+          git diff --stat "$SEED" "$CANDIDATE"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/fix/farmland-stored-mpc-season-custody-20261203 | cut -f1)" = "$SEED"
+          git push origin "$CANDIDATE:refs/heads/$TRANSFER"
+          test "$(git ls-remote origin "refs/heads/$TRANSFER" | cut -f1)" = "$CANDIDATE"
+          echo "Verified transfer: $CANDIDATE / $TREE"
