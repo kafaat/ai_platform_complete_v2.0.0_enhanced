@@ -1,5 +1,5 @@
 {
-  "edge_count": 1203,
+  "edge_count": 1205,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -1693,6 +1693,16 @@
     },
     {
       "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_raster_read_pool.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -8842,6 +8852,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/test_raster_read_pool.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/cache_invalidation_worker.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -12050,9 +12070,9 @@
     "CALLS": 47,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 658,
+    "READS": 659,
     "ROUTES_TO": 82,
-    "WRITES": 409
+    "WRITES": 410
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -12067,8 +12087,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1068,
-      "resolved": 1067,
+      "observed": 1070,
+      "resolved": 1069,
       "unresolved_component_paths": 0
     }
   }

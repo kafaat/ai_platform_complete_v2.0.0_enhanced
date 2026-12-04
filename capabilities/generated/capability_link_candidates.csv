@@ -2562,6 +2562,7 @@ SAT-009,test,services/raster-service/test_raster_persistence_policy.py,3,applied
 SAT-009,test,services/raster-service/test_raster_pixel_geometry.py,3,applied
 SAT-009,test,services/raster-service/test_raster_publication_gate.py,3,applied
 SAT-009,test,services/raster-service/test_raster_quality_gate_wiring_static.py,3,applied
+SAT-009,test,services/raster-service/test_raster_read_pool.py,3,applied
 SAT-009,test,services/raster-service/test_raster_router_decomposition_guard.py,3,applied
 SAT-009,test,services/raster-service/test_raster_runtime_certification.py,3,applied
 SAT-009,test,services/raster-service/test_raster_topographic_qa.py,3,applied

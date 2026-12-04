@@ -4176,6 +4176,7 @@
         "services/raster-service/follow_up_runtime.py",
         "services/raster-service/routers/follow_up.py",
         "services/raster-service/test_cdse_backfill_recovery_pg.py",
+        "services/raster-service/test_raster_read_pool.py",
         "services/sahool-platform/api/canonical_water_state.py",
         "services/sahool-platform/api/field_aggregate_ports.py",
         "services/sahool-platform/api/field_context.py",
@@ -4254,6 +4255,7 @@
       "code_writers": [
         "services/field-management-service/tests/test_field_management_pg_isolation_integration.py",
         "services/raster-service/test_cdse_backfill_recovery_pg.py",
+        "services/raster-service/test_raster_read_pool.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/fields.py",

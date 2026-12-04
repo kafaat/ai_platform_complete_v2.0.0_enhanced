@@ -5315,7 +5315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8cf1a1258efac460119dcf445a0329503e4535f4af44e2c6780789be5a5519b2"
+          "content": "f442afdb78b40e72dbe5ecbca5f484efb80ad54332b82e0fa78148cf827ea117"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -23065,7 +23065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c2be3027bbf059097b4ef4da8bcd52530605714ad11d8bbffc6411d77e816c0b"
+          "content": "8868dcddc5e3a1f17e814400f51a967e83cbc65fa9f762660a9d49c80bf441d3"
         }
       ],
       "name": "services/raster-service/db_persist.py",
@@ -23335,7 +23335,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "215c5b07022a85ca0bba2f56f2416a999e4b01ceb9105bf5a0d87a69cb98552f"
+          "content": "1f95cc43c3576b826695d5eea022255e5afbd48553b0681b7fd25e737c7c3f22"
         }
       ],
       "name": "services/raster-service/raster_app_lifecycle.py",
@@ -23609,6 +23609,16 @@
         }
       ],
       "name": "services/raster-service/raster_quality.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3267b2fe519380bf65541907eff0f98a8098da3f4977aaf03a8a1c1abb7fffcf"
+        }
+      ],
+      "name": "services/raster-service/raster_read_pool.py",
       "type": "file"
     },
     {
@@ -25159,6 +25169,16 @@
         }
       ],
       "name": "services/raster-service/test_raster_quality_gate_wiring_static.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "379dedf9d8fc72456da1413525dcd4e689c23e56e0a2f8bd38d2ef3f7f258a52"
+        }
+      ],
+      "name": "services/raster-service/test_raster_read_pool.py",
       "type": "file"
     },
     {

@@ -5824,6 +5824,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/raster-service/raster_read_pool.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/raster-service/raster_runtime_state.py",
     "kind": "backend"
   },
@@ -6081,6 +6085,10 @@
   },
   {
     "path": "services/raster-service/test_raster_quality_gate_wiring_static.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/raster-service/test_raster_read_pool.py",
     "kind": "tests"
   },
   {
