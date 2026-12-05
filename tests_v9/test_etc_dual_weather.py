@@ -76,15 +76,14 @@ async def test_resolve_weather_autofetch_without_coords_raises_422():
     assert ei.value.status_code == 422
 
 
-def _stub_weather_service(monkeypatch, *, daily: dict, current: dict) -> None:
+def _stub_weather_service(monkeypatch, *, daily: dict) -> None:
     """W1-22: الجلبُ الحيُّ من weather-service — يُستبدَل **النقلُ** وحدَه (`weather_get_json`)
-    فتمرّ المشاهدةُ بالمُحوِّل الحقيقيّ (`forecast_readings`/`current_reading`) لا بكائنٍ
+    فتمرّ المشاهدةُ بالمُحوِّل الحقيقيّ (`forecast_readings`) لا بكائنٍ
     مصنوعٍ باليد يتجاوز الحافّة. والغيابُ مفتاحٌ غائبٌ عن المشاهدة كما يُصدِرها المالك."""
     from api import weather_service_client
 
     async def fake_weather_get_json(path, **_kw):
-        if path.endswith("/current"):
-            return {"wind_direction_deg": 90.0, "time": "t", **current}
+        assert path.endswith("/forecast")
         return {"days": [{"date": "2026-03-01", **daily}]}
 
     monkeypatch.setattr(weather_service_client, "weather_get_json", fake_weather_get_json)
@@ -94,6 +93,8 @@ _FULL_DAILY = {
     "temp_max_c": 34.0,
     "temp_min_c": 18.0,
     "wind_max_ms": 2.0,
+    "wind_mean_10m_ms": 2.0,
+    "rh_mean_pct": 45.0,
     "solar_radiation_mj_m2": 24.0,
 }
 
@@ -104,12 +105,14 @@ async def test_live_fetch_refuses_to_build_weather_from_absent_temperatures(monk
     قبل الإصلاح: يومٌ بلا حرارتين ورطوبة ⇒ `WeatherDay(0.0, 0.0, 0.0 …)` بمصدر `open-meteo`،
     فيُحسَب ETc من طقسٍ لم يُرصَد. الآن ٥٠٣ يُسمّي كلَّ ناقص.
     """
-    daily = {k: v for k, v in _FULL_DAILY.items() if not k.startswith("temp_")}
-    _stub_weather_service(monkeypatch, daily=daily, current={})
+    daily = {
+        k: v for k, v in _FULL_DAILY.items() if not k.startswith("temp_") and k != "rh_mean_pct"
+    }
+    _stub_weather_service(monkeypatch, daily=daily)
     with pytest.raises(HTTPException) as ei:
         await _resolve_weather(EtcDualRequest(), field_lat=15.0, field_lon=44.0)
     assert ei.value.status_code == 503
-    for name in ("temp_max_c", "temp_min_c", "humidity_pct"):
+    for name in ("temp_max_c", "temp_min_c", "rh_mean_pct"):
         assert name in str(ei.value.detail), f"الناقصُ {name} لم يُسمَّ"
 
 
@@ -117,8 +120,7 @@ async def test_live_fetch_keeps_an_observed_zero_and_builds_weather(monkeypatch)
     """النقيض: `0°م` و`0٪` قياسان مرصودان — يُبنى بهما الطقس ولا يُرفَضان غياباً."""
     _stub_weather_service(
         monkeypatch,
-        daily={**_FULL_DAILY, "temp_min_c": 0.0},
-        current={"humidity_pct": 0.0},
+        daily={**_FULL_DAILY, "temp_min_c": 0.0, "rh_mean_pct": 0.0},
     )
     weather, source = await _resolve_weather(EtcDualRequest(), field_lat=15.0, field_lon=44.0)
     assert source == "weather-service", "live weather must come from weather-service"
@@ -127,19 +129,18 @@ async def test_live_fetch_keeps_an_observed_zero_and_builds_weather(monkeypatch)
 
 async def test_live_fetch_refuses_unmeasured_wind(monkeypatch):
     """Provider absence must stop at the boundary before entering WeatherDay."""
-    daily = {k: v for k, v in _FULL_DAILY.items() if k != "wind_max_ms"}
-    _stub_weather_service(monkeypatch, daily=daily, current={"humidity_pct": 45.0})
+    daily = {k: v for k, v in _FULL_DAILY.items() if k != "wind_mean_10m_ms"}
+    _stub_weather_service(monkeypatch, daily=daily)
     with pytest.raises(HTTPException) as ei:
         await _resolve_weather(EtcDualRequest(), field_lat=15.0, field_lon=44.0)
     assert ei.value.status_code == 503
-    assert "wind_max_ms" in str(ei.value.detail)
+    assert "wind_mean_10m_ms" in str(ei.value.detail)
 
 
 async def test_live_fetch_preserves_measured_calm_wind(monkeypatch):
     _stub_weather_service(
         monkeypatch,
-        daily={**_FULL_DAILY, "wind_max_ms": 0.0},
-        current={"humidity_pct": 45.0},
+        daily={**_FULL_DAILY, "wind_mean_10m_ms": 0.0},
     )
     weather, source = await _resolve_weather(EtcDualRequest(), field_lat=15.0, field_lon=44.0)
     assert source == "weather-service", "live weather must come from weather-service"

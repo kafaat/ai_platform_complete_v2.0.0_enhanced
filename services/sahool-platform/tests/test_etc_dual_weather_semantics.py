@@ -1,0 +1,176 @@
+"""AGR-001: daily ETc uses daily humidity and mean wind converted from 10 m to 2 m.
+
+Only transport/database edges are replaced. The owner-view adapter, route and ET0
+client execute their real source, so losing a field at any seam breaks the tests.
+"""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+
+import api.main  # noqa: F401 — initialise the router registry before individual routers
+import pytest
+from api import weather_service_client
+from api.routers import etc_dual
+from fastapi import HTTPException
+
+pytestmark = pytest.mark.unit
+
+DAILY = {
+    "date": "2026-06-29",
+    "temp_max_c": 34.0,
+    "temp_min_c": 18.0,
+    "wind_max_ms": 10.0,
+    "wind_mean_10m_ms": 2.0,
+    "rh_mean_pct": 55.0,
+    "solar_radiation_mj_m2": 24.0,
+}
+
+
+def _weather_transport(monkeypatch, day, *, current_humidity=20.0):
+    paths = []
+
+    async def get_json(path, **_kwargs):
+        paths.append(path)
+        if path.endswith("/current"):
+            return {"humidity_pct": current_humidity}
+        assert path.endswith("/forecast")
+        return {"days": [day]}
+
+    monkeypatch.setattr(weather_service_client, "weather_get_json", get_json)
+    return paths
+
+
+def test_daily_adapter_retains_mean_measurements():
+    day = weather_service_client.daily_from_view({"days": [DAILY]})[0]
+    assert day.wind_mean_10m_ms == 2.0
+    assert day.rh_mean_pct == 55.0
+    assert day.wind_max_ms == 10.0  # still available for consumers of daily maxima
+
+
+@pytest.mark.parametrize("current_humidity,maximum_wind", [(20.0, 10.0), (80.0, 200.0)])
+async def test_daily_weather_is_independent_of_current_humidity_and_maximum_wind(
+    monkeypatch, current_humidity, maximum_wind
+):
+    paths = _weather_transport(
+        monkeypatch,
+        {**DAILY, "wind_max_ms": maximum_wind},
+        current_humidity=current_humidity,
+    )
+    weather, source = await etc_dual._resolve_weather(
+        etc_dual.EtcDualRequest(day_of_year=180), field_lat=15.5, field_lon=44.0
+    )
+    assert source == "weather-service"
+    # FAO-56 Eq. 47: 2 m/s at 10 m becomes approximately 1.496 m/s at 2 m.
+    assert weather.wind_speed_m_s == pytest.approx(1.496, abs=0.0005)
+    assert weather.humidity_pct == 55.0
+    assert weather.day_of_year == 180
+    assert len(paths) == 1 and paths[0].endswith("/forecast")
+
+
+@pytest.mark.parametrize(
+    "field,bad_value",
+    [
+        ("wind_mean_10m_ms", None),
+        ("wind_mean_10m_ms", -1.0),
+        ("wind_mean_10m_ms", float("nan")),
+        ("wind_mean_10m_ms", float("inf")),
+        ("wind_mean_10m_ms", True),
+        ("rh_mean_pct", None),
+        ("rh_mean_pct", -1.0),
+        ("rh_mean_pct", 101.0),
+        ("rh_mean_pct", float("nan")),
+        ("rh_mean_pct", float("inf")),
+        ("rh_mean_pct", True),
+    ],
+)
+async def test_invalid_daily_means_cannot_borrow_a_maximum_or_current_reading(
+    monkeypatch, field, bad_value
+):
+    _weather_transport(monkeypatch, {**DAILY, field: bad_value})
+    with pytest.raises(HTTPException) as error:
+        await etc_dual._resolve_weather(etc_dual.EtcDualRequest(), field_lat=15.5, field_lon=44.0)
+    assert error.value.status_code == 503
+    assert field in str(error.value.detail)
+
+
+@pytest.mark.parametrize("field", ["wind_mean_10m_ms", "rh_mean_pct"])
+async def test_absent_daily_mean_is_reported_even_when_other_statistics_exist(monkeypatch, field):
+    _weather_transport(monkeypatch, {key: value for key, value in DAILY.items() if key != field})
+    with pytest.raises(HTTPException) as error:
+        await etc_dual._resolve_weather(etc_dual.EtcDualRequest(), field_lat=15.5, field_lon=44.0)
+    assert error.value.status_code == 503
+    assert field in str(error.value.detail)
+
+
+@pytest.mark.parametrize("humidity", [0.0, 100.0])
+async def test_observed_calm_and_humidity_endpoints_remain_valid(monkeypatch, humidity):
+    _weather_transport(monkeypatch, {**DAILY, "wind_mean_10m_ms": 0.0, "rh_mean_pct": humidity})
+    weather, source = await etc_dual._resolve_weather(
+        etc_dual.EtcDualRequest(), field_lat=15.5, field_lon=44.0
+    )
+    assert source == "weather-service"
+    assert weather.wind_speed_m_s == 0.0
+    assert weather.humidity_pct == humidity
+
+
+async def test_route_sends_daily_inputs_to_existing_et0_owner_and_uses_its_result(monkeypatch):
+    _weather_transport(monkeypatch, DAILY)
+    posted = []
+
+    async def post_json(path, *, json_body, tenant_id):
+        posted.append((path, json_body, tenant_id))
+        return {
+            "product": "et0",
+            "unit": "mm/day",
+            "et0_mm": 5.63,
+            "method": "fao56_penman_monteith",
+            "quality_status": "validated",
+            "input_completeness": 1.0,
+            "formula_version": "test-owner",
+            "valid_time": None,
+            "weather_snapshot_id": "test-snapshot",
+            "missing_inputs": [],
+            "invalid_inputs": [],
+            "limitations": [],
+        }
+
+    class FieldConnection:
+        async def fetchrow(self, _sql, _field_id):
+            return {"crop": "sorghum", "planting_date": None, "lat": 15.5, "lon": 44.0}
+
+    @asynccontextmanager
+    async def tenant_connection(_user):
+        yield FieldConnection()
+
+    async def assert_field(_connection, _field_id):
+        return None
+
+    async def freshness(_connection, _field_id):
+        return {}
+
+    monkeypatch.setattr(weather_service_client, "weather_post_json", post_json)
+    monkeypatch.setattr(etc_dual.platform_runtime, "_DB_POOL", object())
+    monkeypatch.setattr(etc_dual, "tenant_connection", tenant_connection)
+    monkeypatch.setattr(etc_dual, "_assert_field_in_tenant", assert_field)
+    monkeypatch.setattr(etc_dual, "gather_field_freshness", freshness)
+    result = await etc_dual.field_etc_dual(
+        etc_dual.EtcDualRequest(
+            day_of_year=180,
+            elevation_m=1800.0,
+            days_after_planting=30,
+            prefer_fresh_ndvi=False,
+        ),
+        field_id="field-weather-test",
+        user=SimpleNamespace(tenant_id="tenant-weather-test"),
+    )
+    assert len(posted) == 1
+    path, inputs, tenant_id = posted[0]
+    assert path == "/v1/weather/agro/et0" and tenant_id == "tenant-weather-test"
+    assert inputs["wind_2m_ms"] == pytest.approx(1.496, abs=0.0005)
+    assert inputs["rh_mean_pct"] == 55.0
+    assert inputs["solar_rad_mj_m2"] == 24.0
+    assert result["weather_source"] == "weather-service"
+    assert result["et0_mm"] == result["et0"]["et0_mm"] == 5.63
+    assert result["et0"]["weather_snapshot_id"] == "test-snapshot"

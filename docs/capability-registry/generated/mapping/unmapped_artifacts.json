@@ -1016,6 +1016,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/hooks/useAuth.sessionLifecycle.test.ts",
+    "kind": "tests"
+  },
+  {
     "path": "frontend/src/hooks/useAuth.test.ts",
     "kind": "tests"
   },
@@ -4268,6 +4272,14 @@
     "kind": "tests"
   },
   {
+    "path": "mobile/sahool_app/test/core/cached_loader_session_cleanup_integration_test.dart",
+    "kind": "tests"
+  },
+  {
+    "path": "mobile/sahool_app/test/core/cached_loader_session_lifecycle_test.dart",
+    "kind": "tests"
+  },
+  {
     "path": "mobile/sahool_app/test/core/core_widgets_test.dart",
     "kind": "tests"
   },
@@ -4286,6 +4298,10 @@
   {
     "path": "mobile/sahool_app/test/core/local_commit_server.dart",
     "kind": "mobile"
+  },
+  {
+    "path": "mobile/sahool_app/test/core/logout_session_lifecycle_test.dart",
+    "kind": "tests"
   },
   {
     "path": "mobile/sahool_app/test/core/offline_cache_corruption_test.dart",
@@ -4313,6 +4329,10 @@
   },
   {
     "path": "mobile/sahool_app/test/core/session_store_generation_test.dart",
+    "kind": "tests"
+  },
+  {
+    "path": "mobile/sahool_app/test/core/websocket_session_lifecycle_test.dart",
     "kind": "tests"
   },
   {
@@ -9108,6 +9128,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_etc_dual_weather_semantics.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_event_catalog.py",
     "kind": "tests"
   },
@@ -9169,6 +9193,10 @@
   },
   {
     "path": "services/sahool-platform/tests/test_fao56_agronomic_validation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_fao56_texture_alias_contract.py",
     "kind": "tests"
   },
   {
@@ -10421,6 +10449,10 @@
   },
   {
     "path": "services/soil-service/test_soil_p5_certification.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_p5_certification_route.py",
     "kind": "tests"
   },
   {

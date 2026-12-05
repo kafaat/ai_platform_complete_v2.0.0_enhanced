@@ -28,6 +28,7 @@ from api.platform_runtime import (
     require_permission,
     tenant_connection,
 )
+from shared.agronomy.numeric_validation import FiniteNumber, FiniteNumericInput
 
 router = APIRouter()
 
@@ -429,15 +430,15 @@ async def apply_region_adaptation_from_evidence(
     return proposal
 
 
-class ProposeValuesRequest(BaseModel):
-    raw_fraction: float | None = None
-    root_depth_m: float | None = None
-    kc_dyn_min: float | None = None
-    kc_dyn_max: float | None = None
-    forecast_infiltration: float | None = None
-    yield_uncertainty: float | None = None
-    price_uncertainty: float | None = None
-    uptake_fractions: dict[str, float] | None = None
+class ProposeValuesRequest(FiniteNumericInput):
+    raw_fraction: FiniteNumber | None = None
+    root_depth_m: FiniteNumber | None = None
+    kc_dyn_min: FiniteNumber | None = None
+    kc_dyn_max: FiniteNumber | None = None
+    forecast_infiltration: FiniteNumber | None = None
+    yield_uncertainty: FiniteNumber | None = None
+    price_uncertainty: FiniteNumber | None = None
+    uptake_fractions: dict[str, FiniteNumber] | None = None
     source_ar: str | None = None
 
 

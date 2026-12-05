@@ -182,8 +182,8 @@ class AuthApi {
     );
   }
 
-  /// خروج كامل: إلغاء رمز الدفع، إبطال الجلسة خادميّاً، ثمّ تفكيك محلّيّ
-  /// (WebSocket، الكاش، تنظيفات الميزات عبر SessionScope، التوكنات).
+  /// خروج كامل: إبطال محليّ فوريّ وتنظيف الحالة، مع إبطال الجلسة ورمز الدفع
+  /// خادميّاً بأفضل جهد باستخدام بيانات الجلسة المنتهية وحدها.
   Future<void> logout() => ApiService.instance.logout(
     refreshToken: AuthService.instance.refreshToken,
   );

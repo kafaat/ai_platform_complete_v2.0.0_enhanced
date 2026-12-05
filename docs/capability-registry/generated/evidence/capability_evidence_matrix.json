@@ -5978,6 +5978,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_irrigation_calibration_finite_inputs.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_manual_irrigation_source_boundary.py",
           "signal": "pytest.mark.unit"
         },
@@ -5992,6 +5997,7 @@
         "mobile/sahool_app/test/features/irrigation/recommendation_test.dart",
         "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py",
         "services/sahool-platform/tests/test_irrigation_ac1_binding.py",
+        "services/sahool-platform/tests/test_irrigation_calibration_finite_inputs.py",
         "services/sahool-platform/tests/test_manual_irrigation_source_boundary.py",
         "tests_v9/test_irrigation_recommendation_policy.py"
       ]

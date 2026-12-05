@@ -12,6 +12,11 @@ from __future__ import annotations
 
 # نطبّع المنطقة عبر الطبقة الأمّ (نفس مفاتيح/مرادفات `api.calibration`).
 from api.calibration import normalize_region
+from shared.agronomy.numeric_validation import (
+    NumericInputError,
+    finite_number,
+    json_safe_numeric_evidence,
+)
 
 # الحقل → (الحدّ الأدنى، الحدّ الأعلى، هل الأدنى مفتوح، هل الأعلى مفتوح).
 # مفتوح = استبعاد الحدّ (strict)؛ مغلق = شموله.
@@ -30,6 +35,10 @@ _UPTAKE_KEYS = {"initial", "development", "mid", "late"}
 
 def _check_bounds(field: str, value: float) -> str | None:
     """يُرجع سبب رفض عربيّاً إن خرجت القيمة عن المدى، وإلّا None."""
+    try:
+        value = finite_number(value, field)
+    except NumericInputError:
+        return "القيمة يجب أن تكون رقماً منتهياً"
     lo, hi, lo_open, hi_open = _BOUNDS[field]
     lo_bad = value <= lo if lo_open else value < lo
     hi_bad = value >= hi if hi_open else value > hi
@@ -49,6 +58,10 @@ def _validate_uptake(value: object) -> tuple[dict[str, float] | None, str | None
     for k, v in value.items():
         if not isinstance(v, (int, float)) or isinstance(v, bool):
             return None, f"قيمة نِسبة الامتصاص لـ{k} يجب أن تكون رقماً"
+        try:
+            finite_number(v, f"uptake_fractions.{k}")
+        except NumericInputError:
+            return None, f"قيمة نِسبة الامتصاص لـ{k} يجب أن تكون رقماً منتهياً"
         if v < 0.0 or v > 1.0:
             return None, f"نِسبة الامتصاص لـ{k} خارج المدى [0، 1]"
     total = sum(float(v) for v in value.values())
@@ -83,7 +96,7 @@ def validate_region_calibration(region: str, values: dict, source_ar: str | None
                 {"field": field, "value": value, "reason_ar": "القيمة يجب أن تكون رقماً"}
             )
             continue
-        reason = _check_bounds(field, float(value))
+        reason = _check_bounds(field, value)
         if reason is None:
             accepted[field] = float(value)
         else:
@@ -116,7 +129,7 @@ def validate_region_calibration(region: str, values: dict, source_ar: str | None
     return {
         "region": key,
         "accepted": accepted,
-        "rejected": rejected,
+        "rejected": json_safe_numeric_evidence(rejected),
         "override_block": dict(accepted),
         "validated": validated,
         "source_ar": source_ar or None,

@@ -7,7 +7,7 @@ DEC-005,Dispatch authorization,decision,decision-service,1,18,18,0,0,5,67,"ui,mo
 DEC-006,Execution receipt,decision,decision-service,1,1,2,0,0,1,67,"ui,mobile"
 DEC-007,Outcome recording,decision,decision-service,1,13,14,0,0,5,67,"ui,mobile"
 DEC-008,Learning attribution,decision,decision-service,1,4,1,0,1,1,83,ui
-DEC-009,Model calibration,decision,decision-service,1,21,13,1,0,5,83,mobile
+DEC-009,Model calibration,decision,decision-service,1,21,14,1,0,5,83,mobile
 DEC-010,Model lifecycle and activation,decision,decision-service,1,11,10,0,0,7,67,"ui,mobile"
 FM-001,Tenant and organization management,farm_management,auth+field-management-service,2,36,25,1,9,8,100,
 FM-002,Farm registry,farm_management,field-management-service,1,37,25,0,20,5,83,ui

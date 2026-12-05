@@ -73,17 +73,17 @@ from api.soil_hydraulic_client import get_field_waterlogging
 from api.soil_water import soil_water_params
 from api.weather_advice import precipitation_incomplete_detail
 from api.weather_service_client import (
-    et0_provenance as _et0_provenance,
-)
-from api.weather_service_client import (
+    et0_provenance,
     et0_unavailable_field_response,
     et0_unavailable_http_exception,
     field_irrigation_weather_snapshot,
     get_weather_forecast,
+    require_finite_et0_mm,
 )
 from api.weather_service_client import (
     get_irrigation_et0_product as _engine_et0,
 )
+from shared.agronomy.numeric_validation import NumericInputError
 
 router = APIRouter()
 
@@ -154,33 +154,40 @@ async def irrigation_recommendation(
     if et0_mm is None:
         # المحرّك رفض مُدخَلاً مستحيلاً (422) أو لم يُعِد ET0 (503) — لا float(None) ⇒ 500.
         raise et0_unavailable_http_exception(et0_prod)
-    recommendation = recommend_irrigation(
-        et0_mm=et0_mm,
-        crop=req.crop,
-        stage=req.stage,
-        rain_recent_mm=req.rain_recent_mm,
-        forecast_rain_mm=req.forecast_rain_mm,
-        **req.soil_moisture_inputs(),
-        kc_override=req.kc_override,
-        soil_ece=req.soil_ece,
-        soil_ec_age_days=req.soil_ec_age_days,
-        crop_salt_tolerance_ece=req.crop_salt_tolerance_ece,
-        salt_slope_pct=req.salt_slope_pct,
-        water_ec=req.water_ec,
-        drainage=req.drainage,
-        irrigation_efficiency=req.irrigation_efficiency,
-        depletion_mm=req.depletion_mm,
-        taw_mm=req.taw_mm,
-        raw_fraction=req.raw_fraction,
-        water_stress_class=req.water_stress_class,
-        policy=req.policy,
-        water_price_per_m3=req.water_price_per_m3,
-        yield_value_per_ha=req.yield_value_per_ha,
-    )
+    et0_mm = require_finite_et0_mm(et0_mm)
+    try:
+        recommendation = recommend_irrigation(
+            et0_mm=et0_mm,
+            crop=req.crop,
+            stage=req.stage,
+            rain_recent_mm=req.rain_recent_mm,
+            forecast_rain_mm=req.forecast_rain_mm,
+            **req.soil_moisture_inputs(),
+            kc_override=req.kc_override,
+            soil_ece=req.soil_ece,
+            soil_ec_age_days=req.soil_ec_age_days,
+            crop_salt_tolerance_ece=req.crop_salt_tolerance_ece,
+            salt_slope_pct=req.salt_slope_pct,
+            water_ec=req.water_ec,
+            drainage=req.drainage,
+            irrigation_efficiency=req.irrigation_efficiency,
+            depletion_mm=req.depletion_mm,
+            taw_mm=req.taw_mm,
+            raw_fraction=req.raw_fraction,
+            water_stress_class=req.water_stress_class,
+            policy=req.policy,
+            water_price_per_m3=req.water_price_per_m3,
+            yield_value_per_ha=req.yield_value_per_ha,
+        )
+    except NumericInputError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"error": "invalid_irrigation_numeric_input", "message": str(exc)},
+        ) from exc
     return {
         **recommendation,
         "et0": {
-            **declare_assumed_latitude(_et0_provenance(et0_prod), latitude_source),
+            **declare_assumed_latitude(et0_provenance(et0_prod), latitude_source),
             "day_of_year": day_of_year,
             "day_of_year_source": day_of_year_source,
         },
@@ -549,23 +556,34 @@ async def field_irrigation_recommendation(
         )
     evidence_ids.append(f"weather-engine-et0:{et0_prod.get('weather_snapshot_id')}")
 
-    rec = recommend_irrigation(
-        et0_mm=et0_mm,
-        crop=crop,
-        stage=stage,
-        # G1: Kc اليوميّ (FAO-56) من عمر المحصول — لا قيمة المرحلة الواحدة لكامل المرحلة.
-        kc_override=stage_kc(resolve_crop_id(crop), days_since_sowing),
-        rain_recent_mm=wx["rain_recent_mm"],
-        forecast_rain_mm=wx["forecast_rain_mm"],
-        depletion_mm=depletion_mm,
-        taw_mm=taw_mm,
-        raw_fraction=sw["raw_fraction"],
-        water_stress_class=water_stress_class,
-        policy=req.policy,
-        water_price_per_m3=req.water_price_per_m3,
-        yield_value_per_ha=req.yield_value_per_ha,
-        waterlogging=await get_field_waterlogging(getattr(user, "tenant_id", None), field_id),
-    )
+    et0_mm = require_finite_et0_mm(et0_mm)
+    try:
+        rec = recommend_irrigation(
+            et0_mm=et0_mm,
+            crop=crop,
+            stage=stage,
+            # G1: Kc اليوميّ (FAO-56) من عمر المحصول — لا قيمة المرحلة الواحدة لكامل المرحلة.
+            kc_override=stage_kc(resolve_crop_id(crop), days_since_sowing),
+            rain_recent_mm=wx["rain_recent_mm"],
+            forecast_rain_mm=wx["forecast_rain_mm"],
+            depletion_mm=depletion_mm,
+            taw_mm=taw_mm,
+            raw_fraction=sw["raw_fraction"],
+            water_stress_class=water_stress_class,
+            policy=req.policy,
+            water_price_per_m3=req.water_price_per_m3,
+            yield_value_per_ha=req.yield_value_per_ha,
+            waterlogging=await get_field_waterlogging(getattr(user, "tenant_id", None), field_id),
+        )
+    except NumericInputError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "invalid_irrigation_numeric_input",
+                "source": "field_data",
+                "message": str(exc),
+            },
+        ) from exc
 
     if withhold_unproven_not_due(rec, forecast_rain):  # same policy trigger as the verdict
         limits = [*state["limitations"], LIMIT_NOT_DUE_UNPROVEN]
@@ -649,7 +667,7 @@ async def field_irrigation_recommendation(
             confidence=confidence,
             evidence_ids=evidence_ids,
             et0_snapshot_id=et0_prod.get("weather_snapshot_id"),
-            et0_product=_et0_provenance(et0_prod),
+            et0_product=et0_provenance(et0_prod),
             weather_valid_time=wx.get("valid_time"),
             taw_source=taw_source,
             applied_status=applied_status,
@@ -746,7 +764,7 @@ async def field_irrigation_recommendation(
             "forecast_hold": rec["forecast_hold"],
             "policy_knobs": rec["policy_knobs"],
         },
-        "et0": _et0_provenance(et0_prod),
+        "et0": et0_provenance(et0_prod),
         "weather": {
             "source": wx["source"],
             "valid_time": wx.get("valid_time"),

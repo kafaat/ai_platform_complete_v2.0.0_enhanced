@@ -45,7 +45,24 @@ enum SendResult {
 
 class WebSocketService {
   static final WebSocketService instance = WebSocketService._internal();
-  WebSocketService._internal();
+  WebSocketService._internal() : _connectSocket = _openSocket;
+
+  @visibleForTesting
+  WebSocketService.forTesting({
+    required Future<WebSocket> Function(String url) connectSocket,
+  }) : _connectSocket = connectSocket;
+
+  final Future<WebSocket> Function(String url) _connectSocket;
+
+  static Future<WebSocket> _openSocket(String url) {
+    // F01: Allow self-signed in debug.
+    if (kDebugMode) {
+      final client = HttpClient()
+        ..badCertificateCallback = (cert, host, port) => true;
+      return WebSocket.connect(url, customClient: client);
+    }
+    return WebSocket.connect(url);
+  }
 
   WebSocket? _socket;
   Timer? _pingTimer;
@@ -64,9 +81,10 @@ class WebSocketService {
 
   bool _intentionalClose = false;
   bool _disposedForLogout = false;
+  int _connectionAttempt = 0;
   int _reconnectAttempts = 0;
-  static const _maxReconnects = 10;  // F02: max attempts
-  static const _maxQueueSize  = 100; // F05: message queue
+  static const _maxReconnects = 10; // F02: max attempts
+  static const _maxQueueSize = 100; // F05: message queue
 
   // F05: Message queue for offline state
   final List<Map<String, dynamic>> _messageQueue = [];
@@ -81,12 +99,18 @@ class WebSocketService {
 
   Future<void> connect() async {
     if (_socket != null) return;
+    final generation = AuthService.instance.sessionGeneration;
+    final attempt = ++_connectionAttempt;
+    bool isCurrent() =>
+        attempt == _connectionAttempt &&
+        generation == AuthService.instance.sessionGeneration;
     // رمز وصول منتهٍ مع رمز تحديث محفوظ ⇒ جدّده أوّلاً (تحديث موحّد مع Dio،
     // فلا يُستهلَك رمز التحديث أحاديّ الاستعمال مرّتين). كان الاتّصال يتوقّف
     // نهائيّاً بعد أوّل انتهاء للتوكن.
     if (!AuthService.instance.isAuthenticated &&
         AuthService.instance.refreshToken != null) {
       await ApiClient.instance.validAccessToken();
+      if (!isCurrent()) return;
     }
     if (!AuthService.instance.isAuthenticated) {
       if (AuthService.instance.refreshToken != null) {
@@ -106,29 +130,29 @@ class WebSocketService {
       final url = _wsUrl;
       _logger.d('WS connecting: $url');
 
-      // F01: Allow self-signed in debug
-      WebSocket ws;
-      if (kDebugMode) {
-        final client = HttpClient()
-          ..badCertificateCallback = (cert, host, port) => true;
-        ws = await WebSocket.connect(url, customClient: client);
-      } else {
-        ws = await WebSocket.connect(url);
+      final ws = await _connectSocket(url);
+      // Logout or a newer connection invalidates this attempt. Close only its
+      // local transport; never attach it or borrow the next session's token.
+      if (!isCurrent()) {
+        await ws.close(WebSocketStatus.normalClosure, 'stale-connect');
+        return;
       }
-
-      _socket = ws;
-      _reconnectAttempts = 0;
-      _logger.i('WS connected ✅');
 
       // أوّلاً: إطار المصادقة (التوكن في الرسالة الأولى لا في الرابط). الخادم يتحقّق
       // منه قبل تقديم أيّ أحداث ويعتمد sub من الـJWT (يتجاهل أيّ user_id من العميل).
       final token = AuthService.instance.token;
       if (token == null || !AuthService.instance.isAuthenticated) {
-        _logger.w('WS auth skipped: token disappeared or expired after connect');
-        await _socket?.close(WebSocketStatus.policyViolation, 'missing-auth');
-        _socket = null;
+        _logger.w(
+          'WS auth skipped: token disappeared or expired after connect',
+        );
+        await ws.close(WebSocketStatus.policyViolation, 'missing-auth');
         return;
       }
+      // No await between the ownership check, assignment, and auth frame. Token
+      // refresh within this generation is allowed and uses its current token.
+      _socket = ws;
+      _reconnectAttempts = 0;
+      _logger.i('WS connected ✅');
       _socket!.add(json.encode({'type': 'auth', 'token': token}));
 
       // Flush queued messages
@@ -139,6 +163,7 @@ class WebSocketService {
 
       _socket!.listen(
         (data) {
+          if (!identical(_socket, ws)) return;
           try {
             final msg = json.decode(data as String) as Map<String, dynamic>;
             if (msg['type'] == 'ping') {
@@ -149,12 +174,14 @@ class WebSocketService {
           } catch (_) {}
         },
         onDone: () {
+          if (!identical(_socket, ws)) return;
           _logger.w('WS closed');
           _socket = null;
           _pingTimer?.cancel();
           if (!_intentionalClose) _scheduleReconnect();
         },
         onError: (e) {
+          if (!identical(_socket, ws)) return;
           _logger.e('WS error: $e');
           _socket = null;
           _pingTimer?.cancel();
@@ -167,8 +194,9 @@ class WebSocketService {
           _socket!.add(json.encode({'type': 'ping'}));
         }
       });
-
     } catch (e) {
+      // A failed old handshake (or its close) must not clear B or reconnect A.
+      if (!isCurrent()) return;
       _logger.e('WS connect failed: $e');
       _socket = null;
       if (!_intentionalClose) _scheduleReconnect();
@@ -179,7 +207,9 @@ class WebSocketService {
     // F02: Max reconnect attempts — بعدها نتوقّف عن المؤقّت ذاتيّاً، ويستأنف
     // [ensureConnected] عند عودة الشبكة أو التطبيق إلى المقدّمة.
     if (_reconnectAttempts >= _maxReconnects) {
-      _logger.e('WS: max reconnect attempts reached — waiting for resume/connectivity');
+      _logger.e(
+        'WS: max reconnect attempts reached — waiting for resume/connectivity',
+      );
       return;
     }
     _reconnectTimer?.cancel();
@@ -188,7 +218,9 @@ class WebSocketService {
       seconds: (2 * (_reconnectAttempts + 1)).clamp(2, 60),
     );
     _reconnectAttempts++;
-    _logger.d('WS reconnect in ${delay.inSeconds}s (attempt $_reconnectAttempts)');
+    _logger.d(
+      'WS reconnect in ${delay.inSeconds}s (attempt $_reconnectAttempts)',
+    );
     _reconnectTimer = Timer(delay, connect);
   }
 
@@ -240,14 +272,17 @@ class WebSocketService {
 
   // F04: Proper dispose
   Future<void> dispose() async {
+    _connectionAttempt++;
+    final socket = _socket;
+    _socket = null;
     _intentionalClose = true;
     _disposedForLogout = true;
     _pingTimer?.cancel();
     _reconnectTimer?.cancel();
-    await _socket?.close(WebSocketStatus.normalClosure);
-    _socket = null;
     _messageQueue.clear();
     _reconnectAttempts = 0;
+    // Closing an old transport must not clear a connection opened meanwhile.
+    await socket?.close(WebSocketStatus.normalClosure);
     _logger.d('WS disposed');
   }
 

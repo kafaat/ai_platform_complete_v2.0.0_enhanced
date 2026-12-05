@@ -22,6 +22,7 @@ from api.irrigation_logic import (  # noqa: F401  (re-export)
     valve_close_volume_conflict,
 )
 from api.irrigation_recommendation_policy import validate_irrigation_efficiency
+from shared.agronomy.numeric_validation import FiniteInteger, FiniteNumber, FiniteNumericInput
 from shared.weather_input_contract import Et0WeatherInput
 
 
@@ -64,22 +65,22 @@ def _parse_time(value: str):
         ) from None
 
 
-class IrrigationRecommendationRequest(Et0WeatherInput):
+class IrrigationRecommendationRequest(FiniteNumericInput, Et0WeatherInput):
     crop: str | None = None
     stage: str = "mid"  # initial|development|mid|late
     t_min_c: StrictFloat
     t_max_c: StrictFloat
     # **إلزاميّتان بلا افتراضٍ صفريّ.** عميلٌ يُغفِلهما كان يحصل على توصيةٍ محسوبةٍ على
     # «لا مطر» بلا أن يعلم — وهو الانحياز الذي يُغرِق. الحذفُ الآن ⇒ ٥٠٣ صريحة.
-    rain_recent_mm: float | None = None
-    forecast_rain_mm: float | None = None
-    soil_moisture_pct: float | None = None
+    rain_recent_mm: FiniteNumber | None = None
+    forecast_rain_mm: FiniteNumber | None = None
+    soil_moisture_pct: FiniteNumber | None = None
     # SOIL-MOISTURE-ELIGIBILITY-01: الوحدة غير المُرسَلة ⇒ ``undeclared`` (استشاريّة، لا ترفع
     # الإلحاح) — لا «ماء متاح» ضمناً. ``available_pct`` + ``accepted`` + رصدٌ حديث وحدها تحكم.
     soil_moisture_unit_kind: str | None = None  # available_pct|vwc_pct|undeclared
     soil_moisture_observed_at: datetime | None = None
     soil_moisture_quality_status: str | None = None  # accepted|uncalibrated|suspect|rejected
-    kc_override: float | None = None  # Kc دقيق من الفينولوجيا إن توفّر
+    kc_override: FiniteNumber | None = None  # Kc دقيق من الفينولوجيا إن توفّر
     # طقس Penman-Monteith (اختياريّ — يسقط إلى Hargreaves عند الغياب)
     solar_rad_mj_m2: StrictFloat | None = None
     rh_mean_pct: StrictFloat | None = None
@@ -93,22 +94,22 @@ class IrrigationRecommendationRequest(Et0WeatherInput):
     # من تاريخ الخادم الفعليّ عبر ``resolve_day_of_year`` ويُعلَن مصدره في المخرَج.
     day_of_year: StrictInt | None = None
     # ── مدخلات الملوحة (فحص مخبريّ) ──
-    soil_ece: float | None = None  # ECe من soil_lab_tests
-    soil_ec_age_days: int | None = None  # عُمر الفحص (للموثوقيّة)
-    crop_salt_tolerance_ece: float | None = None  # عتبة المحصول (FAO-56 T23)
-    salt_slope_pct: float | None = None
+    soil_ece: FiniteNumber | None = None  # ECe من soil_lab_tests
+    soil_ec_age_days: FiniteInteger | None = None  # عُمر الفحص (للموثوقيّة)
+    crop_salt_tolerance_ece: FiniteNumber | None = None  # عتبة المحصول (FAO-56 T23)
+    salt_slope_pct: FiniteNumber | None = None
     # ── مدخلات الغسل (مشروطة) ──
-    water_ec: float | None = None  # ECw ماء الريّ
+    water_ec: FiniteNumber | None = None  # ECw ماء الريّ
     drainage: str | None = None  # fast|medium|slow
-    irrigation_efficiency: float | None = None  # كسر (0, 1] — لا نسبة مئويّة
+    irrigation_efficiency: FiniteNumber | None = None  # كسر (0, 1] — لا نسبة مئويّة
     # ── مدخلات الإجهاد المائيّ (استنزاف منطقة الجذور) — تقود قرار الإطلاق ──
-    depletion_mm: float | None = None  # Dr من water_ledger عبر الحالة الكنسيّة
-    taw_mm: float | None = None  # TAW من soil_water_params
-    raw_fraction: float = 0.5  # p (FAO-56)
+    depletion_mm: FiniteNumber | None = None  # Dr من water_ledger عبر الحالة الكنسيّة
+    taw_mm: FiniteNumber | None = None  # TAW من soil_water_params
+    raw_fraction: FiniteNumber = 0.5  # p (FAO-56)
     water_stress_class: str | None = None  # normal|watch|critical (canonical)
     policy: str | None = None  # water_saving|yield_max|profit_max|sustainability|risk_averse
-    water_price_per_m3: float | None = None  # لـ profit_max
-    yield_value_per_ha: float | None = None  # لـ profit_max
+    water_price_per_m3: FiniteNumber | None = None  # لـ profit_max
+    yield_value_per_ha: FiniteNumber | None = None  # لـ profit_max
 
     @field_validator("irrigation_efficiency", mode="before")
     @classmethod
@@ -175,7 +176,7 @@ RAINFED_WATER_ASSESSMENT = {
 }
 
 
-class FieldIrrigationRequest(Et0WeatherInput):
+class FieldIrrigationRequest(FiniteNumericInput, Et0WeatherInput):
     """المسار الأساسيّ: الطقس يُجلَب آليّاً من محرّك الطقس (WS-D.2c). الحرارة اختياريّة
     كتجاوز يدويّ فقط — لا كمسار أساسيّ. الاستنزاف/TAW/التربة تُقرأ آليّاً من حالة الحقل."""
 
@@ -186,16 +187,16 @@ class FieldIrrigationRequest(Et0WeatherInput):
     rh_mean_pct: StrictFloat | None = None
     wind_2m_ms: StrictFloat | None = None
     day_of_year: StrictInt | None = None
-    root_depth_m: float | None = None  # عمق الجذور (لاشتقاق TAW)؛ None ⇒ افتراضيّ موسوم
+    root_depth_m: FiniteNumber | None = None  # عمق الجذور (لاشتقاق TAW)؛ None ⇒ افتراضيّ موسوم
     policy: str | None = None  # سياسة الريّ (water_saving افتراضاً)
-    water_price_per_m3: float | None = None
+    water_price_per_m3: FiniteNumber | None = None
     # مطرُ التجاوز اليدويّ — يُقرأ **فقط** مع تجاوز الحرارة. المسارُ الأساسيّ يجلبه من
     # المحرّك، وغيابُه في التجاوز ⇒ ``dependency_unavailable`` لا صفر.
-    rain_recent_mm: float | None = None
-    forecast_rain_mm: float | None = None
+    rain_recent_mm: FiniteNumber | None = None
+    forecast_rain_mm: FiniteNumber | None = None
     # WS-D.2d: تقديم صريح للمرشَّح إلى خدمة القرار (لا تلقائيّ — احترام حوكمة الموافقة).
     submit_to_decision: bool = False
-    yield_value_per_ha: float | None = None
+    yield_value_per_ha: FiniteNumber | None = None
     manual_execution: ManualIrrigationIntent | None = None
 
     def has_manual_evidence_overrides(self) -> bool:

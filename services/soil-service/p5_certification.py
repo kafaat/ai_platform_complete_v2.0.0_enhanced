@@ -214,6 +214,12 @@ def evaluate_promotion(
 
 
 def certify(record: ProductionCertificationRecord) -> ProductionCertificationRecord:
+    """Evaluate gates and distinct identities attested by the trusted service.
+
+    This record does not authenticate reviewers: the calling service remains
+    responsible for binding these identifiers to its approval evidence. Strip
+    boundary whitespace for comparison, preserving submitted values for audit.
+    """
     blockers = list(record.blockers)
     checks = {
         "rls": record.rls_passed,
@@ -224,11 +230,19 @@ def certify(record: ProductionCertificationRecord) -> ProductionCertificationRec
         "calibration": record.calibration_passed,
     }
     blockers.extend(f"{k}_not_passed" for k, v in checks.items() if not v)
+    reviewers = [
+        value.strip() for value in record.certified_by if isinstance(value, str) and value.strip()
+    ]
+    if len(reviewers) != len(record.certified_by):
+        blockers.append("invalid_certifier_identity")
+    distinct_reviewers = set(reviewers)
+    if len(distinct_reviewers) != len(reviewers):
+        blockers.append("duplicate_certifier_identity")
+    if len(distinct_reviewers) < 2:
+        blockers.append("dual_certification_required")
     blockers = list(dict.fromkeys(blockers))
     record.blockers = blockers
-    record.certified = not blockers and len(record.certified_by) >= 2
-    if not blockers and len(record.certified_by) < 2:
-        record.blockers = ["dual_certification_required"]
+    record.certified = not blockers
     return record
 
 
