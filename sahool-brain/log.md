@@ -11146,3 +11146,5 @@ The full local unit run exposed two additional test defects. The requirements co
 - **التطبيق:** ٩ مراسٍ كما هي، ومرساتا الاستيراد نُقلتا يدويّاً لأنّ هذا الفرع غيّر سطر الاستيراد نفسه. الفجوة: `AI-ADVISOR-EVIDENCE-SOURCE-EMPTY-SHOWN-AS-OUTAGE-01`.
 - **وقياس جانبيّ:** حالة التقييم الذهبيّ `missing_evidence.no_sources` كانت تتوقّع `low_confidence` لثقة 0 غير مقيسة؛ صارت `confidence_unavailable` (`cases_revision` 2026-12-02.1).
 - **القياس المحلّيّ:** pytest 87 + 4 xfail؛ vitest 542/542؛ `tsc` و`eslint` نظيفان؛ اختبارات الرقعة نفسها 10/10.
+
+- 2026-12-03 · [#1742](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1742) · غطّى اختبار PostgreSQL سباق حمولتين مختلفتين على مفتاح WX-10 نفسه. فشلت الحالة الجديدة عند تعطيل شرط التجزئة، ونجح 118 اختبارًا بعد إعادته. الفجوة `WX10-CONCURRENT-IDEMPOTENCY-PAYLOAD-CONFLICT-COVERAGE-01`.

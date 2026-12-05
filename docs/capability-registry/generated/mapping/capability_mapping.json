@@ -32,7 +32,7 @@
       "raw": 3580
     },
     "test_dependency_files": 2141,
-    "test_dependency_edges": 5889,
+    "test_dependency_edges": 5890,
     "test_dependency_bounded_files": 1235,
     "test_dependency_unresolved_relations": 591
   },
@@ -57601,9 +57601,14 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/decision-service/main.py",
+          "kind": "import",
+          "line": 142
+        },
+        {
           "source": "services/decision-service/persistence.py",
           "kind": "import",
-          "line": 99
+          "line": 101
         }
       ],
       "unresolved": []

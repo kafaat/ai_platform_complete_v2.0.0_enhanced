@@ -10078,6 +10078,11 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
   - الشواهد: `services/ai_agronomist/test_ai_field_memory_v49.py` (ثلاث حالات) و`frontend/src/lib/advisorEvidence.test.ts` (`evidenceSourceText`).
 - **الحدود:** لا يملأ قاعدة المعرفة ولا علاقات KG للذرة، ولا يمسّ التوليد (`AI_GENERATION_ENABLED`) ولا التأريض. تطبيق الجوّال لا يقرأ `result_status` بعد.
 
+## WX10-CONCURRENT-IDEMPOTENCY-PAYLOAD-CONFLICT-COVERAGE-01 — اختبار الحمولات المختلفة عند تضارب الإدخال
+
+- **المصدر:** `services/decision-service/persistence.py:2993` و[مراجعة #1742](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1742#discussion_r4792852152).
+- **الحالة:** open — اختبار التصحيح على فرع `codex/wx10-execution-request-replay` بانتظار CI.
+- **الدليل:** شاهد PostgreSQL في `services/decision-service/tests/test_wx10_11_execution_request.py:128` يثبت نجاحًا واحدًا وتعارض الحمولة، وصف طلب واحد وحدث outbox واحد. تعطيل شرط مقارنة التجزئة بعد تضارب الإدخال يُسقط حالة الحمولة المختلفة وحدها.
 ## IRRIGATION-UNBUDGETED-ORIGIN-REBIND-RACE-01 — تبدّل مصدر الحجز غير المحمّل بحصّة خلال التفعيل
 
 - **الحالة:** open — إصلاح على فرع `fix/farmland-reservation-origin-lock-20261204`، بانتظار الفحوص والقبول المستقل.
