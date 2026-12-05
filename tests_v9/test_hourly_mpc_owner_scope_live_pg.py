@@ -142,8 +142,11 @@ async def test_hourly_mpc_owner_scope_on_real_pg(
             [live.tenant, live.other_tenant],
         )
         if reason is not None:
+            # RED must witness a forbidden committed schedule, not merely a different reason.
+            assert not rows and not actions, (
+                f"unauthorized persisted rows: schedules={len(rows)} actions={len(actions)}"
+            )
             assert out["status"] == "blocked" and out["reason"] == reason, out
-            assert not rows and not actions
         elif persist:
             assert out["persistence_status"] == "persisted", out
             assert len(rows) == 1
