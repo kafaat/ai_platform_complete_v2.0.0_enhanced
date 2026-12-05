@@ -1006,9 +1006,8 @@ async def test_a_row_rewritten_after_its_day_keeps_the_age_of_that_day(monkeypat
 async def test_reconciliation_http_obeys_farm_write_scope(monkeypatch):
     """The owner route must not reconcile or replay another farm's run in the same tenant."""
     import httpx
-    from core.canonical_schemas import UserRole, UserSchema
-
     from api import farm_scope
+    from core.canonical_schemas import UserRole, UserSchema
 
     monkeypatch.setenv(farm_scope.FLAG, "on")
     async with Live(monkeypatch) as live:
@@ -1049,11 +1048,14 @@ async def test_reconciliation_http_obeys_farm_write_scope(monkeypatch):
 
                 assert await reconcile() == denied
                 assert await _stored_reconciliation(live, run_id) is None
-                assert await live.admin.fetchval(
-                    "SELECT count(*) FROM canonical_as_applied_irrigation_truths"
-                    " WHERE run_id=$1::uuid",
-                    run_id,
-                ) == 0
+                assert (
+                    await live.admin.fetchval(
+                        "SELECT count(*) FROM canonical_as_applied_irrigation_truths"
+                        " WHERE run_id=$1::uuid",
+                        run_id,
+                    )
+                    == 0
+                )
                 await live.admin.execute(
                     "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"
                     " VALUES ($1::uuid, $2, $3, 'test')",

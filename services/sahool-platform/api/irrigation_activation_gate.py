@@ -63,7 +63,9 @@ def enforcement_enabled() -> bool:
 
 def environment_id() -> str:
     """The activation environment this platform instance belongs to (mirrors the gate side)."""
-    return (os.getenv("ACTIVATION_ENVIRONMENT_ID") or os.getenv("SAHOOL_ENV", "development")).strip()
+    return (
+        os.getenv("ACTIVATION_ENVIRONMENT_ID") or os.getenv("SAHOOL_ENV", "development")
+    ).strip()
 
 
 def _decision_url() -> str:

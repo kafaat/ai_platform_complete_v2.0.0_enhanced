@@ -43,7 +43,10 @@ class GateConn:
         if self.mode == "new":
             return None
         status = "persisted" if self.mode == "unbooked" else "reconciled"
-        return {"status": status, "payload": json.dumps({"status": status, "observed_at": "fixture"})}
+        return {
+            "status": status,
+            "payload": json.dumps({"status": status, "observed_at": "fixture"}),
+        }
 
 
 @pytest.fixture(autouse=True)

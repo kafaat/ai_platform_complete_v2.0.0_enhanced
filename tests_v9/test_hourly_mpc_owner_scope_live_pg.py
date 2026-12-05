@@ -9,15 +9,16 @@ real. No irrigation is executed. Run only on a disposable migrated test DB.
 from contextlib import asynccontextmanager
 
 import pytest
-
 from test_feasibility_stored_schedule_live_pg import (
     _DSN,
     _SCOPED_READER,
-    _Platform,
     _needs_owner,
+    _Platform,
 )
 from test_perf09_irrigation_connection_released_during_upstream_calls import (
     Conn,
+)
+from test_perf09_irrigation_connection_released_during_upstream_calls import (
     harness as perf_harness,  # noqa: F401
 )
 
@@ -65,8 +66,14 @@ class _OwnerBoundary(Conn):
         ("cross-tenant", "owner", True, True, "field_not_owned"),
     ],
     ids=[
-        "farm-less-manager", "detached-during-hourly", "granted-manager",
-        "owner", "flag-off", "preview", "hidden-manager", "cross-tenant",
+        "farm-less-manager",
+        "detached-during-hourly",
+        "granted-manager",
+        "owner",
+        "flag-off",
+        "preview",
+        "hidden-manager",
+        "cross-tenant",
     ],
 )
 async def test_hourly_mpc_owner_scope_on_real_pg(
@@ -113,9 +120,7 @@ async def test_hourly_mpc_owner_scope_on_real_pg(
             actual_hourly = runtime.get_hourly_etc_product
 
             async def hourly_and_detach(**kwargs):
-                await live.admin.execute(
-                    "UPDATE fields SET farm_id=NULL WHERE field_id=$1", field
-                )
+                await live.admin.execute("UPDATE fields SET farm_id=NULL WHERE field_id=$1", field)
                 return await actual_hourly(**kwargs)
 
             monkeypatch.setattr(runtime, "get_hourly_etc_product", hourly_and_detach)
