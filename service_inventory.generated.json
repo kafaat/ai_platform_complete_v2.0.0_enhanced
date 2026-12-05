@@ -279,7 +279,7 @@
     "service": "sahool-platform",
     "domain": "Core Field Platform",
     "python_files": 1255,
-    "python_loc": 217168,
+    "python_loc": 217170,
     "tests": 567,
     "routes": 627,
     "main": "services/sahool-platform/api/main.py",

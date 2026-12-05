@@ -73,18 +73,17 @@ from api.soil_hydraulic_client import get_field_waterlogging
 from api.soil_water import soil_water_params
 from api.weather_advice import precipitation_incomplete_detail
 from api.weather_service_client import (
-    et0_provenance as _et0_provenance,
-)
-from api.weather_service_client import (
+    et0_provenance,
     et0_unavailable_field_response,
     et0_unavailable_http_exception,
     field_irrigation_weather_snapshot,
     get_weather_forecast,
+    require_finite_et0_mm,
 )
 from api.weather_service_client import (
     get_irrigation_et0_product as _engine_et0,
 )
-from shared.agronomy.numeric_validation import NumericInputError, finite_number
+from shared.agronomy.numeric_validation import NumericInputError
 
 router = APIRouter()
 
@@ -98,20 +97,6 @@ _ENGINE_DOWN_CODES = (502, 503, 504)
 _field_weather_snapshot = functools.partial(
     field_irrigation_weather_snapshot, forecast_loader=get_weather_forecast
 )
-
-
-def _finite_et0_or_unavailable(value: object) -> float:
-    try:
-        return finite_number(value, "et0_mm")
-    except NumericInputError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error": "invalid_et0_product",
-                "source": "weather-engine",
-                "message": str(exc),
-            },
-        ) from exc
 
 
 @router.post("/api/v1/irrigation-recommendation")
@@ -169,7 +154,7 @@ async def irrigation_recommendation(
     if et0_mm is None:
         # المحرّك رفض مُدخَلاً مستحيلاً (422) أو لم يُعِد ET0 (503) — لا float(None) ⇒ 500.
         raise et0_unavailable_http_exception(et0_prod)
-    et0_mm = _finite_et0_or_unavailable(et0_mm)
+    et0_mm = require_finite_et0_mm(et0_mm)
     try:
         recommendation = recommend_irrigation(
             et0_mm=et0_mm,
@@ -202,7 +187,7 @@ async def irrigation_recommendation(
     return {
         **recommendation,
         "et0": {
-            **declare_assumed_latitude(_et0_provenance(et0_prod), latitude_source),
+            **declare_assumed_latitude(et0_provenance(et0_prod), latitude_source),
             "day_of_year": day_of_year,
             "day_of_year_source": day_of_year_source,
         },
@@ -571,7 +556,7 @@ async def field_irrigation_recommendation(
         )
     evidence_ids.append(f"weather-engine-et0:{et0_prod.get('weather_snapshot_id')}")
 
-    et0_mm = _finite_et0_or_unavailable(et0_mm)
+    et0_mm = require_finite_et0_mm(et0_mm)
     try:
         rec = recommend_irrigation(
             et0_mm=et0_mm,
@@ -682,7 +667,7 @@ async def field_irrigation_recommendation(
             confidence=confidence,
             evidence_ids=evidence_ids,
             et0_snapshot_id=et0_prod.get("weather_snapshot_id"),
-            et0_product=_et0_provenance(et0_prod),
+            et0_product=et0_provenance(et0_prod),
             weather_valid_time=wx.get("valid_time"),
             taw_source=taw_source,
             applied_status=applied_status,
@@ -779,7 +764,7 @@ async def field_irrigation_recommendation(
             "forecast_hold": rec["forecast_hold"],
             "policy_knobs": rec["policy_knobs"],
         },
-        "et0": _et0_provenance(et0_prod),
+        "et0": et0_provenance(et0_prod),
         "weather": {
             "source": wx["source"],
             "valid_time": wx.get("valid_time"),
