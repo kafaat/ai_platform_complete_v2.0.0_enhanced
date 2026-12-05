@@ -532,7 +532,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/vegetation-analysis-service/vegetation_runtime.py:691",
+      "evidence": "services/vegetation-analysis-service/vegetation_runtime.py:698",
       "from": "vegetation-analysis-service",
       "from_kind": "component",
       "protocol": "nats",

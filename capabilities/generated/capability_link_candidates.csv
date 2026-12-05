@@ -2134,6 +2134,7 @@ SAT-001,mobile,mobile/sahool_app/lib/features/satellite/satellite_routes.dart,2,
 SAT-001,mobile,mobile/sahool_app/lib/screens/satellite_screen.dart,2,applied
 SAT-001,service,services/raster-service/main.py,10,applied
 SAT-001,test,mobile/sahool_app/test/features/satellite/field_indicators_cubit_test.dart,3,applied
+SAT-001,test,mobile/sahool_app/test/features/satellite/health_label_test.dart,3,applied
 SAT-001,test,mobile/sahool_app/test/features/satellite/satellite_screen_test.dart,3,applied
 SAT-001,test,services/decision-service/tests/test_satellite_cdse_activation_endpoints.py,5,applied
 SAT-001,test,services/decision-service/tests/test_satellite_cdse_activation_gate.py,5,applied

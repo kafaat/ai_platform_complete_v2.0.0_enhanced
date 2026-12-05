@@ -15645,7 +15645,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7baa13627c8d0ce0af67246f9c60f7ff585d6ec92fe6ee8d02573667b5684b8e"
+          "content": "8adbcd5373d354128d01d30a439a12a621c8325c21156b3d150822b2e3995d77"
         }
       ],
       "name": "mobile/sahool_app/lib/features/satellite/data/satellite_models.dart",
@@ -15665,7 +15665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "97f6933aadade6a84d96c359369f8ae4be49e05405aa598928782f96df735d62"
+          "content": "bc807849ab3f0524847acc8539422d575d141c9746998a27e0fe90b727b57af8"
         }
       ],
       "name": "mobile/sahool_app/lib/features/satellite/presentation/field_indicators_panel.dart",
@@ -18139,6 +18139,16 @@
         }
       ],
       "name": "mobile/sahool_app/test/features/satellite/field_indicators_cubit_test.dart",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a54af59c4a3da457433ec423ebe0656409ac83dfce4a70633f293dac55941e00"
+        }
+      ],
+      "name": "mobile/sahool_app/test/features/satellite/health_label_test.dart",
       "type": "file"
     },
     {
@@ -41805,7 +41815,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c1d6fc04581bc1330e20b3981fe808eb6073cbbf651de857472ea9c24c38aa68"
+          "content": "6fb2790c4c1df5eda759915a4ff486a5bfb46ca43c872b3016f71517b6804607"
         }
       ],
       "name": "services/vegetation-analysis-service/test_timeseries_honesty.py",
@@ -41815,7 +41825,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "716b74646b5b0d4b8919a9680e5c04213d79605a65ac05a9ffd13fcea3347fb3"
+          "content": "a225c8ec42428000eedc5ec164ccaf09b827a32f3fdf80a724bc866ed7b7dd68"
         }
       ],
       "name": "services/vegetation-analysis-service/test_vegetation_event_admission.py",
@@ -41885,7 +41895,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4f2c77b6fabfb598d9d4b4f6dfa0309ddaf5e3c4208bf5e1ec982396e926d55a"
+          "content": "a9db4c5159c76891a29feb140c9716dae21a5c504143b989c2024c95379b015b"
         }
       ],
       "name": "services/vegetation-analysis-service/vegetation_runtime.py",

@@ -10338,3 +10338,20 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 | RS-DOC-01 | R3-DOCUMENTATION-DRIFT-CORRECTED-01 | تصحيح على الفرع |
 | FM-DOC-01 | R3-DOCUMENTATION-DRIFT-CORRECTED-01 | تصحيح على الفرع |
 | FM-DOC-02 | R3-DOCUMENTATION-DRIFT-CORRECTED-01 | تصحيح على الفرع |
+
+## ARCH-CATALOG-TAXONOMY-AXES-CONFLATED-01 — كتالوج المعمار يخلط محاور تصنيف مستقلّة (ورقة الفجوات في `SAHOOL_Architecture_Catalog_2026-12-04.xlsx`)
+
+- **الحالة:** open — قرار معماريّ للمالك. TAX-01 أُصلح على #1755 (`domain_for`).
+- **المصدر:** ورقتا «الفجوات» و«نتائج المسارات» في الملف المرفوع 2026-12-05 (على `33e7022c`)، وأمثلة مُتحقَّق منها:
+  - `scripts/architecture/build_platform_catalog.py:1009` يورّث المستهلك `frontend` لكلّ قدرات خدمة صنفها ui (TAX-04/ROUTE-03).
+  - `:979` يعدّ كلّ فعل غير GET/HEAD أمراً (ROUTE-04).
+  - `platform_route_classification.py:18` يقيس الميزانيّة بنطاق غير نطاق الجرد: 627 مقابل 623/619 (TAX-08/ROUTE-02).
+- **المقترحات (لا عيوب وظيفيّة):**
+  - فصل `record_authority` عن `runtime_state_model` و`decision_role` (TAX-02).
+  - `authority_mode_declared/observed` لخدمة القرار (TAX-03).
+  - دليل مستهلك لكلّ method/path (TAX-04).
+  - فصل `declared_owner`/`authorized_writer`/`observed_writer` (TAX-05).
+  - CODEOWNERS للخدمات، ويحتاج قرار مؤسّسة (TAX-06).
+  - كيانات service/component/deployment منفصلة (TAX-07).
+  - فصل كاتب ingestion عن query وseed (TAX-09).
+  - `implementation/wiring/activation_status` (TAX-10).

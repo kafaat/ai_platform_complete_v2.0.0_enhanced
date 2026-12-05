@@ -15,21 +15,21 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7890,
+    "files_scanned": 7891,
     "files_by_kind": {
       "backend": 1321,
       "database": 376,
       "governance": 92,
       "mobile": 427,
       "other": 2286,
-      "tests": 2799,
+      "tests": 2800,
       "web": 589
     },
-    "unmapped_artifacts": 3748,
+    "unmapped_artifacts": 3749,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
       "python_functional": 4306,
-      "raw": 3584
+      "raw": 3585
     },
     "test_dependency_files": 2143,
     "test_dependency_edges": 5891,
@@ -38676,6 +38676,10 @@
     },
     {
       "path": "mobile/sahool_app/test/features/realtime/realtime_screen_layout_test.dart",
+      "kind": "tests"
+    },
+    {
+      "path": "mobile/sahool_app/test/features/satellite/health_label_test.dart",
       "kind": "tests"
     },
     {
