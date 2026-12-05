@@ -95,7 +95,10 @@ def verify_manual_as_applied(
 
     confirmation_evidence = set(confirmation.get("evidence_digests") or [])
     supplied_evidence = set(request.evidence_digests)
-    if confirmation_evidence and not confirmation_evidence.issubset(supplied_evidence):
+    # Independent review cannot establish custody of an unreferenced measurement.
+    if not confirmation_evidence:
+        blockers.append("CONFIRMATION_EVIDENCE_REQUIRED")
+    elif not confirmation_evidence.issubset(supplied_evidence):
         blockers.append("CONFIRMATION_EVIDENCE_NOT_COVERED")
 
     verified = not blockers
