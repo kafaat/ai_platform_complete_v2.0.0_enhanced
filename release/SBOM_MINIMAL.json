@@ -465,7 +465,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "56ea442fa80ba10e93e7fcfc392520b7ed363e64a01fe931731b08c21b39c61b"
+          "content": "3eb50452e78b1cac72434ab42888c63c7e0a88fe0e0ae4bbfbf41c33279a1f10"
         }
       ],
       "name": "frontend/package-lock.json",
@@ -475,7 +475,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "09cb1e251dba138fcfe0b4fe6daaeb8ae90c5d5f57776e741c383e546e0ccd47"
+          "content": "6cf7565f5453a960bbb3d69441779150890324ce469e0cf08ebb9e004fc74a53"
         }
       ],
       "name": "frontend/package.json",
