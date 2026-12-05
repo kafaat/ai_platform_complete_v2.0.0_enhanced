@@ -32,7 +32,7 @@
       "raw": 3580
     },
     "test_dependency_files": 2141,
-    "test_dependency_edges": 5889,
+    "test_dependency_edges": 5890,
     "test_dependency_bounded_files": 1235,
     "test_dependency_unresolved_relations": 591
   },
@@ -3557,15 +3557,15 @@
           "score": 10
         },
         {
-          "value": "/api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:155",
+          "value": "/api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:158",
           "score": 8
         },
         {
-          "value": "/api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:111",
+          "value": "/api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:114",
           "score": 8
         },
         {
-          "value": "/api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:117",
+          "value": "/api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:120",
           "score": 8
         },
         {
@@ -4727,6 +4727,15 @@
           ]
         },
         {
+          "path": "tests_v9/test_farm_water_ledger_projection_live_pg.py",
+          "score": 18,
+          "signals": [
+            "path:farm",
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "tests_v9/test_farm_book_settlement_guards_live_pg.py",
           "score": 17,
           "signals": [
@@ -4881,14 +4890,6 @@
         },
         {
           "path": "tests_v9/test_farm_water_ledger_projection.py",
-          "score": 14,
-          "signals": [
-            "path:farm",
-            "content:farm"
-          ]
-        },
-        {
-          "path": "tests_v9/test_farm_water_ledger_projection_live_pg.py",
           "score": 14,
           "signals": [
             "path:farm",
@@ -87426,6 +87427,11 @@
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
           "line": 73
+        },
+        {
+          "source": "services/sahool-platform/api/farm_scope.py",
+          "kind": "import",
+          "line": 1011
         },
         {
           "source": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
