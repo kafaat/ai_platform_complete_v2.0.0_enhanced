@@ -29,6 +29,11 @@ from datetime import UTC, datetime
 from core.engines.fao56 import leaching_requirement
 from core.thresholds import SALINITY_CRITICAL_ECE, SALINITY_MODERATE_ECE
 
+from shared.agronomy.numeric_validation import (
+    finite_number,
+    validate_finite_result,
+    validate_optional_numbers,
+)
 from shared.contracts.soil.moisture_policy import (
     UNIT_AVAILABLE_PCT,
     UNIT_UNDECLARED,
@@ -97,7 +102,7 @@ def validate_irrigation_efficiency(value: float | None) -> float | None:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError("irrigation_efficiency must be a number (fraction in (0, 1])")
-    eff = float(value)
+    eff = finite_number(value, "irrigation_efficiency")
     if not math.isfinite(eff) or not 0.0 < eff <= 1.0:
         hint = (
             f" — looks like a percentage; send {eff / 100:g} (fraction), not {eff:g}"
@@ -212,6 +217,28 @@ def recommend_irrigation(
     ]
     if missing_rain:
         raise ValueError("recommend_irrigation: مطرٌ مفقود لا يُصفَّر — " + "، ".join(missing_rain))
+
+    # HTTP models do not cover background jobs/internal callers. Reject before
+    # ranges, clamping or a policy branch can mistake an invalid value for zero.
+    finite_number(et0_mm, "et0_mm")
+    finite_number(raw_fraction, "raw_fraction")
+    finite_number(ec_max_age_days, "ec_max_age_days")
+    validate_optional_numbers(
+        rain_recent_mm=rain_recent_mm,
+        forecast_rain_mm=forecast_rain_mm,
+        soil_moisture_pct=soil_moisture_pct,
+        kc_override=kc_override,
+        soil_ece=soil_ece,
+        soil_ec_age_days=soil_ec_age_days,
+        crop_salt_tolerance_ece=crop_salt_tolerance_ece,
+        salt_slope_pct=salt_slope_pct,
+        water_ec=water_ec,
+        irrigation_efficiency=irrigation_efficiency,
+        depletion_mm=depletion_mm,
+        taw_mm=taw_mm,
+        water_price_per_m3=water_price_per_m3,
+        yield_value_per_ha=yield_value_per_ha,
+    )
 
     # سياسة الإطلاق/الملء تُلتقَط الآن: المتغيّر ``policy`` يُعاد استخدامه لاحقاً لتصنيف
     # سياسة الملوحة (net_only/…)، فلا نقرأ منه بعد ذلك لمقابض الإطلاق.
@@ -479,7 +506,7 @@ def recommend_irrigation(
     if soil_moisture_pct is not None and moisture_for_urgency is None:
         rationale_ar += " (قراءة رطوبة التربة استشاريّة — لم تُستعمل في الإلحاح.)"
 
-    return {
+    result = {
         "net_irrigation_mm": net,
         "salinity_leaching_mm": leaching_mm,
         "gross_irrigation_mm": gross,
@@ -507,6 +534,8 @@ def recommend_irrigation(
         "crop_known": bool(base.get("crop_known", True)),
         "advisory_range_mm": base.get("advisory_range_mm"),
     }
+    validate_finite_result(result)
+    return result
 
 
 # ── Decision provenance (what produced a submitted irrigation candidate) ──────────────────

@@ -1247,6 +1247,8 @@ class DailyReading:
     sunset: str | None = None
     daylight_hours: float | None = None
     solar_radiation_mj_m2: float | None = None
+    wind_mean_10m_ms: float | None = None
+    rh_mean_pct: float | None = None
 
 
 def current_from_view(view: Any) -> CurrentReading:
@@ -1298,6 +1300,8 @@ def daily_from_view(view: Any) -> list[DailyReading]:
             sunset=_text(day, "sunset"),
             daylight_hours=reading(day, "daylight_hours"),
             solar_radiation_mj_m2=reading(day, "solar_radiation_mj_m2"),
+            wind_mean_10m_ms=reading(day, "wind_mean_10m_ms"),
+            rh_mean_pct=reading(day, "rh_mean_pct"),
         )
         for day in view["days"]
         if isinstance(day, dict)

@@ -3,8 +3,8 @@
 //
 // كلّ ميزة تملك حالةً خاصّة بالمستخدم (سجلّ محادثة، طوابير، كاش، صناديق Hive)
 // تُعلن دالّة تنظيف في ملفّ مساراتها (`FeatureModule.onSessionEnd`)، فتسجّلها
-// AppRouter عند الإقلاع. ApiService.logout يستدعي [SessionScope.endSession] قبل
-// مسح التوكنات، فتعرف كلّ دالّة المستأجِر/المستخدم المنتهية جلسته.
+// AppRouter عند الإقلاع. ApiService.logout يلتقط هويّة الجلسة ثمّ يبطلها محليّاً
+// قبل الانتظار؛ تتلقى التنظيفات الهويّة الملتقطة، ولا تبدأ لجلسة أحدث.
 //
 // فشل دالّة لا يوقف البقيّة ولا يمنع الخروج (الخروج يبقى fail-closed محليّاً).
 import 'package:flutter/foundation.dart';
@@ -38,10 +38,20 @@ class SessionScope {
   @visibleForTesting
   Iterable<String> get owners => _cleanups.keys;
 
-  /// يشغّل كلّ دوالّ التنظيف. يُعيد أسماء المالكين التي فشلت (للتشخيص).
-  Future<List<String>> endSession(SessionEnd end) async {
+  /// يُعيد أسماء التنظيفات التي فشلت أو أُلغي بدؤها بسبب جلسة أحدث.
+  Future<List<String>> endSession(
+    SessionEnd end, {
+    bool Function()? isCurrent,
+  }) async {
     final failed = <String>[];
     for (final entry in _cleanups.entries.toList()) {
+      if (isCurrent != null && !isCurrent()) {
+        debugPrint(
+          'SessionScope cleanup "${entry.key}" cancelled: session changed',
+        );
+        failed.add(entry.key);
+        continue;
+      }
       try {
         await entry.value(end);
       } catch (e) {

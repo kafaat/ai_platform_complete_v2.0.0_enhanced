@@ -186,8 +186,10 @@ def tew_rew_for_texture(texture: str) -> tuple[float, float]:
     ⚠️ افتراض صريح: حين تغيب قياسات التربة السطحيّة (θFC/θWP/Ze)، نستخدم قيم
     جدول FAO-56 Table 19 لعمق تبخّر Ze=0.10م. هذه تقديرات نوعيّة لا قياسات
     موقعيّة — تُحدَّد دقّتها بدقّة تصنيف القوام. القوام المجهول ⇐ "loam".
+    الإملاء والمرادفات مُطبَّعة عبر ``canonical_texture`` كما في جدول θFC/θWP.
     """
-    return _TEW_REW_BY_TEXTURE.get(texture.strip().lower(), _TEW_REW_BY_TEXTURE["loam"])
+    key = canonical_texture(texture) or "loam"
+    return _TEW_REW_BY_TEXTURE[key]
 
 
 def kc_max(kcb: float, wind_speed_m_s: float, rh_min_pct: float, crop_height_m: float) -> float:
@@ -578,11 +580,15 @@ def compute_etc_dual(
 
     # 4. TEW/REW — قياسيّة أو من الجدول حسب القوام
     if tew_mm is None or rew_mm is None:
+        texture_key = canonical_texture(texture)
+        if texture_key is None:
+            assumptions.append(f"القوام «{texture}» غير معروف ⇒ assumed_texture=loam (افتراض)")
         t_def, r_def = tew_rew_for_texture(texture)
         tew_mm = t_def if tew_mm is None else tew_mm
         rew_mm = r_def if rew_mm is None else rew_mm
         assumptions.append(
-            f"TEW/REW من جدول FAO-56 للقوام «{texture}» (TEW={tew_mm:.0f}, REW={rew_mm:.0f} mm)"
+            f"TEW/REW من جدول FAO-56 للقوام «{texture_key or 'loam'}» "
+            f"(TEW={tew_mm:.0f}, REW={rew_mm:.0f} mm)"
         )
 
     # 5. RHmin — افتراض من الرطوبة المتوسّطة إن غاب

@@ -739,7 +739,7 @@
     },
     {
       "kind": "router",
-      "line": 32,
+      "line": 33,
       "module": "services.sahool-platform.api.routers.calibration",
       "node_id": "services.sahool-platform.api.routers.calibration:router",
       "route_count": 14,
@@ -1063,7 +1063,7 @@
     },
     {
       "kind": "router",
-      "line": 55,
+      "line": 56,
       "module": "services.sahool-platform.api.routers.etc_dual",
       "node_id": "services.sahool-platform.api.routers.etc_dual:router",
       "route_count": 1,
@@ -1441,7 +1441,7 @@
     },
     {
       "kind": "router",
-      "line": 88,
+      "line": 89,
       "module": "services.sahool-platform.api.routers.irrigation_recommendation",
       "node_id": "services.sahool-platform.api.routers.irrigation_recommendation:router",
       "route_count": 2,
@@ -2511,7 +2511,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 72,
+  "include_edge_count": 74,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2799,6 +2799,24 @@
       "prefix": null,
       "resolved": false,
       "source": "services.sahool-platform.tests.test_indicator_observations_route:<dynamic-source>",
+      "target": null
+    },
+    {
+      "expression": "irrigation_route.router",
+      "line": 95,
+      "module": "services/sahool-platform/tests/test_irrigation_calibration_finite_inputs.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.sahool-platform.tests.test_irrigation_calibration_finite_inputs:<dynamic-source>",
+      "target": null
+    },
+    {
+      "expression": "calibration_route.router",
+      "line": 96,
+      "module": "services/sahool-platform/tests/test_irrigation_calibration_finite_inputs.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.sahool-platform.tests.test_irrigation_calibration_finite_inputs:<dynamic-source>",
       "target": null
     },
     {
@@ -3162,7 +3180,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "696e109b0af5a01f24be8fc9858ba4b0578fd6c8cfd232190b147454d6655f72",
+  "inventory_sha256": "b43875cb105a975d9c4bdf96d5406e6c0f470d116cc0799707375a031882adde",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -3708,7 +3726,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 32,
+      "line": 33,
       "module": "services.sahool-platform.api.routers.calibration",
       "node_id": "services.sahool-platform.api.routers.calibration:router",
       "route_count": 14,
@@ -4068,7 +4086,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 55,
+      "line": 56,
       "module": "services.sahool-platform.api.routers.etc_dual",
       "node_id": "services.sahool-platform.api.routers.etc_dual:router",
       "route_count": 1,
@@ -4488,7 +4506,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 88,
+      "line": 89,
       "module": "services.sahool-platform.api.routers.irrigation_recommendation",
       "node_id": "services.sahool-platform.api.routers.irrigation_recommendation:router",
       "route_count": 2,
@@ -5563,7 +5581,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 66,
+  "unresolved_include_count": 68,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5796,6 +5814,22 @@
       "module": "services.sahool-platform.tests.test_indicator_observations_route",
       "source": null,
       "target_expression": "mod.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/sahool-platform/tests/test_irrigation_calibration_finite_inputs.py",
+      "line": 95,
+      "module": "services.sahool-platform.tests.test_irrigation_calibration_finite_inputs",
+      "source": null,
+      "target_expression": "irrigation_route.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/sahool-platform/tests/test_irrigation_calibration_finite_inputs.py",
+      "line": 96,
+      "module": "services.sahool-platform.tests.test_irrigation_calibration_finite_inputs",
+      "source": null,
+      "target_expression": "calibration_route.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",

@@ -152,18 +152,27 @@ export const useAuthStore = create<AuthState>()(
 
       refreshUser: async () => {
         // وضع التجريب لا خادم له — لا نلمس الحالة (تفادي مسح مستخدم تجريبيّ).
-        if (get().isDemoMode || !get().token) return;
+        const session = get();
+        if (session.isDemoMode || !session.token) return;
+        const revision = authSessionRevision;
+        // Capture fallback fields from the request's owner, never the account
+        // that happens to be signed in when the response arrives.
+        const prev = session.user ? { ...session.user } : null;
         const me = await apiGetCurrentUser();
-        const prev = get().user;
+        // No asynchronous boundary may separate this check from either storage
+        // write. Logout, a new login, or an owner/tenant switch revokes the reply.
+        if (revision !== authSessionRevision) return;
+        const tenantId = me.tenant_id ?? session.tenantId;
         const user: AuthUser = {
           id: me.user_id ?? prev?.id,
           email: me.email ?? prev?.email ?? '',
           full_name: me.full_name ?? prev?.full_name,
           role: me.role ?? prev?.role ?? 'farmer',
-          tenant_id: me.tenant_id ?? prev?.tenant_id,
+          tenant_id: me.tenant_id ?? prev?.tenant_id ?? tenantId ?? undefined,
         };
+        if (tenantId) sessionStorage.setItem('sahool_tenant_id', tenantId);
         sessionStorage.setItem('sahool_user', JSON.stringify(user));
-        set({ user, tenantId: me.tenant_id ?? get().tenantId });
+        set({ user, tenantId });
       },
     }),
     {
@@ -195,11 +204,17 @@ export const useAuthStore = create<AuthState>()(
   )
 );
 
-// Keep a local revision for query caches that must also separate successive logins
-// by the same account. The bearer itself never becomes part of a React Query key.
+// Revoke pending work and query caches on a session/owner/scope transition,
+// including A -> B -> A and logout/login with the same account/token.
+// The bearer itself never becomes part of a React Query key.
 let authSessionRevision = 0;
 useAuthStore.subscribe((state, previous) => {
-  if (state.token !== previous.token || state.isAuthenticated !== previous.isAuthenticated) {
+  if (state.token !== previous.token ||
+      state.isAuthenticated !== previous.isAuthenticated ||
+      state.isDemoMode !== previous.isDemoMode ||
+      state.tenantId !== previous.tenantId ||
+      state.user?.id !== previous.user?.id ||
+      state.user?.email !== previous.user?.email) {
     authSessionRevision += 1;
   }
 });
