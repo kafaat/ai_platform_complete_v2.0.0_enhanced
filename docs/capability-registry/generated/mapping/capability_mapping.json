@@ -31,8 +31,8 @@
       "python_functional": 4304,
       "raw": 3580
     },
-    "test_dependency_files": 2141,
-    "test_dependency_edges": 5889,
+    "test_dependency_files": 2142,
+    "test_dependency_edges": 5890,
     "test_dependency_bounded_files": 1235,
     "test_dependency_unresolved_relations": 591
   },
@@ -55999,7 +55999,7 @@
         {
           "source": "certification/scenarios/agri_ai/ai_linkage/ai_scenario_linker.py",
           "kind": "source_read",
-          "line": 303
+          "line": 326
         }
       ],
       "unresolved": []
@@ -76370,6 +76370,23 @@
           "source": "shared/marketplace_plugin_runtime.py",
           "kind": "import",
           "line": 2
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests/certification/test_agri_ai_scenario_linkage.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference",
+        "reads_repository_data_file",
+        "subprocess"
+      ],
+      "edges": [
+        {
+          "source": "certification/scenarios/agri_ai/ai_linkage/ai_scenario_linker.py",
+          "kind": "source_read",
+          "line": 43
         }
       ],
       "unresolved": []
