@@ -39,6 +39,11 @@ def process_backfill_scene_cdse(
         time_to=f"{day}T23:59:59Z",
         geometry=clip,
         max_cloud_pct=40.0,
+        **(
+            {"externally_scheduled": True}
+            if getattr(ctx, "cdse_externally_scheduled", False)
+            else {}
+        ),
     )
     native_product = tiff if isinstance(tiff, cdse_native_product.NativeProduct) else None
     if native_product is not None:

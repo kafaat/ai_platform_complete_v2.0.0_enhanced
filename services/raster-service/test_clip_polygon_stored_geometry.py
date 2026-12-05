@@ -373,7 +373,7 @@ async def test_sync_backfill_scene_jobs_carry_the_stored_revision(owned_field, m
         return None
 
     monkeypatch.setattr(fields, "_async_backfill_enabled", lambda: False)
-    monkeypatch.setattr(fields, "_stac_search", stac_search)
+    monkeypatch.setattr(fields, "_stac_search_element84", stac_search)
     monkeypatch.setattr(fields, "_select_backfill_scenes_by_policy", lambda items, **_k: items)
     monkeypatch.setattr(fields, "_persist_selected_stac_scenes", no_persist)
     tasks = BackgroundTasks()

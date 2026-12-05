@@ -503,6 +503,11 @@ async def ensure_field_cog(
             f"{tenant}:{field_id}:{internal}:request:{today}:{'p' if has_poly else 'b'}:{geom_sig}"
         )
 
+    if internal == "ndvi":
+        # Scalar on-demand tiles have no stored asset row. Bind to the actual
+        # producer script so a revision cannot reuse a former process-cache entry.
+        cache_key += ":" + hashlib.sha256(_cdse.build_evalscript("ndvi").encode()).hexdigest()
+
     def _cache_hit() -> str | None:
         entry = cdse_singleflight.cdse_tile_cache.get(cache_key)
         if entry and entry[0] > _t.monotonic() and os.path.exists(entry[1]):

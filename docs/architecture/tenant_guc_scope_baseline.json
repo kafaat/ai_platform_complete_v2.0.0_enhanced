@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "2fd9a4da4299087b1a4ddd489375e6094c2d8c61",
+  "measured_on": "4f4525a5bdd06d756d5c1b913908f7e4634bb1c9",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "75715827635a6932b1d0ca6795432ce89af36e2cb61d613efdd7b3762334496b",
+  "measurement_input_digest": "4cbfbaaff1e428995d1102c7a385474c3ae623ee16681849127edce661d6e300",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "a00e9fd4849db471120c0fcb87e9632250e98b996fd9ffeb4067dbcebd9105c9",
+  "measurement_basis_digest": "e8939f04609b61e339764606befd049155767642ab8120643c5ddf4a2f27a0b2",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -108,19 +108,31 @@
     },
     {
       "path": "services/raster-service/backfill_scan_worker.py",
-      "sha256": "f80be4d11a007eeddff39cf5e0c07f1bf17d568dda36aa4e0f0879dfb656ba93"
+      "sha256": "9e190b36085be127fdfbc1ac09bb65538d5748ca96ffaa1cb5dd24a7949e7fe8"
     },
     {
       "path": "services/raster-service/cache_invalidation_worker.py",
       "sha256": "8ac5bf447d7df5c1b5871491d2a4c45460984f3aa5db51f8c925262dc94aa76f"
     },
     {
+      "path": "services/raster-service/cdse_backfill_recovery.py",
+      "sha256": "4d905038c1f1d4cf0bff843d200d556d6bdbfe98c7120b9b5b7ee32a28233463"
+    },
+    {
+      "path": "services/raster-service/cdse_recovery_store.py",
+      "sha256": "cb39281151f68f9cf62970268540ad88018f63f7c5e2cdef89e0cd71f5cc8c09"
+    },
+    {
       "path": "services/raster-service/db_persist.py",
-      "sha256": "160a227be1fb1f084ed61189d85cef4c1da66dd8aa8eade7cfe472ae664de018"
+      "sha256": "8868dcddc5e3a1f17e814400f51a967e83cbc65fa9f762660a9d49c80bf441d3"
     },
     {
       "path": "services/raster-service/follow_up_store.py",
       "sha256": "33fc9c1bb37470ded9a7e34d55ec9284bc09cc3db5e3535f39f2e04f46cd2cf9"
+    },
+    {
+      "path": "services/raster-service/ndvi_revision_inventory.py",
+      "sha256": "19732750570ba3ff453556b9678516ede45612538b2111939c7b6238ba80ab82"
     },
     {
       "path": "services/raster-service/observation_outbox.py",
@@ -128,11 +140,15 @@
     },
     {
       "path": "services/raster-service/observation_sweep.py",
-      "sha256": "4dcef5414c0b7bc272409f8a70d8cec682bcc1ce2fef53d3b436978a717bd93b"
+      "sha256": "12918b14a9705bf806adbe01f1e9fd186834db4a8ef3bb8a6be43d7b9e0945f7"
     },
     {
       "path": "services/raster-service/raster_batch_job_store.py",
       "sha256": "b8e0faf0c9fd771b08045e7f990c95fb708fc863da6a475edf59aac2cb43ffcd"
+    },
+    {
+      "path": "services/raster-service/raster_field_ownership.py",
+      "sha256": "c0ae0e0702d6987d2589fe51eb75db0562329c595c045d95576f8e953b734434"
     },
     {
       "path": "services/sahool-platform/api/farm_scope.py",
@@ -243,7 +259,6 @@
   "offenders": [
     "services/actuator-service/actuator_runtime.py:1772",
     "services/auth/main.py:993",
-    "services/raster-service/backfill_scan_worker.py:207",
     "services/raster-service/cache_invalidation_worker.py:126",
     "services/sahool-platform/api/imagery_automation.py:201",
     "services/sahool-platform/api/phase_runtime_store.py:100",

@@ -895,19 +895,19 @@
         ]
       },
       {
+        "capability_id": "SAT-001",
+        "score": 11,
+        "signals": [
+          "content:cdse",
+          "content:stac"
+        ]
+      },
+      {
         "capability_id": "FM-003",
         "score": 11,
         "signals": [
           "content:field boundary",
           "content:field geometry"
-        ]
-      },
-      {
-        "capability_id": "FM-002",
-        "score": 11,
-        "signals": [
-          "content:farm",
-          "content:farms"
         ]
       }
     ]
@@ -1705,6 +1705,30 @@
         "signals": [
           "content:rls",
           "content:tenant isolation"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "docs/runbooks/ndvi-cdse-recovery.md",
+    "kind": "other",
+    "candidates": [
+      {
+        "capability_id": "SAT-001",
+        "score": 19,
+        "signals": [
+          "path:cdse",
+          "content:cdse",
+          "content:sentinel"
+        ]
+      },
+      {
+        "capability_id": "SAT-003",
+        "score": 16,
+        "signals": [
+          "path:NDVI",
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
         ]
       }
     ]
@@ -4037,6 +4061,29 @@
         "signals": [
           "content:NDVI",
           "dedup:NDVI=ndvi"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/raster-service/test_cdse_ndvi_signed_reflectance.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SAT-003",
+        "score": 15,
+        "signals": [
+          "path:NDVI",
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
+        ]
+      },
+      {
+        "capability_id": "SAT-001",
+        "score": 12,
+        "signals": [
+          "path:cdse",
+          "content:cdse"
         ]
       }
     ]

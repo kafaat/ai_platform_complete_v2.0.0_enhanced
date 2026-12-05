@@ -70,7 +70,7 @@ def test_process_index_honors_retry_after_header(monkeypatch):
     sleeps = []
     monkeypatch.setattr(cdse_client.time, "sleep", lambda seconds: sleeps.append(seconds))
 
-    responses = [FakeResp(429, headers={"Retry-After": "3"}), FakeResp(200, content=b"ok")]
+    responses = [FakeResp(429, headers={"Retry-After": "3000"}), FakeResp(200, content=b"ok")]
     fake_httpx = types.SimpleNamespace(
         post=lambda *a, **k: responses.pop(0), HTTPStatusError=FakeHTTPStatusError
     )

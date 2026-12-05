@@ -5684,6 +5684,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/backfill_admission_policy.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/raster-service/cache_invalidation_worker.py",
     "kind": "backend"
   },
@@ -5725,10 +5729,6 @@
   },
   {
     "path": "services/raster-service/layer_cache_events.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/raster-service/layer_lookup.py",
     "kind": "backend"
   },
   {
@@ -5784,6 +5784,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/raster-service/raster_field_ownership.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/raster-service/raster_http_policy.py",
     "kind": "backend"
   },
@@ -5817,6 +5821,10 @@
   },
   {
     "path": "services/raster-service/raster_provenance.py",
+    "kind": "backend"
+  },
+  {
+    "path": "services/raster-service/raster_read_pool.py",
     "kind": "backend"
   },
   {
@@ -5888,6 +5896,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_backfill_admission_policy.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_backfill_incremental_retry_guard.py",
     "kind": "tests"
   },
@@ -5929,6 +5941,10 @@
   },
   {
     "path": "services/raster-service/test_field_change_alignment.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/raster-service/test_field_product_ownership_pg.py",
     "kind": "tests"
   },
   {
@@ -6069,6 +6085,10 @@
   },
   {
     "path": "services/raster-service/test_raster_quality_gate_wiring_static.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/raster-service/test_raster_read_pool.py",
     "kind": "tests"
   },
   {
