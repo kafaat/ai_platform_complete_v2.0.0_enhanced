@@ -15,24 +15,24 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7884,
+    "files_scanned": 7886,
     "files_by_kind": {
       "backend": 1321,
       "database": 376,
       "governance": 92,
       "mobile": 427,
       "other": 2286,
-      "tests": 2796,
-      "web": 586
+      "tests": 2797,
+      "web": 587
     },
-    "unmapped_artifacts": 3745,
+    "unmapped_artifacts": 3747,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
-      "python_functional": 4304,
-      "raw": 3580
+      "python_functional": 4305,
+      "raw": 3581
     },
-    "test_dependency_files": 2141,
-    "test_dependency_edges": 5889,
+    "test_dependency_files": 2142,
+    "test_dependency_edges": 5891,
     "test_dependency_bounded_files": 1235,
     "test_dependency_unresolved_relations": 591
   },
@@ -12252,7 +12252,7 @@
         },
         {
           "path": "docs/openapi/API_MAP.md",
-          "score": 11,
+          "score": 12,
           "signals": [
             "path:openapi",
             "content:openapi"
@@ -35112,6 +35112,10 @@
       "kind": "web"
     },
     {
+      "path": "frontend/src/hooks/useApi.serviceHealth.test.tsx",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/hooks/useAuth.test.ts",
       "kind": "tests"
     },
@@ -47556,6 +47560,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_platform_cors_preflight_contract.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_platform_crypto_dependency.py",
       "kind": "tests"
     },
@@ -50638,7 +50646,7 @@
       "candidates": [
         {
           "capability_id": "INT-001",
-          "score": 11,
+          "score": 12,
           "signals": [
             "path:openapi",
             "content:openapi"
@@ -95490,6 +95498,28 @@
           "source": "scripts/architecture/build_platform_catalog.py",
           "kind": "source_read",
           "line": 31
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_platform_cors_preflight_contract.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference",
+        "reads_repository_data_file",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/main.py",
+          "kind": "source_read",
+          "line": 31
+        },
+        {
+          "source": "shared/security/cors_policy.py",
+          "kind": "import",
+          "line": 85
         }
       ],
       "unresolved": []

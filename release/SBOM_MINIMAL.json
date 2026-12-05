@@ -3315,7 +3315,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4187ff6f4973c155e0c43f7afcb97b75bbcb9b37b4bf8a55317bdc87eed65885"
+          "content": "b4337cce44fcd9bf71ec5114dba5cbfda4ec6c389718686d0ebe9fb7dd4e3c80"
+        }
+      ],
+      "name": "frontend/src/hooks/useApi.serviceHealth.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3c28d6dbff3979e9a9a285875f75ae8620d5ec3906c09fc1e5635a63d9b320b3"
         }
       ],
       "name": "frontend/src/hooks/useApi.ts",
@@ -7575,7 +7585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "148f9df2e1945664a04f7aeafd9b23ba1910ea530964337b9212bc9cc1e4dce5"
+          "content": "642419b6e6a9e456229b619fe0b2ee47fbf0b1ed8d18af6628d538b601094983"
         }
       ],
       "name": "frontend/src/sections/SettingsPage.tsx",
@@ -8545,7 +8555,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "fc67e58a295716c86a7753e56dfe5f1b0c7a8c82b2ea644cc73c766b8eb3a892"
+          "content": "c82aecea88d54647fbe557134ea2cc599fa48cfe3b9f37a95f427619d5fc10ff"
         }
       ],
       "name": "frontend/vite.config.ts",
@@ -27755,7 +27765,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e5cdde435dbfecc8572dba962b458f6cf71e1032f3619427e1fcd40703630585"
+          "content": "b5726abf4e754186dee6cbe232ad46bc5568da1fb00607027563029b4a36646c"
         }
       ],
       "name": "services/sahool-platform/api/main.py",
@@ -44295,7 +44305,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "094ab810e078c92ed5db455694573f52a69abf9135c98e72176fdafa4a30756e"
+          "content": "5683a8dfc1c29f6b7c6b71998d08091791f8738f69531e8b22f0f54e9ac84583"
         }
       ],
       "name": "shared/security/cors_policy.py",
