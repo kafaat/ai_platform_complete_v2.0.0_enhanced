@@ -132,8 +132,11 @@ async def test_hourly_mpc_owner_scope_on_real_pg(
         assert response.status_code == 200, response.text
         out = response.json()
         assert scopes, "actual tenant transaction was not entered"
-        assert out["execution_allowed"] is False
-        assert out["recommendation_only"] is True
+        if reason == "field_not_owned":
+            assert out == {"status": "blocked", "reason": reason, "field_id": field}
+        else:
+            assert out["execution_allowed"] is False
+            assert out["recommendation_only"] is True
 
         rows = await live.admin.fetch(
             "SELECT tenant_id::text, field_id, schedule_id, execution_allowed, "

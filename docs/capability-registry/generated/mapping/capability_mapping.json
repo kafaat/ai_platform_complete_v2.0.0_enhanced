@@ -15,26 +15,26 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7884,
+    "files_scanned": 7886,
     "files_by_kind": {
       "backend": 1321,
       "database": 376,
       "governance": 92,
       "mobile": 427,
       "other": 2286,
-      "tests": 2796,
+      "tests": 2798,
       "web": 586
     },
-    "unmapped_artifacts": 3745,
+    "unmapped_artifacts": 3747,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
-      "python_functional": 4304,
+      "python_functional": 4306,
       "raw": 3580
     },
-    "test_dependency_files": 2141,
-    "test_dependency_edges": 5890,
-    "test_dependency_bounded_files": 1235,
-    "test_dependency_unresolved_relations": 591
+    "test_dependency_files": 2143,
+    "test_dependency_edges": 5894,
+    "test_dependency_bounded_files": 1236,
+    "test_dependency_unresolved_relations": 595
   },
   "capabilities": [
     {
@@ -43917,6 +43917,10 @@
       "kind": "tests"
     },
     {
+      "path": "services/sahool-platform/tests/test_reconciliation_scope_lock.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/sahool-platform/tests/test_regional_bulletin.py",
       "kind": "tests"
     },
@@ -46898,6 +46902,10 @@
     },
     {
       "path": "tests_v9/test_hourly_energy_aware_irrigation_mpc.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_hourly_mpc_owner_scope_live_pg.py",
       "kind": "tests"
     },
     {
@@ -71046,6 +71054,24 @@
       "unresolved": []
     },
     {
+      "test": "services/sahool-platform/tests/test_reconciliation_scope_lock.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 7
+        },
+        {
+          "source": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
+          "kind": "import",
+          "line": 7
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "services/sahool-platform/tests/test_regional_bulletin.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -87431,7 +87457,7 @@
         {
           "source": "services/sahool-platform/api/farm_scope.py",
           "kind": "import",
-          "line": 1011
+          "line": 1009
         },
         {
           "source": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
@@ -90397,6 +90423,43 @@
         }
       ],
       "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_hourly_mpc_owner_scope_live_pg.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "unresolved_dynamic_relation"
+      ],
+      "edges": [
+        {
+          "source": "tests_v9/test_feasibility_stored_schedule_live_pg.py",
+          "kind": "import",
+          "line": 12
+        },
+        {
+          "source": "tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py",
+          "kind": "import",
+          "line": 18
+        }
+      ],
+      "unresolved": [
+        {
+          "line": 82,
+          "import": "api"
+        },
+        {
+          "line": 83,
+          "import": "api"
+        },
+        {
+          "line": 84,
+          "import": "api.routers"
+        },
+        {
+          "line": 85,
+          "import": "core.canonical_schemas"
+        }
+      ]
     },
     {
       "test": "tests_v9/test_hourly_mpc_schedule_writer_live_pg.py",
@@ -95274,23 +95337,23 @@
           "import": "api.connection_lease"
         },
         {
-          "line": 406,
+          "line": 459,
           "import": "api.routers"
         },
         {
-          "line": 437,
+          "line": 490,
           "import": "api.canonical_soil_state"
         },
         {
-          "line": 438,
+          "line": 491,
           "import": "api.canonical_spectral_state"
         },
         {
-          "line": 439,
+          "line": 492,
           "import": "api.weather_service_client"
         },
         {
-          "line": 440,
+          "line": 493,
           "import": "api.routers"
         }
       ]
