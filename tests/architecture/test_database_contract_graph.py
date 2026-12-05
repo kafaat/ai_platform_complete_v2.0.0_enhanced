@@ -136,3 +136,13 @@ def test_comment_stripping_keeps_line_numbers():
     assert len(out) == len(text)
     assert out.count("\n") == text.count("\n")
     assert out.splitlines()[3] == "CREATE TABLE t (id int);"
+
+
+def test_created_in_follows_manifest_order_not_file_name_order():
+    """DB-NAME-01 (audit 2026-12-04): a name sort put v104_* before v53_*, so field_state
+    was recorded as created in v104 although v53 creates it first in MANIFEST order."""
+    rows = {row["table"]: row for row in load()["tables"]}
+    assert rows["field_state"]["created_in"] == "v53_field_state_projection.sql"
+    for row in rows.values():
+        if row["created_in"] and row["manifest_position"] is not None:
+            assert row["created_in"].endswith(".sql")

@@ -484,9 +484,8 @@ async def process_stream_loop(stream_id: str):
                 state.last_detection = result
                 last_detection_time = now
 
-                # Publish alert via MQTT if high-confidence pest found
-                detections = result.get("detections", [])
-                high_conf = [d for d in detections if d.get("confidence", 0) > 0.8]
+                # Publish alert via MQTT only for what the edge itself deems alert-worthy
+                high_conf = _alertable_detections(result)
                 if high_conf:
                     await publish_alert(cfg, high_conf)
 
@@ -500,6 +499,24 @@ async def process_stream_loop(stream_id: str):
             await asyncio.sleep(5)
 
     logger.info(f"[{stream_id}] Stream loop ended")
+
+
+def _alertable_detections(result: dict) -> list:
+    """Detections that may raise a pest alert — the edge's policy, not a second copy of it.
+
+    DATA-02 (audit 2026-12-05): edge-inference keeps out-of-crop-scope detections listed
+    (``crop_scope="out_of_scope"``) but builds ``alert_ar`` only from in-scope ones. This loop
+    re-selected by ``confidence > 0.8`` alone and republished e.g. a wheat pest on a coffee
+    field over MQTT. Now: no ``alert_ar`` from the edge ⇒ no alert (fail-closed, also for an
+    older edge without the field); otherwise only in-scope detections above the threshold.
+    """
+    if not result.get("alert_ar"):
+        return []
+    return [
+        d
+        for d in result.get("detections", [])
+        if d.get("crop_scope") != "out_of_scope" and float(d.get("confidence", 0) or 0) > 0.8
+    ]
 
 
 async def publish_alert(cfg: StreamConfig, detections: list):

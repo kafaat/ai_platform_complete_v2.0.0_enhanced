@@ -649,6 +649,8 @@ function normForecastDay(d: PlatformForecastDay) {
     date: d.date ?? null,
     tmean, tmax, tmin,
     rain: d.precipitation_mm ?? null,
+    // AG-01: الرياح العظمى كانت تُسقَط هنا فلا تبلغ بطاقة خطر الطقس أبداً.
+    wind_max_ms: d.wind_max_ms ?? null,
     et0_mm: d.et0_mm ?? null,
     sunrise: d.sunrise ?? undefined,
     sunset: d.sunset ?? undefined,

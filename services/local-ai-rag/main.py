@@ -676,7 +676,13 @@ def _retrieval_fingerprint(text: str) -> str:
 
 
 async def _shadow_canonical_retrieval(
-    question: str, tenant_id: str, k: int, direct_docs: list[Document]
+    question: str,
+    tenant_id: str,
+    k: int,
+    direct_docs: list[Document],
+    *,
+    field_id: str | None = None,
+    crop: str | None = None,
 ) -> None:
     """Observe canonical retrieval parity without changing the authoritative response.
 
@@ -686,7 +692,15 @@ async def _shadow_canonical_retrieval(
     """
     if not RAG_RETRIEVAL_SHADOW:
         return
-    payload = {"tenant_id": tenant_id, "query": question, "final_k": min(k, 10)}
+    # AI-OV-02 (audit 2026-12-05): the direct set is filtered by field_id/crop and sliced to
+    # k (≤ 20), while the canonical call got neither the scope nor more than 10 results —
+    # the parity figure compared different scopes and sizes. Same scope, same size now.
+    final_k = min(k, 10)
+    payload: dict = {"tenant_id": tenant_id, "query": question, "final_k": final_k}
+    if field_id:
+        payload["field_id"] = field_id
+    if crop:
+        payload["crop"] = crop
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             response = await client.post(
@@ -699,17 +713,19 @@ async def _shadow_canonical_retrieval(
     except Exception as exc:  # noqa: BLE001 — shadow is read-only, failure is explicit telemetry
         logger.warning("RAG_RETRIEVAL_SHADOW_FAILED type=%s", type(exc).__name__)
         return
-    direct = {_retrieval_fingerprint(d.page_content) for d in direct_docs}
+    direct = {_retrieval_fingerprint(d.page_content) for d in direct_docs[:final_k]}
     canonical = {
         _retrieval_fingerprint(str(a.get("text") or "")) for a in annotations if a.get("text")
     }
     union = direct | canonical
     overlap = (len(direct & canonical) / len(union)) if union else 1.0
     logger.info(
-        "RAG_RETRIEVAL_SHADOW_PARITY direct=%d canonical=%d overlap=%.4f",
+        "RAG_RETRIEVAL_SHADOW_PARITY direct=%d canonical=%d overlap=%.4f final_k=%d scoped=%s",
         len(direct),
         len(canonical),
         overlap,
+        final_k,
+        bool(field_id or crop),
     )
 
 
@@ -794,7 +810,7 @@ async def query_rag(
         return True
 
     docs = [d for d in docs if not seed_claim_details(d.metadata) and _usable(d.metadata)][:k]
-    await _shadow_canonical_retrieval(question, tenant_id, k, docs)
+    await _shadow_canonical_retrieval(question, tenant_id, k, docs, field_id=field_id, crop=crop)
 
     # لا سياق ⇒ رفض صريح بلا مصادر (لا نستدعي النموذج لئلّا يُجيب من معرفته).
     if not docs:

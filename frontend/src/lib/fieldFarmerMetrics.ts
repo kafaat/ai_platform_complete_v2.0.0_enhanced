@@ -1,5 +1,5 @@
 // FieldView 4-Metric Farmer View — مستوحى من Kisan360/Farmonaut: يبسّط حالة الحقل
-// إلى أربعة مؤشّرات يفهمها الفلاح فوراً — صحة النبات · الماء/الرطوبة · التغذية/النيتروجين
+// إلى أربعة مؤشّرات يفهمها الفلاح فوراً — خضرة الغطاء · الماء/الرطوبة · التغذية/النيتروجين
 // · خطر الطقس — بدل عرض كلّ المؤشّرات الخام. التفاصيل تبقى اختياريّة في الشاشات الأخرى.
 //
 // صدق المصدر: كلّ مؤشّر مشتقّ من قيمة حقيقيّة (NDVI الحيّ · رطوبة تربة جهاز · توصية
@@ -29,14 +29,19 @@ export interface FarmerMetricsInput {
 
 const STATUS_ORDER: Record<FarmerMetricStatus, number> = { risk: 0, watch: 1, unknown: 2, good: 3 };
 
+// AG-05 (تدقيق المصطلحات 2026-12-04): NDVI وحده يقيس خضرة الغطاء لا صحّة النبات — والمنتج
+// نفسه يُعلن semantics=canopy_greenness وagronomic_health_assessed=false. التسمية والأسباب
+// تتبع ذلك؛ العتبات والحالات باقية كما هي (مراجعتها قرار زراعيّ منفصل).
+const GREENNESS_LABEL = 'خضرة الغطاء (NDVI)';
+
 function healthMetric(ndvi?: number | null): FarmerMetric {
   if (ndvi == null || !Number.isFinite(ndvi)) {
-    return { key: 'health', label: 'صحة النبات', status: 'unknown', value: '—', reason: 'لا يوجد NDVI حيّ للحقل بعد.' };
+    return { key: 'health', label: GREENNESS_LABEL, status: 'unknown', value: '—', reason: 'لا يوجد NDVI حيّ للحقل بعد.' };
   }
   const v = `NDVI ${ndvi.toFixed(2)}`;
-  if (ndvi >= 0.6) return { key: 'health', label: 'صحة النبات', status: 'good', value: v, reason: 'غطاء نباتيّ قويّ.' };
-  if (ndvi >= 0.35) return { key: 'health', label: 'صحة النبات', status: 'watch', value: v, reason: 'غطاء متوسّط — راقب الإجهاد.' };
-  return { key: 'health', label: 'صحة النبات', status: 'risk', value: v, reason: 'غطاء ضعيف — إجهاد محتمل.' };
+  if (ndvi >= 0.6) return { key: 'health', label: GREENNESS_LABEL, status: 'good', value: v, reason: 'غطاء أخضر كثيف.' };
+  if (ndvi >= 0.35) return { key: 'health', label: GREENNESS_LABEL, status: 'watch', value: v, reason: 'غطاء أخضر متوسّط — NDVI وحده لا يشخّص الصحّة؛ راقب الحقل.' };
+  return { key: 'health', label: GREENNESS_LABEL, status: 'risk', value: v, reason: 'غطاء أخضر ضعيف — قد يعني طوراً مبكّراً أو إجهاداً؛ يلزم فحص ميدانيّ.' };
 }
 
 function waterMetric(pct?: number | null): FarmerMetric {
