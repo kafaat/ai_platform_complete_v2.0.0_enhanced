@@ -43,6 +43,9 @@ class Domain:
         self.capability_digest = D
         self.executability_digest = D
         self.schedules: list[tuple] = []
+        self.farm_scope_enforced = False
+        self.actor_role = "manager"
+        self.farm_id = "farm-1"
 
 
 class Conn:
@@ -50,6 +53,14 @@ class Conn:
         self.d = domain
 
     async def fetchval(self, sql, *args):
+        if "app.enforce_farm_scope" in sql:
+            assert args == ("f1",)
+            assert "FROM fields f" in sql and "f.farm_id IS NOT NULL" in sql
+            return (
+                not self.d.farm_scope_enforced
+                or self.d.actor_role == "owner"
+                or self.d.farm_id is not None
+            )
         if "field_irrigation_source_assignments" in sql:
             return False
         if "FROM seasons" in sql:
@@ -245,10 +256,10 @@ def harness(monkeypatch):
     return SimpleNamespace(domain=domain, pool=pool, seen=seen, hooks=hooks)
 
 
-async def _with_lease(h):
+async def _with_lease(h, *, persist=True):
     async with TenantConnectionLease(h.pool.scope) as conn:
         return await orchestrator.orchestrate_irrigation_recommendation(
-            conn, tenant_id="t1", field_id="f1", horizon_hours=24
+            conn, tenant_id="t1", field_id="f1", horizon_hours=24, persist=persist
         )
 
 
@@ -319,6 +330,48 @@ async def test_a_domain_fact_that_changes_during_the_wait_is_refused_not_stored(
 async def test_an_unchanged_domain_is_stored_exactly_once(harness):
     await _with_lease(harness)
     assert len(harness.domain.schedules) == 1
+
+
+@pytest.mark.parametrize(
+    ("enforced", "role", "farm_id", "persist", "allowed"),
+    [
+        (True, "manager", None, True, False),
+        (True, "manager", "farm-1", True, True),
+        (True, "owner", None, True, True),
+        (False, "manager", None, True, True),
+        (True, "manager", None, False, True),
+    ],
+    ids=["farm-less-manager", "granted-manager", "owner", "flag-off", "preview"],
+)
+async def test_hourly_schedule_respects_farm_write_scope(
+    harness, enforced, role, farm_id, persist, allowed
+):
+    harness.domain.farm_scope_enforced = enforced
+    harness.domain.actor_role = role
+    harness.domain.farm_id = farm_id
+    out = await _with_lease(harness, persist=persist)
+    if not allowed:
+        assert out["status"] == "blocked"
+        assert out["reason"] == "field_write_scope_denied"
+        assert harness.domain.schedules == []
+    elif persist:
+        assert out["persistence_status"] == "persisted"
+        assert len(harness.domain.schedules) == 1
+    else:
+        assert out["persistence_status"] == "not_requested"
+        assert harness.domain.schedules == []
+    assert out["execution_allowed"] is False
+    assert harness.pool.held == 0
+
+
+async def test_farm_detached_during_upstream_wait_is_not_written(harness):
+    harness.domain.farm_scope_enforced = True
+    harness.hooks["hourly_etc"] = lambda: setattr(harness.domain, "farm_id", None)
+    out = await _with_lease(harness)
+    assert out["status"] == "blocked"
+    assert out["reason"] == "field_write_scope_denied"
+    assert harness.domain.schedules == []
+    assert harness.pool.held == 0
 
 
 @pytest.mark.parametrize("failing", UPSTREAMS)
