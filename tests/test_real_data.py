@@ -85,11 +85,12 @@ def test_hargreaves_et0():
 @pytest.mark.asyncio
 async def test_wofost_wheat_real():
     """محاكاة WOFOST كاملة للقمح بطقس حقيقي."""
-    from shared.wofost import simulate_wofost
+    from shared.wofost import CROP_PARAMS, simulate_wofost
 
+    crop = "قمح صلب"
     result = await simulate_wofost(
         field_id="field_01",
-        crop="قمح صلب",
+        crop=crop,
         soil_type="loam",
         lat=15.05,
         lon=45.55,
@@ -102,8 +103,14 @@ async def test_wofost_wheat_real():
     assert "simulation" in result
     sim = result["simulation"]
 
-    # التحقق من النطاق الواقعي
-    assert 100 <= sim["gdd_accumulated"] <= 2000, f"GDD: {sim['gdd_accumulated']}"
+    # تضيف المحاكاة مساهمة يوم النضج كاملةً قبل التوقف عند بلوغ العتبة.
+    params = CROP_PARAMS[crop]
+    maturity_gdd = params["tsum1"] + params["tsum2"]
+    max_daily_gdd = params["topt"] - params["tbase"]
+    assert sim["gdd_total_needed"] == maturity_gdd
+    assert 100 <= sim["gdd_accumulated"] <= maturity_gdd + max_daily_gdd, (
+        f"GDD: {sim['gdd_accumulated']}"
+    )
     assert 0.5 <= sim["lai_max"] <= 8.0, f"LAI: {sim['lai_max']}"
     assert 0.5 <= sim["yield_t_ha"] <= 8.0, f"Yield: {sim['yield_t_ha']}"
     assert 1000 <= sim["biomass_kg_ha"] <= 15000, f"Biomass: {sim['biomass_kg_ha']}"
