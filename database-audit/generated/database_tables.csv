@@ -18,7 +18,7 @@ as_applied_irrigation_observations,v178_canonical_as_applied_irrigation_truth.sq
 as_applied_irrigation_receipts,v178_canonical_as_applied_irrigation_truth.sql,183,True,True,True,1,True,False,1,1
 as_applied_irrigation_runs,v178_canonical_as_applied_irrigation_truth.sql,183,True,True,True,1,True,False,2,1
 audit_log,v9_auth_improvements.sql,2,False,True,True,2,True,False,1,4
-automation_rules,v20_automation_tables.sql,24,True,False,False,0,False,True,1,1
+automation_rules,v20_automation_tables.sql,24,True,False,False,0,False,True,1,2
 autonomous_event_store,v107_phase9_10_event_drift_hardening.sql,113,True,True,True,1,True,False,0,0
 autonomous_execution_plan,v118_phase9_autonomous_farm_os.sql,124,True,True,True,1,False,False,0,1
 autonomous_recommendations,v116_enterprise_gis_phase7.sql,122,True,True,True,1,True,False,0,0

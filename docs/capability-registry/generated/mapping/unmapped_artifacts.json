@@ -380,6 +380,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/fieldsetup/SoilTestStep.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/fieldsetup/SoilTestStep.tsx",
     "kind": "web"
   },
@@ -4689,10 +4693,6 @@
   },
   {
     "path": "services/actuator-service/test_actuator_safety.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/actuator-service/test_actuator_safety_audit_20261101.py",
     "kind": "tests"
   },
   {
@@ -14421,6 +14421,10 @@
   },
   {
     "path": "tests_v9/test_telegram_bot.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_telegram_command_contract.py",
     "kind": "tests"
   },
   {

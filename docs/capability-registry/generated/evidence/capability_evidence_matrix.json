@@ -11459,6 +11459,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/actuator-service/test_actuator_safety_audit_20261101.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/decision-service/tests/test_decision_sor_db_privilege_cutover.py",
           "signal": "filename:test_"
         },
@@ -11922,6 +11927,7 @@
       "unit_test_paths": [
         "TEST_REPAIR_REPORT_20260626.md",
         "services/actuator-service/test_actuator_delivery_state_20261103.py",
+        "services/actuator-service/test_actuator_safety_audit_20261101.py",
         "services/decision-service/tests/test_decision_sor_db_privilege_cutover.py",
         "services/decision-service/tests/test_decision_sor_role_certify_pg.py",
         "services/decision-service/tests/test_decision_tenant_tables_force_rls_static.py",

@@ -2341,7 +2341,8 @@
         "services/actuator-service/actuator_runtime.py"
       ],
       "code_writers": [
-        "services/actuator-service/actuator_runtime.py"
+        "services/actuator-service/actuator_runtime.py",
+        "services/actuator-service/test_actuator_safety_audit_20261101.py"
       ],
       "created_in": "v20_automation_tables.sql",
       "has_tenant_id": true,

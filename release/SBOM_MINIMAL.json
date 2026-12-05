@@ -175,7 +175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f779014f29f0ce9bdd4729baa4d4bee9b358b45a35e0e8ce26a569554c2dcd57"
+          "content": "4ae864e0eb4c3f84930a586b0f10b64c88008b5233adf180729c2c5e776fa8ff"
         }
       ],
       "name": "frontend/README.md",
@@ -1335,7 +1335,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d5b1e932b871d1ec58dd992bf5bd3c31408231e38d56fa9144dc3644b61659ba"
+          "content": "6b9753caa3ffa8c4d18ccb4ba81a5ce3ed66c385befdd7a8547b8a71a3b4f871"
+        }
+      ],
+      "name": "frontend/src/components/fieldsetup/SoilTestStep.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e7890e2e4fa969ae5849bb42ff0fa3ec91bcf0086400e5332783086deb3111ed"
         }
       ],
       "name": "frontend/src/components/fieldsetup/SoilTestStep.tsx",
@@ -5315,7 +5325,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1b04840dbf3556d4dbc912ea0adaabecb39bf340df675d8b3570214e14e15138"
+          "content": "be5fa0e1d9b6fcafd26f44bcbb048c2cdcfd0ec3030e923d4b7ad932b254c0a2"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -11875,7 +11885,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "767360bff1c833ed714de7cb92bb06690714058192d363ace2af0ea7c08c8644"
+          "content": "6df254d060a35976bd33f54f7722a20f2feae6e0cadd953fd724ba2a819a63d8"
         }
       ],
       "name": "mobile/sahool_app/ARCHITECTURE.md",
@@ -14745,7 +14755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "81b14703384f431b4959374baa2ad46f78128bf089bee5255730a658b2e8ce0e"
+          "content": "772a8b6db2e262409a6ffb3c9d52dd2b029f6b63cc2ab0fbbd5b5d1591e1ae9e"
         }
       ],
       "name": "mobile/sahool_app/lib/features/lab_sampling/presentation/lab_results_screen.dart",
@@ -17655,7 +17665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "787803bf9d14a50ec4e44dc2e1527cc04a1fe1489f06f8ec261b34cac17c164e"
+          "content": "62c968a24f71f3388cb77afde1be8e7a48ce014eb4ab5878c209ee8365e50e5d"
         }
       ],
       "name": "mobile/sahool_app/test/features/lab_sampling/lab_screens_test.dart",
@@ -18495,7 +18505,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b5c048578b41bce739a9559e0c5dda48790a5a46badb0ff3a5922a0238ea6f72"
+          "content": "0673caaaabda813b697911070241b8aa6e80d95c5dffc5ce453f8c1931910448"
         }
       ],
       "name": "services/actuator-service/actuator_runtime.py",
@@ -18655,7 +18665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7b27d8c6d26240732fcdc5f6a59df8a794a4e5d44a1fef605b2fb5d5a4b8b7d6"
+          "content": "5ca6920ead93bed0cd738fd57531ed848bebd4da97df5795c957570a8f226334"
         }
       ],
       "name": "services/actuator-service/test_actuator_safety_audit_20261101.py",
@@ -19475,7 +19485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b7679d95641bdba30dbafa23932464538a2a570f353e755cf73dd4d56aa706f3"
+          "content": "611edfe72fc14f598d357295d12dcbe280c8841249c749b07958e23537454088"
         }
       ],
       "name": "services/auth/main.py",
@@ -19515,7 +19525,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3a2295b8f5b116378fb7d1b78ce9a6b7eac0cb93914539b66b61279cb81c63ef"
+          "content": "0c90b0f911a144bda5661e0cb321379e164939092469cb8cb277e36f069c2f4f"
         }
       ],
       "name": "services/auth/otp.py",
@@ -19625,7 +19635,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e40436550db89cc7df3c82fbc6bd4272940b17f9110278d00365c86b8223f1f9"
+          "content": "5b273bf99ba45783d3a9d66e1bdfc30f6e0c60264cce1e9bf733f8b212b435ba"
         }
       ],
       "name": "services/auth/routers/registration.py",
@@ -21205,7 +21215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bae38541c9aeb29aff1075bdf1597305a2202e58f416d919c4bed0a0b4d1af31"
+          "content": "e8518276b9325a3fd04647fd036fb63ec6ca035ecd2ff8f972c6ffa176bdf2eb"
         }
       ],
       "name": "services/edge-inference/main.py",
@@ -21335,7 +21345,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3602ede823df99889ec096f6e117e54539daeba8b0c689f4566847117eaa14e9"
+          "content": "969adfbcc59ac69598b494fad1ca96ff9c618fbd684be96f57637546df5fde3c"
         }
       ],
       "name": "services/edge-inference/sync_service.py",
@@ -21395,7 +21405,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "acaf03fcd4edbce7ccd78edec4430fa9a17e1876b360bf1d1e929a438982afa7"
+          "content": "da167789b1d02986766debd7db83d95b1adc1b618d492a1da55760ca8eb04497"
         }
       ],
       "name": "services/edge-inference/tests/test_model_artifact_gate_endpoints.py",
@@ -22575,7 +22585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7a8d5372f8c7d3fec690f5065b8a10b23a9b6e71a07f5fa9680a4b415f1ba098"
+          "content": "4c841d9a8bd668d17e8ee607180e3d4d3a62554761c5aea29ea5a3c86f705d71"
         }
       ],
       "name": "services/odoo-bridge/erp_provider.py",
@@ -22585,7 +22595,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "564aeb4cb84ab555c95fdd1ad33d88b1564a4c8d93e3d67c66608fd6eda43cc3"
+          "content": "d37aea9c1d46329176100ef7f92244251469b802883e73e13b73c93acde2414a"
         }
       ],
       "name": "services/odoo-bridge/erp_runtime.py",
@@ -40965,7 +40975,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b94d332222651873f5aae1b4f449fa3b3059ae2079147a1c878e2139eeceae18"
+          "content": "9bd927b48aee24986b14127bc52e5d373491013b1edbf4a1522256cc03c7b444"
         }
       ],
       "name": "services/supervisor-agent/main.py",
@@ -41105,7 +41115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "90337ca3e588a5f97e41777a84eabe983cedefa6cd95e45a3abc799f390e5a17"
+          "content": "6cf4cb212c37bfd9408bcb4d234b6baadb2fb2036d691a916f8b843ac8587685"
         }
       ],
       "name": "services/supervisor-agent/test_ai_orchestration_forensic.py",
@@ -41475,7 +41485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "19511fc5e5cd0c700d44c7a98f549792a2986145e8d8ecd58dc650e55a67c940"
+          "content": "903ebefcc35fec7e56a78b3a73891028a4c983ebf3d91d3a50fd271a4ea31493"
         }
       ],
       "name": "services/vegetation-analysis-service/main.py",

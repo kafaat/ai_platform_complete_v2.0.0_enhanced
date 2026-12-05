@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 875,
+      "evidence_count": 876,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -796,6 +796,7 @@
         "services/vegetation-analysis-service/decision_bridge.py",
         "services/vegetation-analysis-service/diagnosis_engine.py",
         "services/vegetation-analysis-service/indicator_registry.py",
+        "services/vegetation-analysis-service/main.py",
         "services/vegetation-analysis-service/post_execution_bridge.py",
         "services/vegetation-analysis-service/routers/analysis.py",
         "services/vegetation-analysis-service/routers/anomalies.py",
@@ -923,7 +924,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 620,
+      "evidence_count": 621,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -937,6 +938,7 @@
         "knowledge-graph",
         "mcp_servers",
         "model-registry-adapter",
+        "odoo-bridge",
         "qdrant-seed",
         "rag-retrieval",
         "raster-service",
@@ -1086,6 +1088,7 @@
         "services/model-registry-adapter/tests/test_claim_recovery.py",
         "services/model-registry-adapter/tests/test_runtime_contract.py",
         "services/model-registry-adapter/worker.py",
+        "services/odoo-bridge/erp_runtime.py",
         "services/qdrant-seed/list_review_candidates.py",
         "services/qdrant-seed/reindex.py",
         "services/rag-retrieval/reindex_manifest.py",
@@ -3505,8 +3508,8 @@
         "services/sahool-platform/api/irrigation_recommendation_policy.py",
         "services/sahool-platform/api/irrigation_reservation_lifecycle.py"
       ],
-      "source_evidence_count": 875,
-      "target_evidence_count": 620,
+      "source_evidence_count": 876,
+      "target_evidence_count": 621,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3617,7 +3620,7 @@
         "services/sahool-platform/tests/test_crop_decision_bridge.py",
         "services/sahool-platform/tests/test_crop_decision_candidate_endpoint.py"
       ],
-      "source_evidence_count": 620,
+      "source_evidence_count": 621,
       "target_evidence_count": 217,
       "static_supported": true,
       "runtime_verified": false
@@ -3980,5 +3983,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "11748c50bfedec3392075dc1f9607610db63506d8c79a25103e78f3ad0ed44db"
+  "content_sha256": "50c70c71a107a390e347013bd917be554c4e7e85b1bc576777357dac97f4f579"
 }

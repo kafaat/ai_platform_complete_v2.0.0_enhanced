@@ -15,26 +15,26 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7888,
+    "files_scanned": 7890,
     "files_by_kind": {
       "backend": 1321,
       "database": 376,
       "governance": 92,
       "mobile": 427,
       "other": 2286,
-      "tests": 2798,
-      "web": 588
+      "tests": 2799,
+      "web": 589
     },
-    "unmapped_artifacts": 3747,
+    "unmapped_artifacts": 3748,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
-      "python_functional": 4305,
-      "raw": 3583
+      "python_functional": 4306,
+      "raw": 3584
     },
-    "test_dependency_files": 2142,
+    "test_dependency_files": 2143,
     "test_dependency_edges": 5891,
     "test_dependency_bounded_files": 1235,
-    "test_dependency_unresolved_relations": 591
+    "test_dependency_unresolved_relations": 592
   },
   "capabilities": [
     {
@@ -19202,15 +19202,6 @@
           ]
         },
         {
-          "path": "services/vegetation-analysis-service/main.py",
-          "score": 12,
-          "signals": [
-            "content:cdse",
-            "content:sentinel",
-            "content:stac"
-          ]
-        },
-        {
           "path": "services/raster-service/routers/imagery_search.py",
           "score": 11,
           "signals": [
@@ -21249,7 +21240,7 @@
         "routes": 34
       },
       "evidence_counts": {
-        "backend": 45,
+        "backend": 44,
         "routes": 100,
         "database": 5,
         "events": 38,
@@ -21812,6 +21803,14 @@
         },
         {
           "path": "services/supervisor-agent/tool_contracts.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
+          "path": "services/vegetation-analysis-service/main.py",
           "score": 8,
           "signals": [
             "content:NDVI",
@@ -23745,7 +23744,7 @@
         "events": 8
       },
       "evidence_counts": {
-        "backend": 59,
+        "backend": 60,
         "routes": 43,
         "database": 5,
         "events": 100,
@@ -27432,6 +27431,14 @@
           ]
         },
         {
+          "path": "services/actuator-service/test_actuator_safety_audit_20261101.py",
+          "score": 8,
+          "signals": [
+            "content:rls",
+            "content:Tenant RLS"
+          ]
+        },
+        {
           "path": "services/sahool-platform/tests/test_farmland_lifecycle.py",
           "score": 8,
           "signals": [
@@ -28291,7 +28298,7 @@
         "events": 63,
         "web": 0,
         "mobile": 0,
-        "tests": 94,
+        "tests": 95,
         "governance": 0,
         "other_evidence": 95
       },
@@ -31770,7 +31777,7 @@
       "mobile": [
         {
           "path": "mobile/sahool_app/lib/features/lab_sampling/presentation/lab_results_screen.dart",
-          "score": 11,
+          "score": 12,
           "signals": [
             "path:lab result",
             "content:lab result"
@@ -34489,6 +34496,10 @@
     },
     {
       "path": "frontend/src/components/fieldsetup/FieldSetupWizard.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/components/fieldsetup/SoilTestStep.test.tsx",
       "kind": "web"
     },
     {
@@ -38801,10 +38812,6 @@
     },
     {
       "path": "services/actuator-service/test_actuator_safety.py",
-      "kind": "tests"
-    },
-    {
-      "path": "services/actuator-service/test_actuator_safety_audit_20261101.py",
       "kind": "tests"
     },
     {
@@ -48536,6 +48543,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_telegram_command_contract.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_telegram_healthcheck_guard_v21.py",
       "kind": "tests"
     },
@@ -56182,7 +56193,7 @@
         {
           "source": "services/actuator-service/routers/commands.py",
           "kind": "import",
-          "line": 603
+          "line": 632
         }
       ],
       "unresolved": []
@@ -74809,7 +74820,7 @@
         {
           "source": "services/supervisor-agent/server_facts.py",
           "kind": "import",
-          "line": 989
+          "line": 1024
         },
         {
           "source": "services/supervisor-agent/skills/advisory_skill.py",
@@ -102816,6 +102827,22 @@
         }
       ],
       "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_telegram_command_contract.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference",
+        "tree_wide_scan",
+        "unresolved_dynamic_relation"
+      ],
+      "edges": [],
+      "unresolved": [
+        {
+          "line": 47,
+          "call": "spec_from_file_location"
+        }
+      ]
     },
     {
       "test": "tests_v9/test_telegram_healthcheck_guard_v21.py",

@@ -37,7 +37,7 @@
   "definitions": [
     {
       "kind": "app",
-      "line": 2320,
+      "line": 2325,
       "module": "services.actuator-service.actuator_runtime",
       "node_id": "services.actuator-service.actuator_runtime:app",
       "route_count": 0,
@@ -2395,7 +2395,7 @@
     },
     {
       "kind": "app",
-      "line": 135,
+      "line": 125,
       "module": "services.vegetation-analysis-service.main",
       "node_id": "services.vegetation-analysis-service.main:app",
       "route_count": 0,
@@ -3162,7 +3162,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "beaa7c4c49c4b8809a7fcf4b9538247f59494ce55edb2d1300d0d9e126741a20",
+  "inventory_sha256": "6bfc468a19de9c23759360624842231891dd4580022557681566dc0cbf264508",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {

@@ -32,7 +32,7 @@
       "registrations": [
         {
           "function": "capabilities",
-          "line": 523,
+          "line": 532,
           "method": "GET",
           "module": "services/edge-inference/main.py",
           "path": "/capabilities",
@@ -524,7 +524,7 @@
         },
         {
           "function": "metrics",
-          "line": 528,
+          "line": 537,
           "method": "GET",
           "module": "services/edge-inference/main.py",
           "path": "/metrics",
@@ -667,7 +667,7 @@
         },
         {
           "function": "readyz",
-          "line": 538,
+          "line": 547,
           "method": "GET",
           "module": "services/edge-inference/main.py",
           "path": "/readyz",
@@ -1215,7 +1215,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1161,
-  "route_inventory_sha256": "defafb9415e51d91d506dfd2598c32f1a860bd60c7bc494eb5711bb258513f58",
+  "route_inventory_sha256": "f2dcd109d6a21cd5cd34973f6c5ce3ee4cbf518f39d549604442df34fefc2939",
   "runtime_verified": false,
   "schema_version": 1
 }
