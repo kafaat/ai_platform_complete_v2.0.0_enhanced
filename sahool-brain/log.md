@@ -11201,3 +11201,12 @@ The full local unit run exposed two additional test defects. The requirements co
 - **قرار مالك:** AS-02، RC-01، AA-04/05، ومنع التكرار لدى ERPNext. القرارات الأربعة المعلّقة على #1755 (SAVI/NDWI/RECI وحقول خضرة الجوال) بانتظار المالك.
 - **إيصال المختبر 1755-v1:** FAIL بسبب تنسيق `tests/architecture/test_runtime_probe_batch.py` وحده، وصُحِّح في هذه الدفعة.
 - **ما لم يحدث:** لا دمج ولا نشر ولا تعديل Railway ولا ترحيل.
+
+### 2026-12-05 — تطبيق قرار المالك على هويّة المؤشّرات وحقول خضرة الجوال (#1755)
+
+- **القرار:** في `decisions/ledger.md` (2026-12-05).
+- **التطبيق والشواهد:**
+  - SAVI: `vegetation_runtime.py` `_PUBLISHED_AS` و`config/indicators_registry.json`؛ الشاهد `test_vegetation_event_admission.py::test_savi_key_declares_the_msavi_it_actually_carries`، أحمر على الأساس.
+  - NDWI وRECl: حالتان في `test_timeseries_honesty.py`، أحمر على الأساس.
+  - الجوال: `satellite_models.dart` و`field_indicators_panel.dart`، والاختبار `test/features/satellite/health_label_test.dart`. Flutter غير متاح في الحاوية، فلم يُشغَّل.
+- **القياس:** `indicators_registry_gate` ok، وجناح vegetation 241 ناجحاً.
