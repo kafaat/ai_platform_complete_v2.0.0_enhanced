@@ -101,3 +101,13 @@ def test_vite_dev_proxy_preserves_gateway_paths_for_ai_runtime():
     assert "'/api'" in src
     assert "rewrite:" not in src.lower()
     assert "DEV_PROXY_TARGET" in src
+
+
+def test_vite_dev_proxy_covers_gateway_paths_outside_api():
+    """MW-02 (route-trace audit 2026-12-05): the client calls /tts/synthesize and /readyz
+    outside /api; without a proxy entry `npm run dev` answered them from Vite itself."""
+    src = read("frontend/vite.config.ts")
+    client = read("frontend/src/services/api.ts")
+    assert "'/tts/synthesize'" in client
+    for prefix in ("'/tts'", "'/readyz'"):
+        assert f"{prefix}:" in src, prefix

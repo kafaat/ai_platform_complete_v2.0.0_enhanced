@@ -1733,6 +1733,7 @@ IRR-007,test,tests_v9/test_helm_migration_command_valid_20260705.py,3,applied
 IRR-007,test,tests_v9/test_manual_command_killswitch_scope.py,3,applied
 IRR-007,test,tests_v9/test_portfolio_command_shape.py,3,applied
 IRR-007,test,tests_v9/test_rls_instructions_do_not_teach_a_command_line_password.py,3,applied
+IRR-007,test,tests_v9/test_telegram_command_contract.py,3,applied
 IRR-007,test,tests_v9/test_v238_actuator_delivery_state_live_pg.py,3,applied
 IRR-008,service,services/decision-service/main.py,10,applied
 IRR-008,service,services/sahool-platform/api/main.py,10,applied
@@ -2133,6 +2134,7 @@ SAT-001,mobile,mobile/sahool_app/lib/features/satellite/satellite_routes.dart,2,
 SAT-001,mobile,mobile/sahool_app/lib/screens/satellite_screen.dart,2,applied
 SAT-001,service,services/raster-service/main.py,10,applied
 SAT-001,test,mobile/sahool_app/test/features/satellite/field_indicators_cubit_test.dart,3,applied
+SAT-001,test,mobile/sahool_app/test/features/satellite/health_label_test.dart,3,applied
 SAT-001,test,mobile/sahool_app/test/features/satellite/satellite_screen_test.dart,3,applied
 SAT-001,test,services/decision-service/tests/test_satellite_cdse_activation_endpoints.py,5,applied
 SAT-001,test,services/decision-service/tests/test_satellite_cdse_activation_gate.py,5,applied

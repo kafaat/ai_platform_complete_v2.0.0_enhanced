@@ -1,5 +1,5 @@
 {
-  "edge_count": 1175,
+  "edge_count": 1176,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -472,7 +472,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "services/actuator-service/actuator_runtime.py:2270",
+      "evidence": "services/actuator-service/actuator_runtime.py:2275",
       "from": "actuator-service",
       "from_kind": "component",
       "protocol": "nats",
@@ -532,7 +532,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/vegetation-analysis-service/vegetation_runtime.py:691",
+      "evidence": "services/vegetation-analysis-service/vegetation_runtime.py:698",
       "from": "vegetation-analysis-service",
       "from_kind": "component",
       "protocol": "nats",
@@ -7822,6 +7822,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/actuator-service/test_actuator_safety_audit_20261101.py",
+      "from": "actuator-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://automation_rules",
+      "to": "db://automation_rules",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/actuator-service/actuator_runtime.py",
       "from": "actuator-service",
       "from_kind": "component",
@@ -11772,7 +11782,7 @@
     "EMITS": 3,
     "READS": 644,
     "ROUTES_TO": 82,
-    "WRITES": 395
+    "WRITES": 396
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -11787,8 +11797,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1040,
-      "resolved": 1039,
+      "observed": 1041,
+      "resolved": 1040,
       "unresolved_component_paths": 0
     }
   }

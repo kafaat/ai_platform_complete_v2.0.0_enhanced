@@ -461,6 +461,50 @@ def test_missing_device_identity_returns_the_detection_instead_of_503(monkeypatc
     assert _queued(tmp_path) == [], "an observation without a device identity was queued"
 
 
+def _online_edge_whose_platform_answers(monkeypatch, tmp_path, status_code: int):
+    """An online edge whose platform hop raises HTTP ``status_code`` (no network)."""
+    import httpx
+
+    module = _load_edge(monkeypatch, tmp_path, approve=True)
+    monkeypatch.setattr(module, "OFFLINE_MODE", False)
+    monkeypatch.setattr(module, "get_pest_detector", lambda _bundle: _StubDetector())
+    sync = module.get_sync_service()
+
+    async def _refused(_client, _item):
+        request = httpx.Request("POST", "https://platform.invalid/v1/edge/sync")
+        response = httpx.Response(status_code, request=request)
+        raise httpx.HTTPStatusError("refused", request=request, response=response)
+
+    monkeypatch.setattr(sync, "_send", _refused)
+    return module, sync
+
+
+@pytest.mark.parametrize("status_code", [400, 404, 409, 422])
+def test_a_permanent_platform_rejection_is_reported_rejected_not_queued(
+    monkeypatch, tmp_path, status_code
+):
+    """R3 RS-EDGE-01: the rejected envelope goes to dead-letter, which process_queue never
+    retries; answering ``queued`` told the caller it would still be synced."""
+    module, sync = _online_edge_whose_platform_answers(monkeypatch, tmp_path, status_code)
+    response = _pest(TestClient(module.app), _signed("/v1/inference/pest-detect"))
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["sync_status"] == "rejected", payload
+    assert payload["sync_rejection"] == {"http_status": status_code, "disposition": "dead_letter"}
+    assert _queued(tmp_path) == [], "a rejected envelope is still in the retry queue"
+    assert sync.dead_letter_size() == 1
+
+
+def test_a_transient_platform_failure_is_still_reported_queued(monkeypatch, tmp_path):
+    module, sync = _online_edge_whose_platform_answers(monkeypatch, tmp_path, 503)
+    response = _pest(TestClient(module.app), _signed("/v1/inference/pest-detect"))
+    assert response.status_code == 200, response.text
+    assert response.json()["sync_status"] == "queued", response.json()
+    assert "sync_rejection" not in response.json()
+    assert len(_queued(tmp_path)) == 1, "a retryable failure must stay in the retry queue"
+    assert sync.dead_letter_size() == 0
+
+
 class _FakeOnnxSession:
     """A synthetic ONNX head with valid input metadata and deterministic output."""
 

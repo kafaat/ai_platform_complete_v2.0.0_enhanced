@@ -73,8 +73,17 @@ VEGETATION_MIN_QUALITY = float(os.getenv("VEGETATION_MIN_QUALITY", "0.55"))
 # خريطة مؤشّر vegetation → اسم المؤشّر الحقيقيّ في raster band_math (يُحسب per-pixel
 # من Sentinel-2 الحقيقيّ عبر STAC العامّ المجّانيّ — بلا اعتمادات). ما ليس هنا يبقى
 # تقديريّاً بصدق: lai (يحتاج نموذجاً)، cwsi (يحتاج نطاقاً حراريّاً LST)، ndwi/gndvi/
-# recl (نطاقات/صيَغ خارج band_math). SAVI ⇐ MSAVI2 (نسخة محسّنة، تصحيح تربة ذاتيّ).
+# recl (نطاقات/صيَغ خارج band_math). «savi» يحمل MSAVI2 ويُعلَن ذلك (_PUBLISHED_AS).
 _RASTER_REAL_INDEX = {"evi": "evi", "savi": "msavi", "ndmi": "moisture"}
+# قرار المالك 2026-12-05 (#1755، R1 AG-03): المفتاح العامّ «savi» يحمل قيمة MSAVI2 من
+# raster (الإدخال الافتراضيّ يُنتج msavi لا savi). يبقى المفتاح للتوافق، ويُعلَن المؤشّر
+# الفعليّ وصيغته في كلّ ردّ بدل الإيحاء بأنّه SAVI (L=0.5).
+_PUBLISHED_AS = {
+    "savi": {
+        "actual_indicator": "msavi",
+        "formula_ref": "raster_quality.INDICATOR_FORMULAS.msavi",
+    },
+}
 
 RASTER_SERVICE_TOKEN = os.getenv("SAHOOL_AGENT_TOKEN", "")
 FIELD_SERVICE_TENANT_ASSERTION_KEY = os.getenv("FIELD_SERVICE_TENANT_ASSERTION_KEY", "")
@@ -572,8 +581,12 @@ def _recommendations_ar(indices: dict, health: dict, crop: str) -> list[str]:
     # غياب water_stress (لا NDMI/MSI مرصود) لا يُختلَق له رقم ولا رسالة.
     _ws = indices.get("water_stress")
     cwsi = float(_ws) if _ws is not None else None
-    ndwi = indices.get("ndwi")
-    recl = indices.get("recl")
+    # قرار المالك (2026-12-05، #1755): NDWI هنا صيغة McFeeters (Green/NIR) = **مياه سطحيّة**
+    # لا محتوى ماء النبات؛ غطاءٌ كثيف سليم يعطي NDWI < -0.1 عادةً، فقاعدة «جفاف محتمل»
+    # عليه كانت تُطلَق على حقولٍ سليمة ⇒ أُزيلت. إجهاد ماء النبات يأتي من water_stress
+    # (NDMI/MSI المرصود) أعلاه؛ أيّ عتبة NDMI إضافيّة تحتاج اعتماد مهندس زراعيّ.
+    # وفرع RECl أُزيل: لا يُغذّى أبداً (لا يُطلَب من raster، والسجلّ يَسِمه not_implemented)،
+    # وعتبته 1.5 كُتبت لمقياس RECl لا لـRECI.
     if cwsi is None:
         pass
     elif cwsi > 0.6:
@@ -585,14 +598,8 @@ def _recommendations_ar(indices: dict, health: dict, crop: str) -> list[str]:
         recs.append(
             f"💧 فرضيّة: إجهاد مائي متوسّط محتمل (water-stress≈{cwsi:.2f}، مشتقّ من NDMI/MSI المرصود) — راقب؛ القرار التنفيذي لخدمة القرار."
         )
-    if recl is not None and recl < 1.5:
-        recs.append(
-            f"🌱 فرضيّة: نقص كلوروفيل محتمل (RECl≈{recl:.2f}، تقديريّ) — يوصى بفحص النيتروجين."
-        )
     if ndvi < 0.40:
         recs.append(f"📉 فرضيّة: انخفاض NDVI ({ndvi}) — احتمال آفة أو مرض؛ يوصى بالفحص الميدانيّ.")
-    if ndwi is not None and ndwi < -0.1:
-        recs.append(f"🏜️ فرضيّة: جفاف محتمل (NDWI≈{ndwi:.2f}، مرصود) — يوصى بالتحقّق قبل قرار الريّ.")
     if not recs:
         recs.append("✅ لا إشارات إجهاد واضحة في التقديرات الحاليّة — يوصى بالمتابعة الاعتياديّة.")
     return recs
@@ -1077,6 +1084,7 @@ async def run_analysis(
             "unit": "dimensionless" if k != "lai" else "m2/m2",
             "source": index_sources.get(k, "estimate"),
             "estimated": index_sources.get(k, "estimate") != "raster-service",
+            **(_PUBLISHED_AS.get(k, {}) if k in index_quality else {}),
             **(
                 {
                     "quality_score": index_quality[k].get("quality_score"),

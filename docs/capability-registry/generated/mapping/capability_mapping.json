@@ -15,26 +15,26 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7884,
+    "files_scanned": 7891,
     "files_by_kind": {
       "backend": 1321,
       "database": 376,
       "governance": 92,
       "mobile": 427,
       "other": 2286,
-      "tests": 2796,
-      "web": 586
+      "tests": 2800,
+      "web": 589
     },
-    "unmapped_artifacts": 3745,
+    "unmapped_artifacts": 3749,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
-      "python_functional": 4304,
-      "raw": 3580
+      "python_functional": 4306,
+      "raw": 3585
     },
-    "test_dependency_files": 2141,
-    "test_dependency_edges": 5889,
-    "test_dependency_bounded_files": 1235,
-    "test_dependency_unresolved_relations": 591
+    "test_dependency_files": 2143,
+    "test_dependency_edges": 5891,
+    "test_dependency_bounded_files": 1234,
+    "test_dependency_unresolved_relations": 592
   },
   "capabilities": [
     {
@@ -12252,7 +12252,7 @@
         },
         {
           "path": "docs/openapi/API_MAP.md",
-          "score": 11,
+          "score": 12,
           "signals": [
             "path:openapi",
             "content:openapi"
@@ -19202,15 +19202,6 @@
           ]
         },
         {
-          "path": "services/vegetation-analysis-service/main.py",
-          "score": 12,
-          "signals": [
-            "content:cdse",
-            "content:sentinel",
-            "content:stac"
-          ]
-        },
-        {
           "path": "services/raster-service/routers/imagery_search.py",
           "score": 11,
           "signals": [
@@ -21249,7 +21240,7 @@
         "routes": 34
       },
       "evidence_counts": {
-        "backend": 45,
+        "backend": 44,
         "routes": 100,
         "database": 5,
         "events": 38,
@@ -21812,6 +21803,14 @@
         },
         {
           "path": "services/supervisor-agent/tool_contracts.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
+          "path": "services/vegetation-analysis-service/main.py",
           "score": 8,
           "signals": [
             "content:NDVI",
@@ -22566,6 +22565,14 @@
           ]
         },
         {
+          "path": "frontend/src/lib/fieldSignals.ts",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "frontend/src/lib/irrigationDecisionAids.ts",
           "score": 8,
           "signals": [
@@ -22921,6 +22928,14 @@
         },
         {
           "path": "frontend/src/lib/fieldIntelligenceCard.test.ts",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
+          "path": "frontend/src/lib/fieldSignals.test.ts",
           "score": 8,
           "signals": [
             "content:NDVI",
@@ -23729,13 +23744,13 @@
         "events": 8
       },
       "evidence_counts": {
-        "backend": 59,
+        "backend": 60,
         "routes": 43,
         "database": 5,
         "events": 100,
-        "web": 36,
+        "web": 37,
         "mobile": 5,
-        "tests": 81,
+        "tests": 82,
         "governance": 0,
         "other_evidence": 32
       },
@@ -27416,6 +27431,14 @@
           ]
         },
         {
+          "path": "services/actuator-service/test_actuator_safety_audit_20261101.py",
+          "score": 8,
+          "signals": [
+            "content:rls",
+            "content:Tenant RLS"
+          ]
+        },
+        {
           "path": "services/sahool-platform/tests/test_farmland_lifecycle.py",
           "score": 8,
           "signals": [
@@ -28275,7 +28298,7 @@
         "events": 63,
         "web": 0,
         "mobile": 0,
-        "tests": 94,
+        "tests": 95,
         "governance": 0,
         "other_evidence": 95
       },
@@ -31754,7 +31777,7 @@
       "mobile": [
         {
           "path": "mobile/sahool_app/lib/features/lab_sampling/presentation/lab_results_screen.dart",
-          "score": 11,
+          "score": 12,
           "signals": [
             "path:lab result",
             "content:lab result"
@@ -34476,6 +34499,10 @@
       "kind": "web"
     },
     {
+      "path": "frontend/src/components/fieldsetup/SoilTestStep.test.tsx",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/components/fieldsetup/SoilTestStep.tsx",
       "kind": "web"
     },
@@ -35109,6 +35136,10 @@
     },
     {
       "path": "frontend/src/hooks/useApi.precisionCache.test.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/hooks/useApi.serviceHealth.test.tsx",
       "kind": "web"
     },
     {
@@ -38648,6 +38679,10 @@
       "kind": "tests"
     },
     {
+      "path": "mobile/sahool_app/test/features/satellite/health_label_test.dart",
+      "kind": "tests"
+    },
+    {
       "path": "mobile/sahool_app/test/features/tasks/inspection_review_panel_test.dart",
       "kind": "tests"
     },
@@ -38781,10 +38816,6 @@
     },
     {
       "path": "services/actuator-service/test_actuator_safety.py",
-      "kind": "tests"
-    },
-    {
-      "path": "services/actuator-service/test_actuator_safety_audit_20261101.py",
       "kind": "tests"
     },
     {
@@ -47556,6 +47587,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_platform_cors_preflight_contract.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_platform_crypto_dependency.py",
       "kind": "tests"
     },
@@ -48509,6 +48544,10 @@
     },
     {
       "path": "tests_v9/test_telegram_bot.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_telegram_command_contract.py",
       "kind": "tests"
     },
     {
@@ -50638,7 +50677,7 @@
       "candidates": [
         {
           "capability_id": "INT-001",
-          "score": 11,
+          "score": 12,
           "signals": [
             "path:openapi",
             "content:openapi"
@@ -56158,7 +56197,7 @@
         {
           "source": "services/actuator-service/routers/commands.py",
           "kind": "import",
-          "line": 603
+          "line": 632
         }
       ],
       "unresolved": []
@@ -74785,7 +74824,7 @@
         {
           "source": "services/supervisor-agent/server_facts.py",
           "kind": "import",
-          "line": 989
+          "line": 1024
         },
         {
           "source": "services/supervisor-agent/skills/advisory_skill.py",
@@ -75329,8 +75368,10 @@
     },
     {
       "test": "services/vegetation-analysis-service/test_vegetation_event_admission.py",
-      "bounded": true,
-      "unbounded_reasons": [],
+      "bounded": false,
+      "unbounded_reasons": [
+        "reads_repository_data_file"
+      ],
       "edges": [
         {
           "source": "services/vegetation-analysis-service/vegetation_runtime.py",
@@ -95495,6 +95536,28 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_platform_cors_preflight_contract.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference",
+        "reads_repository_data_file",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/main.py",
+          "kind": "source_read",
+          "line": 31
+        },
+        {
+          "source": "shared/security/cors_policy.py",
+          "kind": "import",
+          "line": 85
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_platform_denial_log_persistent_live_pg.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -102770,6 +102833,22 @@
         }
       ],
       "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_telegram_command_contract.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference",
+        "tree_wide_scan",
+        "unresolved_dynamic_relation"
+      ],
+      "edges": [],
+      "unresolved": [
+        {
+          "line": 47,
+          "call": "spec_from_file_location"
+        }
+      ]
     },
     {
       "test": "tests_v9/test_telegram_healthcheck_guard_v21.py",

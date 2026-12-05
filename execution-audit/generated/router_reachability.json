@@ -37,7 +37,7 @@
   "definitions": [
     {
       "kind": "app",
-      "line": 2320,
+      "line": 2325,
       "module": "services.actuator-service.actuator_runtime",
       "node_id": "services.actuator-service.actuator_runtime:app",
       "route_count": 0,
@@ -298,7 +298,7 @@
     },
     {
       "kind": "app",
-      "line": 954,
+      "line": 970,
       "module": "services.local-ai-rag.main",
       "node_id": "services.local-ai-rag.main:app",
       "route_count": 5,
@@ -2395,7 +2395,7 @@
     },
     {
       "kind": "app",
-      "line": 135,
+      "line": 125,
       "module": "services.vegetation-analysis-service.main",
       "node_id": "services.vegetation-analysis-service.main:app",
       "route_count": 0,
@@ -2476,7 +2476,7 @@
     },
     {
       "kind": "app",
-      "line": 608,
+      "line": 625,
       "module": "services.video-processor.main",
       "node_id": "services.video-processor.main:app",
       "route_count": 0,
@@ -3162,7 +3162,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "696e109b0af5a01f24be8fc9858ba4b0578fd6c8cfd232190b147454d6655f72",
+  "inventory_sha256": "6bfc468a19de9c23759360624842231891dd4580022557681566dc0cbf264508",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {

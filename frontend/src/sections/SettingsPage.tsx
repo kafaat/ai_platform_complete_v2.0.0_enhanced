@@ -146,16 +146,18 @@ export default function SettingsPage() {
               </div>
             ) : (
               (services || []).map((svc: ServiceHealth) => {
-                // ServiceHealth.status ∈ {'ok','error','unknown'} (checkAll يصدر ok/error فقط)؛
+                // ServiceHealth.status ∈ {'ok','error','unknown'}؛ 'unknown' = أجابت البوّابة عن
+                // نفسها لا الخدمة المسمّاة (FE-02) ⇒ «غير مؤكَّد» لا «متاح».
                 // 'ready'/'alive' كانتا شرطين ميّتين لا يتحقّقان أبداً — أُزيلتا.
                 const ok = svc.status === 'ok';
+                const unverified = svc.status === 'unknown';
                 return (
                   // مفتاح ثابت باسم الخدمة (لا فهرس المصفوفة): إعادة الترتيب/التحديث
                   // الجزئيّ لا يُعيد استخدام حالة صفٍّ لخدمة أخرى (continuation-1 P1).
                   <div key={svc.name} className="flex items-center justify-between py-2"
                     style={{ borderBottom: `1px solid ${T.line}` }}>
                     <span className="capitalize" style={{ fontSize: 13, color: T.ink }}>{svc.name}</span>
-                    <Pill tone={ok ? 'ok' : 'danger'}>{ok ? 'متاح' : 'غير متاح'}</Pill>
+                    <Pill tone={ok ? 'ok' : unverified ? 'neutral' : 'danger'}>{ok ? 'متاح' : unverified ? 'غير مؤكَّد' : 'غير متاح'}</Pill>
                   </div>
                 );
               })
