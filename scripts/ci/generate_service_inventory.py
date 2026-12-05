@@ -19,6 +19,7 @@ import argparse
 import ast
 import csv
 import json
+import re
 import sys
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
@@ -272,8 +273,11 @@ def routes_for_file(service: str, path: Path) -> list[RouteRow]:
 
 
 def domain_for(service: str) -> str:
+    # SERVICE-NAMING-02 (audit 2026-12-04): a bare substring test matched "edge" inside
+    # "knowl-edge-graph" before the "knowledge" key, so knowledge-graph was labelled Edge
+    # Inference. A key now has to start a name token (start or after a non-alphanumeric).
     for key, domain in DOMAIN_MAP.items():
-        if key in service:
+        if re.search(rf"(?<![a-z0-9]){re.escape(key)}", service):
             return domain
     return "Unclassified / Support"
 

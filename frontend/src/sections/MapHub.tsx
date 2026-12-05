@@ -90,6 +90,7 @@ import { PinInspectionTask } from './PinInspectionTask';
 import type { ScoutingPinRecord } from '../hooks/useScouting';
 import { buildComparePresets } from '../lib/layerComparePresets';
 import { saveFieldMapView, markDefaultViewOnce } from '../lib/fieldMapView';
+import { farmerWeatherFromDay, forecastRainSum, ndviFromCurrentResponse, type ForecastDayLike } from '../lib/fieldSignals';
 import {
   T, RADIUS, Card, Pill, Badge, SectionLabel,
   LayerSwitcher, ColormapLegend, SideBySide, type CmapId,
@@ -1383,29 +1384,25 @@ function MapHubCore() {
   const soilMoistureQ = useFieldSoilMoisture(fieldId ?? null);
   const nRecQ = useSoilNRecommendation(fieldId ?? '');
   const farmerMetricsInput = useMemo(() => {
-    const nd = ndviQ.data as { ndvi?: number; mean_ndvi?: number } | undefined;
-    const ndvi = typeof nd?.ndvi === 'number' ? nd.ndvi : typeof nd?.mean_ndvi === 'number' ? nd.mean_ndvi : null;
+    // AG-02: الردّ ndvi:{current}؛ القراءة القديمة (ndvi عدديّ) كانت تُرجع null دائماً.
+    const ndvi = ndviFromCurrentResponse(ndviQ.data);
     const soilMoisturePct = soilMoistureQ.data?.reading?.soil_moisture_pct ?? null;
     const nd2 = nRecQ.data as { status?: string; nitrogen_status?: string; recommended_n_kg_ha?: number } | undefined;
     const nStatusRaw = nd2?.status ?? nd2?.nitrogen_status;
     let nitrogenStatus: 'adequate' | 'deficit' | 'excess' | null = null;
     if (nStatusRaw === 'adequate' || nStatusRaw === 'deficit' || nStatusRaw === 'excess') nitrogenStatus = nStatusRaw;
     else if (typeof nd2?.recommended_n_kg_ha === 'number') nitrogenStatus = nd2.recommended_n_kg_ha > 0 ? 'deficit' : 'adequate';
-    const wd = weatherQ.data as { daily?: Array<{ temp_max_c?: number; wind_speed_m_s?: number; rain_mm?: number; precipitation_mm?: number }> } | undefined;
-    const today = wd?.daily?.[0];
-    const weather = today
-      ? { tempMaxC: today.temp_max_c ?? null, windMs: today.wind_speed_m_s ?? null, rainMm: today.rain_mm ?? today.precipitation_mm ?? null }
-      : null;
+    // AG-01: اليوم المُطبَّع يحمل tmax/rain/wind_max_ms — لا temp_max_c/rain_mm.
+    const wd = weatherQ.data as { daily?: ForecastDayLike[] } | undefined;
+    const weather = farmerWeatherFromDay(wd?.daily?.[0]);
     return { ndvi, soilMoisturePct, nitrogenStatus, weather };
   }, [ndviQ.data, soilMoistureQ.data, nRecQ.data, weatherQ.data]);
 
   // ── Field Water Brain: قرار ريّ من الرطوبة + مجموع مطر الأيّام القادمة + الحرارة. ──
   const waterBrainInput = useMemo(() => {
-    const wd = weatherQ.data as { daily?: Array<{ temp_max_c?: number; rain_mm?: number; precipitation_mm?: number }> } | undefined;
-    const upcoming = (wd?.daily ?? []).slice(0, 3);
-    const forecastRainMm = upcoming.length
-      ? upcoming.reduce((s, d) => s + (d.rain_mm ?? d.precipitation_mm ?? 0), 0)
-      : null;
+    // AG-01: يومٌ بلا قياس مطر ⇒ null لا 0 (الصفر المختلَق كان يُسقط قرار «أجّل»).
+    const wd = weatherQ.data as { daily?: ForecastDayLike[] } | undefined;
+    const forecastRainMm = forecastRainSum(wd?.daily, 3);
     return {
       soilMoisturePct: farmerMetricsInput.soilMoisturePct,
       forecastRainMm,

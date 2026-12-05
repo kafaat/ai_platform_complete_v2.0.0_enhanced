@@ -194,11 +194,11 @@ knowledge-graph,services/knowledge-graph/main.py,227,POST,/v1/nodes,upsert_node,
 knowledge-graph,services/knowledge-graph/main.py,240,POST,/v1/edges,upsert_edge,versioned
 knowledge-graph,services/knowledge-graph/main.py,257,GET,/v1/edges,edges,versioned
 knowledge-graph,services/knowledge-graph/main.py,282,POST,/graphql,graphql,graphql_facade
-local-ai-rag,services/local-ai-rag/main.py,995,POST,/v1/query,query_endpoint,versioned
-local-ai-rag,services/local-ai-rag/main.py,1011,POST,/v1/ingest,ingest_endpoint,versioned
-local-ai-rag,services/local-ai-rag/main.py,1070,GET,/healthz,healthz,infra
-local-ai-rag,services/local-ai-rag/main.py,1088,GET,/health,legacy_health,infra
-local-ai-rag,services/local-ai-rag/main.py,1093,GET,/readyz,readyz,infra
+local-ai-rag,services/local-ai-rag/main.py,1011,POST,/v1/query,query_endpoint,versioned
+local-ai-rag,services/local-ai-rag/main.py,1027,POST,/v1/ingest,ingest_endpoint,versioned
+local-ai-rag,services/local-ai-rag/main.py,1086,GET,/healthz,healthz,infra
+local-ai-rag,services/local-ai-rag/main.py,1104,GET,/health,legacy_health,infra
+local-ai-rag,services/local-ai-rag/main.py,1109,GET,/readyz,readyz,infra
 mcp_servers,services/mcp_servers/generic_context_server.py,213,GET,/healthz,healthz,infra
 mcp_servers,services/mcp_servers/generic_context_server.py,218,GET,/readyz,readyz,infra
 mcp_servers,services/mcp_servers/generic_context_server.py,227,GET,/v1/mcp/tools,list_tools,versioned

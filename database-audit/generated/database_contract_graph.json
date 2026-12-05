@@ -4061,9 +4061,9 @@
         "services/sahool-platform/api/field_state_projection.py",
         "services/sahool-platform/storage/lite_store.py"
       ],
-      "created_in": "v104_fields_create_contract.sql",
+      "created_in": "v53_field_state_projection.sql",
       "has_tenant_id": true,
-      "manifest_position": 109,
+      "manifest_position": 57,
       "policy_count": 2,
       "rls_enabled": true,
       "rls_forced": true,

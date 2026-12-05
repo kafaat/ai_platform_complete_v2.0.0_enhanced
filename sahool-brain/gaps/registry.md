@@ -10084,3 +10084,197 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `services/sahool-platform/api/irrigation_authoritative_reservation.py:129` عند `6974a0ab8`؛ [خيط مراجعة #1735](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1735#discussion_r4784635572).
 - **الإصلاح:** يتحقق مسار الحجز من ربط العقدة وتصنيف المصدر تحت أقفال الصفوف بعد التفعيل وقبل التقييم والكتابة. تبقى الأقفال حتى إتمام معاملة الحجز.
 - **الشاهد:** أربع حالات PostgreSQL بدور تطبيق مقيّد أخفقت على الأساس ونجحت بالإصلاح. تقيس إعادة الربط وتغيير تصنيف المصدر قبل التحقق وبعده.
+
+## 2026-12-05 — تدقيق تتبّع المسارات (حزمة خارجيّة على `33e7022c`)
+
+> مصدر الحزمة: `SAHOOL_API_Route_Trace_Evidence_2026-12-05.zip` (240 ملفّاً طابقت بصماتها `EVIDENCE_MANIFEST_SHA256.json`). أُعيد التحقّق من النتائج الـ31 كلّها على الشجرة نفسها بقراءة المصدر، وأُعيد تشغيل حرّاس الحزمة الـ24 والبوّابات الثلاث: كلّها خرجت 0. لم تُدحَض أيّ نتيجة. MW-06 وPIPE-06 صحيحتان جزئيّاً: الفرق مقصود وموثَّق. الإصلاحات بلا قرار مالك على فرع `claude/route-audit-fixes-20261205`.
+
+## PLATFORM-CORS-REFUSES-CLIENT-TENANT-HEADER-AND-PATCH-01 — preflight المنصّة يرفض ما يرسله عميل المتصفّح
+
+- **الحالة:** open — الإصلاح على فرع `claude/route-audit-fixes-20261205`، غير مدموج.
+- **المصدر:** `shared/security/cors_policy.py:36-42` و`services/sahool-platform/api/main.py:618` عند `33e7022c`؛ `frontend/src/services/api/client.ts:92` يضيف `X-Tenant-ID` لكلّ طلب؛ 7 مسارات PATCH في `api/routers/`. الأثر محصور في الاستدعاء عبر أصل مختلف (`VITE_API_MODE=dev` أو `VITE_API_BASE_URL` لمضيف آخر). الإعداد الافتراضيّ من الأصل نفسه.
+- **الإصلاح:** إدراج `X-Tenant-ID` في `PLATFORM_ALLOW_HEADERS` و`PATCH` في `allow_methods`. لا يمنح ذلك سلطة مستأجر: المنصّة تقرأ المستأجر من JWT، والبوّابة القانونيّة تُفرغ الترويسة.
+- **الشاهد:** `tests_v9/test_platform_cors_preflight_contract.py`: 7 حالات حمراء على `33e7022c` وخضراء بالإصلاح. يشتقّ الأفعال من الراوترات، ويرفض الأصل غير المسموح والترويسة غير المُدرجة.
+- **خارج الإصلاح:** `services/vegetation-analysis-service/main.py:146-147` من الصنف نفسه (GET/POST فقط)، و`frontend/nginx.conf:409` يمرّر `$http_x_tenant_id` إلى المنصّة كما هو. الثانية مسألة ثقة منفصلة للمالك.
+
+## GATEWAY-SERVICE-HEALTH-CARDS-MISATTRIBUTED-01 — بطاقات حالة الخدمات تنسب ردّ البوّابة إلى auth، وبطاقة الإشعارات حمراء دائماً
+
+- **الحالة:** partial — جزء الواجهة على الفرع، وجزء البوّابة قرار مالك.
+- **المصدر:** `frontend/src/hooks/useApi.ts:239,245` عند `33e7022c`:
+  - `/readyz` عبر `authApi` (أساسه فارغ) يجيبه `frontend/nginx.conf:725-731` محلّيّاً بـ`component: frontend-gateway`.
+  - `/auth/readyz` يُعاد كتابته إلى `/v1/auth/readyz` غير الموجود.
+  - `/health` للإشعارات لا موضع له في أيّ بوّابة، فيقع على SPA.
+- **الإصلاح الجزئيّ:** `probeVerdict` يعدّ ردّاً ينسب نفسه إلى البوّابة «غير مؤكَّد» لا «متاح» (`frontend/src/hooks/useApi.serviceHealth.test.tsx`).
+- **المتبقّي (قرار مالك/مستشفى، يمسّ nginx):** مواضع دقيقة `= /auth/readyz` و`= /api/notifications/readyz` في `frontend/nginx.conf` و`nginx/nginx.v9.conf`، أو حذف البطاقتين.
+
+## FRONTEND-GATEWAY-READYZ-METRICS-ALIASES-NOT-PORTED-01 — جاهزيّة RAG/المهندس/KG ومقاييسها تقع على `/v1` بلا معالج في بوّابة Railway وHelm
+
+- **الحالة:** open — قرار مالك. تحمله `tests_v9/test_frontend_gateway_v9_api_parity.py:58-62` بوسم «OPEN DEFECT on Railway» منذ تجميد `frontend/**`.
+- **المصدر:**
+  - `frontend/nginx.conf:198-217` قواعد بادئة إلى `/v1/`.
+  - الخدمات تخدم `/readyz` و`/metrics` من الجذر: `services/rag-retrieval/main.py:223,273`، `services/knowledge-graph/main.py:185,202`، `services/ai_agronomist/main.py:482,501`.
+  - Helm `routes.conf:108,123,136` كذلك.
+  - `frontend/nginx.conf:402-403` يرسل `/api/indicators/readyz` إلى مسار منصّة غير موجود.
+  - البوّابة القانونيّة `nginx/nginx.v9.conf:443-478` صحيحة. قريبة من `GATEWAY-READINESS-PATHS-FALL-TO-SPA-01`، لكنّها هذا الملفّ بعينه.
+- **الإصلاح المقترح:** نقل كتل المطابقة الدقيقة من v9 مع `auth_request`/`limit_req`، وحذف مدخلات `NOT_PORTED` المقابلة في الاختبار نفسه.
+
+## RASTER-GIS-HYPERMEDIA-LINKS-WITHOUT-HANDLER-OR-PUBLIC-BASE-01 — روابط STAC/OGC مُعلَنة بلا معالج أو بلا بادئة البوّابة
+
+- **الحالة:** open — قرار مالك: تنفيذ المعالجات أو إزالة الإعلان.
+- **المصدر:**
+  - بلا معالج:
+    - `services/raster-service/cloud_native_catalog.py:44` (`POST /v1/stac/search`)؛
+    - `shared/gis/cloud_native_runtime.py:155` (`stac/items/{item_id}`)؛
+    - `shared/gis/phase5_runtime.py:320` (`ogc/collections/rasters/tiles`).
+  - رابط `service-desc`: `shared/gis/phase5_runtime.py:62` يشير إلى `/openapi.json` الذي يقع على الواجهة في البوّابة العامّة.
+  - بلا بادئة `/api/raster/`: روابط الراستر في `cloud_native_catalog.py:41,49`، و`fields.py:1602`، و`storage.py:141`. `cdse_tiles.py:361` و`soil_tiles.py:75` تستعمل `_PUBLIC_PREFIX`.
+  - الواجهة تقرأ STAC المنصّة لا الراستر، فلا تعطّل شاشة مثبَت.
+
+## FRONTEND-LEGACY-SOIL-HOOKS-HIT-BFF-DENIED-PATHS-01 — هوكا التربة القديمان يطلبان مسارين يرفضهما BFF عند تفعيل العلم
+
+- **الحالة:** open — قرار مالك. خلف `VITE_ENABLE_SOIL` المعطَّل افتراضيّاً.
+- **المصدر:**
+  - `frontend/src/hooks/useApi.ts:696-711` يطلب `/api/soil/soil/wofost_params/{id}` و`/soil/nitrogen/recommendation`.
+  - قائمة السماح `services/sahool-platform/api/routers/service_proxy.py:50-67` لا تكشفهما، فيُعاد 404.
+  - ست دوال قديمة بلا مستدعٍ في `frontend/src/services/api.ts:3407-3442`.
+  - لا مقابل نيتروجين في soil-service، وقراءات `/v1/soil/readings` قائمة لا كائن، فالتحويل ليس آليّاً.
+- **الخيارات:**
+  - (أ) حذف الهوكين والدوال الستّ وربط البطاقة بـ`useSoilWorkspace`؛
+  - (ب) محوّل للقراءات مع إبقاء بطاقة النيتروجين معطّلة.
+
+## CI-GATES-WITHOUT-ANY-EXECUTION-SITE-01 — ثلاث بوّابات لا يستدعيها أيّ workflow أو مكنسة
+
+- **الحالة:** open — قرار مالك لكلّ بوّابة: ربط بوظيفة حاجبة أو تقاعد. تصلّب `assert` في s0_s12 على الفرع.
+- **المصدر:**
+  - `scripts/ci/mobile_contract_gate.py` و`public_weather_route_governance_gate.py` و`s0_s12_execution_baseline_gate.py`: صفر مراجع في `.github/` و`preflight.sh` و`tests*/` عند `33e7022c`.
+  - كاشفا السكربتات غير الموصولة يُفلتانها بالتصميم: `verify_all_generated.py:76` (ما يعلن `--check` فقط) و`guard_locale_survival_guard.py:61` (`*_guard.py` فقط).
+  - تعليقا `mobile/sahool_app/lib/widgets/offline_field_map.dart:9` و`lib/main.dart:6` يدّعيان أنّ CI يشغّل بوّابة الموبايل.
+  - s0_s12 كانت بـ`assert` فتطبع PASS تحت `python -O`. صُلِّبت على الفرع بفحوص صريحة ورمز خروج 1.
+
+## ACTIONS-NOT-RUNNING-REPO-WIDE-SINCE-20261204-01 — لا تشغيل لـActions على main ولا على رؤوس الـPR منذ 2026-12-04T04:54Z
+
+- **الحالة:** open — إجراء مالك (إعدادات Actions والفوترة)، فالقراءة محجوبة على الوكيل (403).
+- **المصدر:** REST قراءةً في 2026-12-05:
+  - أحدث تشغيل في المستودع `2026-12-04T04:54:35Z`، وما زال `queued`.
+  - `33e7022c` (main): 0 check-runs.
+  - رأس #1753 المحدَّث اليوم: 0 check-runs.
+  - `.github/workflows/ci.yml:20-22` يعلن `push: [main]` بلا مرشّح مسارات، فالسبب خارج الإعداد.
+- **الأثر:** شرط «اختبارات الرأس خضراء» لا يمكن استيفاؤه لأيّ PR حتّى يعود Actions. لا دمج إلى حينه.
+
+## RELEASE-IMAGES-NOT-BOUND-TO-TESTED-SHA-01 — صور Helm وتوقيع provenance لا يرتبطان بنتيجة CI على SHA
+
+- **الحالة:** open — قرار مالك على مسار الإصدار.
+- **المصدر:**
+  - `scripts/deploy/deploy_staging.sh:7` مع وسوم `helm/sahool/values.yaml:128` (`2026.06.26-rc.15`).
+  - `validate_helm_readiness.py:37` يمنع latest/dev/main/master فقط.
+  - `scripts/build-immutable.sh:42,48`: `TESTED_SHA` = `git rev-parse HEAD` بلا اختبار.
+  - `runtime-image-provenance.yml` يدويّ، لا يستعلم check-runs.
+
+## 2026-12-05 — الحزمة التراكميّة لتدقيقَي 2026-12-04 (المصطلحات والفهرسة · الهويّة والازدواج)
+
+> مصدر الحزمة: `SAHOOL_Cumulative_Audit_2026-12-05.zip`، وطابقت 75 بصمةً من 75 `CUMULATIVE_MANIFEST.json`، على `33e7022c`. أُعيد التحقّق من البنود الـ25 كلّها على الشجرة، ولم يُدحَض أيّ بند. البنود DATA-01 وDATA-03 مفروزة سلفاً في `docs/architecture/db_writer_ownership_triage.json` تحت الفجوة الجامعة `OWNERSHIP-CONTRACT-DECLARED-BUT-NEVER-MEASURED-01`. أزواج التشغيل RUN-01/02/03 قُرئت من Railway قراءةً فقط. الإصلاحات بلا قرار مالك على فرع `claude/route-audit-fixes-20261205`.
+
+## MAPHUB-FARMER-SIGNALS-READ-KEYS-NO-PRODUCER-EMITS-01 — عرض الفلاح يقرأ مفاتيح لا يُصدرها منتج: مطرٌ مختلَق 0مم وNDVI «غير موجود»
+
+- **الحالة:** open — الإصلاح على فرع `claude/route-audit-fixes-20261205`، غير مدموج.
+- **المصدر:**
+  - `frontend/src/hooks/useApi.ts:634-649` (`normForecastDay` يُصدر `tmax`/`rain` ويُسقط `wind_max_ms`).
+  - `frontend/src/sections/MapHub.tsx:1386-1408` يقرأ `temp_max_c`/`wind_speed_m_s`/`rain_mm`، ويجمع المطر بـ`?? 0`.
+  - `services/vegetation-analysis-service/routers/analysis.py:124-141` يعيد `ndvi:{current}`.
+  - عند `33e7022c`: رطوبة 18٪ مع مطر 15مم متوقَّع ⇒ «اسقِ الآن» بثقة 80 بدل «أجّل»، وبطاقة خطر الطقس «لا تنبّؤ» دائماً.
+- **الإصلاح:** `frontend/src/lib/fieldSignals.ts` يقرأ الشكلين، والغائب null لا صفر. البطاقة تُسمّى «خضرة الغطاء (NDVI)» اتّباعاً لـ`semantics=canopy_greenness` لدى المنتج؛ العتبات كما هي.
+- **الشاهد:** `frontend/src/lib/fieldSignals.test.ts`، ومنها حالة المسبار: مطر 15مم ⇒ `defer`.
+- **المتبقّي (AG-05 في الجوال):** `mobile/sahool_app/lib/features/satellite/data/satellite_models.dart:127-132` يُسقط `semantics`/`abstention_reason`/`note_ar`.
+
+## WOFOST-OBSERVED-ZERO-ET0-REPLACED-BY-ESTIMATE-01 — المحاكاة تستبدل ET0 المرصود 0.0 بتقدير مع بقاء «observed»
+
+- **الحالة:** open — الإصلاح على الفرع.
+- **المصدر:** `shared/wofost/engine.py:560` عند `33e7022c`: `day["et0_mm"] or hargreaves_et0(...)`؛ المسبار: 0.0 ⇒ 4.19مم.
+- **الإصلاح:** الغياب وحده (`_is_missing`) يستوفى، وحقل `et0_method` يومي.
+- **الشاهد:** `tests_v9/test_wofost_weather_provenance.py::test_observed_zero_et0_is_preserved_and_stays_observed`، أحمر على الأساس.
+
+## VIDEO-REPUBLISHES-EDGE-OUT-OF-SCOPE-DETECTIONS-01 — الفيديو يعيد نشر كشفٍ استبعدته الحافة من التنبيه
+
+- **الحالة:** open — الإصلاح على الفرع.
+- **المصدر:** `services/video-processor/main.py:489-491` (ثقة > 0.8 وحدها)، مقابل `services/edge-inference/main.py:405-413` (`alert_ar` من الكشوف داخل نطاق المحصول فقط).
+- **الإصلاح:** `_alertable_detections` يتبع حكم الحافة، ويغلق عند غياب `alert_ar`.
+- **الشاهد:** حالتان في `tests_v9/test_video_stream_inference_field_binding.py`.
+
+## RUNTIME-VERIFIERS-NOT-ON-TARGET-NETWORK-01 — فاحصا التشغيل على شبكة `default` والأهداف على `sahool-internal`
+
+- **الحالة:** open — الإصلاح على الفرع؛ التحقّق الحيّ يلزمه تشغيل PATH-3.
+- **المصدر:** `docker-compose.runtime-verification.yml:1-16` بلا `networks`، مقابل `docker-compose.v9.yml`. `docs/architecture/compose_file_roster.json` يقول «تعمل داخل شبكة v9».
+- **الشاهد:** `tests/architecture/test_runtime_probe_batch.py::test_verifiers_share_the_v9_internal_network_with_their_targets`.
+
+## RAG-SHADOW-PARITY-COMPARES-DIFFERENT-SCOPE-AND-SIZE-01 — قياس shadow للاسترجاع يقارن نطاقاً وحجماً مختلفين
+
+- **الحالة:** open — الإصلاح على الفرع (الظلّ معطّل افتراضيّاً).
+- **المصدر:** `services/local-ai-rag/main.py:678-713,797` عند `33e7022c`.
+- **الإصلاح:** يُمرَّر `field_id`/`crop`، وتُقصّ المجموعة المباشرة إلى `final_k ≤ 10`.
+- **الشاهد:** `tests_v9/test_local_ai_rag_init_retry.py::test_shadow_retrieval_sends_the_same_scope_and_size_as_the_direct_set`.
+
+## SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 — مولّدا جرد الخدمات وفهرس القاعدة يكتبان أوصافاً خاطئة
+
+- **الحالة:** partial — جزءان على الفرع، والباقي قرار مالك.
+- **أُصلح على الفرع:**
+  - SERVICE-NAMING-02: `scripts/ci/generate_service_inventory.py` `domain_for` يطابق بداية مقطع الاسم، فصار knowledge-graph «Knowledge Retrieval».
+  - DB-NAME-01: `scripts/ci/database_contract_graph.py` يرتّب بحسب MANIFEST، فصار `field_state.created_in` = v53.
+- **المتبقّي (قرار مالك):**
+  - SERVICE-NAMING-01: `build_platform_catalog.py:572-593` لا يستعمل `deployment_units`؛ 18 إحالة و13 زوجاً تُسقَط من رسم الاعتماد. إصلاحها يضيف 13 حافّة CALLS، منها agriai-engine المقصود بلا مستهلك.
+  - SERVICE-NAMING-03: ثمانية صفوف «Unclassified / Support» تحتاج تسميات.
+  - SERVICE-NAMING-04: `docs/backend/service_inventory.generated.json` قديم (26 خدمة، `weather-polygon-worker` المحذوف) ولا يُعاد توليده، ويقرؤه `services/sahool-platform/tests/test_backend_registry_v50_static.py:26`.
+  - DB-NAME-02: معنى `has_tenant_id` (عند الإنشاء أم الحالة النهائيّة).
+  - DB-INDEX-03: `policy_count` يعدّ 244 إعلاناً مقابل 236 زوجاً مميّزاً؛ إعادة تسميته تكسر `rls_policy_guard.py:19`.
+  - DB-NAME-05: نصّ استثناء v183 يقول v182 (`migrations/v183_decision_lineage_integrity_hardening.sql:19,142`). الترحيلات غير قابلة للتعديل، فالمتاح ملاحظة errata فقط.
+
+## INDICATOR-IDENTITY-SAVI-NDWI-RECI-AMBIGUITY-01 — هويّة مؤشّرات طيفيّة ملتبسة (قرار زراعيّ)
+
+- **الحالة:** open — قرار مالك/مهندس زراعيّ.
+- **المصدر:**
+  - AG-03: `config/indicators_registry.json:93-112` يعلن `savi` بـ`raster_alias: msavi` و`formula_ref` لصيغة SAVI. `band_math.py:159` و`:278` صيغتان مستقلّتان (0.5455 مقابل 0.5528).
+  - AG-04: `raster_pixel_processing.py:1050` يحسب NDWI بصيغة McFeeters، و`vegetation_runtime.py:594` يولّد «جفاف محتمل» عند < -0.1، وهذا قد يقع على غطاء كثيف سليم.
+  - AG-06: فرع `recl` في `vegetation_runtime.py:576` لا يُغذّى أبداً.
+
+## LIVE-PARALLEL-AUTH-RASTER-REDIS-STATE-PAIRS-01 — أزواج تشغيل متوازية في Railway (مصادقة · راستر · Redis حالة)
+
+- **الحالة:** open — إجراء مالك. لا تعديل Railway بقرار المالك القائم.
+- **المصدر:** قراءة `get-status` لمشروع `sahool-staging` بيئة production في 2026-12-05:
+  - `sahool-auth` و`sahool-auth-main`؛
+  - `sahool-raster-service` (حجم `/data/rasters`) و`sahool-raster-main-candidate` (بلا حجم)؛
+  - `sahool-redis-state` (حجم 1024MB) و`sahool-redis-state-0zaK` (حجم 5000MB)، بحجمين مستقلّين.
+- **المطلوب:** تحديد النسخة المعتمدة لكلّ زوج والمستهلكين (`REDIS_URL` و`RASTER_SERVICE_URL`)، وخطّة نقل قبل أيّ إيقاف.
+
+## LOCAL-AI-RAG-OUTPUT-NOT-SUPERVISOR-PUBLISHABLE-01 — توليد local-ai-rag لا يزوّد بوّابة Supervisor بعقد الحقائق
+
+- **الحالة:** open — قرار تصميم.
+- **المصدر:** `services/supervisor-agent/skills/advisory_skill.py:141,435`: الإخفاق مغلق بالتصميم (النثر يُكبَت)، ويوثَّق هنا لا كعطل. AI-OV-03.
+
+## WOFOST-HARGREAVES-COPY-REACHABLE-OUTSIDE-GUARD-SCOPE-01 — نسخة Hargreaves في `shared/wofost` قابلة للوصول من المنصّة خارج نطاق الحارس
+
+- **الحالة:** open — قرار مالك.
+- **المصدر:**
+  - `shared/wofost/engine.py:323`، يستوردها `services/sahool-platform/api/routers/simulate.py:233`.
+  - `scripts/ci/weather_engine_formula_guard.py:98` يمسح `services/` و`bots/` و`agents/` فقط.
+  - نصّ التأجيل في `sahool-brain/hot.md:467` يشير إلى المسار القديم `wofost_real/`.
+  - parity 10/10 (`tests_v9/test_wofost_hargreaves_matches_canonical.py`). SIM-02.
+
+## 2026-12-05 — ربط معرّفات حزم التدقيق الخارجيّة بفجوات السجلّ
+
+> معرّفات الحزمتين (`33e7022c`) ليست فجواتٍ مستقلّة؛ كلّ صفّ يحيل إلى الفجوة المسجَّلة أعلاه التي تحمل حالته ومصدره.
+
+| معرّف التدقيق | الفجوة المسجَّلة | الحالة |
+|---|---|---|
+| AI-OV-02 | RAG-SHADOW-PARITY-COMPARES-DIFFERENT-SCOPE-AND-SIZE-01 | إصلاح على الفرع |
+| AI-OV-03 | LOCAL-AI-RAG-OUTPUT-NOT-SUPERVISOR-PUBLISHABLE-01 | قرار تصميم |
+| SERVICE-NAMING-01 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | قرار مالك |
+| SERVICE-NAMING-02 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | إصلاح على الفرع |
+| SERVICE-NAMING-03 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | قرار مالك |
+| SERVICE-NAMING-04 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | قرار مالك |
+| DB-NAME-01 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | إصلاح على الفرع |
+| DB-NAME-02 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | قرار مالك |
+| DB-NAME-05 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | errata فقط (الترحيلات غير قابلة للتعديل) |
+| DB-INDEX-03 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | قرار مالك |
+| HM-MISSING-1 | RASTER-GIS-HYPERMEDIA-LINKS-WITHOUT-HANDLER-OR-PUBLIC-BASE-01 | قرار مالك |
+| HM-MISSING-2 | RASTER-GIS-HYPERMEDIA-LINKS-WITHOUT-HANDLER-OR-PUBLIC-BASE-01 | قرار مالك |
+| HM-MISSING-3 | RASTER-GIS-HYPERMEDIA-LINKS-WITHOUT-HANDLER-OR-PUBLIC-BASE-01 | قرار مالك |
+| PIPE-OBS-MAIN | ACTIONS-NOT-RUNNING-REPO-WIDE-SINCE-20261204-01 | إجراء مالك |

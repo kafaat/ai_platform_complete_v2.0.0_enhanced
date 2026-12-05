@@ -218,3 +218,17 @@ def test_route_returns_the_typed_refusal_code(route, engine, monkeypatch):
     assert out["available"] is False
     assert out["error_code"] == "WEATHER_GAPS_EXCEEDED"
     assert out["weather_provenance"]["source"] == "insufficient"
+
+
+def test_observed_zero_et0_is_preserved_and_stays_observed(engine):
+    """SIM-01 (route audit 2026-12-05): ``day["et0_mm"] or hargreaves_et0(...)`` turned an
+    observed 0.0 into a Hargreaves estimate (~4 mm) while the day still said "observed"."""
+    weather = _weather()
+    for day in weather[:5]:
+        day["et0_mm"] = 0.0
+    result = _simulate(engine, weather)
+    first = result["daily_series"][0]
+    assert first["et0_mm"] == 0.0
+    assert first["et0_method"] == "observed"
+    assert first["weather_source"] == "observed"
+    assert result["daily_series"][10]["et0_mm"] == 5.0

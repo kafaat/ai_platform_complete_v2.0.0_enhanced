@@ -1560,7 +1560,7 @@
     "candidates": [
       {
         "capability_id": "INT-001",
-        "score": 11,
+        "score": 12,
         "signals": [
           "path:openapi",
           "content:openapi"

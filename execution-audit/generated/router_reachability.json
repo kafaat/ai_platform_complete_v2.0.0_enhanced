@@ -298,7 +298,7 @@
     },
     {
       "kind": "app",
-      "line": 954,
+      "line": 970,
       "module": "services.local-ai-rag.main",
       "node_id": "services.local-ai-rag.main:app",
       "route_count": 5,
@@ -2476,7 +2476,7 @@
     },
     {
       "kind": "app",
-      "line": 608,
+      "line": 625,
       "module": "services.video-processor.main",
       "node_id": "services.video-processor.main:app",
       "route_count": 0,
@@ -3162,7 +3162,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "696e109b0af5a01f24be8fc9858ba4b0578fd6c8cfd232190b147454d6655f72",
+  "inventory_sha256": "beaa7c4c49c4b8809a7fcf4b9538247f59494ce55edb2d1300d0d9e126741a20",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
