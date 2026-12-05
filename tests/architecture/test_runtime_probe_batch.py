@@ -24,8 +24,8 @@ def test_verifiers_share_the_v9_internal_network_with_their_targets():
     ``<project>_default`` and cannot resolve any probe target."""
     import yaml
 
-    overlay = yaml.safe_load((ROOT / "docker-compose.runtime-verification.yml").read_text())
-    v9 = yaml.safe_load((ROOT / "docker-compose.v9.yml").read_text())
+    overlay = yaml.safe_load((ROOT / "docker-compose.runtime-verification.yml").read_text(encoding="utf-8"))
+    v9 = yaml.safe_load((ROOT / "docker-compose.v9.yml").read_text(encoding="utf-8"))
     assert "sahool-internal" in v9["networks"]
     target = v9["services"]["sahool-platform"]
     target_nets = target["networks"] if isinstance(target["networks"], list) else list(target["networks"])
