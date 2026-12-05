@@ -182,11 +182,14 @@ async def get_current_commissioning_certificate(
     async with tenant_connection(user) as conn:
         row = await conn.fetchrow(
             """SELECT snapshot
-               FROM irrigation_commissioning_certificates_v2
-               WHERE tenant_id = $1::uuid AND system_id = $2
-                 AND status IN ('pass','degraded') AND valid_until > NOW()
-               ORDER BY commissioning_version DESC, created_at DESC
-               LIMIT 1""",
+               FROM (
+                   SELECT snapshot, status, valid_until
+                   FROM irrigation_commissioning_certificates_v2
+                   WHERE tenant_id = $1::uuid AND system_id = $2
+                   ORDER BY commissioning_version DESC, created_at DESC
+                   LIMIT 1
+               ) AS latest
+               WHERE status IN ('pass','degraded') AND valid_until > NOW()""",
             str(user.tenant_id),
             system_id,
         )
@@ -205,9 +208,19 @@ async def evaluate_execution_authorization(
 ) -> ExecutionAuthorization:
     if req.certificate and str(req.certificate.tenant_id) != str(user.tenant_id):
         raise HTTPException(status_code=403, detail="tenant mismatch")
+    certificate = req.certificate
+    if certificate is not None and req.requested_mode in {"supervised", "automated"}:
+        # The request is a reference, not authority to execute. Re-read the owner.
+        try:
+            current = await get_current_commissioning_certificate(certificate.system_id, user)
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            current = None
+        certificate = current if current == certificate else None
     return authorize_execution(
         requested_mode=req.requested_mode,
-        certificate=req.certificate,
+        certificate=certificate,
         now=datetime.now(UTC),
         decision_approved=req.decision_approved,
         telemetry_fresh=req.telemetry_fresh,
