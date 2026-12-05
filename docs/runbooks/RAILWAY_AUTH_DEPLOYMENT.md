@@ -101,16 +101,20 @@ enrollment, proofs still in flight for that tenant stop working. Out of scope, l
 keeps the pre-existing 403 (same header, `detail` only, no token); `mfa_audit_events`
 records `mfa_enrollment_offered` / `mfa_enrollment_refused` with the hashed client IP.
 
-For an out-of-scope account (a second admin, or one that disabled MFA), an enrolled
-administrator either temporarily assigns a role outside `REQUIRE_MFA_ROLES`
-(`PATCH /v1/auth/users/{id}/role`), lets the user log in and enroll through the normal
-`/v1/auth/mfa/setup` → `/activate` flow with their access token, then restores the role
-— or the operator sets `MFA_SELF_ENROLLMENT_SCOPE=all` for a short, supervised window.
+For an out-of-scope `owner` or `admin` account (a second admin, or one that disabled
+MFA), the operator sets `MFA_SELF_ENROLLMENT_SCOPE=all` for a short, supervised window.
+A temporary role swap through `PATCH /v1/auth/users/{id}/role` does not work for these
+roles: team management refuses to change a target whose current role is `owner`/`admin`
+and refuses to grant either role (`services/auth/routers/users.py`, `change_role`). The
+swap applies only when `REQUIRE_MFA_ROLES` lists an invitable role (`expert`, `farmer`,
+`viewer`): an enrolled administrator assigns a role outside `REQUIRE_MFA_ROLES`, lets the
+user log in and enroll through the normal `/v1/auth/mfa/setup` → `/activate` flow with
+their access token, then restores the role.
 "Never enrolled" reads `mfa_enabled_at`, which older rows may lack: an account that
 enrolled before that column was written and later disabled MFA looks never-enrolled and,
 if it is its tenant's only MFA-required account, gets the bootstrap offer. A tenant's sole
 administrator who disables MFA is refused (previously enrolled) and must use the
-role-swap or supervised `all` window above.
+supervised `all` window above.
 Note that every user created with the schema default gets its own random `tenant_id`,
 so under `bootstrap` each such never-enrolled admin is its own tenant's bootstrap.
 

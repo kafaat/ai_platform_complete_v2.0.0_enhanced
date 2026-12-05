@@ -838,95 +838,117 @@ async def sync_purchase_order_inbound(odoo_po_id: int):
     )
 
 
+class FieldCostRowsFailed(RuntimeError):
+    """Some field_cost_ledger rows were not exported; the costs step must not report success."""
+
+
 async def sync_field_costs_to_odoo():
     """Push SAHOOL field_cost_ledger → selected ERP provider.
 
     ADR-0001: provider-neutral. NullProvider marks costs synced locally; ERPNext/Odoo use
     provider-specific push_field_cost implementations. No Odoo client is constructed unless
     ERP_PROVIDER=odoo.
+
+    Outcome and retry contract (ERP-K-01/ERP-K-02):
+
+    * Each row is claimed with ``FOR UPDATE SKIP LOCKED`` and re-checked as ``pending`` inside
+      its own transaction, so overlapping runs (periodic + manual) never push the same row.
+    * A provider that is not configured to post (``NotImplementedError``: account mapping
+      absent) sent nothing, so the batch stops and its rows stay ``pending``; the next run
+      retries them once the mapping is configured.
+    * A rejected or errored push is marked ``failed`` and is **not** resent automatically:
+      the provider may have recorded it before the error (no idempotency key yet), so an
+      operator reconciles it in the ERP and resets it to ``pending`` to resend.
+    * Any row that is not exported raises ``FieldCostRowsFailed`` after the batch, so the run
+      reports the costs step as failed instead of succeeded.
     """
     pool = await get_pool()
     if not pool:
         return
     provider = get_active_erp_provider()
+    failed: list[str] = []
 
     async with pool.acquire() as conn:
-        rows = await conn.fetch(
-            """SELECT * FROM field_cost_ledger
+        candidates = await conn.fetch(
+            """SELECT ledger_id FROM field_cost_ledger
                WHERE odoo_sync_status='pending' ORDER BY recorded_at LIMIT 100"""
         )
 
-        for row in rows:
-            ledger_id = row["ledger_id"]
-            cost = {
-                "amount": float(row.get("total_cost_usd", 0) or 0),
-                "description": f"{row.get('category', 'cost')} — {row.get('item_name', 'field cost')}",
-                "posting_date": row["recorded_at"].strftime("%Y-%m-%d")
-                if row.get("recorded_at")
-                else None,
-                "ledger_id": str(ledger_id),
-                "field_id": str(row.get("field_id")) if row.get("field_id") is not None else None,
-                "tenant_id": str(row.get("tenant_id"))
-                if row.get("tenant_id") is not None
-                else None,
-            }
-            try:
-                pushed = await provider.push_field_cost(cost)
-                if pushed:
-                    await conn.execute(
-                        "UPDATE field_cost_ledger SET odoo_sync_status='synced', odoo_entry_id=$1 WHERE ledger_id=$2",
-                        f"{provider.name}:{ledger_id}",
-                        ledger_id,
-                    )
-                    await log_sync_record(
-                        "sahool_to_erp",
-                        "field_cost",
-                        None,
-                        str(ledger_id),
-                        "success",
-                        f"provider={provider.name}",
-                    )
-                else:
-                    await conn.execute(
-                        "UPDATE field_cost_ledger SET odoo_sync_status='failed' WHERE ledger_id=$1",
-                        ledger_id,
-                    )
-                    await log_sync_record(
-                        "sahool_to_erp",
-                        "field_cost",
-                        None,
-                        str(ledger_id),
-                        "failed",
-                        f"provider={provider.name}: rejected",
-                    )
-            except NotImplementedError as e:
-                # Provider selected but this deployment lacks required account mapping.
-                await conn.execute(
-                    "UPDATE field_cost_ledger SET odoo_sync_status='failed' WHERE ledger_id=$1",
-                    ledger_id,
+        for candidate in candidates:
+            async with conn.transaction():
+                row = await conn.fetchrow(
+                    """SELECT * FROM field_cost_ledger
+                       WHERE ledger_id=$1 AND odoo_sync_status='pending'
+                       FOR UPDATE SKIP LOCKED""",
+                    candidate["ledger_id"],
                 )
-                await log_sync_record(
-                    "sahool_to_erp",
-                    "field_cost",
-                    None,
-                    str(ledger_id),
-                    "failed",
-                    str(e)[:500],
-                )
-            except Exception as e:  # noqa: BLE001
-                await conn.execute(
-                    "UPDATE field_cost_ledger SET odoo_sync_status='failed' WHERE ledger_id=$1",
-                    ledger_id,
-                )
-                await log_sync_record(
-                    "sahool_to_erp",
-                    "field_cost",
-                    None,
-                    str(ledger_id),
-                    "failed",
-                    type(e).__name__,
-                )
-                logger.warning("field_cost sync failed via %s: %s", provider.name, type(e).__name__)
+                if row is None:
+                    continue  # another run holds it or already moved it off pending
+                if not await _push_field_cost_row(conn, provider, row):
+                    failed.append(str(row["ledger_id"]))
+
+    if failed:
+        raise FieldCostRowsFailed(f"{len(failed)} field cost row(s) not exported")
+
+
+async def _push_field_cost_row(conn, provider, row) -> bool:
+    """Export one claimed row; True only when the provider accepted it."""
+    ledger_id = row["ledger_id"]
+    cost = {
+        "amount": float(row.get("total_cost_usd", 0) or 0),
+        "description": f"{row.get('category', 'cost')} — {row.get('item_name', 'field cost')}",
+        "posting_date": row["recorded_at"].strftime("%Y-%m-%d") if row.get("recorded_at") else None,
+        "ledger_id": str(ledger_id),
+        "field_id": str(row.get("field_id")) if row.get("field_id") is not None else None,
+        "tenant_id": str(row.get("tenant_id")) if row.get("tenant_id") is not None else None,
+    }
+    try:
+        pushed = await provider.push_field_cost(cost)
+    except NotImplementedError as e:
+        # Provider selected but this deployment lacks the account mapping: nothing was sent,
+        # so the row stays pending and the batch stops (one failure, not one per row).
+        await log_sync_record(
+            "sahool_to_erp", "field_cost", None, str(ledger_id), "failed", str(e)[:500]
+        )
+        raise FieldCostRowsFailed("field cost posting not configured") from e
+    except Exception as e:  # noqa: BLE001
+        await conn.execute(
+            "UPDATE field_cost_ledger SET odoo_sync_status='failed' WHERE ledger_id=$1",
+            ledger_id,
+        )
+        await log_sync_record(
+            "sahool_to_erp", "field_cost", None, str(ledger_id), "failed", type(e).__name__
+        )
+        logger.warning("field_cost sync failed via %s: %s", provider.name, type(e).__name__)
+        return False
+
+    if not pushed:
+        await conn.execute(
+            "UPDATE field_cost_ledger SET odoo_sync_status='failed' WHERE ledger_id=$1",
+            ledger_id,
+        )
+        await log_sync_record(
+            "sahool_to_erp",
+            "field_cost",
+            None,
+            str(ledger_id),
+            "failed",
+            f"provider={provider.name}: rejected",
+        )
+        return False
+
+    # A provider receipt (e.g. the ERPNext Journal Entry name) is kept; providers that
+    # return only True keep the previous provider:ledger_id marker.
+    receipt = pushed if isinstance(pushed, str) and pushed else str(ledger_id)
+    await conn.execute(
+        "UPDATE field_cost_ledger SET odoo_sync_status='synced', odoo_entry_id=$1 WHERE ledger_id=$2",
+        f"{provider.name}:{receipt}",
+        ledger_id,
+    )
+    await log_sync_record(
+        "sahool_to_erp", "field_cost", None, str(ledger_id), "success", f"provider={provider.name}"
+    )
+    return True
 
 
 # ══════════════════════════════════════════════════════════════

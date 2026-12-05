@@ -10278,3 +10278,63 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 | HM-MISSING-2 | RASTER-GIS-HYPERMEDIA-LINKS-WITHOUT-HANDLER-OR-PUBLIC-BASE-01 | قرار مالك |
 | HM-MISSING-3 | RASTER-GIS-HYPERMEDIA-LINKS-WITHOUT-HANDLER-OR-PUBLIC-BASE-01 | قرار مالك |
 | PIPE-OBS-MAIN | ACTIONS-NOT-RUNNING-REPO-WIDE-SINCE-20261204-01 | إجراء مالك |
+
+## 2026-12-05 — الجولة الثالثة لتدقيق الوظائف والتوثيق (20 بنداً على `33e7022c`)
+
+> مصدر الحزمة: `SAHOOL_Cumulative_Audit_R3_2026-12-05.zip`، وطابقت 241/241 بصمة. أُعيد التحقّق من البنود العشرين على الشجرة، ولم يُدحَض أيّ بند. الإصلاحات بلا قرار مالك على فرع `claude/route-audit-fixes-20261205` (#1755)، ولكلّ إصلاح شاهد أحمر على الأساس.
+
+## R3-FUNCTIONAL-DEFECTS-FIXED-ON-1755-01 — عيوب وظيفيّة من الجولة الثالثة أُصلحت على الفرع
+
+- **الحالة:** open — الإصلاح على #1755، غير مدموج.
+- **البنود:**
+  - AS-01: `services/supervisor-agent/main.py:606-625` يربط أسماء الأهداف بحقول السيناريو صراحةً، والهيمنة صارمة. على الأساس: 25 سيناريو ⇒ 0 مرشّح لكلّ هدف.
+  - AA-02: `services/auth/otp.py:29-46` يطبّع الأرقام العربيّة والعريضة إلى ASCII. على الأساس: `TypeError` من `compare_digest`.
+  - AA-03: `services/actuator-service/actuator_runtime.py:1473,1720` يقرأ القواعد ويحدّث العدّاد داخل معاملة بسياق المستأجر. PostgreSQL 16 بدور NOBYPASSRLS: على الأساس لا قاعدة تُرى؛ بالإصلاح يُطلَق صمّام المستأجر وحده.
+  - ERP-K-01: `services/odoo-bridge/erp_runtime.py` يرفع `FieldCostRowsFailed`، فلا «نجاح» مع صفّ مرفوض، وغياب ربط الحسابات يُبقي الصفوف `pending`.
+  - ERP-K-02 (جزئيّ): حجز ذرّيّ `FOR UPDATE SKIP LOCKED`، وحفظ اسم قيد ERPNext في `odoo_entry_id`. على PostgreSQL: 6 دفعات لـ3 صفوف ⇒ 3.
+  - RS-EDGE-01: `services/edge-inference/main.py` يعيد `sync_status: rejected` مع السبب بدل `queued`.
+  - BOT-C01/BOT-C02: `bots/telegram/main.py` يحذف الأزرار بلا معالج، ويسجّل أوامر المساعدة، والمساعدة تطابق المسجَّل.
+  - FM-01: خطوة تحليل التربة في معالج الإعداد لم تعد تستدعي مسار 410؛ تُعلن أنّها لا تحفظ، وتحيل إلى صفحة العيّنات.
+- **الشواهد:**
+  - `services/supervisor-agent/test_ai_orchestration_forensic.py`
+  - `tests_v9/test_otp.py`
+  - `services/actuator-service/test_actuator_safety_audit_20261101.py`
+  - `tests_v9/test_erp_sync_recovery.py`
+  - `services/edge-inference/tests/test_model_artifact_gate_endpoints.py`
+  - `tests_v9/test_telegram_command_contract.py`
+  - `frontend/src/components/fieldsetup/SoilTestStep.test.tsx`
+
+## R3-OWNER-DECISIONS-AND-SCOPE-LIMITS-01 — بنود الجولة الثالثة التي تنتظر قراراً أو تمثّل حدود نطاق
+
+- **الحالة:** open — قرار مالك.
+- **البنود:**
+  - ERP-K-02: لا مفتاح منع تكرار لدى ERPNext؛ نتيجة غامضة بعد مهلة قد تُكرّر القيد. يلزم بحثٌ مسبق في المزوّد، أو ترحيل لحالة المحاولة.
+  - ERP: الجدول `field_cost_ledger` تحت FORCE RLS (`migrations/v9_odoo_bridge.sql:72`)، والمزامنة الدفعيّة لا تضبط مستأجراً، فهي من صنف AA-03.
+  - FM-01: إبقاء خطوة التربة معلوماتيّة، أو حذفها، أو جمع الموقع والعمق وربطها بالتدفّق القانونيّ (`/api/v1/lab/samples` ثمّ `/api/v1/lab/soil-results`).
+  - FM-02: `lab_results_screen.dart` وُسِم «أرشيف»، والجوال بلا قراءة نتائج حديثة لكلّ حقل. `fields_api.dart:197` `submitSoilLabTest` بلا مستدعٍ ويستهدف المسار المجمّد.
+  - BOT-C01: إعدادات اللغة والإشعارات وتدفّق العقود الآجلة غير مبنيّة في البوت.
+  - AS-01: رفض الأهداف المجهولة بـ422 (يغيّر `/v1/agent/query`)، وكسر التعادل في `min_water`.
+  - AS-02: `GET /v1/dispatch/decisions` في decision-service يعيد `[]` ثابتة؛ تنفيذ القراءة أو وسمه غير منفَّذ.
+  - RC-01: مكرّر للفجوة `MODEL-REGISTRY-DRY-RUN-FLAG-NEVER-HONOURED-01`.
+  - AA-04/AA-05: حدود نطاق معلنة (وجهة OTP الهاتف، إنشاء المستأجر، عائلة refresh، مستهلك NATS).
+  - RS-EDGE-01: قيمة `rejected` جديدة في `sync_status`، يلزم إبلاغ المستهلكين الخارجيّين.
+
+## R3-DOCUMENTATION-DRIFT-CORRECTED-01 — انحرافات توثيق صُحّحت على الفرع
+
+- **الحالة:** open — على #1755.
+- **البنود:**
+  - AA-01: `docs/runbooks/RAILWAY_AUTH_DEPLOYMENT.md` — وصفة تبديل الدور لا تعمل مع owner/admin؛ استُبدلت بنافذة `MFA_SELF_ENROLLMENT_SCOPE=all` المضبوطة.
+  - AA-06: تعليقات التسجيل وMFA ووضع actuator الافتراضيّ.
+  - RS-DOC-01: مقدّمة vegetation تطابق `run_analysis`.
+  - FM-DOC-01: `frontend/README.md`.
+  - FM-DOC-02: `mobile/sahool_app/ARCHITECTURE.md` (28 ميزة).
+  - DOC-01: `docs/audits/SYSTEM_INDEX.md`، والمسار القانونيّ `run_field_intelligence`.
+
+| معرّف التدقيق | الفجوة المسجَّلة | الحالة |
+|---|---|---|
+| ERP-K-01 | R3-FUNCTIONAL-DEFECTS-FIXED-ON-1755-01 | إصلاح على الفرع |
+| ERP-K-02 | R3-OWNER-DECISIONS-AND-SCOPE-LIMITS-01 | جزئيّ؛ منع التكرار لدى المزوّد قرار مالك |
+| RS-EDGE-01 | R3-FUNCTIONAL-DEFECTS-FIXED-ON-1755-01 | إصلاح على الفرع |
+| RS-DOC-01 | R3-DOCUMENTATION-DRIFT-CORRECTED-01 | تصحيح على الفرع |
+| FM-DOC-01 | R3-DOCUMENTATION-DRIFT-CORRECTED-01 | تصحيح على الفرع |
+| FM-DOC-02 | R3-DOCUMENTATION-DRIFT-CORRECTED-01 | تصحيح على الفرع |

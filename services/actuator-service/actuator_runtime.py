@@ -106,8 +106,8 @@ def _device_mesh_enabled() -> bool:
 
 
 # وضع المُشغِّل (الإغلاق المرن، PR #394): real | simulation | disabled.
-# الافتراضيّ يحفظ السلوك الحاليّ تماماً — إن لم يُضبط ACTUATOR_MODE يُستنتَج من
-# MQTT_BROKER_URL (فارغ/'disabled' ⇒ disabled، وإلّا real). simulation لا ينشر
+# إن لم يُضبط ACTUATOR_MODE (أو كان مجهولاً) ⇒ simulation (shared/actuator_mode.py)؛
+# MQTT_BROKER_URL لا يُرجّح real — real يتطلّب تعييناً صريحاً. simulation لا ينشر
 # لكن يُبقي السلسلة (command → ledger → simulated_ack) حيّةً دون وسيط FastBee.
 ACTUATOR_MODE = resolve_actuator_mode(os.getenv("ACTUATOR_MODE"), MQTT_BROKER_URL)
 # أعلام السلامة per-path (آمن افتراضيّاً fail-closed): لا مسار تنفيذ فيزيائيّ يعمل بلا
@@ -1470,7 +1470,10 @@ async def evaluate_rules(sensor_type: str, value: float, tenant_id: str, field_i
         return
 
     try:
-        async with _pool.acquire() as conn:
+        async with _pool.acquire() as conn, conn.transaction():
+            # AA-03: automation_rules تحت FORCE RLS — ``WHERE tenant_id`` لا يضبط السياق،
+            # فبلا app.current_tenant لا يرى الدور غير المتجاوز أيّ قاعدة.
+            await _set_tenant(conn, tenant_id)
             # A2: قاعدةٌ بحقلٍ تخصّ حقلها وحده؛ وقاعدةٌ بلا حقل تبقى مقيّدة بحقل الصمّام أدناه.
             rows = await conn.fetch(
                 """
@@ -1717,7 +1720,8 @@ async def evaluate_rules(sensor_type: str, value: float, tenant_id: str, field_i
 
                 # Update rule counters
                 if _pool:
-                    async with _pool.acquire() as conn:
+                    async with _pool.acquire() as conn, conn.transaction():
+                        await _set_tenant(conn, tenant_id)  # AA-03: نفس سياق RLS للقراءة
                         await conn.execute(
                             """UPDATE automation_rules
                                 SET last_triggered = NOW(),
@@ -1725,8 +1729,9 @@ async def evaluate_rules(sensor_type: str, value: float, tenant_id: str, field_i
                                         WHEN last_reset_date = CURRENT_DATE THEN today_run_count + 1
                                         ELSE 1 END,
                                     last_reset_date = CURRENT_DATE
-                                WHERE rule_id = $1""",
+                                WHERE rule_id = $1 AND tenant_id = $2::uuid""",
                             row["rule_id"],
+                            tenant_id,
                         )
 
                 # استمرارٌ استُهلِك: الإطلاق التالي يتطلّب نافذةً كاملة جديدة.
