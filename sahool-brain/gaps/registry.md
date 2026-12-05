@@ -10257,3 +10257,24 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
   - `scripts/ci/weather_engine_formula_guard.py:98` يمسح `services/` و`bots/` و`agents/` فقط.
   - نصّ التأجيل في `sahool-brain/hot.md:467` يشير إلى المسار القديم `wofost_real/`.
   - parity 10/10 (`tests_v9/test_wofost_hargreaves_matches_canonical.py`). SIM-02.
+
+## 2026-12-05 — ربط معرّفات حزم التدقيق الخارجيّة بفجوات السجلّ
+
+> معرّفات الحزمتين (`33e7022c`) ليست فجواتٍ مستقلّة؛ كلّ صفّ يحيل إلى الفجوة المسجَّلة أعلاه التي تحمل حالته ومصدره.
+
+| معرّف التدقيق | الفجوة المسجَّلة | الحالة |
+|---|---|---|
+| AI-OV-02 | RAG-SHADOW-PARITY-COMPARES-DIFFERENT-SCOPE-AND-SIZE-01 | إصلاح على الفرع |
+| AI-OV-03 | LOCAL-AI-RAG-OUTPUT-NOT-SUPERVISOR-PUBLISHABLE-01 | قرار تصميم |
+| SERVICE-NAMING-01 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | قرار مالك |
+| SERVICE-NAMING-02 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | إصلاح على الفرع |
+| SERVICE-NAMING-03 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | قرار مالك |
+| SERVICE-NAMING-04 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | قرار مالك |
+| DB-NAME-01 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | إصلاح على الفرع |
+| DB-NAME-02 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | قرار مالك |
+| DB-NAME-05 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | errata فقط (الترحيلات غير قابلة للتعديل) |
+| DB-INDEX-03 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | قرار مالك |
+| HM-MISSING-1 | RASTER-GIS-HYPERMEDIA-LINKS-WITHOUT-HANDLER-OR-PUBLIC-BASE-01 | قرار مالك |
+| HM-MISSING-2 | RASTER-GIS-HYPERMEDIA-LINKS-WITHOUT-HANDLER-OR-PUBLIC-BASE-01 | قرار مالك |
+| HM-MISSING-3 | RASTER-GIS-HYPERMEDIA-LINKS-WITHOUT-HANDLER-OR-PUBLIC-BASE-01 | قرار مالك |
+| PIPE-OBS-MAIN | ACTIONS-NOT-RUNNING-REPO-WIDE-SINCE-20261204-01 | إجراء مالك |
