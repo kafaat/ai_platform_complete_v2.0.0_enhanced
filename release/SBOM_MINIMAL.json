@@ -65,7 +65,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "faf786baf0b17664cacab4f9e3071e30c04943857b79718c3820118502e875e4"
+          "content": "94a623e5280a5ed69d0cb0cd04a5fc9ed879418118190cb5ffb6ac68a92086e8"
         }
       ],
       "name": "docker-compose.runtime-verification.yml",
@@ -3325,7 +3325,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3c28d6dbff3979e9a9a285875f75ae8620d5ec3906c09fc1e5635a63d9b320b3"
+          "content": "a7c213294fe6061374d9f78f3d7ec19cb3500e6a3a1983a3ade3599b0afa248f"
         }
       ],
       "name": "frontend/src/hooks/useApi.ts",
@@ -4445,7 +4445,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6f1d22aeef9f355d128bc3db47a78ff6d13e25e68232265d5510522129800a1a"
+          "content": "78fd9a9ff9a59e425323b8428dc7ae74cdaabba69a87a179ed801d3c1817db40"
         }
       ],
       "name": "frontend/src/lib/fieldFarmerMetrics.ts",
@@ -4709,6 +4709,26 @@
         }
       ],
       "name": "frontend/src/lib/fieldSeasonState.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cc74ba98e4afa4169f67d4404685382ca094b951987d2e9965073110eee9568e"
+        }
+      ],
+      "name": "frontend/src/lib/fieldSignals.test.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ffe535224d27effceee1e7b5982250d99e7b6c26149254505e41a22671689635"
+        }
+      ],
+      "name": "frontend/src/lib/fieldSignals.ts",
       "type": "file"
     },
     {
@@ -7045,7 +7065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2521593651fd3f1cc6ad1efc4665eb2e1c1b7731f6af2b5e351bad9c480129ec"
+          "content": "b80a4d56005d13167c33954ac252ec60feb3c776891bc00e70b7eaae32ef5cee"
         }
       ],
       "name": "frontend/src/sections/MapHub.tsx",
@@ -22265,7 +22285,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6eab250fb63a54fc9f2e2ff9cd995d9c235620237dd59f587d558e487778005e"
+          "content": "13e376d20ffce3a52a84d3bbfa0fcd3136d91aa51e954cf6c20b649ef8d4f62d"
         }
       ],
       "name": "services/local-ai-rag/main.py",
@@ -41885,7 +41905,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2f1362679c68b26bb9401f571773781b281dabfd45851d3e990324b8d100d07b"
+          "content": "49b6e8e378a1bdd216075fa5785750fffe3b3896c8b2dae7635b82e89d42630c"
         }
       ],
       "name": "services/video-processor/main.py",
@@ -44615,7 +44635,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "934e18aa8d9b4f628a227f6ff668e6b26c1fef56b44cc44d1e4c6a18dd827313"
+          "content": "eac1006a33a5aa42745195142c87abace26c25d4514af2123ed702877bd56099"
         }
       ],
       "name": "shared/wofost/engine.py",

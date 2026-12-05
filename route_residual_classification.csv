@@ -133,11 +133,11 @@ knowledge-graph,services/knowledge-graph/main.py,227,POST,/v1/nodes,upsert_node,
 knowledge-graph,services/knowledge-graph/main.py,240,POST,/v1/edges,upsert_edge,business_endpoint
 knowledge-graph,services/knowledge-graph/main.py,257,GET,/v1/edges,edges,business_endpoint
 knowledge-graph,services/knowledge-graph/main.py,282,POST,/graphql,graphql,business_endpoint
-local-ai-rag,services/local-ai-rag/main.py,995,POST,/v1/query,query_endpoint,business_endpoint
-local-ai-rag,services/local-ai-rag/main.py,1011,POST,/v1/ingest,ingest_endpoint,business_endpoint
-local-ai-rag,services/local-ai-rag/main.py,1070,GET,/healthz,healthz,health
-local-ai-rag,services/local-ai-rag/main.py,1088,GET,/health,legacy_health,health
-local-ai-rag,services/local-ai-rag/main.py,1093,GET,/readyz,readyz,readiness
+local-ai-rag,services/local-ai-rag/main.py,1011,POST,/v1/query,query_endpoint,business_endpoint
+local-ai-rag,services/local-ai-rag/main.py,1027,POST,/v1/ingest,ingest_endpoint,business_endpoint
+local-ai-rag,services/local-ai-rag/main.py,1086,GET,/healthz,healthz,health
+local-ai-rag,services/local-ai-rag/main.py,1104,GET,/health,legacy_health,health
+local-ai-rag,services/local-ai-rag/main.py,1109,GET,/readyz,readyz,readiness
 rag-retrieval,services/rag-retrieval/main.py,219,GET,/healthz,healthz,health
 rag-retrieval,services/rag-retrieval/main.py,224,GET,/metrics,metrics,metrics
 rag-retrieval,services/rag-retrieval/main.py,274,GET,/readyz,readyz,readiness

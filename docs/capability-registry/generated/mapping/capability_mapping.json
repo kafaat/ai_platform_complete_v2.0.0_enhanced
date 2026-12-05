@@ -15,21 +15,21 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7886,
+    "files_scanned": 7888,
     "files_by_kind": {
       "backend": 1321,
       "database": 376,
       "governance": 92,
       "mobile": 427,
       "other": 2286,
-      "tests": 2797,
-      "web": 587
+      "tests": 2798,
+      "web": 588
     },
     "unmapped_artifacts": 3747,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
       "python_functional": 4305,
-      "raw": 3581
+      "raw": 3583
     },
     "test_dependency_files": 2142,
     "test_dependency_edges": 5891,
@@ -22566,6 +22566,14 @@
           ]
         },
         {
+          "path": "frontend/src/lib/fieldSignals.ts",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "frontend/src/lib/irrigationDecisionAids.ts",
           "score": 8,
           "signals": [
@@ -22921,6 +22929,14 @@
         },
         {
           "path": "frontend/src/lib/fieldIntelligenceCard.test.ts",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
+          "path": "frontend/src/lib/fieldSignals.test.ts",
           "score": 8,
           "signals": [
             "content:NDVI",
@@ -23733,9 +23749,9 @@
         "routes": 43,
         "database": 5,
         "events": 100,
-        "web": 36,
+        "web": 37,
         "mobile": 5,
-        "tests": 81,
+        "tests": 82,
         "governance": 0,
         "other_evidence": 32
       },
