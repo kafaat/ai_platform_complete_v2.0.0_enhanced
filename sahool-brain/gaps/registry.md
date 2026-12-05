@@ -10355,3 +10355,12 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
   - كيانات service/component/deployment منفصلة (TAX-07).
   - فصل كاتب ingestion عن query وseed (TAX-09).
   - `implementation/wiring/activation_status` (TAX-10).
+
+## PREFLIGHT-CAPABILITY-IMPACT-HEAD-ONLY-SNAPSHOT-01 — سطر Capability-Impact المشتقّ في preflight أضيق ممّا تطلبه البوّابة
+
+- **الحالة:** open — أداة محلّيّة، لا تحجب. اكتُشف بإيصال المختبر 1755-v3 (2026-12-05).
+- **المصدر:**
+  - `scripts/ci/preflight.sh:675-676` يشتقّ السطر من `scripts/ci/capability_impact.py`، أي من لقطة الرأس وحدها.
+  - `scripts/ci/pr_capability_impact_gate.py:4` و`:785-787` تدمج لقطة merge-base مع لقطة الرأس قبل حساب `direct`.
+- **الأثر:** حين يعدّل الـPR خرائط القدرات، يُسقط السطر المقترح قدرةً لا تزال مربوطة في لقطة الأساس. على #1755 أسقط SAT-001 في v2 وv3، فلو نُسخ السطر كما هو لحجبت `capability-registry`.
+- **الإصلاح المقترح:** أن يستدعي preflight `impact()` من البوّابة بالاتّحاد نفسه، أو أن يطبع ملاحظة صريحة حين تتغيّر ملفّات الخرائط.

@@ -11210,3 +11210,9 @@ The full local unit run exposed two additional test defects. The requirements co
   - NDWI وRECl: حالتان في `test_timeseries_honesty.py`، أحمر على الأساس.
   - الجوال: `satellite_models.dart` و`field_indicators_panel.dart`، والاختبار `test/features/satellite/health_label_test.dart`. Flutter غير متاح في الحاوية، فلم يُشغَّل.
 - **القياس:** `indicators_registry_gate` ok، وجناح vegetation 241 ناجحاً.
+
+## 2026-12-05 — إيصال المختبر 1755-v3 (PASS على `6ff39ea3`) وملاحظتاه
+
+- **المصدر:** إيصال المختبر 1755-v3، مؤرشف في kafaat/unified-local-lab#287.
+- **الملاحظة ١:** إرجاع مدخل `savi` في `config/indicators_registry.json` وحده بقي أخضر في كلّ الفحوص. أُضيف `test_vegetation_event_admission.py::test_registry_declares_what_published_as_declares`، وهو يقارن السجلّ بـ`_PUBLISHED_AS` و`_RASTER_REAL_INDEX`. يحمرّ عند إرجاع المدخل، وأُعيد السجلّ بعد التحقّق.
+- **الملاحظة ٢:** سُجّلت فجوة `PREFLIGHT-CAPABILITY-IMPACT-HEAD-ONLY-SNAPSHOT-01`. لم يُعدَّل preflight.

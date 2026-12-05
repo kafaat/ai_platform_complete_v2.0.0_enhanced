@@ -33,7 +33,7 @@
     },
     "test_dependency_files": 2143,
     "test_dependency_edges": 5891,
-    "test_dependency_bounded_files": 1235,
+    "test_dependency_bounded_files": 1234,
     "test_dependency_unresolved_relations": 592
   },
   "capabilities": [
@@ -75368,8 +75368,10 @@
     },
     {
       "test": "services/vegetation-analysis-service/test_vegetation_event_admission.py",
-      "bounded": true,
-      "unbounded_reasons": [],
+      "bounded": false,
+      "unbounded_reasons": [
+        "reads_repository_data_file"
+      ],
       "edges": [
         {
           "source": "services/vegetation-analysis-service/vegetation_runtime.py",

@@ -180,3 +180,20 @@ async def test_savi_key_declares_the_msavi_it_actually_carries(monkeypatch):
     assert savi["actual_indicator"] == "msavi"
     assert savi["formula_ref"] == "raster_quality.INDICATOR_FORMULAS.msavi"
     assert "actual_indicator" not in out["indices"]["ndvi"]
+
+
+def test_registry_declares_what_published_as_declares():
+    """Lab receipt 1755-v3 observation: reverting only the registry's savi entry stayed
+    green everywhere, so the registry half of AG-03 was unpinned. Every key the runtime
+    re-labels must be declared identically in config/indicators_registry.json, and its
+    raster_alias must be the indicator actually carried."""
+    registry_path = SERVICE_DIR.parent.parent / "config" / "indicators_registry.json"
+    registry = json.loads(registry_path.read_text(encoding="utf-8"))
+    by_id = {entry["id"]: entry for entry in registry["indicators"]}
+    assert vr._PUBLISHED_AS, "sanity: the runtime declares at least one re-labelled key"
+    for key, declared in vr._PUBLISHED_AS.items():
+        computation = by_id[key]["computation"]
+        assert computation["formula_ref"] == declared["formula_ref"], key
+        assert computation["actual_indicator"] == declared["actual_indicator"], key
+        assert computation["raster_alias"] == declared["actual_indicator"], key
+        assert vr._RASTER_REAL_INDEX[key] == declared["actual_indicator"], key

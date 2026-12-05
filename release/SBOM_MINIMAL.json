@@ -41825,7 +41825,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a225c8ec42428000eedc5ec164ccaf09b827a32f3fdf80a724bc866ed7b7dd68"
+          "content": "75493282921aa89ae0315aa1b600d317ab6a1630d97c050d9bd833188caa3456"
         }
       ],
       "name": "services/vegetation-analysis-service/test_vegetation_event_admission.py",
