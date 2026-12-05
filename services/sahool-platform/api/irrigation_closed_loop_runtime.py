@@ -124,8 +124,11 @@ async def reconcile_irrigation_run(
     *,
     run_id: str,
     now: datetime | None = None,
+    require_user_write_scope: bool = False,
 ) -> dict[str, Any]:
     """Idempotently reconcile one execution run into canonical truth and ledger."""
+    if require_user_write_scope and not await _caller_can_reconcile(conn, run_id):
+        return {"status": "blocked", "reason": "AS_APPLIED_RUN_NOT_FOUND"}
     plan = await _load_plan(conn, run_id)
     if plan is None:
         return {"status": "blocked", "reason": "AS_APPLIED_RUN_NOT_FOUND"}
@@ -133,6 +136,10 @@ async def reconcile_irrigation_run(
         return {"status": "blocked", "reason": plan["blocked"]}
 
     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"irrigation-run:{run_id}")
+    # Authorization can change while waiting for the run lock. Re-read the same
+    # RLS-backed scope before any replay, retry, or new authoritative write.
+    if require_user_write_scope and not await _caller_can_reconcile(conn, run_id):
+        return {"status": "blocked", "reason": "AS_APPLIED_RUN_NOT_FOUND"}
     existing = await conn.fetchrow(
         "SELECT status, payload FROM irrigation_water_ledger_reconciliations WHERE run_id=$1::uuid",
         run_id,
@@ -949,8 +956,8 @@ async def record_manual_execution_outcome(
     }
 
 
-async def reconcile_irrigation_run_for_user(conn, *, run_id: str) -> dict[str, Any]:
-    """Apply the authenticated caller's v287 write scope before reconciling or replaying."""
+async def _caller_can_reconcile(conn, run_id: str) -> bool:
+    """Evaluate the caller's v287 write scope using the current SQL statement snapshot."""
     # The runs table is tenant-scoped, but fields also have farm-scope RLS.
     # Reuse field visibility and v287's farm-less write restriction; do not
     # require the v287 functions when the migration/flag is not active.
@@ -962,6 +969,9 @@ async def reconcile_irrigation_run_for_user(conn, *, run_id: str) -> dict[str, A
         "OR f.farm_id IS NOT NULL))",
         run_id,
     )
-    if allowed is not True:
-        return {"status": "blocked", "reason": "AS_APPLIED_RUN_NOT_FOUND"}
-    return await reconcile_irrigation_run(conn, run_id=run_id)
+    return allowed is True
+
+
+async def reconcile_irrigation_run_for_user(conn, *, run_id: str) -> dict[str, Any]:
+    """Apply the authenticated caller's v287 write scope before and after the run lock."""
+    return await reconcile_irrigation_run(conn, run_id=run_id, require_user_write_scope=True)
