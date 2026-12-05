@@ -4232,6 +4232,7 @@
         "services/sahool-platform/tests/test_nl_sql_policy.py",
         "services/sahool-platform/tests/test_operations_summary_endpoint.py",
         "services/sahool-platform/tests/test_p2_5_raster_direct_wiring_final_sweep.py",
+        "services/sahool-platform/tests/test_reconciliation_scope_lock.py",
         "services/sahool-platform/tests/test_season_spatial_provenance.py",
         "services/sahool-platform/tests/test_ui20_field_workspace_backend_facade_guard.py",
         "services/sahool-platform/tests/test_yield_map_ingestion.py",

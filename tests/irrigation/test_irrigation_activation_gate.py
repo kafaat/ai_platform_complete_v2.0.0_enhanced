@@ -70,9 +70,48 @@ def test_enforcement_off_is_a_noop_and_never_calls_the_gate(monkeypatch):
     assert out["enforced"] is False and client.calls == 0
 
 
+def _enabled_response():
+    return {
+        "environment_id": "env-x",
+        "enforced": True,
+        "effective_enabled": True,
+        "gate_state": "enabled",
+        "generation": 3,
+        "build_sha": "test-build",
+    }
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        ["enabled"],
+        {**_enabled_response(), "environment_id": "other-env"},
+        {**_enabled_response(), "enforced": False},
+        {**_enabled_response(), "effective_enabled": False},
+        {**_enabled_response(), "effective_enabled": 1},
+        {**_enabled_response(), "gate_state": "revoked"},
+        {key: value for key, value in _enabled_response().items() if key != "environment_id"},
+    ],
+)
+def test_success_without_matching_authoritative_envelope_refuses(monkeypatch, payload):
+    monkeypatch.setenv("IRR_F01_RESERVATION_ENFORCE_ACTIVATION", "1")
+    client = _Client(resp=_Resp(200, payload))
+    guard = gate.activation_guard(env="env-x", client=client)
+    with pytest.raises(IrrigationActivationNotEnabled, match="invalid_enforce_response"):
+        _run(guard())
+    assert client.calls == 1
+
+
+def test_default_environment_matches_decision_service(monkeypatch):
+    monkeypatch.delenv("ACTIVATION_ENVIRONMENT_ID", raising=False)
+    monkeypatch.delenv("SAHOOL_ENV", raising=False)
+    assert gate.environment_id() == "development"
+
+
 def test_enabled_gate_admits(monkeypatch):
     monkeypatch.setenv("IRR_F01_RESERVATION_ENFORCE_ACTIVATION", "1")
-    client = _Client(resp=_Resp(200, {"enforced": True, "gate_state": "enabled", "generation": 3}))
+    client = _Client(resp=_Resp(200, _enabled_response()))
     out = _run(gate.enforce_or_raise(env="env-x", client=client))
     assert out["gate_state"] == "enabled" and client.calls == 1
 
