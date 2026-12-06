@@ -22335,7 +22335,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "44eb2563fccee3acd4971fdf3c87433363421e4f4030e144c78b877364a251f7"
+          "content": "3f0315f942f7dbb08dbdef456d797bc5a645268b835d5765d6bdae7491a30fb1"
         }
       ],
       "name": "services/mcp_servers/market_server.py",
@@ -29585,7 +29585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b3496ea30257a9ee8b9ae8ffd6ea81c3e913d731a0321168dc517be126596b2e"
+          "content": "d42778c3c649e87000203097d2fd5fad593b6635befed36643bc0f4332f91625"
         }
       ],
       "name": "services/sahool-platform/api/routers/service_proxy.py",
@@ -38199,6 +38199,16 @@
         }
       ],
       "name": "services/sahool-platform/tests/test_property_invariants.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "38413a99708169f284ba5c92ea3c1e086c98a21e0dca7cb3e2634fb39e233365"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_proxy_never_relays_the_edge_token.py",
       "type": "file"
     },
     {

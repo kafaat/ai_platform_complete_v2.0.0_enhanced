@@ -1819,7 +1819,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 441,
+      "evidence_count": 442,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2181,6 +2181,7 @@
         "services/sahool-platform/tests/test_productivity_router.py",
         "services/sahool-platform/tests/test_productivity_zones_ai_brief.py",
         "services/sahool-platform/tests/test_profit_aware_decision_endpoint.py",
+        "services/sahool-platform/tests/test_proxy_never_relays_the_edge_token.py",
         "services/sahool-platform/tests/test_r09_learning_label_integrity.py",
         "services/sahool-platform/tests/test_recommendation_indicator_map_stays_numeric.py",
         "services/sahool-platform/tests/test_recommendation_log.py",
@@ -3723,7 +3724,7 @@
         "shared/federated_agent_runtime.py"
       ],
       "source_evidence_count": 217,
-      "target_evidence_count": 441,
+      "target_evidence_count": 442,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3770,7 +3771,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 441,
+      "source_evidence_count": 442,
       "target_evidence_count": 52,
       "static_supported": true,
       "runtime_verified": false
@@ -3981,5 +3982,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "a318b76cf1855fc0bf1b9f9c85208d734334f05a0af625f255aae59943ae709e"
+  "content_sha256": "54976b1c03d4bfa45303cdb79b594783a29197d41f27764065e3d5d22dc7c7c7"
 }

@@ -9776,6 +9776,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_proxy_never_relays_the_edge_token.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_r09_learning_label_integrity.py",
     "kind": "tests"
   },
