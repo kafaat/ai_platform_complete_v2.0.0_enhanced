@@ -2922,10 +2922,11 @@ function MapHubCore() {
         />
       )}
 
-      {selected && fieldMode === 'expert' && (
+      {selected && fieldMode === 'expert' && drawingOwnerScope && (
         <FieldEconomicsCard
+          key={JSON.stringify([drawingOwnerScope, selected.id, activeSeasonId, selected.area])}
           areaHa={typeof selected.area === 'number' ? selected.area : null}
-          irrigationMm={waterEfficiencyQ.data?.efficiency?.irrigation_mm_total ?? null}
+          irrigationMm={waterEfficiencyQ.isError || waterEfficiencyQ.isPlaceholderData ? null : waterEfficiencyQ.data?.efficiency?.irrigation_mm_total ?? null}
         />
       )}
 
