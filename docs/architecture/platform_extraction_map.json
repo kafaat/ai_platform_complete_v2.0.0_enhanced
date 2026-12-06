@@ -1046,7 +1046,7 @@
       "function": "delete_region_override",
       "method": "DELETE",
       "path": "/api/v1/calibration/{region}/override",
-      "line": 595,
+      "line": 613,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::DELETE /api/v1/calibration/{region}/override::delete_region_override"
@@ -1056,7 +1056,7 @@
       "function": "list_region_overrides",
       "method": "GET",
       "path": "/api/v1/calibration/overrides/all",
-      "line": 562,
+      "line": 580,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::GET /api/v1/calibration/overrides/all::list_region_overrides"
@@ -1066,7 +1066,7 @@
       "function": "get_region_calibration_audit",
       "method": "GET",
       "path": "/api/v1/calibration/{region}/audit",
-      "line": 641,
+      "line": 659,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::GET /api/v1/calibration/{region}/audit::get_region_calibration_audit"
@@ -1076,7 +1076,7 @@
       "function": "get_persisted_region_evidence",
       "method": "GET",
       "path": "/api/v1/calibration/{region}/evidence/persisted",
-      "line": 184,
+      "line": 195,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::GET /api/v1/calibration/{region}/evidence/persisted::get_persisted_region_evidence"
@@ -1086,7 +1086,7 @@
       "function": "get_resolved_region_calibration",
       "method": "GET",
       "path": "/api/v1/calibration/{region}/resolved",
-      "line": 533,
+      "line": 551,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::GET /api/v1/calibration/{region}/resolved::get_resolved_region_calibration"
@@ -1096,7 +1096,7 @@
       "function": "get_region_calibration",
       "method": "GET",
       "path": "/api/v1/calibration/{region}",
-      "line": 110,
+      "line": 121,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::GET /api/v1/calibration/{region}::get_region_calibration"
@@ -1106,7 +1106,7 @@
       "function": "list_calibration",
       "method": "GET",
       "path": "/api/v1/calibration",
-      "line": 99,
+      "line": 110,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::GET /api/v1/calibration::list_calibration"
@@ -1116,7 +1116,7 @@
       "function": "compute_learning_feedback",
       "method": "POST",
       "path": "/api/v1/calibration/feedback",
-      "line": 226,
+      "line": 237,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::POST /api/v1/calibration/feedback::compute_learning_feedback"
@@ -1126,7 +1126,7 @@
       "function": "apply_region_adaptation_from_evidence",
       "method": "POST",
       "path": "/api/v1/calibration/{region}/adapt-from-evidence/apply",
-      "line": 334,
+      "line": 340,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::POST /api/v1/calibration/{region}/adapt-from-evidence/apply::apply_region_adaptation_from_evidence"
@@ -1136,7 +1136,7 @@
       "function": "propose_region_adaptation_from_evidence",
       "method": "POST",
       "path": "/api/v1/calibration/{region}/adapt-from-evidence",
-      "line": 288,
+      "line": 300,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::POST /api/v1/calibration/{region}/adapt-from-evidence::propose_region_adaptation_from_evidence"
@@ -1146,7 +1146,7 @@
       "function": "propose_region_adaptation",
       "method": "POST",
       "path": "/api/v1/calibration/{region}/adapt",
-      "line": 244,
+      "line": 255,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::POST /api/v1/calibration/{region}/adapt::propose_region_adaptation"
@@ -1156,7 +1156,7 @@
       "function": "compute_region_evidence",
       "method": "POST",
       "path": "/api/v1/calibration/{region}/evidence",
-      "line": 128,
+      "line": 139,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::POST /api/v1/calibration/{region}/evidence::compute_region_evidence"
@@ -1166,7 +1166,7 @@
       "function": "set_region_override",
       "method": "POST",
       "path": "/api/v1/calibration/{region}/override",
-      "line": 467,
+      "line": 485,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::POST /api/v1/calibration/{region}/override::set_region_override"
@@ -1176,10 +1176,30 @@
       "function": "propose_region_values",
       "method": "POST",
       "path": "/api/v1/calibration/{region}/propose-values",
-      "line": 444,
+      "line": 462,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/calibration.py::POST /api/v1/calibration/{region}/propose-values::propose_region_values"
+    },
+    {
+      "file": "api/routers/calibration.py",
+      "function": "change_field_irrigation_calibration",
+      "method": "POST",
+      "path": "/api/v1/calibration/fields/{field_id}/irrigation-raw",
+      "line": 687,
+      "target_owner": "sahool-platform",
+      "owner_type": "bff-orchestrator",
+      "route_key": "api/routers/calibration.py::POST /api/v1/calibration/fields/{field_id}/irrigation-raw::change_field_irrigation_calibration"
+    },
+    {
+      "file": "api/routers/calibration.py",
+      "function": "review_region_stress_evidence",
+      "method": "POST",
+      "path": "/api/v1/calibration/{region}/evidence/review",
+      "line": 728,
+      "target_owner": "sahool-platform",
+      "owner_type": "bff-orchestrator",
+      "route_key": "api/routers/calibration.py::POST /api/v1/calibration/{region}/evidence/review::review_region_stress_evidence"
     },
     {
       "file": "api/routers/cameras.py",
@@ -4163,7 +4183,7 @@
       "function": "learning_activation_status",
       "method": "GET",
       "path": "/api/v1/learning/activation-status",
-      "line": 58,
+      "line": 64,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/learning.py::GET /api/v1/learning/activation-status::learning_activation_status"
@@ -4173,7 +4193,7 @@
       "function": "prediction_calibration_status",
       "method": "GET",
       "path": "/api/v1/learning/prediction-calibration",
-      "line": 142,
+      "line": 181,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/learning.py::GET /api/v1/learning/prediction-calibration::prediction_calibration_status"
@@ -4183,7 +4203,7 @@
       "function": "external_prior_blend",
       "method": "POST",
       "path": "/api/v1/learning/external-prior-blend",
-      "line": 35,
+      "line": 41,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/learning.py::POST /api/v1/learning/external-prior-blend::external_prior_blend"
@@ -4193,7 +4213,7 @@
       "function": "list_governed_learning_proposals",
       "method": "GET",
       "path": "/api/v1/learning/governed-proposals",
-      "line": 230,
+      "line": 278,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/learning.py::GET /api/v1/learning/governed-proposals::list_governed_learning_proposals",
@@ -4204,7 +4224,7 @@
       "function": "review_governed_learning_proposal",
       "method": "POST",
       "path": "/api/v1/learning/governed-proposals/{kind}/{proposal_id}/review",
-      "line": 247,
+      "line": 295,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/learning.py::POST /api/v1/learning/governed-proposals/{kind}/{proposal_id}/review::review_governed_learning_proposal",
@@ -4375,7 +4395,7 @@
       "function": "nutrient_4r_plan",
       "method": "POST",
       "path": "/api/v1/nutrients/4r-plan",
-      "line": 23,
+      "line": 25,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/nutrients.py::POST /api/v1/nutrients/4r-plan::nutrient_4r_plan"
