@@ -15,20 +15,20 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7888,
+    "files_scanned": 7889,
     "files_by_kind": {
       "backend": 1321,
       "database": 376,
       "governance": 92,
       "mobile": 427,
       "other": 2287,
-      "tests": 2799,
+      "tests": 2800,
       "web": 586
     },
-    "unmapped_artifacts": 3748,
+    "unmapped_artifacts": 3749,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
-      "python_functional": 4308,
+      "python_functional": 4309,
       "raw": 3580
     },
     "test_dependency_files": 2143,
@@ -46728,6 +46728,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_gateway_deeptest_health_aliases_and_auth_outage.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_gateway_operational_endpoints_contract.py",
       "kind": "tests"
     },
@@ -89135,12 +89139,12 @@
         {
           "source": "deploy/railway/render_frontend.py",
           "kind": "loader",
-          "line": 250
+          "line": 259
         },
         {
           "source": "deploy/railway/render_frontend.py",
           "kind": "source_read",
-          "line": 251
+          "line": 260
         }
       ],
       "unresolved": []
