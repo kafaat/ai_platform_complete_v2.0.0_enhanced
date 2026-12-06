@@ -32,7 +32,7 @@
       "raw": 3580
     },
     "test_dependency_files": 2143,
-    "test_dependency_edges": 5901,
+    "test_dependency_edges": 5902,
     "test_dependency_bounded_files": 1236,
     "test_dependency_unresolved_relations": 592
   },
@@ -25868,7 +25868,7 @@
           "score": 16
         },
         {
-          "value": "/healthz @ tests_v9/test_e2e_findings_regressions.py:401",
+          "value": "/healthz @ tests_v9/test_e2e_findings_regressions.py:412",
           "score": 10
         },
         {
@@ -85240,32 +85240,32 @@
         {
           "source": "scripts/ci/gen_route_auth_matrix.py",
           "kind": "source_read",
-          "line": 554
+          "line": 569
         },
         {
           "source": "scripts/ci/jwt_secret_configuration_guard.py",
           "kind": "source_read",
-          "line": 519
+          "line": 534
         },
         {
           "source": "services/auth/main.py",
           "kind": "loader",
-          "line": 296
+          "line": 311
         },
         {
           "source": "services/auth/routers/session.py",
           "kind": "import",
-          "line": 299
+          "line": 314
         },
         {
           "source": "services/sahool-platform/api/command_store.py",
           "kind": "source_read",
-          "line": 501
+          "line": 516
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "source_read",
-          "line": 140
+          "line": 155
         },
         {
           "source": "shared/security/forwarded_client.py",
@@ -85275,7 +85275,7 @@
         {
           "source": "tests_v9/service_module.py",
           "kind": "import",
-          "line": 294
+          "line": 309
         }
       ],
       "unresolved": [
@@ -85706,7 +85706,7 @@
         {
           "source": "services/ai_agronomist/main.py",
           "kind": "source_read",
-          "line": 401
+          "line": 412
         },
         {
           "source": "services/auth/routers/mfa.py",
@@ -85739,9 +85739,14 @@
           "line": 286
         },
         {
+          "source": "services/sahool-platform/api/routers/service_proxy.py",
+          "kind": "source_read",
+          "line": 388
+        },
+        {
           "source": "shared/security/forwarded_client.py",
           "kind": "source_read",
-          "line": 385
+          "line": 389
         }
       ],
       "unresolved": []
