@@ -15,24 +15,24 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7886,
+    "files_scanned": 7887,
     "files_by_kind": {
       "backend": 1321,
       "database": 376,
       "governance": 92,
       "mobile": 427,
       "other": 2287,
-      "tests": 2797,
+      "tests": 2798,
       "web": 586
     },
-    "unmapped_artifacts": 3746,
+    "unmapped_artifacts": 3747,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
-      "python_functional": 4306,
+      "python_functional": 4307,
       "raw": 3580
     },
     "test_dependency_files": 2142,
-    "test_dependency_edges": 5897,
+    "test_dependency_edges": 5898,
     "test_dependency_bounded_files": 1235,
     "test_dependency_unresolved_relations": 592
   },
@@ -25868,7 +25868,7 @@
           "score": 16
         },
         {
-          "value": "/healthz @ tests_v9/test_e2e_findings_regressions.py:388",
+          "value": "/healthz @ tests_v9/test_e2e_findings_regressions.py:401",
           "score": 10
         },
         {
@@ -46341,6 +46341,10 @@
     },
     {
       "path": "tests_v9/test_documents.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_dt07_v9_gateway_edge_trust.py",
       "kind": "tests"
     },
     {
@@ -77102,17 +77106,17 @@
         {
           "source": "scripts/release/build_release_bundle.py",
           "kind": "source_read",
-          "line": 214
+          "line": 215
         },
         {
           "source": "scripts/runtime/env_doctor.py",
           "kind": "import",
-          "line": 221
+          "line": 222
         },
         {
           "source": "scripts/runtime/env_doctor.py",
           "kind": "loader",
-          "line": 244
+          "line": 245
         },
         {
           "source": "scripts/runtime/env_doctor.py",
@@ -85209,27 +85213,27 @@
         {
           "source": "scripts/ci/gen_route_auth_matrix.py",
           "kind": "source_read",
-          "line": 492
+          "line": 553
         },
         {
           "source": "scripts/ci/jwt_secret_configuration_guard.py",
           "kind": "source_read",
-          "line": 457
+          "line": 518
         },
         {
           "source": "services/auth/main.py",
           "kind": "loader",
-          "line": 235
+          "line": 296
         },
         {
           "source": "services/auth/routers/session.py",
           "kind": "import",
-          "line": 238
+          "line": 299
         },
         {
           "source": "services/sahool-platform/api/command_store.py",
           "kind": "source_read",
-          "line": 439
+          "line": 500
         },
         {
           "source": "services/sahool-platform/api/main.py",
@@ -85244,7 +85248,7 @@
         {
           "source": "tests_v9/service_module.py",
           "kind": "import",
-          "line": 233
+          "line": 294
         }
       ],
       "unresolved": [
@@ -85675,7 +85679,7 @@
         {
           "source": "services/ai_agronomist/main.py",
           "kind": "source_read",
-          "line": 388
+          "line": 401
         },
         {
           "source": "services/auth/routers/mfa.py",
@@ -85706,6 +85710,11 @@
           "source": "services/sahool-platform/api/routers/pest_escalation.py",
           "kind": "source_read",
           "line": 286
+        },
+        {
+          "source": "shared/security/forwarded_client.py",
+          "kind": "source_read",
+          "line": 385
         }
       ],
       "unresolved": []

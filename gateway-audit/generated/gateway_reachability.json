@@ -168,7 +168,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 117,
+          "line": 113,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -181,7 +181,7 @@
           "trusted_tenant_injected": false,
           "internal": true,
           "sensitive": false,
-          "line": 121,
+          "line": 116,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -194,7 +194,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 130,
+          "line": 123,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -207,7 +207,7 @@
           "trusted_tenant_injected": true,
           "internal": false,
           "sensitive": true,
-          "line": 144,
+          "line": 128,
           "security_class": "authenticated_tenant_bound"
         },
         {
@@ -220,7 +220,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 162,
+          "line": 151,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -233,7 +233,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 167,
+          "line": 161,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -246,7 +246,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 169,
+          "line": 166,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -259,7 +259,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 170,
+          "line": 168,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -272,7 +272,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": true,
-          "line": 172,
+          "line": 171,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -285,7 +285,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 174,
+          "line": 171,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -298,7 +298,7 @@
           "trusted_tenant_injected": true,
           "internal": false,
           "sensitive": true,
-          "line": 182,
+          "line": 175,
           "security_class": "authenticated_tenant_bound"
         },
         {
@@ -311,7 +311,7 @@
           "trusted_tenant_injected": true,
           "internal": false,
           "sensitive": true,
-          "line": 195,
+          "line": 187,
           "security_class": "authenticated_tenant_bound"
         },
         {
@@ -324,7 +324,7 @@
           "trusted_tenant_injected": true,
           "internal": false,
           "sensitive": false,
-          "line": 205,
+          "line": 202,
           "security_class": "authenticated_tenant_bound"
         },
         {
@@ -337,7 +337,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 212,
+          "line": 208,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -350,7 +350,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 218,
+          "line": 214,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -363,7 +363,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": true,
-          "line": 225,
+          "line": 219,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -376,7 +376,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": true,
-          "line": 228,
+          "line": 223,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -402,7 +402,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 239,
+          "line": 237,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -415,7 +415,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 241,
+          "line": 243,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -428,7 +428,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 244,
+          "line": 246,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -441,7 +441,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": true,
-          "line": 248,
+          "line": 249,
           "security_class": "authenticated"
         },
         {
@@ -454,7 +454,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": true,
-          "line": 252,
+          "line": 253,
           "security_class": "authenticated"
         },
         {
@@ -467,7 +467,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": true,
-          "line": 255,
+          "line": 256,
           "security_class": "authenticated"
         },
         {
@@ -493,7 +493,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": true,
-          "line": 262,
+          "line": 263,
           "security_class": "authenticated"
         },
         {
@@ -506,7 +506,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": true,
-          "line": 268,
+          "line": 266,
           "security_class": "authenticated"
         },
         {
@@ -519,7 +519,7 @@
           "trusted_tenant_injected": true,
           "internal": false,
           "sensitive": true,
-          "line": 271,
+          "line": 269,
           "security_class": "authenticated_tenant_bound"
         },
         {
@@ -532,7 +532,7 @@
           "trusted_tenant_injected": true,
           "internal": false,
           "sensitive": true,
-          "line": 280,
+          "line": 278,
           "security_class": "authenticated_tenant_bound"
         },
         {
@@ -545,7 +545,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": true,
-          "line": 291,
+          "line": 287,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -558,7 +558,7 @@
           "trusted_tenant_injected": true,
           "internal": false,
           "sensitive": true,
-          "line": 297,
+          "line": 294,
           "security_class": "authenticated_tenant_bound"
         },
         {
@@ -584,7 +584,7 @@
           "trusted_tenant_injected": true,
           "internal": true,
           "sensitive": false,
-          "line": 323,
+          "line": 321,
           "security_class": "authenticated_tenant_bound"
         },
         {
@@ -597,7 +597,7 @@
           "trusted_tenant_injected": false,
           "internal": true,
           "sensitive": false,
-          "line": 333,
+          "line": 334,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -610,7 +610,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": true,
-          "line": 344,
+          "line": 345,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -623,7 +623,7 @@
           "trusted_tenant_injected": true,
           "internal": false,
           "sensitive": true,
-          "line": 347,
+          "line": 349,
           "security_class": "authenticated_tenant_bound"
         },
         {
@@ -636,7 +636,7 @@
           "trusted_tenant_injected": true,
           "internal": false,
           "sensitive": true,
-          "line": 367,
+          "line": 366,
           "security_class": "authenticated_tenant_bound"
         },
         {
@@ -649,7 +649,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 383,
+          "line": 380,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -662,7 +662,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 391,
+          "line": 387,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -675,7 +675,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 395,
+          "line": 393,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -688,7 +688,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 400,
+          "line": 399,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -701,7 +701,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 404,
+          "line": 402,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -714,7 +714,7 @@
           "trusted_tenant_injected": true,
           "internal": false,
           "sensitive": false,
-          "line": 411,
+          "line": 409,
           "security_class": "authenticated_tenant_bound"
         },
         {
@@ -727,7 +727,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 428,
+          "line": 423,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -740,7 +740,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 431,
+          "line": 425,
           "security_class": "public_or_service_enforced"
         }
       ],
@@ -749,19 +749,19 @@
         {
           "kind": "sensitive_route_without_gateway_auth",
           "selector": "= /api/vegetation/readyz",
-          "line": 172,
+          "line": 171,
           "note": "May rely on service-level auth; requires review, not an automatic vulnerability finding."
         },
         {
           "kind": "sensitive_route_without_gateway_auth",
           "selector": "/api/soil/",
-          "line": 225,
+          "line": 219,
           "note": "May rely on service-level auth; requires review, not an automatic vulnerability finding."
         },
         {
           "kind": "sensitive_route_without_gateway_auth",
           "selector": "/api/field-forms/",
-          "line": 228,
+          "line": 223,
           "note": "May rely on service-level auth; requires review, not an automatic vulnerability finding."
         },
         {
@@ -773,13 +773,13 @@
         {
           "kind": "sensitive_route_without_gateway_auth",
           "selector": "= /api/ai-agronomist/healthz",
-          "line": 291,
+          "line": 287,
           "note": "May rely on service-level auth; requires review, not an automatic vulnerability finding."
         },
         {
           "kind": "sensitive_route_without_gateway_auth",
           "selector": "~ ^/api/v1/seasons/[^/]+/simulate$",
-          "line": 344,
+          "line": 345,
           "note": "May rely on service-level auth; requires review, not an automatic vulnerability finding."
         }
       ]
@@ -1580,5 +1580,5 @@
     }
   ],
   "boundary": "Static Nginx and Compose evidence only. Service-level authentication and live route behavior require runtime probes.",
-  "content_sha256": "b3a097b259bce51c02c407a94e5928e58d40c3f37fabffda02bc4c95e6d4aa4e"
+  "content_sha256": "5d29d948409139d418e2f6e01eb56ce10e5685b759db3c3c854f2e48bcd8de05"
 }

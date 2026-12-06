@@ -12248,6 +12248,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_dt07_v9_gateway_edge_trust.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_e2e_offline_flow.py",
     "kind": "tests"
   },

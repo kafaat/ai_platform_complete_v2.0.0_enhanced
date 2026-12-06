@@ -105,7 +105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1585188c599c949d2cc6e92fd3b46f8a5f6c849b885e40dbaf895c3d79bb85de"
+          "content": "a0cddeb108ab275dc3f97dd6773ffc5e8a2473ac1109215f3eb8e542852be351"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -44315,7 +44315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8ca95493eb9683b4c1d99da953744ccbff82de050e0e0f217c769fb2276db60e"
+          "content": "dd405a3f102adf071bb8815a42743df6d74f96a0c5551bc6c3d85543fe29e885"
         }
       ],
       "name": "shared/security/forwarded_client.py",

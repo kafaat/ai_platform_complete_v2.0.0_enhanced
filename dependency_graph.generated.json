@@ -7002,7 +7002,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:411",
+      "evidence": "nginx/nginx.v9.conf:409",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7032,7 +7032,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:130",
+      "evidence": "nginx/nginx.v9.conf:123",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7042,7 +7042,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:333",
+      "evidence": "nginx/nginx.v9.conf:334",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7052,7 +7052,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:121",
+      "evidence": "nginx/nginx.v9.conf:116",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7122,7 +7122,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:428",
+      "evidence": "nginx/nginx.v9.conf:423",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7152,7 +7152,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:431",
+      "evidence": "nginx/nginx.v9.conf:425",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7172,7 +7172,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:244",
+      "evidence": "nginx/nginx.v9.conf:246",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7192,7 +7192,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:400",
+      "evidence": "nginx/nginx.v9.conf:399",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7202,7 +7202,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:169",
+      "evidence": "nginx/nginx.v9.conf:166",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7212,7 +7212,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:280",
+      "evidence": "nginx/nginx.v9.conf:278",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7232,7 +7232,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:255",
+      "evidence": "nginx/nginx.v9.conf:256",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7262,7 +7262,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:383",
+      "evidence": "nginx/nginx.v9.conf:380",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7272,7 +7272,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:271",
+      "evidence": "nginx/nginx.v9.conf:269",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7282,7 +7282,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:252",
+      "evidence": "nginx/nginx.v9.conf:253",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7292,7 +7292,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:248",
+      "evidence": "nginx/nginx.v9.conf:249",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7312,7 +7312,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:195",
+      "evidence": "nginx/nginx.v9.conf:187",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7322,7 +7322,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:162",
+      "evidence": "nginx/nginx.v9.conf:151",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7332,7 +7332,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:205",
+      "evidence": "nginx/nginx.v9.conf:202",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7382,7 +7382,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:297",
+      "evidence": "nginx/nginx.v9.conf:294",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7392,7 +7392,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:291",
+      "evidence": "nginx/nginx.v9.conf:287",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7402,7 +7402,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:268",
+      "evidence": "nginx/nginx.v9.conf:266",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7412,7 +7412,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:262",
+      "evidence": "nginx/nginx.v9.conf:263",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7432,7 +7432,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:323",
+      "evidence": "nginx/nginx.v9.conf:321",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7462,7 +7462,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:367",
+      "evidence": "nginx/nginx.v9.conf:366",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7472,7 +7472,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:347",
+      "evidence": "nginx/nginx.v9.conf:349",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7502,7 +7502,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:182",
+      "evidence": "nginx/nginx.v9.conf:175",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7512,7 +7512,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:172",
+      "evidence": "nginx/nginx.v9.conf:171",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7572,7 +7572,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:212",
+      "evidence": "nginx/nginx.v9.conf:208",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7582,7 +7582,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:228",
+      "evidence": "nginx/nginx.v9.conf:223",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7592,7 +7592,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:174",
+      "evidence": "nginx/nginx.v9.conf:171",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7612,7 +7612,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:225",
+      "evidence": "nginx/nginx.v9.conf:219",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7632,7 +7632,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:167",
+      "evidence": "nginx/nginx.v9.conf:161",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7652,7 +7652,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:218",
+      "evidence": "nginx/nginx.v9.conf:214",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7662,7 +7662,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:391",
+      "evidence": "nginx/nginx.v9.conf:387",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7672,7 +7672,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:395",
+      "evidence": "nginx/nginx.v9.conf:393",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7682,7 +7682,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:144",
+      "evidence": "nginx/nginx.v9.conf:128",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7692,7 +7692,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:344",
+      "evidence": "nginx/nginx.v9.conf:345",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7722,7 +7722,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:241",
+      "evidence": "nginx/nginx.v9.conf:243",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7742,7 +7742,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:239",
+      "evidence": "nginx/nginx.v9.conf:237",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7752,7 +7752,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:117",
+      "evidence": "nginx/nginx.v9.conf:113",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7782,7 +7782,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:404",
+      "evidence": "nginx/nginx.v9.conf:402",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7792,7 +7792,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:170",
+      "evidence": "nginx/nginx.v9.conf:168",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
