@@ -18,7 +18,6 @@ from raster_http_policy import JsonSafeValidationRoute
 from raster_security_context import require_service_token
 from stac_search import stac_search
 
-
 router = APIRouter(route_class=JsonSafeValidationRoute)
 
 
