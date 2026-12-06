@@ -47,7 +47,13 @@ def test_partial_irrigation_withholds_period_kpi_and_totals(irrigation, decision
 def test_explicit_zero_is_not_missing_irrigation(decision):
     rows = [
         {"etc_mm": 5, "rain_mm": 0, "irrigation_mm": 5},
-        {"etc_mm": 5, "rain_mm": 0, "irrigation_mm": 0, "decision": decision},
+        {
+            "etc_mm": 5,
+            "rain_mm": 0,
+            "irrigation_mm": 0,
+            "decision": decision,
+            "rain_source": "reanalysis",
+        },
     ]
     result = compute_water_efficiency(rows)
     assert result["status"] == "ok"
