@@ -62,8 +62,8 @@ UP = ROOT / "migrations" / "v279_water_ledger_et0_rain_provenance.sql"
 DOWN = ROOT / "migrations" / "v279_water_ledger_et0_rain_provenance.down.sql"
 UP_285 = ROOT / "migrations" / "v285_water_ledger_rain_source_reanalysis.sql"
 DOWN_285 = ROOT / "migrations" / "v285_water_ledger_rain_source_reanalysis.down.sql"
-UP_299 = ROOT / "migrations" / "v299_water_ledger_rain_provenance.sql"
-DOWN_299 = ROOT / "migrations" / "v299_water_ledger_rain_provenance.down.sql"
+UP_304 = ROOT / "migrations" / "v304_water_ledger_rain_provenance.sql"
+DOWN_304 = ROOT / "migrations" / "v304_water_ledger_rain_provenance.down.sql"
 _RAIN_CHECK_DEF = (
     "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'water_ledger'::regclass"
     " AND conname = 'water_ledger_rain_source_check'"
@@ -86,9 +86,9 @@ async def _probe() -> str:
             " 'rain_source', 'taw_mm', 'raw_mm', 'rain_provenance')"
         )
         if cols != 7:
-            return "schema not migrated (v279/v299 columns missing)"
+            return "schema not migrated (v279/v304 columns missing)"
         if "model_archive" not in (await conn.fetchval(_RAIN_CHECK_DEF) or ""):
-            return "schema not migrated (v299 rain-source CHECK missing)"
+            return "schema not migrated (v304 rain-source CHECK missing)"
     finally:
         await conn.close()
     return ""
@@ -552,7 +552,7 @@ def test_v278_is_idempotent_constrained_and_reversible():
         finally:
             # Leave the schema as the manifest leaves it, whatever failed above.
             await admin.execute(UP_285.read_text(encoding="utf-8"))
-            await admin.execute(UP_299.read_text(encoding="utf-8"))
+            await admin.execute(UP_304.read_text(encoding="utf-8"))
             await admin.close()
 
     after_down, after_up, narrow, wide = asyncio.run(run())
@@ -674,7 +674,7 @@ def test_v285_relabels_only_proven_archive_rows_refuses_unknown_values_and_rolls
                 await admin.execute(
                     f'REVOKE ALL ON SCHEMA public FROM "{role}"; DROP ROLE "{role}"'
                 )
-            await admin.execute(UP_299.read_text(encoding="utf-8"))
+            await admin.execute(UP_304.read_text(encoding="utf-8"))
             await admin.close()
 
     out = asyncio.run(run())
@@ -712,7 +712,7 @@ def test_v285_relabels_only_proven_archive_rows_refuses_unknown_values_and_rolls
 
 
 @pytest.mark.parametrize("model,source", [("era5", "reanalysis"), ("best_match", "model_archive")])
-def test_v299_worker_persists_rain_identity_without_upgrading_legacy_rows(
+def test_v304_worker_persists_rain_identity_without_upgrading_legacy_rows(
     monkeypatch, model, source
 ):
     async def run():
@@ -760,7 +760,7 @@ def test_v299_worker_persists_rain_identity_without_upgrading_legacy_rows(
     asyncio.run(run())
 
 
-def test_v299_migration_keeps_history_and_refuses_lossy_rollback():
+def test_v304_migration_keeps_history_and_refuses_lossy_rollback():
     """Dedicated temporary schema: no production table or existing test rows are rewritten."""
 
     async def run():
@@ -772,8 +772,8 @@ def test_v299_migration_keeps_history_and_refuses_lossy_rollback():
                 "CREATE TABLE water_ledger (field_id text, rain_mm double precision, rain_source text)"
             )
             await admin.execute("INSERT INTO water_ledger VALUES ('legacy', 3.0, 'reanalysis')")
-            await admin.execute(UP_299.read_text())
-            await admin.execute(UP_299.read_text())
+            await admin.execute(UP_304.read_text())
+            await admin.execute(UP_304.read_text())
             old = await admin.fetchrow("SELECT * FROM water_ledger WHERE field_id='legacy'")
             assert old["rain_source"] == "reanalysis" and old["rain_provenance"] is None
             with pytest.raises(asyncpg.CheckViolationError):
@@ -791,17 +791,17 @@ def test_v299_migration_keeps_history_and_refuses_lossy_rollback():
                 ),
             )
             with pytest.raises(asyncpg.exceptions.RaiseError, match="rollback refused"):
-                await admin.execute(DOWN_299.read_text())
+                await admin.execute(DOWN_304.read_text())
             await admin.execute("ROLLBACK")
             assert await admin.fetchval("SELECT count(*) FROM water_ledger") == 2
             await admin.execute("DELETE FROM water_ledger WHERE field_id='new'")
-            await admin.execute(DOWN_299.read_text())
-            await admin.execute(DOWN_299.read_text())
+            await admin.execute(DOWN_304.read_text())
+            await admin.execute(DOWN_304.read_text())
             assert (
                 await admin.fetchval("SELECT rain_source FROM water_ledger WHERE field_id='legacy'")
                 == "reanalysis"
             )
-            await admin.execute(UP_299.read_text())
+            await admin.execute(UP_304.read_text())
             assert (
                 await admin.fetchval(
                     "SELECT rain_provenance FROM water_ledger WHERE field_id='legacy'"

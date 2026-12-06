@@ -12,7 +12,7 @@ BEGIN
     ) AND EXISTS (
         SELECT 1 FROM pg_class WHERE oid = 'water_ledger'::regclass AND relrowsecurity
     ) THEN
-        RAISE EXCEPTION 'v299 rollback requires the migration owner with visibility past RLS';
+        RAISE EXCEPTION 'v304 rollback requires the migration owner with visibility past RLS';
     END IF;
     IF EXISTS (
         SELECT 1 FROM pg_attribute WHERE attrelid = 'water_ledger'::regclass
@@ -22,7 +22,7 @@ BEGIN
             INTO has_evidence;
     END IF;
     IF has_evidence OR EXISTS (SELECT 1 FROM water_ledger WHERE rain_source = 'model_archive') THEN
-        RAISE EXCEPTION 'v299 rollback refused: rain provenance/model_archive rows would lose their identity';
+        RAISE EXCEPTION 'v304 rollback refused: rain provenance/model_archive rows would lose their identity';
     END IF;
 END
 $$;

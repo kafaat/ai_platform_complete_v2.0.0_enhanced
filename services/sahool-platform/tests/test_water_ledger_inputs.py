@@ -600,10 +600,10 @@ def _check_values(sql: str) -> list[str]:
     return re.findall(r"'([a-z_]+)'", inside[: inside.index(")")])
 
 
-def test_the_sources_the_worker_knows_are_exactly_the_v299_check():
-    sql = (_MIGRATIONS / "v299_water_ledger_rain_provenance.sql").read_text(encoding="utf-8")
+def test_the_sources_the_worker_knows_are_exactly_the_v304_check():
+    sql = (_MIGRATIONS / "v304_water_ledger_rain_provenance.sql").read_text(encoding="utf-8")
     assert _check_values(sql) == list(wli.RAIN_SOURCES), (
-        f"قيد v299 والثوابت افترقا: {_check_values(sql)} != {list(wli.RAIN_SOURCES)}"
+        f"قيد v304 والثوابت افترقا: {_check_values(sql)} != {list(wli.RAIN_SOURCES)}"
     )
     down = (_MIGRATIONS / "v285_water_ledger_rain_source_reanalysis.down.sql").read_text(
         encoding="utf-8"

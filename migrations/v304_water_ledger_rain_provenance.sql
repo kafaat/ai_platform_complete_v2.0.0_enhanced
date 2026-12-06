@@ -30,10 +30,10 @@ END
 $$;
 
 COMMENT ON COLUMN water_ledger.rain_provenance IS
-    'v299: declared rain identity: schema_version, source, model, source_kind, source_snapshot_id, '
+    'v304: declared rain identity: schema_version, source, model, source_kind, source_snapshot_id, '
     'valid_date, timezone. NULL means unverified/legacy identity; never infer ERA5 or a gauge from rain_source alone.';
 COMMENT ON COLUMN water_ledger.rain_source IS
-    'v299: forecast | reanalysis (explicit declared reanalysis model on new writes) | model_archive '
+    'v304: forecast | reanalysis (explicit declared reanalysis model on new writes) | model_archive '
     '(archive blend/unspecified model) | station_observed | field_measured | observed (legacy). '
     'Old labels without rain_provenance remain unverified; NULL means source unknown.';
 

@@ -1,4 +1,4 @@
-# Water ledger rain provenance (v299)
+# Water ledger rain provenance (v304)
 
 The weather service supplies source/model metadata, but the ledger previously reduced each
 historical day to a number and labelled every correction `reanalysis`. The archive's
@@ -33,7 +33,7 @@ existing optimistic write guard, so a concurrent identity change is not overwrit
 
 ## Migration and rollback
 
-Apply `v299_water_ledger_rain_provenance.sql` before the new platform worker/API code. It adds
+Apply `v304_water_ledger_rain_provenance.sql` before the new platform worker/API code. It adds
 the nullable JSONB column, checks that populated values are JSON objects, and extends the
 existing source CHECK with `model_archive`. Table ownership, tenant keys, grants and RLS are
 unchanged. No migration was executed against a deployed database during this repair.

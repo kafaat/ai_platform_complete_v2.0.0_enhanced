@@ -100,7 +100,7 @@ def field_elevation_m(value) -> float | None:
     return _finite(value)
 
 
-#: v299: الأرشيف لا يثبت ERA5 بذاته؛ best_match اختيار مزوّد قد يمزج نماذج.
+#: v304: الأرشيف لا يثبت ERA5 بذاته؛ best_match اختيار مزوّد قد يمزج نماذج.
 #: ``reanalysis`` يحتاج نموذجًا معلنًا، و``model_archive`` لا يدّعي نموذجًا بعينه.
 #: ``observed`` القديمة تبقى بلا إثبات جديد؛ NULL في rain_provenance يعني نسبًا غير موثق.
 RAIN_SOURCE_FORECAST = "forecast"
@@ -110,7 +110,7 @@ RAIN_SOURCE_STATION_OBSERVED = "station_observed"
 RAIN_SOURCE_FIELD_MEASURED = "field_measured"
 RAIN_SOURCE_LEGACY_OBSERVED = "observed"
 
-#: كلُّ قيمةٍ يقبلها ``water_ledger_rain_source_check`` (v299)، بترتيب القيد.
+#: كلُّ قيمةٍ يقبلها ``water_ledger_rain_source_check`` (v304)، بترتيب القيد.
 RAIN_SOURCES = (
     RAIN_SOURCE_FORECAST,
     RAIN_SOURCE_REANALYSIS,
