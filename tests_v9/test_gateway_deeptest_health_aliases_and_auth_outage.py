@@ -96,9 +96,10 @@ def test_tls_server_reports_an_auth_outage_as_503():
     assert "error_page 500 = @gateway_dependency_unavailable;" in server
     named = re.search(r"location @gateway_dependency_unavailable\s*\{[^}]*\}", server)
     assert named and "return 503" in named.group(0) and "Retry-After" in named.group(0)
-    assert "proxy_intercept_errors on" not in server.split("location @spa_fallback")[0].split(
-        "error_page 500"
-    )[0], "an upstream 500 must not be intercepted before the SPA block"
+    assert (
+        "proxy_intercept_errors on"
+        not in server.split("location @spa_fallback")[0].split("error_page 500")[0]
+    ), "an upstream 500 must not be intercepted before the SPA block"
 
 
 # ── ② real nginx ───────────────────────────────────────────────────────────
@@ -140,7 +141,7 @@ def _real_conf(tmp: Path, port: int, ports: dict[str, int], auth_port: int) -> s
     stub = 'return 200 "{name} $request_uri";'
     servers = "\n".join(
         f"upstream {name} {{ server 127.0.0.1:{p}; }}\n"
-        f"server {{ listen 127.0.0.1:{p}; location ~ boom {{ return 500 \"upstream-500\"; }} "
+        f'server {{ listen 127.0.0.1:{p}; location ~ boom {{ return 500 "upstream-500"; }} '
         f"location / {{ {stub.format(name=name)} }} }}"
         for name, p in ports.items()
     )
