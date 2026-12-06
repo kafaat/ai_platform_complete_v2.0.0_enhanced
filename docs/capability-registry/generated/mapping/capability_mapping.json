@@ -84883,12 +84883,12 @@
         {
           "source": "services/raster-service/routers/tiles.py",
           "kind": "loader",
-          "line": 681
+          "line": 701
         },
         {
           "source": "services/raster-service/routers/tiles.py",
           "kind": "source_read",
-          "line": 682
+          "line": 702
         },
         {
           "source": "services/sahool-platform/api/routers/gis_cloud_native.py",
@@ -84908,12 +84908,12 @@
         {
           "source": "shared/gis/cloud_native_runtime.py",
           "kind": "import",
-          "line": 514
+          "line": 524
         },
         {
           "source": "shared/gis/cog_display_policy.py",
           "kind": "import",
-          "line": 722
+          "line": 742
         },
         {
           "source": "shared/gis/cog_tile_proxy.py",
