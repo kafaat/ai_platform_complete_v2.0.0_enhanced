@@ -74,11 +74,7 @@ def request_layer(fixture, path, *, tenant=TENANT):
         directory = fixture.root / LAYER
         directory.mkdir(exist_ok=True)
         (directory / "1_0_0.png").write_bytes(TRANSPARENT_PNG)
-    url = (
-        f"/v1/layers/{LAYER}/tilejson"
-        if path == "tilejson"
-        else f"/v1/tiles/{LAYER}/1/0/0.png"
-    )
+    url = f"/v1/layers/{LAYER}/tilejson" if path == "tilejson" else f"/v1/tiles/{LAYER}/1/0/0.png"
     return fixture.client.get(url, headers={"X-Tenant-Id": tenant})
 
 

@@ -23635,7 +23635,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3267b2fe519380bf65541907eff0f98a8098da3f4977aaf03a8a1c1abb7fffcf"
+          "content": "cc30742681f06a4b750dc13d64dc806c1103a2956410cf4514600f20f67226fe"
         }
       ],
       "name": "services/raster-service/raster_read_pool.py",
@@ -24915,7 +24915,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bba9a0b6a3c10d6a395b29ae846b43c7129cbefd6c96ba16af792099703f8623"
+          "content": "69e1c88c65bdde50a0fbeb6fb844bd3d32f0a446bb6a1ebb859d126eb50be666"
         }
       ],
       "name": "services/raster-service/test_ndvi_withdrawn_layer_tiles.py",
@@ -25245,7 +25245,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0a0227c8e2ba7e21334242d550cd67da3a89e5f0305c79a09ee862f506deb6a8"
+          "content": "474d599856e52b9141971715c29040f6de720312ff64e6432a7b132c737df983"
         }
       ],
       "name": "services/raster-service/test_raster_read_pool.py",
