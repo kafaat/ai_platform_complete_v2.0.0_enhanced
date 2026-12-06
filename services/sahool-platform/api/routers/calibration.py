@@ -59,17 +59,17 @@ router = APIRouter()
 
 
 async def read_stress_cohort(conn, tenant, region, refs):
-    # The field outcome form records no region (stored NULL); its region is the field's
-    # governorate, checked per row below. An explicit region that differs stays excluded.
+    # Writers do not normalize outcome_record.region: the field outcome form sends none
+    # (NULL) and others may store 'إب' for 'ibb'. Scope by the field's normalized governorate;
+    # a stored region must normalize to the same key.
     records = await conn.fetch(
-        """SELECT o.outcome_id, o.decision_id, o.field_id, o.planned, o.actual, o.created_at, f.gov
+        """SELECT o.outcome_id, o.decision_id, o.field_id, o.region, o.planned, o.actual,
+                  o.created_at, f.gov
            FROM outcome_record o
            JOIN fields f ON f.field_id=o.field_id AND f.tenant_id=o.tenant_id
-           WHERE o.tenant_id=$1::uuid AND (o.region=$2 OR o.region IS NULL)
-             AND o.outcome_id=ANY($3::varchar[])
+           WHERE o.tenant_id=$1::uuid AND o.outcome_id=ANY($2::varchar[])
            ORDER BY o.outcome_id FOR SHARE OF o""",
         tenant,
-        region,
         sorted(refs),
     )
     if len(records) != len(refs):
@@ -81,6 +81,8 @@ async def read_stress_cohort(conn, tenant, region, refs):
     for row in records:
         if normalize_region(row["gov"])[0] != region:
             raise HTTPException(409, detail="review_field_region_mismatch")
+        if row["region"] is not None and normalize_region(row["region"])[0] != region:
+            raise HTTPException(409, detail="review_outcome_region_mismatch")
         predicted = _json_value(row["planned"]).get("predicted_stress_days")
         observed = _json_value(row["actual"]).get("observed_stress_days")
         if type(predicted) is not int or type(observed) is not int or min(predicted, observed) < 0:

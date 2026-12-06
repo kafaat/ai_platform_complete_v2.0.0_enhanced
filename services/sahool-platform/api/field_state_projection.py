@@ -450,7 +450,14 @@ async def _dual_weather_inputs(lat, lon, elevation_m, *, as_of: date, tenant_id)
 
 
 def _apply_canonical_etc_dual(
-    water: dict, crop_id, days_after_planting, et0_mm, weather_payload, lat, ndvi_mean
+    water: dict,
+    crop_id,
+    days_after_planting,
+    et0_mm,
+    weather_payload,
+    lat,
+    ndvi_mean,
+    day_of_year: int | None = None,
 ) -> None:
     """إغلاق ETc-dual في كتلة `water` خلف feature flag (default off) — يُعدّل `water` مكانيّاً.
 
@@ -471,7 +478,10 @@ def _apply_canonical_etc_dual(
         from core.engines.fao56 import compute_etc_dual
         from core.season_phenology import crop_kc_profile
 
-        wd = _weatherday_from_payload(weather_payload, lat, date.today().timetuple().tm_yday)
+        # The forecast day and ET0 are for the projection's as_of; date.today() can differ
+        # across midnight.
+        doy = day_of_year if day_of_year is not None else date.today().timetuple().tm_yday
+        wd = _weatherday_from_payload(weather_payload, lat, doy)
         profile = crop_kc_profile(crop_id)
         if wd is None or profile is None:
             water.update(etc_source="single_kc", etc_disabled_reason="dual_inputs_unavailable")
@@ -980,6 +990,7 @@ async def recompute_field_state(
                 dual_weather_payload,
                 field_lat,
                 fresh.get("ndvi_mean"),
+                day_of_year=as_of.timetuple().tm_yday,
             )
             # الملوحة الكنسيّة (H5-residual، خلف feature flag، default off): الملوحة قرار
             # إدخال لا تُفعَّل ضمنيّاً. off ⇒ كتلة تُعلن التعطيل؛ on + تحليل موثوق ⇒ قرار من

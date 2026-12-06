@@ -11176,3 +11176,7 @@ The full local unit run exposed two additional test defects. The requirements co
   - `services/sahool-platform/api/farm_economics.py`: `district` الاختياريّ لا يدخل مدخلات عرض السعر ولا بصمته حين يغيب؛ وحين يُرسَل يُرفض عرض السعر (422) لأنّ معايرة المديريّة لا تُطبَّق إلّا في مسار المغذّيات.
   - **القاعدة:** بوّابات الدفع تشمل `pytest -m "unit and not tree_writer"` على `tests_v9`.
 - سُجّلت `CALIBRATION-REVIEW-RECEIPT-SPANS-FIELDS-UNSTATED-01` (ملاحظة المختبر).
+- **إيصال المختبر 1766-v2 (lab #311، على `a168d9d5`):** ما سبق إصلاحه محلّيّاً: إعادة تطبيق v302 مع بيانات، وET0 المتدهور. والجديد مُصلَح هنا:
+  - `read_stress_cohort` لا يرشّح `o.region` في SQL؛ يحدّد النطاق بمحافظة الحقل المطبَّعة، وأيّ منطقة مخزّنة يجب أن تُطبَّع إلى المفتاح نفسه (`'إب'` و`'ibb'` وNULL تُقبل، والمخالفة 409 `review_outcome_region_mismatch`). شاهد على PG حقيقيّ والاختبار القائم بثلاث صيغ.
+  - Kc المزدوج يأخذ يوم السنة من `as_of` الإسقاط لا من `date.today()`.
+  - نصّ الفجوة وسبب إعفاء RAW صُحّحا: التوصية لا تقرأ التفعيل إلّا لقيدٍ بلا TAW/RAW، والقيد اليوميّ الآليّ يحملهما دائماً.

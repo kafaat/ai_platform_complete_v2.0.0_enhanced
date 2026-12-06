@@ -991,7 +991,7 @@
       "methods": [
         "post@services/sahool-platform/api/routers/calibration.py"
       ],
-      "reason": "Owner calibration patch (2026-12-06): an expert activates or revokes a saved RAW fraction for one field, season and stage from an applied review receipt; the field irrigation recommendation reads it, but no screen calls the route yet. Measured on this branch: `git grep -F irrigation-raw` finds no file in frontend/src or mobile. A declared UI debt instead of a coverage claim.",
+      "reason": "Owner calibration patch (2026-12-06): an expert activates or revokes a saved RAW fraction for one field, season and stage from an applied review receipt; the field irrigation recommendation reads it only when the newest water-ledger row carries no valid TAW/RAW (the daily ledger worker always stores both; the endpoint reports this as effect), and no screen calls the route yet. Measured on this branch: `git grep -F irrigation-raw` finds no file in frontend/src or mobile. A declared UI debt instead of a coverage claim.",
       "audience": "agronomist",
       "reason_category": "backlog-ui",
       "priority": "medium",

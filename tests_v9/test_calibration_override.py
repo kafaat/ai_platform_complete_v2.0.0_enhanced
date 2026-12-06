@@ -148,6 +148,9 @@ async def test_review_derives_signal_from_unique_stored_stress_pairs():
             "outcome_id": f"out-{i}",
             "decision_id": f"decision-{i}",
             "field_id": f"field-{i % 3}",
+            # Writers do not normalize outcome_record.region: the field outcome form sends
+            # none, others store the Arabic name. All of them belong to the reviewed region.
+            "region": (None, "إب", "ibb")[i % 3],
             "gov": "إب",
             "created_at": datetime(2026, 1, 1, tzinfo=UTC),
             "planned": {"predicted_stress_days": 2},
@@ -158,8 +161,9 @@ async def test_review_derives_signal_from_unique_stored_stress_pairs():
     refs = {row["outcome_id"]: f"measurement-{i}" for i, row in enumerate(rows)}
 
     class Conn:
-        async def fetch(self, sql, tenant, region, ids):
-            assert (tenant, region, ids) == ("test-tenant", "ibb", sorted(refs))
+        async def fetch(self, sql, tenant, ids):
+            assert (tenant, ids) == ("test-tenant", sorted(refs))
+            assert "o.region" in sql and "o.region=" not in sql.replace(" ", "")
             return rows
 
     ev, delta, digest = await read_stress_cohort(Conn(), "test-tenant", "ibb", refs)
@@ -169,6 +173,10 @@ async def test_review_derives_signal_from_unique_stored_stress_pairs():
     rows[0]["actual"]["observed_stress_days"] = 5
     _, _, changed_digest = await read_stress_cohort(Conn(), "test-tenant", "ibb", refs)
     assert changed_digest != digest
+    rows[1]["region"] = "sanaa"  # a stored region that does not normalize to the review's
+    with pytest.raises(HTTPException, match="review_outcome_region_mismatch"):
+        await read_stress_cohort(Conn(), "test-tenant", "ibb", refs)
+    rows[1]["region"] = "إب"
     rows[-1]["decision_id"] = rows[0]["decision_id"]
     with pytest.raises(HTTPException, match="review_requires_distinct_decisions"):
         await read_stress_cohort(Conn(), "test-tenant", "ibb", refs)
