@@ -11258,3 +11258,10 @@ The full local unit run exposed two additional test defects. The requirements co
 - **الإصلاح:** استثناء JWT مضبوط للوقت غير الصالح، ورفض بنية issuer غير النصية بعد التوقيع وقبل سياسة observe/enforce؛ لا تغيير في قبول iat المستقبلي المتوافق مع python-jose ولا exp النصي الصحيح ولا سياسة observe للمُصدِر النصي أو الغائب.
 - **الشاهد:** 229 اختبار decoder ناجحًا، و28 حالة HTTP حمراء على checkout معزول ثم خضراء. الفحص الأصلي عبر PG/Redis بلغ56 حالة ناجحة؛ سجّل audit الحقيقي16 logout و6 logout_revocation_unavailable بدور مقيّد. فشل مبكر في إنشاء بعض التوكنات الاصطناعية عُزل كخطأ fixture ولم يُحسب نجاحًا أو خلل خدمة.
 - **المراجعة:** أُغلقت ملاحظتا iat وiss بمراجعة مستقلة و32 طلب HTTP إضافيًا، منفصلة عن أعداد قبول القرار والمصادقة.
+
+## 2026-12-06 — مراجعة رقعة إصلاحات عقود الخدمات (f39aa8c6) قبل فتح الـPR
+
+- **المصدر:** الرقعة التراكميّة من المالك `incremental_0902f0c2_to_f39aa8c6d2ec.patch` (sha256 `c6260d24…`)، طُبّقت دون تغيير على `0902f0c2`؛ write-tree = `78286036921820c09be6f9204e0bd1057cc2edec` مطابق لما أعلنه المالك.
+- **مراجعة مستقلّة:** خمس ملاحظات. أكّدتُ الأولى والثانية على الشيفرة. أُعيد إنتاج الأولى على PG16 محلّيّ بالدور المقيَّد: دورتا blocked ثمّ promote تحملان `prom_138be7bca605f5` نفسه ولا يتحرّك الاسم المستعار؛ الضابط (promote وحدها) يحرّكه إلى `pending_external_ack`.
+- **ما أُضيف:** اختبار xfail صارم `test_blocked_then_promoted_pair_moves_the_alias` في `tests_v9/test_phase10_atomic_runtime_live_pg.py`، وست فجوات: `PHASE10-PROMOTION-IDENTITY-IGNORES-DECISION-01` · `PHASE10-STRICT-LEARNING-MIRROR-HOLDS-LOCAL-TRANSACTION-01` · `EXECUTION-REQUEST-BFF-BINDING-REPLAY-STATUS-01` · `PHASE9-CYCLE-422-AFTER-PLAN-COMMIT-01` · `AUTH-LOGOUT-NO-EXP-OBSERVE-NOOP-01` · `SERVICE-FEATURE-UI-CONTRACT-GATE-REWRITES-TRACKED-FILES-01`.
+- **لم يُغيَّر:** شيفرة الرقعة. الملاحظة الأولى تغيّر هويّة الترقية، والثانية تمسّ مساراً مجمّداً تثبّت حرّاسُه ترتيب نصّه — كلاهما قرار للمالك.

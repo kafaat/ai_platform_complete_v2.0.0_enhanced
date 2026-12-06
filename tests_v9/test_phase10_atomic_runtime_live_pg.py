@@ -724,3 +724,57 @@ def test_cycle_invalid_model_metrics_are_client_errors_without_partial_rows(monk
             assert not any((await live.counts()).values())
 
     asyncio.run(scenario())
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "PHASE10-PROMOTION-IDENTITY-IGNORES-DECISION-01: promotion_id hashes alias, champion, "
+        "challenger and policy only, so a later 'promote' for a pair first recorded as "
+        "'blocked' collides with the blocked history row and the alias is never moved. "
+        "The fix changes promotion identity and needs an owner decision."
+    ),
+)
+def test_blocked_then_promoted_pair_moves_the_alias(monkeypatch):
+    async def scenario():
+        async with Live(monkeypatch) as live:
+            from starlette.requests import Request
+
+            from shared.continuous_learning_phase10 import run_phase10_learning_cycle
+
+            request = Request(
+                {
+                    "type": "http",
+                    "app": live.main.app,
+                    "headers": [(b"x-tenant-id", str(live.tenant).encode())],
+                }
+            )
+            blocked_body = cycle_body(live.tenant, live.field, models=True)
+            blocked_body["challenger_model"]["metrics"] = {"score": 0.5}
+            blocked = run_phase10_learning_cycle(**blocked_body)["model_registry_runtime"]
+            promoted_body = cycle_body(live.tenant, live.field, models=True)
+            promoted = run_phase10_learning_cycle(**promoted_body)["model_registry_runtime"]
+            assert blocked["serving_promotion"]["decision"] == "blocked"
+            assert promoted["serving_promotion"]["decision"] == "promote"
+            await live.store.persist_phase10_learning_outputs(
+                request, {"model_registry_runtime": blocked}
+            )
+            await live.store.persist_phase10_learning_outputs(
+                request, {"model_registry_runtime": promoted}
+            )
+            row = await live.admin.fetchrow(
+                "SELECT model_id, status FROM model_serving_aliases_runtime "
+                "WHERE tenant_id=$1 AND alias=$2",
+                live.tenant,
+                promoted["serving_promotion"]["alias"],
+            )
+            proof(
+                "blocked_then_promoted",
+                blocked_id=blocked["serving_promotion"]["promotion_id"],
+                promoted_id=promoted["serving_promotion"]["promotion_id"],
+                alias=dict(row) if row else None,
+            )
+            assert row is not None, "the promote decision never reached the serving alias"
+            assert row["model_id"] == promoted["serving_promotion"]["target_model_id"]
+
+    asyncio.run(scenario())

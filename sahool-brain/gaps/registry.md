@@ -10197,3 +10197,42 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **العقد المطلوب:** التوقيع والخوارزمية يظلان متحققًا منهما؛ iat غير الصالح يُحوّل إلى InvalidIssuedAtError. issuer الموجود غير النصي يُرفض بنيويًا قبل سياسة observe/enforce. غياب issuer أو issuer نصي غير مسموح يبقيان تحت سياسة observe كما كانا، مع بقاء iat المستقبلي في نمط python-jose وexp الرقمي النصي متوافقين.
 - **الشاهد الأخضر:** `tests_v9/test_jwt_decode_shared_decoder.py` و`tests_v9/test_python_jose_removed.py`: 229 ناجحة، بينها104 مضافة (48 فشلًا و56 ضابطًا ناجحًا قبل الإصلاح). حالات HTTP الثماني والعشرون في اختبار auth أصبحت ناجحة مع مسح الكوكي عند الخروج. وأكدت المراجعة المستقلة32 طلبًا في وضعي السياسة؛ لم تعد أخطاء Python غير المحتواة تظهر في مسح التوكنات الـ111.
 - **الحدود:** nbf وexp المعيبان رُفضا أصلًا بعائلة JWT الصحيحة في المسح؛ لم يتغيّر فرعا التحقق منهما. توليد التوكن ذي issuer غير نصي يستعمل توقيع JWS لبايتات JSON خام؛ encoder عالي المستوى يرفضه قبل بلوغ التطبيق، وفشل إنشاء fixture ليس دليل فشل HTTP.
+
+## PHASE10-PROMOTION-IDENTITY-IGNORES-DECISION-01 — ترقية بعد «blocked» لنفس الزوج لا تحرّك الاسم المستعار وتُعلن الحفظ
+
+- **الحالة:** open — أُعيد إنتاجه على PostgreSQL محلّي، وينتظر قرار المالك في تصميم هويّة الترقية. غير مُصلَح.
+- **المصدر:** `shared/mlops/runtime.py:164-172` يبني `promotion_id` من alias وchampion وchallenger وpolicy فقط، دون القرار. و`services/sahool-platform/api/phase_runtime_store.py:745-765` يُدرج سجلّ الترقية بـ`ON CONFLICT (tenant_id, promotion_id) DO NOTHING` ثمّ لا يحرّك الاسم المستعار إلّا إن أُدرج سجلّ جديد (`inserted_promotion is not None`).
+- **الأثر:** دورة أولى قرارها `blocked` تحجز الهويّة. دورة لاحقة للزوج نفسه قرارها `promote` تصطدم بها، فلا يتحرّك الاسم المستعار، والاستجابة تقول إنّ الحفظ تمّ. الحالة نفسها لإعادة الترقية بعد rollback.
+- **الشاهد:** `tests_v9/test_phase10_atomic_runtime_live_pg.py::test_blocked_then_promoted_pair_moves_the_alias` (xfail صارم). على PG16 محلّي بالدور المقيَّد: الدورتان تحملان `prom_138be7bca605f5` نفسه ولا يُكتب صفّ اسم مستعار. ضابط: الدورة المرقّاة وحدها تحرّك الاسم إلى `pending_external_ack`.
+- **قرار مطلوب:** إدخال القرار في الهويّة قد يعيد فتح ارتداد إعادة التشغيل لدورات promote قديمة؛ وتحديث سجلّ blocked مشروطاً يُفقد التاريخ. الاختيار للمالك.
+
+## PHASE10-STRICT-LEARNING-MIRROR-HOLDS-LOCAL-TRANSACTION-01 — نداء decision-service الصارم داخل المعاملة المحلّيّة
+
+- **الحالة:** open — غير مُصلَح؛ الفرع خامل ما لم تكتمل بوّابات `decision_service_sor`.
+- **المصدر:** `services/sahool-platform/api/phase_runtime_store.py:504` يفتح معاملة الدورة، ثمّ يُدرج `model_lifecycle_decisions` (`:508-524`)، ثمّ ينادي `_mirror_learning_update_to_service` عبر HTTP (`:569-583`) والمعاملة مفتوحة. قبل الرقعة كان إدراج دورة الحياة يُلتزم في معاملته (`_tenant_execute`) قبل النداء.
+- **الأثر:** في الوضع الصارم يبقى قفل صفّ دورة الحياة واتّصال المجمّع محجوزين طوال نداء الشبكة.
+- **لماذا لم يُنقل النداء:** `service_payload` يعتمد على `outputs` و`_lin` فقط، فيمكن حسابه والنداء قبل المعاملة. لكنّ ثلاثة حرّاس يثبّتون ترتيب النصّ في هذا المسار المجمَّد (`services/sahool-platform/tests/test_s5_exec_01_weather_learning_cutover.py:30-45` وغيره)، والنقل الآمن يتطلّب إعادة ترتيب الإدراجات. هذا قرار تصميم لا نقل صرف.
+
+## EXECUTION-REQUEST-BFF-BINDING-REPLAY-STATUS-01 — ربط استجابة طلب التنفيذ يُخرج 503 لإعادة إرسال مستخدم آخر
+
+- **الحالة:** open — منخفض؛ غير مُصلَح.
+- **المصدر:** `services/sahool-platform/api/routers/decision_review.py:410-423` يطلب `requested_by == user.user_id` و`tenant_id == str(user.tenant_id)` من استجابة الخدمة، والمقارنة نصّيّة حرفيّة (`services/sahool-platform/api/decision_service_client.py:518`).
+- **الأثر:** إعادة إرسال المستخدم ب لطلب أنشأه المستخدم أ تعود 503 «غير مثبت» بدل 409. وUUID مستأجر بحروف كبيرة يفشل المقارنة.
+
+## PHASE9-CYCLE-422-AFTER-PLAN-COMMIT-01 — دورة phase9 تعيد 422 بعد التزام الخطّة
+
+- **الحالة:** open — منخفض؛ غير مُصلَح.
+- **المصدر:** `services/sahool-platform/api/phase9_autonomous_farm_os.py:158-160` يلتزم `persist_phase9_plan` ثمّ يتحقّق `persist_phase9_feature_batch` من `event_time` ويرفع 422. كان الخطأ 500 قبل الرقعة، فالالتزام الجزئيّ قائم من قبل؛ تغيّر رمز الخطأ فقط.
+- **الأثر:** العميل يرى 422 ويظنّ أنّ لا شيء حُفظ، والخطّة محفوظة.
+
+## AUTH-LOGOUT-NO-EXP-OBSERVE-NOOP-01 — الخروج بتوكن بلا exp في وضع observe يعيد 200 دون إبطال
+
+- **الحالة:** open — منخفض؛ غير مُصلَح.
+- **المصدر:** `services/auth/routers/session.py:278-281` يأخذ `exp = payload.get("exp", 0)`، والإبطال لا يكتب TTL منقضياً (`services/auth/main.py:634-636` ← `revoke_access_jti`).
+- **الأثر:** توكن بلا exp يقبله وضع observe يخرج بـ200 ولا يُسجَّل jti في قائمة الإبطال.
+
+## SERVICE-FEATURE-UI-CONTRACT-GATE-REWRITES-TRACKED-FILES-01 — خطوة بوّابة عقد واجهة الخدمات تعيد كتابة ملفّات متتبَّعة
+
+- **الحالة:** open — ملاحظة المختبر على 1764-v3 (lab PR #307)؛ قائمة قبل هذه الفروع.
+- **المصدر:** خطوة `service-feature-ui-contract-gate` (`.github/workflows/ci.yml:43-44`) تكتب دائماً `docs/backend/service_feature_ui_contract_gate.generated.md` و`.json` المتتبَّعَين أثناء الفحص (`scripts/ci/service_feature_ui_contract_gate.py:283-297`)، ولا وضع `--check` لها، فيتّسخ الاستنساخ. مسح سكربتات ci.yml المحلّي يستعيدهما بـ`git checkout -- .`.
+- **الأثر:** فحص يكتب ما يفحصه يُخفي الانجراف بدل أن يكشفه، ويُفسد أيّ خطوة لاحقة تقرأ الشجرة.
