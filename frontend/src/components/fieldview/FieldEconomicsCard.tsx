@@ -19,6 +19,7 @@ const parse = (v: string): number | null => {
 export default function FieldEconomicsCard({ areaHa, currency = 'ر.ي', irrigationMm }: Props) {
   const [open, setOpen] = useState(false);
   const [irrigation, setIrrigation] = useState('');
+  const [useLedgerEstimate, setUseLedgerEstimate] = useState(false);
   const [labor, setLabor] = useState('');
   const [inputs, setInputs] = useState('');
   const [other, setOther] = useState('');
@@ -30,9 +31,15 @@ export default function FieldEconomicsCard({ areaHa, currency = 'ر.ي', irrigat
   const waterM3 = irrigationVolumeM3(irrigationMm, areaHa ?? null);
   const estIrrigationCost = estimateIrrigationCost(irrigationMm, areaHa ?? null, parse(waterPrice));
 
+  // Keep the selected estimate bound to current owner evidence, not a copied number.
+  const ledgerEstimateUnavailable = useLedgerEstimate && (estIrrigationCost == null || !Number.isFinite(estIrrigationCost));
+  const irrigationValue = useLedgerEstimate
+    ? (estIrrigationCost != null && Number.isFinite(estIrrigationCost) ? String(Math.round(estIrrigationCost)) : '')
+    : irrigation;
+
   const e = computeFieldEconomics({
     areaHa: areaHa ?? null,
-    irrigationCost: parse(irrigation),
+    irrigationCost: parse(irrigationValue),
     laborCost: parse(labor),
     inputsCost: parse(inputs),
     otherCost: parse(other),
@@ -45,7 +52,7 @@ export default function FieldEconomicsCard({ areaHa, currency = 'ر.ي', irrigat
     n == null ? '—' : `${Math.round(n).toLocaleString('en-US')}${unit ? ` ${unit}` : ''}`;
 
   const fields: Array<[string, string, (v: string) => void, string]> = [
-    ['ريّ', irrigation, setIrrigation, `تكلفة الريّ (${currency})`],
+    ['ريّ', irrigationValue, (v) => { setUseLedgerEstimate(false); setIrrigation(v); }, `تكلفة الريّ (${currency})`],
     ['عمالة', labor, setLabor, `تكلفة العمالة (${currency})`],
     ['مدخلات', inputs, setInputs, `سماد/رشّ/بذار (${currency})`],
     ['أخرى', other, setOther, `تكاليف أخرى (${currency})`],
@@ -65,7 +72,7 @@ export default function FieldEconomicsCard({ areaHa, currency = 'ر.ي', irrigat
           <Wallet className="w-4 h-4 text-emerald-300" aria-hidden="true" /> تكلفة وربحيّة الحقل
         </span>
         <span className="inline-flex items-center gap-2 text-xs" style={{ color: T.muted }}>
-          {e.hasAnyCost ? `التكلفة ${fmt(e.totalCost, currency)}` : 'أدخل التكاليف'}
+          {ledgerEstimateUnavailable ? 'تقدير الريّ غير متاح' : e.hasAnyCost ? `التكلفة ${fmt(e.totalCost, currency)}` : 'أدخل التكاليف'}
           <ChevronDown className="w-4 h-4 transition-transform" style={{ transform: open ? 'rotate(180deg)' : 'none' }} aria-hidden="true" />
         </span>
       </button>
@@ -108,12 +115,12 @@ export default function FieldEconomicsCard({ areaHa, currency = 'ر.ي', irrigat
                   aria-label={`سعر المتر المكعّب (${currency})`}
                 />
               </label>
-              {estIrrigationCost != null && (
+              {estIrrigationCost != null && Number.isFinite(estIrrigationCost) && (
                 <>
                   <span className="text-[11px]" style={{ color: T.ink }}>≈ {fmt(estIrrigationCost, currency)}</span>
                   <button
                     type="button"
-                    onClick={() => setIrrigation(String(Math.round(estIrrigationCost)))}
+                    onClick={() => { setIrrigation(''); setUseLedgerEstimate(true); }}
                     className="px-2 py-1 rounded-lg text-[11px] font-semibold"
                     style={{ border: '1px solid #1e3a8a', color: '#93c5fd', background: 'rgba(15,23,42,.45)' }}
                   >
@@ -124,15 +131,18 @@ export default function FieldEconomicsCard({ areaHa, currency = 'ر.ي', irrigat
             </div>
           )}
 
+          {ledgerEstimateUnavailable && (
+            <p role="status" className="mb-2 text-xs text-amber-300">تقدير الريّ غير متاح: استكمل دليل المياه والسعر أو أدخل تكلفة يدوية.</p>
+          )}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-            <Stat label="التكلفة الكلّيّة" value={e.hasAnyCost ? fmt(e.totalCost, currency) : '—'} />
-            <Stat label="التكلفة/هكتار" value={fmt(e.costPerHa, currency)} />
+            <Stat label="التكلفة الكلّيّة" value={!ledgerEstimateUnavailable && e.hasAnyCost ? fmt(e.totalCost, currency) : '—'} />
+            <Stat label="التكلفة/هكتار" value={fmt(ledgerEstimateUnavailable ? null : e.costPerHa, currency)} />
             <Stat label="الإيراد المتوقَّع" value={fmt(e.revenue, currency)} />
             <Stat
               label="صافي الربح"
-              value={fmt(e.netProfit, currency)}
-              tone={e.netProfit == null ? undefined : e.netProfit >= 0 ? '#86efac' : '#fca5a5'}
-              sub={e.marginPct != null ? `هامش ${Math.round(e.marginPct)}%` : undefined}
+              value={fmt(ledgerEstimateUnavailable ? null : e.netProfit, currency)}
+              tone={ledgerEstimateUnavailable || e.netProfit == null ? undefined : e.netProfit >= 0 ? '#86efac' : '#fca5a5'}
+              sub={!ledgerEstimateUnavailable && e.marginPct != null ? `هامش ${Math.round(e.marginPct)}%` : undefined}
             />
           </div>
 
