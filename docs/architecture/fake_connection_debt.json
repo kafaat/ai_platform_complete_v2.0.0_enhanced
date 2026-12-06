@@ -762,6 +762,16 @@
         "tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py"
       ],
       "justification": "PERF-09 returns the pooled tenant connection during the four upstream calls of the irrigation recommendation. The stand-in (Conn/PolicyConn with fetchval/fetchrow/execute behind a one-slot semaphore pool, patched tenant_connection on the route) measures pool occupancy, not database behaviour: whether a second borrower can obtain the only connection while each upstream call is pending, how many transaction segments are opened, that a domain row changed during the wait is refused and not stored, and that an upstream failure leaves nothing held. A control test runs the same path with a plain connection and observes the starvation the lease removes. Removing any `async with released(conn)` or the lease on the route fails it. Its green says nothing about what PostgreSQL decides: commit visibility between segments, RLS on reopen and statement semantics are not exercised here; tenant GUCs on every reopen come from the unchanged tenant_connection, which tests_v9/test_farm_access_scope.py and the live RLS suites cover."
+    },
+    {
+      "kind": "calibration_review_receipt_unit_harness_20261206",
+      "date": "2026-12-06",
+      "before": 141,
+      "after": 142,
+      "sites": [
+        "tests_v9/test_calibration_override.py"
+      ],
+      "justification": "Owner calibration patch (stress evidence review and field RAW activation). Three stand-ins answer fixed rows and measure the Python decisions around them, not database behaviour: (1) a tenant_connection Connection (fetch/fetchrow/fetchval) checks that applying an adaptation writes the expected values against the existing override, consumes the review receipt before the CALIBRATION_OVERRIDE_SET event, and answers 409 without events when nothing is persisted; (2) a Conn(fetch) feeds 30 stored stress outcomes to read_stress_cohort and checks the field_verified level, the observed-minus-predicted delta, that the cohort digest changes when one outcome changes, and that a repeated decision_id is refused; (3) a Conn(execute/fetchrow/fetchval) checks that field activation succeeds only when the consumed receipt's override digest matches the saved draft, and refuses a mismatch with calibration_review_draft_mismatch. The single-use receipt, RLS and the v301-v303 constraints themselves are not claimed here; they need the live PostgreSQL apply the lab runs."
     }
   ]
 }
