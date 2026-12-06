@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 623
   },
-  "inventory_sha256": "73b6cf7820ff71f95c727e6c9c16fd61dfbeae7b35536b0c615c9c6a4c39eeee",
+  "inventory_sha256": "3713a67c9ebf413623cd745d91df52d3e3da7acd8b5f44b7476d03e28888a324",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "5f56aa32c6fff92cb738f8c02e4d252896bd197936a3ebdd3732441da2ede16e"
+    "policy_sha256": "1d3146117139a06fe60281d57c8c94e9bca36a5a7c0127156e39ae44dbad5ab1"
   },
   "routes": [
     {
@@ -4082,7 +4082,7 @@
     {
       "classification": "domain",
       "function": "nl_gis_query_endpoint",
-      "line": 325,
+      "line": 385,
       "method": "POST",
       "path": "/api/v1/nl-gis/query",
       "source": "api/routers/nl_gis.py"

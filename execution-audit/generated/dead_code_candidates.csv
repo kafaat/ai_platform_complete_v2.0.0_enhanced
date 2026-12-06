@@ -79,7 +79,7 @@ medium,odoo-bridge,class,OdooConfigResponse,services/odoo-bridge/main.py,206,0,r
 medium,raster-service,function,dem_quality_from_num,services/raster-service/dem_quality.py,34,0,review_before_delete,False,False,False
 medium,raster-service,function,stability_zones,services/raster-service/management_zones.py,70,0,review_before_delete,False,False,False
 medium,raster-service,function,single_scene_detail,services/raster-service/radiometry_containment.py,102,0,review_before_delete,False,False,False
-medium,raster-service,class,RawDataProcessResponse,services/raster-service/raster_api_models.py,179,0,review_before_delete,False,False,False
+medium,raster-service,class,RawDataProcessResponse,services/raster-service/raster_api_models.py,180,0,review_before_delete,False,False,False
 medium,raster-service,function,extract_trial_zonal_outcomes,services/raster-service/raster_processing_runtime.py,208,0,review_before_delete,False,False,False
 medium,raster-service,function,verify_provenance_match,services/raster-service/raster_provenance.py,130,0,review_before_delete,False,False,False
 medium,raster-service,function,dem_providers,services/raster-service/raster_scene_model.py,331,0,review_before_delete,False,False,False
@@ -180,8 +180,8 @@ medium,sahool-platform,function,fetch_synced_operations,services/sahool-platform
 medium,sahool-platform,function,validate_response,services/sahool-platform/api/onboarding.py,244,0,review_before_delete,False,False,False
 medium,sahool-platform,function,run_field_bootstrap_once,services/sahool-platform/api/onboarding.py,490,0,review_before_delete,False,False,False
 medium,sahool-platform,function,prescription_to_csv,services/sahool-platform/api/prescriptions.py,383,0,review_before_delete,False,False,False
-medium,sahool-platform,function,get_field_terrain,services/sahool-platform/api/raster_service_client.py,495,0,review_before_delete,False,False,False
-medium,sahool-platform,function,season_state_scene,services/sahool-platform/api/raster_service_client.py,793,0,review_before_delete,False,False,False
+medium,sahool-platform,function,get_field_terrain,services/sahool-platform/api/raster_service_client.py,533,0,review_before_delete,False,False,False
+medium,sahool-platform,function,season_state_scene,services/sahool-platform/api/raster_service_client.py,831,0,review_before_delete,False,False,False
 medium,sahool-platform,function,record_canonical_context,services/sahool-platform/api/recommendations_hub.py,542,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_to_pdf_bytes,services/sahool-platform/api/reports.py,237,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_imagery_available_dates,services/sahool-platform/api/routers/fields.py,741,0,review_before_delete,False,False,False

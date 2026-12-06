@@ -406,7 +406,7 @@
     },
     {
       "kind": "router",
-      "line": 26,
+      "line": 29,
       "module": "services.raster-service.routers.analysis",
       "node_id": "services.raster-service.routers.analysis:router",
       "route_count": 8,
@@ -550,7 +550,7 @@
     },
     {
       "kind": "router",
-      "line": 44,
+      "line": 21,
       "module": "services.raster-service.routers.timeseries_routes",
       "node_id": "services.raster-service.routers.timeseries_routes:router",
       "route_count": 3,
@@ -1540,7 +1540,7 @@
     },
     {
       "kind": "router",
-      "line": 38,
+      "line": 39,
       "module": "services.sahool-platform.api.routers.nl_gis",
       "node_id": "services.sahool-platform.api.routers.nl_gis:router",
       "route_count": 1,
@@ -2511,7 +2511,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 74,
+  "include_edge_count": 75,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2605,7 +2605,7 @@
     },
     {
       "expression": "processing.router",
-      "line": 114,
+      "line": 155,
       "module": "services/raster-service/test_clp_encoding_contract.py",
       "prefix": null,
       "resolved": false,
@@ -2620,6 +2620,15 @@
       "resolved": false,
       "source": "services.raster-service.test_indicator_provenance_transport:<dynamic-source>",
       "target": null
+    },
+    {
+      "expression": "analysis.router",
+      "line": 31,
+      "module": "services/raster-service/test_raster_validation_json_safe.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.raster-service.test_raster_validation_json_safe:<dynamic-source>",
+      "target": "services.raster-service.routers.analysis:router"
     },
     {
       "expression": "timeseries_routes.router",
@@ -3180,7 +3189,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "02fa34d7a2172f92ee39280066b952cd9aaf2415bd19c97667f336776805d673",
+  "inventory_sha256": "8770f76b33507b1ec5f7bd061dcc543e0511517fe31942705f8d7e6c09a16cd0",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -3376,7 +3385,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 26,
+      "line": 29,
       "module": "services.raster-service.routers.analysis",
       "node_id": "services.raster-service.routers.analysis:router",
       "route_count": 8,
@@ -3536,7 +3545,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 44,
+      "line": 21,
       "module": "services.raster-service.routers.timeseries_routes",
       "node_id": "services.raster-service.routers.timeseries_routes:router",
       "route_count": 3,
@@ -4616,7 +4625,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 38,
+      "line": 39,
       "module": "services.sahool-platform.api.routers.nl_gis",
       "node_id": "services.sahool-platform.api.routers.nl_gis:router",
       "route_count": 1,
@@ -5581,7 +5590,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 68,
+  "unresolved_include_count": 69,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5642,7 +5651,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/raster-service/test_clp_encoding_contract.py",
-      "line": 114,
+      "line": 155,
       "module": "services.raster-service.test_clp_encoding_contract",
       "source": null,
       "target_expression": "processing.router"
@@ -5652,6 +5661,14 @@
       "file": "services/raster-service/test_indicator_provenance_transport.py",
       "line": 456,
       "module": "services.raster-service.test_indicator_provenance_transport",
+      "source": null,
+      "target_expression": "analysis.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/raster-service/test_raster_validation_json_safe.py",
+      "line": 31,
+      "module": "services.raster-service.test_raster_validation_json_safe",
       "source": null,
       "target_expression": "analysis.router"
     },

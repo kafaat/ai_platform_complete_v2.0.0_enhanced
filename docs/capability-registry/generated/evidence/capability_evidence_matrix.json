@@ -4714,12 +4714,18 @@
       "test_evidence_attribution": [
         {
           "evidence_type": "unit",
+          "path": "services/weather-service/tests/test_historical_openapi_declares_model.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_export_openapi_strict.py",
           "signal": "pytest.mark.unit"
         }
       ],
       "title": "Public API and SDK",
       "unit_test_paths": [
+        "services/weather-service/tests/test_historical_openapi_declares_model.py",
         "tests_v9/test_export_openapi_strict.py"
       ]
     },

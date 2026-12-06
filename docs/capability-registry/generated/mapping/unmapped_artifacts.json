@@ -6092,6 +6092,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_raster_validation_json_safe.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_raw_data_processing.py",
     "kind": "tests"
   },
@@ -13313,6 +13317,10 @@
   },
   {
     "path": "tests_v9/test_nginx_weather_routing_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_nl_gis_common_mask_drop.py",
     "kind": "tests"
   },
   {

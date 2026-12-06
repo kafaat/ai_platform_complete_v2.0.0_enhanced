@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7894,
+    "files_scanned": 7897,
     "files_by_kind": {
       "backend": 1322,
       "database": 378,
       "governance": 92,
       "mobile": 427,
       "other": 2287,
-      "tests": 2802,
+      "tests": 2805,
       "web": 586
     },
-    "unmapped_artifacts": 3752,
+    "unmapped_artifacts": 3754,
     "ambiguous_artifacts": 273,
     "files_by_reading": {
-      "python_functional": 4310,
+      "python_functional": 4313,
       "raw": 3584
     },
-    "test_dependency_files": 2147,
-    "test_dependency_edges": 5913,
-    "test_dependency_bounded_files": 1240,
+    "test_dependency_files": 2150,
+    "test_dependency_edges": 5924,
+    "test_dependency_bounded_files": 1243,
     "test_dependency_unresolved_relations": 591
   },
   "capabilities": [
@@ -10689,35 +10689,35 @@
           "score": 18
         },
         {
-          "value": "/v1/change/detect @ services/raster-service/routers/analysis.py:47",
+          "value": "/v1/change/detect @ services/raster-service/routers/analysis.py:50",
           "score": 18
         },
         {
-          "value": "/v1/cog/validate @ services/raster-service/routers/analysis.py:170",
+          "value": "/v1/cog/validate @ services/raster-service/routers/analysis.py:173",
           "score": 18
         },
         {
-          "value": "/v1/fvc/compute @ services/raster-service/routers/analysis.py:97",
+          "value": "/v1/fvc/compute @ services/raster-service/routers/analysis.py:100",
           "score": 18
         },
         {
-          "value": "/v1/salinity/calibrate @ services/raster-service/routers/analysis.py:192",
+          "value": "/v1/salinity/calibrate @ services/raster-service/routers/analysis.py:195",
           "score": 18
         },
         {
-          "value": "/v1/salinity/classify @ services/raster-service/routers/analysis.py:185",
+          "value": "/v1/salinity/classify @ services/raster-service/routers/analysis.py:188",
           "score": 18
         },
         {
-          "value": "/v1/sar/rvi @ services/raster-service/routers/analysis.py:123",
+          "value": "/v1/sar/rvi @ services/raster-service/routers/analysis.py:126",
           "score": 18
         },
         {
-          "value": "/v1/terrain/slope @ services/raster-service/routers/analysis.py:152",
+          "value": "/v1/terrain/slope @ services/raster-service/routers/analysis.py:155",
           "score": 18
         },
         {
-          "value": "/v1/zones/classify @ services/raster-service/routers/analysis.py:29",
+          "value": "/v1/zones/classify @ services/raster-service/routers/analysis.py:32",
           "score": 18
         },
         {
@@ -12216,6 +12216,14 @@
       "mobile": [],
       "tests": [
         {
+          "path": "services/weather-service/tests/test_historical_openapi_declares_model.py",
+          "score": 14,
+          "signals": [
+            "path:openapi",
+            "content:openapi"
+          ]
+        },
+        {
           "path": "tests_v9/test_export_openapi_strict.py",
           "score": 14,
           "signals": [
@@ -12277,7 +12285,7 @@
         "events": 0,
         "web": 0,
         "mobile": 0,
-        "tests": 1,
+        "tests": 2,
         "governance": 0,
         "other_evidence": 5
       },
@@ -21929,7 +21937,7 @@
           "score": 8
         },
         {
-          "value": "/api/v1/nl-gis/query @ services/sahool-platform/api/routers/nl_gis.py:325",
+          "value": "/api/v1/nl-gis/query @ services/sahool-platform/api/routers/nl_gis.py:385",
           "score": 8
         },
         {
@@ -40216,6 +40224,10 @@
       "kind": "tests"
     },
     {
+      "path": "services/raster-service/test_raster_validation_json_safe.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/raster-service/test_raw_data_processing.py",
       "kind": "tests"
     },
@@ -47437,6 +47449,10 @@
     },
     {
       "path": "tests_v9/test_nginx_weather_routing_guard.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_nl_gis_common_mask_drop.py",
       "kind": "tests"
     },
     {
@@ -61463,6 +61479,24 @@
           "source": "services/vegetation-analysis-service/indicator_registry.py",
           "kind": "import",
           "line": 127
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/raster-service/test_raster_validation_json_safe.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/raster-service/routers/__init__.py",
+          "kind": "import",
+          "line": 23
+        },
+        {
+          "source": "services/raster-service/routers/analysis.py",
+          "kind": "import",
+          "line": 23
         }
       ],
       "unresolved": []
@@ -75724,7 +75758,7 @@
         {
           "source": "services/weather-service/canonical_daily_weather_series.py",
           "kind": "import",
-          "line": 127
+          "line": 129
         },
         {
           "source": "services/weather-service/canonical_weather_state.py",
@@ -76041,6 +76075,34 @@
           "source": "services/weather-service/weather_runtime.py",
           "kind": "source_read",
           "line": 268
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/weather-service/tests/test_historical_openapi_declares_model.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/weather-service/canonical_weather_state.py",
+          "kind": "import",
+          "line": 23
+        },
+        {
+          "source": "services/weather-service/main.py",
+          "kind": "import",
+          "line": 26
+        },
+        {
+          "source": "services/weather-service/open_meteo.py",
+          "kind": "import",
+          "line": 24
+        },
+        {
+          "source": "services/weather-service/weather_runtime.py",
+          "kind": "import",
+          "line": 27
         }
       ],
       "unresolved": []
@@ -94403,6 +94465,39 @@
           "import": "api.api_models"
         }
       ]
+    },
+    {
+      "test": "tests_v9/test_nl_gis_common_mask_drop.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 29
+        },
+        {
+          "source": "services/sahool-platform/api/main.py",
+          "kind": "import",
+          "line": 34
+        },
+        {
+          "source": "services/sahool-platform/api/raster_service_client.py",
+          "kind": "import",
+          "line": 29
+        },
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 35
+        },
+        {
+          "source": "services/sahool-platform/api/routers/nl_gis.py",
+          "kind": "import",
+          "line": 35
+        }
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_nl_gis_intent.py",
