@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 875,
+      "evidence_count": 881,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -110,6 +110,7 @@
         "migrations/v294_denial_read_index_and_season_ledger_guard.sql",
         "migrations/v295_inspection_maintenance_reference.down.sql",
         "migrations/v295_inspection_maintenance_reference.sql",
+        "migrations/v304_water_ledger_rain_provenance.down.sql",
         "migrations/v78_decision_record.sql",
         "migrations/v79_outcome_record.sql",
         "migrations/v86_calibration_evidence_trigger.sql",
@@ -295,6 +296,8 @@
         "services/raster-service/test_cdse_cause_evidence.py",
         "services/raster-service/test_cdse_durable_diagnostics.py",
         "services/raster-service/test_cdse_empty_raster_not_cached.py",
+        "services/raster-service/test_cloud_mask_strategies.py",
+        "services/raster-service/test_clp_encoding_contract.py",
         "services/raster-service/test_field_change_alignment.py",
         "services/raster-service/test_imagery_source_gate.py",
         "services/raster-service/test_indicator_observation_bundle.py",
@@ -307,8 +310,10 @@
         "services/raster-service/test_raster_validated_product.py",
         "services/raster-service/test_sar_tillage_change_evidence.py",
         "services/raster-service/test_stac_c1_processing.py",
+        "services/raster-service/test_time_series_input_contract.py",
         "services/raster-service/test_timeseries_point_asset_identity.py",
         "services/raster-service/tile_render.py",
+        "services/raster-service/time_series.py",
         "services/raster-service/trial_zonal_outcomes.py",
         "services/raster-tiler-service/tests/test_raster_tiler_wrapper_routes.py",
         "services/remote-sensing-workspace-bff/main.py",
@@ -464,6 +469,7 @@
         "services/sahool-platform/api/unified_decision.py",
         "services/sahool-platform/api/water_balance_models.py",
         "services/sahool-platform/api/water_ledger_compute.py",
+        "services/sahool-platform/api/water_ledger_inputs.py",
         "services/sahool-platform/api/weather_automation.py",
         "services/sahool-platform/api/weather_service_client.py",
         "services/sahool-platform/api/yield_heuristics.py",
@@ -3505,7 +3511,7 @@
         "services/sahool-platform/api/irrigation_recommendation_policy.py",
         "services/sahool-platform/api/irrigation_reservation_lifecycle.py"
       ],
-      "source_evidence_count": 875,
+      "source_evidence_count": 881,
       "target_evidence_count": 620,
       "static_supported": true,
       "runtime_verified": false
@@ -3980,5 +3986,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "11748c50bfedec3392075dc1f9607610db63506d8c79a25103e78f3ad0ed44db"
+  "content_sha256": "89de5bbaaf1e27539449e12c9c3a40fcb3e32d9271255ab9fb6f7fc829d35cef"
 }

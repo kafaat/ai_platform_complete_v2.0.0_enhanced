@@ -550,7 +550,7 @@
     },
     {
       "kind": "router",
-      "line": 20,
+      "line": 44,
       "module": "services.raster-service.routers.timeseries_routes",
       "node_id": "services.raster-service.routers.timeseries_routes:router",
       "route_count": 3,
@@ -2511,7 +2511,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 72,
+  "include_edge_count": 74,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2604,6 +2604,15 @@
       "target": "services.raster-service.routers.analysis:router"
     },
     {
+      "expression": "processing.router",
+      "line": 114,
+      "module": "services/raster-service/test_clp_encoding_contract.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.raster-service.test_clp_encoding_contract:<dynamic-source>",
+      "target": "services.raster-service.routers.processing:router"
+    },
+    {
       "expression": "analysis.router",
       "line": 456,
       "module": "services/raster-service/test_indicator_provenance_transport.py",
@@ -2611,6 +2620,15 @@
       "resolved": false,
       "source": "services.raster-service.test_indicator_provenance_transport:<dynamic-source>",
       "target": null
+    },
+    {
+      "expression": "timeseries_routes.router",
+      "line": 48,
+      "module": "services/raster-service/test_time_series_input_contract.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.raster-service.test_time_series_input_contract:<dynamic-source>",
+      "target": "services.raster-service.routers.timeseries_routes:router"
     },
     {
       "expression": "fields.router",
@@ -3162,7 +3180,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "696e109b0af5a01f24be8fc9858ba4b0578fd6c8cfd232190b147454d6655f72",
+  "inventory_sha256": "02fa34d7a2172f92ee39280066b952cd9aaf2415bd19c97667f336776805d673",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -3518,7 +3536,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 20,
+      "line": 44,
       "module": "services.raster-service.routers.timeseries_routes",
       "node_id": "services.raster-service.routers.timeseries_routes:router",
       "route_count": 3,
@@ -5563,7 +5581,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 66,
+  "unresolved_include_count": 68,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5623,11 +5641,27 @@
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/raster-service/test_clp_encoding_contract.py",
+      "line": 114,
+      "module": "services.raster-service.test_clp_encoding_contract",
+      "source": null,
+      "target_expression": "processing.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/raster-service/test_indicator_provenance_transport.py",
       "line": 456,
       "module": "services.raster-service.test_indicator_provenance_transport",
       "source": null,
       "target_expression": "analysis.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/raster-service/test_time_series_input_contract.py",
+      "line": 48,
+      "module": "services.raster-service.test_time_series_input_contract",
+      "source": null,
+      "target_expression": "timeseries_routes.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",

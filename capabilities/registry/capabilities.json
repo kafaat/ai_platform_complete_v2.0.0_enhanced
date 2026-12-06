@@ -1485,7 +1485,7 @@
         "POST /v1/activation/satellite_cdse/revoke @ services/decision-service/main.py:2031",
         "POST /v1/fields/{field_id}/process-cdse @ services/raster-service/routers/fields.py:831",
         "POST /v1/fields/{field_id}/process-from-stac @ services/raster-service/routers/fields.py:147",
-        "POST /v1/scenes/quality-score @ services/raster-service/routers/imagery.py:114",
+        "POST /v1/scenes/quality-score @ services/raster-service/routers/imagery.py:118",
         "POST /v1/stac/mosaicjson @ services/raster-service/routers/stac.py:33"
       ],
       "ui_consumers": [
@@ -2218,7 +2218,7 @@
       },
       "evidence_truncated": {
         "apis": 66,
-        "tests": 180
+        "tests": 183
       }
     },
     {
@@ -2697,6 +2697,7 @@
         "services/sahool-platform/tests/test_decision_provenance_producers.py",
         "services/sahool-platform/tests/test_edge_sync_detection_provenance.py",
         "services/sahool-platform/tests/test_season_spatial_provenance.py",
+        "services/weather-service/tests/test_archive_model_provenance.py",
         "services/weather-service/tests/test_canonical_weather_state.py",
         "services/weather-service/tests/test_provider_grid_cell_provenance.py",
         "tests/architecture/test_provenance_receipt_and_replay.py",
@@ -2708,6 +2709,7 @@
         "tests_v9/test_sot_provenance_guard.py",
         "tests_v9/test_v239_detection_provenance_live_pg.py",
         "tests_v9/test_water_ledger_et0_provenance_live_pg.py",
+        "tests_v9/test_water_ledger_rain_provenance.py",
         "tests_v9/test_wofost_weather_provenance.py"
       ],
       "runtime": {
@@ -2752,7 +2754,7 @@
           "path": "migrations/v279_water_ledger_et0_rain_provenance.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=0, tests=22, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=0, tests=24, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,

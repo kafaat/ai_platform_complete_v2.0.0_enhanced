@@ -73,7 +73,9 @@ def archive_transport(monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("day", ["2001-01-01", "2026-12-06"])
-async def test_archive_request_explicitly_preserves_best_match_for_all_dates(archive_transport, day):
+async def test_archive_request_explicitly_preserves_best_match_for_all_dates(
+    archive_transport, day
+):
     result = await open_meteo.fetch_historical(15.0, 44.0, start_date=day, end_date=day)
 
     assert len(archive_transport) == 1

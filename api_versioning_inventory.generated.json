@@ -2549,7 +2549,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery.py",
-    "line": 78,
+    "line": 82,
     "method": "POST",
     "path": "/v1/imagery/scenes/rank",
     "handler": "rank_imagery_scenes",
@@ -2558,7 +2558,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery.py",
-    "line": 91,
+    "line": 95,
     "method": "POST",
     "path": "/v1/imagery/mosaic/plan",
     "handler": "imagery_mosaic_plan",
@@ -2567,7 +2567,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery.py",
-    "line": 114,
+    "line": 118,
     "method": "POST",
     "path": "/v1/scenes/quality-score",
     "handler": "scene_quality_score",
@@ -2576,7 +2576,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery.py",
-    "line": 130,
+    "line": 134,
     "method": "POST",
     "path": "/v1/cog/registry/preview",
     "handler": "cog_registry_preview",
@@ -3017,7 +3017,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/timeseries_routes.py",
-    "line": 24,
+    "line": 48,
     "method": "GET",
     "path": "/v1/imagery/timeseries",
     "handler": "imagery_timeseries",
@@ -3026,7 +3026,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/timeseries_routes.py",
-    "line": 77,
+    "line": 101,
     "method": "POST",
     "path": "/v1/imagery/timeseries/analyze",
     "handler": "imagery_timeseries_analyze",
@@ -3035,7 +3035,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/timeseries_routes.py",
-    "line": 92,
+    "line": 116,
     "method": "POST",
     "path": "/v1/imagery/timeseries/parallel",
     "handler": "imagery_timeseries_parallel",

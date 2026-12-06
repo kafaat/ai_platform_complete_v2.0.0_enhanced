@@ -4108,6 +4108,28 @@
     ]
   },
   {
+    "path": "services/raster-service/test_clp_encoding_contract.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SAT-005",
+        "score": 12,
+        "signals": [
+          "content:cloud mask",
+          "content:scl"
+        ]
+      },
+      {
+        "capability_id": "SAT-001",
+        "score": 9,
+        "signals": [
+          "content:sentinel",
+          "content:stac"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/raster-service/test_element84_vrt_defect_witnesses.py",
     "kind": "tests",
     "candidates": [

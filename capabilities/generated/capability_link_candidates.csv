@@ -2122,7 +2122,7 @@ SAT-001,api,POST /v1/activation/satellite_cdse/reset @ services/decision-service
 SAT-001,api,POST /v1/activation/satellite_cdse/revoke @ services/decision-service/main.py:2031,4,applied
 SAT-001,api,POST /v1/fields/{field_id}/process-cdse @ services/raster-service/routers/fields.py:831,3,applied
 SAT-001,api,POST /v1/fields/{field_id}/process-from-stac @ services/raster-service/routers/fields.py:147,3,applied
-SAT-001,api,POST /v1/scenes/quality-score @ services/raster-service/routers/imagery.py:114,3,applied
+SAT-001,api,POST /v1/scenes/quality-score @ services/raster-service/routers/imagery.py:118,3,applied
 SAT-001,api,POST /v1/stac/mosaicjson @ services/raster-service/routers/stac.py:33,3,applied
 SAT-001,mobile,mobile/sahool_app/lib/features/satellite/data/satellite_api.dart,2,applied
 SAT-001,mobile,mobile/sahool_app/lib/features/satellite/data/satellite_models.dart,2,applied
@@ -2366,7 +2366,7 @@ SAT-009,api,GET /v1/imagery/search/landsat-thermal @ services/raster-service/rou
 SAT-009,api,GET /v1/imagery/search/radar @ services/raster-service/routers/imagery_search.py:135,3,applied
 SAT-009,api,GET /v1/imagery/search/recent @ services/raster-service/routers/imagery_search.py:25,3,applied
 SAT-009,api,GET /v1/imagery/search/season @ services/raster-service/routers/imagery_search.py:44,3,applied
-SAT-009,api,GET /v1/imagery/timeseries @ services/raster-service/routers/timeseries_routes.py:24,3,applied
+SAT-009,api,GET /v1/imagery/timeseries @ services/raster-service/routers/timeseries_routes.py:48,3,applied
 SAT-009,api,GET /v1/indices @ services/raster-service/routers/observability.py:327,3,applied
 SAT-009,api,GET /v1/info/{layer_id} @ services/raster-service/routers/observability.py:287,3,applied
 SAT-009,api,GET /v1/jobs/{job_id} @ services/raster-service/routers/jobs.py:27,3,applied
@@ -2396,7 +2396,7 @@ SAT-009,api,POST /api/v1/weather/tile-cache/prune @ services/sahool-platform/api
 SAT-009,api,POST /internal/v1/observation-outbox/acknowledgements @ services/raster-service/routers/observation_feed.py:131,3,applied
 SAT-009,api,POST /internal/v1/observation-outbox/requeue @ services/raster-service/routers/observation_feed.py:152,3,applied
 SAT-009,api,POST /v1/change/detect @ services/raster-service/routers/analysis.py:48,3,applied
-SAT-009,api,POST /v1/cog/registry/preview @ services/raster-service/routers/imagery.py:130,5,applied
+SAT-009,api,POST /v1/cog/registry/preview @ services/raster-service/routers/imagery.py:134,5,applied
 SAT-009,api,POST /v1/fields/analytics/geoparquet/export @ services/raster-service/routers/fields.py:779,3,applied
 SAT-009,api,POST /v1/fields/{field_id}/cache-invalidations @ services/raster-service/routers/registry_writes.py:108,3,applied
 SAT-009,api,POST /v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1158,3,applied
@@ -2408,11 +2408,11 @@ SAT-009,api,POST /v1/fields/{field_id}/prescription @ services/raster-service/ro
 SAT-009,api,POST /v1/fields/{field_id}/process-cdse @ services/raster-service/routers/fields.py:831,3,applied
 SAT-009,api,POST /v1/fields/{field_id}/process-from-stac @ services/raster-service/routers/fields.py:147,3,applied
 SAT-009,api,POST /v1/fvc/compute @ services/raster-service/routers/analysis.py:98,3,applied
-SAT-009,api,POST /v1/imagery/mosaic/plan @ services/raster-service/routers/imagery.py:91,3,applied
-SAT-009,api,POST /v1/imagery/scenes/rank @ services/raster-service/routers/imagery.py:78,3,applied
+SAT-009,api,POST /v1/imagery/mosaic/plan @ services/raster-service/routers/imagery.py:95,3,applied
+SAT-009,api,POST /v1/imagery/scenes/rank @ services/raster-service/routers/imagery.py:82,3,applied
 SAT-009,api,POST /v1/imagery/search @ services/raster-service/routers/imagery_search.py:123,3,applied
-SAT-009,api,POST /v1/imagery/timeseries/analyze @ services/raster-service/routers/timeseries_routes.py:77,3,applied
-SAT-009,api,POST /v1/imagery/timeseries/parallel @ services/raster-service/routers/timeseries_routes.py:92,3,applied
+SAT-009,api,POST /v1/imagery/timeseries/analyze @ services/raster-service/routers/timeseries_routes.py:101,3,applied
+SAT-009,api,POST /v1/imagery/timeseries/parallel @ services/raster-service/routers/timeseries_routes.py:116,3,applied
 SAT-009,api,POST /v1/process @ services/raster-service/routers/processing.py:28,3,applied
 SAT-009,api,POST /v1/process/batch @ services/raster-service/routers/processing.py:82,3,applied
 SAT-009,api,POST /v1/raw/process @ services/raster-service/routers/processing.py:63,3,applied
@@ -2420,7 +2420,7 @@ SAT-009,api,POST /v1/registry/cogs @ services/raster-service/routers/registry_wr
 SAT-009,api,POST /v1/salinity/calibrate @ services/raster-service/routers/analysis.py:193,3,applied
 SAT-009,api,POST /v1/salinity/classify @ services/raster-service/routers/analysis.py:186,3,applied
 SAT-009,api,POST /v1/sar/rvi @ services/raster-service/routers/analysis.py:124,3,applied
-SAT-009,api,POST /v1/scenes/quality-score @ services/raster-service/routers/imagery.py:114,3,applied
+SAT-009,api,POST /v1/scenes/quality-score @ services/raster-service/routers/imagery.py:118,3,applied
 SAT-009,api,POST /v1/stac/mosaicjson @ services/raster-service/routers/stac.py:33,3,applied
 SAT-009,api,POST /v1/storage/cleanup @ services/raster-service/routers/storage.py:111,3,applied
 SAT-009,api,POST /v1/terrain/slope @ services/raster-service/routers/analysis.py:153,3,applied
@@ -2469,6 +2469,7 @@ SAT-009,test,services/raster-service/test_clip_polygon_stored_geometry.py,3,appl
 SAT-009,test,services/raster-service/test_cloud_mask_strategies.py,3,applied
 SAT-009,test,services/raster-service/test_cloud_masking.py,3,applied
 SAT-009,test,services/raster-service/test_cloud_native_catalog.py,3,applied
+SAT-009,test,services/raster-service/test_clp_encoding_contract.py,3,applied
 SAT-009,test,services/raster-service/test_cog_finite_nodata_runtime.py,5,applied
 SAT-009,test,services/raster-service/test_cog_small_overviews.py,5,applied
 SAT-009,test,services/raster-service/test_cog_windowed_processing.py,5,applied
@@ -2500,6 +2501,7 @@ SAT-009,test,services/raster-service/test_job_tenant_binding.py,3,applied
 SAT-009,test,services/raster-service/test_job_truth_receipts_and_fencing.py,3,applied
 SAT-009,test,services/raster-service/test_landsat_field_lst.py,3,applied
 SAT-009,test,services/raster-service/test_landsat_qa_pixel_all_bits.py,3,applied
+SAT-009,test,services/raster-service/test_landsat_st_uncertainty.py,3,applied
 SAT-009,test,services/raster-service/test_landsat_thermal_unique_contract.py,3,applied
 SAT-009,test,services/raster-service/test_layer_lookup_chronology.py,3,applied
 SAT-009,test,services/raster-service/test_masked_read_cast_before_fill.py,3,applied
@@ -2572,6 +2574,7 @@ SAT-009,test,services/raster-service/test_tile_render_mask_fail_closed_bounded_r
 SAT-009,test,services/raster-service/test_tile_tenant_query.py,5,applied
 SAT-009,test,services/raster-service/test_tiles.py,3,applied
 SAT-009,test,services/raster-service/test_time_series_common_mask.py,3,applied
+SAT-009,test,services/raster-service/test_time_series_input_contract.py,3,applied
 SAT-009,test,services/raster-service/test_time_series_trend_axis.py,3,applied
 SAT-009,test,services/raster-service/test_timeseries_point_asset_identity.py,3,applied
 SAT-009,test,services/raster-service/test_timeseries_recent_window_bounds.py,3,applied
@@ -2874,6 +2877,7 @@ WX-010,test,services/raster-service/test_stac_singleflight_provenance.py,3,appli
 WX-010,test,services/sahool-platform/tests/test_decision_provenance_producers.py,3,applied
 WX-010,test,services/sahool-platform/tests/test_edge_sync_detection_provenance.py,3,applied
 WX-010,test,services/sahool-platform/tests/test_season_spatial_provenance.py,3,applied
+WX-010,test,services/weather-service/tests/test_archive_model_provenance.py,3,applied
 WX-010,test,services/weather-service/tests/test_canonical_weather_state.py,3,applied
 WX-010,test,services/weather-service/tests/test_provider_grid_cell_provenance.py,3,applied
 WX-010,test,tests/architecture/test_provenance_receipt_and_replay.py,3,applied
@@ -2885,4 +2889,5 @@ WX-010,test,tests_v9/test_knowledge_provenance_guard.py,3,applied
 WX-010,test,tests_v9/test_sot_provenance_guard.py,3,applied
 WX-010,test,tests_v9/test_v239_detection_provenance_live_pg.py,3,applied
 WX-010,test,tests_v9/test_water_ledger_et0_provenance_live_pg.py,3,applied
+WX-010,test,tests_v9/test_water_ledger_rain_provenance.py,3,applied
 WX-010,test,tests_v9/test_wofost_weather_provenance.py,3,applied
