@@ -772,8 +772,8 @@ def test_v304_migration_keeps_history_and_refuses_lossy_rollback():
                 "CREATE TABLE water_ledger (field_id text, rain_mm double precision, rain_source text)"
             )
             await admin.execute("INSERT INTO water_ledger VALUES ('legacy', 3.0, 'reanalysis')")
-            await admin.execute(UP_304.read_text())
-            await admin.execute(UP_304.read_text())
+            await admin.execute(UP_304.read_text(encoding="utf-8"))
+            await admin.execute(UP_304.read_text(encoding="utf-8"))
             old = await admin.fetchrow("SELECT * FROM water_ledger WHERE field_id='legacy'")
             assert old["rain_source"] == "reanalysis" and old["rain_provenance"] is None
             with pytest.raises(asyncpg.CheckViolationError):
@@ -791,17 +791,17 @@ def test_v304_migration_keeps_history_and_refuses_lossy_rollback():
                 ),
             )
             with pytest.raises(asyncpg.exceptions.RaiseError, match="rollback refused"):
-                await admin.execute(DOWN_304.read_text())
+                await admin.execute(DOWN_304.read_text(encoding="utf-8"))
             await admin.execute("ROLLBACK")
             assert await admin.fetchval("SELECT count(*) FROM water_ledger") == 2
             await admin.execute("DELETE FROM water_ledger WHERE field_id='new'")
-            await admin.execute(DOWN_304.read_text())
-            await admin.execute(DOWN_304.read_text())
+            await admin.execute(DOWN_304.read_text(encoding="utf-8"))
+            await admin.execute(DOWN_304.read_text(encoding="utf-8"))
             assert (
                 await admin.fetchval("SELECT rain_source FROM water_ledger WHERE field_id='legacy'")
                 == "reanalysis"
             )
-            await admin.execute(UP_304.read_text())
+            await admin.execute(UP_304.read_text(encoding="utf-8"))
             assert (
                 await admin.fetchval(
                     "SELECT rain_provenance FROM water_ledger WHERE field_id='legacy'"
