@@ -2869,7 +2869,7 @@
       "kind": "lineage_stage",
       "stage": "outcome",
       "order": 9,
-      "evidence_count": 66,
+      "evidence_count": 67,
       "owners": [
         "database",
         "decision-service",
@@ -2913,6 +2913,7 @@
         "services/sahool-platform/api/learning_feedback.py",
         "services/sahool-platform/api/learning_summary.py",
         "services/sahool-platform/api/routers/agronomic_replay.py",
+        "services/sahool-platform/api/routers/calibration.py",
         "services/sahool-platform/api/routers/decision_dispatch.py",
         "services/sahool-platform/api/routers/decision_record.py",
         "services/sahool-platform/api/routers/decision_review.py",
@@ -3941,7 +3942,7 @@
         "services/vegetation-analysis-service/routers/outcomes.py"
       ],
       "source_evidence_count": 54,
-      "target_evidence_count": 66,
+      "target_evidence_count": 67,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3973,6 +3974,7 @@
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/learning_feedback.py",
         "services/sahool-platform/api/routers/agronomic_replay.py",
+        "services/sahool-platform/api/routers/calibration.py",
         "services/sahool-platform/api/routers/decision_dispatch.py",
         "services/sahool-platform/api/routers/decision_record.py",
         "services/sahool-platform/api/routers/decision_review.py",
@@ -3990,7 +3992,7 @@
         "services/vegetation-analysis-service/post_execution_bridge.py",
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
-      "source_evidence_count": 66,
+      "source_evidence_count": 67,
       "target_evidence_count": 433,
       "static_supported": true,
       "runtime_verified": false
@@ -4001,5 +4003,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "c6823f911dd515f332f9cc4a8f54c0e751db72f89b72a341fd0793e2fbbb7336"
+  "content_sha256": "889c3061a989864e5796a1162d5bee9229051acc929937400cacfad9e69ef181"
 }

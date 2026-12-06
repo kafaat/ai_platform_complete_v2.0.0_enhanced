@@ -4189,6 +4189,7 @@
         "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/automation.py",
         "services/sahool-platform/api/routers/break_glass.py",
+        "services/sahool-platform/api/routers/calibration.py",
         "services/sahool-platform/api/routers/crop_twin.py",
         "services/sahool-platform/api/routers/drawing_features.py",
         "services/sahool-platform/api/routers/economics.py",
@@ -4209,6 +4210,7 @@
         "services/sahool-platform/api/routers/internal_service.py",
         "services/sahool-platform/api/routers/irrigation.py",
         "services/sahool-platform/api/routers/irrigation_mpc.py",
+        "services/sahool-platform/api/routers/learning.py",
         "services/sahool-platform/api/routers/learning_summary.py",
         "services/sahool-platform/api/routers/market.py",
         "services/sahool-platform/api/routers/nl_gis.py",
@@ -6230,7 +6232,6 @@
         "services/decision-service/tests/test_outcome_reconcile_order_live_pg.py",
         "services/decision-service/tests/test_snapshot_id_validation.py",
         "services/decision-service/tests/test_wx10_12_execution_outcome.py",
-        "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/routers/agronomic_replay.py",
         "services/sahool-platform/api/routers/calibration.py",
         "services/sahool-platform/api/routers/decision_explain.py",
@@ -6524,7 +6525,6 @@
         "services/decision-service/recommendation_outcomes_cutover_preflight.py",
         "services/decision-service/tests/test_migration_033_pg16.py",
         "services/decision-service/tests/test_outcome_reconcile_order_live_pg.py",
-        "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/learning_feedback.py",
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/routers/learning.py",
@@ -6566,9 +6566,9 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/routers/agro_intelligence.py",
+        "services/sahool-platform/api/routers/learning.py",
         "services/sahool-platform/api/routers/recommendations.py"
       ],
       "code_writers": [
@@ -7156,6 +7156,7 @@
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/routers/harvest_traceability.py",
         "services/sahool-platform/api/routers/indicators.py",
+        "services/sahool-platform/api/routers/learning.py",
         "services/sahool-platform/api/routers/operational_truth.py",
         "services/sahool-platform/api/routers/phenology.py",
         "services/sahool-platform/api/routers/reports.py",

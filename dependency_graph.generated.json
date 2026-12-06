@@ -1,5 +1,5 @@
 {
-  "edge_count": 1184,
+  "edge_count": 1185,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -3492,6 +3492,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/routers/calibration.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/crop_twin.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -3683,6 +3693,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/irrigation_mpc.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/learning.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -4942,16 +4962,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/calibration_ingest.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://outcome_record",
-      "to": "db://outcome_record",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/routers/agronomic_replay.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5112,16 +5122,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/calibration_ingest.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://recommendation_outcomes",
-      "to": "db://recommendation_outcomes",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/learning_feedback.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5182,16 +5182,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/calibration_ingest.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://recommendations",
-      "to": "db://recommendations",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/field_context.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5203,6 +5193,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/agro_intelligence.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://recommendations",
+      "to": "db://recommendations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/learning.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -5483,6 +5483,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/indicators.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/learning.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -11860,7 +11870,7 @@
     "CALLS": 47,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 652,
+    "READS": 653,
     "ROUTES_TO": 82,
     "WRITES": 396
   },
@@ -11877,8 +11887,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1049,
-      "resolved": 1048,
+      "observed": 1050,
+      "resolved": 1049,
       "unresolved_component_paths": 0
     }
   }
