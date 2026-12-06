@@ -23,16 +23,16 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
 from api.api_models import ExternalPriorBlendRequest
+from api.calibration_ingest import (
+    SCOPED_YIELD_ROWS_SQL,
+    evaluate_prediction_candidate,
+)
 from api.learning_feedback import list_pending_learning_proposals, record_learning_proposal_review
 from api.platform_runtime import (
     _db_unavailable,
     get_current_user,
     require_permission,
     tenant_connection,
-)
-from api.prediction_calibration_evaluation import (
-    SCOPED_YIELD_ROWS_SQL,
-    evaluate_prediction_candidate,
 )
 
 router = APIRouter()

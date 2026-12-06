@@ -205,7 +205,7 @@ async def field_irrigation_recommendation(
     """
     from datetime import UTC, date, datetime
 
-    from api.irrigation_calibration import (
+    from api.calibration_ingest import (
         irrigation_calibration_scope,
         resolve_irrigation_calibration,
     )

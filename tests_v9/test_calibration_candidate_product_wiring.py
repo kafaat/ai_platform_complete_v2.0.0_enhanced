@@ -119,7 +119,7 @@ def test_missing_source_schema_is_reported_as_unavailable(route):
 def test_scoped_yield_evaluation_excludes_leakage_and_checks_holdout(holdout_actual, expected):
     from datetime import UTC, datetime, timedelta
 
-    from api.prediction_calibration_evaluation import evaluate_prediction_candidate
+    from api.calibration_ingest import evaluate_prediction_candidate
 
     cutoff = datetime(2026, 6, 1, tzinfo=UTC)
     scope = {"crop_id": "wheat", "region": "ibb", "cultivar": None, "model_version": "v1"}

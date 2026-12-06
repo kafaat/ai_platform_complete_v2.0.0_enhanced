@@ -18,21 +18,19 @@ from pydantic import BaseModel, Field
 
 from api.adaptive_calibration import propose_calibration_adjustment
 from api.calibration import all_regions, apply_region_override, get_calibration
-from api.calibration_evidence_review import (
+from api.calibration_ingest import (
     EvidenceReviewRequest,
+    IrrigationCalibrationRequest,
     consume_stress_review,
+    irrigation_calibration_scope,
+    record_irrigation_calibration,
     resolve_stress_review,
     save_stress_review,
+    validate_region_calibration,
 )
-from api.calibration_ingest import validate_region_calibration
 from api.decision_lineage import ensure_decision_id, lineage_stage
 from api.evidence_registry import aggregate_evidence, evidence_from_persisted_outcomes
 from api.field_context import _field_season_context, active_season_row
-from api.irrigation_calibration import (
-    IrrigationCalibrationRequest,
-    irrigation_calibration_scope,
-    record_irrigation_calibration,
-)
 from api.learning_feedback import learning_feedback
 from api.platform_runtime import (
     _db_unavailable,

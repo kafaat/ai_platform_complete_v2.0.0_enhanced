@@ -140,7 +140,7 @@ async def test_adaptation_writes_against_existing_override(monkeypatch, persiste
 async def test_review_derives_signal_from_unique_stored_stress_pairs():
     from datetime import UTC, datetime
 
-    from api.calibration_evidence_review import read_stress_cohort
+    from api.calibration_ingest import read_stress_cohort
     from fastapi import HTTPException
 
     rows = [
@@ -180,9 +180,9 @@ async def test_field_activation_uses_the_applied_review_receipt(matches):
     from datetime import UTC, datetime, timedelta
     from uuid import uuid4
 
-    from api.calibration_evidence_review import evidence_digest
-    from api.irrigation_calibration import (
+    from api.calibration_ingest import (
         IrrigationCalibrationRequest,
+        evidence_digest,
         record_irrigation_calibration,
     )
     from fastapi import HTTPException
