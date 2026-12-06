@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "1d06a592baa9d98e4e7700617e634235f6908e2f",
+  "measured_on": "ff7d8d9dfc13d896049afa91ababcc56217a6a18",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "f391517000878c6de191341a21838fcaab237ec1483f4a8f683b2ae253198a7e",
+  "measurement_input_digest": "bcaa321be51f597a5723790de143159e6ab604136bf9298a78f9a4ba877bbc5b",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "e6552d1dfb15c6f8f9adf8dba913aeb15d6b0f85c55677f93acd9620d5d6d790",
+  "measurement_basis_digest": "68eab01368cc45432b31f6fdd613d94fd75ba357cd8c39caaf9b25a7aa9c78d1",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -52,7 +52,7 @@
     },
     {
       "path": "scripts/tenant_query_audit.py",
-      "sha256": "629109244d6c8c20b60c5ff61f20722d7dbc107fe14389f75afc3acc2ddb0251"
+      "sha256": "622010311bf7ae5ef7ee33efb86115c54201815aaccb33a150fd82868ffd6bec"
     },
     {
       "path": "services/actuator-service/actuator_runtime.py",
