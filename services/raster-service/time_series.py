@@ -11,9 +11,50 @@ time_series.py — التحليل الزمني للمؤشّرات (سدّ فجو
 
 from __future__ import annotations
 
+import math
+import re
 import statistics
 from collections import defaultdict
 from collections.abc import Callable
+from datetime import datetime
+
+
+def validated_scene_stat(scene: dict, value_key: str = "mean") -> dict | None:
+    """Validate one observation without interpreting the index's physical range.
+
+    Numeric strings remain accepted; booleans and nonfinite numbers do not. Dates
+    are calendar ISO dates/timestamps, with ``date`` as the fallback for a missing
+    ``datetime``. Missing/None values or dates are unobserved, never zero-filled.
+    A present invalid value/date raises ValueError, even if its counterpart is absent.
+    """
+    for key in ("datetime", "date"):
+        dt = scene.get(key)
+        if dt is None or dt == "":
+            continue
+        if not isinstance(dt, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:[Tt ].+)?", dt):
+            raise ValueError("scene date must be an ISO calendar date or timestamp")
+        try:
+            datetime.fromisoformat(dt)
+        except ValueError:
+            raise ValueError("scene date must be an ISO calendar date or timestamp") from None
+
+    dt = scene.get("datetime") or scene.get("date")
+
+    value = scene.get(value_key)
+    number = None
+    if value is not None:
+        if isinstance(value, bool):
+            raise ValueError("scene value must be a finite number, not a boolean")
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("scene value must be a finite number") from None
+        if not math.isfinite(number):
+            raise ValueError("scene value must be a finite number")
+
+    if number is None or dt is None or dt == "":
+        return None
+    return {"datetime": dt, "mean": number}
 
 
 def _month_key(iso_dt: str) -> str:
@@ -185,17 +226,15 @@ def build_time_series(
 
     إن مُرّرت process_scene (تحسب مؤشّر المشهد فعليّاً)، تُستخدَم؛ وإلّا يُتوقّع
     أنّ كلّ مشهد يحمل إحصاءه مسبقاً (مفتاح value_key). صدق: لا يخترع قيماً.
+    غياب القيمة/التاريخ ⇒ استبعاد؛ قيمة أو تاريخ موجود وغير صالح ⇒ ValueError.
     """
     scene_stats = []
     for sc in scene_list:
-        dt = sc.get("datetime") or sc.get("date", "")
-        val = None
         if process_scene is not None:
-            val = process_scene(sc)
-        elif value_key in sc:
-            val = sc[value_key]
-        if val is not None and dt:
-            scene_stats.append({"datetime": dt, "mean": float(val)})
+            sc = {**sc, value_key: process_scene(sc)}
+        stat = validated_scene_stat(sc, value_key)
+        if stat is not None:
+            scene_stats.append(stat)
 
     composite = monthly_composite(scene_stats, value_key="mean")
     return {
@@ -231,9 +270,7 @@ async def build_time_series_parallel(
         async with sem:  # حدّ التزامن (backpressure)
             try:
                 val = await process_scene_async(sc)
-                dt = sc.get("datetime") or sc.get("date", "")
-                if val is not None and dt:
-                    return {"datetime": dt, "mean": float(val)}
+                return validated_scene_stat({**sc, value_key: val}, value_key)
             except Exception:  # noqa: BLE001 — عزل لكلّ مشهد
                 failed += 1
             return None

@@ -6,6 +6,8 @@ symbols for backward compatibility with routers, workers, and existing tests.
 
 from __future__ import annotations
 
+import re
+from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 
@@ -335,8 +337,44 @@ class GeoParquetExportRequest(BaseModel):
     output_name: str = Field(default="field_analytics")
 
 
+class _TimeSeriesScene(BaseModel):
+    """Leaf validation contract; do not import the runtime analysis module here."""
+
+    datetime: str | None = None
+    date: str | None = None
+    mean: FiniteFloat | None = None
+
+    @field_validator("mean", mode="before")
+    @classmethod
+    def reject_boolean_value(cls, value):
+        if isinstance(value, bool):
+            raise ValueError("scene value must be a finite number, not a boolean")
+        return value
+
+    @field_validator("datetime", "date")
+    @classmethod
+    def validate_calendar_date(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return value
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:[Tt ].+)?", value):
+            raise ValueError("scene date must be an ISO calendar date or timestamp")
+        try:
+            datetime.fromisoformat(value)
+        except ValueError:
+            raise ValueError("scene date must be an ISO calendar date or timestamp") from None
+        return value
+
+
 class TimeSeriesAnalyzeRequest(BaseModel):
     scene_values: list[dict]
+
+    @field_validator("scene_values")
+    @classmethod
+    def validate_scene_values(cls, values: list[dict]) -> list[dict]:
+        for scene in values:
+            _TimeSeriesScene.model_validate(scene)
+        # Preserve provenance/extra keys and the existing dictionary-based API.
+        return values
 
 
 class ManagementZonesRequest(BaseModel):
