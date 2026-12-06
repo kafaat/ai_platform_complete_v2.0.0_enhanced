@@ -172,6 +172,24 @@ def test_agriai_health_alias_keeps_its_network_allowlist():
     assert "allow all" not in access_rules(text)
 
 
+def test_gateway_503_location_repeats_every_server_security_header():
+    # Hospital review of #1765: the 503 location's own add_header (Retry-After) stopped the
+    # server-level security headers being inherited, so the 503 carried no HSTS/CSP/XFO/nosniff.
+    def headers(block: str) -> dict[str, str]:
+        return {
+            m.group(1): " ".join(m.group(2).split())
+            for m in re.finditer(r"add_header\s+(\S+)\s+(.+?)\s+always;", _uncommented(block))
+        }
+
+    server = headers(_strip_locations(_tls_server(_conf())))
+    location = next(
+        t for _, p, t in _locations(_tls_server(_conf())) if p == "@gateway_dependency_unavailable"
+    )
+    assert server, "no server-level security headers found"
+    assert {k: v for k, v in headers(location).items() if k in server} == server
+    assert headers(location).get("Retry-After") == "5"
+
+
 def test_indicators_metrics_alias_is_no_wider_than_root_metrics():
     # Lab 1765-ci: the alias enforced auth_request only, so any valid JWT from any address read
     # the indicators Prometheus output, while root /metrics (same backend) admits only internal
@@ -228,7 +246,7 @@ def _real_conf(tmp: Path, port: int, ports: dict[str, int], auth_port: int) -> s
     server_intercept = "\n".join(
         line.split("#", 1)[0].strip()
         for line in server_level.splitlines()
-        if line.split("#", 1)[0].strip().startswith("proxy_intercept_errors")
+        if line.split("#", 1)[0].strip().startswith(("proxy_intercept_errors", "error_page"))
     )
     stub = 'return 200 "{name} $request_uri";'
     servers = "\n".join(
@@ -254,9 +272,14 @@ http {{
     server {{ listen 127.0.0.1:{auth_port}; location / {{ return 503; }} }}
     server {{
         listen 127.0.0.1:{port};
-        error_page 500 = @gateway_dependency_unavailable;
         {server_intercept}
-        location = /_auth_verify    {{ internal; return 200; }}
+        # The auth stub answers what the test asks for, so 401/403 pass-through is measured.
+        location = /_auth_verify {{
+            internal;
+            if ($http_x_test_auth = "401") {{ return 401; }}
+            if ($http_x_test_auth = "403") {{ return 403; }}
+            return 200;
+        }}
         location = /_auth_edge_sign {{ internal; proxy_pass http://127.0.0.1:{auth_port}/; }}
         {body}
     }}
@@ -287,8 +310,10 @@ def test_real_nginx_serves_aliases_and_maps_auth_outage_to_503(tmp_path: Path) -
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def call(path: str) -> tuple[int, str, dict]:
-        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method="GET")
+    def call(path: str, headers: dict | None = None) -> tuple[int, str, dict]:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}{path}", method="GET", headers=headers or {}
+        )
         for _ in range(50):
             try:
                 with opener.open(req, timeout=5) as r:
@@ -312,6 +337,17 @@ def test_real_nginx_serves_aliases_and_maps_auth_outage_to_503(tmp_path: Path) -
         assert status == 503, body
         assert json.loads(body) == {"detail": "gateway_dependency_unavailable"}
         assert headers.get("Retry-After") == "5"
+        # The 503 keeps the server's security headers (its own add_header stops inheritance).
+        for name in (
+            "Strict-Transport-Security",
+            "Content-Security-Policy",
+            "X-Frame-Options",
+            "X-Content-Type-Options",
+        ):
+            assert headers.get(name), name
+        # Only an auth outage becomes 503: a real 401/403 from auth reaches the client as is.
+        for code in (401, 403):
+            assert call("/api/ai-agronomist/query", {"X-Test-Auth": str(code)})[0] == code
         # An upstream 500 is the upstream's answer and passes through unchanged, also behind
         # auth_request (lab 1765-v1, K4).
         assert call("/api/indicators/boom")[:2] == (500, "upstream-500")
