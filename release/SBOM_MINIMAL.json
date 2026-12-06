@@ -22335,7 +22335,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "abd836d0d3558eec5d764619ff894dc3ad976da410afd0f56174832e62bfbf56"
+          "content": "ea2844b9b53e4d023e05fdc852e272d7d5a3045cb11fc47216e6779c392735c2"
         }
       ],
       "name": "services/mcp_servers/market_server.py",
@@ -44315,7 +44315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1759cde7144e3ba3445a5bfcb5c89fcbffe4ec2497f04cddc87fc57ee78dc33c"
+          "content": "491dc1dfd78b68b04c3a9daf4b6d139877b2b563907cd9f382cd1704cf47a7ca"
         }
       ],
       "name": "shared/security/forwarded_client.py",
