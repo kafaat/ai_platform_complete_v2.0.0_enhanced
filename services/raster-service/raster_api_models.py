@@ -105,8 +105,23 @@ class BandMapping(BaseModel):
     swir2: int | None = None
     scl: int | None = None
     clp: int | None = None
+    clp_encoding: Literal["unit_interval", "percent", "uint8_255"] | None = Field(
+        default=None,
+        # Preserve existing SCL-only processing/provenance identities.
+        exclude_if=lambda value: value is None,
+        description="Required with clp: probability stored in 0..1, 0..100, or 0..255 units.",
+    )
     clm: int | None = None
     qa_pixel: int | None = None
+
+    @model_validator(mode="after")
+    def _clp_requires_encoding(self) -> BandMapping:
+        if self.clp is not None and self.clp_encoding is None:
+            raise ValueError(
+                "clp_encoding is required when clp is provided; "
+                "choose unit_interval, percent, or uint8_255"
+            )
+        return self
 
 
 class ProcessRequest(BaseModel):

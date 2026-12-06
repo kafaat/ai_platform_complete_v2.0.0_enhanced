@@ -11,6 +11,9 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
+CLP_ENCODING_SCALE = {"unit_interval": 1.0, "percent": 100.0, "uint8_255": 255.0}
+CLP_THRESHOLD = 0.40
+
 
 @dataclass(frozen=True)
 class MaskResult:
@@ -105,9 +108,11 @@ class Sentinel2SCLStrategy(CloudMaskStrategy):
     SCL semantics: no-data=0, saturated/defective=1, shadow=3,
     cloud/cirrus=8/9/10, snow=11.  SCL 0/1 are never observations: they are
     masked out of the product and excluded from the percentage denominator
-    (same class set as the CDSE native path, ``cdse_native_product``).  CLM and
-    CLP are treated as source-native cloud supplements when present.  All-NaN
-    CLP rasters are handled as unavailable rather than raising via ``nanmax``.
+    (same class set as the CDSE native path, ``cdse_native_product``). CLP units
+    must be declared; image values never select an encoding. Masked, nonfinite
+    or out-of-range CLP values are not observations, including an all-NoData
+    band. A numeric zero remains a valid clear probability unless the source
+    raster mask or accompanying CLM=255 declares it NoData.
     """
 
     name = "sentinel2_scl"
@@ -129,6 +134,8 @@ class Sentinel2SCLStrategy(CloudMaskStrategy):
         shadow = None
         snow = None
         invalid = None
+        clm = None
+        clp_observed = None
 
         scl_idx = getattr(band_mapping, "scl", None)
         if scl_idx is not None:
@@ -156,17 +163,34 @@ class Sentinel2SCLStrategy(CloudMaskStrategy):
 
         clp_idx = getattr(band_mapping, "clp", None)
         if clp_idx is not None:
+            encoding = getattr(band_mapping, "clp_encoding", None)
+            if encoding not in CLP_ENCODING_SCALE:
+                raise ValueError(
+                    "clp_encoding must be unit_interval, percent, or uint8_255 when clp is provided"
+                )
             clp = band_reader(clp_idx)
             if clp is not None and getattr(clp, "shape", None) == target_shape:
-                clp_f = clp.astype("float32")
-                finite = np.isfinite(clp_f)
-                if bool(np.any(finite)):
-                    clp_max = float(np.nanmax(clp_f))
-                    threshold = 0.40 if clp_max <= 1.0 else 40.0
-                    cloud = self._or_mask(np, cloud, np.where(finite, clp_f >= threshold, False))
-                    sources.append("CLP")
-                else:
-                    warnings.append("sentinel2_clp_all_nan_unavailable")
+                scale = CLP_ENCODING_SCALE[encoding]
+                values = np.asarray(np.ma.getdata(clp), dtype="float64")
+                clp_observed = (
+                    ~np.ma.getmaskarray(clp)
+                    & np.isfinite(values)
+                    & (values >= 0)
+                    & (values <= scale)
+                )
+                if clm is not None and getattr(clm, "shape", None) == target_shape:
+                    # Native Sentinel Hub CLP uses 0 both for a clear pixel and
+                    # for missing data; CLM=255 distinguishes the latter.
+                    clp_observed &= clm != 255
+                invalid = self._or_mask(np, invalid, ~clp_observed)
+                cloud = self._or_mask(np, cloud, clp_observed & (values / scale >= CLP_THRESHOLD))
+                sources.append("CLP")
+                if valid_mask is None:
+                    valid_mask = np.ones(target_shape, dtype=bool)
+                if not bool(np.all(clp_observed)):
+                    warnings.append("sentinel2_clp_invalid_or_nodata")
+                if not bool(np.any(clp_observed)):
+                    warnings.append("sentinel2_clp_no_valid_observations")
             else:
                 warnings.append("sentinel2_clp_shape_mismatch_or_unreadable")
 
@@ -188,7 +212,8 @@ class Sentinel2SCLStrategy(CloudMaskStrategy):
         return MaskResult(
             strategy=self.name,
             mask=combined,
-            cloud_mask_applied=cloud is not None,
+            cloud_mask_applied=cloud is not None
+            and (clp_observed is None or bool(np.any(valid_mask))),
             cloud_pct=_pct(np, cloud, valid_mask),
             shadow_mask=shadow,
             shadow_pct=_pct(np, shadow, valid_mask),
@@ -275,9 +300,14 @@ def strategy_for_source_format(source_format: str | None) -> CloudMaskStrategy:
     return NoOpCloudMaskStrategy()
 
 
-def qa_mask_version(strategy_name: str) -> str:
+def qa_mask_version(strategy_name: str, *, sources: list[str] | None = None) -> str:
     """Published mask identity for an applied strategy (``<name>/<version>``)."""
 
+    # Only the optional CLP branch changed semantics. Keep C1/SCL-only products
+    # on their existing identity, and distinguish explicit units/NoData from
+    # the old image-maximum heuristic when CLP actually participated.
+    if strategy_name == Sentinel2SCLStrategy.name and "CLP" in (sources or []):
+        return f"{strategy_name}/2"
     versions = {
         cls.name: cls.version
         for cls in (Sentinel2SCLStrategy, LandsatQAPixelStrategy, NoOpCloudMaskStrategy)
