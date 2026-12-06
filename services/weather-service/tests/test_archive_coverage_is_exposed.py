@@ -50,7 +50,9 @@ def _archive_series(day_count: int) -> dict:
         },
         "timezone": "Asia/Aden",
     }
-    return normalize_daily(payload, lat=15.0, lon=44.0, source="open-meteo-archive", model="ERA5")
+    return normalize_daily(
+        payload, lat=15.0, lon=44.0, source="open-meteo-archive", model="best_match"
+    )
 
 
 def _view(day_count: int, start: str | None, end: str | None) -> dict:

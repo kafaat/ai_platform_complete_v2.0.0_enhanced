@@ -37,7 +37,7 @@ from open_meteo import (
 )
 from operations import SUPPORTED_OPERATIONS, advice_ar, best_operation_frame, operation_suitability
 from pollination_risk import compute_pollination_risk
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from raw_weather_processing import RawWeatherProcessRequest, build_raw_weather_response
 from thermal_stress import compute_compound_thermal_stress
 from tiles import (
@@ -370,6 +370,41 @@ async def forecast_weather(
         forecast_series=series,
     )
     return forecast_view(state)
+
+
+class HistoricalWeatherResponse(BaseModel):
+    """OpenAPI schema for ``/v1/weather/historical``: documentation, not a filter.
+
+    The route is registered with ``responses=HISTORICAL_RESPONSES``, not
+    ``response_model``, so the body stays exactly what ``historical_view`` returns.
+    Only the provenance fields are declared; the rest of the view passes as extra keys.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    model: str | None = Field(
+        None,
+        description=(
+            "Provider model selection sent upstream. The archive requests "
+            "models=best_match, which may blend IFS, ERA5 and ERA5-Land and can cover "
+            "recent days; it is not a homogeneous ERA5 reanalysis."
+        ),
+        examples=["best_match"],
+    )
+    source: str | None = Field(
+        None, description="Provider endpoint family.", examples=["open-meteo-archive"]
+    )
+    source_kind: str | None = None
+    product: str | None = None
+    quality_status: str | None = None
+    location: dict | None = None
+    range: dict | None = None
+    days: list[dict] | None = None
+    coverage: dict | None = None
+
+
+#: Passed as ``responses=`` (OpenAPI only), so the body is not re-serialized.
+HISTORICAL_RESPONSES = {200: {"model": HistoricalWeatherResponse}}
 
 
 async def historical_weather(
