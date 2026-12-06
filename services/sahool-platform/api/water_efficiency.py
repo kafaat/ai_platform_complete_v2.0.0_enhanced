@@ -17,6 +17,10 @@
 
 from __future__ import annotations
 
+import math
+
+from api.water_ledger_auto import applied_water_status, irrigation_known, ledger_notes_from_decision
+
 _BASE_NOTE = (
     "الكفاءة من التوازن المائيّ (ETc مقابل المُورَّد)؛ WUE القائم على الغلّة خارج النطاق (لا حلقة غلّة)."
 )
@@ -26,9 +30,10 @@ def _num(v) -> float | None:
     if v is None or isinstance(v, bool):
         return None
     try:
-        return float(v)
-    except (TypeError, ValueError):
+        number = float(v)
+    except (TypeError, ValueError, OverflowError):
         return None
+    return number if math.isfinite(number) else None
 
 
 def compute_water_efficiency(entries) -> dict:
@@ -44,6 +49,7 @@ def compute_water_efficiency(entries) -> dict:
 
     etc_total = irr_total = eff_rain_total = 0.0
     days_with_etc = days_with_irrigation = 0
+    irrigation_incomplete = False
     for e in entries:
         if not isinstance(e, dict):
             continue
@@ -53,7 +59,13 @@ def compute_water_efficiency(entries) -> dict:
         days_with_etc += 1
         etc_total += etc
         irr = _num(e.get("irrigation_mm"))
-        if irr is not None and irr > 0:
+        notes = ledger_notes_from_decision(e.get("decision"))
+        # Reuse the ledger owner's evidence classification; zero can be a lower bound.
+        if irr is None or irr < 0 or (
+            notes is not None and irrigation_known(applied_water_status(notes)) is False
+        ):
+            irrigation_incomplete = True
+        elif irr > 0:
             days_with_irrigation += 1
             irr_total += irr
         rain = _num(e.get("rain_mm"))
@@ -64,9 +76,9 @@ def compute_water_efficiency(entries) -> dict:
     base = {
         "days_counted": days_with_etc,
         "etc_mm_total": round(etc_total, 1),
-        "irrigation_mm_total": round(irr_total, 1),
+        "irrigation_mm_total": None if irrigation_incomplete else round(irr_total, 1),
         "effective_rain_mm_total": round(eff_rain_total, 1),
-        "supplied_mm_total": round(supplied_total, 1),
+        "supplied_mm_total": None if irrigation_incomplete else round(supplied_total, 1),
         "water_use_efficiency": None,
         "demand_met_pct": None,
         "over_application_mm": None,
@@ -79,6 +91,12 @@ def compute_water_efficiency(entries) -> dict:
             **base,
             "status": "needs_data",
             "note_ar": "لا أيّام بطلب مائيّ (ETc) مُسجَّل — لا كفاءة محسوبة (صدق).",
+        }
+    if irrigation_incomplete:
+        return {
+            **base,
+            "status": "needs_irrigation_data",
+            "note_ar": "قياسات الريّ غير مكتملة — سجّل الريّ قبل حساب كفاءة الفترة.",
         }
     if days_with_irrigation == 0:
         return {
