@@ -102,6 +102,49 @@ def test_tls_server_reports_an_auth_outage_as_503():
     ), "an upstream 500 must not be intercepted before the SPA block"
 
 
+def _strip_locations(server: str) -> str:
+    out, pos = [], 0
+    for m in re.finditer(r"^\s*location\s+[^{]*\{", server, re.M):
+        if m.start() < pos:
+            continue
+        out.append(server[pos : m.start()])
+        _, pos = _block(server, m.start())
+    out.append(server[pos:])
+    return "".join(out)
+
+
+def test_no_server_wide_error_interception_on_the_tls_server():
+    # Lab 1765-v1 mutant K4: a server-level ``proxy_intercept_errors on`` turned every upstream
+    # 500 into the gateway's 503 and dropped the service's body; the real-nginx harness below
+    # copies locations only, so nothing caught it.
+    server_level = "\n".join(
+        line.split("#", 1)[0] for line in _strip_locations(_tls_server(_conf())).splitlines()
+    )
+    assert "proxy_intercept_errors on" not in server_level
+
+
+@pytest.mark.parametrize(
+    "selector",
+    sorted(ALIASES) + ["/api/ai-agronomist/", "/api/agriai/", "/api/indicators/", "/api/agent/"],
+)
+def test_upstream_500_is_not_intercepted_on_service_locations(selector):
+    blocks = [text for _, pat, text in _locations(_tls_server(_conf())) if pat == selector]
+    assert blocks, selector
+    for text in blocks:
+        assert "proxy_intercept_errors on" not in text, selector
+
+
+def test_agriai_health_alias_keeps_its_network_allowlist():
+    # Lab 1765-v1 mutant K10: without auth_request, the allowlist is this location's only
+    # control; removing it answered a public client with 200.
+    text = _exact(_conf(), "/api/agriai/healthz")
+    assert text and "auth_request" not in text
+    prefix = next(t for m, p, t in _locations(_conf()) if m == "" and p == "/api/agriai/")
+    allow = re.search(r"allow 127\.0\.0\.1;.*?deny all;", text)
+    assert allow, text
+    assert allow.group(0) in prefix, "the alias must allow exactly what /api/agriai/ allows"
+
+
 # ── ② real nginx ───────────────────────────────────────────────────────────
 
 
@@ -138,6 +181,13 @@ def _real_conf(tmp: Path, port: int, ports: dict[str, int], auth_port: int) -> s
     assert len(wanted) == len(ALIASES) + 5, [w.splitlines()[0] for w in wanted]
     body = "\n".join(wanted).replace("/etc/nginx/proxy_params.conf", str(tmp / "proxy_params.conf"))
     body = re.sub(r"\$\{[A-Z_]+\}", "stub-token", body)
+    # Carry any server-level interception into the harness, so the real run sees it too (K4).
+    server_level = _strip_locations(_tls_server(conf))
+    server_intercept = "\n".join(
+        line.split("#", 1)[0].strip()
+        for line in server_level.splitlines()
+        if line.split("#", 1)[0].strip().startswith("proxy_intercept_errors")
+    )
     stub = 'return 200 "{name} $request_uri";'
     servers = "\n".join(
         f"upstream {name} {{ server 127.0.0.1:{p}; }}\n"
@@ -163,6 +213,7 @@ http {{
     server {{
         listen 127.0.0.1:{port};
         error_page 500 = @gateway_dependency_unavailable;
+        {server_intercept}
         location = /_auth_verify    {{ internal; return 200; }}
         location = /_auth_edge_sign {{ internal; proxy_pass http://127.0.0.1:{auth_port}/; }}
         {body}
@@ -219,8 +270,10 @@ def test_real_nginx_serves_aliases_and_maps_auth_outage_to_503(tmp_path: Path) -
         assert status == 503, body
         assert json.loads(body) == {"detail": "gateway_dependency_unavailable"}
         assert headers.get("Retry-After") == "5"
-        # An upstream 500 is the upstream's answer and passes through unchanged.
+        # An upstream 500 is the upstream's answer and passes through unchanged, also behind
+        # auth_request (lab 1765-v1, K4).
         assert call("/api/indicators/boom")[:2] == (500, "upstream-500")
+        assert call("/api/ai-agronomist/boom")[:2] == (500, "upstream-500")
     finally:
         proc.terminate()
         proc.wait(timeout=10)
