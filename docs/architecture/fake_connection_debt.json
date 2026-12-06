@@ -1,6 +1,6 @@
 {
   "$comment": "FAKE-CONNECTION-ENFORCES-NOTHING-01 — أساس مُعلَن يمنع النموّ ولا يدّعي أنّ ما فيه سليم. `claiming_db_enforced` مسحٌ خام مُشتقّ من النصّ، والخروج منه يكون بإثبات الملفّ على قاعدة حيّة لا بحذف الكلمة من نصّه — ويُعلَن السداد في `proven_live` (لا يُشتقّ: الإثبات الحيّ لا يغيّر النصّ). الدَّين القائم = الأوّل ناقص الثاني، وهو المُراقَب. `fake_connection_tests` يُكشَف بنيويّاً (صنفُ البديل لا اسمه)، ولا ينمو إلّا بقيدٍ في `admissions` يُسمّي مواقعه ويُبرّرها — وهو لا يُشتقّ: `--generate` يحمله ولا يكتبه، فإعادةُ التوليد لا تقبل ديناً.",
-  "measured_on": "5ae2932dc53ab0a1483fd9a9d0914cfcbb7bcbde",
+  "measured_on": "7f4394a929d2f37f976dfb9cb88c0bac09f33fd4",
   "fake_connection_tests": [
     "services/actuator-service/test_actuator_delivery_state_20261103.py",
     "services/actuator-service/test_actuator_safety_audit_20261101.py",
@@ -140,6 +140,7 @@
     "tests_v9/test_variety_policy_resolution.py",
     "tests_v9/test_vegetation_sqlite_startup.py",
     "tests_v9/test_water_ledger.py",
+    "tests_v9/test_water_ledger_rain_provenance.py",
     "tests_v9/test_weather_replay_http_live_pg.py",
     "tests_v9/test_work_order_persist_emit.py",
     "tests_v9/test_workflow_store_hardening.py"
@@ -246,6 +247,9 @@
       "TRIGGER"
     ],
     "tests_v9/test_water_ledger.py": [
+      "UNIQUE"
+    ],
+    "tests_v9/test_water_ledger_rain_provenance.py": [
       "UNIQUE"
     ],
     "tests_v9/test_workflow_store_hardening.py": [
@@ -754,6 +758,16 @@
         "tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py"
       ],
       "justification": "PERF-09 returns the pooled tenant connection during the four upstream calls of the irrigation recommendation. The stand-in (Conn/PolicyConn with fetchval/fetchrow/execute behind a one-slot semaphore pool, patched tenant_connection on the route) measures pool occupancy, not database behaviour: whether a second borrower can obtain the only connection while each upstream call is pending, how many transaction segments are opened, that a domain row changed during the wait is refused and not stored, and that an upstream failure leaves nothing held. A control test runs the same path with a plain connection and observes the starvation the lease removes. Removing any `async with released(conn)` or the lease on the route fails it. Its green says nothing about what PostgreSQL decides: commit visibility between segments, RLS on reopen and statement semantics are not exercised here; tenant GUCs on every reopen come from the unchanged tenant_connection, which tests_v9/test_farm_access_scope.py and the live RLS suites cover."
+    },
+    {
+      "kind": "water_ledger_rain_provenance_sql_boundary_20261206",
+      "date": "2026-12-06",
+      "before": 141,
+      "after": 142,
+      "sites": [
+        "tests_v9/test_water_ledger_rain_provenance.py"
+      ],
+      "justification": "F06-L rain provenance: explicit one-file admission for the _Connection/_Pool recording doubles. The real water-ledger worker and weather HTTP client run with offline HTTP fixtures; the connection parses the actual SQL and records its bound arguments so the tests detect discarded source/model/snapshot metadata in historical corrections and daily inserts. Its transaction context is a no-op, UPDATE returns a synthetic success, and the INSERT parser recognizes ON CONFLICT without asking PostgreSQL to resolve a conflict. These tests establish application/SQL-boundary arguments only; they do not prove PostgreSQL execution, UNIQUE/ON CONFLICT enforcement, JSONB storage, atomicity or RLS. tests_v9/test_water_ledger_et0_provenance_live_pg.py contains the added test_v299_worker_persists_rain_identity_without_upgrading_legacy_rows and test_v299_migration_keeps_history_and_refuses_lossy_rollback cases, and .github/workflows/ci.yml runs that file with WATER_LEDGER_ET0_CERTIFICATION_REQUIRED=1. The local PG run was declared skipped because TEST_DATABASE_ADMIN_URL was not configured; no successful live measurement or proven_live settlement is claimed. Closure requires commit-bound evidence from the required PG suite on the full manifest including v299, with no skips, extended as needed to execute the same tenant/field/day upsert twice and verify exactly one row, persisted updated rain identity, preservation on unrelated writes, JSONB readback and restricted-role isolation. The live proof must explicitly name this admitted test file and cover the detected UNIQUE claim before any proven_live settlement. Until then this site remains outstanding debt; the guard, SQL markers and test names are unchanged."
     }
   ]
 }
