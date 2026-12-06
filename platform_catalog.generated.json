@@ -17935,7 +17935,7 @@
     "indicator_products": 34,
     "ownership_conflicts": 0,
     "route_rows": 1181,
-    "ui_waivers": 53,
+    "ui_waivers": 55,
     "unique_method_path": 1058
   },
   "cross_service_duplicate_method_paths": [
@@ -18198,7 +18198,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "dbdcb22c475b7907703a6eb15cfb4f5256b82abcc967afeb4613b7d5666853af",
+  "fingerprint": "2a3f12a4ca103b3cdfe93832eb34b31be80b4114740e58dc119263336a5e33f3",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18645,6 +18645,20 @@
       "owner": "sahool-platform",
       "tracking": "G14-LEARNING-REVIEW-UI",
       "waiver_id": "ui-waiver-053"
+    },
+    {
+      "endpoint": "/api/v1/calibration/{region}/evidence/review",
+      "expires_on": "2027-01-31",
+      "owner": "sahool-platform",
+      "tracking": "CALIBRATION-REVIEW-AND-FIELD-RAW-ACTIVATION-HAVE-NO-UI-01",
+      "waiver_id": "ui-waiver-054"
+    },
+    {
+      "endpoint": "/api/v1/calibration/fields/{field_id}/irrigation-raw",
+      "expires_on": "2027-01-31",
+      "owner": "sahool-platform",
+      "tracking": "CALIBRATION-REVIEW-AND-FIELD-RAW-ACTIVATION-HAVE-NO-UI-01",
+      "waiver_id": "ui-waiver-055"
     }
   ]
 }

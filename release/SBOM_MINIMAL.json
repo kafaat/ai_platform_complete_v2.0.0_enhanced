@@ -5285,7 +5285,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2af6d50400f4bf42222987c2aa8c11ee6661244698c97bf759fb77391f19268f"
+          "content": "d61a46d9c9ca6043fa24e2607a4747914ad33e8902ab7e97a539e01f384f6388"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -26155,7 +26155,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bdb3a584d9ab1694b2bfa89d022f3b0c34646fcced07d4b18434a4430956e9a4"
+          "content": "c4877632a63333589db93eae50186937ad51483f656ed9234cbf721f9c4515e8"
         }
       ],
       "name": "services/sahool-platform/api/api_models.py",
@@ -26215,7 +26215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cba984c573c42dd99c84b5b7d30c4b5bb7f42ea3961be85abf2a9343c8b4deb0"
+          "content": "bb4c3fdb9ab188410405b0215068b89169569d699f0c82f4d080cb0d6adb097e"
         }
       ],
       "name": "services/sahool-platform/api/calibration_ingest.py",
@@ -28355,7 +28355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2a8a3253f802d9f82d1e555df3341e76b74992b5900dddd02da3ff8210e8744a"
+          "content": "f990dbf59654866c83f9f1162f41fa923639c1731dbbe3e673cc9a7c2c2c0981"
         }
       ],
       "name": "services/sahool-platform/api/routers/calibration.py",
@@ -29135,7 +29135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7a393e6aecfc51661f3f37c3357f7119cbb9688e2ab51f9e3f5dfce04bf107a3"
+          "content": "cf52701f6b8eebc701d064d6c59ef6efd46efd5f4944a8975b2d88c85f830427"
         }
       ],
       "name": "services/sahool-platform/api/routers/irrigation_recommendation.py",
@@ -34325,7 +34325,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "79da062e39644024f5a0b31527cd88cb299182cf6a9e02175e44fef38b6e15f1"
+          "content": "a2b87fb23628d3cdc8a0de971340930bd21393d05e56883b917a7be9abe188a1"
         }
       ],
       "name": "services/sahool-platform/tests/test_adapt_apply_loop.py",
@@ -34675,7 +34675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1f4a18bf9b3d9971b0a994d078f5beb4d4ee97d0f45fda292de0519ec7c0954f"
+          "content": "23d6dd2fe15665282c88e972f0d8ce16aabe8e2e9e54928b91ba1c9f73d38f47"
         }
       ],
       "name": "services/sahool-platform/tests/test_calibration_endpoint.py",
@@ -35465,7 +35465,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7c62a2d380da1403a42c936f28c422484e3253b8e013de389d5aa17cf6cf53ae"
+          "content": "5137bb2ca62c45bc1f2758e58ee086a5578345a4581d41547cfc79f2b9be44d6"
         }
       ],
       "name": "services/sahool-platform/tests/test_decision_lineage_endpoints.py",
@@ -38265,7 +38265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "31fa272e56049c2f521189dfaea7b827fca99c54d52efb90ae549ae436173a0f"
+          "content": "7100d492365916267634a71e102f0bfe37836c9ad5b74bebb51a5602caa61017"
         }
       ],
       "name": "services/sahool-platform/tests/test_r09_learning_label_integrity.py",

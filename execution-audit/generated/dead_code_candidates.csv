@@ -38,7 +38,7 @@ low,sahool-platform,function,_irrigation_real_suspend_until_approved,services/sa
 low,sahool-platform,function,_patch_engine_gdd,services/sahool-platform/tests/test_crop_decision_endpoint.py,24,0,review_before_delete,False,False,True
 low,sahool-platform,function,_patch_engine_gdd,services/sahool-platform/tests/test_crop_twin_compose_endpoint.py,24,0,review_before_delete,False,False,True
 low,sahool-platform,function,_patch_engine_gdd,services/sahool-platform/tests/test_crop_twin_server_spectral.py,20,0,review_before_delete,False,False,True
-low,sahool-platform,function,_patch_engine_gdd,services/sahool-platform/tests/test_decision_lineage_endpoints.py,31,0,review_before_delete,False,False,True
+low,sahool-platform,function,_patch_engine_gdd,services/sahool-platform/tests/test_decision_lineage_endpoints.py,32,0,review_before_delete,False,False,True
 low,sahool-platform,function,registry_cleanup,services/sahool-platform/tests/test_event_upcasting.py,19,0,review_before_delete,False,False,True
 low,sahool-platform,function,_stub_field_state_refresh,services/sahool-platform/tests/test_lab_sampling_router.py,15,0,review_before_delete,False,False,True
 low,sahool-platform,function,_reset_breaker,services/sahool-platform/tests/test_openmeteo_circuit.py,21,0,review_before_delete,False,False,True
@@ -100,7 +100,7 @@ medium,sahool-platform,class,AgroZone,services/sahool-platform/api/agro_climate_
 medium,sahool-platform,function,consume_phenology_state,services/sahool-platform/api/agronomic_state_consumers.py,55,0,review_before_delete,False,False,False
 medium,sahool-platform,function,consume_salinity_state,services/sahool-platform/api/agronomic_state_consumers.py,96,0,review_before_delete,False,False,False
 medium,sahool-platform,function,consume_nutrient_ledger,services/sahool-platform/api/agronomic_state_consumers.py,171,0,review_before_delete,False,False,False
-medium,sahool-platform,class,ShareKeyRequest,services/sahool-platform/api/api_models.py,566,0,review_before_delete,False,False,False
+medium,sahool-platform,class,ShareKeyRequest,services/sahool-platform/api/api_models.py,567,0,review_before_delete,False,False,False
 medium,sahool-platform,function,build_canonical_energy_microgrid_capability,services/sahool-platform/api/canonical_energy_microgrid_capability.py,131,0,review_before_delete,False,False,False
 medium,sahool-platform,function,energy_capability_to_mpc_constraints,services/sahool-platform/api/canonical_energy_microgrid_capability.py,385,0,review_before_delete,False,False,False
 medium,sahool-platform,function,build_canonical_hydraulic_capability,services/sahool-platform/api/canonical_hydraulic_capability.py,117,0,review_before_delete,False,False,False

@@ -3690,7 +3690,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 282,
+    "line": 195,
     "method": "GET",
     "path": "/api/v1/calibration",
     "function": "list_calibration"
@@ -3698,7 +3698,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 293,
+    "line": 206,
     "method": "GET",
     "path": "/api/v1/calibration/{region}",
     "function": "get_region_calibration"
@@ -3706,7 +3706,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 311,
+    "line": 212,
     "method": "POST",
     "path": "/api/v1/calibration/{region}/evidence",
     "function": "compute_region_evidence"
@@ -3714,7 +3714,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 367,
+    "line": 268,
     "method": "GET",
     "path": "/api/v1/calibration/{region}/evidence/persisted",
     "function": "get_persisted_region_evidence"
@@ -3722,7 +3722,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 409,
+    "line": 297,
     "method": "POST",
     "path": "/api/v1/calibration/feedback",
     "function": "compute_learning_feedback"
@@ -3730,7 +3730,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 427,
+    "line": 309,
     "method": "POST",
     "path": "/api/v1/calibration/{region}/adapt",
     "function": "propose_region_adaptation"
@@ -3738,7 +3738,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 472,
+    "line": 348,
     "method": "POST",
     "path": "/api/v1/calibration/{region}/adapt-from-evidence",
     "function": "propose_region_adaptation_from_evidence"
@@ -3746,7 +3746,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 512,
+    "line": 380,
     "method": "POST",
     "path": "/api/v1/calibration/{region}/adapt-from-evidence/apply",
     "function": "apply_region_adaptation_from_evidence"
@@ -3754,7 +3754,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 634,
+    "line": 490,
     "method": "POST",
     "path": "/api/v1/calibration/{region}/propose-values",
     "function": "propose_region_values"
@@ -3762,7 +3762,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 657,
+    "line": 513,
     "method": "POST",
     "path": "/api/v1/calibration/{region}/override",
     "function": "set_region_override"
@@ -3770,7 +3770,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 723,
+    "line": 579,
     "method": "GET",
     "path": "/api/v1/calibration/{region}/resolved",
     "function": "get_resolved_region_calibration"
@@ -3778,7 +3778,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 752,
+    "line": 608,
     "method": "GET",
     "path": "/api/v1/calibration/overrides/all",
     "function": "list_region_overrides"
@@ -3786,7 +3786,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 785,
+    "line": 641,
     "method": "DELETE",
     "path": "/api/v1/calibration/{region}/override",
     "function": "delete_region_override"
@@ -3794,7 +3794,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 831,
+    "line": 687,
     "method": "GET",
     "path": "/api/v1/calibration/{region}/audit",
     "function": "get_region_calibration_audit"
@@ -3802,7 +3802,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 859,
+    "line": 715,
     "method": "POST",
     "path": "/api/v1/calibration/fields/{field_id}/irrigation-raw",
     "function": "change_field_irrigation_calibration"
@@ -3810,7 +3810,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 900,
+    "line": 756,
     "method": "POST",
     "path": "/api/v1/calibration/{region}/evidence/review",
     "function": "review_region_stress_evidence"

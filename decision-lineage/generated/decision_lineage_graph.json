@@ -1585,7 +1585,7 @@
       "kind": "lineage_stage",
       "stage": "decision",
       "order": 3,
-      "evidence_count": 218,
+      "evidence_count": 219,
       "owners": [
         "database",
         "decision-service",
@@ -1689,6 +1689,7 @@
         "services/decision-service/tests/test_wx11_4_model_activation_request.py",
         "services/sahool-platform/api/agronomic_context_composer.py",
         "services/sahool-platform/api/agronomic_replay.py",
+        "services/sahool-platform/api/api_models.py",
         "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_as_applied_irrigation.py",
         "services/sahool-platform/api/controller_edge_adapter.py",
@@ -3592,6 +3593,7 @@
         "services/decision-service/tests/test_wx10_9_execution_plan.py",
         "services/decision-service/tests/test_wx11_1_calibration_dataset.py",
         "services/sahool-platform/api/agronomic_context_composer.py",
+        "services/sahool-platform/api/api_models.py",
         "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/crop_decision_bridge.py",
         "services/sahool-platform/api/decision_service_client.py",
@@ -3634,11 +3636,10 @@
         "services/sahool-platform/core/outcome_reconciler.py",
         "services/sahool-platform/core/work_order_from_recommendation.py",
         "services/sahool-platform/schemas/irrigation-contracts/v1.1-errata2/decision-evidence-envelope.schema.json",
-        "services/sahool-platform/schemas/irrigation-contracts/v1.1-errata2/evidence-chain.schema.json",
-        "services/sahool-platform/tests/test_crop_decision_bridge.py"
+        "services/sahool-platform/schemas/irrigation-contracts/v1.1-errata2/evidence-chain.schema.json"
       ],
       "source_evidence_count": 621,
-      "target_evidence_count": 218,
+      "target_evidence_count": 219,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3692,6 +3693,7 @@
         "services/decision-service/tests/test_wx11_1_calibration_dataset.py",
         "services/decision-service/tests/test_wx11_3_model_promotion_decision.py",
         "services/decision-service/tests/test_wx11_4_model_activation_request.py",
+        "services/sahool-platform/api/api_models.py",
         "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/crop_decision_bridge.py",
         "services/sahool-platform/api/decision_service_client.py",
@@ -3742,7 +3744,7 @@
         "shared/contracts/soil/p4.py",
         "shared/federated_agent_runtime.py"
       ],
-      "source_evidence_count": 218,
+      "source_evidence_count": 219,
       "target_evidence_count": 447,
       "static_supported": true,
       "runtime_verified": false
@@ -4003,5 +4005,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "889c3061a989864e5796a1162d5bee9229051acc929937400cacfad9e69ef181"
+  "content_sha256": "9429cf2e6f32629a566373c3ce0ca8cb6750814850b7a644e137cbbe14623ffc"
 }
