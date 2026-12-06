@@ -96,3 +96,36 @@ export function traceabilityToMarkdown(r: TraceabilityReport): string {
   if (!r.hasData) lines.push('_لا سجلّ كافٍ بعد لهذا الحقل._');
   return lines.join('\n');
 }
+
+// Read-only projection of the prescription owner's persisted season binding.
+// A field total, a legacy unresolved row, or a stale/foreign response is not season evidence.
+interface PrescriptionEvidence {
+  field_id: string;
+  total: number;
+  note_ar?: string;
+  prescriptions: readonly {
+    prescription_id: string;
+    field_id: string;
+    season_id?: string | null;
+    season_resolution_status?: string | null;
+  }[];
+}
+
+export function seasonPrescriptionCount(
+  fieldId: string | null | undefined,
+  season: { field_id: string; season_id: string } | null,
+  response: PrescriptionEvidence | null | undefined,
+): number | null {
+  if (!fieldId || !season || season.field_id !== fieldId || !season.season_id ||
+      !response || response.field_id !== fieldId || response.note_ar ||
+      !Array.isArray(response.prescriptions) || response.total !== response.prescriptions.length) return null;
+  const ids = new Set();
+  let count = 0;
+  for (const row of response.prescriptions) {
+    if (!row || row.field_id !== fieldId || typeof row.prescription_id !== 'string' ||
+        !row.prescription_id || ids.has(row.prescription_id)) return null;
+    ids.add(row.prescription_id);
+    if (row.season_id === season.season_id && row.season_resolution_status === 'resolved') count++;
+  }
+  return count;
+}

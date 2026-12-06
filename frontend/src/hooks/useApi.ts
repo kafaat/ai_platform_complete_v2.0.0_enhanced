@@ -2179,13 +2179,15 @@ export function useFieldPrescriptions(
   fieldId: string,
   enabled = true,
 ): UseQueryResult<PrescriptionListResponse> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = usePrecisionScope();
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useQuery<PrescriptionListResponse>({
-    queryKey: QK.savedPrescriptions(tid, fieldId),
-    queryFn:  () => fetchPrescriptions(fieldId),
+    queryKey: [...QK.savedPrescriptions(tid, fieldId), scope?.identity],
+    queryFn: scope && fieldId && enabled
+      ? ({ signal }) => fetchPrescriptions(fieldId, { signal, expectedAuthScope: scope.authScope })
+      : skipToken,
     staleTime:5 * 60_000,
     retry:    false,
-    enabled:  !!fieldId && enabled,
   });
 }
 

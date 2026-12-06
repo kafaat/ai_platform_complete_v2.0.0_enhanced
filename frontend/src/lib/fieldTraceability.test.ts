@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTraceabilityReport, traceabilityToMarkdown } from './fieldTraceability';
+import { buildTraceabilityReport, traceabilityToMarkdown, seasonPrescriptionCount } from './fieldTraceability';
 
 describe('buildTraceabilityReport', () => {
   it('has no data for an empty field (honest)', () => {
@@ -42,4 +42,311 @@ describe('buildTraceabilityReport', () => {
     expect(labels).not.toContain('الماء المُطبَّق'); // 0 mm omitted
     expect(labels).not.toContain('وصفات التطبيق المتغيّر'); // 0 omitted
   });
+});
+
+describe('seasonPrescriptionCount — owner evidence for two synthetic pivots', () => {
+  const cases = [
+  [
+    "two seasons plus legacy",
+    "pivot-a",
+    {
+      "field_id": "pivot-a",
+      "season_id": "wheat-2026"
+    },
+    {
+      "field_id": "pivot-a",
+      "total": 4,
+      "prescriptions": [
+        {
+          "prescription_id": "rx-a",
+          "field_id": "pivot-a",
+          "season_id": "wheat-2026",
+          "season_resolution_status": "resolved"
+        },
+        {
+          "prescription_id": "rx-b",
+          "field_id": "pivot-a",
+          "season_id": "wheat-2025",
+          "season_resolution_status": "resolved"
+        },
+        {
+          "prescription_id": "rx-c",
+          "field_id": "pivot-a",
+          "season_id": "wheat-2026",
+          "season_resolution_status": "unresolved"
+        },
+        {
+          "prescription_id": "rx-d",
+          "field_id": "pivot-a",
+          "season_id": null,
+          "season_resolution_status": "resolved"
+        }
+      ]
+    },
+    1
+  ],
+  [
+    "other pivot response",
+    "pivot-a",
+    {
+      "field_id": "pivot-a",
+      "season_id": "wheat-2026"
+    },
+    {
+      "field_id": "pivot-b",
+      "total": 1,
+      "prescriptions": [
+        {
+          "prescription_id": "rx-a",
+          "field_id": "pivot-a",
+          "season_id": "wheat-2026",
+          "season_resolution_status": "resolved"
+        }
+      ]
+    },
+    null
+  ],
+  [
+    "other pivot season",
+    "pivot-a",
+    {
+      "field_id": "pivot-b",
+      "season_id": "wheat-2026"
+    },
+    {
+      "field_id": "pivot-a",
+      "total": 1,
+      "prescriptions": [
+        {
+          "prescription_id": "rx-a",
+          "field_id": "pivot-a",
+          "season_id": "wheat-2026",
+          "season_resolution_status": "resolved"
+        }
+      ]
+    },
+    null
+  ],
+  [
+    "missing season",
+    "pivot-a",
+    null,
+    {
+      "field_id": "pivot-a",
+      "total": 1,
+      "prescriptions": [
+        {
+          "prescription_id": "rx-a",
+          "field_id": "pivot-a",
+          "season_id": "wheat-2026",
+          "season_resolution_status": "resolved"
+        }
+      ]
+    },
+    null
+  ],
+  [
+    "unavailable owner",
+    "pivot-a",
+    {
+      "field_id": "pivot-a",
+      "season_id": "wheat-2026"
+    },
+    {
+      "field_id": "pivot-a",
+      "total": 0,
+      "prescriptions": [],
+      "note_ar": "DATABASE_URL disabled"
+    },
+    null
+  ],
+  [
+    "missing response",
+    "pivot-a",
+    {
+      "field_id": "pivot-a",
+      "season_id": "wheat-2026"
+    },
+    null,
+    null
+  ],
+  [
+    "foreign row",
+    "pivot-a",
+    {
+      "field_id": "pivot-a",
+      "season_id": "wheat-2026"
+    },
+    {
+      "field_id": "pivot-a",
+      "total": 2,
+      "prescriptions": [
+        {
+          "prescription_id": "rx-a",
+          "field_id": "pivot-a",
+          "season_id": "wheat-2026",
+          "season_resolution_status": "resolved"
+        },
+        {
+          "prescription_id": "rx-b",
+          "field_id": "pivot-b",
+          "season_id": "wheat-2026",
+          "season_resolution_status": "resolved"
+        }
+      ]
+    },
+    null
+  ],
+  [
+    "duplicate identity",
+    "pivot-a",
+    {
+      "field_id": "pivot-a",
+      "season_id": "wheat-2026"
+    },
+    {
+      "field_id": "pivot-a",
+      "total": 2,
+      "prescriptions": [
+        {
+          "prescription_id": "rx-a",
+          "field_id": "pivot-a",
+          "season_id": "wheat-2026",
+          "season_resolution_status": "resolved"
+        },
+        {
+          "prescription_id": "rx-a",
+          "field_id": "pivot-a",
+          "season_id": "wheat-2026",
+          "season_resolution_status": "resolved"
+        }
+      ]
+    },
+    null
+  ],
+  [
+    "partial response",
+    "pivot-a",
+    {
+      "field_id": "pivot-a",
+      "season_id": "wheat-2026"
+    },
+    {
+      "field_id": "pivot-a",
+      "total": 3,
+      "prescriptions": [
+        {
+          "prescription_id": "rx-a",
+          "field_id": "pivot-a",
+          "season_id": "wheat-2026",
+          "season_resolution_status": "resolved"
+        }
+      ]
+    },
+    null
+  ],
+  [
+    "unresolved only",
+    "pivot-a",
+    {
+      "field_id": "pivot-a",
+      "season_id": "wheat-2026"
+    },
+    {
+      "field_id": "pivot-a",
+      "total": 1,
+      "prescriptions": [
+        {
+          "prescription_id": "rx-a",
+          "field_id": "pivot-a",
+          "season_id": "wheat-2026",
+          "season_resolution_status": "unresolved"
+        }
+      ]
+    },
+    0
+  ],
+  [
+    "explicit empty",
+    "pivot-a",
+    {
+      "field_id": "pivot-a",
+      "season_id": "wheat-2026"
+    },
+    {
+      "field_id": "pivot-a",
+      "total": 0,
+      "prescriptions": []
+    },
+    0
+  ],
+  [
+    "one resolved",
+    "pivot-a",
+    {
+      "field_id": "pivot-a",
+      "season_id": "wheat-2026"
+    },
+    {
+      "field_id": "pivot-a",
+      "total": 1,
+      "prescriptions": [
+        {
+          "prescription_id": "rx-a",
+          "field_id": "pivot-a",
+          "season_id": "wheat-2026",
+          "season_resolution_status": "resolved"
+        }
+      ]
+    },
+    1
+  ],
+  [
+    "missing field",
+    null,
+    {
+      "field_id": "pivot-a",
+      "season_id": "wheat-2026"
+    },
+    {
+      "field_id": "pivot-a",
+      "total": 1,
+      "prescriptions": [
+        {
+          "prescription_id": "rx-a",
+          "field_id": "pivot-a",
+          "season_id": "wheat-2026",
+          "season_resolution_status": "resolved"
+        }
+      ]
+    },
+    null
+  ],
+  [
+    "missing resolution",
+    "pivot-a",
+    {
+      "field_id": "pivot-a",
+      "season_id": "wheat-2026"
+    },
+    {
+      "field_id": "pivot-a",
+      "total": 1,
+      "prescriptions": [
+        {
+          "prescription_id": "rx-a",
+          "field_id": "pivot-a",
+          "season_id": "wheat-2026",
+          "season_resolution_status": null
+        }
+      ]
+    },
+    0
+  ]
+] as const;
+  for (const [name, fieldId, season, response, expected] of cases) {
+    it(name, () => {
+      expect(seasonPrescriptionCount(fieldId, season, response)).toBe(expected);
+    });
+  }
 });

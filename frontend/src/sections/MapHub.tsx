@@ -46,6 +46,7 @@ import FarmerMetricsCard from '../components/fieldview/FarmerMetricsCard';
 import ZoneVraEntryCard from '../components/fieldview/ZoneVraEntryCard';
 import FieldEconomicsCard from '../components/fieldview/FieldEconomicsCard';
 import { seasonWaterPeriod, seasonIrrigationMm } from '../lib/seasonWaterEvidence';
+import { seasonPrescriptionCount } from '../lib/fieldTraceability';
 import PumpingCostScenarioCard from '../components/fieldview/PumpingCostScenarioCard';
 import OperationsCenterCard from '../components/fieldview/OperationsCenterCard';
 import FieldWaterBrainCard from '../components/fieldview/FieldWaterBrainCard';
@@ -3008,7 +3009,9 @@ function MapHubCore() {
           completedOps={completedOps}
           irrigationMm={seasonWaterMm}
           irrigationPeriod={waterPeriod}
-          prescriptionCount={prescriptionsQ.data?.total ?? null}
+          prescriptionCount={seasonPrescriptionCount(fieldId,
+            seasonsQ.isError || seasonsQ.isPlaceholderData ? null : activeSeason,
+            prescriptionsQ.isError || prescriptionsQ.isPlaceholderData ? null : prescriptionsQ.data)}
         />
       )}
 
