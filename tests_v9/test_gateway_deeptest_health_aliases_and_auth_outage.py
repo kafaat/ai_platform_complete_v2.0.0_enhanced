@@ -172,6 +172,21 @@ def test_agriai_health_alias_keeps_its_network_allowlist():
     assert "allow all" not in access_rules(text)
 
 
+def test_indicators_metrics_alias_is_no_wider_than_root_metrics():
+    # Lab 1765-ci: the alias enforced auth_request only, so any valid JWT from any address read
+    # the indicators Prometheus output, while root /metrics (same backend) admits only internal
+    # addresses. The alias keeps auth and must carry the root block's exact allowlist.
+    def access_rules(block: str) -> list[str]:
+        return re.findall(r"\b((?:allow|deny)\s+[^;]+);", _uncommented(block))
+
+    alias = _exact(_conf(), "/api/indicators/metrics")
+    root = next(t for m, p, t in _locations(_tls_server(_conf())) if m == "" and p == "/metrics")
+    assert alias and "auth_request /_auth_verify;" in alias
+    assert "proxy_pass http://indicators_backend/metrics;" in root
+    assert access_rules(alias) == access_rules(root)
+    assert access_rules(alias)[-1] == "deny all"
+
+
 # ── ② real nginx ───────────────────────────────────────────────────────────
 
 
