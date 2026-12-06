@@ -39,9 +39,19 @@ it as NoData. Raster-masked samples, NaN, infinity, and values outside the decla
 range are masked from the derived image and excluded from the cloud-percentage
 denominator. They do not count as either a clear observation or a cloudy one.
 When a CLM supplement is present, its native NoData value 255 also invalidates
-the corresponding CLP observation, including CLP=0. An entirely unavailable CLP
-band produces no measured cloud percentage; an image with no valid output pixels
-is rejected by the existing raster quality gate.
+the corresponding CLP observation, including CLP=0. Without a CLP band, CLM=255
+is still NoData: the pixel is masked and left out of the cloud percentage, not
+counted as cloud.
+
+A NoData or out-of-range CLP pixel invalidates that pixel **even when its SCL
+class is valid** (for example SCL 4, vegetation). This is deliberate and
+fail-closed: once a request maps a CLP band, the pixel's cloud state is taken
+from CLP, and a missing CLP value is not replaced by the SCL classification.
+The pixel is masked from the product and excluded from the cloud-percentage
+denominator. A caller who wants SCL-only masking omits the `clp` mapping.
+
+An entirely unavailable CLP band produces no measured cloud percentage; an image
+with no valid output pixels is rejected by the existing raster quality gate.
 
 The actual source raster mask is retained when reading CLP, including during
 field clipping. SCL classes and the existing SCL-only path are unchanged.

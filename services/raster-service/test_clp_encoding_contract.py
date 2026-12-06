@@ -137,6 +137,13 @@ def test_clp_keeps_scl_shadow_snow_and_invalid_samples_masked():
     assert result.snow_pct == 25.0
 
 
+def test_clp_nodata_invalidates_a_pixel_even_when_scl_is_valid():
+    # Documented in CLP_ENCODING.md: fail-closed, no fallback to the SCL class.
+    result = _mask([0, np.nan, 101], "percent", scl=[4, 4, 4])
+    assert result.mask.tolist() == [[False, True, True]]
+    assert result.cloud_pct == 0.0
+
+
 def test_out_of_field_samples_do_not_change_clp_cloud_percentage():
     result = _mask([0, 60, 100], "percent", valid_mask=np.array([[True, True, False]]))
     assert result.cloud_pct == 50.0
