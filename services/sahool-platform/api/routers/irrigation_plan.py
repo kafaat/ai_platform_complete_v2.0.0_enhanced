@@ -52,6 +52,9 @@ class IrrigationPlanRequest(BaseModel):
     water_price_per_m3: float | None = None
     yield_value_per_ha: float | None = None
     decision_id: str | None = None  # نَسَب: يُمرَّر لإعادة استخدام السلسلة، أو يُسَكّ جديداً
+    # UI-04: آلة حاسبة عامّة. field_id يُقبَل ويُعاد كما ورد مع field_context_applied=false؛
+    # لا يُقرأ منه طقس ولا تربة ولا محصول، ولا يُسقَط بصمت.
+    field_id: str | None = None
 
 
 def compute_irrigation_plan(
@@ -105,6 +108,9 @@ def compute_irrigation_plan(
         "plan": plan_dict,
         "decision_id": did,
         "lineage": lineage_stage(did, "decision"),
+        # الخطّة محسوبة من المدخلات المُرسَلة وحدها؛ سياق الحقل لا يُحقن (قرار منتج معلَّق).
+        "field_id": req.field_id,
+        "field_context_applied": False,
     }
 
 
@@ -114,6 +120,10 @@ async def irrigation_plan_endpoint(
     user: UserSchema = Depends(get_current_user),
 ):
     """يخطّط الريّ ويلتقط القرار في السلسلة المُدامة تلقائيّاً عند المصدر.
+
+    آلة حاسبة عامّة: يحسب الموجِّه من المدخلات المُرسَلة (forecast/التربة/السياسة) وحدها، ولا يقرأ سياق الحقل
+    (طقسه أو تربته أو محصوله). ``field_id`` إن أُرسِل يُعاد كما ورد مع
+    ``field_context_applied=false``.
 
     يحسب الخطّة نقيّاً (compute_irrigation_plan) ثمّ يُدِيمها إن فُعِّل علم الإدامة التلقائيّة
     — فيُلتقَط قرار الريّ في سلسلة النَّسَب بلا نداء /decision/record منفصل. الصدق: أثر جانبيّ
