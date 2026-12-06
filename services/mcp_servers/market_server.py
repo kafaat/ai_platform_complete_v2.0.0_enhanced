@@ -596,7 +596,8 @@ async def tool_price_history(args: dict) -> dict:
     category = args["category"]
     raw_days = args.get("days", 90)
     # MCP arguments are untyped: int() would truncate 7.5 and read True as 1.
-    if isinstance(raw_days, str) and raw_days.strip().isdigit():
+    # isdecimal, not isdigit: "²" is a digit int() cannot read (it raised past the 422).
+    if isinstance(raw_days, str) and raw_days.strip().isdecimal():
         raw_days = int(raw_days)
     if isinstance(raw_days, bool) or not isinstance(raw_days, int) or raw_days < 1:
         raise HTTPException(422, "days must be a positive integer")

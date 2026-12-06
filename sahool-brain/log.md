@@ -11215,3 +11215,10 @@ The full local unit run exposed two additional test defects. The requirements co
   - وسياج `safe_env`.
   - وأُضيف مسح الترويسة إلى Helm.
 - **لم يُقَس:** عميل خاصّ عبر nginx حيّ، ومصدر 429. يقيسهما المختبر.
+
+### 2026-12-06 — #1764: مراجعة Devin الثانية
+
+- **عيب أمنيّ:** وكيل المنصّة (`service_proxy._filtered_headers`) يمرّر كلّ ترويسات العميل عدا قائمة منع، فكان سرّ الحافّة `X-Sahool-Edge-Token`، الذي يضعه nginx على مواقع المنصّة، يصل خدمات soil وedge وfield-forms وsegmentation.
+  - صار يُسقطه.
+  - الشاهد `services/sahool-platform/tests/test_proxy_never_relays_the_edge_token.py`: أحمر بلا الإصلاح، أخضر معه.
+- **`days`:** كان `isdigit()` يقبل `²`، ثمّ يفشل `int()` خارج مسار 422. صار `isdecimal()`.

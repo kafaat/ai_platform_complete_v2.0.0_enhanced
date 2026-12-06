@@ -433,7 +433,8 @@ def test_price_history_binds_the_interval_as_a_timedelta(market, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "days", ["abc", 7.5, True, 0, -3, None, "7.5", float("inf"), 1e999, -10_000_000_000]
+    "days",
+    ["abc", 7.5, True, 0, -3, None, "7.5", float("inf"), 1e999, -10_000_000_000, "²", "³0"],
 )
 def test_price_history_rejects_a_non_integer_window(market, monkeypatch, days):
     calls: list = []
