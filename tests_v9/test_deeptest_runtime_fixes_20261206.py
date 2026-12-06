@@ -50,7 +50,7 @@ def _load(name: str, path: Path, extra_paths: tuple[Path, ...] = ()):
 
 @pytest.fixture(scope="module")
 def rate_key():
-    return _load("_dt_rate_client_key", ROOT / "services/sahool-platform/api/rate_client_key.py")
+    return _load("_dt_forwarded_client", ROOT / "shared/security/forwarded_client.py")
 
 
 def test_forged_left_most_xff_cannot_select_the_rate_bucket(rate_key):
@@ -289,6 +289,7 @@ def _guard_repo(tmp_path: Path, name: str, content: str) -> subprocess.Completed
         cwd=repo,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
 
 

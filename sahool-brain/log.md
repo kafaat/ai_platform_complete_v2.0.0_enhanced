@@ -11155,7 +11155,7 @@ The full local unit run exposed two additional test defects. The requirements co
   - DT-02: حارس الأسرار.
   - DT-03 وDT-04: auth `/me` و`/logout`.
   - DT-05 وDT-06: market-mcp وcommand store.
-  - DT-07: مفتاح حدّ المنصّة (`api/rate_client_key.py`).
+  - DT-07: مفتاح حدّ المنصّة (`shared/security/forwarded_client.py`).
   - DT-21: مصفوفة المصادقة.
 - **الشاهد:** `tests_v9/test_deeptest_runtime_fixes_20261206.py`، 23 حالة؛ 21 تفشل على `33e7022c`، واثنتان ضوابط.
 - **الفجوات:** سُجِّلت في `gaps/registry.md`، ومنها DT-08 وDT-10 وDT-14 بقرار مالك، وDT-12 وDT-13 لطلب nginx منفصل.
