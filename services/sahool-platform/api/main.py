@@ -622,6 +622,7 @@ app.add_middleware(
 # تتبّع موزّع: معرّف ربط (Correlation-Id) لكلّ طلب — يُضبَط في السياق ويُعاد في
 # الاستجابة (انتشار عبر الخدمات/السجلّات). يستهلك core.correlation القائم.
 from api.correlation_middleware import CorrelationIdMiddleware  # noqa: E402
+from api.rate_client_key import rate_client_key  # noqa: E402 — DT-07
 
 app.add_middleware(CorrelationIdMiddleware)
 
@@ -637,15 +638,9 @@ _RATE_MAX_BUCKETS = 50000  # سقف المفاتيح — يمنع نموّ ال�
 
 
 def _rate_client_key(request) -> str:
-    """العميل الحقيقي خلف البروكسي: X-Forwarded-For (أوّل قفزة) ثمّ X-Real-IP،
-    وإلّا عنوان الاتّصال المباشر. nginx يضبطهما؛ بدونهما يُبكَّت الكلّ تحت IP
-    البروكسي ⇒ خنق عامّ خاطئ (ملاحظة المراجعة)."""
-    xff = request.headers.get("x-forwarded-for")
-    if xff:
-        return xff.split(",")[0].strip()
-    return request.headers.get("x-real-ip") or (
-        request.client.host if request.client else "unknown"
-    )
+    """العميل الحقيقي خلف البروكسي: أوّل عنصر غير موثوق من **يمين** X-Forwarded-For، ولا
+    يُقرأ XFF إلّا من نظيرٍ موثوق (DT-07: أوّل قفزة يكتبها العميل فتختار دلوه)."""
+    return rate_client_key(request)
 
 
 def _prune_rate_buckets(now: float) -> None:

@@ -10,8 +10,9 @@ import json
 import logging
 import math
 import os
+import uuid
 from contextlib import asynccontextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 import asyncpg
@@ -249,12 +250,23 @@ async def tool_search_products(args: dict) -> dict:
     return {"products": [record_to_dict(r) for r in rows], "count": len(rows)}
 
 
+def _is_uuid(value) -> bool:
+    try:
+        uuid.UUID(str(value))
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
 async def tool_get_supplier(args: dict) -> dict:
     tenant_id = args.get("tenant_id")
     sid = args.get("supplier_id")
     sname = args.get("supplier_name")
     if not sid and not sname:
         raise HTTPException(400, "supplier_id or supplier_name required")
+    if sid and not _is_uuid(sid):
+        # DT-06: a non-UUID id reached `$1::uuid` and asyncpg raised ⇒ 500. No row can match.
+        return {"supplier": None, "products": []}
     async with tenant_connection(tenant_id) as conn:
         if sid:
             row = await conn.fetchrow(
@@ -376,6 +388,8 @@ async def tool_create_procurement(args: dict) -> dict:
 async def tool_get_procurement_status(args: dict) -> dict:
     tenant_id = args.get("tenant_id")
     order_id = args["order_id"]
+    if not _is_uuid(order_id):
+        raise HTTPException(404, "Order not found")  # DT-06: was 500 from `$1::uuid`
     async with tenant_connection(tenant_id) as conn:
         row = await conn.fetchrow(
             "SELECT * FROM market_procurement_orders WHERE order_id=$1::uuid", order_id
@@ -574,7 +588,10 @@ async def tool_search_sales(args: dict) -> dict:
 async def tool_price_history(args: dict) -> dict:
     tenant_id = args.get("tenant_id")
     category = args["category"]
-    days = min(args.get("days", 90), 365)
+    try:
+        days = min(int(args.get("days", 90)), 365)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(422, "days must be an integer") from exc
     agg = args.get("aggregation", "weekly")
     trunc = {"daily": "day", "weekly": "week", "monthly": "month"}.get(agg, "week")
     async with tenant_connection(tenant_id) as conn:
@@ -590,7 +607,9 @@ async def tool_price_history(args: dict) -> dict:
             LIMIT 52
             """,
             category,
-            f"{days} days",
+            # DT-05: asyncpg binds `interval` from a timedelta; the string "90 days" raised
+            # DataError on every call (500).
+            timedelta(days=days),
         )
     return {
         "category": category,

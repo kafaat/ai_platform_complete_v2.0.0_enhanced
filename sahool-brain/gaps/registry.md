@@ -10084,3 +10084,27 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `services/sahool-platform/api/irrigation_authoritative_reservation.py:129` عند `6974a0ab8`؛ [خيط مراجعة #1735](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1735#discussion_r4784635572).
 - **الإصلاح:** يتحقق مسار الحجز من ربط العقدة وتصنيف المصدر تحت أقفال الصفوف بعد التفعيل وقبل التقييم والكتابة. تبقى الأقفال حتى إتمام معاملة الحجز.
 - **الشاهد:** أربع حالات PostgreSQL بدور تطبيق مقيّد أخفقت على الأساس ونجحت بالإصلاح. تقيس إعادة الربط وتغيير تصنيف المصدر قبل التحقق وبعده.
+
+## الاختبار الحيّ العميق 2026-12-06 (DT-01..DT-21) — ما أُصلح وما بقي
+
+- **المصدر:** `SAHOOL_API_Route_Trace_Audit_2026-12-05_DeepTest.xlsx`، ورقتا «نتائج الاختبار العميق» و«اختبار المستشار الذكيّ».
+  - نُفِّذ داخل البيئة الداخليّة الحيّة (تصحيح المالك) على رأس محلّيّ `26a8b844`، وهو 17 التزاماً فوق `33e7022c`.
+  - تُحقِّق من كلّ نتيجة مقابل شيفرة `33e7022c`.
+- **DT-01** (أسرار في `gpu-build.vars`، الالتزام المحلّيّ `4aaf3d53f`):
+  - GitHub لا يعرف الالتزام ولا الرأس (422)، والملفّ غير موجود على `main` (404).
+  - إزالته من التاريخ المحلّيّ وتدوير الاعتمادات إجراء مالك على جهازه.
+
+| المعرّف | الحالة | المصدر والأثر |
+|---|---|---|
+| SECRET-GUARD-BLIND-TO-VARS-AND-EXTENSIONLESS-CONFIG-01 | FIXED_IN_CODE (هذا الفرع) | DT-02. `scripts/ci/jwt_secret_configuration_guard.py` كان يقرأ الإسناد في `.sh/.ps1/.env/.yaml/.yml/.toml` وملفّات compose فقط، فمرّ `gpu-build.vars` بـ7 أسماء من `SECRET_NAMES`. صار يقرأ `ASSIGNMENT_SUFFIXES` والملفّات بلا امتداد و`.env*`. |
+| AUTH-ME-500-ON-TOKEN-WITHOUT-EMAIL-01 | FIXED_IN_CODE (هذا الفرع) | DT-03. `services/auth/routers/session.py:303` كان يفهرس `user[k]`. صار: مطالبات الهويّة (`sub`/`role`/`tenant_id`) إلزاميّة ⇒ 401، والوصفيّة null. |
+| AUTH-LOGOUT-500-ON-NON-OBJECT-JSON-01 | FIXED_IN_CODE (هذا الفرع) | DT-04. `session.py:291` كان يستدعي `body.get` على نصّ أو قائمة. الجسم غير الكائن يُعامَل كجسم بلا refresh token. |
+| MARKET-PRICE-HISTORY-INTERVAL-STRING-01 | FIXED_IN_CODE (هذا الفرع) | DT-05. `services/mcp_servers/market_server.py` كان يمرّر `f"{days} days"` إلى `$2::interval` ⇒ 500 دائماً. صار `timedelta`، و`days` غير الصحيح ⇒ 422. |
+| NON-UUID-PATH-ID-500-01 | FIXED_IN_CODE (هذا الفرع) | DT-06. `services/sahool-platform/api/command_store.py:128` وmarket-mcp للموردين والمشتريات. المعرّف غير UUID ⇒ لا يوجد (404) بلا استعلام. |
+| PLATFORM-RATE-LIMIT-KEYS-ON-CLIENT-WRITTEN-XFF-01 | FIXED_IN_CODE (هذا الفرع) | DT-07. `services/sahool-platform/api/main.py:640-648` كان يأخذ أوّل عنصر في XFF، و`nginx/proxy_params.conf:4` يُلحِق فقط. صار `api/rate_client_key.py`: أوّل عنصر غير موثوق من اليمين، ولا يُقرأ XFF إلّا من نظير موثوق (`PLATFORM_TRUSTED_PROXY_CIDRS`)، على قاعدة auth نفسها. |
+| ROUTE-AUTH-MATRIX-MISSES-EDGE-SYNC-ACTOR-01 | FIXED_IN_CODE (هذا الفرع) | DT-21. `scripts/ci/gen_route_auth_matrix.py` لم يعرف `edge_sync_actor` (`api/routers/edge.py:31`)، فأبلغ `POST /api/v1/edge/sync` غير محميّ خطأً. |
+| INTERNAL-SERVICES-TRUST-CLIENT-X-TENANT-ID-WITHOUT-TOKEN-01 | open — قرار معماريّ للمالك | DT-08 / AI-18. `ai-agronomist /v1/query` وKG `/v1/edges` وعشرة مسارات أخرى تقبل `X-Tenant-Id` وحده من داخل الشبكة. البوّابة تمسحه وتحقنه من JWT، فالخطر من أيّ حاوية داخليّة. الاقتراح: توكن خدمة أو تأكيد مستأجر موقَّع، كما في edge/field assertion keys. |
+| DOCKER-HEALTHCHECKS-PROBE-LIVENESS-NOT-READINESS-01 | open — قرار تشغيل | DT-10. فحوص compose تستدعي `/healthz`، فسبع خدمات تظهر healthy وهي `readyz=503` في البيئة الحيّة: ai-agronomist، rag-retrieval، sam2، field-segmentation، vegetation-analysis، ومتذبذبتان raster-service وfield-management. |
+| INTERNAL-MUTATORS-VALIDATE-BODY-BEFORE-IDENTITY-01 | open — مراجعة | DT-14. 165 مساراً داخليّاً مُغيِّراً تعيد 422 بمخطّط الحقول قبل أيّ فحص هويّة. يكشف المخطّط لا البيانات. الاقتراح: مصادقة على مستوى الراوتر. |
+| GATEWAY-AUTH-REQUEST-503-SURFACES-AS-500-01 | open — مسّ nginx، طلب منفصل | DT-12. `nginx/nginx.v9.conf:627-631`: `auth_request` بلا `error_page`. |
+| GATEWAY-PREFIX-REWRITE-HIDES-HEALTH-ROUTES-01 | open — مسّ nginx، طلب منفصل | DT-13. `/api/ai-agronomist/healthz/ai-provider` و`/api/agriai/healthz` و`/api/indicators/health` و`/api/indicators/metrics` تعيد 404 عبر البوّابة. |

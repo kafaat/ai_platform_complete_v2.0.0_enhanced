@@ -6864,6 +6864,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/sahool-platform/api/rate_client_key.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/sahool-platform/api/recommendations_hub.py",
     "kind": "backend"
   },
@@ -12185,6 +12189,10 @@
   },
   {
     "path": "tests_v9/test_decomposed_service_dockerfile_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_deeptest_runtime_fixes_20261206.py",
     "kind": "tests"
   },
   {

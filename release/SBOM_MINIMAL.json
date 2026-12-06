@@ -19615,7 +19615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "26c5fb0763457bcd49d33e10beddc31efce4ba577598b4f6b0af8b93e900dd33"
+          "content": "4b40b8f19b6322a4270a85295b0baaeac298c45c08e0c27e46db0a381f0496a4"
         }
       ],
       "name": "services/auth/routers/session.py",
@@ -22335,7 +22335,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4f0034cbfa11e630d9ff53c5db206635c99f564503b9932ced8425104366f813"
+          "content": "abd836d0d3558eec5d764619ff894dc3ad976da410afd0f56174832e62bfbf56"
         }
       ],
       "name": "services/mcp_servers/market_server.py",
@@ -26385,7 +26385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9e997452c2726e356dd16790209fc9e01bedf0e1d4c0f7cc7392a8467fa99ca3"
+          "content": "a616948c3907f6e4e4c99961b7c75cb638a0c89b94f2c14c9e5fd20ce02f5487"
         }
       ],
       "name": "services/sahool-platform/api/command_store.py",
@@ -27755,7 +27755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e5cdde435dbfecc8572dba962b458f6cf71e1032f3619427e1fcd40703630585"
+          "content": "b60d58f415eb473692171bc81ad76c80f57b9adcc7c2a94bb0ec41649bd76126"
         }
       ],
       "name": "services/sahool-platform/api/main.py",
@@ -28059,6 +28059,16 @@
         }
       ],
       "name": "services/sahool-platform/api/raster_service_client.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1759cde7144e3ba3445a5bfcb5c89fcbffe4ec2497f04cddc87fc57ee78dc33c"
+        }
+      ],
+      "name": "services/sahool-platform/api/rate_client_key.py",
       "type": "file"
     },
     {

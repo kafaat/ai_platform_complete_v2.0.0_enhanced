@@ -316,7 +316,7 @@
     },
     {
       "kind": "app",
-      "line": 132,
+      "line": 133,
       "module": "services.mcp_servers.market_server",
       "node_id": "services.mcp_servers.market_server:app",
       "route_count": 14,
@@ -3162,7 +3162,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "696e109b0af5a01f24be8fc9858ba4b0578fd6c8cfd232190b147454d6655f72",
+  "inventory_sha256": "6f04f21e458d6847808c1662e0ce92d38d93b81c605bc76b1439d284941e19c7",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
