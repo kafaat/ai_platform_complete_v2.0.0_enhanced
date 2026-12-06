@@ -70,6 +70,15 @@ def test_trusted_hops_on_the_right_are_skipped(rate_key):
     assert key == "198.51.100.9"
 
 
+def test_lan_clients_behind_the_gateway_keep_separate_buckets(rate_key):
+    gateway = "172.18.0.5"
+    a = rate_key.resolve_rate_client(gateway, ["192.168.1.10"])
+    b = rate_key.resolve_rate_client(gateway, ["192.168.1.11"])
+    assert (a, b) == ("192.168.1.10", "192.168.1.11")
+    assert rate_key.resolve_rate_client(gateway, ["192.168.1.10, 10.0.0.3"]) == "192.168.1.10"
+    assert rate_key.resolve_rate_client(gateway, []) == gateway
+
+
 def test_garbage_in_the_chain_falls_back_to_the_peer(rate_key):
     assert rate_key.resolve_rate_client("10.0.0.2", ["198.51.100.9, not-an-ip"]) == "10.0.0.2"
 
@@ -232,11 +241,21 @@ def test_price_history_binds_the_interval_as_a_timedelta(market, monkeypatch):
     assert args == ("fertilizer", timedelta(days=90))
 
 
-def test_price_history_rejects_a_non_integer_window(market, monkeypatch):
-    monkeypatch.setattr(market, "tenant_connection", _recording_connection([]))
+@pytest.mark.parametrize("days", ["abc", 7.5, True, 0, -3, None, "7.5"])
+def test_price_history_rejects_a_non_integer_window(market, monkeypatch, days):
+    calls: list = []
+    monkeypatch.setattr(market, "tenant_connection", _recording_connection(calls))
     with pytest.raises(HTTPException) as exc:
-        asyncio.run(market.tool_price_history({"category": "x", "days": "abc"}))
+        asyncio.run(market.tool_price_history({"category": "x", "days": days}))
     assert exc.value.status_code == 422
+    assert calls == []
+
+
+def test_price_history_accepts_an_integer_string_and_caps_the_window(market, monkeypatch):
+    calls: list = []
+    monkeypatch.setattr(market, "tenant_connection", _recording_connection(calls))
+    assert asyncio.run(market.tool_price_history({"category": "x", "days": "30"}))["days"] == 30
+    assert asyncio.run(market.tool_price_history({"category": "x", "days": 9999}))["days"] == 365
 
 
 def test_non_uuid_supplier_is_not_found_without_a_query(market, monkeypatch):

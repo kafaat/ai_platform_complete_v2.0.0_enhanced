@@ -588,10 +588,13 @@ async def tool_search_sales(args: dict) -> dict:
 async def tool_price_history(args: dict) -> dict:
     tenant_id = args.get("tenant_id")
     category = args["category"]
-    try:
-        days = min(int(args.get("days", 90)), 365)
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(422, "days must be an integer") from exc
+    raw_days = args.get("days", 90)
+    # MCP arguments are untyped: int() would truncate 7.5 and read True as 1.
+    if isinstance(raw_days, str) and raw_days.strip().isdigit():
+        raw_days = int(raw_days)
+    if isinstance(raw_days, bool) or not isinstance(raw_days, int) or raw_days < 1:
+        raise HTTPException(422, "days must be a positive integer")
+    days = min(raw_days, 365)
     agg = args.get("aggregation", "weekly")
     trunc = {"daily": "day", "weekly": "week", "monthly": "month"}.get(agg, "week")
     async with tenant_connection(tenant_id) as conn:

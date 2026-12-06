@@ -105,6 +105,7 @@ def resolve_rate_client(
     if peer_addr is None or not _is_trusted(peer_addr, nets):
         return peer_text
     elements = [e for value in forwarded_for for e in value.split(",")]
+    outermost: IPAddress | None = None
     for element in reversed(elements):
         addr = _address(element)
         if addr is None:
@@ -112,8 +113,12 @@ def resolve_rate_client(
             return peer_text
         if not _is_trusted(addr, nets):
             return str(addr)
-    # No XFF, or every hop is a trusted proxy: the nearest one is all we know.
-    return peer_text
+        outermost = addr
+    # Every hop is in a trusted range (a LAN client behind the compose gateway): the
+    # outermost one is the client. Keying on the peer would put every LAN client in the
+    # gateway's single bucket. A client inside a trusted range can already name any
+    # address by prepending it, so this grants nothing the trust list did not.
+    return str(outermost) if outermost is not None else peer_text
 
 
 def rate_client_key(request: Any) -> str:
