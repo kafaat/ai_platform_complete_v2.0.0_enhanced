@@ -129,3 +129,41 @@ export function seasonPrescriptionCount(
   }
   return count;
 }
+
+
+// A recommendation/task is not evidence that an agricultural activity was performed.
+// Use only the activity owner's explicit season binding and recorded performance date.
+// The owner endpoint returns a bounded recent list; this is evidence, not a full-season count.
+interface ActivityEvidence {
+  activity_id: string;
+  field_id: string;
+  season_id: string | null;
+  activity_type: string;
+  status: string;
+  performed_on: string | null;
+}
+
+export function seasonCompletedOperations(
+  fieldId: string | null | undefined,
+  season: { field_id: string; season_id: string } | null,
+  rows: readonly ActivityEvidence[] | null | undefined,
+  today: string,
+): TraceabilityOperation[] {
+  if (!fieldId || !season || season.field_id !== fieldId || !season.season_id ||
+      !Array.isArray(rows)) return [];
+  const ids = new Set();
+  const operations: TraceabilityOperation[] = [];
+  for (const row of rows) {
+    if (!row || row.field_id !== fieldId || typeof row.activity_id !== 'string' ||
+        !row.activity_id || ids.has(row.activity_id)) return [];
+    ids.add(row.activity_id);
+    if (row.season_id !== season.season_id || row.status !== 'done') continue;
+    const date = row.performed_on;
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const parsed = new Date(`${date}T00:00:00Z`);
+    if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date || date > today) continue;
+    if (typeof row.activity_type !== 'string' || !row.activity_type.trim()) continue;
+    operations.push({ label: row.activity_type, date });
+  }
+  return operations;
+}

@@ -30,7 +30,7 @@ import { buildProject, downloadProject, parseProjectFile, type SahoolMapView } f
 import { loadWorkspace, saveWorkspace } from '../lib/workspaceStorage';
 import { MAP_ENGINE } from '../lib/featureFlags';
 import { useSelectedField } from '../hooks/useSelectedField';
-import { useFieldDetail, useAlerts, useDevices, useWeatherForecast, useEquipment, useTasks, useCurrentNDVI, useFieldSoilMoisture, useSoilNRecommendation, useFieldPrescriptions, useFieldPhenology, useFieldStageActions, useFieldWaterEfficiency, useSeasons, useFarmLedgerSummary, useSeasonProfitability, useSeasonVariance, useSeasonEconomicState } from '../hooks/useApi';
+import { useFieldDetail, useAlerts, useDevices, useWeatherForecast, useEquipment, useTasks, useCurrentNDVI, useFieldSoilMoisture, useSoilNRecommendation, useFieldPrescriptions, useFieldPhenology, useFieldStageActions, useFieldWaterEfficiency, useSeasons, useFarmLedgerSummary, useSeasonProfitability, useSeasonVariance, useSeasonEconomicState, useActivities } from '../hooks/useApi';
 import { fieldRepresentativePoint, geomToPolygon } from '../lib/geo';
 import { kongApi, rasterApi, asApiError, apiErrorMessage, processFieldImageryDate, fetchFieldImageryAvailableDates, runHistoricalImageryBackfill, fetchHistoricalImageryBackfillStatus, isTerminalBackfillStatus, fieldCdseThumbnailUrl, cdseClipParams, fetchTerrainTileJson, fetchFieldContours, hillshadeTileUrl, slopeTileUrl, fetchSoilTileJson, soilTileUrl, fetchSoilSamplingPlan, type FieldImageryDateOption, type TerrainTileJson, type FieldContours, type SoilProperty, type SoilTileJson } from '../services/api';
 import { toastStore } from '../services/websocket';
@@ -46,7 +46,7 @@ import FarmerMetricsCard from '../components/fieldview/FarmerMetricsCard';
 import ZoneVraEntryCard from '../components/fieldview/ZoneVraEntryCard';
 import FieldEconomicsCard from '../components/fieldview/FieldEconomicsCard';
 import { seasonWaterPeriod, seasonIrrigationMm } from '../lib/seasonWaterEvidence';
-import { seasonPrescriptionCount } from '../lib/fieldTraceability';
+import { seasonPrescriptionCount, seasonCompletedOperations } from '../lib/fieldTraceability';
 import PumpingCostScenarioCard from '../components/fieldview/PumpingCostScenarioCard';
 import OperationsCenterCard from '../components/fieldview/OperationsCenterCard';
 import FieldWaterBrainCard from '../components/fieldview/FieldWaterBrainCard';
@@ -1465,11 +1465,13 @@ function MapHubCore() {
   // بعد الاختيار لا يعود 409، فتبقى قائمة العملات المحفوظة للتبديل بينها.
   const seasonCurrencies = profitabilityQ.data?.mixed_currency ?? varianceQ.data?.mixed_currency
     ?? economicStateQ.data?.mixed_currency ?? (pickedForSeason ? ledgerCurrency.currencies : null);
-  const completedOps = useMemo(
-    () => (tasksQ.data?.tasks ?? [])
-      .filter((t) => t.field_id === fieldId && t.status === 'completed')
-      .map((t) => ({ label: t.task_type, date: t.recommended_date })),
-    [tasksQ.data, fieldId],
+  // Activities are owner-recorded evidence; completed tasks may still only have a recommendation date.
+  const activitiesQ = useActivities(expertMode ? (fieldId ?? undefined) : undefined);
+  const completedOps = seasonCompletedOperations(
+    fieldId,
+    seasonsQ.isError || seasonsQ.isPlaceholderData ? null : activeSeason,
+    activitiesQ.isError || activitiesQ.isPlaceholderData ? null : activitiesQ.data,
+    new Date().toISOString().slice(0, 10),
   );
   // توفّر الأدلّة الحقيقيّ لطبقة الأهداف — يُحسَب من الاستعلامات الحيّة فقط (لا افتراض تفاؤليّ):
   // كلّ مصدر = true حين تكون بياناته حاضرة فعلاً، وإلّا يُترَك false فتمنع اللوحةُ الإجراءَ بصدق.
@@ -1480,7 +1482,7 @@ function MapHubCore() {
     alerts: Array.isArray(alertsQ.data),
     tasks: Array.isArray(tasksQ.data?.tasks),
     // لا نعتبر crop/area وحدها «سجلّات»؛ الربحيّة تحتاج أثراً تشغيليّاً فعليّاً (عمليّات
-    // مكتملة أو قياس كفاءة ماء) — يمنع فتح هدف الربحيّة بدليل وهميّ.
+    // مسجّلة للموسم أو قياس كفاءة ماء) — يمنع فتح هدف الربحيّة بدليل وهميّ.
     records: completedOps.length > 0 || seasonWaterMm !== null,
     // جاهزيّة مسار المناطق: مناطق محفوظة فعلاً أو صور جاهزة لبناء مناطق جديدة.
     zones: zonePersisted.length > 0 || imageryReadyCount > 0,

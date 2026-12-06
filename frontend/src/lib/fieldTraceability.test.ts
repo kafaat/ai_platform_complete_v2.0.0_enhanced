@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTraceabilityReport, traceabilityToMarkdown, seasonPrescriptionCount } from './fieldTraceability';
+import { buildTraceabilityReport, traceabilityToMarkdown, seasonPrescriptionCount, seasonCompletedOperations } from './fieldTraceability';
 
 describe('buildTraceabilityReport', () => {
   it('has no data for an empty field (honest)', () => {
@@ -349,4 +349,44 @@ describe('seasonPrescriptionCount — owner evidence for two synthetic pivots', 
       expect(seasonPrescriptionCount(fieldId, season, response)).toBe(expected);
     });
   }
+});
+
+
+describe('seasonCompletedOperations', () => {
+  it("actual date, not scheduled", () => {
+    expect(seasonCompletedOperations('pivot-a', {"field_id":"pivot-a","season_id":"wheat-2026"}, [{"activity_id":"a","field_id":"pivot-a","season_id":"wheat-2026","activity_type":"fertilization","status":"done","performed_on":"2026-11-25"}], '2026-12-06')).toEqual([{"label":"fertilization","date":"2026-11-25"}]);
+  });
+  it("other season", () => {
+    expect(seasonCompletedOperations('pivot-a', {"field_id":"pivot-a","season_id":"wheat-2026"}, [{"activity_id":"a","field_id":"pivot-a","season_id":"wheat-2025","activity_type":"fertilization","status":"done","performed_on":"2026-11-25"}], '2026-12-06')).toEqual([]);
+  });
+  it("unbound", () => {
+    expect(seasonCompletedOperations('pivot-a', {"field_id":"pivot-a","season_id":"wheat-2026"}, [{"activity_id":"a","field_id":"pivot-a","season_id":null,"activity_type":"fertilization","status":"done","performed_on":"2026-11-25"}], '2026-12-06')).toEqual([]);
+  });
+  it("planned", () => {
+    expect(seasonCompletedOperations('pivot-a', {"field_id":"pivot-a","season_id":"wheat-2026"}, [{"activity_id":"a","field_id":"pivot-a","season_id":"wheat-2026","activity_type":"fertilization","status":"planned","performed_on":"2026-11-25"}], '2026-12-06')).toEqual([]);
+  });
+  it("missing completion", () => {
+    expect(seasonCompletedOperations('pivot-a', {"field_id":"pivot-a","season_id":"wheat-2026"}, [{"activity_id":"a","field_id":"pivot-a","season_id":"wheat-2026","activity_type":"fertilization","status":"done","performed_on":null}], '2026-12-06')).toEqual([]);
+  });
+  it("future", () => {
+    expect(seasonCompletedOperations('pivot-a', {"field_id":"pivot-a","season_id":"wheat-2026"}, [{"activity_id":"a","field_id":"pivot-a","season_id":"wheat-2026","activity_type":"fertilization","status":"done","performed_on":"2026-12-07"}], '2026-12-06')).toEqual([]);
+  });
+  it("invalid calendar", () => {
+    expect(seasonCompletedOperations('pivot-a', {"field_id":"pivot-a","season_id":"wheat-2026"}, [{"activity_id":"a","field_id":"pivot-a","season_id":"wheat-2026","activity_type":"fertilization","status":"done","performed_on":"2026-02-30"}], '2026-12-06')).toEqual([]);
+  });
+  it("foreign field", () => {
+    expect(seasonCompletedOperations('pivot-a', {"field_id":"pivot-a","season_id":"wheat-2026"}, [{"activity_id":"a","field_id":"pivot-a","season_id":"wheat-2026","activity_type":"fertilization","status":"done","performed_on":"2026-11-25"},{"activity_id":"b","field_id":"pivot-b","season_id":"wheat-2026","activity_type":"fertilization","status":"done","performed_on":"2026-11-25"}], '2026-12-06')).toEqual([]);
+  });
+  it("duplicate ID", () => {
+    expect(seasonCompletedOperations('pivot-a', {"field_id":"pivot-a","season_id":"wheat-2026"}, [{"activity_id":"a","field_id":"pivot-a","season_id":"wheat-2026","activity_type":"fertilization","status":"done","performed_on":"2026-11-25"},{"activity_id":"a","field_id":"pivot-a","season_id":"wheat-2026","activity_type":"fertilization","status":"done","performed_on":"2026-11-25"}], '2026-12-06')).toEqual([]);
+  });
+  it("foreign season object", () => {
+    expect(seasonCompletedOperations('pivot-a', {"field_id":"pivot-b","season_id":"wheat-2026"}, [{"activity_id":"a","field_id":"pivot-a","season_id":"wheat-2026","activity_type":"fertilization","status":"done","performed_on":"2026-11-25"}], '2026-12-06')).toEqual([]);
+  });
+  it("missing response", () => {
+    expect(seasonCompletedOperations('pivot-a', {"field_id":"pivot-a","season_id":"wheat-2026"}, null, '2026-12-06')).toEqual([]);
+  });
+  it("mixed valid and history", () => {
+    expect(seasonCompletedOperations('pivot-a', {"field_id":"pivot-a","season_id":"wheat-2026"}, [{"activity_id":"a","field_id":"pivot-a","season_id":"wheat-2026","activity_type":"fertilization","status":"done","performed_on":"2026-11-25"},{"activity_id":"b","field_id":"pivot-a","season_id":"wheat-2025","activity_type":"fertilization","status":"done","performed_on":"2026-11-25"}], '2026-12-06')).toEqual([{"label":"fertilization","date":"2026-11-25"}]);
+  });
 });

@@ -2326,12 +2326,14 @@ export function useCompleteTask() {
 // ربط حيّ بلا fallback وهميّ: عند الخطأ (503 DB / 404 حقل / 403) يُرفض الاستعلام
 // لتعرض الواجهة حالة صادقة (StateViews). مُفعَّل فقط عند وجود fieldId.
 export function useActivities(fieldId?: string): UseQueryResult<Activity[], Error> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = usePrecisionScope();
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useQuery<Activity[], Error>({
-    queryKey: QK.activities(tid, fieldId ?? 'none'),
-    queryFn:  () => fetchActivities(fieldId as string),
+    queryKey: [...QK.activities(tid, fieldId ?? 'none'), scope?.identity],
+    queryFn: scope && fieldId
+      ? ({ signal }) => fetchActivities(fieldId, { signal, expectedAuthScope: scope.authScope })
+      : skipToken,
     staleTime:2 * 60_000,
-    enabled:  !!fieldId,
   });
 }
 

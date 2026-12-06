@@ -1981,8 +1981,11 @@ export interface ActivityCreateInput {
   season_id?:    string;
 }
 
-export const fetchActivities = (fieldId: string): Promise<Activity[]> =>
-  kongApi.get<Activity[]>(`/api/v1/fields/${fieldId}/activities`).then(r => (Array.isArray(r.data) ? r.data : []));
+export const fetchActivities = (
+  fieldId: string,
+  config?: Parameters<typeof kongApi.get>[1],
+): Promise<Activity[]> =>
+  kongApi.get<Activity[]>(`/api/v1/fields/${fieldId}/activities`, config).then(r => (Array.isArray(r.data) ? r.data : []));
 
 export const createActivity = (
   fieldId: string,
