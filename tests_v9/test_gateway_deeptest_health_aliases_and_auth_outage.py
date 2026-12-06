@@ -134,6 +134,24 @@ def test_upstream_500_is_not_intercepted_on_service_locations(selector):
         assert "proxy_intercept_errors on" not in text, selector
 
 
+def _uncommented(text: str) -> str:
+    return "\n".join(line.split("#", 1)[0] for line in text.splitlines())
+
+
+def test_no_location_on_the_tls_server_intercepts_upstream_errors():
+    # Lab 1765-v2 mutant K14: ``proxy_intercept_errors on`` inside the platform /api/v1/
+    # location survived the per-selector test above. DT-12 rewrites only nginx's own 5xx
+    # (``error_page`` without interception), so no API location may turn interception on.
+    # The one exception is the SPA root: it intercepts the frontend's 404 to serve
+    # index.html, and is allowed only while that is its sole error_page.
+    hits = {}
+    for mod, pat, text in _locations(_tls_server(_conf())):
+        body = _uncommented(text)
+        if re.search(r"proxy_intercept_errors\s+on\s*;", body):
+            hits[f"{mod} {pat}".strip()] = re.findall(r"error_page\s+[^;]+;", body)
+    assert hits == {"/": ["error_page 404 = @spa_fallback;"]}
+
+
 def test_agriai_health_alias_keeps_its_network_allowlist():
     # Lab 1765-v1 mutant K10: without auth_request, the allowlist is this location's only
     # control; removing it answered a public client with 200.
@@ -143,6 +161,15 @@ def test_agriai_health_alias_keeps_its_network_allowlist():
     allow = re.search(r"allow 127\.0\.0\.1;.*?deny all;", text)
     assert allow, text
     assert allow.group(0) in prefix, "the alias must allow exactly what /api/agriai/ allows"
+
+    # Lab 1765-v2 mutant K15: a leading ``allow all;`` kept the sequence above present while
+    # widening it. nginx applies the first matching rule, so the whole ordered list must match.
+    def access_rules(block: str) -> list[str]:
+        return re.findall(r"\b((?:allow|deny)\s+[^;]+);", _uncommented(block))
+
+    assert access_rules(text) == access_rules(prefix)
+    assert access_rules(text)[-1] == "deny all"
+    assert "allow all" not in access_rules(text)
 
 
 # ── ② real nginx ───────────────────────────────────────────────────────────
