@@ -4387,6 +4387,15 @@
     "kind": "backend",
     "candidates": [
       {
+        "capability_id": "WX-002",
+        "score": 10,
+        "signals": [
+          "content:forecast",
+          "content:Weather forecast",
+          "dedup:Weather forecast=weather forecast"
+        ]
+      },
+      {
         "capability_id": "FM-005",
         "score": 10,
         "signals": [
@@ -4408,14 +4417,6 @@
         "signals": [
           "content:NDMI",
           "dedup:NDMI=ndmi"
-        ]
-      },
-      {
-        "capability_id": "SAT-003",
-        "score": 8,
-        "signals": [
-          "content:NDVI",
-          "dedup:NDVI=ndvi"
         ]
       }
     ]
@@ -6288,6 +6289,29 @@
         "signals": [
           "content:farm",
           "content:farms"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_field_state_projection.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SEC-001",
+        "score": 10,
+        "signals": [
+          "content:rls",
+          "content:row level security"
+        ]
+      },
+      {
+        "capability_id": "WX-002",
+        "score": 9,
+        "signals": [
+          "content:forecast",
+          "content:Weather forecast",
+          "dedup:Weather forecast=weather forecast"
         ]
       }
     ]

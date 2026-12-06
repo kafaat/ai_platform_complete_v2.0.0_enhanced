@@ -1,13 +1,13 @@
 id,title,domain,owner,services,apis,tests,ui_consumers,mobile_consumers,evidence,traceability_score,gaps
-DEC-001,Decision evidence,decision,decision-service,1,26,25,2,0,6,83,mobile
+DEC-001,Decision evidence,decision,decision-service,1,27,25,2,0,6,83,mobile
 DEC-002,Decision candidate,decision,decision-service,1,3,7,0,0,2,67,"ui,mobile"
-DEC-003,Human approval,decision,decision-service,1,29,25,0,1,8,83,ui
+DEC-003,Human approval,decision,decision-service,1,30,25,0,1,10,83,ui
 DEC-004,Execution request,decision,decision-service,1,9,4,0,0,2,67,"ui,mobile"
 DEC-005,Dispatch authorization,decision,decision-service,1,18,18,0,0,5,67,"ui,mobile"
 DEC-006,Execution receipt,decision,decision-service,1,1,2,0,0,1,67,"ui,mobile"
 DEC-007,Outcome recording,decision,decision-service,1,13,14,0,0,5,67,"ui,mobile"
 DEC-008,Learning attribution,decision,decision-service,1,4,1,0,1,1,83,ui
-DEC-009,Model calibration,decision,decision-service,1,21,13,1,0,5,83,mobile
+DEC-009,Model calibration,decision,decision-service,1,23,13,1,0,9,83,mobile
 DEC-010,Model lifecycle and activation,decision,decision-service,1,11,10,0,0,7,67,"ui,mobile"
 FM-001,Tenant and organization management,farm_management,auth+field-management-service,2,36,25,1,9,8,100,
 FM-002,Farm registry,farm_management,field-management-service,1,37,25,0,20,5,83,ui
@@ -17,7 +17,7 @@ FM-005,Crop and cultivar catalog,farm_management,UNASSIGNED,0,25,25,0,11,8,50,"s
 FM-006,Farm economics,farm_management,UNASSIGNED,0,15,16,1,0,9,50,"service,mobile,owner"
 FM-007,Inventory and procurement,farm_management,UNASSIGNED,0,7,17,1,8,5,67,"service,owner"
 FM-008,ERP integration,farm_management,erp-bridge,1,14,13,0,0,5,67,"ui,mobile"
-GIS-001,Field geometry validation,gis,field-management-service,1,36,25,1,6,5,100,
+GIS-001,Field geometry validation,gis,field-management-service,1,36,25,1,6,7,100,
 GIS-002,Map layers,gis,raster-service,1,11,25,1,14,7,100,
 GIS-003,Terrain and DEM,gis,raster-service,1,11,12,0,0,6,67,"ui,mobile"
 GIS-004,Spatial analytics,gis,raster-service,1,2,9,0,0,6,67,"ui,mobile"
@@ -54,8 +54,8 @@ SAT-003,NDVI,satellite,raster-service+vegetation-analysis-service,2,3,14,1,0,5,8
 SAT-004,NDMI,satellite,raster-service+vegetation-analysis-service,2,0,0,0,0,0,33,"api,test,ui,mobile"
 SAT-005,Cloud screening,satellite,raster-service,1,31,9,0,0,5,67,"ui,mobile"
 SAT-006,Historical imagery timeline,satellite,raster-service,1,16,25,1,0,5,83,mobile
-SAT-007,Change detection,satellite,raster-service,1,5,7,0,0,2,67,"ui,mobile"
-SAT-008,Stress zones,satellite,vegetation-analysis-service,1,5,11,0,0,5,67,"ui,mobile"
+SAT-007,Change detection,satellite,raster-service,1,6,7,0,0,2,67,"ui,mobile"
+SAT-008,Stress zones,satellite,vegetation-analysis-service,1,6,11,0,0,7,67,"ui,mobile"
 SAT-009,COG persistence and tiling,satellite,raster-service,1,40,25,0,7,6,83,ui
 SEC-001,Tenant RLS,security,field-management-service,1,0,25,0,0,5,50,"api,ui,mobile"
 SEC-002,Signed tenant assertion,security,field-management-service,1,0,3,0,0,5,50,"api,ui,mobile"

@@ -295,12 +295,13 @@ sahool-platform.calendars.regional-profiles,query,sahool-platform,GET /api/v1/ca
 sahool-platform.calendars.today,query,sahool-platform,GET /api/v1/calendars/today,frontend,route,False
 sahool-platform.calibration,query,sahool-platform,GET /api/v1/calibration,frontend,route,False
 sahool-platform.calibration.feedback,command,sahool-platform,POST /api/v1/calibration/feedback,frontend,route,False
+sahool-platform.calibration.fields.field_id,command,sahool-platform,POST /api/v1/calibration/fields/{field_id}/irrigation-raw,frontend,route,False
 sahool-platform.calibration.overrides.all,query,sahool-platform,GET /api/v1/calibration/overrides/all,frontend,route,False
 sahool-platform.calibration.region,query,sahool-platform,GET /api/v1/calibration/{region},frontend,route,False
 sahool-platform.calibration.region.adapt,command,sahool-platform,POST /api/v1/calibration/{region}/adapt,frontend,route,False
 sahool-platform.calibration.region.adapt-from-evidence,command,sahool-platform,POST /api/v1/calibration/{region}/adapt-from-evidence|POST /api/v1/calibration/{region}/adapt-from-evidence/apply,frontend,route,False
 sahool-platform.calibration.region.audit,query,sahool-platform,GET /api/v1/calibration/{region}/audit,frontend,route,False
-sahool-platform.calibration.region.evidence,mixed,sahool-platform,GET /api/v1/calibration/{region}/evidence/persisted|POST /api/v1/calibration/{region}/evidence,frontend,route,False
+sahool-platform.calibration.region.evidence,mixed,sahool-platform,GET /api/v1/calibration/{region}/evidence/persisted|POST /api/v1/calibration/{region}/evidence|POST /api/v1/calibration/{region}/evidence/review,frontend,route,False
 sahool-platform.calibration.region.override,command,sahool-platform,DELETE /api/v1/calibration/{region}/override|POST /api/v1/calibration/{region}/override,frontend,route,False
 sahool-platform.calibration.region.propose-values,command,sahool-platform,POST /api/v1/calibration/{region}/propose-values,frontend,route,False
 sahool-platform.calibration.region.resolved,query,sahool-platform,GET /api/v1/calibration/{region}/resolved,frontend,route,False

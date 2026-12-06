@@ -739,10 +739,10 @@
     },
     {
       "kind": "router",
-      "line": 32,
+      "line": 43,
       "module": "services.sahool-platform.api.routers.calibration",
       "node_id": "services.sahool-platform.api.routers.calibration:router",
-      "route_count": 14,
+      "route_count": 16,
       "statically_reachable": false,
       "symbol": "router"
     },
@@ -1459,7 +1459,7 @@
     },
     {
       "kind": "router",
-      "line": 32,
+      "line": 38,
       "module": "services.sahool-platform.api.routers.learning",
       "node_id": "services.sahool-platform.api.routers.learning:router",
       "route_count": 5,
@@ -1567,7 +1567,7 @@
     },
     {
       "kind": "router",
-      "line": 20,
+      "line": 22,
       "module": "services.sahool-platform.api.routers.nutrients",
       "node_id": "services.sahool-platform.api.routers.nutrients:router",
       "route_count": 1,
@@ -3162,7 +3162,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "696e109b0af5a01f24be8fc9858ba4b0578fd6c8cfd232190b147454d6655f72",
+  "inventory_sha256": "eecf1c62e298ac447639afef04517b8a106259ac8f4a6eacb3055843e6119fd5",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -3708,10 +3708,10 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 32,
+      "line": 43,
       "module": "services.sahool-platform.api.routers.calibration",
       "node_id": "services.sahool-platform.api.routers.calibration:router",
-      "route_count": 14,
+      "route_count": 16,
       "safe_to_delete": false,
       "symbol": "router"
     },
@@ -4508,7 +4508,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 32,
+      "line": 38,
       "module": "services.sahool-platform.api.routers.learning",
       "node_id": "services.sahool-platform.api.routers.learning:router",
       "route_count": 5,
@@ -4628,7 +4628,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 20,
+      "line": 22,
       "module": "services.sahool-platform.api.routers.nutrients",
       "node_id": "services.sahool-platform.api.routers.nutrients:router",
       "route_count": 1,

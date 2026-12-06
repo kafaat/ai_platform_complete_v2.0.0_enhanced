@@ -15,16 +15,16 @@
 
 | Order | Stage | Primary owner | Evidence files |
 |---:|---|---|---:|
-| 1 | `evidence` | `sahool-platform` | 875 |
-| 2 | `candidate` | `sahool-platform` | 620 |
-| 3 | `decision` | `sahool-platform` | 217 |
-| 4 | `review` | `sahool-platform` | 441 |
+| 1 | `evidence` | `sahool-platform` | 878 |
+| 2 | `candidate` | `sahool-platform` | 621 |
+| 3 | `decision` | `sahool-platform` | 218 |
+| 4 | `review` | `sahool-platform` | 447 |
 | 5 | `plan` | `decision-service` | 52 |
 | 6 | `authorization` | `sahool-platform` | 310 |
 | 7 | `request` | `decision-service` | 51 |
 | 8 | `receipt` | `decision-service` | 54 |
-| 9 | `outcome` | `sahool-platform` | 65 |
-| 10 | `learning` | `sahool-platform` | 426 |
+| 9 | `outcome` | `sahool-platform` | 66 |
+| 10 | `learning` | `sahool-platform` | 433 |
 
 ## Remaining static gaps
 

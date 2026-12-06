@@ -5020,6 +5020,26 @@
     },
     {
       "approval_required": false,
+      "capability_id": "sahool-platform.calibration.fields.field_id",
+      "consumers": [
+        "frontend"
+      ],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "POST /api/v1/calibration/fields/{field_id}/irrigation-raw"
+      ],
+      "idempotency_required": false,
+      "kind": "command",
+      "owner": "sahool-platform",
+      "producer": "sahool-platform",
+      "required_context": [
+        "field",
+        "tenant"
+      ]
+    },
+    {
+      "approval_required": false,
       "capability_id": "sahool-platform.calibration.overrides.all",
       "consumers": [
         "frontend"
@@ -5124,7 +5144,8 @@
       "derived_from": "route",
       "entrypoints": [
         "GET /api/v1/calibration/{region}/evidence/persisted",
-        "POST /api/v1/calibration/{region}/evidence"
+        "POST /api/v1/calibration/{region}/evidence",
+        "POST /api/v1/calibration/{region}/evidence/review"
       ],
       "idempotency_required": false,
       "kind": "mixed",
@@ -17902,20 +17923,20 @@
   ],
   "counts": {
     "backend_components": 33,
-    "capabilities": 844,
+    "capabilities": 845,
     "capabilities_approval_gated": 6,
-    "capabilities_field_scoped": 99,
+    "capabilities_field_scoped": 100,
     "capabilities_idempotent": 76,
     "capabilities_season_scoped": 10,
-    "capabilities_tenant_scoped": 481,
+    "capabilities_tenant_scoped": 482,
     "components": 37,
     "cross_service_duplicate_method_paths": 12,
     "duplicate_groups_classified": 12,
     "indicator_products": 34,
     "ownership_conflicts": 0,
-    "route_rows": 1179,
+    "route_rows": 1181,
     "ui_waivers": 53,
-    "unique_method_path": 1056
+    "unique_method_path": 1058
   },
   "cross_service_duplicate_method_paths": [
     {
@@ -18177,7 +18198,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "46bc20b71c6d12a37c55eacde71327cdf072f5214fd7be83940e79030d713194",
+  "fingerprint": "65dc4ff50415ee306dc45229677c8751eebd5bd9c8aa54aca79270d7b921c4e4",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18231,16 +18252,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1175,
+      "edge_count": 1184,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 47,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 644,
+        "READS": 652,
         "ROUTES_TO": 82,
-        "WRITES": 395
+        "WRITES": 396
       }
     },
     "u3_wiring_ownership": {

@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 625
   },
-  "inventory_sha256": "94c0edcdada0b9f9f07187058cf5eb312656a5364f2a20f5bb2c43e31f1fd145",
+  "inventory_sha256": "f3f5e39dee44a50fdf54d1fe8d1d0444368331eda21550fb6f16ad8c79da62b8",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "5f56aa32c6fff92cb738f8c02e4d252896bd197936a3ebdd3732441da2ede16e"
+    "policy_sha256": "97837ee346e7f2ee9fe5a1688e7d4f6ac64c62da27ee29a2f5758ac676e69e71"
   },
   "routes": [
     {
@@ -42,7 +42,7 @@
     {
       "classification": "domain",
       "function": "delete_region_override",
-      "line": 615,
+      "line": 613,
       "method": "DELETE",
       "path": "/api/v1/calibration/{region}/override",
       "source": "api/routers/calibration.py"
@@ -370,7 +370,7 @@
     {
       "classification": "domain",
       "function": "list_calibration",
-      "line": 112,
+      "line": 110,
       "method": "GET",
       "path": "/api/v1/calibration",
       "source": "api/routers/calibration.py"
@@ -378,7 +378,7 @@
     {
       "classification": "domain",
       "function": "list_region_overrides",
-      "line": 582,
+      "line": 580,
       "method": "GET",
       "path": "/api/v1/calibration/overrides/all",
       "source": "api/routers/calibration.py"
@@ -386,7 +386,7 @@
     {
       "classification": "domain",
       "function": "get_region_calibration",
-      "line": 123,
+      "line": 121,
       "method": "GET",
       "path": "/api/v1/calibration/{region}",
       "source": "api/routers/calibration.py"
@@ -394,7 +394,7 @@
     {
       "classification": "domain",
       "function": "get_region_calibration_audit",
-      "line": 661,
+      "line": 659,
       "method": "GET",
       "path": "/api/v1/calibration/{region}/audit",
       "source": "api/routers/calibration.py"
@@ -402,7 +402,7 @@
     {
       "classification": "domain",
       "function": "get_persisted_region_evidence",
-      "line": 197,
+      "line": 195,
       "method": "GET",
       "path": "/api/v1/calibration/{region}/evidence/persisted",
       "source": "api/routers/calibration.py"
@@ -410,7 +410,7 @@
     {
       "classification": "domain",
       "function": "get_resolved_region_calibration",
-      "line": 553,
+      "line": 551,
       "method": "GET",
       "path": "/api/v1/calibration/{region}/resolved",
       "source": "api/routers/calibration.py"
@@ -3010,7 +3010,7 @@
     {
       "classification": "domain",
       "function": "compute_learning_feedback",
-      "line": 239,
+      "line": 237,
       "method": "POST",
       "path": "/api/v1/calibration/feedback",
       "source": "api/routers/calibration.py"
@@ -3018,7 +3018,7 @@
     {
       "classification": "domain",
       "function": "change_field_irrigation_calibration",
-      "line": 689,
+      "line": 687,
       "method": "POST",
       "path": "/api/v1/calibration/fields/{field_id}/irrigation-raw",
       "source": "api/routers/calibration.py"
@@ -3026,7 +3026,7 @@
     {
       "classification": "domain",
       "function": "propose_region_adaptation",
-      "line": 257,
+      "line": 255,
       "method": "POST",
       "path": "/api/v1/calibration/{region}/adapt",
       "source": "api/routers/calibration.py"
@@ -3034,7 +3034,7 @@
     {
       "classification": "domain",
       "function": "propose_region_adaptation_from_evidence",
-      "line": 302,
+      "line": 300,
       "method": "POST",
       "path": "/api/v1/calibration/{region}/adapt-from-evidence",
       "source": "api/routers/calibration.py"
@@ -3042,7 +3042,7 @@
     {
       "classification": "domain",
       "function": "apply_region_adaptation_from_evidence",
-      "line": 342,
+      "line": 340,
       "method": "POST",
       "path": "/api/v1/calibration/{region}/adapt-from-evidence/apply",
       "source": "api/routers/calibration.py"
@@ -3050,7 +3050,7 @@
     {
       "classification": "domain",
       "function": "compute_region_evidence",
-      "line": 141,
+      "line": 139,
       "method": "POST",
       "path": "/api/v1/calibration/{region}/evidence",
       "source": "api/routers/calibration.py"
@@ -3058,7 +3058,7 @@
     {
       "classification": "domain",
       "function": "review_region_stress_evidence",
-      "line": 730,
+      "line": 728,
       "method": "POST",
       "path": "/api/v1/calibration/{region}/evidence/review",
       "source": "api/routers/calibration.py"
@@ -3066,7 +3066,7 @@
     {
       "classification": "domain",
       "function": "set_region_override",
-      "line": 487,
+      "line": 485,
       "method": "POST",
       "path": "/api/v1/calibration/{region}/override",
       "source": "api/routers/calibration.py"
@@ -3074,7 +3074,7 @@
     {
       "classification": "domain",
       "function": "propose_region_values",
-      "line": 464,
+      "line": 462,
       "method": "POST",
       "path": "/api/v1/calibration/{region}/propose-values",
       "source": "api/routers/calibration.py"
