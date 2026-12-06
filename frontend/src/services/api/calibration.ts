@@ -155,6 +155,7 @@ export interface AdaptApplyResult {
   [k: string]:         unknown;
 }
 export interface AdaptApplyInput {
+  review_id?: string;
   confirm: boolean;                       // يجب أن يكون true (الخادم يرفض 422 بلا تأكيد)
   source_ar?:          string;
   mean_stress_delta?:  number;

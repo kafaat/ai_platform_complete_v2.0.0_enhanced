@@ -83,8 +83,9 @@ describe('عقد fetchers المعايرة', () => {
 
   it('applyAdaptFromEvidence: POST /{region}/adapt-from-evidence/apply مع confirm=true', async () => {
     mockPost.mockResolvedValueOnce({ data: { status: 'gated', applied: false, proposals: [] } });
-    const out = await applyAdaptFromEvidence('marib', { confirm: true });
-    expect(mockPost).toHaveBeenCalledWith('/api/v1/calibration/marib/adapt-from-evidence/apply', { confirm: true });
+    const review_id = '64f83430-2d01-42fb-ab3d-6e1570eef83b';
+    const out = await applyAdaptFromEvidence('marib', { confirm: true, review_id });
+    expect(mockPost).toHaveBeenCalledWith('/api/v1/calibration/marib/adapt-from-evidence/apply', { confirm: true, review_id });
     expect(out.applied).toBe(false);
 
     mockPost.mockRejectedValueOnce({ response: { status: 422 } }); // بلا تأكيد ⇒ يرمي
@@ -150,11 +151,11 @@ function stubHooks(over: {
 describe('سلوك CalibrationWorkbenchPage', () => {
   beforeEach(() => { mockRole = 'owner'; });
 
-  it('مقارنة: يعرض القاعدة مقابل المُدام مع إبراز المعايرة المُدامة', () => {
+  it('مقارنة: يعرض القاعدة مقابل المُدام مع توضيح أنّ التجاوز محفوظ', () => {
     stubHooks();
     render(<CalibrationWorkbenchPage />, { wrapper });
     expect(screen.getByText('القاعدة مقابل المُدام')).toBeInTheDocument();
-    expect(screen.getByText(/مُعايَر مُدام/)).toBeInTheDocument();
+    expect(screen.getByText(/تجاوز محفوظ/)).toBeInTheDocument();
   });
 
   it('اقتراح: إدخال قيمة + زرّ التحقّق يستدعي mutate (يقترح لا يكتب)', () => {

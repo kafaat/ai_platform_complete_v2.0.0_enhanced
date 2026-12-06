@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+from math import isfinite
+
 # نطبّع المنطقة عبر الطبقة الأمّ (نفس مفاتيح/مرادفات `api.calibration`).
 from api.calibration import normalize_region
 
@@ -49,7 +51,7 @@ def _validate_uptake(value: object) -> tuple[dict[str, float] | None, str | None
     for k, v in value.items():
         if not isinstance(v, (int, float)) or isinstance(v, bool):
             return None, f"قيمة نِسبة الامتصاص لـ{k} يجب أن تكون رقماً"
-        if v < 0.0 or v > 1.0:
+        if not 0.0 <= v <= 1.0:
             return None, f"نِسبة الامتصاص لـ{k} خارج المدى [0، 1]"
     total = sum(float(v) for v in value.values())
     if abs(total - 1.0) > 0.01:
@@ -73,14 +75,14 @@ def validate_region_calibration(region: str, values: dict, source_ar: str | None
             if ok is not None:
                 accepted[field] = ok
             else:
-                rejected.append({"field": field, "value": value, "reason_ar": reason})
+                rejected.append({"field": field, "value": None, "reason_ar": reason})
             continue
         if field not in _BOUNDS:
             rejected.append({"field": field, "value": value, "reason_ar": "حقل غير قابل للمعايرة"})
             continue
-        if not isinstance(value, (int, float)) or isinstance(value, bool):
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not isfinite(value):
             rejected.append(
-                {"field": field, "value": value, "reason_ar": "القيمة يجب أن تكون رقماً"}
+                {"field": field, "value": None, "reason_ar": "القيمة يجب أن تكون رقماً منتهياً"}
             )
             continue
         reason = _check_bounds(field, float(value))
@@ -99,7 +101,7 @@ def validate_region_calibration(region: str, values: dict, source_ar: str | None
             rejected.append({"field": "kc_dyn_max", "value": bad_max, "reason_ar": reason})
 
     has_accepted = bool(accepted)
-    validated = has_accepted and bool(source_ar)
+    validated = has_accepted and bool(source_ar and source_ar.strip())
     ready_to_persist = has_accepted and not rejected
 
     warnings_ar = [
@@ -108,7 +110,7 @@ def validate_region_calibration(region: str, values: dict, source_ar: str | None
     if not validated:
         if not has_accepted:
             warnings_ar.append("غير مُتحقَّق: لا حقول مقبولة (لا قيم ضمن المدى)")
-        elif not source_ar:
+        elif not (source_ar and source_ar.strip()):
             warnings_ar.append("غير مُتحقَّق: مصدر القياس (source_ar) مطلوب للتحقّق")
     if rejected and has_accepted:
         warnings_ar.append("بعض الحقول رُفِضت — راجِع rejected قبل الاعتماد")

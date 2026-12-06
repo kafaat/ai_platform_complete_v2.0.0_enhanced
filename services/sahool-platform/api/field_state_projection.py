@@ -377,15 +377,68 @@ def _demand_class(etc_mm: float) -> str:
 
 
 def _weatherday_from_payload(data_json, lat, doy: int):
-    """لا يُبنى WeatherDay من أقصى رياح 10 m بوصفها متوسط رياح 2 m.
+    """Build the dual-Kc weather day from a normalized weather-service forecast day."""
+    from math import isfinite
 
-    عقد الحمولة الخام المخزنة لا يوفر متوسطًا موثقًا عند 2 m أو تحويل ارتفاع
-    قانونيًا. لذا Ke غير قابل للحساب هنا، حتى مع اكتمال الحرارة والرطوبة؛
-    يُعلن المستهلك التراجع إلى single عبر ``dual_inputs_unavailable`` القائم.
-    لا تحويل محلي جديد ولا افتراض رياح صفرية. تبقى نقطة الوصل لتغذيتها لاحقًا
-    بمتوسط يومي موثق من محول قانوني، دون تغيير واجهة ETc-dual.
-    """
-    return None
+    from core.engines.fao56 import WeatherDay
+
+    from api.water_ledger_inputs import et0_weather_inputs
+
+    if not isinstance(data_json, dict):
+        return None
+    pm = et0_weather_inputs(data_json)
+    tmax = data_json.get("temp_max_c")
+    tmin = data_json.get("temp_min_c")
+    humidity = pm["rh_mean_pct"]
+    wind = pm["wind_2m_ms"]
+    radiation = pm["solar_rad_mj_m2"]
+    if any(
+        isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value)
+        for value in (tmax, tmin, humidity, wind, radiation)
+    ):
+        return None
+    if tmin > tmax or radiation < 0:
+        return None
+    return WeatherDay(
+        temp_max_c=tmax,
+        temp_min_c=tmin,
+        humidity_pct=humidity,
+        wind_speed_m_s=wind,
+        solar_radiation_mj_m2=radiation,
+        latitude_deg=float(lat),
+        elevation_m=0.0,  # Unused by dual Kc when ET0 is supplied by weather-service.
+        day_of_year=doy,
+    )
+
+
+async def _dual_weather_inputs(lat, lon, elevation_m, *, as_of: date, tenant_id):
+    """Fetch a single dated forecast and use it for both reference ET0 and dual Kc."""
+    from api.weather_service_client import get_et0_product, get_weather_forecast
+
+    forecast = await get_weather_forecast(float(lat), float(lon), days=1)
+    day = next(
+        (d for d in (forecast.get("days") or []) if d.get("date") == as_of.isoformat()), None
+    )
+    if day is None:
+        return None, None
+    weather = _weatherday_from_payload(day, lat, as_of.timetuple().tm_yday)
+    if weather is None:
+        return None, None
+    product = await get_et0_product(
+        t_max_c=weather.temp_max_c,
+        t_min_c=weather.temp_min_c,
+        solar_rad_mj_m2=weather.solar_radiation_mj_m2,
+        rh_mean_pct=weather.humidity_pct,
+        wind_2m_ms=weather.wind_speed_m_s,
+        lat_deg=weather.latitude_deg,
+        elevation_m=float(elevation_m) if elevation_m is not None else None,
+        day_of_year=weather.day_of_year,
+        tenant_id=tenant_id,
+    )
+    et0 = (product or {}).get("et0_mm")
+    if et0 is None:
+        return None, None
+    return day, round(float(et0), 2)
 
 
 def _apply_canonical_etc_dual(
@@ -811,13 +864,15 @@ async def recompute_field_state(
     variety_id = None
     days_after_planting = None
     et0_mm = None
-    weather_payload = None  # حمولة الطقس الخام (تُعاد للنهج المزدوج لبناء WeatherDay)
+    dual_weather_payload = None
     field_lat = None
+    as_of = date.today()
     try:
         from core.season_phenology import resolve_crop_id
 
         fmeta = await conn.fetchrow(
-            "SELECT crop, planting_date, lat FROM fields WHERE field_id = $1", field_id
+            "SELECT crop, planting_date, lat, lon, elevation_m FROM fields WHERE field_id = $1",
+            field_id,
         )
         if fmeta is not None:
             crop_id = resolve_crop_id(fmeta["crop"])
@@ -838,23 +893,43 @@ async def recompute_field_state(
                 state.setdefault("context_conflicts", []).extend(conflicts)
             planting = season_sowing or planting
             if planting is not None:
-                dap = (date.today() - planting).days
+                dap = (as_of - planting).days
                 days_after_planting = dap if dap >= 0 else None
-            wrow = await conn.fetchrow(
-                "SELECT c.data_json FROM weather_automation_cache c "
-                "JOIN weather_automation_locations l ON l.location_key = c.location_key "
-                "WHERE l.field_id = $1 AND c.fetched_at IS NOT NULL ORDER BY c.fetched_at DESC LIMIT 1",
-                field_id,
-            )
-            if wrow is not None:
-                weather_payload = wrow["data_json"]
-                et0_mm = await _et0_from_weather_payload(
-                    weather_payload,
-                    field_lat,
-                    None,
-                    date.today().timetuple().tm_yday,
-                    tenant_id=tenant_id,
+            if (
+                crop_id is not None
+                and days_after_planting is not None
+                and field_lat is not None
+                and fmeta["lon"] is not None
+                and is_enabled(_CANONICAL_ETC_DUAL_FLAG, os.getenv(_CANONICAL_ETC_DUAL_FLAG))
+            ):
+                try:
+                    dual_weather_payload, et0_mm = await _dual_weather_inputs(
+                        field_lat,
+                        fmeta["lon"],
+                        fmeta["elevation_m"],
+                        as_of=as_of,
+                        tenant_id=tenant_id,
+                    )
+                except Exception:  # noqa: BLE001 — allow the cached single-Kc path
+                    logger.warning(
+                        "Dual-Kc forecast unavailable for field %s", field_id, exc_info=True
+                    )
+            if et0_mm is None:
+                wrow = await conn.fetchrow(
+                    "SELECT c.data_json FROM weather_automation_cache c "
+                    "JOIN weather_automation_locations l ON l.location_key = c.location_key "
+                    "WHERE l.field_id = $1 AND c.fetched_at IS NOT NULL "
+                    "ORDER BY c.fetched_at DESC LIMIT 1",
+                    field_id,
                 )
+                if wrow is not None:
+                    et0_mm = await _et0_from_weather_payload(
+                        wrow["data_json"],
+                        field_lat,
+                        None,
+                        as_of.timetuple().tm_yday,
+                        tenant_id=tenant_id,
+                    )
     except Exception:  # noqa: BLE001 — توحيد المياه best-effort، لا يكسر الحالة التشغيليّة
         logger.warning("تعذّر اشتقاق ET0/سياق المحصول للحقل %s — يُتخطّى ETc", field_id, exc_info=True)
 
@@ -894,7 +969,7 @@ async def recompute_field_state(
                 crop_id,
                 days_after_planting,
                 et0_mm,
-                weather_payload,
+                dual_weather_payload,
                 field_lat,
                 fresh.get("ndvi_mean"),
             )

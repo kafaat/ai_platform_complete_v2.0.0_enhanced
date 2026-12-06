@@ -45,9 +45,10 @@ def test_platform_domain_route_budget_remains_unchanged_after_infra_exclusion():
     # 623، فالهامشُ ٦. المسارُ الجديد يستهلك الهامش أو يُسكَن في خدمته؛ السقفُ لا يُرفَع.
     # 621/617 → 623/619 (G14، الموجة الثالثة #1587): مسارا مراجعة مقترحات التعلّم المحكومة
     # استهلكا اثنين من الهامش، والسقفُ باقٍ 623 فالهامشُ ٤.
-    assert len(raw) == 623, f"raw platform routes: {len(raw)}"
+    # Field-scoped RAW activation and stress evidence review consume two domain routes.
+    assert len(raw) == 625, f"raw platform routes: {len(raw)}"
     assert len(infrastructure) == 4, f"infrastructure routes: {len(infrastructure)}"
-    assert len(domain) == 619, f"domain routes: {len(domain)}"
+    assert len(domain) == 621, f"domain routes: {len(domain)}"
     assert len(raw) == len(infrastructure) + len(domain)
     assert len(domain) <= budget, (
         "Platform domain-route budget exceeded:\n"

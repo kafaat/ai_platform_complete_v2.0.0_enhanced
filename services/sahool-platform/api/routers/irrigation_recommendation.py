@@ -203,9 +203,15 @@ async def field_irrigation_recommendation(
     **حدود الملكيّة:** هذه توصية **مرشَّحة** (candidate) — لا تُنشئ مهمّة؛ التنفيذ عبر
     خدمة القرار (موافقة/سياسة). ET0 من طقس الطلب (FAO-56)؛ الاستنزاف يقود قرار الإطلاق.
     """
-    from datetime import date
+    from datetime import UTC, date, datetime
+
+    from api.irrigation_calibration import (
+        irrigation_calibration_scope,
+        resolve_irrigation_calibration,
+    )
 
     canonical = None
+    calibration = None
     if req.manual_execution:
         if not has_permission(user, Permission.IRRIGATION_MANAGE):
             raise HTTPException(
@@ -272,6 +278,15 @@ async def field_irrigation_recommendation(
         forecast_rain = await resolve_forecast_rain_in_chain(conn, field_id) if lrow else None
         soil_row = await latest_lab_texture_row(conn, field_id)  # WS-D.2b: نسيج مخبريّ ⇒ TAW
         field_elevation = await _field_elevation_m(conn, field_id)
+        basis = ledger_trigger_basis(dict(lrow) if lrow else None, req.root_depth_m)
+        tenant_id = getattr(user, "tenant_id", None)
+        if tenant_id and canonical is None and basis is None and lrow is not None and not rainfed:
+            scope = await irrigation_calibration_scope(
+                conn, str(tenant_id), field_id, season, crop, stage
+            )
+            calibration = await resolve_irrigation_calibration(
+                conn, str(tenant_id), scope, now=datetime.now(UTC)
+            )
 
     depletion_mm = lrow["depletion_mm"] if lrow else None
     dep_conf = lrow["confidence"] if lrow else None
@@ -301,7 +316,8 @@ async def field_irrigation_recommendation(
         evidence_ref=soil_row["evidence_ref"] if soil_row else None,
     )
     taw_source = soil_prov["taw"]["source"]
-    basis = ledger_trigger_basis(dict(lrow) if lrow else None, req.root_depth_m)
+    if calibration is not None:
+        sw["raw_fraction"] = calibration["raw_fraction"]
     if canonical is None and basis is not None:  # trigger on the ledger's own TAW/RAW
         taw_mm, taw_source, sw, soil_prov = apply_ledger_trigger_basis(basis, sw, soil_prov)
     if canonical is not None:
@@ -373,6 +389,9 @@ async def field_irrigation_recommendation(
         "stage": stage,
     }
     evidence_ids = [f"field-context:{field_id}", f"soil-water-params:{taw_source}"]
+    if calibration is not None:
+        inputs["raw_calibration"] = calibration
+        evidence_ids.append(f"irrigation-raw-calibration:{calibration['version']}")
     if soil_prov["texture"]["source"] == "lab_measured" and texture_sampled_on is not None:
         evidence_ids.append(f"soil-lab-texture:{soil_row['evidence_ref']}")
     if ledger_date is not None:
@@ -654,6 +673,8 @@ async def field_irrigation_recommendation(
             taw_source=taw_source,
             applied_status=applied_status,
         )
+        if calibration is not None:
+            candidate["provenance"]["raw_calibration"] = calibration
         if req.manual_execution:
             try:
                 source = build_manual_source(

@@ -579,6 +579,14 @@ class SharingKeyCreateRequest(BaseModel):
     allowed_field_ids: list[str] = []
 
 
+class FertilizerScenarioDistrict(BaseModel):
+    model_config = {"extra": "forbid", "str_strip_whitespace": True}
+
+    district_id: str = Field(min_length=1, max_length=100)
+    crop: str = Field(min_length=1, max_length=100)
+    cultivar: str | None = Field(default=None, min_length=1, max_length=100)
+
+
 class FertilizerPlanningScenario(BaseModel):
     """Explicit hypothetical commercial fertilizer rate; never a lab result or prescription."""
 
@@ -592,6 +600,7 @@ class FertilizerPlanningScenario(BaseModel):
     soil_supply_kg_ha: float = Field(strict=True, ge=0, allow_inf_nan=False)
     fertilizer_grade_pct: float = Field(strict=True, ge=1, le=100, allow_inf_nan=False)
     use_efficiency: float = Field(strict=True, ge=0.1, le=1, allow_inf_nan=False)
+    district: FertilizerScenarioDistrict | None = None
 
 
 class Soil4RRequest(BaseModel):

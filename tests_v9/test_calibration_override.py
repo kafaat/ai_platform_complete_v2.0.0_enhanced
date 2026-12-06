@@ -70,3 +70,160 @@ def test_v80_migration_table_and_rls():
     assert "ALTER TABLE calibration_override FORCE ROW LEVEL SECURITY" in sql
     assert "CREATE POLICY tenant_isolation ON calibration_override" in sql
     assert "current_setting('app.current_tenant', true)" in sql
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("persisted", [True, None])
+async def test_adaptation_writes_against_existing_override(monkeypatch, persisted):
+    import json
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from api.routers import calibration
+    from fastapi import HTTPException
+
+    old = {"raw_fraction": 0.55, "root_depth_m": 1.2}
+    expected = {"raw_fraction": 0.51, "root_depth_m": 1.2}
+    events = []
+
+    class Connection:
+        async def fetch(self, sql, region):
+            return []
+
+        async def fetchrow(self, sql, region):
+            return {"override_values": old}
+
+        async def fetchval(self, sql, tenant, region, values, source, actor, previous):
+            assert json.loads(values) == expected
+            assert json.loads(previous) == old
+            return persisted
+
+    @asynccontextmanager
+    async def connection(user):
+        yield Connection()
+
+    async def event(*args, **kwargs):
+        events.append(args[2])
+
+    async def audit(*args):
+        assert args[4:6] == (old, expected)
+
+    monkeypatch.setattr(calibration, "tenant_connection", connection)
+    monkeypatch.setattr(calibration, "_emit_domain_event", event)
+    monkeypatch.setattr(calibration, "_append_calibration_audit", audit)
+
+    async def resolve(*args):
+        return {"evidence_level": "field_verified", "sample_count": 30}, 2.0, {"reviewed": True}
+
+    async def consume(*args):
+        events.append("consumed")
+
+    monkeypatch.setattr(calibration, "resolve_stress_review", resolve)
+    monkeypatch.setattr(calibration, "consume_stress_review", consume)
+    user = SimpleNamespace(tenant_id="tenant-a", user_id="reviewer")
+    request = calibration.AdaptApplyRequest(
+        confirm=True, review_id=uuid4(), mean_stress_delta=-20.0
+    )
+    if persisted is None:
+        with pytest.raises(HTTPException) as error:
+            await calibration.apply_region_adaptation_from_evidence("jawf", request, user)
+        assert error.value.status_code == 409
+        assert events == []
+    else:
+        result = await calibration.apply_region_adaptation_from_evidence("jawf", request, user)
+        assert result["persisted_override"] == expected
+        assert events == ["consumed", "CALIBRATION_OVERRIDE_SET"]
+
+
+@pytest.mark.asyncio
+async def test_review_derives_signal_from_unique_stored_stress_pairs():
+    from datetime import UTC, datetime
+
+    from api.calibration_evidence_review import read_stress_cohort
+    from fastapi import HTTPException
+
+    rows = [
+        {
+            "outcome_id": f"out-{i}",
+            "decision_id": f"decision-{i}",
+            "field_id": f"field-{i % 3}",
+            "gov": "إب",
+            "created_at": datetime(2026, 1, 1, tzinfo=UTC),
+            "planned": {"predicted_stress_days": 2},
+            "actual": {"observed_stress_days": 4},
+        }
+        for i in range(30)
+    ]
+    refs = {row["outcome_id"]: f"measurement-{i}" for i, row in enumerate(rows)}
+
+    class Conn:
+        async def fetch(self, sql, tenant, region, ids):
+            assert (tenant, region, ids) == ("test-tenant", "ibb", sorted(refs))
+            return rows
+
+    ev, delta, digest = await read_stress_cohort(Conn(), "test-tenant", "ibb", refs)
+    assert ev["evidence_level"] == "field_verified"
+    assert ev["sample_count"] == 30
+    assert delta == 2.0
+    rows[0]["actual"]["observed_stress_days"] = 5
+    _, _, changed_digest = await read_stress_cohort(Conn(), "test-tenant", "ibb", refs)
+    assert changed_digest != digest
+    rows[-1]["decision_id"] = rows[0]["decision_id"]
+    with pytest.raises(HTTPException, match="review_requires_distinct_decisions"):
+        await read_stress_cohort(Conn(), "test-tenant", "ibb", refs)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("matches", [True, False])
+async def test_field_activation_uses_the_applied_review_receipt(matches):
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    from api.calibration_evidence_review import evidence_digest
+    from api.irrigation_calibration import (
+        IrrigationCalibrationRequest,
+        record_irrigation_calibration,
+    )
+    from fastapi import HTTPException
+
+    now = datetime.now(UTC)
+    review_id = uuid4()
+    version = uuid4()
+    draft = {"raw_fraction": 0.46, "root_depth_m": 0.8}
+    receipt = {
+        "override_digest": evidence_digest(draft if matches else {"raw_fraction": 0.48}),
+        "valid_until": (now + timedelta(days=2)).isoformat(),
+        "cohort_digest": "a" * 64,
+        "decision_id": "decision-1",
+    }
+
+    class Conn:
+        async def execute(self, *args):
+            pass
+
+        async def fetchrow(self, sql, *args):
+            if "calibration_override" in sql:
+                return {"override_values": draft, "source_ar": "expert"}
+            return None
+
+        async def fetchval(self, sql, *args):
+            if "stress_cohort_consumed" in sql:
+                assert args == ("tenant-1", "ibb", str(review_id))
+                return receipt
+            assert matches
+            return version
+
+    req = IrrigationCalibrationRequest(
+        action="activate", review_id=review_id, valid_until=now + timedelta(days=1)
+    )
+    scope = {"region": "ibb", "field_id": "f1", "season_id": "s1"}
+    if not matches:
+        with pytest.raises(HTTPException, match="calibration_review_draft_mismatch"):
+            await record_irrigation_calibration(Conn(), "tenant-1", "expert", scope, req, now=now)
+        return
+    result = await record_irrigation_calibration(Conn(), "tenant-1", "expert", scope, req, now=now)
+    assert result["version"] == str(version)
+    assert result["raw_fraction"] == 0.46
+    assert result["evidence_sha256"] == "a" * 64
+    assert result["adaptation_decision_id"] == "decision-1"

@@ -83,7 +83,7 @@ function CompareRow({
   );
 }
 
-// شارة حالة المعايرة (calibrated/validated) — إبراز صريح لغير المُعايَر.
+// تعرض حالة حفظ التجاوز في قاعدة البيانات.
 function CalibratedBadge({ profile }: { profile: ResolvedCalibration }) {
   const isOverride = profile.override_source === 'db_override';
   return (
@@ -96,8 +96,8 @@ function CalibratedBadge({ profile }: { profile: ResolvedCalibration }) {
       }
     >
       {isOverride
-        ? <><CheckCircle2 className="w-3 h-3" /> مُعايَر مُدام</>
-        : <><AlertTriangle className="w-3 h-3" /> موروث (calibrated=false)</>}
+        ? <><CheckCircle2 className="w-3 h-3" /> تجاوز محفوظ</>
+        : <><AlertTriangle className="w-3 h-3" /> ملف موروث</>}
     </span>
   );
 }
@@ -211,6 +211,7 @@ export default function CalibrationWorkbenchPage() {
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const [sourceAr, setSourceAr] = useState('');
   const [validation, setValidation] = useState<CalibrationValidation | null>(null);
+  const [reviewId, setReviewId] = useState('');
   const [confirmAdapt, setConfirmAdapt] = useState(false);
   const [actionMsg, setActionMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -247,6 +248,7 @@ export default function CalibrationWorkbenchPage() {
     setInputs({});
     setSourceAr('');
     setValidation(null);
+    setReviewId('');
     setConfirmAdapt(false);
     setActionMsg(null);
   };
@@ -269,7 +271,7 @@ export default function CalibrationWorkbenchPage() {
     setOverride.mutate(
       { region, values: buildValues(true) },
       {
-        onSuccess: () => setActionMsg({ ok: true, text: 'أُدِيمت القيم المُعايَرة بنجاح — ظهرت في المقارنة.' }),
+        onSuccess: () => setActionMsg({ ok: true, text: 'حُفظت قيم التجاوز وظهرت في المقارنة.' }),
         onError:   (e) => setActionMsg({ ok: false, text: apiErrorMessage(e, 'تعذّرت الإدامة (قد تكون قيمة مرفوضة أو القاعدة غير متاحة).') }),
       },
     );
@@ -286,13 +288,13 @@ export default function CalibrationWorkbenchPage() {
 
   const onApplyAdapt = () => {
     setActionMsg(null);
-    if (!confirmAdapt) {
-      setActionMsg({ ok: false, text: 'تطبيق التكيّف يتطلّب تأكيداً صريحاً (confirm) — مبدأ الصدق.' });
+    if (!confirmAdapt || !reviewId.trim()) {
+      setActionMsg({ ok: false, text: 'أدخل معرّف مراجعة الدليل وأكّد تطبيق التكيّف.' });
       return;
     }
     if (!window.confirm('تأكيد: تطبيق التكيّف المحروس بالدليل المُدام (يُدِيم تجاوزاً عند التأهّل فقط)؟')) return;
     applyAdapt.mutate(
-      { region, input: { confirm: true, ...(sourceAr.trim() ? { source_ar: sourceAr.trim() } : {}) } },
+      { region, input: { confirm: true, review_id: reviewId.trim(), ...(sourceAr.trim() ? { source_ar: sourceAr.trim() } : {}) } },
       {
         onSuccess: (r) =>
           setActionMsg({
@@ -451,14 +453,18 @@ export default function CalibrationWorkbenchPage() {
                 <h4 className="text-sm font-bold text-amber-200">تطبيق التكيّف المحروس بالدليل المُدام</h4>
               </div>
               <p className="text-[12px] text-amber-200/80">
-                يقرأ نتائج المنطقة المُدامة ويبني منها الدليل، ثمّ يُدِيم تجاوزاً <span className="font-semibold">عند التأهّل فقط</span>
-                (دليل field_verified + إشارة اتّجاه + تغيير فعليّ ضمن الأمان). غير ذلك: لا إدامة (applied=false). يتطلّب تأكيداً صريحاً.
+                يحسب الخادم الفرق بين أيام الإجهاد المرصودة والمتنبأ بها من نتائج المراجعة المحددة.
               </p>
+              <label className="flex flex-col gap-1 text-[12px] text-amber-200">
+                معرّف مراجعة الدليل
+                <input value={reviewId} onChange={(e) => setReviewId(e.target.value)} dir="ltr"
+                  className="rounded border border-amber-700 bg-transparent px-2 py-1 text-sahool-text" />
+              </label>
               <label className="flex items-center gap-2 text-[12px] text-amber-200 cursor-pointer">
                 <input type="checkbox" checked={confirmAdapt} onChange={(e) => setConfirmAdapt(e.target.checked)} />
                 أؤكّد صراحةً تطبيق التكيّف (confirm=true)
               </label>
-              <button onClick={onApplyAdapt} disabled={!confirmAdapt || busy}
+              <button onClick={onApplyAdapt} disabled={!confirmAdapt || !reviewId.trim() || busy}
                 className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
                 style={{ background: '#d97706' }}>
                 <SlidersHorizontal className="w-4 h-4" />

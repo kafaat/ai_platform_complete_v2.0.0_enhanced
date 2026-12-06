@@ -14,11 +14,11 @@ def test_guard_reports_separate_raw_infrastructure_and_domain_counts():
     inventory = build_inventory()
     counts = inventory["counts"]
     assert counts == {
-        "raw_routes": 623,
+        "raw_routes": 625,
         "infrastructure_routes": 4,
-        "domain_budget_routes": 619,
+        "domain_budget_routes": 621,
         "domain_route_budget": 623,
-        "domain_budget_headroom": 4,
+        "domain_budget_headroom": 2,
     }
 
 

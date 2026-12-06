@@ -9,6 +9,7 @@ GET فقط (قراءة بنية ثابتة): يكشف الملفّ العامّ 
 from __future__ import annotations
 
 import json as _json
+from uuid import UUID
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
@@ -17,9 +18,21 @@ from pydantic import BaseModel, Field
 
 from api.adaptive_calibration import propose_calibration_adjustment
 from api.calibration import all_regions, apply_region_override, get_calibration
+from api.calibration_evidence_review import (
+    EvidenceReviewRequest,
+    consume_stress_review,
+    resolve_stress_review,
+    save_stress_review,
+)
 from api.calibration_ingest import validate_region_calibration
 from api.decision_lineage import ensure_decision_id, lineage_stage
 from api.evidence_registry import aggregate_evidence, evidence_from_persisted_outcomes
+from api.field_context import _field_season_context, active_season_row
+from api.irrigation_calibration import (
+    IrrigationCalibrationRequest,
+    irrigation_calibration_scope,
+    record_irrigation_calibration,
+)
 from api.learning_feedback import learning_feedback
 from api.platform_runtime import (
     _db_unavailable,
@@ -157,8 +170,8 @@ _PERSISTED_EVIDENCE_SQL = (
 _REVIEW_GATE = {
     "reviewed": False,
     "reason_ar": (
-        "لا مسارَ مراجعةٍ موثوق في API بعد — «مُتحقَّق ميدانيّاً» يشترط قرارَ مختصّ مُدام، "
-        "فالدليلُ المُدام يقف عند «عيّنة مكتملة» وبوّابةُ التطبيق الآليّ مغلقة حتّى يُربَط المسار"
+        "يلزم معرّف مراجعة مختصّ سارية مرتبطة بنتائج الإجهاد المحفوظة. "
+        "بوابة التطبيق مغلقة حتى تُحدَّد المراجعة."
     ),
 }
 
@@ -281,6 +294,7 @@ def propose_region_adaptation(
 
 
 class AdaptFromEvidenceRequest(BaseModel):
+    review_id: UUID | None = None
     mean_stress_delta: float | None = None  # متوسّط (مرصود − متنبَّأ) لأيّام الإجهاد
     decision_id: str | None = None  # نَسَب: يربط التكيّف بسلسلة القرار/الدليل
 
@@ -301,30 +315,24 @@ async def propose_region_adaptation_from_evidence(
     prof = get_calibration(region)
     try:
         async with tenant_connection(user) as conn:
-            db_rows = await conn.fetch(_PERSISTED_EVIDENCE_SQL, prof.region)
-    except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
-        raise _db_unavailable("قراءة دليل المنطقة للتكيّف", e) from e
+            effective, ev, delta, gate = await _adaptation_evidence(conn, user, prof, req.review_id)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _db_unavailable("قراءة دليل المنطقة للتكيّف", exc) from exc
 
-    rows = _persisted_evidence_rows(db_rows)
-
-    ev = evidence_from_persisted_outcomes(
-        prof.region,
-        rows,
-        expert_calibrated=prof.evidence_level == "expert_opinion",
-    )
-    out = propose_calibration_adjustment(
-        prof.to_dict(), ev, mean_stress_delta=req.mean_stress_delta
-    )
+    out = propose_calibration_adjustment(effective, ev, mean_stress_delta=delta)
     did = ensure_decision_id(req.decision_id)
     out["decision_id"] = did
     out["lineage"] = lineage_stage(did, "adaptation", region=prof.region)
     out["evidence_source"] = "persisted_outcomes"
     out["evidence_used"] = ev
-    out["review_gate"] = _REVIEW_GATE
+    out["review_gate"] = gate
     return out
 
 
 class AdaptApplyRequest(BaseModel):
+    review_id: UUID | None = None
     mean_stress_delta: float | None = None  # إشارة الاتّجاه (مرصود − متنبَّأ)
     decision_id: str | None = None  # نَسَب: يربط التطبيق بسلسلة القرار
     confirm: bool = False  # تأكيد صريح إلزاميّ (لا تطبيق عَرَضيّ — مبدأ الصدق)
@@ -356,22 +364,18 @@ async def apply_region_adaptation_from_evidence(
     source_ar: str | None = None
     try:
         async with tenant_connection(user) as conn:
-            db_rows = await conn.fetch(_PERSISTED_EVIDENCE_SQL, prof.region)
-            rows = _persisted_evidence_rows(db_rows)
-
-            ev = evidence_from_persisted_outcomes(
-                prof.region, rows, expert_calibrated=prof.evidence_level == "expert_opinion"
+            old_values = await _read_override_values(conn, prof.region)
+            effective, ev, delta, gate = await _adaptation_evidence(
+                conn, user, prof, req.review_id, old_values=old_values or {}
             )
-            proposal = propose_calibration_adjustment(
-                prof.to_dict(), ev, mean_stress_delta=req.mean_stress_delta
-            )
+            proposal = propose_calibration_adjustment(effective, ev, mean_stress_delta=delta)
             proposal["decision_id"] = did
             proposal["lineage"] = lineage_stage(did, "adaptation", region=prof.region)
             proposal["evidence_used"] = ev
-            proposal["review_gate"] = _REVIEW_GATE
+            proposal["review_gate"] = gate
 
             # غير مؤهَّل (محروس/بلا إشارة/بلا تغيير) ⇒ لا إدامة، نُعيد الاقتراح كما هو.
-            if proposal.get("status") != "auto_apply_eligible":
+            if not gate["reviewed"] or proposal.get("status") != "auto_apply_eligible":
                 proposal["applied"] = False
                 return proposal
 
@@ -380,28 +384,44 @@ async def apply_region_adaptation_from_evidence(
                 f"تكيّف آليّ محروس بدليل field_verified ({ev.get('sample_count', 0)} عيّنة) — {prof.region}"
             )
             # بوّابة أمان ثانية: القيم المقترَحة (المقصوصة) تجتاز حدود calibration_ingest.
-            vres = validate_region_calibration(prof.region, new_values, source_ar=source_ar)
+            vres = validate_region_calibration(
+                prof.region, {**(old_values or {}), **new_values}, source_ar=source_ar
+            )
             if not (vres["validated"] and vres["ready_to_persist"]):
                 proposal["applied"] = False
                 proposal["validation"] = vres
                 raise HTTPException(status_code=422, detail=proposal)
             accepted = vres["accepted"]
-            old_values = await _read_override_values(conn, prof.region)
 
-            await conn.execute(
-                """INSERT INTO calibration_override
-                    (tenant_id, region, override_values, source_ar, validated, created_by)
-                   VALUES ($1::uuid, $2, $3::jsonb, $4, TRUE, $5)
-                   ON CONFLICT (tenant_id, region) DO UPDATE SET
-                     override_values = EXCLUDED.override_values,
-                     source_ar       = EXCLUDED.source_ar,
-                     validated       = TRUE,
-                     updated_at      = now()""",
+            # Reject a concurrent edit instead of activating a proposal against a stale baseline.
+            persisted = await conn.fetchval(
+                """WITH updated AS (
+                       UPDATE calibration_override
+                       SET override_values = $3::jsonb, source_ar = $4,
+                           validated = TRUE, updated_at = now()
+                       WHERE tenant_id = $1::uuid AND region = $2
+                         AND override_values = $6::jsonb
+                       RETURNING TRUE AS saved
+                   ), inserted AS (
+                       INSERT INTO calibration_override
+                           (tenant_id, region, override_values, source_ar, validated, created_by)
+                       SELECT $1::uuid, $2, $3::jsonb, $4, TRUE, $5
+                       WHERE $6::jsonb IS NULL
+                       ON CONFLICT (tenant_id, region) DO NOTHING
+                       RETURNING TRUE AS saved
+                   )
+                   SELECT saved FROM updated UNION ALL SELECT saved FROM inserted""",
                 str(user.tenant_id),
                 prof.region,
                 _json.dumps(accepted),
                 source_ar,
                 str(user.user_id),
+                _json.dumps(old_values) if old_values is not None else None,
+            )
+            if not persisted:
+                raise HTTPException(409, detail="calibration_override_changed")
+            await consume_stress_review(
+                conn, str(user.tenant_id), prof.region, str(user.user_id), gate, did, accepted
             )
             await _emit_domain_event(
                 conn,
@@ -409,7 +429,7 @@ async def apply_region_adaptation_from_evidence(
                 "CALIBRATION_OVERRIDE_SET",
                 "calibration_override",
                 prof.region,
-                {"region": prof.region, "fields": list(accepted.keys()), "via": "adaptation"},
+                {"region": prof.region, "fields": list(new_values), "via": "adaptation"},
                 critical=True,  # حوكمة المعايرة — fail-closed
             )
             # تدقيق append-only: تطبيق تكيّف آليّ محروس بالدليل (نفس المعاملة، best-effort).
@@ -654,7 +674,9 @@ async def get_region_calibration_audit(
         async with tenant_connection(user) as conn:
             rows = await conn.fetch(
                 "SELECT audit_id, region, action, old_values, new_values, source_ar, actor, "
-                "created_at FROM calibration_audit WHERE region = $1 ORDER BY created_at DESC",
+                "created_at FROM calibration_audit WHERE region = $1 "
+                "AND action IN ('override_set', 'reverted', 'adaptation_applied') "
+                "ORDER BY created_at DESC",
                 prof.region,
             )
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
@@ -662,3 +684,66 @@ async def get_region_calibration_audit(
 
     items = [_audit_row(r) for r in rows]
     return {"region": prof.region, "audit": items, "count": len(items)}
+
+
+@router.post("/api/v1/calibration/fields/{field_id}/irrigation-raw")
+async def change_field_irrigation_calibration(
+    field_id: str,
+    req: IrrigationCalibrationRequest,
+    user: UserSchema = Depends(require_permission(Permission.CALIBRATION_RUN)),
+):
+    """Record the reviewer's activation or revocation for the current growing stage."""
+    try:
+        async with tenant_connection(user) as conn:
+            _, _, crop, stage, _ = await _field_season_context(conn, field_id)
+            season = await active_season_row(conn, field_id)
+            scope = await irrigation_calibration_scope(
+                conn, str(user.tenant_id), field_id, season, crop, stage
+            )
+            return await record_irrigation_calibration(
+                conn, str(user.tenant_id), str(user.user_id), scope, req
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _db_unavailable("تفعيل أو إلغاء معايرة الري", exc) from exc
+
+
+async def _adaptation_evidence(conn, user, prof, review_id, *, old_values=None):
+    if old_values is None:
+        old_values = await _read_override_values(conn, prof.region) or {}
+    effective = apply_region_override(prof.region, old_values)
+    if review_id is not None:
+        ev, delta, gate = await resolve_stress_review(
+            conn, str(user.tenant_id), prof.region, review_id, effective
+        )
+        return effective, ev, delta, gate
+    db_rows = await conn.fetch(_PERSISTED_EVIDENCE_SQL, prof.region)
+    ev = evidence_from_persisted_outcomes(
+        prof.region,
+        _persisted_evidence_rows(db_rows),
+        expert_calibrated=prof.evidence_level == "expert_opinion",
+    )
+    return effective, ev, None, _REVIEW_GATE
+
+
+@router.post("/api/v1/calibration/{region}/evidence/review")
+async def review_region_stress_evidence(
+    region: str,
+    req: EvidenceReviewRequest,
+    user: UserSchema = Depends(require_permission(Permission.CALIBRATION_RUN)),
+):
+    prof = get_calibration(region)
+    if prof.region == "_generic":
+        raise HTTPException(422, detail="stress_review_requires_known_region")
+    try:
+        async with tenant_connection(user) as conn:
+            old_values = await _read_override_values(conn, prof.region) or {}
+            baseline = apply_region_override(prof.region, old_values)
+            return await save_stress_review(
+                conn, str(user.tenant_id), prof.region, str(user.user_id), req, baseline
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _db_unavailable("مراجعة دليل الإجهاد", exc) from exc

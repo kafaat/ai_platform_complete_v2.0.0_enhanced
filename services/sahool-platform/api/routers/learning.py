@@ -13,6 +13,8 @@
 
 from __future__ import annotations
 
+import json
+from datetime import UTC, datetime
 from typing import Literal
 
 from core.authorization import Permission
@@ -27,6 +29,10 @@ from api.platform_runtime import (
     get_current_user,
     require_permission,
     tenant_connection,
+)
+from api.prediction_calibration_evaluation import (
+    SCOPED_YIELD_ROWS_SQL,
+    evaluate_prediction_candidate,
 )
 
 router = APIRouter()
@@ -139,10 +145,47 @@ async def _read_prediction_outcomes(user: UserSchema, crop_id: str | None):
             return None
 
 
+async def _evaluate_scoped_prediction(user, crop_id, region, cultivar, model_version, cutoff):
+    now = datetime.now(UTC)
+    if (
+        not all(value and value.strip() for value in (crop_id, region, model_version))
+        or cutoff is None
+        or cutoff.utcoffset() is None
+        or cutoff >= now
+    ):
+        raise HTTPException(
+            422, detail="scoped_calibration_requires_crop_region_model_and_past_cutoff"
+        )
+    cutoff = cutoff.astimezone(UTC)
+    scope = {
+        "crop_id": crop_id,
+        "region": region,
+        "cultivar": cultivar,
+        "model_version": model_version,
+    }
+    try:
+        async with tenant_connection(user) as conn:
+            rows = await conn.fetch(
+                SCOPED_YIELD_ROWS_SQL,
+                str(user.tenant_id),
+                crop_id,
+                json.dumps(scope),
+                cultivar,
+                now,
+            )
+    except Exception as exc:
+        raise _db_unavailable("تقييم تصحيح تنبؤ الغلة", exc) from exc
+    return evaluate_prediction_candidate(rows, scope=scope, cutoff=cutoff)
+
+
 @router.get("/api/v1/learning/prediction-calibration")
 async def prediction_calibration_status(
     crop_id: str | None = None,
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
+    region: str | None = None,
+    cultivar: str | None = None,
+    model_version: str | None = None,
+    cutoff: datetime | None = None,
 ):
     """حالة معايرة التنبّؤ من التاريخ المتراكم (الانحياز المنهجي + التصحيح التدريجي).
 
@@ -152,6 +195,11 @@ async def prediction_calibration_status(
     جدول recommendation_outcomes مُفعَّل (v49)؛ يُحلّل أزواجه الفعليّة عبر RLS.
     بلا أزواج كافية (≥3، ≥2 مزرعة) يُرجِع «عيّنة غير كافية» بصدق (correction_factor=1.0).
     """
+    if any(value is not None for value in (region, cultivar, model_version, cutoff)):
+        return await _evaluate_scoped_prediction(
+            user, crop_id, region, cultivar, model_version, cutoff
+        )
+
     from core.learning.prediction_calibration import (
         PredictionPair,
         analyze_systematic_bias,

@@ -148,3 +148,47 @@ def test_raw_ten_metre_wind_max_cannot_enable_dual_kc(monkeypatch):
     assert w["etc_disabled_reason"] == "dual_inputs_unavailable"
     assert w["etc_mm"] == 6.0
     assert "etc_dual_mm" not in w
+
+
+@pytest.mark.asyncio
+async def test_dual_uses_dated_forecast_and_reference_et0(monkeypatch):
+    from datetime import date
+
+    from api import weather_service_client
+    from api.field_state_projection import _dual_weather_inputs
+
+    day = {
+        "date": "2026-06-29",
+        "temp_max_c": 34.0,
+        "temp_min_c": 18.0,
+        "rh_mean_pct": 30.0,
+        "wind_mean_10m_ms": 4.0,
+        "wind_max_ms": 15.0,
+        "solar_radiation_mj_m2": 25.0,
+    }
+
+    async def forecast(lat, lon, *, days):
+        assert (lat, lon, days) == (15.5, 44.0, 1)
+        return {"days": [{**day, "date": "2026-06-28"}, day]}
+
+    async def et0(**kwargs):
+        assert kwargs["wind_2m_ms"] == pytest.approx(2.992, abs=0.002)
+        assert kwargs["day_of_year"] == 180
+        assert kwargs["elevation_m"] == 1200.0
+        assert kwargs["tenant_id"] == "tenant-a"
+        return {"et0_mm": 7.5}
+
+    monkeypatch.setattr(weather_service_client, "get_weather_forecast", forecast)
+    monkeypatch.setattr(weather_service_client, "get_et0_product", et0)
+    monkeypatch.setenv(_FLAG, "1")
+    payload, et0_mm = await _dual_weather_inputs(
+        15.5, 44.0, 1200, as_of=date(2026, 6, 29), tenant_id="tenant-a"
+    )
+    assert payload == day
+    w = _base_water()
+    _apply_canonical_etc_dual(w, _crop_id(), 60, et0_mm, payload, 15.5, 0.6)
+    assert w["etc_source"] == "dual_kc"
+    assert w["etc_mm"] == w["etc_dual_mm"]
+    assert await _dual_weather_inputs(
+        15.5, 44.0, 1200, as_of=date(2026, 6, 30), tenant_id="tenant-a"
+    ) == (None, None)
