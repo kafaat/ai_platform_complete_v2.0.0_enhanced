@@ -40,12 +40,13 @@ def test_archive_binding_rejects_artifact_mutation(tmp_path: Path) -> None:
 
 def test_source_binding_contains_current_route_counts() -> None:
     source = binding.build_source_binding()
+    # 623/619/627 → 625/621/629 (calibration patch 2026-12-06); the domain budget stays 623.
     assert source["route_counts"] == {
-        "raw_routes": 623,
+        "raw_routes": 625,
         "infrastructure_routes": 4,
-        "domain_budget_routes": 619,
+        "domain_budget_routes": 621,
         "domain_route_budget": 623,
-        "full_ownership_surface": 627,
+        "full_ownership_surface": 629,
     }
     assert len(source["inputs"]) == 3
     assert all(len(item["sha256"]) == 64 for item in source["inputs"])
