@@ -62,6 +62,16 @@ def test_equivalent_probabilities_have_the_same_inclusive_cloud_threshold(encodi
 
 
 @pytest.mark.parametrize(
+    "encoding,below,at",
+    [("unit_interval", 0.399, 0.40), ("percent", 39, 40), ("uint8_255", 101, 102)],
+)
+def test_just_below_the_threshold_is_clear_and_the_threshold_is_cloudy(encoding, below, at):
+    result = _mask([below, at], encoding)
+    assert result.mask.tolist() == [[False, True]]
+    assert result.cloud_pct == 50.0
+
+
+@pytest.mark.parametrize(
     "encoding,values",
     [
         ("unit_interval", [0, 0.4, np.nan, np.inf, -0.01, 1.01]),
