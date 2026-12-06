@@ -24,6 +24,14 @@ selects the bucket.
 
 Values (comma/space separated): ``default`` ⇒ loopback, RFC 1918, IPv6 ULA and RFC 6598;
 a list of networks; ``none`` ⇒ peer address only. An invalid value raises at import.
+
+**Exact hop count (``PLATFORM_TRUSTED_PROXY_HOPS``).** Walking left past every address in a
+trusted range has a hole (owner probe on 0baf6ee5): a client whose own address is private
+(``10.0.0.77`` behind a proxy at ``10.0.0.10``) is skipped as if it were a proxy, so the
+forged element to its left becomes the key. When the topology is known, set the number of
+proxies that append to X-Forwarded-For; the key is then the element that many places from
+the right — the address the outermost proxy saw — and nothing further left is read. v9 has
+exactly one (its nginx; the platform port is not published), so the stack sets ``1``.
 """
 
 from __future__ import annotations
@@ -67,6 +75,20 @@ def parse_trusted_networks(value: str | None) -> tuple[IPNetwork, ...]:
 
 
 TRUSTED_NETWORKS: tuple[IPNetwork, ...] = parse_trusted_networks(os.getenv(_ENV))
+_HOPS_ENV = "PLATFORM_TRUSTED_PROXY_HOPS"
+
+
+def parse_trusted_hops(value: str | None) -> int | None:
+    """Unset/blank ⇒ None (walk the trusted ranges); otherwise a positive integer."""
+    if value is None or not value.strip():
+        return None
+    text = value.strip()
+    if not text.isdigit() or int(text) < 1:
+        raise ValueError(f"{_HOPS_ENV}: expected a positive integer, got {value!r}")
+    return int(text)
+
+
+TRUSTED_HOPS: int | None = parse_trusted_hops(os.getenv(_HOPS_ENV))
 #: False ⇒ the previous, client-selectable key (see the module docstring).
 RESOLVER_ENABLED: bool = bool((os.getenv(_ENV) or "").strip())
 
@@ -106,9 +128,14 @@ def resolve_rate_client(
     peer: str | None,
     forwarded_for: Iterable[str] = (),
     trusted: tuple[IPNetwork, ...] | None = None,
+    hops: int | None = None,
 ) -> str:
-    """The client address for a connection from ``peer`` carrying ``forwarded_for``."""
+    """The client address for a connection from ``peer`` carrying ``forwarded_for``.
+
+    ``hops`` (default :data:`TRUSTED_HOPS`) set ⇒ the element that many places from the right;
+    unset ⇒ the first element from the right outside the trusted ranges."""
     nets = TRUSTED_NETWORKS if trusted is None else trusted
+    hops = TRUSTED_HOPS if hops is None else hops
     if not peer:
         return UNKNOWN
     peer_addr = _address(peer)
@@ -116,6 +143,11 @@ def resolve_rate_client(
     if peer_addr is None or not _is_trusted(peer_addr, nets):
         return peer_text
     elements = [e for value in forwarded_for for e in value.split(",")]
+    if hops is not None:
+        if len(elements) < hops:
+            return peer_text  # fewer appended hops than proxies: no client address to trust
+        addr = _address(elements[-hops])
+        return str(addr) if addr is not None else peer_text
     outermost: IPAddress | None = None
     for element in reversed(elements):
         addr = _address(element)

@@ -79,6 +79,44 @@ def test_lan_clients_behind_the_gateway_keep_separate_buckets(rate_key):
     assert rate_key.resolve_rate_client(gateway, []) == gateway
 
 
+def test_private_client_behind_the_proxy_cannot_choose_its_key(rate_key):
+    """Owner probe on 0baf6ee5: with every private range trusted, a client at 10.0.0.77 behind a
+    proxy at 10.0.0.10 is skipped as a proxy and its forged element becomes the key."""
+    proxy, client = "10.0.0.10", "10.0.0.77"
+    chains = [[f"{spoof}, {client}"] for spoof in ("203.0.113.7", "203.0.113.8")]
+    # The hole, kept visible: range trust alone lets the forged element through.
+    assert [rate_key.resolve_rate_client(proxy, c) for c in chains] == [
+        "203.0.113.7",
+        "203.0.113.8",
+    ]
+    # Exact proxy trust closes it.
+    exact = rate_key.parse_trusted_networks("10.0.0.10/32")
+    assert {rate_key.resolve_rate_client(proxy, c, trusted=exact) for c in chains} == {client}
+    # So does an exact hop count, with the default ranges (what the v9 stack sets).
+    assert {rate_key.resolve_rate_client(proxy, c, hops=1) for c in chains} == {client}
+
+
+def test_hop_count_reads_exactly_that_many_places_from_the_right(rate_key):
+    gw = "172.18.0.5"
+    assert rate_key.resolve_rate_client(gw, ["203.0.113.7, 198.51.100.9"], hops=1) == "198.51.100.9"
+    assert rate_key.resolve_rate_client(gw, ["192.168.1.10"], hops=1) == "192.168.1.10"
+    chain = ["203.0.113.7, 198.51.100.9, 10.0.0.3"]
+    assert rate_key.resolve_rate_client(gw, chain, hops=2) == "198.51.100.9"
+    assert rate_key.resolve_rate_client(gw, [], hops=1) == gw  # nothing appended
+    assert rate_key.resolve_rate_client(gw, ["198.51.100.9"], hops=2) == gw  # too few hops
+    assert rate_key.resolve_rate_client(gw, ["203.0.113.7, junk"], hops=1) == gw
+    # An untrusted peer still never gets its XFF read.
+    assert rate_key.resolve_rate_client("198.51.100.20", ["203.0.113.7"], hops=1) == (
+        "198.51.100.20"
+    )
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "one", "1.5"])
+def test_an_invalid_hop_count_stops_the_service(rate_key, value):
+    with pytest.raises(ValueError, match="PLATFORM_TRUSTED_PROXY_HOPS"):
+        rate_key.parse_trusted_hops(value)
+
+
 def test_garbage_in_the_chain_falls_back_to_the_peer(rate_key):
     assert rate_key.resolve_rate_client("10.0.0.2", ["198.51.100.9, not-an-ip"]) == "10.0.0.2"
 
@@ -182,6 +220,9 @@ def test_the_v9_stack_turns_the_resolver_on_for_the_platform():
     compose = yaml.safe_load((ROOT / "docker-compose.v9.yml").read_text(encoding="utf-8"))
     env = compose["services"]["sahool-platform"]["environment"]
     assert env["PLATFORM_TRUSTED_PROXY_CIDRS"] == "${PLATFORM_TRUSTED_PROXY_CIDRS:-default}"
+    assert env["PLATFORM_TRUSTED_PROXY_HOPS"] == "${PLATFORM_TRUSTED_PROXY_HOPS:-1}"
+    ports = compose["services"]["sahool-platform"].get("ports")
+    assert not ports, "one hop is exact only while nginx is the platform's only way in"
 
 
 # ── DT-03 / DT-04 ──────────────────────────────────────────────────────────

@@ -917,8 +917,10 @@ services:
       SAHOOL_JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required — min 32 chars}
       SAHOOL_ENV: ${SAHOOL_ENV:-production}
       SAHOOL_CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
-      # DT-07: key the rate limit on the client behind nginx, not the forgeable left-most XFF.
+      # DT-07: key the rate limit on the address nginx saw, not the forgeable left-most XFF.
+      # One proxy appends (sahool-nginx; this port is not published), so read exactly one hop.
       PLATFORM_TRUSTED_PROXY_CIDRS: ${PLATFORM_TRUSTED_PROXY_CIDRS:-default}
+      PLATFORM_TRUSTED_PROXY_HOPS: ${PLATFORM_TRUSTED_PROXY_HOPS:-1}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required — min 32 chars}
       DATABASE_URL: ${DATABASE_URL:-postgresql://sahool_app:${APP_DB_PASSWORD:?APP_DB_PASSWORD
         required}@sahool-postgres:5432/sahool?sslmode=verify-full&sslrootcert=/etc/sahool/postgres-ca/ca.pem}
