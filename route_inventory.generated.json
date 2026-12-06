@@ -426,7 +426,7 @@
   {
     "service": "auth",
     "file": "services/auth/routers/session.py",
-    "line": 302,
+    "line": 307,
     "method": "GET",
     "path": "/v1/auth/me",
     "function": "me"
@@ -1634,7 +1634,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 744,
+    "line": 763,
     "method": "GET",
     "path": "/v1/mcp/tools",
     "function": "mcp_tools_list"
@@ -1642,7 +1642,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 744,
+    "line": 763,
     "method": "GET",
     "path": "/v1/mcp/tools/list",
     "function": "mcp_tools_list"
@@ -1650,7 +1650,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 798,
+    "line": 817,
     "method": "POST",
     "path": "/v1/mcp/tools/call",
     "function": "mcp_tools_call"
@@ -1658,7 +1658,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 851,
+    "line": 870,
     "method": "GET",
     "path": "/v1/products",
     "function": "api_search_products"
@@ -1666,7 +1666,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 863,
+    "line": 882,
     "method": "GET",
     "path": "/v1/suppliers/{supplier_id}",
     "function": "api_get_supplier"
@@ -1674,7 +1674,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 868,
+    "line": 887,
     "method": "POST",
     "path": "/v1/procurement",
     "function": "api_create_procurement"
@@ -1682,7 +1682,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 876,
+    "line": 895,
     "method": "GET",
     "path": "/v1/procurement/{order_id}",
     "function": "api_get_procurement"
@@ -1690,7 +1690,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 883,
+    "line": 902,
     "method": "POST",
     "path": "/v1/sales",
     "function": "api_create_sales"
@@ -1698,7 +1698,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 889,
+    "line": 908,
     "method": "GET",
     "path": "/v1/sales",
     "function": "api_search_sales"
@@ -1706,7 +1706,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 906,
+    "line": 925,
     "method": "GET",
     "path": "/v1/price-history/{category}",
     "function": "api_price_history"
@@ -1714,7 +1714,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 913,
+    "line": 932,
     "method": "GET",
     "path": "/v1/analytics/{tenant_id}",
     "function": "api_analytics"
@@ -1722,7 +1722,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 920,
+    "line": 939,
     "method": "GET",
     "path": "/healthz",
     "function": "health"
@@ -1730,7 +1730,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 920,
+    "line": 939,
     "method": "GET",
     "path": "/health",
     "function": "health"
@@ -1738,7 +1738,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 933,
+    "line": 952,
     "method": "GET",
     "path": "/readyz",
     "function": "readyz"

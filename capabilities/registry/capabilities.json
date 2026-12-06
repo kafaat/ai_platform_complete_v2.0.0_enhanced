@@ -27,10 +27,10 @@
         "GET /metrics @ services/auth/routers/ops.py:22",
         "GET /readyz @ services/auth/routers/ops.py:33",
         "GET /runtime-identity @ services/auth/main.py:410",
-        "GET /v1/analytics/{tenant_id} @ services/mcp_servers/market_server.py:913",
+        "GET /v1/analytics/{tenant_id} @ services/mcp_servers/market_server.py:932",
         "GET /v1/auth/edge-sign @ services/auth/routers/season_edge_sign.py:42",
         "GET /v1/auth/invitations @ services/auth/routers/invitations.py:108",
-        "GET /v1/auth/me @ services/auth/routers/session.py:302",
+        "GET /v1/auth/me @ services/auth/routers/session.py:307",
         "GET /v1/auth/users @ services/auth/routers/users.py:70",
         "GET /v1/auth/verify @ services/auth/routers/email_verify.py:99",
         "GET /v1/auth/verify/status @ services/auth/routers/email_verify.py:115",
@@ -854,10 +854,10 @@
         "GET /api/v1/farm-ledger/inventory-projection/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:837",
         "GET /api/v1/inventory/expiring @ services/sahool-platform/api/routers/inventory.py:175",
         "GET /api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:93",
-        "GET /v1/procurement/{order_id} @ services/mcp_servers/market_server.py:876",
+        "GET /v1/procurement/{order_id} @ services/mcp_servers/market_server.py:895",
         "POST /api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:42",
         "POST /api/v1/inventory/items/{item_id}/batches @ services/sahool-platform/api/routers/inventory.py:111",
-        "POST /v1/procurement @ services/mcp_servers/market_server.py:868"
+        "POST /v1/procurement @ services/mcp_servers/market_server.py:887"
       ],
       "ui_consumers": [
         "frontend/e2e/inventory-units.spec.ts"

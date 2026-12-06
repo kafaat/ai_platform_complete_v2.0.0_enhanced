@@ -1,0 +1,122 @@
+"""The client address the platform rate limit keys on (DT-07, live deep test 2026-12-06).
+
+The limit used to take the **left-most** ``X-Forwarded-For`` element. The gateway forwards
+``X-Forwarded-For: $proxy_add_x_forwarded_for`` (``nginx/proxy_params.conf``), which keeps
+whatever the client sent and appends the real peer on the right, so the left-most element
+is the client's own choice. Measured live: 125 requests with ``XFF=203.0.113.7`` gave
+120×200 then 5×429, and switching to ``XFF=203.0.113.8`` gave 5 more 200s.
+
+Same rule auth already applies (``services/auth/client_address.py``, gap
+AUTH-IP-RATE-LIMIT-KEYS-ON-THE-GATEWAY-ADDRESS-01): read ``X-Forwarded-For`` only when the
+direct peer is a trusted proxy, walk it from the right skipping trusted hops, and key on
+the first untrusted element. Anything a client writes lands to the left of what the
+proxies append, so it is never reached while the real client address is untrusted.
+
+``PLATFORM_TRUSTED_PROXY_CIDRS`` (comma/space separated) sets the trusted networks;
+unset ⇒ loopback, RFC 1918, IPv6 ULA and RFC 6598 (the networks the gateway reaches the
+platform from); ``none`` ⇒ peer address only. An invalid value raises at import.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import os
+from collections.abc import Iterable
+from typing import Any
+
+IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
+IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
+
+DEFAULT_TRUSTED_PROXY_CIDRS: tuple[str, ...] = (
+    "127.0.0.0/8",
+    "::1/128",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "fc00::/7",
+    "100.64.0.0/10",
+)
+_ENV = "PLATFORM_TRUSTED_PROXY_CIDRS"
+UNKNOWN = "unknown"
+
+
+def parse_trusted_networks(value: str | None) -> tuple[IPNetwork, ...]:
+    """Unset/blank ⇒ defaults; ``none`` ⇒ (); a bad element raises naming it."""
+    if value is None or not value.strip():
+        items: Iterable[str] = DEFAULT_TRUSTED_PROXY_CIDRS
+    elif value.strip().lower() == "none":
+        return ()
+    else:
+        items = [p for p in value.replace(",", " ").split() if p]
+    nets: list[IPNetwork] = []
+    for item in items:
+        try:
+            nets.append(ipaddress.ip_network(item, strict=False))
+        except ValueError as exc:
+            raise ValueError(f"{_ENV}: invalid network {item!r}: {exc}") from exc
+    return tuple(nets)
+
+
+TRUSTED_NETWORKS: tuple[IPNetwork, ...] = parse_trusted_networks(os.getenv(_ENV))
+
+
+def _address(raw: str) -> IPAddress | None:
+    """``v4``, ``v4:port``, ``v6``, ``[v6]``, ``[v6]:port`` ⇒ IP (IPv4-mapped unwrapped)."""
+    text = raw.strip().strip('"')
+    if not text:
+        return None
+    if text.startswith("["):
+        end = text.find("]")
+        if end < 0:
+            return None
+        rest = text[end + 1 :]
+        if rest and not (rest.startswith(":") and rest[1:].isdigit()):
+            return None
+        text = text[1:end]
+    elif text.count(":") == 1:
+        host, _, port = text.partition(":")
+        if not port.isdigit():
+            return None
+        text = host
+    try:
+        addr = ipaddress.ip_address(text.split("%", 1)[0])
+    except ValueError:
+        return None
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        return addr.ipv4_mapped
+    return addr
+
+
+def _is_trusted(addr: IPAddress, nets: tuple[IPNetwork, ...]) -> bool:
+    return any(addr.version == net.version and addr in net for net in nets)
+
+
+def resolve_rate_client(
+    peer: str | None,
+    forwarded_for: Iterable[str] = (),
+    trusted: tuple[IPNetwork, ...] | None = None,
+) -> str:
+    """The client address for a connection from ``peer`` carrying ``forwarded_for``."""
+    nets = TRUSTED_NETWORKS if trusted is None else trusted
+    if not peer:
+        return UNKNOWN
+    peer_addr = _address(peer)
+    peer_text = str(peer_addr) if peer_addr is not None else peer
+    if peer_addr is None or not _is_trusted(peer_addr, nets):
+        return peer_text
+    elements = [e for value in forwarded_for for e in value.split(",")]
+    for element in reversed(elements):
+        addr = _address(element)
+        if addr is None:
+            # Garbage between us and the client: nothing to its left is trustworthy.
+            return peer_text
+        if not _is_trusted(addr, nets):
+            return str(addr)
+    # No XFF, or every hop is a trusted proxy: the nearest one is all we know.
+    return peer_text
+
+
+def rate_client_key(request: Any) -> str:
+    client = getattr(request, "client", None)
+    peer = getattr(client, "host", None) if client else None
+    return resolve_rate_client(peer, request.headers.getlist("x-forwarded-for"))

@@ -11146,3 +11146,17 @@ The full local unit run exposed two additional test defects. The requirements co
 - **التطبيق:** ٩ مراسٍ كما هي، ومرساتا الاستيراد نُقلتا يدويّاً لأنّ هذا الفرع غيّر سطر الاستيراد نفسه. الفجوة: `AI-ADVISOR-EVIDENCE-SOURCE-EMPTY-SHOWN-AS-OUTAGE-01`.
 - **وقياس جانبيّ:** حالة التقييم الذهبيّ `missing_evidence.no_sources` كانت تتوقّع `low_confidence` لثقة 0 غير مقيسة؛ صارت `confidence_unavailable` (`cases_revision` 2026-12-02.1).
 - **القياس المحلّيّ:** pytest 87 + 4 xfail؛ vitest 542/542؛ `tsc` و`eslint` نظيفان؛ اختبارات الرقعة نفسها 10/10.
+
+### 2026-12-06 — الاختبار الحيّ العميق: تحقّق وإصلاح DT-02..07 وDT-21 (موافقة المالك)
+
+- **المصدر:** `SAHOOL_API_Route_Trace_Audit_2026-12-05_DeepTest.xlsx`. التشغيل في البيئة الداخليّة الحيّة (تصحيح المالك).
+- **DT-01:** تُحقِّق أنّ الالتزام `4aaf3d53f` والرأس `26a8b844` غير موجودين على GitHub (422)، و`gpu-build.vars` غير موجود على `main` (404). إزالته محلّيّاً وتدوير الاعتمادات إجراء مالك.
+- **الإصلاح (فرع `claude/deeptest-runtime-fixes-20261206`):**
+  - DT-02: حارس الأسرار.
+  - DT-03 وDT-04: auth `/me` و`/logout`.
+  - DT-05 وDT-06: market-mcp وcommand store.
+  - DT-07: مفتاح حدّ المنصّة (`shared/security/forwarded_client.py`).
+  - DT-21: مصفوفة المصادقة.
+- **الشاهد:** `tests_v9/test_deeptest_runtime_fixes_20261206.py`، 23 حالة؛ 21 تفشل على `33e7022c`، واثنتان ضوابط.
+- **الفجوات:** سُجِّلت في `gaps/registry.md`، ومنها DT-08 وDT-10 وDT-14 بقرار مالك، وDT-12 وDT-13 لطلب nginx منفصل.
+- **ما لم يحدث:** لا لمس للبيئة الحيّة، ولا Railway، ولا ترحيل.

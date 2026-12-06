@@ -25,6 +25,26 @@ SECRET_NAMES = {
     "MINIO_ROOT_PASSWORD",
     "GRAFANA_PASSWORD",
 }
+# DT-02 (live deep test 2026-12-06): a committed `gpu-build.vars` carried 54 secret values,
+# 7 of them named in SECRET_NAMES, and this guard passed because it only read assignments
+# in .sh/.ps1/.env/.yaml/.yml/.toml and compose files. KEY=VALUE config of any common
+# spelling is an assignment surface; extensionless files are too (handled below).
+ASSIGNMENT_SUFFIXES = {
+    ".sh",
+    ".ps1",
+    ".env",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".vars",
+    ".var",
+    ".cfg",
+    ".conf",
+    ".ini",
+    ".properties",
+    ".envrc",
+    ".txt",
+}
 SAFE_PREFIXES = ("$", "${", "<", "secret://", "vault://", "file://")
 PLACEHOLDER_WORDS = (
     "changeme",
@@ -80,7 +100,9 @@ for path in files:
     )
     if not exempt_example:
         assignment_surface = (
-            path.suffix.lower() in {".sh", ".ps1", ".env", ".yaml", ".yml", ".toml"}
+            path.suffix.lower() in ASSIGNMENT_SUFFIXES
+            or not path.suffix  # extensionless env/config files (`env`, `secrets`, …)
+            or path.name.lower().startswith(".env")
             or "compose" in path.name.lower()
         )
         if assignment_surface:

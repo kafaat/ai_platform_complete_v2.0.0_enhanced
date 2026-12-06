@@ -12188,6 +12188,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_deeptest_runtime_fixes_20261206.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_defect_signatures.py",
     "kind": "tests"
   },

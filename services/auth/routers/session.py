@@ -288,6 +288,11 @@ async def logout(
     except Exception as e:  # noqa: BLE001
         # لا جسم JSON (خروج بلا refresh token) — سلوك مقبول، نسجّل
         main.logger.debug("logout: لا جسم JSON في الطلب: %s", type(e).__name__)
+    # DT-04: a JSON body that is not an object (`"x"`, `[]`, `null`) used to raise
+    # AttributeError ⇒ 500. It carries no refresh token, so logout proceeds as without one.
+    if not isinstance(body, dict):
+        main.logger.debug("logout: جسم JSON ليس كائناً (%s)", type(body).__name__)
+        body = {}
     if rt := body.get("refresh_token"):
         await main.revoke_refresh_token(rt)
 
@@ -300,4 +305,9 @@ async def logout(
 
 @router.get("/v1/auth/me")
 async def me(user: Annotated[dict, Depends(main.get_current_user)]):
-    return {k: user[k] for k in ("sub", "email", "role", "full_name", "tenant_id")}
+    # DT-03: tokens auth accepts but did not issue for a user session (e.g. platform
+    # tokens) may lack `email`/`full_name`; indexing raised KeyError ⇒ 500. Identity
+    # claims stay mandatory (401); descriptive ones are reported as null.
+    if any(not user.get(k) for k in ("sub", "role", "tenant_id")):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token lacks identity claims")
+    return {k: user.get(k) for k in ("sub", "email", "role", "full_name", "tenant_id")}
