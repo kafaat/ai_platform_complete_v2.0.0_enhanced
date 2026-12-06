@@ -833,10 +833,10 @@ export interface FieldWaterEfficiency {
   efficiency: {
     status: string; // ok | needs_data | needs_irrigation_data
     days_counted?: number;
-    etc_mm_total?: number;
-    irrigation_mm_total?: number;
-    effective_rain_mm_total?: number;
-    supplied_mm_total?: number;
+    etc_mm_total?: number | null;
+    irrigation_mm_total?: number | null;
+    effective_rain_mm_total?: number | null;
+    supplied_mm_total?: number | null;
     water_use_efficiency?: number | null;
     demand_met_pct?: number | null;
     over_application_mm?: number | null;
@@ -846,11 +846,13 @@ export interface FieldWaterEfficiency {
 
 /** كفاءة مياه الحقل + إجماليّ الريّ المُطبَّق (mm) من دفتر المياه (field:view). */
 export function useFieldWaterEfficiency(fieldId: string | null | undefined): UseQueryResult<FieldWaterEfficiency> {
+  const scope = usePrecisionScope();
   return useQuery<FieldWaterEfficiency>({
-    queryKey: ['water-efficiency', fieldId ?? 'none'],
-    queryFn:  () => kongApi.get(`/api/v1/fields/${fieldId}/water-efficiency`).then(r => r.data),
+    queryKey: ['water-efficiency', scope?.identity, fieldId ?? 'none'],
+    queryFn: scope && fieldId
+      ? ({ signal }) => kongApi.get(`/api/v1/fields/${fieldId}/water-efficiency`, { signal, expectedAuthScope: scope.authScope }).then(r => r.data)
+      : skipToken,
     staleTime:15 * 60_000,
-    enabled:  !!fieldId,
     retry:    false,
   });
 }
