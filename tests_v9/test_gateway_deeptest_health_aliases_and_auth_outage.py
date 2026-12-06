@@ -1,0 +1,225 @@
+"""DT-12 / DT-13 (live deep test 2026-12-06) on the v9 gateway (``nginx/nginx.v9.conf``).
+
+* DT-13 — four service-root routes were unreachable through the gateway: the prefix blocks
+  rewrite ``/api/ai-agronomist/`` and ``/api/agriai/`` to ``/v1/`` and ``/api/indicators/``
+  to the platform, so ``/healthz/ai-provider``, ``/healthz``, ``/health`` and ``/metrics``
+  answered 404. Exact aliases now reach the service root.
+* DT-12 — when the auth service answers an ``auth_request`` subrequest with 503, nginx
+  itself returned 500 (refused, but reported as a server bug). An nginx-generated 500 on the
+  443 server is now a 503 with ``Retry-After``; an upstream 500 still passes through.
+
+① static selection over the repository file (runs everywhere);
+② the literal locations in a real nginx with stub upstreams (skipped only without nginx).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import socket
+import subprocess
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+_CONF = Path(__file__).resolve().parents[1] / "nginx" / "nginx.v9.conf"
+
+#: public path → (upstream, path the upstream must receive)
+ALIASES = {
+    "/api/ai-agronomist/healthz/ai-provider": ("ai_agronomist_backend", "/healthz/ai-provider"),
+    "/api/agriai/healthz": ("agriai_backend", "/healthz"),
+    "/api/indicators/health": ("indicators_backend", "/health"),
+    "/api/indicators/metrics": ("indicators_backend", "/metrics"),
+}
+GUARDED = {"/api/ai-agronomist/healthz/ai-provider", "/api/indicators/metrics"}
+
+
+def _conf() -> str:
+    return _CONF.read_text(encoding="utf-8")
+
+
+def _block(conf: str, start: int) -> tuple[str, int]:
+    i = conf.index("{", start)
+    depth = 0
+    for j in range(i, len(conf)):
+        if conf[j] == "{":
+            depth += 1
+        elif conf[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return conf[start : j + 1], j + 1
+    raise AssertionError(f"unbalanced braces at {start}")
+
+
+def _locations(conf: str) -> list[tuple[str, str, str]]:
+    out = []
+    for m in re.finditer(r"^\s*location\s+(=|\^~|~\*|~)?\s*(\S+)\s*\{", conf, re.M):
+        text, _ = _block(conf, m.start())
+        out.append((m.group(1) or "", m.group(2), text))
+    return out
+
+
+def _exact(conf: str, uri: str) -> str | None:
+    for mod, pat, text in _locations(conf):
+        if mod == "=" and pat == uri:
+            return text
+    return None
+
+
+def _tls_server(conf: str) -> str:
+    m = re.search(r"server\s*\{\s*listen 443 ssl", conf)
+    assert m, "443 server not found"
+    text, _ = _block(conf, m.start())
+    return text
+
+
+# ── ① static ───────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("public", sorted(ALIASES))
+def test_alias_is_an_exact_location_that_reaches_the_service_root(public):
+    upstream, path = ALIASES[public]
+    text = _exact(_conf(), public)
+    assert text, f"no exact location for {public}"
+    assert re.search(rf"proxy_pass\s+http://{upstream}{re.escape(path)};", text), text
+    assert ("auth_request /_auth_verify;" in text) == (public in GUARDED), text
+
+
+def test_tls_server_reports_an_auth_outage_as_503():
+    server = _tls_server(_conf())
+    assert "error_page 500 = @gateway_dependency_unavailable;" in server
+    named = re.search(r"location @gateway_dependency_unavailable\s*\{[^}]*\}", server)
+    assert named and "return 503" in named.group(0) and "Retry-After" in named.group(0)
+    assert "proxy_intercept_errors on" not in server.split("location @spa_fallback")[0].split(
+        "error_page 500"
+    )[0], "an upstream 500 must not be intercepted before the SPA block"
+
+
+# ── ② real nginx ───────────────────────────────────────────────────────────
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+_UPSTREAMS = (
+    "ai_agronomist_backend",
+    "agriai_backend",
+    "indicators_backend",
+    "platform_backend",
+    "scout_ingest_backend",
+)
+
+
+def _real_conf(tmp: Path, port: int, ports: dict[str, int], auth_port: int) -> str:
+    conf = _conf()
+    m = re.search(r"map\s+\$request_uri\s+\$season_canonical_path\s*\{", conf)
+    assert m
+    season_map, _ = _block(conf, m.start())
+    wanted = []
+    for mod, pat, text in _locations(conf):
+        keep = (
+            (mod == "=" and pat in ALIASES)
+            or (mod == "" and pat in ("/api/ai-agronomist/", "/api/agriai/", "/api/indicators/"))
+            or pat == "^/api/v1/seasons/[^/]+/accept$"
+            or pat == "@gateway_dependency_unavailable"
+        )
+        if keep:
+            wanted.append(text)
+    assert len(wanted) == len(ALIASES) + 5, [w.splitlines()[0] for w in wanted]
+    body = "\n".join(wanted).replace("/etc/nginx/proxy_params.conf", str(tmp / "proxy_params.conf"))
+    body = re.sub(r"\$\{[A-Z_]+\}", "stub-token", body)
+    stub = 'return 200 "{name} $request_uri";'
+    servers = "\n".join(
+        f"upstream {name} {{ server 127.0.0.1:{p}; }}\n"
+        f"server {{ listen 127.0.0.1:{p}; location ~ boom {{ return 500 \"upstream-500\"; }} "
+        f"location / {{ {stub.format(name=name)} }} }}"
+        for name, p in ports.items()
+    )
+    return f"""
+daemon off;
+master_process off;
+pid {tmp}/nginx.pid;
+error_log {tmp}/error.log warn;
+events {{ worker_connections 64; }}
+http {{
+    access_log off;
+    client_body_temp_path {tmp}/cb; proxy_temp_path {tmp}/px;
+    fastcgi_temp_path {tmp}/fc; uwsgi_temp_path {tmp}/uw; scgi_temp_path {tmp}/sc;
+    limit_req_zone $binary_remote_addr zone=api_limit:1m rate=6000r/m;
+    limit_req_zone $binary_remote_addr zone=agent_limit:1m rate=6000r/m;
+    {season_map}
+    {servers}
+    server {{ listen 127.0.0.1:{auth_port}; location / {{ return 503; }} }}
+    server {{
+        listen 127.0.0.1:{port};
+        error_page 500 = @gateway_dependency_unavailable;
+        location = /_auth_verify    {{ internal; return 200; }}
+        location = /_auth_edge_sign {{ internal; proxy_pass http://127.0.0.1:{auth_port}/; }}
+        {body}
+    }}
+}}
+"""
+
+
+@pytest.mark.skipif(shutil.which("nginx") is None, reason="nginx binary not installed")
+def test_real_nginx_serves_aliases_and_maps_auth_outage_to_503(tmp_path: Path) -> None:
+    (tmp_path / "proxy_params.conf").write_text(
+        (_CONF.parent / "proxy_params.conf").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    port, auth_port = _free_port(), _free_port()
+    ports = {name: _free_port() for name in _UPSTREAMS}
+    conf_path = tmp_path / "nginx.conf"
+    conf_path.write_text(_real_conf(tmp_path, port, ports, auth_port), encoding="utf-8")
+    check = subprocess.run(
+        ["nginx", "-t", "-p", str(tmp_path), "-c", str(conf_path)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert check.returncode == 0, check.stderr
+    proc = subprocess.Popen(
+        ["nginx", "-p", str(tmp_path), "-c", str(conf_path)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def call(path: str) -> tuple[int, str, dict]:
+        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method="GET")
+        for _ in range(50):
+            try:
+                with opener.open(req, timeout=5) as r:
+                    return r.status, r.read().decode().strip(), dict(r.headers)
+            except urllib.error.HTTPError as e:
+                return e.code, e.read().decode().strip(), dict(e.headers)
+            except urllib.error.URLError:
+                time.sleep(0.1)
+        raise AssertionError(f"nginx did not answer on {port}")
+
+    try:
+        for public, (upstream, path) in ALIASES.items():
+            assert call(public) == (200, f"{upstream} {path}", call(public)[2]), public
+        # The prefix blocks are unchanged for everything else.
+        assert call("/api/ai-agronomist/query")[1] == "ai_agronomist_backend /v1/query"
+        assert call("/api/indicators/dashboard")[1] == (
+            "platform_backend /api/v1/indicators/dashboard"
+        )
+        # DT-12: auth service 503 ⇒ client 503 with a retry hint, not 500.
+        status, body, headers = call("/api/v1/seasons/s1/accept")
+        assert status == 503, body
+        assert json.loads(body) == {"detail": "gateway_dependency_unavailable"}
+        assert headers.get("Retry-After") == "5"
+        # An upstream 500 is the upstream's answer and passes through unchanged.
+        assert call("/api/indicators/boom")[:2] == (500, "upstream-500")
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)

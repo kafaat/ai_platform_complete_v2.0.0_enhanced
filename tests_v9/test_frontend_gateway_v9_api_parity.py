@@ -48,6 +48,15 @@ NOT_PORTED = {
     "has no indicators service and /api/indicators/ goes to the platform",
     "= /api/weather/readyz": "compose fleet probe; Railway weather goes to the platform",
     "= /api/vegetation/readyz": "compose fleet probe; /api/vegetation/ forwards it as-is",
+    # DT-13 (live deep test 2026-12-06): exact aliases added to v9 for service-root routes the
+    # prefix rewrites hid. Railway equivalents below, each for the reason given.
+    "= /api/indicators/health": "compose probe of the indicators container; Railway has no "
+    "indicators service and /api/indicators/ goes to the platform",
+    "= /api/indicators/metrics": "indicators container metrics; no indicators service on "
+    "Railway (as above)",
+    "= /api/agriai/healthz": "agriai-engine is not in the Railway fleet (deploy-5, W3-10)",
+    "= /api/ai-agronomist/healthz/ai-provider": "OPEN DEFECT on Railway: the ai-agronomist "
+    "prefix rewrites to /v1/healthz/ai-provider (no handler), like readyz/metrics below",
     "/api/knowledge-graph/": "knowledge-graph is not in the Railway fleet (deploy-5, W3-10)",
     "= /api/knowledge-graph/readyz": "knowledge-graph is not in the Railway fleet (as above)",
     "= /api/knowledge-graph/metrics": "knowledge-graph is not in the Railway fleet (as above)",
