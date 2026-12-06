@@ -23,10 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
 from api.api_models import ExternalPriorBlendRequest
-from api.calibration_ingest import (
-    SCOPED_YIELD_ROWS_SQL,
-    evaluate_prediction_candidate,
-)
+from api.calibration_ingest import evaluate_prediction_candidate
 from api.learning_feedback import list_pending_learning_proposals, record_learning_proposal_review
 from api.platform_runtime import (
     _db_unavailable,
@@ -36,6 +33,28 @@ from api.platform_runtime import (
 )
 
 router = APIRouter()
+
+# صفوف تقييم معايرة توقّع الغلّة (evaluate_prediction_candidate في api/calibration_ingest.py).
+SCOPED_YIELD_ROWS_SQL = """
+SELECT ro.outcome_id, ro.field_id, ro.season_id, ro.farm_id, ro.crop,
+       ro.predicted_yield_t_ha, ro.actual_yield_t_ha, ro.matured_within_lag,
+       ro.outcome_recorded_at, r.issued_at, r.recommendation
+FROM recommendation_outcomes ro
+JOIN recommendations r ON r.tenant_id=ro.tenant_id AND r.rec_id=ro.recommendation_id
+  AND r.field_id=ro.field_id AND r.farm_id=ro.farm_id AND r.crop=ro.crop
+JOIN fields f ON f.field_id=ro.field_id AND f.tenant_id=ro.tenant_id
+JOIN seasons s ON s.tenant_id=ro.tenant_id AND s.field_id=ro.field_id AND s.season_id=ro.season_id
+WHERE ro.tenant_id=$1::uuid AND ro.crop=$2
+  AND r.provenance->'yield_prediction_context' = $3::jsonb
+  AND s.cultivar IS NOT DISTINCT FROM $4::text
+  AND ro.outcome_recorded_at <= $5
+  AND NOT EXISTS (
+      SELECT 1 FROM recommendations duplicate
+      WHERE duplicate.tenant_id=r.tenant_id AND duplicate.rec_id=r.rec_id
+        AND duplicate.id<>r.id
+  )
+ORDER BY r.issued_at, ro.outcome_id
+"""
 
 
 @router.post("/api/v1/learning/external-prior-blend")

@@ -140,7 +140,7 @@ async def test_adaptation_writes_against_existing_override(monkeypatch, persiste
 async def test_review_derives_signal_from_unique_stored_stress_pairs():
     from datetime import UTC, datetime
 
-    from api.calibration_ingest import read_stress_cohort
+    from api.routers.calibration import read_stress_cohort
     from fastapi import HTTPException
 
     rows = [
