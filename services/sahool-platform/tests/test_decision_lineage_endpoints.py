@@ -8,7 +8,8 @@
 
 import api.main  # noqa: F401 — تهيئة api.main قبل استيراد الموجِّهات
 import pytest
-from api.routers.calibration import AdaptRequest, EvidenceRecord, propose_region_adaptation
+from api.api_models import AdaptRequest, EvidenceRecord
+from api.routers.calibration import propose_region_adaptation
 from api.routers.crop_twin import (
     ComposeForecastDay,
     ComposeManagement,

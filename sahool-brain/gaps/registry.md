@@ -10084,3 +10084,10 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `services/sahool-platform/api/irrigation_authoritative_reservation.py:129` عند `6974a0ab8`؛ [خيط مراجعة #1735](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1735#discussion_r4784635572).
 - **الإصلاح:** يتحقق مسار الحجز من ربط العقدة وتصنيف المصدر تحت أقفال الصفوف بعد التفعيل وقبل التقييم والكتابة. تبقى الأقفال حتى إتمام معاملة الحجز.
 - **الشاهد:** أربع حالات PostgreSQL بدور تطبيق مقيّد أخفقت على الأساس ونجحت بالإصلاح. تقيس إعادة الربط وتغيير تصنيف المصدر قبل التحقق وبعده.
+
+## CALIBRATION-REVIEW-AND-FIELD-RAW-ACTIVATION-HAVE-NO-UI-01 — مراجعة دليل الإجهاد وتفعيل RAW للحقل بلا شاشة
+
+- **الحالة:** open — مُعفى مؤقّتاً حتّى 2027-01-31 في `config/endpoint_ui_coverage_waivers.json` (backlog-ui، agronomist).
+- **المصدر:** رقعة المعايرة المالكة (2026-12-06، فرع `claude/calibration-prediction-eval-20261206`). أضافت `POST /api/v1/calibration/{region}/evidence/review` و`POST /api/v1/calibration/fields/{field_id}/irrigation-raw` في `services/sahool-platform/api/routers/calibration.py`. `git grep -F evidence/review` و`git grep -F irrigation-raw` لا يجدان ملفّاً في `frontend/src` ولا `mobile`.
+- **الأثر:** طاولة المعايرة تطلب `review_id` عند تطبيق التكيّف، ولا شاشة تُنشئ المراجعة. والتوصية تقرأ RAW المفعَّل، ولا شاشة تفعّله أو تلغيه. فالمساران يُستعملان عبر الـAPI وحده.
+- **المطلوب:** لوحة في `frontend/src/sections/CalibrationWorkbenchPage.tsx` تنشئ المراجعة من دفعة نتائج مختارة، وتفعّل RAW لحقل وموسم ومرحلة أو تلغيه.

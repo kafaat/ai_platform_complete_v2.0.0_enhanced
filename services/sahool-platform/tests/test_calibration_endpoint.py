@@ -6,13 +6,15 @@
 
 import api.main  # noqa: F401 — تهيئة api.main قبل استيراد الموجِّه
 import pytest
-from api.routers.calibration import (
+from api.api_models import (
     AdaptRequest,
     EvidenceRecord,
     EvidenceRequest,
     FeedbackRequest,
     OutcomeRecord,
     ProposeValuesRequest,
+)
+from api.routers.calibration import (
     compute_learning_feedback,
     compute_region_evidence,
     get_region_calibration,

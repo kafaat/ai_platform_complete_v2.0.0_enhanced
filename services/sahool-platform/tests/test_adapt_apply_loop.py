@@ -8,7 +8,8 @@ auto_apply_eligible + حدود أمان. مسار الكتابة تكامليّ 
 
 import api.main  # noqa: F401 — تهيئة api.main قبل استيراد الموجِّهات
 import pytest
-from api.routers.calibration import AdaptApplyRequest, apply_region_adaptation_from_evidence
+from api.api_models import AdaptApplyRequest
+from api.routers.calibration import apply_region_adaptation_from_evidence
 from core.canonical_schemas import UserRole, UserSchema
 from fastapi import HTTPException
 

@@ -122,9 +122,9 @@ async def test_adaptation_writes_against_existing_override(monkeypatch, persiste
     monkeypatch.setattr(calibration, "resolve_stress_review", resolve)
     monkeypatch.setattr(calibration, "consume_stress_review", consume)
     user = SimpleNamespace(tenant_id="tenant-a", user_id="reviewer")
-    request = calibration.AdaptApplyRequest(
-        confirm=True, review_id=uuid4(), mean_stress_delta=-20.0
-    )
+    from api.api_models import AdaptApplyRequest
+
+    request = AdaptApplyRequest(confirm=True, review_id=uuid4(), mean_stress_delta=-20.0)
     if persisted is None:
         with pytest.raises(HTTPException) as error:
             await calibration.apply_region_adaptation_from_evidence("jawf", request, user)

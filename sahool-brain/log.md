@@ -11146,3 +11146,16 @@ The full local unit run exposed two additional test defects. The requirements co
 - **التطبيق:** ٩ مراسٍ كما هي، ومرساتا الاستيراد نُقلتا يدويّاً لأنّ هذا الفرع غيّر سطر الاستيراد نفسه. الفجوة: `AI-ADVISOR-EVIDENCE-SOURCE-EMPTY-SHOWN-AS-OUTAGE-01`.
 - **وقياس جانبيّ:** حالة التقييم الذهبيّ `missing_evidence.no_sources` كانت تتوقّع `low_confidence` لثقة 0 غير مقيسة؛ صارت `confidence_unavailable` (`cases_revision` 2026-12-02.1).
 - **القياس المحلّيّ:** pytest 87 + 4 xfail؛ vitest 542/542؛ `tsc` و`eslint` نظيفان؛ اختبارات الرقعة نفسها 10/10.
+
+### 2026-12-06 — رقعة المعايرة: الدمج في وحدات قائمة واجتياز الحرّاس
+
+- **قرار المالك:** طُويت الوحدات الثلاث الجديدة في وحدات قائمة، وأُعيد ترقيم الهجرات إلى v301–v303.
+- **ما كشفته البوّابات وكيف عولج، بلا رفع سقف:**
+  - `s5_exec_01_edge_freeze`: الرقعة جعلت المنصّة قارئاً جديداً لجدولين يملكهما decision-service (31 → 33). بقي استعلام دفعة الإجهاد في `api/routers/calibration.py` الذي يقرأ `outcome_record` أصلاً، وانتقل `SCOPED_YIELD_ROWS_SQL` إلى `api/routers/learning.py` الذي يقرأ `recommendation_outcomes`.
+  - `test_router_size_ratchet`: الراوتران تجاوزا 800 سطر. نُقلت نماذج الطلب إلى `api/api_models.py`، والحفظ والحلّ والاستهلاك إلى `calibration_ingest` بقارئ دفعة مُمرَّر، فصار الراوتران 774 و799.
+  - `endpoint_ui_coverage_gate`: المساران الجديدان بلا مستهلك واجهة، فأُعفيا حتّى 2027-01-31. الفجوة `CALIBRATION-REVIEW-AND-FIELD-RAW-ACTIVATION-HAVE-NO-UI-01`.
+  - `fake_connection_debt_guard`: قُبلت بدائل الاتّصال في `tests_v9/test_calibration_override.py` بتبرير (141 → 142).
+- **حادث محلّيّ:** حرّرتُ شجرة `wt-cal` أثناء تشغيل بوّاباتها، فمسحت خطوة `git checkout -- .` في مسح ci.yml تعديلاتي. ثمّ طبّق `git stash pop` إدخالاً لجلسة أخرى، لأنّ قائمة الـstash مشتركة بين الـworktrees.
+  - أُعيدت الشجرة إلى HEAD. إدخال الجلسة الأخرى باقٍ كما هو (`e98e711b`، لم يُحذف لأنّ تطبيقه تعارض).
+  - أُعيدت التعديلات من النصّ.
+  - **القاعدة:** لا تحرير في شجرة تعمل عليها بوّاباتها، ولا `git stash`.
