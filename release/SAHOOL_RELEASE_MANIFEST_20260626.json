@@ -8,8 +8,8 @@
       "mobile": 663,
       "prometheus": 2,
       "scripts": 520,
-      "services": 2414,
-      "shared": 203,
+      "services": 2413,
+      "shared": 204,
       "tests": 173
     }
   },
@@ -133,5 +133,5 @@
     "bash scripts/chaos/run_chaos_tests.sh",
     "bash scripts/recovery/recovery_smoke.sh"
   ],
-  "total_size_bytes": 114907254
+  "total_size_bytes": 114906259
 }

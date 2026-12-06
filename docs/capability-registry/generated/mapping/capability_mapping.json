@@ -17,15 +17,15 @@
     "capabilities_multidimensional": 47,
     "files_scanned": 7886,
     "files_by_kind": {
-      "backend": 1322,
+      "backend": 1321,
       "database": 376,
       "governance": 92,
       "mobile": 427,
-      "other": 2286,
+      "other": 2287,
       "tests": 2797,
       "web": 586
     },
-    "unmapped_artifacts": 3747,
+    "unmapped_artifacts": 3746,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
       "python_functional": 4306,
@@ -40957,10 +40957,6 @@
     },
     {
       "path": "services/sahool-platform/api/propagation_advisor.py",
-      "kind": "backend"
-    },
-    {
-      "path": "services/sahool-platform/api/rate_client_key.py",
       "kind": "backend"
     },
     {
@@ -85211,7 +85207,7 @@
         {
           "source": "scripts/ci/gen_route_auth_matrix.py",
           "kind": "source_read",
-          "line": 311
+          "line": 312
         },
         {
           "source": "scripts/ci/jwt_secret_configuration_guard.py",
@@ -85239,7 +85235,7 @@
           "line": 83
         },
         {
-          "source": "services/sahool-platform/api/rate_client_key.py",
+          "source": "shared/security/forwarded_client.py",
           "kind": "source_read",
           "line": 53
         },
