@@ -10091,3 +10091,10 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** رقعة المعايرة المالكة (2026-12-06، فرع `claude/calibration-prediction-eval-20261206`). أضافت `POST /api/v1/calibration/{region}/evidence/review` و`POST /api/v1/calibration/fields/{field_id}/irrigation-raw` في `services/sahool-platform/api/routers/calibration.py`. `git grep -F evidence/review` و`git grep -F irrigation-raw` لا يجدان ملفّاً في `frontend/src` ولا `mobile`.
 - **الأثر:** طاولة المعايرة تطلب `review_id` عند تطبيق التكيّف، ولا شاشة تُنشئ المراجعة. والتوصية تقرأ RAW المفعَّل، ولا شاشة تفعّله أو تلغيه. فالمساران يُستعملان عبر الـAPI وحده.
 - **المطلوب:** لوحة في `frontend/src/sections/CalibrationWorkbenchPage.tsx` تنشئ المراجعة من دفعة نتائج مختارة، وتفعّل RAW لحقل وموسم ومرحلة أو تلغيه.
+
+## IRRIGATION-RAW-ACTIVATION-IGNORED-WHEN-LEDGER-HAS-THRESHOLD-01 — تفعيل RAW الخبير لا يؤثّر حين يحمل القيد اليوميّ TAW/RAW صالحين
+
+- **الحالة:** open — قرار تصميم للمالك؛ غير مُصلَح (#1766، مراجعة Devin).
+- **المصدر:** `services/sahool-platform/api/routers/irrigation_recommendation.py:280-287` لا يقرأ التفعيل إلّا حين `basis is None`، أي حين لا يحمل أحدث قيد TAW وRAW صالحين (`services/sahool-platform/api/irrigation_state_guard.py:275`). وعامل القيد اليوميّ يكتب `taw_mm` و`raw_mm` دون قراءة سجلّ المعايرة (`services/sahool-platform/api/phase_runtime_workers.py:985-999`).
+- **الأثر:** خبير يفعّل كسر RAW = 0.30 لحقلٍ قيدُه يحمل TAW = 100 mm وRAW = 50 mm؛ تبقى التوصية على 50 mm، ويشتقّ القيد التالي RAW دون التفعيل. نقطة التفعيل تعيد نجاحاً، فلا يعرف الخبير أنّه بلا أثر.
+- **الخياران:** (أ) يحلّ عامل القيد التفعيل النشط ويحفظ العتبة الناتجة ونسبها، مع إبقاء أسبقيّة القيد في التوصية — يمسّ دفتر الماء. (ب) حصر التفعيل في التوصية الاحتياطيّة صراحةً: ترفض نقطة التفعيل أو تُعلن أنّه بلا أثر لحقلٍ له قيد مرجعيّ.

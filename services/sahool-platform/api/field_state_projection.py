@@ -435,8 +435,16 @@ async def _dual_weather_inputs(lat, lon, elevation_m, *, as_of: date, tenant_id)
         day_of_year=weather.day_of_year,
         tenant_id=tenant_id,
     )
+    # A numeric ET0 marked degraded (e.g. sea-level pressure when the field has no
+    # elevation) is not a reference value; the caller then keeps the single-Kc path.
+    from math import isfinite
+
+    from api.water_ledger_inputs import et0_product_is_reference
+
     et0 = (product or {}).get("et0_mm")
-    if et0 is None:
+    if not et0_product_is_reference(product) or not isinstance(et0, (int, float)):
+        return None, None
+    if isinstance(et0, bool) or not isfinite(et0):
         return None, None
     return day, round(float(et0), 2)
 

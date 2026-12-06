@@ -247,7 +247,7 @@ async def test_recompute_uses_dual_forecast_when_enabled(core_on_path, monkeypat
 
     async def et0(**kwargs):
         assert kwargs["wind_2m_ms"] == pytest.approx(2.992, abs=0.002)
-        return {"et0_mm": 7.5}
+        return {"et0_mm": 7.5, "method": "fao56_penman_monteith", "quality_status": "validated"}
 
     monkeypatch.setenv("FEATURE_CANONICAL_ETC_DUAL", "1")
     monkeypatch.setattr(weather_service_client, "get_weather_forecast", forecast)

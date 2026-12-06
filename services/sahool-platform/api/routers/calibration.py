@@ -58,11 +58,14 @@ router = APIRouter()
 
 
 async def read_stress_cohort(conn, tenant, region, refs):
+    # The field outcome form records no region (stored NULL); its region is the field's
+    # governorate, checked per row below. An explicit region that differs stays excluded.
     records = await conn.fetch(
         """SELECT o.outcome_id, o.decision_id, o.field_id, o.planned, o.actual, o.created_at, f.gov
            FROM outcome_record o
            JOIN fields f ON f.field_id=o.field_id AND f.tenant_id=o.tenant_id
-           WHERE o.tenant_id=$1::uuid AND o.region=$2 AND o.outcome_id=ANY($3::varchar[])
+           WHERE o.tenant_id=$1::uuid AND (o.region=$2 OR o.region IS NULL)
+             AND o.outcome_id=ANY($3::varchar[])
            ORDER BY o.outcome_id FOR SHARE OF o""",
         tenant,
         region,

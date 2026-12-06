@@ -11159,3 +11159,12 @@ The full local unit run exposed two additional test defects. The requirements co
   - أُعيدت الشجرة إلى HEAD. إدخال الجلسة الأخرى باقٍ كما هو (`e98e711b`، لم يُحذف لأنّ تطبيقه تعارض).
   - أُعيدت التعديلات من النصّ.
   - **القاعدة:** لا تحرير في شجرة تعمل عليها بوّاباتها، ولا `git stash`.
+
+## 2026-12-06 — مراجعة Devin لـ#1766: ثلاثة إصلاحات وفجوة
+
+- **المصدر:** مراجعة `devin-ai-integration` على #1766 (أربعة تعليقات، رأس `a168d9d5`). تحقّقتُ من كلّ واحد على الشيفرة؛ اثنان على PostgreSQL 16 محلّيّ مبنيّ من MANIFEST هذا الفرع.
+- **إعادة تشغيل الهجرات (أحمر، مُصلَح):** `migrations/v302_irrigation_raw_calibration_activation.sql` أعاد إضافة قيد action أضيق من v303. بعد صفّ `stress_cohort_reviewed` فشل تطبيق v302 مجدّداً («violated by some row»). صار v302 يعلن القائمة النهائيّة نفسها؛ إعادة تطبيق MANIFEST كاملاً (290/290) نجحت فوق الصفّ. الحارس: `tests_v9/test_calibration_audit_migration.py::test_every_readded_action_check_declares_the_same_actions`.
+- **منطقة نتيجة النموذج الحقليّ (أحمر، مُصلَح):** النموذج لا يرسل region فتُخزَّن NULL، و`read_stress_cohort` (`services/sahool-platform/api/routers/calibration.py:59-70`) كان يسقطها. صار يقبل NULL ويبقى فحص محافظة الحقل لكلّ صفّ؛ المنطقة الصريحة المخالفة تبقى مستبعدة. الشاهد استعلام على PG حقيقيّ فقط؛ اختبارات الوحدة ببدائل اتّصال لا تفحص دلالة SQL.
+- **ET0 متدهور في Kc المزدوج (أصفر، مُصلَح):** `_dual_weather_inputs` (`services/sahool-platform/api/field_state_projection.py:414`) قبل ET0 رقميّاً موسوماً degraded. صار يطلب `et0_product_is_reference`، فيبقى المسار الأحاديّ. الحارس: `tests_v9/test_etc_dual_canonical.py::test_dual_rejects_a_numeric_et0_that_is_not_reference`.
+- **تفعيل RAW مع قيد مرجعيّ (أحمر، قرار تصميم):** سُجّلت `IRRIGATION-RAW-ACTIVATION-IGNORED-WHEN-LEDGER-HAS-THRESHOLD-01`.
+- **قرار المالك (23:06Z):** «قوم بإستخدام المختبر المحلي بديل عن ci» — شرط «CI أخضر» يُستوفى بإيصال المختبر البديل `<PR>-ci-vN` على الرأس نفسه؛ قاعدة `main` ما تزال تطلب فحوص Actions.

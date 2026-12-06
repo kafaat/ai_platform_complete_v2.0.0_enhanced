@@ -176,7 +176,7 @@ async def test_dual_uses_dated_forecast_and_reference_et0(monkeypatch):
         assert kwargs["day_of_year"] == 180
         assert kwargs["elevation_m"] == 1200.0
         assert kwargs["tenant_id"] == "tenant-a"
-        return {"et0_mm": 7.5}
+        return {"et0_mm": 7.5, "method": "fao56_penman_monteith", "quality_status": "validated"}
 
     monkeypatch.setattr(weather_service_client, "get_weather_forecast", forecast)
     monkeypatch.setattr(weather_service_client, "get_et0_product", et0)
@@ -191,4 +191,45 @@ async def test_dual_uses_dated_forecast_and_reference_et0(monkeypatch):
     assert w["etc_mm"] == w["etc_dual_mm"]
     assert await _dual_weather_inputs(
         15.5, 44.0, 1200, as_of=date(2026, 6, 30), tenant_id="tenant-a"
+    ) == (None, None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "product",
+    [
+        # Missing elevation: weather-service computes PM at sea level and marks it degraded.
+        {"et0_mm": 7.9, "method": "fao56_penman_monteith", "quality_status": "degraded"},
+        {"et0_mm": 6.1, "method": "hargreaves_fallback", "quality_status": "degraded"},
+        {"et0_mm": 7.5},  # undeclared quality counts as degraded
+        {"et0_mm": float("nan"), "method": "fao56_penman_monteith", "quality_status": "validated"},
+    ],
+)
+async def test_dual_rejects_a_numeric_et0_that_is_not_reference(monkeypatch, product):
+    """Devin #1766: a degraded ET0 with a number used to feed dual Kc instead of the
+    single-Kc fallback."""
+    from datetime import date
+
+    from api import weather_service_client
+    from api.field_state_projection import _dual_weather_inputs
+
+    day = {
+        "date": "2026-06-29",
+        "temp_max_c": 34.0,
+        "temp_min_c": 18.0,
+        "rh_mean_pct": 30.0,
+        "wind_mean_10m_ms": 4.0,
+        "solar_radiation_mj_m2": 25.0,
+    }
+
+    async def forecast(lat, lon, *, days):
+        return {"days": [day]}
+
+    async def et0(**kwargs):
+        return product
+
+    monkeypatch.setattr(weather_service_client, "get_weather_forecast", forecast)
+    monkeypatch.setattr(weather_service_client, "get_et0_product", et0)
+    assert await _dual_weather_inputs(
+        15.5, 44.0, None, as_of=date(2026, 6, 29), tenant_id="tenant-a"
     ) == (None, None)
