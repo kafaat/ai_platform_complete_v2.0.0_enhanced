@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -99,46 +100,103 @@ def field_elevation_m(value) -> float | None:
     return _finite(value)
 
 
-#: مصدر ``water_ledger.rain_mm`` (v279، v285): توقّعُ اليوم حين يُكتب القيد، وأرشيفُ خدمة
-#: الطقس حين يُعاد تسجيله بعد أن يمتلئ الأرشيف. الأرشيفُ إعادةُ تحليل ERA5 (ناتجُ نموذج)، لا
-#: مقياسُ مطرٍ في محطّة ولا قياسٌ في الحقل، فيُسمّى ``reanalysis`` لا ``observed``
-#: (WATER-LEDGER-RAIN-SOURCE-REANALYSIS-LABEL-01). ``station_observed`` و``field_measured``
-#: محجوزان في قيد v285 بلا كاتبٍ بعد. ``observed`` قيمةُ v279 القديمة: لا يكتبها أحد، ويبقى
-#: مقبولاً لصفوفٍ لم يُثبِت v285 أنّ مطرها من الأرشيف.
+#: v299: الأرشيف لا يثبت ERA5 بذاته؛ best_match اختيار مزوّد قد يمزج نماذج.
+#: ``reanalysis`` يحتاج نموذجًا معلنًا، و``model_archive`` لا يدّعي نموذجًا بعينه.
+#: ``observed`` القديمة تبقى بلا إثبات جديد؛ NULL في rain_provenance يعني نسبًا غير موثق.
 RAIN_SOURCE_FORECAST = "forecast"
 RAIN_SOURCE_REANALYSIS = "reanalysis"
+RAIN_SOURCE_MODEL_ARCHIVE = "model_archive"
 RAIN_SOURCE_STATION_OBSERVED = "station_observed"
 RAIN_SOURCE_FIELD_MEASURED = "field_measured"
 RAIN_SOURCE_LEGACY_OBSERVED = "observed"
 
-#: كلُّ قيمةٍ يقبلها ``water_ledger_rain_source_check`` (v285)، بترتيب القيد.
+#: كلُّ قيمةٍ يقبلها ``water_ledger_rain_source_check`` (v299)، بترتيب القيد.
 RAIN_SOURCES = (
     RAIN_SOURCE_FORECAST,
     RAIN_SOURCE_REANALYSIS,
     RAIN_SOURCE_STATION_OBSERVED,
     RAIN_SOURCE_FIELD_MEASURED,
     RAIN_SOURCE_LEGACY_OBSERVED,
+    RAIN_SOURCE_MODEL_ARCHIVE,
 )
 
 #: مطرٌ مسجَّلٌ من مصدرٍ غير التوقّع: رقمُه ليس افتراضاً، فلا يبقى معه علَمُ
 #: ``precipitation_assumed_zero``. يشمل ``observed`` القديمة (معناها في v279: الأرشيف).
 RAIN_SOURCES_RECORDED = frozenset(RAIN_SOURCES) - {RAIN_SOURCE_FORECAST}
+_RECONCILABLE_RAIN_SOURCES = RAIN_SOURCES_RECORDED - {RAIN_SOURCE_LEGACY_OBSERVED}
 
-#: نافذةُ إعادة تسجيل المطر (أيّام قبل اليوم). أرشيفُ خدمة الطقس (إعادة تحليل ERA5) يتأخّر
-#: نحو خمسة أيّام (``season_simulation._ERA5_LAG_DAYS``): مطرُ الأمس غائبٌ عنه عادةً. لذلك
+#: نافذةُ إعادة تسجيل المطر (أيّام قبل اليوم). بعض نماذج الأرشيف، مثل ERA5، تتأخّر
+#: (``season_simulation._ERA5_LAG_DAYS``)، وقد يغيب مطر الأمس عن المنتج المطلوب. لذلك
 #: لا يُفحَص قيدُ الأمس وحده بل كلُّ قيدٍ آليٍّ متوقَّع المطر في النافذة، كلَّ دورة، حتّى
 #: يمتلئ الأرشيف. النافذةُ أطولُ من التأخّر بهامش؛ ما يخرج منها متوقَّعاً يبقى معلَناً
 #: ``rain_source='forecast'`` لا أرشيفاً.
 RAIN_RECONCILE_WINDOW_DAYS = 10
 
 
-def observed_rain_by_date(historical: dict | None) -> dict[date, float]:
-    """هطولُ كلّ يومٍ مرصود في عرض الأرشيف (``/v1/weather/historical``).
+@dataclass(frozen=True)
+class RainInput:
+    """Daily rain with the identity declared by the weather owner, not inferred from its value."""
+
+    rain_mm: float
+    rain_source: str | None
+    provenance: dict | None
+
+
+def rain_provenance(weather: dict | None, day: date, entry: dict | None = None) -> dict:
+    """Keep declared per-day metadata (or the series metadata); missing identity stays null."""
+    weather, entry = weather or {}, entry or {}
+
+    def declared(key):
+        value = entry[key] if key in entry else weather.get(key)
+        return value.strip() if isinstance(value, str) and value.strip() else None
+
+    return {
+        "schema_version": 1,
+        "source": declared("source"),
+        "model": declared("model"),
+        "source_kind": declared("source_kind"),
+        "source_snapshot_id": declared("source_snapshot_id") or declared("weather_snapshot_id"),
+        "valid_date": day.isoformat(),
+        "timezone": declared("timezone"),
+    }
+
+
+def stored_rain_provenance(row) -> dict | None:
+    """Read nullable JSONB without reconstructing missing evidence from a legacy label."""
+    value = row.get("rain_provenance")
+    if isinstance(value, str):
+        value = json.loads(value)
+    return value if isinstance(value, dict) else None
+
+
+def _historical_rain_source(provenance: dict) -> str | None:
+    source, model = provenance["source"], provenance["model"]
+    if source == "open-meteo-archive":
+        return (
+            RAIN_SOURCE_REANALYSIS
+            if model in {"era5", "era5_land", "era5_seamless"}
+            else RAIN_SOURCE_MODEL_ARCHIVE
+        )
+    if (
+        source
+        and not model
+        and provenance["source_kind"]
+        in {
+            RAIN_SOURCE_STATION_OBSERVED,
+            RAIN_SOURCE_FIELD_MEASURED,
+        }
+    ):
+        return provenance["source_kind"]
+    return None
+
+
+def observed_rain_by_date(historical: dict | None) -> dict[date, RainInput]:
+    """هطولُ كلّ يوم مع نسبه المعلن في عرض الأرشيف (``/v1/weather/historical``).
 
     يُطابَق اليومُ بتاريخه لا بموضعه، ولا يُقرأ الغيابُ صفراً: يومٌ بلا ``precipitation_mm``
     منتهٍ غير سالب لا يظهر في الناتج، فيبقى قيدُه على التوقّع معلَناً.
     """
-    out: dict[date, float] = {}
+    out: dict[date, RainInput] = {}
     for entry in (historical or {}).get("days") or []:
         if not isinstance(entry, dict):
             continue
@@ -148,13 +206,15 @@ def observed_rain_by_date(historical: dict | None) -> dict[date, float]:
             continue
         rain = _finite(entry.get("precipitation_mm"))
         if rain is not None and rain >= 0:
-            out[day] = rain
+            provenance = rain_provenance(historical, day, entry)
+            out[day] = RainInput(rain, _historical_rain_source(provenance), provenance)
     return out
 
 
 def observed_rain_for_date(historical: dict | None, day: date) -> float | None:
     """هطولُ ``day`` من عرض الأرشيف أو ``None`` (الغيابُ ليس صفراً)."""
-    return observed_rain_by_date(historical).get(day)
+    value = observed_rain_by_date(historical).get(day)
+    return value.rain_mm if value is not None else None
 
 
 def _row_rebuildable(row, auto_created_by: str) -> bool:
@@ -205,6 +265,7 @@ def rebuild_ledger_row(
     rain_source: str | None,
     taw_mm: float,
     raw_mm: float,
+    rain_provenance: dict | None = None,
 ) -> dict | None:
     """قيدٌ آليٌّ مُعاداً حسابُه من بداية يومه — نقيّ.
 
@@ -246,6 +307,7 @@ def rebuild_ledger_row(
     return {
         "rain_mm": rain,
         "rain_source": rain_source,
+        "rain_provenance": rain_provenance,
         "depletion_mm": depletion,
         "deficit_mm": round(max(depletion - raw_mm, 0.0), 2),
         "confidence": (
@@ -265,13 +327,18 @@ def reconcile_forecast_rain(
     observed_rain_mm: float,
     taw_mm: float,
     raw_mm: float,
+    rain_source: str | None = None,
+    rain_provenance: dict | None = None,
 ) -> dict | None:
-    """قيدٌ مُعاداً حسابُه بمطر الأرشيف بدل المتوقَّع، مصدرُه ``reanalysis`` (v285)."""
+    """Compatibility helper: a bare amount cannot establish a model or a measurement source."""
+    if rain_source not in _RECONCILABLE_RAIN_SOURCES or rain_provenance is None:
+        return None
     return rebuild_ledger_row(
         prev,
         start_depletion_mm=start_depletion_mm,
         rain_mm=observed_rain_mm,
-        rain_source=RAIN_SOURCE_REANALYSIS,
+        rain_source=rain_source,
+        rain_provenance=rain_provenance,
         taw_mm=taw_mm,
         raw_mm=raw_mm,
     )
@@ -279,17 +346,17 @@ def reconcile_forecast_rain(
 
 def rebuild_rain_chain(
     rows,
-    observed: dict[date, float],
+    observed: dict[date, RainInput | float],
     today: date,
     auto_created_by: str,
     *,
     window_days: int = RAIN_RECONCILE_WINDOW_DAYS,
 ) -> tuple[list[dict], float | None]:
-    """إعادةُ تسجيل المطر المرصود في النافذة وإعادةُ بناء السلسلة بعده — نقيّ.
+    """إعادة تسجيل المطر ذي المصدر المعلن في النافذة وإعادة بناء السلسلة بعده — نقيّ.
 
     ``rows`` قيودُ الحقل قبل اليوم تصاعديّاً (بما فيها يومٌ قبل النافذة مرساةً). لكلّ قيد:
 
-    * آليٌّ متوقَّعُ المطر داخل النافذة وله رصدٌ ⇒ مطرُه مرصودٌ واستنزافُه من بداية يومه؛
+    * آلي متوقّع المطر داخل النافذة وله قيمة بمصدر معلوم ⇒ يُستبدل المطر مع نسبه؛
     * آليٌّ تغيّرت بدايتُه (القيدُ السابق المتّصل أُعيد بناؤه) ⇒ يُعاد بناؤه بمطره كما هو
       ومصدره كما هو (توقّعٌ لم يُرصَد بعد يبقى توقّعاً)؛
     * غيرُ ذلك (يدويّ، بعد فجوة، بلا TAW مخزَّن، …) ⇒ لا يُلمَس وتنقطع السلسلة عنده: قيمتُه
@@ -313,7 +380,16 @@ def rebuild_rain_chain(
         )
         in_window = day is not None and first <= day < today
         rebuildable = in_window and _row_rebuildable(row, auto_created_by)
-        rain_fix = rebuildable and row["rain_source"] == RAIN_SOURCE_FORECAST and day in observed
+        incoming = observed.get(day)
+        # Unknown identity cannot retire the forecast-rain limitation consumed by the
+        # irrigation guards. Keep the forecast until the weather owner names its source.
+        rain_fix = (
+            rebuildable
+            and row["rain_source"] == RAIN_SOURCE_FORECAST
+            and isinstance(incoming, RainInput)
+            and incoming.rain_source in _RECONCILABLE_RAIN_SOURCES
+            and incoming.provenance is not None
+        )
         start_changed = carry is not None and contiguous
         fixed = None
         if rebuildable and (rain_fix or start_changed):
@@ -326,8 +402,9 @@ def rebuild_rain_chain(
             fixed = rebuild_ledger_row(
                 row,
                 start_depletion_mm=start,
-                rain_mm=observed[day] if rain_fix else float(row["rain_mm"]),
-                rain_source=RAIN_SOURCE_REANALYSIS if rain_fix else row["rain_source"],
+                rain_mm=incoming.rain_mm if rain_fix else float(row["rain_mm"]),
+                rain_source=incoming.rain_source if rain_fix else row["rain_source"],
+                rain_provenance=incoming.provenance if rain_fix else stored_rain_provenance(row),
                 taw_mm=float(row["taw_mm"]),
                 raw_mm=float(row["raw_mm"]),
             )
@@ -340,6 +417,7 @@ def rebuild_rain_chain(
                     "ledger_date": day,
                     "expected_rain_source": row["rain_source"],
                     "expected_depletion_mm": row["depletion_mm"],
+                    "expected_rain_provenance": stored_rain_provenance(row),
                 }
             )
             carry = fixed["depletion_mm"]
