@@ -11239,3 +11239,10 @@ The full local unit run exposed two additional test defects. The requirements co
   - المواقع العارية (`/metrics` و`@spa_fallback`) ترث تضمين `proxy_params.conf` على مستوى http، فلم تُمسّ: إضافة `proxy_set_header` فيها كانت ستقطع الوراثة وتمرّر الكوكي، وقد أمسك ذلك `test_gateway_cookie_strip_contract.py`.
   - اختبار يثبّت النطاقات الافتراضيّة بالضبط، بما فيها `100.64.0.0/10` و`fc00::/7`.
   - حارس قارئ الترويسة يسمح الآن بسطر الإسقاط في `service_proxy.py` وحده. كان أحمر منذ `71c54371` ولم أشغّله.
+### 2026-12-06 — DT-12 وDT-13: بوّابة nginx.v9 (طلب مكدَّس على #1764)
+
+- **DT-12:** `error_page 500 = @gateway_dependency_unavailable` على خادم 443 (`nginx/nginx.v9.conf:183-187`)، فانقطاع auth يصير 503 مع `Retry-After: 5` بدل 500.
+- **DT-13:** أربع مطابقات exact تصل جذر الخدمة (`nginx/nginx.v9.conf:323-324,547,760`). `/api/agriai/healthz` بلا مصادقة مثل نظيره، و`ai-provider` و`metrics` خلف `auth_request`.
+- **الشاهد:** `tests_v9/test_gateway_deeptest_health_aliases_and_auth_outage.py`، 6 حالات تفشل كلّها على `main`، منها تشغيل nginx حقيقيّ بخوادم بديلة. وأُعلنت المسارات الأربعة `NOT_PORTED` في `tests_v9/test_frontend_gateway_v9_api_parity.py`.
+- **ما بقي:** بوّابة Railway تعيد كتابة البادئة إلى `/v1/`، فـ`/api/ai-agronomist/healthz/ai-provider` ما زال 404 هناك.
+- **ما لم يحدث:** لا لمس للبيئة الحيّة، ولا Railway، ولا ترحيل.
