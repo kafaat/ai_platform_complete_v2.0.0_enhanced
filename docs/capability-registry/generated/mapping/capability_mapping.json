@@ -15,26 +15,26 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7919,
+    "files_scanned": 7921,
     "files_by_kind": {
-      "backend": 1332,
+      "backend": 1333,
       "database": 378,
       "governance": 92,
       "mobile": 427,
       "other": 2288,
-      "tests": 2813,
+      "tests": 2814,
       "web": 589
     },
     "unmapped_artifacts": 3750,
-    "ambiguous_artifacts": 274,
+    "ambiguous_artifacts": 275,
     "files_by_reading": {
-      "python_functional": 4332,
+      "python_functional": 4334,
       "raw": 3587
     },
-    "test_dependency_files": 2158,
-    "test_dependency_edges": 5969,
+    "test_dependency_files": 2159,
+    "test_dependency_edges": 5977,
     "test_dependency_bounded_files": 1251,
-    "test_dependency_unresolved_relations": 591
+    "test_dependency_unresolved_relations": 592
   },
   "capabilities": [
     {
@@ -20442,6 +20442,15 @@
           ]
         },
         {
+          "path": "services/raster-service/test_ndvi_publication_pg.py",
+          "score": 13,
+          "signals": [
+            "content:cdse",
+            "content:sentinel",
+            "content:stac"
+          ]
+        },
+        {
           "path": "services/raster-service/test_backfill_processing_version_preflight.py",
           "score": 12,
           "signals": [
@@ -21452,7 +21461,7 @@
         "events": 38,
         "web": 6,
         "mobile": 0,
-        "tests": 68,
+        "tests": 69,
         "governance": 0,
         "other_evidence": 97
       },
@@ -21643,6 +21652,14 @@
         },
         {
           "path": "services/raster-service/layer_lookup.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
+          "path": "services/raster-service/raster_layer_publication.py",
           "score": 8,
           "signals": [
             "content:NDVI",
@@ -23053,6 +23070,15 @@
           ]
         },
         {
+          "path": "services/raster-service/test_ndvi_publication_pg.py",
+          "score": 16,
+          "signals": [
+            "path:NDVI",
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "services/raster-service/test_ndvi_revision_resolution.py",
           "score": 16,
           "signals": [
@@ -24042,13 +24068,13 @@
         "events": 8
       },
       "evidence_counts": {
-        "backend": 62,
+        "backend": 63,
         "routes": 43,
         "database": 5,
         "events": 100,
         "web": 39,
         "mobile": 5,
-        "tests": 87,
+        "tests": 88,
         "governance": 0,
         "other_evidence": 33
       },
@@ -25272,11 +25298,11 @@
           "score": 15
         },
         {
-          "value": "/v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:60",
+          "value": "/v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:61",
           "score": 12
         },
         {
-          "value": "/v1/tiles/{layer_id}/{z}/{x}/{y}.png @ services/raster-service/routers/tiles.py:26",
+          "value": "/v1/tiles/{layer_id}/{z}/{x}/{y}.png @ services/raster-service/routers/tiles.py:28",
           "score": 12
         },
         {
@@ -53671,6 +53697,30 @@
       ]
     },
     {
+      "path": "services/raster-service/test_ndvi_publication_pg.py",
+      "kind": "tests",
+      "candidates": [
+        {
+          "capability_id": "SAT-003",
+          "score": 16,
+          "signals": [
+            "path:NDVI",
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
+          "capability_id": "SAT-001",
+          "score": 13,
+          "signals": [
+            "content:cdse",
+            "content:sentinel",
+            "content:stac"
+          ]
+        }
+      ]
+    },
+    {
       "path": "services/raster-service/test_scene_cloud_unknown_never_clear.py",
       "kind": "tests",
       "candidates": [
@@ -61224,6 +61274,61 @@
         }
       ],
       "unresolved": []
+    },
+    {
+      "test": "services/raster-service/test_ndvi_publication_pg.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "unresolved_dynamic_relation"
+      ],
+      "edges": [
+        {
+          "source": "services/raster-service/db_persist.py",
+          "kind": "import",
+          "line": 20
+        },
+        {
+          "source": "services/raster-service/layer_lookup.py",
+          "kind": "import",
+          "line": 26
+        },
+        {
+          "source": "services/raster-service/ndvi_revision.py",
+          "kind": "import",
+          "line": 21
+        },
+        {
+          "source": "services/raster-service/raster_read_pool.py",
+          "kind": "import",
+          "line": 23
+        },
+        {
+          "source": "services/raster-service/raster_security_context.py",
+          "kind": "import",
+          "line": 27
+        },
+        {
+          "source": "services/raster-service/raster_settings.py",
+          "kind": "import",
+          "line": 28
+        },
+        {
+          "source": "services/raster-service/routers/__init__.py",
+          "kind": "import",
+          "line": 29
+        },
+        {
+          "source": "services/raster-service/routers/tiles.py",
+          "kind": "import",
+          "line": 29
+        }
+      ],
+      "unresolved": [
+        {
+          "line": 156,
+          "call": "spec_from_file_location"
+        }
+      ]
     },
     {
       "test": "services/raster-service/test_ndvi_revision_inventory.py",

@@ -1,5 +1,5 @@
 {
-  "edge_count": 1214,
+  "edge_count": 1217,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -1802,6 +1802,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/raster_layer_publication.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/test_backfill_processing_version_preflight.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -1853,6 +1863,16 @@
     },
     {
       "evidence": "services/raster-service/test_field_product_ownership_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_ndvi_publication_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -9022,6 +9042,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/test_ndvi_publication_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/test_ndvi_revision_inventory.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -12160,9 +12190,9 @@
     "CALLS": 47,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 664,
+    "READS": 666,
     "ROUTES_TO": 82,
-    "WRITES": 414
+    "WRITES": 415
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -12177,8 +12207,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1079,
-      "resolved": 1078,
+      "observed": 1082,
+      "resolved": 1081,
       "unresolved_component_paths": 0
     }
   }

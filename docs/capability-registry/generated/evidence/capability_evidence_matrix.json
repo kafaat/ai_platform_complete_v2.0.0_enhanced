@@ -9066,6 +9066,7 @@
       },
       "integration_test_paths": [
         "services/decision-service/tests/test_satellite_cdse_live_consumer_e2e.py",
+        "services/raster-service/test_ndvi_publication_pg.py",
         "tests_v9/test_d1_raster_invalidation_owner_api_integration.py",
         "tests_v9/test_deferred_satellite_integration_v30_4.py"
       ],
@@ -9255,6 +9256,11 @@
           "evidence_type": "unit",
           "path": "services/raster-service/test_landsat_thermal_unique_contract.py",
           "signal": "filename:contract_without_integration_signal"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "services/raster-service/test_ndvi_publication_pg.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "unit",
@@ -9739,6 +9745,7 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
+        "services/raster-service/test_ndvi_publication_pg.py",
         "tests_v9/test_canonical_observations_live_pg.py",
         "tests_v9/test_d1_raster_invalidation_owner_api_integration.py",
         "tests_v9/test_freshness_page_live_pg.py",
@@ -9812,6 +9819,11 @@
           "evidence_type": "unit",
           "path": "services/raster-service/test_ndvi_numeric_contract.py",
           "signal": "filename:contract_without_integration_signal"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "services/raster-service/test_ndvi_publication_pg.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "unit",

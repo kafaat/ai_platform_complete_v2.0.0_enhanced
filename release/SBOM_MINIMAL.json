@@ -5315,7 +5315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b52043b2968faa5bb86f3370e49f943aec2728aeb207b2f198fdc8c062e5cf08"
+          "content": "f86ebb4db5d5880778d161c60e9b9de32219c7cc8b4cb84f5f99b7ebb6944644"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -22885,7 +22885,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7d4548630b895d4c10e61cdc92bedcad0f848ea1636ed1b36749ab3cdbe74597"
+          "content": "bdcbc7211c2ee0784b89146f6d4266e03f4dc8d697e9f5b5a3545ca902805a61"
         }
       ],
       "name": "services/raster-service/CDSE_RECOVERY.md",
@@ -22915,7 +22915,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "305388337c4e6066fe6e812f33c25d77a5bcee96deaede947c0f2cde5e2d3b90"
+          "content": "a8a94830ad87a9d26ac1b023e28c73828c5c661aac64ce778e09d009822f91c1"
         }
       ],
       "name": "services/raster-service/backfill_scan_worker.py",
@@ -23545,6 +23545,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "bfad59beb3020dc7471bb8f96904fbfd24dd463ce827f9014ade511c0668139e"
+        }
+      ],
+      "name": "services/raster-service/raster_layer_publication.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "daa0f6131384297a499e09ece9e4aa440b2739eeec1a6a295c1cc52788b4f0d5"
         }
       ],
@@ -23905,7 +23915,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "52ca43dd37fe586dbd27f0712c9c1a02829d8aa15f9be51ecad5c9375b57746a"
+          "content": "c7460a8d3124029c50ba8f05acb629803c9329191db3724557c52f9498d8a2a5"
         }
       ],
       "name": "services/raster-service/routers/tiles.py",
@@ -24375,7 +24385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cc7aa07e020c1b1310ce8de5ae3b6a31ebd9220ffd5464f890be7e8b318fea99"
+          "content": "87d376843598587de765f312d4698b4c7288a37a0ff43a39f65941502e39816d"
         }
       ],
       "name": "services/raster-service/test_cdse_shutdown_pg.py",
@@ -24859,6 +24869,16 @@
         }
       ],
       "name": "services/raster-service/test_ndvi_numeric_contract.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b7ba7e4165d16dfc9b1552f4621c2f81e4321ca42ad2e75d721dc1730eb8f33e"
+        }
+      ],
+      "name": "services/raster-service/test_ndvi_publication_pg.py",
       "type": "file"
     },
     {

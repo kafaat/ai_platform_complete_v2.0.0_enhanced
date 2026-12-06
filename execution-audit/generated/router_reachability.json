@@ -541,7 +541,7 @@
     },
     {
       "kind": "router",
-      "line": 23,
+      "line": 25,
       "module": "services.raster-service.routers.tiles",
       "node_id": "services.raster-service.routers.tiles:router",
       "route_count": 2,
@@ -2511,7 +2511,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 74,
+  "include_edge_count": 75,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2610,6 +2610,15 @@
       "prefix": null,
       "resolved": false,
       "source": "services.raster-service.test_indicator_provenance_transport:<dynamic-source>",
+      "target": null
+    },
+    {
+      "expression": "module.router",
+      "line": 187,
+      "module": "services/raster-service/test_ndvi_publication_pg.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.raster-service.test_ndvi_publication_pg:<dynamic-source>",
       "target": null
     },
     {
@@ -3180,7 +3189,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "2ed52ea279023744fe7c758feab9b900415fd4aa375363e36a39e2b983f26518",
+  "inventory_sha256": "bed339f7f742520b9bed1088cd3ef6b0476b7c49c958261f5659dc8c8b35f41e",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -3526,7 +3535,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 23,
+      "line": 25,
       "module": "services.raster-service.routers.tiles",
       "node_id": "services.raster-service.routers.tiles:router",
       "route_count": 2,
@@ -5581,7 +5590,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 68,
+  "unresolved_include_count": 69,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5646,6 +5655,14 @@
       "module": "services.raster-service.test_indicator_provenance_transport",
       "source": null,
       "target_expression": "analysis.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/raster-service/test_ndvi_publication_pg.py",
+      "line": 187,
+      "module": "services.raster-service.test_ndvi_publication_pg",
+      "source": null,
+      "target_expression": "module.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",

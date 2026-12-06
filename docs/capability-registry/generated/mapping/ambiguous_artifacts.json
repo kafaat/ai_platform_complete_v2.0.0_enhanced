@@ -4252,6 +4252,30 @@
     ]
   },
   {
+    "path": "services/raster-service/test_ndvi_publication_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SAT-003",
+        "score": 16,
+        "signals": [
+          "path:NDVI",
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
+        ]
+      },
+      {
+        "capability_id": "SAT-001",
+        "score": 13,
+        "signals": [
+          "content:cdse",
+          "content:sentinel",
+          "content:stac"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/raster-service/test_scene_cloud_unknown_never_clear.py",
     "kind": "tests",
     "candidates": [

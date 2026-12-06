@@ -1187,8 +1187,8 @@
         "GET /api/v1/indicators/map-layers @ services/sahool-platform/api/routers/indicators.py:53",
         "GET /api/v1/weather/layers @ services/sahool-platform/api/routers/weather.py:1966",
         "GET /v1/info/{layer_id} @ services/raster-service/routers/observability.py:290",
-        "GET /v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:61",
-        "GET /v1/tiles/{layer_id}/{z}/{x}/{y}.png @ services/raster-service/routers/tiles.py:27",
+        "GET /v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:62",
+        "GET /v1/tiles/{layer_id}/{z}/{x}/{y}.png @ services/raster-service/routers/tiles.py:29",
         "POST /api/v1/fields/{field_id}/yield-maps/ingestions @ services/sahool-platform/api/routers/yield_map_ingestion.py:85",
         "POST /api/v1/gis/cloud-native/phase6/prescriptions/generate @ services/sahool-platform/api/routers/gis_cloud_native.py:747",
         "POST /api/v1/gis/cloud-native/phase6/profitability-map @ services/sahool-platform/api/routers/gis_cloud_native.py:771"
@@ -1659,6 +1659,7 @@
       "tests": [
         "services/raster-service/test_cdse_ndvi_signed_reflectance.py",
         "services/raster-service/test_ndvi_numeric_contract.py",
+        "services/raster-service/test_ndvi_publication_pg.py",
         "services/raster-service/test_ndvi_revision_inventory.py",
         "services/raster-service/test_ndvi_revision_resolution.py",
         "services/raster-service/test_ndvi_same_day_withdrawal.py",
@@ -1714,7 +1715,7 @@
           "path": "services/raster-service/ndvi_revision_inventory.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=2, apis=3, tests=20, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=2, apis=3, tests=21, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": "3",
         "CropX": "3",
@@ -2245,7 +2246,7 @@
       },
       "evidence_truncated": {
         "apis": 66,
-        "tests": 196
+        "tests": 197
       }
     },
     {

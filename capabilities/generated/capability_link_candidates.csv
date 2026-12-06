@@ -1501,8 +1501,8 @@ GIS-002,api,GET /api/v1/fields/{field_id}/yield-maps/ingestions @ services/sahoo
 GIS-002,api,GET /api/v1/indicators/map-layers @ services/sahool-platform/api/routers/indicators.py:53,4,applied
 GIS-002,api,GET /api/v1/weather/layers @ services/sahool-platform/api/routers/weather.py:1966,2,applied
 GIS-002,api,GET /v1/info/{layer_id} @ services/raster-service/routers/observability.py:290,3,applied
-GIS-002,api,GET /v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:61,5,applied
-GIS-002,api,GET /v1/tiles/{layer_id}/{z}/{x}/{y}.png @ services/raster-service/routers/tiles.py:27,3,applied
+GIS-002,api,GET /v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:62,5,applied
+GIS-002,api,GET /v1/tiles/{layer_id}/{z}/{x}/{y}.png @ services/raster-service/routers/tiles.py:29,3,applied
 GIS-002,api,POST /api/v1/fields/{field_id}/yield-maps/ingestions @ services/sahool-platform/api/routers/yield_map_ingestion.py:85,2,applied
 GIS-002,api,POST /api/v1/gis/cloud-native/phase6/prescriptions/generate @ services/sahool-platform/api/routers/gis_cloud_native.py:747,2,applied
 GIS-002,api,POST /api/v1/gis/cloud-native/phase6/profitability-map @ services/sahool-platform/api/routers/gis_cloud_native.py:771,2,applied
@@ -2198,6 +2198,7 @@ SAT-003,service,services/raster-service/main.py,10,applied
 SAT-003,service,services/vegetation-analysis-service/main.py,10,applied
 SAT-003,test,services/raster-service/test_cdse_ndvi_signed_reflectance.py,3,applied
 SAT-003,test,services/raster-service/test_ndvi_numeric_contract.py,3,applied
+SAT-003,test,services/raster-service/test_ndvi_publication_pg.py,3,applied
 SAT-003,test,services/raster-service/test_ndvi_revision_inventory.py,3,applied
 SAT-003,test,services/raster-service/test_ndvi_revision_resolution.py,3,applied
 SAT-003,test,services/raster-service/test_ndvi_same_day_withdrawal.py,3,applied
@@ -2391,7 +2392,7 @@ SAT-009,api,GET /v1/indices @ services/raster-service/routers/observability.py:3
 SAT-009,api,GET /v1/info/{layer_id} @ services/raster-service/routers/observability.py:290,3,applied
 SAT-009,api,GET /v1/jobs/{job_id} @ services/raster-service/routers/jobs.py:28,3,applied
 SAT-009,api,GET /v1/jobs/{job_id}/result @ services/raster-service/routers/jobs.py:58,3,applied
-SAT-009,api,GET /v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:61,5,applied
+SAT-009,api,GET /v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:62,5,applied
 SAT-009,api,GET /v1/offline/packs @ services/raster-service/routers/storage.py:124,3,applied
 SAT-009,api,GET /v1/offline/packs/{pack_name} @ services/raster-service/routers/storage.py:152,3,applied
 SAT-009,api,GET /v1/providers/status @ services/raster-service/routers/observability.py:300,3,applied
@@ -2406,7 +2407,7 @@ SAT-009,api,GET /v1/terrain/status @ services/raster-service/routers/terrain_til
 SAT-009,api,GET /v1/terrain/tilejson @ services/raster-service/routers/terrain_tiles.py:111,5,applied
 SAT-009,api,GET /v1/tile-cache/stats @ services/raster-service/routers/observability.py:256,5,applied
 SAT-009,api,GET /v1/tiles/observability @ services/raster-service/routers/observability.py:149,5,applied
-SAT-009,api,GET /v1/tiles/{layer_id}/{z}/{x}/{y}.png @ services/raster-service/routers/tiles.py:27,5,applied
+SAT-009,api,GET /v1/tiles/{layer_id}/{z}/{x}/{y}.png @ services/raster-service/routers/tiles.py:29,5,applied
 SAT-009,api,GET /v1/weather/cache-stats @ services/weather-service/main.py:50,2,applied
 SAT-009,api,GET /v1/weather/operation-tile-data/{z}/{x}/{y} @ services/weather-service/main.py:47,2,applied
 SAT-009,api,GET /v1/weather/tile-data/{z}/{x}/{y} @ services/weather-service/main.py:46,2,applied
@@ -2535,6 +2536,7 @@ SAT-009,test,services/raster-service/test_landsat_thermal_unique_contract.py,3,a
 SAT-009,test,services/raster-service/test_layer_lookup_chronology.py,3,applied
 SAT-009,test,services/raster-service/test_masked_read_cast_before_fill.py,3,applied
 SAT-009,test,services/raster-service/test_ndvi_numeric_contract.py,3,applied
+SAT-009,test,services/raster-service/test_ndvi_publication_pg.py,3,applied
 SAT-009,test,services/raster-service/test_ndvi_revision_inventory.py,3,applied
 SAT-009,test,services/raster-service/test_ndvi_revision_resolution.py,3,applied
 SAT-009,test,services/raster-service/test_ndvi_same_day_withdrawal.py,3,applied
