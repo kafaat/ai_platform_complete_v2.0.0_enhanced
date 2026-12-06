@@ -98,6 +98,30 @@ def test_native_clm_nodata_does_not_turn_clp_zero_into_a_clear_observation():
     assert result.cloud_pct == 50.0
 
 
+def test_clm_nodata_without_clp_is_invalid_not_cloud():
+    values = np.ma.asarray([[0.5, 0.5, 0.5, 0.5]])
+    arrays = {2: np.array([[0, 1, 255, 0]], dtype=np.uint8), 3: np.array([[4, 4, 4, 4]])}
+    result = Sentinel2SCLStrategy().apply(
+        np=np,
+        band_reader=arrays.get,
+        band_mapping=BandMapping(clm=2, scl=3),
+        target_shape=values.shape,
+        valid_mask=np.ones(values.shape, dtype=bool),
+    )
+    # CLM=255 is NoData: masked from the product, excluded from the cloud denominator.
+    assert result.mask.tolist() == [[False, True, True, False]]
+    assert result.cloud_pct == pytest.approx(100 / 3)
+
+
+def test_clm_nodata_without_clp_or_field_mask_leaves_the_denominator():
+    arrays = {2: np.array([[0, 1, 255, 0]], dtype=np.uint8)}
+    result = Sentinel2SCLStrategy().apply(
+        np=np, band_reader=arrays.get, band_mapping=BandMapping(clm=2), target_shape=(1, 4)
+    )
+    assert result.mask.tolist() == [[False, True, True, False]]
+    assert result.cloud_pct == pytest.approx(100 / 3)
+
+
 def test_all_missing_clp_cannot_publish_clear_pixels():
     result = _mask([np.nan, np.nan], "percent")
     assert result.mask.tolist() == [[True, True]]

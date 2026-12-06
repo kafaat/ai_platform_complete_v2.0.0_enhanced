@@ -112,7 +112,8 @@ class Sentinel2SCLStrategy(CloudMaskStrategy):
     must be declared; image values never select an encoding. Masked, nonfinite
     or out-of-range CLP values are not observations, including an all-NoData
     band. A numeric zero remains a valid clear probability unless the source
-    raster mask or accompanying CLM=255 declares it NoData.
+    raster mask or accompanying CLM=255 declares it NoData. CLM=255 is NoData
+    on its own too (never cloud), with or without CLP.
     """
 
     name = "sentinel2_scl"
@@ -156,7 +157,17 @@ class Sentinel2SCLStrategy(CloudMaskStrategy):
         if clm_idx is not None:
             clm = band_reader(clm_idx)
             if clm is not None and getattr(clm, "shape", None) == target_shape:
-                cloud = self._or_mask(np, cloud, clm.astype("float32") > 0)
+                # CLM 255 is native NoData, not cloud: the pixel is not an
+                # observation (masked, outside the percentage denominator),
+                # matching the CLP path's NoData handling.
+                clm_values = np.asarray(np.ma.getdata(clm), dtype="float32")
+                clm_nodata = clm_values == 255
+                cloud = self._or_mask(np, cloud, (clm_values > 0) & ~clm_nodata)
+                if bool(np.any(clm_nodata)):
+                    invalid = self._or_mask(np, invalid, clm_nodata)
+                    if valid_mask is None:
+                        valid_mask = np.ones(target_shape, dtype=bool)
+                    warnings.append("sentinel2_clm_nodata")
                 sources.append("CLM")
             else:
                 warnings.append("sentinel2_clm_shape_mismatch_or_unreadable")
