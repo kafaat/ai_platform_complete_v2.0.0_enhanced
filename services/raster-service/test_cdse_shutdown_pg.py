@@ -510,6 +510,91 @@ async def test_historical_status_counts_assigned_jobs_in_pg(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["backfill", "single_scene"])
+async def test_ready_output_recovery_clears_previous_provider_hold_error(monkeypatch, kind):
+    """A reused ready output settles the item after an actual durable provider hold."""
+    import db_persist
+    from imagery_product_identity import canonical_processing_version
+
+    async with historical_authority_run(monkeypatch, kind) as case:
+        monkeypatch.setattr(db_persist, "DATABASE_URL", os.environ["RASTER_TEST_DATABASE_URL"])
+        monkeypatch.setattr(imagery_source_gate, "enforce_enabled", lambda: True)
+
+        async def resolve():
+            return SimpleNamespace(
+                degraded=False, use_cdse=True, environment_id="lab", generation=7
+            )
+
+        monkeypatch.setattr(imagery_source_gate, "resolve_active_source", resolve)
+        calls = []
+
+        def held_process(*_args):
+            calls.append("native")
+            raise cdse_backfill_recovery.ProviderHold(120.0, "cdse_process_429")
+
+        monkeypatch.setattr(backfill, "_process_scene_index", held_process)
+        async with store.connection(case.tenant) as conn:
+            try:
+                await conn.execute(
+                    "UPDATE backfill_runs SET indices='[\"truecolor\"]' WHERE id=$1", case.run_id
+                )
+                await conn.execute(
+                    "UPDATE backfill_run_items SET index_name='truecolor',idempotency_key=$2 "
+                    "WHERE run_id=$1",
+                    case.run_id,
+                    backfill._idempotency_key(
+                        case.tenant,
+                        "field-authority",
+                        1,
+                        "cdse",
+                        "scene-authority",
+                        "truecolor",
+                        canonical_processing_version(),
+                    ),
+                )
+                assert await backfill.run_once(case.pool) == 1
+                held = await db_persist.get_backfill_run_status(case.run_id, case.tenant)
+                assert held["status"] == "retry_wait" and held["error"] == "cdse_process_429"
+                assert held["item_counts"] == {"queued": 1}
+                before = await conn.fetchrow(
+                    "SELECT job_id,error FROM backfill_run_items WHERE run_id=$1", case.run_id
+                )
+                assert before["job_id"] and before["error"] == "cdse_process_429"
+                await conn.execute(
+                    "INSERT INTO raster_assets(tenant_id,field_id,scene_id,index_name,"
+                    "acquisition_date,cog_uri,geometry_revision,algorithm_version,asset_status) "
+                    "VALUES($1::uuid,'field-authority','scene-authority','truecolor',"
+                    "'2025-01-05','s3://fixture/ready-truecolor.tif',1,$2,'ready')",
+                    case.tenant,
+                    canonical_processing_version(),
+                )
+                await conn.execute(
+                    "UPDATE backfill_runs SET cdse_retry_due_at=now()-interval '1 second' "
+                    "WHERE id=$1",
+                    case.run_id,
+                )
+                assert await backfill.run_once(case.pool) == 1
+                recovered = await db_persist.get_backfill_run_status(case.run_id, case.tenant)
+                assert recovered["status"] == "completed" and recovered["error"] is None
+                assert recovered["item_counts"] == {"skipped": 1}
+                assert recovered["jobs_scheduled"] == 1 and recovered["failed_items"] == []
+                item = await conn.fetchrow(
+                    "SELECT status,job_id,error,processed_at FROM backfill_run_items WHERE run_id=$1",
+                    case.run_id,
+                )
+                assert item["status"] == "skipped" and item["processed_at"] is not None
+                assert item["job_id"] == before["job_id"]
+                assert calls == ["native"], "ready-output recovery repeated the provider request"
+                assert item["error"] is None, (
+                    "settled item retained an obsolete provider-hold error"
+                )
+            finally:
+                await conn.execute(
+                    "DELETE FROM raster_assets WHERE tenant_id=$1::uuid", case.tenant
+                )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["backfill", "single_scene"])
 @pytest.mark.parametrize("fault", ["gate_changed", "retry_budget", "retry_deadline"])
 async def test_terminal_recovery_status_retains_assigned_job_count(monkeypatch, kind, fault):
     import db_persist

@@ -761,7 +761,7 @@ async def _process_single_scene_run(
             async with pool.acquire() as conn:
                 async with backfill_recovery.tenant_transaction(conn, tenant):
                     await conn.execute(
-                        "UPDATE backfill_run_items SET status='skipped', processed_at=now() "
+                        "UPDATE backfill_run_items SET status='skipped', processed_at=now(), error=NULL "
                         "WHERE id=$1",
                         item_id,
                     )
