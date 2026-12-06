@@ -251,9 +251,7 @@ def contributing_units(
     ]
 
 
-def unit_weighted_error_metrics(
-    paired: list[dict], *, field_id: str, season_id: str
-) -> dict:
+def unit_weighted_error_metrics(paired: list[dict], *, field_id: str, season_id: str) -> dict:
     """Retrospective errors with one weight per farm-season, irrespective of row count.
 
     Average absolute errors *within* each unit, then average the unit MAEs. This is

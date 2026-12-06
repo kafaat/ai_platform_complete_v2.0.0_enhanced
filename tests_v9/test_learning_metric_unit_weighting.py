@@ -34,7 +34,10 @@ def row(identifier, error, *, farm="farm-1", season="season-1", field="field-1",
 
 
 def test_repeated_outcomes_do_not_give_one_farm_season_more_weight():
-    pool = [row("b", 0, farm="farm-2", field="field-2"), row("c", 0, farm="farm-3", field="field-3")]
+    pool = [
+        row("b", 0, farm="farm-2", field="field-2"),
+        row("c", 0, farm="farm-3", field="field-3"),
+    ]
     once = evaluate_season_learning([row("a", 1)], pool, **ARGS)
     repeated = evaluate_season_learning([row(f"a-{i}", 1) for i in range(100)], pool, **ARGS)
     assert once["independent_units"] == repeated["independent_units"] == 3
@@ -56,8 +59,20 @@ def test_absolute_errors_are_averaged_within_units_before_between_units():
     assert metrics["mae_t_ha"] == 1.5  # mean(2, 1), not abs(mean(+2, -2, +1))
     assert metrics["bias_t_ha"] == 0.5
     assert metrics["units"] == [
-        {"farm_id": "farm-1", "season_id": "season-1", "outcome_count": 2, "mae_t_ha": 2.0, "bias_t_ha": 0.0},
-        {"farm_id": "farm-2", "season_id": "season-1", "outcome_count": 1, "mae_t_ha": 1.0, "bias_t_ha": 1.0},
+        {
+            "farm_id": "farm-1",
+            "season_id": "season-1",
+            "outcome_count": 2,
+            "mae_t_ha": 2.0,
+            "bias_t_ha": 0.0,
+        },
+        {
+            "farm_id": "farm-2",
+            "season_id": "season-1",
+            "outcome_count": 1,
+            "mae_t_ha": 1.0,
+            "bias_t_ha": 1.0,
+        },
     ]
     assert result["status"] == "blocked"  # reporting the metric does not loosen the evidence gate
 
