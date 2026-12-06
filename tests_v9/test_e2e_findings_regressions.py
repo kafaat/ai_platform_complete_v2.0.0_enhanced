@@ -376,13 +376,24 @@ def test_service_token_is_injected_only_behind_auth_request():
     assert ("nginx/nginx.v9.conf", "/api/agriai/") in injecting, injecting
 
     # The edge token is read in exactly one place, and only to choose the rate-limit key.
-    readers = [
+    # The platform's BFF proxy names it only to drop it (it must not reach soil, edge, ...).
+    readers = sorted(
         p.relative_to(ROOT).as_posix()
         for base in ("services", "shared")
         for p in (ROOT / base).rglob("*.py")
-        if "x-sahool-edge-token" in p.read_text(encoding="utf-8", errors="ignore").lower()
+        if "/tests/" not in p.as_posix()
+        and "x-sahool-edge-token" in p.read_text(encoding="utf-8", errors="ignore").lower()
+    )
+    assert readers == [
+        "services/sahool-platform/api/routers/service_proxy.py",
+        "shared/security/forwarded_client.py",
+    ], readers
+    proxy_mentions = [
+        line.strip()
+        for line in _source("services/sahool-platform/api/routers/service_proxy.py").splitlines()
+        if "x-sahool-edge-token" in line.lower() and not line.strip().startswith("#")
     ]
-    assert readers == ["shared/security/forwarded_client.py"], readers
+    assert proxy_mentions == ['if lk == "x-sahool-edge-token":'], proxy_mentions
 
     agriai = dict(_location_blocks(_source("nginx/nginx.v9.conf")))["/api/agriai/"]
     assert "deny all;" in agriai

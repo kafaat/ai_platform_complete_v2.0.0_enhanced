@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONF = ROOT / "nginx" / "nginx.v9.conf"
 PARAMS = ROOT / "nginx" / "proxy_params.conf"
 TOKEN_LINE = 'proxy_set_header X-Sahool-Edge-Token "${PLATFORM_EDGE_TOKEN}";'
+CLEAR_LINE = 'proxy_set_header X-Sahool-Edge-Token "";'
 
 
 def _conf() -> str:
@@ -81,24 +82,29 @@ def test_health_probes_reach_locations_without_a_limit():
 
 
 def test_client_edge_tokens_are_dropped_for_every_upstream():
-    assert 'proxy_set_header X-Sahool-Edge-Token "";' in _strip_comments(
-        PARAMS.read_text(encoding="utf-8")
-    )
+    assert CLEAR_LINE in _strip_comments(PARAMS.read_text(encoding="utf-8"))
 
 
 def test_the_edge_token_goes_to_the_platform_and_nowhere_else():
-    platform, others = 0, []
+    platform, others, uncleared = 0, [], []
     for block in _locations(_strip_comments(_conf())):
+        head = block.splitlines()[0]
         to_platform = "proxy_pass http://platform_backend" in block
-        has_token = "X-Sahool-Edge-Token" in block
         if to_platform:
             platform += 1
-            assert TOKEN_LINE in block, block.splitlines()[0]
+            assert TOKEN_LINE in block, head
             # After the include, so proxy_params cannot clear it again.
             assert block.index("proxy_params.conf") < block.index(TOKEN_LINE)
-        elif has_token:
-            others.append(block.splitlines()[0])
-    assert platform == 11 and others == [], (platform, others)
+            continue
+        if "PLATFORM_EDGE_TOKEN" in block:
+            others.append(head)
+        # Lab 1764-v2: /_auth_verify set its own headers without the include, so a client-sent
+        # token reached auth. A location with no proxy_set_header inherits the http-level
+        # include (which drops it); one that sets its own must include it or drop it itself.
+        overrides = "proxy_set_header" in block and "proxy_params.conf" not in block
+        if "proxy_pass" in block and overrides and CLEAR_LINE not in block:
+            uncleared.append(head)
+    assert platform == 11 and others == [] and uncleared == [], (platform, others, uncleared)
 
 
 # ── ② real nginx ───────────────────────────────────────────────────────────

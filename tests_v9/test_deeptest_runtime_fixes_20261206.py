@@ -53,6 +53,21 @@ def rate_key():
     return _load("_dt_forwarded_client", ROOT / "shared/security/forwarded_client.py")
 
 
+def test_default_trusted_ranges_are_exactly_the_private_and_cgnat_ranges(rate_key):
+    # Lab 1764-v2: a mutant dropping 100.64.0.0/10 (Railway's CGNAT hop) or fc00::/7 survived.
+    assert set(rate_key.DEFAULT_TRUSTED_PROXY_CIDRS) == {
+        "127.0.0.0/8",
+        "::1/128",
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "fc00::/7",
+        "100.64.0.0/10",
+    }
+    parsed = {str(n) for n in rate_key.parse_trusted_networks("default")}
+    assert {"100.64.0.0/10", "fc00::/7"} <= parsed
+
+
 def test_forged_left_most_xff_cannot_select_the_rate_bucket(rate_key):
     gateway = "172.18.0.5"  # the platform's direct peer: nginx on the compose network
     honest = rate_key.resolve_rate_client(gateway, ["198.51.100.9"])

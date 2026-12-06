@@ -11222,3 +11222,20 @@ The full local unit run exposed two additional test defects. The requirements co
   - صار يُسقطه.
   - الشاهد `services/sahool-platform/tests/test_proxy_never_relays_the_edge_token.py`: أحمر بلا الإصلاح، أخضر معه.
 - **`days`:** كان `isdigit()` يقبل `²`، ثمّ يفشل `int()` خارج مسار 422. صار `isdecimal()`.
+
+### 2026-12-06 — #1764: إيصال المختبر 1764-v2 (FAIL لسبب واحد)
+
+- **المصدر:** `kafaat/unified-local-lab` → `docs/evidence/lab-receipts-20261116/1764-v2/receipt.json` (lab PR #304)، على الرأس `5a57bbfe`.
+- **ما مرّ عبر nginx v9 الحقيقيّ مع `api.main:app`:**
+  - عميل خاصّ `10.10.0.2` يبدّل XFF بين `.7` و`.8`: المفتاح عنوانه في كلّ مرّة، ومُصدِر 429 معروف (المنصّة عند حدّ 10، و`api_limit` في nginx عند الحدّ الافتراضيّ).
+  - عميلان خاصّان بدلوَين منفصلين، ورمز صحيح واحد على مواقع المنصّة الإحدى عشرة.
+  - مُتّصل مباشر بـ`:8000` مع XFF مزوَّر: مفتاحه عنوانه مع كلّ صيغة رمز عدا القيمة الصحيحة وحدها.
+  - الأساس `33e7022c` يفشل في كلٍّ منها.
+- **سبب الفشل:** `scripts/ci/helm_compose_workload_guard.py`. compose يتطلّب `PLATFORM_EDGE_TOKEN` وعبء Helm لا يعرضه.
+  - **الإصلاح:** إعفاء مُسبَّب في `docs/architecture/helm_compose_workload_ledger.json`. Helm لا يضبط `PLATFORM_TRUSTED_PROXY_CIDRS`، فالمحلِّل معطَّل والرمز غير مقروء ولا مطلوب (`shared/security/forwarded_client.py:105,123`)، وبوّابة Helm تُسقط الترويسة.
+  - `preflight --fast` لا يشغّل هذا الحارس، فأُضيف إلى بوّاباتي المحلّيّة.
+- **يجب إصلاحه (غير حاجب)، وأُصلِح:**
+  - `/_auth_verify` كان يمرّر رمز العميل إلى auth، لأنّه يضبط ترويساته بلا `proxy_params.conf`. وكذلك `/_auth_edge_sign` و`/ws/`. صارت تُسقطه.
+  - المواقع العارية (`/metrics` و`@spa_fallback`) ترث تضمين `proxy_params.conf` على مستوى http، فلم تُمسّ: إضافة `proxy_set_header` فيها كانت ستقطع الوراثة وتمرّر الكوكي، وقد أمسك ذلك `test_gateway_cookie_strip_contract.py`.
+  - اختبار يثبّت النطاقات الافتراضيّة بالضبط، بما فيها `100.64.0.0/10` و`fc00::/7`.
+  - حارس قارئ الترويسة يسمح الآن بسطر الإسقاط في `service_proxy.py` وحده. كان أحمر منذ `71c54371` ولم أشغّله.
