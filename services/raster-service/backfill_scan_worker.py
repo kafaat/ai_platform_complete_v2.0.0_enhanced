@@ -41,6 +41,7 @@ import raster_settings
 import raster_stac_runtime
 import scene_policy
 import stac_search as stac_search_helpers
+from cdse_recovery_tasks import RecoveryStopped, checkpoint, finish_claim
 from worker_heartbeat import HeartbeatState  # نبضة قدرة-واعية (V21 §2.2 / CT-06)
 
 logger = logging.getLogger("raster-service.backfill_scan_worker")
@@ -300,10 +301,23 @@ async def _run_partition(conn) -> int:
             run["id"],
         )
     try:
+        await finish_claim(_run_claimed(conn, run))
+    finally:
+        await conn.fetchval("SELECT pg_advisory_unlock(hashtextextended($1, 0))", key)
+    return 1
+
+
+async def _run_claimed(conn, run):
+    try:
+        checkpoint()
         if run["retry_expired"]:
             await backfill_recovery.fail(conn, run, "cdse_retry_exhausted:deadline")
         else:
             await _process_run(backfill_recovery.BorrowedConnection(conn), run)
+    except RecoveryStopped:
+        # The due marker remains claimable after the session is released. Each
+        # finished item was already settled; the next worker skips those items.
+        pass
     except backfill_recovery.SourceChanged:
         await backfill_recovery.fail(conn, run, "cdse_backfill_source_changed")
     except backfill_recovery.NoCdseScenes:
@@ -319,12 +333,10 @@ async def _run_partition(conn) -> int:
         else:
             logger.warning("backfill run %s failed: %s", run["id"], type(exc).__name__)
             await backfill_recovery.fail(conn, run, "backfill_failed:" + type(exc).__name__)
-    finally:
-        await conn.fetchval("SELECT pg_advisory_unlock(hashtextextended($1, 0))", key)
-    return 1
 
 
 async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
+    checkpoint()
     run_id = run["id"]
     tenant = str(run["tenant_id"])
     field = run["field_id"]
@@ -366,6 +378,7 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
     else:
         cdse_catalog = False
         for w_start, w_end in windows:
+            checkpoint()
             if is_landsat_thermal:
                 search = await stac_search_helpers.stac_search_landsat_unique(
                     bbox,
@@ -443,6 +456,7 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
         if not scene_id:
             continue
         for index in indices:
+            checkpoint()
             provider_key = scene.get("provider") or (
                 "landsat-element84" if is_landsat_thermal else "cdse"
             )
@@ -541,6 +555,17 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
                         #     processing_version، فعنصرٌ محجوبٌ لهذه النسخة لا يُعاد صفُّه —
                         #     يُرفَع الحجبُ بنسخة معالجة جديدة (مفتاح جديد) لا بإعادة محاولة.
                         if exists:
+                            # A reclaimed item can have published before its last
+                            # settlement. Finish only this run's item, retaining
+                            # its assignment; another run keeps its own ledger.
+                            await conn.execute(
+                                "UPDATE backfill_run_items SET status='skipped',processed_at=now(),error=NULL "
+                                "WHERE tenant_id=$1::uuid AND idempotency_key=$2 AND run_id=$3 "
+                                "AND status IN ('queued','processing')",
+                                tenant,
+                                key,
+                                run_id,
+                            )
                             items_skipped += 1
                             continue
                         item_id = await conn.fetchval(
@@ -577,6 +602,7 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
                         jid,
                     )
             await backfill_recovery.authorize(run)
+            checkpoint()
             outcome = await asyncio.to_thread(
                 _process_scene_index,
                 scene,
@@ -606,6 +632,10 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
     # v8-F8/v9-F5: الحالة النهائيّة تعكس النتيجة الفعليّة لا مجرّد «انتهت الحلقة».
     final_status = "completed_with_errors" if items_failed > 0 else "completed"
     async with pool.acquire() as conn, backfill_recovery.tenant_transaction(conn, tenant):
+        jobs_scheduled = await conn.fetchval(
+            "SELECT count(*) FROM backfill_run_items WHERE run_id=$1 AND job_id IS NOT NULL",
+            run_id,
+        )
         await conn.execute(
             "UPDATE backfill_runs SET status=$2, error=NULL, cdse_retry_due_at=NULL, jobs_scheduled=$3, items_persisted=$4, "
             "items_failed=$5, items_skipped=$6, updated_at=now() WHERE id=$1",
@@ -644,6 +674,7 @@ async def _process_single_scene_run(
     نمسح **نافذة يوم واحد** فقط لجلب روابط النطاقات ثمّ نطابق بالـitem_id ونعالج. الحدّ السحابيّ
     للحلّ مرفوع (المستخدم اختار المشهد صراحةً) — لا نستبعده بسحابة المشهد.
     """
+    checkpoint()
     run_id = run["id"]
     tenant = str(run["tenant_id"])
     field = run["field_id"]
@@ -698,6 +729,7 @@ async def _process_single_scene_run(
 
     proc_ver = canonical_processing_version()
     for it in items:
+        checkpoint()
         if it.get("status") in ("failed", "persisted", "skipped"):
             items_persisted += int(it["status"] == "persisted")
             items_failed += int(it["status"] == "failed")
@@ -729,7 +761,7 @@ async def _process_single_scene_run(
             async with pool.acquire() as conn:
                 async with backfill_recovery.tenant_transaction(conn, tenant):
                     await conn.execute(
-                        "UPDATE backfill_run_items SET status='skipped', processed_at=now() "
+                        "UPDATE backfill_run_items SET status='skipped', processed_at=now(), error=NULL "
                         "WHERE id=$1",
                         item_id,
                     )
@@ -757,6 +789,7 @@ async def _process_single_scene_run(
                     jid,
                 )
         await backfill_recovery.authorize(run)
+        checkpoint()
         outcome = await asyncio.to_thread(
             _process_scene_index, scene, index, field, tenant, geom_rev, clip, apply_cloud_mask, jid
         )
@@ -775,11 +808,13 @@ async def _process_single_scene_run(
                 )
 
     final_status = "completed_with_errors" if items_failed > 0 else "completed"
-    # مراجعة P2-1: jobs_scheduled يعدّ العناصر التي **جُدولت لها وظيفة فعلاً** (انتقلت إلى
-    # processing بمعرّف job) = المُثبَّتة + الفاشلة؛ المتخطّاة (أصبحت جاهزة قبل الالتقاط) لم
-    # تُجدوَل وظيفة. مساواته بـitems_persisted وحدها كانت تُخفي الوظائف التي شُغّلت وفشلت.
-    jobs_scheduled = items_persisted + items_failed
+    # Count durable job assignments independently of outcome: a missing scene
+    # has no job, while an assigned item may later skip an output found on retry.
     async with pool.acquire() as conn, backfill_recovery.tenant_transaction(conn, tenant):
+        jobs_scheduled = await conn.fetchval(
+            "SELECT count(*) FROM backfill_run_items WHERE run_id=$1 AND job_id IS NOT NULL",
+            run_id,
+        )
         await conn.execute(
             "UPDATE backfill_runs SET status=$2, error=NULL, cdse_retry_due_at=NULL, jobs_scheduled=$3, items_persisted=$4, "
             "items_failed=$5, items_skipped=$6, scenes_selected=$7, months_scanned=1, "
@@ -983,57 +1018,61 @@ async def _poll_loop(presence) -> None:
     # ودورة ناجحة لاحقاً تُعيد الحالة إلى running — نُبقي رؤية انحراف المخطّط + تحمّل العابر.
     hb = HeartbeatState(worker_name="raster-backfill-scan")
     hb.write()
-    while True:
-        if not _enabled():
-            await presence.close()
-            if not logged_disabled:
-                logger.info("backfill scan worker خامل (RASTER_ASYNC_BACKFILL_ENABLED=false)")
-                logged_disabled = True
-            # النبضة تُكتَب حتّى في وضع الخمول: الحلقة حيّة (تستطلع الراية) فيبقى الفحص أخضر.
-            hb.mark_poll(0)
-            hb.write()
+    try:
+        while True:
+            if not _enabled():
+                await presence.close()
+                if not logged_disabled:
+                    logger.info("backfill scan worker خامل (RASTER_ASYNC_BACKFILL_ENABLED=false)")
+                    logged_disabled = True
+                # النبضة تُكتَب حتّى في وضع الخمول: الحلقة حيّة (تستطلع الراية) فيبقى الفحص أخضر.
+                hb.mark_poll(0)
+                hb.write()
+                await asyncio.sleep(WORKER_POLL_SECONDS)
+                continue
+            logged_disabled = False
+            try:
+                if pool is None:
+                    pool = await _connect()
+                processed = await run_once(pool)
+                await presence.refresh()
+                hb.mark_poll(processed)
+                hb.write()
+            except (asyncpg.UndefinedColumnError, asyncpg.UndefinedTableError) as e:
+                # خطأ مخطّط دائم (عمود/جدول مفقود بعد ترحيل ناقص) — ليس عابراً كتأخّر الإقلاع.
+                # لو بقي عند warning لظلّ العلوق صامتاً: استعلام المطالبة يفشل كلّ دورة فتتراكم
+                # التشغيلات في 'planned' بلا إشارة. نرفعه إلى ERROR بتلميح صريح للترحيل ونُسجّله
+                # في النبضة (state=failed) كي يفشل الفحص الصحّيّ ما دام الانحراف قائماً.
+                await presence.close()
+                hb.mark_error(str(e))
+                hb.write()
+                logger.error(
+                    "backfill scan BLOCKED by schema drift (runs will stay 'planned' forever): %s — "
+                    "apply pending migrations (v144–v147: backfill_runs + source column, "
+                    "scripts_v9/run_migrations.sql steps 150–153)",
+                    e,
+                )
+                if pool is not None:
+                    try:
+                        await pool.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                pool = None
+            except Exception as e:  # noqa: BLE001 — القاعدة قد تتأخّر عند الإقلاع (عابر)؛ نُسجّله بالنبضة
+                await presence.close()
+                hb.mark_error(str(e))
+                hb.write()
+                logger.warning("backfill scan cycle skipped (transient, e.g. DB warming up): %s", e)
+                if pool is not None:
+                    try:
+                        await pool.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                pool = None
             await asyncio.sleep(WORKER_POLL_SECONDS)
-            continue
-        logged_disabled = False
-        try:
-            if pool is None:
-                pool = await _connect()
-            processed = await run_once(pool)
-            await presence.refresh()
-            hb.mark_poll(processed)
-            hb.write()
-        except (asyncpg.UndefinedColumnError, asyncpg.UndefinedTableError) as e:
-            # خطأ مخطّط دائم (عمود/جدول مفقود بعد ترحيل ناقص) — ليس عابراً كتأخّر الإقلاع.
-            # لو بقي عند warning لظلّ العلوق صامتاً: استعلام المطالبة يفشل كلّ دورة فتتراكم
-            # التشغيلات في 'planned' بلا إشارة. نرفعه إلى ERROR بتلميح صريح للترحيل ونُسجّله
-            # في النبضة (state=failed) كي يفشل الفحص الصحّيّ ما دام الانحراف قائماً.
-            await presence.close()
-            hb.mark_error(str(e))
-            hb.write()
-            logger.error(
-                "backfill scan BLOCKED by schema drift (runs will stay 'planned' forever): %s — "
-                "apply pending migrations (v144–v147: backfill_runs + source column, "
-                "scripts_v9/run_migrations.sql steps 150–153)",
-                e,
-            )
-            if pool is not None:
-                try:
-                    await pool.close()
-                except Exception:  # noqa: BLE001
-                    pass
-            pool = None
-        except Exception as e:  # noqa: BLE001 — القاعدة قد تتأخّر عند الإقلاع (عابر)؛ نُسجّله بالنبضة
-            await presence.close()
-            hb.mark_error(str(e))
-            hb.write()
-            logger.warning("backfill scan cycle skipped (transient, e.g. DB warming up): %s", e)
-            if pool is not None:
-                try:
-                    await pool.close()
-                except Exception:  # noqa: BLE001
-                    pass
-            pool = None
-        await asyncio.sleep(WORKER_POLL_SECONDS)
+    finally:
+        if pool is not None:
+            await pool.close()
 
 
 def main_cli(argv: list[str] | None = None) -> None:

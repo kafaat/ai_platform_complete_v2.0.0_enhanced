@@ -332,8 +332,8 @@ raster-service,services/raster-service/routers/terrain_tiles.py,83,GET,/v1/eleva
 raster-service,services/raster-service/routers/terrain_tiles.py,97,GET,/v1/slope/{z}/{x}/{y}.png,slope_tile,versioned
 raster-service,services/raster-service/routers/terrain_tiles.py,111,GET,/v1/terrain/tilejson,terrain_tilejson,versioned
 raster-service,services/raster-service/routers/terrain_tiles.py,149,GET,/v1/fields/{field_id}/contours.geojson,field_contours,versioned
-raster-service,services/raster-service/routers/tiles.py,27,GET,/v1/tiles/{layer_id}/{z}/{x}/{y}.png,get_tile,versioned
-raster-service,services/raster-service/routers/tiles.py,59,GET,/v1/layers/{layer_id}/tilejson,layer_tilejson,versioned
+raster-service,services/raster-service/routers/tiles.py,29,GET,/v1/tiles/{layer_id}/{z}/{x}/{y}.png,get_tile,versioned
+raster-service,services/raster-service/routers/tiles.py,62,GET,/v1/layers/{layer_id}/tilejson,layer_tilejson,versioned
 raster-service,services/raster-service/routers/timeseries_routes.py,24,GET,/v1/imagery/timeseries,imagery_timeseries,versioned
 raster-service,services/raster-service/routers/timeseries_routes.py,77,POST,/v1/imagery/timeseries/analyze,imagery_timeseries_analyze,versioned
 raster-service,services/raster-service/routers/timeseries_routes.py,92,POST,/v1/imagery/timeseries/parallel,imagery_timeseries_parallel,versioned

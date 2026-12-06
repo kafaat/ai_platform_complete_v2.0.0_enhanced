@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 883,
+      "evidence_count": 886,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -286,6 +286,7 @@
         "services/raster-service/raster_field_runtime.py",
         "services/raster-service/raster_indicator_product.py",
         "services/raster-service/raster_indices_evidence.py",
+        "services/raster-service/raster_layer_publication.py",
         "services/raster-service/raster_processing_runtime.py",
         "services/raster-service/router_registry.py",
         "services/raster-service/routers/analysis.py",
@@ -304,8 +305,10 @@
         "services/raster-service/test_imagery_source_gate.py",
         "services/raster-service/test_indicator_observation_bundle.py",
         "services/raster-service/test_landsat_qa_pixel_all_bits.py",
+        "services/raster-service/test_ndvi_publication_pg.py",
         "services/raster-service/test_ndvi_revision_inventory.py",
         "services/raster-service/test_ndvi_revision_resolution.py",
+        "services/raster-service/test_ndvi_same_day_withdrawal.py",
         "services/raster-service/test_observation_feed.py",
         "services/raster-service/test_observation_outbox.py",
         "services/raster-service/test_observation_sweep.py",
@@ -2378,7 +2381,7 @@
       "kind": "lineage_stage",
       "stage": "authorization",
       "order": 6,
-      "evidence_count": 312,
+      "evidence_count": 315,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2491,6 +2494,7 @@
         "services/raster-service/raster_app_factory.py",
         "services/raster-service/raster_available_dates.py",
         "services/raster-service/raster_http_policy.py",
+        "services/raster-service/raster_layer_publication.py",
         "services/raster-service/raster_security_context.py",
         "services/raster-service/routers/fields.py",
         "services/raster-service/routers/follow_up.py",
@@ -2498,6 +2502,8 @@
         "services/raster-service/test_cdse_recovery.py",
         "services/raster-service/test_cors_preflight_tenant_order.py",
         "services/raster-service/test_imagery_source_gate_no_bypass_static.py",
+        "services/raster-service/test_ndvi_publication_pg.py",
+        "services/raster-service/test_ndvi_withdrawn_layer_tiles.py",
         "services/raster-service/test_tile_http_policy.py",
         "services/raster-service/test_tile_tenant_query.py",
         "services/realtime-agent/realtime_agent/context.py",
@@ -3522,7 +3528,7 @@
         "services/sahool-platform/api/irrigation_manual_execution.py",
         "services/sahool-platform/api/irrigation_models.py"
       ],
-      "source_evidence_count": 883,
+      "source_evidence_count": 886,
       "target_evidence_count": 622,
       "static_supported": true,
       "runtime_verified": false
@@ -3835,7 +3841,7 @@
         "shared/iot_execution_runtime.py"
       ],
       "source_evidence_count": 52,
-      "target_evidence_count": 312,
+      "target_evidence_count": 315,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3875,7 +3881,7 @@
         "services/vegetation-analysis-service/routers/outcomes.py",
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
-      "source_evidence_count": 312,
+      "source_evidence_count": 315,
       "target_evidence_count": 51,
       "static_supported": true,
       "runtime_verified": false
@@ -3997,5 +4003,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "39ef67dae235cb0ed60250974964988f29ba7be026a246214782d205b5475559"
+  "content_sha256": "57a5c6aa49fcd1c383e795ba044d87b06f1470750d4c2b2f4fa77e19c14d88f0"
 }

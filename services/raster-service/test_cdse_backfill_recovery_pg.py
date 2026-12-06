@@ -112,6 +112,7 @@ def test_existing_worker_recovers_with_one_submission(monkeypatch, tmp_path, kin
         async def decision():
             return SimpleNamespace(
                 use_cdse=True,
+                degraded=False,
                 provider="cdse",
                 generation=gen[0],
                 environment_id="lab",

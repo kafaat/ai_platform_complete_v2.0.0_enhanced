@@ -1,10 +1,10 @@
 """Limited-role PostgreSQL coverage for optional ASGI read connection reuse."""
+
 import asyncio
 import os
 import uuid
 
 import pytest
-
 import raster_read_pool as reader
 
 
@@ -28,7 +28,9 @@ def test_off_or_other_loop_uses_original_connection(monkeypatch):
     asyncio.run(run())
 
 
-@pytest.mark.skipif(not os.getenv("RASTER_TEST_DATABASE_URL"), reason="restricted PostgreSQL required")
+@pytest.mark.skipif(
+    not os.getenv("RASTER_TEST_DATABASE_URL"), reason="restricted PostgreSQL required"
+)
 def test_real_reuse_resets_tenant_and_isolated_from_other_loops(monkeypatch):
     import asyncpg
     import db_persist
@@ -62,7 +64,10 @@ def test_real_reuse_resets_tenant_and_isolated_from_other_loops(monkeypatch):
                 pid = await lease.fetchval("select pg_backend_pid()")
                 try:
                     await lease.execute("select set_config('app.current_tenant',$1,false)", a)
-                    assert await lease.fetchval("select count(*) from fields where field_id=$1", field) == 1
+                    assert (
+                        await lease.fetchval("select count(*) from fields where field_id=$1", field)
+                        == 1
+                    )
                     with pytest.raises(asyncpg.DivisionByZeroError):
                         await lease.fetchval("select 1/0")
                 finally:
@@ -70,9 +75,14 @@ def test_real_reuse_resets_tenant_and_isolated_from_other_loops(monkeypatch):
                 again = await reader.connect(dsn, forbidden)
                 try:
                     assert await again.fetchval("select pg_backend_pid()") == pid
-                    assert not await again.fetchval("select current_setting('app.current_tenant',true)")
+                    assert not await again.fetchval(
+                        "select current_setting('app.current_tenant',true)"
+                    )
                     await again.execute("select set_config('app.current_tenant',$1,false)", b)
-                    assert await again.fetchval("select count(*) from fields where field_id=$1", field) == 0
+                    assert (
+                        await again.fetchval("select count(*) from fields where field_id=$1", field)
+                        == 0
+                    )
                 finally:
                     await again.close()
                 # A query builder error must neither borrow nor strand the only pool slot.
@@ -84,7 +94,9 @@ def test_real_reuse_resets_tenant_and_isolated_from_other_loops(monkeypatch):
                 with monkeypatch.context() as patch:
                     patch.setattr(ndvi_revision, "serveable_sql", broken_builder)
                     with pytest.raises(ValueError, match="builder_failed"):
-                        await db_persist.fetch_latest_asset(field, "ndvi", "2025-01-04", tenant_id=a)
+                        await db_persist.fetch_latest_asset(
+                            field, "ndvi", "2025-01-04", tenant_id=a
+                        )
                 spare = await asyncio.wait_for(reader.connect(dsn, forbidden), 1)
                 try:
                     assert await spare.fetchval("select pg_backend_pid()") == pid
@@ -103,9 +115,10 @@ def test_real_reuse_resets_tenant_and_isolated_from_other_loops(monkeypatch):
                     with pytest.raises(db_persist.OwnerLookupUnavailable):
                         await db_persist.field_owner_tenant(field)
                 assert await reader.connect("other-dsn", direct) == "direct"
-                assert await asyncio.to_thread(
-                    lambda: asyncio.run(reader.connect(dsn, direct))
-                ) == "direct"
+                assert (
+                    await asyncio.to_thread(lambda: asyncio.run(reader.connect(dsn, direct)))
+                    == "direct"
+                )
             assert await reader.connect(dsn, direct) == "direct"
         finally:
             await setup.execute("delete from fields where field_id=$1 and tenant_id=$2", field, a)

@@ -2690,7 +2690,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/tiles.py",
-    "line": 27,
+    "line": 29,
     "method": "GET",
     "path": "/v1/tiles/{layer_id}/{z}/{x}/{y}.png",
     "function": "get_tile"
@@ -2698,7 +2698,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/tiles.py",
-    "line": 59,
+    "line": 62,
     "method": "GET",
     "path": "/v1/layers/{layer_id}/tilejson",
     "function": "layer_tilejson"

@@ -171,6 +171,30 @@ def test_revision_selection_real_db_cold_hot_and_failed_reprocessing(monkeypatch
             assert await selected(D) == old
             new = await insert(NEW, utc_time="T07:00:00.120Z")
             assert await selected(D) == new
+            # A worker that produced the corrected COG has a separate memory
+            # layer, not only the day-keyed DB rehydration slot. A same-day SQL
+            # withdrawal must also survive the next PostgreSQL outage there.
+            producer_key = "producer-" + uuid.uuid4().hex
+            layers[producer_key] = {
+                **next(layer for layer in layers.values() if layer["cog_url"] == new),
+                "acquisition_date": D + "T07:00:00.120Z",
+            }
+            byfield[field].append(producer_key)
+            await conn.execute(
+                "UPDATE raster_assets SET asset_status='failed' WHERE tenant_id=$1::uuid AND cog_uri=$2",
+                tenant,
+                new,
+            )
+            assert await selected(D) == old
+            with refused_postgres_connection(monkeypatch):
+                assert await selected(D) == old
+                assert await selected("latest") == old
+            await conn.execute(
+                "UPDATE raster_assets SET asset_status='ready' WHERE tenant_id=$1::uuid AND cog_uri=$2",
+                tenant,
+                new,
+            )
+            assert await selected(D) == new
             assert await selected(D, missing=new) == old
             assert await selected("latest") == new
             assert (await db_persist.fetch_latest_asset(field, "ndvi", D, tenant))["cog_url"] == new

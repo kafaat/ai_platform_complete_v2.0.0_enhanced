@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 import httpx
 import imagery_source_gate
 from cdse_client import CdseCatalogError
+from cdse_recovery_tasks import checkpoint
 from fastapi import HTTPException
 
 # Six-hour provider maintenance fits within this fixed outage horizon. At most
@@ -82,6 +83,10 @@ async def gate():
     if not imagery_source_gate.enforce_enabled():
         return None
     d = await imagery_source_gate.resolve_active_source()
+    if d.degraded:
+        # An unreachable authority does not prove revocation. Preserve the
+        # admitted identity and wait without contacting either imagery provider.
+        raise ProviderHold(0, "cdse_activation_lookup_unavailable")
     if not d.use_cdse:
         raise SourceChanged()
     return [d.environment_id, d.generation]
@@ -158,6 +163,7 @@ async def saved_plan(run):
 
 async def search(run, stac, bbox, start, end, cloud, *, limit, geometry=None):
     provider = await authorize(run)
+    checkpoint()
     if provider == "cdse":
         # Gate approval above is for CDSE; never pass back through a dispatcher
         # that could re-resolve to Element84 in a different generation.
@@ -190,6 +196,7 @@ async def fail(conn, run, reason):
         )
         await conn.execute(
             """UPDATE backfill_runs SET status='failed', error=$2, cdse_retry_due_at=NULL, updated_at=now(),
+        jobs_scheduled=(SELECT count(*) FROM backfill_run_items WHERE run_id=$1 AND job_id IS NOT NULL),
         items_failed=(SELECT count(*) FROM backfill_run_items WHERE run_id=$1 AND status='failed'),
         items_persisted=(SELECT count(*) FROM backfill_run_items WHERE run_id=$1 AND status='persisted'),
         items_skipped=(SELECT count(*) FROM backfill_run_items WHERE run_id=$1 AND status='skipped') WHERE id=$1""",

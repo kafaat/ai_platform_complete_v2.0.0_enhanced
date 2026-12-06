@@ -1110,9 +1110,8 @@ async def fetch_latest_asset(
         # ⇒ يُختار **الأحدث** بدل التاريخ المطلوب. التاريخ الصريح صارم: لا أصل.
         logger.warning("raster_assets fetch: malformed explicit date rejected: %r", date)
         return None
-    from raster_read_pool import connect as connect_read
-
     from ndvi_revision import NoReadyNativeAsset, serveable_sql
+    from raster_read_pool import connect as connect_read
 
     sql = """
         SELECT cog_uri, acquisition_date::text AS acq, srid, cloud_pct,
