@@ -8,26 +8,34 @@ GET فقط (قراءة بنية ثابتة): يكشف الملفّ العامّ 
 
 from __future__ import annotations
 
-import json
 import json as _json
-from datetime import UTC, datetime
-from typing import Annotated
-from uuid import UUID
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
 
 from api.adaptive_calibration import propose_calibration_adjustment
+from api.api_models import (
+    AdaptApplyRequest,
+    AdaptFromEvidenceRequest,
+    AdaptRequest,
+    EvidenceRequest,
+    EvidenceReviewRequest,
+    FeedbackRequest,
+    ProposeValuesRequest,
+)
 from api.calibration import all_regions, apply_region_override, get_calibration, normalize_region
 from api.calibration_ingest import (
     IrrigationCalibrationRequest,
+    _json_value,
+    consume_stress_review,
     evidence_digest,
     irrigation_calibration_scope,
     record_irrigation_calibration,
     validate_region_calibration,
 )
+from api.calibration_ingest import resolve_stress_review as _resolve_stress_review
+from api.calibration_ingest import save_stress_review as _save_stress_review
 from api.decision_lineage import ensure_decision_id, lineage_stage
 from api.evidence_registry import aggregate_evidence, evidence_from_persisted_outcomes
 from api.field_context import _field_season_context, active_season_row
@@ -43,21 +51,10 @@ from api.platform_runtime import (
 router = APIRouter()
 
 
-# ── مراجعة دليل الإجهاد قبل تكييف RAW (كانت api/calibration_evidence_review.py) ──
-# هنا لا في calibration_ingest: هذا الملفّ يقرأ outcome_record أصلاً، فلا موقعَ وصولٍ جديداً
-# (scripts/architecture/s5_exec_01_edge_freeze.py).
-
-EvidenceRef = Annotated[str, Field(min_length=1, max_length=256, pattern=r"\S")]
-
-
-class EvidenceReviewRequest(BaseModel):
-    observation_refs: dict[str, EvidenceRef] = Field(min_length=1, max_length=250)
-    independent_observations_confirmed: bool
-    valid_until: datetime
-
-
-def _json_value(value):
-    return json.loads(value) if isinstance(value, str) else value
+# ── قراءة دفعة نتائج الإجهاد لمراجعة الدليل (كانت api/calibration_evidence_review.py) ──
+# الاستعلام هنا لا في calibration_ingest: هذا الملفّ يقرأ outcome_record أصلاً، فلا موقعَ وصولٍ
+# جديداً (scripts/architecture/s5_exec_01_edge_freeze.py). الحفظ والحلّ والاستهلاك في
+# calibration_ingest ويأخذان هذا القارئ معاملاً.
 
 
 async def read_stress_cohort(conn, tenant, region, refs):
@@ -120,96 +117,12 @@ async def read_stress_cohort(conn, tenant, region, refs):
 
 
 async def save_stress_review(conn, tenant, region, actor, req, baseline):
-    refs = {key: ref.strip() for key, ref in req.observation_refs.items()}
-    if (
-        not req.independent_observations_confirmed
-        or len(set(refs.values())) != len(refs)
-        or req.valid_until.utcoffset() is None
-        or req.valid_until <= datetime.now(UTC)
-    ):
-        raise HTTPException(422, detail="review_requires_independent_references_and_expiry")
-    ev, delta, digest = await read_stress_cohort(conn, tenant, region, refs)
-    review = {
-        "observation_refs": refs,
-        "cohort_digest": digest,
-        "baseline_digest": evidence_digest(baseline),
-        "valid_until": req.valid_until.isoformat(),
-    }
-    review_id = await conn.fetchval(
-        """INSERT INTO calibration_audit (tenant_id, region, action, new_values, actor)
-           VALUES ($1::uuid,$2,'stress_cohort_reviewed',$3::jsonb,$4)
-           RETURNING audit_id""",
-        tenant,
-        region,
-        json.dumps(review),
-        actor,
-    )
-    return {
-        "review_id": str(review_id),
-        "cohort_digest": digest,
-        "mean_stress_delta": delta,
-        "evidence": ev,
-    }
+    return await _save_stress_review(conn, tenant, region, actor, req, baseline, read_stress_cohort)
 
 
-async def resolve_stress_review(conn, tenant, region, review_id: UUID, baseline):
-    await conn.execute(
-        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-        f"calibration-stress-review:{tenant}:{region}",
-    )
-    row = await conn.fetchrow(
-        """SELECT new_values, actor FROM calibration_audit
-           WHERE tenant_id=$1::uuid AND region=$2 AND audit_id=$3
-             AND action='stress_cohort_reviewed'""",
-        tenant,
-        region,
-        review_id,
-    )
-    if row is None:
-        raise HTTPException(404, detail="stress_cohort_review_not_found")
-    review = _json_value(row["new_values"])
-    if datetime.fromisoformat(review["valid_until"]) <= datetime.now(UTC):
-        raise HTTPException(409, detail="stress_cohort_review_expired")
-    if review["baseline_digest"] != evidence_digest(baseline):
-        raise HTTPException(409, detail="stress_cohort_baseline_changed")
-    consumed = await conn.fetchval(
-        """SELECT EXISTS (SELECT 1 FROM calibration_audit
-           WHERE tenant_id=$1::uuid AND region=$2 AND action='stress_cohort_consumed'
-           AND (new_values->>'review_id'=$3 OR (new_values->'outcome_ids') ?| $4::text[]))""",
-        tenant,
-        region,
-        str(review_id),
-        sorted(review["observation_refs"]),
-    )
-    if consumed:
-        raise HTTPException(409, detail="stress_cohort_review_consumed")
-    ev, delta, digest = await read_stress_cohort(conn, tenant, region, review["observation_refs"])
-    if digest != review["cohort_digest"]:
-        raise HTTPException(409, detail="stress_cohort_changed")
-    return (
-        ev,
-        delta,
-        {
-            "reviewed": True,
-            "review_id": str(review_id),
-            "cohort_digest": digest,
-            "reviewed_by": row["actor"],
-            "valid_until": review["valid_until"],
-            "outcome_ids": sorted(review["observation_refs"]),
-        },
-    )
-
-
-async def consume_stress_review(conn, tenant, region, actor, gate, decision_id, accepted):
-    await conn.execute(
-        """INSERT INTO calibration_audit (tenant_id, region, action, new_values, actor)
-           VALUES ($1::uuid,$2,'stress_cohort_consumed',$3::jsonb,$4)""",
-        tenant,
-        region,
-        json.dumps(
-            {**gate, "decision_id": decision_id, "override_digest": evidence_digest(accepted)}
-        ),
-        actor,
+async def resolve_stress_review(conn, tenant, region, review_id, baseline):
+    return await _resolve_stress_review(
+        conn, tenant, region, review_id, baseline, read_stress_cohort
     )
 
 
@@ -293,18 +206,6 @@ def list_calibration(user: UserSchema = Depends(get_current_user)):
 def get_region_calibration(region: str, user: UserSchema = Depends(get_current_user)):
     """ملفّ معايرة منطقة واحدة (يطبّع العربيّة؛ المجهولة ⇒ العامّ)."""
     return get_calibration(region).to_dict()
-
-
-class OutcomeRecord(BaseModel):
-    n_evaluated: int = 0
-    n_success: int = 0
-    success_flags: list[str] = Field(default_factory=list)
-    evaluated_at: str | None = None
-
-
-class EvidenceRequest(BaseModel):
-    region: str
-    outcomes: list[OutcomeRecord] = Field(default_factory=list)
 
 
 @router.post("/api/v1/calibration/{region}/evidence")
@@ -392,19 +293,6 @@ async def get_persisted_region_evidence(
     )
 
 
-class EvidenceRecord(BaseModel):
-    region: str
-    evidence_level: str = "none"
-    sample_count: int = 0
-    success_rate: float | None = None
-    success_flag_counts: dict[str, int] = Field(default_factory=dict)
-    samples_to_verified: int = 0
-
-
-class FeedbackRequest(BaseModel):
-    evidence_records: list[EvidenceRecord] = Field(default_factory=list)
-
-
 @router.post("/api/v1/calibration/feedback")
 def compute_learning_feedback(
     req: FeedbackRequest,
@@ -415,12 +303,6 @@ def compute_learning_feedback(
     صدق: اقتراحات فقط — `auto_adjust=False` صريح؛ القرار للإنسان (Adaptive لاحقاً).
     """
     return learning_feedback([r.model_dump() for r in req.evidence_records])
-
-
-class AdaptRequest(BaseModel):
-    evidence: EvidenceRecord
-    mean_stress_delta: float | None = None  # متوسّط (مرصود − متنبَّأ) لأيّام الإجهاد
-    decision_id: str | None = None  # نَسَب: يربط التكيّف بسلسلة القرار/الدليل
 
 
 @router.post("/api/v1/calibration/{region}/adapt")
@@ -462,12 +344,6 @@ def propose_region_adaptation(
     return out
 
 
-class AdaptFromEvidenceRequest(BaseModel):
-    review_id: UUID | None = None
-    mean_stress_delta: float | None = None  # متوسّط (مرصود − متنبَّأ) لأيّام الإجهاد
-    decision_id: str | None = None  # نَسَب: يربط التكيّف بسلسلة القرار/الدليل
-
-
 @router.post("/api/v1/calibration/{region}/adapt-from-evidence")
 async def propose_region_adaptation_from_evidence(
     region: str,
@@ -498,14 +374,6 @@ async def propose_region_adaptation_from_evidence(
     out["evidence_used"] = ev
     out["review_gate"] = gate
     return out
-
-
-class AdaptApplyRequest(BaseModel):
-    review_id: UUID | None = None
-    mean_stress_delta: float | None = None  # إشارة الاتّجاه (مرصود − متنبَّأ)
-    decision_id: str | None = None  # نَسَب: يربط التطبيق بسلسلة القرار
-    confirm: bool = False  # تأكيد صريح إلزاميّ (لا تطبيق عَرَضيّ — مبدأ الصدق)
-    source_ar: str | None = None  # provenance؛ يُولَّد من الدليل إن غاب
 
 
 @router.post("/api/v1/calibration/{region}/adapt-from-evidence/apply")
@@ -616,18 +484,6 @@ async def apply_region_adaptation_from_evidence(
     proposal["source_ar"] = source_ar
     proposal["resolved"] = apply_region_override(prof.region, accepted, source_ar=source_ar)
     return proposal
-
-
-class ProposeValuesRequest(BaseModel):
-    raw_fraction: float | None = None
-    root_depth_m: float | None = None
-    kc_dyn_min: float | None = None
-    kc_dyn_max: float | None = None
-    forecast_infiltration: float | None = None
-    yield_uncertainty: float | None = None
-    price_uncertainty: float | None = None
-    uptake_fractions: dict[str, float] | None = None
-    source_ar: str | None = None
 
 
 @router.post("/api/v1/calibration/{region}/propose-values")

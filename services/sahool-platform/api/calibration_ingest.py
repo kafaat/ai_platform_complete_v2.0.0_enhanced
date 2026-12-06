@@ -8,9 +8,9 @@
 `validate_region_calibration` نقيّ حتميّ (لا I/O). الأقسام التالية له تقرأ وتكتب عبر
 اتّصال يمرّره المستدعي، وكانت وحدات مستقلّة قبل دمجها هنا (قرار المالك: لا وحدات جديدة):
 
-  • بصمة الدليل `evidence_digest`. مراجعة دليل الإجهاد نفسها في `api/routers/calibration.py`
-    (كانت `api/calibration_evidence_review.py`)، لأنّ قراءتها جدولَ نتائج القرار تبقى في ملفّ
-    يقرؤه أصلاً (تجميد S5-EXEC-01 لمواقع الوصول).
+  • مراجعة دليل الإجهاد: البصمة والحفظ والحلّ والاستهلاك (كانت `api/calibration_evidence_review.py`).
+    قراءة الدفعة نفسها في `api/routers/calibration.py` وتُمرَّر هنا معاملاً، لأنّ استعلامها جدولَ
+    نتائج القرار يبقى في ملفّ يقرؤه أصلاً (تجميد S5-EXEC-01 لمواقع الوصول).
   • تفعيل RAW الخبير — كسر RAW محفوظ لحقل وموسم ومرحلة واحدة
     (كانت `api/irrigation_calibration.py`).
   • تقييم معايرة توقّع الغلّة — مقابل عيّنة حجز لاحقة منفصلة المزارع
@@ -163,6 +163,105 @@ def validate_region_calibration(region: str, values: dict, source_ar: str | None
 def evidence_digest(value) -> str:
     encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def _json_value(value):
+    return json.loads(value) if isinstance(value, str) else value
+
+
+# مراجعة دليل الإجهاد: read_cohort يقرأ الدفعة (api.routers.calibration.read_stress_cohort).
+async def save_stress_review(conn, tenant, region, actor, req, baseline, read_cohort):
+    refs = {key: ref.strip() for key, ref in req.observation_refs.items()}
+    if (
+        not req.independent_observations_confirmed
+        or len(set(refs.values())) != len(refs)
+        or req.valid_until.utcoffset() is None
+        or req.valid_until <= datetime.now(UTC)
+    ):
+        raise HTTPException(422, detail="review_requires_independent_references_and_expiry")
+    ev, delta, digest = await read_cohort(conn, tenant, region, refs)
+    review = {
+        "observation_refs": refs,
+        "cohort_digest": digest,
+        "baseline_digest": evidence_digest(baseline),
+        "valid_until": req.valid_until.isoformat(),
+    }
+    review_id = await conn.fetchval(
+        """INSERT INTO calibration_audit (tenant_id, region, action, new_values, actor)
+           VALUES ($1::uuid,$2,'stress_cohort_reviewed',$3::jsonb,$4)
+           RETURNING audit_id""",
+        tenant,
+        region,
+        json.dumps(review),
+        actor,
+    )
+    return {
+        "review_id": str(review_id),
+        "cohort_digest": digest,
+        "mean_stress_delta": delta,
+        "evidence": ev,
+    }
+
+
+async def resolve_stress_review(conn, tenant, region, review_id: UUID, baseline, read_cohort):
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        f"calibration-stress-review:{tenant}:{region}",
+    )
+    row = await conn.fetchrow(
+        """SELECT new_values, actor FROM calibration_audit
+           WHERE tenant_id=$1::uuid AND region=$2 AND audit_id=$3
+             AND action='stress_cohort_reviewed'""",
+        tenant,
+        region,
+        review_id,
+    )
+    if row is None:
+        raise HTTPException(404, detail="stress_cohort_review_not_found")
+    review = _json_value(row["new_values"])
+    if datetime.fromisoformat(review["valid_until"]) <= datetime.now(UTC):
+        raise HTTPException(409, detail="stress_cohort_review_expired")
+    if review["baseline_digest"] != evidence_digest(baseline):
+        raise HTTPException(409, detail="stress_cohort_baseline_changed")
+    consumed = await conn.fetchval(
+        """SELECT EXISTS (SELECT 1 FROM calibration_audit
+           WHERE tenant_id=$1::uuid AND region=$2 AND action='stress_cohort_consumed'
+           AND (new_values->>'review_id'=$3 OR (new_values->'outcome_ids') ?| $4::text[]))""",
+        tenant,
+        region,
+        str(review_id),
+        sorted(review["observation_refs"]),
+    )
+    if consumed:
+        raise HTTPException(409, detail="stress_cohort_review_consumed")
+    ev, delta, digest = await read_cohort(conn, tenant, region, review["observation_refs"])
+    if digest != review["cohort_digest"]:
+        raise HTTPException(409, detail="stress_cohort_changed")
+    return (
+        ev,
+        delta,
+        {
+            "reviewed": True,
+            "review_id": str(review_id),
+            "cohort_digest": digest,
+            "reviewed_by": row["actor"],
+            "valid_until": review["valid_until"],
+            "outcome_ids": sorted(review["observation_refs"]),
+        },
+    )
+
+
+async def consume_stress_review(conn, tenant, region, actor, gate, decision_id, accepted):
+    await conn.execute(
+        """INSERT INTO calibration_audit (tenant_id, region, action, new_values, actor)
+           VALUES ($1::uuid,$2,'stress_cohort_consumed',$3::jsonb,$4)""",
+        tenant,
+        region,
+        json.dumps(
+            {**gate, "decision_id": decision_id, "override_digest": evidence_digest(accepted)}
+        ),
+        actor,
+    )
 
 
 # ── تفعيل RAW الخبير لحقل وموسم ومرحلة (كانت api/irrigation_calibration.py) ──

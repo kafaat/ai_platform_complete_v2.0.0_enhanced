@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 from core.irrigation_water_analysis import WaterSourceType
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
@@ -1013,3 +1014,71 @@ class InputRecordIn(BaseModel):
     @classmethod
     def _positive(cls, v, info):
         return _non_negative_or_none(v, info.field_name)
+
+
+# ── طلبات المعايرة الإقليميّة (نُقلت من api/routers/calibration.py لحدّ حجم الراوتر) ──
+
+EvidenceRef = Annotated[str, Field(min_length=1, max_length=256, pattern=r"\S")]
+
+
+class EvidenceReviewRequest(BaseModel):
+    observation_refs: dict[str, EvidenceRef] = Field(min_length=1, max_length=250)
+    independent_observations_confirmed: bool
+    valid_until: datetime
+
+
+class OutcomeRecord(BaseModel):
+    n_evaluated: int = 0
+    n_success: int = 0
+    success_flags: list[str] = Field(default_factory=list)
+    evaluated_at: str | None = None
+
+
+class EvidenceRequest(BaseModel):
+    region: str
+    outcomes: list[OutcomeRecord] = Field(default_factory=list)
+
+
+class EvidenceRecord(BaseModel):
+    region: str
+    evidence_level: str = "none"
+    sample_count: int = 0
+    success_rate: float | None = None
+    success_flag_counts: dict[str, int] = Field(default_factory=dict)
+    samples_to_verified: int = 0
+
+
+class FeedbackRequest(BaseModel):
+    evidence_records: list[EvidenceRecord] = Field(default_factory=list)
+
+
+class AdaptRequest(BaseModel):
+    evidence: EvidenceRecord
+    mean_stress_delta: float | None = None  # متوسّط (مرصود − متنبَّأ) لأيّام الإجهاد
+    decision_id: str | None = None  # نَسَب: يربط التكيّف بسلسلة القرار/الدليل
+
+
+class AdaptFromEvidenceRequest(BaseModel):
+    review_id: UUID | None = None
+    mean_stress_delta: float | None = None  # متوسّط (مرصود − متنبَّأ) لأيّام الإجهاد
+    decision_id: str | None = None  # نَسَب: يربط التكيّف بسلسلة القرار/الدليل
+
+
+class AdaptApplyRequest(BaseModel):
+    review_id: UUID | None = None
+    mean_stress_delta: float | None = None  # إشارة الاتّجاه (مرصود − متنبَّأ)
+    decision_id: str | None = None  # نَسَب: يربط التطبيق بسلسلة القرار
+    confirm: bool = False  # تأكيد صريح إلزاميّ (لا تطبيق عَرَضيّ — مبدأ الصدق)
+    source_ar: str | None = None  # provenance؛ يُولَّد من الدليل إن غاب
+
+
+class ProposeValuesRequest(BaseModel):
+    raw_fraction: float | None = None
+    root_depth_m: float | None = None
+    kc_dyn_min: float | None = None
+    kc_dyn_max: float | None = None
+    forecast_infiltration: float | None = None
+    yield_uncertainty: float | None = None
+    price_uncertainty: float | None = None
+    uptake_fractions: dict[str, float] | None = None
+    source_ar: str | None = None
