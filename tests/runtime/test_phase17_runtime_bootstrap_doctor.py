@@ -35,6 +35,7 @@ def safe_env() -> dict[str, str]:
             # subprocess env and no `.env` file (gitignored), so every required
             # interpolation must be set here or the check fails on any clean machine.
             "SH_CLIENT_ID": "sahool-sh-client-id",
+            "PLATFORM_EDGE_TOKEN": "sahool-platform-edge-token-for-contract-tests",
             "SH_CLIENT_SECRET": "sahool-sh-client-secret",
             "RASTER_S3_ACCESS_KEY": "sahool-raster-s3-access-key",
             "RASTER_S3_SECRET_KEY": "sahool-raster-s3-secret-key",

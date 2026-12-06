@@ -31,11 +31,23 @@ trusted range has a hole (owner probe on 0baf6ee5): a client whose own address i
 forged element to its left becomes the key. When the topology is known, set the number of
 proxies that append to X-Forwarded-For; the key is then the element that many places from
 the right — the address the outermost proxy saw — and nothing further left is read. v9 has
-exactly one (its nginx; the platform port is not published), so the stack sets ``1``.
+exactly one (its nginx), so the stack sets ``1``.
+
+**Edge token (``PLATFORM_EDGE_TOKEN``, owner decision 2026-12-06).** The platform port is not
+published, but every service on ``sahool-internal`` can still call ``sahool-platform:8000``
+directly, and a private peer address does not prove the caller is nginx. In resolver mode,
+X-Forwarded-For is read only when the request carries exactly one ``X-Sahool-Edge-Token``
+equal to the configured secret (constant-time compare). Missing, wrong, duplicated or empty ⇒
+the key is the connection address; JWT authentication and permissions are unaffected. nginx
+drops any client-sent copy (``proxy_params.conf``) and sets it only on platform locations.
+Resolver mode without a secret of at least 32 characters is a configuration error at import.
+The token is never logged or returned. Uvicorn runs with its default forwarded-allow-ips
+(127.0.0.1), so ``request.client`` is the TCP peer, not an address it rewrote.
 """
 
 from __future__ import annotations
 
+import hmac
 import ipaddress
 import os
 from collections.abc import Iterable
@@ -91,6 +103,31 @@ def parse_trusted_hops(value: str | None) -> int | None:
 TRUSTED_HOPS: int | None = parse_trusted_hops(os.getenv(_HOPS_ENV))
 #: False ⇒ the previous, client-selectable key (see the module docstring).
 RESOLVER_ENABLED: bool = bool((os.getenv(_ENV) or "").strip())
+_EDGE_ENV = "PLATFORM_EDGE_TOKEN"
+EDGE_HEADER = "x-sahool-edge-token"
+_MIN_EDGE_TOKEN_LEN = 32
+
+
+def parse_edge_token(value: str | None, *, required: bool) -> str | None:
+    """The configured edge secret; never echoed in an error."""
+    token = (value or "").strip()
+    if not token:
+        if required:
+            raise ValueError(f"{_EDGE_ENV} is required when {_ENV} is set (DT-07 edge mode)")
+        return None
+    if len(token) < _MIN_EDGE_TOKEN_LEN:
+        raise ValueError(f"{_EDGE_ENV} must be at least {_MIN_EDGE_TOKEN_LEN} characters")
+    return token
+
+
+EDGE_TOKEN: str | None = parse_edge_token(os.getenv(_EDGE_ENV), required=RESOLVER_ENABLED)
+
+
+def edge_attested(values: list[str], token: str | None) -> bool:
+    """Exactly one header value, equal to a configured non-empty secret."""
+    if not token or len(values) != 1 or not values[0]:
+        return False
+    return hmac.compare_digest(values[0].encode("utf-8"), token.encode("utf-8"))
 
 
 def _address(raw: str) -> IPAddress | None:
@@ -178,4 +215,7 @@ def rate_client_key(request: Any) -> str:
         return legacy_rate_client_key(request)
     client = getattr(request, "client", None)
     peer = getattr(client, "host", None) if client else None
+    if not edge_attested(request.headers.getlist(EDGE_HEADER), EDGE_TOKEN):
+        # Not nginx (or not proven): the caller's own connection address, never its XFF.
+        return resolve_rate_client(peer, ())
     return resolve_rate_client(peer, request.headers.getlist("x-forwarded-for"))

@@ -172,11 +172,23 @@ class _XffRequest:
         self._xff = list(xff)
         if xff:
             self.headers["x-forwarded-for"] = ", ".join(xff)
-        self.headers.getlist = lambda key: list(self._xff) if key == "x-forwarded-for" else []
+        self.edge: list[str] = [_EDGE]
+        self.headers.getlist = lambda key: (
+            list(self._xff)
+            if key == "x-forwarded-for"
+            else list(self.edge)
+            if key == "x-sahool-edge-token"
+            else []
+        )
+
+
+_EDGE = "e" * 40
 
 
 def test_rate_client_key_reads_the_request_peer_and_every_xff_header(rate_key, monkeypatch):
     monkeypatch.setattr(rate_key, "RESOLVER_ENABLED", True)
+    monkeypatch.setattr(rate_key, "EDGE_TOKEN", _EDGE)
+    monkeypatch.setattr(rate_key, "TRUSTED_HOPS", None)
     assert rate_key.rate_client_key(_XffRequest("172.18.0.5", "203.0.113.7, 198.51.100.9")) == (
         "198.51.100.9"
     )
@@ -186,6 +198,37 @@ def test_rate_client_key_reads_the_request_peer_and_every_xff_header(rate_key, m
     )
     assert rate_key.rate_client_key(_XffRequest("198.51.100.20", "203.0.113.7")) == "198.51.100.20"
     assert rate_key.rate_client_key(_XffRequest(None, "198.51.100.9")) == rate_key.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    "edge", [[], ["wrong-" + "x" * 40], [_EDGE, _EDGE], [""], [_EDGE[:-1]]], ids=str
+)
+def test_only_the_edge_token_lets_a_caller_name_the_client(rate_key, monkeypatch, edge):
+    """Owner review: TTS, vegetation and others reach sahool-platform:8000 directly on the
+    internal network. Without exactly one matching edge token, XFF is not read at all."""
+    monkeypatch.setattr(rate_key, "RESOLVER_ENABLED", True)
+    monkeypatch.setattr(rate_key, "EDGE_TOKEN", _EDGE)
+    monkeypatch.setattr(rate_key, "TRUSTED_HOPS", 1)
+    req = _XffRequest("172.18.0.9", "203.0.113.7")
+    req.edge = edge
+    assert rate_key.rate_client_key(req) == "172.18.0.9"
+    req.edge = [_EDGE]
+    assert rate_key.rate_client_key(req) == "203.0.113.7"
+
+
+def test_an_unconfigured_edge_token_never_attests(rate_key):
+    assert not rate_key.edge_attested([""], None)
+    assert not rate_key.edge_attested(["", ""], None)
+    assert not rate_key.edge_attested([""], "")
+
+
+def test_edge_mode_without_a_usable_secret_stops_the_service(rate_key):
+    with pytest.raises(ValueError, match="PLATFORM_EDGE_TOKEN is required"):
+        rate_key.parse_edge_token("  ", required=True)
+    with pytest.raises(ValueError, match="at least 32") as exc:
+        rate_key.parse_edge_token("short-secret-value", required=True)
+    assert "short-secret-value" not in str(exc.value)
+    assert rate_key.parse_edge_token(None, required=False) is None
 
 
 def test_without_the_variable_the_previous_key_is_kept(rate_key, monkeypatch):
@@ -201,6 +244,7 @@ def test_without_the_variable_the_previous_key_is_kept(rate_key, monkeypatch):
 
 
 def test_the_variable_switches_the_resolver_on(monkeypatch):
+    monkeypatch.setenv("PLATFORM_EDGE_TOKEN", _EDGE)
     for value, enabled in ((None, False), ("", False), ("default", True), ("none", True)):
         if value is None:
             monkeypatch.delenv("PLATFORM_TRUSTED_PROXY_CIDRS", raising=False)
@@ -214,6 +258,13 @@ def test_the_variable_switches_the_resolver_on(monkeypatch):
     assert mod.TRUSTED_NETWORKS == mod.parse_trusted_networks(None)
 
 
+def test_edge_mode_refuses_to_import_without_the_secret(monkeypatch):
+    monkeypatch.setenv("PLATFORM_TRUSTED_PROXY_CIDRS", "default")
+    monkeypatch.delenv("PLATFORM_EDGE_TOKEN", raising=False)
+    with pytest.raises(ValueError, match="PLATFORM_EDGE_TOKEN is required"):
+        _load("_dt_forwarded_client_noedge", ROOT / "shared/security/forwarded_client.py")
+
+
 def test_the_v9_stack_turns_the_resolver_on_for_the_platform():
     import yaml
 
@@ -222,7 +273,17 @@ def test_the_v9_stack_turns_the_resolver_on_for_the_platform():
     assert env["PLATFORM_TRUSTED_PROXY_CIDRS"] == "${PLATFORM_TRUSTED_PROXY_CIDRS:-default}"
     assert env["PLATFORM_TRUSTED_PROXY_HOPS"] == "${PLATFORM_TRUSTED_PROXY_HOPS:-1}"
     ports = compose["services"]["sahool-platform"].get("ports")
-    assert not ports, "one hop is exact only while nginx is the platform's only way in"
+    assert not ports, "the platform port stays internal"
+    required = "${PLATFORM_EDGE_TOKEN:?"
+    assert env["PLATFORM_EDGE_TOKEN"].startswith(required)
+    nginx = compose["services"]["sahool-nginx"]["environment"]
+    assert nginx["PLATFORM_EDGE_TOKEN"].startswith(required)
+    assert "PLATFORM_EDGE_TOKEN" in nginx["NGINX_ENVSUBST_FILTER"].split("|")
+    # request.client must be the TCP peer: uvicorn must not rewrite it from XFF.
+    dockerfile = (ROOT / "services/sahool-platform/Dockerfile").read_text(encoding="utf-8")
+    for flag in ("--proxy-headers", "--forwarded-allow-ips"):
+        assert flag not in dockerfile
+    assert "FORWARDED_ALLOW_IPS" not in env
 
 
 # ── DT-03 / DT-04 ──────────────────────────────────────────────────────────

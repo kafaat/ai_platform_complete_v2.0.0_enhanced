@@ -366,10 +366,23 @@ def test_service_token_is_injected_only_behind_auth_request():
     injecting = []
     for conf in _NGINX_CONFIGS:
         for selector, body in _location_blocks(_source(conf)):
+            # DT-07's X-Sahool-Edge-Token is not a service credential: it grants no identity,
+            # tenant or permission (the platform still authenticates the caller's JWT); it only
+            # lets the platform read X-Forwarded-For for its rate key. Pinned below.
+            body = re.sub(r'proxy_set_header\s+X-Sahool-Edge-Token\s+"[^"]*";', "", body)
             if re.search(r'\bproxy_set_header\s+X-[A-Za-z-]*Token\s+"[^"]+"', body):
                 injecting.append((conf, selector))
                 assert re.search(r"\bauth_request\s+/", body), (conf, selector)
     assert ("nginx/nginx.v9.conf", "/api/agriai/") in injecting, injecting
+
+    # The edge token is read in exactly one place, and only to choose the rate-limit key.
+    readers = [
+        p.relative_to(ROOT).as_posix()
+        for base in ("services", "shared")
+        for p in (ROOT / base).rglob("*.py")
+        if "x-sahool-edge-token" in p.read_text(encoding="utf-8", errors="ignore").lower()
+    ]
+    assert readers == ["shared/security/forwarded_client.py"], readers
 
     agriai = dict(_location_blocks(_source("nginx/nginx.v9.conf")))["/api/agriai/"]
     assert "deny all;" in agriai
