@@ -12,9 +12,18 @@ direct peer is a trusted proxy, walk it from the right skipping trusted hops, an
 the first untrusted element. Anything a client writes lands to the left of what the
 proxies append, so it is never reached while the real client address is untrusted.
 
-``PLATFORM_TRUSTED_PROXY_CIDRS`` (comma/space separated) sets the trusted networks;
-unset ⇒ loopback, RFC 1918, IPv6 ULA and RFC 6598 (the networks the gateway reaches the
-platform from); ``none`` ⇒ peer address only. An invalid value raises at import.
+**Opt-in (owner decision, 2026-12-06).** The resolver applies only where
+``PLATFORM_TRUSTED_PROXY_CIDRS`` is set. On Railway, X-Forwarded-For reaches the platform as
+``<client>, 152.233.30.x, 100.64.0.y`` (``certification/evidence/edge_hop_measure_staging_20261018``),
+so with the default trust list the key would stop at one of three Railway edge nodes and every
+client on a node would share one bucket (lab receipt 1764-v1). Until the owner decides how
+Railway is keyed (gap RATE-LIMIT-KEY-IS-A-RAILWAY-NODE-NOT-THE-CLIENT-01), an unset variable
+keeps the previous behaviour: left-most XFF element, then X-Real-IP, then the peer. The v9
+compose stack sets the variable, so behind its nginx the forged left-most element no longer
+selects the bucket.
+
+Values (comma/space separated): ``default`` ⇒ loopback, RFC 1918, IPv6 ULA and RFC 6598;
+a list of networks; ``none`` ⇒ peer address only. An invalid value raises at import.
 """
 
 from __future__ import annotations
@@ -41,8 +50,8 @@ UNKNOWN = "unknown"
 
 
 def parse_trusted_networks(value: str | None) -> tuple[IPNetwork, ...]:
-    """Unset/blank ⇒ defaults; ``none`` ⇒ (); a bad element raises naming it."""
-    if value is None or not value.strip():
+    """Unset/blank/``default`` ⇒ defaults; ``none`` ⇒ (); a bad element raises naming it."""
+    if value is None or not value.strip() or value.strip().lower() == "default":
         items: Iterable[str] = DEFAULT_TRUSTED_PROXY_CIDRS
     elif value.strip().lower() == "none":
         return ()
@@ -58,6 +67,8 @@ def parse_trusted_networks(value: str | None) -> tuple[IPNetwork, ...]:
 
 
 TRUSTED_NETWORKS: tuple[IPNetwork, ...] = parse_trusted_networks(os.getenv(_ENV))
+#: False ⇒ the previous, client-selectable key (see the module docstring).
+RESOLVER_ENABLED: bool = bool((os.getenv(_ENV) or "").strip())
 
 
 def _address(raw: str) -> IPAddress | None:
@@ -121,7 +132,18 @@ def resolve_rate_client(
     return str(outermost) if outermost is not None else peer_text
 
 
+def legacy_rate_client_key(request: Any) -> str:
+    """The key before DT-07, kept while ``PLATFORM_TRUSTED_PROXY_CIDRS`` is unset."""
+    xff = request.headers.get("x-forwarded-for")
+    if xff:
+        return xff.split(",")[0].strip()
+    client = getattr(request, "client", None)
+    return request.headers.get("x-real-ip") or (getattr(client, "host", None) or UNKNOWN)
+
+
 def rate_client_key(request: Any) -> str:
+    if not RESOLVER_ENABLED:
+        return legacy_rate_client_key(request)
     client = getattr(request, "client", None)
     peer = getattr(client, "host", None) if client else None
     return resolve_rate_client(peer, request.headers.getlist("x-forwarded-for"))

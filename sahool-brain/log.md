@@ -11179,3 +11179,10 @@ The full local unit run exposed two additional test defects. The requirements co
   - اختبار وصل DT-07 صار يقرأ شجرة AST لا النصّ، وأُضيف اختبار لـ`rate_client_key(request)`. الطفرات الثلاث تحمرّ الآن.
   - حارس الأسرار يستثني القوالب (`.sample`/`.template`/`.dist`/`.tmpl`)، وأُخرج `.txt`.
   - فجوة جديدة: SECRET-GUARD-BLIND-TO-YAML-COMPOSE-LIST-AND-DOCKERFILE-ENV-01.
+
+### 2026-12-06 — #1764: DT-07 اختياريّ (قرار المالك)
+
+- **القرار:** «Opt-in (Recommended)». المحلِّل الموثوق لا يعمل إلّا حين يُضبط `PLATFORM_TRUSTED_PROXY_CIDRS`. بلا المتغيّر يبقى المفتاح القديم: أوّل عنصر في XFF، ثمّ X-Real-IP، ثمّ النظير.
+- **v9:** `docker-compose.v9.yml` يضبطه بـ`${PLATFORM_TRUSTED_PROXY_CIDRS:-default}`، و`default` تعني القائمة الافتراضيّة. التراكب الإنتاجيّ يرثه.
+- **Railway:** لا تغيير. لم يُلمَس أيّ متغيّر.
+- **الشاهد:** `tests_v9/test_deeptest_runtime_fixes_20261206.py` يغطّي المفتاح القديم عند غياب المتغيّر، ومفتاح التشغيل، وضبط مكدّس v9.

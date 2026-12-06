@@ -132,10 +132,13 @@ class _XffRequest:
         self.client = _Peer(peer) if peer else None
         self.headers = _Headers()
         self._xff = list(xff)
+        if xff:
+            self.headers["x-forwarded-for"] = ", ".join(xff)
         self.headers.getlist = lambda key: list(self._xff) if key == "x-forwarded-for" else []
 
 
-def test_rate_client_key_reads_the_request_peer_and_every_xff_header(rate_key):
+def test_rate_client_key_reads_the_request_peer_and_every_xff_header(rate_key, monkeypatch):
+    monkeypatch.setattr(rate_key, "RESOLVER_ENABLED", True)
     assert rate_key.rate_client_key(_XffRequest("172.18.0.5", "203.0.113.7, 198.51.100.9")) == (
         "198.51.100.9"
     )
@@ -145,6 +148,40 @@ def test_rate_client_key_reads_the_request_peer_and_every_xff_header(rate_key):
     )
     assert rate_key.rate_client_key(_XffRequest("198.51.100.20", "203.0.113.7")) == "198.51.100.20"
     assert rate_key.rate_client_key(_XffRequest(None, "198.51.100.9")) == rate_key.UNKNOWN
+
+
+def test_without_the_variable_the_previous_key_is_kept(rate_key, monkeypatch):
+    """Owner decision 2026-12-06 (lab 1764-v1): on Railway the resolver would key on a Railway
+    edge node, so it is opt-in. Unset keeps the old, forgeable key: that gap stays open."""
+    monkeypatch.setattr(rate_key, "RESOLVER_ENABLED", False)
+    req = _XffRequest("172.18.0.5", "203.0.113.7, 198.51.100.9")
+    assert rate_key.rate_client_key(req) == "203.0.113.7"
+    no_xff = _XffRequest("172.18.0.5")
+    no_xff.headers["x-real-ip"] = "198.51.100.30"
+    assert rate_key.rate_client_key(no_xff) == "198.51.100.30"
+    assert rate_key.rate_client_key(_XffRequest("172.18.0.5")) == "172.18.0.5"
+
+
+def test_the_variable_switches_the_resolver_on(monkeypatch):
+    for value, enabled in ((None, False), ("", False), ("default", True), ("none", True)):
+        if value is None:
+            monkeypatch.delenv("PLATFORM_TRUSTED_PROXY_CIDRS", raising=False)
+        else:
+            monkeypatch.setenv("PLATFORM_TRUSTED_PROXY_CIDRS", value)
+        mod = _load("_dt_forwarded_client_env", ROOT / "shared/security/forwarded_client.py")
+        assert mod.RESOLVER_ENABLED is enabled, value
+    assert mod.TRUSTED_NETWORKS == ()
+    monkeypatch.setenv("PLATFORM_TRUSTED_PROXY_CIDRS", "default")
+    mod = _load("_dt_forwarded_client_env", ROOT / "shared/security/forwarded_client.py")
+    assert mod.TRUSTED_NETWORKS == mod.parse_trusted_networks(None)
+
+
+def test_the_v9_stack_turns_the_resolver_on_for_the_platform():
+    import yaml
+
+    compose = yaml.safe_load((ROOT / "docker-compose.v9.yml").read_text(encoding="utf-8"))
+    env = compose["services"]["sahool-platform"]["environment"]
+    assert env["PLATFORM_TRUSTED_PROXY_CIDRS"] == "${PLATFORM_TRUSTED_PROXY_CIDRS:-default}"
 
 
 # ── DT-03 / DT-04 ──────────────────────────────────────────────────────────
