@@ -43,8 +43,10 @@ ASSIGNMENT_SUFFIXES = {
     ".ini",
     ".properties",
     ".envrc",
-    ".txt",
 }
+# Templates document the variables a deployment must set; a placeholder there is the point.
+# Same treatment `.example` already had (lab 1764-v1: `.env.sample`/`.env.template` went red).
+TEMPLATE_SUFFIXES = {".md", ".example", ".sample", ".template", ".dist", ".tmpl"}
 SAFE_PREFIXES = ("$", "${", "<", "secret://", "vault://", "file://")
 PLACEHOLDER_WORDS = (
     "changeme",
@@ -96,7 +98,7 @@ for path in files:
     exempt_example = (
         any(part.startswith("test") for part in rel.parts)
         or "fixtures" in rel.parts
-        or rel.suffix in {".md", ".example"}
+        or rel.suffix.lower() in TEMPLATE_SUFFIXES
     )
     if not exempt_example:
         assignment_surface = (

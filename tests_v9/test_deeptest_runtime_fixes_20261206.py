@@ -88,11 +88,63 @@ def test_an_invalid_trust_list_stops_the_service(rate_key):
         rate_key.parse_trusted_networks("10.0.0.0/8, bogus")
 
 
+def _function(tree, name):
+    import ast
+
+    kinds = (ast.FunctionDef, ast.AsyncFunctionDef)
+    return next(n for n in ast.walk(tree) if isinstance(n, kinds) and n.name == name)
+
+
 def test_platform_middleware_uses_the_trusted_resolver():
-    src = (ROOT / "services/sahool-platform/api/main.py").read_text(encoding="utf-8")
-    body = src[src.index("def _rate_client_key") :].split("\ndef ", 1)[0]
-    assert "rate_client_key(request)" in body
-    assert 'split(",")[0]' not in body, "left-most XFF element is client-controlled"
+    """Read as code, not text: a call left only in a comment or a constant return fails."""
+    import ast
+
+    tree = ast.parse((ROOT / "services/sahool-platform/api/main.py").read_text(encoding="utf-8"))
+    imported = {
+        a.asname or a.name
+        for n in ast.walk(tree)
+        if isinstance(n, ast.ImportFrom) and n.module == "shared.security.forwarded_client"
+        for a in n.names
+        if a.name == "rate_client_key"
+    }
+    assert imported == {"rate_client_key"}
+    key_fn = _function(tree, "_rate_client_key")
+    returns = [n for n in ast.walk(key_fn) if isinstance(n, ast.Return)]
+    assert len(returns) == 1
+    call = returns[0].value
+    assert isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+    assert call.func.id == "rate_client_key"
+    assert [a.id for a in call.args if isinstance(a, ast.Name)] == [key_fn.args.args[0].arg]
+    middleware = _function(tree, "rate_limit_middleware")
+    assert any(
+        isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "_rate_client_key"
+        for n in ast.walk(middleware)
+    ), "the middleware must key on _rate_client_key"
+
+
+class _Peer:
+    def __init__(self, host):
+        self.host = host
+
+
+class _XffRequest:
+    def __init__(self, peer, *xff):
+        self.client = _Peer(peer) if peer else None
+        self.headers = _Headers()
+        self._xff = list(xff)
+        self.headers.getlist = lambda key: list(self._xff) if key == "x-forwarded-for" else []
+
+
+def test_rate_client_key_reads_the_request_peer_and_every_xff_header(rate_key):
+    assert rate_key.rate_client_key(_XffRequest("172.18.0.5", "203.0.113.7, 198.51.100.9")) == (
+        "198.51.100.9"
+    )
+    # Two XFF header lines are one chain; the right-most untrusted element wins.
+    assert rate_key.rate_client_key(_XffRequest("172.18.0.5", "203.0.113.7", "198.51.100.9")) == (
+        "198.51.100.9"
+    )
+    assert rate_key.rate_client_key(_XffRequest("198.51.100.20", "203.0.113.7")) == "198.51.100.20"
+    assert rate_key.rate_client_key(_XffRequest(None, "198.51.100.9")) == rate_key.UNKNOWN
 
 
 # ── DT-03 / DT-04 ──────────────────────────────────────────────────────────
@@ -241,7 +293,9 @@ def test_price_history_binds_the_interval_as_a_timedelta(market, monkeypatch):
     assert args == ("fertilizer", timedelta(days=90))
 
 
-@pytest.mark.parametrize("days", ["abc", 7.5, True, 0, -3, None, "7.5"])
+@pytest.mark.parametrize(
+    "days", ["abc", 7.5, True, 0, -3, None, "7.5", float("inf"), 1e999, -10_000_000_000]
+)
 def test_price_history_rejects_a_non_integer_window(market, monkeypatch, days):
     calls: list = []
     monkeypatch.setattr(market, "tenant_connection", _recording_connection(calls))
@@ -273,6 +327,29 @@ def test_non_uuid_procurement_order_is_404_without_a_query(market, monkeypatch):
         asyncio.run(market.tool_get_procurement_status({"order_id": "deeptest"}))
     assert exc.value.status_code == 404
     assert calls == []
+
+
+_U = "8c2f1d4e-7b3a-4c5d-9e8f-0a1b2c3d4e5f"
+
+
+@pytest.mark.parametrize("spelling", ["{" + _U + "}", "urn:uuid:" + _U, _U.upper()])
+def test_market_ids_are_bound_in_canonical_form(market, monkeypatch, spelling):
+    # uuid.UUID accepts these spellings; asyncpg's $1::uuid rejects the first two (DataError).
+    calls: list = []
+    monkeypatch.setattr(market, "tenant_connection", _recording_connection(calls))
+    asyncio.run(market.tool_get_supplier({"supplier_id": spelling, "tenant_id": "t"}))
+    with pytest.raises(HTTPException):
+        asyncio.run(market.tool_get_procurement_status({"order_id": spelling}))
+    asyncio.run(market.tool_search_products({"supplier_id": spelling, "tenant_id": "t"}))
+    bound = [args[0] for _kind, sql, args in calls if "::uuid" in sql]
+    assert bound and all(b == _U for b in bound), bound
+
+
+def test_non_uuid_supplier_filter_returns_no_products_without_a_query(market, monkeypatch):
+    calls: list = []
+    monkeypatch.setattr(market, "tenant_connection", _recording_connection(calls))
+    out = asyncio.run(market.tool_search_products({"supplier_id": "deeptest", "tenant_id": "t"}))
+    assert out == {"products": [], "count": 0} and calls == []
 
 
 # ── DT-06 (platform command store) ─────────────────────────────────────────
@@ -317,6 +394,12 @@ def test_secret_guard_reads_assignments_in_config_files(tmp_path, name):
     run = _guard_repo(tmp_path, name, "JWT_SECRET=k3P9vQ2mZx7rT4wL8nB6\n")
     assert run.returncode != 0, run.stdout
     assert "JWT_SECRET" in (run.stdout + run.stderr)
+
+
+@pytest.mark.parametrize("name", [".env.sample", ".env.template", "deploy.vars.dist", "notes.txt"])
+def test_secret_guard_leaves_templates_and_prose_alone(tmp_path, name):
+    run = _guard_repo(tmp_path, name, "JWT_SECRET=changeme-your-secret-here\n")
+    assert run.returncode == 0, run.stdout + run.stderr
 
 
 def test_secret_guard_still_accepts_references(tmp_path):

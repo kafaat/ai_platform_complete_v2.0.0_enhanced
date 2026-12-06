@@ -11167,3 +11167,15 @@ The full local unit run exposed two additional test defects. The requirements co
 - **auth:** لديه السلوك نفسه، وسُجِّل فجوةً (`AUTH-CLIENT-ADDRESS-ALL-TRUSTED-CHAIN-KEYS-ON-PEER-01`) دون مسّه هنا.
 - **`days` في price history:** معاملات MCP غير مطبوعة، فكان `int()` يقطع `7.5` ويقرأ `True` كـ1. صار يقبل عدداً صحيحاً موجباً أو نصّاً من أرقام فقط، وغير ذلك ⇒ 422 بلا استعلام.
 - **الشاهد:** 5 حالات جديدة تفشل على الرأس السابق `0baf6ee5`.
+
+### 2026-12-06 — #1764: إيصال المختبر 1764-v1 (FAIL) وما أُصلح
+
+- **(أ) سجلّ الفجوات:** الحالة `FIXED_IN_CODE (هذا الفرع)` لا يقبلها `scripts/ci/gap_registry_measure.py:54` (تبدأ بـopen/fixed/verified). صارت `fixed — في الشيفرة (#1764، غير مدمج ولا منشور)`، و`test_gap_registry_measure.py` يمرّ (49).
+- **(ب) gitleaks:** قيمة `JWT_SECRET` الاصطناعيّة في اختبار DT-02 (الالتزام `3b07748`). أُضيف استثناء حرفيّ في `.gitleaks.toml` (الملفّ والقيمة معاً). gitleaks 8.30.1 على `33e7022c..HEAD`: كان 1 وصار 0.
+- **(ج) DT-07 على Railway:** يصل XFF إلى المنصّة بالشكل `<العميل>, 152.233.30.x, 100.64.0.y`، فيقف المحلِّل الجديد عند عقدة Railway. صارت حالة الصفّ `open` مع الإحالة إلى RATE-LIMIT-KEY-IS-A-RAILWAY-NODE-NOT-THE-CLIENT-01. القرار للمالك.
+- **ما يجب إصلاحه أيضاً:**
+  - market-mcp يربط الصيغة القانونيّة للـUUID، لأنّ `{…}` و`urn:uuid:` يقبلهما `uuid.UUID` ويرفضهما asyncpg. وفلتر المورّد في البحث صار مثلهما.
+  - `days` اللانهائيّ والسالب الكبير ⇒ 422.
+  - اختبار وصل DT-07 صار يقرأ شجرة AST لا النصّ، وأُضيف اختبار لـ`rate_client_key(request)`. الطفرات الثلاث تحمرّ الآن.
+  - حارس الأسرار يستثني القوالب (`.sample`/`.template`/`.dist`/`.tmpl`)، وأُخرج `.txt`.
+  - فجوة جديدة: SECRET-GUARD-BLIND-TO-YAML-COMPOSE-LIST-AND-DOCKERFILE-ENV-01.

@@ -228,6 +228,9 @@ async def tool_search_products(args: dict) -> dict:
         params.append(category)
         conditions.append(f"category = ${len(params)}")
     if supplier_id:
+        supplier_id = _canonical_uuid(supplier_id)
+        if supplier_id is None:
+            return {"products": [], "count": 0}  # DT-06: no product has a non-UUID supplier
         params.append(supplier_id)
         conditions.append(f"supplier_id = ${len(params)}::uuid")
     if max_price is not None:
@@ -250,12 +253,13 @@ async def tool_search_products(args: dict) -> dict:
     return {"products": [record_to_dict(r) for r in rows], "count": len(rows)}
 
 
-def _is_uuid(value) -> bool:
+def _canonical_uuid(value) -> str | None:
+    """The canonical text of a UUID, or None. ``uuid.UUID`` also accepts ``{...}`` and
+    ``urn:uuid:...``, which asyncpg's ``$1::uuid`` rejects, so the canonical form is bound."""
     try:
-        uuid.UUID(str(value))
+        return str(uuid.UUID(str(value)))
     except (TypeError, ValueError):
-        return False
-    return True
+        return None
 
 
 async def tool_get_supplier(args: dict) -> dict:
@@ -264,9 +268,11 @@ async def tool_get_supplier(args: dict) -> dict:
     sname = args.get("supplier_name")
     if not sid and not sname:
         raise HTTPException(400, "supplier_id or supplier_name required")
-    if sid and not _is_uuid(sid):
-        # DT-06: a non-UUID id reached `$1::uuid` and asyncpg raised ⇒ 500. No row can match.
-        return {"supplier": None, "products": []}
+    if sid:
+        sid = _canonical_uuid(sid)
+        if sid is None:
+            # DT-06: a non-UUID id reached `$1::uuid` and asyncpg raised ⇒ 500. No row matches.
+            return {"supplier": None, "products": []}
     async with tenant_connection(tenant_id) as conn:
         if sid:
             row = await conn.fetchrow(
@@ -387,8 +393,8 @@ async def tool_create_procurement(args: dict) -> dict:
 
 async def tool_get_procurement_status(args: dict) -> dict:
     tenant_id = args.get("tenant_id")
-    order_id = args["order_id"]
-    if not _is_uuid(order_id):
+    order_id = _canonical_uuid(args["order_id"])
+    if order_id is None:
         raise HTTPException(404, "Order not found")  # DT-06: was 500 from `$1::uuid`
     async with tenant_connection(tenant_id) as conn:
         row = await conn.fetchrow(
