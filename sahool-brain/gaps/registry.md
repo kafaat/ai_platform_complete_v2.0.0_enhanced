@@ -10094,7 +10094,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 
 ## IRRIGATION-RAW-ACTIVATION-IGNORED-WHEN-LEDGER-HAS-THRESHOLD-01 — تفعيل RAW الخبير لا يؤثّر حين يحمل القيد اليوميّ TAW/RAW صالحين
 
-- **الحالة:** open — قرار تصميم للمالك؛ غير مُصلَح (#1766، مراجعة Devin).
+- **الحالة:** partial — نقطة التفعيل صارت تُعلن `effect` (`takes_effect` + السبب: `ledger_threshold_authoritative` · `no_water_ledger` · `rainfed_field`) فلا نجاح صامت (`services/sahool-platform/api/calibration_ingest.py` `irrigation_calibration_effect`، اختبار `tests_v9/test_calibration_override.py::test_raw_activation_reports_whether_the_recommendation_will_use_it`). الخيار (أ) — أن يحلّ القيد اليوميّ التفعيل — قرار تصميم للمالك، غير منفَّذ.
 - **المصدر:** `services/sahool-platform/api/routers/irrigation_recommendation.py:280-287` لا يقرأ التفعيل إلّا حين `basis is None`، أي حين لا يحمل أحدث قيد TAW وRAW صالحين (`services/sahool-platform/api/irrigation_state_guard.py:275`). وعامل القيد اليوميّ يكتب `taw_mm` و`raw_mm` دون قراءة سجلّ المعايرة (`services/sahool-platform/api/phase_runtime_workers.py:985-999`).
 - **الأثر:** خبير يفعّل كسر RAW = 0.30 لحقلٍ قيدُه يحمل TAW = 100 mm وRAW = 50 mm؛ تبقى التوصية على 50 mm، ويشتقّ القيد التالي RAW دون التفعيل. نقطة التفعيل تعيد نجاحاً، فلا يعرف الخبير أنّه بلا أثر.
 - **الخياران:** (أ) يحلّ عامل القيد التفعيل النشط ويحفظ العتبة الناتجة ونسبها، مع إبقاء أسبقيّة القيد في التوصية — يمسّ دفتر الماء. (ب) حصر التفعيل في التوصية الاحتياطيّة صراحةً: ترفض نقطة التفعيل أو تُعلن أنّه بلا أثر لحقلٍ له قيد مرجعيّ.

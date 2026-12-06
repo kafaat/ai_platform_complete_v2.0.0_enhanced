@@ -429,6 +429,27 @@ async def record_irrigation_calibration(conn, tenant_id, actor, scope, req, *, n
     return {"version": str(version), "action": req.action, **values}
 
 
+async def irrigation_calibration_effect(conn, field_id: str, season) -> dict:
+    """Whether the field irrigation recommendation would use a RAW activation now.
+
+    The recommendation reads the activation only for an irrigated field whose newest ledger
+    row exists but carries no valid TAW/RAW of its own (``routers/irrigation_recommendation``).
+    An activation that cannot take effect is reported, never presented as applied
+    (gap IRRIGATION-RAW-ACTIVATION-IGNORED-WHEN-LEDGER-HAS-THRESHOLD-01).
+    """
+    from api.field_context import field_irrigation_type
+    from api.irrigation_state_guard import fetch_latest_ledger_row, ledger_trigger_basis
+
+    if await field_irrigation_type(conn, field_id, season) == "rainfed":
+        return {"takes_effect": False, "reason": "rainfed_field"}
+    row = await fetch_latest_ledger_row(conn, field_id)
+    if row is None:
+        return {"takes_effect": False, "reason": "no_water_ledger"}
+    if ledger_trigger_basis(dict(row), None) is not None:
+        return {"takes_effect": False, "reason": "ledger_threshold_authoritative"}
+    return {"takes_effect": True, "reason": None}
+
+
 # ── تقييم معايرة توقّع الغلّة على حجز منفصل المزارع (كانت api/prediction_calibration_evaluation.py) ──
 
 

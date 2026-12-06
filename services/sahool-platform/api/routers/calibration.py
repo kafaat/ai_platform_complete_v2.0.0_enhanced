@@ -30,6 +30,7 @@ from api.calibration_ingest import (
     _json_value,
     consume_stress_review,
     evidence_digest,
+    irrigation_calibration_effect,
     irrigation_calibration_scope,
     record_irrigation_calibration,
     validate_region_calibration,
@@ -728,9 +729,10 @@ async def change_field_irrigation_calibration(
             scope = await irrigation_calibration_scope(
                 conn, str(user.tenant_id), field_id, season, crop, stage
             )
-            return await record_irrigation_calibration(
+            out = await record_irrigation_calibration(
                 conn, str(user.tenant_id), str(user.user_id), scope, req
             )
+            return {**out, "effect": await irrigation_calibration_effect(conn, field_id, season)}
     except HTTPException:
         raise
     except Exception as exc:

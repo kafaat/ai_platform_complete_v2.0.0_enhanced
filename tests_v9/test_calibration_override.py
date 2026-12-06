@@ -227,3 +227,37 @@ async def test_field_activation_uses_the_applied_review_receipt(matches):
     assert result["raw_fraction"] == 0.46
     assert result["evidence_sha256"] == "a" * 64
     assert result["adaptation_decision_id"] == "decision-1"
+
+
+# ── RAW activation must say when it cannot take effect (hospital/Devin #1766) ──
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("irrigation", "row", "expected"),
+    [
+        ("drip", {"taw_mm": 100.0, "raw_mm": 50.0}, (False, "ledger_threshold_authoritative")),
+        ("drip", {"taw_mm": None, "raw_mm": None}, (True, None)),
+        ("drip", None, (False, "no_water_ledger")),
+        ("rainfed", {"taw_mm": None, "raw_mm": None}, (False, "rainfed_field")),
+    ],
+)
+async def test_raw_activation_reports_whether_the_recommendation_will_use_it(
+    monkeypatch, irrigation, row, expected
+):
+    from api import calibration_ingest, field_context, irrigation_state_guard
+
+    sentinel = object()
+
+    async def irrigation_type(conn, field_id, season):
+        assert conn is sentinel and field_id == "fld_1"
+        return irrigation
+
+    async def latest(conn, field_id):
+        assert conn is sentinel
+        return row
+
+    monkeypatch.setattr(field_context, "field_irrigation_type", irrigation_type)
+    monkeypatch.setattr(irrigation_state_guard, "fetch_latest_ledger_row", latest)
+    effect = await calibration_ingest.irrigation_calibration_effect(sentinel, "fld_1", None)
+    assert (effect["takes_effect"], effect["reason"]) == expected
