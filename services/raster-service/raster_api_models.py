@@ -9,9 +9,10 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -365,16 +366,17 @@ class _TimeSeriesScene(BaseModel):
         return value
 
 
-class TimeSeriesAnalyzeRequest(BaseModel):
-    scene_values: list[dict]
+def _validated_scene(scene: dict) -> dict:
+    # Validate per list item so a 422 ``loc`` names the scene index
+    # (["body", "scene_values", 3, "mean"]); the nested ValidationError keeps its
+    # field location. The original dictionary is returned unchanged to preserve
+    # provenance/extra keys and the existing dictionary-based API.
+    _TimeSeriesScene.model_validate(scene)
+    return scene
 
-    @field_validator("scene_values")
-    @classmethod
-    def validate_scene_values(cls, values: list[dict]) -> list[dict]:
-        for scene in values:
-            _TimeSeriesScene.model_validate(scene)
-        # Preserve provenance/extra keys and the existing dictionary-based API.
-        return values
+
+class TimeSeriesAnalyzeRequest(BaseModel):
+    scene_values: list[Annotated[dict, AfterValidator(_validated_scene)]]
 
 
 class ManagementZonesRequest(BaseModel):

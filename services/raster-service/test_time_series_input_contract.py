@@ -121,6 +121,27 @@ def test_invalid_values_return_a_serializable_422(client, endpoint, value):
     json.dumps(body, allow_nan=False)
 
 
+def test_model_error_location_keeps_the_scene_index():
+    scenes = [{"date": "2026-01-15", "mean": 0.1}] * 3 + [{"date": "2026-04-15", "mean": "x"}]
+    with pytest.raises(ValidationError) as caught:
+        TimeSeriesAnalyzeRequest(scene_values=scenes)
+    assert [error["loc"] for error in caught.value.errors()] == [("scene_values", 3, "mean")]
+
+
+@pytest.mark.parametrize("endpoint", ["analyze", "parallel"])
+@pytest.mark.parametrize(
+    "bad,field",
+    [({"datetime": "2026-01-15", "mean": float("nan")}, "mean"), ({"date": "2026-02-31"}, "date")],
+)
+def test_422_location_names_the_offending_scene_index(client, endpoint, bad, field):
+    scenes = [{"date": "2026-01-15", "mean": 0.1}] * 3 + [bad]
+    response = _post(client, endpoint, scenes)
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert [error["loc"] for error in detail] == [["body", "scene_values", 3, field]]
+    assert all(set(error) == {"loc", "msg", "type"} for error in detail)
+
+
 @pytest.mark.parametrize("endpoint", ["analyze", "parallel"])
 def test_impossible_date_never_enters_a_monthly_trend(client, endpoint):
     response = _post(client, endpoint, [{"datetime": "2026-02-31", "mean": 0.4}])
