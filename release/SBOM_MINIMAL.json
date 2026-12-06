@@ -105,7 +105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "867cef0c05eb8c92de2c25c4e193c99566a704be1bd779f91e44e12ab0584128"
+          "content": "1585188c599c949d2cc6e92fd3b46f8a5f6c849b885e40dbaf895c3d79bb85de"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -22335,7 +22335,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ea2844b9b53e4d023e05fdc852e272d7d5a3045cb11fc47216e6779c392735c2"
+          "content": "44eb2563fccee3acd4971fdf3c87433363421e4f4030e144c78b877364a251f7"
         }
       ],
       "name": "services/mcp_servers/market_server.py",
@@ -44315,7 +44315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "491dc1dfd78b68b04c3a9daf4b6d139877b2b563907cd9f382cd1704cf47a7ca"
+          "content": "8ca95493eb9683b4c1d99da953744ccbff82de050e0e0f217c769fb2276db60e"
         }
       ],
       "name": "shared/security/forwarded_client.py",

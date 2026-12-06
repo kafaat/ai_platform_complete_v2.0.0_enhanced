@@ -150,7 +150,7 @@
         },
         {
           "function": "health",
-          "line": 942,
+          "line": 948,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/health",
@@ -349,7 +349,7 @@
         },
         {
           "function": "health",
-          "line": 942,
+          "line": 948,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/healthz",
@@ -731,7 +731,7 @@
         },
         {
           "function": "readyz",
-          "line": 955,
+          "line": 961,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/readyz",
@@ -977,7 +977,7 @@
         },
         {
           "function": "mcp_tools_list",
-          "line": 766,
+          "line": 772,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/v1/mcp/tools",
@@ -1016,7 +1016,7 @@
       "registrations": [
         {
           "function": "api_search_products",
-          "line": 873,
+          "line": 879,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/v1/products",
@@ -1132,7 +1132,7 @@
         },
         {
           "function": "mcp_tools_call",
-          "line": 820,
+          "line": 826,
           "method": "POST",
           "module": "services/mcp_servers/market_server.py",
           "path": "/v1/mcp/tools/call",
@@ -1215,7 +1215,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1161,
-  "route_inventory_sha256": "8a5fe27eab3ecd4095af5723f0ea268a6c595eace70519150010f1d01f21fd5b",
+  "route_inventory_sha256": "9308b1be4a61b6a5ab7963593cfb6b68504fd03b69d16abeed367e8b96049388",
   "runtime_verified": false,
   "schema_version": 1
 }
