@@ -399,6 +399,8 @@ async def simulate_what_if(
         "parameter_source": action.get("parameter_source"),
         "degraded": degraded,
         "weather_provenance": weather_provenance,
+        # مصدر الطقس كما سمّاه المحرّك (اختياريّ؛ None إن لم يُسمِّه) — يعرضه العميل مع النجاح.
+        "data_source": action.get("data_source"),
         "weather_gap_filled": weather_gap_filled,
         "note_ar": note_ar,
     }
