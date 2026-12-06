@@ -32,6 +32,12 @@ import { OpenMeteoAttribution } from '../components/OpenMeteoAttribution';
 // نقطة الرسم الموحّدة: تاريخ (للمحور) + قيمة المؤشّر [0..1 عادةً].
 interface ChartPoint { date: string; value: number }
 
+// F01: مع common_mask=true يُرجِع raster لكلّ نقطة common_mask_mean (المتوسّط على البكسلات
+// الصالحة في كلّ مشهد مستعمَل). متوسّط المشهد الخاصّ (mean) يقيس جزءاً مختلفاً من الحقل في كلّ
+// تاريخ، فلا يُرسَم بجوار اتّجاه القناع المشترك كأنّه قابل للمقارنة.
+type MaskedPoint = { datetime: string; mean: number; common_mask_mean?: number | null };
+type SeriesBasis = 'common_mask' | 'scene_mean' | 'vegetation' | null;
+
 // تسمية عربيّة + نغمة لمستوى مخاطر المرض.
 const RISK_AR: Record<string, string> = { low: 'منخفضة', moderate: 'متوسّطة', high: 'مرتفعة' };
 const riskAr = (r?: string) => RISK_AR[(r ?? '').toLowerCase()] ?? (r || '—');
@@ -71,25 +77,41 @@ export default function AnalyzeCabin() {
 
   // نقاط الرسم: نفضّل raster (available + points)، ثمّ نسقط إلى vegetation.
   // لا نخلط المصدرين — نلتزم بسلسلة واحدة صادقة المصدر.
-  const { points, sourceLabel } = useMemo<{ points: ChartPoint[]; sourceLabel: string | null }>(() => {
-    const rPts = rasterTsQ.data?.available ? (rasterTsQ.data.points ?? []) : [];
+  // القناع المشترك «ok» ⇒ نرسم common_mask_mean (مشهد استبعده القناع لا يُرسَم)؛ وإلّا نرسم mean
+  // موسوماً «غير قابل للمقارنة» ولا نعرض اتّجاهاً بجواره.
+  const { points, sourceLabel, basis } = useMemo<{
+    points: ChartPoint[]; sourceLabel: string | null; basis: SeriesBasis;
+  }>(() => {
+    const rPts: MaskedPoint[] = rasterTsQ.data?.available ? (rasterTsQ.data.points ?? []) : [];
     if (rPts.length > 0) {
+      if (rasterTsQ.data?.common_mask?.status === 'ok') {
+        const masked = rPts
+          .filter((p) => p.datetime && typeof p.common_mask_mean === 'number' && Number.isFinite(p.common_mask_mean))
+          .map((p) => ({ date: p.datetime, value: p.common_mask_mean as number }));
+        if (masked.length > 0) {
+          return { points: masked, sourceLabel: 'متوسّطات القناع المشترك', basis: 'common_mask' };
+        }
+      }
       const mapped = rPts
         .filter((p) => p.datetime && Number.isFinite(p.mean))
         .map((p) => ({ date: p.datetime, value: p.mean }));
-      if (mapped.length > 0) return { points: mapped, sourceLabel: 'متوسّطات COG حقيقيّة' };
+      if (mapped.length > 0) return { points: mapped, sourceLabel: 'متوسّطات COG حقيقيّة', basis: 'scene_mean' };
     }
     const vPts: VegTimeseriesPoint[] = Array.isArray(vegTsQ.data?.timeseries) ? vegTsQ.data.timeseries : [];
     const mappedV = vPts
       .filter((p) => p.date && Number.isFinite(p.ndvi))
       .map((p) => ({ date: p.date, value: p.ndvi }));
-    if (mappedV.length > 0) return { points: mappedV, sourceLabel: 'سلسلة الغطاء النباتيّ' };
-    return { points: [], sourceLabel: null };
+    if (mappedV.length > 0) return { points: mappedV, sourceLabel: 'سلسلة الغطاء النباتيّ', basis: 'vegetation' };
+    return { points: [], sourceLabel: null, basis: null };
   }, [rasterTsQ.data, vegTsQ.data]);
 
   // اتّجاه السلسلة من raster-service (slope/direction) إن توفّر — لا نحسبه يدويّاً.
-  const trend = rasterTsQ.data?.available ? rasterTsQ.data.trend : undefined;
-  const trendDir = trend?.direction;
+  // اتّجاهٌ يُعرَض فقط بجوار سلسلة القناع المشترك؛ «تغطية غير كافية» تُعلَن دون اتّجاه.
+  const comparable = basis === 'common_mask';
+  const rasterTrend = rasterTsQ.data?.available ? rasterTsQ.data.trend : undefined;
+  const trend = comparable ? rasterTrend : undefined;
+  const trendDir = comparable || rasterTrend?.direction === 'insufficient_common_coverage'
+    ? rasterTrend?.direction : undefined;
   const commonMask = rasterTsQ.data?.available ? rasterTsQ.data.common_mask : undefined;
   const coveragePct = typeof commonMask?.common_coverage_ratio === 'number'
     ? Math.round(commonMask.common_coverage_ratio * 100) : null;
@@ -159,7 +181,15 @@ export default function AnalyzeCabin() {
         <SectionLabel
           action={
             <span className="inline-flex items-center gap-2">
-              {sourceLabel && <Badge tone="ok">{sourceLabel}</Badge>}
+              {basis === 'common_mask' && (
+                <span data-testid="series-basis"><Badge tone="ok">{sourceLabel}</Badge></span>
+              )}
+              {basis === 'scene_mean' && (
+                <span data-testid="series-not-comparable">
+                  <Badge tone="warn">{sourceLabel} · غير قابلة للمقارنة بين التواريخ</Badge>
+                </span>
+              )}
+              {basis === 'vegetation' && <Badge tone="ok">{sourceLabel}</Badge>}
               {trendDir === 'insufficient_common_coverage' ? (
                 <span data-testid="trend-insufficient" style={{ color: T.warn, fontSize: 11 }}>
                   تغطية مشتركة غير كافية

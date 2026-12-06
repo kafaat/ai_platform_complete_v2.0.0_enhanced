@@ -23,12 +23,28 @@ vi.mock('../hooks/useSelectedField', () => ({
   }),
 }));
 
+// The chart's plotted series is read from the data handed to LineChart (jsdom has no layout).
+vi.mock('recharts', () => {
+  const Pass = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
+  const Nil = () => null;
+  return {
+    ResponsiveContainer: Pass,
+    LineChart: ({ data }: { data: unknown }) => <div data-testid="chart" data-series={JSON.stringify(data)} />,
+    Line: Nil, XAxis: Nil, YAxis: Nil, CartesianGrid: Nil, Tooltip: Nil,
+  };
+});
+
 import AnalyzeCabin from './AnalyzeCabin';
 
+// F01 witness: a constant field whose valid area shifts reads 0.43 then 0.57 per scene,
+// and 0.5 / 0.5 on the common mask.
 const points = [
-  { datetime: '2026-01-10', mean: 0.43 },
-  { datetime: '2026-03-10', mean: 0.57 },
+  { datetime: '2026-01-10', mean: 0.43, common_mask_mean: 0.5 },
+  { datetime: '2026-03-10', mean: 0.57, common_mask_mean: 0.5 },
 ];
+const plotted = () =>
+  (JSON.parse(screen.getByTestId('chart').getAttribute('data-series') ?? '[]') as { value: number }[])
+    .map((p) => p.value);
 
 beforeAll(() => {
   globalThis.ResizeObserver = class {
@@ -57,6 +73,47 @@ describe('AnalyzeCabin common-mask trend', () => {
     expect(screen.getByText(/مستقرّ/)).toBeInTheDocument();
   });
 
+  it('plots the common-mask means when the mask is ok (no fake trend)', () => {
+    st.ts = {
+      available: true, points,
+      trend: { slope: 0, direction: 'stable', points: 2 },
+      common_mask: { status: 'ok', common_coverage_ratio: 0.6, scenes_used: 2 },
+    };
+    render(<AnalyzeCabin />);
+    expect(plotted()).toEqual([0.5, 0.5]);
+    expect(screen.getByTestId('series-basis').textContent).toContain('القناع المشترك');
+    expect(screen.queryByTestId('series-not-comparable')).not.toBeInTheDocument();
+  });
+
+  it('drops a scene the mask excluded instead of plotting its per-scene mean', () => {
+    st.ts = {
+      available: true,
+      points: [...points, { datetime: '2026-04-10', mean: 0.2, common_mask_mean: null }],
+      trend: { slope: 0, direction: 'stable', points: 2 },
+      common_mask: { status: 'ok', common_coverage_ratio: 0.6, scenes_used: 2, scenes_excluded: 1 },
+    };
+    render(<AnalyzeCabin />);
+    expect(plotted()).toEqual([0.5, 0.5]);
+  });
+
+  it.each([
+    ['insufficient coverage', { status: 'insufficient_common_coverage', common_coverage_ratio: 0.1, scenes_used: 2 }],
+    ['unavailable mask', { status: 'unavailable', reason: 'no_grid' }],
+    ['no mask reported', undefined],
+  ])('%s: plots per-scene means labelled not comparable, with no trend', (_name, mask) => {
+    st.ts = {
+      available: true, points,
+      trend: { slope: 0.07, direction: 'improving', points: 2, fit_quality: 'linear' },
+      ...(mask ? { common_mask: mask } : {}),
+    };
+    render(<AnalyzeCabin />);
+    expect(plotted()).toEqual([0.43, 0.57]);
+    expect(screen.getByTestId('series-not-comparable').textContent).toContain('غير قابلة للمقارنة');
+    expect(screen.queryByTestId('series-basis')).not.toBeInTheDocument();
+    expect(screen.queryByText(/صاعد/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/خطّيّة/)).not.toBeInTheDocument();
+  });
+
   it('declares insufficient common coverage instead of a direction', () => {
     st.ts = {
       available: true, points,
@@ -70,7 +127,11 @@ describe('AnalyzeCabin common-mask trend', () => {
   });
 
   it('reads the backend direction names (improving)', () => {
-    st.ts = { available: true, points, trend: { slope: 0.07, direction: 'improving', points: 2, fit_quality: 'linear' } };
+    st.ts = {
+      available: true, points,
+      trend: { slope: 0.07, direction: 'improving', points: 2, fit_quality: 'linear' },
+      common_mask: { status: 'ok', common_coverage_ratio: 0.9, scenes_used: 2 },
+    };
     render(<AnalyzeCabin />);
     expect(screen.getByText(/صاعد/)).toBeInTheDocument();
     expect(screen.getByTestId('trend-quality').textContent).toContain('خطّيّة');
