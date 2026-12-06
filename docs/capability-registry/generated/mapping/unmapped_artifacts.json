@@ -5196,6 +5196,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/decision-service/tests/test_registry_replay_contract_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/decision-service/tests/test_s5_exec_01_decision_record_immutable.py",
     "kind": "tests"
   },
@@ -9828,6 +9832,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_registry_bff_response_binding.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_remaining_engines.py",
     "kind": "tests"
   },
@@ -10149,6 +10157,10 @@
   },
   {
     "path": "services/sahool-platform/tests/test_weather_field_timeline_link.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_weather_operator_contracts.py",
     "kind": "tests"
   },
   {
@@ -11629,6 +11641,10 @@
   },
   {
     "path": "tests_v9/test_auth_service.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_auth_session_claim_boundaries.py",
     "kind": "tests"
   },
   {
@@ -13448,6 +13464,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_phase10_atomic_runtime_live_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_phase9_10_event_drift_hardening.py",
     "kind": "tests"
   },
@@ -14837,6 +14857,10 @@
   },
   {
     "path": "tests_v9/test_weather_overlay_reader_states.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_weather_runtime_smoke_regressions.py",
     "kind": "tests"
   },
   {

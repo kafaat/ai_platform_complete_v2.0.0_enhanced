@@ -261,6 +261,7 @@ async def logout(
 ):
     """✅ NEW: Invalidate access token (JTI blacklist) + refresh token."""
     ip = client_ip(request)
+    revocation_unavailable = False
     if credentials:
         try:
             payload = decode_access_token(
@@ -276,7 +277,13 @@ async def logout(
             jti = payload.get("jti")
             exp = payload.get("exp", 0)
             if jti:
-                await main.revoke_jti(jti, exp)
+                try:
+                    await main.revoke_jti(jti, exp)
+                except Exception as exc:  # noqa: BLE001 — clear the cookie even during an outage
+                    revocation_unavailable = True
+                    main.logger.warning(
+                        "logout: access revocation unavailable (%s)", type(exc).__name__
+                    )
         except PyJWTError:
             # توكن غير صالح عند الخروج — لا شيء لإبطاله (نسجّل للتدقيق)
             main.logger.debug("logout: توكن غير صالح، لا jti لإبطاله")
@@ -294,11 +301,20 @@ async def logout(
         main.logger.debug("logout: جسم JSON ليس كائناً (%s)", type(body).__name__)
         body = {}
     if rt := body.get("refresh_token"):
-        await main.revoke_refresh_token(rt)
+        try:
+            await main.revoke_refresh_token(rt)
+        except Exception as exc:  # noqa: BLE001 — attempt both credentials, never claim false success
+            revocation_unavailable = True
+            main.logger.warning("logout: refresh revocation unavailable (%s)", type(exc).__name__)
 
     # امسح كوكي مصادقة البلاطات كي لا تبقى صالحة بعد الخروج على متصفّح مشترك.
     main.clear_tile_auth_cookie(response, request)
 
+    if revocation_unavailable:
+        # Local logout still completes; 503 reports that server-side invalidation is unconfirmed.
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        await main.audit_log("logout_revocation_unavailable", None, ip)
+        return {"detail": "تعذّر تأكيد إبطال الجلسة على الخادم. حاول تسجيل الخروج مجدداً."}
     await main.audit_log("logout", None, ip)
     return {"message": "تم تسجيل الخروج بنجاح"}
 
@@ -308,6 +324,13 @@ async def me(user: Annotated[dict, Depends(main.get_current_user)]):
     # DT-03: tokens auth accepts but did not issue for a user session (e.g. platform
     # tokens) may lack `email`/`full_name`; indexing raised KeyError ⇒ 500. Identity
     # claims stay mandatory (401); descriptive ones are reported as null.
-    if any(not user.get(k) for k in ("sub", "role", "tenant_id")):
+    if any(
+        not isinstance(user.get(k), str) or not user[k].strip()
+        for k in ("sub", "role", "tenant_id")
+    ):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token lacks identity claims")
+    if any(
+        user.get(k) is not None and not isinstance(user[k], str) for k in ("email", "full_name")
+    ):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token has invalid descriptive claims")
     return {k: user.get(k) for k in ("sub", "email", "role", "full_name", "tenant_id")}

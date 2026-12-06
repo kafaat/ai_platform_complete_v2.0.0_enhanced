@@ -402,3 +402,106 @@ def test_video_processor_rejects_a_token_forged_with_an_empty_key(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         asyncio.run(module._get_current_user(creds))
     assert exc.value.status_code == 401
+
+
+# Signed malformed claims must remain within the decoder's documented exception
+# boundary. These are real HMAC signatures, not mocked decode results. The lower
+# level signer is needed because newer PyJWT encoders reject non-string issuers
+# before signing, while a verifier still has to handle such signed input safely.
+MALFORMED_NUMERIC_DATES = [
+    pytest.param(None, id="null"),
+    pytest.param([], id="empty_list"),
+    pytest.param({}, id="empty_object"),
+    pytest.param([1], id="list"),
+    pytest.param({"time": 1}, id="object"),
+    pytest.param("not-a-number", id="text"),
+    pytest.param(float("nan"), id="nan"),
+    pytest.param(float("inf"), id="infinity"),
+    pytest.param(float("-inf"), id="negative_infinity"),
+]
+NONSTRING_ISSUERS = [
+    pytest.param(None, id="null"),
+    pytest.param([], id="empty_list"),
+    pytest.param({}, id="empty_object"),
+    pytest.param(["sahool-auth"], id="list"),
+    pytest.param({"issuer": "sahool-auth"}, id="object"),
+    pytest.param(7, id="number"),
+    pytest.param(True, id="boolean"),
+]
+
+
+@pytest.mark.parametrize("semantics", SEMANTICS)
+@pytest.mark.parametrize("claim", ["iat", "nbf", "exp"])
+@pytest.mark.parametrize("value", MALFORMED_NUMERIC_DATES)
+def test_signed_numeric_dates_raise_jwt_errors(tokens, semantics, claim, value):
+    import jwt
+
+    claims = _claims()
+    claims[claim] = value  # Explicit null must not be removed by _claims(None).
+    token = forge_hs256(claims, SECRET.encode())
+    expected = jwt.InvalidIssuedAtError if claim == "iat" else jwt.DecodeError
+    with pytest.raises(expected):
+        tokens.decode_access_token(
+            token, SECRET, algorithm="HS256", claim_semantics=semantics, site="numeric-date"
+        )
+
+
+@pytest.mark.parametrize("semantics", SEMANTICS)
+@pytest.mark.parametrize("mode", ["enforce", "observe"])
+@pytest.mark.parametrize("issuer", NONSTRING_ISSUERS)
+def test_signed_issuer_types_are_structural_errors(tokens, monkeypatch, semantics, mode, issuer):
+    import jwt
+
+    monkeypatch.setenv(tokens.CLAIM_POLICY_ENV, mode)
+    token = forge_hs256({**_claims(), "iss": issuer}, SECRET.encode())
+    with pytest.raises(jwt.InvalidIssuerError):
+        tokens.decode_access_token(
+            token, SECRET, algorithm="HS256", claim_semantics=semantics, site="issuer-type"
+        )
+    # Observe relaxes policy for absent/foreign issuers, not malformed structure.
+    assert tokens.would_reject_counts() == {}
+
+
+@pytest.mark.parametrize(
+    ("issuer", "reason"),
+    [
+        ([], "missing_iss"),
+        ({}, "missing_iss"),
+        (["sahool-auth"], "issuer_not_allowed"),
+        ({"issuer": "sahool-auth"}, "issuer_not_allowed"),
+    ],
+)
+def test_pure_claim_policy_handles_unhashable_issuers(tokens, issuer, reason):
+    assert tokens.strict_claim_violations({**_claims(), "iss": issuer}) == (reason,)
+
+
+def _verify_environment(monkeypatch):
+    monkeypatch.setenv("JWT_SECRET", SECRET)
+    monkeypatch.delenv("JWT_PUBLIC_KEY", raising=False)
+    monkeypatch.setenv("SAHOOL_ENV", "test")
+
+
+@pytest.mark.parametrize("value", MALFORMED_NUMERIC_DATES)
+def test_verify_helper_maps_malformed_issued_at_to_value_error(tokens, monkeypatch, value):
+    _verify_environment(monkeypatch)
+    token = forge_hs256({**_claims(), "iat": value}, SECRET.encode())
+    with pytest.raises(ValueError, match="Invalid access token"):
+        tokens.verify_access_token(token)
+
+
+@pytest.mark.parametrize("issuer", NONSTRING_ISSUERS)
+def test_verify_helper_rejects_nonstring_issuer_without_type_error(tokens, monkeypatch, issuer):
+    _verify_environment(monkeypatch)
+    token = forge_hs256({**_claims(), "iss": issuer}, SECRET.encode())
+    with pytest.raises(ValueError):
+        tokens.verify_access_token(token)
+
+
+@pytest.mark.parametrize("semantics", SEMANTICS)
+def test_numeric_text_dates_keep_their_existing_accepted_semantics(tokens, semantics):
+    now = int(time.time())
+    claims = _claims(iat=str(now - 10), nbf=str(now - 10), exp=str(now + 300))
+    result = tokens.decode_access_token(
+        _encode(claims), SECRET, algorithm="HS256", claim_semantics=semantics, site="numeric-text"
+    )
+    assert result == claims  # Validation must not rewrite the caller's expiry value.

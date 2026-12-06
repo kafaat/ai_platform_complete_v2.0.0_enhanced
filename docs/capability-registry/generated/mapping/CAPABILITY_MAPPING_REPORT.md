@@ -12,9 +12,9 @@
 - Mapped: **77**
 - Unmapped: **4**
 - Multi-dimensional mappings: **47**
-- Files scanned: **7888**
+- Files scanned: **7895**
 - Ambiguous artifacts queued: **272**
-- Unmapped artifacts queued: **3748**
+- Unmapped artifacts queued: **3754**
 
 ## Capability coverage
 
@@ -85,7 +85,7 @@
 | SEC-005 | security | 0 | 0 | 4 | 0 | 0 | 0 | 3 | 2 |
 | SEC-006 | security | 3 | 88 | 0 | 3 | 0 | 0 | 13 | 4 |
 | SEC-007 | security | 3 | 74 | 15 | 31 | 0 | 0 | 11 | 5 |
-| SEC-008 | security | 0 | 0 | 6 | 3 | 0 | 0 | 10 | 3 |
+| SEC-008 | security | 0 | 0 | 6 | 3 | 0 | 0 | 11 | 3 |
 | SOIL-001 | soil | 7 | 2 | 14 | 20 | 0 | 0 | 6 | 5 |
 | SOIL-002 | soil | 13 | 32 | 14 | 13 | 3 | 1 | 10 | 7 |
 | SOIL-003 | soil | 4 | 3 | 15 | 0 | 0 | 1 | 3 | 5 |
