@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { Wallet, ChevronDown, Droplet } from 'lucide-react';
 import { computeFieldEconomics, irrigationVolumeM3, estimateIrrigationCost } from '../../lib/fieldEconomics';
 import { T } from '../ds';
+import type { WaterLedgerPeriod } from '../../lib/seasonWaterEvidence';
 
 interface Props {
   areaHa?: number | null;
   currency?: string;
   /** إجماليّ الريّ المُطبَّق (mm) من دفتر مياه الحقل — لتقدير تكلفة الريّ الحقيقيّة. */
   irrigationMm?: number | null;
+  irrigationPeriod?: WaterLedgerPeriod | null;
 }
 
 const parse = (v: string): number | null => {
@@ -16,7 +18,7 @@ const parse = (v: string): number | null => {
 };
 
 /** طبقة أعمال الحقل: حاسبة تكلفة/ربحيّة صادقة — الأرقام يُدخِلها المستخدم، والرياضيّات نقيّة. */
-export default function FieldEconomicsCard({ areaHa, currency = 'ر.ي', irrigationMm }: Props) {
+export default function FieldEconomicsCard({ areaHa, currency = 'ر.ي', irrigationMm, irrigationPeriod }: Props) {
   const [open, setOpen] = useState(false);
   const [irrigation, setIrrigation] = useState('');
   const [useLedgerEstimate, setUseLedgerEstimate] = useState(false);
@@ -101,6 +103,7 @@ export default function FieldEconomicsCard({ areaHa, currency = 'ر.ي', irrigat
             <div className="mb-3 rounded-xl border p-2 flex flex-wrap items-center gap-2" style={{ borderColor: '#1e3a8a', background: 'rgba(59,130,246,.07)' }} data-testid="economics-water-ledger">
               <span className="inline-flex items-center gap-1 text-[11px] font-bold" style={{ color: T.ink }}>
                 <Droplet className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" /> ماء مُطبَّق من الدفتر: {fmt(waterM3, 'م³')}
+                {irrigationPeriod && <span dir="ltr">({irrigationPeriod.from} – {irrigationPeriod.to})</span>}
               </span>
               <label className="inline-flex items-center gap-1 text-[11px]" style={{ color: T.muted }}>
                 سعر م³

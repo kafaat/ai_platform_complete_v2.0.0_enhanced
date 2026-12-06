@@ -4,6 +4,7 @@ import {
   UseQueryResult, UseMutationResult,
   useInfiniteQuery, skipToken,
 } from '@tanstack/react-query';
+import type { WaterLedgerPeriod } from '../lib/seasonWaterEvidence';
 import {
   kongApi, indicatorsApi, vegetationApi,
   weatherApi, soilApi, authApi, rasterApi,
@@ -830,6 +831,7 @@ export function useFieldStageActions(fieldId: string | null | undefined): UseQue
 // ── Water efficiency / ledger (Outcome KPI حيّ من دفتر المياه) ──
 export interface FieldWaterEfficiency {
   field_id: string;
+  period?: { from?: string | null; to?: string | null };
   efficiency: {
     status: string; // ok | needs_data | needs_irrigation_data
     days_counted?: number;
@@ -845,12 +847,18 @@ export interface FieldWaterEfficiency {
 }
 
 /** كفاءة مياه الحقل + إجماليّ الريّ المُطبَّق (mm) من دفتر المياه (field:view). */
-export function useFieldWaterEfficiency(fieldId: string | null | undefined): UseQueryResult<FieldWaterEfficiency> {
+export function useFieldWaterEfficiency(
+  fieldId: string | null | undefined,
+  period?: WaterLedgerPeriod | null,
+): UseQueryResult<FieldWaterEfficiency> {
   const scope = usePrecisionScope();
   return useQuery<FieldWaterEfficiency>({
-    queryKey: ['water-efficiency', scope?.identity, fieldId ?? 'none'],
-    queryFn: scope && fieldId
-      ? ({ signal }) => kongApi.get(`/api/v1/fields/${fieldId}/water-efficiency`, { signal, expectedAuthScope: scope.authScope }).then(r => r.data)
+    queryKey: ['water-efficiency', scope?.identity, fieldId ?? 'none', period?.from ?? null, period?.to ?? null],
+    // undefined retains the field-level API; null explicitly withholds a season query.
+    queryFn: scope && fieldId && period !== null
+      ? ({ signal }) => kongApi.get(`/api/v1/fields/${fieldId}/water-efficiency`, {
+          signal, expectedAuthScope: scope.authScope, params: period ?? undefined,
+        }).then(r => r.data)
       : skipToken,
     staleTime:15 * 60_000,
     retry:    false,
@@ -2354,13 +2362,15 @@ export function useSimulateSeason(): UseMutationResult<SeasonSimResult, Error, s
 // GET /api/v1/fields/{id}/seasons. مُفعَّل فقط مع fieldId. عند الخطأ (503 DB /
 // 404 حقل / 403) يُرفض الاستعلام لتعرض الواجهة حالة صادقة (لا fallback وهميّ).
 export function useSeasons(fieldId?: string): UseQueryResult<SeasonSummary[], Error> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = usePrecisionScope();
+  const tid = scope?.identity[0] ?? 'default';
   return useQuery<SeasonSummary[], Error>({
-    queryKey: QK.seasons(tid, fieldId ?? 'none'),
-    queryFn:  () => fetchSeasons(fieldId as string),
+    queryKey: [...QK.seasons(tid, fieldId ?? 'none'), scope?.identity],
+    queryFn: scope && fieldId
+      ? ({ signal }) => fetchSeasons(fieldId, { signal, expectedAuthScope: scope.authScope })
+      : skipToken,
     staleTime:5 * 60_000,
     retry:    false,
-    enabled:  !!fieldId,
   });
 }
 

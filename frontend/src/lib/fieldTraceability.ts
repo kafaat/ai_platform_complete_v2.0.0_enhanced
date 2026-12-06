@@ -2,6 +2,8 @@
 // يجمع سجلّ الحقل/الموسم في تقرير قابل للمشاركة/التصدير — الهويّة + الموسم + العمليّات
 // المنفَّذة + الماء المُطبَّق + الوصفات. صدق: يُبنى من بيانات حقيقيّة فقط (حقل · موسم ·
 // مهامّ مكتملة · دفتر مياه · وصفات)؛ لا يُدرَج حقل لا قيمة له، ولا أرقام مُختلَقة.
+import type { WaterLedgerPeriod } from './seasonWaterEvidence';
+
 export interface TraceabilityOperation {
   label: string;
   date: string; // ISO أو '—'
@@ -26,6 +28,7 @@ export interface TraceabilityInput {
   completedOps?: TraceabilityOperation[];
   /** إجماليّ الريّ المُطبَّق (mm) من الدفتر. */
   irrigationMm?: number | null;
+  irrigationPeriod?: WaterLedgerPeriod | null;
   prescriptionCount?: number | null;
 }
 
@@ -62,8 +65,10 @@ export function buildTraceabilityReport(input: TraceabilityInput): TraceabilityR
   if (input.season?.plowing_date) push('الحراثة', fdate(input.season.plowing_date));
   if (input.season?.sowing_date) push('البذار', fdate(input.season.sowing_date));
   if (input.season?.season_end) push('نهاية الموسم', fdate(input.season.season_end));
-  if (typeof input.irrigationMm === 'number' && input.irrigationMm > 0) {
+  if (typeof input.irrigationMm === 'number' && Number.isFinite(input.irrigationMm) &&
+      (input.irrigationMm > 0 || (input.irrigationMm === 0 && input.irrigationPeriod != null))) {
     push('الماء المُطبَّق', `${Math.round(input.irrigationMm)} مم`);
+    if (input.irrigationPeriod) push('فترة دفتر المياه', `${input.irrigationPeriod.from} — ${input.irrigationPeriod.to}`);
   }
   if (typeof input.prescriptionCount === 'number' && input.prescriptionCount > 0) {
     push('وصفات التطبيق المتغيّر', String(input.prescriptionCount));

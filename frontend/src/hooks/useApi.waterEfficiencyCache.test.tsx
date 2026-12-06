@@ -73,3 +73,24 @@ it('aborts the prior water request and does not expose a late cross-tenant resul
   expect(client.getQueriesData({ queryKey: ['water-efficiency'] }).map(([, data]) => data))
     .not.toContainEqual(response(25).data);
 });
+
+it('queries and caches distinct season windows, and never falls back to all ledger rows', async () => {
+  const { wrapper, client, get } = setup();
+  const previous = { from: '2025-11-01', to: '2026-03-01' };
+  const current = { from: '2026-11-01', to: '2026-12-05' };
+  get.mockResolvedValueOnce({ data: { ...response(100).data, period: previous } })
+    .mockResolvedValueOnce({ data: { ...response(20).data, period: current } });
+  const { result, rerender } = renderHook(
+    ({ period }: { period: { from: string; to: string } | null }) => useFieldWaterEfficiency('shared-field', period),
+    { wrapper, initialProps: { period: previous } as { period: { from: string; to: string } | null } },
+  );
+  await waitFor(() => expect(result.current.data?.efficiency.irrigation_mm_total).toBe(100));
+  expect(get.mock.calls[0]?.[1]?.params).toEqual(previous);
+  rerender({ period: current });
+  await waitFor(() => expect(result.current.data?.efficiency.irrigation_mm_total).toBe(20));
+  expect(get.mock.calls[1]?.[1]?.params).toEqual(current);
+  expect(client.getQueriesData({ queryKey: ['water-efficiency'] }).filter(([, data]) => data)).toHaveLength(2);
+  rerender({ period: null });
+  expect(result.current.data).toBeUndefined();
+  expect(get).toHaveBeenCalledTimes(2);
+});

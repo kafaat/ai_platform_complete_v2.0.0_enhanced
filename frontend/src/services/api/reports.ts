@@ -167,6 +167,12 @@ export interface SeasonSummary {
   sim_ran_at:        string | null;
 }
 
-export const fetchSeasons = (fieldId: string): Promise<SeasonSummary[]> =>
-  kongApi.get<SeasonSummary[]>(`/api/v1/fields/${fieldId}/seasons`).then(r => (Array.isArray(r.data) ? r.data : []));
+export const fetchSeasons = (
+  fieldId: string,
+  options?: { signal?: AbortSignal; expectedAuthScope?: string },
+): Promise<SeasonSummary[]> => {
+  const path = `/api/v1/fields/${fieldId}/seasons`;
+  return (options ? kongApi.get<SeasonSummary[]>(path, options) : kongApi.get<SeasonSummary[]>(path))
+    .then(r => (Array.isArray(r.data) ? r.data : []));
+};
 
