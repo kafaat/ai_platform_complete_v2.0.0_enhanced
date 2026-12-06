@@ -12,36 +12,14 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import httpx
-from fastapi import APIRouter, Header, HTTPException, Query, Request
-from fastapi.exceptions import RequestValidationError
-from fastapi.routing import APIRoute
+from fastapi import APIRouter, Header, HTTPException, Query
 from raster_api_models import TimeSeriesAnalyzeRequest
+from raster_http_policy import JsonSafeValidationRoute
 from raster_security_context import require_service_token
 from stac_search import stac_search
 
 
-class TimeSeriesRoute(APIRoute):
-    """Keep validation errors JSON-safe even when input contains NaN/Infinity."""
-
-    def get_route_handler(self):
-        handle = super().get_route_handler()
-
-        async def validated_handler(request: Request):
-            try:
-                return await handle(request)
-            except RequestValidationError as exc:
-                # FastAPI's default error body echoes the offending input. A raw
-                # JSON NaN/Infinity then makes the *error response* fail to encode.
-                # Preserve the useful diagnostics without echoing raw values/context.
-                detail = [
-                    {key: error[key] for key in ("loc", "msg", "type")} for error in exc.errors()
-                ]
-                raise HTTPException(status_code=422, detail=detail) from None
-
-        return validated_handler
-
-
-router = APIRouter(route_class=TimeSeriesRoute)
+router = APIRouter(route_class=JsonSafeValidationRoute)
 
 
 @router.get("/v1/imagery/timeseries")
