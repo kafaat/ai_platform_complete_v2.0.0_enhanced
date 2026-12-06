@@ -133,6 +133,34 @@ export const deleteRegionOverride = (
     )
     .then(r => r.data);
 
+// مراجعة دليل الإجهاد (review_region_stress_evidence) — يرسل المراجِع دفعةً صريحة من نتائج
+// إجهادٍ مخزّنة (outcome_id → مرجع الملاحظة المستقلّة) ويستلم review_id أحاديّ الاستعمال
+// يُمرَّر لاحقاً إلى applyAdaptFromEvidence. لا شاشة تنشئها بعد (فجوة
+// CALIBRATION-REVIEW-AND-FIELD-RAW-ACTIVATION-HAVE-NO-UI-01)؛ هذه طبقة العميل وحدها.
+export interface StressEvidenceReviewInput {
+  observation_refs:                    Record<string, string>; // outcome_id → مرجع الملاحظة
+  independent_observations_confirmed:  boolean;               // يرفض الخادم false
+  valid_until:                         string;                // ISO-8601 بمنطقة زمنيّة
+}
+export interface StressEvidenceReviewResult {
+  review_id:          string;
+  cohort_digest:      string;
+  mean_stress_delta:  number;
+  evidence:           Record<string, unknown>;
+}
+/** يُنشئ مراجعة دليل الإجهاد (POST /{region}/evidence/review). يرمي عند الخطأ:
+ *  409 نتائج مفقودة/خارج النطاق، 422 أيّام إجهاد غير مزدوجة أو قرارات مكرّرة. */
+export const submitStressEvidenceReview = (
+  region: string,
+  input: StressEvidenceReviewInput,
+): Promise<StressEvidenceReviewResult> =>
+  kongApi
+    .post<StressEvidenceReviewResult>(
+      `/api/v1/calibration/${encodeURIComponent(region)}/evidence/review`,
+      input,
+    )
+    .then(r => r.data);
+
 // تطبيق التكيّف بدليل مُدام (apply_region_adaptation_from_evidence) — confirm=true
 // إلزاميّ صريح. الردّ هو الاقتراح (propose_calibration_adjustment) + applied/persisted.
 // الشكل دفاعيّ: غير مؤهَّل ⇒ applied=false ويُعاد الاقتراح كما هو (لا تطبيق خفيّ).

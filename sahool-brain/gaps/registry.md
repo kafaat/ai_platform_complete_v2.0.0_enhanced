@@ -10087,7 +10087,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 
 ## CALIBRATION-REVIEW-AND-FIELD-RAW-ACTIVATION-HAVE-NO-UI-01 — مراجعة دليل الإجهاد وتفعيل RAW للحقل بلا شاشة
 
-- **الحالة:** open — مُعفى مؤقّتاً حتّى 2027-01-31 في `config/endpoint_ui_coverage_waivers.json` (backlog-ui، agronomist).
+- **الحالة:** open — مسار المراجعة له عميلٌ في طبقة الـAPI (`submitStressEvidenceReview` في `frontend/src/services/api/calibration.ts`) فانتقل إلى العقد الملزِم `config/endpoint_ui_coverage.json`، ولا شاشة تستدعيه بعد. مسار RAW وحده مُعفى مؤقّتاً حتّى 2027-01-31 (backlog-ui، agronomist).
 - **المصدر:** رقعة المعايرة المالكة (2026-12-06، فرع `claude/calibration-prediction-eval-20261206`). أضافت `POST /api/v1/calibration/{region}/evidence/review` و`POST /api/v1/calibration/fields/{field_id}/irrigation-raw` في `services/sahool-platform/api/routers/calibration.py`. `git grep -F evidence/review` و`git grep -F irrigation-raw` لا يجدان ملفّاً في `frontend/src` ولا `mobile`.
 - **الأثر:** طاولة المعايرة تطلب `review_id` عند تطبيق التكيّف، ولا شاشة تُنشئ المراجعة. والتوصية تقرأ RAW المفعَّل، ولا شاشة تفعّله أو تلغيه. فالمساران يُستعملان عبر الـAPI وحده.
 - **المطلوب:** لوحة في `frontend/src/sections/CalibrationWorkbenchPage.tsx` تنشئ المراجعة من دفعة نتائج مختارة، وتفعّل RAW لحقل وموسم ومرحلة أو تلغيه.
@@ -10098,3 +10098,10 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `services/sahool-platform/api/routers/irrigation_recommendation.py:280-287` لا يقرأ التفعيل إلّا حين `basis is None`، أي حين لا يحمل أحدث قيد TAW وRAW صالحين (`services/sahool-platform/api/irrigation_state_guard.py:275`). وعامل القيد اليوميّ يكتب `taw_mm` و`raw_mm` دون قراءة سجلّ المعايرة (`services/sahool-platform/api/phase_runtime_workers.py:985-999`).
 - **الأثر:** خبير يفعّل كسر RAW = 0.30 لحقلٍ قيدُه يحمل TAW = 100 mm وRAW = 50 mm؛ تبقى التوصية على 50 mm، ويشتقّ القيد التالي RAW دون التفعيل. نقطة التفعيل تعيد نجاحاً، فلا يعرف الخبير أنّه بلا أثر.
 - **الخياران:** (أ) يحلّ عامل القيد التفعيل النشط ويحفظ العتبة الناتجة ونسبها، مع إبقاء أسبقيّة القيد في التوصية — يمسّ دفتر الماء. (ب) حصر التفعيل في التوصية الاحتياطيّة صراحةً: ترفض نقطة التفعيل أو تُعلن أنّه بلا أثر لحقلٍ له قيد مرجعيّ.
+
+## CALIBRATION-REVIEW-RECEIPT-SPANS-FIELDS-UNSTATED-01 — إيصال مراجعة واحد يفعّل RAW على أكثر من حقل في منطقته، والتصميم لا يقول ذلك
+
+- **الحالة:** open — ملاحظة المختبر 1766-v1 (lab #310)؛ قرار تصميم للمالك، غير مُغيَّر.
+- **المصدر:** `services/sahool-platform/api/calibration_ingest.py` `record_irrigation_calibration` يربط التفعيل بـ`review_id` ويتحقّق من بصمة المسوّدة وصلاحيّة الإيصال، لكنّه لا يقيّد الإيصال بحقلٍ واحد. استهلاك الإيصال الأحاديّ (`ux_calibration_audit_stress_consumption`) يخصّ تطبيق التكيّف الإقليميّ لا تفعيل RAW.
+- **الأثر:** مراجعة دفعة نتائج لمنطقة تُجيز تفعيل الكسر نفسه على كلّ حقلٍ فيها حتّى انتهاء صلاحيّتها. قد يكون هذا المقصود (المعايرة إقليميّة)، لكن لا نصّ ولا اختبار يثبته.
+- **المطلوب:** قرار: إمّا تثبيت السلوك نصّاً واختباراً، وإمّا حصر الإيصال في حقول الدفعة المراجَعة.

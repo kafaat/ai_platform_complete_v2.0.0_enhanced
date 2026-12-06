@@ -11169,3 +11169,10 @@ The full local unit run exposed two additional test defects. The requirements co
 - **تفعيل RAW مع قيد مرجعيّ (أحمر، قرار تصميم):** سُجّلت `IRRIGATION-RAW-ACTIVATION-IGNORED-WHEN-LEDGER-HAS-THRESHOLD-01`.
 - **قرار المالك (23:06Z):** «قوم بإستخدام المختبر المحلي بديل عن ci» — شرط «CI أخضر» يُستوفى بإيصال المختبر البديل `<PR>-ci-vN` على الرأس نفسه؛ قاعدة `main` ما تزال تطلب فحوص Actions.
 - **متابعة (فرز المستشفى لـ#1766):** عدّ المستشفى النجاح الصامت لتفعيل RAW حاجباً، وقَبِل «الرفض أو الإعلان». نُفّذ الإعلان: تُرجع نقطة التفعيل `effect` بالشرط نفسه الذي تستعمل به التوصية التفعيل (حقل غير بعليّ، وقيد موجود بلا TAW/RAW صالحين). الفجوة صارت partial؛ قراءة القيد اليوميّ للتفعيل باقية للمالك.
+- **إيصال المختبر 1766-v1 (lab #310): FAIL — تسعة إخفاقات وحدة لم تقِسها بوّاباتي المحلّيّة** (لم يكن `pytest -m unit` على `tests_v9` فيها). أُصلحت كلّها على الفرع:
+  - `migrations/schema_probe_contract.env`: بصمة MANIFEST الجديدة (`ec1ea232…`).
+  - `docs/runbooks/V208_SEASONS_SIM_RUN_LINEAGE_OPENING_RUNBOOK.md`: «٢١٣ من ٢٩٠».
+  - مسار مراجعة الدليل: عميلٌ في `frontend/src/services/api/calibration.ts` ونقلٌ إلى العقد الملزِم بدل إعفاءٍ يكذّبه الحارس؛ وأرقام الكتالوج المقيسة (1058 مساراً فريداً، 54 إعفاءً) بملاحظةٍ مؤرَّخة.
+  - `services/sahool-platform/api/farm_economics.py`: `district` الاختياريّ لا يدخل مدخلات عرض السعر ولا بصمته حين يغيب؛ وحين يُرسَل يُرفض عرض السعر (422) لأنّ معايرة المديريّة لا تُطبَّق إلّا في مسار المغذّيات.
+  - **القاعدة:** بوّابات الدفع تشمل `pytest -m "unit and not tree_writer"` على `tests_v9`.
+- سُجّلت `CALIBRATION-REVIEW-RECEIPT-SPANS-FIELDS-UNSTATED-01` (ملاحظة المختبر).

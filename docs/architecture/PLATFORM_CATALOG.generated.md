@@ -3,13 +3,13 @@
 مُصرِّف كتالوج، لا خدمة: يركّب السجلّات القائمة ويكشف تناقضاتها. أعد التوليد بـ
 `python scripts/architecture/build_platform_catalog.py`؛ التحقّق بـ`--check`.
 
-- fingerprint: `2a3f12a4ca103b3cdfe93832eb34b31be80b4114740e58dc119263336a5e33f3`
+- fingerprint: `7d3e8d92231b352b16054028db946a8276f2333ec0aa8096734bc277fa1af918`
 - components: **37** (backend: 33)
 - route rows: **1181** → unique method/path: **1058**
 - capabilities (derived, uncurated): **845**
 - cross-service duplicate method/paths: **12**
 - ownership conflicts (incl. TBD/alias): **0**
-- UI waivers pending U4 classification: **55**
+- UI waivers pending U4 classification: **54**
 
 ## Components
 

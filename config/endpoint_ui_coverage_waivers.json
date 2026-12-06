@@ -987,26 +987,6 @@
       "temporary": true
     },
     {
-      "endpoint": "/api/v1/calibration/{region}/evidence/review",
-      "methods": [
-        "post@services/sahool-platform/api/routers/calibration.py"
-      ],
-      "reason": "Owner calibration patch (2026-12-06): the reviewer submits an explicit cohort of stored stress outcomes and gets a review_id; the workbench only accepts that review_id when applying an adaptation, so no screen creates the review yet. Measured on this branch: `git grep -F evidence/review` finds no file in frontend/src or mobile. A declared UI debt instead of a coverage claim.",
-      "audience": "agronomist",
-      "reason_category": "backlog-ui",
-      "priority": "medium",
-      "ui_effort": "panel",
-      "ui_surface_hint": "host:frontend/src/sections/CalibrationWorkbenchPage.tsx",
-      "criticality": "informational",
-      "importance": 40,
-      "importance_tier": "P2-متوسّط",
-      "intended_consumer": "human",
-      "owner": "sahool-platform",
-      "tracking": "CALIBRATION-REVIEW-AND-FIELD-RAW-ACTIVATION-HAVE-NO-UI-01",
-      "expiry": "2027-01-31",
-      "temporary": true
-    },
-    {
       "endpoint": "/api/v1/calibration/fields/{field_id}/irrigation-raw",
       "methods": [
         "post@services/sahool-platform/api/routers/calibration.py"

@@ -794,6 +794,11 @@
       "evidence": "/api/v1/calibration"
     },
     {
+      "endpoint": "/api/v1/calibration/{region}/evidence/review",
+      "audience": "agronomist",
+      "evidence": "/evidence/review"
+    },
+    {
       "endpoint": "/api/v1/calibration/{region}/override",
       "audience": "agronomist",
       "evidence": "/api/v1/calibration"
