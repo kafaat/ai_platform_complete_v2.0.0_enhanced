@@ -19,6 +19,7 @@ if str(SERVICE_DIR) not in sys.path:
 DB = os.getenv("DATABASE_URL", "").strip()
 pytestmark = pytest.mark.skipif(not DB, reason="requires real Postgres")
 TENANT = "00000000-0000-0000-0000-000000001111"
+OTHER_TENANT = "00000000-0000-0000-0000-000000002222"
 
 
 def _run(c):
@@ -31,7 +32,7 @@ async def _connect():
     return await asyncpg.connect(DB, statement_cache_size=0)
 
 
-async def _seed(field_id=None, resources=None, *, planned_end=None):
+async def _seed(field_id=None, resources=None, *, planned_end=None, tenant=TENANT):
     did = "dec_" + uuid4().hex
     rid = "rev_" + uuid4().hex
     lin = "lin_" + uuid4().hex
@@ -42,7 +43,7 @@ async def _seed(field_id=None, resources=None, *, planned_end=None):
         await c.execute(
             "INSERT INTO decision_record(decision_id,tenant_id,decision_type,stage,decision_value,review_state,candidate_lineage_id,field_id) VALUES($1,$2::uuid,'candidate','candidate',$3::jsonb,'approved',$4,$5)",
             did,
-            TENANT,
+            tenant,
             json.dumps({"candidate_lineage_id": lin}),
             lin,
             field_id,
@@ -51,7 +52,7 @@ async def _seed(field_id=None, resources=None, *, planned_end=None):
             "INSERT INTO decision_reviews(review_id,decision_id,tenant_id,action,previous_state,new_state,reason,reviewed_by,candidate_lineage_id,idempotency_key,request_hash,policy_version) VALUES($1,$2,$3::uuid,'approve','pending_approval','approved','ok','r',$4,$5,$6,'p1')",
             rid,
             did,
-            TENANT,
+            tenant,
             lin,
             "r-" + uuid4().hex,
             uuid4().hex,
@@ -59,7 +60,7 @@ async def _seed(field_id=None, resources=None, *, planned_end=None):
         await c.execute(
             "INSERT INTO decision_execution_plans(execution_plan_id,tenant_id,decision_id,review_id,candidate_lineage_id,operation_type,status,idempotency_key,request_hash,created_by,required_resources,planned_end) VALUES($1,$2::uuid,$3,$4,$5,'irrigation','planned',$6,$7,'p',$8::jsonb,$9)",
             pid,
-            TENANT,
+            tenant,
             did,
             rid,
             lin,
@@ -71,7 +72,7 @@ async def _seed(field_id=None, resources=None, *, planned_end=None):
         await c.execute(
             "INSERT INTO decision_dispatch_authorizations(dispatch_authorization_id,tenant_id,execution_plan_id,decision_id,review_id,candidate_lineage_id,expected_plan_state,status,policy_version,weather_snapshot_id,resource_snapshot_id,authorization_reason,idempotency_key,request_hash,authorized_by) VALUES($1,$2::uuid,$3,$4,$5,$6,'planned','authorized','p1','w1','r1','ok',$7,$8,'m')",
             aid,
-            TENANT,
+            tenant,
             pid,
             did,
             rid,
@@ -236,6 +237,85 @@ def test_concurrent_execution_request_handles_conflicting_insert(
             )
             assert [row["execution_request_id"] for row in requests] == [request_id]
             assert [row["aggregate_id"] for row in events] == [request_id]
+        finally:
+            await conn.close()
+
+    _run(exercise())
+
+
+@pytest.mark.parametrize("concurrent", [False, True], ids=["sequential", "concurrent"])
+def test_same_idempotency_key_in_two_tenants_never_replays_across_tenants(concurrent):
+    import persistence
+
+    async def exercise():
+        key = "shared-" + uuid4().hex
+        seeds = {tenant: await _seed(tenant=tenant) for tenant in (TENANT, OTHER_TENANT)}
+
+        async def submit(tenant):
+            aid, pid, did = seeds[tenant]
+            return await persistence.create_execution_request(
+                tenant_id=tenant,
+                dispatch_authorization_id=aid,
+                requested_by="operator",
+                payload=_payload(aid, pid, did, key=key),
+            )
+
+        if not concurrent:
+            results = [await submit(TENANT), await submit(OTHER_TENANT)]
+        else:
+            conn = await _connect()
+            tasks = []
+            try:
+                async with conn.transaction():
+                    await conn.fetch(
+                        "SELECT 1 FROM decision_dispatch_authorizations "
+                        "WHERE dispatch_authorization_id = ANY($1::text[]) FOR UPDATE",
+                        [seed[0] for seed in seeds.values()],
+                    )
+                    tasks = [asyncio.create_task(submit(t)) for t in (TENANT, OTHER_TENANT)]
+                    # Both tenants must pass the replay lookup before either can write.
+                    async with asyncio.timeout(10):
+                        while True:
+                            await conn.execute("SELECT pg_stat_clear_snapshot()")
+                            blocked = await conn.fetchval(
+                                "SELECT count(*) FROM pg_stat_activity "
+                                "WHERE datname=current_database() AND wait_event_type='Lock' "
+                                "AND query LIKE '%FOR UPDATE OF a%'"
+                            )
+                            if blocked == 2:
+                                break
+                            await asyncio.sleep(0.01)
+                results = await asyncio.gather(*tasks)
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                await conn.close()
+
+        for result in results:
+            assert result["status"] == "ok", result
+            assert result["replay"] is False, result
+        ids = [result["execution_request_id"] for result in results]
+        assert len(set(ids)) == 2
+
+        # A retry in each tenant replays only that tenant's own request.
+        replays = [await submit(TENANT), await submit(OTHER_TENANT)]
+        assert [r["execution_request_id"] for r in replays] == ids
+        assert all(r["status"] == "ok" and r["replay"] is True for r in replays)
+
+        conn = await _connect()
+        try:
+            for tenant, request_id in zip((TENANT, OTHER_TENANT), ids, strict=True):
+                rows = await conn.fetch(
+                    "SELECT execution_request_id, dispatch_authorization_id "
+                    "FROM decision_execution_requests WHERE tenant_id=$1::uuid "
+                    "AND idempotency_key=$2",
+                    tenant,
+                    key,
+                )
+                assert [
+                    (r["execution_request_id"], r["dispatch_authorization_id"]) for r in rows
+                ] == [(request_id, seeds[tenant][0])]
         finally:
             await conn.close()
 
