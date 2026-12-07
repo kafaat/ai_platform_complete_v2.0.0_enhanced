@@ -356,6 +356,17 @@ async def _validate_topology_postgis(
     )
 
 
+def _feature_id_conflict() -> HTTPException:
+    # One response for every collision, so it never says whose row holds the id.
+    return HTTPException(
+        status_code=409,
+        detail={
+            "code": "drawing_feature_id_conflict",
+            "message_ar": "معرّف هندسة الرسم مستخدم ولا يمكن حفظه لهذا الحقل.",
+        },
+    )
+
+
 async def _assert_field_owner(conn, *, user: UserSchema, field_id: str | None) -> None:
     if not field_id:
         return
@@ -435,6 +446,17 @@ async def create_drawing_feature(
     try:
         async with tenant_connection(user) as conn:
             await _assert_field_owner(conn, user=user, field_id=field_id)
+            # A re-POST never moves a feature to another field: topology is checked against
+            # the field the row is stored under, so that must be the request's field. RLS
+            # hides another tenant's row here; the INSERT below then refuses with the same 409.
+            existing = await conn.fetchrow(
+                "SELECT field_id FROM drawing_features"
+                " WHERE feature_id = $1 AND tenant_id = $2::uuid FOR UPDATE",
+                feature_id,
+                str(user.tenant_id),
+            )
+            if existing is not None and existing["field_id"] != field_id:
+                raise _feature_id_conflict()
             topology = await _validate_topology_postgis(
                 conn, user=user, feature=req, field_id=field_id, exclude_feature_id=feature_id
             )
@@ -448,42 +470,67 @@ async def create_drawing_feature(
                     },
                 )
             validation_payload = _merge_validation(req.validation, topology)
-            row = await conn.fetchrow(
-                """
-                INSERT INTO drawing_features (
-                    feature_id, tenant_id, field_id, season_id, kind, workflow,
-                    geometry, properties, measurements, validation, draft, version,
-                    saved_by, created_at, updated_at
-                ) VALUES (
-                    $1, $2::uuid, $3, $4, $5, $6,
-                    $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb, $11, 1,
-                    $12, $13, $13
+            geometry_json = json.dumps(req.geometry.model_dump(mode="json"), ensure_ascii=False)
+            validation_json = json.dumps(validation_payload, ensure_ascii=False)
+            if existing is not None:
+                row = await conn.fetchrow(
+                    """
+                    UPDATE drawing_features SET
+                        geometry = $4::jsonb,
+                        properties = $5::jsonb,
+                        measurements = $6::jsonb,
+                        validation = $7::jsonb,
+                        draft = $8,
+                        version = version + 1,
+                        updated_at = $9,
+                        deleted_at = NULL
+                    WHERE feature_id = $1 AND tenant_id = $2::uuid
+                      AND field_id IS NOT DISTINCT FROM $3
+                    RETURNING *
+                    """,
+                    feature_id,
+                    str(user.tenant_id),
+                    field_id,
+                    geometry_json,
+                    _dump_model(req.properties) or "{}",
+                    _dump_model(req.measurements),
+                    validation_json,
+                    req.draft,
+                    now,
                 )
-                ON CONFLICT (feature_id) DO UPDATE SET
-                    geometry = EXCLUDED.geometry,
-                    properties = EXCLUDED.properties,
-                    measurements = EXCLUDED.measurements,
-                    validation = EXCLUDED.validation,
-                    draft = EXCLUDED.draft,
-                    version = drawing_features.version + 1,
-                    updated_at = EXCLUDED.updated_at,
-                    deleted_at = NULL
-                RETURNING *
-                """,
-                feature_id,
-                str(user.tenant_id),
-                field_id,
-                _season_id_from(req),
-                req.kind,
-                _workflow_from(req),
-                json.dumps(req.geometry.model_dump(mode="json"), ensure_ascii=False),
-                _dump_model(req.properties) or "{}",
-                _dump_model(req.measurements),
-                json.dumps(validation_payload, ensure_ascii=False),
-                req.draft,
-                str(user.user_id),
-                now,
-            )
+            else:
+                # DO NOTHING applies no UPDATE policy, so a feature_id held by another tenant
+                # (or saved concurrently) yields no row instead of an RLS error.
+                row = await conn.fetchrow(
+                    """
+                    INSERT INTO drawing_features (
+                        feature_id, tenant_id, field_id, season_id, kind, workflow,
+                        geometry, properties, measurements, validation, draft, version,
+                        saved_by, created_at, updated_at
+                    ) VALUES (
+                        $1, $2::uuid, $3, $4, $5, $6,
+                        $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb, $11, 1,
+                        $12, $13, $13
+                    )
+                    ON CONFLICT (feature_id) DO NOTHING
+                    RETURNING *
+                    """,
+                    feature_id,
+                    str(user.tenant_id),
+                    field_id,
+                    _season_id_from(req),
+                    req.kind,
+                    _workflow_from(req),
+                    geometry_json,
+                    _dump_model(req.properties) or "{}",
+                    _dump_model(req.measurements),
+                    validation_json,
+                    req.draft,
+                    str(user.user_id),
+                    now,
+                )
+            if row is None:
+                raise _feature_id_conflict()
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001

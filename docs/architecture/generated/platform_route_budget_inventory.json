@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 623
   },
-  "inventory_sha256": "277cd793422ec4cafa272a5f4f7178d4c0a2fd5e76cb44e9d748c7820756b434",
+  "inventory_sha256": "6eeebb66377202a280d2252263ab9f053fa2f6be30ac0db3349ee76db50e068a",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "3aa37d1b8d309b69af10a7977d9fbcb29d434c76598f8bffb7ec40d35c043967"
+    "policy_sha256": "e3773bda4c0de776359c76b7d54bbe914d9ed3d33448fac1b9ff9c36cc90866f"
   },
   "routes": [
     {
@@ -50,7 +50,7 @@
     {
       "classification": "domain",
       "function": "delete_drawing_feature",
-      "line": 593,
+      "line": 640,
       "method": "DELETE",
       "path": "/api/v1/drawing-features/{feature_id}",
       "source": "api/routers/drawing_features.py"
@@ -1114,7 +1114,7 @@
     {
       "classification": "domain",
       "function": "list_field_drawing_features",
-      "line": 374,
+      "line": 385,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/drawing-features",
       "source": "api/routers/drawing_features.py"
@@ -2794,7 +2794,7 @@
     {
       "classification": "domain",
       "function": "update_drawing_feature",
-      "line": 494,
+      "line": 541,
       "method": "PATCH",
       "path": "/api/v1/drawing-features/{feature_id}",
       "source": "api/routers/drawing_features.py"
@@ -3282,7 +3282,7 @@
     {
       "classification": "domain",
       "function": "create_drawing_feature",
-      "line": 427,
+      "line": 438,
       "method": "POST",
       "path": "/api/v1/drawing-features",
       "source": "api/routers/drawing_features.py"
@@ -3290,7 +3290,7 @@
     {
       "classification": "domain",
       "function": "validate_drawing_feature_topology",
-      "line": 405,
+      "line": 416,
       "method": "POST",
       "path": "/api/v1/drawing-features/validate",
       "source": "api/routers/drawing_features.py"

@@ -2163,7 +2163,7 @@
       "function": "delete_drawing_feature",
       "method": "DELETE",
       "path": "/api/v1/drawing-features/{feature_id}",
-      "line": 593,
+      "line": 640,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/drawing_features.py::DELETE /api/v1/drawing-features/{feature_id}::delete_drawing_feature"
@@ -2173,7 +2173,7 @@
       "function": "list_field_drawing_features",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/drawing-features",
-      "line": 374,
+      "line": 385,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/drawing_features.py::GET /api/v1/fields/{field_id}/drawing-features::list_field_drawing_features"
@@ -2183,7 +2183,7 @@
       "function": "update_drawing_feature",
       "method": "PATCH",
       "path": "/api/v1/drawing-features/{feature_id}",
-      "line": 494,
+      "line": 541,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/drawing_features.py::PATCH /api/v1/drawing-features/{feature_id}::update_drawing_feature"
@@ -2193,7 +2193,7 @@
       "function": "validate_drawing_feature_topology",
       "method": "POST",
       "path": "/api/v1/drawing-features/validate",
-      "line": 405,
+      "line": 416,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/drawing_features.py::POST /api/v1/drawing-features/validate::validate_drawing_feature_topology"
@@ -2203,7 +2203,7 @@
       "function": "create_drawing_feature",
       "method": "POST",
       "path": "/api/v1/drawing-features",
-      "line": 427,
+      "line": 438,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/drawing_features.py::POST /api/v1/drawing-features::create_drawing_feature"

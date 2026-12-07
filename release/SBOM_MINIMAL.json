@@ -28605,7 +28605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e9d8697f8223151703ca972fb30cfcde1d275cd733c99ee3b85cce12071f9551"
+          "content": "7f44ab8511212799e0ba3b625579b5701912b6c7f983623c338ed35f4e6f959b"
         }
       ],
       "name": "services/sahool-platform/api/routers/drawing_features.py",
