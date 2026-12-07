@@ -14252,6 +14252,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_service_contract_review_gaps_1772.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_service_dockerfile_nonroot_guard.py",
     "kind": "tests"
   },

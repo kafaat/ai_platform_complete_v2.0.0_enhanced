@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7895,
+    "files_scanned": 7896,
     "files_by_kind": {
       "backend": 1321,
       "database": 376,
       "governance": 92,
       "mobile": 427,
       "other": 2287,
-      "tests": 2806,
+      "tests": 2807,
       "web": 586
     },
-    "unmapped_artifacts": 3754,
+    "unmapped_artifacts": 3755,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
-      "python_functional": 4315,
+      "python_functional": 4316,
       "raw": 3580
     },
-    "test_dependency_files": 2149,
-    "test_dependency_edges": 5926,
-    "test_dependency_bounded_files": 1241,
+    "test_dependency_files": 2150,
+    "test_dependency_edges": 5932,
+    "test_dependency_bounded_files": 1242,
     "test_dependency_unresolved_relations": 592
   },
   "capabilities": [
@@ -48353,6 +48353,10 @@
     },
     {
       "path": "tests_v9/test_service_consumer_closure_20260723.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_service_contract_review_gaps_1772.py",
       "kind": "tests"
     },
     {
@@ -101794,6 +101798,44 @@
           "source": "services/supervisor-agent/main.py",
           "kind": "source_read",
           "line": 72
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_service_contract_review_gaps_1772.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/auth/session_tokens.py",
+          "kind": "loader",
+          "line": 100
+        },
+        {
+          "source": "services/auth/session_tokens.py",
+          "kind": "source_read",
+          "line": 100
+        },
+        {
+          "source": "services/decision-service/persistence.py",
+          "kind": "loader",
+          "line": 119
+        },
+        {
+          "source": "services/decision-service/persistence.py",
+          "kind": "source_read",
+          "line": 119
+        },
+        {
+          "source": "services/sahool-platform/api/decision_service_client.py",
+          "kind": "loader",
+          "line": 42
+        },
+        {
+          "source": "services/sahool-platform/api/decision_service_client.py",
+          "kind": "source_read",
+          "line": 43
         }
       ],
       "unresolved": []

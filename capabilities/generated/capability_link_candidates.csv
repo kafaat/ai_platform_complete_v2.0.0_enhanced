@@ -149,6 +149,7 @@ DEC-003,test,tests_v9/test_learning_review_persistence_gap.py,3,applied
 DEC-003,test,tests_v9/test_practice_dataset_review.py,3,applied
 DEC-003,test,tests_v9/test_reference_approval_manifest.py,3,applied
 DEC-003,test,tests_v9/test_security_review_fixes.py,3,applied
+DEC-003,test,tests_v9/test_service_contract_review_gaps_1772.py,3,applied
 DEC-003,test,tests_v9/test_trial_review_guards.py,3,applied
 DEC-003,test,tests_v9/test_trial_spatial_review_guards.py,3,applied
 DEC-003,test,tests_v9/test_xiaozhi_review_followups.py,3,applied
