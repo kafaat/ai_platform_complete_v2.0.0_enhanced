@@ -51,7 +51,7 @@
     "service": "decision-service",
     "domain": "Decision SoR",
     "python_files": 103,
-    "python_loc": 27617,
+    "python_loc": 27800,
     "tests": 81,
     "routes": 74,
     "main": "services/decision-service/main.py",

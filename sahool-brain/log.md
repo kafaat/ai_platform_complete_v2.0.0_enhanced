@@ -11265,3 +11265,4 @@ The full local unit run exposed two additional test defects. The requirements co
   - الاختبار الحيّ كانت تجمعه خطوة `pytest -m integration` المشتركة في `ci.yml` لكنّه يُتخطّى بصمت بلا قاعدة؛ صار مفتاح `RASTER_GEOPARQUET_EXPORT_CERTIFICATION_REQUIRED=1` في تلك الخطوة وفي `scripts/lab/run.sh` يجعل غياب `TEST_DATABASE_URL` فشلاً.
   - حقل الطلب `include_raster_assets` كان لا يُقرأ؛ صار `false` يُرجِع صفّ هندسة واحداً لكلّ حقل بلا أعمدة الأصول النقطيّة (اختبار حيّ).
   - ملاحظة المختبر عن ابتلاع الأخطاء أُصلحت قبلها (`AnalyticsExportUnavailable` ← 503).
+- 2026-12-03 · [#1742](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1742) · غطّى اختبار PostgreSQL سباق حمولتين مختلفتين على مفتاح WX-10 نفسه. فشلت الحالة الجديدة عند تعطيل شرط التجزئة، ونجح 118 اختبارًا بعد إعادته. الفجوة `WX10-CONCURRENT-IDEMPOTENCY-PAYLOAD-CONFLICT-COVERAGE-01`.
