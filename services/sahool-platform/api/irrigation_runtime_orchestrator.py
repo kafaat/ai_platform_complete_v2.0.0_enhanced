@@ -648,6 +648,18 @@ async def orchestrate_irrigation_recommendation(
                 missing=changed,
             )
     if persist and schedule["status"] in {"verified", "degraded", "blocked"}:
+        # The HTTP lease reopens after upstream I/O. Apply v287's write scope in
+        # the final transaction, not merely the field's earlier read visibility.
+        if isinstance(conn, TenantConnectionLease):
+            allowed = await conn.fetchval(
+                "SELECT current_setting('app.enforce_farm_scope', true) IS DISTINCT FROM 'on' "
+                "OR EXISTS (SELECT 1 FROM fields f WHERE f.field_id = $1 "
+                "AND (current_setting('app.current_role', true) = 'owner' "
+                "OR f.farm_id IS NOT NULL))",
+                field_id,
+            )
+            if allowed is not True:
+                return _blocked(field_id=field_id, reason="field_write_scope_denied")
         await _persist_schedule(conn, schedule)
         schedule["persistence_status"] = "persisted"
     else:

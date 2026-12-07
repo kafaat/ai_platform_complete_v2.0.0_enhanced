@@ -14,7 +14,9 @@ must be a no-op on a populated, already-migrated schema. A fresh chain on an emp
   holds a newer category such as ``harvest_lot``;
 * v266-v269 dropped and re-added the scout-photo ``*_scope_check`` with their own, narrower
   scope sets, which fails once a grant or an immutable audit row holds a newer scope such as
-  ``photo.treatment_review`` (v271), and narrows the CHECK when no such row exists yet.
+  ``photo.treatment_review`` (v271), and narrows the CHECK when no such row exists yet;
+* v146 dropped and re-added ``backfill_runs_status_check`` without ``retry_wait`` (v299), which
+  fails once a backfill run is waiting out a CDSE outage, the very moment a redeploy is likely.
 
 This test seeds one row per case, re-applies the MANIFEST with the CI apply script, then
 re-runs the RLS files alone (an aborted deploy), and checks that the data and the policies
@@ -59,6 +61,9 @@ SCOPE_CHECKS = (
     "scout_photo_field_access_grants_scope_check",
     "scout_photo_grant_audit_events_scope_check",
 )
+# v299 added 'retry_wait'; v146 runs earlier in the MANIFEST and re-adds the same CHECK.
+RETRY_FIELD = f"rerun_retry_{uuid.uuid4().hex[:8]}"
+STATUS_FILES = ("v146_backfill_runs_outcome_counters.sql",)
 # What an aborted deploy re-runs before it reaches v206.
 RLS_FILES = (
     "v9_rls_tenant_isolation.sql",
@@ -177,6 +182,15 @@ async def _seed() -> None:
                 user_id,
                 NEWEST_SCOPE,
             )
+            # v146 vs v299: a backfill run waiting out a CDSE outage.
+            await conn.execute(
+                """INSERT INTO backfill_runs
+                       (tenant_id, field_id, status, cdse_retry_attempts,
+                        cdse_retry_started_at, cdse_retry_due_at)
+                   VALUES ($1::uuid, $2, 'retry_wait', 1, now(), now() + interval '15 minutes')""",
+                TENANT,
+                RETRY_FIELD,
+            )
     finally:
         await conn.close()
 
@@ -209,6 +223,10 @@ async def _observe() -> dict:
                             WHERE grant_id = $1::uuid AND scope = $2)""",
                 SCOPE_GRANT,
                 NEWEST_SCOPE,
+            ),
+            "retry_wait_runs": await conn.fetchval(
+                "SELECT count(*) FROM backfill_runs WHERE field_id = $1 AND status = 'retry_wait'",
+                RETRY_FIELD,
             ),
             "scope_checks_allowing_newest": sorted(
                 r["conname"]
@@ -301,6 +319,7 @@ def seeded():
     assert before["harvest_lot_events"] == 1
     assert before["newest_scope_rows"] == 2
     assert before["scope_checks_allowing_newest"] == sorted(SCOPE_CHECKS)
+    assert before["retry_wait_runs"] == 1
     return before
 
 
@@ -355,3 +374,16 @@ def test_rerun_of_older_scope_migrations_never_narrows_the_check(seeded, after_f
         "re-running v266-v269 narrowed a scout-photo scope CHECK below v271's set"
     )
     assert after["newest_scope_rows"] == 2
+
+
+def test_full_rerun_keeps_a_backfill_run_waiting_for_cdse(after_full_rerun):
+    # The re-apply itself (after_full_rerun) fails if v146 narrows the status CHECK.
+    assert after_full_rerun["retry_wait_runs"] == 1
+
+
+def test_rerun_of_v146_alone_accepts_retry_wait(seeded, after_full_rerun):
+    # An aborted deploy can stop after v146 and before v299: v146 must accept the row by itself.
+    for name in STATUS_FILES:
+        result = _apply_file(name)
+        assert result.returncode == 0, f"{name}: {result.stderr[-2000:]}"
+    assert asyncio.run(_observe())["retry_wait_runs"] == 1

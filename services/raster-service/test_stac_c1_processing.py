@@ -544,7 +544,7 @@ def test_sync_backfill_dispatches_supported_c1_into_existing_processing_core(
     monkeypatch.setattr(fields, "_require_field_tenant", owner)
     monkeypatch.setattr(fields, "_async_backfill_enabled", lambda: False)
     monkeypatch.setattr(fields, "_authenticated_tenant", lambda _: "tenant")
-    monkeypatch.setattr(fields, "_stac_search", search)
+    monkeypatch.setattr(fields, "_stac_search_element84", search)
     monkeypatch.setattr(fields, "_select_backfill_scenes_by_policy", lambda items, **kw: items)
     monkeypatch.setattr(fields, "_upload_dir", lambda: str(tmp_path))
     monkeypatch.setattr(fields, "_run_processing", lambda jid, req: calls.append(req))

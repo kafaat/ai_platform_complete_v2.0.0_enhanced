@@ -52,9 +52,26 @@ def make_lifespan(
         evict_task = None
         if layer_evict_enabled():
             evict_task = asyncio.create_task(layer_evict_subscriber())
+        import cdse_recovery
+
+        partitions = cdse_recovery.store.partitions()
+        recovery_task = (
+            asyncio.create_task(cdse_recovery.serve(partitions))
+            if partitions and database_url_getter()
+            else None
+        )
+        if recovery_task:
+            await asyncio.sleep(0)  # expose the actual worker state before serving HTTP
         try:
-            yield
+            from raster_read_pool import serve as serve_read_pool
+
+            async with serve_read_pool(database_url_getter()):
+                yield
         finally:
+            if recovery_task is not None:
+                recovery_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await recovery_task
             app.state.follow_up_ready = False
             if follow_up_task is not None:
                 follow_up_task.cancel()
