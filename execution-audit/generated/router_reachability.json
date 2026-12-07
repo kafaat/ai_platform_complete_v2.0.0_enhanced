@@ -424,7 +424,7 @@
     },
     {
       "kind": "router",
-      "line": 93,
+      "line": 101,
       "module": "services.raster-service.routers.fields",
       "node_id": "services.raster-service.routers.fields:router",
       "route_count": 18,
@@ -3216,7 +3216,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "d0881516c3c48441cf63699681a1241fb1ff9847b508c9452fb8e0b9d59c5d82",
+  "inventory_sha256": "a521b419ad6d5700a6099ae78f645ebd336bf840064aad8e55a4b1477f9dbc6e",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -3432,7 +3432,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 93,
+      "line": 101,
       "module": "services.raster-service.routers.fields",
       "node_id": "services.raster-service.routers.fields:router",
       "route_count": 18,
