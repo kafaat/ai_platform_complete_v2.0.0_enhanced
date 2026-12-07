@@ -198,6 +198,10 @@ def evaluate_clause(
         return ClauseResult(
             **base, status="not_evaluated", reason="non_finite_value", evidence=evidence
         )
+    if not isinstance(observation.source, str) or not observation.source.strip():
+        return ClauseResult(
+            **base, status="not_evaluated", reason="observation_source_missing", evidence=evidence
+        )
     if observation.unit.strip() != clause.unit:
         return ClauseResult(
             **base, status="not_evaluated", reason="unit_mismatch", evidence=evidence
