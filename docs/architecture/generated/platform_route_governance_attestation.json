@@ -6,29 +6,29 @@
     },
     {
       "path": "docs/architecture/platform_extraction_map.json",
-      "sha256": "1f8b190198c46a72364651a1f5f15c5367576b417e2cfec0e6c63b60f199e558"
+      "sha256": "7ccffcce6ade3c074093c1ca408820af8c36732d31eab50fd003cf40c930e626"
     },
     {
       "path": "docs/architecture/generated/platform_route_budget_inventory.json",
-      "sha256": "fe230438683ea2089aa5eec21d93725f0fd01ebadbcd6126f74fa9d73225d7ef"
+      "sha256": "055e9383cdcdba7a91066862b2e907d530ffe52d55c8d7677b9863d3c870d77b"
     },
     {
       "path": "docs/architecture/generated/platform_route_ownership_inventory.json",
-      "sha256": "6df424d51d2769afce4e16fa066d51ecc3d25f3059252d0c621c2b4081ee4619"
+      "sha256": "209c4074743e37aa42bd36b869300a5d58a8c760098b53472f2aa5cf1dfc6f15"
     }
   ],
   "schema_version": "sahool.platform-route-governance-attestation.v1",
   "statement": {
     "api_route_declarations": 4,
-    "budget_inventory_sha256": "74f3257513b4cb6b56b64674f4e353adfbccb0d8250449475a0413e04cbe19e5",
+    "budget_inventory_sha256": "3032b15c8e3e9a00966453cb9542503e2cbc86b4088424d0e21a37d570bd38bc",
     "classification_sha256": "c8a152411892b5aa921e717ade91f6235f80e62da01cad148bda7de686b6971f",
     "domain_budget_routes": 619,
     "domain_route_budget": 623,
     "full_ownership_surface": 627,
     "infrastructure_routes": 4,
-    "map_sha256": "1f8b190198c46a72364651a1f5f15c5367576b417e2cfec0e6c63b60f199e558",
-    "ownership_inventory_sha256": "380850e8bc64e74417091b45a420c328029068708fdc3ae6da3a1d8317f2c428",
+    "map_sha256": "7ccffcce6ade3c074093c1ca408820af8c36732d31eab50fd003cf40c930e626",
+    "ownership_inventory_sha256": "ccd9b020035c5f9b97e4761ad1fb496d6e98e48fd684bc60c99f00cb768ec085",
     "raw_routes": 623
   },
-  "statement_sha256": "39e7af67da54dad4abf34fd9ec6d89f34587dd18887dfc4fd0f194303e88a778"
+  "statement_sha256": "0f68cf88676c80321ccbd7e18428576ee63323bc23fe623424f6f95f720afad3"
 }
