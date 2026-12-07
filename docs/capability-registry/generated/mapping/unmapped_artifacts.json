@@ -12680,6 +12680,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_gateway_deeptest_health_aliases_and_auth_outage.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_gateway_operational_endpoints_contract.py",
     "kind": "tests"
   },
