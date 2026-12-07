@@ -717,7 +717,9 @@
 \i migrations/v298_aquifer_reservation_settlement_guard.sql
 \echo '═══ 286. v304_water_ledger_rain_provenance.sql ═══'
 \i migrations/v304_water_ledger_rain_provenance.sql
-\echo '═══ 287. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 287. v300_irrigation_commissioning_owner_ids.sql ═══'
+\i migrations/v300_irrigation_commissioning_owner_ids.sql
+\echo '═══ 288. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 288. v206_rls_final_hardening.sql ═══'
+\echo '═══ 289. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql
