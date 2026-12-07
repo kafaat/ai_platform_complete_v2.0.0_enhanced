@@ -150,7 +150,7 @@
         },
         {
           "function": "health",
-          "line": 949,
+          "line": 964,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/health",
@@ -349,7 +349,7 @@
         },
         {
           "function": "health",
-          "line": 949,
+          "line": 964,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/healthz",
@@ -731,7 +731,7 @@
         },
         {
           "function": "readyz",
-          "line": 962,
+          "line": 977,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/readyz",
@@ -977,7 +977,7 @@
         },
         {
           "function": "mcp_tools_list",
-          "line": 773,
+          "line": 788,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/v1/mcp/tools",
@@ -1016,7 +1016,7 @@
       "registrations": [
         {
           "function": "api_search_products",
-          "line": 880,
+          "line": 895,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/v1/products",
@@ -1078,7 +1078,7 @@
       "registrations": [
         {
           "function": "model_register",
-          "line": 203,
+          "line": 196,
           "method": "POST",
           "module": "services/sahool-platform/api/phase10_continuous_learning.py",
           "path": "/models/register",
@@ -1132,7 +1132,7 @@
         },
         {
           "function": "mcp_tools_call",
-          "line": 827,
+          "line": 842,
           "method": "POST",
           "module": "services/mcp_servers/market_server.py",
           "path": "/v1/mcp/tools/call",
@@ -1215,7 +1215,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1161,
-  "route_inventory_sha256": "b58a49ca5883472d7e0c77d22031a4a29370f684fdb4b6cbf407516fec22cb1d",
+  "route_inventory_sha256": "ac0c72a16f2fcb78790c4bcf7015736a5e130cb78765afce61aaab98029e6cb4",
   "runtime_verified": false,
   "schema_version": 1
 }

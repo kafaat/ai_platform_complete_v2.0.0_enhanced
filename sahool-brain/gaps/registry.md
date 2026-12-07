@@ -10109,7 +10109,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 | INTERNAL-SERVICES-TRUST-CLIENT-X-TENANT-ID-WITHOUT-TOKEN-01 | open — قرار معماريّ للمالك | DT-08 / AI-18. `ai-agronomist /v1/query` وKG `/v1/edges` وعشرة مسارات أخرى تقبل `X-Tenant-Id` وحده من داخل الشبكة. البوّابة تمسحه وتحقنه من JWT، فالخطر من أيّ حاوية داخليّة. الاقتراح: توكن خدمة أو تأكيد مستأجر موقَّع، كما في edge/field assertion keys. |
 | DOCKER-HEALTHCHECKS-PROBE-LIVENESS-NOT-READINESS-01 | open — قرار تشغيل | DT-10. فحوص compose تستدعي `/healthz`، فسبع خدمات تظهر healthy وهي `readyz=503` في البيئة الحيّة: ai-agronomist، rag-retrieval، sam2، field-segmentation، vegetation-analysis، ومتذبذبتان raster-service وfield-management. |
 | INTERNAL-MUTATORS-VALIDATE-BODY-BEFORE-IDENTITY-01 | open — مراجعة | DT-14. 165 مساراً داخليّاً مُغيِّراً تعيد 422 بمخطّط الحقول قبل أيّ فحص هويّة. يكشف المخطّط لا البيانات. الاقتراح: مصادقة على مستوى الراوتر. |
-| GATEWAY-AUTH-REQUEST-503-SURFACES-AS-500-01 | open — مسّ nginx، طلب منفصل | DT-12. `nginx/nginx.v9.conf:627-631`: `auth_request` بلا `error_page`. |
+| GATEWAY-AUTH-REQUEST-503-SURFACES-AS-500-01 | open — مسّ nginx، طلب منفصل | DT-12. `nginx/nginx.v9.conf:644-648` (موقع قبول المواسم، `auth_request /_auth_edge_sign` في :647؛ كان `:627-631` عند `33e7022c` قبل أن يزيح #1764 الملفّ): `auth_request` بلا `error_page`. |
 | GATEWAY-PREFIX-REWRITE-HIDES-HEALTH-ROUTES-01 | open — مسّ nginx، طلب منفصل | DT-13. `/api/ai-agronomist/healthz/ai-provider` و`/api/agriai/healthz` و`/api/indicators/health` و`/api/indicators/metrics` تعيد 404 عبر البوّابة. |
 
 

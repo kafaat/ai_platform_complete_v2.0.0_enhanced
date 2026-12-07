@@ -1,6 +1,6 @@
 {
   "$comment": "FAKE-CONNECTION-ENFORCES-NOTHING-01 — أساس مُعلَن يمنع النموّ ولا يدّعي أنّ ما فيه سليم. `claiming_db_enforced` مسحٌ خام مُشتقّ من النصّ، والخروج منه يكون بإثبات الملفّ على قاعدة حيّة لا بحذف الكلمة من نصّه — ويُعلَن السداد في `proven_live` (لا يُشتقّ: الإثبات الحيّ لا يغيّر النصّ). الدَّين القائم = الأوّل ناقص الثاني، وهو المُراقَب. `fake_connection_tests` يُكشَف بنيويّاً (صنفُ البديل لا اسمه)، ولا ينمو إلّا بقيدٍ في `admissions` يُسمّي مواقعه ويُبرّرها — وهو لا يُشتقّ: `--generate` يحمله ولا يكتبه، فإعادةُ التوليد لا تقبل ديناً.",
-  "measured_on": "33e7022cdb8a9eb9a8cb8f6ce1efeb9b0b21591f",
+  "measured_on": "0925f1f1ad98fd0ccec38bf75b152ade2813202b",
   "fake_connection_tests": [
     "services/actuator-service/test_actuator_delivery_state_20261103.py",
     "services/actuator-service/test_actuator_safety_audit_20261101.py",
@@ -212,6 +212,9 @@
     ],
     "tests_v9/test_canonical_root_zone_profile.py": [
       "UNIQUE"
+    ],
+    "tests_v9/test_deeptest_runtime_fixes_20261206.py": [
+      "FK"
     ],
     "tests_v9/test_irrigation_and_decision_architecture.py": [
       "CHECK",

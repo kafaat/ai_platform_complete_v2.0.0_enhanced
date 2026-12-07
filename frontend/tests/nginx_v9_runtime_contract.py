@@ -31,6 +31,13 @@ def free_port():
         return listener.getsockname()[1]
 
 
+#: DT-07 edge attestation: nginx interpolates ``${PLATFORM_EDGE_TOKEN}`` into a
+#: double-quoted ``proxy_set_header``. The fixture honours the production format
+#: (``[A-Za-z0-9_-]{32,}``, shared/security/forwarded_client.py) so the contract
+#: proves the platform backend receives exactly this value and never a forgery.
+EDGE_TOKEN = "fixture-platform-edge-token-0123456789_abcdef"
+
+
 class V9RuntimeContract(unittest.TestCase):
     command = None
     config = FRONTEND.parent / "nginx/nginx.v9.conf"
@@ -119,6 +126,7 @@ class V9RuntimeContract(unittest.TestCase):
                 "FIELD_TASKS_SERVICE_TOKEN": "fixture-field-tasks-token",
                 "SCOUT_MEDIA_SERVICE_TOKEN": "fixture-scout-media-token",
                 "SEASON_ENTRY_SERVICE_TOKEN": "fixture-season-entry-token",
+                "PLATFORM_EDGE_TOKEN": EDGE_TOKEN,
             }.items():
                 conf = conf.replace("${" + name + "}", value)
             # ${pre}/${post} are nginx regex variables, not environment templates.
@@ -222,7 +230,17 @@ class V9RuntimeContract(unittest.TestCase):
             self.assertEqual(data["headers"]["authorization"], "Bearer fixture-valid-token")
             self.assertNotIn("x-agent-token", data["headers"])
             self.assertNotIn("cookie", data["headers"])
+            status, _, body = self.request(
+                "/api/v1/edge-probe", {"X-Sahool-Edge-Token": "forged-edge-token-" + "x" * 32}
+            )
+            self.assertEqual(status, 200)
+            data = json.loads(body)
+            self.assertEqual(data["service"], "sahool-platform")
+            self.assertEqual(backends["sahool-platform"].snapshot()[-1], data)
+            self.assertEqual(data["path"], "/api/v1/edge-probe")
+            self.assertEqual(data["headers"].get("x-sahool-edge-token"), EDGE_TOKEN)
             for request in backends["sahool-auth"].snapshot():
+                self.assertNotIn("x-sahool-edge-token", request["headers"])
                 if request["path"] == "/v1/auth/verify":
                     for key in ("x-agent-token", "x-tenant-id", "x-user-id", "cookie"):
                         self.assertNotIn(key, request["headers"])

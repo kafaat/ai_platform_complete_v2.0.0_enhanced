@@ -337,7 +337,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 210,
+          "line": 209,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -415,7 +415,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 242,
+          "line": 241,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -441,7 +441,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": true,
-          "line": 251,
+          "line": 250,
           "security_class": "authenticated"
         },
         {
@@ -467,7 +467,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": true,
-          "line": 257,
+          "line": 256,
           "security_class": "authenticated"
         },
         {
@@ -571,7 +571,7 @@
           "trusted_tenant_injected": true,
           "internal": true,
           "sensitive": false,
-          "line": 308,
+          "line": 307,
           "security_class": "authenticated_tenant_bound"
         },
         {
@@ -636,7 +636,7 @@
           "trusted_tenant_injected": true,
           "internal": false,
           "sensitive": true,
-          "line": 368,
+          "line": 367,
           "security_class": "authenticated_tenant_bound"
         },
         {
@@ -1580,5 +1580,5 @@
     }
   ],
   "boundary": "Static Nginx and Compose evidence only. Service-level authentication and live route behavior require runtime probes.",
-  "content_sha256": "1a2cd57a8b47d88bfdbd045f00c2a793322110caac9839b0ba5f147be260ac9d"
+  "content_sha256": "fe8ec9e6906fa38b8c77d9b3c178cacefa1df9812540bf7964ffe0d1b2e54694"
 }
