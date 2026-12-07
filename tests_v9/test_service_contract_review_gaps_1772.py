@@ -127,3 +127,102 @@ def test_a_registry_claim_names_its_tenant(kind):
     assert claim["tenant_id"] == _TENANT
     assert claim["authoritative"] is True and claim["persisted"] is True
     assert claim[f"{kind}_command_id"] == "cmd-1" and claim["replay"] is True
+
+
+# Lab receipt 1772-v3: the phase10 cycle overrode a computed "promote" to "blocked" after the
+# promotion id was derived, so a temporally blocked cycle and a later safe cycle on the same
+# pair shared one id and the safe promote never moved the alias.
+
+
+def _models():
+    champion = {
+        "model_id": "m-champion",
+        "task": "agronomic_recommendation",
+        "metrics": {"score": 0.5},
+        "artifact_hash": "a" * 64,
+    }
+    challenger = champion | {"model_id": "m-challenger", "metrics": {"score": 0.9}}
+    return champion, challenger
+
+
+def test_an_external_block_decides_before_the_id_is_derived():
+    from shared.mlops.runtime import apply_model_promotion
+
+    champion, challenger = _models()
+    common = {"alias": "a:production", "champion": champion, "challenger": challenger}
+    promoted = apply_model_promotion(**common)
+    blocked = apply_model_promotion(**common, blocked_by=("temporal_integrity_unverified",))
+
+    assert promoted["decision"] == "promote"
+    assert blocked["decision"] == "blocked"
+    assert blocked["reasons"] == ["temporal_integrity_unverified"]
+    assert blocked["target_model_id"] == "m-champion"
+    assert blocked["promotion_id"] != promoted["promotion_id"]
+    # Same pair and policy: the same pre-decision identity.
+    assert blocked["legacy_promotion_id"] == promoted["legacy_promotion_id"]
+
+
+def test_the_legacy_id_is_the_id_the_previous_code_derived():
+    import hashlib
+    import json
+
+    from shared.mlops.runtime import apply_model_promotion
+
+    champion, challenger = _models()
+    policy = {"primary_metric": "score", "min_improvement": 0.02, "require_artifact_hash": True}
+    result = apply_model_promotion(
+        alias="a:production", champion=champion, challenger=challenger, policy=policy
+    )
+    previous = {
+        "alias": "a:production",
+        "champion": "m-champion",
+        "challenger": "m-challenger",
+        "policy": policy,
+    }
+    raw = json.dumps(previous, sort_keys=True, default=str, ensure_ascii=False).encode("utf-8")
+    assert result["legacy_promotion_id"] == f"prom_{hashlib.sha256(raw).hexdigest()[:14]}"
+    assert result["promotion_id"] != result["legacy_promotion_id"]
+
+
+def _cycle(temporally_safe: bool):
+    from shared.continuous_learning_phase10 import run_phase10_learning_cycle
+
+    records = [
+        {
+            "feature_id": f"f-{i}",
+            "entity_type": "field",
+            "entity_id": "fld",
+            "tenant_id": _TENANT,
+            "source_version": "v1",
+            "event_time": f"2026-06-26T{i:02d}:00:00+03:00",
+            "available_at": f"2026-06-26T{i:02d}:01:00+03:00",
+            "ingested_at": f"2026-06-26T{i:02d}:02:00+03:00",
+            "prediction_at": f"2026-06-26T{i:02d}:03:00+03:00",
+            "features": {"ndvi": 0.5, "etc_mm": 5 + i},
+            "labels": {"net_benefit": 10 + i},
+        }
+        for i in range(12)
+    ]
+    if not temporally_safe:
+        records[0]["available_at"] = "2026-06-26T05:00:00+03:00"
+    champion, challenger = _models()
+    for model, uri in ((champion, "champion"), (challenger, "challenger")):
+        model.pop("artifact_hash")
+        model.update(name="yield", version=uri, artifacts={"uri": f"minio://fixture/{uri}"})
+    return run_phase10_learning_cycle(
+        phase9_cycle={"cycle_id": "c", "feature_store_batch": records},
+        champion_model=champion,
+        challenger_model=challenger,
+    )["model_registry_runtime"]
+
+
+def test_a_temporally_blocked_cycle_and_a_safe_cycle_have_different_promotion_ids():
+    blocked = _cycle(temporally_safe=False)
+    promoted = _cycle(temporally_safe=True)
+    b, p = blocked["serving_promotion"], promoted["serving_promotion"]
+
+    assert b["decision"] == "blocked" and b["reasons"] == ["temporal_integrity_unverified"]
+    assert p["decision"] == "promote"
+    assert b["promotion_id"] != p["promotion_id"]
+    assert b["target_model_id"] == b["previous_model_id"]
+    assert blocked["rollback_plan"] is None

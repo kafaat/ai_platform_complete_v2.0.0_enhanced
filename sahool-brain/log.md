@@ -11373,3 +11373,10 @@ The full local unit run exposed two additional test defects. The requirements co
 - **المصدر:** إيصال المختبر 1755-v3، مؤرشف في kafaat/unified-local-lab#287.
 - **الملاحظة ١:** إرجاع مدخل `savi` في `config/indicators_registry.json` وحده بقي أخضر في كلّ الفحوص. أُضيف `test_vegetation_event_admission.py::test_registry_declares_what_published_as_declares`، وهو يقارن السجلّ بـ`_PUBLISHED_AS` و`_RASTER_REAL_INDEX`. يحمرّ عند إرجاع المدخل، وأُعيد السجلّ بعد التحقّق.
 - **الملاحظة ٢:** سُجّلت فجوة `PREFLIGHT-CAPABILITY-IMPACT-HEAD-ONLY-SNAPSHOT-01`. لم يُعدَّل preflight.
+
+## 2026-12-07 — إيصال المختبر 1772-v3 (FAIL على `a0031c22`): هويّة الترقية على مسار دورة phase10
+
+- **المصدر:** إيصال المختبر 1772-v3، مؤرشف في kafaat/unified-local-lab#347.
+- **العطل:** `shared/continuous_learning_phase10.py` كان يضع `decision = "blocked"` على ترقية الخدمة بعد أن اشتقّ `apply_model_promotion` معرّفها بقرار promote، فحملت دورة محجوبة زمنيّاً ودورة آمنة لاحقة للزوج نفسه المعرّف نفسه، ولم يتحرّك الاسم المستعار.
+- **الإصلاح:** `apply_model_promotion` يقبل `blocked_by` ويحسم القرار قبل اشتقاق المعرّف؛ والدورة تمرّر حجب السلامة الزمنيّة إليه. حارس `already_promoted` صار يطابق `legacy_promotion_id` حرفيّاً بدل أيّ promote سابق للزوج، فصار يشمل السياسة والاسم والزوج ضمناً.
+- **التكذيب (PG16 محلّيّ، 34 ناجحاً):** إرجاع التجاوز اللاحق يُحمِّر `test_a_temporally_blocked_cycle_then_a_safe_cycle_moves_the_alias`؛ مطابقة أيّ promote آخر تُحمِّر اختبار إعادة المحاولة؛ تعطيل الحارس يُحمِّر اختبار الهويّة الأقدم. إسقاط شرط المستأجر يبقى أخضر: RLS يُخفي صفّ المستأجر الآخر عن دور التطبيق، والاختبار يزرع ذلك الصفّ فعلاً، فالطفرة مكافئة تحت RLS.

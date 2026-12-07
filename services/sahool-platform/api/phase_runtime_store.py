@@ -762,23 +762,26 @@ async def persist_phase10_learning_outputs(
                 serving.get("rollback_target_model_id"),
             )
             # A promote recorded before the decision joined the promotion identity has an
-            # older id, so its resend would insert again. Any earlier promote row for the same
-            # alias and pair is the same promotion: it must not move the alias a second time.
-            already_promoted = inserted_promotion is not None and await conn.fetchval(
-                """
-                SELECT EXISTS (
-                    SELECT 1 FROM model_promotion_history_runtime
-                    WHERE tenant_id = $1 AND alias = $2 AND decision = 'promote'
-                      AND challenger_model_id IS NOT DISTINCT FROM $3
-                      AND previous_model_id IS NOT DISTINCT FROM $4
-                      AND promotion_id <> $5
+            # older id, so its resend inserts again. That older id is exactly
+            # `legacy_promotion_id` (same alias, pair and policy, no decision): a promote row
+            # under it is this promotion, and the alias must not move a second time. Any other
+            # earlier promote (another policy, another pair) is a different promotion.
+            legacy_id = serving.get("legacy_promotion_id")
+            already_promoted = (
+                inserted_promotion is not None
+                and serving.get("decision") == "promote"
+                and bool(legacy_id)
+                and legacy_id != serving.get("promotion_id")
+                and await conn.fetchval(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1 FROM model_promotion_history_runtime
+                        WHERE tenant_id = $1 AND promotion_id = $2 AND decision = 'promote'
+                    )
+                    """,
+                    tenant,
+                    str(legacy_id),
                 )
-                """,
-                tenant,
-                str(serving.get("alias")),
-                serving.get("challenger_model_id"),
-                serving.get("previous_model_id"),
-                str(serving.get("promotion_id")),
             )
             if (
                 inserted_promotion is not None
