@@ -250,3 +250,20 @@ def test_interpolated_et0_is_labelled_with_the_gap_fill_method(engine):
     assert rain_day["weather_source"] == "gap_filled"
     assert rain_day["et0_method"] == "observed", rain_day
     assert by_date[weather[10]["date"]]["et0_method"] == "observed"
+
+
+def test_missing_et0_that_reaches_the_engine_is_labelled_hargreaves(engine, monkeypatch):
+    """Lab 1774-v1 mutant E5: a missing ET0 must say ``hargreaves_fallback``, not "observed".
+
+    ``fill_weather_gaps`` normally fills every gap before this point, so the gap filler is
+    bypassed here to reach the fallback branch directly.
+    """
+    monkeypatch.setattr(engine, "fill_weather_gaps", lambda records: records)
+    weather = _weather()
+    weather[20]["et0_mm"] = None
+    result = _simulate(engine, weather)
+    by_date = {d["date"]: d for d in result["daily_series"]}
+    day = by_date[weather[20]["date"]]
+    assert day["et0_method"] == "hargreaves_fallback"
+    assert day["et0_mm"] > 0
+    assert by_date[weather[10]["date"]]["et0_method"] == "observed"

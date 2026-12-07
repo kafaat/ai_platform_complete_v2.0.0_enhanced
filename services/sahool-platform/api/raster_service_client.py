@@ -461,7 +461,8 @@ async def _latest_index_points_unbounded(
     mask_summary: dict[str, Any] | None = None
     if isinstance(cm, dict):
         mask_summary = {
-            k: cm.get(k) for k in ("status", "reason", "common_coverage_ratio", "min_common_coverage")
+            k: cm.get(k)
+            for k in ("status", "reason", "common_coverage_ratio", "min_common_coverage")
         }
     masked: dict[str, dict[str, Any]] = {}
     for point in raw:
