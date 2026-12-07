@@ -129,7 +129,7 @@ export function FieldDataCompletenessPanel({ fieldId }: { fieldId: string }) {
       {query.data && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-end gap-3">
-            <p className="text-3xl font-bold text-slate-100">{typeof query.data.score === 'number' ? query.data.score : '—'}</p>
+            <p className="text-3xl font-bold text-slate-100">{typeof query.data.score_pct === 'number' ? query.data.score_pct : '—'}</p>
             {query.data.level && <span className="mb-1 rounded-full border border-slate-700 px-2 py-1 text-xs text-slate-300">{query.data.level}</span>}
           </div>
           <div className="grid gap-3 md:grid-cols-2">
@@ -142,6 +142,20 @@ export function FieldDataCompletenessPanel({ fieldId }: { fieldId: string }) {
               <p className="mt-2 text-sm text-slate-300">{query.data.missing?.length ? query.data.missing.join(' · ') : 'لا توجد عناصر ناقصة معلنة.'}</p>
             </div>
           </div>
+          {query.data.improvements_ar?.length ? (
+            <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+              <p className="text-xs font-semibold text-emerald-200">كيف تُكمل البيانات</p>
+              <ul className="mt-2 space-y-2">
+                {query.data.improvements_ar.map((item) => (
+                  <li key={item.dimension} className="text-sm text-slate-300">
+                    <p className="font-medium text-slate-100">{item.label_ar}</p>
+                    {item.why_ar && <p className="text-xs leading-relaxed text-slate-400">{item.why_ar}</p>}
+                    {item.how_ar && <p className="text-xs leading-relaxed text-slate-300">{item.how_ar}</p>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           {query.data.note_ar && <p className="text-xs leading-relaxed text-slate-400">{query.data.note_ar}</p>}
         </div>
       )}

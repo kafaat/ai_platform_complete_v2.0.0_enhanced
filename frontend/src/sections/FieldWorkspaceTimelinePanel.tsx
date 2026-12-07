@@ -53,22 +53,29 @@ export default function FieldWorkspaceTimelinePanel({ fieldId, seasonId }: { fie
         <div className="space-y-3">
           {dataView === 'stale' && <FieldWorkspaceStaleNote updatedAt={query.dataUpdatedAt} />}
           {!seasonId && <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">لا يوجد season_id في الرابط؛ تُعرض أحداث الحقل العامة فقط عند توفرها.</p>}
-          {query.data.events?.length ? (
+          {query.data.degraded ? (
+            <DegradedState
+              title="خط الحقل الزمني يعمل في وضع متدهور"
+              detail={query.data.error ?? query.data.note_ar ?? 'تعذّرت قراءة الأحداث من الخادم. لا يتم تصنيع أحداث بديلة داخل الواجهة.'}
+              availableActions={['اعرض خريطة الحقل', 'راجع الصور أو العمليات المتاحة', 'أعد المحاولة بعد عودة الخدمة']}
+              onRetry={() => query.refetch()}
+            />
+          ) : query.data.events?.length ? (
             <ol className="space-y-2">
               {query.data.events.map((event, index) => (
-                <li key={event.event_id ?? `${event.event_type ?? 'event'}-${event.occurred_at ?? index}`} className="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+                <li key={`${event.event_type ?? 'event'}-${event.timestamp ?? ''}-${index}`} className="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-slate-100">{event.title_ar ?? event.event_type ?? event.category ?? 'حدث غير مسمى'}</p>
-                    {event.occurred_at && <time className="text-xs text-slate-500">{event.occurred_at}</time>}
+                    <p className="text-sm font-semibold text-slate-100">{event.summary_ar || event.event_type || event.category || 'حدث غير مسمى'}</p>
+                    {event.timestamp && <time className="text-xs text-slate-500" dateTime={event.timestamp}>{event.timestamp}</time>}
                   </div>
-                  {event.description_ar && <p className="mt-1 text-xs leading-relaxed text-slate-400">{event.description_ar}</p>}
+                  {event.category && <p className="mt-1 text-xs leading-relaxed text-slate-400">{event.category}</p>}
                 </li>
               ))}
             </ol>
           ) : (
             <EmptyState title="لا توجد أحداث محفوظة" hint="لا يتم إنشاء أحداث وهمية لملء الخط الزمني." />
           )}
-          {query.data.note_ar && <p className="text-xs text-slate-400">{query.data.note_ar}</p>}
+          {!query.data.degraded && query.data.note_ar && <p className="text-xs text-slate-400">{query.data.note_ar}</p>}
         </div>
       )}
     </section>

@@ -2540,6 +2540,10 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/src/sections/uiContractP1.serverShape.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/sections/useLabSubmission.ts",
     "kind": "web"
   },
@@ -2658,6 +2662,10 @@
   {
     "path": "frontend/src/spaceYCompat.static.test.ts",
     "kind": "tests"
+  },
+  {
+    "path": "frontend/src/test/fixtures/uiContractP1.server.json",
+    "kind": "web"
   },
   {
     "path": "frontend/src/test/setup.ts",
@@ -14625,6 +14633,10 @@
   },
   {
     "path": "tests_v9/test_tts_voice_delivery_receipt.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_ui_contract_p1_server_fixtures.py",
     "kind": "tests"
   },
   {
