@@ -11403,3 +11403,8 @@ The full local unit run exposed two additional test defects. The requirements co
 - **القرار:** الخيار (أ) الذي أوصيتُ به، بتفويض المالك («قوم بعمل اللازم و ماتراه صحيح»): أُزيل `POST /api/v1/calibration/{region}/evidence` و`POST /{region}/adapt` من `services/sahool-platform/api/routers/calibration.py`. كلاهما يحسب من حمولة يرسلها العميل ولا يحفظ شيئاً، وبديلاهما يقرآن النتائج المحفوظة: `GET {region}/evidence/persisted` و`POST {region}/adapt-from-evidence` (+ `/apply`).
 - **السبب:** دمج main `7033d4fc` رفع مسارات النطاق فوق السقف (623). بعد التقاعد 619 ≤ 623، والسقف لم يُرفَع.
 - **الأثر:** حُذف الصفّان من `config/endpoint_ui_coverage.json` و`docs/architecture/platform_extraction_map.json` (ونُقلت مراسي الأسطر) و`docs/capability-registry/domains/decision.yaml`. تلميح `CalibrationPage.tsx` يشير الآن إلى المسار المحفوظ. فجوة `CALIBRATION-UI-COVERAGE-EVIDENCE-OVERCLAIMS-01` صارت partial.
+
+## 2026-12-07 — قرار المالك على خيط RAW في #1766 مسجَّل وحُلَّ الخيط
+
+- **المصدر:** `decisions/ledger.md` (2026-12-07، تفعيل RAW ودفتر المياه)؛ الردّ على الخيط `4829921725`.
+- **التغيير:** سطر حالة `IRRIGATION-RAW-ACTIVATION-IGNORED-WHEN-LEDGER-HAS-THRESHOLD-01` يذكر القرار ويبقى partial.
