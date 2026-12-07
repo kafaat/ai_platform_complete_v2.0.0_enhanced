@@ -14,13 +14,13 @@ export interface CatalogComponent {
   capabilityCount: number;
 }
 
-export const PLATFORM_CATALOG_FINGERPRINT = 'c3ea38e6ad5a626890bc7b55f05b5a4c6023d2c753876325b8b57967a294b1f0';
+export const PLATFORM_CATALOG_FINGERPRINT = 'eb8cc079cea655b7c5a11250712d9f24346016b6aa3a14b5ed33fc518c4a4a25';
 
 export const PLATFORM_CATALOG_COUNTS = {
   "backend_components": 33,
   "capabilities": 844,
   "capabilities_approval_gated": 6,
-  "capabilities_field_scoped": 99,
+  "capabilities_field_scoped": 100,
   "capabilities_idempotent": 76,
   "capabilities_season_scoped": 10,
   "capabilities_tenant_scoped": 481,
@@ -30,7 +30,7 @@ export const PLATFORM_CATALOG_COUNTS = {
   "indicator_products": 34,
   "ownership_conflicts": 0,
   "route_rows": 1179,
-  "ui_waivers": 53,
+  "ui_waivers": 54,
   "unique_method_path": 1056
 } as const;
 
