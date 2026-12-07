@@ -6126,7 +6126,7 @@
       "function": "read_historical_weather",
       "method": "GET",
       "path": "/api/v1/weather/history/records",
-      "line": 171,
+      "line": 172,
       "route_key": "api/routers/operational_truth.py::GET /api/v1/weather/history/records::read_historical_weather",
       "target_owner": "sahool-platform",
       "owner_type": "domain-owner-truth-ledger"
@@ -6136,7 +6136,7 @@
       "function": "historical_weather_coverage",
       "method": "GET",
       "path": "/api/v1/weather/history/coverage",
-      "line": 202,
+      "line": 203,
       "route_key": "api/routers/operational_truth.py::GET /api/v1/weather/history/coverage::historical_weather_coverage",
       "target_owner": "sahool-platform",
       "owner_type": "domain-owner-truth-ledger"
@@ -6146,7 +6146,7 @@
       "function": "record_erp_reconciliation",
       "method": "POST",
       "path": "/api/v1/erp/reconciliations",
-      "line": 221,
+      "line": 222,
       "route_key": "api/routers/operational_truth.py::POST /api/v1/erp/reconciliations::record_erp_reconciliation",
       "target_owner": "sahool-platform",
       "owner_type": "domain-owner-truth-ledger"
@@ -6156,7 +6156,7 @@
       "function": "list_erp_reconciliations",
       "method": "GET",
       "path": "/api/v1/erp/reconciliations",
-      "line": 304,
+      "line": 305,
       "route_key": "api/routers/operational_truth.py::GET /api/v1/erp/reconciliations::list_erp_reconciliations",
       "target_owner": "sahool-platform",
       "owner_type": "domain-owner-truth-ledger"

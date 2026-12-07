@@ -805,10 +805,10 @@ sahool-platform,services/sahool-platform/api/routers/onboarding.py,30,GET,/api/v
 sahool-platform,services/sahool-platform/api/routers/onboarding.py,41,POST,/api/v1/onboarding/responses,submit_onboarding,versioned
 sahool-platform,services/sahool-platform/api/routers/onboarding.py,93,GET,/api/v1/onboarding/responses,list_onboarding,versioned
 sahool-platform,services/sahool-platform/api/routers/operational_truth.py,96,POST,/api/v1/weather/history/records,ingest_historical_weather,versioned
-sahool-platform,services/sahool-platform/api/routers/operational_truth.py,172,GET,/api/v1/weather/history/records,read_historical_weather,versioned
-sahool-platform,services/sahool-platform/api/routers/operational_truth.py,203,GET,/api/v1/weather/history/coverage,historical_weather_coverage,versioned
-sahool-platform,services/sahool-platform/api/routers/operational_truth.py,222,POST,/api/v1/erp/reconciliations,record_erp_reconciliation,versioned
-sahool-platform,services/sahool-platform/api/routers/operational_truth.py,305,GET,/api/v1/erp/reconciliations,list_erp_reconciliations,versioned
+sahool-platform,services/sahool-platform/api/routers/operational_truth.py,173,GET,/api/v1/weather/history/records,read_historical_weather,versioned
+sahool-platform,services/sahool-platform/api/routers/operational_truth.py,204,GET,/api/v1/weather/history/coverage,historical_weather_coverage,versioned
+sahool-platform,services/sahool-platform/api/routers/operational_truth.py,223,POST,/api/v1/erp/reconciliations,record_erp_reconciliation,versioned
+sahool-platform,services/sahool-platform/api/routers/operational_truth.py,306,GET,/api/v1/erp/reconciliations,list_erp_reconciliations,versioned
 sahool-platform,services/sahool-platform/api/routers/operations.py,89,GET,/api/v1/operations/summary,operations_summary_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/orchard.py,24,GET,/api/v1/orchard/plan,orchard_plan_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/orchard.py,30,GET,/api/v1/orchard/economics,orchard_economics_endpoint,versioned

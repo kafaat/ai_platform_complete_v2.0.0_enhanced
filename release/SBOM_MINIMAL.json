@@ -5285,7 +5285,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1b04840dbf3556d4dbc912ea0adaabecb39bf340df675d8b3570214e14e15138"
+          "content": "af725ef273f07f9642ece8c013a7e22722cf06d2fb878144d62c31d100745fa3"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -10315,7 +10315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "954a2242035dfc2f86196eb4e8706a2cf1ca9f5dbc20ab568784b3db9aba72da"
+          "content": "97631255fe5fcd8b3a0454dd94010a1b1953a5ff98d54383272003f65cf1af11"
         }
       ],
       "name": "migrations/v266_scout_photo_detection_link_events.sql",
@@ -10325,7 +10325,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4e7a84ced3b8435be15df45837199e09c262cfa09464333c1eaa538bf82977fc"
+          "content": "d01336f43995ff46670ecbc6bbfb2824e73d9b56b5b01f306a74079e01d671e5"
         }
       ],
       "name": "migrations/v267_scout_photo_lab_sample_links.sql",
@@ -10335,7 +10335,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f38c31439302f93683106731e7f5fc22d40ecc9cba1da55f66f8d5be49a50aed"
+          "content": "a3fa6a3bb70ff226c1e95e55b484eacfe289949f715d31d7d2ef4dbe20a62118"
         }
       ],
       "name": "migrations/v268_scout_photo_human_review.sql",
@@ -10345,7 +10345,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "adb319a2590959b5861f6f51a7261783f0a0eb414fc5a99056f4c21fb143607a"
+          "content": "2c662ab9f62752389f09420cc7cbfae876e9e620ecd05ce5e6b62442f7590410"
         }
       ],
       "name": "migrations/v269_scout_plant_tissue_chain.sql",
@@ -28605,7 +28605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6f625c15b6347d3a77dfdf6862f61fd624789f01bd6276ff4f82bc8494ad4fd1"
+          "content": "e9d8697f8223151703ca972fb30cfcde1d275cd733c99ee3b85cce12071f9551"
         }
       ],
       "name": "services/sahool-platform/api/routers/drawing_features.py",
@@ -29245,7 +29245,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c18ba36c5284cba07fa2e5450d955919bc580b2eb588937a56b8360c6413f725"
+          "content": "75c2995c4bb53e5fe014087240a77eb9bb0e6c39c95e5e2148a594afcc771d2f"
         }
       ],
       "name": "services/sahool-platform/api/routers/operational_truth.py",

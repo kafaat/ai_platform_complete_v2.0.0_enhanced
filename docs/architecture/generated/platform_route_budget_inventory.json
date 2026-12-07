@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 623
   },
-  "inventory_sha256": "73b6cf7820ff71f95c727e6c9c16fd61dfbeae7b35536b0c615c9c6a4c39eeee",
+  "inventory_sha256": "277cd793422ec4cafa272a5f4f7178d4c0a2fd5e76cb44e9d748c7820756b434",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "5f56aa32c6fff92cb738f8c02e4d252896bd197936a3ebdd3732441da2ede16e"
+    "policy_sha256": "3aa37d1b8d309b69af10a7977d9fbcb29d434c76598f8bffb7ec40d35c043967"
   },
   "routes": [
     {
@@ -834,7 +834,7 @@
     {
       "classification": "domain",
       "function": "list_erp_reconciliations",
-      "line": 304,
+      "line": 305,
       "method": "GET",
       "path": "/api/v1/erp/reconciliations",
       "source": "api/routers/operational_truth.py"
@@ -2370,7 +2370,7 @@
     {
       "classification": "domain",
       "function": "historical_weather_coverage",
-      "line": 202,
+      "line": 203,
       "method": "GET",
       "path": "/api/v1/weather/history/coverage",
       "source": "api/routers/operational_truth.py"
@@ -2378,7 +2378,7 @@
     {
       "classification": "domain",
       "function": "read_historical_weather",
-      "line": 171,
+      "line": 172,
       "method": "GET",
       "path": "/api/v1/weather/history/records",
       "source": "api/routers/operational_truth.py"
@@ -3330,7 +3330,7 @@
     {
       "classification": "domain",
       "function": "record_erp_reconciliation",
-      "line": 221,
+      "line": 222,
       "method": "POST",
       "path": "/api/v1/erp/reconciliations",
       "source": "api/routers/operational_truth.py"

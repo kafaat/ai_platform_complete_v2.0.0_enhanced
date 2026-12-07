@@ -7256,7 +7256,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/operational_truth.py",
-    "line": 172,
+    "line": 173,
     "method": "GET",
     "path": "/api/v1/weather/history/records",
     "handler": "read_historical_weather",
@@ -7265,7 +7265,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/operational_truth.py",
-    "line": 203,
+    "line": 204,
     "method": "GET",
     "path": "/api/v1/weather/history/coverage",
     "handler": "historical_weather_coverage",
@@ -7274,7 +7274,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/operational_truth.py",
-    "line": 222,
+    "line": 223,
     "method": "POST",
     "path": "/api/v1/erp/reconciliations",
     "handler": "record_erp_reconciliation",
@@ -7283,7 +7283,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/operational_truth.py",
-    "line": 305,
+    "line": 306,
     "method": "GET",
     "path": "/api/v1/erp/reconciliations",
     "handler": "list_erp_reconciliations",

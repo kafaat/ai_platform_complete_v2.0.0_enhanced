@@ -6776,5 +6776,28 @@
         ]
       }
     ]
+  },
+  {
+    "path": "tests_v9/test_weather_replay_http_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "WX-003",
+        "score": 11,
+        "signals": [
+          "content:historical weather",
+          "content:Weather history",
+          "dedup:Weather history=weather history"
+        ]
+      },
+      {
+        "capability_id": "FM-002",
+        "score": 9,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      }
+    ]
   }
 ]

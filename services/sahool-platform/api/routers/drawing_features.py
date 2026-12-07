@@ -264,7 +264,7 @@ async def _validate_topology_postgis(
           FROM fields f
           WHERE f.tenant_id = $3::uuid AND f.field_id = $2
           LIMIT 1
-        ), overlaps AS (
+        ), zone_overlaps AS (
           SELECT
             COUNT(*)::int AS overlap_count,
             COALESCE(SUM(ST_Area(ST_Intersection(
@@ -288,8 +288,8 @@ async def _validate_topology_postgis(
           GeometryType((SELECT geom FROM input)) AS geometry_type,
           ST_Area(ST_MakeValid((SELECT geom FROM input))::geography)::float AS area_m2,
           (SELECT within_field FROM parent_field) AS within_field,
-          (SELECT overlap_count FROM overlaps) AS overlap_count,
-          (SELECT overlap_area_m2 FROM overlaps) AS overlap_area_m2
+          (SELECT overlap_count FROM zone_overlaps) AS overlap_count,
+          (SELECT overlap_area_m2 FROM zone_overlaps) AS overlap_area_m2
         """,
         geometry_json,
         field_id,

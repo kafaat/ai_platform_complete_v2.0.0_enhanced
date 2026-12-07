@@ -15,26 +15,26 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7884,
+    "files_scanned": 7885,
     "files_by_kind": {
       "backend": 1321,
       "database": 376,
       "governance": 92,
       "mobile": 427,
       "other": 2286,
-      "tests": 2796,
+      "tests": 2797,
       "web": 586
     },
     "unmapped_artifacts": 3745,
-    "ambiguous_artifacts": 272,
+    "ambiguous_artifacts": 273,
     "files_by_reading": {
-      "python_functional": 4304,
+      "python_functional": 4305,
       "raw": 3580
     },
-    "test_dependency_files": 2141,
+    "test_dependency_files": 2142,
     "test_dependency_edges": 5889,
     "test_dependency_bounded_files": 1235,
-    "test_dependency_unresolved_relations": 591
+    "test_dependency_unresolved_relations": 595
   },
   "capabilities": [
     {
@@ -5168,6 +5168,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_weather_replay_http_live_pg.py",
+          "score": 9,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "tests_v9/test_weather_save_point_in_field_live_pg.py",
           "score": 9,
           "signals": [
@@ -5512,7 +5520,7 @@
         "events": 31,
         "web": 20,
         "mobile": 35,
-        "tests": 73,
+        "tests": 74,
         "governance": 0,
         "other_evidence": 32
       },
@@ -9993,7 +10001,16 @@
         }
       ],
       "mobile": [],
-      "tests": [],
+      "tests": [
+        {
+          "path": "tests_v9/test_drawing_topology_http_live_pg.py",
+          "score": 14,
+          "signals": [
+            "path:topology",
+            "content:topology"
+          ]
+        }
+      ],
       "governance": [],
       "other_evidence": [
         {
@@ -10016,11 +10033,11 @@
         "events": 0,
         "web": 1,
         "mobile": 0,
-        "tests": 0,
+        "tests": 1,
         "governance": 0,
         "other_evidence": 1
       },
-      "coverage_dimensions": 2,
+      "coverage_dimensions": 3,
       "mapped": true
     },
     {
@@ -32905,19 +32922,19 @@
       ],
       "routes": [
         {
-          "value": "/api/v1/erp/reconciliations @ services/sahool-platform/api/routers/operational_truth.py:221",
+          "value": "/api/v1/erp/reconciliations @ services/sahool-platform/api/routers/operational_truth.py:222",
           "score": 11
         },
         {
-          "value": "/api/v1/erp/reconciliations @ services/sahool-platform/api/routers/operational_truth.py:304",
+          "value": "/api/v1/erp/reconciliations @ services/sahool-platform/api/routers/operational_truth.py:305",
           "score": 11
         },
         {
-          "value": "/api/v1/weather/history/coverage @ services/sahool-platform/api/routers/operational_truth.py:202",
+          "value": "/api/v1/weather/history/coverage @ services/sahool-platform/api/routers/operational_truth.py:203",
           "score": 11
         },
         {
-          "value": "/api/v1/weather/history/records @ services/sahool-platform/api/routers/operational_truth.py:171",
+          "value": "/api/v1/weather/history/records @ services/sahool-platform/api/routers/operational_truth.py:172",
           "score": 11
         },
         {
@@ -32957,7 +32974,7 @@
       "tests": [
         {
           "path": "tests_v9/test_weather_replay_http_live_pg.py",
-          "score": 8,
+          "score": 11,
           "signals": [
             "content:historical weather",
             "content:Weather history",
@@ -55851,6 +55868,29 @@
             "content:forecast",
             "content:Weather forecast",
             "dedup:Weather forecast=weather forecast"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "tests_v9/test_weather_replay_http_live_pg.py",
+      "kind": "tests",
+      "candidates": [
+        {
+          "capability_id": "WX-003",
+          "score": 11,
+          "signals": [
+            "content:historical weather",
+            "content:Weather history",
+            "dedup:Weather history=weather history"
+          ]
+        },
+        {
+          "capability_id": "FM-002",
+          "score": 9,
+          "signals": [
+            "content:farm",
+            "content:farms"
           ]
         }
       ]
@@ -85546,6 +85586,24 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_drawing_topology_http_live_pg.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "unresolved_dynamic_relation"
+      ],
+      "edges": [],
+      "unresolved": [
+        {
+          "line": 63,
+          "import": "api"
+        },
+        {
+          "line": 64,
+          "import": "core.canonical_schemas"
+        }
+      ]
+    },
+    {
       "test": "tests_v9/test_e2e_cdse_to_element84_switch_v31_4.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -105907,11 +105965,19 @@
       "edges": [],
       "unresolved": [
         {
-          "line": 27,
+          "line": 35,
           "import": "api"
         },
         {
-          "line": 28,
+          "line": 36,
+          "import": "core.canonical_schemas"
+        },
+        {
+          "line": 132,
+          "import": "api"
+        },
+        {
+          "line": 133,
           "import": "core.canonical_schemas"
         }
       ]

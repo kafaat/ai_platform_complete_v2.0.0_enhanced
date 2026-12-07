@@ -1353,7 +1353,7 @@ FM-007,test,tests_v9/test_resolve_inventory_edges.py,3,applied
 FM-007,test,tests_v9/test_unit_skip_inventory_guard.py,3,applied
 FM-007,test,tests_v9/test_v9_internal_tls_inventory.py,3,applied
 FM-007,ui,frontend/e2e/inventory-units.spec.ts,2,applied
-FM-008,api,GET /api/v1/erp/reconciliations @ services/sahool-platform/api/routers/operational_truth.py:305,2,applied
+FM-008,api,GET /api/v1/erp/reconciliations @ services/sahool-platform/api/routers/operational_truth.py:306,2,applied
 FM-008,api,GET /api/v1/farm-ledger/erp-projection/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:680,2,applied
 FM-008,api,GET /health @ services/odoo-bridge/routers/health.py:78,3,applied
 FM-008,api,GET /healthz @ services/odoo-bridge/routers/health.py:78,3,applied
@@ -1364,7 +1364,7 @@ FM-008,api,GET /v1/logs @ services/odoo-bridge/routers/catalog.py:50,3,applied
 FM-008,api,GET /v1/products @ services/odoo-bridge/routers/catalog.py:71,5,applied
 FM-008,api,GET /v1/readyz/capabilities @ services/odoo-bridge/routers/health.py:131,3,applied
 FM-008,api,GET /v1/suppliers @ services/odoo-bridge/routers/catalog.py:78,5,applied
-FM-008,api,POST /api/v1/erp/reconciliations @ services/sahool-platform/api/routers/operational_truth.py:222,2,applied
+FM-008,api,POST /api/v1/erp/reconciliations @ services/sahool-platform/api/routers/operational_truth.py:223,2,applied
 FM-008,api,POST /v1/sync @ services/odoo-bridge/routers/sync.py:122,3,applied
 FM-008,api,POST /v1/webhook/odoo @ services/odoo-bridge/routers/webhooks.py:23,3,applied
 FM-008,service,services/odoo-bridge/main.py,10,applied
@@ -2247,8 +2247,8 @@ SAT-006,api,GET /api/v1/fields/{field_id}/imagery/backfill/{run_id} @ services/s
 SAT-006,api,GET /api/v1/fields/{field_id}/imagery/timeline @ services/sahool-platform/api/routers/field_workspace_imagery.py:83,2,applied
 SAT-006,api,GET /api/v1/fields/{field_id}/unified-timeline @ services/sahool-platform/api/routers/field_workspace_timeline.py:30,2,applied
 SAT-006,api,GET /api/v1/weather/historical @ services/sahool-platform/api/routers/weather.py:1955,2,applied
-SAT-006,api,GET /api/v1/weather/history/coverage @ services/sahool-platform/api/routers/operational_truth.py:203,2,applied
-SAT-006,api,GET /api/v1/weather/history/records @ services/sahool-platform/api/routers/operational_truth.py:172,2,applied
+SAT-006,api,GET /api/v1/weather/history/coverage @ services/sahool-platform/api/routers/operational_truth.py:204,2,applied
+SAT-006,api,GET /api/v1/weather/history/records @ services/sahool-platform/api/routers/operational_truth.py:173,2,applied
 SAT-006,api,GET /v1/fields/{field_id}/cdse-thumbnail.png @ services/raster-service/routers/cdse_tiles.py:223,3,applied
 SAT-006,api,GET /v1/fields/{field_id}/imagery/backfill/{run_id} @ services/raster-service/routers/fields.py:660,3,applied
 SAT-006,api,GET /v1/fields/{field_id}/observation-timeline @ services/indicators-service/main.py:402,2,applied
@@ -2815,8 +2815,8 @@ WX-002,api,GET /api/v1/weather/forecast @ services/sahool-platform/api/routers/w
 WX-002,api,GET /v1/weather/forecast @ services/weather-service/main.py:31,3,applied
 WX-002,service,services/weather-service/main.py,10,applied
 WX-002,ui,frontend/src/sections/ReservoirBoosterNetworkCalculator.forecast.test.tsx,2,applied
-WX-003,api,GET /api/v1/weather/history/coverage @ services/sahool-platform/api/routers/operational_truth.py:203,4,applied
-WX-003,api,GET /api/v1/weather/history/records @ services/sahool-platform/api/routers/operational_truth.py:172,4,applied
+WX-003,api,GET /api/v1/weather/history/coverage @ services/sahool-platform/api/routers/operational_truth.py:204,4,applied
+WX-003,api,GET /api/v1/weather/history/records @ services/sahool-platform/api/routers/operational_truth.py:173,4,applied
 WX-003,api,GET /v1/weather/historical @ services/weather-service/main.py:32,3,applied
 WX-003,api,POST /api/v1/weather/history/records @ services/sahool-platform/api/routers/operational_truth.py:96,4,applied
 WX-003,service,services/weather-service/main.py,10,applied
