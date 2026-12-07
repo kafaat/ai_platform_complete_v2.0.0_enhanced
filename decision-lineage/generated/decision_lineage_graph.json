@@ -1819,7 +1819,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 442,
+      "evidence_count": 443,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -1831,6 +1831,7 @@
         "indicators-service",
         "knowledge-graph",
         "local-ai-rag",
+        "mcp_servers",
         "qdrant-seed",
         "rag-retrieval",
         "raster-service",
@@ -1985,6 +1986,7 @@
         "services/knowledge-graph/kg_store.py",
         "services/knowledge-graph/main.py",
         "services/local-ai-rag/main.py",
+        "services/mcp_servers/market_server.py",
         "services/qdrant-seed/list_review_candidates.py",
         "services/qdrant-seed/reindex.py",
         "services/rag-retrieval/reindex_manifest.py",
@@ -3724,7 +3726,7 @@
         "shared/federated_agent_runtime.py"
       ],
       "source_evidence_count": 217,
-      "target_evidence_count": 442,
+      "target_evidence_count": 443,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3771,7 +3773,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 442,
+      "source_evidence_count": 443,
       "target_evidence_count": 52,
       "static_supported": true,
       "runtime_verified": false
@@ -3982,5 +3984,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "54976b1c03d4bfa45303cdb79b594783a29197d41f27764065e3d5d22dc7c7c7"
+  "content_sha256": "6ab89f8927c12c0edcbfc2ec356608a7668cfdb3a2ec692caa0fafbd795561a3"
 }
