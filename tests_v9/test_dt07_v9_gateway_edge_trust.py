@@ -115,7 +115,9 @@ def test_the_helm_gateway_drops_client_edge_tokens_on_every_route():
     test green. The Helm gateway has no http-level proxy_params include (its nginx.conf only
     includes upstreams.conf and routes.conf), so every proxying location must include
     proxy_params.conf (which drops the header) or drop it itself. Helm injects no token."""
-    assert CLEAR_LINE in _strip_comments((HELM_GATEWAY / "proxy_params.conf").read_text(encoding="utf-8"))
+    assert CLEAR_LINE in _strip_comments(
+        (HELM_GATEWAY / "proxy_params.conf").read_text(encoding="utf-8")
+    )
     nginx_conf = _strip_comments((HELM_GATEWAY / "nginx.conf").read_text(encoding="utf-8"))
     assert "proxy_set_header" not in nginx_conf  # nothing at http/server level to inherit
     routes = _strip_comments((HELM_GATEWAY / "routes.conf").read_text(encoding="utf-8"))
