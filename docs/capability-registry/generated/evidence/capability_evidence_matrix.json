@@ -7195,6 +7195,7 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
+        "frontend/e2e/maphub-webgl.spec.ts",
         "services/scout-ingest-service/tests/test_media_live.py",
         "tests_v9/test_api_writes_persist_live_pg.py",
         "tests_v9/test_field_task_scouting_anomaly_live_pg.py",
@@ -7208,6 +7209,11 @@
       "promotion_preconditions_satisfied": false,
       "runtime_verified": false,
       "test_evidence_attribution": [
+        {
+          "evidence_type": "integration",
+          "path": "frontend/e2e/maphub-webgl.spec.ts",
+          "signal": "filename:e2e"
+        },
         {
           "evidence_type": "unit",
           "path": "mobile/sahool_app/test/features/advisor/pest_escalation_lineage_test.dart",

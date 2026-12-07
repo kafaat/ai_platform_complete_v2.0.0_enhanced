@@ -275,6 +275,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "31469bed92b341d1c6c3510a3e9b2ba38b5fa92d915adbd76b37d819495f64f3"
+        }
+      ],
+      "name": "frontend/e2e/frontend-closure-regressions.spec.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "0ad0876d8b2407a44de819d6230dd2ba8daf8184b62783a791d1e1ba1029ea92"
         }
       ],
@@ -305,7 +315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a7e466e57cb67a63486d9d01aed0b2013623de4808070d4f44f0c046a58be6e5"
+          "content": "9f90fd6851a17b9670996d26a028a56bc67bde37ae82721b86da6b29662d0e4f"
         }
       ],
       "name": "frontend/e2e/maphub-webgl.spec.ts",
@@ -3345,7 +3355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a7c213294fe6061374d9f78f3d7ec19cb3500e6a3a1983a3ade3599b0afa248f"
+          "content": "8f6aad96c7bd62b869a9bde214b8d74ef0d4e5dfd84cde0ae6fc77173dfa46ac"
         }
       ],
       "name": "frontend/src/hooks/useApi.ts",
@@ -3565,7 +3575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ba56d10c422e5705a00e52c949af9f398ae7d94875c5a2f0f0c582fe1dd963e6"
+          "content": "22f18d5277716256f8f2a632c5641f0716595eb6406490049fa77a9805f8393f"
         }
       ],
       "name": "frontend/src/hooks/useGisTemporalOps.ts",
@@ -3649,6 +3659,16 @@
         }
       ],
       "name": "frontend/src/hooks/useRecommendationsLifecycle.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5cd3ac36d79771f9ca47e0c3d36ade781b879f8d8cc53e3fdc335ea45575283c"
+        }
+      ],
+      "name": "frontend/src/hooks/useScopedSimulateWhatIf.test.tsx",
       "type": "file"
     },
     {
@@ -6225,6 +6245,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "b3a1d4b77b8601a8b0a0382c92ac9b8cbfc204e26c29d9f1286d62d3ae702554"
+        }
+      ],
+      "name": "frontend/src/sections/DecisionEvidenceCache.regression.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "7b30ce6ece8d936c087f7008499cdb5b97b4c585b8883e25e600960c45c1b677"
         }
       ],
@@ -6235,7 +6265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4d05d6a9ab387404f279daff08990fc57c69569e6acc9e930ecea0d3f105fee6"
+          "content": "cd3cba76bbf825415b37c1fa4e0d4f87fc01da5c2c3bd29568c2bf6a920dd527"
         }
       ],
       "name": "frontend/src/sections/DecisionStudioPage.test.tsx",
@@ -6245,7 +6275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "96b2ee194262b64bf6e42dd41d412adaa9326d15e16f1d5ecf74b9b6063f18be"
+          "content": "b9255a6e7a01c4552b984264307af21838bfc4dc1ae8096822fc4d2bad6dd96c"
         }
       ],
       "name": "frontend/src/sections/DecisionStudioPage.tsx",
@@ -6465,7 +6495,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "39c7344e75c942b4487bd98572f0c012e802a407da31a25533f4dfaf793587c7"
+          "content": "ddda2d31c31a0550d22729735879c55aa9cc4d6e0a127fd9828a4caac724a0d8"
         }
       ],
       "name": "frontend/src/sections/FieldWorkspaceDataPanels.tsx",
@@ -6535,7 +6565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "854a8f175c4b25d0c4a9a482ba8b6ee836ac01ad8d83da054a57bc188df06a42"
+          "content": "4a2ab60f29ce0d84247766540d442431b1eda6f3d5928734c6f1770009d9893f"
         }
       ],
       "name": "frontend/src/sections/FieldWorkspacePanels.behavior.test.tsx",
@@ -6625,7 +6655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0ae7db7c2d5064271395612411f88ebeba2c9d1c35d1fda606d2d8d76e392e4f"
+          "content": "ff59d65ded8f7ccd8cc0d1833c401fce5693f1dced12f3009d5e4576cc8ab493"
         }
       ],
       "name": "frontend/src/sections/FieldWorkspaceTimelinePanel.tsx",
@@ -8095,6 +8125,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "137b63fdb9679352c6fea9d10f0bf7326f7d8cf0b9b71866b383d6eaa1345b3b"
+        }
+      ],
+      "name": "frontend/src/sections/uiContractP1.serverShape.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "6005d0abb10eb722feaffcd09de6433a4c2f3a95931bc9bc9820710b802b9748"
         }
       ],
@@ -8195,7 +8235,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "256e8d70fd1fac8d4e5feb80f568203b0b4023a663678df8945225f529a53b5e"
+          "content": "8c6ae6f0e0527a5e9edb9a3a0a21052aeb1cd865c5bbe9c3a526c0bdf48f1eda"
         }
       ],
       "name": "frontend/src/services/api/fieldOperating.ts",
@@ -8215,7 +8255,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2e74e6787c8237fe16cfa6bd9f4e83914d863373c5e54aa9631d29a7e2fb46d2"
+          "content": "65ffc49035b1c8d9aded5ae1ab1dc6f7c4c69177bcc48cfed4df1b0c53eb59d3"
         }
       ],
       "name": "frontend/src/services/api/fieldTimeline.ts",
@@ -8415,7 +8455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "51a7a0dba2e14492e937c964c696b5b33f38200edf416eec5d8efb0d0117b70d"
+          "content": "83f492f47d450fd256f4a60586c066e9b30ad392530b19fc87b9527b2a90669c"
         }
       ],
       "name": "frontend/src/services/api.ts",
@@ -8519,6 +8559,16 @@
         }
       ],
       "name": "frontend/src/styles/operations.css",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "36e5eedd48c3470fd38270abbe7d1ffa1ac70ce495dca7bcc5aed86a3780bdf9"
+        }
+      ],
+      "name": "frontend/src/test/fixtures/uiContractP1.server.json",
       "type": "file"
     },
     {
