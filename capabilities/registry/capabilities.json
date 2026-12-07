@@ -1310,7 +1310,7 @@
         "GET /v1/terrain/status @ services/raster-service/routers/terrain_tiles.py:46",
         "GET /v1/terrain/tilejson @ services/raster-service/routers/terrain_tiles.py:111",
         "POST /v1/fields/{field_id}/soil/terrain-derivatives @ services/soil-service/routers/p2_products.py:69",
-        "POST /v1/terrain/slope @ services/raster-service/routers/analysis.py:153"
+        "POST /v1/terrain/slope @ services/raster-service/routers/analysis.py:156"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -1485,7 +1485,7 @@
         "POST /v1/activation/satellite_cdse/revoke @ services/decision-service/main.py:2031",
         "POST /v1/fields/{field_id}/process-cdse @ services/raster-service/routers/fields.py:831",
         "POST /v1/fields/{field_id}/process-from-stac @ services/raster-service/routers/fields.py:147",
-        "POST /v1/scenes/quality-score @ services/raster-service/routers/imagery.py:114",
+        "POST /v1/scenes/quality-score @ services/raster-service/routers/imagery.py:118",
         "POST /v1/stac/mosaicjson @ services/raster-service/routers/stac.py:33"
       ],
       "ui_consumers": [
@@ -1892,6 +1892,7 @@
         "services/sahool-platform/tests/test_historical_onboarding.py",
         "services/sahool-platform/tests/test_historical_season_context.py",
         "services/sahool-platform/tests/test_weather_field_timeline_link.py",
+        "services/weather-service/tests/test_historical_openapi_declares_model.py",
         "tests/security/test_phase22_rls_with_check_backfill.py",
         "tests_v9/test_async_backfill_scaffold_v30_6.py",
         "tests_v9/test_backfill_failure_reason_persisted.py",
@@ -1899,8 +1900,7 @@
         "tests_v9/test_backfill_scene_job_threadpool_v30_3.py",
         "tests_v9/test_backfill_worker_schema_drift_visibility_v31_2.py",
         "tests_v9/test_decision_review_backfill_verify.py",
-        "tests_v9/test_farm_access_backfill_diff.py",
-        "tests_v9/test_field_timeline_tenant_scope_live_pg.py"
+        "tests_v9/test_farm_access_backfill_diff.py"
       ],
       "runtime": {
         "metrics": [],
@@ -1939,7 +1939,7 @@
         "Farmonaut": "3"
       },
       "evidence_truncated": {
-        "tests": 6
+        "tests": 7
       }
     },
     {
@@ -1964,7 +1964,7 @@
         "GET /api/v1/rbac/preview-role-change @ services/sahool-platform/api/routers/rbac.py:52",
         "PATCH /v1/auth/users/{user_id}/role @ services/auth/routers/users.py:82",
         "POST /v1/auth/change-password @ services/auth/routers/registration.py:73",
-        "POST /v1/change/detect @ services/raster-service/routers/analysis.py:48",
+        "POST /v1/change/detect @ services/raster-service/routers/analysis.py:51",
         "POST /v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1158"
       ],
       "ui_consumers": [],
@@ -2114,7 +2114,7 @@
         "GET /readyz @ services/raster-service/routers/observability.py:198",
         "GET /runtime-identity @ services/raster-service/main.py:64",
         "GET /runtime-identity @ services/raster-tiler-service/main.py:11",
-        "GET /v1/cog/validate @ services/raster-service/routers/analysis.py:171",
+        "GET /v1/cog/validate @ services/raster-service/routers/analysis.py:174",
         "GET /v1/elevation/hillshade/{z}/{x}/{y}.png @ services/raster-service/routers/terrain_tiles.py:83",
         "GET /v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1366",
         "GET /v1/fields/{field_id}/cdse-thumbnail.png @ services/raster-service/routers/cdse_tiles.py:223",
@@ -2218,7 +2218,7 @@
       },
       "evidence_truncated": {
         "apis": 66,
-        "tests": 182
+        "tests": 186
       }
     },
     {
@@ -2697,6 +2697,7 @@
         "services/sahool-platform/tests/test_decision_provenance_producers.py",
         "services/sahool-platform/tests/test_edge_sync_detection_provenance.py",
         "services/sahool-platform/tests/test_season_spatial_provenance.py",
+        "services/weather-service/tests/test_archive_model_provenance.py",
         "services/weather-service/tests/test_canonical_weather_state.py",
         "services/weather-service/tests/test_provider_grid_cell_provenance.py",
         "tests/architecture/test_provenance_receipt_and_replay.py",
@@ -2708,6 +2709,7 @@
         "tests_v9/test_sot_provenance_guard.py",
         "tests_v9/test_v239_detection_provenance_live_pg.py",
         "tests_v9/test_water_ledger_et0_provenance_live_pg.py",
+        "tests_v9/test_water_ledger_rain_provenance.py",
         "tests_v9/test_wofost_weather_provenance.py"
       ],
       "runtime": {
@@ -2752,7 +2754,7 @@
           "path": "migrations/v279_water_ledger_et0_rain_provenance.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=0, tests=22, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=0, tests=24, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -3614,9 +3616,9 @@
         "GET /v1/fields/{field_id}/soil/salinity-assessment @ services/soil-service/routers/p2_products.py:169",
         "POST /api/v1/salinity/assess @ services/sahool-platform/api/routers/salinity.py:28",
         "POST /v1/fields/{field_id}/soil/salinity-assessment @ services/soil-service/routers/p2_products.py:107",
-        "POST /v1/salinity/calibrate @ services/raster-service/routers/analysis.py:193",
-        "POST /v1/salinity/classify @ services/raster-service/routers/analysis.py:186",
-        "POST /v1/sar/rvi @ services/raster-service/routers/analysis.py:124"
+        "POST /v1/salinity/calibrate @ services/raster-service/routers/analysis.py:196",
+        "POST /v1/salinity/classify @ services/raster-service/routers/analysis.py:189",
+        "POST /v1/sar/rvi @ services/raster-service/routers/analysis.py:127"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -6347,6 +6349,7 @@
       "ui_consumers": [],
       "mobile_consumers": [],
       "tests": [
+        "services/weather-service/tests/test_historical_openapi_declares_model.py",
         "tests_v9/test_export_openapi_strict.py"
       ],
       "runtime": {
@@ -6356,7 +6359,7 @@
         "audit_events": []
       },
       "evidence": [],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=1, tests=1, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=1, tests=2, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,

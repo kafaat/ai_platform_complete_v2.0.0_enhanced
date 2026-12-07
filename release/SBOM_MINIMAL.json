@@ -65,7 +65,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "faf786baf0b17664cacab4f9e3071e30c04943857b79718c3820118502e875e4"
+          "content": "94a623e5280a5ed69d0cb0cd04a5fc9ed879418118190cb5ffb6ac68a92086e8"
         }
       ],
       "name": "docker-compose.runtime-verification.yml",
@@ -175,7 +175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f779014f29f0ce9bdd4729baa4d4bee9b358b45a35e0e8ce26a569554c2dcd57"
+          "content": "4ae864e0eb4c3f84930a586b0f10b64c88008b5233adf180729c2c5e776fa8ff"
         }
       ],
       "name": "frontend/README.md",
@@ -1335,7 +1335,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d5b1e932b871d1ec58dd992bf5bd3c31408231e38d56fa9144dc3644b61659ba"
+          "content": "6b9753caa3ffa8c4d18ccb4ba81a5ce3ed66c385befdd7a8547b8a71a3b4f871"
+        }
+      ],
+      "name": "frontend/src/components/fieldsetup/SoilTestStep.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e7890e2e4fa969ae5849bb42ff0fa3ec91bcf0086400e5332783086deb3111ed"
         }
       ],
       "name": "frontend/src/components/fieldsetup/SoilTestStep.tsx",
@@ -3315,7 +3325,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4187ff6f4973c155e0c43f7afcb97b75bbcb9b37b4bf8a55317bdc87eed65885"
+          "content": "b4337cce44fcd9bf71ec5114dba5cbfda4ec6c389718686d0ebe9fb7dd4e3c80"
+        }
+      ],
+      "name": "frontend/src/hooks/useApi.serviceHealth.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a7c213294fe6061374d9f78f3d7ec19cb3500e6a3a1983a3ade3599b0afa248f"
         }
       ],
       "name": "frontend/src/hooks/useApi.ts",
@@ -4435,7 +4455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6f1d22aeef9f355d128bc3db47a78ff6d13e25e68232265d5510522129800a1a"
+          "content": "78fd9a9ff9a59e425323b8428dc7ae74cdaabba69a87a179ed801d3c1817db40"
         }
       ],
       "name": "frontend/src/lib/fieldFarmerMetrics.ts",
@@ -4699,6 +4719,26 @@
         }
       ],
       "name": "frontend/src/lib/fieldSeasonState.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cc74ba98e4afa4169f67d4404685382ca094b951987d2e9965073110eee9568e"
+        }
+      ],
+      "name": "frontend/src/lib/fieldSignals.test.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ffe535224d27effceee1e7b5982250d99e7b6c26149254505e41a22671689635"
+        }
+      ],
+      "name": "frontend/src/lib/fieldSignals.ts",
       "type": "file"
     },
     {
@@ -5285,7 +5325,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "af725ef273f07f9642ece8c013a7e22722cf06d2fb878144d62c31d100745fa3"
+          "content": "e614378c15abf69b1726ba53f27c0f8a798da208b2e0932af5bc8cc17efcde41"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -7035,7 +7075,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2521593651fd3f1cc6ad1efc4665eb2e1c1b7731f6af2b5e351bad9c480129ec"
+          "content": "b80a4d56005d13167c33954ac252ec60feb3c776891bc00e70b7eaae32ef5cee"
         }
       ],
       "name": "frontend/src/sections/MapHub.tsx",
@@ -7575,7 +7615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "148f9df2e1945664a04f7aeafd9b23ba1910ea530964337b9212bc9cc1e4dce5"
+          "content": "642419b6e6a9e456229b619fe0b2ee47fbf0b1ed8d18af6628d538b601094983"
         }
       ],
       "name": "frontend/src/sections/SettingsPage.tsx",
@@ -8545,7 +8585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "fc67e58a295716c86a7753e56dfe5f1b0c7a8c82b2ea644cc73c766b8eb3a892"
+          "content": "c82aecea88d54647fbe557134ea2cc599fa48cfe3b9f37a95f427619d5fc10ff"
         }
       ],
       "name": "frontend/vite.config.ts",
@@ -11865,7 +11905,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "767360bff1c833ed714de7cb92bb06690714058192d363ace2af0ea7c08c8644"
+          "content": "6df254d060a35976bd33f54f7722a20f2feae6e0cadd953fd724ba2a819a63d8"
         }
       ],
       "name": "mobile/sahool_app/ARCHITECTURE.md",
@@ -14735,7 +14775,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "81b14703384f431b4959374baa2ad46f78128bf089bee5255730a658b2e8ce0e"
+          "content": "772a8b6db2e262409a6ffb3c9d52dd2b029f6b63cc2ab0fbbd5b5d1591e1ae9e"
         }
       ],
       "name": "mobile/sahool_app/lib/features/lab_sampling/presentation/lab_results_screen.dart",
@@ -15625,7 +15665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7baa13627c8d0ce0af67246f9c60f7ff585d6ec92fe6ee8d02573667b5684b8e"
+          "content": "8adbcd5373d354128d01d30a439a12a621c8325c21156b3d150822b2e3995d77"
         }
       ],
       "name": "mobile/sahool_app/lib/features/satellite/data/satellite_models.dart",
@@ -15645,7 +15685,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "97f6933aadade6a84d96c359369f8ae4be49e05405aa598928782f96df735d62"
+          "content": "bc807849ab3f0524847acc8539422d575d141c9746998a27e0fe90b727b57af8"
         }
       ],
       "name": "mobile/sahool_app/lib/features/satellite/presentation/field_indicators_panel.dart",
@@ -17645,7 +17685,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "787803bf9d14a50ec4e44dc2e1527cc04a1fe1489f06f8ec261b34cac17c164e"
+          "content": "62c968a24f71f3388cb77afde1be8e7a48ce014eb4ab5878c209ee8365e50e5d"
         }
       ],
       "name": "mobile/sahool_app/test/features/lab_sampling/lab_screens_test.dart",
@@ -18125,6 +18165,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "a54af59c4a3da457433ec423ebe0656409ac83dfce4a70633f293dac55941e00"
+        }
+      ],
+      "name": "mobile/sahool_app/test/features/satellite/health_label_test.dart",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "4faece1b2e7512c841a1bfeae87a73da596da4acf353d95ca9425f7313c7c430"
         }
       ],
@@ -18485,7 +18535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b5c048578b41bce739a9559e0c5dda48790a5a46badb0ff3a5922a0238ea6f72"
+          "content": "0673caaaabda813b697911070241b8aa6e80d95c5dffc5ce453f8c1931910448"
         }
       ],
       "name": "services/actuator-service/actuator_runtime.py",
@@ -18645,7 +18695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7b27d8c6d26240732fcdc5f6a59df8a794a4e5d44a1fef605b2fb5d5a4b8b7d6"
+          "content": "5ca6920ead93bed0cd738fd57531ed848bebd4da97df5795c957570a8f226334"
         }
       ],
       "name": "services/actuator-service/test_actuator_safety_audit_20261101.py",
@@ -19465,7 +19515,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b7679d95641bdba30dbafa23932464538a2a570f353e755cf73dd4d56aa706f3"
+          "content": "611edfe72fc14f598d357295d12dcbe280c8841249c749b07958e23537454088"
         }
       ],
       "name": "services/auth/main.py",
@@ -19505,7 +19555,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3a2295b8f5b116378fb7d1b78ce9a6b7eac0cb93914539b66b61279cb81c63ef"
+          "content": "0c90b0f911a144bda5661e0cb321379e164939092469cb8cb277e36f069c2f4f"
         }
       ],
       "name": "services/auth/otp.py",
@@ -19615,7 +19665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e40436550db89cc7df3c82fbc6bd4272940b17f9110278d00365c86b8223f1f9"
+          "content": "5b273bf99ba45783d3a9d66e1bdfc30f6e0c60264cce1e9bf733f8b212b435ba"
         }
       ],
       "name": "services/auth/routers/registration.py",
@@ -21195,7 +21245,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bae38541c9aeb29aff1075bdf1597305a2202e58f416d919c4bed0a0b4d1af31"
+          "content": "e8518276b9325a3fd04647fd036fb63ec6ca035ecd2ff8f972c6ffa176bdf2eb"
         }
       ],
       "name": "services/edge-inference/main.py",
@@ -21325,7 +21375,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3602ede823df99889ec096f6e117e54539daeba8b0c689f4566847117eaa14e9"
+          "content": "969adfbcc59ac69598b494fad1ca96ff9c618fbd684be96f57637546df5fde3c"
         }
       ],
       "name": "services/edge-inference/sync_service.py",
@@ -21385,7 +21435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "acaf03fcd4edbce7ccd78edec4430fa9a17e1876b360bf1d1e929a438982afa7"
+          "content": "da167789b1d02986766debd7db83d95b1adc1b618d492a1da55760ca8eb04497"
         }
       ],
       "name": "services/edge-inference/tests/test_model_artifact_gate_endpoints.py",
@@ -22275,7 +22325,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6eab250fb63a54fc9f2e2ff9cd995d9c235620237dd59f587d558e487778005e"
+          "content": "13e376d20ffce3a52a84d3bbfa0fcd3136d91aa51e954cf6c20b649ef8d4f62d"
         }
       ],
       "name": "services/local-ai-rag/main.py",
@@ -22565,7 +22615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7a8d5372f8c7d3fec690f5065b8a10b23a9b6e71a07f5fa9680a4b415f1ba098"
+          "content": "4c841d9a8bd668d17e8ee607180e3d4d3a62554761c5aea29ea5a3c86f705d71"
         }
       ],
       "name": "services/odoo-bridge/erp_provider.py",
@@ -22575,7 +22625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "564aeb4cb84ab555c95fdd1ad33d88b1564a4c8d93e3d67c66608fd6eda43cc3"
+          "content": "d37aea9c1d46329176100ef7f92244251469b802883e73e13b73c93acde2414a"
         }
       ],
       "name": "services/odoo-bridge/erp_runtime.py",
@@ -27825,7 +27875,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "26f2ef69cca498675d70723515dfb374c18f8924866b41c11de1bed8c6a2c084"
+          "content": "f791c3dd3599731cf5048e5b8ea0869cb01a6d7d1e79eb3ff07f957c78d6b670"
         }
       ],
       "name": "services/sahool-platform/api/main.py",
@@ -41015,7 +41065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b94d332222651873f5aae1b4f449fa3b3059ae2079147a1c878e2139eeceae18"
+          "content": "9bd927b48aee24986b14127bc52e5d373491013b1edbf4a1522256cc03c7b444"
         }
       ],
       "name": "services/supervisor-agent/main.py",
@@ -41155,7 +41205,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "90337ca3e588a5f97e41777a84eabe983cedefa6cd95e45a3abc799f390e5a17"
+          "content": "6cf4cb212c37bfd9408bcb4d234b6baadb2fb2036d691a916f8b843ac8587685"
         }
       ],
       "name": "services/supervisor-agent/test_ai_orchestration_forensic.py",
@@ -41525,7 +41575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "19511fc5e5cd0c700d44c7a98f549792a2986145e8d8ecd58dc650e55a67c940"
+          "content": "903ebefcc35fec7e56a78b3a73891028a4c983ebf3d91d3a50fd271a4ea31493"
         }
       ],
       "name": "services/vegetation-analysis-service/main.py",
@@ -41845,7 +41895,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c1d6fc04581bc1330e20b3981fe808eb6073cbbf651de857472ea9c24c38aa68"
+          "content": "6fb2790c4c1df5eda759915a4ff486a5bfb46ca43c872b3016f71517b6804607"
         }
       ],
       "name": "services/vegetation-analysis-service/test_timeseries_honesty.py",
@@ -41855,7 +41905,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "716b74646b5b0d4b8919a9680e5c04213d79605a65ac05a9ffd13fcea3347fb3"
+          "content": "75493282921aa89ae0315aa1b600d317ab6a1630d97c050d9bd833188caa3456"
         }
       ],
       "name": "services/vegetation-analysis-service/test_vegetation_event_admission.py",
@@ -41925,7 +41975,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4f2c77b6fabfb598d9d4b4f6dfa0309ddaf5e3c4208bf5e1ec982396e926d55a"
+          "content": "a9db4c5159c76891a29feb140c9716dae21a5c504143b989c2024c95379b015b"
         }
       ],
       "name": "services/vegetation-analysis-service/vegetation_runtime.py",
@@ -41955,7 +42005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2f1362679c68b26bb9401f571773781b281dabfd45851d3e990324b8d100d07b"
+          "content": "49b6e8e378a1bdd216075fa5785750fffe3b3896c8b2dae7635b82e89d42630c"
         }
       ],
       "name": "services/video-processor/main.py",
@@ -44395,7 +44445,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "094ab810e078c92ed5db455694573f52a69abf9135c98e72176fdafa4a30756e"
+          "content": "5683a8dfc1c29f6b7c6b71998d08091791f8738f69531e8b22f0f54e9ac84583"
         }
       ],
       "name": "shared/security/cors_policy.py",
@@ -44715,7 +44765,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "934e18aa8d9b4f628a227f6ff668e6b26c1fef56b44cc44d1e4c6a18dd827313"
+          "content": "eac1006a33a5aa42745195142c87abace26c25d4514af2123ed702877bd56099"
         }
       ],
       "name": "shared/wofost/engine.py",
