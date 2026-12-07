@@ -10105,3 +10105,24 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `services/sahool-platform/api/calibration_ingest.py` `record_irrigation_calibration` يربط التفعيل بـ`review_id` ويتحقّق من بصمة المسوّدة وصلاحيّة الإيصال، لكنّه لا يقيّد الإيصال بحقلٍ واحد. استهلاك الإيصال الأحاديّ (`ux_calibration_audit_stress_consumption`) يخصّ تطبيق التكيّف الإقليميّ لا تفعيل RAW.
 - **الأثر:** مراجعة دفعة نتائج لمنطقة تُجيز تفعيل الكسر نفسه على كلّ حقلٍ فيها حتّى انتهاء صلاحيّتها. قد يكون هذا المقصود (المعايرة إقليميّة)، لكن لا نصّ ولا اختبار يثبته.
 - **المطلوب:** قرار: إمّا تثبيت السلوك نصّاً واختباراً، وإمّا حصر الإيصال في حقول الدفعة المراجَعة.
+
+## YIELD-PREDICTION-CALIBRATION-NOT-APPLIED-TO-LIVE-PREDICTIONS-01 — تقويم توقّع الغلّة لا يجد توقّعاً مختوماً، فلا يُطبَّق على التوقّعات الحيّة
+
+- **الحالة:** open — مُعلَن في متن #1766 («Still open»)؛ مُسجَّل من تدقيق الوكلاء المتوازي (gaps-08). غير مُصلَح.
+- **المصدر:** `services/sahool-platform/api/calibration_ingest.py` `evaluate_prediction_candidate` يقبل صفّاً فقط إن وُجد `predicted_yield_t_ha` مختوماً داخل التوصية المخزّنة (`find_stored_value(row["recommendation"], "predicted_yield_t_ha")`) ويطابق عمود النتيجة. و`git grep predicted_yield_t_ha` على الشيفرة غير الاختباريّة لا يجد كاتباً يختمه في التوصية: المواضع كلّها قرّاء (`routers/recommendations.py:543,604,646,674` و`learning_feedback.py:553,659` و`decision-service/persistence.py:797`).
+- **الأثر:** التقويم يُرجِع دائماً «أدلّة مستقلّة غير كافية»؛ لا يُطبَّق أيّ تصحيح على توقّعات الغلّة الحيّة. باقي ما ذكره المتن (درجات النماذج، تسميد الحقل، تحقّق الحقل) مفتوح كذلك ولم يُربط بمعرّفات فجوات هنا.
+- **المطلوب:** أن يختم منتِجُ توقّع الغلّة القيمةَ في التوصية حين يصدرها، ثمّ اختبار PG حيّ يُدرج توصية مختومة ونتيجةً ويبلغ `review_candidate`.
+
+## SCOPED-YIELD-CALIBRATION-HAS-NO-CONTEXT-PRODUCER-01 — تقويم الغلّة المحدَّد بالنطاق يرشّح بمفتاحٍ لا يكتبه أحد
+
+- **الحالة:** open — تدقيق الوكلاء المتوازي (pr1766-01). غير مُصلَح.
+- **المصدر:** `services/sahool-platform/api/routers/learning.py:48` يرشّح `r.provenance->'yield_prediction_context' = $3::jsonb`. و`git grep yield_prediction_context` (py/ts/tsx/sql) لا يجد غير هذا السطر؛ كاتبا التوصيات يحفظان `provenance` بلا هذا المفتاح (`routers/recommendations.py` و`routers/weather.py`). والواجهة (`frontend/src/hooks/useLearningEvidence.ts`) ترسل `crop_id` فقط، فلا يستعمل أحدٌ الوضع المحدَّد.
+- **الأثر:** `GET /api/v1/learning/prediction-calibration?region=…&model_version=…&cutoff=…` يُرجِع صفر صفوف دائماً. الاختبار الوحيد (`tests_v9/test_calibration_candidate_product_wiring.py`) يمرّر صفوفاً يدويّة ولا يشغّل SQL.
+- **المطلوب:** أن يكتب منتِج التوقّع `provenance.yield_prediction_context = {crop_id, region مطبَّعة, cultivar, model_version}`، مع اختبار على مستوى SQL أو PG حيّ.
+
+## CALIBRATION-UI-COVERAGE-EVIDENCE-OVERCLAIMS-01 — عقد تغطية الواجهة يعدّ ثلاثة مسارات معايرة مغطّاة بدليلٍ عامّ
+
+- **الحالة:** open — تدقيق الوكلاء المتوازي (ui-wiring-03). الصفوف الثلاثة قائمة على `main@33e7022c` قبل #1766. غير مُصلَح.
+- **المصدر:** `config/endpoint_ui_coverage.json` يضع `/api/v1/calibration/{region}/adapt` و`/adapt-from-evidence` و`/{region}/evidence` في العقد الملزِم بدليل `"/api/v1/calibration"`، وهو نصّ يظهر في كلّ نداء معايرة. ولا يستدعي أيّ ملفّ في `frontend/src` أو `mobile` المسارات الثلاثة (المستدعى هو `/adapt-from-evidence/apply` و`/evidence/review` و`/evidence/persisted`).
+- **الأثر:** البوّابة تعدّها مغطّاة كذباً. #1766 غيّر طلب `/adapt-from-evidence` (`review_id`) واستجابته (`review_gate`)، والواجهة تطبّق دون معاينة.
+- **لماذا لم يُنقل إلى الإعفاءات هنا:** حارس `test_no_waiver_has_real_ui_evidence` يبحث عن المقطع الحرفيّ الأخير في الملفّ نفسه، و`adapt` و`adapt-from-evidence` و`evidence` كلّها جزء من `/adapt-from-evidence/apply` و`/evidence/review` في `frontend/src/services/api/calibration.ts`، فيعدّ الإعفاء ديناً وهميّاً. الحلّ الصادق: ربط معاينة `/adapt-from-evidence` بـ`review_id` في منضدة المعايرة، أو تدقيق الحارس على الحدّ بعد المقطع، ثمّ دليل خاصّ بكلّ مسار.

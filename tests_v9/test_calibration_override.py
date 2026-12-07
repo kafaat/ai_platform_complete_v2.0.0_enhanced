@@ -124,7 +124,7 @@ async def test_adaptation_writes_against_existing_override(monkeypatch, persiste
     user = SimpleNamespace(tenant_id="tenant-a", user_id="reviewer")
     from api.api_models import AdaptApplyRequest
 
-    request = AdaptApplyRequest(confirm=True, review_id=uuid4(), mean_stress_delta=-20.0)
+    request = AdaptApplyRequest(confirm=True, review_id=uuid4())
     if persisted is None:
         with pytest.raises(HTTPException) as error:
             await calibration.apply_region_adaptation_from_evidence("jawf", request, user)
@@ -206,13 +206,17 @@ async def test_field_activation_uses_the_applied_review_receipt(matches):
         "decision_id": "decision-1",
     }
 
+    latest = [None]
+
     class Conn:
         async def execute(self, *args):
             pass
 
         async def fetchrow(self, sql, *args):
             if "calibration_override" in sql:
-                return {"override_values": draft, "source_ar": "expert"}
+                return {"override_values": draft, "source_ar": "expert"} if draft else None
+            if "calibration_audit" in sql:
+                return latest[0]
             return None
 
         async def fetchval(self, sql, *args):
@@ -235,6 +239,24 @@ async def test_field_activation_uses_the_applied_review_receipt(matches):
     assert result["raw_fraction"] == 0.46
     assert result["evidence_sha256"] == "a" * 64
     assert result["adaptation_decision_id"] == "decision-1"
+
+    # The activation steers irrigation only while the regional override still holds its
+    # fraction: a new value or a revert retires it before valid_until (audit pr1766-02).
+    from api.calibration_ingest import resolve_irrigation_calibration
+
+    stored = {k: v for k, v in result.items() if k not in ("version", "action")}
+    latest[0] = {
+        "action": "irrigation_raw_activated",
+        "new_values": stored,
+        "audit_id": version,
+        "actor": "expert",
+    }
+    active = await resolve_irrigation_calibration(Conn(), "tenant-1", scope, now=now)
+    assert active and active["raw_fraction"] == 0.46
+    draft = {"raw_fraction": 0.50, "root_depth_m": 0.8}
+    assert await resolve_irrigation_calibration(Conn(), "tenant-1", scope, now=now) is None
+    draft = {}
+    assert await resolve_irrigation_calibration(Conn(), "tenant-1", scope, now=now) is None
 
 
 # ── RAW activation must say when it cannot take effect (hospital/Devin #1766) ──
@@ -269,3 +291,27 @@ async def test_raw_activation_reports_whether_the_recommendation_will_use_it(
     monkeypatch.setattr(irrigation_state_guard, "fetch_latest_ledger_row", latest)
     effect = await calibration_ingest.irrigation_calibration_effect(sentinel, "fld_1", None)
     assert (effect["takes_effect"], effect["reason"]) == expected
+
+
+# ── Inputs the server no longer honours are refused, not dropped (audit #1766) ──
+
+
+def test_review_based_adaptation_refuses_a_client_stress_delta():
+    from api.api_models import AdaptApplyRequest, AdaptFromEvidenceRequest
+    from pydantic import ValidationError
+
+    for model in (AdaptApplyRequest, AdaptFromEvidenceRequest):
+        with pytest.raises(ValidationError, match="derived from the reviewed cohort"):
+            model(mean_stress_delta=-20.0)
+        assert model().mean_stress_delta is None
+
+
+@pytest.mark.parametrize("field", ["predicted_stress_days", "observed_stress_days"])
+def test_outcome_stress_days_cannot_be_negative(field):
+    from api.routers.decision_record import OutcomeActualIn, OutcomePlannedIn
+    from pydantic import ValidationError
+
+    model = OutcomePlannedIn if field.startswith("predicted") else OutcomeActualIn
+    assert getattr(model(**{field: 0}), field) == 0
+    with pytest.raises(ValidationError):
+        model(**{field: -1})

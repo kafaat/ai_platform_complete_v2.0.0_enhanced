@@ -20,7 +20,7 @@ import {
   useDeleteRegionOverride, useApplyAdaptFromEvidence,
 } from '../hooks/useApi';
 import {
-  apiErrorMessage,
+  apiErrorMessage, calibrationErrorAr,
   type CalibrationProfile, type ResolvedCalibration,
   type CalibrationValuesInput, type CalibrationValidation,
 } from '../services/api';
@@ -303,7 +303,7 @@ export default function CalibrationWorkbenchPage() {
               ? 'طُبِّق التكيّف وأُدِيم — ظهر في المقارنة.'
               : `لم يُطبَّق التكيّف (الحالة: ${r.status}) — غير مؤهَّل/بلا تغيير. لا تطبيق خفيّ.`,
           }),
-        onError: (e) => setActionMsg({ ok: false, text: apiErrorMessage(e, 'تعذّر تطبيق التكيّف (بلا تأكيد/خارج الأمان/القاعدة غير متاحة).') }),
+        onError: (e) => setActionMsg({ ok: false, text: calibrationErrorAr(e) ?? apiErrorMessage(e, 'تعذّر تطبيق التكيّف (بلا تأكيد/خارج الأمان/القاعدة غير متاحة).') }),
       },
     );
   };
@@ -499,6 +499,9 @@ export default function CalibrationWorkbenchPage() {
                     {e.field && <span>الحقل: {e.field} · </span>}
                     {e.old_value !== undefined && <span>من {fmtNum(e.old_value)} ← </span>}
                     {e.new_value !== undefined && <span>إلى {fmtNum(e.new_value)} · </span>}
+                    {Array.from(new Set([...Object.keys(e.old_values ?? {}), ...Object.keys(e.new_values ?? {})])).map((k) => (
+                      <span key={k} dir="ltr">{k}: {fmtNum((e.old_values ?? {})[k])} → {fmtNum((e.new_values ?? {})[k])} · </span>
+                    ))}
                     {e.actor && <span>المنفّذ: {e.actor} · </span>}
                     {e.source_ar && <span className="text-sahool-text">{e.source_ar}</span>}
                   </div>

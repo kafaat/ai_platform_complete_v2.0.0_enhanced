@@ -186,8 +186,7 @@ export interface AdaptApplyInput {
   review_id?: string;
   confirm: boolean;                       // يجب أن يكون true (الخادم يرفض 422 بلا تأكيد)
   source_ar?:          string;
-  mean_stress_delta?:  number;
-  decision_id?:        string;
+  decision_id?:        string;               // الاتّجاه يُشتقّ من دفعة المراجعة على الخادم (review_id)
 }
 /** يُطبّق تكيّف المعايرة المحروس بالدليل المُدام (POST /{region}/adapt-from-evidence/apply).
  *  confirm=true إلزاميّ. يرمي عند الخطأ (422 بلا تأكيد/خارج الأمان، 503 DB). */
@@ -229,6 +228,9 @@ export const fetchCalibrationOverrides = (): Promise<CalibrationOverridesResult>
 // الشكل دفاعيّ (كلّ الحقول اختياريّة) لتفادي افتراض عقد غير مُثبَّت في هذا الفرع.
 export interface CalibrationAuditEntry {
   action?:     string;
+  // الخادم يُرجِع القيم كاملةً لكلّ قيد (_audit_row): old_values/new_values.
+  old_values?: Record<string, unknown> | null;
+  new_values?: Record<string, unknown> | null;
   field?:      string;
   old_value?:  unknown;
   new_value?:  unknown;
@@ -334,3 +336,22 @@ export const fetchPersistedEvidence = (region: string): Promise<PersistedEvidenc
   kongApi
     .get<PersistedEvidence>(`/api/v1/calibration/${encodeURIComponent(region)}/evidence/persisted`)
     .then(r => r.data);
+
+// رموز رفض المعايرة (calibration_ingest/calibration.py) ⇒ رسالة عربيّة وخطوة تالية.
+const CALIBRATION_ERRORS_AR: Record<string, string> = {
+  stress_cohort_review_not_found: 'المراجعة غير موجودة — أنشئ مراجعة دليل جديدة.',
+  stress_cohort_review_expired: 'انتهت صلاحيّة المراجعة — أنشئ مراجعة جديدة.',
+  stress_cohort_baseline_changed: 'تغيّرت القيم المعتمدة منذ المراجعة — أعد المراجعة على القيم الحاليّة.',
+  stress_cohort_review_consumed: 'استُعملت هذه المراجعة من قبل — كلّ مراجعة تُطبَّق مرّة واحدة.',
+  stress_cohort_changed: 'تغيّرت نتائج الدفعة منذ المراجعة — أعد المراجعة.',
+  calibration_override_changed: 'تغيّر التجاوز المُدام أثناء التطبيق — أعد تحميل الصفحة وحاول ثانية.',
+  review_outcomes_missing_or_out_of_scope: 'بعض النتائج غير موجودة أو خارج المنطقة.',
+  review_requires_paired_stress_days: 'كلّ نتيجة تحتاج أيّام إجهاد متوقّعة ومرصودة (أعداد صحيحة غير سالبة).',
+  review_requires_distinct_decisions: 'كلّ نتيجة يجب أن تتبع قراراً مختلفاً.',
+};
+
+/** يترجم رمز رفض المعايرة إن عُرف، وإلّا يعيد null فيُستعمل apiErrorMessage. */
+export function calibrationErrorAr(err: unknown): string | null {
+  const detail = (err as { response?: { data?: { detail?: unknown } } } | null)?.response?.data?.detail;
+  return typeof detail === 'string' && detail in CALIBRATION_ERRORS_AR ? CALIBRATION_ERRORS_AR[detail] : null;
+}

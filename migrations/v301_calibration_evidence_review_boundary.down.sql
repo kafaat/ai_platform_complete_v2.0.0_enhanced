@@ -2,7 +2,7 @@
 BEGIN;
 SET LOCAL lock_timeout = '15s';
 CREATE OR REPLACE FUNCTION fn_update_calibration_evidence()
-RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER AS $$
+RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE
     v_region VARCHAR(40);
     v_success BOOLEAN;

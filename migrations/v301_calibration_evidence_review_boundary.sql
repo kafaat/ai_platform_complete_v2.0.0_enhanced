@@ -5,7 +5,7 @@ SET LOCAL row_security = off;
 LOCK TABLE outcome_record IN SHARE ROW EXCLUSIVE MODE;
 
 CREATE OR REPLACE FUNCTION fn_update_calibration_evidence()
-RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER AS $$
+RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE
     v_region VARCHAR(40);
     v_success BOOLEAN;

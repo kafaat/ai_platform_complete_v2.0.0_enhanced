@@ -11180,3 +11180,10 @@ The full local unit run exposed two additional test defects. The requirements co
   - `read_stress_cohort` لا يرشّح `o.region` في SQL؛ يحدّد النطاق بمحافظة الحقل المطبَّعة، وأيّ منطقة مخزّنة يجب أن تُطبَّع إلى المفتاح نفسه (`'إب'` و`'ibb'` وNULL تُقبل، والمخالفة 409 `review_outcome_region_mismatch`). شاهد على PG حقيقيّ والاختبار القائم بثلاث صيغ.
   - Kc المزدوج يأخذ يوم السنة من `as_of` الإسقاط لا من `date.today()`.
   - نصّ الفجوة وسبب إعفاء RAW صُحّحا: التوصية لا تقرأ التفعيل إلّا لقيدٍ بلا TAW/RAW، والقيد اليوميّ الآليّ يحملهما دائماً.
+- **تدقيق الوكلاء المتوازي على #1766 — ما أُصلح:**
+  - `resolve_irrigation_calibration` لا يُرجِع تفعيل RAW إلّا إن طابق `raw_fraction` فيه التجاوزَ المُدام الحاليّ؛ تغيّر المسوّدة أو حذف التجاوز يُبطله.
+  - `mean_stress_delta` يُرفض من العميل في طلبَي التكيّف (يُشتقّ من دفعة المراجعة عبر `review_id`)، وأُزيل من نوع الواجهة `AdaptApplyInput`.
+  - دالّتا v301 (`SECURITY DEFINER`) تثبّتان `search_path = pg_catalog, public`.
+  - أيّام الإجهاد المتوقّعة والمرصودة `ge=0` على الخادم، وعدد صحيح غير سالب في النموذج (`stressDaysEntryValid`، الإدخال المخالف يحجب الإرسال برسالة صريحة).
+  - سجلّ تدقيق المعايرة في المنضدة يعرض `old_values`/`new_values` التي يرسلها الخادم فعلاً؛ ورموز رفض المراجعة تُعرض برسائل عربيّة (`calibrationErrorAr`).
+- سُجّلت: `YIELD-PREDICTION-CALIBRATION-NOT-APPLIED-TO-LIVE-PREDICTIONS-01` · `SCOPED-YIELD-CALIBRATION-HAS-NO-CONTEXT-PRODUCER-01` · `CALIBRATION-UI-COVERAGE-EVIDENCE-OVERCLAIMS-01`.

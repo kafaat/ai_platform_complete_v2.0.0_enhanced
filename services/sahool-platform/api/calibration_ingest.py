@@ -338,6 +338,20 @@ async def resolve_irrigation_calibration(conn, tenant_id, scope, *, now):
         values = json.loads(values)
     if datetime.fromisoformat(values["valid_until"]) <= now:
         return None
+    # An activation stands only while the region's validated override still holds the same
+    # RAW fraction: a revert or a new override must not leave old field activations steering
+    # irrigation until valid_until (audit pr1766-02).
+    saved = await conn.fetchrow(
+        """SELECT override_values FROM calibration_override
+           WHERE tenant_id=$1::uuid AND region=$2 AND validated""",
+        tenant_id,
+        scope["region"],
+    )
+    current = saved["override_values"] if saved else {}
+    if isinstance(current, str):
+        current = json.loads(current)
+    if (current or {}).get("raw_fraction") != values.get("raw_fraction"):
+        return None
     return {**values, "version": str(row["audit_id"]), "approved_by": row["actor"]}
 
 

@@ -1058,18 +1058,30 @@ class AdaptRequest(BaseModel):
     decision_id: str | None = None  # نَسَب: يربط التكيّف بسلسلة القرار/الدليل
 
 
+def _refuse_client_stress_delta(value: float | None) -> float | None:
+    # The direction is the reviewed cohort's mean (observed − predicted), derived on the
+    # server from review_id. A client value used to be accepted and silently dropped.
+    if value is not None:
+        raise ValueError("mean_stress_delta is derived from the reviewed cohort; send review_id")
+    return value
+
+
 class AdaptFromEvidenceRequest(BaseModel):
     review_id: UUID | None = None
-    mean_stress_delta: float | None = None  # متوسّط (مرصود − متنبَّأ) لأيّام الإجهاد
+    mean_stress_delta: float | None = None  # مرفوض إن أُرسل: يُشتقّ من دفعة المراجعة
     decision_id: str | None = None  # نَسَب: يربط التكيّف بسلسلة القرار/الدليل
+
+    _no_client_delta = field_validator("mean_stress_delta")(_refuse_client_stress_delta)
 
 
 class AdaptApplyRequest(BaseModel):
     review_id: UUID | None = None
-    mean_stress_delta: float | None = None  # إشارة الاتّجاه (مرصود − متنبَّأ)
+    mean_stress_delta: float | None = None  # مرفوض إن أُرسل: يُشتقّ من دفعة المراجعة
     decision_id: str | None = None  # نَسَب: يربط التطبيق بسلسلة القرار
     confirm: bool = False  # تأكيد صريح إلزاميّ (لا تطبيق عَرَضيّ — مبدأ الصدق)
     source_ar: str | None = None  # provenance؛ يُولَّد من الدليل إن غاب
+
+    _no_client_delta = field_validator("mean_stress_delta")(_refuse_client_stress_delta)
 
 
 class ProposeValuesRequest(BaseModel):

@@ -28,7 +28,7 @@ async def test_apply_requires_explicit_confirmation():
     with pytest.raises(HTTPException) as ei:
         await apply_region_adaptation_from_evidence(
             region="jawf",
-            req=AdaptApplyRequest(confirm=False, mean_stress_delta=2.0),
+            req=AdaptApplyRequest(confirm=False),
             user=_USER,
         )
     assert ei.value.status_code == 422

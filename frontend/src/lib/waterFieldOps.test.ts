@@ -5,6 +5,7 @@ import {
   build4rInput,
   buildIntegratedInput,
   buildOutcomeRecordInput,
+  stressDaysEntryValid,
   buildStressInput,
   buildWaterBalanceInput,
   buildWaterSamplePayload,
@@ -262,6 +263,15 @@ describe('buildOutcomeRecordInput — لا إدامة سجلّ فارغ؛ الف
   it('omits field_id when unknown (no fabricated linkage)', () => {
     const input = buildOutcomeRecordInput(outcomeForm({ actualYieldTHa: '2.4' }), null);
     expect(input).not.toHaveProperty('field_id');
+  });  it('stress days must be whole and non-negative; an invalid entry blocks the record', () => {
+    expect(buildOutcomeRecordInput(outcomeForm({ predictedStressDays: '3', observedStressDays: '0' }), 'f1'))
+      .toEqual({ planned: { predicted_stress_days: 3 }, actual: { observed_stress_days: 0 }, field_id: 'f1' });
+    expect(buildOutcomeRecordInput(outcomeForm({ actualIrrigationMm: '38', predictedStressDays: '2.5' }), 'f1')).toBeNull();
+    expect(buildOutcomeRecordInput(outcomeForm({ actualIrrigationMm: '38', observedStressDays: '-1' }), 'f1')).toBeNull();
+    expect(stressDaysEntryValid('')).toBe(true);
+    expect(stressDaysEntryValid('4')).toBe(true);
+    expect(stressDaysEntryValid('1.5')).toBe(false);
+    expect(stressDaysEntryValid('-2')).toBe(false);
   });
 });
 
