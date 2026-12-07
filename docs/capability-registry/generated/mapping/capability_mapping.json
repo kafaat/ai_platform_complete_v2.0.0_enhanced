@@ -15,7 +15,7 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7911,
+    "files_scanned": 7913,
     "files_by_kind": {
       "backend": 1322,
       "database": 378,
@@ -23,13 +23,13 @@
       "mobile": 427,
       "other": 2288,
       "tests": 2815,
-      "web": 589
+      "web": 591
     },
-    "unmapped_artifacts": 3763,
+    "unmapped_artifacts": 3765,
     "ambiguous_artifacts": 274,
     "files_by_reading": {
       "python_functional": 4322,
-      "raw": 3589
+      "raw": 3591
     },
     "test_dependency_files": 2157,
     "test_dependency_edges": 5943,
@@ -34668,6 +34668,10 @@
       "kind": "web"
     },
     {
+      "path": "frontend/src/components/fieldview/GisTemporalOpsCard.whatif.test.tsx",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/components/fieldview/HarvestTraceabilityCard.tsx",
       "kind": "web"
     },
@@ -36369,6 +36373,10 @@
     },
     {
       "path": "frontend/src/sections/IrrigationOpsPage.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/sections/IrrigationPlanPage.test.tsx",
       "kind": "web"
     },
     {

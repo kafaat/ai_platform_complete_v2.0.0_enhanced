@@ -1665,7 +1665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "716a9660fa97c80edfcad168c7d8229aca3f2dac44bf31c853ca1c2f36f32e96"
+          "content": "8ba833cab8c242fb0709701ed7a77705c2de06790f3b30c7c372cdcf54ddcdab"
         }
       ],
       "name": "frontend/src/components/fieldview/GisTemporalOpsCard.trial.test.tsx",
@@ -1675,10 +1675,20 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e3589b49d9d424d78660c989bdc635150da9d96fb8e29955c3c1114756f63966"
+          "content": "93a95e4af9371b351a15479238d1a59de47d0f2053c9c5d7de0c65f2c087ecf6"
         }
       ],
       "name": "frontend/src/components/fieldview/GisTemporalOpsCard.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f3bdee3a42320ed0017e522efc2385554ed1e51152ff9ed3904ee75b5e1f5664"
+        }
+      ],
+      "name": "frontend/src/components/fieldview/GisTemporalOpsCard.whatif.test.tsx",
       "type": "file"
     },
     {
@@ -3555,7 +3565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "520602dcfaa11b99ca8612b875ce96c7ed9f83a246c9726c21a7e6f2f4b35735"
+          "content": "ba56d10c422e5705a00e52c949af9f398ae7d94875c5a2f0f0c582fe1dd963e6"
         }
       ],
       "name": "frontend/src/hooks/useGisTemporalOps.ts",
@@ -4935,7 +4945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a6f8f8d20f38ceec1caf37f91447da33eba394fd69ab53dfe125b152bb19ed4f"
+          "content": "a73748c78e408888c56f2f45f2d678158ea1f0f7ad105d36a153ef52205ae99b"
         }
       ],
       "name": "frontend/src/lib/gisTemporalOps.test.ts",
@@ -4945,7 +4955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7d9f0ffbe282fd259ebf006133f77b2b074a7371feb71faef96398936e434d71"
+          "content": "3f56d9d5cadfde6e0ac54f89c7012bdfc0c35fe5aeb3368befdb7d3428af0bc5"
         }
       ],
       "name": "frontend/src/lib/gisTemporalOps.ts",
@@ -6905,7 +6915,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "481cdc051b224da41c73d9ae70661ee26049a6d11196ad1e0c218944393cbfe3"
+          "content": "8a490f81afa755a3a8633a9c0ee05c4ee24f5f0741106cb0652ef963ec0c31a7"
+        }
+      ],
+      "name": "frontend/src/sections/IrrigationPlanPage.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "29adfd490cc51a22ee9a245aba2275408cf03db08949e194672d02429acb681a"
         }
       ],
       "name": "frontend/src/sections/IrrigationPlanPage.tsx",
@@ -14605,7 +14625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "caa0aac0e021506bfcae2475c2afec076fd0277e3f9c4dd51560f8d734d2220b"
+          "content": "895bf561538ba583b2655d621ab7e6eba9b7e44931c26f7e27d11db2a025a879"
         }
       ],
       "name": "mobile/sahool_app/lib/features/irrigation/data/irrigation_models.dart",
@@ -14635,7 +14655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5ba33e45a3ccac2df2cb7f551aa1ef242ab2be10b33b4651cdcfe38db8e8a656"
+          "content": "28d2ae4251591d8de67e053c74b28e576218ee5e5fb74b76df8c04635db67bb3"
         }
       ],
       "name": "mobile/sahool_app/lib/features/irrigation/presentation/irrigation_format.dart",
@@ -14685,7 +14705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5d63d5d3d21b5077d684dab0c63a20f5a9b952ea7a67f8bac703cec9f1ce61b6"
+          "content": "60417141ada160adffb43cbce01789fb1d1c32a519dfa07a7c66a2b1b6e8d552"
         }
       ],
       "name": "mobile/sahool_app/lib/features/irrigation/presentation/ledger/water_ledger_screen.dart",
@@ -14695,7 +14715,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c9fa78227727aa7689924d552047a5e31f6fea404c50d7ba832eb62b96400c27"
+          "content": "f34619edb90bc6fbd371aadfded911d6783ba8b4994eb67d94be9e6c97ecf6d6"
         }
       ],
       "name": "mobile/sahool_app/lib/features/irrigation/presentation/plan/irrigation_plan_screen.dart",
@@ -17605,7 +17625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "098b74640fd36e98439dfff492c08a2f122489d6f445a9181fc72cb5cd469374"
+          "content": "05eab84ef6af1537254c33303d05ad2184ba7e8b1511665c4e28c75a0ca634ef"
         }
       ],
       "name": "mobile/sahool_app/test/features/irrigation/irrigation_plan_test.dart",
@@ -17655,7 +17675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3618930d5f5f72d2a01033bf1dbe9b1ff8adc0329e0237cd50a51ac71ce63a3d"
+          "content": "4ebb4596d94c74ddee198067f4e1dc977c6995dee332c85d7bcbd83a7aa9a4d7"
         }
       ],
       "name": "mobile/sahool_app/test/features/irrigation/water_ledger_test.dart",
@@ -29185,7 +29205,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d3908857921a8c83c58a9dcfd233ef36ed1feffb48cbfd01de58ae0719af6830"
+          "content": "5884fb2f4f7de5dcf6a84de9d655e4a1b425af055123d4df2d87661197a44c8e"
         }
       ],
       "name": "services/sahool-platform/api/routers/irrigation_plan.py",
@@ -29745,7 +29765,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "42246e0a93e4b9e0dce59a4e79622286c05955f6ec367547f3e91c61753504e2"
+          "content": "ce05b7127822fcfbbc44101fd817b77c538a6f0a0dc1458fd7a0c617406aaace"
         }
       ],
       "name": "services/sahool-platform/api/routers/simulate.py",
@@ -37095,7 +37115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dda93ad45c0d9a07e7a2c37c7c3d1d5cd3d4c3db32b6a888c2c334450b527dbf"
+          "content": "068b176adb989df8f07e8bd54373248474699c94e6a0a669db7f543d60ded332"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_plan_endpoint.py",

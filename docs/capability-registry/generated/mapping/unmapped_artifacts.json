@@ -496,6 +496,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/fieldview/GisTemporalOpsCard.whatif.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/fieldview/HarvestTraceabilityCard.tsx",
     "kind": "web"
   },
@@ -2197,6 +2201,10 @@
   },
   {
     "path": "frontend/src/sections/IrrigationOpsPage.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/IrrigationPlanPage.test.tsx",
     "kind": "web"
   },
   {
