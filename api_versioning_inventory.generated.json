@@ -6482,7 +6482,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/harvest_traceability.py",
-    "line": 240,
+    "line": 244,
     "method": "GET",
     "path": "/api/v1/harvest-lots/{harvest_lot_id}",
     "handler": "get_harvest_lot",
@@ -6491,7 +6491,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/harvest_traceability.py",
-    "line": 273,
+    "line": 277,
     "method": "POST",
     "path": "/api/v1/harvest-lots/{harvest_lot_id}/custody-events",
     "handler": "add_custody_event",
@@ -6500,7 +6500,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/harvest_traceability.py",
-    "line": 427,
+    "line": 431,
     "method": "GET",
     "path": "/api/v1/harvest-lots/{harvest_lot_id}/traceability",
     "handler": "get_traceability",
@@ -6806,7 +6806,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 202,
+    "line": 205,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/commissioning/authorize",
     "handler": "evaluate_execution_authorization",
@@ -6815,7 +6815,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 239,
+    "line": 252,
     "method": "GET",
     "path": "/api/v1/irrigation/engineering/manual-executions",
     "handler": "list_manual_executions",
@@ -6824,7 +6824,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 277,
+    "line": 290,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/manual-executions",
     "handler": "create_manual_execution",
@@ -6833,7 +6833,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 383,
+    "line": 396,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/manual-executions/{execution_id}/transition",
     "handler": "transition_manual_execution_endpoint",
@@ -6842,7 +6842,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 448,
+    "line": 461,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/manual-executions/{execution_id}/confirm",
     "handler": "confirm_manual_execution",
@@ -6851,7 +6851,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 541,
+    "line": 554,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/manual-executions/{execution_id}/verify",
     "handler": "verify_manual_execution",
@@ -6860,7 +6860,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 647,
+    "line": 660,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/manual-executions/{execution_id}/reconcile",
     "handler": "reconcile_manual_execution_to_water_ledger",
@@ -9506,7 +9506,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 60,
+    "line": 62,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/mobile-images/analyze",
     "handler": "mobile",
@@ -9515,7 +9515,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 78,
+    "line": 80,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/analog-estimate",
     "handler": "analog",
@@ -9524,7 +9524,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 96,
+    "line": 106,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/drainage-assessment",
     "handler": "drainage",
@@ -9533,7 +9533,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 116,
+    "line": 126,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/reclamation-assessment",
     "handler": "reclamation",
@@ -9542,7 +9542,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 154,
+    "line": 168,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/reclamation-economics",
     "handler": "economics",
@@ -9551,7 +9551,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 186,
+    "line": 201,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/mobile-images/latest",
     "handler": "get_mobile",
@@ -9560,7 +9560,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 193,
+    "line": 208,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/analog-estimate",
     "handler": "get_analog",
@@ -9569,7 +9569,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 200,
+    "line": 215,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/drainage-assessment",
     "handler": "get_drainage",
@@ -9578,7 +9578,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 207,
+    "line": 222,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/reclamation-assessment",
     "handler": "get_reclamation",
@@ -9587,7 +9587,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 214,
+    "line": 229,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/reclamation-economics",
     "handler": "get_economics",

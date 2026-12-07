@@ -150,7 +150,7 @@ irrigation_battery_systems,v174_energy_agricultural_microgrid_capability.sql,179
 irrigation_capability_graph_edges,v175_unified_irrigation_capability_graph.sql,180,True,False,False,0,False,True,0,0
 irrigation_capability_graph_nodes,v175_unified_irrigation_capability_graph.sql,180,True,False,False,0,False,True,0,0
 irrigation_closed_loop_records,v181_irrigation_closed_loop_learning_production_certification.sql,186,True,False,False,0,False,True,1,1
-irrigation_commissioning_certificates_v2,v186_irrx1_digital_commissioning_runtime.sql,191,True,False,False,0,False,True,1,1
+irrigation_commissioning_certificates_v2,v186_irrx1_digital_commissioning_runtime.sql,191,True,False,False,0,False,True,1,2
 irrigation_commissioning_certifications,v177_irrigation_commissioning_certification.sql,182,True,False,False,0,False,True,0,0
 irrigation_commissioning_evidence,v177_irrigation_commissioning_certification.sql,182,True,False,False,0,False,True,0,0
 irrigation_commissioning_tests_v2,v186_irrx1_digital_commissioning_runtime.sql,191,True,False,False,0,False,True,0,0

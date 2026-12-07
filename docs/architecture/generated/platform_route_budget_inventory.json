@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 623
   },
-  "inventory_sha256": "74f3257513b4cb6b56b64674f4e353adfbccb0d8250449475a0413e04cbe19e5",
+  "inventory_sha256": "611c604b058a0b0fa8916b5c6c10141e6d187819e4a6f8718f6133796c13efb9",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -1490,7 +1490,7 @@
     {
       "classification": "domain",
       "function": "get_harvest_lot",
-      "line": 239,
+      "line": 243,
       "method": "GET",
       "path": "/api/v1/harvest-lots/{harvest_lot_id}",
       "source": "api/routers/harvest_traceability.py"
@@ -1498,7 +1498,7 @@
     {
       "classification": "domain",
       "function": "get_traceability",
-      "line": 426,
+      "line": 430,
       "method": "GET",
       "path": "/api/v1/harvest-lots/{harvest_lot_id}/traceability",
       "source": "api/routers/harvest_traceability.py"
@@ -2610,7 +2610,7 @@
     {
       "classification": "domain",
       "function": "list_manual_executions",
-      "line": 238,
+      "line": 251,
       "method": "GET",
       "path": "/manual-executions",
       "source": "api/routers/irrigation_engineering.py"
@@ -3834,7 +3834,7 @@
     {
       "classification": "domain",
       "function": "add_custody_event",
-      "line": 268,
+      "line": 272,
       "method": "POST",
       "path": "/api/v1/harvest-lots/{harvest_lot_id}/custody-events",
       "source": "api/routers/harvest_traceability.py"
@@ -4458,7 +4458,7 @@
     {
       "classification": "domain",
       "function": "evaluate_execution_authorization",
-      "line": 201,
+      "line": 204,
       "method": "POST",
       "path": "/commissioning/authorize",
       "source": "api/routers/irrigation_engineering.py"
@@ -4674,7 +4674,7 @@
     {
       "classification": "domain",
       "function": "create_manual_execution",
-      "line": 276,
+      "line": 289,
       "method": "POST",
       "path": "/manual-executions",
       "source": "api/routers/irrigation_engineering.py"
@@ -4682,7 +4682,7 @@
     {
       "classification": "domain",
       "function": "confirm_manual_execution",
-      "line": 447,
+      "line": 460,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/confirm",
       "source": "api/routers/irrigation_engineering.py"
@@ -4690,7 +4690,7 @@
     {
       "classification": "domain",
       "function": "reconcile_manual_execution_to_water_ledger",
-      "line": 646,
+      "line": 659,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/reconcile",
       "source": "api/routers/irrigation_engineering.py"
@@ -4698,7 +4698,7 @@
     {
       "classification": "domain",
       "function": "transition_manual_execution_endpoint",
-      "line": 382,
+      "line": 395,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/transition",
       "source": "api/routers/irrigation_engineering.py"
@@ -4706,7 +4706,7 @@
     {
       "classification": "domain",
       "function": "verify_manual_execution",
-      "line": 537,
+      "line": 550,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/verify",
       "source": "api/routers/irrigation_engineering.py"

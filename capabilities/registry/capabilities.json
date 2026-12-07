@@ -457,7 +457,7 @@
       },
       "evidence_truncated": {
         "apis": 245,
-        "tests": 179,
+        "tests": 180,
         "mobile_consumers": 49
       }
     },
@@ -593,7 +593,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 21
+        "tests": 22
       }
     },
     {
@@ -754,13 +754,13 @@
         "GET /api/v1/orchard/economics @ services/sahool-platform/api/routers/orchard.py:30",
         "GET /api/v1/registry/cost-profiles @ services/sahool-platform/api/routers/registry.py:68",
         "GET /internal/field-tasks/tasks/{task_id}/cost-trace @ services/field-management-service/fm_task_costs.py:147",
-        "GET /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:214",
+        "GET /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:229",
         "POST /api/v1/crop-twin/decision/profit-aware @ services/sahool-platform/api/routers/crop_twin.py:618",
         "POST /api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:118",
         "POST /api/v1/farm-ledger/budgets @ services/sahool-platform/api/routers/farm_operations_ledger.py:464",
         "POST /api/v1/scenario/economics @ services/sahool-platform/api/routers/scenario.py:141",
         "POST /internal/seasons/{season_id}/costs @ services/scout-ingest-service/season_api.py:624",
-        "POST /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:154"
+        "POST /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:168"
       ],
       "ui_consumers": [
         "frontend/src/sections/TasksPage.cost.test.tsx"
@@ -1155,7 +1155,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 43
+        "tests": 44
       }
     },
     {
@@ -2697,6 +2697,7 @@
         "services/sahool-platform/tests/test_decision_provenance_producers.py",
         "services/sahool-platform/tests/test_edge_sync_detection_provenance.py",
         "services/sahool-platform/tests/test_season_spatial_provenance.py",
+        "services/soil-service/test_soil_observation_provenance.py",
         "services/weather-service/tests/test_archive_model_provenance.py",
         "services/weather-service/tests/test_canonical_weather_state.py",
         "services/weather-service/tests/test_provider_grid_cell_provenance.py",
@@ -2754,7 +2755,7 @@
           "path": "migrations/v279_water_ledger_et0_rain_provenance.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=0, tests=24, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=0, tests=25, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -3722,13 +3723,14 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "GET /v1/fields/{field_id}/soil/drainage-assessment @ services/soil-service/routers/p3_products.py:200",
-        "POST /v1/fields/{field_id}/soil/drainage-assessment @ services/soil-service/routers/p3_products.py:96"
+        "GET /v1/fields/{field_id}/soil/drainage-assessment @ services/soil-service/routers/p3_products.py:215",
+        "POST /v1/fields/{field_id}/soil/drainage-assessment @ services/soil-service/routers/p3_products.py:106"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
       "tests": [
-        "services/soil-service/test_farmland_drainage_design.py"
+        "services/soil-service/test_farmland_drainage_design.py",
+        "services/soil-service/test_reclamation_drainage_identity.py"
       ],
       "runtime": {
         "metrics": [],
@@ -3742,7 +3744,7 @@
           "path": "shared/contracts/soil/drainage_design.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=1, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=2, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -4967,7 +4969,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 26
+        "tests": 27
       }
     },
     {

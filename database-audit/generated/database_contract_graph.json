@@ -287,6 +287,7 @@
       "v297_hydraulic_source_node_water_source.sql",
       "v298_aquifer_reservation_settlement_guard.sql",
       "v304_water_ledger_rain_provenance.sql",
+      "v300_irrigation_commissioning_owner_ids.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -2005,14 +2006,14 @@
   ],
   "schema_version": 1,
   "summary": {
-    "manifest_entries": 288,
+    "manifest_entries": 289,
     "manifest_missing_count": 0,
     "policies": 244,
     "production_certified": false,
     "rls_enabled": 237,
     "rls_forced": 218,
     "runtime_verified": false,
-    "sql_files": 318,
+    "sql_files": 320,
     "tables": 367,
     "tenant_rls_gaps": 139,
     "tenant_tables": 348,
@@ -4698,7 +4699,8 @@
         "services/sahool-platform/api/routers/irrigation_engineering.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/routers/irrigation_engineering.py"
+        "services/sahool-platform/api/routers/irrigation_engineering.py",
+        "services/sahool-platform/tests/test_commissioning_owner_certificate.py"
       ],
       "created_in": "v186_irrx1_digital_commissioning_runtime.sql",
       "has_tenant_id": true,
