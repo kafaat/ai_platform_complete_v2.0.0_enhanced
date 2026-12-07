@@ -32,7 +32,7 @@
       "raw": 3612
     },
     "test_dependency_files": 2192,
-    "test_dependency_edges": 6066,
+    "test_dependency_edges": 6067,
     "test_dependency_bounded_files": 1273,
     "test_dependency_unresolved_relations": 604
   },
@@ -75800,14 +75800,19 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/soil-service/main.py",
+          "kind": "import",
+          "line": 9
+        },
+        {
           "source": "services/soil-service/routers/__init__.py",
           "kind": "import",
-          "line": 8
+          "line": 12
         },
         {
           "source": "services/soil-service/routers/p3_products.py",
           "kind": "import",
-          "line": 8
+          "line": 12
         }
       ],
       "unresolved": []
