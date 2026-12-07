@@ -26,7 +26,7 @@ def test_weather_service_is_runtime_not_documented_as_501_stub() -> None:
     for route in (
         'app.get("/v1/weather/current")',
         'app.get("/v1/weather/forecast")',
-        'app.get("/v1/weather/historical")',
+        'app.get("/v1/weather/historical"',
         'app.get("/v1/weather/operation-window")',
         'app.get("/v1/weather/tile-data/{z}/{x}/{y}")',
         'app.get("/v1/weather/wind-grid/{z}/{x}/{y}")',
