@@ -181,8 +181,8 @@ medium,sahool-platform,function,fetch_synced_operations,services/sahool-platform
 medium,sahool-platform,function,validate_response,services/sahool-platform/api/onboarding.py,244,0,review_before_delete,False,False,False
 medium,sahool-platform,function,run_field_bootstrap_once,services/sahool-platform/api/onboarding.py,490,0,review_before_delete,False,False,False
 medium,sahool-platform,function,prescription_to_csv,services/sahool-platform/api/prescriptions.py,383,0,review_before_delete,False,False,False
-medium,sahool-platform,function,get_field_terrain,services/sahool-platform/api/raster_service_client.py,533,0,review_before_delete,False,False,False
-medium,sahool-platform,function,season_state_scene,services/sahool-platform/api/raster_service_client.py,831,0,review_before_delete,False,False,False
+medium,sahool-platform,function,get_field_terrain,services/sahool-platform/api/raster_service_client.py,543,0,review_before_delete,False,False,False
+medium,sahool-platform,function,season_state_scene,services/sahool-platform/api/raster_service_client.py,841,0,review_before_delete,False,False,False
 medium,sahool-platform,function,record_canonical_context,services/sahool-platform/api/recommendations_hub.py,542,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_to_pdf_bytes,services/sahool-platform/api/reports.py,237,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_imagery_available_dates,services/sahool-platform/api/routers/fields.py,741,0,review_before_delete,False,False,False
