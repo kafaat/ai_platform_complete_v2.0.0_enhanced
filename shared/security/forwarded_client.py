@@ -41,6 +41,12 @@ equal to the configured secret (constant-time compare). Missing, wrong, duplicat
 the key is the connection address; JWT authentication and permissions are unaffected. nginx
 drops any client-sent copy (``proxy_params.conf``) and sets it only on platform locations.
 Resolver mode without a secret of at least 32 characters is a configuration error at import.
+The secret must match ``[A-Za-z0-9_-]{32,}``: nginx interpolates it inside a double-quoted
+``proxy_set_header`` (``nginx/nginx.v9.conf``), where ``"``, ``$`` or whitespace would break
+the directive or send a value the platform's copy does not equal; such a value is refused at
+import, like a short one, instead of failing every attestation silently. When a trusted peer
+sends X-Forwarded-For without a valid token, one warning per process names the peer (never
+the token) so an nginx/platform token mismatch is visible.
 The token is never logged or returned. Uvicorn runs with its default forwarded-allow-ips
 (127.0.0.1), so ``request.client`` is the TCP peer, not an address it rewrote.
 """
@@ -49,7 +55,9 @@ from __future__ import annotations
 
 import hmac
 import ipaddress
+import logging
 import os
+import re
 from collections.abc import Iterable
 from typing import Any
 
@@ -106,17 +114,26 @@ RESOLVER_ENABLED: bool = bool((os.getenv(_ENV) or "").strip())
 _EDGE_ENV = "PLATFORM_EDGE_TOKEN"
 EDGE_HEADER = "x-sahool-edge-token"
 _MIN_EDGE_TOKEN_LEN = 32
+#: Safe inside nginx's double-quoted ``proxy_set_header`` and in an HTTP header value.
+_EDGE_TOKEN_FORMAT = re.compile(rf"[A-Za-z0-9_-]{{{_MIN_EDGE_TOKEN_LEN},}}")
+_log = logging.getLogger(__name__)
 
 
 def parse_edge_token(value: str | None, *, required: bool) -> str | None:
-    """The configured edge secret; never echoed in an error."""
-    token = (value or "").strip()
-    if not token:
+    """The configured edge secret; never echoed in an error.
+
+    Not stripped: nginx's envsubst copies the value verbatim, so surrounding whitespace
+    would make the two sides differ. It is refused instead."""
+    token = value or ""
+    if not token.strip():
         if required:
             raise ValueError(f"{_EDGE_ENV} is required when {_ENV} is set (DT-07 edge mode)")
         return None
-    if len(token) < _MIN_EDGE_TOKEN_LEN:
-        raise ValueError(f"{_EDGE_ENV} must be at least {_MIN_EDGE_TOKEN_LEN} characters")
+    if not _EDGE_TOKEN_FORMAT.fullmatch(token):
+        raise ValueError(
+            f"{_EDGE_ENV} must be at least {_MIN_EDGE_TOKEN_LEN} characters of [A-Za-z0-9_-] "
+            "(nginx quotes it in proxy_set_header)"
+        )
     return token
 
 
@@ -210,12 +227,49 @@ def legacy_rate_client_key(request: Any) -> str:
     return request.headers.get("x-real-ip") or (getattr(client, "host", None) or UNKNOWN)
 
 
+_unattested_warned = False
+
+
+def _warn_unattested_forwarding(peer: str | None, edge_values: list[str], xff: list[str]) -> None:
+    """Once per process: a trusted peer forwarded a client without proving it is nginx.
+
+    The usual cause is a ``PLATFORM_EDGE_TOKEN`` mismatch between nginx and the platform,
+    which silently puts every client behind nginx in nginx's single bucket. The token and
+    the header values are never logged; only the peer and why attestation failed."""
+    global _unattested_warned
+    if _unattested_warned or not peer or not any(v.strip() for v in xff):
+        return
+    addr = _address(peer)
+    if addr is None or not _is_trusted(addr, TRUSTED_NETWORKS):
+        return
+    _unattested_warned = True
+    reason = (
+        "absent"
+        if not edge_values
+        else "duplicated"
+        if len(edge_values) > 1
+        else "not the configured value"
+    )
+    _log.warning(
+        "DT-07: trusted peer %s sent X-Forwarded-For but its %s header is %s; rate-limiting "
+        "on the peer address. Check that %s is identical for nginx and the platform. "
+        "Logged once per process.",
+        addr,
+        EDGE_HEADER,
+        reason,
+        _EDGE_ENV,
+    )
+
+
 def rate_client_key(request: Any) -> str:
     if not RESOLVER_ENABLED:
         return legacy_rate_client_key(request)
     client = getattr(request, "client", None)
     peer = getattr(client, "host", None) if client else None
-    if not edge_attested(request.headers.getlist(EDGE_HEADER), EDGE_TOKEN):
+    edge_values = request.headers.getlist(EDGE_HEADER)
+    xff = request.headers.getlist("x-forwarded-for")
+    if not edge_attested(edge_values, EDGE_TOKEN):
         # Not nginx (or not proven): the caller's own connection address, never its XFF.
+        _warn_unattested_forwarding(peer, edge_values, xff)
         return resolve_rate_client(peer, ())
-    return resolve_rate_client(peer, request.headers.getlist("x-forwarded-for"))
+    return resolve_rate_client(peer, xff)

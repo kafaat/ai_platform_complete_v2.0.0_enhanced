@@ -24,6 +24,8 @@ SECRET_NAMES = {
     "REDIS_PASSWORD",
     "MINIO_ROOT_PASSWORD",
     "GRAFANA_PASSWORD",
+    # DT-07: the nginx→platform edge attestation secret (shared/security/forwarded_client.py).
+    "PLATFORM_EDGE_TOKEN",
 }
 # DT-02 (live deep test 2026-12-06): a committed `gpu-build.vars` carried 54 secret values,
 # 7 of them named in SECRET_NAMES, and this guard passed because it only read assignments
@@ -45,8 +47,13 @@ ASSIGNMENT_SUFFIXES = {
     ".envrc",
 }
 # Templates document the variables a deployment must set; a placeholder there is the point.
-# Same treatment `.example` already had (lab 1764-v1: `.env.sample`/`.env.template` went red).
+# Lab 1764-v1: `.env.sample`/`.env.template` went red on the KEY=VALUE scan. These suffixes
+# skip ONLY that scan: an embedded private key or a placeholder JWT_PUBLIC_KEY in a template
+# is still a finding (review of #1764: exempting them from every check widened the guard's
+# blind spot beyond what main exempted).
 TEMPLATE_SUFFIXES = {".md", ".example", ".sample", ".template", ".dist", ".tmpl"}
+# Exempt from every check, exactly as on main: prose and the canonical `.example` templates.
+DOC_SUFFIXES = {".md", ".example"}
 SAFE_PREFIXES = ("$", "${", "<", "secret://", "vault://", "file://")
 PLACEHOLDER_WORDS = (
     "changeme",
@@ -98,10 +105,10 @@ for path in files:
     exempt_example = (
         any(part.startswith("test") for part in rel.parts)
         or "fixtures" in rel.parts
-        or rel.suffix.lower() in TEMPLATE_SUFFIXES
+        or rel.suffix in DOC_SUFFIXES
     )
     if not exempt_example:
-        assignment_surface = (
+        assignment_surface = rel.suffix.lower() not in TEMPLATE_SUFFIXES and (
             path.suffix.lower() in ASSIGNMENT_SUFFIXES
             or not path.suffix  # extensionless env/config files (`env`, `secrets`, …)
             or path.name.lower().startswith(".env")
