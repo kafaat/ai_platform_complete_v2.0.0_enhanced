@@ -1824,7 +1824,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 447,
+      "evidence_count": 448,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -1899,6 +1899,7 @@
         "migrations/v296_aquifer_budget_approver_authority.sql",
         "migrations/v301_calibration_evidence_review_boundary.down.sql",
         "migrations/v301_calibration_evidence_review_boundary.sql",
+        "migrations/v302_irrigation_raw_calibration_activation.sql",
         "migrations/v303_stress_cohort_calibration_review.down.sql",
         "migrations/v303_stress_cohort_calibration_review.sql",
         "migrations/v50_soil_lab_tests.sql",
@@ -2956,7 +2957,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 433,
+      "evidence_count": 434,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3138,6 +3139,7 @@
         "services/sahool-platform/api/event_catalog.py",
         "services/sahool-platform/api/event_replay.py",
         "services/sahool-platform/api/evidence_registry.py",
+        "services/sahool-platform/api/farm_economics.py",
         "services/sahool-platform/api/feature_registry.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/field_lifecycle.py",
@@ -3745,7 +3747,7 @@
         "shared/federated_agent_runtime.py"
       ],
       "source_evidence_count": 219,
-      "target_evidence_count": 447,
+      "target_evidence_count": 448,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3792,7 +3794,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 447,
+      "source_evidence_count": 448,
       "target_evidence_count": 52,
       "static_supported": true,
       "runtime_verified": false
@@ -3995,7 +3997,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 67,
-      "target_evidence_count": 433,
+      "target_evidence_count": 434,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4005,5 +4007,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "9429cf2e6f32629a566373c3ce0ca8cb6750814850b7a644e137cbbe14623ffc"
+  "content_sha256": "b3a84d3b664b44d45a86255ae1c4453ea73c598c235d9b2d6eddd6ef8c16fc3f"
 }

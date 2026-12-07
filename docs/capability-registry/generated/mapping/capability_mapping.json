@@ -32,7 +32,7 @@
       "raw": 3586
     },
     "test_dependency_files": 2141,
-    "test_dependency_edges": 5903,
+    "test_dependency_edges": 5907,
     "test_dependency_bounded_files": 1235,
     "test_dependency_unresolved_relations": 591
   },
@@ -7710,7 +7710,7 @@
           "score": 10
         },
         {
-          "value": "field_state.canonical @ services/sahool-platform/api/field_state_projection.py:517",
+          "value": "field_state.canonical @ services/sahool-platform/api/field_state_projection.py:535",
           "score": 9
         },
         {
@@ -8855,7 +8855,7 @@
           "score": 12
         },
         {
-          "value": "field_state.canonical @ services/sahool-platform/api/field_state_projection.py:517",
+          "value": "field_state.canonical @ services/sahool-platform/api/field_state_projection.py:535",
           "score": 10
         },
         {
@@ -23878,7 +23878,7 @@
           "score": 8
         },
         {
-          "value": "field_state.canonical @ services/sahool-platform/api/field_state_projection.py:517",
+          "value": "field_state.canonical @ services/sahool-platform/api/field_state_projection.py:535",
           "score": 8
         },
         {
@@ -32429,7 +32429,11 @@
           "score": 10
         },
         {
-          "value": "field_state.canonical @ services/sahool-platform/api/field_state_projection.py:517",
+          "value": "field_state.canonical @ services/sahool-platform/api/field_state_projection.py:535",
+          "score": 10
+        },
+        {
+          "value": "field_state.canonical @ tests_v9/test_etc_dual_canonical.py:50",
           "score": 10
         },
         {
@@ -32502,10 +32506,6 @@
         },
         {
           "value": "field.state_changed @ tests_v9/test_field_state_projection.py:172",
-          "score": 9
-        },
-        {
-          "value": "field_state.canonical @ tests_v9/test_etc_dual_canonical.py:50",
           "score": 9
         },
         {
@@ -32697,6 +32697,15 @@
           ]
         },
         {
+          "path": "tests_v9/test_etc_dual_canonical.py",
+          "score": 10,
+          "signals": [
+            "content:forecast",
+            "content:Weather forecast",
+            "dedup:Weather forecast=weather forecast"
+          ]
+        },
+        {
           "path": "tests_v9/test_tool_contracts.py",
           "score": 10,
           "signals": [
@@ -32743,15 +32752,6 @@
         },
         {
           "path": "services/weather-service/tests/test_raw_weather_processing.py",
-          "score": 9,
-          "signals": [
-            "content:forecast",
-            "content:Weather forecast",
-            "dedup:Weather forecast=weather forecast"
-          ]
-        },
-        {
-          "path": "tests_v9/test_etc_dual_canonical.py",
           "score": 9,
           "signals": [
             "content:forecast",
@@ -82105,6 +82105,11 @@
       ],
       "edges": [
         {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 278
+        },
+        {
           "source": "services/sahool-platform/api/api_models.py",
           "kind": "import",
           "line": 125
@@ -82117,7 +82122,17 @@
         {
           "source": "services/sahool-platform/api/calibration_ingest.py",
           "kind": "import",
-          "line": 183
+          "line": 191
+        },
+        {
+          "source": "services/sahool-platform/api/field_context.py",
+          "kind": "import",
+          "line": 278
+        },
+        {
+          "source": "services/sahool-platform/api/irrigation_state_guard.py",
+          "kind": "import",
+          "line": 278
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
@@ -82128,6 +82143,11 @@
           "source": "services/sahool-platform/api/routers/calibration.py",
           "kind": "import",
           "line": 83
+        },
+        {
+          "source": "services/sahool-platform/api/routers/decision_record.py",
+          "kind": "import",
+          "line": 311
         }
       ],
       "unresolved": []
@@ -95649,7 +95669,7 @@
         {
           "source": "scripts/architecture/build_platform_catalog.py",
           "kind": "loader",
-          "line": 338
+          "line": 342
         },
         {
           "source": "scripts/architecture/build_platform_catalog.py",
