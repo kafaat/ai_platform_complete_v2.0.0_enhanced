@@ -11283,3 +11283,10 @@ The full local unit run exposed two additional test defects. The requirements co
 - **السجلّ:** صف GATEWAY-AUTH-REQUEST-503-SURFACES-AS-500-01 أُعيد ربطه بـ`nginx/nginx.v9.conf:644-648`. وإحالة السجلّ السابقة إلى `forwarded_client.py:105,123` صارت `:113,140` (`docs/architecture/helm_compose_workload_ledger.json:260`).
 - **دليل التشغيل:** `docs/runbooks/LOCAL_ENVIRONMENT_RUNBOOK.md` §٨ب: افتراض رؤية nginx لنظير TCP الحقيقيّ، وحالات docker-proxy/rootless/Docker Desktop، وسقوط عدم تطابق الرمز إلى دلو المنصّة الواحد (120/د، `services/sahool-platform/api/main.py:635`).
 - **لم يُقَس هنا:** عقد nginx الكامل يحتاج nginx ≥ 1.27.3 (`resolve` في upstream) أو docker؛ المحلّيّ 1.24 بلا daemon. شُغِّل الجزء حتّى مسبار الرمز على nginx 1.24 بعد تحويل upstreams إلى عناوين ثابتة (نسخة خارج المستودع).
+
+## 2026-12-07 — #1772: إصلاح تراجع هويّة الترقية داخل الطلب
+
+- **السبب:** إيصال المختبر 1772-v1 (FAIL، lab #340) أثبت أنّ اختبار `test_blocked_then_promoted_pair_moves_the_alias` ينجح على قاعدة #1764 (`1450ee77`)، فالتراجع `PHASE10-PROMOTION-IDENTITY-IGNORES-DECISION-01` أدخلته رقعة الخدمات نفسها. قرار المستشفى (تفويض المالك): لا يُدمج طلب يثبّت تراجعه بـxfail.
+- **الإصلاح:** `shared/mlops/runtime.py` يُدخل القرار في `promotion_id`؛ `services/sahool-platform/api/phase_runtime_store.py` لا يحرّك الاسم المستعار إن وُجد صفّ promote سابق للاسم والزوج نفسيهما بمعرّف آخر (سجلّات ما قبل التغيير). إعادة الإرسال الحرفيّة تشتقّ المعرّف نفسه فلا تُدرَج ولا تحرّك.
+- **الشهود (PG16 محلّي، دور مقيَّد، الشهادة مفروضة):** 16 ناجحاً في `tests_v9/test_phase10_atomic_runtime_live_pg.py`. ثلاث طفرات مقتولة: حذف القرار من الهويّة · حذف حارس الهويّة الأقدم · تحريك الاسم دون شرط الإدراج.
+- **باقٍ مفتوحاً:** إعادة الترقية بعد rollback بالمدخلات نفسها لا تتميّز عن إعادة الإرسال دون معرّف دورة.

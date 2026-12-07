@@ -726,15 +726,6 @@ def test_cycle_invalid_model_metrics_are_client_errors_without_partial_rows(monk
     asyncio.run(scenario())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "PHASE10-PROMOTION-IDENTITY-IGNORES-DECISION-01: promotion_id hashes alias, champion, "
-        "challenger and policy only, so a later 'promote' for a pair first recorded as "
-        "'blocked' collides with the blocked history row and the alias is never moved. "
-        "The fix changes promotion identity and needs an owner decision."
-    ),
-)
 def test_blocked_then_promoted_pair_moves_the_alias(monkeypatch):
     async def scenario():
         async with Live(monkeypatch) as live:
@@ -776,5 +767,70 @@ def test_blocked_then_promoted_pair_moves_the_alias(monkeypatch):
             )
             assert row is not None, "the promote decision never reached the serving alias"
             assert row["model_id"] == promoted["serving_promotion"]["target_model_id"]
+
+    asyncio.run(scenario())
+
+
+def test_a_promote_recorded_under_the_older_identity_does_not_move_the_alias_again(monkeypatch):
+    """The decision joined the promotion identity, so a promote cycle recorded before that
+    change has an older promotion_id. Its resend derives the new id and inserts a history row;
+    the alias must still stay where its owner left it (acknowledged here)."""
+
+    async def scenario():
+        async with Live(monkeypatch) as live:
+            from starlette.requests import Request
+
+            from shared.continuous_learning_phase10 import run_phase10_learning_cycle
+
+            request = Request(
+                {
+                    "type": "http",
+                    "app": live.main.app,
+                    "headers": [(b"x-tenant-id", str(live.tenant).encode())],
+                }
+            )
+            body = cycle_body(live.tenant, live.field, models=True)
+            runtime = run_phase10_learning_cycle(**body)["model_registry_runtime"]
+            serving = runtime["serving_promotion"]
+            assert serving["decision"] == "promote"
+            # The earlier promote, as the previous code stored it: same alias and pair,
+            # another promotion_id, and an alias its owner has since acknowledged.
+            await live.admin.execute(
+                "INSERT INTO model_promotion_history_runtime "
+                "(tenant_id,promotion_id,alias,decision,target_model_id,previous_model_id,"
+                "challenger_model_id) VALUES($1,'prom_older_identity',$2,'promote',$3,$4,$5)",
+                live.tenant,
+                serving["alias"],
+                serving["target_model_id"],
+                serving["previous_model_id"],
+                serving["challenger_model_id"],
+            )
+            await live.admin.execute(
+                "INSERT INTO model_serving_aliases_runtime "
+                "(tenant_id,alias,model_id,previous_model_id,promotion_id,status) "
+                "VALUES($1,$2,$3,$4,'prom_older_identity','active')",
+                live.tenant,
+                serving["alias"],
+                serving["target_model_id"],
+                serving["previous_model_id"],
+            )
+
+            async def alias_state():
+                return dict(
+                    await live.admin.fetchrow(
+                        "SELECT model_id,promotion_id,status FROM model_serving_aliases_runtime "
+                        "WHERE tenant_id=$1 AND alias=$2",
+                        live.tenant,
+                        serving["alias"],
+                    )
+                )
+
+            before = await alias_state()
+            await live.store.persist_phase10_learning_outputs(
+                request, {"model_registry_runtime": runtime}
+            )
+            after = await alias_state()
+            proof("older_identity_resend", before=before, after=after)
+            assert after == before, "a promotion already recorded must not reset its alias"
 
     asyncio.run(scenario())

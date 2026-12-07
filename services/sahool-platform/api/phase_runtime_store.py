@@ -761,8 +761,28 @@ async def persist_phase10_learning_outputs(
                 _json(serving.get("reasons", [])),
                 serving.get("rollback_target_model_id"),
             )
+            # A promote recorded before the decision joined the promotion identity has an
+            # older id, so its resend would insert again. Any earlier promote row for the same
+            # alias and pair is the same promotion: it must not move the alias a second time.
+            already_promoted = inserted_promotion is not None and await conn.fetchval(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM model_promotion_history_runtime
+                    WHERE tenant_id = $1 AND alias = $2 AND decision = 'promote'
+                      AND challenger_model_id IS NOT DISTINCT FROM $3
+                      AND previous_model_id IS NOT DISTINCT FROM $4
+                      AND promotion_id <> $5
+                )
+                """,
+                tenant,
+                str(serving.get("alias")),
+                serving.get("challenger_model_id"),
+                serving.get("previous_model_id"),
+                str(serving.get("promotion_id")),
+            )
             if (
                 inserted_promotion is not None
+                and not already_promoted
                 and serving.get("decision") == "promote"
                 and serving.get("target_model_id")
             ):

@@ -160,18 +160,23 @@ def apply_model_promotion(
         reasons.append("challenger_status_not_promotable")
     allowed = not reasons
     target = challenger if allowed else champion
+    decision = "promote" if allowed else "blocked"
     return {
+        # The decision is part of the identity: a pair first recorded as "blocked" and later
+        # promoted is two history events, not a resend (PHASE10-PROMOTION-IDENTITY-IGNORES-
+        # DECISION-01). An exact resend still derives the same id.
         "promotion_id": _stable_id(
             {
                 "alias": alias,
                 "champion": (champion or {}).get("model_id"),
                 "challenger": challenger.get("model_id"),
                 "policy": policy,
+                "decision": decision,
             },
             "prom",
         ),
         "alias": alias,
-        "decision": "promote" if allowed else "blocked",
+        "decision": decision,
         "target_model_id": (target or {}).get("model_id"),
         "previous_model_id": (champion or {}).get("model_id"),
         "challenger_model_id": challenger.get("model_id"),
