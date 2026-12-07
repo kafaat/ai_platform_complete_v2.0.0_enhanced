@@ -343,6 +343,8 @@ def test_an_unattested_forwarding_peer_is_logged_once_without_the_token(
     text = records[0].getMessage()
     assert "172.18.0.9" in text and "PLATFORM_EDGE_TOKEN" in text
     assert forged not in text and _EDGE not in text
+    # Not even a prefix of either token (hospital delta review of #1764).
+    assert forged[:8] not in text and _EDGE[:8] not in text
 
 
 def test_without_the_variable_the_previous_key_is_kept(rate_key, monkeypatch):
@@ -631,7 +633,7 @@ def _procurement(market, monkeypatch, **extra):
     return calls, asyncio.run(market.tool_create_procurement(args))
 
 
-@pytest.mark.parametrize("product_id", ["deeptest", "1234", "8c2f1d4e-7b3a", 42])
+@pytest.mark.parametrize("product_id", ["deeptest", "1234", "8c2f1d4e-7b3a", 42, 0, False])
 def test_non_uuid_procurement_product_is_422_before_any_write(market, monkeypatch, product_id):
     """Review of #1764: items[].product_id reached `$3::uuid` unvalidated ⇒ asyncpg DataError
     ⇒ 500 on POST /v1/procurement."""
@@ -657,7 +659,7 @@ def test_procurement_without_a_product_id_still_binds_null(market, monkeypatch):
 
 @pytest.mark.parametrize("field_id", ["f" * 51, 7, ["fld_1"]])
 def test_procurement_field_id_that_cannot_name_a_field_is_422(market, monkeypatch, field_id):
-    """field_id is VARCHAR(50) REFERENCES fields(field_id) — a text id, not a UUID."""
+    """field_id is a VARCHAR(50) text key into fields(field_id), not a UUID."""
     with pytest.raises(HTTPException) as exc:
         _procurement(market, monkeypatch, field_id=field_id)
     assert exc.value.status_code == 422

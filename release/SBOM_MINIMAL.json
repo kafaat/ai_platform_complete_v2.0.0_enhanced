@@ -105,7 +105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a0cddeb108ab275dc3f97dd6773ffc5e8a2473ac1109215f3eb8e542852be351"
+          "content": "035f9269355ee4b8fba5f7a8c1214f099cf1f8fa2cc0660bbd19361bbd4fe513"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -22345,7 +22345,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c91f4dfc29457e16206818b350765bfddaafcb6aedea0071be267040a12a8323"
+          "content": "b73b5feb111c9d12d26607e56827f35d885a3b7bef0715b9e7a446bebdaeca38"
         }
       ],
       "name": "services/mcp_servers/market_server.py",

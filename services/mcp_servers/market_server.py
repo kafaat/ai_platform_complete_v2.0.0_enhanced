@@ -315,8 +315,11 @@ async def tool_create_procurement(args: dict) -> dict:
     product_ids: list[str | None] = []
     for it in items:
         raw_product_id = it.get("product_id")
-        product_id = _canonical_uuid(raw_product_id) if raw_product_id else None
-        if raw_product_id and product_id is None:
+        # Only an absent id (None or "") binds NULL; any other value, falsy ones included
+        # (0, False), must be a UUID.
+        absent = raw_product_id is None or raw_product_id == ""
+        product_id = None if absent else _canonical_uuid(raw_product_id)
+        if not absent and product_id is None:
             raise HTTPException(422, "product_id must be a UUID")
         product_ids.append(product_id)
     # field_id is NOT a UUID: VARCHAR(50) REFERENCES fields(field_id), and fields.field_id is
