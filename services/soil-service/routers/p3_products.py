@@ -120,6 +120,10 @@ async def reclamation(
     stored = await p3_store.latest(
         main._pool, table="soil_drainage_assessments", tenant_id=t, field_id=field_id
     )
+    if stored is not None and stored.get("geometry_hash") != payload.geometry_hash:
+        raise HTTPException(
+            409, "stored drainage assessment geometry mismatch; re-run drainage assessment"
+        )
     try:
         drainage_provenance = reconcile_reclamation_drainage_need(payload.drainage_need, stored)
     except DrainageNeedConflict as exc:
@@ -132,7 +136,7 @@ async def reclamation(
     elif payload.lab_sample.exchangeable_sodium is None:
         identity_payload["lab_sample"].pop("exchangeable_sodium", None)
     if payload.gypsum_scenario is None:
-        # Preserve the identity of pre-scenario requests and explicit nulls.
+        # Normalize omitted scenarios and explicit nulls alike.
         identity_payload.pop("gypsum_scenario", None)
     if payload.land_capability_scenario is None:
         identity_payload.pop("land_capability_scenario", None)
@@ -145,7 +149,7 @@ async def reclamation(
         field_id=field_id,
         product_type="reclamation_assessment",
         version=p.assessment_version,
-        identity_hash=_identity(identity_payload),
+        identity_hash=_identity({"request": identity_payload, "drainage": drainage_provenance}),
         payload=p.model_dump(mode="json"),
     )
 
