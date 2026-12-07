@@ -207,6 +207,8 @@ async def test_field_activation_uses_the_applied_review_receipt(matches):
     }
 
     latest = [None]
+    saved_at = [now - timedelta(hours=1)]
+    override_id = uuid4()
 
     class Conn:
         async def execute(self, *args):
@@ -214,7 +216,14 @@ async def test_field_activation_uses_the_applied_review_receipt(matches):
 
         async def fetchrow(self, sql, *args):
             if "calibration_override" in sql:
-                return {"override_values": draft, "source_ar": "expert"} if draft else None
+                if not draft:
+                    return None
+                return {
+                    "id": override_id,
+                    "updated_at": saved_at[0],
+                    "override_values": draft,
+                    "source_ar": "expert",
+                }
             if "calibration_audit" in sql:
                 return latest[0]
             return None
@@ -239,6 +248,7 @@ async def test_field_activation_uses_the_applied_review_receipt(matches):
     assert result["raw_fraction"] == 0.46
     assert result["evidence_sha256"] == "a" * 64
     assert result["adaptation_decision_id"] == "decision-1"
+    assert result["override_revision"] == f"{override_id}@{saved_at[0].isoformat()}"
 
     # The activation steers irrigation only while the regional override still holds its
     # fraction: a new value or a revert retires it before valid_until (audit pr1766-02).
@@ -257,6 +267,17 @@ async def test_field_activation_uses_the_applied_review_receipt(matches):
     assert await resolve_irrigation_calibration(Conn(), "tenant-1", scope, now=now) is None
     draft = {}
     assert await resolve_irrigation_calibration(Conn(), "tenant-1", scope, now=now) is None
+    # Reverting and saving the same fraction again is a new revision: the old approval does
+    # not come back without a new activation (Devin #1766).
+    draft = {"raw_fraction": 0.46, "root_depth_m": 0.8}
+    saved_at[0] = now
+    assert await resolve_irrigation_calibration(Conn(), "tenant-1", scope, now=now) is None
+    # An activation recorded before revisions were bound is not trusted either.
+    latest[0] = {
+        **latest[0],
+        "new_values": {k: v for k, v in stored.items() if k != "override_revision"},
+    }
+    assert await resolve_irrigation_calibration(Conn(), "tenant-1", scope, now=now) is None
 
 
 # ── RAW activation must say when it cannot take effect (hospital/Devin #1766) ──
@@ -267,7 +288,12 @@ async def test_field_activation_uses_the_applied_review_receipt(matches):
     ("irrigation", "row", "expected"),
     [
         ("drip", {"taw_mm": 100.0, "raw_mm": 50.0}, (False, "ledger_threshold_authoritative")),
-        ("drip", {"taw_mm": None, "raw_mm": None}, (True, None)),
+        ("drip", {"taw_mm": None, "raw_mm": None, "depletion_mm": 12.0}, (True, None)),
+        (
+            "drip",
+            {"taw_mm": None, "raw_mm": None, "depletion_mm": None},
+            (False, "ledger_depletion_unavailable"),
+        ),
         ("drip", None, (False, "no_water_ledger")),
         ("rainfed", {"taw_mm": None, "raw_mm": None}, (False, "rainfed_field")),
     ],
@@ -315,3 +341,44 @@ def test_outcome_stress_days_cannot_be_negative(field):
     assert getattr(model(**{field: 0}), field) == 0
     with pytest.raises(ValidationError):
         model(**{field: -1})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["activate", "revoke"])
+async def test_raw_revocation_reports_no_effect(monkeypatch, action):
+    """A revocation never reports an active effect (Devin #1766)."""
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    from api.calibration_ingest import IrrigationCalibrationRequest
+    from api.routers import calibration as router
+
+    @asynccontextmanager
+    async def connection(user):
+        yield object()
+
+    async def season_context(conn, field_id):
+        return None, None, "wheat", "mid", None
+
+    async def anything(*args, **kwargs):
+        return {"field_id": "f1"}
+
+    async def record(conn, tenant, actor, scope, req):
+        return {"version": "1", "action": req.action}
+
+    async def effect(conn, field_id, season):
+        return {"takes_effect": True, "reason": None}
+
+    monkeypatch.setattr(router, "tenant_connection", connection)
+    monkeypatch.setattr(router, "_field_season_context", season_context)
+    monkeypatch.setattr(router, "active_season_row", anything)
+    monkeypatch.setattr(router, "irrigation_calibration_scope", anything)
+    monkeypatch.setattr(router, "record_irrigation_calibration", record)
+    monkeypatch.setattr(router, "irrigation_calibration_effect", effect)
+    user = SimpleNamespace(tenant_id="t1", user_id="u1")
+    req = IrrigationCalibrationRequest.model_construct(action=action)
+    out = await router.change_field_irrigation_calibration("f1", req, user=user)
+    if action == "revoke":
+        assert out["effect"] == {"takes_effect": False, "reason": "revoked"}
+    else:
+        assert out["effect"] == {"takes_effect": True, "reason": None}

@@ -734,7 +734,12 @@ async def change_field_irrigation_calibration(
             out = await record_irrigation_calibration(
                 conn, str(user.tenant_id), str(user.user_id), scope, req
             )
-            return {**out, "effect": await irrigation_calibration_effect(conn, field_id, season)}
+            effect = (
+                await irrigation_calibration_effect(conn, field_id, season)
+                if req.action == "activate"
+                else {"takes_effect": False, "reason": "revoked"}
+            )
+            return {**out, "effect": effect}
     except HTTPException:
         raise
     except Exception as exc:

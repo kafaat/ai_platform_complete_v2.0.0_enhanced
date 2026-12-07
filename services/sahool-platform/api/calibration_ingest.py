@@ -325,6 +325,16 @@ ORDER BY created_at DESC, audit_id DESC LIMIT 1
 """
 
 
+def _override_revision(row) -> str:
+    """One saved override state: its row id and the time it was last written.
+
+    Every save sets ``updated_at`` and a revert deletes the row, so re-saving an identical
+    fraction yields a new revision."""
+    updated = row["updated_at"]
+    stamp = updated.isoformat() if hasattr(updated, "isoformat") else str(updated)
+    return f"{row['id']}@{stamp}"
+
+
 async def resolve_irrigation_calibration(conn, tenant_id, scope, *, now):
     if scope is None:
         return None
@@ -338,11 +348,11 @@ async def resolve_irrigation_calibration(conn, tenant_id, scope, *, now):
         values = json.loads(values)
     if datetime.fromisoformat(values["valid_until"]) <= now:
         return None
-    # An activation stands only while the region's validated override still holds the same
-    # RAW fraction: a revert or a new override must not leave old field activations steering
-    # irrigation until valid_until (audit pr1766-02).
+    # An activation stands only while the region's validated override is the very revision the
+    # expert approved: a revert, a new value, or a revert followed by saving the same fraction
+    # again must not revive it before valid_until (audit pr1766-02, Devin #1766).
     saved = await conn.fetchrow(
-        """SELECT override_values FROM calibration_override
+        """SELECT id, updated_at, override_values FROM calibration_override
            WHERE tenant_id=$1::uuid AND region=$2 AND validated""",
         tenant_id,
         scope["region"],
@@ -350,7 +360,11 @@ async def resolve_irrigation_calibration(conn, tenant_id, scope, *, now):
     current = saved["override_values"] if saved else {}
     if isinstance(current, str):
         current = json.loads(current)
-    if (current or {}).get("raw_fraction") != values.get("raw_fraction"):
+    if (
+        saved is None
+        or values.get("override_revision") != _override_revision(saved)
+        or (current or {}).get("raw_fraction") != values.get("raw_fraction")
+    ):
         return None
     return {**values, "version": str(row["audit_id"]), "approved_by": row["actor"]}
 
@@ -377,7 +391,7 @@ async def record_irrigation_calibration(conn, tenant_id, actor, scope, req, *, n
         if req.valid_until is None or req.valid_until.utcoffset() is None or req.valid_until <= now:
             raise HTTPException(422, detail="calibration_validity_required")
         saved = await conn.fetchrow(
-            """SELECT override_values, source_ar FROM calibration_override
+            """SELECT id, updated_at, override_values, source_ar FROM calibration_override
                WHERE tenant_id=$1::uuid AND region=$2 AND validated FOR SHARE""",
             tenant_id,
             scope["region"],
@@ -416,7 +430,11 @@ async def record_irrigation_calibration(conn, tenant_id, actor, scope, req, *, n
         )
         if not verdict["validated"] or verdict["accepted"].get("raw_fraction") != fraction:
             raise HTTPException(409, detail="calibration_saved_value_changed")
-        values.update(raw_fraction=fraction, valid_until=req.valid_until.isoformat())
+        values.update(
+            raw_fraction=fraction,
+            valid_until=req.valid_until.isoformat(),
+            override_revision=_override_revision(saved),
+        )
         action = "irrigation_raw_activated"
     else:
         action = "irrigation_raw_revoked"
@@ -459,8 +477,13 @@ async def irrigation_calibration_effect(conn, field_id: str, season) -> dict:
     row = await fetch_latest_ledger_row(conn, field_id)
     if row is None:
         return {"takes_effect": False, "reason": "no_water_ledger"}
-    if ledger_trigger_basis(dict(row), None) is not None:
+    ledger = dict(row)
+    if ledger_trigger_basis(ledger, None) is not None:
         return {"takes_effect": False, "reason": "ledger_threshold_authoritative"}
+    # The recommendation answers insufficient_data without a depletion (a manual entry can
+    # record irrigation only), so the activation would be read but not used (Devin #1766).
+    if ledger.get("depletion_mm") is None:
+        return {"takes_effect": False, "reason": "ledger_depletion_unavailable"}
     return {"takes_effect": True, "reason": None}
 
 

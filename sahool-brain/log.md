@@ -11187,3 +11187,7 @@ The full local unit run exposed two additional test defects. The requirements co
   - أيّام الإجهاد المتوقّعة والمرصودة `ge=0` على الخادم، وعدد صحيح غير سالب في النموذج (`stressDaysEntryValid`، الإدخال المخالف يحجب الإرسال برسالة صريحة).
   - سجلّ تدقيق المعايرة في المنضدة يعرض `old_values`/`new_values` التي يرسلها الخادم فعلاً؛ ورموز رفض المراجعة تُعرض برسائل عربيّة (`calibrationErrorAr`).
 - سُجّلت: `YIELD-PREDICTION-CALIBRATION-NOT-APPLIED-TO-LIVE-PREDICTIONS-01` · `SCOPED-YIELD-CALIBRATION-HAS-NO-CONTEXT-PRODUCER-01` · `CALIBRATION-UI-COVERAGE-EVIDENCE-OVERCLAIMS-01`.
+- **Devin على #1766 (`dc626231`) — اكتشافان صحيحان، أُصلحا:**
+  - تفعيل RAW كان يُقارن الكسر وحده بالتجاوز المُدام، فعكسُ التجاوز ثمّ حفظ الكسر نفسه يُحيي موافقةً قديمة غير منتهية. صار التفعيل يحفظ `override_revision` (معرّف صفّ `calibration_override` و`updated_at`)، والمُحلِّل يشترط تطابقه؛ كلّ حفظ يغيّر `updated_at` والعكس يحذف الصفّ، فالحفظ المتطابق مراجعةٌ جديدة. التفعيلات بلا مراجعة مربوطة لا يُوثَق بها.
+  - `effect` كان يقول `takes_effect: true` لقيدٍ بلا استنزاف (التوصية تعيد `insufficient_data`) ويُحسَب عند الإلغاء: صار `ledger_depletion_unavailable` سبباً، والإلغاء يعيد `{takes_effect: false, reason: revoked}`.
+  - تكذيب: إزالة مقارنة المراجعة، أو فحص الاستنزاف، أو فرع الإلغاء — كلٌّ يُحمِّر اختباراً.
