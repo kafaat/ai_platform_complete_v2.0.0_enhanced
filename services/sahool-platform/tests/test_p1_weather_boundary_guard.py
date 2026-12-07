@@ -5,6 +5,8 @@ import json
 import re
 from pathlib import Path
 
+from _weather_service_routes import registered_routes
+
 ROOT = Path(__file__).resolve().parents[3]
 PLATFORM = ROOT / "services" / "sahool-platform"
 WEATHER_SERVICE_MAIN = ROOT / "services" / "weather-service" / "main.py"
@@ -165,36 +167,6 @@ def test_weather_owned_tables_have_single_weather_writer():
     )
 
 
-def _registered_routes(path: Path) -> set[tuple[str, str]]:
-    """(METHOD, path) for every route weather-service registers when its module is imported.
-
-    Parsed, not matched as text: only top-level ``app.<method>("<path>", ...)(handler)``
-    statements and ``@app.<method>("<path>", ...)`` decorators count. A commented-out line,
-    a call inside an ``if`` or a function, and the keyword arguments (``responses=`` and the
-    like, the change that broke the text match after #1767) do not affect the result.
-    """
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    calls: list[ast.expr] = []
-    for node in tree.body:
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
-            calls.append(node.value.func)
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            calls.extend(node.decorator_list)
-    routes: set[tuple[str, str]] = set()
-    for call in calls:
-        if (
-            isinstance(call, ast.Call)
-            and isinstance(call.func, ast.Attribute)
-            and isinstance(call.func.value, ast.Name)
-            and call.func.value.id == "app"
-            and call.args
-            and isinstance(call.args[0], ast.Constant)
-            and isinstance(call.args[0].value, str)
-        ):
-            routes.add((call.func.attr.upper(), call.args[0].value))
-    return routes
-
-
 def test_weather_service_runtime_contract_is_now_realized():
     text = WEATHER_SERVICE_MAIN.read_text(
         encoding="utf-8", errors="ignore"
@@ -204,7 +176,7 @@ def test_weather_service_runtime_contract_is_now_realized():
         '"implemented_runtime": True',
     ]
     missing = [marker for marker in required if marker not in text]
-    registered = _registered_routes(WEATHER_SERVICE_MAIN)
+    registered = registered_routes(WEATHER_SERVICE_MAIN)
     missing += [
         f"GET {path}"
         for path in (
