@@ -466,6 +466,47 @@ async def test_route_rejects_mismatched_stored_field_identity(farm_scope_on, pay
             assert "no stored schedule" in response.text
 
 
+@_needs_owner
+async def test_route_rejects_mismatched_stored_season_identity(farm_scope_on):
+    """The owning row and digest-covered payload must name the same season.
+
+    A valid schedule must price normally, but changing only its row's season
+    must make its reference unknown even to the owner. Restoring the row must
+    restore the original result. No change to the payload or digest.
+    """
+    async with _Platform() as live:
+        visible, _ = await live.seed_farm_scope()
+        digest = await live.store(live.tenant, visible)
+        payload = _scenario_referencing(digest)
+        readers = (("manager", _SCOPED_READER), ("owner", "feasibility-owner"))
+        for role, user_id in readers:
+            response = await live.feasibility(live.tenant, payload, role=role, user_id=user_id)
+            assert response.status_code == 200, response.text
+        changed = await live.admin.execute(
+            "UPDATE hourly_irrigation_mpc_schedules SET season_id = $1 "
+            "WHERE tenant_id = $2::uuid AND schedule_digest = $3",
+            "season-feasibility-next",
+            live.tenant,
+            digest,
+        )
+        assert changed == "UPDATE 1"
+        for role, user_id in readers:
+            response = await live.feasibility(live.tenant, payload, role=role, user_id=user_id)
+            assert response.status_code == 422, response.text
+            assert "no stored schedule" in response.text
+        restored = await live.admin.execute(
+            "UPDATE hourly_irrigation_mpc_schedules SET season_id = $1 "
+            "WHERE tenant_id = $2::uuid AND schedule_digest = $3",
+            "season-feasibility",
+            live.tenant,
+            digest,
+        )
+        assert restored == "UPDATE 1"
+        for role, user_id in readers:
+            response = await live.feasibility(live.tenant, payload, role=role, user_id=user_id)
+            assert response.status_code == 200, response.text
+
+
 def _manual_scenario() -> dict:
     scenario = _scenario_referencing("0" * 64)
     grid = scenario["options"][0]

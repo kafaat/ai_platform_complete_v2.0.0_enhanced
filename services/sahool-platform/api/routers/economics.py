@@ -41,13 +41,15 @@ SELECT s.schedule_digest, s.payload
   FROM hourly_irrigation_mpc_schedules s
  WHERE s.tenant_id = $1::uuid AND s.schedule_digest = ANY($2::text[])
 """
-# The authoritative row's field must agree with the digest-covered payload.
+# The authoritative row's field and season must agree with the digest-covered payload.
 # Fields RLS applies the caller's farm scope in the same statement/snapshot.
 _VISIBLE_MPC_SCHEDULES_SQL = (
     _STORED_MPC_SCHEDULES_SQL
     + """
    AND jsonb_typeof(s.payload->'field_id') = 'string'
    AND s.payload->>'field_id' = s.field_id
+   AND jsonb_typeof(s.payload->'season_id') = 'string'
+   AND s.payload->>'season_id' = s.season_id
    AND EXISTS (
        SELECT 1 FROM fields f
         WHERE f.tenant_id = s.tenant_id AND f.field_id = s.field_id
@@ -61,7 +63,8 @@ async def load_stored_mpc_schedules(
 ) -> dict[str, dict[str, Any]]:
     """``{schedule_digest: payload}`` of stored schedules whose field the caller can see.
 
-    Always field-scoped: there is no tenant-only mode. Unknown digests and schedules of a
+    Always field-scoped and season-consistent: there is no tenant-only mode.
+    Unknown digests and schedules of a
     field outside the caller's farms are both absent, so they answer alike.
     """
     rows = await conn.fetch(_VISIBLE_MPC_SCHEDULES_SQL, str(UUID(str(tenant_id))), digests)

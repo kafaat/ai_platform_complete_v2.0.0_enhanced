@@ -8,6 +8,7 @@ persisted/completed/available ما لم يثبت الحفظ الفعليّ، م�
 from __future__ import annotations
 
 import pathlib
+import re
 
 import pytest
 
@@ -117,8 +118,12 @@ def test_worker_tenant_set_within_transaction():
 # ── V9-03: استعادة تشغيلة عالقة تجاوزت الإيجار (crash recovery) ──
 def test_backfill_lease_reclaim():
     src = _read(_RASTER / "backfill_scan_worker.py")
-    assert "make_interval(secs =>" in src, "يجب استعادة التشغيلات العالقة عبر مهلة الإيجار"
-    assert "'searching', 'queued', 'processing'" in src
+    # The claim SQL is matched whitespace-insensitively: v299 compacted it
+    # (`make_interval(secs=>$1)`) without changing the reclaim rule.
+    assert re.search(r"updated_at\s*<\s*now\(\)\s*-\s*make_interval\(\s*secs\s*=>", src), (
+        "يجب استعادة التشغيلات العالقة عبر مهلة الإيجار"
+    )
+    assert re.search(r"'searching',\s*'queued',\s*'processing'", src)
 
 
 # ── V8-06/V9-08/V10-08 → v154: dedupe على مستوى المنتَج (بلا cog_uri في الهويّة) ──
@@ -193,7 +198,14 @@ def test_rehydrated_layer_carries_lineage():
     # التفكيك (المرحلة ٣): انتقل التنفيذ من main.py إلى layer_lookup.py.
     src = _read(_RASTER / "layer_lookup.py")
     idx = src.find("async def rehydrate_field_layer_from_db")
-    body = src[idx : idx + 2500]
+    assert idx >= 0
+    # The whole function body, up to the next top-level definition, not a fixed
+    # character window that a longer function outgrows.
+    end = min(
+        (j for j in (src.find("\nasync def ", idx + 1), src.find("\ndef ", idx + 1)) if j > 0),
+        default=len(src),
+    )
+    body = src[idx:end]
     for key in ('"field_id": field_id', '"asset_status"', '"geometry_revision"', '"scene_id"'):
         assert key in body, f"طبقة الترطيب يجب أن تحمل {key}"
     # القارئ يُرجِع هذه الحقول أصلاً

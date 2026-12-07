@@ -56,6 +56,7 @@ RESULTS = (
     "already_queued",
     "digest_mismatch",
     "tenant_mismatch",
+    "field_mismatch",
     "enqueue_failed",
     "read_failed",
 )
@@ -77,7 +78,7 @@ _STATE: dict[str, Any] = {
 # content. The outbox identity is what ``enqueue`` writes: the payload's product identity, or
 # its digest when it has none.
 _MISSING = """
-    SELECT a.id AS asset_id,
+    SELECT a.id AS asset_id, a.field_id AS owning_field,
            a.product_identity_key,
            a.provenance -> 'observation_payload' AS payload,
            a.provenance ->> 'observation_payload_sha256' AS digest
@@ -204,6 +205,7 @@ async def missing_entries(tenant: str, limit: int, after_id: int = 0) -> list[di
     return [
         {
             "asset_id": int(r["asset_id"]),
+            "owning_field": r["owning_field"],
             "product_identity_key": r["product_identity_key"],
             "payload": _decode(r["payload"]),
             "digest": str(r["digest"]),
@@ -245,6 +247,11 @@ async def sweep_tenant(tenant: str, *, limit: int | None = None) -> dict[str, in
             counts["tenant_mismatch"] += 1
             _count("tenant_mismatch")
             continue
+        if payload.get("field_id") != item["owning_field"]:
+            # Older geometry-only keys could attach one parcel's evidence to another.
+            counts["field_mismatch"] += 1
+            _count("field_mismatch")
+            continue
         queued = await observation_outbox.enqueue(payload)
         if queued is None:
             counts["enqueue_failed"] += 1
@@ -282,7 +289,9 @@ async def run_once() -> dict[str, Any]:
             logger.error("observation sweep failed for a tenant: %s", type(exc).__name__)
             counts = {"read_failed": 1}
         results[tenant] = counts
-        met = counts.get("digest_mismatch", 0) + counts.get("tenant_mismatch", 0)
+        met = sum(
+            counts.get(k, 0) for k in ("digest_mismatch", "tenant_mismatch", "field_mismatch")
+        )
         mismatches += met
         ok = ok and not counts.get("read_failed") and not counts.get("enqueue_failed") and not met
     _STATE["runs"] += 1
