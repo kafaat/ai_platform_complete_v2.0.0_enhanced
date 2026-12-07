@@ -196,7 +196,7 @@ def _params_for(crop_key: str) -> CropParams:
 class DayWeather:
     """طقس يوم واحد للمحاكاة. الإشعاع/ET₀ اختياريّان (يُقدَّران عند الغياب)."""
 
-    # الحرارتان تقبلان الغياب: تصلان من أرشيف ERA5 (متأخّرٌ ~٥ أيّام) `None` لا `0°م`،
+    # الحرارتان تقبلان الغياب: يومٌ يغيب عن الأرشيف (best_match) يصل `None` لا `0°م`،
     # ومحرّكُ الطقس يُرجِع لليوم الناقص GDD/ET0 `None` فيُعَدّ ويُعلَن قيداً هنا — لا يُحسَب
     # من `(0, 0)` صامتاً (TYPED-CONTRACT-FORBIDS-ABSENCE-SO-THE-EDGE-INVENTS-ZERO-01).
     t_min_c: float | None
@@ -544,7 +544,7 @@ def simulate_season(ctx: SimContext) -> SimResult:
         # محلّيّ**. أولويّة: السلسلة المحقونة الكنسيّة، ثمّ et0 المُمرَّر مع اليوم. غياب
         # كليهما ⇒ None (يوم بلا ET0 — يُتجاهَل في احتياج الماء، لا يُلفَّق).
         # An explicit canonical None is authoritative absence. Do NOT silently
-        # substitute an older ERA5 ET0 value behind the owner-produced series.
+        # substitute an older archive ET0 value behind the owner-produced series.
         if et0_override is not None:
             raw_et0 = et0_override[day_idx] if day_idx < len(et0_override) else None
         else:

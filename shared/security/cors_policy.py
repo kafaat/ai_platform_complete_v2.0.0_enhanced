@@ -33,12 +33,21 @@ _DEV_DEFAULTS: tuple[str, ...] = ("http://localhost:3000", "http://10.0.2.2:8000
 # idempotency contract (``_idem_key``: create_activity / update_field / farm-ledger
 # operations …) requires ``Idempotency-Key``; it was missing here, so browser preflights
 # failed before any idempotent handler was reached (Copilot review on #1001).
+#
+# ``X-Tenant-ID``: the browser client (``frontend/src/services/api/client.ts`` makeClient)
+# attaches it to EVERY request, so without it each cross-origin preflight — GET included —
+# was refused with "Disallowed CORS headers" (route-trace audit MW-01, 2026-12-05).
+# Admitting it to the preflight grants no tenant authority: the platform derives the tenant
+# from the verified JWT (``platform_runtime`` reads ``payload["tenant_id"]``) and the
+# canonical gateway blanks the client value (``nginx/proxy_params.conf``). The auth service
+# already admits it (``services/auth/main.py``).
 PLATFORM_ALLOW_HEADERS: list[str] = [
     "Authorization",
     "Content-Type",
     "X-Correlation-Id",
     "X-Causation-Id",
     "Idempotency-Key",
+    "X-Tenant-ID",
 ]
 
 

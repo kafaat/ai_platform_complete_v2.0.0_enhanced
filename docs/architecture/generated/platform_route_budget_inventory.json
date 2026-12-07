@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 623
   },
-  "inventory_sha256": "73b6cf7820ff71f95c727e6c9c16fd61dfbeae7b35536b0c615c9c6a4c39eeee",
+  "inventory_sha256": "74f3257513b4cb6b56b64674f4e353adfbccb0d8250449475a0413e04cbe19e5",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "5f56aa32c6fff92cb738f8c02e4d252896bd197936a3ebdd3732441da2ede16e"
+    "policy_sha256": "1f8b190198c46a72364651a1f5f15c5367576b417e2cfec0e6c63b60f199e558"
   },
   "routes": [
     {
@@ -50,7 +50,7 @@
     {
       "classification": "domain",
       "function": "delete_drawing_feature",
-      "line": 593,
+      "line": 640,
       "method": "DELETE",
       "path": "/api/v1/drawing-features/{feature_id}",
       "source": "api/routers/drawing_features.py"
@@ -834,7 +834,7 @@
     {
       "classification": "domain",
       "function": "list_erp_reconciliations",
-      "line": 304,
+      "line": 305,
       "method": "GET",
       "path": "/api/v1/erp/reconciliations",
       "source": "api/routers/operational_truth.py"
@@ -1114,7 +1114,7 @@
     {
       "classification": "domain",
       "function": "list_field_drawing_features",
-      "line": 374,
+      "line": 385,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/drawing-features",
       "source": "api/routers/drawing_features.py"
@@ -2370,7 +2370,7 @@
     {
       "classification": "domain",
       "function": "historical_weather_coverage",
-      "line": 202,
+      "line": 203,
       "method": "GET",
       "path": "/api/v1/weather/history/coverage",
       "source": "api/routers/operational_truth.py"
@@ -2378,7 +2378,7 @@
     {
       "classification": "domain",
       "function": "read_historical_weather",
-      "line": 171,
+      "line": 172,
       "method": "GET",
       "path": "/api/v1/weather/history/records",
       "source": "api/routers/operational_truth.py"
@@ -2794,7 +2794,7 @@
     {
       "classification": "domain",
       "function": "update_drawing_feature",
-      "line": 494,
+      "line": 541,
       "method": "PATCH",
       "path": "/api/v1/drawing-features/{feature_id}",
       "source": "api/routers/drawing_features.py"
@@ -3282,7 +3282,7 @@
     {
       "classification": "domain",
       "function": "create_drawing_feature",
-      "line": 427,
+      "line": 438,
       "method": "POST",
       "path": "/api/v1/drawing-features",
       "source": "api/routers/drawing_features.py"
@@ -3290,7 +3290,7 @@
     {
       "classification": "domain",
       "function": "validate_drawing_feature_topology",
-      "line": 405,
+      "line": 416,
       "method": "POST",
       "path": "/api/v1/drawing-features/validate",
       "source": "api/routers/drawing_features.py"
@@ -3330,7 +3330,7 @@
     {
       "classification": "domain",
       "function": "record_erp_reconciliation",
-      "line": 221,
+      "line": 222,
       "method": "POST",
       "path": "/api/v1/erp/reconciliations",
       "source": "api/routers/operational_truth.py"
@@ -4082,7 +4082,7 @@
     {
       "classification": "domain",
       "function": "nl_gis_query_endpoint",
-      "line": 325,
+      "line": 385,
       "method": "POST",
       "path": "/api/v1/nl-gis/query",
       "source": "api/routers/nl_gis.py"

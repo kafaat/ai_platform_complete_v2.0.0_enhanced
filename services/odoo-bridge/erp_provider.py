@@ -26,6 +26,15 @@ class ERPReadUnavailable(RuntimeError):
     """A failed read is distinct from a successful empty catalog."""
 
 
+def _journal_entry_name(resp) -> str | None:
+    """The created document name from a Frappe insert reply, or None if absent/malformed."""
+    try:
+        name = (resp.json().get("data") or {}).get("name")
+    except Exception:  # noqa: BLE001 — the post succeeded; a missing receipt is not a failure
+        return None
+    return name if isinstance(name, str) and name else None
+
+
 # ═══════════════════════════════════════════════════════════════════
 # الواجهة المشتركة — كلّ مزوّد ERP يحقّقها
 # ═══════════════════════════════════════════════════════════════════
@@ -55,8 +64,11 @@ class ERPProvider(ABC):
         ...
 
     @abstractmethod
-    async def push_field_cost(self, cost: dict) -> bool:
-        """يدفع تكلفة حقل إلى ERP (محاسبة تحليليّة). True عند النجاح."""
+    async def push_field_cost(self, cost: dict) -> bool | str:
+        """يدفع تكلفة حقل إلى ERP (محاسبة تحليليّة). قيمة صادقة عند النجاح.
+
+        نصّ = معرّف الإيصال لدى المزوّد (يُحفَظ في odoo_entry_id)؛ True = قُبل بلا إيصال.
+        """
         ...
 
     @abstractmethod
@@ -231,7 +243,7 @@ class ERPNextProvider(ERPProvider):
             for w in whs
         ]
 
-    async def push_field_cost(self, cost: dict) -> bool:
+    async def push_field_cost(self, cost: dict) -> bool | str:
         """دفع تكلفة حقل إلى ERPNext كقيد محاسبيّ (Journal Entry).
 
         يبني قيداً متوازناً (مدين = دائن) **فقط** عند ضبط ربط الحسابات عبر
@@ -289,7 +301,7 @@ class ERPNextProvider(ERPProvider):
                 json={"data": entry},
             )
             if resp.status_code in (200, 201):
-                return True
+                return _journal_entry_name(resp) or True
             logger.warning(
                 "ERPNext push_field_cost رُفض (%s): %s", resp.status_code, resp.text[:200]
             )

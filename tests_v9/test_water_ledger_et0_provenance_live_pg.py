@@ -62,6 +62,8 @@ UP = ROOT / "migrations" / "v279_water_ledger_et0_rain_provenance.sql"
 DOWN = ROOT / "migrations" / "v279_water_ledger_et0_rain_provenance.down.sql"
 UP_285 = ROOT / "migrations" / "v285_water_ledger_rain_source_reanalysis.sql"
 DOWN_285 = ROOT / "migrations" / "v285_water_ledger_rain_source_reanalysis.down.sql"
+UP_304 = ROOT / "migrations" / "v304_water_ledger_rain_provenance.sql"
+DOWN_304 = ROOT / "migrations" / "v304_water_ledger_rain_provenance.down.sql"
 _RAIN_CHECK_DEF = (
     "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'water_ledger'::regclass"
     " AND conname = 'water_ledger_rain_source_check'"
@@ -81,12 +83,12 @@ async def _probe() -> str:
         cols = await conn.fetchval(
             "SELECT count(*) FROM information_schema.columns WHERE table_name = 'water_ledger'"
             " AND column_name IN ('et0_method', 'et0_quality', 'weather_snapshot_id',"
-            " 'rain_source', 'taw_mm', 'raw_mm')"
+            " 'rain_source', 'taw_mm', 'raw_mm', 'rain_provenance')"
         )
-        if cols != 6:
-            return "schema not migrated (v279 columns missing)"
-        if "reanalysis" not in (await conn.fetchval(_RAIN_CHECK_DEF) or ""):
-            return "schema not migrated (v285 rain-source CHECK missing)"
+        if cols != 7:
+            return "schema not migrated (v279/v304 columns missing)"
+        if "model_archive" not in (await conn.fetchval(_RAIN_CHECK_DEF) or ""):
+            return "schema not migrated (v304 rain-source CHECK missing)"
     finally:
         await conn.close()
     return ""
@@ -132,7 +134,9 @@ def _pm_product(quality: str = "validated") -> dict:
 class _World:
     """One tenant, a jobs-like BYPASSRLS role and the HTTP owners stubbed per test."""
 
-    def __init__(self, monkeypatch, *, et0_quality: str = "validated", archive_rain=0.0):
+    def __init__(
+        self, monkeypatch, *, et0_quality: str = "validated", archive_rain=0.0, archive_model="era5"
+    ):
         self.mp = monkeypatch
         self.tenant = str(uuid.uuid4())
         self.role = f"wl_jobs_{uuid.uuid4().hex[:10]}"
@@ -140,6 +144,7 @@ class _World:
         self.archive_calls: list[dict] = []
         self.et0_quality = et0_quality
         self.archive_rain = archive_rain
+        self.archive_model = archive_model
         self.fields: list[str] = []
 
     async def __aenter__(self):
@@ -163,6 +168,10 @@ class _World:
 
         async def forecast(lat, lon, *, days=7, model="best_match"):
             return {
+                "source": "open-meteo",
+                "model": model,
+                "source_kind": "model_grid_cell",
+                "source_snapshot_id": "forecast-test-snapshot",
                 "days": [
                     {
                         "date": (today + dt.timedelta(days=k)).isoformat(),
@@ -174,20 +183,30 @@ class _World:
                         "solar_radiation_mj_m2": 24.0,
                     }
                     for k in (-1, 0, 1)
-                ]
+                ],
             }
 
         async def historical(lat, lon, *, start_date, end_date, tenant_id=None):
             self.archive_calls.append({"start": start_date, "end": end_date, "tenant": tenant_id})
+            identity = {
+                "source": "open-meteo-archive",
+                "model": self.archive_model,
+                "source_kind": "model_grid_cell",
+                "source_snapshot_id": "archive-test-snapshot",
+            }
             if not isinstance(self.archive_rain, dict):  # every day in the range observed
-                return {"days": [{"date": start_date, "precipitation_mm": self.archive_rain}]}
+                return {
+                    **identity,
+                    "days": [{"date": start_date, "precipitation_mm": self.archive_rain}],
+                }
             first, last = dt.date.fromisoformat(start_date), dt.date.fromisoformat(end_date)
             return {
+                **identity,
                 "days": [
                     {"date": d.isoformat(), "precipitation_mm": rain}
                     for d, rain in sorted(self.archive_rain.items())
                     if first <= d <= last
-                ]
+                ],
             }
 
         async def et0(**kw):
@@ -533,6 +552,7 @@ def test_v278_is_idempotent_constrained_and_reversible():
         finally:
             # Leave the schema as the manifest leaves it, whatever failed above.
             await admin.execute(UP_285.read_text(encoding="utf-8"))
+            await admin.execute(UP_304.read_text(encoding="utf-8"))
             await admin.close()
 
     after_down, after_up, narrow, wide = asyncio.run(run())
@@ -654,6 +674,7 @@ def test_v285_relabels_only_proven_archive_rows_refuses_unknown_values_and_rolls
                 await admin.execute(
                     f'REVOKE ALL ON SCHEMA public FROM "{role}"; DROP ROLE "{role}"'
                 )
+            await admin.execute(UP_304.read_text(encoding="utf-8"))
             await admin.close()
 
     out = asyncio.run(run())
@@ -688,3 +709,109 @@ def test_v285_relabels_only_proven_archive_rows_refuses_unknown_values_and_rolls
     assert out["after_reapply"] == expected, (
         f"v285 after its rollback did not relabel the archive row again: {out['after_reapply']}"
     )
+
+
+@pytest.mark.parametrize("model,source", [("era5", "reanalysis"), ("best_match", "model_archive")])
+def test_v304_worker_persists_rain_identity_without_upgrading_legacy_rows(
+    monkeypatch, model, source
+):
+    async def run():
+        async with _World(monkeypatch, archive_rain=2.0, archive_model=model) as w:
+            field = await w.field(elevation=1000.0)
+            today = _today()
+            await w.ledger(
+                field,
+                today - dt.timedelta(days=2),
+                depletion_mm=20.0,
+                rain_source="reanalysis",
+                created_by="water-balance-auto",
+                decision="auto:irrigation_unobserved",
+            )
+            await w.ledger(
+                field,
+                today - dt.timedelta(days=1),
+                depletion_mm=20.0,
+                rain_source="forecast",
+                rain_mm=10.0,
+                etc_mm=6.0,
+                irrigation_mm=0.0,
+                taw_mm=120.0,
+                raw_mm=60.0,
+                created_by="water-balance-auto",
+                decision="auto:irrigation_unobserved",
+            )
+            await w.workers.run_water_ledger_once(w.pool)
+            old = await w.row(field, today - dt.timedelta(days=2))
+            corrected = await w.row(field, today - dt.timedelta(days=1))
+            current = await w.row(field, today)
+            assert old["rain_provenance"] is None
+            assert corrected["rain_source"] == source
+            assert json.loads(corrected["rain_provenance"])["model"] == model
+            assert (
+                json.loads(corrected["rain_provenance"])["source_snapshot_id"]
+                == "archive-test-snapshot"
+            )
+            assert current["rain_source"] == "forecast"
+            assert (
+                json.loads(current["rain_provenance"])["source_snapshot_id"]
+                == "forecast-test-snapshot"
+            )
+
+    asyncio.run(run())
+
+
+def test_v304_migration_keeps_history_and_refuses_lossy_rollback():
+    """Dedicated temporary schema: no production table or existing test rows are rewritten."""
+
+    async def run():
+        admin = await asyncpg.connect(ADMIN_DSN)
+        schema = f"rain_provenance_{uuid.uuid4().hex[:12]}"
+        try:
+            await admin.execute(f'CREATE SCHEMA "{schema}"; SET search_path TO "{schema}"')
+            await admin.execute(
+                "CREATE TABLE water_ledger (field_id text, rain_mm double precision, rain_source text)"
+            )
+            await admin.execute("INSERT INTO water_ledger VALUES ('legacy', 3.0, 'reanalysis')")
+            await admin.execute(UP_304.read_text(encoding="utf-8"))
+            await admin.execute(UP_304.read_text(encoding="utf-8"))
+            old = await admin.fetchrow("SELECT * FROM water_ledger WHERE field_id='legacy'")
+            assert old["rain_source"] == "reanalysis" and old["rain_provenance"] is None
+            with pytest.raises(asyncpg.CheckViolationError):
+                await admin.execute(
+                    "INSERT INTO water_ledger VALUES ('bad-json', 0, 'forecast', '[]'::jsonb)"
+                )
+            with pytest.raises(asyncpg.CheckViolationError):
+                await admin.execute(
+                    "INSERT INTO water_ledger VALUES ('bad-source', 0, 'guess', NULL)"
+                )
+            await admin.execute(
+                "INSERT INTO water_ledger VALUES ('new', 2, 'model_archive', $1::jsonb)",
+                json.dumps(
+                    {"schema_version": 1, "source": "open-meteo-archive", "model": "best_match"}
+                ),
+            )
+            with pytest.raises(asyncpg.exceptions.RaiseError, match="rollback refused"):
+                await admin.execute(DOWN_304.read_text(encoding="utf-8"))
+            await admin.execute("ROLLBACK")
+            assert await admin.fetchval("SELECT count(*) FROM water_ledger") == 2
+            await admin.execute("DELETE FROM water_ledger WHERE field_id='new'")
+            await admin.execute(DOWN_304.read_text(encoding="utf-8"))
+            await admin.execute(DOWN_304.read_text(encoding="utf-8"))
+            assert (
+                await admin.fetchval("SELECT rain_source FROM water_ledger WHERE field_id='legacy'")
+                == "reanalysis"
+            )
+            await admin.execute(UP_304.read_text(encoding="utf-8"))
+            assert (
+                await admin.fetchval(
+                    "SELECT rain_provenance FROM water_ledger WHERE field_id='legacy'"
+                )
+                is None
+            )
+        finally:
+            await admin.execute("ROLLBACK")
+            await admin.execute("SET search_path TO public")
+            await admin.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+            await admin.close()
+
+    asyncio.run(run())

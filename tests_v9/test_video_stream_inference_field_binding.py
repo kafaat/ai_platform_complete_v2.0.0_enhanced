@@ -106,3 +106,20 @@ def test_create_stream_request_accepts_only_known_crops(vp):
     assert vp.CreateStreamRequest(field_id="f1").crop is None
     with pytest.raises(Exception):  # noqa: B017 — pydantic ValidationError
         vp.CreateStreamRequest(field_id="f1", crop="banana")
+
+
+def test_out_of_scope_detection_is_not_republished_as_alert(vp):
+    """DATA-02 (audit 2026-12-05): the edge lists a wheat pest on a coffee field with
+    crop_scope=out_of_scope and alert_ar=None; the stream loop must not republish it."""
+    out_of_scope = {"label": "aphid", "confidence": 0.95, "crop_scope": "out_of_scope"}
+    assert vp._alertable_detections({"detections": [out_of_scope], "alert_ar": None}) == []
+
+
+def test_in_scope_high_confidence_detection_follows_the_edge_alert(vp):
+    in_scope = {"label": "aphid", "confidence": 0.95, "crop_scope": "in_scope"}
+    low = {"label": "aphid", "confidence": 0.5, "crop_scope": "in_scope"}
+    out = {"label": "mite", "confidence": 0.99, "crop_scope": "out_of_scope"}
+    result = {"detections": [in_scope, low, out], "alert_ar": "تنبيه آفة"}
+    assert vp._alertable_detections(result) == [in_scope]
+    # an edge that raised no alert (or an older edge without the field) publishes nothing
+    assert vp._alertable_detections({"detections": [in_scope]}) == []

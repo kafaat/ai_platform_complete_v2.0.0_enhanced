@@ -426,7 +426,7 @@
   {
     "service": "auth",
     "file": "services/auth/routers/session.py",
-    "line": 302,
+    "line": 307,
     "method": "GET",
     "path": "/v1/auth/me",
     "function": "me"
@@ -1066,7 +1066,7 @@
   {
     "service": "edge-inference",
     "file": "services/edge-inference/main.py",
-    "line": 308,
+    "line": 317,
     "method": "POST",
     "path": "/v1/inference/pest-detect",
     "function": "detect_pest"
@@ -1074,7 +1074,7 @@
   {
     "service": "edge-inference",
     "file": "services/edge-inference/main.py",
-    "line": 417,
+    "line": 426,
     "method": "POST",
     "path": "/v1/inference/yield-estimate",
     "function": "estimate_yield"
@@ -1082,7 +1082,7 @@
   {
     "service": "edge-inference",
     "file": "services/edge-inference/main.py",
-    "line": 491,
+    "line": 500,
     "method": "POST",
     "path": "/v1/sync/trigger",
     "function": "trigger_sync"
@@ -1090,7 +1090,7 @@
   {
     "service": "edge-inference",
     "file": "services/edge-inference/main.py",
-    "line": 523,
+    "line": 532,
     "method": "GET",
     "path": "/capabilities",
     "function": "capabilities"
@@ -1098,7 +1098,7 @@
   {
     "service": "edge-inference",
     "file": "services/edge-inference/main.py",
-    "line": 528,
+    "line": 537,
     "method": "GET",
     "path": "/metrics",
     "function": "metrics"
@@ -1106,7 +1106,7 @@
   {
     "service": "edge-inference",
     "file": "services/edge-inference/main.py",
-    "line": 538,
+    "line": 547,
     "method": "GET",
     "path": "/readyz",
     "function": "readyz"
@@ -1562,7 +1562,7 @@
   {
     "service": "local-ai-rag",
     "file": "services/local-ai-rag/main.py",
-    "line": 995,
+    "line": 1011,
     "method": "POST",
     "path": "/v1/query",
     "function": "query_endpoint"
@@ -1570,7 +1570,7 @@
   {
     "service": "local-ai-rag",
     "file": "services/local-ai-rag/main.py",
-    "line": 1011,
+    "line": 1027,
     "method": "POST",
     "path": "/v1/ingest",
     "function": "ingest_endpoint"
@@ -1578,7 +1578,7 @@
   {
     "service": "local-ai-rag",
     "file": "services/local-ai-rag/main.py",
-    "line": 1070,
+    "line": 1086,
     "method": "GET",
     "path": "/healthz",
     "function": "healthz"
@@ -1586,7 +1586,7 @@
   {
     "service": "local-ai-rag",
     "file": "services/local-ai-rag/main.py",
-    "line": 1088,
+    "line": 1104,
     "method": "GET",
     "path": "/health",
     "function": "legacy_health"
@@ -1594,7 +1594,7 @@
   {
     "service": "local-ai-rag",
     "file": "services/local-ai-rag/main.py",
-    "line": 1093,
+    "line": 1109,
     "method": "GET",
     "path": "/readyz",
     "function": "readyz"
@@ -1634,7 +1634,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 744,
+    "line": 791,
     "method": "GET",
     "path": "/v1/mcp/tools",
     "function": "mcp_tools_list"
@@ -1642,7 +1642,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 744,
+    "line": 791,
     "method": "GET",
     "path": "/v1/mcp/tools/list",
     "function": "mcp_tools_list"
@@ -1650,7 +1650,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 798,
+    "line": 845,
     "method": "POST",
     "path": "/v1/mcp/tools/call",
     "function": "mcp_tools_call"
@@ -1658,7 +1658,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 851,
+    "line": 898,
     "method": "GET",
     "path": "/v1/products",
     "function": "api_search_products"
@@ -1666,7 +1666,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 863,
+    "line": 910,
     "method": "GET",
     "path": "/v1/suppliers/{supplier_id}",
     "function": "api_get_supplier"
@@ -1674,7 +1674,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 868,
+    "line": 915,
     "method": "POST",
     "path": "/v1/procurement",
     "function": "api_create_procurement"
@@ -1682,7 +1682,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 876,
+    "line": 923,
     "method": "GET",
     "path": "/v1/procurement/{order_id}",
     "function": "api_get_procurement"
@@ -1690,7 +1690,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 883,
+    "line": 930,
     "method": "POST",
     "path": "/v1/sales",
     "function": "api_create_sales"
@@ -1698,7 +1698,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 889,
+    "line": 936,
     "method": "GET",
     "path": "/v1/sales",
     "function": "api_search_sales"
@@ -1706,7 +1706,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 906,
+    "line": 953,
     "method": "GET",
     "path": "/v1/price-history/{category}",
     "function": "api_price_history"
@@ -1714,7 +1714,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 913,
+    "line": 960,
     "method": "GET",
     "path": "/v1/analytics/{tenant_id}",
     "function": "api_analytics"
@@ -1722,7 +1722,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 920,
+    "line": 967,
     "method": "GET",
     "path": "/healthz",
     "function": "health"
@@ -1730,7 +1730,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 920,
+    "line": 967,
     "method": "GET",
     "path": "/health",
     "function": "health"
@@ -1738,7 +1738,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 933,
+    "line": 980,
     "method": "GET",
     "path": "/readyz",
     "function": "readyz"
@@ -2026,7 +2026,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/analysis.py",
-    "line": 30,
+    "line": 33,
     "method": "POST",
     "path": "/v1/zones/classify",
     "function": "zones_classify"
@@ -2034,7 +2034,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/analysis.py",
-    "line": 48,
+    "line": 51,
     "method": "POST",
     "path": "/v1/change/detect",
     "function": "change_detect"
@@ -2042,7 +2042,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/analysis.py",
-    "line": 98,
+    "line": 101,
     "method": "POST",
     "path": "/v1/fvc/compute",
     "function": "fvc_compute"
@@ -2050,7 +2050,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/analysis.py",
-    "line": 124,
+    "line": 127,
     "method": "POST",
     "path": "/v1/sar/rvi",
     "function": "sar_rvi_endpoint"
@@ -2058,7 +2058,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/analysis.py",
-    "line": 153,
+    "line": 156,
     "method": "POST",
     "path": "/v1/terrain/slope",
     "function": "terrain_slope"
@@ -2066,7 +2066,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/analysis.py",
-    "line": 171,
+    "line": 174,
     "method": "GET",
     "path": "/v1/cog/validate",
     "function": "cog_validate"
@@ -2074,7 +2074,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/analysis.py",
-    "line": 186,
+    "line": 189,
     "method": "POST",
     "path": "/v1/salinity/classify",
     "function": "salinity_classify"
@@ -2082,7 +2082,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/analysis.py",
-    "line": 193,
+    "line": 196,
     "method": "POST",
     "path": "/v1/salinity/calibrate",
     "function": "salinity_calibrate"
@@ -2290,7 +2290,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery.py",
-    "line": 78,
+    "line": 82,
     "method": "POST",
     "path": "/v1/imagery/scenes/rank",
     "function": "rank_imagery_scenes"
@@ -2298,7 +2298,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery.py",
-    "line": 91,
+    "line": 95,
     "method": "POST",
     "path": "/v1/imagery/mosaic/plan",
     "function": "imagery_mosaic_plan"
@@ -2306,7 +2306,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery.py",
-    "line": 114,
+    "line": 118,
     "method": "POST",
     "path": "/v1/scenes/quality-score",
     "function": "scene_quality_score"
@@ -2314,7 +2314,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery.py",
-    "line": 130,
+    "line": 134,
     "method": "POST",
     "path": "/v1/cog/registry/preview",
     "function": "cog_registry_preview"
@@ -2706,7 +2706,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/timeseries_routes.py",
-    "line": 24,
+    "line": 25,
     "method": "GET",
     "path": "/v1/imagery/timeseries",
     "function": "imagery_timeseries"
@@ -2714,7 +2714,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/timeseries_routes.py",
-    "line": 77,
+    "line": 78,
     "method": "POST",
     "path": "/v1/imagery/timeseries/analyze",
     "function": "imagery_timeseries_analyze"
@@ -2722,7 +2722,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/timeseries_routes.py",
-    "line": 92,
+    "line": 93,
     "method": "POST",
     "path": "/v1/imagery/timeseries/parallel",
     "function": "imagery_timeseries_parallel"
@@ -4570,7 +4570,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/drawing_features.py",
-    "line": 375,
+    "line": 386,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/drawing-features",
     "function": "list_field_drawing_features"
@@ -4578,7 +4578,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/drawing_features.py",
-    "line": 406,
+    "line": 417,
     "method": "POST",
     "path": "/api/v1/drawing-features/validate",
     "function": "validate_drawing_feature_topology"
@@ -4586,7 +4586,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/drawing_features.py",
-    "line": 428,
+    "line": 439,
     "method": "POST",
     "path": "/api/v1/drawing-features",
     "function": "create_drawing_feature"
@@ -4594,7 +4594,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/drawing_features.py",
-    "line": 495,
+    "line": 542,
     "method": "PATCH",
     "path": "/api/v1/drawing-features/{feature_id}",
     "function": "update_drawing_feature"
@@ -4602,7 +4602,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/drawing_features.py",
-    "line": 594,
+    "line": 641,
     "method": "DELETE",
     "path": "/api/v1/drawing-features/{feature_id}",
     "function": "delete_drawing_feature"
@@ -6394,7 +6394,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/nl_gis.py",
-    "line": 326,
+    "line": 386,
     "method": "POST",
     "path": "/api/v1/nl-gis/query",
     "function": "nl_gis_query_endpoint"
@@ -6490,7 +6490,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/operational_truth.py",
-    "line": 172,
+    "line": 173,
     "method": "GET",
     "path": "/api/v1/weather/history/records",
     "function": "read_historical_weather"
@@ -6498,7 +6498,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/operational_truth.py",
-    "line": 203,
+    "line": 204,
     "method": "GET",
     "path": "/api/v1/weather/history/coverage",
     "function": "historical_weather_coverage"
@@ -6506,7 +6506,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/operational_truth.py",
-    "line": 222,
+    "line": 223,
     "method": "POST",
     "path": "/api/v1/erp/reconciliations",
     "function": "record_erp_reconciliation"
@@ -6514,7 +6514,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/operational_truth.py",
-    "line": 305,
+    "line": 306,
     "method": "GET",
     "path": "/api/v1/erp/reconciliations",
     "function": "list_erp_reconciliations"
@@ -7170,7 +7170,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/service_proxy.py",
-    "line": 270,
+    "line": 273,
     "method": "ANY",
     "path": "/api/edge/{path:path}",
     "function": "proxy_edge"
@@ -7178,7 +7178,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/service_proxy.py",
-    "line": 311,
+    "line": 314,
     "method": "ANY",
     "path": "/api/soil/{path:path}",
     "function": "proxy_soil"
@@ -7186,7 +7186,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/service_proxy.py",
-    "line": 329,
+    "line": 332,
     "method": "ANY",
     "path": "/api/segmentation/{path:path}",
     "function": "proxy_segmentation"
@@ -7194,7 +7194,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/service_proxy.py",
-    "line": 347,
+    "line": 350,
     "method": "ANY",
     "path": "/api/field-forms/{path:path}",
     "function": "proxy_field_forms"

@@ -68,7 +68,7 @@ def _query(monkeypatch, metas, answer, **scope):
         def invoke(self, _prompt):
             return types.SimpleNamespace(content=answer)
 
-    async def _shadow(*_a):
+    async def _shadow(*_a, **_k):
         return None
 
     models = types.ModuleType("qdrant_client.http.models")

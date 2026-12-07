@@ -39,7 +39,7 @@ def test_sentinel2_strategy_combines_scl_clm_clp_and_handles_shadow_snow():
     result = Sentinel2SCLStrategy().apply(
         np=np,
         band_reader=_reader({7: scl, 8: clm, 9: clp}),
-        band_mapping=BandMapping(scl=7, clm=8, clp=9),
+        band_mapping=BandMapping(scl=7, clm=8, clp=9, clp_encoding="unit_interval"),
         target_shape=(2, 2),
     )
     assert result.cloud_mask_applied is True
@@ -49,17 +49,18 @@ def test_sentinel2_strategy_combines_scl_clm_clp_and_handles_shadow_snow():
     assert result.snow_mask.tolist() == [[False, False], [False, True]]
 
 
-def test_sentinel2_strategy_clp_all_nan_is_warning_not_failure():
+def test_sentinel2_strategy_clp_all_nan_is_unavailable_not_clear():
     clp = np.array([[np.nan, np.nan]], dtype=np.float32)
     result = Sentinel2SCLStrategy().apply(
         np=np,
         band_reader=_reader({9: clp}),
-        band_mapping=BandMapping(clp=9),
+        band_mapping=BandMapping(clp=9, clp_encoding="unit_interval"),
         target_shape=(1, 2),
     )
     assert result.cloud_mask_applied is False
-    assert result.mask is None
-    assert "sentinel2_clp_all_nan_unavailable" in result.warnings
+    assert result.mask.tolist() == [[True, True]]
+    assert result.cloud_pct is None
+    assert "sentinel2_clp_no_valid_observations" in result.warnings
 
 
 def test_landsat_qa_pixel_strategy_uses_bits():

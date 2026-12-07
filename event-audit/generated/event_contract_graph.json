@@ -7,7 +7,7 @@
       "dynamic_expr": "topic",
       "file": "services/actuator-service/actuator_runtime.py",
       "kind": "consumer",
-      "line": 2159,
+      "line": 2164,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -19,7 +19,7 @@
       "dynamic_expr": "topic",
       "file": "services/actuator-service/actuator_runtime.py",
       "kind": "consumer",
-      "line": 2268,
+      "line": 2273,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -103,7 +103,7 @@
       "dynamic_expr": "topic",
       "file": "services/video-processor/main.py",
       "kind": "producer",
-      "line": 525,
+      "line": 542,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -333,7 +333,7 @@
           "dynamic_expr": null,
           "file": "services/vegetation-analysis-service/vegetation_runtime.py",
           "kind": "producer",
-          "line": 691,
+          "line": 698,
           "queue": null,
           "resolution": "local_token_template",
           "subject": "sahool.tenant.*.satellite.*.computed"
@@ -351,7 +351,7 @@
           "dynamic_expr": null,
           "file": "services/actuator-service/actuator_runtime.py",
           "kind": "consumer",
-          "line": 2270,
+          "line": 2275,
           "queue": null,
           "resolution": "literal",
           "subject": "sahool/+/+/telemetry/+/mesh"
@@ -366,7 +366,7 @@
     "consumer_only_subjects": 4,
     "cross_component_duplicate_durables": 0,
     "dynamic_contracts": 17,
-    "files_scanned": 1345,
+    "files_scanned": 1346,
     "matched_subjects": 0,
     "producer_only_subjects": 3,
     "production_certified": false,

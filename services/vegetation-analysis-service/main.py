@@ -7,28 +7,18 @@ SAHOOL v9.1 — vegetation-analysis-service/main.py (FULLY FIXED)
   ✅ استبدل datetime.now(timezone.utc) بـ datetime.now(timezone.utc)
   ✅ أضف auth dependency على endpoints الحساسة
 
-NOTE ON DATA PROVENANCE (honesty):
-  This service does NOT decode satellite raster pixels. It deliberately
-  avoids heavy geospatial dependencies (rasterio/GDAL). It may make REAL
-  authenticated calls to Sentinel Hub / CDSE to confirm provider reachability
-  and acquisition metadata, but the returned GeoTIFF bytes are NOT decoded
-  here. The vegetation indices returned by this service are therefore
-  FIELD-MEAN ESTIMATES computed from deterministic synthetic bands (seeded by
-  field + date), NOT from real per-pixel reflectance.
-
-  Real per-pixel raster processing (decoding the GeoTIFF, masking via SCL,
-  averaging real reflectance) lives in the raster-service, which ships rasterio.
-
-  EXCEPTION — real per-pixel pass-through (VEGETATION_PREFER_RASTER, ON by default):
-  /v1/analyze prefers the REAL per-pixel mean from raster-service (band_math over
-  free public Sentinel-2 via STAC, no credentials) when the field has a processed
-  layer — for NDVI, EVI, SAVI (MSAVI2) and NDMI (moisture). It substitutes those
-  values only and marks each per-index `source` as "raster-service"; the rest
-  (lai/cwsi/ndwi/gndvi/recl) stay "estimate" — lai needs a model, cwsi a thermal
-  band (LST), the others bands/formulas outside band_math. `data_source`/`real_data`
-  remain NDVI-centric (the health card is built on NDVI). Any failure/timeout/
-  missing layer falls back per-index to the labeled estimate (behaviour never degrades).
-  `provider_reachable` indicates whether the live SH/CDSE metadata API responded.
+NOTE ON DATA PROVENANCE (honesty) — current behaviour (R3 RS-DOC-01):
+  This service decodes no raster pixels, generates no synthetic bands, calls no imagery
+  provider and has no estimate fallback (vegetation_runtime.run_analysis).
+  /v1/analyze consumes a validated observation bundle — the canonical indicator product,
+  or raster-service per-pixel means — and returns 424 when there is no bundle or no
+  observed NDVI. Only observed indices are reported; LAI ("vegetation-model") is derived
+  from NDVI and water_stress ("vegetation-interpretation") from observed NDMI/MSI, each
+  with explicit provenance; water_stress is explicitly unavailable when neither input
+  was observed. /v1/ndvi/current and /v1/timeseries return 424 in real-only mode, else
+  available=false — never generated values. provider_reachable is always False here.
+  The removed synthetic-band path is recorded in
+  docs/audits/RIV_REMAINING_PHASES_COMPLETION_REPORT_20260712.md.
 """
 
 from __future__ import annotations

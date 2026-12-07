@@ -225,6 +225,18 @@ async def test_field_twin_rows_come_from_raster_per_index(monkeypatch):
     assert all(f == "F-1" and t == "t-1" for f, t, _, _ in seen), f"tenant/field lost: {seen}"
 
 
+def _on_mask(points):
+    """F01: the drop reads the common-mask mean; these fixtures give a usable mask whose mean
+    equals the scene mean, so each test still pins its own rule."""
+    mask = {
+        "status": "ok",
+        "reason": None,
+        "common_coverage_ratio": 1.0,
+        "min_common_coverage": 0.5,
+    }
+    return [{**p, "common_mask_mean": p["mean"], "common_mask": mask} for p in points]
+
+
 async def test_nl_gis_ndvi_drop_compares_the_two_newest_raster_readings(monkeypatch):
     _, _, nl = _routers()
     series = {
@@ -234,9 +246,12 @@ async def test_nl_gis_ndvi_drop_compares_the_two_newest_raster_readings(monkeypa
         "D": None,  # raster could not answer
     }
 
-    async def raster(field_id, *, tenant_id, index="ndvi", count=1, timeout_s=20.0):
+    async def raster(
+        field_id, *, tenant_id, index="ndvi", count=1, timeout_s=20.0, common_mask=False
+    ):
         assert tenant_id == "t-1" and index == "ndvi" and count == 2, (tenant_id, index, count)
-        return series[field_id]
+        assert common_mask is True, "the drop is compared on the common mask (F01)"
+        return None if series[field_id] is None else _on_mask(series[field_id])
 
     monkeypatch.setattr(nl, "latest_index_points", raster)
     fields = [{"field_id": k, "name": k, "crop": "قمح", "gov": "x"} for k in series]
@@ -311,7 +326,7 @@ async def test_nl_gis_every_skipped_field_is_counted_with_its_reason(monkeypatch
     }
 
     async def raster(field_id, **kw):
-        return series[field_id]
+        return _on_mask(series[field_id])
 
     monkeypatch.setattr(nl, "latest_index_points", raster)
     fields = [{"field_id": k} for k in series]
@@ -333,7 +348,9 @@ async def test_nl_gis_all_fields_measured_is_complete(monkeypatch):
     _, _, nl = _routers()
 
     async def raster(field_id, **kw):
-        return [{"datetime": "2026-11-10", "mean": 0.58}, {"datetime": "2026-10-31", "mean": 0.6}]
+        return _on_mask(
+            [{"datetime": "2026-11-10", "mean": 0.58}, {"datetime": "2026-10-31", "mean": 0.6}]
+        )
 
     monkeypatch.setattr(nl, "latest_index_points", raster)
     out = await nl._raster_ndvi_drop(
@@ -365,10 +382,12 @@ async def test_nl_gis_scan_has_an_overall_deadline(monkeypatch):
 
     async def raster(field_id, **kw):
         if field_id == "A":
-            return [
-                {"datetime": "2026-11-10", "mean": 0.4},
-                {"datetime": "2026-10-31", "mean": 0.6},
-            ]
+            return _on_mask(
+                [
+                    {"datetime": "2026-11-10", "mean": 0.4},
+                    {"datetime": "2026-10-31", "mean": 0.6},
+                ]
+            )
         await asyncio.sleep(30)  # raster accepted the connection and never answered
         return []
 

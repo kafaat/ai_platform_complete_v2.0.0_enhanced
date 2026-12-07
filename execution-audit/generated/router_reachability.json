@@ -37,7 +37,7 @@
   "definitions": [
     {
       "kind": "app",
-      "line": 2320,
+      "line": 2325,
       "module": "services.actuator-service.actuator_runtime",
       "node_id": "services.actuator-service.actuator_runtime:app",
       "route_count": 0,
@@ -298,7 +298,7 @@
     },
     {
       "kind": "app",
-      "line": 954,
+      "line": 970,
       "module": "services.local-ai-rag.main",
       "node_id": "services.local-ai-rag.main:app",
       "route_count": 5,
@@ -316,7 +316,7 @@
     },
     {
       "kind": "app",
-      "line": 132,
+      "line": 133,
       "module": "services.mcp_servers.market_server",
       "node_id": "services.mcp_servers.market_server:app",
       "route_count": 14,
@@ -406,7 +406,7 @@
     },
     {
       "kind": "router",
-      "line": 26,
+      "line": 29,
       "module": "services.raster-service.routers.analysis",
       "node_id": "services.raster-service.routers.analysis:router",
       "route_count": 8,
@@ -550,7 +550,7 @@
     },
     {
       "kind": "router",
-      "line": 20,
+      "line": 21,
       "module": "services.raster-service.routers.timeseries_routes",
       "node_id": "services.raster-service.routers.timeseries_routes:router",
       "route_count": 3,
@@ -1540,7 +1540,7 @@
     },
     {
       "kind": "router",
-      "line": 38,
+      "line": 39,
       "module": "services.sahool-platform.api.routers.nl_gis",
       "node_id": "services.sahool-platform.api.routers.nl_gis:router",
       "route_count": 1,
@@ -2395,7 +2395,7 @@
     },
     {
       "kind": "app",
-      "line": 135,
+      "line": 125,
       "module": "services.vegetation-analysis-service.main",
       "node_id": "services.vegetation-analysis-service.main:app",
       "route_count": 0,
@@ -2476,7 +2476,7 @@
     },
     {
       "kind": "app",
-      "line": 608,
+      "line": 625,
       "module": "services.video-processor.main",
       "node_id": "services.video-processor.main:app",
       "route_count": 0,
@@ -2511,7 +2511,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 72,
+  "include_edge_count": 75,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2604,6 +2604,15 @@
       "target": "services.raster-service.routers.analysis:router"
     },
     {
+      "expression": "processing.router",
+      "line": 155,
+      "module": "services/raster-service/test_clp_encoding_contract.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.raster-service.test_clp_encoding_contract:<dynamic-source>",
+      "target": "services.raster-service.routers.processing:router"
+    },
+    {
       "expression": "analysis.router",
       "line": 456,
       "module": "services/raster-service/test_indicator_provenance_transport.py",
@@ -2611,6 +2620,24 @@
       "resolved": false,
       "source": "services.raster-service.test_indicator_provenance_transport:<dynamic-source>",
       "target": null
+    },
+    {
+      "expression": "analysis.router",
+      "line": 31,
+      "module": "services/raster-service/test_raster_validation_json_safe.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.raster-service.test_raster_validation_json_safe:<dynamic-source>",
+      "target": "services.raster-service.routers.analysis:router"
+    },
+    {
+      "expression": "timeseries_routes.router",
+      "line": 48,
+      "module": "services/raster-service/test_time_series_input_contract.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.raster-service.test_time_series_input_contract:<dynamic-source>",
+      "target": "services.raster-service.routers.timeseries_routes:router"
     },
     {
       "expression": "fields.router",
@@ -3162,7 +3189,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "696e109b0af5a01f24be8fc9858ba4b0578fd6c8cfd232190b147454d6655f72",
+  "inventory_sha256": "1770ae4f533a6e421982b10658882f397935ef9eff1218fe12dca28a12fd7b6a",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -3358,7 +3385,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 26,
+      "line": 29,
       "module": "services.raster-service.routers.analysis",
       "node_id": "services.raster-service.routers.analysis:router",
       "route_count": 8,
@@ -3518,7 +3545,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 20,
+      "line": 21,
       "module": "services.raster-service.routers.timeseries_routes",
       "node_id": "services.raster-service.routers.timeseries_routes:router",
       "route_count": 3,
@@ -4598,7 +4625,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 38,
+      "line": 39,
       "module": "services.sahool-platform.api.routers.nl_gis",
       "node_id": "services.sahool-platform.api.routers.nl_gis:router",
       "route_count": 1,
@@ -5563,7 +5590,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 66,
+  "unresolved_include_count": 69,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5623,11 +5650,35 @@
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/raster-service/test_clp_encoding_contract.py",
+      "line": 155,
+      "module": "services.raster-service.test_clp_encoding_contract",
+      "source": null,
+      "target_expression": "processing.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/raster-service/test_indicator_provenance_transport.py",
       "line": 456,
       "module": "services.raster-service.test_indicator_provenance_transport",
       "source": null,
       "target_expression": "analysis.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/raster-service/test_raster_validation_json_safe.py",
+      "line": 31,
+      "module": "services.raster-service.test_raster_validation_json_safe",
+      "source": null,
+      "target_expression": "analysis.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/raster-service/test_time_series_input_contract.py",
+      "line": 48,
+      "module": "services.raster-service.test_time_series_input_contract",
+      "source": null,
+      "target_expression": "timeseries_routes.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",

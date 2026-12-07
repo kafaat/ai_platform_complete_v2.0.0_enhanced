@@ -179,7 +179,9 @@ def build_validated_raster_product(
             # the mask identity is published only when a cloud mask was actually
             # applied — an unmasked scene must fail downstream authority honestly.
             qa_mask_version=(
-                raster_cloud_mask_strategies.qa_mask_version(cloud_mask_strategy)
+                raster_cloud_mask_strategies.qa_mask_version(
+                    cloud_mask_strategy, sources=quality_flags.get("cloud_mask_sources")
+                )
                 if quality_flags.get("cloud_mask_applied")
                 else None
             ),

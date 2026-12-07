@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import json as _json
+import math
 import os
 
 from core.authorization import Permission
@@ -113,6 +114,38 @@ async def _dispatch_ndvi_drop(conn, slots: dict) -> dict:
     return {"api_called": _NDVI_SOURCE, "items": [], "fields": [dict(r) for r in rows]}
 
 
+def _finite(value) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if math.isfinite(value) else None
+
+
+def _common_mask_pair(latest: dict, prev: dict) -> tuple[float, float, float] | str:
+    """F01: the two dates on raster's common valid mask, or the reason there is no comparison.
+
+    A per-scene ``mean`` covers whatever pixels were valid on that date, so a shift of valid
+    area reads as a trend (a constant field 0.433 → 0.567). Only ``common_mask_mean`` compares
+    the same pixels, and only when raster's mask status is ``ok`` and its coverage reaches the
+    owner's ``min_common_coverage``. Returns ``(latest, prev, coverage)`` or a reason string.
+    """
+    mask = latest.get("common_mask")
+    if not isinstance(mask, dict):
+        return "common_mask_unreported"
+    if mask.get("status") != "ok":
+        return str(mask.get("reason") or f"common_mask_{mask.get('status') or 'unreported'}")
+    ratio = _finite(mask.get("common_coverage_ratio"))
+    minimum = _finite(mask.get("min_common_coverage"))
+    if ratio is None or minimum is None:
+        return "common_coverage_unreported"
+    if ratio < minimum:
+        return "common_coverage_below_min"
+    latest_cm = _finite(latest.get("common_mask_mean"))
+    prev_cm = _finite(prev.get("common_mask_mean"))
+    if latest_cm is None or prev_cm is None:
+        return "scene_excluded_from_common_mask"
+    return latest_cm, prev_cm, ratio
+
+
 async def _raster_ndvi_drop(result: dict, slots: dict, tenant_id: str) -> dict:
     """المرحلة الثانية لـndvi_drop: انخفاض أحدث NDVI مرصود عن سابقه ≥ عتبة٪ (raster-service).
 
@@ -122,6 +155,9 @@ async def _raster_ndvi_drop(result: dict, slots: dict, tenant_id: str) -> dict:
     ``insufficient_history``، وحقل قراءته السابقة ≤ 0 (لا نسبة انخفاض معرَّفة) في
     ``not_comparable`` — كلّ حقل متخطّى يُعدّ بسببه. ``coverage.complete`` كاذب إن تخطّى حقلٌ
     لأيّ سبب أو بُتر المسح عند السقف — فيصير الردّ ``partial`` لا «لا حقول تطابق».
+
+    F01: المقارنة على القناع المشترك (``common_mask_mean``) لا على متوسّط كلّ مشهد. قناعٌ غائب أو
+    حالته غير ``ok`` أو تغطيته دون حدّ المالك ⇒ الحقل في ``comparison_unavailable`` بسببه، لا رقم.
     """
     threshold = float(slots.get("threshold_pct") or 0)
     candidates = result["fields"]
@@ -137,6 +173,7 @@ async def _raster_ndvi_drop(result: dict, slots: dict, tenant_id: str) -> dict:
                 index="ndvi",
                 count=2,
                 timeout_s=_NDVI_FIELD_TIMEOUT_S,
+                common_mask=True,
             )
 
     tasks = [asyncio.ensure_future(read(f)) for f in candidates]
@@ -157,13 +194,20 @@ async def _raster_ndvi_drop(result: dict, slots: dict, tenant_id: str) -> dict:
     items: list[dict] = []
     insufficient = 0
     not_comparable = 0
+    unavailable_fields: list[dict] = []
+    unavailable_reasons: dict[str, int] = {}
     for field, points in zip(candidates, readings, strict=True):
         if points is None:
             continue  # عُدّ أعلاه في raster_unavailable
         if len(points) < 2:
             insufficient += 1  # لا قراءتين مرصودتين ⇒ مجهول، لا «بلا انخفاض»
             continue
-        latest, prev = points[0]["mean"], points[1]["mean"]
+        pair = _common_mask_pair(points[0], points[1])
+        if isinstance(pair, str):  # لا قناع مشترك صالح ⇒ «المقارنة غير متاحة» بسببها، لا رقم
+            unavailable_reasons[pair] = unavailable_reasons.get(pair, 0) + 1
+            unavailable_fields.append({"field_id": field.get("field_id"), "reason": pair})
+            continue
+        latest, prev, common_coverage = pair
         if prev <= 0:
             not_comparable += 1  # لا نسبة انخفاض معرَّفة ⇒ مجهول
             continue
@@ -178,6 +222,8 @@ async def _raster_ndvi_drop(result: dict, slots: dict, tenant_id: str) -> dict:
                 "drop_pct": round(drop_pct, 1),
                 "latest_date": points[0]["datetime"],
                 "prev_date": points[1]["datetime"],
+                "basis": "common_mask",
+                "common_coverage_ratio": common_coverage,
             }
         )
     items.sort(key=lambda it: it["drop_pct"], reverse=True)
@@ -190,7 +236,11 @@ async def _raster_ndvi_drop(result: dict, slots: dict, tenant_id: str) -> dict:
             "raster_unavailable": unavailable,
             "insufficient_history": insufficient,
             "not_comparable": not_comparable,
-            "complete": not truncated and unavailable + insufficient + not_comparable == 0,
+            "comparison_unavailable": len(unavailable_fields),
+            "comparison_unavailable_reasons": unavailable_reasons,
+            "comparison_unavailable_fields": unavailable_fields[:_MAX_ROWS],
+            "complete": not truncated
+            and unavailable + insufficient + not_comparable + len(unavailable_fields) == 0,
         },
     }
 
@@ -279,6 +329,16 @@ def _partial_note_ar(coverage: dict, count: int) -> str:
         parts.append(
             f"{not_comparable} من {coverage.get('fields_scanned')} حقل قراءته السابقة ≤ 0"
             " فلا نسبة انخفاض معرَّفة"
+        )
+    cm_unavailable = int(coverage.get("comparison_unavailable") or 0)
+    if cm_unavailable:
+        reasons = "، ".join(
+            f"{r}: {n}"
+            for r, n in sorted((coverage.get("comparison_unavailable_reasons") or {}).items())
+        )
+        parts.append(
+            f"المقارنة غير متاحة لـ{cm_unavailable} من {coverage.get('fields_scanned')} حقل"
+            f" (لا قناع مشترك صالح بين التاريخين — {reasons})"
         )
     if coverage.get("fields_truncated"):
         parts.append(f"فُحص أوّل {_NDVI_SCAN_FIELDS} حقلاً فقط (ضيّق الطلب بمحصول أو منطقة)")
