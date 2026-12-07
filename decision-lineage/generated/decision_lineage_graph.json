@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 895,
+      "evidence_count": 896,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -578,6 +578,7 @@
         "services/sahool-platform/schemas/irrigation-contracts/v1.1-errata2/schema-catalog.json",
         "services/sahool-platform/smoke_e2e_test.py",
         "services/sahool-platform/storage/lite_store.py",
+        "services/sahool-platform/tests/_weather_service_routes.py",
         "services/sahool-platform/tests/test_adapt_apply_loop.py",
         "services/sahool-platform/tests/test_adapt_from_evidence.py",
         "services/sahool-platform/tests/test_agri_next_decision_support.py",
@@ -3548,7 +3549,7 @@
         "services/sahool-platform/api/irrigation_manual_execution.py",
         "services/sahool-platform/api/irrigation_models.py"
       ],
-      "source_evidence_count": 895,
+      "source_evidence_count": 896,
       "target_evidence_count": 623,
       "static_supported": true,
       "runtime_verified": false
@@ -4023,5 +4024,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "ef5296f1b6b497266315e8ab895033223e792fb9750767e4c2a7267a8f7879bd"
+  "content_sha256": "4bd8274c80f708662f715ca83387663a48c772d5f5b0e2555ecf95013dd66381"
 }
