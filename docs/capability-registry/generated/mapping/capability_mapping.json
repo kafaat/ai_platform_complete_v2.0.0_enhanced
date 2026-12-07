@@ -32,7 +32,7 @@
       "raw": 3589
     },
     "test_dependency_files": 2164,
-    "test_dependency_edges": 5973,
+    "test_dependency_edges": 5975,
     "test_dependency_bounded_files": 1251,
     "test_dependency_unresolved_relations": 597
   },
@@ -1935,6 +1935,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_phase10_atomic_runtime_live_pg.py",
+          "score": 10,
+          "signals": [
+            "content:model promotion",
+            "content:model rollback"
+          ]
+        },
+        {
           "path": "tests_v9/test_governed_learning_review_live_pg.py",
           "score": 9,
           "signals": [
@@ -1948,14 +1956,6 @@
           "signals": [
             "content:model activation",
             "content:model promotion"
-          ]
-        },
-        {
-          "path": "tests_v9/test_phase10_atomic_runtime_live_pg.py",
-          "score": 8,
-          "signals": [
-            "content:model promotion",
-            "content:model rollback"
           ]
         }
       ],
@@ -102319,6 +102319,16 @@
           "source": "services/sahool-platform/api/decision_service_client.py",
           "kind": "source_read",
           "line": 43
+        },
+        {
+          "source": "shared/continuous_learning_phase10.py",
+          "kind": "import",
+          "line": 188
+        },
+        {
+          "source": "shared/mlops/runtime.py",
+          "kind": "import",
+          "line": 149
         }
       ],
       "unresolved": []
