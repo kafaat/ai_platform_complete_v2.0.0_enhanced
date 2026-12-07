@@ -11265,3 +11265,9 @@ The full local unit run exposed two additional test defects. The requirements co
 - **مراجعة مستقلّة:** خمس ملاحظات. أكّدتُ الأولى والثانية على الشيفرة. أُعيد إنتاج الأولى على PG16 محلّيّ بالدور المقيَّد: دورتا blocked ثمّ promote تحملان `prom_138be7bca605f5` نفسه ولا يتحرّك الاسم المستعار؛ الضابط (promote وحدها) يحرّكه إلى `pending_external_ack`.
 - **ما أُضيف:** اختبار xfail صارم `test_blocked_then_promoted_pair_moves_the_alias` في `tests_v9/test_phase10_atomic_runtime_live_pg.py`، وست فجوات: `PHASE10-PROMOTION-IDENTITY-IGNORES-DECISION-01` · `PHASE10-STRICT-LEARNING-MIRROR-HOLDS-LOCAL-TRANSACTION-01` · `EXECUTION-REQUEST-BFF-BINDING-REPLAY-STATUS-01` · `PHASE9-CYCLE-422-AFTER-PLAN-COMMIT-01` · `AUTH-LOGOUT-NO-EXP-OBSERVE-NOOP-01` · `SERVICE-FEATURE-UI-CONTRACT-GATE-REWRITES-TRACKED-FILES-01`.
 - **لم يُغيَّر:** شيفرة الرقعة. الملاحظة الأولى تغيّر هويّة الترقية، والثانية تمسّ مساراً مجمّداً تثبّت حرّاسُه ترتيب نصّه — كلاهما قرار للمالك.
+- **إصلاحات الخدمات (فرع claude/service-consumer-contracts-20261206) — ما كسرته الرقعة في الوحدة وweather-service:**
+  - `scripts/lab/README.md` يسرد خطوة CI الجديدة «Phase10 atomic persistence and replay» في موضعها (٢٠ من ٥٢).
+  - `docs/architecture/redis_acl_matrix.json`: شاهد SETEX لقائمة إبطال jti انتقل إلى `services/auth/session_tokens.py:37` (`revoke_access_jti`).
+  - خمسة إعفاءات دائمة أعادت الرقعة صياغة أسبابها فسقط منها وسم `PERMANENT 2026-11-23` الذي يشترطه الحارس؛ أُلحق الوسم دون تغيير النصّ الجديد.
+  - اختبارات weather-service تتوقّع التشخيص المحجوب (اسم صنف الاستثناء فقط، مع تأكيد أنّ الرسالة لا تظهر) وحقلَي `cache_owner`/`cache_scope`.
+  - فشل `test_unit_dependency_dormancy_guard` (psycopg) بيئيّ: يفشل كذلك على شجرة #1766 المبنيّة على main في البيئة نفسها.

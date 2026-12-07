@@ -292,6 +292,9 @@ def test_cache_stats_reports_the_backend_and_counts_real_entries(client, monkeyp
     assert before.status_code == 200
     assert before.json() == {
         "backend": "memory",
+        # The cache declares it is weather-service's own (owner patch f39aa8c6).
+        "cache_owner": "weather-service",
+        "cache_scope": "service_cache",
         "ttl_s": int(cache.TTL_S),
         "stale_ttl_s": int(cache.STALE_TTL_S),
         "redis_configured": False,

@@ -270,7 +270,7 @@
       "endpoint": "/api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute",
       "method": "POST",
       "reason_category": "operational",
-      "reason": "WX-10.11 platform facade for an authenticated, permission-checked dispatch execution request. Source audit 2026-12-06 found no repository caller of this exact POST facade. The execution worker consumes decision-service directly; that does not prove a caller creates work through this platform path. Permanent UI exemption recorded by owner decision on 2026-11-23 is retained; exemption is not consumer evidence. Owner must identify the authorized initiator or retire the facade after dependency measurement.",
+      "reason": "WX-10.11 platform facade for an authenticated, permission-checked dispatch execution request. Source audit 2026-12-06 found no repository caller of this exact POST facade. The execution worker consumes decision-service directly; that does not prove a caller creates work through this platform path. Permanent UI exemption recorded by owner decision on 2026-11-23 is retained; exemption is not consumer evidence. Owner must identify the authorized initiator or retire the facade after dependency measurement. PERMANENT 2026-11-23 (owner decision; reason text corrected 2026-12-06 by the service-contract review, f39aa8c6).",
       "permanent": true,
       "priority": "none",
       "ui_effort": "none",
@@ -460,7 +460,7 @@
     {
       "endpoint": "/api/v1/learning/activation-commands/{activation_command_id}/claim",
       "method": "POST",
-      "reason": "WX-11.6 platform facade for an authenticated, permission-checked activation claim. Source audit 2026-12-06 found no repository caller of this exact POST facade. The registry adapter calls decision-service directly. Permanent UI exemption recorded by owner decision on 2026-11-23 is retained; the worker-to-service contract is not proof of a consumer of this facade.",
+      "reason": "WX-11.6 platform facade for an authenticated, permission-checked activation claim. Source audit 2026-12-06 found no repository caller of this exact POST facade. The registry adapter calls decision-service directly. Permanent UI exemption recorded by owner decision on 2026-11-23 is retained; the worker-to-service contract is not proof of a consumer of this facade. PERMANENT 2026-11-23 (owner decision; reason text corrected 2026-12-06 by the service-contract review, f39aa8c6).",
       "permanent": true,
       "owner": "decision-service",
       "tracking": "WX-11.6",
@@ -476,7 +476,7 @@
     {
       "endpoint": "/api/v1/learning/activation-commands/{activation_command_id}/receipt",
       "method": "POST",
-      "reason": "WX-11.6 platform facade for an authenticated, permission-checked activation receipt. Source audit 2026-12-06 found no repository caller of this exact POST facade. The registry adapter records receipts against decision-service directly. Permanent UI exemption recorded by owner decision on 2026-11-23 is retained; a direct service caller does not establish a caller of this platform path.",
+      "reason": "WX-11.6 platform facade for an authenticated, permission-checked activation receipt. Source audit 2026-12-06 found no repository caller of this exact POST facade. The registry adapter records receipts against decision-service directly. Permanent UI exemption recorded by owner decision on 2026-11-23 is retained; a direct service caller does not establish a caller of this platform path. PERMANENT 2026-11-23 (owner decision; reason text corrected 2026-12-06 by the service-contract review, f39aa8c6).",
       "permanent": true,
       "owner": "decision-service",
       "tracking": "WX-11.6",
@@ -492,7 +492,7 @@
     {
       "endpoint": "/api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command",
       "method": "POST",
-      "reason": "WX-11.6 authenticated platform facade for queuing an immutable rollback command. Source audit 2026-12-06 found no repository caller of this exact POST facade. The registry worker executes queued commands; its existence does not identify who initiates rollback here. Permanent UI exemption recorded by owner decision on 2026-11-23 is retained; ownership of initiation and consumer evidence remain explicit follow-up items.",
+      "reason": "WX-11.6 authenticated platform facade for queuing an immutable rollback command. Source audit 2026-12-06 found no repository caller of this exact POST facade. The registry worker executes queued commands; its existence does not identify who initiates rollback here. Permanent UI exemption recorded by owner decision on 2026-11-23 is retained; ownership of initiation and consumer evidence remain explicit follow-up items. PERMANENT 2026-11-23 (owner decision; reason text corrected 2026-12-06 by the service-contract review, f39aa8c6).",
       "permanent": true,
       "owner": "decision-service",
       "tracking": "WX-11.6",
@@ -875,7 +875,7 @@
         "get@services/auth/routers/session.py"
       ],
       "reason_category": "operational",
-      "reason": "Auth-service current-user projection used by the operational smoke client through its configured ME_PATH (default gateway /auth/me). Its response schema differs from platform GET /api/v1/me; that frontend call is not a consumer of this exact auth route. Permanent UI exemption recorded by owner decision on 2026-11-23 is retained; no second user-facing screen is required solely for this operational contract.",
+      "reason": "Auth-service current-user projection used by the operational smoke client through its configured ME_PATH (default gateway /auth/me). Its response schema differs from platform GET /api/v1/me; that frontend call is not a consumer of this exact auth route. Permanent UI exemption recorded by owner decision on 2026-11-23 is retained; no second user-facing screen is required solely for this operational contract. PERMANENT 2026-11-23 (owner decision; reason text corrected 2026-12-06 by the service-contract review, f39aa8c6).",
       "permanent": true,
       "priority": "none",
       "ui_effort": "none",

@@ -63,7 +63,10 @@ def test_cache_falls_back_to_memory_when_redis_is_configured_but_unavailable(mon
     assert state == "fresh"
     assert stats["backend"] == "memory"
     assert stats["redis_configured"] is True
-    assert "redis unavailable" in stats["redis_error"]
+    # Diagnostics are redacted to the exception class (owner patch f39aa8c6): the
+    # backend message can carry a host or credential, so it never reaches the report.
+    assert stats["redis_error"] == "RuntimeError"
+    assert "redis unavailable" not in str(stats)
 
 
 def test_cache_uses_redis_backend_when_available(monkeypatch):
@@ -139,7 +142,7 @@ def test_failed_redis_write_keeps_newer_value_until_complete_same_key_recovery(m
     client.stored[cache._fresh_key("k")] = json.dumps({"value": {"revision": 0}})
     cache.set("k", {"revision": 1})
     assert cache.get("k") == ({"revision": 1}, "fresh", 0)
-    assert cache.stats()["redis_error"] == "weather cache write refused"
+    assert cache.stats()["redis_error"] == "RuntimeError"
 
     client.rejected_prefix = "sahool:weather:stale:"
     cache.set("k", {"revision": 2})
@@ -147,7 +150,7 @@ def test_failed_redis_write_keeps_newer_value_until_complete_same_key_recovery(m
     assert cache.get("k") == ({"revision": 2}, "stale", int(cache.TTL_S) + 1)
     client.rejected_prefix = ""
     cache.set("another", {"revision": 4})
-    assert cache.stats()["redis_error"] == "weather cache write refused"
+    assert cache.stats()["redis_error"] == "RuntimeError"
     cache.set("k", {"revision": 3})
     assert "redis_error" not in cache.stats()
     assert cache.get("k") == ({"revision": 3}, "fresh", 3)
@@ -169,7 +172,7 @@ def test_redis_miss_preserves_memory_expiry_after_write_denial(monkeypatch):
     monkeypatch.setattr(cache, "_REDIS_ERROR", None)
     monkeypatch.setattr(cache, "monotonic", lambda: 10.0)
     cache.set("k", {"temp": 31})
-    assert cache.stats()["redis_error"] == "read only"
+    assert cache.stats()["redis_error"] == "RuntimeError"
     assert cache.get("k") == ({"temp": 31}, "fresh", 0)
     age = int(cache.STALE_TTL_S) + 1
     monkeypatch.setattr(cache, "monotonic", lambda: 10.0 + age)
