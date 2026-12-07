@@ -9,6 +9,7 @@ import main
 import p3_store
 from fastapi import APIRouter, Header, HTTPException
 from p3_products import (
+    AnalogCohortConflict,
     DrainageNeedConflict,
     build_analog_field_product,
     build_drainage_assessment,
@@ -77,7 +78,10 @@ async def mobile(field_id: str, payload: MobileSoilImageRequest, x_agent_token: 
 @router.post("/v1/fields/{field_id}/soil/analog-estimate", status_code=201)
 async def analog(field_id: str, payload: AnalogFieldRequest, x_agent_token: str = Header(None)):
     t = await _scope(field_id, payload, x_agent_token)
-    p = build_analog_field_product(payload)
+    try:
+        p = build_analog_field_product(payload)
+    except AnalogCohortConflict as exc:
+        raise HTTPException(422, str(exc)) from exc
     return await p3_store.save(
         main._pool,
         table="soil_analog_products",

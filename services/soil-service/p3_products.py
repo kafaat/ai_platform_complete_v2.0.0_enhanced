@@ -125,7 +125,21 @@ def _flat_distance(target: dict[str, dict[str, float]], candidate) -> float:
     return math.sqrt(sum(diffs) / len(diffs)) if diffs else 2.0
 
 
+class AnalogCohortConflict(ValueError):
+    """The supplied peer set cannot establish an independent cohort."""
+
+
 def build_analog_field_product(req: AnalogFieldRequest) -> AnalogFieldProduct:
+    seen: set[str] = set()
+    for candidate in req.candidates:
+        field_id = candidate.field_id
+        if not field_id or field_id != field_id.strip():
+            raise AnalogCohortConflict("invalid_analog_field_id")
+        if field_id == req.field_id:
+            raise AnalogCohortConflict("target_in_analog_cohort")
+        if field_id in seen:
+            raise AnalogCohortConflict("duplicate_analog_field")
+        seen.add(field_id)
     ranked = []
     for c in req.candidates:
         d = _flat_distance(req.target_features, c)
