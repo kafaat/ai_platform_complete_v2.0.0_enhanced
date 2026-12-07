@@ -42475,7 +42475,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "743dca545e4955f91e39b67fb80dc6a087b884e2afefb024e13d9620f0a6802a"
+          "content": "2fb0c66df715df7c9f95b216c313a505554d88c9cd91a326bb8045fb65f547d5"
         }
       ],
       "name": "services/weather-service/tests/test_routes_witnessed_through_the_request_path.py",
@@ -42515,7 +42515,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a19bb7c20113f4bd16dbbfacf93c76acf01610478c79a29db246be0a9383df79"
+          "content": "cdd48d7f579fb4ea65d07ce9df099579dbe11d98c51fdd2d29ebc0e287b4e71d"
         }
       ],
       "name": "services/weather-service/tests/test_weather_readyz_and_cache_backend.py",

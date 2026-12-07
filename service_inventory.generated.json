@@ -375,7 +375,7 @@
     "service": "weather-service",
     "domain": "Weather Intelligence",
     "python_files": 55,
-    "python_loc": 9517,
+    "python_loc": 9520,
     "tests": 36,
     "routes": 29,
     "main": "services/weather-service/main.py",
