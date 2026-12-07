@@ -55,6 +55,7 @@
     "services/sahool-platform/tests/test_persisted_canonical_writers.py",
     "services/sahool-platform/tests/test_prescriptions_router.py",
     "services/sahool-platform/tests/test_readyz_db_probe.py",
+    "services/sahool-platform/tests/test_reconciliation_scope_lock.py",
     "services/sahool-platform/tests/test_scheduler_cluster_singleton.py",
     "services/sahool-platform/tests/test_season_spatial_provenance.py",
     "services/sahool-platform/tests/test_spatial_sync_geometry_revision_contract.py",
@@ -102,6 +103,7 @@
     "tests_v9/test_field_state_unification.py",
     "tests_v9/test_fields_merge_split_atomic.py",
     "tests_v9/test_guardrails_contract.py",
+    "tests_v9/test_hourly_mpc_owner_scope_live_pg.py",
     "tests_v9/test_imagery_dates_no_truncation_v29_6.py",
     "tests_v9/test_irrigation_and_decision_architecture.py",
     "tests_v9/test_irrigation_manual_slice_routes.py",
@@ -330,6 +332,17 @@
     }
   },
   "admissions": [
+    {
+      "kind": "farmland-scope-regression",
+      "date": "2026-12-05",
+      "before": 141,
+      "after": 143,
+      "sites": [
+        "services/sahool-platform/tests/test_reconciliation_scope_lock.py",
+        "tests_v9/test_hourly_mpc_owner_scope_live_pg.py"
+      ],
+      "justification": "The reconciliation unit fixture isolates lock ordering without asserting database behavior. The hourly ASGI fixture supplies synthetic producer data while actual restricted PostgreSQL performs field authorization and schedule/action writes; the live tests assert committed rows and fail-closed results."
+    },
     {
       "kind": "initial_name_rule_survey",
       "date": "2026-08-07",

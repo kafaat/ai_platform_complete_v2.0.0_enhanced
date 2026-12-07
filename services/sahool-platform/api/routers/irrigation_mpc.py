@@ -739,11 +739,11 @@ async def reconcile_irrigation_execution(
     user: UserSchema = Depends(get_current_user),
 ) -> dict:
     """Derive measured as-applied truth and update the water ledger idempotently."""
-    from api.irrigation_closed_loop_runtime import reconcile_irrigation_run
+    from api.irrigation_closed_loop_runtime import reconcile_irrigation_run_for_user
 
     async with tenant_connection(user) as conn:
         async with conn.transaction():
-            return await reconcile_irrigation_run(conn, run_id=req.run_id)
+            return await reconcile_irrigation_run_for_user(conn, run_id=req.run_id)
 
 
 async def _season_cultivar(user: UserSchema, season_id: str | None) -> str | None:
