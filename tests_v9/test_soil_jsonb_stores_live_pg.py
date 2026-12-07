@@ -210,12 +210,13 @@ def test_p2_and_p3_products_round_trip_as_objects(soil):
             == expected
         )
 
-        p3_payload = {"drainage_need": "moderate", "score": 0.4}
+        drainage_id = f"dr-{uuid.uuid4().hex[:10]}"
+        p3_payload = {"drainage_need": "moderate", "score": 0.4, "product_id": drainage_id}
         saved3 = await p3_store.save(
             pool,
             table="soil_drainage_assessments",
             id_column="drainage_assessment_id",
-            product_id=f"dr-{uuid.uuid4().hex[:10]}",
+            product_id=drainage_id,
             tenant_id=tenant,
             field_id=field_id,
             product_type="drainage",
@@ -230,5 +231,78 @@ def test_p2_and_p3_products_round_trip_as_objects(soil):
             )
             == p3_payload
         )
+
+    _run(case)
+
+
+@pytest.mark.parametrize(
+    ("table", "column", "key"),
+    [
+        ("soil_visual_observations", "visual_observation_id", "visual_observation_id"),
+        ("soil_analog_products", "analog_product_id", "product_id"),
+        ("soil_drainage_assessments", "drainage_assessment_id", "product_id"),
+        ("soil_reclamation_assessments", "reclamation_assessment_id", "product_id"),
+        ("soil_reclamation_economics", "economics_product_id", "product_id"),
+    ],
+)
+def test_p3_replay_preserves_persisted_identity(soil, table, column, key):
+    store = soil["p3_store"]
+
+    async def case(pool, tenant, field_id):
+        other = str(uuid.uuid4())
+        original, replay, other_id = (uuid.uuid4().hex for _ in range(3))
+
+        async def save(owner, product_id, score):
+            return await store.save(
+                pool,
+                table=table,
+                id_column=column,
+                product_id=product_id,
+                tenant_id=owner,
+                field_id=field_id,
+                product_type="identity-witness",
+                version="v1",
+                identity_hash="same",
+                payload={key: product_id, "score": score},
+            )
+
+        try:
+            assert await save(tenant, original, 1) == {key: original, "score": 1}
+            assert await save(tenant, replay, 2) == {key: original, "score": 2}
+            assert await save(other, other_id, 3) == {key: other_id, "score": 3}
+            async with pool.acquire() as conn, conn.transaction():
+                await conn.execute("SELECT set_config('app.current_tenant_id',$1,true)", tenant)
+                row = await conn.fetchrow(
+                    f"SELECT {column}, payload->>$3 AS payload_id FROM {table} "
+                    "WHERE tenant_id=$1 AND field_id=$2",
+                    tenant,
+                    field_id,
+                    key,
+                )
+                assert row[column] == row["payload_id"] == original
+                # Simulate the legacy inconsistent JSON without changing its primary key.
+                await conn.execute(
+                    f"UPDATE {table} SET payload=jsonb_set(payload,ARRAY[$3::text],to_jsonb($4::text)) "
+                    "WHERE tenant_id=$1 AND field_id=$2",
+                    tenant,
+                    field_id,
+                    key,
+                    replay,
+                )
+            assert await store.latest(pool, table=table, tenant_id=tenant, field_id=field_id) == {
+                key: original,
+                "score": 2,
+            }
+            assert await store.latest(pool, table=table, tenant_id=other, field_id=field_id) == {
+                key: other_id,
+                "score": 3,
+            }
+        finally:
+            for owner in (tenant, other):
+                async with pool.acquire() as conn, conn.transaction():
+                    await conn.execute("SELECT set_config('app.current_tenant_id',$1,true)", owner)
+                    await conn.execute(
+                        f"DELETE FROM {table} WHERE tenant_id=$1 AND field_id=$2", owner, field_id
+                    )
 
     _run(case)

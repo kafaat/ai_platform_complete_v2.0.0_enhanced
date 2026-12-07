@@ -135,6 +135,7 @@ class ClauseOverride:
     reason: str
     lower: float | None = None
     upper: float | None = None
+    version: str | None = None
 
 
 @dataclass(frozen=True)
@@ -184,9 +185,25 @@ class StandardsRegistry:
         if profile.profile_id in self.profiles:
             raise StandardsRegistryError(f"duplicate_profile:{profile.profile_id}")
         # يتحقّق أنّ كلّ مرجع يُحلّ وأنّ كلّ تجاوز تشديدٌ لا إرخاء — عند البناء لا عند الاستعمال.
+        overrides: list[ClauseOverride] = []
+        override_keys: set[tuple[str, str]] = set()
         for override in profile.overrides:
             standard = self._resolve_ref_for_override(profile, override.standard_id)
+            refs = [ref for ref in profile.standards if ref.split("@", 1)[0] == override.standard_id]
+            if len(refs) != 1:
+                raise StandardsRegistryError(f"override_ambiguous_standard:{override.standard_id}")
+            key = (override.standard_id, override.clause_id)
+            if key in override_keys:
+                raise StandardsRegistryError(
+                    f"duplicate_override:{override.standard_id}:{override.clause_id}"
+                )
+            override_keys.add(key)
+            if override.version is not None and override.version != standard.version:
+                raise StandardsRegistryError(
+                    f"override_version_mismatch:{standard.ref}:{override.clause_id}"
+                )
             _validate_override(standard.clause(override.clause_id), override)
+            overrides.append(replace(override, version=standard.version))
         for ref in profile.standards:
             self.resolve(ref)
         listed = {ref.split("@", 1)[0] for ref in profile.standards}
@@ -228,7 +245,9 @@ class StandardsRegistry:
                 self.get(a.standard_id, version)
                 a = replace(a, version=version)
             adoptions.append(a)
-        self.profiles[profile.profile_id] = replace(profile, adoption=tuple(adoptions))
+        self.profiles[profile.profile_id] = replace(
+            profile, adoption=tuple(adoptions), overrides=tuple(overrides)
+        )
 
     # ── الحلّ ───────────────────────────────────────────────────────────
     def versions(self, standard_id: str) -> list[Standard]:
@@ -327,6 +346,12 @@ class StandardsRegistry:
             standard = self.resolve(ref, on)
             mine = [o for o in profile.overrides if o.standard_id == standard.standard_id]
             if mine:
+                for override in mine:
+                    if override.version != standard.version:
+                        raise StandardsRegistryError(
+                            f"override_version_mismatch:{standard.ref}:{override.clause_id}"
+                        )
+                    standard.clause(override.clause_id)
                 by_clause = {o.clause_id: o for o in mine}
                 clauses = []
                 for c in standard.clauses:

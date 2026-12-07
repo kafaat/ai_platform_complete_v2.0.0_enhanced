@@ -690,7 +690,9 @@ def test_reclamation_reference_profile_consumes_existing_clause_engine():
     assert ec["status"] == "fail"
     assert ec["evidence"]["observed"]["source"] == "fixture:180ha/b/soil"
     assert clauses[("FAO-29@rev1-1985", "T1.salinity.ECw")]["status"] == "not_evaluated"
-    assert "standards-profile.v1" in result.assessment_version
+    assert "standards-profile.v2" in result.assessment_version
+    assert "standards-profile.v1" not in result.assessment_version
+    assert report["engine_version"] == "compliance-engine.v2"
     assert "reclamation_execution" in result.blocked_actions
 
 
@@ -723,6 +725,7 @@ def test_reclamation_profile_opt_in_preserves_legacy_and_rejects_unknown_profile
 
     legacy = build_reclamation_assessment(_gypsum_scenario_request())
     assert "standards_profile" not in legacy.provenance
+    assert "standards-profile.v2" not in legacy.assessment_version
     assert "standards-profile.v1" not in legacy.assessment_version
     with pytest.raises(ValidationError):
         _gypsum_scenario_request(standards_profile_id="CN-unapproved")
