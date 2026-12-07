@@ -779,12 +779,7 @@ async def create_field_geometry_version(
 async def export_field_analytics_geoparquet(
     req: GeoParquetExportRequest, x_agent_token: str = Header(None)
 ):
-    """Export field analytics as GeoParquet when optional deps exist, else NDJSON.
-
-    GeoParquet requires pyarrow/shapely/geopandas in the production image. The
-    fallback writes an explicit NDJSON file instead of mislabeling a non-GeoParquet
-    artifact.
-    """
+    """GeoParquet if pyarrow/shapely/geopandas are installed, else an honestly labelled NDJSON."""
     _require_service_token(x_agent_token)
     tenant_id = _authenticated_tenant(req.tenant_id)  # P0-1: سياق مُصادَق فقط
     import json as _json
