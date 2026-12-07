@@ -11384,3 +11384,9 @@ The full local unit run exposed two additional test defects. The requirements co
 - **المصدر:** إيصال المختبر 1755-v3، مؤرشف في kafaat/unified-local-lab#287.
 - **الملاحظة ١:** إرجاع مدخل `savi` في `config/indicators_registry.json` وحده بقي أخضر في كلّ الفحوص. أُضيف `test_vegetation_event_admission.py::test_registry_declares_what_published_as_declares`، وهو يقارن السجلّ بـ`_PUBLISHED_AS` و`_RASTER_REAL_INDEX`. يحمرّ عند إرجاع المدخل، وأُعيد السجلّ بعد التحقّق.
 - **الملاحظة ٢:** سُجّلت فجوة `PREFLIGHT-CAPABILITY-IMPACT-HEAD-ONLY-SNAPSHOT-01`. لم يُعدَّل preflight.
+
+## 2026-12-07 — #1766: تقاعد مساري اقتراح المعايرة من حمولة الطلب (قرار ميزانيّة المسارات)
+
+- **القرار:** الخيار (أ) الذي أوصيتُ به، بتفويض المالك («قوم بعمل اللازم و ماتراه صحيح»): أُزيل `POST /api/v1/calibration/{region}/evidence` و`POST /{region}/adapt` من `services/sahool-platform/api/routers/calibration.py`. كلاهما يحسب من حمولة يرسلها العميل ولا يحفظ شيئاً، وبديلاهما يقرآن النتائج المحفوظة: `GET {region}/evidence/persisted` و`POST {region}/adapt-from-evidence` (+ `/apply`).
+- **السبب:** دمج main `7033d4fc` رفع مسارات النطاق فوق السقف (623). بعد التقاعد 619 ≤ 623، والسقف لم يُرفَع.
+- **الأثر:** حُذف الصفّان من `config/endpoint_ui_coverage.json` و`docs/architecture/platform_extraction_map.json` (ونُقلت مراسي الأسطر) و`docs/capability-registry/domains/decision.yaml`. تلميح `CalibrationPage.tsx` يشير الآن إلى المسار المحفوظ. فجوة `CALIBRATION-UI-COVERAGE-EVIDENCE-OVERCLAIMS-01` صارت partial.

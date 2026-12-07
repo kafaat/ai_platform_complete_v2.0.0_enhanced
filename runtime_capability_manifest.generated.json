@@ -365,7 +365,7 @@
       "wiring_disposition": "consumed"
     },
     {
-      "capability_count": 512,
+      "capability_count": 513,
       "component_id": "sahool-platform",
       "domain": "platform-core",
       "status": {
@@ -519,7 +519,7 @@
       "wiring_disposition": "consumed"
     }
   ],
-  "fingerprint": "538be8689bdd4c0ce01eafa966051170d37fc0480ba6a7cf8840d0170c6150c4",
+  "fingerprint": "c8eab4db2d2427f97ca5edd064960d110cd9af00e73285214715f7c418d9f9dd",
   "note": "static declaration only — configured/activated require live readiness; the UI must degrade on live /readyz, never on this file alone",
   "schema": "sahool.runtime_capability_manifest.v1"
 }

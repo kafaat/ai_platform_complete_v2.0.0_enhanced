@@ -10128,7 +10128,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 
 ## CALIBRATION-UI-COVERAGE-EVIDENCE-OVERCLAIMS-01 — عقد تغطية الواجهة يعدّ ثلاثة مسارات معايرة مغطّاة بدليلٍ عامّ
 
-- **الحالة:** open — تدقيق الوكلاء المتوازي (ui-wiring-03). الصفوف الثلاثة قائمة على `main@33e7022c` قبل #1766. غير مُصلَح.
+- **الحالة:** partial — تدقيق الوكلاء المتوازي (ui-wiring-03). أُزيل صفّا `/{region}/adapt` و`/{region}/evidence` لأنّ المسارين نفسيهما أُحيلا إلى التقاعد في #1766 (قرار ميزانيّة المسارات المفوَّض، الخيار أ: مسارا اقتراح من حمولة الطلب لا يحفظان شيئاً، وبديلاهما `GET {region}/evidence/persisted` و`POST {region}/adapt-from-evidence`). يبقى `/adapt-from-evidence` في العقد بدليلٍ عامّ — غير مُصلَح.
 - **المصدر:** `config/endpoint_ui_coverage.json` يضع `/api/v1/calibration/{region}/adapt` و`/adapt-from-evidence` و`/{region}/evidence` في العقد الملزِم بدليل `"/api/v1/calibration"`، وهو نصّ يظهر في كلّ نداء معايرة. ولا يستدعي أيّ ملفّ في `frontend/src` أو `mobile` المسارات الثلاثة (المستدعى هو `/adapt-from-evidence/apply` و`/evidence/review` و`/evidence/persisted`).
 - **الأثر:** البوّابة تعدّها مغطّاة كذباً. #1766 غيّر طلب `/adapt-from-evidence` (`review_id`) واستجابته (`review_gate`)، والواجهة تطبّق دون معاينة.
 - **لماذا لم يُنقل إلى الإعفاءات هنا:** حارس `test_no_waiver_has_real_ui_evidence` يبحث عن المقطع الحرفيّ الأخير في الملفّ نفسه، و`adapt` و`adapt-from-evidence` و`evidence` كلّها جزء من `/adapt-from-evidence/apply` و`/evidence/review` في `frontend/src/services/api/calibration.ts`، فيعدّ الإعفاء ديناً وهميّاً. الحلّ الصادق: ربط معاينة `/adapt-from-evidence` بـ`review_id` في منضدة المعايرة، أو تدقيق الحارس على الحدّ بعد المقطع، ثمّ دليل خاصّ بكلّ مسار.
