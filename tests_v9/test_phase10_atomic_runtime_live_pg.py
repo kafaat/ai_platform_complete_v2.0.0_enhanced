@@ -934,14 +934,16 @@ def test_a_temporally_blocked_cycle_then_a_safe_cycle_moves_the_alias(monkeypatc
 
 @pytest.mark.parametrize(
     "earlier",
-    ["another_policy", "another_tenant"],
+    ["another_policy", "another_tenant", "blocked_under_legacy_id"],
 )
 def test_an_earlier_promote_that_is_not_this_promotion_does_not_hold_the_alias(
     monkeypatch, earlier
 ):
     """Only the promote recorded under this promotion's own legacy id is a resend. A promote of
     the same pair under another id (another policy) or under another tenant is a different
-    promotion and must not stop the alias moving."""
+    promotion and must not stop the alias moving. Nor does a *blocked* row under the legacy id:
+    the previous code stored blocked cycles under that id too, and a block moved nothing (lab
+    1772-v4, mutant N2: the guard without `decision = 'promote'`)."""
 
     async def scenario():
         async with Live(monkeypatch) as live:
@@ -951,20 +953,25 @@ def test_an_earlier_promote_that_is_not_this_promotion_does_not_hold_the_alias(
                 **cycle_body(live.tenant, live.field, models=True)
             )["model_registry_runtime"]
             serving = runtime["serving_promotion"]
+            decision = "promote"
             if earlier == "another_policy":
                 tenant, promotion_id = live.tenant, "prom_another_policy"
-            else:
+            elif earlier == "another_tenant":
                 tenant, promotion_id = live.other, serving["legacy_promotion_id"]
+            else:
+                tenant, promotion_id = live.tenant, serving["legacy_promotion_id"]
+                decision = "blocked"
             await live.admin.execute(
                 "INSERT INTO model_promotion_history_runtime "
                 "(tenant_id,promotion_id,alias,decision,target_model_id,previous_model_id,"
-                "challenger_model_id) VALUES($1,$2,$3,'promote',$4,$5,$6)",
+                "challenger_model_id) VALUES($1,$2,$3,$7,$4,$5,$6)",
                 tenant,
                 promotion_id,
                 serving["alias"],
                 serving["target_model_id"],
                 serving["previous_model_id"],
                 serving["challenger_model_id"],
+                decision,
             )
             await live.store.persist_phase10_learning_outputs(
                 _request(live), {"model_registry_runtime": runtime}
@@ -973,5 +980,52 @@ def test_an_earlier_promote_that_is_not_this_promotion_does_not_hold_the_alias(
             proof(f"earlier_promote_{earlier}", alias=alias)
             assert alias is not None, "a different earlier promotion held the alias"
             assert alias["promotion_id"] == serving["promotion_id"]
+
+    asyncio.run(scenario())
+
+
+def test_a_blocked_cycle_is_not_closed_as_a_replay_of_an_earlier_promote(monkeypatch):
+    """A blocked cycle shares its pair's legacy id with the promote the previous code stored.
+    Its history row is a new decision, not a resend of that promote, so it must keep the status
+    a new row gets and carry no `replay_of` reason (lab 1772-v4, mutant N3: the replay check
+    without `decision == "promote"`)."""
+
+    async def scenario():
+        async with Live(monkeypatch) as live:
+            from shared.continuous_learning_phase10 import run_phase10_learning_cycle
+
+            unsafe_body = cycle_body(live.tenant, live.field, models=True)
+            unsafe_body["phase9_cycle"]["feature_store_batch"][0]["available_at"] = (
+                "2026-06-26T05:00:00+03:00"
+            )
+            blocked = run_phase10_learning_cycle(**unsafe_body)["model_registry_runtime"]
+            b = blocked["serving_promotion"]
+            assert b["decision"] == "blocked"
+            legacy_id = b["legacy_promotion_id"]
+            assert legacy_id != b["promotion_id"]
+            await live.admin.execute(
+                "INSERT INTO model_promotion_history_runtime "
+                "(tenant_id,promotion_id,alias,decision,target_model_id,previous_model_id,"
+                "challenger_model_id) VALUES($1,$2,$3,'promote',$4,$5,$6)",
+                live.tenant,
+                legacy_id,
+                b["alias"],
+                b["challenger_model_id"],
+                b["previous_model_id"],
+                b["challenger_model_id"],
+            )
+            await live.store.persist_phase10_learning_outputs(
+                _request(live), {"model_registry_runtime": blocked}
+            )
+            row = dict(
+                await live.admin.fetchrow(
+                    "SELECT decision, status, status_reason FROM model_promotion_history_runtime "
+                    "WHERE tenant_id=$1 AND promotion_id=$2",
+                    live.tenant,
+                    b["promotion_id"],
+                )
+            )
+            proof("blocked_after_legacy_promote", row=row, legacy_id=legacy_id)
+            assert row == {"decision": "blocked", "status": "pending", "status_reason": None}
 
     asyncio.run(scenario())

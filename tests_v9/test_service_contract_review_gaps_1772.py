@@ -162,6 +162,28 @@ def test_an_external_block_decides_before_the_id_is_derived():
     assert blocked["legacy_promotion_id"] == promoted["legacy_promotion_id"]
 
 
+def test_an_external_block_replaces_the_policy_reasons():
+    """Lab 1772-v4, mutant N8: appending `blocked_by` to the policy's own failures instead of
+    replacing them went unnoticed. A challenger that also fails the metric policy is blocked
+    for the external reason alone."""
+    from shared.mlops.runtime import apply_model_promotion
+
+    champion, challenger = _models()
+    weak = challenger | {"metrics": {"score": 0.5}}
+    policy_only = apply_model_promotion(alias="a:production", champion=champion, challenger=weak)
+    assert policy_only["decision"] == "blocked"
+    assert policy_only["reasons"] == ["insufficient_metric_improvement"]
+
+    blocked = apply_model_promotion(
+        alias="a:production",
+        champion=champion,
+        challenger=weak,
+        blocked_by=("temporal_integrity_unverified",),
+    )
+    assert blocked["decision"] == "blocked"
+    assert blocked["reasons"] == ["temporal_integrity_unverified"]
+
+
 def test_the_legacy_id_is_the_id_the_previous_code_derived():
     import hashlib
     import json
