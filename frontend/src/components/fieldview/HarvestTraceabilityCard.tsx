@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useAuthSessionQueryIdentity } from '../../hooks/useAuth';
 import { PackageCheck, Link2, ClipboardList } from 'lucide-react';
 import { useHarvestLots, useLotTraceability, useFieldInputTraceability } from '../../hooks/useApi';
 import {
@@ -19,18 +20,31 @@ interface Props {
  *  الخادم: حصاد ⇒ سوق) + دفتر مدخلات الإنتاج بتغطية كلفة مُعلَنة. صدق: «—» للمجهول،
  *  والكمّيّات المجموعة معروفة فقط. */
 export default function HarvestTraceabilityCard({ fieldId, seasonId, enabled = true }: Props) {
-  const lotsQ = useHarvestLots(fieldId, enabled);
-  const ledgerQ = useFieldInputTraceability(fieldId, seasonId ?? null, enabled);
-  const [lotId, setLotId] = useState<string | null>(null);
+  const identity = useAuthSessionQueryIdentity();
+  if (!enabled || !fieldId || !identity) return null;
+  // A new field, season or authenticated session must start with no selected lot.
+  return <ScopedHarvestTraceabilityCard key={JSON.stringify([identity, fieldId, seasonId ?? null])} fieldId={fieldId} seasonId={seasonId} />;
+}
+
+function ScopedHarvestTraceabilityCard({ fieldId, seasonId }: { fieldId: string; seasonId?: string | null }) {
+  const lotsQ = useHarvestLots(fieldId);
+  const ledgerQ = useFieldInputTraceability(fieldId, seasonId ?? null);
+  const [selectedLotId, setLotId] = useState<string | null>(null);
+  // Only current, owner-listed lots may drive the custody request or its display.
+  const lots = lotsQ.isError || lotsQ.isPlaceholderData
+    ? []
+    : (lotsQ.data ?? []).filter(l => l.field_id === fieldId);
+  const lotId = selectedLotId && lots.some(l => l.harvest_lot_id === selectedLotId) ? selectedLotId : null;
   const traceQ = useLotTraceability(lotId);
-
-  if (!enabled || !fieldId) return null;
-
-  const lots = lotsQ.data ?? [];
+  const trace = !traceQ.isError && !traceQ.isPlaceholderData && lotId
+    && traceQ.data?.harvest_lot.harvest_lot_id === lotId
+    && traceQ.data.harvest_lot.field_id === fieldId
+    && (traceQ.data.origin.field_id == null || traceQ.data.origin.field_id === fieldId)
+    ? traceQ.data : undefined;
   const overview = summarizeLots(lots);
   const ledgerFacts = inputLedgerFacts(ledgerQ.data);
-  const chain = traceQ.data?.chain ?? null;
-  const lastEvents = traceQ.data?.custody_chain?.slice(-3) ?? [];
+  const chain = trace?.chain ?? null;
+  const lastEvents = trace?.custody_chain?.slice(-3) ?? [];
 
   return (
     <section className="mb-3 rounded-2xl border p-3" style={{ borderColor: T.line, background: 'rgba(2,6,23,.35)' }} data-testid="harvest-traceability" aria-label="تتبّع الحصاد">
@@ -73,7 +87,7 @@ export default function HarvestTraceabilityCard({ fieldId, seasonId, enabled = t
           </div>
 
           {/* سلسلة الحيازة للدفعة المختارة */}
-          {lotId && traceQ.data && (
+          {lotId && trace && (
             <div className="flex flex-col gap-1 rounded-xl border p-2" style={{ borderColor: T.line, background: 'rgba(15,23,42,.35)' }}>
               <div className="flex items-center gap-1.5 text-[11px]" style={{ color: chain?.complete ? '#86efac' : '#fdba74' }}>
                 <Link2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
