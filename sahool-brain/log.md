@@ -11146,3 +11146,9 @@ The full local unit run exposed two additional test defects. The requirements co
 - **التطبيق:** ٩ مراسٍ كما هي، ومرساتا الاستيراد نُقلتا يدويّاً لأنّ هذا الفرع غيّر سطر الاستيراد نفسه. الفجوة: `AI-ADVISOR-EVIDENCE-SOURCE-EMPTY-SHOWN-AS-OUTAGE-01`.
 - **وقياس جانبيّ:** حالة التقييم الذهبيّ `missing_evidence.no_sources` كانت تتوقّع `low_confidence` لثقة 0 غير مقيسة؛ صارت `confidence_unavailable` (`cases_revision` 2026-12-02.1).
 - **القياس المحلّيّ:** pytest 87 + 4 xfail؛ vitest 542/542؛ `tsc` و`eslint` نظيفان؛ اختبارات الرقعة نفسها 10/10.
+
+## 2026-12-07 — إصلاح استعلام تصدير GeoParquet في raster-service (P1 من المختبر)
+
+- **المصدر:** بلاغ المختبر (عبر S1) لمؤلّف #1747/#1762: الخطأ على main `33e7022c` وفي رأسي الفرعين.
+- **ما تغيّر:** `services/raster-service/db_persist.py` (`field_id` + هندسة GeoJSON موحّدة + فكّ jsonb) واختبار حيّ جديد. فرع مستقلّ عن main لأنّ #1762 مكدّس على #1747 ولن يُدمج قبله.
+- سُجّلت `RASTER-GEOPARQUET-EXPORT-QUERY-REJECTED-RETURNS-EMPTY-01` (fixed).

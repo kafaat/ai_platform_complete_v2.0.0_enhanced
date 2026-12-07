@@ -1423,20 +1423,23 @@ async def fetch_field_analytics_for_export(
     conn = await _connect()
     if conn is None:
         return []
+    # `fields` has no `id` column (the key is `field_id`), and `geom` (PostGIS) and `geometry`
+    # (GeoJSON jsonb) are different types, so COALESCE must run on GeoJSON. Both errors made
+    # PostgreSQL reject the query and the export report success with zero rows.
     sql = """
         SELECT
-          f.id::text AS field_id,
+          f.field_id::text AS field_id,
           f.tenant_id::text AS tenant_id,
-          ST_AsGeoJSON(COALESCE(f.geom, f.geometry))::jsonb AS geometry,
+          COALESCE(ST_AsGeoJSON(f.geom)::jsonb, f.geometry) AS geometry,
           ra.index_name,
           ra.acquisition_date::text AS acquisition_date,
           ra.cloud_pct,
           ra.cog_uri
         FROM fields f
-        LEFT JOIN raster_assets ra ON ra.field_id = f.id::text AND ra.tenant_id = f.tenant_id
+        LEFT JOIN raster_assets ra ON ra.field_id = f.field_id AND ra.tenant_id = f.tenant_id
         WHERE f.tenant_id = $1::uuid
-          AND ($2::text[] IS NULL OR f.id::text = ANY($2::text[]))
-        ORDER BY f.id::text, ra.acquisition_date DESC NULLS LAST
+          AND ($2::text[] IS NULL OR f.field_id = ANY($2::text[]))
+        ORDER BY f.field_id, ra.acquisition_date DESC NULLS LAST
         LIMIT $3
     """
     try:
@@ -1445,7 +1448,14 @@ async def fetch_field_analytics_for_export(
             str(tenant_id) if tenant_id else "",
         )
         rows = await conn.fetch(sql, str(tenant_id) if tenant_id else None, field_ids, int(limit))
-        return [dict(r) for r in rows]
+        out = []
+        for r in rows:
+            row = dict(r)
+            # asyncpg returns jsonb as text unless a codec is set; the exporter needs a mapping.
+            if isinstance(row.get("geometry"), str):
+                row["geometry"] = json.loads(row["geometry"])
+            out.append(row)
+        return out
     except Exception as e:  # noqa: BLE001
         logger.warning("field analytics export fetch skipped: %s", e)
         return []

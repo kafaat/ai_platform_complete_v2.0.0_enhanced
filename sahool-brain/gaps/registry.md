@@ -10084,3 +10084,11 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `services/sahool-platform/api/irrigation_authoritative_reservation.py:129` عند `6974a0ab8`؛ [خيط مراجعة #1735](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1735#discussion_r4784635572).
 - **الإصلاح:** يتحقق مسار الحجز من ربط العقدة وتصنيف المصدر تحت أقفال الصفوف بعد التفعيل وقبل التقييم والكتابة. تبقى الأقفال حتى إتمام معاملة الحجز.
 - **الشاهد:** أربع حالات PostgreSQL بدور تطبيق مقيّد أخفقت على الأساس ونجحت بالإصلاح. تقيس إعادة الربط وتغيير تصنيف المصدر قبل التحقق وبعده.
+
+## RASTER-GEOPARQUET-EXPORT-QUERY-REJECTED-RETURNS-EMPTY-01 — تصدير GeoParquet يُرفض استعلامه فيُبلغ نجاحاً بلا صفوف
+
+- **الحالة:** fixed — على الفرع `claude/raster-geoparquet-export-fix-20261207`، غير مدمج ولا منشور.
+- **المصدر:** `services/raster-service/db_persist.py:1419` `fetch_field_analytics_for_export` اختار `f.id` (المفتاح `field_id`) و`COALESCE(f.geom, f.geometry)` (geometry مقابل jsonb). رفضه PostgreSQL، فأعاد `except` قائمةً فارغة، و`POST /v1/fields/analytics/geoparquet/export` (`services/raster-service/routers/fields.py`) أبلغ نجاحاً بصفر صفوف. وjsonb يصل نصّاً بلا codec فيفشل `shape()`. مصدر الاكتشاف: تدقيق المختبر (PREPARE على مخطّط MANIFEST الكامل)، ثمّ أُعيد إنتاجه هنا.
+- **الإصلاح:** `field_id`، و`COALESCE(ST_AsGeoJSON(f.geom)::jsonb, f.geometry)`، وفكّ الهندسة إلى mapping.
+- **الشاهد:** `tests_v9/test_raster_geoparquet_export_live_pg.py` (integration، `TEST_DATABASE_URL`): حقل بـgeom وحقل بـGeoJSON وحده، يعودان بهندسة mapping، والمستأجر الآخر فارغ. يفشل على main (قائمة فارغة) وينجح بالإصلاح على PG16 مُهاجَر.
+- **الحدود:** `except` الواسع باقٍ (سلوك best-effort قائم)؛ الاختبار الحيّ يكشف أيّ رفضٍ قادم للاستعلام.
