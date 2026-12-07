@@ -5380,3 +5380,10 @@ On the `01d3402d` baseline, probing the server before a build gives the operator
 - **السبب:** لا تُضاف بدائل اتّصالٍ جديدة إلّا بقرار مالك، والتحويل أثبت ما لم يثبته البديل: تمرّ العزلة بين المستأجرين عبر RLS، ويُقرأ الفهرس `uq_irrigation_commissioning_one_current`. والبديل السابق كان يستبدل نموذج الشهادة نفسه.
 - **الدليل:** الملفّان 18/18 على قاعدةٍ مُهاجَرة بـ290 ترحيلاً. طفرة حذف شرط الموسم من SQL تُسقط 3 حالات. طفرة الثقة بشهادة الطلب تُسقط 3، وطفرة الرجوع إلى شهادةٍ أقدم ناجحة تُسقط 4. وُصِلا مع `tests_v9/test_farmland_commissioning_owner_ids_pg.py` في خطوة CI جديدة بمفاتيح `*_CERTIFICATION_REQUIRED`، وأُدرجت الخطوة في `scripts/lab/README.md`.
 - **ما لا يقرّره هذا:** دمج C3 أو #1766، فهما يبقيان مشروطين بإيصالَي المختبر وPASS المستشفى والإعلان.
+
+## 2026-12-07 — #1766: قبول قيدَي دَين الاتّصالات الوهميّة كليهما
+
+- **مرجع القرار:** جواب المالك في جلسة الجسر «Approve both» على سؤالٍ تصحيحيّ: السؤال السابق ذكر لـ#1766 قيداً واحداً، وهو في الحقيقة يحمل قيدين، كلاهما في الرأس الذي قاسه المختبر `cd96b81e` (1766-v5).
+- **القرار:** يبقى `calibration_review_receipt_unit_harness_20261206` (`tests_v9/test_calibration_override.py`) و`calibration_lineage_endpoint_unit_harness_20261207` (`services/sahool-platform/tests/test_decision_lineage_endpoints.py`) بنصّهما. يُعاد ترقيمهما فوق قائمة main، فيصيران 145→146 و146→147.
+- **السبب:** حلُّ تعارض دمج main `df26e77f` في #1766 أخذ جانب main من `docs/architecture/fake_connection_debt.json` فأسقط القيدين، وكشفهما `fake_connection_debt_guard --check` في البوّابة. أُعيدا في `6be563e7` على فرع #1766.
+- **ما لا يقرّره هذا:** دمج #1766، فهو مشروط بإيصال بديل CI على رأس الدمج وموافقة المالك على الفئة الحسّاسة.
