@@ -1452,6 +1452,10 @@ jobs:
           # The optional recommendation-policy read rolls back to a savepoint on failure
           # (tests_v9/test_recommendation_policy_savepoint_live_pg.py); a skip is a failure here.
           RECOMMENDATION_POLICY_SAVEPOINT_CERTIFICATION_REQUIRED: "1"
+          # The raster GeoParquet export reads real fields on the migrated schema and refuses a
+          # failed query instead of an empty success
+          # (tests_v9/test_raster_geoparquet_export_live_pg.py); a skip is a failure here.
+          RASTER_GEOPARQUET_EXPORT_CERTIFICATION_REQUIRED: "1"
         run: pytest -v -m integration --tb=short
       # ── IRR-F01 live certification ─────────────────────────────────────────────────
       # The shared run above connects as the superuser sahool_test, so the live reservation

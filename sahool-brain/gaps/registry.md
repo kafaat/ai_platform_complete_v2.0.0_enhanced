@@ -10111,3 +10111,10 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 | INTERNAL-MUTATORS-VALIDATE-BODY-BEFORE-IDENTITY-01 | open — مراجعة | DT-14. 165 مساراً داخليّاً مُغيِّراً تعيد 422 بمخطّط الحقول قبل أيّ فحص هويّة. يكشف المخطّط لا البيانات. الاقتراح: مصادقة على مستوى الراوتر. |
 | GATEWAY-AUTH-REQUEST-503-SURFACES-AS-500-01 | open — مسّ nginx، طلب منفصل | DT-12. `nginx/nginx.v9.conf:644-648` (موقع قبول المواسم، `auth_request /_auth_edge_sign` في :647؛ كان `:627-631` عند `33e7022c` قبل أن يزيح #1764 الملفّ): `auth_request` بلا `error_page`. |
 | GATEWAY-PREFIX-REWRITE-HIDES-HEALTH-ROUTES-01 | open — مسّ nginx، طلب منفصل | DT-13. `/api/ai-agronomist/healthz/ai-provider` و`/api/agriai/healthz` و`/api/indicators/health` و`/api/indicators/metrics` تعيد 404 عبر البوّابة. |
+## RASTER-GEOPARQUET-EXPORT-QUERY-REJECTED-RETURNS-EMPTY-01 — تصدير GeoParquet يُرفض استعلامه فيُبلغ نجاحاً بلا صفوف
+
+- **الحالة:** fixed — على الفرع `claude/raster-geoparquet-export-fix-20261207` (#1771)، غير مدمج ولا منشور. بعد مراجعة المستشفى: فشل الاستعلام مع قاعدة مُهيّأة يرفع `AnalyticsExportUnavailable` والمسار يعيد 503 بدل «نجاح بصفر صفوف»؛ فبند «الحدود» أدناه لم يعد قائماً.
+- **المصدر:** `services/raster-service/db_persist.py:1419` `fetch_field_analytics_for_export` اختار `f.id` (المفتاح `field_id`) و`COALESCE(f.geom, f.geometry)` (geometry مقابل jsonb). رفضه PostgreSQL، فأعاد `except` قائمةً فارغة، و`POST /v1/fields/analytics/geoparquet/export` (`services/raster-service/routers/fields.py`) أبلغ نجاحاً بصفر صفوف. وjsonb يصل نصّاً بلا codec فيفشل `shape()`. مصدر الاكتشاف: تدقيق المختبر (PREPARE على مخطّط MANIFEST الكامل)، ثمّ أُعيد إنتاجه هنا.
+- **الإصلاح:** `field_id`، و`COALESCE(ST_AsGeoJSON(f.geom)::jsonb, f.geometry)`، وفكّ الهندسة إلى mapping.
+- **الشاهد:** `tests_v9/test_raster_geoparquet_export_live_pg.py` (integration، `TEST_DATABASE_URL`): حقل بـgeom وحقل بـGeoJSON وحده، يعودان بهندسة mapping، والمستأجر الآخر فارغ. يفشل على main (قائمة فارغة) وينجح بالإصلاح على PG16 مُهاجَر.
+- **الحدود:** `except` الواسع باقٍ (سلوك best-effort قائم)؛ الاختبار الحيّ يكشف أيّ رفضٍ قادم للاستعلام.
