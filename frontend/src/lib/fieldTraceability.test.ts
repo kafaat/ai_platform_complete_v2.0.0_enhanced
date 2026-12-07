@@ -390,3 +390,26 @@ describe('seasonCompletedOperations', () => {
     expect(seasonCompletedOperations('pivot-a', {"field_id":"pivot-a","season_id":"wheat-2026"}, [{"activity_id":"a","field_id":"pivot-a","season_id":"wheat-2026","activity_type":"fertilization","status":"done","performed_on":"2026-11-25"},{"activity_id":"b","field_id":"pivot-a","season_id":"wheat-2025","activity_type":"fertilization","status":"done","performed_on":"2026-11-25"}], '2026-12-06')).toEqual([{"label":"fertilization","date":"2026-11-25"}]);
   });
 });
+
+describe('traceability crop — season owner evidence rather than current field metadata', () => {
+  const cases: Array<[string, Parameters<typeof buildTraceabilityReport>[0], string | undefined]> = [
+    ['historical wheat vs current maize', { fieldName: 'pivot-a', areaHa: 50, crop: 'ذرة', season: { crops: ['قمح'], status: 'closed' } }, 'قمح'],
+    ['planned maize vs current wheat', { fieldName: 'pivot-b', areaHa: 50, crop: 'قمح', season: { crops: ['ذرة'], status: 'planned' } }, 'ذرة'],
+    ['missing season crops', { crop: 'قمح', season: { status: 'closed' } }, undefined],
+    ['empty season crops', { crop: 'قمح', season: { crops: [] } }, undefined],
+    ['multiple season crops', { crop: 'ذرة', season: { crops: ['قمح', 'شعير'] } }, 'قمح، شعير'],
+    ['blank crop evidence', { crop: 'ذرة', season: { crops: ['  ', 'قمح'] } }, 'قمح'],
+    ['field-only report', { crop: 'ذرة', season: null }, 'ذرة'],
+    ['no crop evidence', {}, undefined],
+    ['same crop', { crop: 'قمح', season: { crops: ['قمح'] } }, 'قمح'],
+  ];
+  for (const [name, input, expected] of cases) {
+    it(name, () => {
+      const report = buildTraceabilityReport(input);
+      expect(report.facts.find((f) => f.label === 'المحصول')?.value).toBe(expected);
+      const markdown = traceabilityToMarkdown(report);
+      if (expected === undefined) expect(markdown).not.toContain('**المحصول:**');
+      else expect(markdown).toContain(`**المحصول:** ${expected}`);
+    });
+  }
+});

@@ -56,7 +56,12 @@ export function buildTraceabilityReport(input: TraceabilityInput): TraceabilityR
     if (value != null && value !== '' && value !== '—') facts.push({ label, value });
   };
 
-  push('المحصول', input.crop ?? input.season?.crops?.[0] ?? null);
+  // A field's current crop is not evidence about a selected historical/planned season.
+  // Preserve the owner's crop list and withhold the fact if that season has no crop.
+  const seasonCrops = Array.isArray(input.season?.crops)
+    ? input.season.crops.filter((crop) => typeof crop === 'string' && crop.trim()).map((crop) => crop.trim())
+    : [];
+  push('المحصول', input.season != null ? seasonCrops.join('، ') : input.crop);
   push('المساحة', input.areaHa != null && input.areaHa > 0 ? `${input.areaHa.toFixed(1)} هـ` : null);
   push('الصنف', input.season?.cultivar ?? null);
   push('نوع الريّ', input.season?.irrigation_type ?? null);
