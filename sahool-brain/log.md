@@ -11239,3 +11239,16 @@ The full local unit run exposed two additional test defects. The requirements co
   - المواقع العارية (`/metrics` و`@spa_fallback`) ترث تضمين `proxy_params.conf` على مستوى http، فلم تُمسّ: إضافة `proxy_set_header` فيها كانت ستقطع الوراثة وتمرّر الكوكي، وقد أمسك ذلك `test_gateway_cookie_strip_contract.py`.
   - اختبار يثبّت النطاقات الافتراضيّة بالضبط، بما فيها `100.64.0.0/10` و`fc00::/7`.
   - حارس قارئ الترويسة يسمح الآن بسطر الإسقاط في `service_proxy.py` وحده. كان أحمر منذ `71c54371` ولم أشغّله.
+
+### 2026-12-07 — #1764: إصلاح نتائج المراجعة المستقلّة (سبعة بنود)
+
+- **حاجب CI:** عقد nginx v9 الحيّ (`frontend/tests/nginx_v9_runtime_contract.py:38,129`) لم يستبدل `${PLATFORM_EDGE_TOKEN}` فبقي في الإعداد وفشلت خطوة `test_nginx_runtime.py --profile v9`. أُضيف رمز تجريبيّ بالصيغة الإنتاجيّة، ويثبت العقد الآن أنّ خلفيّة المنصّة تتلقّى هذا الرمز بالضبط لا النسخة المزوَّرة (`:233-243`). وكذلك `tests_v9/test_nginx_v9_operational_aliases_runtime.py:203`.
+- **صيغة الرمز:** `parse_edge_token` يفرض `[A-Za-z0-9_-]{32,}` بلا تشذيب (`shared/security/forwarded_client.py:118,122-138`)، لأنّ nginx يضعه داخل `proxy_set_header "..."`. موثَّق في `.env.example:420-424`.
+- **تحذير مرّة واحدة:** نظير موثوق يرسل XFF بلا رمز صالح ⇒ تحذير واحد لكلّ عمليّة بلا قيمة الرمز (`shared/security/forwarded_client.py:233-261,273`).
+- **حارس الأسرار:** لواحق القوالب تُعفي من مسح `KEY=VALUE` وحده، وفحص المفتاح الخاصّ وعنصر `JWT_PUBLIC_KEY` النائب عاد لكلّ ملفّ غير اختباريّ (`scripts/ci/jwt_secret_configuration_guard.py:49-56,105-127`). وأُضيف `PLATFORM_EDGE_TOKEN` إلى `SECRET_NAMES` (`:28`).
+- **market-mcp:** `items[].product_id` يُقنَّن بـ`_canonical_uuid` أو 422 قبل أيّ كتابة (`services/mcp_servers/market_server.py:315-321,365`). `field_id` **ليس** UUID: `VARCHAR(50) REFERENCES fields(field_id)` (`migrations/v229_market_mcp_schema.sql:51`، `migrations/v9_foundation.sql:61`)، فلم يُقنَّن؛ يُرفض فقط ما لا يمكن أن يسمّي حقلاً (غير نصّ أو أطول من 50، `:322-326`).
+- **تعليقات nginx:** `nginx/nginx.v9.conf:59` و`:736-737` كانت تصف `real_ip` المُزال. صُحّحت بلا تغيير عدد الأسطر.
+- **Helm:** `tests_v9/test_dt07_v9_gateway_edge_trust.py:113` يثبت أنّ كلّ موقع وكيل في `helm/sahool/files/gateway/routes.conf` يُسقط الرمز، و`/_auth_verify` (`:42`) خاصّةً.
+- **السجلّ:** صف GATEWAY-AUTH-REQUEST-503-SURFACES-AS-500-01 أُعيد ربطه بـ`nginx/nginx.v9.conf:644-648`. وإحالة السجلّ السابقة إلى `forwarded_client.py:105,123` صارت `:113,140` (`docs/architecture/helm_compose_workload_ledger.json:260`).
+- **دليل التشغيل:** `docs/runbooks/LOCAL_ENVIRONMENT_RUNBOOK.md` §٨ب: افتراض رؤية nginx لنظير TCP الحقيقيّ، وحالات docker-proxy/rootless/Docker Desktop، وسقوط عدم تطابق الرمز إلى دلو المنصّة الواحد (120/د، `services/sahool-platform/api/main.py:635`).
+- **لم يُقَس هنا:** عقد nginx الكامل يحتاج nginx ≥ 1.27.3 (`resolve` في upstream) أو docker؛ المحلّيّ 1.24 بلا daemon. شُغِّل الجزء حتّى مسبار الرمز على nginx 1.24 بعد تحويل upstreams إلى عناوين ثابتة (نسخة خارج المستودع).

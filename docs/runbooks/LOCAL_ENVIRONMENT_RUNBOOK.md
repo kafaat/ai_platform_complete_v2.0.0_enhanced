@@ -358,6 +358,32 @@ netsh interface ipv4 show excludedportrange protocol=tcp   # هل 8554 داخل 
 
   وإن تكرّر بعد كلّ إقلاع فنقلُ المنفذ بالمتغيّر أعلاه هو الحلّ الدائم (لا تعدّل نطاقات النظام لأجل منفذ واحد).
 
+### ٨ب) حدّ المعدّل خلف البوّابة: كلّ العملاء في دلوٍ واحد (`429` مبكّر)
+
+منذ DT-07 (#1764) لا تثق بوّابة v9 بأيّ نطاقٍ خاصّ: أُزيل `real_ip` (`nginx/nginx.v9.conf:20-26`)،
+والإعفاء من الحدّ صار loopback الحاوية فقط (`nginx/nginx.v9.conf:54-58`)، ومفتاح `limit_req` هو
+`$binary_remote_addr` أي **نظير اتّصال TCP** (`nginx/nginx.v9.conf:62-65`). هذا يفترض أنّ nginx يرى
+عنوان كلّ عميلٍ الحقيقيّ على منفذَي 80/443 المنشورين (`docker-compose.v9.yml:79-80`).
+
+**متى لا يصحّ الافتراض:** حين يمرّ الاتّصال عبر وكيل مستخدِم يُنهي TCP ويفتح اتّصالاً جديداً —
+`docker-proxy` لمنفذٍ منشور على IPv6، وDocker بلا root (rootless/slirp4netns)، وDocker Desktop
+(Windows/macOS) — يرى nginx عنوان ذلك الوكيل لكلّ العملاء، فيتشاركون دلو `api_limit` (60/د) و
+`auth_limit` (5/د) نفسه (`nginx/nginx.v9.conf:69-70`). التشخيص: `docker compose -f docker-compose.v9.yml logs sahool-nginx` — إن كان
+العنوان الأوّل في سطر الوصول واحداً (بوّابة شبكة Docker مثل `172.x.0.1`) لعملاءَ مختلفين، فهذه الحالة.
+العلاج على المضيف لا في الإعداد: انشر على IPv4 بلا `userland-proxy`، أو ضع أمام nginx وكيلاً يُسمّى
+عنوانُه صراحةً في `set_real_ip_from` (عنوانه الدقيق لا نطاقاً — التعليق في `nginx/nginx.v9.conf:25-26`).
+لا تُعِد نطاقاً خاصّاً كاملاً: ذاك ما سمح لعميلٍ خاصّ بتزوير مفتاحه.
+
+**عدم تطابق `PLATFORM_EDGE_TOKEN`:** المنصّة تقرأ `X-Forwarded-For` فقط حين يحمل الطلب رمز الحافّة
+المطابق (`shared/security/forwarded_client.py:264-275`). إن اختلفت القيمة بين `sahool-nginx` و
+`sahool-platform` (ملفّ `.env` تغيّر وأُعيد تشغيل واحدةٍ فقط) يسقط المفتاح إلى عنوان حاوية nginx،
+فيصير كلّ العملاء خلفها دلواً واحداً بحدّ المنصّة `SAHOOL_RATE_LIMIT_PER_MIN` (120/د افتراضيّاً،
+`services/sahool-platform/api/main.py:635`). تُسجِّل المنصّة تحذيراً **واحداً** لكلّ عمليّة
+(`DT-07: trusted peer … X-Sahool-Edge-Token header is …`، `shared/security/forwarded_client.py:233-261`)
+بلا قيمة الرمز. العلاج: قيمة واحدة في `.env` (٣٢ محرفاً فأكثر من `[A-Za-z0-9_-]` فقط —
+`.env.example:420-424`؛ غيرها يرفضه الإقلاع، `shared/security/forwarded_client.py:122-138`) ثمّ
+`docker compose -f docker-compose.v9.yml up -d sahool-nginx sahool-platform` معاً.
+
 ---
 
 **حدود هذا الدليل**: تشغيل محليّ للتطوير والقياس فقط — لا يمنح أيّ ادّعاء
