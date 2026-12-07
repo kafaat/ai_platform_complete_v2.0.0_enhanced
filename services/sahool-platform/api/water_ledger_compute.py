@@ -19,6 +19,8 @@ import datetime as _dt
 import math
 import os
 
+from api.water_ledger_inputs import stored_rain_provenance
+
 # الحقول الرقميّة الاختياريّة للدفتر (كلّها قد تكون None ⇒ NULL، لا تلفيق).
 _NUMERIC_FIELDS = (
     "et0_mm",
@@ -39,7 +41,8 @@ _TEXT_FIELDS = ("stage", "decision")
 LEDGER_SELECT_COLS = (
     "field_id, ledger_date, et0_mm, kc, etc_mm, rain_mm, irrigation_mm, "
     "soil_moisture_pct, depletion_mm, deficit_mm, stage, decision, "
-    "confidence, created_by, created_at, irrigation_reported_by, irrigation_source"
+    "confidence, created_by, created_at, irrigation_reported_by, irrigation_source, "
+    "rain_source, rain_provenance"
 )
 
 #: Columns a POST may write, in INSERT order. ``ledger_date`` is the key, not a column to write.
@@ -112,6 +115,7 @@ LEDGER_UPSERT_SQL = (
     " weather_snapshot_id = CASE WHEN 'et0_mm' = ANY($17::text[]) THEN NULL"
     " ELSE water_ledger.weather_snapshot_id END,"
     " rain_source = CASE WHEN 'rain_mm' = ANY($17::text[]) THEN NULL ELSE water_ledger.rain_source END,"
+    " rain_provenance = CASE WHEN 'rain_mm' = ANY($17::text[]) THEN NULL ELSE water_ledger.rain_provenance END,"
     " taw_mm = CASE WHEN 'depletion_mm' = ANY($17::text[]) THEN NULL ELSE water_ledger.taw_mm END,"
     " raw_mm = CASE WHEN 'depletion_mm' = ANY($17::text[]) THEN NULL ELSE water_ledger.raw_mm END,"
     " created_by = CASE WHEN $16::text IS NULL AND "
@@ -221,6 +225,8 @@ def row_to_ledger_entry(row) -> dict:
         "kc": row["kc"],
         "etc_mm": row["etc_mm"],
         "rain_mm": row["rain_mm"],
+        "rain_source": _optional(row, "rain_source"),
+        "rain_provenance": stored_rain_provenance(row),
         "irrigation_mm": row["irrigation_mm"],
         "soil_moisture_pct": row["soil_moisture_pct"],
         "depletion_mm": row["depletion_mm"],

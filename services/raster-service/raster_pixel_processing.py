@@ -979,24 +979,25 @@ def process_pixels(ctx, req, layer_id: str, *, shared_src=None, shared_cache=Non
             return a
 
         def band_raw(idx):
-            """يقرأ نطاقاً (مثل SCL) دون تحويل nodata→NaN، مع نفس القصّ."""
+            """Read QA samples unchanged; retain CLP's mask to distinguish NoData from 0."""
             if not idx:
                 return None
             cache_key = ("raw", read_context, int(idx))
             if cache_key in shared_cache:
                 return shared_cache[cache_key]
+            preserve_mask = idx == getattr(b, "clp", None)
             if clip_geom_src is not None:
                 arr_b, _t = _rio_mask(
                     src,
                     [clip_geom_src],
                     crop=True,
-                    filled=True,
+                    filled=not preserve_mask,
                     nodata=0,
                     indexes=[idx],
                 )
                 out = arr_b[0]
             else:
-                out = src.read(idx)
+                out = src.read(idx, masked=True) if preserve_mask else src.read(idx)
             shared_cache[cache_key] = out
             return out
 

@@ -10078,6 +10078,12 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
   - الشواهد: `services/ai_agronomist/test_ai_field_memory_v49.py` (ثلاث حالات) و`frontend/src/lib/advisorEvidence.test.ts` (`evidenceSourceText`).
 - **الحدود:** لا يملأ قاعدة المعرفة ولا علاقات KG للذرة، ولا يمسّ التوليد (`AI_GENERATION_ENABLED`) ولا التأريض. تطبيق الجوّال لا يقرأ `result_status` بعد.
 
+## WX10-CONCURRENT-IDEMPOTENCY-PAYLOAD-CONFLICT-COVERAGE-01 — اختبار الحمولات المختلفة عند تضارب الإدخال
+
+- **المصدر:** `services/decision-service/persistence.py:2930` و`:2999` و[مراجعة #1742](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1742#discussion_r4792852152).
+- **الحالة:** open — اختبار التصحيح على فرع `codex/wx10-execution-request-replay` بانتظار CI.
+- **الدليل:** شاهد PostgreSQL في `services/decision-service/tests/test_wx10_11_execution_request.py:128` يثبت نجاحًا واحدًا وتعارض الحمولة، وصف طلب واحد وحدث outbox واحد. تعطيل شرط مقارنة التجزئة بعد تضارب الإدخال يُسقط حالة الحمولة المختلفة وحدها.
+
 ## IRRIGATION-UNBUDGETED-ORIGIN-REBIND-RACE-01 — تبدّل مصدر الحجز غير المحمّل بحصّة خلال التفعيل
 
 - **الحالة:** open — إصلاح على فرع `fix/farmland-reservation-origin-lock-20261204`، بانتظار الفحوص والقبول المستقل.
@@ -10126,3 +10132,315 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `config/endpoint_ui_coverage.json` يضع `/api/v1/calibration/{region}/adapt` و`/adapt-from-evidence` و`/{region}/evidence` في العقد الملزِم بدليل `"/api/v1/calibration"`، وهو نصّ يظهر في كلّ نداء معايرة. ولا يستدعي أيّ ملفّ في `frontend/src` أو `mobile` المسارات الثلاثة (المستدعى هو `/adapt-from-evidence/apply` و`/evidence/review` و`/evidence/persisted`).
 - **الأثر:** البوّابة تعدّها مغطّاة كذباً. #1766 غيّر طلب `/adapt-from-evidence` (`review_id`) واستجابته (`review_gate`)، والواجهة تطبّق دون معاينة.
 - **لماذا لم يُنقل إلى الإعفاءات هنا:** حارس `test_no_waiver_has_real_ui_evidence` يبحث عن المقطع الحرفيّ الأخير في الملفّ نفسه، و`adapt` و`adapt-from-evidence` و`evidence` كلّها جزء من `/adapt-from-evidence/apply` و`/evidence/review` في `frontend/src/services/api/calibration.ts`، فيعدّ الإعفاء ديناً وهميّاً. الحلّ الصادق: ربط معاينة `/adapt-from-evidence` بـ`review_id` في منضدة المعايرة، أو تدقيق الحارس على الحدّ بعد المقطع، ثمّ دليل خاصّ بكلّ مسار.
+## الاختبار الحيّ العميق 2026-12-06 (DT-01..DT-21) — ما أُصلح وما بقي
+
+- **المصدر:** `SAHOOL_API_Route_Trace_Audit_2026-12-05_DeepTest.xlsx`، ورقتا «نتائج الاختبار العميق» و«اختبار المستشار الذكيّ».
+  - نُفِّذ داخل البيئة الداخليّة الحيّة (تصحيح المالك) على رأس محلّيّ `26a8b844`، وهو 17 التزاماً فوق `33e7022c`.
+  - تُحقِّق من كلّ نتيجة مقابل شيفرة `33e7022c`.
+- **DT-01** (أسرار في `gpu-build.vars`، الالتزام المحلّيّ `4aaf3d53f`):
+  - GitHub لا يعرف الالتزام ولا الرأس (422)، والملفّ غير موجود على `main` (404).
+  - إزالته من التاريخ المحلّيّ وتدوير الاعتمادات إجراء مالك على جهازه.
+
+| المعرّف | الحالة | المصدر والأثر |
+|---|---|---|
+| SECRET-GUARD-BLIND-TO-VARS-AND-EXTENSIONLESS-CONFIG-01 | fixed — في الشيفرة (#1764، غير مدمج ولا منشور) | DT-02. `scripts/ci/jwt_secret_configuration_guard.py` كان يقرأ الإسناد في `.sh/.ps1/.env/.yaml/.yml/.toml` وملفّات compose فقط، فمرّ `gpu-build.vars` بـ7 أسماء من `SECRET_NAMES`. صار يقرأ `ASSIGNMENT_SUFFIXES` والملفّات بلا امتداد و`.env*`. |
+| AUTH-ME-500-ON-TOKEN-WITHOUT-EMAIL-01 | fixed — في الشيفرة (#1764، غير مدمج ولا منشور) | DT-03. `services/auth/routers/session.py:303` كان يفهرس `user[k]`. صار: مطالبات الهويّة (`sub`/`role`/`tenant_id`) إلزاميّة ⇒ 401، والوصفيّة null. |
+| AUTH-LOGOUT-500-ON-NON-OBJECT-JSON-01 | fixed — في الشيفرة (#1764، غير مدمج ولا منشور) | DT-04. `session.py:291` كان يستدعي `body.get` على نصّ أو قائمة. الجسم غير الكائن يُعامَل كجسم بلا refresh token. |
+| MARKET-PRICE-HISTORY-INTERVAL-STRING-01 | fixed — في الشيفرة (#1764، غير مدمج ولا منشور) | DT-05. `services/mcp_servers/market_server.py` كان يمرّر `f"{days} days"` إلى `$2::interval` ⇒ 500 دائماً. صار `timedelta`، و`days` غير الصحيح ⇒ 422. |
+| NON-UUID-PATH-ID-500-01 | fixed — في الشيفرة (#1764، غير مدمج ولا منشور) | DT-06. `services/sahool-platform/api/command_store.py:128` وmarket-mcp للموردين والمشتريات. المعرّف غير UUID ⇒ لا يوجد (404) بلا استعلام. |
+| PLATFORM-RATE-LIMIT-KEYS-ON-CLIENT-WRITTEN-XFF-01 | open — في الشيفرة لمكدّس v9 (#1764، غير مدمج ولا منشور)؛ الإغلاق مشروط بإعادة القياس عبر nginx الحقيقيّ في المختبر؛ Railway وبقيّة أوضاع النشر بلا تغيير | DT-07. `services/sahool-platform/api/main.py:640-648` كان يأخذ أوّل عنصر في XFF، وهو ما يكتبه العميل. في #1764، بقرارات المالك (2026-12-06): (1) `shared/security/forwarded_client.py` اختياريّ بـ`PLATFORM_TRUSTED_PROXY_CIDRS`، وبلا المتغيّر يبقى المفتاح القديم؛ (2) `PLATFORM_TRUSTED_PROXY_HOPS=1` يقرأ قفزة واحدة بالضبط؛ (3) لا يُقرأ XFF إلّا مع ترويسة `X-Sahool-Edge-Token` واحدة تطابق `PLATFORM_EDGE_TOKEN`، وإلّا فالمفتاح عنوان الاتّصال، لأنّ خدمات `sahool-internal` تتّصل بالمنصّة مباشرة؛ (4) `nginx/nginx.v9.conf` لم يعد يثق بالنطاقات الخاصّة في `set_real_ip_from`، وكان العميل الخاصّ يعيد بها كتابة `$remote_addr`؛ (5) إعفاء الحدّ صار للـloopback وحده. |
+| AUTH-CLIENT-ADDRESS-ALL-TRUSTED-CHAIN-KEYS-ON-PEER-01 | open — متابعة (مراجعة Devin على #1764) | `services/auth/client_address.py:152-153`: إذا كانت كلّ عناصر XFF في نطاقات موثوقة (عميل LAN خلف بوّابة compose)، يعيد عنوان النظير، فيتشارك كلّ عملاء LAN دلواً واحداً. أُصلح في المنصّة (`shared/security/forwarded_client.py`: العنصر الأبعد) ولم يُمسّ auth في هذا الطلب. |
+| SECRET-GUARD-BLIND-TO-YAML-COMPOSE-LIST-AND-DOCKERFILE-ENV-01 | open — قرار تصنيف للمالك (مختبر 1764-v1) | `scripts/ci/jwt_secret_configuration_guard.py` يقرأ `KEY=VALUE` فقط، فلا يرى `- KEY=v` في قوائم compose ولا `ENV KEY v` في Dockerfile ولا `KEY: v` في YAML (قائم قبل #1764). توسيع النمط محلّيّاً على `33e7022c` أصاب نحو 25 سطراً موجوداً: اعتمادات CI وcompose الاختباريّة (`ci.yml` و`docker-compose.test.yml` و`docker-compose.evidence-lab.yml`) وأسماء مفاتيح أسرار في `helm/sahool/values.yaml`. يحتاج قائمة سماح مصنَّفة قبل التفعيل. |
+| GATEWAY-REAL-IP-TRUSTS-PRIVATE-RANGES-OUTSIDE-V9-01 | open — لم يُمسّ (DT-07 حصر التغيير في v9) | `nginx/nginx.light.conf:15-17` و`nginx/nginx.unified.conf:15-17` و`helm/sahool/files/gateway/nginx.conf:33-35` ما زالت تثق بـX-Forwarded-For من كلّ النطاقات الخاصّة، فيستطيع عميل بعنوان خاصّ أن يعيد كتابة عنوانه أمام محدِّدها. مسار كلّ نشر وما أمامه من ingress لم يُقَس. |
+| ROUTE-AUTH-MATRIX-MISSES-EDGE-SYNC-ACTOR-01 | fixed — في الشيفرة (#1764، غير مدمج ولا منشور) | DT-21. `scripts/ci/gen_route_auth_matrix.py` لم يعرف `edge_sync_actor` (`api/routers/edge.py:31`)، فأبلغ `POST /api/v1/edge/sync` غير محميّ خطأً. |
+| INTERNAL-SERVICES-TRUST-CLIENT-X-TENANT-ID-WITHOUT-TOKEN-01 | open — قرار معماريّ للمالك | DT-08 / AI-18. `ai-agronomist /v1/query` وKG `/v1/edges` وعشرة مسارات أخرى تقبل `X-Tenant-Id` وحده من داخل الشبكة. البوّابة تمسحه وتحقنه من JWT، فالخطر من أيّ حاوية داخليّة. الاقتراح: توكن خدمة أو تأكيد مستأجر موقَّع، كما في edge/field assertion keys. |
+| DOCKER-HEALTHCHECKS-PROBE-LIVENESS-NOT-READINESS-01 | open — قرار تشغيل | DT-10. فحوص compose تستدعي `/healthz`، فسبع خدمات تظهر healthy وهي `readyz=503` في البيئة الحيّة: ai-agronomist، rag-retrieval، sam2، field-segmentation، vegetation-analysis، ومتذبذبتان raster-service وfield-management. |
+| INTERNAL-MUTATORS-VALIDATE-BODY-BEFORE-IDENTITY-01 | open — مراجعة | DT-14. 165 مساراً داخليّاً مُغيِّراً تعيد 422 بمخطّط الحقول قبل أيّ فحص هويّة. يكشف المخطّط لا البيانات. الاقتراح: مصادقة على مستوى الراوتر. |
+| GATEWAY-AUTH-REQUEST-503-SURFACES-AS-500-01 | open — مسّ nginx، طلب منفصل | DT-12. `nginx/nginx.v9.conf:644-648` (موقع قبول المواسم، `auth_request /_auth_edge_sign` في :647؛ كان `:627-631` عند `33e7022c` قبل أن يزيح #1764 الملفّ): `auth_request` بلا `error_page`. |
+| GATEWAY-PREFIX-REWRITE-HIDES-HEALTH-ROUTES-01 | open — مسّ nginx، طلب منفصل | DT-13. `/api/ai-agronomist/healthz/ai-provider` و`/api/agriai/healthz` و`/api/indicators/health` و`/api/indicators/metrics` تعيد 404 عبر البوّابة. |
+## RASTER-GEOPARQUET-EXPORT-QUERY-REJECTED-RETURNS-EMPTY-01 — تصدير GeoParquet يُرفض استعلامه فيُبلغ نجاحاً بلا صفوف
+
+- **الحالة:** fixed — على الفرع `claude/raster-geoparquet-export-fix-20261207` (#1771)، غير مدمج ولا منشور. بعد مراجعة المستشفى: فشل الاستعلام مع قاعدة مُهيّأة يرفع `AnalyticsExportUnavailable` والمسار يعيد 503 بدل «نجاح بصفر صفوف»؛ فبند «الحدود» أدناه لم يعد قائماً.
+- **المصدر:** `services/raster-service/db_persist.py:1419` `fetch_field_analytics_for_export` اختار `f.id` (المفتاح `field_id`) و`COALESCE(f.geom, f.geometry)` (geometry مقابل jsonb). رفضه PostgreSQL، فأعاد `except` قائمةً فارغة، و`POST /v1/fields/analytics/geoparquet/export` (`services/raster-service/routers/fields.py`) أبلغ نجاحاً بصفر صفوف. وjsonb يصل نصّاً بلا codec فيفشل `shape()`. مصدر الاكتشاف: تدقيق المختبر (PREPARE على مخطّط MANIFEST الكامل)، ثمّ أُعيد إنتاجه هنا.
+- **الإصلاح:** `field_id`، و`COALESCE(ST_AsGeoJSON(f.geom)::jsonb, f.geometry)`، وفكّ الهندسة إلى mapping.
+- **الشاهد:** `tests_v9/test_raster_geoparquet_export_live_pg.py` (integration، `TEST_DATABASE_URL`): حقل بـgeom وحقل بـGeoJSON وحده، يعودان بهندسة mapping، والمستأجر الآخر فارغ. يفشل على main (قائمة فارغة) وينجح بالإصلاح على PG16 مُهاجَر.
+- **الحدود:** `except` الواسع باقٍ (سلوك best-effort قائم)؛ الاختبار الحيّ يكشف أيّ رفضٍ قادم للاستعلام.
+## 2026-12-05 — تدقيق تتبّع المسارات (حزمة خارجيّة على `33e7022c`)
+
+> مصدر الحزمة: `SAHOOL_API_Route_Trace_Evidence_2026-12-05.zip` (240 ملفّاً طابقت بصماتها `EVIDENCE_MANIFEST_SHA256.json`). أُعيد التحقّق من النتائج الـ31 كلّها على الشجرة نفسها بقراءة المصدر، وأُعيد تشغيل حرّاس الحزمة الـ24 والبوّابات الثلاث: كلّها خرجت 0. لم تُدحَض أيّ نتيجة. MW-06 وPIPE-06 صحيحتان جزئيّاً: الفرق مقصود وموثَّق. الإصلاحات بلا قرار مالك على فرع `claude/route-audit-fixes-20261205`.
+
+## PLATFORM-CORS-REFUSES-CLIENT-TENANT-HEADER-AND-PATCH-01 — preflight المنصّة يرفض ما يرسله عميل المتصفّح
+
+- **الحالة:** open — الإصلاح على فرع `claude/route-audit-fixes-20261205`، غير مدموج.
+- **المصدر:** `shared/security/cors_policy.py:36-42` و`services/sahool-platform/api/main.py:618` عند `33e7022c`؛ `frontend/src/services/api/client.ts:92` يضيف `X-Tenant-ID` لكلّ طلب؛ 7 مسارات PATCH في `api/routers/`. الأثر محصور في الاستدعاء عبر أصل مختلف (`VITE_API_MODE=dev` أو `VITE_API_BASE_URL` لمضيف آخر). الإعداد الافتراضيّ من الأصل نفسه.
+- **الإصلاح:** إدراج `X-Tenant-ID` في `PLATFORM_ALLOW_HEADERS` و`PATCH` في `allow_methods`. لا يمنح ذلك سلطة مستأجر: المنصّة تقرأ المستأجر من JWT، والبوّابة القانونيّة تُفرغ الترويسة.
+- **الشاهد:** `tests_v9/test_platform_cors_preflight_contract.py`: 7 حالات حمراء على `33e7022c` وخضراء بالإصلاح. يشتقّ الأفعال من الراوترات، ويرفض الأصل غير المسموح والترويسة غير المُدرجة.
+- **خارج الإصلاح:** `services/vegetation-analysis-service/main.py:146-147` من الصنف نفسه (GET/POST فقط)، و`frontend/nginx.conf:409` يمرّر `$http_x_tenant_id` إلى المنصّة كما هو. الثانية مسألة ثقة منفصلة للمالك.
+
+## GATEWAY-SERVICE-HEALTH-CARDS-MISATTRIBUTED-01 — بطاقات حالة الخدمات تنسب ردّ البوّابة إلى auth، وبطاقة الإشعارات حمراء دائماً
+
+- **الحالة:** partial — جزء الواجهة على الفرع، وجزء البوّابة قرار مالك.
+- **المصدر:** `frontend/src/hooks/useApi.ts:239,245` عند `33e7022c`:
+  - `/readyz` عبر `authApi` (أساسه فارغ) يجيبه `frontend/nginx.conf:725-731` محلّيّاً بـ`component: frontend-gateway`.
+  - `/auth/readyz` يُعاد كتابته إلى `/v1/auth/readyz` غير الموجود.
+  - `/health` للإشعارات لا موضع له في أيّ بوّابة، فيقع على SPA.
+- **الإصلاح الجزئيّ:** `probeVerdict` يعدّ ردّاً ينسب نفسه إلى البوّابة «غير مؤكَّد» لا «متاح» (`frontend/src/hooks/useApi.serviceHealth.test.tsx`).
+- **المتبقّي (قرار مالك/مستشفى، يمسّ nginx):** مواضع دقيقة `= /auth/readyz` و`= /api/notifications/readyz` في `frontend/nginx.conf` و`nginx/nginx.v9.conf`، أو حذف البطاقتين.
+
+## FRONTEND-GATEWAY-READYZ-METRICS-ALIASES-NOT-PORTED-01 — جاهزيّة RAG/المهندس/KG ومقاييسها تقع على `/v1` بلا معالج في بوّابة Railway وHelm
+
+- **الحالة:** open — قرار مالك. تحمله `tests_v9/test_frontend_gateway_v9_api_parity.py:58-62` بوسم «OPEN DEFECT on Railway» منذ تجميد `frontend/**`.
+- **المصدر:**
+  - `frontend/nginx.conf:198-217` قواعد بادئة إلى `/v1/`.
+  - الخدمات تخدم `/readyz` و`/metrics` من الجذر: `services/rag-retrieval/main.py:223,273`، `services/knowledge-graph/main.py:185,202`، `services/ai_agronomist/main.py:482,501`.
+  - Helm `routes.conf:108,123,136` كذلك.
+  - `frontend/nginx.conf:402-403` يرسل `/api/indicators/readyz` إلى مسار منصّة غير موجود.
+  - البوّابة القانونيّة `nginx/nginx.v9.conf:443-478` صحيحة. قريبة من `GATEWAY-READINESS-PATHS-FALL-TO-SPA-01`، لكنّها هذا الملفّ بعينه.
+- **الإصلاح المقترح:** نقل كتل المطابقة الدقيقة من v9 مع `auth_request`/`limit_req`، وحذف مدخلات `NOT_PORTED` المقابلة في الاختبار نفسه.
+
+## RASTER-GIS-HYPERMEDIA-LINKS-WITHOUT-HANDLER-OR-PUBLIC-BASE-01 — روابط STAC/OGC مُعلَنة بلا معالج أو بلا بادئة البوّابة
+
+- **الحالة:** open — قرار مالك: تنفيذ المعالجات أو إزالة الإعلان.
+- **المصدر:**
+  - بلا معالج:
+    - `services/raster-service/cloud_native_catalog.py:44` (`POST /v1/stac/search`)؛
+    - `shared/gis/cloud_native_runtime.py:155` (`stac/items/{item_id}`)؛
+    - `shared/gis/phase5_runtime.py:320` (`ogc/collections/rasters/tiles`).
+  - رابط `service-desc`: `shared/gis/phase5_runtime.py:62` يشير إلى `/openapi.json` الذي يقع على الواجهة في البوّابة العامّة.
+  - بلا بادئة `/api/raster/`: روابط الراستر في `cloud_native_catalog.py:41,49`، و`fields.py:1602`، و`storage.py:141`. `cdse_tiles.py:361` و`soil_tiles.py:75` تستعمل `_PUBLIC_PREFIX`.
+  - الواجهة تقرأ STAC المنصّة لا الراستر، فلا تعطّل شاشة مثبَت.
+
+## FRONTEND-LEGACY-SOIL-HOOKS-HIT-BFF-DENIED-PATHS-01 — هوكا التربة القديمان يطلبان مسارين يرفضهما BFF عند تفعيل العلم
+
+- **الحالة:** open — قرار مالك. خلف `VITE_ENABLE_SOIL` المعطَّل افتراضيّاً.
+- **المصدر:**
+  - `frontend/src/hooks/useApi.ts:696-711` يطلب `/api/soil/soil/wofost_params/{id}` و`/soil/nitrogen/recommendation`.
+  - قائمة السماح `services/sahool-platform/api/routers/service_proxy.py:50-67` لا تكشفهما، فيُعاد 404.
+  - ست دوال قديمة بلا مستدعٍ في `frontend/src/services/api.ts:3407-3442`.
+  - لا مقابل نيتروجين في soil-service، وقراءات `/v1/soil/readings` قائمة لا كائن، فالتحويل ليس آليّاً.
+- **الخيارات:**
+  - (أ) حذف الهوكين والدوال الستّ وربط البطاقة بـ`useSoilWorkspace`؛
+  - (ب) محوّل للقراءات مع إبقاء بطاقة النيتروجين معطّلة.
+
+## CI-GATES-WITHOUT-ANY-EXECUTION-SITE-01 — ثلاث بوّابات لا يستدعيها أيّ workflow أو مكنسة
+
+- **الحالة:** open — قرار مالك لكلّ بوّابة: ربط بوظيفة حاجبة أو تقاعد. تصلّب `assert` في s0_s12 على الفرع.
+- **المصدر:**
+  - `scripts/ci/mobile_contract_gate.py` و`public_weather_route_governance_gate.py` و`s0_s12_execution_baseline_gate.py`: صفر مراجع في `.github/` و`preflight.sh` و`tests*/` عند `33e7022c`.
+  - كاشفا السكربتات غير الموصولة يُفلتانها بالتصميم: `verify_all_generated.py:76` (ما يعلن `--check` فقط) و`guard_locale_survival_guard.py:61` (`*_guard.py` فقط).
+  - تعليقا `mobile/sahool_app/lib/widgets/offline_field_map.dart:9` و`lib/main.dart:6` يدّعيان أنّ CI يشغّل بوّابة الموبايل.
+  - s0_s12 كانت بـ`assert` فتطبع PASS تحت `python -O`. صُلِّبت على الفرع بفحوص صريحة ورمز خروج 1.
+
+## ACTIONS-NOT-RUNNING-REPO-WIDE-SINCE-20261204-01 — لا تشغيل لـActions على main ولا على رؤوس الـPR منذ 2026-12-04T04:54Z
+
+- **الحالة:** open — إجراء مالك (إعدادات Actions والفوترة)، فالقراءة محجوبة على الوكيل (403).
+- **المصدر:** REST قراءةً في 2026-12-05:
+  - أحدث تشغيل في المستودع `2026-12-04T04:54:35Z`، وما زال `queued`.
+  - `33e7022c` (main): 0 check-runs.
+  - رأس #1753 المحدَّث اليوم: 0 check-runs.
+  - `.github/workflows/ci.yml:20-22` يعلن `push: [main]` بلا مرشّح مسارات، فالسبب خارج الإعداد.
+- **الأثر:** شرط «اختبارات الرأس خضراء» لا يمكن استيفاؤه لأيّ PR حتّى يعود Actions. لا دمج إلى حينه.
+
+## RELEASE-IMAGES-NOT-BOUND-TO-TESTED-SHA-01 — صور Helm وتوقيع provenance لا يرتبطان بنتيجة CI على SHA
+
+- **الحالة:** open — قرار مالك على مسار الإصدار.
+- **المصدر:**
+  - `scripts/deploy/deploy_staging.sh:7` مع وسوم `helm/sahool/values.yaml:128` (`2026.06.26-rc.15`).
+  - `validate_helm_readiness.py:37` يمنع latest/dev/main/master فقط.
+  - `scripts/build-immutable.sh:42,48`: `TESTED_SHA` = `git rev-parse HEAD` بلا اختبار.
+  - `runtime-image-provenance.yml` يدويّ، لا يستعلم check-runs.
+
+## 2026-12-05 — الحزمة التراكميّة لتدقيقَي 2026-12-04 (المصطلحات والفهرسة · الهويّة والازدواج)
+
+> مصدر الحزمة: `SAHOOL_Cumulative_Audit_2026-12-05.zip`، وطابقت 75 بصمةً من 75 `CUMULATIVE_MANIFEST.json`، على `33e7022c`. أُعيد التحقّق من البنود الـ25 كلّها على الشجرة، ولم يُدحَض أيّ بند. البنود DATA-01 وDATA-03 مفروزة سلفاً في `docs/architecture/db_writer_ownership_triage.json` تحت الفجوة الجامعة `OWNERSHIP-CONTRACT-DECLARED-BUT-NEVER-MEASURED-01`. أزواج التشغيل RUN-01/02/03 قُرئت من Railway قراءةً فقط. الإصلاحات بلا قرار مالك على فرع `claude/route-audit-fixes-20261205`.
+
+## MAPHUB-FARMER-SIGNALS-READ-KEYS-NO-PRODUCER-EMITS-01 — عرض الفلاح يقرأ مفاتيح لا يُصدرها منتج: مطرٌ مختلَق 0مم وNDVI «غير موجود»
+
+- **الحالة:** open — الإصلاح على فرع `claude/route-audit-fixes-20261205`، غير مدموج.
+- **المصدر:**
+  - `frontend/src/hooks/useApi.ts:634-649` (`normForecastDay` يُصدر `tmax`/`rain` ويُسقط `wind_max_ms`).
+  - `frontend/src/sections/MapHub.tsx:1386-1408` يقرأ `temp_max_c`/`wind_speed_m_s`/`rain_mm`، ويجمع المطر بـ`?? 0`.
+  - `services/vegetation-analysis-service/routers/analysis.py:124-141` يعيد `ndvi:{current}`.
+  - عند `33e7022c`: رطوبة 18٪ مع مطر 15مم متوقَّع ⇒ «اسقِ الآن» بثقة 80 بدل «أجّل»، وبطاقة خطر الطقس «لا تنبّؤ» دائماً.
+- **الإصلاح:** `frontend/src/lib/fieldSignals.ts` يقرأ الشكلين، والغائب null لا صفر. البطاقة تُسمّى «خضرة الغطاء (NDVI)» اتّباعاً لـ`semantics=canopy_greenness` لدى المنتج؛ العتبات كما هي.
+- **الشاهد:** `frontend/src/lib/fieldSignals.test.ts`، ومنها حالة المسبار: مطر 15مم ⇒ `defer`.
+- **المتبقّي (AG-05 في الجوال):** `mobile/sahool_app/lib/features/satellite/data/satellite_models.dart:127-132` يُسقط `semantics`/`abstention_reason`/`note_ar`.
+
+## WOFOST-OBSERVED-ZERO-ET0-REPLACED-BY-ESTIMATE-01 — المحاكاة تستبدل ET0 المرصود 0.0 بتقدير مع بقاء «observed»
+
+- **الحالة:** open — الإصلاح على الفرع.
+- **المصدر:** `shared/wofost/engine.py:560` عند `33e7022c`: `day["et0_mm"] or hargreaves_et0(...)`؛ المسبار: 0.0 ⇒ 4.19مم.
+- **الإصلاح:** الغياب وحده (`_is_missing`) يستوفى، وحقل `et0_method` يومي.
+- **الشاهد:** `tests_v9/test_wofost_weather_provenance.py::test_observed_zero_et0_is_preserved_and_stays_observed`، أحمر على الأساس.
+
+## VIDEO-REPUBLISHES-EDGE-OUT-OF-SCOPE-DETECTIONS-01 — الفيديو يعيد نشر كشفٍ استبعدته الحافة من التنبيه
+
+- **الحالة:** open — الإصلاح على الفرع.
+- **المصدر:** `services/video-processor/main.py:489-491` (ثقة > 0.8 وحدها)، مقابل `services/edge-inference/main.py:405-413` (`alert_ar` من الكشوف داخل نطاق المحصول فقط).
+- **الإصلاح:** `_alertable_detections` يتبع حكم الحافة، ويغلق عند غياب `alert_ar`.
+- **الشاهد:** حالتان في `tests_v9/test_video_stream_inference_field_binding.py`.
+
+## RUNTIME-VERIFIERS-NOT-ON-TARGET-NETWORK-01 — فاحصا التشغيل على شبكة `default` والأهداف على `sahool-internal`
+
+- **الحالة:** open — الإصلاح على الفرع؛ التحقّق الحيّ يلزمه تشغيل PATH-3.
+- **المصدر:** `docker-compose.runtime-verification.yml:1-16` بلا `networks`، مقابل `docker-compose.v9.yml`. `docs/architecture/compose_file_roster.json` يقول «تعمل داخل شبكة v9».
+- **الشاهد:** `tests/architecture/test_runtime_probe_batch.py::test_verifiers_share_the_v9_internal_network_with_their_targets`.
+
+## RAG-SHADOW-PARITY-COMPARES-DIFFERENT-SCOPE-AND-SIZE-01 — قياس shadow للاسترجاع يقارن نطاقاً وحجماً مختلفين
+
+- **الحالة:** open — الإصلاح على الفرع (الظلّ معطّل افتراضيّاً).
+- **المصدر:** `services/local-ai-rag/main.py:678-713,797` عند `33e7022c`.
+- **الإصلاح:** يُمرَّر `field_id`/`crop`، وتُقصّ المجموعة المباشرة إلى `final_k ≤ 10`.
+- **الشاهد:** `tests_v9/test_local_ai_rag_init_retry.py::test_shadow_retrieval_sends_the_same_scope_and_size_as_the_direct_set`.
+
+## SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 — مولّدا جرد الخدمات وفهرس القاعدة يكتبان أوصافاً خاطئة
+
+- **الحالة:** partial — جزءان على الفرع، والباقي قرار مالك.
+- **أُصلح على الفرع:**
+  - SERVICE-NAMING-02: `scripts/ci/generate_service_inventory.py` `domain_for` يطابق بداية مقطع الاسم، فصار knowledge-graph «Knowledge Retrieval».
+  - DB-NAME-01: `scripts/ci/database_contract_graph.py` يرتّب بحسب MANIFEST، فصار `field_state.created_in` = v53.
+- **المتبقّي (قرار مالك):**
+  - SERVICE-NAMING-01: `build_platform_catalog.py:572-593` لا يستعمل `deployment_units`؛ 18 إحالة و13 زوجاً تُسقَط من رسم الاعتماد. إصلاحها يضيف 13 حافّة CALLS، منها agriai-engine المقصود بلا مستهلك.
+  - SERVICE-NAMING-03: ثمانية صفوف «Unclassified / Support» تحتاج تسميات.
+  - SERVICE-NAMING-04: `docs/backend/service_inventory.generated.json` قديم (26 خدمة، `weather-polygon-worker` المحذوف) ولا يُعاد توليده، ويقرؤه `services/sahool-platform/tests/test_backend_registry_v50_static.py:26`.
+  - DB-NAME-02: معنى `has_tenant_id` (عند الإنشاء أم الحالة النهائيّة).
+  - DB-INDEX-03: `policy_count` يعدّ 244 إعلاناً مقابل 236 زوجاً مميّزاً؛ إعادة تسميته تكسر `rls_policy_guard.py:19`.
+  - DB-NAME-05: نصّ استثناء v183 يقول v182 (`migrations/v183_decision_lineage_integrity_hardening.sql:19,142`). الترحيلات غير قابلة للتعديل، فالمتاح ملاحظة errata فقط.
+
+## INDICATOR-IDENTITY-SAVI-NDWI-RECI-AMBIGUITY-01 — هويّة مؤشّرات طيفيّة ملتبسة (قرار زراعيّ)
+
+- **الحالة:** open — قرار مالك/مهندس زراعيّ.
+- **المصدر:**
+  - AG-03: `config/indicators_registry.json:93-112` يعلن `savi` بـ`raster_alias: msavi` و`formula_ref` لصيغة SAVI. `band_math.py:159` و`:278` صيغتان مستقلّتان (0.5455 مقابل 0.5528).
+  - AG-04: `raster_pixel_processing.py:1050` يحسب NDWI بصيغة McFeeters، و`vegetation_runtime.py:594` يولّد «جفاف محتمل» عند < -0.1، وهذا قد يقع على غطاء كثيف سليم.
+  - AG-06: فرع `recl` في `vegetation_runtime.py:576` لا يُغذّى أبداً.
+
+## LIVE-PARALLEL-AUTH-RASTER-REDIS-STATE-PAIRS-01 — أزواج تشغيل متوازية في Railway (مصادقة · راستر · Redis حالة)
+
+- **الحالة:** open — إجراء مالك. لا تعديل Railway بقرار المالك القائم.
+- **المصدر:** قراءة `get-status` لمشروع `sahool-staging` بيئة production في 2026-12-05:
+  - `sahool-auth` و`sahool-auth-main`؛
+  - `sahool-raster-service` (حجم `/data/rasters`) و`sahool-raster-main-candidate` (بلا حجم)؛
+  - `sahool-redis-state` (حجم 1024MB) و`sahool-redis-state-0zaK` (حجم 5000MB)، بحجمين مستقلّين.
+- **المطلوب:** تحديد النسخة المعتمدة لكلّ زوج والمستهلكين (`REDIS_URL` و`RASTER_SERVICE_URL`)، وخطّة نقل قبل أيّ إيقاف.
+
+## LOCAL-AI-RAG-OUTPUT-NOT-SUPERVISOR-PUBLISHABLE-01 — توليد local-ai-rag لا يزوّد بوّابة Supervisor بعقد الحقائق
+
+- **الحالة:** open — قرار تصميم.
+- **المصدر:** `services/supervisor-agent/skills/advisory_skill.py:141,435`: الإخفاق مغلق بالتصميم (النثر يُكبَت)، ويوثَّق هنا لا كعطل. AI-OV-03.
+
+## WOFOST-HARGREAVES-COPY-REACHABLE-OUTSIDE-GUARD-SCOPE-01 — نسخة Hargreaves في `shared/wofost` قابلة للوصول من المنصّة خارج نطاق الحارس
+
+- **الحالة:** open — قرار مالك.
+- **المصدر:**
+  - `shared/wofost/engine.py:323`، يستوردها `services/sahool-platform/api/routers/simulate.py:233`.
+  - `scripts/ci/weather_engine_formula_guard.py:98` يمسح `services/` و`bots/` و`agents/` فقط.
+  - نصّ التأجيل في `sahool-brain/hot.md:467` يشير إلى المسار القديم `wofost_real/`.
+  - parity 10/10 (`tests_v9/test_wofost_hargreaves_matches_canonical.py`). SIM-02.
+
+## 2026-12-05 — ربط معرّفات حزم التدقيق الخارجيّة بفجوات السجلّ
+
+> معرّفات الحزمتين (`33e7022c`) ليست فجواتٍ مستقلّة؛ كلّ صفّ يحيل إلى الفجوة المسجَّلة أعلاه التي تحمل حالته ومصدره.
+
+| معرّف التدقيق | الفجوة المسجَّلة | الحالة |
+|---|---|---|
+| AI-OV-02 | RAG-SHADOW-PARITY-COMPARES-DIFFERENT-SCOPE-AND-SIZE-01 | إصلاح على الفرع |
+| AI-OV-03 | LOCAL-AI-RAG-OUTPUT-NOT-SUPERVISOR-PUBLISHABLE-01 | قرار تصميم |
+| SERVICE-NAMING-01 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | قرار مالك |
+| SERVICE-NAMING-02 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | إصلاح على الفرع |
+| SERVICE-NAMING-03 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | قرار مالك |
+| SERVICE-NAMING-04 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | قرار مالك |
+| DB-NAME-01 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | إصلاح على الفرع |
+| DB-NAME-02 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | قرار مالك |
+| DB-NAME-05 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | errata فقط (الترحيلات غير قابلة للتعديل) |
+| DB-INDEX-03 | SERVICE-INVENTORY-AND-DB-INDEX-GENERATOR-DRIFT-01 | قرار مالك |
+| HM-MISSING-1 | RASTER-GIS-HYPERMEDIA-LINKS-WITHOUT-HANDLER-OR-PUBLIC-BASE-01 | قرار مالك |
+| HM-MISSING-2 | RASTER-GIS-HYPERMEDIA-LINKS-WITHOUT-HANDLER-OR-PUBLIC-BASE-01 | قرار مالك |
+| HM-MISSING-3 | RASTER-GIS-HYPERMEDIA-LINKS-WITHOUT-HANDLER-OR-PUBLIC-BASE-01 | قرار مالك |
+| PIPE-OBS-MAIN | ACTIONS-NOT-RUNNING-REPO-WIDE-SINCE-20261204-01 | إجراء مالك |
+
+## 2026-12-05 — الجولة الثالثة لتدقيق الوظائف والتوثيق (20 بنداً على `33e7022c`)
+
+> مصدر الحزمة: `SAHOOL_Cumulative_Audit_R3_2026-12-05.zip`، وطابقت 241/241 بصمة. أُعيد التحقّق من البنود العشرين على الشجرة، ولم يُدحَض أيّ بند. الإصلاحات بلا قرار مالك على فرع `claude/route-audit-fixes-20261205` (#1755)، ولكلّ إصلاح شاهد أحمر على الأساس.
+
+## R3-FUNCTIONAL-DEFECTS-FIXED-ON-1755-01 — عيوب وظيفيّة من الجولة الثالثة أُصلحت على الفرع
+
+- **الحالة:** open — الإصلاح على #1755، غير مدموج.
+- **البنود:**
+  - AS-01: `services/supervisor-agent/main.py:606-625` يربط أسماء الأهداف بحقول السيناريو صراحةً، والهيمنة صارمة. على الأساس: 25 سيناريو ⇒ 0 مرشّح لكلّ هدف.
+  - AA-02: `services/auth/otp.py:29-46` يطبّع الأرقام العربيّة والعريضة إلى ASCII. على الأساس: `TypeError` من `compare_digest`.
+  - AA-03: `services/actuator-service/actuator_runtime.py:1473,1720` يقرأ القواعد ويحدّث العدّاد داخل معاملة بسياق المستأجر. PostgreSQL 16 بدور NOBYPASSRLS: على الأساس لا قاعدة تُرى؛ بالإصلاح يُطلَق صمّام المستأجر وحده.
+  - ERP-K-01: `services/odoo-bridge/erp_runtime.py` يرفع `FieldCostRowsFailed`، فلا «نجاح» مع صفّ مرفوض، وغياب ربط الحسابات يُبقي الصفوف `pending`.
+  - ERP-K-02 (جزئيّ): حجز ذرّيّ `FOR UPDATE SKIP LOCKED`، وحفظ اسم قيد ERPNext في `odoo_entry_id`. على PostgreSQL: 6 دفعات لـ3 صفوف ⇒ 3.
+  - RS-EDGE-01: `services/edge-inference/main.py` يعيد `sync_status: rejected` مع السبب بدل `queued`.
+  - BOT-C01/BOT-C02: `bots/telegram/main.py` يحذف الأزرار بلا معالج، ويسجّل أوامر المساعدة، والمساعدة تطابق المسجَّل.
+  - FM-01: خطوة تحليل التربة في معالج الإعداد لم تعد تستدعي مسار 410؛ تُعلن أنّها لا تحفظ، وتحيل إلى صفحة العيّنات.
+- **الشواهد:**
+  - `services/supervisor-agent/test_ai_orchestration_forensic.py`
+  - `tests_v9/test_otp.py`
+  - `services/actuator-service/test_actuator_safety_audit_20261101.py`
+  - `tests_v9/test_erp_sync_recovery.py`
+  - `services/edge-inference/tests/test_model_artifact_gate_endpoints.py`
+  - `tests_v9/test_telegram_command_contract.py`
+  - `frontend/src/components/fieldsetup/SoilTestStep.test.tsx`
+
+## R3-OWNER-DECISIONS-AND-SCOPE-LIMITS-01 — بنود الجولة الثالثة التي تنتظر قراراً أو تمثّل حدود نطاق
+
+- **الحالة:** open — قرار مالك.
+- **البنود:**
+  - ERP-K-02: لا مفتاح منع تكرار لدى ERPNext؛ نتيجة غامضة بعد مهلة قد تُكرّر القيد. يلزم بحثٌ مسبق في المزوّد، أو ترحيل لحالة المحاولة.
+  - ERP: الجدول `field_cost_ledger` تحت FORCE RLS (`migrations/v9_odoo_bridge.sql:72`)، والمزامنة الدفعيّة لا تضبط مستأجراً، فهي من صنف AA-03.
+  - FM-01: إبقاء خطوة التربة معلوماتيّة، أو حذفها، أو جمع الموقع والعمق وربطها بالتدفّق القانونيّ (`/api/v1/lab/samples` ثمّ `/api/v1/lab/soil-results`).
+  - FM-02: `lab_results_screen.dart` وُسِم «أرشيف»، والجوال بلا قراءة نتائج حديثة لكلّ حقل. `fields_api.dart:197` `submitSoilLabTest` بلا مستدعٍ ويستهدف المسار المجمّد.
+  - BOT-C01: إعدادات اللغة والإشعارات وتدفّق العقود الآجلة غير مبنيّة في البوت.
+  - AS-01: رفض الأهداف المجهولة بـ422 (يغيّر `/v1/agent/query`)، وكسر التعادل في `min_water`.
+  - AS-02: `GET /v1/dispatch/decisions` في decision-service يعيد `[]` ثابتة؛ تنفيذ القراءة أو وسمه غير منفَّذ.
+  - RC-01: مكرّر للفجوة `MODEL-REGISTRY-DRY-RUN-FLAG-NEVER-HONOURED-01`.
+  - AA-04/AA-05: حدود نطاق معلنة (وجهة OTP الهاتف، إنشاء المستأجر، عائلة refresh، مستهلك NATS).
+  - RS-EDGE-01: قيمة `rejected` جديدة في `sync_status`، يلزم إبلاغ المستهلكين الخارجيّين.
+
+## R3-DOCUMENTATION-DRIFT-CORRECTED-01 — انحرافات توثيق صُحّحت على الفرع
+
+- **الحالة:** open — على #1755.
+- **البنود:**
+  - AA-01: `docs/runbooks/RAILWAY_AUTH_DEPLOYMENT.md` — وصفة تبديل الدور لا تعمل مع owner/admin؛ استُبدلت بنافذة `MFA_SELF_ENROLLMENT_SCOPE=all` المضبوطة.
+  - AA-06: تعليقات التسجيل وMFA ووضع actuator الافتراضيّ.
+  - RS-DOC-01: مقدّمة vegetation تطابق `run_analysis`.
+  - FM-DOC-01: `frontend/README.md`.
+  - FM-DOC-02: `mobile/sahool_app/ARCHITECTURE.md` (28 ميزة).
+  - DOC-01: `docs/audits/SYSTEM_INDEX.md`، والمسار القانونيّ `run_field_intelligence`.
+
+| معرّف التدقيق | الفجوة المسجَّلة | الحالة |
+|---|---|---|
+| ERP-K-01 | R3-FUNCTIONAL-DEFECTS-FIXED-ON-1755-01 | إصلاح على الفرع |
+| ERP-K-02 | R3-OWNER-DECISIONS-AND-SCOPE-LIMITS-01 | جزئيّ؛ منع التكرار لدى المزوّد قرار مالك |
+| RS-EDGE-01 | R3-FUNCTIONAL-DEFECTS-FIXED-ON-1755-01 | إصلاح على الفرع |
+| RS-DOC-01 | R3-DOCUMENTATION-DRIFT-CORRECTED-01 | تصحيح على الفرع |
+| FM-DOC-01 | R3-DOCUMENTATION-DRIFT-CORRECTED-01 | تصحيح على الفرع |
+| FM-DOC-02 | R3-DOCUMENTATION-DRIFT-CORRECTED-01 | تصحيح على الفرع |
+
+## ARCH-CATALOG-TAXONOMY-AXES-CONFLATED-01 — كتالوج المعمار يخلط محاور تصنيف مستقلّة (ورقة الفجوات في `SAHOOL_Architecture_Catalog_2026-12-04.xlsx`)
+
+- **الحالة:** open — قرار معماريّ للمالك. TAX-01 أُصلح على #1755 (`domain_for`).
+- **المصدر:** ورقتا «الفجوات» و«نتائج المسارات» في الملف المرفوع 2026-12-05 (على `33e7022c`)، وأمثلة مُتحقَّق منها:
+  - `scripts/architecture/build_platform_catalog.py:1009` يورّث المستهلك `frontend` لكلّ قدرات خدمة صنفها ui (TAX-04/ROUTE-03).
+  - `:979` يعدّ كلّ فعل غير GET/HEAD أمراً (ROUTE-04).
+  - `platform_route_classification.py:18` يقيس الميزانيّة بنطاق غير نطاق الجرد: 627 مقابل 623/619 (TAX-08/ROUTE-02).
+- **المقترحات (لا عيوب وظيفيّة):**
+  - فصل `record_authority` عن `runtime_state_model` و`decision_role` (TAX-02).
+  - `authority_mode_declared/observed` لخدمة القرار (TAX-03).
+  - دليل مستهلك لكلّ method/path (TAX-04).
+  - فصل `declared_owner`/`authorized_writer`/`observed_writer` (TAX-05).
+  - CODEOWNERS للخدمات، ويحتاج قرار مؤسّسة (TAX-06).
+  - كيانات service/component/deployment منفصلة (TAX-07).
+  - فصل كاتب ingestion عن query وseed (TAX-09).
+  - `implementation/wiring/activation_status` (TAX-10).
+
+## PREFLIGHT-CAPABILITY-IMPACT-HEAD-ONLY-SNAPSHOT-01 — سطر Capability-Impact المشتقّ في preflight أضيق ممّا تطلبه البوّابة
+
+- **الحالة:** open — أداة محلّيّة، لا تحجب. اكتُشف بإيصال المختبر 1755-v3 (2026-12-05).
+- **المصدر:**
+  - `scripts/ci/preflight.sh:675-676` يشتقّ السطر من `scripts/ci/capability_impact.py`، أي من لقطة الرأس وحدها.
+  - `scripts/ci/pr_capability_impact_gate.py:4` و`:785-787` تدمج لقطة merge-base مع لقطة الرأس قبل حساب `direct`.
+- **الأثر:** حين يعدّل الـPR خرائط القدرات، يُسقط السطر المقترح قدرةً لا تزال مربوطة في لقطة الأساس. على #1755 أسقط SAT-001 في v2 وv3، فلو نُسخ السطر كما هو لحجبت `capability-registry`.
+- **الإصلاح المقترح:** أن يستدعي preflight `impact()` من البوّابة بالاتّحاد نفسه، أو أن يطبع ملاحظة صريحة حين تتغيّر ملفّات الخرائط.

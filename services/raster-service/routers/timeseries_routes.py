@@ -14,10 +14,11 @@ from datetime import UTC, datetime
 import httpx
 from fastapi import APIRouter, Header, HTTPException, Query
 from raster_api_models import TimeSeriesAnalyzeRequest
+from raster_http_policy import JsonSafeValidationRoute
 from raster_security_context import require_service_token
 from stac_search import stac_search
 
-router = APIRouter()
+router = APIRouter(route_class=JsonSafeValidationRoute)
 
 
 @router.get("/v1/imagery/timeseries")

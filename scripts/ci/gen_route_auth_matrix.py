@@ -9,7 +9,11 @@
 
 from __future__ import annotations
 
-_AUTH_FNS = {"get_current_user", "_require_service_token", "require_permission", "require_role"}
+# DT-21 (live deep test 2026-12-06): `edge_sync_actor` (api/routers/edge.py) authenticates
+# POST /api/v1/edge/sync (live: 401 without a token) but was unknown here, so the route was
+# reported "unprotected". It resolves the caller as a user, like get_current_user.
+_USER_AUTH_FNS = {"get_current_user", "edge_sync_actor"}
+_AUTH_FNS = _USER_AUTH_FNS | {"_require_service_token", "require_permission", "require_role"}
 
 
 def _walk(dep, acc):
@@ -34,7 +38,7 @@ def collect_rows(app):
         for meth in sorted(methods & {"GET", "POST", "PUT", "PATCH", "DELETE"}):
             level = (
                 "user-auth"
-                if "get_current_user" in acc
+                if acc & _USER_AUTH_FNS
                 else "service-token"
                 if "_require_service_token" in acc
                 else "PUBLIC"

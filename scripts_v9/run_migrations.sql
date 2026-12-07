@@ -715,13 +715,15 @@
 \i migrations/v297_hydraulic_source_node_water_source.sql
 \echo '═══ 285. v298_aquifer_reservation_settlement_guard.sql ═══'
 \i migrations/v298_aquifer_reservation_settlement_guard.sql
-\echo '═══ 286. v301_calibration_evidence_review_boundary.sql ═══'
+\echo '═══ 286. v304_water_ledger_rain_provenance.sql ═══'
+\i migrations/v304_water_ledger_rain_provenance.sql
+\echo '═══ 287. v301_calibration_evidence_review_boundary.sql ═══'
 \i migrations/v301_calibration_evidence_review_boundary.sql
-\echo '═══ 287. v302_irrigation_raw_calibration_activation.sql ═══'
+\echo '═══ 288. v302_irrigation_raw_calibration_activation.sql ═══'
 \i migrations/v302_irrigation_raw_calibration_activation.sql
-\echo '═══ 288. v303_stress_cohort_calibration_review.sql ═══'
+\echo '═══ 289. v303_stress_cohort_calibration_review.sql ═══'
 \i migrations/v303_stress_cohort_calibration_review.sql
-\echo '═══ 289. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 290. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 290. v206_rls_final_hardening.sql ═══'
+\echo '═══ 291. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql

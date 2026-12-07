@@ -245,13 +245,23 @@ const SERVICES = [
   { name:'notification-agent', api: kongApi,        path:'/health'       },
 ];
 
+// FE-02 (تدقيق تتبّع المسارات 2026-12-05): على بوّابة الواجهة (frontend/nginx.conf) يُجاب
+// `= /readyz` محلّيّاً بـ{"component":"frontend-gateway"} — جاهزيّةُ البوّابة نفسها لا الخدمة
+// المسمّاة (بطاقة auth-service كانت تخضرّ بلا أن تُسأل خدمة auth). ردٌّ ينسب نفسه إلى البوّابة
+// لا يُعَدّ إثباتاً لجاهزيّة خدمةٍ أخرى ⇒ 'unknown' لا 'ok'. التوجيه الصحيح لجاهزيّة auth
+// والإشعارات قرارُ بوّابة منفصل (يمسّ nginx) — لا يُحسَم هنا.
+export function probeVerdict(body: unknown): ServiceHealth['status'] {
+  const component = body && typeof body === 'object' ? (body as { component?: unknown }).component : undefined;
+  return component === 'frontend-gateway' ? 'unknown' : 'ok';
+}
+
 async function checkAll(): Promise<ServiceHealth[]> {
   return Promise.all(
     SERVICES.map(async s => {
       const t0 = Date.now();
       try {
-        await s.api.get(s.path, { timeout: 4000 });
-        return { name: s.name, status: 'ok' as const, latency: Date.now() - t0 };
+        const res = await s.api.get(s.path, { timeout: 4000 });
+        return { name: s.name, status: probeVerdict(res?.data), latency: Date.now() - t0 };
       } catch {
         return { name: s.name, status: 'error' as const, latency: Date.now() - t0 };
       }
@@ -639,6 +649,8 @@ function normForecastDay(d: PlatformForecastDay) {
     date: d.date ?? null,
     tmean, tmax, tmin,
     rain: d.precipitation_mm ?? null,
+    // AG-01: الرياح العظمى كانت تُسقَط هنا فلا تبلغ بطاقة خطر الطقس أبداً.
+    wind_max_ms: d.wind_max_ms ?? null,
     et0_mm: d.et0_mm ?? null,
     sunrise: d.sunrise ?? undefined,
     sunset: d.sunset ?? undefined,

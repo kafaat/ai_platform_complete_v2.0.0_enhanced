@@ -760,6 +760,41 @@ def test_optimize_without_observed_price_degrades_instead_of_pricing_a_constant(
     assert neutral["economics_source"] == "agriai-engine /v1/plan", neutral
 
 
+def test_optimize_objectives_map_to_scenario_fields_and_keep_a_pareto_front():
+    """R3 AS-01: objective names were stripped to "yield"/"water", absent from the scenario
+    keys (yield_kg_ha, water_mm, ...), so each read 0 and non-strict dominance emptied the
+    front for every public objective, "balanced" included."""
+    simulation = {"type": "crop_simulation", "yield_kg_ha": 3000.0, "total_water_mm": 350.0}
+    costed = {
+        "status": "costed",
+        "source": "agriai-engine /v1/plan",
+        "best": {"name": "wheat", "price_per_kg": 250.0, "total_cost": 90000.0},
+    }
+    scenarios = main._generate_scenarios({}, simulation, {"price_yer_kg": 250.0}, costed)
+    assert len(scenarios) == 25
+    cases = (
+        ["balanced"],
+        ["max_yield"],
+        ["max_profit"],
+        ["min_water"],
+        ["min_carbon"],
+        ["max_yield", "min_water"],
+    )
+    for objectives in cases:
+        front = main._pareto_optimal(scenarios, objectives)
+        assert front, objectives
+        assert main._select_balanced(front, objectives), objectives
+    # balanced trades yield/profit against water: the best fertilizer at each irrigation level.
+    balanced = main._pareto_optimal(scenarios, ["balanced"])
+    assert sorted(s["irrigation_mult"] for s in balanced) == [0.8, 0.9, 1.0, 1.1, 1.2]
+    assert {s["fertilizer_mult"] for s in balanced} == {1.2}
+    assert main._pareto_optimal(scenarios, ["max_yield"])[0]["yield_kg_ha"] == max(
+        s["yield_kg_ha"] for s in scenarios
+    )
+    # A tie is not domination: two identical scenarios both stay on the front.
+    assert len(main._pareto_optimal([dict(scenarios[0]), dict(scenarios[0])], ["balanced"])) == 2
+
+
 def test_general_advice_templates_carry_no_numeric_doses():
     import re
 

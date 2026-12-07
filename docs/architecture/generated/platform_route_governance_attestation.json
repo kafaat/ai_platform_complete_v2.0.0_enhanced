@@ -6,29 +6,29 @@
     },
     {
       "path": "docs/architecture/platform_extraction_map.json",
-      "sha256": "ed7b347cbed05593a84f6cc16b5ca53ab7343de23065878c2c966ad4d1aef32e"
+      "sha256": "1f8b190198c46a72364651a1f5f15c5367576b417e2cfec0e6c63b60f199e558"
     },
     {
       "path": "docs/architecture/generated/platform_route_budget_inventory.json",
-      "sha256": "d997f27d20932da20dee14279d69a3b416fc76ccbb2ac50df9c3ffff26818842"
+      "sha256": "fe230438683ea2089aa5eec21d93725f0fd01ebadbcd6126f74fa9d73225d7ef"
     },
     {
       "path": "docs/architecture/generated/platform_route_ownership_inventory.json",
-      "sha256": "fbbc5408e855212e6e31bec703db2db020ce95b0fbce74ee10fec3f110a8a7c8"
+      "sha256": "6df424d51d2769afce4e16fa066d51ecc3d25f3059252d0c621c2b4081ee4619"
     }
   ],
   "schema_version": "sahool.platform-route-governance-attestation.v1",
   "statement": {
     "api_route_declarations": 4,
-    "budget_inventory_sha256": "02fe0d5138d537d0442982d91462d912fd8dd6da16b0ef0281a637c7cff9cbda",
+    "budget_inventory_sha256": "74f3257513b4cb6b56b64674f4e353adfbccb0d8250449475a0413e04cbe19e5",
     "classification_sha256": "c8a152411892b5aa921e717ade91f6235f80e62da01cad148bda7de686b6971f",
-    "domain_budget_routes": 621,
+    "domain_budget_routes": 619,
     "domain_route_budget": 623,
-    "full_ownership_surface": 629,
+    "full_ownership_surface": 627,
     "infrastructure_routes": 4,
-    "map_sha256": "ed7b347cbed05593a84f6cc16b5ca53ab7343de23065878c2c966ad4d1aef32e",
-    "ownership_inventory_sha256": "f96bb6dba1c723ef15faa2041fbbc3548b09ebcee77e5960a7eefabceced6987",
-    "raw_routes": 625
+    "map_sha256": "1f8b190198c46a72364651a1f5f15c5367576b417e2cfec0e6c63b60f199e558",
+    "ownership_inventory_sha256": "380850e8bc64e74417091b45a420c328029068708fdc3ae6da3a1d8317f2c428",
+    "raw_routes": 623
   },
-  "statement_sha256": "a4a394c04ba8326c619029af10669738853f59330cc347414b6f0b9756185168"
+  "statement_sha256": "39e7af67da54dad4abf34fd9ec6d89f34587dd18887dfc4fd0f194303e88a778"
 }

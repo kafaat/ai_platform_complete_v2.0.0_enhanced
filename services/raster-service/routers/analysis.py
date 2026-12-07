@@ -20,10 +20,13 @@ from raster_api_models import (
     SarRviRequest,
     TerrainRequest,
 )
+from raster_http_policy import JsonSafeValidationRoute
 from raster_security_context import require_service_token, safe_raster_source
 from raster_settings import AGENT_TOKEN, SSRF_BLOCKED_HOSTS, UPLOAD_DIR
 
-router = APIRouter()
+# Change-grid transforms and SAR moisture amounts are FiniteFloat: a raw NaN must
+# yield a 422, not a 500 from echoing it in the default error body.
+router = APIRouter(route_class=JsonSafeValidationRoute)
 
 
 @router.post("/v1/zones/classify")

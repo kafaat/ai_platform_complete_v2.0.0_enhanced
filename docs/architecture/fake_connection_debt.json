@@ -1,6 +1,6 @@
 {
   "$comment": "FAKE-CONNECTION-ENFORCES-NOTHING-01 — أساس مُعلَن يمنع النموّ ولا يدّعي أنّ ما فيه سليم. `claiming_db_enforced` مسحٌ خام مُشتقّ من النصّ، والخروج منه يكون بإثبات الملفّ على قاعدة حيّة لا بحذف الكلمة من نصّه — ويُعلَن السداد في `proven_live` (لا يُشتقّ: الإثبات الحيّ لا يغيّر النصّ). الدَّين القائم = الأوّل ناقص الثاني، وهو المُراقَب. `fake_connection_tests` يُكشَف بنيويّاً (صنفُ البديل لا اسمه)، ولا ينمو إلّا بقيدٍ في `admissions` يُسمّي مواقعه ويُبرّرها — وهو لا يُشتقّ: `--generate` يحمله ولا يكتبه، فإعادةُ التوليد لا تقبل ديناً.",
-  "measured_on": "54ce52b7d6c9e250514068a2a7195b38c36c68de",
+  "measured_on": "2c58e0dfe616327ab42252293b6c4f14d877016f",
   "fake_connection_tests": [
     "services/actuator-service/test_actuator_delivery_state_20261103.py",
     "services/actuator-service/test_actuator_safety_audit_20261101.py",
@@ -92,6 +92,7 @@
     "tests_v9/test_d1_raster_owner_write_commands.py",
     "tests_v9/test_db_role_guard_shared.py",
     "tests_v9/test_decision_record_mandatory_persist.py",
+    "tests_v9/test_deeptest_runtime_fixes_20261206.py",
     "tests_v9/test_element84_legacy_inventory.py",
     "tests_v9/test_eo_operational_quality_contract.py",
     "tests_v9/test_erp_sync_recovery.py",
@@ -141,6 +142,7 @@
     "tests_v9/test_variety_policy_resolution.py",
     "tests_v9/test_vegetation_sqlite_startup.py",
     "tests_v9/test_water_ledger.py",
+    "tests_v9/test_water_ledger_rain_provenance.py",
     "tests_v9/test_weather_replay_http_live_pg.py",
     "tests_v9/test_work_order_persist_emit.py",
     "tests_v9/test_workflow_store_hardening.py"
@@ -220,6 +222,9 @@
     "tests_v9/test_canonical_root_zone_profile.py": [
       "UNIQUE"
     ],
+    "tests_v9/test_erp_sync_recovery.py": [
+      "TRIGGER"
+    ],
     "tests_v9/test_irrigation_and_decision_architecture.py": [
       "CHECK",
       "UNIQUE",
@@ -254,6 +259,9 @@
       "TRIGGER"
     ],
     "tests_v9/test_water_ledger.py": [
+      "UNIQUE"
+    ],
+    "tests_v9/test_water_ledger_rain_provenance.py": [
       "UNIQUE"
     ],
     "tests_v9/test_workflow_store_hardening.py": [
@@ -764,10 +772,30 @@
       "justification": "PERF-09 returns the pooled tenant connection during the four upstream calls of the irrigation recommendation. The stand-in (Conn/PolicyConn with fetchval/fetchrow/execute behind a one-slot semaphore pool, patched tenant_connection on the route) measures pool occupancy, not database behaviour: whether a second borrower can obtain the only connection while each upstream call is pending, how many transaction segments are opened, that a domain row changed during the wait is refused and not stored, and that an upstream failure leaves nothing held. A control test runs the same path with a plain connection and observes the starvation the lease removes. Removing any `async with released(conn)` or the lease on the route fails it. Its green says nothing about what PostgreSQL decides: commit visibility between segments, RLS on reopen and statement semantics are not exercised here; tenant GUCs on every reopen come from the unchanged tenant_connection, which tests_v9/test_farm_access_scope.py and the live RLS suites cover."
     },
     {
-      "kind": "calibration_review_receipt_unit_harness_20261206",
+      "kind": "deeptest_runtime_input_validation_20261206",
       "date": "2026-12-06",
       "before": 141,
       "after": 142,
+      "sites": [
+        "tests_v9/test_deeptest_runtime_fixes_20261206.py"
+      ],
+      "justification": "Live deep test DT-05/DT-06. The stand-ins (_Conn recording fetch/fetchrow behind a patched tenant_connection in market_server, and a pool whose acquire() fails the test in CommandStore) prove only what reaches the driver: that price history binds the window as a timedelta for $2::interval, and that a non-UUID supplier/procurement/command id is answered as not found without any query. They say nothing about PostgreSQL behaviour (interval arithmetic, RLS, row visibility); the SQL text is unchanged except the bound parameter type, and the market/command tables keep their existing live coverage."
+    },
+    {
+      "kind": "water_ledger_rain_provenance_sql_boundary_20261206",
+      "date": "2026-12-06",
+      "before": 142,
+      "after": 143,
+      "sites": [
+        "tests_v9/test_water_ledger_rain_provenance.py"
+      ],
+      "justification": "F06-L rain provenance: explicit one-file admission for the _Connection/_Pool recording doubles. The real water-ledger worker and weather HTTP client run with offline HTTP fixtures; the connection parses the actual SQL and records its bound arguments so the tests detect discarded source/model/snapshot metadata in historical corrections and daily inserts. Its transaction context is a no-op, UPDATE returns a synthetic success, and the INSERT parser recognizes ON CONFLICT without asking PostgreSQL to resolve a conflict. These tests establish application/SQL-boundary arguments only; they do not prove PostgreSQL execution, UNIQUE/ON CONFLICT enforcement, JSONB storage, atomicity or RLS. tests_v9/test_water_ledger_et0_provenance_live_pg.py contains the added test_v304_worker_persists_rain_identity_without_upgrading_legacy_rows and test_v304_migration_keeps_history_and_refuses_lossy_rollback cases, and .github/workflows/ci.yml runs that file with WATER_LEDGER_ET0_CERTIFICATION_REQUIRED=1. The local PG run was declared skipped because TEST_DATABASE_ADMIN_URL was not configured; no successful live measurement or proven_live settlement is claimed. Closure requires commit-bound evidence from the required PG suite on the full manifest including v304, with no skips, extended as needed to execute the same tenant/field/day upsert twice and verify exactly one row, persisted updated rain identity, preservation on unrelated writes, JSONB readback and restricted-role isolation. The live proof must explicitly name this admitted test file and cover the detected UNIQUE claim before any proven_live settlement. Until then this site remains outstanding debt; the guard, SQL markers and test names are unchanged."
+    },
+    {
+      "kind": "calibration_review_receipt_unit_harness_20261206",
+      "date": "2026-12-06",
+      "before": 143,
+      "after": 144,
       "sites": [
         "tests_v9/test_calibration_override.py"
       ],

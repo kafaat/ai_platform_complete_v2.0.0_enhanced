@@ -10,8 +10,9 @@ import json
 import logging
 import math
 import os
+import uuid
 from contextlib import asynccontextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 import asyncpg
@@ -227,6 +228,9 @@ async def tool_search_products(args: dict) -> dict:
         params.append(category)
         conditions.append(f"category = ${len(params)}")
     if supplier_id:
+        supplier_id = _canonical_uuid(supplier_id)
+        if supplier_id is None:
+            return {"products": [], "count": 0}  # DT-06: no product has a non-UUID supplier
         params.append(supplier_id)
         conditions.append(f"supplier_id = ${len(params)}::uuid")
     if max_price is not None:
@@ -249,12 +253,26 @@ async def tool_search_products(args: dict) -> dict:
     return {"products": [record_to_dict(r) for r in rows], "count": len(rows)}
 
 
+def _canonical_uuid(value) -> str | None:
+    """The canonical text of a UUID, or None. ``uuid.UUID`` also accepts ``{...}`` and
+    ``urn:uuid:...``, which asyncpg's ``$1::uuid`` rejects, so the canonical form is bound."""
+    try:
+        return str(uuid.UUID(str(value)))
+    except (TypeError, ValueError):
+        return None
+
+
 async def tool_get_supplier(args: dict) -> dict:
     tenant_id = args.get("tenant_id")
     sid = args.get("supplier_id")
     sname = args.get("supplier_name")
     if not sid and not sname:
         raise HTTPException(400, "supplier_id or supplier_name required")
+    if sid:
+        sid = _canonical_uuid(sid)
+        if sid is None:
+            # DT-06: a non-UUID id reached `$1::uuid` and asyncpg raised ⇒ 500. No row matches.
+            return {"supplier": None, "products": []}
     async with tenant_connection(tenant_id) as conn:
         if sid:
             row = await conn.fetchrow(
@@ -291,6 +309,24 @@ async def tool_create_procurement(args: dict) -> dict:
     # makes the order unpriced, so it waits for approval rather than being refused.
     for it in items:
         _require_positive_finite(it.get("quantity"), "quantity")
+    # Review of #1764: product_id is a UUID column (migrations/v229_market_mcp_schema.sql:66)
+    # and a non-UUID value reached `$3::uuid`, where asyncpg raised (500). Refused before any
+    # write; an accepted id is bound in canonical form (asyncpg rejects `{...}`/`urn:uuid:`).
+    product_ids: list[str | None] = []
+    for it in items:
+        raw_product_id = it.get("product_id")
+        # Only an absent id (None or "") binds NULL; any other value, falsy ones included
+        # (0, False), must be a UUID.
+        absent = raw_product_id is None or raw_product_id == ""
+        product_id = None if absent else _canonical_uuid(raw_product_id)
+        if not absent and product_id is None:
+            raise HTTPException(422, "product_id must be a UUID")
+        product_ids.append(product_id)
+    # field_id is NOT a UUID: VARCHAR(50) REFERENCES fields(field_id), and fields.field_id is
+    # a text id (v229_market_mcp_schema.sql:51, v9_foundation.sql:61). A non-text or longer
+    # value cannot name a field and raised in asyncpg (500); refuse it before any query.
+    if field_id not in (None, "") and (not isinstance(field_id, str) or len(field_id) > 50):
+        raise HTTPException(422, "field_id must be a field identifier of at most 50 characters")
     # FIX(أمان IDOR): إن مُرِّر field_id، أثبت أنّه يخصّ مستأجِر الأمر قبل ربطه.
     # المصدر الموثوق: دالّة SECURITY DEFINER sahool_field_owner_tenant (تتجاوز RLS
     # على fields). fail-closed: قاعدة مُهيّأة وتعذّر الإثبات ⇒ 503؛ مالك ≠ مستأجِر
@@ -329,7 +365,7 @@ async def tool_create_procurement(args: dict) -> dict:
             notes,
             auto_approve,
         )
-        for it in items:
+        for it, product_id in zip(items, product_ids, strict=True):
             await conn.execute(
                 """INSERT INTO market_procurement_items
                     (tenant_id, order_id, product_id, product_name, quantity, unit,
@@ -337,7 +373,7 @@ async def tool_create_procurement(args: dict) -> dict:
                     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8)""",
                 tenant_id,
                 order_id,
-                it.get("product_id") if it.get("product_id") else None,
+                product_id,
                 it["product_name"],
                 float(it["quantity"]),
                 it.get("unit", "kg"),
@@ -375,7 +411,9 @@ async def tool_create_procurement(args: dict) -> dict:
 
 async def tool_get_procurement_status(args: dict) -> dict:
     tenant_id = args.get("tenant_id")
-    order_id = args["order_id"]
+    order_id = _canonical_uuid(args["order_id"])
+    if order_id is None:
+        raise HTTPException(404, "Order not found")  # DT-06: was 500 from `$1::uuid`
     async with tenant_connection(tenant_id) as conn:
         row = await conn.fetchrow(
             "SELECT * FROM market_procurement_orders WHERE order_id=$1::uuid", order_id
@@ -574,7 +612,14 @@ async def tool_search_sales(args: dict) -> dict:
 async def tool_price_history(args: dict) -> dict:
     tenant_id = args.get("tenant_id")
     category = args["category"]
-    days = min(args.get("days", 90), 365)
+    raw_days = args.get("days", 90)
+    # MCP arguments are untyped: int() would truncate 7.5 and read True as 1.
+    # isdecimal, not isdigit: "²" is a digit int() cannot read (it raised past the 422).
+    if isinstance(raw_days, str) and raw_days.strip().isdecimal():
+        raw_days = int(raw_days)
+    if isinstance(raw_days, bool) or not isinstance(raw_days, int) or raw_days < 1:
+        raise HTTPException(422, "days must be a positive integer")
+    days = min(raw_days, 365)
     agg = args.get("aggregation", "weekly")
     trunc = {"daily": "day", "weekly": "week", "monthly": "month"}.get(agg, "week")
     async with tenant_connection(tenant_id) as conn:
@@ -590,7 +635,9 @@ async def tool_price_history(args: dict) -> dict:
             LIMIT 52
             """,
             category,
-            f"{days} days",
+            # DT-05: asyncpg binds `interval` from a timedelta; the string "90 days" raised
+            # DataError on every call (500).
+            timedelta(days=days),
         )
     return {
         "category": category,

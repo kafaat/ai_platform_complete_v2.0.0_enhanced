@@ -6,10 +6,13 @@ symbols for backward compatibility with routers, workers, and existing tests.
 
 from __future__ import annotations
 
+import re
+from datetime import datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -105,8 +108,23 @@ class BandMapping(BaseModel):
     swir2: int | None = None
     scl: int | None = None
     clp: int | None = None
+    clp_encoding: Literal["unit_interval", "percent", "uint8_255"] | None = Field(
+        default=None,
+        # Preserve existing SCL-only processing/provenance identities.
+        exclude_if=lambda value: value is None,
+        description="Required with clp: probability stored in 0..1, 0..100, or 0..255 units.",
+    )
     clm: int | None = None
     qa_pixel: int | None = None
+
+    @model_validator(mode="after")
+    def _clp_requires_encoding(self) -> BandMapping:
+        if self.clp is not None and self.clp_encoding is None:
+            raise ValueError(
+                "clp_encoding is required when clp is provided; "
+                "choose unit_interval, percent, or uint8_255"
+            )
+        return self
 
 
 class ProcessRequest(BaseModel):
@@ -320,8 +338,45 @@ class GeoParquetExportRequest(BaseModel):
     output_name: str = Field(default="field_analytics")
 
 
+class _TimeSeriesScene(BaseModel):
+    """Leaf validation contract; do not import the runtime analysis module here."""
+
+    datetime: str | None = None
+    date: str | None = None
+    mean: FiniteFloat | None = None
+
+    @field_validator("mean", mode="before")
+    @classmethod
+    def reject_boolean_value(cls, value):
+        if isinstance(value, bool):
+            raise ValueError("scene value must be a finite number, not a boolean")
+        return value
+
+    @field_validator("datetime", "date")
+    @classmethod
+    def validate_calendar_date(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return value
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:[Tt ].+)?", value):
+            raise ValueError("scene date must be an ISO calendar date or timestamp")
+        try:
+            datetime.fromisoformat(value)
+        except ValueError:
+            raise ValueError("scene date must be an ISO calendar date or timestamp") from None
+        return value
+
+
+def _validated_scene(scene: dict) -> dict:
+    # Validate per list item so a 422 ``loc`` names the scene index
+    # (["body", "scene_values", 3, "mean"]); the nested ValidationError keeps its
+    # field location. The original dictionary is returned unchanged to preserve
+    # provenance/extra keys and the existing dictionary-based API.
+    _TimeSeriesScene.model_validate(scene)
+    return scene
+
+
 class TimeSeriesAnalyzeRequest(BaseModel):
-    scene_values: list[dict]
+    scene_values: list[Annotated[dict, AfterValidator(_validated_scene)]]
 
 
 class ManagementZonesRequest(BaseModel):

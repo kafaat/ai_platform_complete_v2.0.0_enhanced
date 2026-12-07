@@ -66,6 +66,13 @@ class TestNormalizeOtp:
     def test_keeps_only_digits(self):
         assert m.normalize_otp("abc123def456") == "123456"
 
+    @pytest.mark.unit
+    def test_unicode_decimal_digits_become_ascii(self):
+        # R3 AA-02: «١٢٣٤٥٦» اجتاز isdigit كما هو ثمّ رفع compare_digest استثناء TypeError.
+        assert m.normalize_otp("١٢٣٤٥٦") == "123456"
+        assert m.normalize_otp("１２３ ４５６") == "123456"
+        assert m.normalize_otp("12²3456") == "123456"
+
 
 class TestIsValidOtpShape:
     @pytest.mark.unit
@@ -113,6 +120,15 @@ class TestOtpCodesMatch:
     @pytest.mark.unit
     def test_empty_stored_does_not_match(self):
         assert m.otp_codes_match("123456", "") is False
+
+    @pytest.mark.unit
+    def test_arabic_indic_and_fullwidth_input_match_without_type_error(self):
+        # R3 AA-02: المسار normalize → is_valid_otp_shape → otp_codes_match كما في verify_confirm.
+        for raw in ("١٢٣٤٥٦", "۱۲۳۴۵۶", "１２３４５６"):
+            submitted = m.normalize_otp(raw)
+            assert m.is_valid_otp_shape(submitted), raw
+            assert m.otp_codes_match(submitted, "123456") is True, raw
+            assert m.otp_codes_match(raw, "654321") is False, raw
 
 
 def _run_standalone() -> int:

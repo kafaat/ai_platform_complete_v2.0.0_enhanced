@@ -3,14 +3,51 @@
 -- NEVER reuse soil/water lab_samples or imply laboratory confirmation.
 BEGIN;
 SET LOCAL lock_timeout = '15s';
-ALTER TABLE scout_photo_field_access_grants DROP CONSTRAINT IF EXISTS scout_photo_field_access_grants_scope_check;
-ALTER TABLE scout_photo_field_access_grants ADD CONSTRAINT scout_photo_field_access_grants_scope_check
-  CHECK (scope IN ('photo.read','photo.upload','photo.context','photo.season_link',
-    'photo.detection_link','photo.lab_link','photo.diagnosis_review','photo.tissue_sample'));
-ALTER TABLE scout_photo_grant_audit_events DROP CONSTRAINT IF EXISTS scout_photo_grant_audit_events_scope_check;
-ALTER TABLE scout_photo_grant_audit_events ADD CONSTRAINT scout_photo_grant_audit_events_scope_check
-  CHECK (scope IN ('photo.read','photo.upload','photo.context','photo.season_link',
-    'photo.detection_link','photo.lab_link','photo.diagnosis_review','photo.tissue_sample'));
+-- Replay-safe (the v285 pattern): apply_in_compose.sh re-runs every MANIFEST entry, and a later
+-- migration (v271 at the latest) widens this CHECK. Dropping it and re-adding this narrower set
+-- would fail on any row holding a newer scope (immutable audit rows included) and block every
+-- deploy, or silently narrow the CHECK on an empty table. So the CHECK is replaced only when it
+-- does not already allow every scope listed here; a superset is left in place.
+DO $$
+DECLARE
+    wanted text[] := ARRAY['photo.read', 'photo.upload', 'photo.context', 'photo.season_link',
+                           'photo.detection_link', 'photo.lab_link', 'photo.diagnosis_review',
+                           'photo.tissue_sample'];
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint c
+         WHERE c.conrelid = 'scout_photo_field_access_grants'::regclass
+           AND c.conname = 'scout_photo_field_access_grants_scope_check'
+           AND NOT EXISTS (
+               SELECT 1 FROM unnest(wanted) AS w(scope)
+                WHERE strpos(pg_get_constraintdef(c.oid), quote_literal(w.scope)) = 0)
+    ) THEN
+        ALTER TABLE scout_photo_field_access_grants
+            DROP CONSTRAINT IF EXISTS scout_photo_field_access_grants_scope_check;
+        ALTER TABLE scout_photo_field_access_grants
+            ADD CONSTRAINT scout_photo_field_access_grants_scope_check
+            CHECK (scope IN ('photo.read', 'photo.upload', 'photo.context', 'photo.season_link',
+                             'photo.detection_link', 'photo.lab_link', 'photo.diagnosis_review',
+                             'photo.tissue_sample'));
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint c
+         WHERE c.conrelid = 'scout_photo_grant_audit_events'::regclass
+           AND c.conname = 'scout_photo_grant_audit_events_scope_check'
+           AND NOT EXISTS (
+               SELECT 1 FROM unnest(wanted) AS w(scope)
+                WHERE strpos(pg_get_constraintdef(c.oid), quote_literal(w.scope)) = 0)
+    ) THEN
+        ALTER TABLE scout_photo_grant_audit_events
+            DROP CONSTRAINT IF EXISTS scout_photo_grant_audit_events_scope_check;
+        ALTER TABLE scout_photo_grant_audit_events
+            ADD CONSTRAINT scout_photo_grant_audit_events_scope_check
+            CHECK (scope IN ('photo.read', 'photo.upload', 'photo.context', 'photo.season_link',
+                             'photo.detection_link', 'photo.lab_link', 'photo.diagnosis_review',
+                             'photo.tissue_sample'));
+    END IF;
+END
+$$;
 
 CREATE TABLE IF NOT EXISTS scout_plant_tissue_samples (
   sample_id UUID PRIMARY KEY,

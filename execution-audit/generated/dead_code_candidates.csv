@@ -23,7 +23,7 @@ low,raster-service,function,_clean_cache,services/raster-service/test_cdse_empty
 low,raster-service,function,no_vrt,services/raster-service/test_element84_vrt_containment_runtime.py,56,0,review_before_delete,False,False,True
 low,raster-service,function,_clean_runtime_state,services/raster-service/test_job_truth_receipts_and_fencing.py,77,0,review_before_delete,False,False,True
 low,raster-service,function,owner_api,services/raster-service/test_registry_writes_owner_api.py,43,0,review_before_delete,False,False,True
-low,sahool-platform,function,rate_limit_middleware,services/sahool-platform/api/main.py,704,0,review_before_delete,False,True,False
+low,sahool-platform,function,rate_limit_middleware,services/sahool-platform/api/main.py,699,0,review_before_delete,False,True,False
 low,sahool-platform,function,_irrigation_validate,services/sahool-platform/api/workflow_definitions.py,182,0,review_before_delete,False,False,True
 low,sahool-platform,function,_irrigation_schedule,services/sahool-platform/api/workflow_definitions.py,188,0,review_before_delete,False,False,True
 low,sahool-platform,function,_irrigation_execute,services/sahool-platform/api/workflow_definitions.py,194,0,review_before_delete,False,False,True
@@ -79,7 +79,7 @@ medium,odoo-bridge,class,OdooConfigResponse,services/odoo-bridge/main.py,206,0,r
 medium,raster-service,function,dem_quality_from_num,services/raster-service/dem_quality.py,34,0,review_before_delete,False,False,False
 medium,raster-service,function,stability_zones,services/raster-service/management_zones.py,70,0,review_before_delete,False,False,False
 medium,raster-service,function,single_scene_detail,services/raster-service/radiometry_containment.py,102,0,review_before_delete,False,False,False
-medium,raster-service,class,RawDataProcessResponse,services/raster-service/raster_api_models.py,162,0,review_before_delete,False,False,False
+medium,raster-service,class,RawDataProcessResponse,services/raster-service/raster_api_models.py,180,0,review_before_delete,False,False,False
 medium,raster-service,function,extract_trial_zonal_outcomes,services/raster-service/raster_processing_runtime.py,208,0,review_before_delete,False,False,False
 medium,raster-service,function,verify_provenance_match,services/raster-service/raster_provenance.py,130,0,review_before_delete,False,False,False
 medium,raster-service,function,dem_providers,services/raster-service/raster_scene_model.py,331,0,review_before_delete,False,False,False
@@ -180,8 +180,8 @@ medium,sahool-platform,function,fetch_synced_operations,services/sahool-platform
 medium,sahool-platform,function,validate_response,services/sahool-platform/api/onboarding.py,244,0,review_before_delete,False,False,False
 medium,sahool-platform,function,run_field_bootstrap_once,services/sahool-platform/api/onboarding.py,490,0,review_before_delete,False,False,False
 medium,sahool-platform,function,prescription_to_csv,services/sahool-platform/api/prescriptions.py,383,0,review_before_delete,False,False,False
-medium,sahool-platform,function,get_field_terrain,services/sahool-platform/api/raster_service_client.py,495,0,review_before_delete,False,False,False
-medium,sahool-platform,function,season_state_scene,services/sahool-platform/api/raster_service_client.py,793,0,review_before_delete,False,False,False
+medium,sahool-platform,function,get_field_terrain,services/sahool-platform/api/raster_service_client.py,533,0,review_before_delete,False,False,False
+medium,sahool-platform,function,season_state_scene,services/sahool-platform/api/raster_service_client.py,831,0,review_before_delete,False,False,False
 medium,sahool-platform,function,record_canonical_context,services/sahool-platform/api/recommendations_hub.py,542,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_to_pdf_bytes,services/sahool-platform/api/reports.py,237,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_imagery_available_dates,services/sahool-platform/api/routers/fields.py,741,0,review_before_delete,False,False,False
@@ -684,7 +684,7 @@ medium,shared,function,import_survey_file,shared/precision_agriculture/rtk_surve
 medium,shared,function,bind_plot_outcomes,shared/precision_agriculture/trial_spatial.py,455,0,review_before_delete,False,False,False
 medium,shared,function,would_reject_counts,shared/security/access_tokens.py,123,0,review_before_delete,False,False,False
 medium,shared,function,reset_would_reject_counts,shared/security/access_tokens.py,132,0,review_before_delete,False,False,False
-medium,shared,function,wildcard_with_credentials,shared/security/cors_policy.py,90,0,review_before_delete,False,False,False
+medium,shared,function,wildcard_with_credentials,shared/security/cors_policy.py,99,0,review_before_delete,False,False,False
 medium,shared,function,require_attested_reviewer,shared/security/gateway_deps.py,71,0,review_before_delete,False,False,False
 medium,shared,function,logbook_size_ok,shared/security/season_logbook.py,68,0,review_before_delete,False,False,False
 medium,shared,function,is_weak_secret,shared/security/secret_guard.py,64,0,review_before_delete,False,False,False

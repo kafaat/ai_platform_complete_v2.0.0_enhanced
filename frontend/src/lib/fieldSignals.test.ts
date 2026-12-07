@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { buildFarmerMetrics } from './fieldFarmerMetrics';
+import { evaluateWaterBrain } from './fieldWaterBrain';
+import { farmerWeatherFromDay, forecastRainSum, ndviFromCurrentResponse } from './fieldSignals';
+
+// AG-01 / AG-02 (terminology audit 2026-12-04): MapHub read keys no producer emits, so the
+// weather-risk card was always "unknown", forecast rain was fabricated as 0 mm (water brain
+// said "irrigate now" before 15 mm of rain), and a live NDVI read as "no NDVI".
+
+describe('farmerWeatherFromDay', () => {
+  it('reads the normalized platform day (tmax / rain / wind_max_ms)', () => {
+    expect(farmerWeatherFromDay({ tmax: 42, rain: 15, wind_max_ms: 12 })).toEqual({ tempMaxC: 42, windMs: 12, rainMm: 15 });
+  });
+  it('still reads the legacy raw shape', () => {
+    expect(farmerWeatherFromDay({ temp_max_c: 30, rain_mm: 2, wind_speed_m_s: 3 })).toEqual({ tempMaxC: 30, windMs: 3, rainMm: 2 });
+    expect(farmerWeatherFromDay({ precipitation_mm: 4 })?.rainMm).toBe(4);
+  });
+  it('keeps a missing measurement null', () => {
+    expect(farmerWeatherFromDay({ tmax: 30, rain: null })).toEqual({ tempMaxC: 30, windMs: null, rainMm: null });
+    expect(farmerWeatherFromDay(undefined)).toBeNull();
+  });
+  it('lets a real forecast raise the weather risk', () => {
+    const weather = farmerWeatherFromDay({ tmax: 42, rain: 15, wind_max_ms: 12 });
+    expect(buildFarmerMetrics({ weather })[3].status).toBe('risk');
+  });
+});
+
+describe('forecastRainSum', () => {
+  it('sums the first three days', () => {
+    expect(forecastRainSum([{ rain: 5 }, { rain: 10 }, { rain: 0 }, { rain: 50 }])).toBe(15);
+  });
+  it('never turns a missing day into 0', () => {
+    expect(forecastRainSum([{ rain: 5 }, { rain: null }, { rain: 1 }])).toBeNull();
+    expect(forecastRainSum([])).toBeNull();
+    expect(forecastRainSum(undefined)).toBeNull();
+  });
+  it('defers irrigation before forecast rain (the probe case)', () => {
+    const daily = [{ tmax: 42, rain: 15, wind_max_ms: 4 }, { tmax: 40, rain: 0 }, { tmax: 39, rain: 0 }];
+    const brain = evaluateWaterBrain({
+      soilMoisturePct: 18,
+      forecastRainMm: forecastRainSum(daily),
+      tempMaxC: farmerWeatherFromDay(daily[0])?.tempMaxC ?? null,
+    });
+    expect(brain.decision).toBe('defer');
+  });
+});
+
+describe('ndviFromCurrentResponse', () => {
+  it('reads the current nested contract', () => {
+    expect(ndviFromCurrentResponse({ ndvi: { current: 0.7 } })).toBe(0.7);
+  });
+  it('reads legacy numeric shapes', () => {
+    expect(ndviFromCurrentResponse({ ndvi: 0.7 })).toBe(0.7);
+    expect(ndviFromCurrentResponse({ mean_ndvi: 0.7 })).toBe(0.7);
+  });
+  it('returns null when the producer has no observation', () => {
+    expect(ndviFromCurrentResponse({ ndvi: { current: null }, available: false })).toBeNull();
+    expect(ndviFromCurrentResponse({ ndvi: { current: 0.5 }, available: false })).toBeNull();
+    expect(ndviFromCurrentResponse(null)).toBeNull();
+    expect(ndviFromCurrentResponse({ ndvi: { current: Number.NaN } })).toBeNull();
+  });
+});

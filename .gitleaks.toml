@@ -175,3 +175,14 @@ condition = "AND"
 regexTarget = "match"
 paths = ['''^tests_v9/test_open_meteo_key_scope\.py$''']
 regexes = ['''^customer-api\.open-meteo\.com:443/v1/forecast"$''']
+
+# Live deep-test fixes (#1764): the DT-02 test writes a synthetic 20-character `JWT_SECRET=`
+# value into a temporary repository to prove the secret guard now reads `.vars`/`.cfg`/
+# extensionless config. Made up for the test, never a credential; the PR-range history scan
+# re-reads commit 3b07748, so no later commit can clear it. Exact file AND exact value.
+[[rules.allowlists]]
+description = "Synthetic JWT_SECRET fixture in the DT-02 secret-guard test (#1764), not a credential"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^tests_v9/test_deeptest_runtime_fixes_20261206\.py$''']
+regexes = ['''^k3P9vQ2mZx7rT4wL8nB6$''']
