@@ -136,8 +136,8 @@ export default function CalibrationPage() {
           {/* إرشاد: غرض اللوحة وكيف تتحدّث القيم عند ربط نتائج ميدانيّة */}
           <p className="text-[12px] text-sahool-muted leading-relaxed">
             تعرض هذه اللوحة أين تنقص المعايرة الميدانيّة الحقيقيّة لكلّ إقليم. تتحدّث القيم
-            (مستوى الدليل وعدد العيّنات والثوابت) عند ربط نتائج outcome/measure عبر
-            <code dir="ltr" className="text-sahool-text">POST /api/v1/calibration/&#123;region&#125;/evidence</code>.
+            (مستوى الدليل وعدد العيّنات والثوابت) عند تسجيل نتائج outcome/measure المُقيَّمة، ويُقرأ دليلها المحفوظ عبر
+            <code dir="ltr" className="text-sahool-text">GET /api/v1/calibration/&#123;region&#125;/evidence/persisted</code>.
           </p>
 
           {/* Regions table (+ generic row) */}
