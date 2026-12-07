@@ -834,8 +834,22 @@ def test_a_promote_recorded_under_the_older_identity_does_not_move_the_alias_aga
                 request, {"model_registry_runtime": runtime}
             )
             after = await alias_state()
-            proof("older_identity_resend", before=before, after=after)
+            replay = dict(
+                await live.admin.fetchrow(
+                    "SELECT status, status_reason FROM model_promotion_history_runtime "
+                    "WHERE tenant_id=$1 AND promotion_id=$2",
+                    live.tenant,
+                    serving["promotion_id"],
+                )
+            )
+            proof("older_identity_resend", before=before, after=after, replay=replay)
             assert after == before, "a promotion already recorded must not reset its alias"
+            # The model worker claims status='pending' rows; a pending replay row would be
+            # republished and reset the alias to pending_external_ack (Devin on #1772).
+            assert replay == {
+                "status": "skipped",
+                "status_reason": f"replay_of:{legacy_id}",
+            }
 
     asyncio.run(scenario())
 

@@ -783,6 +783,21 @@ async def persist_phase10_learning_outputs(
                     str(legacy_id),
                 )
             )
+            if already_promoted:
+                # The history table is also the model worker's queue (it claims
+                # status='pending', v288). Left pending, this replay row would be claimed as
+                # newer than the promotion the alias points to, republished, and the alias
+                # reset to pending_external_ack (Devin on #1772). Close it as the replay it is.
+                await conn.execute(
+                    """
+                    UPDATE model_promotion_history_runtime
+                       SET status = 'skipped', status_reason = $3
+                     WHERE tenant_id = $1 AND promotion_id = $2 AND status = 'pending'
+                    """,
+                    tenant,
+                    str(serving.get("promotion_id")),
+                    f"replay_of:{legacy_id}",
+                )
             if (
                 inserted_promotion is not None
                 and not already_promoted

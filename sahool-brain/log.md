@@ -11393,3 +11393,9 @@ The full local unit run exposed two additional test defects. The requirements co
 - **العطل:** `shared/continuous_learning_phase10.py` كان يضع `decision = "blocked"` على ترقية الخدمة بعد أن اشتقّ `apply_model_promotion` معرّفها بقرار promote، فحملت دورة محجوبة زمنيّاً ودورة آمنة لاحقة للزوج نفسه المعرّف نفسه، ولم يتحرّك الاسم المستعار.
 - **الإصلاح:** `apply_model_promotion` يقبل `blocked_by` ويحسم القرار قبل اشتقاق المعرّف؛ والدورة تمرّر حجب السلامة الزمنيّة إليه. حارس `already_promoted` صار يطابق `legacy_promotion_id` حرفيّاً بدل أيّ promote سابق للزوج، فصار يشمل السياسة والاسم والزوج ضمناً.
 - **التكذيب (PG16 محلّيّ، 34 ناجحاً):** إرجاع التجاوز اللاحق يُحمِّر `test_a_temporally_blocked_cycle_then_a_safe_cycle_moves_the_alias`؛ مطابقة أيّ promote آخر تُحمِّر اختبار إعادة المحاولة؛ تعطيل الحارس يُحمِّر اختبار الهويّة الأقدم. إسقاط شرط المستأجر يبقى أخضر: RLS يُخفي صفّ المستأجر الآخر عن دور التطبيق، والاختبار يزرع ذلك الصفّ فعلاً، فالطفرة مكافئة تحت RLS.
+
+## 2026-12-07 — Devin على #1772: صفّ إعادة الإرسال بالهويّة الأقدم يُغلَق بدل أن يبقى pending
+
+- **المصدر:** خيط Devin على `services/sahool-platform/api/phase_runtime_store.py:774` (#1772).
+- **العطل:** جدول تاريخ الترقيات هو أيضاً طابور عامل النماذج (يلتقط `status='pending'`، v288). صفّ إعادة الإرسال الذي يتعرّف عليه `already_promoted` كان يُدرَج pending، فيلتقطه العامل كأحدث من ترقية الاسم المستعار، فيعيد النشر ويعيد الاسم إلى `pending_external_ack`.
+- **الإصلاح:** حين `already_promoted` يُحدَّث الصفّ نفسه إلى `skipped` بسبب `replay_of:<legacy_id>`. اختبار الهويّة الأقدم الحيّ يتحقّق من ذلك، وإبقاء الصفّ pending يُحمِّره.
