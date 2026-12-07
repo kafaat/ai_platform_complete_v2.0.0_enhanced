@@ -122,6 +122,18 @@ _QUOTIENT_DOMAIN = {
 
 def index_value_function(index, bands, expression):
     """Generate one scalar evaluator shared by the scalar and native QA scripts."""
+    if index == "ndvi":
+        # Match band_math.normalized_difference on unmodified reflectance.
+        # NDVI permits any finite positive denominator, including below 0.005.
+        return (
+            "function indexValue(s) {\n"
+            "  if (!Number.isFinite(s.B08) || !Number.isFinite(s.B04) || s.B08 < 0 || s.B04 < 0) return NaN;\n"
+            "  const den = s.B08 + s.B04;\n"
+            "  if (!Number.isFinite(den) || den <= 0) return NaN;\n"
+            f"  const v = {expression};\n"
+            "  return Number.isFinite(v) && Math.abs(v) <= 1 ? v : NaN;\n"
+            "}\n"
+        )
     if index not in _QUOTIENT_DOMAIN:
         return f"function indexValue(s) {{ return {expression}; }}\n"
     denominator, lo, hi = _QUOTIENT_DOMAIN[index]

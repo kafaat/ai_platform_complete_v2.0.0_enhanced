@@ -81,6 +81,7 @@ _IDS = iter(range(1, 1_000_000))
 def _item(payload, digest=None, asset_id=None):
     return {
         "asset_id": asset_id if asset_id is not None else next(_IDS),
+        "owning_field": payload["field_id"],
         "product_identity_key": payload["product_identity_key"],
         "payload": payload,
         "digest": digest or observation_outbox.payload_sha256(payload),

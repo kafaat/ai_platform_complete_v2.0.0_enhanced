@@ -5,9 +5,9 @@
     "mapped_routes": 627,
     "surface_routes": 627
   },
-  "inventory_sha256": "380850e8bc64e74417091b45a420c328029068708fdc3ae6da3a1d8317f2c428",
+  "inventory_sha256": "ccd9b020035c5f9b97e4761ad1fb496d6e98e48fd684bc60c99f00cb768ec085",
   "map_file": "docs/architecture/platform_extraction_map.json",
-  "map_sha256": "1f8b190198c46a72364651a1f5f15c5367576b417e2cfec0e6c63b60f199e558",
+  "map_sha256": "7ccffcce6ade3c074093c1ca408820af8c36732d31eab50fd003cf40c930e626",
   "routes": [
     {
       "classification": null,
@@ -1401,7 +1401,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/economics.py",
       "function": "economics_break_even_endpoint",
-      "line": 155,
+      "line": 158,
       "method": "GET",
       "owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
@@ -1415,7 +1415,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/economics.py",
       "function": "economics_categories_endpoint",
-      "line": 111,
+      "line": 114,
       "method": "GET",
       "owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
@@ -5783,7 +5783,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/economics.py",
       "function": "economics_feasibility_endpoint",
-      "line": 117,
+      "line": 120,
       "method": "POST",
       "owner": "sahool-platform",
       "owner_type": "bff-orchestrator",

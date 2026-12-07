@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import os
+import struct
 import tempfile
 
 # إعدادات COG محسّنة (وفق أفضل الممارسات)
@@ -394,6 +395,47 @@ def _cog_layout_errors(src) -> list[str]:
     return errors
 
 
+def _main_ifd_has_tile_tags(path: str) -> bool:
+    """Distinguish a full-width tile from a strip when Rasterio reports tiled=False.
+
+    Read only the main directory, not imagery, offset arrays, or overviews. GDAL
+    has already opened the TIFF; its existing layout checks remain mandatory.
+    """
+    try:
+        with open(path, "rb") as stream:
+            endian = {b"II": "<", b"MM": ">"}.get(stream.read(2))
+            if endian is None:
+                return False
+            version = struct.unpack(endian + "H", stream.read(2))[0]
+            if version == 42:
+                offset = struct.unpack(endian + "I", stream.read(4))[0]
+                count_fmt, entry_size = "H", 12
+            elif version == 43:
+                offset_size, reserved, offset = struct.unpack(endian + "HHQ", stream.read(12))
+                if (offset_size, reserved) != (8, 0):
+                    return False
+                count_fmt, entry_size = "Q", 20
+            else:
+                return False
+            if not 0 < offset < _MAX_MAIN_IFD_OFFSET:
+                return False
+            stream.seek(offset)
+            count = struct.unpack(endian + count_fmt, stream.read(struct.calcsize(count_fmt)))[0]
+            if not 0 < count <= 4096:
+                return False
+            directory = stream.read(count * entry_size)
+            if len(directory) != count * entry_size:
+                return False
+            tags = {
+                struct.unpack_from(endian + "H", directory, i * entry_size)[0] for i in range(count)
+            }
+            # TileWidth, TileLength, TileOffsets, TileByteCounts. A strip-based
+            # main image is not eligible even if its overviews are tiled.
+            return {322, 323, 324, 325} <= tags and not ({273, 279} & tags)
+    except (OSError, struct.error):
+        return False
+
+
 def validate_cog(path: str) -> dict:
     """يتحقّق أنّ ملفّاً COG صالح: مبلّط + أهرامات داخليّة + **تخطيط COG** (IFDs في الرأس،
     الأهرامات قبل الدقّة الكاملة). «مبلّط + أهرامات» وحدهما كانا يشهدان valid لملفّ
@@ -405,7 +447,9 @@ def validate_cog(path: str) -> dict:
     if not os.path.exists(path):
         return {"valid": False, "reason": "الملفّ غير موجود"}
     with rasterio.open(path) as src:
-        is_tiled = src.profile.get("tiled", False)
+        is_tiled = src.profile.get("tiled", False) or (
+            src.driver == "GTiff" and _main_ifd_has_tile_tags(path)
+        )
         has_overviews = len(src.overviews(1)) > 0
         errors = _cog_layout_errors(src)
         return {

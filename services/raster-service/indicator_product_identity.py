@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,8 @@ class ProductIdentity:
     provider: str | None = None
 
     input_digest: str | None = None
+    # Scope persisted products to a field; None reconstructs pre-field keys only.
+    field_id: str | None = None
 
     def key(self) -> str:
         payload = {
@@ -31,6 +33,8 @@ class ProductIdentity:
             "algorithm_version": self.algorithm_version,
             "qa_mask_version": self.qa_mask_version,
         }
+        if self.field_id is not None:
+            payload["field_id"] = self.field_id
         if self.input_digest is not None:
             payload["input_digest"] = self.input_digest
         if self.provider is not None:
@@ -41,11 +45,13 @@ class ProductIdentity:
         raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return "rip_" + hashlib.sha256(raw.encode()).hexdigest()
 
+    def previous_key(self) -> str:
+        """Previous key with provider but without field_id (for owner-bound repair)."""
+        return replace(self, field_id=None).key()
+
     def legacy_key(self) -> str:
         """بصمة التوافق القديمة (بلا provider) — للـdual-read/forward-repair فقط، لا تُكتَب."""
-        from dataclasses import replace
-
-        return replace(self, provider=None).key()
+        return replace(self, provider=None, field_id=None).key()
 
 
 def plan_multi_indicator_batch(
@@ -54,6 +60,7 @@ def plan_multi_indicator_batch(
     field_geometry_hash: str,
     scene_id: str,
     indicators: Iterable[str],
+    field_id: str | None = None,
     algorithm_version: str,
     qa_mask_version: str | None,
 ) -> list[ProductIdentity]:
@@ -66,7 +73,13 @@ def plan_multi_indicator_batch(
         seen.add(key)
         out.append(
             ProductIdentity(
-                tenant_id, field_geometry_hash, scene_id, key, algorithm_version, qa_mask_version
+                tenant_id,
+                field_geometry_hash,
+                scene_id,
+                key,
+                algorithm_version,
+                qa_mask_version,
+                field_id=field_id,
             )
         )
     return out

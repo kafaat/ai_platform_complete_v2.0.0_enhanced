@@ -21,8 +21,10 @@ import json
 import logging
 import math
 import os
+import re
 import threading
 import time
+from email.utils import parsedate_to_datetime
 
 from cdse_native_product import MAX_RESPONSE_BYTES, NativeProduct, index_value_function
 
@@ -32,9 +34,16 @@ logger = logging.getLogger("sahool.cdse")
 class CdseCatalogError(RuntimeError):
     """A failed catalogue lookup, distinct from a successful empty scene list."""
 
-    def __init__(self, reason: str, upstream_status: int | None = None):
+    def __init__(
+        self,
+        reason: str,
+        upstream_status: int | None = None,
+        *,
+        retry_after_seconds: float | None = None,
+    ):
         self.reason = reason
         self.upstream_status = upstream_status
+        self.retry_after_seconds = retry_after_seconds
         super().__init__(f"CDSE catalogue unavailable: {reason}")
 
 
@@ -59,7 +68,50 @@ def _catalog_page(data: object) -> tuple[list[dict], str | int | None]:
     token = context.get("next")
     if token is not None and (isinstance(token, bool) or not isinstance(token, (str, int))):
         raise CdseCatalogError("invalid_response")
+    if isinstance(token, str) and not token.strip():
+        raise CdseCatalogError("invalid_response")
+    # Sentinel Hub documents context.next as the continuation token. Never return
+    # a partial list or follow a vendor-supplied URL if only a next link is present.
+    links = data.get("links", [])
+    if not isinstance(links, list) or any(not isinstance(link, dict) for link in links):
+        raise CdseCatalogError("invalid_response")
+    if token is None and any(link.get("rel") == "next" for link in links):
+        raise CdseCatalogError("incomplete_pagination")
     return features, token
+
+
+_CATALOG_RETRYABLE = frozenset({429, 502, 503, 504})
+
+# Downgrade only when the error actually identifies an optional search extension.
+# A generic 400/422 may come from invalid coordinates, dates or a collection.
+_OPTIONAL_KEY = r"(?:filter(?:-lang)?|cql2(?:-text)?|fields)"
+_EXTENSION_ERROR = re.compile(
+    rf"(?:unsupported|unknown|invalid|bad|problematic|unrecognized|unexpected|not supported)\s+"
+    rf"(?:(?:query|request|search|stac)\s+)?(?:(?:parameter|key|extension|property)\s*[:=]?\s*)?['\"\x60]?{_OPTIONAL_KEY}\b"
+    rf"|\b{_OPTIONAL_KEY}['\"\x60]?(?:\s+(?:parameter|extension))?\s+(?:is\s+)?(?:not (?:supported|allowed)|unsupported|not implemented)\b",
+    re.IGNORECASE,
+)
+
+
+def _unsupported_catalog_extensions(response) -> bool:
+    if response.status_code not in (400, 422):
+        return False
+    try:
+        body = response.json()
+    except (ValueError, TypeError):
+        return False
+    if not isinstance(body, dict):
+        return False
+    details = [body, body.get("error"), body.get("detail")]
+    messages = [part for part in details if isinstance(part, str)]
+    for detail in details:
+        if isinstance(detail, dict):
+            messages.extend(
+                detail.get(key)
+                for key in ("code", "message", "description", "detail", "title")
+                if isinstance(detail.get(key), str)
+            )
+    return any(_EXTENSION_ERROR.search(message[:1200]) for message in messages)
 
 
 def _clamp_cloud_pct(value: float | int | str | None) -> float:
@@ -310,17 +362,24 @@ _PROCESS_RATE_LOCK = threading.Lock()
 _PROCESS_NEXT_ALLOWED_AT = 0.0
 
 
-def _retry_after_seconds(value: str | None, fallback: float) -> float:
-    """Parse Retry-After seconds. HTTP-date is intentionally treated as fallback.
+def _retry_after_seconds(
+    value: str | None, fallback: float, *, status: int, sentinel_hub: bool = True
+) -> float:
+    """Only Sentinel Hub 429 uses milliseconds; the identity provider uses HTTP semantics.
 
-    CDSE returns 429 without always providing a usable header. A conservative
-    fallback keeps the backfill worker from burning quota and losing scenes.
+    https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Overview/RateLimiting.html
     """
     if not value:
         return fallback
+    raw = value.strip()
+    if raw.isascii() and raw.isdecimal():
+        return float(raw) / (1000.0 if sentinel_hub and status == 429 else 1.0)
     try:
-        return max(0.0, float(value.strip()))
-    except (TypeError, ValueError):
+        retry_at = parsedate_to_datetime(raw)
+        if retry_at.tzinfo is None:
+            return fallback
+        return max(0.0, retry_at.timestamp() - time.time())
+    except (TypeError, ValueError, OverflowError, OSError):
         return fallback
 
 
@@ -595,13 +654,18 @@ def build_process_payload(
     geom = _geometry_object(geometry)
     if geom:
         bounds["geometry"] = geom
+    processing = {"upsampling": "NEAREST", "downsampling": "NEAREST"}
+    if index == "ndvi":
+        # The provider default clamps negative reflectance to zero, losing
+        # the evidence needed to exclude an invalid optical input.
+        processing["harmonizeValues"] = False
     payload = {
         "input": {
             "bounds": bounds,
             "data": [
                 {
                     "type": _COLLECTION,
-                    "processing": {"upsampling": "NEAREST", "downsampling": "NEAREST"},
+                    "processing": processing,
                     "dataFilter": {
                         "timeRange": {"from": time_from, "to": time_to},
                         "maxCloudCoverage": _clamp_cloud_pct(max_cloud_pct),
@@ -690,7 +754,13 @@ class CdseClient:
             headers={"Content-Type": "application/x-www-form-urlencoded"},
             timeout=30.0,
         )
-        resp.raise_for_status()
+        try:
+            resp.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            # Retry-After on the separate OIDC endpoint follows HTTP (RFC 9110 §10.2.3).
+            # Preserve its origin; callers still receive the original HTTPStatusError.
+            exc.response.extensions["sahool_cdse_identity"] = True
+            raise
         body = resp.json()
         token = body.get("access_token")
         if not token:
@@ -719,6 +789,7 @@ class CdseClient:
         max_cloud_pct: float = 40.0,
         mosaicking_order: str = MOSAIC_LEAST_CLOUD,
         with_native_qa: bool = False,
+        externally_scheduled: bool = False,
     ) -> bytes | NativeProduct:
         """يطلب من Process API حساب ``index`` للفترة، ويُرجِع GeoTIFF (بايتات).
 
@@ -748,7 +819,10 @@ class CdseClient:
             with_native_qa=with_native_qa,
         )
         evalscript = payload["evalscript"]
-        max_retries = _env_int("CDSE_PROCESS_MAX_RETRIES", 5, minimum=0)
+        # A durable worker parks the intent in PostgreSQL instead of sleeping on a hold.
+        max_retries = (
+            0 if externally_scheduled else _env_int("CDSE_PROCESS_MAX_RETRIES", 5, minimum=0)
+        )
         base_backoff = _env_float("CDSE_PROCESS_RETRY_BASE_SECONDS", 5.0, minimum=0.0)
         max_backoff = _env_float("CDSE_PROCESS_RETRY_MAX_SECONDS", 120.0, minimum=1.0)
         attempt = 0
@@ -791,7 +865,7 @@ class CdseClient:
                 attempt += 1
                 continue
             last_resp = resp
-            if resp.status_code != 429:
+            if resp.status_code not in (429, 503):
                 # نفاد رصيد/وحدات الحساب (403): حالة نهائيّة لا تُصلَح بإعادة المحاولة ولا
                 # بالانتقال لمؤشّر/مشهد آخر. نرفعها كنوع مميَّز كي يتوقّف مُشغّل الدُّفعة فوراً
                 # ويُعلن السبب بوضوح بدل رفض كلّ طلب لاحق بـ403 وإغراق السجلّ.
@@ -829,7 +903,8 @@ class CdseClient:
 
             if attempt >= max_retries:
                 logger.warning(
-                    "CDSE Process API rate limit exhausted retries=%s body=%s payload=%s",
+                    "CDSE Process API retries exhausted status=%s retries=%s body=%s payload=%s",
+                    resp.status_code,
                     max_retries,
                     resp.text[:1200],
                     _safe_log_payload(payload),
@@ -837,9 +912,16 @@ class CdseClient:
                 resp.raise_for_status()
 
             delay = min(max_backoff, base_backoff * (2**attempt))
-            delay = _retry_after_seconds(resp.headers.get("Retry-After"), delay)
+            delay = _retry_after_seconds(
+                resp.headers.get("Retry-After"), delay, status=resp.status_code
+            )
+            # A long server hold may exceed our synchronous worker budget. Do not retry
+            # early or occupy the worker indefinitely; preserve the upstream response.
+            if delay > max_backoff:
+                resp.raise_for_status()
             logger.warning(
-                "CDSE Process API rate limited status=429 attempt=%s/%s sleeping=%.1fs payload=%s",
+                "CDSE Process API transient status=%s attempt=%s/%s sleeping=%.1fs payload=%s",
+                resp.status_code,
                 attempt + 1,
                 max_retries,
                 delay,
@@ -875,7 +957,8 @@ class CdseClient:
         - uses provider-safe cloud limits;
         - tries CQL2 text first and falls back to a minimal STAC request if the
           provider rejects optional filtering syntax;
-        - logs provider response body and safe payload summary on errors.
+        - retries transient failures on the exact page under one search-wide budget;
+        - returns only a complete result; ambiguous or excessive pagination fails closed.
         """
         import httpx
 
@@ -924,122 +1007,101 @@ class CdseClient:
         }
         url = f"{self._base_url}/api/v1/catalog/1.0.0/search"
 
-        def _minimal_fallback(base: dict) -> dict:
-            # Keep only stable STAC fields. The defensive client-side CLOUD filter below
-            # still runs, so dropping optional filter syntax does not return unsafe data.
-            # (It does not sort — see the note on the payload above.)
-            keys = ("collections", "datetime", "limit", "bbox", "intersects")
-            return {k: base[k] for k in keys if k in base}
-
-        # قطع TLS/الاتّصال العابر (`SSL: UNEXPECTED_EOF_WHILE_READING` وأمثاله) كان
-        # يُبتَلع فوراً إلى [] فيبدو «لا مشهد» بينما المشكلة شبكيّة عابرة (هذا سبب فشل
-        # SAM2/backfill المُبلَّغ). نعيد على TransportError بـbackoff قبل الاستسلام.
         if diagnostic_unfiltered:
             max_retries = 0
         elif max_retries is None:
             max_retries = _env_int("CDSE_PROCESS_MAX_RETRIES", 5, minimum=0)
+        # One budget for the entire query, shared by first page, optional fallback,
+        # and all continuations; retrying a late page never repeats older pages.
+        max_retries = min(10, max(0, max_retries))
         base_backoff = _env_float("CDSE_PROCESS_RETRY_BASE_SECONDS", 5.0, minimum=0.0)
         max_backoff = _env_float("CDSE_PROCESS_RETRY_MAX_SECONDS", 120.0, minimum=1.0)
-        attempt = 0
-        while True:
-            try:
-                # الـpayload الفعّال: الأصليّ، أو fallback إن نجح بعد رفض الأصليّ —
-                # وترقيمُ الصفحات يُبنى منه لا من الأصليّ المرفوض (مراجعة #859:
-                # صفحةٌ تالية بالـpayload المرفوض تفشل فيتوقّف الجمع عند الأولى).
-                effective_payload = payload
-                resp = httpx.post(url, json=payload, headers=headers, timeout=30.0)
-                if resp.status_code >= 400:
-                    logger.warning(
-                        "CDSE catalog search failed: status=%s body=%s payload=%s",
-                        resp.status_code,
-                        resp.text[:1200],
-                        _safe_log_payload(payload),
-                    )
-                    if diagnostic_unfiltered:
-                        raise CdseCatalogError("http_error", resp.status_code)
-                    fallback = _minimal_fallback(payload)
-                    resp = httpx.post(url, json=fallback, headers=headers, timeout=30.0)
-                    if resp.status_code >= 400:
-                        logger.warning(
-                            "CDSE catalog fallback failed: status=%s body=%s payload=%s",
-                            resp.status_code,
-                            resp.text[:1200],
-                            _safe_log_payload(fallback),
-                        )
-                        raise CdseCatalogError("http_error", resp.status_code)
-                    effective_payload = fallback
-                data = resp.json()
-                features, token = _catalog_page(data)
-                features = list(features)
-                if diagnostic_unfiltered:
-                    if token:
-                        raise CdseCatalogError("incomplete_diagnostic_response")
-                    return features
-                # ترقيم الصفحات (STAC ``context.next``). كان مفقوداً تماماً، فكان
-                # الجواب «أوّل صفحة صادف أن أعادها المزوّد» — ومع نافذة استرجاع
-                # واسعة يصير ادّعاء «الأحدث»/«الأفضل» عليها غير قابل للإثبات
-                # (IMAGERY-LATEST-SELECTION-SEMANTICS-02).
-                pages = 1
-                while token and pages < _CATALOG_MAX_PAGES:
-                    page_payload = dict(effective_payload)
-                    page_payload["next"] = token
-                    page_resp = httpx.post(url, json=page_payload, headers=headers, timeout=30.0)
-                    if page_resp.status_code >= 400:
-                        # A failed page is not a successful search: callers must
-                        # not select a "best" scene from an undisclosed partial result.
-                        logger.warning(
-                            "CDSE catalog page %s failed: status=%s — نتيجة ناقصة",
-                            pages + 1,
-                            page_resp.status_code,
-                        )
-                        raise CdseCatalogError("http_error", page_resp.status_code)
-                    page_data = page_resp.json()
-                    page_features, token = _catalog_page(page_data)
-                    features.extend(page_features)
-                    pages += 1
-                if token:
-                    logger.warning(
-                        "CDSE catalog truncated at %s pages (%s scenes) — بقيت صفحات",
-                        pages,
-                        len(features),
-                    )
-                # Defensive client-side cloud filter in case fallback removed the provider filter.
-                filtered, diagnostics = _apply_cloud_filter(features, cloud)
-                if diagnostics:
-                    logger.warning(
-                        "CDSE cloud filter: %s مشهداً بجودة غير مُثبَتة — %s",
-                        len(diagnostics),
-                        _summarize_cloud_diagnostics(diagnostics),
-                    )
-                return filtered
-            except httpx.TransportError as exc:
-                if attempt >= max_retries:
-                    logger.warning(
-                        "CDSE catalog transport error exhausted retries=%s: %r",
-                        max_retries,
-                        exc,
-                    )
+        retries = 0
+
+        def request(page: dict):
+            nonlocal retries
+            while True:
+                server_wait = None
+                cause = None
+                try:
+                    response = httpx.post(url, json=page, headers=headers, timeout=30.0)
+                except httpx.TransportError as exc:
+                    cause = exc
                     reason = (
                         "timeout" if isinstance(exc, httpx.TimeoutException) else "transport_error"
                     )
-                    raise CdseCatalogError(reason) from exc
-                delay = min(max_backoff, base_backoff * (2**attempt))
+                    failure = CdseCatalogError(reason)
+                else:
+                    if response.status_code not in _CATALOG_RETRYABLE:
+                        return response
+                    parsed = _retry_after_seconds(
+                        response.headers.get("Retry-After"), -1.0, status=response.status_code
+                    )
+                    if not math.isfinite(parsed):
+                        raise CdseCatalogError("invalid_response", response.status_code)
+                    if parsed >= 0:
+                        server_wait = parsed
+                    failure = CdseCatalogError(
+                        "http_error", response.status_code, retry_after_seconds=server_wait
+                    )
+                delay = (
+                    server_wait
+                    if server_wait is not None
+                    else min(max_backoff, base_backoff * 2**retries)
+                )
+                if retries >= max_retries or delay > max_backoff:
+                    raise failure from cause
+                retries += 1
                 logger.warning(
-                    "CDSE catalog transport error attempt=%s/%s sleeping=%.1fs err=%r",
-                    attempt + 1,
+                    "CDSE catalog transient failure reason=%s status=%s retry=%s/%s wait=%.3fs",
+                    failure.reason,
+                    failure.upstream_status,
+                    retries,
                     max_retries,
                     delay,
-                    exc,
                 )
                 time.sleep(delay)
-                attempt += 1
-                continue
-            except CdseCatalogError:
-                raise
-            except (ValueError, TypeError, AttributeError) as exc:
-                raise CdseCatalogError("invalid_response") from exc
-            except Exception as exc:  # noqa: BLE001
-                raise CdseCatalogError("provider_error") from exc
+
+        try:
+            effective_payload = payload
+            response = request(payload)
+            if not diagnostic_unfiltered and _unsupported_catalog_extensions(response):
+                # No widening of the bbox/intersection, acquisition time or collection.
+                keys = ("collections", "datetime", "limit", "bbox", "intersects")
+                effective_payload = {key: payload[key] for key in keys if key in payload}
+                response = request(effective_payload)
+
+            result = []
+            seen_tokens = set()
+            for page_no in range(1, _CATALOG_MAX_PAGES + 1):
+                if not 200 <= response.status_code < 300:
+                    raise CdseCatalogError("http_error", response.status_code)
+                features, token = _catalog_page(response.json())
+                result.extend(features)
+                if token is None:
+                    if diagnostic_unfiltered:
+                        return result
+                    filtered, diagnostics = _apply_cloud_filter(result, cloud)
+                    if diagnostics:
+                        logger.warning(
+                            "CDSE cloud filter: %s scenes with unproven quality — %s",
+                            len(diagnostics),
+                            _summarize_cloud_diagnostics(diagnostics),
+                        )
+                    return filtered
+                if diagnostic_unfiltered:
+                    raise CdseCatalogError("incomplete_diagnostic_response")
+                if token in seen_tokens or page_no >= _CATALOG_MAX_PAGES:
+                    raise CdseCatalogError("incomplete_pagination")
+                seen_tokens.add(token)
+                response = request({**effective_payload, "next": token})
+            raise CdseCatalogError("incomplete_pagination")
+        except CdseCatalogError:
+            raise
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise CdseCatalogError("invalid_response") from exc
+        except Exception as exc:  # noqa: BLE001
+            raise CdseCatalogError("provider_error") from exc
 
 
 # مثيل وحيد (يُعيد استخدام ذاكرة التوكن عبر الطلبات).

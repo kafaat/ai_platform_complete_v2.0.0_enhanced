@@ -15,6 +15,7 @@ from typing import Any
 
 import raster_date_geo
 import scene_policy
+from cdse_recovery_tasks import stop_requested
 
 
 def run_cdse_processing(ctx: Any, job_id: str, field_id: str, req: Any) -> None:
@@ -32,7 +33,12 @@ def run_cdse_processing(ctx: Any, job_id: str, field_id: str, req: Any) -> None:
     job["started_at"] = datetime.now(UTC).isoformat()
     ctx._jobs.set(job_id, job)
 
-    dt_to = datetime.now(UTC)
+    durable = bool(job.get("_durable_anchor"))
+    if durable and stop_requested():
+        job["_cdse_deferred"] = list(req.indicators)
+        ctx._jobs.set(job_id, job)
+        return
+    dt_to = datetime.fromisoformat(job["_durable_anchor"]) if durable else datetime.now(UTC)
     dt_from = dt_to - timedelta(days=max(int(req.lookback_days), 1))
 
     _day_window = raster_date_geo.day_window
@@ -66,7 +72,9 @@ def run_cdse_processing(ctx: Any, job_id: str, field_id: str, req: Any) -> None:
 
     client = cdse_client.get_client()
     mosaicking_order = cdse_client.MOSAIC_LEAST_CLOUD
-    if not (explicit_from or explicit_to):
+    if durable and job.get("_durable_window"):
+        time_from, time_to, capture_datetime, scene_id, mosaicking_order = job["_durable_window"]
+    elif not (explicit_from or explicit_to):
         try:
             scenes = client.search_scenes(
                 bbox=req.bbox,
@@ -92,9 +100,24 @@ def run_cdse_processing(ctx: Any, job_id: str, field_id: str, req: Any) -> None:
                 if daywin:
                     time_from, time_to = daywin
                     mosaicking_order = cdse_client.MOSAIC_MOST_RECENT
+            elif durable:
+                raise ValueError("cdse_no_eligible_scene")
         except Exception as e:  # noqa: BLE001
+            if durable:
+                from cdse_retry_policy import retry_delay
+
+                delay = retry_delay(e)
+                job.update(
+                    status=ctx.JobStatus.failed,
+                    cdse_failed=dict.fromkeys(req.indicators, type(e).__name__),
+                    _cdse_retry=dict.fromkeys(req.indicators, delay) if delay is not None else {},
+                )
+                ctx._jobs.set(job_id, job)
+                return
             ctx.logger.warning("CDSE scene date binding skipped; using lookback window: %s", e)
 
+    if durable:
+        job["_durable_window"] = [time_from, time_to, capture_datetime, scene_id, mosaicking_order]
     supported = cdse_client.supported_indices()
     results: dict[str, str] = {}
     failed: dict[str, str] = {}
@@ -103,6 +126,9 @@ def run_cdse_processing(ctx: Any, job_id: str, field_id: str, req: Any) -> None:
     persisted_indices: dict[str, bool] = {}
     total = max(len(req.indicators), 1)
     for i, ind in enumerate(req.indicators):
+        if durable and stop_requested():
+            job["_cdse_deferred"] = list(req.indicators[i:])
+            break
         if ind not in supported:
             failed[ind] = "unsupported_index"
             continue
@@ -119,6 +145,7 @@ def run_cdse_processing(ctx: Any, job_id: str, field_id: str, req: Any) -> None:
                 # فعليّاً، و`leastCC` حين بقينا على نافذة الاسترجاع (تاريخ صريح أو
                 # تعذّر الاختيار) — فلا تتكلّم آخرُ خطوة دلالةً غير التي اختارت.
                 mosaicking_order=mosaicking_order,
+                **({"externally_scheduled": True} if durable else {}),
             )
             native_product = tiff if isinstance(tiff, cdse_native_product.NativeProduct) else None
             if native_product is not None:
@@ -185,6 +212,14 @@ def run_cdse_processing(ctx: Any, job_id: str, field_id: str, req: Any) -> None:
             break
         except Exception as e:  # noqa: BLE001 — عزل لكلّ مؤشّر (فشل CDSE → يُسجَّل)
             failed[ind] = type(e).__name__
+            if durable:
+                from cdse_retry_policy import retry_delay
+
+                delay = retry_delay(e)
+                if delay is not None:
+                    # Do not keep hammering further indicators under a provider-wide hold.
+                    job["_cdse_retry"] = dict.fromkeys(req.indicators[i:], delay)
+                    break
         job["progress_pct"] = int((i + 1) / total * 100)
         ctx._jobs.set(job_id, job)
 

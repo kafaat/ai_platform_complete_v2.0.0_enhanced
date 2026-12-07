@@ -33,6 +33,7 @@ SERVICE_DIR = Path(__file__).resolve().parent
 # scene search, index processing, and the on-demand live tile/tilejson render — consult it.
 GATE_CONSULTING_CHOKEPOINTS = {
     "stac_search.py": ("imagery_source_gate", "resolve_active_source"),
+    "cdse_backfill_recovery.py": ("imagery_source_gate", "resolve_active_source"),
     "routers/fields.py": ("imagery_source_gate", "resolve_active_source"),
     "raster_cdse_tile_runtime.py": ("imagery_source_gate", "resolve_active_source"),
     "routers/cdse_tiles.py": ("imagery_source_gate", "resolve_active_source"),
@@ -45,6 +46,7 @@ DIRECT_CDSE_ALLOWLIST = {
     "stac_search.py",  # gate-guarded search dispatch (chokepoint)
     "raster_cdse_processing.py",  # runs under a job authorized at the process-cdse chokepoint
     "raster_backfill_scene_processing.py",  # backfill worker, runs under an authorized scan
+    "cdse_backfill_recovery.py",  # authorize() verifies admitted CDSE + live generation before direct discovery
     "raster_cdse_tile_runtime.py",  # gate-guarded live tile render (chokepoint)
 }
 
