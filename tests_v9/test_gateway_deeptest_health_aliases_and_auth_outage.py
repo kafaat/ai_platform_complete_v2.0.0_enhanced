@@ -269,17 +269,20 @@ def _real_conf(tmp: Path, port: int, ports: dict[str, int], auth_port: int) -> s
     m = re.search(r"map\s+\$request_uri\s+\$season_canonical_path\s*\{", conf)
     assert m
     season_map, _ = _block(conf, m.start())
-    wanted = []
+    # The locations the harness needs, by selector. Each must be found exactly once: a
+    # missing one would make the real run measure less than it claims, and a duplicate
+    # would make nginx -t fail. Other locations in the file do not affect this check, and
+    # the kept blocks stay in file order.
+    prefixes = ("/api/ai-agronomist/", "/api/agriai/", "/api/indicators/")
+    named = ("^/api/v1/seasons/[^/]+/accept$", "@gateway_dependency_unavailable")
+    required = set(ALIASES) | set(prefixes) | set(named)
+    wanted, seen = [], []
     for mod, pat, text in _locations(conf):
-        keep = (
-            (mod == "=" and pat in ALIASES)
-            or (mod == "" and pat in ("/api/ai-agronomist/", "/api/agriai/", "/api/indicators/"))
-            or pat == "^/api/v1/seasons/[^/]+/accept$"
-            or pat == "@gateway_dependency_unavailable"
-        )
-        if keep:
+        if (mod == "=" and pat in ALIASES) or (mod == "" and pat in prefixes) or pat in named:
             wanted.append(text)
-    assert len(wanted) == len(ALIASES) + 5, [w.splitlines()[0] for w in wanted]
+            seen.append(pat)
+    assert set(seen) == required, sorted(required - set(seen))
+    assert len(seen) == len(set(seen)), sorted(p for p in set(seen) if seen.count(p) > 1)
     body = "\n".join(wanted).replace("/etc/nginx/proxy_params.conf", str(tmp / "proxy_params.conf"))
     body = re.sub(r"\$\{[A-Z_]+\}", "stub-token", body)
     # Carry any server-level interception into the harness, so the real run sees it too (K4).
@@ -347,7 +350,8 @@ def test_real_nginx_serves_aliases_and_maps_auth_outage_to_503(tmp_path: Path) -
     proc = subprocess.Popen(
         ["nginx", "-p", str(tmp_path), "-c", str(conf_path)],
         stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
+        # Not a pipe nobody reads: a full pipe buffer would block nginx mid-test.
+        stderr=subprocess.DEVNULL,
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -367,7 +371,7 @@ def test_real_nginx_serves_aliases_and_maps_auth_outage_to_503(tmp_path: Path) -
 
     try:
         for public, (upstream, path) in ALIASES.items():
-            assert call(public) == (200, f"{upstream} {path}", call(public)[2]), public
+            assert call(public)[:2] == (200, f"{upstream} {path}"), public
         # The prefix blocks are unchanged for everything else.
         assert call("/api/ai-agronomist/query")[1] == "ai_agronomist_backend /v1/query"
         assert call("/api/indicators/dashboard")[1] == (
