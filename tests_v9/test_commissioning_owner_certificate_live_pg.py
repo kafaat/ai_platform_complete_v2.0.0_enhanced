@@ -189,6 +189,18 @@ def live(monkeypatch):
         finally:
             await admin.close()
 
+    async def statuses():
+        admin = await asyncpg.connect(ADMIN_DSN)
+        try:
+            rows = await admin.fetch(
+                "SELECT commissioning_version, status FROM irrigation_commissioning_certificates_v2 "
+                "WHERE system_id = $1",
+                system_id,
+            )
+        finally:
+            await admin.close()
+        return {r["commissioning_version"]: r["status"] for r in rows}
+
     async def current():
         return await engineering.get_current_commissioning_certificate(system_id, user(tenant_a))
 
@@ -208,6 +220,7 @@ def live(monkeypatch):
         run=run,
         issue=issue,
         revoke=revoke,
+        statuses=statuses,
         current=current,
         authorize=authorize,
         handed=handed,
@@ -311,3 +324,37 @@ def test_manual_without_certificate_needs_no_owner_read(live):
 
     assert asyncio.run(live.run(steps)) is None
     assert live.handed == [None]
+
+
+def test_a_repaired_system_is_certified_again_after_a_failed_retest(live):
+    """Pass, fail, then pass after repair (Devin on #1782): v186 allows one pass/degraded row per
+    system, so issuing v3 used to conflict with the stale v1 pass (409) and automation could never
+    return. Issuance now retires the older operational row, and v3 is the current certificate."""
+
+    async def steps():
+        first = await live.issue(1)
+        await live.issue(2, fail="pump_curve")
+        third = await live.issue(3)
+        current = await live.current()
+        handed = await live.authorize(third)
+        stale = await live.authorize(first)
+        statuses = await live.statuses()
+        return third, current, handed, stale, statuses
+
+    third, current, handed, stale, statuses = asyncio.run(live.run(steps))
+    assert current == third
+    assert handed == third
+    assert stale is None
+    assert statuses == {1: "superseded", 2: "fail", 3: "pass"}
+
+
+def test_an_older_pass_still_conflicts_with_a_newer_one(live):
+    async def steps():
+        await live.issue(2)
+        with pytest.raises(HTTPException) as exc:
+            await live.issue(1)
+        return exc.value.status_code, await live.statuses()
+
+    code, statuses = asyncio.run(live.run(steps))
+    assert code == 409
+    assert statuses == {2: "pass"}

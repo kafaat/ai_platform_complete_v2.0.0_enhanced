@@ -119,6 +119,22 @@ async def issue_commissioning_certificate(
     certificate = build_commissioning_certificate(req)
     try:
         async with tenant_connection(user) as conn:
+            if certificate.status.value in ("pass", "degraded"):
+                # uq_irrigation_commissioning_one_current (v186) holds one pass/degraded row per
+                # system. The current read takes the newest version only, so an older operational
+                # row is history: retire it in this transaction, or a repaired system (pass, then
+                # fail, then pass) can never be certified again (409). Older versions only, so an
+                # out-of-order older pass still conflicts with a newer one.
+                await conn.execute(
+                    """UPDATE irrigation_commissioning_certificates_v2
+                          SET status = 'superseded'
+                        WHERE tenant_id = $1::uuid AND system_id = $2
+                          AND status IN ('pass','degraded')
+                          AND commissioning_version < $3""",
+                    str(user.tenant_id),
+                    certificate.system_id,
+                    certificate.commissioning_version,
+                )
             await conn.execute(
                 """INSERT INTO irrigation_commissioning_certificates_v2 (
                        certificate_id, tenant_id, field_id, season_id, system_id,
