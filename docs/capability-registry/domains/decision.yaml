@@ -33,7 +33,6 @@ capabilities:
   - GET /v1/decisions/{decision_id}/agronomic-evidence @ services/decision-service/main.py:1092
   - POST /api/v1/calibration/{region}/adapt-from-evidence @ services/sahool-platform/api/routers/calibration.py:247
   - POST /api/v1/calibration/{region}/adapt-from-evidence/apply @ services/sahool-platform/api/routers/calibration.py:302
-  - POST /api/v1/calibration/{region}/evidence @ services/sahool-platform/api/routers/calibration.py:124
   - POST /api/v1/cameras/snapshot-evidence @ services/sahool-platform/api/routers/cameras.py:58
   - POST /api/v1/evidence/corroborate @ services/sahool-platform/api/routers/evidence.py:26
   - POST /v1/activation/evidence-receipts @ services/decision-service/main.py:1394
@@ -701,10 +700,8 @@ capabilities:
   - GET /api/v1/learning/prediction-calibration @ services/sahool-platform/api/routers/learning.py:114
   - GET /v1/learning/calibration-dataset @ services/decision-service/main.py:1957
   - POST /api/v1/calibration/feedback @ services/sahool-platform/api/routers/calibration.py:196
-  - POST /api/v1/calibration/{region}/adapt @ services/sahool-platform/api/routers/calibration.py:214
   - POST /api/v1/calibration/{region}/adapt-from-evidence @ services/sahool-platform/api/routers/calibration.py:247
   - POST /api/v1/calibration/{region}/adapt-from-evidence/apply @ services/sahool-platform/api/routers/calibration.py:302
-  - POST /api/v1/calibration/{region}/evidence @ services/sahool-platform/api/routers/calibration.py:124
   - POST /api/v1/calibration/{region}/override @ services/sahool-platform/api/routers/calibration.py:443
   - POST /api/v1/calibration/{region}/propose-values @ services/sahool-platform/api/routers/calibration.py:420
   - POST /api/v1/learning/evaluation-runs @ services/sahool-platform/api/routers/decision_review.py:633

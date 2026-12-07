@@ -764,11 +764,6 @@
       "evidence": "/api/v1/calibration"
     },
     {
-      "endpoint": "/api/v1/calibration/{region}/adapt",
-      "audience": "agronomist",
-      "evidence": "/api/v1/calibration"
-    },
-    {
       "endpoint": "/api/v1/calibration/{region}/adapt-from-evidence",
       "audience": "agronomist",
       "evidence": "/api/v1/calibration"
@@ -780,11 +775,6 @@
     },
     {
       "endpoint": "/api/v1/calibration/{region}/audit",
-      "audience": "agronomist",
-      "evidence": "/api/v1/calibration"
-    },
-    {
-      "endpoint": "/api/v1/calibration/{region}/evidence",
       "audience": "agronomist",
       "evidence": "/api/v1/calibration"
     },

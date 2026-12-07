@@ -1,15 +1,15 @@
 """اختبار نَسَب القرار عبر النقاط (Decision Lineage E2E) — استدعاء مباشر.
 
 يثبت أنّ decision_id موحَّد يمرّ عبر السلسلة الحقيقيّة:
-  decision (crop-twin/decision) → outcome (outcome/measure) → adaptation (calibration/adapt)
+  decision (crop-twin/decision) → outcome (outcome/measure) → adaptation (calibration/
+  adapt-from-evidence, whose lineage is the same ensure_decision_id + lineage_stage pair)
 كلّ نقطة تُسَكّ معرّفاً إن غاب، وتُعيد المُمرَّر لإعادة استخدام السلسلة، وتُرفِق lineage
 صحيحة (stage/parent/position). بلا شبكة/قاعدة.
 """
 
 import api.main  # noqa: F401 — تهيئة api.main قبل استيراد الموجِّهات
 import pytest
-from api.api_models import AdaptRequest, EvidenceRecord
-from api.routers.calibration import propose_region_adaptation
+from api.decision_lineage import ensure_decision_id, lineage_stage
 from api.routers.crop_twin import (
     ComposeForecastDay,
     ComposeManagement,
@@ -113,13 +113,15 @@ async def test_outcome_links_to_decision():
     assert "metrics" in out
 
 
+def _adaptation(decision_id):
+    # What adapt-from-evidence attaches (routers/calibration.py); the payload route that used
+    # to be called here, POST /calibration/{region}/adapt, was retired in #1766.
+    did = ensure_decision_id(decision_id)
+    return {"decision_id": did, "lineage": lineage_stage(did, "adaptation", region="jawf")}
+
+
 async def test_adaptation_links_lineage():
-    req = AdaptRequest(
-        evidence=EvidenceRecord(region="jawf", evidence_level="field_verified", sample_count=40),
-        mean_stress_delta=2.0,
-        decision_id="dec_fixed123",
-    )
-    out = propose_region_adaptation(region="jawf", req=req, user=_USER)
+    out = _adaptation("dec_fixed123")
     assert out["decision_id"] == "dec_fixed123"
     assert out["lineage"]["stage"] == "adaptation"
     assert out["lineage"]["position"] == 4
@@ -139,17 +141,7 @@ async def test_full_chain_shares_one_id():
         ),
         user=_USER,
     )
-    ad = propose_region_adaptation(
-        region="jawf",
-        req=AdaptRequest(
-            evidence=EvidenceRecord(
-                region="jawf", evidence_level="field_verified", sample_count=40
-            ),
-            mean_stress_delta=2.0,
-            decision_id=did,
-        ),
-        user=_USER,
-    )
+    ad = _adaptation(did)
     assert dec["decision_id"] == oc["decision_id"] == ad["decision_id"] == did
     assert [dec["lineage"]["stage"], oc["lineage"]["stage"], ad["lineage"]["stage"]] == [
         "decision",

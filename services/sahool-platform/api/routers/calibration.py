@@ -18,8 +18,6 @@ from api.adaptive_calibration import propose_calibration_adjustment
 from api.api_models import (
     AdaptApplyRequest,
     AdaptFromEvidenceRequest,
-    AdaptRequest,
-    EvidenceRequest,
     EvidenceReviewRequest,
     FeedbackRequest,
     ProposeValuesRequest,
@@ -38,7 +36,7 @@ from api.calibration_ingest import (
 from api.calibration_ingest import resolve_stress_review as _resolve_stress_review
 from api.calibration_ingest import save_stress_review as _save_stress_review
 from api.decision_lineage import ensure_decision_id, lineage_stage
-from api.evidence_registry import aggregate_evidence, evidence_from_persisted_outcomes
+from api.evidence_registry import evidence_from_persisted_outcomes
 from api.field_context import _field_season_context, active_season_row
 from api.learning_feedback import learning_feedback
 from api.platform_runtime import (
@@ -214,26 +212,6 @@ def get_region_calibration(region: str, user: UserSchema = Depends(get_current_u
     return get_calibration(region).to_dict()
 
 
-@router.post("/api/v1/calibration/{region}/evidence")
-def compute_region_evidence(
-    region: str,
-    req: EvidenceRequest,
-    user: UserSchema = Depends(get_current_user),
-):
-    """يجمّع نتائج القياس الميدانيّ لمنطقة في دليل تراكميّ (لا تعديل آليّ للمعايرة).
-
-    يربط مخرجات /outcome/measure بـsample_count/evidence_level للمنطقة. صدق: العتبة
-    تقديريّة، والنتائج الفارغة لا تُحتسب عيّنة.
-    """
-    prof = get_calibration(region)
-    expert = prof.evidence_level == "expert_opinion"
-    return aggregate_evidence(
-        prof.region,
-        [o.model_dump() for o in req.outcomes],
-        expert_calibrated=expert,
-    )
-
-
 # قارئٌ واحد لصفوف الدليل المُدام (ثلاثُ نقاط): يختار هويّةَ الوحدة كاملةً — field_id وtenant_id —
 # فتصحّ أعدادُ الاستقلال (Copilot على #1001: كان tenant_id يُسقَط في القرّاء الثلاثة).
 _PERSISTED_EVIDENCE_SQL = (
@@ -277,9 +255,9 @@ async def get_persisted_region_evidence(
 ):
     """دليل المنطقة التراكميّ المُدام — يُجمّع نتائج outcome_record المحفوظة (P0-2).
 
-    يُغلق فجوة «دليل عابر»: بدل تمرير النتائج في الطلب (compute_region_evidence)، يقرأ هنا
+    يُغلق فجوة «دليل عابر»: بدل تمرير النتائج في الطلب (المسار المُتقاعد POST …/evidence)، يقرأ هنا
     النتائج **المُدامة** للمستأجِر في هذه المنطقة (معزولة بـRLS) ويجمّعها — فيتراكم الدليل
-    نحو عتبة التحقّق عبر الزمن، ويُغذّي /feedback و/adapt بدليل حقيقيّ. قراءة فقط؛ 503 عند
+    نحو عتبة التحقّق عبر الزمن، ويُغذّي /feedback و/adapt-from-evidence بدليل حقيقيّ. قراءة فقط؛ 503 عند
     تعذّر القاعدة. مسار قراءة (يتطلّب Postgres؛ مُختبَر تكامليّاً). الصدق: المنطق نفسه
     (evidence_from_persisted_outcomes ⇒ aggregate_evidence) — لا عتبة مكرّرة.
     """
@@ -309,45 +287,6 @@ def compute_learning_feedback(
     صدق: اقتراحات فقط — `auto_adjust=False` صريح؛ القرار للإنسان (Adaptive لاحقاً).
     """
     return learning_feedback([r.model_dump() for r in req.evidence_records])
-
-
-@router.post("/api/v1/calibration/{region}/adapt")
-def propose_region_adaptation(
-    region: str,
-    req: AdaptRequest,
-    user: UserSchema = Depends(get_current_user),
-):
-    """يقترح تعديل معايرة المنطقة تحت بوّابة الدليل — يقترح ولا يطبّق (#388).
-
-    صدق: applied=False (لا تعديل خفيّ)؛ الخطوة محدودة ومقصوصة وعكوسيّة؛ بلا دليل
-    field_verified كافٍ ⇒ gated.
-    """
-    prof = get_calibration(region)
-    ev = aggregate_evidence(
-        prof.region,
-        [],
-        expert_calibrated=prof.evidence_level == "expert_opinion",
-    )
-    # نستعمل دليل الطلب المُمرَّر (المتراكم) لا الفارغ.
-    ev.update(req.evidence.model_dump())
-    # U01 (Copilot على #1001): حمولةُ الطلب لا تمنح «مُتحقَّقاً ميدانيّاً» — كان العميل يرسل
-    # `field_verified` فيبلغ `auto_apply_eligible` بلا مراجعة. الاعتمادُ قرارُ مراجعةٍ موثوق لا
-    # حقلَ طلب، فيُخفَّض إلى «عيّنة مكتملة» ويُعلَن السبب.
-    if ev.get("evidence_level") == "field_verified":
-        ev["evidence_level"] = "field_sample_complete"
-        ev["review_status"] = "unreviewed"
-        ev["warnings_ar"] = [
-            *(ev.get("warnings_ar") or []),
-            "مستوى «مُتحقَّق ميدانيّاً» لا يُقبَل من حمولة الطلب — خُفِّض إلى «عيّنة مكتملة» بانتظار المراجعة",
-        ]
-    out = propose_calibration_adjustment(
-        prof.to_dict(), ev, mean_stress_delta=req.mean_stress_delta
-    )
-    did = ensure_decision_id(req.decision_id)
-    out["decision_id"] = did
-    out["lineage"] = lineage_stage(did, "adaptation", region=prof.region)
-    out["review_gate"] = _REVIEW_GATE
-    return out
 
 
 @router.post("/api/v1/calibration/{region}/adapt-from-evidence")
