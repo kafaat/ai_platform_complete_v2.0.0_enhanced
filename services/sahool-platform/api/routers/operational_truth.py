@@ -110,8 +110,9 @@ async def ingest_historical_weather(
                         """SELECT 1 FROM seasons
                            WHERE tenant_id=$1::uuid AND season_id=$2 AND field_id=$3
                            UNION ALL
-                           SELECT 1 FROM farm_season_projects
-                           WHERE tenant_id=$1::uuid AND season_id=$2 AND field_id=$3
+                           SELECT 1 FROM farm_season_projects p
+                           JOIN fields f ON f.tenant_id=p.tenant_id AND f.farm_id=p.farm_id
+                           WHERE p.tenant_id=$1::uuid AND p.season_id=$2 AND f.field_id=$3
                            LIMIT 1""",
                         tenant_id,
                         req.season_id,

@@ -29,7 +29,7 @@ SERVICE_MAIN = ROOT / "services/weather-service/main.py"
 # ما يطلبه العميل: أوّلُ وسيطٍ نصّيّ لكلّ `weather_get_json("/…")` أو `weather_post_json`.
 _REQUESTED = re.compile(r'weather_(?:get|post)_json\(\s*(?:f?)"(/[^"]*)"')
 # ما تُعلنه الخدمة: `app.get("/…")` / `app.post("/…")`.
-_DECLARED = re.compile(r'^app\.(?:get|post)\("([^"]+)"\)', re.M)
+_DECLARED = re.compile(r'^app\.(?:get|post)\("([^"]+)"(?:,[^)]*)?\)', re.M)
 
 # مقاطعُ المسار المتغيّرة تُطبَّع كي يُقارَن الشكلُ لا القيمة.
 _PARAM = re.compile(r"\{[^}]+\}")

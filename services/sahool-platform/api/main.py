@@ -615,7 +615,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],  # PATCH: 7 مسارات (MW-01)
     allow_headers=PLATFORM_ALLOW_HEADERS,  # يشمل Idempotency-Key (Copilot على #1001)
 )
 

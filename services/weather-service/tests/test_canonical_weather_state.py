@@ -635,7 +635,7 @@ def test_historical_absence_of_forecast_only_fields_does_not_degrade():
         not in ("sunshine_hours", "sunrise", "sunset", "daylight_hours", "solar_radiation_mj_m2")
     }
     s = build_canonical_weather_state(
-        historical_series=_series([archive_day], source="open-meteo-archive", model="ERA5")
+        historical_series=_series([archive_day], source="open-meteo-archive", model="best_match")
     )
     prod = s["products"]["historical"]
     assert prod["quality_status"] == "validated"

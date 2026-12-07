@@ -624,7 +624,7 @@ def _run_query_rag(retry, monkeypatch, metas, llm_calls):
             llm_calls.append(prompt)
             return types.SimpleNamespace(content="جواب")
 
-    async def _shadow(*_a):
+    async def _shadow(*_a, **_k):
         return None
 
     models = types.ModuleType("qdrant_client.http.models")
@@ -674,3 +674,52 @@ def test_query_rag_still_answers_from_legacy_hits(retry, monkeypatch):
     assert out["answer"] == "جواب"
     assert len(llm_calls) == 1
     assert out["sources"][0]["source"] == "wheat.pdf"
+
+
+def test_shadow_retrieval_sends_the_same_scope_and_size_as_the_direct_set(monkeypatch):
+    """AI-OV-02 (audit 2026-12-05): the canonical shadow call dropped field_id/crop and was
+    capped at 10 while the direct set kept up to k=20 scoped hits, so the parity log compared
+    different scopes and sizes."""
+    import logging
+    import types
+
+    sent: dict = {}
+
+    class _Client:
+        def __init__(self, **_kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_a):
+            return False
+
+        async def post(self, url, json, headers):
+            sent.update(json)
+            return types.SimpleNamespace(
+                raise_for_status=lambda: None,
+                json=lambda: {"annotations": [{"text": f"doc {i}"} for i in range(10)]},
+            )
+
+    class _Doc:
+        def __init__(self, text):
+            self.page_content = text
+
+    namespace = {
+        "RAG_RETRIEVAL_SHADOW": True,
+        "RAG_RETRIEVAL_URL": "http://rag",
+        "AGENT_TOKEN": "t",
+        "httpx": types.SimpleNamespace(AsyncClient=_Client),
+        "logger": logging.getLogger("test-shadow"),
+        "hashlib": __import__("hashlib"),
+        "Document": object,
+    }
+    fns = _exec_main_functions({"_shadow_canonical_retrieval", "_retrieval_fingerprint"}, namespace)
+    direct = [_Doc(f"doc {i}") for i in range(20)]
+    asyncio.run(
+        fns["_shadow_canonical_retrieval"]("q", "t1", 20, direct, field_id="F1", crop="wheat")
+    )
+    assert sent["field_id"] == "F1"
+    assert sent["crop"] == "wheat"
+    assert sent["final_k"] == 10

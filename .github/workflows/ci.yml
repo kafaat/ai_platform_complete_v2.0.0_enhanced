@@ -1452,6 +1452,10 @@ jobs:
           # The optional recommendation-policy read rolls back to a savepoint on failure
           # (tests_v9/test_recommendation_policy_savepoint_live_pg.py); a skip is a failure here.
           RECOMMENDATION_POLICY_SAVEPOINT_CERTIFICATION_REQUIRED: "1"
+          # The raster GeoParquet export reads real fields on the migrated schema and refuses a
+          # failed query instead of an empty success
+          # (tests_v9/test_raster_geoparquet_export_live_pg.py); a skip is a failure here.
+          RASTER_GEOPARQUET_EXPORT_CERTIFICATION_REQUIRED: "1"
         run: pytest -v -m integration --tb=short
       # ── IRR-F01 live certification ─────────────────────────────────────────────────
       # The shared run above connects as the superuser sahool_test, so the live reservation
@@ -1929,6 +1933,14 @@ jobs:
           WEATHER_REPLAY_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_weather_replay_http_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # The drawing topology statement only ever ran against static text checks, so a reserved
+      # CTE name (`overlaps`, 42601) made every drawing save, validation and PATCH return 503.
+      - name: Drawing topology validation and save on PostGIS over HTTP (restricted role)
+        env:
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          DRAWING_TOPOLOGY_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_drawing_topology_http_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # W1-11 (owner decision 2026-11-16): indicators-service stores each observation raster-service
       # publishes, append-only (v286): created then replayed, conflict on other content under the
       # same id, UPDATE/DELETE/TRUNCATE refused, tenant isolation, and the pull end to end (raster's

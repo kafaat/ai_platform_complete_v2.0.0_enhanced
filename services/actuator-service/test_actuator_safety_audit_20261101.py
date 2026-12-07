@@ -86,31 +86,45 @@ def act(monkeypatch):
 
 # ── قاعدة بيانات صناعيّة: قواعد + سجلّ أجهزة (iot_devices) ────────────────
 class _Conn:
+    """RLS محاكى: ``set_config(..., true)`` محلّيّ للمعاملة، فخارجها لا سياق مستأجر."""
+
     def __init__(self, db: _DB) -> None:
         self._db = db
         self._tenant: str | None = None
+        self._in_tx = False
 
     def transaction(self):
+        conn = self
+
         class _Tx:
             async def __aenter__(self):
+                conn._in_tx = True
                 return self
 
             async def __aexit__(self, *_exc):
+                conn._in_tx, conn._tenant = False, None
                 return False
 
         return _Tx()
 
     async def execute(self, sql, *args):
         if "set_config('app.current_tenant'" in sql:
-            self._tenant = args[0]
+            if self._in_tx:
+                self._tenant = args[0]
+        elif "UPDATE automation_rules" in sql:
+            self._db.counter_updates.append((self._tenant, args))
         return "OK"
 
     async def fetch(self, sql, *args):
         self._db.rule_queries.append((sql, args))
+        self._db.rule_query_tenants.append(self._tenant)
         tenant, sensor = args[0], args[1]
         field = args[2] if len(args) > 2 else None
         out = []
         for r in self._db.rules:
+            # automation_rules تحت FORCE RLS: بلا app.current_tenant لا صفوف (v9/v206).
+            if r["_tenant"] != self._tenant:
+                continue
             if r["_tenant"] != tenant or r["_sensor"] != sensor:
                 continue
             if "field_id IS NULL OR field_id = $3" in sql and r["_field"] not in (None, field):
@@ -134,6 +148,8 @@ class _DB:
         self.rules: list[dict] = []
         self.devices: dict[str, dict] = {}
         self.rule_queries: list = []
+        self.rule_query_tenants: list = []
+        self.counter_updates: list = []
 
     def acquire(self):
         db = self
@@ -342,6 +358,19 @@ def test_a3_registry_attested_reading_fires_with_registry_scope(wired):
     asyncio.run(act._handle_telemetry_message(topic, _telemetry("sensor-1")))
     assert [(d, c) for d, c, _ in trace.mqtt] == [("valve-a", "open")]
     assert db.rule_queries[-1][1] == (TENANT, "soil_moisture", "field-9")
+
+
+def test_aa03_rule_read_and_counter_update_run_under_the_tenant_rls_context(wired):
+    """AA-03: ``WHERE tenant_id`` لا يضبط سياق RLS؛ القراءة والعدّاد يحتاجان معاملة المستأجر."""
+    act, db, trace = wired
+    db.rules.append(_rule("valve-b", tenant=OTHER_TENANT))
+    db.devices["valve-b"] = _device("valve-b", tenant=OTHER_TENANT)
+
+    asyncio.run(act.evaluate_rules("soil_moisture", 42.0, TENANT, "field-9"))
+
+    assert [(d, c) for d, c, _ in trace.mqtt] == [("valve-a", "open")]
+    assert db.rule_query_tenants == [TENANT]
+    assert db.counter_updates == [(TENANT, ("rule-valve-a", TENANT))]
 
 
 def test_a3_missing_value_is_ignored_not_treated_as_zero(wired):

@@ -69,6 +69,6 @@ RLS هو خطّ الدفاع الفعليّ. **الإصلاح:** توحيد ال
 
 ## نقاط قوّة قائمة (للحفظ)
 `services/auth/main.py`: bcrypt(12)، RS256 fail-closed على المفاتيح، إبطال `jti`،
-قفل الحساب، MFA، تثبيت دور `farmer` عند التسجيل (يمنع التصعيد). و`authorization.py`:
+قفل الحساب، MFA، تثبيت دور `owner` لمستأجِر جديد معزول عند التسجيل (الدور المُرسَل يُتجاهَل). و`authorization.py`:
 مصفوفة RBAC صريحة، `authorize()` fail-closed وtenant-first. و`tenant_connection`
 (RLS عبر `SET LOCAL` داخل معاملة).

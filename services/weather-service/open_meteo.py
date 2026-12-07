@@ -348,7 +348,7 @@ async def fetch_daily_wind_temp_rain(
 async def fetch_archive_hourly_temps(
     lat: float, lon: float, *, start_date: str, end_date: str
 ) -> dict[str, Any]:
-    """سلسلة حرارة ساعيّة تاريخيّة (ERA5 archive) لحساب تراكم البرودة الموسميّ."""
+    """سلسلة حرارة ساعيّة من الأرشيف التاريخي لحساب تراكم البرودة الموسميّ."""
     params: dict[str, Any] = {
         "latitude": lat,
         "longitude": lon,
@@ -538,11 +538,15 @@ async def fetch_forecast(
 async def fetch_historical(
     lat: float, lon: float, *, start_date: str, end_date: str
 ) -> dict[str, Any]:
+    # Keep the existing archive selection, which can blend IFS, ERA5 and ERA5-Land.
+    # Calling it ERA5 would claim a homogeneous reanalysis we did not request.
+    model = "best_match"
     params = {
         "latitude": lat,
         "longitude": lon,
         "start_date": start_date,
         "end_date": end_date,
+        "models": model,
         "daily": ",".join(
             [
                 "weather_code",
@@ -558,7 +562,7 @@ async def fetch_historical(
         "wind_speed_unit": "kmh",
     }
     data = await _fetch_json(ARCHIVE_URL, params)
-    return normalize_daily(data, lat=lat, lon=lon, source="open-meteo-archive", model="ERA5")
+    return normalize_daily(data, lat=lat, lon=lon, source="open-meteo-archive", model=model)
 
 
 def normalize_daily(

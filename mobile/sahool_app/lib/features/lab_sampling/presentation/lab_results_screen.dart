@@ -2,7 +2,9 @@
 // نتائج المختبر للحقل بما يتيحه الخادم فعلاً:
 //   • سياق المختبر (lab-context): جاهزيّة التربة للتسميد، توفّر تحليل الماء،
 //     العوائق والتحذيرات — أعلام بلا قيم.
-//   • فحوص التربة المسجّلة (soil-lab-tests): قيم `result` كما خُزّنت.
+//   • أرشيف فحوص التربة القديم (soil-lab-tests، مُجمَّد للقراءة منذ W1-03): قيم `result`
+//     كما خُزّنت. النتائج الحديثة (soil_lab_results عبر /api/v1/lab/*) لا تظهر فيه، فلا
+//     يقول فراغُه إنّ الحقل بلا نتائج (R3 FM-02).
 // لا وحدات ولا نطاقات مرجعيّة يخترعها التطبيق: الخادم لا يعيدها في أيّ قراءة،
 // فنقول ذلك صراحةً.
 import 'package:flutter/material.dart';
@@ -14,6 +16,11 @@ import 'package:sahool_app/core/widgets/widgets.dart';
 
 import '../data/lab_models.dart';
 import '../data/lab_sampling_api.dart';
+
+const String kLegacyArchiveHeader = 'أرشيف فحوص التربة القديم';
+const String kLegacyArchiveEmpty =
+    'لا يضمّ هذا الأرشيف نتائج العيّنات الحديثة، ولا يعرض التطبيق قيمها بعد: '
+    'حالة كلّ عيّنة على بطاقتها، وجاهزيّة النتائج في البطاقة أعلاه.';
 
 const String kUnitsNotProvided =
     'الوحدات والنطاقات المرجعيّة لكلّ قيمة غير متاحة بعد من الخادم — تُعرَض القيم كما سُجّلت.';
@@ -148,15 +155,15 @@ class _LabResultsScreenState extends State<LabResultsScreen> {
           padding: const EdgeInsets.all(SahoolSpacing.page),
           children: [
             LabContextCard(ctx: ctx, error: ctxErr),
-            const ListSectionHeader('فحوص التربة المسجّلة'),
+            const ListSectionHeader(kLegacyArchiveHeader),
             Text(
               kUnitsNotProvided,
               style: context.textStyles.bodySmall?.copyWith(color: t.muted),
             ),
             if (tests.isEmpty)
               const EmptyState(
-                title: 'لا نتائج بعد',
-                message: 'لم تُسجَّل نتيجة فحص تربة لهذا الحقل.',
+                title: 'لا سجلّات في الأرشيف القديم',
+                message: kLegacyArchiveEmpty,
                 icon: Icons.science_outlined,
               ),
             for (final test in tests) _TestCard(test),

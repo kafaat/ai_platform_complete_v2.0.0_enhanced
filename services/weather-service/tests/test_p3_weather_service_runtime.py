@@ -83,7 +83,7 @@ def patch_openmeteo(monkeypatch):
                 }
             ],
             "source": "open-meteo-archive",
-            "model": "ERA5",
+            "model": "best_match",
         }
 
     async def fake_tile(lat, lon, time_key="now", model="best_match"):
@@ -111,7 +111,7 @@ def test_p3_1_weather_core_runtime_contract_and_endpoints():
     historical = client.get(
         "/v1/weather/historical?lat=15&lon=44&start_date=2026-07-01&end_date=2026-07-02"
     ).json()
-    assert historical["model"] == "ERA5"
+    assert historical["model"] == "best_match"
 
 
 def test_p3_2_operation_windows_and_plan_are_runtime_backed():

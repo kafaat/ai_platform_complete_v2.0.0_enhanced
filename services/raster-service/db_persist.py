@@ -1416,27 +1416,59 @@ async def insert_field_geometry_version(
         await conn.close()
 
 
+class AnalyticsExportUnavailable(Exception):
+    """The database is configured but the export query failed.
+
+    Kept apart from the no-database mode (DATABASE_URL unset, which returns ``[]``) so the
+    export route can refuse instead of reporting an empty export as a success."""
+
+
 async def fetch_field_analytics_for_export(
-    *, tenant_id: str | None, field_ids: list[str] | None = None, limit: int = 10000
+    *,
+    tenant_id: str | None,
+    field_ids: list[str] | None = None,
+    limit: int = 10000,
+    include_raster_assets: bool = True,
 ) -> list[dict]:
-    """Fetch field/raster rows for GeoParquet export (best-effort)."""
+    """Fetch field/raster rows for GeoParquet export.
+
+    ``[]`` without a configured database; raises ``AnalyticsExportUnavailable`` when the
+    database is configured but the connection or query fails."""
+    if not DATABASE_URL:
+        return []
     conn = await _connect()
     if conn is None:
-        return []
+        raise AnalyticsExportUnavailable("database connection failed")
+    # `fields` has no `id` column (the key is `field_id`), and `geom` (PostGIS) and `geometry`
+    # (GeoJSON jsonb) are different types, so COALESCE must run on GeoJSON. Both errors made
+    # PostgreSQL reject the query and the export report success with zero rows.
     sql = """
         SELECT
-          f.id::text AS field_id,
+          f.field_id::text AS field_id,
           f.tenant_id::text AS tenant_id,
-          ST_AsGeoJSON(COALESCE(f.geom, f.geometry))::jsonb AS geometry,
+          COALESCE(ST_AsGeoJSON(f.geom)::jsonb, f.geometry) AS geometry,
           ra.index_name,
           ra.acquisition_date::text AS acquisition_date,
           ra.cloud_pct,
           ra.cog_uri
         FROM fields f
-        LEFT JOIN raster_assets ra ON ra.field_id = f.id::text AND ra.tenant_id = f.tenant_id
+        LEFT JOIN raster_assets ra ON ra.field_id = f.field_id AND ra.tenant_id = f.tenant_id
         WHERE f.tenant_id = $1::uuid
-          AND ($2::text[] IS NULL OR f.id::text = ANY($2::text[]))
-        ORDER BY f.id::text, ra.acquisition_date DESC NULLS LAST
+          AND ($2::text[] IS NULL OR f.field_id = ANY($2::text[]))
+        ORDER BY f.field_id, ra.acquisition_date DESC NULLS LAST
+        LIMIT $3
+    """
+    if not include_raster_assets:
+        # One row per field, geometry only (the request's include_raster_assets=false).
+        sql = """
+        SELECT
+          f.field_id::text AS field_id,
+          f.tenant_id::text AS tenant_id,
+          COALESCE(ST_AsGeoJSON(f.geom)::jsonb, f.geometry) AS geometry
+        FROM fields f
+        WHERE f.tenant_id = $1::uuid
+          AND ($2::text[] IS NULL OR f.field_id = ANY($2::text[]))
+        ORDER BY f.field_id
         LIMIT $3
     """
     try:
@@ -1445,10 +1477,17 @@ async def fetch_field_analytics_for_export(
             str(tenant_id) if tenant_id else "",
         )
         rows = await conn.fetch(sql, str(tenant_id) if tenant_id else None, field_ids, int(limit))
-        return [dict(r) for r in rows]
+        out = []
+        for r in rows:
+            row = dict(r)
+            # asyncpg returns jsonb as text unless a codec is set; the exporter needs a mapping.
+            if isinstance(row.get("geometry"), str):
+                row["geometry"] = json.loads(row["geometry"])
+            out.append(row)
+        return out
     except Exception as e:  # noqa: BLE001
-        logger.warning("field analytics export fetch skipped: %s", e)
-        return []
+        logger.warning("field analytics export query failed: %s", e)
+        raise AnalyticsExportUnavailable("export query failed") from e
     finally:
         await conn.close()
 

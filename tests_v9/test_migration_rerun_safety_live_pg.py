@@ -11,7 +11,10 @@ must be a no-op on a populated, already-migrated schema. A fresh chain on an emp
 * v145 re-ran its product dedup on the narrower pre-v154 key, deleting legitimate reprocesses
   (same scene, new algorithm version) and re-creating the index that forbids them;
 * v51 narrowed events_entity_type_check back to 11 values, which fails once an event row
-  holds a newer category such as ``harvest_lot``.
+  holds a newer category such as ``harvest_lot``;
+* v266-v269 dropped and re-added the scout-photo ``*_scope_check`` with their own, narrower
+  scope sets, which fails once a grant or an immutable audit row holds a newer scope such as
+  ``photo.treatment_review`` (v271), and narrows the CHECK when no such row exists yet.
 
 This test seeds one row per case, re-applies the MANIFEST with the CI apply script, then
 re-runs the RLS files alone (an aborted deploy), and checks that the data and the policies
@@ -42,6 +45,20 @@ _REQUIRE = os.environ.get("SAHOOL_REQUIRE_LIVE_PG") == "1"
 TENANT = "7e57a11d-0000-4000-8000-00000000c0de"
 SCENE = f"RERUN_{uuid.uuid4().hex[:8]}"
 REC_ID = f"rerun-{uuid.uuid4().hex[:8]}"
+SCOPE_FIELD = f"rerun_scope_{uuid.uuid4().hex[:8]}"
+SCOPE_GRANT = str(uuid.uuid4())
+# The newest scout-photo scope (v271); v266-v269 each list a narrower set.
+NEWEST_SCOPE = "photo.treatment_review"
+SCOPE_FILES = (
+    "v266_scout_photo_detection_link_events.sql",
+    "v267_scout_photo_lab_sample_links.sql",
+    "v268_scout_photo_human_review.sql",
+    "v269_scout_plant_tissue_chain.sql",
+)
+SCOPE_CHECKS = (
+    "scout_photo_field_access_grants_scope_check",
+    "scout_photo_grant_audit_events_scope_check",
+)
 # What an aborted deploy re-runs before it reaches v206.
 RLS_FILES = (
     "v9_rls_tenant_isolation.sql",
@@ -126,6 +143,40 @@ async def _seed() -> None:
                 REC_ID,
                 TENANT,
             )
+            # v266-v269: a grant and its immutable issue audit row in the newest scope.
+            user_id = await conn.fetchval(
+                """INSERT INTO users(email, password_hash, full_name, tenant_id)
+                   VALUES ($1, 'x', 'Rerun scope', $2::uuid) RETURNING id""",
+                f"{SCOPE_FIELD}@example.test",
+                TENANT,
+            )
+            await conn.execute(
+                "INSERT INTO fields(field_id, name, tenant_id) VALUES ($1, $1, $2::uuid)",
+                SCOPE_FIELD,
+                TENANT,
+            )
+            await conn.execute(
+                """INSERT INTO scout_photo_field_access_grants
+                       (grant_id, tenant_id, field_id, user_id, scope, granted_by, expires_at)
+                   VALUES ($1::uuid, $2::uuid, $3, $4, $5, $4, now() + interval '30 days')""",
+                SCOPE_GRANT,
+                TENANT,
+                SCOPE_FIELD,
+                user_id,
+                NEWEST_SCOPE,
+            )
+            await conn.execute(
+                """INSERT INTO scout_photo_grant_audit_events
+                       (event_id, tenant_id, field_id, grant_id, actor_user_id, target_user_id,
+                        scope, action, request_sha256, reason)
+                   VALUES (gen_random_uuid(), $1::uuid, $2, $3::uuid, $4, $4, $5, 'issue',
+                           repeat('a', 64), 'migration re-run safety seed')""",
+                TENANT,
+                SCOPE_FIELD,
+                SCOPE_GRANT,
+                user_id,
+                NEWEST_SCOPE,
+            )
     finally:
         await conn.close()
 
@@ -150,6 +201,24 @@ async def _observe() -> dict:
             ),
             "narrow_product_index": await conn.fetchval(
                 "SELECT count(*) FROM pg_indexes WHERE indexname = 'uq_raster_assets_product'"
+            ),
+            "newest_scope_rows": await conn.fetchval(
+                """SELECT (SELECT count(*) FROM scout_photo_field_access_grants
+                            WHERE grant_id = $1::uuid AND scope = $2)
+                        + (SELECT count(*) FROM scout_photo_grant_audit_events
+                            WHERE grant_id = $1::uuid AND scope = $2)""",
+                SCOPE_GRANT,
+                NEWEST_SCOPE,
+            ),
+            "scope_checks_allowing_newest": sorted(
+                r["conname"]
+                for r in await conn.fetch(
+                    """SELECT conname FROM pg_constraint
+                        WHERE conname = ANY($1::text[]) AND convalidated
+                          AND strpos(pg_get_constraintdef(oid), quote_literal($2::text)) > 0""",
+                    list(SCOPE_CHECKS),
+                    NEWEST_SCOPE,
+                )
             ),
         }
     finally:
@@ -230,6 +299,8 @@ def seeded():
     assert before["recommendation"] == 1
     assert before["raster_versions"] == ["algo.v1", "algo.v2"]
     assert before["harvest_lot_events"] == 1
+    assert before["newest_scope_rows"] == 2
+    assert before["scope_checks_allowing_newest"] == sorted(SCOPE_CHECKS)
     return before
 
 
@@ -267,3 +338,20 @@ def test_aborted_deploy_rls_files_alone_leave_every_policy_unchanged(seeded, aft
         "re-running the RLS migrations without v206 changed tenant_isolation policies "
         "(an aborted deploy would leave them in that state)"
     )
+
+
+def test_full_rerun_keeps_newest_scout_photo_scope(after_full_rerun):
+    assert after_full_rerun["newest_scope_rows"] == 2
+    assert after_full_rerun["scope_checks_allowing_newest"] == sorted(SCOPE_CHECKS)
+
+
+def test_rerun_of_older_scope_migrations_never_narrows_the_check(seeded, after_full_rerun):
+    # Without v271 after them (an aborted deploy), v266-v269 must leave the wider CHECK alone.
+    for name in SCOPE_FILES:
+        result = _apply_file(name)
+        assert result.returncode == 0, f"{name}: {result.stderr[-2000:]}"
+    after = asyncio.run(_observe())
+    assert after["scope_checks_allowing_newest"] == sorted(SCOPE_CHECKS), (
+        "re-running v266-v269 narrowed a scout-photo scope CHECK below v271's set"
+    )
+    assert after["newest_scope_rows"] == 2
