@@ -295,12 +295,13 @@ const retryTransientOnly = (failureCount: number, error: unknown): boolean => {
   return false;                                                 // 4xx آخر ⇒ حتميّ، لا إعادة
 };
 
-export function useCurrentNDVI(fieldId: string) {
+export function useCurrentNDVI(fieldId: string, lastKnown = false) {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery({
-    queryKey: QK.ndviCurrent(fieldId),
+    queryKey: [...QK.ndviCurrent(fieldId), identity, lastKnown],
     queryFn: async () => {
       try {
-        return (await vegetationApi.get(`/v1/ndvi/current/${fieldId}`)).data;
+        return (await vegetationApi.get(`/v1/ndvi/current/${fieldId}`, lastKnown ? { params: { last_known: true } } : {})).data;
       } catch (err: unknown) {
         // 404 ⇒ الحقل غير مُسجَّل في خدمة الغطاء بعد — نُعيد null بدل رمي الخطأ (يتجنّب
         // ضجيج console لكلّ حقل جديد). أيّ حالة أخرى تُرمى فيتولّاها retryTransientOnly.
@@ -309,7 +310,7 @@ export function useCurrentNDVI(fieldId: string) {
       }
     },
     staleTime:10 * 60_000,
-    enabled:  !!fieldId,
+    enabled:  !!fieldId && !!identity,
     retry:    retryTransientOnly,
   });
 }

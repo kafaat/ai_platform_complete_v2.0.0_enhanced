@@ -218,14 +218,14 @@
   {
     "service": "raster-service",
     "domain": "Imagery & Raster",
-    "python_files": 260,
-    "python_loc": 47047,
-    "tests": 147,
+    "python_files": 288,
+    "python_loc": 52205,
+    "tests": 164,
     "routes": 89,
     "main": "services/raster-service/main.py",
     "dockerfile": "services/raster-service/Dockerfile",
     "requirements": "services/raster-service/requirements.txt",
-    "risk": "normal"
+    "risk": "critical-core-concentration"
   },
   {
     "service": "raster-tiler-service",
@@ -279,7 +279,7 @@
     "service": "sahool-platform",
     "domain": "Core Field Platform",
     "python_files": 1254,
-    "python_loc": 217137,
+    "python_loc": 216991,
     "tests": 566,
     "routes": 627,
     "main": "services/sahool-platform/api/main.py",
@@ -314,9 +314,9 @@
   {
     "service": "soil-service",
     "domain": "Soil Intelligence",
-    "python_files": 76,
-    "python_loc": 12115,
-    "tests": 34,
+    "python_files": 70,
+    "python_loc": 11698,
+    "tests": 28,
     "routes": 62,
     "main": "services/soil-service/main.py",
     "dockerfile": "services/soil-service/Dockerfile",
@@ -350,9 +350,9 @@
   {
     "service": "vegetation-analysis-service",
     "domain": "Vegetation Analytics",
-    "python_files": 52,
-    "python_loc": 7797,
-    "tests": 25,
+    "python_files": 53,
+    "python_loc": 7906,
+    "tests": 26,
     "routes": 24,
     "main": "services/vegetation-analysis-service/main.py",
     "dockerfile": "services/vegetation-analysis-service/Dockerfile",

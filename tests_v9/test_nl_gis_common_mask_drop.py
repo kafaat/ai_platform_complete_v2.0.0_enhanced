@@ -95,7 +95,9 @@ async def test_latest_points_common_mask_is_requested_and_carried(monkeypatch):
     monkeypatch.setattr(rsc, "raster_get_json", _fake_raster(body, calls))
     got = await rsc.latest_index_points("F-1", tenant_id="t", count=2, common_mask=True)
     series = [c for c in calls if c[0].endswith("/timeseries")]
-    assert series[0][1].get("common_mask") == "true", f"common mask not requested: {series}"
+    assert "common_mask" not in series[0][1], f"readable dates are chosen first: {series}"
+    assert series[-1][1].get("common_mask") == "true", f"common mask not requested: {series}"
+    assert series[-1][1]["dates"] == "2026-11-10,2026-10-31", series
     assert [p["datetime"] for p in got] == ["2026-11-10", "2026-10-31"], got
     assert [p["common_mask_mean"] for p in got] == [0.5, 0.5], got
     assert got[0]["common_mask"] == {
@@ -122,6 +124,56 @@ async def test_latest_points_common_mask_missing_object_is_carried_as_none(monke
     monkeypatch.setattr(rsc, "raster_get_json", _fake_raster(body, calls))
     got = await rsc.latest_index_points("F-1", tenant_id="t", count=1, common_mask=True)
     assert got[0]["common_mask"] is None, f"an absent mask is not invented: {got}"
+
+
+async def test_common_mask_is_asked_over_the_two_latest_readable_dates_only(monkeypatch):
+    """Devin on #1773: with three readable scenes, the spare third date went into the mask
+    request, and raster's scene selection could keep the older pair and drop the newest
+    scene. The mask is now asked over the two latest readable dates exactly, and a spare
+    date stands in only for a scene raster could not read."""
+    calls: list = []
+    dates = ["2026-11-10", "2026-11-05", "2026-10-31", "2026-10-20"]
+
+    async def fake_get_json(path, *, tenant_id=None, params=None, timeout_s=15.0):
+        calls.append((path, dict(params or {})))
+        if path.endswith("/available-dates"):
+            return {"field_id": "F-1", "dates": [{"date": d, "has_cog": True} for d in dates]}
+        if (params or {}).get("common_mask") == "true":
+            asked = params["dates"].split(",")
+            return {
+                "points": [{"datetime": d, "mean": 0.5, "common_mask_mean": 0.5} for d in asked],
+                "common_mask": _mask(),
+            }
+        # 2026-11-05 has a COG but no real grid: raster drops it from the plain read.
+        return {
+            "points": [
+                {"datetime": "2026-11-10", "mean": 0.41},
+                {"datetime": "2026-10-31", "mean": 0.52},
+                {"datetime": "2026-10-20", "mean": 0.55},
+            ]
+        }
+
+    monkeypatch.setattr(rsc, "raster_get_json", fake_get_json)
+    got = await rsc.latest_index_points("F-1", tenant_id="t", count=2, common_mask=True)
+    masked = [c for c in calls if c[1].get("common_mask") == "true"]
+    assert len(masked) == 1, calls
+    assert masked[0][1]["dates"] == "2026-11-10,2026-10-31", (
+        f"the mask must cover the two latest readable scenes only, not the spares: {masked}"
+    )
+    assert [p["datetime"] for p in got] == ["2026-11-10", "2026-10-31"], got
+    assert all(p["common_mask"]["status"] == "ok" for p in got), got
+
+
+async def test_common_mask_outage_after_selection_is_none_not_no_data(monkeypatch):
+    async def fake_get_json(path, *, tenant_id=None, params=None, timeout_s=15.0):
+        if path.endswith("/available-dates"):
+            return {"field_id": "F-1", "dates": [{"date": "2026-11-10", "has_cog": True}]}
+        if (params or {}).get("common_mask") == "true":
+            raise RuntimeError("raster down")
+        return {"points": [{"datetime": "2026-11-10", "mean": 0.5}]}
+
+    monkeypatch.setattr(rsc, "raster_get_json", fake_get_json)
+    assert await rsc.latest_index_points("F-1", tenant_id="t", count=1, common_mask=True) is None
 
 
 # ── NL-GIS drop on the common mask ───────────────────────────────────────────────────

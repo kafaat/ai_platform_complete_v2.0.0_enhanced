@@ -237,12 +237,39 @@ async def _resolve_field_layer(field_id: str, index: str, date: str) -> dict | N
     )
 
 
+async def read_resolved_grid(layer, field_id, index, date, grid, reader):
+    """Return the actual source alongside its grid, trying one predecessor only on COG I/O failure."""
+    if not layer.get("signed_ndvi_verified"):
+        return layer, await run_raster_io(reader, layer, index, date, grid)
+    try:
+        result = await run_raster_io(
+            reader, {**layer, "_report_cog_io_failure": True}, index, date, grid
+        )
+        return layer, result  # A successfully decoded NoData raster remains NoData.
+    except layer_lookup.CogReadFailure:
+        prior = await layer_lookup.rehydrate_field_layer_from_db(
+            field_id,
+            "ndvi",
+            layer["acquisition_date"],
+            layers=_layers,
+            field_layers=_field_layers,
+            tenant_getter=_REQ_TENANT.get,
+            logger=logger,
+            object_store_module=object_store,
+            unreadable_signed_uri=layer["cog_url"],
+        )
+        if prior is None:
+            return layer, None
+        return prior, await run_raster_io(reader, prior, index, date, grid)
+
+
 async def _real_field_grid(field_id: str, index: str, date: str, grid: int) -> dict | None:
     # Same contract as layer_lookup.real_field_grid, but the COG read runs off the loop (R9).
     layer = await _resolve_field_layer(field_id, index, date)
     if layer is None:
         return None
-    return await run_raster_io(_grid_from_cog, layer, index, date, grid)
+    _, result = await read_resolved_grid(layer, field_id, index, date, grid, _grid_from_cog)
+    return result
 
 
 # R9: Blocking raster I/O off the event loop, bounded.
@@ -419,7 +446,9 @@ def tile_asset_revision(
             revision.extend((stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns))
         except OSError:
             pass
-    identity = json.dumps([layer["cog_url"], resolved_date, *revision, v], default=str)
+    identity = json.dumps(
+        [layer["cog_url"], resolved_date, *revision, layer.get("algorithm_version"), v], default=str
+    )
     return resolved_date, hashlib.sha256(identity.encode()).hexdigest(), local or any(revision)
 
 
@@ -431,6 +460,20 @@ def tilejson_asset_version(layer: dict | None, date: str, v: str | None) -> tupl
 
     asset = layer or {}
     resolved_date = utc_day(asset.get("acquisition_date")) or date
+    if asset.get("index") == "ndvi" and asset.get("algorithm_version"):
+        from json import dumps
+
+        version = dumps(
+            [
+                asset.get("cog_url"),
+                asset["algorithm_version"],
+                asset.get("created_at"),
+                asset.get("processing_job_id"),
+                asset.get("data_available_at"),
+            ],
+            default=str,
+        )
+        return resolved_date, hashlib.sha256(version.encode()).hexdigest()
     resolved_version = v or str(asset.get("created_at") or "")
     if not resolved_version:
         uri = asset.get("cog_url")

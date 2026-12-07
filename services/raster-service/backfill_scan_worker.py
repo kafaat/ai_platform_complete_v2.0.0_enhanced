@@ -25,9 +25,10 @@ import json
 import logging
 import os
 from datetime import UTC, datetime
-from typing import Any, NamedTuple
+from typing import NamedTuple
 
 import asyncpg
+import cdse_backfill_recovery as backfill_recovery
 import landsat_st
 import radiometry_containment
 import raster_api_models as api_models
@@ -40,6 +41,7 @@ import raster_settings
 import raster_stac_runtime
 import scene_policy
 import stac_search as stac_search_helpers
+from cdse_recovery_tasks import RecoveryStopped, checkpoint, finish_claim
 from worker_heartbeat import HeartbeatState  # نبضة قدرة-واعية (V21 §2.2 / CT-06)
 
 logger = logging.getLogger("raster-service.backfill_scan_worker")
@@ -71,6 +73,7 @@ def _process_backfill_scene_cdse(
     jid: str,
 ) -> None:
     ctx = raster_processing_runtime.make_processing_context()
+    ctx.cdse_externally_scheduled = True
     ctx._bbox_from_geojson = raster_date_geo.bbox_from_geojson
     ctx.IndicatorKind = api_models.IndicatorKind
     ctx.SourceFormat = api_models.SourceFormat
@@ -202,11 +205,6 @@ async def _connect() -> asyncpg.Pool:
     )
 
 
-async def _set_tenant(conn: Any, tenant_id: Any) -> None:
-    if tenant_id:
-        await conn.execute("SELECT set_config('app.current_tenant', $1, true)", str(tenant_id))
-
-
 def _identity(tenant, field, geom_rev, provider, scene, index, processing_version):
     """المسار الوحيد لبناء هويّة منتج الصور (V8-05 PR1-b) — مُشترَك بين الجماعيّ وsingle_scene."""
     from imagery_product_identity import ImageryProductIdentity
@@ -243,52 +241,102 @@ _LEASE_TIMEOUT_SECONDS = int(os.getenv("BACKFILL_LEASE_TIMEOUT_SECONDS", "1800")
 
 
 async def run_once(pool: asyncpg.Pool) -> int:
-    """يطالب تشغيلة planned (أو عالقة تجاوزت الإيجار) ويعالجها. يُرجِع 1 إن عولجت، 0 إن لا شيء."""
+    """Claim one eligible run. Never sleep on a provider hold while occupying a worker."""
+    from backfill_admission_policy import configured_tenants
+
+    tenants = configured_tenants()
+    # Existing cross-tenant job connections may use BYPASSRLS. Restricted roles
+    # instead enumerate explicitly configured tenants; never broaden a DB policy.
     async with pool.acquire() as conn:
-        async with conn.transaction():
-            # v9-F3: نلتقط planned، **أو** تشغيلة عالقة في حالة غير نهائيّة تجاوز
-            # updated_at فيها مهلة الإيجار (عاملها مات بعد searching/queued/processing
-            # فبقيت عالقة للأبد). FOR UPDATE SKIP LOCKED يمنع الالتقاط المزدوج.
-            row = await conn.fetch(
-                """
-                SELECT id, tenant_id, field_id, from_date, to_date, indices, max_cloud_pct,
-                       geometry_revision, clip_polygon_geojson, apply_cloud_mask, limit_per_month,
-                       COALESCE(source, 'sentinel-2') AS source,
-                       COALESCE(run_kind, 'backfill') AS run_kind
-                FROM backfill_runs
-                WHERE status = 'planned'
-                   OR (status IN ('searching', 'queued', 'processing')
-                       AND updated_at < now() - make_interval(secs => $1))
-                ORDER BY created_at
-                LIMIT 1
-                FOR UPDATE SKIP LOCKED
-                """,
-                _LEASE_TIMEOUT_SECONDS,
+        if not tenants:
+            elevated = await conn.fetchval(
+                "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user"
             )
-            if not row:
-                return 0
-            run = dict(row[0])
-            await conn.execute(
-                "UPDATE backfill_runs SET status='searching', updated_at=now() WHERE id=$1",
-                run["id"],
-            )
-    try:
-        await _process_run(pool, run)
-    except Exception as e:  # noqa: BLE001 — تشغيلة فاشلة لا تُسقط الحلقة
-        logger.warning("backfill run %s failed: %s", run.get("id"), e)
-        async with pool.acquire() as conn:
+            if not elevated:
+                raise RuntimeError("configure RASTER_BACKFILL_TENANTS for a restricted worker")
+        for tenant in backfill_recovery.partition_order(tenants) if tenants else (None,):
+            await conn.execute("SELECT set_config('app.current_tenant',$1,false)", tenant or "")
             try:
-                await conn.execute(
-                    "UPDATE backfill_runs SET status='failed', error=$2, updated_at=now() WHERE id=$1",
-                    run["id"],
-                    str(e)[:500],
-                )
-            except Exception:  # noqa: BLE001
-                pass
+                if await _run_partition(conn):
+                    return 1
+            finally:
+                await conn.execute("SELECT set_config('app.current_tenant','',false)")
+    return 0
+
+
+async def _run_partition(conn) -> int:
+    async with conn.transaction():
+        rows = await conn.fetch(
+            """
+            SELECT id,tenant_id,field_id,from_date,to_date,indices,max_cloud_pct,status,
+                   geometry_revision,clip_polygon_geojson,apply_cloud_mask,limit_per_month,
+                   cdse_retry_due_at,cdse_retry_attempts,cdse_scene_plan,
+                   (cdse_retry_started_at IS NOT NULL AND cdse_retry_started_at+make_interval(secs=>$2)<now()) AS retry_expired,
+                   COALESCE(source, 'sentinel-2') AS source, COALESCE(run_kind, 'backfill') AS run_kind
+              FROM backfill_runs
+             WHERE status='planned' OR (status='retry_wait' AND cdse_retry_due_at<=now())
+                OR (status IN ('searching','queued','processing')
+                   AND (cdse_retry_due_at IS NOT NULL OR updated_at < now()-make_interval(secs=>$1)))
+             ORDER BY CASE WHEN status IN ('planned','retry_wait') THEN 0 ELSE 1 END,
+                      COALESCE(cdse_retry_due_at,created_at),id
+             LIMIT 32 FOR UPDATE SKIP LOCKED""",
+            float(_LEASE_TIMEOUT_SECONDS),
+            float(backfill_recovery.MAX_AGE),
+        )
+        run = None
+        for row in rows:
+            key = f"sahool:backfill:{row['id']}"
+            if await conn.fetchval("SELECT pg_try_advisory_lock(hashtextextended($1, 0))", key):
+                run = dict(row)
+                break
+        if run is None:
+            return 0
+        # The session lock prevents parallel claims past the old wall-clock lease;
+        # it vanishes on process death. A due marker identifies runs owned by v299.
+        await conn.execute(
+            "SELECT set_config('app.current_tenant',$1,false)", str(run["tenant_id"])
+        )
+        await conn.execute(
+            "UPDATE backfill_runs SET status='searching',cdse_retry_due_at=now(),updated_at=now() WHERE id=$1",
+            run["id"],
+        )
+    try:
+        await finish_claim(_run_claimed(conn, run))
+    finally:
+        await conn.fetchval("SELECT pg_advisory_unlock(hashtextextended($1, 0))", key)
     return 1
 
 
+async def _run_claimed(conn, run):
+    try:
+        checkpoint()
+        if run["retry_expired"]:
+            await backfill_recovery.fail(conn, run, "cdse_retry_exhausted:deadline")
+        else:
+            await _process_run(backfill_recovery.BorrowedConnection(conn), run)
+    except RecoveryStopped:
+        # The due marker remains claimable after the session is released. Each
+        # finished item was already settled; the next worker skips those items.
+        pass
+    except backfill_recovery.SourceChanged:
+        await backfill_recovery.fail(conn, run, "cdse_backfill_source_changed")
+    except backfill_recovery.NoCdseScenes:
+        await backfill_recovery.fail(conn, run, "no_suitable_cdse_scene")
+    except backfill_recovery.ProviderHold as hold:
+        await backfill_recovery.defer(conn, run, hold)
+    except Exception as exc:  # noqa: BLE001
+        # stac_search_cdse translates catalog exceptions into public HTTPException.
+        # Only the typed upstream cause is retryable, never an arbitrary HTTP 503.
+        hold = backfill_recovery.catalog_hold(exc)
+        if hold is not None:
+            await backfill_recovery.defer(conn, run, hold)
+        else:
+            logger.warning("backfill run %s failed: %s", run["id"], type(exc).__name__)
+            await backfill_recovery.fail(conn, run, "backfill_failed:" + type(exc).__name__)
+
+
 async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
+    checkpoint()
     run_id = run["id"]
     tenant = str(run["tenant_id"])
     field = run["field_id"]
@@ -324,45 +372,60 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
     # ١. مسح STAC شهريّاً خارج مسار الطلب (يستفيد من single-flight في العميل).
     selected: list[dict] = []
     months_scanned = 0
-    for w_start, w_end in windows:
-        if is_landsat_thermal:
-            search = await stac_search_helpers.stac_search_landsat_unique(
-                bbox,
-                w_start.strftime("%Y-%m-%dT00:00:00Z"),
-                w_end.strftime("%Y-%m-%dT23:59:59Z"),
-                max_cloud,
-                limit=max(24, limit_per_month * 6),
+    plan = await backfill_recovery.saved_plan(run)
+    if plan is not None:
+        selected, months_scanned = plan["scenes"], plan["months"]
+    else:
+        cdse_catalog = False
+        for w_start, w_end in windows:
+            checkpoint()
+            if is_landsat_thermal:
+                search = await stac_search_helpers.stac_search_landsat_unique(
+                    bbox,
+                    w_start.strftime("%Y-%m-%dT00:00:00Z"),
+                    w_end.strftime("%Y-%m-%dT23:59:59Z"),
+                    max_cloud,
+                    limit=max(24, limit_per_month * 6),
+                )
+            else:
+                try:
+                    search = await backfill_recovery.search(
+                        run,
+                        stac_search_helpers,
+                        bbox,
+                        w_start.strftime("%Y-%m-%dT00:00:00Z"),
+                        w_end.strftime("%Y-%m-%dT23:59:59Z"),
+                        max_cloud,
+                        limit=max(24, limit_per_month * 6),
+                        geometry=clip,  # CDSE catalog يستعمل intersects للقصّ الدقيق على الحقل
+                    )
+                except TypeError as e:
+                    if "unexpected keyword argument 'geometry'" not in str(e):
+                        raise
+                    search = await backfill_recovery.search(
+                        run,
+                        stac_search_helpers,
+                        bbox,
+                        w_start.strftime("%Y-%m-%dT00:00:00Z"),
+                        w_end.strftime("%Y-%m-%dT23:59:59Z"),
+                        max_cloud,
+                        limit=max(24, limit_per_month * 6),
+                    )
+            cdse_catalog |= search.get("source") == "cdse-catalog"
+            items = scene_policy.select_backfill_scenes_by_policy(
+                search.get("items", []),
+                indices=[str(i) for i in indices],
+                max_cloud_pct=max_cloud,
+                limit=limit_per_month,
             )
-        else:
-            try:
-                search = await stac_search_helpers.stac_search(
-                    bbox,
-                    w_start.strftime("%Y-%m-%dT00:00:00Z"),
-                    w_end.strftime("%Y-%m-%dT23:59:59Z"),
-                    max_cloud,
-                    limit=max(24, limit_per_month * 6),
-                    geometry=clip,  # CDSE catalog يستعمل intersects للقصّ الدقيق على الحقل
-                )
-            except TypeError as e:
-                if "unexpected keyword argument 'geometry'" not in str(e):
-                    raise
-                search = await stac_search_helpers.stac_search(
-                    bbox,
-                    w_start.strftime("%Y-%m-%dT00:00:00Z"),
-                    w_end.strftime("%Y-%m-%dT23:59:59Z"),
-                    max_cloud,
-                    limit=max(24, limit_per_month * 6),
-                )
-        items = scene_policy.select_backfill_scenes_by_policy(
-            search.get("items", []),
-            indices=[str(i) for i in indices],
-            max_cloud_pct=max_cloud,
-            limit=limit_per_month,
-        )
-        selected.extend(items)
-        months_scanned += 1
+            selected.extend(items)
+            months_scanned += 1
 
-    async with pool.acquire() as conn:
+        if cdse_catalog and not selected:
+            raise backfill_recovery.NoCdseScenes
+        await backfill_recovery.save_plan(pool, run, selected, months_scanned)
+
+    async with pool.acquire() as conn, backfill_recovery.tenant_transaction(conn, tenant):
         await conn.execute(
             "UPDATE backfill_runs SET status='queued', months_scanned=$2, scenes_selected=$3, "
             "updated_at=now() WHERE id=$1",
@@ -393,6 +456,7 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
         if not scene_id:
             continue
         for index in indices:
+            checkpoint()
             provider_key = scene.get("provider") or (
                 "landsat-element84" if is_landsat_thermal else "cdse"
             )
@@ -413,8 +477,23 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
             # في معاملة واحدة كي يظلّ app.current_tenant سارياً (يهمّ حين يسقط العامل إلى
             # DATABASE_URL بدور مقيّد بلا BYPASSRLS — وإلّا رأت القراءات صفوفاً صفراً).
             async with pool.acquire() as conn:
-                async with conn.transaction():
-                    await _set_tenant(conn, tenant)
+                async with backfill_recovery.tenant_transaction(conn, tenant):
+                    if (
+                        run.get("cdse_retry_attempts")
+                        or run.get("status") in backfill_recovery.ACTIVE
+                    ):
+                        previous = await conn.fetchrow(
+                            "SELECT status, job_id FROM backfill_run_items WHERE run_id=$1 AND tenant_id=$2::uuid AND idempotency_key=$3",
+                            run_id,
+                            tenant,
+                            key,
+                        )
+                        if previous and previous["status"] in ("failed", "persisted", "skipped"):
+                            items_persisted += int(previous["status"] == "persisted")
+                            items_skipped += int(previous["status"] == "skipped")
+                            items_failed += int(previous["status"] == "failed")
+                            jobs_scheduled += int(previous["job_id"] is not None)
+                            continue
                     # PR1-b dual-read: رحّل عنصراً قديماً (بلا processing_version) مطابقاً إلى
                     # المفتاح القانونيّ v2 مرّةً واحدةً (single-write) عند إمكان إثبات التطابق دون
                     # غموض (الإصدار الحاليّ = إصدار الأساس). لا إعادة كتابة جماعيّة.
@@ -476,6 +555,17 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
                         #     processing_version، فعنصرٌ محجوبٌ لهذه النسخة لا يُعاد صفُّه —
                         #     يُرفَع الحجبُ بنسخة معالجة جديدة (مفتاح جديد) لا بإعادة محاولة.
                         if exists:
+                            # A reclaimed item can have published before its last
+                            # settlement. Finish only this run's item, retaining
+                            # its assignment; another run keeps its own ledger.
+                            await conn.execute(
+                                "UPDATE backfill_run_items SET status='skipped',processed_at=now(),error=NULL "
+                                "WHERE tenant_id=$1::uuid AND idempotency_key=$2 AND run_id=$3 "
+                                "AND status IN ('queued','processing')",
+                                tenant,
+                                key,
+                                run_id,
+                            )
                             items_skipped += 1
                             continue
                         item_id = await conn.fetchval(
@@ -484,6 +574,7 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
                                SET run_id=$1, status='queued', job_id=NULL, error=NULL,
                                    processed_at=NULL
                              WHERE tenant_id=$2::uuid AND idempotency_key=$3
+                               AND (run_id=$1 OR status IN ('failed','skipped','persisted'))
                                AND (error IS NULL OR NOT starts_with(error, $4))
                              RETURNING id
                             """,
@@ -504,13 +595,14 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
             # run_item → job → raster_asset واضحاً حتّى عند التعطّل أثناء المعالجة.
             jid = f"backfill_{_uuid.uuid4().hex[:12]}"
             async with pool.acquire() as conn:
-                async with conn.transaction():
-                    await _set_tenant(conn, tenant)
+                async with backfill_recovery.tenant_transaction(conn, tenant):
                     await conn.execute(
                         "UPDATE backfill_run_items SET status='processing', job_id=$2 WHERE id=$1",
                         item_id,
                         jid,
                     )
+            await backfill_recovery.authorize(run)
+            checkpoint()
             outcome = await asyncio.to_thread(
                 _process_scene_index,
                 scene,
@@ -528,8 +620,7 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
             else:
                 items_failed += 1
             async with pool.acquire() as conn:
-                async with conn.transaction():
-                    await _set_tenant(conn, tenant)
+                async with backfill_recovery.tenant_transaction(conn, tenant):
                     await conn.execute(
                         "UPDATE backfill_run_items SET status=$2, processed_at=now(), "
                         "error=$3 WHERE id=$1",
@@ -540,9 +631,13 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
 
     # v8-F8/v9-F5: الحالة النهائيّة تعكس النتيجة الفعليّة لا مجرّد «انتهت الحلقة».
     final_status = "completed_with_errors" if items_failed > 0 else "completed"
-    async with pool.acquire() as conn:
+    async with pool.acquire() as conn, backfill_recovery.tenant_transaction(conn, tenant):
+        jobs_scheduled = await conn.fetchval(
+            "SELECT count(*) FROM backfill_run_items WHERE run_id=$1 AND job_id IS NOT NULL",
+            run_id,
+        )
         await conn.execute(
-            "UPDATE backfill_runs SET status=$2, jobs_scheduled=$3, items_persisted=$4, "
+            "UPDATE backfill_runs SET status=$2, error=NULL, cdse_retry_due_at=NULL, jobs_scheduled=$3, items_persisted=$4, "
             "items_failed=$5, items_skipped=$6, updated_at=now() WHERE id=$1",
             run_id,
             final_status,
@@ -579,6 +674,7 @@ async def _process_single_scene_run(
     نمسح **نافذة يوم واحد** فقط لجلب روابط النطاقات ثمّ نطابق بالـitem_id ونعالج. الحدّ السحابيّ
     للحلّ مرفوع (المستخدم اختار المشهد صراحةً) — لا نستبعده بسحابة المشهد.
     """
+    checkpoint()
     run_id = run["id"]
     tenant = str(run["tenant_id"])
     field = run["field_id"]
@@ -588,33 +684,39 @@ async def _process_single_scene_run(
     win_start = day.strftime("%Y-%m-%dT00:00:00Z")
     win_end = day.strftime("%Y-%m-%dT23:59:59Z")
 
-    async with pool.acquire() as conn:
+    async with pool.acquire() as conn, backfill_recovery.tenant_transaction(conn, tenant):
         await conn.execute(
             "UPDATE backfill_runs SET status='processing', updated_at=now() WHERE id=$1", run_id
         )
 
     # مسح نافذة اليوم الواحد (حدّ سحابيّ مرفوع — المشهد مُختار صراحةً؛ الحلّ لا الاكتشاف).
-    if is_landsat_thermal:
-        search = await stac_search_helpers.stac_search_landsat_unique(
-            bbox, win_start, win_end, 100, limit=24
-        )
+    plan = await backfill_recovery.saved_plan(run)
+    if plan is not None:
+        search = {"items": plan["scenes"]}
     else:
-        try:
-            search = await stac_search_helpers.stac_search(
-                bbox, win_start, win_end, 100, limit=24, geometry=clip
+        if is_landsat_thermal:
+            search = await stac_search_helpers.stac_search_landsat_unique(
+                bbox, win_start, win_end, 100, limit=24
             )
-        except TypeError as e:
-            if "unexpected keyword argument 'geometry'" not in str(e):
-                raise
-            search = await stac_search_helpers.stac_search(bbox, win_start, win_end, 100, limit=24)
+        else:
+            try:
+                search = await backfill_recovery.search(
+                    run, stac_search_helpers, bbox, win_start, win_end, 100, limit=24, geometry=clip
+                )
+            except TypeError as e:
+                if "unexpected keyword argument 'geometry'" not in str(e):
+                    raise
+                search = await backfill_recovery.search(
+                    run, stac_search_helpers, bbox, win_start, win_end, 100, limit=24
+                )
+        await backfill_recovery.save_plan(pool, run, search.get("items", []), 1)
     scenes_by_id = {s.get("item_id"): s for s in search.get("items", []) if s.get("item_id")}
 
     # العناصر المُنشأة مسبقاً لهذه التشغيلة (queued فقط — idempotency محفوظ في النقطة).
-    async with pool.acquire() as conn:
-        await _set_tenant(conn, tenant)
+    async with pool.acquire() as conn, backfill_recovery.tenant_transaction(conn, tenant):
         items = await conn.fetch(
-            "SELECT id, scene_id, index_name, acquisition_date::text AS acq "
-            "FROM backfill_run_items WHERE run_id=$1 AND status='queued'",
+            "SELECT id, scene_id, index_name, acquisition_date::text AS acq,status "
+            "FROM backfill_run_items WHERE run_id=$1",
             run_id,
         )
 
@@ -627,14 +729,19 @@ async def _process_single_scene_run(
 
     proc_ver = canonical_processing_version()
     for it in items:
+        checkpoint()
+        if it.get("status") in ("failed", "persisted", "skipped"):
+            items_persisted += int(it["status"] == "persisted")
+            items_failed += int(it["status"] == "failed")
+            items_skipped += int(it["status"] == "skipped")
+            continue
         item_id = it["id"]
         scene_id = it["scene_id"]
         index = it["index_name"]
         acq = it["acq"]
         # preflight: أصبح الأصل جاهزاً بين الجدولة والالتقاط ⇒ تخطٍّ صادق (لا معالجة مكرّرة).
         async with pool.acquire() as conn:
-            async with conn.transaction():
-                await _set_tenant(conn, tenant)
+            async with backfill_recovery.tenant_transaction(conn, tenant):
                 scene = scenes_by_id.get(scene_id)
                 native = _native_request(scene, index, clip, is_landsat_thermal)
                 exists = await _ready_asset(
@@ -652,10 +759,9 @@ async def _process_single_scene_run(
                 )
         if exists:
             async with pool.acquire() as conn:
-                async with conn.transaction():
-                    await _set_tenant(conn, tenant)
+                async with backfill_recovery.tenant_transaction(conn, tenant):
                     await conn.execute(
-                        "UPDATE backfill_run_items SET status='skipped', processed_at=now() "
+                        "UPDATE backfill_run_items SET status='skipped', processed_at=now(), error=NULL "
                         "WHERE id=$1",
                         item_id,
                     )
@@ -665,8 +771,7 @@ async def _process_single_scene_run(
         if scene is None:
             # المشهد المستهدَف غير موجود في كتالوج اليوم (سُحب/تغيّر) ⇒ فشل صادق لا اختلاق.
             async with pool.acquire() as conn:
-                async with conn.transaction():
-                    await _set_tenant(conn, tenant)
+                async with backfill_recovery.tenant_transaction(conn, tenant):
                     await conn.execute(
                         "UPDATE backfill_run_items SET status='failed', processed_at=now(), "
                         "error=$2 WHERE id=$1",
@@ -677,13 +782,14 @@ async def _process_single_scene_run(
             continue
         jid = f"single_{_uuid.uuid4().hex[:12]}"
         async with pool.acquire() as conn:
-            async with conn.transaction():
-                await _set_tenant(conn, tenant)
+            async with backfill_recovery.tenant_transaction(conn, tenant):
                 await conn.execute(
                     "UPDATE backfill_run_items SET status='processing', job_id=$2 WHERE id=$1",
                     item_id,
                     jid,
                 )
+        await backfill_recovery.authorize(run)
+        checkpoint()
         outcome = await asyncio.to_thread(
             _process_scene_index, scene, index, field, tenant, geom_rev, clip, apply_cloud_mask, jid
         )
@@ -692,8 +798,7 @@ async def _process_single_scene_run(
         else:
             items_failed += 1
         async with pool.acquire() as conn:
-            async with conn.transaction():
-                await _set_tenant(conn, tenant)
+            async with backfill_recovery.tenant_transaction(conn, tenant):
                 await conn.execute(
                     "UPDATE backfill_run_items SET status=$2, processed_at=now(), "
                     "error=$3 WHERE id=$1",
@@ -703,13 +808,15 @@ async def _process_single_scene_run(
                 )
 
     final_status = "completed_with_errors" if items_failed > 0 else "completed"
-    # مراجعة P2-1: jobs_scheduled يعدّ العناصر التي **جُدولت لها وظيفة فعلاً** (انتقلت إلى
-    # processing بمعرّف job) = المُثبَّتة + الفاشلة؛ المتخطّاة (أصبحت جاهزة قبل الالتقاط) لم
-    # تُجدوَل وظيفة. مساواته بـitems_persisted وحدها كانت تُخفي الوظائف التي شُغّلت وفشلت.
-    jobs_scheduled = items_persisted + items_failed
-    async with pool.acquire() as conn:
+    # Count durable job assignments independently of outcome: a missing scene
+    # has no job, while an assigned item may later skip an output found on retry.
+    async with pool.acquire() as conn, backfill_recovery.tenant_transaction(conn, tenant):
+        jobs_scheduled = await conn.fetchval(
+            "SELECT count(*) FROM backfill_run_items WHERE run_id=$1 AND job_id IS NOT NULL",
+            run_id,
+        )
         await conn.execute(
-            "UPDATE backfill_runs SET status=$2, jobs_scheduled=$3, items_persisted=$4, "
+            "UPDATE backfill_runs SET status=$2, error=NULL, cdse_retry_due_at=NULL, jobs_scheduled=$3, items_persisted=$4, "
             "items_failed=$5, items_skipped=$6, scenes_selected=$7, months_scanned=1, "
             "updated_at=now() WHERE id=$1",
             run_id,
@@ -835,7 +942,13 @@ def _process_scene_index(
         # (10980×10980 px ≈ 1.4 GB) ويُعطَل بـOOM. CDSE يقصّ خادميّاً قبل الإرسال.
         if index == "truecolor" or not (scene.get("bands_urls") or {}):
             # مشهد CDSE أو truecolor: معالجة خادميّة عبر Process API.
-            _process_backfill_scene_cdse(scene, index, field, tenant, clip, geom_rev, jid)
+            try:
+                _process_backfill_scene_cdse(scene, index, field, tenant, clip, geom_rev, jid)
+            except Exception as exc:
+                hold = backfill_recovery.process_hold(exc)
+                if hold is not None:
+                    raise hold from exc
+                raise
             return _outcome_from_job(jid)
         # Only validated C1 assets may reach the VRT. Legacy/ambiguous metadata
         # remains contained; no fallback silently replaces the selected scene.
@@ -855,6 +968,8 @@ def _process_scene_index(
             entry_point="backfill_scan_worker",
         )
         return _outcome_from_job(jid)
+    except backfill_recovery.ProviderHold:
+        raise
     except radiometry_containment.RadiometryUnresolved as e:
         # سببٌ ثابت لا نصّ استثناء؛ والبادئة يقرؤها مسارُ إعادة الصفّ فلا يُعاد العنصر.
         logger.warning(
@@ -885,6 +1000,16 @@ def _as_dt(d) -> datetime:
 
 
 async def loop_worker() -> None:
+    from backfill_admission_policy import WorkerPresence
+
+    presence = WorkerPresence()
+    try:
+        await _poll_loop(presence)
+    finally:
+        await presence.close()
+
+
+async def _poll_loop(presence) -> None:
     pool: asyncpg.Pool | None = None
     logged_disabled = False
     # CT-06 (تدقيق الحاويات V21 §2.2): نبضة كلّ دورة تُثبِت أنّ حلقة الاستطلاع تتحرّك — يقرؤها
@@ -893,53 +1018,61 @@ async def loop_worker() -> None:
     # ودورة ناجحة لاحقاً تُعيد الحالة إلى running — نُبقي رؤية انحراف المخطّط + تحمّل العابر.
     hb = HeartbeatState(worker_name="raster-backfill-scan")
     hb.write()
-    while True:
-        if not _enabled():
-            if not logged_disabled:
-                logger.info("backfill scan worker خامل (RASTER_ASYNC_BACKFILL_ENABLED=false)")
-                logged_disabled = True
-            # النبضة تُكتَب حتّى في وضع الخمول: الحلقة حيّة (تستطلع الراية) فيبقى الفحص أخضر.
-            hb.mark_poll(0)
-            hb.write()
+    try:
+        while True:
+            if not _enabled():
+                await presence.close()
+                if not logged_disabled:
+                    logger.info("backfill scan worker خامل (RASTER_ASYNC_BACKFILL_ENABLED=false)")
+                    logged_disabled = True
+                # النبضة تُكتَب حتّى في وضع الخمول: الحلقة حيّة (تستطلع الراية) فيبقى الفحص أخضر.
+                hb.mark_poll(0)
+                hb.write()
+                await asyncio.sleep(WORKER_POLL_SECONDS)
+                continue
+            logged_disabled = False
+            try:
+                if pool is None:
+                    pool = await _connect()
+                processed = await run_once(pool)
+                await presence.refresh()
+                hb.mark_poll(processed)
+                hb.write()
+            except (asyncpg.UndefinedColumnError, asyncpg.UndefinedTableError) as e:
+                # خطأ مخطّط دائم (عمود/جدول مفقود بعد ترحيل ناقص) — ليس عابراً كتأخّر الإقلاع.
+                # لو بقي عند warning لظلّ العلوق صامتاً: استعلام المطالبة يفشل كلّ دورة فتتراكم
+                # التشغيلات في 'planned' بلا إشارة. نرفعه إلى ERROR بتلميح صريح للترحيل ونُسجّله
+                # في النبضة (state=failed) كي يفشل الفحص الصحّيّ ما دام الانحراف قائماً.
+                await presence.close()
+                hb.mark_error(str(e))
+                hb.write()
+                logger.error(
+                    "backfill scan BLOCKED by schema drift (runs will stay 'planned' forever): %s — "
+                    "apply pending migrations (v144–v147: backfill_runs + source column, "
+                    "scripts_v9/run_migrations.sql steps 150–153)",
+                    e,
+                )
+                if pool is not None:
+                    try:
+                        await pool.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                pool = None
+            except Exception as e:  # noqa: BLE001 — القاعدة قد تتأخّر عند الإقلاع (عابر)؛ نُسجّله بالنبضة
+                await presence.close()
+                hb.mark_error(str(e))
+                hb.write()
+                logger.warning("backfill scan cycle skipped (transient, e.g. DB warming up): %s", e)
+                if pool is not None:
+                    try:
+                        await pool.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                pool = None
             await asyncio.sleep(WORKER_POLL_SECONDS)
-            continue
-        logged_disabled = False
-        try:
-            if pool is None:
-                pool = await _connect()
-            processed = await run_once(pool)
-            hb.mark_poll(processed)
-            hb.write()
-        except (asyncpg.UndefinedColumnError, asyncpg.UndefinedTableError) as e:
-            # خطأ مخطّط دائم (عمود/جدول مفقود بعد ترحيل ناقص) — ليس عابراً كتأخّر الإقلاع.
-            # لو بقي عند warning لظلّ العلوق صامتاً: استعلام المطالبة يفشل كلّ دورة فتتراكم
-            # التشغيلات في 'planned' بلا إشارة. نرفعه إلى ERROR بتلميح صريح للترحيل ونُسجّله
-            # في النبضة (state=failed) كي يفشل الفحص الصحّيّ ما دام الانحراف قائماً.
-            hb.mark_error(str(e))
-            hb.write()
-            logger.error(
-                "backfill scan BLOCKED by schema drift (runs will stay 'planned' forever): %s — "
-                "apply pending migrations (v144–v147: backfill_runs + source column, "
-                "scripts_v9/run_migrations.sql steps 150–153)",
-                e,
-            )
-            if pool is not None:
-                try:
-                    await pool.close()
-                except Exception:  # noqa: BLE001
-                    pass
-            pool = None
-        except Exception as e:  # noqa: BLE001 — القاعدة قد تتأخّر عند الإقلاع (عابر)؛ نُسجّله بالنبضة
-            hb.mark_error(str(e))
-            hb.write()
-            logger.warning("backfill scan cycle skipped (transient, e.g. DB warming up): %s", e)
-            if pool is not None:
-                try:
-                    await pool.close()
-                except Exception:  # noqa: BLE001
-                    pass
-            pool = None
-        await asyncio.sleep(WORKER_POLL_SECONDS)
+    finally:
+        if pool is not None:
+            await pool.close()
 
 
 def main_cli(argv: list[str] | None = None) -> None:
