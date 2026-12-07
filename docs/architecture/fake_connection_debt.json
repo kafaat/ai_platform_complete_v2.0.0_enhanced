@@ -804,6 +804,26 @@
         "tests_v9/test_water_ledger_rain_provenance.py"
       ],
       "justification": "F06-L rain provenance: explicit one-file admission for the _Connection/_Pool recording doubles. The real water-ledger worker and weather HTTP client run with offline HTTP fixtures; the connection parses the actual SQL and records its bound arguments so the tests detect discarded source/model/snapshot metadata in historical corrections and daily inserts. Its transaction context is a no-op, UPDATE returns a synthetic success, and the INSERT parser recognizes ON CONFLICT without asking PostgreSQL to resolve a conflict. These tests establish application/SQL-boundary arguments only; they do not prove PostgreSQL execution, UNIQUE/ON CONFLICT enforcement, JSONB storage, atomicity or RLS. tests_v9/test_water_ledger_et0_provenance_live_pg.py contains the added test_v304_worker_persists_rain_identity_without_upgrading_legacy_rows and test_v304_migration_keeps_history_and_refuses_lossy_rollback cases, and .github/workflows/ci.yml runs that file with WATER_LEDGER_ET0_CERTIFICATION_REQUIRED=1. The local PG run was declared skipped because TEST_DATABASE_ADMIN_URL was not configured; no successful live measurement or proven_live settlement is claimed. Closure requires commit-bound evidence from the required PG suite on the full manifest including v304, with no skips, extended as needed to execute the same tenant/field/day upsert twice and verify exactly one row, persisted updated rain identity, preservation on unrelated writes, JSONB readback and restricted-role isolation. The live proof must explicitly name this admitted test file and cover the detected UNIQUE claim before any proven_live settlement. Until then this site remains outstanding debt; the guard, SQL markers and test names are unchanged."
+    },
+    {
+      "kind": "calibration_review_receipt_unit_harness_20261206",
+      "date": "2026-12-06",
+      "before": 145,
+      "after": 146,
+      "sites": [
+        "tests_v9/test_calibration_override.py"
+      ],
+      "justification": "Owner calibration patch (stress evidence review and field RAW activation). Three stand-ins answer fixed rows and measure the Python decisions around them, not database behaviour: (1) a tenant_connection Connection (fetch/fetchrow/fetchval) checks that applying an adaptation writes the expected values against the existing override, consumes the review receipt before the CALIBRATION_OVERRIDE_SET event, and answers 409 without events when nothing is persisted; (2) a Conn(fetch) feeds 30 stored stress outcomes to read_stress_cohort and checks the field_verified level, the observed-minus-predicted delta, that the cohort digest changes when one outcome changes, and that a repeated decision_id is refused; (3) a Conn(execute/fetchrow/fetchval) checks that field activation succeeds only when the consumed receipt's override digest matches the saved draft, and refuses a mismatch with calibration_review_draft_mismatch. The single-use receipt, RLS and the v301-v303 constraints themselves are not claimed here; they need the live PostgreSQL apply the lab runs."
+    },
+    {
+      "kind": "calibration_lineage_endpoint_unit_harness_20261207",
+      "date": "2026-12-07",
+      "before": 146,
+      "after": 147,
+      "sites": [
+        "services/sahool-platform/tests/test_decision_lineage_endpoints.py"
+      ],
+      "justification": "Hospital review of #1766 (f041c55c): the lineage tests must call propose_region_adaptation_from_evidence itself, because removing its decision_id or lineage assignment stayed green while they rebuilt the stage by hand. The fixture replaces tenant_connection with a context manager that yields an unused object and stubs _adaptation_evidence with fixed, empty persisted evidence, so the connection is never queried. What is measured is the endpoint's Python output: decision_id reuse, the adaptation lineage stage, parent and position, and evidence_source. No database behaviour is claimed: the persisted-evidence read itself is not exercised here."
     }
   ]
 }
