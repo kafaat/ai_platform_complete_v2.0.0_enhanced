@@ -309,6 +309,24 @@ async def tool_create_procurement(args: dict) -> dict:
     # makes the order unpriced, so it waits for approval rather than being refused.
     for it in items:
         _require_positive_finite(it.get("quantity"), "quantity")
+    # Review of #1764: product_id is a UUID column (migrations/v229_market_mcp_schema.sql:66)
+    # and a non-UUID value reached `$3::uuid`, where asyncpg raised (500). Refused before any
+    # write; an accepted id is bound in canonical form (asyncpg rejects `{...}`/`urn:uuid:`).
+    product_ids: list[str | None] = []
+    for it in items:
+        raw_product_id = it.get("product_id")
+        # Only an absent id (None or "") binds NULL; any other value, falsy ones included
+        # (0, False), must be a UUID.
+        absent = raw_product_id is None or raw_product_id == ""
+        product_id = None if absent else _canonical_uuid(raw_product_id)
+        if not absent and product_id is None:
+            raise HTTPException(422, "product_id must be a UUID")
+        product_ids.append(product_id)
+    # field_id is NOT a UUID: VARCHAR(50) REFERENCES fields(field_id), and fields.field_id is
+    # a text id (v229_market_mcp_schema.sql:51, v9_foundation.sql:61). A non-text or longer
+    # value cannot name a field and raised in asyncpg (500); refuse it before any query.
+    if field_id not in (None, "") and (not isinstance(field_id, str) or len(field_id) > 50):
+        raise HTTPException(422, "field_id must be a field identifier of at most 50 characters")
     # FIX(أمان IDOR): إن مُرِّر field_id، أثبت أنّه يخصّ مستأجِر الأمر قبل ربطه.
     # المصدر الموثوق: دالّة SECURITY DEFINER sahool_field_owner_tenant (تتجاوز RLS
     # على fields). fail-closed: قاعدة مُهيّأة وتعذّر الإثبات ⇒ 503؛ مالك ≠ مستأجِر
@@ -347,7 +365,7 @@ async def tool_create_procurement(args: dict) -> dict:
             notes,
             auto_approve,
         )
-        for it in items:
+        for it, product_id in zip(items, product_ids, strict=True):
             await conn.execute(
                 """INSERT INTO market_procurement_items
                     (tenant_id, order_id, product_id, product_name, quantity, unit,
@@ -355,7 +373,7 @@ async def tool_create_procurement(args: dict) -> dict:
                     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8)""",
                 tenant_id,
                 order_id,
-                it.get("product_id") if it.get("product_id") else None,
+                product_id,
                 it["product_name"],
                 float(it["quantity"]),
                 it.get("unit", "kg"),

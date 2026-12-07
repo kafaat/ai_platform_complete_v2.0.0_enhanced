@@ -246,6 +246,107 @@ def test_edge_mode_without_a_usable_secret_stops_the_service(rate_key):
     assert rate_key.parse_edge_token(None, required=False) is None
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "a" * 31,
+        "a" * 32 + '"',
+        "a" * 32 + "$x",
+        "a" * 16 + " " + "a" * 16,
+        " " + "a" * 32,
+        "a" * 32 + "\n",
+        "a" * 32 + ";",
+        "\u00e4" * 32,
+    ],
+    ids=["short", "quote", "dollar", "space", "leading-space", "newline", "semicolon", "non-ascii"],
+)
+def test_edge_token_must_be_safe_inside_the_nginx_quoted_header(rate_key, value):
+    """nginx interpolates the secret inside ``proxy_set_header X-Sahool-Edge-Token "..."``:
+    a quote, ``$`` or whitespace breaks the directive or changes the value nginx sends, so
+    every attestation would fail silently. Refused at import like a short secret."""
+    with pytest.raises(ValueError, match="at least 32 characters of \\[A-Za-z0-9_-\\]") as exc:
+        rate_key.parse_edge_token(value, required=True)
+    assert value.strip() not in str(exc.value)
+
+
+def test_generated_edge_tokens_are_accepted_verbatim(rate_key):
+    import secrets
+
+    for token in ("a" * 32, secrets.token_hex(32), secrets.token_urlsafe(32), "A-z_0" * 7):
+        assert rate_key.parse_edge_token(token, required=True) == token
+
+
+def test_the_edge_token_compare_is_constant_time(rate_key, monkeypatch):
+    """Review: replacing ``hmac.compare_digest`` with ``==`` kept every behavioural test green."""
+    calls = []
+    real = rate_key.hmac.compare_digest
+
+    def spy(a, b):
+        calls.append((a, b))
+        return real(a, b)
+
+    monkeypatch.setattr(rate_key.hmac, "compare_digest", spy)
+    assert rate_key.edge_attested([_EDGE], _EDGE)
+    assert not rate_key.edge_attested(["f" * 40], _EDGE)
+    assert calls == [(_EDGE.encode(), _EDGE.encode()), (b"f" * 40, _EDGE.encode())]
+
+
+def test_ipv4_mapped_addresses_are_unwrapped(rate_key):
+    """A dual-stack listener reports an IPv4 peer as ``::ffff:a.b.c.d``. Unwrapped, nginx at
+    ``::ffff:10.0.0.1`` is the trusted 10.0.0.1 and the key is the plain IPv4 address."""
+    nets = rate_key.parse_trusted_networks("default")
+    assert rate_key.resolve_rate_client("::ffff:10.0.0.1", ["203.0.113.7"], nets, 1) == (
+        "203.0.113.7"
+    )
+    assert rate_key.resolve_rate_client("::ffff:203.0.113.9", ["198.51.100.1"], nets, 1) == (
+        "203.0.113.9"
+    )
+    assert rate_key.resolve_rate_client("10.0.0.1", ["[::ffff:198.51.100.4]:443"], nets, 1) == (
+        "198.51.100.4"
+    )
+
+
+def test_an_unattested_forwarding_peer_is_logged_once_without_the_token(
+    rate_key, monkeypatch, caplog
+):
+    """Review: an nginx/platform token mismatch put every client in nginx's single bucket
+    with no signal. One warning per process names the peer, never a token value."""
+    import logging
+
+    monkeypatch.setattr(rate_key, "RESOLVER_ENABLED", True)
+    monkeypatch.setattr(rate_key, "EDGE_TOKEN", _EDGE)
+    monkeypatch.setattr(rate_key, "TRUSTED_HOPS", 1)
+    monkeypatch.setattr(rate_key, "TRUSTED_NETWORKS", rate_key.parse_trusted_networks("default"))
+    monkeypatch.setattr(rate_key, "_unattested_warned", False)
+    caplog.set_level(logging.WARNING, logger=rate_key.__name__)
+
+    def warnings():
+        return [r for r in caplog.records if r.name == rate_key.__name__]
+
+    quiet = [
+        ("198.51.100.20", ["wrong-" + "x" * 40], ("203.0.113.7",)),  # untrusted peer
+        ("172.18.0.9", ["wrong-" + "x" * 40], ()),  # no X-Forwarded-For
+        ("172.18.0.9", [_EDGE], ("203.0.113.7",)),  # attested
+    ]
+    for peer, edge, xff in quiet:
+        req = _XffRequest(peer, *xff)
+        req.edge = edge
+        rate_key.rate_client_key(req)
+    assert warnings() == []
+    forged = "wrong-" + "x" * 40
+    for _ in range(3):
+        req = _XffRequest("172.18.0.9", "203.0.113.7")
+        req.edge = [forged]
+        assert rate_key.rate_client_key(req) == "172.18.0.9"
+    records = warnings()
+    assert len(records) == 1
+    text = records[0].getMessage()
+    assert "172.18.0.9" in text and "PLATFORM_EDGE_TOKEN" in text
+    assert forged not in text and _EDGE not in text
+    # Not even a prefix of either token (hospital delta review of #1764).
+    assert forged[:8] not in text and _EDGE[:8] not in text
+
+
 def test_without_the_variable_the_previous_key_is_kept(rate_key, monkeypatch):
     """Owner decision 2026-12-06 (lab 1764-v1): on Railway the resolver would key on a Railway
     edge node, so it is opt-in. Unset keeps the old, forgeable key: that gap stays open."""
@@ -507,6 +608,69 @@ def test_non_uuid_supplier_filter_returns_no_products_without_a_query(market, mo
     assert out == {"products": [], "count": 0} and calls == []
 
 
+class _WriteConn(_Conn):
+    async def fetchval(self, sql, *args):
+        self.calls.append(("fetchval", sql, args))
+        return _U
+
+    async def execute(self, sql, *args):
+        self.calls.append(("execute", sql, args))
+
+
+def _procurement(market, monkeypatch, **extra):
+    calls: list = []
+
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def tenant_connection(_tenant):
+        yield _WriteConn(calls)
+
+    monkeypatch.setattr(market, "tenant_connection", tenant_connection)
+    monkeypatch.setattr(market.market_db_authz, "DATABASE_URL", None)
+    item = {"product_name": "urea", "quantity": 2, "max_unit_price_usd": 1}
+    args = {"tenant_id": _U, "items": [dict(item, **extra.pop("item", {}))], **extra}
+    return calls, asyncio.run(market.tool_create_procurement(args))
+
+
+@pytest.mark.parametrize("product_id", ["deeptest", "1234", "8c2f1d4e-7b3a", 42, 0, False])
+def test_non_uuid_procurement_product_is_422_before_any_write(market, monkeypatch, product_id):
+    """Review of #1764: items[].product_id reached `$3::uuid` unvalidated ⇒ asyncpg DataError
+    ⇒ 500 on POST /v1/procurement."""
+    with pytest.raises(HTTPException) as exc:
+        _procurement(market, monkeypatch, item={"product_id": product_id})
+    assert exc.value.status_code == 422
+    assert "product_id" in exc.value.detail
+
+
+@pytest.mark.parametrize("spelling", ["{" + _U + "}", "urn:uuid:" + _U, _U.upper()])
+def test_procurement_product_ids_are_bound_in_canonical_form(market, monkeypatch, spelling):
+    calls, out = _procurement(market, monkeypatch, item={"product_id": spelling})
+    assert out["item_count"] == 1
+    (item_insert,) = [a for k, sql, a in calls if "market_procurement_items" in sql]
+    assert item_insert[2] == _U
+
+
+def test_procurement_without_a_product_id_still_binds_null(market, monkeypatch):
+    calls, _ = _procurement(market, monkeypatch, item={"product_id": ""})
+    (item_insert,) = [a for k, sql, a in calls if "market_procurement_items" in sql]
+    assert item_insert[2] is None
+
+
+@pytest.mark.parametrize("field_id", ["f" * 51, 7, ["fld_1"]])
+def test_procurement_field_id_that_cannot_name_a_field_is_422(market, monkeypatch, field_id):
+    """field_id is a VARCHAR(50) text key into fields(field_id), not a UUID."""
+    with pytest.raises(HTTPException) as exc:
+        _procurement(market, monkeypatch, field_id=field_id)
+    assert exc.value.status_code == 422
+
+
+def test_procurement_keeps_text_field_ids(market, monkeypatch):
+    calls, _ = _procurement(market, monkeypatch, field_id="fld_north_7")
+    (order_insert,) = [a for k, sql, a in calls if "INSERT INTO market_procurement_orders" in sql]
+    assert order_insert[1] == "fld_north_7"
+
+
 # ── DT-06 (platform command store) ─────────────────────────────────────────
 
 
@@ -555,6 +719,37 @@ def test_secret_guard_reads_assignments_in_config_files(tmp_path, name):
 def test_secret_guard_leaves_templates_and_prose_alone(tmp_path, name):
     run = _guard_repo(tmp_path, name, "JWT_SECRET=changeme-your-secret-here\n")
     assert run.returncode == 0, run.stdout + run.stderr
+
+
+_PEM = (
+    "-----BEGIN "
+    + "PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END "
+    + "PRIVATE KEY-----\n"
+)
+
+
+@pytest.mark.parametrize("name", ["jwt.pem.template", "deploy.vars.sample", "key.dist", "a.tmpl"])
+def test_secret_guard_still_finds_private_keys_in_templates(tmp_path, name):
+    """Review of #1764: the template exemption must cover only the KEY=VALUE scan. On main a
+    `.template` file was scanned for embedded keys; it still is."""
+    run = _guard_repo(tmp_path, name, _PEM)
+    assert run.returncode != 0, run.stdout
+    assert "embedded private key" in (run.stdout + run.stderr)
+
+
+@pytest.mark.parametrize("name", [".env.template", "jwt.conf.sample"])
+def test_secret_guard_still_finds_jwt_public_key_placeholders_in_templates(tmp_path, name):
+    run = _guard_repo(tmp_path, name, "JWT_PUBLIC_KEY=placeholder\n")
+    assert run.returncode != 0, run.stdout
+    assert "JWT placeholder" in (run.stdout + run.stderr)
+
+
+def test_secret_guard_reads_the_edge_token(tmp_path):
+    run = _guard_repo(
+        tmp_path, "gpu-build.vars", "PLATFORM_EDGE_TOKEN=" + "k3P9vQ2mZx7rT4wL" * 3 + "\n"
+    )
+    assert run.returncode != 0, run.stdout
+    assert "PLATFORM_EDGE_TOKEN" in (run.stdout + run.stderr)
 
 
 def test_secret_guard_still_accepts_references(tmp_path):
