@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7885,
+    "files_scanned": 7886,
     "files_by_kind": {
       "backend": 1321,
       "database": 376,
       "governance": 92,
       "mobile": 427,
       "other": 2286,
-      "tests": 2797,
+      "tests": 2798,
       "web": 586
     },
-    "unmapped_artifacts": 3746,
+    "unmapped_artifacts": 3747,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
-      "python_functional": 4305,
+      "python_functional": 4306,
       "raw": 3580
     },
-    "test_dependency_files": 2142,
-    "test_dependency_edges": 5890,
-    "test_dependency_bounded_files": 1236,
+    "test_dependency_files": 2143,
+    "test_dependency_edges": 5892,
+    "test_dependency_bounded_files": 1237,
     "test_dependency_unresolved_relations": 591
   },
   "capabilities": [
@@ -47877,6 +47877,10 @@
     },
     {
       "path": "tests_v9/test_raster_geoparquet_export_live_pg.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_raster_geoparquet_export_route.py",
       "kind": "tests"
     },
     {
@@ -97516,6 +97520,24 @@
           "source": "services/raster-service/db_persist.py",
           "kind": "import",
           "line": 65
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_raster_geoparquet_export_route.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/raster-service/db_persist.py",
+          "kind": "import",
+          "line": 35
+        },
+        {
+          "source": "services/raster-service/routers/fields.py",
+          "kind": "import",
+          "line": 36
         }
       ],
       "unresolved": []

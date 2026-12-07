@@ -13784,6 +13784,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_raster_geoparquet_export_route.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_raster_invalidation_redis_acl.py",
     "kind": "tests"
   },
