@@ -287,6 +287,9 @@
       "v297_hydraulic_source_node_water_source.sql",
       "v298_aquifer_reservation_settlement_guard.sql",
       "v304_water_ledger_rain_provenance.sql",
+      "v301_calibration_evidence_review_boundary.sql",
+      "v302_irrigation_raw_calibration_activation.sql",
+      "v303_stress_cohort_calibration_review.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -2005,14 +2008,14 @@
   ],
   "schema_version": 1,
   "summary": {
-    "manifest_entries": 288,
+    "manifest_entries": 291,
     "manifest_missing_count": 0,
     "policies": 244,
     "production_certified": false,
     "rls_enabled": 237,
     "rls_forced": 218,
     "runtime_verified": false,
-    "sql_files": 318,
+    "sql_files": 324,
     "tables": 367,
     "tenant_rls_gaps": 139,
     "tenant_tables": 348,
@@ -2478,9 +2481,12 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/routers/calibration.py"
+        "services/sahool-platform/api/calibration_ingest.py",
+        "services/sahool-platform/api/routers/calibration.py",
+        "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py"
       ],
       "code_writers": [
+        "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/routers/calibration.py"
       ],
       "created_in": "v84_calibration_audit.sql",
@@ -2508,7 +2514,9 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/routers/calibration.py"
+        "services/sahool-platform/api/calibration_ingest.py",
+        "services/sahool-platform/api/routers/calibration.py",
+        "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/routers/calibration.py",
@@ -4167,6 +4175,7 @@
         "services/raster-service/db_persist.py",
         "services/raster-service/follow_up_runtime.py",
         "services/raster-service/routers/follow_up.py",
+        "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_water_state.py",
         "services/sahool-platform/api/field_aggregate_ports.py",
         "services/sahool-platform/api/field_context.py",
@@ -4183,6 +4192,7 @@
         "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/automation.py",
         "services/sahool-platform/api/routers/break_glass.py",
+        "services/sahool-platform/api/routers/calibration.py",
         "services/sahool-platform/api/routers/crop_twin.py",
         "services/sahool-platform/api/routers/drawing_features.py",
         "services/sahool-platform/api/routers/economics.py",
@@ -4203,6 +4213,7 @@
         "services/sahool-platform/api/routers/internal_service.py",
         "services/sahool-platform/api/routers/irrigation.py",
         "services/sahool-platform/api/routers/irrigation_mpc.py",
+        "services/sahool-platform/api/routers/learning.py",
         "services/sahool-platform/api/routers/learning_summary.py",
         "services/sahool-platform/api/routers/market.py",
         "services/sahool-platform/api/routers/nl_gis.py",
@@ -6561,6 +6572,7 @@
       "code_readers": [
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/routers/agro_intelligence.py",
+        "services/sahool-platform/api/routers/learning.py",
         "services/sahool-platform/api/routers/recommendations.py"
       ],
       "code_writers": [
@@ -7135,6 +7147,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_water_state.py",
         "services/sahool-platform/api/field_aggregate_ports.py",
         "services/sahool-platform/api/field_context.py",
@@ -7147,6 +7160,7 @@
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/routers/harvest_traceability.py",
         "services/sahool-platform/api/routers/indicators.py",
+        "services/sahool-platform/api/routers/learning.py",
         "services/sahool-platform/api/routers/operational_truth.py",
         "services/sahool-platform/api/routers/phenology.py",
         "services/sahool-platform/api/routers/reports.py",

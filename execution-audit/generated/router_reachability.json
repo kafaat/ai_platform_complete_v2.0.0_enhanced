@@ -739,7 +739,7 @@
     },
     {
       "kind": "router",
-      "line": 32,
+      "line": 50,
       "module": "services.sahool-platform.api.routers.calibration",
       "node_id": "services.sahool-platform.api.routers.calibration:router",
       "route_count": 14,
@@ -1459,7 +1459,7 @@
     },
     {
       "kind": "router",
-      "line": 32,
+      "line": 35,
       "module": "services.sahool-platform.api.routers.learning",
       "node_id": "services.sahool-platform.api.routers.learning:router",
       "route_count": 5,
@@ -1567,7 +1567,7 @@
     },
     {
       "kind": "router",
-      "line": 20,
+      "line": 22,
       "module": "services.sahool-platform.api.routers.nutrients",
       "node_id": "services.sahool-platform.api.routers.nutrients:router",
       "route_count": 1,
@@ -3189,7 +3189,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "1770ae4f533a6e421982b10658882f397935ef9eff1218fe12dca28a12fd7b6a",
+  "inventory_sha256": "21a474475ad14d191c32e1f02ebecac7ce2fcc9b74971220cee4f39f31f27d49",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -3735,7 +3735,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 32,
+      "line": 50,
       "module": "services.sahool-platform.api.routers.calibration",
       "node_id": "services.sahool-platform.api.routers.calibration:router",
       "route_count": 14,
@@ -4535,7 +4535,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 32,
+      "line": 35,
       "module": "services.sahool-platform.api.routers.learning",
       "node_id": "services.sahool-platform.api.routers.learning:router",
       "route_count": 5,
@@ -4655,7 +4655,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 20,
+      "line": 22,
       "module": "services.sahool-platform.api.routers.nutrients",
       "node_id": "services.sahool-platform.api.routers.nutrients:router",
       "route_count": 1,

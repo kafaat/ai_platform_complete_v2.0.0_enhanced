@@ -5078,25 +5078,6 @@
     },
     {
       "approval_required": false,
-      "capability_id": "sahool-platform.calibration.region.adapt",
-      "consumers": [
-        "frontend"
-      ],
-      "curated": false,
-      "derived_from": "route",
-      "entrypoints": [
-        "POST /api/v1/calibration/{region}/adapt"
-      ],
-      "idempotency_required": false,
-      "kind": "command",
-      "owner": "sahool-platform",
-      "producer": "sahool-platform",
-      "required_context": [
-        "tenant"
-      ]
-    },
-    {
-      "approval_required": false,
       "capability_id": "sahool-platform.calibration.region.adapt-from-evidence",
       "consumers": [
         "frontend"
@@ -5144,7 +5125,6 @@
       "derived_from": "route",
       "entrypoints": [
         "GET /api/v1/calibration/{region}/evidence/persisted",
-        "POST /api/v1/calibration/{region}/evidence",
         "POST /api/v1/calibration/{region}/evidence/review"
       ],
       "idempotency_required": false,
@@ -17923,20 +17903,20 @@
   ],
   "counts": {
     "backend_components": 33,
-    "capabilities": 845,
+    "capabilities": 844,
     "capabilities_approval_gated": 6,
     "capabilities_field_scoped": 100,
     "capabilities_idempotent": 76,
     "capabilities_season_scoped": 10,
-    "capabilities_tenant_scoped": 482,
+    "capabilities_tenant_scoped": 481,
     "components": 37,
     "cross_service_duplicate_method_paths": 12,
     "duplicate_groups_classified": 12,
     "indicator_products": 34,
     "ownership_conflicts": 0,
-    "route_rows": 1181,
+    "route_rows": 1179,
     "ui_waivers": 54,
-    "unique_method_path": 1058
+    "unique_method_path": 1056
   },
   "cross_service_duplicate_method_paths": [
     {
@@ -18198,7 +18178,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "c8eab4db2d2427f97ca5edd064960d110cd9af00e73285214715f7c418d9f9dd",
+  "fingerprint": "2e4a0fa39d00fd13aed74493abaae2082d26cbaf364ff72f9d8afd30877c6df5",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18252,16 +18232,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1177,
+      "edge_count": 1188,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 47,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 645,
+        "READS": 655,
         "ROUTES_TO": 82,
-        "WRITES": 396
+        "WRITES": 397
       }
     },
     "u3_wiring_ownership": {
