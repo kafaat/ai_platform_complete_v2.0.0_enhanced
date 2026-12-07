@@ -2053,7 +2053,7 @@
     },
     {
       "kind": "router",
-      "line": 52,
+      "line": 47,
       "module": "services.sahool-platform.api.routers.weather",
       "node_id": "services.sahool-platform.api.routers.weather:router",
       "route_count": 29,
@@ -2511,7 +2511,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 75,
+  "include_edge_count": 76,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -3072,6 +3072,15 @@
       "target": null
     },
     {
+      "expression": "weather.router",
+      "line": 36,
+      "module": "services/sahool-platform/tests/test_weather_operator_contracts.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.sahool-platform.tests.test_weather_operator_contracts:<dynamic-source>",
+      "target": null
+    },
+    {
       "expression": "season_router",
       "line": 52,
       "module": "services/scout-ingest-service/main.py",
@@ -3189,7 +3198,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "1770ae4f533a6e421982b10658882f397935ef9eff1218fe12dca28a12fd7b6a",
+  "inventory_sha256": "08d1d0da31a183c05c8e7d31c260269aebe28fffd3d5d6f8436772d0241abd5d",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -5195,7 +5204,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 52,
+      "line": 47,
       "module": "services.sahool-platform.api.routers.weather",
       "node_id": "services.sahool-platform.api.routers.weather:router",
       "route_count": 29,
@@ -5590,7 +5599,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 69,
+  "unresolved_include_count": 70,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -6063,6 +6072,14 @@
       "module": "services.sahool-platform.tests.test_w4_09_retired_dead_routes",
       "source": null,
       "target_expression": "router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/sahool-platform/tests/test_weather_operator_contracts.py",
+      "line": 36,
+      "module": "services.sahool-platform.tests.test_weather_operator_contracts",
+      "source": null,
+      "target_expression": "weather.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",
