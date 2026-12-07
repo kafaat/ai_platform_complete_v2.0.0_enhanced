@@ -1424,7 +1424,11 @@ class AnalyticsExportUnavailable(Exception):
 
 
 async def fetch_field_analytics_for_export(
-    *, tenant_id: str | None, field_ids: list[str] | None = None, limit: int = 10000
+    *,
+    tenant_id: str | None,
+    field_ids: list[str] | None = None,
+    limit: int = 10000,
+    include_raster_assets: bool = True,
 ) -> list[dict]:
     """Fetch field/raster rows for GeoParquet export.
 
@@ -1452,6 +1456,19 @@ async def fetch_field_analytics_for_export(
         WHERE f.tenant_id = $1::uuid
           AND ($2::text[] IS NULL OR f.field_id = ANY($2::text[]))
         ORDER BY f.field_id, ra.acquisition_date DESC NULLS LAST
+        LIMIT $3
+    """
+    if not include_raster_assets:
+        # One row per field, geometry only (the request's include_raster_assets=false).
+        sql = """
+        SELECT
+          f.field_id::text AS field_id,
+          f.tenant_id::text AS tenant_id,
+          COALESCE(ST_AsGeoJSON(f.geom)::jsonb, f.geometry) AS geometry
+        FROM fields f
+        WHERE f.tenant_id = $1::uuid
+          AND ($2::text[] IS NULL OR f.field_id = ANY($2::text[]))
+        ORDER BY f.field_id
         LIMIT $3
     """
     try:

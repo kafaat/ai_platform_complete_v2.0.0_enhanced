@@ -36,7 +36,14 @@ try:
 except ImportError:  # pragma: no cover - integration environments install it
     asyncpg = pytest.importorskip("asyncpg", reason="asyncpg is not installed")
 
-_SKIP_WITHOUT_DB = pytest.mark.skipif(not _DSN, reason="TEST_DATABASE_URL is not set")
+# On a certifying runner (ci.yml's shared integration step, scripts/lab/run.sh) a missing
+# database is a failure, not a green skip.
+CERTIFICATION_REQUIRED = os.getenv("RASTER_GEOPARQUET_EXPORT_CERTIFICATION_REQUIRED") == "1"
+if CERTIFICATION_REQUIRED and not _DSN:
+    raise RuntimeError("RASTER_GEOPARQUET_EXPORT_CERTIFICATION_REQUIRED=1 needs TEST_DATABASE_URL")
+_SKIP_WITHOUT_DB = pytest.mark.skipif(
+    not _DSN and not CERTIFICATION_REQUIRED, reason="TEST_DATABASE_URL is not set"
+)
 
 _POLYGON = {
     "type": "Polygon",
@@ -98,7 +105,10 @@ def test_export_returns_seeded_fields_with_geojson(monkeypatch):
                 tenant_id=tenant, field_ids=[json_only]
             )
             other = await db_persist.fetch_field_analytics_for_export(tenant_id=str(uuid.uuid4()))
-            return rows, only, other
+            bare = await db_persist.fetch_field_analytics_for_export(
+                tenant_id=tenant, include_raster_assets=False
+            )
+            return rows, only, other, bare
         finally:
             await admin.execute(
                 "DELETE FROM raster_assets WHERE field_id = ANY($1::varchar[])",
@@ -109,7 +119,7 @@ def test_export_returns_seeded_fields_with_geojson(monkeypatch):
             )
             await admin.close()
 
-    rows, only, other = asyncio.run(scenario())
+    rows, only, other, bare = asyncio.run(scenario())
     assert sorted(r["field_id"] for r in rows) == sorted([with_geom, json_only])
     by_field = {r["field_id"]: r for r in rows}
     for row in rows:
@@ -123,6 +133,9 @@ def test_export_returns_seeded_fields_with_geojson(monkeypatch):
     assert by_field[with_geom]["cog_uri"] == "s3://probe/own.tif"
     assert [r["field_id"] for r in only] == [json_only]
     assert other == []
+    # include_raster_assets=false: one geometry row per field, no raster columns.
+    assert sorted(r["field_id"] for r in bare) == sorted([with_geom, json_only])
+    assert all("cog_uri" not in r and isinstance(r["geometry"], dict) for r in bare)
 
 
 def test_export_query_failure_raises_instead_of_an_empty_success(monkeypatch):

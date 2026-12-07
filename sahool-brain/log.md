@@ -11156,3 +11156,7 @@ The full local unit run exposed two additional test defects. The requirements co
   - `fetch_field_analytics_for_export` يرفع `AnalyticsExportUnavailable` حين تكون القاعدة مُهيّأة ويفشل الاتّصال أو الاستعلام، و`POST /v1/fields/analytics/geoparquet/export` يعيد 503؛ بلا قاعدة مُهيّأة يبقى `[]` (الوضع المقصود).
   - الاختبار الحيّ: `trg_fields_sync_geom` يملأ `geom` عند الإدراج، فكان صفّ «GeoJSON فقط» يحمل `geom` ولا يمرّ بفرع `f.geometry`. صار يُفرَّغ `geom` بعد الإدراج (المشغّل لا يعمل إلّا على `UPDATE OF geometry`) وبهندسة مميَّزة، ويُزرع أصل نقطيّ لمستأجر آخر على الحقل نفسه.
   - تكذيب: حذف `COALESCE`، أو شرط `ra.tenant_id = f.tenant_id`، أو إعادة `return []` في `except` — كلٌّ يُحمِّر اختباراً.
+- **#1771 بعد إيصال المختبر 1771-v1 (lab #315، PASS على `33deec30`):**
+  - الاختبار الحيّ كانت تجمعه خطوة `pytest -m integration` المشتركة في `ci.yml` لكنّه يُتخطّى بصمت بلا قاعدة؛ صار مفتاح `RASTER_GEOPARQUET_EXPORT_CERTIFICATION_REQUIRED=1` في تلك الخطوة وفي `scripts/lab/run.sh` يجعل غياب `TEST_DATABASE_URL` فشلاً.
+  - حقل الطلب `include_raster_assets` كان لا يُقرأ؛ صار `false` يُرجِع صفّ هندسة واحداً لكلّ حقل بلا أعمدة الأصول النقطيّة (اختبار حيّ).
+  - ملاحظة المختبر عن ابتلاع الأخطاء أُصلحت قبلها (`AnalyticsExportUnavailable` ← 503).

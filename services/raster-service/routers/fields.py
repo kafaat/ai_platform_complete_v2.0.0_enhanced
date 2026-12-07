@@ -793,7 +793,9 @@ async def export_field_analytics_geoparquet(
 
     try:
         rows = await db_persist.fetch_field_analytics_for_export(
-            tenant_id=tenant_id, field_ids=req.field_ids
+            tenant_id=tenant_id,
+            field_ids=req.field_ids,
+            include_raster_assets=req.include_raster_assets,
         )
     except db_persist.AnalyticsExportUnavailable as e:
         raise HTTPException(503, "تعذّر قراءة الحقول للتصدير — أعد المحاولة لاحقاً") from e
