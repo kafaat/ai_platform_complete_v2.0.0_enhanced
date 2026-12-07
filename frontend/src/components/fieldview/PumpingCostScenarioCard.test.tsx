@@ -32,10 +32,20 @@ function fillGrid() {
   fireEvent.change(screen.getByLabelText('نوع المدخلات'), { target: { value: 'synthetic' } });
 }
 
-const response = { data: { water_cost_scenario: {
+const submittedInputs = {
+  pumped_m3_per_ha: 3000, well_depth_m: 100, pump_type: 'grid',
+  grid_price_usd_per_kwh: 0.2, grid_efficiency: 0.8, input_basis: 'synthetic',
+  source_ref: 'fixture:pivot-a',
+};
+const response = { data: { area_ha: 50, water_cost_scenario: {
   status: 'estimated', currency: 'USD', scope: 'well_pumping_only', included_in_feasibility: false,
+  source_ref: submittedInputs.source_ref, input_basis: submittedInputs.input_basis,
+  inputs: submittedInputs,
   estimate: { total_m3: 150000, cost_low_usd: 9195, cost_mid_usd: 10215, cost_high_usd: 12255 },
 } } };
+const scenarioResponse = (changes: Record<string, unknown>) => ({
+  ...response.data, water_cost_scenario: { ...response.data.water_cost_scenario, ...changes },
+});
 
 describe('pumping cost scenario', () => {
   beforeEach(() => {
@@ -76,6 +86,46 @@ describe('pumping cost scenario', () => {
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.queryByLabelText('سعر الكهرباء (USD/kWh)')).toBeNull();
     expect(screen.getByLabelText(/قبل فاقد الغبار.*100 متر/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['wrong field area', { ...response.data, area_ha: 180 }],
+    ['wrong source', scenarioResponse({
+      source_ref: 'fixture:pivot-b',
+      inputs: { ...submittedInputs, source_ref: 'fixture:pivot-b' },
+    })],
+    ['wrong input basis', scenarioResponse({
+      input_basis: 'operator_estimate',
+      inputs: { ...submittedInputs, input_basis: 'operator_estimate' },
+    })],
+    ['wrong pump', scenarioResponse({ inputs: { ...submittedInputs, pump_type: 'diesel' } })],
+    ['wrong well depth', scenarioResponse({ inputs: { ...submittedInputs, well_depth_m: 200 } })],
+    ['wrong seasonal volume', scenarioResponse({ inputs: { ...submittedInputs, pumped_m3_per_ha: 4000 } })],
+    ['missing input echo', scenarioResponse({ inputs: undefined })],
+    ['extra input', scenarioResponse({ inputs: { ...submittedInputs, unsubmitted: 1 } })],
+    ['stale failure', scenarioResponse({
+      status: 'not_evaluated', estimate: undefined, source_ref: 'fixture:pivot-b',
+    })],
+  ])('withholds a response with %s even on the current request', async (_, data) => {
+    mocks.post.mockResolvedValue({ data });
+    renderCard();
+    await screen.findByRole('button', { name: 'احسب تكلفة الضخ' });
+    fillGrid();
+    fireEvent.click(screen.getByText('احسب تكلفة الضخ'));
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('accepts not_evaluated only when the subject matches', async () => {
+    mocks.post.mockResolvedValue({ data: scenarioResponse({
+      status: 'not_evaluated', estimate: undefined, reason: 'invalid scenario',
+    }) });
+    renderCard();
+    await screen.findByRole('button', { name: 'احسب تكلفة الضخ' });
+    fillGrid();
+    fireEvent.click(screen.getByText('احسب تكلفة الضخ'));
+    expect(await screen.findByRole('status')).toHaveTextContent('لم يكتمل تقييم تكلفة الضخ.');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('does not submit after the authenticated scope changes', async () => {
