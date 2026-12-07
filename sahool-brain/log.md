@@ -11290,3 +11290,86 @@ The full local unit run exposed two additional test defects. The requirements co
 - **الإصلاح:** `shared/mlops/runtime.py` يُدخل القرار في `promotion_id`؛ `services/sahool-platform/api/phase_runtime_store.py` لا يحرّك الاسم المستعار إن وُجد صفّ promote سابق للاسم والزوج نفسيهما بمعرّف آخر (سجلّات ما قبل التغيير). إعادة الإرسال الحرفيّة تشتقّ المعرّف نفسه فلا تُدرَج ولا تحرّك.
 - **الشهود (PG16 محلّي، دور مقيَّد، الشهادة مفروضة):** 16 ناجحاً في `tests_v9/test_phase10_atomic_runtime_live_pg.py`. ثلاث طفرات مقتولة: حذف القرار من الهويّة · حذف حارس الهويّة الأقدم · تحريك الاسم دون شرط الإدراج.
 - **باقٍ مفتوحاً:** إعادة الترقية بعد rollback بالمدخلات نفسها لا تتميّز عن إعادة الإرسال دون معرّف دورة.
+## 2026-12-07 — إصلاح استعلام تصدير GeoParquet في raster-service (P1 من المختبر)
+
+- **المصدر:** بلاغ المختبر (عبر S1) لمؤلّف #1747/#1762: الخطأ على main `33e7022c` وفي رأسي الفرعين.
+- **ما تغيّر:** `services/raster-service/db_persist.py` (`field_id` + هندسة GeoJSON موحّدة + فكّ jsonb) واختبار حيّ جديد. فرع مستقلّ عن main لأنّ #1762 مكدّس على #1747 ولن يُدمج قبله.
+- سُجّلت `RASTER-GEOPARQUET-EXPORT-QUERY-REJECTED-RETURNS-EMPTY-01` (fixed).
+- **#1771 بعد مراجعة المستشفى (PASS على `33deec30` مع ملاحظات):**
+  - `fetch_field_analytics_for_export` يرفع `AnalyticsExportUnavailable` حين تكون القاعدة مُهيّأة ويفشل الاتّصال أو الاستعلام، و`POST /v1/fields/analytics/geoparquet/export` يعيد 503؛ بلا قاعدة مُهيّأة يبقى `[]` (الوضع المقصود).
+  - الاختبار الحيّ: `trg_fields_sync_geom` يملأ `geom` عند الإدراج، فكان صفّ «GeoJSON فقط» يحمل `geom` ولا يمرّ بفرع `f.geometry`. صار يُفرَّغ `geom` بعد الإدراج (المشغّل لا يعمل إلّا على `UPDATE OF geometry`) وبهندسة مميَّزة، ويُزرع أصل نقطيّ لمستأجر آخر على الحقل نفسه.
+  - تكذيب: حذف `COALESCE`، أو شرط `ra.tenant_id = f.tenant_id`، أو إعادة `return []` في `except` — كلٌّ يُحمِّر اختباراً.
+- **#1771 بعد إيصال المختبر 1771-v1 (lab #315، PASS على `33deec30`):**
+  - الاختبار الحيّ كانت تجمعه خطوة `pytest -m integration` المشتركة في `ci.yml` لكنّه يُتخطّى بصمت بلا قاعدة؛ صار مفتاح `RASTER_GEOPARQUET_EXPORT_CERTIFICATION_REQUIRED=1` في تلك الخطوة وفي `scripts/lab/run.sh` يجعل غياب `TEST_DATABASE_URL` فشلاً.
+  - حقل الطلب `include_raster_assets` كان لا يُقرأ؛ صار `false` يُرجِع صفّ هندسة واحداً لكلّ حقل بلا أعمدة الأصول النقطيّة (اختبار حيّ).
+  - ملاحظة المختبر عن ابتلاع الأخطاء أُصلحت قبلها (`AnalyticsExportUnavailable` ← 503).
+- 2026-12-03 · [#1742](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1742) · غطّى اختبار PostgreSQL سباق حمولتين مختلفتين على مفتاح WX-10 نفسه. فشلت الحالة الجديدة عند تعطيل شرط التجزئة، ونجح 118 اختبارًا بعد إعادته. الفجوة `WX10-CONCURRENT-IDEMPOTENCY-PAYLOAD-CONFLICT-COVERAGE-01`.
+### 2026-12-05 — مراجعة حزمة تتبّع المسارات الخارجيّة والتحقّق منها
+
+- **المصدر:** `SAHOOL_API_Route_Trace_Evidence_2026-12-05.zip` من المالك على `33e7022c` (main). فُكَّت في مجلّد معزول، ولم يُشغَّل أيّ سكربت منها. البصمات 240/240 مطابقة.
+- **التحقّق:**
+  - ثلاثة مراجعين مستقلّين (واجهة · وساطة/روابط · Pipeline)، والقراءة من الشجرة عبر `git show`.
+  - النتائج الـ31 كلّها قائمة، وMW-06/PIPE-06 جزئيّتان لأنّ الفرق مقصود.
+  - FE-02 أسوأ ممّا وُصف: بطاقة auth لا تسأل auth أبداً، وبطاقة الإشعارات حمراء دائماً.
+  - الحرّاس الـ24 والبوّابات الثلاث أُعيد تشغيلها: كلّها 0.
+- **اكتشاف جانبيّ:** Actions متوقّف على مستوى المستودع منذ 2026-12-04T04:54Z (`ACTIONS-NOT-RUNNING-REPO-WIDE-SINCE-20261204-01`).
+- **الفرع `claude/route-audit-fixes-20261205`:**
+  - MW-01 مع اختبار preflight (PFE-03)؛
+  - MW-02 وكيل Vite؛
+  - FE-02 جزء الواجهة؛
+  - DOC-LEGACY وسم اللقطة التاريخيّة؛
+  - تصلّب s0_s12.
+- **الفجوات:** ثماني مداخل أعلاه في `gaps/registry.md`.
+- **ما لم يحدث:** لا دمج ولا نشر ولا تعديل Railway.
+
+### 2026-12-05 — الحزمة التراكميّة لتدقيقَي 2026-12-04: تحقّق وإصلاح
+
+- **المصدر:** `SAHOOL_Cumulative_Audit_2026-12-05.zip` على `33e7022c`، وطابقت 75/75 بصمة. لم يُشغَّل منها شيء.
+- **التحقّق:**
+  - ثلاثة مراجعين مستقلّين للبنود الـ25. كلّها قائمة، وبعضها أوسع ممّا قيل: SERVICE-NAMING-01 = 18 إحالة لا 17، وDB-NAME-05 في موضعين.
+  - RUN-01/02/03 مؤكَّدة بقراءة Railway.
+- **أُصلح على الفرع:**
+  - AG-01/02 مع AG-05 للويب؛
+  - SIM-01؛
+  - DATA-02؛
+  - DEP-01؛
+  - AI-OV-02؛
+  - SERVICE-NAMING-02؛
+  - DB-NAME-01.
+  - لكلّ إصلاح شاهد أحمر على الأساس.
+- **قرار مالك:** AG-03/04/06، SERVICE-NAMING-01/03/04، DB-NAME-02/05، DB-INDEX-03، RUN-01/02/03، DATA-01/03 (مفروزة سلفاً)، SIM-02، AI-OV-03.
+- **ما لم يحدث:** لا دمج ولا نشر ولا تعديل Railway ولا ترحيل.
+
+### 2026-12-05 — الجولة الثالثة (20 بنداً): تحقّق وإصلاح على #1755
+
+- **المصدر:** `SAHOOL_Cumulative_Audit_R3_2026-12-05.zip` على `33e7022c`، وطابقت 241/241 بصمة، وملف Excel مطابق للمرفق. لم يُشغَّل منها شيء.
+- **التحقّق:** ثلاثة مراجعين مستقلّين في أشجار عمل منفصلة. البنود العشرون قائمة.
+- **أُصلح على الفرع (13 بنداً):**
+  - AS-01؛
+  - AA-02؛
+  - AA-03 (مُثبَت على PostgreSQL 16 بدور NOBYPASSRLS)؛
+  - ERP-K-01؛
+  - ERP-K-02 جزئيّاً؛
+  - RS-EDGE-01؛
+  - BOT-C01 وBOT-C02؛
+  - FM-01؛
+  - التوثيق: AA-01، AA-06، RS-DOC-01، FM-DOC-01/02، DOC-01.
+  - FM-02 وُسِم أرشيفاً.
+- **قرار مالك:** AS-02، RC-01، AA-04/05، ومنع التكرار لدى ERPNext. القرارات الأربعة المعلّقة على #1755 (SAVI/NDWI/RECI وحقول خضرة الجوال) بانتظار المالك.
+- **إيصال المختبر 1755-v1:** FAIL بسبب تنسيق `tests/architecture/test_runtime_probe_batch.py` وحده، وصُحِّح في هذه الدفعة.
+- **ما لم يحدث:** لا دمج ولا نشر ولا تعديل Railway ولا ترحيل.
+
+### 2026-12-05 — تطبيق قرار المالك على هويّة المؤشّرات وحقول خضرة الجوال (#1755)
+
+- **القرار:** في `decisions/ledger.md` (2026-12-05).
+- **التطبيق والشواهد:**
+  - SAVI: `vegetation_runtime.py` `_PUBLISHED_AS` و`config/indicators_registry.json`؛ الشاهد `test_vegetation_event_admission.py::test_savi_key_declares_the_msavi_it_actually_carries`، أحمر على الأساس.
+  - NDWI وRECl: حالتان في `test_timeseries_honesty.py`، أحمر على الأساس.
+  - الجوال: `satellite_models.dart` و`field_indicators_panel.dart`، والاختبار `test/features/satellite/health_label_test.dart`. Flutter غير متاح في الحاوية، فلم يُشغَّل.
+- **القياس:** `indicators_registry_gate` ok، وجناح vegetation 241 ناجحاً.
+
+## 2026-12-05 — إيصال المختبر 1755-v3 (PASS على `6ff39ea3`) وملاحظتاه
+
+- **المصدر:** إيصال المختبر 1755-v3، مؤرشف في kafaat/unified-local-lab#287.
+- **الملاحظة ١:** إرجاع مدخل `savi` في `config/indicators_registry.json` وحده بقي أخضر في كلّ الفحوص. أُضيف `test_vegetation_event_admission.py::test_registry_declares_what_published_as_declares`، وهو يقارن السجلّ بـ`_PUBLISHED_AS` و`_RASTER_REAL_INDEX`. يحمرّ عند إرجاع المدخل، وأُعيد السجلّ بعد التحقّق.
+- **الملاحظة ٢:** سُجّلت فجوة `PREFLIGHT-CAPABILITY-IMPACT-HEAD-ONLY-SNAPSHOT-01`. لم يُعدَّل preflight.

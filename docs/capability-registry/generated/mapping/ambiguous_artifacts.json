@@ -1560,7 +1560,7 @@
     "candidates": [
       {
         "capability_id": "INT-001",
-        "score": 11,
+        "score": 12,
         "signals": [
           "path:openapi",
           "content:openapi"
@@ -4095,6 +4095,28 @@
         "signals": [
           "content:cog",
           "content:tilejson"
+        ]
+      },
+      {
+        "capability_id": "SAT-001",
+        "score": 9,
+        "signals": [
+          "content:sentinel",
+          "content:stac"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/raster-service/test_clp_encoding_contract.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SAT-005",
+        "score": 12,
+        "signals": [
+          "content:cloud mask",
+          "content:scl"
         ]
       },
       {
@@ -6773,6 +6795,29 @@
           "content:forecast",
           "content:Weather forecast",
           "dedup:Weather forecast=weather forecast"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_weather_replay_http_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "WX-003",
+        "score": 11,
+        "signals": [
+          "content:historical weather",
+          "content:Weather history",
+          "dedup:Weather history=weather history"
+        ]
+      },
+      {
+        "capability_id": "FM-002",
+        "score": 9,
+        "signals": [
+          "content:farm",
+          "content:farms"
         ]
       }
     ]

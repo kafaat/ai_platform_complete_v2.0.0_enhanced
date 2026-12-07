@@ -6,6 +6,9 @@ services:
       - .:/workspace
     entrypoint: ["python", "scripts/ci/runtime_probe_batch.py"]
     profiles: ["runtime-verification"]
+    # DEP-01 (audit 2026-12-05): without this the verifier lands on <project>_default while
+    # every probe target is only on sahool-internal (v9), so target DNS cannot resolve.
+    networks: [sahool-internal]
 
   functional-runtime-verifier:
     image: python:3.12-alpine
@@ -14,3 +17,4 @@ services:
       - .:/workspace
     entrypoint: ["python", "scripts/ci/functional_probe_runner.py"]
     profiles: ["runtime-verification"]
+    networks: [sahool-internal]

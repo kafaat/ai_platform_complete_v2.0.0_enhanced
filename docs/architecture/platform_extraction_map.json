@@ -2163,7 +2163,7 @@
       "function": "delete_drawing_feature",
       "method": "DELETE",
       "path": "/api/v1/drawing-features/{feature_id}",
-      "line": 593,
+      "line": 640,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/drawing_features.py::DELETE /api/v1/drawing-features/{feature_id}::delete_drawing_feature"
@@ -2173,7 +2173,7 @@
       "function": "list_field_drawing_features",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/drawing-features",
-      "line": 374,
+      "line": 385,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/drawing_features.py::GET /api/v1/fields/{field_id}/drawing-features::list_field_drawing_features"
@@ -2183,7 +2183,7 @@
       "function": "update_drawing_feature",
       "method": "PATCH",
       "path": "/api/v1/drawing-features/{feature_id}",
-      "line": 494,
+      "line": 541,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/drawing_features.py::PATCH /api/v1/drawing-features/{feature_id}::update_drawing_feature"
@@ -2193,7 +2193,7 @@
       "function": "validate_drawing_feature_topology",
       "method": "POST",
       "path": "/api/v1/drawing-features/validate",
-      "line": 405,
+      "line": 416,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/drawing_features.py::POST /api/v1/drawing-features/validate::validate_drawing_feature_topology"
@@ -2203,7 +2203,7 @@
       "function": "create_drawing_feature",
       "method": "POST",
       "path": "/api/v1/drawing-features",
-      "line": 427,
+      "line": 438,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/drawing_features.py::POST /api/v1/drawing-features::create_drawing_feature"
@@ -4325,7 +4325,7 @@
       "function": "nl_gis_query_endpoint",
       "method": "POST",
       "path": "/api/v1/nl-gis/query",
-      "line": 325,
+      "line": 385,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/nl_gis.py::POST /api/v1/nl-gis/query::nl_gis_query_endpoint"
@@ -6126,7 +6126,7 @@
       "function": "read_historical_weather",
       "method": "GET",
       "path": "/api/v1/weather/history/records",
-      "line": 171,
+      "line": 172,
       "route_key": "api/routers/operational_truth.py::GET /api/v1/weather/history/records::read_historical_weather",
       "target_owner": "sahool-platform",
       "owner_type": "domain-owner-truth-ledger"
@@ -6136,7 +6136,7 @@
       "function": "historical_weather_coverage",
       "method": "GET",
       "path": "/api/v1/weather/history/coverage",
-      "line": 202,
+      "line": 203,
       "route_key": "api/routers/operational_truth.py::GET /api/v1/weather/history/coverage::historical_weather_coverage",
       "target_owner": "sahool-platform",
       "owner_type": "domain-owner-truth-ledger"
@@ -6146,7 +6146,7 @@
       "function": "record_erp_reconciliation",
       "method": "POST",
       "path": "/api/v1/erp/reconciliations",
-      "line": 221,
+      "line": 222,
       "route_key": "api/routers/operational_truth.py::POST /api/v1/erp/reconciliations::record_erp_reconciliation",
       "target_owner": "sahool-platform",
       "owner_type": "domain-owner-truth-ledger"
@@ -6156,7 +6156,7 @@
       "function": "list_erp_reconciliations",
       "method": "GET",
       "path": "/api/v1/erp/reconciliations",
-      "line": 304,
+      "line": 305,
       "route_key": "api/routers/operational_truth.py::GET /api/v1/erp/reconciliations::list_erp_reconciliations",
       "target_owner": "sahool-platform",
       "owner_type": "domain-owner-truth-ledger"

@@ -779,21 +779,21 @@ async def create_field_geometry_version(
 async def export_field_analytics_geoparquet(
     req: GeoParquetExportRequest, x_agent_token: str = Header(None)
 ):
-    """Export field analytics as GeoParquet when optional deps exist, else NDJSON.
-
-    GeoParquet requires pyarrow/shapely/geopandas in the production image. The
-    fallback writes an explicit NDJSON file instead of mislabeling a non-GeoParquet
-    artifact.
-    """
+    """GeoParquet if pyarrow/shapely/geopandas are installed, else an honestly labelled NDJSON."""
     _require_service_token(x_agent_token)
     tenant_id = _authenticated_tenant(req.tenant_id)  # P0-1: سياق مُصادَق فقط
     import json as _json
 
     import db_persist
 
-    rows = await db_persist.fetch_field_analytics_for_export(
-        tenant_id=tenant_id, field_ids=req.field_ids
-    )
+    try:
+        rows = await db_persist.fetch_field_analytics_for_export(
+            tenant_id=tenant_id,
+            field_ids=req.field_ids,
+            include_raster_assets=req.include_raster_assets,
+        )
+    except db_persist.AnalyticsExportUnavailable as e:
+        raise HTTPException(503, "تعذّر قراءة الحقول للتصدير — أعد المحاولة لاحقاً") from e
     safe_name = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in req.output_name)
     out_dir = os.path.join(_upload_dir(), "exports", str(tenant_id or "unknown"))
     os.makedirs(out_dir, exist_ok=True)

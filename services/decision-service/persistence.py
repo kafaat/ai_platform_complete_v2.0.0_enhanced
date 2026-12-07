@@ -2919,19 +2919,25 @@ async def create_execution_request(
     request_hash = _execution_request_hash(
         dispatch_authorization_id=dispatch_authorization_id, payload=payload
     )
+    replay_query = (
+        "SELECT * FROM decision_execution_requests WHERE tenant_id=$1::uuid AND idempotency_key=$2"
+    )
+
+    async def find_replay(conn: Any) -> dict[str, Any] | None:
+        prior = await conn.fetchrow(replay_query, tenant_id, payload.idempotency_key)
+        if prior is None:
+            return None
+        if prior["request_hash"] != request_hash:
+            return {"status": "conflict", "reason": "idempotency_key_payload_mismatch"}
+        return _authoritative_execution_request(prior, replay=True)
+
     conn = await _connect()
     try:
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant_id)
-            prior = await conn.fetchrow(
-                "SELECT * FROM decision_execution_requests WHERE tenant_id=$1::uuid AND idempotency_key=$2",
-                tenant_id,
-                payload.idempotency_key,
-            )
-            if prior:
-                if prior["request_hash"] != request_hash:
-                    return {"status": "conflict", "reason": "idempotency_key_payload_mismatch"}
-                return _authoritative_execution_request(prior, replay=True)
+            replay = await find_replay(conn)
+            if replay is not None:
+                return replay
             auth = await conn.fetchrow(
                 """SELECT a.dispatch_authorization_id,a.execution_plan_id,a.decision_id,a.status,
                           p.status AS plan_state,d.review_state,d.field_id AS decision_field_id,
@@ -2959,6 +2965,10 @@ async def create_execution_request(
                 return {"status": "conflict", "reason": "decision_id_mismatch"}
             violation = _execution_request_plan_violation(auth, payload, now=datetime.now(UTC))
             if violation:
+                # A request may have committed while we waited for the authorization lock.
+                replay = await find_replay(conn)
+                if replay is not None:
+                    return replay
                 return {"status": "conflict", "reason": violation}
             request_id = (
                 "exec_"
@@ -2987,6 +2997,10 @@ async def create_execution_request(
                 requested_by,
             )
             if row is None:
+                # The winning insert may have committed after the first replay lookup.
+                replay = await find_replay(conn)
+                if replay is not None:
+                    return replay
                 return {"status": "conflict", "reason": "execution_request_already_exists"}
             await emit_outbox_event(
                 conn,

@@ -74,10 +74,15 @@
 
 ## تحديث: محرّك القرار الموحّد (decision_engine)
 يتوّج التدفّق: `decide_for_location(location|lat/lon, elevation, soil, area)`
-يستدعي كلّ الطبقات أعلاه ويجمعها في قرار واحد (6 خطوات). نقطة الدخول
-الموحّدة للمزارع. + مورد السيول الواردة (upstream_flood) في حصاد المياه.
+يستدعي كلّ الطبقات أعلاه ويجمعها في قرار واحد (6 خطوات). + مورد السيول
+الواردة (upstream_flood) في حصاد المياه.
 
-Endpoints: GET /decision/for-location · GET /water-harvesting/upstream-flood
+> **الوضع الحاليّ (مسار legacy استشاريّ):** هذا المسار قرارٌ قواعديّ وشرح فقط؛ لا يُوزَّع
+> للتنفيذ ولا يمرّ ببوّابة الحَوكمة (`services/sahool-platform/api/routers/decision.py:3-5`).
+> المسار القانونيّ للقرار هو `core.field_intelligence_coordinator.run_field_intelligence`،
+> ويُشغَّل عبر `POST /api/v1/field-intelligence/analyze` (مهمّة غير متزامنة).
+
+Endpoints: GET /api/v1/decision/for-location · GET /api/v1/water-harvesting/upstream-flood
 
 ---
 

@@ -40,11 +40,16 @@ lib/
                              pinned legacy paths only (§3)
 ```
 
-There are 18 features. Each one has a routes file and a data API file:
+There are 28 features, all registered in `allFeatures`
+(`lib/core/routing/app_router.dart`), which is the authoritative list. Each one
+has a routes file and an API file (`data/<x>_api.dart`; realtime keeps its own
+at `realtime/realtime_api.dart`):
 
 auth · dashboard · farms · fields · satellite · irrigation · tasks · inventory ·
 equipment · devices · documents · advisor · master_data · profile ·
-operations_hub · more · field_forms · realtime
+operations_hub · more · field_forms · realtime · offline_sync · scouting ·
+alerts · weather · activities · maps · crop_season · lab_sampling · farm_book ·
+field_plans
 
 `test/core/app_router_test.dart` fails if a folder under `lib/features/` has no
 `<x>_routes.dart`, is not registered, or has no API file.

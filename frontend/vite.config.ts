@@ -37,6 +37,11 @@ export default defineConfig({
       '/api':  { target: DEV_PROXY_TARGET, changeOrigin: true },
       '/auth': { target: DEV_PROXY_TARGET, changeOrigin: true },
       '/ws':   { target: DEV_PROXY_TARGET, changeOrigin: true, ws: true },
+      // MW-02 (تدقيق تتبّع المسارات 2026-12-05): نداءان يخرجان عن /api و/auth فكانا يقعان
+      // على خادم Vite نفسه في `npm run dev`: synthesizeSpeech → POST /tts/synthesize،
+      // وفحص الجاهزيّة → GET /readyz. البوّابة الإنتاجيّة تخدمهما (location /tts/ و= /readyz).
+      '/tts':    { target: DEV_PROXY_TARGET, changeOrigin: true },
+      '/readyz': { target: DEV_PROXY_TARGET, changeOrigin: true },
     },
   },
   // DuckDB-WASM (ورشة SQL): يُستضاف ذاتيّاً عبر استيراد ?url ويُحمَّل كسولاً في chunk منفصل.

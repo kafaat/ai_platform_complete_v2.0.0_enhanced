@@ -96,19 +96,20 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 37. Field and Water twins read the active season (restricted role)
 38. Field-season state reads its platform sources (restricted role)
 39. Historical weather ingest and replay over HTTP (two tenants, restricted role)
-40. Canonical observations store (W1-11, v286, restricted role)
-41. Install pinned nats-server for the W3-01 outbox proof
-42. NATS outbox staging enablement on real PostgreSQL and JetStream (W3-01)
-43. Work order creates its field task and records the close outcome (G3, real-PG)
-44. Field task on an API-created field (G3, real-PG)
-45. Governed learning proposals are reviewed under RLS (G14, real-PG)
-46. Weather save refuses a point outside the field (G1, real-PG)
-47. Farm ledger deducts a named inventory batch once (G6, real-PG)
-48. Equipment maintenance schedule (real-PG, restricted role)
-49. Feasibility from a stored hourly schedule (real-PG, restricted role)
-50. Aquifer budget allocation (restricted role)
-51. Recommendation policy read rolls back to a savepoint (restricted role)
-52. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
+40. Drawing topology validation and save on PostGIS over HTTP (restricted role)
+41. Canonical observations store (W1-11, v286, restricted role)
+42. Install pinned nats-server for the W3-01 outbox proof
+43. NATS outbox staging enablement on real PostgreSQL and JetStream (W3-01)
+44. Work order creates its field task and records the close outcome (G3, real-PG)
+45. Field task on an API-created field (G3, real-PG)
+46. Governed learning proposals are reviewed under RLS (G14, real-PG)
+47. Weather save refuses a point outside the field (G1, real-PG)
+48. Farm ledger deducts a named inventory batch once (G6, real-PG)
+49. Equipment maintenance schedule (real-PG, restricted role)
+50. Feasibility from a stored hourly schedule (real-PG, restricted role)
+51. Aquifer budget allocation (restricted role)
+52. Recommendation policy read rolls back to a savepoint (restricted role)
+53. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
 
 The raster step loads `scripts.raster_pg.required_cases`, which requires all seven
 live cases without skips, failures or duplicates. It validates the JUnit path

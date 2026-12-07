@@ -209,8 +209,8 @@ def _mfa_required_but_missing(
     """قرار نقيّ: هل يجب رفض الدخول لأنّ دوراً حسّاساً لا يملك MFA؟
 
     يُرجِع True فقط حين يكون الفرض مُفعَّلاً والدور ضمن القائمة وMFA غير مفعّل.
-    افتراضيّاً (لا بيئة) ⇒ enforcement_enabled=False ⇒ يُرجِع False دائماً
-    (لا تغيير في السلوك، يبقى CI أخضر).
+    افتراضيّاً (لا بيئة) ⇒ ENFORCE_SENSITIVE_MFA=true ⇒ enforcement_enabled=True؛
+    يُعطَّل فقط بـENFORCE_SENSITIVE_MFA=false خارج الإنتاج (SAHOOL_ENV=production يفرضه).
     """
     if not enforcement_enabled:
         return False

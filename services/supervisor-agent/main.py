@@ -603,25 +603,47 @@ def _finite_number(value) -> float | None:
     return float(value) if math.isfinite(value) else None
 
 
+# Objective name -> (scenario field, sense). The scenario keys carry their units; the old
+# filter stripped max_/min_ and looked up "yield"/"water", absent keys read as 0, and every
+# scenario was dominated (R3 AS-01). "balanced" means the criteria _select_balanced scores.
+_OBJECTIVE_FIELDS = {
+    "max_yield": ("yield_kg_ha", "max"),
+    "max_profit": ("profit_yer_ha", "max"),
+    "min_water": ("water_mm", "min"),
+    "min_carbon": ("carbon_kg", "min"),
+}
+_BALANCED_OBJECTIVES = ("max_yield", "max_profit", "min_water")
+
+
+def _objective_criteria(objectives: list[str]) -> list[tuple[str, str]]:
+    """Scenario (field, sense) pairs for the requested objectives; unknown names add none,
+    and no known name (or "balanced") means the balanced criteria."""
+    names: list[str] = []
+    for obj in objectives or []:
+        expanded = _BALANCED_OBJECTIVES if obj == "balanced" else (obj,)
+        names.extend(n for n in expanded if n in _OBJECTIVE_FIELDS and n not in names)
+    return [_OBJECTIVE_FIELDS[n] for n in (names or _BALANCED_OBJECTIVES)]
+
+
+def _dominates(a: dict, b: dict, criteria: list[tuple[str, str]]) -> bool:
+    """a dominates b: no worse on every criterion and strictly better on at least one."""
+    strictly_better = False
+    for field, sense in criteria:
+        av, bv = a[field], b[field]
+        if (av < bv) if sense == "max" else (av > bv):
+            return False
+        if av != bv:
+            strictly_better = True
+    return strictly_better
+
+
 def _pareto_optimal(scenarios: list[dict], objectives: list[str]) -> list[dict]:
-    pareto = []
-    for s in scenarios:
-        dominated = False
-        for other in scenarios:
-            if other is s:
-                continue
-            if all(
-                other.get(obj.replace("max_", "").replace("min_", ""), 0)
-                >= s.get(obj.replace("max_", "").replace("min_", ""), 0)
-                if obj.startswith("max")
-                else other.get(obj.replace("max_", "").replace("min_", ""), 0)
-                <= s.get(obj.replace("max_", "").replace("min_", ""), 0)
-                for obj in objectives
-            ):
-                dominated = True
-                break
-        if not dominated:
-            pareto.append(s)
+    criteria = _objective_criteria(objectives)
+    pareto = [
+        s
+        for s in scenarios
+        if not any(other is not s and _dominates(other, s, criteria) for other in scenarios)
+    ]
     return sorted(pareto, key=lambda x: x["profit_yer_ha"], reverse=True)[:10]
 
 

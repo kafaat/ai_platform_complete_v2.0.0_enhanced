@@ -1,5 +1,5 @@
 {
-  "edge_count": 1176,
+  "edge_count": 1177,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -472,7 +472,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "services/actuator-service/actuator_runtime.py:2270",
+      "evidence": "services/actuator-service/actuator_runtime.py:2275",
       "from": "actuator-service",
       "from_kind": "component",
       "protocol": "nats",
@@ -532,7 +532,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/vegetation-analysis-service/vegetation_runtime.py:691",
+      "evidence": "services/vegetation-analysis-service/vegetation_runtime.py:698",
       "from": "vegetation-analysis-service",
       "from_kind": "component",
       "protocol": "nats",
@@ -3682,6 +3682,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/routers/operational_truth.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/operations.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -4809,16 +4819,6 @@
       "relation": "READS",
       "resource": "db://master_data",
       "to": "db://master_data",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://model_promotion_history_runtime",
-      "to": "db://model_promotion_history_runtime",
       "to_kind": "resource"
     },
     {
@@ -7823,6 +7823,16 @@
     },
     {
       "evidence": "services/actuator-service/actuator_runtime.py",
+      "from": "actuator-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://automation_rules",
+      "to": "db://automation_rules",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/actuator-service/test_actuator_safety_audit_20261101.py",
       "from": "actuator-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -11782,7 +11792,7 @@
     "EMITS": 3,
     "READS": 645,
     "ROUTES_TO": 82,
-    "WRITES": 395
+    "WRITES": 396
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -11797,8 +11807,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1041,
-      "resolved": 1040,
+      "observed": 1042,
+      "resolved": 1041,
       "unresolved_component_paths": 0
     }
   }

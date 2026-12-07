@@ -98,9 +98,10 @@
       "source": "real",
       "computation": {
         "kind": "raster_formula",
-        "formula_ref": "raster_quality.INDICATOR_FORMULAS.savi",
+        "formula_ref": "raster_quality.INDICATOR_FORMULAS.msavi",
         "formula_version": "1.0",
-        "raster_alias": "msavi"
+        "raster_alias": "msavi",
+        "actual_indicator": "msavi"
       },
       "unit": "",
       "range": [
@@ -109,7 +110,7 @@
       ],
       "renderable": true,
       "status": "implemented",
-      "note": "vegetation-analysis-service bridges savi to the raster msavi tile (MSAVI2, self-adjusting L) via _RASTER_REAL_INDEX."
+      "note": "Owner decision 2026-12-05 (#1755): the public key savi carries MSAVI2 (self-adjusting L) from the raster msavi product, because default ingestion produces msavi, not savi. formula_ref names the formula actually computed, and every vegetation response declares actual_indicator=msavi. Ingesting true SAVI (L=0.5) is a separate decision."
     },
     {
       "id": "gndvi",

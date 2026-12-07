@@ -380,6 +380,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/fieldsetup/SoilTestStep.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/fieldsetup/SoilTestStep.tsx",
     "kind": "web"
   },
@@ -1013,6 +1017,10 @@
   },
   {
     "path": "frontend/src/hooks/useApi.precisionCache.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/hooks/useApi.serviceHealth.test.tsx",
     "kind": "web"
   },
   {
@@ -2960,6 +2968,14 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v304_water_ledger_rain_provenance.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v304_water_ledger_rain_provenance.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v31_fields_manager.sql",
     "kind": "database"
   },
@@ -4552,6 +4568,10 @@
     "kind": "tests"
   },
   {
+    "path": "mobile/sahool_app/test/features/satellite/health_label_test.dart",
+    "kind": "tests"
+  },
+  {
     "path": "mobile/sahool_app/test/features/tasks/inspection_review_panel_test.dart",
     "kind": "tests"
   },
@@ -4685,10 +4705,6 @@
   },
   {
     "path": "services/actuator-service/test_actuator_safety.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/actuator-service/test_actuator_safety_audit_20261101.py",
     "kind": "tests"
   },
   {
@@ -5976,6 +5992,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_landsat_st_uncertainty.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_layer_lookup_chronology.py",
     "kind": "tests"
   },
@@ -6084,6 +6104,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_raster_validation_json_safe.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_raw_data_processing.py",
     "kind": "tests"
   },
@@ -6133,6 +6157,10 @@
   },
   {
     "path": "services/raster-service/test_time_series_common_mask.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/raster-service/test_time_series_input_contract.py",
     "kind": "tests"
   },
   {
@@ -10804,6 +10832,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/weather-service/tests/test_archive_model_provenance.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/weather-service/tests/test_archive_solar_radiation_contract.py",
     "kind": "tests"
   },
@@ -13096,6 +13128,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_learning_metric_unit_weighting.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_learning_pool_independent_units.py",
     "kind": "tests"
   },
@@ -13316,6 +13352,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_nl_gis_common_mask_drop.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_nl_gis_intent.py",
     "kind": "tests"
   },
@@ -13481,6 +13521,10 @@
   },
   {
     "path": "tests_v9/test_pip_audit_resolution_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_platform_cors_preflight_contract.py",
     "kind": "tests"
   },
   {
@@ -13801,6 +13845,14 @@
   },
   {
     "path": "tests_v9/test_raster_decomposition_wiring_v31_3.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_raster_geoparquet_export_live_pg.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_raster_geoparquet_export_route.py",
     "kind": "tests"
   },
   {
@@ -14444,6 +14496,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_telegram_command_contract.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_telegram_healthcheck_guard_v21.py",
     "kind": "tests"
   },
@@ -14801,6 +14857,10 @@
   },
   {
     "path": "tests_v9/test_water_ledger_partial_write.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_water_ledger_rain_provenance.py",
     "kind": "tests"
   },
   {

@@ -141,6 +141,7 @@
     "tests_v9/test_variety_policy_resolution.py",
     "tests_v9/test_vegetation_sqlite_startup.py",
     "tests_v9/test_water_ledger.py",
+    "tests_v9/test_water_ledger_rain_provenance.py",
     "tests_v9/test_weather_replay_http_live_pg.py",
     "tests_v9/test_work_order_persist_emit.py",
     "tests_v9/test_workflow_store_hardening.py"
@@ -213,6 +214,9 @@
     "tests_v9/test_canonical_root_zone_profile.py": [
       "UNIQUE"
     ],
+    "tests_v9/test_erp_sync_recovery.py": [
+      "TRIGGER"
+    ],
     "tests_v9/test_irrigation_and_decision_architecture.py": [
       "CHECK",
       "UNIQUE",
@@ -247,6 +251,9 @@
       "TRIGGER"
     ],
     "tests_v9/test_water_ledger.py": [
+      "UNIQUE"
+    ],
+    "tests_v9/test_water_ledger_rain_provenance.py": [
       "UNIQUE"
     ],
     "tests_v9/test_workflow_store_hardening.py": [
@@ -765,6 +772,16 @@
         "tests_v9/test_deeptest_runtime_fixes_20261206.py"
       ],
       "justification": "Live deep test DT-05/DT-06. The stand-ins (_Conn recording fetch/fetchrow behind a patched tenant_connection in market_server, and a pool whose acquire() fails the test in CommandStore) prove only what reaches the driver: that price history binds the window as a timedelta for $2::interval, and that a non-UUID supplier/procurement/command id is answered as not found without any query. They say nothing about PostgreSQL behaviour (interval arithmetic, RLS, row visibility); the SQL text is unchanged except the bound parameter type, and the market/command tables keep their existing live coverage."
+    },
+    {
+      "kind": "water_ledger_rain_provenance_sql_boundary_20261206",
+      "date": "2026-12-06",
+      "before": 142,
+      "after": 143,
+      "sites": [
+        "tests_v9/test_water_ledger_rain_provenance.py"
+      ],
+      "justification": "F06-L rain provenance: explicit one-file admission for the _Connection/_Pool recording doubles. The real water-ledger worker and weather HTTP client run with offline HTTP fixtures; the connection parses the actual SQL and records its bound arguments so the tests detect discarded source/model/snapshot metadata in historical corrections and daily inserts. Its transaction context is a no-op, UPDATE returns a synthetic success, and the INSERT parser recognizes ON CONFLICT without asking PostgreSQL to resolve a conflict. These tests establish application/SQL-boundary arguments only; they do not prove PostgreSQL execution, UNIQUE/ON CONFLICT enforcement, JSONB storage, atomicity or RLS. tests_v9/test_water_ledger_et0_provenance_live_pg.py contains the added test_v304_worker_persists_rain_identity_without_upgrading_legacy_rows and test_v304_migration_keeps_history_and_refuses_lossy_rollback cases, and .github/workflows/ci.yml runs that file with WATER_LEDGER_ET0_CERTIFICATION_REQUIRED=1. The local PG run was declared skipped because TEST_DATABASE_ADMIN_URL was not configured; no successful live measurement or proven_live settlement is claimed. Closure requires commit-bound evidence from the required PG suite on the full manifest including v304, with no skips, extended as needed to execute the same tenant/field/day upsert twice and verify exactly one row, persisted updated rain identity, preservation on unrelated writes, JSONB readback and restricted-role isolation. The live proof must explicitly name this admitted test file and cover the detected UNIQUE claim before any proven_live settlement. Until then this site remains outstanding debt; the guard, SQL markers and test names are unchanged."
     }
   ]
 }

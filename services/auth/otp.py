@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import unicodedata
 
 # ── ضبط OTP ──────────────────────────────────────────────────────
 OTP_TTL_SECONDS = int(os.getenv("OTP_TTL_SECONDS", "600"))  # 10 دقائق
@@ -27,13 +28,18 @@ def generate_otp(length: int = OTP_LENGTH) -> str:
 
 
 def normalize_otp(raw: str) -> str:
-    """يُشذّب إدخال المستخدم: يزيل الفراغات والمسافات، يُبقي الأرقام فقط."""
-    return "".join(ch for ch in raw.strip() if ch.isdigit())
+    """يُشذّب إدخال المستخدم: يزيل الفراغات والمسافات، يُبقي الأرقام العشريّة فقط
+    ويُحوّلها إلى ASCII — «١٢٣٤٥٦» (عربيّة-هنديّة) و«１２３４５６» (عريضة) تصير «123456».
+
+    كان ``isdigit`` يُبقيها كما هي، فتجتاز الصيغة ثمّ يرفع ``compare_digest`` استثناء
+    TypeError على نصّ غير ASCII (R3 AA-02). ``isdecimal`` يستبعد «²» وأمثالها (ليست خانات).
+    """
+    return "".join(str(unicodedata.decimal(ch)) for ch in raw.strip() if ch.isdecimal())
 
 
 def is_valid_otp_shape(code: str, length: int = OTP_LENGTH) -> bool:
-    """يتحقّق أنّ الرمز (بعد التشذيب) رقميّ بالطول المتوقّع تماماً."""
-    return len(code) == length and code.isdigit()
+    """يتحقّق أنّ الرمز (بعد التشذيب) أرقام ASCII بالطول المتوقّع تماماً."""
+    return len(code) == length and code.isascii() and code.isdigit()
 
 
 def otp_redis_key(user_id: int, channel: str) -> str:
