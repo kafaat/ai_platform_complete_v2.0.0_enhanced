@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import HarvestTraceabilityCard from './HarvestTraceabilityCard';
-import type { HarvestLotSummary, LotTraceability } from '../../lib/fieldHarvestTraceability';
+import type { HarvestLotSummary, InputLedger, LotTraceability } from '../../lib/fieldHarvestTraceability';
 
 const mocks = vi.hoisted(() => ({
   identity: vi.fn(),
@@ -117,4 +117,56 @@ it.each([
   mocks.trace.mockReturnValue(result);
   view.rerender(<HarvestTraceabilityCard fieldId="field-a" />);
   expect(screen.queryByText('كاملة: من الحصاد إلى السوق')).toBeNull();
+});
+
+const inputLedger = (field = 'field-a', season: string | null = 's1'): InputLedger => ({
+  field_id: field, season_id: season, state: 'partial',
+  by_input_type: { fertilizer: { count: 1, cost: 7500, n_with_cost: 1 } },
+  total_cost: 7500, cost_coverage: 1, currency: 'YER',
+});
+
+it.each([
+  { data: inputLedger('field-b') },
+  { data: inputLedger('field-a', 's2') },
+  { data: inputLedger('field-a', null) },
+  { data: inputLedger(), isError: true },
+  { data: inputLedger(), isPlaceholderData: true },
+])('withholds costs from an invalid owner ledger: %j', result => {
+  mocks.ledger.mockReturnValue(result);
+  render(<HarvestTraceabilityCard fieldId="field-a" seasonId="s1" />);
+  expect(screen.queryByText('كلفة المدخلات:')).toBeNull();
+  expect(screen.getByText('دليل دفتر المدخلات غير متاح للنطاق الحالي.')).toBeTruthy();
+});
+
+it('renders only the current owner ledger when the season changes', () => {
+  mocks.ledger.mockReturnValue({ data: inputLedger() });
+  const view = render(<HarvestTraceabilityCard fieldId="field-a" seasonId="s1" />);
+  expect(screen.getByText('كلفة المدخلات:')).toBeTruthy();
+  view.rerender(<HarvestTraceabilityCard fieldId="field-a" seasonId="s2" />);
+  expect(screen.queryByText('كلفة المدخلات:')).toBeNull();
+  mocks.ledger.mockReturnValue({ data: inputLedger('field-a', 's2') });
+  view.rerender(<HarvestTraceabilityCard fieldId="field-a" seasonId="s2" />);
+  expect(screen.getByText('كلفة المدخلات:')).toBeTruthy();
+});
+
+it.each([
+  { data: { ...inputLedger('field-a', 's2'), state: 'no_inputs', reason_ar: 'empty marker' } },
+  { data: { ...inputLedger(), state: 'no_inputs', reason_ar: 'empty marker' }, isError: true },
+  { data: { ...inputLedger(), state: 'no_inputs', reason_ar: 'empty marker' }, isPlaceholderData: true },
+])('does not present invalid empty evidence as authoritative: %j', result => {
+  mocks.ledger.mockReturnValue(result);
+  render(<HarvestTraceabilityCard fieldId="field-a" seasonId="s1" />);
+  expect(screen.queryByText('empty marker')).toBeNull();
+  expect(screen.getByText('دليل دفتر المدخلات غير متاح للنطاق الحالي.')).toBeTruthy();
+});
+
+it('shows authoritative empty evidence and field-wide ledger only in their requested scope', () => {
+  mocks.ledger.mockReturnValue({ data: { ...inputLedger(), state: 'no_inputs', reason_ar: 'empty marker' } });
+  const view = render(<HarvestTraceabilityCard fieldId="field-a" seasonId="s1" />);
+  expect(screen.getByText('empty marker')).toBeTruthy();
+  view.rerender(<HarvestTraceabilityCard fieldId="field-a" />);
+  expect(screen.queryByText('empty marker')).toBeNull();
+  mocks.ledger.mockReturnValue({ data: inputLedger('field-a', null) });
+  view.rerender(<HarvestTraceabilityCard fieldId="field-a" />);
+  expect(screen.getByText('كلفة المدخلات:')).toBeTruthy();
 });

@@ -42,7 +42,15 @@ function ScopedHarvestTraceabilityCard({ fieldId, seasonId }: { fieldId: string;
     && (traceQ.data.origin.field_id == null || traceQ.data.origin.field_id === fieldId)
     ? traceQ.data : undefined;
   const overview = summarizeLots(lots);
-  const ledgerFacts = inputLedgerFacts(ledgerQ.data);
+  // The owner echoes field_id and season_id for both populated and empty ledgers.
+  // Never present a cached/error/placeholder response as current seasonal evidence.
+  const ledger = !ledgerQ.isError && !ledgerQ.isPlaceholderData
+    && ledgerQ.data?.field_id === fieldId
+    && (ledgerQ.data.season_id ?? null) === (seasonId ?? null)
+    ? ledgerQ.data : undefined;
+  const ledgerFacts = inputLedgerFacts(ledger);
+  const ledgerUnavailable = ledgerQ.isError || ledgerQ.isPlaceholderData
+    || (ledgerQ.data != null && !ledger);
   const chain = trace?.chain ?? null;
   const lastEvents = trace?.custody_chain?.slice(-3) ?? [];
 
@@ -50,7 +58,7 @@ function ScopedHarvestTraceabilityCard({ fieldId, seasonId }: { fieldId: string;
     <section className="mb-3 rounded-2xl border p-3" style={{ borderColor: T.line, background: 'rgba(2,6,23,.35)' }} data-testid="harvest-traceability" aria-label="تتبّع الحصاد">
       <div className="flex items-center justify-between gap-2 mb-2">
         <span className="inline-flex items-center gap-2 text-sm font-bold" style={{ color: T.ink }}>
-          <PackageCheck className="w-4 h-4 text-emerald-300" aria-hidden="true" /> تتبّع الحصاد (مزرعة ⇒ سوق)
+          <PackageCheck className="w-4 h-4 text-emerald-300" aria-hidden="true" /> تتبّع حصاد الحقل (جميع المواسم، مزرعة ⇒ سوق)
         </span>
         {overview.count > 0 && (
           <span className="text-[11px]" style={{ color: T.muted }}>
@@ -119,8 +127,11 @@ function ScopedHarvestTraceabilityCard({ fieldId, seasonId }: { fieldId: string;
           </div>
         </div>
       )}
-      {ledgerQ.data?.state === 'no_inputs' && (
-        <div className="mt-2 text-[10px]" style={{ color: T.faint }}>{ledgerQ.data.reason_ar ?? 'لا مدخلات مسجّلة بعد.'}</div>
+      {ledgerUnavailable && (
+        <p role="status" className="mt-2 text-[10px] text-amber-300">دليل دفتر المدخلات غير متاح للنطاق الحالي.</p>
+      )}
+      {ledger?.state === 'no_inputs' && (
+        <div className="mt-2 text-[10px]" style={{ color: T.faint }}>{ledger.reason_ar ?? 'لا مدخلات مسجّلة بعد.'}</div>
       )}
     </section>
   );
