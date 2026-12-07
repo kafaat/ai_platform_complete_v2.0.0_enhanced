@@ -83,8 +83,9 @@ class ComplianceReport:
         - معتمَداً `adopted` (لا `provisional`) بتاريخ اعتمادٍ مسجَّل لا يتجاوز تاريخ التقييم، و
         - ساريَ المفعول في تاريخ التقييم (إصدارٌ مُستبدَل أو مُثبَّتٌ خارج نافذته ليس ملزماً).
         """
+        # A catalogue entry without executable clauses is not an evaluated standard.
         used = {r.standard_ref for r in self.results if r.status != "not_applicable"}
-        if not used:
+        if not used or any(info.get("clause_count") == 0 for info in self.standards.values()):
             return False
         for ref in used:
             info = self.standards.get(ref, {})
@@ -326,7 +327,11 @@ def evaluate_standards(
     statuses = {r.status for r in results}
     if "fail" in statuses:
         verdict = "non_compliant"
-    elif "not_evaluated" in statuses or not (statuses - {"not_applicable"}):
+    elif (
+        any(not s.clauses for s in standards)
+        or "not_evaluated" in statuses
+        or not (statuses - {"not_applicable"})
+    ):
         verdict = "incomplete"
     else:
         verdict = "compliant"
@@ -336,6 +341,7 @@ def evaluate_standards(
             "effective_from": s.effective_from.isoformat() if s.effective_from else None,
             "effective_to": s.effective_to.isoformat() if s.effective_to else None,
             "in_force_on_evaluation_date": standard_in_force(s, on),
+            "clause_count": len(s.clauses),
             "adoption": "reference_only",
         }
         for s in standards
