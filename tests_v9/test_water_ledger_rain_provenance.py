@@ -10,7 +10,7 @@ import json
 import re
 import sys
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -25,6 +25,25 @@ from api import water_ledger_inputs as rain  # noqa: E402
 pytestmark = pytest.mark.unit
 TODAY = datetime.now(ZoneInfo("Asia/Aden")).date()
 AUTO = "water-balance-auto"
+
+
+def _ledger_zone_where_today_is_midday() -> str:
+    """A fixed-offset zone in which the current local date is ``TODAY``, near its noon.
+
+    ``TODAY`` is fixed when the module is collected, while the worker reads the clock when it
+    runs. A run whose collection and execution straddle midnight in Asia/Aden (21:00Z) used to
+    give the worker the next day, so the forecast fixture no longer matched its ledger date
+    (lab finding on main 08becc45). Pointing ``WATER_LEDGER_TIMEZONE`` at this zone keeps the
+    worker's date equal to ``TODAY`` and at least six hours from either midnight.
+    """
+    now = datetime.now(UTC)
+    noon = datetime.combine(TODAY, time(12), UTC)
+    # Real offsets run from UTC-12 to UTC+14; the clamp still leaves local time near noon.
+    hours = max(-12, min(14, round((noon - now).total_seconds() / 3600)))
+    zone = f"Etc/GMT{-hours:+d}"  # Etc/GMT signs are inverted: Etc/GMT-3 is UTC+3.
+    local = datetime.now(ZoneInfo(zone))
+    assert local.date() == TODAY and 6 <= local.hour <= 18, (zone, local, TODAY)
+    return zone
 
 
 def _row(days=1, **overrides):
@@ -205,6 +224,8 @@ async def test_real_worker_keeps_archive_and_forecast_provenance_at_sql_boundary
 
     monkeypatch.setenv("WATER_LEDGER_AUTO_ENABLED", "true")
     monkeypatch.setenv("WATER_DEFICIT_DECISION_BRIDGE_ENABLED", "false")
+    zone = _ledger_zone_where_today_is_midday()
+    monkeypatch.setenv("WATER_LEDGER_TIMEZONE", zone)
     requests = []
 
     def handle(request):
