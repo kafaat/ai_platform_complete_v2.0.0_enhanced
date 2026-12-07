@@ -31,14 +31,17 @@ pytestmark = [pytest.mark.integration]
 _DSN = os.environ.get("TEST_DATABASE_URL")
 _ROOT = Path(__file__).resolve().parents[1]
 
+# On a certifying runner (ci.yml's shared integration step, scripts/lab/run.sh) a missing
+# driver or database is a failure, not a green skip.
+CERTIFICATION_REQUIRED = os.getenv("RASTER_GEOPARQUET_EXPORT_CERTIFICATION_REQUIRED") == "1"
+
 try:
     import asyncpg
 except ImportError:  # pragma: no cover - integration environments install it
+    if CERTIFICATION_REQUIRED:
+        raise
     asyncpg = pytest.importorskip("asyncpg", reason="asyncpg is not installed")
 
-# On a certifying runner (ci.yml's shared integration step, scripts/lab/run.sh) a missing
-# database is a failure, not a green skip.
-CERTIFICATION_REQUIRED = os.getenv("RASTER_GEOPARQUET_EXPORT_CERTIFICATION_REQUIRED") == "1"
 if CERTIFICATION_REQUIRED and not _DSN:
     raise RuntimeError("RASTER_GEOPARQUET_EXPORT_CERTIFICATION_REQUIRED=1 needs TEST_DATABASE_URL")
 _SKIP_WITHOUT_DB = pytest.mark.skipif(
