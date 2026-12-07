@@ -44,11 +44,12 @@ def _auth(token):
 async def _scope(field_id, payload, token):
     _auth(token)
     t = _tenant()
-    await main._require_field_tenant(field_id)
     if payload.tenant_id != t or payload.field_id != field_id:
         raise HTTPException(403, "scope mismatch")
     if not main._pool:
         raise HTTPException(503, "database unavailable")
+    if await main._require_field_tenant(field_id) != t:
+        raise HTTPException(403, "field ownership unproven")
     return t
 
 
@@ -186,9 +187,10 @@ async def economics(
 async def _current(field_id, token, table, msg):
     _auth(token)
     t = _tenant()
-    await main._require_field_tenant(field_id)
     if not main._pool:
         raise HTTPException(503, "database unavailable")
+    if await main._require_field_tenant(field_id) != t:
+        raise HTTPException(403, "field ownership unproven")
     out = await p3_store.latest(main._pool, table=table, tenant_id=t, field_id=field_id)
     if not out:
         raise HTTPException(404, msg)
