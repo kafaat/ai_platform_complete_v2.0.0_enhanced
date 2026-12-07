@@ -174,7 +174,7 @@ def test_weather_service_runtime_contract_is_now_realized():
         '"implemented_runtime": True',
         'app.get("/v1/weather/current")',
         'app.get("/v1/weather/forecast")',
-        'app.get("/v1/weather/historical")',
+        'app.get("/v1/weather/historical"',
         'app.get("/v1/weather/operation-window")',
         'app.get("/v1/weather/tile-data/{z}/{x}/{y}")',
         'app.get("/v1/weather/wind-grid/{z}/{x}/{y}")',
