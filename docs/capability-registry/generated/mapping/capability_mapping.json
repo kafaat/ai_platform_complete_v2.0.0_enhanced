@@ -15,24 +15,24 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7912,
+    "files_scanned": 7913,
     "files_by_kind": {
       "backend": 1322,
       "database": 378,
       "governance": 92,
       "mobile": 427,
       "other": 2288,
-      "tests": 2816,
+      "tests": 2817,
       "web": 589
     },
-    "unmapped_artifacts": 3764,
+    "unmapped_artifacts": 3765,
     "ambiguous_artifacts": 274,
     "files_by_reading": {
-      "python_functional": 4323,
+      "python_functional": 4324,
       "raw": 3589
     },
-    "test_dependency_files": 2157,
-    "test_dependency_edges": 5943,
+    "test_dependency_files": 2158,
+    "test_dependency_edges": 5946,
     "test_dependency_bounded_files": 1245,
     "test_dependency_unresolved_relations": 597
   },
@@ -65,15 +65,15 @@
       "database": [],
       "events": [
         {
-          "value": "weather.py @ services/sahool-platform/tests/test_p0_raster_weather_decision_evidence_guard.py:13",
+          "value": "weather.py @ services/sahool-platform/tests/test_p0_raster_weather_decision_evidence_guard.py:14",
           "score": 8
         },
         {
-          "value": "weather_runtime.py @ services/sahool-platform/tests/test_p0_raster_weather_decision_evidence_guard.py:10",
+          "value": "weather_runtime.py @ services/sahool-platform/tests/test_p0_raster_weather_decision_evidence_guard.py:11",
           "score": 8
         },
         {
-          "value": "weather_service_client.py @ services/sahool-platform/tests/test_p0_raster_weather_decision_evidence_guard.py:12",
+          "value": "weather_service_client.py @ services/sahool-platform/tests/test_p0_raster_weather_decision_evidence_guard.py:13",
           "score": 8
         }
       ],
@@ -42816,6 +42816,10 @@
       "kind": "tests"
     },
     {
+      "path": "services/sahool-platform/tests/_weather_service_routes.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/sahool-platform/tests/test_absent_reading_is_not_zero_at_the_edge.py",
       "kind": "tests"
     },
@@ -69946,33 +69950,39 @@
       "test": "services/sahool-platform/tests/test_p0_raster_weather_decision_evidence_guard.py",
       "bounded": false,
       "unbounded_reasons": [
-        "directory_reference"
+        "directory_reference",
+        "shared_test_helper"
       ],
       "edges": [
         {
           "source": "services/decision-service/main.py",
           "kind": "source_read",
-          "line": 14
+          "line": 15
         },
         {
           "source": "services/sahool-platform/api/routers/weather.py",
           "kind": "source_read",
-          "line": 13
+          "line": 14
         },
         {
           "source": "services/sahool-platform/api/weather_service_client.py",
           "kind": "source_read",
-          "line": 12
+          "line": 13
+        },
+        {
+          "source": "services/sahool-platform/tests/_weather_service_routes.py",
+          "kind": "import",
+          "line": 5
         },
         {
           "source": "services/weather-service/main.py",
           "kind": "source_read",
-          "line": 8
+          "line": 9
         },
         {
           "source": "services/weather-service/weather_runtime.py",
           "kind": "source_read",
-          "line": 10
+          "line": 11
         }
       ],
       "unresolved": []
@@ -70073,18 +70083,24 @@
       "unbounded_reasons": [
         "directory_reference",
         "reads_repository_data_file",
+        "shared_test_helper",
         "tree_wide_scan"
       ],
       "edges": [
         {
+          "source": "services/sahool-platform/tests/_weather_service_routes.py",
+          "kind": "import",
+          "line": 8
+        },
+        {
           "source": "services/weather-service/main.py",
           "kind": "source_read",
-          "line": 10
+          "line": 12
         },
         {
           "source": "services/weather-service/weather_runtime.py",
           "kind": "source_read",
-          "line": 12
+          "line": 14
         }
       ],
       "unresolved": []
@@ -70338,6 +70354,22 @@
           "source": "services/sahool-platform/api/weather_service_client.py",
           "kind": "source_read",
           "line": 253
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/sahool-platform/tests/test_p3_weather_service_realization_guard.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference",
+        "shared_test_helper"
+      ],
+      "edges": [
+        {
+          "source": "services/sahool-platform/tests/_weather_service_routes.py",
+          "kind": "import",
+          "line": 5
         }
       ],
       "unresolved": []

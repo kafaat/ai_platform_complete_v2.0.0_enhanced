@@ -34335,6 +34335,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "26f4fdde9d2e680ac302b7675d9ef03144f5a3fa91eb7f1690ef7172ecbe036a"
+        }
+      ],
+      "name": "services/sahool-platform/tests/_weather_service_routes.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "78e7693ccd66e43dda06352208c3fe54d55380cb746a77d91ed3b0afdfea89cc"
         }
       ],
@@ -37775,7 +37785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f228366e20fe8b37ae46dee779436e25cb0ce54c12bda4480b695d15033d7afc"
+          "content": "7bf18eb9e14512313cd0981da78b7b8301543610e1d8352d0fef2d5b8e5c3ab0"
         }
       ],
       "name": "services/sahool-platform/tests/test_p0_raster_weather_decision_evidence_guard.py",
@@ -37825,7 +37835,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "28eb1d56a29781accc2999d7b1d828d9b8798fe1d4550c9dbc960a42bcb3bc5e"
+          "content": "ed4072779dd4821c23c3f1c56cec1a0a88c12e423e85b18cdeb37140860dd814"
         }
       ],
       "name": "services/sahool-platform/tests/test_p1_weather_boundary_guard.py",
@@ -37935,7 +37945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "fea7fbbfd5faa4efd2372ad6f46acc5ad36bf67379ba304fcfdebad5e8549b2c"
+          "content": "997a23dcf6fcf112d1b98488f2425e44506cea3835d35c96cd3338ab1dd7035b"
         }
       ],
       "name": "services/sahool-platform/tests/test_p3_weather_service_realization_guard.py",
