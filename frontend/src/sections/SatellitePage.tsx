@@ -22,6 +22,7 @@ import {
 import FieldIndicatorMap from '../components/FieldIndicatorMap';
 import GridSamplingDetails, { GridCoverageDetails } from '../components/maphub/GridSamplingDetails';
 import DataFreshnessBadge from '../components/maphub/DataFreshnessBadge';
+import LastRecordedNdvi from '../components/fieldhealth/LastRecordedNdvi';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
 import NdviUnavailableNotice, { ndviUnavailableFromError } from '../components/fieldview/NdviUnavailableNotice';
 import { fieldBoundary, boundaryBounds } from '../lib/fieldBoundary';
@@ -68,20 +69,6 @@ const FALLBACK_RENDERABLE = ['ndvi','evi','ndre','msavi','savi','gndvi','ndwi','
 
 // أوضاع «صحّة الحقل» الثلاثة (FieldView Field Health).
 type HealthMode = 'scouting' | 'vegetation' | 'truecolor';
-
-function ndviColor(v: number) {
-  if (v > 0.7) return '#16a34a';
-  if (v > 0.5) return '#65a30d';
-  if (v > 0.3) return '#ca8a04';
-  if (v > 0.1) return '#f97316';
-  return '#dc2626';
-}
-function ndviLabel(v: number) {
-  if (v > 0.7) return 'ممتاز';
-  if (v > 0.5) return 'جيد';
-  if (v > 0.3) return 'مقبول';
-  return 'منخفض';
-}
 
 // لون شدّة منطقة الإدارة (low→high) — للعرض في لوحة الاستطلاع.
 const ZONE_COLOR: Record<string, string> = {
@@ -214,7 +201,7 @@ export default function SatellitePage() {
   );
 
   const { data: tsData,  isLoading: tsLoading }  = useVegetationTimeseries(fieldId, Math.min(days, 365));
-  const { data: ndviNow, error: ndviError }      = useCurrentNDVI(fieldId);
+  const { data: ndviNow, error: ndviError }      = useCurrentNDVI(fieldId, true);
   // عقد 424 التشخيصيّ: خدمة الغطاء real-only تفشل مُغلَقةً بسبب مُصنَّف حين لا NDVI موثّق.
   // نُصيّر حالة فارغة هادئة (لا console.error، لا اختلاق) بدل ترك الخطأ صامتاً.
   const ndviUnavailable = useMemo(() => ndviUnavailableFromError(ndviError), [ndviError]);
@@ -292,7 +279,6 @@ export default function SatellitePage() {
   type TsPoint = { date: string; ndvi?: number };
   const tsRaw = tsData as { timeseries?: TsPoint[]; data?: TsPoint[] } | undefined;
   const ts: TsPoint[] = useMemo(() => tsRaw?.timeseries || tsRaw?.data || [], [tsRaw]);
-  const currentNdvi = ndviNow?.ndvi?.current ?? ts[ts.length - 1]?.ndvi ?? null;
   // الشريط الزمني يعرض المتوسّطات الحقيقيّة من raster-service عند توفّرها،
   // وإلّا يسقط إلى سلسلة vegetation-service. لا بيانات تركيبيّة.
   // cloud: نسبة الغيوم لكلّ تاريخ (raster فقط) — null في مصدر vegetation البديل.
@@ -661,9 +647,8 @@ export default function SatellitePage() {
               {fields.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}
             </select>
             <div className="grid grid-cols-2 gap-1.5 mt-2">
+              <LastRecordedNdvi fieldId={fieldId} reading={ndviNow} error={ndviError} />
               {[
-                {l:'NDVI',v:currentNdvi!=null?currentNdvi.toFixed(3):'لا بيانات',c:currentNdvi!=null?ndviColor(currentNdvi):'#94a3b8'},
-                {l:'الحالة',v:currentNdvi!=null?ndviLabel(currentNdvi):'بانتظار التحليل',c:currentNdvi!=null?ndviColor(currentNdvi):'#94a3b8'},
                 {l:'المساحة',v:field?`${field.area}هـ`:'—',c:'#94a3b8'},
                 {l:'المحصول',v:field?field.crop:'—',c:'#94a3b8'},
               ].map((s,i)=>(

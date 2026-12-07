@@ -272,6 +272,22 @@ def run_processing(ctx, job_id: str, req):
             else False
         )
         if persisted:
+            if layer.get("index") == "ndvi" and stats.get("cdse_native_qa"):
+                from indicator_batch_claim import geometry_hash
+                from ndvi_revision import SIGNED_NATIVE
+
+                layer["geometry_revision"] = getattr(req, "geometry_revision", None)
+                layer["field_geometry_hash"] = geometry_hash(
+                    getattr(req, "clip_polygon_geojson", None), layer["geometry_revision"]
+                )
+                # Only this producer path has decoded/validated the native receipt and
+                # successfully published the resulting COG. A requested revision is not proof.
+                layer["signed_ndvi_verified"] = (
+                    layer["algorithm_version"] == SIGNED_NATIVE
+                    and stats["cdse_native_qa"].get("algorithm_version") == SIGNED_NATIVE
+                    and stats["cdse_native_qa"].get("scene_id") == layer.get("scene_id")
+                    and layer["cloud_mask_applied"]
+                )
             layer["field_coverage"] = meta.get("field_coverage")
             ctx._layers[layer_id] = layer
             # فهرس حقل→طبقات (للبحث عن أحدث COG لحقل+مؤشّر في شبكة المؤشّر). يُستخدَم

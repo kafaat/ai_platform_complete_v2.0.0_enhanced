@@ -88,7 +88,9 @@ async def timeseries(
 
 
 @router.get("/v1/ndvi/current/{field_id}")
-async def current_ndvi(field_id: str, token: str = Depends(main.security)):
+async def current_ndvi(
+    field_id: str, token: str = Depends(main.security), last_known: bool = False
+):
     """NDVI الحالي + تصنيف الصحّة لحقل واحد (يستهلكه useCurrentNDVI في الواجهة).
 
     يقرأ أحدث مشاهدة NDVI موثّقة من raster-service. عند غيابها لا تُنشأ قيمة
@@ -102,7 +104,14 @@ async def current_ndvi(field_id: str, token: str = Depends(main.security)):
     )
     if field is None:
         raise HTTPException(404, f"field_id {field_id!r} غير موجود")
-    observed, reason = await main._current_ndvi_from_raster(field_id, tenant_id=tenant_id)
+    # The field screen can show a dated historical record; ordinary "current"
+    # consumers retain the 45-day applicability window and 424 contract.
+    if last_known:
+        observed, reason = await main._current_ndvi_from_raster(
+            field_id, tenant_id=tenant_id, days=None
+        )
+    else:
+        observed, reason = await main._current_ndvi_from_raster(field_id, tenant_id=tenant_id)
     if observed is None:
         if main.VEGETATION_REAL_ONLY:
             raise HTTPException(424, detail=main._ndvi_unavailable_detail(field_id, reason))

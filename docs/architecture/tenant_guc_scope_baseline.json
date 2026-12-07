@@ -52,7 +52,7 @@
     },
     {
       "path": "scripts/tenant_query_audit.py",
-      "sha256": "629109244d6c8c20b60c5ff61f20722d7dbc107fe14389f75afc3acc2ddb0251"
+      "sha256": "622010311bf7ae5ef7ee33efb86115c54201815aaccb33a150fd82868ffd6bec"
     },
     {
       "path": "services/actuator-service/actuator_runtime.py",
@@ -108,11 +108,19 @@
     },
     {
       "path": "services/raster-service/backfill_scan_worker.py",
-      "sha256": "f80be4d11a007eeddff39cf5e0c07f1bf17d568dda36aa4e0f0879dfb656ba93"
+      "sha256": "a8a94830ad87a9d26ac1b023e28c73828c5c661aac64ce778e09d009822f91c1"
     },
     {
       "path": "services/raster-service/cache_invalidation_worker.py",
       "sha256": "8ac5bf447d7df5c1b5871491d2a4c45460984f3aa5db51f8c925262dc94aa76f"
+    },
+    {
+      "path": "services/raster-service/cdse_backfill_recovery.py",
+      "sha256": "eeebb4c72c984ff2180c998dd4dadabd6dc994e70ec9bb0e5ee96993a550f01c"
+    },
+    {
+      "path": "services/raster-service/cdse_recovery_store.py",
+      "sha256": "cb39281151f68f9cf62970268540ad88018f63f7c5e2cdef89e0cd71f5cc8c09"
     },
     {
       "path": "services/raster-service/db_persist.py",
@@ -123,16 +131,28 @@
       "sha256": "33fc9c1bb37470ded9a7e34d55ec9284bc09cc3db5e3535f39f2e04f46cd2cf9"
     },
     {
+      "path": "services/raster-service/ndvi_revision_inventory.py",
+      "sha256": "19732750570ba3ff453556b9678516ede45612538b2111939c7b6238ba80ab82"
+    },
+    {
       "path": "services/raster-service/observation_outbox.py",
       "sha256": "6eb1a92af04d5ce017eef6697d4893343fb6379d80c1f6ae7b9897cdf8b5d96d"
     },
     {
       "path": "services/raster-service/observation_sweep.py",
-      "sha256": "4dcef5414c0b7bc272409f8a70d8cec682bcc1ce2fef53d3b436978a717bd93b"
+      "sha256": "12918b14a9705bf806adbe01f1e9fd186834db4a8ef3bb8a6be43d7b9e0945f7"
     },
     {
       "path": "services/raster-service/raster_batch_job_store.py",
       "sha256": "b8e0faf0c9fd771b08045e7f990c95fb708fc863da6a475edf59aac2cb43ffcd"
+    },
+    {
+      "path": "services/raster-service/raster_field_ownership.py",
+      "sha256": "c0ae0e0702d6987d2589fe51eb75db0562329c595c045d95576f8e953b734434"
+    },
+    {
+      "path": "services/raster-service/raster_layer_publication.py",
+      "sha256": "bfad59beb3020dc7471bb8f96904fbfd24dd463ce827f9014ade511c0668139e"
     },
     {
       "path": "services/sahool-platform/api/farm_scope.py",
@@ -243,7 +263,6 @@
   "offenders": [
     "services/actuator-service/actuator_runtime.py:1777",
     "services/auth/main.py:993",
-    "services/raster-service/backfill_scan_worker.py:207",
     "services/raster-service/cache_invalidation_worker.py:126",
     "services/sahool-platform/api/imagery_automation.py:201",
     "services/sahool-platform/api/phase_runtime_store.py:100",

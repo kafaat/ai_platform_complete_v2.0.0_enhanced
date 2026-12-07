@@ -7,6 +7,7 @@ same endpoints and response contract.
 
 from __future__ import annotations
 
+import cdse_recovery
 from fastapi import APIRouter, Header, HTTPException
 from raster_api_models import JobStatus
 from raster_runtime_state import JOBS
@@ -27,7 +28,11 @@ def _cdse_outcomes(job: dict) -> dict:
 async def job_status(job_id: str, x_agent_token: str = Header(None)):
     """حالة المهمّة."""
     require_service_token(x_agent_token)
-    j = JOBS.get(job_id)
+    j = (
+        await cdse_recovery.status(job_id)
+        if job_id.startswith("cdseq_") and len(job_id) == 38
+        else JOBS.get(job_id)
+    )
     if not j:
         raise HTTPException(404, "مهمّة غير موجودة")
     # P3-AUTH: التوكن المشترك يُثبت أنّ المستدعي خدمة، لا لأيّ مستأجِر يعمل.
@@ -40,6 +45,11 @@ async def job_status(job_id: str, x_agent_token: str = Header(None)):
         "started_at": j.get("started_at"),
         "finished_at": j.get("finished_at"),
         "error_message": j.get("error_message"),
+        **(
+            {"attempt_count": j["attempt_count"], "retry_at": j["retry_at"]}
+            if "attempt_count" in j and "retry_at" in j
+            else {}
+        ),
         **_cdse_outcomes(j),
     }
 
@@ -48,7 +58,11 @@ async def job_status(job_id: str, x_agent_token: str = Header(None)):
 async def job_result(job_id: str, x_agent_token: str = Header(None)):
     """نتيجة المهمّة (بعد الاكتمال)."""
     require_service_token(x_agent_token)
-    j = JOBS.get(job_id)
+    j = (
+        await cdse_recovery.status(job_id)
+        if job_id.startswith("cdseq_") and len(job_id) == 38
+        else JOBS.get(job_id)
+    )
     if not j:
         raise HTTPException(404, "مهمّة غير موجودة")
     require_job_tenant(j)

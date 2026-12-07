@@ -143,6 +143,12 @@ _ALLOWLIST_JUSTIFIED: dict[str, str] = {
     "services/raster-service/backfill_scan_worker.py::backfill_run_items": (
         "backfill scan worker: per-item processing/job_id + terminal status; tenant GUC set tx-locally (RLS-scoped)"
     ),
+    # v299 (CDSE recovery): حفظ خطّة المشاهد على التشغيلة بـid داخل `tenant_transaction`
+    # (cdse_backfill_recovery.py:96)، الذي يضبط app.current_tenant بـset_config(...,true)
+    # داخل المعاملة نفسها قبل UPDATE ⇒ RLS-scoped (backfill_runs FORCE RLS منذ v144).
+    "services/raster-service/cdse_backfill_recovery.py::backfill_runs": (
+        "CDSE recovery save_plan: UPDATE by id inside tenant_transaction (tenant GUC set tx-locally, RLS-scoped)"
+    ),
 }
 ALLOWLIST: set[str] = set(_ALLOWLIST_JUSTIFIED)
 

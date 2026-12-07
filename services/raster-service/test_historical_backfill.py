@@ -137,7 +137,7 @@ def test_backfill_element84_scene_job_is_contained_before_vrt_and_processing(mon
     async def fake_search(bbox, dt_start, dt_end, max_cloud, limit):
         return {"count": 1, "items": [_scene(dt_start[:7], "A", 5.0)]}
 
-    monkeypatch.setattr(field_routes, "_stac_search", fake_search)
+    monkeypatch.setattr(field_routes, "_stac_search_element84", fake_search)
 
     def _trap(*_a, **_k):
         raise AssertionError("بلغ الطلبُ المحجوب مرحلةً لاحقة للرفض")

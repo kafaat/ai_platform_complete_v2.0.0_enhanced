@@ -33,7 +33,7 @@
         "tenant_id uuid",
         "field_id character varying",
         "run_kind text",
-        "status text"
+        "status text", "cdse_retry_started_at timestamp with time zone", "cdse_retry_due_at timestamp with time zone", "cdse_retry_attempts integer", "cdse_scene_plan jsonb"
       ],
       "check": [
         "CHECK ((run_kind = ANY (ARRAY['backfill'::text, 'single_scene'::text])))"

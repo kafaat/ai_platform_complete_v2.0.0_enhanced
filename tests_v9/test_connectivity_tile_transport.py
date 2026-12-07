@@ -388,6 +388,16 @@ def layer_tile_router(monkeypatch):
     security = _load_service_module(
         monkeypatch, "raster_security_context", f"{service}/raster_security_context.py"
     )
+    # routers/tiles.py imports the native-publication gate by its bare name; register it
+    # and its own bare-name imports from their files, as above.
+    _load_service_module(monkeypatch, "ndvi_revision", f"{service}/ndvi_revision.py")
+    _load_service_module(
+        monkeypatch, "raster_available_dates", f"{service}/raster_available_dates.py"
+    )
+    _load_service_module(monkeypatch, "raster_read_pool", f"{service}/raster_read_pool.py")
+    _load_service_module(
+        monkeypatch, "raster_layer_publication", f"{service}/raster_layer_publication.py"
+    )
     tiles_router = _load_service_module(
         monkeypatch, "connectivity_layer_tiles", f"{service}/routers/tiles.py"
     )
@@ -672,11 +682,21 @@ def _layer_tile_router(monkeypatch):
             raise HTTPException(403, "tenant_mismatch")
 
     security.require_layer_tenant_authorized = authorize
+    security.REQ_TENANT = ContextVar("req_tenant", default="tenant-a")
     settings = types.ModuleType("raster_settings")
     settings.TITILER_URL = "http://tiler:8088"
     settings.TRANSPARENT_PNG = PNG
     settings.UPLOAD_DIR = "/nonexistent-cog-test-data"
-    for mod in (state, security, settings):
+    # These layers are not native NDVI publications, so the real gate returns before any
+    # database read; a declared no-op keeps this display-policy router free of db_persist.
+    publication = types.ModuleType("raster_layer_publication")
+    publication.PRIVATE_NO_STORE = {"Cache-Control": "private, no-store"}
+
+    async def require_native_layer_publication(layer, *, tenant_id):
+        return None
+
+    publication.require_native_layer_publication = require_native_layer_publication
+    for mod in (state, security, settings, publication):
         monkeypatch.setitem(sys.modules, mod.__name__, mod)
     spec = importlib.util.spec_from_file_location(
         "cog_policy_layer_router", ROOT / "services/raster-service/routers/tiles.py"

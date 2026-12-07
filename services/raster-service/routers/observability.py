@@ -201,6 +201,8 @@ async def readyz():
     This probe does not certify an image-processing run or S3 upload permissions.
     Terrain/soil remain informational because they are optional capabilities.
     """
+    import cdse_recovery
+
     detail = _terrain_soil_readiness()
     database, storage = await asyncio.gather(
         database_ready(
@@ -235,6 +237,7 @@ async def readyz():
             "dependencies": dependencies,
             # W1-11: reported, not gated (publication does not depend on it).
             "observation_sweep": _observation_sweep_state(),
+            "cdse_recovery": cdse_recovery.readiness(),
             **detail,
         },
     )
