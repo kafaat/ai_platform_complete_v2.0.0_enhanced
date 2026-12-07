@@ -88,12 +88,13 @@ def test_alias_is_an_exact_location_that_reaches_the_service_root(public):
     text = _exact(_conf(), public)
     assert text, f"no exact location for {public}"
     assert re.search(rf"proxy_pass\s+http://{upstream}{re.escape(path)};", text), text
-    assert ("auth_request /_auth_verify;" in text) == (public in GUARDED), text
+    assert ("auth_request /_auth_verify;" in _uncommented(text)) == (public in GUARDED), text
 
 
 def test_tls_server_reports_an_auth_outage_as_503():
-    server = _tls_server(_conf())
-    assert "error_page 500 = @gateway_dependency_unavailable;" in server
+    # Comments are stripped: a commented-out directive must not satisfy the check (lab M8).
+    server = _uncommented(_tls_server(_conf()))
+    assert "error_page 500 = @gateway_dependency_unavailable;" in _strip_locations(server)
     named = re.search(r"location @gateway_dependency_unavailable\s*\{[^}]*\}", server)
     assert named and "return 503" in named.group(0) and "Retry-After" in named.group(0)
     assert (
@@ -136,6 +137,20 @@ def test_upstream_500_is_not_intercepted_on_service_locations(selector):
 
 def _uncommented(text: str) -> str:
     return "\n".join(line.split("#", 1)[0] for line in text.splitlines())
+
+
+def test_no_auth_location_defines_an_error_page_that_drops_the_503_mapping():
+    # nginx inherits error_page from the server only when a location defines none. An
+    # auth_request location with its own error_page would answer an auth outage with nginx's
+    # 500 again (audit, measured with real nginx 1.24). It must map 500 itself or define none.
+    offenders = [
+        f"{mod} {pat}".strip()
+        for mod, pat, text in _locations(_tls_server(_conf()))
+        if "auth_request" in _uncommented(text)
+        and "error_page" in _uncommented(text)
+        and "error_page 500 = @gateway_dependency_unavailable;" not in _uncommented(text)
+    ]
+    assert offenders == []
 
 
 def test_no_location_on_the_tls_server_intercepts_upstream_errors():
@@ -199,7 +214,7 @@ def test_indicators_metrics_alias_is_no_wider_than_root_metrics():
 
     alias = _exact(_conf(), "/api/indicators/metrics")
     root = next(t for m, p, t in _locations(_tls_server(_conf())) if m == "" and p == "/metrics")
-    assert alias and "auth_request /_auth_verify;" in alias
+    assert alias and "auth_request /_auth_verify;" in _uncommented(alias)
     assert "proxy_pass http://indicators_backend/metrics;" in root
     assert access_rules(alias) == access_rules(root)
     assert access_rules(alias)[-1] == "deny all"
@@ -348,6 +363,9 @@ def test_real_nginx_serves_aliases_and_maps_auth_outage_to_503(tmp_path: Path) -
         # Only an auth outage becomes 503: a real 401/403 from auth reaches the client as is.
         for code in (401, 403):
             assert call("/api/ai-agronomist/query", {"X-Test-Auth": str(code)})[0] == code
+        # Every guarded alias asks auth: a refused login is refused there too (lab M6).
+        for public in sorted(GUARDED):
+            assert call(public, {"X-Test-Auth": "401"})[0] == 401, public
         # An upstream 500 is the upstream's answer and passes through unchanged, also behind
         # auth_request (lab 1765-v1, K4).
         assert call("/api/indicators/boom")[:2] == (500, "upstream-500")

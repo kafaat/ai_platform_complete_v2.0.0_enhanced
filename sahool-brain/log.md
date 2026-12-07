@@ -11246,3 +11246,9 @@ The full local unit run exposed two additional test defects. The requirements co
 - **الشاهد:** `tests_v9/test_gateway_deeptest_health_aliases_and_auth_outage.py`، 6 حالات تفشل كلّها على `main`، منها تشغيل nginx حقيقيّ بخوادم بديلة. وأُعلنت المسارات الأربعة `NOT_PORTED` في `tests_v9/test_frontend_gateway_v9_api_parity.py`.
 - **ما بقي:** بوّابة Railway تعيد كتابة البادئة إلى `/v1/`، فـ`/api/ai-agronomist/healthz/ai-provider` ما زال 404 هناك.
 - **ما لم يحدث:** لا لمس للبيئة الحيّة، ولا Railway، ولا ترحيل.
+
+## 2026-12-07 — #1765: إغلاق ثغرات الاختبار من وكيل المختبر المستقلّ والتدقيق المتوازي
+
+- **المصدر:** وكيل المختبر المستقلّ على `44806fe6` (PASS) وتدقيق الوكلاء المتوازي (`pr1765-02`، `pr1765-04`، `gaps-01`، `gaps-02`).
+- **الاختبار** `tests_v9/test_gateway_deeptest_health_aliases_and_auth_outage.py`: الفحوص الثابتة تقرأ النصّ بلا تعليقات (M8: تعليق `error_page 500` كان يمرّ)؛ حارس جديد يمنع `error_page` داخل موقع `auth_request` لا يحوّل 500 (M2)؛ وفي nginx الحقيقيّ تُرفض كلّ مطابقة محروسة حين يرفض auth (M6: تعليق `auth_request` على `/api/indicators/metrics`). الطفرات الثلاث تُسقط الجناح.
+- **السجلّ:** صفّا DT-12/DT-13 صارا «FIXED في nginx.v9 وحده» بمراسٍ مقيسة عند رأس #1765 (`nginx/nginx.v9.conf:187-201` و`:342-343,574,792`)؛ ومراسي الإدخال السابق في هذا السجلّ (`:183-187`، `:323-324,547,760`) لم تكن تطابق. والجزء المتبقّي على Railway وHelm صار صفّاً مفتوحاً: `GATEWAY-AUTH-OUTAGE-AND-HEALTH-ALIASES-OUTSIDE-V9-01`.
