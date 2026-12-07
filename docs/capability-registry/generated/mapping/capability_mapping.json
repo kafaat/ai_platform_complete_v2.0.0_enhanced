@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7919,
+    "files_scanned": 7912,
     "files_by_kind": {
       "backend": 1322,
       "database": 378,
       "governance": 92,
       "mobile": 427,
       "other": 2288,
-      "tests": 2823,
+      "tests": 2816,
       "web": 589
     },
-    "unmapped_artifacts": 3768,
+    "unmapped_artifacts": 3764,
     "ambiguous_artifacts": 274,
     "files_by_reading": {
-      "python_functional": 4330,
+      "python_functional": 4323,
       "raw": 3589
     },
-    "test_dependency_files": 2164,
-    "test_dependency_edges": 5975,
-    "test_dependency_bounded_files": 1251,
+    "test_dependency_files": 2157,
+    "test_dependency_edges": 5943,
+    "test_dependency_bounded_files": 1245,
     "test_dependency_unresolved_relations": 597
   },
   "capabilities": [
@@ -424,8 +424,8 @@
       ],
       "events": [
         {
-          "value": "Permission.DECISION_EXECUTE @ tests_v9/test_wx10_11_execution_request_contract.py:39",
-          "score": 16
+          "value": "Permission.DECISION_EXECUTE @ tests_v9/test_wx10_11_execution_request_contract.py:38",
+          "score": 15
         },
         {
           "value": "Permission.DECISION_LEARNING_ATTRIBUTE @ services/decision-service/tests/test_wx11_1_calibration_dataset.py:32",
@@ -476,7 +476,7 @@
         },
         {
           "path": "tests_v9/test_wx10_11_execution_request_contract.py",
-          "score": 16,
+          "score": 15,
           "signals": [
             "path:Execution request",
             "content:Execution request",
@@ -1182,14 +1182,6 @@
             "content:model activation",
             "content:model promotion"
           ]
-        },
-        {
-          "path": "services/sahool-platform/api/phase_runtime_store.py",
-          "score": 8,
-          "signals": [
-            "content:model promotion",
-            "content:model rollback"
-          ]
         }
       ],
       "routes": [
@@ -1222,43 +1214,43 @@
           "score": 12
         },
         {
-          "value": "/api/v1/execution-requests/{execution_request_id}/verify-outcome @ services/sahool-platform/api/routers/decision_review.py:451",
+          "value": "/api/v1/execution-requests/{execution_request_id}/verify-outcome @ services/sahool-platform/api/routers/decision_review.py:456",
           "score": 12
         },
         {
-          "value": "/api/v1/learning/activation-commands/{activation_command_id}/claim @ services/sahool-platform/api/routers/decision_review.py:822",
+          "value": "/api/v1/learning/activation-commands/{activation_command_id}/claim @ services/sahool-platform/api/routers/decision_review.py:827",
           "score": 12
         },
         {
-          "value": "/api/v1/learning/activation-commands/{activation_command_id}/receipt @ services/sahool-platform/api/routers/decision_review.py:859",
+          "value": "/api/v1/learning/activation-commands/{activation_command_id}/receipt @ services/sahool-platform/api/routers/decision_review.py:864",
           "score": 12
         },
         {
-          "value": "/api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/sahool-platform/api/routers/decision_review.py:894",
+          "value": "/api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/sahool-platform/api/routers/decision_review.py:896",
           "score": 12
         },
         {
-          "value": "/api/v1/learning/activation-requests @ services/sahool-platform/api/routers/decision_review.py:720",
+          "value": "/api/v1/learning/activation-requests @ services/sahool-platform/api/routers/decision_review.py:725",
           "score": 12
         },
         {
-          "value": "/api/v1/learning/activation-requests/{activation_request_id}/review @ services/sahool-platform/api/routers/decision_review.py:768",
+          "value": "/api/v1/learning/activation-requests/{activation_request_id}/review @ services/sahool-platform/api/routers/decision_review.py:773",
           "score": 12
         },
         {
-          "value": "/api/v1/learning/calibration-dataset @ services/sahool-platform/api/routers/decision_review.py:570",
+          "value": "/api/v1/learning/calibration-dataset @ services/sahool-platform/api/routers/decision_review.py:575",
           "score": 12
         },
         {
-          "value": "/api/v1/learning/evaluation-runs @ services/sahool-platform/api/routers/decision_review.py:624",
+          "value": "/api/v1/learning/evaluation-runs @ services/sahool-platform/api/routers/decision_review.py:629",
           "score": 12
         },
         {
-          "value": "/api/v1/learning/promotion-decisions @ services/sahool-platform/api/routers/decision_review.py:675",
+          "value": "/api/v1/learning/promotion-decisions @ services/sahool-platform/api/routers/decision_review.py:680",
           "score": 12
         },
         {
-          "value": "/api/v1/outcomes/{outcome_id}/learning-attribution @ services/sahool-platform/api/routers/decision_review.py:514",
+          "value": "/api/v1/outcomes/{outcome_id}/learning-attribution @ services/sahool-platform/api/routers/decision_review.py:519",
           "score": 12
         },
         {
@@ -1935,14 +1927,6 @@
           ]
         },
         {
-          "path": "tests_v9/test_phase10_atomic_runtime_live_pg.py",
-          "score": 10,
-          "signals": [
-            "content:model promotion",
-            "content:model rollback"
-          ]
-        },
-        {
           "path": "tests_v9/test_governed_learning_review_live_pg.py",
           "score": 9,
           "signals": [
@@ -2049,13 +2033,13 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 5,
+        "backend": 4,
         "routes": 93,
         "database": 59,
         "events": 9,
         "web": 0,
         "mobile": 0,
-        "tests": 10,
+        "tests": 9,
         "governance": 1,
         "other_evidence": 9
       },
@@ -30634,14 +30618,6 @@
           ]
         },
         {
-          "path": "tests_v9/test_waiver_guard_fail_closed.py",
-          "score": 11,
-          "signals": [
-            "path:fail closed",
-            "content:fail closed"
-          ]
-        },
-        {
           "path": "services/edge-inference/tests/test_edge_capabilities_and_fail_closed.py",
           "score": 8,
           "signals": [
@@ -30692,7 +30668,7 @@
         "events": 3,
         "web": 0,
         "mobile": 0,
-        "tests": 11,
+        "tests": 10,
         "governance": 0,
         "other_evidence": 1
       },
@@ -33902,119 +33878,119 @@
       ],
       "routes": [
         {
-          "value": "/api/v1/weather/action-recommendation @ services/sahool-platform/api/routers/weather.py:2395",
+          "value": "/api/v1/weather/action-recommendation @ services/sahool-platform/api/routers/weather.py:2397",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/alerts @ services/sahool-platform/api/routers/weather.py:2460",
+          "value": "/api/v1/weather/alerts @ services/sahool-platform/api/routers/weather.py:2462",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/alerts/notify @ services/sahool-platform/api/routers/weather.py:2529",
+          "value": "/api/v1/weather/alerts/notify @ services/sahool-platform/api/routers/weather.py:2531",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/current @ services/sahool-platform/api/routers/weather.py:1943",
+          "value": "/api/v1/weather/current @ services/sahool-platform/api/routers/weather.py:1942",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/env-doctor @ services/sahool-platform/api/routers/weather.py:1922",
+          "value": "/api/v1/weather/env-doctor @ services/sahool-platform/api/routers/weather.py:1921",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/field-weather-summary @ services/sahool-platform/api/routers/weather.py:2337",
+          "value": "/api/v1/weather/field-weather-summary @ services/sahool-platform/api/routers/weather.py:2339",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/forecast @ services/sahool-platform/api/routers/weather.py:1949",
+          "value": "/api/v1/weather/forecast @ services/sahool-platform/api/routers/weather.py:1948",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/health @ services/sahool-platform/api/routers/weather.py:1811",
+          "value": "/api/v1/weather/health @ services/sahool-platform/api/routers/weather.py:1810",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/historical @ services/sahool-platform/api/routers/weather.py:1955",
+          "value": "/api/v1/weather/historical @ services/sahool-platform/api/routers/weather.py:1954",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/layers @ services/sahool-platform/api/routers/weather.py:1966",
+          "value": "/api/v1/weather/layers @ services/sahool-platform/api/routers/weather.py:1965",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/metrics.prom @ services/sahool-platform/api/routers/weather.py:2196",
+          "value": "/api/v1/weather/metrics.prom @ services/sahool-platform/api/routers/weather.py:2195",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/observability @ services/sahool-platform/api/routers/weather.py:2165",
+          "value": "/api/v1/weather/observability @ services/sahool-platform/api/routers/weather.py:2164",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/operation-plan @ services/sahool-platform/api/routers/weather.py:2381",
+          "value": "/api/v1/weather/operation-plan @ services/sahool-platform/api/routers/weather.py:2383",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/operation-tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2271",
+          "value": "/api/v1/weather/operation-tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2273",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/operation-window @ services/sahool-platform/api/routers/weather.py:2323",
+          "value": "/api/v1/weather/operation-window @ services/sahool-platform/api/routers/weather.py:2325",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/probe @ services/sahool-platform/api/routers/weather.py:2290",
+          "value": "/api/v1/weather/probe @ services/sahool-platform/api/routers/weather.py:2292",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/rate-limit/backend @ services/sahool-platform/api/routers/weather.py:2152",
+          "value": "/api/v1/weather/rate-limit/backend @ services/sahool-platform/api/routers/weather.py:2151",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/readyz @ services/sahool-platform/api/routers/weather.py:1828",
+          "value": "/api/v1/weather/readyz @ services/sahool-platform/api/routers/weather.py:1827",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/recommendations/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2736",
+          "value": "/api/v1/weather/recommendations/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2738",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/runtime-contract @ services/sahool-platform/api/routers/weather.py:1909",
+          "value": "/api/v1/weather/runtime-contract @ services/sahool-platform/api/routers/weather.py:1908",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/runtime-smoke-plan @ services/sahool-platform/api/routers/weather.py:1935",
+          "value": "/api/v1/weather/runtime-smoke-plan @ services/sahool-platform/api/routers/weather.py:1934",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/self-test @ services/sahool-platform/api/routers/weather.py:1842",
+          "value": "/api/v1/weather/self-test @ services/sahool-platform/api/routers/weather.py:1841",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/tasks/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2619",
+          "value": "/api/v1/weather/tasks/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2621",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/tile-cache/backend @ services/sahool-platform/api/routers/weather.py:2145",
+          "value": "/api/v1/weather/tile-cache/backend @ services/sahool-platform/api/routers/weather.py:2144",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/tile-cache/prune @ services/sahool-platform/api/routers/weather.py:2212",
+          "value": "/api/v1/weather/tile-cache/prune @ services/sahool-platform/api/routers/weather.py:2211",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/tile-cache/stats @ services/sahool-platform/api/routers/weather.py:2159",
+          "value": "/api/v1/weather/tile-cache/stats @ services/sahool-platform/api/routers/weather.py:2158",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2248",
+          "value": "/api/v1/weather/tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2250",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/tile-series/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2837",
+          "value": "/api/v1/weather/tile-series/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2839",
           "score": 18
         },
         {
-          "value": "/api/v1/weather/wind-source-selftest @ services/sahool-platform/api/routers/weather.py:1852",
+          "value": "/api/v1/weather/wind-source-selftest @ services/sahool-platform/api/routers/weather.py:1851",
           "score": 18
         }
       ],
@@ -39408,10 +39384,6 @@
       "kind": "tests"
     },
     {
-      "path": "services/decision-service/tests/test_registry_replay_contract_pg.py",
-      "kind": "tests"
-    },
-    {
       "path": "services/decision-service/tests/test_s5_exec_01_decision_record_immutable.py",
       "kind": "tests"
     },
@@ -41057,6 +41029,10 @@
     },
     {
       "path": "services/sahool-platform/api/phase12_marketplace_ecosystem.py",
+      "kind": "backend"
+    },
+    {
+      "path": "services/sahool-platform/api/phase_runtime_store.py",
       "kind": "backend"
     },
     {
@@ -44052,10 +44028,6 @@
       "kind": "tests"
     },
     {
-      "path": "services/sahool-platform/tests/test_registry_bff_response_binding.py",
-      "kind": "tests"
-    },
-    {
       "path": "services/sahool-platform/tests/test_remaining_engines.py",
       "kind": "tests"
     },
@@ -44377,10 +44349,6 @@
     },
     {
       "path": "services/sahool-platform/tests/test_weather_field_timeline_link.py",
-      "kind": "tests"
-    },
-    {
-      "path": "services/sahool-platform/tests/test_weather_operator_contracts.py",
       "kind": "tests"
     },
     {
@@ -45868,10 +45836,6 @@
       "kind": "tests"
     },
     {
-      "path": "tests_v9/test_auth_session_claim_boundaries.py",
-      "kind": "tests"
-    },
-    {
       "path": "tests_v9/test_auth_session_revocation.py",
       "kind": "tests"
     },
@@ -46869,6 +46833,10 @@
     },
     {
       "path": "tests_v9/test_gateway_cookie_strip_contract.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_gateway_deeptest_health_aliases_and_auth_outage.py",
       "kind": "tests"
     },
     {
@@ -48492,10 +48460,6 @@
       "kind": "tests"
     },
     {
-      "path": "tests_v9/test_service_contract_review_gaps_1772.py",
-      "kind": "tests"
-    },
-    {
       "path": "tests_v9/test_service_dockerfile_nonroot_guard.py",
       "kind": "tests"
     },
@@ -49109,10 +49073,6 @@
     },
     {
       "path": "tests_v9/test_weather_overlay_reader_states.py",
-      "kind": "tests"
-    },
-    {
-      "path": "tests_v9/test_weather_runtime_smoke_regressions.py",
       "kind": "tests"
     },
     {
@@ -57508,24 +57468,6 @@
           "source": "services/decision-service/tests/test_migration_033_pg16.py",
           "kind": "import",
           "line": 17
-        }
-      ],
-      "unresolved": []
-    },
-    {
-      "test": "services/decision-service/tests/test_registry_replay_contract_pg.py",
-      "bounded": true,
-      "unbounded_reasons": [],
-      "edges": [
-        {
-          "source": "services/decision-service/main.py",
-          "kind": "import",
-          "line": 82
-        },
-        {
-          "source": "services/decision-service/persistence.py",
-          "kind": "import",
-          "line": 55
         }
       ],
       "unresolved": []
@@ -71493,34 +71435,6 @@
       "unresolved": []
     },
     {
-      "test": "services/sahool-platform/tests/test_registry_bff_response_binding.py",
-      "bounded": true,
-      "unbounded_reasons": [],
-      "edges": [
-        {
-          "source": "services/sahool-platform/api/decision_service_client.py",
-          "kind": "import",
-          "line": 11
-        },
-        {
-          "source": "services/sahool-platform/api/main.py",
-          "kind": "import",
-          "line": 12
-        },
-        {
-          "source": "services/sahool-platform/api/routers/decision_review.py",
-          "kind": "import",
-          "line": 13
-        },
-        {
-          "source": "services/sahool-platform/core/canonical_schemas.py",
-          "kind": "import",
-          "line": 15
-        }
-      ],
-      "unresolved": []
-    },
-    {
       "test": "services/sahool-platform/tests/test_remaining_engines.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -73945,39 +73859,6 @@
           "source": "services/sahool-platform/api/weather_service_client.py",
           "kind": "import",
           "line": 11
-        }
-      ],
-      "unresolved": []
-    },
-    {
-      "test": "services/sahool-platform/tests/test_weather_operator_contracts.py",
-      "bounded": true,
-      "unbounded_reasons": [],
-      "edges": [
-        {
-          "source": "scripts/weather_runtime_smoke.py",
-          "kind": "import",
-          "line": 131
-        },
-        {
-          "source": "services/sahool-platform/api/routers/__init__.py",
-          "kind": "import",
-          "line": 20
-        },
-        {
-          "source": "services/sahool-platform/api/routers/weather.py",
-          "kind": "import",
-          "line": 20
-        },
-        {
-          "source": "services/weather-service/cache.py",
-          "kind": "loader",
-          "line": 146
-        },
-        {
-          "source": "services/weather-service/cache.py",
-          "kind": "source_read",
-          "line": 147
         }
       ],
       "unresolved": []
@@ -81475,31 +81356,6 @@
           "source": "tests_v9/real_app_probe.py",
           "kind": "import",
           "line": 148
-        }
-      ],
-      "unresolved": []
-    },
-    {
-      "test": "tests_v9/test_auth_session_claim_boundaries.py",
-      "bounded": false,
-      "unbounded_reasons": [
-        "shared_test_helper"
-      ],
-      "edges": [
-        {
-          "source": "services/auth/main.py",
-          "kind": "loader",
-          "line": 21
-        },
-        {
-          "source": "services/auth/routers/session.py",
-          "kind": "import",
-          "line": 22
-        },
-        {
-          "source": "tests_v9/service_module.py",
-          "kind": "import",
-          "line": 19
         }
       ],
       "unresolved": []
@@ -89659,12 +89515,12 @@
         {
           "source": "deploy/railway/render_frontend.py",
           "kind": "loader",
-          "line": 250
+          "line": 259
         },
         {
           "source": "deploy/railway/render_frontend.py",
           "kind": "source_read",
-          "line": 251
+          "line": 260
         }
       ],
       "unresolved": []
@@ -95995,54 +95851,6 @@
       ]
     },
     {
-      "test": "tests_v9/test_phase10_atomic_runtime_live_pg.py",
-      "bounded": true,
-      "unbounded_reasons": [],
-      "edges": [
-        {
-          "source": "services/sahool-platform/api/__init__.py",
-          "kind": "import",
-          "line": 180
-        },
-        {
-          "source": "services/sahool-platform/api/decision_service_client.py",
-          "kind": "import",
-          "line": 358
-        },
-        {
-          "source": "services/sahool-platform/api/decision_sor_mode.py",
-          "kind": "import",
-          "line": 529
-        },
-        {
-          "source": "services/sahool-platform/api/main.py",
-          "kind": "import",
-          "line": 180
-        },
-        {
-          "source": "services/sahool-platform/api/phase_runtime_store.py",
-          "kind": "import",
-          "line": 180
-        },
-        {
-          "source": "services/sahool-platform/api/platform_runtime.py",
-          "kind": "import",
-          "line": 180
-        },
-        {
-          "source": "services/sahool-platform/core/canonical_schemas.py",
-          "kind": "import",
-          "line": 181
-        },
-        {
-          "source": "shared/continuous_learning_phase10.py",
-          "kind": "import",
-          "line": 444
-        }
-      ],
-      "unresolved": []
-    },
-    {
       "test": "tests_v9/test_phase6_precision_integrity_g10.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -102286,54 +102094,6 @@
       "unresolved": []
     },
     {
-      "test": "tests_v9/test_service_contract_review_gaps_1772.py",
-      "bounded": true,
-      "unbounded_reasons": [],
-      "edges": [
-        {
-          "source": "services/auth/session_tokens.py",
-          "kind": "loader",
-          "line": 100
-        },
-        {
-          "source": "services/auth/session_tokens.py",
-          "kind": "source_read",
-          "line": 100
-        },
-        {
-          "source": "services/decision-service/persistence.py",
-          "kind": "loader",
-          "line": 119
-        },
-        {
-          "source": "services/decision-service/persistence.py",
-          "kind": "source_read",
-          "line": 119
-        },
-        {
-          "source": "services/sahool-platform/api/decision_service_client.py",
-          "kind": "loader",
-          "line": 42
-        },
-        {
-          "source": "services/sahool-platform/api/decision_service_client.py",
-          "kind": "source_read",
-          "line": 43
-        },
-        {
-          "source": "shared/continuous_learning_phase10.py",
-          "kind": "import",
-          "line": 188
-        },
-        {
-          "source": "shared/mlops/runtime.py",
-          "kind": "import",
-          "line": 149
-        }
-      ],
-      "unresolved": []
-    },
-    {
       "test": "tests_v9/test_service_feature_ui_contract_gate.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -106199,24 +105959,6 @@
       "unresolved": []
     },
     {
-      "test": "tests_v9/test_waiver_guard_fail_closed.py",
-      "bounded": true,
-      "unbounded_reasons": [],
-      "edges": [
-        {
-          "source": "scripts/ci/waiver_expiry_guard.py",
-          "kind": "loader",
-          "line": 19
-        },
-        {
-          "source": "scripts/ci/waiver_expiry_guard.py",
-          "kind": "source_read",
-          "line": 20
-        }
-      ],
-      "unresolved": []
-    },
-    {
       "test": "tests_v9/test_water_efficiency.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -107569,29 +107311,28 @@
       "test": "tests_v9/test_wx10_11_execution_request_contract.py",
       "bounded": false,
       "unbounded_reasons": [
-        "reads_repository_data_file",
-        "tree_wide_scan"
+        "reads_repository_data_file"
       ],
       "edges": [
         {
           "source": "services/decision-service/main.py",
           "kind": "source_read",
-          "line": 17
+          "line": 16
         },
         {
           "source": "services/decision-service/persistence.py",
           "kind": "source_read",
-          "line": 25
+          "line": 24
         },
         {
           "source": "services/sahool-platform/api/routers/decision_review.py",
           "kind": "source_read",
-          "line": 35
+          "line": 34
         },
         {
           "source": "services/sahool-platform/core/authorization.py",
           "kind": "source_read",
-          "line": 34
+          "line": 33
         }
       ],
       "unresolved": []

@@ -16,7 +16,7 @@ def test_p3_1_weather_service_core_is_real_not_stub():
     assert '"implemented_runtime": True' in text
     assert 'app.get("/v1/weather/current")' in text
     assert 'app.get("/v1/weather/forecast")' in text
-    assert 'app.get("/v1/weather/historical")' in text
+    assert 'app.get("/v1/weather/historical"' in text
     assert "not_implemented_here" not in text
 
 
