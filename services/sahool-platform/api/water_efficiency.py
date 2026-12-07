@@ -25,7 +25,7 @@ from api.water_ledger_auto import (
     irrigation_known,
     ledger_notes_from_decision,
 )
-from api.water_ledger_compute import parse_ledger_date
+from api.water_ledger_compute import IRRIGATION_SOURCE_FARM_LEDGER, parse_ledger_date
 from api.water_ledger_inputs import (
     RAIN_SOURCE_LEGACY_OBSERVED,
     RAIN_SOURCE_REANALYSIS,
@@ -100,10 +100,24 @@ def compute_water_efficiency(entries, *, date_from=None, date_to=None) -> dict:
             days_with_etc += 1
         etc_total += etc
         irr = _num(e.get("irrigation_mm"))
-        notes = ledger_notes_from_decision(e.get("decision"))
+        decision = e.get("decision")
+        notes = ledger_notes_from_decision(decision)
+        automatic = notes is not None or e.get("created_by") == AUTO_CREATED_BY
+        # A legacy worker row without a declared decision is not a measurement. The owner
+        # also supports irrigation-only reports on worker-owned rows (including farm ledger).
+        reporter = e.get("irrigation_reported_by")
+        reported = (
+            isinstance(reporter, str)
+            and bool(reporter.strip())
+            and e.get("irrigation_source") in (None, IRRIGATION_SOURCE_FARM_LEDGER)
+        )
+        declared = bool(notes) or decision == "auto:daily_balance"
         # Reuse the ledger owner's evidence classification; zero can be a lower bound.
-        if irr is None or irr < 0 or (
-            notes is not None and irrigation_known(applied_water_status(notes)) is False
+        if (
+            irr is None
+            or irr < 0
+            or (automatic and not declared and not reported)
+            or (notes is not None and irrigation_known(applied_water_status(notes)) is False)
         ):
             irrigation_incomplete = True
         elif irr > 0:
@@ -111,7 +125,6 @@ def compute_water_efficiency(entries, *, date_from=None, date_to=None) -> dict:
             irr_total += irr
         rain = _num(e.get("rain_mm"))
         source = e.get("rain_source")
-        automatic = notes is not None or e.get("created_by") == AUTO_CREATED_BY
         # A manual numeric entry can predate provenance; worker forecasts (including zero)
         # and assumed precipitation are not recorded rainfall. Reuse the owner's vocabulary.
         if (

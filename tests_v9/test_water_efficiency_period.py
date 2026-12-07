@@ -30,7 +30,12 @@ def _day(day, **changes):
         {"rain_source": "forecast", "rain_mm": 3},
         {"rain_source": None},
         {"rain_source": "unknown"},
-        {"rain_source": None, "decision": None, "created_by": "water-balance-auto"},
+        {
+            "rain_source": None,
+            "decision": None,
+            "created_by": "water-balance-auto",
+            "irrigation_reported_by": "fixture-reporter",
+        },
         {"rain_mm": None},
         {"rain_mm": -1},
         {"decision": "auto:precipitation_assumed_zero"},
