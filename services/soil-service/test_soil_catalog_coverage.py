@@ -4,7 +4,13 @@ from datetime import date
 
 import pytest
 from compliance_engine import Observation, evaluate_profile
-from standards_registry import Clause, ComplianceProfile, Standard, StandardAdoption, StandardsRegistry
+from standards_registry import (
+    Clause,
+    ComplianceProfile,
+    Standard,
+    StandardAdoption,
+    StandardsRegistry,
+)
 
 pytestmark = pytest.mark.unit
 ON = date(2026, 12, 1)
@@ -33,11 +39,15 @@ def _report(value, *, include_metadata=True, include_measurable=True, adopt_meta
     standards, adoptions = [], []
     if include_measurable:
         standards.append(measurable)
-        adoptions.append(StandardAdoption(measurable.standard_id, "adopted", "Synthetic", "test", ON))
+        adoptions.append(
+            StandardAdoption(measurable.standard_id, "adopted", "Synthetic", "test", ON)
+        )
     if include_metadata:
         standards.append(metadata)
         if adopt_metadata:
-            adoptions.append(StandardAdoption(metadata.standard_id, "adopted", "Synthetic", "test", ON))
+            adoptions.append(
+                StandardAdoption(metadata.standard_id, "adopted", "Synthetic", "test", ON)
+            )
     for standard in standards:
         registry.register(standard)
     registry.register_profile(

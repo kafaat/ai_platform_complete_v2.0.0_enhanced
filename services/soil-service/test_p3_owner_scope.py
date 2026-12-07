@@ -32,7 +32,9 @@ def test_p3_scope_requires_authoritative_target_owner(monkeypatch, operation, ca
         return await route._current(field, "token", "soil_analog_products", "not found")
 
     if case == "owned":
-        assert asyncio.run(invoke()) == (tenant if operation == "write" else {"product_id": "historical"})
+        assert asyncio.run(invoke()) == (
+            tenant if operation == "write" else {"product_id": "historical"}
+        )
         lookup.assert_awaited_once_with(field)
         if operation == "read":
             latest.assert_awaited_once_with(

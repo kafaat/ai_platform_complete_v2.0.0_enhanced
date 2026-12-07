@@ -784,6 +784,17 @@
         "tests_v9/test_water_ledger_rain_provenance.py"
       ],
       "justification": "F06-L rain provenance: explicit one-file admission for the _Connection/_Pool recording doubles. The real water-ledger worker and weather HTTP client run with offline HTTP fixtures; the connection parses the actual SQL and records its bound arguments so the tests detect discarded source/model/snapshot metadata in historical corrections and daily inserts. Its transaction context is a no-op, UPDATE returns a synthetic success, and the INSERT parser recognizes ON CONFLICT without asking PostgreSQL to resolve a conflict. These tests establish application/SQL-boundary arguments only; they do not prove PostgreSQL execution, UNIQUE/ON CONFLICT enforcement, JSONB storage, atomicity or RLS. tests_v9/test_water_ledger_et0_provenance_live_pg.py contains the added test_v304_worker_persists_rain_identity_without_upgrading_legacy_rows and test_v304_migration_keeps_history_and_refuses_lossy_rollback cases, and .github/workflows/ci.yml runs that file with WATER_LEDGER_ET0_CERTIFICATION_REQUIRED=1. The local PG run was declared skipped because TEST_DATABASE_ADMIN_URL was not configured; no successful live measurement or proven_live settlement is claimed. Closure requires commit-bound evidence from the required PG suite on the full manifest including v304, with no skips, extended as needed to execute the same tenant/field/day upsert twice and verify exactly one row, persisted updated rain identity, preservation on unrelated writes, JSONB readback and restricted-role isolation. The live proof must explicitly name this admitted test file and cover the detected UNIQUE claim before any proven_live settlement. Until then this site remains outstanding debt; the guard, SQL markers and test names are unchanged."
+    },
+    {
+      "kind": "carrier_c3_farmland_owner_read_sqlite_doubles_20261207",
+      "date": "2026-12-07",
+      "before": 143,
+      "after": 145,
+      "sites": [
+        "services/sahool-platform/tests/test_commissioning_owner_certificate.py",
+        "tests_v9/test_harvest_season_filter.py"
+      ],
+      "justification": "Carrier C3 (143 → 145): two SQLite query-semantics doubles carried from #1757 and #1763. test_commissioning_owner_certificate.py patches irrigation_engineering.tenant_connection with a Connection whose fetchrow runs the owner's SQL on an in-memory SQLite table (NOW() rewritten to CURRENT_TIMESTAMP, $n rewritten to ?); it pins that the current-certificate read does not fall back to an older pass, ignores another tenant's rows and refuses unpersisted, tampered or stale snapshots at the application boundary. test_harvest_season_filter.py patches harvest_traceability.tenant_connection with a Conn whose fetch runs the owner's SQL on SQLite behind a view filtered by a current_tenant() function; it pins that the season/status filter is applied in SQL before LIMIT/OFFSET. Neither double proves PostgreSQL execution, RLS, uuid casts, timestamptz comparison or index use. The PostgreSQL side of the commissioning owner ids is tests_v9/test_farmland_commissioning_owner_ids_pg.py (run locally on a throwaway database under the restricted app role while preparing C3; not settled in proven_live). No live PostgreSQL test of the harvest season filter exists; tests_v9/test_harvest_custody_live_pg.py does not cover season_id. Closure: a live PG case for the harvest season filter and commit-bound CI evidence for both files."
     }
   ]
 }

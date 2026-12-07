@@ -11,9 +11,8 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
-from fastapi import HTTPException
-
 from api.routers import irrigation_engineering as engineering
+from fastapi import HTTPException
 
 
 @pytest.fixture
@@ -121,9 +120,7 @@ def test_automation_uses_only_current_owner_snapshot(owner_store):
 
 
 def test_unpersisted_certificate_is_not_authorized(owner_store):
-    forged = SimpleNamespace(
-        tenant_id="tenant-a", system_id="system-a", certificate_id="forged"
-    )
+    forged = SimpleNamespace(tenant_id="tenant-a", system_id="system-a", certificate_id="forged")
     assert authorize(forged) is None
 
 

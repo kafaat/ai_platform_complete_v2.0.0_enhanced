@@ -43,7 +43,9 @@ def test_partial_irrigation_withholds_period_kpi_and_totals(irrigation, decision
         assert result[key] is None
 
 
-@pytest.mark.parametrize("decision", [None, "auto:daily_balance", "auto:bootstrap_assumed_field_capacity"])
+@pytest.mark.parametrize(
+    "decision", [None, "auto:daily_balance", "auto:bootstrap_assumed_field_capacity"]
+)
 def test_explicit_zero_is_not_missing_irrigation(decision):
     rows = [
         {"etc_mm": 5, "rain_mm": 0, "irrigation_mm": 5},

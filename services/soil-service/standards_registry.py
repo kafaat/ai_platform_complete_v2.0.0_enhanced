@@ -189,7 +189,9 @@ class StandardsRegistry:
         override_keys: set[tuple[str, str]] = set()
         for override in profile.overrides:
             standard = self._resolve_ref_for_override(profile, override.standard_id)
-            refs = [ref for ref in profile.standards if ref.split("@", 1)[0] == override.standard_id]
+            refs = [
+                ref for ref in profile.standards if ref.split("@", 1)[0] == override.standard_id
+            ]
             if len(refs) != 1:
                 raise StandardsRegistryError(f"override_ambiguous_standard:{override.standard_id}")
             key = (override.standard_id, override.clause_id)

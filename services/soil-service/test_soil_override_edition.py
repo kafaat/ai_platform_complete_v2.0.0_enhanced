@@ -24,9 +24,7 @@ def _standard(version, starts, clause_id="ece"):
         issuer="Synthetic issuer",
         effective_from=starts,
         status="active",
-        clauses=(
-            Clause(clause_id, "ece_ds_m", "dS/m", "max", "test", "test clause", upper=4),
-        ),
+        clauses=(Clause(clause_id, "ece_ds_m", "dS/m", "max", "test", "test clause", upper=4),),
     )
 
 

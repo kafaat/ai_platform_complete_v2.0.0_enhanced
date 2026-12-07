@@ -26,7 +26,9 @@ pytestmark = pytest.mark.unit
         ("a", "pivot-b", "wheat-2025", None, 0, ["other-field"]),
     ],
 )
-def test_owner_filters_before_pagination(monkeypatch, tenant, field, season, status, offset, expected):
+def test_owner_filters_before_pagination(
+    monkeypatch, tenant, field, season, status, offset, expected
+):
     from api.routers import harvest_traceability as owner
 
     db = sqlite3.connect(":memory:")
@@ -37,10 +39,7 @@ def test_owner_filters_before_pagination(monkeypatch, tenant, field, season, sta
     )
     db.executemany(
         "INSERT INTO raw_lots VALUES (?, ?, ?, ?, ?, ?)",
-        [
-            ("a", f"new-{i:03}", "pivot-a", "wheat-2026", "stored", "2026-10-01")
-            for i in range(110)
-        ]
+        [("a", f"new-{i:03}", "pivot-a", "wheat-2026", "stored", "2026-10-01") for i in range(110)]
         + [
             ("a", "old-2", "pivot-a", "wheat-2025", "stored", "2025-10-02"),
             ("a", "old-1", "pivot-a", "wheat-2025", "sold", "2025-10-01"),

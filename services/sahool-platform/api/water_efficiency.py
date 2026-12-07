@@ -52,8 +52,10 @@ def _period_complete(entries, date_from, date_to) -> bool:
         return False
     # Undated pure callers may aggregate an explicit set of rows. The HTTP owner always
     # supplies ledger dates and any requested bounds, so gaps cannot masquerade as totals.
-    if date_from is None and date_to is None and not any(
-        isinstance(row, dict) and "ledger_date" in row for row in entries
+    if (
+        date_from is None
+        and date_to is None
+        and not any(isinstance(row, dict) and "ledger_date" in row for row in entries)
     ):
         return True
     dates = []
@@ -204,8 +206,7 @@ def compute_water_efficiency(entries, *, date_from=None, date_to=None) -> dict:
         "demand_met_pct": round(min(1.0, supplied_total / etc_total) * 100.0, 1),
         "over_application_mm": round(max(0.0, supplied_total - etc_total), 1),
         "note_ar": (
-            _BASE_NOTE
-            + " يتضمّن المطر أرشيفاً من إعادة التحليل أو أرشيفاً قديماً، لا قياساً حقلياً."
+            _BASE_NOTE + " يتضمّن المطر أرشيفاً من إعادة التحليل أو أرشيفاً قديماً، لا قياساً حقلياً."
             if rain_modeled
             else _BASE_NOTE
         ),

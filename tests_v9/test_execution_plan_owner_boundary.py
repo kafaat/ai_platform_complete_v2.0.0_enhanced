@@ -3,9 +3,8 @@
 import asyncio
 
 import pytest
-from fastapi import HTTPException
-
 from api import decision_service_client as client
+from fastapi import HTTPException
 
 pytestmark = pytest.mark.unit
 
