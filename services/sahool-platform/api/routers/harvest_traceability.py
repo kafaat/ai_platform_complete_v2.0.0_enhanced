@@ -207,8 +207,9 @@ async def list_harvest_lots(
     limit: int | None = Query(default=None, ge=1),
     offset: int | None = Query(default=None, ge=0),
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
+    season_id: str | None = Query(default=None, min_length=1, max_length=50),
 ):
-    """دفعات حصاد المستأجِر (الأحدث أولاً) — عزل بـRLS + ترشيح حقل/حالة اختياريّ +
+    """دفعات حصاد المستأجِر (الأحدث أولاً) — عزل بـRLS + ترشيح حقل/موسم/حالة اختياريّ +
     ترقيم (limit/offset، افتراضيّ أحدث 100). 503 عند تعذّر القاعدة."""
     lim, off = _clamp_list_window(limit, offset)
     conds: list[str] = []
@@ -216,6 +217,9 @@ async def list_harvest_lots(
     if field_id is not None:
         args.append(field_id)
         conds.append(f"field_id = ${len(args)}")
+    if season_id is not None:
+        args.append(season_id)
+        conds.append(f"season_id = ${len(args)}")
     if status is not None:
         args.append(status)
         conds.append(f"status = ${len(args)}")
