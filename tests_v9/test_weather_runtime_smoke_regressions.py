@@ -222,3 +222,43 @@ def test_unavailable_server_reports_a_safe_connection_code(capsys):
     item = output(capsys)["results"][0]
     assert item["error"] == "connection_failed"
     assert "body_preview" not in item
+
+
+# Hospital review of #1772: four weakenings of the smoke CLI that no case above caught.
+
+
+def test_an_oversized_response_is_named_response_too_large(capsys):
+    json_body = body = b'{"status": "ok"}' + b" " * (smoke.MAX_RESPONSE_BYTES + 1)
+    probe = smoke.Probe("/probe", expected=(200,))
+    with local_http(lambda *_: (200, json_body, {})) as (base, _seen):
+        assert smoke.run(base, [probe]) == 1
+    item = output(capsys)["results"][0]
+    assert item["error"] == "response_too_large" and len(body) > smoke.MAX_RESPONSE_BYTES
+
+
+def test_a_status_outside_the_expected_set_fails_even_with_a_valid_body(capsys):
+    probe = smoke.Probe("/probe", expected=(200,))
+    with local_http(lambda *_: (203, {"status": "ok"}, {})) as (base, _seen):
+        assert smoke.run(base, [probe]) == 1
+    item = output(capsys)["results"][0]
+    assert item["error"] == "unexpected_http_status" and item["outcome"] == "failed"
+
+
+def test_only_an_external_probe_may_pass_as_an_operational_refusal(capsys):
+    internal = smoke.Probe("/probe", expected=(200, 429), json_fields=("status",))
+    with local_http(lambda *_: (429, b"not json", {})) as (base, _seen):
+        assert smoke.run(base, [internal]) == 1
+    item = output(capsys)["results"][0]
+    assert item["outcome"] == "failed" and "provider_success" not in item
+
+
+def test_an_unexpected_exception_is_reported_without_its_message(monkeypatch, capsys):
+    def explode(_base, _probe):
+        raise RuntimeError("internal-detail-that-must-not-leak")
+
+    monkeypatch.setattr(smoke, "_fetch", explode)
+    assert smoke.run("http://127.0.0.1:9", [smoke.Probe("/probe", expected=(200,))]) == 1
+    captured = capsys.readouterr().out
+    item = json.loads(captured)["results"][0]
+    assert item["error"] == "request_failed" and item["error_type"] == "RuntimeError"
+    assert "internal-detail-that-must-not-leak" not in captured
