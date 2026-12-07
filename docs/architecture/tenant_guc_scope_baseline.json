@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "b15085f505cbef18c359fee80bd11b75f6a3f831",
+  "measured_on": "5ff12e45e2fe6bccdc695fcc620a19a92b2c9f76",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "a6fc039225a946424ac471974ca9af9816281cfe8c189483750cb53c9d610214",
+  "measurement_input_digest": "55f69b06a938ec51603123b6f05fc427bed13c3a25e447eb47d6843df6bdd42e",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "8daf4999fea6f839405c0118a95f8eefdc1e3096be02d223b75135045c7971c4",
+  "measurement_basis_digest": "541f036bc5e94a6b9d1d2a3d46df75c256371af8dfd98904a3f00de11a12b980",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -228,7 +228,7 @@
     },
     {
       "path": "services/soil-service/p3_store.py",
-      "sha256": "9824465384e0a5e5e9072118c1d8e2e5cd84aac7636d3143345c22c6d557f722"
+      "sha256": "88bf0ba573bb95cc2c2cb0ab147679730c25697848877332e566bcba406ac67f"
     },
     {
       "path": "services/soil-service/p4_store.py",
@@ -272,7 +272,7 @@
     "services/sahool-platform/workers/canonical_execution_learning_worker.py:147",
     "services/soil-service/p1_store.py:11",
     "services/soil-service/p2_store.py:32",
-    "services/soil-service/p3_store.py:19",
+    "services/soil-service/p3_store.py:27",
     "services/soil-service/soil_store.py:125",
     "services/vegetation-analysis-service/anomaly_store_pg.py:74"
   ],

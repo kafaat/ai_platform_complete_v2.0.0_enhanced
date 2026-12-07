@@ -2801,6 +2801,7 @@
         "services/scout-ingest-service/tests/test_season_live.py",
         "tests_v9/test_digital_twin_season_live_pg.py",
         "tests_v9/test_field_delete_ledger_season_history_live_pg.py",
+        "tests_v9/test_harvest_season_filter_live_pg.py",
         "tests_v9/test_ledger_season_currency_governance_live_pg.py",
         "tests_v9/test_season_state_sources_live_pg.py",
         "tests_v9/test_v294_season_ledger_guard_and_denial_index_live_pg.py"
@@ -3013,9 +3014,9 @@
           "signal": "pytest.mark.unit"
         },
         {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_harvest_season_filter.py",
-          "signal": "pytest.mark.unit"
+          "evidence_type": "integration",
+          "path": "tests_v9/test_harvest_season_filter_live_pg.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "unit",
@@ -3162,7 +3163,6 @@
         "tests_v9/test_canonical_phenology_contract_truth.py",
         "tests_v9/test_export_season_runs_for_golden.py",
         "tests_v9/test_fii_prescription_season_context_guard.py",
-        "tests_v9/test_harvest_season_filter.py",
         "tests_v9/test_historical_season_bridge_static.py",
         "tests_v9/test_learning_worker_season_closed_envelope.py",
         "tests_v9/test_scout_photo_season_link_contract.py",

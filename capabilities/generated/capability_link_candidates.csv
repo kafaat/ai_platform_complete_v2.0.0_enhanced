@@ -1181,7 +1181,7 @@ FM-004,test,tests_v9/test_digital_twin_season_live_pg.py,3,applied
 FM-004,test,tests_v9/test_export_season_runs_for_golden.py,3,applied
 FM-004,test,tests_v9/test_field_delete_ledger_season_history_live_pg.py,3,applied
 FM-004,test,tests_v9/test_fii_prescription_season_context_guard.py,3,applied
-FM-004,test,tests_v9/test_harvest_season_filter.py,3,applied
+FM-004,test,tests_v9/test_harvest_season_filter_live_pg.py,3,applied
 FM-004,test,tests_v9/test_historical_season_bridge_static.py,3,applied
 FM-004,test,tests_v9/test_learning_worker_season_closed_envelope.py,3,applied
 FM-004,test,tests_v9/test_ledger_season_currency_governance_live_pg.py,3,applied

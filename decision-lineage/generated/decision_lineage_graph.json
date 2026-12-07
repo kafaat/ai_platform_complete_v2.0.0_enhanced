@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 895,
+      "evidence_count": 902,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -110,6 +110,8 @@
         "migrations/v294_denial_read_index_and_season_ledger_guard.sql",
         "migrations/v295_inspection_maintenance_reference.down.sql",
         "migrations/v295_inspection_maintenance_reference.sql",
+        "migrations/v300_irrigation_commissioning_owner_ids.down.sql",
+        "migrations/v300_irrigation_commissioning_owner_ids.sql",
         "migrations/v304_water_ledger_rain_provenance.down.sql",
         "migrations/v78_decision_record.sql",
         "migrations/v79_outcome_record.sql",
@@ -479,6 +481,7 @@
         "services/sahool-platform/api/trial_models.py",
         "services/sahool-platform/api/unified_decision.py",
         "services/sahool-platform/api/water_balance_models.py",
+        "services/sahool-platform/api/water_efficiency.py",
         "services/sahool-platform/api/water_ledger_compute.py",
         "services/sahool-platform/api/water_ledger_inputs.py",
         "services/sahool-platform/api/weather_automation.py",
@@ -774,15 +777,19 @@
         "services/soil-service/routers/readings.py",
         "services/soil-service/soil_store.py",
         "services/soil-service/soilgrids_client.py",
+        "services/soil-service/test_analog_cohort_identity.py",
         "services/soil-service/test_canonical_soil_profile.py",
         "services/soil-service/test_farmland_drainage_design.py",
+        "services/soil-service/test_reclamation_drainage_identity.py",
         "services/soil-service/test_soil_canonical_duplicate_identity.py",
+        "services/soil-service/test_soil_catalog_coverage.py",
         "services/soil-service/test_soil_cutover_readiness.py",
         "services/soil-service/test_soil_evidence_adapters_and_policy.py",
         "services/soil-service/test_soil_hydraulic_projection.py",
         "services/soil-service/test_soil_ingest_entrypoint_parity.py",
         "services/soil-service/test_soil_lab_supersession_adapter.py",
         "services/soil-service/test_soil_land_quality.py",
+        "services/soil-service/test_soil_observation_provenance.py",
         "services/soil-service/test_soil_p1_products.py",
         "services/soil-service/test_soil_p2_products.py",
         "services/soil-service/test_soil_p3_products.py",
@@ -943,7 +950,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 623,
+      "evidence_count": 625,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1519,7 +1526,9 @@
         "services/soil-service/p3_products.py",
         "services/soil-service/p5_certification.py",
         "services/soil-service/profile_composer.py",
+        "services/soil-service/routers/p3_products.py",
         "services/soil-service/standards_registry.py",
+        "services/soil-service/test_analog_cohort_identity.py",
         "services/soil-service/test_soil_land_quality.py",
         "services/soil-service/test_soil_p1_products.py",
         "services/soil-service/test_soil_p3_products.py",
@@ -1842,7 +1851,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 446,
+      "evidence_count": 447,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2255,6 +2264,7 @@
         "services/soil-service/test_soil_canonical_duplicate_identity.py",
         "services/soil-service/test_soil_ingest_entrypoint_parity.py",
         "services/soil-service/test_soil_land_quality.py",
+        "services/soil-service/test_soil_override_edition.py",
         "services/soil-service/test_soil_p4_governance.py",
         "services/soil-service/test_soil_sampling_plan_origin.py",
         "services/soil-service/test_soil_standards_compliance.py",
@@ -2977,7 +2987,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 434,
+      "evidence_count": 435,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3389,6 +3399,7 @@
         "services/soil-service/routers/readings.py",
         "services/soil-service/soil_store.py",
         "services/soil-service/standards_registry.py",
+        "services/soil-service/test_reclamation_drainage_identity.py",
         "services/soil-service/test_soil_canonical_duplicate_identity.py",
         "services/soil-service/test_soil_ingest_entrypoint_parity.py",
         "services/soil-service/test_soil_land_quality.py",
@@ -3548,8 +3559,8 @@
         "services/sahool-platform/api/irrigation_manual_execution.py",
         "services/sahool-platform/api/irrigation_models.py"
       ],
-      "source_evidence_count": 895,
-      "target_evidence_count": 623,
+      "source_evidence_count": 902,
+      "target_evidence_count": 625,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3660,7 +3671,7 @@
         "services/sahool-platform/tests/test_crop_decision_bridge.py",
         "services/sahool-platform/tests/test_crop_decision_candidate_endpoint.py"
       ],
-      "source_evidence_count": 623,
+      "source_evidence_count": 625,
       "target_evidence_count": 217,
       "static_supported": true,
       "runtime_verified": false
@@ -3765,7 +3776,7 @@
         "shared/federated_agent_runtime.py"
       ],
       "source_evidence_count": 217,
-      "target_evidence_count": 446,
+      "target_evidence_count": 447,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3812,7 +3823,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 446,
+      "source_evidence_count": 447,
       "target_evidence_count": 52,
       "static_supported": true,
       "runtime_verified": false
@@ -4013,7 +4024,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 65,
-      "target_evidence_count": 434,
+      "target_evidence_count": 435,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4023,5 +4034,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "ef5296f1b6b497266315e8ab895033223e792fb9750767e4c2a7267a8f7879bd"
+  "content_sha256": "ae2a917e0f460fda8b45aa68a76273aaf67898fe7c0b9bdcc998284402376649"
 }

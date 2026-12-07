@@ -2278,7 +2278,7 @@
     },
     {
       "kind": "router",
-      "line": 29,
+      "line": 30,
       "module": "services.soil-service.routers.p3_products",
       "node_id": "services.soil-service.routers.p3_products:router",
       "route_count": 10,
@@ -3216,7 +3216,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "d0881516c3c48441cf63699681a1241fb1ff9847b508c9452fb8e0b9d59c5d82",
+  "inventory_sha256": "225b4dc05d6753c2c9f7aa5bda3264582a3457e3b7153e26dec6bca6c4f98412",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -5402,7 +5402,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 29,
+      "line": 30,
       "module": "services.soil-service.routers.p3_products",
       "node_id": "services.soil-service.routers.p3_products:router",
       "route_count": 10,
