@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 895,
+      "evidence_count": 896,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -280,6 +280,7 @@
         "services/raster-service/raster_api_models.py",
         "services/raster-service/raster_app_lifecycle.py",
         "services/raster-service/raster_asset_persistence.py",
+        "services/raster-service/raster_backfill_admission.py",
         "services/raster-service/raster_cdse_processing.py",
         "services/raster-service/raster_cdse_tile_runtime.py",
         "services/raster-service/raster_cloud_mask_strategies.py",
@@ -1842,7 +1843,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 446,
+      "evidence_count": 447,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2016,6 +2017,7 @@
         "services/raster-service/backfill_admission_policy.py",
         "services/raster-service/cloud_native_catalog.py",
         "services/raster-service/ndvi_revision_inventory.py",
+        "services/raster-service/raster_backfill_admission.py",
         "services/raster-service/raster_scene_model.py",
         "services/raster-service/routers/cdse_tiles.py",
         "services/raster-service/routers/fields.py",
@@ -3548,7 +3550,7 @@
         "services/sahool-platform/api/irrigation_manual_execution.py",
         "services/sahool-platform/api/irrigation_models.py"
       ],
-      "source_evidence_count": 895,
+      "source_evidence_count": 896,
       "target_evidence_count": 623,
       "static_supported": true,
       "runtime_verified": false
@@ -3765,7 +3767,7 @@
         "shared/federated_agent_runtime.py"
       ],
       "source_evidence_count": 217,
-      "target_evidence_count": 446,
+      "target_evidence_count": 447,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3812,7 +3814,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 446,
+      "source_evidence_count": 447,
       "target_evidence_count": 52,
       "static_supported": true,
       "runtime_verified": false
@@ -4023,5 +4025,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "ef5296f1b6b497266315e8ab895033223e792fb9750767e4c2a7267a8f7879bd"
+  "content_sha256": "e0f8074a893400b3a6a68a3fb3e83cb86be5ffe439a09112f50c8902dcfea14a"
 }
