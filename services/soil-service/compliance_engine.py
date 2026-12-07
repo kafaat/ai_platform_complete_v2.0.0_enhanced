@@ -27,7 +27,8 @@ from datetime import date, datetime
 
 from standards_registry import NEVER_IN_FORCE, Clause, Standard, StandardsRegistry
 
-ENGINE_VERSION = "compliance-engine.v1"
+# v2: catalogue coverage and observation-source gates change the report semantics.
+ENGINE_VERSION = "compliance-engine.v2"
 
 
 @dataclass(frozen=True)

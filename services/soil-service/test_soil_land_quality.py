@@ -424,11 +424,14 @@ def test_gypsum_rate_passes_the_gates_but_is_withheld_without_esp_and_cec():
     assert "gypsum_rate" in p.provenance["action_evidence_withheld"]
     assert "gypsum_rate" not in p.allowed_actions
     assert p.provenance["action_evidence"]["gypsum_rate"]["missing_properties"] == ["esp", "cec"]
-    assert p.assessment_version == "reclamation-v1+lab-hb60.v2+action-evidence.v1"
+    assert p.assessment_version == "reclamation-v1+lab-hb60.v3+action-evidence.v1"
 
 
 def test_lab_product_version_suffix_is_pinned_literally():
     # Hospital nit on #1627: comparing against the constant alone let a revert to v1 pass.
-    assert LAB_HB60_VERSION_SUFFIX == "lab-hb60.v2"
+    assert LAB_HB60_VERSION_SUFFIX == "lab-hb60.v3"
     p = _reclaim(lab_verified=True, esp_pct=22.0)
-    assert p.assessment_version == "reclamation-v1+lab-hb60.v2"
+    assert p.assessment_version == "reclamation-v1+lab-hb60.v3"
+    assert p.provenance["lab_salinity_sodicity"]["compliance"]["engine_version"] == (
+        "compliance-engine.v2"
+    )
