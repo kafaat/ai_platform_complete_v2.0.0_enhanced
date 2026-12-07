@@ -11152,3 +11152,7 @@ The full local unit run exposed two additional test defects. The requirements co
 - **المصدر:** بلاغ المختبر (عبر S1) لمؤلّف #1747/#1762: الخطأ على main `33e7022c` وفي رأسي الفرعين.
 - **ما تغيّر:** `services/raster-service/db_persist.py` (`field_id` + هندسة GeoJSON موحّدة + فكّ jsonb) واختبار حيّ جديد. فرع مستقلّ عن main لأنّ #1762 مكدّس على #1747 ولن يُدمج قبله.
 - سُجّلت `RASTER-GEOPARQUET-EXPORT-QUERY-REJECTED-RETURNS-EMPTY-01` (fixed).
+- **#1771 بعد مراجعة المستشفى (PASS على `33deec30` مع ملاحظات):**
+  - `fetch_field_analytics_for_export` يرفع `AnalyticsExportUnavailable` حين تكون القاعدة مُهيّأة ويفشل الاتّصال أو الاستعلام، و`POST /v1/fields/analytics/geoparquet/export` يعيد 503؛ بلا قاعدة مُهيّأة يبقى `[]` (الوضع المقصود).
+  - الاختبار الحيّ: `trg_fields_sync_geom` يملأ `geom` عند الإدراج، فكان صفّ «GeoJSON فقط» يحمل `geom` ولا يمرّ بفرع `f.geometry`. صار يُفرَّغ `geom` بعد الإدراج (المشغّل لا يعمل إلّا على `UPDATE OF geometry`) وبهندسة مميَّزة، ويُزرع أصل نقطيّ لمستأجر آخر على الحقل نفسه.
+  - تكذيب: حذف `COALESCE`، أو شرط `ra.tenant_id = f.tenant_id`، أو إعادة `return []` في `except` — كلٌّ يُحمِّر اختباراً.

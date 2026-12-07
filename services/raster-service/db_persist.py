@@ -1416,13 +1416,25 @@ async def insert_field_geometry_version(
         await conn.close()
 
 
+class AnalyticsExportUnavailable(Exception):
+    """The database is configured but the export query failed.
+
+    Kept apart from the no-database mode (DATABASE_URL unset, which returns ``[]``) so the
+    export route can refuse instead of reporting an empty export as a success."""
+
+
 async def fetch_field_analytics_for_export(
     *, tenant_id: str | None, field_ids: list[str] | None = None, limit: int = 10000
 ) -> list[dict]:
-    """Fetch field/raster rows for GeoParquet export (best-effort)."""
+    """Fetch field/raster rows for GeoParquet export.
+
+    ``[]`` without a configured database; raises ``AnalyticsExportUnavailable`` when the
+    database is configured but the connection or query fails."""
+    if not DATABASE_URL:
+        return []
     conn = await _connect()
     if conn is None:
-        return []
+        raise AnalyticsExportUnavailable("database connection failed")
     # `fields` has no `id` column (the key is `field_id`), and `geom` (PostGIS) and `geometry`
     # (GeoJSON jsonb) are different types, so COALESCE must run on GeoJSON. Both errors made
     # PostgreSQL reject the query and the export report success with zero rows.
@@ -1457,8 +1469,8 @@ async def fetch_field_analytics_for_export(
             out.append(row)
         return out
     except Exception as e:  # noqa: BLE001
-        logger.warning("field analytics export fetch skipped: %s", e)
-        return []
+        logger.warning("field analytics export query failed: %s", e)
+        raise AnalyticsExportUnavailable("export query failed") from e
     finally:
         await conn.close()
 

@@ -791,9 +791,12 @@ async def export_field_analytics_geoparquet(
 
     import db_persist
 
-    rows = await db_persist.fetch_field_analytics_for_export(
-        tenant_id=tenant_id, field_ids=req.field_ids
-    )
+    try:
+        rows = await db_persist.fetch_field_analytics_for_export(
+            tenant_id=tenant_id, field_ids=req.field_ids
+        )
+    except db_persist.AnalyticsExportUnavailable as e:
+        raise HTTPException(503, "تعذّر قراءة الحقول للتصدير — أعد المحاولة لاحقاً") from e
     safe_name = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in req.output_name)
     out_dir = os.path.join(_upload_dir(), "exports", str(tenant_id or "unknown"))
     os.makedirs(out_dir, exist_ok=True)

@@ -7,6 +7,10 @@ reported success with zero rows (lab audit, PREPARE against the full MANIFEST sc
 
 This seeds one field with a PostGIS `geom` and one with only GeoJSON `geometry`, runs the real
 function against the migrated database, and expects both rows with a GeoJSON mapping each.
+`trg_fields_sync_geom` fills `geom` on insert, so the GeoJSON-only row has `geom` cleared
+afterwards (the trigger fires only on `UPDATE OF geometry`) and its geometry is distinct, so
+only the `f.geometry` fallback can return it. A raster asset of another tenant on the same
+`field_id` must not join (hospital review of #1771).
 
 Run: ``TEST_DATABASE_URL=… pytest -m integration <this file>``.
 """
@@ -38,6 +42,10 @@ _POLYGON = {
     "type": "Polygon",
     "coordinates": [[[44.0, 15.0], [44.01, 15.0], [44.01, 15.01], [44.0, 15.01], [44.0, 15.0]]],
 }
+_JSON_ONLY_POLYGON = {
+    "type": "Polygon",
+    "coordinates": [[[45.0, 16.0], [45.02, 16.0], [45.02, 16.02], [45.0, 16.02], [45.0, 16.0]]],
+}
 
 
 def _db_persist(monkeypatch):
@@ -54,6 +62,7 @@ def _db_persist(monkeypatch):
 def test_export_returns_seeded_fields_with_geojson(monkeypatch):
     db_persist = _db_persist(monkeypatch)
     tenant = str(uuid.uuid4())
+    other_tenant = str(uuid.uuid4())
     with_geom = f"fld_geo_{uuid.uuid4().hex[:10]}"
     json_only = f"fld_geo_{uuid.uuid4().hex[:10]}"
 
@@ -61,13 +70,28 @@ def test_export_returns_seeded_fields_with_geojson(monkeypatch):
         admin = await asyncpg.connect(_DSN)
         try:
             await admin.execute(
-                "INSERT INTO fields (field_id, name, tenant_id, geometry, geom) VALUES "
-                "($1, 'export probe a', $3::uuid, $4::jsonb, ST_SetSRID(ST_GeomFromGeoJSON($4), 4326)),"
-                "($2, 'export probe b', $3::uuid, $4::jsonb, NULL)",
+                "INSERT INTO fields (field_id, name, tenant_id, geometry) VALUES "
+                "($1, 'export probe a', $3::uuid, $4::jsonb),"
+                "($2, 'export probe b', $3::uuid, $5::jsonb)",
                 with_geom,
                 json_only,
                 tenant,
                 json.dumps(_POLYGON),
+                json.dumps(_JSON_ONLY_POLYGON),
+            )
+            # The insert trigger derived geom for both; clear it on one so only the GeoJSON
+            # fallback can supply that row's geometry.
+            await admin.execute("UPDATE fields SET geom = NULL WHERE field_id = $1", json_only)
+            assert await admin.fetchval(
+                "SELECT geom IS NULL FROM fields WHERE field_id = $1", json_only
+            )
+            await admin.execute(
+                "INSERT INTO raster_assets (field_id, tenant_id, index_name, cog_uri) VALUES "
+                "($1, $2::uuid, 'ndvi', 's3://probe/own.tif'),"
+                "($1, $3::uuid, 'ndvi', 's3://probe/other-tenant.tif')",
+                with_geom,
+                tenant,
+                other_tenant,
             )
             rows = await db_persist.fetch_field_analytics_for_export(tenant_id=tenant)
             only = await db_persist.fetch_field_analytics_for_export(
@@ -77,15 +101,60 @@ def test_export_returns_seeded_fields_with_geojson(monkeypatch):
             return rows, only, other
         finally:
             await admin.execute(
+                "DELETE FROM raster_assets WHERE field_id = ANY($1::varchar[])",
+                [with_geom, json_only],
+            )
+            await admin.execute(
                 "DELETE FROM fields WHERE field_id = ANY($1::varchar[])", [with_geom, json_only]
             )
             await admin.close()
 
     rows, only, other = asyncio.run(scenario())
     assert sorted(r["field_id"] for r in rows) == sorted([with_geom, json_only])
+    by_field = {r["field_id"]: r for r in rows}
     for row in rows:
         assert row["tenant_id"] == tenant
         assert isinstance(row["geometry"], dict), row
         assert row["geometry"]["type"] == "Polygon"
+    # The GeoJSON-only row's geometry comes from f.geometry (geom is NULL).
+    assert by_field[json_only]["geometry"]["coordinates"][0][0] == [45.0, 16.0]
+    assert by_field[with_geom]["geometry"]["coordinates"][0][0] == [44.0, 15.0]
+    # Only the caller's raster asset joins; the other tenant's asset on the same field does not.
+    assert by_field[with_geom]["cog_uri"] == "s3://probe/own.tif"
     assert [r["field_id"] for r in only] == [json_only]
     assert other == []
+
+
+def test_export_query_failure_raises_instead_of_an_empty_success(monkeypatch):
+    """A configured database whose query fails must not look like an empty export."""
+    raster = str(_ROOT / "services" / "raster-service")
+    if raster not in sys.path:
+        sys.path.insert(0, raster)
+    import db_persist
+
+    class _FailingConn:
+        async def execute(self, *a, **k):
+            return None
+
+        async def fetch(self, *a, **k):
+            raise RuntimeError("column f.id does not exist")
+
+        async def close(self):
+            return None
+
+    async def _connect():
+        return _FailingConn()
+
+    async def _no_connection():
+        return None
+
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "postgresql://configured/db")
+    monkeypatch.setattr(db_persist, "_connect", _connect)
+    with pytest.raises(db_persist.AnalyticsExportUnavailable):
+        asyncio.run(db_persist.fetch_field_analytics_for_export(tenant_id=str(uuid.uuid4())))
+    monkeypatch.setattr(db_persist, "_connect", _no_connection)
+    with pytest.raises(db_persist.AnalyticsExportUnavailable):
+        asyncio.run(db_persist.fetch_field_analytics_for_export(tenant_id=str(uuid.uuid4())))
+    # Without a configured database the export stays an empty, intended no-database mode.
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "")
+    assert asyncio.run(db_persist.fetch_field_analytics_for_export(tenant_id=None)) == []
