@@ -11377,3 +11377,9 @@ The full local unit run exposed two additional test defects. The requirements co
   - مرساة `startup_db_connect_inventory.json` صارت `backfill_scan_worker.py::_poll_loop`.
   - `cdse_backfill_recovery.py::backfill_runs` صُنِّف في `scripts/tenant_query_audit.py`: يحدّث داخل `tenant_transaction` (`:96`)، وFORCE RLS مفعّل منذ v144.
 - **ما لم يحدث:** لا دفع إلى `fix/ndvi-cdse-recovery-20261204`، ولا ترحيل، ولا نشر، ولا تعديل على Railway. حالات PostgreSQL/PostGIS لم تُعَد هنا.
+
+## 2026-12-07 — C3: دمج main `08becc45` وتحويل بديلَي SQLite إلى PG حيّ
+
+- دُمِج main مرّتين: C2 `df26e77f`، ثمّ #1778 `08becc45`. الترتيب: v304 ثمّ v299 ثمّ v300، و`run_migrations.sql` يحوي 290 خطوة، والدليل يقول «٢١٣ من ٢٩٠».
+- بقرار المالك حلّ اختباران حيّان محلّ بديلَي SQLite، ولم تنمُ قائمة دَين الاتّصالات الوهميّة (145، كما في main). القرار مسجَّل في `decisions/ledger.md`.
+- لم يُطبَّق أيّ ترحيل على قاعدةٍ حيّة، ولم يُنشر شيء، ولم يُعدَّل Railway.
