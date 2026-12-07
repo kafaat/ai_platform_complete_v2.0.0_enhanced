@@ -30,14 +30,26 @@ export interface FieldReadinessResponse {
   note_ar?: string;
 }
 
+/** One missing dimension with its guidance (core/field_completeness.py, heaviest first). */
+export interface FieldCompletenessImprovement {
+  dimension: string;
+  label_ar: string;
+  weight: number;
+  why_ar: string;
+  how_ar: string;
+}
+
+/** score_field_completeness() plus field_id and soil_lab from routers/field_completeness.py
+ *  (pinned by tests_v9/test_ui_contract_p1_server_fixtures.py). The score is score_pct. */
 export interface FieldDataCompletenessResponse {
   field_id: string;
-  score?: number;
+  score_pct?: number;
   level?: string;
   present?: string[];
   missing?: string[];
-  recommended_actions?: Array<Record<string, unknown>>;
+  improvements_ar?: FieldCompletenessImprovement[];
   note_ar?: string;
+  soil_lab?: Record<string, unknown>;
   [key: string]: unknown;
 }
 

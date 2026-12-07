@@ -16,6 +16,7 @@
 // أمّا seasonal-risk/stage-check فقراءة GET رخيصة بمعاملَي استعلام (zone/stage) ⇒
 // useQuery (سابقة useMoistureDecision GET).
 
+import { useEffect } from 'react';
 import { useMutation, useQuery, UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { kongApi } from '../services/api';
 import type {
@@ -154,11 +155,14 @@ export interface ScopedWhatIf {
  * بعد التبديل إلى الحقل B أو «إيقاف الريّ»: تُقارَن بصمة المُدخَلات المُرسَلة (variables
  * آخر طلب) ببصمة السياق الحاليّ، فتُخفى النتيجة والانتظار والخطأ عند الاختلاف. والردّ
  * المتأخّر لسياق قديم لا يظهر: إن تغيّر السياق تُخفى نتيجته، وإن أُطلِق طلب أحدث فـreact-query
- * يتتبّع الأحدث وحده.
+ * يتتبّع الأحدث وحده. تغيير السياق يُبطل النتيجة والطلب السابقين، فلا تعود نتيجة A
+ * عند الانتقال A→B→A بلا تشغيل جديد، ولا يعيدها ردّ متأخّر بعد مغادرة سياقه.
  */
 export function useScopedSimulateWhatIf(current: WhatIfInput | null): ScopedWhatIf {
   const mut = useSimulateWhatIf();
   const currentFp = current ? whatIfFingerprint(current) : null;
+  const reset = mut.reset;
+  useEffect(() => { reset(); }, [currentFp, reset]);
   const sentFp = mut.variables ? whatIfFingerprint(mut.variables) : null;
   const isCurrent = currentFp != null && sentFp === currentFp;
   const fieldMatches = !mut.data?.field_id || mut.data.field_id === current?.field_id;

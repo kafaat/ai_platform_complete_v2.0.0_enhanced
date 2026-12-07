@@ -3,15 +3,17 @@
 
 import { kongApi } from './client';
 
+// The shape is TimelineEvent.to_dict / FieldTimeline.to_dict in
+// services/sahool-platform/api/field_timeline.py, plus season_id and degraded from
+// routers/field_workspace_timeline.py (pinned by tests_v9/test_ui_contract_p1_server_fixtures.py).
+// The server sends no event_id, occurred_at, title_ar or description_ar.
 export interface FieldTimelineEvent {
-  event_id?: string;
+  timestamp?: string;
   event_type?: string;
   category?: string;
-  occurred_at?: string;
-  title_ar?: string;
-  description_ar?: string;
-  payload?: Record<string, unknown>;
+  summary_ar?: string;
   actor_id?: string | number | null;
+  payload?: Record<string, unknown>;
 }
 
 export interface FieldUnifiedTimelineResponse {
@@ -19,7 +21,10 @@ export interface FieldUnifiedTimelineResponse {
   season_id?: string | null;
   events: FieldTimelineEvent[];
   total_events?: number;
-  categories?: Record<string, number>;
+  earliest_at?: string | null;
+  latest_at?: string | null;
+  category_counts?: Record<string, number>;
+  /** true when the database is off or the read failed: the empty list is not "no events". */
   degraded?: boolean;
   note_ar?: string;
   error?: string;

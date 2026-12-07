@@ -98,7 +98,8 @@ describe('UI-W6: cached advice after a failed refetch', () => {
 });
 
 describe('UI-W6: cached timeline events after a failed refetch', () => {
-  const CACHED = { events: [{ event_id: 'e1', event_type: 'irrigation', title_ar: 'ريّ مُسجَّل قديم', occurred_at: '2026-10-01' }] };
+  // Server shape (TimelineEvent.to_dict): timestamp/summary_ar, no event_id/title_ar/occurred_at.
+  const CACHED = { events: [{ event_type: 'operation.irrigation.completed', category: 'operation', summary_ar: 'ريّ مُسجَّل قديم', timestamp: '2026-10-01' }] };
 
   it('hides cached timeline events when the refetch is 403', async () => {
     timeline.get.mockRejectedValue(httpError(403));
@@ -172,7 +173,7 @@ describe('UI-W6: 401 and the panels the first cases left out', () => {
 
   it('hides cached timeline events when the refetch is 401', async () => {
     timeline.get.mockRejectedValue(httpError(401));
-    seededAt([[TIMELINE_KEY, { events: [{ event_id: 'e1', event_type: 'irrigation', title_ar: 'حدث مخبّأ', occurred_at: '2026-10-01' }] }]],
+    seededAt([[TIMELINE_KEY, { events: [{ event_type: 'operation.irrigation.completed', summary_ar: 'حدث مخبّأ', timestamp: '2026-10-01' }] }]],
       <FieldWorkspaceTimelinePanel fieldId="f-1" seasonId="s-1" />);
     expect(await screen.findByText('لا تملك صلاحية عرض خط الحقل الزمني')).toBeInTheDocument();
     expect(screen.queryByText('حدث مخبّأ')).not.toBeInTheDocument();
