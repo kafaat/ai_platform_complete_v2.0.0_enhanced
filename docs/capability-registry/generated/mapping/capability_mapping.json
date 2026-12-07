@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7884,
+    "files_scanned": 7885,
     "files_by_kind": {
       "backend": 1321,
       "database": 376,
       "governance": 92,
       "mobile": 427,
       "other": 2286,
-      "tests": 2796,
+      "tests": 2797,
       "web": 586
     },
-    "unmapped_artifacts": 3745,
+    "unmapped_artifacts": 3746,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
-      "python_functional": 4304,
+      "python_functional": 4305,
       "raw": 3580
     },
-    "test_dependency_files": 2141,
-    "test_dependency_edges": 5889,
-    "test_dependency_bounded_files": 1235,
+    "test_dependency_files": 2142,
+    "test_dependency_edges": 5890,
+    "test_dependency_bounded_files": 1236,
     "test_dependency_unresolved_relations": 591
   },
   "capabilities": [
@@ -47873,6 +47873,10 @@
     },
     {
       "path": "tests_v9/test_raster_decomposition_wiring_v31_3.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_raster_geoparquet_export_live_pg.py",
       "kind": "tests"
     },
     {
@@ -97502,6 +97506,19 @@
           "call": "spec_from_file_location"
         }
       ]
+    },
+    {
+      "test": "tests_v9/test_raster_geoparquet_export_live_pg.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/raster-service/db_persist.py",
+          "kind": "import",
+          "line": 47
+        }
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_raster_invalidation_redis_acl.py",
