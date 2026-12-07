@@ -1,7 +1,7 @@
 {
  "$comment": "فرزُ مخالفات ملكيّة الكتابة: كلُّ صفٍّ مقيسٌ بمحرّك db_writer_ownership_guard نفسِه (write_sites + العقد + الأساس)، والصنفُ مشتقٌّ بقاعدةٍ صريحة (derive_category في الحارس) لا مختار، وعددُ الكُتّاب بُعدٌ مستقلٌّ عن الصنف. المصنوعةُ تصنّف ولا تحكم ولا تحلّ: status=triaged لكلّ صفّ. تُولَّد مع الأساس بـ--generate ويُقاس بياتُها صفّاً صفّاً في --check. 'owner_writes_table: false' تعني «لم يُرصد موضع» بحدّ الماسح (حرفيّاتُ SQL في بايثون؛ ملفّاتُ SQLite-only خارج النطاق وتُرى في excluded_write_sites) لا «لا يكتب». 'deployment_evidence' لقطةٌ مؤرَّخة من مراجعةٍ خارجيّة لا حالةٌ حيّة، وcutover_ready فيها false دائماً.",
  "baseline": "docs/architecture/db_writer_ownership_baseline.json",
- "measured_on": "5ae2932dc53ab0a1483fd9a9d0914cfcbb7bcbde",
+ "measured_on": "cd96b81effd050848fa5b1290e3ea4d5aedbc4a1",
  "category_vocabulary": [
   "owner-name-not-in-tree",
   "tooling-writer",
@@ -132,6 +132,7 @@
    "writer": "raster-service",
    "files": [
     "services/raster-service/backfill_scan_worker.py",
+    "services/raster-service/cdse_backfill_recovery.py",
     "services/raster-service/db_persist.py"
    ],
    "declared_owner": "sahool-platform",
@@ -167,6 +168,7 @@
    "writer": "raster-service",
    "files": [
     "services/raster-service/backfill_scan_worker.py",
+    "services/raster-service/cdse_backfill_recovery.py",
     "services/raster-service/db_persist.py"
    ],
    "declared_owner": "sahool-platform",

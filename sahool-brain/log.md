@@ -11408,3 +11408,18 @@ The full local unit run exposed two additional test defects. The requirements co
 
 - **المصدر:** `decisions/ledger.md` (2026-12-07، تفعيل RAW ودفتر المياه)؛ الردّ على الخيط `4829921725`.
 - **التغيير:** سطر حالة `IRRIGATION-RAW-ACTIVATION-IGNORED-WHEN-LEDGER-HAS-THRESHOLD-01` يذكر القرار ويبقى partial.
+### 2026-12-06 — حزمة إصلاحات NDVI v4 على #1747: تحقّق، وتصحيح CI، وطلب مكدَّس (اختيار المالك «ب»)
+
+- **المصدر:** `SAHOOL_NDVI_Repairs_2026-12-06_v4.zip`. البصمات 328/328، و`verify_evidence.py` قُرئ قبل تشغيله ثمّ أعطى `VERIFIED_SAVED_ARTIFACTS`. الرقعتان تصلان إلى الشجرة `86eec006` على `6f3c813d` (#1747) وعلى `33e7022c` (`main`).
+- **ما لم تقِسه الحزمة، ويحجب CI على رأسها `3476ca33`:**
+  - طفرة `routers/tiles.py[0]` في `docs/architecture/guard_mutation_registry.json` صارت بائتة بعد v3.
+  - `ruff format` على ثلاثة ملفّات.
+  - خمس حالات `tests_v9/test_connectivity_tile_transport.py` تموت تحت `pytest -m unit`، لأنّ `tiles.py` يستورد `raster_layer_publication` و`REQ_TENANT`.
+- **وسبع حالات حمراء على رأس #1747 نفسه، خضراء على `main`. أُصلحت هنا بلا تغيير سلوك:**
+  - `migrations/schema_probe_contract.env` أُعيد توليده: 368/225.
+  - دليل v208 صار «٢١٣ من ٢٨٨».
+  - اختبار مهلة الإيجار صار مستقلّاً عن المسافات، ويحمرّ عند نزع شرط `updated_at`.
+  - اختبار الترطيب يقرأ جسم الدالّة كاملاً.
+  - مرساة `startup_db_connect_inventory.json` صارت `backfill_scan_worker.py::_poll_loop`.
+  - `cdse_backfill_recovery.py::backfill_runs` صُنِّف في `scripts/tenant_query_audit.py`: يحدّث داخل `tenant_transaction` (`:96`)، وFORCE RLS مفعّل منذ v144.
+- **ما لم يحدث:** لا دفع إلى `fix/ndvi-cdse-recovery-20261204`، ولا ترحيل، ولا نشر، ولا تعديل على Railway. حالات PostgreSQL/PostGIS لم تُعَد هنا.

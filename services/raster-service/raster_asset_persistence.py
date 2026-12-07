@@ -144,6 +144,7 @@ def persist_raster_asset(
                 or raster_quality.ALGORITHM_VERSION,
                 _qa_mask_version,
                 provider=_provider,
+                field_id=req.field_id,
             )
 
         # P2-PUB-3 (بوّابة النشر): asset → كتالوج → ready. COG بعيد (غير file://) يُدرَج أصله
@@ -196,6 +197,7 @@ def persist_raster_asset(
                 asset_status="pending" if _catalogued else "ready",
                 product_identity_key=_product_identity.key(),
                 # dual-read: البصمة القديمة (بلا provider) لترحيل صفٍّ واحد forward-repair.
+                previous_product_identity_key=_product_identity.previous_key(),
                 legacy_product_identity_key=_product_identity.legacy_key(),
                 algorithm_version=(_validated.get("provenance") or {}).get("algorithm_version")
                 or raster_quality.ALGORITHM_VERSION,

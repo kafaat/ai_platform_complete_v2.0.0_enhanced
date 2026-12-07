@@ -136,10 +136,6 @@ def test_p1_race_deletes_orphan_single_scene_run() -> None:
     assert "NOT EXISTS (SELECT 1 FROM backfill_run_items WHERE run_id=$1)" in src
 
 
-def test_p2_jobs_scheduled_counts_ran_jobs() -> None:
-    """P2-1: jobs_scheduled must count jobs that actually ran (persisted + failed), not only
-    persisted — otherwise a job that ran and failed reports jobs_scheduled=0."""
-    src = WORKER.read_text(encoding="utf-8")
-    assert "jobs_scheduled = items_persisted + items_failed" in src, (
-        "single-scene jobs_scheduled must include failed jobs that were actually scheduled"
-    )
+# Assigned-job accounting is covered against real PostgreSQL in
+# services/raster-service/test_cdse_shutdown_pg.py. Outcome-derived source text
+# cannot distinguish unassigned lookup failures from assigned items skipped on retry.

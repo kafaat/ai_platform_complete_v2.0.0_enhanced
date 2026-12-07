@@ -24,9 +24,13 @@ BEGIN;
 ALTER TABLE backfill_runs DROP CONSTRAINT IF EXISTS backfill_runs_status_check;
 ALTER TABLE backfill_runs
     ADD CONSTRAINT backfill_runs_status_check
+    -- 'retry_wait' أضافته v299 (جدولة انقطاع CDSE). وكلُّ نشرٍ يُعيد تطبيق MANIFEST كاملاً،
+    -- وهذا الملفّ يسبق v299 فيه؛ فقائمةٌ أضيق هنا تُسقط النشرَ عند أوّل صفٍّ في retry_wait
+    -- (backfill_runs_status_check is violated by some row) — أي في أثناء انقطاعٍ بالذات.
+    -- لذا تحمل القائمةُ هنا المجموعةَ الأحدث، ويحرسها tests_v9/test_migration_rerun_safety_live_pg.py.
     CHECK (status IN (
         'planned', 'searching', 'queued', 'processing',
-        'completed', 'completed_with_errors', 'failed'
+        'completed', 'completed_with_errors', 'failed', 'retry_wait'
     ));
 
 -- عدّادات نتائج دقيقة (لا نعتمد jobs_scheduled كمؤشّر نجاح).

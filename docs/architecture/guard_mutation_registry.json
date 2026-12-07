@@ -2076,8 +2076,8 @@
       "mutations": [
         {
           "expect": "test_a_stale_ownership_cache_does_not_serve_another_tenants_tile",
-          "find": "    await require_layer_tenant_authorized(layer_id, layers=LAYERS, logger=logger)\n    if layer_id not in LAYERS:\n        raise HTTPException(404, \"طبقة غير موجودة\")\n    tile_path = os.path.join(UPLOAD_DIR, layer_id, f\"{z}_{x}_{y}.png\")",
-          "replace": "    if layer_id not in LAYERS:  # mutated: الملكيّةُ من القاعدة لا تُفحَص\n        raise HTTPException(404, \"طبقة غير موجودة\")\n    tile_path = os.path.join(UPLOAD_DIR, layer_id, f\"{z}_{x}_{y}.png\")",
+          "find": "    await require_layer_tenant_authorized(layer_id, layers=LAYERS, logger=logger)\n    layer = LAYERS.get(layer_id)\n    # A previously issued URL must respect a confirmed withdrawal too.",
+          "replace": "    layer = LAYERS.get(layer_id)  # mutated: الملكيّةُ من القاعدة لا تُفحَص\n    # A previously issued URL must respect a confirmed withdrawal too.",
           "test": "tests_v9/test_connectivity_tile_transport.py",
           "why": "نزعُ الفحص المدعوم بالقاعدة يجعل **ذاكرةً بائتة** كافيةً لخدمة بلاطةِ مستأجِرٍ آخر. وأوّلُ شاهدٍ سمّيتُه نجا من هذه الطفرة لأنّه كان يُخالِف الذاكرةَ أيضاً فيكفيه الفحصُ السريع؛ فعُزِّز الشاهدُ إلى حالة الذاكرة البائتة بدل حذف الطفرة."
         },

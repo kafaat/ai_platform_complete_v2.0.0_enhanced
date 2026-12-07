@@ -1,6 +1,6 @@
 {
   "$comment": "FAKE-CONNECTION-ENFORCES-NOTHING-01 — أساس مُعلَن يمنع النموّ ولا يدّعي أنّ ما فيه سليم. `claiming_db_enforced` مسحٌ خام مُشتقّ من النصّ، والخروج منه يكون بإثبات الملفّ على قاعدة حيّة لا بحذف الكلمة من نصّه — ويُعلَن السداد في `proven_live` (لا يُشتقّ: الإثبات الحيّ لا يغيّر النصّ). الدَّين القائم = الأوّل ناقص الثاني، وهو المُراقَب. `fake_connection_tests` يُكشَف بنيويّاً (صنفُ البديل لا اسمه)، ولا ينمو إلّا بقيدٍ في `admissions` يُسمّي مواقعه ويُبرّرها — وهو لا يُشتقّ: `--generate` يحمله ولا يكتبه، فإعادةُ التوليد لا تقبل ديناً.",
-  "measured_on": "51877fdf027629db6f72f22f8d30c7948fa53449",
+  "measured_on": "cd96b81effd050848fa5b1290e3ea4d5aedbc4a1",
   "fake_connection_tests": [
     "services/actuator-service/test_actuator_delivery_state_20261103.py",
     "services/actuator-service/test_actuator_safety_audit_20261101.py",
@@ -56,6 +56,7 @@
     "services/sahool-platform/tests/test_persisted_canonical_writers.py",
     "services/sahool-platform/tests/test_prescriptions_router.py",
     "services/sahool-platform/tests/test_readyz_db_probe.py",
+    "services/sahool-platform/tests/test_reconciliation_scope_lock.py",
     "services/sahool-platform/tests/test_scheduler_cluster_singleton.py",
     "services/sahool-platform/tests/test_season_spatial_provenance.py",
     "services/sahool-platform/tests/test_spatial_sync_geometry_revision_contract.py",
@@ -104,6 +105,7 @@
     "tests_v9/test_field_state_unification.py",
     "tests_v9/test_fields_merge_split_atomic.py",
     "tests_v9/test_guardrails_contract.py",
+    "tests_v9/test_hourly_mpc_owner_scope_live_pg.py",
     "tests_v9/test_imagery_dates_no_truncation_v29_6.py",
     "tests_v9/test_irrigation_and_decision_architecture.py",
     "tests_v9/test_irrigation_manual_slice_routes.py",
@@ -339,6 +341,17 @@
     }
   },
   "admissions": [
+    {
+      "kind": "farmland-scope-regression",
+      "date": "2026-12-05",
+      "before": 141,
+      "after": 143,
+      "sites": [
+        "services/sahool-platform/tests/test_reconciliation_scope_lock.py",
+        "tests_v9/test_hourly_mpc_owner_scope_live_pg.py"
+      ],
+      "justification": "The reconciliation unit fixture isolates lock ordering without asserting database behavior. The hourly ASGI fixture supplies synthetic producer data while actual restricted PostgreSQL performs field authorization and schedule/action writes; the live tests assert committed rows and fail-closed results."
+    },
     {
       "kind": "initial_name_rule_survey",
       "date": "2026-08-07",
