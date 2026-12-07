@@ -138,34 +138,16 @@ def test_export_returns_seeded_fields_with_geojson(monkeypatch):
     assert all("cog_uri" not in r and isinstance(r["geometry"], dict) for r in bare)
 
 
+@_SKIP_WITHOUT_DB
 def test_export_query_failure_raises_instead_of_an_empty_success(monkeypatch):
-    """A configured database whose query fails must not look like an empty export."""
-    raster = str(_ROOT / "services" / "raster-service")
-    if raster not in sys.path:
-        sys.path.insert(0, raster)
-    import db_persist
-
-    class _FailingConn:
-        async def execute(self, *a, **k):
-            return None
-
-        async def fetch(self, *a, **k):
-            raise RuntimeError("column f.id does not exist")
-
-        async def close(self):
-            return None
-
-    async def _connect():
-        return _FailingConn()
-
-    async def _no_connection():
-        return None
-
-    monkeypatch.setattr(db_persist, "DATABASE_URL", "postgresql://configured/db")
-    monkeypatch.setattr(db_persist, "_connect", _connect)
+    """A configured database whose query or connection fails must not look like an empty
+    export (hospital review of #1771). Real PostgreSQL, no stand-in connection."""
+    db_persist = _db_persist(monkeypatch)
+    # PostgreSQL rejects the query: the tenant is not a UUID ($1::uuid).
     with pytest.raises(db_persist.AnalyticsExportUnavailable):
-        asyncio.run(db_persist.fetch_field_analytics_for_export(tenant_id=str(uuid.uuid4())))
-    monkeypatch.setattr(db_persist, "_connect", _no_connection)
+        asyncio.run(db_persist.fetch_field_analytics_for_export(tenant_id="not-a-uuid"))
+    # A configured database that refuses the connection (nothing listens on port 1).
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "postgresql://probe:probe@127.0.0.1:1/probe")
     with pytest.raises(db_persist.AnalyticsExportUnavailable):
         asyncio.run(db_persist.fetch_field_analytics_for_export(tenant_id=str(uuid.uuid4())))
     # Without a configured database the export stays an empty, intended no-database mode.
