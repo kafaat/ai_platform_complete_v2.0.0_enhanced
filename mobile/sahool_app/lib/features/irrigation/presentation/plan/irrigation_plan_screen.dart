@@ -73,7 +73,8 @@ class IrrigationPlanCubit extends Cubit<IrrigationPlanState> {
   if (d == null || d < 1 || d > 14) {
     return (body: null, error: 'عدد الأيّام بين 1 و14');
   }
-  if (e == null || e <= 0 || e > 20) {
+  // 0 قيمة صالحة (يقبلها الخادم ويرسلها الويب)؛ الفراغ وغير الرقم ⇒ null فيُرفَضان.
+  if (e == null || !e.isFinite || e < 0 || e > 20) {
     return (body: null, error: 'ET₀ اليوميّ بين 0 و20 مم');
   }
   if (k == null || k <= 0 || k > 2) return (body: null, error: 'Kc بين 0 و2');

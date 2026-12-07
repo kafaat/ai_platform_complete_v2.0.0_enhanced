@@ -110,3 +110,41 @@ def test_quality_flags_policy_fallback():
     out = compute_irrigation_plan(req=req, user=_USER)
     assert out["plan"]["policy"] == "water_saving"
     assert "policy_fallback" in out["quality"]["assumptions"]
+
+
+# ── UI-04: آلة حاسبة عامّة لا تقرأ سياق الحقل ─────────────────────────────
+# كان الموجِّه يُسقِط field_id بصمت (pydantic يتجاهل الزائد) بينما تقول الواجهة إنّ سياق
+# الحقل يُحقن. الآن يُعاد field_id كما ورد مع field_context_applied=false صراحةً.
+
+
+def test_field_id_is_echoed_with_field_context_not_applied():
+    req = IrrigationPlanRequest(forecast=_days(3), taw_mm=100.0, raw_fraction=0.5, field_id="fld_1")
+    out = compute_irrigation_plan(req=req, user=_USER)
+    assert out["field_id"] == "fld_1"
+    assert out["field_context_applied"] is False
+
+
+def test_field_id_does_not_change_the_plan():
+    base = IrrigationPlanRequest(forecast=_days(3), taw_mm=100.0, raw_fraction=0.5)
+    with_field = IrrigationPlanRequest(
+        forecast=_days(3), taw_mm=100.0, raw_fraction=0.5, field_id="fld_1"
+    )
+    a = compute_irrigation_plan(req=base, user=_USER)
+    b = compute_irrigation_plan(req=with_field, user=_USER)
+    assert a["plan"] == b["plan"]
+    assert a["taw_mm_used"] == b["taw_mm_used"]
+
+
+def test_without_field_id_still_declares_no_field_context():
+    req = IrrigationPlanRequest(forecast=_days(3), taw_mm=100.0, raw_fraction=0.5)
+    out = compute_irrigation_plan(req=req, user=_USER)
+    assert out["field_id"] is None
+    assert out["field_context_applied"] is False
+
+
+def test_endpoint_description_says_generic_calculator():
+    from api.routers.irrigation_plan import irrigation_plan_endpoint
+
+    doc = irrigation_plan_endpoint.__doc__ or ""
+    assert "field_context_applied" in doc
+    assert "لا يقرأ سياق الحقل" in doc

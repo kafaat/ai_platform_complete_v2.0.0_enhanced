@@ -30,6 +30,7 @@ import {
 } from '../services/api';
 import * as useApiModule from '../hooks/useApi';
 import DecisionStudioPage from './DecisionStudioPage';
+import server from '../test/fixtures/uiContractP1.server.json';
 
 function wrapper({ children }: { children: ReactNode }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -41,31 +42,15 @@ beforeEach(() => {
 });
 
 describe('عقد fetchDecisionExplain', () => {
-  it('يطلب /explain أوّلاً ويُطبّع الردّ كما هو (المصدر explain)', async () => {
-    mockGet.mockResolvedValueOnce({
-      data: {
-        decision_id: 'dec_1',
-        decision_type: 'crop_decision',
-        found: true,
-        explanation: {
-          confidence: 0.8,
-          calibrated: false,
-          signals: [{ key: 'ndvi', label_ar: 'الغطاء', value: 0.6, status: 'ok' }],
-          policy: { resolved_policy: undefined, applied: 'balanced', auto: true, reasons_ar: ['سبب'] },
-          constraints: [{ key: 'cap', label_ar: 'سقف', value: 5 }],
-          final: { الريّ: 'ابدأ' },
-          warnings_ar: ['تحذير'],
-        },
-        outcomes: [],
-        evidence: null,
-      },
-    });
+  it('يطلب /explain أوّلاً ويُطبّع ردّ الخادم الحقيقيّ (المصدر explain)', async () => {
+    // الشكل من بانيه في بايثون (explain_decision)؛ signals/confidence/constraints كائنات.
+    mockGet.mockResolvedValueOnce({ data: server.decision_explain });
     const out: DecisionExplainResult = await fetchDecisionExplain('dec_1');
     expect(mockGet).toHaveBeenCalledWith('/api/v1/decision/dec_1/explain');
     expect(out.source).toBe('explain');
     expect(out.found).toBe(true);
     expect(out.explanation?.calibrated).toBe(false);
-    expect(out.explanation?.signals[0].label_ar).toBe('الغطاء');
+    expect(out.explanation?.signals.some((s) => s.key === 'needs_irrigation')).toBe(true);
   });
 
   it('يرتدّ عند 404 إلى /lineage ويشتقّ شرحاً صادقاً من decision_value', async () => {

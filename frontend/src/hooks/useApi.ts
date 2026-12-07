@@ -2751,7 +2751,8 @@ export function useLearningSummary(): UseQueryResult<LearningSummary | null, Err
 export function useDecisionExplain(decisionId?: string): UseQueryResult<DecisionExplainResult, Error> {
   const id = (decisionId ?? '').trim();
   return useQuery<DecisionExplainResult, Error>({
-    queryKey: ['decision-explain', id],
+    // مفتاح مستقلّ: ['decision-explain', id] يخبّئ الردّ الخام في useDecisionExplainInsight (شكل آخر).
+    queryKey: ['decision-explain-studio', id],
     queryFn:  () => fetchDecisionExplain(id),
     staleTime:5 * 60_000,
     retry:    false,

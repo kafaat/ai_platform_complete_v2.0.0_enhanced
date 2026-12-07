@@ -15,24 +15,24 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7912,
+    "files_scanned": 7919,
     "files_by_kind": {
       "backend": 1322,
       "database": 378,
       "governance": 92,
       "mobile": 427,
       "other": 2288,
-      "tests": 2816,
-      "web": 589
+      "tests": 2817,
+      "web": 595
     },
-    "unmapped_artifacts": 3764,
+    "unmapped_artifacts": 3770,
     "ambiguous_artifacts": 274,
     "files_by_reading": {
       "python_functional": 4323,
-      "raw": 3589
+      "raw": 3596
     },
-    "test_dependency_files": 2157,
-    "test_dependency_edges": 5943,
+    "test_dependency_files": 2158,
+    "test_dependency_edges": 5946,
     "test_dependency_bounded_files": 1245,
     "test_dependency_unresolved_relations": 597
   },
@@ -16451,6 +16451,14 @@
           ]
         },
         {
+          "path": "frontend/e2e/maphub-webgl.spec.ts",
+          "score": 8,
+          "signals": [
+            "content:Scouting",
+            "dedup:Scouting=scouting"
+          ]
+        },
+        {
           "path": "mobile/sahool_app/test/features/advisor/pest_escalation_lineage_test.dart",
           "score": 8,
           "signals": [
@@ -16578,7 +16586,7 @@
         "events": 20,
         "web": 6,
         "mobile": 18,
-        "tests": 25,
+        "tests": 26,
         "governance": 0,
         "other_evidence": 4
       },
@@ -34252,15 +34260,15 @@
       "kind": "tests"
     },
     {
+      "path": "frontend/e2e/frontend-closure-regressions.spec.ts",
+      "kind": "tests"
+    },
+    {
       "path": "frontend/e2e/gis-tools-timeline-comparison.spec.ts",
       "kind": "tests"
     },
     {
       "path": "frontend/e2e/map-tools.spec.ts",
-      "kind": "tests"
-    },
-    {
-      "path": "frontend/e2e/maphub-webgl.spec.ts",
       "kind": "tests"
     },
     {
@@ -34665,6 +34673,10 @@
     },
     {
       "path": "frontend/src/components/fieldview/GisTemporalOpsCard.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/components/fieldview/GisTemporalOpsCard.whatif.test.tsx",
       "kind": "web"
     },
     {
@@ -35293,6 +35305,10 @@
     },
     {
       "path": "frontend/src/hooks/useRecommendationsLifecycle.ts",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/hooks/useScopedSimulateWhatIf.test.tsx",
       "kind": "web"
     },
     {
@@ -36156,6 +36172,10 @@
       "kind": "web"
     },
     {
+      "path": "frontend/src/sections/DecisionEvidenceCache.regression.test.tsx",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/sections/DecisionRuntimePage.tsx",
       "kind": "web"
     },
@@ -36369,6 +36389,10 @@
     },
     {
       "path": "frontend/src/sections/IrrigationOpsPage.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/sections/IrrigationPlanPage.test.tsx",
       "kind": "web"
     },
     {
@@ -36712,6 +36736,10 @@
       "kind": "tests"
     },
     {
+      "path": "frontend/src/sections/uiContractP1.serverShape.test.tsx",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/sections/useLabSubmission.ts",
       "kind": "web"
     },
@@ -36830,6 +36858,10 @@
     {
       "path": "frontend/src/spaceYCompat.static.test.ts",
       "kind": "tests"
+    },
+    {
+      "path": "frontend/src/test/fixtures/uiContractP1.server.json",
+      "kind": "web"
     },
     {
       "path": "frontend/src/test/setup.ts",
@@ -46836,10 +46868,6 @@
       "kind": "tests"
     },
     {
-      "path": "tests_v9/test_gateway_deeptest_health_aliases_and_auth_outage.py",
-      "kind": "tests"
-    },
-    {
       "path": "tests_v9/test_gateway_operational_endpoints_contract.py",
       "kind": "tests"
     },
@@ -48801,6 +48829,10 @@
     },
     {
       "path": "tests_v9/test_tts_voice_delivery_receipt.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_ui_contract_p1_server_fixtures.py",
       "kind": "tests"
     },
     {
@@ -89515,12 +89547,12 @@
         {
           "source": "deploy/railway/render_frontend.py",
           "kind": "loader",
-          "line": 259
+          "line": 250
         },
         {
           "source": "deploy/railway/render_frontend.py",
           "kind": "source_read",
-          "line": 260
+          "line": 251
         }
       ],
       "unresolved": []
@@ -104461,6 +104493,32 @@
           "source": "agents/notification/agent.py",
           "kind": "source_read",
           "line": 42
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_ui_contract_p1_server_fixtures.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "reads_repository_data_file",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/decision_explain.py",
+          "kind": "import",
+          "line": 37
+        },
+        {
+          "source": "services/sahool-platform/api/field_timeline.py",
+          "kind": "import",
+          "line": 38
+        },
+        {
+          "source": "services/sahool-platform/core/field_completeness.py",
+          "kind": "import",
+          "line": 39
         }
       ],
       "unresolved": []

@@ -15,6 +15,9 @@ import {
   trialFacts,
   validateFacts,
   whatIfFacts,
+  whatIfFingerprint,
+  whatIfRunWarnings,
+  whatIfWeatherFacts,
 } from './gisTemporalOps';
 
 describe('parseJsonObject — honest guard, never throws', () => {
@@ -135,5 +138,35 @@ describe('trial review contract', () => {
   it('blocks ordinary significance for explicit invalid inference regardless of the boolean', () => {
     expect(trialConclusion({ statistic_status: 'ok', inferential_valid: false, is_significant: true }).isSignificant).toBe(false);
     expect(trialConclusion({ requires_review: true, is_significant: true }).isSignificant).toBe(false);
+  });
+});
+
+describe('what-if context and run warnings (UI-01/UI-02)', () => {
+  const base = { field_id: 'A', lat: 15, lon: 45, crop: 'قمح', soil_type: 'loam', planting_date: '2026-01-01', scenario: 'reduce_irrigation' };
+  it('fingerprint changes with the field and the scenario, not with key order', () => {
+    const fp = whatIfFingerprint(base);
+    expect(whatIfFingerprint({ ...base, field_id: 'B' })).not.toBe(fp);
+    expect(whatIfFingerprint({ ...base, scenario: 'no_irrigation' })).not.toBe(fp);
+    const { scenario, ...rest } = base;
+    expect(whatIfFingerprint({ scenario, ...rest })).toBe(fp);
+  });
+  it('run warnings come from note_ar on success, split as the server joined them', () => {
+    expect(whatIfRunWarnings({ available: true, note_ar: 'أ · ب' })).toEqual(['أ', 'ب']);
+    expect(whatIfRunWarnings({ available: true, note_ar: null })).toEqual([]);
+    expect(whatIfRunWarnings({ available: false, note_ar: 'x' })).toEqual([]);
+  });
+  it('weather facts read the server labels and skip what is absent', () => {
+    expect(whatIfWeatherFacts({ available: false, data_source: 'x' })).toEqual([]);
+    expect(whatIfWeatherFacts({
+      available: true,
+      data_source: 'Open-Meteo',
+      weather_provenance: { source: 'observed+gap_filled', gap_filled_days: 2, provider: 'open-meteo', source_kind: 'archive' },
+    })).toEqual([
+      { label: 'مصدر الطقس', value: 'Open-Meteo' },
+      { label: 'مزوّد الطقس', value: 'open-meteo' },
+      { label: 'نوع المصدر', value: 'archive' },
+      { label: 'نَسَب الطقس', value: 'observed+gap_filled' },
+      { label: 'أيّام مُستكمَلة', value: '2' },
+    ]);
   });
 });
