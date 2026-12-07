@@ -82,6 +82,11 @@ async def analog(field_id: str, payload: AnalogFieldRequest, x_agent_token: str 
         p = build_analog_field_product(payload)
     except AnalogCohortConflict as exc:
         raise HTTPException(422, str(exc)) from exc
+    # Candidate IDs and tenant_group are caller-supplied, not proof of ownership.
+    # No registered sharing policy is consulted here; require same-tenant ownership.
+    for candidate in payload.candidates:
+        if await main._require_field_tenant(candidate.field_id) != t:
+            raise HTTPException(403, "analog cohort ownership unproven")
     return await p3_store.save(
         main._pool,
         table="soil_analog_products",

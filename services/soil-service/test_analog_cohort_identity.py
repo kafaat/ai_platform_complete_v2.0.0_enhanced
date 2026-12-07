@@ -67,3 +67,41 @@ def test_invalid_cohort_never_reaches_owner_store(monkeypatch):
     assert exc.value.status_code == 422
     assert exc.value.detail == "duplicate_analog_field"
     save.assert_not_called()
+
+
+@pytest.mark.parametrize("case", ["owned", "foreign", "missing", "unavailable"])
+def test_analog_cohort_requires_authoritative_peer_ownership(monkeypatch, case):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from fastapi import HTTPException
+    from routers import p3_products as route
+
+    tenant = "synthetic-tenant-a"
+    req = _request(["peer-a", "peer-b", "peer-c"])
+    # A caller's group claim cannot substitute for the owner lookup.
+    req.candidates[1].tenant_group = tenant
+
+    async def lookup(field_id):
+        if field_id != "peer-b" or case == "owned":
+            return tenant
+        if case == "foreign":
+            raise HTTPException(403, "foreign field")
+        if case == "unavailable":
+            raise HTTPException(503, "owner lookup unavailable")
+        return None
+
+    owner = AsyncMock(side_effect=lookup)
+    save = AsyncMock(return_value={"product_id": "p"})
+    monkeypatch.setattr(route, "_scope", AsyncMock(return_value=tenant))
+    monkeypatch.setattr(route.main, "_require_field_tenant", owner)
+    monkeypatch.setattr(route.p3_store, "save", save)
+    if case == "owned":
+        assert asyncio.run(route.analog("target-field", req, "token")) == {"product_id": "p"}
+        assert owner.await_count == 3
+        save.assert_awaited_once()
+    else:
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(route.analog("target-field", req, "token"))
+        assert exc.value.status_code == (503 if case == "unavailable" else 403)
+        save.assert_not_awaited()
