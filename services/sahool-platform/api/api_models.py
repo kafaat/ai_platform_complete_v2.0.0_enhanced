@@ -1034,11 +1034,6 @@ class OutcomeRecord(BaseModel):
     evaluated_at: str | None = None
 
 
-class EvidenceRequest(BaseModel):
-    region: str
-    outcomes: list[OutcomeRecord] = Field(default_factory=list)
-
-
 class EvidenceRecord(BaseModel):
     region: str
     evidence_level: str = "none"
@@ -1050,12 +1045,6 @@ class EvidenceRecord(BaseModel):
 
 class FeedbackRequest(BaseModel):
     evidence_records: list[EvidenceRecord] = Field(default_factory=list)
-
-
-class AdaptRequest(BaseModel):
-    evidence: EvidenceRecord
-    mean_stress_delta: float | None = None  # متوسّط (مرصود − متنبَّأ) لأيّام الإجهاد
-    decision_id: str | None = None  # نَسَب: يربط التكيّف بسلسلة القرار/الدليل
 
 
 def _refuse_client_stress_delta(value: float | None) -> float | None:
