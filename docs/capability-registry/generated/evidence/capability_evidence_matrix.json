@@ -1417,7 +1417,8 @@
       },
       "integration_test_paths": [
         "tests_v9/test_governed_learning_review_live_pg.py",
-        "tests_v9/test_model_promotion_ack_live_pg.py"
+        "tests_v9/test_model_promotion_ack_live_pg.py",
+        "tests_v9/test_phase10_atomic_runtime_live_pg.py"
       ],
       "learning_linked": true,
       "maturity_alignment": "evidence_above_declared",
@@ -1469,6 +1470,11 @@
         {
           "evidence_type": "integration",
           "path": "tests_v9/test_model_promotion_ack_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_phase10_atomic_runtime_live_pg.py",
           "signal": "pytest.mark.integration"
         }
       ],

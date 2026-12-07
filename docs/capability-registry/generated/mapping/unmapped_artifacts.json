@@ -6836,10 +6836,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/phase_runtime_store.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/pivot_geometry.py",
     "kind": "backend"
   },
@@ -13461,10 +13457,6 @@
   },
   {
     "path": "tests_v9/test_pest_taxonomy_ipm_resolution.py",
-    "kind": "tests"
-  },
-  {
-    "path": "tests_v9/test_phase10_atomic_runtime_live_pg.py",
     "kind": "tests"
   },
   {

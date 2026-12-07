@@ -25,7 +25,7 @@
       "tests": 2807,
       "web": 586
     },
-    "unmapped_artifacts": 3755,
+    "unmapped_artifacts": 3753,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
       "python_functional": 4316,
@@ -1182,6 +1182,14 @@
             "content:model activation",
             "content:model promotion"
           ]
+        },
+        {
+          "path": "services/sahool-platform/api/phase_runtime_store.py",
+          "score": 8,
+          "signals": [
+            "content:model promotion",
+            "content:model rollback"
+          ]
         }
       ],
       "routes": [
@@ -1941,6 +1949,14 @@
             "content:model activation",
             "content:model promotion"
           ]
+        },
+        {
+          "path": "tests_v9/test_phase10_atomic_runtime_live_pg.py",
+          "score": 8,
+          "signals": [
+            "content:model promotion",
+            "content:model rollback"
+          ]
         }
       ],
       "governance": [
@@ -2033,13 +2049,13 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 4,
+        "backend": 5,
         "routes": 93,
         "database": 59,
         "events": 9,
         "web": 0,
         "mobile": 0,
-        "tests": 9,
+        "tests": 10,
         "governance": 1,
         "other_evidence": 9
       },
@@ -40940,10 +40956,6 @@
       "kind": "backend"
     },
     {
-      "path": "services/sahool-platform/api/phase_runtime_store.py",
-      "kind": "backend"
-    },
-    {
       "path": "services/sahool-platform/api/pivot_geometry.py",
       "kind": "backend"
     },
@@ -47565,10 +47577,6 @@
     },
     {
       "path": "tests_v9/test_pest_taxonomy_ipm_resolution.py",
-      "kind": "tests"
-    },
-    {
-      "path": "tests_v9/test_phase10_atomic_runtime_live_pg.py",
       "kind": "tests"
     },
     {
