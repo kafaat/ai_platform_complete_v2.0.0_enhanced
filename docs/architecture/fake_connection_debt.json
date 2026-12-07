@@ -1,6 +1,6 @@
 {
   "$comment": "FAKE-CONNECTION-ENFORCES-NOTHING-01 — أساس مُعلَن يمنع النموّ ولا يدّعي أنّ ما فيه سليم. `claiming_db_enforced` مسحٌ خام مُشتقّ من النصّ، والخروج منه يكون بإثبات الملفّ على قاعدة حيّة لا بحذف الكلمة من نصّه — ويُعلَن السداد في `proven_live` (لا يُشتقّ: الإثبات الحيّ لا يغيّر النصّ). الدَّين القائم = الأوّل ناقص الثاني، وهو المُراقَب. `fake_connection_tests` يُكشَف بنيويّاً (صنفُ البديل لا اسمه)، ولا ينمو إلّا بقيدٍ في `admissions` يُسمّي مواقعه ويُبرّرها — وهو لا يُشتقّ: `--generate` يحمله ولا يكتبه، فإعادةُ التوليد لا تقبل ديناً.",
-  "measured_on": "2c58e0dfe616327ab42252293b6c4f14d877016f",
+  "measured_on": "51877fdf027629db6f72f22f8d30c7948fa53449",
   "fake_connection_tests": [
     "services/actuator-service/test_actuator_delivery_state_20261103.py",
     "services/actuator-service/test_actuator_safety_audit_20261101.py",
@@ -27,6 +27,7 @@
     "services/sahool-platform/tests/test_crop_stress_store.py",
     "services/sahool-platform/tests/test_decision_impact_endpoint.py",
     "services/sahool-platform/tests/test_decision_interim_bridge.py",
+    "services/sahool-platform/tests/test_decision_lineage_endpoints.py",
     "services/sahool-platform/tests/test_drawing_features_v38_static.py",
     "services/sahool-platform/tests/test_edge_segmentation_proxy_authorization.py",
     "services/sahool-platform/tests/test_edge_sync_detection_provenance.py",
@@ -800,6 +801,16 @@
         "tests_v9/test_calibration_override.py"
       ],
       "justification": "Owner calibration patch (stress evidence review and field RAW activation). Three stand-ins answer fixed rows and measure the Python decisions around them, not database behaviour: (1) a tenant_connection Connection (fetch/fetchrow/fetchval) checks that applying an adaptation writes the expected values against the existing override, consumes the review receipt before the CALIBRATION_OVERRIDE_SET event, and answers 409 without events when nothing is persisted; (2) a Conn(fetch) feeds 30 stored stress outcomes to read_stress_cohort and checks the field_verified level, the observed-minus-predicted delta, that the cohort digest changes when one outcome changes, and that a repeated decision_id is refused; (3) a Conn(execute/fetchrow/fetchval) checks that field activation succeeds only when the consumed receipt's override digest matches the saved draft, and refuses a mismatch with calibration_review_draft_mismatch. The single-use receipt, RLS and the v301-v303 constraints themselves are not claimed here; they need the live PostgreSQL apply the lab runs."
+    },
+    {
+      "kind": "calibration_lineage_endpoint_unit_harness_20261207",
+      "date": "2026-12-07",
+      "before": 144,
+      "after": 145,
+      "sites": [
+        "services/sahool-platform/tests/test_decision_lineage_endpoints.py"
+      ],
+      "justification": "Hospital review of #1766 (f041c55c): the lineage tests must call propose_region_adaptation_from_evidence itself, because removing its decision_id or lineage assignment stayed green while they rebuilt the stage by hand. The fixture replaces tenant_connection with a context manager that yields an unused object and stubs _adaptation_evidence with fixed, empty persisted evidence, so the connection is never queried. What is measured is the endpoint's Python output: decision_id reuse, the adaptation lineage stage, parent and position, and evidence_source. No database behaviour is claimed: the persisted-evidence read itself is not exercised here."
     }
   ]
 }
