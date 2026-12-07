@@ -345,7 +345,7 @@
         "GET /api/v1/fields/{field_id}/boundary-graph @ services/sahool-platform/api/routers/boundaries.py:261",
         "GET /api/v1/fields/{field_id}/data-completeness @ services/sahool-platform/api/routers/field_completeness.py:52",
         "GET /api/v1/fields/{field_id}/decision-confidence @ services/sahool-platform/api/routers/decision_confidence.py:85",
-        "GET /api/v1/fields/{field_id}/drawing-features @ services/sahool-platform/api/routers/drawing_features.py:375",
+        "GET /api/v1/fields/{field_id}/drawing-features @ services/sahool-platform/api/routers/drawing_features.py:386",
         "GET /api/v1/fields/{field_id}/evidence-graph/latest @ services/sahool-platform/api/routers/field_intelligence.py:607",
         "GET /api/v1/fields/{field_id}/evidence-graph/nodes @ services/sahool-platform/api/routers/field_intelligence.py:706",
         "GET /api/v1/fields/{field_id}/evidence-graph/timeline @ services/sahool-platform/api/routers/field_intelligence.py:639",
@@ -946,7 +946,7 @@
         "services/odoo-bridge/main.py"
       ],
       "apis": [
-        "GET /api/v1/erp/reconciliations @ services/sahool-platform/api/routers/operational_truth.py:305",
+        "GET /api/v1/erp/reconciliations @ services/sahool-platform/api/routers/operational_truth.py:306",
         "GET /api/v1/farm-ledger/erp-projection/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:680",
         "GET /health @ services/odoo-bridge/routers/health.py:78",
         "GET /healthz @ services/odoo-bridge/routers/health.py:78",
@@ -957,7 +957,7 @@
         "GET /v1/products @ services/odoo-bridge/routers/catalog.py:71",
         "GET /v1/readyz/capabilities @ services/odoo-bridge/routers/health.py:131",
         "GET /v1/suppliers @ services/odoo-bridge/routers/catalog.py:78",
-        "POST /api/v1/erp/reconciliations @ services/sahool-platform/api/routers/operational_truth.py:222",
+        "POST /api/v1/erp/reconciliations @ services/sahool-platform/api/routers/operational_truth.py:223",
         "POST /v1/sync @ services/odoo-bridge/routers/sync.py:122",
         "POST /v1/webhook/odoo @ services/odoo-bridge/routers/webhooks.py:23"
       ],
@@ -1859,8 +1859,8 @@
         "GET /api/v1/fields/{field_id}/imagery/timeline @ services/sahool-platform/api/routers/field_workspace_imagery.py:83",
         "GET /api/v1/fields/{field_id}/unified-timeline @ services/sahool-platform/api/routers/field_workspace_timeline.py:30",
         "GET /api/v1/weather/historical @ services/sahool-platform/api/routers/weather.py:1955",
-        "GET /api/v1/weather/history/coverage @ services/sahool-platform/api/routers/operational_truth.py:203",
-        "GET /api/v1/weather/history/records @ services/sahool-platform/api/routers/operational_truth.py:172",
+        "GET /api/v1/weather/history/coverage @ services/sahool-platform/api/routers/operational_truth.py:204",
+        "GET /api/v1/weather/history/records @ services/sahool-platform/api/routers/operational_truth.py:173",
         "GET /v1/fields/{field_id}/cdse-thumbnail.png @ services/raster-service/routers/cdse_tiles.py:223",
         "GET /v1/fields/{field_id}/imagery/backfill/{run_id} @ services/raster-service/routers/fields.py:660",
         "GET /v1/fields/{field_id}/observation-timeline @ services/indicators-service/main.py:402",
@@ -2319,8 +2319,8 @@
         "services/weather-service/main.py"
       ],
       "apis": [
-        "GET /api/v1/weather/history/coverage @ services/sahool-platform/api/routers/operational_truth.py:203",
-        "GET /api/v1/weather/history/records @ services/sahool-platform/api/routers/operational_truth.py:172",
+        "GET /api/v1/weather/history/coverage @ services/sahool-platform/api/routers/operational_truth.py:204",
+        "GET /api/v1/weather/history/records @ services/sahool-platform/api/routers/operational_truth.py:173",
         "GET /v1/weather/historical @ services/weather-service/main.py:32",
         "POST /api/v1/weather/history/records @ services/sahool-platform/api/routers/operational_truth.py:96"
       ],

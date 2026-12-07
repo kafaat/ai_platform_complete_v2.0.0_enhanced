@@ -4205,6 +4205,7 @@
         "services/sahool-platform/api/routers/learning_summary.py",
         "services/sahool-platform/api/routers/market.py",
         "services/sahool-platform/api/routers/nl_gis.py",
+        "services/sahool-platform/api/routers/operational_truth.py",
         "services/sahool-platform/api/routers/operations.py",
         "services/sahool-platform/api/routers/phenology.py",
         "services/sahool-platform/api/routers/regional_bulletin.py",

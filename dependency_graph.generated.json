@@ -3682,6 +3682,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/routers/operational_truth.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/operations.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -11780,7 +11790,7 @@
     "CALLS": 47,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 644,
+    "READS": 645,
     "ROUTES_TO": 82,
     "WRITES": 396
   },
