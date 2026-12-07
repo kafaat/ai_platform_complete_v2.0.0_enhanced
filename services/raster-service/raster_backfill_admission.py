@@ -78,7 +78,7 @@ async def durable_cdse_admission(owner, field_id: str, req, gate_decision):
     """The durable CDSE receipt when the recovery store is configured, else ``None``.
 
     Without the store, a deployment that expects an ownership source refuses with 503; only a
-    DB-less development run falls through to the in-memory job.
+    DB-less development run falls through to the route's non-durable job.
     """
     import cdse_recovery
 
