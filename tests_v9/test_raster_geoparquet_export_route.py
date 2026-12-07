@@ -19,26 +19,36 @@ pytestmark = [pytest.mark.unit]
 
 _ROOT = Path(__file__).resolve().parents[1]
 _RASTER = _ROOT / "services" / "raster-service"
-for _p in (str(_ROOT), str(_RASTER)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
 
 pytest.importorskip("fastapi")
 
 from fastapi import HTTPException  # noqa: E402
+
+from tests_v9 import service_module  # noqa: E402
 
 _TENANT = "11111111-2222-4333-8444-555555555555"
 
 
 @pytest.fixture
 def route(monkeypatch, tmp_path):
+    # `routers` and `db_persist` exist in several services and sys.modules is keyed by name:
+    # another test's `routers` package hides raster-service's `routers.fields` (pattern #570).
+    service_module.purge_generic_modules()
+    sys.modules.pop("db_persist", None)
+    monkeypatch.syspath_prepend(str(_ROOT))
+    monkeypatch.syspath_prepend(str(_RASTER))
     import db_persist
     import routers.fields as fields
 
+    assert Path(fields.__file__).resolve().is_relative_to(_RASTER)
+    assert Path(db_persist.__file__).resolve().is_relative_to(_RASTER)
+    yield_value = (fields, db_persist)
     monkeypatch.setattr(fields, "_require_service_token", lambda token: None)
     monkeypatch.setattr(fields, "_authenticated_tenant", lambda requested: _TENANT)
     monkeypatch.setattr(fields, "_upload_dir", lambda: str(tmp_path))
-    return fields, db_persist
+    yield yield_value
+    service_module.purge_generic_modules()
+    sys.modules.pop("db_persist", None)
 
 
 def _request(fields, **overrides):
