@@ -1069,22 +1069,30 @@ import type {
 
 /** دفعات حصاد الحقل (الأحدث أولاً، RLS). */
 export function useHarvestLots(fieldId: string | null | undefined, enabled = true): UseQueryResult<HarvestLotSummary[]> {
+  const scope = usePrecisionScope();
   return useQuery<HarvestLotSummary[]>({
-    queryKey: ['harvest-lots', fieldId ?? 'none'],
-    queryFn:  () => kongApi.get('/api/v1/harvest-lots', { params: { field_id: fieldId } }).then(r => r.data),
+    queryKey: ['harvest-lots', scope?.identity, fieldId ?? 'none'],
+    queryFn: scope && enabled && fieldId
+      ? ({ signal }) => kongApi.get('/api/v1/harvest-lots', {
+          params: { field_id: fieldId }, signal, expectedAuthScope: scope.authScope,
+        }).then(r => r.data)
+      : skipToken,
     staleTime:5 * 60_000,
-    enabled:  enabled && !!fieldId,
     retry:    false,
   });
 }
 
 /** الأثر الكامل لدفعة: سلسلة الحيازة + المنشأ + تقييم الاكتمال (معيار الخادم). */
 export function useLotTraceability(lotId: string | null | undefined): UseQueryResult<LotTraceability> {
+  const scope = usePrecisionScope();
   return useQuery<LotTraceability>({
-    queryKey: ['lot-traceability', lotId ?? 'none'],
-    queryFn:  () => kongApi.get(`/api/v1/harvest-lots/${lotId}/traceability`).then(r => r.data),
+    queryKey: ['lot-traceability', scope?.identity, lotId ?? 'none'],
+    queryFn: scope && lotId
+      ? ({ signal }) => kongApi.get(`/api/v1/harvest-lots/${lotId}/traceability`, {
+          signal, expectedAuthScope: scope.authScope,
+        }).then(r => r.data)
+      : skipToken,
     staleTime:5 * 60_000,
-    enabled:  !!lotId,
     retry:    false,
   });
 }
@@ -1095,13 +1103,15 @@ export function useFieldInputTraceability(
   seasonId: string | null | undefined,
   enabled = true,
 ): UseQueryResult<InputLedger> {
+  const scope = usePrecisionScope();
   return useQuery<InputLedger>({
-    queryKey: ['input-traceability', fieldId ?? 'none', seasonId ?? 'none'],
-    queryFn:  () => kongApi
-      .get(`/api/v1/fields/${fieldId}/input-traceability`, { params: { season_id: seasonId || undefined } })
-      .then(r => r.data),
+    queryKey: ['input-traceability', scope?.identity, fieldId ?? 'none', seasonId ?? 'none'],
+    queryFn: scope && enabled && fieldId
+      ? ({ signal }) => kongApi.get(`/api/v1/fields/${fieldId}/input-traceability`, {
+          params: { season_id: seasonId || undefined }, signal, expectedAuthScope: scope.authScope,
+        }).then(r => r.data)
+      : skipToken,
     staleTime:10 * 60_000,
-    enabled:  enabled && !!fieldId,
     retry:    false,
   });
 }
