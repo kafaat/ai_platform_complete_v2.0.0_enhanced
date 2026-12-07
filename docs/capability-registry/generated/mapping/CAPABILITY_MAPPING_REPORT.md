@@ -12,9 +12,9 @@
 - Mapped: **77**
 - Unmapped: **4**
 - Multi-dimensional mappings: **47**
-- Files scanned: **7951**
+- Files scanned: **7959**
 - Ambiguous artifacts queued: **277**
-- Unmapped artifacts queued: **3771**
+- Unmapped artifacts queued: **3776**
 
 ## Capability coverage
 
@@ -29,7 +29,7 @@
 | DEC-007 | decision | 4 | 8 | 4 | 3 | 1 | 0 | 5 | 6 |
 | DEC-008 | decision | 0 | 1 | 2 | 1 | 0 | 0 | 1 | 4 |
 | DEC-009 | decision | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
-| DEC-010 | decision | 4 | 93 | 59 | 9 | 0 | 0 | 9 | 5 |
+| DEC-010 | decision | 5 | 93 | 59 | 9 | 0 | 0 | 10 | 5 |
 | FM-001 | farm_management | 17 | 2 | 30 | 12 | 1 | 0 | 49 | 6 |
 | FM-002 | farm_management | 41 | 47 | 100 | 31 | 20 | 35 | 74 | 7 |
 | FM-003 | farm_management | 15 | 56 | 5 | 62 | 3 | 2 | 18 | 7 |
@@ -85,7 +85,7 @@
 | SEC-005 | security | 0 | 0 | 4 | 0 | 0 | 0 | 3 | 2 |
 | SEC-006 | security | 3 | 88 | 0 | 3 | 0 | 0 | 13 | 4 |
 | SEC-007 | security | 3 | 74 | 15 | 31 | 0 | 0 | 11 | 5 |
-| SEC-008 | security | 0 | 0 | 6 | 3 | 0 | 0 | 10 | 3 |
+| SEC-008 | security | 0 | 0 | 6 | 3 | 0 | 0 | 11 | 3 |
 | SOIL-001 | soil | 7 | 2 | 14 | 20 | 0 | 0 | 6 | 5 |
 | SOIL-002 | soil | 13 | 32 | 14 | 13 | 3 | 1 | 10 | 7 |
 | SOIL-003 | soil | 4 | 3 | 15 | 0 | 0 | 1 | 3 | 5 |
