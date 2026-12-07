@@ -16,11 +16,11 @@ vi.mock('../../hooks/useApi', () => ({
   useLotTraceability: mocks.trace,
 }));
 
-const lot = (id = 'lot-a', field = 'field-a'): HarvestLotSummary => ({
-  harvest_lot_id: id, field_id: field, crop: 'wheat', status: 'stored',
+const lot = (id = 'lot-a', field = 'field-a', season: string | null = 's1'): HarvestLotSummary => ({
+  harvest_lot_id: id, field_id: field, season_id: season, crop: 'wheat', status: 'stored',
 });
-const detail = (id = 'lot-a', field = 'field-a'): LotTraceability => ({
-  harvest_lot: lot(id, field),
+const detail = (id = 'lot-a', field = 'field-a', season: string | null = 's1'): LotTraceability => ({
+  harvest_lot: lot(id, field, season),
   origin: { field_id: field },
   custody_chain: [],
   chain: { complete: true, started_at_harvest: true, reached_market: true, event_count: 2 },
@@ -69,6 +69,8 @@ it.each([
 it('clears selection on season change and disable/re-enable', () => {
   const view = render(<HarvestTraceabilityCard fieldId="field-a" seasonId="s1" />);
   select();
+  mocks.lots.mockReturnValue({ data: [lot("lot-a", "field-a", "s2")] });
+  mocks.trace.mockReturnValue({ data: detail("lot-a", "field-a", "s2") });
   view.rerender(<HarvestTraceabilityCard fieldId="field-a" seasonId="s2" />);
   expect(mocks.trace).toHaveBeenLastCalledWith(null);
   select();
@@ -169,4 +171,31 @@ it('shows authoritative empty evidence and field-wide ledger only in their reque
   mocks.ledger.mockReturnValue({ data: inputLedger('field-a', null) });
   view.rerender(<HarvestTraceabilityCard fieldId="field-a" />);
   expect(screen.getByText('كلفة المدخلات:')).toBeTruthy();
+});
+
+it('requests the selected season at the owner and refuses mixed or unscoped lots', () => {
+  mocks.lots.mockReturnValue({ data: [lot(), lot('other', 'field-a', 's2')] });
+  const view = render(<HarvestTraceabilityCard fieldId="field-a" seasonId="s1" />);
+  expect(mocks.lots).toHaveBeenLastCalledWith('field-a', true, 's1');
+  expect(screen.queryByRole('button', { name: /wheat/ })).toBeNull();
+  expect(screen.getByText('دليل دفعات الحصاد غير متاح للنطاق الحالي.')).toBeTruthy();
+  mocks.lots.mockReturnValue({ data: [lot('unbound', 'field-a', null)] });
+  view.rerender(<HarvestTraceabilityCard fieldId="field-a" seasonId="s1" />);
+  expect(screen.queryByRole('button', { name: /wheat/ })).toBeNull();
+  mocks.lots.mockReturnValue({ data: [lot()] });
+  view.rerender(<HarvestTraceabilityCard fieldId="field-a" seasonId="s1" />);
+  select();
+  mocks.trace.mockReturnValue({ data: detail('lot-a', 'field-a', 's2') });
+  view.rerender(<HarvestTraceabilityCard fieldId="field-a" seasonId="s1" />);
+  expect(screen.queryByText('كاملة: من الحصاد إلى السوق')).toBeNull();
+});
+
+it('distinguishes an unavailable owner response from an authoritative empty page', () => {
+  mocks.lots.mockReturnValue({ isError: true });
+  const view = render(<HarvestTraceabilityCard fieldId="field-a" />);
+  expect(screen.getByText('دليل دفعات الحصاد غير متاح للنطاق الحالي.')).toBeTruthy();
+  expect(screen.queryByText('لا دفعات حصاد مسجّلة للنطاق الحالي.')).toBeNull();
+  mocks.lots.mockReturnValue({ data: [] });
+  view.rerender(<HarvestTraceabilityCard fieldId="field-a" />);
+  expect(screen.getByText('لا دفعات حصاد مسجّلة للنطاق الحالي.')).toBeTruthy();
 });

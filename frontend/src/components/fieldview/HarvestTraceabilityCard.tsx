@@ -27,18 +27,19 @@ export default function HarvestTraceabilityCard({ fieldId, seasonId, enabled = t
 }
 
 function ScopedHarvestTraceabilityCard({ fieldId, seasonId }: { fieldId: string; seasonId?: string | null }) {
-  const lotsQ = useHarvestLots(fieldId);
+  const lotsQ = useHarvestLots(fieldId, true, seasonId);
   const ledgerQ = useFieldInputTraceability(fieldId, seasonId ?? null);
   const [selectedLotId, setLotId] = useState<string | null>(null);
   // Only current, owner-listed lots may drive the custody request or its display.
-  const lots = lotsQ.isError || lotsQ.isPlaceholderData
-    ? []
-    : (lotsQ.data ?? []).filter(l => l.field_id === fieldId);
+  const lotsUnavailable = lotsQ.isError || lotsQ.isPlaceholderData || !Array.isArray(lotsQ.data)
+    || !lotsQ.data.every(l => l.field_id === fieldId && (seasonId == null || l.season_id === seasonId));
+  const lots = lotsUnavailable ? [] : lotsQ.data ?? [];
   const lotId = selectedLotId && lots.some(l => l.harvest_lot_id === selectedLotId) ? selectedLotId : null;
   const traceQ = useLotTraceability(lotId);
   const trace = !traceQ.isError && !traceQ.isPlaceholderData && lotId
     && traceQ.data?.harvest_lot.harvest_lot_id === lotId
     && traceQ.data.harvest_lot.field_id === fieldId
+    && (seasonId == null || traceQ.data.harvest_lot.season_id === seasonId)
     && (traceQ.data.origin.field_id == null || traceQ.data.origin.field_id === fieldId)
     ? traceQ.data : undefined;
   const overview = summarizeLots(lots);
@@ -58,19 +59,21 @@ function ScopedHarvestTraceabilityCard({ fieldId, seasonId }: { fieldId: string;
     <section className="mb-3 rounded-2xl border p-3" style={{ borderColor: T.line, background: 'rgba(2,6,23,.35)' }} data-testid="harvest-traceability" aria-label="تتبّع الحصاد">
       <div className="flex items-center justify-between gap-2 mb-2">
         <span className="inline-flex items-center gap-2 text-sm font-bold" style={{ color: T.ink }}>
-          <PackageCheck className="w-4 h-4 text-emerald-300" aria-hidden="true" /> تتبّع حصاد الحقل (جميع المواسم، مزرعة ⇒ سوق)
+          <PackageCheck className="w-4 h-4 text-emerald-300" aria-hidden="true" /> {seasonId == null ? 'تتبّع حصاد الحقل' : 'تتبّع حصاد الموسم'} (أحدث 100 دفعة، مزرعة ⇒ سوق)
         </span>
         {overview.count > 0 && (
           <span className="text-[11px]" style={{ color: T.muted }}>
-            {overview.count} دفعة{overview.knownQuantityKg != null ? ` · ~${Math.round(overview.knownQuantityKg).toLocaleString('en-US')} كغ` : ''}
+            {overview.count} دفعة ضمن الصفحة{overview.knownQuantityKg != null ? ` · ~${Math.round(overview.knownQuantityKg).toLocaleString('en-US')} كغ` : ''}
           </span>
         )}
       </div>
 
       {lotsQ.isLoading ? (
         <div className="text-[11px]" style={{ color: T.faint }}>جارٍ قراءة دفعات الحصاد…</div>
+      ) : lotsUnavailable ? (
+        <p role="status" className="text-[11px] text-amber-300">دليل دفعات الحصاد غير متاح للنطاق الحالي.</p>
       ) : lots.length === 0 ? (
-        <div className="text-[11px]" style={{ color: T.muted }}>لا دفعات حصاد مُسجَّلة لهذا الحقل بعد — سجِّل دفعة عند الحصاد لبدء سلسلة التتبّع.</div>
+        <div className="text-[11px]" style={{ color: T.muted }}>لا دفعات حصاد مسجّلة للنطاق الحالي.</div>
       ) : (
         <div className="flex flex-col gap-2">
           {/* دفعات الحقل */}

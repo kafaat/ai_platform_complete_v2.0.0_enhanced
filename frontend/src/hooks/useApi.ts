@@ -1068,13 +1068,13 @@ import type {
 } from '../lib/fieldHarvestTraceability';
 
 /** دفعات حصاد الحقل (الأحدث أولاً، RLS). */
-export function useHarvestLots(fieldId: string | null | undefined, enabled = true): UseQueryResult<HarvestLotSummary[]> {
+export function useHarvestLots(fieldId: string | null | undefined, enabled = true, seasonId?: string | null): UseQueryResult<HarvestLotSummary[]> {
   const scope = usePrecisionScope();
   return useQuery<HarvestLotSummary[]>({
-    queryKey: ['harvest-lots', scope?.identity, fieldId ?? 'none'],
+    queryKey: ['harvest-lots', scope?.identity, fieldId ?? 'none', seasonId ?? null],
     queryFn: scope && enabled && fieldId
       ? ({ signal }) => kongApi.get('/api/v1/harvest-lots', {
-          params: { field_id: fieldId }, signal, expectedAuthScope: scope.authScope,
+          params: { field_id: fieldId, season_id: seasonId ?? undefined }, signal, expectedAuthScope: scope.authScope,
         }).then(r => r.data)
       : skipToken,
     staleTime:5 * 60_000,

@@ -84,3 +84,18 @@ it('does not request disabled lots/ledger or a missing lot', () => {
   }, { wrapper });
   expect(get).not.toHaveBeenCalled();
 });
+
+it('uses a distinct owner request and query cache key for each harvest season', async () => {
+  const { wrapper, get, client } = setup();
+  get.mockResolvedValueOnce({ data: [{ harvest_lot_id: 'old' }] })
+    .mockResolvedValueOnce({ data: [{ harvest_lot_id: 'new' }] });
+  const { result, rerender } = renderHook(({ season }) => useHarvestLots('shared-field', true, season), {
+    wrapper, initialProps: { season: 'wheat-2025' },
+  });
+  await waitFor(() => expect(result.current.data).toEqual([{ harvest_lot_id: 'old' }]));
+  expect(get.mock.calls[0]?.[1]?.params).toEqual({ field_id: 'shared-field', season_id: 'wheat-2025' });
+  rerender({ season: 'wheat-2026' });
+  await waitFor(() => expect(result.current.data).toEqual([{ harvest_lot_id: 'new' }]));
+  expect(get.mock.calls[1]?.[1]?.params).toEqual({ field_id: 'shared-field', season_id: 'wheat-2026' });
+  expect(client.getQueryCache().getAll().filter(q => q.queryKey[0] === 'harvest-lots')).toHaveLength(2);
+});
