@@ -1835,7 +1835,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 450,
+      "evidence_count": 451,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2160,6 +2160,7 @@
         "services/sahool-platform/tests/test_decision_correlation_http_projection.py",
         "services/sahool-platform/tests/test_decision_dispatch_endpoint.py",
         "services/sahool-platform/tests/test_decision_learning.py",
+        "services/sahool-platform/tests/test_decision_lineage_endpoints.py",
         "services/sahool-platform/tests/test_decision_playbook.py",
         "services/sahool-platform/tests/test_decision_review_endpoint.py",
         "services/sahool-platform/tests/test_decision_review_queue_endpoint.py",
@@ -3744,6 +3745,7 @@
         "services/sahool-platform/tests/test_crop_decision_candidate_endpoint.py",
         "services/sahool-platform/tests/test_decision_correlation_http_projection.py",
         "services/sahool-platform/tests/test_decision_dispatch_endpoint.py",
+        "services/sahool-platform/tests/test_decision_lineage_endpoints.py",
         "services/sahool-platform/tests/test_decision_review_endpoint.py",
         "services/sahool-platform/tests/test_decision_review_queue_endpoint.py",
         "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py",
@@ -3766,7 +3768,7 @@
         "shared/federated_agent_runtime.py"
       ],
       "source_evidence_count": 219,
-      "target_evidence_count": 450,
+      "target_evidence_count": 451,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3813,7 +3815,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 450,
+      "source_evidence_count": 451,
       "target_evidence_count": 52,
       "static_supported": true,
       "runtime_verified": false
@@ -4026,5 +4028,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "eb67629db21b6b0a85ecd0794de9c427ceaa86812431e8b3d8103d25e3df935a"
+  "content_sha256": "9e52621925f38a1b4d34d874d1beaad8f89e0efa83152ee61c8da899eeb5d670"
 }
