@@ -153,6 +153,32 @@ def test_no_auth_location_defines_an_error_page_that_drops_the_503_mapping():
     assert offenders == []
 
 
+def test_only_an_nginx_500_reaches_the_503_page_and_auth_refusals_pass_through():
+    # Lab 1765-v4 mutant N5e: an auth_request location that also mapped 500 passed the test
+    # above while adding ``error_page 401 403 =503 @gateway_dependency_unavailable;``, and on
+    # nginx 1.27.5 auth refusals there became 503. On the TLS server (server level and every
+    # location), the 503 page may be the target of code 500 alone, and no error_page may
+    # remap 401 or 403.
+    server = _tls_server(_conf())
+    server_level = server
+    for _mod, _pat, text in _locations(server):
+        server_level = server_level.replace(text, "", 1)
+    blocks = [("server", _uncommented(server_level))]
+    blocks += [
+        (f"{mod} {pat}".strip(), _uncommented(text)) for mod, pat, text in _locations(server)
+    ]
+    offenders = []
+    for where, body in blocks:
+        for directive in re.findall(r"error_page\s+([^;]+);", body):
+            words = directive.split()
+            codes = [w for w in words if w.isdigit()]
+            if "@gateway_dependency_unavailable" in words and codes != ["500"]:
+                offenders.append((where, directive))
+            if {"401", "403"} & set(codes):
+                offenders.append((where, directive))
+    assert offenders == []
+
+
 def test_no_location_on_the_tls_server_intercepts_upstream_errors():
     # Lab 1765-v2 mutant K14: ``proxy_intercept_errors on`` inside the platform /api/v1/
     # location survived the per-selector test above. DT-12 rewrites only nginx's own 5xx
