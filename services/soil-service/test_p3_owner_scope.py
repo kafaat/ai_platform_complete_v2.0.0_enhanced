@@ -3,6 +3,10 @@ from contextvars import ContextVar
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
+# main first: routers/p3_products.py imports main, and main registers every router while it
+# loads. Importing the router first leaves main building its app from a half-initialised
+# module, so the P3 routes go missing and test_soil_router_decomposition_guard fails.
+import main  # noqa: F401
 import pytest
 from fastapi import HTTPException
 from routers import p3_products as route
