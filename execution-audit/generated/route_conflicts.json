@@ -1078,7 +1078,7 @@
       "registrations": [
         {
           "function": "model_register",
-          "line": 203,
+          "line": 196,
           "method": "POST",
           "module": "services/sahool-platform/api/phase10_continuous_learning.py",
           "path": "/models/register",
@@ -1215,7 +1215,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1161,
-  "route_inventory_sha256": "8fabb2a985a7f61ae89f77afb1d96cc3bfa0f5af9eed01a1c2563e3ba8f5cf1f",
+  "route_inventory_sha256": "eb2320eec1edd3b41ab0daa22bfe188ed48cbac7e03689e585a87b2cd17ac1c3",
   "runtime_verified": false,
   "schema_version": 1
 }

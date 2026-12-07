@@ -213,11 +213,12 @@ def test_catalog_search_stops_at_the_page_ceiling(monkeypatch) -> None:
     monkeypatch.setattr(httpx, "post", _endless_post)
     client = cdse_client.CdseClient()
     monkeypatch.setattr(client, "token", lambda: "t")
-    client.search_scenes(
-        bbox=[44.10, 15.30, 44.12, 15.32],
-        time_from="2020-01-01T00:00:00Z",
-        time_to="2021-01-01T23:59:59Z",
-    )
+    with pytest.raises(cdse_client.CdseCatalogError, match="incomplete_pagination"):
+        client.search_scenes(
+            bbox=[44.10, 15.30, 44.12, 15.32],
+            time_from="2020-01-01T00:00:00Z",
+            time_to="2021-01-01T23:59:59Z",
+        )
     assert calls["n"] == cdse_client._CATALOG_MAX_PAGES
 
 
@@ -467,7 +468,7 @@ def test_pagination_after_fallback_uses_the_accepted_payload(monkeypatch) -> Non
     def _post(url, json=None, headers=None, timeout=None):  # noqa: A002
         seen.append(dict(json or {}))
         if len(seen) == 1:
-            return _PagedResponse({}, status_code=400)
+            return _PagedResponse({"error": "Unsupported filter-lang"}, status_code=400)
         return _PagedResponse(pages[len(seen)])
 
     import httpx

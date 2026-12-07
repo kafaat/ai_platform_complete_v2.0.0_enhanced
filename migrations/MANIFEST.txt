@@ -918,6 +918,8 @@ v297_hydraulic_source_node_water_source.sql
 v298_aquifer_reservation_settlement_guard.sql
 # v304: preserve declared rainfall model/source metadata; legacy rows remain unverified.
 v304_water_ledger_rain_provenance.sql
+# v299: durable CDSE outage schedule on established imagery backfill runs.
+v299_backfill_cdse_retry.sql
 # v240: مرورٌ واحد == مروران. كائناتٌ يُنشئها v9_foundation/v9_new_tables/v57 مشروطةً بجداول
 #   تُنشأ لاحقاً فلا تظهر إلّا في المرور الثاني (55 سطر pg_dump مقيسة على قاعدة فارغة).
 #   يُنشئها هنا بالتعريف والشرط نفسيهما؛ no-op على قاعدةٍ أُعيد عليها البيان. قبل v206 مباشرةً.

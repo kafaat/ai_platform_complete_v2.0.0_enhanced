@@ -231,9 +231,11 @@ async def stac_search(
     import imagery_source_gate
 
     provider = HISTORICAL_SEARCH_PROVIDER
+    policy_revision = None
     if imagery_source_gate.enforce_enabled():
         decision = await imagery_source_gate.resolve_active_source()
         provider = decision.provider
+        policy_revision = [decision.environment_id, decision.generation]
         if _logger is not None:
             _logger.info("satellite_cdse gate search decision: %s", decision.evidence())
 
@@ -254,7 +256,13 @@ async def stac_search(
                 "fallback_suggestion": provider_fallback_suggestion("cdse_unconfigured"),
             },
         )
-    return await stac_search_cdse(bbox, dt_start, dt_end, max_cloud, limit, geometry)
+    try:
+        return await stac_search_cdse(bbox, dt_start, dt_end, max_cloud, limit, geometry)
+    except HTTPException as exc:
+        # Internal only: a previously accepted run must never silently resume on a
+        # different source or gate generation. Preserve the actual discovery decision.
+        exc.cdse_discovery_policy = policy_revision
+        raise
 
 
 async def stac_search_cdse(
