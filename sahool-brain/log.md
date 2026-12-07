@@ -11191,3 +11191,8 @@ The full local unit run exposed two additional test defects. The requirements co
   - تفعيل RAW كان يُقارن الكسر وحده بالتجاوز المُدام، فعكسُ التجاوز ثمّ حفظ الكسر نفسه يُحيي موافقةً قديمة غير منتهية. صار التفعيل يحفظ `override_revision` (معرّف صفّ `calibration_override` و`updated_at`)، والمُحلِّل يشترط تطابقه؛ كلّ حفظ يغيّر `updated_at` والعكس يحذف الصفّ، فالحفظ المتطابق مراجعةٌ جديدة. التفعيلات بلا مراجعة مربوطة لا يُوثَق بها.
   - `effect` كان يقول `takes_effect: true` لقيدٍ بلا استنزاف (التوصية تعيد `insufficient_data`) ويُحسَب عند الإلغاء: صار `ledger_depletion_unavailable` سبباً، والإلغاء يعيد `{takes_effect: false, reason: revoked}`.
   - تكذيب: إزالة مقارنة المراجعة، أو فحص الاستنزاف، أو فرع الإلغاء — كلٌّ يُحمِّر اختباراً.
+- **مراجعة المستشفى على #1766 (`dc626231`): FAIL — حاجزان:**
+  - (١) `services/sahool-platform/tests/test_p0_platform_route_ownership_guard.py` يعدّ مسارات النطاق من المزخرِفات: 625 مقابل سقف 623 (main عند 623/623 تماماً). رقم 621/623 في المتن كان من الجرد المولَّد لا من هذا الحارس. **غير مُصلَح هنا — قرار المالك** (سحب مسارين أو نقلهما أو رفع الميزانية عمداً).
+  - (٢) `test_field_irrigation_recommendation_endpoint.py::test_saved_raw_changes_the_next_trigger_and_is_recorded`: الاتّصال الوهميّ لا يجيب استعلام `calibration_override` الذي أضافه ربط التفعيل بالتجاوز. أُصلح: يجيب بالتجاوز ومراجعته، ويغيّر `updated_at` حين يتغيّر الكسر. الملفّ كاملاً 69/69.
+  - **السبب الجذريّ:** بوّابتي المحلّيّة كانت تشغّل `pytest -m unit` على اختبارات المنصّة، بينما وظيفة CI تشغّل `pytest tests` كاملاً. أُضيف التشغيل الكامل إلى بوّابات `*_v3`.
+  - ملاحظات أُصلحت: `routers/outcome.py` أيّام الإجهاد `ge=0`؛ اختباران ثابتان لـv301 (تثبيت `search_path` في الصعود والنزول، وغياب أيّ فرع يمنح `field_verified` من العدّ) — كلاهما مُكذَّب.

@@ -1459,14 +1459,27 @@ async def test_saved_raw_changes_the_next_trigger_and_is_recorded(monkeypatch):
     sowing = date.today() - timedelta(days=75)
     stage = _season_stage("wheat", 75)
 
+    override_id = uuid4()
+
     class CalibrationConn(_FakeConn):
         fraction = 0.30
         version = str(uuid4())
+        saved_at = datetime(2026, 7, 1, tzinfo=UTC)
         stored_basis = False
+
+        def revision(self):
+            return f"{override_id}@{self.saved_at.isoformat()}"
 
         async def fetchrow(self, sql, *args):
             if "JOIN seasons s" in sql:
                 return {"gov": "إب", "crops": ["wheat"], "cultivar": "test", "sowing_date": sowing}
+            if "FROM calibration_override" in sql:
+                # The validated regional override the activation was approved against.
+                return {
+                    "id": override_id,
+                    "updated_at": self.saved_at,
+                    "override_values": {"raw_fraction": self.fraction},
+                }
             if "FROM calibration_audit" in sql:
                 assert not self.stored_basis, "The ledger already owns the trigger basis"
                 assert args[:3] == ("tenant-irr", "ibb", "fld_1")
@@ -1478,6 +1491,7 @@ async def test_saved_raw_changes_the_next_trigger_and_is_recorded(monkeypatch):
                         "raw_fraction": self.fraction,
                         "valid_until": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
                         "evidence_sha256": "a" * 64,
+                        "override_revision": self.revision(),
                     },
                 }
             row = await super().fetchrow(sql, *args)
@@ -1534,6 +1548,7 @@ async def test_saved_raw_changes_the_next_trigger_and_is_recorded(monkeypatch):
     assert records[0]["provenance"]["raw_calibration"]["raw_fraction"] == 0.30
 
     conn.fraction, conn.version = 0.70, str(uuid4())
+    conn.saved_at = datetime(2026, 7, 2, tzinfo=UTC)
     high = await field_irrigation_recommendation("fld_1", req, user=_TenantUser())
     assert high["recommendation"]["should_irrigate"] is False
     assert high["inputs"]["raw_calibration"]["version"] == conn.version
