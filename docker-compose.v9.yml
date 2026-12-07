@@ -99,7 +99,7 @@ services:
       # (empty ⇒ the service answers 503 on those routes; its /internal/fields reads are unaffected).
       FIELD_TASKS_SERVICE_TOKEN: ${FIELD_TASKS_SERVICE_TOKEN:-}
       # DT-07: secret shared only with sahool-platform; nginx sends it on platform locations only.
-      PLATFORM_EDGE_TOKEN: ${PLATFORM_EDGE_TOKEN:?PLATFORM_EDGE_TOKEN required — 32+ chars, shared by nginx and sahool-platform only}
+      PLATFORM_EDGE_TOKEN: ${PLATFORM_EDGE_TOKEN:?PLATFORM_EDGE_TOKEN required — 32+ chars of A-Z a-z 0-9 _ -, shared by nginx and sahool-platform only}
       EDGE_READINESS_MODE: ${EDGE_READINESS_MODE:-partial}
       EDGE_PRODUCTION_REQUIRED: ${EDGE_PRODUCTION_REQUIRED:-false}
     depends_on:
@@ -925,7 +925,7 @@ services:
       PLATFORM_TRUSTED_PROXY_HOPS: ${PLATFORM_TRUSTED_PROXY_HOPS:-1}
       # Only a request carrying nginx's edge token may name the client; other callers on
       # sahool-internal are keyed on their own connection address.
-      PLATFORM_EDGE_TOKEN: ${PLATFORM_EDGE_TOKEN:?PLATFORM_EDGE_TOKEN required — 32+ chars, shared by nginx and sahool-platform only}
+      PLATFORM_EDGE_TOKEN: ${PLATFORM_EDGE_TOKEN:?PLATFORM_EDGE_TOKEN required — 32+ chars of A-Z a-z 0-9 _ -, shared by nginx and sahool-platform only}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required — min 32 chars}
       DATABASE_URL: ${DATABASE_URL:-postgresql://sahool_app:${APP_DB_PASSWORD:?APP_DB_PASSWORD
         required}@sahool-postgres:5432/sahool?sslmode=verify-full&sslrootcert=/etc/sahool/postgres-ca/ca.pem}
