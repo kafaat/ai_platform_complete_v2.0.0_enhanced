@@ -10,6 +10,8 @@
   ويُعلَن ``Vary`` على ترويسات الهويّة كي لا يُعاد تقديم استجابة جلسة لجلسة أخرى.
 * ``requested_dates`` — تواريخ ``/timeseries`` الصريحة: إزالة التكرار مع حفظ الترتيب،
   وسقف لعددها (كلّ تاريخ قراءة شبكة COG) يُرفَض تجاوزه بـ422 صريح.
+* ``JsonSafeValidationRoute`` — صنف مسار يُبقي ردّ 422 قابلاً للترميز JSON حين يحمل
+  الجسم NaN/Infinity (الردّ الافتراضيّ يُعيد ``input`` فيصير 500).
 """
 
 from __future__ import annotations
@@ -17,7 +19,9 @@ from __future__ import annotations
 import os
 from datetime import date as _date
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 
 MAX_TILE_ZOOM = 22
 
@@ -121,3 +125,24 @@ def no_series(field_id: str, index: str, dates: list[str], archived: int) -> dic
         "imagery_outside_window": archived > 0 and not dates,
         "note": "لا COG مقصوص للحقل في التواريخ المطلوبة — شغّل /process (لا قيم مؤشّر مخترعة)",
     }
+
+
+class JsonSafeValidationRoute(APIRoute):
+    """Keep validation errors JSON-safe even when input contains NaN/Infinity."""
+
+    def get_route_handler(self):
+        handle = super().get_route_handler()
+
+        async def validated_handler(request: Request):
+            try:
+                return await handle(request)
+            except RequestValidationError as exc:
+                # FastAPI's default error body echoes the offending input. A raw
+                # JSON NaN/Infinity then makes the *error response* fail to encode.
+                # Preserve the useful diagnostics without echoing raw values/context.
+                detail = [
+                    {key: error[key] for key in ("loc", "msg", "type")} for error in exc.errors()
+                ]
+                raise HTTPException(status_code=422, detail=detail) from None
+
+        return validated_handler

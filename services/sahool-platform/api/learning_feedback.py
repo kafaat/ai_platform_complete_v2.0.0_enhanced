@@ -251,6 +251,46 @@ def contributing_units(
     ]
 
 
+def unit_weighted_error_metrics(paired: list[dict], *, field_id: str, season_id: str) -> dict:
+    """Retrospective errors with one weight per farm-season, irrespective of row count.
+
+    Average absolute errors *within* each unit, then average the unit MAEs. This is
+    distinct from the absolute mean signed error, where opposing errors cancel.
+    These are descriptive metrics on the supplied outcomes, not held-out validation.
+    The grouping is exactly the one used by the independent-unit eligibility gate.
+    """
+    from math import fsum
+
+    grouped: dict[tuple[str, str], list[float]] = {}
+    for row in paired:
+        unit = _outcome_unit(row, field_id=field_id, season_id=season_id)
+        error = float(row["actual_yield_t_ha"]) - float(row["predicted_yield_t_ha"])
+        grouped.setdefault(unit, []).append(error)
+    units = []
+    maes, biases = [], []
+    for (farm, season), errors in sorted(grouped.items()):
+        mae = fsum(abs(error) for error in errors) / len(errors)
+        bias = fsum(errors) / len(errors)
+        maes.append(mae)
+        biases.append(bias)
+        units.append(
+            {
+                "farm_id": farm,
+                "season_id": season,
+                "outcome_count": len(errors),
+                "mae_t_ha": round(mae, 6),
+                "bias_t_ha": round(bias, 6),
+            }
+        )
+    return {
+        "weighting": "equal_farm_season",
+        "unit_count": len(units),
+        "mae_t_ha": round(fsum(maes) / len(maes), 6) if maes else None,
+        "bias_t_ha": round(fsum(biases) / len(biases), 6) if biases else None,
+        "units": units,
+    }
+
+
 def outcome_source_digests(rows: list[dict]) -> list[str]:
     """بصمةُ كلّ صفٍّ مساهِم على أعمدة الدليل **وهويّة وحدته** (مزرعة/موسم/حقل/محصول).
 
@@ -598,6 +638,10 @@ def evaluate_season_learning(
         ),
         "mae_t_ha": mae,
         "bias_t_ha": bias,
+        "metric_weighting": "outcome_row",
+        "unit_weighted_metrics": unit_weighted_error_metrics(
+            paired, field_id=field_id, season_id=season_id
+        ),
         "status": "review_ready" if enough else "blocked",
         "limitations": limitations,
         "source_digests": source_digests,

@@ -2252,7 +2252,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/analysis.py",
-    "line": 30,
+    "line": 33,
     "method": "POST",
     "path": "/v1/zones/classify",
     "handler": "zones_classify",
@@ -2261,7 +2261,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/analysis.py",
-    "line": 48,
+    "line": 51,
     "method": "POST",
     "path": "/v1/change/detect",
     "handler": "change_detect",
@@ -2270,7 +2270,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/analysis.py",
-    "line": 98,
+    "line": 101,
     "method": "POST",
     "path": "/v1/fvc/compute",
     "handler": "fvc_compute",
@@ -2279,7 +2279,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/analysis.py",
-    "line": 124,
+    "line": 127,
     "method": "POST",
     "path": "/v1/sar/rvi",
     "handler": "sar_rvi_endpoint",
@@ -2288,7 +2288,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/analysis.py",
-    "line": 153,
+    "line": 156,
     "method": "POST",
     "path": "/v1/terrain/slope",
     "handler": "terrain_slope",
@@ -2297,7 +2297,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/analysis.py",
-    "line": 171,
+    "line": 174,
     "method": "GET",
     "path": "/v1/cog/validate",
     "handler": "cog_validate",
@@ -2306,7 +2306,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/analysis.py",
-    "line": 186,
+    "line": 189,
     "method": "POST",
     "path": "/v1/salinity/classify",
     "handler": "salinity_classify",
@@ -2315,7 +2315,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/analysis.py",
-    "line": 193,
+    "line": 196,
     "method": "POST",
     "path": "/v1/salinity/calibrate",
     "handler": "salinity_calibrate",
@@ -2549,7 +2549,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery.py",
-    "line": 78,
+    "line": 82,
     "method": "POST",
     "path": "/v1/imagery/scenes/rank",
     "handler": "rank_imagery_scenes",
@@ -2558,7 +2558,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery.py",
-    "line": 91,
+    "line": 95,
     "method": "POST",
     "path": "/v1/imagery/mosaic/plan",
     "handler": "imagery_mosaic_plan",
@@ -2567,7 +2567,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery.py",
-    "line": 114,
+    "line": 118,
     "method": "POST",
     "path": "/v1/scenes/quality-score",
     "handler": "scene_quality_score",
@@ -2576,7 +2576,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/imagery.py",
-    "line": 130,
+    "line": 134,
     "method": "POST",
     "path": "/v1/cog/registry/preview",
     "handler": "cog_registry_preview",
@@ -3017,7 +3017,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/timeseries_routes.py",
-    "line": 24,
+    "line": 25,
     "method": "GET",
     "path": "/v1/imagery/timeseries",
     "handler": "imagery_timeseries",
@@ -3026,7 +3026,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/timeseries_routes.py",
-    "line": 77,
+    "line": 78,
     "method": "POST",
     "path": "/v1/imagery/timeseries/analyze",
     "handler": "imagery_timeseries_analyze",
@@ -3035,7 +3035,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/timeseries_routes.py",
-    "line": 92,
+    "line": 93,
     "method": "POST",
     "path": "/v1/imagery/timeseries/parallel",
     "handler": "imagery_timeseries_parallel",
@@ -7157,7 +7157,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/nl_gis.py",
-    "line": 326,
+    "line": 386,
     "method": "POST",
     "path": "/api/v1/nl-gis/query",
     "handler": "nl_gis_query_endpoint",

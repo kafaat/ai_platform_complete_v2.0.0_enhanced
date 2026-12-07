@@ -4729,12 +4729,18 @@
       "test_evidence_attribution": [
         {
           "evidence_type": "unit",
+          "path": "services/weather-service/tests/test_historical_openapi_declares_model.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_export_openapi_strict.py",
           "signal": "pytest.mark.unit"
         }
       ],
       "title": "Public API and SDK",
       "unit_test_paths": [
+        "services/weather-service/tests/test_historical_openapi_declares_model.py",
         "tests_v9/test_export_openapi_strict.py"
       ]
     },
@@ -9198,6 +9204,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_clp_encoding_contract.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_element84_vrt_containment_runtime.py",
           "signal": "pytest.mark.unit"
         },
@@ -9409,6 +9420,7 @@
         "services/raster-service/test_clip_polygon_all_paths.py",
         "services/raster-service/test_clip_polygon_stored_geometry.py",
         "services/raster-service/test_cloud_native_catalog.py",
+        "services/raster-service/test_clp_encoding_contract.py",
         "services/raster-service/test_element84_vrt_containment_runtime.py",
         "services/raster-service/test_element84_vrt_defect_witnesses.py",
         "services/raster-service/test_historical_backfill.py",
@@ -10519,6 +10531,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_clp_encoding_contract.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_element84_vrt_defect_witnesses.py",
           "signal": "pytest.mark.unit"
         },
@@ -10569,6 +10586,7 @@
         "services/raster-service/test_c1_native_sampling.py",
         "services/raster-service/test_cloud_mask_strategies.py",
         "services/raster-service/test_cloud_masking.py",
+        "services/raster-service/test_clp_encoding_contract.py",
         "services/raster-service/test_element84_vrt_defect_witnesses.py",
         "services/raster-service/test_enterprise_imagery_best_practices.py",
         "services/raster-service/test_indicator_provenance_transport.py",

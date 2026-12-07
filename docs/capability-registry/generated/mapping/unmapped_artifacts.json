@@ -2968,6 +2968,14 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v304_water_ledger_rain_provenance.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v304_water_ledger_rain_provenance.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v31_fields_manager.sql",
     "kind": "database"
   },
@@ -5980,6 +5988,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_landsat_st_uncertainty.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_layer_lookup_chronology.py",
     "kind": "tests"
   },
@@ -6088,6 +6100,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_raster_validation_json_safe.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_raw_data_processing.py",
     "kind": "tests"
   },
@@ -6137,6 +6153,10 @@
   },
   {
     "path": "services/raster-service/test_time_series_common_mask.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/raster-service/test_time_series_input_contract.py",
     "kind": "tests"
   },
   {
@@ -10804,6 +10824,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/weather-service/tests/test_archive_model_provenance.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/weather-service/tests/test_archive_solar_radiation_contract.py",
     "kind": "tests"
   },
@@ -13092,6 +13116,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_learning_metric_unit_weighting.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_learning_pool_independent_units.py",
     "kind": "tests"
   },
@@ -13309,6 +13337,10 @@
   },
   {
     "path": "tests_v9/test_nginx_weather_routing_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_nl_gis_common_mask_drop.py",
     "kind": "tests"
   },
   {
@@ -14809,6 +14841,10 @@
   },
   {
     "path": "tests_v9/test_water_ledger_partial_write.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_water_ledger_rain_provenance.py",
     "kind": "tests"
   },
   {

@@ -50,25 +50,14 @@ def test_savi_zero_denominator_formula_stays_finite() -> None:
     assert float(out[0]) == pytest.approx(0.0)
 
 
-def test_clp_all_nan_is_guarded_before_nanmax() -> None:
-    src_pixel = _pixel_source()
-    src_strategies = _strategy_source()
-    combined = src_pixel + "\n" + src_strategies
-    assert "finite = np.isfinite(clp_f)" in combined
-    assert "if bool(np.any(finite))" in combined
-    assert "clp_max = float(np.nanmax(clp_f))" in combined
-    assert "np.where(finite, clp_f >= threshold, False)" in combined
-    assert "sentinel2_clp_all_nan_unavailable" in combined
-
-
-def test_clp_all_nan_strategy_math_is_false_without_warning_path() -> None:
-    clp_f = np.array([[np.nan, np.nan]], dtype="float32")
-    finite = np.isfinite(clp_f)
-    if bool(np.any(finite)):
-        clp_max = float(np.nanmax(clp_f))
-        threshold = 0.40 if clp_max <= 1.0 else 40.0
-        clp_mask = np.where(finite, clp_f >= threshold, False)
-    else:
-        clp_mask = np.zeros_like(clp_f, dtype=bool)
-    assert clp_mask.dtype == np.bool_
-    assert not bool(np.any(clp_mask))
+def test_clp_units_are_never_inferred_from_the_image_maximum() -> None:
+    # F02: the CLP threshold used to depend on np.nanmax of the scene, so one
+    # cloudy neighbour changed how a 1% pixel was read. The encoding is now an
+    # explicit request field; an all-missing band is reported, not guessed.
+    # Behaviour (all-NaN CLP publishes no clear pixel) is pinned in
+    # services/raster-service/test_clp_encoding_contract.py.
+    src = _strategy_source()
+    assert "nanmax" not in src
+    assert "clp_max" not in src
+    assert "sentinel2_clp_all_nan_unavailable" not in src
+    assert "sentinel2_clp_no_valid_observations" in src

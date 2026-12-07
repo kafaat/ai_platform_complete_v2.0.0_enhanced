@@ -635,6 +635,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
         field_elevation_m,
         ledger_root_zone,
         observed_rain_by_date,
+        rain_provenance,
         rain_reconcile_start,
         rebuild_rain_chain,
     )
@@ -722,11 +723,11 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                             AUTO_CREATED_BY,
                         )
                         # weather-7: المطرُ المتوقَّع يُعاد تسجيله من الأرشيف حين يمتلئ. الأرشيف
-                        # (ERA5) يتأخّر أيّاماً، فتُقرأ نافذةٌ من القيود (ويومٌ قبلها مرساةً) لا
-                        # قيدُ الأمس وحده، ويُعاد فحصُها كلَّ دورة حتّى يُرصَد مطرُها.
+                        # قد تتأخر بعض نماذجه أيامًا، فتُقرأ نافذة من القيود (ويوم قبلها مرساة) لا
+                        # قيد الأمس وحده، ويُعاد فحصها حتى تتوفر قيمة بمصدر معلن.
                         window_rows = await conn.fetch(
                             "SELECT ledger_date, depletion_mm, created_by, rain_source, rain_mm,"
-                            " etc_mm, irrigation_mm, decision, taw_mm, raw_mm FROM water_ledger"
+                            " etc_mm, irrigation_mm, decision, taw_mm, raw_mm, rain_provenance FROM water_ledger"
                             " WHERE field_id=$1 AND ledger_date >= $2 AND ledger_date < $3"
                             " ORDER BY ledger_date",
                             field_id,
@@ -868,7 +869,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                             )
                             rain_updates, rebuilt_prev_depletion = [], None
                     t_max, t_min = day0.get("temp_max_c"), day0.get("temp_min_c")
-                    # ميّز «هطول مقيس = 0» عن «هطول مفقود» — الأخير يُفترَض 0 بإعلان لا صامتاً.
+                    # ميّز «هطول معلن = 0» عن «هطول مفقود» — الأخير يُفترَض 0 بإعلان لا صامتاً.
                     _precip = day0.get("precipitation_mm")
                     rain_assumed_zero = _precip is None
                     rain_mm = float(_precip or 0.0)
@@ -908,11 +909,12 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                                         status = await conn.execute(
                                             "UPDATE water_ledger SET rain_mm=$3, rain_source=$4,"
                                             " depletion_mm=$5, deficit_mm=$6, confidence=$7,"
-                                            " decision=$8, updated_at=now()"
+                                            " decision=$8, rain_provenance=$12::jsonb, updated_at=now()"
                                             " WHERE field_id=$1 AND ledger_date=$2"
                                             " AND created_by=$9"
                                             " AND rain_source IS NOT DISTINCT FROM $10"
-                                            " AND depletion_mm IS NOT DISTINCT FROM $11",
+                                            " AND depletion_mm IS NOT DISTINCT FROM $11"
+                                            " AND rain_provenance IS NOT DISTINCT FROM $13::jsonb",
                                             field_id,
                                             upd["ledger_date"],
                                             upd["rain_mm"],
@@ -924,6 +926,12 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                                             AUTO_CREATED_BY,
                                             upd["expected_rain_source"],
                                             upd["expected_depletion_mm"],
+                                            _json(upd["rain_provenance"])
+                                            if upd["rain_provenance"] is not None
+                                            else None,
+                                            _json(upd["expected_rain_provenance"])
+                                            if upd["expected_rain_provenance"] is not None
+                                            else None,
                                         )
                                         if not str(status).endswith(" 1"):
                                             raise _RainChainChanged(str(upd["ledger_date"]))
@@ -982,10 +990,10 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                               (tenant_id, field_id, ledger_date, et0_mm, kc, etc_mm, rain_mm,
                                irrigation_mm, depletion_mm, deficit_mm, stage, decision,
                                confidence, created_by, et0_method, et0_quality,
-                               weather_snapshot_id, rain_source, taw_mm, raw_mm,
+                               weather_snapshot_id, rain_source, taw_mm, raw_mm, rain_provenance,
                                created_at, updated_at)
                             VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-                                    $13, $14, $15, $16, $17, $18, $19, $20, now(), now())
+                                    $13, $14, $15, $16, $17, $18, $19, $20, $21::jsonb, now(), now())
                             ON CONFLICT (field_id, ledger_date) DO UPDATE SET
                               et0_mm = EXCLUDED.et0_mm, kc = EXCLUDED.kc, etc_mm = EXCLUDED.etc_mm,
                               rain_mm = EXCLUDED.rain_mm,
@@ -999,7 +1007,8 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                               taw_mm = EXCLUDED.taw_mm, raw_mm = EXCLUDED.raw_mm,
                               et0_quality = EXCLUDED.et0_quality,
                               weather_snapshot_id = EXCLUDED.weather_snapshot_id,
-                              rain_source = EXCLUDED.rain_source, updated_at = now()
+                              rain_source = EXCLUDED.rain_source,
+                              rain_provenance = EXCLUDED.rain_provenance, updated_at = now()
                             WHERE water_ledger.created_by = EXCLUDED.created_by
                             RETURNING 1
                             """,
@@ -1023,6 +1032,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                             RAIN_SOURCE_FORECAST,
                             zone["taw_mm"],
                             zone["raw_mm"],
+                            _json(rain_provenance(forecast, today, day0)),
                         )
                         if stored is None:
                             continue  # الإنسان سيّد الدفتر — كُتِب القيد بعد قراءتنا.

@@ -52,7 +52,11 @@ async def imagery_quality_policy():
         "cloud_mask": {
             "preferred": ["CLM", "CLP", "SCL"],
             "fallback": "warn_and_unmasked_when_no_quality_band",
-            "clp_threshold": "0.40 or 40 depending on encoding",
+            "clp_threshold": 0.40,
+            "clp_threshold_units": "unit_interval",
+            "clp_encoding_required": True,
+            "clp_encodings": ["unit_interval", "percent", "uint8_255"],
+            "clp_nodata": "raster_mask, nonfinite, out_of_range, or accompanying CLM=255",
         },
         "scene_ranking": {
             "weights": {"cloud": 0.50, "recency": 0.20, "coverage": 0.20, "provider_quality": 0.10},
