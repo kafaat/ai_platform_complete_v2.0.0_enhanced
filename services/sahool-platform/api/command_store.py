@@ -122,10 +122,16 @@ class CommandStore:
                 yield c
 
     async def get(self, command_id: str) -> Command | None:
+        # DT-06: `uuid.UUID("deeptest")` raised ValueError ⇒ 500 on GET /api/v1/commands/{id}.
+        # No command can have a non-UUID id, so it is simply not found.
+        try:
+            key = uuid.UUID(str(command_id))
+        except ValueError:
+            return None
         async with self._acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT * FROM commands WHERE command_id = $1",
-                uuid.UUID(command_id),
+                key,
             )
             if not row:
                 return None

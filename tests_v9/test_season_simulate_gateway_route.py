@@ -166,6 +166,7 @@ def _real_conf(tmp: Path, port: int, platform_port: int, scout_port: int) -> str
     body = "\n".join(wanted).replace("/etc/nginx/proxy_params.conf", str(tmp / "proxy_params.conf"))
     # envsubst يملأها عند الإقلاع؛ هنا قيمة ثابتة كي لا يقرأها nginx متغيّراً مجهولاً.
     body = body.replace("${SEASON_ENTRY_SERVICE_TOKEN}", "stub-token")
+    body = body.replace("${PLATFORM_EDGE_TOKEN}", "stub-edge-token")  # DT-07 envsubst
     stub = 'return 200 "{name} $request_method $request_uri\\n";'
     return f"""
 daemon off;

@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "file": "services/sahool-platform/api/main.py",
-  "total_lines": 1569,
-  "import_lines": 184,
+  "total_lines": 1564,
+  "import_lines": 185,
   "top_level_symbols": 19,
   "direct_route_decorators": 0,
   "category_totals": {
     "misc_bootstrap_compatibility": {
       "symbols": 7,
-      "loc": 113
+      "loc": 107
     },
     "auth_jwt_permissions": {
       "symbols": 2,
@@ -50,7 +50,7 @@
     "workflow_compatibility": "compatibility_runtime"
   },
   "embedded_business_logic_loc": 265,
-  "categorized_symbol_loc": 514,
+  "categorized_symbol_loc": 508,
   "uncategorized_residual_loc_estimate": 871,
   "items": [
     {
@@ -166,17 +166,17 @@
     {
       "name": "_rate_client_key",
       "kind": "FunctionDef",
-      "line_start": 639,
-      "line_end": 648,
-      "loc": 10,
+      "line_start": 640,
+      "line_end": 643,
+      "loc": 4,
       "category": "misc_bootstrap_compatibility",
       "decorators": []
     },
     {
       "name": "_prune_rate_buckets",
       "kind": "FunctionDef",
-      "line_start": 651,
-      "line_end": 654,
+      "line_start": 646,
+      "line_end": 649,
       "loc": 4,
       "category": "misc_bootstrap_compatibility",
       "decorators": []
@@ -184,8 +184,8 @@
     {
       "name": "_build_rate_redis",
       "kind": "FunctionDef",
-      "line_start": 657,
-      "line_end": 677,
+      "line_start": 652,
+      "line_end": 672,
       "loc": 21,
       "category": "misc_bootstrap_compatibility",
       "decorators": []
@@ -193,8 +193,8 @@
     {
       "name": "_rate_check_redis",
       "kind": "FunctionDef",
-      "line_start": 683,
-      "line_end": 700,
+      "line_start": 678,
+      "line_end": 695,
       "loc": 18,
       "category": "misc_bootstrap_compatibility",
       "decorators": []
@@ -202,8 +202,8 @@
     {
       "name": "rate_limit_middleware",
       "kind": "AsyncFunctionDef",
-      "line_start": 704,
-      "line_end": 744,
+      "line_start": 699,
+      "line_end": 739,
       "loc": 41,
       "category": "middleware_and_rate_limit",
       "decorators": [
@@ -213,8 +213,8 @@
     {
       "name": "_centroid_from_bbox",
       "kind": "FunctionDef",
-      "line_start": 871,
-      "line_end": 883,
+      "line_start": 866,
+      "line_end": 878,
       "loc": 13,
       "category": "parsers_mappers_serializers",
       "decorators": []
@@ -222,8 +222,8 @@
     {
       "name": "_rebuild_pydantic_models",
       "kind": "FunctionDef",
-      "line_start": 1531,
-      "line_end": 1541,
+      "line_start": 1526,
+      "line_end": 1536,
       "loc": 11,
       "category": "workflow_compatibility",
       "decorators": []

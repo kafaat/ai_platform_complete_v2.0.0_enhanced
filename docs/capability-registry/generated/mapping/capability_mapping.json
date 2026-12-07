@@ -15,26 +15,26 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7884,
+    "files_scanned": 7888,
     "files_by_kind": {
       "backend": 1321,
       "database": 376,
       "governance": 92,
       "mobile": 427,
-      "other": 2286,
-      "tests": 2796,
+      "other": 2287,
+      "tests": 2799,
       "web": 586
     },
-    "unmapped_artifacts": 3745,
+    "unmapped_artifacts": 3748,
     "ambiguous_artifacts": 272,
     "files_by_reading": {
-      "python_functional": 4304,
+      "python_functional": 4308,
       "raw": 3580
     },
-    "test_dependency_files": 2141,
-    "test_dependency_edges": 5889,
-    "test_dependency_bounded_files": 1235,
-    "test_dependency_unresolved_relations": 591
+    "test_dependency_files": 2143,
+    "test_dependency_edges": 5902,
+    "test_dependency_bounded_files": 1236,
+    "test_dependency_unresolved_relations": 592
   },
   "capabilities": [
     {
@@ -9202,59 +9202,59 @@
           "score": 14
         },
         {
-          "value": "/health @ services/mcp_servers/market_server.py:919",
+          "value": "/health @ services/mcp_servers/market_server.py:966",
           "score": 12
         },
         {
-          "value": "/healthz @ services/mcp_servers/market_server.py:918",
+          "value": "/healthz @ services/mcp_servers/market_server.py:965",
           "score": 12
         },
         {
-          "value": "/readyz @ services/mcp_servers/market_server.py:932",
+          "value": "/readyz @ services/mcp_servers/market_server.py:979",
           "score": 12
         },
         {
-          "value": "/v1/analytics/{tenant_id} @ services/mcp_servers/market_server.py:912",
+          "value": "/v1/analytics/{tenant_id} @ services/mcp_servers/market_server.py:959",
           "score": 12
         },
         {
-          "value": "/v1/mcp/tools @ services/mcp_servers/market_server.py:738",
+          "value": "/v1/mcp/tools @ services/mcp_servers/market_server.py:785",
           "score": 12
         },
         {
-          "value": "/v1/mcp/tools/call @ services/mcp_servers/market_server.py:797",
+          "value": "/v1/mcp/tools/call @ services/mcp_servers/market_server.py:844",
           "score": 12
         },
         {
-          "value": "/v1/mcp/tools/list @ services/mcp_servers/market_server.py:739",
+          "value": "/v1/mcp/tools/list @ services/mcp_servers/market_server.py:786",
           "score": 12
         },
         {
-          "value": "/v1/price-history/{category} @ services/mcp_servers/market_server.py:905",
+          "value": "/v1/price-history/{category} @ services/mcp_servers/market_server.py:952",
           "score": 12
         },
         {
-          "value": "/v1/procurement @ services/mcp_servers/market_server.py:867",
+          "value": "/v1/procurement @ services/mcp_servers/market_server.py:914",
           "score": 12
         },
         {
-          "value": "/v1/procurement/{order_id} @ services/mcp_servers/market_server.py:875",
+          "value": "/v1/procurement/{order_id} @ services/mcp_servers/market_server.py:922",
           "score": 12
         },
         {
-          "value": "/v1/products @ services/mcp_servers/market_server.py:850",
+          "value": "/v1/products @ services/mcp_servers/market_server.py:897",
           "score": 12
         },
         {
-          "value": "/v1/sales @ services/mcp_servers/market_server.py:882",
+          "value": "/v1/sales @ services/mcp_servers/market_server.py:929",
           "score": 12
         },
         {
-          "value": "/v1/sales @ services/mcp_servers/market_server.py:888",
+          "value": "/v1/sales @ services/mcp_servers/market_server.py:935",
           "score": 12
         },
         {
-          "value": "/v1/suppliers/{supplier_id} @ services/mcp_servers/market_server.py:862",
+          "value": "/v1/suppliers/{supplier_id} @ services/mcp_servers/market_server.py:909",
           "score": 12
         },
         {
@@ -9615,7 +9615,7 @@
           "score": 10
         },
         {
-          "value": "/health @ services/mcp_servers/market_server.py:919",
+          "value": "/health @ services/mcp_servers/market_server.py:966",
           "score": 10
         },
         {
@@ -9623,7 +9623,7 @@
           "score": 10
         },
         {
-          "value": "/healthz @ services/mcp_servers/market_server.py:918",
+          "value": "/healthz @ services/mcp_servers/market_server.py:965",
           "score": 10
         },
         {
@@ -9635,51 +9635,51 @@
           "score": 10
         },
         {
-          "value": "/readyz @ services/mcp_servers/market_server.py:932",
+          "value": "/readyz @ services/mcp_servers/market_server.py:979",
           "score": 10
         },
         {
-          "value": "/v1/analytics/{tenant_id} @ services/mcp_servers/market_server.py:912",
+          "value": "/v1/analytics/{tenant_id} @ services/mcp_servers/market_server.py:959",
           "score": 10
         },
         {
-          "value": "/v1/mcp/tools @ services/mcp_servers/market_server.py:738",
+          "value": "/v1/mcp/tools @ services/mcp_servers/market_server.py:785",
           "score": 10
         },
         {
-          "value": "/v1/mcp/tools/call @ services/mcp_servers/market_server.py:797",
+          "value": "/v1/mcp/tools/call @ services/mcp_servers/market_server.py:844",
           "score": 10
         },
         {
-          "value": "/v1/mcp/tools/list @ services/mcp_servers/market_server.py:739",
+          "value": "/v1/mcp/tools/list @ services/mcp_servers/market_server.py:786",
           "score": 10
         },
         {
-          "value": "/v1/price-history/{category} @ services/mcp_servers/market_server.py:905",
+          "value": "/v1/price-history/{category} @ services/mcp_servers/market_server.py:952",
           "score": 10
         },
         {
-          "value": "/v1/procurement @ services/mcp_servers/market_server.py:867",
+          "value": "/v1/procurement @ services/mcp_servers/market_server.py:914",
           "score": 10
         },
         {
-          "value": "/v1/procurement/{order_id} @ services/mcp_servers/market_server.py:875",
+          "value": "/v1/procurement/{order_id} @ services/mcp_servers/market_server.py:922",
           "score": 10
         },
         {
-          "value": "/v1/products @ services/mcp_servers/market_server.py:850",
+          "value": "/v1/products @ services/mcp_servers/market_server.py:897",
           "score": 10
         },
         {
-          "value": "/v1/sales @ services/mcp_servers/market_server.py:882",
+          "value": "/v1/sales @ services/mcp_servers/market_server.py:929",
           "score": 10
         },
         {
-          "value": "/v1/sales @ services/mcp_servers/market_server.py:888",
+          "value": "/v1/sales @ services/mcp_servers/market_server.py:935",
           "score": 10
         },
         {
-          "value": "/v1/suppliers/{supplier_id} @ services/mcp_servers/market_server.py:862",
+          "value": "/v1/suppliers/{supplier_id} @ services/mcp_servers/market_server.py:909",
           "score": 10
         },
         {
@@ -25868,7 +25868,7 @@
           "score": 16
         },
         {
-          "value": "/healthz @ tests_v9/test_e2e_findings_regressions.py:388",
+          "value": "/healthz @ tests_v9/test_e2e_findings_regressions.py:412",
           "score": 10
         },
         {
@@ -43872,6 +43872,10 @@
       "kind": "tests"
     },
     {
+      "path": "services/sahool-platform/tests/test_proxy_never_relays_the_edge_token.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/sahool-platform/tests/test_r09_learning_label_integrity.py",
       "kind": "tests"
     },
@@ -46284,6 +46288,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_deeptest_runtime_fixes_20261206.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_defect_signatures.py",
       "kind": "tests"
     },
@@ -46337,6 +46345,10 @@
     },
     {
       "path": "tests_v9/test_documents.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_dt07_v9_gateway_edge_trust.py",
       "kind": "tests"
     },
     {
@@ -70772,6 +70784,29 @@
       ]
     },
     {
+      "test": "services/sahool-platform/tests/test_proxy_never_relays_the_edge_token.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 12
+        },
+        {
+          "source": "services/sahool-platform/api/routers/service_proxy.py",
+          "kind": "import",
+          "line": 12
+        },
+        {
+          "source": "services/sahool-platform/core/canonical_schemas.py",
+          "kind": "import",
+          "line": 13
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "services/sahool-platform/tests/test_r09_learning_label_integrity.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -77098,17 +77133,17 @@
         {
           "source": "scripts/release/build_release_bundle.py",
           "kind": "source_read",
-          "line": 214
+          "line": 215
         },
         {
           "source": "scripts/runtime/env_doctor.py",
           "kind": "import",
-          "line": 221
+          "line": 222
         },
         {
           "source": "scripts/runtime/env_doctor.py",
           "kind": "loader",
-          "line": 244
+          "line": 245
         },
         {
           "source": "scripts/runtime/env_doctor.py",
@@ -85191,6 +85226,66 @@
       ]
     },
     {
+      "test": "tests_v9/test_deeptest_runtime_fixes_20261206.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference",
+        "reads_repository_data_file",
+        "shared_test_helper",
+        "subprocess",
+        "tree_wide_scan",
+        "unresolved_dynamic_relation"
+      ],
+      "edges": [
+        {
+          "source": "scripts/ci/gen_route_auth_matrix.py",
+          "kind": "source_read",
+          "line": 764
+        },
+        {
+          "source": "scripts/ci/jwt_secret_configuration_guard.py",
+          "kind": "source_read",
+          "line": 698
+        },
+        {
+          "source": "services/auth/main.py",
+          "kind": "loader",
+          "line": 412
+        },
+        {
+          "source": "services/auth/routers/session.py",
+          "kind": "import",
+          "line": 415
+        },
+        {
+          "source": "services/sahool-platform/api/command_store.py",
+          "kind": "source_read",
+          "line": 680
+        },
+        {
+          "source": "services/sahool-platform/api/main.py",
+          "kind": "source_read",
+          "line": 155
+        },
+        {
+          "source": "shared/security/forwarded_client.py",
+          "kind": "source_read",
+          "line": 53
+        },
+        {
+          "source": "tests_v9/service_module.py",
+          "kind": "import",
+          "line": 410
+        }
+      ],
+      "unresolved": [
+        {
+          "line": 41,
+          "call": "spec_from_file_location"
+        }
+      ]
+    },
+    {
       "test": "tests_v9/test_defect_signatures.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -85611,7 +85706,7 @@
         {
           "source": "services/ai_agronomist/main.py",
           "kind": "source_read",
-          "line": 388
+          "line": 412
         },
         {
           "source": "services/auth/routers/mfa.py",
@@ -85642,6 +85737,16 @@
           "source": "services/sahool-platform/api/routers/pest_escalation.py",
           "kind": "source_read",
           "line": 286
+        },
+        {
+          "source": "services/sahool-platform/api/routers/service_proxy.py",
+          "kind": "source_read",
+          "line": 388
+        },
+        {
+          "source": "shared/security/forwarded_client.py",
+          "kind": "source_read",
+          "line": 389
         }
       ],
       "unresolved": []

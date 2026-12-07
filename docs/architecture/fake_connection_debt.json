@@ -1,6 +1,6 @@
 {
   "$comment": "FAKE-CONNECTION-ENFORCES-NOTHING-01 — أساس مُعلَن يمنع النموّ ولا يدّعي أنّ ما فيه سليم. `claiming_db_enforced` مسحٌ خام مُشتقّ من النصّ، والخروج منه يكون بإثبات الملفّ على قاعدة حيّة لا بحذف الكلمة من نصّه — ويُعلَن السداد في `proven_live` (لا يُشتقّ: الإثبات الحيّ لا يغيّر النصّ). الدَّين القائم = الأوّل ناقص الثاني، وهو المُراقَب. `fake_connection_tests` يُكشَف بنيويّاً (صنفُ البديل لا اسمه)، ولا ينمو إلّا بقيدٍ في `admissions` يُسمّي مواقعه ويُبرّرها — وهو لا يُشتقّ: `--generate` يحمله ولا يكتبه، فإعادةُ التوليد لا تقبل ديناً.",
-  "measured_on": "5ae2932dc53ab0a1483fd9a9d0914cfcbb7bcbde",
+  "measured_on": "fc38994d3c6cfdc913b96e287f61491e2f814712",
   "fake_connection_tests": [
     "services/actuator-service/test_actuator_delivery_state_20261103.py",
     "services/actuator-service/test_actuator_safety_audit_20261101.py",
@@ -91,6 +91,7 @@
     "tests_v9/test_d1_raster_owner_write_commands.py",
     "tests_v9/test_db_role_guard_shared.py",
     "tests_v9/test_decision_record_mandatory_persist.py",
+    "tests_v9/test_deeptest_runtime_fixes_20261206.py",
     "tests_v9/test_element84_legacy_inventory.py",
     "tests_v9/test_eo_operational_quality_contract.py",
     "tests_v9/test_erp_sync_recovery.py",
@@ -754,6 +755,16 @@
         "tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py"
       ],
       "justification": "PERF-09 returns the pooled tenant connection during the four upstream calls of the irrigation recommendation. The stand-in (Conn/PolicyConn with fetchval/fetchrow/execute behind a one-slot semaphore pool, patched tenant_connection on the route) measures pool occupancy, not database behaviour: whether a second borrower can obtain the only connection while each upstream call is pending, how many transaction segments are opened, that a domain row changed during the wait is refused and not stored, and that an upstream failure leaves nothing held. A control test runs the same path with a plain connection and observes the starvation the lease removes. Removing any `async with released(conn)` or the lease on the route fails it. Its green says nothing about what PostgreSQL decides: commit visibility between segments, RLS on reopen and statement semantics are not exercised here; tenant GUCs on every reopen come from the unchanged tenant_connection, which tests_v9/test_farm_access_scope.py and the live RLS suites cover."
+    },
+    {
+      "kind": "deeptest_runtime_input_validation_20261206",
+      "date": "2026-12-06",
+      "before": 141,
+      "after": 142,
+      "sites": [
+        "tests_v9/test_deeptest_runtime_fixes_20261206.py"
+      ],
+      "justification": "Live deep test DT-05/DT-06. The stand-ins (_Conn recording fetch/fetchrow behind a patched tenant_connection in market_server, and a pool whose acquire() fails the test in CommandStore) prove only what reaches the driver: that price history binds the window as a timedelta for $2::interval, and that a non-UUID supplier/procurement/command id is answered as not found without any query. They say nothing about PostgreSQL behaviour (interval arithmetic, RLS, row visibility); the SQL text is unchanged except the bound parameter type, and the market/command tables keep their existing live coverage."
     }
   ]
 }

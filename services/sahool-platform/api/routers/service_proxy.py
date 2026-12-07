@@ -164,6 +164,9 @@ def _filtered_headers(
         # لا نثق بأي ترويسات خدمة/مستأجر قادمة من العميل.
         if lk in {"x-agent-token", "x-tenant-id", "x-field-forms-token"}:
             continue
+        # DT-07: nginx's edge secret proves the edge to this platform only; never relay it.
+        if lk == "x-sahool-edge-token":
+            continue
         # W0-07: a tenant assertion is minted here for the verified user, never relayed.
         if lk in {"x-tenant-assertion", "x-service-name"}:
             continue

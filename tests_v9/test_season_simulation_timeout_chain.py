@@ -40,7 +40,8 @@ def _client_timeout_s() -> float:
 
 
 def _simulate_block(conf: str) -> str:
-    text = (ROOT / conf).read_text(encoding="utf-8")
+    # envsubst placeholders (`${PLATFORM_EDGE_TOKEN}`) carry a "}" that is not the block's end.
+    text = re.sub(r"\$\{[A-Z0-9_]+\}", "ENVSUBST", (ROOT / conf).read_text(encoding="utf-8"))
     assert text.count(SIMULATE_ROUTE) == 1, f"{conf}: one simulate location"
     start = text.index(SIMULATE_ROUTE)
     return text[start : text.index("}", start)]

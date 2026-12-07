@@ -199,6 +199,8 @@ def gateway():
             "${FIELD_TASKS_SERVICE_TOKEN}": "fixture-field-tasks-token",
             "${SCOUT_MEDIA_SERVICE_TOKEN}": "fixture-scout-media-token",
             "${SEASON_ENTRY_SERVICE_TOKEN}": "fixture-season-entry-token",
+            # DT-07 edge attestation; production format [A-Za-z0-9_-]{32,}.
+            "${PLATFORM_EDGE_TOKEN}": "fixture-platform-edge-token-0123456789_abcdef",
             "/etc/nginx/ssl/fullchain.pem": str(cert),
             "/etc/nginx/ssl/privkey.pem": str(key),
             "/etc/nginx/proxy_params.conf": str(proxy),

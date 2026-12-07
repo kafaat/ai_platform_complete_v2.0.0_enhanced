@@ -11146,3 +11146,109 @@ The full local unit run exposed two additional test defects. The requirements co
 - **التطبيق:** ٩ مراسٍ كما هي، ومرساتا الاستيراد نُقلتا يدويّاً لأنّ هذا الفرع غيّر سطر الاستيراد نفسه. الفجوة: `AI-ADVISOR-EVIDENCE-SOURCE-EMPTY-SHOWN-AS-OUTAGE-01`.
 - **وقياس جانبيّ:** حالة التقييم الذهبيّ `missing_evidence.no_sources` كانت تتوقّع `low_confidence` لثقة 0 غير مقيسة؛ صارت `confidence_unavailable` (`cases_revision` 2026-12-02.1).
 - **القياس المحلّيّ:** pytest 87 + 4 xfail؛ vitest 542/542؛ `tsc` و`eslint` نظيفان؛ اختبارات الرقعة نفسها 10/10.
+
+### 2026-12-06 — الاختبار الحيّ العميق: تحقّق وإصلاح DT-02..07 وDT-21 (موافقة المالك)
+
+- **المصدر:** `SAHOOL_API_Route_Trace_Audit_2026-12-05_DeepTest.xlsx`. التشغيل في البيئة الداخليّة الحيّة (تصحيح المالك).
+- **DT-01:** تُحقِّق أنّ الالتزام `4aaf3d53f` والرأس `26a8b844` غير موجودين على GitHub (422)، و`gpu-build.vars` غير موجود على `main` (404). إزالته محلّيّاً وتدوير الاعتمادات إجراء مالك.
+- **الإصلاح (فرع `claude/deeptest-runtime-fixes-20261206`):**
+  - DT-02: حارس الأسرار.
+  - DT-03 وDT-04: auth `/me` و`/logout`.
+  - DT-05 وDT-06: market-mcp وcommand store.
+  - DT-07: مفتاح حدّ المنصّة (`shared/security/forwarded_client.py`).
+  - DT-21: مصفوفة المصادقة.
+- **الشاهد:** `tests_v9/test_deeptest_runtime_fixes_20261206.py`، 23 حالة؛ 21 تفشل على `33e7022c`، واثنتان ضوابط.
+- **الفجوات:** سُجِّلت في `gaps/registry.md`، ومنها DT-08 وDT-10 وDT-14 بقرار مالك، وDT-12 وDT-13 لطلب nginx منفصل.
+- **ما لم يحدث:** لا لمس للبيئة الحيّة، ولا Railway، ولا ترحيل.
+
+### 2026-12-06 — #1764: ملاحظتا Devin
+
+- **مفتاح الحدّ لعملاء LAN:** إذا كانت كلّ عناصر XFF في نطاقات موثوقة، صار المحلِّل يعيد العنصر الأبعد بدل النظير، فلا يتشارك عملاء LAN دلو البوّابة. لا يمنح هذا قدرة تزوير جديدة: العميل داخل نطاق موثوق يستطيع أصلاً أن يسمّي أيّ عنوان بإضافته يساراً.
+- **auth:** لديه السلوك نفسه، وسُجِّل فجوةً (`AUTH-CLIENT-ADDRESS-ALL-TRUSTED-CHAIN-KEYS-ON-PEER-01`) دون مسّه هنا.
+- **`days` في price history:** معاملات MCP غير مطبوعة، فكان `int()` يقطع `7.5` ويقرأ `True` كـ1. صار يقبل عدداً صحيحاً موجباً أو نصّاً من أرقام فقط، وغير ذلك ⇒ 422 بلا استعلام.
+- **الشاهد:** 5 حالات جديدة تفشل على الرأس السابق `0baf6ee5`.
+
+### 2026-12-06 — #1764: إيصال المختبر 1764-v1 (FAIL) وما أُصلح
+
+- **(أ) سجلّ الفجوات:** الحالة `FIXED_IN_CODE (هذا الفرع)` لا يقبلها `scripts/ci/gap_registry_measure.py:54` (تبدأ بـopen/fixed/verified). صارت `fixed — في الشيفرة (#1764، غير مدمج ولا منشور)`، و`test_gap_registry_measure.py` يمرّ (49).
+- **(ب) gitleaks:** قيمة `JWT_SECRET` الاصطناعيّة في اختبار DT-02 (الالتزام `3b07748`). أُضيف استثناء حرفيّ في `.gitleaks.toml` (الملفّ والقيمة معاً). gitleaks 8.30.1 على `33e7022c..HEAD`: كان 1 وصار 0.
+- **(ج) DT-07 على Railway:** يصل XFF إلى المنصّة بالشكل `<العميل>, 152.233.30.x, 100.64.0.y`، فيقف المحلِّل الجديد عند عقدة Railway. صارت حالة الصفّ `open` مع الإحالة إلى RATE-LIMIT-KEY-IS-A-RAILWAY-NODE-NOT-THE-CLIENT-01. القرار للمالك.
+- **ما يجب إصلاحه أيضاً:**
+  - market-mcp يربط الصيغة القانونيّة للـUUID، لأنّ `{…}` و`urn:uuid:` يقبلهما `uuid.UUID` ويرفضهما asyncpg. وفلتر المورّد في البحث صار مثلهما.
+  - `days` اللانهائيّ والسالب الكبير ⇒ 422.
+  - اختبار وصل DT-07 صار يقرأ شجرة AST لا النصّ، وأُضيف اختبار لـ`rate_client_key(request)`. الطفرات الثلاث تحمرّ الآن.
+  - حارس الأسرار يستثني القوالب (`.sample`/`.template`/`.dist`/`.tmpl`)، وأُخرج `.txt`.
+  - فجوة جديدة: SECRET-GUARD-BLIND-TO-YAML-COMPOSE-LIST-AND-DOCKERFILE-ENV-01.
+
+### 2026-12-06 — #1764: DT-07 اختياريّ (قرار المالك)
+
+- **القرار:** «Opt-in (Recommended)». المحلِّل الموثوق لا يعمل إلّا حين يُضبط `PLATFORM_TRUSTED_PROXY_CIDRS`. بلا المتغيّر يبقى المفتاح القديم: أوّل عنصر في XFF، ثمّ X-Real-IP، ثمّ النظير.
+- **v9:** `docker-compose.v9.yml` يضبطه بـ`${PLATFORM_TRUSTED_PROXY_CIDRS:-default}`، و`default` تعني القائمة الافتراضيّة. التراكب الإنتاجيّ يرثه.
+- **Railway:** لا تغيير. لم يُلمَس أيّ متغيّر.
+- **الشاهد:** `tests_v9/test_deeptest_runtime_fixes_20261206.py` يغطّي المفتاح القديم عند غياب المتغيّر، ومفتاح التشغيل، وضبط مكدّس v9.
+
+### 2026-12-06 — #1764: عدد القفزات بالضبط في DT-07 (مسبار المالك)
+
+- **المسبار** (`PR1764_rate_limit_probe.json`، ستّة استدعاءات محلّيّة على `0baf6ee5`): الثقة بكلّ النطاقات الخاصّة تتخطّى عميلاً خاصّاً غير وكيل (`10.0.0.77` خلف `10.0.0.10`)، فيصير العنصر المزوَّر على يساره هو المفتاح. أُعيد إنتاجه هنا، وحصر الثقة بـ`10.0.0.10/32` يسدّه.
+- **الإصلاح:** `PLATFORM_TRUSTED_PROXY_HOPS`. إذا ضُبط، فالمفتاح هو العنصر الذي يبعد ذلك العدد من اليمين، أي العنوان الذي رآه الوكيل الأبعد، ولا يُقرأ شيء أبعد يساراً.
+- **v9:** فيه وكيل واحد هو nginx، ومنفذ المنصّة غير منشور، فضُبط `1`. اختبار يحرس أنّ المنفذ يبقى غير منشور.
+- **الثغرة في وضع السير بالنطاقات:** بقيت ظاهرة في اختبار، وموثّقة في docstring.
+
+### 2026-12-06 — #1764: nginx حافّة v9 وترويسة الحافّة (قرارا المالك)
+
+- **مراجعة المالك على `0baf6ee5`:**
+  - `set_real_ip_from` (10/8 و172.16/12 و192.168/16، تكراريّاً) يجعل العميل ذا العنوان الخاصّ يعيد كتابة `$remote_addr` من ترويسته. فما يضيفه nginx إلى XFF مزوَّر أصلاً، ولا يمنعه `HOPS=1`.
+  - خدمات `sahool-internal` تتّصل بالمنصّة مباشرة.
+- **القراران:** «nginx is the edge» و«Edge token header».
+- **v9:**
+  - أُزيلت الثقة بالنطاقات.
+  - الإعفاء للـloopback وحده. الفحوص تطلب `:80/healthz` و`:8081/nginx_status`، وكلاهما بلا `limit_req`.
+  - `proxy_params.conf` يمسح `X-Sahool-Edge-Token` الذي يرسله العميل، و11 موقعاً متّجهاً إلى المنصّة يضبطه من `${PLATFORM_EDGE_TOKEN}`.
+  - compose يُلزم السرّ لـnginx وللمنصّة (`:?`).
+  - المنصّة تقرأ XFF مع ترويسة واحدة مطابقة فقط (مقارنة ثابتة الزمن). بلا سرّ في وضع المحلِّل ⇒ خطأ إعداد عند الاستيراد.
+- **الشاهد:**
+  - `tests_v9/test_dt07_v9_gateway_edge_trust.py`: ساكن، وnginx حقيقيّ يمرّر عنوان الاتّصال وتوكنه هو لا توكن العميل.
+  - وحالات وحدة في `test_deeptest_runtime_fixes_20261206.py`.
+- **اختبارات قائمة عُدِّلت:**
+  - حارس توكن الخدمة يستثني ترويسة الحافّة بالاسم، مع تثبيت أنّ قارئها الوحيد هو `forwarded_client.py`.
+  - محلِّلا كتلة يتجاوزان `}` في `${VAR}`.
+  - وسياج `safe_env`.
+  - وأُضيف مسح الترويسة إلى Helm.
+- **لم يُقَس:** عميل خاصّ عبر nginx حيّ، ومصدر 429. يقيسهما المختبر.
+
+### 2026-12-06 — #1764: مراجعة Devin الثانية
+
+- **عيب أمنيّ:** وكيل المنصّة (`service_proxy._filtered_headers`) يمرّر كلّ ترويسات العميل عدا قائمة منع، فكان سرّ الحافّة `X-Sahool-Edge-Token`، الذي يضعه nginx على مواقع المنصّة، يصل خدمات soil وedge وfield-forms وsegmentation.
+  - صار يُسقطه.
+  - الشاهد `services/sahool-platform/tests/test_proxy_never_relays_the_edge_token.py`: أحمر بلا الإصلاح، أخضر معه.
+- **`days`:** كان `isdigit()` يقبل `²`، ثمّ يفشل `int()` خارج مسار 422. صار `isdecimal()`.
+
+### 2026-12-06 — #1764: إيصال المختبر 1764-v2 (FAIL لسبب واحد)
+
+- **المصدر:** `kafaat/unified-local-lab` → `docs/evidence/lab-receipts-20261116/1764-v2/receipt.json` (lab PR #304)، على الرأس `5a57bbfe`.
+- **ما مرّ عبر nginx v9 الحقيقيّ مع `api.main:app`:**
+  - عميل خاصّ `10.10.0.2` يبدّل XFF بين `.7` و`.8`: المفتاح عنوانه في كلّ مرّة، ومُصدِر 429 معروف (المنصّة عند حدّ 10، و`api_limit` في nginx عند الحدّ الافتراضيّ).
+  - عميلان خاصّان بدلوَين منفصلين، ورمز صحيح واحد على مواقع المنصّة الإحدى عشرة.
+  - مُتّصل مباشر بـ`:8000` مع XFF مزوَّر: مفتاحه عنوانه مع كلّ صيغة رمز عدا القيمة الصحيحة وحدها.
+  - الأساس `33e7022c` يفشل في كلٍّ منها.
+- **سبب الفشل:** `scripts/ci/helm_compose_workload_guard.py`. compose يتطلّب `PLATFORM_EDGE_TOKEN` وعبء Helm لا يعرضه.
+  - **الإصلاح:** إعفاء مُسبَّب في `docs/architecture/helm_compose_workload_ledger.json`. Helm لا يضبط `PLATFORM_TRUSTED_PROXY_CIDRS`، فالمحلِّل معطَّل والرمز غير مقروء ولا مطلوب (`shared/security/forwarded_client.py:105,123`)، وبوّابة Helm تُسقط الترويسة.
+  - `preflight --fast` لا يشغّل هذا الحارس، فأُضيف إلى بوّاباتي المحلّيّة.
+- **يجب إصلاحه (غير حاجب)، وأُصلِح:**
+  - `/_auth_verify` كان يمرّر رمز العميل إلى auth، لأنّه يضبط ترويساته بلا `proxy_params.conf`. وكذلك `/_auth_edge_sign` و`/ws/`. صارت تُسقطه.
+  - المواقع العارية (`/metrics` و`@spa_fallback`) ترث تضمين `proxy_params.conf` على مستوى http، فلم تُمسّ: إضافة `proxy_set_header` فيها كانت ستقطع الوراثة وتمرّر الكوكي، وقد أمسك ذلك `test_gateway_cookie_strip_contract.py`.
+  - اختبار يثبّت النطاقات الافتراضيّة بالضبط، بما فيها `100.64.0.0/10` و`fc00::/7`.
+  - حارس قارئ الترويسة يسمح الآن بسطر الإسقاط في `service_proxy.py` وحده. كان أحمر منذ `71c54371` ولم أشغّله.
+
+### 2026-12-07 — #1764: إصلاح نتائج المراجعة المستقلّة (سبعة بنود)
+
+- **حاجب CI:** عقد nginx v9 الحيّ (`frontend/tests/nginx_v9_runtime_contract.py:38,129`) لم يستبدل `${PLATFORM_EDGE_TOKEN}` فبقي في الإعداد وفشلت خطوة `test_nginx_runtime.py --profile v9`. أُضيف رمز تجريبيّ بالصيغة الإنتاجيّة، ويثبت العقد الآن أنّ خلفيّة المنصّة تتلقّى هذا الرمز بالضبط لا النسخة المزوَّرة (`:233-243`). وكذلك `tests_v9/test_nginx_v9_operational_aliases_runtime.py:203`.
+- **صيغة الرمز:** `parse_edge_token` يفرض `[A-Za-z0-9_-]{32,}` بلا تشذيب (`shared/security/forwarded_client.py:118,122-138`)، لأنّ nginx يضعه داخل `proxy_set_header "..."`. موثَّق في `.env.example:420-424`.
+- **تحذير مرّة واحدة:** نظير موثوق يرسل XFF بلا رمز صالح ⇒ تحذير واحد لكلّ عمليّة بلا قيمة الرمز (`shared/security/forwarded_client.py:233-261,273`).
+- **حارس الأسرار:** لواحق القوالب تُعفي من مسح `KEY=VALUE` وحده، وفحص المفتاح الخاصّ وعنصر `JWT_PUBLIC_KEY` النائب عاد لكلّ ملفّ غير اختباريّ (`scripts/ci/jwt_secret_configuration_guard.py:49-56,105-127`). وأُضيف `PLATFORM_EDGE_TOKEN` إلى `SECRET_NAMES` (`:28`).
+- **market-mcp:** `items[].product_id` يُقنَّن بـ`_canonical_uuid` أو 422 قبل أيّ كتابة (`services/mcp_servers/market_server.py:315-321,365`). `field_id` **ليس** UUID: `VARCHAR(50) REFERENCES fields(field_id)` (`migrations/v229_market_mcp_schema.sql:51`، `migrations/v9_foundation.sql:61`)، فلم يُقنَّن؛ يُرفض فقط ما لا يمكن أن يسمّي حقلاً (غير نصّ أو أطول من 50، `:322-326`).
+- **تعليقات nginx:** `nginx/nginx.v9.conf:59` و`:736-737` كانت تصف `real_ip` المُزال. صُحّحت بلا تغيير عدد الأسطر.
+- **Helm:** `tests_v9/test_dt07_v9_gateway_edge_trust.py:113` يثبت أنّ كلّ موقع وكيل في `helm/sahool/files/gateway/routes.conf` يُسقط الرمز، و`/_auth_verify` (`:42`) خاصّةً.
+- **السجلّ:** صف GATEWAY-AUTH-REQUEST-503-SURFACES-AS-500-01 أُعيد ربطه بـ`nginx/nginx.v9.conf:644-648`. وإحالة السجلّ السابقة إلى `forwarded_client.py:105,123` صارت `:113,140` (`docs/architecture/helm_compose_workload_ledger.json:260`).
+- **دليل التشغيل:** `docs/runbooks/LOCAL_ENVIRONMENT_RUNBOOK.md` §٨ب: افتراض رؤية nginx لنظير TCP الحقيقيّ، وحالات docker-proxy/rootless/Docker Desktop، وسقوط عدم تطابق الرمز إلى دلو المنصّة الواحد (120/د، `services/sahool-platform/api/main.py:635`).
+- **لم يُقَس هنا:** عقد nginx الكامل يحتاج nginx ≥ 1.27.3 (`resolve` في upstream) أو docker؛ المحلّيّ 1.24 بلا daemon. شُغِّل الجزء حتّى مسبار الرمز على nginx 1.24 بعد تحويل upstreams إلى عناوين ثابتة (نسخة خارج المستودع).

@@ -105,7 +105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "867cef0c05eb8c92de2c25c4e193c99566a704be1bd779f91e44e12ab0584128"
+          "content": "035f9269355ee4b8fba5f7a8c1214f099cf1f8fa2cc0660bbd19361bbd4fe513"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -8505,7 +8505,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6f19ccb38a10b4192ff56c78d282b293bd231a7d5bfbf177a8a30742a4de71f6"
+          "content": "771f268ed7118e3ef0e56d2e85c660da41a25a3e84be4e1cc757032669cd57b9"
         }
       ],
       "name": "frontend/tests/nginx_v9_runtime_contract.py",
@@ -19615,7 +19615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "26c5fb0763457bcd49d33e10beddc31efce4ba577598b4f6b0af8b93e900dd33"
+          "content": "4b40b8f19b6322a4270a85295b0baaeac298c45c08e0c27e46db0a381f0496a4"
         }
       ],
       "name": "services/auth/routers/session.py",
@@ -22335,7 +22335,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4f0034cbfa11e630d9ff53c5db206635c99f564503b9932ced8425104366f813"
+          "content": "b73b5feb111c9d12d26607e56827f35d885a3b7bef0715b9e7a446bebdaeca38"
         }
       ],
       "name": "services/mcp_servers/market_server.py",
@@ -26385,7 +26385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9e997452c2726e356dd16790209fc9e01bedf0e1d4c0f7cc7392a8467fa99ca3"
+          "content": "a616948c3907f6e4e4c99961b7c75cb638a0c89b94f2c14c9e5fd20ce02f5487"
         }
       ],
       "name": "services/sahool-platform/api/command_store.py",
@@ -27755,7 +27755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e5cdde435dbfecc8572dba962b458f6cf71e1032f3619427e1fcd40703630585"
+          "content": "26f2ef69cca498675d70723515dfb374c18f8924866b41c11de1bed8c6a2c084"
         }
       ],
       "name": "services/sahool-platform/api/main.py",
@@ -29585,7 +29585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b3496ea30257a9ee8b9ae8ffd6ea81c3e913d731a0321168dc517be126596b2e"
+          "content": "d42778c3c649e87000203097d2fd5fad593b6635befed36643bc0f4332f91625"
         }
       ],
       "name": "services/sahool-platform/api/routers/service_proxy.py",
@@ -38205,6 +38205,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "38413a99708169f284ba5c92ea3c1e086c98a21e0dca7cb3e2634fb39e233365"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_proxy_never_relays_the_edge_token.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "31fa272e56049c2f521189dfaea7b827fca99c54d52efb90ae549ae436173a0f"
         }
       ],
@@ -44309,6 +44319,16 @@
         }
       ],
       "name": "shared/security/decision_service_auth.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a956490452cdefc57edb36c258cf2d39af9cc243666105476cb789b9290d4c51"
+        }
+      ],
+      "name": "shared/security/forwarded_client.py",
       "type": "file"
     },
     {

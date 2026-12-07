@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 875,
+      "evidence_count": 876,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -909,6 +909,7 @@
         "shared/precision_agriculture/pail_om_edge.py",
         "shared/precision_agriculture/trial_spatial.py",
         "shared/runtime_identity.py",
+        "shared/security/forwarded_client.py",
         "shared/security/scout_photo.py",
         "shared/soil_sampling_guidance.py",
         "shared/test_autonomous_farm_os_phase9.py",
@@ -1818,7 +1819,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 441,
+      "evidence_count": 443,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -1830,6 +1831,7 @@
         "indicators-service",
         "knowledge-graph",
         "local-ai-rag",
+        "mcp_servers",
         "qdrant-seed",
         "rag-retrieval",
         "raster-service",
@@ -1984,6 +1986,7 @@
         "services/knowledge-graph/kg_store.py",
         "services/knowledge-graph/main.py",
         "services/local-ai-rag/main.py",
+        "services/mcp_servers/market_server.py",
         "services/qdrant-seed/list_review_candidates.py",
         "services/qdrant-seed/reindex.py",
         "services/rag-retrieval/reindex_manifest.py",
@@ -2180,6 +2183,7 @@
         "services/sahool-platform/tests/test_productivity_router.py",
         "services/sahool-platform/tests/test_productivity_zones_ai_brief.py",
         "services/sahool-platform/tests/test_profit_aware_decision_endpoint.py",
+        "services/sahool-platform/tests/test_proxy_never_relays_the_edge_token.py",
         "services/sahool-platform/tests/test_r09_learning_label_integrity.py",
         "services/sahool-platform/tests/test_recommendation_indicator_map_stays_numeric.py",
         "services/sahool-platform/tests/test_recommendation_log.py",
@@ -3505,7 +3509,7 @@
         "services/sahool-platform/api/irrigation_recommendation_policy.py",
         "services/sahool-platform/api/irrigation_reservation_lifecycle.py"
       ],
-      "source_evidence_count": 875,
+      "source_evidence_count": 876,
       "target_evidence_count": 620,
       "static_supported": true,
       "runtime_verified": false
@@ -3722,7 +3726,7 @@
         "shared/federated_agent_runtime.py"
       ],
       "source_evidence_count": 217,
-      "target_evidence_count": 441,
+      "target_evidence_count": 443,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3769,7 +3773,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 441,
+      "source_evidence_count": 443,
       "target_evidence_count": 52,
       "static_supported": true,
       "runtime_verified": false
@@ -3980,5 +3984,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "11748c50bfedec3392075dc1f9607610db63506d8c79a25103e78f3ad0ed44db"
+  "content_sha256": "6ab89f8927c12c0edcbfc2ec356608a7668cfdb3a2ec692caa0fafbd795561a3"
 }
