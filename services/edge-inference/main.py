@@ -281,23 +281,32 @@ def _verified_caller_tenant(
     return tenant_id
 
 
-async def _sync_or_status(result_type: str, result: dict, tenant_id: str | None) -> str:
-    """Queue/send a field-bound result and say what happened.
+async def _sync_or_status(result_type: str, result: dict, tenant_id: str | None) -> dict:
+    """Queue/send a field-bound result and say what happened (the response's sync fields).
 
     W0-08 (scout-2): no device identity is not a reason to throw the detection away with a 503
     after inference; the result goes back with ``not_synced_identity`` and nothing is queued,
-    because a queued observation without a device cannot be attributed later."""
+    because a queued observation without a device cannot be attributed later.
+
+    R3 RS-EDGE-01: a permanent platform rejection (400/404/409/422) moves the envelope to
+    dead-letter, which process_queue never retries — so it is ``rejected`` with its HTTP status,
+    never ``queued``."""
     if tenant_id is None:
-        return "not_synced_no_tenant"
+        return {"sync_status": "not_synced_no_tenant"}
     sync = get_sync_service()
     if not sync.device_id_for(result):
-        return "not_synced_identity"
+        return {"sync_status": "not_synced_identity"}
     try:
         if not OFFLINE_MODE:
-            synced = await sync.sync_result(result_type, result, tenant_id=tenant_id)
-            return "synced" if synced else "queued"
+            outcome, http_status = await sync.sync_outcome(result_type, result, tenant_id=tenant_id)
+            if outcome == "rejected":
+                return {
+                    "sync_status": "rejected",
+                    "sync_rejection": {"http_status": http_status, "disposition": "dead_letter"},
+                }
+            return {"sync_status": outcome}
         sync.queue_result(result_type, result, tenant_id=tenant_id)
-        return "queued"
+        return {"sync_status": "queued"}
     except (OSError, ValueError) as exc:
         raise HTTPException(503, "edge_sync_queue_or_identity_unavailable") from exc
 
@@ -409,8 +418,8 @@ async def detect_pest(
         # لا حقل ⇒ لا مزامنة: المنصّة لا تقبل نتيجةً بلا حقلٍ موجود، وإعادة محاولتها
         # بلا نهاية كانت تُنمّي طابور المزامنة. الكشف نفسه يُرجَع للمستدعي.
         return {**result, "alert_ar": alert, "sync_status": "not_synced_no_field"}
-    status = await _sync_or_status("pest_detection", result, tenant_id)
-    return {**result, "alert_ar": alert, "sync_status": status}
+    sync_fields = await _sync_or_status("pest_detection", result, tenant_id)
+    return {**result, "alert_ar": alert, **sync_fields}
 
 
 @app.post("/v1/inference/yield-estimate", dependencies=[Depends(_require_service_token)])
@@ -483,8 +492,8 @@ async def estimate_yield(
         "device": DEVICE,
         "timestamp": datetime.now(UTC).isoformat(),
     }
-    status = await _sync_or_status("yield_estimate", result, tenant_id)
-    return {**result, "sync_status": status}
+    sync_fields = await _sync_or_status("yield_estimate", result, tenant_id)
+    return {**result, **sync_fields}
 
 
 @app.post("/v1/sync/trigger")

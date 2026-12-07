@@ -172,3 +172,11 @@ def test_inventory_composes_empty_path_and_omits_test_routes(tmp_path, monkeypat
         ("POST", "/fields/{field_id}/handoff"),
         ("GET", "<dynamic>"),
     }
+
+
+def test_domain_key_must_start_a_name_token():
+    """SERVICE-NAMING-02 (audit 2026-12-04): "edge" matched inside "knowl-edge", so
+    knowledge-graph was labelled Edge Inference in SERVICE_REGISTRY.md."""
+    module = _load_module()
+    assert module.domain_for("knowledge-graph") == module.DOMAIN_MAP["knowledge"]
+    assert module.domain_for("edge-inference") == module.DOMAIN_MAP["edge"]

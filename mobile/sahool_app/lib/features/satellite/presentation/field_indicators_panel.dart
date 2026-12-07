@@ -63,7 +63,8 @@ class _HealthCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SectionCard(
-    title: 'صحّة الغطاء النباتيّ',
+    // خضرة الغطاء لا «صحّته»: الخادم يمتنع عن حكم الصحّة بلا طور/موسم (R1 AG-05).
+    title: 'خضرة الغطاء النباتيّ',
     icon: Icons.eco_outlined,
     child: LoadStateView<IndicatorSnapshot>(
       state: state.snapshot,
@@ -79,7 +80,7 @@ class _HealthCard extends StatelessWidget {
               children: [
                 StatusChip(
                   key: const ValueKey('health_chip'),
-                  label: snap.health?.labelAr ?? 'الصحّة غير مصنّفة',
+                  label: snap.health?.labelAr ?? 'الخضرة غير مصنّفة',
                   tone: healthTone(snap.health?.status),
                 ),
                 if (ndvi?.estimated == true)
@@ -89,6 +90,14 @@ class _HealthCard extends StatelessWidget {
                   ),
               ],
             ),
+            if (snap.health?.noteAr != null) ...[
+              const SizedBox(height: SahoolSpacing.xs),
+              Text(
+                snap.health!.noteAr!,
+                key: const ValueKey('health_note'),
+                style: context.textStyles.bodySmall,
+              ),
+            ],
             const SizedBox(height: SahoolSpacing.sm),
             Text(
               'NDVI الحاليّ: ${ndvi?.value == null ? kNotMeasured : fmtNumber(ndvi!.value, decimals: 2)}',

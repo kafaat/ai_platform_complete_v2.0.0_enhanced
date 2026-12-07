@@ -1502,6 +1502,7 @@
       ],
       "tests": [
         "mobile/sahool_app/test/features/satellite/field_indicators_cubit_test.dart",
+        "mobile/sahool_app/test/features/satellite/health_label_test.dart",
         "mobile/sahool_app/test/features/satellite/satellite_screen_test.dart",
         "services/decision-service/tests/test_satellite_cdse_activation_endpoints.py",
         "services/decision-service/tests/test_satellite_cdse_activation_gate.py",
@@ -1524,8 +1525,7 @@
         "services/raster-service/test_stac_projection_contract.py",
         "services/raster-service/test_stac_singleflight_provenance.py",
         "services/raster-service/test_stac_vrt.py",
-        "services/sahool-platform/tests/test_cropin_unique_scene_dates_v1.py",
-        "services/vegetation-analysis-service/test_analysis_satellite_label.py"
+        "services/sahool-platform/tests/test_cropin_unique_scene_dates_v1.py"
       ],
       "runtime": {
         "metrics": [],
@@ -1572,7 +1572,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 18
+        "tests": 19
       }
     },
     {
@@ -3549,7 +3549,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 1
+        "tests": 2
       }
     },
     {

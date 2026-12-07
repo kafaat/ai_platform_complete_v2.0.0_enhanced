@@ -684,7 +684,7 @@ medium,shared,function,import_survey_file,shared/precision_agriculture/rtk_surve
 medium,shared,function,bind_plot_outcomes,shared/precision_agriculture/trial_spatial.py,455,0,review_before_delete,False,False,False
 medium,shared,function,would_reject_counts,shared/security/access_tokens.py,123,0,review_before_delete,False,False,False
 medium,shared,function,reset_would_reject_counts,shared/security/access_tokens.py,132,0,review_before_delete,False,False,False
-medium,shared,function,wildcard_with_credentials,shared/security/cors_policy.py,90,0,review_before_delete,False,False,False
+medium,shared,function,wildcard_with_credentials,shared/security/cors_policy.py,99,0,review_before_delete,False,False,False
 medium,shared,function,require_attested_reviewer,shared/security/gateway_deps.py,71,0,review_before_delete,False,False,False
 medium,shared,function,logbook_size_ok,shared/security/season_logbook.py,68,0,review_before_delete,False,False,False
 medium,shared,function,is_weak_secret,shared/security/secret_guard.py,64,0,review_before_delete,False,False,False

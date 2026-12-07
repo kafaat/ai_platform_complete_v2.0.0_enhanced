@@ -213,6 +213,9 @@
     "tests_v9/test_canonical_root_zone_profile.py": [
       "UNIQUE"
     ],
+    "tests_v9/test_erp_sync_recovery.py": [
+      "TRIGGER"
+    ],
     "tests_v9/test_irrigation_and_decision_architecture.py": [
       "CHECK",
       "UNIQUE",

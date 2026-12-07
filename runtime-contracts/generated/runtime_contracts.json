@@ -1034,7 +1034,7 @@
         "requirements": "services/knowledge-graph/requirements.txt"
       },
       "contract_version": "1.0",
-      "domain": "Edge Inference",
+      "domain": "Knowledge Retrieval",
       "endpoints": {
         "health": [
           "/healthz"

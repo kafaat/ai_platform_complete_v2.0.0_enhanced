@@ -162,7 +162,10 @@ def manifest_entries():
 def scan():
     entries = manifest_entries()
     pos = {n: i for i, n in enumerate(entries)}
-    sql_files = sorted(MIG.glob("*.sql"))
+    # DB-NAME-01 (audit 2026-12-04): a name sort put v104_* before v53_*, so `created_in`
+    # recorded a later redefinition (field_state → v104) instead of the first CREATE in the
+    # order migrations actually apply (MANIFEST). Unlisted files keep a stable tail order.
+    sql_files = sorted(MIG.glob("*.sql"), key=lambda p: (pos.get(p.name, len(pos)), p.name))
     manifest_missing = [n for n in entries if not (MIG / n).exists()]
     unlisted = [p.name for p in sql_files if p.name not in pos and not p.name.endswith(".down.sql")]
     tables = {}
