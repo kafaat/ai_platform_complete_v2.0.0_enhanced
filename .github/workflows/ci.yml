@@ -416,6 +416,8 @@ jobs:
 
       - name: compose-env-contract-gate
         run: python scripts/ci/compose_env_contract_gate.py
+      - name: path3-environment-contract
+        run: python scripts/ci/path3_environment_preflight.py --mode static
 
       # لا سرَّ افتراضيّ في Compose. `${APP_DB_PASSWORD:-sahool_app_pw}` كانت كلمة
       # مرور **منشورة** لدورٍ مقيّد يحمل RLS — كلّ من قرأ المستودع يعرفها، وكلّ بيئة
@@ -643,7 +645,7 @@ jobs:
             # workflow المخصّص .github/workflows/evidence-lab.yml بـenv حقيقيّ.
             if [ "$f" = "docker-compose.evidence-lab.yml" ]; then echo "↷ skip (evidence-lab workflow)"; continue; fi
             # 1. YAML syntax
-            python3 -c "import yaml; yaml.safe_load(open('$f'))"
+            python3 -c 'import sys, yaml; from pathlib import Path; from scripts.ci.compose_yaml import DataLoader; yaml.load(Path(sys.argv[1]).read_text(encoding="utf-8"), Loader=DataLoader)' "$f"
             case " $OVERLAYS " in
               *" $f "*)
                 # 2a. تراكب: يصحّ فقط فوق الأساس (يعتمد خدماته وشبكته). profile gpu لتراكب GPU.
@@ -3182,6 +3184,14 @@ jobs:
           pinact run --fix=false --no-api
           zizmor --offline --strict-collection --min-severity high --min-confidence high .github
           poutine --allowed-rules injection --fail-on-violation --disable-version-check analyze_local .
+      - name: PATH-3 bootstrap and evidence contracts
+        run: >-
+          pytest -q -p no:cacheprovider
+          tests/architecture/test_path3_activation_preflight.py
+          tests/architecture/test_path3_environment_preflight.py
+          tests/architecture/test_path3_evidence_bundle.py
+          tests/architecture/test_path3_image_identity_preflight.py
+          tests/architecture/test_path3_workflow_bootstrap.py
       # بوّابة أمان: تفشل على HIGH severity (تنفيذ كود/تشفير ضعيف/حقن) — صُحّحت إلى 0.
       - run: bandit -r services/ bots/ agents/ --severity-level high
       # فحص MEDIUM إرشادي (يُعرَض للمراجعة، لا يحجب): timeouts/bind-all/random… غالباً مقبولة بالسياق.

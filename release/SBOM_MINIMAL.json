@@ -45,6 +45,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "f2afbc00e03cb4b9a55625932d8c15b74bf50479922a621fe7bcc16fd9a29e89"
+        }
+      ],
+      "name": "docker-compose.path3-verification.yml",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "c573910a280edcc9d1cfde40d14b5e5ee48f9963783303d79ff09c16699d7513"
         }
       ],

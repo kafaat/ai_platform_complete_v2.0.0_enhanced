@@ -20,6 +20,12 @@ from typing import Any
 
 import yaml
 
+try:
+    from .compose_yaml import DataLoader
+except ImportError:  # Direct execution or loading the script by its file path.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from compose_yaml import DataLoader
+
 ROOT = Path(__file__).resolve().parents[2]
 ENV_FILES = [ROOT / ".env.example", ROOT / "frontend" / ".env.example"]
 COMPOSE_FILES = sorted(ROOT.glob("docker-compose*.yml")) + sorted(
@@ -142,10 +148,11 @@ def main() -> int:
 
     # Compose-level service contract checks.
     base_services = (
-        yaml.safe_load((ROOT / "docker-compose.v9.yml").read_text(encoding="utf-8")) or {}
+        yaml.load((ROOT / "docker-compose.v9.yml").read_text(encoding="utf-8"), Loader=DataLoader)
+        or {}
     ).get("services") or {}
     for path in COMPOSE_FILES:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        data = yaml.load(path.read_text(encoding="utf-8"), Loader=DataLoader) or {}
         services = data.get("services") or {}
         for name, service in services.items():
             # مقطعُ تراكبٍ بلا image/build (مثل `sahool-raster-service: {depends_on: …}` في

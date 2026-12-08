@@ -15,26 +15,26 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7952,
+    "files_scanned": 7958,
     "files_by_kind": {
       "backend": 1335,
       "database": 380,
       "governance": 92,
       "mobile": 427,
-      "other": 2290,
+      "other": 2296,
       "tests": 2836,
       "web": 592
     },
     "unmapped_artifacts": 3772,
     "ambiguous_artifacts": 277,
     "files_by_reading": {
-      "python_functional": 4356,
-      "raw": 3596
+      "python_functional": 4360,
+      "raw": 3598
     },
-    "test_dependency_files": 2177,
-    "test_dependency_edges": 6036,
+    "test_dependency_files": 2184,
+    "test_dependency_edges": 6048,
     "test_dependency_bounded_files": 1262,
-    "test_dependency_unresolved_relations": 602
+    "test_dependency_unresolved_relations": 604
   },
   "capabilities": [
     {
@@ -81923,12 +81923,12 @@
         {
           "source": "scripts/ci/architecture_graph.py",
           "kind": "loader",
-          "line": 13
+          "line": 14
         },
         {
           "source": "scripts/ci/architecture_graph.py",
           "kind": "source_read",
-          "line": 14
+          "line": 15
         }
       ],
       "unresolved": []
@@ -84764,12 +84764,17 @@
         {
           "source": "scripts/check_compose_host_ports.py",
           "kind": "loader",
-          "line": 22
+          "line": 24
         },
         {
           "source": "scripts/check_compose_host_ports.py",
           "kind": "source_read",
-          "line": 21
+          "line": 23
+        },
+        {
+          "source": "scripts/ci/compose_yaml.py",
+          "kind": "import",
+          "line": 18
         }
       ],
       "unresolved": []
@@ -85236,23 +85241,101 @@
       ]
     },
     {
+      "test": "tests_v9/test_compose_odoo_db_separation.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "scripts/ci/compose_yaml.py",
+          "kind": "import",
+          "line": 29
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_compose_redis_health.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "reads_repository_data_file",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "scripts/ci/compose_yaml.py",
+          "kind": "import",
+          "line": 27
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_compose_roster_guard.py",
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
         "reads_repository_data_file",
-        "subprocess"
+        "subprocess",
+        "unresolved_dynamic_relation"
       ],
       "edges": [
         {
           "source": "scripts/ci/compose_roster_guard.py",
           "kind": "loader",
-          "line": 36
+          "line": 38
         },
         {
           "source": "scripts/ci/compose_roster_guard.py",
           "kind": "source_read",
+          "line": 22
+        },
+        {
+          "source": "scripts/ci/path3_runtime_activation.py",
+          "kind": "source_read",
+          "line": 84
+        }
+      ],
+      "unresolved": [
+        {
+          "line": 141,
+          "import": "path3_environment_preflight"
+        },
+        {
+          "line": 142,
+          "import": "compose_yaml"
+        }
+      ]
+    },
+    {
+      "test": "tests_v9/test_compose_security_audit.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "scripts/ci/compose_yaml.py",
+          "kind": "import",
           "line": 20
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_compose_services_are_declared_as_services.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "reads_repository_data_file",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "scripts/ci/compose_yaml.py",
+          "kind": "import",
+          "line": 23
         }
       ],
       "unresolved": []
@@ -85383,6 +85466,11 @@
       ],
       "edges": [
         {
+          "source": "scripts/ci/compose_yaml.py",
+          "kind": "import",
+          "line": 51
+        },
+        {
           "source": "scripts/ci/container_command_path_guard.py",
           "kind": "loader",
           "line": 30
@@ -85395,17 +85483,17 @@
         {
           "source": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "source_read",
-          "line": 81
+          "line": 83
         },
         {
           "source": "services/weather-signal-engine/worker_health_probe.py",
           "kind": "source_read",
-          "line": 112
+          "line": 114
         },
         {
           "source": "shared/wofost/engine.py",
           "kind": "source_read",
-          "line": 106
+          "line": 108
         }
       ],
       "unresolved": []
@@ -90991,14 +91079,19 @@
       ],
       "edges": [
         {
+          "source": "scripts/ci/compose_yaml.py",
+          "kind": "import",
+          "line": 20
+        },
+        {
           "source": "services/raster-service/object_store.py",
           "kind": "source_read",
-          "line": 24
+          "line": 27
         },
         {
           "source": "shared/storage/gdal_s3_env_gate.py",
           "kind": "source_read",
-          "line": 25
+          "line": 28
         }
       ],
       "unresolved": []
@@ -95239,14 +95332,19 @@
       ],
       "edges": [
         {
+          "source": "scripts/ci/compose_yaml.py",
+          "kind": "import",
+          "line": 26
+        },
+        {
           "source": "scripts/ci/minio_s3_contract_gate.py",
           "kind": "loader",
-          "line": 35
+          "line": 37
         },
         {
           "source": "scripts/ci/minio_s3_contract_gate.py",
           "kind": "source_read",
-          "line": 36
+          "line": 38
         }
       ],
       "unresolved": []
@@ -96274,6 +96372,22 @@
       ]
     },
     {
+      "test": "tests_v9/test_ollama_image_matches_v9_pin.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "reads_repository_data_file",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "scripts/ci/compose_yaml.py",
+          "kind": "import",
+          "line": 17
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_ollama_model_provisioning.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -97242,17 +97356,17 @@
         {
           "source": "scripts/ci/platform_module_reachability_guard.py",
           "kind": "loader",
-          "line": 30
+          "line": 31
         },
         {
           "source": "scripts/ci/platform_module_reachability_guard.py",
           "kind": "source_read",
-          "line": 26
+          "line": 27
         },
         {
           "source": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "source_read",
-          "line": 120
+          "line": 121
         }
       ],
       "unresolved": []
@@ -100329,6 +100443,22 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_redis_password_wiring.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "reads_repository_data_file",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "scripts/ci/compose_yaml.py",
+          "kind": "import",
+          "line": 35
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_reference_approval_manifest.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -103193,6 +103323,22 @@
           "source": "services/supervisor-agent/main.py",
           "kind": "source_read",
           "line": 72
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_service_endpoint_drift_guard.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "reads_repository_data_file",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "scripts/ci/compose_yaml.py",
+          "kind": "import",
+          "line": 22
         }
       ],
       "unresolved": []

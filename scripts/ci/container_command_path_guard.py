@@ -38,6 +38,12 @@ from pathlib import Path
 
 import yaml
 
+try:
+    from .compose_yaml import DataLoader
+except ImportError:  # Direct execution or loading the script by its file path.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from compose_yaml import DataLoader
+
 # GUARD-DIES-PRINTING-ITS-OWN-SUCCESS-UNDER-C-LOCALE-01: مخرَجُ هذا الحارس عربيّ،
 # و`print` يُرمّز بلغة الآلة. فتحت `LC_ALL=C` كان يحسب **صحيحاً** ثمّ يموت وهو يطبع
 # نجاحه (UnicodeEncodeError) ⇒ خروجٌ بـ1 يُقرَأ «الحارس يحجب» وهو قد مرّ. وحارسٌ
@@ -158,7 +164,7 @@ def audit(root: Path | None = None) -> tuple[list[str], int]:
     examined = 0
     for compose in sorted(root.glob("docker-compose*.yml")):
         try:
-            document = yaml.safe_load(compose.read_text(encoding="utf-8")) or {}
+            document = yaml.load(compose.read_text(encoding="utf-8"), Loader=DataLoader) or {}
         except yaml.YAMLError as error:
             raise SystemExit(f"✗ تعذّر تحليل {compose.name} — يفشل مُغلَقاً: {error}") from None
         for name, service in (document.get("services") or {}).items():

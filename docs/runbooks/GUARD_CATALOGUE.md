@@ -10,7 +10,7 @@
 
 ## ما يقوله هذا الجرد قبل أيّ تفصيل
 
-- حرّاس تحجب في CI: **293**
+- حرّاس تحجب في CI: **295**
 - منها **مُثبَتة بالتكذيب** (لها مواصفة طفرة نُفِّذت): **64**
 - إجماليّ الطفرات المُسجَّلة: **501**
 - وطفراتٌ **سلوكيّة** تُزرَع في منطق الإنتاج نفسه: **399** على 140 مصدراً
@@ -20,7 +20,7 @@
 نتيجته، أو يستشيره بنطاقٍ أضيق فلا يُطابِق. فتلك تُزرَع في المصدر الفيزيائيّ
 ويجب أن يحمرّ اختبارُ **أثرها**.
 
-أي أنّ **229** حارساً يحجب الدمج ولم يُثبَت قطّ أنّه
+أي أنّ **231** حارساً يحجب الدمج ولم يُثبَت قطّ أنّه
 يفشل حين يوجد العطل. هذا ليس اتّهاماً لها بل **قياس لِما نعرفه عنها**: اختبار
 الحارس المعتاد يقيس أنّه يمرّ على شجرة سليمة، وهي خاصّيّة يُحقّقها حارسٌ لا يفعل
 شيئاً. ومواصفة الطفرة هي الفرق بين «يمرّ» و«يمسك».
@@ -1191,7 +1191,7 @@
 
 ---
 
-## حرّاس تحجب ولم تُثبَت بالتكذيب (229)
+## حرّاس تحجب ولم تُثبَت بالتكذيب (231)
 
 تعمل، وتُسقِط بناءً حين تُخالَف — لكنّ أحداً لم يقِس أنّها **تفشل حين يوجد**
 **العطل**. عند إضافة مواصفة لأيٍّ منها ينتقل صفّها إلى القسم أعلاه تلقائيّاً.
@@ -1335,6 +1335,8 @@
 | `no_merge_conflict_markers_guard.py` | حارس CI: يمنع تسرّب علامات تعارض دمج git إلى أيّ ملفّ مُتتبَّع. | `structural-lint` |
 | `p1_main_decomposition_guard.py` | Guard P1 main.py decomposition for platform, odoo-bridge, and vegetation. | `p1-main-decomposition` |
 | `p2_main_decomposition_guard.py` | Guard P2 main.py decomposition for actuator, SAM2, and weather services. | `p2-main-decomposition` |
+| `path3_environment_preflight.py` | Check PATH-3's explicit environment contract without disclosing environment values. | `structural-lint` · `runtime-producer` |
+| `path3_evidence_bundle.py` | Validate producer-owned PATH-3 transport data before writing in a signer job. | `trusted-signer` · `verify-and-evaluate` |
 | `path3_runtime_activation.py` | Activate a compose stack and collect fail-closed runtime evidence for PATH-3. | `runtime-producer` |
 | `path3_runtime_readiness_closure.py` | Close PATH-3 static runtime readiness without claiming live verification. | `capability-registry` |
 | `physical_effect_boundary_guard.py` | P0-7 — الأثر الفيزيائيّ لا يُطلَق من الدماغ، ولا يُطلَق إلّا من موضع مُسمّى. | `structural-lint` |

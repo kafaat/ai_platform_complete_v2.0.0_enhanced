@@ -1,0 +1,292 @@
+{
+  "schema_version": 1,
+  "baseline_source_sha": "9b85aac34299d3b2641af05dae215c344e74e110",
+  "environment_id": "staging-pg16",
+  "signer_environment_id": "staging-pg16-attestation",
+  "signer_runner": "ubuntu-24.04",
+  "allowed_sahool_env": [
+    "staging"
+  ],
+  "extra_required": [
+    "COMPOSE_PROJECT_NAME",
+    "ENVIRONMENT_ID",
+    "PATH3_ATTESTATION_KEY",
+    "SAHOOL_ENV",
+    "SAHOOL_PLATFORM_PROBE_JWT",
+    "SAHOOL_RUNTIME_EVIDENCE_HMAC_KEY"
+  ],
+  "required_bindings": {
+    "ADMIN_PASSWORD": {
+      "source": "secrets",
+      "name": "ADMIN_PASSWORD"
+    },
+    "APP_DB_PASSWORD": {
+      "source": "secrets",
+      "name": "APP_DB_PASSWORD"
+    },
+    "COMPOSE_PROJECT_NAME": {
+      "source": "derived",
+      "expression": "path3-${{ github.run_id }}-${{ github.run_attempt }}"
+    },
+    "DATABASE_URL": {
+      "source": "secrets",
+      "name": "DATABASE_URL"
+    },
+    "DB_PASSWORD": {
+      "source": "secrets",
+      "name": "DB_PASSWORD"
+    },
+    "EDGE_SYNC_TENANT_ASSERTION_KEY": {
+      "source": "secrets",
+      "name": "EDGE_SYNC_TENANT_ASSERTION_KEY"
+    },
+    "EDGE_SYNC_TOKEN": {
+      "source": "secrets",
+      "name": "EDGE_SYNC_TOKEN"
+    },
+    "EDGE_TENANT_ASSERTION_KEY": {
+      "source": "secrets",
+      "name": "EDGE_TENANT_ASSERTION_KEY"
+    },
+    "ENVIRONMENT_ID": {
+      "source": "inputs",
+      "expression": "${{ inputs.environment_id }}"
+    },
+    "FIELD_SERVICE_TENANT_ASSERTION_KEY": {
+      "source": "secrets",
+      "name": "FIELD_SERVICE_TENANT_ASSERTION_KEY"
+    },
+    "GRAFANA_PASSWORD": {
+      "source": "secrets",
+      "name": "GRAFANA_PASSWORD"
+    },
+    "INGEST_DB_PASSWORD": {
+      "source": "secrets",
+      "name": "INGEST_DB_PASSWORD"
+    },
+    "JOBS_DB_PASSWORD": {
+      "source": "secrets",
+      "name": "JOBS_DB_PASSWORD"
+    },
+    "JWT_SECRET": {
+      "source": "secrets",
+      "name": "JWT_SECRET"
+    },
+    "MFA_SECRET_ENCRYPTION_KEY": {
+      "source": "secrets",
+      "name": "MFA_SECRET_ENCRYPTION_KEY"
+    },
+    "MINIO_ROOT_PASSWORD": {
+      "source": "secrets",
+      "name": "MINIO_ROOT_PASSWORD"
+    },
+    "MQTT_PASSWORD": {
+      "source": "secrets",
+      "name": "MQTT_PASSWORD"
+    },
+    "MQTT_USERNAME": {
+      "source": "vars",
+      "name": "MQTT_USERNAME"
+    },
+    "NATS_ACTUATOR_WORKER_PASSWORD": {
+      "source": "secrets",
+      "name": "NATS_ACTUATOR_WORKER_PASSWORD"
+    },
+    "NATS_LEARNING_WORKER_PASSWORD": {
+      "source": "secrets",
+      "name": "NATS_LEARNING_WORKER_PASSWORD"
+    },
+    "NATS_MODEL_WORKER_PASSWORD": {
+      "source": "secrets",
+      "name": "NATS_MODEL_WORKER_PASSWORD"
+    },
+    "NATS_NOTIFICATION_PASSWORD": {
+      "source": "secrets",
+      "name": "NATS_NOTIFICATION_PASSWORD"
+    },
+    "NATS_OUTBOX_WORKER_PASSWORD": {
+      "source": "secrets",
+      "name": "NATS_OUTBOX_WORKER_PASSWORD"
+    },
+    "NATS_PLATFORM_PASSWORD": {
+      "source": "secrets",
+      "name": "NATS_PLATFORM_PASSWORD"
+    },
+    "NATS_PLUGIN_WORKER_PASSWORD": {
+      "source": "secrets",
+      "name": "NATS_PLUGIN_WORKER_PASSWORD"
+    },
+    "NATS_RELAY_WORKER_PASSWORD": {
+      "source": "secrets",
+      "name": "NATS_RELAY_WORKER_PASSWORD"
+    },
+    "NATS_VEGETATION_PASSWORD": {
+      "source": "secrets",
+      "name": "NATS_VEGETATION_PASSWORD"
+    },
+    "PATH3_ATTESTATION_KEY": {
+      "source": "secrets",
+      "name": "PATH3_ATTESTATION_KEY"
+    },
+    "PLATFORM_EDGE_TOKEN": {
+      "source": "secrets",
+      "name": "PLATFORM_EDGE_TOKEN"
+    },
+    "PLATFORM_TENANT_ASSERTION_KEY": {
+      "source": "secrets",
+      "name": "PLATFORM_TENANT_ASSERTION_KEY"
+    },
+    "QDRANT_API_KEY": {
+      "source": "secrets",
+      "name": "QDRANT_API_KEY"
+    },
+    "RASTER_S3_ACCESS_KEY": {
+      "source": "secrets",
+      "name": "RASTER_S3_ACCESS_KEY"
+    },
+    "RASTER_S3_SECRET_KEY": {
+      "source": "secrets",
+      "name": "RASTER_S3_SECRET_KEY"
+    },
+    "REDIS_ACTUATOR_DENYLIST_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_ACTUATOR_DENYLIST_PASSWORD"
+    },
+    "REDIS_ACTUATOR_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_ACTUATOR_PASSWORD"
+    },
+    "REDIS_AI_AGRONOMIST_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_AI_AGRONOMIST_PASSWORD"
+    },
+    "REDIS_AUTH_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_AUTH_PASSWORD"
+    },
+    "REDIS_DECISION_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_DECISION_PASSWORD"
+    },
+    "REDIS_FIELD_MANAGEMENT_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_FIELD_MANAGEMENT_PASSWORD"
+    },
+    "REDIS_GUARDRAILS_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_GUARDRAILS_PASSWORD"
+    },
+    "REDIS_NOTIFICATION_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_NOTIFICATION_PASSWORD"
+    },
+    "REDIS_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_PASSWORD"
+    },
+    "REDIS_PLATFORM_ASSERTION_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_PLATFORM_ASSERTION_PASSWORD"
+    },
+    "REDIS_PLATFORM_DENYLIST_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_PLATFORM_DENYLIST_PASSWORD"
+    },
+    "REDIS_PLATFORM_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_PLATFORM_PASSWORD"
+    },
+    "REDIS_RASTER_BACKFILL_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_RASTER_BACKFILL_PASSWORD"
+    },
+    "REDIS_RASTER_INVALIDATION_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_RASTER_INVALIDATION_PASSWORD"
+    },
+    "REDIS_RASTER_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_RASTER_PASSWORD"
+    },
+    "REDIS_TELEGRAM_BOT_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_TELEGRAM_BOT_PASSWORD"
+    },
+    "REDIS_TTS_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_TTS_PASSWORD"
+    },
+    "REDIS_VIDEO_PROCESSOR_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_VIDEO_PROCESSOR_PASSWORD"
+    },
+    "REDIS_WEATHER_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_WEATHER_PASSWORD"
+    },
+    "SAHOOL_AGENT_TOKEN": {
+      "source": "secrets",
+      "name": "SAHOOL_AGENT_TOKEN"
+    },
+    "SAHOOL_BUILD_ID": {
+      "source": "derived",
+      "expression": "gha-path3-${{ github.run_id }}-${{ github.run_attempt }}"
+    },
+    "SAHOOL_ENV": {
+      "source": "vars",
+      "name": "SAHOOL_ENV"
+    },
+    "SAHOOL_PLATFORM_PROBE_JWT": {
+      "source": "secrets",
+      "name": "SAHOOL_PLATFORM_PROBE_JWT"
+    },
+    "SAHOOL_RUNTIME_EVIDENCE_HMAC_KEY": {
+      "source": "secrets",
+      "name": "SAHOOL_RUNTIME_EVIDENCE_HMAC_KEY"
+    },
+    "SCOUT_INGEST_S3_ACCESS_KEY": {
+      "source": "secrets",
+      "name": "SCOUT_INGEST_S3_ACCESS_KEY"
+    },
+    "SCOUT_INGEST_S3_SECRET_KEY": {
+      "source": "secrets",
+      "name": "SCOUT_INGEST_S3_SECRET_KEY"
+    },
+    "SH_CLIENT_ID": {
+      "source": "secrets",
+      "name": "SH_CLIENT_ID"
+    },
+    "SH_CLIENT_SECRET": {
+      "source": "secrets",
+      "name": "SH_CLIENT_SECRET"
+    },
+    "TELEGRAM_WEBHOOK_SECRET": {
+      "source": "secrets",
+      "name": "TELEGRAM_WEBHOOK_SECRET"
+    },
+    "TESTED_SHA": {
+      "source": "github",
+      "expression": "${{ github.sha }}"
+    },
+    "ZLMEDIAKIT_IMAGE": {
+      "source": "vars",
+      "name": "ZLMEDIAKIT_IMAGE"
+    }
+  },
+  "optional_bindings": {
+    "DOMAIN": {
+      "source": "vars",
+      "name": "DOMAIN"
+    }
+  },
+  "retired_aliases": [
+    "JWT_SECRET_KEY",
+    "NATS_PASSWORD",
+    "NATS_USER",
+    "POSTGRES_PASSWORD"
+  ],
+  "evidence_keys": [
+    "PATH3_ATTESTATION_KEY",
+    "SAHOOL_RUNTIME_EVIDENCE_HMAC_KEY"
+  ]
+}
