@@ -70,10 +70,10 @@ export function canAttachStoredMpc(submitted: unknown, fieldId?: string): boolea
       submitted.options.filter(o => record(o) && o.source === source && o.derived_from == null).length === 1);
 }
 
-export function attachStoredMpc(submitted: unknown, schedule: unknown, fieldId: string, tenantId: string): Record<string, unknown> | null {
+export function attachStoredMpc(submitted: unknown, schedule: unknown, fieldId: string, tenantId: string, expectedSeasonId: string | null): Record<string, unknown> | null {
   if (!canAttachStoredMpc(submitted, fieldId) || !record(submitted) || !Array.isArray(submitted.options) ||
       !tenantId.trim() || !record(schedule) || schedule.tenant_id !== tenantId || schedule.field_id !== fieldId ||
-      typeof schedule.season_id !== 'string' || !schedule.season_id.trim() ||
+      typeof expectedSeasonId !== 'string' || !expectedSeasonId.trim() || schedule.season_id !== expectedSeasonId ||
       schedule.facts_source !== 'server_owned_canonical_truth' || schedule.persistence_status !== 'persisted' ||
       schedule.recommendation_only !== true || schedule.execution_allowed !== false ||
       (schedule.status !== 'verified' && schedule.status !== 'degraded') || !digest(schedule.schedule_digest) ||

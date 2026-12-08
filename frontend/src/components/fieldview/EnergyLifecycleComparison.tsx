@@ -32,7 +32,7 @@ function CapitalLines({lines}: {lines: Comparison['sharedCapital']}) {
   </ul>;
 }
 
-export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId }: {authScope:string;areaHa:number;fieldId?:string}) {
+export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, activeSeasonId }: {authScope:string;areaHa:number;fieldId?:string;activeSeasonId?:string|null}) {
   const [input,setInput]=useState('');
   const [comparison,setComparison]=useState<Comparison|null>(null);
   const [error,setError]=useState('');
@@ -40,7 +40,7 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId }
   const [loadingSchedule,setLoadingSchedule]=useState(false);
   const schedulePending=useRef(false);
   async function loadStoredSchedule(){
-    if(schedulePending.current || !fieldId || getAuthScope()!==authScope) return;
+    if(schedulePending.current || !fieldId || !activeSeasonId?.trim() || getAuthScope()!==authScope) return;
     const request=++revision.current;
     setError('');setComparison(null);
     try {
@@ -51,7 +51,7 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId }
       const {data}=await kongApi.post(`/api/v1/fields/${encodeURIComponent(fieldId)}/irrigation/mpc/hourly-recommendation`,
         {horizon_hours:24,persist:true},{expectedAuthScope:authScope});
       if(request!==revision.current || getAuthScope()!==authScope || getTenantId()!==tenantId) return;
-      const scenario=attachStoredMpc(submitted,data,fieldId,tenantId);
+      const scenario=attachStoredMpc(submitted,data,fieldId,tenantId,activeSeasonId);
       if(!scenario) throw new Error('missing persisted owner schedule');
       setInput(JSON.stringify(scenario,null,2));
     } catch {
@@ -84,7 +84,8 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId }
     <button type="button" onClick={()=>{revision.current++;setInput(JSON.stringify(template,null,2));setComparison(null);setError('');}}>تحميل قالب إدخال الأسعار</button>
     <label className="block">بنود الكميات والأسعار والافتراضات (JSON)
       <textarea dir="ltr" className="block w-full bg-slate-900" rows={8} value={input} onChange={e=>{revision.current++;setInput(e.target.value);setComparison(null);setError('');}}/></label>
-    {fieldId && <><p className="text-xs">يمكنك حفظ توصية ري للحقل لمدة 24 ساعة وربط بصمتها بالبدائل الثلاثة بدل كميات الماء والطاقة اليدوية. لا يُرسل أمر تشغيل، ولا يُعمَّم اليوم على السنة؛ الساعات الأخرى غير ممثلة.</p>
+    {fieldId && !activeSeasonId?.trim() && <p className="text-xs">يلزم موسم نشط معروف لربط توصية الري المحفوظة.</p>}
+    {fieldId && activeSeasonId?.trim() && <><p className="text-xs">يمكنك حفظ توصية ري للحقل والموسم النشط لمدة 24 ساعة وربط بصمتها بالبدائل الثلاثة بدل كميات الماء والطاقة اليدوية. لا يُرسل أمر تشغيل، ولا يُعمَّم اليوم على السنة؛ الساعات الأخرى غير ممثلة.</p>
       <button type="button" disabled={loadingSchedule || !input.trim()} onClick={loadStoredSchedule}>{loadingSchedule ? 'جارٍ حفظ التوصية' : 'احفظ توصية الحقل واربطها بالبدائل'}</button></>}
     <button type="button" disabled={loadingSchedule || !input.trim()} onClick={compare}>قارن تكاليف الطاقة</button>
     {error && <p role="alert">{error}</p>}

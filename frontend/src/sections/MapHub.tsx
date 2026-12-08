@@ -2931,6 +2931,7 @@ function MapHubCore() {
           key={JSON.stringify([drawingOwnerScope, selected.id, activeSeasonId, selected.area])}
           authScope={drawingOwnerScope}
           fieldId={selected.id}
+          activeSeasonId={activeSeasonId}
           areaHa={typeof selected.area === 'number' ? selected.area : null}
         />
       )}
