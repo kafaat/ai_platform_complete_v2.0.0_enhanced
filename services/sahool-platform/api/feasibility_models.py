@@ -131,6 +131,8 @@ Design/simulation → documented quantities → cost/feasibility.
    ``traceability_digest`` over the costed inputs. Options are compared (incremental ROI)
    only on the same water service: annual delivered volumes within one part per million
    (``same_water_service``), the precision reported as ``water_service_comparison``.
+   Explicit MPC subjects must also agree across alternatives; different field schedules
+   cannot size the same comparison simply because their annual volumes coincide.
 """
 
 from __future__ import annotations
@@ -936,6 +938,7 @@ class LifecycleScenario(BaseModel):
     """Constant-price scenario, equal delivered water required to compare options.
 
     "Equal" is ``same_water_service``: annual volumes within one part per million.
+    Explicit MPC subjects must also agree across the alternatives.
     """
 
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
@@ -944,6 +947,8 @@ class LifecycleScenario(BaseModel):
     discount_rate: float = Field(ge=0, le=1)
     baseline: EnergySource
     options: list[SupplyOption] = Field(min_length=3, max_length=3)
+    # Optional binding for field-workspace consumers; generic/manual clients omit it.
+    expected_mpc_field_id: str | None = Field(default=None, min_length=1, pattern=r"\S")
     # Option-independent design quantities (earthworks cut/fill): priced once, costed
     # in every option.
     shared_quantity_items: list[QuantityItem] = Field(default_factory=list, max_length=500)
@@ -965,6 +970,7 @@ class LifecycleScenario(BaseModel):
                     f"quantity_items: {sorted(code for code, _ in twice)} are both shared and "
                     f"in the {option.source} option; each design quantity is priced once"
                 )
+        self._require_common_mpc_subject()
         return self
 
     def stored_schedule_digests(self) -> list[str]:
@@ -977,6 +983,29 @@ class LifecycleScenario(BaseModel):
         """Bind stored references to the tenant's records (``{schedule_digest: payload}``)."""
         for option in self.options:
             option.attach_stored(payloads)
+        self._require_common_mpc_subject()
+
+    def _require_common_mpc_subject(self) -> None:
+        """One comparison must not mix MPC schedules for different fields/tenants."""
+        subjects = {
+            (
+                _text_or_none(period.result.get("tenant_id"), "tenant_id"),
+                _text_or_none(period.result.get("field_id"), "field_id"),
+            )
+            for option in self.options
+            if option.derived_from is not None
+            for period in option.derived_from.periods
+            if period.source_kind == MPC_SOURCE and period.result is not None
+        }
+        if len(subjects) > 1:
+            raise ValueError(
+                "MPC periods must belong to one tenant and one field across lifecycle options"
+            )
+        if self.expected_mpc_field_id is not None:
+            if any(field != self.expected_mpc_field_id for _, field in subjects):
+                raise ValueError("MPC periods do not belong to expected_mpc_field_id")
+            if not subjects and not self.stored_schedule_digests():
+                raise ValueError("expected_mpc_field_id requires an MPC period")
 
     def require_caller_tenant(self, tenant_id: str) -> None:
         """Refuse an MPC schedule (inline or stored) that names another tenant."""
@@ -1033,8 +1062,28 @@ class LifecycleScenario(BaseModel):
                     ),
                 }
             )
+        def declared_energy_scopes(row):
+            derivation = row["quantity_provenance"]["derivation"]
+            if not derivation:
+                return set()
+            return {period["energy_scope"] for period in derivation["periods"]}
+
         base = next(r for r in results if r["source"] == self.baseline)
+        base_scopes = declared_energy_scopes(base)
         for row in results:
+            scopes = declared_energy_scopes(row)
+            # Equal water does not establish an equal pumping-energy boundary.
+            if (
+                len(base_scopes) > 1
+                or len(scopes) > 1
+                or (base_scopes and scopes and base_scopes != scopes)
+            ):
+                energy_comparison = "different_or_mixed_scope"
+            elif not base_scopes or not scopes:
+                energy_comparison = "manual_scope_unverified"
+            else:
+                energy_comparison = "same_declared_scope"
+            row["energy_scope_comparison"] = energy_comparison
             same = same_water_service(
                 row["assumptions"]["annual_delivered_m3"],
                 base["assumptions"]["annual_delivered_m3"],
@@ -1043,7 +1092,7 @@ class LifecycleScenario(BaseModel):
             row["comparable_water_service"] = same
             row["incremental_roi_pct"] = (
                 100 * (base["undiscounted_cost"] - row["undiscounted_cost"]) / incremental
-                if same and incremental > 0
+                if same and energy_comparison != "different_or_mixed_scope" and incremental > 0
                 else None
             )
             if row["incremental_roi_pct"] is not None and not math.isfinite(
