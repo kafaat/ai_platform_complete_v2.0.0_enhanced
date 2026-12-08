@@ -2968,6 +2968,30 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v301_calibration_evidence_review_boundary.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v301_calibration_evidence_review_boundary.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v302_irrigation_raw_calibration_activation.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v302_irrigation_raw_calibration_activation.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v303_stress_cohort_calibration_review.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v303_stress_cohort_calibration_review.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v304_water_ledger_rain_provenance.down.sql",
     "kind": "database"
   },
@@ -6444,10 +6468,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/calibration_ingest.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/canonical_boundary.py",
     "kind": "backend"
   },
@@ -8665,6 +8685,10 @@
   },
   {
     "path": "services/sahool-platform/tests/_public_read_taxonomy.json",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/_weather_service_routes.py",
     "kind": "tests"
   },
   {
@@ -12421,10 +12445,6 @@
   },
   {
     "path": "tests_v9/test_etc_dual_browser_source_truth.py",
-    "kind": "tests"
-  },
-  {
-    "path": "tests_v9/test_etc_dual_canonical.py",
     "kind": "tests"
   },
   {

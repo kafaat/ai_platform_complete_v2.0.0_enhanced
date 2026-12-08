@@ -13,6 +13,8 @@
 
 from __future__ import annotations
 
+import json
+from datetime import UTC, datetime
 from typing import Literal
 
 from core.authorization import Permission
@@ -21,6 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
 from api.api_models import ExternalPriorBlendRequest
+from api.calibration_ingest import evaluate_prediction_candidate
 from api.learning_feedback import list_pending_learning_proposals, record_learning_proposal_review
 from api.platform_runtime import (
     _db_unavailable,
@@ -30,6 +33,28 @@ from api.platform_runtime import (
 )
 
 router = APIRouter()
+
+# صفوف تقييم معايرة توقّع الغلّة (evaluate_prediction_candidate في api/calibration_ingest.py).
+SCOPED_YIELD_ROWS_SQL = """
+SELECT ro.outcome_id, ro.field_id, ro.season_id, ro.farm_id, ro.crop,
+       ro.predicted_yield_t_ha, ro.actual_yield_t_ha, ro.matured_within_lag,
+       ro.outcome_recorded_at, r.issued_at, r.recommendation
+FROM recommendation_outcomes ro
+JOIN recommendations r ON r.tenant_id=ro.tenant_id AND r.rec_id=ro.recommendation_id
+  AND r.field_id=ro.field_id AND r.farm_id=ro.farm_id AND r.crop=ro.crop
+JOIN fields f ON f.field_id=ro.field_id AND f.tenant_id=ro.tenant_id
+JOIN seasons s ON s.tenant_id=ro.tenant_id AND s.field_id=ro.field_id AND s.season_id=ro.season_id
+WHERE ro.tenant_id=$1::uuid AND ro.crop=$2
+  AND r.provenance->'yield_prediction_context' = $3::jsonb
+  AND s.cultivar IS NOT DISTINCT FROM $4::text
+  AND ro.outcome_recorded_at <= $5
+  AND NOT EXISTS (
+      SELECT 1 FROM recommendations duplicate
+      WHERE duplicate.tenant_id=r.tenant_id AND duplicate.rec_id=r.rec_id
+        AND duplicate.id<>r.id
+  )
+ORDER BY r.issued_at, ro.outcome_id
+"""
 
 
 @router.post("/api/v1/learning/external-prior-blend")
@@ -139,10 +164,47 @@ async def _read_prediction_outcomes(user: UserSchema, crop_id: str | None):
             return None
 
 
+async def _evaluate_scoped_prediction(user, crop_id, region, cultivar, model_version, cutoff):
+    now = datetime.now(UTC)
+    if (
+        not all(value and value.strip() for value in (crop_id, region, model_version))
+        or cutoff is None
+        or cutoff.utcoffset() is None
+        or cutoff >= now
+    ):
+        raise HTTPException(
+            422, detail="scoped_calibration_requires_crop_region_model_and_past_cutoff"
+        )
+    cutoff = cutoff.astimezone(UTC)
+    scope = {
+        "crop_id": crop_id,
+        "region": region,
+        "cultivar": cultivar,
+        "model_version": model_version,
+    }
+    try:
+        async with tenant_connection(user) as conn:
+            rows = await conn.fetch(
+                SCOPED_YIELD_ROWS_SQL,
+                str(user.tenant_id),
+                crop_id,
+                json.dumps(scope),
+                cultivar,
+                now,
+            )
+    except Exception as exc:
+        raise _db_unavailable("تقييم تصحيح تنبؤ الغلة", exc) from exc
+    return evaluate_prediction_candidate(rows, scope=scope, cutoff=cutoff)
+
+
 @router.get("/api/v1/learning/prediction-calibration")
 async def prediction_calibration_status(
     crop_id: str | None = None,
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
+    region: str | None = None,
+    cultivar: str | None = None,
+    model_version: str | None = None,
+    cutoff: datetime | None = None,
 ):
     """حالة معايرة التنبّؤ من التاريخ المتراكم (الانحياز المنهجي + التصحيح التدريجي).
 
@@ -152,6 +214,11 @@ async def prediction_calibration_status(
     جدول recommendation_outcomes مُفعَّل (v49)؛ يُحلّل أزواجه الفعليّة عبر RLS.
     بلا أزواج كافية (≥3، ≥2 مزرعة) يُرجِع «عيّنة غير كافية» بصدق (correction_factor=1.0).
     """
+    if any(value is not None for value in (region, cultivar, model_version, cutoff)):
+        return await _evaluate_scoped_prediction(
+            user, crop_id, region, cultivar, model_version, cutoff
+        )
+
     from core.learning.prediction_calibration import (
         PredictionPair,
         analyze_systematic_bias,

@@ -3690,7 +3690,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 100,
+    "line": 199,
     "method": "GET",
     "path": "/api/v1/calibration",
     "function": "list_calibration"
@@ -3698,7 +3698,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 111,
+    "line": 210,
     "method": "GET",
     "path": "/api/v1/calibration/{region}",
     "function": "get_region_calibration"
@@ -3706,15 +3706,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 129,
-    "method": "POST",
-    "path": "/api/v1/calibration/{region}/evidence",
-    "function": "compute_region_evidence"
-  },
-  {
-    "service": "sahool-platform",
-    "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 185,
+    "line": 252,
     "method": "GET",
     "path": "/api/v1/calibration/{region}/evidence/persisted",
     "function": "get_persisted_region_evidence"
@@ -3722,7 +3714,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 227,
+    "line": 281,
     "method": "POST",
     "path": "/api/v1/calibration/feedback",
     "function": "compute_learning_feedback"
@@ -3730,15 +3722,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 245,
-    "method": "POST",
-    "path": "/api/v1/calibration/{region}/adapt",
-    "function": "propose_region_adaptation"
-  },
-  {
-    "service": "sahool-platform",
-    "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 289,
+    "line": 293,
     "method": "POST",
     "path": "/api/v1/calibration/{region}/adapt-from-evidence",
     "function": "propose_region_adaptation_from_evidence"
@@ -3746,7 +3730,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 335,
+    "line": 325,
     "method": "POST",
     "path": "/api/v1/calibration/{region}/adapt-from-evidence/apply",
     "function": "apply_region_adaptation_from_evidence"
@@ -3754,7 +3738,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 445,
+    "line": 435,
     "method": "POST",
     "path": "/api/v1/calibration/{region}/propose-values",
     "function": "propose_region_values"
@@ -3762,7 +3746,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 468,
+    "line": 458,
     "method": "POST",
     "path": "/api/v1/calibration/{region}/override",
     "function": "set_region_override"
@@ -3770,7 +3754,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 534,
+    "line": 524,
     "method": "GET",
     "path": "/api/v1/calibration/{region}/resolved",
     "function": "get_resolved_region_calibration"
@@ -3778,7 +3762,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 563,
+    "line": 553,
     "method": "GET",
     "path": "/api/v1/calibration/overrides/all",
     "function": "list_region_overrides"
@@ -3786,7 +3770,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 596,
+    "line": 586,
     "method": "DELETE",
     "path": "/api/v1/calibration/{region}/override",
     "function": "delete_region_override"
@@ -3794,10 +3778,26 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/calibration.py",
-    "line": 642,
+    "line": 632,
     "method": "GET",
     "path": "/api/v1/calibration/{region}/audit",
     "function": "get_region_calibration_audit"
+  },
+  {
+    "service": "sahool-platform",
+    "file": "services/sahool-platform/api/routers/calibration.py",
+    "line": 660,
+    "method": "POST",
+    "path": "/api/v1/calibration/fields/{field_id}/irrigation-raw",
+    "function": "change_field_irrigation_calibration"
+  },
+  {
+    "service": "sahool-platform",
+    "file": "services/sahool-platform/api/routers/calibration.py",
+    "line": 707,
+    "method": "POST",
+    "path": "/api/v1/calibration/{region}/evidence/review",
+    "function": "review_region_stress_evidence"
   },
   {
     "service": "sahool-platform",
@@ -6266,7 +6266,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/learning.py",
-    "line": 36,
+    "line": 61,
     "method": "POST",
     "path": "/api/v1/learning/external-prior-blend",
     "function": "external_prior_blend"
@@ -6274,7 +6274,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/learning.py",
-    "line": 59,
+    "line": 84,
     "method": "GET",
     "path": "/api/v1/learning/activation-status",
     "function": "learning_activation_status"
@@ -6282,7 +6282,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/learning.py",
-    "line": 143,
+    "line": 201,
     "method": "GET",
     "path": "/api/v1/learning/prediction-calibration",
     "function": "prediction_calibration_status"
@@ -6290,7 +6290,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/learning.py",
-    "line": 231,
+    "line": 298,
     "method": "GET",
     "path": "/api/v1/learning/governed-proposals",
     "function": "list_governed_learning_proposals"
@@ -6298,7 +6298,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/learning.py",
-    "line": 248,
+    "line": 315,
     "method": "POST",
     "path": "/api/v1/learning/governed-proposals/{kind}/{proposal_id}/review",
     "function": "review_governed_learning_proposal"
@@ -6442,7 +6442,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/nutrients.py",
-    "line": 24,
+    "line": 26,
     "method": "POST",
     "path": "/api/v1/nutrients/4r-plan",
     "function": "nutrient_4r_plan"
@@ -7378,7 +7378,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/sync.py",
-    "line": 89,
+    "line": 91,
     "method": "GET",
     "path": "/api/v1/sync/manifest",
     "function": "sync_manifest"
@@ -7386,7 +7386,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/sync.py",
-    "line": 99,
+    "line": 101,
     "method": "GET",
     "path": "/api/v1/sync/status",
     "function": "sync_status"
@@ -7394,7 +7394,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/sync.py",
-    "line": 121,
+    "line": 123,
     "method": "POST",
     "path": "/api/v1/sync",
     "function": "sync"

@@ -111,3 +111,56 @@ def test_missing_source_schema_is_reported_as_unavailable(route):
     assert result["can_calibrate"] is False
     assert result["correction_factor"] == 1.0
     assert result["bias_type"] == "insufficient"
+
+
+@pytest.mark.parametrize(
+    "holdout_actual, expected", [(4.0, "review_candidate"), (6.0, "holdout_not_improved")]
+)
+def test_scoped_yield_evaluation_excludes_leakage_and_checks_holdout(holdout_actual, expected):
+    from datetime import UTC, datetime, timedelta
+
+    from api.calibration_ingest import evaluate_prediction_candidate
+
+    cutoff = datetime(2026, 6, 1, tzinfo=UTC)
+    scope = {"crop_id": "wheat", "region": "ibb", "cultivar": None, "model_version": "v1"}
+
+    def row(i, farm, *, later=False, actual=4.0):
+        issued = cutoff + timedelta(days=1 if later else -10)
+        return {
+            "outcome_id": i,
+            "farm_id": farm,
+            "field_id": f"field-{i}",
+            "season_id": "s1",
+            "predicted_yield_t_ha": 6.0,
+            "actual_yield_t_ha": actual,
+            "matured_within_lag": True,
+            "recommendation": {"predicted_yield_t_ha": 6.0},
+            "issued_at": issued,
+            "outcome_recorded_at": issued + timedelta(days=2),
+        }
+
+    rows = [
+        row(1, "a"),
+        row(2, "a"),
+        row(3, "b"),
+        row(4, "c", later=True, actual=holdout_actual),
+        row(5, "d", later=True, actual=holdout_actual),
+        row(6, "d", later=True, actual=holdout_actual),
+        row(7, "a", later=True),
+        {**row(8, "e"), "outcome_recorded_at": cutoff + timedelta(days=1)},
+        {**row(9, "f", later=True), "recommendation": {"predicted_yield_t_ha": 5.0}},
+        {**row(10, "g", later=True), "field_id": "field-6"},
+    ]
+    decision = evaluate_prediction_candidate(rows, scope=scope, cutoff=cutoff)
+    assert decision["status"] == expected
+    assert decision["fit_pairs"] == 3
+    assert decision["holdout_pairs"] == 3
+    assert decision["holdout_excluded_fit_farm"] == 1
+    assert decision["eligible_for_review"] == (expected == "review_candidate")
+    assert decision["applied"] is False
+    assert len(decision["evidence_sha256"]) == 64
+
+
+def test_scoped_evaluation_requires_a_complete_context(route):
+    client, *_ = route
+    assert client.get(PATH, params={"crop_id": "wheat", "region": "ibb"}).status_code == 422

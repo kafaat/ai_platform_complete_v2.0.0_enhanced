@@ -204,3 +204,57 @@ def test_v53_migration_in_manifest_and_exists():
         "v9_append_only_enforcement.sql"
     )
     assert os.path.exists(os.path.join(ROOT, "migrations", "v53_field_state_projection.sql"))
+
+
+@pytest.mark.asyncio
+async def test_recompute_uses_dual_forecast_when_enabled(core_on_path, monkeypatch):
+    from datetime import date, timedelta
+
+    from api import field_state_projection as projection
+    from api import weather_service_client
+
+    class ForecastConn(_FakeConn):
+        async def fetchrow(self, sql, *args):
+            if "SELECT last_ndvi_mean" in sql:
+                return {"last_ndvi_mean": 0.6, "last_ndvi_date": date.today()}
+            if "SELECT crop, planting_date" in sql:
+                return {
+                    "crop": "قمح",
+                    "planting_date": date.today() - timedelta(days=60),
+                    "lat": 15.5,
+                    "lon": 44.0,
+                    "elevation_m": 1200,
+                }
+            if "SELECT c.data_json FROM weather_automation_cache" in sql:
+                pytest.fail(
+                    "A complete forecast should supply ET0 without reading the legacy cache"
+                )
+            return await super().fetchrow(sql, *args)
+
+    async def forecast(lat, lon, *, days):
+        return {
+            "days": [
+                {
+                    "date": date.today().isoformat(),
+                    "temp_max_c": 34.0,
+                    "temp_min_c": 18.0,
+                    "rh_mean_pct": 30.0,
+                    "wind_mean_10m_ms": 4.0,
+                    "solar_radiation_mj_m2": 25.0,
+                }
+            ]
+        }
+
+    async def et0(**kwargs):
+        assert kwargs["wind_2m_ms"] == pytest.approx(2.992, abs=0.002)
+        return {"et0_mm": 7.5, "method": "fao56_penman_monteith", "quality_status": "validated"}
+
+    monkeypatch.setenv("FEATURE_CANONICAL_ETC_DUAL", "1")
+    monkeypatch.setattr(weather_service_client, "get_weather_forecast", forecast)
+    monkeypatch.setattr(weather_service_client, "get_et0_product", et0)
+    conn = ForecastConn()
+    result = await projection.recompute_field_state(conn, "fld_1")
+    water = result["state"]["water"]
+    assert water["etc_source"] == "dual_kc"
+    assert water["et0_mm"] == 7.5
+    assert water["etc_mm"] == water["etc_dual_mm"]

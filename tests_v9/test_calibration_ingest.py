@@ -98,3 +98,25 @@ def test_kc_min_below_max_both_accepted():
     assert out["accepted"]["kc_dyn_min"] == 0.4
     assert out["accepted"]["kc_dyn_max"] == 0.9
     assert out["rejected"] == []
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_nonfinite_values_cannot_be_saved(value):
+    import json
+
+    result = validate_region_calibration(
+        "ibb",
+        {
+            "raw_fraction": value,
+            "uptake_fractions": {"initial": value, "development": 0.2, "mid": 0.4, "late": 0.4},
+        },
+        source_ar="قياس",
+    )
+    assert result["accepted"] == {}
+    assert not result["ready_to_persist"]
+    json.dumps(result, allow_nan=False)
+
+
+def test_whitespace_is_not_a_calibration_source():
+    result = validate_region_calibration("ibb", {"raw_fraction": 0.5}, source_ar="   ")
+    assert not result["validated"]

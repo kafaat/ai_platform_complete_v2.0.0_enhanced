@@ -202,3 +202,41 @@ def test_real_placeholder_entries_stay_inert_end_to_end():
     out2 = resolve_stage_nutrient_demand("sorghum", district_id="tihama_coastal")
     assert out2["calibration_status"] == "uncalibrated"
     assert out2["locally_calibrated"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("basis, factor", [("N", 1.2), ("P2O5", 0.8), ("K2O", 1.1)])
+async def test_4r_scenario_calibrates_absolute_demand_only(fake_district, basis, factor):
+    from api.api_models import Soil4RRequest
+    from api.routers.nutrients import nutrient_4r_plan
+
+    fake_district([_entry(variety="imam", n=1.2, p=0.8, k=1.1)])
+    scenario = {
+        "input_basis": "synthetic",
+        "source_ref": "fixture",
+        "nutrient_basis": basis,
+        "target_yield_t_ha": 5.0,
+        "uptake_kg_per_t": 20.0,
+        "soil_supply_kg_ha": 20.0,
+        "fertilizer_grade_pct": 50.0,
+        "use_efficiency": 1.0,
+    }
+    base = await nutrient_4r_plan(Soil4RRequest(fertilizer_scenario=scenario), user=object())
+    result = await nutrient_4r_plan(
+        Soil4RRequest(
+            fertilizer_scenario={
+                **scenario,
+                "district": {"district_id": "x", "crop": "wheat", "cultivar": "imam"},
+            }
+        ),
+        user=object(),
+    )
+    outcome = result["fertilizer_scenario"]
+    assert outcome["estimate"]["crop_demand_kg_ha"] == pytest.approx(100.0 * factor)
+    assert outcome["estimate"]["product_kg_ha"] == pytest.approx((100.0 * factor - 20.0) * 2)
+    assert outcome["inputs"]["uptake_kg_per_t"] == 20.0
+    assert outcome["execution_authorized"] is False
+    assert base["fertilizer_scenario"]["estimate"]["crop_demand_kg_ha"] == 100.0
+    original = resolve_stage_nutrient_demand("wheat")["stages"]
+    assert outcome["district_calibration"]["stages"] == original
+    assert outcome["district_calibration"]["tier"] == "district_variety"

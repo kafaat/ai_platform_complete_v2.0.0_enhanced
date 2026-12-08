@@ -229,7 +229,8 @@ def test_calibration_write_routes_require_calibration_run_permission():
 def test_adaptation_apply_audits_previous_override_values():
     text = (API / "routers/calibration.py").read_text(encoding="utf-8")
     body = text[text.index("async def apply_region_adaptation_from_evidence(") :]
-    body = body[: body.index("class ProposeValuesRequest")]
+    # Ends at the next route (the request model it used to stop at moved to api.api_models).
+    body = body[: body.index('"/api/v1/calibration/{region}/propose-values"')]
     assert "old_values = await _read_override_values(conn, prof.region)" in body
     assert '"adaptation_applied", old_values, accepted' in body
     assert body.index("_read_override_values") < body.index("INSERT INTO calibration_override")

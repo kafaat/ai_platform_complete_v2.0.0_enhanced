@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 from core.irrigation_water_analysis import WaterSourceType
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
@@ -579,6 +580,14 @@ class SharingKeyCreateRequest(BaseModel):
     allowed_field_ids: list[str] = []
 
 
+class FertilizerScenarioDistrict(BaseModel):
+    model_config = {"extra": "forbid", "str_strip_whitespace": True}
+
+    district_id: str = Field(min_length=1, max_length=100)
+    crop: str = Field(min_length=1, max_length=100)
+    cultivar: str | None = Field(default=None, min_length=1, max_length=100)
+
+
 class FertilizerPlanningScenario(BaseModel):
     """Explicit hypothetical commercial fertilizer rate; never a lab result or prescription."""
 
@@ -592,6 +601,7 @@ class FertilizerPlanningScenario(BaseModel):
     soil_supply_kg_ha: float = Field(strict=True, ge=0, allow_inf_nan=False)
     fertilizer_grade_pct: float = Field(strict=True, ge=1, le=100, allow_inf_nan=False)
     use_efficiency: float = Field(strict=True, ge=0.1, le=1, allow_inf_nan=False)
+    district: FertilizerScenarioDistrict | None = None
 
 
 class Soil4RRequest(BaseModel):
@@ -1004,3 +1014,72 @@ class InputRecordIn(BaseModel):
     @classmethod
     def _positive(cls, v, info):
         return _non_negative_or_none(v, info.field_name)
+
+
+# ── طلبات المعايرة الإقليميّة (نُقلت من api/routers/calibration.py لحدّ حجم الراوتر) ──
+
+EvidenceRef = Annotated[str, Field(min_length=1, max_length=256, pattern=r"\S")]
+
+
+class EvidenceReviewRequest(BaseModel):
+    observation_refs: dict[str, EvidenceRef] = Field(min_length=1, max_length=250)
+    independent_observations_confirmed: bool
+    valid_until: datetime
+
+
+class OutcomeRecord(BaseModel):
+    n_evaluated: int = 0
+    n_success: int = 0
+    success_flags: list[str] = Field(default_factory=list)
+    evaluated_at: str | None = None
+
+
+class EvidenceRecord(BaseModel):
+    region: str
+    evidence_level: str = "none"
+    sample_count: int = 0
+    success_rate: float | None = None
+    success_flag_counts: dict[str, int] = Field(default_factory=dict)
+    samples_to_verified: int = 0
+
+
+class FeedbackRequest(BaseModel):
+    evidence_records: list[EvidenceRecord] = Field(default_factory=list)
+
+
+def _refuse_client_stress_delta(value: float | None) -> float | None:
+    # The direction is the reviewed cohort's mean (observed − predicted), derived on the
+    # server from review_id. A client value used to be accepted and silently dropped.
+    if value is not None:
+        raise ValueError("mean_stress_delta is derived from the reviewed cohort; send review_id")
+    return value
+
+
+class AdaptFromEvidenceRequest(BaseModel):
+    review_id: UUID | None = None
+    mean_stress_delta: float | None = None  # مرفوض إن أُرسل: يُشتقّ من دفعة المراجعة
+    decision_id: str | None = None  # نَسَب: يربط التكيّف بسلسلة القرار/الدليل
+
+    _no_client_delta = field_validator("mean_stress_delta")(_refuse_client_stress_delta)
+
+
+class AdaptApplyRequest(BaseModel):
+    review_id: UUID | None = None
+    mean_stress_delta: float | None = None  # مرفوض إن أُرسل: يُشتقّ من دفعة المراجعة
+    decision_id: str | None = None  # نَسَب: يربط التطبيق بسلسلة القرار
+    confirm: bool = False  # تأكيد صريح إلزاميّ (لا تطبيق عَرَضيّ — مبدأ الصدق)
+    source_ar: str | None = None  # provenance؛ يُولَّد من الدليل إن غاب
+
+    _no_client_delta = field_validator("mean_stress_delta")(_refuse_client_stress_delta)
+
+
+class ProposeValuesRequest(BaseModel):
+    raw_fraction: float | None = None
+    root_depth_m: float | None = None
+    kc_dyn_min: float | None = None
+    kc_dyn_max: float | None = None
+    forecast_infiltration: float | None = None
+    yield_uncertainty: float | None = None
+    price_uncertainty: float | None = None
+    uptake_fractions: dict[str, float] | None = None
+    source_ar: str | None = None

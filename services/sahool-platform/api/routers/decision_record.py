@@ -478,14 +478,14 @@ async def record_decision(
 
 class OutcomePlannedIn(BaseModel):
     recommended_irrigation_mm: float | None = None
-    predicted_stress_days: int | None = None
+    predicted_stress_days: int | None = Field(default=None, ge=0)
     expected_yield_t_ha: float | None = None
     season_budget_mm: float | None = None
 
 
 class OutcomeActualIn(BaseModel):
     actual_irrigation_mm: float | None = None
-    observed_stress_days: int | None = None
+    observed_stress_days: int | None = Field(default=None, ge=0)
     actual_yield_t_ha: float | None = None
     actual_water_used_mm: float | None = None
 

@@ -113,7 +113,7 @@ def test_4r_output_prices_one_product_without_mixing_costs(client, pivot, season
 
 
 @pytest.mark.parametrize(
-    "bad", ["soil_supply", "quote_ref", "currency", "price", "override", "area"]
+    "bad", ["soil_supply", "quote_ref", "currency", "price", "override", "area", "district"]
 )
 def test_missing_or_unauthorized_quote_inputs_refused(client, bad):
     http, _ = client
@@ -129,6 +129,10 @@ def test_missing_or_unauthorized_quote_inputs_refused(client, bad):
         scenario["unit_price_per_kg"] = -1
     elif bad == "override":
         scenario["product_kg"] = 100
+    elif bad == "district":
+        # #1766: district calibration runs on the nutrients route only; a cost quote would
+        # price the uncalibrated rate, so it is refused instead.
+        scenario["planning"]["district"] = {"district_id": "x", "crop": "wheat"}
     else:
         payload["area_ha"] = 0
     assert http.post(ECONOMICS, json=payload).status_code == 422

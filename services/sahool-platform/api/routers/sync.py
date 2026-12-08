@@ -54,7 +54,9 @@ SYNC_KIND_PERMISSIONS: dict[str, Permission | None] = {
     OperationKind.ACTIVITY_COMPLETE.value: Permission.ACTIVITY_EXECUTE,
     OperationKind.ACTIVITY_SKIP.value: Permission.ACTIVITY_SKIP,
     OperationKind.RECOMMENDATION_REQUEST.value: Permission.RECOMMENDATION_REQUEST,
-    OperationKind.CALIBRATION_RECORD.value: None,  # POST /calibration/{region}/evidence
+    # No direct route remains (POST /calibration/{region}/evidence was retired with #1766);
+    # like /outcome/measure it stays open to any authenticated user.
+    OperationKind.CALIBRATION_RECORD.value: None,
     OperationKind.TASK_UPDATE.value: Permission.FIELD_EDIT,  # PATCH /api/v1/tasks/{id}
     OperationKind.DECISION_RECORD.value: Permission.RECOMMENDATION_REQUEST,
     OperationKind.OUTCOME_RECORD.value: None,  # POST /api/v1/outcome/measure

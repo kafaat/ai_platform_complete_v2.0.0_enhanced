@@ -752,6 +752,12 @@ export interface OutcomeRecordFormText {
   idempotencyKey: string;
 }
 
+/** أيّام الإجهاد عدد صحيح غير سالب، أو فارغ. غير ذلك يحجب الإرسال برسالة صريحة. */
+export function stressDaysEntryValid(text: string): boolean {
+  const v = parseMeasure(text);
+  return v == null || (Number.isInteger(v) && v >= 0);
+}
+
 /** مدخل إدامة النتيجة — قيمة واحدة على الأقلّ (مُخطَّطة أو مرصودة) وإلّا null:
  *  لا نُدِيم سجلّاً فارغاً. الفارغ يبقى غائباً (الخادم يقول needs_data بصدق). */
 export function buildOutcomeRecordInput(
@@ -768,14 +774,25 @@ export function buildOutcomeRecordInput(
       any = true;
     }
   };
+  // Stress days are whole, non-negative counts: the server refuses others, and a stress
+  // review only accepts integer pairs. An invalid entry blocks the record (no silent drop).
+  const putDays = (obj: Record<string, unknown>, key: string, text: string): boolean => {
+    if (!stressDaysEntryValid(text)) return false;
+    const v = parseMeasure(text);
+    if (v == null) return true;
+    obj[key] = v;
+    any = true;
+    return true;
+  };
   put(planned, 'recommended_irrigation_mm', f.recommendedIrrigationMm);
-  put(planned, 'predicted_stress_days', f.predictedStressDays);
+  const plannedDaysOk = putDays(planned, 'predicted_stress_days', f.predictedStressDays);
   put(planned, 'expected_yield_t_ha', f.expectedYieldTHa);
   put(planned, 'season_budget_mm', f.seasonBudgetMm);
   put(actual, 'actual_irrigation_mm', f.actualIrrigationMm);
-  put(actual, 'observed_stress_days', f.observedStressDays);
+  const observedDaysOk = putDays(actual, 'observed_stress_days', f.observedStressDays);
   put(actual, 'actual_yield_t_ha', f.actualYieldTHa);
   put(actual, 'actual_water_used_mm', f.actualWaterUsedMm);
+  if (!plannedDaysOk || !observedDaysOk) return null;
   if (!any) return null;
   const input: OutcomeRecordInput = { planned, actual };
   const decisionId = f.decisionId.trim();
