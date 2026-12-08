@@ -10091,6 +10091,47 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الإصلاح:** يتحقق مسار الحجز من ربط العقدة وتصنيف المصدر تحت أقفال الصفوف بعد التفعيل وقبل التقييم والكتابة. تبقى الأقفال حتى إتمام معاملة الحجز.
 - **الشاهد:** أربع حالات PostgreSQL بدور تطبيق مقيّد أخفقت على الأساس ونجحت بالإصلاح. تقيس إعادة الربط وتغيير تصنيف المصدر قبل التحقق وبعده.
 
+## CALIBRATION-REVIEW-AND-FIELD-RAW-ACTIVATION-HAVE-NO-UI-01 — مراجعة دليل الإجهاد وتفعيل RAW للحقل بلا شاشة
+
+- **الحالة:** open — مسار المراجعة له عميلٌ في طبقة الـAPI (`submitStressEvidenceReview` في `frontend/src/services/api/calibration.ts`) فانتقل إلى العقد الملزِم `config/endpoint_ui_coverage.json`، ولا شاشة تستدعيه بعد. مسار RAW وحده مُعفى مؤقّتاً حتّى 2027-01-31 (backlog-ui، agronomist).
+- **المصدر:** رقعة المعايرة المالكة (2026-12-06، فرع `claude/calibration-prediction-eval-20261206`). أضافت `POST /api/v1/calibration/{region}/evidence/review` و`POST /api/v1/calibration/fields/{field_id}/irrigation-raw` في `services/sahool-platform/api/routers/calibration.py`. `git grep -F evidence/review` و`git grep -F irrigation-raw` لا يجدان ملفّاً في `frontend/src` ولا `mobile`.
+- **الأثر:** طاولة المعايرة تطلب `review_id` عند تطبيق التكيّف، ولا شاشة تُنشئ المراجعة. والتوصية تقرأ RAW المفعَّل فقط لحقلٍ مرويّ قيدُه بلا TAW/RAW صالحين (راجع IRRIGATION-RAW-ACTIVATION-IGNORED-WHEN-LEDGER-HAS-THRESHOLD-01؛ القيد اليوميّ الآليّ يحملهما دائماً)، ولا شاشة تفعّله أو تلغيه. فالمساران يُستعملان عبر الـAPI وحده.
+- **المطلوب:** لوحة في `frontend/src/sections/CalibrationWorkbenchPage.tsx` تنشئ المراجعة من دفعة نتائج مختارة، وتفعّل RAW لحقل وموسم ومرحلة أو تلغيه.
+
+## IRRIGATION-RAW-ACTIVATION-IGNORED-WHEN-LEDGER-HAS-THRESHOLD-01 — تفعيل RAW الخبير لا يؤثّر حين يحمل القيد اليوميّ TAW/RAW صالحين
+
+- **الحالة:** partial — نقطة التفعيل صارت تُعلن `effect` (`takes_effect` + السبب: `ledger_threshold_authoritative` · `no_water_ledger` · `rainfed_field`) فلا نجاح صامت (`services/sahool-platform/api/calibration_ingest.py` `irrigation_calibration_effect`، اختبار `tests_v9/test_calibration_override.py::test_raw_activation_reports_whether_the_recommendation_will_use_it`). الخيار (أ) — أن يحلّ القيد اليوميّ التفعيل — قرار تصميم للمالك، غير منفَّذ. قرار المالك (2026-12-07، عبر المستشفى): «(أ) الآن ثمّ (ب) لاحقاً» — يُدمج #1766 كما هو، ثمّ طلبٌ منفصل يجعل عامل الدفتر اليوميّ يقرأ التفعيل النافذ المرتبط بنسخة التعديل الإقليميّ فتتغيّر القيم اللاحقة وحدها، بإثبات حيّ. تبقى partial حتى (ب).
+- **المصدر:** `services/sahool-platform/api/routers/irrigation_recommendation.py:280-287` لا يقرأ التفعيل إلّا حين `basis is None`، أي حين لا يحمل أحدث قيد TAW وRAW صالحين (`services/sahool-platform/api/irrigation_state_guard.py:275`). وعامل القيد اليوميّ يكتب `taw_mm` و`raw_mm` دون قراءة سجلّ المعايرة (`services/sahool-platform/api/phase_runtime_workers.py:985-999`).
+- **الأثر:** خبير يفعّل كسر RAW = 0.30 لحقلٍ قيدُه يحمل TAW = 100 mm وRAW = 50 mm؛ تبقى التوصية على 50 mm، ويشتقّ القيد التالي RAW دون التفعيل. نقطة التفعيل تعيد نجاحاً، فلا يعرف الخبير أنّه بلا أثر.
+- **الخياران:** (أ) يحلّ عامل القيد التفعيل النشط ويحفظ العتبة الناتجة ونسبها، مع إبقاء أسبقيّة القيد في التوصية — يمسّ دفتر الماء. (ب) حصر التفعيل في التوصية الاحتياطيّة صراحةً: ترفض نقطة التفعيل أو تُعلن أنّه بلا أثر لحقلٍ له قيد مرجعيّ.
+
+## CALIBRATION-REVIEW-RECEIPT-SPANS-FIELDS-UNSTATED-01 — إيصال مراجعة واحد يفعّل RAW على أكثر من حقل في منطقته، والتصميم لا يقول ذلك
+
+- **الحالة:** open — ملاحظة المختبر 1766-v1 (lab #310)؛ قرار تصميم للمالك، غير مُغيَّر.
+- **المصدر:** `services/sahool-platform/api/calibration_ingest.py` `record_irrigation_calibration` يربط التفعيل بـ`review_id` ويتحقّق من بصمة المسوّدة وصلاحيّة الإيصال، لكنّه لا يقيّد الإيصال بحقلٍ واحد. استهلاك الإيصال الأحاديّ (`ux_calibration_audit_stress_consumption`) يخصّ تطبيق التكيّف الإقليميّ لا تفعيل RAW.
+- **الأثر:** مراجعة دفعة نتائج لمنطقة تُجيز تفعيل الكسر نفسه على كلّ حقلٍ فيها حتّى انتهاء صلاحيّتها. قد يكون هذا المقصود (المعايرة إقليميّة)، لكن لا نصّ ولا اختبار يثبته.
+- **المطلوب:** قرار: إمّا تثبيت السلوك نصّاً واختباراً، وإمّا حصر الإيصال في حقول الدفعة المراجَعة.
+
+## YIELD-PREDICTION-CALIBRATION-NOT-APPLIED-TO-LIVE-PREDICTIONS-01 — تقويم توقّع الغلّة لا يجد توقّعاً مختوماً، فلا يُطبَّق على التوقّعات الحيّة
+
+- **الحالة:** open — مُعلَن في متن #1766 («Still open»)؛ مُسجَّل من تدقيق الوكلاء المتوازي (gaps-08). غير مُصلَح.
+- **المصدر:** `services/sahool-platform/api/calibration_ingest.py` `evaluate_prediction_candidate` يقبل صفّاً فقط إن وُجد `predicted_yield_t_ha` مختوماً داخل التوصية المخزّنة (`find_stored_value(row["recommendation"], "predicted_yield_t_ha")`) ويطابق عمود النتيجة. و`git grep predicted_yield_t_ha` على الشيفرة غير الاختباريّة لا يجد كاتباً يختمه في التوصية: المواضع كلّها قرّاء (`routers/recommendations.py:543,604,646,674` و`learning_feedback.py:553,659` و`decision-service/persistence.py:797`).
+- **الأثر:** التقويم يُرجِع دائماً «أدلّة مستقلّة غير كافية»؛ لا يُطبَّق أيّ تصحيح على توقّعات الغلّة الحيّة. باقي ما ذكره المتن (درجات النماذج، تسميد الحقل، تحقّق الحقل) مفتوح كذلك ولم يُربط بمعرّفات فجوات هنا.
+- **المطلوب:** أن يختم منتِجُ توقّع الغلّة القيمةَ في التوصية حين يصدرها، ثمّ اختبار PG حيّ يُدرج توصية مختومة ونتيجةً ويبلغ `review_candidate`.
+
+## SCOPED-YIELD-CALIBRATION-HAS-NO-CONTEXT-PRODUCER-01 — تقويم الغلّة المحدَّد بالنطاق يرشّح بمفتاحٍ لا يكتبه أحد
+
+- **الحالة:** open — تدقيق الوكلاء المتوازي (pr1766-01). غير مُصلَح.
+- **المصدر:** `services/sahool-platform/api/routers/learning.py:48` يرشّح `r.provenance->'yield_prediction_context' = $3::jsonb`. و`git grep yield_prediction_context` (py/ts/tsx/sql) لا يجد غير هذا السطر؛ كاتبا التوصيات يحفظان `provenance` بلا هذا المفتاح (`routers/recommendations.py` و`routers/weather.py`). والواجهة (`frontend/src/hooks/useLearningEvidence.ts`) ترسل `crop_id` فقط، فلا يستعمل أحدٌ الوضع المحدَّد.
+- **الأثر:** `GET /api/v1/learning/prediction-calibration?region=…&model_version=…&cutoff=…` يُرجِع صفر صفوف دائماً. الاختبار الوحيد (`tests_v9/test_calibration_candidate_product_wiring.py`) يمرّر صفوفاً يدويّة ولا يشغّل SQL.
+- **المطلوب:** أن يكتب منتِج التوقّع `provenance.yield_prediction_context = {crop_id, region مطبَّعة, cultivar, model_version}`، مع اختبار على مستوى SQL أو PG حيّ.
+
+## CALIBRATION-UI-COVERAGE-EVIDENCE-OVERCLAIMS-01 — عقد تغطية الواجهة يعدّ ثلاثة مسارات معايرة مغطّاة بدليلٍ عامّ
+
+- **الحالة:** partial — تدقيق الوكلاء المتوازي (ui-wiring-03). أُزيل صفّا `/{region}/adapt` و`/{region}/evidence` لأنّ المسارين نفسيهما أُحيلا إلى التقاعد في #1766 (قرار ميزانيّة المسارات المفوَّض، الخيار أ: مسارا اقتراح من حمولة الطلب لا يحفظان شيئاً، وبديلاهما `GET {region}/evidence/persisted` و`POST {region}/adapt-from-evidence`). يبقى `/adapt-from-evidence` في العقد بدليلٍ عامّ — غير مُصلَح.
+- **المصدر:** `config/endpoint_ui_coverage.json` يضع `/api/v1/calibration/{region}/adapt` و`/adapt-from-evidence` و`/{region}/evidence` في العقد الملزِم بدليل `"/api/v1/calibration"`، وهو نصّ يظهر في كلّ نداء معايرة. ولا يستدعي أيّ ملفّ في `frontend/src` أو `mobile` المسارات الثلاثة (المستدعى هو `/adapt-from-evidence/apply` و`/evidence/review` و`/evidence/persisted`).
+- **الأثر:** البوّابة تعدّها مغطّاة كذباً. #1766 غيّر طلب `/adapt-from-evidence` (`review_id`) واستجابته (`review_gate`)، والواجهة تطبّق دون معاينة.
+- **لماذا لم يُنقل إلى الإعفاءات هنا:** حارس `test_no_waiver_has_real_ui_evidence` يبحث عن المقطع الحرفيّ الأخير في الملفّ نفسه، و`adapt` و`adapt-from-evidence` و`evidence` كلّها جزء من `/adapt-from-evidence/apply` و`/evidence/review` في `frontend/src/services/api/calibration.ts`، فيعدّ الإعفاء ديناً وهميّاً. الحلّ الصادق: ربط معاينة `/adapt-from-evidence` بـ`review_id` في منضدة المعايرة، أو تدقيق الحارس على الحدّ بعد المقطع، ثمّ دليل خاصّ بكلّ مسار.
 ## الاختبار الحيّ العميق 2026-12-06 (DT-01..DT-21) — ما أُصلح وما بقي
 
 - **المصدر:** `SAHOOL_API_Route_Trace_Audit_2026-12-05_DeepTest.xlsx`، ورقتا «نتائج الاختبار العميق» و«اختبار المستشار الذكيّ».

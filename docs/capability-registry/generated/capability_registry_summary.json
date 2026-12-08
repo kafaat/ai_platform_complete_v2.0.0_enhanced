@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "capabilities_total": 81,
   "domains_total": 10,
-  "registry_sha256": "00189d4d9d58f288c7efbc5bd51f7882ede58ebf70f4206aa937bade7319c583",
+  "registry_sha256": "87398267cb0f0d7ae0d3fe02fcd927c2f5308ca222e5c3e2606aa2fbf2bec580",
   "by_domain": {
     "decision": 10,
     "farm_management": 10,
