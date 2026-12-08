@@ -10174,6 +10174,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_raster_backfill_admission_helpers.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_readiness_software_repairs.py",
           "signal": "pytest.mark.unit"
         },
@@ -10286,6 +10291,7 @@
         "tests_v9/test_ndvi_threshold_gating.py",
         "tests_v9/test_nitrogen_prescription_honesty.py",
         "tests_v9/test_pack_ndvi_grid_plumbing_v62_3c.py",
+        "tests_v9/test_raster_backfill_admission_helpers.py",
         "tests_v9/test_readiness_software_repairs.py",
         "tests_v9/test_research_pipeline.py",
         "tests_v9/test_runtime_evidence_wiring_v62_2.py",
@@ -14462,6 +14468,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_weather_service_real_contract_gate_routes.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_weather_solar_fields.py",
           "signal": "pytest.mark.unit"
         }
@@ -14486,6 +14497,7 @@
         "tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py",
         "tests_v9/test_tool_contracts.py",
         "tests_v9/test_v13_refinements.py",
+        "tests_v9/test_weather_service_real_contract_gate_routes.py",
         "tests_v9/test_weather_solar_fields.py"
       ]
     },

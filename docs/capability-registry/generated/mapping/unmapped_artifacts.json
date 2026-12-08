@@ -8688,6 +8688,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/_weather_service_routes.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_absent_reading_is_not_zero_at_the_edge.py",
     "kind": "tests"
   },

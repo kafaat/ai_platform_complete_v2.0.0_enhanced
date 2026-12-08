@@ -2316,6 +2316,7 @@ SAT-006,test,tests_v9/test_historical_imagery_timeline_contract.py,5,applied
 SAT-006,test,tests_v9/test_historical_search_cdse_v30_8.py,3,applied
 SAT-006,test,tests_v9/test_historical_season_bridge_static.py,3,applied
 SAT-006,test,tests_v9/test_imagery_timeline_endpoint_v31_4.py,3,applied
+SAT-006,test,tests_v9/test_raster_backfill_admission_helpers.py,3,applied
 SAT-006,test,tests_v9/test_telemetry_backfill_key_parity.py,3,applied
 SAT-006,test,tests_v9/test_unified_timeline.py,3,applied
 SAT-006,ui,frontend/e2e/gis-tools-timeline-comparison.spec.ts,2,applied
@@ -2660,6 +2661,7 @@ SAT-009,test,tests_v9/test_ndvi_repoint_raster_service.py,3,applied
 SAT-009,test,tests_v9/test_raster_asset_date_binding.py,3,applied
 SAT-009,test,tests_v9/test_raster_assets_dedup_traceability_v142.py,3,applied
 SAT-009,test,tests_v9/test_raster_assets_lifecycle_lineage_v29_9.py,3,applied
+SAT-009,test,tests_v9/test_raster_backfill_admission_helpers.py,3,applied
 SAT-009,test,tests_v9/test_raster_db_persist_uuid_hardening_20260626.py,3,applied
 SAT-009,test,tests_v9/test_raster_decomposition_wiring_v31_3.py,3,applied
 SAT-009,test,tests_v9/test_raster_endpoint_auth_coverage.py,3,applied
