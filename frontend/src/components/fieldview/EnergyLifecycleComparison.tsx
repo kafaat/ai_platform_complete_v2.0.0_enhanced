@@ -13,6 +13,19 @@ const template = {
   })),
 };
 
+function CapitalLines({lines}: {lines: Comparison['sharedCapital']}) {
+  if (!lines.length) return null;
+  return <ul className="space-y-2 text-xs">
+    {lines.map((line,i)=><li key={i} className="border-t border-slate-700 pt-1">
+      <p>{line.item}: {line.quantity.toLocaleString('ar')} {line.unit} × {line.unitPrice.toLocaleString('ar')} — {line.amount.toLocaleString('ar')}</p>
+      <p>العمر التشغيلي (سنة): {line.serviceLifeYears}</p>
+      {line.quantitySourceRef && <p>مرجع الكمية: {line.quantitySourceRef}</p>}
+      {line.quantitySourceDigest && <p>بصمة مصدر الكمية: <code className="break-all">{line.quantitySourceDigest}</code></p>}
+      {line.rateSourceRef && <p>مرجع سعر الوحدة: {line.rateSourceRef}</p>}
+    </li>)}
+  </ul>;
+}
+
 export default function EnergyLifecycleComparison({ authScope, areaHa }: {authScope:string;areaHa:number}) {
   const [input,setInput]=useState('');
   const [comparison,setComparison]=useState<Comparison|null>(null);
@@ -43,8 +56,10 @@ export default function EnergyLifecycleComparison({ authScope, areaHa }: {authSc
     {error && <p role="alert">{error}</p>}
     {comparison && <><p className="text-xs">هذه تقديرات من عروض الأسعار أو المحاكاة وليست قياسات أو تكاليف مسجلة.</p><table><caption>تقديرات بالعملة {comparison.currency}</caption><thead><tr>{['المصدر','تكلفة التأسيس','التشغيل السنوي','التكلفة المخصومة','العائد الإضافي %'].map(x=><th key={x}>{x}</th>)}</tr></thead>
       <tbody>{comparison.options.map(r=><tr key={r.source}><th>{labels[r.source]}</th>{[r.capex,r.annual_opex,r.discounted_cost,r.incremental_roi_pct].map((n,i)=><td key={i}>{n==null?'—':n.toLocaleString('ar')}</td>)}</tr>)}</tbody></table>
+      {comparison.sharedCapital.length > 0 && <details className="mt-2 border-t border-slate-700 pt-2"><summary>بنود التأسيس المشتركة بين البدائل</summary><p className="text-xs">مدرجة بالفعل في تكلفة كل بديل؛ لا تضفها مرة أخرى.</p><CapitalLines lines={comparison.sharedCapital}/></details>}
       {comparison.options.map(r=><details key={r.source} className="mt-2 border-t border-slate-700 pt-2"><summary>أدلة تقدير {labels[r.source]}</summary>
         <p>مرجع العرض: {r.sourceRef}</p>
+        <CapitalLines lines={r.capital}/>
         <p>المياه السنوية (م³): {r.water.value.toLocaleString('ar')} — {r.water.basis==='derived'?'مشتقة من المحاكاة':'مدخل يدوي'}</p>
         <p>الطاقة السنوية (kWh): {r.energy.value.toLocaleString('ar')} — {r.energy.basis==='derived'?'مشتقة من المحاكاة':'مدخل يدوي'}</p>
         {!r.comparableWaterService && <p role="status">خدمة المياه غير مكافئة للبديل المرجعي؛ لا يصح استخدام العائد الإضافي للمقارنة.</p>}
