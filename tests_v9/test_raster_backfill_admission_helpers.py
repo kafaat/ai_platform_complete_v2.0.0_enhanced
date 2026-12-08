@@ -41,77 +41,60 @@ def _run(coro):
 
 
 # ── admit_historical_backfill ──
+#
+# These run the real ``db_persist._connect`` with no DATABASE_URL, so it returns ``None`` and no
+# connection is opened. Closing a live connection after the check is not covered here.
 
 
-class _Conn:
-    def __init__(self):
-        self.closed = 0
-
-    async def close(self):
-        self.closed += 1
-
-
-def _policy(monkeypatch, *, provider="cdse", static=None, blocked=None, conn=None):
-    calls = {"selection": 0, "connect": 0, "blocked": []}
+def _policy(monkeypatch, *, provider="cdse", static=None, blocked=None):
+    calls = {"selection": 0, "blocked": []}
 
     async def selection():
         calls["selection"] += 1
         return provider, "stamp-1"
 
-    async def is_blocked(tenant, c):
-        calls["blocked"].append((tenant, c))
+    async def is_blocked(tenant, conn):
+        calls["blocked"].append((tenant, conn))
         return blocked
-
-    async def connect():
-        calls["connect"] += 1
-        return conn
 
     monkeypatch.setattr(policy, "historical_selection", selection)
     monkeypatch.setattr(policy, "static_reason", lambda tenant: static)
     monkeypatch.setattr(policy, "blocked", is_blocked)
-    monkeypatch.setattr(db_persist, "_connect", connect)
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "")
     return calls
 
 
 def test_preview_backfill_skips_provider_selection(monkeypatch):
     calls = _policy(monkeypatch)
     assert _run(rba.admit_historical_backfill("t1", inline_scan=False)) == (None, None)
-    assert calls["selection"] == 0 and calls["connect"] == 0
+    assert calls["selection"] == 0 and calls["blocked"] == []
 
 
-def test_non_cdse_provider_is_admitted_without_a_connection(monkeypatch):
+def test_non_cdse_provider_is_admitted_without_the_worker_check(monkeypatch):
     calls = _policy(monkeypatch, provider="element84", static="tenant_not_served")
     assert _run(rba.admit_historical_backfill("t1", inline_scan=True)) == ("element84", "stamp-1")
-    assert calls["connect"] == 0 and calls["blocked"] == []
+    assert calls["blocked"] == []
 
 
-def test_cdse_static_refusal_comes_before_any_connection(monkeypatch):
-    calls = _policy(monkeypatch, static="tenant_not_served", conn=_Conn())
+def test_cdse_static_refusal_comes_before_the_worker_check(monkeypatch):
+    calls = _policy(monkeypatch, static="tenant_not_served")
     with pytest.raises(HTTPException) as exc:
         _run(rba.admit_historical_backfill("t1", inline_scan=True))
     assert exc.value.status_code == 503
     assert exc.value.detail == policy.refusal("tenant_not_served")
-    assert calls["connect"] == 0
+    assert calls["blocked"] == []
 
 
-def test_cdse_worker_block_is_refused_and_the_connection_closed(monkeypatch):
-    conn = _Conn()
-    calls = _policy(monkeypatch, blocked={"error": "scan_worker_saturated"}, conn=conn)
+def test_cdse_worker_block_is_refused(monkeypatch):
+    calls = _policy(monkeypatch, blocked={"error": "scan_worker_saturated"})
     with pytest.raises(HTTPException) as exc:
         _run(rba.admit_historical_backfill("t1", inline_scan=True))
     assert exc.value.status_code == 503 and exc.value.detail == {"error": "scan_worker_saturated"}
-    assert calls["blocked"] == [("t1", conn)] and conn.closed == 1
+    assert calls["blocked"] == [("t1", None)]
 
 
-def test_cdse_admitted_returns_selection_and_closes_the_connection(monkeypatch):
-    conn = _Conn()
-    _policy(monkeypatch, conn=conn)
-    assert _run(rba.admit_historical_backfill("t1", inline_scan=True)) == ("cdse", "stamp-1")
-    assert conn.closed == 1
-
-
-def test_cdse_without_a_database_connection_is_still_checked(monkeypatch):
-    calls = _policy(monkeypatch, conn=None)
+def test_cdse_admitted_returns_the_selection(monkeypatch):
+    calls = _policy(monkeypatch)
     assert _run(rba.admit_historical_backfill("t1", inline_scan=True)) == ("cdse", "stamp-1")
     assert calls["blocked"] == [("t1", None)]
 

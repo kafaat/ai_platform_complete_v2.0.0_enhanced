@@ -27,8 +27,8 @@ TODAY = datetime.now(ZoneInfo("Asia/Aden")).date()
 AUTO = "water-balance-auto"
 
 
-def _ledger_zone_where_today_is_midday() -> str:
-    """A fixed-offset zone in which the current local date is ``TODAY``, near its noon.
+def _ledger_zone_where_today_is_midday(now: datetime | None = None) -> str:
+    """A fixed-offset zone in which the local date at ``now`` is ``TODAY``, near its noon.
 
     ``TODAY`` is fixed when the module is collected, while the worker reads the clock when it
     runs. A run whose collection and execution straddle midnight in Asia/Aden (21:00Z) used to
@@ -36,14 +36,44 @@ def _ledger_zone_where_today_is_midday() -> str:
     (lab finding on main 08becc45). Pointing ``WATER_LEDGER_TIMEZONE`` at this zone keeps the
     worker's date equal to ``TODAY`` and at least six hours from either midnight.
     """
-    now = datetime.now(UTC)
+    now = now or datetime.now(UTC)
     noon = datetime.combine(TODAY, time(12), UTC)
     # Real offsets run from UTC-12 to UTC+14; the clamp still leaves local time near noon.
     hours = max(-12, min(14, round((noon - now).total_seconds() / 3600)))
     zone = f"Etc/GMT{-hours:+d}"  # Etc/GMT signs are inverted: Etc/GMT-3 is UTC+3.
-    local = datetime.now(ZoneInfo(zone))
+    local = now.astimezone(ZoneInfo(zone))
     assert local.date() == TODAY and 6 <= local.hour <= 18, (zone, local, TODAY)
     return zone
+
+
+# Moments at which this module can be collected or run: from the start of TODAY in Asia/Aden
+# (21:00Z the day before) to past its end, when a run straddles midnight.
+_DAY_START = datetime.combine(TODAY - timedelta(days=1), time(21), UTC)
+_CLOCKS = {
+    "aden-day-start": _DAY_START,
+    "aden-noon": _DAY_START + timedelta(hours=12),
+    "aden-just-past-midnight": _DAY_START + timedelta(days=1, minutes=30),
+    "utc-day-end": datetime.combine(TODAY, time(23, 59), UTC),
+}
+
+
+@pytest.mark.parametrize("now", list(_CLOCKS.values()), ids=list(_CLOCKS))
+def test_ledger_zone_keeps_today_near_noon_at_every_collection_moment(now):
+    zone = _ledger_zone_where_today_is_midday(now)
+    local = now.astimezone(ZoneInfo(zone))
+    assert local.date() == TODAY and 6 <= local.hour <= 18
+
+
+def _freeze_clock(monkeypatch, now: datetime) -> None:
+    """Make ``datetime.datetime.now`` return ``now``; the worker imports ``datetime`` when called."""
+    import datetime as datetime_module
+
+    class _Frozen(datetime_module.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz) if tz else now.replace(tzinfo=None)
+
+    monkeypatch.setattr(datetime_module, "datetime", _Frozen)
 
 
 def _row(days=1, **overrides):
@@ -217,14 +247,20 @@ class _Pool:
 @pytest.mark.parametrize(
     "model,expected", [("era5", "reanalysis"), ("best_match", "model_archive")]
 )
+@pytest.mark.parametrize("clock", ["real", "aden-just-past-midnight"])
 async def test_real_worker_keeps_archive_and_forecast_provenance_at_sql_boundary(
-    monkeypatch, model, expected
+    monkeypatch, model, expected, clock
 ):
     from api.phase_runtime_workers import run_water_ledger_once
 
     monkeypatch.setenv("WATER_LEDGER_AUTO_ENABLED", "true")
     monkeypatch.setenv("WATER_DEFICIT_DECISION_BRIDGE_ENABLED", "false")
-    zone = _ledger_zone_where_today_is_midday()
+    # The frozen clock replays a run that straddles midnight in Asia/Aden, so the worker would
+    # date the ledger TODAY + 1 without the pinned zone. It fails on any clock if the pin goes.
+    now = None if clock == "real" else _CLOCKS[clock]
+    zone = _ledger_zone_where_today_is_midday(now)
+    if now is not None:
+        _freeze_clock(monkeypatch, now)
     monkeypatch.setenv("WATER_LEDGER_TIMEZONE", zone)
     requests = []
 
