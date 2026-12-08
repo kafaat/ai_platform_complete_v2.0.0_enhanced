@@ -1575,7 +1575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "112e83f64b1bbb2f4831f4977657a325f3af0cc311fac24ce3977c7d3fe7064b"
+          "content": "e5167668f035f92a06e4bb154c011db65a2dce4309f4adc9fa3678861ecf6094"
         }
       ],
       "name": "frontend/src/components/fieldview/EnergyLifecycleComparison.tsx",
@@ -1885,7 +1885,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cfa535f9db658f50c4b2025cdc34f07c8c34bda09dd88c1118b9cff3de658349"
+          "content": "b75e9227d289e80e632c20bdd4a99c537a387969ccac3b9750edca442f99761e"
         }
       ],
       "name": "frontend/src/components/fieldview/PumpingCostScenarioCard.test.tsx",
@@ -1895,7 +1895,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4e0e8189563de9fc9a8998457f8ff3d46345bb5a5a9a2706c09cde4abbc9c450"
+          "content": "436d49bb736fb44e83b01c492978368907e95656aa62b78c0670fee72676b509"
         }
       ],
       "name": "frontend/src/components/fieldview/PumpingCostScenarioCard.tsx",
@@ -4295,7 +4295,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9906637a39ce48e7884481661c3916f53b39c7a55a36311997ebe3a9e52d9dcb"
+          "content": "108df215dcc7cb082122b9d02df0cd88a0f9599f70c73851e5c570116df55620"
         }
       ],
       "name": "frontend/src/lib/energyLifecycleEvidence.test.ts",
@@ -4305,7 +4305,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9c5cc95a14592a1578aa4f1e655be12f367d533656455185229537c284be651a"
+          "content": "44e7d5c3697214d7a65c7c9374d5071ae03f64f30dbb77e91f48971691e1b4c5"
         }
       ],
       "name": "frontend/src/lib/energyLifecycleEvidence.ts",
@@ -5499,6 +5499,16 @@
         }
       ],
       "name": "frontend/src/lib/projectFile.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "eeb984c5336a182eb407e1092e4ebac0804a41576da1ed162e3ded1c855cbc63"
+        }
+      ],
+      "name": "frontend/src/lib/pumpingCostEvidence.ts",
       "type": "file"
     },
     {
@@ -7265,7 +7275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b0ee89f6ee9f4c7f2912e264fb9bfdd600750e4c232682dba81394da74f8e82d"
+          "content": "cf4aa595054dda25fb77b7c27ff11b0f10b32bde3f11f61f39007660effdec22"
         }
       ],
       "name": "frontend/src/sections/MapHub.tsx",
@@ -28415,7 +28425,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9ad9a1e24a07a8fa269c461abff4f327d4948377d61f0c4c27efe5fc3c54901c"
+          "content": "d6b9c06ed1b19e581686e8d793a4713c85cb7995105c00e176165bcd1032ccd1"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
@@ -29795,7 +29805,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5b1e32d21b450b09bd93d63a92d4be74a18d46e2df30e2d7e5f077c9dc8af5f3"
+          "content": "cda14fdedd4176333419d00ff2176d778ca704ad61718ad1642de88095da484a"
         }
       ],
       "name": "services/sahool-platform/api/routers/irrigation_mpc.py",
@@ -37715,7 +37725,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9d980efbbc336f5f845c5f8b1e40a5df1b206062d7fdd05461c8eae6c40f8da0"
+          "content": "85a7fc9ab94ff9e6b7558aaa6f5478e5a049eb42cf49255facdbf89bd32c55e0"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_mpc_hourly_recommendation_route.py",
@@ -37755,7 +37765,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4b8c0d5746df49cd05a8a75cfce026c7e33f67d0730d5edad3cc3c5dac9fafdc"
+          "content": "e6189cca4e42f2986cdcd9aa61876aba2f18b3c49cd7f47202638554222909c7"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
