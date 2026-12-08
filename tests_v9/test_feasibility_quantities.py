@@ -1036,3 +1036,23 @@ def test_farm180_rtk_network_lifecycle():
     assert farm.area_m2 - sum(areas) == pytest.approx(800000)
     assert len(digests) == 2
     assert len(set(reports.values())) == 4
+
+
+def test_lifecycle_explicit_field_binding_checks_inline_mpc_subject():
+    schedule = _schedule()
+    scenario = _scenario(_derived_grid(_mpc_period(schedule)))
+    scenario["expected_mpc_field_id"] = schedule["field_id"]
+    result = _evaluate(scenario)
+    assert result["options"][0]["quantity_provenance"]["derivation"]["periods"][0][
+        "subject"
+    ]["field_id"] == schedule["field_id"]
+    scenario["expected_mpc_field_id"] = "different-pivot"
+    with pytest.raises(ValidationError, match="MPC periods do not belong to expected_mpc_field_id"):
+        _evaluate(scenario)
+
+
+def test_lifecycle_explicit_mpc_field_binding_cannot_be_satisfied_by_manual_quantities():
+    scenario = _scenario()
+    scenario["expected_mpc_field_id"] = "field-1"
+    with pytest.raises(ValidationError, match="expected_mpc_field_id requires an MPC period"):
+        _evaluate(scenario)

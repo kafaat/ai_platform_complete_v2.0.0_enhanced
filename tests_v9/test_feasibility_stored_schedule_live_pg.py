@@ -619,3 +619,24 @@ async def test_an_unavailable_store_is_503_and_inline_or_manual_scenarios_never_
             if outage != "closed_pool":
                 live.main._DB_POOL = live.pool
                 await dead.close()
+
+
+@_needs_owner
+async def test_route_explicit_field_binding_checks_single_visible_stored_schedule(farm_scope_on):
+    """Both pivots are visible; a single wrong pivot must not size the selected field."""
+    async with _Platform() as live:
+        north, south = await live.seed_farm_scope()
+        for field in (north, south):
+            digest = await live.store(live.tenant, field)
+            scenario = _scenario_referencing(digest)
+            scenario["expected_mpc_field_id"] = field
+            response = await live.feasibility(live.tenant, scenario, role="owner")
+            assert response.status_code == 200, response.text
+            period = response.json()["lifecycle_scenario"]["options"][0][
+                "quantity_provenance"
+            ]["derivation"]["periods"][0]
+            assert period["subject"]["field_id"] == field
+            scenario["expected_mpc_field_id"] = south if field == north else north
+            response = await live.feasibility(live.tenant, scenario, role="owner")
+            assert response.status_code == 422, response.text
+            assert "MPC periods do not belong to expected_mpc_field_id" in response.text

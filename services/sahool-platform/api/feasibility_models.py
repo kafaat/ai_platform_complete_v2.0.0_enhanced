@@ -947,6 +947,8 @@ class LifecycleScenario(BaseModel):
     discount_rate: float = Field(ge=0, le=1)
     baseline: EnergySource
     options: list[SupplyOption] = Field(min_length=3, max_length=3)
+    # Optional binding for field-workspace consumers; generic/manual clients omit it.
+    expected_mpc_field_id: str | None = Field(default=None, min_length=1, pattern=r"\S")
     # Option-independent design quantities (earthworks cut/fill): priced once, costed
     # in every option.
     shared_quantity_items: list[QuantityItem] = Field(default_factory=list, max_length=500)
@@ -999,6 +1001,11 @@ class LifecycleScenario(BaseModel):
             raise ValueError(
                 "MPC periods must belong to one tenant and one field across lifecycle options"
             )
+        if self.expected_mpc_field_id is not None:
+            if any(field != self.expected_mpc_field_id for _, field in subjects):
+                raise ValueError("MPC periods do not belong to expected_mpc_field_id")
+            if not subjects and not self.stored_schedule_digests():
+                raise ValueError("expected_mpc_field_id requires an MPC period")
 
     def require_caller_tenant(self, tenant_id: str) -> None:
         """Refuse an MPC schedule (inline or stored) that names another tenant."""
