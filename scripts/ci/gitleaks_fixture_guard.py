@@ -142,6 +142,7 @@ def _git(root: Path, *args: str) -> None:
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=30,
     )
 
@@ -188,6 +189,7 @@ def run_guard(binary: str, config: Path) -> dict:
         [binary, "version"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=True,
         timeout=15,
     ).stdout.strip()
@@ -215,7 +217,9 @@ def run_guard(binary: str, config: Path) -> dict:
             "--no-color",
             "--log-level=error",
         ]
-        result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=120)
+        result = subprocess.run(
+            command, cwd=repo, capture_output=True, text=True, encoding="utf-8", timeout=120
+        )
         # Finding code 2 is expected: this corpus intentionally contains canaries.
         # A zero exit or malformed/missing report must never count as a pass.
         if result.returncode != 2 or not report.is_file():
