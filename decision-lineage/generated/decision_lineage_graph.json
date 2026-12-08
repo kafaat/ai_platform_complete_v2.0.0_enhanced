@@ -280,6 +280,7 @@
         "services/raster-service/raster_api_models.py",
         "services/raster-service/raster_app_lifecycle.py",
         "services/raster-service/raster_asset_persistence.py",
+        "services/raster-service/raster_backfill_admission.py",
         "services/raster-service/raster_cdse_processing.py",
         "services/raster-service/raster_cdse_tile_runtime.py",
         "services/raster-service/raster_cloud_mask_strategies.py",
@@ -578,7 +579,6 @@
         "services/sahool-platform/schemas/irrigation-contracts/v1.1-errata2/schema-catalog.json",
         "services/sahool-platform/smoke_e2e_test.py",
         "services/sahool-platform/storage/lite_store.py",
-        "services/sahool-platform/tests/_weather_service_routes.py",
         "services/sahool-platform/tests/test_adapt_apply_loop.py",
         "services/sahool-platform/tests/test_adapt_from_evidence.py",
         "services/sahool-platform/tests/test_agri_next_decision_support.py",
@@ -1843,7 +1843,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 446,
+      "evidence_count": 447,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2017,6 +2017,7 @@
         "services/raster-service/backfill_admission_policy.py",
         "services/raster-service/cloud_native_catalog.py",
         "services/raster-service/ndvi_revision_inventory.py",
+        "services/raster-service/raster_backfill_admission.py",
         "services/raster-service/raster_scene_model.py",
         "services/raster-service/routers/cdse_tiles.py",
         "services/raster-service/routers/fields.py",
@@ -3766,7 +3767,7 @@
         "shared/federated_agent_runtime.py"
       ],
       "source_evidence_count": 217,
-      "target_evidence_count": 446,
+      "target_evidence_count": 447,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3813,7 +3814,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 446,
+      "source_evidence_count": 447,
       "target_evidence_count": 52,
       "static_supported": true,
       "runtime_verified": false
@@ -4024,5 +4025,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "4bd8274c80f708662f715ca83387663a48c772d5f5b0e2555ecf95013dd66381"
+  "content_sha256": "e0f8074a893400b3a6a68a3fb3e83cb86be5ffe439a09112f50c8902dcfea14a"
 }
