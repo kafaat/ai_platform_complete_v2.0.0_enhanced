@@ -15,13 +15,13 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8003,
+    "files_scanned": 8004,
     "files_by_kind": {
       "backend": 1335,
       "database": 388,
       "governance": 92,
       "mobile": 427,
-      "other": 2291,
+      "other": 2292,
       "tests": 2865,
       "web": 605
     },
@@ -29,7 +29,7 @@
     "ambiguous_artifacts": 278,
     "files_by_reading": {
       "python_functional": 4383,
-      "raw": 3620
+      "raw": 3621
     },
     "test_dependency_files": 2204,
     "test_dependency_edges": 6145,
