@@ -65,6 +65,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "3ff3e3e52666a22faa7568584d1810f73ce93b2435290cc5e4c2e19afdf514e4"
+        }
+      ],
+      "name": "docker-compose.rag-profile.yml",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "94a623e5280a5ed69d0cb0cd04a5fc9ed879418118190cb5ffb6ac68a92086e8"
         }
       ],

@@ -34,6 +34,14 @@
       ],
       "purpose": "تراكبُ خوادم MCP فوق خدمات RAG/KG في v9."
     },
+    "docker-compose.rag-profile.yml": {
+      "role": "overlay",
+      "consumers": [
+        "docs/runbooks/RAG_VERSIONED_REINDEX.md",
+        "tests_v9/test_rag_profile_deployment_wiring.py"
+      ],
+      "purpose": "توصيل اختياري لملف تعريف استرجاع خارجي للقراءة فقط إلى rag-retrieval وحده؛ لا يغيّر سلطة الاسترجاع ولا يؤهل المحتوى."
+    },
     "docker-compose.runtime-verification.yml": {
       "role": "overlay",
       "consumers": [
