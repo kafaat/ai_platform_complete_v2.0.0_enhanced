@@ -3392,7 +3392,7 @@
       ]
     },
     "scripts/ci/path3_environment_preflight.py": {
-      "$counterexample": "PATH3-RUNTIME-PRODUCER-BINDINGS-INCOMPLETE-01: on main dca551603de623dfc78691ff6f0bc63705c06d75 the runtime-producer job of path3-runtime-verification.yml bound 5 of the 58 Compose variables that docker-compose.v9.yml requires. Running this preflight in static mode against main's workflow (sha256 284ed0b754596746…) and main's docker-compose.v9.yml returns PATH3_PREFLIGHT_BLOCKED required=58 missing_bindings=53 errors=59 (53 producer_binding_missing + 4 retired_alias_present: JWT_SECRET_KEY, NATS_PASSWORD, NATS_USER, POSTGRES_PASSWORD), rc=2. Without the gate the stack would start with unset secrets and the run would fail late, or pass on legacy aliases.",
+      "$counterexample": "PATH3-RUNTIME-PRODUCER-BINDINGS-INCOMPLETE-01: on main dca551603de623dfc78691ff6f0bc63705c06d75 the runtime-producer job of path3-runtime-verification.yml bound 5 of the 58 Compose variables that docker-compose.v9.yml requires. Running this preflight in static mode against main's workflow (sha256 284ed0b754596746…) and main's docker-compose.v9.yml returns PATH3_PREFLIGHT_BLOCKED required=58 missing_bindings=53 errors=59 (55 producer_binding_missing, namely the 53 missing Compose variables plus COMPOSE_PROJECT_NAME and SAHOOL_ENV that the workflow contract requires, + 4 retired_alias_present: JWT_SECRET_KEY, NATS_PASSWORD, NATS_USER, POSTGRES_PASSWORD), rc=2. Without the gate the stack would start with unset secrets and the run would fail late, or pass on legacy aliases.",
       "$impact": "merge",
       "$positive_witness": "test_complete_static_contract_passes_without_environment_values",
       "mutations": [
