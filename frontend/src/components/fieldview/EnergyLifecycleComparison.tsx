@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { kongApi } from '../../services/api/client';
-import { getAuthScope } from '../../lib/authStorage';
-import { bindLifecycleField, readLifecycleEvidence, type Comparison } from '../../lib/energyLifecycleEvidence';
+import { getAuthScope, getTenantId } from '../../lib/authStorage';
+import { attachStoredMpc, bindLifecycleField, canAttachStoredMpc, readLifecycleEvidence, type Comparison } from '../../lib/energyLifecycleEvidence';
 
 const labels = {grid:'الشبكة', diesel:'الديزل', solar:'الشمس'};
 const scopeLabels = {
@@ -37,7 +37,31 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId }
   const [comparison,setComparison]=useState<Comparison|null>(null);
   const [error,setError]=useState('');
   const revision=useRef(0);
+  const [loadingSchedule,setLoadingSchedule]=useState(false);
+  const schedulePending=useRef(false);
+  async function loadStoredSchedule(){
+    if(schedulePending.current || !fieldId || getAuthScope()!==authScope) return;
+    const request=++revision.current;
+    setError('');setComparison(null);
+    try {
+      const submitted=JSON.parse(input);
+      if(!canAttachStoredMpc(submitted,fieldId)) throw new Error('manual scenario required');
+      const tenantId=getTenantId();
+      schedulePending.current=true;setLoadingSchedule(true);
+      const {data}=await kongApi.post(`/api/v1/fields/${encodeURIComponent(fieldId)}/irrigation/mpc/hourly-recommendation`,
+        {horizon_hours:24,persist:true},{expectedAuthScope:authScope});
+      if(request!==revision.current || getAuthScope()!==authScope || getTenantId()!==tenantId) return;
+      const scenario=attachStoredMpc(submitted,data,fieldId,tenantId);
+      if(!scenario) throw new Error('missing persisted owner schedule');
+      setInput(JSON.stringify(scenario,null,2));
+    } catch {
+      if(request===revision.current && getAuthScope()===authScope) setError('تعذر ربط توصية الري المحفوظة. تحقق من بيانات الحقل والموسم ومن أن البدائل الثلاثة تستخدم كميات يدوية. لم تُستبدل المدخلات.');
+    } finally {
+      schedulePending.current=false;setLoadingSchedule(false);
+    }
+  }
   async function compare(){
+    if(schedulePending.current || getAuthScope()!==authScope) return;
     const request=++revision.current;
     setError('');setComparison(null);
     try {
@@ -59,7 +83,9 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId }
     <button type="button" onClick={()=>{revision.current++;setInput(JSON.stringify(template,null,2));setComparison(null);setError('');}}>تحميل قالب إدخال الأسعار</button>
     <label className="block">بنود الكميات والأسعار والافتراضات (JSON)
       <textarea dir="ltr" className="block w-full bg-slate-900" rows={8} value={input} onChange={e=>{revision.current++;setInput(e.target.value);setComparison(null);setError('');}}/></label>
-    <button type="button" disabled={!input.trim()} onClick={compare}>قارن تكاليف الطاقة</button>
+    {fieldId && <><p className="text-xs">يمكنك حفظ توصية ري للحقل لمدة 24 ساعة وربط بصمتها بالبدائل الثلاثة بدل كميات الماء والطاقة اليدوية. لا يُرسل أمر تشغيل، ولا يُعمَّم اليوم على السنة؛ الساعات الأخرى غير ممثلة.</p>
+      <button type="button" disabled={loadingSchedule || !input.trim()} onClick={loadStoredSchedule}>{loadingSchedule ? 'جارٍ حفظ التوصية' : 'احفظ توصية الحقل واربطها بالبدائل'}</button></>}
+    <button type="button" disabled={loadingSchedule || !input.trim()} onClick={compare}>قارن تكاليف الطاقة</button>
     {error && <p role="alert">{error}</p>}
     {comparison && <><p className="text-xs">هذه تقديرات من عروض الأسعار أو المحاكاة وليست قياسات أو تكاليف مسجلة.</p><table><caption>تقديرات بالعملة {comparison.currency}</caption><thead><tr>{['المصدر','تكلفة التأسيس','التشغيل السنوي','التكلفة المخصومة','العائد الإضافي %','مقارنة نطاق الطاقة'].map(x=><th key={x}>{x}</th>)}</tr></thead>
       <tbody>{comparison.options.map(r=><tr key={r.source}><th>{labels[r.source]}</th>{[r.capex,r.annual_opex,r.discounted_cost,r.incremental_roi_pct].map((n,i)=><td key={i}>{n==null?'—':n.toLocaleString('ar')}</td>)}<td>{scopeLabels[r.energyScopeComparison]}</td></tr>)}</tbody></table>

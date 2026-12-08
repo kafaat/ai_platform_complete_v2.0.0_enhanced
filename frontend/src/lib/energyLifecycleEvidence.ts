@@ -62,6 +62,31 @@ export function bindLifecycleField(submitted: unknown, fieldId?: string): Record
   return { ...submitted, expected_mpc_field_id: fieldId };
 }
 
+// Only replace manual quantities after the operator explicitly requests a stored recommendation.
+export function canAttachStoredMpc(submitted: unknown, fieldId?: string): boolean {
+  return !!fieldId?.trim() && record(submitted) && submitted.expected_mpc_field_id == null &&
+    Array.isArray(submitted.options) && submitted.options.length === 3 &&
+    energySources.every(source => submitted.options instanceof Array &&
+      submitted.options.filter(o => record(o) && o.source === source && o.derived_from == null).length === 1);
+}
+
+export function attachStoredMpc(submitted: unknown, schedule: unknown, fieldId: string, tenantId: string): Record<string, unknown> | null {
+  if (!canAttachStoredMpc(submitted, fieldId) || !record(submitted) || !Array.isArray(submitted.options) ||
+      !tenantId.trim() || !record(schedule) || schedule.tenant_id !== tenantId || schedule.field_id !== fieldId ||
+      typeof schedule.season_id !== 'string' || !schedule.season_id.trim() ||
+      schedule.facts_source !== 'server_owned_canonical_truth' || schedule.persistence_status !== 'persisted' ||
+      schedule.recommendation_only !== true || schedule.execution_allowed !== false ||
+      (schedule.status !== 'verified' && schedule.status !== 'degraded') || !digest(schedule.schedule_digest) ||
+      schedule.horizon_hours !== 24) return null;
+  return { ...submitted, expected_mpc_field_id: fieldId, options: submitted.options.map(option => ({
+    ...option, annual_delivered_m3: null, annual_energy_kwh: null,
+    derived_from: { method: 'representative_period_scaling.v1', periods: [{
+      source_kind: 'hourly_energy_aware_mpc', source_digest: schedule.schedule_digest,
+      source_ref: `mpc:${schedule.schedule_digest}`, represented_hours_per_year: schedule.horizon_hours,
+    }] },
+  })) };
+}
+
 // Even an older or incorrect API response must not display another field's MPC evidence.
 export function matchesLifecycleMpcField(period: Record<string, unknown>, expected: unknown): boolean {
   return period.source_kind !== 'hourly_energy_aware_mpc' || expected == null ||
