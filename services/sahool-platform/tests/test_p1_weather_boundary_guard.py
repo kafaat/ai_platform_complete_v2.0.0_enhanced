@@ -5,6 +5,8 @@ import json
 import re
 from pathlib import Path
 
+from _weather_service_routes import registered_routes
+
 ROOT = Path(__file__).resolve().parents[3]
 PLATFORM = ROOT / "services" / "sahool-platform"
 WEATHER_SERVICE_MAIN = ROOT / "services" / "weather-service" / "main.py"
@@ -172,15 +174,22 @@ def test_weather_service_runtime_contract_is_now_realized():
     required = [
         '"mode": "runtime"',
         '"implemented_runtime": True',
-        'app.get("/v1/weather/current")',
-        'app.get("/v1/weather/forecast")',
-        'app.get("/v1/weather/historical"',
-        'app.get("/v1/weather/operation-window")',
-        'app.get("/v1/weather/tile-data/{z}/{x}/{y}")',
-        'app.get("/v1/weather/wind-grid/{z}/{x}/{y}")',
-        'app.get("/contract")',
     ]
     missing = [marker for marker in required if marker not in text]
+    registered = registered_routes(WEATHER_SERVICE_MAIN)
+    missing += [
+        f"GET {path}"
+        for path in (
+            "/v1/weather/current",
+            "/v1/weather/forecast",
+            "/v1/weather/historical",
+            "/v1/weather/operation-window",
+            "/v1/weather/tile-data/{z}/{x}/{y}",
+            "/v1/weather/wind-grid/{z}/{x}/{y}",
+            "/contract",
+        )
+        if ("GET", path) not in registered
+    ]
     assert not missing, (
         "weather-service must expose the P3 runtime contract after realization: " + repr(missing)
     )
