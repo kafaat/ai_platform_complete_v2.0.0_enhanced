@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { bindLifecycleField, readLifecycleEvidence } from './energyLifecycleEvidence';
+import { attachStoredMpc, bindLifecycleField, canAttachStoredMpc, readLifecycleEvidence as readTenantLifecycleEvidence, scopeComparisonMatchesPeriods } from './energyLifecycleEvidence';
+
+// All calls model the tenant captured by the authenticated workspace.
+const readLifecycleEvidence = (data: unknown, areaHa: number, submitted: unknown, tenantId = 'tenant-a') =>
+  readTenantLifecycleEvidence(data, areaHa, submitted, tenantId);
 
 function fixture() {
   const options = ['grid', 'diesel', 'solar'].map(source => ({
@@ -68,7 +72,7 @@ describe('energy lifecycle simulation period evidence', () => {
       received_content_digest: 'd'.repeat(64), source_content_verified: !i,
       energy_scope: i ? 'booster_pump_only' : 'irrigation_capability_specific_energy',
       subject: i ? { plan_source_ref: 'reservoir-plan', start_at: '2026-11-02T00:00:00Z', status: 'pass' } :
-        { field_id: 'pivot-a', season_id: 'wheat-2026', horizon_start: '2026-11-01T00:00:00Z', solver_version: 'mpc-v1', status: 'verified' } }));
+        { tenant_id: 'tenant-a', field_id: 'pivot-a', season_id: 'wheat-2026', horizon_start: '2026-11-01T00:00:00Z', solver_version: 'mpc-v1', status: 'verified' } }));
     const basis = { method, derivation_digest: 'e'.repeat(64), source_digests: periods.map(p => p.source_digest),
       unverified_source_digests: ['c'.repeat(64)], caller_supplied_unverified_fields: {},
       limitations: ['inline_result_not_platform_verified', 'unrepresented_hours_assumed_zero_irrigation'] };
@@ -108,6 +112,28 @@ describe('energy lifecycle simulation period evidence', () => {
     Object.assign(f.derivation.periods[0], { subject });
     expect(readLifecycleEvidence(f.data, 50, scoped)).not.toBeNull();
   });
+  it.each(['tenant-b', '', null, undefined])('rejects a same-field MPC subject with tenant %s', tenant => {
+    const f = derivedFixture();
+    Object.assign(f.derivation.periods[0].subject, { tenant_id: tenant });
+    expect(readLifecycleEvidence(f.data, 50, bindLifecycleField(f.input, 'pivot-a'))).toBeNull();
+  });
+  it('binds the MPC subject to the authenticated tenant, not a tenant in editable JSON', () => {
+    const f = derivedFixture();
+    const scoped = bindLifecycleField(f.input, 'pivot-a');
+    expect(readLifecycleEvidence(f.data, 50, scoped, 'tenant-a')).not.toBeNull();
+    expect(readLifecycleEvidence(f.data, 50, { ...scoped, tenant_id: 'tenant-a' }, 'tenant-b')).toBeNull();
+    expect(readLifecycleEvidence(f.data, 50, scoped, '')).toBeNull();
+  });
+  it('applies tenant binding to inline MPC periods as well as stored references', () => {
+    const f = derivedFixture();
+    const input = f.input.options[0].derived_from as { periods: { result?: object }[] };
+    input.periods[0].result = { synthetic: true };
+    f.derivation.periods[0].source_custody = 'caller_supplied';
+    const scoped = bindLifecycleField(f.input, 'pivot-a');
+    expect(readLifecycleEvidence(f.data, 50, scoped)).not.toBeNull();
+    Object.assign(f.derivation.periods[0].subject, { tenant_id: 'tenant-b' });
+    expect(readLifecycleEvidence(f.data, 50, scoped)).toBeNull();
+  });
   it('consumes the owner field, season, horizon and energy boundary without inventing reservoir field identity', () => {
     const f = derivedFixture();
     const result = readLifecycleEvidence(f.data, 50, bindLifecycleField(f.input, 'pivot-a'));
@@ -117,6 +143,21 @@ describe('energy lifecycle simulation period evidence', () => {
       { energyScope: 'booster_pump_only', ownerSubject: { fieldId: null, seasonId: null,
         windowStart: '2026-11-02T00:00:00Z', solverVersion: null, planSourceRef: 'reservoir-plan', status: 'pass' } },
     ]);
+  });
+  it('consumes mixed owner periods and rejects an inconsistent ROI claim', () => {
+    const f = derivedFixture();
+    for (const row of f.data.lifecycle_scenario.options) {
+      Object.assign(row, { energy_scope_comparison: 'different_or_mixed_scope' });
+    }
+    const accepted = readLifecycleEvidence(f.data, 50, f.input);
+    expect(accepted?.options.map(row => row.energyScopeComparison)).toEqual([
+      'different_or_mixed_scope', 'different_or_mixed_scope', 'different_or_mixed_scope',
+    ]);
+    const row = f.data.lifecycle_scenario.options[1];
+    Object.assign(row, { energy_scope_comparison: 'manual_scope_unverified', incremental_roi_pct: 10 });
+    expect(readLifecycleEvidence(f.data, 50, f.input)).toBeNull();
+    Object.assign(row, { energy_scope_comparison: 'same_declared_scope', incremental_roi_pct: 10 });
+    expect(readLifecycleEvidence(f.data, 50, f.input)).toBeNull();
   });
   it('keeps an explicitly missing season unknown', () => {
     const f = derivedFixture();
@@ -205,8 +246,6 @@ describe('energy lifecycle capital evidence', () => {
 
 describe('owner energy scope comparison', () => {
   it.each([
-    ['same_declared_scope', 10, 'same_declared_scope', 10],
-    ['different_or_mixed_scope', null, 'different_or_mixed_scope', null],
     ['manual_scope_unverified', 10, 'manual_scope_unverified', 10],
     [undefined, 10, 'not_reported', null],
     [undefined, null, 'not_reported', null],
@@ -221,6 +260,8 @@ describe('owner energy scope comparison', () => {
   });
   it.each([
     ['different_or_mixed_scope', 10],
+    ['different_or_mixed_scope', null],
+    ['same_declared_scope', 10],
     ['made_up', null],
     [null, null],
     [{}, null],
@@ -230,5 +271,65 @@ describe('owner energy scope comparison', () => {
     Object.assign(row, { energy_scope_comparison: scope });
     row.incremental_roi_pct = roi;
     expect(readLifecycleEvidence(f.data, 50, f.input)).toBeNull();
+  });
+});
+
+describe('owner scope claim consistency with owner periods', () => {
+  const m = 'irrigation_capability_specific_energy';
+  const b = 'booster_pump_only';
+  it.each([
+    ['same_declared_scope', [], [], false],
+    ['same_declared_scope', [m,b], [m,b], false],
+    ['same_declared_scope', [m], [b], false],
+    ['manual_scope_unverified', [m,b], [], false],
+    ['manual_scope_unverified', [m], [m], false],
+    ['different_or_mixed_scope', [m], [m], false],
+    ['different_or_mixed_scope', [], [], false],
+    ['same_declared_scope', [m,m], [m], true],
+    ['different_or_mixed_scope', [m,b], [m,b], true],
+    ['different_or_mixed_scope', [m], [b], true],
+    ['manual_scope_unverified', [m], [], true],
+    ['manual_scope_unverified', [], [], true],
+    ['not_reported', [m,b], [m,b], true],
+  ] as const)('checks %s against %j and %j', (claim, baseline, row, expected) => {
+    expect(scopeComparisonMatchesPeriods(claim, baseline, row)).toBe(expected);
+  });
+});
+
+describe('stored MPC owner recommendation to quote workflow', () => {
+  const schedule = () => ({tenant_id:'tenant-a',field_id:'pivot-a',season_id:'wheat',
+    facts_source:'server_owned_canonical_truth',persistence_status:'persisted',recommendation_only:true,
+    execution_allowed:false,status:'verified',schedule_digest:'a'.repeat(64),horizon_hours:24});
+  it('links all three quotes by stored digest, preserving prices and representing only the simulated hours', () => {
+    const {input}=fixture();
+    const before=structuredClone(input);
+    const result=attachStoredMpc(input,schedule(),'pivot-a','tenant-a');
+    expect(result).toEqual({...input,expected_mpc_field_id:'pivot-a',options:input.options.map(option=>({
+      ...option,annual_delivered_m3:null,annual_energy_kwh:null,derived_from:{method:'representative_period_scaling.v1',periods:[{
+        source_kind:'hourly_energy_aware_mpc',source_digest:'a'.repeat(64),source_ref:'mpc:'+'a'.repeat(64),represented_hours_per_year:24,
+      }]},
+    }))});
+    expect(input).toEqual(before);
+  });
+  it.each([
+    ['field_id','pivot-b'],['tenant_id','tenant-b'],['season_id',''],['facts_source','caller'],
+    ['persistence_status','not_persisted'],['recommendation_only',false],['execution_allowed',true],
+    ['status','blocked'],['schedule_digest','bad'],['horizon_hours',48],
+  ])('refuses owner response with invalid %s',(key,value)=>{
+    expect(attachStoredMpc(fixture().input,{...schedule(),[String(key)]:value},'pivot-a','tenant-a')).toBeNull();
+  });
+  it('retains a degraded recommendation as a scenario, not an execution',()=>{
+    expect(attachStoredMpc(fixture().input,{...schedule(),status:'degraded'},'pivot-a','tenant-a')).not.toBeNull();
+  });
+  it('refuses to overwrite a previously derived scenario',()=>{
+    const {input}=fixture();input.options[1].derived_from={periods:[]};
+    expect(canAttachStoredMpc(input,'pivot-a')).toBe(false);
+    expect(attachStoredMpc(input,schedule(),'pivot-a','tenant-a')).toBeNull();
+  });
+  it('requires all distinct power options and an unambiguous selected field',()=>{
+    const {input}=fixture();input.options[1].source='grid';
+    expect(canAttachStoredMpc(input,'pivot-a')).toBe(false);
+    expect(canAttachStoredMpc({...fixture().input,expected_mpc_field_id:'pivot-b'},'pivot-a')).toBe(false);
+    expect(canAttachStoredMpc(fixture().input)).toBe(false);
   });
 });

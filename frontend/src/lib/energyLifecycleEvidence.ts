@@ -12,6 +12,16 @@ export function readLifecycleEnergyComparison(value: unknown, roi: number | null
   if (value === 'different_or_mixed_scope' && roi !== null) return null;
   return { energyScopeComparison: value, incremental_roi_pct: roi };
 }
+// Validate the owner's claim against the owner periods, without calculating costs or ROI.
+export function scopeComparisonMatchesPeriods(claim: EnergyScopeComparison, baseline: readonly EnergyScope[], candidate: readonly EnergyScope[]): boolean {
+  if (claim === 'not_reported') return true; // legacy response: ROI already withheld
+  const base = new Set(baseline);
+  const row = new Set(candidate);
+  const mixed = base.size > 1 || row.size > 1 || (base.size > 0 && row.size > 0 && [...base].some(scope => !row.has(scope)));
+  if (claim === 'different_or_mixed_scope') return mixed;
+  if (claim === 'manual_scope_unverified') return !mixed && (base.size === 0 || row.size === 0);
+  return !mixed && base.size === 1 && row.size === 1;
+}
 type PeriodSubject = { fieldId: string | null; seasonId: string | null; windowStart: string | null; solverVersion: string | null; planSourceRef: string | null; status: string | null };
 
 // Read the owner's actual period identity and energy boundary; never infer a season or pump scope.
@@ -52,10 +62,37 @@ export function bindLifecycleField(submitted: unknown, fieldId?: string): Record
   return { ...submitted, expected_mpc_field_id: fieldId };
 }
 
-// Even an older or incorrect API response must not display another field's MPC evidence.
-export function matchesLifecycleMpcField(period: Record<string, unknown>, expected: unknown): boolean {
-  return period.source_kind !== 'hourly_energy_aware_mpc' || expected == null ||
-    (typeof expected === 'string' && record(period.subject) && period.subject.field_id === expected);
+// Only replace manual quantities after the operator explicitly requests a stored recommendation.
+export function canAttachStoredMpc(submitted: unknown, fieldId?: string): boolean {
+  return !!fieldId?.trim() && record(submitted) && submitted.expected_mpc_field_id == null &&
+    Array.isArray(submitted.options) && submitted.options.length === 3 &&
+    energySources.every(source => submitted.options instanceof Array &&
+      submitted.options.filter(o => record(o) && o.source === source && o.derived_from == null).length === 1);
+}
+
+export function attachStoredMpc(submitted: unknown, schedule: unknown, fieldId: string, tenantId: string): Record<string, unknown> | null {
+  if (!canAttachStoredMpc(submitted, fieldId) || !record(submitted) || !Array.isArray(submitted.options) ||
+      !tenantId.trim() || !record(schedule) || schedule.tenant_id !== tenantId || schedule.field_id !== fieldId ||
+      typeof schedule.season_id !== 'string' || !schedule.season_id.trim() ||
+      schedule.facts_source !== 'server_owned_canonical_truth' || schedule.persistence_status !== 'persisted' ||
+      schedule.recommendation_only !== true || schedule.execution_allowed !== false ||
+      (schedule.status !== 'verified' && schedule.status !== 'degraded') || !digest(schedule.schedule_digest) ||
+      schedule.horizon_hours !== 24) return null;
+  return { ...submitted, expected_mpc_field_id: fieldId, options: submitted.options.map(option => ({
+    ...option, annual_delivered_m3: null, annual_energy_kwh: null,
+    derived_from: { method: 'representative_period_scaling.v1', periods: [{
+      source_kind: 'hourly_energy_aware_mpc', source_digest: schedule.schedule_digest,
+      source_ref: `mpc:${schedule.schedule_digest}`, represented_hours_per_year: schedule.horizon_hours,
+    }] },
+  })) };
+}
+
+// An MPC subject must match the authenticated tenant even when field identifiers coincide.
+export function matchesLifecycleMpcField(period: Record<string, unknown>, expected: unknown, expectedTenant: string): boolean {
+  return period.source_kind !== 'hourly_energy_aware_mpc' ||
+    (typeof expectedTenant === 'string' && !!expectedTenant.trim() && record(period.subject) &&
+      period.subject.tenant_id === expectedTenant &&
+      (expected == null || (typeof expected === 'string' && period.subject.field_id === expected)));
 }
 
 function quantity(v: unknown, assumption: unknown, derived: boolean, submitted: unknown): QuantityEvidence | null {
@@ -73,7 +110,7 @@ function sameJson(a: unknown, b: unknown): boolean {
   return Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => Object.prototype.hasOwnProperty.call(b, k) && sameJson(a[k], b[k]));
 }
 // Resolve the exact owner periods; a valid-looking digest alone does not bind a schedule.
-function derivationEvidence(provenance: Record<string, unknown>, submitted: unknown, water: QuantityEvidence, energy: QuantityEvidence, expectedField: unknown): DerivationEvidence | null {
+function derivationEvidence(provenance: Record<string, unknown>, submitted: unknown, water: QuantityEvidence, energy: QuantityEvidence, expectedField: unknown, expectedTenant: string): DerivationEvidence | null {
   const actual = provenance.derivation;
   if (!record(submitted) || !record(actual) || submitted.method !== 'representative_period_scaling.v1' ||
       actual.method !== submitted.method || !digest(actual.derivation_digest) ||
@@ -88,7 +125,7 @@ function derivationEvidence(provenance: Record<string, unknown>, submitted: unkn
     if (!record(row) || !digest(input.source_digest) || row.source_digest !== input.source_digest ||
         typeof input.source_ref !== 'string' || row.source_ref !== input.source_ref ||
         (row.source_kind !== 'hourly_energy_aware_mpc' && row.source_kind !== 'reservoir_booster_hourly_plan') ||
-        row.source_kind !== input.source_kind || !matchesLifecycleMpcField(row, expectedField) || !finite(row.represented_hours_per_year) ||
+        row.source_kind !== input.source_kind || !matchesLifecycleMpcField(row, expectedField, expectedTenant) || !finite(row.represented_hours_per_year) ||
         row.represented_hours_per_year !== input.represented_hours_per_year ||
         row.source_custody !== custody ||
         !digest(row.received_content_digest) || !(row.source_content_verified === null || typeof row.source_content_verified === 'boolean')) return null;
@@ -142,7 +179,7 @@ function capitalEvidence(actual: unknown, expected: Record<string, unknown>[]): 
 }
 
 // Consume the owner's provenance rather than interpreting a three-row table as proof.
-export function readLifecycleEvidence(data: unknown, areaHa: number, submitted: unknown): Comparison | null {
+export function readLifecycleEvidence(data: unknown, areaHa: number, submitted: unknown, expectedTenant: string): Comparison | null {
   if (!record(data) || data.area_ha !== areaHa || !record(submitted) || !Array.isArray(submitted.options)) return null;
   const result = data.lifecycle_scenario;
   if (!record(result) || typeof result.currency !== 'string' || result.currency !== submitted.currency ||
@@ -178,7 +215,7 @@ export function readLifecycleEvidence(data: unknown, areaHa: number, submitted: 
     const water = quantity(row.quantity_provenance.annual_delivered_m3, row.assumptions.annual_delivered_m3, derived, input.annual_delivered_m3);
     const energy = quantity(row.quantity_provenance.annual_energy_kwh, row.assumptions.annual_energy_kwh, derived, input.annual_energy_kwh);
     if (!water || !energy) return null;
-    const derivation = derived ? derivationEvidence(row.quantity_provenance, input.derived_from, water, energy, submitted.expected_mpc_field_id) : null;
+    const derivation = derived ? derivationEvidence(row.quantity_provenance, input.derived_from, water, energy, submitted.expected_mpc_field_id, expectedTenant) : null;
     if (derived && !derivation) return null;
     const energyComparison = readLifecycleEnergyComparison(row.energy_scope_comparison, row.incremental_roi_pct);
     if (!energyComparison) return null;
@@ -186,5 +223,9 @@ export function readLifecycleEvidence(data: unknown, areaHa: number, submitted: 
       comparableWaterService: row.comparable_water_service, capital: capital.slice(0, expected.length), capex: row.capex, annual_opex: row.annual_opex,
       discounted_cost: row.discounted_cost, ...energyComparison });
   }
+  const baseline = options.find(option => option.source === result.baseline);
+  if (!baseline) return null;
+  const scopes = (option: CostRow) => option.derivation?.periods.map(period => period.energyScope) ?? [];
+  if (!options.every(option => scopeComparisonMatchesPeriods(option.energyScopeComparison, scopes(baseline), scopes(option)))) return null;
   return { currency: result.currency, options, sharedCapital };
 }
