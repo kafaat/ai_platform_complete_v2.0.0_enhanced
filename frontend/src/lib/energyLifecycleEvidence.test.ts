@@ -303,7 +303,7 @@ describe('stored MPC owner recommendation to quote workflow', () => {
   it('links all three quotes by stored digest, preserving prices and representing only the simulated hours', () => {
     const {input}=fixture();
     const before=structuredClone(input);
-    const result=attachStoredMpc(input,schedule(),'pivot-a','tenant-a');
+    const result=attachStoredMpc(input,schedule(),'pivot-a','tenant-a','wheat');
     expect(result).toEqual({...input,expected_mpc_field_id:'pivot-a',options:input.options.map(option=>({
       ...option,annual_delivered_m3:null,annual_energy_kwh:null,derived_from:{method:'representative_period_scaling.v1',periods:[{
         source_kind:'hourly_energy_aware_mpc',source_digest:'a'.repeat(64),source_ref:'mpc:'+'a'.repeat(64),represented_hours_per_year:24,
@@ -312,19 +312,22 @@ describe('stored MPC owner recommendation to quote workflow', () => {
     expect(input).toEqual(before);
   });
   it.each([
-    ['field_id','pivot-b'],['tenant_id','tenant-b'],['season_id',''],['facts_source','caller'],
+    ['field_id','pivot-b'],['tenant_id','tenant-b'],['season_id',''],['season_id','previous-wheat'],['facts_source','caller'],
     ['persistence_status','not_persisted'],['recommendation_only',false],['execution_allowed',true],
     ['status','blocked'],['schedule_digest','bad'],['horizon_hours',48],
   ])('refuses owner response with invalid %s',(key,value)=>{
-    expect(attachStoredMpc(fixture().input,{...schedule(),[String(key)]:value},'pivot-a','tenant-a')).toBeNull();
+    expect(attachStoredMpc(fixture().input,{...schedule(),[String(key)]:value},'pivot-a','tenant-a','wheat')).toBeNull();
+  });
+  it.each([null, '', '  '])('refuses to link a recommendation without an active workspace season (%s)', seasonId => {
+    expect(attachStoredMpc(fixture().input,schedule(),'pivot-a','tenant-a',seasonId)).toBeNull();
   });
   it('retains a degraded recommendation as a scenario, not an execution',()=>{
-    expect(attachStoredMpc(fixture().input,{...schedule(),status:'degraded'},'pivot-a','tenant-a')).not.toBeNull();
+    expect(attachStoredMpc(fixture().input,{...schedule(),status:'degraded'},'pivot-a','tenant-a','wheat')).not.toBeNull();
   });
   it('refuses to overwrite a previously derived scenario',()=>{
     const {input}=fixture();input.options[1].derived_from={periods:[]};
     expect(canAttachStoredMpc(input,'pivot-a')).toBe(false);
-    expect(attachStoredMpc(input,schedule(),'pivot-a','tenant-a')).toBeNull();
+    expect(attachStoredMpc(input,schedule(),'pivot-a','tenant-a','wheat')).toBeNull();
   });
   it('requires all distinct power options and an unambiguous selected field',()=>{
     const {input}=fixture();input.options[1].source='grid';
