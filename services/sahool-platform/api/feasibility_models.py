@@ -1062,8 +1062,28 @@ class LifecycleScenario(BaseModel):
                     ),
                 }
             )
+        def declared_energy_scopes(row):
+            derivation = row["quantity_provenance"]["derivation"]
+            if not derivation:
+                return set()
+            return {period["energy_scope"] for period in derivation["periods"]}
+
         base = next(r for r in results if r["source"] == self.baseline)
+        base_scopes = declared_energy_scopes(base)
         for row in results:
+            scopes = declared_energy_scopes(row)
+            # Equal water does not establish an equal pumping-energy boundary.
+            if (
+                len(base_scopes) > 1
+                or len(scopes) > 1
+                or (base_scopes and scopes and base_scopes != scopes)
+            ):
+                energy_comparison = "different_or_mixed_scope"
+            elif not base_scopes or not scopes:
+                energy_comparison = "manual_scope_unverified"
+            else:
+                energy_comparison = "same_declared_scope"
+            row["energy_scope_comparison"] = energy_comparison
             same = same_water_service(
                 row["assumptions"]["annual_delivered_m3"],
                 base["assumptions"]["annual_delivered_m3"],
@@ -1072,7 +1092,7 @@ class LifecycleScenario(BaseModel):
             row["comparable_water_service"] = same
             row["incremental_roi_pct"] = (
                 100 * (base["undiscounted_cost"] - row["undiscounted_cost"]) / incremental
-                if same and incremental > 0
+                if same and energy_comparison != "different_or_mixed_scope" and incremental > 0
                 else None
             )
             if row["incremental_roi_pct"] is not None and not math.isfinite(
