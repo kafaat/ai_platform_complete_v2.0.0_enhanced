@@ -15,26 +15,26 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8017,
+    "files_scanned": 8002,
     "files_by_kind": {
       "backend": 1335,
       "database": 388,
       "governance": 92,
       "mobile": 427,
-      "other": 2299,
-      "tests": 2870,
-      "web": 606
+      "other": 2291,
+      "tests": 2865,
+      "web": 604
     },
-    "unmapped_artifacts": 3814,
+    "unmapped_artifacts": 3807,
     "ambiguous_artifacts": 278,
     "files_by_reading": {
-      "python_functional": 4391,
-      "raw": 3626
+      "python_functional": 4383,
+      "raw": 3619
     },
-    "test_dependency_files": 2214,
-    "test_dependency_edges": 6165,
-    "test_dependency_bounded_files": 1285,
-    "test_dependency_unresolved_relations": 606
+    "test_dependency_files": 2204,
+    "test_dependency_edges": 6141,
+    "test_dependency_bounded_files": 1283,
+    "test_dependency_unresolved_relations": 604
   },
   "capabilities": [
     {
@@ -12573,39 +12573,27 @@
           "score": 24
         },
         {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1292",
+          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1274",
           "score": 24
         },
         {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1379",
+          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1322",
           "score": 24
         },
         {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1470",
+          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1333",
           "score": 24
         },
         {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1551",
+          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1362",
           "score": 24
         },
         {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1599",
+          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1394",
           "score": 24
         },
         {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1610",
-          "score": 24
-        },
-        {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1639",
-          "score": 24
-        },
-        {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1671",
-          "score": 24
-        },
-        {
-          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1817",
+          "value": "sahool.> @ tests_v9/test_nats_least_privilege.py:1540",
           "score": 24
         },
         {
@@ -12617,7 +12605,7 @@
           "score": 24
         },
         {
-          "value": "sahool.actuator.dispatch.requested @ tests_v9/test_nats_least_privilege.py:1646",
+          "value": "sahool.actuator.dispatch.requested @ tests_v9/test_nats_least_privilege.py:1369",
           "score": 24
         },
         {
@@ -12637,15 +12625,15 @@
           "score": 24
         },
         {
-          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:1674",
+          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:1397",
           "score": 24
         },
         {
-          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:1743",
+          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:1466",
           "score": 24
         },
         {
-          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:1777",
+          "value": "sahool.events.> @ tests_v9/test_nats_least_privilege.py:1500",
           "score": 24
         },
         {
@@ -12677,11 +12665,11 @@
           "score": 24
         },
         {
-          "value": "sahool.events.forged @ tests_v9/test_nats_least_privilege.py:1648",
+          "value": "sahool.events.forged @ tests_v9/test_nats_least_privilege.py:1371",
           "score": 24
         },
         {
-          "value": "sahool.events.forged @ tests_v9/test_nats_least_privilege.py:1649",
+          "value": "sahool.events.forged @ tests_v9/test_nats_least_privilege.py:1372",
           "score": 24
         },
         {
@@ -12693,11 +12681,11 @@
           "score": 24
         },
         {
-          "value": "sahool.events.season.closed @ tests_v9/test_nats_least_privilege.py:1781",
+          "value": "sahool.events.season.closed @ tests_v9/test_nats_least_privilege.py:1504",
           "score": 24
         },
         {
-          "value": "sahool.events.task.assigned @ tests_v9/test_nats_least_privilege.py:1841",
+          "value": "sahool.events.task.assigned @ tests_v9/test_nats_least_privilege.py:1564",
           "score": 24
         },
         {
@@ -12877,35 +12865,35 @@
           "score": 17
         },
         {
-          "value": "irrigation.execution.completed @ services/sahool-platform/workers/canonical_execution_learning_worker.py:373",
+          "value": "irrigation.execution.completed @ services/sahool-platform/workers/canonical_execution_learning_worker.py:316",
           "score": 15
         },
         {
-          "value": "irrigation.execution.completed @ services/sahool-platform/workers/canonical_execution_learning_worker.py:377",
+          "value": "irrigation.execution.completed @ services/sahool-platform/workers/canonical_execution_learning_worker.py:320",
           "score": 15
         },
         {
-          "value": "irrigation.execution.completed @ services/sahool-platform/workers/canonical_execution_learning_worker.py:488",
+          "value": "irrigation.execution.completed @ services/sahool-platform/workers/canonical_execution_learning_worker.py:421",
           "score": 15
         },
         {
-          "value": "sahool.dlq.canonical_execution_learning @ services/sahool-platform/workers/canonical_execution_learning_worker.py:516",
+          "value": "sahool.dlq.canonical_execution_learning @ services/sahool-platform/workers/canonical_execution_learning_worker.py:449",
           "score": 15
         },
         {
-          "value": "sahool.dlq.canonical_execution_learning @ services/sahool-platform/workers/canonical_execution_learning_worker.py:82",
+          "value": "sahool.dlq.canonical_execution_learning @ services/sahool-platform/workers/canonical_execution_learning_worker.py:81",
           "score": 15
         },
         {
-          "value": "sahool.events.agronomy.projection.requested @ services/sahool-platform/workers/canonical_execution_learning_worker.py:69",
+          "value": "sahool.events.agronomy.projection.requested @ services/sahool-platform/workers/canonical_execution_learning_worker.py:68",
           "score": 15
         },
         {
-          "value": "sahool.events.irrigation.execution.completed @ services/sahool-platform/workers/canonical_execution_learning_worker.py:67",
+          "value": "sahool.events.irrigation.execution.completed @ services/sahool-platform/workers/canonical_execution_learning_worker.py:66",
           "score": 15
         },
         {
-          "value": "sahool.events.season.closed @ services/sahool-platform/workers/canonical_execution_learning_worker.py:68",
+          "value": "sahool.events.season.closed @ services/sahool-platform/workers/canonical_execution_learning_worker.py:67",
           "score": 15
         },
         {
@@ -12934,6 +12922,18 @@
         },
         {
           "value": "sahool.bogus.undocumented @ tests_v9/test_nats_publisher_coverage.py:60",
+          "score": 14
+        },
+        {
+          "value": "sahool.bogus.undocumented @ tests_v9/test_nats_publisher_coverage.py:64",
+          "score": 14
+        },
+        {
+          "value": "sahool.dlq.canonical_execution_learning @ event_publish_contracts.yaml:150",
+          "score": 14
+        },
+        {
+          "value": "sahool.dlq.irrigation_dispatch_relay @ event_publish_contracts.yaml:155",
           "score": 14
         }
       ],
@@ -13505,7 +13505,7 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_truncated": {
-        "events": 88
+        "events": 85
       },
       "evidence_counts": {
         "backend": 8,
@@ -35124,10 +35124,6 @@
       "kind": "web"
     },
     {
-      "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.carrier.test.tsx",
-      "kind": "web"
-    },
-    {
       "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.tsx",
       "kind": "web"
     },
@@ -36025,18 +36021,6 @@
     },
     {
       "path": "frontend/src/lib/driftZones.ts",
-      "kind": "web"
-    },
-    {
-      "path": "frontend/src/lib/energyLifecycleEvidence.carrier.test.ts",
-      "kind": "tests"
-    },
-    {
-      "path": "frontend/src/lib/energyLifecycleEvidence.test.ts",
-      "kind": "tests"
-    },
-    {
-      "path": "frontend/src/lib/energyLifecycleEvidence.ts",
       "kind": "web"
     },
     {
@@ -47308,10 +47292,6 @@
       "kind": "tests"
     },
     {
-      "path": "tests_v9/test_feasibility_energy_scope_asymmetry.py",
-      "kind": "tests"
-    },
-    {
       "path": "tests_v9/test_feature_flags_smoke.py",
       "kind": "tests"
     },
@@ -47573,10 +47553,6 @@
     },
     {
       "path": "tests_v9/test_gitleaks_allowlist_scope.py",
-      "kind": "tests"
-    },
-    {
-      "path": "tests_v9/test_gitleaks_fixture_guard.py",
       "kind": "tests"
     },
     {
@@ -49101,10 +49077,6 @@
     },
     {
       "path": "tests_v9/test_secret_guard.py",
-      "kind": "tests"
-    },
-    {
-      "path": "tests_v9/test_secret_history_fixture_controls_workflow.py",
       "kind": "tests"
     },
     {
@@ -82562,12 +82534,12 @@
         {
           "source": "scripts/ci/architecture_graph.py",
           "kind": "loader",
-          "line": 14
+          "line": 13
         },
         {
           "source": "scripts/ci/architecture_graph.py",
           "kind": "source_read",
-          "line": 15
+          "line": 14
         }
       ],
       "unresolved": []
@@ -85473,17 +85445,12 @@
         {
           "source": "scripts/check_compose_host_ports.py",
           "kind": "loader",
-          "line": 24
+          "line": 22
         },
         {
           "source": "scripts/check_compose_host_ports.py",
           "kind": "source_read",
-          "line": 23
-        },
-        {
-          "source": "scripts/ci/compose_yaml.py",
-          "kind": "import",
-          "line": 18
+          "line": 21
         }
       ],
       "unresolved": []
@@ -85701,114 +85668,73 @@
         "directory_reference",
         "reads_repository_data_file",
         "subprocess",
-        "tree_wide_scan",
         "unresolved_dynamic_relation"
       ],
       "edges": [
         {
           "source": "scripts/ci/codecov_coverage_guard.py",
           "kind": "import",
-          "line": 18
-        },
-        {
-          "source": "scripts/ci/codecov_coverage_guard.py",
-          "kind": "source_read",
-          "line": 401
+          "line": 17
         },
         {
           "source": "services/auth/routers/invitations.py",
           "kind": "source_read",
-          "line": 182
+          "line": 180
         },
         {
           "source": "services/auth/routers/users.py",
           "kind": "source_read",
-          "line": 181
+          "line": 179
         },
         {
           "source": "services/auth/session_tokens.py",
           "kind": "source_read",
-          "line": 183
+          "line": 181
         },
         {
           "source": "services/decision-service/main.py",
           "kind": "source_read",
-          "line": 824
+          "line": 465
         },
         {
           "source": "services/sahool-platform/api/routers/security_audit.py",
           "kind": "source_read",
-          "line": 184
-        },
-        {
-          "source": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
-          "kind": "source_read",
-          "line": 267
+          "line": 182
         },
         {
           "source": "services/soil-service/plan_copy_store.py",
           "kind": "source_read",
-          "line": 187
+          "line": 185
         },
         {
           "source": "services/vegetation-analysis-service/anomaly_store_pg.py",
           "kind": "source_read",
-          "line": 186
-        },
-        {
-          "source": "tests/architecture/test_notification_rollout_postgres_image.py",
-          "kind": "source_read",
-          "line": 275
+          "line": 184
         },
         {
           "source": "tests_v9/test_auth_admin_authz_live_pg_redis.py",
           "kind": "source_read",
-          "line": 135
+          "line": 133
         },
         {
           "source": "tests_v9/test_auth_admin_tenant_scope_live_pg.py",
           "kind": "source_read",
-          "line": 134
+          "line": 132
         },
         {
           "source": "tests_v9/test_mfa_hardening_integration_v29_5.py",
           "kind": "source_read",
-          "line": 133
-        },
-        {
-          "source": "tests_v9/test_nats_least_privilege.py",
-          "kind": "source_read",
-          "line": 281
-        },
-        {
-          "source": "tests_v9/test_nats_password_expansion.py",
-          "kind": "source_read",
-          "line": 282
-        },
-        {
-          "source": "tests_v9/test_notification_delivery_reliability.py",
-          "kind": "source_read",
-          "line": 273
-        },
-        {
-          "source": "tests_v9/test_notification_queue_rollout.py",
-          "kind": "source_read",
-          "line": 272
-        },
-        {
-          "source": "tests_v9/test_notification_subjects_prefix.py",
-          "kind": "source_read",
-          "line": 274
+          "line": 131
         },
         {
           "source": "tests_v9/test_platform_denial_log_scope_live.py",
           "kind": "source_read",
-          "line": 136
+          "line": 134
         }
       ],
       "unresolved": [
         {
-          "line": 782,
+          "line": 423,
           "call": "run_path"
         }
       ]
@@ -86024,101 +85950,23 @@
       ]
     },
     {
-      "test": "tests_v9/test_compose_odoo_db_separation.py",
-      "bounded": false,
-      "unbounded_reasons": [
-        "directory_reference",
-        "tree_wide_scan"
-      ],
-      "edges": [
-        {
-          "source": "scripts/ci/compose_yaml.py",
-          "kind": "import",
-          "line": 29
-        }
-      ],
-      "unresolved": []
-    },
-    {
-      "test": "tests_v9/test_compose_redis_health.py",
-      "bounded": false,
-      "unbounded_reasons": [
-        "reads_repository_data_file",
-        "tree_wide_scan"
-      ],
-      "edges": [
-        {
-          "source": "scripts/ci/compose_yaml.py",
-          "kind": "import",
-          "line": 27
-        }
-      ],
-      "unresolved": []
-    },
-    {
       "test": "tests_v9/test_compose_roster_guard.py",
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
         "reads_repository_data_file",
-        "subprocess",
-        "unresolved_dynamic_relation"
+        "subprocess"
       ],
       "edges": [
         {
           "source": "scripts/ci/compose_roster_guard.py",
           "kind": "loader",
-          "line": 38
+          "line": 36
         },
         {
           "source": "scripts/ci/compose_roster_guard.py",
           "kind": "source_read",
-          "line": 22
-        },
-        {
-          "source": "scripts/ci/path3_runtime_activation.py",
-          "kind": "source_read",
-          "line": 84
-        }
-      ],
-      "unresolved": [
-        {
-          "line": 141,
-          "import": "path3_environment_preflight"
-        },
-        {
-          "line": 142,
-          "import": "compose_yaml"
-        }
-      ]
-    },
-    {
-      "test": "tests_v9/test_compose_security_audit.py",
-      "bounded": false,
-      "unbounded_reasons": [
-        "tree_wide_scan"
-      ],
-      "edges": [
-        {
-          "source": "scripts/ci/compose_yaml.py",
-          "kind": "import",
           "line": 20
-        }
-      ],
-      "unresolved": []
-    },
-    {
-      "test": "tests_v9/test_compose_services_are_declared_as_services.py",
-      "bounded": false,
-      "unbounded_reasons": [
-        "reads_repository_data_file",
-        "tree_wide_scan"
-      ],
-      "edges": [
-        {
-          "source": "scripts/ci/compose_yaml.py",
-          "kind": "import",
-          "line": 23
         }
       ],
       "unresolved": []
@@ -86249,11 +86097,6 @@
       ],
       "edges": [
         {
-          "source": "scripts/ci/compose_yaml.py",
-          "kind": "import",
-          "line": 51
-        },
-        {
           "source": "scripts/ci/container_command_path_guard.py",
           "kind": "loader",
           "line": 30
@@ -86266,17 +86109,17 @@
         {
           "source": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "source_read",
-          "line": 83
+          "line": 81
         },
         {
           "source": "services/weather-signal-engine/worker_health_probe.py",
           "kind": "source_read",
-          "line": 114
+          "line": 112
         },
         {
           "source": "shared/wofost/engine.py",
           "kind": "source_read",
-          "line": 108
+          "line": 106
         }
       ],
       "unresolved": []
@@ -90007,19 +89850,6 @@
       "unresolved": []
     },
     {
-      "test": "tests_v9/test_feasibility_energy_scope_asymmetry.py",
-      "bounded": true,
-      "unbounded_reasons": [],
-      "edges": [
-        {
-          "source": "tests_v9/test_feasibility_quantities.py",
-          "kind": "import",
-          "line": 27
-        }
-      ],
-      "unresolved": []
-    },
-    {
       "test": "tests_v9/test_feasibility_quantities.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -90032,22 +89862,22 @@
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 861
+          "line": 788
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 862
+          "line": 789
         },
         {
           "source": "services/sahool-platform/api/routers/economics.py",
           "kind": "import",
-          "line": 862
+          "line": 789
         },
         {
           "source": "shared/precision_agriculture/earthworks.py",
           "kind": "import",
-          "line": 886
+          "line": 813
         },
         {
           "source": "tests_v9/test_farmland_p1_network.py",
@@ -91917,19 +91747,14 @@
       ],
       "edges": [
         {
-          "source": "scripts/ci/compose_yaml.py",
-          "kind": "import",
-          "line": 20
-        },
-        {
           "source": "services/raster-service/object_store.py",
           "kind": "source_read",
-          "line": 27
+          "line": 24
         },
         {
           "source": "shared/storage/gdal_s3_env_gate.py",
           "kind": "source_read",
-          "line": 28
+          "line": 25
         }
       ],
       "unresolved": []
@@ -92090,21 +91915,6 @@
           "source": "scripts/ci/github_actions_security_guard.py",
           "kind": "source_read",
           "line": 9
-        }
-      ],
-      "unresolved": []
-    },
-    {
-      "test": "tests_v9/test_gitleaks_fixture_guard.py",
-      "bounded": false,
-      "unbounded_reasons": [
-        "subprocess"
-      ],
-      "edges": [
-        {
-          "source": "scripts/ci/gitleaks_fixture_guard.py",
-          "kind": "source_read",
-          "line": 19
         }
       ],
       "unresolved": []
@@ -96227,19 +96037,14 @@
       ],
       "edges": [
         {
-          "source": "scripts/ci/compose_yaml.py",
-          "kind": "import",
-          "line": 26
-        },
-        {
           "source": "scripts/ci/minio_s3_contract_gate.py",
           "kind": "loader",
-          "line": 37
+          "line": 35
         },
         {
           "source": "scripts/ci/minio_s3_contract_gate.py",
           "kind": "source_read",
-          "line": 38
+          "line": 36
         }
       ],
       "unresolved": []
@@ -97267,22 +97072,6 @@
       ]
     },
     {
-      "test": "tests_v9/test_ollama_image_matches_v9_pin.py",
-      "bounded": false,
-      "unbounded_reasons": [
-        "reads_repository_data_file",
-        "tree_wide_scan"
-      ],
-      "edges": [
-        {
-          "source": "scripts/ci/compose_yaml.py",
-          "kind": "import",
-          "line": 17
-        }
-      ],
-      "unresolved": []
-    },
-    {
       "test": "tests_v9/test_ollama_model_provisioning.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -98299,17 +98088,17 @@
         {
           "source": "scripts/ci/platform_module_reachability_guard.py",
           "kind": "loader",
-          "line": 31
+          "line": 30
         },
         {
           "source": "scripts/ci/platform_module_reachability_guard.py",
           "kind": "source_read",
-          "line": 27
+          "line": 26
         },
         {
           "source": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "source_read",
-          "line": 121
+          "line": 120
         }
       ],
       "unresolved": []
@@ -101429,22 +101218,6 @@
       "unresolved": []
     },
     {
-      "test": "tests_v9/test_redis_password_wiring.py",
-      "bounded": false,
-      "unbounded_reasons": [
-        "reads_repository_data_file",
-        "tree_wide_scan"
-      ],
-      "edges": [
-        {
-          "source": "scripts/ci/compose_yaml.py",
-          "kind": "import",
-          "line": 35
-        }
-      ],
-      "unresolved": []
-    },
-    {
       "test": "tests_v9/test_reference_approval_manifest.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -104069,24 +103842,6 @@
       "unresolved": []
     },
     {
-      "test": "tests_v9/test_secret_history_fixture_controls_workflow.py",
-      "bounded": true,
-      "unbounded_reasons": [],
-      "edges": [
-        {
-          "source": "scripts/ci/secret_history_scan_guard.py",
-          "kind": "loader",
-          "line": 17
-        },
-        {
-          "source": "scripts/ci/secret_history_scan_guard.py",
-          "kind": "source_read",
-          "line": 18
-        }
-      ],
-      "unresolved": []
-    },
-    {
       "test": "tests_v9/test_security.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -104408,22 +104163,6 @@
           "source": "shared/mlops/runtime.py",
           "kind": "import",
           "line": 149
-        }
-      ],
-      "unresolved": []
-    },
-    {
-      "test": "tests_v9/test_service_endpoint_drift_guard.py",
-      "bounded": false,
-      "unbounded_reasons": [
-        "reads_repository_data_file",
-        "tree_wide_scan"
-      ],
-      "edges": [
-        {
-          "source": "scripts/ci/compose_yaml.py",
-          "kind": "import",
-          "line": 22
         }
       ],
       "unresolved": []
