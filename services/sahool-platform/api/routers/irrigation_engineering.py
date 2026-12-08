@@ -20,6 +20,10 @@ from api.irrigation_commissioning_runtime import (
     authorize_execution,
     build_commissioning_certificate,
 )
+from api.irrigation_commissioning_store import (
+    CURRENT_CERTIFICATE_SQL,
+    persist_commissioning_certificate,
+)
 from api.irrigation_engineering_workspace import (
     EngineeringResult,
     InteractiveIrrigationCalculationRequest,
@@ -119,66 +123,8 @@ async def issue_commissioning_certificate(
     certificate = build_commissioning_certificate(req)
     try:
         async with tenant_connection(user) as conn:
-            if certificate.status.value in ("pass", "degraded"):
-                # uq_irrigation_commissioning_one_current (v186) holds one pass/degraded row per
-                # system. The current read takes the newest version only, so an older operational
-                # row is history: retire it in this transaction, or a repaired system (pass, then
-                # fail, then pass) can never be certified again (409). Older versions only, so an
-                # out-of-order older pass still conflicts with a newer one.
-                await conn.execute(
-                    """UPDATE irrigation_commissioning_certificates_v2
-                          SET status = 'superseded'
-                        WHERE tenant_id = $1::uuid AND system_id = $2
-                          AND status IN ('pass','degraded')
-                          AND commissioning_version < $3""",
-                    str(user.tenant_id),
-                    certificate.system_id,
-                    certificate.commissioning_version,
-                )
-            await conn.execute(
-                """INSERT INTO irrigation_commissioning_certificates_v2 (
-                       certificate_id, tenant_id, field_id, season_id, system_id,
-                       machine_id, pump_id, controller_id, specification_version,
-                       specification_digest, capability_graph_digest, commissioning_version,
-                       status, tested_at, valid_until, flow_curve_digest,
-                       pressure_curve_digest, power_curve_digest, safety_interlocks,
-                       execution_limits, permitted_execution_modes, blocking_failures,
-                       warnings, snapshot, certificate_digest, issued_by, reviewed_by,
-                       supersedes_certificate_id
-                   ) VALUES (
-                       $1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-                       $13, $14, $15, $16, $17, $18, $19::jsonb, $20::jsonb,
-                       $21::jsonb, $22::jsonb, $23::jsonb, $24::jsonb, $25,
-                       $26::uuid, $27::uuid, $28
-                   )""",
-                certificate.certificate_id,
-                str(user.tenant_id),
-                certificate.field_id,
-                certificate.season_id,
-                certificate.system_id,
-                certificate.machine_id,
-                certificate.pump_id,
-                certificate.controller_id,
-                req.specification_version,
-                certificate.specification_digest,
-                certificate.capability_graph_digest,
-                certificate.commissioning_version,
-                certificate.status.value,
-                certificate.tested_at,
-                certificate.valid_until,
-                certificate.flow_curve_digest,
-                certificate.pressure_curve_digest,
-                certificate.power_curve_digest,
-                json.dumps(certificate.safety_interlocks),
-                json.dumps(certificate.execution_limits),
-                json.dumps(certificate.permitted_execution_modes),
-                json.dumps(certificate.blocking_failures),
-                json.dumps(certificate.warnings),
-                certificate.model_dump_json(),
-                certificate.certificate_digest,
-                certificate.issued_by,
-                certificate.reviewed_by,
-                certificate.supersedes_certificate_id,
+            await persist_commissioning_certificate(
+                conn, str(user.tenant_id), certificate, req.specification_version
             )
     except Exception as exc:
         # Preserve conflict semantics for duplicate version/digest; do not claim persistence.
@@ -197,15 +143,7 @@ async def get_current_commissioning_certificate(
 ) -> CommissioningCertificate:
     async with tenant_connection(user) as conn:
         row = await conn.fetchrow(
-            """SELECT snapshot
-               FROM (
-                   SELECT snapshot, status, valid_until
-                   FROM irrigation_commissioning_certificates_v2
-                   WHERE tenant_id = $1::uuid AND system_id = $2
-                   ORDER BY commissioning_version DESC, created_at DESC
-                   LIMIT 1
-               ) AS latest
-               WHERE status IN ('pass','degraded') AND valid_until > NOW()""",
+            CURRENT_CERTIFICATE_SQL,
             str(user.tenant_id),
             system_id,
         )

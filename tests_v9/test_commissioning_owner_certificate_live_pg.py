@@ -358,3 +358,23 @@ def test_an_older_pass_still_conflicts_with_a_newer_one(live):
     code, statuses = asyncio.run(live.run(steps))
     assert code == 409
     assert statuses == {2: "pass"}
+
+
+def test_an_owner_read_failure_other_than_404_is_not_read_as_no_certificate(live, monkeypatch):
+    """Only 404 (no valid certificate) means "not current". Any other failure of the owner read
+    must reach the caller, not be swallowed into an unauthorized-but-successful answer, and the
+    kernel must not run (hospital note on #1782)."""
+    from api.routers import irrigation_engineering as engineering
+
+    async def broken(system_id, user):
+        raise HTTPException(status_code=503, detail="owner read unavailable")
+
+    async def steps():
+        cert = await live.issue(1)
+        monkeypatch.setattr(engineering, "get_current_commissioning_certificate", broken)
+        with pytest.raises(HTTPException) as exc:
+            await live.authorize(cert)
+        return exc.value.status_code
+
+    assert asyncio.run(live.run(steps)) == 503
+    assert live.handed == []
