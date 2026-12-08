@@ -658,6 +658,7 @@ def test_legacy_manual_scenario_is_unchanged():
         420,
     )
     assert solar["incremental_roi_pct"] == pytest.approx(100 / 300 * 100)
+    assert solar["energy_scope_comparison"] == "manual_scope_unverified"
     assert set(grid["assumptions"]) == {
         "source",
         "source_ref",
@@ -680,6 +681,7 @@ def test_derived_and_manual_options_compare_on_the_same_water_service():
     report = _evaluate(scenario)
     assert all(row["comparable_water_service"] for row in report["options"])
     assert report["options"][2]["incremental_roi_pct"] is not None
+    assert report["options"][2]["energy_scope_comparison"] == "same_declared_scope"
 
 
 def _manual_and_derived(derived_grid: dict, manual_m3: float) -> dict:
@@ -1056,3 +1058,51 @@ def test_lifecycle_explicit_mpc_field_binding_cannot_be_satisfied_by_manual_quan
     scenario["expected_mpc_field_id"] = "field-1"
     with pytest.raises(ValidationError, match="expected_mpc_field_id requires an MPC period"):
         _evaluate(scenario)
+
+
+@pytest.mark.parametrize("booster_baseline", [False, True])
+def test_equal_water_does_not_make_mpc_and_booster_energy_comparable(booster_baseline):
+    schedule = _schedule()
+    network = _network_result()
+    mpc = _mpc_period(schedule, hours=24)
+    booster = {
+        "source_kind": "reservoir_booster_hourly_plan",
+        "source_digest": network["content_digest"],
+        "source_ref": "synthetic booster-only window",
+        "represented_hours_per_year": 24,
+        "result": network,
+    }
+    first, second = (booster, mpc) if booster_baseline else (mpc, booster)
+    scenario = _scenario(_derived_grid(first))
+    scenario["options"][2] = _option("solar", 400, 0, derived_from=_derivation(second))
+    grid, _, solar = _evaluate(scenario)["options"]
+    assert grid["assumptions"]["annual_delivered_m3"] == pytest.approx(
+        solar["assumptions"]["annual_delivered_m3"]
+    )
+    assert solar["comparable_water_service"] is True
+    assert solar["energy_scope_comparison"] == "different_or_mixed_scope"
+    assert solar["incremental_roi_pct"] is None
+    assert solar["discounted_cost"] > 0
+
+
+def test_mixed_energy_boundary_cannot_be_compared_as_one_scope():
+    schedule = _schedule()
+    network = _network_result()
+    booster = {
+        "source_kind": "reservoir_booster_hourly_plan",
+        "source_digest": network["content_digest"],
+        "source_ref": "synthetic booster-only window",
+        "represented_hours_per_year": 24,
+        "result": network,
+    }
+    scenario = _scenario(_derived_grid(_mpc_period(schedule, hours=48)))
+    scenario["options"][2] = _option(
+        "solar", 400, 0, derived_from=_derivation(_mpc_period(schedule, hours=24), booster)
+    )
+    grid, _, solar = _evaluate(scenario)["options"]
+    assert grid["assumptions"]["annual_delivered_m3"] == pytest.approx(
+        solar["assumptions"]["annual_delivered_m3"]
+    )
+    assert solar["comparable_water_service"] is True
+    assert solar["energy_scope_comparison"] == "different_or_mixed_scope"
+    assert solar["incremental_roi_pct"] is None
