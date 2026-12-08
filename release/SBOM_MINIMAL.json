@@ -4715,7 +4715,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a4c52edefbeb9fc50f1958a3605f77082b7a5cd9d4dcf7a9f53aa3784d21813c"
+          "content": "d8044a01fbe2a4cb897f8de4db8d77f27ea932a2cce89f433cfe932f67670e30"
         }
       ],
       "name": "frontend/src/lib/fieldObjectiveHiddenGaps.test.ts",
@@ -6835,7 +6835,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "af4d1772aafc458ec9cecc674e8f12a66b91f69ba68caac31bea9c1bdb8ce342"
+          "content": "3b0e5fbad52867b899e4db20eb4d9aec25ef48b9db7149efb1fc4e50f4d6bfd5"
         }
       ],
       "name": "frontend/src/sections/HybridIndexPage.seasonSimulation.test.tsx",
@@ -7205,7 +7205,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "183f0dbdc74f2decba93cfe507e42a2c5f9a3b1b62a9f25d7a19bdb868608ae2"
+          "content": "108b11583f3d3b170108c8d8eff68778c8cd3221887b7096844690f00079e53b"
         }
       ],
       "name": "frontend/src/sections/MapHub.deletePermission.test.tsx",
@@ -28095,6 +28095,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "24d634b191fb0a959ca64c508ea7e4749bd31c82d2318e632e6d4651ec5c158b"
+        }
+      ],
+      "name": "services/sahool-platform/api/irrigation_commissioning_store.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "c47c4e8aee357cf54a1650f757dd16abc7769acefd113b2172104162e6096596"
         }
       ],
@@ -29655,7 +29665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9228a767de429cdda0eba9944671299067ef79863a46d930fc059dae37ef49ec"
+          "content": "a631ed7e67522e1863d29e520c9052521e05dee6d23630a82b5b2426c6818653"
         }
       ],
       "name": "services/sahool-platform/api/routers/irrigation_engineering.py",
@@ -30825,7 +30835,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c96f05cff2f979233bac0f15053c437c7ee507185de9d0bd8c93140f29692c40"
+          "content": "362d14090157d600967e5aee3b35ab23f5c5c73789a85a32cc87b94b3f60aa64"
         }
       ],
       "name": "services/sahool-platform/api/water_efficiency.py",

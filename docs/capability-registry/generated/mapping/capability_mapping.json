@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7983,
+    "files_scanned": 7985,
     "files_by_kind": {
-      "backend": 1335,
+      "backend": 1336,
       "database": 382,
       "governance": 92,
       "mobile": 427,
       "other": 2290,
-      "tests": 2853,
+      "tests": 2854,
       "web": 604
     },
-    "unmapped_artifacts": 3796,
+    "unmapped_artifacts": 3798,
     "ambiguous_artifacts": 277,
     "files_by_reading": {
-      "python_functional": 4371,
+      "python_functional": 4373,
       "raw": 3612
     },
-    "test_dependency_files": 2193,
-    "test_dependency_edges": 6074,
-    "test_dependency_bounded_files": 1274,
+    "test_dependency_files": 2194,
+    "test_dependency_edges": 6076,
+    "test_dependency_bounded_files": 1275,
     "test_dependency_unresolved_relations": 604
   },
   "capabilities": [
@@ -41396,6 +41396,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/sahool-platform/api/irrigation_commissioning_store.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/sahool-platform/api/irrigation_dispatch_relay.py",
       "kind": "backend"
     },
@@ -49533,6 +49537,10 @@
     },
     {
       "path": "tests_v9/test_water_efficiency_period.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_water_efficiency_rain_archive.py",
       "kind": "tests"
     },
     {
@@ -107556,6 +107564,24 @@
       "bounded": true,
       "unbounded_reasons": [],
       "edges": [
+        {
+          "source": "services/sahool-platform/api/water_efficiency.py",
+          "kind": "import",
+          "line": 9
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_water_efficiency_rain_archive.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 9
+        },
         {
           "source": "services/sahool-platform/api/water_efficiency.py",
           "kind": "import",

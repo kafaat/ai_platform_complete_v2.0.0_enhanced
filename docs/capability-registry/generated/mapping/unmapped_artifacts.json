@@ -6820,6 +6820,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/sahool-platform/api/irrigation_commissioning_store.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/sahool-platform/api/irrigation_dispatch_relay.py",
     "kind": "backend"
   },
@@ -14957,6 +14961,10 @@
   },
   {
     "path": "tests_v9/test_water_efficiency_period.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_water_efficiency_rain_archive.py",
     "kind": "tests"
   },
   {
