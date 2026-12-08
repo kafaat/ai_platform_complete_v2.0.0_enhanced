@@ -87,3 +87,30 @@ def test_run_scoped_docker_config_is_set_after_runner_assignment(tmp_path):
     assert output.read_text(encoding="utf-8") == (
         f"DOCKER_CONFIG={runner_temp}/path3-docker-123456789-2\n"
     )
+
+
+def test_producer_disables_implicit_compose_env_file():
+    """Lab 1787-v1 found removing this key left every check green.
+
+    `--env-file /dev/null` covers the commands that pass it; the job-level key
+    also covers any later Compose call that forgets the flag.
+    """
+    producer = jobs()["runtime-producer"]
+    assert str(producer["env"].get("COMPOSE_DISABLE_ENV_FILE")).lower() == "true"
+
+
+def test_producer_registry_login_logs_out_at_job_end():
+    """Lab 1787-v1: removing `logout: true` was not caught by any test.
+
+    The run-scoped DOCKER_CONFIG lives on a self-hosted host; without logout the
+    registry credential outlives the job there.
+    """
+    producer = jobs()["runtime-producer"]
+    logins = [
+        step
+        for step in producer["steps"]
+        if str(step.get("uses", "")).startswith("docker/login-action@")
+    ]
+    assert logins, "runtime-producer must authenticate to the registry explicitly"
+    for step in logins:
+        assert step.get("with", {}).get("logout") is True

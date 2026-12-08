@@ -262,6 +262,38 @@
       "positive_witness": "test_a_complete_render_run_passes: a junit report with 14 helm_render tests and no skip, failure or error passes, so the legitimate run with the pinned helm is accepted.",
       "impact": "merge",
       "$impact_ar": "يحجب الدمج داخل وظيفة helm-readiness: helm على PATH غير المثبَّت v3.16.4، أو اختبار عرض تخطّى أو فشل أو نقص عن 14. وتنزيل helm نفسه يفشل قبل فكّ الضغط إن لم تطابق sha256."
+    },
+    "scripts/ci/path3_environment_preflight.py::ci.yml::structural-lint": {
+      "counterexample": "PATH3-RUNTIME-PRODUCER-BINDINGS-INCOMPLETE-01: on main dca551603de623dfc78691ff6f0bc63705c06d75 the runtime-producer job of path3-runtime-verification.yml bound 5 of the 58 Compose variables that docker-compose.v9.yml requires. Running this preflight in static mode against main's workflow (sha256 284ed0b754596746…) and main's docker-compose.v9.yml returns PATH3_PREFLIGHT_BLOCKED required=58 missing_bindings=53 errors=59 (53 producer_binding_missing + 4 retired_alias_present: JWT_SECRET_KEY, NATS_PASSWORD, NATS_USER, POSTGRES_PASSWORD), rc=2. Without the gate the stack would start with unset secrets and the run would fail late, or pass on legacy aliases.",
+      "mutation": "test_missing_canonical_binding_is_not_supplied_by_legacy_alias",
+      "$mutation_ar": "مسجَّلة في guard_mutation_registry.json تحت path3_environment_preflight.py: استبدال error(\"producer_binding_missing\", name) بـpass يُسقط test_missing_canonical_binding_is_not_supplied_by_legacy_alias.",
+      "positive_witness": "test_complete_static_contract_passes_without_environment_values: العقد الكامل يمرّ ساكناً بلا أيّ قيمة بيئة، فالعلاج المشروع (ربط المتغيّرات الثمانية والخمسين في وظيفة المنتج) يمرّ.",
+      "impact": "merge",
+      "$impact_ar": "يحجب الدمج في structural-lint بالوضع الساكن وحده: يقرأ الملفّات ولا يحتاج قيماً حيّة، فلا يفشل لغياب الأسرار في CI."
+    },
+    "scripts/ci/path3_environment_preflight.py::path3-runtime-verification.yml::runtime-producer": {
+      "counterexample": "PATH3-RUNTIME-PRODUCER-BINDINGS-INCOMPLETE-01: on main dca551603de623dfc78691ff6f0bc63705c06d75 the runtime-producer job of path3-runtime-verification.yml bound 5 of the 58 Compose variables that docker-compose.v9.yml requires. Running this preflight in static mode against main's workflow (sha256 284ed0b754596746…) and main's docker-compose.v9.yml returns PATH3_PREFLIGHT_BLOCKED required=58 missing_bindings=53 errors=59 (53 producer_binding_missing + 4 retired_alias_present: JWT_SECRET_KEY, NATS_PASSWORD, NATS_USER, POSTGRES_PASSWORD), rc=2. Without the gate the stack would start with unset secrets and the run would fail late, or pass on legacy aliases.",
+      "mutation": "test_missing_canonical_binding_is_not_supplied_by_legacy_alias",
+      "$mutation_ar": "مسجَّلة في guard_mutation_registry.json تحت path3_environment_preflight.py: استبدال error(\"producer_binding_missing\", name) بـpass يُسقط test_missing_canonical_binding_is_not_supplied_by_legacy_alias.",
+      "positive_witness": "test_complete_static_contract_passes_without_environment_values: العقد الكامل يمرّ ساكناً بلا أيّ قيمة بيئة، فالعلاج المشروع (ربط المتغيّرات الثمانية والخمسين في وظيفة المنتج) يمرّ.",
+      "impact": "release",
+      "$impact_ar": "يحجب جولة التحقّق الحيّ (workflow_dispatch) قبل `up` بالوضع runtime: قيمٌ ناقصة أو مفاتيح مكرَّرة توقف الجولة قبل إنشاء المكدّس، ولا يمسّ الدمج."
+    },
+    "scripts/ci/path3_evidence_bundle.py::path3-runtime-verification.yml::trusted-signer": {
+      "counterexample": "Security commitment, before any incident: the trusted signer extracts a tar.gz produced on the self-hosted runtime host, so the archive is untrusted input crossing a trust boundary. Unchecked tar extraction allows path traversal, links and special files (the CVE-2007-4559 class) and lets a forged checksum list vouch for altered evidence. The lab measured 21 of 21 hostile bundles rejected with no write outside the destination (lab #402, receipt 1787-v1).",
+      "mutation": "test_checksum_records_must_equal_the_exact_evidence_set",
+      "$mutation_ar": "مسجَّلة في guard_mutation_registry.json تحت path3_evidence_bundle.py: استبدال raise BundleError(\"evidence_checksum_mismatch\") بـpass يُسقط test_checksum_records_must_equal_the_exact_evidence_set (حالة mismatch).",
+      "positive_witness": "test_valid_canonical_bundle_extracts_exact_bytes_without_archive_permissions: الحزمة القانونيّة تُستخرَج بايتاتها كما هي دون صلاحيّات الأرشيف، فالدليل السليم يمرّ.",
+      "impact": "release",
+      "$impact_ar": "يحجب توقيع الدليل في trusted-signer: حزمةٌ غير آمنة أو بصماتٌ لا تطابق لا تُوقَّع. لا يمسّ الدمج."
+    },
+    "scripts/ci/path3_evidence_bundle.py::path3-runtime-verification.yml::verify-and-evaluate": {
+      "counterexample": "Security commitment, before any incident: the trusted signer extracts a tar.gz produced on the self-hosted runtime host, so the archive is untrusted input crossing a trust boundary. Unchecked tar extraction allows path traversal, links and special files (the CVE-2007-4559 class) and lets a forged checksum list vouch for altered evidence. The lab measured 21 of 21 hostile bundles rejected with no write outside the destination (lab #402, receipt 1787-v1).",
+      "mutation": "test_checksum_records_must_equal_the_exact_evidence_set",
+      "$mutation_ar": "مسجَّلة في guard_mutation_registry.json تحت path3_evidence_bundle.py: استبدال raise BundleError(\"evidence_checksum_mismatch\") بـpass يُسقط test_checksum_records_must_equal_the_exact_evidence_set (حالة mismatch).",
+      "positive_witness": "test_valid_canonical_bundle_extracts_exact_bytes_without_archive_permissions: الحزمة القانونيّة تُستخرَج بايتاتها كما هي دون صلاحيّات الأرشيف، فالدليل السليم يمرّ.",
+      "impact": "release",
+      "$impact_ar": "يحجب تقييم الدليل الموقَّع في verify-and-evaluate بالقاعدة نفسها قبل قراءة أيّ عضو. لا يمسّ الدمج."
     }
   }
 }
