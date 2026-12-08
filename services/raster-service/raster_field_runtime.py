@@ -545,3 +545,24 @@ async def _common_mask_analysis(
     return time_series.apply_common_mask(
         analysis, points, aligned, min_common_coverage=min_common_coverage
     )
+
+
+def tile_response_version(layer: dict, index: str, date: str, v, version: str, cache_path):
+    """``(X-Sahool-Tile-Version, no_cache)`` for a rendered field tile.
+
+    A revised NDVI asset (one with an ``algorithm_version``) is identified by its TileJSON version,
+    and a client holding a different ``v`` must not reuse a cached copy; "latest", an unversioned
+    request and an uncacheable tile are never cached either.
+    """
+    authoritative = (
+        tilejson_asset_version(layer, date, None)[1]
+        if index == "ndvi" and layer.get("algorithm_version")
+        else None
+    )
+    no_cache = (
+        date == "latest"
+        or not v
+        or cache_path is None
+        or bool(authoritative and authoritative != v)
+    )
+    return authoritative or v or version, no_cache

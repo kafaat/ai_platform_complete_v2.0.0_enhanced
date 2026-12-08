@@ -5828,6 +5828,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/raster-service/raster_backfill_admission.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/raster-service/raster_batch_job_store.py",
     "kind": "backend"
   },

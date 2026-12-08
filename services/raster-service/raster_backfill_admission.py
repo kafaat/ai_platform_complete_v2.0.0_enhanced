@@ -1,0 +1,102 @@
+"""Request-boundary checks for the field imagery routes, kept out of ``routers/fields.py``.
+
+``routers/fields.py`` is held under a line ceiling by ``tests/architecture/test_router_size_ratchet.py``.
+These helpers are what the backfill, CDSE and tile routes decide before any work starts. Each one
+keeps the behaviour it had inline: the same status codes, the same refusal bodies, and the same
+order of checks.
+"""
+
+from __future__ import annotations
+
+import backfill_admission_policy as scan_policy
+import raster_security_context
+from fastapi import HTTPException
+from raster_api_models import IndicatorKind
+
+# Optical Sentinel-2 indices the historical backfill accepts. Water and salinity layers shown in
+# MapHub are included so they are kept historically, and truecolor is stored as an RGBA COG that
+# /tiles serves for prepared fields.
+OPTICAL_BACKFILL_INDICES = frozenset(
+    {
+        IndicatorKind.ndvi,
+        IndicatorKind.ndmi,
+        IndicatorKind.savi,
+        IndicatorKind.evi,
+        IndicatorKind.gndvi,
+        IndicatorKind.ndre,
+        IndicatorKind.reci,
+        IndicatorKind.gci,
+        IndicatorKind.arvi,
+        IndicatorKind.sipi,
+        IndicatorKind.nbr,
+        IndicatorKind.ccci,
+        IndicatorKind.vari,
+        IndicatorKind.gli,
+        IndicatorKind.bsi,
+        IndicatorKind.msi,
+        IndicatorKind.msavi,
+        IndicatorKind.ndwi,
+        IndicatorKind.ndsi,
+        IndicatorKind.truecolor,
+    }
+)
+
+
+async def admit_historical_backfill(tenant_id, *, inline_scan: bool):
+    """The live provider selection for a non-preview optical backfill, or ``(None, None)``.
+
+    A CDSE selection is refused with 503 before any run or network call when the tenant is not
+    served (static policy) or the scan worker cannot take it (``scan_policy.blocked``).
+    """
+    if not inline_scan:
+        return None, None
+    provider, stamp = await scan_policy.historical_selection()
+    if provider == "cdse":
+        if reason := scan_policy.static_reason(tenant_id):
+            raise HTTPException(503, scan_policy.refusal(reason))
+        import db_persist as _dbp
+
+        conn = await _dbp._connect()
+        try:
+            if rejected := await scan_policy.blocked(tenant_id, conn):
+                raise HTTPException(503, rejected)
+        finally:
+            if conn is not None:
+                await conn.close()
+    return provider, stamp
+
+
+def refuse_inline_cdse_scenes(search: dict, *, inline_scan: bool) -> None:
+    """503 when a synchronous backfill search returned CDSE scenes: those go through the worker."""
+    if inline_scan and any(
+        str(item.get("provider", "")).lower().startswith("cdse") for item in search.get("items", [])
+    ):
+        raise HTTPException(503, scan_policy.refusal("async_disabled"))
+
+
+async def durable_cdse_admission(owner, field_id: str, req, gate_decision):
+    """The durable CDSE receipt when the recovery store is configured, else ``None``.
+
+    Without the store, a deployment that expects an ownership source refuses with 503; only a
+    DB-less development run falls through to the route's non-durable job.
+    """
+    import cdse_recovery
+
+    if cdse_recovery.store.dsn():
+        return await cdse_recovery.admit(
+            owner, field_id, req, gate_decision.evidence() if gate_decision else None
+        )
+    if raster_security_context._ownership_source_expected(None):
+        raise HTTPException(503, "cdse_recovery_store_unavailable")
+    return None
+
+
+def layer_serves_timeseries(layer: dict | None, index: str, tenant) -> bool:
+    """A cached layer counts for a timeline only if it is ready, of this index and this tenant's."""
+    return bool(
+        layer
+        and layer.get("cog_url")
+        and layer.get("index") == index
+        and not (layer.get("tenant_id") and str(layer["tenant_id"]) != str(tenant or ""))
+        and layer.get("asset_status") in (None, "ready")
+    )
