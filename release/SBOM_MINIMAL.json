@@ -5425,7 +5425,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d14b547de8b4de232b56c45b48810cfe4f96dc094b53887a5e2102d6d69d6c09"
+          "content": "e181969cdcae53bbd04f1853e173f0a6654c00e9818b17ecbe53c49b2cba43b9"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -29495,7 +29495,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "79e4f69ec2d87c112b9eb3d1ee0f89b81d5a1b9e59f2aad3a8adecfaa7b0835d"
+          "content": "a236cc1d3d6abcce38211f73b20775d448b5755a5aec01c90351c116ec77accc"
         }
       ],
       "name": "services/sahool-platform/api/routers/fields.py",
@@ -29655,7 +29655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "17f50abd47fc87514cb3c36e35f6cca2624fe32e54206c92a7270631abe64b41"
+          "content": "9228a767de429cdda0eba9944671299067ef79863a46d930fc059dae37ef49ec"
         }
       ],
       "name": "services/sahool-platform/api/routers/irrigation_engineering.py",
@@ -30505,7 +30505,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e070bd012a2e409c1ba9aadf01c53641a51a75bb97af773076d9af104a108e38"
+          "content": "c679a4eb00fd33830de2a4443fb6d28910fd7f15d4c314c916ce058618ebf4ac"
         }
       ],
       "name": "services/sahool-platform/api/season_lifecycle.py",
@@ -30825,7 +30825,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5bc87353fdb685b4b7e0450521bae763bb4b1df75ddc92a9989e01c388db65be"
+          "content": "c96f05cff2f979233bac0f15053c437c7ee507185de9d0bd8c93140f29692c40"
         }
       ],
       "name": "services/sahool-platform/api/water_efficiency.py",

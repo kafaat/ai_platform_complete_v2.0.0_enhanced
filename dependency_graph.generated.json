@@ -1,5 +1,5 @@
 {
-  "edge_count": 1224,
+  "edge_count": 1225,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -11352,6 +11352,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/season_lifecycle.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/tests/test_idempotency_server_contract.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -12262,7 +12272,7 @@
     "EMITS": 3,
     "READS": 668,
     "ROUTES_TO": 86,
-    "WRITES": 416
+    "WRITES": 417
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -12277,8 +12287,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1085,
-      "resolved": 1084,
+      "observed": 1086,
+      "resolved": 1085,
       "unresolved_component_paths": 0
     }
   }

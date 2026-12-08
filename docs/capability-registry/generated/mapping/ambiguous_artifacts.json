@@ -4815,7 +4815,7 @@
       },
       {
         "capability_id": "FM-004",
-        "score": 15,
+        "score": 16,
         "signals": [
           "content:crop season",
           "content:season",
