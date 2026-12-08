@@ -4,6 +4,7 @@
 The probe is deliberately read-only. It compares the existing direct dense-Qdrant
 path with the canonical rag-retrieval API using the same Ollama embedding model,
 and proves the live collection vector dimension matches the model response.
+The retrieval runner must supply SAHOOL_AGENT_TOKEN for the canonical search.
 It NEVER edits the convergence policy or promotes authority automatically.
 """
 
@@ -25,15 +26,19 @@ def _post(url: str, payload: dict[str, Any], headers: dict[str, str] | None = No
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json", **(headers or {})},
+        headers={"Content-Type": "application/json"},
         method="POST",
     )
+    for name, value in (headers or {}).items():
+        req.add_unredirected_header(name, value)
     with urllib.request.urlopen(req, timeout=20) as resp:  # noqa: S310 - operator-supplied internal URLs
         return json.loads(resp.read().decode())
 
 
 def _get(url: str, headers: dict[str, str] | None = None) -> dict:
-    req = urllib.request.Request(url, headers=headers or {})
+    req = urllib.request.Request(url)
+    for name, value in (headers or {}).items():
+        req.add_unredirected_header(name, value)
     with urllib.request.urlopen(req, timeout=20) as resp:  # noqa: S310
         return json.loads(resp.read().decode())
 
@@ -65,6 +70,9 @@ def run_probe(
 ) -> dict:
     if not queries:
         raise ValueError("at least one parity query is required")
+    service_token = os.getenv("SAHOOL_AGENT_TOKEN", "")
+    if not service_token.strip():
+        raise ValueError("SAHOOL_AGENT_TOKEN required for canonical retrieval")
     qheaders = {"api-key": qdrant_api_key} if qdrant_api_key else {}
     info = _get(f"{qdrant_url.rstrip('/')}/collections/{collection}", qheaders)
     collection_dim = _vector_size(info)
@@ -97,7 +105,7 @@ def run_probe(
         canonical = _post(
             f"{retrieval_url.rstrip('/')}/v1/search",
             {"tenant_id": tenant_id, "query": query, "final_k": final_k},
-            {"X-Tenant-Id": tenant_id},
+            {"X-Tenant-Id": tenant_id, "X-Agent-Token": service_token},
         ).get("annotations", [])
         d = {
             _fp(str((r.get("payload") or {}).get("page_content") or ""))

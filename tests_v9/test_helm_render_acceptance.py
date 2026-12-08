@@ -103,6 +103,23 @@ def test_every_enabled_workload_renders_its_deployment_and_service(overlay: str)
 
 @needs_helm
 @pytest.mark.parametrize("overlay", OVERLAYS)
+def test_rendered_advisor_and_platform_share_assertion_key_and_id(overlay: str) -> None:
+    values = _values(overlay)
+    deployments = _by_kind(_render(overlay), "Deployment")
+    for workload in ("sahool-ai-agronomist", "sahool-platform"):
+        env = deployments[workload]["spec"]["template"]["spec"]["containers"][0]["env"]
+        for name, ref in (
+            ("PLATFORM_TENANT_ASSERTION_KEY", "platformTenantAssertionKey"),
+            ("PLATFORM_TENANT_ASSERTION_KEY_ID", "platformTenantAssertionKeyId"),
+        ):
+            secret = {"name": values["global"]["secretRefs"][ref], "key": "value"}
+            assert [entry for entry in env if entry["name"] == name] == [
+                {"name": name, "valueFrom": {"secretKeyRef": secret}}
+            ]
+
+
+@needs_helm
+@pytest.mark.parametrize("overlay", OVERLAYS)
 def test_the_render_carries_default_deny_and_the_required_secret_names(overlay: str) -> None:
     values = _values(overlay)
     docs = _render(overlay)

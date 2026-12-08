@@ -19,6 +19,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from shared.ai.tool_registry import get_tool
+
 _DECISIONS = ("advisory_only", "no_go", "caution", "go")
 _DEFAULT_CONFIDENCE_FLOOR = 0.6
 _SUMMARY_MAX = 400
@@ -113,6 +115,33 @@ def _evidence_missing(response: dict[str, Any], evidence_used: list[str]) -> lis
         elif warnings is not None:
             out.append("context_pack:warnings_invalid")
     out.extend(_reference_codes(response))
+    annotations = response.get("annotations")
+    held = annotations.get("unverified_seed_references") if isinstance(annotations, dict) else None
+    for pointer in held if isinstance(held, list) else ():
+        reason = pointer.get("generation_hold_reason") if isinstance(pointer, dict) else None
+        code = (
+            reason if isinstance(reason, str) and _REASON_CODE.fullmatch(reason) else "unverified"
+        )
+        out.append(f"reference_held:{code}")
+    if (
+        response.get("selected_imagery_date")
+        and response.get("selected_imagery_scene_verified") is not True
+    ):
+        out.append("imagery_date_unverified")
+    elif (
+        response.get("selected_imagery_date")
+        and response.get("selected_imagery_measurements_available") is False
+    ):
+        out.append("imagery_date_measurements_unavailable")
+    calls = response.get("tool_calls")
+    for call in calls if isinstance(calls, list) else ():
+        if not isinstance(call, dict) or call.get("outcome") != "executed":
+            continue
+        name = call.get("tool")
+        spec = get_tool(name) if isinstance(name, str) else None
+        if spec is None or spec.requires_approval or call.get("requires_approval") is True:
+            out.append("tool_execution_claim_requires_review")
+            break
     # إزالة التكرار مع الحفاظ على الترتيب.
     seen: set[str] = set()
     return [x for x in out if not (x in seen or seen.add(x))]
@@ -125,7 +154,9 @@ def _limitations(
     if not response.get("generation_provider"):
         # AI-GENERATION-ATTRIBUTED-TO-SUPPRESSED-OUTPUT-01: «مُعطَّل» ادّعاءٌ عن المحاولة لا عن العرض —
         # نموذجٌ حاول فأُخمِد خرجُه ليس نموذجاً غيرَ مُفعَّل.
-        if response.get("generation_status") == "attempted_failed":
+        if response.get("generation_status") == "insufficient_dated_evidence":
+            lim.append("imagery_date_measurements_unavailable")
+        elif response.get("generation_status") == "attempted_failed":
             lim.append("generation_failed_evidence_only")
         elif response.get("generation_status") == "blocked_by_policy":
             # بوّابةُ السياسة حجبت المزوِّد قبل المحاولة (ai_evidence_runtime.py:937) — ليس «غيرَ مُفعَّل».

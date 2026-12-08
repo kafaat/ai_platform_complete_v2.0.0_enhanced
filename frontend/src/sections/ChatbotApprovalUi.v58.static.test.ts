@@ -8,12 +8,12 @@ describe('ChatbotPage approval UI V58', () => {
     expect(source).toContain('data-testid="ai-approval-card"');
     expect(source).toContain('data-testid="ai-approval-approve"');
     expect(source).toContain('data-testid="ai-approval-deny"');
-    expect(source).toContain('decideApproval');
+    expect(source).toContain('denyApproval');
   });
 
   it('posts decisions to governed ai-agronomist approval endpoints', () => {
-    expect(source).toContain('/api/ai-agronomist/approvals/${decision}');
+    expect(source).toContain('/api/ai-agronomist/approvals/deny');
     expect(source).toContain('approval,');
-    expect(source).toContain("reason: decision === 'deny'");
+    expect(source).toContain("reason: 'denied_by_user'");
   });
 });

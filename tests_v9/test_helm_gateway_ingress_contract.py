@@ -443,11 +443,13 @@ def _run_gateway(tmp: Path, auth_addr: str | None = None):
         log.close()
 
 
-@pytest.fixture(scope="module")
-def gateway(tmp_path_factory):
+@pytest.fixture
+def gateway(tmp_path):
+    # Each routing contract gets its own nginx limit_req zone. Requests made
+    # by a previous test must not turn a routing/auth result into a 429.
     if shutil.which("nginx") is None:
         pytest.skip("nginx binary not installed")
-    yield from _run_gateway(tmp_path_factory.mktemp("gateway"))
+    yield from _run_gateway(tmp_path)
 
 
 @pytest.fixture(scope="module")
@@ -549,6 +551,24 @@ def test_agronomist_healthz_is_open_but_carries_no_identity(gateway: int) -> Non
         f"agronomist liveness must stay unauthenticated: {status} {body}"
     )
     assert "tenant=[]" in body and "role=[]" in body, f"no identity on healthz: {body}"
+
+
+@pytest.mark.parametrize(
+    ("prefix", "service", "diagnostic"),
+    [
+        ("ai-agronomist", "sahool-ai-agronomist", "readyz"),
+        ("ai-agronomist", "sahool-ai-agronomist", "metrics"),
+        ("ai-agronomist", "sahool-ai-agronomist", "healthz/ai-provider"),
+        ("rag", "sahool-rag-retrieval", "readyz"),
+        ("rag", "sahool-rag-retrieval", "metrics"),
+    ],
+)
+def test_diagnostics_authenticate_and_reach_the_root(gateway, prefix, service, diagnostic):
+    path = f"/api/{prefix}/{diagnostic}"
+    assert _get(gateway, path)[0] == 401
+    status, body = _get(gateway, path, {**_FORGED, "Authorization": "Bearer good"})
+    assert status == 200 and body.startswith(f"{service} /{diagnostic} ")
+    assert "tenant=[]" in body and "role=[]" in body
 
 
 @pytest.mark.parametrize(

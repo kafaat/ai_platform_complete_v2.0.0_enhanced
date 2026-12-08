@@ -150,3 +150,25 @@ describe('confidenceNotMeasuredText', () => {
     expect(confidenceNotMeasuredText(null, null)).toBe('جودة الدليل غير مقيسة');
   });
 });
+
+it('separates withheld references from an outage and explains evidence holds without displaying their raw content', () => {
+  const label = evidenceSourceText({ key: 'rag', available: false, count: 0, result_status: 'held_for_review' });
+  expect(label).toContain('مراجعة');
+  const reasons = advisoryNotices({ evidence_missing: ['reference_held:region_not_applicable', 'reference_held:approval_expired', 'imagery_date_unverified', 'tool_execution_claim_requires_review', 'reference_held:PRIVATE EXCERPT'] }).evidenceMissing;
+  expect(reasons[0]).toContain('المنطقة');
+  expect(reasons[1]).toContain('انته');
+  expect(reasons[2]).toContain('تاريخ');
+  expect(reasons[3]).toContain('تنفيذ');
+  expect(reasons.join(' ')).not.toContain('PRIVATE EXCERPT');
+});
+
+it('separates retained reference count from usable evidence and explains date-limited generation', () => {
+  expect(evidenceSourceText({ key: 'rag', available: false, count: 0, held_count: 7, result_status: 'held_for_review' })).toContain('7');
+  const notices = advisoryNotices({ limitations: ['imagery_date_measurements_unavailable'] });
+  expect(notices.limitations[0]).toContain('قياسات');
+});
+
+it('explains unavailable dated measurements when generation is disabled and only missing evidence is supplied', () => {
+  const notices = advisoryNotices({ evidence_missing: ['imagery_date_measurements_unavailable'] });
+  expect(notices.evidenceMissing).toEqual(['لا تتوفر قياسات موثّقة لتاريخ الصورة المطلوب']);
+});

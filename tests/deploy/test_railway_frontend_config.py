@@ -167,6 +167,30 @@ def test_a_declared_absent_service_is_never_looked_up_and_answers_503():
     )
 
 
+@pytest.mark.parametrize(
+    ("prefix", "key", "group", "paths"),
+    [
+        (
+            "ai-agronomist",
+            "SAHOOL_AI_AGRONOMIST_UPSTREAM",
+            "frontend_ai_agronomist",
+            ("readyz", "metrics", "healthz/ai-provider"),
+        ),
+        ("rag", "SAHOOL_RAG_RETRIEVAL_UPSTREAM", "frontend_rag", ("readyz", "metrics")),
+    ],
+)
+def test_diagnostics_use_the_declared_absent_upstream(prefix, key, group, paths):
+    config = adapter.render(SOURCE, {**ENV, key: "absent"}, ["10.0.0.2"])
+    upstream = config.split(f"upstream {group} {{", 1)[1].split("}", 1)[0]
+    assert f"server unix:{adapter.ABSENT_SOCKET};" in upstream
+    assert " resolve;" not in upstream
+    for path in paths:
+        location = f"location = /api/{prefix}/{path} {{"
+        body = config.split(location, 1)[1].split("}", 1)[0]
+        assert "auth_request /_auth_verify;" in body
+        assert f"proxy_pass http://{group}/{path};" in body
+
+
 def test_absence_is_declared_never_inferred():
     """بلا إعلانٍ لا جذعَ: الناتجُ كما كان حرفيّاً، فخدمةٌ تُنشَر لاحقاً تُوجَّه بلا تغيير."""
     config = adapter.render(SOURCE, ENV, ["10.0.0.2"])

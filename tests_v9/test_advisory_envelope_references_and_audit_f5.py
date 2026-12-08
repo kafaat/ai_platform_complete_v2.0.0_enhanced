@@ -221,3 +221,49 @@ def test_runtime_recorded_audit_and_available_references_add_no_code(monkeypatch
     advisory = body["advisory"]
     named = [*advisory["evidence_missing"], *advisory["limitations"]]
     assert not [c for c in named if c.startswith(("references_", "audit_record_"))], advisory
+
+
+def test_multiple_held_reasons_are_bounded_and_do_not_discard_usable_references():
+    result = build_advisory_envelope(
+        {
+            **_GOOD,
+            "annotations": {
+                "unverified_seed_references": [
+                    {"generation_hold_reason": "region_not_applicable"},
+                    {"generation_hold_reason": "approval_expired"},
+                    {"generation_hold_reason": "region_not_applicable"},
+                    {"generation_hold_reason": "http://secret.invalid/private"},
+                ]
+            },
+        }
+    )
+    assert result["evidence_missing"] == [
+        "reference_held:region_not_applicable",
+        "reference_held:approval_expired",
+        "reference_held:unverified",
+    ]
+    assert result["evidence_used"] == _GOOD["evidence_ids"]
+    assert result["requires_human_review"] is True
+
+
+@pytest.mark.parametrize(
+    "tool,review", [("get_field_state", False), ("create_scouting_task", True)]
+)
+def test_claimed_execution_uses_registry_even_if_record_omits_approval(tool, review):
+    result = build_advisory_envelope(
+        {**_GOOD, "tool_calls": [{"tool": tool, "outcome": "executed"}]}
+    )
+    assert ("tool_execution_claim_requires_review" in result["evidence_missing"]) is review
+    assert result["requires_human_review"] is review
+
+
+def test_rag_card_distinguishes_held_references_from_an_empty_search():
+    source = runtime._evidence_sources(
+        {"annotations": []}, {}, None, rag_retrieval={"available": True}, held_reference_count=2
+    )[0]
+    assert (
+        source["result_status"],
+        source["held_count"],
+        source["count"],
+        source["available"],
+    ) == ("held_for_review", 2, 0, False)

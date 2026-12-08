@@ -1928,6 +1928,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/sections/AdvisorAccess.behavior.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/sections/AgronomicTimelinePage.test.tsx",
     "kind": "web"
   },
@@ -1990,6 +1994,10 @@
   {
     "path": "frontend/src/sections/ChatbotPage.endpoint.test.ts",
     "kind": "tests"
+  },
+  {
+    "path": "frontend/src/sections/ChatbotPage.tsx",
+    "kind": "web"
   },
   {
     "path": "frontend/src/sections/ChatbotProviderToolApproval.v58.static.test.ts",
@@ -14865,10 +14873,6 @@
   },
   {
     "path": "tests_v9/test_v240_first_pass_convergence_static.py",
-    "kind": "tests"
-  },
-  {
-    "path": "tests_v9/test_v25_advisory_publication.py",
     "kind": "tests"
   },
   {

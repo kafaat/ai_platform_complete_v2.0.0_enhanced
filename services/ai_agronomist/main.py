@@ -3,11 +3,12 @@ from __future__ import annotations
 import asyncio
 import os
 from contextlib import asynccontextmanager, suppress
+from datetime import date
 from typing import Any
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, Field, StrictBool, field_validator
 
 from shared.ai.rag_readiness import rag_operational_ready
 from shared.security.gateway_deps import require_authenticated_user, require_trusted_tenant
@@ -231,6 +232,13 @@ class AdvisorQuery(BaseModel):
     # V57: طلبات أدوات اختياريّة ينتجها النموذج/الواجهة وتُنفّذ عبر حلقة Harness محوكَمة.
     # لا تُنفَّذ أداة مجهولة أو بلا قدرة؛ الأفعال المُعدِّلة تُحوَّل إلى طلب موافقة.
     tool_calls: list[dict[str, Any]] | None = Field(default=None, max_length=32)  # loop runs ≤8
+
+    @field_validator("selected_imagery_date")
+    @classmethod
+    def validate_imagery_day(cls, value: str | None) -> str | None:
+        if value is not None and date.fromisoformat(value).isoformat() != value:
+            raise ValueError("selected_imagery_date must be YYYY-MM-DD")
+        return value
 
 
 class ApprovalDecisionRequest(BaseModel):

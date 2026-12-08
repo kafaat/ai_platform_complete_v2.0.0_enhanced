@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import importlib.util
+import io
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -18,6 +20,11 @@ def mod():
     return m
 
 
+@pytest.fixture(autouse=True)
+def _internal_probe_credentials(monkeypatch):
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "test-parity-service-token")
+
+
 def test_live_probe_is_read_only_and_dimension_bound(monkeypatch):
     m = mod()
     monkeypatch.setattr(
@@ -26,15 +33,19 @@ def test_live_probe_is_read_only_and_dimension_bound(monkeypatch):
 
     def post(url, payload, headers=None):
         if "/api/embeddings" in url:
+            assert not headers
             return {"embedding": [1, 2, 3]}
         if "/points/search" in url:
+            assert headers == {"api-key": "test-vector-key"}
             return {"result": [{"payload": {"page_content": "same text"}}]}
+        assert headers == {"X-Tenant-Id": "t1", "X-Agent-Token": "test-parity-service-token"}
         return {"annotations": [{"text": "same text"}]}
 
     monkeypatch.setattr(m, "_post", post)
     r = m.run_probe(
         tenant_id="t1",
         queries=["water"],
+        qdrant_api_key="test-vector-key",
         final_k=5,
         qdrant_url="http://q",
         collection="c",
@@ -44,6 +55,8 @@ def test_live_probe_is_read_only_and_dimension_bound(monkeypatch):
         subject_sha="a" * 40,
         contract_sha256="b" * 64,
     )
+    assert "test-parity-service-token" not in str(r)
+    assert "test-vector-key" not in str(r)
     assert r["min_jaccard"] == 1.0
     assert r["comparable_query_count"] == 1
     assert r["read_only"] is True and r["authority_promotion"] is False
@@ -101,3 +114,40 @@ def test_live_probe_empty_vs_empty_is_not_false_parity(monkeypatch):
     )
     assert r["min_jaccard"] == 0.0
     assert r["comparable_query_count"] == 0
+
+
+def test_live_probe_requires_service_identity_before_any_network_call(monkeypatch):
+    m = mod()
+    monkeypatch.delenv("SAHOOL_AGENT_TOKEN")
+    monkeypatch.setattr(m, "_get", lambda *a, **kw: pytest.fail("unexpected network call"))
+    with pytest.raises(ValueError, match="SAHOOL_AGENT_TOKEN"):
+        m.run_probe(
+            tenant_id="t1",
+            queries=["water"],
+            final_k=5,
+            qdrant_url="http://q",
+            collection="c",
+            ollama_url="http://o",
+            model="m",
+            retrieval_url="http://r",
+            subject_sha="a" * 40,
+            contract_sha256="b" * 64,
+        )
+
+
+def test_qdrant_collection_key_is_scoped_to_the_original_get(monkeypatch):
+    m = mod()
+
+    def receive(request, *, timeout):
+        assert request.get_method() == "GET"
+        assert request.get_header("Api-key") == "fixture-collection-key"
+        redirect = urllib.request.HTTPRedirectHandler().redirect_request(
+            request, None, 302, "Found", {}, "https://redirect.invalid/collection"
+        )
+        assert not redirect.has_header("Api-key")
+        return io.BytesIO(b"{}")
+
+    monkeypatch.setattr(urllib.request, "urlopen", receive)
+    assert (
+        m._get("https://vector.invalid/collections/c", {"api-key": "fixture-collection-key"}) == {}
+    )

@@ -3,8 +3,12 @@ from __future__ import annotations
 import asyncio
 import copy
 import importlib.util
+import io
 import json
+import os
+import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -519,3 +523,51 @@ def test_harness_failure_does_not_claim_a_possible_audit_write_was_read_only(
     assert result["read_only"] is (not require_generation)
     assert result["audit_write_requested"] is (None if require_generation else False)
     assert result["audit_write_scope"] == ("advisor_chat" if require_generation else None)
+
+
+def test_streamed_probe_can_start_from_container_workdir_depth():
+    # The acceptance wrapper streams the script into python - in /app. / is
+    # equally unable to provide two ancestor directories and always exists.
+    result = subprocess.run(
+        [sys.executable, "-", "--help"],
+        cwd="/",
+        input=P.read_text(encoding="utf-8"),
+        env={**os.environ, "PYTHONPATH": str(ROOT)},
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--require-generation" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("method", "headers"),
+    [
+        ("GET", {"api-key": "fixture-vector-key"}),
+        ("POST", {"X-Agent-Token": "fixture-service-token", "X-Tenant-Id": "fixture-tenant"}),
+    ],
+)
+def test_internal_certification_headers_stay_with_the_original_request(
+    monkeypatch, method, headers
+):
+    m = mod()
+
+    def receive(original, *, timeout):
+        assert original.get_method() == method
+        redirect = urllib.request.HTTPRedirectHandler().redirect_request(
+            original, None, 302, "Found", {}, "https://redirect.invalid/endpoint"
+        )
+        for name, value in headers.items():
+            assert original.get_header(name.capitalize()) == value
+            assert not redirect.has_header(name.capitalize())
+        response = io.BytesIO(b"{}")
+        response.status = 200
+        return response
+
+    monkeypatch.setattr(urllib.request, "urlopen", receive)
+    payload = {"query": "fixture"} if method == "POST" else None
+    result = m._request(
+        method, "https://service.invalid/endpoint", headers=headers, payload=payload
+    )
+    assert result.status == 200 and result.body == {}

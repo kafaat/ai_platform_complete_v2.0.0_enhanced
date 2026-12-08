@@ -45,3 +45,17 @@ def test_the_store_reads_the_variable_the_chart_sets():
     src = (ROOT / "services" / "ai_agronomist" / "agent_stores.py").read_text(encoding="utf-8")
     assert '"SAHOOL_AGENT_STORE_BACKEND"' in src
     assert '"SAHOOL_AGENT_REDIS_URL"' in src
+
+
+def test_platform_and_advisor_reference_the_same_assertion_secrets():
+    base = _values("values.yaml")
+    refs = base["global"]["secretRefs"]
+    advisor = _agronomist(base)
+    platform = base["workloads"]["sahool-platform"]
+    names = ("PLATFORM_TENANT_ASSERTION_KEY", "PLATFORM_TENANT_ASSERTION_KEY_ID")
+    for name in names:
+        signer = advisor["secretEnv"].get(name)
+        assert signer and refs.get(signer), name
+        assert platform["secretEnv"].get(name) == signer
+        assert name not in advisor["env"] and name not in platform["env"]
+    assert refs[advisor["secretEnv"][names[0]]] != refs[advisor["secretEnv"][names[1]]]

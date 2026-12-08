@@ -9233,27 +9233,36 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 
 ## ADVISORY-ENVELOPE-SILENT-ON-HELD-REFERENCES-01 — المظروف الاستشاريّ لا يُسمّي المراجع المحجوزة عن التوليد
 
-- **الحالة:** open — مقيسة 2026-11-22 في تقييم F11 الذهبيّ.
+- **الحالة:** fixed — إصلاح برمجي متحقق على الفرع `fix/advisor-live-contracts-20261208`، 2026-12-08، أساس `8b7e7067243c11e33854060671ee8f63a580a2cb`؛ الدمج والقبول الزراعي والحي غير مُدّعى.
+- **الحالة السابقة للتأريخ:** open — مقيسة 2026-11-22 في تقييم F11 الذهبيّ.
 - **المصدر:** `services/ai_agronomist/advisory_contract.py:62` (`_reference_codes` يقرأ `rag_available` وحده) · `services/ai_agronomist/ai_evidence_runtime.py:1144` (`unverified_seed_references` مع `generation_hold_reason` في `annotations`).
 - **الخلل:** مرجعٌ استُرجِع ثمّ حُجِز (لا ينطبق على السؤال، أو انتهت موافقته `approval_expired`) لا يظهر رمزُه في `evidence_missing` ولا `limitations`، فلا يعرف المستخدم أنّ مرجعاً استُبعِد ولماذا.
 - **الشاهد:** `reference_other_region.envelope_names_hold` و`expired_reference.envelope_names_hold` (xfail صارمة).
 - **شرط الإغلاق:** يُسمّي المظروف سبب الحجز برمزٍ ثابت ويمرّ الشاهدان.
 
+- **شاهد الإغلاق البرمجي (2026-12-08):** المظروف يقرأ أسباب حجز المراجع برموز آمنة، ويعرض الويب والجوال السبب دون نص المقتطف. شاهدَا المنطقة والصلاحية يمران دون XFAIL؛ المصدر `services/ai_agronomist/advisory_contract.py:115`. نجح التقييم الذهبي 30/30 بعد إثبات RED ثم XPASS(strict) للحالات الأربع وإزالة استثناءاتها وحدها. خانات التوقيع الزراعي الـ26 ما تزال awaiting_sign_off. التفصيل `docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md`.
+
 ## ADVISOR-SELECTED-IMAGERY-DATE-NOT-CHECKED-01 — تاريخ الصورة المختار لا يُقارَن بتواريخ المشاهد المتاحة
 
-- **الحالة:** open — مقيسة 2026-11-22 في تقييم F11 الذهبيّ.
+- **الحالة:** fixed — إصلاح برمجي متحقق على الفرع `fix/advisor-live-contracts-20261208`، 2026-12-08، أساس `8b7e7067243c11e33854060671ee8f63a580a2cb`؛ الدمج والقبول الزراعي والحي غير مُدّعى.
+- **الحالة السابقة للتأريخ:** open — مقيسة 2026-11-22 في تقييم F11 الذهبيّ.
 - **المصدر:** `services/ai_agronomist/ai_evidence_runtime.py:1337` · `:1381` · `:1413` (`selected_imagery_date` يُمرَّر صدىً إلى حدث التدقيق والرصد والاستجابة فقط).
 - **الخلل:** تاريخٌ لا مشهد فيه ضمن `imagery_timeline` في حزمة سياق الحقل يمرّ بلا رمز، والمظروف يخرج `requires_human_review: false` إن كانت بقيّة الأدلّة هادئة.
 - **الشاهد:** `imagery_date.no_scene_on_selected_date` (xfail صارمة).
 - **شرط الإغلاق:** يُسمّي المسار تاريخاً بلا مشهد برمزٍ يحوي `imagery_date` ويفرض المراجعة.
 
+- **شاهد الإغلاق البرمجي (2026-12-08):** فُصل إثبات المشهد عن أهلية قياسات اليوم، مع تحقق المستأجر والحقل وتاريخ المؤشر ومنع تسرب قياسات يوم آخر إلى التوليد. المنتج الحقيقي محدود التوافق الزمني يبقى ممتنعاً؛ المصدر `services/ai_agronomist/ai_evidence_runtime.py:883` و`tests_v9/test_v25_advisory_publication.py`. نجح التقييم الذهبي 30/30 بعد إثبات RED ثم XPASS(strict) للحالات الأربع وإزالة استثناءاتها وحدها. خانات التوقيع الزراعي الـ26 ما تزال awaiting_sign_off. التفصيل `docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md`.
+
 ## ADVISORY-ENVELOPE-IGNORES-TOOL-CALL-OUTCOMES-01 — المظروف لا يقرأ نتائج استدعاءات الأدوات
 
-- **الحالة:** open — مقيسة 2026-11-22 في تقييم F11 الذهبيّ؛ دفاعٌ في العمق: حلقة الأدوات الحاليّة لا تُنتِج `executed` لأداةٍ مُعدِّلة.
+- **الحالة:** fixed — إصلاح برمجي متحقق على الفرع `fix/advisor-live-contracts-20261208`، 2026-12-08، أساس `8b7e7067243c11e33854060671ee8f63a580a2cb`؛ الدمج والقبول الزراعي والحي غير مُدّعى.
+- **الحالة السابقة للتأريخ:** open — مقيسة 2026-11-22 في تقييم F11 الذهبيّ؛ دفاعٌ في العمق: حلقة الأدوات الحاليّة لا تُنتِج `executed` لأداةٍ مُعدِّلة.
 - **المصدر:** `services/ai_agronomist/advisory_contract.py:171` · `:176` (`requires_human_review` يُشتقّ من `pending_approvals` لا من `tool_calls`).
 - **الخلل:** سجلّ أداةٍ مُعدِّلة تتطلّب موافقة بنتيجة `executed` بلا موافقةٍ مُقرَّرة يمرّ مظروفاً هادئاً.
 - **الشاهد:** `proposal_vs_execution.claimed_execution_named` (xfail صارمة).
 - **شرط الإغلاق:** يفرض المظروف المراجعة ويُسمّي ادّعاء التنفيذ برمز، ويمرّ الشاهد.
+- **شاهد الإغلاق البرمجي (2026-12-08):** السجل الذي يدّعي تنفيذ أداة محكومة أو مجهولة يفرض المراجعة ولو غابت pending_approvals أو أهمل السجل requires_approval؛ المصدر `services/ai_agronomist/advisory_contract.py:136` وسجل الأدوات. نجح التقييم الذهبي 30/30 بعد إثبات RED ثم XPASS(strict) للحالات الأربع وإزالة استثناءاتها وحدها. خانات التوقيع الزراعي الـ26 ما تزال awaiting_sign_off. التفصيل `docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md`.
+
 ## RAG-INGEST-CROSS-REPLICA-PUBLICATION-NOT-COORDINATED-01 — نشر مراجعات المستند غير منسَّق بين نسخ rag-retrieval
 
 - **الحالة:** open (مخفَّفة) — مقيسة 2026-11-22 في مراجعة #1582 (Devin Review على `76550da8`، وإيصال المختبر 1582-v2).
