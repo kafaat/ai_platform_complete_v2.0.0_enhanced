@@ -102,3 +102,17 @@ def test_blank_expected_mpc_field_id_is_refused_by_its_pattern(blank):
         e["type"] == "string_pattern_mismatch" and "expected_mpc_field_id" in e["loc"]
         for e in errors
     ), errors
+
+
+def test_two_field_periods_in_one_option_are_refused_by_the_derivation_itself():
+    """The single-subject check in ``derive_annual_quantities`` must refuse on its own.
+
+    Lab receipt 1788-v2 (F03a): weakening that check (``len(subjects) > 2``) failed no test,
+    because ``match="one field"`` is also satisfied by the later lifecycle-wide check. This
+    case keeps both periods inside one option and refuses the lifecycle-wide wording.
+    """
+    schedule = _schedule()
+    elsewhere = _schedule(field_id="field-2")
+    with pytest.raises(ValidationError, match=r"one tenant and one field(?! across)") as caught:
+        _evaluate(_scenario(_derived_grid(_mpc_period(schedule), _mpc_period(elsewhere))))
+    assert "across lifecycle options" not in str(caught.value)
