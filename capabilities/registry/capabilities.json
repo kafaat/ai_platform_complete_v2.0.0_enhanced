@@ -1967,7 +1967,7 @@
         "Farmonaut": "3"
       },
       "evidence_truncated": {
-        "tests": 9
+        "tests": 10
       }
     },
     {
@@ -2246,7 +2246,7 @@
       },
       "evidence_truncated": {
         "apis": 66,
-        "tests": 203
+        "tests": 204
       }
     },
     {
