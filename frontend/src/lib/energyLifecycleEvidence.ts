@@ -12,6 +12,16 @@ export function readLifecycleEnergyComparison(value: unknown, roi: number | null
   if (value === 'different_or_mixed_scope' && roi !== null) return null;
   return { energyScopeComparison: value, incremental_roi_pct: roi };
 }
+// Validate the owner's claim against the owner periods, without calculating costs or ROI.
+export function scopeComparisonMatchesPeriods(claim: EnergyScopeComparison, baseline: readonly EnergyScope[], candidate: readonly EnergyScope[]): boolean {
+  if (claim === 'not_reported') return true; // legacy response: ROI already withheld
+  const base = new Set(baseline);
+  const row = new Set(candidate);
+  const mixed = base.size > 1 || row.size > 1 || (base.size > 0 && row.size > 0 && [...base].some(scope => !row.has(scope)));
+  if (claim === 'different_or_mixed_scope') return mixed;
+  if (claim === 'manual_scope_unverified') return !mixed && (base.size === 0 || row.size === 0);
+  return !mixed && base.size === 1 && row.size === 1;
+}
 type PeriodSubject = { fieldId: string | null; seasonId: string | null; windowStart: string | null; solverVersion: string | null; planSourceRef: string | null; status: string | null };
 
 // Read the owner's actual period identity and energy boundary; never infer a season or pump scope.
@@ -186,5 +196,9 @@ export function readLifecycleEvidence(data: unknown, areaHa: number, submitted: 
       comparableWaterService: row.comparable_water_service, capital: capital.slice(0, expected.length), capex: row.capex, annual_opex: row.annual_opex,
       discounted_cost: row.discounted_cost, ...energyComparison });
   }
+  const baseline = options.find(option => option.source === result.baseline);
+  if (!baseline) return null;
+  const scopes = (option: CostRow) => option.derivation?.periods.map(period => period.energyScope) ?? [];
+  if (!options.every(option => scopeComparisonMatchesPeriods(option.energyScopeComparison, scopes(baseline), scopes(option)))) return null;
   return { currency: result.currency, options, sharedCapital };
 }

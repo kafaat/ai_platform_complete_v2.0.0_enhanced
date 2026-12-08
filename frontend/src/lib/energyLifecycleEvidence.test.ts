@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bindLifecycleField, readLifecycleEvidence } from './energyLifecycleEvidence';
+import { bindLifecycleField, readLifecycleEvidence, scopeComparisonMatchesPeriods } from './energyLifecycleEvidence';
 
 function fixture() {
   const options = ['grid', 'diesel', 'solar'].map(source => ({
@@ -118,6 +118,21 @@ describe('energy lifecycle simulation period evidence', () => {
         windowStart: '2026-11-02T00:00:00Z', solverVersion: null, planSourceRef: 'reservoir-plan', status: 'pass' } },
     ]);
   });
+  it('consumes mixed owner periods and rejects an inconsistent ROI claim', () => {
+    const f = derivedFixture();
+    for (const row of f.data.lifecycle_scenario.options) {
+      Object.assign(row, { energy_scope_comparison: 'different_or_mixed_scope' });
+    }
+    const accepted = readLifecycleEvidence(f.data, 50, f.input);
+    expect(accepted?.options.map(row => row.energyScopeComparison)).toEqual([
+      'different_or_mixed_scope', 'different_or_mixed_scope', 'different_or_mixed_scope',
+    ]);
+    const row = f.data.lifecycle_scenario.options[1];
+    Object.assign(row, { energy_scope_comparison: 'manual_scope_unverified', incremental_roi_pct: 10 });
+    expect(readLifecycleEvidence(f.data, 50, f.input)).toBeNull();
+    Object.assign(row, { energy_scope_comparison: 'same_declared_scope', incremental_roi_pct: 10 });
+    expect(readLifecycleEvidence(f.data, 50, f.input)).toBeNull();
+  });
   it('keeps an explicitly missing season unknown', () => {
     const f = derivedFixture();
     Object.assign(f.derivation.periods[0].subject, { season_id: null });
@@ -205,8 +220,6 @@ describe('energy lifecycle capital evidence', () => {
 
 describe('owner energy scope comparison', () => {
   it.each([
-    ['same_declared_scope', 10, 'same_declared_scope', 10],
-    ['different_or_mixed_scope', null, 'different_or_mixed_scope', null],
     ['manual_scope_unverified', 10, 'manual_scope_unverified', 10],
     [undefined, 10, 'not_reported', null],
     [undefined, null, 'not_reported', null],
@@ -221,6 +234,8 @@ describe('owner energy scope comparison', () => {
   });
   it.each([
     ['different_or_mixed_scope', 10],
+    ['different_or_mixed_scope', null],
+    ['same_declared_scope', 10],
     ['made_up', null],
     [null, null],
     [{}, null],
@@ -230,5 +245,27 @@ describe('owner energy scope comparison', () => {
     Object.assign(row, { energy_scope_comparison: scope });
     row.incremental_roi_pct = roi;
     expect(readLifecycleEvidence(f.data, 50, f.input)).toBeNull();
+  });
+});
+
+describe('owner scope claim consistency with owner periods', () => {
+  const m = 'irrigation_capability_specific_energy';
+  const b = 'booster_pump_only';
+  it.each([
+    ['same_declared_scope', [], [], false],
+    ['same_declared_scope', [m,b], [m,b], false],
+    ['same_declared_scope', [m], [b], false],
+    ['manual_scope_unverified', [m,b], [], false],
+    ['manual_scope_unverified', [m], [m], false],
+    ['different_or_mixed_scope', [m], [m], false],
+    ['different_or_mixed_scope', [], [], false],
+    ['same_declared_scope', [m,m], [m], true],
+    ['different_or_mixed_scope', [m,b], [m,b], true],
+    ['different_or_mixed_scope', [m], [b], true],
+    ['manual_scope_unverified', [m], [], true],
+    ['manual_scope_unverified', [], [], true],
+    ['not_reported', [m,b], [m,b], true],
+  ] as const)('checks %s against %j and %j', (claim, baseline, row, expected) => {
+    expect(scopeComparisonMatchesPeriods(claim, baseline, row)).toBe(expected);
   });
 });
