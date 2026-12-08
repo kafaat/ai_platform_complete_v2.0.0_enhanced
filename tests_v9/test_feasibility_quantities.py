@@ -552,6 +552,78 @@ def test_mpc_periods_from_two_fields_are_refused():
         _evaluate(_scenario(_derived_grid(_mpc_period(schedule), _mpc_period(elsewhere))))
 
 
+
+def _two_mpc_alternatives(first: dict, second: dict, baseline: str = "grid") -> dict:
+    scenario = _scenario(_derived_grid(first))
+    scenario["options"][1] = _option("diesel", 200, 3, derived_from=_derivation(second))
+    scenario["baseline"] = baseline
+    return scenario
+
+
+@pytest.mark.parametrize("baseline", ["grid", "solar"])
+def test_lifecycle_rejects_different_50ha_pivots_even_at_equal_volume(baseline):
+    """Two distinct synthetic pivots are not interchangeable power alternatives."""
+    north = _schedule(field_id="north")
+    south = _schedule(field_id="south")
+    assert _net_window(north)[0] == pytest.approx(_net_window(south)[0])
+    scenario = _two_mpc_alternatives(_mpc_period(north), _mpc_period(south), baseline)
+    with pytest.raises(ValidationError, match="one tenant and one field across lifecycle options"):
+        _evaluate(scenario)
+
+
+def test_lifecycle_rejects_mpc_alternatives_from_different_tenants():
+    first = _schedule()
+    other = _schedule(tenant_id="tenant-2")
+    scenario = _two_mpc_alternatives(_mpc_period(first), _mpc_period(other))
+    with pytest.raises(ValidationError, match="one tenant and one field across lifecycle options"):
+        _evaluate(scenario)
+
+
+@pytest.mark.parametrize("inline_first", [False, True])
+def test_lifecycle_rechecks_common_field_after_stored_schedule_resolution(inline_first):
+    north = _schedule(field_id="north")
+    south = _schedule(field_id="south")
+    first = _mpc_period(north)
+    second = _mpc_period(south)
+    if not inline_first:
+        first.pop("result")
+    second.pop("result")
+    scenario = FeasibilityRequest(
+        area_ha=50,
+        yield_t_per_ha=1,
+        price_per_t=1,
+        lifecycle_scenario=_two_mpc_alternatives(first, second),
+    ).lifecycle_scenario
+    with pytest.raises(ValueError, match="one tenant and one field across lifecycle options"):
+        scenario.attach_stored_schedules(
+            {north["schedule_digest"]: north, south["schedule_digest"]: south}
+        )
+
+
+@pytest.mark.parametrize("inline_first", [False, True])
+def test_lifecycle_allows_same_field_alternatives_from_different_seasons(inline_first):
+    winter = _schedule(season_id="winter")
+    summer = _schedule(season_id="summer")
+    first = _mpc_period(winter)
+    second = _mpc_period(summer)
+    if not inline_first:
+        first.pop("result")
+    second.pop("result")
+    scenario = FeasibilityRequest(
+        area_ha=50,
+        yield_t_per_ha=1,
+        price_per_t=1,
+        lifecycle_scenario=_two_mpc_alternatives(first, second),
+    ).lifecycle_scenario
+    scenario.attach_stored_schedules(
+        {winter["schedule_digest"]: winter, summer["schedule_digest"]: summer}
+    )
+    scenario.require_caller_tenant("tenant-1")
+    grid, diesel, _ = scenario.evaluate()["options"]
+    assert grid["comparable_water_service"] and diesel["comparable_water_service"]
+    assert diesel["incremental_roi_pct"] is not None
+
+
 # ─── conflict refusal and backwards compatibility ───────────────────────────
 
 

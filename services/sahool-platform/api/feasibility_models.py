@@ -131,6 +131,8 @@ Design/simulation → documented quantities → cost/feasibility.
    ``traceability_digest`` over the costed inputs. Options are compared (incremental ROI)
    only on the same water service: annual delivered volumes within one part per million
    (``same_water_service``), the precision reported as ``water_service_comparison``.
+   Explicit MPC subjects must also agree across alternatives; different field schedules
+   cannot size the same comparison simply because their annual volumes coincide.
 """
 
 from __future__ import annotations
@@ -936,6 +938,7 @@ class LifecycleScenario(BaseModel):
     """Constant-price scenario, equal delivered water required to compare options.
 
     "Equal" is ``same_water_service``: annual volumes within one part per million.
+    Explicit MPC subjects must also agree across the alternatives.
     """
 
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
@@ -965,6 +968,7 @@ class LifecycleScenario(BaseModel):
                     f"quantity_items: {sorted(code for code, _ in twice)} are both shared and "
                     f"in the {option.source} option; each design quantity is priced once"
                 )
+        self._require_common_mpc_subject()
         return self
 
     def stored_schedule_digests(self) -> list[str]:
@@ -977,6 +981,24 @@ class LifecycleScenario(BaseModel):
         """Bind stored references to the tenant's records (``{schedule_digest: payload}``)."""
         for option in self.options:
             option.attach_stored(payloads)
+        self._require_common_mpc_subject()
+
+    def _require_common_mpc_subject(self) -> None:
+        """One comparison must not mix MPC schedules for different fields/tenants."""
+        subjects = {
+            (
+                _text_or_none(period.result.get("tenant_id"), "tenant_id"),
+                _text_or_none(period.result.get("field_id"), "field_id"),
+            )
+            for option in self.options
+            if option.derived_from is not None
+            for period in option.derived_from.periods
+            if period.source_kind == MPC_SOURCE and period.result is not None
+        }
+        if len(subjects) > 1:
+            raise ValueError(
+                "MPC periods must belong to one tenant and one field across lifecycle options"
+            )
 
     def require_caller_tenant(self, tenant_id: str) -> None:
         """Refuse an MPC schedule (inline or stored) that names another tenant."""

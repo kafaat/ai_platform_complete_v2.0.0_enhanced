@@ -539,6 +539,35 @@ async def test_route_costs_a_schedule_the_callers_tenant_stored():
 
 
 @_needs_owner
+async def test_route_refuses_mixed_visible_field_schedules_in_one_comparison(farm_scope_on):
+    """Both stored schedules are visible to the owner, but not one water service."""
+    async with _Platform() as live:
+        north, south = await live.seed_farm_scope()
+        first = await live.store(live.tenant, north)
+        second = await live.store(live.tenant, south)
+        for digest in (first, second):
+            response = await live.feasibility(
+                live.tenant, _scenario_referencing(digest), role="owner"
+            )
+            assert response.status_code == 200, response.text
+        scenario = _scenario_referencing(first)
+        diesel = scenario["options"][1]
+        diesel.pop("annual_delivered_m3")
+        diesel.pop("annual_energy_kwh")
+        diesel["derived_from"] = _scenario_referencing(second)["options"][0]["derived_from"]
+        response = await live.feasibility(live.tenant, scenario, role="owner")
+        assert response.status_code == 422, response.text
+        assert "one tenant and one field across lifecycle options" in response.text
+
+        # The same two power alternatives referencing one visible field are still valid.
+        diesel["derived_from"] = _scenario_referencing(first)["options"][0]["derived_from"]
+        response = await live.feasibility(live.tenant, scenario, role="owner")
+        assert response.status_code == 200, response.text
+        grid, diesel_row, _ = response.json()["lifecycle_scenario"]["options"]
+        assert grid["comparable_water_service"] and diesel_row["comparable_water_service"]
+
+
+@_needs_owner
 async def test_route_refuses_a_digest_the_tenant_has_not_stored():
     async with _Platform() as live:
         response = await live.feasibility(live.tenant, _scenario_referencing("7" * 64))
