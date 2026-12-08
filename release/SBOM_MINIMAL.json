@@ -1565,7 +1565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2d948b0b3a8a8b9ba832a98ec4aaf314dfb1ae9e64472bd892c6afb1bbd17e86"
+          "content": "112e83f64b1bbb2f4831f4977657a325f3af0cc311fac24ce3977c7d3fe7064b"
         }
       ],
       "name": "frontend/src/components/fieldview/EnergyLifecycleComparison.tsx",
@@ -1885,7 +1885,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bf698af98d09fd082fc6e206e935be5addc43f47b9111a0e4949c8f283b52854"
+          "content": "4e0e8189563de9fc9a8998457f8ff3d46345bb5a5a9a2706c09cde4abbc9c450"
         }
       ],
       "name": "frontend/src/components/fieldview/PumpingCostScenarioCard.tsx",
@@ -4275,7 +4275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e651a1109b61deea0387565e8ca0a5abf404a54318a809c2b049f84d73a5776f"
+          "content": "9906637a39ce48e7884481661c3916f53b39c7a55a36311997ebe3a9e52d9dcb"
         }
       ],
       "name": "frontend/src/lib/energyLifecycleEvidence.test.ts",
@@ -4285,7 +4285,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ad97e42edd57c4412e4d72ac36440a049ab9f0be9dc83c6877d634cba2320679"
+          "content": "9c5cc95a14592a1578aa4f1e655be12f367d533656455185229537c284be651a"
         }
       ],
       "name": "frontend/src/lib/energyLifecycleEvidence.ts",
@@ -7245,7 +7245,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "be463064ec085ff27e8ba1da62f366f26840a9430f4e968be5ded63a9c30d357"
+          "content": "d99e6c4e5ce2f44008481eedd0d3a3e2519cdb0fff48ab8ce84ec5ce0fcd4695"
         }
       ],
       "name": "frontend/src/sections/MapHub.tsx",
