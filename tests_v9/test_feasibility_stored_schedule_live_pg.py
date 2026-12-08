@@ -632,9 +632,9 @@ async def test_route_explicit_field_binding_checks_single_visible_stored_schedul
             scenario["expected_mpc_field_id"] = field
             response = await live.feasibility(live.tenant, scenario, role="owner")
             assert response.status_code == 200, response.text
-            period = response.json()["lifecycle_scenario"]["options"][0][
-                "quantity_provenance"
-            ]["derivation"]["periods"][0]
+            period = response.json()["lifecycle_scenario"]["options"][0]["quantity_provenance"][
+                "derivation"
+            ]["periods"][0]
             assert period["subject"]["field_id"] == field
             scenario["expected_mpc_field_id"] = south if field == north else north
             response = await live.feasibility(live.tenant, scenario, role="owner")

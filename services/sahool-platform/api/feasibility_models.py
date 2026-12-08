@@ -1062,6 +1062,7 @@ class LifecycleScenario(BaseModel):
                     ),
                 }
             )
+
         def declared_energy_scopes(row):
             derivation = row["quantity_provenance"]["derivation"]
             if not derivation:

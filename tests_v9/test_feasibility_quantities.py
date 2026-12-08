@@ -1045,9 +1045,12 @@ def test_lifecycle_explicit_field_binding_checks_inline_mpc_subject():
     scenario = _scenario(_derived_grid(_mpc_period(schedule)))
     scenario["expected_mpc_field_id"] = schedule["field_id"]
     result = _evaluate(scenario)
-    assert result["options"][0]["quantity_provenance"]["derivation"]["periods"][0][
-        "subject"
-    ]["field_id"] == schedule["field_id"]
+    assert (
+        result["options"][0]["quantity_provenance"]["derivation"]["periods"][0]["subject"][
+            "field_id"
+        ]
+        == schedule["field_id"]
+    )
     scenario["expected_mpc_field_id"] = "different-pivot"
     with pytest.raises(ValidationError, match="MPC periods do not belong to expected_mpc_field_id"):
         _evaluate(scenario)
