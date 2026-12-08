@@ -11,6 +11,7 @@ Prevents regression to the old "stub + platform fallback" pattern:
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import sys
 from pathlib import Path
@@ -28,18 +29,40 @@ WEATHER = ROOT / "services" / "weather-service"
 PLATFORM = ROOT / "services" / "sahool-platform"
 
 # P2 decomposition: main.py registers routes call-style (app.get(path)(rt.handler)) and
-# the runtime logic lives in weather_runtime.py — markers are checked against BOTH files.
-# `app.get(` (no @) matches decorator and call-style registration alike.
+# the runtime logic lives in weather_runtime.py. Routes are read from main.py's syntax tree,
+# so decorator and call-style registrations count alike, with or without keyword arguments
+# (`app.get("/v1/weather/historical", responses=...)` once failed a literal-text marker).
+REQUIRED_ROUTES = [
+    "/v1/weather/current",
+    "/v1/weather/forecast",
+    "/v1/weather/historical",
+    "/v1/weather/operation-window",
+    "/v1/weather/operation-plan",
+    "/v1/weather/tile-data/{z}/{x}/{y}",
+    "/v1/weather/wind-grid/{z}/{x}/{y}",
+]
+# Checked as text against main.py + weather_runtime.py.
 REQUIRED_SERVICE_MARKERS = [
-    'app.get("/v1/weather/current")',
-    'app.get("/v1/weather/forecast")',
-    'app.get("/v1/weather/historical")',
-    'app.get("/v1/weather/operation-window")',
-    'app.get("/v1/weather/operation-plan")',
-    'app.get("/v1/weather/tile-data/{z}/{x}/{y}")',
-    'app.get("/v1/weather/wind-grid/{z}/{x}/{y}")',
     'source": "open-meteo+sahool-rules"',
 ]
+
+
+def registered_get_paths(source: str) -> set[str]:
+    """Literal paths passed as the first argument of ``app.get(...)`` anywhere in ``source``."""
+    paths: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "get"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "app"
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)
+        ):
+            paths.add(node.args[0].value)
+    return paths
 
 
 def fail(msg: str) -> None:
@@ -51,6 +74,10 @@ def read(path: Path) -> str:
 
 
 def check_weather_service_runtime_source() -> None:
+    registered = registered_get_paths(read(WEATHER / "main.py"))
+    missing_routes = [r for r in REQUIRED_ROUTES if r not in registered]
+    if missing_routes:
+        fail("weather-service main.py does not register: " + repr(missing_routes))
     main = read(WEATHER / "main.py") + read(WEATHER / "weather_runtime.py")
     missing = [m for m in REQUIRED_SERVICE_MARKERS if m not in main]
     if missing:
