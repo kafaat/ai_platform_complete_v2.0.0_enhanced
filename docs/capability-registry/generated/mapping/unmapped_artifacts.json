@@ -1320,6 +1320,14 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/lib/energyLifecycleEvidence.test.ts",
+    "kind": "tests"
+  },
+  {
+    "path": "frontend/src/lib/energyLifecycleEvidence.ts",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/lib/equipmentReadiness.test.ts",
     "kind": "tests"
   },

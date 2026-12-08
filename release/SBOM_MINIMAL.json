@@ -1555,7 +1555,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c73ea39ccad2e6942a893163b9b2e6203b4ad45b7a80bd99f3a0d3179942d0ba"
+          "content": "f69403c58d8b6d4afe06cc8b79753076899957d0cd741df37c7ff102aa4cb85c"
         }
       ],
       "name": "frontend/src/components/fieldview/EnergyLifecycleComparison.tsx",
@@ -1845,7 +1845,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b92406ed5605ab6dc84e7e2dfed2aedc9f0485f13483c32e3c64cd123cf50f3e"
+          "content": "bf698af98d09fd082fc6e206e935be5addc43f47b9111a0e4949c8f283b52854"
         }
       ],
       "name": "frontend/src/components/fieldview/PumpingCostScenarioCard.tsx",
@@ -4199,6 +4199,26 @@
         }
       ],
       "name": "frontend/src/lib/driftZones.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6eba20043c6e42a3c08b5eab787dd72033748e4389e29245b42b40a0d8c3ea74"
+        }
+      ],
+      "name": "frontend/src/lib/energyLifecycleEvidence.test.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3fa3c29931f63dd1c2813dcff8234af5893a8d7b6ab0e61ebe7b14ef9fc8aa37"
+        }
+      ],
+      "name": "frontend/src/lib/energyLifecycleEvidence.ts",
       "type": "file"
     },
     {
@@ -7115,7 +7135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b80a4d56005d13167c33954ac252ec60feb3c776891bc00e70b7eaae32ef5cee"
+          "content": "c9671e5ffcf2a34198e12aa85c1b0f5b721721a3ae6159118a47033a83af9927"
         }
       ],
       "name": "frontend/src/sections/MapHub.tsx",
@@ -27395,7 +27415,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d9625c03f59e9db7b46e32b861840ad8777879f1289632e78d15034dbfc070d5"
+          "content": "e6eeffcb5ee611954cc1a4768d9ffe2f5637aed8938d2859e0dddae5f0e08f0f"
         }
       ],
       "name": "services/sahool-platform/api/feasibility_models.py",
