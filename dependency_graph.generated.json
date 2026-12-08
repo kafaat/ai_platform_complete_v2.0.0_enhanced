@@ -1,5 +1,5 @@
 {
-  "edge_count": 1235,
+  "edge_count": 1236,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -5119,6 +5119,16 @@
       "relation": "READS",
       "resource": "db://master_data",
       "to": "db://master_data",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://model_promotion_history_runtime",
+      "to": "db://model_promotion_history_runtime",
       "to_kind": "resource"
     },
     {
@@ -12370,7 +12380,7 @@
     "CALLS": 47,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 678,
+    "READS": 679,
     "ROUTES_TO": 86,
     "WRITES": 417
   },
@@ -12387,8 +12397,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1096,
-      "resolved": 1095,
+      "observed": 1097,
+      "resolved": 1096,
       "unresolved_component_paths": 0
     }
   }
