@@ -65,13 +65,14 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId }
     const request=++revision.current;
     setError('');setComparison(null);
     try {
+      const tenantId=getTenantId();
       const scenario=bindLifecycleField(JSON.parse(input),fieldId);
       if(!scenario) throw new Error('invalid field-bound lifecycle scenario');
       const {data}=await kongApi.post('/api/v1/economics/feasibility',{
         area_ha:areaHa, yield_t_per_ha:0, price_per_t:0, lifecycle_scenario:scenario,
       },{expectedAuthScope:authScope});
-      if(request!==revision.current || getAuthScope()!==authScope) return;
-      const result=readLifecycleEvidence(data,areaHa,scenario);
+      if(request!==revision.current || getAuthScope()!==authScope || getTenantId()!==tenantId) return;
+      const result=readLifecycleEvidence(data,areaHa,scenario,tenantId);
       if(!result) throw new Error('incomplete or mismatched evidence');
       setComparison(result);
     } catch {

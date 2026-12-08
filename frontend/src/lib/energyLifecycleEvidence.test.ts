@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { attachStoredMpc, bindLifecycleField, canAttachStoredMpc, readLifecycleEvidence, scopeComparisonMatchesPeriods } from './energyLifecycleEvidence';
+import { attachStoredMpc, bindLifecycleField, canAttachStoredMpc, readLifecycleEvidence as readTenantLifecycleEvidence, scopeComparisonMatchesPeriods } from './energyLifecycleEvidence';
+
+// All calls model the tenant captured by the authenticated workspace.
+const readLifecycleEvidence = (data: unknown, areaHa: number, submitted: unknown, tenantId = 'tenant-a') =>
+  readTenantLifecycleEvidence(data, areaHa, submitted, tenantId);
 
 function fixture() {
   const options = ['grid', 'diesel', 'solar'].map(source => ({
@@ -68,7 +72,7 @@ describe('energy lifecycle simulation period evidence', () => {
       received_content_digest: 'd'.repeat(64), source_content_verified: !i,
       energy_scope: i ? 'booster_pump_only' : 'irrigation_capability_specific_energy',
       subject: i ? { plan_source_ref: 'reservoir-plan', start_at: '2026-11-02T00:00:00Z', status: 'pass' } :
-        { field_id: 'pivot-a', season_id: 'wheat-2026', horizon_start: '2026-11-01T00:00:00Z', solver_version: 'mpc-v1', status: 'verified' } }));
+        { tenant_id: 'tenant-a', field_id: 'pivot-a', season_id: 'wheat-2026', horizon_start: '2026-11-01T00:00:00Z', solver_version: 'mpc-v1', status: 'verified' } }));
     const basis = { method, derivation_digest: 'e'.repeat(64), source_digests: periods.map(p => p.source_digest),
       unverified_source_digests: ['c'.repeat(64)], caller_supplied_unverified_fields: {},
       limitations: ['inline_result_not_platform_verified', 'unrepresented_hours_assumed_zero_irrigation'] };
@@ -107,6 +111,28 @@ describe('energy lifecycle simulation period evidence', () => {
     expect(readLifecycleEvidence(f.data, 50, scoped)).toBeNull();
     Object.assign(f.derivation.periods[0], { subject });
     expect(readLifecycleEvidence(f.data, 50, scoped)).not.toBeNull();
+  });
+  it.each(['tenant-b', '', null, undefined])('rejects a same-field MPC subject with tenant %s', tenant => {
+    const f = derivedFixture();
+    Object.assign(f.derivation.periods[0].subject, { tenant_id: tenant });
+    expect(readLifecycleEvidence(f.data, 50, bindLifecycleField(f.input, 'pivot-a'))).toBeNull();
+  });
+  it('binds the MPC subject to the authenticated tenant, not a tenant in editable JSON', () => {
+    const f = derivedFixture();
+    const scoped = bindLifecycleField(f.input, 'pivot-a');
+    expect(readLifecycleEvidence(f.data, 50, scoped, 'tenant-a')).not.toBeNull();
+    expect(readLifecycleEvidence(f.data, 50, { ...scoped, tenant_id: 'tenant-a' }, 'tenant-b')).toBeNull();
+    expect(readLifecycleEvidence(f.data, 50, scoped, '')).toBeNull();
+  });
+  it('applies tenant binding to inline MPC periods as well as stored references', () => {
+    const f = derivedFixture();
+    const input = f.input.options[0].derived_from as { periods: { result?: object }[] };
+    input.periods[0].result = { synthetic: true };
+    f.derivation.periods[0].source_custody = 'caller_supplied';
+    const scoped = bindLifecycleField(f.input, 'pivot-a');
+    expect(readLifecycleEvidence(f.data, 50, scoped)).not.toBeNull();
+    Object.assign(f.derivation.periods[0].subject, { tenant_id: 'tenant-b' });
+    expect(readLifecycleEvidence(f.data, 50, scoped)).toBeNull();
   });
   it('consumes the owner field, season, horizon and energy boundary without inventing reservoir field identity', () => {
     const f = derivedFixture();
