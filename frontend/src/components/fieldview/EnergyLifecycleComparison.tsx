@@ -1,10 +1,9 @@
 import { useRef, useState } from 'react';
 import { kongApi } from '../../services/api/client';
 import { getAuthScope } from '../../lib/authStorage';
+import { readLifecycleEvidence, type Comparison } from '../../lib/energyLifecycleEvidence';
 
 const labels = {grid:'الشبكة', diesel:'الديزل', solar:'الشمس'};
-type CostRow = {source:keyof typeof labels;capex:number;annual_opex:number;discounted_cost:number;incremental_roi_pct:number|null};
-type Comparison = {currency:string;options:CostRow[]};
 const template = {
   currency: 'YER', horizon_years: 10, discount_rate: 0.05, baseline: 'grid',
   options: Object.keys(labels).map(source=>({
@@ -28,8 +27,8 @@ export default function EnergyLifecycleComparison({ authScope, areaHa }: {authSc
         area_ha:areaHa, yield_t_per_ha:0, price_per_t:0, lifecycle_scenario:scenario,
       },{expectedAuthScope:authScope});
       if(request!==revision.current || getAuthScope()!==authScope) return;
-      const result=data?.lifecycle_scenario as Comparison|undefined;
-      if(!result || result.options?.length!==3) throw new Error('incomplete response');
+      const result=readLifecycleEvidence(data,areaHa,scenario);
+      if(!result) throw new Error('incomplete or mismatched evidence');
       setComparison(result);
     } catch {
       if(request===revision.current && getAuthScope()===authScope) setError('تعذرت المقارنة. تحقق من ملف عروض الأسعار والعملة ومصدر كل بديل.');
@@ -42,7 +41,16 @@ export default function EnergyLifecycleComparison({ authScope, areaHa }: {authSc
       <textarea dir="ltr" className="block w-full bg-slate-900" rows={8} value={input} onChange={e=>{revision.current++;setInput(e.target.value);setComparison(null);setError('');}}/></label>
     <button type="button" disabled={!input.trim()} onClick={compare}>قارن تكاليف الطاقة</button>
     {error && <p role="alert">{error}</p>}
-    {comparison && <table><caption>تقديرات بالعملة {comparison.currency}</caption><thead><tr>{['المصدر','تكلفة التأسيس','التشغيل السنوي','التكلفة المخصومة','العائد الإضافي %'].map(x=><th key={x}>{x}</th>)}</tr></thead>
-      <tbody>{comparison.options.map(r=><tr key={r.source}><th>{labels[r.source]}</th>{[r.capex,r.annual_opex,r.discounted_cost,r.incremental_roi_pct].map((n,i)=><td key={i}>{n==null?'—':n.toLocaleString('ar')}</td>)}</tr>)}</tbody></table>}
+    {comparison && <><p className="text-xs">هذه تقديرات من عروض الأسعار أو المحاكاة وليست قياسات أو تكاليف مسجلة.</p><table><caption>تقديرات بالعملة {comparison.currency}</caption><thead><tr>{['المصدر','تكلفة التأسيس','التشغيل السنوي','التكلفة المخصومة','العائد الإضافي %'].map(x=><th key={x}>{x}</th>)}</tr></thead>
+      <tbody>{comparison.options.map(r=><tr key={r.source}><th>{labels[r.source]}</th>{[r.capex,r.annual_opex,r.discounted_cost,r.incremental_roi_pct].map((n,i)=><td key={i}>{n==null?'—':n.toLocaleString('ar')}</td>)}</tr>)}</tbody></table>
+      {comparison.options.map(r=><details key={r.source} className="mt-2 border-t border-slate-700 pt-2"><summary>أدلة تقدير {labels[r.source]}</summary>
+        <p>مرجع العرض: {r.sourceRef}</p>
+        <p>المياه السنوية (م³): {r.water.value.toLocaleString('ar')} — {r.water.basis==='derived'?'مشتقة من المحاكاة':'مدخل يدوي'}</p>
+        <p>الطاقة السنوية (kWh): {r.energy.value.toLocaleString('ar')} — {r.energy.basis==='derived'?'مشتقة من المحاكاة':'مدخل يدوي'}</p>
+        {!r.comparableWaterService && <p role="status">خدمة المياه غير مكافئة للبديل المرجعي؛ لا يصح استخدام العائد الإضافي للمقارنة.</p>}
+        {[...new Set([...r.water.limitations,...r.energy.limitations])].map(l=><p key={l} className="text-amber-300">قيد الدليل: <code>{l}</code></p>)}
+        <p>بصمة التتبع من المحرك: <code className="break-all">{r.traceabilityDigest}</code></p>
+      </details>)}
+      </>}
   </details>;
 }
