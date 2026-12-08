@@ -10439,3 +10439,13 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الإصلاح:** نص UTF-8 غير فارغ ومعرّف نطاق صحيح وURI مطلق صالح؛ منع هويات البذور المحجورة القديمة؛ تجزئة لا تنهار على surrogate مع حفظ بصمات النص السليم.
 - **الشاهد:** `certification/scenarios/agri_ai/ai_linkage/test_ai_scenario_linker.py`: test_citation_scope_containers_fail_without_crashing وtest_citation_provenance_requires_nonblank_strings وtest_surrogate_text_in_json_citation_returns_verdict_without_digest_crash. شواهد الانحدار المختارة أخفقت على الأساس ونجحت في الإصلاح؛ الجناح المستقل 61/61، وربط المستودع 2/2.
 - **الحدود:** حكم العقد لا يثبت ترخيص المحتوى أو صحة المعلومة الزراعية؛ يظل إدخال corpus ومراجعته عملًا منفصلًا. تبقى جميع المجالات الزراعية `NOT_RUN`.
+
+## SEASON-SUPERSESSION-INFERRED-END-PROVENANCE-01 — نهاية الموسم المستنتَجة لا تتبع تصحيح البذار اللاحق
+
+- **الحالة:** open — متابعة بعد دمج C3 (#1782). الخطأ في الجانب الآمن: تُحجب مجاميع ماء الموسم ولا يُعرض رقم خاطئ.
+- **المصدر:** خيط Devin على #1782 https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1782#discussion_r4835711092؛ ملاحظة المستشفى المنخفضة على الرأس `a4a209a8`؛ شاهد جلسة Farmland في https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1782#issuecomment-7505695105.
+- **العيب (1):** `services/sahool-platform/api/season_lifecycle.py:74` (`SUPERSEDE_ACTIVE_SEASON_SQL`) يكتب للموسم السابق نهايةً مستنتَجة هي اليوم السابق لبذار الموسم الجديد. `services/sahool-platform/api/routers/fields.py:2220` (`update_season`) يغيّر الموسم المعدَّل وحده، فإن صُحِّح بذار الموسم الجديد إلى تاريخ أبكر بقيت النهاية القديمة، فيتداخل الموسمان، و`frontend/src/lib/seasonWaterEvidence.ts:32` (`seasonWaterPeriod`) يرفض التداخل فيحجب المجاميع.
+- **العيب (2):** إن خلا الموسم السابق من تواريخ التسوية والحراثة والبذار جميعًا فإنّ `GREATEST(...)` فارغ، فتبقى النهاية NULL ويبقى الحجب. هذا مقصود (لا حدّ يمكن فحصه)، لكنّه بلا اختبار.
+- **لماذا لم يُصلَح في C3:** الحدث `SEASON_CLOSED` (`fields.py:2054`) يحمل `superseded_by` و`season_end` ولا يميّز النهاية المستنتَجة من نهاية كتبها المزارع. إعادة الحساب بشرط «النهاية = البذار القديم − يوم» قد تكتب فوق تاريخ أدخله المزارع.
+- **الإصلاح المقترح:** مصدر صريح للنهاية المستنتَجة، إمّا عمود (مثل `season_end_inferred_from` يحمل معرّف الموسم اللاحق)، وذلك يحتاج هجرة وقرار تطبيق من المالك، وإمّا علم في حدث الإغلاق مع حدث عند كلّ إعادة حساب. بعده يُعاد الحساب في معاملة `update_season` نفسها، مع بقاء النهايات الصريحة وحارس الترتيب وحجب التداخل كما هي.
+- **الشاهد المطلوب:** اختبار حيّ «إنشاء ثم تعديل البذار ثم القراءة ونافذة الدفتر»، ومعه حالة نهاية صريحة لا تتغيّر، وحالة موسم سابق بلا تواريخ، وعزل المستأجرين.

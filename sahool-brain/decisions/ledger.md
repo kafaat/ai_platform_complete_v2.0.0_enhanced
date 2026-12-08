@@ -5387,3 +5387,10 @@ On the `01d3402d` baseline, probing the server before a build gives the operator
 - **القرار:** يبقى `calibration_review_receipt_unit_harness_20261206` (`tests_v9/test_calibration_override.py`) و`calibration_lineage_endpoint_unit_harness_20261207` (`services/sahool-platform/tests/test_decision_lineage_endpoints.py`) بنصّهما. يُعاد ترقيمهما فوق قائمة main، فيصيران 145→146 و146→147.
 - **السبب:** حلُّ تعارض دمج main `df26e77f` في #1766 أخذ جانب main من `docs/architecture/fake_connection_debt.json` فأسقط القيدين، وكشفهما `fake_connection_debt_guard --check` في البوّابة. أُعيدا في `6be563e7` على فرع #1766.
 - **ما لا يقرّره هذا:** دمج #1766، فهو مشروط بإيصال بديل CI على رأس الدمج وموافقة المالك على الفئة الحسّاسة.
+
+## 2026-12-08 — C3: نهاية الموسم المستنتَجة بعد تصحيح البذار تُعالَج في متابعة لا داخل الحامل
+
+- **المرجع:** خيط Devin `4835711092` على #1782 (`season_lifecycle.py:78`)؛ طلب المستشفى (مفوَّضة بالدمج من المالك): إصلاح صغير في C3 أو إحالة إلى متابعة مسجّلة ثم حلّ الخيط.
+- **القرار:** إحالة إلى `SEASON-SUPERSESSION-INFERRED-END-PROVENANCE-01` وحلّ الخيط.
+- **السبب:** الإصلاح الآمن ليس صغيرًا. يحتاج تمييز النهاية المستنتَجة من نهاية كتبها المزارع، بعمود جديد أو بحدث مخصّص. البديل الرخيص قد يكتب فوق تاريخ أدخله المزارع. والخطأ الحاليّ يحجب ولا يعرض رقمًا خاطئًا.
+- **ما لا يقرّره هذا:** شكل المصدر الصريح (عمود أو حدث)، ولا تطبيق أيّ هجرة.
