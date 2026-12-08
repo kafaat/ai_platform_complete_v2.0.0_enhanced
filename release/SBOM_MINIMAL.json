@@ -45,6 +45,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "f2afbc00e03cb4b9a55625932d8c15b74bf50479922a621fe7bcc16fd9a29e89"
+        }
+      ],
+      "name": "docker-compose.path3-verification.yml",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "c573910a280edcc9d1cfde40d14b5e5ee48f9963783303d79ff09c16699d7513"
         }
       ],
@@ -105,7 +115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "73542a2b845bc89c2eeebabfac98efe61a2a31f40cfb5476546e9dd6c0ed3db9"
+          "content": "5862d544b75ce135a758d79fcdc51c05ab64f3a511e2c0282b88a3a46866d448"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -1555,7 +1565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c73ea39ccad2e6942a893163b9b2e6203b4ad45b7a80bd99f3a0d3179942d0ba"
+          "content": "2d948b0b3a8a8b9ba832a98ec4aaf314dfb1ae9e64472bd892c6afb1bbd17e86"
         }
       ],
       "name": "frontend/src/components/fieldview/EnergyLifecycleComparison.tsx",
@@ -1875,7 +1885,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b92406ed5605ab6dc84e7e2dfed2aedc9f0485f13483c32e3c64cd123cf50f3e"
+          "content": "bf698af98d09fd082fc6e206e935be5addc43f47b9111a0e4949c8f283b52854"
         }
       ],
       "name": "frontend/src/components/fieldview/PumpingCostScenarioCard.tsx",
@@ -4259,6 +4269,26 @@
         }
       ],
       "name": "frontend/src/lib/driftZones.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e651a1109b61deea0387565e8ca0a5abf404a54318a809c2b049f84d73a5776f"
+        }
+      ],
+      "name": "frontend/src/lib/energyLifecycleEvidence.test.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ad97e42edd57c4412e4d72ac36440a049ab9f0be9dc83c6877d634cba2320679"
+        }
+      ],
+      "name": "frontend/src/lib/energyLifecycleEvidence.ts",
       "type": "file"
     },
     {
@@ -7215,7 +7245,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "71292bc7241e0a3d6f5bbd02d14141c55a75932011cd71d83a9b1bab8b3a6f4d"
+          "content": "be463064ec085ff27e8ba1da62f366f26840a9430f4e968be5ded63a9c30d357"
         }
       ],
       "name": "frontend/src/sections/MapHub.tsx",
@@ -27615,7 +27645,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d9625c03f59e9db7b46e32b861840ad8777879f1289632e78d15034dbfc070d5"
+          "content": "7c8808cbd92d2966e722f922412e82bbf226afa9b75808f29038495d223aa0ed"
         }
       ],
       "name": "services/sahool-platform/api/feasibility_models.py",
@@ -40625,7 +40655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4f1f97484018f41dcdea5751b128f8aeeec87d493bdaca06e75c952bf72d67a0"
+          "content": "a1c5f25f719033ba6833abbcd31f4e85ef8c8dce1d278903cc3e09e41f3b2bca"
         }
       ],
       "name": "services/sahool-platform/workers/canonical_execution_learning_worker.py",

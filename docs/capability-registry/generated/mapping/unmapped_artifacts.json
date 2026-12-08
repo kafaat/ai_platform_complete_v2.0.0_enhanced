@@ -12620,6 +12620,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_feasibility_energy_scope_asymmetry.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_feature_flags_smoke.py",
     "kind": "tests"
   },
