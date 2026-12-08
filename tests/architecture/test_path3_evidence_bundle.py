@@ -187,6 +187,7 @@ def test_empty_functional_evidence_is_rejected(tmp_path):
 def test_checksum_records_must_equal_the_exact_evidence_set(tmp_path, mutation):
     files = bundle_files()
     rows = files[CHECKSUMS].decode("ascii").splitlines()
+    original = list(rows)
     if mutation == "missing":
         rows.pop()
     elif mutation == "mismatch":
@@ -197,6 +198,9 @@ def test_checksum_records_must_equal_the_exact_evidence_set(tmp_path, mutation):
         rows.append(rows[0])
     else:
         rows[0] = "not-a-sha256-record"
+    # UNENFORCED-REPORT-LIST-TEST-01: the test asserts in its own body that each
+    # mutation altered the checksum records, not only through the rejection helper.
+    assert rows != original, f"mutation {mutation!r} did not change the checksum records"
     files[CHECKSUMS] = ("\n".join(rows) + "\n").encode("ascii")
     assert_rejected(make_bundle(tmp_path / "bundle.tar.gz", files), tmp_path / "verified")
 
