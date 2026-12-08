@@ -4,6 +4,12 @@ import { getAuthScope } from '../../lib/authStorage';
 import { bindLifecycleField, readLifecycleEvidence, type Comparison } from '../../lib/energyLifecycleEvidence';
 
 const labels = {grid:'الشبكة', diesel:'الديزل', solar:'الشمس'};
+const scopeLabels = {
+  same_declared_scope: 'نطاق مصرح به متجانس',
+  different_or_mixed_scope: 'نطاق مختلف أو مختلط — العائد محجوب',
+  manual_scope_unverified: 'نطاق يدوي غير متحقق — العائد تقديري',
+  not_reported: 'النطاق غير مبلغ عنه — العائد محجوب',
+} as const;
 const template = {
   currency: 'YER', horizon_years: 10, discount_rate: 0.05, baseline: 'grid',
   options: Object.keys(labels).map(source=>({
@@ -49,14 +55,14 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId }
     }
   }
   return <details className="mt-4 border-t border-slate-700 pt-3"><summary>مقارنة دورة حياة الشبكة والديزل والطاقة الشمسية</summary>
-    <p>أدخل عروض الأسعار بعملة واحدة. تشمل تكلفة الطاقة لكل kWh كلفة الوقود المحوّل إلى كهرباء للديزل. يتطلب العائد المقارن حجم مياه سنويًا متساويًا.</p>
+    <p>أدخل عروض الأسعار بعملة واحدة. تشمل تكلفة الطاقة لكل kWh كلفة الوقود المحوّل إلى كهرباء للديزل. يتطلب العائد المقارن حجم مياه سنويًا متكافئًا ونطاق طاقة متجانسًا؛ العائد اليدوي تقديري ونطاقه غير متحقق.</p>
     <button type="button" onClick={()=>{revision.current++;setInput(JSON.stringify(template,null,2));setComparison(null);setError('');}}>تحميل قالب إدخال الأسعار</button>
     <label className="block">بنود الكميات والأسعار والافتراضات (JSON)
       <textarea dir="ltr" className="block w-full bg-slate-900" rows={8} value={input} onChange={e=>{revision.current++;setInput(e.target.value);setComparison(null);setError('');}}/></label>
     <button type="button" disabled={!input.trim()} onClick={compare}>قارن تكاليف الطاقة</button>
     {error && <p role="alert">{error}</p>}
-    {comparison && <><p className="text-xs">هذه تقديرات من عروض الأسعار أو المحاكاة وليست قياسات أو تكاليف مسجلة.</p><table><caption>تقديرات بالعملة {comparison.currency}</caption><thead><tr>{['المصدر','تكلفة التأسيس','التشغيل السنوي','التكلفة المخصومة','العائد الإضافي %'].map(x=><th key={x}>{x}</th>)}</tr></thead>
-      <tbody>{comparison.options.map(r=><tr key={r.source}><th>{labels[r.source]}</th>{[r.capex,r.annual_opex,r.discounted_cost,r.incremental_roi_pct].map((n,i)=><td key={i}>{n==null?'—':n.toLocaleString('ar')}</td>)}</tr>)}</tbody></table>
+    {comparison && <><p className="text-xs">هذه تقديرات من عروض الأسعار أو المحاكاة وليست قياسات أو تكاليف مسجلة.</p><table><caption>تقديرات بالعملة {comparison.currency}</caption><thead><tr>{['المصدر','تكلفة التأسيس','التشغيل السنوي','التكلفة المخصومة','العائد الإضافي %','مقارنة نطاق الطاقة'].map(x=><th key={x}>{x}</th>)}</tr></thead>
+      <tbody>{comparison.options.map(r=><tr key={r.source}><th>{labels[r.source]}</th>{[r.capex,r.annual_opex,r.discounted_cost,r.incremental_roi_pct].map((n,i)=><td key={i}>{n==null?'—':n.toLocaleString('ar')}</td>)}<td>{scopeLabels[r.energyScopeComparison]}</td></tr>)}</tbody></table>
       {comparison.sharedCapital.length > 0 && <details className="mt-2 border-t border-slate-700 pt-2"><summary>بنود التأسيس المشتركة بين البدائل</summary><p className="text-xs">مدرجة بالفعل في تكلفة كل بديل؛ لا تضفها مرة أخرى.</p><CapitalLines lines={comparison.sharedCapital}/></details>}
       {comparison.options.map(r=><details key={r.source} className="mt-2 border-t border-slate-700 pt-2"><summary>أدلة تقدير {labels[r.source]}</summary>
         <p>مرجع العرض: {r.sourceRef}</p>

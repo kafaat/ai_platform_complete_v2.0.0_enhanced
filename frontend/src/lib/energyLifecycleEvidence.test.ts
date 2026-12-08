@@ -202,3 +202,33 @@ describe('energy lifecycle capital evidence', () => {
     expect(result?.options[0].capital[1].quantitySourceRef).toBeUndefined();
   });
 });
+
+describe('owner energy scope comparison', () => {
+  it.each([
+    ['same_declared_scope', 10, 'same_declared_scope', 10],
+    ['different_or_mixed_scope', null, 'different_or_mixed_scope', null],
+    ['manual_scope_unverified', 10, 'manual_scope_unverified', 10],
+    [undefined, 10, 'not_reported', null],
+    [undefined, null, 'not_reported', null],
+  ] as const)('consumes %s and qualifies ROI', (scope, roi, expectedScope, expectedRoi) => {
+    const f = fixture();
+    const row = f.data.lifecycle_scenario.options[1];
+    if (scope !== undefined) Object.assign(row, { energy_scope_comparison: scope });
+    row.incremental_roi_pct = roi;
+    expect(readLifecycleEvidence(f.data, 50, f.input)?.options[1]).toMatchObject({
+      energyScopeComparison: expectedScope, incremental_roi_pct: expectedRoi,
+    });
+  });
+  it.each([
+    ['different_or_mixed_scope', 10],
+    ['made_up', null],
+    [null, null],
+    [{}, null],
+  ] as const)('rejects contradictory or malformed scope %s', (scope, roi) => {
+    const f = fixture();
+    const row = f.data.lifecycle_scenario.options[1];
+    Object.assign(row, { energy_scope_comparison: scope });
+    row.incremental_roi_pct = roi;
+    expect(readLifecycleEvidence(f.data, 50, f.input)).toBeNull();
+  });
+});

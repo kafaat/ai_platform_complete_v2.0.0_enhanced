@@ -3,6 +3,15 @@ type EnergySource = typeof energySources[number];
 type QuantityEvidence = { basis: 'manual' | 'derived'; value: number; limitations: string[] };
 type PeriodEvidence = { sourceRef: string; sourceDigest: string; sourceKind: string; representedHours: number; custody: 'stored_tenant_record' | 'caller_supplied'; receivedContentDigest: string; contentVerified: boolean | null; ownerSubject: PeriodSubject; energyScope: EnergyScope };
 type EnergyScope = 'irrigation_capability_specific_energy' | 'booster_pump_only';
+export type EnergyScopeComparison = 'same_declared_scope' | 'different_or_mixed_scope' | 'manual_scope_unverified' | 'not_reported';
+
+// Consume the owner's classification. Older API responses may retain costs, but never an unqualified ROI.
+export function readLifecycleEnergyComparison(value: unknown, roi: number | null): { energyScopeComparison: EnergyScopeComparison; incremental_roi_pct: number | null } | null {
+  if (value === undefined) return { energyScopeComparison: 'not_reported', incremental_roi_pct: null };
+  if (value !== 'same_declared_scope' && value !== 'different_or_mixed_scope' && value !== 'manual_scope_unverified') return null;
+  if (value === 'different_or_mixed_scope' && roi !== null) return null;
+  return { energyScopeComparison: value, incremental_roi_pct: roi };
+}
 type PeriodSubject = { fieldId: string | null; seasonId: string | null; windowStart: string | null; solverVersion: string | null; planSourceRef: string | null; status: string | null };
 
 // Read the owner's actual period identity and energy boundary; never infer a season or pump scope.
@@ -23,7 +32,7 @@ type DerivationEvidence = { digest: string; periods: PeriodEvidence[] };
 type CapitalEvidence = { item: string; unit: string; quantity: number; unitPrice: number; amount: number; serviceLifeYears: number; quantitySourceRef?: string; quantitySourceDigest?: string; rateSourceRef?: string };
 type CostRow = {
   source: EnergySource; sourceRef: string; water: QuantityEvidence; energy: QuantityEvidence;
-  traceabilityDigest: string; derivation: DerivationEvidence | null; comparableWaterService: boolean; capital: CapitalEvidence[];
+  traceabilityDigest: string; derivation: DerivationEvidence | null; comparableWaterService: boolean; energyScopeComparison: EnergyScopeComparison; capital: CapitalEvidence[];
   capex: number; annual_opex: number; discounted_cost: number; incremental_roi_pct: number | null;
 };
 export type Comparison = { currency: string; options: CostRow[]; sharedCapital: CapitalEvidence[] };
@@ -171,9 +180,11 @@ export function readLifecycleEvidence(data: unknown, areaHa: number, submitted: 
     if (!water || !energy) return null;
     const derivation = derived ? derivationEvidence(row.quantity_provenance, input.derived_from, water, energy, submitted.expected_mpc_field_id) : null;
     if (derived && !derivation) return null;
+    const energyComparison = readLifecycleEnergyComparison(row.energy_scope_comparison, row.incremental_roi_pct);
+    if (!energyComparison) return null;
     options.push({ source, sourceRef: input.source_ref, water, energy, derivation, traceabilityDigest: row.traceability_digest,
       comparableWaterService: row.comparable_water_service, capital: capital.slice(0, expected.length), capex: row.capex, annual_opex: row.annual_opex,
-      discounted_cost: row.discounted_cost, incremental_roi_pct: row.incremental_roi_pct });
+      discounted_cost: row.discounted_cost, ...energyComparison });
   }
   return { currency: result.currency, options, sharedCapital };
 }
