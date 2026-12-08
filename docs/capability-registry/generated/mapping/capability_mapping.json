@@ -15,9 +15,9 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7985,
+    "files_scanned": 7984,
     "files_by_kind": {
-      "backend": 1336,
+      "backend": 1335,
       "database": 382,
       "governance": 92,
       "mobile": 427,
@@ -25,10 +25,10 @@
       "tests": 2854,
       "web": 604
     },
-    "unmapped_artifacts": 3798,
+    "unmapped_artifacts": 3797,
     "ambiguous_artifacts": 277,
     "files_by_reading": {
-      "python_functional": 4373,
+      "python_functional": 4372,
       "raw": 3612
     },
     "test_dependency_files": 2194,
@@ -41393,10 +41393,6 @@
     },
     {
       "path": "services/sahool-platform/api/irrigation_commissioning_runtime.py",
-      "kind": "backend"
-    },
-    {
-      "path": "services/sahool-platform/api/irrigation_commissioning_store.py",
       "kind": "backend"
     },
     {

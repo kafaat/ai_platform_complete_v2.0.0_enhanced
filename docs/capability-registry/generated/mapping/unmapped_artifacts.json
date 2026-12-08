@@ -6820,10 +6820,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/irrigation_commissioning_store.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/irrigation_dispatch_relay.py",
     "kind": "backend"
   },

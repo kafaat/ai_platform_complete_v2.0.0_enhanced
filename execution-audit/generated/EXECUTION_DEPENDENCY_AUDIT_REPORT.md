@@ -4,7 +4,7 @@
 
 ## Summary
 
-- Python files parsed: **2358**
+- Python files parsed: **2357**
 - FastAPI-style route handlers: **1100**
 - Static function-call edges: **132606**
 - Registration/dynamic-import edges (not tool executions): **1181**

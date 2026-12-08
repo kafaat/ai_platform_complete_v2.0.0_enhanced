@@ -1852,7 +1852,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 449,
+      "evidence_count": 448,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2072,7 +2072,6 @@
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_commissioning_certification.py",
         "services/sahool-platform/api/irrigation_commissioning_runtime.py",
-        "services/sahool-platform/api/irrigation_commissioning_store.py",
         "services/sahool-platform/api/irrigation_engineering_workspace.py",
         "services/sahool-platform/api/irrigation_manual_execution.py",
         "services/sahool-platform/api/irrigation_manual_ledger_bridge.py",
@@ -3779,7 +3778,7 @@
         "shared/federated_agent_runtime.py"
       ],
       "source_evidence_count": 217,
-      "target_evidence_count": 449,
+      "target_evidence_count": 448,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3826,7 +3825,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 449,
+      "source_evidence_count": 448,
       "target_evidence_count": 52,
       "static_supported": true,
       "runtime_verified": false
@@ -4037,5 +4036,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "9b7a07ba21f74aa315217989f18d64498dd3c46d8007e5729c22631d9b98e876"
+  "content_sha256": "2d22cd950c712c227f05ece22b295816f6725230b2ce5e7be992a9ae24383a71"
 }

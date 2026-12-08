@@ -4716,10 +4716,10 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/irrigation_commissioning_store.py"
+        "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/irrigation_commissioning_store.py"
+        "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
       "created_in": "v186_irrx1_digital_commissioning_runtime.sql",
       "has_tenant_id": true,
