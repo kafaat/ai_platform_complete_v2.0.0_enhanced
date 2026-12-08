@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from _weather_service_routes import registered_routes
+
 ROOT = Path(__file__).resolve().parents[3]
 WEATHER_SERVICE = ROOT / "services" / "weather-service"
 MAIN = WEATHER_SERVICE / "main.py"
@@ -14,9 +16,9 @@ def test_p3_1_weather_service_core_is_real_not_stub():
         encoding="utf-8", errors="ignore"
     )
     assert '"implemented_runtime": True' in text
-    assert 'app.get("/v1/weather/current")' in text
-    assert 'app.get("/v1/weather/forecast")' in text
-    assert 'app.get("/v1/weather/historical"' in text
+    registered = registered_routes(MAIN)
+    for path in ("/v1/weather/current", "/v1/weather/forecast", "/v1/weather/historical"):
+        assert ("GET", path) in registered, path
     assert "not_implemented_here" not in text
 
 

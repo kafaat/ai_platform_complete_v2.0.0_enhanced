@@ -1724,6 +1724,15 @@ jobs:
           FD04_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_model_promotion_ack_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # Local phase10 writes commit together, replay preserves the serving alias, and
+      # timestamp validation precedes persistence. The fixture creates a NOBYPASSRLS role;
+      # the required flag rejects missing PostgreSQL/schema instead of skipping the proof.
+      - name: Phase10 atomic persistence and replay (real-PG, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          PHASE10_ATOMIC_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_phase10_atomic_runtime_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # v274-v277 (field-management-service owns the pin inspection and task cost tables): hand-off
       # state machine, evidence-version invalidation (P3), the v277 close gate through the
       # platform's PATCH, the cost trigger history, the expense link's farm/field check and the
@@ -2426,6 +2435,15 @@ jobs:
           tests/test_wx11_4_model_activation_request.py
           tests/test_wx11_5_model_activation_approval.py
           tests/test_wx11_6_registry_activation_boundary.py
+      # First/replay identities, conflicting bindings, and concurrent duplicate claims or
+      # receipts use the restricted role provisioned by the eligibility proof above.
+      - name: Registry replay contracts (real Postgres, restricted role)
+        working-directory: services/decision-service
+        env:
+          DATABASE_URL: postgresql://decision_app_test:test_password@localhost:5434/decision_test
+          DECISION_SERVICE_SOR_ENABLED: "true"
+          REGISTRY_REPLAY_CERTIFICATION_REQUIRED: "1"
+        run: pytest tests/test_registry_replay_contract_pg.py -q -rs -p no:cacheprovider
       # WX-12.1 runtime work-feed + rollout/retraining dispatch receipts (real Postgres, SoR on):
       # proves the runtime<->decision-service loop persists append-only and closes.
       - name: WX-12.1 runtime work-feed + receipts tests (real Postgres, SoR on)

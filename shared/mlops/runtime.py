@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -103,8 +104,14 @@ def apply_model_promotion(
     champion: dict[str, Any] | None,
     challenger: dict[str, Any],
     policy: dict[str, Any] | None = None,
+    blocked_by: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Deterministic *candidate-only* promotion calculation, not activation.
+
+    ``blocked_by`` carries a block decided outside the metric policy (for example a
+    dataset that failed its temporal-integrity check). Its reasons replace the policy
+    reasons and the decision is "blocked", so the promotion id is derived from the
+    final decision, never from a promote that a caller later overrides.
 
     This helper is not the authoritative Decision Service approval. A numeric
     score or a hash of artifact *metadata* is not proof of model licensing,
@@ -158,20 +165,28 @@ def apply_model_promotion(
         reasons.append("model_task_mismatch")
     if challenger.get("status") in {"failed", "blocked", "rejected"}:
         reasons.append("challenger_status_not_promotable")
+    if blocked_by:
+        reasons = [str(reason) for reason in blocked_by]
     allowed = not reasons
     target = challenger if allowed else champion
-    return {
-        "promotion_id": _stable_id(
-            {
-                "alias": alias,
-                "champion": (champion or {}).get("model_id"),
-                "challenger": challenger.get("model_id"),
-                "policy": policy,
-            },
-            "prom",
-        ),
+    decision = "promote" if allowed else "blocked"
+    identity = {
         "alias": alias,
-        "decision": "promote" if allowed else "blocked",
+        "champion": (champion or {}).get("model_id"),
+        "challenger": challenger.get("model_id"),
+        "policy": policy,
+    }
+    return {
+        # The decision is part of the identity: a pair first recorded as "blocked" and later
+        # promoted is two history events, not a resend (PHASE10-PROMOTION-IDENTITY-IGNORES-
+        # DECISION-01). An exact resend still derives the same id.
+        "promotion_id": _stable_id({**identity, "decision": decision}, "prom"),
+        # The id this same promotion had before the decision joined the identity. The store
+        # uses it to recognise a promote already recorded under that id, so the resend does
+        # not move the alias a second time.
+        "legacy_promotion_id": _stable_id(identity, "prom"),
+        "alias": alias,
+        "decision": decision,
         "target_model_id": (target or {}).get("model_id"),
         "previous_model_id": (champion or {}).get("model_id"),
         "challenger_model_id": challenger.get("model_id"),

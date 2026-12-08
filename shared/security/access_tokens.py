@@ -17,6 +17,10 @@ counting without refusing; any other value, or none, enforces. Both internal iss
 ``create_token``) mint every required claim with an allow-listed issuer, so enforcement
 refuses only foreign or hand-made tokens.
 
+A present ``iss`` must be a string in either policy mode. ``observe`` relaxes the
+missing/foreign-issuer policy, not claim structure: non-string issuers would escape
+JWT error handling in consumers that check membership in their issuer allow-list.
+
 Fixed here regardless of mode: an empty verification key is rejected. python-jose
 accepted a token HMAC-signed with an empty key when the verification key is empty, so
 a service with ``JWT_SECRET`` unset (video-processor) accepted forged identities;
@@ -115,7 +119,7 @@ def strict_claim_violations(payload: dict) -> tuple[str, ...]:
     """Pure: reasons the stricter policy would reject an already signature-valid payload."""
     reasons = [f"missing_{claim}" for claim in STRICT_REQUIRED_CLAIMS if not payload.get(claim)]
     iss = payload.get("iss")
-    if iss and iss not in ALLOWED_ISSUERS:
+    if iss and (not isinstance(iss, str) or iss not in ALLOWED_ISSUERS):
         reasons.append("issuer_not_allowed")
     return tuple(reasons)
 
@@ -161,7 +165,7 @@ def _python_jose_issued_at(payload: dict) -> None:
         return
     try:
         int(payload["iat"])
-    except ValueError:
+    except (ValueError, TypeError, OverflowError):
         raise jwt.InvalidIssuedAtError("Issued At claim (iat) must be an integer.") from None
 
 
@@ -193,19 +197,25 @@ def _pyjwt_decode(
 
     if claim_semantics == "pyjwt":
         options = {"require": list(require)} if require else None
-        return jwt.decode(
+        payload = jwt.decode(
             token, key, algorithms=[algorithm], audience=ACCESS_TOKEN_AUDIENCE, options=options
         )
-    if claim_semantics != "python-jose":
+    elif claim_semantics == "python-jose":
+        payload = jwt.decode(
+            token,
+            key,
+            algorithms=[algorithm],
+            options={"verify_aud": False, "verify_iat": False, "require": list(require)},
+        )
+        _python_jose_issued_at(payload)
+        _python_jose_audience(payload)
+    else:
         raise ValueError(f"Unsupported claim semantics: {claim_semantics!r}")
-    payload = jwt.decode(
-        token,
-        key,
-        algorithms=[algorithm],
-        options={"verify_aud": False, "verify_iat": False, "require": list(require)},
-    )
-    _python_jose_issued_at(payload)
-    _python_jose_audience(payload)
+    # PyJWT skips its issuer type check when no issuer argument is supplied.
+    # Validate only after the pinned algorithm and signature, independently of
+    # observe/enforce; callers must receive a JWT error, never unhashable TypeError.
+    if "iss" in payload and not isinstance(payload["iss"], str):
+        raise jwt.InvalidIssuerError("Issuer claim (iss) must be a string.")
     return payload
 
 

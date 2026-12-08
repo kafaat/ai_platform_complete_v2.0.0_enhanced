@@ -500,6 +500,31 @@ async def list_review_queue(
     )
 
 
+def require_authoritative_response(
+    result: Any,
+    *,
+    tenant_id: str,
+    required: tuple[str, ...],
+    proof_name: str,
+    **expected: Any,
+) -> None:
+    """Bind a persisted command proof to its authenticated caller and request."""
+    from fastapi import HTTPException
+
+    if not (
+        isinstance(result, dict)
+        and result.get("authoritative") is True
+        and result.get("persisted") is True
+        and result.get("tenant_id") == tenant_id
+        and all(result.get(key) == value for key, value in expected.items())
+        and all(bool(result.get(key)) for key in required)
+    ):
+        raise HTTPException(
+            status_code=503,
+            detail=f"decision-service did not prove an authoritative {proof_name}",
+        )
+
+
 def validate_review_queue(
     result: dict[str, Any], tenant: str, field_id: str | None, season_id: str | None
 ) -> None:

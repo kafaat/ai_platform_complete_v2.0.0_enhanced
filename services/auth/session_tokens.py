@@ -1,4 +1,4 @@
-"""دورةُ حياة توكن التجديد — استهلاكٌ ذرّيٌّ مفصولٌ عن ``main.py``.
+"""دورةُ حياة توكنات الجلسة — إبطالٌ واستهلاكٌ مفصولان عن ``main.py``.
 
 **لماذا وحدةٌ شقيقةٌ لا سطرٌ في ``main.py``:** حارسُ التفكيك
 (``scripts/ci/auth_main_decomposition_guard.py``) يحدّ أسطرَ ``main.py`` بـ1050،
@@ -24,6 +24,24 @@ from collections.abc import Coroutine
 from typing import Any
 
 from fastapi import HTTPException, status
+
+
+async def revoke_access_jti(redis: Any, jti: str, exp: int | float | str, *, now: float) -> None:
+    """Block an access token until expiry using the caller's backend and timestamp."""
+    # JWT validation accepts numeric expiry strings/floats without rewriting the claim.
+    # A token may also expire between validation and this call; Redis rejects SETEX 0.
+    ttl = int(exp) - int(now)
+    if ttl > 0:
+        if redis is None:
+            raise RuntimeError("Session revocation backend unavailable")
+        await redis.setex(f"sahool:jti:revoked:{jti}", ttl, "1")
+
+
+async def revoke_refresh(redis: Any, token: str) -> None:
+    """Invalidate one refresh token, propagating unavailable storage to the caller."""
+    if redis is None:
+        raise RuntimeError("Session revocation backend unavailable")
+    await redis.delete(f"sahool:refresh:{token}")
 
 
 async def consume_refresh_token(redis: Any, token: str) -> str | None:

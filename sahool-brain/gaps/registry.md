@@ -10091,6 +10091,47 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الإصلاح:** يتحقق مسار الحجز من ربط العقدة وتصنيف المصدر تحت أقفال الصفوف بعد التفعيل وقبل التقييم والكتابة. تبقى الأقفال حتى إتمام معاملة الحجز.
 - **الشاهد:** أربع حالات PostgreSQL بدور تطبيق مقيّد أخفقت على الأساس ونجحت بالإصلاح. تقيس إعادة الربط وتغيير تصنيف المصدر قبل التحقق وبعده.
 
+## CALIBRATION-REVIEW-AND-FIELD-RAW-ACTIVATION-HAVE-NO-UI-01 — مراجعة دليل الإجهاد وتفعيل RAW للحقل بلا شاشة
+
+- **الحالة:** open — مسار المراجعة له عميلٌ في طبقة الـAPI (`submitStressEvidenceReview` في `frontend/src/services/api/calibration.ts`) فانتقل إلى العقد الملزِم `config/endpoint_ui_coverage.json`، ولا شاشة تستدعيه بعد. مسار RAW وحده مُعفى مؤقّتاً حتّى 2027-01-31 (backlog-ui، agronomist).
+- **المصدر:** رقعة المعايرة المالكة (2026-12-06، فرع `claude/calibration-prediction-eval-20261206`). أضافت `POST /api/v1/calibration/{region}/evidence/review` و`POST /api/v1/calibration/fields/{field_id}/irrigation-raw` في `services/sahool-platform/api/routers/calibration.py`. `git grep -F evidence/review` و`git grep -F irrigation-raw` لا يجدان ملفّاً في `frontend/src` ولا `mobile`.
+- **الأثر:** طاولة المعايرة تطلب `review_id` عند تطبيق التكيّف، ولا شاشة تُنشئ المراجعة. والتوصية تقرأ RAW المفعَّل فقط لحقلٍ مرويّ قيدُه بلا TAW/RAW صالحين (راجع IRRIGATION-RAW-ACTIVATION-IGNORED-WHEN-LEDGER-HAS-THRESHOLD-01؛ القيد اليوميّ الآليّ يحملهما دائماً)، ولا شاشة تفعّله أو تلغيه. فالمساران يُستعملان عبر الـAPI وحده.
+- **المطلوب:** لوحة في `frontend/src/sections/CalibrationWorkbenchPage.tsx` تنشئ المراجعة من دفعة نتائج مختارة، وتفعّل RAW لحقل وموسم ومرحلة أو تلغيه.
+
+## IRRIGATION-RAW-ACTIVATION-IGNORED-WHEN-LEDGER-HAS-THRESHOLD-01 — تفعيل RAW الخبير لا يؤثّر حين يحمل القيد اليوميّ TAW/RAW صالحين
+
+- **الحالة:** partial — نقطة التفعيل صارت تُعلن `effect` (`takes_effect` + السبب: `ledger_threshold_authoritative` · `no_water_ledger` · `rainfed_field`) فلا نجاح صامت (`services/sahool-platform/api/calibration_ingest.py` `irrigation_calibration_effect`، اختبار `tests_v9/test_calibration_override.py::test_raw_activation_reports_whether_the_recommendation_will_use_it`). الخيار (أ) — أن يحلّ القيد اليوميّ التفعيل — قرار تصميم للمالك، غير منفَّذ. قرار المالك (2026-12-07، عبر المستشفى): «(أ) الآن ثمّ (ب) لاحقاً» — يُدمج #1766 كما هو، ثمّ طلبٌ منفصل يجعل عامل الدفتر اليوميّ يقرأ التفعيل النافذ المرتبط بنسخة التعديل الإقليميّ فتتغيّر القيم اللاحقة وحدها، بإثبات حيّ. تبقى partial حتى (ب).
+- **المصدر:** `services/sahool-platform/api/routers/irrigation_recommendation.py:280-287` لا يقرأ التفعيل إلّا حين `basis is None`، أي حين لا يحمل أحدث قيد TAW وRAW صالحين (`services/sahool-platform/api/irrigation_state_guard.py:275`). وعامل القيد اليوميّ يكتب `taw_mm` و`raw_mm` دون قراءة سجلّ المعايرة (`services/sahool-platform/api/phase_runtime_workers.py:985-999`).
+- **الأثر:** خبير يفعّل كسر RAW = 0.30 لحقلٍ قيدُه يحمل TAW = 100 mm وRAW = 50 mm؛ تبقى التوصية على 50 mm، ويشتقّ القيد التالي RAW دون التفعيل. نقطة التفعيل تعيد نجاحاً، فلا يعرف الخبير أنّه بلا أثر.
+- **الخياران:** (أ) يحلّ عامل القيد التفعيل النشط ويحفظ العتبة الناتجة ونسبها، مع إبقاء أسبقيّة القيد في التوصية — يمسّ دفتر الماء. (ب) حصر التفعيل في التوصية الاحتياطيّة صراحةً: ترفض نقطة التفعيل أو تُعلن أنّه بلا أثر لحقلٍ له قيد مرجعيّ.
+
+## CALIBRATION-REVIEW-RECEIPT-SPANS-FIELDS-UNSTATED-01 — إيصال مراجعة واحد يفعّل RAW على أكثر من حقل في منطقته، والتصميم لا يقول ذلك
+
+- **الحالة:** open — ملاحظة المختبر 1766-v1 (lab #310)؛ قرار تصميم للمالك، غير مُغيَّر.
+- **المصدر:** `services/sahool-platform/api/calibration_ingest.py` `record_irrigation_calibration` يربط التفعيل بـ`review_id` ويتحقّق من بصمة المسوّدة وصلاحيّة الإيصال، لكنّه لا يقيّد الإيصال بحقلٍ واحد. استهلاك الإيصال الأحاديّ (`ux_calibration_audit_stress_consumption`) يخصّ تطبيق التكيّف الإقليميّ لا تفعيل RAW.
+- **الأثر:** مراجعة دفعة نتائج لمنطقة تُجيز تفعيل الكسر نفسه على كلّ حقلٍ فيها حتّى انتهاء صلاحيّتها. قد يكون هذا المقصود (المعايرة إقليميّة)، لكن لا نصّ ولا اختبار يثبته.
+- **المطلوب:** قرار: إمّا تثبيت السلوك نصّاً واختباراً، وإمّا حصر الإيصال في حقول الدفعة المراجَعة.
+
+## YIELD-PREDICTION-CALIBRATION-NOT-APPLIED-TO-LIVE-PREDICTIONS-01 — تقويم توقّع الغلّة لا يجد توقّعاً مختوماً، فلا يُطبَّق على التوقّعات الحيّة
+
+- **الحالة:** open — مُعلَن في متن #1766 («Still open»)؛ مُسجَّل من تدقيق الوكلاء المتوازي (gaps-08). غير مُصلَح.
+- **المصدر:** `services/sahool-platform/api/calibration_ingest.py` `evaluate_prediction_candidate` يقبل صفّاً فقط إن وُجد `predicted_yield_t_ha` مختوماً داخل التوصية المخزّنة (`find_stored_value(row["recommendation"], "predicted_yield_t_ha")`) ويطابق عمود النتيجة. و`git grep predicted_yield_t_ha` على الشيفرة غير الاختباريّة لا يجد كاتباً يختمه في التوصية: المواضع كلّها قرّاء (`routers/recommendations.py:543,604,646,674` و`learning_feedback.py:553,659` و`decision-service/persistence.py:797`).
+- **الأثر:** التقويم يُرجِع دائماً «أدلّة مستقلّة غير كافية»؛ لا يُطبَّق أيّ تصحيح على توقّعات الغلّة الحيّة. باقي ما ذكره المتن (درجات النماذج، تسميد الحقل، تحقّق الحقل) مفتوح كذلك ولم يُربط بمعرّفات فجوات هنا.
+- **المطلوب:** أن يختم منتِجُ توقّع الغلّة القيمةَ في التوصية حين يصدرها، ثمّ اختبار PG حيّ يُدرج توصية مختومة ونتيجةً ويبلغ `review_candidate`.
+
+## SCOPED-YIELD-CALIBRATION-HAS-NO-CONTEXT-PRODUCER-01 — تقويم الغلّة المحدَّد بالنطاق يرشّح بمفتاحٍ لا يكتبه أحد
+
+- **الحالة:** open — تدقيق الوكلاء المتوازي (pr1766-01). غير مُصلَح.
+- **المصدر:** `services/sahool-platform/api/routers/learning.py:48` يرشّح `r.provenance->'yield_prediction_context' = $3::jsonb`. و`git grep yield_prediction_context` (py/ts/tsx/sql) لا يجد غير هذا السطر؛ كاتبا التوصيات يحفظان `provenance` بلا هذا المفتاح (`routers/recommendations.py` و`routers/weather.py`). والواجهة (`frontend/src/hooks/useLearningEvidence.ts`) ترسل `crop_id` فقط، فلا يستعمل أحدٌ الوضع المحدَّد.
+- **الأثر:** `GET /api/v1/learning/prediction-calibration?region=…&model_version=…&cutoff=…` يُرجِع صفر صفوف دائماً. الاختبار الوحيد (`tests_v9/test_calibration_candidate_product_wiring.py`) يمرّر صفوفاً يدويّة ولا يشغّل SQL.
+- **المطلوب:** أن يكتب منتِج التوقّع `provenance.yield_prediction_context = {crop_id, region مطبَّعة, cultivar, model_version}`، مع اختبار على مستوى SQL أو PG حيّ.
+
+## CALIBRATION-UI-COVERAGE-EVIDENCE-OVERCLAIMS-01 — عقد تغطية الواجهة يعدّ ثلاثة مسارات معايرة مغطّاة بدليلٍ عامّ
+
+- **الحالة:** partial — تدقيق الوكلاء المتوازي (ui-wiring-03). أُزيل صفّا `/{region}/adapt` و`/{region}/evidence` لأنّ المسارين نفسيهما أُحيلا إلى التقاعد في #1766 (قرار ميزانيّة المسارات المفوَّض، الخيار أ: مسارا اقتراح من حمولة الطلب لا يحفظان شيئاً، وبديلاهما `GET {region}/evidence/persisted` و`POST {region}/adapt-from-evidence`). يبقى `/adapt-from-evidence` في العقد بدليلٍ عامّ — غير مُصلَح.
+- **المصدر:** `config/endpoint_ui_coverage.json` يضع `/api/v1/calibration/{region}/adapt` و`/adapt-from-evidence` و`/{region}/evidence` في العقد الملزِم بدليل `"/api/v1/calibration"`، وهو نصّ يظهر في كلّ نداء معايرة. ولا يستدعي أيّ ملفّ في `frontend/src` أو `mobile` المسارات الثلاثة (المستدعى هو `/adapt-from-evidence/apply` و`/evidence/review` و`/evidence/persisted`).
+- **الأثر:** البوّابة تعدّها مغطّاة كذباً. #1766 غيّر طلب `/adapt-from-evidence` (`review_id`) واستجابته (`review_gate`)، والواجهة تطبّق دون معاينة.
+- **لماذا لم يُنقل إلى الإعفاءات هنا:** حارس `test_no_waiver_has_real_ui_evidence` يبحث عن المقطع الحرفيّ الأخير في الملفّ نفسه، و`adapt` و`adapt-from-evidence` و`evidence` كلّها جزء من `/adapt-from-evidence/apply` و`/evidence/review` في `frontend/src/services/api/calibration.ts`، فيعدّ الإعفاء ديناً وهميّاً. الحلّ الصادق: ربط معاينة `/adapt-from-evidence` بـ`review_id` في منضدة المعايرة، أو تدقيق الحارس على الحدّ بعد المقطع، ثمّ دليل خاصّ بكلّ مسار.
 ## الاختبار الحيّ العميق 2026-12-06 (DT-01..DT-21) — ما أُصلح وما بقي
 
 - **المصدر:** `SAHOOL_API_Route_Trace_Audit_2026-12-05_DeepTest.xlsx`، ورقتا «نتائج الاختبار العميق» و«اختبار المستشار الذكيّ».
@@ -10118,6 +10159,131 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 | GATEWAY-AUTH-REQUEST-503-SURFACES-AS-500-01 | FIXED في nginx.v9 وحده (#1765)؛ مفتوح على Railway وHelm (`GATEWAY-AUTH-OUTAGE-AND-HEALTH-ALIASES-OUTSIDE-V9-01`) | DT-12. كان `auth_request` بلا `error_page`. الآن `nginx/nginx.v9.conf:187-201` (عند رأس #1765): خادم 443 يحوّل 500 الذي يولّده nginx إلى 503 مع `Retry-After`، و500 الصادر من الخدمة يمرّ كما هو. الشاهد: `tests_v9/test_gateway_deeptest_health_aliases_and_auth_outage.py`. |
 | GATEWAY-PREFIX-REWRITE-HIDES-HEALTH-ROUTES-01 | FIXED في nginx.v9 وحده (#1765)؛ الجزء المتبقّي على Railway مسجَّل منفصلاً (`GATEWAY-AUTH-OUTAGE-AND-HEALTH-ALIASES-OUTSIDE-V9-01`) | DT-13. مطابقات exact في `nginx/nginx.v9.conf:342-343,574,792` (عند رأس #1765). كانت `/api/ai-agronomist/healthz/ai-provider` و`/api/agriai/healthz` و`/api/indicators/health` و`/api/indicators/metrics` تعيد 404 عبر البوّابة. |
 | GATEWAY-AUTH-OUTAGE-AND-HEALTH-ALIASES-OUTSIDE-V9-01 | open | DT-12 وDT-13 خارج nginx.v9: `frontend/nginx.conf` (بوّابة Railway الإنتاجيّة) فيها مواقع `auth_request` ولا `error_page` إطلاقاً، فانقطاع auth يظهر 500؛ ويعيد بادئتها كتابة `ai-provider` إلى `/v1/`. و`helm/sahool/files/gateway/routes.conf` فيه `auth_request` بلا `error_page 500`. مصدر: مراجعة التدقيق المتوازي ووكيل المختبر المستقلّ على #1765. لا تغيير هنا. |
+
+
+## PHASE10-PARTIAL-COMMIT-AND-TIMESTAMP-01 — دورة التعلّم تحفظ جزءًا قبل فشل وقت اللقطة
+
+- **الحالة:** fixed — في الشيفرة على فرع الإصلاح، غير مدمج ولا منشور.
+- **المصدر:** `services/sahool-platform/api/phase_runtime_store.py`؛ كانت كل كتابة بمعاملة مستقلة، ومرّر الكاتب نص ISO إلى معامل asyncpg من نوع timestamptz. فشل HTTP ترك صفوفًا من الدورة محفوظة. النمط نفسه موجود في event_time لكاتبَي feature dataset وphase9.
+- **الإصلاح:** تحويل الوقت ذي المنطقة الزمنية إلى datetime قبل الكتابة، ورفض المدخل غير الصالح بـ422. كل كتابات phase10 المحلية في معاملة واحدة، ثم مرآة best-effort بعد الإتمام وإعادة الاتصال إلى المسبح. ومدخل حساب دورة غير صالح يُرفض بـ422 بدل500.
+- **الشاهد:** `tests_v9/test_phase10_atomic_runtime_live_pg.py` على PostgreSQL16.16 وMANIFEST الأصلي ودور NOSUPERUSER/NOBYPASSRLS؛ فشل آخر جدول يعيد الزيادات في الجداول الأحد عشر إلى صفر، مع اتصالين نظيفين وعزل المستأجر. الاختبار مربوط بوظيفة integration-tests بعلم يرفض التخطي.
+- **الحدود:** إقرار decision-service في وضع strict خارج المعاملة المحلية؛ ليس هذا التزامًا ذريًا موزعًا. اختبار هذا الحد يستبدل الإقرار البعيد ويستعمل قاعدة المنصة الحقيقية؛ إعادة الطلب لا تكتب online_learning_updates محليًا في وضع المالك الخارجي.
+
+## PHASE10-REPLAY-REWINDS-SERVING-ALIAS-01 — إعادة دورة قديمة تغيّر النموذج الجاري تقديمه
+
+- **الحالة:** fixed — في الشيفرة على فرع الإصلاح، غير مدمج ولا منشور.
+- **المصدر:** upsert الاسم المستعار في `services/sahool-platform/api/phase_runtime_store.py` كان يجري حتى عندما لا تضيف إعادة الطلب سجل ترقية جديدًا.
+- **الإصلاح:** لا يُحدّث alias إلا عند إدراج promotion_history جديد فعلاً. الإعادة تحافظ على active وعلى ترقية أحدث، والترقية الجديدة تبقى pending_external_ack كما يقتضي عقد العامل.
+- **الشاهد:** حالتان حمراوان على المصدر السابق في `tests_v9/test_phase10_atomic_runtime_live_pg.py`؛ بعد الإصلاح تحفظ الإعادة المباشرة وHTTP200 حالة alias ومعرّفاته وxmin. اختبارات `test_model_promotion_ack_live_pg.py` الأصلية باقية ناجحة.
+
+## REGISTRY-REPLAY-IDENTITY-AND-SHAPE-01 — إعادة التسجيل تفقد إثباتها أو ترتبط بمورد وفاعل مختلفين
+
+- **الحالة:** fixed — في الشيفرة على فرع الإصلاح، غير مدمج ولا منشور.
+- **المصدر:** فروع registry في `services/decision-service/persistence.py`؛ الرد الأول والإعادة مختلفان، وبصمة جسم الطلب وحدها لا تربط مسار المورد أو الفاعل الموثوق. إعادة rollback افتقدت activation_receipt_id فرفضها BFF بـ503.
+- **الإصلاح:** توليد الرد من الصف المحفوظ لكل من المطالبة والإيصال والتراجع؛ التحقق من المورد والفاعل بجانب بصمة الجسم دون تغيير بصمات السجلات السابقة. المخالفة409.
+- **الشاهد:** `services/decision-service/tests/test_registry_replay_contract_pg.py`، وسلسلة محلية BFF→العميل الأصلي→decision→PostgreSQL؛ إثبات tenant ومعرّف المطالبة/الإيصال والفاعل والبصمة ثابت في الرد والإعادة.
+- **الحدود:** حقول decision المضافة يجب نشرها قبل BFF الجديد أو معه؛ الخدمة القديمة ذات الرد الناقص تُرفض503. لا تغيير في منطقة WX10 التي يعالجها الطلب1742.
+
+## REGISTRY-CONCURRENT-WRITE-CONFLICT-01 — الطلبات المتزامنة وإيصال التراجع بمفتاح ثانٍ تُسقط قيد التفرد
+
+- **الحالة:** fixed — في الشيفرة على فرع الإصلاح، غير مدمج ولا منشور.
+- **المصدر:** خمس نقاط إدراج registry في `services/decision-service/persistence.py` كانت تعتمد القراءة السابقة للإدراج، أو لا تعيد قراءة الفائز بعد تعارضه.
+- **الإصلاح:** حسم التفرد داخل PostgreSQL ثم قراءة الفائز؛ الإعادة فقط عند تطابق الهوية والإثبات، وإلا409. صاحب الإدراج وحده يصدر حدث outbox. تكرار إيصال rollback بمفتاح جديد يرفض409 بدل500.
+- **الشاهد:** `services/decision-service/tests/test_registry_replay_contract_pg.py` يضم12 حالة سباق حقيقية، مع صف واحد وحدث واحد لكل انتقال مختبر، ودور مقيّد لا يتجاوز RLS. وظيفة decision-service-tests تشغله بعلم REGISTRY_REPLAY_CERTIFICATION_REQUIRED.
+
+## DECISION-BFF-RESPONSE-BINDING-01 — حراس الوسيط تقبل ردًا غير مربوط بهوية الطلب
+
+- **الحالة:** fixed — في الشيفرة على فرع الإصلاح، غير مدمج ولا منشور.
+- **المصدر:** أربعة حراس في `services/sahool-platform/api/routers/decision_review.py` كانت تتحقق من authoritative/persisted وبعض الحقول دون اكتمال ربط tenant والفاعل أو adapter ودليل الأثر.
+- **الإصلاح:** تحقق مطابقات الهوية ومعرّفات الإثبات وبصمة التفعيل قبل تمرير النجاح، مع بقاء حراس الصلاحيات الأصلية.
+- **الشاهد:** `services/sahool-platform/tests/test_registry_bff_response_binding.py` يزوّر ردود الخلفية عمداً لقياس الحارس؛ دليل RLS منفصل في اختبارات PostgreSQL الحقيقية.
+- **الحدود:** عيب دفاع في العمق أثبتته ردود مصطنعة، وليس ادعاء تسريب فعلي من قاعدة الخدمة.
+
+## WEATHER-SMOKE-AUTH-SCHEMA-READINESS-01 — فحص الطقس يخالف المصادقة وشكل الرد ومعنى الجاهزية
+
+- **الحالة:** fixed — في الشيفرة على فرع الإصلاح، غير مدمج ولا منشور.
+- **المصدر:** `scripts/weather_runtime_smoke.py`؛ مسارات تشغيلية محمية بلا رمز، وcache stats يتوقع items غير الموجود، وreadyz503 كان نجاحًا بلا تمييز. مثال prune في `docs/runbooks/WEATHER_ENGINE_RUNBOOK.md` بلا مصادقة.
+- **الإصلاح:** اشتراط الرمز قبل إرسال المجموعة، ومطابقة البنية الأصلية، ورفض الجاهزية المنقوصة، حتى عند فتح القاطع عمدًا. رد429/502 للمزود الخارجي لا يثبت نجاح الطقس. لا اتباع لإعادة التوجيه مع رمز المشغل، ولا طباعة الرد الخام أو URL حساس. توافق خطة الفحص في weather_advice مع CLI والدليل التشغيلي.
+- **الشاهد:** `tests_v9/test_weather_runtime_smoke_regressions.py` وخادم HTTP محلي؛ وتحقق CLI→تطبيق المنصة الأصلي→عميله الأصلي→تطبيق weather-service الأصلي، بلا dependency overrides وبلا مزود خارجي.
+
+## WEATHER-DIAGNOSTIC-SECRET-AND-OWNERSHIP-01 — تشخيص الكاش يسرّب نص الاستثناء ومالك الحذف غير واضح
+
+- **الحالة:** fixed — في الشيفرة على فرع الإصلاح، غير مدمج ولا منشور.
+- **المصدر:** فروع أعطال Redis في `services/sahool-platform/api/routers/weather.py` و`services/weather-service/cache.py` أعادت نص الاستثناء إلى الرد العام، ويمكن أن يتضمن URL اتصال ذا بيانات اعتماد. stats المفوّض وprune المحلي لا يديران المخزن نفسه.
+- **الإصلاح:** رمز/نوع خطأ آمن دون نص الاتصال، وبيانات cache_owner صريحة مع شرح حدود prune المحلي في الدليل؛ لا حذف عبر مالك آخر.
+- **الشاهد:** `services/sahool-platform/tests/test_weather_operator_contracts.py` يحقن عنوانًا اصطناعيًا حساسًا للتحقق من جميع فروع الخطأ المقاسة، ويقيس المصادقة وملكية الكاش من التطبيق الأصلي.
+
+## AUTH-SESSION-CLAIM-TYPE-BOUNDARY-01 — رد من أنا يقبل مطالب هوية من نوع غير صالح
+
+- **الحالة:** fixed — في الشيفرة على فرع الإصلاح، غير مدمج ولا منشور.
+- **المصدر:** `services/auth/routers/session.py`؛ إصلاح غياب email/full_name موجود سلفًا في رأس الطلب1764، لكن role/tenant_id غير النصية أو الفراغات كانت تعبر وتكسر عقد العميل.
+- **الإصلاح:** sub وrole وtenant_id نصوص غير فارغة، والحقول الوصفية إما نص أو null؛ المخالفة401، مع حفظ توافق المُصدِر المقبول وغياب الوصف.
+- **الشاهد:** `tests_v9/test_auth_session_claim_boundaries.py`، وتوكنات موقعة محلية عبر التطبيق الأصلي وRedis حقيقي بلا تبديل اعتماديات المصادقة. اختبارات التسجيل والدخول والإدارة الأصلية على PostgreSQL/Redis باقية ناجحة.
+
+## AUTH-LOGOUT-REVOCATION-OUTAGE-01 — الخروج يفشل عند exp نصي أو يعلن الإبطال دون Redis
+
+- **الحالة:** fixed — في الشيفرة على فرع الإصلاح، غير مدمج ولا منشور.
+- **المصدر:** `revoke_jti` في `services/auth/main.py`؛ المدقق يقبل exp رقميًا نصيًا لكن الطرح منه يفشل500، كما كان TTL الصفري يصل Redis. غياب مخزن الإبطال عاد صامتًا، وانقطاعه أخرج500 قبل مسح الكوكي.
+- **الإصلاح:** تطبيع exp بعد التحقق، وعدم كتابة TTL منقضٍ؛ لا نجاح زائف عند غياب Redis. يحاول logout إبطال access وrefresh، ويمسح الكوكي أيضًا عند التعطل، ويعيد503 عامًا ويسجل عدم تأكيد الإبطال بدل نجاحه. لا يسجل نص الاستثناء الحساس.
+- **الشاهد:** `tests_v9/test_auth_session_claim_boundaries.py`؛ حالات الانقطاع الثلاث فاشلة قبل الإصلاح (200/500/500). تحقق HTTP+Redis منفصل يشمل غياب الإعداد، اتصالًا مرفوضًا حقيقيًا، ثم الاستعادة وإبطال jti وحذف refresh فعلاً.
+- **الحدود:** واجهة الويب تمسح حالتها محليًا بالفعل عند الخروج ولا تنتظر الشبكة؛ بقاء صلاحية التوكن على الخادم أثناء العطل لا يُخفى وراء200.
+
+## WAIVER-GUARD-MALFORMED-FILE-SUCCESS-01 — ملف إعفاء مفقود أو تالف يقلص القياس ويعلن النجاح
+
+- **الحالة:** fixed — في الشيفرة على فرع الإصلاح، غير مدمج ولا منشور.
+- **المصدر:** `scripts/ci/waiver_expiry_guard.py` كان يتجاوز الملفات المفقودة ويسقط عناصر/جذور غير صالحة، ويقبل إعفاءً دائمًا ضمنيًا بحذف تاريخ الانتهاء.
+- **الإصلاح:** رفض الملف المفقود أو التالف والعناصر غير الكائنة وأعلام النوع الخاطئ والتاريخ غير YYYY-MM-DD. الإعفاء بلا تاريخ يحتاج permanent:true صريحًا وowner/reason صالحين. صُححت خمسة أوصاف مستهلكين في سجل الإعفاءات دون اختراع موعد أو تغيير قرار الديمومة المسجل.
+- **الشاهد:** `tests_v9/test_waiver_guard_fail_closed.py` و`tests_v9/test_waiver_expiry_guard.py`؛ السجل القائم يمر تحت الحارس الأشد، وحالات التلف والغياب تفشل باسم الملف.
+- **الحدود:** لا تتحول أداة تشغيل أو عامل يتصل بالخدمة مباشرة إلى مستهلك مثبت لمسار BFF مجاور. قرار الإعفاء الدائم المسجل لا يساوي إثبات مستهلك.
+
+
+## JWT-MALFORMED-CLAIMS-ESCAPE-ERROR-CONTRACT-01 — مطالب JWT غير الصالحة تخرج بأخطاء Python بدل رفض المصادقة
+
+- **الحالة:** fixed — أُعيد إنتاجه في المراجعة المستقلة، وأُصلح واختُبر على هذا الفرع؛ غير مدمج ولا منشور.
+- **المصدر:** `shared/security/access_tokens.py`؛ `_python_jose_issued_at` أمسك ValueError فقط، فخرجت TypeError/OverflowError من iat غير الصالح. واختبار العضوية في مجموعة المُصدِرين خرج TypeError من iss غير النصي. تكرر500 في /v1/auth/me و/v1/auth/logout، ولم يمسح الأخير الكوكي.
+- **الشاهد الأحمر:** مسح111 توكنًا موقّعًا كشف22 خروجًا بعائلة أخطاء غير JWT. و`tests_v9/test_auth_session_claim_boundaries.py` يثبت28 حالة HTTP حمراء في وضعي enforce وobserve. حراسة policy وحدها لا تكفي: observe يمرر القيمة للمستهلك فيتكرر الانهيار.
+- **العقد المطلوب:** التوقيع والخوارزمية يظلان متحققًا منهما؛ iat غير الصالح يُحوّل إلى InvalidIssuedAtError. issuer الموجود غير النصي يُرفض بنيويًا قبل سياسة observe/enforce. غياب issuer أو issuer نصي غير مسموح يبقيان تحت سياسة observe كما كانا، مع بقاء iat المستقبلي في نمط python-jose وexp الرقمي النصي متوافقين.
+- **الشاهد الأخضر:** `tests_v9/test_jwt_decode_shared_decoder.py` و`tests_v9/test_python_jose_removed.py`: 229 ناجحة، بينها104 مضافة (48 فشلًا و56 ضابطًا ناجحًا قبل الإصلاح). حالات HTTP الثماني والعشرون في اختبار auth أصبحت ناجحة مع مسح الكوكي عند الخروج. وأكدت المراجعة المستقلة32 طلبًا في وضعي السياسة؛ لم تعد أخطاء Python غير المحتواة تظهر في مسح التوكنات الـ111.
+- **الحدود:** nbf وexp المعيبان رُفضا أصلًا بعائلة JWT الصحيحة في المسح؛ لم يتغيّر فرعا التحقق منهما. توليد التوكن ذي issuer غير نصي يستعمل توقيع JWS لبايتات JSON خام؛ encoder عالي المستوى يرفضه قبل بلوغ التطبيق، وفشل إنشاء fixture ليس دليل فشل HTTP.
+
+## PHASE10-PROMOTION-IDENTITY-IGNORES-DECISION-01 — ترقية بعد «blocked» لنفس الزوج لا تحرّك الاسم المستعار وتُعلن الحفظ
+
+- **الحالة:** fixed — في الشيفرة (#1772، غير مدمج ولا منشور). القرار جزء من الهويّة، ويُحسَم قبل اشتقاقها: `apply_model_promotion(..., blocked_by=...)` يأخذ حجب السلامة الزمنيّة من دورة phase10 بدل تجاوزٍ لاحق ترك معرّف promote على صفّ blocked (إيصال المختبر 1772-v3، `shared/continuous_learning_phase10.py`). وحارس إعادة الإرسال (`phase_runtime_store.py`، `already_promoted`) يطابق `legacy_promotion_id` حرفيّاً — المعرّف الذي اشتقّته الشيفرة السابقة (alias وزوج وpolicy بلا قرار) — لا أيّ promote سابق للزوج، فترقية بسياسة أخرى تحرّك الاسم. شهود حيّة: `test_a_temporally_blocked_cycle_then_a_safe_cycle_moves_the_alias` و`test_an_earlier_promote_that_is_not_this_promotion_does_not_hold_the_alias` و`test_a_promote_recorded_under_the_older_identity_does_not_move_the_alias_again`. قرار المستشفى (تفويض المالك، 2026-12-07): لا يُدمج طلب يثبّت تراجعه بـxfail. باقٍ مفتوحاً: إعادة الترقية بعد rollback بالمدخلات نفسها لا تتميّز عن إعادة الإرسال دون معرّف دورة.
+- **المصدر:** `shared/mlops/runtime.py:164-172` يبني `promotion_id` من alias وchampion وchallenger وpolicy فقط، دون القرار. و`services/sahool-platform/api/phase_runtime_store.py:745-765` يُدرج سجلّ الترقية بـ`ON CONFLICT (tenant_id, promotion_id) DO NOTHING` ثمّ لا يحرّك الاسم المستعار إلّا إن أُدرج سجلّ جديد (`inserted_promotion is not None`).
+- **الأثر:** دورة أولى قرارها `blocked` تحجز الهويّة. دورة لاحقة للزوج نفسه قرارها `promote` تصطدم بها، فلا يتحرّك الاسم المستعار، والاستجابة تقول إنّ الحفظ تمّ. الحالة نفسها لإعادة الترقية بعد rollback.
+- **الشاهد:** `tests_v9/test_phase10_atomic_runtime_live_pg.py::test_blocked_then_promoted_pair_moves_the_alias` (xfail صارم). على PG16 محلّي بالدور المقيَّد: الدورتان تحملان `prom_138be7bca605f5` نفسه ولا يُكتب صفّ اسم مستعار. ضابط: الدورة المرقّاة وحدها تحرّك الاسم إلى `pending_external_ack`.
+- **قرار مطلوب:** إدخال القرار في الهويّة قد يعيد فتح ارتداد إعادة التشغيل لدورات promote قديمة؛ وتحديث سجلّ blocked مشروطاً يُفقد التاريخ. الاختيار للمالك.
+
+## PHASE10-STRICT-LEARNING-MIRROR-HOLDS-LOCAL-TRANSACTION-01 — نداء decision-service الصارم داخل المعاملة المحلّيّة
+
+- **الحالة:** open — غير مُصلَح؛ الفرع خامل ما لم تكتمل بوّابات `decision_service_sor`.
+- **المصدر:** `services/sahool-platform/api/phase_runtime_store.py:504` يفتح معاملة الدورة، ثمّ يُدرج `model_lifecycle_decisions` (`:508-524`)، ثمّ ينادي `_mirror_learning_update_to_service` عبر HTTP (`:569-583`) والمعاملة مفتوحة. قبل الرقعة كان إدراج دورة الحياة يُلتزم في معاملته (`_tenant_execute`) قبل النداء.
+- **الأثر:** في الوضع الصارم يبقى قفل صفّ دورة الحياة واتّصال المجمّع محجوزين طوال نداء الشبكة.
+- **لماذا لم يُنقل النداء:** `service_payload` يعتمد على `outputs` و`_lin` فقط، فيمكن حسابه والنداء قبل المعاملة. لكنّ ثلاثة حرّاس يثبّتون ترتيب النصّ في هذا المسار المجمَّد (`services/sahool-platform/tests/test_s5_exec_01_weather_learning_cutover.py:30-45` وغيره)، والنقل الآمن يتطلّب إعادة ترتيب الإدراجات. هذا قرار تصميم لا نقل صرف.
+
+## EXECUTION-REQUEST-BFF-BINDING-REPLAY-STATUS-01 — ربط استجابة طلب التنفيذ يُخرج 503 لإعادة إرسال مستخدم آخر
+
+- **الحالة:** open — منخفض؛ غير مُصلَح.
+- **المصدر:** `services/sahool-platform/api/routers/decision_review.py:410-423` يطلب `requested_by == user.user_id` و`tenant_id == str(user.tenant_id)` من استجابة الخدمة، والمقارنة نصّيّة حرفيّة (`services/sahool-platform/api/decision_service_client.py:518`).
+- **الأثر:** إعادة إرسال المستخدم ب لطلب أنشأه المستخدم أ تعود 503 «غير مثبت» بدل 409. وUUID مستأجر بحروف كبيرة يفشل المقارنة.
+
+## PHASE9-CYCLE-422-AFTER-PLAN-COMMIT-01 — دورة phase9 تعيد 422 بعد التزام الخطّة
+
+- **الحالة:** open — منخفض؛ غير مُصلَح.
+- **المصدر:** `services/sahool-platform/api/phase9_autonomous_farm_os.py:158-160` يلتزم `persist_phase9_plan` ثمّ يتحقّق `persist_phase9_feature_batch` من `event_time` ويرفع 422. كان الخطأ 500 قبل الرقعة، فالالتزام الجزئيّ قائم من قبل؛ تغيّر رمز الخطأ فقط.
+- **الأثر:** العميل يرى 422 ويظنّ أنّ لا شيء حُفظ، والخطّة محفوظة.
+
+## AUTH-LOGOUT-NO-EXP-OBSERVE-NOOP-01 — الخروج بتوكن بلا exp في وضع observe يعيد 200 دون إبطال
+
+- **الحالة:** open — منخفض؛ غير مُصلَح.
+- **المصدر:** `services/auth/routers/session.py:278-281` يأخذ `exp = payload.get("exp", 0)`، والإبطال لا يكتب TTL منقضياً (`services/auth/main.py:634-636` ← `revoke_access_jti`).
+- **الأثر:** توكن بلا exp يقبله وضع observe يخرج بـ200 ولا يُسجَّل jti في قائمة الإبطال.
+
+## SERVICE-FEATURE-UI-CONTRACT-GATE-REWRITES-TRACKED-FILES-01 — خطوة بوّابة عقد واجهة الخدمات تعيد كتابة ملفّات متتبَّعة
+
+- **الحالة:** open — ملاحظة المختبر على 1764-v3 (lab PR #307)؛ قائمة قبل هذه الفروع.
+- **المصدر:** خطوة `service-feature-ui-contract-gate` (`.github/workflows/ci.yml:43-44`) تكتب دائماً `docs/backend/service_feature_ui_contract_gate.generated.md` و`.json` المتتبَّعَين أثناء الفحص (`scripts/ci/service_feature_ui_contract_gate.py:283-297`)، ولا وضع `--check` لها، فيتّسخ الاستنساخ. مسح سكربتات ci.yml المحلّي يستعيدهما بـ`git checkout -- .`.
+- **الأثر:** فحص يكتب ما يفحصه يُخفي الانجراف بدل أن يكشفه، ويُفسد أيّ خطوة لاحقة تقرأ الشجرة.
 ## RASTER-GEOPARQUET-EXPORT-QUERY-REJECTED-RETURNS-EMPTY-01 — تصدير GeoParquet يُرفض استعلامه فيُبلغ نجاحاً بلا صفوف
 
 - **الحالة:** fixed — على الفرع `claude/raster-geoparquet-export-fix-20261207` (#1771)، غير مدمج ولا منشور. بعد مراجعة المستشفى: فشل الاستعلام مع قاعدة مُهيّأة يرفع `AnalyticsExportUnavailable` والمسار يعيد 503 بدل «نجاح بصفر صفوف»؛ فبند «الحدود» أدناه لم يعد قائماً.
