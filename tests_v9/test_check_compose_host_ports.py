@@ -15,6 +15,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts.ci.compose_yaml import DataLoader
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -184,7 +186,7 @@ _REPO_COMPOSE = sorted(ROOT.glob("docker-compose*.yml"))
 @pytest.mark.parametrize("compose", _REPO_COMPOSE, ids=lambda p: p.name)
 def test_line_scanner_reads_the_same_ports_as_pyyaml(compose):
     """The stdlib scanner must see exactly what YAML sees, or it misses a busy port silently."""
-    doc = yaml.safe_load(compose.read_text(encoding="utf-8")) or {}
+    doc = yaml.load(compose.read_text(encoding="utf-8"), Loader=DataLoader) or {}
     expected = {
         name: [str(p) if not isinstance(p, dict) else {k: str(v) for k, v in p.items()} for p in sv]
         for name, spec in (doc.get("services") or {}).items()

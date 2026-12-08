@@ -10408,3 +10408,57 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
   - `scripts/ci/pr_capability_impact_gate.py:4` و`:785-787` تدمج لقطة merge-base مع لقطة الرأس قبل حساب `direct`.
 - **الأثر:** حين يعدّل الـPR خرائط القدرات، يُسقط السطر المقترح قدرةً لا تزال مربوطة في لقطة الأساس. على #1755 أسقط SAT-001 في v2 وv3، فلو نُسخ السطر كما هو لحجبت `capability-registry`.
 - **الإصلاح المقترح:** أن يستدعي preflight `impact()` من البوّابة بالاتّحاد نفسه، أو أن يطبع ملاحظة صريحة حين تتغيّر ملفّات الخرائط.
+
+<a id="path3-builder-manifest-scope-mismatch-01"></a>
+
+## PATH3-BUILDER-MANIFEST-SCOPE-MISMATCH-01 — الرقعة تخلط اكتمال بيان البناء بنطاق القياس
+
+- **الحالة:** open — تصحيح محلي مرشح في R3؛ المراجعة والدمج والتشغيل لم تعتمد بعد.
+- **المصدر:** على أساس `16e5e45e9889e55e65099bfcf5511e93ac5135d3`، يبني `.github/workflows/runtime-image-provenance.yml` عشر خدمات ويشترط ناشره المجموعة الكاملة. أضافت رقعة R1/R2 في `scripts/ci/prepare_attested_runtime_images.py::validate_manifest` مساواة المجموعة بـ`MAP` الثلاثي، وأضافت `scripts/ci/path3_runtime_activation.py::main` مساواة الاختيار بكل صور البيان؛ فيرفض المسار مدخله الصحيح قبل Docker.
+- **الشاهد:** `tests/architecture/test_path3_image_identity_preflight.py::test_actual_publisher_manifest_is_accepted_without_dropping_images` ينفذ مقطع الناشر الحقيقي على شظايا اصطناعية مشتقة من مصفوفة البناء. و`tests/architecture/test_path3_activation_preflight.py::test_complete_builder_manifest_keeps_startup_and_probes_at_three` يفحص أوامر اختيار الأهداف. فشل الشاهدان على شيفرة R2 قبل التصحيح ونجحا بعده؛ هذا قياس محلي بعزل Docker، لا تشغيل حاويات.
+- **التصحيح المقترح:** مجموعة `BUILDER_SERVICES` كاملة ومثبتة باختبار عقد مع matrix وexpected في الناشر؛ التحقق من جميع الصفوف، ورفض الصف المفقود أو المجهول أو المصدر أو digest أو بصمات الأدلة غير الصالحة. يبقى `MAP` ثلاثيًا للـoverlay والهوية والأهداف المقاسة، ويحتفظ الناقل والموقع بالبيان الكامل.
+- **حدود الإغلاق:** لا يثبت هذا توفر الصور في GHCR أو توقيعاتها الحية، ولا يربط صور اعتمادية `raster-tiler-service` و`sahool-field-segmentation` داخل Compose. يبقى اعتماد النطاق ونسخة PostgreSQL وTLS والأسرار وبيئتي المنتج والموقع خارج هذا التصحيح المحلي.
+
+
+<a id="path3-support-images-outside-attested-overlay-01"></a>
+
+## PATH3-SUPPORT-IMAGES-OUTSIDE-ATTESTED-OVERLAY-01 — صور الاعتماديات لا تصل إلى تشغيل بلا بناء
+
+- **الحالة:** open — إصلاح محلي مرشح في R4؛ لا قبول حي أو دمج.
+- **المصدر:** على أساس `dca551603de623dfc78691ff6f0bc63705c06d75` ومع رقعة R3، يعتمد الإغلاق الثلاثي على tiler وfield-segmentation، لكن overlay والسحب يغطيان الصور الثلاث المقاسة فقط، ولا يبني publisher صورة segmentation. يمنع التفعيل البناء المحلي، فيبقى مسار الإقلاع ناقصًا على مضيف جديد.
+- **التصحيح المحلي:** `DEPENDENCY_MAP` منفصل عن `MAP`؛ matrix والناشر والكتالوج يتفقون على إحدى عشرة صورة، وoverlay والسحب على خمس. يُربط مفتاح كل خدمة باسم صورتها المتوقع تحت `ghcr.io/kafaat/` وبـsource SHA وdigest وبصمات الأدلة؛ لا تمنح صور الاعتماديات نطاق قياس إضافيًا.
+- **الشاهد:** اختبارات الناشر الفعلي ومجموعة الصور ورفض تبديل أسماء الصور في `tests/architecture/test_path3_image_identity_preflight.py`، واختبار أمر السحب في `test_path3_workflow_bootstrap.py`. سجلات red/green وبصمات المصدر محفوظة في حزمة R4 خارج checkout.
+- **حد الإغلاق:** لا تحقق حي من GHCR؛ تبقى مصادر PostGIS وRedis ومساعد TLS upstream خارج attestation بناء التطبيق، وتبقى قرارات المالك بشأن النطاق وPG وTLS والأسرار والإيصال الحاجب معلقة. هذا يستكمل حدود R3 المسجلة في `PATH3-BUILDER-MANIFEST-SCOPE-MISMATCH-01` دون محو سجلها التاريخي.
+
+<a id="path3-verifier-tools-and-project-isolation-01"></a>
+
+## PATH3-VERIFIER-TOOLS-AND-PROJECT-ISOLATION-01 — أداة تحقق بلا Git وعزل مشروع غير مكتمل
+
+- **الحالة:** open — إصلاح محلي مرشح في R4؛ تأهيل الحاوية الحقيقي لم ينفذ في هذه البيئة.
+- **المصدر:** `runtime_probe.py` يشترط Git وHEAD الحقيقي، بينما overlay العام يختار Python Alpine بلا Git في وصفته المنشورة. يحتفظ إغلاق الاعتماديات باسمي soil وsegmentation وبمنفذي المضيف 5432 و8088. وقد يعيد ترتيب overlay الخاطئ الوسم المتحرك بعد تثبيت digest.
+- **التصحيح المحلي:** `docker-compose.path3-verification.yml` يأتي أخيرًا، ويثبت أداة Python Bookworm ببصمة index منشورة من Docker، ويزيل الأسماء والمنافذ الثابتة ضمن PATH-3 فقط. فحص نموذج Compose المدمج يحجب انحراف الصور والبناء والإغلاق والعزل. التأهيل داخل حاوية بلا شبكة وبتركيب للقراءة فقط يتحقق من Python وGit وHEAD قبل تشغيل الخدمات؛ `safe.directory` مقصور على `/workspace` داخل الحاوية.
+- **الشاهد:** `tests/architecture/test_path3_activation_preflight.py` يفحص رفض SHA المخالف والأداة الناقصة والترتيب والعزل، وفشل التأهيل لا ينفذ up أو down. تحقق Compose الرسمي في حزمة R4 يقيس الملفات الفعلية وترتيبها بضابطين سلبيين، دون Docker daemon أو صور حية.
+- **حد الإغلاق:** metadata المصدر ليست attestation أو تشغيل صورة. تشخيص التأهيل منفصل وموسوم producer-diagnostic-only؛ لا يحل محل الأدلة الوظيفية أو التوقيع المستقل. لا تغيير لأسرار أو صلاحيات أو إعداد نشر حي.
+
+- **مراجعة R4 وتكامل CI:** كشفت المراجعة المستقلة المحلية `R4-CI-COMPOSE-REGISTRATION-01` و`R4-CI-COMPOSE-TAGS-01` ضمن الفجوة نفسها. سُجل overlay في سجل Compose، واستُخرج قارئ البيانات الآمن القائم إلى `compose_yaml.py` ليستخدمه الحارس وفحص CI؛ لم يتغير منطق القارئ أو نطاق الحراسة. اختبارات `tests_v9/test_compose_roster_guard.py` تثبت رفض الوسوم غير الآمنة والمفاتيح المكررة وقبول وسوم Compose اللازمة؛ أُغلق الاعتراضان محليًا، وتبقى حالة التشغيل open.
+
+
+<a id="path3-docker-config-runner-context-01"></a>
+
+## PATH3-DOCKER-CONFIG-RUNNER-CONTEXT-01 — سياق runner داخل env الوظيفة يمنع قبول workflow
+
+- **الحالة:** open — إصلاح محلي في R4؛ لم يقس GitHub Actions هذا المرشح.
+- **المصدر والشاهد:** كشف actionlint المثبت بإصدار 1.7.12 أن `runner.temp` داخل `runtime-producer.env.DOCKER_CONFIG` غير مسموح في هذا الموضع. كان السطر موجودًا في R3 ولم يشمله جناحها المحلي المحدود؛ سجل الفشل محفوظ في حزمة R4.
+- **الإصلاح:** تهيئة DOCKER_CONFIG في خطوة قبل registry login عبر RUNNER_TEMP وGITHUB_RUN_ID وGITHUB_RUN_ATTEMPT إلى GITHUB_ENV؛ يبقى المسار خارج checkout ومخصصًا للمحاولة ولا يتغير سر أو تفويض. يختبر `test_run_scoped_docker_config_is_set_after_runner_assignment` أمر الخطوة الحقيقي ويثبت ترتيبها والتعامل مع المسافات في المسار.
+- **حد الإغلاق:** نجاح المحلل محليًا لا يثبت تشغيل workflow أو تسجيل الدخول الفعلي أو توفر الصور، ولا يجيز نشرًا.
+
+
+<a id="path3-compose-tag-readers-incompatible-01"></a>
+
+## PATH3-COMPOSE-TAG-READERS-INCOMPATIBLE-01 — قارئات Compose لا تفهم وسوم العزل
+
+- **الحالة:** open — تكامل محلي مرشح في R4؛ لا قبول CI بعيد أو تشغيل حي.
+- **المصدر:** كشفت جولة `verify_all_generated.py --fix` رفض `architecture_graph.py` لوسم `!reset` في overlay الجديد. كشف المسح المستقل قارئات Compose مباشرة أخرى في حرّاس أوامر الحاويات وعقد البيئة ومسارات الخدمات وعزل MinIO، واختبارات تقرأ جميع ملفات Compose. قارئ قابلية الوصول كان يرجع إلى النص الخام عند وسوم صحيحة، مما يخلط أوامر الخدمات بالنص الوصفي.
+- **التصحيح المقترح:** توحيد قراءات Compose على `compose_yaml.DataLoader` الآمن القائم دون استثناء overlay أو تغيير discovery أو نطاق الحرّاس. يبقى YAML العام بقارئه الآمن المعتاد؛ تبقى آلية fallback المقصودة عند غياب PyYAML أو الوثيقة غير الصالحة في قارئ قابلية الوصول.
+- **الشاهد:** اختبارات حواف الاعتماديات في `tests_v9/test_architecture_compose_edges.py` واستخراج أوامر الخدمات في `tests_v9/test_platform_module_reachability_guard.py`؛ وسما `!reset` و`!override` بيانات مسموحة، والوسوم المجهولة وكائنات Python والمفاتيح المكررة مرفوضة. تُحفظ نتائج الفشل والإصلاح والمراجعة وبصمات المصدر في حزمة R4.
+- **حد الإغلاق:** القارئ ليس محرك دمج Compose؛ الرسم يحفظ حواف المصدر المعلنة، ودمج التشغيل يقاس بأداة Compose الفعلية. لا تغيير لحدود الثقة أو الصلاحيات أو استثناءات CI. تبقى حالة التشغيل والاعتماد مستقلة عن نجاح التكامل المحلي.

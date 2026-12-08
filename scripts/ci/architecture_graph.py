@@ -24,6 +24,7 @@ import yaml
 # generated graph carried no frontend services or edges (Copilot on #997).
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from compose_surface import compose_files  # noqa: E402
+from compose_yaml import DataLoader  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "architecture" / "generated"
@@ -153,7 +154,7 @@ def compose_edges(nodes: dict[str, dict]) -> list[dict]:
     edges = []
     seen = set()
     for path in discover_compose_files():
-        document = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        document = yaml.load(path.read_text(encoding="utf-8"), Loader=DataLoader) or {}
         for name, service in (document.get("services") or {}).items():
             current = canonical(name)
             dependencies = (service or {}).get("depends_on") or []

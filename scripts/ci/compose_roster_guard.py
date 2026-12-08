@@ -40,6 +40,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from compose_surface import ROOT  # noqa: E402
+from compose_yaml import DataLoader  # noqa: E402
 
 ROSTER = ROOT / "docs" / "architecture" / "compose_file_roster.json"
 ROLES = {"overlay", "test_stack", "companion"}
@@ -61,7 +62,7 @@ def tracked_compose_files(history_dir: str) -> list[str]:
 
 
 def _load(path: Path) -> dict:
-    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return yaml.load(path.read_text(encoding="utf-8"), Loader=DataLoader) or {}
 
 
 def _services(doc: dict) -> dict:
