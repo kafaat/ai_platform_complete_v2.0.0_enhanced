@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { attachStoredMpc, bindLifecycleField, canAttachStoredMpc, readLifecycleEvidence as readTenantLifecycleEvidence, scopeComparisonMatchesPeriods } from './energyLifecycleEvidence';
+import { selectLifecycleMpcSeason, attachStoredMpc, bindLifecycleField, canAttachStoredMpc, readLifecycleEvidence as readTenantLifecycleEvidence, scopeComparisonMatchesPeriods } from './energyLifecycleEvidence';
 
 // All calls model the tenant captured by the authenticated workspace.
 const readLifecycleEvidence = (data: unknown, areaHa: number, submitted: unknown, tenantId = 'tenant-a') =>
@@ -334,5 +334,26 @@ describe('stored MPC owner recommendation to quote workflow', () => {
     expect(canAttachStoredMpc(input,'pivot-a')).toBe(false);
     expect(canAttachStoredMpc({...fixture().input,expected_mpc_field_id:'pivot-b'},'pivot-a')).toBe(false);
     expect(canAttachStoredMpc(fixture().input)).toBe(false);
+  });
+});
+
+
+describe('active season for stored lifecycle recommendation', () => {
+  const cases: [string, { field_id: string; season_id: string; status: string }[] | undefined, boolean, string | null][] = [
+    ["single active", [{"field_id":"pivot-a","season_id":"wheat-a","status":"active"}], false, "wheat-a"],
+    ["with history", [{"field_id":"pivot-a","season_id":"old","status":"closed"},{"field_id":"pivot-a","season_id":"wheat-a","status":"active"},{"field_id":"pivot-a","season_id":"new","status":"planned"}], false, "wheat-a"],
+    ["foreign active", [{"field_id":"pivot-b","season_id":"wheat-b","status":"active"}], false, null],
+    ["mixed field response", [{"field_id":"pivot-a","season_id":"wheat-a","status":"active"},{"field_id":"pivot-b","season_id":"wheat-b","status":"active"}], false, null],
+    ["foreign closed", [{"field_id":"pivot-a","season_id":"wheat-a","status":"active"},{"field_id":"pivot-b","season_id":"old","status":"closed"}], false, null],
+    ["two active", [{"field_id":"pivot-a","season_id":"wheat-a","status":"active"},{"field_id":"pivot-a","season_id":"other","status":"active"}], false, null],
+    ["duplicate identity", [{"field_id":"pivot-a","season_id":"wheat-a","status":"active"},{"field_id":"pivot-a","season_id":"wheat-a","status":"closed"}], false, null],
+    ["blank identity", [{"field_id":"pivot-a","season_id":" ","status":"active"}], false, null],
+    ["planned only", [{"field_id":"pivot-a","season_id":"new","status":"planned"}], false, null],
+    ["closed only", [{"field_id":"pivot-a","season_id":"old","status":"closed"}], false, null],
+    ["unavailable", [{"field_id":"pivot-a","season_id":"wheat-a","status":"active"}], true, null],
+    ["missing", undefined, false, null],
+  ];
+  it.each(cases)('%s', (_name, rows, unavailable, expected) => {
+    expect(selectLifecycleMpcSeason('pivot-a', rows, unavailable)).toBe(expected);
   });
 });
