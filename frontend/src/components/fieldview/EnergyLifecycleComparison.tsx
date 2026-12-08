@@ -62,6 +62,18 @@ export default function EnergyLifecycleComparison({ authScope, areaHa }: {authSc
         <CapitalLines lines={r.capital}/>
         <p>المياه السنوية (م³): {r.water.value.toLocaleString('ar')} — {r.water.basis==='derived'?'مشتقة من المحاكاة':'مدخل يدوي'}</p>
         <p>الطاقة السنوية (kWh): {r.energy.value.toLocaleString('ar')} — {r.energy.basis==='derived'?'مشتقة من المحاكاة':'مدخل يدوي'}</p>
+        {r.derivation && <details className="mt-2"><summary>مصادر فترات المحاكاة</summary>
+          <p>بصمة اشتقاق الكميات من المحرك: <code className="break-all">{r.derivation.digest}</code></p>
+          <ul className="space-y-2 text-xs">{r.derivation.periods.map(p=><li key={p.sourceDigest} className="border-t border-slate-700 pt-1">
+            <p>مرجع الفترة: {p.sourceRef} — {p.representedHours.toLocaleString('ar')} ساعة ممثلة سنويًا</p>
+            <p>نوع المصدر: <code>{p.sourceKind}</code></p>
+            <p>حيازة المصدر: {p.custody==='stored_tenant_record'?'سجل المستأجر المخزن':'مقدم من المستخدم'}</p>
+            <p>تحقق المحتوى حسب المحرك: {p.contentVerified===true?'مؤكد':p.contentVerified===false?'غير مؤكد':'غير قابل للتحقق'}</p>
+            <p>بصمة المصدر: <code className="break-all">{p.sourceDigest}</code></p>
+            <p>بصمة المحتوى المستلم: <code className="break-all">{p.receivedContentDigest}</code></p>
+          </li>)}</ul>
+          <p>هذه سجلات محاكاة؛ لا تثبت قياسًا ميدانيًا أو تحققًا مستقلًا.</p>
+        </details>}
         {!r.comparableWaterService && <p role="status">خدمة المياه غير مكافئة للبديل المرجعي؛ لا يصح استخدام العائد الإضافي للمقارنة.</p>}
         {[...new Set([...r.water.limitations,...r.energy.limitations])].map(l=><p key={l} className="text-amber-300">قيد الدليل: <code>{l}</code></p>)}
         <p>بصمة التتبع من المحرك: <code className="break-all">{r.traceabilityDigest}</code></p>

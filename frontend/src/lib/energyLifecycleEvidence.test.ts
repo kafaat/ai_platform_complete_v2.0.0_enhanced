@@ -53,17 +53,52 @@ describe('energy lifecycle owner evidence', () => {
     f.data.lifecycle_scenario.options[1].comparable_water_service = false;
     expect(readLifecycleEvidence(f.data, 50, f.input)?.options[1]).toMatchObject({ comparableWaterService: false, incremental_roi_pct: null });
   });
-  it('retains derived quantity limitations without implying measured data', () => {
+});
+
+describe('energy lifecycle simulation period evidence', () => {
+  function derivedFixture() {
     const f = fixture();
-    f.input.options[0].derived_from = {};
-    for (const q of Object.values(f.data.lifecycle_scenario.options[0].quantity_provenance)) {
-      q.basis = 'derived';
-      q.derivation_digest = 'b'.repeat(64);
-      q.limitations = ['inline_result_not_platform_verified'];
-    }
-    expect(readLifecycleEvidence(f.data, 50, f.input)?.options[0].water).toMatchObject({
-      basis: 'derived', limitations: ['inline_result_not_platform_verified'],
-    });
+    const periods = [
+      { source_kind: 'hourly_energy_aware_mpc', source_digest: 'b'.repeat(64), source_ref: 'schedule-pivot-a', represented_hours_per_year: 1000 },
+      { source_kind: 'reservoir_booster_hourly_plan', source_digest: 'c'.repeat(64), source_ref: 'reservoir-plan', represented_hours_per_year: 500, result: { synthetic: true } },
+    ];
+    const method = 'representative_period_scaling.v1';
+    Object.assign(f.input.options[0], { annual_delivered_m3: null, annual_energy_kwh: null, derived_from: { method, periods } });
+    const rows = periods.map((p, i) => ({ ...p, source_custody: i ? 'caller_supplied' : 'stored_tenant_record',
+      received_content_digest: 'd'.repeat(64), source_content_verified: !i }));
+    const basis = { method, derivation_digest: 'e'.repeat(64), source_digests: periods.map(p => p.source_digest),
+      unverified_source_digests: ['c'.repeat(64)], caller_supplied_unverified_fields: {},
+      limitations: ['inline_result_not_platform_verified', 'unrepresented_hours_assumed_zero_irrigation'] };
+    const derivation = { ...structuredClone(basis), periods: structuredClone(rows), annual_water_m3: 50000, annual_energy_kwh: 10000 };
+    const water = { basis: 'derived', value: 50000, ...structuredClone(basis) };
+    const energy = { basis: 'derived', value: 10000, ...structuredClone(basis) };
+    const provenance = f.data.lifecycle_scenario.options[0].quantity_provenance;
+    Object.assign(provenance, { annual_delivered_m3: water, annual_energy_kwh: energy, derivation });
+    return { ...f, derivation, water, energy, provenance };
+  }
+  const invalid: [string, (f: ReturnType<typeof derivedFixture>) => void][] = [
+    ['different digest', f => { f.derivation.periods[0].source_digest = 'f'.repeat(64); }],
+    ['different reference', f => { f.derivation.periods[0].source_ref = 'schedule-pivot-b'; }],
+    ['different hours', f => { f.derivation.periods[0].represented_hours_per_year = 2000; }],
+    ['wrong custody', f => { f.derivation.periods[1].source_custody = 'stored_tenant_record'; }],
+    ['missing derivation', f => { Reflect.deleteProperty(f.provenance, 'derivation'); }],
+    ['split derivation', f => { f.energy.derivation_digest = 'f'.repeat(64); }],
+    ['wrong source list', f => { f.water.source_digests = []; }],
+    ['wrong limitations', f => { f.energy.limitations = []; }],
+  ];
+  it.each(invalid)('rejects %s', (_name, mutate) => {
+    const f = derivedFixture();
+    mutate(f);
+    expect(readLifecycleEvidence(f.data, 50, f.input)).toBeNull();
+  });
+  it('consumes both period records and retains custody and limitations', () => {
+    const f = derivedFixture();
+    const result = readLifecycleEvidence(f.data, 50, f.input);
+    expect(result?.options[0].derivation?.periods.map(p => [p.sourceRef, p.custody, p.representedHours, p.contentVerified])).toEqual([
+      ['schedule-pivot-a', 'stored_tenant_record', 1000, true], ['reservoir-plan', 'caller_supplied', 500, false],
+    ]);
+    expect(result?.options[0].water.limitations).toEqual(f.water.limitations);
+    expect(result?.options[1].derivation).toBeNull();
   });
 });
 

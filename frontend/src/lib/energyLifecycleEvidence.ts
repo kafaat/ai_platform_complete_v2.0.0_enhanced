@@ -1,10 +1,12 @@
 export const energySources = ['grid', 'diesel', 'solar'] as const;
 type EnergySource = typeof energySources[number];
 type QuantityEvidence = { basis: 'manual' | 'derived'; value: number; limitations: string[] };
+type PeriodEvidence = { sourceRef: string; sourceDigest: string; sourceKind: string; representedHours: number; custody: 'stored_tenant_record' | 'caller_supplied'; receivedContentDigest: string; contentVerified: boolean | null };
+type DerivationEvidence = { digest: string; periods: PeriodEvidence[] };
 type CapitalEvidence = { item: string; unit: string; quantity: number; unitPrice: number; amount: number; serviceLifeYears: number; quantitySourceRef?: string; quantitySourceDigest?: string; rateSourceRef?: string };
 type CostRow = {
   source: EnergySource; sourceRef: string; water: QuantityEvidence; energy: QuantityEvidence;
-  traceabilityDigest: string; comparableWaterService: boolean; capital: CapitalEvidence[];
+  traceabilityDigest: string; derivation: DerivationEvidence | null; comparableWaterService: boolean; capital: CapitalEvidence[];
   capex: number; annual_opex: number; discounted_cost: number; incremental_roi_pct: number | null;
 };
 export type Comparison = { currency: string; options: CostRow[]; sharedCapital: CapitalEvidence[] };
@@ -26,6 +28,40 @@ function sameJson(a: unknown, b: unknown): boolean {
   if (!record(a) || !record(b)) return false;
   return Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => Object.prototype.hasOwnProperty.call(b, k) && sameJson(a[k], b[k]));
 }
+// Resolve the exact owner periods; a valid-looking digest alone does not bind a schedule.
+function derivationEvidence(provenance: Record<string, unknown>, submitted: unknown, water: QuantityEvidence, energy: QuantityEvidence): DerivationEvidence | null {
+  const actual = provenance.derivation;
+  if (!record(submitted) || !record(actual) || submitted.method !== 'representative_period_scaling.v1' ||
+      actual.method !== submitted.method || !digest(actual.derivation_digest) ||
+      !Array.isArray(submitted.periods) || !Array.isArray(actual.periods) || !submitted.periods.length ||
+      actual.periods.length !== submitted.periods.length || actual.annual_water_m3 !== water.value ||
+      actual.annual_energy_kwh !== energy.value) return null;
+  const periods: PeriodEvidence[] = [];
+  for (let i = 0; i < submitted.periods.length; i++) {
+    const input = submitted.periods[i]; const row = actual.periods[i];
+    if (!record(input)) return null;
+    const custody = input.result == null ? 'stored_tenant_record' : 'caller_supplied';
+    if (!record(row) || !digest(input.source_digest) || row.source_digest !== input.source_digest ||
+        typeof input.source_ref !== 'string' || row.source_ref !== input.source_ref ||
+        (row.source_kind !== 'hourly_energy_aware_mpc' && row.source_kind !== 'reservoir_booster_hourly_plan') ||
+        row.source_kind !== input.source_kind || !finite(row.represented_hours_per_year) ||
+        row.represented_hours_per_year !== input.represented_hours_per_year ||
+        row.source_custody !== custody ||
+        !digest(row.received_content_digest) || !(row.source_content_verified === null || typeof row.source_content_verified === 'boolean')) return null;
+    periods.push({ sourceRef: input.source_ref, sourceDigest: input.source_digest, sourceKind: row.source_kind,
+      representedHours: row.represented_hours_per_year, custody,
+      receivedContentDigest: row.received_content_digest, contentVerified: row.source_content_verified });
+  }
+  if (!sameJson(actual.source_digests, periods.map(p => p.sourceDigest))) return null;
+  for (const q of [provenance.annual_delivered_m3, provenance.annual_energy_kwh]) {
+    if (!record(q) || q.method !== actual.method || q.derivation_digest !== actual.derivation_digest ||
+        !sameJson(q.source_digests, actual.source_digests) || !sameJson(q.limitations, actual.limitations) ||
+        !sameJson(q.unverified_source_digests, actual.unverified_source_digests) ||
+        !sameJson(q.caller_supplied_unverified_fields, actual.caller_supplied_unverified_fields)) return null;
+  }
+  return { digest: actual.derivation_digest, periods };
+}
+
 function normalizedItems(items: unknown): unknown {
   return Array.isArray(items) ? items.map(item => record(item) ? { ...item, source_ref: item.source_ref ?? null } : item) : items;
 }
@@ -96,7 +132,9 @@ export function readLifecycleEvidence(data: unknown, areaHa: number, submitted: 
     const water = quantity(row.quantity_provenance.annual_delivered_m3, row.assumptions.annual_delivered_m3, derived, input.annual_delivered_m3);
     const energy = quantity(row.quantity_provenance.annual_energy_kwh, row.assumptions.annual_energy_kwh, derived, input.annual_energy_kwh);
     if (!water || !energy) return null;
-    options.push({ source, sourceRef: input.source_ref, water, energy, traceabilityDigest: row.traceability_digest,
+    const derivation = derived ? derivationEvidence(row.quantity_provenance, input.derived_from, water, energy) : null;
+    if (derived && !derivation) return null;
+    options.push({ source, sourceRef: input.source_ref, water, energy, derivation, traceabilityDigest: row.traceability_digest,
       comparableWaterService: row.comparable_water_service, capital: capital.slice(0, expected.length), capex: row.capex, annual_opex: row.annual_opex,
       discounted_cost: row.discounted_cost, incremental_roi_pct: row.incremental_roi_pct });
   }
