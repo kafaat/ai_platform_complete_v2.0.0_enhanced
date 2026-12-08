@@ -65,7 +65,10 @@ describe('energy lifecycle simulation period evidence', () => {
     const method = 'representative_period_scaling.v1';
     Object.assign(f.input.options[0], { annual_delivered_m3: null, annual_energy_kwh: null, derived_from: { method, periods } });
     const rows = periods.map((p, i) => ({ ...p, source_custody: i ? 'caller_supplied' : 'stored_tenant_record',
-      received_content_digest: 'd'.repeat(64), source_content_verified: !i }));
+      received_content_digest: 'd'.repeat(64), source_content_verified: !i,
+      energy_scope: i ? 'booster_pump_only' : 'irrigation_capability_specific_energy',
+      subject: i ? { plan_source_ref: 'reservoir-plan', start_at: '2026-11-02T00:00:00Z', status: 'pass' } :
+        { field_id: 'pivot-a', season_id: 'wheat-2026', horizon_start: '2026-11-01T00:00:00Z', solver_version: 'mpc-v1', status: 'verified' } }));
     const basis = { method, derivation_digest: 'e'.repeat(64), source_digests: periods.map(p => p.source_digest),
       unverified_source_digests: ['c'.repeat(64)], caller_supplied_unverified_fields: {},
       limitations: ['inline_result_not_platform_verified', 'unrepresented_hours_assumed_zero_irrigation'] };
@@ -97,11 +100,36 @@ describe('energy lifecycle simulation period evidence', () => {
     expect(scoped?.expected_mpc_field_id).toBe('pivot-a');
     expect(bindLifecycleField({ ...f.input, expected_mpc_field_id: 'pivot-b' }, 'pivot-a')).toBeNull();
     expect(bindLifecycleField(f.input)).toBeNull();
+    const subject = f.derivation.periods[0].subject;
+    Reflect.deleteProperty(f.derivation.periods[0], 'subject');
     expect(readLifecycleEvidence(f.data, 50, scoped)).toBeNull();
-    Object.assign(f.derivation.periods[0], { subject: { field_id: 'pivot-b' } });
+    Object.assign(f.derivation.periods[0], { subject: { ...subject, field_id: 'pivot-b' } });
     expect(readLifecycleEvidence(f.data, 50, scoped)).toBeNull();
-    Object.assign(f.derivation.periods[0], { subject: { field_id: 'pivot-a' } });
+    Object.assign(f.derivation.periods[0], { subject });
     expect(readLifecycleEvidence(f.data, 50, scoped)).not.toBeNull();
+  });
+  it('consumes the owner field, season, horizon and energy boundary without inventing reservoir field identity', () => {
+    const f = derivedFixture();
+    const result = readLifecycleEvidence(f.data, 50, bindLifecycleField(f.input, 'pivot-a'));
+    expect(result?.options[0].derivation?.periods).toMatchObject([
+      { energyScope: 'irrigation_capability_specific_energy', ownerSubject: { fieldId: 'pivot-a', seasonId: 'wheat-2026',
+        windowStart: '2026-11-01T00:00:00Z', solverVersion: 'mpc-v1', planSourceRef: null, status: 'verified' } },
+      { energyScope: 'booster_pump_only', ownerSubject: { fieldId: null, seasonId: null,
+        windowStart: '2026-11-02T00:00:00Z', solverVersion: null, planSourceRef: 'reservoir-plan', status: 'pass' } },
+    ]);
+  });
+  it('keeps an explicitly missing season unknown', () => {
+    const f = derivedFixture();
+    Object.assign(f.derivation.periods[0].subject, { season_id: null });
+    expect(readLifecycleEvidence(f.data, 50, f.input)?.options[0].derivation?.periods[0].ownerSubject.seasonId).toBeNull();
+  });
+  it.each(['scope', 'subject', 'season', 'horizon'])('rejects invalid owner %s', fault => {
+    const f = derivedFixture();
+    if (fault === 'scope') f.derivation.periods[1].energy_scope = 'irrigation_capability_specific_energy';
+    if (fault === 'subject') Reflect.deleteProperty(f.derivation.periods[1], 'subject');
+    if (fault === 'season') Object.assign(f.derivation.periods[0].subject, { season_id: { id: 'wheat' } });
+    if (fault === 'horizon') Reflect.deleteProperty(f.derivation.periods[0].subject, 'horizon_start');
+    expect(readLifecycleEvidence(f.data, 50, f.input)).toBeNull();
   });
   it('does not invent an MPC binding for a manual scenario', () => {
     const f = fixture();

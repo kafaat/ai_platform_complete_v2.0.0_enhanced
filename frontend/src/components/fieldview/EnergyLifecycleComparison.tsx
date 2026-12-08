@@ -68,12 +68,19 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId }
           <ul className="space-y-2 text-xs">{r.derivation.periods.map(p=><li key={p.sourceDigest} className="border-t border-slate-700 pt-1">
             <p>مرجع الفترة: {p.sourceRef} — {p.representedHours.toLocaleString('ar')} ساعة ممثلة سنويًا</p>
             <p>نوع المصدر: <code>{p.sourceKind}</code></p>
+            {p.sourceKind==='hourly_energy_aware_mpc'
+              ? <><p>الحقل: {p.ownerSubject.fieldId ?? 'غير محدد'} — الموسم: {p.ownerSubject.seasonId ?? 'غير محدد'}</p>
+                  <p>إصدار المحرك: <code>{p.ownerSubject.solverVersion ?? 'غير محدد'}</code></p></>
+              : <p>مرجع خطة الخزان: {p.ownerSubject.planSourceRef ?? 'غير محدد'} — لا يثبت حقلًا أو موسمًا.</p>}
+            <p>بداية نافذة المحاكاة: <code>{p.ownerSubject.windowStart ?? 'غير محددة'}</code></p>
+            <p>حالة المصدر: <code>{p.ownerSubject.status ?? 'غير محددة'}</code></p>
+            <p>نطاق الطاقة: {p.energyScope==='booster_pump_only'?'مضخة التعزيز فقط — لا يشمل ضخ البئر':'الطاقة المحددة بقدرة الري في محرك MPC'}</p>
             <p>حيازة المصدر: {p.custody==='stored_tenant_record'?'سجل المستأجر المخزن':'مقدم من المستخدم'}</p>
             <p>تحقق المحتوى حسب المحرك: {p.contentVerified===true?'مؤكد':p.contentVerified===false?'غير مؤكد':'غير قابل للتحقق'}</p>
             <p>بصمة المصدر: <code className="break-all">{p.sourceDigest}</code></p>
             <p>بصمة المحتوى المستلم: <code className="break-all">{p.receivedContentDigest}</code></p>
           </li>)}</ul>
-          <p>هذه سجلات محاكاة؛ لا تثبت قياسًا ميدانيًا أو تحققًا مستقلًا.</p>
+          <p>هذه سجلات محاكاة؛ لا تثبت قياسًا ميدانيًا أو تحققًا مستقلًا. تطابق حجم المياه لا يثبت تكافؤ نطاق الطاقة بين البدائل.</p>
         </details>}
         {!r.comparableWaterService && <p role="status">خدمة المياه غير مكافئة للبديل المرجعي؛ لا يصح استخدام العائد الإضافي للمقارنة.</p>}
         {[...new Set([...r.water.limitations,...r.energy.limitations])].map(l=><p key={l} className="text-amber-300">قيد الدليل: <code>{l}</code></p>)}

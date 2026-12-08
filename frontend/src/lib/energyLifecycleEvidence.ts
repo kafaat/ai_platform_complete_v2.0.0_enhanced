@@ -1,7 +1,24 @@
 export const energySources = ['grid', 'diesel', 'solar'] as const;
 type EnergySource = typeof energySources[number];
 type QuantityEvidence = { basis: 'manual' | 'derived'; value: number; limitations: string[] };
-type PeriodEvidence = { sourceRef: string; sourceDigest: string; sourceKind: string; representedHours: number; custody: 'stored_tenant_record' | 'caller_supplied'; receivedContentDigest: string; contentVerified: boolean | null };
+type PeriodEvidence = { sourceRef: string; sourceDigest: string; sourceKind: string; representedHours: number; custody: 'stored_tenant_record' | 'caller_supplied'; receivedContentDigest: string; contentVerified: boolean | null; ownerSubject: PeriodSubject; energyScope: EnergyScope };
+type EnergyScope = 'irrigation_capability_specific_energy' | 'booster_pump_only';
+type PeriodSubject = { fieldId: string | null; seasonId: string | null; windowStart: string | null; solverVersion: string | null; planSourceRef: string | null; status: string | null };
+
+// Read the owner's actual period identity and energy boundary; never infer a season or pump scope.
+function periodSubject(row: Record<string, unknown>): { ownerSubject: PeriodSubject; energyScope: EnergyScope } | null {
+  const subject = row.subject;
+  if (!record(subject)) return null;
+  const mpc = row.source_kind === 'hourly_energy_aware_mpc';
+  const scope = mpc ? 'irrigation_capability_specific_energy' : 'booster_pump_only';
+  if (row.energy_scope !== scope) return null;
+  const keys = mpc ? ['field_id', 'season_id', 'horizon_start', 'solver_version', 'status'] : ['plan_source_ref', 'start_at', 'status'];
+  if (!keys.every(k => Object.prototype.hasOwnProperty.call(subject, k) && (subject[k] === null || typeof subject[k] === 'string'))) return null;
+  const value = (k: string) => typeof subject[k] === 'string' && subject[k].trim() ? subject[k] : null;
+  return { energyScope: scope, ownerSubject: { fieldId: mpc ? value('field_id') : null, seasonId: mpc ? value('season_id') : null,
+    windowStart: value(mpc ? 'horizon_start' : 'start_at'), solverVersion: mpc ? value('solver_version') : null,
+    planSourceRef: mpc ? null : value('plan_source_ref'), status: value('status') } };
+}
 type DerivationEvidence = { digest: string; periods: PeriodEvidence[] };
 type CapitalEvidence = { item: string; unit: string; quantity: number; unitPrice: number; amount: number; serviceLifeYears: number; quantitySourceRef?: string; quantitySourceDigest?: string; rateSourceRef?: string };
 type CostRow = {
@@ -66,7 +83,9 @@ function derivationEvidence(provenance: Record<string, unknown>, submitted: unkn
         row.represented_hours_per_year !== input.represented_hours_per_year ||
         row.source_custody !== custody ||
         !digest(row.received_content_digest) || !(row.source_content_verified === null || typeof row.source_content_verified === 'boolean')) return null;
-    periods.push({ sourceRef: input.source_ref, sourceDigest: input.source_digest, sourceKind: row.source_kind,
+    const identity = periodSubject(row);
+    if (!identity) return null;
+    periods.push({ ...identity, sourceRef: input.source_ref, sourceDigest: input.source_digest, sourceKind: row.source_kind,
       representedHours: row.represented_hours_per_year, custody,
       receivedContentDigest: row.received_content_digest, contentVerified: row.source_content_verified });
   }
