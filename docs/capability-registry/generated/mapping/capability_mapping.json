@@ -32747,7 +32747,7 @@
           "score": 9
         },
         {
-          "value": "/v1/weather/forecast @ tests_v9/test_weather_service_real_contract_gate_routes.py:34",
+          "value": "/v1/weather/forecast @ tests_v9/test_weather_service_real_contract_gate_routes.py:35",
           "score": 9
         },
         {
@@ -32920,7 +32920,7 @@
           "score": 9
         },
         {
-          "value": "weather_service_real_contract_gate.py @ tests_v9/test_weather_service_real_contract_gate_routes.py:20",
+          "value": "weather_service_real_contract_gate.py @ tests_v9/test_weather_service_real_contract_gate_routes.py:21",
           "score": 9
         },
         {
@@ -107758,17 +107758,17 @@
         {
           "source": "scripts/ci/weather_service_real_contract_gate.py",
           "kind": "loader",
-          "line": 24
+          "line": 25
         },
         {
           "source": "scripts/ci/weather_service_real_contract_gate.py",
           "kind": "source_read",
-          "line": 20
+          "line": 21
         },
         {
           "source": "services/weather-service/main.py",
           "kind": "source_read",
-          "line": 58
+          "line": 70
         }
       ],
       "unresolved": []
