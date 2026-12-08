@@ -5218,7 +5218,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 2195,
+    "line": 2193,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/seasons",
     "function": "list_seasons"
@@ -5226,7 +5226,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 2222,
+    "line": 2220,
     "method": "PATCH",
     "path": "/api/v1/fields/{field_id}/seasons/{season_id}",
     "function": "update_season"
@@ -5234,7 +5234,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 2389,
+    "line": 2387,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/soil-moisture",
     "function": "field_soil_moisture"
@@ -5242,7 +5242,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 2575,
+    "line": 2573,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/wind/prevailing",
     "function": "field_wind_prevailing"
@@ -5250,7 +5250,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 2632,
+    "line": 2630,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/wind/drift-risk",
     "function": "field_wind_drift_risk"
@@ -5258,7 +5258,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 2709,
+    "line": 2707,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/recommendations",
     "function": "field_recommendations"
@@ -5266,7 +5266,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 2811,
+    "line": 2809,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/activities",
     "function": "create_activity"
@@ -5274,7 +5274,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 2946,
+    "line": 2944,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/activities",
     "function": "list_field_activities"
@@ -5282,7 +5282,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 2975,
+    "line": 2973,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/input-traceability",
     "function": "field_input_traceability"
@@ -5290,7 +5290,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3077,
+    "line": 3075,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/growth-narrative",
     "function": "field_growth_narrative"
@@ -5298,7 +5298,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3129,
+    "line": 3127,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/soil-lab-tests",
     "function": "create_soil_lab_test"
@@ -5306,7 +5306,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3142,
+    "line": 3140,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/soil-lab-tests",
     "function": "list_soil_lab_tests"
@@ -5314,7 +5314,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3162,
+    "line": 3160,
     "method": "PATCH",
     "path": "/api/v1/fields/{field_id}/soil-lab-tests/{test_id}",
     "function": "update_soil_lab_test"
@@ -5322,7 +5322,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3176,
+    "line": 3174,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/alerts/evaluate",
     "function": "evaluate_field_alerts_endpoint"
@@ -5330,7 +5330,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3192,
+    "line": 3190,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/rotations",
     "function": "add_crop_rotation"
@@ -5338,7 +5338,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3234,
+    "line": 3232,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/rotations",
     "function": "list_crop_rotations"
@@ -5346,7 +5346,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3261,
+    "line": 3259,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/trueup",
     "function": "apply_trueup"
@@ -5354,7 +5354,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3320,
+    "line": 3318,
     "method": "POST",
     "path": "/api/v1/fields/validate-geometry",
     "function": "validate_geometry"
@@ -5362,7 +5362,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3353,
+    "line": 3351,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/prescriptions/nitrogen",
     "function": "prescribe_nitrogen"
@@ -5370,7 +5370,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3382,
+    "line": 3380,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/yield-estimate",
     "function": "estimate_field_yield"
@@ -5378,7 +5378,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3456,
+    "line": 3454,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/timeline",
     "function": "field_timeline"
@@ -5386,7 +5386,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3476,
+    "line": 3474,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/history",
     "function": "field_history"
@@ -5394,7 +5394,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3593,
+    "line": 3591,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/pins",
     "function": "create_pin"
@@ -5402,7 +5402,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3615,
+    "line": 3613,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/walk-plan",
     "function": "field_walk_plan"
@@ -5410,7 +5410,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3625,
+    "line": 3623,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/walk-plan/pdf",
     "function": "field_walk_plan_pdf"
@@ -5418,7 +5418,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3644,
+    "line": 3642,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/zones",
     "function": "field_zones"
@@ -5426,7 +5426,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3658,
+    "line": 3656,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/water-stress-spectral",
     "function": "field_water_stress_spectral"
@@ -5434,7 +5434,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3690,
+    "line": 3688,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/state",
     "function": "field_canonical_state"
@@ -5442,7 +5442,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3718,
+    "line": 3716,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/alerts/derived",
     "function": "field_alerts_derived"
@@ -5450,7 +5450,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/fields.py",
-    "line": 3744,
+    "line": 3742,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/state/full",
     "function": "field_state_full"
@@ -5794,7 +5794,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/harvest_traceability.py",
-    "line": 240,
+    "line": 244,
     "method": "GET",
     "path": "/api/v1/harvest-lots/{harvest_lot_id}",
     "function": "get_harvest_lot"
@@ -5802,7 +5802,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/harvest_traceability.py",
-    "line": 273,
+    "line": 277,
     "method": "POST",
     "path": "/api/v1/harvest-lots/{harvest_lot_id}/custody-events",
     "function": "add_custody_event"
@@ -5810,7 +5810,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/harvest_traceability.py",
-    "line": 427,
+    "line": 431,
     "method": "GET",
     "path": "/api/v1/harvest-lots/{harvest_lot_id}/traceability",
     "function": "get_traceability"
@@ -6042,7 +6042,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 64,
+    "line": 66,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/calculate",
     "function": "calculate_engineering"
@@ -6050,7 +6050,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 75,
+    "line": 77,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/interactive-calculate",
     "function": "calculate_interactive_engineering"
@@ -6058,7 +6058,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 88,
+    "line": 90,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/network-calculate",
     "function": "calculate_network_engineering"
@@ -6066,7 +6066,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 113,
+    "line": 115,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/commissioning/certificates",
     "function": "issue_commissioning_certificate"
@@ -6074,7 +6074,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 178,
+    "line": 138,
     "method": "GET",
     "path": "/api/v1/irrigation/engineering/commissioning/systems/{system_id}/current",
     "function": "get_current_commissioning_certificate"
@@ -6082,7 +6082,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 202,
+    "line": 157,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/commissioning/authorize",
     "function": "evaluate_execution_authorization"
@@ -6090,7 +6090,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 239,
+    "line": 204,
     "method": "GET",
     "path": "/api/v1/irrigation/engineering/manual-executions",
     "function": "list_manual_executions"
@@ -6098,7 +6098,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 277,
+    "line": 242,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/manual-executions",
     "function": "create_manual_execution"
@@ -6106,7 +6106,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 383,
+    "line": 348,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/manual-executions/{execution_id}/transition",
     "function": "transition_manual_execution_endpoint"
@@ -6114,7 +6114,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 448,
+    "line": 413,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/manual-executions/{execution_id}/confirm",
     "function": "confirm_manual_execution"
@@ -6122,7 +6122,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 541,
+    "line": 506,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/manual-executions/{execution_id}/verify",
     "function": "verify_manual_execution"
@@ -6130,7 +6130,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 647,
+    "line": 612,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/manual-executions/{execution_id}/reconcile",
     "function": "reconcile_manual_execution_to_water_ledger"
@@ -8522,7 +8522,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 60,
+    "line": 62,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/mobile-images/analyze",
     "function": "mobile"
@@ -8530,7 +8530,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 78,
+    "line": 80,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/analog-estimate",
     "function": "analog"
@@ -8538,7 +8538,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 96,
+    "line": 106,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/drainage-assessment",
     "function": "drainage"
@@ -8546,7 +8546,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 116,
+    "line": 126,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/reclamation-assessment",
     "function": "reclamation"
@@ -8554,7 +8554,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 154,
+    "line": 168,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/reclamation-economics",
     "function": "economics"
@@ -8562,7 +8562,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 186,
+    "line": 201,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/mobile-images/latest",
     "function": "get_mobile"
@@ -8570,7 +8570,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 193,
+    "line": 208,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/analog-estimate",
     "function": "get_analog"
@@ -8578,7 +8578,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 200,
+    "line": 215,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/drainage-assessment",
     "function": "get_drainage"
@@ -8586,7 +8586,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 207,
+    "line": 222,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/reclamation-assessment",
     "function": "get_reclamation"
@@ -8594,7 +8594,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 214,
+    "line": 229,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/reclamation-economics",
     "function": "get_economics"

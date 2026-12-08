@@ -9,6 +9,7 @@ import main
 import p3_store
 from fastapi import APIRouter, Header, HTTPException
 from p3_products import (
+    AnalogCohortConflict,
     DrainageNeedConflict,
     build_analog_field_product,
     build_drainage_assessment,
@@ -43,11 +44,12 @@ def _auth(token):
 async def _scope(field_id, payload, token):
     _auth(token)
     t = _tenant()
-    await main._require_field_tenant(field_id)
     if payload.tenant_id != t or payload.field_id != field_id:
         raise HTTPException(403, "scope mismatch")
     if not main._pool:
         raise HTTPException(503, "database unavailable")
+    if await main._require_field_tenant(field_id) != t:
+        raise HTTPException(403, "field ownership unproven")
     return t
 
 
@@ -77,7 +79,15 @@ async def mobile(field_id: str, payload: MobileSoilImageRequest, x_agent_token: 
 @router.post("/v1/fields/{field_id}/soil/analog-estimate", status_code=201)
 async def analog(field_id: str, payload: AnalogFieldRequest, x_agent_token: str = Header(None)):
     t = await _scope(field_id, payload, x_agent_token)
-    p = build_analog_field_product(payload)
+    try:
+        p = build_analog_field_product(payload)
+    except AnalogCohortConflict as exc:
+        raise HTTPException(422, str(exc)) from exc
+    # Candidate IDs and tenant_group are caller-supplied, not proof of ownership.
+    # No registered sharing policy is consulted here; require same-tenant ownership.
+    for candidate in payload.candidates:
+        if await main._require_field_tenant(candidate.field_id) != t:
+            raise HTTPException(403, "analog cohort ownership unproven")
     return await p3_store.save(
         main._pool,
         table="soil_analog_products",
@@ -120,6 +130,10 @@ async def reclamation(
     stored = await p3_store.latest(
         main._pool, table="soil_drainage_assessments", tenant_id=t, field_id=field_id
     )
+    if stored is not None and stored.get("geometry_hash") != payload.geometry_hash:
+        raise HTTPException(
+            409, "stored drainage assessment geometry mismatch; re-run drainage assessment"
+        )
     try:
         drainage_provenance = reconcile_reclamation_drainage_need(payload.drainage_need, stored)
     except DrainageNeedConflict as exc:
@@ -132,7 +146,7 @@ async def reclamation(
     elif payload.lab_sample.exchangeable_sodium is None:
         identity_payload["lab_sample"].pop("exchangeable_sodium", None)
     if payload.gypsum_scenario is None:
-        # Preserve the identity of pre-scenario requests and explicit nulls.
+        # Normalize omitted scenarios and explicit nulls alike.
         identity_payload.pop("gypsum_scenario", None)
     if payload.land_capability_scenario is None:
         identity_payload.pop("land_capability_scenario", None)
@@ -145,7 +159,7 @@ async def reclamation(
         field_id=field_id,
         product_type="reclamation_assessment",
         version=p.assessment_version,
-        identity_hash=_identity(identity_payload),
+        identity_hash=_identity({"request": identity_payload, "drainage": drainage_provenance}),
         payload=p.model_dump(mode="json"),
     )
 
@@ -173,9 +187,10 @@ async def economics(
 async def _current(field_id, token, table, msg):
     _auth(token)
     t = _tenant()
-    await main._require_field_tenant(field_id)
     if not main._pool:
         raise HTTPException(503, "database unavailable")
+    if await main._require_field_tenant(field_id) != t:
+        raise HTTPException(403, "field ownership unproven")
     out = await p3_store.latest(main._pool, table=table, tenant_id=t, field_id=field_id)
     if not out:
         raise HTTPException(404, msg)

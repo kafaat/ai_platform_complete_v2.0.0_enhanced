@@ -14,11 +14,13 @@ from pydantic import BaseModel, ConfigDict
 from api.decision_service_client import get_execution_plan_state
 from api.irrigation_closed_loop_runtime import book_verified_irrigation, unbooked_manual_refusal
 from api.irrigation_commissioning_runtime import (
+    CURRENT_CERTIFICATE_SQL,
     CommissioningCertificate,
     CommissioningCertificateInput,
     ExecutionAuthorization,
     authorize_execution,
     build_commissioning_certificate,
+    persist_commissioning_certificate,
 )
 from api.irrigation_engineering_workspace import (
     EngineeringResult,
@@ -119,50 +121,8 @@ async def issue_commissioning_certificate(
     certificate = build_commissioning_certificate(req)
     try:
         async with tenant_connection(user) as conn:
-            await conn.execute(
-                """INSERT INTO irrigation_commissioning_certificates_v2 (
-                       certificate_id, tenant_id, field_id, season_id, system_id,
-                       machine_id, pump_id, controller_id, specification_version,
-                       specification_digest, capability_graph_digest, commissioning_version,
-                       status, tested_at, valid_until, flow_curve_digest,
-                       pressure_curve_digest, power_curve_digest, safety_interlocks,
-                       execution_limits, permitted_execution_modes, blocking_failures,
-                       warnings, snapshot, certificate_digest, issued_by, reviewed_by,
-                       supersedes_certificate_id
-                   ) VALUES (
-                       $1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-                       $13, $14, $15, $16, $17, $18, $19::jsonb, $20::jsonb,
-                       $21::jsonb, $22::jsonb, $23::jsonb, $24::jsonb, $25,
-                       $26::uuid, $27::uuid, $28
-                   )""",
-                certificate.certificate_id,
-                str(user.tenant_id),
-                certificate.field_id,
-                certificate.season_id,
-                certificate.system_id,
-                certificate.machine_id,
-                certificate.pump_id,
-                certificate.controller_id,
-                req.specification_version,
-                certificate.specification_digest,
-                certificate.capability_graph_digest,
-                certificate.commissioning_version,
-                certificate.status.value,
-                certificate.tested_at,
-                certificate.valid_until,
-                certificate.flow_curve_digest,
-                certificate.pressure_curve_digest,
-                certificate.power_curve_digest,
-                json.dumps(certificate.safety_interlocks),
-                json.dumps(certificate.execution_limits),
-                json.dumps(certificate.permitted_execution_modes),
-                json.dumps(certificate.blocking_failures),
-                json.dumps(certificate.warnings),
-                certificate.model_dump_json(),
-                certificate.certificate_digest,
-                certificate.issued_by,
-                certificate.reviewed_by,
-                certificate.supersedes_certificate_id,
+            await persist_commissioning_certificate(
+                conn, str(user.tenant_id), certificate, req.specification_version
             )
     except Exception as exc:
         # Preserve conflict semantics for duplicate version/digest; do not claim persistence.
@@ -181,12 +141,7 @@ async def get_current_commissioning_certificate(
 ) -> CommissioningCertificate:
     async with tenant_connection(user) as conn:
         row = await conn.fetchrow(
-            """SELECT snapshot
-               FROM irrigation_commissioning_certificates_v2
-               WHERE tenant_id = $1::uuid AND system_id = $2
-                 AND status IN ('pass','degraded') AND valid_until > NOW()
-               ORDER BY commissioning_version DESC, created_at DESC
-               LIMIT 1""",
+            CURRENT_CERTIFICATE_SQL,
             str(user.tenant_id),
             system_id,
         )
@@ -205,9 +160,19 @@ async def evaluate_execution_authorization(
 ) -> ExecutionAuthorization:
     if req.certificate and str(req.certificate.tenant_id) != str(user.tenant_id):
         raise HTTPException(status_code=403, detail="tenant mismatch")
+    certificate = req.certificate
+    if certificate is not None and req.requested_mode in {"supervised", "automated"}:
+        # The request is a reference, not authority to execute. Re-read the owner.
+        try:
+            current = await get_current_commissioning_certificate(certificate.system_id, user)
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            current = None
+        certificate = current if current == certificate else None
     return authorize_execution(
         requested_mode=req.requested_mode,
-        certificate=req.certificate,
+        certificate=certificate,
         now=datetime.now(UTC),
         decision_approved=req.decision_approved,
         telemetry_fresh=req.telemetry_fresh,

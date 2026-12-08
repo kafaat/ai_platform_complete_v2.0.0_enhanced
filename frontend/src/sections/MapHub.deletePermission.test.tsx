@@ -199,7 +199,10 @@ it('reads the latest season and saves only edited field attributes after a faile
   const drawer = within(await screen.findByRole('dialog', { name: `تفاصيل ${field.name_ar}` }));
   expect(await drawer.findByText('شعير')).toBeInTheDocument();
   expect(drawer.getByText('0 كجم/هـ')).toBeInTheDocument();
-  expect(get).toHaveBeenCalledWith(`${deletePath}/seasons`);
+  expect(get).toHaveBeenCalledWith(
+    `${deletePath}/seasons`,
+    expect.objectContaining({ expectedAuthScope: expect.any(String) }),
+  );
   expect(drawer.queryByText(/المساحة/)).toBeNull();
   const acidity = drawer.getByPlaceholderText('0–14');
   expect(acidity).toHaveValue(7);

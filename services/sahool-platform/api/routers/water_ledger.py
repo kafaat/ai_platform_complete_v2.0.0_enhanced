@@ -221,6 +221,8 @@ async def field_water_efficiency(
         d_to = parse_ledger_date(date_to) if date_to else None
     except ValueError as e:
         raise HTTPException(status_code=422, detail=f"مدى تاريخ غير صالح: {e}") from e
+    if d_from is not None and d_to is not None and d_from > d_to:
+        raise HTTPException(status_code=422, detail="مدى تاريخ غير صالح: from بعد to")
     if platform_runtime._DB_POOL is None:
         return {
             "field_id": field_id,
@@ -241,7 +243,7 @@ async def field_water_efficiency(
         async with tenant_connection(user) as conn:
             await _assert_field_in_tenant(conn, field_id)
             rows = await conn.fetch(
-                f"SELECT {LEDGER_SELECT_COLS} FROM water_ledger "
+                f"SELECT {LEDGER_SELECT_COLS}, rain_source FROM water_ledger "
                 f"WHERE {where_sql} ORDER BY ledger_date ASC",
                 *args,
             )
@@ -249,9 +251,10 @@ async def field_water_efficiency(
         raise  # 404 (حقل خارج المستأجِر) يصعد كما هو
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق (لا اختراع كفاءة)
         raise _db_unavailable("حساب كفاءة المياه", e) from e
-    entries = [row_to_ledger_entry(r) for r in rows]
+    # Consume the stored provenance directly; the public ledger projection omits rain_source.
+    entries = [dict(r) for r in rows]
     return {
         "field_id": field_id,
         "period": {"from": date_from, "to": date_to},
-        "efficiency": compute_water_efficiency(entries),
+        "efficiency": compute_water_efficiency(entries, date_from=d_from, date_to=d_to),
     }

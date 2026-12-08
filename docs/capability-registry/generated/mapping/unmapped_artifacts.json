@@ -80,15 +80,15 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/e2e/frontend-closure-regressions.spec.ts",
+    "kind": "tests"
+  },
+  {
     "path": "frontend/e2e/gis-tools-timeline-comparison.spec.ts",
     "kind": "tests"
   },
   {
     "path": "frontend/e2e/map-tools.spec.ts",
-    "kind": "tests"
-  },
-  {
-    "path": "frontend/e2e/maphub-webgl.spec.ts",
     "kind": "tests"
   },
   {
@@ -468,6 +468,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/fieldview/FieldEconomicsCard.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/fieldview/FieldEconomicsCard.tsx",
     "kind": "web"
   },
@@ -493,6 +497,14 @@
   },
   {
     "path": "frontend/src/components/fieldview/GisTemporalOpsCard.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/GisTemporalOpsCard.whatif.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/HarvestTraceabilityCard.test.tsx",
     "kind": "web"
   },
   {
@@ -1016,11 +1028,19 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/hooks/useApi.harvestTraceabilityCache.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/hooks/useApi.precisionCache.test.tsx",
     "kind": "web"
   },
   {
     "path": "frontend/src/hooks/useApi.serviceHealth.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/hooks/useApi.waterEfficiencyCache.test.tsx",
     "kind": "web"
   },
   {
@@ -1121,6 +1141,10 @@
   },
   {
     "path": "frontend/src/hooks/useRecommendationsLifecycle.ts",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/hooks/useScopedSimulateWhatIf.test.tsx",
     "kind": "web"
   },
   {
@@ -1494,10 +1518,6 @@
   {
     "path": "frontend/src/lib/fieldOperations.ts",
     "kind": "web"
-  },
-  {
-    "path": "frontend/src/lib/fieldTraceability.test.ts",
-    "kind": "tests"
   },
   {
     "path": "frontend/src/lib/fieldTraceability.ts",
@@ -1984,6 +2004,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/sections/DecisionEvidenceCache.regression.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/sections/DecisionRuntimePage.tsx",
     "kind": "web"
   },
@@ -2197,6 +2221,10 @@
   },
   {
     "path": "frontend/src/sections/IrrigationOpsPage.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/IrrigationPlanPage.test.tsx",
     "kind": "web"
   },
   {
@@ -2540,6 +2568,10 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/src/sections/uiContractP1.serverShape.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/sections/useLabSubmission.ts",
     "kind": "web"
   },
@@ -2549,6 +2581,10 @@
   },
   {
     "path": "frontend/src/services/api/calibration.ts",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/services/api/decisionExplain.ts",
     "kind": "web"
   },
   {
@@ -2658,6 +2694,10 @@
   {
     "path": "frontend/src/spaceYCompat.static.test.ts",
     "kind": "tests"
+  },
+  {
+    "path": "frontend/src/test/fixtures/uiContractP1.server.json",
+    "kind": "web"
   },
   {
     "path": "frontend/src/test/setup.ts",
@@ -2965,6 +3005,14 @@
   },
   {
     "path": "migrations/v298_aquifer_reservation_settlement_guard.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v300_irrigation_commissioning_owner_ids.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v300_irrigation_commissioning_owner_ids.sql",
     "kind": "database"
   },
   {
@@ -10476,11 +10524,27 @@
     "kind": "backend"
   },
   {
+    "path": "services/soil-service/test_analog_cohort_identity.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/soil-service/test_p3_numeric_contract.py",
     "kind": "tests"
   },
   {
+    "path": "services/soil-service/test_p3_owner_scope.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_reclamation_drainage_identity.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/soil-service/test_soil_canonical_duplicate_identity.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_catalog_coverage.py",
     "kind": "tests"
   },
   {
@@ -10501,6 +10565,14 @@
   },
   {
     "path": "services/soil-service/test_soil_lab_supersession_adapter.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_observation_provenance.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_override_edition.py",
     "kind": "tests"
   },
   {
@@ -12044,6 +12116,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_commissioning_owner_certificate_live_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_compensation_killswitch.py",
     "kind": "tests"
   },
@@ -12493,6 +12569,10 @@
   },
   {
     "path": "tests_v9/test_execution_lineage_pure.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_execution_plan_owner_boundary.py",
     "kind": "tests"
   },
   {
@@ -13253,6 +13333,10 @@
   },
   {
     "path": "tests_v9/test_manual_command_killswitch_scope.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_manual_measurement_evidence_binding.py",
     "kind": "tests"
   },
   {
@@ -14700,6 +14784,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_ui_contract_p1_server_fixtures.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_undeclared_context_dependency_guard.py",
     "kind": "tests"
   },
@@ -14897,6 +14985,18 @@
   },
   {
     "path": "tests_v9/test_water_efficiency.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_water_efficiency_observation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_water_efficiency_period.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_water_efficiency_rain_archive.py",
     "kind": "tests"
   },
   {

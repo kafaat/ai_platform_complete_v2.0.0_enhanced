@@ -11435,6 +11435,20 @@ The full local unit run exposed two additional test defects. The requirements co
 - **المصدر:** إيصال المختبر 1755-v3، مؤرشف في kafaat/unified-local-lab#287.
 - **الملاحظة ١:** إرجاع مدخل `savi` في `config/indicators_registry.json` وحده بقي أخضر في كلّ الفحوص. أُضيف `test_vegetation_event_admission.py::test_registry_declares_what_published_as_declares`، وهو يقارن السجلّ بـ`_PUBLISHED_AS` و`_RASTER_REAL_INDEX`. يحمرّ عند إرجاع المدخل، وأُعيد السجلّ بعد التحقّق.
 - **الملاحظة ٢:** سُجّلت فجوة `PREFLIGHT-CAPABILITY-IMPACT-HEAD-ONLY-SNAPSHOT-01`. لم يُعدَّل preflight.
+## 2026-12-04 — إصلاح عقد أدلة حزمة السيناريوهات بعد #1726
+
+- **الأساس:** `33e7022cdb8a9eb9a8cb8f6ce1efeb9b0b21591f`؛ **الإصلاح:** `edb407b448b21469d012c70da9a92447ff23a307` على الفرع `fix/agri-ai-contract-evidence-20261204`.
+- **التغيير:** بوابة زمنية لشواهد الأحداث/الصور، تمييز حجب المراجع من تعطل RAG، إقرار sandbox وآثار الكتابة قبل probe، والتحقق من أنواع الاستشهادات وهوية البذور المحجورة دون انهيار الدفعة. التفاصيل في `certification/scenarios/agri_ai/ai_linkage/ai_scenario_linker.py` وREADME بجانبه.
+- **القياس المحلي:** الاختبارات الأصلية 32/32 على الأساس؛ 11 اختبار انحدار محدد أخفق على الأساس نفسه؛ الإصلاح 61/61 في الجناح المستقل و2/2 في wrapper، وruff check/format على كامل الشجرة. هذه قياسات offline وليست CI ولا قبولًا حيًا.
+- **المراجعة:** مراجعتان مستقلتان لمسار الزمن وللحجب/provenance؛ أغلقت ملاحظاتهما المحددة بشواهد إضافية.
+- **الفجوات:** `AGRI-AI-MEMORY-PREFIX-NOT-TEMPORAL-01`, `AGRI-AI-NEGATIVE-RAG-TRANSPORT-CONFLATION-01`, `AGRI-AI-PROBE-PROJECTION-WRITES-01`, `AGRI-AI-CITATION-TYPE-CRASH-01`.
+- **الحد المتبقي:** تجهيز fixture معزول حقيقي وقياس المستشار عليه، ثم تنفيذ اختبارات المجالات والعمليات/التكاليف/الموسمين. لم يُدخل محتوى RAG أو حواف KG ولم يُفعّل نموذج ولم تُستهلك حصة صور.
+
+## 2026-12-07 — بناء الطلب المجمّع C3 (claude/carrier-c3-20261207)
+
+- **المصدر:** قرار المالك في `decisions/ledger.md` (2026-12-07، C3).
+- **المحتوى:** #1758 #1759 #1760 #1761 #1763 #1768 (`b08bfe98`) #1750 #1757 على main `16e5e45e`. خارجه: #1752 (لاحقاً)، و#1746 #1747 #1762 #1753 #1774 (C2 لدى المستشفى، #1776)، و#1769 (أُغلق مستبدَلاً بـ#1768)، و#1766 #1772 (منفردان).
+- **التعارضات:** المولَّد أُخذ من main ثمّ يُعاد توليده؛ MANIFEST حُلّ يدويّاً (v304 ثمّ v300)؛ v300 وُصِل في `run_migrations.sql` وحُدِّثت بصمة المسبار. لا قبول دَين جديد في أيّ مكوّن.
 
 ## 2026-12-07 — إيصال المختبر 1772-v3 (FAIL على `a0031c22`): هويّة الترقية على مسار دورة phase10
 
@@ -11473,3 +11487,15 @@ The full local unit run exposed two additional test defects. The requirements co
   - مرساة `startup_db_connect_inventory.json` صارت `backfill_scan_worker.py::_poll_loop`.
   - `cdse_backfill_recovery.py::backfill_runs` صُنِّف في `scripts/tenant_query_audit.py`: يحدّث داخل `tenant_transaction` (`:96`)، وFORCE RLS مفعّل منذ v144.
 - **ما لم يحدث:** لا دفع إلى `fix/ndvi-cdse-recovery-20261204`، ولا ترحيل، ولا نشر، ولا تعديل على Railway. حالات PostgreSQL/PostGIS لم تُعَد هنا.
+
+## 2026-12-07 — C3: دمج main `08becc45` وتحويل بديلَي SQLite إلى PG حيّ
+
+- دُمِج main مرّتين: C2 `df26e77f`، ثمّ #1778 `08becc45`. الترتيب: v304 ثمّ v299 ثمّ v300، و`run_migrations.sql` يحوي 290 خطوة، والدليل يقول «٢١٣ من ٢٩٠».
+- بقرار المالك حلّ اختباران حيّان محلّ بديلَي SQLite، ولم تنمُ قائمة دَين الاتّصالات الوهميّة (145، كما في main). القرار مسجَّل في `decisions/ledger.md`.
+- لم يُطبَّق أيّ ترحيل على قاعدةٍ حيّة، ولم يُنشر شيء، ولم يُعدَّل Railway.
+
+## 2026-12-08 — C3: خيط Devin على نهاية الموسم المستنتَجة يُحال إلى متابعة مسجّلة
+
+- خيط Devin `4835711092` على `season_lifecycle.py` وملاحظة المستشفى المنخفضة (موسم سابق بلا تواريخ) سُجِّلا معًا في `gaps/registry.md` تحت `SEASON-SUPERSESSION-INFERRED-END-PROVENANCE-01`.
+- لم يتغيّر سلوك C3: الخطأ في الجانب الآمن، والإصلاح الصحيح يحتاج مصدرًا صريحًا للنهاية المستنتَجة.
+- لا ترحيل ولا نشر ولا تعديل على Railway.

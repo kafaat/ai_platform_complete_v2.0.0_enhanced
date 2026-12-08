@@ -920,6 +920,8 @@ v298_aquifer_reservation_settlement_guard.sql
 v304_water_ledger_rain_provenance.sql
 # v299: durable CDSE outage schedule on established imagery backfill runs.
 v299_backfill_cdse_retry.sql
+# v300 candidate: align v177 field/season columns with owner TEXT IDs; no identity remapping.
+v300_irrigation_commissioning_owner_ids.sql
 # v301: outcome counts cannot assign field_verified without review.
 #   (v299 is the CDSE retry on main; v300 is taken by #1757 in carrier C3.)
 v301_calibration_evidence_review_boundary.sql

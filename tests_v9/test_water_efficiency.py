@@ -90,6 +90,6 @@ def test_fail_safe_on_invalid_input():
     assert compute_water_efficiency(None)["status"] == "needs_data"
     assert compute_water_efficiency("nope")["status"] == "needs_data"
     # عنصر فاسد ضمن القائمة يُتخطّى بأمان
-    r = compute_water_efficiency(["bad", _day(etc=5, irr=5)])
+    r = compute_water_efficiency(["bad", _day(etc=5, rain=0, irr=5)])
     assert r["status"] == "ok"
     assert r["days_counted"] == 1

@@ -52,18 +52,16 @@ class IrrigationPlanRequest(BaseModel):
     water_price_per_m3: float | None = None
     yield_value_per_ha: float | None = None
     decision_id: str | None = None  # نَسَب: يُمرَّر لإعادة استخدام السلسلة، أو يُسَكّ جديداً
+    field_id: str | None = None  # UI-04: يُعاد مع field_context_applied=false، لا يُقرأ منه سياق
 
 
 def compute_irrigation_plan(
     req: IrrigationPlanRequest,
     user: UserSchema = Depends(get_current_user),
 ):
-    """يخطّط جدول الريّ للأيّام القادمة عبر خطّ «مركز المحاصيل» كاملاً.
-
-    يشتقّ TAW من النسيج×العمق (إن لم يُمرَّر taw_mm)، ثمّ يخطّط الريّ وفق السياسة.
-    صدق: القيم المُشتقّة غير معايَرة يمنيّاً (موسومة calibrated=False في الكتلتَين). نقيّ
-    بلا قاعدة؛ الإدامة في الغلاف async (irrigation_plan_endpoint) خلف علم تشغيليّ.
-    """
+    """آلة حاسبة عامّة (UI-04): تخطّط من المدخلات المُرسَلة وحدها ولا تقرأ سياق الحقل؛ TAW من
+    النسيج×العمق أو taw_mm، والقيم غير معايَرة يمنيّاً (calibrated=False في الكتلتَين). نقيّة بلا
+    قاعدة؛ الإدامة في الغلاف async (irrigation_plan_endpoint) خلف علم تشغيليّ."""
     soil = soil_water_params(
         req.soil_texture, root_depth_m=req.root_depth_m, raw_fraction=req.raw_fraction
     )
@@ -105,6 +103,8 @@ def compute_irrigation_plan(
         "plan": plan_dict,
         "decision_id": did,
         "lineage": lineage_stage(did, "decision"),
+        "field_id": req.field_id,
+        "field_context_applied": False,
     }
 
 
@@ -114,6 +114,10 @@ async def irrigation_plan_endpoint(
     user: UserSchema = Depends(get_current_user),
 ):
     """يخطّط الريّ ويلتقط القرار في السلسلة المُدامة تلقائيّاً عند المصدر.
+
+    آلة حاسبة عامّة: يحسب الموجِّه من المدخلات المُرسَلة (forecast/التربة/السياسة) وحدها،
+    ولا يقرأ سياق الحقل (طقسه أو تربته أو محصوله). ``field_id`` إن أُرسِل يُعاد كما ورد
+    مع ``field_context_applied=false``.
 
     يحسب الخطّة نقيّاً (compute_irrigation_plan) ثمّ يُدِيمها إن فُعِّل علم الإدامة التلقائيّة
     — فيُلتقَط قرار الريّ في سلسلة النَّسَب بلا نداء /decision/record منفصل. الصدق: أثر جانبيّ
