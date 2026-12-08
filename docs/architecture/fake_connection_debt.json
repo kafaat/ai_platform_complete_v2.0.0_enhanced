@@ -799,13 +799,13 @@
     },
     {
       "kind": "canonical_learning_worker_startup_lifecycle_20261207",
-      "date": "2026-12-07",
-      "before": 143,
-      "after": 144,
+      "date": "2026-12-08",
+      "before": 145,
+      "after": 146,
       "sites": [
         "tests_v9/test_canonical_execution_learning_worker_subscriptions.py"
       ],
-      "justification": "Explicit one-file admission for deterministic startup-lifecycle unit contracts. _runtime_resources patches asyncpg.create_pool and nats.connect with recording resources to measure cleanup after failures at connect, retarget and subscribe; preservation of the startup exception when drain or pool close fails; cleanup on cancellation; one shared handoff deadline; and refusal of invalid timeout settings before acquiring resources. The Pool double records acquisition, close and terminate calls and executes no SQL. These tests do not establish PostgreSQL parsing, transaction visibility, RLS, constraints, committed persistence, concurrency, or native connection cleanup. The separate real TLS/ACL NATS tests in tests_v9/test_nats_least_privilege.py exercise durable handoff and acknowledgement retention only, and do not supply a live PostgreSQL witness for this file. No proven_live settlement or database-enforcement claim is added."
+      "justification": "Explicit one-file admission for deterministic startup-lifecycle unit contracts. _runtime_resources patches asyncpg.create_pool and nats.connect with recording resources to measure cleanup after failures at connect, retarget and subscribe; preservation of the startup exception when drain or pool close fails; cleanup on cancellation; one shared handoff deadline; and refusal of invalid timeout settings before acquiring resources. The Pool double records acquisition, close and terminate calls and executes no SQL. These tests do not establish PostgreSQL parsing, transaction visibility, RLS, constraints, committed persistence, concurrency, or native connection cleanup. The separate real TLS/ACL NATS tests in tests_v9/test_nats_least_privilege.py exercise durable handoff and acknowledgement retention only, and do not supply a live PostgreSQL witness for this file. No proven_live settlement or database-enforcement claim is added. Ported onto main dca551603de623dfc78691ff6f0bc63705c06d75: the measured file count is now 145 before this one-file admission and 146 after it; the original 143-to-144 receipt remains in the 2026-12-07 evidence."
     }
   ]
 }

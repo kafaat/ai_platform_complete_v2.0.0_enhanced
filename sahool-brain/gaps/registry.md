@@ -10201,6 +10201,8 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
   - `.github/workflows/ci.yml:20-22` يعلن `push: [main]` بلا مرشّح مسارات، فالسبب خارج الإعداد.
 - **الأثر:** شرط «اختبارات الرأس خضراء» لا يمكن استيفاؤه لأيّ PR حتّى يعود Actions. لا دمج إلى حينه.
 
+- **متابعة قراءة 2026-12-08T01:10:38Z:** الرأس `dca551603de623dfc78691ff6f0bc63705c06d75` يحمل صفر check-runs وصفر Actions runs، وتبقى الحالة **open**. هذه النتيجة لا تحدد سبب التعطيل على مستوى الحساب. [فحوص الرأس](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/commit/dca551603de623dfc78691ff6f0bc63705c06d75/checks)، و[سجل المتابعة](../log.md).
+
 ## RELEASE-IMAGES-NOT-BOUND-TO-TESTED-SHA-01 — صور Helm وتوقيع provenance لا يرتبطان بنتيجة CI على SHA
 
 - **الحالة:** open — قرار مالك على مسار الإصدار.

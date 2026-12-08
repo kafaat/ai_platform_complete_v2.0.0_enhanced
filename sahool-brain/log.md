@@ -11363,3 +11363,12 @@ The full local unit run exposed two additional test defects. The requirements co
   - مرساة `startup_db_connect_inventory.json` صارت `backfill_scan_worker.py::_poll_loop`.
   - `cdse_backfill_recovery.py::backfill_runs` صُنِّف في `scripts/tenant_query_audit.py`: يحدّث داخل `tenant_transaction` (`:96`)، وFORCE RLS مفعّل منذ v144.
 - **ما لم يحدث:** لا دفع إلى `fix/ndvi-cdse-recovery-20261204`، ولا ترحيل، ولا نشر، ولا تعديل على Railway. حالات PostgreSQL/PostGIS لم تُعَد هنا.
+
+
+## 2026-12-08 — استعادة إصلاح علامات الفشل ونقله إلى main الأحدث
+
+- **الأساس:** `dca551603de623dfc78691ff6f0bc63705c06d75`، أربع إضافات بعد `16e5e45e9889e55e65099bfcf5511e93ac5135d3`. حزمة 2026-12-07 المستعادة تطابق شجرة `15307f881d00c8104cfa3c54c3ad94b60d02651f`؛ لم يُختلق كائن commit مفقود.
+- **المصدر:** [`CANONICAL_LEARNING_WORKER_HANDOFF.md`](../docs/runbooks/CANONICAL_LEARNING_WORKER_HANDOFF.md)، [`gitleaks-reviewed-fixtures-20261207.md`](../docs/security/gitleaks-reviewed-fixtures-20261207.md)، [`notification-rollout.yml`](../.github/workflows/notification-rollout.yml)، و[`test_codecov_coverage_wiring.py`](../tests_v9/test_codecov_coverage_wiring.py).
+- **قرار النقل:** الاحتفاظ بتعديلات main في `.env.example` و`docker-compose.v9.yml` وسجل الدَّين ومرساة طفرة ملكية البلاطات؛ إعادة توليد المصنوعات التابعة من الشجرة المجمَّعة. قيد محاكاة دورة إقلاع العامل يدخل موقعًا واحدًا في `fake_connection_debt.json`، فأُعيد توثيق العدد من 145 إلى 146؛ لا سداد جديد لـ`proven_live`.
+- **Actions:** القراءة المثبتة على هذا الرأس في 2026-12-08T01:10:38Z تُظهر صفر checks وصفر runs؛ هذه قراءة رأس محدد ولا تستنتج سبب التعطيل على مستوى الحساب. تبقى فجوة `ACTIONS-NOT-RUNNING-REPO-WIDE-SINCE-20261204-01` مفتوحة، والفحوص المحلية أدلة مستقلة عن قبول CI.
+- **الحدود:** الحزمة محلية غير مدموجة. لا دفع، ولا إعادة تشغيل CI، ولا نشر، ولا تعديل إعدادات. نتائج التشغيل الحي المحلي والبوابات وأدلة Railway محفوظة في إيصال التسليم الخارجي، ولا تُنسخ حالة العمل النشطة داخل المستودع.
