@@ -358,3 +358,55 @@ async def test_upsert_db_error_raises_503(wl_mod, monkeypatch):
     with pytest.raises(HTTPException) as ei:
         await wl_mod.upsert_water_ledger(req=req, field_id="fld-1", user=_FakeUser())
     assert ei.value.status_code == 503
+
+
+# ─── GET /api/v1/fields/{field_id}/water-efficiency ────────────────────
+
+
+@pytest.mark.parametrize(
+    "rain_source, date_to, expected_status, expected_irrigation",
+    [
+        ("forecast", "2026-06-22", "needs_data", 4.0),
+        ("reanalysis", "2026-06-22", "ok", 4.0),
+        ("reanalysis", "2026-06-23", "needs_data", None),
+    ],
+)
+async def test_efficiency_consumes_owner_rain_and_period(
+    wl_mod, monkeypatch, rain_source, date_to, expected_status, expected_irrigation
+):
+    row = _sample_row()
+    row.update(
+        rain_source=rain_source,
+        decision="auto:daily_balance",
+        created_by="water-balance-auto",
+    )
+    conn = _FakeConn(rows=[row])
+    monkeypatch.setattr(wl_mod.platform_runtime, "_DB_POOL", object(), raising=True)
+    monkeypatch.setattr(
+        wl_mod, "tenant_connection", lambda user: _FakeTenantConn(conn), raising=True
+    )
+    out = await wl_mod.field_water_efficiency(
+        field_id="fld-1", date_from="2026-06-22", date_to=date_to, user=_FakeUser()
+    )
+    assert "rain_source FROM water_ledger" in conn.fetch_sql
+    assert conn.fetch_args == ("fld-1", _dt.date(2026, 6, 22), _dt.date.fromisoformat(date_to))
+    assert out["efficiency"]["status"] == expected_status
+    assert out["efficiency"]["irrigation_mm_total"] == expected_irrigation
+    if expected_status != "ok":
+        assert out["efficiency"]["supplied_mm_total"] is None
+
+
+async def test_efficiency_rejects_reversed_period_before_database(wl_mod, monkeypatch):
+    from fastapi import HTTPException
+
+    conn = _FakeConn()
+    monkeypatch.setattr(wl_mod.platform_runtime, "_DB_POOL", object(), raising=True)
+    monkeypatch.setattr(
+        wl_mod, "tenant_connection", lambda user: _FakeTenantConn(conn), raising=True
+    )
+    with pytest.raises(HTTPException) as exc:
+        await wl_mod.field_water_efficiency(
+            field_id="fld-1", date_from="2026-06-23", date_to="2026-06-22", user=_FakeUser()
+        )
+    assert exc.value.status_code == 422
+    assert conn.fetch_sql is None

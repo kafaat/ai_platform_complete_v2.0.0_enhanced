@@ -142,12 +142,19 @@ def scenario(req: ScenarioRequest) -> dict[str, Any]:
 
 @router.post("/cycle")
 async def learning_cycle(req: LearningCycleRequest, request: Request) -> dict[str, Any]:
-    result = run_phase10_learning_cycle(
-        phase9_cycle=req.phase9_cycle,
-        champion_model=req.champion_model,
-        challenger_model=req.challenger_model,
-        scenario=req.scenario,
-    )
+    try:
+        result = run_phase10_learning_cycle(
+            phase9_cycle=req.phase9_cycle,
+            champion_model=req.champion_model,
+            challenger_model=req.challenger_model,
+            scenario=req.scenario,
+        )
+    except ValueError as exc:
+        # The cycle registers model versions too; invalid metrics and other
+        # rejected computation inputs must not surface as persistence failures.
+        raise HTTPException(
+            status_code=422, detail={"code": "invalid_learning_cycle_input", "message": str(exc)}
+        ) from exc
     result["runtime_persistence"] = await persist_phase10_learning_outputs(request, result)
     return result
 

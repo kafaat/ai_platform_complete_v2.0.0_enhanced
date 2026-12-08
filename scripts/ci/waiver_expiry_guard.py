@@ -10,10 +10,11 @@ governance waiver config(s) and fails when:
   without an expiry is a latent permanent one), or
 - an ``expiry`` value is malformed.
 
-Waivers without ``expiry`` and without ``temporary: true`` are ignored (permanent by
-design, e.g. admin-ops routes with no user-facing screen). The guard uses the real
-current date at CI time, so an expired waiver forces a deliberate renewal or removal of
-the underlying gap.
+Waivers without ``expiry`` require explicit ``permanent: true`` plus an owner and
+reason. Permanence remains supported for internal/admin operations, but cannot be
+created accidentally by omitting a date. Missing or malformed waiver files fail the
+guard instead of silently reducing its coverage. The guard uses the real current date
+at CI time, so an expired waiver forces a deliberate renewal or removal.
 
 **And a fourth failure, added because it had already happened silently:** a waiver whose
 date lives under a *near-miss* key — ``expires``, ``expires_on``, ``valid_until`` — is
@@ -68,25 +69,33 @@ EXPIRY_NEAR_MISS_KEYS = ("expires", "expires_on", "expire", "expiration", "valid
 
 
 def _iter_waivers(data: object):
-    """Yield waiver dicts from either ``{"waivers": [...]}`` or a bare list."""
+    """Yield every waiver, rejecting malformed documents instead of dropping entries."""
     if isinstance(data, dict):
-        yield from (w for w in data.get("waivers", []) if isinstance(w, dict))
-    elif isinstance(data, list):
-        yield from (w for w in data if isinstance(w, dict))
+        data = data.get("waivers")
+    if not isinstance(data, list):
+        raise ValueError("waiver document must be a list or an object containing a waivers list")
+    for index, entry in enumerate(data):
+        if not isinstance(entry, dict):
+            raise ValueError(f"waiver entry {index} must be an object")
+        yield entry
 
 
 def check_waivers(entries: list, *, today: _dt.date) -> list[str]:
     """Return a list of problems (empty ⇒ OK). Pure/deterministic given ``today``."""
     problems: list[str] = []
-    for w in entries:
+    for index, w in enumerate(entries):
         if not isinstance(w, dict):
+            problems.append(f"waiver entry {index} must be an object")
             continue
         label = w.get("endpoint") or w.get("id") or "<unknown-waiver>"
-        if w.get("temporary") is True:
+        if "temporary" in w and not isinstance(w["temporary"], bool):
+            problems.append(f"{label}: temporary must be boolean")
+        if w.get("temporary") is True or w.get("permanent") is True:
+            kind = "temporary" if w.get("temporary") is True else "permanent"
             required_fields = ("owner", "reason", "scope") if w.get("id") else ("owner", "reason")
             for field in required_fields:
-                if not w.get(field):
-                    problems.append(f"{label}: temporary waiver missing required field {field}")
+                if not isinstance(w.get(field), str) or not w[field].strip():
+                    problems.append(f"{label}: {kind} waiver missing required field {field}")
         # يُفحَص **قبل** قراءة `expiry`: مُدخَلٌ يحمل الاثنين ما زال مُلتبِساً على
         # قارئه، ومُدخَلٌ يحمل المرادفَ وحدَه كان يمرّ صامتاً — وكلاهما يُبلَّغ.
         for alias in EXPIRY_NEAR_MISS_KEYS:
@@ -107,9 +116,15 @@ def check_waivers(entries: list, *, today: _dt.date) -> list[str]:
         if expiry in (None, ""):
             if w.get("temporary") is True:
                 problems.append(f"{label}: temporary waiver has no expiry (would be permanent)")
+            elif w.get("permanent") is not True and not any(k in w for k in EXPIRY_NEAR_MISS_KEYS):
+                problems.append(f"{label}: waiver without expiry requires explicit permanent: true")
             continue
         try:
-            exp = _dt.date.fromisoformat(str(expiry))
+            if not isinstance(expiry, str):
+                raise ValueError("expiry is not text")
+            exp = _dt.date.fromisoformat(expiry)
+            if exp.isoformat() != expiry:
+                raise ValueError("expiry is not YYYY-MM-DD")
         except ValueError:
             problems.append(f"{label}: malformed expiry {expiry!r} (want YYYY-MM-DD)")
             continue
@@ -128,11 +143,14 @@ def main() -> int:
     problems: list[str] = []
     scanned = 0
     for f in WAIVER_FILES:
-        if not f.exists():
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+            entries = list(_iter_waivers(data))
+        except (OSError, ValueError) as exc:
+            problems.append(f"{f.relative_to(ROOT)}: cannot validate waiver file: {exc}")
             continue
         scanned += 1
-        data = json.loads(f.read_text(encoding="utf-8"))
-        for p in check_waivers(list(_iter_waivers(data)), today=today):
+        for p in check_waivers(entries, today=today):
             problems.append(f"{f.relative_to(ROOT)}: {p}")
     if problems:
         print("waiver_expiry_guard_failed")

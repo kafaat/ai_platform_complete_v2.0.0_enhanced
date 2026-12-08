@@ -18,6 +18,8 @@ import type {
   DecisionSignal, DecisionExplanation, LineageOutcome,
 } from '../services/api';
 import { ErrorState, LoadingState, EmptyState } from '../components/StateViews';
+import FieldWorkspaceStaleNote from './FieldWorkspaceStaleNote';
+import { cachedDataView } from './fieldWorkspaceStaleData';
 
 // نسّق قيمة مُلخَّصة لعرضها (أرقام بخانتين، غير ذلك كنصّ) — نفس نهج LineagePage.
 function fmtValue(v: unknown): string {
@@ -146,7 +148,7 @@ function ExplanationBody({ ex }: { ex: DecisionExplanation }) {
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-[11px] px-2 py-0.5 rounded-full font-semibold"
                 style={{ background: '#16a34a18', color: '#4ade80' }}>
-                {ex.policy.auto ? 'تلقائيّة (auto)' : 'يدويّة'}
+                {ex.policy.auto === null ? 'طريقة الاختيار غير مسجّلة' : ex.policy.auto ? 'تلقائيّة (auto)' : 'يدويّة'}
               </span>
               <span className="text-sahool-text">
                 المُحلّة: <span className="font-semibold text-sahool-text">{ex.policy.resolved ?? '—'}</span>
@@ -231,6 +233,7 @@ export default function DecisionStudioPage() {
   };
 
   const data = explain.data;
+  const dataView = cachedDataView(explain);
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto" dir="rtl">
@@ -277,8 +280,9 @@ export default function DecisionStudioPage() {
           onRetry={() => explain.refetch()} />
       )}
 
-      {data && (
+      {data && dataView !== 'hidden' && (
         <div className="space-y-5">
+          {dataView === 'stale' && <FieldWorkspaceStaleNote updatedAt={explain.dataUpdatedAt} />}
           {/* رأس القرار + مصدر الشرح (شفافيّة) */}
           <div className="rounded-xl border p-4 flex items-center justify-between gap-2"
             style={{ background: 'rgb(var(--sahool-surface))', borderColor: 'rgb(var(--sahool-border))' }}>

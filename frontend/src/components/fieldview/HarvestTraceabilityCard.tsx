@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useAuthSessionQueryIdentity } from '../../hooks/useAuth';
 import { PackageCheck, Link2, ClipboardList } from 'lucide-react';
 import { useHarvestLots, useLotTraceability, useFieldInputTraceability } from '../../hooks/useApi';
 import {
@@ -19,36 +20,60 @@ interface Props {
  *  الخادم: حصاد ⇒ سوق) + دفتر مدخلات الإنتاج بتغطية كلفة مُعلَنة. صدق: «—» للمجهول،
  *  والكمّيّات المجموعة معروفة فقط. */
 export default function HarvestTraceabilityCard({ fieldId, seasonId, enabled = true }: Props) {
-  const lotsQ = useHarvestLots(fieldId, enabled);
-  const ledgerQ = useFieldInputTraceability(fieldId, seasonId ?? null, enabled);
-  const [lotId, setLotId] = useState<string | null>(null);
+  const identity = useAuthSessionQueryIdentity();
+  if (!enabled || !fieldId || !identity) return null;
+  // A new field, season or authenticated session must start with no selected lot.
+  return <ScopedHarvestTraceabilityCard key={JSON.stringify([identity, fieldId, seasonId ?? null])} fieldId={fieldId} seasonId={seasonId} />;
+}
+
+function ScopedHarvestTraceabilityCard({ fieldId, seasonId }: { fieldId: string; seasonId?: string | null }) {
+  const lotsQ = useHarvestLots(fieldId, true, seasonId);
+  const ledgerQ = useFieldInputTraceability(fieldId, seasonId ?? null);
+  const [selectedLotId, setLotId] = useState<string | null>(null);
+  // Only current, owner-listed lots may drive the custody request or its display.
+  const lotsUnavailable = lotsQ.isError || lotsQ.isPlaceholderData || !Array.isArray(lotsQ.data)
+    || !lotsQ.data.every(l => l.field_id === fieldId && (seasonId == null || l.season_id === seasonId));
+  const lots = lotsUnavailable ? [] : lotsQ.data ?? [];
+  const lotId = selectedLotId && lots.some(l => l.harvest_lot_id === selectedLotId) ? selectedLotId : null;
   const traceQ = useLotTraceability(lotId);
-
-  if (!enabled || !fieldId) return null;
-
-  const lots = lotsQ.data ?? [];
+  const trace = !traceQ.isError && !traceQ.isPlaceholderData && lotId
+    && traceQ.data?.harvest_lot.harvest_lot_id === lotId
+    && traceQ.data.harvest_lot.field_id === fieldId
+    && (seasonId == null || traceQ.data.harvest_lot.season_id === seasonId)
+    && (traceQ.data.origin.field_id == null || traceQ.data.origin.field_id === fieldId)
+    ? traceQ.data : undefined;
   const overview = summarizeLots(lots);
-  const ledgerFacts = inputLedgerFacts(ledgerQ.data);
-  const chain = traceQ.data?.chain ?? null;
-  const lastEvents = traceQ.data?.custody_chain?.slice(-3) ?? [];
+  // The owner echoes field_id and season_id for both populated and empty ledgers.
+  // Never present a cached/error/placeholder response as current seasonal evidence.
+  const ledger = !ledgerQ.isError && !ledgerQ.isPlaceholderData
+    && ledgerQ.data?.field_id === fieldId
+    && (ledgerQ.data.season_id ?? null) === (seasonId ?? null)
+    ? ledgerQ.data : undefined;
+  const ledgerFacts = inputLedgerFacts(ledger);
+  const ledgerUnavailable = ledgerQ.isError || ledgerQ.isPlaceholderData
+    || (ledgerQ.data != null && !ledger);
+  const chain = trace?.chain ?? null;
+  const lastEvents = trace?.custody_chain?.slice(-3) ?? [];
 
   return (
     <section className="mb-3 rounded-2xl border p-3" style={{ borderColor: T.line, background: 'rgba(2,6,23,.35)' }} data-testid="harvest-traceability" aria-label="تتبّع الحصاد">
       <div className="flex items-center justify-between gap-2 mb-2">
         <span className="inline-flex items-center gap-2 text-sm font-bold" style={{ color: T.ink }}>
-          <PackageCheck className="w-4 h-4 text-emerald-300" aria-hidden="true" /> تتبّع الحصاد (مزرعة ⇒ سوق)
+          <PackageCheck className="w-4 h-4 text-emerald-300" aria-hidden="true" /> {seasonId == null ? 'تتبّع حصاد الحقل' : 'تتبّع حصاد الموسم'} (أحدث 100 دفعة، مزرعة ⇒ سوق)
         </span>
         {overview.count > 0 && (
           <span className="text-[11px]" style={{ color: T.muted }}>
-            {overview.count} دفعة{overview.knownQuantityKg != null ? ` · ~${Math.round(overview.knownQuantityKg).toLocaleString('en-US')} كغ` : ''}
+            {overview.count} دفعة ضمن الصفحة{overview.knownQuantityKg != null ? ` · ~${Math.round(overview.knownQuantityKg).toLocaleString('en-US')} كغ` : ''}
           </span>
         )}
       </div>
 
       {lotsQ.isLoading ? (
         <div className="text-[11px]" style={{ color: T.faint }}>جارٍ قراءة دفعات الحصاد…</div>
+      ) : lotsUnavailable ? (
+        <p role="status" className="text-[11px] text-amber-300">دليل دفعات الحصاد غير متاح للنطاق الحالي.</p>
       ) : lots.length === 0 ? (
-        <div className="text-[11px]" style={{ color: T.muted }}>لا دفعات حصاد مُسجَّلة لهذا الحقل بعد — سجِّل دفعة عند الحصاد لبدء سلسلة التتبّع.</div>
+        <div className="text-[11px]" style={{ color: T.muted }}>لا دفعات حصاد مسجّلة للنطاق الحالي.</div>
       ) : (
         <div className="flex flex-col gap-2">
           {/* دفعات الحقل */}
@@ -73,7 +98,7 @@ export default function HarvestTraceabilityCard({ fieldId, seasonId, enabled = t
           </div>
 
           {/* سلسلة الحيازة للدفعة المختارة */}
-          {lotId && traceQ.data && (
+          {lotId && trace && (
             <div className="flex flex-col gap-1 rounded-xl border p-2" style={{ borderColor: T.line, background: 'rgba(15,23,42,.35)' }}>
               <div className="flex items-center gap-1.5 text-[11px]" style={{ color: chain?.complete ? '#86efac' : '#fdba74' }}>
                 <Link2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -105,8 +130,11 @@ export default function HarvestTraceabilityCard({ fieldId, seasonId, enabled = t
           </div>
         </div>
       )}
-      {ledgerQ.data?.state === 'no_inputs' && (
-        <div className="mt-2 text-[10px]" style={{ color: T.faint }}>{ledgerQ.data.reason_ar ?? 'لا مدخلات مسجّلة بعد.'}</div>
+      {ledgerUnavailable && (
+        <p role="status" className="mt-2 text-[10px] text-amber-300">دليل دفتر المدخلات غير متاح للنطاق الحالي.</p>
+      )}
+      {ledger?.state === 'no_inputs' && (
+        <div className="mt-2 text-[10px]" style={{ color: T.faint }}>{ledger.reason_ar ?? 'لا مدخلات مسجّلة بعد.'}</div>
       )}
     </section>
   );

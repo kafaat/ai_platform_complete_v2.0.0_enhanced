@@ -99,6 +99,21 @@ class IrrigationSchedule {
   final DateTime? lastRunAt;
 }
 
+/// صنف مصدر مطر القيد كما يُعلنه الخادم (`rain_source`، v304). التصنيف وصفٌ لما
+/// أُعلِن لا شهادةٌ عليه: «مُبلَّغ» يعني أنّ الخادم سجّل مصدراً رصديّاً معلَناً، لا أنّ
+/// أحداً تحقّق منه مستقلّاً.
+enum RainSourceKind {
+  /// توقّع أو إعادة تحليل أو أرشيف نموذج جوّيّ: رقمٌ محسوب لا مرصود.
+  estimated,
+
+  /// محطّة أو قياس حقليّ مُعلَن.
+  reported,
+
+  /// لا مصدر، أو قيمة غير معروفة، أو `observed` القديمة (معناها في v279 الأرشيف
+  /// وتبقى بلا إثبات جديد).
+  unknown,
+}
+
 /// قيد دفتر مياه يوميّ (row_to_ledger_entry في water_ledger_compute.py).
 class WaterLedgerEntry {
   const WaterLedgerEntry(this.raw);
@@ -119,6 +134,37 @@ class WaterLedgerEntry {
   num? get confidence => _num(raw['confidence']);
   String? get stage => _str(raw['stage']);
   String? get createdBy => _str(raw['created_by']);
+
+  /// مصدر المطر المُعلَن (`rain_source`): forecast · reanalysis · model_archive ·
+  /// station_observed · field_measured · observed (قديمة) · null.
+  String? get rainSource {
+    final s = _str(raw['rain_source'])?.trim();
+    return (s == null || s.isEmpty) ? null : s;
+  }
+
+  /// نَسَب المطر المُعلَن (`rain_provenance`، JSONB قابل لـnull). null يعني نسباً غير
+  /// موثَّق، ولا يُعاد بناؤه من تسمية المصدر.
+  Map<String, dynamic>? get rainProvenance {
+    final p = raw['rain_provenance'];
+    return p is Map ? Map<String, dynamic>.unmodifiable(p) : null;
+  }
+
+  String? _provenanceText(String key) {
+    final v = rainProvenance?[key];
+    return v is String && v.trim().isNotEmpty ? v.trim() : null;
+  }
+
+  /// اسم المصدر كما أعلنه مالك الطقس (مثل open-meteo-archive)؛ إعلانٌ لا دليل.
+  String? get rainDeclaredSource => _provenanceText('source');
+
+  /// النموذج المُعلَن إن وُجد (مثل best_match).
+  String? get rainDeclaredModel => _provenanceText('model');
+
+  RainSourceKind get rainSourceKind => switch (rainSource) {
+    'forecast' || 'reanalysis' || 'model_archive' => RainSourceKind.estimated,
+    'station_observed' || 'field_measured' => RainSourceKind.reported,
+    _ => RainSourceKind.unknown,
+  };
 
   /// قيد كتبه العامل الآليّ (water-balance-auto) لا إنسان.
   bool get isAuto => createdBy == 'water-balance-auto';

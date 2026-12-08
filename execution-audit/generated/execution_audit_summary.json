@@ -2,13 +2,13 @@
   "schema_version": 1,
   "evidence_scope": "static_repository_only",
   "runtime_verified": false,
-  "python_files_parsed": 2352,
+  "python_files_parsed": 2361,
   "route_handlers": 1100,
-  "call_edges": 132723,
+  "call_edges": 133311,
   "registration_or_dynamic_import_edges": 1181,
-  "unresolved_decorator_edges": 2025,
+  "unresolved_decorator_edges": 2059,
   "dead_code_candidates": 692,
-  "duplicate_function_groups": 69,
+  "duplicate_function_groups": 68,
   "route_owners": 27,
   "automatic_deletions": 0
 }

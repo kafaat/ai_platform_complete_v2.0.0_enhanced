@@ -4,6 +4,7 @@ import {
   UseQueryResult, UseMutationResult,
   useInfiniteQuery, skipToken,
 } from '@tanstack/react-query';
+import type { WaterLedgerPeriod } from '../lib/seasonWaterEvidence';
 import {
   kongApi, indicatorsApi, vegetationApi,
   weatherApi, soilApi, authApi, rasterApi,
@@ -843,13 +844,14 @@ export function useFieldStageActions(fieldId: string | null | undefined): UseQue
 // ── Water efficiency / ledger (Outcome KPI حيّ من دفتر المياه) ──
 export interface FieldWaterEfficiency {
   field_id: string;
+  period?: { from?: string | null; to?: string | null };
   efficiency: {
     status: string; // ok | needs_data | needs_irrigation_data
     days_counted?: number;
-    etc_mm_total?: number;
-    irrigation_mm_total?: number;
-    effective_rain_mm_total?: number;
-    supplied_mm_total?: number;
+    etc_mm_total?: number | null;
+    irrigation_mm_total?: number | null;
+    effective_rain_mm_total?: number | null;
+    supplied_mm_total?: number | null;
     water_use_efficiency?: number | null;
     demand_met_pct?: number | null;
     over_application_mm?: number | null;
@@ -858,12 +860,20 @@ export interface FieldWaterEfficiency {
 }
 
 /** كفاءة مياه الحقل + إجماليّ الريّ المُطبَّق (mm) من دفتر المياه (field:view). */
-export function useFieldWaterEfficiency(fieldId: string | null | undefined): UseQueryResult<FieldWaterEfficiency> {
+export function useFieldWaterEfficiency(
+  fieldId: string | null | undefined,
+  period?: WaterLedgerPeriod | null,
+): UseQueryResult<FieldWaterEfficiency> {
+  const scope = usePrecisionScope();
   return useQuery<FieldWaterEfficiency>({
-    queryKey: ['water-efficiency', fieldId ?? 'none'],
-    queryFn:  () => kongApi.get(`/api/v1/fields/${fieldId}/water-efficiency`).then(r => r.data),
+    queryKey: ['water-efficiency', scope?.identity, fieldId ?? 'none', period?.from ?? null, period?.to ?? null],
+    // undefined retains the field-level API; null explicitly withholds a season query.
+    queryFn: scope && fieldId && period !== null
+      ? ({ signal }) => kongApi.get(`/api/v1/fields/${fieldId}/water-efficiency`, {
+          signal, expectedAuthScope: scope.authScope, params: period ?? undefined,
+        }).then(r => r.data)
+      : skipToken,
     staleTime:15 * 60_000,
-    enabled:  !!fieldId,
     retry:    false,
   });
 }
@@ -1071,23 +1081,31 @@ import type {
 } from '../lib/fieldHarvestTraceability';
 
 /** دفعات حصاد الحقل (الأحدث أولاً، RLS). */
-export function useHarvestLots(fieldId: string | null | undefined, enabled = true): UseQueryResult<HarvestLotSummary[]> {
+export function useHarvestLots(fieldId: string | null | undefined, enabled = true, seasonId?: string | null): UseQueryResult<HarvestLotSummary[]> {
+  const scope = usePrecisionScope();
   return useQuery<HarvestLotSummary[]>({
-    queryKey: ['harvest-lots', fieldId ?? 'none'],
-    queryFn:  () => kongApi.get('/api/v1/harvest-lots', { params: { field_id: fieldId } }).then(r => r.data),
+    queryKey: ['harvest-lots', scope?.identity, fieldId ?? 'none', seasonId ?? null],
+    queryFn: scope && enabled && fieldId
+      ? ({ signal }) => kongApi.get('/api/v1/harvest-lots', {
+          params: { field_id: fieldId, season_id: seasonId ?? undefined }, signal, expectedAuthScope: scope.authScope,
+        }).then(r => r.data)
+      : skipToken,
     staleTime:5 * 60_000,
-    enabled:  enabled && !!fieldId,
     retry:    false,
   });
 }
 
 /** الأثر الكامل لدفعة: سلسلة الحيازة + المنشأ + تقييم الاكتمال (معيار الخادم). */
 export function useLotTraceability(lotId: string | null | undefined): UseQueryResult<LotTraceability> {
+  const scope = usePrecisionScope();
   return useQuery<LotTraceability>({
-    queryKey: ['lot-traceability', lotId ?? 'none'],
-    queryFn:  () => kongApi.get(`/api/v1/harvest-lots/${lotId}/traceability`).then(r => r.data),
+    queryKey: ['lot-traceability', scope?.identity, lotId ?? 'none'],
+    queryFn: scope && lotId
+      ? ({ signal }) => kongApi.get(`/api/v1/harvest-lots/${lotId}/traceability`, {
+          signal, expectedAuthScope: scope.authScope,
+        }).then(r => r.data)
+      : skipToken,
     staleTime:5 * 60_000,
-    enabled:  !!lotId,
     retry:    false,
   });
 }
@@ -1098,13 +1116,15 @@ export function useFieldInputTraceability(
   seasonId: string | null | undefined,
   enabled = true,
 ): UseQueryResult<InputLedger> {
+  const scope = usePrecisionScope();
   return useQuery<InputLedger>({
-    queryKey: ['input-traceability', fieldId ?? 'none', seasonId ?? 'none'],
-    queryFn:  () => kongApi
-      .get(`/api/v1/fields/${fieldId}/input-traceability`, { params: { season_id: seasonId || undefined } })
-      .then(r => r.data),
+    queryKey: ['input-traceability', scope?.identity, fieldId ?? 'none', seasonId ?? 'none'],
+    queryFn: scope && enabled && fieldId
+      ? ({ signal }) => kongApi.get(`/api/v1/fields/${fieldId}/input-traceability`, {
+          params: { season_id: seasonId || undefined }, signal, expectedAuthScope: scope.authScope,
+        }).then(r => r.data)
+      : skipToken,
     staleTime:10 * 60_000,
-    enabled:  enabled && !!fieldId,
     retry:    false,
   });
 }
@@ -2182,13 +2202,15 @@ export function useFieldPrescriptions(
   fieldId: string,
   enabled = true,
 ): UseQueryResult<PrescriptionListResponse> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = usePrecisionScope();
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useQuery<PrescriptionListResponse>({
-    queryKey: QK.savedPrescriptions(tid, fieldId),
-    queryFn:  () => fetchPrescriptions(fieldId),
+    queryKey: [...QK.savedPrescriptions(tid, fieldId), scope?.identity],
+    queryFn: scope && fieldId && enabled
+      ? ({ signal }) => fetchPrescriptions(fieldId, { signal, expectedAuthScope: scope.authScope })
+      : skipToken,
     staleTime:5 * 60_000,
     retry:    false,
-    enabled:  !!fieldId && enabled,
   });
 }
 
@@ -2327,12 +2349,14 @@ export function useCompleteTask() {
 // ربط حيّ بلا fallback وهميّ: عند الخطأ (503 DB / 404 حقل / 403) يُرفض الاستعلام
 // لتعرض الواجهة حالة صادقة (StateViews). مُفعَّل فقط عند وجود fieldId.
 export function useActivities(fieldId?: string): UseQueryResult<Activity[], Error> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = usePrecisionScope();
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useQuery<Activity[], Error>({
-    queryKey: QK.activities(tid, fieldId ?? 'none'),
-    queryFn:  () => fetchActivities(fieldId as string),
+    queryKey: [...QK.activities(tid, fieldId ?? 'none'), scope?.identity],
+    queryFn: scope && fieldId
+      ? ({ signal }) => fetchActivities(fieldId, { signal, expectedAuthScope: scope.authScope })
+      : skipToken,
     staleTime:2 * 60_000,
-    enabled:  !!fieldId,
   });
 }
 
@@ -2365,13 +2389,15 @@ export function useSimulateSeason(): UseMutationResult<SeasonSimResult, Error, s
 // GET /api/v1/fields/{id}/seasons. مُفعَّل فقط مع fieldId. عند الخطأ (503 DB /
 // 404 حقل / 403) يُرفض الاستعلام لتعرض الواجهة حالة صادقة (لا fallback وهميّ).
 export function useSeasons(fieldId?: string): UseQueryResult<SeasonSummary[], Error> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = usePrecisionScope();
+  const tid = scope?.identity[0] ?? 'default';
   return useQuery<SeasonSummary[], Error>({
-    queryKey: QK.seasons(tid, fieldId ?? 'none'),
-    queryFn:  () => fetchSeasons(fieldId as string),
+    queryKey: [...QK.seasons(tid, fieldId ?? 'none'), scope?.identity],
+    queryFn: scope && fieldId
+      ? ({ signal }) => fetchSeasons(fieldId, { signal, expectedAuthScope: scope.authScope })
+      : skipToken,
     staleTime:5 * 60_000,
     retry:    false,
-    enabled:  !!fieldId,
   });
 }
 
@@ -2726,7 +2752,8 @@ export function useLearningSummary(): UseQueryResult<LearningSummary | null, Err
 export function useDecisionExplain(decisionId?: string): UseQueryResult<DecisionExplainResult, Error> {
   const id = (decisionId ?? '').trim();
   return useQuery<DecisionExplainResult, Error>({
-    queryKey: ['decision-explain', id],
+    // مفتاح مستقلّ: ['decision-explain', id] يخبّئ الردّ الخام في useDecisionExplainInsight (شكل آخر).
+    queryKey: ['decision-explain-studio', id],
     queryFn:  () => fetchDecisionExplain(id),
     staleTime:5 * 60_000,
     retry:    false,

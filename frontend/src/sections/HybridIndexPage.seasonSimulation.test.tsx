@@ -25,6 +25,7 @@ vi.mock('recharts', () => {
 });
 
 import { useAuthStore } from '@/hooks/useAuth';
+import { STORAGE_KEYS } from '@/lib/authStorage';
 import { HybridIndexPage } from './HybridIndexPage';
 
 const SEASON = {
@@ -51,14 +52,25 @@ const RESULT = {
 };
 
 function renderPage(role: string) {
-  useAuthStore.setState({ user: { role } as never, tenantId: 't1' });
+  // useSeasons reads only inside a signed-in session whose stored scope matches the store
+  // (#1763), so the page is rendered as a real session, not a bare role.
+  const user = { role, tenant_id: 't1', email: 'sim-user@example.test' };
+  sessionStorage.setItem(STORAGE_KEYS.tenantId, 't1');
+  sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
+  sessionStorage.setItem(STORAGE_KEYS.accessToken, 'sim-session');
+  useAuthStore.setState({ user: user as never, tenantId: 't1', token: 'sim-session', isAuthenticated: true });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><HybridIndexPage /></QueryClientProvider>);
 }
 const runButton = () => screen.findByRole('button', { name: /تشغيل المحاكاة/ });
 const queryRunButton = () => screen.queryByRole('button', { name: /تشغيل المحاكاة/ });
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); useAuthStore.setState({ user: null, tenantId: null }); });
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  sessionStorage.clear();
+  useAuthStore.setState({ user: null, tenantId: null, token: null, isAuthenticated: false });
+});
 
 describe('HybridIndexPage offers the season simulation run (F-U01)', () => {
   it('lets a manager open the run for the season in the row and states inputs and limits first', async () => {
@@ -93,7 +105,10 @@ describe('HybridIndexPage offers the season simulation run (F-U01)', () => {
     expect(within(dialog).getByText(/40 من 400 مطلوبة \(النافذة قُصَّت\)/)).toBeInTheDocument();
     expect(within(dialog).getByText(/rue-fao56/)).toBeInTheDocument();
     await waitFor(() => expect(api.fetchSeasons).toHaveBeenCalledTimes(2));
-    expect(api.fetchSeasons).toHaveBeenLastCalledWith('fld_1');
+    expect(api.fetchSeasons).toHaveBeenLastCalledWith(
+      'fld_1',
+      expect.objectContaining({ expectedAuthScope: JSON.stringify(['t1', 'sim-user@example.test']) }),
+    );
   });
 
   it('labels the adequate-irrigation what-if as a scenario when irrigation is unrecorded', async () => {

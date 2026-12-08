@@ -34,7 +34,7 @@ def _redis():
             _REDIS_ERROR = None
         return _REDIS_CLIENT
     except Exception as exc:  # noqa: BLE001 - cache backend must not break weather runtime
-        _REDIS_ERROR = str(exc)
+        _REDIS_ERROR = type(exc).__name__
         _REDIS_CLIENT = None
         return None
 
@@ -105,7 +105,7 @@ def get(key: str) -> tuple[dict[str, Any] | None, str, int | None]:
                 )
         except Exception as exc:  # noqa: BLE001 - fail open to memory cache
             global _REDIS_ERROR
-            _REDIS_ERROR = str(exc)
+            _REDIS_ERROR = type(exc).__name__
     if expired_age is not None:
         return None, "expired", expired_age
     return None, "miss", None
@@ -128,7 +128,7 @@ def set(key: str, value: dict[str, Any]) -> None:
                 _REDIS_ERROR = None
             return
         except Exception as exc:  # noqa: BLE001
-            _REDIS_ERROR = str(exc)
+            _REDIS_ERROR = type(exc).__name__
     _CACHE[key] = (monotonic(), value)
     _bound_local_cache()
 
@@ -158,6 +158,8 @@ def stats() -> dict[str, Any]:
     client = _redis()
     backend = "redis" if client is not None else "memory"
     payload: dict[str, Any] = {
+        "cache_owner": "weather-service",
+        "cache_scope": "service_cache",
         "backend": backend,
         "ttl_s": int(TTL_S),
         "stale_ttl_s": int(STALE_TTL_S),
