@@ -65,15 +65,37 @@ def test_ledger_zone_keeps_today_near_noon_at_every_collection_moment(now):
 
 
 def _freeze_clock(monkeypatch, now: datetime) -> None:
-    """Make ``datetime.datetime.now`` return ``now``; the worker imports ``datetime`` when called."""
-    import datetime as datetime_module
+    """Freeze ``datetime.datetime.now`` at ``now`` for ``run_water_ledger_once`` only.
 
-    class _Frozen(datetime_module.datetime):
+    The worker imports ``datetime`` when it is called, so the class itself is replaced while the
+    test runs. A module imported for the first time during the test keeps the replacement after
+    monkeypatch restores it, so every other caller, then and later, gets the real clock.
+    """
+    import datetime as datetime_module
+    import sys as _sys
+
+    real = datetime_module.datetime
+
+    class _Frozen(real):
         @classmethod
         def now(cls, tz=None):
+            if _sys._getframe(1).f_code.co_name != "run_water_ledger_once":
+                return real.now(tz)
             return now.astimezone(tz) if tz else now.replace(tzinfo=None)
 
     monkeypatch.setattr(datetime_module, "datetime", _Frozen)
+
+
+def test_frozen_clock_is_seen_only_by_the_ledger_worker(monkeypatch):
+    frozen = _CLOCKS["aden-just-past-midnight"]
+    _freeze_clock(monkeypatch, frozen)
+    import datetime as datetime_module
+
+    def run_water_ledger_once():
+        return datetime_module.datetime.now(UTC)
+
+    assert run_water_ledger_once() == frozen
+    assert abs(datetime_module.datetime.now(UTC) - datetime.now(UTC)) < timedelta(minutes=1)
 
 
 def _row(days=1, **overrides):
