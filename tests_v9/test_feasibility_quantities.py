@@ -552,7 +552,6 @@ def test_mpc_periods_from_two_fields_are_refused():
         _evaluate(_scenario(_derived_grid(_mpc_period(schedule), _mpc_period(elsewhere))))
 
 
-
 def _two_mpc_alternatives(first: dict, second: dict, baseline: str = "grid") -> dict:
     scenario = _scenario(_derived_grid(first))
     scenario["options"][1] = _option("diesel", 200, 3, derived_from=_derivation(second))
