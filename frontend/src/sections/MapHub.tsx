@@ -1439,6 +1439,8 @@ function MapHubCore() {
   // ربحيّة الموسم: تعكس التكاليف/الإيرادات الفعليّة المُخزَّنة (farm-ledger v100–v102) في FieldView.
   // مبوَّبة بوضع الخبير + وجود موسم؛ الخطّافات تلتقط 404 (الميزة مُطفأة) كحالة صادقة لا خطأ.
   const activeSeasonId = activeSeason?.season_id ?? null;
+  // Persisted MPC recommendations require a confirmed active season, not the farm-book fallback.
+  const lifecycleMpcSeasonId = seasonsQ.isError || seasonsQ.isPlaceholderData ? null : strictlyActiveSeason?.season_id ?? null;
   // business-2: موسم بعملتين يُعيد 409 بأسمائهما؛ يختار الخبير عملة العرض (لا جمع عبر العملات).
   const [ledgerCurrency, setLedgerCurrency] = useState<{ season: string | null; currency: string | null; currencies: string[] | null }>({ season: null, currency: null, currencies: null });
   const pickedForSeason = ledgerCurrency.season === activeSeasonId;
@@ -2928,10 +2930,10 @@ function MapHubCore() {
 
       {selected && fieldMode === 'expert' && drawingOwnerScope && (
         <PumpingCostScenarioCard
-          key={JSON.stringify([drawingOwnerScope, selected.id, activeSeasonId, selected.area])}
+          key={JSON.stringify([drawingOwnerScope, selected.id, lifecycleMpcSeasonId, selected.area])}
           authScope={drawingOwnerScope}
           fieldId={selected.id}
-          activeSeasonId={activeSeasonId}
+          activeSeasonId={lifecycleMpcSeasonId}
           areaHa={typeof selected.area === 'number' ? selected.area : null}
         />
       )}
