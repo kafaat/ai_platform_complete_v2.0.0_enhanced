@@ -1,0 +1,53 @@
+-- Restore the v86 trigger. Previously corrected labels are not recreated by rollback.
+BEGIN;
+SET LOCAL lock_timeout = '15s';
+CREATE OR REPLACE FUNCTION fn_update_calibration_evidence()
+RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE
+    v_region VARCHAR(40);
+    v_success BOOLEAN;
+BEGIN
+    v_region  := COALESCE(NEW.region, 'unknown');
+    -- النجاح من العمود القانونيّ success أوّلاً، ثمّ metrics احتياطاً (NULL ⇒ لا نجاح).
+    v_success := COALESCE(
+        NEW.success,
+        (NEW.metrics IS NOT NULL AND (NEW.metrics->>'success_flag') = 'true'),
+        FALSE
+    );
+
+    INSERT INTO calibration_evidence
+        (tenant_id, region, param_key,
+         sample_count, success_count, success_rate,
+         evidence_level, thresholds_estimated,
+         last_outcome_at, updated_at)
+    VALUES (
+        NEW.tenant_id, v_region, 'general',
+        1,
+        CASE WHEN v_success THEN 1 ELSE 0 END,
+        NULL,
+        'expert_opinion', TRUE,
+        NOW(), NOW()
+    )
+    ON CONFLICT (tenant_id, region, COALESCE(crop_type, '*'), param_key)
+    DO UPDATE SET
+        sample_count  = calibration_evidence.sample_count + 1,
+        success_count = calibration_evidence.success_count +
+                        CASE WHEN v_success THEN 1 ELSE 0 END,
+        success_rate  = CASE
+            WHEN (calibration_evidence.sample_count + 1) >= 5
+            THEN ROUND(
+                (calibration_evidence.success_count +
+                 CASE WHEN v_success THEN 1 ELSE 0 END)::NUMERIC
+                / (calibration_evidence.sample_count + 1), 4)
+            ELSE NULL END,
+        evidence_level = CASE
+            WHEN (calibration_evidence.sample_count + 1) >= 30 THEN 'field_verified'
+            WHEN (calibration_evidence.sample_count + 1) >= 5  THEN 'field_preliminary'
+            ELSE 'expert_opinion' END,
+        last_outcome_at = NOW(),
+        updated_at      = NOW();
+    RETURN NEW;
+END;
+$$;
+
+COMMIT;

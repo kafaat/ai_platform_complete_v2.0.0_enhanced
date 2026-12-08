@@ -4727,11 +4727,38 @@ def _wx116_hash(value: Any) -> str:
     ).hexdigest()
 
 
+def _authoritative_registry_claim(row: Any, *, kind: str, replay: bool) -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "replay": replay,
+        "authoritative": True,
+        "persisted": True,
+        "tenant_id": str(row["tenant_id"]),
+        f"{kind}_claim_id": row[f"{kind}_claim_id"],
+        f"{kind}_command_id": row[f"{kind}_command_id"],
+        "adapter_id": row["adapter_id"],
+        "claim_state": "claimed",
+    }
+
+
 async def claim_model_registry_activation_command(
     *, tenant_id: str, command_id: str, adapter_id: str, delivery_token: str
 ) -> dict[str, Any]:
     conn = await _connect()
     token_hash = hashlib.sha256(delivery_token.encode()).hexdigest()
+
+    async def find_replay() -> dict[str, Any] | None:
+        prior = await conn.fetchrow(
+            "SELECT * FROM decision_model_registry_activation_claims WHERE tenant_id=$1::uuid AND activation_command_id=$2",
+            tenant_id,
+            command_id,
+        )
+        if prior is None:
+            return None
+        if prior["adapter_id"] != adapter_id or prior["delivery_token_hash"] != token_hash:
+            return {"status": "conflict", "reason": "activation_command_claimed_by_another_adapter"}
+        return _authoritative_registry_claim(prior, kind="activation", replay=True)
+
     try:
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant_id)
@@ -4749,39 +4776,26 @@ async def claim_model_registry_activation_command(
             )
             if receipt:
                 return {"status": "conflict", "reason": "activation_command_already_terminal"}
-            prior = await conn.fetchrow(
-                "SELECT * FROM decision_model_registry_activation_claims WHERE tenant_id=$1::uuid AND activation_command_id=$2",
-                tenant_id,
-                command_id,
-            )
-            if prior:
-                if prior["adapter_id"] == adapter_id and prior["delivery_token_hash"] == token_hash:
-                    return {
-                        "status": "ok",
-                        "replay": True,
-                        "authoritative": True,
-                        "persisted": True,
-                        "activation_claim_id": prior["activation_claim_id"],
-                        "activation_command_id": command_id,
-                        "adapter_id": adapter_id,
-                        "claim_state": "claimed",
-                    }
-                return {
-                    "status": "conflict",
-                    "reason": "activation_command_claimed_by_another_adapter",
-                }
+            replay = await find_replay()
+            if replay is not None:
+                return replay
             claim_id = (
                 "regclaim_"
                 + hashlib.sha256(f"{tenant_id}:{command_id}:{adapter_id}".encode()).hexdigest()[:20]
             )
-            await conn.fetchrow(
-                "INSERT INTO decision_model_registry_activation_claims (activation_claim_id,tenant_id,activation_command_id,adapter_id,delivery_token_hash) VALUES($1,$2::uuid,$3,$4,$5) RETURNING *",
+            row = await conn.fetchrow(
+                "INSERT INTO decision_model_registry_activation_claims (activation_claim_id,tenant_id,activation_command_id,adapter_id,delivery_token_hash) VALUES($1,$2::uuid,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING *",
                 claim_id,
                 tenant_id,
                 command_id,
                 adapter_id,
                 token_hash,
             )
+            if row is None:
+                return await find_replay() or {
+                    "status": "conflict",
+                    "reason": "activation_command_claimed_by_another_adapter",
+                }
             await emit_outbox_event(
                 conn,
                 tenant_id=tenant_id,
@@ -4790,18 +4804,28 @@ async def claim_model_registry_activation_command(
                 aggregate_id=claim_id,
                 payload={"activation_command_id": command_id, "adapter_id": adapter_id},
             )
-            return {
-                "status": "ok",
-                "replay": False,
-                "authoritative": True,
-                "persisted": True,
-                "activation_claim_id": claim_id,
-                "activation_command_id": command_id,
-                "adapter_id": adapter_id,
-                "claim_state": "claimed",
-            }
+            return _authoritative_registry_claim(row, kind="activation", replay=False)
     finally:
         await conn.close()
+
+
+def _authoritative_registry_receipt(row: Any, *, kind: str, replay: bool) -> dict[str, Any]:
+    """First writes and retries expose the same persisted receipt identity."""
+    return {
+        "status": "ok",
+        "replay": replay,
+        "authoritative": True,
+        "persisted": True,
+        "tenant_id": str(row["tenant_id"]),
+        f"{kind}_receipt_id": row[f"{kind}_receipt_id"],
+        f"{kind}_command_id": row[f"{kind}_command_id"],
+        f"{kind}_claim_id": row[f"{kind}_claim_id"],
+        "adapter_id": row["adapter_id"],
+        "recorded_by": row["recorded_by"],
+        "receipt_state": row["receipt_state"],
+        "registry_alias": row["registry_alias"],
+        "active_artifact_digest": row["active_artifact_digest"],
+    }
 
 
 async def record_model_registry_activation_receipt(
@@ -4809,26 +4833,36 @@ async def record_model_registry_activation_receipt(
 ) -> dict[str, Any]:
     req_hash = _wx116_hash(payload.model_dump() if hasattr(payload, "model_dump") else payload)
     conn = await _connect()
+
+    async def find_replay() -> dict[str, Any] | None:
+        prior = await conn.fetchrow(
+            """SELECT r.*, c.registry_alias, cl.adapter_id
+            FROM decision_model_registry_activation_receipts r
+            JOIN decision_model_registry_activation_commands c
+              ON c.tenant_id=r.tenant_id AND c.activation_command_id=r.activation_command_id
+            JOIN decision_model_registry_activation_claims cl
+              ON cl.tenant_id=r.tenant_id AND cl.activation_claim_id=r.activation_claim_id
+            WHERE r.tenant_id=$1::uuid AND r.idempotency_key=$2""",
+            tenant_id,
+            payload.idempotency_key,
+        )
+        if prior is None:
+            return None
+        # Keep old body hashes replay-compatible, but bind the path and trusted actor too.
+        if (
+            prior["request_hash"] != req_hash
+            or prior["activation_command_id"] != command_id
+            or prior["recorded_by"] != recorded_by
+        ):
+            return {"status": "conflict", "reason": "idempotency_key_payload_mismatch"}
+        return _authoritative_registry_receipt(prior, kind="activation", replay=True)
+
     try:
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant_id)
-            prior = await conn.fetchrow(
-                "SELECT * FROM decision_model_registry_activation_receipts WHERE tenant_id=$1::uuid AND idempotency_key=$2",
-                tenant_id,
-                payload.idempotency_key,
-            )
-            if prior:
-                if prior["request_hash"] != req_hash:
-                    return {"status": "conflict", "reason": "idempotency_key_payload_mismatch"}
-                return {
-                    "status": "ok",
-                    "replay": True,
-                    "authoritative": True,
-                    "persisted": True,
-                    "activation_receipt_id": prior["activation_receipt_id"],
-                    "activation_command_id": command_id,
-                    "receipt_state": prior["receipt_state"],
-                }
+            replay = await find_replay()
+            if replay is not None:
+                return replay
             command = await conn.fetchrow(
                 "SELECT * FROM decision_model_registry_activation_commands WHERE tenant_id=$1::uuid AND activation_command_id=$2 FOR SHARE",
                 tenant_id,
@@ -4853,7 +4887,10 @@ async def record_model_registry_activation_receipt(
                 command_id,
             )
             if existing:
-                return {"status": "conflict", "reason": "activation_receipt_already_recorded"}
+                return await find_replay() or {
+                    "status": "conflict",
+                    "reason": "activation_receipt_already_recorded",
+                }
             if (
                 payload.receipt_state == "activated"
                 and payload.active_artifact_digest.lower()
@@ -4866,10 +4903,10 @@ async def record_model_registry_activation_receipt(
                     f"{tenant_id}:{command_id}:{payload.idempotency_key}".encode()
                 ).hexdigest()[:20]
             )
-            await conn.fetchrow(
+            row = await conn.fetchrow(
                 """INSERT INTO decision_model_registry_activation_receipts
               (activation_receipt_id,tenant_id,activation_command_id,activation_claim_id,receipt_state,active_artifact_uri,active_artifact_digest,registry_version,failure_reason,receipt_payload,agronomic_cohorts,agronomic_cohort_fingerprint,recorded_by,idempotency_key,request_hash)
-              VALUES($1,$2::uuid,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12,$13,$14,$15) RETURNING *""",
+              VALUES($1,$2::uuid,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12,$13,$14,$15) ON CONFLICT DO NOTHING RETURNING *""",
                 rid,
                 tenant_id,
                 command_id,
@@ -4886,6 +4923,11 @@ async def record_model_registry_activation_receipt(
                 payload.idempotency_key,
                 req_hash,
             )
+            if row is None:
+                return await find_replay() or {
+                    "status": "conflict",
+                    "reason": "activation_receipt_already_recorded",
+                }
             await emit_outbox_event(
                 conn,
                 tenant_id=tenant_id,
@@ -4898,21 +4940,34 @@ async def record_model_registry_activation_receipt(
                     "registry_alias": command["registry_alias"],
                 },
             )
-            return {
-                "status": "ok",
-                "replay": False,
-                "authoritative": True,
-                "persisted": True,
-                "activation_receipt_id": rid,
-                "activation_command_id": command_id,
-                "receipt_state": payload.receipt_state,
-                "registry_alias": command["registry_alias"],
-                "active_artifact_digest": payload.active_artifact_digest.lower()
-                if payload.active_artifact_digest
-                else None,
-            }
+            return _authoritative_registry_receipt(
+                {
+                    **dict(row),
+                    "registry_alias": command["registry_alias"],
+                    "adapter_id": claim["adapter_id"],
+                },
+                kind="activation",
+                replay=False,
+            )
     finally:
         await conn.close()
+
+
+def _authoritative_registry_rollback_command(row: Any, *, replay: bool) -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "replay": replay,
+        "authoritative": True,
+        "persisted": True,
+        "tenant_id": str(row["tenant_id"]),
+        "rollback_command_id": row["rollback_command_id"],
+        "activation_receipt_id": row["activation_receipt_id"],
+        "activation_command_id": row["activation_command_id"],
+        "command_state": row["command_state"],
+        "registry_alias": row["registry_alias"],
+        "restore_artifact_digest": row["restore_artifact_digest"],
+        "requested_by": row["requested_by"],
+    }
 
 
 async def create_model_registry_rollback_command(
@@ -4920,25 +4975,29 @@ async def create_model_registry_rollback_command(
 ) -> dict[str, Any]:
     req_hash = _wx116_hash(payload.model_dump() if hasattr(payload, "model_dump") else payload)
     conn = await _connect()
+
+    async def find_replay() -> dict[str, Any] | None:
+        prior = await conn.fetchrow(
+            "SELECT * FROM decision_model_registry_rollback_commands WHERE tenant_id=$1::uuid AND idempotency_key=$2",
+            tenant_id,
+            payload.idempotency_key,
+        )
+        if prior is None:
+            return None
+        if (
+            prior["request_hash"] != req_hash
+            or prior["activation_receipt_id"] != receipt_id
+            or prior["requested_by"] != requested_by
+        ):
+            return {"status": "conflict", "reason": "idempotency_key_payload_mismatch"}
+        return _authoritative_registry_rollback_command(prior, replay=True)
+
     try:
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant_id)
-            prior = await conn.fetchrow(
-                "SELECT * FROM decision_model_registry_rollback_commands WHERE tenant_id=$1::uuid AND idempotency_key=$2",
-                tenant_id,
-                payload.idempotency_key,
-            )
-            if prior:
-                if prior["request_hash"] != req_hash:
-                    return {"status": "conflict", "reason": "idempotency_key_payload_mismatch"}
-                return {
-                    "status": "ok",
-                    "replay": True,
-                    "authoritative": True,
-                    "persisted": True,
-                    "rollback_command_id": prior["rollback_command_id"],
-                    "command_state": "queued",
-                }
+            replay = await find_replay()
+            if replay is not None:
+                return replay
             receipt = await conn.fetchrow(
                 """SELECT r.*, c.registry_alias,c.target_environment,c.previous_artifact_uri,c.previous_artifact_digest,c.candidate_artifact_uri,c.candidate_artifact_digest
               FROM decision_model_registry_activation_receipts r JOIN decision_model_registry_activation_commands c USING (activation_command_id)
@@ -4975,7 +5034,10 @@ async def create_model_registry_rollback_command(
                 req_hash,
             )
             if not row:
-                return {"status": "conflict", "reason": "rollback_command_already_exists"}
+                return await find_replay() or {
+                    "status": "conflict",
+                    "reason": "rollback_command_already_exists",
+                }
             await emit_outbox_event(
                 conn,
                 tenant_id=tenant_id,
@@ -4988,17 +5050,7 @@ async def create_model_registry_rollback_command(
                     "restore_artifact_digest": receipt["previous_artifact_digest"],
                 },
             )
-            return {
-                "status": "ok",
-                "replay": False,
-                "authoritative": True,
-                "persisted": True,
-                "rollback_command_id": rid,
-                "activation_receipt_id": receipt_id,
-                "command_state": "queued",
-                "registry_alias": receipt["registry_alias"],
-                "restore_artifact_digest": receipt["previous_artifact_digest"],
-            }
+            return _authoritative_registry_rollback_command(row, replay=False)
     finally:
         await conn.close()
 
@@ -5015,6 +5067,19 @@ async def claim_model_registry_rollback_command(
 ) -> dict[str, Any]:
     conn = await _connect()
     token_hash = hashlib.sha256(delivery_token.encode()).hexdigest()
+
+    async def find_replay() -> dict[str, Any] | None:
+        prior = await conn.fetchrow(
+            "SELECT * FROM decision_model_registry_rollback_claims WHERE tenant_id=$1::uuid AND rollback_command_id=$2",
+            tenant_id,
+            command_id,
+        )
+        if prior is None:
+            return None
+        if prior["adapter_id"] != adapter_id or prior["delivery_token_hash"] != token_hash:
+            return {"status": "conflict", "reason": "rollback_command_claimed_by_another_adapter"}
+        return _authoritative_registry_claim(prior, kind="rollback", replay=True)
+
     try:
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant_id)
@@ -5031,38 +5096,26 @@ async def claim_model_registry_rollback_command(
                 command_id,
             ):
                 return {"status": "conflict", "reason": "rollback_command_already_terminal"}
-            prior = await conn.fetchrow(
-                "SELECT * FROM decision_model_registry_rollback_claims WHERE tenant_id=$1::uuid AND rollback_command_id=$2",
-                tenant_id,
-                command_id,
-            )
-            if prior:
-                if prior["adapter_id"] == adapter_id and prior["delivery_token_hash"] == token_hash:
-                    return {
-                        "status": "ok",
-                        "replay": True,
-                        "authoritative": True,
-                        "persisted": True,
-                        "rollback_claim_id": prior["rollback_claim_id"],
-                        "rollback_command_id": command_id,
-                        "claim_state": "claimed",
-                    }
-                return {
-                    "status": "conflict",
-                    "reason": "rollback_command_claimed_by_another_adapter",
-                }
+            replay = await find_replay()
+            if replay is not None:
+                return replay
             cid = (
                 "rbclaim_"
                 + hashlib.sha256(f"{tenant_id}:{command_id}:{adapter_id}".encode()).hexdigest()[:20]
             )
-            await conn.execute(
-                "INSERT INTO decision_model_registry_rollback_claims VALUES($1,$2::uuid,$3,$4,$5,now())",
+            row = await conn.fetchrow(
+                "INSERT INTO decision_model_registry_rollback_claims (rollback_claim_id,tenant_id,rollback_command_id,adapter_id,delivery_token_hash) VALUES($1,$2::uuid,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING *",
                 cid,
                 tenant_id,
                 command_id,
                 adapter_id,
                 token_hash,
             )
+            if row is None:
+                return await find_replay() or {
+                    "status": "conflict",
+                    "reason": "rollback_command_claimed_by_another_adapter",
+                }
             await emit_outbox_event(
                 conn,
                 tenant_id=tenant_id,
@@ -5071,15 +5124,7 @@ async def claim_model_registry_rollback_command(
                 aggregate_id=cid,
                 payload={"rollback_command_id": command_id, "adapter_id": adapter_id},
             )
-            return {
-                "status": "ok",
-                "replay": False,
-                "authoritative": True,
-                "persisted": True,
-                "rollback_claim_id": cid,
-                "rollback_command_id": command_id,
-                "claim_state": "claimed",
-            }
+            return _authoritative_registry_claim(row, kind="rollback", replay=False)
     finally:
         await conn.close()
 
@@ -5090,26 +5135,35 @@ async def record_model_registry_rollback_receipt(
     data = payload.model_dump() if hasattr(payload, "model_dump") else payload
     req_hash = _stable_hash(data)
     conn = await _connect()
+
+    async def find_replay() -> dict[str, Any] | None:
+        prior = await conn.fetchrow(
+            """SELECT r.*, c.registry_alias, cl.adapter_id
+            FROM decision_model_registry_rollback_receipts r
+            JOIN decision_model_registry_rollback_commands c
+              ON c.tenant_id=r.tenant_id AND c.rollback_command_id=r.rollback_command_id
+            JOIN decision_model_registry_rollback_claims cl
+              ON cl.tenant_id=r.tenant_id AND cl.rollback_claim_id=r.rollback_claim_id
+            WHERE r.tenant_id=$1::uuid AND r.idempotency_key=$2""",
+            tenant_id,
+            payload.idempotency_key,
+        )
+        if prior is None:
+            return None
+        if (
+            prior["request_hash"] != req_hash
+            or prior["rollback_command_id"] != command_id
+            or prior["recorded_by"] != recorded_by
+        ):
+            return {"status": "conflict", "reason": "idempotency_key_payload_mismatch"}
+        return _authoritative_registry_receipt(prior, kind="rollback", replay=True)
+
     try:
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant_id)
-            prior = await conn.fetchrow(
-                "SELECT * FROM decision_model_registry_rollback_receipts WHERE tenant_id=$1::uuid AND idempotency_key=$2",
-                tenant_id,
-                payload.idempotency_key,
-            )
-            if prior:
-                if prior["request_hash"] != req_hash:
-                    return {"status": "conflict", "reason": "idempotency_key_payload_mismatch"}
-                return {
-                    "status": "ok",
-                    "replay": True,
-                    "authoritative": True,
-                    "persisted": True,
-                    "rollback_receipt_id": prior["rollback_receipt_id"],
-                    "rollback_command_id": command_id,
-                    "receipt_state": prior["receipt_state"],
-                }
+            replay = await find_replay()
+            if replay is not None:
+                return replay
             command = await conn.fetchrow(
                 "SELECT * FROM decision_model_registry_rollback_commands WHERE tenant_id=$1::uuid AND rollback_command_id=$2 FOR SHARE",
                 tenant_id,
@@ -5140,8 +5194,8 @@ async def record_model_registry_rollback_receipt(
                     f"{tenant_id}:{command_id}:{payload.idempotency_key}".encode()
                 ).hexdigest()[:20]
             )
-            await conn.execute(
-                """INSERT INTO decision_model_registry_rollback_receipts(rollback_receipt_id,tenant_id,rollback_command_id,rollback_claim_id,receipt_state,active_artifact_uri,active_artifact_digest,registry_version,failure_reason,receipt_payload,agronomic_cohorts,agronomic_cohort_fingerprint,recorded_by,idempotency_key,request_hash) VALUES($1,$2::uuid,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12,$13,$14,$15)""",
+            row = await conn.fetchrow(
+                """INSERT INTO decision_model_registry_rollback_receipts(rollback_receipt_id,tenant_id,rollback_command_id,rollback_claim_id,receipt_state,active_artifact_uri,active_artifact_digest,registry_version,failure_reason,receipt_payload,agronomic_cohorts,agronomic_cohort_fingerprint,recorded_by,idempotency_key,request_hash) VALUES($1,$2::uuid,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12,$13,$14,$15) ON CONFLICT DO NOTHING RETURNING *""",
                 rid,
                 tenant_id,
                 command_id,
@@ -5158,6 +5212,11 @@ async def record_model_registry_rollback_receipt(
                 payload.idempotency_key,
                 req_hash,
             )
+            if row is None:
+                return await find_replay() or {
+                    "status": "conflict",
+                    "reason": "rollback_receipt_already_recorded",
+                }
             await emit_outbox_event(
                 conn,
                 tenant_id=tenant_id,
@@ -5166,18 +5225,15 @@ async def record_model_registry_rollback_receipt(
                 aggregate_id=rid,
                 payload={"rollback_command_id": command_id, "receipt_state": payload.receipt_state},
             )
-            return {
-                "status": "ok",
-                "replay": False,
-                "authoritative": True,
-                "persisted": True,
-                "rollback_receipt_id": rid,
-                "rollback_command_id": command_id,
-                "receipt_state": payload.receipt_state,
-                "active_artifact_digest": payload.active_artifact_digest.lower()
-                if payload.active_artifact_digest
-                else None,
-            }
+            return _authoritative_registry_receipt(
+                {
+                    **dict(row),
+                    "registry_alias": command["registry_alias"],
+                    "adapter_id": claim["adapter_id"],
+                },
+                kind="rollback",
+                replay=False,
+            )
     finally:
         await conn.close()
 

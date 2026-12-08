@@ -4,6 +4,7 @@
 import 'package:sahool_app/core/network/api_exception.dart';
 import 'package:sahool_app/core/permissions/permissions.dart';
 import 'package:sahool_app/core/utils/formatters.dart';
+import 'package:sahool_app/features/irrigation/data/irrigation_models.dart';
 
 // fmtM3/fmtM3PerHa/fmtMinutes/fmtClock صارت في core وتُعاد تصديرها هنا.
 export 'package:sahool_app/core/utils/formatters.dart'
@@ -127,4 +128,24 @@ String refusalText(ApiException e) {
     return '${e.messageAr}\n${d.trim()}';
   }
   return e.messageAr;
+}
+
+/// وسم مصدر مطر قيد الدفتر (UI-03): تقدير · مُبلَّغ · غير معروف. المصدر المُعلَن
+/// يُعرض «مُعلَناً» ولا يُقدَّم شهادةً مستقلّة.
+String rainSourceLabelAr(WaterLedgerEntry e) {
+  final base = switch (e.rainSource) {
+    'forecast' => 'تقدير: توقّع جوّيّ',
+    'reanalysis' => 'تقدير: إعادة تحليل جوّيّ',
+    'model_archive' => 'تقدير: أرشيف نموذج جوّيّ',
+    'station_observed' =>
+      'مُبلَّغ: رصد محطّة (مصدر مُعلَن، غير مُتحقَّق منه مستقلّاً)',
+    'field_measured' =>
+      'مُبلَّغ: قياس حقليّ (مصدر مُعلَن، غير مُتحقَّق منه مستقلّاً)',
+    'observed' => 'غير معروف (تسمية قديمة بلا إثبات)',
+    _ => 'غير معروف',
+  };
+  final source = e.rainDeclaredSource;
+  if (source == null) return base;
+  final model = e.rainDeclaredModel;
+  return '$base · المصدر المُعلَن: $source${model == null ? '' : ' ($model)'}';
 }

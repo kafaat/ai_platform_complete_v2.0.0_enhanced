@@ -1446,3 +1446,116 @@ async def test_an_earlier_policy_trigger_is_honoured_under_forecast_rain(monkeyp
     out = await field_irrigation_recommendation("fld_1", _req("risk_averse"), user=object())
     assert out["status"] == "recommendation_ready", out["limitations"]
     assert out["recommendation"]["should_irrigate"] is True
+
+
+@pytest.mark.asyncio
+async def test_saved_raw_changes_the_next_trigger_and_is_recorded(monkeypatch):
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from api.field_context import _season_stage
+
+    sowing = date.today() - timedelta(days=75)
+    stage = _season_stage("wheat", 75)
+
+    override_id = uuid4()
+
+    class CalibrationConn(_FakeConn):
+        fraction = 0.30
+        version = str(uuid4())
+        saved_at = datetime(2026, 7, 1, tzinfo=UTC)
+        stored_basis = False
+
+        def revision(self):
+            return f"{override_id}@{self.saved_at.isoformat()}"
+
+        async def fetchrow(self, sql, *args):
+            if "JOIN seasons s" in sql:
+                return {"gov": "إب", "crops": ["wheat"], "cultivar": "test", "sowing_date": sowing}
+            if "FROM calibration_override" in sql:
+                # The validated regional override the activation was approved against.
+                return {
+                    "id": override_id,
+                    "updated_at": self.saved_at,
+                    "override_values": {"raw_fraction": self.fraction},
+                }
+            if "FROM calibration_audit" in sql:
+                assert not self.stored_basis, "The ledger already owns the trigger basis"
+                assert args[:3] == ("tenant-irr", "ibb", "fld_1")
+                return {
+                    "action": "irrigation_raw_activated",
+                    "actor": "reviewer",
+                    "audit_id": self.version,
+                    "new_values": {
+                        "raw_fraction": self.fraction,
+                        "valid_until": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+                        "evidence_sha256": "a" * 64,
+                        "override_revision": self.revision(),
+                    },
+                }
+            row = await super().fetchrow(sql, *args)
+            if row is not None and self.stored_basis and "FROM water_ledger" in sql:
+                return {**row, "taw_mm": 100.0, "raw_mm": 68.0}
+            return row
+
+    conn = CalibrationConn(depletion_mm=45.0)
+    _patch(monkeypatch, conn, engine=_pm_et0_product(), stage=stage)
+    records = []
+
+    async def unavailable(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(mod, "get_field_waterlogging", unavailable)
+    monkeypatch.setattr(mod, "resolve_canonical_spectral_state", unavailable)
+
+    async def lineage(*_args):
+        return SimpleNamespace(blocked=False, record_fields={}, report=lambda: {})
+
+    monkeypatch.setattr(mod, "irrigation_candidate_lineage", lineage)
+
+    async def submit(payload, tenant):
+        records.append(payload["decision_value"])
+        return {
+            "decision_id": payload["decision_id"],
+            "tenant_id": tenant,
+            "authoritative": True,
+            "persisted": True,
+            "stage": "candidate",
+        }
+
+    async def snapshot(_lat, _lon):
+        return {
+            "t_min_c": 17.0,
+            "t_max_c": 33.0,
+            "wind_2m_ms": 2.0,
+            "solar_rad_mj_m2": 22.0,
+            "rh_mean_pct": 50.0,
+            "rain_recent_mm": 0.0,
+            "forecast_rain_mm": 0.0,
+            "day_of_year": 191,
+            "valid_time": "2026-07-10",
+            "source": "weather-engine-forecast",
+        }
+
+    monkeypatch.setattr(mod, "_submit_candidate_to_decision", submit)
+    monkeypatch.setattr(mod, "_field_weather_snapshot", snapshot)
+    req = FieldIrrigationRequest(policy="water_saving", submit_to_decision=True)
+    low = await field_irrigation_recommendation("fld_1", req, user=_TenantUser())
+    assert low["recommendation"]["should_irrigate"] is True
+    assert records[0]["provenance"]["raw_calibration"] == low["inputs"]["raw_calibration"]
+    assert records[0]["provenance"]["raw_calibration"]["version"] == conn.version
+    assert records[0]["provenance"]["raw_calibration"]["raw_fraction"] == 0.30
+
+    conn.fraction, conn.version = 0.70, str(uuid4())
+    conn.saved_at = datetime(2026, 7, 2, tzinfo=UTC)
+    high = await field_irrigation_recommendation("fld_1", req, user=_TenantUser())
+    assert high["recommendation"]["should_irrigate"] is False
+    assert high["inputs"]["raw_calibration"]["version"] == conn.version
+    assert high["inputs"]["taw_mm"] == low["inputs"]["taw_mm"]
+    assert len(records) == 1
+
+    conn.stored_basis = True
+    stored = await field_irrigation_recommendation("fld_1", req, user=_TenantUser())
+    assert stored["inputs"]["raw_fraction"] == 0.68
+    assert "raw_calibration" not in stored["inputs"]

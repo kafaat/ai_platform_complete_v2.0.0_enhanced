@@ -208,6 +208,23 @@ def test_route_exposes_gap_filled_provenance(route, engine, monkeypatch):
     assert "الاستيفاء" in out["note_ar"]
 
 
+def test_route_passes_the_weather_data_source_through_on_success(route, engine, monkeypatch):
+    """UI-02: the engine names its weather product (``data_source``); the route dropped it.
+
+    A successful run must tell the card which weather source it used, alongside the
+    provenance, so the card can show it next to any interpolation warning.
+    """
+    import shared.wofost as pkg
+
+    monkeypatch.setattr(pkg, "simulate_wofost", engine.simulate_wofost)
+    engine._state["weather"] = _weather(gaps=(40,))
+    out = asyncio.run(route.simulate_what_if(_request(), user=None))
+
+    assert out["available"] is True
+    assert "Open-Meteo" in out["data_source"]
+    assert "مُستكمَلاً" in out["data_source"], "the gap-filled label reaches the client"
+
+
 def test_route_returns_the_typed_refusal_code(route, engine, monkeypatch):
     import shared.wofost as pkg
 

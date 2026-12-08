@@ -1,14 +1,15 @@
 """اختبار نَسَب القرار عبر النقاط (Decision Lineage E2E) — استدعاء مباشر.
 
 يثبت أنّ decision_id موحَّد يمرّ عبر السلسلة الحقيقيّة:
-  decision (crop-twin/decision) → outcome (outcome/measure) → adaptation (calibration/adapt)
+  decision (crop-twin/decision) → outcome (outcome/measure) → adaptation (calibration/
+  adapt-from-evidence, whose lineage is the same ensure_decision_id + lineage_stage pair)
 كلّ نقطة تُسَكّ معرّفاً إن غاب، وتُعيد المُمرَّر لإعادة استخدام السلسلة، وتُرفِق lineage
 صحيحة (stage/parent/position). بلا شبكة/قاعدة.
 """
 
 import api.main  # noqa: F401 — تهيئة api.main قبل استيراد الموجِّهات
 import pytest
-from api.routers.calibration import AdaptRequest, EvidenceRecord, propose_region_adaptation
+from api.decision_lineage import ensure_decision_id, lineage_stage
 from api.routers.crop_twin import (
     ComposeForecastDay,
     ComposeManagement,
@@ -112,20 +113,49 @@ async def test_outcome_links_to_decision():
     assert "metrics" in out
 
 
-async def test_adaptation_links_lineage():
-    req = AdaptRequest(
-        evidence=EvidenceRecord(region="jawf", evidence_level="field_verified", sample_count=40),
-        mean_stress_delta=2.0,
-        decision_id="dec_fixed123",
-    )
-    out = propose_region_adaptation(region="jawf", req=req, user=_USER)
+@pytest.fixture
+def adaptation(monkeypatch):
+    """Calls POST /calibration/{region}/adapt-from-evidence with only its database read stubbed.
+
+    The payload route these tests used to call, POST /calibration/{region}/adapt, was retired
+    in #1766. The endpoint itself attaches decision_id and lineage, so dropping either from
+    propose_region_adaptation_from_evidence turns these tests red (hospital review of #1766).
+    """
+    from contextlib import asynccontextmanager
+
+    from api.api_models import AdaptFromEvidenceRequest
+    from api.routers import calibration as router
+
+    @asynccontextmanager
+    async def connection(user):
+        yield object()
+
+    async def persisted_evidence(conn, user, prof, review_id, *, old_values=None):
+        effective = router.apply_region_override(prof.region, {})
+        ev = router.evidence_from_persisted_outcomes(prof.region, [])
+        return effective, ev, None, {"status": "no_review"}
+
+    monkeypatch.setattr(router, "tenant_connection", connection)
+    monkeypatch.setattr(router, "_adaptation_evidence", persisted_evidence)
+
+    async def call(decision_id):
+        return await router.propose_region_adaptation_from_evidence(
+            region="jawf", req=AdaptFromEvidenceRequest(decision_id=decision_id), user=_USER
+        )
+
+    return call
+
+
+async def test_adaptation_links_lineage(adaptation):
+    out = await adaptation("dec_fixed123")
+    assert out["evidence_source"] == "persisted_outcomes"
     assert out["decision_id"] == "dec_fixed123"
     assert out["lineage"]["stage"] == "adaptation"
     assert out["lineage"]["position"] == 4
     assert out["lineage"]["region"] == "jawf"
 
 
-async def test_full_chain_shares_one_id():
+async def test_full_chain_shares_one_id(adaptation):
     # سلسلة كاملة بمعرّف واحد: قرار ⇒ قياس ⇒ تكيّف.
     dec = await compose_crop_decision(req=_decision_req(), user=_USER)
     did = dec["decision_id"]
@@ -138,17 +168,7 @@ async def test_full_chain_shares_one_id():
         ),
         user=_USER,
     )
-    ad = propose_region_adaptation(
-        region="jawf",
-        req=AdaptRequest(
-            evidence=EvidenceRecord(
-                region="jawf", evidence_level="field_verified", sample_count=40
-            ),
-            mean_stress_delta=2.0,
-            decision_id=did,
-        ),
-        user=_USER,
-    )
+    ad = await adaptation(did)
     assert dec["decision_id"] == oc["decision_id"] == ad["decision_id"] == did
     assert [dec["lineage"]["stage"], oc["lineage"]["stage"], ad["lineage"]["stage"]] == [
         "decision",

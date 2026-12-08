@@ -270,7 +270,7 @@
       "endpoint": "/api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute",
       "method": "POST",
       "reason_category": "operational",
-      "reason": "WX-10.11 execution-request creation is a machine-to-machine dispatch (the execution worker turns an authorized dispatch into a queued execution request); no end-user UI required — intended consumer is the execution adapter, not a human. PERMANENT 2026-11-23 (expiry removed, was 2026-11-30): measured on main@c486c657 (2026-11-23); machine-to-machine by design (intended_consumer=machine, reason_category=operational, ui_surface_hint=no-ui-required), owner decision of 23 Nov; marked permanent=true so both waiver_expiry_guard and the catalog compiler (govern_waivers) read it as no-expiry instead of applying ui_waiver_policy.default_expires_on.",
+      "reason": "WX-10.11 platform facade for an authenticated, permission-checked dispatch execution request. Source audit 2026-12-06 found no repository caller of this exact POST facade. The execution worker consumes decision-service directly; that does not prove a caller creates work through this platform path. Permanent UI exemption recorded by owner decision on 2026-11-23 is retained; exemption is not consumer evidence. Owner must identify the authorized initiator or retire the facade after dependency measurement. PERMANENT 2026-11-23 (owner decision; reason text corrected 2026-12-06 by the service-contract review, f39aa8c6).",
       "permanent": true,
       "priority": "none",
       "ui_effort": "none",
@@ -460,7 +460,7 @@
     {
       "endpoint": "/api/v1/learning/activation-commands/{activation_command_id}/claim",
       "method": "POST",
-      "reason": "WX-11.6 registry-adapter claim is a machine-to-machine command (the registry worker claims a queued activation command); no end-user UI required — intended consumer is the registry adapter, not a human. PERMANENT 2026-11-23 (expiry removed, was 2026-11-30): measured on main@c486c657 (2026-11-23); machine-to-machine by design (intended_consumer=machine, reason_category=operational, ui_surface_hint=no-ui-required), owner decision of 23 Nov; marked permanent=true so both waiver_expiry_guard and the catalog compiler (govern_waivers) read it as no-expiry instead of applying ui_waiver_policy.default_expires_on.",
+      "reason": "WX-11.6 platform facade for an authenticated, permission-checked activation claim. Source audit 2026-12-06 found no repository caller of this exact POST facade. The registry adapter calls decision-service directly. Permanent UI exemption recorded by owner decision on 2026-11-23 is retained; the worker-to-service contract is not proof of a consumer of this facade. PERMANENT 2026-11-23 (owner decision; reason text corrected 2026-12-06 by the service-contract review, f39aa8c6).",
       "permanent": true,
       "owner": "decision-service",
       "tracking": "WX-11.6",
@@ -476,7 +476,7 @@
     {
       "endpoint": "/api/v1/learning/activation-commands/{activation_command_id}/receipt",
       "method": "POST",
-      "reason": "WX-11.6 registry-adapter receipt is a machine-to-machine terminal acknowledgement recorded by the registry worker; no end-user UI required — intended consumer is the registry adapter. PERMANENT 2026-11-23 (expiry removed, was 2026-11-30): measured on main@c486c657 (2026-11-23); machine-to-machine by design (intended_consumer=machine, reason_category=operational, ui_surface_hint=no-ui-required), owner decision of 23 Nov; marked permanent=true so both waiver_expiry_guard and the catalog compiler (govern_waivers) read it as no-expiry instead of applying ui_waiver_policy.default_expires_on.",
+      "reason": "WX-11.6 platform facade for an authenticated, permission-checked activation receipt. Source audit 2026-12-06 found no repository caller of this exact POST facade. The registry adapter records receipts against decision-service directly. Permanent UI exemption recorded by owner decision on 2026-11-23 is retained; a direct service caller does not establish a caller of this platform path. PERMANENT 2026-11-23 (owner decision; reason text corrected 2026-12-06 by the service-contract review, f39aa8c6).",
       "permanent": true,
       "owner": "decision-service",
       "tracking": "WX-11.6",
@@ -492,7 +492,7 @@
     {
       "endpoint": "/api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command",
       "method": "POST",
-      "reason": "WX-11.6 rollback-command creation is a machine-to-machine governance action queuing an immutable rollback for the registry adapter; no end-user UI required — intended consumer is the registry adapter. PERMANENT 2026-11-23 (expiry removed, was 2026-11-30): measured on main@c486c657 (2026-11-23); machine-to-machine by design (intended_consumer=machine, reason_category=operational, ui_surface_hint=no-ui-required), owner decision of 23 Nov; marked permanent=true so both waiver_expiry_guard and the catalog compiler (govern_waivers) read it as no-expiry instead of applying ui_waiver_policy.default_expires_on.",
+      "reason": "WX-11.6 authenticated platform facade for queuing an immutable rollback command. Source audit 2026-12-06 found no repository caller of this exact POST facade. The registry worker executes queued commands; its existence does not identify who initiates rollback here. Permanent UI exemption recorded by owner decision on 2026-11-23 is retained; ownership of initiation and consumer evidence remain explicit follow-up items. PERMANENT 2026-11-23 (owner decision; reason text corrected 2026-12-06 by the service-contract review, f39aa8c6).",
       "permanent": true,
       "owner": "decision-service",
       "tracking": "WX-11.6",
@@ -875,7 +875,7 @@
         "get@services/auth/routers/session.py"
       ],
       "reason_category": "operational",
-      "reason": "قدرة «المستخدم الحاليّ» نفسها؛ المنصّة تستعمل /api/v1/me المُرقّى — متغيّر بوّابة auth لا شاشة ثانية. PERMANENT 2026-11-23 (owner decision 23 Nov, per-item review, measured on main@be73b2be (2026-11-23)): no UI by design — auth-service alias of the current-user capability, covered by GET /api/v1/me (called at frontend/src/services/api/auth.ts:424 via hooks/useAuth.ts:156).",
+      "reason": "Auth-service current-user projection used by the operational smoke client through its configured ME_PATH (default gateway /auth/me). Its response schema differs from platform GET /api/v1/me; that frontend call is not a consumer of this exact auth route. Permanent UI exemption recorded by owner decision on 2026-11-23 is retained; no second user-facing screen is required solely for this operational contract. PERMANENT 2026-11-23 (owner decision; reason text corrected 2026-12-06 by the service-contract review, f39aa8c6).",
       "permanent": true,
       "priority": "none",
       "ui_effort": "none",
@@ -984,6 +984,26 @@
       "owner": "sahool-platform",
       "tracking": "G14-LEARNING-REVIEW-UI",
       "expiry": "2027-03-31",
+      "temporary": true
+    },
+    {
+      "endpoint": "/api/v1/calibration/fields/{field_id}/irrigation-raw",
+      "methods": [
+        "post@services/sahool-platform/api/routers/calibration.py"
+      ],
+      "reason": "Owner calibration patch (2026-12-06): an expert activates or revokes a saved RAW fraction for one field, season and stage from an applied review receipt; the field irrigation recommendation reads it only when the newest water-ledger row carries no valid TAW/RAW (the daily ledger worker always stores both; the endpoint reports this as effect), and no screen calls the route yet. Measured on this branch: `git grep -F irrigation-raw` finds no file in frontend/src or mobile. A declared UI debt instead of a coverage claim.",
+      "audience": "agronomist",
+      "reason_category": "backlog-ui",
+      "priority": "medium",
+      "ui_effort": "panel",
+      "ui_surface_hint": "host:frontend/src/sections/CalibrationWorkbenchPage.tsx",
+      "criticality": "informational",
+      "importance": 40,
+      "importance_tier": "P2-متوسّط",
+      "intended_consumer": "human",
+      "owner": "sahool-platform",
+      "tracking": "CALIBRATION-REVIEW-AND-FIELD-RAW-ACTIVATION-HAVE-NO-UI-01",
+      "expiry": "2027-01-31",
       "temporary": true
     }
   ]

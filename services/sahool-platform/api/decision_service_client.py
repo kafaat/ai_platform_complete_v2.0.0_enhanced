@@ -500,6 +500,31 @@ async def list_review_queue(
     )
 
 
+def require_authoritative_response(
+    result: Any,
+    *,
+    tenant_id: str,
+    required: tuple[str, ...],
+    proof_name: str,
+    **expected: Any,
+) -> None:
+    """Bind a persisted command proof to its authenticated caller and request."""
+    from fastapi import HTTPException
+
+    if not (
+        isinstance(result, dict)
+        and result.get("authoritative") is True
+        and result.get("persisted") is True
+        and result.get("tenant_id") == tenant_id
+        and all(result.get(key) == value for key, value in expected.items())
+        and all(bool(result.get(key)) for key in required)
+    ):
+        raise HTTPException(
+            status_code=503,
+            detail=f"decision-service did not prove an authoritative {proof_name}",
+        )
+
+
 def validate_review_queue(
     result: dict[str, Any], tenant: str, field_id: str | None, season_id: str | None
 ) -> None:
@@ -562,12 +587,22 @@ async def review_decision(
 async def get_execution_plan_state(
     execution_plan_id: str, *, tenant_id: str | None = None
 ) -> dict[str, Any]:
-    """Live plan state for the manual start/confirm re-check (read-only). decision-service owns
-    the verdict (``bound``); mirror mode is 503 there and must fail the caller closed."""
-    return await decision_get_json(
+    """Read the manual execution plan from its owner, bound to the requested tenant and plan."""
+    from fastapi import HTTPException
+
+    if not tenant_id:
+        raise HTTPException(status_code=503, detail="execution plan tenant required")
+    result = await decision_get_json(
         f"/v1/execution-plans/{execution_plan_id}",
         tenant_id=tenant_id,
     )
+    if result.get("authoritative") is not True or result.get("tenant_id") != tenant_id:
+        raise HTTPException(
+            status_code=503, detail="authoritative execution plan unavailable for tenant"
+        )
+    if result.get("execution_plan_id") != execution_plan_id:
+        raise HTTPException(status_code=502, detail="execution plan lineage identity mismatch")
+    return result
 
 
 async def create_execution_plan(

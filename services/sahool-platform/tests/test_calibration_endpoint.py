@@ -6,18 +6,17 @@
 
 import api.main  # noqa: F401 — تهيئة api.main قبل استيراد الموجِّه
 import pytest
-from api.routers.calibration import (
-    AdaptRequest,
+from api.api_models import (
     EvidenceRecord,
-    EvidenceRequest,
     FeedbackRequest,
     OutcomeRecord,
     ProposeValuesRequest,
+)
+from api.evidence_registry import aggregate_evidence
+from api.routers.calibration import (
     compute_learning_feedback,
-    compute_region_evidence,
     get_region_calibration,
     list_calibration,
-    propose_region_adaptation,
     propose_region_values,
 )
 from core.canonical_schemas import UserRole, UserSchema
@@ -51,15 +50,18 @@ def test_unknown_region_generic():
     assert out["region"] == "_generic"
 
 
-def test_evidence_endpoint_aggregates():
-    req = EvidenceRequest(
-        region="jawf",
-        outcomes=[
-            OutcomeRecord(n_evaluated=4, n_success=3, success_flags=["irrigation_followed"]),
-            OutcomeRecord(n_evaluated=0, n_success=0),  # فارغة لا تُحتسب
+def test_evidence_aggregation_counts_only_evaluated_outcomes():
+    # POST /calibration/{region}/evidence was retired (#1766, route budget); the aggregation it
+    # wrapped feeds GET .../evidence/persisted and adapt-from-evidence, so it is tested directly.
+    out = aggregate_evidence(
+        "jawf",
+        [
+            OutcomeRecord(
+                n_evaluated=4, n_success=3, success_flags=["irrigation_followed"]
+            ).model_dump(),
+            OutcomeRecord(n_evaluated=0, n_success=0).model_dump(),  # فارغة لا تُحتسب
         ],
     )
-    out = compute_region_evidence(region="jawf", req=req, user=_USER)
     assert out["region"] == "jawf"
     assert out["sample_count"] == 1
     assert out["evidence_level"] == "field_preliminary"
@@ -81,29 +83,31 @@ def test_feedback_endpoint_suggests_no_auto_adjust():
     assert out["regions"][0]["region"] == "jawf"  # الأولويّة الأعلى أوّلاً
 
 
-def test_adapt_gated_without_evidence():
-    req = AdaptRequest(
-        evidence=EvidenceRecord(region="jawf", evidence_level="field_preliminary", sample_count=5),
-        mean_stress_delta=2.0,
-    )
-    out = propose_region_adaptation(region="jawf", req=req, user=_USER)
-    assert out["status"] == "gated"
-    assert out["applied"] is False
+@pytest.mark.parametrize(
+    ("retired", "replacement"),
+    [
+        (
+            "/api/v1/calibration/{region}/adapt",
+            ("POST", "/api/v1/calibration/{region}/adapt-from-evidence"),
+        ),
+        (
+            "/api/v1/calibration/{region}/evidence",
+            ("GET", "/api/v1/calibration/{region}/evidence/persisted"),
+        ),
+    ],
+)
+def test_the_request_payload_calibration_routes_are_retired(retired, replacement):
+    # #1766 retired these two proposal-only routes to stay inside the platform route budget.
+    # They worked on request payloads; their replacements read stored outcomes instead.
+    import api.main as main
 
-
-def test_adapt_does_not_trust_a_client_supplied_field_verified():
-    """U01 (Copilot على #1001): كان العميل يرسل `field_verified` فيبلغ auto_apply_eligible بلا مراجعة.
-    حمولةُ الطلب لا تمنح الاعتماد — تُخفَّض إلى «عيّنة مكتملة» ويُعلَن السبب وبوّابةُ المراجعة."""
-    req = AdaptRequest(
-        evidence=EvidenceRecord(region="jawf", evidence_level="field_verified", sample_count=40),
-        mean_stress_delta=2.0,  # إجهاد أسوأ ⇒ كان يخفض p
-    )
-    out = propose_region_adaptation(region="jawf", req=req, user=_USER)
-    assert out["status"] == "gated"
-    assert out["applied"] is False and out["proposals"] == []
-    assert "field_sample_complete" in out["gate"]["reason_ar"]
-    assert out["review_gate"]["reviewed"] is False
-    assert "مراجعة" in out["review_gate"]["reason_ar"]
+    registered = {
+        (method, getattr(r, "path", None))
+        for r in main.app.routes
+        for method in (getattr(r, "methods", None) or set())
+    }
+    assert ("POST", retired) not in registered
+    assert replacement in registered
 
 
 def test_adapt_gate_opens_only_for_reviewed_evidence():

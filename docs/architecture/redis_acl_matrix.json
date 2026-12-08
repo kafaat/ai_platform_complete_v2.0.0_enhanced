@@ -711,10 +711,10 @@
               "why": "EXPIRE"
             },
             {
-              "path": "services/auth/main.py",
-              "line": 641,
-              "needle": "await _redis.setex(f\"sahool:jti:revoked:{jti}\", ttl, \"1\")",
-              "why": "SETEX denylist"
+              "path": "services/auth/session_tokens.py",
+              "line": 37,
+              "needle": "await redis.setex(f\"sahool:jti:revoked:{jti}\", ttl, \"1\")",
+              "why": "SETEX denylist (revoke_access_jti, called from main.revoke_jti)"
             },
             {
               "path": "services/auth/main.py",

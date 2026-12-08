@@ -1,13 +1,13 @@
 id,title,domain,owner,services,apis,tests,ui_consumers,mobile_consumers,evidence,traceability_score,gaps
 DEC-001,Decision evidence,decision,decision-service,1,26,25,2,0,6,83,mobile
 DEC-002,Decision candidate,decision,decision-service,1,3,7,0,0,2,67,"ui,mobile"
-DEC-003,Human approval,decision,decision-service,1,29,25,0,1,8,83,ui
+DEC-003,Human approval,decision,decision-service,1,30,25,0,1,10,83,ui
 DEC-004,Execution request,decision,decision-service,1,9,4,0,0,2,67,"ui,mobile"
 DEC-005,Dispatch authorization,decision,decision-service,1,18,18,0,0,5,67,"ui,mobile"
 DEC-006,Execution receipt,decision,decision-service,1,1,2,0,0,1,67,"ui,mobile"
 DEC-007,Outcome recording,decision,decision-service,1,13,14,0,0,5,67,"ui,mobile"
 DEC-008,Learning attribution,decision,decision-service,1,4,1,0,1,1,83,ui
-DEC-009,Model calibration,decision,decision-service,1,21,13,1,0,5,83,mobile
+DEC-009,Model calibration,decision,decision-service,1,21,13,1,0,9,83,mobile
 DEC-010,Model lifecycle and activation,decision,decision-service,1,11,10,0,0,7,67,"ui,mobile"
 FM-001,Tenant and organization management,farm_management,auth+field-management-service,2,36,25,1,9,8,100,
 FM-002,Farm registry,farm_management,field-management-service,1,37,25,0,20,5,83,ui
@@ -17,7 +17,7 @@ FM-005,Crop and cultivar catalog,farm_management,UNASSIGNED,0,25,25,0,11,8,50,"s
 FM-006,Farm economics,farm_management,UNASSIGNED,0,15,16,1,0,9,50,"service,mobile,owner"
 FM-007,Inventory and procurement,farm_management,UNASSIGNED,0,7,18,1,8,6,67,"service,owner"
 FM-008,ERP integration,farm_management,erp-bridge,1,14,13,0,0,5,67,"ui,mobile"
-GIS-001,Field geometry validation,gis,field-management-service,1,36,25,1,6,5,100,
+GIS-001,Field geometry validation,gis,field-management-service,1,36,25,1,6,7,100,
 GIS-002,Map layers,gis,raster-service,1,11,25,1,14,7,100,
 GIS-003,Terrain and DEM,gis,raster-service,1,11,12,0,0,6,67,"ui,mobile"
 GIS-004,Spatial analytics,gis,raster-service,1,2,9,0,0,6,67,"ui,mobile"
@@ -34,7 +34,7 @@ IRR-006,Irrigation scheduling,irrigation,sahool-platform,1,4,9,0,1,0,83,ui
 IRR-007,Pump and valve control,irrigation,actuator-service+sahool-platform,2,21,25,0,0,6,67,"ui,mobile"
 IRR-008,Execution verification,irrigation,decision-service+sahool-platform,2,0,0,0,0,0,33,"api,test,ui,mobile"
 IRR-009,Water suitability multi-hazard,irrigation,sahool-platform,1,7,14,0,0,11,67,"ui,mobile"
-IRR-010,Leaching and drainage safety,irrigation,sahool-platform,1,2,1,0,0,1,67,"ui,mobile"
+IRR-010,Leaching and drainage safety,irrigation,sahool-platform,1,2,2,0,0,1,67,"ui,mobile"
 OPS-001,Task management,operations,sahool-platform,1,20,18,0,17,7,83,ui
 OPS-002,Work orders,operations,sahool-platform,1,1,8,0,0,3,67,"ui,mobile"
 OPS-003,Scouting,operations,field-management-service,1,40,25,0,16,10,83,ui
@@ -54,8 +54,8 @@ SAT-003,NDVI,satellite,raster-service+vegetation-analysis-service,2,3,21,1,0,7,8
 SAT-004,NDMI,satellite,raster-service+vegetation-analysis-service,2,0,0,0,0,0,33,"api,test,ui,mobile"
 SAT-005,Cloud screening,satellite,raster-service,1,31,9,0,0,5,67,"ui,mobile"
 SAT-006,Historical imagery timeline,satellite,raster-service,1,16,25,1,0,5,83,mobile
-SAT-007,Change detection,satellite,raster-service,1,5,7,0,0,2,67,"ui,mobile"
-SAT-008,Stress zones,satellite,vegetation-analysis-service,1,5,11,0,0,5,67,"ui,mobile"
+SAT-007,Change detection,satellite,raster-service,1,6,7,0,0,2,67,"ui,mobile"
+SAT-008,Stress zones,satellite,vegetation-analysis-service,1,6,11,0,0,7,67,"ui,mobile"
 SAT-009,COG persistence and tiling,satellite,raster-service,1,40,25,0,7,6,83,ui
 SEC-001,Tenant RLS,security,field-management-service,1,0,25,0,0,5,50,"api,ui,mobile"
 SEC-002,Signed tenant assertion,security,field-management-service,1,0,3,0,0,5,50,"api,ui,mobile"
@@ -64,7 +64,7 @@ SEC-004,MFA,security,auth,1,3,11,1,3,5,100,
 SEC-005,Audit logging,security,auth,1,3,24,0,0,7,67,"ui,mobile"
 SEC-006,Service token guard,security,auth,1,0,8,0,0,1,50,"api,ui,mobile"
 SEC-007,Decision SoR DB ownership,security,decision-service,1,0,11,0,0,6,50,"api,ui,mobile"
-SEC-008,Secrets and production fail-closed,security,auth,1,0,15,0,0,4,50,"api,ui,mobile"
+SEC-008,Secrets and production fail-closed,security,auth,1,0,16,0,0,4,50,"api,ui,mobile"
 SOIL-001,Soil profile,soil,soil-service,1,2,2,0,0,1,67,"ui,mobile"
 SOIL-002,Soil sampling,soil,soil-service,1,17,4,0,0,7,67,"ui,mobile"
 SOIL-003,Laboratory results,soil,soil-service,1,2,0,0,1,0,67,"test,ui"
@@ -79,4 +79,4 @@ WX-006,GDD,weather,weather-service,1,2,11,0,0,5,67,"ui,mobile"
 WX-007,Frost and heat risk,weather,weather-service,1,0,0,0,0,0,33,"api,test,ui,mobile"
 WX-008,Operation windows,weather,weather-service,1,3,0,0,0,0,50,"test,ui,mobile"
 WX-009,Disease weather models,weather,weather-service,1,2,4,0,1,1,83,ui
-WX-010,Weather provenance and quality,weather,weather-service,1,0,24,0,0,8,50,"api,ui,mobile"
+WX-010,Weather provenance and quality,weather,weather-service,1,0,25,0,0,8,50,"api,ui,mobile"

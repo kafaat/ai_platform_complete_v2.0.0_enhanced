@@ -28,6 +28,15 @@ import type {
   LineageDecision,
   LineageOutcome,
 } from './api/calibration';
+// The /explain normalizer helpers live in ./api/decisionExplain (facade line budget).
+import {
+  _explainConstraints,
+  _explainFinal,
+  _explainSignals,
+  _isObj,
+  _num,
+} from './api/decisionExplain';
+import type { RawExplainChain } from './api/decisionExplain';
 
 export {
   MOCK_MODE,
@@ -1149,7 +1158,7 @@ export interface DecisionSignal {
 export interface DecisionPolicyView {
   resolved:   string | null;
   applied:    string | null;
-  auto:       boolean;
+  auto:       boolean | null;
   reasons_ar: string[];
 }
 /** قيد واحد على القرار (سقف ميزانيّة/تطبيق…). شكل مرن (الخادم قد يثريه). */
@@ -1180,32 +1189,21 @@ export interface DecisionExplainResult {
   evidence:      Record<string, unknown> | null;
 }
 
-// شكل ردّ /explain الخام من الخادم (حين يكون العلم مُفعَّلاً) — كلّ الحقول دفاعيّة.
 interface RawExplainResponse {
   decision_id?:   string;
   decision_type?: string;
   found?:         boolean;
-  explanation?: {
-    confidence?:  number | null;
-    calibrated?:  boolean;
-    signals?:     Partial<DecisionSignal>[];
-    policy?: {
-      resolved?:   string | null;
-      applied?:    string | null;
-      auto?:       boolean;
-      reasons_ar?: string[];
-    } | null;
-    constraints?: DecisionConstraint[];
-    final?:       Record<string, unknown>;
-    warnings_ar?: string[];
-  } | null;
-  outcomes?: LineageOutcome[];
-  evidence?: Record<string, unknown> | null;
+  confidence?:    number | null;
+  explanation?:   RawExplainChain | null;
+  outcomes?:      LineageOutcome[];
+  evidence?:      Record<string, unknown> | null;
 }
 
 // يطبّع ردّ /explain الخام إلى DecisionExplainResult (حقول غائبة ⇒ افتراضات صادقة).
 function _normalizeExplain(d: RawExplainResponse, decisionId: string): DecisionExplainResult {
-  const ex = d.explanation ?? null;
+  const ex = _isObj(d.explanation) ? (d.explanation as RawExplainChain) : null;
+  const conf = ex && _isObj(ex.confidence) ? ex.confidence : null;
+  const pol = ex && _isObj(ex.policy) ? ex.policy : null;
   return {
     decision_id:   d.decision_id ?? decisionId,
     decision_type: d.decision_type ?? '—',
@@ -1213,29 +1211,24 @@ function _normalizeExplain(d: RawExplainResponse, decisionId: string): DecisionE
     source:        'explain',
     explanation: ex
       ? {
-          confidence:  typeof ex.confidence === 'number' ? ex.confidence : null,
+          confidence:  _num(conf?.value) ?? _num(d.confidence),
           calibrated:  ex.calibrated === true,
-          signals:     (ex.signals ?? []).map((s) => ({
-            key:      String(s.key ?? ''),
-            label_ar: String(s.label_ar ?? s.key ?? ''),
-            value:    s.value ?? null,
-            status:   String(s.status ?? 'neutral'),
-          })),
-          policy: ex.policy
+          signals:     _explainSignals(ex),
+          policy: pol && pol.present !== false
             ? {
-                resolved:   ex.policy.resolved ?? null,
-                applied:    ex.policy.applied ?? null,
-                auto:       ex.policy.auto === true,
-                reasons_ar: Array.isArray(ex.policy.reasons_ar) ? ex.policy.reasons_ar : [],
+                resolved:   pol.resolved ?? null,
+                applied:    pol.applied ?? null,
+                auto:       typeof pol.auto === 'boolean' ? pol.auto : null,
+                reasons_ar: _strList(pol.reasons_ar),
               }
             : null,
-          constraints: Array.isArray(ex.constraints) ? ex.constraints : [],
-          final:       ex.final && typeof ex.final === 'object' ? ex.final : {},
-          warnings_ar: Array.isArray(ex.warnings_ar) ? ex.warnings_ar : [],
+          constraints: _explainConstraints(ex),
+          final:       _explainFinal(ex),
+          warnings_ar: [],
         }
       : null,
     outcomes: Array.isArray(d.outcomes) ? d.outcomes : [],
-    evidence: d.evidence && typeof d.evidence === 'object' ? d.evidence : null,
+    evidence: _isObj(d.evidence) ? d.evidence : null,
   };
 }
 
@@ -1320,7 +1313,7 @@ function _deriveFromLineage(lin: DecisionLineage): DecisionExplainResult {
     ? {
         resolved:   (pd.resolved_policy as string) ?? null,
         applied:    (pd.applied_policy as string) ?? null,
-        auto:       pd.auto === true,
+        auto:       typeof pd.auto === 'boolean' ? pd.auto : null,
         reasons_ar: _strList(pd.reasons_ar),
       }
     : null;
@@ -1981,8 +1974,11 @@ export interface ActivityCreateInput {
   season_id?:    string;
 }
 
-export const fetchActivities = (fieldId: string): Promise<Activity[]> =>
-  kongApi.get<Activity[]>(`/api/v1/fields/${fieldId}/activities`).then(r => (Array.isArray(r.data) ? r.data : []));
+export const fetchActivities = (
+  fieldId: string,
+  config?: Parameters<typeof kongApi.get>[1],
+): Promise<Activity[]> =>
+  kongApi.get<Activity[]>(`/api/v1/fields/${fieldId}/activities`, config).then(r => (Array.isArray(r.data) ? r.data : []));
 
 export const createActivity = (
   fieldId: string,

@@ -830,9 +830,15 @@ def run_phase10_learning_cycle(
                 "min_improvement": 0.02,
                 "require_artifact_hash": True,
             },
+            # Decided before the id is derived: overriding a computed "promote" afterwards
+            # left the promote's id on a blocked row (PHASE10-PROMOTION-IDENTITY-IGNORES-
+            # DECISION-01, lab receipt 1772-v3).
+            blocked_by=() if temporally_safe else ("temporal_integrity_unverified",),
         )
-        if serving_promotion.get("rollback_target_model_id") and serving_promotion.get(
-            "target_model_id"
+        if (
+            temporally_safe
+            and serving_promotion.get("rollback_target_model_id")
+            and serving_promotion.get("target_model_id")
         ):
             rollback_plan = rollback_serving_alias(
                 alias=str(serving_promotion.get("alias")),
@@ -840,11 +846,6 @@ def run_phase10_learning_cycle(
                 target_model_id=str(serving_promotion.get("rollback_target_model_id")),
                 reason="phase10_safe_rollback_plan",
             )
-    if not temporally_safe and serving_promotion:
-        serving_promotion["decision"] = "blocked"
-        serving_promotion["target_model_id"] = (registered_champion or {}).get("model_id")
-        serving_promotion["reasons"] = ["temporal_integrity_unverified"]
-        rollback_plan = None
     if not temporally_safe:
         champion_challenger["promotion"] = promotion
     online_update = None

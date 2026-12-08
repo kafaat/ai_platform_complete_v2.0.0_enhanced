@@ -1,3 +1,4 @@
+import ast
 from pathlib import Path
 
 import pytest
@@ -36,4 +37,23 @@ def test_bff_permission_and_proof():
     )
     assert 'DECISION_EXECUTE = "decision:execute"' in auth
     assert "Permission.DECISION_EXECUTE" in router
-    assert "did not prove an authoritative execution request" in router
+    handler = next(
+        node
+        for node in ast.parse(router).body
+        if isinstance(node, ast.AsyncFunctionDef)
+        and node.name == "create_authorized_execution_request"
+    )
+    # The proof now lives beside the client; a string elsewhere in the module
+    # must not substitute for the handler actually calling that boundary.
+    proof = next(
+        node
+        for node in ast.walk(handler)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "require_authoritative_response"
+    )
+    fields = {keyword.arg: keyword.value for keyword in proof.keywords}
+    assert ast.literal_eval(fields["proof_name"]) == "execution request"
+    assert ast.literal_eval(fields["required"]) == ("execution_request_id", "requested_at")
+    assert ast.unparse(fields["requested_by"]) == "user.user_id"
+    assert ast.unparse(fields["tenant_id"]) == "str(user.tenant_id)"

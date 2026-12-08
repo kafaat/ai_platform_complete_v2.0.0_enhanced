@@ -23,6 +23,10 @@ def test_generated_ownership_inventory_is_current():
     inventory = build_ownership_inventory()
     check_ownership_generated(inventory, OWNERSHIP_GENERATED_PATH)
     assert inventory["counts"] == {
+        # 627/623 → 629/625 (calibration patch 2026-12-06): stress evidence review and field
+        # RAW activation, mapped; the domain budget stays 623.
+        # 629/625 → 627/623 (#1766 route-budget decision, option a): POST {region}/evidence and
+        # POST {region}/adapt retired; the domain budget stays 623.
         "surface_routes": 627,
         "direct_routes": 623,
         "api_route_declarations": 4,

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -92,7 +93,7 @@ async def _set_rls_tenant(conn: Any, tenant: UUID | None) -> None:
 
     The Phase 9-12 migrations now accept app.current_tenant as canonical
     while preserving app.tenant_id compatibility. Both are set transaction-locally, so
-    every caller holds a transaction (``conn.transaction()`` or ``_tenant_execute``);
+    every caller holds a transaction (``conn.transaction()``);
     outside one the setting is lost before the next statement.
     """
     if tenant is not None:
@@ -123,17 +124,34 @@ def _unproven_learning_update_fields(result: dict, tenant: str, sent: dict) -> l
     return unproven
 
 
-async def _tenant_execute(conn: Any, tenant: UUID | None, query: str, *args: Any) -> str:
-    """One write in its own transaction with the tenant bound inside it.
+def _timestamp(value: Any, field: str, *, optional: bool = False) -> datetime | None:
+    """Bind a real aware datetime to asyncpg; never guess a missing timezone.
 
-    ``set_config(..., true)`` only lives inside a transaction; outside one the statement
-    is its own transaction and the setting is gone before the next write, so FORCE RLS
-    rejects it under the restricted app role. A transaction per write (rather than one
-    around the whole function) keeps the decision-service mirror running after commit.
+    A SQL ``::timestamptz`` cast does not make asyncpg accept an ISO string: its
+    binary encoder needs a datetime before PostgreSQL evaluates that cast.
+    Optional missing event times retain the existing SQL ``now()`` fallback.
     """
-    async with conn.transaction():
-        await _set_rls_tenant(conn, tenant)
-        return await conn.execute(query, *args)
+    if value is None and optional:
+        return None
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except (ValueError, OverflowError):
+            value = None
+    if isinstance(value, datetime) and value.tzinfo is not None:
+        try:
+            if value.utcoffset() is not None:
+                return value.astimezone(UTC)
+        except (ValueError, OverflowError):
+            pass
+    raise HTTPException(
+        status_code=422,
+        detail={
+            "code": "invalid_phase_timestamp",
+            "field": field,
+            "message": "An explicit timezone-aware timestamp is required.",
+        },
+    )
 
 
 def _event_id(event: dict[str, Any]) -> str:
@@ -307,6 +325,11 @@ async def persist_feature_dataset(
         return tenant_error
     if pool is None or tenant is None:
         return _missing_runtime_dependency(request, "db_pool_or_x_tenant_id_missing")
+    records = dataset.get("records", []) or []
+    event_times = [
+        _timestamp(rec.get("event_time"), f"records[{i}].event_time", optional=True)
+        for i, rec in enumerate(records)
+    ]
     async with pool.acquire() as conn, conn.transaction():
         await _set_rls_tenant(conn, tenant)
         await conn.execute(
@@ -343,7 +366,7 @@ async def persist_feature_dataset(
             _json(dataset.get("quality")),
             dataset.get("object_uri"),
         )
-        for rec in dataset.get("records", []) or []:
+        for rec, event_time in zip(records, event_times, strict=True):
             entity_id = str(rec.get("entity_id"))
             await conn.execute(
                 """
@@ -357,7 +380,7 @@ async def persist_feature_dataset(
                 str(rec.get("entity_type", dataset.get("entity_type", "field"))),
                 entity_id,
                 str(dataset.get("feature_set_id")),
-                rec.get("event_time"),
+                event_time,
                 _json(rec.get("features")),
                 _json(rec.get("labels")),
                 _json(rec.get("quality")),
@@ -375,9 +398,13 @@ async def persist_phase9_feature_batch(
         return tenant_error
     if pool is None or tenant is None:
         return _missing_runtime_dependency(request, "db_pool_or_tenant_missing")
+    event_times = [
+        _timestamp(rec.get("event_time"), f"records[{i}].event_time", optional=True)
+        for i, rec in enumerate(records)
+    ]
     async with pool.acquire() as conn, conn.transaction():
         await _set_rls_tenant(conn, tenant)
-        for rec in records:
+        for rec, event_time in zip(records, event_times, strict=True):
             await conn.execute(
                 """
                 INSERT INTO field_feature_store_candidate
@@ -392,7 +419,7 @@ async def persist_phase9_feature_batch(
                 str(rec.get("feature_id")),
                 str(rec.get("feature_set")),
                 rec.get("source_state_id"),
-                rec.get("event_time"),
+                event_time,
                 _json(rec.get("features")),
                 _json(rec.get("labels")),
                 _json(rec.get("quality")),
@@ -465,12 +492,20 @@ async def persist_phase10_learning_outputs(
         return tenant_error
     if pool is None or tenant is None:
         return _missing_runtime_dependency(request, "db_pool_or_x_tenant_id_missing")
-    async with pool.acquire() as conn:
+    feature_runtime = outputs.get("feature_store_runtime") or {}
+    snapshot = feature_runtime.get("point_in_time_snapshot") or {}
+    snapshot_as_of = (
+        _timestamp(snapshot.get("as_of"), "point_in_time_snapshot.as_of")
+        if snapshot.get("snapshot_id")
+        else None
+    )
+    # One local cycle is one transaction, including the tenant settings. A late
+    # failure must not leave earlier lifecycle, feature or model rows committed.
+    async with pool.acquire() as conn, conn.transaction():
+        await _set_rls_tenant(conn, tenant)
         promotion = outputs.get("model_promotion") or {}
         if promotion:
-            await _tenant_execute(
-                conn,
-                tenant,
+            await conn.execute(
                 """
                 INSERT INTO model_lifecycle_decisions
                     (tenant_id, decision_id, task, champion_model_id, challenger_model_id, decision, reasons, metric_deltas, rollout)
@@ -525,7 +560,11 @@ async def persist_phase10_learning_outputs(
             }
             # S5-EXEC-01 cutover: once decision-service is the SoR, the platform does not
             # write this table at all. Strict mode must get proof of authoritative
-            # persistence from the service, or refuse the request.
+            # persistence from the service, or refuse the request. This remote
+            # owner is outside the local PostgreSQL transaction: its acknowledged
+            # write cannot be rolled back if a later local write fails. Exact
+            # resends are verified by the service receipt; this is not a distributed
+            # atomic commit and must never fall back to a local learning write.
             mode = get_platform_decision_sor_mode()
             if mode.strict_decision_service_required:
                 service_result = await _mirror_learning_update_to_service(
@@ -544,66 +583,46 @@ async def persist_phase10_learning_outputs(
                 service_owns_learning_update = True
         if update and not service_owns_learning_update:
             assert_platform_may_write_decision_sor("online_learning_updates")
-            # Local tenant settings and this write share one transaction. The remote
-            # best-effort mirror below runs only after commit.
-            async with conn.transaction():
-                await _set_rls_tenant(conn, tenant)
-                await conn.execute(
-                    """
-                    INSERT INTO online_learning_updates
-                        (tenant_id, update_id, model_id, feature_set_id, learning_rate, sample_count,
-                         label_summary, drift_score, action, source_type, source_id, field_id, season_id,
-                         recommendation_id, decision_id, evidence_snapshot_id, traceability_status,
-                         review_status, agronomically_approved, agronomic_review)
-                    VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb)
-                    ON CONFLICT (tenant_id, update_id) DO UPDATE SET
-                        action = EXCLUDED.action, drift_score = EXCLUDED.drift_score,
-                        source_type = EXCLUDED.source_type, source_id = EXCLUDED.source_id,
-                        traceability_status = EXCLUDED.traceability_status,
-                        review_status = EXCLUDED.review_status,
-                        agronomically_approved = EXCLUDED.agronomically_approved,
-                        agronomic_review = EXCLUDED.agronomic_review
-                    """,
-                    tenant,
-                    str(update.get("update_id")),
-                    str(update.get("model_id")),
-                    str(update.get("feature_set_id")),
-                    float(update.get("learning_rate", 0.01)),
-                    int(update.get("sample_count", 0)),
-                    _json(update.get("label_summary", {})),
-                    float(update.get("drift_score", 0)),
-                    str(update.get("action")),
-                    _lin["source_type"],
-                    _lin["source_id"],
-                    _lin["field_id"],
-                    _lin["season_id"],
-                    _lin["recommendation_id"],
-                    _lin["decision_id"],
-                    _lin["evidence_snapshot_id"],
-                    _lin["traceability_status"],
-                    _lin["review_status"],
-                    _lin["agronomically_approved"],
-                    _json(_lin["review"]) if _lin["review"] is not None else None,
-                )
-            # الجسر الانتقاليّ: كتابة online_learning_updates أعلاه موثوقة ومحفوظة (المنصّة
-            # هي مصدر السجلّ المؤقّت). نعكسها best-effort إلى decision-service — الفشل يُسجَّل
-            # ولا يُفشِل مسار الطلب ولا يفقد بيانات المنصّة.
-            try:
-                await _mirror_learning_update_to_service(
-                    service_payload,
-                    tenant_id=str(tenant),
-                )
-            except Exception as e:  # noqa: BLE001 — مِرْآة best-effort: لا تُفشِل الطلب
-                logger.warning(
-                    "decision-service mirror (learning-update %s) فشلت — كتابة المنصّة موثوقة: %s",
-                    update.get("update_id"),
-                    e,
-                )
+            await conn.execute(
+                """
+                INSERT INTO online_learning_updates
+                    (tenant_id, update_id, model_id, feature_set_id, learning_rate, sample_count,
+                     label_summary, drift_score, action, source_type, source_id, field_id, season_id,
+                     recommendation_id, decision_id, evidence_snapshot_id, traceability_status,
+                     review_status, agronomically_approved, agronomic_review)
+                VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb)
+                ON CONFLICT (tenant_id, update_id) DO UPDATE SET
+                    action = EXCLUDED.action, drift_score = EXCLUDED.drift_score,
+                    source_type = EXCLUDED.source_type, source_id = EXCLUDED.source_id,
+                    traceability_status = EXCLUDED.traceability_status,
+                    review_status = EXCLUDED.review_status,
+                    agronomically_approved = EXCLUDED.agronomically_approved,
+                    agronomic_review = EXCLUDED.agronomic_review
+                """,
+                tenant,
+                str(update.get("update_id")),
+                str(update.get("model_id")),
+                str(update.get("feature_set_id")),
+                float(update.get("learning_rate", 0.01)),
+                int(update.get("sample_count", 0)),
+                _json(update.get("label_summary", {})),
+                float(update.get("drift_score", 0)),
+                str(update.get("action")),
+                _lin["source_type"],
+                _lin["source_id"],
+                _lin["field_id"],
+                _lin["season_id"],
+                _lin["recommendation_id"],
+                _lin["decision_id"],
+                _lin["evidence_snapshot_id"],
+                _lin["traceability_status"],
+                _lin["review_status"],
+                _lin["agronomically_approved"],
+                _json(_lin["review"]) if _lin["review"] is not None else None,
+            )
         scenario = outputs.get("scenario_result") or {}
         if scenario:
-            await _tenant_execute(
-                conn,
-                tenant,
+            await conn.execute(
                 """
                 INSERT INTO scenario_runs
                     (tenant_id, scenario_id, field_id, crop, assumptions, baseline, projected, deltas, risk_flags)
@@ -620,13 +639,10 @@ async def persist_phase10_learning_outputs(
                 _json(scenario.get("deltas", {})),
                 _json(scenario.get("risk_flags", [])),
             )
-        feature_runtime = outputs.get("feature_store_runtime") or {}
         registry = feature_runtime.get("registry") or {}
         feature_set = registry.get("feature_set") or {}
         if feature_set:
-            await _tenant_execute(
-                conn,
-                tenant,
+            await conn.execute(
                 """
                 INSERT INTO feature_set_versions_runtime
                     (tenant_id, feature_set_id, name, version, entity_type, feature_ids, feature_names, registry_version)
@@ -644,9 +660,7 @@ async def persist_phase10_learning_outputs(
                 str(feature_set.get("registry_version", "feature-store.v1")),
             )
         for definition in registry.get("definitions") or []:
-            await _tenant_execute(
-                conn,
-                tenant,
+            await conn.execute(
                 """
                 INSERT INTO feature_definitions_runtime
                     (tenant_id, feature_id, name, version, entity_type, value_type, owner, ttl_hours, sources, transformations, quality_gates)
@@ -668,9 +682,7 @@ async def persist_phase10_learning_outputs(
             )
         offline = feature_runtime.get("offline_dataset_version") or {}
         if offline:
-            await _tenant_execute(
-                conn,
-                tenant,
+            await conn.execute(
                 """
                 INSERT INTO offline_dataset_versions_runtime
                     (tenant_id, dataset_version_id, dataset_name, version, feature_set_id, row_count, entity_count, content_hash, object_uri, point_in_time_safe, missing_event_time_count)
@@ -689,11 +701,8 @@ async def persist_phase10_learning_outputs(
                 bool(offline.get("point_in_time_safe", False)),
                 int(offline.get("missing_event_time_count", 0)),
             )
-        snapshot = feature_runtime.get("point_in_time_snapshot") or {}
         if snapshot.get("snapshot_id"):
-            await _tenant_execute(
-                conn,
-                tenant,
+            await conn.execute(
                 """
                 INSERT INTO point_in_time_snapshots_runtime
                     (tenant_id, snapshot_id, feature_set_id, as_of, row_count, excluded_count, rows)
@@ -703,7 +712,7 @@ async def persist_phase10_learning_outputs(
                 tenant,
                 str(snapshot.get("snapshot_id")),
                 str((feature_runtime.get("offline_dataset_version") or {}).get("feature_set_id")),
-                str(snapshot.get("as_of")),
+                snapshot_as_of,
                 int(snapshot.get("row_count", 0)),
                 int(snapshot.get("excluded_count", 0)),
                 _json(snapshot.get("rows", [])),
@@ -711,9 +720,7 @@ async def persist_phase10_learning_outputs(
         model_runtime = outputs.get("model_registry_runtime") or {}
         for model in [model_runtime.get("champion"), model_runtime.get("challenger")]:
             if model:
-                await _tenant_execute(
-                    conn,
-                    tenant,
+                await conn.execute(
                     """
                     INSERT INTO model_versions_runtime
                         (tenant_id, model_id, model_name, version, task, framework, artifact_uri, artifact_hash, dataset_version_id, feature_set_id, metrics, status)
@@ -735,14 +742,13 @@ async def persist_phase10_learning_outputs(
                 )
         serving = model_runtime.get("serving_promotion") or {}
         if serving:
-            await _tenant_execute(
-                conn,
-                tenant,
+            inserted_promotion = await conn.fetchval(
                 """
                 INSERT INTO model_promotion_history_runtime
                     (tenant_id, promotion_id, alias, decision, target_model_id, previous_model_id, challenger_model_id, metric_delta, reasons, rollback_target_model_id)
                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10)
                 ON CONFLICT (tenant_id, promotion_id) DO NOTHING
+                RETURNING promotion_id
                 """,
                 tenant,
                 str(serving.get("promotion_id")),
@@ -755,13 +761,56 @@ async def persist_phase10_learning_outputs(
                 _json(serving.get("reasons", [])),
                 serving.get("rollback_target_model_id"),
             )
-            if serving.get("decision") == "promote" and serving.get("target_model_id"):
+            # A promote recorded before the decision joined the promotion identity has an
+            # older id, so its resend inserts again. That older id is exactly
+            # `legacy_promotion_id` (same alias, pair and policy, no decision): a promote row
+            # under it is this promotion, and the alias must not move a second time. Any other
+            # earlier promote (another policy, another pair) is a different promotion.
+            legacy_id = serving.get("legacy_promotion_id")
+            already_promoted = (
+                inserted_promotion is not None
+                and serving.get("decision") == "promote"
+                and bool(legacy_id)
+                and legacy_id != serving.get("promotion_id")
+                and await conn.fetchval(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1 FROM model_promotion_history_runtime
+                        WHERE tenant_id = $1 AND promotion_id = $2 AND decision = 'promote'
+                    )
+                    """,
+                    tenant,
+                    str(legacy_id),
+                )
+            )
+            if already_promoted:
+                # The history table is also the model worker's queue (it claims
+                # status='pending', v288). Left pending, this replay row would be claimed as
+                # newer than the promotion the alias points to, republished, and the alias
+                # reset to pending_external_ack (Devin on #1772). Close it as the replay it is.
+                await conn.execute(
+                    """
+                    UPDATE model_promotion_history_runtime
+                       SET status = 'skipped', status_reason = $3
+                     WHERE tenant_id = $1 AND promotion_id = $2 AND status = 'pending'
+                    """,
+                    tenant,
+                    str(serving.get("promotion_id")),
+                    f"replay_of:{legacy_id}",
+                )
+            if (
+                inserted_promotion is not None
+                and not already_promoted
+                and serving.get("decision") == "promote"
+                and serving.get("target_model_id")
+            ):
                 # F-D04: a promote decision is a request, not serving. The alias waits as
                 # pending_external_ack until an acknowledgement from the serving backend is
                 # recorded; it never becomes active here (v108's column default was 'active').
-                await _tenant_execute(
-                    conn,
-                    tenant,
+                # Only a new promotion may point the alias at its candidate. An exact
+                # resend must preserve an acknowledgement or a newer promotion already
+                # recorded for this alias. The history insert serializes concurrent resends.
+                await conn.execute(
                     """
                     INSERT INTO model_serving_aliases_runtime
                         (tenant_id, alias, model_id, previous_model_id, promotion_id, status)
@@ -779,9 +828,7 @@ async def persist_phase10_learning_outputs(
                 )
         rollback = model_runtime.get("rollback_plan") or {}
         if rollback:
-            await _tenant_execute(
-                conn,
-                tenant,
+            await conn.execute(
                 """
                 INSERT INTO model_rollback_history_runtime
                     (tenant_id, rollback_id, alias, from_model_id, to_model_id, reason, status)
@@ -795,6 +842,24 @@ async def persist_phase10_learning_outputs(
                 str(rollback.get("to_model_id")),
                 str(rollback.get("reason")),
                 str(rollback.get("status", "planned")),
+            )
+    # The platform-owned mirror is best effort and runs only after *all* local
+    # rows commit and the connection is released. It must never observe or send
+    # a partial local cycle. A mirror error leaves the complete local commit intact.
+    if update and not service_owns_learning_update:
+        # الجسر الانتقاليّ: كتابة online_learning_updates أعلاه موثوقة ومحفوظة (المنصّة
+        # هي مصدر السجلّ المؤقّت). نعكسها best-effort إلى decision-service — الفشل يُسجَّل
+        # ولا يُفشِل مسار الطلب ولا يفقد بيانات المنصّة.
+        try:
+            await _mirror_learning_update_to_service(
+                service_payload,
+                tenant_id=str(tenant),
+            )
+        except Exception as e:  # noqa: BLE001 — مِرْآة best-effort: لا تُفشِل الطلب
+            logger.warning(
+                "decision-service mirror (learning-update %s) فشلت — كتابة المنصّة موثوقة: %s",
+                update.get("update_id"),
+                e,
             )
     return {"persisted": True}
 

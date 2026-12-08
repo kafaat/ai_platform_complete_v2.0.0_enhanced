@@ -1417,7 +1417,8 @@
       },
       "integration_test_paths": [
         "tests_v9/test_governed_learning_review_live_pg.py",
-        "tests_v9/test_model_promotion_ack_live_pg.py"
+        "tests_v9/test_model_promotion_ack_live_pg.py",
+        "tests_v9/test_phase10_atomic_runtime_live_pg.py"
       ],
       "learning_linked": true,
       "maturity_alignment": "evidence_above_declared",
@@ -1469,6 +1470,11 @@
         {
           "evidence_type": "integration",
           "path": "tests_v9/test_model_promotion_ack_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_phase10_atomic_runtime_live_pg.py",
           "signal": "pytest.mark.integration"
         }
       ],
@@ -2002,6 +2008,7 @@
         "tests_v9/test_farm_ledger_cost_coverage_live_pg.py",
         "tests_v9/test_farm_ledger_inventory_deduction_live_pg.py",
         "tests_v9/test_farm_water_ledger_projection_live_pg.py",
+        "tests_v9/test_farmland_commissioning_owner_ids_pg.py",
         "tests_v9/test_feasibility_stored_schedule_live_pg.py",
         "tests_v9/test_ledger_scope_tuple_consistency.py",
         "tests_v9/test_weather_replay_http_live_pg.py",
@@ -2323,6 +2330,11 @@
         {
           "evidence_type": "integration",
           "path": "tests_v9/test_farm_water_ledger_projection_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_farmland_commissioning_owner_ids_pg.py",
           "signal": "pytest.mark.integration"
         },
         {
@@ -2795,8 +2807,10 @@
         "services/scout-ingest-service/tests/test_season_live.py",
         "tests_v9/test_digital_twin_season_live_pg.py",
         "tests_v9/test_field_delete_ledger_season_history_live_pg.py",
+        "tests_v9/test_harvest_season_filter_live_pg.py",
         "tests_v9/test_ledger_season_currency_governance_live_pg.py",
         "tests_v9/test_season_state_sources_live_pg.py",
+        "tests_v9/test_season_supersession_boundary_live_pg.py",
         "tests_v9/test_v294_season_ledger_guard_and_denial_index_live_pg.py"
       ],
       "learning_linked": false,
@@ -3007,6 +3021,11 @@
           "signal": "pytest.mark.unit"
         },
         {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_harvest_season_filter_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
           "evidence_type": "unit",
           "path": "tests_v9/test_historical_season_bridge_static.py",
           "signal": "pytest.mark.unit"
@@ -3074,6 +3093,11 @@
         {
           "evidence_type": "integration",
           "path": "tests_v9/test_season_state_sources_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_season_supersession_boundary_live_pg.py",
           "signal": "pytest.mark.integration"
         },
         {
@@ -7195,6 +7219,7 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
+        "frontend/e2e/maphub-webgl.spec.ts",
         "services/scout-ingest-service/tests/test_media_live.py",
         "tests_v9/test_api_writes_persist_live_pg.py",
         "tests_v9/test_field_task_scouting_anomaly_live_pg.py",
@@ -7208,6 +7233,11 @@
       "promotion_preconditions_satisfied": false,
       "runtime_verified": false,
       "test_evidence_attribution": [
+        {
+          "evidence_type": "integration",
+          "path": "frontend/e2e/maphub-webgl.spec.ts",
+          "signal": "filename:e2e"
+        },
         {
           "evidence_type": "unit",
           "path": "mobile/sahool_app/test/features/advisor/pest_escalation_lineage_test.dart",
@@ -10174,6 +10204,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_raster_backfill_admission_helpers.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_readiness_software_repairs.py",
           "signal": "pytest.mark.unit"
         },
@@ -10286,6 +10321,7 @@
         "tests_v9/test_ndvi_threshold_gating.py",
         "tests_v9/test_nitrogen_prescription_honesty.py",
         "tests_v9/test_pack_ndvi_grid_plumbing_v62_3c.py",
+        "tests_v9/test_raster_backfill_admission_helpers.py",
         "tests_v9/test_readiness_software_repairs.py",
         "tests_v9/test_research_pipeline.py",
         "tests_v9/test_runtime_evidence_wiring_v62_2.py",
@@ -13335,6 +13371,11 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_tile_mask_fail_closed_v29_8.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_waiver_guard_fail_closed.py",
+          "signal": "pytest.mark.unit"
         }
       ],
       "title": "Secrets and production fail-closed",
@@ -13348,7 +13389,8 @@
         "tests_v9/test_critical_event_fail_closed.py",
         "tests_v9/test_erp_bridge_fail_closed.py",
         "tests_v9/test_platform_revocation_unverifiable_fail_closed.py",
-        "tests_v9/test_tile_mask_fail_closed_v29_8.py"
+        "tests_v9/test_tile_mask_fail_closed_v29_8.py",
+        "tests_v9/test_waiver_guard_fail_closed.py"
       ]
     },
     {
@@ -14416,6 +14458,16 @@
           "signal": "pytest.mark.unit"
         },
         {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_etc_dual_canonical.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_field_state_projection.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
           "evidence_type": "integration",
           "path": "tests_v9/test_mcp_servers.py",
           "signal": "pytest.mark.integration"
@@ -14452,6 +14504,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_weather_service_real_contract_gate_routes.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_weather_solar_fields.py",
           "signal": "pytest.mark.unit"
         }
@@ -14469,11 +14526,14 @@
         "services/weather-service/tests/test_raw_weather_processing.py",
         "tests_v9/test_canonical_water_state_mpc.py",
         "tests_v9/test_capabilities.py",
+        "tests_v9/test_etc_dual_canonical.py",
+        "tests_v9/test_field_state_projection.py",
         "tests_v9/test_mcp_weather_archive_host.py",
         "tests_v9/test_open_meteo_key_scope.py",
         "tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py",
         "tests_v9/test_tool_contracts.py",
         "tests_v9/test_v13_refinements.py",
+        "tests_v9/test_weather_service_real_contract_gate_routes.py",
         "tests_v9/test_weather_solar_fields.py"
       ]
     },
