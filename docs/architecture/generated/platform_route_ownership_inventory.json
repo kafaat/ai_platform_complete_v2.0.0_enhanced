@@ -5,9 +5,9 @@
     "mapped_routes": 627,
     "surface_routes": 627
   },
-  "inventory_sha256": "37f4d1d56508a05d8bc08b894017a85a5f2fbe2ec9cd798703eab303298f3180",
+  "inventory_sha256": "0f6660976a8fe98f341e07b45005877979e952cc81ff81aae2cafb0552ebd186",
   "map_file": "docs/architecture/platform_extraction_map.json",
-  "map_sha256": "a59d1e7874a5909186b458271b1753d7ae8eb530af331655bbea0cca152759ce",
+  "map_sha256": "6bcd1973c257b1a261d3deb4b2db351bb57e334831972dd210d5bf2935d6f87c",
   "routes": [
     {
       "classification": null,
@@ -6329,7 +6329,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/irrigation_mpc.py",
       "function": "irrigation_mpc_hourly_recommendation",
-      "line": 693,
+      "line": 695,
       "method": "POST",
       "owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
@@ -6819,7 +6819,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/irrigation_mpc.py",
       "function": "reconcile_irrigation_execution",
-      "line": 736,
+      "line": 739,
       "method": "POST",
       "owner": "sahool-platform",
       "owner_type": "bff-orchestrator",

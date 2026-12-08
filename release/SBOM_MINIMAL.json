@@ -1885,7 +1885,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b75e9227d289e80e632c20bdd4a99c537a387969ccac3b9750edca442f99761e"
+          "content": "185e94a4c211f3f80be21b4356ceee8dd57dadf3c97b0f31cab15933bd8ac922"
         }
       ],
       "name": "frontend/src/components/fieldview/PumpingCostScenarioCard.test.tsx",
