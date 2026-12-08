@@ -63,3 +63,19 @@ def validate_status_transition(current: str | SeasonStatus, target: str | Season
     raise SeasonTransitionError(
         f"انتقال غير مسموح: {cur.value} → {tgt.value} (المسموح من {cur.value}: {allowed_ar})"
     )
+
+
+# Creating an active season closes the field's active one (one active season per field, v44).
+# A predecessor left without an end date could not bound any later water window, so every
+# window of the new season was withheld (Devin on #1782). When the new season has a sowing
+# date, the predecessor's end becomes the day before it, but only if that day is not before
+# any of the predecessor's own dates (chk_seasons_dates). Otherwise season_end stays NULL and
+# the water projection keeps withholding. $1 field_id, $2 initial status, $3 new sowing date.
+SUPERSEDE_ACTIVE_SEASON_SQL = (
+    "UPDATE seasons SET status = 'closed', season_end = CASE"
+    " WHEN season_end IS NULL AND $3::date IS NOT NULL"
+    " AND GREATEST(land_leveling_date, plowing_date, sowing_date) <= $3::date - 1"
+    " THEN $3::date - 1 ELSE season_end END"
+    " WHERE field_id = $1 AND status = 'active' AND $2::text = 'active'"
+    " RETURNING season_id, season_end"
+)

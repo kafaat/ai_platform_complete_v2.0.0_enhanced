@@ -2043,12 +2043,9 @@ async def create_season(
                 # الفريد الجزئي (uq_seasons_one_active) هو الضمانة النهائيّة للثابت.
                 async with conn.transaction():
                     # موسم مخطَّط (initial_status='planned') لا يُغلق النشط: $2 يقيّد الإغلاق.
-                    closed = await conn.fetch(
-                        "UPDATE seasons SET status = 'closed' WHERE field_id = $1 "
-                        "AND status = 'active' AND $2::text = 'active' RETURNING season_id",
-                        field_id,
-                        req.initial_status,
-                    )
+                    from api.season_lifecycle import SUPERSEDE_ACTIVE_SEASON_SQL as _close
+
+                    closed = await conn.fetch(_close, field_id, req.initial_status, sow)
                     # حدث SEASON_CLOSED لكلّ موسم نشط أُغلق آليّاً (توسيع تغطية الأحداث).
                     for cr in closed:
                         await _emit_domain_event(
@@ -2062,6 +2059,7 @@ async def create_season(
                                 "season_id": cr["season_id"],
                                 "reason": "superseded_by_new_season",
                                 "superseded_by": season_id,
+                                "season_end": cr["season_end"] and cr["season_end"].isoformat(),
                             },
                         )
                     await conn.execute(
