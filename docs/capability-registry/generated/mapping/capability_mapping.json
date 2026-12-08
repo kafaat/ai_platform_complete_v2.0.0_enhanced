@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7953,
+    "files_scanned": 7955,
     "files_by_kind": {
       "backend": 1335,
       "database": 380,
       "governance": 92,
       "mobile": 427,
       "other": 2290,
-      "tests": 2837,
+      "tests": 2839,
       "web": 592
     },
-    "unmapped_artifacts": 3772,
+    "unmapped_artifacts": 3773,
     "ambiguous_artifacts": 277,
     "files_by_reading": {
-      "python_functional": 4357,
+      "python_functional": 4359,
       "raw": 3596
     },
-    "test_dependency_files": 2178,
-    "test_dependency_edges": 6043,
-    "test_dependency_bounded_files": 1263,
+    "test_dependency_files": 2180,
+    "test_dependency_edges": 6049,
+    "test_dependency_bounded_files": 1264,
     "test_dependency_unresolved_relations": 602
   },
   "capabilities": [
@@ -65,15 +65,15 @@
       "database": [],
       "events": [
         {
-          "value": "weather.py @ services/sahool-platform/tests/test_p0_raster_weather_decision_evidence_guard.py:12",
+          "value": "weather.py @ services/sahool-platform/tests/test_p0_raster_weather_decision_evidence_guard.py:14",
           "score": 8
         },
         {
-          "value": "weather_runtime.py @ services/sahool-platform/tests/test_p0_raster_weather_decision_evidence_guard.py:9",
+          "value": "weather_runtime.py @ services/sahool-platform/tests/test_p0_raster_weather_decision_evidence_guard.py:11",
           "score": 8
         },
         {
-          "value": "weather_service_client.py @ services/sahool-platform/tests/test_p0_raster_weather_decision_evidence_guard.py:11",
+          "value": "weather_service_client.py @ services/sahool-platform/tests/test_p0_raster_weather_decision_evidence_guard.py:13",
           "score": 8
         }
       ],
@@ -32755,6 +32755,10 @@
           "score": 9
         },
         {
+          "value": "/v1/weather/forecast @ tests_v9/test_weather_service_real_contract_gate_routes.py:35",
+          "score": 9
+        },
+        {
           "value": "/api/v1/evidence-graph/analytics @ services/sahool-platform/api/routers/field_intelligence.py:672",
           "score": 8
         },
@@ -32921,6 +32925,10 @@
         },
         {
           "value": "weather_server.py @ tests_v9/test_mcp_weather_archive_host.py:33",
+          "score": 9
+        },
+        {
+          "value": "weather_service_real_contract_gate.py @ tests_v9/test_weather_service_real_contract_gate_routes.py:21",
           "score": 9
         },
         {
@@ -33178,6 +33186,15 @@
           ]
         },
         {
+          "path": "tests_v9/test_weather_service_real_contract_gate_routes.py",
+          "score": 9,
+          "signals": [
+            "content:forecast",
+            "content:Weather forecast",
+            "dedup:Weather forecast=weather forecast"
+          ]
+        },
+        {
           "path": "services/sahool-platform/tests/test_agronomic_context_composer.py",
           "score": 8,
           "signals": [
@@ -33295,12 +33312,12 @@
       "production_certified": false,
       "evidence_counts": {
         "backend": 14,
-        "routes": 20,
+        "routes": 21,
         "database": 6,
-        "events": 31,
+        "events": 32,
         "web": 8,
         "mobile": 1,
-        "tests": 20,
+        "tests": 21,
         "governance": 0,
         "other_evidence": 9
       },
@@ -43193,6 +43210,10 @@
     },
     {
       "path": "services/sahool-platform/tests/_public_read_taxonomy.json",
+      "kind": "tests"
+    },
+    {
+      "path": "services/sahool-platform/tests/_weather_service_routes.py",
       "kind": "tests"
     },
     {
@@ -70970,33 +70991,39 @@
       "test": "services/sahool-platform/tests/test_p0_raster_weather_decision_evidence_guard.py",
       "bounded": false,
       "unbounded_reasons": [
-        "directory_reference"
+        "directory_reference",
+        "shared_test_helper"
       ],
       "edges": [
         {
           "source": "services/decision-service/main.py",
           "kind": "source_read",
-          "line": 13
+          "line": 15
         },
         {
           "source": "services/sahool-platform/api/routers/weather.py",
           "kind": "source_read",
-          "line": 12
+          "line": 14
         },
         {
           "source": "services/sahool-platform/api/weather_service_client.py",
           "kind": "source_read",
-          "line": 11
+          "line": 13
+        },
+        {
+          "source": "services/sahool-platform/tests/_weather_service_routes.py",
+          "kind": "import",
+          "line": 5
         },
         {
           "source": "services/weather-service/main.py",
           "kind": "source_read",
-          "line": 7
+          "line": 9
         },
         {
           "source": "services/weather-service/weather_runtime.py",
           "kind": "source_read",
-          "line": 9
+          "line": 11
         }
       ],
       "unresolved": []
@@ -71097,18 +71124,24 @@
       "unbounded_reasons": [
         "directory_reference",
         "reads_repository_data_file",
+        "shared_test_helper",
         "tree_wide_scan"
       ],
       "edges": [
         {
+          "source": "services/sahool-platform/tests/_weather_service_routes.py",
+          "kind": "import",
+          "line": 8
+        },
+        {
           "source": "services/weather-service/main.py",
           "kind": "source_read",
-          "line": 10
+          "line": 12
         },
         {
           "source": "services/weather-service/weather_runtime.py",
           "kind": "source_read",
-          "line": 12
+          "line": 14
         }
       ],
       "unresolved": []
@@ -71362,6 +71395,22 @@
           "source": "services/sahool-platform/api/weather_service_client.py",
           "kind": "source_read",
           "line": 253
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/sahool-platform/tests/test_p3_weather_service_realization_guard.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference",
+        "shared_test_helper"
+      ],
+      "edges": [
+        {
+          "source": "services/sahool-platform/tests/_weather_service_routes.py",
+          "kind": "import",
+          "line": 5
         }
       ],
       "unresolved": []
@@ -107751,6 +107800,29 @@
           "call": "import_module"
         }
       ]
+    },
+    {
+      "test": "tests_v9/test_weather_service_real_contract_gate_routes.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "scripts/ci/weather_service_real_contract_gate.py",
+          "kind": "loader",
+          "line": 25
+        },
+        {
+          "source": "scripts/ci/weather_service_real_contract_gate.py",
+          "kind": "source_read",
+          "line": 21
+        },
+        {
+          "source": "services/weather-service/main.py",
+          "kind": "source_read",
+          "line": 70
+        }
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_weather_signal_engine.py",
