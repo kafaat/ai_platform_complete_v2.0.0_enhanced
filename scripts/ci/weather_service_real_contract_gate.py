@@ -47,21 +47,48 @@ REQUIRED_SERVICE_MARKERS = [
 ]
 
 
+def _route_path(call: ast.Call) -> str | None:
+    if call.args and isinstance(call.args[0], ast.Constant):
+        value = call.args[0].value
+    else:
+        value = next(
+            (
+                kw.value.value
+                for kw in call.keywords
+                if kw.arg == "path" and isinstance(kw.value, ast.Constant)
+            ),
+            None,
+        )
+    return value if isinstance(value, str) else None
+
+
 def registered_get_paths(source: str) -> set[str]:
-    """Literal paths passed as the first argument of ``app.get(...)`` anywhere in ``source``."""
+    """GET paths ``source`` registers at module level, read from its syntax tree.
+
+    The same rule as the weather guards' ``services/sahool-platform/tests/_weather_service_routes.py``:
+    only ``app.get("<path>", ...)(handler)`` statements and ``@app.get("<path>", ...)``
+    decorators directly in the module body count; the path is the first positional argument
+    or ``path=``. A commented-out line or a registration inside an ``if`` or a function does
+    not count.
+    """
+    calls: list[ast.expr] = []
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+            calls.append(node.value.func)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            calls.extend(node.decorator_list)
     paths: set[str] = set()
-    for node in ast.walk(ast.parse(source)):
+    for call in calls:
         if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "get"
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "app"
-            and node.args
-            and isinstance(node.args[0], ast.Constant)
-            and isinstance(node.args[0].value, str)
+            isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Attribute)
+            and call.func.attr == "get"
+            and isinstance(call.func.value, ast.Name)
+            and call.func.value.id == "app"
         ):
-            paths.add(node.args[0].value)
+            route = _route_path(call)
+            if route is not None:
+                paths.add(route)
     return paths
 
 

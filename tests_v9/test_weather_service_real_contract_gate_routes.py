@@ -3,8 +3,9 @@
 `scripts/ci/weather_service_real_contract_gate.py` used to require the literal
 `app.get("/v1/weather/historical")`. Once main.py registered that route with keyword
 arguments (`app.get("/v1/weather/historical", responses=...)`), the gate failed although the
-route existed, and field-workspace-closure went red on main. The gate now collects the first
-argument of every `app.get(...)` call from main.py's syntax tree.
+route existed, and field-workspace-closure went red on main. The gate now reads the first
+argument (or `path=`) of the `app.get(...)` registrations directly in main.py's module body,
+the same rule as the weather guards' `services/sahool-platform/tests/_weather_service_routes.py`.
 """
 
 from __future__ import annotations
@@ -42,12 +43,23 @@ def test_call_style_with_keyword_arguments_and_decorators_both_count():
     }
 
 
-def test_other_receivers_and_mentions_do_not_count():
+def test_the_path_keyword_counts():
+    source = 'app.get(path="/v1/weather/operation-plan")(rt.plan)\n'
+    assert _gate().registered_get_paths(source) == {"/v1/weather/operation-plan"}
+
+
+def test_other_receivers_mentions_and_non_module_registrations_do_not_count():
+    """The guards' W4/W5 rule (#1777): a commented-out or conditional registration is absent."""
     source = (
         'router.get("/v1/weather/historical")(handler)\n'
         'session.get("/v1/weather/current")\n'
         "DOC = 'app.get(\"/v1/weather/forecast\")'\n"
         "app.get(PATH)(handler)\n"
+        '# app.get("/v1/weather/operation-window")(rt.window)\n'
+        "if False:\n"
+        '    app.get("/v1/weather/operation-plan")(rt.plan)\n'
+        "def later():\n"
+        '    app.get("/v1/weather/tile-data/{z}/{x}/{y}")(rt.tile)\n'
     )
     assert _gate().registered_get_paths(source) == set()
 
