@@ -688,6 +688,8 @@ class HourlyRecommendationRequest(BaseModel):
 
     horizon_hours: int = Field(default=48, ge=1, le=72)
     persist: bool = True  # المنسّق يحفظ جدولاً توصويّاً فقط (لا أمر تنفيذ)
+    # Optional identity precondition, not a client-owned agronomic input.
+    expected_season_id: str | None = Field(default=None, min_length=1)
 
 
 @router.post("/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation")
@@ -714,6 +716,7 @@ async def irrigation_mpc_hourly_recommendation(
             field_id=field_id,
             horizon_hours=req.horizon_hours,
             persist=req.persist,
+            expected_season_id=req.expected_season_id,
         )
     # ثبات العقد: توصية-فقط صراحةً حتى لو أعاد المنسّق حمولة blocked مبكّرة.
     result.setdefault("recommendation_only", True)

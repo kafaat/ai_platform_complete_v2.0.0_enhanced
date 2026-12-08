@@ -229,3 +229,15 @@ export function readLifecycleEvidence(data: unknown, areaHa: number, submitted: 
   if (!options.every(option => scopeComparisonMatchesPeriods(option.energyScopeComparison, scopes(baseline), scopes(option)))) return null;
   return { currency: result.currency, options, sharedCapital };
 }
+
+// Only a unique, field-owned active season can authorize the stored recommendation link.
+export function selectLifecycleMpcSeason(fieldId: string | null | undefined, seasons: readonly { field_id: string; season_id: string; status: string }[] | undefined, unavailable: boolean): string | null {
+  if (unavailable || !fieldId || !Array.isArray(seasons)) return null;
+  // The field-scoped owner response must identify this field on every row.
+  if (seasons.some(s => s.field_id !== fieldId)) return null;
+  const active = seasons.filter(s => s.status === 'active');
+  if (active.length !== 1) return null;
+  const id = active[0].season_id;
+  if (typeof id !== 'string' || !id.trim() || seasons.filter(s => s.season_id === id).length !== 1) return null;
+  return id;
+}

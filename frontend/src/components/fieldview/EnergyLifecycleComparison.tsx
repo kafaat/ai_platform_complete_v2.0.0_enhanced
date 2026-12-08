@@ -49,7 +49,7 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, 
       const tenantId=getTenantId();
       schedulePending.current=true;setLoadingSchedule(true);
       const {data}=await kongApi.post(`/api/v1/fields/${encodeURIComponent(fieldId)}/irrigation/mpc/hourly-recommendation`,
-        {horizon_hours:24,persist:true},{expectedAuthScope:authScope});
+        {horizon_hours:24,persist:true,expected_season_id:activeSeasonId},{expectedAuthScope:authScope});
       if(request!==revision.current || getAuthScope()!==authScope || getTenantId()!==tenantId) return;
       const scenario=attachStoredMpc(submitted,data,fieldId,tenantId,activeSeasonId);
       if(!scenario) throw new Error('missing persisted owner schedule');

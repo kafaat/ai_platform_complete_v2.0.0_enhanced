@@ -42,19 +42,23 @@ async def _fake_tenant_conn(user):
 
 
 @pytest.mark.asyncio
-async def test_hourly_recommendation_delegates_and_is_server_owned(monkeypatch, mod):
+@pytest.mark.parametrize("expected_season_id", [None, "wheat-a"])
+async def test_hourly_recommendation_delegates_and_is_server_owned(
+    monkeypatch, mod, expected_season_id
+):
     seen = {}
 
     async def fake_owns(user, field_id):
         seen["owns"] = (user, field_id)
         return True
 
-    async def fake_orch(conn, *, tenant_id, field_id, horizon_hours, persist):
+    async def fake_orch(conn, *, tenant_id, field_id, horizon_hours, persist, expected_season_id):
         seen["orch"] = {
             "tenant_id": tenant_id,
             "field_id": field_id,
             "horizon_hours": horizon_hours,
             "persist": persist,
+            "expected_season_id": expected_season_id,
         }
         return {
             "status": "verified",
@@ -68,7 +72,9 @@ async def test_hourly_recommendation_delegates_and_is_server_owned(monkeypatch, 
     monkeypatch.setattr(mod, "orchestrate_irrigation_recommendation", fake_orch)
     monkeypatch.setattr(mod, "tenant_connection", _fake_tenant_conn)
 
-    req = mod.HourlyRecommendationRequest(horizon_hours=24, persist=False)
+    req = mod.HourlyRecommendationRequest(
+        horizon_hours=24, persist=False, expected_season_id=expected_season_id
+    )
     user = _FakeUser("tenant-A")
     out = await mod.irrigation_mpc_hourly_recommendation("field-1", req, user=user)
 
@@ -85,6 +91,7 @@ async def test_hourly_recommendation_delegates_and_is_server_owned(monkeypatch, 
         "field_id": "field-1",
         "horizon_hours": 24,
         "persist": False,
+        "expected_season_id": expected_season_id,
     }
     assert out["status"] == "verified"
     assert out["execution_allowed"] is False

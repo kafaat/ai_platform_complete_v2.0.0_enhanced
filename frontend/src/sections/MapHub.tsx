@@ -48,6 +48,7 @@ import FieldEconomicsCard from '../components/fieldview/FieldEconomicsCard';
 import { seasonWaterPeriod, seasonIrrigationMm } from '../lib/seasonWaterEvidence';
 import { seasonPrescriptionCount, seasonCompletedOperations } from '../lib/fieldTraceability';
 import PumpingCostScenarioCard from '../components/fieldview/PumpingCostScenarioCard';
+import { selectLifecycleMpcSeason } from '../lib/energyLifecycleEvidence';
 import OperationsCenterCard from '../components/fieldview/OperationsCenterCard';
 import FieldWaterBrainCard from '../components/fieldview/FieldWaterBrainCard';
 import FieldScoutingCard from '../components/fieldview/FieldScoutingCard';
@@ -1447,7 +1448,7 @@ function MapHubCore() {
   const seasonWaterMm = waterEfficiencyQ.isError || waterEfficiencyQ.isPlaceholderData ? null
     : seasonIrrigationMm(fieldId, waterPeriod, waterEfficiencyQ.data);
   // Persisted MPC recommendations require a confirmed active season, not the farm-book fallback.
-  const lifecycleMpcSeasonId = seasonsQ.isError || seasonsQ.isPlaceholderData ? null : strictlyActiveSeason?.season_id ?? null;
+  const lifecycleMpcSeasonId = selectLifecycleMpcSeason(fieldId, seasonsQ.data, seasonsQ.isError || seasonsQ.isPlaceholderData);
   // business-2: موسم بعملتين يُعيد 409 بأسمائهما؛ يختار الخبير عملة العرض (لا جمع عبر العملات).
   const [ledgerCurrency, setLedgerCurrency] = useState<{ season: string | null; currency: string | null; currencies: string[] | null }>({ season: null, currency: null, currencies: null });
   const pickedForSeason = ledgerCurrency.season === activeSeasonId;
