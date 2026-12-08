@@ -262,6 +262,22 @@
       "positive_witness": "test_a_complete_render_run_passes: a junit report with 14 helm_render tests and no skip, failure or error passes, so the legitimate run with the pinned helm is accepted.",
       "impact": "merge",
       "$impact_ar": "يحجب الدمج داخل وظيفة helm-readiness: helm على PATH غير المثبَّت v3.16.4، أو اختبار عرض تخطّى أو فشل أو نقص عن 14. وتنزيل helm نفسه يفشل قبل فكّ الضغط إن لم تطابق sha256."
+    },
+    "scripts/ci/gitleaks_fixture_guard.py::secret-history-scan.yml::gitleaks-full-history": {
+      "counterexample": "GITLEAKS-REVIEWED-FIXTURE-SUPPRESSION-SCOPE-01: an overbroad allowlist can make history scanning green while suppressing new credentials. With real Gitleaks 8.30.1, changing the first reviewed path-and-match condition from AND to OR hid 6 of the 56 negative controls and this guard rejected the result. A scanner exit code alone is insufficient: an empty report with finding code 2 must also fail because all negative controls are missing.",
+      "mutation": "test_empty_report_with_finding_code_still_fails_missing_controls",
+      "$mutation_ar": "مسجّلة تحت gitleaks_fixture_guard.py في guard_mutation_registry.json: استبدال حساب expected - observed بقائمة فارغة يجعل تقريراً بلا ضابط سلبي يمرّ، فيسقط الاختبار المسمّى. هذا اختبار لعقد الحارس، ولا يُحسب قياساً لقدرة ماسح الأسرار.",
+      "positive_witness": "python scripts/ci/gitleaks_fixture_guard.py passes with real Gitleaks 8.30.1 and the reviewed configuration: 8 exact approved samples ignored, all 56 negative controls detected, no unexpected findings. Missing tools, wrong versions, scanner errors, absent controls, and newly flagged approved samples fail.",
+      "impact": "merge",
+      "$impact_ar": "خطوة حاجبة داخل gitleaks-full-history بعد تثبيت الماسح وتشغيل فحص التاريخ؛ بلا شرط أو continue-on-error. لا تخفّض شرط فحص التاريخ الكامل ولا تستبدله."
+    },
+    "scripts/ci/codecov_coverage_guard.py::notification-rollout.yml::notification-rollout": {
+      "counterexample": "On candidate 93ee8f55, both existing notification PostgreSQL/broker and least-privilege NATS pytest steps ran without coverage collection or upload. Live canonical worker hits therefore could not reach the five existing Codecov reports. The new sixth services-only report must contain canonical worker hits and canonical tracked Git-root paths; an empty, unrelated, or mispathed report must fail before upload. A positive worker report alone does not prove both pytest groups ran: separate semantic wiring controls reject omitted/conditional/ignored/collection-only commands and require their shared data file before export.",
+      "mutation": "test_unmatched_and_duplicate_paths_fail_closed",
+      "$mutation_ar": "طفرة مسجّلة للحارس القائم codecov_coverage_guard.py: تعطيل رفض المسار خارج النطاق يغيّر سبب الرفض إلى مسار غير متتبّع، فيكشف الاختبار المسمّى فقدان عقد الرفض المحدّد؛ لا يدّعي قبول التقرير المعيب. لا يُضاف إعفاء ولا تتغيّر عتبات التغطية.",
+      "positive_witness": "test_notification_report_requires_the_worker_and_actual_hits accepts a tracked Git-root services report with measured canonical worker hits and rejects missing or zero-hit worker evidence. test_notification_live_steps_publish_services_coverage checks both unchanged real-service test selections collect services with the live rcfile before export, guard, and the explicit notification-nats upload.",
+      "impact": "merge",
+      "$impact_ar": "خطوة تحقق حاجبة داخل وظيفة notification-rollout القائمة، قبل رفع تقرير الخدمات السادس. تتحقق من مسارات المصدر والحضور المقاس للعامل، ولا تدّعي قبول Codecov المستضاف أو نجاحاً تشغيلياً شاملاً. سياسة تعطل رفع Codecov القائمة fail_ci_if_error: false محفوظة."
     }
   }
 }

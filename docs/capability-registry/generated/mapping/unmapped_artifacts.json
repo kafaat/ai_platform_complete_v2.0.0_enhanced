@@ -12764,6 +12764,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_gitleaks_fixture_guard.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_governed_learning_review_contract.py",
     "kind": "tests"
   },
@@ -14281,6 +14285,10 @@
   },
   {
     "path": "tests_v9/test_secret_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_secret_history_fixture_controls_workflow.py",
     "kind": "tests"
   },
   {
