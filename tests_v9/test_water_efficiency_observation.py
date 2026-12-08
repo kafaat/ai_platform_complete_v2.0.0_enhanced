@@ -155,3 +155,57 @@ def test_worker_row_without_rain_or_irrigation_provenance_withholds_both():
     assert result["irrigation_mm_total"] is None
     assert result["effective_rain_mm_total"] is None
     assert result["supplied_mm_total"] is None
+
+
+# Devin on #1782: a grower reports an ended day's full total; the worker does not recompute that
+# day, so its decision keeps the flag that the day's irrigation was unobserved.
+@pytest.mark.parametrize("flag", ["irrigation_unobserved", "irrigation_volume_untracked"])
+def test_late_whole_day_report_settles_the_days_own_unknown_irrigation(flag):
+    result = compute_water_efficiency(
+        [
+            _worker_day("2026-11-01"),
+            _worker_day(
+                "2026-11-02",
+                decision=f"auto:{flag}",
+                irrigation_mm=12,
+                irrigation_reported_by="fixture-grower",
+                irrigation_source=None,
+            ),
+        ]
+    )
+    assert result["status"] == "ok"
+    assert result["irrigation_mm_total"] == 5 + 12
+
+
+@pytest.mark.parametrize(
+    "reporter, source",
+    [
+        ("as_applied:digest-1", None),
+        ("manual_as_applied:digest-1", None),
+        ("fixture-grower", "farm_ledger"),
+    ],
+)
+def test_a_single_run_or_projection_does_not_settle_an_unobserved_day(reporter, source):
+    result = compute_water_efficiency(
+        [
+            _worker_day("2026-11-01"),
+            _worker_day(
+                "2026-11-02",
+                decision="auto:irrigation_unobserved",
+                irrigation_mm=12,
+                irrigation_reported_by=reporter,
+                irrigation_source=source,
+            ),
+        ]
+    )
+    assert result["status"] == "needs_irrigation_data"
+    assert result["irrigation_mm_total"] is None
+
+
+def test_verified_reporter_prefixes_match_the_closed_loop_owner():
+    from api import irrigation_closed_loop_runtime, water_efficiency
+
+    assert (
+        water_efficiency.VERIFIED_REPORTER_PREFIXES
+        == irrigation_closed_loop_runtime.VERIFIED_REPORTER_PREFIXES
+    )

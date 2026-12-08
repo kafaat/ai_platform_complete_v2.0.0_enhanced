@@ -32,6 +32,12 @@ from api.water_ledger_inputs import (
     RAIN_SOURCES_RECORDED,
 )
 
+#: Reporters of one verified run (``irrigation_closed_loop_runtime.VERIFIED_REPORTER_PREFIXES``,
+#: pinned by tests_v9/test_water_efficiency_observation.py): a run, not the day's total.
+VERIFIED_REPORTER_PREFIXES = ("as_applied:", "manual_as_applied:")
+#: Worker flags about the day's own applied water, which a whole-day report settles.
+_DAY_OWN_IRRIGATION_UNKNOWN = frozenset({"irrigation_unobserved", "irrigation_volume_untracked"})
+
 _BASE_NOTE = (
     "الكفاءة من التوازن المائيّ (ETc مقابل المُورَّد)؛ WUE القائم على الغلّة خارج النطاق (لا حلقة غلّة)."
 )
@@ -114,6 +120,18 @@ def compute_water_efficiency(entries, *, date_from=None, date_to=None) -> dict:
             and e.get("irrigation_source") in (None, IRRIGATION_SOURCE_FARM_LEDGER)
         )
         declared = bool(notes) or decision == "auto:daily_balance"
+        # A person's whole-day report replaces the worker's figure for that day, but the
+        # worker only recomputes its own today: a late report for an ended day keeps the old
+        # flags (Devin on #1782). Such a report settles that day's own unknown irrigation. A
+        # verified single run (as_applied) or a farm-ledger projection does not prove the whole
+        # day, and flags inherited from earlier days still stand.
+        whole_day_report = (
+            reported
+            and e.get("irrigation_source") is None
+            and not reporter.startswith(VERIFIED_REPORTER_PREFIXES)
+        )
+        if notes is not None and whole_day_report:
+            notes = [n for n in notes if n not in _DAY_OWN_IRRIGATION_UNKNOWN]
         # Reuse the ledger owner's evidence classification; zero can be a lower bound.
         if (
             irr is None
