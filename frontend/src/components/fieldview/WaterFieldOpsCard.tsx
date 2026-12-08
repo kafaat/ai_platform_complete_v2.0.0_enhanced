@@ -23,6 +23,7 @@ import {
   build4rInput,
   buildIntegratedInput,
   buildOutcomeRecordInput,
+  stressDaysEntryValid,
   buildStressInput,
   buildWaterBalanceInput,
   buildWaterSamplePayload,
@@ -112,7 +113,7 @@ function FactPills({ facts }: { facts: { label: string; value: string }[] }) {
 
 function NumField(props: {
   id: string; label: string; value: string; onChange: (v: string) => void;
-  placeholder?: string; width?: string; step?: string;
+  placeholder?: string; width?: string; step?: string; min?: string;
 }) {
   return (
     <>
@@ -121,6 +122,7 @@ function NumField(props: {
         id={props.id}
         type="number"
         step={props.step ?? 'any'}
+        min={props.min}
         value={props.value}
         onChange={(e) => props.onChange(e.target.value)}
         placeholder={props.placeholder ?? 'من قياس'}
@@ -666,14 +668,14 @@ export default function WaterFieldOpsCard({ fieldId, cropLabel, enabled = true }
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: T.muted }}>
             <span className="font-bold" style={{ color: T.ink }}>المُخطَّط:</span>
             <NumField id="wfo-out-rec" label="ريّ موصى (مم):" value={outcome.recommendedIrrigationMm} onChange={setOutcomeField('recommendedIrrigationMm')} width="w-16" />
-            <NumField id="wfo-out-stress-p" label="أيّام إجهاد متوقّعة:" value={outcome.predictedStressDays} onChange={setOutcomeField('predictedStressDays')} width="w-14" />
+            <NumField id="wfo-out-stress-p" label="أيّام إجهاد متوقّعة:" value={outcome.predictedStressDays} onChange={setOutcomeField('predictedStressDays')} width="w-14" step="1" min="0" />
             <NumField id="wfo-out-yield-p" label="غلّة متوقّعة (طن/هـ):" value={outcome.expectedYieldTHa} onChange={setOutcomeField('expectedYieldTHa')} width="w-16" />
             <NumField id="wfo-out-budget" label="موازنة الموسم (مم):" value={outcome.seasonBudgetMm} onChange={setOutcomeField('seasonBudgetMm')} width="w-16" />
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: T.muted }}>
             <span className="font-bold" style={{ color: T.ink }}>المرصود:</span>
             <NumField id="wfo-out-act" label="ريّ فعليّ (مم):" value={outcome.actualIrrigationMm} onChange={setOutcomeField('actualIrrigationMm')} width="w-16" />
-            <NumField id="wfo-out-stress-a" label="أيّام إجهاد مرصودة:" value={outcome.observedStressDays} onChange={setOutcomeField('observedStressDays')} width="w-14" />
+            <NumField id="wfo-out-stress-a" label="أيّام إجهاد مرصودة:" value={outcome.observedStressDays} onChange={setOutcomeField('observedStressDays')} width="w-14" step="1" min="0" />
             <NumField id="wfo-out-yield-a" label="غلّة فعليّة (طن/هـ):" value={outcome.actualYieldTHa} onChange={setOutcomeField('actualYieldTHa')} width="w-16" />
             <NumField id="wfo-out-water" label="ماء مستهلَك (مم):" value={outcome.actualWaterUsedMm} onChange={setOutcomeField('actualWaterUsedMm')} width="w-16" />
           </div>
@@ -687,7 +689,9 @@ export default function WaterFieldOpsCard({ fieldId, cropLabel, enabled = true }
             >
               {outcomeM.isPending ? 'جارٍ الإدامة…' : 'سجّل النتيجة (إدامة دائمة)'}
             </button>
-            {!outcomeReq && <span className="ms-2 text-[10px]" style={{ color: T.faint }}>قيمة واحدة على الأقلّ (مُخطَّطة أو مرصودة) — لا نُدِيم سجلّاً فارغاً.</span>}
+            {!outcomeReq && (stressDaysEntryValid(outcome.predictedStressDays) && stressDaysEntryValid(outcome.observedStressDays)
+              ? <span className="ms-2 text-[10px]" style={{ color: T.faint }}>قيمة واحدة على الأقلّ (مُخطَّطة أو مرصودة) — لا نُدِيم سجلّاً فارغاً.</span>
+              : <span className="ms-2 text-[10px]" style={{ color: '#fca5a5' }}>أيّام الإجهاد عدد صحيح غير سالب (0، 1، 2…).</span>)}
           </div>
           {outcomeM.isError && <div className="text-[11px]" style={{ color: '#fca5a5' }}>{writeErrorMessage(outcomeM.error)}</div>}
           {outcomeM.data && (

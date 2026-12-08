@@ -456,7 +456,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "apis": 245,
+        "apis": 246,
         "tests": 180,
         "mobile_consumers": 49
       }
@@ -1149,6 +1149,14 @@
         {
           "type": "repository",
           "path": "migrations/v59_boundary_topology_fn.sql"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v301_calibration_evidence_review_boundary.down.sql"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v301_calibration_evidence_review_boundary.sql"
         }
       ],
       "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=36, tests=25, ui=1, mobile=6. Runtime and production certification remain manual evidence gates.",
@@ -1991,6 +1999,7 @@
       "apis": [
         "GET /api/v1/rbac/preview-role-change @ services/sahool-platform/api/routers/rbac.py:52",
         "PATCH /v1/auth/users/{user_id}/role @ services/auth/routers/users.py:82",
+        "POST /api/v1/calibration/fields/{field_id}/irrigation-raw @ services/sahool-platform/api/routers/calibration.py:660",
         "POST /v1/auth/change-password @ services/auth/routers/registration.py:73",
         "POST /v1/change/detect @ services/raster-service/routers/analysis.py:51",
         "POST /v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1150"
@@ -2022,7 +2031,7 @@
           "path": "shared/field_change_summary.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=5, tests=7, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=6, tests=7, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -2054,6 +2063,7 @@
         "GET /api/v1/fields/{field_id}/weather/crop-stress @ services/sahool-platform/api/routers/field_workspace_weather.py:212",
         "GET /api/v1/fields/{field_id}/weather/thermal-stress @ services/sahool-platform/api/routers/field_workspace_weather.py:177",
         "GET /v1/weather/thermal-stress @ services/weather-service/main.py:35",
+        "POST /api/v1/calibration/{region}/evidence/review @ services/sahool-platform/api/routers/calibration.py:707",
         "POST /api/v1/water-sensitivity/stress-risk @ services/sahool-platform/api/routers/water_sensitivity.py:56"
       ],
       "ui_consumers": [],
@@ -2097,9 +2107,17 @@
         {
           "type": "repository",
           "path": "services/sahool-platform/api/crop_stress_store.py"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v303_stress_cohort_calibration_review.down.sql"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v303_stress_cohort_calibration_review.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=5, tests=11, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=6, tests=11, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -2986,7 +3004,7 @@
         "services/soil-service/main.py"
       ],
       "apis": [
-        "POST /api/v1/nutrients/4r-plan @ services/sahool-platform/api/routers/nutrients.py:24"
+        "POST /api/v1/nutrients/4r-plan @ services/sahool-platform/api/routers/nutrients.py:26"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -4893,7 +4911,7 @@
         "services/decision-service/main.py"
       ],
       "apis": [
-        "GET /api/v1/calibration/{region}/evidence/persisted @ services/sahool-platform/api/routers/calibration.py:185",
+        "GET /api/v1/calibration/{region}/evidence/persisted @ services/sahool-platform/api/routers/calibration.py:252",
         "GET /api/v1/decisions/{decision_id}/agronomic-evidence @ services/sahool-platform/api/routers/decision_review.py:80",
         "GET /api/v1/evidence-graph/analytics @ services/sahool-platform/api/routers/field_intelligence.py:673",
         "GET /api/v1/evidence/map @ services/sahool-platform/api/routers/evidence_map.py:118",
@@ -4908,9 +4926,9 @@
         "GET /runtime-identity @ services/weather-service/main.py:56",
         "GET /v1/decisions/{decision_id}/agronomic-evidence @ services/decision-service/main.py:1437",
         "GET /v1/evidence/vegetation-snapshots/latest @ services/decision-service/main.py:689",
-        "POST /api/v1/calibration/{region}/adapt-from-evidence @ services/sahool-platform/api/routers/calibration.py:289",
-        "POST /api/v1/calibration/{region}/adapt-from-evidence/apply @ services/sahool-platform/api/routers/calibration.py:335",
-        "POST /api/v1/calibration/{region}/evidence @ services/sahool-platform/api/routers/calibration.py:129",
+        "POST /api/v1/calibration/{region}/adapt-from-evidence @ services/sahool-platform/api/routers/calibration.py:293",
+        "POST /api/v1/calibration/{region}/adapt-from-evidence/apply @ services/sahool-platform/api/routers/calibration.py:325",
+        "POST /api/v1/calibration/{region}/evidence/review @ services/sahool-platform/api/routers/calibration.py:707",
         "POST /api/v1/cameras/snapshot-evidence @ services/sahool-platform/api/routers/cameras.py:55",
         "POST /api/v1/evidence/corroborate @ services/sahool-platform/api/routers/evidence.py:28",
         "POST /v1/activation/evidence-receipts @ services/decision-service/main.py:1764",
@@ -5082,6 +5100,7 @@
         "GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/treatment-review-events @ services/scout-ingest-service/treatment_review_api.py:280",
         "GET /v1/decisions/review-queue @ services/decision-service/main.py:832",
         "PATCH /api/v1/fields/{field_id}/boundary/review @ services/sahool-platform/api/routers/boundaries.py:32",
+        "POST /api/v1/calibration/{region}/evidence/review @ services/sahool-platform/api/routers/calibration.py:707",
         "POST /api/v1/decisions/{decision_id}/execution-plan @ services/sahool-platform/api/routers/decision_review.py:197",
         "POST /api/v1/decisions/{decision_id}/review @ services/sahool-platform/api/routers/decision_review.py:116",
         "POST /api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute @ services/sahool-platform/api/routers/decision_review.py:389",
@@ -5093,7 +5112,7 @@
         "POST /api/v1/learning/activation-requests @ services/sahool-platform/api/routers/decision_review.py:726",
         "POST /api/v1/learning/activation-requests/{activation_request_id}/review @ services/sahool-platform/api/routers/decision_review.py:774",
         "POST /api/v1/learning/evaluation-runs @ services/sahool-platform/api/routers/decision_review.py:630",
-        "POST /api/v1/learning/governed-proposals/{kind}/{proposal_id}/review @ services/sahool-platform/api/routers/learning.py:248",
+        "POST /api/v1/learning/governed-proposals/{kind}/{proposal_id}/review @ services/sahool-platform/api/routers/learning.py:315",
         "POST /api/v1/learning/promotion-decisions @ services/sahool-platform/api/routers/decision_review.py:681",
         "POST /api/v1/outcomes/{outcome_id}/learning-attribution @ services/sahool-platform/api/routers/decision_review.py:520",
         "POST /internal/field-tasks/fields/{field_id}/verification-links/{link_id}/assessments @ services/field-management-service/fm_verification.py:156",
@@ -5180,9 +5199,17 @@
         {
           "type": "repository",
           "path": "migrations/v271_scout_treatment_review_events.sql"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v301_calibration_evidence_review_boundary.down.sql"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v301_calibration_evidence_review_boundary.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=29, tests=25, ui=0, mobile=1. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=30, tests=25, ui=0, mobile=1. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -5595,23 +5622,23 @@
         "services/decision-service/main.py"
       ],
       "apis": [
-        "DELETE /api/v1/calibration/{region}/override @ services/sahool-platform/api/routers/calibration.py:596",
-        "GET /api/v1/calibration @ services/sahool-platform/api/routers/calibration.py:100",
-        "GET /api/v1/calibration/overrides/all @ services/sahool-platform/api/routers/calibration.py:563",
-        "GET /api/v1/calibration/{region} @ services/sahool-platform/api/routers/calibration.py:111",
-        "GET /api/v1/calibration/{region}/audit @ services/sahool-platform/api/routers/calibration.py:642",
-        "GET /api/v1/calibration/{region}/evidence/persisted @ services/sahool-platform/api/routers/calibration.py:185",
-        "GET /api/v1/calibration/{region}/resolved @ services/sahool-platform/api/routers/calibration.py:534",
+        "DELETE /api/v1/calibration/{region}/override @ services/sahool-platform/api/routers/calibration.py:586",
+        "GET /api/v1/calibration @ services/sahool-platform/api/routers/calibration.py:199",
+        "GET /api/v1/calibration/overrides/all @ services/sahool-platform/api/routers/calibration.py:553",
+        "GET /api/v1/calibration/{region} @ services/sahool-platform/api/routers/calibration.py:210",
+        "GET /api/v1/calibration/{region}/audit @ services/sahool-platform/api/routers/calibration.py:632",
+        "GET /api/v1/calibration/{region}/evidence/persisted @ services/sahool-platform/api/routers/calibration.py:252",
+        "GET /api/v1/calibration/{region}/resolved @ services/sahool-platform/api/routers/calibration.py:524",
         "GET /api/v1/learning/calibration-dataset @ services/sahool-platform/api/routers/decision_review.py:576",
-        "GET /api/v1/learning/prediction-calibration @ services/sahool-platform/api/routers/learning.py:143",
+        "GET /api/v1/learning/prediction-calibration @ services/sahool-platform/api/routers/learning.py:201",
         "GET /v1/learning/calibration-dataset @ services/decision-service/main.py:2346",
-        "POST /api/v1/calibration/feedback @ services/sahool-platform/api/routers/calibration.py:227",
-        "POST /api/v1/calibration/{region}/adapt @ services/sahool-platform/api/routers/calibration.py:245",
-        "POST /api/v1/calibration/{region}/adapt-from-evidence @ services/sahool-platform/api/routers/calibration.py:289",
-        "POST /api/v1/calibration/{region}/adapt-from-evidence/apply @ services/sahool-platform/api/routers/calibration.py:335",
-        "POST /api/v1/calibration/{region}/evidence @ services/sahool-platform/api/routers/calibration.py:129",
-        "POST /api/v1/calibration/{region}/override @ services/sahool-platform/api/routers/calibration.py:468",
-        "POST /api/v1/calibration/{region}/propose-values @ services/sahool-platform/api/routers/calibration.py:445",
+        "POST /api/v1/calibration/feedback @ services/sahool-platform/api/routers/calibration.py:281",
+        "POST /api/v1/calibration/fields/{field_id}/irrigation-raw @ services/sahool-platform/api/routers/calibration.py:660",
+        "POST /api/v1/calibration/{region}/adapt-from-evidence @ services/sahool-platform/api/routers/calibration.py:293",
+        "POST /api/v1/calibration/{region}/adapt-from-evidence/apply @ services/sahool-platform/api/routers/calibration.py:325",
+        "POST /api/v1/calibration/{region}/evidence/review @ services/sahool-platform/api/routers/calibration.py:707",
+        "POST /api/v1/calibration/{region}/override @ services/sahool-platform/api/routers/calibration.py:458",
+        "POST /api/v1/calibration/{region}/propose-values @ services/sahool-platform/api/routers/calibration.py:435",
         "POST /api/v1/learning/evaluation-runs @ services/sahool-platform/api/routers/decision_review.py:630",
         "POST /v1/learning/evaluation-runs @ services/decision-service/main.py:2388",
         "POST /v1/soil/calibrations/build @ services/soil-service/routers/p5_certification.py:58",
@@ -5662,6 +5689,22 @@
         {
           "type": "repository",
           "path": "services/decision-service/migrations/009_model_evaluation_run.sql"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v301_calibration_evidence_review_boundary.down.sql"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v301_calibration_evidence_review_boundary.sql"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v302_irrigation_raw_calibration_activation.down.sql"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v302_irrigation_raw_calibration_activation.sql"
         }
       ],
       "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=21, tests=13, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
@@ -6073,7 +6116,7 @@
       ],
       "apis": [
         "GET /api/v1/admin/security/denials @ services/sahool-platform/api/routers/security_audit.py:21",
-        "GET /api/v1/calibration/{region}/audit @ services/sahool-platform/api/routers/calibration.py:642",
+        "GET /api/v1/calibration/{region}/audit @ services/sahool-platform/api/routers/calibration.py:632",
         "GET /v1/agent/actuator-audit @ services/supervisor-agent/routers/agent.py:272"
       ],
       "ui_consumers": [],

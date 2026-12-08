@@ -40,6 +40,8 @@ def test_archive_binding_rejects_artifact_mutation(tmp_path: Path) -> None:
 
 def test_source_binding_contains_current_route_counts() -> None:
     source = binding.build_source_binding()
+    # 623/619/627 → 625/621/629 (calibration patch 2026-12-06); the domain budget stays 623.
+    # 625/621/629 → 623/619/627 (#1766, option a): two request-payload calibration routes retired.
     assert source["route_counts"] == {
         "raw_routes": 623,
         "infrastructure_routes": 4,

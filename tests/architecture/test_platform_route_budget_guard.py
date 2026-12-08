@@ -14,6 +14,7 @@ def test_guard_reports_separate_raw_infrastructure_and_domain_counts():
     inventory = build_inventory()
     counts = inventory["counts"]
     assert counts == {
+        # 625/621 → 623/619 (#1766, option a): two calibration routes retired; budget stays 623.
         "raw_routes": 623,
         "infrastructure_routes": 4,
         "domain_budget_routes": 619,
