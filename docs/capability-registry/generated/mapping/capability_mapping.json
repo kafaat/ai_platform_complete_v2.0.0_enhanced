@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7953,
+    "files_scanned": 7954,
     "files_by_kind": {
       "backend": 1335,
       "database": 380,
       "governance": 92,
       "mobile": 427,
       "other": 2290,
-      "tests": 2837,
+      "tests": 2838,
       "web": 592
     },
     "unmapped_artifacts": 3773,
     "ambiguous_artifacts": 277,
     "files_by_reading": {
-      "python_functional": 4357,
+      "python_functional": 4358,
       "raw": 3596
     },
-    "test_dependency_files": 2178,
-    "test_dependency_edges": 6039,
-    "test_dependency_bounded_files": 1262,
+    "test_dependency_files": 2179,
+    "test_dependency_edges": 6042,
+    "test_dependency_bounded_files": 1263,
     "test_dependency_unresolved_relations": 602
   },
   "capabilities": [
@@ -32747,6 +32747,10 @@
           "score": 9
         },
         {
+          "value": "/v1/weather/forecast @ tests_v9/test_weather_service_real_contract_gate_routes.py:34",
+          "score": 9
+        },
+        {
           "value": "/api/v1/evidence-graph/analytics @ services/sahool-platform/api/routers/field_intelligence.py:672",
           "score": 8
         },
@@ -32913,6 +32917,10 @@
         },
         {
           "value": "weather_server.py @ tests_v9/test_mcp_weather_archive_host.py:33",
+          "score": 9
+        },
+        {
+          "value": "weather_service_real_contract_gate.py @ tests_v9/test_weather_service_real_contract_gate_routes.py:20",
           "score": 9
         },
         {
@@ -33170,6 +33178,15 @@
           ]
         },
         {
+          "path": "tests_v9/test_weather_service_real_contract_gate_routes.py",
+          "score": 9,
+          "signals": [
+            "content:forecast",
+            "content:Weather forecast",
+            "dedup:Weather forecast=weather forecast"
+          ]
+        },
+        {
           "path": "services/sahool-platform/tests/test_agronomic_context_composer.py",
           "score": 8,
           "signals": [
@@ -33287,12 +33304,12 @@
       "production_certified": false,
       "evidence_counts": {
         "backend": 14,
-        "routes": 20,
+        "routes": 21,
         "database": 6,
-        "events": 31,
+        "events": 32,
         "web": 8,
         "mobile": 1,
-        "tests": 20,
+        "tests": 21,
         "governance": 0,
         "other_evidence": 9
       },
@@ -107732,6 +107749,29 @@
           "call": "import_module"
         }
       ]
+    },
+    {
+      "test": "tests_v9/test_weather_service_real_contract_gate_routes.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "scripts/ci/weather_service_real_contract_gate.py",
+          "kind": "loader",
+          "line": 24
+        },
+        {
+          "source": "scripts/ci/weather_service_real_contract_gate.py",
+          "kind": "source_read",
+          "line": 20
+        },
+        {
+          "source": "services/weather-service/main.py",
+          "kind": "source_read",
+          "line": 58
+        }
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_weather_signal_engine.py",
