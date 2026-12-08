@@ -27,8 +27,8 @@ from api.water_ledger_auto import (
 )
 from api.water_ledger_compute import IRRIGATION_SOURCE_FARM_LEDGER, parse_ledger_date
 from api.water_ledger_inputs import (
-    RAIN_SOURCE_LEGACY_OBSERVED,
-    RAIN_SOURCE_REANALYSIS,
+    RAIN_SOURCE_FIELD_MEASURED,
+    RAIN_SOURCE_STATION_OBSERVED,
     RAIN_SOURCES_RECORDED,
 )
 
@@ -160,7 +160,12 @@ def compute_water_efficiency(entries, *, date_from=None, date_to=None) -> dict:
             rain_incomplete = True
         else:
             eff_rain_total += min(rain, etc)
-            if source in (RAIN_SOURCE_REANALYSIS, RAIN_SOURCE_LEGACY_OBSERVED):
+            # Only the owner's explicit measurement sources may omit the archive caveat.
+            # This also preserves it for new recorded model sources (e.g. v304).
+            if source is not None and source not in (
+                RAIN_SOURCE_FIELD_MEASURED,
+                RAIN_SOURCE_STATION_OBSERVED,
+            ):
                 rain_modeled = True
 
     supplied_total = irr_total + eff_rain_total
@@ -224,7 +229,8 @@ def compute_water_efficiency(entries, *, date_from=None, date_to=None) -> dict:
         "demand_met_pct": round(min(1.0, supplied_total / etc_total) * 100.0, 1),
         "over_application_mm": round(max(0.0, supplied_total - etc_total), 1),
         "note_ar": (
-            _BASE_NOTE + " يتضمّن المطر أرشيفاً من إعادة التحليل أو أرشيفاً قديماً، لا قياساً حقلياً."
+            _BASE_NOTE
+            + " يتضمّن المطر أرشيفاً نموذجياً أو من إعادة التحليل أو أرشيفاً قديماً، لا قياساً حقلياً."
             if rain_modeled
             else _BASE_NOTE
         ),
