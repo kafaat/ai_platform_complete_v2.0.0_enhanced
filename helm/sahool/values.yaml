@@ -19,6 +19,8 @@ global:
     # The advisor signs field reads/audit events. The platform verifies the same key and ID.
     platformTenantAssertionKey: sahool-platform-tenant-assertion-key
     platformTenantAssertionKeyId: sahool-platform-tenant-assertion-key-id
+    # Platform-only Redis ACL credential for consuming signed-assertion nonces.
+    platformTenantAssertionRedisUrl: sahool-platform-tenant-assertion-redis-url
     # Shared store for ai-agronomist approvals and agent audit (services/ai_agronomist/agent_stores.py).
     agentRedisUrl: sahool-agent-redis-url
     # Shared Redis for sahool-platform: the JWT denylist is fail-closed in production
@@ -149,6 +151,7 @@ workloads:
       JWT_PUBLIC_KEY: jwtPublicKey
       PLATFORM_TENANT_ASSERTION_KEY: platformTenantAssertionKey
       PLATFORM_TENANT_ASSERTION_KEY_ID: platformTenantAssertionKeyId
+      PLATFORM_TENANT_ASSERTION_REDIS_URL: platformTenantAssertionRedisUrl
       SAHOOL_AGENT_TOKEN: agentToken
       REDIS_URL: redisUrl
       # W3-09: bearer for sahool-decision-service. In production every decision call

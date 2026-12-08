@@ -59,3 +59,14 @@ def test_platform_and_advisor_reference_the_same_assertion_secrets():
         assert platform["secretEnv"].get(name) == signer
         assert name not in advisor["env"] and name not in platform["env"]
     assert refs[advisor["secretEnv"][names[0]]] != refs[advisor["secretEnv"][names[1]]]
+
+
+def test_platform_has_a_dedicated_assertion_replay_store_secret():
+    values = _values("values.yaml")
+    refs = values["global"]["secretRefs"]
+    name = "PLATFORM_TENANT_ASSERTION_REDIS_URL"
+    env = values["workloads"]["sahool-platform"]["secretEnv"]
+    replay_ref = env[name]
+    assert replay_ref != env["REDIS_URL"]
+    assert list(env.values()).count(replay_ref) == 1
+    assert refs[replay_ref] and list(refs.values()).count(refs[replay_ref]) == 1
