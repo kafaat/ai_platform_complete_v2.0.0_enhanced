@@ -3,17 +3,17 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PumpingCostScenarioCard from './PumpingCostScenarioCard';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), scope: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), scope: vi.fn(), tenant: vi.fn() }));
 vi.mock('../../services/api/client', () => ({ kongApi: { post: mocks.post } }));
-vi.mock('../../lib/authStorage', () => ({ getAuthScope: mocks.scope }));
+vi.mock('../../lib/authStorage', () => ({ getAuthScope: mocks.scope, getTenantId: mocks.tenant }));
 
 vi.mock('../../services/api', () => ({ kongApi: { get: mocks.get } }));
 vi.mock('../../hooks/useAuth', () => ({ useAuthStore: vi.fn() }));
 
-function renderCard() {
+function renderCard(fieldId?: string, activeSeasonId?: string | null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}>
-    <PumpingCostScenarioCard areaHa={50} authScope="tenant-a:user-a" />
+    <PumpingCostScenarioCard areaHa={50} authScope="tenant-a:user-a" fieldId={fieldId} activeSeasonId={activeSeasonId} />
   </QueryClientProvider>);
   return client;
 }
@@ -52,6 +52,7 @@ describe('pumping cost scenario', () => {
     mocks.get.mockReset().mockResolvedValue({ data: { supports_well_pumping_scenario: true } });
     mocks.post.mockReset();
     mocks.scope.mockReset().mockReturnValue('tenant-a:user-a');
+    mocks.tenant.mockReset().mockReturnValue('tenant-a');
   });
 
   it.each(['legacy', 'unsupported', 'error'])('hides the form for a %s API', async (mode) => {
@@ -152,5 +153,80 @@ describe('pumping cost scenario', () => {
     }
     await act(async () => { complete(response); });
     expect(screen.queryByRole('status')).toBeNull();
+  });
+});
+
+describe('field owner lifecycle linkage through the pumping card', () => {
+  const digest = 'a'.repeat(64);
+  const ownerSchedule = {
+    tenant_id: 'tenant-a', field_id: 'pivot-a', season_id: 'wheat-a',
+    facts_source: 'server_owned_canonical_truth', persistence_status: 'persisted',
+    recommendation_only: true, execution_allowed: false, status: 'verified',
+    schedule_digest: digest, horizon_hours: 24,
+  };
+  const action = 'احفظ توصية الحقل واربطها بالبدائل';
+
+  beforeEach(() => {
+    mocks.get.mockReset().mockResolvedValue({ data: {
+      supports_well_pumping_scenario: true, supports_energy_lifecycle: true,
+    } });
+    mocks.post.mockReset();
+    mocks.scope.mockReset().mockReturnValue('tenant-a:user-a');
+    mocks.tenant.mockReset().mockReturnValue('tenant-a');
+  });
+
+  async function openLifecycle(season: string | null) {
+    renderCard('pivot-a', season);
+    fireEvent.click(await screen.findByText('مقارنة دورة حياة الشبكة والديزل والطاقة الشمسية'));
+    fireEvent.click(screen.getByText('تحميل قالب إدخال الأسعار'));
+    return screen.getByLabelText('بنود الكميات والأسعار والافتراضات (JSON)') as HTMLTextAreaElement;
+  }
+
+  it('passes field and active season to the owner before saving and links all three alternatives', async () => {
+    mocks.post.mockResolvedValue({ data: ownerSchedule });
+    const input = await openLifecycle('wheat-a');
+    fireEvent.click(screen.getByText(action));
+    await waitFor(() => {
+      const linked = JSON.parse(input.value);
+      expect(linked.expected_mpc_field_id).toBe('pivot-a');
+      expect(linked.options).toHaveLength(3);
+      for (const option of linked.options) {
+        expect(option.annual_delivered_m3).toBeNull();
+        expect(option.annual_energy_kwh).toBeNull();
+        expect(option.derived_from.periods).toEqual([{
+          source_kind: 'hourly_energy_aware_mpc', source_digest: digest,
+          source_ref: `mpc:${digest}`, represented_hours_per_year: 24,
+        }]);
+      }
+    });
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+    expect(mocks.post).toHaveBeenCalledWith(
+      '/api/v1/fields/pivot-a/irrigation/mpc/hourly-recommendation',
+      { horizon_hours: 24, persist: true, expected_season_id: 'wheat-a' },
+      { expectedAuthScope: 'tenant-a:user-a' },
+    );
+  });
+
+  it.each([
+    { season_id: 'wheat-b' },
+    { tenant_id: 'tenant-b' },
+    { field_id: 'pivot-b' },
+    { persistence_status: 'not_persisted' },
+  ])('does not link mismatched owner evidence: %j', async (override) => {
+    mocks.post.mockResolvedValue({ data: { ...ownerSchedule, ...override } });
+    const input = await openLifecycle('wheat-a');
+    const before = input.value;
+    fireEvent.click(screen.getByText(action));
+    await screen.findByRole('alert');
+    expect(input.value).toBe(before);
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps manual comparison but offers no persisted recommendation without an active season', async () => {
+    const input = await openLifecycle(null);
+    expect(JSON.parse(input.value).options).toHaveLength(3);
+    expect(screen.queryByText(action)).toBeNull();
+    expect(screen.getByText('قارن تكاليف الطاقة')).toBeInTheDocument();
+    expect(mocks.post).not.toHaveBeenCalled();
   });
 });
