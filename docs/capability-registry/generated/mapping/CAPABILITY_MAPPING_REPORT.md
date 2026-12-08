@@ -12,9 +12,9 @@
 - Mapped: **77**
 - Unmapped: **4**
 - Multi-dimensional mappings: **47**
-- Files scanned: **7969**
+- Files scanned: **8001**
 - Ambiguous artifacts queued: **278**
-- Unmapped artifacts queued: **3782**
+- Unmapped artifacts queued: **3807**
 
 ## Capability coverage
 
@@ -31,9 +31,9 @@
 | DEC-009 | decision | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
 | DEC-010 | decision | 5 | 93 | 59 | 9 | 0 | 0 | 10 | 5 |
 | FM-001 | farm_management | 17 | 2 | 30 | 12 | 1 | 0 | 49 | 6 |
-| FM-002 | farm_management | 42 | 47 | 100 | 31 | 20 | 35 | 74 | 7 |
+| FM-002 | farm_management | 42 | 47 | 100 | 31 | 20 | 35 | 75 | 7 |
 | FM-003 | farm_management | 15 | 56 | 5 | 62 | 3 | 2 | 18 | 7 |
-| FM-004 | farm_management | 34 | 82 | 74 | 51 | 18 | 15 | 65 | 7 |
+| FM-004 | farm_management | 34 | 82 | 74 | 51 | 19 | 15 | 69 | 7 |
 | FM-005 | farm_management | 14 | 0 | 0 | 15 | 4 | 1 | 8 | 5 |
 | FM-006 | farm_management | 1 | 0 | 0 | 0 | 2 | 0 | 1 | 3 |
 | FM-007 | farm_management | 9 | 19 | 8 | 0 | 1 | 4 | 9 | 6 |
@@ -58,7 +58,7 @@
 | IRR-010 | irrigation | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | OPS-001 | operations | 0 | 0 | 20 | 9 | 0 | 1 | 4 | 4 |
 | OPS-002 | operations | 4 | 9 | 6 | 4 | 1 | 0 | 8 | 6 |
-| OPS-003 | operations | 10 | 28 | 50 | 20 | 6 | 18 | 25 | 7 |
+| OPS-003 | operations | 10 | 28 | 50 | 20 | 6 | 18 | 26 | 7 |
 | OPS-004 | operations | 3 | 12 | 14 | 12 | 0 | 21 | 28 | 6 |
 | OPS-005 | operations | 2 | 2 | 9 | 14 | 1 | 13 | 12 | 7 |
 | OPS-006 | operations | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
