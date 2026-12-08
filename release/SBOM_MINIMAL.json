@@ -105,7 +105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "73542a2b845bc89c2eeebabfac98efe61a2a31f40cfb5476546e9dd6c0ed3db9"
+          "content": "5862d544b75ce135a758d79fcdc51c05ab64f3a511e2c0282b88a3a46866d448"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -40365,7 +40365,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4f1f97484018f41dcdea5751b128f8aeeec87d493bdaca06e75c952bf72d67a0"
+          "content": "a1c5f25f719033ba6833abbcd31f4e85ef8c8dce1d278903cc3e09e41f3b2bca"
         }
       ],
       "name": "services/sahool-platform/workers/canonical_execution_learning_worker.py",

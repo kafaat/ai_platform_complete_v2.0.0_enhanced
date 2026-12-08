@@ -2811,6 +2811,7 @@ SEC-008,test,tests_v9/test_fii_rls_write_fail_closed_postgres.py,3,applied
 SEC-008,test,tests_v9/test_platform_revocation_unverifiable_fail_closed.py,3,applied
 SEC-008,test,tests_v9/test_secret_enforcement_guard_v21.py,3,applied
 SEC-008,test,tests_v9/test_secret_guard.py,3,applied
+SEC-008,test,tests_v9/test_secret_history_fixture_controls_workflow.py,3,applied
 SEC-008,test,tests_v9/test_services_rs256_production_guard.py,3,applied
 SEC-008,test,tests_v9/test_tile_mask_fail_closed_v29_8.py,3,applied
 SEC-008,test,tests_v9/test_video_zlm_secret_not_logged.py,3,applied

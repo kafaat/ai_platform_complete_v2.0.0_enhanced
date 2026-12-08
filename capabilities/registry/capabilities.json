@@ -6315,6 +6315,7 @@
         "tests_v9/test_platform_revocation_unverifiable_fail_closed.py",
         "tests_v9/test_secret_enforcement_guard_v21.py",
         "tests_v9/test_secret_guard.py",
+        "tests_v9/test_secret_history_fixture_controls_workflow.py",
         "tests_v9/test_services_rs256_production_guard.py",
         "tests_v9/test_tile_mask_fail_closed_v29_8.py",
         "tests_v9/test_video_zlm_secret_not_logged.py"
@@ -6348,7 +6349,7 @@
           "path": "shared/security/secret_guard.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=0, tests=15, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=0, tests=16, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,

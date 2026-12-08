@@ -482,7 +482,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:134",
+      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:165",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "nats",
@@ -492,7 +492,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:134",
+      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:165",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "nats",
@@ -502,7 +502,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:134",
+      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:165",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "nats",
@@ -512,7 +512,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:448",
+      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:515",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "nats",
