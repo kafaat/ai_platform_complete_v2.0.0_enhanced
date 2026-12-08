@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 7952,
+    "files_scanned": 7953,
     "files_by_kind": {
       "backend": 1335,
       "database": 380,
       "governance": 92,
       "mobile": 427,
       "other": 2290,
-      "tests": 2836,
+      "tests": 2837,
       "web": 592
     },
     "unmapped_artifacts": 3772,
     "ambiguous_artifacts": 277,
     "files_by_reading": {
-      "python_functional": 4356,
+      "python_functional": 4357,
       "raw": 3596
     },
-    "test_dependency_files": 2177,
-    "test_dependency_edges": 6036,
-    "test_dependency_bounded_files": 1262,
+    "test_dependency_files": 2178,
+    "test_dependency_edges": 6043,
+    "test_dependency_bounded_files": 1263,
     "test_dependency_unresolved_relations": 602
   },
   "capabilities": [
@@ -23787,6 +23787,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_raster_backfill_admission_helpers.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "tests_v9/test_readiness_software_repairs.py",
           "score": 8,
           "signals": [
@@ -24123,7 +24131,7 @@
         "events": 100,
         "web": 40,
         "mobile": 5,
-        "tests": 89,
+        "tests": 90,
         "governance": 0,
         "other_evidence": 33
       },
@@ -99122,6 +99130,49 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_raster_backfill_admission_helpers.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/raster-service/backfill_admission_policy.py",
+          "kind": "import",
+          "line": 29
+        },
+        {
+          "source": "services/raster-service/cdse_recovery.py",
+          "kind": "import",
+          "line": 30
+        },
+        {
+          "source": "services/raster-service/db_persist.py",
+          "kind": "import",
+          "line": 31
+        },
+        {
+          "source": "services/raster-service/raster_api_models.py",
+          "kind": "import",
+          "line": 36
+        },
+        {
+          "source": "services/raster-service/raster_backfill_admission.py",
+          "kind": "import",
+          "line": 32
+        },
+        {
+          "source": "services/raster-service/raster_field_runtime.py",
+          "kind": "import",
+          "line": 33
+        },
+        {
+          "source": "services/raster-service/raster_security_context.py",
+          "kind": "import",
+          "line": 34
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_raster_db_persist_uuid_hardening_20260626.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -107325,17 +107376,17 @@
         {
           "source": "services/sahool-platform/api/phase_runtime_workers.py",
           "kind": "import",
-          "line": 223
+          "line": 276
         },
         {
           "source": "services/sahool-platform/api/water_ledger_auto.py",
           "kind": "import",
-          "line": 105
+          "line": 157
         },
         {
           "source": "services/sahool-platform/api/water_ledger_compute.py",
           "kind": "import",
-          "line": 289
+          "line": 347
         },
         {
           "source": "services/sahool-platform/api/water_ledger_inputs.py",
