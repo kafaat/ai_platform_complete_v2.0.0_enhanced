@@ -27415,7 +27415,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e6eeffcb5ee611954cc1a4768d9ffe2f5637aed8938d2859e0dddae5f0e08f0f"
+          "content": "7c8808cbd92d2966e722f922412e82bbf226afa9b75808f29038495d223aa0ed"
         }
       ],
       "name": "services/sahool-platform/api/feasibility_models.py",
