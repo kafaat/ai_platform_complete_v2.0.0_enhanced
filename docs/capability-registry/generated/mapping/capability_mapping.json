@@ -15,21 +15,21 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8015,
+    "files_scanned": 8017,
     "files_by_kind": {
       "backend": 1335,
       "database": 388,
       "governance": 92,
       "mobile": 427,
       "other": 2299,
-      "tests": 2869,
-      "web": 605
+      "tests": 2870,
+      "web": 606
     },
-    "unmapped_artifacts": 3812,
+    "unmapped_artifacts": 3814,
     "ambiguous_artifacts": 278,
     "files_by_reading": {
       "python_functional": 4391,
-      "raw": 3624
+      "raw": 3626
     },
     "test_dependency_files": 2214,
     "test_dependency_edges": 6165,
@@ -35124,6 +35124,10 @@
       "kind": "web"
     },
     {
+      "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.carrier.test.tsx",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.tsx",
       "kind": "web"
     },
@@ -36022,6 +36026,10 @@
     {
       "path": "frontend/src/lib/driftZones.ts",
       "kind": "web"
+    },
+    {
+      "path": "frontend/src/lib/energyLifecycleEvidence.carrier.test.ts",
+      "kind": "tests"
     },
     {
       "path": "frontend/src/lib/energyLifecycleEvidence.test.ts",

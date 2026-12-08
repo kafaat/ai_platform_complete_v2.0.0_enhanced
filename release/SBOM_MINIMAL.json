@@ -1565,6 +1565,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "d2bcb3a439c2f3705589d8c3fff2fe4b8dc525055f5d50987de2255f0118778e"
+        }
+      ],
+      "name": "frontend/src/components/fieldview/EnergyLifecycleComparison.carrier.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "112e83f64b1bbb2f4831f4977657a325f3af0cc311fac24ce3977c7d3fe7064b"
         }
       ],
@@ -4269,6 +4279,16 @@
         }
       ],
       "name": "frontend/src/lib/driftZones.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "818ab630534cc838cad979dd1f9790ced62e5ac406cb9fd821ffa4cf8e9f9b98"
+        }
+      ],
+      "name": "frontend/src/lib/energyLifecycleEvidence.carrier.test.ts",
       "type": "file"
     },
     {
@@ -7245,7 +7265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d99e6c4e5ce2f44008481eedd0d3a3e2519cdb0fff48ab8ce84ec5ce0fcd4695"
+          "content": "b0ee89f6ee9f4c7f2912e264fb9bfdd600750e4c232682dba81394da74f8e82d"
         }
       ],
       "name": "frontend/src/sections/MapHub.tsx",

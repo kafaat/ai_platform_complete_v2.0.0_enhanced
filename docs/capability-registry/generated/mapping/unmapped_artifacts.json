@@ -444,6 +444,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.carrier.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.tsx",
     "kind": "web"
   },
@@ -1342,6 +1346,10 @@
   {
     "path": "frontend/src/lib/driftZones.ts",
     "kind": "web"
+  },
+  {
+    "path": "frontend/src/lib/energyLifecycleEvidence.carrier.test.ts",
+    "kind": "tests"
   },
   {
     "path": "frontend/src/lib/energyLifecycleEvidence.test.ts",
