@@ -11302,6 +11302,37 @@ The full local unit run exposed two additional test defects. The requirements co
 - **الاختبار** `tests_v9/test_gateway_deeptest_health_aliases_and_auth_outage.py`: الفحوص الثابتة تقرأ النصّ بلا تعليقات (M8: تعليق `error_page 500` كان يمرّ)؛ حارس جديد يمنع `error_page` داخل موقع `auth_request` لا يحوّل 500 (M2)؛ وفي nginx الحقيقيّ تُرفض كلّ مطابقة محروسة حين يرفض auth (M6: تعليق `auth_request` على `/api/indicators/metrics`). الطفرات الثلاث تُسقط الجناح.
 - **السجلّ:** صفّا DT-12/DT-13 صارا «FIXED في nginx.v9 وحده» بمراسٍ مقيسة عند رأس #1765 (`nginx/nginx.v9.conf:187-201` و`:342-343,574,792`)؛ ومراسي الإدخال السابق في هذا السجلّ (`:183-187`، `:323-324,547,760`) لم تكن تطابق. والجزء المتبقّي على Railway وHelm صار صفّاً مفتوحاً: `GATEWAY-AUTH-OUTAGE-AND-HEALTH-ALIASES-OUTSIDE-V9-01`.
 
+
+### 2026-12-06 — إصلاحات تحقق مسارات الخدمات والإعفاءات
+
+- **النطاق:** متابعة تدقيق330 عملية خدمة و15 إعفاء، ثم إصلاح العيوب المثبتة وما كشفته من عيوب متصلة بطلب المالك. الفرع مبني على رأس الطلب1764 `0902f0c2`؛ إصلاح غياب وصف auth/me موروث منه ولا يُعاد نسبه لهذه الشريحة.
+- **التعلّم:** وقت مطبوع قبل الكتابة، معاملة واحدة للصفوف المحلية، مرآة بعد الالتزام، وإعادة لا تغيّر alias مفعّلًا أو أحدث. حُفظ حد المالك الخارجي strict دون ادعاء ذرية موزعة.
+- **القرار:** ردود أول/إعادة من صفوف محفوظة، ربط المورد والفاعل، معالجة سباق التفرد في خمس دوال مع outbox واحد، وحراس BFF مربوطة بالهوية. منطقة WX10 التي يعالجها1742 لم تُمس.
+- **الطقس:** CLI مطابق للمصادقة وشكل الرد ومعنى الجاهزية، تشخيص لا يطبع السر الاصطناعي المحقون، ومالك كاش مصرح به. مثال prune والخطة المولدة يتبعان العقد.
+- **المصادقة:** أنواع مطالب الجلسة، exp النصي وحد انتهاء الصلاحية، والإفصاح503 عن عدم تأكيد الإبطال أثناء تعطلRedis مع مسح الكوكي ومحاولة كلا التوكنين.
+- **الحوكمة:** ملف الإعفاء المفقود أو التالف لا يمر؛ الديمومة تحتاج تصريحًا ومحاسبية. لا تواريخ مخترعة ولا تحويل غياب دليل مستهلك إلى أمر حذف.
+- **الإثبات:** اختبارات انحدار حمراء قبل الإصلاح وخضراء بعده، مع PostgreSQL/Redis حقيقيين محليين وأدوار RLS مقيّدة حيث يلزم، وربط الاختبارات الجديدة في وظائف CI القائمة. إيصالات الجلسة التفصيلية مرفقة بحزمة التسليم؛ النتائج التشغيلية الإنتاجية غير مقاسة بهذه الشريحة.
+- **الحالة:** إصلاحات محلية قابلة للمراجعة؛ لم تُدمج ولم تُنشر ولم تتغير أعلام تفعيل أو إعدادات تشغيل خارجية.
+
+### 2026-12-06 — المراجعة المستقلة تكشف عطلًا في decoder المشترك وتغلقه
+
+- **المقيس:** iat غير الصالح يخرج TypeError/OverflowError، وissuer المركب يخرج TypeError؛ /me و/logout يعيدان500 ولا يمسح الخروج الكوكي. عيب سابق لتغييرات auth في هذه الشريحة، كشفه المراجع أثناء تتبع حدود المطالب.
+- **الإصلاح:** استثناء JWT مضبوط للوقت غير الصالح، ورفض بنية issuer غير النصية بعد التوقيع وقبل سياسة observe/enforce؛ لا تغيير في قبول iat المستقبلي المتوافق مع python-jose ولا exp النصي الصحيح ولا سياسة observe للمُصدِر النصي أو الغائب.
+- **الشاهد:** 229 اختبار decoder ناجحًا، و28 حالة HTTP حمراء على checkout معزول ثم خضراء. الفحص الأصلي عبر PG/Redis بلغ56 حالة ناجحة؛ سجّل audit الحقيقي16 logout و6 logout_revocation_unavailable بدور مقيّد. فشل مبكر في إنشاء بعض التوكنات الاصطناعية عُزل كخطأ fixture ولم يُحسب نجاحًا أو خلل خدمة.
+- **المراجعة:** أُغلقت ملاحظتا iat وiss بمراجعة مستقلة و32 طلب HTTP إضافيًا، منفصلة عن أعداد قبول القرار والمصادقة.
+
+## 2026-12-06 — مراجعة رقعة إصلاحات عقود الخدمات (f39aa8c6) قبل فتح الـPR
+
+- **المصدر:** الرقعة التراكميّة من المالك `incremental_0902f0c2_to_f39aa8c6d2ec.patch` (sha256 `c6260d24…`)، طُبّقت دون تغيير على `0902f0c2`؛ write-tree = `78286036921820c09be6f9204e0bd1057cc2edec` مطابق لما أعلنه المالك.
+- **مراجعة مستقلّة:** خمس ملاحظات. أكّدتُ الأولى والثانية على الشيفرة. أُعيد إنتاج الأولى على PG16 محلّيّ بالدور المقيَّد: دورتا blocked ثمّ promote تحملان `prom_138be7bca605f5` نفسه ولا يتحرّك الاسم المستعار؛ الضابط (promote وحدها) يحرّكه إلى `pending_external_ack`.
+- **ما أُضيف:** اختبار xfail صارم `test_blocked_then_promoted_pair_moves_the_alias` في `tests_v9/test_phase10_atomic_runtime_live_pg.py`، وست فجوات: `PHASE10-PROMOTION-IDENTITY-IGNORES-DECISION-01` · `PHASE10-STRICT-LEARNING-MIRROR-HOLDS-LOCAL-TRANSACTION-01` · `EXECUTION-REQUEST-BFF-BINDING-REPLAY-STATUS-01` · `PHASE9-CYCLE-422-AFTER-PLAN-COMMIT-01` · `AUTH-LOGOUT-NO-EXP-OBSERVE-NOOP-01` · `SERVICE-FEATURE-UI-CONTRACT-GATE-REWRITES-TRACKED-FILES-01`.
+- **لم يُغيَّر:** شيفرة الرقعة. الملاحظة الأولى تغيّر هويّة الترقية، والثانية تمسّ مساراً مجمّداً تثبّت حرّاسُه ترتيب نصّه — كلاهما قرار للمالك.
+- **إصلاحات الخدمات (فرع claude/service-consumer-contracts-20261206) — ما كسرته الرقعة في الوحدة وweather-service:**
+  - `scripts/lab/README.md` يسرد خطوة CI الجديدة «Phase10 atomic persistence and replay» في موضعها (٢٠ من ٥٢).
+  - `docs/architecture/redis_acl_matrix.json`: شاهد SETEX لقائمة إبطال jti انتقل إلى `services/auth/session_tokens.py:37` (`revoke_access_jti`).
+  - خمسة إعفاءات دائمة أعادت الرقعة صياغة أسبابها فسقط منها وسم `PERMANENT 2026-11-23` الذي يشترطه الحارس؛ أُلحق الوسم دون تغيير النصّ الجديد.
+  - اختبارات weather-service تتوقّع التشخيص المحجوب (اسم صنف الاستثناء فقط، مع تأكيد أنّ الرسالة لا تظهر) وحقلَي `cache_owner`/`cache_scope`.
+  - فشل `test_unit_dependency_dormancy_guard` (psycopg) بيئيّ: يفشل كذلك على شجرة #1766 المبنيّة على main في البيئة نفسها.
 ### 2026-12-07 — #1764: إصلاح نتائج المراجعة المستقلّة (سبعة بنود)
 
 - **حاجب CI:** عقد nginx v9 الحيّ (`frontend/tests/nginx_v9_runtime_contract.py:38,129`) لم يستبدل `${PLATFORM_EDGE_TOKEN}` فبقي في الإعداد وفشلت خطوة `test_nginx_runtime.py --profile v9`. أُضيف رمز تجريبيّ بالصيغة الإنتاجيّة، ويثبت العقد الآن أنّ خلفيّة المنصّة تتلقّى هذا الرمز بالضبط لا النسخة المزوَّرة (`:233-243`). وكذلك `tests_v9/test_nginx_v9_operational_aliases_runtime.py:203`.
@@ -11314,6 +11345,13 @@ The full local unit run exposed two additional test defects. The requirements co
 - **السجلّ:** صف GATEWAY-AUTH-REQUEST-503-SURFACES-AS-500-01 أُعيد ربطه بـ`nginx/nginx.v9.conf:644-648`. وإحالة السجلّ السابقة إلى `forwarded_client.py:105,123` صارت `:113,140` (`docs/architecture/helm_compose_workload_ledger.json:260`).
 - **دليل التشغيل:** `docs/runbooks/LOCAL_ENVIRONMENT_RUNBOOK.md` §٨ب: افتراض رؤية nginx لنظير TCP الحقيقيّ، وحالات docker-proxy/rootless/Docker Desktop، وسقوط عدم تطابق الرمز إلى دلو المنصّة الواحد (120/د، `services/sahool-platform/api/main.py:635`).
 - **لم يُقَس هنا:** عقد nginx الكامل يحتاج nginx ≥ 1.27.3 (`resolve` في upstream) أو docker؛ المحلّيّ 1.24 بلا daemon. شُغِّل الجزء حتّى مسبار الرمز على nginx 1.24 بعد تحويل upstreams إلى عناوين ثابتة (نسخة خارج المستودع).
+
+## 2026-12-07 — #1772: إصلاح تراجع هويّة الترقية داخل الطلب
+
+- **السبب:** إيصال المختبر 1772-v1 (FAIL، lab #340) أثبت أنّ اختبار `test_blocked_then_promoted_pair_moves_the_alias` ينجح على قاعدة #1764 (`1450ee77`)، فالتراجع `PHASE10-PROMOTION-IDENTITY-IGNORES-DECISION-01` أدخلته رقعة الخدمات نفسها. قرار المستشفى (تفويض المالك): لا يُدمج طلب يثبّت تراجعه بـxfail.
+- **الإصلاح:** `shared/mlops/runtime.py` يُدخل القرار في `promotion_id`؛ `services/sahool-platform/api/phase_runtime_store.py` لا يحرّك الاسم المستعار إن وُجد صفّ promote سابق للاسم والزوج نفسيهما بمعرّف آخر (سجلّات ما قبل التغيير). إعادة الإرسال الحرفيّة تشتقّ المعرّف نفسه فلا تُدرَج ولا تحرّك.
+- **الشهود (PG16 محلّي، دور مقيَّد، الشهادة مفروضة):** 16 ناجحاً في `tests_v9/test_phase10_atomic_runtime_live_pg.py`. ثلاث طفرات مقتولة: حذف القرار من الهويّة · حذف حارس الهويّة الأقدم · تحريك الاسم دون شرط الإدراج.
+- **باقٍ مفتوحاً:** إعادة الترقية بعد rollback بالمدخلات نفسها لا تتميّز عن إعادة الإرسال دون معرّف دورة.
 ## 2026-12-07 — إصلاح استعلام تصدير GeoParquet في raster-service (P1 من المختبر)
 
 - **المصدر:** بلاغ المختبر (عبر S1) لمؤلّف #1747/#1762: الخطأ على main `33e7022c` وفي رأسي الفرعين.
@@ -11398,6 +11436,18 @@ The full local unit run exposed two additional test defects. The requirements co
 - **الملاحظة ١:** إرجاع مدخل `savi` في `config/indicators_registry.json` وحده بقي أخضر في كلّ الفحوص. أُضيف `test_vegetation_event_admission.py::test_registry_declares_what_published_as_declares`، وهو يقارن السجلّ بـ`_PUBLISHED_AS` و`_RASTER_REAL_INDEX`. يحمرّ عند إرجاع المدخل، وأُعيد السجلّ بعد التحقّق.
 - **الملاحظة ٢:** سُجّلت فجوة `PREFLIGHT-CAPABILITY-IMPACT-HEAD-ONLY-SNAPSHOT-01`. لم يُعدَّل preflight.
 
+## 2026-12-07 — إيصال المختبر 1772-v3 (FAIL على `a0031c22`): هويّة الترقية على مسار دورة phase10
+
+- **المصدر:** إيصال المختبر 1772-v3، مؤرشف في kafaat/unified-local-lab#347.
+- **العطل:** `shared/continuous_learning_phase10.py` كان يضع `decision = "blocked"` على ترقية الخدمة بعد أن اشتقّ `apply_model_promotion` معرّفها بقرار promote، فحملت دورة محجوبة زمنيّاً ودورة آمنة لاحقة للزوج نفسه المعرّف نفسه، ولم يتحرّك الاسم المستعار.
+- **الإصلاح:** `apply_model_promotion` يقبل `blocked_by` ويحسم القرار قبل اشتقاق المعرّف؛ والدورة تمرّر حجب السلامة الزمنيّة إليه. حارس `already_promoted` صار يطابق `legacy_promotion_id` حرفيّاً بدل أيّ promote سابق للزوج، فصار يشمل السياسة والاسم والزوج ضمناً.
+- **التكذيب (PG16 محلّيّ، 34 ناجحاً):** إرجاع التجاوز اللاحق يُحمِّر `test_a_temporally_blocked_cycle_then_a_safe_cycle_moves_the_alias`؛ مطابقة أيّ promote آخر تُحمِّر اختبار إعادة المحاولة؛ تعطيل الحارس يُحمِّر اختبار الهويّة الأقدم. إسقاط شرط المستأجر يبقى أخضر: RLS يُخفي صفّ المستأجر الآخر عن دور التطبيق، والاختبار يزرع ذلك الصفّ فعلاً، فالطفرة مكافئة تحت RLS.
+
+## 2026-12-07 — Devin على #1772: صفّ إعادة الإرسال بالهويّة الأقدم يُغلَق بدل أن يبقى pending
+
+- **المصدر:** خيط Devin على `services/sahool-platform/api/phase_runtime_store.py:774` (#1772).
+- **العطل:** جدول تاريخ الترقيات هو أيضاً طابور عامل النماذج (يلتقط `status='pending'`، v288). صفّ إعادة الإرسال الذي يتعرّف عليه `already_promoted` كان يُدرَج pending، فيلتقطه العامل كأحدث من ترقية الاسم المستعار، فيعيد النشر ويعيد الاسم إلى `pending_external_ack`.
+- **الإصلاح:** حين `already_promoted` يُحدَّث الصفّ نفسه إلى `skipped` بسبب `replay_of:<legacy_id>`. اختبار الهويّة الأقدم الحيّ يتحقّق من ذلك، وإبقاء الصفّ pending يُحمِّره.
 ## 2026-12-07 — #1766: تقاعد مساري اقتراح المعايرة من حمولة الطلب (قرار ميزانيّة المسارات)
 
 - **القرار:** الخيار (أ) الذي أوصيتُ به، بتفويض المالك («قوم بعمل اللازم و ماتراه صحيح»): أُزيل `POST /api/v1/calibration/{region}/evidence` و`POST /{region}/adapt` من `services/sahool-platform/api/routers/calibration.py`. كلاهما يحسب من حمولة يرسلها العميل ولا يحفظ شيئاً، وبديلاهما يقرآن النتائج المحفوظة: `GET {region}/evidence/persisted` و`POST {region}/adapt-from-evidence` (+ `/apply`).

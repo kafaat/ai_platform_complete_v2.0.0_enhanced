@@ -64,7 +64,7 @@ SEC-004,MFA,security,auth,1,3,11,1,3,5,100,
 SEC-005,Audit logging,security,auth,1,3,24,0,0,7,67,"ui,mobile"
 SEC-006,Service token guard,security,auth,1,0,8,0,0,1,50,"api,ui,mobile"
 SEC-007,Decision SoR DB ownership,security,decision-service,1,0,11,0,0,6,50,"api,ui,mobile"
-SEC-008,Secrets and production fail-closed,security,auth,1,0,15,0,0,4,50,"api,ui,mobile"
+SEC-008,Secrets and production fail-closed,security,auth,1,0,16,0,0,4,50,"api,ui,mobile"
 SOIL-001,Soil profile,soil,soil-service,1,2,2,0,0,1,67,"ui,mobile"
 SOIL-002,Soil sampling,soil,soil-service,1,17,4,0,0,7,67,"ui,mobile"
 SOIL-003,Laboratory results,soil,soil-service,1,2,0,0,1,0,67,"test,ui"

@@ -64,7 +64,8 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 3004 → 2994 (ARCH-02): the dynamic ``__import__("api.main")`` dependencies became plain
     # imports from api.platform_runtime.
     # 2994 → 2852 (orphan remediation 2026-12-01): the unused tile-interpolation helper removed.
-    "services/sahool-platform/api/routers/weather.py": 2852,
+    # 2852 → 2850: safe cache diagnostics and explicit cache ownership reuse compact blocks.
+    "services/sahool-platform/api/routers/weather.py": 2850,
     # 1712 → 1675 (#1135) → 1673: date/cloud aggregation moved to raster_available_dates.
     # 1673 → 1668 (unified 2026-10-27): pixel sampling moved to raster_field_runtime and
     # _authenticated_tenant to raster_security_context while the audit fixes landed here.
@@ -91,7 +92,8 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # Budget and revenue totals are now resolved once at the request boundary.
     # 950 → 942 (DATA-03): ownership and scope-consistency checks moved to api.farm_ledger_amounts.
     "services/sahool-platform/api/routers/farm_operations_ledger.py": 942,
-    "services/sahool-platform/api/routers/decision_review.py": 920,
+    # 920 → 917: shared authoritative-response validation lives with the decision client.
+    "services/sahool-platform/api/routers/decision_review.py": 917,
 }
 
 
