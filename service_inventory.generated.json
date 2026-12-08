@@ -278,9 +278,9 @@
   {
     "service": "sahool-platform",
     "domain": "Core Field Platform",
-    "python_files": 1254,
-    "python_loc": 216991,
-    "tests": 566,
+    "python_files": 1255,
+    "python_loc": 217052,
+    "tests": 567,
     "routes": 627,
     "main": "services/sahool-platform/api/main.py",
     "dockerfile": "services/sahool-platform/Dockerfile",

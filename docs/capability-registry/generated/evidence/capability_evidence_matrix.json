@@ -14458,6 +14458,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_weather_service_real_contract_gate_routes.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_weather_solar_fields.py",
           "signal": "pytest.mark.unit"
         }
@@ -14480,6 +14485,7 @@
         "tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py",
         "tests_v9/test_tool_contracts.py",
         "tests_v9/test_v13_refinements.py",
+        "tests_v9/test_weather_service_real_contract_gate_routes.py",
         "tests_v9/test_weather_solar_fields.py"
       ]
     },
