@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readLifecycleEvidence } from './energyLifecycleEvidence';
+import { bindLifecycleField, readLifecycleEvidence } from './energyLifecycleEvidence';
 
 function fixture() {
   const options = ['grid', 'diesel', 'solar'].map(source => ({
@@ -90,6 +90,23 @@ describe('energy lifecycle simulation period evidence', () => {
     const f = derivedFixture();
     mutate(f);
     expect(readLifecycleEvidence(f.data, 50, f.input)).toBeNull();
+  });
+  it('binds the selected field and rejects wrong or missing owner subject', () => {
+    const f = derivedFixture();
+    const scoped = bindLifecycleField(f.input, 'pivot-a');
+    expect(scoped?.expected_mpc_field_id).toBe('pivot-a');
+    expect(bindLifecycleField({ ...f.input, expected_mpc_field_id: 'pivot-b' }, 'pivot-a')).toBeNull();
+    expect(bindLifecycleField(f.input)).toBeNull();
+    expect(readLifecycleEvidence(f.data, 50, scoped)).toBeNull();
+    Object.assign(f.derivation.periods[0], { subject: { field_id: 'pivot-b' } });
+    expect(readLifecycleEvidence(f.data, 50, scoped)).toBeNull();
+    Object.assign(f.derivation.periods[0], { subject: { field_id: 'pivot-a' } });
+    expect(readLifecycleEvidence(f.data, 50, scoped)).not.toBeNull();
+  });
+  it('does not invent an MPC binding for a manual scenario', () => {
+    const f = fixture();
+    expect(bindLifecycleField(f.input, 'pivot-a')).toBe(f.input);
+    expect(bindLifecycleField({ ...f.input, expected_mpc_field_id: 'pivot-a' }, 'pivot-a')).toBeNull();
   });
   it('consumes both period records and retains custody and limitations', () => {
     const f = derivedFixture();

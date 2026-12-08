@@ -24,7 +24,7 @@ type Estimate = {
   estimate?: { cost_low_usd: number; cost_mid_usd: number; cost_high_usd: number; total_m3: number };
 };
 
-export default function PumpingCostScenarioCard({ areaHa, authScope }: { areaHa: number | null; authScope: string }) {
+export default function PumpingCostScenarioCard({ areaHa, authScope, fieldId }: { areaHa: number | null; authScope: string; fieldId?: string }) {
   const [pump, setPump] = useState<Pump>('grid');
   const [basis, setBasis] = useState<'synthetic' | 'operator_estimate'>('operator_estimate');
   const [source, setSource] = useState('');
@@ -106,7 +106,7 @@ export default function PumpingCostScenarioCard({ areaHa, authScope }: { areaHa:
         <p>التقدير الأوسط (USD): {result.estimate.cost_mid_usd}</p>
         <p>حجم الضخ (م³): {result.estimate.total_m3}</p>
       </div>}
-      {capabilities.data?.supports_energy_lifecycle && areaHa != null && areaHa > 0 && <EnergyLifecycleComparison key={authScope} authScope={authScope} areaHa={areaHa}/>}
+      {capabilities.data?.supports_energy_lifecycle && areaHa != null && areaHa > 0 && <EnergyLifecycleComparison key={JSON.stringify([authScope, fieldId, areaHa])} authScope={authScope} areaHa={areaHa} fieldId={fieldId}/>}
     </section>
   );
 }

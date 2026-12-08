@@ -14,6 +14,24 @@ const record = (v: unknown): v is Record<string, unknown> => typeof v === 'objec
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const nonnegative = (v: unknown): v is number => finite(v) && v >= 0;
 const digest = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
+// The field workspace owns the selected identity; editable JSON must not override it.
+export function bindLifecycleField(submitted: unknown, fieldId?: string): Record<string, unknown> | null {
+  if (!record(submitted) || !Array.isArray(submitted.options)) return null;
+  const hasMpc = submitted.options.some(option => record(option) && record(option.derived_from) &&
+    Array.isArray(option.derived_from.periods) && option.derived_from.periods.some((period: unknown) =>
+      record(period) && period.source_kind === 'hourly_energy_aware_mpc'));
+  if (!hasMpc) return submitted.expected_mpc_field_id == null ? submitted : null;
+  if (typeof fieldId !== 'string' || !fieldId.trim() ||
+      (submitted.expected_mpc_field_id != null && submitted.expected_mpc_field_id !== fieldId)) return null;
+  return { ...submitted, expected_mpc_field_id: fieldId };
+}
+
+// Even an older or incorrect API response must not display another field's MPC evidence.
+export function matchesLifecycleMpcField(period: Record<string, unknown>, expected: unknown): boolean {
+  return period.source_kind !== 'hourly_energy_aware_mpc' || expected == null ||
+    (typeof expected === 'string' && record(period.subject) && period.subject.field_id === expected);
+}
+
 function quantity(v: unknown, assumption: unknown, derived: boolean, submitted: unknown): QuantityEvidence | null {
   if (!record(v) || !finite(v.value) || v.value <= 0 || v.value !== assumption) return null;
   if (!derived) return v.basis === 'manual' && v.value === submitted ? { basis: 'manual', value: v.value, limitations: [] } : null;
@@ -29,7 +47,7 @@ function sameJson(a: unknown, b: unknown): boolean {
   return Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => Object.prototype.hasOwnProperty.call(b, k) && sameJson(a[k], b[k]));
 }
 // Resolve the exact owner periods; a valid-looking digest alone does not bind a schedule.
-function derivationEvidence(provenance: Record<string, unknown>, submitted: unknown, water: QuantityEvidence, energy: QuantityEvidence): DerivationEvidence | null {
+function derivationEvidence(provenance: Record<string, unknown>, submitted: unknown, water: QuantityEvidence, energy: QuantityEvidence, expectedField: unknown): DerivationEvidence | null {
   const actual = provenance.derivation;
   if (!record(submitted) || !record(actual) || submitted.method !== 'representative_period_scaling.v1' ||
       actual.method !== submitted.method || !digest(actual.derivation_digest) ||
@@ -44,7 +62,7 @@ function derivationEvidence(provenance: Record<string, unknown>, submitted: unkn
     if (!record(row) || !digest(input.source_digest) || row.source_digest !== input.source_digest ||
         typeof input.source_ref !== 'string' || row.source_ref !== input.source_ref ||
         (row.source_kind !== 'hourly_energy_aware_mpc' && row.source_kind !== 'reservoir_booster_hourly_plan') ||
-        row.source_kind !== input.source_kind || !finite(row.represented_hours_per_year) ||
+        row.source_kind !== input.source_kind || !matchesLifecycleMpcField(row, expectedField) || !finite(row.represented_hours_per_year) ||
         row.represented_hours_per_year !== input.represented_hours_per_year ||
         row.source_custody !== custody ||
         !digest(row.received_content_digest) || !(row.source_content_verified === null || typeof row.source_content_verified === 'boolean')) return null;
@@ -132,7 +150,7 @@ export function readLifecycleEvidence(data: unknown, areaHa: number, submitted: 
     const water = quantity(row.quantity_provenance.annual_delivered_m3, row.assumptions.annual_delivered_m3, derived, input.annual_delivered_m3);
     const energy = quantity(row.quantity_provenance.annual_energy_kwh, row.assumptions.annual_energy_kwh, derived, input.annual_energy_kwh);
     if (!water || !energy) return null;
-    const derivation = derived ? derivationEvidence(row.quantity_provenance, input.derived_from, water, energy) : null;
+    const derivation = derived ? derivationEvidence(row.quantity_provenance, input.derived_from, water, energy, submitted.expected_mpc_field_id) : null;
     if (derived && !derivation) return null;
     options.push({ source, sourceRef: input.source_ref, water, energy, derivation, traceabilityDigest: row.traceability_digest,
       comparableWaterService: row.comparable_water_service, capital: capital.slice(0, expected.length), capex: row.capex, annual_opex: row.annual_opex,

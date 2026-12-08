@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { kongApi } from '../../services/api/client';
 import { getAuthScope } from '../../lib/authStorage';
-import { readLifecycleEvidence, type Comparison } from '../../lib/energyLifecycleEvidence';
+import { bindLifecycleField, readLifecycleEvidence, type Comparison } from '../../lib/energyLifecycleEvidence';
 
 const labels = {grid:'الشبكة', diesel:'الديزل', solar:'الشمس'};
 const template = {
@@ -26,7 +26,7 @@ function CapitalLines({lines}: {lines: Comparison['sharedCapital']}) {
   </ul>;
 }
 
-export default function EnergyLifecycleComparison({ authScope, areaHa }: {authScope:string;areaHa:number}) {
+export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId }: {authScope:string;areaHa:number;fieldId?:string}) {
   const [input,setInput]=useState('');
   const [comparison,setComparison]=useState<Comparison|null>(null);
   const [error,setError]=useState('');
@@ -35,7 +35,8 @@ export default function EnergyLifecycleComparison({ authScope, areaHa }: {authSc
     const request=++revision.current;
     setError('');setComparison(null);
     try {
-      const scenario=JSON.parse(input);
+      const scenario=bindLifecycleField(JSON.parse(input),fieldId);
+      if(!scenario) throw new Error('invalid field-bound lifecycle scenario');
       const {data}=await kongApi.post('/api/v1/economics/feasibility',{
         area_ha:areaHa, yield_t_per_ha:0, price_per_t:0, lifecycle_scenario:scenario,
       },{expectedAuthScope:authScope});
@@ -44,7 +45,7 @@ export default function EnergyLifecycleComparison({ authScope, areaHa }: {authSc
       if(!result) throw new Error('incomplete or mismatched evidence');
       setComparison(result);
     } catch {
-      if(request===revision.current && getAuthScope()===authScope) setError('تعذرت المقارنة. تحقق من ملف عروض الأسعار والعملة ومصدر كل بديل.');
+      if(request===revision.current && getAuthScope()===authScope) setError('تعذرت المقارنة. تحقق من الحقل المحدد وملف عروض الأسعار والعملة ومصدر كل بديل.');
     }
   }
   return <details className="mt-4 border-t border-slate-700 pt-3"><summary>مقارنة دورة حياة الشبكة والديزل والطاقة الشمسية</summary>
