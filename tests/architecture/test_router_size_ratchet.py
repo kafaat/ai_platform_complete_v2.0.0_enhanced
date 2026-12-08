@@ -56,7 +56,7 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # pointing at /api/v1/lab/* (soil_lab_results is the single canonical store; routes kept).
     # → 3883 (PERF-03): the paged field list is read by api.field_models.read_field_list.
     # 3883 → 3874 (orphan remediation 2026-12-01): unconsumed private helpers removed.
-    "services/sahool-platform/api/routers/fields.py": 3874,
+    "services/sahool-platform/api/routers/fields.py": 3872,
     # 3022 → 3013 (W1-22, 2026-11-16): the delegated-breaker state moved to weather_service_client
     # and the probe reuses _get_weather_sample_cached instead of a copy of it.
     # 3013 → 3004 (wave 3 #1587): G1 added its save gate here; the gate and the runtime smoke plan

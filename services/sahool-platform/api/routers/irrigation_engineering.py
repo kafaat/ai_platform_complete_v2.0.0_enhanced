@@ -14,14 +14,12 @@ from pydantic import BaseModel, ConfigDict
 from api.decision_service_client import get_execution_plan_state
 from api.irrigation_closed_loop_runtime import book_verified_irrigation, unbooked_manual_refusal
 from api.irrigation_commissioning_runtime import (
+    CURRENT_CERTIFICATE_SQL,
     CommissioningCertificate,
     CommissioningCertificateInput,
     ExecutionAuthorization,
     authorize_execution,
     build_commissioning_certificate,
-)
-from api.irrigation_commissioning_store import (
-    CURRENT_CERTIFICATE_SQL,
     persist_commissioning_certificate,
 )
 from api.irrigation_engineering_workspace import (
