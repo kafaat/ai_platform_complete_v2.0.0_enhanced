@@ -15,24 +15,24 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8030,
+    "files_scanned": 8032,
     "files_by_kind": {
       "backend": 1335,
       "database": 388,
       "governance": 92,
       "mobile": 427,
       "other": 2302,
-      "tests": 2876,
+      "tests": 2878,
       "web": 610
     },
-    "unmapped_artifacts": 3823,
+    "unmapped_artifacts": 3825,
     "ambiguous_artifacts": 279,
     "files_by_reading": {
-      "python_functional": 4395,
+      "python_functional": 4397,
       "raw": 3635
     },
-    "test_dependency_files": 2216,
-    "test_dependency_edges": 6171,
+    "test_dependency_files": 2217,
+    "test_dependency_edges": 6173,
     "test_dependency_bounded_files": 1286,
     "test_dependency_unresolved_relations": 606
   },
@@ -12457,11 +12457,11 @@
       ],
       "routes": [
         {
-          "value": "/health @ agents/notification/agent.py:942",
+          "value": "/health @ agents/notification/agent.py:950",
           "score": 12
         },
         {
-          "value": "/healthz @ agents/notification/agent.py:943",
+          "value": "/healthz @ agents/notification/agent.py:951",
           "score": 12
         },
         {
@@ -12469,7 +12469,7 @@
           "score": 12
         },
         {
-          "value": "/metrics @ agents/notification/agent.py:995",
+          "value": "/metrics @ agents/notification/agent.py:1003",
           "score": 12
         },
         {
@@ -12477,15 +12477,15 @@
           "score": 12
         },
         {
-          "value": "/notification/test @ agents/notification/agent.py:1002",
+          "value": "/notification/test @ agents/notification/agent.py:1010",
           "score": 12
         },
         {
-          "value": "/notifications/test @ agents/notification/agent.py:928",
+          "value": "/notifications/test @ agents/notification/agent.py:936",
           "score": 12
         },
         {
-          "value": "/readyz @ agents/notification/agent.py:950",
+          "value": "/readyz @ agents/notification/agent.py:958",
           "score": 12
         },
         {
@@ -48316,6 +48316,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_notification_ws_auth_ack.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_nutrient_ledger_worker_revalidation.py",
       "kind": "tests"
     },
@@ -48657,6 +48661,10 @@
     },
     {
       "path": "tests_v9/test_rag_fixture_roundtrip.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_rag_healthz_gateway_alias.py",
       "kind": "tests"
     },
     {
@@ -97246,6 +97254,24 @@
       ]
     },
     {
+      "test": "tests_v9/test_notification_ws_auth_ack.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "agents/notification/agent.py",
+          "kind": "loader",
+          "line": 47
+        },
+        {
+          "source": "agents/notification/agent.py",
+          "kind": "source_read",
+          "line": 48
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_nutrient_ledger_worker_revalidation.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -99753,8 +99779,10 @@
     },
     {
       "test": "tests_v9/test_rag_live_parity_probe.py",
-      "bounded": true,
-      "unbounded_reasons": [],
+      "bounded": false,
+      "unbounded_reasons": [
+        "subprocess"
+      ],
       "edges": [
         {
           "source": "scripts/architecture/rag_live_parity_probe.py",

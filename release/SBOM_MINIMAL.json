@@ -485,7 +485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8f6e46fc1c9b25a030075585ec364eb425cbdc6dd2f2de29160f7e2f7abccfb9"
+          "content": "d57cafba83e0dfc2abaa4e5a207e6e46056720d7cb144d1b79e8a2083f8d2e26"
         }
       ],
       "name": "frontend/nginx.conf",
@@ -5495,7 +5495,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "153ec86092dd5ea9070f306c6c124142bb92314dfd819d8906fccbc0e34521b6"
+          "content": "7e59353a1d7e6d331bf21e951596c3bd32a87c65025646a5314c296a232e9d62"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
