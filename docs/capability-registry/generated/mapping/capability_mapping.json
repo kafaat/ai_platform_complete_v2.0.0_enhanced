@@ -84711,114 +84711,110 @@
         {
           "source": "services/weather-service/canonical_weather_state.py",
           "kind": "import",
-          "line": 603
+          "line": 621
         },
         {
           "source": "services/weather-service/et0.py",
           "kind": "import",
-          "line": 570
+          "line": 580
         },
         {
           "source": "services/weather-service/open_meteo.py",
           "kind": "import",
-          "line": 605
+          "line": 623
         }
       ],
       "unresolved": [
         {
-          "line": 60,
+          "line": 74,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 86,
+          "line": 100,
           "import": "api.canonical_root_zone_profile"
         },
         {
-          "line": 126,
+          "line": 140,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 168,
+          "line": 182,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 187,
+          "line": 201,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 218,
+          "line": 232,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 238,
+          "line": 252,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 258,
+          "line": 272,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 271,
+          "line": 285,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 296,
+          "line": 310,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 343,
+          "line": 357,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 358,
+          "line": 372,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 373,
+          "line": 387,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 388,
+          "line": 402,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 400,
+          "line": 414,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 401,
+          "line": 415,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 419,
+          "line": 433,
           "import": "api.routers.irrigation_mpc"
         },
         {
-          "line": 420,
+          "line": 434,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 502,
+          "line": 516,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 503,
+          "line": 517,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 600,
+          "line": 618,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 636,
+          "line": 654,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 723,
-          "import": "api.routers.irrigation_mpc"
-        },
-        {
-          "line": 732,
+          "line": 738,
           "import": "api.routers.irrigation_mpc"
         },
         {
@@ -84826,27 +84822,31 @@
           "import": "api.routers.irrigation_mpc"
         },
         {
-          "line": 796,
+          "line": 762,
           "import": "api.routers.irrigation_mpc"
         },
         {
-          "line": 841,
+          "line": 811,
+          "import": "api.routers.irrigation_mpc"
+        },
+        {
+          "line": 856,
           "import": "api"
         },
         {
-          "line": 890,
+          "line": 905,
           "import": "api.routers.irrigation_mpc"
         },
         {
-          "line": 986,
+          "line": 1001,
           "import": "api"
         },
         {
-          "line": 1009,
+          "line": 1024,
           "import": "api.routers.irrigation_mpc"
         },
         {
-          "line": 1053,
+          "line": 1068,
           "import": "api.canonical_water_state"
         }
       ]
