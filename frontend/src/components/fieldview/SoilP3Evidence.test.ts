@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { scopedP3Evidence, scopedReclamationEconomics, scopedReferenceProfile, reclamationOwnerSourceStatus, reclamationDrainageCostBasis } from './SoilP3Evidence';
+import { currentP3Evidence, scopedP3Evidence, scopedReclamationEconomics, scopedReferenceProfile, reclamationOwnerSourceStatus, reclamationDrainageCostBasis } from './SoilP3Evidence';
 
 describe('stored P3 evidence scope', () => {
   const assessment = { product_id: 'synthetic-p3', tenant_id: 'a', field_id: 'f' };
@@ -156,5 +156,29 @@ describe('stored drainage cost basis in the economics card', () => {
     it('reports the historical planning basis without asserting approval: ' + index, () => {
       expect(reclamationDrainageCostBasis({ provenance })).toBe(expected);
     });
+  });
+});
+
+
+describe('render-time owner assessment scope', () => {
+  const assessment = { product_id: 'dap-a', tenant_id: 'tenant-a', field_id: 'pivot-a' };
+  const ready = { data: assessment, isError: false, isFetching: false, isPlaceholderData: false };
+  it('accepts current scoped drainage or reclamation evidence', () => {
+    expect(currentP3Evidence(ready, 'tenant-a', 'pivot-a')).toEqual(assessment);
+  });
+  it('withholds cached evidence that does not belong to the current field or tenant', () => {
+    expect(currentP3Evidence(ready, 'tenant-b', 'pivot-a')).toBeNull();
+    expect(currentP3Evidence(ready, 'tenant-a', 'pivot-b')).toBeNull();
+    expect(currentP3Evidence({ ...ready, data: { ...assessment, product_id: '' } }, 'tenant-a', 'pivot-a')).toBeNull();
+  });
+  it('withholds placeholder, in-flight, erroneous and absent assessment data', () => {
+    for (const query of [
+      { ...ready, isPlaceholderData: true },
+      { ...ready, isFetching: true },
+      { ...ready, isError: true },
+      { ...ready, data: undefined },
+    ]) {
+      expect(currentP3Evidence(query, 'tenant-a', 'pivot-a')).toBeNull();
+    }
   });
 });
