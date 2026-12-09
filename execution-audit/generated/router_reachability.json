@@ -82,7 +82,7 @@
     },
     {
       "kind": "app",
-      "line": 94,
+      "line": 95,
       "module": "services.ai_agronomist.main",
       "node_id": "services.ai_agronomist.main:app",
       "route_count": 13,
@@ -1063,7 +1063,7 @@
     },
     {
       "kind": "router",
-      "line": 56,
+      "line": 55,
       "module": "services.sahool-platform.api.routers.etc_dual",
       "node_id": "services.sahool-platform.api.routers.etc_dual:router",
       "route_count": 1,
@@ -1441,7 +1441,7 @@
     },
     {
       "kind": "router",
-      "line": 89,
+      "line": 88,
       "module": "services.sahool-platform.api.routers.irrigation_recommendation",
       "node_id": "services.sahool-platform.api.routers.irrigation_recommendation:router",
       "route_count": 2,
@@ -2511,7 +2511,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 81,
+  "include_edge_count": 79,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2844,24 +2844,6 @@
       "prefix": null,
       "resolved": false,
       "source": "services.sahool-platform.tests.test_indicator_observations_route:<dynamic-source>",
-      "target": null
-    },
-    {
-      "expression": "irrigation_route.router",
-      "line": 95,
-      "module": "services/sahool-platform/tests/test_irrigation_calibration_finite_inputs.py",
-      "prefix": null,
-      "resolved": false,
-      "source": "services.sahool-platform.tests.test_irrigation_calibration_finite_inputs:<dynamic-source>",
-      "target": null
-    },
-    {
-      "expression": "calibration_route.router",
-      "line": 96,
-      "module": "services/sahool-platform/tests/test_irrigation_calibration_finite_inputs.py",
-      "prefix": null,
-      "resolved": false,
-      "source": "services.sahool-platform.tests.test_irrigation_calibration_finite_inputs:<dynamic-source>",
       "target": null
     },
     {
@@ -3243,7 +3225,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "182fff13e03d31fc1eca26b930c4c48f7495a8a2614dd7c36c42d6cb9558a5c7",
+  "inventory_sha256": "91abcc995baa2321c81087383ccf3435134249d0e4bb2a6186569f72156bd8e5",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -4149,7 +4131,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 56,
+      "line": 55,
       "module": "services.sahool-platform.api.routers.etc_dual",
       "node_id": "services.sahool-platform.api.routers.etc_dual:router",
       "route_count": 1,
@@ -4569,7 +4551,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 89,
+      "line": 88,
       "module": "services.sahool-platform.api.routers.irrigation_recommendation",
       "node_id": "services.sahool-platform.api.routers.irrigation_recommendation:router",
       "route_count": 2,
@@ -5644,7 +5626,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 75,
+  "unresolved_include_count": 73,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5917,22 +5899,6 @@
       "module": "services.sahool-platform.tests.test_indicator_observations_route",
       "source": null,
       "target_expression": "mod.router"
-    },
-    {
-      "classification": "review_only_dynamic_or_unresolved_include",
-      "file": "services/sahool-platform/tests/test_irrigation_calibration_finite_inputs.py",
-      "line": 95,
-      "module": "services.sahool-platform.tests.test_irrigation_calibration_finite_inputs",
-      "source": null,
-      "target_expression": "irrigation_route.router"
-    },
-    {
-      "classification": "review_only_dynamic_or_unresolved_include",
-      "file": "services/sahool-platform/tests/test_irrigation_calibration_finite_inputs.py",
-      "line": 96,
-      "module": "services.sahool-platform.tests.test_irrigation_calibration_finite_inputs",
-      "source": null,
-      "target_expression": "calibration_route.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",
