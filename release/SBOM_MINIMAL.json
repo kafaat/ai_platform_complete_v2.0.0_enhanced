@@ -1585,6 +1585,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "6b0c444dc87c1a2ae4435d6ef0e90e8f76429895ea59d40f91073f18724cbe73"
+        }
+      ],
+      "name": "frontend/src/components/fieldview/EnergyLifecycleComparison.reload.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "39927b15a780173b8dbb3cab8891243f705c59878d83cb0f76d0dafe8db3eb2f"
         }
       ],
