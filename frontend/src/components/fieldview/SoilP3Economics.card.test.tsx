@@ -86,3 +86,21 @@ describe('stored economics in the field card', () => {
     expect(screen.getByText(/لا جدوى محفوظة متاحة/)).toBeTruthy();
   });
 });
+
+describe('owner source readback label', () => {
+  // Lab 1795-v2 FS4: each readback status must render its own label text.
+  const digest = 'a'.repeat(64);
+  it.each([
+    ['changed', /تغير المصدر منذ الحساب — يلزم إعادة التقييم/],
+    ['matched_at_read', /تطابق المصدر وقت القراءة فقط/],
+    ['missing', /المصدر غير موجود عند القراءة/],
+    ['bogus', /مطابقة المصدر غير مثبتة/],
+  ])('renders the %s status', (status, label) => {
+    fixture.economics = product({
+      gypsum_quantity_source: { ...source, assessment_content_digest: digest },
+      owner_source_readback: { gypsum_quantity_source: status },
+    });
+    render(<SoilP3Evidence fieldId="field-a" />);
+    expect(screen.getByTestId('soil-p3-readback-gypsum_quantity_source').textContent).toMatch(label);
+  });
+});
