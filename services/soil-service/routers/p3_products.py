@@ -11,6 +11,7 @@ from fastapi import APIRouter, Header, HTTPException
 from p3_products import (
     AnalogCohortConflict,
     DrainageNeedConflict,
+    bind_reclamation_gypsum,
     build_analog_field_product,
     build_drainage_assessment,
     build_mobile_visual_observation,
@@ -169,7 +170,27 @@ async def economics(
     field_id: str, payload: ReclamationEconomicsRequest, x_agent_token: str = Header(None)
 ):
     t = await _scope(field_id, payload, x_agent_token)
-    p = build_reclamation_economics(payload)
+    effective = payload
+    identity = payload.model_dump(mode="json")
+    version = "reclamation-economics-v1"
+    evidence = None
+    if payload.expected_reclamation_assessment_id is not None:
+        stored = await p3_store.latest(
+            main._pool, table="soil_reclamation_assessments", tenant_id=t, field_id=field_id
+        )
+        try:
+            effective, evidence = bind_reclamation_gypsum(payload, stored)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        evidence["assessment_content_digest"] = _identity(stored)
+        identity = {
+            "request": identity,
+            "assessment_content_digest": evidence["assessment_content_digest"],
+        }
+        version = "reclamation-economics-owner-gypsum-v1"
+    p = build_reclamation_economics(effective)
+    if evidence is not None:
+        p.provenance["gypsum_quantity_source"] = evidence
     return await p3_store.save(
         main._pool,
         table="soil_reclamation_economics",
@@ -178,8 +199,8 @@ async def economics(
         tenant_id=t,
         field_id=field_id,
         product_type="reclamation_economics",
-        version="reclamation-economics-v1",
-        identity_hash=_identity(payload.model_dump(mode="json")),
+        version=version,
+        identity_hash=_identity(identity),
         payload=p.model_dump(mode="json"),
     )
 
