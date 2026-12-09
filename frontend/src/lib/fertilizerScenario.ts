@@ -99,7 +99,10 @@ function matchesDistrictCalibration(response: FertilizerScenarioResponse, input:
     (c.locally_calibrated ? ['district_variety', 'district_generic'].includes(c.tier) : c.tier === 'card_baseline') &&
     Number.isFinite(c.seasonal_demand_factor) && c.seasonal_demand_factor > 0 &&
     (c.locally_calibrated || c.seasonal_demand_factor === 1) &&
-    Array.isArray(c.sources) && c.sources.every(s => typeof s === 'string' && !!s.trim());
+    // The catalog always emits the crop-card reference, plus the validated regional source.
+    Array.isArray(c.sources) && c.sources.length >= (c.locally_calibrated ? 2 : 1) &&
+    c.sources.every(s => typeof s === 'string' && !!s.trim()) &&
+    (c.tier !== 'district_variety' || !!d.cultivar);
 }
 
 export function acceptedFertilizerEstimate(

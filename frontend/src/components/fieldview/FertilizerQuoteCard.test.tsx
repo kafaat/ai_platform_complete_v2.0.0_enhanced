@@ -185,7 +185,7 @@ describe('regional planning to quote evidence', () => {
   const calibration = {
     status: 'resolved', district_id: 'fixture_district', crop: 'wheat', variety_requested: null,
     tier: 'district_generic', calibration_status: 'validated', locally_calibrated: true,
-    seasonal_demand_factor: 1.2, sources: ['fixture:calibration'],
+    seasonal_demand_factor: 1.2, sources: ['fixture:crop-card', 'fixture:calibration'],
   };
   const districtQuote = { ...quote, inputs: { ...quote.inputs, planning: districtPlanning },
     district_calibration: calibration, source_digest_scope: 'inputs_and_district_calibration' };
@@ -256,7 +256,9 @@ describe('regional planning to quote evidence', () => {
     }, { expectedAuthScope: scope });
   });
   it.each([
-    { district_calibration: { ...calibration, sources: ['fixture:replacement'] } },
+    { district_calibration: { ...calibration, sources: ['fixture:crop-card', 'fixture:replacement'] } },
+    { district_calibration: { ...calibration, sources: ['fixture:crop-card'] } },
+    { district_calibration: { ...calibration, sources: [] } },
     { source_digest_scope: undefined },
     { product_kg: districtQuote.product_kg + 1, quoted_cost: (districtQuote.product_kg + 1) * 2 },
     { quoted_cost: districtQuote.quoted_cost + 1 },

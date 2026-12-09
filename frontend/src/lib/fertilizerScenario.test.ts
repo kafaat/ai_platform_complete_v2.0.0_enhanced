@@ -40,7 +40,7 @@ describe('district-bound fertilizer planning', () => {
   const calibration = {
     status: 'resolved', district_id: 'fixture_district', crop: 'wheat', variety_requested: 'fixture_variety',
     tier: 'district_variety', calibration_status: 'validated', locally_calibrated: true,
-    seasonal_demand_factor: 1.2, sources: ['fixture:calibration'], stages: [{ stage: 'initial' }],
+    seasonal_demand_factor: 1.2, sources: ['fixture:crop-card', 'fixture:calibration'], stages: [{ stage: 'initial' }],
   };
   const response = {
     status: 'estimated', inputs: JSON.parse(JSON.stringify(input)), district_calibration: calibration,
@@ -64,8 +64,25 @@ describe('district-bound fertilizer planning', () => {
       expect(acceptedFertilizerEstimate({ ...response, district_calibration: { ...calibration, crop } }, input)).toBeNull();
     },
   );
+  it.each([[], ['fixture:crop-card']])('rejects validated calibration without both source entries: %j', sources => {
+    expect(acceptedFertilizerEstimate({ ...response, district_calibration: { ...calibration, sources } }, input)).toBeNull();
+  });
+  it('requires crop-card provenance for an uncalibrated baseline', () => {
+    const baseline = { ...calibration, tier: 'card_baseline', calibration_status: 'uncalibrated',
+      locally_calibrated: false, seasonal_demand_factor: 1, sources: ['fixture:crop-card'] };
+    expect(acceptedFertilizerEstimate({ ...response, district_calibration: baseline }, input)).toEqual(response.estimate);
+    expect(acceptedFertilizerEstimate({ ...response, district_calibration: { ...baseline, sources: [] } }, input)).toBeNull();
+  });
+  it('refuses a variety-specific calibration without a requested cultivar', () => {
+    const generic = buildFertilizerScenario({ ...form, district_id: 'fixture_district', crop: 'wheat' })!;
+    const result = { ...response, inputs: generic, district_calibration: { ...calibration, variety_requested: null } };
+    expect(acceptedFertilizerEstimate(result, generic)).toBeNull();
+    expect(acceptedFertilizerEstimate({ ...result, district_calibration: {
+      ...result.district_calibration, tier: 'district_generic',
+    } }, generic)).toEqual(response.estimate);
+  });
   it('rejects changed source evidence while allowing JSON object key reordering', () => {
-    expect(sameFertilizerEvidence(calibration, { ...calibration, sources: ['fixture:new'] })).toBe(false);
+    expect(sameFertilizerEvidence(calibration, { ...calibration, sources: ['fixture:crop-card', 'fixture:new'] })).toBe(false);
     expect(sameFertilizerEvidence(calibration, Object.fromEntries(Object.entries(calibration).reverse()))).toBe(true);
   });
 });
