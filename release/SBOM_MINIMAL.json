@@ -1585,7 +1585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e5167668f035f92a06e4bb154c011db65a2dce4309f4adc9fa3678861ecf6094"
+          "content": "39927b15a780173b8dbb3cab8891243f705c59878d83cb0f76d0dafe8db3eb2f"
         }
       ],
       "name": "frontend/src/components/fieldview/EnergyLifecycleComparison.tsx",
@@ -18035,7 +18035,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4ebb4596d94c74ddee198067f4e1dc977c6995dee332c85d7bcbd83a7aa9a4d7"
+          "content": "fc797e6784481bf38f6c5923be0a5864cce20d1c4a15e556c63be59869d7725b"
         }
       ],
       "name": "mobile/sahool_app/test/features/irrigation/water_ledger_test.dart",
