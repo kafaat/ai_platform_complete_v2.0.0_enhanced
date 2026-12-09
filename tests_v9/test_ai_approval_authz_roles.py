@@ -283,3 +283,17 @@ def test_visible_pending_never_matches_an_empty_requester():
     records = [_record("apr_service", requested_by=None), _record("apr_blank", requested_by="")]
     assert A.visible_pending(records, "", "farmer") == []
     assert A.visible_pending(records, "  ", None) == []
+
+
+def test_a_user_literally_named_none_does_not_read_service_records(client):
+    """requested_by=None must not stringify to 'None' and match a user of that id (lab V10)."""
+    _seed_pending_queue()
+    for user in ("None", "none"):
+        assert _pending_ids(client, user, "farmer") == []
+    assert A.visible_pending([_record("apr_service", requested_by=None)], "None", None) == []
+
+
+def test_visible_pending_matches_a_padded_user_id_to_its_stamped_requester():
+    """stamp_requester strips the id; the read side must compare the stripped id too (lab V9)."""
+    records = [_record("apr_farmer", requested_by="farmer-9")]
+    assert [r["id"] for r in A.visible_pending(records, "  farmer-9 ", "farmer")] == ["apr_farmer"]
