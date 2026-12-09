@@ -3342,7 +3342,7 @@
         "GET /api/v1/recommendations/{rec_id} @ services/sahool-platform/api/routers/recommendations.py:748",
         "GET /api/v1/weather/action-recommendation @ services/sahool-platform/api/routers/weather.py:2399",
         "POST /api/v1/fields/{field_id}/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:191",
-        "POST /api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:694",
+        "POST /api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:696",
         "POST /api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:433",
         "POST /api/v1/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:103",
         "POST /api/v1/recommendations/outcomes @ services/sahool-platform/api/routers/recommendations.py:577",
@@ -6360,6 +6360,7 @@
         "tests_v9/test_platform_revocation_unverifiable_fail_closed.py",
         "tests_v9/test_secret_enforcement_guard_v21.py",
         "tests_v9/test_secret_guard.py",
+        "tests_v9/test_secret_history_fixture_controls_workflow.py",
         "tests_v9/test_services_rs256_production_guard.py",
         "tests_v9/test_tile_mask_fail_closed_v29_8.py",
         "tests_v9/test_video_zlm_secret_not_logged.py",
@@ -6394,7 +6395,7 @@
           "path": "shared/security/secret_guard.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=0, tests=16, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=0, tests=17, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,

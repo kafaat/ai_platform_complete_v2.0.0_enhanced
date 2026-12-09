@@ -20,6 +20,13 @@
       ],
       "purpose": "تراكبُ تطوير: environment فقط (soft-fail + كوكي HTTP) فوق v9."
     },
+    "docker-compose.path3-verification.yml": {
+      "role": "overlay",
+      "consumers": [
+        "scripts/ci/path3_runtime_activation.py"
+      ],
+      "purpose": "تراكب PATH-3 فقط: يثبّت صور أدوات التحقق ويلغي أسماء الحاويات ومنافذ المضيف المشتركة أثناء القياس المعزول."
+    },
     "docker-compose.production.yml": {
       "role": "overlay",
       "consumers": [

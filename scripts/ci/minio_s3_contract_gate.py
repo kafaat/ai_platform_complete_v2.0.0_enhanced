@@ -24,6 +24,12 @@ from pathlib import Path
 
 import yaml
 
+try:
+    from .compose_yaml import DataLoader
+except ImportError:  # Direct execution or loading the script by its file path.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from compose_yaml import DataLoader
+
 # GUARD-DIES-PRINTING-ITS-OWN-SUCCESS-UNDER-C-LOCALE-01: مخرَجُ هذا السكربت عربيّ،
 # و`print` يُرمّز بلغة الآلة. فتحت `LC_ALL=C` كان يحسب **صحيحاً** ثمّ يموت وهو يطبع
 # نتيجته (UnicodeEncodeError) ⇒ خروجٌ بغير صفر يُقرَأ حجباً وهو قد مرّ.
@@ -546,7 +552,7 @@ def main() -> int:
     # file (an overlay merged with -f can add networks or ports to sahool-minio).
     isolation: list[str] = []
     for cf in sorted(ROOT.glob("docker-compose*.yml")):
-        doc = yaml.safe_load(cf.read_text(encoding="utf-8"))
+        doc = yaml.load(cf.read_text(encoding="utf-8"), Loader=DataLoader)
         isolation += storage_network_errors(doc, cf.name, base=cf == COMPOSE)
     if isolation:
         fail("MinIO network isolation broken:\n  " + "\n  ".join(isolation))

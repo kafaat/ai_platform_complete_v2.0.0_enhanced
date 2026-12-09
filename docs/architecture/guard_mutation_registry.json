@@ -3390,6 +3390,34 @@
           "why": "The shared operational policy must require vector-schema parity, never the deprecated wide label."
         }
       ]
+    },
+    "scripts/ci/path3_environment_preflight.py": {
+      "$counterexample": "PATH3-RUNTIME-PRODUCER-BINDINGS-INCOMPLETE-01: on main dca551603de623dfc78691ff6f0bc63705c06d75 the runtime-producer job of path3-runtime-verification.yml bound 5 of the 58 Compose variables that docker-compose.v9.yml requires. Running this preflight in static mode against main's workflow (sha256 284ed0b754596746…) and main's docker-compose.v9.yml returns PATH3_PREFLIGHT_BLOCKED required=58 missing_bindings=53 errors=59 (55 producer_binding_missing, namely the 53 missing Compose variables plus COMPOSE_PROJECT_NAME and SAHOOL_ENV that the workflow contract requires, + 4 retired_alias_present: JWT_SECRET_KEY, NATS_PASSWORD, NATS_USER, POSTGRES_PASSWORD), rc=2. Without the gate the stack would start with unset secrets and the run would fail late, or pass on legacy aliases.",
+      "$impact": "merge",
+      "$positive_witness": "test_complete_static_contract_passes_without_environment_values",
+      "mutations": [
+        {
+          "expect": "test_missing_canonical_binding_is_not_supplied_by_legacy_alias",
+          "find": "            error(\"producer_binding_missing\", name)",
+          "replace": "            pass  # mutated: a missing producer binding is silent",
+          "why": "A required Compose variable absent from the producer job must be reported, not supplied by a legacy alias."
+        }
+      ],
+      "test": "tests/architecture/test_path3_environment_preflight.py"
+    },
+    "scripts/ci/path3_evidence_bundle.py": {
+      "$counterexample": "Security commitment, before any incident: the trusted signer extracts a tar.gz produced on the self-hosted runtime host, so the archive is untrusted input crossing a trust boundary. Unchecked tar extraction allows path traversal, links and special files (the CVE-2007-4559 class) and lets a forged checksum list vouch for altered evidence. The lab measured 21 of 21 hostile bundles rejected with no write outside the destination (lab #402, receipt 1787-v1).",
+      "$impact": "release",
+      "$positive_witness": "test_valid_canonical_bundle_extracts_exact_bytes_without_archive_permissions",
+      "mutations": [
+        {
+          "expect": "test_checksum_records_must_equal_the_exact_evidence_set",
+          "find": "            raise BundleError(\"evidence_checksum_mismatch\")",
+          "replace": "            pass  # mutated: accept evidence whose digest differs from its checksum record",
+          "why": "Evidence bytes that do not match their checksum record must be rejected before the signer sees them."
+        }
+      ],
+      "test": "tests/architecture/test_path3_evidence_bundle.py"
     }
   },
   "gap": "GUARDS-WITHOUT-A-PLANTED-DEFECT-01",
@@ -6813,6 +6841,28 @@
           "why": "A synthetic tree without the canonical fingerprint must be rejected even when no foreign formulas exist."
         }
       ]
+    },
+    "gitleaks_fixture_guard.py": {
+      "test": "tests_v9/test_gitleaks_fixture_guard.py",
+      "mutations": [
+        {
+          "find": "        missing = sorted(expected - observed)",
+          "replace": "        missing = []",
+          "expect": "test_empty_report_with_finding_code_still_fails_missing_controls",
+          "why": "إسقاط الضوابط السلبية الغائبة يقبل تقرير ماسح فارغاً رغم رمز العثور 2، فيصير غياب القياس PASS. الاختبار المسمّى يرفضه؛ قياس كشف الأسرار الفعلي مستقل ويستعمل Gitleaks 8.30.1 في Secret History Scan."
+        }
+      ]
+    },
+    "secret_history_scan_guard.py": {
+      "test": "tests_v9/test_secret_history_fixture_controls_workflow.py",
+      "mutations": [
+        {
+          "find": "    errors.extend(fixture_control_errors(text))",
+          "replace": "    pass",
+          "expect": "test_secret_history_guard_rejects_weakened_fixture_control_execution",
+          "why": "تعطيل فحص بنية تنفيذ ضوابط الأسرار يسمح بتجاوزها بشرط على الخطوة أو الوظيفة، أو تجاهل الفشل، أو صدى أمر، أو ترتيب خاطئ. الشواهد السلوكية السبعة ترفض كل إضعاف حتى مع بقاء نصوص التوافق في التعليقات."
+        }
+      ]
     }
   },
   "schema_version": "sahool.guard-mutation-registry.v1",
@@ -6906,7 +6956,6 @@
     "runtime_container_deep_contract_guard.py": "سابق للآليّة — لم تُقَس تغطيته",
     "runtime_replay_guard.py": "سابق للآليّة — لم تُقَس تغطيته",
     "scene_provenance_ui_guard.py": "سابق للآليّة — لم تُقَس تغطيته",
-    "secret_history_scan_guard.py": "سابق للآليّة — لم تُقَس تغطيته",
     "service_dependency_conflict_guard.py": "سابق للآليّة — لم تُقَس تغطيته",
     "soil_canonical_store_guard.py": "سابق للآليّة — لم تُقَس تغطيته",
     "soil_full_chain_guard.py": "سابق للآليّة — لم تُقَس تغطيته",
@@ -6930,7 +6979,7 @@
     "waiver_expiry_guard.py": "سابق للآليّة — لم تُقَس تغطيته",
     "weather_hourly_etc_wx_i1_guard.py": "سابق للآليّة — لم تُقَس تغطيته"
   },
-  "unmutated_debt_ceiling": 111,
+  "unmutated_debt_ceiling": 110,
   "why_a_named_expect_and_not_just_red": "«سقط شيء ما» يمرّ على طفرة كسرت الاستيراد لا القاعدة — فالطفرة تُثبِت نفسها بسقوط الاختبار **المُسمّى**.",
   "why_having_a_test_is_not_evidence": "أكثر من ثلثي حرّاس هذا المستودع لهم ملفّ اختبار، وكان أخضر طوال الوقت الذي كان فيه ثلاثة منهم عُمياً عمّا وُجِدوا له. اختبار الحارس المعتاد يقيس أنّه **يمرّ على شجرة سليمة** — وهي خاصّيّة يُحقّقها حارسٌ لا يفعل شيئاً على الإطلاق. فالوجود ليس قياساً، والقياس هو زرع العطل."
 }

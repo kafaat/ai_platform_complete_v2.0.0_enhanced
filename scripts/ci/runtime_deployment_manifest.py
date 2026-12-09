@@ -12,6 +12,11 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+try:
+    from .prepare_attested_runtime_images import REF, validate_manifest
+except ImportError:  # Direct execution: python scripts/ci/runtime_deployment_manifest.py
+    from prepare_attested_runtime_images import REF, validate_manifest
+
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "runtime-verification/generated/functional_deployment_manifest.json"
 SERVICES = {
@@ -30,31 +35,36 @@ def run(args: list[str]) -> str:
 def inspect(
     compose_args: list[str], compose_service: str, expected_image: str | None = None
 ) -> dict:
+    if not isinstance(expected_image, str) or not REF.fullmatch(expected_image):
+        raise ValueError("attested_image_reference_required")
     cid = run(compose_args + ["ps", "-q", compose_service])
     if not cid:
         raise ValueError(f"{compose_service}: running container not found")
-    obj = json.loads(run(["docker", "inspect", cid]))[0]
+    obj = json.loads(run(["docker", "container", "inspect", cid]))[0]
     image_id = str(obj.get("Image") or "")
-    labels = (obj.get("Config") or {}).get("Labels") or {}
-    repo_digests = list(obj.get("RepoDigests") or [])
-    registry_digest = ""
-    if expected_image:
-        if expected_image not in repo_digests:
-            raise ValueError(
-                f"{compose_service}: running image does not match attested pull-by-digest reference"
-            )
-        registry_digest = expected_image.rsplit("@", 1)[1]
     if not DIGEST_RE.fullmatch(image_id):
-        raise ValueError(f"{compose_service}: invalid Docker image ID {image_id!r}")
+        raise ValueError(f"{compose_service}: invalid Docker image ID")
+    # Container labels may be overridden at create time, and containers have no
+    # RepoDigests field. Read the immutable image config by the running image ID.
+    image = json.loads(run(["docker", "image", "inspect", image_id]))[0]
+    if image.get("Id") != image_id:
+        raise ValueError(f"{compose_service}: Docker image config identity mismatch")
+    labels = (image.get("Config") or {}).get("Labels") or {}
+    repo_digests = list(image.get("RepoDigests") or [])
+    if expected_image not in repo_digests:
+        raise ValueError(
+            f"{compose_service}: running image does not match attested pull-by-digest reference"
+        )
+    registry_digest = expected_image.rsplit("@", 1)[1]
     return {
         "compose_service": compose_service,
         "container_id": cid,
         "service": str(labels.get("io.sahool.service") or ""),
         "git_sha": str(labels.get("org.opencontainers.image.revision") or ""),
         "build_id": str(labels.get("io.sahool.build-id") or ""),
-        "image_digest": registry_digest or image_id,
+        "image_digest": registry_digest,
         "docker_config_digest": image_id,
-        "registry_reference": expected_image or "",
+        "registry_reference": expected_image,
         "source_repository": str(labels.get("org.opencontainers.image.source") or ""),
         "source_ref": str(labels.get("org.opencontainers.image.ref.name") or ""),
         "identity_source": "docker-inspect-oci-config",
@@ -65,26 +75,23 @@ def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--tested-sha", required=True)
     p.add_argument("--compose-file", action="append", required=True)
-    p.add_argument("--image-manifest")
+    p.add_argument("--image-manifest", required=True)
     p.add_argument("--output", default=str(OUT))
     a = p.parse_args(argv)
     if not SHA_RE.fullmatch(a.tested_sha):
         print("tested SHA must be full 40-char lowercase hex", file=sys.stderr)
         return 1
-    compose_args = ["docker", "compose"]
+    compose_args = ["docker", "compose", "--env-file", "/dev/null"]
     for f in a.compose_file:
         compose_args += ["-f", f]
     entries = {}
-    expected = {}
-    if a.image_manifest:
-        try:
-            im = json.loads(Path(a.image_manifest).read_text(encoding="utf-8"))
-            if im.get("source_sha") != a.tested_sha:
-                raise ValueError("attested image manifest SHA mismatch")
-            expected = {k: v.get("image", "") for k, v in im.get("images", {}).items()}
-        except Exception as ex:
-            print(f"image manifest invalid: {ex}", file=sys.stderr)
-            return 1
+    try:
+        im = json.loads(Path(a.image_manifest).read_text(encoding="utf-8"))
+        images = validate_manifest(im, a.tested_sha)
+        expected = {service: images[service]["image"] for service in SERVICES}
+    except (OSError, UnicodeError, ValueError, TypeError):
+        print("image_manifest_invalid", file=sys.stderr)
+        return 1
     try:
         for service, compose_service in SERVICES.items():
             x = inspect(compose_args, compose_service, expected.get(service))

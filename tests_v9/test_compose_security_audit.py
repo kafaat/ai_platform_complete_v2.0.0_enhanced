@@ -17,13 +17,15 @@ pytestmark = [pytest.mark.unit, pytest.mark.security]
 
 yaml = pytest.importorskip("yaml")
 
+from scripts.ci.compose_yaml import DataLoader  # noqa: E402
+
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 
 
 def _docs():
     for f in sorted(glob.glob(os.path.join(ROOT, "docker-compose*.yml"))):
         with open(f, encoding="utf-8") as fh:
-            doc = yaml.safe_load(fh)
+            doc = yaml.load(fh, Loader=DataLoader)
         if isinstance(doc, dict):
             yield os.path.basename(f), doc
 

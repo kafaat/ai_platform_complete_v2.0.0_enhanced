@@ -19,6 +19,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts.ci.compose_yaml import DataLoader
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,7 +44,7 @@ def _load_compose_services() -> tuple[set[str], dict[str, int]]:
     ports: dict[str, int] = {}
     for comp in ROOT.glob("docker-compose*.yml"):
         try:
-            doc = yaml.safe_load(comp.read_text(encoding="utf-8")) or {}
+            doc = yaml.load(comp.read_text(encoding="utf-8"), Loader=DataLoader) or {}
         except yaml.YAMLError:
             continue
         for name, spec in (doc.get("services") or {}).items():
@@ -100,7 +102,7 @@ def _scan_compose_env() -> list[tuple[str, str, str, int]]:
         if not comp.exists():
             continue
         try:
-            doc = yaml.safe_load(comp.read_text(encoding="utf-8")) or {}
+            doc = yaml.load(comp.read_text(encoding="utf-8"), Loader=DataLoader) or {}
         except yaml.YAMLError:
             continue
         for svc, spec in (doc.get("services") or {}).items():

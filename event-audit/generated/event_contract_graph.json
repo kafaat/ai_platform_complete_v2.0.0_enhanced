@@ -238,7 +238,7 @@
           "dynamic_expr": null,
           "file": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "producer",
-          "line": 448,
+          "line": 515,
           "queue": null,
           "resolution": "literal",
           "subject": "sahool.dlq.canonical_execution_learning"
@@ -275,7 +275,7 @@
           "dynamic_expr": null,
           "file": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "consumer",
-          "line": 134,
+          "line": 165,
           "queue": null,
           "resolution": "module_constant_loop",
           "subject": "sahool.events.agronomy.projection.requested"
@@ -294,7 +294,7 @@
           "dynamic_expr": null,
           "file": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "consumer",
-          "line": 134,
+          "line": 165,
           "queue": null,
           "resolution": "module_constant_loop",
           "subject": "sahool.events.irrigation.execution.completed"
@@ -313,7 +313,7 @@
           "dynamic_expr": null,
           "file": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "consumer",
-          "line": 134,
+          "line": 165,
           "queue": null,
           "resolution": "module_constant_loop",
           "subject": "sahool.events.season.closed"
