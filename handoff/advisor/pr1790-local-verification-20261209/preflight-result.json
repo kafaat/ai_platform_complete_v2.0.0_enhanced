@@ -1,0 +1,35 @@
+{
+  "pr_url": "https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1790",
+  "published_branch": "claude/advisor-repairs-20261209",
+  "started_at": "2026-12-08T23:50:59.632733+00:00",
+  "source_commit": "87f26845f1b3f06c878c0eef56400dd447126c1d",
+  "source_tree": "bdccb50212cf1bc43d9ef41091f49075a75e7944",
+  "base_sha": "ae5d314044e051357fb6ecf2ba5fb2cd81a636d1",
+  "reviewed_sha": "8b7e7067243c11e33854060671ee8f63a580a2cb",
+  "command": [
+    "bash",
+    "scripts/ci/preflight.sh",
+    "--no-fetch",
+    "--pr-body-file",
+    "/workspace/scratch/ed57cafa642a/repair-notes/followup-pr1790-published-body-20261209.md"
+  ],
+  "status": "COMPLETED",
+  "node_options": "--max-old-space-size=384 --max-semi-space-size=2 --v8-pool-size=1",
+  "npm_config_offline": "true",
+  "environment_reason": "Recovered executor now has about 9 GiB host available memory. One unchanged full TypeScript check passed at1536MiB and one unchanged native execution-audit check passed with default Python allocator. This fresh full default preflight retains the previously verified384MiB ESLint setting. No source script, pytest selection, guard or threshold changed.",
+  "prior_terminal_attempt": "preflight-handoff-20261209-result.json",
+  "prior_interrupted_attempts": [
+    "preflight-final.log",
+    "preflight-final-resumed.log"
+  ],
+  "pr_body_sha256": "417e6efcfd1964133f5c61517ab82d8e0947229f0690a820eac0fb642bbd7966",
+  "pid": 27,
+  "ended_at": "2026-12-09T00:32:49.171598+00:00",
+  "exit_code": 0,
+  "source_commit_after": "87f26845f1b3f06c878c0eef56400dd447126c1d",
+  "source_tree_after": "bdccb50212cf1bc43d9ef41091f49075a75e7944",
+  "source_status_after": "",
+  "pr_body_sha256_after": "417e6efcfd1964133f5c61517ab82d8e0947229f0690a820eac0fb642bbd7966",
+  "pr_body_invariant": true,
+  "source_invariant": true
+}

@@ -1,0 +1,136 @@
+═══ preflight (default) — أساس المقارنة: ae5d314044e051357fb6ecf2ba5fb2cd81a636d1 ═══
+preflight: Python 3.12.16 (/workspace/scratch/89b4c24a08eb/continuation_20261208/runtime/python-ci/bin/python3)
+preflight: pytest 9.2.0
+── ٠) قاعدة المقارنة وحداثة الفرع
+   ✓ base=ae5d314044e051357fb6ecf2ba5fb2cd81a636d1 merge-base=ae5d3140 behind=0
+── ٠أ) عقد المتطلّبات (docs/architecture/preflight_required.json)
+   ✓ كلّ ما يُعلِنه العقد موجود
+── ٠ب) الفهرس قبل التوليد
+   ✓ لا ملفّات غير متعقَّبة
+   ✓ الشجرة والفهرس نظيفان
+── ٠ج) probe_leak
+   ✓
+── ١أ) ruff check .
+   ✓
+── ١ب) ruff format --check .
+   ✓
+── ٢ب) no_merge_conflict_markers
+   ✓
+── ٢أ) no_manual_backup_files
+   ✓
+── ٢ز) cross_service_path_contract
+   ✓
+── ٢ج) bidi_control_char
+   ✓
+── ٢د) non_ascii_fixture_path
+   ✓
+── ٢ﻫ) json_duplicate_key
+   ✓
+── ٢و) text_encoding_locale
+   ✓
+── ٣أ) claim_base_guard
+   ✓
+── ٣ب) guard_mutation (ساكن)
+   ✓
+── ٣د) ci_invoked_locale_preamble
+   ✓
+── ٣ﻫ) text_anchor_liveness
+   ✓
+── ٣ج) guard_mutation --run --only scripts/architecture/rag_live_parity_probe.py
+   ✓
+── ٣ج) guard_mutation --run --only scripts/ci/ai_rag_live_certification.py
+   ✓
+── ٣ج) guard_mutation --run --only services/ai_agronomist/ai_evidence_runtime.py
+   ✓
+── ٤أ) compose_env_contract
+   ✓
+── ٤د) compose_no_default_secrets
+   ✓
+── ٤ﻫ) compose_auth_sink
+   ✓
+── ٤و) generated_write_targets
+   ✓
+── ٤ب) env_compose_drift
+   ✓
+── ٤ج) compose_runtime_target
+   ✓
+── ٤ز) db_writer_ownership
+   ✓
+── ٥أ) arch_test_ci_coverage
+   ✓
+── ٥ب) marker_coverage
+   ✓
+── ٥ج) platform_module_budget
+   ✓
+── ٥د) service_inventory --check
+   ✓
+── ٥هـ) release checksums
+   ✓
+── ٥و) platform_route_ownership
+   ✓
+── ٦أ) brain_deferral
+   ✓
+── ٦د) brain_duplicate_gap_identity
+   ✓
+── ٦و) brain_annotated_supersession
+   ✓
+── ٦ب) brain_state_transition
+   ✓
+── ٦ج) brain_commit_claim
+   ✓
+── ٦ز) pr_finding_gap_id
+   ✓
+── ٦هـ) brain_append_only
+   ✓
+     ملاحظة: ٦ج تقرأ الرسائل **المُلتزَمة**. التزِم ثمّ أعِد هذه الخطوة وحدها.
+── ٧) verify_all_generated --check
+   ✓
+── ٨أ) pytest -m unit
+   ✓
+── ٨ب) pytest tests/
+   ✓
+── ٨ج) pytest services/sahool-platform/tests (شكل CI)
+   ✓
+── ١١أ) بوّابة Capability-Impact الحاجبة على متن الـPR
+── ١١أ) pr_capability_impact_gate --pr-body-file
+   ✓
+── ١١ج) pr_finding_gap_id --pr-body-file
+   ✓
+── ١١ب) Capability-Impact المقترح لمتن الـPR
+   Capability-Impact: DEC-003,FM-002,FM-003,GIS-003,INT-002,INT-004,IRR-003,IRR-009,PA-002,SAT-001,SAT-003,SAT-009,SEC-002,SEC-003,SOIL-002
+   تذكير: الـworkflow يستمع لـ edited (capability-governance.yml، منذ #964)،
+   فتعديلُ المتن يُطلِق تشغيلاً جديداً تلقائيّاً — لا تُعِد التشغيل يدويّاً فوقه.
+   والبوّابة منذ #907 تقرأ المتن حيّاً (وSHAs تبقى من الحدث عمداً).
+── ١١د) Deploy-Effect المقترح لمتن الـPR (من أنماط المراقبة الملتقَطة من Railway)
+   Deploy-Effect: production[sahool-auth-main,sahool-decision-service,sahool-field-management-service,sahool-frontend,sahool-guardrails-engine,sahool-notification-agent,sahool-raster-main-candidate,sahool-raster-service,sahool-tts-service,sahool-vegetation-analysis] staging[sahool-ai-agronomist,sahool-auth-main,sahool-decision-service,sahool-field-management-service,sahool-frontend,sahool-guardrails-engine,sahool-notification-agent,sahool-raster-main-candidate,sahool-raster-service,sahool-soil-service,sahool-vegetation-analysis,sahool-weather-service]
+     production/sahool-auth-main: shared/ai/structured_advisory.py
+     production/sahool-decision-service: shared/ai/structured_advisory.py
+     production/sahool-field-management-service: shared/ai/structured_advisory.py
+     production/sahool-frontend: frontend/nginx.conf, frontend/src/hooks/useApi.ts, frontend/src/lib/advisorEvidence.test.ts …
+     production/sahool-guardrails-engine: shared/ai/structured_advisory.py
+     production/sahool-notification-agent: shared/ai/structured_advisory.py
+     production/sahool-raster-main-candidate: shared/ai/structured_advisory.py
+     production/sahool-raster-service: shared/ai/structured_advisory.py
+     production/sahool-tts-service: shared/ai/structured_advisory.py
+     production/sahool-vegetation-analysis: shared/ai/structured_advisory.py
+     staging/sahool-ai-agronomist: services/ai_agronomist/advisory_contract.py, services/ai_agronomist/ai_evidence_runtime.py, services/ai_agronomist/main.py …
+     staging/sahool-auth-main: shared/ai/structured_advisory.py
+     staging/sahool-decision-service: shared/ai/structured_advisory.py
+     staging/sahool-field-management-service: shared/ai/structured_advisory.py
+     staging/sahool-frontend: frontend/nginx.conf, frontend/src/hooks/useApi.ts, frontend/src/lib/advisorEvidence.test.ts …
+     staging/sahool-guardrails-engine: shared/ai/structured_advisory.py
+     staging/sahool-notification-agent: shared/ai/structured_advisory.py
+     staging/sahool-raster-main-candidate: shared/ai/structured_advisory.py
+     staging/sahool-raster-service: shared/ai/structured_advisory.py
+     staging/sahool-soil-service: shared/ai/structured_advisory.py
+     staging/sahool-vegetation-analysis: shared/ai/structured_advisory.py
+     staging/sahool-weather-service: shared/ai/structured_advisory.py
+     not triggered by a main merge: production/sahool-auth deploys from deploy/sahool-staging-fa92a1f7
+     not triggered by a main merge: production/sahool-platform deploys from deploy/sahool-staging-fa92a1f7
+     not triggered by a main merge: staging/sahool-platform deploys from deploy/sahool-platform-db-ready-eb6da9df
+     not triggered by a main merge: staging/sahool-tts-service deploys from pinned commit d301c1362
+     watch patterns captured 2026-10-26T09:39:58Z (44 days ago); refresh: see railway_watch_patterns.json
+
+أخضر على ما قِيس — وهي أقلّيّةُ البوّابات (§٣.١٧؛ العددُ الحيّ في GUARD_CATALOGUE).
+اشتقّ عقود نطاقك من مساراتك المُعدَّلة قبل الدفع.
+═══ إخفاقات: 0 · متخطّاة: 0 ═══
