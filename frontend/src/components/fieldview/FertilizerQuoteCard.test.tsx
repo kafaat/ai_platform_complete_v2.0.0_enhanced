@@ -155,3 +155,55 @@ describe('parent 4R workspace to procurement consumer', () => {
     expect(mocks.post).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('regional planning to quote evidence', () => {
+  const districtPlanning = { ...planning, district: { district_id: 'fixture_district', crop: 'wheat' } };
+  const calibration = {
+    status: 'resolved', district_id: 'fixture_district', crop: 'wheat', variety_requested: null,
+    tier: 'district_generic', calibration_status: 'validated', locally_calibrated: true,
+    seasonal_demand_factor: 1.2, sources: ['fixture:calibration'],
+  };
+  const districtQuote = { ...quote, inputs: { ...quote.inputs, planning: districtPlanning },
+    district_calibration: calibration, source_digest_scope: 'inputs_and_district_calibration' };
+  beforeEach(() => {
+    mocks.post.mockReset();
+    mocks.scope.mockReset().mockReturnValue(scope);
+    mocks.identity.mockReset().mockReturnValue(['tenant-a', 'user-a', 'owner']);
+    mocks.capabilities.mockReset().mockReturnValue({ data: { supports_fertilizer_cost_scenario: true } });
+    mocks.nutrient.mockReset().mockImplementation(req => ({
+      data: req ? { fertilizer_scenario: { ...quote, inputs: req.fertilizer_scenario, district_calibration: calibration } } : undefined,
+    }));
+  });
+  function plan() {
+    render(<FertilizerScenarioCard />);
+    for (const [label, value] of [
+      ['مرجع الافتراضات', planning.source_ref], ['الغلة المستهدفة (طن/هكتار)', '6'],
+      ['امتصاص المغذي (كغ/طن)', '25'], ['إمداد التربة (كغ/هكتار)', '30'],
+      ['تركيز المغذي في المنتج (%)', '46'], ['كفاءة الاستخدام (0.1–1)', '0.75'],
+      ['معرف المديرية (اختياري)', 'fixture_district'], ['المحصول للمعايرة', 'wheat'],
+    ]) fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: 'احسب التقدير على الخادم' }));
+    expect(mocks.nutrient).toHaveBeenLastCalledWith({ fertilizer_scenario: districtPlanning }, null);
+    expect(screen.getByLabelText('دليل المعايرة الإقليمية')).toBeInTheDocument();
+    fill();
+    fireEvent.click(button());
+  }
+  it('forwards the regional assumptions from the actual parent and displays the matching server quote', async () => {
+    mocks.post.mockResolvedValue({ data: { fertilizer_cost_scenario: districtQuote } });
+    plan();
+    await waitFor(() => expect(display()).not.toBeNull());
+    expect(mocks.post).toHaveBeenCalledWith('/api/v1/economics/feasibility', {
+      area_ha: 50, yield_t_per_ha: 6, price_per_t: 300,
+      fertilizer_cost_scenario: { ...requestQuote, planning: districtPlanning },
+    }, { expectedAuthScope: scope });
+  });
+  it.each([
+    { district_calibration: { ...calibration, sources: ['fixture:replacement'] } },
+    { source_digest_scope: undefined },
+  ])('refuses quote evidence that no longer binds to the displayed plan: %o', async change => {
+    mocks.post.mockResolvedValue({ data: { fertilizer_cost_scenario: { ...districtQuote, ...change } } });
+    plan();
+    await screen.findByRole('alert');
+    expect(display()).toBeNull();
+  });
+});

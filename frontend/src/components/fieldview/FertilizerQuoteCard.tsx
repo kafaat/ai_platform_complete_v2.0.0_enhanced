@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useCostCategories } from '../../hooks/useManagerConsole';
 import { getAuthScope } from '../../lib/authStorage';
-import { acceptedFertilizerEstimate, type FertilizerScenarioInput, type FertilizerScenarioResponse } from '../../lib/fertilizerScenario';
+import { acceptedFertilizerEstimate, sameFertilizerEvidence, type DistrictCalibration, type FertilizerScenarioInput, type FertilizerScenarioResponse } from '../../lib/fertilizerScenario';
 import { kongApi } from '../../services/api/client';
 import { fmtNum } from '../../lib/waterFieldOps';
 
@@ -16,6 +16,7 @@ type Quote = Omit<FertilizerScenarioResponse, 'inputs'> & {
   product_kg?: number;
   quoted_cost?: number;
   source_digest?: string;
+  source_digest_scope?: string;
 };
 
 // Only the explicit server result is displayed, not a client-side estimate.
@@ -29,7 +30,7 @@ const fields = [
 ] as const;
 type Form = Record<typeof fields[number][0], string>;
 
-export default function FertilizerQuoteCard({ planning, authScope }: { planning: FertilizerScenarioInput; authScope: string }) {
+export default function FertilizerQuoteCard({ planning, calibration, authScope }: { planning: FertilizerScenarioInput; calibration?: DistrictCalibration; authScope: string }) {
   const capabilities = useCostCategories(Boolean(authScope), 0);
   const [form, setForm] = useState<Form>({ area: '', unitPrice: '', cropPrice: '', currency: '', reference: '' });
   const [result, setResult] = useState<DisplayQuote | null>(null);
@@ -70,6 +71,8 @@ export default function FertilizerQuoteCard({ planning, authScope }: { planning:
           q.currency !== currency || q.inputs?.area_ha !== area || q.inputs?.unit_price_per_kg !== unitPrice ||
           q.inputs?.currency !== currency || q.inputs?.quote_ref !== quote_ref ||
           !acceptedFertilizerEstimate({ ...q, inputs: q.inputs?.planning }, planning) ||
+          !sameFertilizerEvidence(q.district_calibration, calibration) ||
+          (planning.district != null && q.source_digest_scope !== 'inputs_and_district_calibration') ||
           typeof q.product_kg !== 'number' || typeof q.quoted_cost !== 'number' ||
           ![q.product_kg, q.quoted_cost].every(n => Number.isFinite(n) && n >= 0) ||
           typeof q.source_digest !== 'string' || !/^[a-f0-9]{64}$/.test(q.source_digest)) {

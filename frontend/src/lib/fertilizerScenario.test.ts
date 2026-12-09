@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildFertilizerScenario, acceptedFertilizerEstimate } from './fertilizerScenario';
+import { buildFertilizerScenario, acceptedFertilizerEstimate, sameFertilizerEvidence } from './fertilizerScenario';
 
 const form = {
   input_basis: 'synthetic' as const, source_ref: 'synthetic:wheat-season-1',
@@ -32,5 +32,35 @@ describe('manual 4R fertilizer scenario', () => {
     expect(acceptedFertilizerEstimate({ ...result, inputs: { ...input, soil_supply_kg_ha: 0 } }, input)).toBeNull();
     expect(acceptedFertilizerEstimate({ ...result, estimate: { ...result.estimate, product_kg_ha: Infinity } }, input)).toBeNull();
     expect(acceptedFertilizerEstimate(undefined, input)).toBeNull();
+  });
+});
+
+describe('district-bound fertilizer planning', () => {
+  const input = buildFertilizerScenario({ ...form, district_id: ' fixture_district ', crop: 'wheat', cultivar: 'fixture_variety' })!;
+  const calibration = {
+    status: 'resolved', district_id: 'fixture_district', crop: 'wheat', variety_requested: 'fixture_variety',
+    tier: 'district_variety', calibration_status: 'validated', locally_calibrated: true,
+    seasonal_demand_factor: 1.2, sources: ['fixture:calibration'], stages: [{ stage: 'initial' }],
+  };
+  const response = {
+    status: 'estimated', inputs: JSON.parse(JSON.stringify(input)), district_calibration: calibration,
+    estimate: { crop_demand_kg_ha: 180, net_nutrient_kg_ha: 150, nutrient_to_apply_kg_ha: 200, product_kg_ha: 434.78 },
+    source_ref_verified: false, lab_supported: false, execution_authorized: false, local_compliance_evaluated: false,
+  };
+  it('passes explicit district and refuses a partial selection', () => {
+    expect(input.district).toEqual({ district_id: 'fixture_district', crop: 'wheat', cultivar: 'fixture_variety' });
+    expect(buildFertilizerScenario({ ...form, cultivar: 'fixture_variety' })).toBeNull();
+  });
+  it('accepts a matching JSON echo and requires the resolved calibration', () => {
+    expect(acceptedFertilizerEstimate(response, input)).toEqual(response.estimate);
+    expect(acceptedFertilizerEstimate({ ...response, district_calibration: undefined }, input)).toBeNull();
+    expect(acceptedFertilizerEstimate({ ...response, district_calibration: { ...calibration, district_id: 'other' } }, input)).toBeNull();
+    expect(acceptedFertilizerEstimate({ ...response, district_calibration: { ...calibration, locally_calibrated: false } }, input)).toBeNull();
+    const manual = buildFertilizerScenario(form)!;
+    expect(acceptedFertilizerEstimate({ ...response, inputs: manual }, manual)).toBeNull();
+  });
+  it('rejects changed source evidence while allowing JSON object key reordering', () => {
+    expect(sameFertilizerEvidence(calibration, { ...calibration, sources: ['fixture:new'] })).toBe(false);
+    expect(sameFertilizerEvidence(calibration, Object.fromEntries(Object.entries(calibration).reverse()))).toBe(true);
   });
 });

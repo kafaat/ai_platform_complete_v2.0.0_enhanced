@@ -34,6 +34,7 @@ function ScenarioForm({ authScope }: { authScope: string | null }) {
   const query = useNutrient4rPlan(submitted ? { fertilizer_scenario: submitted } : null, null);
   const estimate = submitted && !query.isError && !query.isLoading
     ? acceptedFertilizerEstimate(query.data?.fertilizer_scenario, submitted) : null;
+  const calibration = estimate ? query.data?.fertilizer_scenario?.district_calibration : undefined;
   return (
     <section aria-label="محاكاة كمية السماد" className="flex flex-col gap-2 rounded-lg border p-2" style={{ borderColor: T.line }}>
       <b style={{ color: T.ink }}>محاكاة كمية السماد التجاري (4R)</b>
@@ -54,6 +55,16 @@ function ScenarioForm({ authScope }: { authScope: string | null }) {
       </label>
       <label>مرجع الافتراضات
         <input value={form.source_ref} maxLength={500} onChange={e => update('source_ref', e.target.value)} />
+      </label>
+      <p className="text-xs">معايرة إقليمية اختيارية: اترك الحقول الثلاثة فارغة للحساب اليدوي، أو أدخل معرف المديرية والمحصول والصنف إن عُرف. لا تعني المعايرة اعتماد المطابقة.</p>
+      <label>معرف المديرية (اختياري)
+        <input value={form.district_id ?? ''} maxLength={100} onChange={e => update('district_id', e.target.value)} />
+      </label>
+      <label>المحصول للمعايرة
+        <input value={form.crop ?? ''} maxLength={100} onChange={e => update('crop', e.target.value)} />
+      </label>
+      <label>الصنف للمعايرة (اختياري)
+        <input value={form.cultivar ?? ''} maxLength={100} onChange={e => update('cultivar', e.target.value)} />
       </label>
       {numericFields.map(([key, label]) => (
         <label key={key}>{label}
@@ -78,7 +89,16 @@ function ScenarioForm({ authScope }: { authScope: string | null }) {
           <dt>مرجع الافتراضات (غير متحقق)</dt><dd>{submitted.source_ref}</dd>
         </dl>
       )}
-      {estimate && submitted && authScope && <FertilizerQuoteCard key={JSON.stringify(submitted)} planning={submitted} authScope={authScope} />}
+      {calibration && (
+        <dl aria-label="دليل المعايرة الإقليمية">
+          <dt>المديرية والمحصول</dt><dd>{calibration.district_id} / {calibration.crop}</dd>
+          <dt>حالة المعايرة</dt><dd>{calibration.locally_calibrated ? 'معايرة مرجعية متحقق منها في الكتالوج' : 'مرجع أساسي دون معايرة محلية'}</dd>
+          <dt>الطبقة</dt><dd>{calibration.tier}</dd>
+          <dt>معامل الطلب الموسمي</dt><dd>{fmtNum(calibration.seasonal_demand_factor, 3)}</dd>
+          <dt>مراجع المعايرة</dt><dd>{calibration.sources.join('؛ ') || 'غير متاحة'}</dd>
+        </dl>
+      )}
+      {estimate && submitted && authScope && <FertilizerQuoteCard key={JSON.stringify([submitted, calibration])} planning={submitted} calibration={calibration} authScope={authScope} />}
     </section>
   );
 }
