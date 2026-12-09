@@ -1866,7 +1866,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 460,
+      "evidence_count": 461,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2289,6 +2289,7 @@
         "services/soil-service/routers/p4_workflow.py",
         "services/soil-service/routers/plan_copies.py",
         "services/soil-service/test_reclamation_economics_drainage_identity_witness.py",
+        "services/soil-service/test_reclamation_economics_owner_link.py",
         "services/soil-service/test_soil_canonical_duplicate_identity.py",
         "services/soil-service/test_soil_ingest_entrypoint_parity.py",
         "services/soil-service/test_soil_land_quality.py",
@@ -3829,7 +3830,7 @@
         "shared/federated_agent_runtime.py"
       ],
       "source_evidence_count": 221,
-      "target_evidence_count": 460,
+      "target_evidence_count": 461,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3877,7 +3878,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 460,
+      "source_evidence_count": 461,
       "target_evidence_count": 53,
       "static_supported": true,
       "runtime_verified": false
@@ -4093,5 +4094,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "df438c624911c4b61c96cea1229b77a1638122f705b4872a5005ec3e28138530"
+  "content_sha256": "4ba8b36bf5287dcbd989d825f9f8a77904eaf56477f76416f2b44fd19500285f"
 }
