@@ -79,7 +79,7 @@ jobs:
       # failed with "closed rather than skipping quietly" — the guard refusing to fake a
       # pass without its library, which is the behaviour it was built to have.
       - name: Install test runner
-        run: pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0
+        run: pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9
       - name: Validate architecture graph drift
         run: python scripts/ci/architecture_graph.py --check
       - name: Validate API versioning inventory and legacy-route ratchet
