@@ -2,8 +2,8 @@
 
 ## v4.2.1 — 2026-12-09 (kafaat)
 
-- `failure-investigation` only. Four points from Superpowers `systematic-debugging` v7.0.2 (MIT), restated: wait on the condition instead of a fixed sleep (step 2); record what crosses each component boundary before choosing a hypothesis (step 3); trace a wrong value back to where it is produced and fix it there (step 4); after two failed fixes, stop and question the design (step 5). Its retry advice for unexplained failures and its blanket rules are not adopted.
-- Measured before adoption, offline, on synthetic cases with hidden oracles: 4.2.0 in 10 runs over 7 cases, this text in 6 runs over 3 of them, the upstream skill in 4 runs. Every run passed its oracle. The change shows no regression and no measured gain. There was no run without a skill, so this is not a behaviour evaluation in the adoption-ladder sense.
+- `failure-investigation` only. Four points from Superpowers `systematic-debugging` v7.0.2 (MIT), restated: wait on the condition instead of a fixed sleep (step 2); record what crosses each component boundary before choosing a hypothesis (step 3); trace a wrong value back to where it is produced and fix it there (step 4); after two failed fixes, stop and question the design (step 5; upstream says three, and two matches the advisor rule in kafaat/-). Its advice to answer an unexplained failure with retries or timeouts, and its blanket rules, are not adopted.
+- Measured before adoption on synthetic cases with hidden oracles, none needing network access: 4.2.0 in 10 runs over 7 cases, the candidate text in 6 runs over 3 of them, the upstream skill in 4 runs. After review the text gained two clarifications that were not measured: no secret values in boundary records, and the exclusion names timeouts and the threshold. Every run passed its oracle. The change shows no regression and no measured gain. There was no run without a skill, so this is not a behaviour evaluation in the adoption-ladder sense.
 - The description is unchanged, so the trigger results in `EVALUATION_RESULTS.md` still hold. The other skills are unchanged.
 
 ## v4.2.0 — 2026-10-19
