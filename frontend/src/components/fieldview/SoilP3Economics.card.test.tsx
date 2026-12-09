@@ -9,6 +9,8 @@ import SoilP3Evidence, { scopedReclamationEconomics } from './SoilP3Evidence';
 const fixture = vi.hoisted(() => ({
   economics: null as unknown,
   placeholder: false,
+  assessments: {} as Record<string, unknown>,
+  assessmentPlaceholder: false,
   auth: { tenantId: 'tenant-a', user: { id: 'principal-a' }, isAuthenticated: true, isDemoMode: false },
 }));
 vi.mock('../../hooks/useAuth', () => ({
@@ -20,9 +22,9 @@ vi.mock('../../lib/authStorage', () => ({
 vi.mock('../../services/api/client', () => ({ soilApi: { get: vi.fn() } }));
 vi.mock('@tanstack/react-query', () => ({
   useQuery: ({ queryKey }: { queryKey: unknown[] }) => ({
-    data: queryKey[0] === 'soil-p3-economics' ? fixture.economics : undefined,
+    data: queryKey[0] === 'soil-p3-economics' ? fixture.economics : fixture.assessments[String(queryKey[0])],
     isError: false, isFetching: false,
-    isPlaceholderData: queryKey[0] === 'soil-p3-economics' ? fixture.placeholder : false,
+    isPlaceholderData: queryKey[0] === 'soil-p3-economics' ? fixture.placeholder : fixture.assessmentPlaceholder,
   }),
 }));
 
@@ -41,7 +43,10 @@ const withFirst = (patch: Record<string, unknown>) => {
   return { ...p, scenarios: [{ ...p.scenarios[0], ...patch }, ...p.scenarios.slice(1)] };
 };
 
-afterEach(() => { cleanup(); fixture.economics = null; fixture.placeholder = false; });
+afterEach(() => {
+  cleanup(); fixture.economics = null; fixture.placeholder = false;
+  fixture.assessments = {}; fixture.assessmentPlaceholder = false;
+});
 
 describe('stored economics column guards', () => {
   it('rejects a fourth scenario even when the names still cover the three plans', () => {
@@ -110,5 +115,35 @@ describe('owner source readback label', () => {
     });
     render(<SoilP3Evidence fieldId="field-a" />);
     expect(screen.getByTestId('soil-p3-readback-gypsum_quantity_source').textContent).toMatch(label);
+  });
+});
+
+describe('stored drainage and reclamation assessments in the card', () => {
+  // Hospital review of #1795 on 5f9152c1: the card itself must read assessments through
+  // currentP3Evidence, so a placeholder or another field's cached product is not shown.
+  const drainage = { product_id: 'dap-a', tenant_id: 'tenant-a', field_id: 'field-a',
+    drainage_need: 'subsurface', assessment_version: 'drainage-v1', limitations: [] };
+  const reclamation = { product_id: 'rap-a', tenant_id: 'tenant-a', field_id: 'field-a',
+    reclamation_priority: 'high', assessment_version: 'reclamation-v1', blocked_actions: [] };
+  const missing = 'لا تقييم متاح أو تعذرت قراءته';
+  it('shows current assessments scoped to the selected tenant and field', () => {
+    fixture.assessments = { 'soil-p3-drainage': drainage, 'soil-p3-reclamation': reclamation };
+    render(<SoilP3Evidence fieldId="field-a" />);
+    expect(screen.getByText(/مرجع المنتج: dap-a/)).toBeTruthy();
+    expect(screen.getByText(/مرجع المنتج: rap-a/)).toBeTruthy();
+  });
+  it('withholds placeholder assessments from a previous key', () => {
+    fixture.assessments = { 'soil-p3-drainage': drainage, 'soil-p3-reclamation': reclamation };
+    fixture.assessmentPlaceholder = true;
+    render(<SoilP3Evidence fieldId="field-a" />);
+    expect(screen.queryByText(/مرجع المنتج:/)).toBeNull();
+    expect(screen.getAllByText(new RegExp(missing))).toHaveLength(2);
+  });
+  it('withholds cached assessments that belong to another field or tenant', () => {
+    fixture.assessments = { 'soil-p3-drainage': { ...drainage, field_id: 'field-b' },
+      'soil-p3-reclamation': { ...reclamation, tenant_id: 'tenant-b' } };
+    render(<SoilP3Evidence fieldId="field-a" />);
+    expect(screen.queryByText(/مرجع المنتج:/)).toBeNull();
+    expect(screen.getAllByText(new RegExp(missing))).toHaveLength(2);
   });
 });
