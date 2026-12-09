@@ -36,6 +36,23 @@ export function scopedReclamationEconomics(value: unknown, tenant: string, field
   return { product, scenarios };
 }
 
+export function reclamationOwnerSourceStatus(product: RecordValue, key: 'gypsum_quantity_source' | 'drainage_quantity_source') {
+  const provenance = record(product.provenance);
+  const source = record(provenance[key]);
+  const status = record(provenance.owner_source_readback)[key];
+  if (source.execution_authorized !== false || source.local_compliance_evaluated !== false ||
+      typeof source.product_id !== 'string' || !source.product_id.trim() ||
+      typeof source.assessment_content_digest !== 'string' || !/^[a-f0-9]{64}$/.test(source.assessment_content_digest)) return 'unproven';
+  return status === 'matched_at_read' || status === 'changed' || status === 'missing' ? status : 'unproven';
+}
+
+const ownerSourceLabels = {
+  matched_at_read: 'تطابق المصدر وقت القراءة فقط',
+  changed: 'تغير المصدر منذ الحساب — يلزم إعادة التقييم',
+  missing: 'المصدر غير موجود عند القراءة',
+  unproven: 'مطابقة المصدر غير مثبتة',
+} as const;
+
 // A literature comparison is not a local approval or work authorization.
 export function scopedReferenceProfile(value: unknown, tenant: string, field: string) {
   const assessment = scopedP3Evidence(value, tenant, field);
@@ -177,11 +194,13 @@ export default function SoilP3Evidence({ fieldId }: { fieldId?: string | null })
             <div>صافي القيمة الحالية: {String(row.npv)} · المعدل بالمخاطر: {String(row.risk_adjusted_npv)} {text(economicEvidence.product.currency)}</div>
             <div>فترة الاسترداد: {row.payback_years === null ? 'غير متاحة' : String(row.payback_years) + ' سنة'}</div>
           </div>)}
-          {['gypsum_quantity_source', 'drainage_quantity_source'].map(key => {
+          {(['gypsum_quantity_source', 'drainage_quantity_source'] as const).map(key => {
             const source = record(record(economicEvidence.product.provenance)[key]);
             return source.execution_authorized === false && source.local_compliance_evaluated === false &&
               typeof source.product_id === 'string' && source.product_id.trim() ? (
-              <div key={key}>مرجع {key === 'gypsum_quantity_source' ? 'الجبس' : 'الصرف'} عند الحساب: {text(source.product_id)} · {text(source.assessment_version)}</div>
+              <div key={key}>مرجع {key === 'gypsum_quantity_source' ? 'الجبس' : 'الصرف'} عند الحساب: {text(source.product_id)} · {text(source.assessment_version)}
+                <div data-testid={`soil-p3-readback-${key}`}>حالة المصدر: {ownerSourceLabels[reclamationOwnerSourceStatus(economicEvidence.product, key)]}</div>
+              </div>
             ) : null;
           })}
         </div>
