@@ -1,9 +1,15 @@
 import asyncio
+import functools
+import sys
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from importlib.util import find_spec
 
 import pytest
+
+# The fixture field's site; the radiation fixture and its year guard read the same values.
+_FIELD_LAT = 15.5
+_FIELD_ELEVATION_M = 350.0
 
 
 class Row(dict):
@@ -11,7 +17,15 @@ class Row(dict):
 
 
 class FakeConn:
-    def __init__(self, *, ledger=True, soil=True, ledger_values=None, elevation=350.0, chain=None):
+    def __init__(
+        self,
+        *,
+        ledger=True,
+        soil=True,
+        ledger_values=None,
+        elevation=_FIELD_ELEVATION_M,
+        chain=None,
+    ):
         self.chain = chain or []
         self.ledger = ledger
         self.soil = soil
@@ -28,7 +42,7 @@ class FakeConn:
 
     async def fetchrow(self, sql, *args):
         if "SELECT lat, lon, crop FROM fields" in sql:
-            return Row(lat=15.5, lon=44.2, crop="maize")
+            return Row(lat=_FIELD_LAT, lon=44.2, crop="maize")
         if "SELECT crops, sowing_date FROM seasons" in sql:
             return Row(crops=["maize"], sowing_date=date.today())
         if "SELECT season_id, sowing_date, crops, cultivar FROM seasons" in sql:
@@ -558,19 +572,25 @@ _WEATHER_SERVICE = (
 )
 
 
-def _clear_day_radiation(day, *, lat_deg=15.5, elevation_m=350.0):
+@functools.cache
+def _et0_engine():
+    """The weather service's ET0 module, imported once; its path is added only if absent."""
+    if str(_WEATHER_SERVICE) not in sys.path:
+        sys.path.insert(0, str(_WEATHER_SERVICE))
+    import et0
+
+    return et0
+
+
+def _clear_day_radiation(day, *, lat_deg=_FIELD_LAT, elevation_m=_FIELD_ELEVATION_M):
     """A clear day's shortwave sum below the engine's own Rso ceiling, FAO-56 Eq. 37.
 
     A fixed 24 MJ/m² exceeded 1.10·Rso + 0.5 at 15.5°N from 11 to 29 December, so the
     real-forecast test turned to Hargreaves on those dates (lab receipt 1788-v4).
     """
-    import sys
-
-    sys.path.insert(0, str(_WEATHER_SERVICE))
-    from et0 import clear_sky_radiation_mj, extraterrestrial_radiation_mj
-
-    ra = extraterrestrial_radiation_mj(lat_deg, day.timetuple().tm_yday)
-    return round(0.9 * clear_sky_radiation_mj(ra, elevation_m), 2)
+    et0 = _et0_engine()
+    ra = et0.extraterrestrial_radiation_mj(lat_deg, day.timetuple().tm_yday)
+    return round(0.9 * et0.clear_sky_radiation_mj(ra, elevation_m), 2)
 
 
 def _provider_daily(n, *, with_rh=True, with_mean_wind=True, start=None):
@@ -595,11 +615,9 @@ def _provider_daily(n, *, with_rh=True, with_mean_wind=True, start=None):
 
 @pytest.fixture
 def real_weather_chain(monkeypatch, canonical_patches):
-    import sys
-
     import api.canonical_water_state as c
 
-    sys.path.insert(0, str(_WEATHER_SERVICE))
+    _et0_engine()  # puts the weather service on sys.path once
     from canonical_weather_state import build_canonical_weather_state, forecast_view
     from et0 import et0_series_product
     from open_meteo import normalize_daily
@@ -656,23 +674,20 @@ def test_the_real_forecast_reaches_penman_monteith_with_converted_wind(real_weat
     assert not any("et0_reference_unavailable" in x for x in out.limitations)
 
 
-def test_the_fixture_forecast_is_penman_monteith_on_every_day_of_the_year():
-    """Clock-free guard: the fixture's clear-day radiation never trips the engine's Rso ceiling,
-    whatever date the real-forecast test runs on (it dates the forecast from today)."""
-    import sys
-
-    sys.path.insert(0, str(_WEATHER_SERVICE))
-    from et0 import et0_series_product
-
-    start = date(2026, 1, 1)
-    days = 365
+@pytest.mark.parametrize("year", [2026, 2028], ids=["common-year", "leap-year"])
+def test_the_fixture_forecast_is_penman_monteith_on_every_day_of_the_year(year):
+    """Clock-free guard: on every day of a common and a leap year, the fixture's clear-day
+    radiation stays under the engine's Rso ceiling at the fixture field's site, whatever
+    date the real-forecast test runs on (it dates the forecast from today)."""
+    start = date(year, 1, 1)
+    days = (date(year + 1, 1, 1) - start).days
     daily = _provider_daily(days, start=start)["daily"]
-    assert daily["time"][0] == "2026-01-01" and daily["time"][-1] == "2026-12-31"
-    product = et0_series_product(
+    assert daily["time"][0] == f"{year}-01-01" and daily["time"][-1] == f"{year}-12-31"
+    product = _et0_engine().et0_series_product(
         daily_t_min=daily["temperature_2m_min"],
         daily_t_max=daily["temperature_2m_max"],
-        lat_deg=15.5,
-        elevation_m=350.0,
+        lat_deg=_FIELD_LAT,
+        elevation_m=_FIELD_ELEVATION_M,
         daily_solar_rad_mj_m2=daily["shortwave_radiation_sum"],
         daily_rh_mean_pct=daily["relative_humidity_2m_mean"],
         daily_wind_2m_ms=[2.244] * days,
