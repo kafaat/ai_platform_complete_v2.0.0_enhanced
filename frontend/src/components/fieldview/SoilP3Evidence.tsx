@@ -18,6 +18,12 @@ export function scopedP3Evidence(value: unknown, tenant: string, field: string):
     typeof data.product_id === 'string' && data.product_id.length > 0 ? data : null;
 }
 
+type EvidenceQueryState = { data?: unknown; isError: boolean; isFetching: boolean; isPlaceholderData: boolean };
+export function currentP3Evidence(query: EvidenceQueryState, tenant: string, field: string): RecordValue | null {
+  if (query.isError || query.isFetching || query.isPlaceholderData) return null;
+  return scopedP3Evidence(query.data, tenant, field);
+}
+
 export function scopedReclamationEconomics(value: unknown, tenant: string, field: string) {
   const product = scopedP3Evidence(value, tenant, field);
   if (!product || record(product.provenance).not_a_financial_guarantee !== true ||
@@ -44,6 +50,31 @@ export function reclamationOwnerSourceStatus(product: RecordValue, key: 'gypsum_
       typeof source.product_id !== 'string' || !source.product_id.trim() ||
       typeof source.assessment_content_digest !== 'string' || !/^[a-f0-9]{64}$/.test(source.assessment_content_digest)) return 'unproven';
   return status === 'matched_at_read' || status === 'changed' || status === 'missing' ? status : 'unproven';
+}
+
+export function reclamationDrainageCostBasis(product: RecordValue): string {
+  const provenance = record(product.provenance);
+  const basis = record(provenance.drainage_cost_basis);
+  const source = record(provenance.drainage_quantity_source);
+  if ('drainage_quantity_source' in provenance) {
+    if (!('drainage_cost_basis' in provenance) &&
+        source.cost_basis === 'caller_supplied_allowance_per_hectare' &&
+        typeof source.drainage_required === 'boolean' &&
+        typeof source.product_id === 'string' && source.product_id.trim() &&
+        source.engineering_design === false && source.requires_field_verification === true &&
+        source.execution_authorized === false && source.local_compliance_evaluated === false) {
+      return source.drainage_required
+        ? 'مخصص تكلفة الصرف مستند إلى تقييم محفوظ وأسعار مقدمة من المستدعي — يتطلب تحققًا ميدانيًا'
+        : 'عدم احتساب مخصص الصرف مستند إلى تقييم محفوظ — يتطلب تحققًا ميدانيًا';
+    }
+  } else if (basis.source === 'caller_asserted' && basis.input_quality === 'caller_supplied_unverified' &&
+      basis.execution_authorized === false && basis.local_compliance_evaluated === false &&
+      typeof basis.drainage_required === 'boolean') {
+    return basis.drainage_required
+      ? 'مخصص الصرف مبني على افتراض تخطيطي غير متحقق منه'
+      : 'عدم احتساب مخصص الصرف افتراض تخطيطي غير متحقق منه، وليس إثباتًا لعدم الحاجة للصرف';
+  }
+  return 'أساس تكلفة الصرف غير مثبت؛ لا يُستنتج من التكلفة الصفرية عدم الحاجة للصرف';
 }
 
 const ownerSourceLabels = {
@@ -118,8 +149,9 @@ export default function SoilP3Evidence({ fieldId }: { fieldId?: string | null })
   if (!enabled || getAuthScope() !== scope) return null;
   const economicEvidence = tenant && fieldId && !economics.isError && !economics.isFetching &&
     !economics.isPlaceholderData ? scopedReclamationEconomics(economics.data, tenant, fieldId) : null;
-  const d = !drainage.isError && !drainage.isFetching ? drainage.data : undefined;
-  const r = !reclamation.isError && !reclamation.isFetching ? reclamation.data : undefined;
+  // Recheck the render-time scope even for cached data; a placeholder is not owner evidence.
+  const d = tenant && fieldId ? currentP3Evidence(drainage, tenant, fieldId) : null;
+  const r = tenant && fieldId ? currentP3Evidence(reclamation, tenant, fieldId) : null;
   const provenance = record(r?.provenance);
   const gypsum = record(provenance.gypsum_scenario);
   const rate = record(gypsum.estimate).gypsum_t_per_ha;
@@ -188,6 +220,7 @@ export default function SoilP3Evidence({ fieldId }: { fieldId?: string | null })
         <div data-testid="soil-p3-economics-evidence">
           <div>مرجع المنتج: {text(economicEvidence.product.product_id)} · تاريخ الحساب: {text(economicEvidence.product.generated_at)}</div>
           <div>هذه نتيجة حساب محفوظة وليست تحققًا من سريان الأدلة أو ضمانًا ماليًا.</div>
+          <div data-testid="soil-p3-drainage-cost-basis">{reclamationDrainageCostBasis(economicEvidence.product)}</div>
           {economicEvidence.scenarios.map(row => <div key={String(row.name)} className="mt-1">
             <div>{row.name === 'minimum' ? 'الحد الأدنى' : row.name === 'balanced' ? 'المتوازن' : 'الشامل'}</div>
             <div>التأسيس: {String(row.capex)} · التشغيل السنوي: {String(row.annual_opex)} · العائد السنوي المتوقع: {String(row.expected_annual_benefit)} {text(economicEvidence.product.currency)}</div>
