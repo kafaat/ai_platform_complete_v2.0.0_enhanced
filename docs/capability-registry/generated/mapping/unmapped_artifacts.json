@@ -560,6 +560,10 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/src/components/fieldview/SoilP3Economics.card.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/fieldview/SoilP3Evidence.test.ts",
     "kind": "tests"
   },
@@ -10537,6 +10541,10 @@
   },
   {
     "path": "services/soil-service/test_p3_owner_scope.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_reclamation_binding_refusal_witness.py",
     "kind": "tests"
   },
   {

@@ -1,13 +1,13 @@
 {
   "schema_version": "2.0.0",
-  "indexed_paths": 2966,
+  "indexed_paths": 2967,
   "recursive_scopes": 2,
   "governance_wide_paths": 13,
   "capabilities": 81,
   "inputs": {
     ".github/workflows/capability-governance.yml": "91fa906d89343cbf51a01e09526228c9642fc3be4b3fa7b2c6e4fc18a46c2591",
     "docs/capability-registry/generated/capability_registry.json": "ae2dd50b6da57784561e7a4220fc4f246b41eb37ff1ff6d1f5e203ab2282f470",
-    "docs/capability-registry/generated/mapping/capability_mapping.json": "cf5da0f241ee364f90c3589f4e4955291fe15b2070f652148aaf99cba6b290cf",
+    "docs/capability-registry/generated/mapping/capability_mapping.json": "d30de118a74027305e2b0586909b2d5a2dff11ea7c43ccb3116f4337ab3955b4",
     "docs/capability-registry/roadmap/roadmap_items.yaml": "a67bb6f7755787dc03b440cb4709d93d9f234124cdb93fb46527dbffd5811527",
     "scripts/ci/capability_impact.py": "1f8b505a6ab4e23d0fce4fb89426360a4aa94d748e9697f6ebb40e47f8137d3d",
     "scripts/ci/capability_roadmap_linker.py": "7de48c0de3fa995f0838be2f42a03ababfda5659b6513bd209559fe6f01e210a",

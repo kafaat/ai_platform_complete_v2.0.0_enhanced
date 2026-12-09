@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8005,
+    "files_scanned": 8007,
     "files_by_kind": {
       "backend": 1335,
       "database": 388,
       "governance": 92,
       "mobile": 427,
       "other": 2291,
-      "tests": 2868,
-      "web": 604
+      "tests": 2869,
+      "web": 605
     },
-    "unmapped_artifacts": 3810,
+    "unmapped_artifacts": 3812,
     "ambiguous_artifacts": 278,
     "files_by_reading": {
-      "python_functional": 4386,
-      "raw": 3619
+      "python_functional": 4387,
+      "raw": 3620
     },
-    "test_dependency_files": 2207,
-    "test_dependency_edges": 6150,
-    "test_dependency_bounded_files": 1286,
+    "test_dependency_files": 2208,
+    "test_dependency_edges": 6154,
+    "test_dependency_bounded_files": 1287,
     "test_dependency_unresolved_relations": 604
   },
   "capabilities": [
@@ -35240,6 +35240,10 @@
       "kind": "tests"
     },
     {
+      "path": "frontend/src/components/fieldview/SoilP3Economics.card.test.tsx",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/components/fieldview/SoilP3Evidence.test.ts",
       "kind": "tests"
     },
@@ -45217,6 +45221,10 @@
     },
     {
       "path": "services/soil-service/test_p3_owner_scope.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_reclamation_binding_refusal_witness.py",
       "kind": "tests"
     },
     {
@@ -76174,6 +76182,34 @@
           "source": "services/soil-service/routers/p3_products.py",
           "kind": "import",
           "line": 12
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_reclamation_binding_refusal_witness.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/p3_products.py",
+          "kind": "import",
+          "line": 12
+        },
+        {
+          "source": "services/soil-service/routers/__init__.py",
+          "kind": "import",
+          "line": 65
+        },
+        {
+          "source": "services/soil-service/routers/p3_products.py",
+          "kind": "import",
+          "line": 65
+        },
+        {
+          "source": "services/soil-service/test_reclamation_economics_owner_link.py",
+          "kind": "import",
+          "line": 15
         }
       ],
       "unresolved": []

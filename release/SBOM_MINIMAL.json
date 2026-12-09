@@ -1945,6 +1945,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "ab6e0ce45ae081cd3241d2b1b88ee19936c0e250952b2f2ef5560fd7b04363b3"
+        }
+      ],
+      "name": "frontend/src/components/fieldview/SoilP3Economics.card.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "678d6fcc224a382b867ed19bbfbdc4662187a4ac5aa0280ac526cd0168353be8"
         }
       ],
@@ -39565,7 +39575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3286817dadb3556f800bd0da65eb316c85228c4f8a41a91e8f0b90973bb99e7b"
+          "content": "0fee919043e89091257018b9e9db7edf761f9cf883a0ea0a44097d1d10d8b890"
         }
       ],
       "name": "services/sahool-platform/tests/test_soil_p3_proxy_exact_path_witness.py",
@@ -41409,6 +41419,16 @@
         }
       ],
       "name": "services/soil-service/test_p3_owner_scope.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "90f4f8eb6630a0ba1eaf84631f71c9c3ca1b34326d6f7ad8eda56f07a786e210"
+        }
+      ],
+      "name": "services/soil-service/test_reclamation_binding_refusal_witness.py",
       "type": "file"
     },
     {
