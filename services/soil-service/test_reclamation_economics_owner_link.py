@@ -537,3 +537,89 @@ def test_economics_readback_combined_sources_and_manual_compatibility(monkeypatc
     current.return_value = manual
     assert asyncio.run(routes.get_economics("pivot-a", "token")) == manual
     latest.assert_not_awaited()
+
+
+@pytest.mark.parametrize("kind", ["gypsum", "drainage", "combined"])
+def test_owner_economics_timestamp_refresh_preserves_identity_and_readback(monkeypatch, kind):
+    from copy import deepcopy
+
+    from routers import p3_products as routes
+
+    gypsum = _assessment()
+    drainage = _drainage_assessment()
+    for assessment in (gypsum, drainage):
+        assessment["generated_at"] = "2026-12-08T00:00:00Z"
+    if kind == "combined":
+        gypsum = _linked_assessment(drainage)
+        gypsum["generated_at"] = "2026-12-08T00:00:00Z"
+    req = _request(
+        expected_reclamation_assessment_id=None if kind == "drainage" else "rap-a",
+        expected_drainage_assessment_id=None if kind == "gypsum" else "dap-a",
+    )
+    assessments = {
+        "soil_reclamation_assessments": gypsum,
+        "soil_drainage_assessments": drainage,
+    }
+
+    async def latest(_pool, *, table, tenant_id, field_id):
+        assert (tenant_id, field_id) == ("tenant-a", "pivot-a")
+        return deepcopy(assessments[table])
+
+    monkeypatch.setattr(routes.main, "_pool", object())
+    monkeypatch.setattr(routes, "_scope", AsyncMock(return_value="tenant-a"))
+    monkeypatch.setattr(routes, "_tenant", lambda: "tenant-a")
+    monkeypatch.setattr(routes.p3_store, "latest", latest)
+    save = AsyncMock(return_value={"saved": True})
+    monkeypatch.setattr(routes.p3_store, "save", save)
+    asyncio.run(routes.economics("pivot-a", req, "token"))
+    first = deepcopy(save.await_args.kwargs)
+    for assessment in assessments.values():
+        assessment["generated_at"] = "2026-12-09T00:00:00Z"
+    asyncio.run(routes.economics("pivot-a", req, "token"))
+    second = save.await_args.kwargs
+    assert second["identity_hash"] == first["identity_hash"]
+    provenance = first["payload"]["provenance"]
+    keys = [key for key in ("gypsum_quantity_source", "drainage_quantity_source") if key in provenance]
+    assert len(keys) == (2 if kind == "combined" else 1)
+    for key in keys:
+        assert provenance[key]["assessment_content_digest_scheme"] == "assessment-snapshot-v1"
+        assert second["payload"]["provenance"][key] == provenance[key]
+    monkeypatch.setattr(routes, "_current", AsyncMock(return_value=first["payload"]))
+    result = asyncio.run(routes.get_economics("pivot-a", "token"))
+    assert result["provenance"]["owner_source_readback"] == dict.fromkeys(keys, "matched_at_read")
+    changed_key = "gypsum_quantity_source" if kind != "drainage" else "drainage_quantity_source"
+    if kind != "drainage":
+        gypsum["provenance"]["gypsum_scenario"]["estimate"]["gypsum_t_per_ha"] = 3
+    else:
+        drainage["drainage_need"] = "combined"
+    result = asyncio.run(routes.get_economics("pivot-a", "token"))
+    assert result["provenance"]["owner_source_readback"][changed_key] == "changed"
+
+
+def test_readback_legacy_digest_is_strict_and_unknown_scheme_is_unproven(monkeypatch):
+    from routers import p3_products as routes
+
+    current = {**_assessment(), "generated_at": "2026-12-08T00:00:00Z"}
+    source = {
+        "product_id": current["product_id"],
+        "assessment_content_digest": routes._identity(current),
+    }
+    out = {"provenance": {"gypsum_quantity_source": source}}
+    monkeypatch.setattr(routes, "_current", AsyncMock(return_value=out))
+    monkeypatch.setattr(routes, "_tenant", lambda: "tenant-a")
+    monkeypatch.setattr(routes.main, "_pool", object())
+    latest = AsyncMock(return_value=current)
+    monkeypatch.setattr(routes.p3_store, "latest", latest)
+    assert asyncio.run(routes.get_economics("pivot-a", "token"))["provenance"][
+        "owner_source_readback"
+    ] == {"gypsum_quantity_source": "matched_at_read"}
+    current["generated_at"] = "2026-12-09T00:00:00Z"
+    assert asyncio.run(routes.get_economics("pivot-a", "token"))["provenance"][
+        "owner_source_readback"
+    ] == {"gypsum_quantity_source": "changed"}
+    latest.reset_mock()
+    source["assessment_content_digest_scheme"] = "unsupported"
+    assert asyncio.run(routes.get_economics("pivot-a", "token"))["provenance"][
+        "owner_source_readback"
+    ] == {"gypsum_quantity_source": "unproven"}
+    latest.assert_not_awaited()
