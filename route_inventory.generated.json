@@ -8562,7 +8562,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 286,
+    "line": 288,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/mobile-images/latest",
     "function": "get_mobile"
@@ -8570,7 +8570,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 293,
+    "line": 295,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/analog-estimate",
     "function": "get_analog"
@@ -8578,7 +8578,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 300,
+    "line": 302,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/drainage-assessment",
     "function": "get_drainage"
@@ -8586,7 +8586,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 307,
+    "line": 309,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/reclamation-assessment",
     "function": "get_reclamation"
@@ -8594,7 +8594,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 314,
+    "line": 316,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/reclamation-economics",
     "function": "get_economics"

@@ -1022,11 +1022,11 @@ soil-service,POST,/v1/fields/{field_id}/soil/analog-estimate,analog,services/soi
 soil-service,POST,/v1/fields/{field_id}/soil/drainage-assessment,drainage,services/soil-service/routers/p3_products.py,113
 soil-service,POST,/v1/fields/{field_id}/soil/reclamation-assessment,reclamation,services/soil-service/routers/p3_products.py,133
 soil-service,POST,/v1/fields/{field_id}/soil/reclamation-economics,economics,services/soil-service/routers/p3_products.py,179
-soil-service,GET,/v1/fields/{field_id}/soil/mobile-images/latest,get_mobile,services/soil-service/routers/p3_products.py,286
-soil-service,GET,/v1/fields/{field_id}/soil/analog-estimate,get_analog,services/soil-service/routers/p3_products.py,293
-soil-service,GET,/v1/fields/{field_id}/soil/drainage-assessment,get_drainage,services/soil-service/routers/p3_products.py,300
-soil-service,GET,/v1/fields/{field_id}/soil/reclamation-assessment,get_reclamation,services/soil-service/routers/p3_products.py,307
-soil-service,GET,/v1/fields/{field_id}/soil/reclamation-economics,get_economics,services/soil-service/routers/p3_products.py,314
+soil-service,GET,/v1/fields/{field_id}/soil/mobile-images/latest,get_mobile,services/soil-service/routers/p3_products.py,288
+soil-service,GET,/v1/fields/{field_id}/soil/analog-estimate,get_analog,services/soil-service/routers/p3_products.py,295
+soil-service,GET,/v1/fields/{field_id}/soil/drainage-assessment,get_drainage,services/soil-service/routers/p3_products.py,302
+soil-service,GET,/v1/fields/{field_id}/soil/reclamation-assessment,get_reclamation,services/soil-service/routers/p3_products.py,309
+soil-service,GET,/v1/fields/{field_id}/soil/reclamation-economics,get_economics,services/soil-service/routers/p3_products.py,316
 soil-service,GET,/v1/soil/action-policies,policies,services/soil-service/routers/p4_workflow.py,32
 soil-service,POST,/v1/fields/{field_id}/soil/actions/{action_type}/evaluate,evaluate,services/soil-service/routers/p4_workflow.py,38
 soil-service,POST,/v1/fields/{field_id}/soil/executions,create_execution,services/soil-service/routers/p4_workflow.py,51
