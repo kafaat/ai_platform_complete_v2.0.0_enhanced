@@ -310,3 +310,20 @@ def test_unknown_crop_refused_by_both_consumers(client, calibrated_district):
     planning["district"]["crop"] = "not_a_real_crop"
     assert http.post(NUTRIENTS, json={"fertilizer_scenario": planning}).status_code == 422
     assert http.post(ECONOMICS, json=payload).status_code == 422
+
+
+@pytest.mark.parametrize("crop", ["wheat", "قمح", "WHEAT"])
+def test_regional_crop_aliases_resolve_to_same_canonical_id(client, calibrated_district, crop):
+    http, _ = client
+    payload = _calibrated_payload()
+    planning = payload["fertilizer_cost_scenario"]["planning"]
+    planning["district"]["crop"] = crop
+    nutrient = http.post(NUTRIENTS, json={"fertilizer_scenario": planning})
+    response = http.post(ECONOMICS, json=payload)
+    assert nutrient.status_code == 200
+    assert response.status_code == 200
+    plan = nutrient.json()["fertilizer_scenario"]
+    quote = response.json()["fertilizer_cost_scenario"]
+    assert plan["district_calibration"]["crop"] == "wheat"
+    assert quote["district_calibration"] == plan["district_calibration"]
+    assert quote["estimate"] == plan["estimate"]

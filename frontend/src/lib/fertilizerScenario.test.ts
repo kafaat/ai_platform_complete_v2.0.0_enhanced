@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildFertilizerScenario, acceptedFertilizerEstimate, sameFertilizerEvidence } from './fertilizerScenario';
+import { buildFertilizerScenario, acceptedFertilizerEstimate, sameFertilizerEvidence, matchesFertilizerQuoteTotals } from './fertilizerScenario';
 
 const form = {
   input_basis: 'synthetic' as const, source_ref: 'synthetic:wheat-season-1',
@@ -59,8 +59,32 @@ describe('district-bound fertilizer planning', () => {
     const manual = buildFertilizerScenario(form)!;
     expect(acceptedFertilizerEstimate({ ...response, inputs: manual }, manual)).toBeNull();
   });
+  it.each(['maize', 'sorghum', ' wheat ', 'WHEAT', 'قمح', ''])(
+    'rejects calibration whose canonical crop differs: %s', crop => {
+      expect(acceptedFertilizerEstimate({ ...response, district_calibration: { ...calibration, crop } }, input)).toBeNull();
+    },
+  );
   it('rejects changed source evidence while allowing JSON object key reordering', () => {
     expect(sameFertilizerEvidence(calibration, { ...calibration, sources: ['fixture:new'] })).toBe(false);
     expect(sameFertilizerEvidence(calibration, Object.fromEntries(Object.entries(calibration).reverse()))).toBe(true);
+  });
+});
+
+describe('server quote totals', () => {
+  const estimate = { crop_demand_kg_ha: 150, net_nutrient_kg_ha: 120,
+    nutrient_to_apply_kg_ha: 160, product_kg_ha: 347.83 };
+  const quantity = estimate.product_kg_ha * 50;
+  it('accepts exact totals including an explicit zero price', () => {
+    expect(matchesFertilizerQuoteTotals(estimate, 50, 2, quantity, quantity * 2)).toBe(true);
+    expect(matchesFertilizerQuoteTotals(estimate, 50, 0, quantity, 0)).toBe(true);
+  });
+  it('rejects incorrect quantity even if its price is internally consistent', () => {
+    expect(matchesFertilizerQuoteTotals(estimate, 50, 2, quantity + 1, (quantity + 1) * 2)).toBe(false);
+  });
+  it('rejects an incorrect cost with the correct quantity', () => {
+    expect(matchesFertilizerQuoteTotals(estimate, 50, 2, quantity, quantity * 2 + 1)).toBe(false);
+  });
+  it('rejects non-finite totals', () => {
+    expect(matchesFertilizerQuoteTotals(estimate, 50, 2, Infinity, Infinity)).toBe(false);
   });
 });

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useAuthQueryIdentity } from '../../hooks/useAuth';
+import { useCropCardsIndex } from '../../hooks/useApi';
 import { getAuthScope } from '../../lib/authStorage';
 import FertilizerQuoteCard from './FertilizerQuoteCard';
 import { useNutrient4rPlan } from '../../hooks/useWaterFieldOps';
@@ -29,10 +30,19 @@ function ScenarioForm({ authScope }: { authScope: string | null }) {
     setSubmitted(null);
     setForm(previous => ({ ...previous, [key]: value }));
   };
-  const candidate = buildFertilizerScenario(form);
+  // Select an authoritative crop ID, not an independently guessed alias.
+  // Manual planning remains available without the crop-card index.
+  const cropIndex = useCropCardsIndex(Boolean(form.district_id?.trim() || form.crop));
+  const crops = Array.isArray(cropIndex.data?.crops) ? cropIndex.data.crops : [];
+  const catalogReady = !cropIndex.isLoading && !cropIndex.isFetching && !cropIndex.isError && !cropIndex.isPlaceholderData;
+  const proposed = buildFertilizerScenario(form);
+  const selectedCrop = proposed?.district?.crop;
+  const candidate = proposed && (!proposed.district ||
+    (catalogReady && crops.some(c => c.crop_id === selectedCrop))) ? proposed : null;
   // Separate from the approved field-sample query. This request never carries a field ID.
   const query = useNutrient4rPlan(submitted ? { fertilizer_scenario: submitted } : null, null);
-  const estimate = submitted && !query.isError && !query.isLoading
+  const queryPending = query.isLoading || query.isFetching || query.isPlaceholderData;
+  const estimate = submitted && !query.isError && !queryPending
     ? acceptedFertilizerEstimate(query.data?.fertilizer_scenario, submitted) : null;
   const calibration = estimate ? query.data?.fertilizer_scenario?.district_calibration : undefined;
   return (
@@ -56,13 +66,20 @@ function ScenarioForm({ authScope }: { authScope: string | null }) {
       <label>مرجع الافتراضات
         <input value={form.source_ref} maxLength={500} onChange={e => update('source_ref', e.target.value)} />
       </label>
-      <p className="text-xs">معايرة إقليمية اختيارية: اترك الحقول الثلاثة فارغة للحساب اليدوي، أو أدخل معرف المديرية والمحصول والصنف إن عُرف. لا تعني المعايرة اعتماد المطابقة.</p>
+      <p className="text-xs">معايرة إقليمية اختيارية: اترك الحقول الثلاثة فارغة للحساب اليدوي، أو أدخل معرف المديرية واختر بطاقة المحصول وأدخل الصنف إن عُرف. لا تعني المعايرة اعتماد المطابقة.</p>
       <label>معرف المديرية (اختياري)
         <input value={form.district_id ?? ''} maxLength={100} onChange={e => update('district_id', e.target.value)} />
       </label>
       <label>المحصول للمعايرة
-        <input value={form.crop ?? ''} maxLength={100} onChange={e => update('crop', e.target.value)} />
+        <select value={form.crop ?? ''} disabled={!catalogReady}
+          onChange={e => update('crop', e.target.value)}>
+          <option value="">اختر بطاقة المحصول</option>
+          {crops.map(c => <option key={c.crop_id} value={c.crop_id}>
+            {[c.name_ar, c.name_en, c.crop_id].filter(Boolean).join(' / ')}
+          </option>)}
+        </select>
       </label>
+      {form.district_id?.trim() && cropIndex.isError && <p role="alert">تعذر قراءة بطاقات المحاصيل؛ لا يمكن إرسال معايرة إقليمية.</p>}
       <label>الصنف للمعايرة (اختياري)
         <input value={form.cultivar ?? ''} maxLength={100} onChange={e => update('cultivar', e.target.value)} />
       </label>
@@ -75,9 +92,9 @@ function ScenarioForm({ authScope }: { authScope: string | null }) {
         onClick={() => { if (candidate) setSubmitted(candidate); }}>
         احسب التقدير على الخادم
       </button>
-      {submitted && query.isLoading && <p role="status">جارٍ الحساب…</p>}
+      {submitted && queryPending && !query.isError && <p role="status">جارٍ الحساب أو تحديثه…</p>}
       {submitted && query.isError && <p role="alert">تعذّر الحساب على الخادم. لا يوجد تقدير معتمد.</p>}
-      {submitted && !query.isLoading && !query.isError && !estimate && (
+      {submitted && !queryPending && !query.isError && !estimate && (
         <p role="status">لم يُعد الخادم تقديرًا مطابقًا للمدخلات مع حدود الاعتماد المطلوبة.</p>
       )}
       {estimate && submitted && (

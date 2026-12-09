@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useCostCategories } from '../../hooks/useManagerConsole';
 import { getAuthScope } from '../../lib/authStorage';
-import { acceptedFertilizerEstimate, sameFertilizerEvidence, type DistrictCalibration, type FertilizerEstimate, type FertilizerScenarioInput, type FertilizerScenarioResponse } from '../../lib/fertilizerScenario';
+import { acceptedFertilizerEstimate, sameFertilizerEvidence, matchesFertilizerQuoteTotals, type DistrictCalibration, type FertilizerEstimate, type FertilizerScenarioInput, type FertilizerScenarioResponse } from '../../lib/fertilizerScenario';
 import { kongApi } from '../../services/api/client';
 import { fmtNum } from '../../lib/waterFieldOps';
 
@@ -74,7 +74,7 @@ export default function FertilizerQuoteCard({ planning, estimate, calibration, a
           !sameFertilizerEvidence(q.district_calibration, calibration) ||
           (planning.district != null && q.source_digest_scope !== 'inputs_and_district_calibration') ||
           typeof q.product_kg !== 'number' || typeof q.quoted_cost !== 'number' ||
-          ![q.product_kg, q.quoted_cost].every(n => Number.isFinite(n) && n >= 0) ||
+          !matchesFertilizerQuoteTotals(estimate, area, unitPrice, q.product_kg, q.quoted_cost) ||
           typeof q.source_digest !== 'string' || !/^[a-f0-9]{64}$/.test(q.source_digest)) {
         setError('لم يرجع الخادم عرض سعر مطابقًا للمدخلات وحدود الاعتماد.');
         return;

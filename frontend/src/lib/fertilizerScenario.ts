@@ -93,7 +93,7 @@ function matchesDistrictCalibration(response: FertilizerScenarioResponse, input:
   const d = input.district, c = response.district_calibration;
   if (!d) return c == null;
   return !!c && c.status === 'resolved' && c.district_id === d.district_id &&
-    c.variety_requested === (d.cultivar ?? null) && typeof c.crop === 'string' && !!c.crop &&
+    c.variety_requested === (d.cultivar ?? null) && c.crop === d.crop &&
     ['validated', 'uncalibrated', 'absent'].includes(c.calibration_status) &&
     c.locally_calibrated === (c.calibration_status === 'validated') &&
     (c.locally_calibrated ? ['district_variety', 'district_generic'].includes(c.tier) : c.tier === 'card_baseline') &&
@@ -114,4 +114,18 @@ export function acceptedFertilizerEstimate(
   if (![result.crop_demand_kg_ha, result.net_nutrient_kg_ha,
     result.nutrient_to_apply_kg_ha, result.product_kg_ha].every(n => Number.isFinite(n) && n >= 0)) return null;
   return result;
+}
+
+// The server prices the rounded per-hectare estimate using two ordered multiplications.
+// Verify the returned totals; do not substitute a client-computed quote for the server response.
+export function matchesFertilizerQuoteTotals(
+  estimate: FertilizerEstimate,
+  area: number,
+  unitPrice: number,
+  productKg: number | undefined,
+  quotedCost: number | undefined,
+): boolean {
+  return typeof productKg === 'number' && typeof quotedCost === 'number' &&
+    [productKg, quotedCost].every(n => Number.isFinite(n) && n >= 0) &&
+    productKg === estimate.product_kg_ha * area && quotedCost === productKg * unitPrice;
 }
