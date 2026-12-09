@@ -44,10 +44,6 @@
       "reads": 0,
       "subprocess": 1
     },
-    "scripts/ci/prepare_attested_runtime_images.py": {
-      "reads": 1,
-      "subprocess": 0
-    },
     "scripts/ci/provenance_receipt.py": {
       "reads": 1,
       "subprocess": 0

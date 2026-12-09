@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { kongApi } from '../../services/api/client';
 import { useCostCategories } from '../../hooks/useManagerConsole';
 import { getAuthScope } from '../../lib/authStorage';
+import { matchesPumpingCostSubject } from '../../lib/pumpingCostEvidence';
 
 type Pump = 'grid' | 'diesel' | 'solar';
 const COMMON = [
@@ -24,7 +25,7 @@ type Estimate = {
   estimate?: { cost_low_usd: number; cost_mid_usd: number; cost_high_usd: number; total_m3: number };
 };
 
-export default function PumpingCostScenarioCard({ areaHa, authScope }: { areaHa: number | null; authScope: string }) {
+export default function PumpingCostScenarioCard({ areaHa, authScope, fieldId, activeSeasonId }: { areaHa: number | null; authScope: string; fieldId?: string; activeSeasonId?: string | null }) {
   const [pump, setPump] = useState<Pump>('grid');
   const [basis, setBasis] = useState<'synthetic' | 'operator_estimate'>('operator_estimate');
   const [source, setSource] = useState('');
@@ -52,15 +53,17 @@ export default function PumpingCostScenarioCard({ areaHa, authScope }: { areaHa:
     }
     const numeric = Object.fromEntries(fields.map(([k]) => [k, Number(values[k])]));
     const { yield_t_per_ha, price_per_t, ...scenario } = numeric;
+    const inputs = { ...scenario, pump_type: pump, input_basis: basis, source_ref: source.trim() };
     setBusy(true);
     try {
       const { data } = await kongApi.post('/api/v1/economics/feasibility', {
         area_ha: areaHa, yield_t_per_ha, price_per_t,
-        water_cost_scenario: { ...scenario, pump_type: pump, input_basis: basis, source_ref: source.trim() },
+        water_cost_scenario: inputs,
       }, { expectedAuthScope: authScope });
       if (id !== revision.current || getAuthScope() !== authScope) return;
       const value = data?.water_cost_scenario as Estimate | undefined;
-      if (!value || value.currency !== 'USD' || value.scope !== 'well_pumping_only' ||
+      if (!matchesPumpingCostSubject(data, areaHa, inputs) || !value ||
+          value.currency !== 'USD' || value.scope !== 'well_pumping_only' ||
           value.included_in_feasibility !== false ||
           (value.status === 'estimated' && (!value.estimate ||
             ![value.estimate.cost_low_usd, value.estimate.cost_mid_usd, value.estimate.cost_high_usd, value.estimate.total_m3].every(Number.isFinite))) ||
@@ -106,7 +109,7 @@ export default function PumpingCostScenarioCard({ areaHa, authScope }: { areaHa:
         <p>التقدير الأوسط (USD): {result.estimate.cost_mid_usd}</p>
         <p>حجم الضخ (م³): {result.estimate.total_m3}</p>
       </div>}
-      {capabilities.data?.supports_energy_lifecycle && areaHa != null && areaHa > 0 && <EnergyLifecycleComparison key={authScope} authScope={authScope} areaHa={areaHa}/>}
+      {capabilities.data?.supports_energy_lifecycle && areaHa != null && areaHa > 0 && <EnergyLifecycleComparison key={JSON.stringify([authScope, fieldId, activeSeasonId, areaHa])} authScope={authScope} areaHa={areaHa} fieldId={fieldId} activeSeasonId={activeSeasonId}/>}
     </section>
   );
 }

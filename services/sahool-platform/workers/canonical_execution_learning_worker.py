@@ -12,6 +12,7 @@ import argparse
 import asyncio
 import json
 import logging
+import math
 import os
 import re
 import sys
@@ -86,6 +87,9 @@ NAK_MAX_DELAY_SECONDS = 900.0
 # MAX_DELIVERIES so a failed dead-letter publish on the last delivery still gets retried;
 # an existing durable keeps its stored config (nats-py only applies ``config`` on create).
 CONSUMER_MAX_DELIVER = MAX_DELIVERIES + 3
+HANDOFF_TIMEOUT_SECONDS = 60.0
+HANDOFF_RETRY_SECONDS = 0.25
+CLEANUP_TIMEOUT_SECONDS = 5.0
 
 
 def durable_for_subject(base: str, subject: str) -> str:
@@ -126,16 +130,69 @@ def consumer_config() -> Any:
     return ConsumerConfig(max_deliver=CONSUMER_MAX_DELIVER)
 
 
-async def subscribe_subjects(js: Any, *, durable_base: str, callback: Any) -> dict[str, str]:
-    """Bind one durable consumer per subject and return the subject → durable map."""
+def _handoff_timeout(value: Any) -> float:
+    timeout = float(value)
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("CANONICAL_LEARNING_HANDOFF_TIMEOUT_SECONDS must be finite and positive")
+    return timeout
+
+
+async def subscribe_subjects(
+    js: Any,
+    *,
+    durable_base: str,
+    callback: Any,
+    handoff_timeout: float = HANDOFF_TIMEOUT_SECONDS,
+) -> dict[str, str]:
+    """Bind stable durables, waiting briefly for a previous single instance to leave.
+
+    The wait does not grant concurrent-replica support. The previous owner must
+    release its consumers within the budget; no consumer is deleted or renamed.
+    A failed or cancelled attempt removes only subscriptions it acquired itself.
+    """
+    from nats.js.errors import Error as JetStreamError
+
+    budget = asyncio.timeout(_handoff_timeout(handoff_timeout))
     bound: dict[str, str] = {}
-    for subject in SUBJECTS:
-        durable = durable_for_subject(durable_base, subject)
-        await js.subscribe(
-            subject, durable=durable, cb=callback, manual_ack=True, config=consumer_config()
-        )
-        bound[subject] = durable
-        LOGGER.info("subscribed %s as durable %s", subject, durable)
+    subscriptions: list[Any] = []
+    try:
+        async with budget:
+            for subject in SUBJECTS:
+                durable = durable_for_subject(durable_base, subject)
+                waiting_logged = False
+                while True:
+                    try:
+                        subscription = await js.subscribe(
+                            subject,
+                            durable=durable,
+                            cb=callback,
+                            manual_ack=True,
+                            config=consumer_config(),
+                        )
+                        break
+                    except JetStreamError as exc:
+                        # nats-py reports this client-side refusal as the base Error.
+                        # Authentication/configuration/API errors must still fail now.
+                        if type(exc) is not JetStreamError or exc.args != (
+                            "consumer is already bound to a subscription",
+                        ):
+                            raise
+                        if not waiting_logged:
+                            LOGGER.info("waiting for previous owner of durable %s", durable)
+                            waiting_logged = True
+                        await asyncio.sleep(HANDOFF_RETRY_SECONDS)
+                subscriptions.append(subscription)
+                bound[subject] = durable
+                LOGGER.info("subscribed %s as durable %s", subject, durable)
+    except BaseException:
+        # Unsubscribe, not drain: startup cancellation must not await an arbitrary
+        # business callback. Unacked deliveries remain in the durable for redelivery.
+        for subscription in reversed(subscriptions):
+            try:
+                await asyncio.wait_for(subscription.unsubscribe(), CLEANUP_TIMEOUT_SECONDS)
+            except Exception:
+                LOGGER.exception("could not remove a partial worker subscription")
+        raise
     return bound
 
 
@@ -357,7 +414,13 @@ async def handle_envelope(pool: Any, envelope: dict[str, Any]) -> dict[str, Any]
 INBOX_PREFIX = "_INBOX_sahool-canonical-execution-learning-worker"
 
 
-async def retarget_foreign_deliveries(nc: Any, js: Any, *, durable_base: str) -> list[str]:
+async def retarget_foreign_deliveries(
+    nc: Any,
+    js: Any,
+    *,
+    durable_base: str,
+    handoff_timeout: float = HANDOFF_TIMEOUT_SECONDS,
+) -> list[str]:
     """Move this worker's existing durables onto its own reply inbox before binding.
 
     Measured on nats-server 2.14.6 with a persisted store: durables created before the broker
@@ -367,33 +430,37 @@ async def retarget_foreign_deliveries(nc: Any, js: Any, *, durable_base: str) ->
 
     The fix keeps the consumer (and its ack floor, measured unchanged) and changes only its
     delivery target: ``DURABLE.CREATE`` on an existing push consumer is an in-place update.
-    A consumer still bound elsewhere is refused loudly rather than yanked from under it.
+    A consumer still bound elsewhere is left untouched until its owner releases it;
+    an owner that outlives the handoff budget causes startup to fail.
     """
     from nats.js.errors import NotFoundError
 
     moved: list[str] = []
-    for subject in SUBJECTS:
-        durable = durable_for_subject(durable_base, subject)
-        try:
-            stream = await js.find_stream_name_by_subject(subject)
-            info = await js.consumer_info(stream, durable)
-        except NotFoundError:
-            continue
-        deliver = info.config.deliver_subject or ""
-        if not deliver or deliver.startswith(f"{INBOX_PREFIX}."):
-            continue
-        if info.push_bound:
-            raise RuntimeError(
-                f"durable {durable} delivers to {deliver} and is bound by another subscriber; "
-                "stop it before this worker can take the consumer over"
-            )
-        info.config.deliver_subject = nc.new_inbox()
-        # Without ``name`` nats-py sends the legacy ``CONSUMER.DURABLE.CREATE.<stream>.<durable>``
-        # — the one create form nats/nats.conf grants this identity, by durable name.
-        info.config.name = None
-        await js.add_consumer(stream, config=info.config)
-        moved.append(durable)
-        LOGGER.warning("retargeted durable %s from %s to this worker's inbox", durable, deliver)
+    async with asyncio.timeout(_handoff_timeout(handoff_timeout)):
+        for subject in SUBJECTS:
+            durable = durable_for_subject(durable_base, subject)
+            while True:
+                try:
+                    stream = await js.find_stream_name_by_subject(subject)
+                    info = await js.consumer_info(stream, durable)
+                except NotFoundError:
+                    break
+                deliver = info.config.deliver_subject or ""
+                if not deliver or deliver.startswith(f"{INBOX_PREFIX}."):
+                    break
+                if info.push_bound:
+                    await asyncio.sleep(HANDOFF_RETRY_SECONDS)
+                    continue
+                info.config.deliver_subject = nc.new_inbox()
+                # Without ``name`` nats-py sends the legacy
+                # ``CONSUMER.DURABLE.CREATE.<stream>.<durable>`` form granted to this identity.
+                info.config.name = None
+                await js.add_consumer(stream, config=info.config)
+                moved.append(durable)
+                LOGGER.warning(
+                    "retargeted durable %s from %s to this worker's inbox", durable, deliver
+                )
+                break
     return moved
 
 
@@ -602,22 +669,53 @@ async def run() -> None:
     database_url = os.environ["DATABASE_URL"]
     nats_url = os.getenv("NATS_URL", "nats://localhost:4222")
     durable = os.getenv("CANONICAL_LEARNING_DURABLE", "canonical-execution-learning-v1")
+    handoff_timeout = _handoff_timeout(
+        os.getenv("CANONICAL_LEARNING_HANDOFF_TIMEOUT_SECONDS", str(HANDOFF_TIMEOUT_SECONDS))
+    )
     # RESTART-POLICY-BYPASSES-DEPENDS-ON-HEALTH-01: إعادة restart لا تنتظر Postgres.
     pool = await retry_startup_connect(asyncpg.create_pool, database_url, min_size=1, max_size=4)
-    nc = await nats.connect(nats_url, inbox_prefix=INBOX_PREFIX)
-    js = nc.jetstream()
-
-    async def callback(msg):
-        await settle_delivery(msg, pool=pool, js=js)
-
-    await retarget_foreign_deliveries(nc, js, durable_base=durable)
-    await subscribe_subjects(js, durable_base=durable, callback=callback)
+    nc = None
     try:
+        nc = await nats.connect(nats_url, inbox_prefix=INBOX_PREFIX)
+        js = nc.jetstream()
+
+        async def callback(msg):
+            await settle_delivery(msg, pool=pool, js=js)
+
+        # One deadline across legacy inbox migration and all three bindings. A
+        # rollout must release the old owner before this expires; connectivity
+        # preflight alone does not certify that this process has subscribed.
+        async with asyncio.timeout(handoff_timeout):
+            await retarget_foreign_deliveries(
+                nc, js, durable_base=durable, handoff_timeout=handoff_timeout
+            )
+            await subscribe_subjects(
+                js, durable_base=durable, callback=callback, handoff_timeout=handoff_timeout
+            )
         while True:
             await asyncio.sleep(3600)
     finally:
-        await nc.drain()
-        await pool.close()
+        # Startup errors and cancellation reach this cleanup too. Cleanup errors
+        # are logged without replacing the original startup/cancellation cause.
+        if nc is not None:
+            try:
+                await asyncio.wait_for(nc.drain(), CLEANUP_TIMEOUT_SECONDS)
+            except Exception:
+                LOGGER.exception("worker NATS drain failed during shutdown")
+            finally:
+                if not nc.is_closed:
+                    try:
+                        await asyncio.wait_for(nc.close(), CLEANUP_TIMEOUT_SECONDS)
+                    except Exception:
+                        LOGGER.exception("worker NATS close failed during shutdown")
+        try:
+            await asyncio.wait_for(pool.close(), CLEANUP_TIMEOUT_SECONDS)
+        except Exception:
+            LOGGER.exception("worker database close failed during shutdown; terminating pool")
+            try:
+                pool.terminate()
+            except Exception:
+                LOGGER.exception("worker database termination failed during shutdown")
 
 
 if __name__ == "__main__":

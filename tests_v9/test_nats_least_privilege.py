@@ -1260,6 +1260,283 @@ async def test_live_jetstream_path_works_end_to_end_with_the_real_client_code(br
 
 
 @pytest.mark.integration
+async def test_live_learning_worker_waits_for_previous_instance_without_replaying_acked_events(
+    broker,
+):
+    """A replacement waits for the old owner's release and keeps every durable's checkpoint."""
+    from nats.js.api import StreamConfig
+
+    worker = _canonical_worker()
+    user = "sahool-canonical-execution-learning-worker"
+    owner, owner_client = await _connect(broker, user, **_inbox(user))
+    replacement, replacement_client = await _connect(broker, user, **_inbox(user))
+    agent, agent_client = await _connect(broker, NOTIFICATION)
+    publisher, publisher_client = await _connect(
+        broker, "sahool-platform", **_inbox("sahool-platform")
+    )
+    old_received: asyncio.Queue = asyncio.Queue()
+    new_received: asyncio.Queue = asyncio.Queue()
+    replacing = None
+
+    async def ack_to(queue, msg):
+        await msg.ack_sync(timeout=3)
+        await queue.put((msg.subject, msg.data))
+
+    async def old_callback(msg):
+        await ack_to(old_received, msg)
+
+    async def new_callback(msg):
+        await ack_to(new_received, msg)
+
+    try:
+        await agent.jetstream().add_stream(StreamConfig(name=STREAM, subjects=["sahool.>"]))
+        bound = await worker.subscribe_subjects(
+            owner.jetstream(), durable_base=_canonical_base(), callback=old_callback
+        )
+        before = {}
+        for subject, durable in bound.items():
+            await publisher.jetstream().publish(subject, b"already-acked")
+            assert await asyncio.wait_for(old_received.get(), 3) == (subject, b"already-acked")
+            info = await owner.jetstream().consumer_info(STREAM, durable)
+            before[durable] = (
+                info.config.deliver_subject,
+                info.ack_floor.stream_seq,
+                info.ack_floor.consumer_seq,
+            )
+
+        replacing = asyncio.create_task(
+            worker.subscribe_subjects(
+                replacement.jetstream(), durable_base=_canonical_base(), callback=new_callback
+            )
+        )
+        # The old consumers are demonstrably bound; a replacement must remain pending,
+        # not crash or steal the delivery subjects before their owner releases them.
+        await asyncio.sleep(0.1)
+        if replacing.done():
+            await replacing
+            pytest.fail("replacement bound while the old instance still owns its durables")
+        for durable, checkpoint in before.items():
+            info = await owner.jetstream().consumer_info(STREAM, durable)
+            assert (
+                info.push_bound
+                and (
+                    info.config.deliver_subject,
+                    info.ack_floor.stream_seq,
+                    info.ack_floor.consumer_seq,
+                )
+                == checkpoint
+            )
+
+        await owner.drain()
+        assert await asyncio.wait_for(replacing, 5) == bound
+        for subject, durable in bound.items():
+            info = await replacement.jetstream().consumer_info(STREAM, durable)
+            assert (
+                info.config.deliver_subject,
+                info.ack_floor.stream_seq,
+                info.ack_floor.consumer_seq,
+            ) == before[durable]
+            await publisher.jetstream().publish(subject, b"after-handoff")
+            assert await asyncio.wait_for(new_received.get(), 3) == (subject, b"after-handoff")
+        assert new_received.empty(), "an acknowledged event was replayed during handoff"
+        assert not any(
+            c.violations for c in (owner_client, replacement_client, agent_client, publisher_client)
+        )
+    finally:
+        if replacing is not None and not replacing.done():
+            replacing.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await replacing
+        for nc in (owner, replacement, agent, publisher):
+            if not nc.is_closed:
+                await nc.close()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("blocked_index", [0, 1, 2])
+@pytest.mark.parametrize("stop_mode", ["timeout", "cancel"])
+async def test_live_learning_handoff_failure_releases_only_partial_subscriptions(
+    broker, blocked_index, stop_mode
+):
+    """No failed attempt retains a binding, deletes a checkpoint, or evicts the old owner."""
+    from nats.js.api import StreamConfig
+    from nats.js.errors import NotFoundError
+
+    worker = _canonical_worker()
+    user = "sahool-canonical-execution-learning-worker"
+    owner, _ = await _connect(broker, user, **_inbox(user))
+    replacement, _ = await _connect(broker, user, **_inbox(user))
+    agent, _ = await _connect(broker, NOTIFICATION)
+    publisher, _ = await _connect(broker, "sahool-platform", **_inbox("sahool-platform"))
+    old_received: asyncio.Queue = asyncio.Queue()
+    replacing = None
+
+    async def on_message(msg):
+        await msg.ack_sync(timeout=3)
+        await old_received.put(msg.data)
+
+    try:
+        await agent.jetstream().add_stream(StreamConfig(name=STREAM, subjects=["sahool.>"]))
+        subject = worker.SUBJECTS[blocked_index]
+        durable = worker.durable_for_subject(_canonical_base(), subject)
+        await owner.jetstream().subscribe(subject, durable=durable, cb=on_message, manual_ack=True)
+        await owner.flush()
+        original = await owner.jetstream().consumer_info(STREAM, durable)
+
+        replacing = asyncio.create_task(
+            worker.subscribe_subjects(
+                replacement.jetstream(),
+                durable_base=_canonical_base(),
+                callback=on_message,
+                handoff_timeout=0.4 if stop_mode == "timeout" else 5,
+            )
+        )
+        if blocked_index:
+            prior = worker.durable_for_subject(
+                _canonical_base(), worker.SUBJECTS[blocked_index - 1]
+            )
+
+            async def acquired_partial():
+                try:
+                    return (await replacement.jetstream().consumer_info(STREAM, prior)).push_bound
+                except NotFoundError:
+                    return False
+
+            assert await _settled(acquired_partial, bool, timeout=0.3)
+        else:
+            await asyncio.sleep(0.05)
+        assert not replacing.done(), "a busy durable must enter a bounded wait"
+        if stop_mode == "cancel":
+            replacing.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await replacing
+        else:
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(replacing, 2)
+            assert not replacing.cancelled(), "only the test's outer deadline stopped the wait"
+
+        await replacement.flush()
+        for earlier in worker.SUBJECTS[:blocked_index]:
+            earlier_durable = worker.durable_for_subject(_canonical_base(), earlier)
+            info = await _settled(
+                lambda durable=earlier_durable: replacement.jetstream().consumer_info(
+                    STREAM, durable
+                ),
+                lambda info: not info.push_bound,
+            )
+            assert not info.push_bound, "a partial subscription survived its failed startup"
+        current = await owner.jetstream().consumer_info(STREAM, durable)
+        assert current.push_bound
+        assert current.config.deliver_subject == original.config.deliver_subject
+        for later in worker.SUBJECTS[blocked_index + 1 :]:
+            with pytest.raises(NotFoundError):
+                await replacement.jetstream().consumer_info(
+                    STREAM, worker.durable_for_subject(_canonical_base(), later)
+                )
+        await publisher.jetstream().publish(subject, b"old-owner-still-works")
+        assert await asyncio.wait_for(old_received.get(), 3) == b"old-owner-still-works"
+    finally:
+        if replacing is not None and not replacing.done():
+            replacing.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await replacing
+        for nc in (owner, replacement, agent, publisher):
+            if not nc.is_closed:
+                await nc.close()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("handoff_result", ["release", "timeout", "cancel"])
+async def test_live_learning_handoff_waits_before_retargeting_a_bound_legacy_inbox(
+    broker, handoff_result
+):
+    """A legacy consumer's delivery target changes only after its old owner releases it."""
+    from nats.js.api import StreamConfig
+
+    worker = _canonical_worker()
+    user = "sahool-canonical-execution-learning-worker"
+    owner, _ = await _connect(broker, user, **_inbox(user))
+    replacement, replacement_client = await _connect(broker, user, **_inbox(user))
+    agent, _ = await _connect(broker, NOTIFICATION)
+    publisher, _ = await _connect(broker, "sahool-platform", **_inbox("sahool-platform"))
+    received: asyncio.Queue = asyncio.Queue()
+    retargeting = None
+
+    async def callback(msg):
+        await msg.ack_sync(timeout=3)
+        await received.put(msg.data)
+
+    try:
+        await agent.jetstream().add_stream(StreamConfig(name=STREAM, subjects=["sahool.>"]))
+        bound = await worker.subscribe_subjects(
+            owner.jetstream(), durable_base=_canonical_base(), callback=callback
+        )
+        subject = worker.SUBJECTS[1]
+        durable = bound[subject]
+        await publisher.jetstream().publish(subject, b"before-legacy-handoff")
+        assert await asyncio.wait_for(received.get(), 3) == b"before-legacy-handoff"
+        await owner.drain()
+        js = replacement.jetstream()
+        info = await js.consumer_info(STREAM, durable)
+        checkpoint = (info.ack_floor.stream_seq, info.ack_floor.consumer_seq)
+        legacy_inbox = "_INBOX.legacy_canonical_handoff"
+        info.config.deliver_subject = legacy_inbox
+        info.config.name = None
+        await js.add_consumer(STREAM, config=info.config)
+        # Notification's existing inbox ACL lets the fixture represent the previous
+        # legacy owner without granting the learning worker a broader permission.
+        old_interest = await agent.subscribe(legacy_inbox)
+        await agent.flush()
+        retargeting = asyncio.create_task(
+            worker.retarget_foreign_deliveries(
+                replacement,
+                js,
+                durable_base=_canonical_base(),
+                handoff_timeout=0.4 if handoff_result == "timeout" else 5,
+            )
+        )
+        await asyncio.sleep(0.1)
+        if retargeting.done():
+            await retargeting
+            pytest.fail("retargeted a consumer before its existing owner released it")
+        info = await js.consumer_info(STREAM, durable)
+        assert info.push_bound and info.config.deliver_subject == legacy_inbox
+        assert (info.ack_floor.stream_seq, info.ack_floor.consumer_seq) == checkpoint
+        if handoff_result != "release":
+            if handoff_result == "cancel":
+                retargeting.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await retargeting
+            else:
+                with pytest.raises(TimeoutError):
+                    await asyncio.wait_for(retargeting, 2)
+                assert not retargeting.cancelled(), (
+                    "only the test's outer deadline stopped the wait"
+                )
+            info = await js.consumer_info(STREAM, durable)
+            assert info.push_bound and info.config.deliver_subject == legacy_inbox
+            assert (info.ack_floor.stream_seq, info.ack_floor.consumer_seq) == checkpoint
+            return
+        await old_interest.drain()
+        assert await asyncio.wait_for(retargeting, 5) == [durable]
+        info = await js.consumer_info(STREAM, durable)
+        assert info.config.deliver_subject.startswith(f"{worker.INBOX_PREFIX}.")
+        assert (info.ack_floor.stream_seq, info.ack_floor.consumer_seq) == checkpoint
+        await worker.subscribe_subjects(js, durable_base=_canonical_base(), callback=callback)
+        await publisher.jetstream().publish(subject, b"after-legacy-handoff")
+        assert await asyncio.wait_for(received.get(), 3) == b"after-legacy-handoff"
+        assert received.empty() and not replacement_client.violations
+    finally:
+        if retargeting is not None and not retargeting.done():
+            retargeting.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await retargeting
+        for nc in (owner, replacement, agent, publisher):
+            if not nc.is_closed:
+                await nc.close()
+
+
+@pytest.mark.integration
 async def test_live_learning_worker_takes_over_durables_created_before_identities(broker):
     """الترقيةُ على مخزنٍ محفوظ: مستهلكو العامل أُنشئوا بتسليمٍ إلى ``_INBOX.<nuid>``.
 

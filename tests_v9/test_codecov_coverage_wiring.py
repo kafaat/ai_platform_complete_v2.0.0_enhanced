@@ -1,9 +1,10 @@
-"""Test five independent coverage uploads and Git-root path preservation."""
+"""Test independent coverage uploads and Git-root path preservation."""
 
 from __future__ import annotations
 
 import re
 import runpy
+import shlex
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -18,7 +19,8 @@ from scripts.ci.codecov_coverage_guard import CoveragePathError, validate_report
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
-JOBS = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+CI_WORKFLOW = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+JOBS = CI_WORKFLOW["jobs"]
 ACTION = "codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5"
 RASTER_EVIDENCE_UPLOAD = {
     "name": "Preserve raster PostgreSQL certification evidence",
@@ -259,6 +261,345 @@ def test_live_auth_reporting_rejects_changed_raster_upload_inputs(key, value):
 SHARED_RUN = "pytest -v -m integration --tb=short"
 LIVE_DATA_FILE = ".coverage.integration-auth"
 LIVE_RC = "config/coverage-live-integration.rc"
+NOTIFICATION_WORKFLOW = ROOT / ".github/workflows/notification-rollout.yml"
+NOTIFICATION_DATA = ".coverage.notification-nats"
+NOTIFICATION_REPORT = "coverage-notification-nats.xml"
+CANONICAL_WORKER = "services/sahool-platform/workers/canonical_execution_learning_worker.py"
+NOTIFICATION_GROUPS = (
+    (
+        "NOTIFICATION_ROLLOUT_CERTIFICATION_REQUIRED",
+        {
+            "tests_v9/test_notification_queue_rollout.py",
+            "tests_v9/test_notification_delivery_reliability.py",
+            "tests_v9/test_notification_subjects_prefix.py",
+            "tests/architecture/test_notification_rollout_postgres_image.py",
+        },
+    ),
+    (
+        "NATS_LEAST_PRIVILEGE_LIVE_REQUIRED",
+        {
+            "tests_v9/test_nats_least_privilege.py",
+            "tests_v9/test_nats_password_expansion.py",
+        },
+    ),
+)
+
+
+def _notification_document():
+    return yaml.safe_load(NOTIFICATION_WORKFLOW.read_text(encoding="utf-8"))
+
+
+def _blocking_words(step):
+    assert "if" not in step and step.get("continue-on-error", False) is False, (
+        "notification reporting steps must block on failure and have no condition"
+    )
+    assert step.get("working-directory", ".") in {".", "${{ github.workspace }}"}, (
+        "notification pytest/export/guard commands must use the Git root"
+    )
+    assert "PYTEST_ADDOPTS" not in (step.get("env") or {}), (
+        "notification tests must not inherit hidden pytest selection overrides"
+    )
+    text = re.sub(r"\\\n\s*", " ", (step.get("run") or "").strip())
+    assert "\n" not in text, "notification reporting step must execute one command"
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|<>")
+    lexer.whitespace_split = True
+    words = list(lexer)
+    assert words and not any(set(word) <= set(";&|<>") for word in words), (
+        "notification reporting command must not hide or swallow execution"
+    )
+    return words
+
+
+def _option_values(words, option):
+    return [words[i + 1] for i, word in enumerate(words[:-1]) if word == option]
+
+
+def _notification_reporting_contract(document):
+    # PyYAML's YAML 1.1 loader represents the Actions `on` key as True.
+    assert document.get("on", document.get(True)) == CI_WORKFLOW.get("on", CI_WORKFLOW.get(True)), (
+        "notification sixth report must run for the same events as the existing five"
+    )
+    job = document["jobs"]["notification-rollout"]
+    assert "if" not in job and job.get("continue-on-error", False) is False, (
+        "notification report job must not be conditional or ignore failures"
+    )
+    for container in (document, job):
+        assert "PYTEST_ADDOPTS" not in (container.get("env") or {}), (
+            "notification tests must not inherit hidden pytest selection overrides"
+        )
+        defaults = (container.get("defaults") or {}).get("run") or {}
+        assert defaults.get("working-directory", ".") in {".", "${{ github.workspace }}"}, (
+            "notification inherited working directory must remain the Git root"
+        )
+    steps = job["steps"]
+    proofs = []
+    expected_coverage = {
+        "--cov=services",
+        f"--cov-config={LIVE_RC}",
+        "--cov-append",
+        "--cov-report=",
+    }
+    for required, paths in NOTIFICATION_GROUPS:
+        selected = [(i, s) for i, s in enumerate(steps) if required in (s.get("env") or {})]
+        assert len(selected) == 1, "notification live test group is missing or duplicated"
+        index, step = selected[0]
+        words = _blocking_words(step)
+        assert words[0] == "pytest" and paths <= set(words), (
+            "notification tests must execute their existing real-service selection"
+        )
+        assert step["env"][required] == "1", "notification live tests must not silently skip"
+        assert step["env"].get("COVERAGE_FILE") == NOTIFICATION_DATA, (
+            "notification pytest data must use the shared report file"
+        )
+        assert {word for word in words if word.startswith("--cov")} == expected_coverage, (
+            "notification pytest coverage must append services with the live config"
+        )
+        expected_words = {"pytest", "-v", "-rs"} | paths | expected_coverage
+        assert len(words) == len(expected_words) and set(words) == expected_words, (
+            "notification pytest must execute the complete selection without collect-only or filters"
+        )
+        proofs.append(index)
+    exports = [
+        (i, s) for i, s in enumerate(steps) if f"-o {NOTIFICATION_REPORT}" in (s.get("run") or "")
+    ]
+    guards = [
+        (i, s) for i, s in enumerate(steps) if "codecov_coverage_guard.py" in (s.get("run") or "")
+    ]
+    uploads = [
+        (i, s)
+        for i, s in enumerate(steps)
+        if str(s.get("uses", "")).startswith("codecov/codecov-action@")
+    ]
+    assert len(exports) == len(guards) == len(uploads) == 1, (
+        "notification coverage requires one export, blocking guard and explicit upload"
+    )
+    export, export_step = exports[0]
+    guard, guard_step = guards[0]
+    upload, upload_step = uploads[0]
+    assert max(proofs) < export < guard < upload, (
+        "notification reporting order must be tests/export/guard/upload"
+    )
+    words = _blocking_words(export_step)
+    assert words[:4] == ["python", "-m", "coverage", "xml"], (
+        "notification export must execute coverage"
+    )
+    expected_export = [
+        f"--data-file={NOTIFICATION_DATA}",
+        f"--rcfile={LIVE_RC}",
+        "--include=services/*",
+        "--omit=*/tests/*,*/test_*.py",
+        "-o",
+        NOTIFICATION_REPORT,
+    ]
+    assert sorted(words[4:]) == sorted(expected_export), (
+        "notification export must preserve services paths without duplicate filtering overrides"
+    )
+    assert _option_values(words, "-o") == [NOTIFICATION_REPORT], (
+        "notification export output mismatch"
+    )
+    words = _blocking_words(guard_step)
+    assert words[:2] == ["python", "scripts/ci/codecov_coverage_guard.py"], (
+        "notification path guard must execute"
+    )
+    expected_guard = [
+        "--report",
+        NOTIFICATION_REPORT,
+        "--prefix",
+        "services",
+        "--require-file",
+        CANONICAL_WORKER,
+    ]
+    assert sorted(words[2:]) == sorted(expected_guard), (
+        "notification guard must reject bypass or report override arguments"
+    )
+    assert _option_values(words, "--report") == [NOTIFICATION_REPORT], (
+        "notification guard report mismatch"
+    )
+    assert _option_values(words, "--prefix") == ["services"], (
+        "notification guard scope must stay services"
+    )
+    assert _option_values(words, "--require-file") == [CANONICAL_WORKER], (
+        "notification report must include measured canonical worker hits"
+    )
+    assert "if" not in upload_step and upload_step.get("continue-on-error", False) is False, (
+        "notification upload must not be conditionally omitted"
+    )
+    assert upload_step["uses"] == ACTION, "notification upload action must keep the existing pin"
+    assert upload_step["with"] == {
+        "files": NOTIFICATION_REPORT,
+        "flags": "notification-nats",
+        "disable_search": True,
+        "fail_ci_if_error": False,
+    }, "notification upload must use its distinct explicit report and existing transport policy"
+    assert any("pytest-cov" in (s.get("run") or "") for s in steps[: min(proofs)]), (
+        "notification coverage plugin must be installed before pytest"
+    )
+    return proofs, export, guard, upload
+
+
+def test_notification_live_steps_publish_services_coverage():
+    _notification_reporting_contract(_notification_document())
+
+
+@pytest.mark.parametrize("group", [0, 1], ids=["notification-pg", "least-privilege-nats"])
+@pytest.mark.parametrize(
+    "weakening",
+    [
+        "missing-step",
+        "conditional",
+        "continue-on-error",
+        "echo",
+        "swallow",
+        "missing-coverage",
+        "wrong-data",
+        "wrong-config",
+        "missing-append",
+        "wrong-source",
+        "disabled-live",
+        "collect-only",
+        "selection-filter",
+        "hidden-selection",
+        "wrong-cwd",
+    ],
+)
+def test_notification_rejects_an_incomplete_live_test_group(group, weakening):
+    document = _notification_document()
+    proofs, _, _, _ = _notification_reporting_contract(document)
+    steps = document["jobs"]["notification-rollout"]["steps"]
+    step = steps[proofs[group]]
+    if weakening == "missing-step":
+        steps.pop(proofs[group])
+    elif weakening == "conditional":
+        step["if"] = "github.event_name == 'workflow_dispatch'"
+    elif weakening == "continue-on-error":
+        step["continue-on-error"] = True
+    elif weakening == "echo":
+        step["run"] = "echo " + step["run"]
+    elif weakening == "swallow":
+        step["run"] += " || true"
+    elif weakening == "missing-coverage":
+        step["run"] = step["run"].replace("--cov=services", "")
+    elif weakening == "wrong-data":
+        step["env"]["COVERAGE_FILE"] = ".coverage.unrelated"
+    elif weakening == "wrong-config":
+        step["run"] = step["run"].replace(LIVE_RC, ".coveragerc")
+    elif weakening == "missing-append":
+        step["run"] = step["run"].replace("--cov-append", "")
+    elif weakening == "wrong-source":
+        step["run"] = step["run"].replace("--cov=services", "--cov=agents/notification")
+    elif weakening == "disabled-live":
+        step["env"][NOTIFICATION_GROUPS[group][0]] = "0"
+    elif weakening == "collect-only":
+        step["run"] += " --collect-only"
+    elif weakening == "selection-filter":
+        step["run"] += " -m unit"
+    elif weakening == "hidden-selection":
+        step["env"]["PYTEST_ADDOPTS"] = "--collect-only"
+    else:
+        step["working-directory"] = "services/sahool-platform"
+    with pytest.raises(AssertionError, match="notification"):
+        _notification_reporting_contract(document)
+
+
+@pytest.mark.parametrize(
+    "weakening",
+    [
+        "conditional-job",
+        "ignored-job-failure",
+        "path-filter",
+        "job-selection",
+        "workflow-selection",
+        "job-cwd",
+        "workflow-cwd",
+    ],
+)
+def test_notification_report_cannot_be_omitted_or_reconfigured_at_job_level(weakening):
+    document = _notification_document()
+    _notification_reporting_contract(document)
+    job = document["jobs"]["notification-rollout"]
+    if weakening == "conditional-job":
+        job["if"] = False
+    elif weakening == "ignored-job-failure":
+        job["continue-on-error"] = True
+    elif weakening == "path-filter":
+        document.get("on", document.get(True))["pull_request"] = {
+            "paths": ["agents/notification/**"]
+        }
+    elif weakening == "job-selection":
+        job["env"] = {"PYTEST_ADDOPTS": "--collect-only"}
+    elif weakening == "workflow-selection":
+        document["env"] = {"PYTEST_ADDOPTS": "--collect-only"}
+    else:
+        container = job if weakening == "job-cwd" else document
+        container["defaults"] = {"run": {"working-directory": "services/sahool-platform"}}
+    with pytest.raises(AssertionError, match="notification"):
+        _notification_reporting_contract(document)
+
+
+@pytest.mark.parametrize(
+    "weakening",
+    [
+        "early-export",
+        "early-upload",
+        "missing-guard",
+        "guard-conditional",
+        "guard-ignore-failure",
+        "guard-swallow",
+        "guard-help",
+        "guard-report-override",
+        "guard-cwd",
+        "missing-worker",
+        "duplicate-include",
+        "duplicate-omit",
+        "wrong-export-data",
+        "export-cwd",
+        "wrong-report",
+        "wrong-flag",
+        "upload-conditional",
+    ],
+)
+def test_notification_rejects_incomplete_or_misrouted_reporting(weakening):
+    document = _notification_document()
+    proofs, export, guard, upload = _notification_reporting_contract(document)
+    steps = document["jobs"]["notification-rollout"]["steps"]
+    if weakening == "early-export":
+        steps.insert(min(proofs), steps.pop(export))
+    elif weakening == "early-upload":
+        steps.insert(guard, steps.pop(upload))
+    elif weakening == "missing-guard":
+        steps.pop(guard)
+    elif weakening == "guard-conditional":
+        steps[guard]["if"] = False
+    elif weakening == "guard-ignore-failure":
+        steps[guard]["continue-on-error"] = True
+    elif weakening == "guard-swallow":
+        steps[guard]["run"] += " || true"
+    elif weakening == "guard-help":
+        steps[guard]["run"] += " --help"
+    elif weakening == "guard-report-override":
+        steps[guard]["run"] += " --report=coverage-unit.xml"
+    elif weakening == "guard-cwd":
+        steps[guard]["working-directory"] = "services/sahool-platform"
+    elif weakening == "missing-worker":
+        steps[guard]["run"] = steps[guard]["run"].replace(f"--require-file {CANONICAL_WORKER}", "")
+    elif weakening == "duplicate-include":
+        steps[export]["run"] += " --include=services/sahool-platform/workers/*"
+    elif weakening == "duplicate-omit":
+        steps[export]["run"] += " --omit=services/soil-service/*"
+    elif weakening == "wrong-export-data":
+        steps[export]["run"] = steps[export]["run"].replace(
+            NOTIFICATION_DATA, ".coverage.unrelated"
+        )
+    elif weakening == "export-cwd":
+        steps[export]["working-directory"] = "services/sahool-platform"
+    elif weakening == "wrong-report":
+        steps[upload]["with"]["files"] = "coverage-unit.xml"
+    elif weakening == "wrong-flag":
+        steps[upload]["with"]["flags"] = "unit-tests"
+    else:
+        steps[upload]["if"] = "github.event_name == 'workflow_dispatch'"
+    with pytest.raises(AssertionError, match="notification"):
+        _notification_reporting_contract(document)
 
 
 def _pytest_calls(run: str) -> list[str]:
@@ -345,11 +686,12 @@ def test_codecov_waits_for_every_report_before_notifying():
     options = yaml.safe_load((ROOT / "codecov.yml").read_text(encoding="utf-8"))
     uploads = sum(
         1
-        for job in JOBS.values()
+        for path in (ROOT / ".github/workflows").glob("*.yml")
+        for job in (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("jobs", {}).values()
         for step in job.get("steps", [])
         if str(step.get("uses", "")).startswith("codecov/codecov-action@")
     )
-    assert uploads == 5
+    assert uploads == 6
     assert options["codecov"]["notify"]["after_n_builds"] == uploads
     assert options["comment"]["after_n_builds"] == uploads
     assert "coverage" not in options
@@ -403,6 +745,23 @@ def test_unmatched_and_duplicate_paths_fail_closed(tmp_path):
     xml.write(report)
     with pytest.raises(CoveragePathError, match="duplicate"):
         validate_report(report, tmp_path, prefixes, (filename,))
+
+
+@pytest.mark.parametrize("weakening", ["missing-worker", "zero-worker-hits"])
+def test_notification_report_requires_the_worker_and_actual_hits(tmp_path, weakening):
+    report = _fake_report(tmp_path, [CANONICAL_WORKER])
+    assert validate_report(report, tmp_path, ("services",), (CANONICAL_WORKER,)) == (1, 1, 1)
+    xml = ET.parse(report)
+    if weakening == "missing-worker":
+        name = "services/other_worker.py"
+        (tmp_path / name).write_text("value = 1\n", encoding="utf-8")
+        subprocess.run(["git", "add", name], cwd=tmp_path, check=True)
+        xml.find(".//class").set("filename", name)
+    else:
+        xml.find(".//line").set("hits", "0")
+    xml.write(report)
+    with pytest.raises(CoveragePathError, match="required source has no measured hits"):
+        validate_report(report, tmp_path, ("services",), (CANONICAL_WORKER,))
 
 
 def test_root_export_preserves_same_basenames_in_two_packages(tmp_path):

@@ -5614,6 +5614,29 @@
     ]
   },
   {
+    "path": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "WX-002",
+        "score": 9,
+        "signals": [
+          "content:forecast",
+          "content:Weather forecast",
+          "dedup:Weather forecast=weather forecast"
+        ]
+      },
+      {
+        "capability_id": "IRR-005",
+        "score": 8,
+        "signals": [
+          "content:Irrigation recommendation",
+          "dedup:Irrigation recommendation=irrigation recommendation"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/sahool-platform/tests/test_lab_sampling_router.py",
     "kind": "tests",
     "candidates": [
