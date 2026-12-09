@@ -39,6 +39,11 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, 
   const revision=useRef(0);
   const [loadingSchedule,setLoadingSchedule]=useState(false);
   const schedulePending=useRef(false);
+  // The re-entry guard is released outside loadStoredSchedule: its finally runs after an await,
+  // and require-atomic-updates rejects writing a ref there that the same call read before it.
+  function releaseSchedule(){
+    schedulePending.current=false;setLoadingSchedule(false);
+  }
   async function loadStoredSchedule(){
     if(schedulePending.current || !fieldId || !activeSeasonId?.trim() || getAuthScope()!==authScope) return;
     const request=++revision.current;
@@ -57,7 +62,7 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, 
     } catch {
       if(request===revision.current && getAuthScope()===authScope) setError('تعذر ربط توصية الري المحفوظة. تحقق من بيانات الحقل والموسم ومن أن البدائل الثلاثة تستخدم كميات يدوية. لم تُستبدل المدخلات.');
     } finally {
-      schedulePending.current=false;setLoadingSchedule(false);
+      releaseSchedule();
     }
   }
   async function compare(){
