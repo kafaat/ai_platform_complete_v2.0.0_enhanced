@@ -249,6 +249,9 @@ async def test_selected_scene_only_publishes_owner_measurements_for_that_day(
         assert f"field-memory:{FIELD}:imagery-date:{day}" in recorded_ids
         prompt = generated.await_args.args[1]
         assert day in prompt
+        # A dated request sees only that day: no grounding context and no tool rounds.
+        assert prompt.startswith(f"تاريخ التقاط المشهد المطلوب: {day}.")
+        assert generated.await_args.kwargs["max_tool_rounds"] == 0
         assert "/weather/rain_mm" not in prompt
         assert ("/spectral/indices/ndvi" in prompt) == (day == "2026-09-14")
     assert result["generation_surfaced"] is (expected == "verified")
