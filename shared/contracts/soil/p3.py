@@ -289,6 +289,14 @@ class ReclamationEconomicsRequest(BaseModel):
         exclude_if=lambda value: value is None,
     )
 
+    expected_drainage_assessment_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=120,
+        pattern=r"\S",
+        exclude_if=lambda value: value is None,
+    )
+
 
 class ReclamationScenario(BaseModel):
     name: Literal["minimum", "balanced", "full"]

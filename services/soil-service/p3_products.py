@@ -843,6 +843,58 @@ def bind_reclamation_gypsum(
     }
 
 
+def bind_reclamation_drainage(
+    req: ReclamationEconomicsRequest, assessment: dict | None
+) -> tuple[ReclamationEconomicsRequest, dict]:
+    """Use owner screening to price a drainage allowance, not engineering design."""
+    if "drainage_required" in req.model_fields_set:
+        raise ValueError("omit manual drainage flag when linking an assessment")
+    if (
+        not assessment
+        or not req.expected_drainage_assessment_id
+        or assessment.get("product_id") != req.expected_drainage_assessment_id
+        or assessment.get("tenant_id") != req.tenant_id
+        or assessment.get("field_id") != req.field_id
+    ):
+        raise ValueError("drainage assessment missing, changed or outside field scope")
+    version = assessment.get("assessment_version")
+    geometry = assessment.get("geometry_hash")
+    provenance = assessment.get("provenance")
+    need = assessment.get("drainage_need")
+    limitations = assessment.get("limitations")
+    if (
+        not isinstance(version, str)
+        or not version.strip()
+        or not isinstance(geometry, str)
+        or not geometry.strip()
+        or not isinstance(provenance, dict)
+        or provenance.get("method") != "governed_multi_evidence_screening"
+        or provenance.get("engineering_design") is not False
+        or provenance.get("requires_field_verification") is not True
+        or not isinstance(limitations, list)
+        or need not in ("none", "surface", "subsurface", "combined")
+        or (
+            need == "none"
+            and (limitations or assessment.get("prerequisites") != [] or assessment.get("blocked_actions") != [])
+        )
+    ):
+        raise ValueError("stored drainage assessment has no usable planning allowance")
+    required = need != "none"
+    return req.model_copy(update={"drainage_required": required}), {
+        "product_id": assessment["product_id"],
+        "assessment_version": version,
+        "geometry_hash": geometry,
+        "drainage_need": need,
+        "drainage_required": required,
+        "limitations": limitations,
+        "cost_basis": "caller_supplied_allowance_per_hectare",
+        "engineering_design": False,
+        "requires_field_verification": True,
+        "execution_authorized": False,
+        "local_compliance_evaluated": False,
+    }
+
+
 def build_reclamation_economics(req: ReclamationEconomicsRequest) -> ReclamationEconomicsProduct:
     base_water = req.water_m3_per_ha * req.water_cost_per_m3 * req.area_ha
     base_energy = req.energy_kwh_per_ha * req.energy_cost_per_kwh * req.area_ha

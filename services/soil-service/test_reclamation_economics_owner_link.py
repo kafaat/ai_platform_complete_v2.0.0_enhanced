@@ -170,3 +170,104 @@ def test_manual_route_preserves_legacy_identity_without_owner_lookup(monkeypatch
     assert kwargs["identity_hash"] == routes._identity(req.model_dump(mode="json"))
     assert "expected_reclamation_assessment_id" not in req.model_dump(mode="json")
     assert kwargs["payload"]["scenarios"][-1]["capex"] == 12000
+
+
+
+def _drainage_assessment(**overrides):
+    return {
+        "product_id": "dap-a",
+        "tenant_id": "tenant-a",
+        "field_id": "pivot-a",
+        "geometry_hash": "geometry-a",
+        "assessment_version": "drainage-v1",
+        "drainage_need": "surface",
+        "limitations": [],
+        "prerequisites": [],
+        "blocked_actions": [],
+        "provenance": {
+            "method": "governed_multi_evidence_screening",
+            "engineering_design": False,
+            "requires_field_verification": True,
+        },
+        **overrides,
+    }
+
+
+@pytest.mark.parametrize(
+    "need,required,full_capex",
+    [("none", False, 0), ("surface", True, 50000),
+     ("subsurface", True, 50000), ("combined", True, 50000)],
+)
+def test_drainage_screening_prices_allowance(need, required, full_capex):
+    req = _request(expected_reclamation_assessment_id=None, expected_drainage_assessment_id="dap-a")
+    effective, evidence = owner.bind_reclamation_drainage(
+        req, _drainage_assessment(drainage_need=need)
+    )
+    assert effective.drainage_required is required
+    assert owner.build_reclamation_economics(effective).scenarios[-1].capex == full_capex
+    assert evidence["execution_authorized"] is False
+    assert evidence["local_compliance_evaluated"] is False
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"tenant_id": "tenant-b"},
+        {"field_id": "pivot-b"},
+        {"product_id": "dap-b"},
+        {"geometry_hash": ""},
+        {"assessment_version": ""},
+        {"drainage_need": "monitor"},
+        {"drainage_need": "none", "limitations": ["ksat_unknown"]},
+        {"drainage_need": "none", "prerequisites": ["surveyed_elevation_model"]},
+        {"drainage_need": "none", "blocked_actions": ["subsurface_drainage_design"]},
+        {"limitations": None},
+        {"provenance": {}},
+    ],
+)
+def test_drainage_rejects_unusable_or_foreign_evidence(override):
+    req = _request(expected_drainage_assessment_id="dap-a")
+    with pytest.raises(ValueError):
+        owner.bind_reclamation_drainage(req, _drainage_assessment(**override))
+
+
+def test_drainage_rejects_manual_override_and_missing_assessment():
+    req = _request(expected_drainage_assessment_id="dap-a")
+    with pytest.raises(ValueError):
+        owner.bind_reclamation_drainage(req, None)
+    with pytest.raises(ValueError):
+        owner.bind_reclamation_drainage(
+            _request(expected_drainage_assessment_id="dap-a", drainage_required=False),
+            _drainage_assessment(),
+        )
+
+
+def test_combined_owner_route_prices_both_sources_and_rejects_geometry_mismatch(monkeypatch):
+    from fastapi import HTTPException
+    from routers import p3_products as routes
+
+    monkeypatch.setattr(routes.main, "_pool", object())
+    monkeypatch.setattr(routes, "_scope", AsyncMock(return_value="tenant-a"))
+    latest = AsyncMock(side_effect=[_assessment(), _drainage_assessment()])
+    save = AsyncMock()
+    monkeypatch.setattr(routes.p3_store, "latest", latest)
+    monkeypatch.setattr(routes.p3_store, "save", save)
+    req = _request(expected_drainage_assessment_id="dap-a")
+    asyncio.run(routes.economics("pivot-a", req, "token"))
+    kwargs = save.await_args.kwargs
+    assert kwargs["version"] == "reclamation-economics-owner-gypsum-drainage-v1"
+    assert kwargs["payload"]["scenarios"][-1]["capex"] == 65000
+    assert kwargs["payload"]["provenance"]["drainage_quantity_source"][
+        "assessment_content_digest"
+    ] == routes._identity(_drainage_assessment())
+    assert [call.kwargs["table"] for call in latest.await_args_list] == [
+        "soil_reclamation_assessments", "soil_drainage_assessments"
+    ]
+    assert all(call.kwargs["tenant_id"] == "tenant-a" and call.kwargs["field_id"] == "pivot-a"
+               for call in latest.await_args_list)
+    save.reset_mock()
+    latest.side_effect = [_assessment(), _drainage_assessment(geometry_hash="geometry-b")]
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(routes.economics("pivot-a", req, "token"))
+    assert exc.value.status_code == 409
+    save.assert_not_awaited()

@@ -11,6 +11,7 @@ from fastapi import APIRouter, Header, HTTPException
 from p3_products import (
     AnalogCohortConflict,
     DrainageNeedConflict,
+    bind_reclamation_drainage,
     bind_reclamation_gypsum,
     build_analog_field_product,
     build_drainage_assessment,
@@ -188,9 +189,32 @@ async def economics(
             "assessment_content_digest": evidence["assessment_content_digest"],
         }
         version = "reclamation-economics-owner-gypsum-v1"
+    drainage_evidence = None
+    if payload.expected_drainage_assessment_id is not None:
+        stored_drainage = await p3_store.latest(
+            main._pool, table="soil_drainage_assessments", tenant_id=t, field_id=field_id
+        )
+        try:
+            effective, drainage_evidence = bind_reclamation_drainage(effective, stored_drainage)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        if evidence is not None and evidence["geometry_hash"] != drainage_evidence["geometry_hash"]:
+            raise HTTPException(409, "reclamation and drainage assessment geometry mismatch")
+        drainage_evidence["assessment_content_digest"] = _identity(stored_drainage)
+        identity = {
+            "request_with_gypsum_source": identity,
+            "drainage_assessment_content_digest": drainage_evidence["assessment_content_digest"],
+        }
+        version = (
+            "reclamation-economics-owner-gypsum-drainage-v1"
+            if evidence is not None
+            else "reclamation-economics-owner-drainage-v1"
+        )
     p = build_reclamation_economics(effective)
     if evidence is not None:
         p.provenance["gypsum_quantity_source"] = evidence
+    if drainage_evidence is not None:
+        p.provenance["drainage_quantity_source"] = drainage_evidence
     return await p3_store.save(
         main._pool,
         table="soil_reclamation_economics",
