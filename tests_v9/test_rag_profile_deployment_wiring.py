@@ -332,3 +332,16 @@ def test_helm_readiness_runs_the_unmarked_compose_witnesses_separately():
     assert "-m 'not helm_render'" in compose_run
     assert WIRING_TEST in compose_run
     assert "|| rc=$?" in compose_run and 'exit "$rc"' in compose_run
+
+
+def test_template_mounts_the_profile_read_only_without_rendering():
+    """Lab 1790-v2 T1: the profile mount stays readOnly even where no helm binary renders it."""
+    template = (CHART / "templates" / "deployments.yaml").read_text(encoding="utf-8")
+    match = re.search(
+        r"- name: rag-retrieval-profile\n(?P<body>(?:[ \t]+[^\n]*\n)+?)[ \t]*\{\{- end \}\}",
+        template,
+    )
+    assert match, "the rag-retrieval-profile volumeMount is missing from deployments.yaml"
+    body = match.group("body")
+    assert "mountPath: /etc/sahool/rag-profile" in body
+    assert re.search(r"^\s*readOnly: true\s*$", body, re.M), body
