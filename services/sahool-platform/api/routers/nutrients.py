@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
-from core.agri_tools.tools.fertilizer import compute as compute_fertilizer
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
-from core.districts.loader import resolve_stage_nutrient_demand
-from core.season_phenology import resolve_crop_id
 from fastapi import APIRouter, Depends, HTTPException
 
 from api import lab_store
 from api.api_models import Soil4RRequest
-from api.nutrient_4r import SoilContext, approved_sample_4r_plan, full_4r_plan
+from api.nutrient_4r import (
+    FertilizerDistrictUnavailable,
+    SoilContext,
+    approved_sample_4r_plan,
+    evaluate_fertilizer_scenario,
+    full_4r_plan,
+)
 from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
@@ -58,26 +61,10 @@ async def nutrient_4r_plan(
     if req.fertilizer_scenario is not None:
         scenario = req.fertilizer_scenario
         inputs = scenario.model_dump(exclude_none=True)
-        effective = inputs
-        calibration = None
-        if scenario.district is not None:
-            district = scenario.district
-            crop = resolve_crop_id(district.crop)
-            if crop is None:
-                raise HTTPException(422, "district_calibration_crop_unknown")
-            calibration = resolve_stage_nutrient_demand(
-                crop, district_id=district.district_id, variety=district.cultivar
-            )
-            if calibration["status"] != "resolved":
-                raise HTTPException(422, detail=calibration)
-            factor_name = {"N": "n_factor", "P2O5": "p_factor", "K2O": "k_factor"}[
-                scenario.nutrient_basis
-            ]
-            factor = calibration["element_factors"][factor_name]
-            effective = {**inputs, "uptake_kg_per_t": scenario.uptake_kg_per_t * factor}
-            calibration = {**calibration, "seasonal_demand_factor": factor}
         try:
-            estimate = compute_fertilizer(effective)
+            estimate, calibration = evaluate_fertilizer_scenario(inputs)
+        except FertilizerDistrictUnavailable as exc:
+            raise HTTPException(422, detail=exc.detail) from exc
         except (ValueError, OverflowError) as exc:
             raise HTTPException(422, "invalid_fertilizer_scenario") from exc
         result["fertilizer_scenario"] = {
