@@ -70,3 +70,16 @@ def test_platform_has_a_dedicated_assertion_replay_store_secret():
     assert replay_ref != env["REDIS_URL"]
     assert list(env.values()).count(replay_ref) == 1
     assert refs[replay_ref] and list(refs.values()).count(refs[replay_ref]) == 1
+
+
+def test_only_the_platform_receives_the_assertion_replay_store_url():
+    """Lab 1790-v1 V3: the replay store belongs to the platform; no other workload,
+    the advisor included, may receive its URL in any overlay."""
+    name = "PLATFORM_TENANT_ASSERTION_REDIS_URL"
+    for overlay in ("values.yaml", "values-staging.yaml", "values-production.yaml"):
+        values = _values(overlay) or {}
+        for workload, spec in (values.get("workloads") or {}).items():
+            if workload == "sahool-platform" or not isinstance(spec, dict):
+                continue
+            assert name not in (spec.get("secretEnv") or {}), (overlay, workload)
+            assert name not in (spec.get("env") or {}), (overlay, workload)
