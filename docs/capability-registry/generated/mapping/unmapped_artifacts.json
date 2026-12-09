@@ -1740,6 +1740,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/lib/pumpingCostEvidence.carrier.test.ts",
+    "kind": "tests"
+  },
+  {
     "path": "frontend/src/lib/pumpingCostEvidence.ts",
     "kind": "web"
   },

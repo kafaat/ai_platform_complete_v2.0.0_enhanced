@@ -15,21 +15,21 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8020,
+    "files_scanned": 8021,
     "files_by_kind": {
       "backend": 1335,
       "database": 388,
       "governance": 92,
       "mobile": 427,
       "other": 2300,
-      "tests": 2871,
+      "tests": 2872,
       "web": 607
     },
-    "unmapped_artifacts": 3815,
+    "unmapped_artifacts": 3816,
     "ambiguous_artifacts": 279,
     "files_by_reading": {
       "python_functional": 4391,
-      "raw": 3629
+      "raw": 3630
     },
     "test_dependency_files": 2214,
     "test_dependency_edges": 6165,
@@ -36446,6 +36446,10 @@
     {
       "path": "frontend/src/lib/projectFile.ts",
       "kind": "web"
+    },
+    {
+      "path": "frontend/src/lib/pumpingCostEvidence.carrier.test.ts",
+      "kind": "tests"
     },
     {
       "path": "frontend/src/lib/pumpingCostEvidence.ts",
