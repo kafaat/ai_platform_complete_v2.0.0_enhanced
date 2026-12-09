@@ -125,7 +125,11 @@ async def test_server_owned_orchestrator_builds_and_persists(monkeypatch, jsonb_
     monkeypatch.setattr(mod, "resolve_canonical_water_state", fake_water)
     monkeypatch.setattr(mod, "get_hourly_etc_product", fake_hourly)
     out = await mod.orchestrate_irrigation_recommendation(
-        FakeConn(jsonb_text=jsonb_text), tenant_id="t1", field_id="f1", horizon_hours=24
+        FakeConn(jsonb_text=jsonb_text),
+        tenant_id="t1",
+        field_id="f1",
+        horizon_hours=24,
+        expected_season_id="s1",
     )
     assert out["mode"] == "operational"
     assert out["facts_source"] == "server_owned_canonical_truth"
@@ -986,4 +990,24 @@ async def test_a_quota_ending_before_the_last_solver_hour_still_blocks(monkeypat
     assert out["status"] == "blocked"
     assert out["reason"] == "AQUIFER_ALLOCATION_UNVERIFIED"
     assert out["execution_allowed"] is False
+    assert conn.executed == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("expected", ["wheat-b", "last-season", "", " wheat-a"])
+async def test_expected_season_mismatch_stops_before_persist(monkeypatch, expected):
+    monkeypatch.setattr(mod, "_aquifer_gate", AsyncMock(return_value=(None, None)))
+    monkeypatch.setattr(
+        mod, "resolve_canonical_water_state", AsyncMock(return_value={"season_id": "wheat-a"})
+    )
+    persist = AsyncMock(side_effect=AssertionError("wrong season must never be persisted"))
+    monkeypatch.setattr(mod, "_persist_schedule", persist)
+    conn = FakeConn()
+    result = await mod.orchestrate_irrigation_recommendation(
+        conn, tenant_id="t1", field_id="pivot-a", persist=True, expected_season_id=expected
+    )
+    assert result["status"] == "blocked"
+    assert result["reason"] == "season_mismatch"
+    assert result["execution_allowed"] is False
+    persist.assert_not_awaited()
     assert conn.executed == []

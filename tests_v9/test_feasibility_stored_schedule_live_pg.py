@@ -539,6 +539,35 @@ async def test_route_costs_a_schedule_the_callers_tenant_stored():
 
 
 @_needs_owner
+async def test_route_refuses_mixed_visible_field_schedules_in_one_comparison(farm_scope_on):
+    """Both stored schedules are visible to the owner, but not one water service."""
+    async with _Platform() as live:
+        north, south = await live.seed_farm_scope()
+        first = await live.store(live.tenant, north)
+        second = await live.store(live.tenant, south)
+        for digest in (first, second):
+            response = await live.feasibility(
+                live.tenant, _scenario_referencing(digest), role="owner"
+            )
+            assert response.status_code == 200, response.text
+        scenario = _scenario_referencing(first)
+        diesel = scenario["options"][1]
+        diesel.pop("annual_delivered_m3")
+        diesel.pop("annual_energy_kwh")
+        diesel["derived_from"] = _scenario_referencing(second)["options"][0]["derived_from"]
+        response = await live.feasibility(live.tenant, scenario, role="owner")
+        assert response.status_code == 422, response.text
+        assert "one tenant and one field across lifecycle options" in response.text
+
+        # The same two power alternatives referencing one visible field are still valid.
+        diesel["derived_from"] = _scenario_referencing(first)["options"][0]["derived_from"]
+        response = await live.feasibility(live.tenant, scenario, role="owner")
+        assert response.status_code == 200, response.text
+        grid, diesel_row, _ = response.json()["lifecycle_scenario"]["options"]
+        assert grid["comparable_water_service"] and diesel_row["comparable_water_service"]
+
+
+@_needs_owner
 async def test_route_refuses_a_digest_the_tenant_has_not_stored():
     async with _Platform() as live:
         response = await live.feasibility(live.tenant, _scenario_referencing("7" * 64))
@@ -590,3 +619,24 @@ async def test_an_unavailable_store_is_503_and_inline_or_manual_scenarios_never_
             if outage != "closed_pool":
                 live.main._DB_POOL = live.pool
                 await dead.close()
+
+
+@_needs_owner
+async def test_route_explicit_field_binding_checks_single_visible_stored_schedule(farm_scope_on):
+    """Both pivots are visible; a single wrong pivot must not size the selected field."""
+    async with _Platform() as live:
+        north, south = await live.seed_farm_scope()
+        for field in (north, south):
+            digest = await live.store(live.tenant, field)
+            scenario = _scenario_referencing(digest)
+            scenario["expected_mpc_field_id"] = field
+            response = await live.feasibility(live.tenant, scenario, role="owner")
+            assert response.status_code == 200, response.text
+            period = response.json()["lifecycle_scenario"]["options"][0]["quantity_provenance"][
+                "derivation"
+            ]["periods"][0]
+            assert period["subject"]["field_id"] == field
+            scenario["expected_mpc_field_id"] = south if field == north else north
+            response = await live.feasibility(live.tenant, scenario, role="owner")
+            assert response.status_code == 422, response.text
+            assert "MPC periods do not belong to expected_mpc_field_id" in response.text

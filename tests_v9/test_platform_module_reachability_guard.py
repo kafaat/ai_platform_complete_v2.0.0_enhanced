@@ -15,6 +15,7 @@ classification vocabulary.
 
 from __future__ import annotations
 
+import builtins
 import importlib.util
 from pathlib import Path
 
@@ -118,6 +119,57 @@ def test_the_container_path_maps_to_the_service_root_not_the_repository_root():
     path, platform_rel = resolved
     assert platform_rel == "workers/canonical_execution_learning_worker.py"
     assert path == ROOT / "services/sahool-platform/workers/canonical_execution_learning_worker.py"
+
+
+def test_valid_tagged_compose_does_not_create_phantom_worker_roots(tmp_path, monkeypatch):
+    guard = _load()
+    monkeypatch.setattr(guard, "ROOT", tmp_path)
+    compose = tmp_path / "docker-compose.tagged.yml"
+    compose.write_text(
+        """# python -m api.comment_ghost
+services:
+  worker:
+    command: !override [python, -m, api.real_worker]
+    container_name: !reset null
+    ports: !reset []
+    environment:
+      EXAMPLE: python -m api.environment_ghost
+networks:
+  phantom:
+    command: python -m api.network_ghost
+""",
+        encoding="utf-8",
+    )
+    files = {
+        f"api/{name}.py": tmp_path / f"{name}.py"
+        for name in ["real_worker", "comment_ghost", "environment_ghost", "network_ghost"]
+    }
+    assert guard._compose_service_commands(compose) == "python -m api.real_worker"
+    assert guard.registered_worker_roots(files) == {"api/real_worker.py"}
+
+
+def test_malformed_compose_preserves_the_explicit_raw_text_fallback(tmp_path):
+    guard = _load()
+    text = "services: [broken\n# python -m api.keep_failure_visible\n"
+    compose = tmp_path / "docker-compose.invalid.yml"
+    compose.write_text(text, encoding="utf-8")
+    assert guard._compose_service_commands(compose) == text
+
+
+def test_missing_pyyaml_preserves_the_explicit_raw_text_fallback(tmp_path, monkeypatch):
+    guard = _load()
+    text = "services:\n  worker:\n    command: python -m api.real_worker\n"
+    compose = tmp_path / "docker-compose.yml"
+    compose.write_text(text, encoding="utf-8")
+    original_import = builtins.__import__
+
+    def unavailable(name, *args, **kwargs):
+        if name == "yaml":
+            raise ImportError("PyYAML deliberately unavailable in this test")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", unavailable)
+    assert guard._compose_service_commands(compose) == text
 
 
 # ── ADMISSION-GROUND-STATED-IN-PROSE-ENFORCED-BY-NOTHING-01 ──────────────────────

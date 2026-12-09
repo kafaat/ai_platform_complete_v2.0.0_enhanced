@@ -3,17 +3,17 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PumpingCostScenarioCard from './PumpingCostScenarioCard';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), scope: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), scope: vi.fn(), tenant: vi.fn() }));
 vi.mock('../../services/api/client', () => ({ kongApi: { post: mocks.post } }));
-vi.mock('../../lib/authStorage', () => ({ getAuthScope: mocks.scope }));
+vi.mock('../../lib/authStorage', () => ({ getAuthScope: mocks.scope, getTenantId: mocks.tenant }));
 
 vi.mock('../../services/api', () => ({ kongApi: { get: mocks.get } }));
 vi.mock('../../hooks/useAuth', () => ({ useAuthStore: vi.fn() }));
 
-function renderCard() {
+function renderCard(fieldId?: string, activeSeasonId?: string | null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}>
-    <PumpingCostScenarioCard areaHa={50} authScope="tenant-a:user-a" />
+    <PumpingCostScenarioCard areaHa={50} authScope="tenant-a:user-a" fieldId={fieldId} activeSeasonId={activeSeasonId} />
   </QueryClientProvider>);
   return client;
 }
@@ -32,16 +32,27 @@ function fillGrid() {
   fireEvent.change(screen.getByLabelText('نوع المدخلات'), { target: { value: 'synthetic' } });
 }
 
-const response = { data: { water_cost_scenario: {
+const submittedInputs = {
+  pumped_m3_per_ha: 3000, well_depth_m: 100, pump_type: 'grid',
+  grid_price_usd_per_kwh: 0.2, grid_efficiency: 0.8, input_basis: 'synthetic',
+  source_ref: 'fixture:pivot-a',
+};
+const response = { data: { area_ha: 50, water_cost_scenario: {
   status: 'estimated', currency: 'USD', scope: 'well_pumping_only', included_in_feasibility: false,
+  source_ref: submittedInputs.source_ref, input_basis: submittedInputs.input_basis,
+  inputs: submittedInputs,
   estimate: { total_m3: 150000, cost_low_usd: 9195, cost_mid_usd: 10215, cost_high_usd: 12255 },
 } } };
+const scenarioResponse = (changes: Record<string, unknown>) => ({
+  ...response.data, water_cost_scenario: { ...response.data.water_cost_scenario, ...changes },
+});
 
 describe('pumping cost scenario', () => {
   beforeEach(() => {
     mocks.get.mockReset().mockResolvedValue({ data: { supports_well_pumping_scenario: true } });
     mocks.post.mockReset();
     mocks.scope.mockReset().mockReturnValue('tenant-a:user-a');
+    mocks.tenant.mockReset().mockReturnValue('tenant-a');
   });
 
   it.each(['legacy', 'unsupported', 'error'])('hides the form for a %s API', async (mode) => {
@@ -78,6 +89,46 @@ describe('pumping cost scenario', () => {
     expect(screen.getByLabelText(/قبل فاقد الغبار.*100 متر/)).toBeInTheDocument();
   });
 
+  it.each([
+    ['wrong field area', { ...response.data, area_ha: 180 }],
+    ['wrong source', scenarioResponse({
+      source_ref: 'fixture:pivot-b',
+      inputs: { ...submittedInputs, source_ref: 'fixture:pivot-b' },
+    })],
+    ['wrong input basis', scenarioResponse({
+      input_basis: 'operator_estimate',
+      inputs: { ...submittedInputs, input_basis: 'operator_estimate' },
+    })],
+    ['wrong pump', scenarioResponse({ inputs: { ...submittedInputs, pump_type: 'diesel' } })],
+    ['wrong well depth', scenarioResponse({ inputs: { ...submittedInputs, well_depth_m: 200 } })],
+    ['wrong seasonal volume', scenarioResponse({ inputs: { ...submittedInputs, pumped_m3_per_ha: 4000 } })],
+    ['missing input echo', scenarioResponse({ inputs: undefined })],
+    ['extra input', scenarioResponse({ inputs: { ...submittedInputs, unsubmitted: 1 } })],
+    ['stale failure', scenarioResponse({
+      status: 'not_evaluated', estimate: undefined, source_ref: 'fixture:pivot-b',
+    })],
+  ])('withholds a response with %s even on the current request', async (_, data) => {
+    mocks.post.mockResolvedValue({ data });
+    renderCard();
+    await screen.findByRole('button', { name: 'احسب تكلفة الضخ' });
+    fillGrid();
+    fireEvent.click(screen.getByText('احسب تكلفة الضخ'));
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('accepts not_evaluated only when the subject matches', async () => {
+    mocks.post.mockResolvedValue({ data: scenarioResponse({
+      status: 'not_evaluated', estimate: undefined, reason: 'invalid scenario',
+    }) });
+    renderCard();
+    await screen.findByRole('button', { name: 'احسب تكلفة الضخ' });
+    fillGrid();
+    fireEvent.click(screen.getByText('احسب تكلفة الضخ'));
+    expect(await screen.findByRole('status')).toHaveTextContent('لم يكتمل تقييم تكلفة الضخ.');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('does not submit after the authenticated scope changes', async () => {
     renderCard();
     await screen.findByRole('button', { name: 'احسب تكلفة الضخ' });
@@ -102,5 +153,80 @@ describe('pumping cost scenario', () => {
     }
     await act(async () => { complete(response); });
     expect(screen.queryByRole('status')).toBeNull();
+  });
+});
+
+describe('field owner lifecycle linkage through the pumping card', () => {
+  const digest = 'a'.repeat(64);
+  const ownerSchedule = {
+    tenant_id: 'tenant-a', field_id: 'pivot-a', season_id: 'wheat-a',
+    facts_source: 'server_owned_canonical_truth', persistence_status: 'persisted',
+    recommendation_only: true, execution_allowed: false, status: 'verified',
+    schedule_digest: digest, horizon_hours: 24,
+  };
+  const action = 'احفظ توصية الحقل واربطها بالبدائل';
+
+  beforeEach(() => {
+    mocks.get.mockReset().mockResolvedValue({ data: {
+      supports_well_pumping_scenario: true, supports_energy_lifecycle: true,
+    } });
+    mocks.post.mockReset();
+    mocks.scope.mockReset().mockReturnValue('tenant-a:user-a');
+    mocks.tenant.mockReset().mockReturnValue('tenant-a');
+  });
+
+  async function openLifecycle(season: string | null) {
+    renderCard('pivot-a', season);
+    fireEvent.click(await screen.findByText('مقارنة دورة حياة الشبكة والديزل والطاقة الشمسية'));
+    fireEvent.click(screen.getByText('تحميل قالب إدخال الأسعار'));
+    return screen.getByLabelText('بنود الكميات والأسعار والافتراضات (JSON)') as HTMLTextAreaElement;
+  }
+
+  it('passes field and active season to the owner before saving and links all three alternatives', async () => {
+    mocks.post.mockResolvedValue({ data: ownerSchedule });
+    const input = await openLifecycle('wheat-a');
+    fireEvent.click(screen.getByText(action));
+    await waitFor(() => {
+      const linked = JSON.parse(input.value);
+      expect(linked.expected_mpc_field_id).toBe('pivot-a');
+      expect(linked.options).toHaveLength(3);
+      for (const option of linked.options) {
+        expect(option.annual_delivered_m3).toBeNull();
+        expect(option.annual_energy_kwh).toBeNull();
+        expect(option.derived_from.periods).toEqual([{
+          source_kind: 'hourly_energy_aware_mpc', source_digest: digest,
+          source_ref: `mpc:${digest}`, represented_hours_per_year: 24,
+        }]);
+      }
+    });
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+    expect(mocks.post).toHaveBeenCalledWith(
+      '/api/v1/fields/pivot-a/irrigation/mpc/hourly-recommendation',
+      { horizon_hours: 24, persist: true, expected_season_id: 'wheat-a' },
+      { expectedAuthScope: 'tenant-a:user-a' },
+    );
+  });
+
+  it.each([
+    { season_id: 'wheat-b' },
+    { tenant_id: 'tenant-b' },
+    { field_id: 'pivot-b' },
+    { persistence_status: 'not_persisted' },
+  ])('does not link mismatched owner evidence: %j', async (override) => {
+    mocks.post.mockResolvedValue({ data: { ...ownerSchedule, ...override } });
+    const input = await openLifecycle('wheat-a');
+    const before = input.value;
+    fireEvent.click(screen.getByText(action));
+    await screen.findByRole('alert');
+    expect(input.value).toBe(before);
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps manual comparison but offers no persisted recommendation without an active season', async () => {
+    const input = await openLifecycle(null);
+    expect(JSON.parse(input.value).options).toHaveLength(3);
+    expect(screen.queryByText(action)).toBeNull();
+    expect(screen.getByText('قارن تكاليف الطاقة')).toBeInTheDocument();
+    expect(mocks.post).not.toHaveBeenCalled();
   });
 });

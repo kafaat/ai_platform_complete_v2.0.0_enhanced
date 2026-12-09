@@ -331,7 +331,14 @@ def _compose_service_commands(compose: Path) -> str:
     except ImportError:  # pragma: no cover - PyYAML is installed in every gate job
         return compose.read_text(encoding="utf-8", errors="ignore")
     try:
-        document = yaml.safe_load(compose.read_text(encoding="utf-8", errors="ignore"))
+        from .compose_yaml import DataLoader
+    except ImportError:  # Direct execution or loading the script by its file path.
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from compose_yaml import DataLoader
+    try:
+        document = yaml.load(
+            compose.read_text(encoding="utf-8", errors="ignore"), Loader=DataLoader
+        )
     except yaml.YAMLError:
         return compose.read_text(encoding="utf-8", errors="ignore")
     if not isinstance(document, dict):

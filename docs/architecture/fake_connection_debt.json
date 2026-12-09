@@ -1,6 +1,6 @@
 {
   "$comment": "FAKE-CONNECTION-ENFORCES-NOTHING-01 — أساس مُعلَن يمنع النموّ ولا يدّعي أنّ ما فيه سليم. `claiming_db_enforced` مسحٌ خام مُشتقّ من النصّ، والخروج منه يكون بإثبات الملفّ على قاعدة حيّة لا بحذف الكلمة من نصّه — ويُعلَن السداد في `proven_live` (لا يُشتقّ: الإثبات الحيّ لا يغيّر النصّ). الدَّين القائم = الأوّل ناقص الثاني، وهو المُراقَب. `fake_connection_tests` يُكشَف بنيويّاً (صنفُ البديل لا اسمه)، ولا ينمو إلّا بقيدٍ في `admissions` يُسمّي مواقعه ويُبرّرها — وهو لا يُشتقّ: `--generate` يحمله ولا يكتبه، فإعادةُ التوليد لا تقبل ديناً.",
-  "measured_on": "fd4ece2b983d9caf1a234e94e42584089d9b7347",
+  "measured_on": "60fcdd3a94c37448785af62cff8a9dbac6f52495",
   "fake_connection_tests": [
     "services/actuator-service/test_actuator_delivery_state_20261103.py",
     "services/actuator-service/test_actuator_safety_audit_20261101.py",
@@ -86,6 +86,7 @@
     "tests_v9/test_cache_invalidation_worker_v30_0.py",
     "tests_v9/test_calibration_override.py",
     "tests_v9/test_canonical_event_emission_contracts.py",
+    "tests_v9/test_canonical_execution_learning_worker_subscriptions.py",
     "tests_v9/test_canonical_root_zone_profile.py",
     "tests_v9/test_canonical_water_state_mpc.py",
     "tests_v9/test_compensation_killswitch.py",
@@ -824,6 +825,16 @@
         "services/sahool-platform/tests/test_decision_lineage_endpoints.py"
       ],
       "justification": "Hospital review of #1766 (f041c55c): the lineage tests must call propose_region_adaptation_from_evidence itself, because removing its decision_id or lineage assignment stayed green while they rebuilt the stage by hand. The fixture replaces tenant_connection with a context manager that yields an unused object and stubs _adaptation_evidence with fixed, empty persisted evidence, so the connection is never queried. What is measured is the endpoint's Python output: decision_id reuse, the adaptation lineage stage, parent and position, and evidence_source. No database behaviour is claimed: the persisted-evidence read itself is not exercised here."
+    },
+    {
+      "kind": "canonical_learning_worker_startup_lifecycle_20261207",
+      "date": "2026-12-08",
+      "before": 147,
+      "after": 148,
+      "sites": [
+        "tests_v9/test_canonical_execution_learning_worker_subscriptions.py"
+      ],
+      "justification": "Explicit one-file admission for deterministic startup-lifecycle unit contracts. _runtime_resources patches asyncpg.create_pool and nats.connect with recording resources to measure cleanup after failures at connect, retarget and subscribe; preservation of the startup exception when drain or pool close fails; cleanup on cancellation; one shared handoff deadline; and refusal of invalid timeout settings before acquiring resources. The Pool double records acquisition, close and terminate calls and executes no SQL. These tests do not establish PostgreSQL parsing, transaction visibility, RLS, constraints, committed persistence, concurrency, or native connection cleanup. The separate real TLS/ACL NATS tests in tests_v9/test_nats_least_privilege.py exercise durable handoff and acknowledgement retention only, and do not supply a live PostgreSQL witness for this file. No proven_live settlement or database-enforcement claim is added. Ported onto main 243c6a853742137b2f0c0eac91612c428f64e116 (after #1766's two admissions): the measured file count is now 147 before this one-file admission and 148 after it; the original 143-to-144 receipt remains in the 2026-12-07 evidence."
     }
   ]
 }
