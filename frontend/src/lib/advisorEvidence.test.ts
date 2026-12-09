@@ -172,3 +172,10 @@ it('explains unavailable dated measurements when generation is disabled and only
   const notices = advisoryNotices({ evidence_missing: ['imagery_date_measurements_unavailable'] });
   expect(notices.evidenceMissing).toEqual(['لا تتوفر قياسات موثّقة لتاريخ الصورة المطلوب']);
 });
+
+describe('held reference labels (lab 1790-v1 F1)', () => {
+  it.each(['constructor', 'toString', '__proto__'])('labels an inherited object key %s as a generic hold, never a prototype value', (reason) => {
+    expect(advisoryNotices({ evidence_missing: [`reference_held:${reason}`] }).evidenceMissing).toEqual(['مرجع محجوز للمراجعة']);
+  });
+});
+

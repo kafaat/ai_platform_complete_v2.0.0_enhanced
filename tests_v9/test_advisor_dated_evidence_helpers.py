@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from services.ai_agronomist.ai_evidence_runtime import (
+    _acquisition_day,
     _dated_spectral_paths,
     _scene_indices_on_date,
 )
@@ -81,3 +82,16 @@ def test_each_index_needs_its_own_acquisition_date_on_the_day():
     }
     paths = _dated_spectral_paths({"spectral": spectral}, DAY, {"ndvi", "ndmi"})
     assert paths == {"/spectral/indices/ndmi"}
+
+
+def test_an_indicator_block_marked_unavailable_dates_nothing():
+    """Lab 1790-v1 E4: a block with available=False must not date the scene, even on the day."""
+    value = pack()
+    value["imagery_timeline"]["per_indicator"]["ndvi"]["available"] = False
+    assert _scene_indices_on_date(value, DAY, field_id=FIELD, tenant_id=TENANT) == set()
+
+
+@pytest.mark.parametrize("value", ["20260914", "2026-09-14"], ids=["basic_format", "extended"])
+def test_only_the_extended_calendar_day_is_read_as_that_day(value):
+    """Lab 1790-v1 E1: ISO basic format parses to the same date but is not the day's prefix."""
+    assert _acquisition_day(value) == (DAY if value == DAY else None)

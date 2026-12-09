@@ -288,3 +288,47 @@ def test_real_compose_refuses_each_missing_profile_input_before_startup(tmp_path
     result, _ = _compose_config(tmp_path, missing=missing)
     assert result.returncode != 0
     assert missing in result.stderr
+
+
+# Static witnesses that need no helm binary. The lab's mutation run on #1790 (1790-v2)
+# found the workflow wiring (W1-W3) and the chart default (V1) unread by any test.
+WORKFLOW = ROOT / ".github" / "workflows" / "sahool-production-gates.yml"
+HELM_STEP = "Lint and render both overlays with the pinned Helm"
+WIRING_TEST = "tests_v9/test_rag_profile_deployment_wiring.py"
+
+
+def _helm_readiness_step():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["helm-readiness"]["steps"]
+    matches = [step for step in steps if step.get("name") == HELM_STEP]
+    assert len(matches) == 1, f"expected exactly one {HELM_STEP!r} step"
+    return matches[0]
+
+
+def test_chart_and_overlays_ship_the_retrieval_profile_disabled():
+    defaults = yaml.safe_load((CHART / "values.yaml").read_text(encoding="utf-8"))
+    assert defaults["ragRetrievalProfile"]["enabled"] is False
+    for overlay in OVERLAYS:
+        values = yaml.safe_load((CHART / overlay).read_text(encoding="utf-8")) or {}
+        assert values.get("ragRetrievalProfile", {}).get("enabled", False) is False, overlay
+
+
+def test_helm_readiness_makes_a_missing_compose_binary_fatal():
+    step = _helm_readiness_step()
+    assert str(step["env"].get("COMPOSE_CONFIG_REQUIRED")) == "1"
+    assert str(step["env"].get("HELM_RENDER_REQUIRED")) == "1"
+
+
+def test_helm_readiness_runs_this_file_under_the_helm_selector_before_the_guard():
+    script = _helm_readiness_step()["run"]
+    helm_run = script[: script.index("helm_render_guard.py")]
+    assert "-m helm_render" in helm_run
+    assert WIRING_TEST in helm_run
+
+
+def test_helm_readiness_runs_the_unmarked_compose_witnesses_separately():
+    script = _helm_readiness_step()["run"]
+    compose_run = script[script.index("helm_render_guard.py") :]
+    assert "-m 'not helm_render'" in compose_run
+    assert WIRING_TEST in compose_run
+    assert "|| rc=$?" in compose_run and 'exit "$rc"' in compose_run

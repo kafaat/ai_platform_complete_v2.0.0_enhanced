@@ -151,3 +151,23 @@ def test_qdrant_collection_key_is_scoped_to_the_original_get(monkeypatch):
     assert (
         m._get("https://vector.invalid/collections/c", {"api-key": "fixture-collection-key"}) == {}
     )
+
+
+def test_canonical_retrieval_credentials_are_scoped_to_the_original_post(monkeypatch):
+    """Lab 1790-v1 R2: the service token and tenant must not follow a redirect."""
+    m = mod()
+
+    def receive(request, *, timeout):
+        assert request.get_method() == "POST"
+        assert request.get_header("X-agent-token") == "fixture-service-token"
+        redirect = urllib.request.HTTPRedirectHandler().redirect_request(
+            request, None, 302, "Found", {}, "https://redirect.invalid/v1/search"
+        )
+        assert not redirect.has_header("X-agent-token")
+        assert not redirect.has_header("X-tenant-id")
+        assert not request.headers.get("X-agent-token")
+        return io.BytesIO(b"{}")
+
+    monkeypatch.setattr(urllib.request, "urlopen", receive)
+    headers = {"X-Tenant-Id": "t1", "X-Agent-Token": "fixture-service-token"}
+    assert m._post("https://retrieval.invalid/v1/search", {"query": "q"}, headers) == {}
