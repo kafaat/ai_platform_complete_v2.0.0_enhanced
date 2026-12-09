@@ -197,6 +197,7 @@ def test_streamed_probe_without_contract_digest_fails_with_a_clear_message(tmp_p
         input=P.read_text(encoding="utf-8"),
         capture_output=True,
         text=True,
+        encoding="utf-8",
         cwd="/",
         env={"PATH": "/usr/bin:/bin", "GITHUB_SHA": "a" * 40, "SAHOOL_AGENT_TOKEN": "t"},
         timeout=60,
