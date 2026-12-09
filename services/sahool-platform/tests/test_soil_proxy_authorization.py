@@ -144,7 +144,7 @@ def test_platform_admin_can_check_health_without_accessing_soil_data(monkeypatch
     assert len(forwarded) == 1
 
 
-@pytest.mark.parametrize("product", ["drainage-assessment", "reclamation-assessment"])
+@pytest.mark.parametrize("product", ["drainage-assessment", "reclamation-assessment", "reclamation-economics"])
 def test_p3_reads_forward_only_authenticated_scope(monkeypatch, product):
     response, forwarded = request_as(
         monkeypatch, UserRole.VIEWER, "GET", f"v1/fields/f1/soil/{product}"
@@ -156,7 +156,7 @@ def test_p3_reads_forward_only_authenticated_scope(monkeypatch, product):
     assert forwarded[0].headers["X-Agent-Token"] != "spoofed"
 
 
-@pytest.mark.parametrize("product", ["drainage-assessment", "reclamation-assessment"])
+@pytest.mark.parametrize("product", ["drainage-assessment", "reclamation-assessment", "reclamation-economics"])
 @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
 def test_p3_reads_do_not_expose_service_token_for_writes(monkeypatch, product, method):
     response, forwarded = request_as(
@@ -166,7 +166,7 @@ def test_p3_reads_do_not_expose_service_token_for_writes(monkeypatch, product, m
     assert forwarded == []
 
 
-@pytest.mark.parametrize("product", ["drainage-assessment", "reclamation-assessment"])
+@pytest.mark.parametrize("product", ["drainage-assessment", "reclamation-assessment", "reclamation-economics"])
 def test_p3_reads_deny_non_tenant_role(monkeypatch, product):
     response, forwarded = request_as(
         monkeypatch, UserRole.PLATFORM_ADMIN, "GET", f"v1/fields/f1/soil/{product}"
