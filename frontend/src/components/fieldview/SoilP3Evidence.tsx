@@ -18,6 +18,12 @@ export function scopedP3Evidence(value: unknown, tenant: string, field: string):
     typeof data.product_id === 'string' && data.product_id.length > 0 ? data : null;
 }
 
+type EvidenceQueryState = { data?: unknown; isError: boolean; isFetching: boolean; isPlaceholderData: boolean };
+export function currentP3Evidence(query: EvidenceQueryState, tenant: string, field: string): RecordValue | null {
+  if (query.isError || query.isFetching || query.isPlaceholderData) return null;
+  return scopedP3Evidence(query.data, tenant, field);
+}
+
 export function scopedReclamationEconomics(value: unknown, tenant: string, field: string) {
   const product = scopedP3Evidence(value, tenant, field);
   if (!product || record(product.provenance).not_a_financial_guarantee !== true ||
@@ -143,8 +149,9 @@ export default function SoilP3Evidence({ fieldId }: { fieldId?: string | null })
   if (!enabled || getAuthScope() !== scope) return null;
   const economicEvidence = tenant && fieldId && !economics.isError && !economics.isFetching &&
     !economics.isPlaceholderData ? scopedReclamationEconomics(economics.data, tenant, fieldId) : null;
-  const d = !drainage.isError && !drainage.isFetching ? drainage.data : undefined;
-  const r = !reclamation.isError && !reclamation.isFetching ? reclamation.data : undefined;
+  // Recheck the render-time scope even for cached data; a placeholder is not owner evidence.
+  const d = tenant && fieldId ? currentP3Evidence(drainage, tenant, fieldId) : null;
+  const r = tenant && fieldId ? currentP3Evidence(reclamation, tenant, fieldId) : null;
   const provenance = record(r?.provenance);
   const gypsum = record(provenance.gypsum_scenario);
   const rate = record(gypsum.estimate).gypsum_t_per_ha;
