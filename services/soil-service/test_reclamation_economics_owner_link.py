@@ -522,7 +522,10 @@ def test_economics_readback_reports_owner_snapshot_status(monkeypatch, kind, exp
     monkeypatch.setattr(routes.p3_store, "save", save)
     result = asyncio.run(routes.get_economics("pivot-a", "token"))
     assert result["provenance"]["owner_source_readback"] == {"gypsum_quantity_source": expected}
-    assert result["provenance"]["gypsum_quantity_source"] == original["provenance"]["gypsum_quantity_source"]
+    assert (
+        result["provenance"]["gypsum_quantity_source"]
+        == original["provenance"]["gypsum_quantity_source"]
+    )
     assert out == original
     save.assert_not_awaited()
     if kind == "no_digest":
