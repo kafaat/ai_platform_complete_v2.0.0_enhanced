@@ -1985,7 +1985,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "20324cbc325400c43150b57ae125e59acaefb7f262640203ceee1d44f31982be"
+          "content": "0f6d0dee59969eb27c1620770259bf7f084a1ea8f4765761f7f3cecd89fada31"
+        }
+      ],
+      "name": "frontend/src/components/fieldview/SoilP3Economics.card.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c334e54619429c302f43536f2bc584cdffbf8aba3c16e3c765bec1df409fa190"
         }
       ],
       "name": "frontend/src/components/fieldview/SoilP3Evidence.test.ts",
@@ -1995,7 +2005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3937c3bfe01cde345497ade342c2d8e09cfc6f6e841af05cf3ab46f2f95614a5"
+          "content": "62e709f1d76500d411f7e00bc4e205d69fbe2ab0b85147e8700568d3e6f093ec"
         }
       ],
       "name": "frontend/src/components/fieldview/SoilP3Evidence.tsx",
@@ -30455,7 +30465,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d42778c3c649e87000203097d2fd5fad593b6635befed36643bc0f4332f91625"
+          "content": "0dd58c71999622ee806b1b702f90195c7aa3e70496f59738b669192ea541950b"
         }
       ],
       "name": "services/sahool-platform/api/routers/service_proxy.py",
@@ -39765,6 +39775,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "0fee919043e89091257018b9e9db7edf761f9cf883a0ea0a44097d1d10d8b890"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_soil_p3_proxy_exact_path_witness.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "70e411406db6906a7418bda7717c378308b9581657399b993501453ab8b66ca3"
         }
       ],
@@ -39775,7 +39795,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "73d5ed9959945d14499cf945cb54a55696df17c642f0d2d550fe1615c63c7c34"
+          "content": "7fdb22bf3f3d0a6437c44fc0713485c188695792e0558253904c448dced0eedb"
         }
       ],
       "name": "services/sahool-platform/tests/test_soil_proxy_authorization.py",
@@ -41235,7 +41255,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ba11657ae768e16e1e31d75099148ff702e324721069ca8e1bd6f7c351b9342b"
+          "content": "47dc3d0882af3f4a378391b8036b470f6520e79f8653e4fcf70e2929eddd2243"
         }
       ],
       "name": "services/soil-service/p3_products.py",
@@ -41425,7 +41445,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "765294b650798b795ce23a6a971960e4428ca19a4924f18dd156b6c1537666c6"
+          "content": "a0d815ab4eb07d288312c5e0436861aa4d67d155ae0bf23be8f7489404728957"
         }
       ],
       "name": "services/soil-service/routers/p3_products.py",
@@ -41605,10 +41625,50 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d1464d748a079aee48b8961ecf7958d3d710496d46806364fb6fa80c5d5d0f97"
+          "content": "90f4f8eb6630a0ba1eaf84631f71c9c3ca1b34326d6f7ad8eda56f07a786e210"
+        }
+      ],
+      "name": "services/soil-service/test_reclamation_binding_refusal_witness.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1f3d6bd4cb12d507a7ab8f71c7bbce415f22974ac750170cce361a4aa9ebb523"
         }
       ],
       "name": "services/soil-service/test_reclamation_drainage_identity.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d814fe213fd24bd462f276ea69793b5062965305669a736bbca096b065e37f94"
+        }
+      ],
+      "name": "services/soil-service/test_reclamation_economics_drainage_identity_witness.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4eecc648c8db4bff6963a336340eb3857647b255129e819ed8baf04e19e71aa2"
+        }
+      ],
+      "name": "services/soil-service/test_reclamation_economics_owner_link.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "68fe4f17b021d556cd6dba685af38abb9778307991cd3851277c17e46683a48c"
+        }
+      ],
+      "name": "services/soil-service/test_reclamation_economics_readback_witness.py",
       "type": "file"
     },
     {
@@ -44505,7 +44565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3b77a809afb2a5faef8bfafadd3be4ab420f8808a64f5b21591f1391005d1252"
+          "content": "a580166a8aa92a55ca42830e25707014613c39dd6ce837469229a0e933b385a8"
         }
       ],
       "name": "shared/contracts/soil/p3.py",

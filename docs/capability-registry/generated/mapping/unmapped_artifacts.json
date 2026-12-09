@@ -568,6 +568,10 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/src/components/fieldview/SoilP3Economics.card.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/fieldview/SoilP3Evidence.test.ts",
     "kind": "tests"
   },
@@ -10132,6 +10136,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_soil_p3_proxy_exact_path_witness.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_soil_proxy_authorization.py",
     "kind": "tests"
   },
@@ -10604,7 +10612,23 @@
     "kind": "tests"
   },
   {
+    "path": "services/soil-service/test_reclamation_binding_refusal_witness.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/soil-service/test_reclamation_drainage_identity.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_reclamation_economics_drainage_identity_witness.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_reclamation_economics_owner_link.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_reclamation_economics_readback_witness.py",
     "kind": "tests"
   },
   {
