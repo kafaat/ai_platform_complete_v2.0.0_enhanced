@@ -29945,7 +29945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3dcdfc2b442e3e4711bc2806a99da5801a71ec64d78e2eedd0d551771af0bc88"
+          "content": "1f0508811d3b7a0057bfe026f9e81b9cc452fc2ca7fc63d0da9ffc6fee96f2cb"
         }
       ],
       "name": "services/sahool-platform/api/routers/irrigation_recommendation.py",
@@ -31175,7 +31175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "586a92e043547fbe07c75479d78e9cfdf2db35c596d772c6c71d729207b1d1a8"
+          "content": "22512fa0642b81ece9ce750953778a02ad3fa0d688b9a93bbb3f21dfd4aeae68"
         }
       ],
       "name": "services/sahool-platform/api/weather_service_client.py",

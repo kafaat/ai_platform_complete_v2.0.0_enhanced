@@ -15,7 +15,7 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8039,
+    "files_scanned": 8040,
     "files_by_kind": {
       "backend": 1335,
       "database": 388,
@@ -23,13 +23,13 @@
       "mobile": 427,
       "other": 2303,
       "tests": 2885,
-      "web": 609
+      "web": 610
     },
-    "unmapped_artifacts": 3830,
+    "unmapped_artifacts": 3831,
     "ambiguous_artifacts": 279,
     "files_by_reading": {
       "python_functional": 4400,
-      "raw": 3639
+      "raw": 3640
     },
     "test_dependency_files": 2220,
     "test_dependency_edges": 6188,
@@ -14435,18 +14435,18 @@
       ],
       "routes": [
         {
-          "value": "/api/v1/fields/{field_id}/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:197",
+          "value": "/api/v1/fields/{field_id}/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:198",
           "score": 16
         },
         {
-          "value": "/api/v1/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:102",
+          "value": "/api/v1/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:103",
           "score": 16
         }
       ],
       "database": [],
       "events": [
         {
-          "value": "sahool.irrigation.et0 @ services/sahool-platform/api/routers/irrigation_recommendation.py:91",
+          "value": "sahool.irrigation.et0 @ services/sahool-platform/api/routers/irrigation_recommendation.py:92",
           "score": 16
         },
         {
@@ -35173,6 +35173,10 @@
     },
     {
       "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.carrier.test.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.reload.test.tsx",
       "kind": "web"
     },
     {
