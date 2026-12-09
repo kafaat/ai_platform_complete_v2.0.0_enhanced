@@ -46,6 +46,31 @@ export function reclamationOwnerSourceStatus(product: RecordValue, key: 'gypsum_
   return status === 'matched_at_read' || status === 'changed' || status === 'missing' ? status : 'unproven';
 }
 
+export function reclamationDrainageCostBasis(product: RecordValue): string {
+  const provenance = record(product.provenance);
+  const basis = record(provenance.drainage_cost_basis);
+  const source = record(provenance.drainage_quantity_source);
+  if ('drainage_quantity_source' in provenance) {
+    if (!('drainage_cost_basis' in provenance) &&
+        source.cost_basis === 'caller_supplied_allowance_per_hectare' &&
+        typeof source.drainage_required === 'boolean' &&
+        typeof source.product_id === 'string' && source.product_id.trim() &&
+        source.engineering_design === false && source.requires_field_verification === true &&
+        source.execution_authorized === false && source.local_compliance_evaluated === false) {
+      return source.drainage_required
+        ? 'مخصص تكلفة الصرف مستند إلى تقييم محفوظ وأسعار مقدمة من المستدعي — يتطلب تحققًا ميدانيًا'
+        : 'عدم احتساب مخصص الصرف مستند إلى تقييم محفوظ — يتطلب تحققًا ميدانيًا';
+    }
+  } else if (basis.source === 'caller_asserted' && basis.input_quality === 'caller_supplied_unverified' &&
+      basis.execution_authorized === false && basis.local_compliance_evaluated === false &&
+      typeof basis.drainage_required === 'boolean') {
+    return basis.drainage_required
+      ? 'مخصص الصرف مبني على افتراض تخطيطي غير متحقق منه'
+      : 'عدم احتساب مخصص الصرف افتراض تخطيطي غير متحقق منه، وليس إثباتًا لعدم الحاجة للصرف';
+  }
+  return 'أساس تكلفة الصرف غير مثبت؛ لا يُستنتج من التكلفة الصفرية عدم الحاجة للصرف';
+}
+
 const ownerSourceLabels = {
   matched_at_read: 'تطابق المصدر وقت القراءة فقط',
   changed: 'تغير المصدر منذ الحساب — يلزم إعادة التقييم',
@@ -188,6 +213,7 @@ export default function SoilP3Evidence({ fieldId }: { fieldId?: string | null })
         <div data-testid="soil-p3-economics-evidence">
           <div>مرجع المنتج: {text(economicEvidence.product.product_id)} · تاريخ الحساب: {text(economicEvidence.product.generated_at)}</div>
           <div>هذه نتيجة حساب محفوظة وليست تحققًا من سريان الأدلة أو ضمانًا ماليًا.</div>
+          <div data-testid="soil-p3-drainage-cost-basis">{reclamationDrainageCostBasis(economicEvidence.product)}</div>
           {economicEvidence.scenarios.map(row => <div key={String(row.name)} className="mt-1">
             <div>{row.name === 'minimum' ? 'الحد الأدنى' : row.name === 'balanced' ? 'المتوازن' : 'الشامل'}</div>
             <div>التأسيس: {String(row.capex)} · التشغيل السنوي: {String(row.annual_opex)} · العائد السنوي المتوقع: {String(row.expected_annual_benefit)} {text(economicEvidence.product.currency)}</div>
