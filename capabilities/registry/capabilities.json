@@ -754,7 +754,7 @@
         "GET /api/v1/orchard/economics @ services/sahool-platform/api/routers/orchard.py:30",
         "GET /api/v1/registry/cost-profiles @ services/sahool-platform/api/routers/registry.py:68",
         "GET /internal/field-tasks/tasks/{task_id}/cost-trace @ services/field-management-service/fm_task_costs.py:147",
-        "GET /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:316",
+        "GET /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:332",
         "POST /api/v1/crop-twin/decision/profit-aware @ services/sahool-platform/api/routers/crop_twin.py:618",
         "POST /api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:121",
         "POST /api/v1/farm-ledger/budgets @ services/sahool-platform/api/routers/farm_operations_ledger.py:464",
@@ -3772,7 +3772,7 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "GET /v1/fields/{field_id}/soil/drainage-assessment @ services/soil-service/routers/p3_products.py:302",
+        "GET /v1/fields/{field_id}/soil/drainage-assessment @ services/soil-service/routers/p3_products.py:318",
         "POST /v1/fields/{field_id}/soil/drainage-assessment @ services/soil-service/routers/p3_products.py:113"
       ],
       "ui_consumers": [],
