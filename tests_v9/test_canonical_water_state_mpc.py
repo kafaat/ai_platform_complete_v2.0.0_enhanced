@@ -558,8 +558,23 @@ _WEATHER_SERVICE = (
 )
 
 
-def _provider_daily(n, *, with_rh=True, with_mean_wind=True):
-    start = datetime.now(UTC).date()
+def _clear_day_radiation(day, *, lat_deg=15.5, elevation_m=350.0):
+    """A clear day's shortwave sum below the engine's own Rso check (FAO-56 Eq. 37).
+
+    A fixed 24 MJ/m² exceeded 1.10·Rso + 0.5 at 15.5°N from 11 to 29 December, so the
+    real-forecast test turned to Hargreaves on those dates (lab receipt 1788-v4).
+    """
+    import sys
+
+    sys.path.insert(0, str(_WEATHER_SERVICE))
+    from et0 import clear_sky_radiation_mj, extraterrestrial_radiation_mj
+
+    ra = extraterrestrial_radiation_mj(lat_deg, day.timetuple().tm_yday)
+    return round(0.9 * clear_sky_radiation_mj(ra, elevation_m), 2)
+
+
+def _provider_daily(n, *, with_rh=True, with_mean_wind=True, start=None):
+    start = start or datetime.now(UTC).date()
     daily = {
         "time": [(start + timedelta(days=i)).isoformat() for i in range(n)],
         "temperature_2m_max": [32.0] * n,
@@ -567,7 +582,9 @@ def _provider_daily(n, *, with_rh=True, with_mean_wind=True):
         "precipitation_sum": [0.0] * n,
         "et0_fao_evapotranspiration": [6.1] * n,
         "wind_speed_10m_max": [36.0] * n,  # كم/س ⇒ 10 م/ث — القصوى، لا تُستعمَل
-        "shortwave_radiation_sum": [24.0] * n,
+        "shortwave_radiation_sum": [
+            _clear_day_radiation(start + timedelta(days=i)) for i in range(n)
+        ],
     }
     if with_rh:
         daily["relative_humidity_2m_mean"] = [40.0] * n
@@ -637,6 +654,35 @@ def test_the_real_forecast_reaches_penman_monteith_with_converted_wind(real_weat
     assert [d["et0_method"] for d in out.forecast] == ["fao56_penman_monteith"] * 3
     assert out.quality_status == "verified"
     assert not any("et0_reference_unavailable" in x for x in out.limitations)
+
+
+def test_the_fixture_forecast_is_penman_monteith_on_every_day_of_the_year():
+    """Clock-free guard: the fixture's clear-day radiation never trips the engine's Rso check,
+    whatever date the real-forecast test runs on (it dates the forecast from today)."""
+    import sys
+
+    sys.path.insert(0, str(_WEATHER_SERVICE))
+    from et0 import et0_series_product
+
+    start = date(2026, 1, 1)
+    days = 365
+    daily = _provider_daily(days, start=start)["daily"]
+    product = et0_series_product(
+        daily_t_min=daily["temperature_2m_min"],
+        daily_t_max=daily["temperature_2m_max"],
+        lat_deg=15.5,
+        elevation_m=350.0,
+        daily_solar_rad_mj_m2=daily["shortwave_radiation_sum"],
+        daily_rh_mean_pct=daily["relative_humidity_2m_mean"],
+        daily_wind_2m_ms=[2.244] * days,
+        daily_dates=daily["time"],
+    )
+    off = [
+        d
+        for d, m in zip(daily["time"], product["methods"], strict=True)
+        if m != "fao56_penman_monteith"
+    ]
+    assert off == []
 
 
 @pytest.mark.parametrize(
