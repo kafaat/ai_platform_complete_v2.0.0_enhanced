@@ -146,7 +146,9 @@ async def reclamation(
     except DrainageNeedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
     if stored is not None:
-        drainage_provenance["drainage_assessment_snapshot_digest"] = _drainage_snapshot_digest(stored)
+        drainage_provenance["drainage_assessment_snapshot_digest"] = _drainage_snapshot_digest(
+            stored
+        )
     p = build_reclamation_assessment(payload)
     p.provenance.update(drainage_provenance)
     identity_payload = payload.model_dump(mode="json")
@@ -204,8 +206,12 @@ async def economics(
         if reclamation_provenance.get("drainage_need_source") == "stored_drainage_assessment":
             drainage_id = reclamation_provenance.get("drainage_assessment_product_id")
             if not isinstance(drainage_id, str) or not drainage_id.strip():
-                raise HTTPException(409, "re-run reclamation assessment against the drainage assessment")
-            effective = effective.model_copy(update={"expected_drainage_assessment_id": drainage_id})
+                raise HTTPException(
+                    409, "re-run reclamation assessment against the drainage assessment"
+                )
+            effective = effective.model_copy(
+                update={"expected_drainage_assessment_id": drainage_id}
+            )
     if effective.expected_drainage_assessment_id is not None:
         stored_drainage = await p3_store.latest(
             main._pool, table="soil_drainage_assessments", tenant_id=t, field_id=field_id
@@ -222,7 +228,8 @@ async def economics(
             reclamation_provenance = stored.get("provenance")
             if (
                 not isinstance(reclamation_provenance, dict)
-                or reclamation_provenance.get("drainage_need_source") != "stored_drainage_assessment"
+                or reclamation_provenance.get("drainage_need_source")
+                != "stored_drainage_assessment"
                 or reclamation_provenance.get("drainage_assessment_product_id")
                 != drainage_evidence["product_id"]
                 or reclamation_provenance.get("drainage_assessment_snapshot_digest")

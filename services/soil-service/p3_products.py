@@ -875,7 +875,11 @@ def bind_reclamation_drainage(
         or need not in ("none", "surface", "subsurface", "combined")
         or (
             need == "none"
-            and (limitations or assessment.get("prerequisites") != [] or assessment.get("blocked_actions") != [])
+            and (
+                limitations
+                or assessment.get("prerequisites") != []
+                or assessment.get("blocked_actions") != []
+            )
         )
     ):
         raise ValueError("stored drainage assessment has no usable planning allowance")
