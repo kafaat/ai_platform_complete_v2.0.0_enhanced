@@ -314,9 +314,9 @@
   {
     "service": "soil-service",
     "domain": "Soil Intelligence",
-    "python_files": 79,
-    "python_loc": 13058,
-    "tests": 37,
+    "python_files": 80,
+    "python_loc": 13085,
+    "tests": 38,
     "routes": 62,
     "main": "services/soil-service/main.py",
     "dockerfile": "services/soil-service/Dockerfile",

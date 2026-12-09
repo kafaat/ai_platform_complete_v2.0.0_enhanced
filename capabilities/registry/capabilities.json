@@ -774,6 +774,7 @@
         "services/sahool-platform/tests/test_water_cost_numeric_contract.py",
         "services/soil-service/test_reclamation_economics_drainage_identity_witness.py",
         "services/soil-service/test_reclamation_economics_owner_link.py",
+        "services/soil-service/test_reclamation_economics_readback_witness.py",
         "tests/architecture/test_platform_route_budget_guard.py",
         "tests_v9/test_aquifer_budget_live_pg.py",
         "tests_v9/test_aquifer_budget_unit.py",
@@ -830,7 +831,7 @@
           "path": "migrations/v293_aquifer_budget_authority.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=0, apis=15, tests=18, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=0, apis=15, tests=19, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,

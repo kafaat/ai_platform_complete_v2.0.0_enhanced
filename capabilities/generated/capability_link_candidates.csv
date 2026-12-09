@@ -1322,6 +1322,7 @@ FM-006,test,services/sahool-platform/tests/test_profit_aware_decision_endpoint.p
 FM-006,test,services/sahool-platform/tests/test_water_cost_numeric_contract.py,3,applied
 FM-006,test,services/soil-service/test_reclamation_economics_drainage_identity_witness.py,3,applied
 FM-006,test,services/soil-service/test_reclamation_economics_owner_link.py,3,applied
+FM-006,test,services/soil-service/test_reclamation_economics_readback_witness.py,3,applied
 FM-006,test,tests/architecture/test_platform_route_budget_guard.py,3,applied
 FM-006,test,tests_v9/test_aquifer_budget_live_pg.py,3,applied
 FM-006,test,tests_v9/test_aquifer_budget_unit.py,3,applied

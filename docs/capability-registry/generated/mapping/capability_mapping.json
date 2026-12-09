@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8026,
+    "files_scanned": 8027,
     "files_by_kind": {
       "backend": 1335,
       "database": 388,
       "governance": 92,
       "mobile": 427,
       "other": 2300,
-      "tests": 2876,
+      "tests": 2877,
       "web": 608
     },
-    "unmapped_artifacts": 3821,
+    "unmapped_artifacts": 3822,
     "ambiguous_artifacts": 279,
     "files_by_reading": {
-      "python_functional": 4395,
+      "python_functional": 4396,
       "raw": 3631
     },
-    "test_dependency_files": 2218,
-    "test_dependency_edges": 6178,
-    "test_dependency_bounded_files": 1289,
+    "test_dependency_files": 2219,
+    "test_dependency_edges": 6181,
+    "test_dependency_bounded_files": 1290,
     "test_dependency_unresolved_relations": 606
   },
   "capabilities": [
@@ -45292,6 +45292,10 @@
       "kind": "tests"
     },
     {
+      "path": "services/soil-service/test_reclamation_economics_readback_witness.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/soil-service/test_soil_canonical_duplicate_identity.py",
       "kind": "tests"
     },
@@ -76371,6 +76375,29 @@
           "source": "shared/contracts/soil/p3.py",
           "kind": "import",
           "line": 9
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_reclamation_economics_readback_witness.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/routers/__init__.py",
+          "kind": "import",
+          "line": 11
+        },
+        {
+          "source": "services/soil-service/routers/p3_products.py",
+          "kind": "import",
+          "line": 11
+        },
+        {
+          "source": "services/soil-service/test_reclamation_economics_owner_link.py",
+          "kind": "import",
+          "line": 7
         }
       ],
       "unresolved": []

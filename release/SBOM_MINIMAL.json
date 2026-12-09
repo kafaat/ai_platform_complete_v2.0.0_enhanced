@@ -1965,7 +1965,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ab6e0ce45ae081cd3241d2b1b88ee19936c0e250952b2f2ef5560fd7b04363b3"
+          "content": "0f6d0dee59969eb27c1620770259bf7f084a1ea8f4765761f7f3cecd89fada31"
         }
       ],
       "name": "frontend/src/components/fieldview/SoilP3Economics.card.test.tsx",
@@ -41539,6 +41539,16 @@
         }
       ],
       "name": "services/soil-service/test_reclamation_economics_owner_link.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "68fe4f17b021d556cd6dba685af38abb9778307991cd3851277c17e46683a48c"
+        }
+      ],
+      "name": "services/soil-service/test_reclamation_economics_readback_witness.py",
       "type": "file"
     },
     {
