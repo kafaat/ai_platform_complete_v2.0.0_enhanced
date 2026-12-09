@@ -334,7 +334,9 @@ async def get_economics(field_id: str, x_agent_token: str = Header(None)):
         ):
             readback[key] = "unproven"
             continue
-        current = await p3_store.latest(main._pool, table=table, tenant_id=tenant, field_id=field_id)
+        current = await p3_store.latest(
+            main._pool, table=table, tenant_id=tenant, field_id=field_id
+        )
         if current is None:
             readback[key] = "missing"
         elif current.get("tenant_id") != tenant or current.get("field_id") != field_id:

@@ -534,7 +534,8 @@ def test_economics_readback_combined_sources_and_manual_compatibility(monkeypatc
         "drainage_quantity_source": "changed",
     }
     assert [call.kwargs["table"] for call in latest.await_args_list] == [
-        "soil_reclamation_assessments", "soil_drainage_assessments"
+        "soil_reclamation_assessments",
+        "soil_drainage_assessments",
     ]
     latest.reset_mock()
     manual = {"provenance": {"not_a_financial_guarantee": True}}
