@@ -254,7 +254,9 @@ def _pending_ids(client, user: str, role: str | None) -> list[str]:
     return sorted(rec["id"] for rec in body["pending"])
 
 
-@pytest.mark.parametrize("role", ["owner", "admin", "manager", "agronomist", "expert", "EXPERT"])
+@pytest.mark.parametrize(
+    "role", ["owner", "admin", "manager", "agronomist", "expert", "EXPERT", "  Owner "]
+)
 def test_an_approver_reads_the_whole_tenant_queue(client, role):
     _seed_pending_queue()
     assert _pending_ids(client, "approver-1", role) == ["apr_farmer", "apr_other", "apr_service"]
@@ -265,6 +267,9 @@ def test_a_non_approver_reads_only_its_own_requests(client, role):
     _seed_pending_queue()
     assert _pending_ids(client, "farmer-9", role) == ["apr_farmer"]
     assert _pending_ids(client, "nobody-1", role) == []
+    # The requester match is exact: a prefix or substring of another user's id sees nothing.
+    for partial in ("farmer", "armer-9", "farmer-"):
+        assert _pending_ids(client, partial, role) == []
 
 
 def test_no_role_reads_another_tenants_pending_request(client):
