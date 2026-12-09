@@ -10790,7 +10790,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 
 ## AGRONOMIST-PENDING-APPROVALS-READ-NOT-ROLE-GATED-01 — قراءة الموافقات المعلقة متاحة لأي مستخدم موثّق في المستأجر
 
-- **الحالة:** open — P2؛ بقية من مراجعة المستشار (F13).
+- **الحالة:** fixed — #1800 (d53c494d): قراءة هجينة؛ دور الموافِق يرى طابور المستأجر، وغيره يرى طلباته فقط (`services/ai_agronomist/main.py:299` `visible_pending`)، والشاهد `tests_v9/test_ai_approval_authz_roles.py`. كان: open — P2؛ بقية من مراجعة المستشار (F13).
 - **المصدر:** `GET /v1/approvals/pending` في `services/ai_agronomist/main.py:279` يعتمد `require_trusted_tenant` و`require_authenticated_user` فقط. مسارات القرار `approve` و`deny` و`resume` (`:304`، `:359`، `:407`) تشترط `require_approver_role`. الواجهة تحجب العرض حسب الصلاحية (`ADVISOR-APPROVALS-READ-FAILURE-AS-EMPTY-01`)، لكن الخادم لا يفرضها على القراءة.
 - **الأثر:** أي مستخدم في المستأجر يقرأ معاملات أدوات الطلبات المعلقة لمستخدمين آخرين عبر الاستدعاء المباشر. لا يستطيع اتخاذ القرار.
 - **شرط القبول:** قرار مالك بحصر القراءة في دور الموافِق أو بحصرها في طلبات المستخدم نفسه، ثم اختبار يرفض القراءة لمستخدم بلا الدور ويقبلها للمختص.

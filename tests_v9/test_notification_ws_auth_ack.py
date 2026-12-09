@@ -85,6 +85,9 @@ class FakeWS:
 
     async def send_json(self, data):
         if self.fail_send:
+            # Only the first send (the acknowledgement) fails; a handler that carried on after
+            # closing would get its later frames through and show up in ``sent``.
+            self.fail_send = False
             raise ConnectionError("socket gone")
         self.sent.append(data)
 
@@ -113,10 +116,13 @@ def test_rejected_auth_frame_gets_no_acknowledgement(monkeypatch):
 
 def test_failed_acknowledgement_releases_the_connection(monkeypatch):
     mod = _load_agent(monkeypatch)
-    ws = FakeWS([{"type": "auth", "token": _token("user-2")}], fail_send=True)
+    ws = FakeWS([{"type": "auth", "token": _token("user-2")}, {"type": "ping"}], fail_send=True)
     asyncio.run(mod.ws_notifications(ws))
     assert mod.manager.total_connections == 0
     assert ws.closed == (1011, "Auth acknowledgement failed")
+    # The handler stops after the 1011 close: the queued ping is never read or answered.
+    assert ws.sent == []
+    assert ws._frames == [{"type": "ping"}]
 
 
 def test_connection_over_the_limit_gets_no_acknowledgement(monkeypatch):
