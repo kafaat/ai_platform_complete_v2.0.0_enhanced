@@ -15,7 +15,7 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8029,
+    "files_scanned": 8030,
     "files_by_kind": {
       "backend": 1335,
       "database": 388,
@@ -23,13 +23,13 @@
       "mobile": 427,
       "other": 2302,
       "tests": 2876,
-      "web": 609
+      "web": 610
     },
-    "unmapped_artifacts": 3822,
+    "unmapped_artifacts": 3823,
     "ambiguous_artifacts": 279,
     "files_by_reading": {
       "python_functional": 4395,
-      "raw": 3634
+      "raw": 3635
     },
     "test_dependency_files": 2216,
     "test_dependency_edges": 6171,
@@ -35153,6 +35153,10 @@
     },
     {
       "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.carrier.test.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.reload.test.tsx",
       "kind": "web"
     },
     {
