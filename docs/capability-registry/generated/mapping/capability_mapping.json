@@ -15,20 +15,20 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8009,
+    "files_scanned": 8010,
     "files_by_kind": {
       "backend": 1335,
       "database": 388,
       "governance": 92,
       "mobile": 427,
       "other": 2293,
-      "tests": 2868,
+      "tests": 2869,
       "web": 606
     },
-    "unmapped_artifacts": 3812,
+    "unmapped_artifacts": 3813,
     "ambiguous_artifacts": 278,
     "files_by_reading": {
-      "python_functional": 4386,
+      "python_functional": 4387,
       "raw": 3623
     },
     "test_dependency_files": 2206,
@@ -47653,6 +47653,10 @@
     },
     {
       "path": "tests_v9/test_helm_compose_workload_guard.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_helm_gateway_diagnostic_header_isolation.py",
       "kind": "tests"
     },
     {

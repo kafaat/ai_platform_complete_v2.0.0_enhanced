@@ -12976,6 +12976,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_helm_gateway_diagnostic_header_isolation.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_helm_gateway_ingress_contract.py",
     "kind": "tests"
   },
