@@ -15,7 +15,7 @@ Use `--prepare-shadow` with another new output path to prepare and verify the
 candidate. The command refuses existing outputs and targets. Partial failures
 remain unserved and must be inspected; never reuse their names.
 
-Operator-only variables (not automatically forwarded by Compose):
+Operator-only variables (not forwarded by the default Compose stack):
 
 | Variable | Purpose |
 | --- | --- |
@@ -23,6 +23,72 @@ Operator-only variables (not automatically forwarded by Compose):
 | `RAG_REINDEX_QDRANT_API_KEY` | Optional private operator credential; do not commit it |
 | `RAG_REINDEX_OLLAMA_URL` | Explicit Ollama origin for the pinned model |
 | `RAG_REINDEX_PROFILE_MANIFEST` | Optional mounted serving receipt path; empty keeps legacy defaults |
+
+## Optional deployment wiring
+
+The base Compose stack and Helm defaults do not select a profile. After the
+candidate's required admission, an operator can provide the **existing, actual
+receipt** through the optional wiring below. A mount and a successful template
+render are not admission evidence. Neither path creates a receipt, changes an
+alias, modifies the convergence record, promotes seed content, or changes any
+other service's collection or encoder.
+
+For Compose, provide these three inputs in a private operator environment:
+
+| Variable | Required value |
+| --- | --- |
+| `RAG_PROFILE_MANIFEST_FILE` | Absolute path to the admitted receipt file already present on the Docker host |
+| `RAG_PROFILE_COLLECTION` | Exact concrete `target_collection` from that receipt |
+| `RAG_PROFILE_EMBEDDING_MODEL` | Nomic model/tag whose live digest matches the receipt |
+
+Review the resolved configuration without starting services:
+
+```bash
+docker compose -f docker-compose.v9.yml -f docker-compose.rag-profile.yml config --quiet
+```
+
+The overlay requires all three inputs. Its bind mount is read-only and refuses
+to create a missing host path. An invalid or mismatched receipt is still rejected
+by the runtime's existing `RetrievalProfile` validation; Compose cannot validate
+its contents against live Qdrant or Ollama merely by rendering configuration.
+Use the isolated `RAG_PROFILE_*` inputs; do not repoint the shared
+`QDRANT_COLLECTION` environment variable or pass this profile to `local-ai-rag`.
+That legacy reader deliberately refuses the new encoding profile.
+
+For Helm, create or select one operator-managed ConfigMap **or** Secret in the
+release namespace through the approved environment provisioning process. Keep
+the receipt outside chart values and source control. Configure
+`ragRetrievalProfile` in a private override file:
+
+| Setting | Meaning |
+| --- | --- |
+| `enabled` | Boolean `true` only for the admitted candidate configuration |
+| `existingConfigMap` / `existingSecret` | Exactly one existing resource name; leave the other empty |
+| `key` | Data key holding the receipt; defaults to `manifest.json` |
+| `collection` | Exact `sahool_rag_reindex_*` collection from the receipt |
+| `embeddingModel` | Explicit `nomic-embed-text` model/tag; runtime verifies its digest |
+
+Render the intended environment with that private override before any rollout:
+
+```bash
+helm template sahool helm/sahool -f helm/sahool/values-staging.yaml -f /path/to/private-rag-profile-values.yaml
+```
+
+The chart rejects missing, malformed, or conflicting profile settings and
+duplicate definitions of its three controlled environment variables in the
+workload's `env`/`secretEnv`. It mounts the chosen resource read-only at
+`/etc/sahool/rag-profile/manifest.json` in `sahool-rag-retrieval` only. Kubernetes
+refuses a missing resource or data key; Helm rendering does not prove either
+exists. Pin the external resource immutably and review any replacement as a new
+configuration. The runtime checks receipt shape and live model, payload, and
+vector identity; this wiring does not bypass those checks.
+
+After an approved rollout, acceptance still needs the exact deployed SHA/image,
+the actual mounted file and collection identity, the existing independent
+parity/corpus receipts, and successful authenticated readiness through the real
+gateway. `rag-retrieval /readyz` may return HTTP 200 for a legacy index while
+reporting `embedding_contract_parity=false`; the advisor rejects that state.
+Neither liveness nor a render-only test closes F03's live acceptance.
 
 The Nomic candidate requires `retrieval_profile: "nomic-ar-seed-v1"`,
 `document_prefix: "search_document: "`, and model digest

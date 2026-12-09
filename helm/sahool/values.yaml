@@ -47,6 +47,17 @@ namespace:
   create: true
   name: sahool
 
+# Optional binding to an operator-provided, admitted receipt. No receipt is
+# created by this chart. Enabling this changes only rag-retrieval's consumer;
+# it does not qualify content or change convergence/serving authority.
+ragRetrievalProfile:
+  enabled: false
+  existingConfigMap: ""  # choose exactly one existing resource in this namespace
+  existingSecret: ""
+  key: manifest.json
+  collection: ""         # exact sahool_rag_reindex_* collection from the receipt
+  embeddingModel: ""     # explicit Nomic model/tag; runtime checks its live digest
+
 networkPolicy:
   enabled: true
   # Same-namespace workloads reach each other, except `gatewayOnly` workloads (see

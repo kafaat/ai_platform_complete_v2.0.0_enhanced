@@ -10639,3 +10639,79 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 | E2E-SCOUTING-PIN-PERSISTENCE-FIXTURE-01 | استجابة fixture عامة `200 []` لا تمثل عقد إنشاء دبوس محفوظ؛ غياب شاهد إعادة القراءة ورفض persisted=false | `frontend/e2e/maphub-webgl.spec.ts`؛ عقد المستهلك في `frontend/src/hooks/useScouting.ts` | open — الشاهد على main عبر C3 `8b7e7067`؛ اختبار محلي عند `c3249d6c` في المسودة؛ fixture الحفظ وإعادة القراءة والرفض مغطاة ضمن 63/63. لا تغيير لحالة GAP-F1-MAPHUB-PINS التاريخية ولا إثبات PostgreSQL حي |
 | CLOSURE-V3-SOURCE-AND-PG-RECEIPTS-NOT-RECOVERED-01 | تعذر ربط المصدر الأصلي ونتيجتي 158/293 و7/39 بالمرشح الحالي | `patch_context.json` في الحزمة المستعادة؛ إسناد المصدر والقيود في `docs/audits/frontend_closure_local_20261207.md` | open — NOT_RECOVERED؛ يلزم بيان المصدر والإيصالات الأصلية أو قياس جديد على مصدر معلوم. الأرقام الحالية إبلاغ تاريخي من المستخدم |
 | FRONTEND-LIVE-DEPLOYMENT-UNAVAILABLE-01 | الواجهتان staging/integration تردان 404 ولا نشر نشط يمكن إسناد قبوله | `LIVE_FRONTEND_READONLY_2026-12-07.json` ببصمته في `docs/audits/frontend_closure_local_20261207.md`؛ رابطا الواجهتين فيه | open — قراءة 7 ديسمبر 16:31:51 UTC: الجذر وhealthz يردان 404، وRailway offline بلا نشر نشط. إعادة الإتاحة والقبول الحي عمل منفصل عن إصلاح الواجهة المحلي |
+
+
+## 2026-12-09 — ربط مراجعة المستشار F01–F13 بسجل الفجوات
+
+- **نطاق الإسناد:** أرقام F01–F13 تخص المراجعة الأصلية على `8b7e7067243c11e33854060671ee8f63a580a2cb`. إصلاحاتها البرمجية اللاحقة محفوظة في [PR #1790](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1790) عند `87f26845f1b3f06c878c0eef56400dd447126c1d`، وهو أساس هذه الإضافة المحلية. مصدر العقود والشواهد وشروط التشغيل: [دليل قبول المستشار](../../docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md). لا تنسب هذه الإضافة نتائج فحص جديدة أو دمجًا أو نشرًا إلى ذلك الطلب.
+- **هوية واحدة لكل فجوة:** الجدول التالي تحويل بين أرقام المراجعة والهويات القانونية؛ ليس جدول حالات جديدًا. تبقى الحالات المصدرية السابقة كما سُجلت، ولا يرفع نجاح محلي أي بند إلى `verified`. شروط القبول الحي لكل الصفوف أدناه ما تزال مفتوحة؛ وعددها 73 في قائمة المراجعة لا يمثل فحوصًا منفذة.
+
+| ملاحظة المراجعة | هوية الفجوة القانونية | صلة الملاحظة وحدّ الدليل |
+|---|---|---|
+| F01 | `ADVISOR-REFERENCE-APPROVAL-MANIFEST-EMPTY-01` | غياب المحتوى المرجعي المعتمد، مستقل عن سلامة بوابة الاعتماد. |
+| F02 | `HELM-ADVISOR-TENANT-ASSERTION-WIRING-01` | ربط أسرار إثبات المستأجر ومخزن منع الإعادة؛ قبول العنقود مفتوح. |
+| F03 | `REPORT3-RAG-05-01` | الهوية القائمة لربط فضاء التضمين؛ هذه متابعة لنطاق إعداد النشر، دون تكرار هوية. |
+| F04 | `FRONTEND-GATEWAY-READYZ-METRICS-ALIASES-NOT-PORTED-01` | إصلاح خمسة مسارات للمستشار وRAG فقط؛ الهوية القائمة تشمل كذلك KG والمؤشرات. |
+| F05 | `ADVISOR-WEB-CHAT-TIMEOUT-MISMATCH-01` | مهلة مستهلك الويب؛ تختلف عن ميزانية التوليد الخلفية الشاملة. |
+| F06 | `ADVISOR-SELECTED-IMAGERY-DATE-NOT-CHECKED-01` | الهوية القائمة؛ شاهد المصدر لا يثبت مشهدًا وقياسًا مؤهلين في نشر حي. |
+| F07 | `ADVISORY-ENVELOPE-SILENT-ON-HELD-REFERENCES-01` | الهوية القائمة؛ حالتا اختلاف المنطقة وانتهاء الصلاحية تتبعان الملاحظة نفسها. |
+| F08 | `ADVISORY-ENVELOPE-IGNORES-TOOL-CALL-OUTCOMES-01` | الهوية القائمة؛ كشف ادعاء التنفيذ منفصل عن إثبات تنفيذ فعلي مأذون. |
+| F09 | `ADVISOR-ADVICE-EVIDENCE-ID-LIMIT-MISMATCH-01` | حد الأدلة المشترك ونقلها إلى أثر الحدث؛ قبول التخزين الحي مفتوح. |
+| F10 | `RAG-LIVE-CERTIFICATION-STDIN-BOOTSTRAP-01` | تهيئة مدخل مشغل الشهادة عبر stdin؛ تشغيل الملف المسمى ليس شاهدًا على ذلك المدخل. |
+| F11 | `RAG-LIVE-PARITY-SERVICE-AUTH-MISSING-01` | اعتماد مسبار القياس؛ إنتاج إيصال التكافؤ الحي يبقى ضمن `SAHOOL-AI-RAG-LIVE-001`. |
+| F12 | `ADVISOR-WEB-CONTEXT-NOT-FIELD-BOUND-01` | صدق سياق الحقل في شاشة المحادثة. |
+| F13 | `ADVISOR-APPROVALS-READ-FAILURE-AS-EMPTY-01` | تمييز فشل القراءة عن انعدام الطلبات واتساق صلاحيات العرض. |
+
+**متابعة F03 تحت `REPORT3-RAG-05-01`، دون تغيير حالتها open:** ربط `RAG_REINDEX_PROFILE_MANIFEST` في إعداد النشر توصيل اختياري محلي، معطّل افتراضيًا، ويظل القبول الحي مفتوحًا في متابعة 9 ديسمبر. يظل التحقق من ملف يطابق المجموعة والنموذج ومراجعته وبصمات البيانات والمتجهات شرطًا مستقلًا؛ لا يُشحن إيصال تجريبي باعتباره اعتمادًا، ولا تتحول `embedding_contract_parity` إلى true من قيمة إعداد وحدها. مصدر العقد `services/rag-retrieval/main.py` و`shared/ai/rag_readiness.py`، وخطوات القبول في `docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md`، وتفاصيل الربط الاختياري في `docs/runbooks/RAG_VERSIONED_REINDEX.md` وشاهده المحلي `tests_v9/test_rag_profile_deployment_wiring.py`. لا يمثل هذا الربط اكتمال الفحص الموسع أو قياس Compose الفعلي. جاهزية RAG على أساس `dimension_only` لا تكفي لجاهزية المستشار. لا تغيّر هذه المتابعة سلطة الاسترجاع أو alias المجموعة أو النموذج؛ يبقى جرد المجموعة والتكافؤ والقرار المخوّل بنقل السلطة ضمن `SAHOOL-AI-RAG-LIVE-001` قبل أي قبول حي.
+
+**متابعة F04 تحت `FRONTEND-GATEWAY-READYZ-METRICS-ALIASES-NOT-PORTED-01`، دون تغيير حالتها open:** يحمل رأس #1790 مسارات المستشار `readyz` و`metrics` و`healthz/ai-provider` ومساري RAG `readyz` و`metrics` في `frontend/nginx.conf` و`helm/sahool/files/gateway/routes.conf`؛ يشهد لها `tests_v9/test_frontend_nginx_service_proxy_guard.py` و`tests_v9/test_helm_render_acceptance.py`. لا يغلق ذلك نطاق KG والمؤشرات الوارد في الهوية الأصلية ولا يثبت مسارًا مصادقًا على بوابة منشورة. يُستكمل هذا القياس وفق دليل القبول على المصدر المنشور نفسه.
+
+**حد حالات F06–F08:** تحتفظ الهويات الثلاث القائمة بوسم `fixed` البرمجي عند مصدر إصلاحها؛ لا يعيد هذا الربط فتح عيب برمجي ثبت إصلاحه ولا يرفعه إلى قبول حي. تبقى تجربة المشهد والقياس الحقيقيين، وحجب المرجع المعتمد خارج نطاقه أو صلاحيته، ومراجعة ادعاء التنفيذ عبر سلسلة الخدمة المنشورة متطلبات قبول مفتوحة. التوقيعات الزراعية الـ26 في `tests_v9/golden_advisor/advisor_golden_cases.v1.json` لم تعتمدها اختبارات المصدر.
+
+## ADVISOR-REFERENCE-APPROVAL-MANIFEST-EMPTY-01 — ملف المراجع المرفق لا يضم اعتمادًا زراعيًا للتوليد
+
+- **الحالة:** open — F01، P0؛ غياب مدخل اعتماد حقيقي يمنع إغلاق هذه الفجوة.
+- **المصدر:** `shared/ai/reference_approvals.json` يحمل `approvals: []`؛ مسار القراءة في `shared/ai/reference_approvals.py` و`services/ai_agronomist/ai_evidence_runtime.py`. تختلف عن `ADVISOR-APPROVAL-GATE-NOT-GIVEN-QUESTION-SCOPE-01` التي أصلحت تمرير نطاق السؤال إلى البوابة.
+- **شرط القبول:** مقتطفات محددة النص والبصمة يجيزها مختص معلوم، مع النطاق الزراعي والصلاحية ومراجعة المصدر، ثم استرجاع وتوليد مشهودان على الإصدار المعتمد. يبقى الحجب الآمن فاعلًا ولا يُنشأ توقيع مختص من نتيجة اختبار. التفاصيل في `docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md`.
+
+## HELM-ADVISOR-TENANT-ASSERTION-WIRING-01 — إثبات مستأجر المنصة يحتاج ربط الأسرار ومخزن منع الإعادة في العنقود
+
+- **الحالة:** open — F02، P0؛ الربط البرمجي موجود في #1790 عند `87f26845`، وقبول العنقود لم يثبت.
+- **المصدر والشاهد البرمجي:** `helm/sahool/values.yaml` و`services/sahool-platform/api/service_token_auth.py`؛ `tests_v9/test_helm_ai_agronomist_shared_agent_store.py` و`tests_v9/test_helm_render_acceptance.py`. يشترك المستشار والمنصة في المفتاح ومعرفه، وتتلقى المنصة وحدها عنوان Redis المخصص لمنع إعادة استعمال الإثبات. هذه ليست فجوة المنافذ القديمة `SUP-12-HELM-PORTS-DIVERGE-FROM-IMAGES-01`.
+- **شرط القبول:** توفير مراجع الأسرار الصحيحة دون كشف قيمها، وإثبات وصول هوية المنصة إلى بادئة Redis المخوّلة، ثم نجاح سؤال حقل مملوك ورفض إعادة الإثبات وفشل المخزن وفق العقد. نجاح تصيير Helm وحده لا يحقق ذلك؛ دليل التشغيل `docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md`.
+
+## ADVISOR-WEB-CHAT-TIMEOUT-MISMATCH-01 — عميل الويب يقطع المحادثة قبل ميزانية الخدمة
+
+- **الحالة:** open — F05، P1؛ ضبط طلب المحادثة على 120 ثانية موجود في #1790 عند `87f26845`، وقياس السلسلة المنشورة باقٍ.
+- **المصدر:** `frontend/src/sections/ChatbotPage.tsx` و`frontend/src/services/api/client.ts`؛ شواهد المكوّن في `frontend/src/sections/AdvisorAccess.behavior.test.tsx`. الفجوة تخص مهلة العميل العامة 15 ثانية عند استعمالها للمحادثة، وتختلف عن `AGRONOMIST-NO-END-TO-END-GENERATION-DEADLINE-01` في ميزانية الطلبات الخلفية.
+- **شرط القبول:** رد بطيء متعمد في بيئة اختبار معزولة يتجاوز 15 ثانية ضمن المهلة المخوّلة، مع ربط محاولة الواجهة بإكمال الخادم وحدثه وعدم استنتاج إخفاق أو إعادة إرسال مكرر من توقيت العميل. راجع `docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md`.
+
+## ADVISOR-ADVICE-EVIDENCE-ID-LIMIT-MISMATCH-01 — الاستجابة وأثر الحدث يختلفان في سقف معرفات الأدلة
+
+- **الحالة:** open — F09، P1؛ عقد السقف المشترك 30 موجود في #1790 عند `87f26845`، ولا يوجد هنا قياس تخزين حي لنفس الاستجابة.
+- **المصدر والشاهد البرمجي:** `shared/ai/structured_advisory.py` و`services/ai_agronomist/ai_evidence_runtime.py` و`services/sahool-platform/api/api_models.py` و`services/sahool-platform/api/routers/internal_service.py`؛ `tests_v9/test_v25_advisory_publication.py`. الاستجابة الأصلية قد تحمل 22 معرّفًا ثم يحتفظ مالك الحدث بعشرين فقط.
+- **شرط القبول:** تتبع عينة منشورة تتجاوز 20 معرّفًا حتى سجل المالك وناقل الأحداث، وإثبات حفظ القائمة القانونية كاملة ورفض تجاوز الحد قبل الكتابة. لا يمكن استعادة ما قُص تاريخيًا من الحدث وحده. الخطوات في `docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md`.
+
+## RAG-LIVE-CERTIFICATION-STDIN-BOOTSTRAP-01 — مشغل الشهادة عبر stdin لا يصل إلى بدء الفحص
+
+- **الحالة:** open — F10، P1؛ تهيئة المدخل مصححة برمجيًا في #1790 عند `87f26845`، وقبول مشغل الحاوية المنشورة باقٍ.
+- **المصدر والشاهد البرمجي:** `scripts/staging/ai_rag_live_acceptance.sh` و`scripts/ci/ai_rag_live_certification.py`؛ `tests_v9/test_ai_rag_live_certification.py`. تسبب الاعتماد على `Path(__file__).resolve().parents[2]` في `IndexError` عند `python -` ضمن التخطيط القصير، مع نجاح استدعاء الملف المسمى. يختلف هذا عن شرط الجواب التاريخي في `LIVE-RAG-CERTIFICATION-ASSERTS-AN-UNREACHABLE-RESPONSE-01`.
+- **شرط القبول:** تشغيل المدخل نفسه داخل تخطيط الصورة المعتمدة، ثم إكمال الشهادة بهوية ونطاق اختبار مخوّلين وحفظ نتيجتها الفعلية. انتهاء `--help` أو الخروج 0 من شهادة `EVIDENCE_REQUIRED` لا يمثل قبولًا حيًا. راجع `docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md`.
+
+## RAG-LIVE-PARITY-SERVICE-AUTH-MISSING-01 — مسبار التكافؤ لا يرسل اعتماد الخدمة المطلوب
+
+- **الحالة:** open — F11، P1؛ حمل الاعتماد موجود في #1790 عند `87f26845`، ولا يعيد المسبار الترويسات السرية إلى الوجهة المحوَّلة، وإيصال التكافؤ الحي غير مثبت هنا.
+- **المصدر والشاهد البرمجي:** `scripts/architecture/rag_live_parity_probe.py` و`services/rag-retrieval/main.py`؛ `tests_v9/test_rag_live_parity_probe.py`. تتعلق الملاحظة بالمستهلك الذي كان يرسل `X-Tenant-Id` فقط، وليست إعادة فتح `REPORT3-RAG-09-01` الخاصة بمصادقة الخدمة المالكة.
+- **شرط القبول:** تشغيل المسبار بهوية خدمة مخوّلة ونطاق المستأجر القانوني دون تسريب الاعتماد عبر تحويل GET أو POST، وإنتاج إيصال على المجموعة الفعلية. صلاحية نقل السلطة وإثبات التكافؤ الأشمل يظلان في الهوية القائمة `SAHOOL-AI-RAG-LIVE-001`. المرجع `docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md`.
+
+## ADVISOR-WEB-CONTEXT-NOT-FIELD-BOUND-01 — شريط المحادثة ينسب ملخصًا عامًا إلى الحقل المختار
+
+- **الحالة:** open — F12، P2؛ ربط العرض بحزمة الحقل المختار موجود في #1790 عند `87f26845`، وقياس حساب عميل على بوابة منشورة باقٍ.
+- **المصدر والشاهد البرمجي:** `frontend/src/sections/ChatbotPage.tsx` و`frontend/src/hooks/useApi.ts`؛ `frontend/src/sections/AdvisorAccess.behavior.test.tsx`. الشريط السابق خلط متوسط NDVI وطقس إحداثيات افتراضية مع سياق السؤال الحقلي؛ هذا منفصل عن ترتيب أحداث ذاكرة الحقل في `ADVISOR-CONTEXT-SELF-EVENT-EVICTION-01`.
+- **شرط القبول:** مقارنة حقلين مختلفين بحزمتيهما المصرح بهما، وتبديل الحقل والجلسة أثناء الطلب، والسؤال العام بلا حقل؛ تطابق العرض والجواب مع هوية حقل الطلب وتواريخ المشاهد الفريدة. المصدر `docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md`.
+
+## ADVISOR-APPROVALS-READ-FAILURE-AS-EMPTY-01 — فشل قراءة الموافقات يظهر قائمة خالية أو صلاحية واجهة غير متسقة
+
+- **الحالة:** open — F13، P1؛ إصلاح حالات الخطأ وصلاحيات العرض وعزل الجلسة موجود في #1790 عند `87f26845`، وقياس الأدوار الحقيقية باقٍ.
+- **المصدر والشاهد البرمجي:** `frontend/src/sections/ApprovalsConsolePage.tsx` و`frontend/src/lib/approvalsConsole.ts` و`frontend/src/lib/permissions.ts` و`frontend/src/hooks/useApi.ts`؛ `frontend/src/sections/AdvisorAccess.behavior.test.tsx`. هذا عيب مستهلك منفصل عن ربط ملكية سجل الموافقة في `ADVISOR-APPROVAL-NOT-BOUND-TO-RECORD-OWNERSHIP-01`.
+- **شرط القبول:** اختبار رفض القراءة 401/403 وتعطلها 503 عند أول تحميل وبعد بيانات سابقة، ثم تبديل الجلسة؛ لا تظهر رسالة انعدام الطلبات بوصفها نجاحًا، وتُحجب البيانات غير المصرح بها وتُعطل القرارات على اللقطة القديمة. تُقاس صلاحية المختص الزراعي ومنع الموافقة الذاتية فعليًا وفق `docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md`.

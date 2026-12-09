@@ -1,0 +1,16 @@
+# Opt-in transport for an operator-admitted receipt; apply over docker-compose.v9.yml.
+# This binds only canonical rag-retrieval. It does not promote a candidate, move
+# aliases, alter local-ai-rag, or manufacture a qualifying receipt.
+services:
+  sahool-rag-retrieval:
+    environment:
+      RAG_REINDEX_PROFILE_MANIFEST: /etc/sahool/rag-profile/manifest.json
+      QDRANT_COLLECTION: ${RAG_PROFILE_COLLECTION:?RAG_PROFILE_COLLECTION must name the admitted concrete collection}
+      EMBEDDING_MODEL: ${RAG_PROFILE_EMBEDDING_MODEL:?RAG_PROFILE_EMBEDDING_MODEL must name the receipt model}
+    volumes:
+      - type: bind
+        source: ${RAG_PROFILE_MANIFEST_FILE:?RAG_PROFILE_MANIFEST_FILE must name an existing admitted receipt file}
+        target: /etc/sahool/rag-profile/manifest.json
+        read_only: true
+        bind:
+          create_host_path: false

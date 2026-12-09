@@ -1,3 +1,4 @@
+{{- include "sahool.ragRetrievalProfile.validate" . -}}
 {{- range $name, $svc := .Values.workloads }}
 {{- if $svc.enabled }}
 ---
@@ -44,6 +45,14 @@ spec:
           env:
             - name: SAHOOL_ENV
               value: {{ $.Values.global.environment | quote }}
+            {{- if and (eq $name "sahool-rag-retrieval") $.Values.ragRetrievalProfile.enabled }}
+            - name: RAG_REINDEX_PROFILE_MANIFEST
+              value: /etc/sahool/rag-profile/manifest.json
+            - name: QDRANT_COLLECTION
+              value: {{ $.Values.ragRetrievalProfile.collection | quote }}
+            - name: EMBEDDING_MODEL
+              value: {{ $.Values.ragRetrievalProfile.embeddingModel | quote }}
+            {{- end }}
             {{- range $k, $v := $svc.env }}
             - name: {{ $k }}
               value: {{ $v | quote }}
@@ -78,6 +87,11 @@ spec:
           volumeMounts:
             - name: temporary
               mountPath: /tmp
+            {{- if and (eq $name "sahool-rag-retrieval") $.Values.ragRetrievalProfile.enabled }}
+            - name: rag-retrieval-profile
+              mountPath: /etc/sahool/rag-profile
+              readOnly: true
+            {{- end }}
             {{- if $svc.persistence }}
             - name: data
               mountPath: {{ $svc.persistence.mountPath | quote }}
@@ -106,6 +120,20 @@ spec:
       volumes:
         - name: temporary
           emptyDir: {}
+        {{- if and (eq $name "sahool-rag-retrieval") $.Values.ragRetrievalProfile.enabled }}
+        - name: rag-retrieval-profile
+          {{- if $.Values.ragRetrievalProfile.existingConfigMap }}
+          configMap:
+            name: {{ $.Values.ragRetrievalProfile.existingConfigMap | quote }}
+          {{- else }}
+          secret:
+            secretName: {{ $.Values.ragRetrievalProfile.existingSecret | quote }}
+          {{- end }}
+            optional: false
+            items:
+              - key: {{ $.Values.ragRetrievalProfile.key | quote }}
+                path: manifest.json
+        {{- end }}
         {{- if $svc.persistence }}
         - name: data
           persistentVolumeClaim:
