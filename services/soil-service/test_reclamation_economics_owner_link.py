@@ -123,7 +123,8 @@ def test_owner_route_reads_scoped_assessment_and_costs_exact_quantity(monkeypatc
     save = AsyncMock(return_value={"saved": True})
     monkeypatch.setattr(routes.p3_store, "latest", latest)
     monkeypatch.setattr(routes.p3_store, "save", save)
-    assert asyncio.run(routes.economics("pivot-a", _request(), "token")) == {"saved": True}
+    req = _request(drainage_required=False)
+    assert asyncio.run(routes.economics("pivot-a", req, "token")) == {"saved": True}
     latest.assert_awaited_once_with(
         pool, table="soil_reclamation_assessments", tenant_id="tenant-a", field_id="pivot-a"
     )
@@ -139,7 +140,7 @@ def test_owner_route_reads_scoped_assessment_and_costs_exact_quantity(monkeypatc
     changed = _assessment()
     changed["provenance"]["gypsum_scenario"]["estimate"]["gypsum_t_per_ha"] = 3
     latest.return_value = changed
-    asyncio.run(routes.economics("pivot-a", _request(), "token"))
+    asyncio.run(routes.economics("pivot-a", req, "token"))
     assert save.await_args.kwargs["identity_hash"] != first_identity
 
 
@@ -521,6 +522,7 @@ def test_economics_readback_reports_owner_snapshot_status(monkeypatch, kind, exp
     monkeypatch.setattr(routes.p3_store, "save", save)
     result = asyncio.run(routes.get_economics("pivot-a", "token"))
     assert result["provenance"]["owner_source_readback"] == {"gypsum_quantity_source": expected}
+    assert result["provenance"]["gypsum_quantity_source"] == original["provenance"]["gypsum_quantity_source"]
     assert out == original
     save.assert_not_awaited()
     if kind == "no_digest":
@@ -560,6 +562,8 @@ def test_economics_readback_combined_sources_and_manual_compatibility(monkeypatc
         "gypsum_quantity_source": "matched_at_read",
         "drainage_quantity_source": "changed",
     }
+    for key, source in out["provenance"].items():
+        assert result["provenance"][key] == source
     assert [call.kwargs["table"] for call in latest.await_args_list] == [
         "soil_reclamation_assessments",
         "soil_drainage_assessments",
@@ -587,6 +591,7 @@ def test_owner_economics_timestamp_refresh_preserves_identity_and_readback(monke
     req = _request(
         expected_reclamation_assessment_id=None if kind == "drainage" else "rap-a",
         expected_drainage_assessment_id=None if kind == "gypsum" else "dap-a",
+        **({"drainage_required": False} if kind == "gypsum" else {}),
     )
     assessments = {
         "soil_reclamation_assessments": gypsum,
@@ -657,3 +662,41 @@ def test_readback_legacy_digest_is_strict_and_unknown_scheme_is_unproven(monkeyp
         "owner_source_readback"
     ] == {"gypsum_quantity_source": "unproven"}
     latest.assert_not_awaited()
+
+
+@pytest.mark.parametrize("required", [None, False, True])
+def test_owner_gypsum_requires_explicit_unverified_drainage_assumption(monkeypatch, required):
+    from unittest.mock import Mock
+
+    from fastapi import HTTPException
+    from routers import p3_products as routes
+
+    monkeypatch.setattr(routes.main, "_pool", object())
+    monkeypatch.setattr(routes, "_scope", AsyncMock(return_value="tenant-a"))
+    latest = AsyncMock(return_value=_assessment())
+    save = AsyncMock()
+    calculate = Mock(wraps=owner.build_reclamation_economics)
+    monkeypatch.setattr(routes.p3_store, "latest", latest)
+    monkeypatch.setattr(routes.p3_store, "save", save)
+    monkeypatch.setattr(routes, "build_reclamation_economics", calculate)
+    if required is None:
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(routes.economics("pivot-a", _request(), "token"))
+        assert exc.value.status_code == 409
+        assert "explicit planning assumption" in exc.value.detail
+        calculate.assert_not_called()
+        save.assert_not_awaited()
+        return
+    asyncio.run(routes.economics("pivot-a", _request(drainage_required=required), "token"))
+    assert calculate.call_args.args[0].drainage_required is required
+    product = save.await_args.kwargs["payload"]
+    assert product["scenarios"][-1]["capex"] == (65000 if required else 15000)
+    assert product["provenance"]["drainage_cost_basis"] == {
+        "source": "caller_asserted",
+        "drainage_required": required,
+        "input_quality": "caller_supplied_unverified",
+        "execution_authorized": False,
+        "local_compliance_evaluated": False,
+    }
+    assert "drainage_quantity_source" not in product["provenance"]
+    latest.assert_awaited_once()
