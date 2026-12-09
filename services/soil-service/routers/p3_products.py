@@ -198,8 +198,21 @@ async def economics(
             effective, drainage_evidence = bind_reclamation_drainage(effective, stored_drainage)
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
-        if evidence is not None and evidence["geometry_hash"] != drainage_evidence["geometry_hash"]:
-            raise HTTPException(409, "reclamation and drainage assessment geometry mismatch")
+        if evidence is not None:
+            if evidence["geometry_hash"] != drainage_evidence["geometry_hash"]:
+                raise HTTPException(409, "reclamation and drainage assessment geometry mismatch")
+            # Both products may be latest for this field but belong to different assessment chains.
+            reclamation_provenance = stored.get("provenance")
+            if (
+                not isinstance(reclamation_provenance, dict)
+                or reclamation_provenance.get("drainage_need_source") != "stored_drainage_assessment"
+                or reclamation_provenance.get("drainage_assessment_product_id")
+                != drainage_evidence["product_id"]
+            ):
+                raise HTTPException(
+                    409, "re-run reclamation assessment against the selected drainage assessment"
+                )
+            evidence["drainage_assessment_product_id"] = drainage_evidence["product_id"]
         drainage_evidence["assessment_content_digest"] = _identity(stored_drainage)
         identity = {
             "request_with_gypsum_source": identity,

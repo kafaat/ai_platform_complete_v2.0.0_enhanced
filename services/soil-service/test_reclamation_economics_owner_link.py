@@ -35,6 +35,8 @@ def _assessment():
         "assessment_version": "reclamation-v1+gypsum-scenario.v1",
         "geometry_hash": "geometry-a",
         "provenance": {
+            "drainage_need_source": "stored_drainage_assessment",
+            "drainage_assessment_product_id": "dap-a",
             "gypsum_scenario": {
                 "status": "estimated",
                 "estimate": {"gypsum_t_per_ha": 2.5},
@@ -257,6 +259,10 @@ def test_combined_owner_route_prices_both_sources_and_rejects_geometry_mismatch(
     kwargs = save.await_args.kwargs
     assert kwargs["version"] == "reclamation-economics-owner-gypsum-drainage-v1"
     assert kwargs["payload"]["scenarios"][-1]["capex"] == 65000
+    assert (
+        kwargs["payload"]["provenance"]["gypsum_quantity_source"]["drainage_assessment_product_id"]
+        == "dap-a"
+    )
     assert kwargs["payload"]["provenance"]["drainage_quantity_source"][
         "assessment_content_digest"
     ] == routes._identity(_drainage_assessment())
@@ -270,4 +276,45 @@ def test_combined_owner_route_prices_both_sources_and_rejects_geometry_mismatch(
     with pytest.raises(HTTPException) as exc:
         asyncio.run(routes.economics("pivot-a", req, "token"))
     assert exc.value.status_code == 409
+    save.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "source,reference",
+    [
+        ("stored_drainage_assessment", "dap-old"),
+        ("caller_asserted", "dap-a"),
+        ("stored_drainage_assessment", None),
+        (None, None),
+    ],
+)
+def test_combined_owner_route_requires_same_assessment_chain(monkeypatch, source, reference):
+    from unittest.mock import Mock
+
+    from fastapi import HTTPException
+    from routers import p3_products as routes
+
+    reclamation = _assessment()
+    for key, value in (
+        ("drainage_need_source", source),
+        ("drainage_assessment_product_id", reference),
+    ):
+        if value is None:
+            reclamation["provenance"].pop(key)
+        else:
+            reclamation["provenance"][key] = value
+    monkeypatch.setattr(routes.main, "_pool", object())
+    monkeypatch.setattr(routes, "_scope", AsyncMock(return_value="tenant-a"))
+    latest = AsyncMock(side_effect=[reclamation, _drainage_assessment()])
+    save = AsyncMock()
+    calculate = Mock()
+    monkeypatch.setattr(routes.p3_store, "latest", latest)
+    monkeypatch.setattr(routes.p3_store, "save", save)
+    monkeypatch.setattr(routes, "build_reclamation_economics", calculate)
+    req = _request(expected_drainage_assessment_id="dap-a")
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(routes.economics("pivot-a", req, "token"))
+    assert exc.value.status_code == 409
+    assert "re-run reclamation assessment" in exc.value.detail
+    calculate.assert_not_called()
     save.assert_not_awaited()
