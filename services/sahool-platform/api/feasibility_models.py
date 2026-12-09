@@ -131,8 +131,9 @@ Design/simulation → documented quantities → cost/feasibility.
    ``traceability_digest`` over the costed inputs. Options are compared (incremental ROI)
    only on the same water service: annual delivered volumes within one part per million
    (``same_water_service``), the precision reported as ``water_service_comparison``.
-   Explicit MPC subjects must also agree across alternatives; different field schedules
-   cannot size the same comparison simply because their annual volumes coincide.
+   Explicit MPC subjects and declared network fields must agree across alternatives;
+   different pivots cannot size the same comparison simply because their volumes coincide.
+   Inline network field identities are caller-supplied, not proof of tenant ownership.
 """
 
 from __future__ import annotations
@@ -506,6 +507,27 @@ def _mpc_period_totals(result: dict[str, Any], source_digest: str) -> dict[str, 
     }
 
 
+def _network_plan_field_id(result: dict[str, Any]) -> str | None:
+    """Use the producer's selected machine identity, including its legacy pivot alias.
+
+    This is a declared subject in an inline result, not a tenant-owned record. A
+    pump-only result may have no selected machine: do not infer a field from a
+    pipe node, source label, or equal volume.
+    """
+    fields: set[str] = set()
+    for key in ("selected_machines", "selected_pivots"):
+        if key not in result:
+            continue
+        for machine in _rows(result[key], key):
+            field = _text_or_none(machine.get("field_id"), f"{key}[].field_id")
+            if not field or not field.strip():
+                raise ValueError(f"{key}[].field_id: a selected machine needs a field")
+            fields.add(field)
+    if len(fields) > 1:
+        raise ValueError("a network plan must identify one declared field")
+    return next(iter(fields), None)
+
+
 def _network_plan_period_totals(result: dict[str, Any], source_digest: str) -> dict[str, Any]:
     """Quantities of the hourly fixed-duty plan inside a reservoir/booster result."""
     if result.get("content_digest") != source_digest:
@@ -525,7 +547,10 @@ def _network_plan_period_totals(result: dict[str, Any], source_digest: str) -> d
     energy = math.fsum(
         _finite_nonnegative(h.get("energy_used_kwh"), "hours[].energy_used_kwh") for h in hours
     )
+    field_id = _network_plan_field_id(result)
     limitations = ["booster_energy_only_excludes_well_pumping"]
+    if field_id is None:
+        limitations.append("network_field_identity_unavailable")
     if plan.get("status") != "demand_met":
         limitations.append("source_plan_unmet_demand")
     if str(result.get("status")) != "pass":
@@ -545,6 +570,7 @@ def _network_plan_period_totals(result: dict[str, Any], source_digest: str) -> d
         "soil_storage_correction": None,
         "energy_scope": "booster_pump_only",
         "subject": {
+            "field_id": field_id,
             "plan_source_ref": _text_or_none(plan.get("source_ref"), "hourly_scenario.source_ref"),
             "start_at": _text_or_none(hours[0].get("at"), "hours[].at"),
             "status": str(result.get("status")),
@@ -669,6 +695,9 @@ def derive_annual_quantities(periods: list[RepresentativePeriod]) -> dict[str, A
     }
     if len(subjects) > 1:
         raise ValueError("MPC periods must belong to one tenant and one field")
+    fields = {r["subject"]["field_id"] for r in rows if r["subject"].get("field_id") is not None}
+    if len(fields) > 1:
+        raise ValueError("simulation periods must belong to one declared field")
     unrepresented = HOURS_PER_YEAR - represented
     if unrepresented:
         limitations.append("unrepresented_hours_assumed_zero_irrigation")
@@ -938,7 +967,7 @@ class LifecycleScenario(BaseModel):
     """Constant-price scenario, equal delivered water required to compare options.
 
     "Equal" is ``same_water_service``: annual volumes within one part per million.
-    Explicit MPC subjects must also agree across the alternatives.
+    Explicit MPC subjects and declared network fields must agree across the alternatives.
     """
 
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
@@ -986,7 +1015,7 @@ class LifecycleScenario(BaseModel):
         self._require_common_mpc_subject()
 
     def _require_common_mpc_subject(self) -> None:
-        """One comparison must not mix MPC schedules for different fields/tenants."""
+        """Check known subjects, including after resolving stored MPC references."""
         subjects = {
             (
                 _text_or_none(period.result.get("tenant_id"), "tenant_id"),
@@ -1000,6 +1029,19 @@ class LifecycleScenario(BaseModel):
         if len(subjects) > 1:
             raise ValueError(
                 "MPC periods must belong to one tenant and one field across lifecycle options"
+            )
+        fields = {field for _, field in subjects if field is not None}
+        for option in self.options:
+            if option.derived_from is None:
+                continue
+            for period in option.derived_from.periods:
+                if period.source_kind == NETWORK_PLAN_SOURCE and period.result is not None:
+                    field = _network_plan_field_id(period.result)
+                    if field is not None:
+                        fields.add(field)
+        if len(fields) > 1:
+            raise ValueError(
+                "simulation periods must belong to one declared field across lifecycle options"
             )
         if self.expected_mpc_field_id is not None:
             if any(field != self.expected_mpc_field_id for _, field in subjects):
