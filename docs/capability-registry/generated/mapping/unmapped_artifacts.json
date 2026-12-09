@@ -1952,6 +1952,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/sections/AdvisorAccess.behavior.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/sections/AgronomicTimelinePage.test.tsx",
     "kind": "web"
   },
@@ -1969,6 +1973,10 @@
   },
   {
     "path": "frontend/src/sections/ApprovalsConsolePage.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/ApprovalsConsoleRoleGating.behavior.test.tsx",
     "kind": "web"
   },
   {
@@ -2014,6 +2022,10 @@
   {
     "path": "frontend/src/sections/ChatbotPage.endpoint.test.ts",
     "kind": "tests"
+  },
+  {
+    "path": "frontend/src/sections/ChatbotPage.tsx",
+    "kind": "web"
   },
   {
     "path": "frontend/src/sections/ChatbotProviderToolApproval.v58.static.test.ts",
@@ -11508,6 +11520,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_advisor_dated_evidence_helpers.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_advisor_generation_scope.py",
     "kind": "tests"
   },
@@ -11525,6 +11541,10 @@
   },
   {
     "path": "tests_v9/test_advisory_dependency_http_error_sanitization.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_advisory_envelope_edge_survivors.py",
     "kind": "tests"
   },
   {
@@ -12988,6 +13008,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_helm_gateway_diagnostic_header_isolation.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_helm_gateway_ingress_contract.py",
     "kind": "tests"
   },
@@ -13952,6 +13976,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_rag_profile_deployment_wiring.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_rag_readiness_unified.py",
     "kind": "tests"
   },
@@ -14901,10 +14929,6 @@
   },
   {
     "path": "tests_v9/test_v240_first_pass_convergence_static.py",
-    "kind": "tests"
-  },
-  {
-    "path": "tests_v9/test_v25_advisory_publication.py",
     "kind": "tests"
   },
   {

@@ -61,6 +61,24 @@ void main() {
     expect(generationStatusLabel(r.generationStatus), contains('سياسة'));
   });
 
+  test('missing dated measurements explain why generation was withheld', () {
+    final r = AdvisorReply.fromJson(
+      chatReply(generationStatus: 'insufficient_dated_evidence'),
+    );
+    expect(
+      generationStatusLabel(r.generationStatus),
+      contains('قياسات موثّقة'),
+    );
+    expect(
+      generationStatusLabel(r.generationStatus),
+      isNot(contains('غير مُفعَّل')),
+    );
+    expect(
+      evidenceMissingLabel('imagery_date_measurements_unavailable'),
+      contains('تاريخ المختار'),
+    );
+  });
+
   test('a stored entry round-trips through the history map', () {
     final reply = AdvisorReply.fromJson(
       chatReply(
@@ -177,6 +195,30 @@ void main() {
     expect(back.evidenceMissing, reply.evidenceMissing);
     expect(back.ragUnavailableText, reply.ragUnavailableText);
     expect(back.auditNotPersistedText, reply.auditNotPersistedText);
+  });
+
+  test('held reference status survives saving and reopening a reply', () {
+    final reply = AdvisorReply.fromJson(
+      chatReply(
+        extra: {
+          'evidence_sources': [
+            {
+              'key': 'rag',
+              'label_ar': 'RAG',
+              'available': false,
+              'count': 0,
+              'result_status': 'held_for_review',
+              'held_count': 2,
+            },
+          ],
+        },
+      ),
+    );
+    final restored = AdvisorReply.fromJson(reply.toJson());
+    final source = restored.evidenceSources.single.toJson();
+    expect(source['result_status'], 'held_for_review');
+    expect(source['held_count'], 2);
+    expect(source['count'], 0);
   });
 
   test('field recommendations keep server text and nulls', () {

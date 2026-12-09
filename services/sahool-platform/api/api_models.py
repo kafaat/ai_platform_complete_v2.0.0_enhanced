@@ -15,6 +15,8 @@ from uuid import UUID
 from core.irrigation_water_analysis import WaterSourceType
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
+from shared.ai.structured_advisory import MAX_ADVICE_EVIDENCE_IDS
+
 
 class LoginRequest(BaseModel):
     user_id: str
@@ -835,7 +837,7 @@ class InternalAIAdviceEventRequest(BaseModel):
     tenant_id: str = Field(min_length=1)
     field_id: str | None = None
     question: str = Field(min_length=1, max_length=4000)
-    evidence_ids: list[str] = Field(default_factory=list)
+    evidence_ids: list[str] = Field(default_factory=list, max_length=MAX_ADVICE_EVIDENCE_IDS)
     # None: evidence quality not measured (no canonical product declared one). Never coerced
     # to 0, which would record a measured zero (AI-EVIDENCE-QUALITY-STRUCTURAL-ZERO-01).
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)

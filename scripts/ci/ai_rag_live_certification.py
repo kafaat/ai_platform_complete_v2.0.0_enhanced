@@ -40,11 +40,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-# This tool is also invoked directly as a script from scripts/ci.
-# Resolve the repository root before importing the shared runtime contract.
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
+# Direct checkout execution needs the repo on sys.path. When Compose streams
+# this script to python -, the retrieval image already provides /app/shared.
+if __file__ != "<stdin>":
+    _REPO_ROOT = Path(__file__).resolve().parents[2]
+    if str(_REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(_REPO_ROOT))
 
 from shared.ai.rag_readiness import rag_operational_ready  # noqa: E402
 
@@ -87,9 +88,11 @@ def _request(
     req = urllib.request.Request(
         url,
         data=data,
-        headers={"Content-Type": "application/json", **(headers or {})},
+        headers={"Content-Type": "application/json"},
         method=method,
     )
+    for name, value in (headers or {}).items():
+        req.add_unredirected_header(name, value)
     try:
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:  # noqa: S310 - configured internal endpoints
             raw = resp.read().decode("utf-8", errors="replace")

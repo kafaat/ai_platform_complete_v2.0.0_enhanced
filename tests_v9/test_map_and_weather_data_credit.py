@@ -115,7 +115,6 @@ NOT_A_WEATHER_DISPLAY = {
         "وحدةُ الخطّافات: تلفّ fetchDiseaseRisk في خطّاف وتركّب "
         "useDashboardData — لا تُصيِّر شيئاً؛ الشاشاتُ التي تعرض القيم تنسب."
     ),
-    "frontend/src/sections/ChatbotPage.tsx": "الطقس يُمرَّر سياقاً للنموذج ولا يُعرَض قيماً في الصفحة.",
     "frontend/src/sections/MapHub.tsx": (
         "يبني WeatherMarker ويمرّره إلى محرّكي الخريطة؛ العرضُ هناك: HubMap (Leaflet) تنسب عبر "
         "طبقة WeatherTileLayer في شريط النسب، وHubMapGL يعرض النسبة مع تراكب الطقس."

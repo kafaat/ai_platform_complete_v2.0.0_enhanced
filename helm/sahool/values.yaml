@@ -16,6 +16,11 @@ global:
     jwtPublicKey: sahool-jwt-public-key
     jwtPrivateKey: sahool-jwt-private-key
     agentToken: sahool-agent-token
+    # The advisor signs field reads/audit events. The platform verifies the same key and ID.
+    platformTenantAssertionKey: sahool-platform-tenant-assertion-key
+    platformTenantAssertionKeyId: sahool-platform-tenant-assertion-key-id
+    # Platform-only Redis ACL credential for consuming signed-assertion nonces.
+    platformTenantAssertionRedisUrl: sahool-platform-tenant-assertion-redis-url
     # Shared store for ai-agronomist approvals and agent audit (services/ai_agronomist/agent_stores.py).
     agentRedisUrl: sahool-agent-redis-url
     # Shared Redis for sahool-platform: the JWT denylist is fail-closed in production
@@ -41,6 +46,17 @@ global:
 namespace:
   create: true
   name: sahool
+
+# Optional binding to an operator-provided, admitted receipt. No receipt is
+# created by this chart. Enabling this changes only rag-retrieval's consumer;
+# it does not qualify content or change convergence/serving authority.
+ragRetrievalProfile:
+  enabled: false
+  existingConfigMap: ""  # choose exactly one existing resource in this namespace
+  existingSecret: ""
+  key: manifest.json
+  collection: ""         # exact sahool_rag_reindex_* collection from the receipt
+  embeddingModel: ""     # explicit Nomic model/tag; runtime checks its live digest
 
 networkPolicy:
   enabled: true
@@ -144,6 +160,9 @@ workloads:
     secretEnv:
       DATABASE_URL: databaseUrl
       JWT_PUBLIC_KEY: jwtPublicKey
+      PLATFORM_TENANT_ASSERTION_KEY: platformTenantAssertionKey
+      PLATFORM_TENANT_ASSERTION_KEY_ID: platformTenantAssertionKeyId
+      PLATFORM_TENANT_ASSERTION_REDIS_URL: platformTenantAssertionRedisUrl
       SAHOOL_AGENT_TOKEN: agentToken
       REDIS_URL: redisUrl
       # W3-09: bearer for sahool-decision-service. In production every decision call
@@ -214,6 +233,8 @@ workloads:
       # Redis fails the pod instead of falling back to memory (agent_stores._redis_client_or_none).
       SAHOOL_AGENT_STORE_BACKEND: redis
     secretEnv:
+      PLATFORM_TENANT_ASSERTION_KEY: platformTenantAssertionKey
+      PLATFORM_TENANT_ASSERTION_KEY_ID: platformTenantAssertionKeyId
       SAHOOL_AGENT_TOKEN: agentToken
       SAHOOL_AGENT_REDIS_URL: agentRedisUrl
   sahool-rag-retrieval:

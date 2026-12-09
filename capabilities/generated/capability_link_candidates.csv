@@ -55,6 +55,7 @@ DEC-001,test,tests/architecture/test_capability_evidence_maturity_engine.py,3,ap
 DEC-001,test,tests/architecture/test_path3_evidence_bundle.py,3,applied
 DEC-001,test,tests/architecture/test_runtime_evidence_ingestion.py,3,applied
 DEC-001,test,tests/architecture/test_runtime_evidence_trust_hardening.py,3,applied
+DEC-001,test,tests_v9/test_advisor_dated_evidence_helpers.py,3,applied
 DEC-001,test,tests_v9/test_ai_evidence_quality_not_measured.py,3,applied
 DEC-001,test,tests_v9/test_capability_mapping_dependency_evidence.py,3,applied
 DEC-001,test,tests_v9/test_certification_evidence_is_produced_not_assumed.py,3,applied
@@ -117,7 +118,7 @@ DEC-003,api,POST /api/v1/outcomes/{outcome_id}/learning-attribution @ services/s
 DEC-003,api,POST /internal/field-tasks/fields/{field_id}/verification-links/{link_id}/assessments @ services/field-management-service/fm_verification.py:156,2,applied
 DEC-003,api,POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/human-review-events @ services/scout-ingest-service/human_review_api.py:169,2,applied
 DEC-003,api,POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/treatment-review-events @ services/scout-ingest-service/treatment_review_api.py:175,2,applied
-DEC-003,api,POST /v1/approvals/approve @ services/ai_agronomist/main.py:292,2,applied
+DEC-003,api,POST /v1/approvals/approve @ services/ai_agronomist/main.py:300,2,applied
 DEC-003,api,POST /v1/approve/{workflow_id} @ services/guardrails-engine/routers/validation.py:42,2,applied
 DEC-003,api,POST /v1/decisions/{decision_id}/review @ services/decision-service/main.py:890,3,applied
 DEC-003,api,POST /v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2526,3,applied
@@ -2089,7 +2090,7 @@ PA-002,api,GET /api/v1/fields/{field_id}/prescriptions/{prescription_id}/export 
 PA-002,api,POST /api/v1/fields/{field_id}/prescriptions @ services/sahool-platform/api/routers/prescriptions.py:215,2,applied
 PA-002,api,POST /api/v1/gis/cloud-native/phase6/prescriptions/generate @ services/sahool-platform/api/routers/gis_cloud_native.py:747,2,applied
 PA-002,api,POST /v1/fields/{field_id}/prescription @ services/raster-service/routers/fields.py:1068,2,applied
-PA-002,api,POST /v1/prescription/export-preview @ services/ai_agronomist/main.py:467,2,applied
+PA-002,api,POST /v1/prescription/export-preview @ services/ai_agronomist/main.py:475,2,applied
 PA-002,service,services/vegetation-analysis-service/main.py,10,applied
 PA-002,test,tests_v9/test_canonical_vri_prescription.py,3,applied
 PA-002,test,tests_v9/test_fii_prescription_season_context_guard.py,3,applied

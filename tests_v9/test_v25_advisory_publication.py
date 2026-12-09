@@ -13,11 +13,12 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from services.ai_agronomist import ai_evidence_runtime as runtime
 from services.ai_agronomist.ai_generation import GenResult
 from services.ai_agronomist.main import AdvisorQuery
-from shared.ai.structured_advisory import digest
+from shared.ai.structured_advisory import digest, fact_catalog
 from tests_v9.test_b6m4_structured_advisory import FIELD, TENANT, document, rehash, state
 
 pytestmark = pytest.mark.unit
@@ -122,6 +123,205 @@ async def test_chat_publication_requires_current_owner_facts_and_persisted_recei
                 assert not {"answer_ar", "claims", "candidate_previews"}.intersection(receipt)
 
 
+@pytest.mark.parametrize(
+    "day,claim_path,expected",
+    [
+        ("2026-09-10", "/spectral/indices/ndvi", "missing"),
+        ("2026-09-14", "/spectral/indices/ndvi", "no_field"),
+        ("2026-09-14", "/spectral/indices/ndvi", "wrong_pack"),
+        ("2026-09-14", "/spectral/indices/ndvi", "scene_without_measurement"),
+        ("2026-09-14", "/spectral/indices/ndvi", "scene_without_measurement_disabled"),
+        ("2026-09-14", "/spectral/indices/ndvi", "wrong_tenant"),
+        ("2026-09-14", "/spectral/indices/ndvi", "bad_timestamp"),
+        ("2026-09-14", "/spectral/indices/ndvi", "unavailable_timeline"),
+        ("2026-09-12", "/spectral/indices/ndvi", "wrong_day"),
+        ("2026-09-14", "/weather/rain_mm", "different_product"),
+        ("2026-09-14", "/spectral/indices/ndvi", "verified"),
+    ],
+)
+async def test_selected_scene_only_publishes_owner_measurements_for_that_day(
+    monkeypatch, day, claim_path, expected
+):
+    """Contract-only eligible products exercise date selection independently of raster eligibility."""
+    module = owner(monkeypatch)
+    current = state()
+    current["spectral"] = {
+        "indices": {"ndvi": 0.73, "ndmi": 0.44},
+        "quality_status": "validated",
+        "operational_eligible": True,
+        "limitations": [],
+        "index_provenance": {
+            "ndvi": {"acquisition_date": "2026-09-14"},
+            "ndmi": {"acquisition_date": "2026-09-12"},
+        },
+    }
+    if expected.startswith("scene_without_measurement"):
+        current["spectral"]["index_provenance"]["ndvi"]["acquisition_date"] = "2026-09-11"
+    current["availability"]["spectral"] = True
+    rehash(current)
+    current["ai_context_pack"] = {
+        "field_id": FIELD,
+        "tenant_id": TENANT,
+        "readiness": {"complete": True},
+        "imagery_timeline": {
+            "available": True,
+            "per_indicator": {
+                "ndvi": {
+                    "available": True,
+                    "dates": [{"acquisition_datetime": "2026-09-14T05:10:00Z"}],
+                },
+                "ndmi": {"available": True, "dates": ["2026-09-12"]},
+            },
+        },
+    }
+    if expected == "wrong_pack":
+        current["ai_context_pack"]["field_id"] = "other-fixture"
+    if expected == "wrong_tenant":
+        current["ai_context_pack"]["tenant_id"] = "other-tenant"
+    if expected == "unavailable_timeline":
+        current["ai_context_pack"]["imagery_timeline"]["available"] = False
+    if expected == "bad_timestamp":
+        current["ai_context_pack"]["imagery_timeline"]["per_indicator"]["ndvi"]["dates"] = [
+            "2026-09-14invalid"
+        ]
+    doc = document(current)
+    doc["claims"] = [fact_catalog(current, field_id=FIELD)[claim_path]]
+    generated = AsyncMock(
+        return_value=GenResult(text=json.dumps(doc), model="fixture", provider="local")
+    )
+    monkeypatch.setattr(runtime.ai_generation, "generate", generated)
+    monkeypatch.setattr(
+        runtime, "_generation_allowed", lambda _: expected != "scene_without_measurement_disabled"
+    )
+    monkeypatch.setattr(
+        runtime.policy_envelope, "gate_generation", lambda *a, **k: {"decision": "allowed"}
+    )
+    monkeypatch.setattr(runtime, "_fetch_canonical_field_state", AsyncMock(return_value=current))
+    monkeypatch.setattr(module, "_compose_canonical", AsyncMock(return_value=current))
+    client = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda req: httpx.Response(200, json={"annotations": []}))
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
+
+    recorded_ids = []
+
+    async def record(**kwargs):
+        recorded_ids.extend(kwargs["evidence_ids"])
+        receipt = {"status": "recorded", "persisted": True}
+        if "model_output" in kwargs:
+            receipt["advisory_validation"] = await module._preview_advice_facts(
+                object(), SimpleNamespace(**kwargs)
+            )
+        return receipt
+
+    monkeypatch.setattr(runtime, "_record_ai_advice_event", record)
+    result = await runtime.build_evidence_response(
+        AdvisorQuery(
+            field_id=None if expected == "no_field" else FIELD,
+            question="ماذا تظهر صورة اليوم المختار؟",
+            selected_imagery_date=day,
+        ),
+        endpoint_mode="chat",
+        x_tenant_id=TENANT,
+        save_agent_tool_audit=lambda _: None,
+        save_pending_approval=lambda _: None,
+    )
+    if expected in {
+        "missing",
+        "no_field",
+        "wrong_pack",
+        "wrong_tenant",
+        "bad_timestamp",
+        "unavailable_timeline",
+    }:
+        assert "imagery_date_unverified" in result["advisory"]["evidence_missing"]
+        assert result["advisory"]["requires_human_review"] is True
+        generated.assert_not_awaited()
+        assert result["harness"]["sees"]["raster_ready"] is False
+    elif expected.startswith("scene_without_measurement"):
+        assert result["selected_imagery_scene_verified"] is True
+        assert result["confidence"] > 0.6
+        assert result["rag_available"] is True
+        assert "imagery_date_measurements_unavailable" in result["advisory"]["evidence_missing"]
+        assert result["advisory"]["requires_human_review"] is True
+        generated.assert_not_awaited()
+    else:
+        assert "imagery_date_unverified" not in result["advisory"]["evidence_missing"]
+        assert f"field-memory:{FIELD}:imagery-date:{day}" in recorded_ids
+        prompt = generated.await_args.args[1]
+        assert day in prompt
+        # A dated request sees only that day: no grounding context and no tool rounds.
+        assert prompt.startswith(f"تاريخ التقاط المشهد المطلوب: {day}.")
+        assert generated.await_args.kwargs["max_tool_rounds"] == 0
+        assert "/weather/rain_mm" not in prompt
+        assert ("/spectral/indices/ndvi" in prompt) == (day == "2026-09-14")
+    assert result["generation_surfaced"] is (expected == "verified")
+    if expected == "verified":
+        assert result["advisory_validation"]["claims"][0]["path"] == "/spectral/indices/ndvi"
+
+
+async def test_matching_scene_abstains_with_owner_temporal_limitation(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "services/sahool-platform"))
+    from api import raster_service_client
+    from api.canonical_spectral_state import resolve_canonical_spectral_state
+    from core.canonical_field_state import compose_canonical_field_state
+
+    day = "2026-09-14"
+    raster = AsyncMock(
+        return_value={
+            "real_data": True,
+            "field_id": FIELD,
+            "tenant_id": TENANT,
+            "scene_id": "fixture-scene",
+            "date": day,
+            "quality_status": "validated",
+            "stats": {"mean": 0.73},
+        }
+    )
+    monkeypatch.setattr(raster_service_client, "get_indicator_grid", raster)
+    spectral = await resolve_canonical_spectral_state(tenant_id=TENANT, field_id=FIELD)
+    current = compose_canonical_field_state(
+        field_id=FIELD, season_id=None, as_of_time=f"{day}T08:00:00Z", spectral=spectral
+    ).to_dict()
+    assert current["spectral"]["indices"]["ndvi"] == 0.73
+    assert "ndmi_msi_temporal_compatibility_not_verified" in current["spectral"]["limitations"]
+    assert "/spectral/indices/ndvi" not in fact_catalog(current, field_id=FIELD)
+    current["ai_context_pack"] = {
+        "field_id": FIELD,
+        "tenant_id": TENANT,
+        "readiness": {"complete": True},
+        "imagery_timeline": {
+            "available": True,
+            "per_indicator": {"ndvi": {"available": True, "dates": [day]}},
+        },
+    }
+    monkeypatch.setattr(runtime, "_fetch_canonical_field_state", AsyncMock(return_value=current))
+    monkeypatch.setattr(runtime, "_generation_allowed", lambda _: True)
+    monkeypatch.setattr(
+        runtime.policy_envelope, "gate_generation", lambda *a, **k: {"decision": "allowed"}
+    )
+    generated = AsyncMock()
+    monkeypatch.setattr(runtime.ai_generation, "generate", generated)
+    client = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda req: httpx.Response(200, json={"annotations": []}))
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
+    monkeypatch.setattr(
+        runtime, "_record_ai_advice_event", AsyncMock(return_value={"persisted": True})
+    )
+    result = await runtime.build_evidence_response(
+        AdvisorQuery(field_id=FIELD, question="ماذا تظهر الصورة؟", selected_imagery_date=day),
+        endpoint_mode="chat",
+        x_tenant_id=TENANT,
+        save_agent_tool_audit=lambda _: None,
+        save_pending_approval=lambda _: None,
+    )
+    assert result["selected_imagery_scene_verified"] is True
+    assert result["selected_imagery_measurements_available"] is False
+    assert "imagery_date_measurements_unavailable" in result["advisory"]["evidence_missing"]
+    assert result["advisory"]["requires_human_review"] is True
+    assert result["generation_surfaced"] is False
+    generated.assert_not_awaited()
+
+
 async def test_owner_rejects_cross_tenant_field_before_validation_or_event(monkeypatch):
     module = owner(monkeypatch)
 
@@ -165,13 +365,18 @@ async def test_owner_records_only_validated_receipt_not_raw_model_prose(monkeypa
     emit = AsyncMock(return_value=True)
     monkeypatch.setattr(module.platform_runtime, "_emit_domain_event", emit)
     text = json.dumps(document(state()))
+    ids = [f"kg:{i}" for i in range(20)] + [
+        f"field-memory:{FIELD}:imagery:2",
+        f"field-memory:{FIELD}:weather:5",
+    ]
     req = module.api_models.InternalAIAdviceEventRequest(
-        tenant_id=TENANT, field_id=FIELD, question="قياسات", model_output=text
+        tenant_id=TENANT, field_id=FIELD, question="قياسات", model_output=text, evidence_ids=ids
     )
     result = await module.internal_ai_advice_event(req, request=None)
     assert result["persisted"] is True
     assert result["advisory_validation"]["status"] == "verified"
     payload = emit.call_args.args[-1]
+    assert payload["evidence_ids"] == ids
     assert payload["advisory_validation"] == result["advisory_validation"]
     assert "model_output" not in payload
     assert result["advisory_validation"]["executes_action"] is False
@@ -213,3 +418,17 @@ async def test_a_failed_attempt_is_measured_not_attributed(monkeypatch):
         "jais",
     )
     assert (result["generation_provider"], result["generation_model"]) == (None, None)
+
+
+def test_owner_accepts_full_evidence_budget_and_rejects_oversize_before_event(monkeypatch):
+    cls = owner(monkeypatch).api_models.InternalAIAdviceEventRequest
+    ids = [f"fixture:{n}" for n in range(30)]
+    assert cls(tenant_id=TENANT, question="q", evidence_ids=ids).evidence_ids == ids
+    with pytest.raises(ValidationError):
+        cls(tenant_id=TENANT, question="q", evidence_ids=[*ids, "one-too-many"])
+
+
+@pytest.mark.parametrize("value", ["not-a-day", "2026-02-31", "20260914", "2026-09-14T00:00:00Z"])
+def test_selected_scene_request_requires_a_calendar_day(value):
+    with pytest.raises(ValidationError):
+        AdvisorQuery(field_id=FIELD, question="q", selected_imagery_date=value)

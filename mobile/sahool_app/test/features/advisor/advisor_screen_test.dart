@@ -92,6 +92,52 @@ void main() {
     expect(find.text('لم يُحفَظ سجلّ تدقيق لهذه الإجابة.'), findsOneWidget);
   });
 
+  testWidgets(
+    'names held references and the remaining review reasons in Arabic',
+    (tester) async {
+      final adapter = FakeAdapter(
+        (_) async => FakeReply(
+          200,
+          chatReply(
+            extra: {
+              'evidence_sources': [
+                {
+                  'key': 'rag',
+                  'label_ar': 'RAG',
+                  'available': false,
+                  'count': 0,
+                  'result_status': 'held_for_review',
+                  'held_count': 2,
+                },
+              ],
+              'advisory': {
+                'requires_human_review': true,
+                'evidence_missing': [
+                  'reference_held:region_not_applicable',
+                  'reference_held:approval_expired',
+                  'imagery_date_unverified',
+                  'tool_execution_claim_requires_review',
+                ],
+              },
+            },
+          ),
+        ),
+      );
+      await pumpAdvisor(tester, adapter);
+      await ask(tester, 'راجع أدلة هذا الحقل');
+
+      expect(find.text('RAG · مراجع معلّقة للمراجعة: 2'), findsOneWidget);
+      expect(find.textContaining('لا ينطبق على منطقة الحقل'), findsOneWidget);
+      expect(find.textContaining('انتهت صلاحية اعتماد المرجع'), findsOneWidget);
+      expect(find.textContaining('التاريخ المختار'), findsOneWidget);
+      expect(find.textContaining('ادعاء تنفيذ أداة'), findsOneWidget);
+      expect(find.textContaining('reference_held:'), findsNothing);
+      expect(find.textContaining('imagery_date_unverified'), findsNothing);
+      expect(find.text('RAG · 0'), findsNothing);
+      expect(find.text('يحتاج مراجعة بشريّة'), findsOneWidget);
+    },
+  );
+
   testWidgets('no gap notice appears when the server reports none', (
     tester,
   ) async {

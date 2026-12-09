@@ -75,6 +75,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "3ff3e3e52666a22faa7568584d1810f73ce93b2435290cc5e4c2e19afdf514e4"
+        }
+      ],
+      "name": "docker-compose.rag-profile.yml",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "94a623e5280a5ed69d0cb0cd04a5fc9ed879418118190cb5ffb6ac68a92086e8"
         }
       ],
@@ -475,7 +485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "92fa33045b31c0bd855469300ba2569007da4b905066968f05c717850585b9b0"
+          "content": "8f6e46fc1c9b25a030075585ec364eb425cbdc6dd2f2de29160f7e2f7abccfb9"
         }
       ],
       "name": "frontend/nginx.conf",
@@ -3425,7 +3435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c38628615e6816e1d4fccf118ff9650e706c62e8b883aed8b1f506e7cc5bde0c"
+          "content": "1f0b624343b304747f68ffeffee5625737b83ac2116b16039fd6724f411db884"
         }
       ],
       "name": "frontend/src/hooks/useApi.ts",
@@ -3915,7 +3925,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3896c384791627970c5fdccc173f634b833b92247bdcd17a62473d3c8182e908"
+          "content": "b16c9d3cd3cb7a4abb593462cdd78865dd502c061df50adfcad02dca483d075e"
         }
       ],
       "name": "frontend/src/lib/advisorEvidence.test.ts",
@@ -3925,7 +3935,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "57076d557d270317db32e94697d0e028eb0278eb494f6bd24733c5102eb75141"
+          "content": "9d0d921a643647c3cfedc686c5d8ae3814ad79f2ce6fb7b7010faa3a998a59c3"
         }
       ],
       "name": "frontend/src/lib/advisorEvidence.ts",
@@ -4005,7 +4015,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f28698b74273aea999fd3f7e6dfdcfcef2b0688febc92c3f378433db7e49b287"
+          "content": "65cd46b7caf99afcd72cfad987ca110bd5ea3bed014fdcaa8d73083790a4a1b8"
         }
       ],
       "name": "frontend/src/lib/approvalsConsole.ts",
@@ -5425,7 +5435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "68a35836de0b81572a712a0e1081618d56c9099ee8cb9f415a84151cce922fe8"
+          "content": "8a10e44fca1d24d48a5cf96d0ba4a7ba347fbe681ff5d75c4e698031c4129eff"
         }
       ],
       "name": "frontend/src/lib/permissions.ts",
@@ -6145,6 +6155,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "fba61dcf1db4279cd520b63e8ea58e1bf70aad8b40ee67d26fc38af9323965bd"
+        }
+      ],
+      "name": "frontend/src/sections/AdvisorAccess.behavior.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "8538eb35c828e7200a7deb1d4f3685ad80ccb304b3ac1b76dda01fd8c0e86b5c"
         }
       ],
@@ -6205,10 +6225,20 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8f87432c3ff90c64f1f87e7933cde9b3c7fb08a8f1d8df902ae69e8afe88ad3a"
+          "content": "ad30da94325af00ecb24ebb6c5794d05e202f8a61d1c7be878e4f2c5ab5d6c92"
         }
       ],
       "name": "frontend/src/sections/ApprovalsConsolePage.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f65c79af32fb7213fec5b611a8dee4d80d202ae7897e5223e38c526911c8fc9f"
+        }
+      ],
+      "name": "frontend/src/sections/ApprovalsConsoleRoleGating.behavior.test.tsx",
       "type": "file"
     },
     {
@@ -6285,7 +6315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "207a058c3b8ad42c2339e6293d30d7a15d8d7bd9e0fbab94ef1d23b460e9210c"
+          "content": "88acec063b7480c179a2d9df3e5f83810a1f41dd18876b62d5fe7d4f26300137"
         }
       ],
       "name": "frontend/src/sections/ChatbotApprovalUi.v58.static.test.ts",
@@ -6335,7 +6365,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a977eb8b067ae2772263a1455da90a6cd262a31eb910482ca7b1b19912ae3385"
+          "content": "219a47adbe8486c9c1c79a9c3c2a92a615266ec000736271e382a76269a8830d"
         }
       ],
       "name": "frontend/src/sections/ChatbotPage.tsx",
@@ -8805,7 +8835,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c003d635e7a90df26f077e10379cae61053bf407f3b42c51b75515e7c4afb157"
+          "content": "b41fd4c55eaa8e50fd07554dbc7c5e5a31e3db5555bc8db73f2d6d44d983a9fb"
         }
       ],
       "name": "frontend/tests/test_nginx_runtime.py",
@@ -13585,7 +13615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bb7af4f06dd4e64ea1694a4ad194024404bb630e010391411ef3642e46aa63c5"
+          "content": "5de0b0c90b8ea209fe5df8a71fb47e7d7b7e360759ecbc32555b08d0d5158301"
         }
       ],
       "name": "mobile/sahool_app/lib/features/advisor/data/advisor_models.dart",
@@ -13685,7 +13715,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "269e21760da4a342d154a3f890cf982c8fb74dfae5a76f076067d6f08db2bffa"
+          "content": "875696b04cabd8764ceaba4f7f7dc8a81c5eacf4270e091605b3ca9ddd9b7163"
         }
       ],
       "name": "mobile/sahool_app/lib/features/advisor/presentation/widgets/chat_bubbles.dart",
@@ -17415,7 +17445,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "225a7878ebf5e2b5a5ff5bf7754e4fa538d8e248fbdc64a37f15524cff96a169"
+          "content": "616bc68bbe412f4e69e158586782dcde79bc05481bd376cbd37bab3254e37169"
         }
       ],
       "name": "mobile/sahool_app/test/features/advisor/advisor_models_test.dart",
@@ -17425,7 +17455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bee4e33f646223488076abc7492820e1efb08fc54f3d61095e76241f27f5b8dd"
+          "content": "551e8179b925af86df173e883e87d23b15a155709e0e901a43df07b079a1d152"
         }
       ],
       "name": "mobile/sahool_app/test/features/advisor/advisor_screen_test.dart",
@@ -19405,7 +19435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9f85e4e0a99fd9bcaddd42f102784f51eb1dd088ba6b0545f4bcaab8850d59f1"
+          "content": "008e411cda66f81dbfa538538dd9e76870b2b596223099084b111739c18467ca"
         }
       ],
       "name": "services/ai_agronomist/advisory_contract.py",
@@ -19425,7 +19455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "150aaba51526f98e735444be94b62461f632390e9faf7a367b640be8cf310988"
+          "content": "4587e88d986d6fda66ee119ba15d15acc32fa37d99695937c22066f5334a826b"
         }
       ],
       "name": "services/ai_agronomist/ai_evidence_runtime.py",
@@ -19575,7 +19605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b6f80c7e194663bad4139c63b61376409d71b22bc12ed9bc86165b6ca2285131"
+          "content": "8786df68e9012922672ad7dc4820a2ecb9eab4175b7020c539b39a19331ecf8e"
         }
       ],
       "name": "services/ai_agronomist/main.py",
@@ -26875,7 +26905,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "234a389396c6a655155add784ae42bd5f8789fe1bdaad78e006407848e050830"
+          "content": "212030d6757bd81b85c6322a828b88f05288cef877eaa250251ceb021c41eea9"
         }
       ],
       "name": "services/sahool-platform/api/api_models.py",
@@ -29755,7 +29785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f6c65684a5c8c1a59ed757ce9181eda42a2eb74c676a03c8285ee5b5c5ad5ab7"
+          "content": "a22567b391cd0d3cc14743f33b1f83643fb19f07aa8952a449d2f734c0617ada"
         }
       ],
       "name": "services/sahool-platform/api/routers/internal_service.py",
@@ -43755,7 +43785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f79c1ac756f7e746bf69ce795c9f4db1a78421a2f42f9b9ca227a1fa31ee773f"
+          "content": "18b06f41971696aa1e925087d053e36e5be14140f25cb9b143bb6a21fd45ec35"
         }
       ],
       "name": "shared/ai/structured_advisory.py",
