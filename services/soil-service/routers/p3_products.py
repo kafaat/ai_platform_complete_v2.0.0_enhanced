@@ -192,7 +192,8 @@ async def economics(
             effective, evidence = bind_reclamation_gypsum(payload, stored)
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
-        evidence["assessment_content_digest"] = _identity(stored)
+        evidence["assessment_content_digest"] = _drainage_snapshot_digest(stored)
+        evidence["assessment_content_digest_scheme"] = "assessment-snapshot-v1"
         identity = {
             "request": identity,
             "assessment_content_digest": evidence["assessment_content_digest"],
@@ -240,7 +241,8 @@ async def economics(
                 )
             evidence["drainage_assessment_product_id"] = drainage_evidence["product_id"]
             evidence["drainage_assessment_snapshot_digest"] = snapshot_digest
-        drainage_evidence["assessment_content_digest"] = _identity(stored_drainage)
+        drainage_evidence["assessment_content_digest"] = snapshot_digest
+        drainage_evidence["assessment_content_digest_scheme"] = "assessment-snapshot-v1"
         identity = {
             "request_with_gypsum_source": identity,
             "drainage_assessment_content_digest": drainage_evidence["assessment_content_digest"],
@@ -334,6 +336,11 @@ async def get_economics(field_id: str, x_agent_token: str = Header(None)):
         ):
             readback[key] = "unproven"
             continue
+        scheme = source.get("assessment_content_digest_scheme", "full-payload-v1")
+        if scheme not in ("full-payload-v1", "assessment-snapshot-v1"):
+            readback[key] = "unproven"
+            continue
+        digest = _drainage_snapshot_digest if scheme == "assessment-snapshot-v1" else _identity
         current = await p3_store.latest(
             main._pool, table=table, tenant_id=tenant, field_id=field_id
         )
@@ -343,7 +350,7 @@ async def get_economics(field_id: str, x_agent_token: str = Header(None)):
             readback[key] = "unproven"
         elif (
             current.get("product_id") != source["product_id"]
-            or _identity(current) != source["assessment_content_digest"]
+            or digest(current) != source["assessment_content_digest"]
         ):
             readback[key] = "changed"
         else:
