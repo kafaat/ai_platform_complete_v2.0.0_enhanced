@@ -18,6 +18,24 @@ export function scopedP3Evidence(value: unknown, tenant: string, field: string):
     typeof data.product_id === 'string' && data.product_id.length > 0 ? data : null;
 }
 
+export function scopedReclamationEconomics(value: unknown, tenant: string, field: string) {
+  const product = scopedP3Evidence(value, tenant, field);
+  if (!product || record(product.provenance).not_a_financial_guarantee !== true ||
+      typeof product.currency !== 'string' || !product.currency.trim() ||
+      typeof product.generated_at !== 'string' || !product.generated_at.trim() ||
+      !Array.isArray(product.scenarios) || product.scenarios.length !== 3) return null;
+  const scenarios = product.scenarios.map(record);
+  const names = new Set(scenarios.map(row => row.name));
+  if (names.size !== 3 || !['minimum', 'balanced', 'full'].every(name => names.has(name))) return null;
+  const finite = (n: unknown) => typeof n === 'number' && Number.isFinite(n);
+  const nonnegative = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+  if (scenarios.some(row => !nonnegative(row.capex) || !nonnegative(row.annual_opex) ||
+      !nonnegative(row.expected_annual_benefit) || !finite(row.npv) ||
+      !finite(row.risk_adjusted_npv) || !(row.payback_years === null || nonnegative(row.payback_years)))) return null;
+  if (product.recommended_scenario !== null && !names.has(product.recommended_scenario)) return null;
+  return { product, scenarios };
+}
+
 // A literature comparison is not a local approval or work authorization.
 export function scopedReferenceProfile(value: unknown, tenant: string, field: string) {
   const assessment = scopedP3Evidence(value, tenant, field);
@@ -76,7 +94,13 @@ export default function SoilP3Evidence({ fieldId }: { fieldId?: string | null })
     queryKey: ['soil-p3-reclamation', scope, fieldId], queryFn: () => load('reclamation-assessment'),
     enabled, retry: false, staleTime: 0, gcTime: 0,
   });
+  const economics = useQuery({
+    queryKey: ['soil-p3-economics', scope, fieldId], queryFn: () => load('reclamation-economics'),
+    enabled, retry: false, staleTime: 0, gcTime: 0,
+  });
   if (!enabled || getAuthScope() !== scope) return null;
+  const economicEvidence = tenant && fieldId && !economics.isError && !economics.isFetching &&
+    !economics.isPlaceholderData ? scopedReclamationEconomics(economics.data, tenant, fieldId) : null;
   const d = !drainage.isError && !drainage.isFetching ? drainage.data : undefined;
   const r = !reclamation.isError && !reclamation.isFetching ? reclamation.data : undefined;
   const provenance = record(r?.provenance);
@@ -142,6 +166,26 @@ export default function SoilP3Evidence({ fieldId }: { fieldId?: string | null })
       </details>}
       {r && !reference && provenance.standards_profile != null &&
         <div>تعذر التحقق من شكل المقارنة المرجعية المحفوظة.</div>}
+      <div className="mt-1 font-bold" style={{ color: T.ink }}>جدوى الاستصلاح المحفوظة — تقدير تخطيطي</div>
+      {economics.isFetching ? <div>جارٍ القراءة</div> : economicEvidence ? (
+        <div data-testid="soil-p3-economics-evidence">
+          <div>مرجع المنتج: {text(economicEvidence.product.product_id)} · تاريخ الحساب: {text(economicEvidence.product.generated_at)}</div>
+          <div>هذه نتيجة حساب محفوظة وليست تحققًا من سريان الأدلة أو ضمانًا ماليًا.</div>
+          {economicEvidence.scenarios.map(row => <div key={String(row.name)} className="mt-1">
+            <div>{row.name === 'minimum' ? 'الحد الأدنى' : row.name === 'balanced' ? 'المتوازن' : 'الشامل'}</div>
+            <div>التأسيس: {String(row.capex)} · التشغيل السنوي: {String(row.annual_opex)} · العائد السنوي المتوقع: {String(row.expected_annual_benefit)} {text(economicEvidence.product.currency)}</div>
+            <div>صافي القيمة الحالية: {String(row.npv)} · المعدل بالمخاطر: {String(row.risk_adjusted_npv)} {text(economicEvidence.product.currency)}</div>
+            <div>فترة الاسترداد: {row.payback_years === null ? 'غير متاحة' : String(row.payback_years) + ' سنة'}</div>
+          </div>)}
+          {['gypsum_quantity_source', 'drainage_quantity_source'].map(key => {
+            const source = record(record(economicEvidence.product.provenance)[key]);
+            return source.execution_authorized === false && source.local_compliance_evaluated === false &&
+              typeof source.product_id === 'string' && source.product_id.trim() ? (
+              <div key={key}>مرجع {key === 'gypsum_quantity_source' ? 'الجبس' : 'الصرف'} عند الحساب: {text(source.product_id)} · {text(source.assessment_version)}</div>
+            ) : null;
+          })}
+        </div>
+      ) : <div>لا جدوى محفوظة متاحة أو تعذرت قراءتها والتحقق من نطاقها.</div>}
       <div>لا اعتماد محلي أو إذن بتنفيذ الاستصلاح من هذه البطاقة.</div>
     </div>
   );

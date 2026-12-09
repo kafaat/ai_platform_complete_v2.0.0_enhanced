@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { scopedP3Evidence, scopedReferenceProfile } from './SoilP3Evidence';
+import { scopedP3Evidence, scopedReclamationEconomics, scopedReferenceProfile } from './SoilP3Evidence';
 
 describe('stored P3 evidence scope', () => {
   const assessment = { product_id: 'synthetic-p3', tenant_id: 'a', field_id: 'f' };
@@ -67,6 +67,36 @@ describe('reference-only P3 clause evidence', () => {
       { ...profile, report: { ...report, results: [{ ...report.results[0], status: 'approved' }] } },
     ]) {
       expect(scopedReferenceProfile(withProfile(candidate), 'a', 'f')).toBeNull();
+    }
+  });
+});
+
+describe('stored reclamation economics', () => {
+  const scenario = { capex: 65000, annual_opex: 4000, expected_annual_benefit: 12000,
+    npv: -100, risk_adjusted_npv: -88, payback_years: null };
+  const product = { product_id: 'synthetic-economics', tenant_id: 'a', field_id: 'pivot-a',
+    currency: 'USD', generated_at: '2026-12-01T00:00:00Z', recommended_scenario: null,
+    provenance: { not_a_financial_guarantee: true },
+    scenarios: ['minimum', 'balanced', 'full'].map(name => ({ ...scenario, name })) };
+  it('displays the scoped owner result, including negative NPV and unknown payback', () => {
+    expect(scopedReclamationEconomics(product, 'a', 'pivot-a')).toEqual({
+      product, scenarios: product.scenarios,
+    });
+    expect(scopedReclamationEconomics(product, 'b', 'pivot-a')).toBeNull();
+    expect(scopedReclamationEconomics(product, 'a', 'pivot-b')).toBeNull();
+  });
+  it('rejects malformed or contradictory economic evidence instead of inventing costs', () => {
+    for (const candidate of [
+      { ...product, currency: '' }, { ...product, generated_at: null },
+      { ...product, provenance: {} }, { ...product, recommended_scenario: 'unknown' },
+      { ...product, scenarios: product.scenarios.slice(0, 2) },
+      { ...product, scenarios: [product.scenarios[0], product.scenarios[0], product.scenarios[2]] },
+      ...[NaN, Infinity, -1, null, '65000'].map(capex => ({
+        ...product, scenarios: [{ ...product.scenarios[0], capex }, ...product.scenarios.slice(1)],
+      })),
+      { ...product, scenarios: [{ ...product.scenarios[0], payback_years: -1 }, ...product.scenarios.slice(1)] },
+    ]) {
+      expect(scopedReclamationEconomics(candidate, 'a', 'pivot-a')).toBeNull();
     }
   });
 });
