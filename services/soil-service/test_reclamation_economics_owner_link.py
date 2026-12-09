@@ -83,6 +83,9 @@ def test_rejects_mismatched_assessment(override):
         {"estimate": {"gypsum_t_per_ha": True}},
         {"estimate": {"gypsum_t_per_ha": -1}},
         {"estimate": {"gypsum_t_per_ha": float("nan")}},
+        {"estimate": {"gypsum_t_per_ha": float("inf")}},
+        {"input_quality": "verified"},
+        {"input_basis": "unsupported"},
         {"execution_authorized": True},
         {"local_compliance_evaluated": True},
         {"source_ref": ""},
@@ -224,6 +227,9 @@ def test_drainage_screening_prices_allowance(need, required, full_capex):
         {"drainage_need": "none", "blocked_actions": ["subsurface_drainage_design"]},
         {"limitations": None},
         {"provenance": {}},
+        {"provenance": {"method": "unreviewed", "engineering_design": False, "requires_field_verification": True}},
+        {"provenance": {"method": "governed_multi_evidence_screening", "engineering_design": True, "requires_field_verification": True}},
+        {"provenance": {"method": "governed_multi_evidence_screening", "engineering_design": False, "requires_field_verification": False}},
     ],
 )
 def test_drainage_rejects_unusable_or_foreign_evidence(override):
@@ -284,10 +290,13 @@ def test_combined_owner_route_prices_both_sources_and_rejects_geometry_mismatch(
     assert all(call.kwargs["tenant_id"] == "tenant-a" and call.kwargs["field_id"] == "pivot-a"
                for call in latest.await_args_list)
     save.reset_mock()
-    latest.side_effect = [_linked_assessment(), _drainage_assessment(geometry_hash="geometry-b")]
+    # Keep the linked snapshot identical: only the geometry mismatch may reject it.
+    other_geometry = _drainage_assessment(geometry_hash="geometry-b")
+    latest.side_effect = [_linked_assessment(other_geometry), other_geometry]
     with pytest.raises(HTTPException) as exc:
         asyncio.run(routes.economics("pivot-a", req, "token"))
     assert exc.value.status_code == 409
+    assert exc.value.detail == "reclamation and drainage assessment geometry mismatch"
     save.assert_not_awaited()
 
 
