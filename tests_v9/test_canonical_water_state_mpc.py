@@ -559,7 +559,7 @@ _WEATHER_SERVICE = (
 
 
 def _clear_day_radiation(day, *, lat_deg=15.5, elevation_m=350.0):
-    """A clear day's shortwave sum below the engine's own Rso check (FAO-56 Eq. 37).
+    """A clear day's shortwave sum below the engine's own Rso ceiling, FAO-56 Eq. 37.
 
     A fixed 24 MJ/m² exceeded 1.10·Rso + 0.5 at 15.5°N from 11 to 29 December, so the
     real-forecast test turned to Hargreaves on those dates (lab receipt 1788-v4).
@@ -657,7 +657,7 @@ def test_the_real_forecast_reaches_penman_monteith_with_converted_wind(real_weat
 
 
 def test_the_fixture_forecast_is_penman_monteith_on_every_day_of_the_year():
-    """Clock-free guard: the fixture's clear-day radiation never trips the engine's Rso check,
+    """Clock-free guard: the fixture's clear-day radiation never trips the engine's Rso ceiling,
     whatever date the real-forecast test runs on (it dates the forecast from today)."""
     import sys
 
@@ -667,6 +667,7 @@ def test_the_fixture_forecast_is_penman_monteith_on_every_day_of_the_year():
     start = date(2026, 1, 1)
     days = 365
     daily = _provider_daily(days, start=start)["daily"]
+    assert daily["time"][0] == "2026-01-01" and daily["time"][-1] == "2026-12-31"
     product = et0_series_product(
         daily_t_min=daily["temperature_2m_min"],
         daily_t_max=daily["temperature_2m_max"],
