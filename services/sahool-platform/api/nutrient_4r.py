@@ -25,6 +25,9 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from enum import Enum
 
+from core.agri_tools.tools.fertilizer import compute as compute_fertilizer
+from core.districts.loader import resolve_stage_nutrient_demand
+from core.season_phenology import resolve_crop_id
 from core.thresholds import HIGH_PH_THRESHOLD
 
 from shared.soil_sampling_guidance import (
@@ -476,3 +479,34 @@ def approved_sample_4r_plan(field_id: str, rows, *, as_of: date | None = None) -
         "evidence_ids": evidence_ids,
         "plan": full_4r_plan(SoilContext(**soil_values)) if evidence_ids else [],
     }
+
+
+class FertilizerDistrictUnavailable(ValueError):
+    """Retain the existing manual 4R refusal detail across both consumers."""
+
+    def __init__(self, detail: str | dict):
+        super().__init__(detail)
+        self.detail = detail
+
+
+def evaluate_fertilizer_scenario(inputs: dict) -> tuple[dict, dict | None]:
+    """Resolve one explicit planning scenario, without field or execution authority."""
+    effective = inputs
+    calibration = None
+    district = inputs.get("district")
+    if district is not None:
+        crop = resolve_crop_id(district["crop"])
+        if crop is None:
+            raise FertilizerDistrictUnavailable("district_calibration_crop_unknown")
+        calibration = resolve_stage_nutrient_demand(
+            crop, district_id=district["district_id"], variety=district.get("cultivar")
+        )
+        if calibration["status"] != "resolved":
+            raise FertilizerDistrictUnavailable(calibration)
+        factor_name = {"N": "n_factor", "P2O5": "p_factor", "K2O": "k_factor"}[
+            inputs["nutrient_basis"]
+        ]
+        factor = calibration["element_factors"][factor_name]
+        effective = {**inputs, "uptake_kg_per_t": inputs["uptake_kg_per_t"] * factor}
+        calibration = {**calibration, "seasonal_demand_factor": factor}
+    return compute_fertilizer(effective), calibration
