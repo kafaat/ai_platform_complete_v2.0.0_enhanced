@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { scopedP3Evidence, scopedReclamationEconomics, scopedReferenceProfile } from './SoilP3Evidence';
+import { scopedP3Evidence, scopedReclamationEconomics, scopedReferenceProfile, reclamationOwnerSourceStatus } from './SoilP3Evidence';
 
 describe('stored P3 evidence scope', () => {
   const assessment = { product_id: 'synthetic-p3', tenant_id: 'a', field_id: 'f' };
@@ -99,4 +99,34 @@ describe('stored reclamation economics', () => {
       expect(scopedReclamationEconomics(candidate, 'a', 'pivot-a')).toBeNull();
     }
   });
+});
+
+describe('owner reclamation economics source readback', () => {
+  const source = { product_id: 'p', assessment_content_digest: 'a'.repeat(64),
+    execution_authorized: false, local_compliance_evaluated: false };
+  for (const key of ['gypsum_quantity_source', 'drainage_quantity_source'] as const) {
+    const input = (status: unknown, override: Record<string, unknown> = {}) => ({
+      provenance: { [key]: { ...source, ...override }, owner_source_readback: { [key]: status } },
+    });
+    it('distinguishes actual readback outcomes for ' + key, () => {
+      for (const status of ['matched_at_read', 'changed', 'missing', 'unproven'] as const) {
+        expect(reclamationOwnerSourceStatus(input(status), key)).toBe(status);
+      }
+    });
+    it('does not claim source match on legacy or invalid evidence for ' + key, () => {
+      const other = key === 'gypsum_quantity_source' ? 'drainage_quantity_source' : 'gypsum_quantity_source';
+      for (const value of [
+        input('approved'), input(['matched_at_read']),
+        { provenance: { [key]: source } },
+        { provenance: { [key]: source, owner_source_readback: { [other]: 'matched_at_read' } } },
+        input('matched_at_read', { assessment_content_digest: undefined }),
+        input('matched_at_read', { assessment_content_digest: 'bad' }),
+        input('matched_at_read', { execution_authorized: true }),
+        input('matched_at_read', { local_compliance_evaluated: true }),
+        { provenance: { owner_source_readback: { [key]: 'matched_at_read' } } },
+      ]) {
+        expect(reclamationOwnerSourceStatus(value, key)).toBe('unproven');
+      }
+    });
+  }
 });
