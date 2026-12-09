@@ -395,6 +395,40 @@ def et0_unavailable_field_response(
     }
 
 
+_ENGINE_DOWN_LIMITATIONS = {
+    "forecast": "weather-engine forecast unavailable — fail-closed (no recommendation)",
+    "et0": "weather-engine ET0 unavailable — fail-closed (no local ET0 fallback)",
+}
+
+
+def engine_down_field_response(
+    dependency: str,
+    field_id: str,
+    season_id: str | None,
+    inputs: dict[str, Any],
+    evidence_ids: list[str],
+    limitations: list[str],
+) -> dict[str, Any]:
+    """جسمُ ``dependency_unavailable`` لتوصية ريّ الحقل حين يتعذّر المحرّك (502/503/504).
+
+    ``dependency`` هو ``"forecast"`` أو ``"et0"``. كان الجسمان مكرّرين حرفيّاً في
+    ``routers/irrigation_recommendation.py``؛ يعيشان هنا لنفس سبب
+    ``et0_unavailable_field_response`` (سقف ``tests/architecture/test_router_size_ratchet.py``).
+    """
+    return {
+        "status": "dependency_unavailable",
+        "field_id": field_id,
+        "season_id": season_id,
+        "inputs": inputs,
+        "recommendation": None,
+        "ownership": "recommendation_candidate → decision-service",
+        "confidence": None,
+        "evidence_ids": evidence_ids,
+        "limitations": [*limitations, _ENGINE_DOWN_LIMITATIONS[dependency]],
+        "calibrated": False,
+    }
+
+
 async def get_et0_product(
     *,
     t_max_c: float | None,

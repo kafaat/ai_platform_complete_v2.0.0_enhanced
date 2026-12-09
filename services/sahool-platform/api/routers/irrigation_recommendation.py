@@ -73,6 +73,7 @@ from api.soil_hydraulic_client import get_field_waterlogging
 from api.soil_water import soil_water_params
 from api.weather_advice import precipitation_incomplete_detail
 from api.weather_service_client import (
+    engine_down_field_response,
     et0_provenance,
     et0_unavailable_field_response,
     et0_unavailable_http_exception,
@@ -461,21 +462,9 @@ async def field_irrigation_recommendation(
             wx = await _field_weather_snapshot(field_lat, field_lon)
     except HTTPException as exc:
         if exc.status_code in _ENGINE_DOWN_CODES:
-            return {
-                "status": "dependency_unavailable",
-                "field_id": field_id,
-                "season_id": season_id,
-                "inputs": inputs,
-                "recommendation": None,
-                "ownership": "recommendation_candidate → decision-service",
-                "confidence": None,
-                "evidence_ids": evidence_ids,
-                "limitations": [
-                    *state["limitations"],
-                    "weather-engine forecast unavailable — fail-closed (no recommendation)",
-                ],
-                "calibrated": False,
-            }
+            return engine_down_field_response(
+                "forecast", field_id, season_id, inputs, evidence_ids, state["limitations"]
+            )
         raise
 
     # طقس ناقص (لا حرارة) ⇒ لا توصية (لا اختلاق).
@@ -547,21 +536,9 @@ async def field_irrigation_recommendation(
     except HTTPException as exc:
         # فشل مُغلَق: تعذّر المحرّك ⇒ لا حساب ET0 محلّيّ بديل (dependency_unavailable).
         if exc.status_code in _ENGINE_DOWN_CODES:
-            return {
-                "status": "dependency_unavailable",
-                "field_id": field_id,
-                "season_id": season_id,
-                "inputs": inputs,
-                "recommendation": None,
-                "ownership": "recommendation_candidate → decision-service",
-                "confidence": None,
-                "evidence_ids": evidence_ids,
-                "limitations": [
-                    *state["limitations"],
-                    "weather-engine ET0 unavailable — fail-closed (no local ET0 fallback)",
-                ],
-                "calibrated": False,
-            }
+            return engine_down_field_response(
+                "et0", field_id, season_id, inputs, evidence_ids, state["limitations"]
+            )
         raise
 
     et0_mm = et0_prod.get("et0_mm")

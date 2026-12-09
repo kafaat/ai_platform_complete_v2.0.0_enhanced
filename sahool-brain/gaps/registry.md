@@ -10773,3 +10773,10 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — F13، P1؛ إصلاح حالات الخطأ وصلاحيات العرض وعزل الجلسة موجود في #1790 عند `87f26845`، وقياس الأدوار الحقيقية باقٍ.
 - **المصدر والشاهد البرمجي:** `frontend/src/sections/ApprovalsConsolePage.tsx` و`frontend/src/lib/approvalsConsole.ts` و`frontend/src/lib/permissions.ts` و`frontend/src/hooks/useApi.ts`؛ `frontend/src/sections/AdvisorAccess.behavior.test.tsx`. هذا عيب مستهلك منفصل عن ربط ملكية سجل الموافقة في `ADVISOR-APPROVAL-NOT-BOUND-TO-RECORD-OWNERSHIP-01`.
 - **شرط القبول:** اختبار رفض القراءة 401/403 وتعطلها 503 عند أول تحميل وبعد بيانات سابقة، ثم تبديل الجلسة؛ لا تظهر رسالة انعدام الطلبات بوصفها نجاحًا، وتُحجب البيانات غير المصرح بها وتُعطل القرارات على اللقطة القديمة. تُقاس صلاحية المختص الزراعي ومنع الموافقة الذاتية فعليًا وفق `docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md`.
+
+## PR1752-CI-01 — وظيفة حوكمة القدرات لا تثبّت fastapi وreportlab لاختبار أوراكل المرحلة الأولى
+
+- **الحالة:** fixed (2026-12-09) في الحامل `claude/carrier-function-audit-1752-20261209` عند `f03ba516`؛ قبول Actions على الرأس المدموج باقٍ.
+- **المصدر:** المراجعة المستقلة للمالك على #1752 (2026-12-09، المعرّف PR1752-CI-01 ورقعتها). `tests/architecture/test_phase1_assertion_oracles.py` يستورد مسارات المنصّة وتوليد PDF، ووظيفة `.github/workflows/capability-governance.yml` كانت تثبّت pytest وPyYAML وjsonschema فقط، فيفشل الاستيراد في CI مع نجاحه محلّيًا.
+- **الإصلاح:** رقعة المالك كما هي: `pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9` في الوظيفة نفسها.
+- **شرط القبول:** نجاح وظيفة capability-governance على رأس الحامل في Actions أو في إيصال بديل CI من المختبر يشغّل الأوامر نفسها.
