@@ -130,9 +130,8 @@ def test_missing_or_unauthorized_quote_inputs_refused(client, bad):
     elif bad == "override":
         scenario["product_kg"] = 100
     elif bad == "district":
-        # #1766: district calibration runs on the nutrients route only; a cost quote would
-        # price the uncalibrated rate, so it is refused instead.
-        scenario["planning"]["district"] = {"district_id": "x", "crop": "wheat"}
+        # Unknown districts must remain refused, never silently priced as baseline.
+        scenario["planning"]["district"] = {"district_id": "no_such_zone", "crop": "wheat"}
     else:
         payload["area_ha"] = 0
     assert http.post(ECONOMICS, json=payload).status_code == 422
@@ -185,3 +184,129 @@ def test_quote_refuses_when_revocation_is_unverifiable_in_production(monkeypatch
         assert refused.json()["detail"]["code"] == "token_revocation_unverifiable"
         del payload["fertilizer_cost_scenario"]
         assert http.post(ECONOMICS, json=payload).status_code == 200
+
+
+@pytest.fixture
+def calibrated_district(monkeypatch):
+    from core.districts import loader
+
+    entry = {
+        "crop": "wheat",
+        "variety": "imam",
+        "status": "validated",
+        "n_factor": 1.2,
+        "p_factor": 0.8,
+        "k_factor": 1.1,
+        "source": "synthetic calibration v1",
+    }
+    card = {
+        "district_id": "test_zone",
+        "name_ar": "اختبار",
+        "agro_ecological_zone_ar": "اختبار",
+        "altitude_range_m": [0, 100],
+        "pest_windows": [],
+        "nutrient_calibration": [entry],
+    }
+    monkeypatch.setattr(
+        loader, "load_district", lambda district_id: card if district_id == "test_zone" else None
+    )
+    return entry
+
+
+def _calibrated_payload(basis="N"):
+    payload = _payload()
+    payload["fertilizer_cost_scenario"]["planning"].update(
+        nutrient_basis=basis,
+        target_yield_t_ha=5,
+        uptake_kg_per_t=20,
+        soil_supply_kg_ha=20,
+        fertilizer_grade_pct=50,
+        use_efficiency=1,
+        district={"district_id": "test_zone", "crop": "wheat", "cultivar": "imam"},
+    )
+    return payload
+
+
+@pytest.mark.parametrize(("basis", "factor"), [("N", 1.2), ("P2O5", 0.8), ("K2O", 1.1)])
+def test_calibrated_quote_uses_same_rate_and_evidence(client, calibrated_district, basis, factor):
+    from api.feasibility_models import canonical_digest
+
+    http, _ = client
+    payload = _calibrated_payload(basis)
+    planning = payload["fertilizer_cost_scenario"]["planning"]
+    nutrient = http.post(NUTRIENTS, json={"fertilizer_scenario": planning})
+    response = http.post(ECONOMICS, json=payload)
+    assert nutrient.status_code == 200
+    assert response.status_code == 200
+    plan = nutrient.json()["fertilizer_scenario"]
+    quote = response.json()["fertilizer_cost_scenario"]
+    assert quote["estimate"] == plan["estimate"]
+    assert quote["district_calibration"] == plan["district_calibration"]
+    assert quote["district_calibration"]["seasonal_demand_factor"] == factor
+    assert quote["district_calibration"]["locally_calibrated"] is True
+    assert quote["inputs"]["planning"] == planning
+    assert quote["product_kg"] == pytest.approx((100 * factor - 20) / 0.5 * 50)
+    assert quote["quoted_cost"] == pytest.approx(quote["product_kg"] * 2)
+    assert quote["source_digest"] == canonical_digest(
+        {"inputs": quote["inputs"], "district_calibration": quote["district_calibration"]}
+    )
+    assert quote["source_digest_scope"] == "inputs_and_district_calibration"
+    for flag in (
+        "source_ref_verified",
+        "lab_supported",
+        "local_compliance_evaluated",
+        "execution_authorized",
+        "included_in_feasibility",
+        "included_in_lifecycle",
+    ):
+        assert quote[flag] is False
+
+
+def test_calibration_source_change_changes_quote_digest(client, calibrated_district):
+    http, _ = client
+    payload = _calibrated_payload()
+    before = http.post(ECONOMICS, json=payload)
+    assert before.status_code == 200
+    calibrated_district["source"] = "synthetic calibration v2"
+    after = http.post(ECONOMICS, json=payload)
+    assert after.status_code == 200
+    first = before.json()["fertilizer_cost_scenario"]
+    second = after.json()["fertilizer_cost_scenario"]
+    assert first["inputs"] == second["inputs"]
+    assert first["estimate"] == second["estimate"]
+    assert first["source_digest"] != second["source_digest"]
+
+
+def test_uncalibrated_district_keeps_baseline_rate(client, calibrated_district):
+    http, _ = client
+    calibrated_district.update(status="uncalibrated", n_factor=1, p_factor=1, k_factor=1)
+    payload = _calibrated_payload()
+    result = http.post(ECONOMICS, json=payload)
+    assert result.status_code == 200
+    quote = result.json()["fertilizer_cost_scenario"]
+    del payload["fertilizer_cost_scenario"]["planning"]["district"]
+    baseline = http.post(ECONOMICS, json=payload)
+    assert baseline.status_code == 200
+    assert quote["estimate"] == baseline.json()["fertilizer_cost_scenario"]["estimate"]
+    assert quote["district_calibration"]["locally_calibrated"] is False
+
+
+def test_no_district_preserves_legacy_digest(client):
+    from api.feasibility_models import canonical_digest
+
+    http, _ = client
+    result = http.post(ECONOMICS, json=_payload())
+    assert result.status_code == 200
+    quote = result.json()["fertilizer_cost_scenario"]
+    assert quote["source_digest"] == canonical_digest(quote["inputs"])
+    assert "district_calibration" not in quote
+    assert "source_digest_scope" not in quote
+
+
+def test_unknown_crop_refused_by_both_consumers(client, calibrated_district):
+    http, _ = client
+    payload = _calibrated_payload()
+    planning = payload["fertilizer_cost_scenario"]["planning"]
+    planning["district"]["crop"] = "not_a_real_crop"
+    assert http.post(NUTRIENTS, json={"fertilizer_scenario": planning}).status_code == 422
+    assert http.post(ECONOMICS, json=payload).status_code == 422
