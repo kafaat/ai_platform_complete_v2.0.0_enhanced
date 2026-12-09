@@ -1985,7 +1985,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a0c9bd4f0754dc7d18a412a605bf5a5727714a2ac7326cc839cc6289367980fa"
+          "content": "52317485b5ec479a77bda81fcd0c9ba5f12f5799334c3fa5dfb79ced5864645c"
         }
       ],
       "name": "frontend/src/components/fieldview/SoilP3Economics.card.test.tsx",
