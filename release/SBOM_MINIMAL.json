@@ -7315,6 +7315,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "b55c73114efe891a6edce91891af469376a4736c8bc6cf895ab5ae8c3ddd76c3"
+        }
+      ],
+      "name": "frontend/src/sections/MapHubLifecycleMpcSeason.static.test.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "405066896eebc509ae162bf65a7fb1eaa6f04db95cf82b10c1f91f4a03fc5df1"
         }
       ],

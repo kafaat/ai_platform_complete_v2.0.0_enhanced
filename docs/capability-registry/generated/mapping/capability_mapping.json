@@ -15,21 +15,21 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8019,
+    "files_scanned": 8020,
     "files_by_kind": {
       "backend": 1335,
       "database": 388,
       "governance": 92,
       "mobile": 427,
       "other": 2300,
-      "tests": 2870,
+      "tests": 2871,
       "web": 607
     },
     "unmapped_artifacts": 3815,
     "ambiguous_artifacts": 279,
     "files_by_reading": {
       "python_functional": 4391,
-      "raw": 3628
+      "raw": 3629
     },
     "test_dependency_files": 2214,
     "test_dependency_edges": 6165,
@@ -8161,6 +8161,14 @@
           ]
         },
         {
+          "path": "frontend/src/sections/MapHubLifecycleMpcSeason.static.test.ts",
+          "score": 14,
+          "signals": [
+            "path:season",
+            "content:season"
+          ]
+        },
+        {
           "path": "frontend/src/sections/SeasonRecordEntry.static.test.ts",
           "score": 14,
           "signals": [
@@ -8771,7 +8779,7 @@
         "events": 51,
         "web": 19,
         "mobile": 15,
-        "tests": 69,
+        "tests": 70,
         "governance": 0,
         "other_evidence": 15
       },

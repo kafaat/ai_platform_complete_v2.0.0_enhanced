@@ -12,7 +12,7 @@
 - Mapped: **77**
 - Unmapped: **4**
 - Multi-dimensional mappings: **47**
-- Files scanned: **8019**
+- Files scanned: **8020**
 - Ambiguous artifacts queued: **279**
 - Unmapped artifacts queued: **3815**
 
@@ -33,7 +33,7 @@
 | FM-001 | farm_management | 17 | 2 | 30 | 12 | 1 | 0 | 49 | 6 |
 | FM-002 | farm_management | 42 | 47 | 100 | 31 | 20 | 35 | 75 | 7 |
 | FM-003 | farm_management | 15 | 56 | 5 | 62 | 3 | 2 | 18 | 7 |
-| FM-004 | farm_management | 34 | 82 | 74 | 51 | 19 | 15 | 69 | 7 |
+| FM-004 | farm_management | 34 | 82 | 74 | 51 | 19 | 15 | 70 | 7 |
 | FM-005 | farm_management | 14 | 0 | 0 | 15 | 4 | 1 | 8 | 5 |
 | FM-006 | farm_management | 1 | 0 | 0 | 0 | 2 | 0 | 1 | 3 |
 | FM-007 | farm_management | 9 | 19 | 8 | 0 | 1 | 4 | 9 | 6 |
