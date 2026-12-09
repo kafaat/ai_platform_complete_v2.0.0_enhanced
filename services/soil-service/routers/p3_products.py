@@ -60,6 +60,11 @@ def _identity(payload):
     return hashlib.sha256(raw).hexdigest()
 
 
+def _drainage_snapshot_digest(assessment):
+    # The owner may refresh generated_at on replay without changing the assessed evidence.
+    return _identity({key: value for key, value in assessment.items() if key != "generated_at"})
+
+
 @router.post("/v1/fields/{field_id}/soil/mobile-images/analyze", status_code=201)
 async def mobile(field_id: str, payload: MobileSoilImageRequest, x_agent_token: str = Header(None)):
     t = await _scope(field_id, payload, x_agent_token)
@@ -140,6 +145,8 @@ async def reclamation(
         drainage_provenance = reconcile_reclamation_drainage_need(payload.drainage_need, stored)
     except DrainageNeedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+    if stored is not None:
+        drainage_provenance["drainage_assessment_snapshot_digest"] = _drainage_snapshot_digest(stored)
     p = build_reclamation_assessment(payload)
     p.provenance.update(drainage_provenance)
     identity_payload = payload.model_dump(mode="json")
@@ -198,6 +205,7 @@ async def economics(
             effective, drainage_evidence = bind_reclamation_drainage(effective, stored_drainage)
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
+        snapshot_digest = _drainage_snapshot_digest(stored_drainage)
         if evidence is not None:
             if evidence["geometry_hash"] != drainage_evidence["geometry_hash"]:
                 raise HTTPException(409, "reclamation and drainage assessment geometry mismatch")
@@ -208,11 +216,14 @@ async def economics(
                 or reclamation_provenance.get("drainage_need_source") != "stored_drainage_assessment"
                 or reclamation_provenance.get("drainage_assessment_product_id")
                 != drainage_evidence["product_id"]
+                or reclamation_provenance.get("drainage_assessment_snapshot_digest")
+                != snapshot_digest
             ):
                 raise HTTPException(
                     409, "re-run reclamation assessment against the selected drainage assessment"
                 )
             evidence["drainage_assessment_product_id"] = drainage_evidence["product_id"]
+            evidence["drainage_assessment_snapshot_digest"] = snapshot_digest
         drainage_evidence["assessment_content_digest"] = _identity(stored_drainage)
         identity = {
             "request_with_gypsum_source": identity,
