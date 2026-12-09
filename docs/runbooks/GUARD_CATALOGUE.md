@@ -10,24 +10,24 @@
 
 ## ما يقوله هذا الجرد قبل أيّ تفصيل
 
-- حرّاس تحجب في CI: **293**
-- منها **مُثبَتة بالتكذيب** (لها مواصفة طفرة نُفِّذت): **64**
-- إجماليّ الطفرات المُسجَّلة: **501**
-- وطفراتٌ **سلوكيّة** تُزرَع في منطق الإنتاج نفسه: **399** على 140 مصدراً
+- حرّاس تحجب في CI: **296**
+- منها **مُثبَتة بالتكذيب** (لها مواصفة طفرة نُفِّذت): **65**
+- إجماليّ الطفرات المُسجَّلة: **503**
+- وطفراتٌ **سلوكيّة** تُزرَع في منطق الإنتاج نفسه: **401** على 142 مصدراً
 
 والسلوكيّة محورٌ آخر لا زيادةٌ في العدد: الحارس الساكن يقيس **وقوع** الشيء —
 أنّ المسار يستشير مفتاح الطوارئ مثلاً — ويمرّ أخضر على مسارٍ يستشيره ثمّ يتجاهل
 نتيجته، أو يستشيره بنطاقٍ أضيق فلا يُطابِق. فتلك تُزرَع في المصدر الفيزيائيّ
 ويجب أن يحمرّ اختبارُ **أثرها**.
 
-أي أنّ **229** حارساً يحجب الدمج ولم يُثبَت قطّ أنّه
+أي أنّ **231** حارساً يحجب الدمج ولم يُثبَت قطّ أنّه
 يفشل حين يوجد العطل. هذا ليس اتّهاماً لها بل **قياس لِما نعرفه عنها**: اختبار
 الحارس المعتاد يقيس أنّه يمرّ على شجرة سليمة، وهي خاصّيّة يُحقّقها حارسٌ لا يفعل
 شيئاً. ومواصفة الطفرة هي الفرق بين «يمرّ» و«يمسك».
 
 ---
 
-## الحرّاس المُثبَتة بالتكذيب (64)
+## الحرّاس المُثبَتة بالتكذيب (65)
 
 لكلٍّ منها عطلٌ يُزرَع في مصدرها فعليّاً (`guard_mutation_guard --run`) واختبارٌ
 **مُسمّى** يجب أن يحمرّ عندها. حمرةٌ باختبار آخر ليست دليلاً.
@@ -377,7 +377,7 @@
 
 **يفرض:** Check that uploaded Codecov XML paths refer to measured, tracked Git files.
 
-**يحجب في:** `ci.yml` → `decision-033-pg16-proof` · `ci.yml` → `decision-service-tests` · `ci.yml` → `integration-tests` · `ci.yml` → `platform-unit-tests` · `ci.yml` → `unit-tests`
+**يحجب في:** `ci.yml` → `decision-033-pg16-proof` · `ci.yml` → `decision-service-tests` · `ci.yml` → `integration-tests` · `ci.yml` → `platform-unit-tests` · `ci.yml` → `unit-tests` · `notification-rollout.yml` → `notification-rollout`
 
 **الاختبار الشاهد:** `tests_v9/test_codecov_coverage_wiring.py`
 
@@ -632,6 +632,18 @@
 - نزع التحقق من أوامر مسار التحليل المستقل يجعل خفض عتبة Zizmor أو تغيير قاعدة Poutine يمرّ بينما يبدو المسار الأمني قائماً. — يُسقِط `test_security_lane_mutations_are_killed`
 - قبول أداة بلا نسخة وبصمة أصل مثبتتين يحول مُثبّت أدوات الحراسة نفسه إلى مدخل سلسلة توريد غير محروس. — يُسقِط `test_security_lane_mutations_are_killed`
 - المسار المستقل غير مطلوب في Ruleset؛ إسقاط نفس الأوامر من وظيفة Security Scan المطلوبة يجعل الحراس إرشادية بصمت. — يُسقِط `test_security_lane_mutations_are_killed`
+
+### `gitleaks_fixture_guard.py`
+
+**يفرض:** Exercise reviewed Gitleaks exceptions with the pinned, real scanner.
+
+**يحجب في:** `secret-history-scan.yml` → `gitleaks-full-history`
+
+**الاختبار الشاهد:** `tests_v9/test_gitleaks_fixture_guard.py`
+
+**ما يمسكه** — كلّ بند مُثبَت بزرع العطل وتشغيله:
+
+- إسقاط الضوابط السلبية الغائبة يقبل تقرير ماسح فارغاً رغم رمز العثور 2، فيصير غياب القياس PASS. الاختبار المسمّى يرفضه؛ قياس كشف الأسرار الفعلي مستقل ويستعمل Gitleaks 8.30.1 في Secret History Scan. — يُسقِط `test_empty_report_with_finding_code_still_fails_missing_controls`
 
 ### `guard_locale_survival_guard.py`
 
@@ -1191,7 +1203,7 @@
 
 ---
 
-## حرّاس تحجب ولم تُثبَت بالتكذيب (229)
+## حرّاس تحجب ولم تُثبَت بالتكذيب (231)
 
 تعمل، وتُسقِط بناءً حين تُخالَف — لكنّ أحداً لم يقِس أنّها **تفشل حين يوجد**
 **العطل**. عند إضافة مواصفة لأيٍّ منها ينتقل صفّها إلى القسم أعلاه تلقائيّاً.
@@ -1335,6 +1347,8 @@
 | `no_merge_conflict_markers_guard.py` | حارس CI: يمنع تسرّب علامات تعارض دمج git إلى أيّ ملفّ مُتتبَّع. | `structural-lint` |
 | `p1_main_decomposition_guard.py` | Guard P1 main.py decomposition for platform, odoo-bridge, and vegetation. | `p1-main-decomposition` |
 | `p2_main_decomposition_guard.py` | Guard P2 main.py decomposition for actuator, SAM2, and weather services. | `p2-main-decomposition` |
+| `path3_environment_preflight.py` | Check PATH-3's explicit environment contract without disclosing environment values. | `structural-lint` · `runtime-producer` |
+| `path3_evidence_bundle.py` | Validate producer-owned PATH-3 transport data before writing in a signer job. | `trusted-signer` · `verify-and-evaluate` |
 | `path3_runtime_activation.py` | Activate a compose stack and collect fail-closed runtime evidence for PATH-3. | `runtime-producer` |
 | `path3_runtime_readiness_closure.py` | Close PATH-3 static runtime readiness without claiming live verification. | `capability-registry` |
 | `physical_effect_boundary_guard.py` | P0-7 — الأثر الفيزيائيّ لا يُطلَق من الدماغ، ولا يُطلَق إلّا من موضع مُسمّى. | `structural-lint` |
@@ -1440,7 +1454,7 @@
 
 ---
 
-## مُواصَفة بطفرات ولا يستدعيها أيّ workflow (11)
+## مُواصَفة بطفرات ولا يستدعيها أيّ workflow (12)
 
 أداة غير موصولة لا تحرس شيئاً (§٣.٢). وجودها هنا سؤالٌ لا اتّهام.
 
@@ -1454,6 +1468,7 @@
 - `scripts/architecture/rag_corpus_audit_receipt_guard.py`
 - `scripts/architecture/rag_cutover_admission_guard.py`
 - `scripts/architecture/rag_live_parity_receipt_guard.py`
+- `secret_history_scan_guard.py`
 - `tenant_connection_call_shape_guard.py`
 
 ---

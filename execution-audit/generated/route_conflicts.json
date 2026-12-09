@@ -32,7 +32,7 @@
       "registrations": [
         {
           "function": "capabilities",
-          "line": 523,
+          "line": 532,
           "method": "GET",
           "module": "services/edge-inference/main.py",
           "path": "/capabilities",
@@ -142,7 +142,7 @@
         },
         {
           "function": "legacy_health",
-          "line": 1088,
+          "line": 1104,
           "method": "GET",
           "module": "services/local-ai-rag/main.py",
           "path": "/health",
@@ -150,7 +150,7 @@
         },
         {
           "function": "health",
-          "line": 920,
+          "line": 967,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/health",
@@ -261,7 +261,7 @@
         },
         {
           "function": "healthz",
-          "line": 259,
+          "line": 267,
           "method": "GET",
           "module": "services/ai_agronomist/main.py",
           "path": "/healthz",
@@ -333,7 +333,7 @@
         },
         {
           "function": "healthz",
-          "line": 1070,
+          "line": 1086,
           "method": "GET",
           "module": "services/local-ai-rag/main.py",
           "path": "/healthz",
@@ -349,7 +349,7 @@
         },
         {
           "function": "health",
-          "line": 920,
+          "line": 967,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/healthz",
@@ -508,7 +508,7 @@
         },
         {
           "function": "metrics",
-          "line": 483,
+          "line": 491,
           "method": "GET",
           "module": "services/ai_agronomist/main.py",
           "path": "/metrics",
@@ -524,7 +524,7 @@
         },
         {
           "function": "metrics",
-          "line": 528,
+          "line": 537,
           "method": "GET",
           "module": "services/edge-inference/main.py",
           "path": "/metrics",
@@ -643,7 +643,7 @@
         },
         {
           "function": "readyz",
-          "line": 502,
+          "line": 510,
           "method": "GET",
           "module": "services/ai_agronomist/main.py",
           "path": "/readyz",
@@ -667,7 +667,7 @@
         },
         {
           "function": "readyz",
-          "line": 538,
+          "line": 547,
           "method": "GET",
           "module": "services/edge-inference/main.py",
           "path": "/readyz",
@@ -715,7 +715,7 @@
         },
         {
           "function": "readyz",
-          "line": 1093,
+          "line": 1109,
           "method": "GET",
           "module": "services/local-ai-rag/main.py",
           "path": "/readyz",
@@ -731,7 +731,7 @@
         },
         {
           "function": "readyz",
-          "line": 933,
+          "line": 980,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/readyz",
@@ -977,7 +977,7 @@
         },
         {
           "function": "mcp_tools_list",
-          "line": 744,
+          "line": 791,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/v1/mcp/tools",
@@ -1016,7 +1016,7 @@
       "registrations": [
         {
           "function": "api_search_products",
-          "line": 851,
+          "line": 898,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/v1/products",
@@ -1078,7 +1078,7 @@
       "registrations": [
         {
           "function": "model_register",
-          "line": 196,
+          "line": 203,
           "method": "POST",
           "module": "services/sahool-platform/api/phase10_continuous_learning.py",
           "path": "/models/register",
@@ -1101,7 +1101,7 @@
       "registrations": [
         {
           "function": "ingest_endpoint",
-          "line": 1011,
+          "line": 1027,
           "method": "POST",
           "module": "services/local-ai-rag/main.py",
           "path": "/v1/ingest",
@@ -1132,7 +1132,7 @@
         },
         {
           "function": "mcp_tools_call",
-          "line": 798,
+          "line": 845,
           "method": "POST",
           "module": "services/mcp_servers/market_server.py",
           "path": "/v1/mcp/tools/call",
@@ -1171,7 +1171,7 @@
       "registrations": [
         {
           "function": "query",
-          "line": 550,
+          "line": 558,
           "method": "POST",
           "module": "services/ai_agronomist/main.py",
           "path": "/v1/query",
@@ -1179,7 +1179,7 @@
         },
         {
           "function": "query_endpoint",
-          "line": 995,
+          "line": 1011,
           "method": "POST",
           "module": "services/local-ai-rag/main.py",
           "path": "/v1/query",
@@ -1202,7 +1202,7 @@
         },
         {
           "function": "recommend",
-          "line": 598,
+          "line": 606,
           "method": "POST",
           "module": "services/ai_agronomist/main.py",
           "path": "/v1/recommend",
@@ -1215,7 +1215,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1161,
-  "route_inventory_sha256": "9bbdb3863792b6bdcf047e500d95b1f965e5c4633346a439cec1bf538e43e08e",
+  "route_inventory_sha256": "6baa62dc0711e3d584355a247d68f17455c961a6b61c563bd7ac25418ab61594",
   "runtime_verified": false,
   "schema_version": 1
 }

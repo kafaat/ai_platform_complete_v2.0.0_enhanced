@@ -20,6 +20,13 @@
       ],
       "purpose": "تراكبُ تطوير: environment فقط (soft-fail + كوكي HTTP) فوق v9."
     },
+    "docker-compose.path3-verification.yml": {
+      "role": "overlay",
+      "consumers": [
+        "scripts/ci/path3_runtime_activation.py"
+      ],
+      "purpose": "تراكب PATH-3 فقط: يثبّت صور أدوات التحقق ويلغي أسماء الحاويات ومنافذ المضيف المشتركة أثناء القياس المعزول."
+    },
     "docker-compose.production.yml": {
       "role": "overlay",
       "consumers": [
@@ -33,6 +40,14 @@
         "scripts/architecture/rag_authority_convergence_guard.py"
       ],
       "purpose": "تراكبُ خوادم MCP فوق خدمات RAG/KG في v9."
+    },
+    "docker-compose.rag-profile.yml": {
+      "role": "overlay",
+      "consumers": [
+        "docs/runbooks/RAG_VERSIONED_REINDEX.md",
+        "tests_v9/test_rag_profile_deployment_wiring.py"
+      ],
+      "purpose": "توصيل اختياري لملف تعريف استرجاع خارجي للقراءة فقط إلى rag-retrieval وحده؛ لا يغيّر سلطة الاسترجاع ولا يؤهل المحتوى."
     },
     "docker-compose.runtime-verification.yml": {
       "role": "overlay",

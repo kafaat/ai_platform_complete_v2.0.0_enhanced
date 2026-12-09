@@ -557,7 +557,20 @@ async def simulate_wofost(
         tmax, tmin = day["tmax"], day["tmin"]
         rain = day["rain_mm"]
         rad = day["rad_mj"]
-        et0 = day["et0_mm"] or hargreaves_et0(tmax, tmin, lat, doy % 365)
+        # SIM-01 (تدقيق 2026-12-05): ET0 مرصود = 0.0 قيمةٌ حقيقيّة لا غياب؛ `or` كان يستبدلها
+        # بتقدير Hargreaves مع بقاء weather_source="observed". الغياب وحده (None/NaN) يُستوفى،
+        # وfill_weather_gaps يملؤه قبل هنا أصلاً — فالاحتياط يُوسَم صراحةً إن بلغه شيء.
+        et0_present = not _is_missing(day.get("et0_mm"))
+        et0 = day["et0_mm"] if et0_present else hargreaves_et0(tmax, tmin, lat, doy % 365)
+        # Devin on #1773: a present number is not necessarily an observed one.
+        # fill_weather_gaps interpolates a missing ET0 and records "et0_mm" in filled_fields,
+        # so the label comes from that record; an observed 0.0 stays "observed" (SIM-01).
+        if not et0_present:
+            et0_method = "hargreaves_fallback"
+        elif "et0_mm" in (day.get("filled_fields") or ()):
+            et0_method = GAP_FILL_METHOD
+        else:
+            et0_method = "observed"
 
         # GDD (Efficiency function — WOFOST)
         tmean = (tmax + tmin) / 2
@@ -626,6 +639,7 @@ async def simulate_wofost(
                 "biomass_g_m2": round(biomass, 1),
                 "etc_mm": round(etc, 2),
                 "et0_mm": round(et0, 2),
+                "et0_method": et0_method,
                 "kc": round(kc, 3),
                 "rain_mm": round(rain, 1),
                 "tmax": tmax,

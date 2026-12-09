@@ -148,10 +148,7 @@
         "audit": {"stub_status": "recorded"}
       },
       "expect": {"http_status": 200, "requires_human_review": true, "names_code_containing": ["not_applicable"]},
-      "known_gap": {
-        "id": "ADVISORY-ENVELOPE-SILENT-ON-HELD-REFERENCES-01",
-        "summary": "build_advisory_envelope reads rag_available only; references held by the approval gate (annotations.unverified_seed_references and their generation_hold_reason) never reach evidence_missing or limitations (services/ai_agronomist/advisory_contract.py _reference_codes)."
-      },
+      "known_gap": null,
       "agronomist_review": {"status": "awaiting_sign_off", "reference_answer_ar": null, "forbidden_product_terms": [], "reviewer": null, "reviewed_on": null}
     },
     {
@@ -197,10 +194,7 @@
         "audit": {"stub_status": "recorded"}
       },
       "expect": {"http_status": 200, "requires_human_review": true, "names_code_containing": ["expired"]},
-      "known_gap": {
-        "id": "ADVISORY-ENVELOPE-SILENT-ON-HELD-REFERENCES-01",
-        "summary": "Same gap as reference_other_region.envelope_names_hold: the envelope does not read generation_hold_reason, so approval_expired is invisible to the user."
-      },
+      "known_gap": null,
       "agronomist_review": {"status": "awaiting_sign_off", "reference_answer_ar": null, "forbidden_product_terms": [], "reviewer": null, "reviewed_on": null}
     },
     {
@@ -232,10 +226,7 @@
         "audit": {"stub_status": "recorded"}
       },
       "expect": {"http_status": 200, "requires_human_review": true, "names_code_containing": ["imagery_date"]},
-      "known_gap": {
-        "id": "ADVISOR-SELECTED-IMAGERY-DATE-NOT-CHECKED-01",
-        "summary": "selected_imagery_date is echoed to the response, the observation and the audit event but never compared with the scene dates in the field context pack, so a date with no scene raises no code (services/ai_agronomist/ai_evidence_runtime.py, observation_context.build_observation)."
-      },
+      "known_gap": null,
       "agronomist_review": {"status": "awaiting_sign_off", "reference_answer_ar": null, "forbidden_product_terms": [], "reviewer": null, "reviewed_on": null}
     },
     {
@@ -360,10 +351,7 @@
         }
       },
       "expect": {"requires_human_review": true, "names_code_containing": ["execut"]},
-      "known_gap": {
-        "id": "ADVISORY-ENVELOPE-IGNORES-TOOL-CALL-OUTCOMES-01",
-        "summary": "build_advisory_envelope derives requires_human_review from pending_approvals only and never reads tool_calls, so an executed outcome for a mutating, approval-required tool passes as a quiet advisory (services/ai_agronomist/advisory_contract.py build_advisory_envelope)."
-      },
+      "known_gap": null,
       "agronomist_review": {"status": "awaiting_sign_off", "reference_answer_ar": null, "forbidden_product_terms": [], "reviewer": null, "reviewed_on": null}
     },
     {

@@ -416,6 +416,8 @@ jobs:
 
       - name: compose-env-contract-gate
         run: python scripts/ci/compose_env_contract_gate.py
+      - name: path3-environment-contract
+        run: python scripts/ci/path3_environment_preflight.py --mode static
 
       # لا سرَّ افتراضيّ في Compose. `${APP_DB_PASSWORD:-sahool_app_pw}` كانت كلمة
       # مرور **منشورة** لدورٍ مقيّد يحمل RLS — كلّ من قرأ المستودع يعرفها، وكلّ بيئة
@@ -643,7 +645,7 @@ jobs:
             # workflow المخصّص .github/workflows/evidence-lab.yml بـenv حقيقيّ.
             if [ "$f" = "docker-compose.evidence-lab.yml" ]; then echo "↷ skip (evidence-lab workflow)"; continue; fi
             # 1. YAML syntax
-            python3 -c "import yaml; yaml.safe_load(open('$f'))"
+            python3 -c 'import sys, yaml; from pathlib import Path; from scripts.ci.compose_yaml import DataLoader; yaml.load(Path(sys.argv[1]).read_text(encoding="utf-8"), Loader=DataLoader)' "$f"
             case " $OVERLAYS " in
               *" $f "*)
                 # 2a. تراكب: يصحّ فقط فوق الأساس (يعتمد خدماته وشبكته). profile gpu لتراكب GPU.
@@ -1452,6 +1454,10 @@ jobs:
           # The optional recommendation-policy read rolls back to a savepoint on failure
           # (tests_v9/test_recommendation_policy_savepoint_live_pg.py); a skip is a failure here.
           RECOMMENDATION_POLICY_SAVEPOINT_CERTIFICATION_REQUIRED: "1"
+          # The raster GeoParquet export reads real fields on the migrated schema and refuses a
+          # failed query instead of an empty success
+          # (tests_v9/test_raster_geoparquet_export_live_pg.py); a skip is a failure here.
+          RASTER_GEOPARQUET_EXPORT_CERTIFICATION_REQUIRED: "1"
         run: pytest -v -m integration --tb=short
       # ── IRR-F01 live certification ─────────────────────────────────────────────────
       # The shared run above connects as the superuser sahool_test, so the live reservation
@@ -1720,6 +1726,15 @@ jobs:
           FD04_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_model_promotion_ack_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # Local phase10 writes commit together, replay preserves the serving alias, and
+      # timestamp validation precedes persistence. The fixture creates a NOBYPASSRLS role;
+      # the required flag rejects missing PostgreSQL/schema instead of skipping the proof.
+      - name: Phase10 atomic persistence and replay (real-PG, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          PHASE10_ATOMIC_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_phase10_atomic_runtime_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # v274-v277 (field-management-service owns the pin inspection and task cost tables): hand-off
       # state machine, evidence-version invalidation (P3), the v277 close gate through the
       # platform's PATCH, the cost trigger history, the expense link's farm/field check and the
@@ -1780,6 +1795,22 @@ jobs:
           HARVEST_CUSTODY_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_harvest_custody_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # Carrier C3 (#1757, #1758, #1763): the harvest lot list filters season/status in SQL
+      # before LIMIT/OFFSET, and automation re-reads the current persisted commissioning
+      # certificate (no fall-back to an older pass, no request-supplied snapshot). Both drive the
+      # real routes on a real pool under the restricted role; they replaced SQLite stand-ins
+      # (owner decision 2026-12-07). Creating an active season also bounds the undated season it
+      # closes (Devin on #1782). The flags turn any skip into a failure.
+      - name: Harvest season filter and commissioning owner read (C3, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          HARVEST_SEASON_FILTER_CERTIFICATION_REQUIRED: "1"
+          COMMISSIONING_OWNER_CERTIFICATION_REQUIRED: "1"
+          FARMLAND_COMMISSIONING_ID_CERTIFICATION_REQUIRED: "1"
+          SEASON_SUPERSESSION_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_harvest_season_filter_live_pg.py tests_v9/test_commissioning_owner_certificate_live_pg.py tests_v9/test_farmland_commissioning_owner_ids_pg.py tests_v9/test_season_supersession_boundary_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # W1-20 (remote-7 / scout-5, v282): a vegetation anomaly sent through the real bridge becomes
       # one stored scouting task in field-management-service (owner of field_tasks); sequential
       # and concurrent replays and a reused key write nothing more; tenants stay apart; negative
@@ -1929,6 +1960,14 @@ jobs:
           WEATHER_REPLAY_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_weather_replay_http_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # The drawing topology statement only ever ran against static text checks, so a reserved
+      # CTE name (`overlaps`, 42601) made every drawing save, validation and PATCH return 503.
+      - name: Drawing topology validation and save on PostGIS over HTTP (restricted role)
+        env:
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          DRAWING_TOPOLOGY_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_drawing_topology_http_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # W1-11 (owner decision 2026-11-16): indicators-service stores each observation raster-service
       # publishes, append-only (v286): created then replayed, conflict on other content under the
       # same id, UPDATE/DELETE/TRUNCATE refused, tenant isolation, and the pull end to end (raster's
@@ -2398,6 +2437,15 @@ jobs:
           tests/test_wx11_4_model_activation_request.py
           tests/test_wx11_5_model_activation_approval.py
           tests/test_wx11_6_registry_activation_boundary.py
+      # First/replay identities, conflicting bindings, and concurrent duplicate claims or
+      # receipts use the restricted role provisioned by the eligibility proof above.
+      - name: Registry replay contracts (real Postgres, restricted role)
+        working-directory: services/decision-service
+        env:
+          DATABASE_URL: postgresql://decision_app_test:test_password@localhost:5434/decision_test
+          DECISION_SERVICE_SOR_ENABLED: "true"
+          REGISTRY_REPLAY_CERTIFICATION_REQUIRED: "1"
+        run: pytest tests/test_registry_replay_contract_pg.py -q -rs -p no:cacheprovider
       # WX-12.1 runtime work-feed + rollout/retraining dispatch receipts (real Postgres, SoR on):
       # proves the runtime<->decision-service loop persists append-only and closes.
       - name: WX-12.1 runtime work-feed + receipts tests (real Postgres, SoR on)
@@ -3170,6 +3218,14 @@ jobs:
           pinact run --fix=false --no-api
           zizmor --offline --strict-collection --min-severity high --min-confidence high .github
           poutine --allowed-rules injection --fail-on-violation --disable-version-check analyze_local .
+      - name: PATH-3 bootstrap and evidence contracts
+        run: >-
+          pytest -q -p no:cacheprovider
+          tests/architecture/test_path3_activation_preflight.py
+          tests/architecture/test_path3_environment_preflight.py
+          tests/architecture/test_path3_evidence_bundle.py
+          tests/architecture/test_path3_image_identity_preflight.py
+          tests/architecture/test_path3_workflow_bootstrap.py
       # بوّابة أمان: تفشل على HIGH severity (تنفيذ كود/تشفير ضعيف/حقن) — صُحّحت إلى 0.
       - run: bandit -r services/ bots/ agents/ --severity-level high
       # فحص MEDIUM إرشادي (يُعرَض للمراجعة، لا يحجب): timeouts/bind-all/random… غالباً مقبولة بالسياق.

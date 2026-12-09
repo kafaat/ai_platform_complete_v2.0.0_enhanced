@@ -175,3 +175,76 @@ condition = "AND"
 regexTarget = "match"
 paths = ['''^tests_v9/test_open_meteo_key_scope\.py$''']
 regexes = ['''^customer-api\.open-meteo\.com:443/v1/forecast"$''']
+
+# Live deep-test fixes (#1764): the DT-02 test writes a synthetic 20-character `JWT_SECRET=`
+# value into a temporary repository to prove the secret guard now reads `.vars`/`.cfg`/
+# extensionless config. Made up for the test, never a credential; the PR-range history scan
+# re-reads commit 3b07748, so no later commit can clear it. Exact file AND exact value.
+[[rules.allowlists]]
+description = "Synthetic JWT_SECRET fixture in the DT-02 secret-guard test (#1764), not a credential"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^tests_v9/test_deeptest_runtime_fixes_20261206\.py$''']
+regexes = ['''^k3P9vQ2mZx7rT4wL8nB6$''']
+
+# Reviewed historical fixture/metadata false positives (2026-12-07).
+# Each exception requires the exact repository path AND the entire extracted
+# expression under generic-api-key. No directory, commit, or global exception.
+# scripts/ci/gitleaks_fixture_guard.py checks these with the real pinned scanner
+# and must still detect changed values, other paths, and other credential rules.
+
+[[rules.allowlists]]
+description = "Reviewed public soil-temperature layer identifier (21970339), frontend metadata"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^frontend/src/components/maphub/weather/weatherLayerDefinitions\.ts$''']
+regexes = ['''^key: 'soil_temperature_10_40cm'$''']
+
+[[rules.allowlists]]
+description = "Quoted keyless Open-Meteo test URL in decision history (e71fcd67), not a credential"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^sahool\-brain/decisions/ledger\.md$''']
+regexes = ['''^customer\-api\.open\-meteo\.com:443/v1/forecast`$''']
+
+[[rules.allowlists]]
+description = "Reviewed WaPOR readiness access-status text (3bf5ab16), not a credential"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^services/raster\-service/wapor_worldcereal\.py$''']
+regexes = ['''^access": "gismgr_v2_catalog $''']
+
+[[rules.allowlists]]
+description = "Reviewed public soil-temperature layer identifier (21970339), backend metadata"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^services/sahool\-platform/api/routers/weather\.py$''']
+regexes = ['''^key": "soil_temperature_10_40cm"$''']
+
+[[rules.allowlists]]
+description = "Reviewed KG PostgreSQL redaction canary (5095e1f8), not an operational credential"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^tests_v9/test_kg_postgres_backend_unit\.py$''']
+regexes = ['''^SECRET = "s3cr3t\-Passw0rd\-must\-never\-leak"$''']
+
+[[rules.allowlists]]
+description = "Reviewed MCP token-revocation fixture (9f9b86c2), only its exact test assignment"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^tests_v9/test_mcp_token_revocation\.py$''']
+regexes = ['''^SECRET = "s5\-mcp\-revocation\-test\-secret\-0123456789\-abcdefgh"$''']
+
+[[rules.allowlists]]
+description = "Reviewed Redis URL-substitution fixture (df5555b2 and b49c7d61), not a deployed password"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^tests_v9/test_redis_password_wiring\.py$''']
+regexes = ['''^_PASSWORD = "5f0c9e1ab3d24c7e8f6a1b2c3d4e5f60"$''']
+
+[[rules.allowlists]]
+description = "Reviewed consumer token-revocation fixture (2f551db3), only its exact test assignment"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^tests_v9/test_token_revocation_consumers\.py$''']
+regexes = ['''^SECRET = "s5\-revocation\-test\-secret\-0123456789\-abcdefghijklmnop"$''']

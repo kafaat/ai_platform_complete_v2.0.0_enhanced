@@ -1001,3 +1001,107 @@ async def test_a_row_rewritten_after_its_day_keeps_the_age_of_that_day(monkeypat
         fresh = await fetch_latest_ledger_row(live.admin, live.field_id)
         assert fresh["ledger_date"] == _today(), dict(fresh)
         assert float(fresh["age_hours"]) < 1.0, dict(fresh)
+
+
+async def test_reconciliation_http_obeys_farm_write_scope(monkeypatch):
+    """The owner route must not reconcile or replay another farm's run in the same tenant."""
+    import httpx
+    from api import farm_scope
+    from core.canonical_schemas import UserRole, UserSchema
+
+    monkeypatch.setenv(farm_scope.FLAG, "on")
+    async with Live(monkeypatch) as live:
+        main, *_ = _platform()
+        assert await live.admin.fetchval(
+            "SELECT to_regclass('public.farm_access_grants') IS NOT NULL"
+        ), "v287 is required for this farm-scope certification"
+        farm = f"reconcile-{uuid.uuid4().hex[:12]}"
+        await live.admin.execute(
+            "INSERT INTO farms (farm_id, tenant_id, name) VALUES ($1, $2::uuid, $1)",
+            farm,
+            live.tenant,
+        )
+        try:
+            await live.admin.execute(
+                "UPDATE fields SET farm_id=$1, irrigation_efficiency_pct=70 WHERE field_id=$2",
+                farm,
+                live.field_id,
+            )
+            run_id = await _seed_as_applied_run(live)
+            acting = {"user": _user(live.tenant, live.farmer)}
+            monkeypatch.setitem(
+                main.app.dependency_overrides, main.get_current_user, lambda: acting["user"]
+            )
+            denied = {"status": "blocked", "reason": "AS_APPLIED_RUN_NOT_FOUND"}
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=main.app, raise_app_exceptions=False),
+                base_url="http://platform",
+                timeout=60,
+            ) as http:
+
+                async def reconcile():
+                    response = await http.post(
+                        "/api/v1/irrigation/executions/reconcile", json={"run_id": run_id}
+                    )
+                    assert response.status_code == 200, response.text
+                    return response.json()
+
+                assert await reconcile() == denied
+                assert await _stored_reconciliation(live, run_id) is None
+                assert (
+                    await live.admin.fetchval(
+                        "SELECT count(*) FROM canonical_as_applied_irrigation_truths"
+                        " WHERE run_id=$1::uuid",
+                        run_id,
+                    )
+                    == 0
+                )
+                await live.admin.execute(
+                    "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"
+                    " VALUES ($1::uuid, $2, $3, 'test')",
+                    live.tenant,
+                    live.farmer,
+                    farm,
+                )
+                result = await reconcile()
+                assert result["status"] == "reconciled" and result["ledger_booked"] is True, result
+                assert (await reconcile())["idempotent_replay"] is True
+                await live.admin.execute(
+                    "UPDATE farm_access_grants SET is_active=false"
+                    " WHERE tenant_id=$1::uuid AND user_id=$2 AND farm_id=$3",
+                    live.tenant,
+                    live.farmer,
+                    farm,
+                )
+                assert await reconcile() == denied
+                acting["user"] = _user(live.other_tenant, live.farmer)
+                assert await reconcile() == denied
+                acting["user"] = _user(live.tenant, live.farmer)
+                await live.admin.execute(
+                    "UPDATE fields SET farm_id=NULL WHERE field_id=$1", live.field_id
+                )
+                # Farm-less fields are readable but not writable by non-owners under v287.
+                assert await reconcile() == denied
+                acting["user"] = UserSchema(
+                    user_id=live.farmer,
+                    tenant_id=live.tenant,
+                    role=UserRole.OWNER,
+                    name_ar="مالك",
+                )
+                assert (await reconcile())["idempotent_replay"] is True
+                # Preserve the existing flag-off behavior.
+                monkeypatch.setenv(farm_scope.FLAG, "off")
+                acting["user"] = _user(live.tenant, live.farmer)
+                assert (await reconcile())["idempotent_replay"] is True
+        finally:
+            await live.admin.execute(
+                "DELETE FROM farm_access_grants WHERE tenant_id=$1::uuid AND farm_id=$2",
+                live.tenant,
+                farm,
+            )
+            await live.admin.execute(
+                "UPDATE fields SET farm_id=NULL WHERE field_id=$1", live.field_id
+            )
+            await live.admin.execute(
+                "DELETE FROM farms WHERE tenant_id=$1::uuid AND farm_id=$2", live.tenant, farm
+            )

@@ -69,7 +69,7 @@
     },
     "sahool-raster-backfill-scan-worker": {
       "class": "polls_until_ready",
-      "anchor": "services/raster-service/backfill_scan_worker.py::loop_worker",
+      "anchor": "services/raster-service/backfill_scan_worker.py::_poll_loop",
       "via": "_connect"
     },
     "sahool-actuator-service": {

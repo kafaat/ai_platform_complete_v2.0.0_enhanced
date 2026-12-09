@@ -30,6 +30,37 @@ void main() {
     },
   );
 
+  test('ET₀ = 0 is a valid value, distinct from an empty field (UI-05)', () {
+    // The server accepts et0_mm=0.0 and the web sends it (a cloudy/cold day); only
+    // an empty field, a negative or a non-number is refused.
+    for (final zero in ['0', '٠', '0.0']) {
+      final r = buildPlanRequest(days: '2', et0: zero, kc: '1', rain: '0');
+      expect(r.error, isNull, reason: 'et0="$zero"');
+      final f = r.body!['forecast'] as List;
+      expect((f.first as Map)['et0_mm'], 0);
+    }
+    expect(
+      buildPlanRequest(days: '2', et0: '', kc: '1', rain: '0').error,
+      contains('ET₀'),
+    );
+    expect(
+      buildPlanRequest(days: '2', et0: '   ', kc: '1', rain: '0').error,
+      contains('ET₀'),
+    );
+    expect(
+      buildPlanRequest(days: '2', et0: '-0.5', kc: '1', rain: '0').error,
+      contains('ET₀'),
+    );
+    expect(
+      buildPlanRequest(days: '2', et0: 'abc', kc: '1', rain: '0').error,
+      contains('ET₀'),
+    );
+    expect(
+      buildPlanRequest(days: '2', et0: 'NaN', kc: '1', rain: '0').error,
+      contains('ET₀'),
+    );
+  });
+
   test('Arabic digits build one forecast day per requested day', () {
     final r = buildPlanRequest(
       days: '٣',

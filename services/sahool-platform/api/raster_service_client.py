@@ -348,6 +348,7 @@ async def latest_index_points(
     index: str = "ndvi",
     count: int = 1,
     timeout_s: float = 20.0,
+    common_mask: bool = False,
 ) -> list[dict[str, Any]] | None:
     """The ``count`` most recent observed points of one index for a field, newest first.
 
@@ -365,13 +366,25 @@ async def latest_index_points(
     ``timeout_s`` bounds the **whole** read (both raster calls together), so a raster that
     accepts connections but never answers costs the caller at most ``timeout_s``; running
     out of time is an outage (``None``), never "no observation".
+
+    ``common_mask=True`` (opt-in, F01) asks raster for ``common_mask=true``: each point keeps
+    raster's ``common_mask_mean`` (the mean over the pixels valid in every requested scene)
+    and carries ``common_mask`` = ``{status, reason, common_coverage_ratio,
+    min_common_coverage}`` from the response, or ``None`` when raster did not report one.
+    Comparing two dates on per-scene ``mean`` mixes a change of valid area with a change of
+    the field; the caller decides from that status whether a comparison exists.
     """
     import asyncio
 
     try:
         return await asyncio.wait_for(
             _latest_index_points_unbounded(
-                field_id, tenant_id=tenant_id, index=index, count=count, timeout_s=timeout_s
+                field_id,
+                tenant_id=tenant_id,
+                index=index,
+                count=count,
+                timeout_s=timeout_s,
+                common_mask=common_mask,
             ),
             timeout=timeout_s,
         )
@@ -386,6 +399,7 @@ async def _latest_index_points_unbounded(
     index: str,
     count: int,
     timeout_s: float,
+    common_mask: bool = False,
 ) -> list[dict[str, Any]] | None:
     from datetime import date as _date
 
@@ -424,7 +438,41 @@ async def _latest_index_points_unbounded(
         mean = _finite_mean(point)
         if day in wanted and mean is not None and day not in by_day:
             by_day[day] = {**point, "datetime": day, "mean": mean}
-    return [by_day[d] for d in sorted(by_day, reverse=True)][: max(1, count)]
+    selected = sorted(by_day, reverse=True)[: max(1, count)]
+    if not common_mask or not selected:
+        return [by_day[d] for d in selected]
+    # Devin on #1773: the spare dates only stand in for scenes raster could not read. Asking
+    # raster for a common mask over them as well lets its scene selection drop the newest
+    # readable scene to keep an older one, and the comparison then has no mask for the pair
+    # the caller asked about. So the mask is asked over the selected dates exactly.
+    try:
+        body = await raster_get_json(
+            f"/v1/fields/{field_id}/timeseries",
+            tenant_id=tenant_id,
+            params={"index": index, "dates": ",".join(selected), "common_mask": "true"},
+            timeout_s=timeout_s,
+        )
+    except Exception:  # noqa: BLE001 — outage is reported as None, never as "no data"
+        return None
+    raw = body.get("points") if isinstance(body, dict) else None
+    if not isinstance(raw, list):
+        return None
+    cm = body.get("common_mask")
+    mask_summary: dict[str, Any] | None = None
+    if isinstance(cm, dict):
+        mask_summary = {
+            k: cm.get(k)
+            for k in ("status", "reason", "common_coverage_ratio", "min_common_coverage")
+        }
+    masked: dict[str, dict[str, Any]] = {}
+    for point in raw:
+        if not isinstance(point, dict):
+            continue
+        day = str(point.get("datetime") or "")[:10]
+        mean = _finite_mean(point)
+        if day in selected and mean is not None and day not in masked:
+            masked[day] = {**point, "datetime": day, "mean": mean, "common_mask": mask_summary}
+    return [masked[d] for d in selected if d in masked]
 
 
 async def start_imagery_backfill(

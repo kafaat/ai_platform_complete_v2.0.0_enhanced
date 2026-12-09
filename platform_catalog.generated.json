@@ -5020,6 +5020,26 @@
     },
     {
       "approval_required": false,
+      "capability_id": "sahool-platform.calibration.fields.field_id",
+      "consumers": [
+        "frontend"
+      ],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "POST /api/v1/calibration/fields/{field_id}/irrigation-raw"
+      ],
+      "idempotency_required": false,
+      "kind": "command",
+      "owner": "sahool-platform",
+      "producer": "sahool-platform",
+      "required_context": [
+        "field",
+        "tenant"
+      ]
+    },
+    {
+      "approval_required": false,
       "capability_id": "sahool-platform.calibration.overrides.all",
       "consumers": [
         "frontend"
@@ -5050,25 +5070,6 @@
       ],
       "idempotency_required": false,
       "kind": "query",
-      "owner": "sahool-platform",
-      "producer": "sahool-platform",
-      "required_context": [
-        "tenant"
-      ]
-    },
-    {
-      "approval_required": false,
-      "capability_id": "sahool-platform.calibration.region.adapt",
-      "consumers": [
-        "frontend"
-      ],
-      "curated": false,
-      "derived_from": "route",
-      "entrypoints": [
-        "POST /api/v1/calibration/{region}/adapt"
-      ],
-      "idempotency_required": false,
-      "kind": "command",
       "owner": "sahool-platform",
       "producer": "sahool-platform",
       "required_context": [
@@ -5124,7 +5125,7 @@
       "derived_from": "route",
       "entrypoints": [
         "GET /api/v1/calibration/{region}/evidence/persisted",
-        "POST /api/v1/calibration/{region}/evidence"
+        "POST /api/v1/calibration/{region}/evidence/review"
       ],
       "idempotency_required": false,
       "kind": "mixed",
@@ -17904,7 +17905,7 @@
     "backend_components": 33,
     "capabilities": 844,
     "capabilities_approval_gated": 6,
-    "capabilities_field_scoped": 99,
+    "capabilities_field_scoped": 100,
     "capabilities_idempotent": 76,
     "capabilities_season_scoped": 10,
     "capabilities_tenant_scoped": 481,
@@ -17914,7 +17915,7 @@
     "indicator_products": 34,
     "ownership_conflicts": 0,
     "route_rows": 1179,
-    "ui_waivers": 53,
+    "ui_waivers": 54,
     "unique_method_path": 1056
   },
   "cross_service_duplicate_method_paths": [
@@ -18177,7 +18178,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "46bc20b71c6d12a37c55eacde71327cdf072f5214fd7be83940e79030d713194",
+  "fingerprint": "cd68b0b86b02e7c4fec9c2bc592ed1ecd07cba0f33166657a6e1e836f738926f",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18231,16 +18232,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1175,
+      "edge_count": 1237,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 47,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 644,
-        "ROUTES_TO": 82,
-        "WRITES": 395
+        "READS": 679,
+        "ROUTES_TO": 86,
+        "WRITES": 418
       }
     },
     "u3_wiring_ownership": {
@@ -18624,6 +18625,13 @@
       "owner": "sahool-platform",
       "tracking": "G14-LEARNING-REVIEW-UI",
       "waiver_id": "ui-waiver-053"
+    },
+    {
+      "endpoint": "/api/v1/calibration/fields/{field_id}/irrigation-raw",
+      "expires_on": "2027-01-31",
+      "owner": "sahool-platform",
+      "tracking": "CALIBRATION-REVIEW-AND-FIELD-RAW-ACTIVATION-HAVE-NO-UI-01",
+      "waiver_id": "ui-waiver-054"
     }
   ]
 }

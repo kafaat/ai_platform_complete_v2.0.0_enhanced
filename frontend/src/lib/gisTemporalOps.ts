@@ -212,7 +212,7 @@ export function coherenceFacts(r: CoherenceResult | undefined): OpFact[] {
 export interface WhatIfResult extends Disableable {
   field_id?: string;
   available?: boolean;
-  note_ar?: string;
+  note_ar?: string | null;
   error?: string;
   scenario?: string;
   baseline_yield_t_ha?: number | null;
@@ -226,6 +226,70 @@ export interface WhatIfResult extends Disableable {
   model_role?: string;
   season_complete?: boolean;
   progress_pct?: number | null;
+  /** نموذج المحرّك ومصدر الطقس كما سمّاهما الخادم (اختياريّان). */
+  model?: string | null;
+  data_source?: string | null;
+  weather_provenance?: WeatherProvenance | null;
+  weather_gap_filled?: boolean;
+  degraded?: boolean;
+}
+
+/** نَسَب الطقس كما يُرجِعه المحرّك (الحقول اختياريّة؛ لا يُفترَض الغائب). */
+export interface WeatherProvenance {
+  source?: string | null;
+  observed_days?: number | null;
+  gap_filled_days?: number | null;
+  last_weather_date?: string | null;
+  provider?: string | null;
+  model?: string | null;
+  source_kind?: string | null;
+}
+
+/** مُدخَلات المحاكاة التي تُعرِّف سياق النتيجة (نسخة بنيويّة من WhatIfInput في الهوك). */
+export interface WhatIfContext {
+  field_id: string;
+  crop?: string;
+  lat?: number | null;
+  lon?: number | null;
+  soil_type?: string;
+  planting_date?: string | null;
+  scenario?: string;
+}
+
+/** بصمة ثابتة لمُدخَلات المحاكاة (ترتيب مفاتيح ثابت؛ الغائب null) — تربط النتيجة بسياقها. */
+export function whatIfFingerprint(c: WhatIfContext): string {
+  return JSON.stringify([
+    c.field_id,
+    c.crop ?? null,
+    c.lat ?? null,
+    c.lon ?? null,
+    c.soil_type ?? null,
+    c.planting_date ?? null,
+    c.scenario ?? null,
+  ]);
+}
+
+/** تحذيرات التشغيل (note_ar مُقسَّمة كما جمعها الخادم بـ« · ») — تُعرَض مع النجاح أيضاً. */
+export function whatIfRunWarnings(r: WhatIfResult | undefined): string[] {
+  if (!r?.available || typeof r.note_ar !== 'string') return [];
+  return r.note_ar.split(' · ').map((n) => n.trim()).filter((n) => n !== '');
+}
+
+/** حقائق مصدر الطقس/النموذج لتشغيل ناجح — نصوص الخادم حرفيّاً؛ الغائب يُتخطّى. */
+export function whatIfWeatherFacts(r: WhatIfResult | undefined): OpFact[] {
+  if (!r?.available) return [];
+  const p = r.weather_provenance ?? null;
+  const facts: OpFact[] = [];
+  if (r.data_source) facts.push({ label: 'مصدر الطقس', value: r.data_source });
+  if (p?.provider) facts.push({ label: 'مزوّد الطقس', value: p.provider });
+  if (p?.model) facts.push({ label: 'نموذج الطقس', value: p.model });
+  if (p?.source_kind) facts.push({ label: 'نوع المصدر', value: p.source_kind });
+  if (p?.source) facts.push({ label: 'نَسَب الطقس', value: p.source });
+  if (typeof p?.gap_filled_days === 'number' && p.gap_filled_days > 0) {
+    facts.push({ label: 'أيّام مُستكمَلة', value: String(p.gap_filled_days) });
+  }
+  if (r.model) facts.push({ label: 'النموذج', value: r.model });
+  return facts;
 }
 
 /** حقائق المحاكاة: محصول خطّ الأساس/الإجراء + توفير الماء (كلّها من الخادم). */

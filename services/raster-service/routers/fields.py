@@ -14,12 +14,20 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
+import backfill_admission_policy as scan_policy
 import raster_http_policy as rhp
 import raster_security_context
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Query
 from fastapi.responses import Response
 from radiometry_containment import single_scene_detail as _radiometry_single_scene_detail
 from raster_available_dates import create_date_accumulator, select_available_dates, timeline_cutoff
+from raster_backfill_admission import (
+    OPTICAL_BACKFILL_INDICES,
+    admit_historical_backfill,
+    durable_cdse_admission,
+    layer_serves_timeseries,
+    refuse_inline_cdse_scenes,
+)
 from raster_field_runtime import (
     _REQ_TENANT,
     _TRANSPARENT_PNG,
@@ -80,12 +88,15 @@ from raster_field_runtime import (
     _write_tile_cache,
     logger,
     object_store,
+    read_resolved_grid,
     run_raster_io,
     tile_asset_revision,
+    tile_response_version,
     tilejson_asset_version,
 )
 from raster_http_policy import TENANT_PRIVATE_IMAGE_HEADERS, requested_dates, validate_xyz
 from raster_indicator_product import eligible_observation_product
+from stac_search import stac_search_element84 as _stac_search_element84
 
 router = APIRouter()
 
@@ -290,6 +301,7 @@ async def field_historical_backfill(
     _require_service_token(x_agent_token)
     await _require_field_tenant(field_id)
 
+    tenant_id = _authenticated_tenant(req.tenant_id)
     if not req.indices:
         raise HTTPException(400, "indices مطلوبة")
     source = (req.source or "sentinel-2").strip().lower().replace("_", "-")
@@ -315,36 +327,7 @@ async def field_historical_backfill(
                 f"ثم اشتقها محلياً مع الطقس/NDVI: {non_direct}",
             )
     else:
-        unsupported = [
-            i.value
-            for i in req.indices
-            if i
-            not in {
-                IndicatorKind.ndvi,
-                IndicatorKind.ndmi,
-                IndicatorKind.savi,
-                IndicatorKind.evi,
-                IndicatorKind.gndvi,
-                IndicatorKind.ndre,
-                IndicatorKind.reci,
-                IndicatorKind.gci,
-                IndicatorKind.arvi,
-                IndicatorKind.sipi,
-                IndicatorKind.nbr,
-                IndicatorKind.ccci,
-                IndicatorKind.vari,
-                IndicatorKind.gli,
-                IndicatorKind.bsi,
-                IndicatorKind.msi,
-                IndicatorKind.msavi,
-                # طبقات مائيّة/ملوحة Sentinel-2 ظاهرة في MapHub ويجب أن تُحفظ تاريخياً عند طلبها.
-                IndicatorKind.ndwi,
-                IndicatorKind.ndsi,
-                # الصورة الخام (truecolor) تُحفَظ الآن كـCOG RGBA (مسار precomputed مخصّص)
-                # فتُقبَل في الـbackfill — فيخدمها /tiles المحفوظ للحقول المُجهَّزة.
-                IndicatorKind.truecolor,
-            }
-        ]
+        unsupported = [i.value for i in req.indices if i not in OPTICAL_BACKFILL_INDICES]
         if unsupported:
             raise HTTPException(400, f"مؤشّرات غير مناسبة للـbackfill البصري: {unsupported}")
 
@@ -360,10 +343,12 @@ async def field_historical_backfill(
     # run_id فوراً بلا مسح STAC في مسار الطلب (يتفادى مهلة proxy 60s على النوافذ
     # الطويلة). عامل الفحص يمسح ويجدول لاتزامنيّاً بمفتاح idempotency. dry_run يبقى
     # متزامناً (معاينة). فشل الإنشاء (لا جدول) ⇒ تدهور لطيف للمسار المتزامن أدناه.
+    inline_scan = not req.dry_run and not is_landsat_thermal
+    provider, stamp = await admit_historical_backfill(tenant_id, inline_scan=inline_scan)
     if _async_backfill_enabled() and not req.dry_run:
         import db_persist as _dbp
 
-        _async_tenant = _authenticated_tenant(req.tenant_id)  # P0-1: سياق مُصادَق فقط
+        _async_tenant = tenant_id
         run_id = await _dbp.insert_backfill_run(
             tenant_id=str(_async_tenant) if _async_tenant else None,
             field_id=field_id,
@@ -378,6 +363,7 @@ async def field_historical_backfill(
             apply_cloud_mask=req.apply_cloud_mask,
             limit_per_month=req.limit_per_month,
             source="landsat-thermal" if is_landsat_thermal else "sentinel-2",
+            admission_plan=scan_policy.pending_catalog(provider, stamp) if provider else None,
         )
         if run_id is not None:
             logger.info(
@@ -414,22 +400,24 @@ async def field_historical_backfill(
     selected_scenes: list[dict] = []
     monthly: list[dict] = []
     for w_start, w_end in windows:
+        w_from, w_to = w_start.strftime("%Y-%m-%dT00:00:00Z"), w_end.strftime("%Y-%m-%dT23:59:59Z")
+        limit = max(24, req.limit_per_month * 6)
         if is_landsat_thermal:
             search = await _stac_search_landsat_unique(
-                bbox,
-                w_start.strftime("%Y-%m-%dT00:00:00Z"),
-                w_end.strftime("%Y-%m-%dT23:59:59Z"),
-                req.max_cloud_pct,
-                limit=max(24, req.limit_per_month * 6),
+                bbox, w_from, w_to, req.max_cloud_pct, limit=limit
             )
+        elif provider == "element84":
+            # The live gate selected Earth Search. Pin this inline call to that channel;
+            # a later gate flip must not launch CDSE from a synchronous request.
+            search = await _stac_search_element84(bbox, w_from, w_to, req.max_cloud_pct, limit)
         else:
             try:
                 search = await _stac_search(
                     bbox,
-                    w_start.strftime("%Y-%m-%dT00:00:00Z"),
-                    w_end.strftime("%Y-%m-%dT23:59:59Z"),
+                    w_from,
+                    w_to,
                     req.max_cloud_pct,
-                    limit=max(24, req.limit_per_month * 6),
+                    limit=limit,
                     geometry=clip,  # CDSE catalog يستعمل intersects للقصّ الدقيق على الحقل
                 )
             except TypeError as e:
@@ -437,13 +425,8 @@ async def field_historical_backfill(
                     raise
                 # توافق اختبارات/بدائل قديمة monkeypatch لا تقبل geometry. الإنتاج يستخدم
                 # التوقيع الجديد، وهذا fallback لا يغيّر المسار الحقيقي.
-                search = await _stac_search(
-                    bbox,
-                    w_start.strftime("%Y-%m-%dT00:00:00Z"),
-                    w_end.strftime("%Y-%m-%dT23:59:59Z"),
-                    req.max_cloud_pct,
-                    limit=max(24, req.limit_per_month * 6),
-                )
+                search = await _stac_search(bbox, w_from, w_to, req.max_cloud_pct, limit=limit)
+        refuse_inline_cdse_scenes(search, inline_scan=inline_scan)
         items = _select_backfill_scenes_by_policy(
             search.get("items", []),
             indices=[i.value for i in req.indices],
@@ -462,7 +445,6 @@ async def field_historical_backfill(
 
     job_ids: list[str] = []
     scheduled: list[dict] = []
-    tenant_id = _authenticated_tenant(req.tenant_id)  # P0-1: سياق مُصادَق فقط
     # FINDING-009: استمرار المشاهد المُختارة في stac_item_registry (خلفيّة، best-effort).
     if not req.dry_run and tenant_id and selected_scenes:
         background_tasks.add_task(
@@ -691,6 +673,7 @@ async def field_process_date(
     """
     _require_service_token(x_agent_token)
     await _require_field_tenant(field_id)
+    tenant = _authenticated_tenant(req.tenant_id)  # P0-1: سياق مُصادَق فقط، لا تجاوز من الجسم
 
     # قاعدة T10: الهندسة المخزّنة عند غياب الجسم؛ مضلّع الجسم فقط إن احتوته (وإلّا 400).
     clip, revision = await _clip_on_stored_field(field_id, req)
@@ -706,7 +689,6 @@ async def field_process_date(
 
     import db_persist as _dbp
 
-    tenant = _authenticated_tenant(req.tenant_id)  # P0-1: سياق مُصادَق فقط، لا تجاوز من الجسم
     result = await _dbp.enqueue_single_scene_process(
         tenant_id=str(tenant) if tenant else None,
         field_id=field_id,
@@ -723,6 +705,8 @@ async def field_process_date(
             503,
             "تعذّرت جدولة معالجة التاريخ (تحقّق من ترحيل v144/v213 أو القاعدة)؛ لم تُجدوَل معالجة.",
         )
+    if result.get("status") == "scan_unavailable":
+        raise HTTPException(503, scan_policy.refusal(result["reason"]))
     if result.get("status") == "radiometry_unresolved":  # محجوبٌ دائماً — لا «مجدول»
         raise HTTPException(422, _radiometry_single_scene_detail(result))
     logger.info(
@@ -779,21 +763,21 @@ async def create_field_geometry_version(
 async def export_field_analytics_geoparquet(
     req: GeoParquetExportRequest, x_agent_token: str = Header(None)
 ):
-    """Export field analytics as GeoParquet when optional deps exist, else NDJSON.
-
-    GeoParquet requires pyarrow/shapely/geopandas in the production image. The
-    fallback writes an explicit NDJSON file instead of mislabeling a non-GeoParquet
-    artifact.
-    """
+    """GeoParquet if pyarrow/shapely/geopandas are installed, else an honestly labelled NDJSON."""
     _require_service_token(x_agent_token)
     tenant_id = _authenticated_tenant(req.tenant_id)  # P0-1: سياق مُصادَق فقط
     import json as _json
 
     import db_persist
 
-    rows = await db_persist.fetch_field_analytics_for_export(
-        tenant_id=tenant_id, field_ids=req.field_ids
-    )
+    try:
+        rows = await db_persist.fetch_field_analytics_for_export(
+            tenant_id=tenant_id,
+            field_ids=req.field_ids,
+            include_raster_assets=req.include_raster_assets,
+        )
+    except db_persist.AnalyticsExportUnavailable as e:
+        raise HTTPException(503, "تعذّر قراءة الحقول للتصدير — أعد المحاولة لاحقاً") from e
     safe_name = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in req.output_name)
     out_dir = os.path.join(_upload_dir(), "exports", str(tenant_id or "unknown"))
     os.makedirs(out_dir, exist_ok=True)
@@ -874,6 +858,9 @@ async def process_cdse(
     owner = raster_security_context.job_owner_tenant(req.tenant_id)
     # T10: الهندسة/المستأجر من سجلّ الحقل المخزّن لا من الجسم — تُقصّ الطبقات وتُنسَب لمالكها.
     req = await _cdse_request_on_stored_field(field_id, req, owner)
+    if (admitted := await durable_cdse_admission(owner, field_id, req, gate_decision)) is not None:
+        return admitted
+    # DB-less development only. No durable receipt or recovery guarantee.
     job_id = f"cdse_{uuid.uuid4().hex[:12]}"
     _jobs.set(job_id, _cdse_job_record(job_id, owner, req, gate_decision))
     background_tasks.add_task(_run_cdse_processing, job_id, field_id, req)
@@ -882,6 +869,7 @@ async def process_cdse(
         "available": True,
         "queued": True,
         "job_id": job_id,
+        "durable": False,
         "status": JobStatus.pending,
         "indicators": list(req.indicators),
         "note": "معالجة CDSE خلفيّة — استعلم /v1/jobs/{job_id} (cdse_results + cdse_failed).",
@@ -908,7 +896,7 @@ async def field_indicator_grid(
 
     layer = await _resolve_field_layer(field_id, index, date)
     if layer is not None:
-        real = await run_raster_io(_grid_from_cog, layer, out_index, date, grid)  # R9
+        _, real = await read_resolved_grid(layer, field_id, out_index, date, grid, _grid_from_cog)
         if real is not None:
             return real
 
@@ -964,7 +952,9 @@ async def field_indicator_observation_bundle(
         if layer is None:
             unavailable[public_name] = "product_unavailable"
             continue
-        result = await run_raster_io(_grid_from_cog, layer, _display_index(public_name), date, grid)
+        layer, result = await read_resolved_grid(
+            layer, field_id, _display_index(public_name), date, grid, _grid_from_cog
+        )
         if (product := eligible_observation_product(result)) is None:
             unavailable[public_name] = "product_quality_unavailable"
             continue
@@ -1104,7 +1094,9 @@ async def field_prescription(
                 "date": req.date,
             },
         )
-    grid_resp = await run_raster_io(_grid_from_cog, layer, req.index, req.date, req.grid)
+    layer, grid_resp = await read_resolved_grid(
+        layer, field_id, req.index, req.date, req.grid, _grid_from_cog
+    )
     if grid_resp is None:
         raise HTTPException(
             424,
@@ -1247,12 +1239,14 @@ async def field_timeseries(
         seen: set[str] = set()
         for lid in _field_layers.get(field_id, []):
             lyr = _layers.get(lid)
-            if not lyr or not lyr.get("cog_url") or lyr.get("index") != index:
+            if not layer_serves_timeseries(lyr, index, _REQ_TENANT.get()):
                 continue
             d = lyr.get("acquisition_date")
             if d:
                 seen.add(str(d)[:10])
-        if not seen:
+        # A cached historical day does not exhaust the durable date index: a
+        # different worker can publish a later acquisition between two requests.
+        if not seen or index == "ndvi":
             try:
                 import db_persist
 
@@ -1323,8 +1317,10 @@ async def field_tile(
             key = _tile_cache_key(field_id, index, resolved_date, z, x, y, tenant, v=version)
             cache_path = key if cacheable else None  # remote, unrevisioned ⇒ no cache
             headers = {**TENANT_PRIVATE_IMAGE_HEADERS, "X-Sahool-Tile-Date": resolved_date}
-            headers["X-Sahool-Tile-Version"] = v or version
-            if date == "latest" or not v or cache_path is None:
+            headers["X-Sahool-Tile-Version"], no_cache = tile_response_version(
+                layer, index, date, v, version, cache_path
+            )
+            if no_cache:
                 headers["Cache-Control"] = "private, no-cache"
             cached_png = _read_tile_cache(cache_path) if cache_path else None
             if cached_png:

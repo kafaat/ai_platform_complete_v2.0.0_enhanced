@@ -15,6 +15,14 @@ _ALLOWED = {
 }
 
 
+def _identity_key(table):
+    return "visual_observation_id" if table == "soil_visual_observations" else "product_id"
+
+
+def _product(row, table):
+    return {**decode_jsonb_object(row["payload"]), _identity_key(table): row["stored_id"]}
+
+
 async def _tenant(conn, tenant_id):
     await conn.execute("SELECT set_config('app.current_tenant_id',$1,true)", tenant_id)
 
@@ -34,14 +42,17 @@ async def save(
 ):
     if (table, id_column) not in _ALLOWED:
         raise ValueError("unsupported_p3_table")
+    identity_key = _identity_key(table)
+    payload = {**payload, identity_key: product_id}
     async with pool.acquire() as c:
         async with c.transaction():
             await _tenant(c, tenant_id)
             row = await c.fetchrow(
-                f"""INSERT INTO {table}({id_column},tenant_id,field_id,product_type,version,identity_hash,payload)
+                f"""INSERT INTO {table} AS stored({id_column},tenant_id,field_id,product_type,version,identity_hash,payload)
         VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)
         ON CONFLICT(tenant_id,field_id,product_type,version,identity_hash)
-        DO UPDATE SET payload=EXCLUDED.payload,updated_at=now() RETURNING payload""",
+        DO UPDATE SET payload=jsonb_set(EXCLUDED.payload,'{{{identity_key}}}',to_jsonb(stored.{id_column})),
+        updated_at=now() RETURNING {id_column} AS stored_id,payload""",
                 product_id,
                 tenant_id,
                 field_id,
@@ -50,18 +61,19 @@ async def save(
                 identity_hash,
                 json.dumps(payload),
             )
-            return decode_jsonb_object(row["payload"])
+            return _product(row, table)
 
 
 async def latest(pool, *, table, tenant_id, field_id):
-    if table not in {x[0] for x in _ALLOWED}:
+    id_column = dict(_ALLOWED).get(table)
+    if id_column is None:
         raise ValueError("unsupported_p3_table")
     async with pool.acquire() as c:
         async with c.transaction():
             await _tenant(c, tenant_id)
             row = await c.fetchrow(
-                f"SELECT payload FROM {table} WHERE tenant_id=$1 AND field_id=$2 ORDER BY updated_at DESC,created_at DESC LIMIT 1",
+                f"SELECT {id_column} AS stored_id,payload FROM {table} WHERE tenant_id=$1 AND field_id=$2 ORDER BY updated_at DESC,created_at DESC LIMIT 1",
                 tenant_id,
                 field_id,
             )
-            return decode_jsonb_object(row["payload"]) if row else None
+            return _product(row, table) if row else None

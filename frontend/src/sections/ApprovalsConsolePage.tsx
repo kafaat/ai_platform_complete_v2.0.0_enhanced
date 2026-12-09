@@ -5,12 +5,13 @@ import {
   usePendingAgentApprovals, useDecideAgentApproval, useDispatchDecisions,
   useDecisionReviewQueue, useReviewDecisionCandidate,
 } from '../hooks/useApi';
-import { useAuthStore } from '../hooks/useAuth';
+import { useAuthStore, useAuthSessionQueryIdentity } from '../hooks/useAuth';
 import { can } from '../lib/permissions';
 import {
   approvalKey, candidateEvidenceSummary, newReviewIdempotencyKey, paramsSummary,
   pendingDispatchDecisions, riskColor,
 } from '../lib/approvalsConsole';
+import { httpStatusOf } from '../lib/decisionDeep';
 import { dispatchStateColor, dispatchStateLabel } from '../lib/decisionRuntime';
 import { T } from '../components/ds';
 import DecisionEvidencePanel from '../components/approvals/DecisionEvidencePanel';
@@ -18,18 +19,22 @@ import DecisionEvidencePanel from '../components/approvals/DecisionEvidencePanel
 /** كونسول الموافقات الموحَّد (آخر طبقة partial في سجلّ التغطية): طلبات أدوات وكيل
  *  AI المعلّقة (v58: لا mutating بلا موافقة بشريّة) + قرارات التوزيع المنتظِرة موافقة.
  *  صدق: الموافِق المسجَّل هويّة البوّابة الموثوقة (SEC-3.1) لا الـbody؛ الاعتماد هنا
- *  لا ينفّذ الأداة — التنفيذ على خدمة النطاق المالكة بعد التخويل. owner/manager فقط. */
+ *  لا ينفّذ الأداة — التنفيذ على خدمة النطاق المالكة بعد التخويل. قرارات التوزيع ومراجعة المرشّحات تبقى في نطاق الإدارة. */
 export default function ApprovalsConsolePage() {
+  const identity = useAuthSessionQueryIdentity();
+  return <ApprovalsConsole key={JSON.stringify(identity)} />;
+}
+
+function ApprovalsConsole() {
   const { user } = useAuthStore();
-  // قدرة دقيقة: البتّ في الموافقات فعلٌ `approve` (لا مجرّد canManage الخشنة) —
-  // يُبقي العتبة عند مدير/مالك لكن يُصرّح بالنيّة (إقرار لا «إدارة عامّة»).
-  const allowed = can(user?.role, 'approve', 'approval');
+  const allowed = can(user?.role, 'approve', 'agent-tool');
+  const management = can(user?.role, 'approve', 'approval');
   const qc = useQueryClient();
 
   const approvalsQ = usePendingAgentApprovals(allowed);
-  const decisionsQ = useDispatchDecisions(allowed);
+  const decisionsQ = useDispatchDecisions(management);
   const decideM = useDecideAgentApproval();
-  const reviewQueueQ = useDecisionReviewQueue(allowed);
+  const reviewQueueQ = useDecisionReviewQueue(management);
   const reviewM = useReviewDecisionCandidate();
   const [rowStates, setRowStates] = useState<Record<string, string>>({});
   const [reviewReasons, setReviewReasons] = useState<Record<string, string>>({});
@@ -39,19 +44,23 @@ export default function ApprovalsConsolePage() {
   if (!allowed) {
     return (
       <div className="p-4 text-sm" style={{ color: T.muted }}>
-        هذه الصفحة مقصورة على المالك/المدير — دورك الحاليّ لا يخوّل البتّ في الموافقات.
+        دورك الحاليّ لا يخوّل البتّ في موافقات أدوات المستشار.
       </div>
     );
   }
 
-  const pending = approvalsQ.data?.pending ?? [];
-  const pendingDispatch = pendingDispatchDecisions(decisionsQ.data?.decisions);
+  const readStatus = httpStatusOf(approvalsQ.error);
+  const accessDenied = readStatus === 401 || readStatus === 403;
+  const pending = accessDenied ? [] : approvalsQ.data?.pending ?? [];
+  const dispatchStatus = httpStatusOf(decisionsQ.error);
+  const dispatchDenied = dispatchStatus === 401 || dispatchStatus === 403;
+  const pendingDispatch = dispatchDenied ? [] : pendingDispatchDecisions(decisionsQ.data?.decisions);
 
   const decide = (approval: (typeof pending)[number], decision: 'approve' | 'deny') => {
     const key = approvalKey(approval);
     setRowStates((s) => ({ ...s, [key]: 'sending' }));
     decideM.mutate(
-      { approval, decision, reason: decision === 'deny' ? 'denied_by_manager' : undefined },
+      { approval, decision, reason: decision === 'deny' ? 'denied_by_user' : undefined },
       {
         onSuccess: () => {
           setRowStates((s) => ({ ...s, [key]: decision === 'approve' ? 'approved' : 'denied' }));
@@ -107,7 +116,7 @@ export default function ApprovalsConsolePage() {
 
 
       {/* WX-10.8 — authoritative decision candidates */}
-      <section className="rounded-2xl border p-3" style={{ borderColor: T.line, background: 'rgba(2,6,23,.35)' }}>
+      {management && <section className="rounded-2xl border p-3" style={{ borderColor: T.line, background: 'rgba(2,6,23,.35)' }}>
         <div className="inline-flex items-center gap-2 text-sm font-bold mb-2" style={{ color: T.ink }}>
           <ClipboardCheck className="w-4 h-4 text-violet-300" aria-hidden="true" /> مرشّحات القرار بانتظار المراجعة
           <span className="text-[11px] font-normal" style={{ color: T.faint }}>· {reviewQueueQ.data?.count ?? '—'}</span>
@@ -176,17 +185,24 @@ export default function ApprovalsConsolePage() {
         <div className="mt-2 text-[10px]" style={{ color: T.faint }}>
           الانتقال وحفظ سجل المراجعة مملوكان لـdecision-service؛ هذه الشاشة لا تنشئ مهمة ولا dispatch ولا أمر معدّة.
         </div>
-      </section>
+      </section>}
 
       {/* طلبات أدوات وكيل AI */}
       <section className="rounded-2xl border p-3" style={{ borderColor: T.line, background: 'rgba(2,6,23,.35)' }}>
         <div className="inline-flex items-center gap-2 text-sm font-bold mb-2" style={{ color: T.ink }}>
           <Bot className="w-4 h-4 text-emerald-300" aria-hidden="true" /> طلبات وكيل الذكاء المعلّقة
-          <span className="text-[11px] font-normal" style={{ color: T.faint }}>· {approvalsQ.data?.count ?? '—'}</span>
+          <span className="text-[11px] font-normal" style={{ color: T.faint }}>· {approvalsQ.isError ? '—' : approvalsQ.data?.count ?? '—'}</span>
         </div>
+        {approvalsQ.isError && (
+          <div role="alert">
+            {accessDenied ? 'رُفض الوصول إلى قائمة الموافقات.' : 'تعذّرت قراءة قائمة الموافقات.'}
+            {pending.length > 0 && ' الطلبات المعروضة من آخر قراءة ناجحة وهي للعرض فقط.'}
+            {' '}<button type="button" onClick={() => void approvalsQ.refetch()}>إعادة القراءة</button>
+          </div>
+        )}
         {approvalsQ.isLoading ? (
           <div className="text-[11px]" style={{ color: T.faint }}>جارٍ القراءة…</div>
-        ) : approvalsQ.data?.disabled ? (
+        ) : approvalsQ.isError && pending.length === 0 ? null : approvalsQ.data?.disabled ? (
           <div className="text-[11px]" style={{ color: T.muted }}>خدمة الوكيل غير متاحة في هذه البيئة.</div>
         ) : pending.length === 0 ? (
           <div className="text-[11px]" style={{ color: T.muted }}>لا طلبات معلّقة — كلّ أدوات الوكيل الحسّاسة بُتَّ فيها.</div>
@@ -208,14 +224,14 @@ export default function ApprovalsConsolePage() {
                     <span role="status" style={{ color: state === 'approved' ? '#86efac' : '#fca5a5' }}>
                       {state === 'approved' ? 'اعتُمد' : 'رُفض'} — التنفيذ على خدمة النطاق بعد التخويل
                     </span>
-                  ) : state === 'failed' ? (
-                    <span role="status" style={{ color: '#fdba74' }}>تعذّر الحفظ — أعد المحاولة</span>
                   ) : (
                     <>
+                      {state === 'failed' && <span role="alert">تعذّر تأكيد الحفظ. تحقّق من حالة الطلب قبل المحاولة مجدداً.</span>}
+                      {a.requested_by != null && a.requested_by === String(user?.id) && <span>يتطلّب اعتماد طلبك مراجعاً آخر.</span>}
                       <button
                         type="button"
                         onClick={() => decide(a, 'approve')}
-                        disabled={state === 'sending'}
+                        disabled={approvalsQ.isError || state === 'sending' || user?.id == null || a.requested_by === String(user.id)}
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg font-semibold disabled:opacity-50"
                         style={{ border: '1px solid #14532d', color: '#86efac', background: 'rgba(15,23,42,.45)' }}
                       >
@@ -224,7 +240,7 @@ export default function ApprovalsConsolePage() {
                       <button
                         type="button"
                         onClick={() => decide(a, 'deny')}
-                        disabled={state === 'sending'}
+                        disabled={approvalsQ.isError || state === 'sending'}
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg font-semibold disabled:opacity-50"
                         style={{ border: '1px solid #7c2d12', color: '#fca5a5', background: 'rgba(15,23,42,.45)' }}
                       >
@@ -243,15 +259,24 @@ export default function ApprovalsConsolePage() {
       </section>
 
       {/* قرارات التوزيع بانتظار موافقة */}
-      <section className="rounded-2xl border p-3" style={{ borderColor: T.line, background: 'rgba(2,6,23,.35)' }}>
+      {management && <section className="rounded-2xl border p-3" style={{ borderColor: T.line, background: 'rgba(2,6,23,.35)' }}>
         <div className="inline-flex items-center gap-2 text-sm font-bold mb-2" style={{ color: T.ink }}>
           <GitBranch className="w-4 h-4 text-sky-300" aria-hidden="true" /> قرارات التوزيع المنتظِرة موافقة
-          <span className="text-[11px] font-normal" style={{ color: T.faint }}>· {pendingDispatch.length}</span>
+          <span className="text-[11px] font-normal" style={{ color: T.faint }}>· {decisionsQ.isSuccess && !decisionsQ.data.disabled ? pendingDispatch.length : '—'}</span>
         </div>
-        {decisionsQ.data?.disabled ? (
+        {decisionsQ.isError && (
+          <div role="alert">
+            {dispatchDenied ? 'لا توجد صلاحية قراءة قرارات التوزيع.' : 'تعذّرت قراءة قرارات التوزيع.'}
+            {pendingDispatch.length > 0 && ' القرارات المعروضة من آخر قراءة ناجحة وهي للعرض فقط.'}
+            {' '}<button type="button" onClick={() => void decisionsQ.refetch()}>إعادة قراءة القرارات</button>
+          </div>
+        )}
+        {decisionsQ.isLoading ? (
+          <div className="text-[11px]" style={{ color: T.faint }}>جارٍ قراءة قرارات التوزيع…</div>
+        ) : decisionsQ.isError && pendingDispatch.length === 0 ? null : decisionsQ.data?.disabled ? (
           <div className="text-[11px]" style={{ color: T.muted }}>موزِّع القرار غير مُفعَّل (SAHOOL_DECISION_DISPATCH).</div>
         ) : pendingDispatch.length === 0 ? (
-          <div className="text-[11px]" style={{ color: T.muted }}>لا قرارات منتظِرة — كلّ القرارات المحروسة إمّا جاهزة أو محجوبة.</div>
+          <div className="text-[11px]" style={{ color: T.muted }}>لا قرارات منتظِرة للموافقة في القائمة الحالية.</div>
         ) : (
           <div className="flex flex-col gap-1.5">
             {pendingDispatch.slice(0, 10).map((d) => (
@@ -269,7 +294,7 @@ export default function ApprovalsConsolePage() {
         <div className="mt-2 text-[10px]" style={{ color: T.faint }}>
           جمع موافقات التوزيع يمرّ عبر مسار evaluate/execute المحروس — هذه القائمة رقابيّة (من يقرأها يعرف ما ينتظر البتّ).
         </div>
-      </section>
+      </section>}
     </div>
   );
 }

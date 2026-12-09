@@ -124,11 +124,32 @@ class IndicatorReading {
   final bool estimated;
 }
 
-/// حالة الصحّة كما يصنّفها الخادم (health.status/label_ar).
+/// تصنيف الغطاء كما يُصدره الخادم (health.*). خدمة الغطاء تُعلن صراحةً أنّ تصنيف
+/// NDVI وحده **خضرة غطاء** لا حكم صحّة (`semantics=canopy_greenness`،
+/// `agronomic_health_assessed=false` مع سبب الامتناع وملاحظة عربيّة). كانت هذه الحقول
+/// تُسقَط فيُعرض التصنيف تحت «صحّة الغطاء» — قرار المالك 2026-12-05 (R1 AG-05).
 class HealthLabel {
-  const HealthLabel({required this.status, required this.labelAr});
+  const HealthLabel({
+    required this.status,
+    required this.labelAr,
+    this.semantics,
+    this.noteAr,
+    this.abstentionReason,
+    this.agronomicHealthAssessed,
+  });
   final String status; // excellent/good/fair/poor/critical
   final String labelAr;
+
+  /// canopy_greenness | canopy_greenness_and_moisture_index | null (خادم أقدم).
+  final String? semantics;
+  final String? noteAr;
+  final String? abstentionReason;
+  final bool? agronomicHealthAssessed;
+
+  /// true حين يقول الخادم إنّ التصنيف ليس حكم صحّة زراعيّاً.
+  bool get isGreennessOnly =>
+      agronomicHealthAssessed == false ||
+      (semantics?.startsWith('canopy_greenness') ?? false);
 }
 
 /// لقطة المؤشّرات الحاليّة لحقل.
@@ -187,9 +208,18 @@ class IndicatorSnapshot {
       final label = h['label_ar'];
       final status = h['status'];
       if (label is String && label.isNotEmpty) {
+        final semantics = h['semantics'];
+        final note = h['note_ar'];
+        final abstention = h['abstention_reason'];
+        final assessed = h['agronomic_health_assessed'];
         health = HealthLabel(
           status: status is String ? status : '',
           labelAr: label,
+          semantics: semantics is String && semantics.isNotEmpty ? semantics : null,
+          noteAr: note is String && note.isNotEmpty ? note : null,
+          abstentionReason:
+              abstention is String && abstention.isNotEmpty ? abstention : null,
+          agronomicHealthAssessed: assessed is bool ? assessed : null,
         );
       }
     }

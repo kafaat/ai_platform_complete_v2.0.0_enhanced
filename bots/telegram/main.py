@@ -710,6 +710,7 @@ async def process_crop(message: Message, state: FSMContext):
 
 
 @router.message(F.text == "📊 صحة الحقل")
+@router.message(Command("ndvi"))
 async def cmd_ndvi(message: Message):
     """Request NDVI report."""
     user_id = message.from_user.id
@@ -746,6 +747,7 @@ async def cmd_ndvi(message: Message):
 
 
 @router.message(F.text == "🌤️ الطقس")
+@router.message(Command("weather"))
 async def cmd_weather(message: Message):
     """Get weather forecast."""
     user_id = message.from_user.id
@@ -763,6 +765,7 @@ async def cmd_weather(message: Message):
 
 
 @router.message(F.text == "🐛 تشخيص آفة")
+@router.message(Command("pest"))
 async def cmd_pest_start(message: Message, state: FSMContext):
     """Start pest diagnosis flow."""
     await message.answer(
@@ -855,6 +858,7 @@ async def process_pest_photo(message: Message, state: FSMContext):
 
 
 @router.message(F.text == "💰 السوق")
+@router.message(Command("market"))
 async def cmd_market(message: Message):
     """Get market prices."""
     user_id = message.from_user.id
@@ -872,8 +876,8 @@ async def cmd_market(message: Message):
         # Add price trend button
         kb = InlineKeyboardMarkup(
             inline_keyboard=[
+                # R3 BOT-C01: no "create_contract" button — nothing handles it in this bot.
                 [InlineKeyboardButton(text="📈 اتجاه 30 يوم", callback_data=f"trend_{crop}")],
-                [InlineKeyboardButton(text="📝 إنشاء عقد آجل", callback_data="create_contract")],
             ]
         )
 
@@ -884,6 +888,7 @@ async def cmd_market(message: Message):
 
 
 @router.message(F.text == "💡 استشارة")
+@router.message(Command("advice"))
 async def cmd_advice(message: Message):
     """General agricultural advice."""
     await message.answer(
@@ -897,6 +902,7 @@ async def cmd_advice(message: Message):
 
 
 @router.message(F.text == "⚙️ تحسين")
+@router.message(Command("optimize"))
 async def cmd_optimize(message: Message):
     """Farm optimization."""
     user_id = message.from_user.id
@@ -939,18 +945,18 @@ async def cmd_optimize(message: Message):
 
 
 @router.message(F.text == "📋 المساعدة")
+@router.message(Command("help"))
 async def cmd_help(message: Message):
-    """Show help."""
+    """Show help — only commands this router registers (R3 BOT-C02; test_telegram_command_contract)."""
     help_text = """
 📚 *قائمة الأوامر*\\:
 
 */start* \\- التسجيل وربط الحقل
+*/link* \\- ربط حسابك في المنصّة
 */ndvi* \\- تقرير صحة الحقل
 */weather* \\- التنبؤ الجوي
 */pest* \\- تشخيص آفة \\(أرسل صورة\\)
 */market* \\- أسعار السوق
-*/contract* \\- إنشاء عقد آجل
-*/community* \\- الانضمام لمجموعة المحصول
 */advice* \\- استشارة ذكية
 */optimize* \\- تحسين المزرعة
 */settings* \\- الإعدادات
@@ -963,16 +969,11 @@ async def cmd_help(message: Message):
 
 @router.message(Command("settings"))
 async def cmd_settings(message: Message):
-    """User settings."""
-    kb = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="🌐 العربية", callback_data="lang_ar")],
-            [InlineKeyboardButton(text="🇬🇧 English", callback_data="lang_en")],
-            [InlineKeyboardButton(text="🔔 تفعيل الإشعارات", callback_data="notif_on")],
-            [InlineKeyboardButton(text="🔕 إيقاف الإشعارات", callback_data="notif_off")],
-        ]
+    """User settings — R3 BOT-C01: the language/notification buttons had no handler, so a tap
+    did nothing. Until preferences are stored somewhere, say so instead of offering them."""
+    await message.answer(
+        "⚙️ *الإعدادات*\nتغيير اللغة والإشعارات غير متاح عبر البوت حالياً\\. البوت يعمل بالعربية\\."
     )
-    await message.answer("⚙️ *الإعدادات*", reply_markup=kb)
 
 
 # ─── Callback Handlers ─────────────────────────────────────

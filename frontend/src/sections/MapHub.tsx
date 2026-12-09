@@ -30,7 +30,7 @@ import { buildProject, downloadProject, parseProjectFile, type SahoolMapView } f
 import { loadWorkspace, saveWorkspace } from '../lib/workspaceStorage';
 import { MAP_ENGINE } from '../lib/featureFlags';
 import { useSelectedField } from '../hooks/useSelectedField';
-import { useFieldDetail, useAlerts, useDevices, useWeatherForecast, useEquipment, useTasks, useCurrentNDVI, useFieldSoilMoisture, useSoilNRecommendation, useFieldPrescriptions, useFieldPhenology, useFieldStageActions, useFieldWaterEfficiency, useSeasons, useFarmLedgerSummary, useSeasonProfitability, useSeasonVariance, useSeasonEconomicState } from '../hooks/useApi';
+import { useFieldDetail, useAlerts, useDevices, useWeatherForecast, useEquipment, useTasks, useCurrentNDVI, useFieldSoilMoisture, useSoilNRecommendation, useFieldPrescriptions, useFieldPhenology, useFieldStageActions, useFieldWaterEfficiency, useSeasons, useFarmLedgerSummary, useSeasonProfitability, useSeasonVariance, useSeasonEconomicState, useActivities } from '../hooks/useApi';
 import { fieldRepresentativePoint, geomToPolygon } from '../lib/geo';
 import { kongApi, rasterApi, asApiError, apiErrorMessage, processFieldImageryDate, fetchFieldImageryAvailableDates, runHistoricalImageryBackfill, fetchHistoricalImageryBackfillStatus, isTerminalBackfillStatus, fieldCdseThumbnailUrl, cdseClipParams, fetchTerrainTileJson, fetchFieldContours, hillshadeTileUrl, slopeTileUrl, fetchSoilTileJson, soilTileUrl, fetchSoilSamplingPlan, type FieldImageryDateOption, type TerrainTileJson, type FieldContours, type SoilProperty, type SoilTileJson } from '../services/api';
 import { toastStore } from '../services/websocket';
@@ -45,7 +45,10 @@ import FieldHealthReportCard from '../components/fieldview/FieldHealthReportCard
 import FarmerMetricsCard from '../components/fieldview/FarmerMetricsCard';
 import ZoneVraEntryCard from '../components/fieldview/ZoneVraEntryCard';
 import FieldEconomicsCard from '../components/fieldview/FieldEconomicsCard';
+import { seasonWaterPeriod, seasonIrrigationMm } from '../lib/seasonWaterEvidence';
+import { seasonPrescriptionCount, seasonCompletedOperations } from '../lib/fieldTraceability';
 import PumpingCostScenarioCard from '../components/fieldview/PumpingCostScenarioCard';
+import { selectLifecycleMpcSeason } from '../lib/energyLifecycleEvidence';
 import OperationsCenterCard from '../components/fieldview/OperationsCenterCard';
 import FieldWaterBrainCard from '../components/fieldview/FieldWaterBrainCard';
 import FieldScoutingCard from '../components/fieldview/FieldScoutingCard';
@@ -90,6 +93,7 @@ import { PinInspectionTask } from './PinInspectionTask';
 import type { ScoutingPinRecord } from '../hooks/useScouting';
 import { buildComparePresets } from '../lib/layerComparePresets';
 import { saveFieldMapView, markDefaultViewOnce } from '../lib/fieldMapView';
+import { farmerWeatherFromDay, forecastRainSum, ndviFromCurrentResponse, type ForecastDayLike } from '../lib/fieldSignals';
 import {
   T, RADIUS, Card, Pill, Badge, SectionLabel,
   LayerSwitcher, ColormapLegend, SideBySide, type CmapId,
@@ -1383,29 +1387,25 @@ function MapHubCore() {
   const soilMoistureQ = useFieldSoilMoisture(fieldId ?? null);
   const nRecQ = useSoilNRecommendation(fieldId ?? '');
   const farmerMetricsInput = useMemo(() => {
-    const nd = ndviQ.data as { ndvi?: number; mean_ndvi?: number } | undefined;
-    const ndvi = typeof nd?.ndvi === 'number' ? nd.ndvi : typeof nd?.mean_ndvi === 'number' ? nd.mean_ndvi : null;
+    // AG-02: الردّ ndvi:{current}؛ القراءة القديمة (ndvi عدديّ) كانت تُرجع null دائماً.
+    const ndvi = ndviFromCurrentResponse(ndviQ.data);
     const soilMoisturePct = soilMoistureQ.data?.reading?.soil_moisture_pct ?? null;
     const nd2 = nRecQ.data as { status?: string; nitrogen_status?: string; recommended_n_kg_ha?: number } | undefined;
     const nStatusRaw = nd2?.status ?? nd2?.nitrogen_status;
     let nitrogenStatus: 'adequate' | 'deficit' | 'excess' | null = null;
     if (nStatusRaw === 'adequate' || nStatusRaw === 'deficit' || nStatusRaw === 'excess') nitrogenStatus = nStatusRaw;
     else if (typeof nd2?.recommended_n_kg_ha === 'number') nitrogenStatus = nd2.recommended_n_kg_ha > 0 ? 'deficit' : 'adequate';
-    const wd = weatherQ.data as { daily?: Array<{ temp_max_c?: number; wind_speed_m_s?: number; rain_mm?: number; precipitation_mm?: number }> } | undefined;
-    const today = wd?.daily?.[0];
-    const weather = today
-      ? { tempMaxC: today.temp_max_c ?? null, windMs: today.wind_speed_m_s ?? null, rainMm: today.rain_mm ?? today.precipitation_mm ?? null }
-      : null;
+    // AG-01: اليوم المُطبَّع يحمل tmax/rain/wind_max_ms — لا temp_max_c/rain_mm.
+    const wd = weatherQ.data as { daily?: ForecastDayLike[] } | undefined;
+    const weather = farmerWeatherFromDay(wd?.daily?.[0]);
     return { ndvi, soilMoisturePct, nitrogenStatus, weather };
   }, [ndviQ.data, soilMoistureQ.data, nRecQ.data, weatherQ.data]);
 
   // ── Field Water Brain: قرار ريّ من الرطوبة + مجموع مطر الأيّام القادمة + الحرارة. ──
   const waterBrainInput = useMemo(() => {
-    const wd = weatherQ.data as { daily?: Array<{ temp_max_c?: number; rain_mm?: number; precipitation_mm?: number }> } | undefined;
-    const upcoming = (wd?.daily ?? []).slice(0, 3);
-    const forecastRainMm = upcoming.length
-      ? upcoming.reduce((s, d) => s + (d.rain_mm ?? d.precipitation_mm ?? 0), 0)
-      : null;
+    // AG-01: يومٌ بلا قياس مطر ⇒ null لا 0 (الصفر المختلَق كان يُسقط قرار «أجّل»).
+    const wd = weatherQ.data as { daily?: ForecastDayLike[] } | undefined;
+    const forecastRainMm = forecastRainSum(wd?.daily, 3);
     return {
       soilMoisturePct: farmerMetricsInput.soilMoisturePct,
       forecastRainMm,
@@ -1424,8 +1424,6 @@ function MapHubCore() {
   // مركز الموسم: مراحل نموّ الموسم النشط + إجراء الطور (Cropin) — نقاط منصّة حيّة.
   const phenologyQ = useFieldPhenology(expertMode ? (fieldId ?? null) : null);
   const stageActionsQ = useFieldStageActions(expertMode ? (fieldId ?? null) : null);
-  // كفاءة مياه الحقل: إجماليّ الريّ المُطبَّق (mm) من الدفتر — لتقدير تكلفة الريّ في طبقة الأعمال.
-  const waterEfficiencyQ = useFieldWaterEfficiency(expertMode ? (fieldId ?? null) : null);
   // سجلّ التتبّع: مواسم الحقل + العمليّات المكتملة (Farmonaut) — تقرير قابل للمشاركة.
   const seasonsQ = useSeasons(expertMode ? (fieldId ?? undefined) : undefined);
   // Strictly the active season: the crop twin reads only this, never a planned/closed one.
@@ -1442,6 +1440,15 @@ function MapHubCore() {
   // ربحيّة الموسم: تعكس التكاليف/الإيرادات الفعليّة المُخزَّنة (farm-ledger v100–v102) في FieldView.
   // مبوَّبة بوضع الخبير + وجود موسم؛ الخطّافات تلتقط 404 (الميزة مُطفأة) كحالة صادقة لا خطأ.
   const activeSeasonId = activeSeason?.season_id ?? null;
+  // Use only completed ledger days of the selected season, never the field's lifetime total.
+  const waterPeriod = seasonsQ.isError || seasonsQ.isPlaceholderData ? null : seasonWaterPeriod(
+    fieldId, activeSeason, seasonsQ.data ?? [], new Date().toISOString().slice(0, 10),
+  );
+  const waterEfficiencyQ = useFieldWaterEfficiency(expertMode ? (fieldId ?? null) : null, waterPeriod);
+  const seasonWaterMm = waterEfficiencyQ.isError || waterEfficiencyQ.isPlaceholderData ? null
+    : seasonIrrigationMm(fieldId, waterPeriod, waterEfficiencyQ.data);
+  // Persisted MPC recommendations require a confirmed active season, not the farm-book fallback.
+  const lifecycleMpcSeasonId = selectLifecycleMpcSeason(fieldId, seasonsQ.data, seasonsQ.isError || seasonsQ.isPlaceholderData);
   // business-2: موسم بعملتين يُعيد 409 بأسمائهما؛ يختار الخبير عملة العرض (لا جمع عبر العملات).
   const [ledgerCurrency, setLedgerCurrency] = useState<{ season: string | null; currency: string | null; currencies: string[] | null }>({ season: null, currency: null, currencies: null });
   const pickedForSeason = ledgerCurrency.season === activeSeasonId;
@@ -1458,11 +1465,13 @@ function MapHubCore() {
   // بعد الاختيار لا يعود 409، فتبقى قائمة العملات المحفوظة للتبديل بينها.
   const seasonCurrencies = profitabilityQ.data?.mixed_currency ?? varianceQ.data?.mixed_currency
     ?? economicStateQ.data?.mixed_currency ?? (pickedForSeason ? ledgerCurrency.currencies : null);
-  const completedOps = useMemo(
-    () => (tasksQ.data?.tasks ?? [])
-      .filter((t) => t.field_id === fieldId && t.status === 'completed')
-      .map((t) => ({ label: t.task_type, date: t.recommended_date })),
-    [tasksQ.data, fieldId],
+  // Activities are owner-recorded evidence; completed tasks may still only have a recommendation date.
+  const activitiesQ = useActivities(expertMode ? (fieldId ?? undefined) : undefined);
+  const completedOps = seasonCompletedOperations(
+    fieldId,
+    seasonsQ.isError || seasonsQ.isPlaceholderData ? null : activeSeason,
+    activitiesQ.isError || activitiesQ.isPlaceholderData ? null : activitiesQ.data,
+    new Date().toISOString().slice(0, 10),
   );
   // توفّر الأدلّة الحقيقيّ لطبقة الأهداف — يُحسَب من الاستعلامات الحيّة فقط (لا افتراض تفاؤليّ):
   // كلّ مصدر = true حين تكون بياناته حاضرة فعلاً، وإلّا يُترَك false فتمنع اللوحةُ الإجراءَ بصدق.
@@ -1473,15 +1482,15 @@ function MapHubCore() {
     alerts: Array.isArray(alertsQ.data),
     tasks: Array.isArray(tasksQ.data?.tasks),
     // لا نعتبر crop/area وحدها «سجلّات»؛ الربحيّة تحتاج أثراً تشغيليّاً فعليّاً (عمليّات
-    // مكتملة أو قياس كفاءة ماء) — يمنع فتح هدف الربحيّة بدليل وهميّ.
-    records: completedOps.length > 0 || !!waterEfficiencyQ.data,
+    // مسجّلة للموسم أو قياس كفاءة ماء) — يمنع فتح هدف الربحيّة بدليل وهميّ.
+    records: completedOps.length > 0 || seasonWaterMm !== null,
     // جاهزيّة مسار المناطق: مناطق محفوظة فعلاً أو صور جاهزة لبناء مناطق جديدة.
     zones: zonePersisted.length > 0 || imageryReadyCount > 0,
     season: !!phenologyQ.data?.available || (seasonsQ.data?.length ?? 0) > 0,
     planning: !!selected?.crop,
     // GDD يحتاج محصولاً + طقساً/موسماً حتّى لا يظهر هدف المرحلة الحراريّة بلا سياق.
     gdd: !!selected?.crop && !!weatherQ.data?.current && (!!phenologyQ.data?.available || (seasonsQ.data?.length ?? 0) > 0),
-  }), [imageryReadyCount, weatherQ.data, soilMoistureQ.data, alertsQ.data, tasksQ.data, completedOps.length, waterEfficiencyQ.data, zonePersisted.length, phenologyQ.data, seasonsQ.data, selected?.crop]);
+  }), [imageryReadyCount, weatherQ.data, soilMoistureQ.data, alertsQ.data, tasksQ.data, completedOps.length, seasonWaterMm, zonePersisted.length, phenologyQ.data, seasonsQ.data, selected?.crop]);
   const weatherMarker = useMemo<WeatherMarker | null>(() => {
     if (!selectedPoint) return null;
     const cur = weatherQ.data?.current;
@@ -2922,17 +2931,21 @@ function MapHubCore() {
         />
       )}
 
-      {selected && fieldMode === 'expert' && (
+      {selected && fieldMode === 'expert' && drawingOwnerScope && (
         <FieldEconomicsCard
+          key={JSON.stringify([drawingOwnerScope, selected.id, activeSeasonId, selected.area])}
           areaHa={typeof selected.area === 'number' ? selected.area : null}
-          irrigationMm={waterEfficiencyQ.data?.efficiency?.irrigation_mm_total ?? null}
+          irrigationMm={seasonWaterMm}
+          irrigationPeriod={waterPeriod}
         />
       )}
 
       {selected && fieldMode === 'expert' && drawingOwnerScope && (
         <PumpingCostScenarioCard
-          key={JSON.stringify([drawingOwnerScope, selected.id, activeSeasonId, selected.area])}
+          key={JSON.stringify([drawingOwnerScope, selected.id, lifecycleMpcSeasonId, selected.area])}
           authScope={drawingOwnerScope}
+          fieldId={selected.id}
+          activeSeasonId={lifecycleMpcSeasonId}
           areaHa={typeof selected.area === 'number' ? selected.area : null}
         />
       )}
@@ -2998,8 +3011,11 @@ function MapHubCore() {
           areaHa={typeof selected.area === 'number' ? selected.area : null}
           season={activeSeason}
           completedOps={completedOps}
-          irrigationMm={waterEfficiencyQ.data?.efficiency?.irrigation_mm_total ?? null}
-          prescriptionCount={prescriptionsQ.data?.total ?? null}
+          irrigationMm={seasonWaterMm}
+          irrigationPeriod={waterPeriod}
+          prescriptionCount={seasonPrescriptionCount(fieldId,
+            seasonsQ.isError || seasonsQ.isPlaceholderData ? null : activeSeason,
+            prescriptionsQ.isError || prescriptionsQ.isPlaceholderData ? null : prescriptionsQ.data)}
         />
       )}
 

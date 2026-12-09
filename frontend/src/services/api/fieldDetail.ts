@@ -96,6 +96,8 @@ export interface SavedPrescriptionZone {
 export interface SavedPrescription {
   prescription_id: string;
   field_id:        string;
+  season_id?:      string | null;
+  season_resolution_status?: string | null;
   name:            string;
   product_type:    'seed' | 'fertility';
   zones:           SavedPrescriptionZone[];
@@ -119,8 +121,14 @@ export interface PrescriptionListResponse {
 }
 
 /** سرد الوصفات المحفوظة لحقل (field:view). 503 عند تعطّل DB، فارغ صادق حين لا وصفات. */
-export const fetchPrescriptions = (fieldId: string): Promise<PrescriptionListResponse> =>
-  kongApi.get<PrescriptionListResponse>(`/api/v1/fields/${fieldId}/prescriptions`).then(r => r.data);
+export const fetchPrescriptions = (
+  fieldId: string,
+  options?: { signal?: AbortSignal; expectedAuthScope?: string },
+): Promise<PrescriptionListResponse> => {
+  const path = `/api/v1/fields/${fieldId}/prescriptions`;
+  return (options ? kongApi.get<PrescriptionListResponse>(path, options) : kongApi.get<PrescriptionListResponse>(path))
+    .then(r => r.data);
+};
 
 /** حفظ وصفة يدويّة (field:edit). 422 نوع منتج غير مدعوم، 503 عند تعطّل DB. */
 export const createPrescription = (

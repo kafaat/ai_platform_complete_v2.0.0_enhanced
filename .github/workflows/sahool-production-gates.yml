@@ -92,6 +92,7 @@ jobs:
         env:
           HELM_VERSION: v3.16.4
           HELM_RENDER_REQUIRED: "1"
+          COMPOSE_CONFIG_REQUIRED: "1"
         run: |
           set -euo pipefail
           for overlay in values-staging.yaml values-production.yaml; do
@@ -105,9 +106,15 @@ jobs:
             tests_v9/test_helm_render_acceptance.py \
             tests_v9/test_helm_auth_mail_relay.py \
             tests_v9/test_helm_network_policy_egress.py \
-            tests_v9/test_helm_gateway_ingress_contract.py || rc=$?
+            tests_v9/test_helm_gateway_ingress_contract.py \
+            tests_v9/test_rag_profile_deployment_wiring.py || rc=$?
           python3 scripts/ci/helm_render_guard.py --junit "$RUNNER_TEMP/helm-render.xml" \
             --expected-version "$HELM_VERSION" --expected-binary "$RUNNER_TEMP/helm-bin/helm"
+          # Compose witnesses are unmarked; keep them out of the Helm selector
+          # and execute them explicitly, with a missing Compose binary fatal.
+          python3 -m pytest -q -p no:cacheprovider -o addopts= -m 'not helm_render' \
+            --junitxml="$RUNNER_TEMP/rag-profile-compose.xml" \
+            tests_v9/test_rag_profile_deployment_wiring.py || rc=$?
           exit "$rc"
       - name: Upload the rendered manifests
         if: always()
@@ -118,6 +125,7 @@ jobs:
             ${{ runner.temp }}/render-values-staging.yaml
             ${{ runner.temp }}/render-values-production.yaml
             ${{ runner.temp }}/helm-render.xml
+            ${{ runner.temp }}/rag-profile-compose.xml
           if-no-files-found: warn
 
   release-package:

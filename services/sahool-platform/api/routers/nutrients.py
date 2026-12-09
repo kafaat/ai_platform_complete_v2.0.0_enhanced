@@ -5,6 +5,8 @@ from __future__ import annotations
 from core.agri_tools.tools.fertilizer import compute as compute_fertilizer
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
+from core.districts.loader import resolve_stage_nutrient_demand
+from core.season_phenology import resolve_crop_id
 from fastapi import APIRouter, Depends, HTTPException
 
 from api import lab_store
@@ -54,9 +56,28 @@ async def nutrient_4r_plan(
     )
     result = {"plan": full_4r_plan(soil, req.nutrients)}
     if req.fertilizer_scenario is not None:
-        inputs = req.fertilizer_scenario.model_dump()
+        scenario = req.fertilizer_scenario
+        inputs = scenario.model_dump(exclude_none=True)
+        effective = inputs
+        calibration = None
+        if scenario.district is not None:
+            district = scenario.district
+            crop = resolve_crop_id(district.crop)
+            if crop is None:
+                raise HTTPException(422, "district_calibration_crop_unknown")
+            calibration = resolve_stage_nutrient_demand(
+                crop, district_id=district.district_id, variety=district.cultivar
+            )
+            if calibration["status"] != "resolved":
+                raise HTTPException(422, detail=calibration)
+            factor_name = {"N": "n_factor", "P2O5": "p_factor", "K2O": "k_factor"}[
+                scenario.nutrient_basis
+            ]
+            factor = calibration["element_factors"][factor_name]
+            effective = {**inputs, "uptake_kg_per_t": scenario.uptake_kg_per_t * factor}
+            calibration = {**calibration, "seasonal_demand_factor": factor}
         try:
-            estimate = compute_fertilizer(inputs)
+            estimate = compute_fertilizer(effective)
         except (ValueError, OverflowError) as exc:
             raise HTTPException(422, "invalid_fertilizer_scenario") from exc
         result["fertilizer_scenario"] = {
@@ -68,4 +89,6 @@ async def nutrient_4r_plan(
             "execution_authorized": False,
             "local_compliance_evaluated": False,
         }
+        if calibration is not None:
+            result["fertilizer_scenario"]["district_calibration"] = calibration
     return result

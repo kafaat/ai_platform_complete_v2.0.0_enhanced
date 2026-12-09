@@ -16,6 +16,7 @@
 // أمّا seasonal-risk/stage-check فقراءة GET رخيصة بمعاملَي استعلام (zone/stage) ⇒
 // useQuery (سابقة useMoistureDecision GET).
 
+import { useEffect } from 'react';
 import { useMutation, useQuery, UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { kongApi } from '../services/api';
 import type {
@@ -30,6 +31,7 @@ import type {
   TrialVerdictResult,
   WhatIfResult,
 } from '../lib/gisTemporalOps';
+import { whatIfFingerprint } from '../lib/gisTemporalOps';
 
 /** نسخة محليّة من عرف useApi.ts (الدالّة هناك غير مُصدَّرة — لا نعدّل ملفّاً قائماً). */
 function isDisabled404(e: unknown): boolean {
@@ -136,6 +138,41 @@ export interface WhatIfInput {
 /** POST /api/v1/simulate/what-if — أثر سيناريو على المحصول والماء (ثقيل ⇒ عند الطلب). */
 export function useSimulateWhatIf(): UseMutationResult<WhatIfResult, unknown, WhatIfInput> {
   return useMutation({ mutationFn: postOp<WhatIfInput, WhatIfResult>('/api/v1/simulate/what-if'), retry: false });
+}
+
+export interface ScopedWhatIf {
+  /** يُطلِق المحاكاة لسياق `current` (لا شيء إن كان null). */
+  run: () => void;
+  /** النتيجة فقط إن طابقت بصمةُ ما أُرسِل السياقَ الحاليّ وحقلَه؛ وإلّا undefined. */
+  data: WhatIfResult | undefined;
+  isPending: boolean;
+  isError: boolean;
+  error: unknown;
+}
+
+/**
+ * UI-01: محاكاة مربوطة بسياقها. نتيجة الحقل A أو سيناريو «تقليل الريّ» لا تبقى ظاهرة
+ * بعد التبديل إلى الحقل B أو «إيقاف الريّ»: تُقارَن بصمة المُدخَلات المُرسَلة (variables
+ * آخر طلب) ببصمة السياق الحاليّ، فتُخفى النتيجة والانتظار والخطأ عند الاختلاف. والردّ
+ * المتأخّر لسياق قديم لا يظهر: إن تغيّر السياق تُخفى نتيجته، وإن أُطلِق طلب أحدث فـreact-query
+ * يتتبّع الأحدث وحده. تغيير السياق يُبطل النتيجة والطلب السابقين، فلا تعود نتيجة A
+ * عند الانتقال A→B→A بلا تشغيل جديد، ولا يعيدها ردّ متأخّر بعد مغادرة سياقه.
+ */
+export function useScopedSimulateWhatIf(current: WhatIfInput | null): ScopedWhatIf {
+  const mut = useSimulateWhatIf();
+  const currentFp = current ? whatIfFingerprint(current) : null;
+  const reset = mut.reset;
+  useEffect(() => { reset(); }, [currentFp, reset]);
+  const sentFp = mut.variables ? whatIfFingerprint(mut.variables) : null;
+  const isCurrent = currentFp != null && sentFp === currentFp;
+  const fieldMatches = !mut.data?.field_id || mut.data.field_id === current?.field_id;
+  return {
+    run: () => { if (current) mut.mutate(current); },
+    data: isCurrent && fieldMatches ? mut.data : undefined,
+    isPending: isCurrent && mut.isPending,
+    isError: isCurrent && mut.isError,
+    error: isCurrent ? mut.error : null,
+  };
 }
 
 // ─── مخاطر المرحلة الموسميّة — GET (قراءة رخيصة مُفهرَسة) ─────────────

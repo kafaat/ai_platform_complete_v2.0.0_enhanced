@@ -1,5 +1,5 @@
 {
-  "edge_count": 1175,
+  "edge_count": 1237,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -92,7 +92,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "frontend/src/services/api.ts:563",
+      "evidence": "frontend/src/services/api.ts:572",
       "from": "frontend",
       "from_kind": "component",
       "protocol": "ui",
@@ -142,7 +142,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "frontend/src/hooks/useApi.ts:244",
+      "evidence": "frontend/src/hooks/useApi.ts:245",
       "from": "frontend",
       "from_kind": "component",
       "protocol": "ui",
@@ -472,7 +472,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "services/actuator-service/actuator_runtime.py:2270",
+      "evidence": "services/actuator-service/actuator_runtime.py:2275",
       "from": "actuator-service",
       "from_kind": "component",
       "protocol": "nats",
@@ -482,7 +482,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:134",
+      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:165",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "nats",
@@ -492,7 +492,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:134",
+      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:165",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "nats",
@@ -502,7 +502,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:134",
+      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:165",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "nats",
@@ -512,7 +512,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:448",
+      "evidence": "services/sahool-platform/workers/canonical_execution_learning_worker.py:515",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "nats",
@@ -532,7 +532,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/vegetation-analysis-service/vegetation_runtime.py:691",
+      "evidence": "services/vegetation-analysis-service/vegetation_runtime.py:698",
       "from": "vegetation-analysis-service",
       "from_kind": "component",
       "protocol": "nats",
@@ -1552,7 +1552,47 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/cdse_backfill_recovery.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://backfill_run_items",
+      "to": "db://backfill_run_items",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/db_persist.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://backfill_run_items",
+      "to": "db://backfill_run_items",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://backfill_run_items",
+      "to": "db://backfill_run_items",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_shutdown_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://backfill_run_items",
+      "to": "db://backfill_run_items",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_element84_vrt_containment_runtime.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -1583,6 +1623,36 @@
     },
     {
       "evidence": "services/raster-service/db_persist.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://backfill_runs",
+      "to": "db://backfill_runs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_backfill_admission_policy.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://backfill_runs",
+      "to": "db://backfill_runs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://backfill_runs",
+      "to": "db://backfill_runs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_shutdown_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -1652,6 +1722,26 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_raster_read_pool.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/backfill_scan_worker.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -1672,6 +1762,26 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/ndvi_revision.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/ndvi_revision_inventory.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/observation_sweep.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -1682,7 +1792,47 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/raster_field_ownership.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/raster_layer_publication.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/test_backfill_processing_version_preflight.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_shutdown_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -1709,6 +1859,76 @@
       "relation": "READS",
       "resource": "db://raster_assets",
       "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_field_product_ownership_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_ndvi_publication_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_ndvi_revision_inventory.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_ndvi_revision_resolution.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/cdse_recovery_store.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_batch_jobs",
+      "to": "db://raster_batch_jobs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_recovery.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_batch_jobs",
+      "to": "db://raster_batch_jobs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_shutdown_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_batch_jobs",
+      "to": "db://raster_batch_jobs",
       "to_kind": "resource"
     },
     {
@@ -2022,7 +2242,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/routers/calibration.py",
+      "evidence": "services/sahool-platform/api/calibration_ingest.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -2033,6 +2253,46 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/calibration.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://calibration_audit",
+      "to": "db://calibration_audit",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://calibration_audit",
+      "to": "db://calibration_audit",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/calibration_ingest.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://calibration_override",
+      "to": "db://calibration_override",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/calibration.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://calibration_override",
+      "to": "db://calibration_override",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -3292,6 +3552,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/calibration_ingest.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/canonical_water_state.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -3443,6 +3713,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/break_glass.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/calibration.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -3652,6 +3932,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/routers/learning.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/learning_summary.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -3673,6 +3963,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/nl_gis.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/operational_truth.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -3953,6 +4253,16 @@
     },
     {
       "evidence": "services/sahool-platform/tests/test_p2_5_raster_direct_wiring_final_sweep.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/tests/test_reconciliation_scope_lock.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -4292,7 +4602,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/routers/irrigation_engineering.py",
+      "evidence": "services/sahool-platform/api/irrigation_commissioning_runtime.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -4812,6 +5122,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/phase_runtime_store.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://model_promotion_history_runtime",
+      "to": "db://model_promotion_history_runtime",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/phase_runtime_workers.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5142,6 +5462,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/routers/learning.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://recommendations",
+      "to": "db://recommendations",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/recommendations.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5292,6 +5622,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/calibration_ingest.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/canonical_water_state.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5403,6 +5743,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/indicators.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/learning.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -7002,12 +7352,22 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:411",
+      "evidence": "nginx/nginx.v9.conf:441",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
       "relation": "ROUTES_TO",
       "resource": "/api/agriai/",
+      "to": "agriai-engine",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "nginx/nginx.v9.conf:437",
+      "from": "gateway:nginx",
+      "from_kind": "gateway",
+      "protocol": "http",
+      "relation": "ROUTES_TO",
+      "resource": "= /api/agriai/healthz",
       "to": "agriai-engine",
       "to_kind": "component"
     },
@@ -7032,7 +7392,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:130",
+      "evidence": "nginx/nginx.v9.conf:145",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7042,7 +7402,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:333",
+      "evidence": "nginx/nginx.v9.conf:360",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7052,7 +7412,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:121",
+      "evidence": "nginx/nginx.v9.conf:128",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7122,7 +7482,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:428",
+      "evidence": "nginx/nginx.v9.conf:455",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7152,7 +7512,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:431",
+      "evidence": "nginx/nginx.v9.conf:459",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7172,7 +7532,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:244",
+      "evidence": "nginx/nginx.v9.conf:267",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7192,7 +7552,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:400",
+      "evidence": "nginx/nginx.v9.conf:426",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7202,7 +7562,27 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:169",
+      "evidence": "nginx/nginx.v9.conf:187",
+      "from": "gateway:nginx",
+      "from_kind": "gateway",
+      "protocol": "http",
+      "relation": "ROUTES_TO",
+      "resource": "= /api/indicators/health",
+      "to": "indicators-service",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "nginx/nginx.v9.conf:190",
+      "from": "gateway:nginx",
+      "from_kind": "gateway",
+      "protocol": "http",
+      "relation": "ROUTES_TO",
+      "resource": "= /api/indicators/metrics",
+      "to": "indicators-service",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "nginx/nginx.v9.conf:182",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7212,7 +7592,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:280",
+      "evidence": "nginx/nginx.v9.conf:300",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7222,7 +7602,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:259",
+      "evidence": "nginx/nginx.v9.conf:281",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7232,7 +7612,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:255",
+      "evidence": "nginx/nginx.v9.conf:277",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7262,7 +7642,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:383",
+      "evidence": "nginx/nginx.v9.conf:407",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7272,7 +7652,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:271",
+      "evidence": "nginx/nginx.v9.conf:291",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7282,7 +7662,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:252",
+      "evidence": "nginx/nginx.v9.conf:274",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7292,7 +7672,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:248",
+      "evidence": "nginx/nginx.v9.conf:271",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7312,7 +7692,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:195",
+      "evidence": "nginx/nginx.v9.conf:208",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7322,7 +7702,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:162",
+      "evidence": "nginx/nginx.v9.conf:171",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7332,7 +7712,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:205",
+      "evidence": "nginx/nginx.v9.conf:222",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7382,7 +7762,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:297",
+      "evidence": "nginx/nginx.v9.conf:319",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7392,7 +7772,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:291",
+      "evidence": "nginx/nginx.v9.conf:308",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7402,7 +7782,17 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:268",
+      "evidence": "nginx/nginx.v9.conf:312",
+      "from": "gateway:nginx",
+      "from_kind": "gateway",
+      "protocol": "http",
+      "relation": "ROUTES_TO",
+      "resource": "= /api/ai-agronomist/healthz/ai-provider",
+      "to": "runtime-upstream://sahool-ai-agronomist",
+      "to_kind": "runtime_upstream"
+    },
+    {
+      "evidence": "nginx/nginx.v9.conf:288",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7412,7 +7802,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:262",
+      "evidence": "nginx/nginx.v9.conf:284",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7432,7 +7822,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:323",
+      "evidence": "nginx/nginx.v9.conf:342",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7452,7 +7842,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:306",
+      "evidence": "nginx/nginx.v9.conf:332",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7462,7 +7852,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:367",
+      "evidence": "nginx/nginx.v9.conf:392",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7472,7 +7862,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:347",
+      "evidence": "nginx/nginx.v9.conf:377",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7502,7 +7892,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:182",
+      "evidence": "nginx/nginx.v9.conf:196",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7512,7 +7902,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:172",
+      "evidence": "nginx/nginx.v9.conf:185",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7572,7 +7962,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:212",
+      "evidence": "nginx/nginx.v9.conf:229",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7582,7 +7972,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:228",
+      "evidence": "nginx/nginx.v9.conf:244",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7592,7 +7982,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:174",
+      "evidence": "nginx/nginx.v9.conf:193",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7602,7 +7992,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:231",
+      "evidence": "nginx/nginx.v9.conf:249",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7612,7 +8002,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:225",
+      "evidence": "nginx/nginx.v9.conf:240",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7632,7 +8022,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:167",
+      "evidence": "nginx/nginx.v9.conf:175",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7652,7 +8042,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:218",
+      "evidence": "nginx/nginx.v9.conf:235",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7662,7 +8052,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:391",
+      "evidence": "nginx/nginx.v9.conf:414",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7672,7 +8062,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:395",
+      "evidence": "nginx/nginx.v9.conf:420",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7682,7 +8072,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:144",
+      "evidence": "nginx/nginx.v9.conf:161",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7692,7 +8082,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:344",
+      "evidence": "nginx/nginx.v9.conf:373",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7722,7 +8112,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:241",
+      "evidence": "nginx/nginx.v9.conf:261",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7742,7 +8132,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:239",
+      "evidence": "nginx/nginx.v9.conf:258",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7752,7 +8142,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:117",
+      "evidence": "nginx/nginx.v9.conf:125",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7782,7 +8172,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:404",
+      "evidence": "nginx/nginx.v9.conf:428",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7792,7 +8182,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:170",
+      "evidence": "nginx/nginx.v9.conf:183",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7813,6 +8203,16 @@
     },
     {
       "evidence": "services/actuator-service/actuator_runtime.py",
+      "from": "actuator-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://automation_rules",
+      "to": "db://automation_rules",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/actuator-service/test_actuator_safety_audit_20261101.py",
       "from": "actuator-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -8542,7 +8942,27 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/cdse_backfill_recovery.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://backfill_run_items",
+      "to": "db://backfill_run_items",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/db_persist.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://backfill_run_items",
+      "to": "db://backfill_run_items",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_backfill_admission_policy.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -8563,6 +8983,16 @@
     },
     {
       "evidence": "services/raster-service/test_backfill_processing_version_preflight.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://backfill_run_items",
+      "to": "db://backfill_run_items",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_shutdown_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -8602,7 +9032,47 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/cdse_backfill_recovery.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://backfill_runs",
+      "to": "db://backfill_runs",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/db_persist.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://backfill_runs",
+      "to": "db://backfill_runs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_backfill_admission_policy.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://backfill_runs",
+      "to": "db://backfill_runs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://backfill_runs",
+      "to": "db://backfill_runs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_shutdown_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -8642,6 +9112,26 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_raster_read_pool.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/cache_invalidation_worker.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -8662,7 +9152,47 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/raster_field_ownership.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_backfill_admission_policy.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/test_backfill_processing_version_preflight.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_backfill_recovery_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_shutdown_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -8682,6 +9212,46 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/test_field_product_ownership_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_ndvi_publication_pg.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_ndvi_revision_inventory.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_ndvi_revision_resolution.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_assets",
+      "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/test_raster_publication_gate.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -8692,7 +9262,37 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/cdse_recovery_store.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_batch_jobs",
+      "to": "db://raster_batch_jobs",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/raster_batch_job_store.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_batch_jobs",
+      "to": "db://raster_batch_jobs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_recovery.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_batch_jobs",
+      "to": "db://raster_batch_jobs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/test_cdse_shutdown_pg.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -8959,6 +9559,16 @@
       "relation": "WRITES",
       "resource": "db://break_glass_grants",
       "to": "db://break_glass_grants",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/calibration_ingest.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://calibration_audit",
+      "to": "db://calibration_audit",
       "to_kind": "resource"
     },
     {
@@ -9962,7 +10572,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/routers/irrigation_engineering.py",
+      "evidence": "services/sahool-platform/api/irrigation_commissioning_runtime.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -10853,6 +11463,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/seasons.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/season_lifecycle.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -11770,16 +12390,16 @@
     "CALLS": 47,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 644,
-    "ROUTES_TO": 82,
-    "WRITES": 395
+    "READS": 679,
+    "ROUTES_TO": 86,
+    "WRITES": 418
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
     "gateway": {
-      "component_targets": 59,
-      "observed": 82,
-      "runtime_upstream_targets": 23
+      "component_targets": 62,
+      "observed": 86,
+      "runtime_upstream_targets": 24
     },
     "nats": {
       "observed": 7,
@@ -11787,8 +12407,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1040,
-      "resolved": 1039,
+      "observed": 1098,
+      "resolved": 1097,
       "unresolved_component_paths": 0
     }
   }

@@ -3,8 +3,8 @@
 ## Summary
 
 - File: `services/sahool-platform/api/main.py`
-- Total lines: `1569`
-- Import lines: `184`
+- Total lines: `1564`
+- Import lines: `185`
 - Top-level symbols: `19`
 - Direct route decorators: `0`
 - Status: `route_free_with_embedded_business_logic`
@@ -14,7 +14,7 @@
 | Category | Classification | Symbols | LOC |
 |---|---|---:|---:|
 | `idempotency_outbox_events` | `embedded_business_logic` | 4 | 265 |
-| `misc_bootstrap_compatibility` | `bootstrap_compatibility` | 7 | 113 |
+| `misc_bootstrap_compatibility` | `bootstrap_compatibility` | 7 | 107 |
 | `db_tenant_rls_bootstrap` | `bootstrap_runtime` | 2 | 46 |
 | `middleware_and_rate_limit` | `middleware_runtime` | 1 | 41 |
 | `auth_jwt_permissions` | `security_runtime` | 2 | 20 |
@@ -34,23 +34,23 @@
 |---|---|---|---:|---|
 | `_start_scheduler` | `idempotency_outbox_events` | `embedded_business_logic` | 196 | 282-477 |
 | `_start_outbox_worker` | `idempotency_outbox_events` | `embedded_business_logic` | 47 | 490-536 |
-| `rate_limit_middleware` | `middleware_and_rate_limit` | `middleware_runtime` | 41 | 704-744 |
+| `rate_limit_middleware` | `middleware_and_rate_limit` | `middleware_runtime` | 41 | 699-739 |
 | `_init_db_pool` | `db_tenant_rls_bootstrap` | `bootstrap_runtime` | 40 | 230-269 |
 | `_PlatformMainModule` | `misc_bootstrap_compatibility` | `bootstrap_compatibility` | 26 | 136-161 |
 | `_lifespan` | `misc_bootstrap_compatibility` | `bootstrap_compatibility` | 23 | 169-191 |
-| `_build_rate_redis` | `misc_bootstrap_compatibility` | `bootstrap_compatibility` | 21 | 657-677 |
+| `_build_rate_redis` | `misc_bootstrap_compatibility` | `bootstrap_compatibility` | 21 | 652-672 |
 | `_stop_outbox_worker` | `idempotency_outbox_events` | `embedded_business_logic` | 18 | 539-556 |
-| `_rate_check_redis` | `misc_bootstrap_compatibility` | `bootstrap_compatibility` | 18 | 683-700 |
-| `_centroid_from_bbox` | `parsers_mappers_serializers` | `compatibility_runtime` | 13 | 871-883 |
+| `_rate_check_redis` | `misc_bootstrap_compatibility` | `bootstrap_compatibility` | 18 | 678-695 |
+| `_centroid_from_bbox` | `parsers_mappers_serializers` | `compatibility_runtime` | 13 | 866-878 |
 | `_warn_weak_dev_jwt_secret` | `auth_jwt_permissions` | `security_runtime` | 12 | 205-216 |
 | `_start_denial_store` | `misc_bootstrap_compatibility` | `bootstrap_compatibility` | 11 | 565-575 |
-| `_rebuild_pydantic_models` | `workflow_compatibility` | `compatibility_runtime` | 11 | 1531-1541 |
-| `_rate_client_key` | `misc_bootstrap_compatibility` | `bootstrap_compatibility` | 10 | 639-648 |
+| `_rebuild_pydantic_models` | `workflow_compatibility` | `compatibility_runtime` | 11 | 1526-1536 |
 | `_assert_db_role_rls_safe` | `auth_jwt_permissions` | `security_runtime` | 8 | 272-279 |
 | `_close_db_pool` | `db_tenant_rls_bootstrap` | `bootstrap_runtime` | 6 | 585-590 |
 | `_stop_denial_store` | `shutdown_hooks` | `bootstrap_runtime` | 5 | 578-582 |
 | `_stop_scheduler` | `idempotency_outbox_events` | `embedded_business_logic` | 4 | 559-562 |
-| `_prune_rate_buckets` | `misc_bootstrap_compatibility` | `bootstrap_compatibility` | 4 | 651-654 |
+| `_rate_client_key` | `misc_bootstrap_compatibility` | `bootstrap_compatibility` | 4 | 640-643 |
+| `_prune_rate_buckets` | `misc_bootstrap_compatibility` | `bootstrap_compatibility` | 4 | 646-649 |
 
 ## Recommendations
 

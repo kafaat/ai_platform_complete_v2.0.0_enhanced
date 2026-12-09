@@ -21,8 +21,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from api.decision_service_client import list_review_queue as ds_list_review_queue
+from api.decision_service_client import require_authoritative_response, validate_review_queue
 from api.decision_service_client import review_decision as ds_review_decision
-from api.decision_service_client import validate_review_queue
 from api.irrigation_engineering_workspace import (
     manual_plan_window_and_quantities,
     missing_manual_plan_constraints,
@@ -407,25 +407,20 @@ async def create_authorized_execution_request(
                 status_code=503, detail="decision-service execution unavailable"
             ) from exc
         raise
-    proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
-        and result.get("dispatch_authorization_id") == dispatch_authorization_id
-        and result.get("execution_plan_id") == req.execution_plan_id
-        and result.get("decision_id") == req.decision_id
-        and result.get("target_type") == req.target_type
-        and result.get("target_id") == req.target_id
-        and result.get("operation_type") == req.operation_type
-        and result.get("execution_state") == "queued"
-        and bool(result.get("execution_request_id"))
-        and bool(result.get("requested_by"))
-        and bool(result.get("requested_at"))
+    require_authoritative_response(
+        result,
+        tenant_id=str(user.tenant_id),
+        dispatch_authorization_id=dispatch_authorization_id,
+        execution_plan_id=req.execution_plan_id,
+        decision_id=req.decision_id,
+        target_type=req.target_type,
+        target_id=req.target_id,
+        operation_type=req.operation_type,
+        execution_state="queued",
+        requested_by=user.user_id,
+        required=("execution_request_id", "requested_at"),
+        proof_name="execution request",
     )
-    if not proven:
-        raise HTTPException(
-            status_code=503,
-            detail="decision-service did not prove an authoritative execution request",
-        )
     return {
         "correlation_id": result.get("correlation_id"),
         "execution_request_id": result["execution_request_id"],
@@ -837,15 +832,15 @@ async def claim_registry_activation_command_bff(
         req.model_dump(),
         tenant_id=str(user.tenant_id) if user.tenant_id else None,
     )
-    if not (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
-        and result.get("activation_command_id") == activation_command_id
-        and result.get("claim_state") == "claimed"
-    ):
-        raise HTTPException(
-            status_code=503, detail="decision-service did not prove an authoritative registry claim"
-        )
+    require_authoritative_response(
+        result,
+        tenant_id=str(user.tenant_id),
+        activation_command_id=activation_command_id,
+        adapter_id=req.adapter_id,
+        claim_state="claimed",
+        required=("activation_claim_id",),
+        proof_name="registry claim",
+    )
     return result
 
 
@@ -875,16 +870,19 @@ async def record_registry_activation_receipt_bff(
         tenant_id=str(user.tenant_id) if user.tenant_id else None,
         recorded_by=user.user_id,
     )
-    if not (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
-        and result.get("activation_command_id") == activation_command_id
-        and result.get("receipt_state") == req.receipt_state
-    ):
-        raise HTTPException(
-            status_code=503,
-            detail="decision-service did not prove an authoritative registry receipt",
-        )
+    require_authoritative_response(
+        result,
+        tenant_id=str(user.tenant_id),
+        activation_command_id=activation_command_id,
+        adapter_id=req.adapter_id,
+        recorded_by=user.user_id,
+        receipt_state=req.receipt_state,
+        active_artifact_digest=req.active_artifact_digest.lower()
+        if req.active_artifact_digest
+        else None,
+        required=("activation_receipt_id",),
+        proof_name="registry receipt",
+    )
     return result
 
 
@@ -907,14 +905,13 @@ async def create_registry_rollback_command_bff(
         tenant_id=str(user.tenant_id) if user.tenant_id else None,
         requested_by=user.user_id,
     )
-    if not (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
-        and result.get("activation_receipt_id") == activation_receipt_id
-        and result.get("command_state") == "queued"
-    ):
-        raise HTTPException(
-            status_code=503,
-            detail="decision-service did not prove an authoritative rollback command",
-        )
+    require_authoritative_response(
+        result,
+        tenant_id=str(user.tenant_id),
+        activation_receipt_id=activation_receipt_id,
+        requested_by=user.user_id,
+        command_state="queued",
+        required=("rollback_command_id",),
+        proof_name="rollback command",
+    )
     return result

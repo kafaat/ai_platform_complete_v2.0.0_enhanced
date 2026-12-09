@@ -80,15 +80,15 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/e2e/frontend-closure-regressions.spec.ts",
+    "kind": "tests"
+  },
+  {
     "path": "frontend/e2e/gis-tools-timeline-comparison.spec.ts",
     "kind": "tests"
   },
   {
     "path": "frontend/e2e/map-tools.spec.ts",
-    "kind": "tests"
-  },
-  {
-    "path": "frontend/e2e/maphub-webgl.spec.ts",
     "kind": "tests"
   },
   {
@@ -380,6 +380,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/fieldsetup/SoilTestStep.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/fieldsetup/SoilTestStep.tsx",
     "kind": "web"
   },
@@ -440,6 +444,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.carrier.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.tsx",
     "kind": "web"
   },
@@ -461,6 +469,10 @@
   },
   {
     "path": "frontend/src/components/fieldview/FertilizerScenarioCard.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/FieldEconomicsCard.test.tsx",
     "kind": "web"
   },
   {
@@ -489,6 +501,14 @@
   },
   {
     "path": "frontend/src/components/fieldview/GisTemporalOpsCard.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/GisTemporalOpsCard.whatif.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/HarvestTraceabilityCard.test.tsx",
     "kind": "web"
   },
   {
@@ -1012,12 +1032,20 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/hooks/useApi.harvestTraceabilityCache.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/hooks/useApi.precisionCache.test.tsx",
     "kind": "web"
   },
   {
-    "path": "frontend/src/hooks/useAuth.sessionLifecycle.test.ts",
-    "kind": "tests"
+    "path": "frontend/src/hooks/useApi.serviceHealth.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/hooks/useApi.waterEfficiencyCache.test.tsx",
+    "kind": "web"
   },
   {
     "path": "frontend/src/hooks/useAuth.test.ts",
@@ -1117,6 +1145,10 @@
   },
   {
     "path": "frontend/src/hooks/useRecommendationsLifecycle.ts",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/hooks/useScopedSimulateWhatIf.test.tsx",
     "kind": "web"
   },
   {
@@ -1316,6 +1348,18 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/lib/energyLifecycleEvidence.carrier.test.ts",
+    "kind": "tests"
+  },
+  {
+    "path": "frontend/src/lib/energyLifecycleEvidence.test.ts",
+    "kind": "tests"
+  },
+  {
+    "path": "frontend/src/lib/energyLifecycleEvidence.ts",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/lib/equipmentReadiness.test.ts",
     "kind": "tests"
   },
@@ -1490,10 +1534,6 @@
   {
     "path": "frontend/src/lib/fieldOperations.ts",
     "kind": "web"
-  },
-  {
-    "path": "frontend/src/lib/fieldTraceability.test.ts",
-    "kind": "tests"
   },
   {
     "path": "frontend/src/lib/fieldTraceability.ts",
@@ -1697,6 +1737,14 @@
   },
   {
     "path": "frontend/src/lib/projectFile.ts",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/lib/pumpingCostEvidence.carrier.test.ts",
+    "kind": "tests"
+  },
+  {
+    "path": "frontend/src/lib/pumpingCostEvidence.ts",
     "kind": "web"
   },
   {
@@ -1904,6 +1952,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/sections/AdvisorAccess.behavior.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/sections/AgronomicTimelinePage.test.tsx",
     "kind": "web"
   },
@@ -1921,6 +1973,10 @@
   },
   {
     "path": "frontend/src/sections/ApprovalsConsolePage.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/ApprovalsConsoleRoleGating.behavior.test.tsx",
     "kind": "web"
   },
   {
@@ -1968,6 +2024,10 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/src/sections/ChatbotPage.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/sections/ChatbotProviderToolApproval.v58.static.test.ts",
     "kind": "tests"
   },
@@ -1977,6 +2037,10 @@
   },
   {
     "path": "frontend/src/sections/DecisionConfidencePage.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/DecisionEvidenceCache.regression.test.tsx",
     "kind": "web"
   },
   {
@@ -2193,6 +2257,10 @@
   },
   {
     "path": "frontend/src/sections/IrrigationOpsPage.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/IrrigationPlanPage.test.tsx",
     "kind": "web"
   },
   {
@@ -2536,6 +2604,10 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/src/sections/uiContractP1.serverShape.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/sections/useLabSubmission.ts",
     "kind": "web"
   },
@@ -2545,6 +2617,10 @@
   },
   {
     "path": "frontend/src/services/api/calibration.ts",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/services/api/decisionExplain.ts",
     "kind": "web"
   },
   {
@@ -2654,6 +2730,10 @@
   {
     "path": "frontend/src/spaceYCompat.static.test.ts",
     "kind": "tests"
+  },
+  {
+    "path": "frontend/src/test/fixtures/uiContractP1.server.json",
+    "kind": "web"
   },
   {
     "path": "frontend/src/test/setup.ts",
@@ -2961,6 +3041,46 @@
   },
   {
     "path": "migrations/v298_aquifer_reservation_settlement_guard.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v300_irrigation_commissioning_owner_ids.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v300_irrigation_commissioning_owner_ids.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v301_calibration_evidence_review_boundary.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v301_calibration_evidence_review_boundary.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v302_irrigation_raw_calibration_activation.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v302_irrigation_raw_calibration_activation.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v303_stress_cohort_calibration_review.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v303_stress_cohort_calibration_review.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v304_water_ledger_rain_provenance.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v304_water_ledger_rain_provenance.sql",
     "kind": "database"
   },
   {
@@ -4272,14 +4392,6 @@
     "kind": "tests"
   },
   {
-    "path": "mobile/sahool_app/test/core/cached_loader_session_cleanup_integration_test.dart",
-    "kind": "tests"
-  },
-  {
-    "path": "mobile/sahool_app/test/core/cached_loader_session_lifecycle_test.dart",
-    "kind": "tests"
-  },
-  {
     "path": "mobile/sahool_app/test/core/core_widgets_test.dart",
     "kind": "tests"
   },
@@ -4298,10 +4410,6 @@
   {
     "path": "mobile/sahool_app/test/core/local_commit_server.dart",
     "kind": "mobile"
-  },
-  {
-    "path": "mobile/sahool_app/test/core/logout_session_lifecycle_test.dart",
-    "kind": "tests"
   },
   {
     "path": "mobile/sahool_app/test/core/offline_cache_corruption_test.dart",
@@ -4329,10 +4437,6 @@
   },
   {
     "path": "mobile/sahool_app/test/core/session_store_generation_test.dart",
-    "kind": "tests"
-  },
-  {
-    "path": "mobile/sahool_app/test/core/websocket_session_lifecycle_test.dart",
     "kind": "tests"
   },
   {
@@ -4572,6 +4676,10 @@
     "kind": "tests"
   },
   {
+    "path": "mobile/sahool_app/test/features/satellite/health_label_test.dart",
+    "kind": "tests"
+  },
+  {
     "path": "mobile/sahool_app/test/features/tasks/inspection_review_panel_test.dart",
     "kind": "tests"
   },
@@ -4705,10 +4813,6 @@
   },
   {
     "path": "services/actuator-service/test_actuator_safety.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/actuator-service/test_actuator_safety_audit_20261101.py",
     "kind": "tests"
   },
   {
@@ -5216,6 +5320,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/decision-service/tests/test_registry_replay_contract_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/decision-service/tests/test_s5_exec_01_decision_record_immutable.py",
     "kind": "tests"
   },
@@ -5704,6 +5812,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/backfill_admission_policy.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/raster-service/cache_invalidation_worker.py",
     "kind": "backend"
   },
@@ -5748,10 +5860,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/raster-service/layer_lookup.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/raster-service/main.py",
     "kind": "backend"
   },
@@ -5784,6 +5892,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/raster-service/raster_backfill_admission.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/raster-service/raster_batch_job_store.py",
     "kind": "backend"
   },
@@ -5801,6 +5913,10 @@
   },
   {
     "path": "services/raster-service/raster_date_geo.py",
+    "kind": "backend"
+  },
+  {
+    "path": "services/raster-service/raster_field_ownership.py",
     "kind": "backend"
   },
   {
@@ -5837,6 +5953,10 @@
   },
   {
     "path": "services/raster-service/raster_provenance.py",
+    "kind": "backend"
+  },
+  {
+    "path": "services/raster-service/raster_read_pool.py",
     "kind": "backend"
   },
   {
@@ -5908,6 +6028,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_backfill_admission_policy.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_backfill_incremental_retry_guard.py",
     "kind": "tests"
   },
@@ -5952,6 +6076,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_field_product_ownership_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_field_tile_asset_cache.py",
     "kind": "tests"
   },
@@ -5989,6 +6117,10 @@
   },
   {
     "path": "services/raster-service/test_landsat_qa_pixel_all_bits.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/raster-service/test_landsat_st_uncertainty.py",
     "kind": "tests"
   },
   {
@@ -6092,11 +6224,19 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_raster_read_pool.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_raster_router_decomposition_guard.py",
     "kind": "tests"
   },
   {
     "path": "services/raster-service/test_raster_runtime_certification.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/raster-service/test_raster_validation_json_safe.py",
     "kind": "tests"
   },
   {
@@ -6149,6 +6289,10 @@
   },
   {
     "path": "services/raster-service/test_time_series_common_mask.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/raster-service/test_time_series_input_contract.py",
     "kind": "tests"
   },
   {
@@ -6405,10 +6549,6 @@
   },
   {
     "path": "services/sahool-platform/api/calibration.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/calibration_ingest.py",
     "kind": "backend"
   },
   {
@@ -6849,10 +6989,6 @@
   },
   {
     "path": "services/sahool-platform/api/phase12_marketplace_ecosystem.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/phase_runtime_store.py",
     "kind": "backend"
   },
   {
@@ -8636,6 +8772,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/_weather_service_routes.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_absent_reading_is_not_zero_at_the_edge.py",
     "kind": "tests"
   },
@@ -9128,10 +9268,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/sahool-platform/tests/test_etc_dual_weather_semantics.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/sahool-platform/tests/test_event_catalog.py",
     "kind": "tests"
   },
@@ -9193,10 +9329,6 @@
   },
   {
     "path": "services/sahool-platform/tests/test_fao56_agronomic_validation.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/sahool-platform/tests/test_fao56_texture_alias_contract.py",
     "kind": "tests"
   },
   {
@@ -9804,6 +9936,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_proxy_never_relays_the_edge_token.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_r09_learning_label_integrity.py",
     "kind": "tests"
   },
@@ -9848,7 +9984,15 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_reconciliation_scope_lock.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_regional_bulletin.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_registry_bff_response_binding.py",
     "kind": "tests"
   },
   {
@@ -10176,6 +10320,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_weather_operator_contracts.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_weather_overlay.py",
     "kind": "tests"
   },
@@ -10412,11 +10560,27 @@
     "kind": "backend"
   },
   {
+    "path": "services/soil-service/test_analog_cohort_identity.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/soil-service/test_p3_numeric_contract.py",
     "kind": "tests"
   },
   {
+    "path": "services/soil-service/test_p3_owner_scope.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_reclamation_drainage_identity.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/soil-service/test_soil_canonical_duplicate_identity.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_catalog_coverage.py",
     "kind": "tests"
   },
   {
@@ -10440,6 +10604,14 @@
     "kind": "tests"
   },
   {
+    "path": "services/soil-service/test_soil_observation_provenance.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_override_edition.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/soil-service/test_soil_p1_products.py",
     "kind": "tests"
   },
@@ -10449,10 +10621,6 @@
   },
   {
     "path": "services/soil-service/test_soil_p5_certification.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/soil-service/test_soil_p5_certification_route.py",
     "kind": "tests"
   },
   {
@@ -10821,6 +10989,10 @@
   },
   {
     "path": "services/weather-service/tests/test_archive_coverage_is_exposed.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/weather-service/tests/test_archive_model_provenance.py",
     "kind": "tests"
   },
   {
@@ -11348,6 +11520,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_advisor_dated_evidence_helpers.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_advisor_generation_scope.py",
     "kind": "tests"
   },
@@ -11365,6 +11541,10 @@
   },
   {
     "path": "tests_v9/test_advisory_dependency_http_error_sanitization.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_advisory_envelope_edge_survivors.py",
     "kind": "tests"
   },
   {
@@ -11657,6 +11837,10 @@
   },
   {
     "path": "tests_v9/test_auth_service.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_auth_session_claim_boundaries.py",
     "kind": "tests"
   },
   {
@@ -11976,6 +12160,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_commissioning_owner_certificate_live_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_compensation_killswitch.py",
     "kind": "tests"
   },
@@ -12220,6 +12408,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_deeptest_runtime_fixes_20261206.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_defect_signatures.py",
     "kind": "tests"
   },
@@ -12273,6 +12465,10 @@
   },
   {
     "path": "tests_v9/test_documents.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_dt07_v9_gateway_edge_trust.py",
     "kind": "tests"
   },
   {
@@ -12372,10 +12568,6 @@
     "kind": "tests"
   },
   {
-    "path": "tests_v9/test_etc_dual_canonical.py",
-    "kind": "tests"
-  },
-  {
     "path": "tests_v9/test_etc_dual_weather.py",
     "kind": "tests"
   },
@@ -12424,6 +12616,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_execution_plan_owner_boundary.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_expected_control_flow_exceptions.py",
     "kind": "tests"
   },
@@ -12457,6 +12653,10 @@
   },
   {
     "path": "tests_v9/test_fcm_http_v1.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_feasibility_energy_scope_asymmetry.py",
     "kind": "tests"
   },
   {
@@ -12652,6 +12852,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_gateway_deeptest_health_aliases_and_auth_outage.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_gateway_operational_endpoints_contract.py",
     "kind": "tests"
   },
@@ -12717,6 +12921,10 @@
   },
   {
     "path": "tests_v9/test_gitleaks_allowlist_scope.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_gitleaks_fixture_guard.py",
     "kind": "tests"
   },
   {
@@ -12800,6 +13008,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_helm_gateway_diagnostic_header_isolation.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_helm_gateway_ingress_contract.py",
     "kind": "tests"
   },
@@ -12833,6 +13045,10 @@
   },
   {
     "path": "tests_v9/test_hourly_energy_aware_irrigation_mpc.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_hourly_mpc_owner_scope_live_pg.py",
     "kind": "tests"
   },
   {
@@ -13104,6 +13320,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_learning_metric_unit_weighting.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_learning_pool_independent_units.py",
     "kind": "tests"
   },
@@ -13169,6 +13389,10 @@
   },
   {
     "path": "tests_v9/test_manual_command_killswitch_scope.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_manual_measurement_evidence_binding.py",
     "kind": "tests"
   },
   {
@@ -13321,6 +13545,10 @@
   },
   {
     "path": "tests_v9/test_nginx_weather_routing_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_nl_gis_common_mask_drop.py",
     "kind": "tests"
   },
   {
@@ -13489,6 +13717,10 @@
   },
   {
     "path": "tests_v9/test_pip_audit_resolution_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_platform_cors_preflight_contract.py",
     "kind": "tests"
   },
   {
@@ -13744,6 +13976,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_rag_profile_deployment_wiring.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_rag_readiness_unified.py",
     "kind": "tests"
   },
@@ -13809,6 +14045,14 @@
   },
   {
     "path": "tests_v9/test_raster_decomposition_wiring_v31_3.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_raster_geoparquet_export_live_pg.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_raster_geoparquet_export_route.py",
     "kind": "tests"
   },
   {
@@ -14216,6 +14460,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_secret_history_fixture_controls_workflow.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_security.py",
     "kind": "tests"
   },
@@ -14249,6 +14497,10 @@
   },
   {
     "path": "tests_v9/test_service_consumer_closure_20260723.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_service_contract_review_gaps_1772.py",
     "kind": "tests"
   },
   {
@@ -14448,6 +14700,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_telegram_command_contract.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_telegram_healthcheck_guard_v21.py",
     "kind": "tests"
   },
@@ -14592,6 +14848,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_ui_contract_p1_server_fixtures.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_undeclared_context_dependency_guard.py",
     "kind": "tests"
   },
@@ -14669,10 +14929,6 @@
   },
   {
     "path": "tests_v9/test_v240_first_pass_convergence_static.py",
-    "kind": "tests"
-  },
-  {
-    "path": "tests_v9/test_v25_advisory_publication.py",
     "kind": "tests"
   },
   {
@@ -14792,6 +15048,18 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_water_efficiency_observation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_water_efficiency_period.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_water_efficiency_rain_archive.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_water_ledger.py",
     "kind": "tests"
   },
@@ -14805,6 +15073,10 @@
   },
   {
     "path": "tests_v9/test_water_ledger_partial_write.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_water_ledger_rain_provenance.py",
     "kind": "tests"
   },
   {
@@ -14857,6 +15129,10 @@
   },
   {
     "path": "tests_v9/test_weather_overlay_reader_states.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_weather_runtime_smoke_regressions.py",
     "kind": "tests"
   },
   {

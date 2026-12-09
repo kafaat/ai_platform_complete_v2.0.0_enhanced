@@ -26,6 +26,8 @@ pytestmark = [pytest.mark.unit, pytest.mark.security]
 
 yaml = pytest.importorskip("yaml")
 
+from scripts.ci.compose_yaml import DataLoader  # noqa: E402
+
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 _PLATFORM_DB = "sahool"  # قاعدة المنصّة (RLS) — يجب ألّا تكون قاعدة Odoo.
 
@@ -37,7 +39,7 @@ def _compose_files():
 def _docs():
     for f in _compose_files():
         with open(f, encoding="utf-8") as fh:
-            doc = yaml.safe_load(fh)
+            doc = yaml.load(fh, Loader=DataLoader)
         if isinstance(doc, dict):
             yield os.path.basename(f), doc
 

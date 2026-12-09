@@ -17,12 +17,13 @@ import httpx
 from fastapi import HTTPException
 
 from shared.ai.structured_advisory import (
-    SCHEMA as ADVISORY_SCHEMA,
-)
-from shared.ai.structured_advisory import (
+    MAX_ADVICE_EVIDENCE_IDS,
     AdvisoryRejected,
     model_selection_context,
     parse_model_output,
+)
+from shared.ai.structured_advisory import (
+    SCHEMA as ADVISORY_SCHEMA,
 )
 from shared.ai.structured_advisory import (
     digest as advisory_digest,
@@ -863,12 +864,73 @@ def _field_memory_evidence_ids(pack: dict[str, Any] | None) -> list[str]:
     return ids[:20]
 
 
+def _acquisition_day(value: Any) -> str | None:
+    """Use the calendar day recorded by the owner; reject malformed timestamps."""
+    if isinstance(value, dict):
+        for key in ("date", "acquisition_date", "acquisition_datetime"):
+            if day := _acquisition_day(value.get(key)):
+                return day
+        return None
+    if not isinstance(value, str) or value[10:11] not in {"", "T", " "}:
+        return None
+    try:
+        day = datetime.fromisoformat(value).date().isoformat()
+    except ValueError:
+        return None
+    return day if day == value[:10] else None
+
+
+def _scene_indices_on_date(
+    pack: dict[str, Any] | None, day: str, *, field_id: str | None, tenant_id: str
+) -> set[str]:
+    """Indicators with an owner-reported acquisition for this tenant, field and day."""
+    if (
+        not field_id
+        or not pack
+        or pack.get("field_id") != field_id
+        or str(pack.get("tenant_id")) != tenant_id
+    ):
+        return set()
+    imagery = pack.get("imagery_timeline")
+    if not isinstance(imagery, dict) or imagery.get("available") is not True:
+        return set()
+    blocks = imagery.get("per_indicator")
+    if not isinstance(blocks, dict):
+        return set()
+    return {
+        index
+        for index, block in blocks.items()
+        if isinstance(block, dict)
+        and block.get("available") is True
+        and isinstance(block.get("dates"), list)
+        and any(_acquisition_day(item) == day for item in block["dates"])
+    }
+
+
+def _dated_spectral_paths(state: dict[str, Any], day: str, indices: set[str]) -> set[str]:
+    """A scene date alone does not date a numeric fact. Require its own acquisition date."""
+    spectral = state.get("spectral")
+    if not isinstance(spectral, dict):
+        return set()
+    provenance = spectral.get("index_provenance") or {}
+    paths = set()
+    for index in indices:
+        record = provenance.get(index) if isinstance(provenance, dict) else None
+        if not isinstance(record, dict):
+            # The legacy top-level acquisition date belongs to NDVI alone.
+            record = spectral if index == "ndvi" else {}
+        if _acquisition_day(record.get("acquisition_date")) == day:
+            paths.add(f"/spectral/indices/{index}")
+    return paths
+
+
 def _evidence_sources(
     rag_payload: dict[str, Any],
     kg_payload: dict[str, Any],
     field_state: dict[str, Any] | None,
     *,
     rag_retrieval: dict[str, Any] | None = None,
+    held_reference_count: int = 0,
     knowledge_graph_available: bool | None = None,
     knowledge_graph_queried: bool | None = None,
 ) -> list[dict[str, Any]]:
@@ -882,7 +944,9 @@ def _evidence_sources(
     rag_count = len(rag_payload.get("annotations", []) or [])
     kg_count = len(kg_payload.get("edges", []) or [])
     rag_result_status = "has_results" if rag_count > 0 else "unknown"
-    if not rag_count and isinstance(rag_retrieval, dict):
+    if not rag_count and held_reference_count:
+        rag_result_status = "held_for_review"
+    elif not rag_count and isinstance(rag_retrieval, dict):
         if (
             rag_retrieval.get("reason_code") == "TENANT_CORPUS_EMPTY"
             or rag_retrieval.get("available") is True
@@ -906,6 +970,7 @@ def _evidence_sources(
             "label_ar": "RAG",
             "available": rag_count > 0,
             "count": rag_count,
+            **({"held_count": held_reference_count} if held_reference_count else {}),
             "result_status": rag_result_status,
         },
         {
@@ -1372,13 +1437,22 @@ async def build_evidence_response(
     evidence_ids = _extract_evidence_ids(rag_payload, kg_payload) + _field_memory_evidence_ids(
         ai_pack
     )
-    # Keep order, remove duplicates, and cap the user-facing evidence list.
-    evidence_ids = list(dict.fromkeys(evidence_ids))[:30]
+    day = req.selected_imagery_date
+    scene_indices = (
+        _scene_indices_on_date(ai_pack, day, field_id=req.field_id, tenant_id=tenant_id)
+        if day
+        else set()
+    )
+    if scene_indices:
+        evidence_ids.append(f"field-memory:{req.field_id}:imagery-date:{day}")
+    # The event owner accepts this same public evidence budget and persists the whole list.
+    evidence_ids = list(dict.fromkeys(evidence_ids))[:MAX_ADVICE_EVIDENCE_IDS]
     evidence_sources = _evidence_sources(
         rag_payload,
         kg_payload,
         field_state,
         rag_retrieval=rag_retrieval,
+        held_reference_count=len(unreviewed),
         knowledge_graph_available=kg_available,
         knowledge_graph_queried=bool(retrieval_crop),
     )
@@ -1389,6 +1463,12 @@ async def build_evidence_response(
         if available_sources
         else "لم تتوفر أدلة كافية للإجابة عن السؤال."
     )
+    if day:
+        answer_ar = (
+            f"تتضمن تواريخ الالتقاط المحمّلة مشهداً بتاريخ {day}."
+            if scene_indices
+            else f"تعذّر إثبات وجود مشهد بتاريخ {day} من تواريخ الالتقاط المحمّلة."
+        )
     answer_ar += " أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز."
 
     # توليد اختياريّ مؤرَّض فوق الأدلّة (مسار OpenRouter/سحابيّ) — خلف راية عامّة +
@@ -1422,17 +1502,23 @@ async def build_evidence_response(
         sign=_platform_tenant_headers,
         voice_read_only=voice_read_only,
     )
-    if endpoint_mode == "chat" and _generation_allowed(tenant_id):
-        selection = None
-        if req.field_id and isinstance(field_state, dict):
-            try:
-                selection = model_selection_context(
-                    tenant_id=tenant_id, field_id=req.field_id, state=field_state, candidates=[]
-                )
-                if not selection["available_claims"]:
-                    selection = None
-            except AdvisoryRejected:
+    generate_chat = endpoint_mode == "chat" and _generation_allowed(tenant_id)
+    selection = None
+    if req.field_id and isinstance(field_state, dict) and (generate_chat or scene_indices):
+        try:
+            selection = model_selection_context(
+                tenant_id=tenant_id, field_id=req.field_id, state=field_state, candidates=[]
+            )
+            if day:
+                dated_paths = _dated_spectral_paths(field_state, day, scene_indices)
+                selection["available_claims"] = [
+                    claim for claim in selection["available_claims"] if claim["path"] in dated_paths
+                ]
+            if not selection["available_claims"]:
                 selection = None
+        except AdvisoryRejected:
+            selection = None
+    if generate_chat:
         _policy_for_generation = normalize_policy(TENANT_POLICY.get_policy(tenant_id))
         # Resolve the provider up-front so the envelope gates generation fail-closed:
         # a missing/invalid envelope blocks local and external providers; a valid
@@ -1447,14 +1533,23 @@ async def build_evidence_response(
             # Fail-closed: do not call a generation provider; stay on the evidence-only answer.
             gen = None
             generation_status = "blocked_by_policy"
+        elif day and selection is None:
+            gen = None
+            generation_status = "insufficient_dated_evidence"
         else:
             # Envelope is authoritative for data sharing: drive the existing redaction path
             # from the envelope's policy_mode (compose, don't duplicate).
             if _external and _gen_gate.get("policy_mode"):
                 _policy_for_generation = dict(_policy_for_generation)
                 _policy_for_generation["data_sharing_level"] = _gen_gate["policy_mode"]
-            context_text = _grounding_context_text(
-                annotations, for_external_redaction=_gen_gate.get("requires_redaction") is True
+            # For a selected scene, the context and tool budget exclude undated and current
+            # measurements from other days. The owner still revalidates the original digest.
+            context_text = (
+                f"تاريخ التقاط المشهد المطلوب: {day}."
+                if day
+                else _grounding_context_text(
+                    annotations, for_external_redaction=_gen_gate.get("requires_redaction") is True
+                )
             )
             if selection is not None:
                 context_text += "\n\n" + json.dumps(selection, ensure_ascii=False)
@@ -1470,7 +1565,7 @@ async def build_evidence_response(
                 tenant_id=tenant_id,
                 actor="ai_agronomist",
                 timestamp=_utc_timestamp(),
-                max_tool_rounds=max_tool_rounds,
+                max_tool_rounds=0 if day else max_tool_rounds,
                 audit_saver=save_agent_tool_audit,
                 approval_saver=save_pending_approval,
                 allowed_tools=_envelope_tool_gate,
@@ -1499,6 +1594,9 @@ async def build_evidence_response(
                         parsed["field_id"] == req.field_id
                         and parsed["evidence_fingerprint"] == selection["evidence_fingerprint"]
                         and not parsed["candidate_ids"]
+                        and all(
+                            claim in selection["available_claims"] for claim in parsed["claims"]
+                        )
                     ):
                         model_output = gen.text
                 except AdvisoryRejected:
@@ -1576,7 +1674,9 @@ async def build_evidence_response(
     # الأدوات المُوجَّهة بالنموذج تُوصَل لاحقاً)، لكنّ البنية والرصد حقيقيّان.
     _pack = ai_pack if isinstance(ai_pack, dict) else {}
     _readiness = _pack.get("readiness") or {}
-    if _readiness.get("imagery_history_absent"):
+    if day and not scene_indices:
+        _raster_state = observation_context.RASTER_UNKNOWN
+    elif _readiness.get("imagery_history_absent"):
         _raster_state = observation_context.RASTER_NOT_RENDERED
     elif _readiness.get("complete"):
         _raster_state = observation_context.RASTER_READY
@@ -1617,7 +1717,9 @@ async def build_evidence_response(
         "tenant_id": tenant_id,
         "field_id": req.field_id,
         "retrieval_crop": retrieval_crop,
-        "selected_imagery_date": req.selected_imagery_date,
+        "selected_imagery_date": day,
+        "selected_imagery_scene_verified": bool(scene_indices) if day else None,
+        "selected_imagery_measurements_available": selection is not None if day else None,
         "selected_model": req.model,
         # النسبةُ للجواب الظاهر فقط؛ المحاولةُ تبقى مقيسةً في ``generation_attempted_*``.
         "generation_surfaced": generation_surfaced,

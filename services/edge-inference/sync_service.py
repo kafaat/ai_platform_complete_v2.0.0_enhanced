@@ -197,6 +197,14 @@ class CloudSyncService:
     async def sync_result(
         self, result_type: str, data: dict, *, tenant_id: str | None = None
     ) -> bool:
+        outcome, _status = await self.sync_outcome(result_type, data, tenant_id=tenant_id)
+        return outcome == "synced"
+
+    async def sync_outcome(
+        self, result_type: str, data: dict, *, tenant_id: str | None = None
+    ) -> tuple[str, int | None]:
+        """``("synced", None)`` · ``("queued", None)`` (kept for retry) ·
+        ``("rejected", http_status)`` (moved to dead-letter; process_queue never retries it)."""
         item = self._envelope(result_type, data, tenant_id=tenant_id)
         # Persist BEFORE network I/O. A crash after acceptance still leaves the
         # same key and observation timestamp available for idempotent replay.
@@ -209,11 +217,11 @@ class CloudSyncService:
             status = _permanent_rejection_status(exc)
             if status is not None:
                 self._dead_letter(path, status)
-                return False
+                return "rejected", status
             logger.info("Edge result retained for retry: %s", type(exc).__name__)
-            return False
+            return "queued", None
         self.last_sync = datetime.now(UTC)
-        return True
+        return "synced", None
 
     async def process_queue(self) -> int:
         synced = 0

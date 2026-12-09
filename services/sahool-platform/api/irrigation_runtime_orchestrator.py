@@ -456,6 +456,7 @@ async def orchestrate_irrigation_recommendation(
     field_id: str,
     horizon_hours: int = 48,
     persist: bool = True,
+    expected_season_id: str | None = None,
 ) -> dict[str, Any]:
     """Resolve and schedule a server-owned operational irrigation recommendation."""
     horizon_hours = max(1, min(int(horizon_hours), 72))
@@ -489,6 +490,8 @@ async def orchestrate_irrigation_recommendation(
         )
 
     season_id = str(water_dict["season_id"])
+    if expected_season_id is not None and expected_season_id != season_id:
+        return _blocked(field_id=field_id, reason="season_mismatch")
     area = await conn.fetchval("SELECT area_ha FROM fields WHERE field_id=$1", field_id)
     if area is None or float(area) <= 0:
         return _blocked(field_id=field_id, reason="valid_field_area_required")
@@ -648,6 +651,18 @@ async def orchestrate_irrigation_recommendation(
                 missing=changed,
             )
     if persist and schedule["status"] in {"verified", "degraded", "blocked"}:
+        # The HTTP lease reopens after upstream I/O. Apply v287's write scope in
+        # the final transaction, not merely the field's earlier read visibility.
+        if isinstance(conn, TenantConnectionLease):
+            allowed = await conn.fetchval(
+                "SELECT current_setting('app.enforce_farm_scope', true) IS DISTINCT FROM 'on' "
+                "OR EXISTS (SELECT 1 FROM fields f WHERE f.field_id = $1 "
+                "AND (current_setting('app.current_role', true) = 'owner' "
+                "OR f.farm_id IS NOT NULL))",
+                field_id,
+            )
+            if allowed is not True:
+                return _blocked(field_id=field_id, reason="field_write_scope_denied")
         await _persist_schedule(conn, schedule)
         schedule["persistence_status"] = "persisted"
     else:

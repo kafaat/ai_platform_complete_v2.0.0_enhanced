@@ -77,14 +77,14 @@ def test_temporary_requires_owner_reason():
     assert any("missing required field reason" in p for p in problems)
 
 
-def test_permanent_waiver_without_expiry_is_ignored():
-    # no expiry, not temporary ⇒ permanent by design (e.g. admin-ops) ⇒ not flagged.
+def test_implicit_permanent_waiver_without_expiry_is_rejected():
+    # Operational purpose does not itself approve permanent exemption.
     entries = [{"endpoint": "/admin/x", "reason_category": "admin-ops"}]
-    assert guard.check_waivers(entries, today=TODAY) == []
+    assert any("permanent: true" in p for p in guard.check_waivers(entries, today=TODAY))
 
 
 def test_explicit_permanent_flag_without_expiry_passes():
-    entries = [{"endpoint": "/m2m", "permanent": True}]
+    entries = [{"endpoint": "/m2m", "permanent": True, **_ACCOUNTABLE}]
     assert guard.check_waivers(entries, today=TODAY) == []
 
 

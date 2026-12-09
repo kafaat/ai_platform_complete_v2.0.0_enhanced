@@ -12,25 +12,15 @@ const renderMarkdown = (s: string) =>
     .replace(/^•\s/gm, '<span class="text-emerald-500">•</span> ');
 // ═══════════════════════════════════════════════════════════════════
 // SAHOOL — ChatbotPage موصول بـ AI Agronomist Runtime الحقيقيّ (POST /api/ai-agronomist/chat)
-// التحسينات:
-//   ✅ AI Agronomist Runtime المؤصَّل والمحوكَم (/api/ai-agronomist/chat، مصادَق JWT) بدل KB ثابت
-//   ✅ حقن سياق المزرعة في كل رسالة (NDVI الحالي + الطقس + المحصول)
-//   ✅ Streaming simulation (typewriter effect)
-//   ✅ اقتراحات ذكية بناءً على بيانات الحقل
-//   ✅ تاريخ المحادثة مستمر (sessionStorage)
-//   ✅ تقييم الردود (👍/👎) مع تسجيل
-//   ✅ نسخ الرد بضغطة زر
-//   ✅ إعلان تعذّر جلب الأدلة عند فشل الاتصال
-// ═══════════════════════════════════════════════════════════════════
-
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import {
   Bot, Send, User, Loader2, Droplets, Bug,
   FlaskConical, ThumbsUp, ThumbsDown, Copy, Clock,
   Trash2, RefreshCw, Sparkles, Leaf, AlertCircle,
   ChevronDown, Wheat, BarChart3, Cpu,
 } from 'lucide-react';
-import { useFields, useWeatherForecast } from '../hooks/useApi';
+import { useAuthStore, useAuthSessionQueryIdentity } from '../hooks/useAuth';
+import { can } from '../lib/permissions';
 import { useSelectedField } from '../hooks/useSelectedField';
 import { kongApi } from '../services/api';
 import { describeAdvisorFailure } from '../lib/advisorError';
@@ -43,31 +33,11 @@ import { ProductivityZonesPanel } from '../components/maphub/ProductivityZonesPa
 import { SoilSamplingPlannerPanel } from '../components/maphub/SoilSamplingPlannerPanel';
 import { VraPrescriptionPanel } from '../components/maphub/VraPrescriptionPanel';
 
-// ── سياق المزرعة الحيّ ────────────────────────────────────────────
-// كان ثابتاً مُلفَّقاً (NDVI=0.62 و«8 حقول 249هـ» و15.7°م) يُحقَن في كلّ طلب —
-// يُضلّل النموذج بأرقام لا تخصّ المستخدم. الآن يُبنى من بياناته الفعليّة (الحقول
-// + الطقس). عند غياب مصدر نقول ذلك صراحةً بدل اختراع قيمة.
-// الطقس الحاليّ (current) كما تقرؤه هذه الشاشة من خدمة الطقس — حقول اختياريّة.
-interface WeatherCurrent {
-  tmean?: number;
-  humidity_pct?: number;
-  wind_speed_kmh?: number;
-  et0_mm?: number | null;
-}
-// الحقل كما تقرؤه هذه الشاشة لبناء سياق المزرعة — حقول اختياريّة، قيم قد تصل نصّاً.
-interface ChatbotField {
-  ndvi?: string | number;
-  crop_ar?: string;
-  crop?: string;
-  area_ha?: string | number;
-}
-interface LiveContext { count: number; totalArea: number; avgNdvi: number | null; crops: string[]; w: WeatherCurrent | null }
-
 interface FieldAiContextPack {
   field_id: string;
   days: number;
   ai_context_summary_ar?: string;
-  imagery_timeline?: { total_dates?: number; per_indicator?: Record<string, { total?: number }> };
+  imagery_timeline?: { unique_scene_dates?: number; total_dates?: number; per_indicator?: Record<string, { total?: number }> };
   weather_history?: { available?: boolean; summary?: Record<string, unknown> };
   operations_timeline?: { total?: number };
   drawing_context?: { total?: number; counts_by_kind?: Record<string, number> };
@@ -77,7 +47,7 @@ interface FieldAiContextPack {
 // نموذج ذكاء قابل للاختيار (يأتي من كتالوج AI_MODELS عبر /api/v1/ai/models).
 interface AiModel { id: string; label: string }
 interface AiModelsCatalog { provider?: string; default_model?: string | null; available?: boolean; models?: AiModel[] }
-interface AiEvidenceSource { key: string; label_ar?: string; available?: boolean; count?: number; result_status?: string }
+interface AiEvidenceSource { key: string; label_ar?: string; available?: boolean; count?: number; held_count?: number; result_status?: string }
 // شفافيّة الـHarness (V55 المرحلة ٥): ماذا يرى الوكيل، قدراته، أدواته، وموافقاته.
 interface HarnessToolCall { tool?: string; outcome?: string; risk?: string; requires_approval?: boolean; reason?: string; data?: Record<string, unknown> | null }
 interface HarnessApproval { id?: string; tool?: string; risk?: string; status?: string; params?: Record<string, unknown>; capability?: string }
@@ -155,6 +125,7 @@ interface Msg {
   liked?:    boolean;
   disliked?: boolean;
   source?:   'ai-runtime' | 'fallback';
+  requestFieldId?: string | null;
   tokens?:   number;
   confidence?: number;
   mode?: string;
@@ -182,17 +153,21 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
   const [disliked, setDis]  = useState(msg.disliked || false);
   const [approvalStates, setApprovalStates] = useState<Record<string, string>>({});
 
-  const decideApproval = async (approval: HarnessApproval, decision: 'approve' | 'deny') => {
+  const role = useAuthStore(s => s.user?.role);
+  const mayDeny = can(role, 'approve', 'agent-tool');
+  const denyApproval = async (approval: HarnessApproval) => {
+    // Every card here was requested by the current chat user. A second approver uses the console.
+    if (!mayDeny) return;
     const key = approval.id || approval.tool || 'approval';
     setApprovalStates(s => ({ ...s, [key]: 'sending' }));
     try {
       // لا نُرسِل approver من العميل: المُعتمِد الرسميّ يُشتقّ خادميّاً من هويّة المستخدِم
       // المُصادَقة عبر البوّابة (X-User-Id، SEC-3.1) — لا يمكن انتحاله بتحرير الحمولة.
-      await kongApi.post(`/api/ai-agronomist/approvals/${decision}`, {
+      await kongApi.post('/api/ai-agronomist/approvals/deny', {
         approval,
-        reason: decision === 'deny' ? 'denied_by_user' : undefined,
+        reason: 'denied_by_user',
       });
-      setApprovalStates(s => ({ ...s, [key]: decision === 'approve' ? 'approved' : 'denied' }));
+      setApprovalStates(s => ({ ...s, [key]: 'denied' }));
     } catch {
       setApprovalStates(s => ({ ...s, [key]: 'failed' }));
     }
@@ -218,6 +193,9 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
           {/* Source badge + evidence transparency */}
           {msg.source && (
             <div className="mt-2 pt-2 border-t border-slate-100 space-y-2">
+              <span className="text-[10px] text-sahool-muted" data-testid="ai-answer-field">
+                {msg.requestFieldId ? `حقل السؤال: ${msg.requestFieldId}` : 'سؤال عامّ بلا حقل'}
+              </span>
               <div className="flex items-center gap-2">
                 {msg.source === 'ai-runtime'
                   ? <><Sparkles className="w-3 h-3 text-ops-info" /><span className="text-[10px] text-sahool-muted" data-testid="ai-source-badge">{sourceBadgeText(msg.evidenceSources)}</span></>
@@ -291,7 +269,7 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
                     <p className="text-sahool-muted">قيود: {msg.notices.limitations.join('؛ ')}</p>
                   )}
                   {msg.notices.evidenceMissing.length > 0 && (
-                    <p className="text-sahool-muted">أدلّة ناقصة: {msg.notices.evidenceMissing.slice(0, 4).join('؛ ')}</p>
+                    <p className="text-sahool-muted">أدلّة ناقصة: {msg.notices.evidenceMissing.join('؛ ')}</p>
                   )}
                 </div>
               )}
@@ -382,11 +360,12 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
                               <span>بانتظار موافقة: {approval.tool}</span>
                               <span className="rounded-full bg-white px-1.5 py-0.5 text-[9px] text-orange-600">{approval.risk || 'medium'} · {state}</span>
                             </div>
+                            <p>يتطلّب الاعتماد مراجعاً آخر مخوّلاً في لوحة الموافقات.</p>
+                            {state === 'failed' && <p role="alert">تعذّر تسجيل قرارك. تحقّق من حالة الطلب في لوحة الموافقات.</p>}
                             <div className="mt-1 flex gap-1">
                               <button
                                 type="button"
-                                onClick={() => decideApproval(approval, 'approve')}
-                                disabled={busy || closed}
+                                disabled
                                 className="rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] text-white disabled:opacity-50"
                                 data-testid="ai-approval-approve"
                               >
@@ -394,8 +373,8 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
                               </button>
                               <button
                                 type="button"
-                                onClick={() => decideApproval(approval, 'deny')}
-                                disabled={busy || closed}
+                                onClick={() => denyApproval(approval)}
+                                disabled={busy || closed || !mayDeny}
                                 className="rounded-md border border-orange-200 bg-white px-2 py-0.5 text-[10px] text-orange-700 disabled:opacity-50"
                                 data-testid="ai-approval-deny"
                               >
@@ -441,6 +420,11 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
 
 // ── Main component ───────────────────────────────────────────────
 export function ChatbotPage() {
+  const identity = useAuthSessionQueryIdentity();
+  return <AdvisorConversation key={JSON.stringify(identity)} />;
+}
+
+function AdvisorConversation() {
   const WELCOME: Msg = {
     // Static greeting: no runtime answered it, so it carries no runtime badge.
     id:'welcome', role:'assistant',
@@ -458,24 +442,7 @@ export function ChatbotPage() {
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // سياق المزرعة الحيّ (حقول + طقس) — يُحقَن في كلّ طلب بدل القيم الثابتة.
-  const fieldsQ  = useFields();
-  const weatherQ = useWeatherForecast();
   const { fieldId: activeFieldId } = useSelectedField();
-  const ctx: LiveContext = useMemo(() => {
-    const list: ChatbotField[] = (fieldsQ.data as { fields?: ChatbotField[] } | undefined)?.fields ?? [];
-    const ndvis = list.map((f) => +(f.ndvi || 0)).filter((n) => n > 0);
-    const crops = Array.from(new Set(
-      list.map((f) => f.crop_ar || f.crop).filter((c): c is string => !!c),
-    ));
-    return {
-      count: list.length,
-      totalArea: list.reduce((s, f) => s + (+(f.area_ha || 0)), 0),
-      avgNdvi: ndvis.length ? ndvis.reduce((a, b) => a + b, 0) / ndvis.length : null,
-      crops,
-      w: (weatherQ.data as { current?: WeatherCurrent } | undefined)?.current ?? null,
-    };
-  }, [fieldsQ.data, weatherQ.data]);
 
   // حزمة سياق الحقل للذكاء: سنتان من المشاهد/الطقس/الأحداث/المناطق عندما يتوفر حقل نشط.
   useEffect(() => {
@@ -564,14 +531,13 @@ export function ChatbotPage() {
         language: 'ar',
         final_k: 5,
         model: selectedModel || undefined,
-
-      });
+      }, { timeout: 120_000 });
 
       const data = res.data as AiChatResponse;
       const reply = data.answer_ar || data.message || 'عذراً، لم أتمكن من الإجابة.';
 
       const botMsg: Msg = {
-        id:`b_${Date.now()}`, role:'assistant', source:'ai-runtime',
+        id:`b_${Date.now()}`, role:'assistant', source:'ai-runtime', requestFieldId: activeFieldId ?? null,
         content:reply, timestamp:new Date(),
         confidence: data.confidence,
         mode: data.mode,
@@ -599,7 +565,7 @@ export function ChatbotPage() {
       // Say why it failed (login, advisor down, timeout) instead of one generic message.
       const failure = describeAdvisorFailure(err);
       const botMsg: Msg = {
-        id:`b_${Date.now()}`, role:'assistant', source:'fallback',
+        id:`b_${Date.now()}`, role:'assistant', source:'fallback', requestFieldId: activeFieldId ?? null,
         content: failure.messageAr,
         timestamp:new Date(),
       };
@@ -685,29 +651,20 @@ export function ChatbotPage() {
         </div>
       </div>
 
-      {/* Farm context pill — قيم حيّة من بيانات المستخدم (لا أرقام ثابتة) */}
-      <div className="flex items-center gap-2 px-4 py-2 bg-emerald-50/50 border-b border-emerald-100 text-xs text-emerald-700">
-        <Leaf className="w-3 h-3" />
-        <span>
-          سياق مُحقَن حيّ: NDVI={ctx.avgNdvi != null ? ctx.avgNdvi.toFixed(2) : '—'}
-          {' · '}الحرارة={ctx.w?.tmean != null ? `${ctx.w.tmean}°م` : '—'}
-          {' · '}رطوبة={ctx.w?.humidity_pct != null ? `${ctx.w.humidity_pct}٪` : '—'}
-          {' · '}{ctx.count} حقول
-        </span>
-      </div>
-
       {/* Field AI context pack status */}
       <div className="px-5 py-2 border-b border-slate-100 bg-slate-50/80">
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-sahool-muted">
-          <span className="font-semibold text-slate-700">سياق الحقل للذكاء:</span>
+          <span className="font-semibold text-slate-700">سياق الحقل للذكاء{activeFieldId ? ` ${activeFieldId}` : ''}:</span>
           {!activeFieldId ? (
-            <span>لا يوجد حقل نشط — سيتم استخدام ملخص المزرعة فقط.</span>
+            <span>لا يوجد حقل نشط — السؤال عامّ بلا سياق حقل.</span>
           ) : aiContextLoading ? (
             <span className="text-amber-600">جارٍ تجهيز ذاكرة سنتين…</span>
-          ) : aiContext ? (
+          ) : aiContext && aiContext.field_id === activeFieldId ? (
             <>
               <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-100">
-                صور/مشاهد: {aiContext.imagery_timeline?.total_dates ?? 0}
+                {typeof aiContext.imagery_timeline?.unique_scene_dates === 'number'
+                  ? `تواريخ الالتقاط الفريدة: ${aiContext.imagery_timeline.unique_scene_dates}`
+                  : `سجلات المؤشرات: ${aiContext.imagery_timeline?.total_dates ?? 'غير متاحة'}`}
               </span>
               <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-100">
                 طقس سنتين: {aiContext.weather_history?.available ? 'متاح' : 'غير متاح'}

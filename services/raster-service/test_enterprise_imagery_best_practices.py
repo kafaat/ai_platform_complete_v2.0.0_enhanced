@@ -30,7 +30,9 @@ def test_scene_ranking_prefers_aoi_low_cloud_over_latest_cloudy():
 
 
 def test_band_mapping_supports_s2cloudless_quality_bands():
-    bands = raster_api_models.BandMapping(red=1, nir=2, scl=3, clp=4, clm=5)
+    bands = raster_api_models.BandMapping(
+        red=1, nir=2, scl=3, clp=4, clm=5, clp_encoding="uint8_255"
+    )
     assert bands.clp == 4
     assert bands.clm == 5
 

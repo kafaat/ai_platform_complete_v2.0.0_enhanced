@@ -191,6 +191,11 @@ class _LedgerTile extends StatelessWidget {
               'المطر: ${fmtMm(e.rainMm)} · ETc: ${fmtMm(e.etcMm)} · الاستنزاف: ${fmtMm(e.depletionMm)}',
               style: context.textStyles.bodySmall,
             ),
+            const SizedBox(height: SahoolSpacing.xs),
+            Text(
+              'مصدر المطر: ${rainSourceLabelAr(e)}',
+              style: context.textStyles.bodySmall,
+            ),
           ],
         ),
       ),

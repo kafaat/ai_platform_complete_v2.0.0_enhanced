@@ -13,7 +13,7 @@ import math
 import os
 import re
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import httpx
@@ -73,8 +73,17 @@ VEGETATION_MIN_QUALITY = float(os.getenv("VEGETATION_MIN_QUALITY", "0.55"))
 # خريطة مؤشّر vegetation → اسم المؤشّر الحقيقيّ في raster band_math (يُحسب per-pixel
 # من Sentinel-2 الحقيقيّ عبر STAC العامّ المجّانيّ — بلا اعتمادات). ما ليس هنا يبقى
 # تقديريّاً بصدق: lai (يحتاج نموذجاً)، cwsi (يحتاج نطاقاً حراريّاً LST)، ndwi/gndvi/
-# recl (نطاقات/صيَغ خارج band_math). SAVI ⇐ MSAVI2 (نسخة محسّنة، تصحيح تربة ذاتيّ).
+# recl (نطاقات/صيَغ خارج band_math). «savi» يحمل MSAVI2 ويُعلَن ذلك (_PUBLISHED_AS).
 _RASTER_REAL_INDEX = {"evi": "evi", "savi": "msavi", "ndmi": "moisture"}
+# قرار المالك 2026-12-05 (#1755، R1 AG-03): المفتاح العامّ «savi» يحمل قيمة MSAVI2 من
+# raster (الإدخال الافتراضيّ يُنتج msavi لا savi). يبقى المفتاح للتوافق، ويُعلَن المؤشّر
+# الفعليّ وصيغته في كلّ ردّ بدل الإيحاء بأنّه SAVI (L=0.5).
+_PUBLISHED_AS = {
+    "savi": {
+        "actual_indicator": "msavi",
+        "formula_ref": "raster_quality.INDICATOR_FORMULAS.msavi",
+    },
+}
 
 RASTER_SERVICE_TOKEN = os.getenv("SAHOOL_AGENT_TOKEN", "")
 FIELD_SERVICE_TENANT_ASSERTION_KEY = os.getenv("FIELD_SERVICE_TENANT_ASSERTION_KEY", "")
@@ -572,8 +581,12 @@ def _recommendations_ar(indices: dict, health: dict, crop: str) -> list[str]:
     # غياب water_stress (لا NDMI/MSI مرصود) لا يُختلَق له رقم ولا رسالة.
     _ws = indices.get("water_stress")
     cwsi = float(_ws) if _ws is not None else None
-    ndwi = indices.get("ndwi")
-    recl = indices.get("recl")
+    # قرار المالك (2026-12-05، #1755): NDWI هنا صيغة McFeeters (Green/NIR) = **مياه سطحيّة**
+    # لا محتوى ماء النبات؛ غطاءٌ كثيف سليم يعطي NDWI < -0.1 عادةً، فقاعدة «جفاف محتمل»
+    # عليه كانت تُطلَق على حقولٍ سليمة ⇒ أُزيلت. إجهاد ماء النبات يأتي من water_stress
+    # (NDMI/MSI المرصود) أعلاه؛ أيّ عتبة NDMI إضافيّة تحتاج اعتماد مهندس زراعيّ.
+    # وفرع RECl أُزيل: لا يُغذّى أبداً (لا يُطلَب من raster، والسجلّ يَسِمه not_implemented)،
+    # وعتبته 1.5 كُتبت لمقياس RECl لا لـRECI.
     if cwsi is None:
         pass
     elif cwsi > 0.6:
@@ -585,14 +598,8 @@ def _recommendations_ar(indices: dict, health: dict, crop: str) -> list[str]:
         recs.append(
             f"💧 فرضيّة: إجهاد مائي متوسّط محتمل (water-stress≈{cwsi:.2f}، مشتقّ من NDMI/MSI المرصود) — راقب؛ القرار التنفيذي لخدمة القرار."
         )
-    if recl is not None and recl < 1.5:
-        recs.append(
-            f"🌱 فرضيّة: نقص كلوروفيل محتمل (RECl≈{recl:.2f}، تقديريّ) — يوصى بفحص النيتروجين."
-        )
     if ndvi < 0.40:
         recs.append(f"📉 فرضيّة: انخفاض NDVI ({ndvi}) — احتمال آفة أو مرض؛ يوصى بالفحص الميدانيّ.")
-    if ndwi is not None and ndwi < -0.1:
-        recs.append(f"🏜️ فرضيّة: جفاف محتمل (NDWI≈{ndwi:.2f}، مرصود) — يوصى بالتحقّق قبل قرار الريّ.")
     if not recs:
         recs.append("✅ لا إشارات إجهاد واضحة في التقديرات الحاليّة — يوصى بالمتابعة الاعتياديّة.")
     return recs
@@ -1077,6 +1084,7 @@ async def run_analysis(
             "unit": "dimensionless" if k != "lai" else "m2/m2",
             "source": index_sources.get(k, "estimate"),
             "estimated": index_sources.get(k, "estimate") != "raster-service",
+            **(_PUBLISHED_AS.get(k, {}) if k in index_quality else {}),
             **(
                 {
                     "quality_score": index_quality[k].get("quality_score"),
@@ -1239,7 +1247,11 @@ def _ndvi_unavailable_detail(field_id: str, code: str) -> dict:
 
 
 async def _real_timeseries_from_raster(
-    field_id: str, index: str, days: int, tenant_id: str | None = None, latest: int | None = None
+    field_id: str,
+    index: str,
+    days: int | None,
+    tenant_id: str | None = None,
+    latest: int | None = None,
 ) -> tuple[dict | None, str]:
     """Read the authoritative per-field series from raster-service; never invent points.
 
@@ -1253,8 +1265,17 @@ async def _real_timeseries_from_raster(
     spurious 424 even when NDVI exists — so we forward the caller's verified JWT tenant plus the
     service token for defence-in-depth.
     """
-    cutoff = date.today() - timedelta(days=days)
-    params: dict[str, str | int] = {"index": index, "since": cutoff.isoformat()}
+    today = datetime.now(UTC).date()
+    cutoff = today - timedelta(days=days) if days is not None else None
+    params: dict[str, str | int] = {"index": index}
+    if cutoff is not None:
+        params["since"] = cutoff.isoformat()
+    else:
+        # Keep the archive read bounded by result count and prevent a future
+        # acquisition day from displacing the latest historical observation.
+        if latest != 1:
+            raise ValueError("archive lookup requires latest=1")
+        params["before"] = (today + timedelta(days=1)).isoformat()
     if latest:
         params["latest"] = latest
     try:
@@ -1280,18 +1301,25 @@ async def _real_timeseries_from_raster(
         data = r.json()
     except Exception:  # noqa: BLE001 — malformed body from the raster dependency
         return None, "RASTER_RESPONSE_INVALID"
+    if not isinstance(data, dict):
+        return None, "RASTER_RESPONSE_INVALID"
+    if cutoff is None and (data.get("field_id") != field_id or data.get("index") != index):
+        return None, "RASTER_RESPONSE_INVALID"
     if data.get("imagery_outside_window"):
         # Scenes exist but none inside the window: the same answer the local filter gave.
         return {**data, "available": True, "real_data": True, "points": []}, "OK"
     if not data.get("available") or not data.get("real_data"):
         return None, "NO_PROCESSED_IMAGERY"
-    points = list(data.get("points") or [])
-    points = [p for p in points if str(p.get("datetime", ""))[:10] >= cutoff.isoformat()]
+    points = data.get("points")
+    if not isinstance(points, list) or any(not isinstance(p, dict) for p in points):
+        return None, "RASTER_RESPONSE_INVALID"
+    if cutoff is not None:
+        points = [p for p in points if str(p.get("datetime", ""))[:10] >= cutoff.isoformat()]
     return {**data, "points": points}, "OK"
 
 
 async def _current_ndvi_from_raster(
-    field_id: str, tenant_id: str | None = None, days: int = 45
+    field_id: str, tenant_id: str | None = None, days: int | None = 45
 ) -> tuple[dict | None, str]:
     """أحدث مشاهدة NDVI موثّقة من raster-service — ``(observation | None, code)``.
 
@@ -1323,11 +1351,26 @@ async def _current_ndvi_from_raster(
         value = float(value)
     except (TypeError, ValueError):
         return None, "RASTER_RESPONSE_INVALID"
-    if not math.isfinite(value):
+    if not math.isfinite(value) or not -1 <= value <= 1:
         return None, "RASTER_RESPONSE_INVALID"
     observed_at = point.get("datetime") or point.get("date")
     scene_id = point.get("scene_id") or point.get("asset_id")
-    if not observed_at or not scene_id:
+    if (
+        not scene_id
+        or not isinstance(observed_at, str)
+        or not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?",
+            observed_at,
+        )
+    ):
+        return None, "RASTER_RESPONSE_INVALID"
+    try:
+        captured = datetime.fromisoformat(observed_at)
+        if captured.tzinfo is None:
+            captured = captured.replace(tzinfo=UTC)  # raster dates/naive captures are UTC
+        if captured > datetime.now(UTC):
+            return None, "RASTER_RESPONSE_INVALID"
+    except (ValueError, OverflowError):
         return None, "RASTER_RESPONSE_INVALID"
     # المالكُ يُصدِر النسبةَ (0..1) لا المئويّة؛ غيابُها يبقى غياباً لا صفراً.
     valid_pixel_pct = point.get("valid_pixel_pct")

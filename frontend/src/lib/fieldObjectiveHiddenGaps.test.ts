@@ -38,7 +38,7 @@ describe('field objective hidden-gap guards', () => {
 
   it('MapHub does not treat crop/area metadata as real field records evidence', () => {
     const src = readFileSync(resolve(process.cwd(), 'src/sections/MapHub.tsx'), 'utf8');
-    expect(src).toContain('records: completedOps.length > 0 || !!waterEfficiencyQ.data');
+    expect(src).toContain('records: completedOps.length > 0 || seasonWaterMm !== null');
     expect(src).not.toContain("records: !!selected?.crop || (typeof selected?.area === 'number' && selected.area > 0)");
   });
 });

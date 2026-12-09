@@ -18,6 +18,7 @@
 import { test, expect, type Page, type ConsoleMessage } from '@playwright/test';
 import { seedAuthAndRoutes } from './support/seed';
 import { FIELDS } from './fixtures/fields';
+import type { ScoutingPinCreateInput, ScoutingPinRecord } from '../src/services/api';
 
 const MAPHUB_PATH = '/fields/map-center';
 const CONTAINER = '[data-testid=hubmapgl-container]';
@@ -34,6 +35,63 @@ async function waitForMapReady(page: Page): Promise<void> {
   }, { timeout: 15_000 }).toBeGreaterThan(50);
   // شارة الطور حاضرة (المكوّن صُيِّر كاملاً، لا مجرّد هيكل).
   await expect(page.getByText(/MapLibre GL · المرحلة 3/)).toBeVisible();
+}
+
+// عقد دبابيس خاص بهذين الاختبارين: GET يعيد {field_id,pins,total}، وPOST يعيد
+// سجلّ ScoutingPin.to_dict مع persisted. لا يُعدّ 200 مع [] تأكيداً للحفظ.
+// تبقى الحالة في طبقة HTTP للاختبار عبر reload؛ ليست React state أو قاعدة حية.
+async function installPinContract(page: Page, persisted = true) {
+  const records = new Map<string, ScoutingPinRecord>();
+  const posts: ScoutingPinCreateInput[] = [];
+  const reads: Array<{ fieldId: string; pinIds: string[] }> = [];
+  await page.route((url) => url.pathname === '/api/v1/scouting/pins', async (route) => {
+    expect(route.request().method()).toBe('GET');
+    const fieldId = new URL(route.request().url()).searchParams.get('field_id');
+    expect(fieldId).not.toBeNull();
+    expect(FIELDS.some((field) => field.field_id === fieldId)).toBe(true);
+    const pins = [...records.values()].filter((pin) => pin.field_id === fieldId);
+    reads.push({ fieldId: fieldId as string, pinIds: pins.map((pin) => pin.pin_id) });
+    await route.fulfill({ json: { field_id: fieldId, pins, total: pins.length } });
+  });
+  await page.route((url) => /^\/api\/v1\/fields\/[^/]+\/pins$/.test(url.pathname), async (route) => {
+    expect(route.request().method()).toBe('POST');
+    const pathFieldId = decodeURIComponent(new URL(route.request().url()).pathname.split('/')[4]);
+    const body = route.request().postDataJSON() as ScoutingPinCreateInput;
+    expect(body.field_id).toBe(pathFieldId);
+    expect(FIELDS.some((field) => field.field_id === body.field_id)).toBe(true);
+    expect(body.pin_id).toMatch(/^pin_\d+_/);
+    expect(Number.isFinite(body.lat)).toBe(true);
+    expect(Number.isFinite(body.lng)).toBe(true);
+    posts.push(body);
+    const record = {
+      ...body,
+      severity: body.severity ?? 'medium',
+      status: body.status ?? 'new',
+      persistence: body.persistence ?? 'seasonal',
+      crop: body.crop ?? null,
+      issue_code: body.issue_code ?? null,
+      note_ar: body.note_ar ?? null,
+      photo_uri: body.photo_uri ?? null,
+      color: body.color ?? null,
+      created_by: 'e2e-user',
+      created_at: '2026-12-07T00:00:00+00:00',
+      location_source: 'unknown',
+      accuracy_m: null,
+    } satisfies ScoutingPinRecord & { location_source: string; accuracy_m: number | null };
+    if (persisted) records.set(record.pin_id, record);
+    await route.fulfill({ json: { ...record, persisted } });
+  });
+  return { records, posts, reads };
+}
+
+async function addPinAtMapCenter(page: Page): Promise<{ lat: number; lng: number }> {
+  await page.waitForFunction(() => !!(window as unknown as { __hubmap?: { addPin?: unknown } }).__hubmap?.addPin, null, { timeout: 20_000 });
+  return page.evaluate(() => {
+    const h = (window as unknown as { __hubmap: { center: () => [number, number]; addPin: (lat: number, lng: number) => void } }).__hubmap;
+    const [lng, lat] = h.center();
+    h.addPin(lat, lng);
+    return { lat, lng };
+  });
 }
 
 // يجمع أخطاء console + pageerror لتأكيد «بلا أعطال» في خطوات zoom/pan/select.
@@ -168,21 +226,53 @@ test('الخطوة 4: تفعيل وضع الدبابيس يُظهر إرشاد �
   await expect(page.getByText(/0 دبّوس/)).toBeVisible();
 });
 
-// دبّوس فعليّ بالنقر — مُعلَّم @visual/يدويّ: تأكّد تجريبيّاً أنّ حدث MapLibre
-// 'click' لا يُطلَق من نقرة page.mouse الاصطناعيّة على الـcanvas تحت SwiftShader
-// headless (بينما مُكيِّف Terra Draw يلتقط أحداث المؤشّر — لذا الرسم حاجز والدبّوس
-// لا). لا نُزيّف نجاحاً: إضافة الدبّوس بالنقر تبقى ضمن التوقيع البصريّ اليدويّ.
+// يقود الاختبار onAddPin الإنتاجيّ بإحداثيات الخريطة الحقيقيّة ثم يثبت POST وإعادة
+// القراءة وظهور الدبّوس بعد reload. النقر الفيزيائيّ على canvas يبقى فحصاً بصريّاً منفصلاً.
 test('الخطوة 4 (دبّوس فعليّ حتميّ): إضافة دبّوس بإحداثيات حقيقيّة ⇒ 1 دبّوس @gating', async ({ page }) => {
+  const contract = await installPinContract(page);
+  const target = FIELDS[0];
+  // ثبّت عقد HTTP قبل تحميل الصفحة التي تُقاس؛ لا نعتمد على catch-all الذي يعيد [].
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await waitForMapReady(page);
+  await page.getByTestId(`field-${target.field_id}`).click();
+  await expect(page.getByTestId('selected-field-name')).toHaveText(target.name_ar);
+  await expect.poll(() => contract.reads.some((read) => read.fieldId === target.field_id)).toBe(true);
   await page.getByTestId('btn-pins').click();
-  // حتميّ: نستدعي مسار onAddPin الإنتاجيّ نفسه (الذي تستدعيه نقرة الخريطة) بإحداثيات
-  // مركز الخريطة الحقيقيّة — بدل نقرة canvas اصطناعيّة لا يلتقطها MapLibre headless.
-  await page.waitForFunction(() => !!(window as unknown as { __hubmap?: { addPin?: unknown } }).__hubmap?.addPin, null, { timeout: 20_000 });
-  await page.evaluate(() => {
-    const h = (window as unknown as { __hubmap: { center: () => [number, number]; addPin: (lat: number, lng: number) => void } }).__hubmap;
-    const [lng, lat] = h.center();
-    h.addPin(lat, lng);
+  await expect(page.getByText(/^0 دبّوس$/)).toBeVisible();
+  const coordinates = await addPinAtMapCenter(page);
+  await expect.poll(() => contract.posts.length).toBe(1);
+  const posted = contract.posts[0];
+  expect(posted).toEqual({
+    pin_id: expect.stringMatching(/^pin_\d+_/),
+    field_id: target.field_id,
+    ...coordinates,
+    issue_category: 'pest',
+    note_ar: null,
   });
-  await expect(page.getByText(/1 دبّوس/)).toBeVisible();
+  // الشاهد يعتمد على GET بعد POST أيضاً، لا على الدبّوس التفاؤليّ وحده.
+  await expect.poll(() => contract.reads.some((read) => read.pinIds.includes(posted.pin_id))).toBe(true);
+  await expect(page.getByText(/^1 دبّوس$/)).toBeVisible();
+  const readsBeforeReload = contract.reads.length;
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await waitForMapReady(page);
+  await expect.poll(() => contract.reads.length).toBeGreaterThan(readsBeforeReload);
+  await expect(page.getByText(/^1 دبّوس$/)).toBeVisible();
+  expect(contract.posts).toHaveLength(1);
+  expect(contract.records.size).toBe(1);
+});
+
+test('الخطوة 4: عدم تأكيد الحفظ يُزيل الدبّوس التفاؤليّ ويعرض الخطأ @gating', async ({ page }) => {
+  const contract = await installPinContract(page, false);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await waitForMapReady(page);
+  await page.getByTestId(`field-${FIELDS[0].field_id}`).click();
+  await page.getByTestId('btn-pins').click();
+  await addPinAtMapCenter(page);
+  await expect.poll(() => contract.posts.length).toBe(1);
+  await expect(page.getByText('تعذّر حفظ دبوس التفتيش', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^0 دبّوس$/)).toBeVisible();
+  await expect(page.getByText(/^1 دبّوس$/)).toHaveCount(0);
+  expect(contract.records.size).toBe(0);
 });
 
 // ── الخطوة 5: التراكبات (طقس/تنبيهات/أجهزة) + بلا أخطاء console (مُؤتمَت/حاجز) ──

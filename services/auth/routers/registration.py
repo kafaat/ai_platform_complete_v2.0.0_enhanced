@@ -40,8 +40,8 @@ async def register(req: main.RegisterRequest, request: Request, response: Respon
             # «Bootstrap Deadlock»: يملك مستأجِراً لا يقدر على تأسيسه. آمن: RLS يعزل
             # المستأجرين فلا تصعيد عابر؛ وهو مالك مستأجِره وحده. الدور المُرسَل من
             # العميل يُتجاهَل (لا حقل role في RegisterRequest). الأعضاء اللاحقون
-            # يُضافون لمستأجِر قائم بأدوار أدنى عبر دعوة (manager/agronomist/worker/
-            # viewer) — لا عبر التسجيل الذاتيّ.
+            # يُضافون لمستأجِر قائم بأدوار أدنى عبر دعوة (INVITEABLE_ROLES: expert/
+            # farmer/viewer) — لا عبر التسجيل الذاتيّ.
         except main.asyncpg.UniqueViolationError as e:
             main.REGISTER_COUNTER.labels(status="conflict").inc()
             raise HTTPException(status.HTTP_409_CONFLICT, "البريد الإلكتروني مسجّل مسبقاً") from e

@@ -93,7 +93,7 @@
     },
     "sahool-supervisor-agent": {
       "category": "not_yet_ported",
-      "reason": "Calls sahool-platform on the platform-internal channel, which needs PLATFORM_TENANT_ASSERTION_KEY on both sides; the chart wires it on neither (see env_excused.sahool-platform)."
+      "reason": "The chart has no supervisor workload. Porting the Compose service requires its PostgreSQL CA mount, MCP service endpoints and the signing key for its platform-internal calls."
     },
     "sahool-sentinel-hub-mcp": {
       "category": "not_yet_ported",
@@ -253,18 +253,14 @@
       "DENYLIST_REDIS_URL": "Falls back to REDIS_URL (services/sahool-platform/core/jwt_denylist.py:47), which the workload renders. The sahool-redis-url secret must therefore point at the Redis server auth writes revocations to (sahool-auth-redis-url); compose keeps them on separate ACL users.",
       "JOBS_DATABASE_URL": "Not ported: the chart's jobsDatabaseUrl secret holds the migration owner DSN (values.yaml jobs.migration), not a sahool_jobs DSN. Without it the platform's jobs pool falls back to DATABASE_URL (services/sahool-platform/api/main.py:267).",
       "NATS_URL": "Not ported: the chart deploys no NATS. The outbox relay defaults to nats://sahool-nats:4222 and keeps retrying (services/sahool-platform/api/main.py:550); events stay in the outbox until a broker is provided.",
-      "PLATFORM_TENANT_ASSERTION_KEY": "Not ported: the platform-internal channel's callers (ai_agronomist, supervisor-agent; services/sahool-platform/api/service_token_auth.py:87-92) are unwired in the chart; without the key the channel refuses (fail closed).",
-      "PLATFORM_TENANT_ASSERTION_REDIS_URL": "Not ported with the key above; in production a missing replay store answers 503 (services/sahool-platform/api/service_token_auth.py:112-116).",
       "EDGE_TENANT_ASSERTION_KEY": "Not ported: sahool-edge runs on field hardware; without the key the edge proxy answers 503 (services/sahool-platform/api/routers/service_proxy.py:284-286).",
-      "EDGE_SYNC_TENANT_ASSERTION_KEY": "Not ported: the edge-sync channel (services/sahool-platform/api/service_token_auth.py:94-99) has no caller in the cluster."
+      "EDGE_SYNC_TENANT_ASSERTION_KEY": "Not ported: the edge-sync channel (services/sahool-platform/api/service_token_auth.py:94-99) has no caller in the cluster.",
+      "PLATFORM_EDGE_TOKEN": "Not ported: DT-07 is scoped to v9 compose (owner decision 2026-12-06). The chart sets no PLATFORM_TRUSTED_PROXY_CIDRS, so the trusted rate-key resolver stays off and the token is neither read nor required (shared/security/forwarded_client.py:113,140). The Helm gateway injects no token and drops any client-sent one (helm/sahool/files/gateway/proxy_params.conf:18, routes.conf:42). Turning the resolver on in Helm means rendering this secret first (gap GATEWAY-REAL-IP-TRUSTS-PRIVATE-RANGES-OUTSIDE-V9-01)."
     },
     "sahool-raster-service": {
       "REDIS_URL": "Not ported: the chart deploys no Redis for raster. The job store then keeps jobs in process memory (services/raster-service/job_store.py:56-73), so with several replicas a job is visible only on the pod that created it.",
       "S3_ACCESS_KEY": "The chart stores COGs on the ReadWriteMany volume at /data/rasters (persistence); with S3 unconfigured the object store writes file:// paths (services/raster-service/object_store.py:30-40). Moving raster to S3 is separate work.",
       "S3_SECRET_KEY": "Same as S3_ACCESS_KEY: the chart's raster storage is the persistent volume, not S3."
-    },
-    "sahool-ai-agronomist": {
-      "PLATFORM_TENANT_ASSERTION_KEY": "Not ported (see sahool-platform). Without it the field evidence call reports unavailable instead of failing (services/ai_agronomist/ai_evidence_runtime.py:135, 233)."
     },
     "sahool-rag-retrieval": {
       "QDRANT_API_KEY": "Not ported: the chart deploys no Qdrant (see excluded.sahool-qdrant); the key belongs with that deployment."

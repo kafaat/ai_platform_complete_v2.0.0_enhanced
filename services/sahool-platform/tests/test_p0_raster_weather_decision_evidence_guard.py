@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from _weather_service_routes import registered_routes
+
 ROOT = Path(__file__).resolve().parents[3]
 FRONTEND = ROOT / "frontend" / "src"
 WEATHER_MAIN = ROOT / "services" / "weather-service" / "main.py"
@@ -23,15 +25,16 @@ def test_weather_service_is_runtime_not_documented_as_501_stub() -> None:
     """Weather-service must not regress to the old stub+platform-fallback narrative."""
     main = _read(WEATHER_MAIN) + _read(WEATHER_RUNTIME)
     assert '"implemented_runtime": True' in main
-    for route in (
-        'app.get("/v1/weather/current")',
-        'app.get("/v1/weather/forecast")',
-        'app.get("/v1/weather/historical")',
-        'app.get("/v1/weather/operation-window")',
-        'app.get("/v1/weather/tile-data/{z}/{x}/{y}")',
-        'app.get("/v1/weather/wind-grid/{z}/{x}/{y}")',
+    registered = registered_routes(WEATHER_MAIN)
+    for path in (
+        "/v1/weather/current",
+        "/v1/weather/forecast",
+        "/v1/weather/historical",
+        "/v1/weather/operation-window",
+        "/v1/weather/tile-data/{z}/{x}/{y}",
+        "/v1/weather/wind-grid/{z}/{x}/{y}",
     ):
-        assert route in main, route
+        assert ("GET", path) in registered, path
 
     stale_claims = []
     for path in (FRONTEND / "hooks" / "useApi.ts", FRONTEND / "services" / "api.ts"):

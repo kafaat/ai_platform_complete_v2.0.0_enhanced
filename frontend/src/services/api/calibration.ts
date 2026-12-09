@@ -133,6 +133,34 @@ export const deleteRegionOverride = (
     )
     .then(r => r.data);
 
+// مراجعة دليل الإجهاد (review_region_stress_evidence) — يرسل المراجِع دفعةً صريحة من نتائج
+// إجهادٍ مخزّنة (outcome_id → مرجع الملاحظة المستقلّة) ويستلم review_id أحاديّ الاستعمال
+// يُمرَّر لاحقاً إلى applyAdaptFromEvidence. لا شاشة تنشئها بعد (فجوة
+// CALIBRATION-REVIEW-AND-FIELD-RAW-ACTIVATION-HAVE-NO-UI-01)؛ هذه طبقة العميل وحدها.
+export interface StressEvidenceReviewInput {
+  observation_refs:                    Record<string, string>; // outcome_id → مرجع الملاحظة
+  independent_observations_confirmed:  boolean;               // يرفض الخادم false
+  valid_until:                         string;                // ISO-8601 بمنطقة زمنيّة
+}
+export interface StressEvidenceReviewResult {
+  review_id:          string;
+  cohort_digest:      string;
+  mean_stress_delta:  number;
+  evidence:           Record<string, unknown>;
+}
+/** يُنشئ مراجعة دليل الإجهاد (POST /{region}/evidence/review). يرمي عند الخطأ:
+ *  409 نتائج مفقودة/خارج النطاق، 422 أيّام إجهاد غير مزدوجة أو قرارات مكرّرة. */
+export const submitStressEvidenceReview = (
+  region: string,
+  input: StressEvidenceReviewInput,
+): Promise<StressEvidenceReviewResult> =>
+  kongApi
+    .post<StressEvidenceReviewResult>(
+      `/api/v1/calibration/${encodeURIComponent(region)}/evidence/review`,
+      input,
+    )
+    .then(r => r.data);
+
 // تطبيق التكيّف بدليل مُدام (apply_region_adaptation_from_evidence) — confirm=true
 // إلزاميّ صريح. الردّ هو الاقتراح (propose_calibration_adjustment) + applied/persisted.
 // الشكل دفاعيّ: غير مؤهَّل ⇒ applied=false ويُعاد الاقتراح كما هو (لا تطبيق خفيّ).
@@ -155,10 +183,10 @@ export interface AdaptApplyResult {
   [k: string]:         unknown;
 }
 export interface AdaptApplyInput {
+  review_id?: string;
   confirm: boolean;                       // يجب أن يكون true (الخادم يرفض 422 بلا تأكيد)
   source_ar?:          string;
-  mean_stress_delta?:  number;
-  decision_id?:        string;
+  decision_id?:        string;               // الاتّجاه يُشتقّ من دفعة المراجعة على الخادم (review_id)
 }
 /** يُطبّق تكيّف المعايرة المحروس بالدليل المُدام (POST /{region}/adapt-from-evidence/apply).
  *  confirm=true إلزاميّ. يرمي عند الخطأ (422 بلا تأكيد/خارج الأمان، 503 DB). */
@@ -200,6 +228,9 @@ export const fetchCalibrationOverrides = (): Promise<CalibrationOverridesResult>
 // الشكل دفاعيّ (كلّ الحقول اختياريّة) لتفادي افتراض عقد غير مُثبَّت في هذا الفرع.
 export interface CalibrationAuditEntry {
   action?:     string;
+  // الخادم يُرجِع القيم كاملةً لكلّ قيد (_audit_row): old_values/new_values.
+  old_values?: Record<string, unknown> | null;
+  new_values?: Record<string, unknown> | null;
   field?:      string;
   old_value?:  unknown;
   new_value?:  unknown;
@@ -305,3 +336,22 @@ export const fetchPersistedEvidence = (region: string): Promise<PersistedEvidenc
   kongApi
     .get<PersistedEvidence>(`/api/v1/calibration/${encodeURIComponent(region)}/evidence/persisted`)
     .then(r => r.data);
+
+// رموز رفض المعايرة (calibration_ingest/calibration.py) ⇒ رسالة عربيّة وخطوة تالية.
+const CALIBRATION_ERRORS_AR: Record<string, string> = {
+  stress_cohort_review_not_found: 'المراجعة غير موجودة — أنشئ مراجعة دليل جديدة.',
+  stress_cohort_review_expired: 'انتهت صلاحيّة المراجعة — أنشئ مراجعة جديدة.',
+  stress_cohort_baseline_changed: 'تغيّرت القيم المعتمدة منذ المراجعة — أعد المراجعة على القيم الحاليّة.',
+  stress_cohort_review_consumed: 'استُعملت هذه المراجعة من قبل — كلّ مراجعة تُطبَّق مرّة واحدة.',
+  stress_cohort_changed: 'تغيّرت نتائج الدفعة منذ المراجعة — أعد المراجعة.',
+  calibration_override_changed: 'تغيّر التجاوز المُدام أثناء التطبيق — أعد تحميل الصفحة وحاول ثانية.',
+  review_outcomes_missing_or_out_of_scope: 'بعض النتائج غير موجودة أو خارج المنطقة.',
+  review_requires_paired_stress_days: 'كلّ نتيجة تحتاج أيّام إجهاد متوقّعة ومرصودة (أعداد صحيحة غير سالبة).',
+  review_requires_distinct_decisions: 'كلّ نتيجة يجب أن تتبع قراراً مختلفاً.',
+};
+
+/** يترجم رمز رفض المعايرة إن عُرف، وإلّا يعيد null فيُستعمل apiErrorMessage. */
+export function calibrationErrorAr(err: unknown): string | null {
+  const detail = (err as { response?: { data?: { detail?: unknown } } } | null)?.response?.data?.detail;
+  return typeof detail === 'string' && detail in CALIBRATION_ERRORS_AR ? CALIBRATION_ERRORS_AR[detail] : null;
+}

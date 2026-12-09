@@ -1,12 +1,7 @@
-"""api/routers/weather.py — الطقس (Weather: current/forecast/historical)
-========================================================================
-شريحة من تفكيك ``api/main.py`` إلى وحدات ``APIRouter`` (نمط P0).
+"""Weather BFF and platform-local operational diagnostics.
 
-سلوك محفوظ بالكامل: مسارات/مخرجات/مخطّط OpenAPI مطابقة تماماً لما كان في
-``main.py`` — نُقلت الدوالّ الثلاث حرفيّاً مع تغيير ``@app`` إلى ``@router``.
-
-ملاحظة: مسارات ``/api/v1/automation/weather/*`` مُستخرَجة سلفاً في
-``routers/automation.py`` — هنا فقط مسارات ``/api/v1/weather/*``.
+weather-service owns canonical weather data/cache; this router's compatibility
+cache and prune operation are platform-local. Automation routes live separately.
 """
 
 from __future__ import annotations
@@ -208,7 +203,7 @@ async def _weather_redis_client():
         or os.getenv("REDIS_URL")
     )
     if not redis_url:
-        _WEATHER_REDIS_LAST_ERROR = "Redis backend selected but no Redis URL is configured."
+        _WEATHER_REDIS_LAST_ERROR = "redis_url_missing"
         _metric_inc("cache_backends", "redis_missing_url")
         return None
     try:
@@ -219,7 +214,7 @@ async def _weather_redis_client():
         _metric_inc("cache_backends", "redis_client_created")
         return _WEATHER_REDIS_CLIENT
     except Exception as exc:  # pragma: no cover - depends on optional dependency
-        _WEATHER_REDIS_LAST_ERROR = str(exc)
+        _WEATHER_REDIS_LAST_ERROR = type(exc).__name__
         _metric_inc("cache_backends", "redis_import_error")
         return None
 
@@ -265,7 +260,7 @@ async def _cache_get_async(key: str) -> tuple[dict | None, str, int | None]:
                     return None, "miss", None
             except Exception as exc:
                 global _WEATHER_REDIS_LAST_ERROR
-                _WEATHER_REDIS_LAST_ERROR = str(exc)
+                _WEATHER_REDIS_LAST_ERROR = type(exc).__name__
                 _metric_inc("cache_backends", "redis_error")
                 if not cfg["fallback_to_memory"]:
                     return None, "backend_error", None
@@ -288,7 +283,7 @@ async def _cache_set_async(key: str, sample: dict, age_s: float = 0) -> None:
                 _metric_inc("cache_backends", "redis_set")
             except Exception as exc:
                 global _WEATHER_REDIS_LAST_ERROR
-                _WEATHER_REDIS_LAST_ERROR = str(exc)
+                _WEATHER_REDIS_LAST_ERROR = type(exc).__name__
                 _metric_inc("cache_backends", "redis_error")
                 if not cfg["fallback_to_memory"]:
                     return
@@ -300,6 +295,8 @@ def _weather_cache_backend_status() -> dict:
     cfg = _weather_cache_backend_config()
     return {
         **cfg,
+        "cache_owner": "sahool-platform",
+        "cache_scope": "platform_compatibility",
         "redis_last_error": _WEATHER_REDIS_LAST_ERROR,
         "memory_items": len(_WEATHER_TILE_CACHE),
         "mode": cfg["backend"],
@@ -473,9 +470,7 @@ async def _redis_rate_limit_result(request: Request | None, endpoint: str) -> di
             or os.getenv("REDIS_URL")
         )
         if not redis_url:
-            _WEATHER_RATE_REDIS_LAST_ERROR = (
-                "Redis rate backend selected but no Redis URL is configured."
-            )
+            _WEATHER_RATE_REDIS_LAST_ERROR = "redis_url_missing"
             _metric_inc("rate_limit_backends", "redis_missing_url")
             return None
         try:
@@ -483,7 +478,7 @@ async def _redis_rate_limit_result(request: Request | None, endpoint: str) -> di
 
             client = redis.from_url(redis_url, decode_responses=True)
         except Exception as exc:  # pragma: no cover - optional dependency
-            _WEATHER_RATE_REDIS_LAST_ERROR = str(exc)
+            _WEATHER_RATE_REDIS_LAST_ERROR = type(exc).__name__
             _metric_inc("rate_limit_backends", "redis_import_error")
             return None
     limit, window_s = _WEATHER_RATE_LIMITS.get(endpoint, _WEATHER_RATE_LIMITS["default"])
@@ -509,7 +504,7 @@ async def _redis_rate_limit_result(request: Request | None, endpoint: str) -> di
             "backend": "redis",
         }
     except Exception as exc:
-        _WEATHER_RATE_REDIS_LAST_ERROR = str(exc)
+        _WEATHER_RATE_REDIS_LAST_ERROR = type(exc).__name__
         _metric_inc("rate_limit_backends", "redis_error")
         return None
 
@@ -621,7 +616,7 @@ def _prom_counter_lines(
 def _weather_metrics_prometheus() -> str:
     cache = _weather_cache_snapshot()
     lines: list[str] = [
-        "# HELP sahool_weather_cache_items Current weather cache item count by state",
+        "# HELP sahool_weather_cache_items Platform process-memory cache items by state (not weather-service or Redis)",
         "# TYPE sahool_weather_cache_items gauge",
         f'sahool_weather_cache_items{{state="total"}} {cache["items"]}',
         f'sahool_weather_cache_items{{state="fresh"}} {cache["fresh_items"]}',
@@ -716,6 +711,10 @@ def _prune_weather_cache(expired_only: bool = True) -> dict:
         "removed": removed,
         "after": len(_WEATHER_TILE_CACHE),
         "expired_only": expired_only,
+        "cache_owner": "sahool-platform",
+        "cache_scope": "process_memory",
+        "affects_redis": False,
+        "affects_weather_service": False,
         "cache": _weather_cache_snapshot(),
     }
 
@@ -730,6 +729,8 @@ def _weather_cache_snapshot() -> dict:
     )
     expired = max(0, len(_WEATHER_TILE_CACHE) - fresh - stale)
     return {
+        "cache_owner": "sahool-platform",
+        "cache_scope": "process_memory",
         "items": len(_WEATHER_TILE_CACHE),
         "fresh_items": fresh,
         "stale_items": stale,
@@ -2213,13 +2214,10 @@ def weather_tile_cache_prune(
     expired_only: bool = Query(True),
     _: None = Depends(_require_service_token),
 ):
-    """تنظيف كاش الطقس من العناصر المنتهية أو stale.
+    """تنظيف ذاكرة عملية المنصة فقط؛ لا يحذف من Redis أو weather-service.
 
-    expired_only=true يحذف ما تجاوز stale TTL فقط. عند false يحذف كل ما تجاوز
-    TTL الطازج، وهو مفيد قبل اختبارات load/soak أو عند تبديل سياسة الكاش.
-
-    نقطة *مُتلِفة* (تُفرِغ كاش البنية التحتيّة) ⇒ محميّة بـService Token (X-Agent-Token)
-    كي لا يُجبر مجهول إفراغ الكاش (تضخيم طلبات Open-Meteo).
+    expired_only=true يحذف ما تجاوز stale TTL، وfalse ما تجاوز TTL الطازج.
+    يلزم X-Agent-Token؛ إحصاءات هذه الذاكرة في observability، لا tile-cache/stats.
     """
     result = _prune_weather_cache(expired_only=expired_only)
     _record_weather_observation("tile-cache-prune", cache_state="served")

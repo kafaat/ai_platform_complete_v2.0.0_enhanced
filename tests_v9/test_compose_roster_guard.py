@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 pytestmark = pytest.mark.unit
 
@@ -71,6 +73,111 @@ def test_the_guard_sees_compose_files_outside_the_root(guard):
     assert guard._COMPOSE_NAME.search("services/x/compose.yaml")
     assert guard._COMPOSE_NAME.search("frontend/docker-compose.web.yml")
     assert not guard._COMPOSE_NAME.search("docs/compose_notes.md")
+
+
+def test_path3_verification_overlay_has_an_explicit_role_and_consumer(guard):
+    name = "docker-compose.path3-verification.yml"
+    roster = json.loads(ROSTER.read_text(encoding="utf-8"))
+    assert name in guard.tracked_compose_files(roster["history_dir"])
+    entry = roster["files"][name]
+    assert entry["role"] == "overlay"
+    assert entry["consumers"] == ["scripts/ci/path3_runtime_activation.py"]
+    assert "PATH-3" in entry["purpose"]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("!reset null", None),
+        ("!reset []", []),
+        ("!override [one, two]", ["one", "two"]),
+        ("!override {message: اختبار}", {"message": "اختبار"}),
+        ("!override example.invalid/tool:1", "example.invalid/tool:1"),
+    ],
+)
+def test_roster_loader_accepts_compose_data_merge_tags(guard, tmp_path, value, expected):
+    path = tmp_path / "compose.yaml"
+    path.write_text(f"services:\n  app:\n    setting: {value}\n", encoding="utf-8")
+    assert guard._load(path)["services"]["app"]["setting"] == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "services: {}\nservices: {}\n",
+        "services:\n  app:\n    image: first\n    image: second\n",
+        "services:\n  app:\n    environment: !override {KEY: one, KEY: two}\n",
+    ],
+)
+def test_roster_loader_rejects_duplicate_explicit_keys(guard, tmp_path, text):
+    path = tmp_path / "compose.yaml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate_yaml_key"):
+        guard._load(path)
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["!unknown {}", "!!python/object/apply:builtins.dict []", "!!python/name:builtins.str"],
+)
+def test_roster_loader_rejects_unknown_and_python_tags(guard, tmp_path, value):
+    path = tmp_path / "compose.yaml"
+    path.write_text(f"services:\n  app: {value}\n", encoding="utf-8")
+    with pytest.raises(yaml.constructor.ConstructorError):
+        guard._load(path)
+
+
+def test_roster_loader_preserves_explicit_overrides_of_yaml_merge_keys(guard, tmp_path):
+    path = tmp_path / "compose.yaml"
+    path.write_text(
+        "x-base: &base {image: old, restart: 'no'}\n"
+        "services:\n  app:\n    <<: *base\n    image: new\n",
+        encoding="utf-8",
+    )
+    assert guard._load(path)["services"]["app"] == {"image": "new", "restart": "no"}
+
+
+def test_path3_preflight_reexports_the_shared_compose_loader(guard):
+    import path3_environment_preflight
+    from compose_yaml import DataLoader
+
+    assert guard.DataLoader is DataLoader
+    assert path3_environment_preflight.DataLoader is DataLoader
+
+
+@pytest.mark.parametrize(
+    ("text", "success"),
+    [
+        ("services:\n  app:\n    ports: !reset []\n    image: !override image:1\n", True),
+        ("services:\n  app: {image: first, image: second}\n", False),
+        ("services:\n  app: !unknown {}\n", False),
+        ("services:\n  app: !!python/object/apply:builtins.dict []\n", False),
+    ],
+)
+def test_actual_ci_yaml_syntax_command_uses_safe_compose_semantics(tmp_path, text, success):
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    step = next(
+        item
+        for item in workflow["jobs"]["compose-validate"]["steps"]
+        if item.get("name") == "Validate all compose files"
+    )
+    command = step["run"].split("# 1. YAML syntax\n", 1)[1].splitlines()[0].strip()
+    # A filename is data even when it contains spaces or a Python quote delimiter.
+    path = tmp_path / "compose 'quoted' file.yml"
+    path.write_text(text, encoding="utf-8")
+    result = subprocess.run(
+        ["bash", "-eu", "-c", 'f="$1"\n' + command, "ci-yaml", str(path)],
+        cwd=ROOT,
+        env={
+            **os.environ,
+            "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", ""),
+            "PYTHONDONTWRITEBYTECODE": "1",
+        },
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert (result.returncode == 0) is success, result.stdout + result.stderr
 
 
 # ── شجرةٌ اصطناعيّة: كلّ صنفِ عطلٍ يُكتشَف ────────────────────────────────────

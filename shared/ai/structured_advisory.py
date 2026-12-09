@@ -19,6 +19,7 @@ from uuid import UUID
 
 SCHEMA = "sahool.structured_advisory.v1"
 MAX_BYTES = 32_768
+MAX_ADVICE_EVIDENCE_IDS = 30
 MAX_CLAIMS = 24
 MAX_CANDIDATES = 3
 PRODUCTS = frozenset({"soil", "water", "weather", "spectral"})

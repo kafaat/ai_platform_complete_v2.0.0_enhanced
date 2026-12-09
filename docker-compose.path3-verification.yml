@@ -1,0 +1,34 @@
+# PATH-3 only; append AFTER docker-compose.runtime-verification.yml.
+# Upstream tool, not an application built/attested by runtime-image-provenance.yml.
+# Docker's published Python 3.12.16 Bookworm index (includes Git), recorded at:
+# https://github.com/docker-library/repo-info/blob/5e323a17ec34746856ae0f2dac19a53a8a75a811/repos/python/remote/3.12.16-bookworm.md
+# The producer must still pull this exact digest and qualify it before stack startup.
+services:
+  runtime-verifier:
+    image: python@sha256:d1f53c761efb83cc3c238a8ee02e85384c7482f2b282fcbc817e5a38e3d55cd7
+    pull_policy: never
+    environment:
+      # Checkout ownership can differ from the image UID; trust only this mount.
+      # This does not bypass the real checkout SHA comparison in runtime_probe.py.
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: /workspace
+      PYTHONDONTWRITEBYTECODE: "1"
+
+  functional-runtime-verifier:
+    image: python@sha256:d1f53c761efb83cc3c238a8ee02e85384c7482f2b282fcbc817e5a38e3d55cd7
+    pull_policy: never
+    environment:
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: /workspace
+      PYTHONDONTWRITEBYTECODE: "1"
+
+  sahool-soil-service:
+    container_name: !reset null
+  sahool-field-segmentation:
+    container_name: !reset null
+  sahool-postgres:
+    ports: !reset []
+  raster-tiler-service:
+    ports: !reset []

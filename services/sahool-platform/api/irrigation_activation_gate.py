@@ -63,7 +63,9 @@ def enforcement_enabled() -> bool:
 
 def environment_id() -> str:
     """The activation environment this platform instance belongs to (mirrors the gate side)."""
-    return (os.getenv("ACTIVATION_ENVIRONMENT_ID") or os.getenv("SAHOOL_ENV") or "default").strip()
+    return (
+        os.getenv("ACTIVATION_ENVIRONMENT_ID") or os.getenv("SAHOOL_ENV", "development")
+    ).strip()
 
 
 def _decision_url() -> str:
@@ -85,7 +87,7 @@ async def enforce_or_raise(
 
     Reads the flag fresh; when enforcement is off this is a no-op (returns a not-enforced marker).
     Otherwise it calls the server enforce endpoint and FAILS CLOSED on anything that is not an
-    explicit 200 — a 403 (not enabled), a non-200 (mirror 503 / SoR off), or any transport error all
+    explicit 200 with a matching enabled envelope — a 403 (not enabled), a non-200 (mirror 503 / SoR off), or any transport error all
     raise :class:`IrrigationActivationNotEnabled`. Reservation is a resource-protection layer;
     letting it through on gate blindness would run a feature that is not activated.
     """
@@ -101,7 +103,16 @@ async def enforce_or_raise(
     async def _call(c: httpx.AsyncClient) -> dict[str, Any]:
         resp = await c.post(_decision_url(), headers=headers, timeout=_timeout_seconds())
         if resp.status_code == 200:
-            return resp.json()
+            payload = resp.json()
+            if (
+                not isinstance(payload, dict)
+                or payload.get("environment_id") != e
+                or payload.get("enforced") is not True
+                or payload.get("effective_enabled") is not True
+                or payload.get("gate_state") != "enabled"
+            ):
+                raise IrrigationActivationNotEnabled(e, "gate_unreachable:invalid_enforce_response")
+            return payload
         if resp.status_code == 403:
             reason = "not_enabled"
             try:

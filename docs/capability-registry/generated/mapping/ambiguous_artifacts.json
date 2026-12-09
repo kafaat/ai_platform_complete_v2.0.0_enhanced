@@ -895,19 +895,19 @@
         ]
       },
       {
+        "capability_id": "SAT-001",
+        "score": 11,
+        "signals": [
+          "content:cdse",
+          "content:stac"
+        ]
+      },
+      {
         "capability_id": "FM-003",
         "score": 11,
         "signals": [
           "content:field boundary",
           "content:field geometry"
-        ]
-      },
-      {
-        "capability_id": "FM-002",
-        "score": 11,
-        "signals": [
-          "content:farm",
-          "content:farms"
         ]
       }
     ]
@@ -1560,7 +1560,7 @@
     "candidates": [
       {
         "capability_id": "INT-001",
-        "score": 11,
+        "score": 12,
         "signals": [
           "path:openapi",
           "content:openapi"
@@ -1705,6 +1705,30 @@
         "signals": [
           "content:rls",
           "content:tenant isolation"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "docs/runbooks/ndvi-cdse-recovery.md",
+    "kind": "other",
+    "candidates": [
+      {
+        "capability_id": "SAT-001",
+        "score": 19,
+        "signals": [
+          "path:cdse",
+          "content:cdse",
+          "content:sentinel"
+        ]
+      },
+      {
+        "capability_id": "SAT-003",
+        "score": 16,
+        "signals": [
+          "path:NDVI",
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
         ]
       }
     ]
@@ -4042,6 +4066,29 @@
     ]
   },
   {
+    "path": "services/raster-service/test_cdse_ndvi_signed_reflectance.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SAT-003",
+        "score": 15,
+        "signals": [
+          "path:NDVI",
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
+        ]
+      },
+      {
+        "capability_id": "SAT-001",
+        "score": 12,
+        "signals": [
+          "path:cdse",
+          "content:cdse"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/raster-service/test_cdse_tilejson_availability.py",
     "kind": "tests",
     "candidates": [
@@ -4095,6 +4142,28 @@
         "signals": [
           "content:cog",
           "content:tilejson"
+        ]
+      },
+      {
+        "capability_id": "SAT-001",
+        "score": 9,
+        "signals": [
+          "content:sentinel",
+          "content:stac"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/raster-service/test_clp_encoding_contract.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SAT-005",
+        "score": 12,
+        "signals": [
+          "content:cloud mask",
+          "content:scl"
         ]
       },
       {
@@ -4191,6 +4260,30 @@
         "signals": [
           "path:tenant",
           "content:tenant"
+        ]
+      },
+      {
+        "capability_id": "SAT-001",
+        "score": 13,
+        "signals": [
+          "content:cdse",
+          "content:sentinel",
+          "content:stac"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/raster-service/test_ndvi_publication_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SAT-003",
+        "score": 16,
+        "signals": [
+          "path:NDVI",
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
         ]
       },
       {
@@ -4387,6 +4480,15 @@
     "kind": "backend",
     "candidates": [
       {
+        "capability_id": "WX-002",
+        "score": 10,
+        "signals": [
+          "content:forecast",
+          "content:Weather forecast",
+          "dedup:Weather forecast=weather forecast"
+        ]
+      },
+      {
         "capability_id": "FM-005",
         "score": 10,
         "signals": [
@@ -4408,14 +4510,6 @@
         "signals": [
           "content:NDMI",
           "dedup:NDMI=ndmi"
-        ]
-      },
-      {
-        "capability_id": "SAT-003",
-        "score": 8,
-        "signals": [
-          "content:NDVI",
-          "dedup:NDVI=ndvi"
         ]
       }
     ]
@@ -4722,7 +4816,7 @@
       },
       {
         "capability_id": "FM-004",
-        "score": 15,
+        "score": 16,
         "signals": [
           "content:crop season",
           "content:season",
@@ -5520,6 +5614,29 @@
     ]
   },
   {
+    "path": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "WX-002",
+        "score": 9,
+        "signals": [
+          "content:forecast",
+          "content:Weather forecast",
+          "dedup:Weather forecast=weather forecast"
+        ]
+      },
+      {
+        "capability_id": "IRR-005",
+        "score": 8,
+        "signals": [
+          "content:Irrigation recommendation",
+          "dedup:Irrigation recommendation=irrigation recommendation"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/sahool-platform/tests/test_lab_sampling_router.py",
     "kind": "tests",
     "candidates": [
@@ -6293,6 +6410,29 @@
     ]
   },
   {
+    "path": "tests_v9/test_field_state_projection.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SEC-001",
+        "score": 10,
+        "signals": [
+          "content:rls",
+          "content:row level security"
+        ]
+      },
+      {
+        "capability_id": "WX-002",
+        "score": 9,
+        "signals": [
+          "content:forecast",
+          "content:Weather forecast",
+          "dedup:Weather forecast=weather forecast"
+        ]
+      }
+    ]
+  },
+  {
     "path": "tests_v9/test_field_state_unification.py",
     "kind": "tests",
     "candidates": [
@@ -6773,6 +6913,29 @@
           "content:forecast",
           "content:Weather forecast",
           "dedup:Weather forecast=weather forecast"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_weather_replay_http_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "WX-003",
+        "score": 11,
+        "signals": [
+          "content:historical weather",
+          "content:Weather history",
+          "dedup:Weather history=weather history"
+        ]
+      },
+      {
+        "capability_id": "FM-002",
+        "score": 9,
+        "signals": [
+          "content:farm",
+          "content:farms"
         ]
       }
     ]

@@ -14,6 +14,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts.ci.compose_yaml import DataLoader
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,7 +23,9 @@ _DEFAULT = re.compile(r"^\$\{[A-Z_]+:-(?P<image>[^}]+)\}$")
 
 
 def _ollama_images(path: Path) -> list[str]:
-    services = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("services") or {}
+    services = (yaml.load(path.read_text(encoding="utf-8"), Loader=DataLoader) or {}).get(
+        "services"
+    ) or {}
     images = []
     for service in services.values():
         image = str((service or {}).get("image") or "")

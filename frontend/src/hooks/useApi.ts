@@ -4,6 +4,7 @@ import {
   UseQueryResult, UseMutationResult,
   useInfiniteQuery, skipToken,
 } from '@tanstack/react-query';
+import type { WaterLedgerPeriod } from '../lib/seasonWaterEvidence';
 import {
   kongApi, indicatorsApi, vegetationApi,
   weatherApi, soilApi, authApi, rasterApi,
@@ -245,13 +246,23 @@ const SERVICES = [
   { name:'notification-agent', api: kongApi,        path:'/health'       },
 ];
 
+// FE-02 (تدقيق تتبّع المسارات 2026-12-05): على بوّابة الواجهة (frontend/nginx.conf) يُجاب
+// `= /readyz` محلّيّاً بـ{"component":"frontend-gateway"} — جاهزيّةُ البوّابة نفسها لا الخدمة
+// المسمّاة (بطاقة auth-service كانت تخضرّ بلا أن تُسأل خدمة auth). ردٌّ ينسب نفسه إلى البوّابة
+// لا يُعَدّ إثباتاً لجاهزيّة خدمةٍ أخرى ⇒ 'unknown' لا 'ok'. التوجيه الصحيح لجاهزيّة auth
+// والإشعارات قرارُ بوّابة منفصل (يمسّ nginx) — لا يُحسَم هنا.
+export function probeVerdict(body: unknown): ServiceHealth['status'] {
+  const component = body && typeof body === 'object' ? (body as { component?: unknown }).component : undefined;
+  return component === 'frontend-gateway' ? 'unknown' : 'ok';
+}
+
 async function checkAll(): Promise<ServiceHealth[]> {
   return Promise.all(
     SERVICES.map(async s => {
       const t0 = Date.now();
       try {
-        await s.api.get(s.path, { timeout: 4000 });
-        return { name: s.name, status: 'ok' as const, latency: Date.now() - t0 };
+        const res = await s.api.get(s.path, { timeout: 4000 });
+        return { name: s.name, status: probeVerdict(res?.data), latency: Date.now() - t0 };
       } catch {
         return { name: s.name, status: 'error' as const, latency: Date.now() - t0 };
       }
@@ -284,12 +295,13 @@ const retryTransientOnly = (failureCount: number, error: unknown): boolean => {
   return false;                                                 // 4xx آخر ⇒ حتميّ، لا إعادة
 };
 
-export function useCurrentNDVI(fieldId: string) {
+export function useCurrentNDVI(fieldId: string, lastKnown = false) {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery({
-    queryKey: QK.ndviCurrent(fieldId),
+    queryKey: [...QK.ndviCurrent(fieldId), identity, lastKnown],
     queryFn: async () => {
       try {
-        return (await vegetationApi.get(`/v1/ndvi/current/${fieldId}`)).data;
+        return (await vegetationApi.get(`/v1/ndvi/current/${fieldId}`, lastKnown ? { params: { last_known: true } } : {})).data;
       } catch (err: unknown) {
         // 404 ⇒ الحقل غير مُسجَّل في خدمة الغطاء بعد — نُعيد null بدل رمي الخطأ (يتجنّب
         // ضجيج console لكلّ حقل جديد). أيّ حالة أخرى تُرمى فيتولّاها retryTransientOnly.
@@ -298,7 +310,7 @@ export function useCurrentNDVI(fieldId: string) {
       }
     },
     staleTime:10 * 60_000,
-    enabled:  !!fieldId,
+    enabled:  !!fieldId && !!identity,
     retry:    retryTransientOnly,
   });
 }
@@ -639,6 +651,8 @@ function normForecastDay(d: PlatformForecastDay) {
     date: d.date ?? null,
     tmean, tmax, tmin,
     rain: d.precipitation_mm ?? null,
+    // AG-01: الرياح العظمى كانت تُسقَط هنا فلا تبلغ بطاقة خطر الطقس أبداً.
+    wind_max_ms: d.wind_max_ms ?? null,
     et0_mm: d.et0_mm ?? null,
     sunrise: d.sunrise ?? undefined,
     sunset: d.sunset ?? undefined,
@@ -830,13 +844,14 @@ export function useFieldStageActions(fieldId: string | null | undefined): UseQue
 // ── Water efficiency / ledger (Outcome KPI حيّ من دفتر المياه) ──
 export interface FieldWaterEfficiency {
   field_id: string;
+  period?: { from?: string | null; to?: string | null };
   efficiency: {
     status: string; // ok | needs_data | needs_irrigation_data
     days_counted?: number;
-    etc_mm_total?: number;
-    irrigation_mm_total?: number;
-    effective_rain_mm_total?: number;
-    supplied_mm_total?: number;
+    etc_mm_total?: number | null;
+    irrigation_mm_total?: number | null;
+    effective_rain_mm_total?: number | null;
+    supplied_mm_total?: number | null;
     water_use_efficiency?: number | null;
     demand_met_pct?: number | null;
     over_application_mm?: number | null;
@@ -845,12 +860,20 @@ export interface FieldWaterEfficiency {
 }
 
 /** كفاءة مياه الحقل + إجماليّ الريّ المُطبَّق (mm) من دفتر المياه (field:view). */
-export function useFieldWaterEfficiency(fieldId: string | null | undefined): UseQueryResult<FieldWaterEfficiency> {
+export function useFieldWaterEfficiency(
+  fieldId: string | null | undefined,
+  period?: WaterLedgerPeriod | null,
+): UseQueryResult<FieldWaterEfficiency> {
+  const scope = usePrecisionScope();
   return useQuery<FieldWaterEfficiency>({
-    queryKey: ['water-efficiency', fieldId ?? 'none'],
-    queryFn:  () => kongApi.get(`/api/v1/fields/${fieldId}/water-efficiency`).then(r => r.data),
+    queryKey: ['water-efficiency', scope?.identity, fieldId ?? 'none', period?.from ?? null, period?.to ?? null],
+    // undefined retains the field-level API; null explicitly withholds a season query.
+    queryFn: scope && fieldId && period !== null
+      ? ({ signal }) => kongApi.get(`/api/v1/fields/${fieldId}/water-efficiency`, {
+          signal, expectedAuthScope: scope.authScope, params: period ?? undefined,
+        }).then(r => r.data)
+      : skipToken,
     staleTime:15 * 60_000,
-    enabled:  !!fieldId,
     retry:    false,
   });
 }
@@ -1058,23 +1081,31 @@ import type {
 } from '../lib/fieldHarvestTraceability';
 
 /** دفعات حصاد الحقل (الأحدث أولاً، RLS). */
-export function useHarvestLots(fieldId: string | null | undefined, enabled = true): UseQueryResult<HarvestLotSummary[]> {
+export function useHarvestLots(fieldId: string | null | undefined, enabled = true, seasonId?: string | null): UseQueryResult<HarvestLotSummary[]> {
+  const scope = usePrecisionScope();
   return useQuery<HarvestLotSummary[]>({
-    queryKey: ['harvest-lots', fieldId ?? 'none'],
-    queryFn:  () => kongApi.get('/api/v1/harvest-lots', { params: { field_id: fieldId } }).then(r => r.data),
+    queryKey: ['harvest-lots', scope?.identity, fieldId ?? 'none', seasonId ?? null],
+    queryFn: scope && enabled && fieldId
+      ? ({ signal }) => kongApi.get('/api/v1/harvest-lots', {
+          params: { field_id: fieldId, season_id: seasonId ?? undefined }, signal, expectedAuthScope: scope.authScope,
+        }).then(r => r.data)
+      : skipToken,
     staleTime:5 * 60_000,
-    enabled:  enabled && !!fieldId,
     retry:    false,
   });
 }
 
 /** الأثر الكامل لدفعة: سلسلة الحيازة + المنشأ + تقييم الاكتمال (معيار الخادم). */
 export function useLotTraceability(lotId: string | null | undefined): UseQueryResult<LotTraceability> {
+  const scope = usePrecisionScope();
   return useQuery<LotTraceability>({
-    queryKey: ['lot-traceability', lotId ?? 'none'],
-    queryFn:  () => kongApi.get(`/api/v1/harvest-lots/${lotId}/traceability`).then(r => r.data),
+    queryKey: ['lot-traceability', scope?.identity, lotId ?? 'none'],
+    queryFn: scope && lotId
+      ? ({ signal }) => kongApi.get(`/api/v1/harvest-lots/${lotId}/traceability`, {
+          signal, expectedAuthScope: scope.authScope,
+        }).then(r => r.data)
+      : skipToken,
     staleTime:5 * 60_000,
-    enabled:  !!lotId,
     retry:    false,
   });
 }
@@ -1085,13 +1116,15 @@ export function useFieldInputTraceability(
   seasonId: string | null | undefined,
   enabled = true,
 ): UseQueryResult<InputLedger> {
+  const scope = usePrecisionScope();
   return useQuery<InputLedger>({
-    queryKey: ['input-traceability', fieldId ?? 'none', seasonId ?? 'none'],
-    queryFn:  () => kongApi
-      .get(`/api/v1/fields/${fieldId}/input-traceability`, { params: { season_id: seasonId || undefined } })
-      .then(r => r.data),
+    queryKey: ['input-traceability', scope?.identity, fieldId ?? 'none', seasonId ?? 'none'],
+    queryFn: scope && enabled && fieldId
+      ? ({ signal }) => kongApi.get(`/api/v1/fields/${fieldId}/input-traceability`, {
+          params: { season_id: seasonId || undefined }, signal, expectedAuthScope: scope.authScope,
+        }).then(r => r.data)
+      : skipToken,
     staleTime:10 * 60_000,
-    enabled:  enabled && !!fieldId,
     retry:    false,
   });
 }
@@ -1304,12 +1337,13 @@ export function useDispatchQueue(enabled = true): UseQueryResult<DispatchQueueRe
 
 /** آخر قرارات التوزيع بحالاتها المحروسة (blocked/pending_approval/ready). */
 export function useDispatchDecisions(enabled = true): UseQueryResult<DispatchDecisionsResponse> {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery<DispatchDecisionsResponse>({
-    queryKey: ['dispatch-decisions'],
-    queryFn:  () => kongApi.get('/api/v1/decision/dispatch/decisions').then(r => r.data as DispatchDecisionsResponse)
+    queryKey: ['dispatch-decisions', identity],
+    queryFn:  ({ signal }) => kongApi.get('/api/v1/decision/dispatch/decisions', { signal }).then(r => r.data as DispatchDecisionsResponse)
       .catch((e) => { if (isDisabled404(e)) return { decisions: [], count: 0, disabled: true }; throw e; }),
     staleTime:60_000,
-    enabled,
+    enabled: enabled && identity !== null,
     retry:    false,
   });
 }
@@ -1980,12 +2014,13 @@ export function useReviewDecisionCandidate(): ReturnType<typeof useMutation<Deci
 
 /** طلبات موافقة وكيل AI المعلّقة للمستأجِر (كان المخزن بلا نقطة قراءة). */
 export function usePendingAgentApprovals(enabled = true): UseQueryResult<PendingApprovalsResponse> {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery<PendingApprovalsResponse>({
-    queryKey: ['pending-agent-approvals'],
-    queryFn:  () => kongApi.get('/api/ai-agronomist/approvals/pending').then(r => r.data as PendingApprovalsResponse)
+    queryKey: ['pending-agent-approvals', identity],
+    queryFn:  ({ signal }) => kongApi.get('/api/ai-agronomist/approvals/pending', { signal }).then(r => r.data as PendingApprovalsResponse)
       .catch((e) => { if (isDisabled404(e)) return { pending: [], count: 0, disabled: true }; throw e; }),
     staleTime:30_000,
-    enabled,
+    enabled: enabled && identity !== null,
     retry:    false,
   });
 }
@@ -2169,13 +2204,15 @@ export function useFieldPrescriptions(
   fieldId: string,
   enabled = true,
 ): UseQueryResult<PrescriptionListResponse> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = usePrecisionScope();
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useQuery<PrescriptionListResponse>({
-    queryKey: QK.savedPrescriptions(tid, fieldId),
-    queryFn:  () => fetchPrescriptions(fieldId),
+    queryKey: [...QK.savedPrescriptions(tid, fieldId), scope?.identity],
+    queryFn: scope && fieldId && enabled
+      ? ({ signal }) => fetchPrescriptions(fieldId, { signal, expectedAuthScope: scope.authScope })
+      : skipToken,
     staleTime:5 * 60_000,
     retry:    false,
-    enabled:  !!fieldId && enabled,
   });
 }
 
@@ -2314,12 +2351,14 @@ export function useCompleteTask() {
 // ربط حيّ بلا fallback وهميّ: عند الخطأ (503 DB / 404 حقل / 403) يُرفض الاستعلام
 // لتعرض الواجهة حالة صادقة (StateViews). مُفعَّل فقط عند وجود fieldId.
 export function useActivities(fieldId?: string): UseQueryResult<Activity[], Error> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = usePrecisionScope();
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useQuery<Activity[], Error>({
-    queryKey: QK.activities(tid, fieldId ?? 'none'),
-    queryFn:  () => fetchActivities(fieldId as string),
+    queryKey: [...QK.activities(tid, fieldId ?? 'none'), scope?.identity],
+    queryFn: scope && fieldId
+      ? ({ signal }) => fetchActivities(fieldId, { signal, expectedAuthScope: scope.authScope })
+      : skipToken,
     staleTime:2 * 60_000,
-    enabled:  !!fieldId,
   });
 }
 
@@ -2352,13 +2391,15 @@ export function useSimulateSeason(): UseMutationResult<SeasonSimResult, Error, s
 // GET /api/v1/fields/{id}/seasons. مُفعَّل فقط مع fieldId. عند الخطأ (503 DB /
 // 404 حقل / 403) يُرفض الاستعلام لتعرض الواجهة حالة صادقة (لا fallback وهميّ).
 export function useSeasons(fieldId?: string): UseQueryResult<SeasonSummary[], Error> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = usePrecisionScope();
+  const tid = scope?.identity[0] ?? 'default';
   return useQuery<SeasonSummary[], Error>({
-    queryKey: QK.seasons(tid, fieldId ?? 'none'),
-    queryFn:  () => fetchSeasons(fieldId as string),
+    queryKey: [...QK.seasons(tid, fieldId ?? 'none'), scope?.identity],
+    queryFn: scope && fieldId
+      ? ({ signal }) => fetchSeasons(fieldId, { signal, expectedAuthScope: scope.authScope })
+      : skipToken,
     staleTime:5 * 60_000,
     retry:    false,
-    enabled:  !!fieldId,
   });
 }
 
@@ -2713,7 +2754,8 @@ export function useLearningSummary(): UseQueryResult<LearningSummary | null, Err
 export function useDecisionExplain(decisionId?: string): UseQueryResult<DecisionExplainResult, Error> {
   const id = (decisionId ?? '').trim();
   return useQuery<DecisionExplainResult, Error>({
-    queryKey: ['decision-explain', id],
+    // مفتاح مستقلّ: ['decision-explain', id] يخبّئ الردّ الخام في useDecisionExplainInsight (شكل آخر).
+    queryKey: ['decision-explain-studio', id],
     queryFn:  () => fetchDecisionExplain(id),
     staleTime:5 * 60_000,
     retry:    false,

@@ -286,6 +286,12 @@
       "v296_aquifer_budget_approver_authority.sql",
       "v297_hydraulic_source_node_water_source.sql",
       "v298_aquifer_reservation_settlement_guard.sql",
+      "v304_water_ledger_rain_provenance.sql",
+      "v299_backfill_cdse_retry.sql",
+      "v300_irrigation_commissioning_owner_ids.sql",
+      "v301_calibration_evidence_review_boundary.sql",
+      "v302_irrigation_raw_calibration_activation.sql",
+      "v303_stress_cohort_calibration_review.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -2004,14 +2010,14 @@
   ],
   "schema_version": 1,
   "summary": {
-    "manifest_entries": 287,
+    "manifest_entries": 293,
     "manifest_missing_count": 0,
     "policies": 244,
     "production_certified": false,
     "rls_enabled": 237,
     "rls_forced": 218,
     "runtime_verified": false,
-    "sql_files": 316,
+    "sql_files": 328,
     "tables": 367,
     "tenant_rls_gaps": 139,
     "tenant_tables": 348,
@@ -2341,7 +2347,8 @@
         "services/actuator-service/actuator_runtime.py"
       ],
       "code_writers": [
-        "services/actuator-service/actuator_runtime.py"
+        "services/actuator-service/actuator_runtime.py",
+        "services/actuator-service/test_actuator_safety_audit_20261101.py"
       ],
       "created_in": "v20_automation_tables.sql",
       "has_tenant_id": true,
@@ -2397,15 +2404,22 @@
     {
       "code_readers": [
         "services/raster-service/backfill_scan_worker.py",
+        "services/raster-service/cdse_backfill_recovery.py",
         "services/raster-service/db_persist.py",
+        "services/raster-service/test_cdse_backfill_recovery_pg.py",
+        "services/raster-service/test_cdse_shutdown_pg.py",
+        "services/raster-service/test_element84_vrt_containment_runtime.py",
         "services/raster-service/test_single_scene_concurrent_pg.py"
       ],
       "code_writers": [
         "services/decision-service/tests/test_element84_inventory_pg16.py",
         "services/raster-service/backfill_scan_worker.py",
+        "services/raster-service/cdse_backfill_recovery.py",
         "services/raster-service/db_persist.py",
+        "services/raster-service/test_backfill_admission_policy.py",
         "services/raster-service/test_backfill_incremental_retry_guard.py",
         "services/raster-service/test_backfill_processing_version_preflight.py",
+        "services/raster-service/test_cdse_shutdown_pg.py",
         "services/raster-service/test_element84_vrt_containment_runtime.py",
         "services/raster-service/test_single_scene_concurrent_pg.py"
       ],
@@ -2423,12 +2437,19 @@
       "code_readers": [
         "services/raster-service/backfill_scan_worker.py",
         "services/raster-service/db_persist.py",
+        "services/raster-service/test_backfill_admission_policy.py",
+        "services/raster-service/test_cdse_backfill_recovery_pg.py",
+        "services/raster-service/test_cdse_shutdown_pg.py",
         "services/raster-service/test_single_scene_concurrent_pg.py"
       ],
       "code_writers": [
         "services/decision-service/tests/test_element84_inventory_pg16.py",
         "services/raster-service/backfill_scan_worker.py",
+        "services/raster-service/cdse_backfill_recovery.py",
         "services/raster-service/db_persist.py",
+        "services/raster-service/test_backfill_admission_policy.py",
+        "services/raster-service/test_cdse_backfill_recovery_pg.py",
+        "services/raster-service/test_cdse_shutdown_pg.py",
         "services/raster-service/test_element84_vrt_containment_runtime.py",
         "services/raster-service/test_single_scene_concurrent_pg.py"
       ],
@@ -2476,9 +2497,12 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/routers/calibration.py"
+        "services/sahool-platform/api/calibration_ingest.py",
+        "services/sahool-platform/api/routers/calibration.py",
+        "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py"
       ],
       "code_writers": [
+        "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/routers/calibration.py"
       ],
       "created_in": "v84_calibration_audit.sql",
@@ -2506,7 +2530,9 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/routers/calibration.py"
+        "services/sahool-platform/api/calibration_ingest.py",
+        "services/sahool-platform/api/routers/calibration.py",
+        "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/routers/calibration.py",
@@ -4061,9 +4087,9 @@
         "services/sahool-platform/api/field_state_projection.py",
         "services/sahool-platform/storage/lite_store.py"
       ],
-      "created_in": "v104_fields_create_contract.sql",
+      "created_in": "v53_field_state_projection.sql",
       "has_tenant_id": true,
-      "manifest_position": 109,
+      "manifest_position": 57,
       "policy_count": 2,
       "rls_enabled": true,
       "rls_forced": true,
@@ -4165,6 +4191,9 @@
         "services/raster-service/db_persist.py",
         "services/raster-service/follow_up_runtime.py",
         "services/raster-service/routers/follow_up.py",
+        "services/raster-service/test_cdse_backfill_recovery_pg.py",
+        "services/raster-service/test_raster_read_pool.py",
+        "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_water_state.py",
         "services/sahool-platform/api/field_aggregate_ports.py",
         "services/sahool-platform/api/field_context.py",
@@ -4181,6 +4210,7 @@
         "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/automation.py",
         "services/sahool-platform/api/routers/break_glass.py",
+        "services/sahool-platform/api/routers/calibration.py",
         "services/sahool-platform/api/routers/crop_twin.py",
         "services/sahool-platform/api/routers/drawing_features.py",
         "services/sahool-platform/api/routers/economics.py",
@@ -4201,9 +4231,11 @@
         "services/sahool-platform/api/routers/internal_service.py",
         "services/sahool-platform/api/routers/irrigation.py",
         "services/sahool-platform/api/routers/irrigation_mpc.py",
+        "services/sahool-platform/api/routers/learning.py",
         "services/sahool-platform/api/routers/learning_summary.py",
         "services/sahool-platform/api/routers/market.py",
         "services/sahool-platform/api/routers/nl_gis.py",
+        "services/sahool-platform/api/routers/operational_truth.py",
         "services/sahool-platform/api/routers/operations.py",
         "services/sahool-platform/api/routers/phenology.py",
         "services/sahool-platform/api/routers/regional_bulletin.py",
@@ -4232,6 +4264,7 @@
         "services/sahool-platform/tests/test_nl_sql_policy.py",
         "services/sahool-platform/tests/test_operations_summary_endpoint.py",
         "services/sahool-platform/tests/test_p2_5_raster_direct_wiring_final_sweep.py",
+        "services/sahool-platform/tests/test_reconciliation_scope_lock.py",
         "services/sahool-platform/tests/test_season_spatial_provenance.py",
         "services/sahool-platform/tests/test_ui20_field_workspace_backend_facade_guard.py",
         "services/sahool-platform/tests/test_yield_map_ingestion.py",
@@ -4242,6 +4275,8 @@
       ],
       "code_writers": [
         "services/field-management-service/tests/test_field_management_pg_isolation_integration.py",
+        "services/raster-service/test_cdse_backfill_recovery_pg.py",
+        "services/raster-service/test_raster_read_pool.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/fields.py",
@@ -4692,10 +4727,10 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/routers/irrigation_engineering.py"
+        "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/routers/irrigation_engineering.py"
+        "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
       "created_in": "v186_irrx1_digital_commissioning_runtime.sql",
       "has_tenant_id": true,
@@ -5888,6 +5923,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/phase_runtime_store.py",
         "services/sahool-platform/api/phase_runtime_workers.py"
       ],
       "code_writers": [
@@ -6378,18 +6414,36 @@
         "services/indicators-service/tests/test_observation_store.py",
         "services/raster-service/backfill_scan_worker.py",
         "services/raster-service/db_persist.py",
+        "services/raster-service/ndvi_revision.py",
+        "services/raster-service/ndvi_revision_inventory.py",
         "services/raster-service/observation_sweep.py",
+        "services/raster-service/raster_field_ownership.py",
+        "services/raster-service/raster_layer_publication.py",
         "services/raster-service/test_backfill_processing_version_preflight.py",
+        "services/raster-service/test_cdse_backfill_recovery_pg.py",
+        "services/raster-service/test_cdse_shutdown_pg.py",
         "services/raster-service/test_cdse_timeline_pg.py",
         "services/raster-service/test_element84_vrt_containment_runtime.py",
+        "services/raster-service/test_field_product_ownership_pg.py",
+        "services/raster-service/test_ndvi_publication_pg.py",
+        "services/raster-service/test_ndvi_revision_inventory.py",
+        "services/raster-service/test_ndvi_revision_resolution.py",
         "services/sahool-platform/api/routers/field_intelligence.py"
       ],
       "code_writers": [
         "services/decision-service/tests/test_element84_inventory_pg16.py",
         "services/raster-service/cache_invalidation_worker.py",
         "services/raster-service/db_persist.py",
+        "services/raster-service/raster_field_ownership.py",
+        "services/raster-service/test_backfill_admission_policy.py",
         "services/raster-service/test_backfill_processing_version_preflight.py",
+        "services/raster-service/test_cdse_backfill_recovery_pg.py",
+        "services/raster-service/test_cdse_shutdown_pg.py",
         "services/raster-service/test_cdse_timeline_pg.py",
+        "services/raster-service/test_field_product_ownership_pg.py",
+        "services/raster-service/test_ndvi_publication_pg.py",
+        "services/raster-service/test_ndvi_revision_inventory.py",
+        "services/raster-service/test_ndvi_revision_resolution.py",
         "services/raster-service/test_raster_publication_gate.py"
       ],
       "created_in": "v14_imagery_storage.sql",
@@ -6404,10 +6458,16 @@
     },
     {
       "code_readers": [
+        "services/raster-service/cdse_recovery_store.py",
+        "services/raster-service/test_cdse_recovery.py",
+        "services/raster-service/test_cdse_shutdown_pg.py",
         "services/raster-service/test_raster_batch_postgres_integration.py"
       ],
       "code_writers": [
+        "services/raster-service/cdse_recovery_store.py",
         "services/raster-service/raster_batch_job_store.py",
+        "services/raster-service/test_cdse_recovery.py",
+        "services/raster-service/test_cdse_shutdown_pg.py",
         "services/raster-service/test_raster_batch_postgres_integration.py"
       ],
       "created_in": "v154_raster_product_identity_batch_leases.sql",
@@ -6558,6 +6618,7 @@
       "code_readers": [
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/routers/agro_intelligence.py",
+        "services/sahool-platform/api/routers/learning.py",
         "services/sahool-platform/api/routers/recommendations.py"
       ],
       "code_writers": [
@@ -7132,6 +7193,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_water_state.py",
         "services/sahool-platform/api/field_aggregate_ports.py",
         "services/sahool-platform/api/field_context.py",
@@ -7144,6 +7206,7 @@
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/routers/harvest_traceability.py",
         "services/sahool-platform/api/routers/indicators.py",
+        "services/sahool-platform/api/routers/learning.py",
         "services/sahool-platform/api/routers/operational_truth.py",
         "services/sahool-platform/api/routers/phenology.py",
         "services/sahool-platform/api/routers/reports.py",
@@ -7167,6 +7230,7 @@
       "code_writers": [
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/routers/seasons.py",
+        "services/sahool-platform/api/season_lifecycle.py",
         "services/sahool-platform/tests/test_idempotency_server_contract.py",
         "services/sahool-platform/tests/test_season_spatial_provenance.py"
       ],

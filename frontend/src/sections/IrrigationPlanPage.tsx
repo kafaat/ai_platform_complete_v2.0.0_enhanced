@@ -177,10 +177,11 @@ export default function IrrigationPlanPage() {
       </p>
 
       <FieldSelector label="الحقل الذي ستُبنى عليه خطة الري" />
-      {field ? <div className="rounded-xl border border-sahool-border bg-sahool-surface/70 p-3 text-xs text-sahool-text">
-        مصدر السياق: <b className="text-sahool-text">{field.name}</b> · {field.crop || 'بلا محصول'} · {field.area ? `${field.area} هـ` : 'مساحة غير معروفة'}.
-        عند توفر بيانات الطقس/الأقمار/المختبر في الخلفية ستُحقن في محرك الخطة؛ القيم أدناه تبقى قابلة للتعديل اليدوي.
-      </div> : null}
+      <div className="rounded-xl border border-sahool-border bg-sahool-surface/70 p-3 text-xs text-sahool-text">
+        آلة حاسبة عامّة: الخطّة تُحسب من القيم التي تُدخلها أدناه وحدها، ولا تستعمل بيانات الحقل
+        {field ? <> (<b className="text-sahool-text">{field.name}</b>)</> : null} من طقس أو أقمار أو تربة أو محصول.
+        يُرسَل معرّف الحقل للمرجع، ويردّ الخادم بأنّ سياق الحقل لم يُطبَّق.
+      </div>
 
       {/* Form */}
       <div className="rounded-xl border p-4 space-y-4" style={{ background: 'rgb(var(--sahool-surface))', borderColor: 'rgb(var(--sahool-border))' }}>
@@ -222,7 +223,7 @@ export default function IrrigationPlanPage() {
           ))}
         </div>
         <p className="text-[11px] text-sahool-muted">
-          تنبّؤ مبسّط موحّد (نفس ET₀/Kc/المطر لكلّ يوم) للتجربة — سيُربط لاحقاً بتنبّؤ جوّيّ يوميّ فعليّ.
+          تنبّؤ مبسّط موحّد (نفس ET₀/Kc/المطر لكلّ يوم) تُدخله أنت — ليس تنبّؤاً جوّيّاً للحقل.
         </p>
         <div className="flex justify-end gap-2">
           <button onClick={onCompare} disabled={scenLoading}

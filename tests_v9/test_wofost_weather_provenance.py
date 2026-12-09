@@ -208,6 +208,23 @@ def test_route_exposes_gap_filled_provenance(route, engine, monkeypatch):
     assert "الاستيفاء" in out["note_ar"]
 
 
+def test_route_passes_the_weather_data_source_through_on_success(route, engine, monkeypatch):
+    """UI-02: the engine names its weather product (``data_source``); the route dropped it.
+
+    A successful run must tell the card which weather source it used, alongside the
+    provenance, so the card can show it next to any interpolation warning.
+    """
+    import shared.wofost as pkg
+
+    monkeypatch.setattr(pkg, "simulate_wofost", engine.simulate_wofost)
+    engine._state["weather"] = _weather(gaps=(40,))
+    out = asyncio.run(route.simulate_what_if(_request(), user=None))
+
+    assert out["available"] is True
+    assert "Open-Meteo" in out["data_source"]
+    assert "مُستكمَلاً" in out["data_source"], "the gap-filled label reaches the client"
+
+
 def test_route_returns_the_typed_refusal_code(route, engine, monkeypatch):
     import shared.wofost as pkg
 
@@ -218,3 +235,52 @@ def test_route_returns_the_typed_refusal_code(route, engine, monkeypatch):
     assert out["available"] is False
     assert out["error_code"] == "WEATHER_GAPS_EXCEEDED"
     assert out["weather_provenance"]["source"] == "insufficient"
+
+
+def test_observed_zero_et0_is_preserved_and_stays_observed(engine):
+    """SIM-01 (route audit 2026-12-05): ``day["et0_mm"] or hargreaves_et0(...)`` turned an
+    observed 0.0 into a Hargreaves estimate (~4 mm) while the day still said "observed"."""
+    weather = _weather()
+    for day in weather[:5]:
+        day["et0_mm"] = 0.0
+    result = _simulate(engine, weather)
+    first = result["daily_series"][0]
+    assert first["et0_mm"] == 0.0
+    assert first["et0_method"] == "observed"
+    assert first["weather_source"] == "observed"
+    assert result["daily_series"][10]["et0_mm"] == 5.0
+
+
+def test_interpolated_et0_is_labelled_with_the_gap_fill_method(engine):
+    """Devin on #1773: fill_weather_gaps interpolates a missing ET0 before the simulation
+    reads it, so a present number on a gap-filled day was labelled "observed". The label now
+    comes from filled_fields; a day where only another field was repaired keeps "observed"."""
+    weather = _weather()
+    weather[20]["et0_mm"] = None
+    weather[30]["rain_mm"] = None
+    result = _simulate(engine, weather)
+    by_date = {d["date"]: d for d in result["daily_series"]}
+    et0_day = by_date[weather[20]["date"]]
+    rain_day = by_date[weather[30]["date"]]
+    assert et0_day["weather_source"] == "gap_filled"
+    assert et0_day["et0_method"] == "linear_interpolation", et0_day
+    assert rain_day["weather_source"] == "gap_filled"
+    assert rain_day["et0_method"] == "observed", rain_day
+    assert by_date[weather[10]["date"]]["et0_method"] == "observed"
+
+
+def test_missing_et0_that_reaches_the_engine_is_labelled_hargreaves(engine, monkeypatch):
+    """Lab 1774-v1 mutant E5: a missing ET0 must say ``hargreaves_fallback``, not "observed".
+
+    ``fill_weather_gaps`` normally fills every gap before this point, so the gap filler is
+    bypassed here to reach the fallback branch directly.
+    """
+    monkeypatch.setattr(engine, "fill_weather_gaps", lambda records: records)
+    weather = _weather()
+    weather[20]["et0_mm"] = None
+    result = _simulate(engine, weather)
+    by_date = {d["date"]: d for d in result["daily_series"]}
+    day = by_date[weather[20]["date"]]
+    assert day["et0_method"] == "hargreaves_fallback"
+    assert day["et0_mm"] > 0
+    assert by_date[weather[10]["date"]]["et0_method"] == "observed"

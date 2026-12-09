@@ -157,6 +157,7 @@ def _field_state(kind: str, context: dict | None):
         dates = [{"date": d} for d in context.get("scene_dates", [])]
         body["ai_context_pack"] = {
             "field_id": FIELD,
+            "tenant_id": TENANT,
             "readiness": context.get("readiness"),
             "imagery_timeline": {
                 "available": bool(dates),

@@ -48,19 +48,16 @@ NOT_PORTED = {
     "has no indicators service and /api/indicators/ goes to the platform",
     "= /api/weather/readyz": "compose fleet probe; Railway weather goes to the platform",
     "= /api/vegetation/readyz": "compose fleet probe; /api/vegetation/ forwards it as-is",
+    # DT-13 (live deep test 2026-12-06): exact aliases added to v9 for service-root routes the
+    # prefix rewrites hid. Railway equivalents below, each for the reason given.
+    "= /api/indicators/health": "compose probe of the indicators container; Railway has no "
+    "indicators service and /api/indicators/ goes to the platform",
+    "= /api/indicators/metrics": "indicators container metrics; no indicators service on "
+    "Railway (as above)",
+    "= /api/agriai/healthz": "agriai-engine is not in the Railway fleet (deploy-5, W3-10)",
     "/api/knowledge-graph/": "knowledge-graph is not in the Railway fleet (deploy-5, W3-10)",
     "= /api/knowledge-graph/readyz": "knowledge-graph is not in the Railway fleet (as above)",
     "= /api/knowledge-graph/metrics": "knowledge-graph is not in the Railway fleet (as above)",
-    # F10 (2026-11-22): the four below are NOT equivalent on Railway. frontend/nginx.conf
-    # still sends them through its /v1/ prefixes to /v1/readyz and /v1/metrics, which no
-    # service declares. Not ported here because frontend/** was frozen for #1572/#1573;
-    # porting them removes these entries (test_declarations_are_neither_stale... fails).
-    "= /api/rag/readyz": "OPEN DEFECT on Railway: prefix rewrites to /v1/readyz (no handler)",
-    "= /api/rag/metrics": "OPEN DEFECT on Railway: prefix rewrites to /v1/metrics (no handler)",
-    "= /api/ai-agronomist/readyz": "OPEN DEFECT on Railway: prefix rewrites to /v1/readyz "
-    "(no handler)",
-    "= /api/ai-agronomist/metrics": "OPEN DEFECT on Railway: prefix rewrites to /v1/metrics "
-    "(no handler)",
     "/api/video/": "video-processor is not in the Railway fleet (deploy-5, W3-10)",
     "/api/agriai/": "agriai-engine is not in the Railway fleet (deploy-5, W3-10)",
     "/api/": "v9's JSON 404 guard; on Railway the same prefix is the platform catch-all",
@@ -271,3 +268,34 @@ def test_new_upstreams_can_be_declared_absent() -> None:
         "an absent field-management must not be looked up"
     )
     assert f"listen unix:{adapter.ABSENT_SOCKET};" in config, "absent stub missing"
+
+
+@pytest.mark.parametrize(
+    ("prefix", "path"),
+    [
+        ("ai-agronomist", "readyz"),
+        ("ai-agronomist", "metrics"),
+        ("ai-agronomist", "healthz/ai-provider"),
+        ("rag", "readyz"),
+        ("rag", "metrics"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("config", "advisor", "rag"),
+    [
+        (FRONTEND, "frontend_ai_agronomist", "frontend_rag"),
+        (
+            ROOT / "helm/sahool/files/gateway/routes.conf",
+            "sahool_ai_agronomist",
+            "sahool_rag_retrieval",
+        ),
+    ],
+)
+def test_advisor_diagnostics_reach_authenticated_service_root(config, advisor, rag, prefix, path):
+    routes = _locations(config.read_text(encoding="utf-8"))
+    body = routes[f"= /api/{prefix}/{path}"]
+    upstream = rag if prefix == "rag" else advisor
+    assert f"proxy_pass http://{upstream}/{path};" in body
+    assert "auth_request /_auth_verify;" in body and "limit_req zone=" in body
+    # These process diagnostics consume no end-user or service credentials.
+    assert "proxy_pass_request_headers off;" in body or "include proxy_params.conf;" in body

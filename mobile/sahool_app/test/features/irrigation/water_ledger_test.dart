@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sahool_app/core/network/idempotency.dart';
 import 'package:sahool_app/features/irrigation/data/irrigation_models.dart';
+import 'package:sahool_app/features/irrigation/presentation/irrigation_format.dart';
 import 'package:sahool_app/features/irrigation/presentation/ledger/log_water_sheet.dart';
 import 'package:sahool_app/features/irrigation/presentation/ledger/water_ledger_cubit.dart';
 import 'package:sahool_app/features/irrigation/presentation/ledger/water_ledger_screen.dart';
@@ -83,7 +84,111 @@ void main() {
     expect(reported.knownIrrigationMm, 18.0);
   });
 
+  group('rain source (UI-03)', () {
+    // The server declares rain_source/rain_provenance on every GET row
+    // (row_to_ledger_entry, v304). Modelled, observed and unknown-source rain
+    // must not look the same, and a declared source is never a certification.
+    WaterLedgerEntry row(Object? source, [Object? provenance]) =>
+        WaterLedgerEntry.fromJson({
+          ...autoRow,
+          'rain_mm': 4.2,
+          'rain_source': source,
+          'rain_provenance': provenance,
+        });
+
+    test('the model carries rain_source and rain_provenance', () {
+      final e = row('model_archive', {
+        'schema_version': 1,
+        'source': 'open-meteo-archive',
+        'model': 'best_match',
+        'source_kind': null,
+      });
+      expect(e.rainSource, 'model_archive');
+      expect(e.rainProvenance?['source'], 'open-meteo-archive');
+      expect(e.rainDeclaredSource, 'open-meteo-archive');
+      expect(e.rainDeclaredModel, 'best_match');
+      expect(WaterLedgerEntry.fromJson(autoRow).rainSource, isNull);
+      expect(WaterLedgerEntry.fromJson(autoRow).rainProvenance, isNull);
+    });
+
+    test('forecast, reanalysis and model archive are estimates', () {
+      for (final s in ['forecast', 'reanalysis', 'model_archive']) {
+        expect(row(s).rainSourceKind, RainSourceKind.estimated, reason: s);
+      }
+      expect(rainSourceLabelAr(row('forecast')), contains('تقدير'));
+      expect(rainSourceLabelAr(row('model_archive')), contains('تقدير'));
+      expect(rainSourceLabelAr(row('model_archive')), contains('أرشيف'));
+      expect(rainSourceLabelAr(row('reanalysis')), contains('تقدير'));
+    });
+
+    test('station and field rain are reported, never certified', () {
+      for (final s in ['station_observed', 'field_measured']) {
+        final e = row(s);
+        expect(e.rainSourceKind, RainSourceKind.reported, reason: s);
+        final label = rainSourceLabelAr(e);
+        expect(label, contains('مُبلَّغ'));
+        expect(label, contains('غير مُتحقَّق منه مستقلّاً'));
+        expect(label, isNot(contains('مُعتمَد')));
+        expect(label, isNot(contains('مُصدَّق')));
+      }
+    });
+
+    test('missing, unrecognised or legacy "observed" is an unknown source', () {
+      // v304: legacy "observed" meant the archive in v279 and carries no proof.
+      for (final s in [null, '', 'observed', 'satellite_magic']) {
+        expect(row(s).rainSourceKind, RainSourceKind.unknown, reason: '$s');
+        expect(rainSourceLabelAr(row(s)), contains('غير معروف'));
+      }
+    });
+
+    test('the declared source is shown as declared, not as evidence', () {
+      final e = row('model_archive', {
+        'source': 'open-meteo-archive',
+        'model': 'best_match',
+      });
+      expect(
+        rainSourceLabelAr(e),
+        'تقدير: أرشيف نموذج جوّيّ'
+        ' · المصدر المُعلَن: open-meteo-archive (best_match)',
+      );
+    });
+  });
+
   group('cubit', () {
+
+    test('load keeps rain_source and rain_provenance on each entry', () async {
+      final h = IrrigationHarness(
+        (o) async => FakeReply(200, {
+          'field_id': 'f1',
+          'entries': [
+            {
+              ...autoRow,
+              'rain_mm': 3.0,
+              'rain_source': 'station_observed',
+              'rain_provenance': {
+                'source': 'met-office-sanaa',
+                'source_kind': 'station_observed',
+              },
+            },
+          ],
+          'total': 1,
+        }),
+      );
+      final c = WaterLedgerCubit(
+        h.api,
+        'f1',
+        isOnline: () => true,
+        outbox: () => FakeOutbox(),
+        now: fixedNow,
+      );
+      await c.load();
+      final st = c.state as WaterLedgerLoaded;
+      expect(st.entries.single.rainSource, 'station_observed');
+      expect(st.entries.single.rainDeclaredSource, 'met-office-sanaa');
+      expect(st.entries.single.rainSourceKind, RainSourceKind.reported);
+      await c.close();
+    });
+
     test(
       'online: posts the irrigation report alone with the intent key',
       () async {
@@ -293,6 +398,60 @@ void main() {
           find.text('المطر: 0 مم · ETc: 6.4 مم · الاستنزاف: 38.2 مم'),
           findsOneWidget,
         );
+      },
+    );
+
+    testWidgets(
+      'each row labels its rain source: estimate, reported or unknown (UI-03)',
+      (t) async {
+        final h = IrrigationHarness(
+          (o) async => FakeReply(200, {
+            'entries': [
+              {
+                ...autoRow,
+                'ledger_date': '2026-10-26',
+                'rain_mm': 2.0,
+                'rain_source': 'model_archive',
+                'rain_provenance': {
+                  'source': 'open-meteo-archive',
+                  'model': 'best_match',
+                },
+              },
+              {
+                ...autoRow,
+                'ledger_date': '2026-10-25',
+                'rain_mm': 5.0,
+                'rain_source': 'field_measured',
+                'rain_provenance': {
+                  'source': 'farm-gauge',
+                  'source_kind': 'field_measured',
+                },
+              },
+              {...autoRow, 'ledger_date': '2026-10-24', 'rain_mm': 1.0},
+            ],
+          }),
+        );
+        await t.pumpWidget(ledger(h, online: true));
+        await t.pumpAndSettle();
+        Future<void> seeOnce(String text) async {
+          await t.scrollUntilVisible(
+            find.text(text),
+            200,
+            scrollable: find.byType(Scrollable).first,
+          );
+          expect(find.text(text), findsOneWidget);
+        }
+
+        await seeOnce(
+          'مصدر المطر: تقدير: أرشيف نموذج جوّيّ'
+          ' · المصدر المُعلَن: open-meteo-archive (best_match)',
+        );
+        await seeOnce(
+          'مصدر المطر: مُبلَّغ: قياس حقليّ'
+          ' (مصدر مُعلَن، غير مُتحقَّق منه مستقلّاً)'
+          ' · المصدر المُعلَن: farm-gauge',
+        );
+        await seeOnce('مصدر المطر: غير معروف');
       },
     );
 

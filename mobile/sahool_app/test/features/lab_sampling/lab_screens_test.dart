@@ -380,6 +380,8 @@ void main() {
       expect(find.text('7.9'), findsOneWidget);
       expect(find.text('طينيّة'), findsOneWidget);
       expect(find.text(kUnitsNotProvided), findsOneWidget);
+      // R3 FM-02: the list is the frozen soil-lab-tests archive, labelled as such.
+      expect(find.text(kLegacyArchiveHeader), findsOneWidget);
     },
   );
 

@@ -186,7 +186,13 @@ def estimate_fertilizer_cost(scenario: FertilizerCostScenario, area_ha: float) -
     """
     if not math.isfinite(area_ha) or area_ha <= 0:
         raise ValueError("fertilizer costing requires a positive finite area")
-    inputs = scenario.model_dump(mode="json")
+    if scenario.planning.district is not None:
+        # District calibration runs on the nutrients route only. Pricing the uncalibrated
+        # rate under a calibrated request would quote a different product amount.
+        raise ValueError("district calibration is not applied to fertilizer cost quotes")
+    # The optional district is left out when absent, so an unchanged request keeps its
+    # inputs and source digest.
+    inputs = scenario.model_dump(mode="json", exclude={"planning": {"district"}})
     estimate = compute_fertilizer(inputs["planning"])
     product_kg = estimate["product_kg_ha"] * area_ha
     cost = product_kg * scenario.unit_price_per_kg

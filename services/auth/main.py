@@ -36,7 +36,7 @@ from mfa_crypto import enforce_password_policy, resolve_sahool_env  # S16(a,d): 
 from password_hashing import NewPassword, hash_password, verify_password  # noqa: F401
 from prometheus_client import Counter
 from pydantic import BaseModel, EmailStr, Field, field_validator
-from session_tokens import session_revoked
+from session_tokens import revoke_access_jti, revoke_refresh, session_revoked
 
 from shared.pool_shutdown import close_client_bounded, close_pools_bounded
 from shared.runtime_identity import load_build_identity
@@ -209,8 +209,8 @@ def _mfa_required_but_missing(
     """قرار نقيّ: هل يجب رفض الدخول لأنّ دوراً حسّاساً لا يملك MFA؟
 
     يُرجِع True فقط حين يكون الفرض مُفعَّلاً والدور ضمن القائمة وMFA غير مفعّل.
-    افتراضيّاً (لا بيئة) ⇒ enforcement_enabled=False ⇒ يُرجِع False دائماً
-    (لا تغيير في السلوك، يبقى CI أخضر).
+    افتراضيّاً (لا بيئة) ⇒ ENFORCE_SENSITIVE_MFA=true ⇒ enforcement_enabled=True؛
+    يُعطَّل فقط بـENFORCE_SENSITIVE_MFA=false خارج الإنتاج (SAHOOL_ENV=production يفرضه).
     """
     if not enforcement_enabled:
         return False
@@ -631,12 +631,9 @@ async def create_refresh_token(user_id: int, tenant_id: str) -> str | None:
     return token
 
 
-async def revoke_jti(jti: str, exp: int) -> None:
+async def revoke_jti(jti: str, exp: int | float | str) -> None:
     """Add JTI to blacklist in Redis until it expires."""
-    if not _redis:
-        return
-    ttl = max(0, exp - int(datetime.now(UTC).timestamp()))
-    await _redis.setex(f"sahool:jti:revoked:{jti}", ttl, "1")
+    await revoke_access_jti(_redis, jti, exp, now=datetime.now(UTC).timestamp())
 
 
 async def is_jti_revoked(jti: str) -> bool:
@@ -646,8 +643,7 @@ async def is_jti_revoked(jti: str) -> bool:
 
 
 async def revoke_refresh_token(token: str) -> None:
-    if _redis:
-        await _redis.delete(f"sahool:refresh:{token}")
+    await revoke_refresh(_redis, token)
 
 
 # ── إبطال جماعيّ لجلسات المستخدم (تغيير كلمة المرور/إعادتها/التعطيل/تغيير الدور) ──

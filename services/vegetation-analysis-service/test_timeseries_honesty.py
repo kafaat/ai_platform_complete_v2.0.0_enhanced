@@ -40,9 +40,7 @@ def test_recommendations_are_hypotheses_not_executive_commands():
 
     # إجهاد مائي تقديريّ ⇒ فرضيّة + تحقّق، لا أمر «اروِ الآن». المفتاح الذي تقرؤه الدالّة
     # هو water_stress؛ مفتاح "cwsi" هنا كان يُتجاهَل فلا يمرّ إلّا بالـ0.5 المختلَق (RS-F02).
-    recs = vr._recommendations_ar(
-        {"ndvi": 0.6, "water_stress": 0.7, "ndwi": 0.1, "recl": 2.0}, {}, "wheat"
-    )
+    recs = vr._recommendations_ar({"ndvi": 0.6, "water_stress": 0.7, "ndwi": 0.1}, {}, "wheat")
     joined = " ".join(recs)
     assert "فرضيّة" in joined  # إطار الفرضيّة
     assert "الفوري" not in joined  # لا أمر تنفيذيّ مباشر
@@ -68,3 +66,25 @@ def test_analyze_accepts_and_echoes_season_id():
     assert "season_id=season_id" in route
     assert "season_id: str | None = None" in rt
     assert '"season_id": season_id' in rt
+
+
+def test_ndwi_surface_water_index_raises_no_drought_hypothesis():
+    """Owner decision 2026-12-05 (#1755, R1 AG-04): NDWI here is McFeeters Green/NIR, a
+    surface-water index. Dense healthy canopy gives NDWI below -0.1, so the old
+    "probable drought" rule fired on healthy fields. Plant water stress comes from
+    water_stress (observed NDMI/MSI) only."""
+    import vegetation_runtime as vr
+
+    recs = vr._recommendations_ar({"ndvi": 0.8, "ndwi": -0.4}, {}, "wheat")
+    joined = " ".join(recs)
+    assert "جفاف" not in joined
+    assert "NDWI" not in joined
+
+
+def test_dead_recl_branch_is_gone():
+    """Owner decision 2026-12-05 (R1 AG-06): the recl branch was never fed and its
+    threshold belonged to a different scale."""
+    import vegetation_runtime as vr
+
+    recs = vr._recommendations_ar({"ndvi": 0.8, "recl": 0.5}, {}, "wheat")
+    assert not any("RECl" in r or "كلوروفيل" in r for r in recs)

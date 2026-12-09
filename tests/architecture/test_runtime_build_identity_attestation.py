@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 from pathlib import Path
 
 import pytest
@@ -386,7 +387,7 @@ def test_image_digest_and_run_formats_are_strict():
 
 
 def test_path3_uses_external_attested_images_and_protected_boundaries():
-    text = (ROOT / ".github/workflows/path3-runtime-verification.yml").read_text()
+    text = (ROOT / ".github/workflows/path3-runtime-verification.yml").read_text(encoding="utf-8")
     assert "image_build_run_id" in text
     assert (
         "runtime-image-provenance.yml"
@@ -399,10 +400,24 @@ def test_path3_uses_external_attested_images_and_protected_boundaries():
     signer = text.split("trusted-signer:", 1)[1].split("verify-and-evaluate:", 1)[0]
     assert "runs-on: ubuntu-24.04" in signer
     assert "Attest evidence bundle in trusted signer boundary" in signer
-    assert (
-        "docker compose -f docker-compose.v9.yml -f verified-images/docker-compose.attested-images.yml pull"
-        in text
-    )
+    steps = yaml.safe_load(text)["jobs"]["runtime-producer"]["steps"]
+    pull_step = next(step for step in steps if step.get("name") == "Pull attested images by digest")
+    command = shlex.split(pull_step["run"].replace("\\\n", " ").splitlines()[-1])
+    assert command[:2] == ["docker", "compose"]
+    assert command[command.index("--env-file") + 1] == "/dev/null"
+    assert [command[i + 1] for i, value in enumerate(command) if value == "-f"] == [
+        "docker-compose.v9.yml",
+        "verified-images/docker-compose.attested-images.yml",
+    ]
+    index = command.index("pull")
+    assert command[index + 1 : index + 3] == ["--policy", "always"]
+    assert set(command[index + 3 :]) == {
+        "sahool-weather-service",
+        "sahool-soil-service",
+        "sahool-platform",
+        "raster-tiler-service",
+        "sahool-field-segmentation",
+    }
     assert 'gh attestation verify "oci://${image}"' in text
     assert "--predicate-type https://slsa.dev/provenance/v1" in text
     assert "--predicate-type https://cyclonedx.org/bom" in text

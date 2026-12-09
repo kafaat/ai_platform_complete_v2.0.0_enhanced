@@ -364,6 +364,29 @@ class RuntimeContract(unittest.TestCase):
                         self.assertEqual(data["headers"]["x-user-id"], "verified-user")
                         self.assertNotIn("x-agent-token", data["headers"])
 
+            for prefix, service, diagnostic in (
+                ("ai-agronomist", "sahool-ai-agronomist", "readyz"),
+                ("ai-agronomist", "sahool-ai-agronomist", "metrics"),
+                ("ai-agronomist", "sahool-ai-agronomist", "healthz/ai-provider"),
+                ("rag", "sahool-rag-retrieval", "readyz"),
+                ("rag", "sahool-rag-retrieval", "metrics"),
+            ):
+                path = f"/api/{prefix}/{diagnostic}"
+                with self.subTest(diagnostic=path):
+                    self.assertEqual(self.request(path)[0], 401)
+                    status, _, body = self.request(path, headers)
+                    self.assertEqual(status, 200)
+                    data = json.loads(body)
+                    self.assertEqual((data["service"], data["path"]), (service, f"/{diagnostic}"))
+                    for private_header in (
+                        "cookie",
+                        "authorization",
+                        "x-agent-token",
+                        "x-tenant-id",
+                        "x-user-id",
+                    ):
+                        self.assertNotIn(private_header, data["headers"])
+
             # Cookie auth survives query/header disagreement and the subrequest.
             cookie_headers = dict(headers, Cookie="sahool_at=fixture-valid-token")
             cookie_headers["Authorization"] = "Bearer invalid"

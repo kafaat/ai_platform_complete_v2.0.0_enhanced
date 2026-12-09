@@ -11146,3 +11146,426 @@ The full local unit run exposed two additional test defects. The requirements co
 - **التطبيق:** ٩ مراسٍ كما هي، ومرساتا الاستيراد نُقلتا يدويّاً لأنّ هذا الفرع غيّر سطر الاستيراد نفسه. الفجوة: `AI-ADVISOR-EVIDENCE-SOURCE-EMPTY-SHOWN-AS-OUTAGE-01`.
 - **وقياس جانبيّ:** حالة التقييم الذهبيّ `missing_evidence.no_sources` كانت تتوقّع `low_confidence` لثقة 0 غير مقيسة؛ صارت `confidence_unavailable` (`cases_revision` 2026-12-02.1).
 - **القياس المحلّيّ:** pytest 87 + 4 xfail؛ vitest 542/542؛ `tsc` و`eslint` نظيفان؛ اختبارات الرقعة نفسها 10/10.
+
+### 2026-12-06 — رقعة المعايرة: الدمج في وحدات قائمة واجتياز الحرّاس
+
+- **قرار المالك:** طُويت الوحدات الثلاث الجديدة في وحدات قائمة، وأُعيد ترقيم الهجرات إلى v301–v303.
+- **ما كشفته البوّابات وكيف عولج، بلا رفع سقف:**
+  - `s5_exec_01_edge_freeze`: الرقعة جعلت المنصّة قارئاً جديداً لجدولين يملكهما decision-service (31 → 33). بقي استعلام دفعة الإجهاد في `api/routers/calibration.py` الذي يقرأ `outcome_record` أصلاً، وانتقل `SCOPED_YIELD_ROWS_SQL` إلى `api/routers/learning.py` الذي يقرأ `recommendation_outcomes`.
+  - `test_router_size_ratchet`: الراوتران تجاوزا 800 سطر. نُقلت نماذج الطلب إلى `api/api_models.py`، والحفظ والحلّ والاستهلاك إلى `calibration_ingest` بقارئ دفعة مُمرَّر، فصار الراوتران 774 و799.
+  - `endpoint_ui_coverage_gate`: المساران الجديدان بلا مستهلك واجهة، فأُعفيا حتّى 2027-01-31. الفجوة `CALIBRATION-REVIEW-AND-FIELD-RAW-ACTIVATION-HAVE-NO-UI-01`.
+  - `fake_connection_debt_guard`: قُبلت بدائل الاتّصال في `tests_v9/test_calibration_override.py` بتبرير (141 → 142).
+- **حادث محلّيّ:** حرّرتُ شجرة `wt-cal` أثناء تشغيل بوّاباتها، فمسحت خطوة `git checkout -- .` في مسح ci.yml تعديلاتي. ثمّ طبّق `git stash pop` إدخالاً لجلسة أخرى، لأنّ قائمة الـstash مشتركة بين الـworktrees.
+  - أُعيدت الشجرة إلى HEAD. إدخال الجلسة الأخرى باقٍ كما هو (`e98e711b`، لم يُحذف لأنّ تطبيقه تعارض).
+  - أُعيدت التعديلات من النصّ.
+  - **القاعدة:** لا تحرير في شجرة تعمل عليها بوّاباتها، ولا `git stash`.
+
+## 2026-12-06 — مراجعة Devin لـ#1766: ثلاثة إصلاحات وفجوة
+
+- **المصدر:** مراجعة `devin-ai-integration` على #1766 (أربعة تعليقات، رأس `a168d9d5`). تحقّقتُ من كلّ واحد على الشيفرة؛ اثنان على PostgreSQL 16 محلّيّ مبنيّ من MANIFEST هذا الفرع.
+- **إعادة تشغيل الهجرات (أحمر، مُصلَح):** `migrations/v302_irrigation_raw_calibration_activation.sql` أعاد إضافة قيد action أضيق من v303. بعد صفّ `stress_cohort_reviewed` فشل تطبيق v302 مجدّداً («violated by some row»). صار v302 يعلن القائمة النهائيّة نفسها؛ إعادة تطبيق MANIFEST كاملاً (290/290) نجحت فوق الصفّ. الحارس: `tests_v9/test_calibration_audit_migration.py::test_every_readded_action_check_declares_the_same_actions`.
+- **منطقة نتيجة النموذج الحقليّ (أحمر، مُصلَح):** النموذج لا يرسل region فتُخزَّن NULL، و`read_stress_cohort` (`services/sahool-platform/api/routers/calibration.py:59-70`) كان يسقطها. صار يقبل NULL ويبقى فحص محافظة الحقل لكلّ صفّ؛ المنطقة الصريحة المخالفة تبقى مستبعدة. الشاهد استعلام على PG حقيقيّ فقط؛ اختبارات الوحدة ببدائل اتّصال لا تفحص دلالة SQL.
+- **ET0 متدهور في Kc المزدوج (أصفر، مُصلَح):** `_dual_weather_inputs` (`services/sahool-platform/api/field_state_projection.py:414`) قبل ET0 رقميّاً موسوماً degraded. صار يطلب `et0_product_is_reference`، فيبقى المسار الأحاديّ. الحارس: `tests_v9/test_etc_dual_canonical.py::test_dual_rejects_a_numeric_et0_that_is_not_reference`.
+- **تفعيل RAW مع قيد مرجعيّ (أحمر، قرار تصميم):** سُجّلت `IRRIGATION-RAW-ACTIVATION-IGNORED-WHEN-LEDGER-HAS-THRESHOLD-01`.
+- **قرار المالك (23:06Z):** «قوم بإستخدام المختبر المحلي بديل عن ci» — شرط «CI أخضر» يُستوفى بإيصال المختبر البديل `<PR>-ci-vN` على الرأس نفسه؛ قاعدة `main` ما تزال تطلب فحوص Actions.
+- **متابعة (فرز المستشفى لـ#1766):** عدّ المستشفى النجاح الصامت لتفعيل RAW حاجباً، وقَبِل «الرفض أو الإعلان». نُفّذ الإعلان: تُرجع نقطة التفعيل `effect` بالشرط نفسه الذي تستعمل به التوصية التفعيل (حقل غير بعليّ، وقيد موجود بلا TAW/RAW صالحين). الفجوة صارت partial؛ قراءة القيد اليوميّ للتفعيل باقية للمالك.
+- **إيصال المختبر 1766-v1 (lab #310): FAIL — تسعة إخفاقات وحدة لم تقِسها بوّاباتي المحلّيّة** (لم يكن `pytest -m unit` على `tests_v9` فيها). أُصلحت كلّها على الفرع:
+  - `migrations/schema_probe_contract.env`: بصمة MANIFEST الجديدة (`ec1ea232…`).
+  - `docs/runbooks/V208_SEASONS_SIM_RUN_LINEAGE_OPENING_RUNBOOK.md`: «٢١٣ من ٢٩٠».
+  - مسار مراجعة الدليل: عميلٌ في `frontend/src/services/api/calibration.ts` ونقلٌ إلى العقد الملزِم بدل إعفاءٍ يكذّبه الحارس؛ وأرقام الكتالوج المقيسة (1058 مساراً فريداً، 54 إعفاءً) بملاحظةٍ مؤرَّخة.
+  - `services/sahool-platform/api/farm_economics.py`: `district` الاختياريّ لا يدخل مدخلات عرض السعر ولا بصمته حين يغيب؛ وحين يُرسَل يُرفض عرض السعر (422) لأنّ معايرة المديريّة لا تُطبَّق إلّا في مسار المغذّيات.
+  - **القاعدة:** بوّابات الدفع تشمل `pytest -m "unit and not tree_writer"` على `tests_v9`.
+- سُجّلت `CALIBRATION-REVIEW-RECEIPT-SPANS-FIELDS-UNSTATED-01` (ملاحظة المختبر).
+- **إيصال المختبر 1766-v2 (lab #311، على `a168d9d5`):** ما سبق إصلاحه محلّيّاً: إعادة تطبيق v302 مع بيانات، وET0 المتدهور. والجديد مُصلَح هنا:
+  - `read_stress_cohort` لا يرشّح `o.region` في SQL؛ يحدّد النطاق بمحافظة الحقل المطبَّعة، وأيّ منطقة مخزّنة يجب أن تُطبَّع إلى المفتاح نفسه (`'إب'` و`'ibb'` وNULL تُقبل، والمخالفة 409 `review_outcome_region_mismatch`). شاهد على PG حقيقيّ والاختبار القائم بثلاث صيغ.
+  - Kc المزدوج يأخذ يوم السنة من `as_of` الإسقاط لا من `date.today()`.
+  - نصّ الفجوة وسبب إعفاء RAW صُحّحا: التوصية لا تقرأ التفعيل إلّا لقيدٍ بلا TAW/RAW، والقيد اليوميّ الآليّ يحملهما دائماً.
+- **تدقيق الوكلاء المتوازي على #1766 — ما أُصلح:**
+  - `resolve_irrigation_calibration` لا يُرجِع تفعيل RAW إلّا إن طابق `raw_fraction` فيه التجاوزَ المُدام الحاليّ؛ تغيّر المسوّدة أو حذف التجاوز يُبطله.
+  - `mean_stress_delta` يُرفض من العميل في طلبَي التكيّف (يُشتقّ من دفعة المراجعة عبر `review_id`)، وأُزيل من نوع الواجهة `AdaptApplyInput`.
+  - دالّتا v301 (`SECURITY DEFINER`) تثبّتان `search_path = pg_catalog, public`.
+  - أيّام الإجهاد المتوقّعة والمرصودة `ge=0` على الخادم، وعدد صحيح غير سالب في النموذج (`stressDaysEntryValid`، الإدخال المخالف يحجب الإرسال برسالة صريحة).
+  - سجلّ تدقيق المعايرة في المنضدة يعرض `old_values`/`new_values` التي يرسلها الخادم فعلاً؛ ورموز رفض المراجعة تُعرض برسائل عربيّة (`calibrationErrorAr`).
+- سُجّلت: `YIELD-PREDICTION-CALIBRATION-NOT-APPLIED-TO-LIVE-PREDICTIONS-01` · `SCOPED-YIELD-CALIBRATION-HAS-NO-CONTEXT-PRODUCER-01` · `CALIBRATION-UI-COVERAGE-EVIDENCE-OVERCLAIMS-01`.
+- **Devin على #1766 (`dc626231`) — اكتشافان صحيحان، أُصلحا:**
+  - تفعيل RAW كان يُقارن الكسر وحده بالتجاوز المُدام، فعكسُ التجاوز ثمّ حفظ الكسر نفسه يُحيي موافقةً قديمة غير منتهية. صار التفعيل يحفظ `override_revision` (معرّف صفّ `calibration_override` و`updated_at`)، والمُحلِّل يشترط تطابقه؛ كلّ حفظ يغيّر `updated_at` والعكس يحذف الصفّ، فالحفظ المتطابق مراجعةٌ جديدة. التفعيلات بلا مراجعة مربوطة لا يُوثَق بها.
+  - `effect` كان يقول `takes_effect: true` لقيدٍ بلا استنزاف (التوصية تعيد `insufficient_data`) ويُحسَب عند الإلغاء: صار `ledger_depletion_unavailable` سبباً، والإلغاء يعيد `{takes_effect: false, reason: revoked}`.
+  - تكذيب: إزالة مقارنة المراجعة، أو فحص الاستنزاف، أو فرع الإلغاء — كلٌّ يُحمِّر اختباراً.
+- **مراجعة المستشفى على #1766 (`dc626231`): FAIL — حاجزان:**
+  - (١) `services/sahool-platform/tests/test_p0_platform_route_ownership_guard.py` يعدّ مسارات النطاق من المزخرِفات: 625 مقابل سقف 623 (main عند 623/623 تماماً). رقم 621/623 في المتن كان من الجرد المولَّد لا من هذا الحارس. **غير مُصلَح هنا — قرار المالك** (سحب مسارين أو نقلهما أو رفع الميزانية عمداً).
+  - (٢) `test_field_irrigation_recommendation_endpoint.py::test_saved_raw_changes_the_next_trigger_and_is_recorded`: الاتّصال الوهميّ لا يجيب استعلام `calibration_override` الذي أضافه ربط التفعيل بالتجاوز. أُصلح: يجيب بالتجاوز ومراجعته، ويغيّر `updated_at` حين يتغيّر الكسر. الملفّ كاملاً 69/69.
+  - **السبب الجذريّ:** بوّابتي المحلّيّة كانت تشغّل `pytest -m unit` على اختبارات المنصّة، بينما وظيفة CI تشغّل `pytest tests` كاملاً. أُضيف التشغيل الكامل إلى بوّابات `*_v3`.
+  - ملاحظات أُصلحت: `routers/outcome.py` أيّام الإجهاد `ge=0`؛ اختباران ثابتان لـv301 (تثبيت `search_path` في الصعود والنزول، وغياب أيّ فرع يمنح `field_verified` من العدّ) — كلاهما مُكذَّب.
+### 2026-12-06 — الاختبار الحيّ العميق: تحقّق وإصلاح DT-02..07 وDT-21 (موافقة المالك)
+
+- **المصدر:** `SAHOOL_API_Route_Trace_Audit_2026-12-05_DeepTest.xlsx`. التشغيل في البيئة الداخليّة الحيّة (تصحيح المالك).
+- **DT-01:** تُحقِّق أنّ الالتزام `4aaf3d53f` والرأس `26a8b844` غير موجودين على GitHub (422)، و`gpu-build.vars` غير موجود على `main` (404). إزالته محلّيّاً وتدوير الاعتمادات إجراء مالك.
+- **الإصلاح (فرع `claude/deeptest-runtime-fixes-20261206`):**
+  - DT-02: حارس الأسرار.
+  - DT-03 وDT-04: auth `/me` و`/logout`.
+  - DT-05 وDT-06: market-mcp وcommand store.
+  - DT-07: مفتاح حدّ المنصّة (`shared/security/forwarded_client.py`).
+  - DT-21: مصفوفة المصادقة.
+- **الشاهد:** `tests_v9/test_deeptest_runtime_fixes_20261206.py`، 23 حالة؛ 21 تفشل على `33e7022c`، واثنتان ضوابط.
+- **الفجوات:** سُجِّلت في `gaps/registry.md`، ومنها DT-08 وDT-10 وDT-14 بقرار مالك، وDT-12 وDT-13 لطلب nginx منفصل.
+- **ما لم يحدث:** لا لمس للبيئة الحيّة، ولا Railway، ولا ترحيل.
+
+### 2026-12-06 — #1764: ملاحظتا Devin
+
+- **مفتاح الحدّ لعملاء LAN:** إذا كانت كلّ عناصر XFF في نطاقات موثوقة، صار المحلِّل يعيد العنصر الأبعد بدل النظير، فلا يتشارك عملاء LAN دلو البوّابة. لا يمنح هذا قدرة تزوير جديدة: العميل داخل نطاق موثوق يستطيع أصلاً أن يسمّي أيّ عنوان بإضافته يساراً.
+- **auth:** لديه السلوك نفسه، وسُجِّل فجوةً (`AUTH-CLIENT-ADDRESS-ALL-TRUSTED-CHAIN-KEYS-ON-PEER-01`) دون مسّه هنا.
+- **`days` في price history:** معاملات MCP غير مطبوعة، فكان `int()` يقطع `7.5` ويقرأ `True` كـ1. صار يقبل عدداً صحيحاً موجباً أو نصّاً من أرقام فقط، وغير ذلك ⇒ 422 بلا استعلام.
+- **الشاهد:** 5 حالات جديدة تفشل على الرأس السابق `0baf6ee5`.
+
+### 2026-12-06 — #1764: إيصال المختبر 1764-v1 (FAIL) وما أُصلح
+
+- **(أ) سجلّ الفجوات:** الحالة `FIXED_IN_CODE (هذا الفرع)` لا يقبلها `scripts/ci/gap_registry_measure.py:54` (تبدأ بـopen/fixed/verified). صارت `fixed — في الشيفرة (#1764، غير مدمج ولا منشور)`، و`test_gap_registry_measure.py` يمرّ (49).
+- **(ب) gitleaks:** قيمة `JWT_SECRET` الاصطناعيّة في اختبار DT-02 (الالتزام `3b07748`). أُضيف استثناء حرفيّ في `.gitleaks.toml` (الملفّ والقيمة معاً). gitleaks 8.30.1 على `33e7022c..HEAD`: كان 1 وصار 0.
+- **(ج) DT-07 على Railway:** يصل XFF إلى المنصّة بالشكل `<العميل>, 152.233.30.x, 100.64.0.y`، فيقف المحلِّل الجديد عند عقدة Railway. صارت حالة الصفّ `open` مع الإحالة إلى RATE-LIMIT-KEY-IS-A-RAILWAY-NODE-NOT-THE-CLIENT-01. القرار للمالك.
+- **ما يجب إصلاحه أيضاً:**
+  - market-mcp يربط الصيغة القانونيّة للـUUID، لأنّ `{…}` و`urn:uuid:` يقبلهما `uuid.UUID` ويرفضهما asyncpg. وفلتر المورّد في البحث صار مثلهما.
+  - `days` اللانهائيّ والسالب الكبير ⇒ 422.
+  - اختبار وصل DT-07 صار يقرأ شجرة AST لا النصّ، وأُضيف اختبار لـ`rate_client_key(request)`. الطفرات الثلاث تحمرّ الآن.
+  - حارس الأسرار يستثني القوالب (`.sample`/`.template`/`.dist`/`.tmpl`)، وأُخرج `.txt`.
+  - فجوة جديدة: SECRET-GUARD-BLIND-TO-YAML-COMPOSE-LIST-AND-DOCKERFILE-ENV-01.
+
+### 2026-12-06 — #1764: DT-07 اختياريّ (قرار المالك)
+
+- **القرار:** «Opt-in (Recommended)». المحلِّل الموثوق لا يعمل إلّا حين يُضبط `PLATFORM_TRUSTED_PROXY_CIDRS`. بلا المتغيّر يبقى المفتاح القديم: أوّل عنصر في XFF، ثمّ X-Real-IP، ثمّ النظير.
+- **v9:** `docker-compose.v9.yml` يضبطه بـ`${PLATFORM_TRUSTED_PROXY_CIDRS:-default}`، و`default` تعني القائمة الافتراضيّة. التراكب الإنتاجيّ يرثه.
+- **Railway:** لا تغيير. لم يُلمَس أيّ متغيّر.
+- **الشاهد:** `tests_v9/test_deeptest_runtime_fixes_20261206.py` يغطّي المفتاح القديم عند غياب المتغيّر، ومفتاح التشغيل، وضبط مكدّس v9.
+
+### 2026-12-06 — #1764: عدد القفزات بالضبط في DT-07 (مسبار المالك)
+
+- **المسبار** (`PR1764_rate_limit_probe.json`، ستّة استدعاءات محلّيّة على `0baf6ee5`): الثقة بكلّ النطاقات الخاصّة تتخطّى عميلاً خاصّاً غير وكيل (`10.0.0.77` خلف `10.0.0.10`)، فيصير العنصر المزوَّر على يساره هو المفتاح. أُعيد إنتاجه هنا، وحصر الثقة بـ`10.0.0.10/32` يسدّه.
+- **الإصلاح:** `PLATFORM_TRUSTED_PROXY_HOPS`. إذا ضُبط، فالمفتاح هو العنصر الذي يبعد ذلك العدد من اليمين، أي العنوان الذي رآه الوكيل الأبعد، ولا يُقرأ شيء أبعد يساراً.
+- **v9:** فيه وكيل واحد هو nginx، ومنفذ المنصّة غير منشور، فضُبط `1`. اختبار يحرس أنّ المنفذ يبقى غير منشور.
+- **الثغرة في وضع السير بالنطاقات:** بقيت ظاهرة في اختبار، وموثّقة في docstring.
+
+### 2026-12-06 — #1764: nginx حافّة v9 وترويسة الحافّة (قرارا المالك)
+
+- **مراجعة المالك على `0baf6ee5`:**
+  - `set_real_ip_from` (10/8 و172.16/12 و192.168/16، تكراريّاً) يجعل العميل ذا العنوان الخاصّ يعيد كتابة `$remote_addr` من ترويسته. فما يضيفه nginx إلى XFF مزوَّر أصلاً، ولا يمنعه `HOPS=1`.
+  - خدمات `sahool-internal` تتّصل بالمنصّة مباشرة.
+- **القراران:** «nginx is the edge» و«Edge token header».
+- **v9:**
+  - أُزيلت الثقة بالنطاقات.
+  - الإعفاء للـloopback وحده. الفحوص تطلب `:80/healthz` و`:8081/nginx_status`، وكلاهما بلا `limit_req`.
+  - `proxy_params.conf` يمسح `X-Sahool-Edge-Token` الذي يرسله العميل، و11 موقعاً متّجهاً إلى المنصّة يضبطه من `${PLATFORM_EDGE_TOKEN}`.
+  - compose يُلزم السرّ لـnginx وللمنصّة (`:?`).
+  - المنصّة تقرأ XFF مع ترويسة واحدة مطابقة فقط (مقارنة ثابتة الزمن). بلا سرّ في وضع المحلِّل ⇒ خطأ إعداد عند الاستيراد.
+- **الشاهد:**
+  - `tests_v9/test_dt07_v9_gateway_edge_trust.py`: ساكن، وnginx حقيقيّ يمرّر عنوان الاتّصال وتوكنه هو لا توكن العميل.
+  - وحالات وحدة في `test_deeptest_runtime_fixes_20261206.py`.
+- **اختبارات قائمة عُدِّلت:**
+  - حارس توكن الخدمة يستثني ترويسة الحافّة بالاسم، مع تثبيت أنّ قارئها الوحيد هو `forwarded_client.py`.
+  - محلِّلا كتلة يتجاوزان `}` في `${VAR}`.
+  - وسياج `safe_env`.
+  - وأُضيف مسح الترويسة إلى Helm.
+- **لم يُقَس:** عميل خاصّ عبر nginx حيّ، ومصدر 429. يقيسهما المختبر.
+
+### 2026-12-06 — #1764: مراجعة Devin الثانية
+
+- **عيب أمنيّ:** وكيل المنصّة (`service_proxy._filtered_headers`) يمرّر كلّ ترويسات العميل عدا قائمة منع، فكان سرّ الحافّة `X-Sahool-Edge-Token`، الذي يضعه nginx على مواقع المنصّة، يصل خدمات soil وedge وfield-forms وsegmentation.
+  - صار يُسقطه.
+  - الشاهد `services/sahool-platform/tests/test_proxy_never_relays_the_edge_token.py`: أحمر بلا الإصلاح، أخضر معه.
+- **`days`:** كان `isdigit()` يقبل `²`، ثمّ يفشل `int()` خارج مسار 422. صار `isdecimal()`.
+
+### 2026-12-06 — #1764: إيصال المختبر 1764-v2 (FAIL لسبب واحد)
+
+- **المصدر:** `kafaat/unified-local-lab` → `docs/evidence/lab-receipts-20261116/1764-v2/receipt.json` (lab PR #304)، على الرأس `5a57bbfe`.
+- **ما مرّ عبر nginx v9 الحقيقيّ مع `api.main:app`:**
+  - عميل خاصّ `10.10.0.2` يبدّل XFF بين `.7` و`.8`: المفتاح عنوانه في كلّ مرّة، ومُصدِر 429 معروف (المنصّة عند حدّ 10، و`api_limit` في nginx عند الحدّ الافتراضيّ).
+  - عميلان خاصّان بدلوَين منفصلين، ورمز صحيح واحد على مواقع المنصّة الإحدى عشرة.
+  - مُتّصل مباشر بـ`:8000` مع XFF مزوَّر: مفتاحه عنوانه مع كلّ صيغة رمز عدا القيمة الصحيحة وحدها.
+  - الأساس `33e7022c` يفشل في كلٍّ منها.
+- **سبب الفشل:** `scripts/ci/helm_compose_workload_guard.py`. compose يتطلّب `PLATFORM_EDGE_TOKEN` وعبء Helm لا يعرضه.
+  - **الإصلاح:** إعفاء مُسبَّب في `docs/architecture/helm_compose_workload_ledger.json`. Helm لا يضبط `PLATFORM_TRUSTED_PROXY_CIDRS`، فالمحلِّل معطَّل والرمز غير مقروء ولا مطلوب (`shared/security/forwarded_client.py:105,123`)، وبوّابة Helm تُسقط الترويسة.
+  - `preflight --fast` لا يشغّل هذا الحارس، فأُضيف إلى بوّاباتي المحلّيّة.
+- **يجب إصلاحه (غير حاجب)، وأُصلِح:**
+  - `/_auth_verify` كان يمرّر رمز العميل إلى auth، لأنّه يضبط ترويساته بلا `proxy_params.conf`. وكذلك `/_auth_edge_sign` و`/ws/`. صارت تُسقطه.
+  - المواقع العارية (`/metrics` و`@spa_fallback`) ترث تضمين `proxy_params.conf` على مستوى http، فلم تُمسّ: إضافة `proxy_set_header` فيها كانت ستقطع الوراثة وتمرّر الكوكي، وقد أمسك ذلك `test_gateway_cookie_strip_contract.py`.
+  - اختبار يثبّت النطاقات الافتراضيّة بالضبط، بما فيها `100.64.0.0/10` و`fc00::/7`.
+  - حارس قارئ الترويسة يسمح الآن بسطر الإسقاط في `service_proxy.py` وحده. كان أحمر منذ `71c54371` ولم أشغّله.
+### 2026-12-06 — DT-12 وDT-13: بوّابة nginx.v9 (طلب مكدَّس على #1764)
+
+- **DT-12:** `error_page 500 = @gateway_dependency_unavailable` على خادم 443 (`nginx/nginx.v9.conf:183-187`)، فانقطاع auth يصير 503 مع `Retry-After: 5` بدل 500.
+- **DT-13:** أربع مطابقات exact تصل جذر الخدمة (`nginx/nginx.v9.conf:323-324,547,760`). `/api/agriai/healthz` بلا مصادقة مثل نظيره، و`ai-provider` و`metrics` خلف `auth_request`.
+- **الشاهد:** `tests_v9/test_gateway_deeptest_health_aliases_and_auth_outage.py`، 6 حالات تفشل كلّها على `main`، منها تشغيل nginx حقيقيّ بخوادم بديلة. وأُعلنت المسارات الأربعة `NOT_PORTED` في `tests_v9/test_frontend_gateway_v9_api_parity.py`.
+- **ما بقي:** بوّابة Railway تعيد كتابة البادئة إلى `/v1/`، فـ`/api/ai-agronomist/healthz/ai-provider` ما زال 404 هناك.
+- **ما لم يحدث:** لا لمس للبيئة الحيّة، ولا Railway، ولا ترحيل.
+
+## 2026-12-07 — #1765: إغلاق ثغرات الاختبار من وكيل المختبر المستقلّ والتدقيق المتوازي
+
+- **المصدر:** وكيل المختبر المستقلّ على `44806fe6` (PASS) وتدقيق الوكلاء المتوازي (`pr1765-02`، `pr1765-04`، `gaps-01`، `gaps-02`).
+- **الاختبار** `tests_v9/test_gateway_deeptest_health_aliases_and_auth_outage.py`: الفحوص الثابتة تقرأ النصّ بلا تعليقات (M8: تعليق `error_page 500` كان يمرّ)؛ حارس جديد يمنع `error_page` داخل موقع `auth_request` لا يحوّل 500 (M2)؛ وفي nginx الحقيقيّ تُرفض كلّ مطابقة محروسة حين يرفض auth (M6: تعليق `auth_request` على `/api/indicators/metrics`). الطفرات الثلاث تُسقط الجناح.
+- **السجلّ:** صفّا DT-12/DT-13 صارا «FIXED في nginx.v9 وحده» بمراسٍ مقيسة عند رأس #1765 (`nginx/nginx.v9.conf:187-201` و`:342-343,574,792`)؛ ومراسي الإدخال السابق في هذا السجلّ (`:183-187`، `:323-324,547,760`) لم تكن تطابق. والجزء المتبقّي على Railway وHelm صار صفّاً مفتوحاً: `GATEWAY-AUTH-OUTAGE-AND-HEALTH-ALIASES-OUTSIDE-V9-01`.
+
+
+### 2026-12-06 — إصلاحات تحقق مسارات الخدمات والإعفاءات
+
+- **النطاق:** متابعة تدقيق330 عملية خدمة و15 إعفاء، ثم إصلاح العيوب المثبتة وما كشفته من عيوب متصلة بطلب المالك. الفرع مبني على رأس الطلب1764 `0902f0c2`؛ إصلاح غياب وصف auth/me موروث منه ولا يُعاد نسبه لهذه الشريحة.
+- **التعلّم:** وقت مطبوع قبل الكتابة، معاملة واحدة للصفوف المحلية، مرآة بعد الالتزام، وإعادة لا تغيّر alias مفعّلًا أو أحدث. حُفظ حد المالك الخارجي strict دون ادعاء ذرية موزعة.
+- **القرار:** ردود أول/إعادة من صفوف محفوظة، ربط المورد والفاعل، معالجة سباق التفرد في خمس دوال مع outbox واحد، وحراس BFF مربوطة بالهوية. منطقة WX10 التي يعالجها1742 لم تُمس.
+- **الطقس:** CLI مطابق للمصادقة وشكل الرد ومعنى الجاهزية، تشخيص لا يطبع السر الاصطناعي المحقون، ومالك كاش مصرح به. مثال prune والخطة المولدة يتبعان العقد.
+- **المصادقة:** أنواع مطالب الجلسة، exp النصي وحد انتهاء الصلاحية، والإفصاح503 عن عدم تأكيد الإبطال أثناء تعطلRedis مع مسح الكوكي ومحاولة كلا التوكنين.
+- **الحوكمة:** ملف الإعفاء المفقود أو التالف لا يمر؛ الديمومة تحتاج تصريحًا ومحاسبية. لا تواريخ مخترعة ولا تحويل غياب دليل مستهلك إلى أمر حذف.
+- **الإثبات:** اختبارات انحدار حمراء قبل الإصلاح وخضراء بعده، مع PostgreSQL/Redis حقيقيين محليين وأدوار RLS مقيّدة حيث يلزم، وربط الاختبارات الجديدة في وظائف CI القائمة. إيصالات الجلسة التفصيلية مرفقة بحزمة التسليم؛ النتائج التشغيلية الإنتاجية غير مقاسة بهذه الشريحة.
+- **الحالة:** إصلاحات محلية قابلة للمراجعة؛ لم تُدمج ولم تُنشر ولم تتغير أعلام تفعيل أو إعدادات تشغيل خارجية.
+
+### 2026-12-06 — المراجعة المستقلة تكشف عطلًا في decoder المشترك وتغلقه
+
+- **المقيس:** iat غير الصالح يخرج TypeError/OverflowError، وissuer المركب يخرج TypeError؛ /me و/logout يعيدان500 ولا يمسح الخروج الكوكي. عيب سابق لتغييرات auth في هذه الشريحة، كشفه المراجع أثناء تتبع حدود المطالب.
+- **الإصلاح:** استثناء JWT مضبوط للوقت غير الصالح، ورفض بنية issuer غير النصية بعد التوقيع وقبل سياسة observe/enforce؛ لا تغيير في قبول iat المستقبلي المتوافق مع python-jose ولا exp النصي الصحيح ولا سياسة observe للمُصدِر النصي أو الغائب.
+- **الشاهد:** 229 اختبار decoder ناجحًا، و28 حالة HTTP حمراء على checkout معزول ثم خضراء. الفحص الأصلي عبر PG/Redis بلغ56 حالة ناجحة؛ سجّل audit الحقيقي16 logout و6 logout_revocation_unavailable بدور مقيّد. فشل مبكر في إنشاء بعض التوكنات الاصطناعية عُزل كخطأ fixture ولم يُحسب نجاحًا أو خلل خدمة.
+- **المراجعة:** أُغلقت ملاحظتا iat وiss بمراجعة مستقلة و32 طلب HTTP إضافيًا، منفصلة عن أعداد قبول القرار والمصادقة.
+
+## 2026-12-06 — مراجعة رقعة إصلاحات عقود الخدمات (f39aa8c6) قبل فتح الـPR
+
+- **المصدر:** الرقعة التراكميّة من المالك `incremental_0902f0c2_to_f39aa8c6d2ec.patch` (sha256 `c6260d24…`)، طُبّقت دون تغيير على `0902f0c2`؛ write-tree = `78286036921820c09be6f9204e0bd1057cc2edec` مطابق لما أعلنه المالك.
+- **مراجعة مستقلّة:** خمس ملاحظات. أكّدتُ الأولى والثانية على الشيفرة. أُعيد إنتاج الأولى على PG16 محلّيّ بالدور المقيَّد: دورتا blocked ثمّ promote تحملان `prom_138be7bca605f5` نفسه ولا يتحرّك الاسم المستعار؛ الضابط (promote وحدها) يحرّكه إلى `pending_external_ack`.
+- **ما أُضيف:** اختبار xfail صارم `test_blocked_then_promoted_pair_moves_the_alias` في `tests_v9/test_phase10_atomic_runtime_live_pg.py`، وست فجوات: `PHASE10-PROMOTION-IDENTITY-IGNORES-DECISION-01` · `PHASE10-STRICT-LEARNING-MIRROR-HOLDS-LOCAL-TRANSACTION-01` · `EXECUTION-REQUEST-BFF-BINDING-REPLAY-STATUS-01` · `PHASE9-CYCLE-422-AFTER-PLAN-COMMIT-01` · `AUTH-LOGOUT-NO-EXP-OBSERVE-NOOP-01` · `SERVICE-FEATURE-UI-CONTRACT-GATE-REWRITES-TRACKED-FILES-01`.
+- **لم يُغيَّر:** شيفرة الرقعة. الملاحظة الأولى تغيّر هويّة الترقية، والثانية تمسّ مساراً مجمّداً تثبّت حرّاسُه ترتيب نصّه — كلاهما قرار للمالك.
+- **إصلاحات الخدمات (فرع claude/service-consumer-contracts-20261206) — ما كسرته الرقعة في الوحدة وweather-service:**
+  - `scripts/lab/README.md` يسرد خطوة CI الجديدة «Phase10 atomic persistence and replay» في موضعها (٢٠ من ٥٢).
+  - `docs/architecture/redis_acl_matrix.json`: شاهد SETEX لقائمة إبطال jti انتقل إلى `services/auth/session_tokens.py:37` (`revoke_access_jti`).
+  - خمسة إعفاءات دائمة أعادت الرقعة صياغة أسبابها فسقط منها وسم `PERMANENT 2026-11-23` الذي يشترطه الحارس؛ أُلحق الوسم دون تغيير النصّ الجديد.
+  - اختبارات weather-service تتوقّع التشخيص المحجوب (اسم صنف الاستثناء فقط، مع تأكيد أنّ الرسالة لا تظهر) وحقلَي `cache_owner`/`cache_scope`.
+  - فشل `test_unit_dependency_dormancy_guard` (psycopg) بيئيّ: يفشل كذلك على شجرة #1766 المبنيّة على main في البيئة نفسها.
+### 2026-12-07 — #1764: إصلاح نتائج المراجعة المستقلّة (سبعة بنود)
+
+- **حاجب CI:** عقد nginx v9 الحيّ (`frontend/tests/nginx_v9_runtime_contract.py:38,129`) لم يستبدل `${PLATFORM_EDGE_TOKEN}` فبقي في الإعداد وفشلت خطوة `test_nginx_runtime.py --profile v9`. أُضيف رمز تجريبيّ بالصيغة الإنتاجيّة، ويثبت العقد الآن أنّ خلفيّة المنصّة تتلقّى هذا الرمز بالضبط لا النسخة المزوَّرة (`:233-243`). وكذلك `tests_v9/test_nginx_v9_operational_aliases_runtime.py:203`.
+- **صيغة الرمز:** `parse_edge_token` يفرض `[A-Za-z0-9_-]{32,}` بلا تشذيب (`shared/security/forwarded_client.py:118,122-138`)، لأنّ nginx يضعه داخل `proxy_set_header "..."`. موثَّق في `.env.example:420-424`.
+- **تحذير مرّة واحدة:** نظير موثوق يرسل XFF بلا رمز صالح ⇒ تحذير واحد لكلّ عمليّة بلا قيمة الرمز (`shared/security/forwarded_client.py:233-261,273`).
+- **حارس الأسرار:** لواحق القوالب تُعفي من مسح `KEY=VALUE` وحده، وفحص المفتاح الخاصّ وعنصر `JWT_PUBLIC_KEY` النائب عاد لكلّ ملفّ غير اختباريّ (`scripts/ci/jwt_secret_configuration_guard.py:49-56,105-127`). وأُضيف `PLATFORM_EDGE_TOKEN` إلى `SECRET_NAMES` (`:28`).
+- **market-mcp:** `items[].product_id` يُقنَّن بـ`_canonical_uuid` أو 422 قبل أيّ كتابة (`services/mcp_servers/market_server.py:315-321,365`). `field_id` **ليس** UUID: `VARCHAR(50) REFERENCES fields(field_id)` (`migrations/v229_market_mcp_schema.sql:51`، `migrations/v9_foundation.sql:61`)، فلم يُقنَّن؛ يُرفض فقط ما لا يمكن أن يسمّي حقلاً (غير نصّ أو أطول من 50، `:322-326`).
+- **تعليقات nginx:** `nginx/nginx.v9.conf:59` و`:736-737` كانت تصف `real_ip` المُزال. صُحّحت بلا تغيير عدد الأسطر.
+- **Helm:** `tests_v9/test_dt07_v9_gateway_edge_trust.py:113` يثبت أنّ كلّ موقع وكيل في `helm/sahool/files/gateway/routes.conf` يُسقط الرمز، و`/_auth_verify` (`:42`) خاصّةً.
+- **السجلّ:** صف GATEWAY-AUTH-REQUEST-503-SURFACES-AS-500-01 أُعيد ربطه بـ`nginx/nginx.v9.conf:644-648`. وإحالة السجلّ السابقة إلى `forwarded_client.py:105,123` صارت `:113,140` (`docs/architecture/helm_compose_workload_ledger.json:260`).
+- **دليل التشغيل:** `docs/runbooks/LOCAL_ENVIRONMENT_RUNBOOK.md` §٨ب: افتراض رؤية nginx لنظير TCP الحقيقيّ، وحالات docker-proxy/rootless/Docker Desktop، وسقوط عدم تطابق الرمز إلى دلو المنصّة الواحد (120/د، `services/sahool-platform/api/main.py:635`).
+- **لم يُقَس هنا:** عقد nginx الكامل يحتاج nginx ≥ 1.27.3 (`resolve` في upstream) أو docker؛ المحلّيّ 1.24 بلا daemon. شُغِّل الجزء حتّى مسبار الرمز على nginx 1.24 بعد تحويل upstreams إلى عناوين ثابتة (نسخة خارج المستودع).
+
+## 2026-12-07 — #1772: إصلاح تراجع هويّة الترقية داخل الطلب
+
+- **السبب:** إيصال المختبر 1772-v1 (FAIL، lab #340) أثبت أنّ اختبار `test_blocked_then_promoted_pair_moves_the_alias` ينجح على قاعدة #1764 (`1450ee77`)، فالتراجع `PHASE10-PROMOTION-IDENTITY-IGNORES-DECISION-01` أدخلته رقعة الخدمات نفسها. قرار المستشفى (تفويض المالك): لا يُدمج طلب يثبّت تراجعه بـxfail.
+- **الإصلاح:** `shared/mlops/runtime.py` يُدخل القرار في `promotion_id`؛ `services/sahool-platform/api/phase_runtime_store.py` لا يحرّك الاسم المستعار إن وُجد صفّ promote سابق للاسم والزوج نفسيهما بمعرّف آخر (سجلّات ما قبل التغيير). إعادة الإرسال الحرفيّة تشتقّ المعرّف نفسه فلا تُدرَج ولا تحرّك.
+- **الشهود (PG16 محلّي، دور مقيَّد، الشهادة مفروضة):** 16 ناجحاً في `tests_v9/test_phase10_atomic_runtime_live_pg.py`. ثلاث طفرات مقتولة: حذف القرار من الهويّة · حذف حارس الهويّة الأقدم · تحريك الاسم دون شرط الإدراج.
+- **باقٍ مفتوحاً:** إعادة الترقية بعد rollback بالمدخلات نفسها لا تتميّز عن إعادة الإرسال دون معرّف دورة.
+## 2026-12-07 — إصلاح استعلام تصدير GeoParquet في raster-service (P1 من المختبر)
+
+- **المصدر:** بلاغ المختبر (عبر S1) لمؤلّف #1747/#1762: الخطأ على main `33e7022c` وفي رأسي الفرعين.
+- **ما تغيّر:** `services/raster-service/db_persist.py` (`field_id` + هندسة GeoJSON موحّدة + فكّ jsonb) واختبار حيّ جديد. فرع مستقلّ عن main لأنّ #1762 مكدّس على #1747 ولن يُدمج قبله.
+- سُجّلت `RASTER-GEOPARQUET-EXPORT-QUERY-REJECTED-RETURNS-EMPTY-01` (fixed).
+- **#1771 بعد مراجعة المستشفى (PASS على `33deec30` مع ملاحظات):**
+  - `fetch_field_analytics_for_export` يرفع `AnalyticsExportUnavailable` حين تكون القاعدة مُهيّأة ويفشل الاتّصال أو الاستعلام، و`POST /v1/fields/analytics/geoparquet/export` يعيد 503؛ بلا قاعدة مُهيّأة يبقى `[]` (الوضع المقصود).
+  - الاختبار الحيّ: `trg_fields_sync_geom` يملأ `geom` عند الإدراج، فكان صفّ «GeoJSON فقط» يحمل `geom` ولا يمرّ بفرع `f.geometry`. صار يُفرَّغ `geom` بعد الإدراج (المشغّل لا يعمل إلّا على `UPDATE OF geometry`) وبهندسة مميَّزة، ويُزرع أصل نقطيّ لمستأجر آخر على الحقل نفسه.
+  - تكذيب: حذف `COALESCE`، أو شرط `ra.tenant_id = f.tenant_id`، أو إعادة `return []` في `except` — كلٌّ يُحمِّر اختباراً.
+- **#1771 بعد إيصال المختبر 1771-v1 (lab #315، PASS على `33deec30`):**
+  - الاختبار الحيّ كانت تجمعه خطوة `pytest -m integration` المشتركة في `ci.yml` لكنّه يُتخطّى بصمت بلا قاعدة؛ صار مفتاح `RASTER_GEOPARQUET_EXPORT_CERTIFICATION_REQUIRED=1` في تلك الخطوة وفي `scripts/lab/run.sh` يجعل غياب `TEST_DATABASE_URL` فشلاً.
+  - حقل الطلب `include_raster_assets` كان لا يُقرأ؛ صار `false` يُرجِع صفّ هندسة واحداً لكلّ حقل بلا أعمدة الأصول النقطيّة (اختبار حيّ).
+  - ملاحظة المختبر عن ابتلاع الأخطاء أُصلحت قبلها (`AnalyticsExportUnavailable` ← 503).
+- 2026-12-03 · [#1742](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1742) · غطّى اختبار PostgreSQL سباق حمولتين مختلفتين على مفتاح WX-10 نفسه. فشلت الحالة الجديدة عند تعطيل شرط التجزئة، ونجح 118 اختبارًا بعد إعادته. الفجوة `WX10-CONCURRENT-IDEMPOTENCY-PAYLOAD-CONFLICT-COVERAGE-01`.
+### 2026-12-05 — مراجعة حزمة تتبّع المسارات الخارجيّة والتحقّق منها
+
+- **المصدر:** `SAHOOL_API_Route_Trace_Evidence_2026-12-05.zip` من المالك على `33e7022c` (main). فُكَّت في مجلّد معزول، ولم يُشغَّل أيّ سكربت منها. البصمات 240/240 مطابقة.
+- **التحقّق:**
+  - ثلاثة مراجعين مستقلّين (واجهة · وساطة/روابط · Pipeline)، والقراءة من الشجرة عبر `git show`.
+  - النتائج الـ31 كلّها قائمة، وMW-06/PIPE-06 جزئيّتان لأنّ الفرق مقصود.
+  - FE-02 أسوأ ممّا وُصف: بطاقة auth لا تسأل auth أبداً، وبطاقة الإشعارات حمراء دائماً.
+  - الحرّاس الـ24 والبوّابات الثلاث أُعيد تشغيلها: كلّها 0.
+- **اكتشاف جانبيّ:** Actions متوقّف على مستوى المستودع منذ 2026-12-04T04:54Z (`ACTIONS-NOT-RUNNING-REPO-WIDE-SINCE-20261204-01`).
+- **الفرع `claude/route-audit-fixes-20261205`:**
+  - MW-01 مع اختبار preflight (PFE-03)؛
+  - MW-02 وكيل Vite؛
+  - FE-02 جزء الواجهة؛
+  - DOC-LEGACY وسم اللقطة التاريخيّة؛
+  - تصلّب s0_s12.
+- **الفجوات:** ثماني مداخل أعلاه في `gaps/registry.md`.
+- **ما لم يحدث:** لا دمج ولا نشر ولا تعديل Railway.
+
+### 2026-12-05 — الحزمة التراكميّة لتدقيقَي 2026-12-04: تحقّق وإصلاح
+
+- **المصدر:** `SAHOOL_Cumulative_Audit_2026-12-05.zip` على `33e7022c`، وطابقت 75/75 بصمة. لم يُشغَّل منها شيء.
+- **التحقّق:**
+  - ثلاثة مراجعين مستقلّين للبنود الـ25. كلّها قائمة، وبعضها أوسع ممّا قيل: SERVICE-NAMING-01 = 18 إحالة لا 17، وDB-NAME-05 في موضعين.
+  - RUN-01/02/03 مؤكَّدة بقراءة Railway.
+- **أُصلح على الفرع:**
+  - AG-01/02 مع AG-05 للويب؛
+  - SIM-01؛
+  - DATA-02؛
+  - DEP-01؛
+  - AI-OV-02؛
+  - SERVICE-NAMING-02؛
+  - DB-NAME-01.
+  - لكلّ إصلاح شاهد أحمر على الأساس.
+- **قرار مالك:** AG-03/04/06، SERVICE-NAMING-01/03/04، DB-NAME-02/05، DB-INDEX-03، RUN-01/02/03، DATA-01/03 (مفروزة سلفاً)، SIM-02، AI-OV-03.
+- **ما لم يحدث:** لا دمج ولا نشر ولا تعديل Railway ولا ترحيل.
+
+### 2026-12-05 — الجولة الثالثة (20 بنداً): تحقّق وإصلاح على #1755
+
+- **المصدر:** `SAHOOL_Cumulative_Audit_R3_2026-12-05.zip` على `33e7022c`، وطابقت 241/241 بصمة، وملف Excel مطابق للمرفق. لم يُشغَّل منها شيء.
+- **التحقّق:** ثلاثة مراجعين مستقلّين في أشجار عمل منفصلة. البنود العشرون قائمة.
+- **أُصلح على الفرع (13 بنداً):**
+  - AS-01؛
+  - AA-02؛
+  - AA-03 (مُثبَت على PostgreSQL 16 بدور NOBYPASSRLS)؛
+  - ERP-K-01؛
+  - ERP-K-02 جزئيّاً؛
+  - RS-EDGE-01؛
+  - BOT-C01 وBOT-C02؛
+  - FM-01؛
+  - التوثيق: AA-01، AA-06، RS-DOC-01، FM-DOC-01/02، DOC-01.
+  - FM-02 وُسِم أرشيفاً.
+- **قرار مالك:** AS-02، RC-01، AA-04/05، ومنع التكرار لدى ERPNext. القرارات الأربعة المعلّقة على #1755 (SAVI/NDWI/RECI وحقول خضرة الجوال) بانتظار المالك.
+- **إيصال المختبر 1755-v1:** FAIL بسبب تنسيق `tests/architecture/test_runtime_probe_batch.py` وحده، وصُحِّح في هذه الدفعة.
+- **ما لم يحدث:** لا دمج ولا نشر ولا تعديل Railway ولا ترحيل.
+
+### 2026-12-05 — تطبيق قرار المالك على هويّة المؤشّرات وحقول خضرة الجوال (#1755)
+
+- **القرار:** في `decisions/ledger.md` (2026-12-05).
+- **التطبيق والشواهد:**
+  - SAVI: `vegetation_runtime.py` `_PUBLISHED_AS` و`config/indicators_registry.json`؛ الشاهد `test_vegetation_event_admission.py::test_savi_key_declares_the_msavi_it_actually_carries`، أحمر على الأساس.
+  - NDWI وRECl: حالتان في `test_timeseries_honesty.py`، أحمر على الأساس.
+  - الجوال: `satellite_models.dart` و`field_indicators_panel.dart`، والاختبار `test/features/satellite/health_label_test.dart`. Flutter غير متاح في الحاوية، فلم يُشغَّل.
+- **القياس:** `indicators_registry_gate` ok، وجناح vegetation 241 ناجحاً.
+
+## 2026-12-05 — إيصال المختبر 1755-v3 (PASS على `6ff39ea3`) وملاحظتاه
+
+- **المصدر:** إيصال المختبر 1755-v3، مؤرشف في kafaat/unified-local-lab#287.
+- **الملاحظة ١:** إرجاع مدخل `savi` في `config/indicators_registry.json` وحده بقي أخضر في كلّ الفحوص. أُضيف `test_vegetation_event_admission.py::test_registry_declares_what_published_as_declares`، وهو يقارن السجلّ بـ`_PUBLISHED_AS` و`_RASTER_REAL_INDEX`. يحمرّ عند إرجاع المدخل، وأُعيد السجلّ بعد التحقّق.
+- **الملاحظة ٢:** سُجّلت فجوة `PREFLIGHT-CAPABILITY-IMPACT-HEAD-ONLY-SNAPSHOT-01`. لم يُعدَّل preflight.
+## 2026-12-04 — إصلاح عقد أدلة حزمة السيناريوهات بعد #1726
+
+- **الأساس:** `33e7022cdb8a9eb9a8cb8f6ce1efeb9b0b21591f`؛ **الإصلاح:** `edb407b448b21469d012c70da9a92447ff23a307` على الفرع `fix/agri-ai-contract-evidence-20261204`.
+- **التغيير:** بوابة زمنية لشواهد الأحداث/الصور، تمييز حجب المراجع من تعطل RAG، إقرار sandbox وآثار الكتابة قبل probe، والتحقق من أنواع الاستشهادات وهوية البذور المحجورة دون انهيار الدفعة. التفاصيل في `certification/scenarios/agri_ai/ai_linkage/ai_scenario_linker.py` وREADME بجانبه.
+- **القياس المحلي:** الاختبارات الأصلية 32/32 على الأساس؛ 11 اختبار انحدار محدد أخفق على الأساس نفسه؛ الإصلاح 61/61 في الجناح المستقل و2/2 في wrapper، وruff check/format على كامل الشجرة. هذه قياسات offline وليست CI ولا قبولًا حيًا.
+- **المراجعة:** مراجعتان مستقلتان لمسار الزمن وللحجب/provenance؛ أغلقت ملاحظاتهما المحددة بشواهد إضافية.
+- **الفجوات:** `AGRI-AI-MEMORY-PREFIX-NOT-TEMPORAL-01`, `AGRI-AI-NEGATIVE-RAG-TRANSPORT-CONFLATION-01`, `AGRI-AI-PROBE-PROJECTION-WRITES-01`, `AGRI-AI-CITATION-TYPE-CRASH-01`.
+- **الحد المتبقي:** تجهيز fixture معزول حقيقي وقياس المستشار عليه، ثم تنفيذ اختبارات المجالات والعمليات/التكاليف/الموسمين. لم يُدخل محتوى RAG أو حواف KG ولم يُفعّل نموذج ولم تُستهلك حصة صور.
+
+## 2026-12-07 — بناء الطلب المجمّع C3 (claude/carrier-c3-20261207)
+
+- **المصدر:** قرار المالك في `decisions/ledger.md` (2026-12-07، C3).
+- **المحتوى:** #1758 #1759 #1760 #1761 #1763 #1768 (`b08bfe98`) #1750 #1757 على main `16e5e45e`. خارجه: #1752 (لاحقاً)، و#1746 #1747 #1762 #1753 #1774 (C2 لدى المستشفى، #1776)، و#1769 (أُغلق مستبدَلاً بـ#1768)، و#1766 #1772 (منفردان).
+- **التعارضات:** المولَّد أُخذ من main ثمّ يُعاد توليده؛ MANIFEST حُلّ يدويّاً (v304 ثمّ v300)؛ v300 وُصِل في `run_migrations.sql` وحُدِّثت بصمة المسبار. لا قبول دَين جديد في أيّ مكوّن.
+
+## 2026-12-07 — إيصال المختبر 1772-v3 (FAIL على `a0031c22`): هويّة الترقية على مسار دورة phase10
+
+- **المصدر:** إيصال المختبر 1772-v3، مؤرشف في kafaat/unified-local-lab#347.
+- **العطل:** `shared/continuous_learning_phase10.py` كان يضع `decision = "blocked"` على ترقية الخدمة بعد أن اشتقّ `apply_model_promotion` معرّفها بقرار promote، فحملت دورة محجوبة زمنيّاً ودورة آمنة لاحقة للزوج نفسه المعرّف نفسه، ولم يتحرّك الاسم المستعار.
+- **الإصلاح:** `apply_model_promotion` يقبل `blocked_by` ويحسم القرار قبل اشتقاق المعرّف؛ والدورة تمرّر حجب السلامة الزمنيّة إليه. حارس `already_promoted` صار يطابق `legacy_promotion_id` حرفيّاً بدل أيّ promote سابق للزوج، فصار يشمل السياسة والاسم والزوج ضمناً.
+- **التكذيب (PG16 محلّيّ، 34 ناجحاً):** إرجاع التجاوز اللاحق يُحمِّر `test_a_temporally_blocked_cycle_then_a_safe_cycle_moves_the_alias`؛ مطابقة أيّ promote آخر تُحمِّر اختبار إعادة المحاولة؛ تعطيل الحارس يُحمِّر اختبار الهويّة الأقدم. إسقاط شرط المستأجر يبقى أخضر: RLS يُخفي صفّ المستأجر الآخر عن دور التطبيق، والاختبار يزرع ذلك الصفّ فعلاً، فالطفرة مكافئة تحت RLS.
+
+## 2026-12-07 — Devin على #1772: صفّ إعادة الإرسال بالهويّة الأقدم يُغلَق بدل أن يبقى pending
+
+- **المصدر:** خيط Devin على `services/sahool-platform/api/phase_runtime_store.py:774` (#1772).
+- **العطل:** جدول تاريخ الترقيات هو أيضاً طابور عامل النماذج (يلتقط `status='pending'`، v288). صفّ إعادة الإرسال الذي يتعرّف عليه `already_promoted` كان يُدرَج pending، فيلتقطه العامل كأحدث من ترقية الاسم المستعار، فيعيد النشر ويعيد الاسم إلى `pending_external_ack`.
+- **الإصلاح:** حين `already_promoted` يُحدَّث الصفّ نفسه إلى `skipped` بسبب `replay_of:<legacy_id>`. اختبار الهويّة الأقدم الحيّ يتحقّق من ذلك، وإبقاء الصفّ pending يُحمِّره.
+## 2026-12-07 — #1766: تقاعد مساري اقتراح المعايرة من حمولة الطلب (قرار ميزانيّة المسارات)
+
+- **القرار:** الخيار (أ) الذي أوصيتُ به، بتفويض المالك («قوم بعمل اللازم و ماتراه صحيح»): أُزيل `POST /api/v1/calibration/{region}/evidence` و`POST /{region}/adapt` من `services/sahool-platform/api/routers/calibration.py`. كلاهما يحسب من حمولة يرسلها العميل ولا يحفظ شيئاً، وبديلاهما يقرآن النتائج المحفوظة: `GET {region}/evidence/persisted` و`POST {region}/adapt-from-evidence` (+ `/apply`).
+- **السبب:** دمج main `7033d4fc` رفع مسارات النطاق فوق السقف (623). بعد التقاعد 619 ≤ 623، والسقف لم يُرفَع.
+- **الأثر:** حُذف الصفّان من `config/endpoint_ui_coverage.json` و`docs/architecture/platform_extraction_map.json` (ونُقلت مراسي الأسطر) و`docs/capability-registry/domains/decision.yaml`. تلميح `CalibrationPage.tsx` يشير الآن إلى المسار المحفوظ. فجوة `CALIBRATION-UI-COVERAGE-EVIDENCE-OVERCLAIMS-01` صارت partial.
+
+## 2026-12-07 — قرار المالك على خيط RAW في #1766 مسجَّل وحُلَّ الخيط
+
+- **المصدر:** `decisions/ledger.md` (2026-12-07، تفعيل RAW ودفتر المياه)؛ الردّ على الخيط `4829921725`.
+- **التغيير:** سطر حالة `IRRIGATION-RAW-ACTIVATION-IGNORED-WHEN-LEDGER-HAS-THRESHOLD-01` يذكر القرار ويبقى partial.
+### 2026-12-06 — حزمة إصلاحات NDVI v4 على #1747: تحقّق، وتصحيح CI، وطلب مكدَّس (اختيار المالك «ب»)
+
+- **المصدر:** `SAHOOL_NDVI_Repairs_2026-12-06_v4.zip`. البصمات 328/328، و`verify_evidence.py` قُرئ قبل تشغيله ثمّ أعطى `VERIFIED_SAVED_ARTIFACTS`. الرقعتان تصلان إلى الشجرة `86eec006` على `6f3c813d` (#1747) وعلى `33e7022c` (`main`).
+- **ما لم تقِسه الحزمة، ويحجب CI على رأسها `3476ca33`:**
+  - طفرة `routers/tiles.py[0]` في `docs/architecture/guard_mutation_registry.json` صارت بائتة بعد v3.
+  - `ruff format` على ثلاثة ملفّات.
+  - خمس حالات `tests_v9/test_connectivity_tile_transport.py` تموت تحت `pytest -m unit`، لأنّ `tiles.py` يستورد `raster_layer_publication` و`REQ_TENANT`.
+- **وسبع حالات حمراء على رأس #1747 نفسه، خضراء على `main`. أُصلحت هنا بلا تغيير سلوك:**
+  - `migrations/schema_probe_contract.env` أُعيد توليده: 368/225.
+  - دليل v208 صار «٢١٣ من ٢٨٨».
+  - اختبار مهلة الإيجار صار مستقلّاً عن المسافات، ويحمرّ عند نزع شرط `updated_at`.
+  - اختبار الترطيب يقرأ جسم الدالّة كاملاً.
+  - مرساة `startup_db_connect_inventory.json` صارت `backfill_scan_worker.py::_poll_loop`.
+  - `cdse_backfill_recovery.py::backfill_runs` صُنِّف في `scripts/tenant_query_audit.py`: يحدّث داخل `tenant_transaction` (`:96`)، وFORCE RLS مفعّل منذ v144.
+- **ما لم يحدث:** لا دفع إلى `fix/ndvi-cdse-recovery-20261204`، ولا ترحيل، ولا نشر، ولا تعديل على Railway. حالات PostgreSQL/PostGIS لم تُعَد هنا.
+
+
+## 2026-12-08 — استعادة إصلاح علامات الفشل ونقله إلى main الأحدث
+
+- **الأساس:** `dca551603de623dfc78691ff6f0bc63705c06d75`، أربع إضافات بعد `16e5e45e9889e55e65099bfcf5511e93ac5135d3`. حزمة 2026-12-07 المستعادة تطابق شجرة `15307f881d00c8104cfa3c54c3ad94b60d02651f`؛ لم يُختلق كائن commit مفقود.
+- **المصدر:** [`CANONICAL_LEARNING_WORKER_HANDOFF.md`](../docs/runbooks/CANONICAL_LEARNING_WORKER_HANDOFF.md)، [`gitleaks-reviewed-fixtures-20261207.md`](../docs/security/gitleaks-reviewed-fixtures-20261207.md)، [`notification-rollout.yml`](../.github/workflows/notification-rollout.yml)، و[`test_codecov_coverage_wiring.py`](../tests_v9/test_codecov_coverage_wiring.py).
+- **قرار النقل:** الاحتفاظ بتعديلات main في `.env.example` و`docker-compose.v9.yml` وسجل الدَّين ومرساة طفرة ملكية البلاطات؛ إعادة توليد المصنوعات التابعة من الشجرة المجمَّعة. قيد محاكاة دورة إقلاع العامل يدخل موقعًا واحدًا في `fake_connection_debt.json`، فأُعيد توثيق العدد من 145 إلى 146؛ لا سداد جديد لـ`proven_live`.
+- **Actions:** القراءة المثبتة على هذا الرأس في 2026-12-08T01:10:38Z تُظهر صفر checks وصفر runs؛ هذه قراءة رأس محدد ولا تستنتج سبب التعطيل على مستوى الحساب. تبقى فجوة `ACTIONS-NOT-RUNNING-REPO-WIDE-SINCE-20261204-01` مفتوحة، والفحوص المحلية أدلة مستقلة عن قبول CI.
+- **الحدود:** الحزمة محلية غير مدموجة. لا دفع، ولا إعادة تشغيل CI، ولا نشر، ولا تعديل إعدادات. نتائج التشغيل الحي المحلي والبوابات وأدلة Railway محفوظة في إيصال التسليم الخارجي، ولا تُنسخ حالة العمل النشطة داخل المستودع.
+
+
+## 2026-12-08 — مراجعة رأس #1785 وإكمال سجل التسليم محليًا
+
+- **المصدر والهوية:** [#1785](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1785)، الرأس `36ac40322563ec1d6af04b43ba3c6c8422b82adb` والشجرة `86be6a52bb98805fee2a4e8bddbfebd0e2ff2627`، فوق `dca551603de623dfc78691ff6f0bc63705c06d75`. هذه متابعة محلية لطلب قائم، لا طلب مكرر ولا دفع إلى فرعه.
+- **الفروق المصححة:** يبقى UTF-8 الصريح في `scripts/ci/gitleaks_fixture_guard.py` واختباره. سجّل قيد محاكاة دورة الإقلاع أرقام الأساس القديم 143→144؛ الجرد على الأساس الحالي هو 145→146 لموقع واحد، فحُفظت صياغة التصحيح السابق وتاريخه دون سداد جديد لـ`proven_live`. استُكملت مداخل brain السابقة لأن الملفات الأربعة كانت مطابقة للأساس في رأس الطلب.
+- **قياس جديد على الرأس المنشور نفسه:** نجحت ملفات الاختبار السبعة المحددة في إيصال المتابعة، 207 حالة بلا فشل أو أخطاء أو تخطٍّ؛ ونجح `tests_v9/test_text_encoding_locale.py`، 23 حالة، في تشغيل منفصل. شغّل قياس NATS وسيط 2.15 وعميل المصدر 2.16 مع اشتراط الإثبات الحي. نجح `scripts/ci/gitleaks_fixture_guard.py` بالأداة الأصلية 8.30.1 على 8 عينات معتمدة و56 ضابطًا سالبًا. هذه نتائج نطاقات مختارة، لا CI كامل.
+- **إعادة استخدام دليل محددة الهوية:** طابقت 1,153 بصمة من مدخلات مسبار `worker.run()` مع PostgreSQL/COMMIT/ACK والرسم المقيد للمستأجرين مصدر الرأس المنشور؛ لم يُعد تشغيل المسبار. رُبطت أيضًا حالات الانتقال الحية الإحدى عشرة بقياس عميل الخدمة 2.10 الأصلي المحفوظ، دون احتساب تخطي queue-v1 التاريخي نجاحًا أو نسبة المصفوفة القديمة كلها إلى الرأس الجديد. [حدود قبول التسليم](../docs/runbooks/CANONICAL_LEARNING_WORKER_HANDOFF.md).
+- **القبول الخارجي:** القراءة المثبتة لرأس #1785 أظهرت صفر checks وصفر runs وصفر حالات commit. يبقى الطلب Draft والدمج محجوبًا؛ لا استنتاج باكتمال CI أو قبول الإنتاج. تُحفظ إيصالات القياس والسجلات ومراجعتا Standards وSpec في حزمة المتابعة الخارجية، مع بقاء الملفات التشغيلية المؤقتة خارج الشجرة.
+## 2026-12-07 — استئناف PATH-3 R2 وتصحيح عقد المنتج والمستهلك محليًا
+
+- **الأساس:** `16e5e45e9889e55e65099bfcf5511e93ac5135d3`؛ شجرة R2 قبل التصحيح `c543251f9c2271545ed60db00940d8c670671240`.
+- **الفجوة:** `PATH3-BUILDER-MANIFEST-SCOPE-MISMATCH-01`، انحدار في الرقعة المحلية كشفه بيان الناشر الكامل؛ لم يكن main يشترط مجموعة MAP الثلاثية في مستهلك الصور.
+- **التغيير:** فصل عقد صور البناء الكامل عن نطاق قياس PATH-3، مع اختبار انحراف المجموعة بين builder/publisher/consumer وشواهد رفض الصفوف غير المقاسة الفاسدة. ملفات الإنتاج هي `scripts/ci/prepare_attested_runtime_images.py` و`scripts/ci/path3_runtime_activation.py`؛ تعليق workflow يوضح النطاق دون تغيير الصلاحيات أو البيئات.
+- **الشاهد:** اختبارا الناشر والتفعيل المذكوران في سجل الفجوة فشلا على R2 ثم نجحا بعد التصحيح. سجلات الأوامر وJUnit وبصمات الملفات في حزمة تسليم R3 خارج الشجرة؛ لا ادعاء بإيصال مختبر رسمي أو قياس runtime.
+- **المتابعة:** تُشتق Capability-Impact من مدى commit النهائي وتُفحص بوابة متن PR مباشرة؛ طبقة preflight السريعة تخرج قبل تلك البوابة. لا دفع أو طلب دمج أو تغيير نشر ضمن هذه الجلسة.
+
+
+## 2026-12-08 — استعادة PATH-3 R3 وتهيئة R4 محليًا على main الحالي
+
+- **الاستعادة:** تحققت بصمة حزمة R3 وSHA256SUMS لكل عناصرها، ثم نُقلت الشيفرة إلى أساس `dca551603de623dfc78691ff6f0bc63705c06d75`. اقتصرت تعارضات النقل على ثمانية ملفات مولدة؛ تؤخذ مصادر main الحالية ويعاد توليد مخرجاتها وفق الرنبوك.
+- **العيوب المعالجة محليًا:** صور الدعم خارج overlay والسحب، وربط اسم الصورة بالخدمة، وأداة تحقق بلا Git، وتعارض أسماء الحاويات والمنافذ، وترتيب overlay. الفجوتان `PATH3-SUPPORT-IMAGES-OUTSIDE-ATTESTED-OVERLAY-01` و`PATH3-VERIFIER-TOOLS-AND-PROJECT-ISOLATION-01` تسميان المصدر والشاهد والحدود.
+- **اختبار قائم كشفه توسيع الجناح:** مقارنة نصية في `test_runtime_build_identity_attestation.py` لم تقبل وسيط `--env-file /dev/null` الموجود في R3؛ صار الاختبار يفحص وسائط السحب نفسها وعزل env وترتيب الملفين والخدمات الخمس. لم يحذف assertion أو اختبار؛ شاهد الفشل والنجاح محفوظ في حزمة R4.
+- **حد الدليل:** اختبارات محلية وفحص Compose config ومراجعة وكيل مستقلة؛ لا تشغيل حاويات أو شهادة اعتماد وظيفي أو إيصال مختبر رسمي. ملفات الشيفرة والـSHA النهائي ونتائج البوابات والمصفوفة في حزمة التسليم، ولا تنقل نتائج R3 التاريخية كقياس جديد.
+
+
+### 2026-12-08 — تكامل وسوم Compose داخل قارئات المستودع
+
+- كشفت جولة المصنوعات المحلية عطل `!reset` في مولّد الرسم المعماري. أوقفت الجولة بعد تحديد العطل الحتمي وغياب `jsonschema` في بيئة التحقق، وحُفظ سجلها ورمز الإيقاف بدل تقديمها كنجاح. ثُبتت `jsonschema==4.26.0` كما يطلب workflow حوكمة القدرات، دون تعديل متطلبات المستودع.
+- المسح والإصلاح المحلي يتبعان `PATH3-COMPOSE-TAG-READERS-INCOMPATIBLE-01`: لا تقليص للكون المقروء، ولا حذف لتأكيدات الاختبارات، ولا استعمال لقارئ Compose على YAML عام. المصفوفة والأدلة النهائية تربط الرأس المقاس بنتائج تحقق جديدة بعد إعادة التوليد.
+## 2026-12-07 — C3: دمج main `08becc45` وتحويل بديلَي SQLite إلى PG حيّ
+
+- دُمِج main مرّتين: C2 `df26e77f`، ثمّ #1778 `08becc45`. الترتيب: v304 ثمّ v299 ثمّ v300، و`run_migrations.sql` يحوي 290 خطوة، والدليل يقول «٢١٣ من ٢٩٠».
+- بقرار المالك حلّ اختباران حيّان محلّ بديلَي SQLite، ولم تنمُ قائمة دَين الاتّصالات الوهميّة (145، كما في main). القرار مسجَّل في `decisions/ledger.md`.
+- لم يُطبَّق أيّ ترحيل على قاعدةٍ حيّة، ولم يُنشر شيء، ولم يُعدَّل Railway.
+
+## 2026-12-08 — C3: خيط Devin على نهاية الموسم المستنتَجة يُحال إلى متابعة مسجّلة
+
+- خيط Devin `4835711092` على `season_lifecycle.py` وملاحظة المستشفى المنخفضة (موسم سابق بلا تواريخ) سُجِّلا معًا في `gaps/registry.md` تحت `SEASON-SUPERSESSION-INFERRED-END-PROVENANCE-01`.
+- لم يتغيّر سلوك C3: الخطأ في الجانب الآمن، والإصلاح الصحيح يحتاج مصدرًا صريحًا للنهاية المستنتَجة.
+- لا ترحيل ولا نشر ولا تعديل على Railway.
+
+## 2026-12-07 — FRONTEND-CLOSURE-RECONCILED-C3249D6C
+
+- **المصدر:** مرشح محلي `c3249d6c3d4b653cbba6647a504da56457b26ef9`، شجرة `c82ff6d0f7711996990617692c6e3cbd88eb05a0`، أساس #1768 عند `84680b938a7e732a7697305f0ebd36c2d93f0aa7` وطبقة #1769 عند `15d0f3c4702b6a48ac248e2d23ea51ea51945d7a`. [جدول الأدلة ببصماته](../docs/audits/frontend_closure_local_20261207.md).
+- **القياس المنجز:** MapLibre 63/63 وLeaflet 11/11، بلا فشل أو تخطٍ أو إعادة محاولة؛ 74 تنفيذًا لـ63 هوية حالة. شاهد مطابقة بناة الخادم والـfixture 2/2، ومساعد التشغيل الخارجي 19/19. لا تضاف أعداد الطبقات المختلفة إلى مجموع يوهم جناح منتج واحد. 9020 مسارًا في جرد المصدر، والشجرة نظيفة وثابتة بعد جولات المتصفح وفق الإيصالات.
+- **ما تثبته الحالات الجديدة:** إبطال محاكاة انتهت أو ما زالت قيد الطلب عند تغيير السياق والرجوع، إخفاء بيانات الجاهزية والقرار بعد رفض الصلاحية، وسم البيانات القديمة عند الفشل المؤقت، وحفظ `auto:null` مجهولًا. المصادر: `frontend/e2e/frontend-closure-regressions.spec.ts` و`frontend/src/hooks/useScopedSimulateWhatIf.test.tsx` و`frontend/src/sections/DecisionEvidenceCache.regression.test.tsx`.
+- **عقد دبوس الخريطة:** `frontend/e2e/maphub-webgl.spec.ts` يطلب استجابة fixture تتضمن هوية الحفظ و`persisted`، يعيد القراءة بعد إعادة التحميل، ويرفض `persisted:false`. ثبت الشاهد ضمن الجناح المحلي؛ لم يُقَس حفظ في PostgreSQL أو صلاحيات حية.
+- **حدود الجولة:** fixtures بدل خدمات حية، دون تسجيل دخول فعلي أو عزل مستأجرين؛ اكتملت الفحوص المحلية الستة، ومنها Vitest 2284/2284 في 326 ملفًا بلا فشل أو تخطٍ أو TODO، وعقد مساحة الحقل وحارس دين lint خرجا 0. CI المستضاف وpreflight الكامل وDocker غير مقاسة في هذه الجولة. استعادة v3 الأصلية ونتائج 158+7 ما زالت غير محسومة؛ الواجهتان staging/integration أعادتا 404 وأظهر Railway offline بلا نشر نشط. جميع النتائج القديمة تحفظ هوياتها.
+- **حفظ المصدر:** هذه ملاحظة توثيق مستقلة لم تدخل الشجرة التي اختُبرت. لا نقل لتعديلات brain أو المولدات غير الملتزمة في جلسة أخرى، ولا تعديل للمسارات العشرة المجمدة أو الأسرار أو إعدادات النشر. لا push أو merge أو deploy.
+
+- **حكم الشاهد السلبي بعد المراجعة:** `cbc8e3cd3ffb2bf8fd1f30b193c3808beeda5c40` يعيد ملفات المنتج الأربعة فقط إلى عقد `734e1f93` ويحفظ شواهد المتصفح نفسها. سجل 6 نتائج غير متوقعة: خمس حالات `failed` عند assertions وحالة `timedOut`، وحكم الأخيرة `INCONCLUSIVE_TRANSPORT_TIMEOUT`. يثبت trace إلغاء الطلب الأول what-if بـ`net::ERR_ABORTED` ونجاح الثاني 200 وعرض التشغيل 2، لكن انتظار السطر 125 لم يستلم response؛ لا يُحتسب إثباتًا دلاليًا مكتملًا. توقفت حالتا Decision Studio عند معنى `auto:null` قبل الوصول إلى 403/503. لا نسميها ستة إثباتات سببية؛ الإيجابية اجتازت الحالات الست كاملة، والتشغيل السلبي لا يُضاف إلى نتائج النجاح.
+- **قراءة الرؤوس عند الإقفال:** main `7033d4fc` و#1768@`84680b93` و#1769@`15d0f3c4` بقيت مثبتة في القراءة الواحدة المسجلة في `final_ref_readback.json`؛ الطلبان open/draft، والمراجعات الرسمية فارغة وcheck-runs صفر، فلا موافقة مراجعة أو قبول CI مستضاف من هذا الجرد.
+- **الهبوط على main (إضافة الجسر 2026-12-08):** شيفرة المرشح وصلت main عبر C3 #1782 وحده: squash `8b7e7067` (شجرة `af5dd07e` = الرأس المختبر `f107caae`) حمل فرع #1768 عند `04ec3126`، ورقعة `frontend/src/services/api.ts` فيه مطابقة لرقعة `c3249d6c` على أساس `84680b93`. #1768 نفسه ما زال مفتوحًا عند `b08bfe98`، و`04ec3126` ليس سلفًا لـmain. مقارنة على main: 15 من 17 ملفًا في دلتا المرشح مطابقة بايتًا ببايت؛ `useApi.ts` يحمل سطريه المضافين، والأسطر غير الفارغة الـ112 المضافة إلى `api.ts` كلها على main في ملفين: 37 في `api.ts`، و75 في `frontend/src/services/api/decisionExplain.ts` نقلها تفكيك C3، منها 68 متطابقة و7 تصريحات أُضيف إليها `export` (`:11-91`). لا يرفع هذا أي حالة إلى `verified`: القبول الحي وCI المستضاف ما زالا غير مقيسين.
+
+## 2026-12-08 — إصلاح المستشار الذكي والحالات الأربع ذات XFAIL
+
+- الطلب: إصلاح نتائج مراجعة main والحالات المتوقعة الإخفاق، ثم البحث عن بيئة الاختبار واعتماداتها داخل main. أساس المصدر `8b7e7067243c11e33854060671ee8f63a580a2cb`، الفرع `fix/advisor-live-contracts-20261208`.
+- شهدت الحالات الأربع RED ثم XPASS(strict)، وأزيلت استثناءاتها وحدها. التقييم الذهبي 30/30، والتوقيع الزراعي لم يُغيّر.
+- عولج اختلاف حد الأدلة 20/30، ومسارات التشخيص المحمية، ومفتاح إثبات المستأجر في Helm، وتشغيل الشهادة عبر stdin، ومصادقة مسبار التكافؤ، ومهلة الويب، وصدق السياق وحالات قوائم الموافقات. عرض الجوال يحفظ حالة حجز المرجع ويشرحها بالعربية.
+- المراجعة المستقلة أبقت قيد المنتج الطيفي الحقيقي: تطابق مشهد لا يثبت قياسات مؤهلة. الشاهد الحقيقي يمتنع ويطلب مراجعة، دون تغيير بوابات التوافق الزمني أو الماء.
+- المرجع الدائم وخطوات القبول وحدود الأدلة: `docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md`. نجاح اختبارات المصدر لا يثبت نشره؛ لا اعتماد زراعي مُصطنع ولا شهادة إنتاج مستعارة من مجموعة تجريبية.
+
+- متابعة الفحص الشامل على `30b8a55`: كشف استثناءين بائتين لمفتاح إثبات المستأجر في جرد Helm. تتبّع `api/service_token_auth.py:106` كشف احتياج الإنتاج إلى `PLATFORM_TENANT_ASSERTION_REDIS_URL` مستقل؛ رُبط للمنصة وحدها، وأزيلت الاستثناءات الثلاثة، ووُسّع حارس المصادقة إلى مسارات التشخيص الخمسة مع اشتراط حجب ترويسات العميل. اختبارات الشاهد الستة RED قبل الإصلاح؛ حزمة البنية الموسعة 192 ناجحة بعده.
+- كانت إخفاقات التحقق التاريخي من تفويضات الكتابة ورسائل الالتزامات ناتجة عن كائنات Git غير متوفرة في النسخة الضحلة. بعد جلب الالتزامات والملفين ذوي البصمات المثبتة، نجحت الحزم التاريخية الثلاث (137 اختبارًا)، دون تعديل سياسة أو سجل تفويض.
+
+
+## 2026-12-09 — استكمال هويات سجل مراجعة المستشار وحدود القبول
+
+- **الإسناد:** مراجعة F01–F13 على `8b7e7067`، وإصلاحاتها الأصلية في [#1790](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1790) عند `87f26845f1b3f06c878c0eef56400dd447126c1d`. هذه الإضافة المحلية تبني فوق رأسه ولا تدّعي تعديل الطلب أو دمجه.
+- **المنجز التوثيقي:** ربط الملاحظات الثلاث عشرة بهويات قانونية في `gaps/registry.md`؛ استعمال هويات F03 وF04 وF06–F08 القائمة، وإضافة ثماني هويات محددة للبقية بعد فحص السجل. جدول التحويل لا يضيف حالات مكررة. بقيت حالات المصدر القديمة والتأريخ محفوظة.
+- **القبول:** الهويات الجديدة open لأن شروطها التشغيلية لم تُقَس؛ حالات F06–F08 المصدرية لا تتحول إلى `verified`. تبقى موافقات المختصين والمراجع المعتمدة والملف المطابق للمجموعة الحية والشواهد الـ73 متطلبات مستقلة. المرجع `docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md`.
+- **F03:** ربط إعداد الملف توصيل اختياري محلي، معطّل افتراضيًا، تحت `REPORT3-RAG-05-01`؛ لا توليد لإيصال اعتماد ولا تغيير سلطة استرجاع. يظل القبول الحي مفتوحًا، والتكافؤ ضمن `SAHOOL-AI-RAG-LIVE-001`. تفاصيل الربط `docs/runbooks/RAG_VERSIONED_REINDEX.md` وشاهده `tests_v9/test_rag_profile_deployment_wiring.py`. تُنسب نتائج الاختبارات الجديدة إلى إيصالاتها بعد اكتمالها؛ هذا السطر ليس إيصال اختبار.

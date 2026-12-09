@@ -87,7 +87,7 @@ services:
       NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx
       # SEASON-RECORD-ENTRY-01 3b: أضِف SEASON_ENTRY_SERVICE_TOKEN كي يُستبدَل في القالب.
       # الفلتر يقصر الاستبدال على هذه الأسماء فقط — متغيّرات nginx وقت التشغيل تبقى كما هي.
-      NGINX_ENVSUBST_FILTER: DOMAIN|SAHOOL_AGENT_TOKEN|SEASON_ENTRY_SERVICE_TOKEN|SCOUT_MEDIA_SERVICE_TOKEN|FIELD_TASKS_SERVICE_TOKEN
+      NGINX_ENVSUBST_FILTER: DOMAIN|SAHOOL_AGENT_TOKEN|SEASON_ENTRY_SERVICE_TOKEN|SCOUT_MEDIA_SERVICE_TOKEN|FIELD_TASKS_SERVICE_TOKEN|PLATFORM_EDGE_TOKEN
       DOMAIN: ${DOMAIN:-localhost}
       SAHOOL_AGENT_TOKEN: ${SAHOOL_AGENT_TOKEN:?SAHOOL_AGENT_TOKEN required}
       # توكن خدمة قناة المواسم (تُحقنه البوّابة upstream نحو scout-ingest). فارغ محلّيّاً ⇒ الخدمة
@@ -98,6 +98,8 @@ services:
       # FIELD-TASKS (v274-v277): token of the inspection/task-cost channel to field-management
       # (empty ⇒ the service answers 503 on those routes; its /internal/fields reads are unaffected).
       FIELD_TASKS_SERVICE_TOKEN: ${FIELD_TASKS_SERVICE_TOKEN:-}
+      # DT-07: secret shared only with sahool-platform; nginx sends it on platform locations only.
+      PLATFORM_EDGE_TOKEN: ${PLATFORM_EDGE_TOKEN:?PLATFORM_EDGE_TOKEN required — 32+ chars of A-Z a-z 0-9 _ -, shared by nginx and sahool-platform only}
       EDGE_READINESS_MODE: ${EDGE_READINESS_MODE:-partial}
       EDGE_PRODUCTION_REQUIRED: ${EDGE_PRODUCTION_REQUIRED:-false}
     depends_on:
@@ -917,6 +919,13 @@ services:
       SAHOOL_JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required — min 32 chars}
       SAHOOL_ENV: ${SAHOOL_ENV:-production}
       SAHOOL_CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      # DT-07: key the rate limit on the address nginx saw, not the forgeable left-most XFF.
+      # One proxy appends (sahool-nginx; this port is not published), so read exactly one hop.
+      PLATFORM_TRUSTED_PROXY_CIDRS: ${PLATFORM_TRUSTED_PROXY_CIDRS:-default}
+      PLATFORM_TRUSTED_PROXY_HOPS: ${PLATFORM_TRUSTED_PROXY_HOPS:-1}
+      # Only a request carrying nginx's edge token may name the client; other callers on
+      # sahool-internal are keyed on their own connection address.
+      PLATFORM_EDGE_TOKEN: ${PLATFORM_EDGE_TOKEN:?PLATFORM_EDGE_TOKEN required — 32+ chars of A-Z a-z 0-9 _ -, shared by nginx and sahool-platform only}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required — min 32 chars}
       DATABASE_URL: ${DATABASE_URL:-postgresql://sahool_app:${APP_DB_PASSWORD:?APP_DB_PASSWORD
         required}@sahool-postgres:5432/sahool?sslmode=verify-full&sslrootcert=/etc/sahool/postgres-ca/ca.pem}
@@ -1674,6 +1683,11 @@ services:
       # Follow-up receipt reads use the canonical token; activation retains its alias.
       DECISION_SERVICE_AUTH_TOKEN: ${DECISION_SERVICE_AUTH_TOKEN:-}
       RASTER_FOLLOWUP_TENANTS: ${RASTER_FOLLOWUP_TENANTS:-}
+      # Tenant partitions served by the persistent CDSE worker (defaults to the follow-up partition).
+      RASTER_CDSE_RECOVERY_TENANTS: ${RASTER_CDSE_RECOVERY_TENANTS:-}
+      RASTER_CDSE_RECOVERY_MAX_ATTEMPTS: ${RASTER_CDSE_RECOVERY_MAX_ATTEMPTS:-128}
+      RASTER_CDSE_RECOVERY_POLL_SECONDS: ${RASTER_CDSE_RECOVERY_POLL_SECONDS:-3}
+      RASTER_CDSE_RECOVERY_BACKOFF_SECONDS: ${RASTER_CDSE_RECOVERY_BACKOFF_SECONDS:-5}
       # W1-11: reconciliation sweep — queues a published asset whose stored observation payload
       # has no raster_observation_outbox row (publish and outbox are two transactions). Same
       # explicit UUID CSV partition rule as RASTER_FOLLOWUP_TENANTS; empty = the sweep idles.
@@ -1707,6 +1721,7 @@ services:
       S3_ALLOW_FILE_FALLBACK: ${S3_ALLOW_FILE_FALLBACK:-false}
       RASTER_PERSISTENCE_MODE: ${RASTER_PERSISTENCE_MODE:-required}
       RASTER_ASYNC_BACKFILL_ENABLED: ${RASTER_ASYNC_BACKFILL_ENABLED:-true}
+      RASTER_BACKFILL_TENANTS: ${RASTER_BACKFILL_TENANTS:-}
       RASTER_LAYER_EVICT_ENABLED: ${RASTER_LAYER_EVICT_ENABLED:-true}
       # v154: مطالبة دفعة راستر دائمة على PostgreSQL + إيجارات قابلة للاسترداد بعد تعطُّل العامل.
       RASTER_BATCH_CLAIM_TTL_SECONDS: ${RASTER_BATCH_CLAIM_TTL_SECONDS:-86400}
@@ -1855,6 +1870,9 @@ services:
       WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-5}
       RASTER_PERSISTENCE_MODE: ${RASTER_PERSISTENCE_MODE:-required}
       RASTER_ASYNC_BACKFILL_ENABLED: ${RASTER_ASYNC_BACKFILL_ENABLED:-true}
+      RASTER_BACKFILL_TENANTS: ${RASTER_BACKFILL_TENANTS:-}
+      RASTER_CDSE_RECOVERY_TENANTS: ${RASTER_CDSE_RECOVERY_TENANTS:-}
+      RASTER_FOLLOWUP_TENANTS: ${RASTER_FOLLOWUP_TENANTS:-}
       EARTH_SEARCH_URL: ${EARTH_SEARCH_URL:-https://earth-search.aws.element84.com/v1}
       # مزوّد البحث التاريخيّ: element84 (صور خام مباشرة عبر VRT محليّ — بلا وحدات معالجة
       # CDSE). عيّنه cdse لاستعمال Copernicus Process API عند توفّر رصيد المعالجة.
@@ -3564,6 +3582,7 @@ services:
       NATS_URL: tls://sahool-canonical-execution-learning-worker:${NATS_LEARNING_WORKER_PASSWORD:?NATS_LEARNING_WORKER_PASSWORD مطلوب — هويّة sahool-canonical-execution-learning-worker في nats/nats.conf}@sahool-nats:4222
       SSL_CERT_DIR: /etc/sahool/nats-ca:/etc/ssl/certs
       CANONICAL_LEARNING_DURABLE: ${CANONICAL_LEARNING_DURABLE:-canonical-execution-learning-v1}
+      CANONICAL_LEARNING_HANDOFF_TIMEOUT_SECONDS: ${CANONICAL_LEARNING_HANDOFF_TIMEOUT_SECONDS:-60}
       # W3-01: same flag as sahool-platform — `--preflight` (the healthcheck) reports not ready
       # while it is off, because no event reaches this worker. Off by default.
       FEATURE_NATS_PUBLISHERS: ${FEATURE_NATS_PUBLISHERS:-false}

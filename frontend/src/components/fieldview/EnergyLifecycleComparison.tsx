@@ -1,10 +1,15 @@
 import { useRef, useState } from 'react';
 import { kongApi } from '../../services/api/client';
-import { getAuthScope } from '../../lib/authStorage';
+import { getAuthScope, getTenantId } from '../../lib/authStorage';
+import { attachStoredMpc, bindLifecycleField, canAttachStoredMpc, readLifecycleEvidence, type Comparison } from '../../lib/energyLifecycleEvidence';
 
 const labels = {grid:'الشبكة', diesel:'الديزل', solar:'الشمس'};
-type CostRow = {source:keyof typeof labels;capex:number;annual_opex:number;discounted_cost:number;incremental_roi_pct:number|null};
-type Comparison = {currency:string;options:CostRow[]};
+const scopeLabels = {
+  same_declared_scope: 'نطاق مصرح به متجانس',
+  different_or_mixed_scope: 'نطاق مختلف أو مختلط — العائد محجوب',
+  manual_scope_unverified: 'نطاق يدوي غير متحقق — العائد تقديري',
+  not_reported: 'النطاق غير مبلغ عنه — العائد محجوب',
+} as const;
 const template = {
   currency: 'YER', horizon_years: 10, discount_rate: 0.05, baseline: 'grid',
   options: Object.keys(labels).map(source=>({
@@ -14,35 +19,112 @@ const template = {
   })),
 };
 
-export default function EnergyLifecycleComparison({ authScope, areaHa }: {authScope:string;areaHa:number}) {
+function CapitalLines({lines}: {lines: Comparison['sharedCapital']}) {
+  if (!lines.length) return null;
+  return <ul className="space-y-2 text-xs">
+    {lines.map((line,i)=><li key={i} className="border-t border-slate-700 pt-1">
+      <p>{line.item}: {line.quantity.toLocaleString('ar')} {line.unit} × {line.unitPrice.toLocaleString('ar')} — {line.amount.toLocaleString('ar')}</p>
+      <p>العمر التشغيلي (سنة): {line.serviceLifeYears}</p>
+      {line.quantitySourceRef && <p>مرجع الكمية: {line.quantitySourceRef}</p>}
+      {line.quantitySourceDigest && <p>بصمة مصدر الكمية: <code className="break-all">{line.quantitySourceDigest}</code></p>}
+      {line.rateSourceRef && <p>مرجع سعر الوحدة: {line.rateSourceRef}</p>}
+    </li>)}
+  </ul>;
+}
+
+export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, activeSeasonId }: {authScope:string;areaHa:number;fieldId?:string;activeSeasonId?:string|null}) {
   const [input,setInput]=useState('');
   const [comparison,setComparison]=useState<Comparison|null>(null);
   const [error,setError]=useState('');
   const revision=useRef(0);
-  async function compare(){
+  const [loadingSchedule,setLoadingSchedule]=useState(false);
+  const schedulePending=useRef(false);
+  // The re-entry guard is released outside loadStoredSchedule: its finally runs after an await,
+  // and require-atomic-updates rejects writing a ref there that the same call read before it.
+  function releaseSchedule(){
+    schedulePending.current=false;setLoadingSchedule(false);
+  }
+  async function loadStoredSchedule(){
+    if(schedulePending.current || !fieldId || !activeSeasonId?.trim() || getAuthScope()!==authScope) return;
     const request=++revision.current;
     setError('');setComparison(null);
     try {
-      const scenario=JSON.parse(input);
+      const submitted=JSON.parse(input);
+      if(!canAttachStoredMpc(submitted,fieldId)) throw new Error('manual scenario required');
+      const tenantId=getTenantId();
+      schedulePending.current=true;setLoadingSchedule(true);
+      const {data}=await kongApi.post(`/api/v1/fields/${encodeURIComponent(fieldId)}/irrigation/mpc/hourly-recommendation`,
+        {horizon_hours:24,persist:true,expected_season_id:activeSeasonId},{expectedAuthScope:authScope});
+      if(request!==revision.current || getAuthScope()!==authScope || getTenantId()!==tenantId) return;
+      const scenario=attachStoredMpc(submitted,data,fieldId,tenantId,activeSeasonId);
+      if(!scenario) throw new Error('missing persisted owner schedule');
+      setInput(JSON.stringify(scenario,null,2));
+    } catch {
+      if(request===revision.current && getAuthScope()===authScope) setError('تعذر ربط توصية الري المحفوظة. تحقق من بيانات الحقل والموسم ومن أن البدائل الثلاثة تستخدم كميات يدوية. لم تُستبدل المدخلات.');
+    } finally {
+      releaseSchedule();
+    }
+  }
+  async function compare(){
+    if(schedulePending.current || getAuthScope()!==authScope) return;
+    const request=++revision.current;
+    setError('');setComparison(null);
+    try {
+      const tenantId=getTenantId();
+      const scenario=bindLifecycleField(JSON.parse(input),fieldId);
+      if(!scenario) throw new Error('invalid field-bound lifecycle scenario');
       const {data}=await kongApi.post('/api/v1/economics/feasibility',{
         area_ha:areaHa, yield_t_per_ha:0, price_per_t:0, lifecycle_scenario:scenario,
       },{expectedAuthScope:authScope});
-      if(request!==revision.current || getAuthScope()!==authScope) return;
-      const result=data?.lifecycle_scenario as Comparison|undefined;
-      if(!result || result.options?.length!==3) throw new Error('incomplete response');
+      if(request!==revision.current || getAuthScope()!==authScope || getTenantId()!==tenantId) return;
+      const result=readLifecycleEvidence(data,areaHa,scenario,tenantId);
+      if(!result) throw new Error('incomplete or mismatched evidence');
       setComparison(result);
     } catch {
-      if(request===revision.current && getAuthScope()===authScope) setError('تعذرت المقارنة. تحقق من ملف عروض الأسعار والعملة ومصدر كل بديل.');
+      if(request===revision.current && getAuthScope()===authScope) setError('تعذرت المقارنة. تحقق من الحقل المحدد وملف عروض الأسعار والعملة ومصدر كل بديل.');
     }
   }
   return <details className="mt-4 border-t border-slate-700 pt-3"><summary>مقارنة دورة حياة الشبكة والديزل والطاقة الشمسية</summary>
-    <p>أدخل عروض الأسعار بعملة واحدة. تشمل تكلفة الطاقة لكل kWh كلفة الوقود المحوّل إلى كهرباء للديزل. يتطلب العائد المقارن حجم مياه سنويًا متساويًا.</p>
+    <p>أدخل عروض الأسعار بعملة واحدة. تشمل تكلفة الطاقة لكل kWh كلفة الوقود المحوّل إلى كهرباء للديزل. يتطلب العائد المقارن حجم مياه سنويًا متكافئًا ونطاق طاقة متجانسًا؛ العائد اليدوي تقديري ونطاقه غير متحقق.</p>
     <button type="button" onClick={()=>{revision.current++;setInput(JSON.stringify(template,null,2));setComparison(null);setError('');}}>تحميل قالب إدخال الأسعار</button>
     <label className="block">بنود الكميات والأسعار والافتراضات (JSON)
       <textarea dir="ltr" className="block w-full bg-slate-900" rows={8} value={input} onChange={e=>{revision.current++;setInput(e.target.value);setComparison(null);setError('');}}/></label>
-    <button type="button" disabled={!input.trim()} onClick={compare}>قارن تكاليف الطاقة</button>
+    {fieldId && !activeSeasonId?.trim() && <p className="text-xs">يلزم موسم نشط معروف لربط توصية الري المحفوظة.</p>}
+    {fieldId && activeSeasonId?.trim() && <><p className="text-xs">يمكنك حفظ توصية ري للحقل والموسم النشط لمدة 24 ساعة وربط بصمتها بالبدائل الثلاثة بدل كميات الماء والطاقة اليدوية. لا يُرسل أمر تشغيل، ولا يُعمَّم اليوم على السنة؛ الساعات الأخرى غير ممثلة.</p>
+      <button type="button" disabled={loadingSchedule || !input.trim()} onClick={loadStoredSchedule}>{loadingSchedule ? 'جارٍ حفظ التوصية' : 'احفظ توصية الحقل واربطها بالبدائل'}</button></>}
+    <button type="button" disabled={loadingSchedule || !input.trim()} onClick={compare}>قارن تكاليف الطاقة</button>
     {error && <p role="alert">{error}</p>}
-    {comparison && <table><caption>تقديرات بالعملة {comparison.currency}</caption><thead><tr>{['المصدر','تكلفة التأسيس','التشغيل السنوي','التكلفة المخصومة','العائد الإضافي %'].map(x=><th key={x}>{x}</th>)}</tr></thead>
-      <tbody>{comparison.options.map(r=><tr key={r.source}><th>{labels[r.source]}</th>{[r.capex,r.annual_opex,r.discounted_cost,r.incremental_roi_pct].map((n,i)=><td key={i}>{n==null?'—':n.toLocaleString('ar')}</td>)}</tr>)}</tbody></table>}
+    {comparison && <><p className="text-xs">هذه تقديرات من عروض الأسعار أو المحاكاة وليست قياسات أو تكاليف مسجلة.</p><table><caption>تقديرات بالعملة {comparison.currency}</caption><thead><tr>{['المصدر','تكلفة التأسيس','التشغيل السنوي','التكلفة المخصومة','العائد الإضافي %','مقارنة نطاق الطاقة'].map(x=><th key={x}>{x}</th>)}</tr></thead>
+      <tbody>{comparison.options.map(r=><tr key={r.source}><th>{labels[r.source]}</th>{[r.capex,r.annual_opex,r.discounted_cost,r.incremental_roi_pct].map((n,i)=><td key={i}>{n==null?'—':n.toLocaleString('ar')}</td>)}<td>{scopeLabels[r.energyScopeComparison]}</td></tr>)}</tbody></table>
+      {comparison.sharedCapital.length > 0 && <details className="mt-2 border-t border-slate-700 pt-2"><summary>بنود التأسيس المشتركة بين البدائل</summary><p className="text-xs">مدرجة بالفعل في تكلفة كل بديل؛ لا تضفها مرة أخرى.</p><CapitalLines lines={comparison.sharedCapital}/></details>}
+      {comparison.options.map(r=><details key={r.source} className="mt-2 border-t border-slate-700 pt-2"><summary>أدلة تقدير {labels[r.source]}</summary>
+        <p>مرجع العرض: {r.sourceRef}</p>
+        <CapitalLines lines={r.capital}/>
+        <p>المياه السنوية (م³): {r.water.value.toLocaleString('ar')} — {r.water.basis==='derived'?'مشتقة من المحاكاة':'مدخل يدوي'}</p>
+        <p>الطاقة السنوية (kWh): {r.energy.value.toLocaleString('ar')} — {r.energy.basis==='derived'?'مشتقة من المحاكاة':'مدخل يدوي'}</p>
+        {r.derivation && <details className="mt-2"><summary>مصادر فترات المحاكاة</summary>
+          <p>بصمة اشتقاق الكميات من المحرك: <code className="break-all">{r.derivation.digest}</code></p>
+          <ul className="space-y-2 text-xs">{r.derivation.periods.map(p=><li key={p.sourceDigest} className="border-t border-slate-700 pt-1">
+            <p>مرجع الفترة: {p.sourceRef} — {p.representedHours.toLocaleString('ar')} ساعة ممثلة سنويًا</p>
+            <p>نوع المصدر: <code>{p.sourceKind}</code></p>
+            {p.sourceKind==='hourly_energy_aware_mpc'
+              ? <><p>الحقل: {p.ownerSubject.fieldId ?? 'غير محدد'} — الموسم: {p.ownerSubject.seasonId ?? 'غير محدد'}</p>
+                  <p>إصدار المحرك: <code>{p.ownerSubject.solverVersion ?? 'غير محدد'}</code></p></>
+              : <p>مرجع خطة الخزان: {p.ownerSubject.planSourceRef ?? 'غير محدد'} — لا يثبت حقلًا أو موسمًا.</p>}
+            <p>بداية نافذة المحاكاة: <code>{p.ownerSubject.windowStart ?? 'غير محددة'}</code></p>
+            <p>حالة المصدر: <code>{p.ownerSubject.status ?? 'غير محددة'}</code></p>
+            <p>نطاق الطاقة: {p.energyScope==='booster_pump_only'?'مضخة التعزيز فقط — لا يشمل ضخ البئر':'الطاقة المحددة بقدرة الري في محرك MPC'}</p>
+            <p>حيازة المصدر: {p.custody==='stored_tenant_record'?'سجل المستأجر المخزن':'مقدم من المستخدم'}</p>
+            <p>تحقق المحتوى حسب المحرك: {p.contentVerified===true?'مؤكد':p.contentVerified===false?'غير مؤكد':'غير قابل للتحقق'}</p>
+            <p>بصمة المصدر: <code className="break-all">{p.sourceDigest}</code></p>
+            <p>بصمة المحتوى المستلم: <code className="break-all">{p.receivedContentDigest}</code></p>
+          </li>)}</ul>
+          <p>هذه سجلات محاكاة؛ لا تثبت قياسًا ميدانيًا أو تحققًا مستقلًا. تطابق حجم المياه لا يثبت تكافؤ نطاق الطاقة بين البدائل.</p>
+        </details>}
+        {!r.comparableWaterService && <p role="status">خدمة المياه غير مكافئة للبديل المرجعي؛ لا يصح استخدام العائد الإضافي للمقارنة.</p>}
+        {[...new Set([...r.water.limitations,...r.energy.limitations])].map(l=><p key={l} className="text-amber-300">قيد الدليل: <code>{l}</code></p>)}
+        <p>بصمة التتبع من المحرك: <code className="break-all">{r.traceabilityDigest}</code></p>
+      </details>)}
+      </>}
   </details>;
 }

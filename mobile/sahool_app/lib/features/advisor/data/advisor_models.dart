@@ -50,12 +50,16 @@ class EvidenceSource {
     required this.labelAr,
     required this.available,
     this.count,
+    this.resultStatus,
+    this.heldCount,
   });
 
   final String key;
   final String labelAr;
   final bool available;
   final int? count;
+  final String? resultStatus;
+  final int? heldCount;
 
   static EvidenceSource? fromJson(Object? raw) {
     final m = _map(raw);
@@ -66,6 +70,8 @@ class EvidenceSource {
       labelAr: _str(m['label_ar']) ?? key,
       available: m['available'] == true,
       count: _num(m['count'])?.toInt(),
+      resultStatus: _str(m['result_status']),
+      heldCount: _num(m['held_count'])?.toInt(),
     );
   }
 
@@ -74,6 +80,8 @@ class EvidenceSource {
     'label_ar': labelAr,
     'available': available,
     if (count != null) 'count': count,
+    if (resultStatus != null) 'result_status': resultStatus,
+    if (heldCount != null) 'held_count': heldCount,
   };
 }
 
@@ -179,6 +187,7 @@ abstract final class GenerationStatus {
   static const suppressedUnvalidated = 'suppressed_unvalidated_output';
   static const suppressedUngrounded = 'suppressed_ungrounded';
   static const validatedFacts = 'validated_structured_facts';
+  static const insufficientDatedEvidence = 'insufficient_dated_evidence';
 }
 
 /// تسمية عربيّة صادقة لحالة التوليد. المجهول يُعرَض كما أرسله الخادم.
@@ -193,6 +202,8 @@ String? generationStatusLabel(String? status) {
           'المعروض ملخّص الأدلّة فقط، لا رأي نموذج.';
     case GenerationStatus.attemptedFailed:
       return 'تعذّر التوليد لدى مزوّد النموذج — المعروض ملخّص الأدلّة فقط.';
+    case GenerationStatus.insufficientDatedEvidence:
+      return 'لا تتوفر قياسات موثّقة للتاريخ المختار؛ المعروض معلومات الأدلّة المتاحة فقط.';
     case GenerationStatus.suppressedUnvalidated:
     case GenerationStatus.suppressedUngrounded:
       return 'لم تُعرض إجابة النموذج لأنّ الأدلّة والتحقّق المتاحين لا يكفيان لاعتمادها.';
@@ -204,6 +215,8 @@ String? generationStatusLabel(String? status) {
 
 /// قيود الإجابة كما يرمّزها المظروف الاستشاريّ (advisory_contract._limitations).
 const Map<String, String> kLimitationLabels = {
+  'imagery_date_measurements_unavailable':
+      'لا تتوفر قياسات موثّقة للتاريخ المختار',
   'generation_failed_evidence_only': 'فشل التوليد — أدلّة فقط',
   'generation_blocked_by_policy_evidence_only': 'محجوب بالسياسة — أدلّة فقط',
   'generation_suppressed_evidence_only': 'أُخمِد خرج النموذج — أدلّة فقط',
@@ -217,16 +230,45 @@ const Map<String, String> kLimitationLabels = {
 
 /// الأدلّة الناقصة كما يرمّزها المظروف (advisory_contract.evidence_missing).
 const Map<String, String> kEvidenceMissingLabels = {
+  'imagery_date_unverified': 'لم يتأكد وجود مشهد في التاريخ المختار',
+  'imagery_date_measurements_unavailable':
+      'لا تتوفر قياسات موثّقة للتاريخ المختار',
+  'tool_execution_claim_requires_review':
+      'ادعاء تنفيذ أداة يحتاج مراجعة سجلّ الموافقة',
   'no_grounding_evidence': 'لا دليل مرجعيّ يسند الإجابة',
   'context_pack:incomplete': 'سياق الحقل غير مكتمل',
   'context_pack:unverified': 'جاهزيّة سياق الحقل غير مؤكَّدة',
   'context_pack:warnings_invalid': 'تنبيهات سياق الحقل غير مقروءة',
 };
 
+const Map<String, String> kReferenceHoldLabels = {
+  'approval_manifest_invalid': 'سجلّ اعتماد المراجع غير صالح',
+  'excerpt_is_not_an_object': 'بنية المقتطف غير صالحة',
+  'excerpt_has_no_text': 'المقتطف بلا نص',
+  'content_digest_mismatch': 'بصمة المقتطف لا تطابق أصله',
+  'source_revision_missing': 'نسخة المصدر غير موثّقة',
+  'no_approval_record': 'المقتطف ينتظر الاعتماد',
+  'approval_record_invalid': 'بيانات الاعتماد غير صالحة',
+  'approval_not_yet_effective': 'لم يبدأ سريان الاعتماد',
+  'approval_expired': 'انتهت صلاحية اعتماد المرجع',
+  'question_crop_unknown': 'لم يُحدّد المحصول',
+  'crop_not_applicable': 'المرجع خارج نطاق المحصول',
+  'question_region_unknown': 'لم تُحدّد المنطقة',
+  'region_not_applicable': 'لا ينطبق على منطقة الحقل',
+  'jurisdiction_not_applicable': 'المرجع خارج النطاق التنظيمي',
+  'seed_claim_not_verified_against_original':
+      'لم تُراجع المعلومة على المصدر الأصلي',
+};
+
 /// تسمية رمز دليل ناقص. المجهول يُعرَض كما أرسله الخادم.
 String evidenceMissingLabel(String code) {
   final known = kEvidenceMissingLabels[code];
   if (known != null) return known;
+  if (code.startsWith('reference_held:')) {
+    final reason =
+        kReferenceHoldLabels[code.substring('reference_held:'.length)];
+    return 'مرجع مستبعد من التوليد: ${reason ?? 'سبب غير متحقق'}';
+  }
   if (code.startsWith('gap:')) return 'فجوة معرفة: ${code.substring(4)}';
   if (code.startsWith('context_pack:')) {
     return 'سياق الحقل: ${code.substring(13)}';

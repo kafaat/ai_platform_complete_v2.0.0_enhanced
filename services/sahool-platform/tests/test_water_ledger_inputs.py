@@ -364,6 +364,16 @@ def _day(k: int) -> date:
     return TODAY - timedelta(days=k)
 
 
+def _era5_rain(day: date, value: float):
+    return wli.observed_rain_by_date(
+        {
+            "source": "open-meteo-archive",
+            "model": "era5",
+            "days": [{"date": day.isoformat(), "precipitation_mm": value}],
+        }
+    )
+
+
 def test_the_window_outlasts_the_archive_lag():
     from api.season_simulation import _ERA5_LAG_DAYS
 
@@ -417,7 +427,7 @@ def test_a_row_the_archive_fills_days_later_is_still_re_recorded():
     ]
     rows = [anchor, lagged, *later]
     # اليومُ السابقُ وحده بلا رصد (تأخّر): لا شيء يُعاد تسجيله إلّا ما رُصِد.
-    updates, carry = wli.rebuild_rain_chain(rows, {_day(5): 0.0}, TODAY, AUTO)
+    updates, carry = wli.rebuild_rain_chain(rows, _era5_rain(_day(5), 0.0), TODAY, AUTO)
     assert [u["ledger_date"] for u in updates] == [_day(k) for k in (5, 4, 3, 2, 1)], (
         "السلسلة بعد اليوم المرصود لم يُعَد بناؤها حتّى الأمس"
     )
@@ -444,7 +454,7 @@ def test_the_chain_stops_at_a_manual_row_a_gap_or_the_window_edge():
     manual = _prev(ledger_date=_day(2), created_by="farmer-1", depletion_mm=5.0)
     after = _prev(ledger_date=_day(1), rain_source="observed", depletion_mm=11.0)
     updates, carry = wli.rebuild_rain_chain(
-        [anchor, fixed, manual, after], {_day(3): 0.0}, TODAY, AUTO
+        [anchor, fixed, manual, after], _era5_rain(_day(3), 0.0), TODAY, AUTO
     )
     assert [u["ledger_date"] for u in updates] == [_day(3)], "قيدٌ يدويّ أو ما بعده أُعيد بناؤه"
     assert carry is None, "بدايةُ اليوم أُخذت من سلسلةٍ انقطعت عند قيدٍ يدويّ"
@@ -468,7 +478,7 @@ def test_the_row_s_own_taw_is_used_not_today_s():
     """المراجعة: TAW المخزَّن مع القيد لا TAW اليوم (نسيجٌ تغيّر بين الليلتين)."""
     anchor = _prev(ledger_date=_day(2), rain_source="observed", depletion_mm=38.0)
     row = _prev(ledger_date=_day(1), taw_mm=40.0, raw_mm=20.0)
-    updates, _ = wli.rebuild_rain_chain([anchor, row], {_day(1): 0.0}, TODAY, AUTO)
+    updates, _ = wli.rebuild_rain_chain([anchor, row], _era5_rain(_day(1), 0.0), TODAY, AUTO)
     assert updates[0]["depletion_mm"] == 40.0, "القصّ لم يتمّ بـTAW القيد نفسه"
     assert "depletion_capped_at_taw" in updates[0]["decision"], "القصّ لم يُعلَن"
 
@@ -482,16 +492,22 @@ def test_observed_rain_by_date_skips_absent_and_malformed_days():
             "junk",
         ]
     }
-    assert wli.observed_rain_by_date(archive) == {date(2026, 5, 29): 3.5}, (
-        "يومٌ غائب أو تالف قُرِئ رصداً"
-    )
+    assert {day: value.rain_mm for day, value in wli.observed_rain_by_date(archive).items()} == {
+        date(2026, 5, 29): 3.5
+    }, "يومٌ غائب أو تالف قُرِئ رصداً"
 
 
 def test_forecast_rain_is_replaced_by_the_observed_and_depletion_rebuilt():
     from api.water_balance import _effective_rain
 
     fixed = wli.reconcile_forecast_rain(
-        _prev(), start_depletion_mm=20.0, observed_rain_mm=2.0, taw_mm=120.0, raw_mm=60.0
+        _prev(),
+        start_depletion_mm=20.0,
+        observed_rain_mm=2.0,
+        taw_mm=120.0,
+        raw_mm=60.0,
+        rain_source="reanalysis",
+        rain_provenance=_era5_rain(_day(1), 2.0)[_day(1)].provenance,
     )
     assert fixed["rain_source"] == "reanalysis", "مطرُ الأرشيف لم يُسَمَّ إعادةَ تحليل (v285)"
     assert fixed["rain_mm"] == 2.0, "المطر المرصود لم يحلّ محلّ المتوقَّع"
@@ -507,7 +523,13 @@ def test_forecast_rain_is_replaced_by_the_observed_and_depletion_rebuilt():
 def test_reconciliation_drops_the_assumed_zero_flag_and_recaps():
     prev = _prev(decision="auto:precipitation_assumed_zero", rain_mm=0.0)
     fixed = wli.reconcile_forecast_rain(
-        prev, start_depletion_mm=115.0, observed_rain_mm=0.0, taw_mm=120.0, raw_mm=60.0
+        prev,
+        start_depletion_mm=115.0,
+        observed_rain_mm=0.0,
+        taw_mm=120.0,
+        raw_mm=60.0,
+        rain_source="reanalysis",
+        rain_provenance=_era5_rain(_day(1), 0.0)[_day(1)].provenance,
     )
     assert "precipitation_assumed_zero" not in fixed["decision"], "علَمُ مطرٍ مفترَض بقي"
     assert fixed["depletion_mm"] == 120.0 and "depletion_capped_at_taw" in fixed["decision"], (
@@ -519,12 +541,24 @@ def test_reconciliation_drops_the_assumed_zero_flag_and_recaps():
 def test_a_bootstrap_day_restarts_at_field_capacity_and_a_lost_start_is_not_invented():
     boot = _prev(decision="auto:bootstrap_assumed_field_capacity")
     fixed = wli.reconcile_forecast_rain(
-        boot, start_depletion_mm=None, observed_rain_mm=0.0, taw_mm=120.0, raw_mm=60.0
+        boot,
+        start_depletion_mm=None,
+        observed_rain_mm=0.0,
+        taw_mm=120.0,
+        raw_mm=60.0,
+        rain_source="reanalysis",
+        rain_provenance=_era5_rain(_day(1), 0.0)[_day(1)].provenance,
     )
     assert fixed["depletion_mm"] == 6.0, "التهيئة المعلنة تبدأ من Dr=0"
     assert fixed["confidence"] == CONFIDENCE_BOOTSTRAP, "يوم التهيئة يبقى بثقة التهيئة"
     lost = wli.reconcile_forecast_rain(
-        _prev(), start_depletion_mm=None, observed_rain_mm=0.0, taw_mm=120.0, raw_mm=60.0
+        _prev(),
+        start_depletion_mm=None,
+        observed_rain_mm=0.0,
+        taw_mm=120.0,
+        raw_mm=60.0,
+        rain_source="reanalysis",
+        rain_provenance=_era5_rain(_day(1), 0.0)[_day(1)].provenance,
     )
     assert lost is None, "بدايةٌ مفقودة في غير التهيئة قُرِئت صفراً"
 
@@ -566,10 +600,10 @@ def _check_values(sql: str) -> list[str]:
     return re.findall(r"'([a-z_]+)'", inside[: inside.index(")")])
 
 
-def test_the_sources_the_worker_knows_are_exactly_the_v285_check():
-    sql = (_MIGRATIONS / "v285_water_ledger_rain_source_reanalysis.sql").read_text(encoding="utf-8")
+def test_the_sources_the_worker_knows_are_exactly_the_v304_check():
+    sql = (_MIGRATIONS / "v304_water_ledger_rain_provenance.sql").read_text(encoding="utf-8")
     assert _check_values(sql) == list(wli.RAIN_SOURCES), (
-        f"قيد v285 والثوابت افترقا: {_check_values(sql)} != {list(wli.RAIN_SOURCES)}"
+        f"قيد v304 والثوابت افترقا: {_check_values(sql)} != {list(wli.RAIN_SOURCES)}"
     )
     down = (_MIGRATIONS / "v285_water_ledger_rain_source_reanalysis.down.sql").read_text(
         encoding="utf-8"
@@ -582,7 +616,7 @@ def test_the_sources_the_worker_knows_are_exactly_the_v285_check():
 def test_archive_rain_is_written_as_reanalysis_never_as_observed():
     updates, _ = wli.rebuild_rain_chain(
         [_prev(ledger_date=_day(2), rain_source="reanalysis", depletion_mm=20.0), _prev()],
-        {_day(1): 0.0},
+        _era5_rain(_day(1), 0.0),
         TODAY,
         AUTO,
     )
@@ -592,7 +626,9 @@ def test_archive_rain_is_written_as_reanalysis_never_as_observed():
     assert updates[0]["expected_rain_source"] == "forecast", "شرطُ UPDATE لا يحمل المصدر السابق"
 
 
-@pytest.mark.parametrize("source", ["reanalysis", "observed", "station_observed", "field_measured"])
+@pytest.mark.parametrize(
+    "source", ["reanalysis", "model_archive", "observed", "station_observed", "field_measured"]
+)
 def test_a_rebuilt_recorded_rain_row_drops_the_assumed_zero_flag_like_legacy_observed(source):
     """قيدٌ مطرُه مسجَّل (لا متوقَّع) يُعاد بناؤه لأنّ بدايته تغيّرت: علَمُ «مطرٌ مفترَضٌ صفراً»
     لا يبقى معه. كان الشرطُ ``== 'observed'``، فيبقى العلَمُ على قيد ``reanalysis`` وتنخفض ثقتُه."""

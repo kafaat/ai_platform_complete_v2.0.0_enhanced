@@ -14,7 +14,7 @@ from uuid import UUID
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from api.decision_lineage import ensure_decision_id, lineage_stage
 from api.outcome_measurement import compare_irrigation_executions, measure_outcome
@@ -30,14 +30,14 @@ router = APIRouter()
 
 class OutcomePlanned(BaseModel):
     recommended_irrigation_mm: float | None = None
-    predicted_stress_days: int | None = None
+    predicted_stress_days: int | None = Field(default=None, ge=0)
     expected_yield_t_ha: float | None = None
     season_budget_mm: float | None = None
 
 
 class OutcomeActual(BaseModel):
     actual_irrigation_mm: float | None = None
-    observed_stress_days: int | None = None
+    observed_stress_days: int | None = Field(default=None, ge=0)
     actual_yield_t_ha: float | None = None
     actual_water_used_mm: float | None = None
 

@@ -21,6 +21,7 @@ vi.mock('../../hooks/useGisTemporalOps', () => {
     useLineageLink: idleMutation,
     useReplayReconstruct: idleMutation,
     useSimulateWhatIf: idleMutation,
+    useScopedSimulateWhatIf: () => ({ run: vi.fn(), data: undefined, isPending: false, isError: false, error: null }),
     useStageRiskCheck: idleMutation,
     useTemporalCheck: idleMutation,
     useTemporalCoherence: idleMutation,

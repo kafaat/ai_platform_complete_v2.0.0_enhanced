@@ -1,5 +1,8 @@
 # خريطة واجهات SAHOOL (فهرس مسارات ساكن)
 
+> **لقطة تاريخيّة (2026-09-30، `c1044010b`) — ليست الجرد الحاليّ.** الجرد الحاليّ:
+> `route_inventory.generated.json` في جذر المستودع. انظر `docs/openapi/README.md`.
+
 مُولّد آليّاً بفحص `@app.route` في كلّ خدمة (offline). للمواصفات الكاملة
 (schemas/parameters/responses) شغّل `export_openapi.py` في بيئتك.
 **الإجمالي: 123 مسار مباشر · 14 خدمة FastAPI**

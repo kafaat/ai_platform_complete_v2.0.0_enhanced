@@ -36,7 +36,8 @@ from shared.contracts.soil.p3 import (
 # v2: a lab product whose gypsum candidate lists missing rate inputs now blocks gypsum_rate.
 # The stored payload means something different from v1, so the version key changes rather
 # than an identical resubmission silently overwriting a v1 product (p3_store upsert key).
-LAB_HB60_VERSION_SUFFIX = "lab-hb60.v2"
+# v3: embedded compliance reports now enforce provenance and catalogue coverage.
+LAB_HB60_VERSION_SUFFIX = "lab-hb60.v3"
 # F-SN-02: a reclamation product whose legacy boolean gate would have allowed a rate or
 # execution action that the per-action evidence policy now withholds is stored under its
 # own version key, for the same reason as above.
@@ -124,7 +125,21 @@ def _flat_distance(target: dict[str, dict[str, float]], candidate) -> float:
     return math.sqrt(sum(diffs) / len(diffs)) if diffs else 2.0
 
 
+class AnalogCohortConflict(ValueError):
+    """The supplied peer set cannot establish an independent cohort."""
+
+
 def build_analog_field_product(req: AnalogFieldRequest) -> AnalogFieldProduct:
+    seen: set[str] = set()
+    for candidate in req.candidates:
+        field_id = candidate.field_id
+        if not field_id or field_id != field_id.strip():
+            raise AnalogCohortConflict("invalid_analog_field_id")
+        if field_id == req.field_id:
+            raise AnalogCohortConflict("target_in_analog_cohort")
+        if field_id in seen:
+            raise AnalogCohortConflict("duplicate_analog_field")
+        seen.add(field_id)
     ranked = []
     for c in req.candidates:
         d = _flat_distance(req.target_features, c)
@@ -710,7 +725,7 @@ def build_reclamation_assessment(req: ReclamationAssessmentRequest) -> Reclamati
             + ("+gypsum-scenario.v1" if gypsum_scenario is not None else "")
             + ("+paired-gypsum.v1" if sodium is not None and gypsum_scenario is not None else "")
             + ("+land-capability.v1" if capability is not None else "")
-            + ("+standards-profile.v1" if standards_profile is not None else "")
+            + ("+standards-profile.v2" if standards_profile is not None else "")
             + (f"+{ACTION_EVIDENCE_VERSION_SUFFIX}" if evidence_withheld else "")
         ),
         suitability_class=suitability,
