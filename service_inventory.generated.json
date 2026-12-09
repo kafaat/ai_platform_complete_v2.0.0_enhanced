@@ -315,7 +315,7 @@
     "service": "soil-service",
     "domain": "Soil Intelligence",
     "python_files": 80,
-    "python_loc": 13141,
+    "python_loc": 13153,
     "tests": 38,
     "routes": 62,
     "main": "services/soil-service/main.py",

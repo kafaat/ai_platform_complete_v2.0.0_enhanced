@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8032,
+    "files_scanned": 8038,
     "files_by_kind": {
       "backend": 1335,
       "database": 388,
       "governance": 92,
       "mobile": 427,
       "other": 2302,
-      "tests": 2878,
-      "web": 610
+      "tests": 2883,
+      "web": 611
     },
-    "unmapped_artifacts": 3825,
+    "unmapped_artifacts": 3831,
     "ambiguous_artifacts": 279,
     "files_by_reading": {
-      "python_functional": 4397,
-      "raw": 3635
+      "python_functional": 4402,
+      "raw": 3636
     },
-    "test_dependency_files": 2217,
-    "test_dependency_edges": 6173,
-    "test_dependency_bounded_files": 1286,
+    "test_dependency_files": 2222,
+    "test_dependency_edges": 6189,
+    "test_dependency_bounded_files": 1291,
     "test_dependency_unresolved_relations": 606
   },
   "capabilities": [
@@ -35276,6 +35276,10 @@
       "kind": "tests"
     },
     {
+      "path": "frontend/src/components/fieldview/SoilP3Economics.card.test.tsx",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/components/fieldview/SoilP3Evidence.test.ts",
       "kind": "tests"
     },
@@ -44812,6 +44816,10 @@
       "kind": "tests"
     },
     {
+      "path": "services/sahool-platform/tests/test_soil_p3_proxy_exact_path_witness.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/sahool-platform/tests/test_soil_proxy_authorization.py",
       "kind": "tests"
     },
@@ -45284,7 +45292,23 @@
       "kind": "tests"
     },
     {
+      "path": "services/soil-service/test_reclamation_binding_refusal_witness.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/soil-service/test_reclamation_drainage_identity.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_reclamation_economics_drainage_identity_witness.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_reclamation_economics_owner_link.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_reclamation_economics_readback_witness.py",
       "kind": "tests"
     },
     {
@@ -73929,6 +73953,24 @@
       "unresolved": []
     },
     {
+      "test": "services/sahool-platform/tests/test_soil_p3_proxy_exact_path_witness.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/core/canonical_schemas.py",
+          "kind": "import",
+          "line": 10
+        },
+        {
+          "source": "services/sahool-platform/tests/test_soil_proxy_authorization.py",
+          "kind": "import",
+          "line": 11
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "services/sahool-platform/tests/test_soil_plan_origin_client.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -76272,6 +76314,34 @@
       "unresolved": []
     },
     {
+      "test": "services/soil-service/test_reclamation_binding_refusal_witness.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/p3_products.py",
+          "kind": "import",
+          "line": 12
+        },
+        {
+          "source": "services/soil-service/routers/__init__.py",
+          "kind": "import",
+          "line": 65
+        },
+        {
+          "source": "services/soil-service/routers/p3_products.py",
+          "kind": "import",
+          "line": 65
+        },
+        {
+          "source": "services/soil-service/test_reclamation_economics_owner_link.py",
+          "kind": "import",
+          "line": 15
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "services/soil-service/test_reclamation_drainage_identity.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -76290,6 +76360,80 @@
           "source": "shared/contracts/soil/p3.py",
           "kind": "import",
           "line": 9
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_reclamation_economics_drainage_identity_witness.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/routers/__init__.py",
+          "kind": "import",
+          "line": 15
+        },
+        {
+          "source": "services/soil-service/routers/p3_products.py",
+          "kind": "import",
+          "line": 15
+        },
+        {
+          "source": "services/soil-service/test_reclamation_economics_owner_link.py",
+          "kind": "import",
+          "line": 11
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_reclamation_economics_owner_link.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/p3_products.py",
+          "kind": "import",
+          "line": 6
+        },
+        {
+          "source": "services/soil-service/routers/__init__.py",
+          "kind": "import",
+          "line": 117
+        },
+        {
+          "source": "services/soil-service/routers/p3_products.py",
+          "kind": "import",
+          "line": 117
+        },
+        {
+          "source": "shared/contracts/soil/p3.py",
+          "kind": "import",
+          "line": 9
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_reclamation_economics_readback_witness.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/routers/__init__.py",
+          "kind": "import",
+          "line": 11
+        },
+        {
+          "source": "services/soil-service/routers/p3_products.py",
+          "kind": "import",
+          "line": 11
+        },
+        {
+          "source": "services/soil-service/test_reclamation_economics_owner_link.py",
+          "kind": "import",
+          "line": 7
         }
       ],
       "unresolved": []
