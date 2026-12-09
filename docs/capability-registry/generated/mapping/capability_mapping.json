@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8003,
+    "files_scanned": 8005,
     "files_by_kind": {
       "backend": 1335,
       "database": 388,
       "governance": 92,
       "mobile": 427,
       "other": 2291,
-      "tests": 2866,
+      "tests": 2868,
       "web": 604
     },
-    "unmapped_artifacts": 3808,
+    "unmapped_artifacts": 3810,
     "ambiguous_artifacts": 278,
     "files_by_reading": {
-      "python_functional": 4384,
+      "python_functional": 4386,
       "raw": 3619
     },
-    "test_dependency_files": 2205,
-    "test_dependency_edges": 6145,
-    "test_dependency_bounded_files": 1284,
+    "test_dependency_files": 2207,
+    "test_dependency_edges": 6150,
+    "test_dependency_bounded_files": 1286,
     "test_dependency_unresolved_relations": 604
   },
   "capabilities": [
@@ -44744,6 +44744,10 @@
       "kind": "tests"
     },
     {
+      "path": "services/sahool-platform/tests/test_soil_p3_proxy_exact_path_witness.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/sahool-platform/tests/test_soil_proxy_authorization.py",
       "kind": "tests"
     },
@@ -45217,6 +45221,10 @@
     },
     {
       "path": "services/soil-service/test_reclamation_drainage_identity.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_reclamation_economics_drainage_identity_witness.py",
       "kind": "tests"
     },
     {
@@ -73810,6 +73818,24 @@
       "unresolved": []
     },
     {
+      "test": "services/sahool-platform/tests/test_soil_p3_proxy_exact_path_witness.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/core/canonical_schemas.py",
+          "kind": "import",
+          "line": 10
+        },
+        {
+          "source": "services/sahool-platform/tests/test_soil_proxy_authorization.py",
+          "kind": "import",
+          "line": 11
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "services/sahool-platform/tests/test_soil_plan_origin_client.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -76171,6 +76197,29 @@
           "source": "shared/contracts/soil/p3.py",
           "kind": "import",
           "line": 9
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_reclamation_economics_drainage_identity_witness.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/routers/__init__.py",
+          "kind": "import",
+          "line": 15
+        },
+        {
+          "source": "services/soil-service/routers/p3_products.py",
+          "kind": "import",
+          "line": 15
+        },
+        {
+          "source": "services/soil-service/test_reclamation_economics_owner_link.py",
+          "kind": "import",
+          "line": 11
         }
       ],
       "unresolved": []

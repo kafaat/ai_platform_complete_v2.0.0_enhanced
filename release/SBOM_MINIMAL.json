@@ -39565,6 +39565,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "3286817dadb3556f800bd0da65eb316c85228c4f8a41a91e8f0b90973bb99e7b"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_soil_p3_proxy_exact_path_witness.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "70e411406db6906a7418bda7717c378308b9581657399b993501453ab8b66ca3"
         }
       ],
@@ -41225,7 +41235,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "871922a0613041f531fe1aa7ec84396e173733862ecd22a3857574c504fd149a"
+          "content": "09ca052bf859dab22139c7ee1f001ca9a96b32187cbdbca13ab6992d10e6f38a"
         }
       ],
       "name": "services/soil-service/routers/p3_products.py",
@@ -41415,7 +41425,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "18103355e51264d59ff944e3ba1c854c31351fb4a8080150e171d05aa3e0d4b3"
+          "content": "d814fe213fd24bd462f276ea69793b5062965305669a736bbca096b065e37f94"
+        }
+      ],
+      "name": "services/soil-service/test_reclamation_economics_drainage_identity_witness.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "32386078ba941a5ecb5c9c0dd9518671a1b432ce62e3bab962992af3da212950"
         }
       ],
       "name": "services/soil-service/test_reclamation_economics_owner_link.py",
