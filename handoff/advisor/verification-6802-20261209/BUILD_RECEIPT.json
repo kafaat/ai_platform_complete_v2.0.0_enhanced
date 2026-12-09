@@ -1,0 +1,35 @@
+{
+  "actual_tool_exit_requires_caller_receipt": true,
+  "all_member_crc_and_sha256_verified": true,
+  "archive": {
+    "bytes": 3197608,
+    "file": "SAHOOL_Advisor_Final_Verification_6802_2026-12-09.zip",
+    "sha256": "c3314abf01cb8966ee3db1864da80a2dd44ae98cd7e0a0954dd1a5b5148fc706"
+  },
+  "config": {
+    "bytes": 27887,
+    "sha256": "a38e730a2205c2cd1c3478ad4db784de6881fe673373ddeae58a38bbe78db21c"
+  },
+  "identity": {
+    "base": "99dae767dabe90678d9d35f2a716e66f4cc23d46",
+    "body_sha256": "7b267a75a88a4462164ec3088c5fc2d93640af4000d5c0363b6a514e440e3705",
+    "head": "6802b134e878a077124599ddf035f2b5812cd599",
+    "main_base": "ae5d314044e051357fb6ecf2ba5fb2cd81a636d1",
+    "source_branch": "fix/advisor-weather-final-99dae-20261209",
+    "tree": "6af9e59ab820e4aa4fe03ff11dbfe95c46734d4d"
+  },
+  "index": {
+    "bytes": 1286,
+    "file": "INDEX.md",
+    "sha256": "c6363b56d4d07bf95c80a3996a5bd51d4b32f5e3545bbba13af51256588f7dcc"
+  },
+  "member_count": 109,
+  "network_or_publication": false,
+  "product_tests_run": false,
+  "production_accepted": false,
+  "schema": "sahool.verification-archive-build/1",
+  "source_edits": false,
+  "status": "LOCAL_ARCHIVE_BYTES_VERIFIED_PENDING_INDEPENDENT_READBACK",
+  "zip_method": "ZIP_STORED",
+  "zip_timestamp_utc": "2026-12-09T00:00:00Z"
+}
