@@ -261,7 +261,7 @@
         },
         {
           "function": "healthz",
-          "line": 259,
+          "line": 267,
           "method": "GET",
           "module": "services/ai_agronomist/main.py",
           "path": "/healthz",
@@ -508,7 +508,7 @@
         },
         {
           "function": "metrics",
-          "line": 483,
+          "line": 491,
           "method": "GET",
           "module": "services/ai_agronomist/main.py",
           "path": "/metrics",
@@ -643,7 +643,7 @@
         },
         {
           "function": "readyz",
-          "line": 502,
+          "line": 510,
           "method": "GET",
           "module": "services/ai_agronomist/main.py",
           "path": "/readyz",
@@ -1171,7 +1171,7 @@
       "registrations": [
         {
           "function": "query",
-          "line": 550,
+          "line": 558,
           "method": "POST",
           "module": "services/ai_agronomist/main.py",
           "path": "/v1/query",
@@ -1202,7 +1202,7 @@
         },
         {
           "function": "recommend",
-          "line": 598,
+          "line": 606,
           "method": "POST",
           "module": "services/ai_agronomist/main.py",
           "path": "/v1/recommend",
@@ -1215,7 +1215,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1161,
-  "route_inventory_sha256": "991586a9f8e9a1c64ecee634fbcacefb524921d11b377cb67acb2a2c1bd6f557",
+  "route_inventory_sha256": "963946d999c0db453949e30ea0860da6616048f5c3dbc8e76081e1d9b6f0e405",
   "runtime_verified": false,
   "schema_version": 1
 }
