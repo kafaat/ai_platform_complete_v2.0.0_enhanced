@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8002,
+    "files_scanned": 8003,
     "files_by_kind": {
       "backend": 1335,
       "database": 388,
       "governance": 92,
       "mobile": 427,
       "other": 2291,
-      "tests": 2865,
+      "tests": 2866,
       "web": 604
     },
-    "unmapped_artifacts": 3807,
+    "unmapped_artifacts": 3808,
     "ambiguous_artifacts": 278,
     "files_by_reading": {
-      "python_functional": 4383,
+      "python_functional": 4384,
       "raw": 3619
     },
-    "test_dependency_files": 2204,
-    "test_dependency_edges": 6141,
-    "test_dependency_bounded_files": 1283,
+    "test_dependency_files": 2205,
+    "test_dependency_edges": 6145,
+    "test_dependency_bounded_files": 1284,
     "test_dependency_unresolved_relations": 604
   },
   "capabilities": [
@@ -45220,6 +45220,10 @@
       "kind": "tests"
     },
     {
+      "path": "services/soil-service/test_reclamation_economics_owner_link.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/soil-service/test_soil_canonical_duplicate_identity.py",
       "kind": "tests"
     },
@@ -76162,6 +76166,34 @@
           "source": "services/soil-service/routers/p3_products.py",
           "kind": "import",
           "line": 14
+        },
+        {
+          "source": "shared/contracts/soil/p3.py",
+          "kind": "import",
+          "line": 9
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_reclamation_economics_owner_link.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/p3_products.py",
+          "kind": "import",
+          "line": 6
+        },
+        {
+          "source": "services/soil-service/routers/__init__.py",
+          "kind": "import",
+          "line": 114
+        },
+        {
+          "source": "services/soil-service/routers/p3_products.py",
+          "kind": "import",
+          "line": 114
         },
         {
           "source": "shared/contracts/soil/p3.py",

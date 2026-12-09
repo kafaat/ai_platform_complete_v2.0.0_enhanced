@@ -1945,7 +1945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "20324cbc325400c43150b57ae125e59acaefb7f262640203ceee1d44f31982be"
+          "content": "678d6fcc224a382b867ed19bbfbdc4662187a4ac5aa0280ac526cd0168353be8"
         }
       ],
       "name": "frontend/src/components/fieldview/SoilP3Evidence.test.ts",
@@ -1955,7 +1955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3937c3bfe01cde345497ade342c2d8e09cfc6f6e841af05cf3ab46f2f95614a5"
+          "content": "60a751fcc35edc0279817812692eb57e43b6be52c396d12aff5cb2fecf9bc1e9"
         }
       ],
       "name": "frontend/src/components/fieldview/SoilP3Evidence.tsx",
@@ -30285,7 +30285,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d42778c3c649e87000203097d2fd5fad593b6635befed36643bc0f4332f91625"
+          "content": "0dd58c71999622ee806b1b702f90195c7aa3e70496f59738b669192ea541950b"
         }
       ],
       "name": "services/sahool-platform/api/routers/service_proxy.py",
@@ -39575,7 +39575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "73d5ed9959945d14499cf945cb54a55696df17c642f0d2d550fe1615c63c7c34"
+          "content": "7fdb22bf3f3d0a6437c44fc0713485c188695792e0558253904c448dced0eedb"
         }
       ],
       "name": "services/sahool-platform/tests/test_soil_proxy_authorization.py",
@@ -41035,7 +41035,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ba11657ae768e16e1e31d75099148ff702e324721069ca8e1bd6f7c351b9342b"
+          "content": "47dc3d0882af3f4a378391b8036b470f6520e79f8653e4fcf70e2929eddd2243"
         }
       ],
       "name": "services/soil-service/p3_products.py",
@@ -41225,7 +41225,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "765294b650798b795ce23a6a971960e4428ca19a4924f18dd156b6c1537666c6"
+          "content": "871922a0613041f531fe1aa7ec84396e173733862ecd22a3857574c504fd149a"
         }
       ],
       "name": "services/soil-service/routers/p3_products.py",
@@ -41405,10 +41405,20 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d1464d748a079aee48b8961ecf7958d3d710496d46806364fb6fa80c5d5d0f97"
+          "content": "1f3d6bd4cb12d507a7ab8f71c7bbce415f22974ac750170cce361a4aa9ebb523"
         }
       ],
       "name": "services/soil-service/test_reclamation_drainage_identity.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "18103355e51264d59ff944e3ba1c854c31351fb4a8080150e171d05aa3e0d4b3"
+        }
+      ],
+      "name": "services/soil-service/test_reclamation_economics_owner_link.py",
       "type": "file"
     },
     {
@@ -44285,7 +44295,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3b77a809afb2a5faef8bfafadd3be4ab420f8808a64f5b21591f1391005d1252"
+          "content": "a580166a8aa92a55ca42830e25707014613c39dd6ce837469229a0e933b385a8"
         }
       ],
       "name": "shared/contracts/soil/p3.py",
