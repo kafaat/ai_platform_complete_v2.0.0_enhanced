@@ -231,3 +231,50 @@ def test_audit_failure_after_resume_is_recoverable_by_the_same_approver_only(cli
         "/v1/approvals/resume", json={"approval_id": "apr_1"}, headers=_hdr("approver-2")
     )
     assert other.status_code == 409
+
+
+# --- Pending read (owner decision, 9 Dec 2026: hybrid) --------------------------------------
+# Before: GET /v1/approvals/pending required only an authenticated user of the tenant, so a
+# farmer or viewer read every pending request of the tenant, including other users' and the
+# service's. Approver roles still see the whole tenant queue; others see only their own.
+
+
+def _seed_pending_queue() -> None:
+    M._APPROVAL_STORE.create(_record("apr_farmer", requested_by="farmer-9"))
+    M._APPROVAL_STORE.create(_record("apr_other", requested_by="worker-4"))
+    M._APPROVAL_STORE.create(_record("apr_service", requested_by=None))
+    M._APPROVAL_STORE.create({**_record("apr_foreign", requested_by="farmer-9"), "tenant_id": "t2"})
+
+
+def _pending_ids(client, user: str, role: str | None) -> list[str]:
+    r = client.get("/v1/approvals/pending", headers=_hdr(user=user, role=role))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["count"] == len(body["pending"])
+    return sorted(rec["id"] for rec in body["pending"])
+
+
+@pytest.mark.parametrize("role", ["owner", "admin", "manager", "agronomist", "expert", "EXPERT"])
+def test_an_approver_reads_the_whole_tenant_queue(client, role):
+    _seed_pending_queue()
+    assert _pending_ids(client, "approver-1", role) == ["apr_farmer", "apr_other", "apr_service"]
+
+
+@pytest.mark.parametrize("role", [None, "", "viewer", "farmer", "worker", "platform_admin", "x"])
+def test_a_non_approver_reads_only_its_own_requests(client, role):
+    _seed_pending_queue()
+    assert _pending_ids(client, "farmer-9", role) == ["apr_farmer"]
+    assert _pending_ids(client, "nobody-1", role) == []
+
+
+def test_no_role_reads_another_tenants_pending_request(client):
+    _seed_pending_queue()
+    for user, role in [("approver-1", "owner"), ("farmer-9", "farmer")]:
+        assert "apr_foreign" not in _pending_ids(client, user, role)
+
+
+def test_visible_pending_never_matches_an_empty_requester():
+    """A blank gateway user id must not match the service's requested_by=None records."""
+    records = [_record("apr_service", requested_by=None), _record("apr_blank", requested_by="")]
+    assert A.visible_pending(records, "", "farmer") == []
+    assert A.visible_pending(records, "  ", None) == []

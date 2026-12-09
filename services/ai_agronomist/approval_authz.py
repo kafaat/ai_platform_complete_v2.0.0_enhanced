@@ -32,13 +32,34 @@ APPROVER_ROLES = frozenset({"owner", "admin", "manager", "agronomist", "expert"}
 STATUS_RESUMED = "resumed"
 
 
+def is_approver_role(x_user_role: str | None) -> bool:
+    return (x_user_role or "").strip().lower() in APPROVER_ROLES
+
+
 def require_approver_role(
     x_user_role: str | None = Header(default=None, alias="X-User-Role"),
 ) -> str:
-    role = (x_user_role or "").strip().lower()
-    if role not in APPROVER_ROLES:
+    if not is_approver_role(x_user_role):
         raise HTTPException(status_code=403, detail="approver_role_required")
-    return role
+    return (x_user_role or "").strip().lower()
+
+
+def visible_pending(
+    records: list[dict[str, Any]], user_id: str, x_user_role: str | None
+) -> list[dict[str, Any]]:
+    """Owner decision (9 Dec 2026, hybrid): who reads the pending approvals of their tenant.
+
+    An approver role sees every pending record of the tenant: it has to, to decide them. Any
+    other authenticated user sees only the records it requested (``requested_by`` equals its
+    gateway user id). Service-token records carry ``requested_by=None`` and so reach approvers
+    only. The caller filters by tenant first; this narrows within the tenant and never widens.
+    """
+    if is_approver_role(x_user_role):
+        return list(records)
+    me = str(user_id or "").strip()
+    if not me:
+        return []
+    return [rec for rec in records if str(rec.get("requested_by") or "") == me]
 
 
 def refuse_self_approval(record: dict[str, Any], user_id: str) -> None:

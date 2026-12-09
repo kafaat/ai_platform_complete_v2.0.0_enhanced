@@ -39,6 +39,7 @@ from .approval_authz import (
     refuse_self_approval,
     require_approver_role,
     stamp_requester,
+    visible_pending,
 )
 
 VERSION = "2026.2-e2e-runtime"
@@ -279,7 +280,8 @@ async def ai_provider_snapshot() -> dict[str, Any]:
 @app.get("/v1/approvals/pending")
 async def list_pending_approvals(
     tenant: str = Depends(require_trusted_tenant),
-    _user_id: str = Depends(require_authenticated_user),
+    user_id: str = Depends(require_authenticated_user),
+    x_user_role: str | None = Header(default=None, alias="X-User-Role"),
 ) -> dict[str, Any]:
     """يسرد طلبات الموافقة المعلّقة للمستأجِر الحاليّ — قراءة فقط لكونسول الموافقات.
 
@@ -288,11 +290,13 @@ async def list_pending_approvals(
     (build_approval_request) مقابل هويّة البوّابة الموثوقة — لا تسريب عبر المستأجِرين.
     السجلّات القديمة بلا tenant_id تُستبعَد (fail-closed) بدل عرضها للجميع.
     """
-    pending = [
+    tenant_pending = [
         rec
         for rec in _APPROVAL_STORE.list_pending()
         if str(rec.get("tenant_id") or "") == str(tenant)
     ]
+    # Approver roles see the tenant's queue; everyone else only what it requested (hybrid).
+    pending = visible_pending(tenant_pending, user_id, x_user_role)
     return {"pending": pending, "count": len(pending)}
 
 
