@@ -456,6 +456,7 @@ async def orchestrate_irrigation_recommendation(
     field_id: str,
     horizon_hours: int = 48,
     persist: bool = True,
+    expected_season_id: str | None = None,
 ) -> dict[str, Any]:
     """Resolve and schedule a server-owned operational irrigation recommendation."""
     horizon_hours = max(1, min(int(horizon_hours), 72))
@@ -489,6 +490,8 @@ async def orchestrate_irrigation_recommendation(
         )
 
     season_id = str(water_dict["season_id"])
+    if expected_season_id is not None and expected_season_id != season_id:
+        return _blocked(field_id=field_id, reason="season_mismatch")
     area = await conn.fetchval("SELECT area_ha FROM fields WHERE field_id=$1", field_id)
     if area is None or float(area) <= 0:
         return _blocked(field_id=field_id, reason="valid_field_area_required")

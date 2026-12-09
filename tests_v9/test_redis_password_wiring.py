@@ -32,6 +32,8 @@ import pytest
 import yaml
 from redis.connection import parse_url
 
+from scripts.ci.compose_yaml import DataLoader
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,7 +62,7 @@ _BUNDLES_WITH_CLIENTS = ("docker-compose.v9.yml",)
 @functools.cache
 def _load(path: Path) -> dict:
     """قراءةٌ فقط — مُخزَّنة لأنّ كلَّ حالةٍ مُعامَلة تقرأ ملفَّها."""
-    return yaml.safe_load(_interpolate(path.read_text(encoding="utf-8"))) or {}
+    return yaml.load(_interpolate(path.read_text(encoding="utf-8")), Loader=DataLoader) or {}
 
 
 def _env_items(svc: dict):

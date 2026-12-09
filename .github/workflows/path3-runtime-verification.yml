@@ -102,22 +102,76 @@ jobs:
       actions: read
       packages: read
     env:
-      TESTED_SHA: ${{ github.sha }}
+      # Explicit PATH-3 contract; no inherited .env or legacy credential aliases.
+      ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+      APP_DB_PASSWORD: ${{ secrets.APP_DB_PASSWORD }}
+      COMPOSE_PROJECT_NAME: path3-${{ github.run_id }}-${{ github.run_attempt }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      EDGE_SYNC_TENANT_ASSERTION_KEY: ${{ secrets.EDGE_SYNC_TENANT_ASSERTION_KEY }}
+      EDGE_SYNC_TOKEN: ${{ secrets.EDGE_SYNC_TOKEN }}
+      EDGE_TENANT_ASSERTION_KEY: ${{ secrets.EDGE_TENANT_ASSERTION_KEY }}
       ENVIRONMENT_ID: ${{ inputs.environment_id }}
+      FIELD_SERVICE_TENANT_ASSERTION_KEY: ${{ secrets.FIELD_SERVICE_TENANT_ASSERTION_KEY }}
+      GRAFANA_PASSWORD: ${{ secrets.GRAFANA_PASSWORD }}
+      INGEST_DB_PASSWORD: ${{ secrets.INGEST_DB_PASSWORD }}
+      JOBS_DB_PASSWORD: ${{ secrets.JOBS_DB_PASSWORD }}
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
+      MFA_SECRET_ENCRYPTION_KEY: ${{ secrets.MFA_SECRET_ENCRYPTION_KEY }}
+      MINIO_ROOT_PASSWORD: ${{ secrets.MINIO_ROOT_PASSWORD }}
+      MQTT_PASSWORD: ${{ secrets.MQTT_PASSWORD }}
+      MQTT_USERNAME: ${{ vars.MQTT_USERNAME }}
+      NATS_ACTUATOR_WORKER_PASSWORD: ${{ secrets.NATS_ACTUATOR_WORKER_PASSWORD }}
+      NATS_LEARNING_WORKER_PASSWORD: ${{ secrets.NATS_LEARNING_WORKER_PASSWORD }}
+      NATS_MODEL_WORKER_PASSWORD: ${{ secrets.NATS_MODEL_WORKER_PASSWORD }}
+      NATS_NOTIFICATION_PASSWORD: ${{ secrets.NATS_NOTIFICATION_PASSWORD }}
+      NATS_OUTBOX_WORKER_PASSWORD: ${{ secrets.NATS_OUTBOX_WORKER_PASSWORD }}
+      NATS_PLATFORM_PASSWORD: ${{ secrets.NATS_PLATFORM_PASSWORD }}
+      NATS_PLUGIN_WORKER_PASSWORD: ${{ secrets.NATS_PLUGIN_WORKER_PASSWORD }}
+      NATS_RELAY_WORKER_PASSWORD: ${{ secrets.NATS_RELAY_WORKER_PASSWORD }}
+      NATS_VEGETATION_PASSWORD: ${{ secrets.NATS_VEGETATION_PASSWORD }}
+      PATH3_ATTESTATION_KEY: ${{ secrets.PATH3_ATTESTATION_KEY }}
+      PLATFORM_EDGE_TOKEN: ${{ secrets.PLATFORM_EDGE_TOKEN }}
+      PLATFORM_TENANT_ASSERTION_KEY: ${{ secrets.PLATFORM_TENANT_ASSERTION_KEY }}
+      QDRANT_API_KEY: ${{ secrets.QDRANT_API_KEY }}
+      RASTER_S3_ACCESS_KEY: ${{ secrets.RASTER_S3_ACCESS_KEY }}
+      RASTER_S3_SECRET_KEY: ${{ secrets.RASTER_S3_SECRET_KEY }}
+      REDIS_ACTUATOR_DENYLIST_PASSWORD: ${{ secrets.REDIS_ACTUATOR_DENYLIST_PASSWORD }}
+      REDIS_ACTUATOR_PASSWORD: ${{ secrets.REDIS_ACTUATOR_PASSWORD }}
+      REDIS_AI_AGRONOMIST_PASSWORD: ${{ secrets.REDIS_AI_AGRONOMIST_PASSWORD }}
+      REDIS_AUTH_PASSWORD: ${{ secrets.REDIS_AUTH_PASSWORD }}
+      REDIS_DECISION_PASSWORD: ${{ secrets.REDIS_DECISION_PASSWORD }}
+      REDIS_FIELD_MANAGEMENT_PASSWORD: ${{ secrets.REDIS_FIELD_MANAGEMENT_PASSWORD }}
+      REDIS_GUARDRAILS_PASSWORD: ${{ secrets.REDIS_GUARDRAILS_PASSWORD }}
+      REDIS_NOTIFICATION_PASSWORD: ${{ secrets.REDIS_NOTIFICATION_PASSWORD }}
+      REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+      REDIS_PLATFORM_ASSERTION_PASSWORD: ${{ secrets.REDIS_PLATFORM_ASSERTION_PASSWORD }}
+      REDIS_PLATFORM_DENYLIST_PASSWORD: ${{ secrets.REDIS_PLATFORM_DENYLIST_PASSWORD }}
+      REDIS_PLATFORM_PASSWORD: ${{ secrets.REDIS_PLATFORM_PASSWORD }}
+      REDIS_RASTER_BACKFILL_PASSWORD: ${{ secrets.REDIS_RASTER_BACKFILL_PASSWORD }}
+      REDIS_RASTER_INVALIDATION_PASSWORD: ${{ secrets.REDIS_RASTER_INVALIDATION_PASSWORD }}
+      REDIS_RASTER_PASSWORD: ${{ secrets.REDIS_RASTER_PASSWORD }}
+      REDIS_TELEGRAM_BOT_PASSWORD: ${{ secrets.REDIS_TELEGRAM_BOT_PASSWORD }}
+      REDIS_TTS_PASSWORD: ${{ secrets.REDIS_TTS_PASSWORD }}
+      REDIS_VIDEO_PROCESSOR_PASSWORD: ${{ secrets.REDIS_VIDEO_PROCESSOR_PASSWORD }}
+      REDIS_WEATHER_PASSWORD: ${{ secrets.REDIS_WEATHER_PASSWORD }}
+      SAHOOL_AGENT_TOKEN: ${{ secrets.SAHOOL_AGENT_TOKEN }}
+      SAHOOL_BUILD_ID: gha-path3-${{ github.run_id }}-${{ github.run_attempt }}
+      SAHOOL_ENV: ${{ vars.SAHOOL_ENV }}
+      SAHOOL_PLATFORM_PROBE_JWT: ${{ secrets.SAHOOL_PLATFORM_PROBE_JWT }}
+      SAHOOL_RUNTIME_EVIDENCE_HMAC_KEY: ${{ secrets.SAHOOL_RUNTIME_EVIDENCE_HMAC_KEY }}
+      SCOUT_INGEST_S3_ACCESS_KEY: ${{ secrets.SCOUT_INGEST_S3_ACCESS_KEY }}
+      SCOUT_INGEST_S3_SECRET_KEY: ${{ secrets.SCOUT_INGEST_S3_SECRET_KEY }}
+      SH_CLIENT_ID: ${{ secrets.SH_CLIENT_ID }}
+      SH_CLIENT_SECRET: ${{ secrets.SH_CLIENT_SECRET }}
+      TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+      TESTED_SHA: ${{ github.sha }}
+      ZLMEDIAKIT_IMAGE: ${{ vars.ZLMEDIAKIT_IMAGE }}
       ALLOW_PARTIAL: ${{ inputs.allow_partial }}
       KEEP_STACK: ${{ inputs.keep_stack }}
-      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-      REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
-      NATS_USER: ${{ secrets.NATS_USER }}
-      NATS_PASSWORD: ${{ secrets.NATS_PASSWORD }}
-      JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY }}
       MINIO_ROOT_USER: ${{ secrets.MINIO_ROOT_USER }}
-      MINIO_ROOT_PASSWORD: ${{ secrets.MINIO_ROOT_PASSWORD }}
-      PATH3_ATTESTATION_KEY: ${{ secrets.PATH3_ATTESTATION_KEY }}
-      SAHOOL_RUNTIME_EVIDENCE_HMAC_KEY: ${{ secrets.SAHOOL_RUNTIME_EVIDENCE_HMAC_KEY }}
-      SAHOOL_AGENT_TOKEN: ${{ secrets.SAHOOL_AGENT_TOKEN }}
-      SAHOOL_PLATFORM_PROBE_JWT: ${{ secrets.SAHOOL_PLATFORM_PROBE_JWT }}
-      SAHOOL_BUILD_ID: gha-path3-${{ github.run_id }}-${{ github.run_attempt }}
+      DOMAIN: ${{ vars.DOMAIN }}
+      COMPOSE_DISABLE_ENV_FILE: "true"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -131,6 +185,12 @@ jobs:
           python-version: '3.12'
       - name: Install verification dependencies
         run: python -m pip install --disable-pip-version-check PyYAML pytest
+      - name: Fail closed on the complete PATH-3 environment contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/ci/path3_environment_preflight.py --mode runtime \
+            --report runtime-verification/preflight/environment.json
       - name: Assert protected runner and immutable image policy
         shell: bash
         run: |
@@ -140,17 +200,38 @@ jobs:
             --manifest verified-images/runtime-image-manifest.json \
             --tested-sha "$GITHUB_SHA" \
             --output verified-images/docker-compose.attested-images.yml
+          # The complete builder manifest remains verified and retained. Only these
+          # three services are measured by this run; no broad acceptance is implied.
+          python scripts/ci/path3_runtime_activation.py --preflight-only \
+            --compose-file docker-compose.v9.yml \
+            --compose-file verified-images/docker-compose.attested-images.yml \
+            --image-manifest verified-images/runtime-image-manifest.json \
+            --environment-id "$ENVIRONMENT_ID" \
+            --service weather-service --service soil-service --service sahool-platform
+      - name: Initialize run-scoped registry configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'DOCKER_CONFIG=%s/path3-docker-%s-%s\n' \
+            "$RUNNER_TEMP" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
+      - name: Authenticate registry using a run-scoped Docker configuration
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+          logout: true
       - name: Pull attested images by digest
         shell: bash
         run: |
           set -euo pipefail
-          docker compose -f docker-compose.v9.yml -f verified-images/docker-compose.attested-images.yml pull \
-            sahool-weather-service sahool-soil-service sahool-platform
+          docker compose --env-file /dev/null -f docker-compose.v9.yml -f verified-images/docker-compose.attested-images.yml pull --policy always \
+            sahool-weather-service sahool-soil-service sahool-platform raster-tiler-service sahool-field-segmentation
       - name: Activate exact images and produce unsigned transport bundle
         shell: bash
         run: |
           set -euo pipefail
-          args=(--compose-file docker-compose.v9.yml --compose-file verified-images/docker-compose.attested-images.yml --image-manifest verified-images/runtime-image-manifest.json --environment-id "$ENVIRONMENT_ID")
+          args=(--compose-file docker-compose.v9.yml --compose-file verified-images/docker-compose.attested-images.yml --image-manifest verified-images/runtime-image-manifest.json --environment-id "$ENVIRONMENT_ID" --service weather-service --service soil-service --service sahool-platform)
           [[ "$ALLOW_PARTIAL" == "true" ]] && args+=(--allow-partial)
           [[ "$KEEP_STACK" == "true" ]] && args+=(--keep-stack)
           python scripts/ci/path3_runtime_activation.py "${args[@]}"
@@ -164,6 +245,14 @@ jobs:
             runtime-verification/functional_evidence \
             runtime-verification/generated/functional_deployment_manifest.json \
             runtime-verification/transport/runtime-image-manifest.json
+      - name: Retain verifier qualification diagnostic
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: path3-verifier-qualification-${{ github.sha }}-${{ github.run_attempt }}
+          path: runtime-verification/preflight/verifier-qualification.json
+          if-no-files-found: warn
+          retention-days: 30
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: path3-unsigned-evidence-${{ github.sha }}
@@ -183,10 +272,14 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: path3-unsigned-evidence-${{ github.sha }}
           path: signer-input
+      - name: Install pinned GitHub attestation verifier
+        run: scripts/ci/install_pinned_gh_attestation_cli.sh
       - name: Independently validate bundle and image provenance
         shell: bash
         env:
@@ -195,8 +288,7 @@ jobs:
           set -euo pipefail
           bundle="signer-input/functional-evidence-${GITHUB_SHA}.tar.gz"
           rm -rf signer-verify && mkdir signer-verify
-          tar -xzf "$bundle" -C signer-verify
-          (cd signer-verify && sha256sum --check runtime-verification/functional_evidence/FUNCTIONAL_EVIDENCE_CHECKSUMS.sha256)
+          python scripts/ci/path3_evidence_bundle.py --bundle "$bundle" --destination signer-verify
           python scripts/ci/prepare_attested_runtime_images.py \
             --manifest signer-verify/runtime-verification/transport/runtime-image-manifest.json \
             --tested-sha "$GITHUB_SHA" \
@@ -209,7 +301,12 @@ jobs:
           while read -r service image; do
             gh attestation verify "oci://${image}" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/runtime-image-provenance.yml" \
-              --source-digest "$GITHUB_SHA" --format json > "signer-verify/${service}.json"
+              --source-digest "$GITHUB_SHA" --predicate-type https://slsa.dev/provenance/v1 \
+              --format json > "signer-verify/${service}.image-provenance-attestation.json"
+            gh attestation verify "oci://${image}" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/runtime-image-provenance.yml" \
+              --source-digest "$GITHUB_SHA" --predicate-type https://cyclonedx.org/bom \
+              --format json > "signer-verify/${service}.image-sbom-attestation.json"
           done < signer-verify/image-refs.txt
       - name: Attest evidence bundle in trusted signer boundary
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -234,10 +331,14 @@ jobs:
       SAHOOL_RUNTIME_EVIDENCE_HMAC_KEY: ${{ secrets.SAHOOL_RUNTIME_EVIDENCE_HMAC_KEY }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: path3-attested-evidence-${{ github.sha }}
           path: verified-evidence
+      - name: Install pinned GitHub attestation verifier
+        run: scripts/ci/install_pinned_gh_attestation_cli.sh
       - name: Verify evidence attestation and issue bridge receipt
         shell: bash
         env:
@@ -269,9 +370,11 @@ jobs:
         run: |
           set -euo pipefail
           bundle="verified-evidence/functional-evidence-${GITHUB_SHA}.tar.gz"
+          rm -rf evaluated-bundle
+          python scripts/ci/path3_evidence_bundle.py --bundle "$bundle" --destination evaluated-bundle
           rm -rf runtime-verification/functional_evidence
-          tar -xzf "$bundle"
-          sha256sum --check runtime-verification/functional_evidence/FUNCTIONAL_EVIDENCE_CHECKSUMS.sha256
+          cp -R evaluated-bundle/runtime-verification/functional_evidence runtime-verification/functional_evidence
+          cp evaluated-bundle/runtime-verification/generated/functional_deployment_manifest.json runtime-verification/generated/
           rm runtime-verification/functional_evidence/FUNCTIONAL_EVIDENCE_CHECKSUMS.sha256
           output="$(python scripts/ci/runtime_identity_bridge.py --dry-run --target-sha "$GITHUB_SHA" --provenance-receipt provenance-verification-receipt.json --evidence-bundle "$bundle")"
           printf '%s\n' "$output"

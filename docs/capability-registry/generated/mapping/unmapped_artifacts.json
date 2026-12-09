@@ -444,6 +444,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.carrier.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.tsx",
     "kind": "web"
   },
@@ -1348,6 +1352,18 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/lib/energyLifecycleEvidence.carrier.test.ts",
+    "kind": "tests"
+  },
+  {
+    "path": "frontend/src/lib/energyLifecycleEvidence.test.ts",
+    "kind": "tests"
+  },
+  {
+    "path": "frontend/src/lib/energyLifecycleEvidence.ts",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/lib/equipmentReadiness.test.ts",
     "kind": "tests"
   },
@@ -1725,6 +1741,14 @@
   },
   {
     "path": "frontend/src/lib/projectFile.ts",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/lib/pumpingCostEvidence.carrier.test.ts",
+    "kind": "tests"
+  },
+  {
+    "path": "frontend/src/lib/pumpingCostEvidence.ts",
     "kind": "web"
   },
   {
@@ -12632,6 +12656,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_feasibility_energy_scope_asymmetry.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_feature_flags_smoke.py",
     "kind": "tests"
   },
@@ -12893,6 +12921,10 @@
   },
   {
     "path": "tests_v9/test_gitleaks_allowlist_scope.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_gitleaks_fixture_guard.py",
     "kind": "tests"
   },
   {
@@ -14417,6 +14449,10 @@
   },
   {
     "path": "tests_v9/test_secret_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_secret_history_fixture_controls_workflow.py",
     "kind": "tests"
   },
   {

@@ -271,10 +271,16 @@ def compose_hosts() -> tuple[dict[str, Path], set[str]]:
     """
     import yaml
 
+    try:
+        from .compose_yaml import DataLoader
+    except ImportError:  # Direct execution or loading the script by its file path.
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from compose_yaml import DataLoader
+
     hosts: dict[str, Path] = {}
     image_only: set[str] = set()
     for compose in sorted(ROOT.glob("docker-compose*.yml")):
-        data = yaml.safe_load(compose.read_text(encoding="utf-8")) or {}
+        data = yaml.load(compose.read_text(encoding="utf-8"), Loader=DataLoader) or {}
         for key, spec in (data.get("services") or {}).items():
             build = (spec or {}).get("build")
             if build is None:

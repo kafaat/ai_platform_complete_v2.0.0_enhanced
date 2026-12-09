@@ -11,10 +11,13 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from pathlib import Path
 
 import pytest
 import yaml
+
+from scripts.ci.compose_yaml import DataLoader
 
 pytestmark = pytest.mark.unit
 
@@ -93,11 +96,37 @@ def _compose_files():
         if rel.startswith((".github/", "node_modules/")) or "/node_modules/" in rel:
             continue
         try:
-            doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+            text = path.read_text(encoding="utf-8")
+            doc = (
+                yaml.load(text, Loader=DataLoader)
+                if re.fullmatch(r"(?:docker-)?compose[^/]*\.ya?ml", path.name)
+                else yaml.safe_load(text)
+            )
         except (yaml.YAMLError, UnicodeDecodeError):
             continue
         if isinstance(doc, dict) and isinstance(doc.get("services"), dict):
             yield rel, doc["services"]
+
+
+def test_named_tagged_compose_is_read_without_enabling_tags_for_general_yaml(tmp_path, monkeypatch):
+    monkeypatch.setitem(globals(), "ROOT", tmp_path)
+    tagged = "services:\n  tagged:\n    ports: !reset []\n"
+    paths = {
+        "docker-compose.tagged.yml": tagged,
+        "nested/compose.worker.yaml": tagged,
+        "policy.yml": tagged,
+        "ordinary.yml": "services:\n  ordinary: {image: sample}\n",
+        ".github/compose.hidden.yml": tagged,
+    }
+    for relative, text in paths.items():
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    assert dict(_compose_files()) == {
+        "docker-compose.tagged.yml": {"tagged": {"ports": []}},
+        "nested/compose.worker.yaml": {"tagged": {"ports": []}},
+        "ordinary.yml": {"ordinary": {"image": "sample"}},
+    }
 
 
 def _env_keys(service: dict) -> set[str]:

@@ -23,6 +23,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts.ci.compose_yaml import DataLoader
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,7 +46,7 @@ GATE = _gate()
 
 
 def _doc() -> dict:
-    return yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    return yaml.load(COMPOSE.read_text(encoding="utf-8"), Loader=DataLoader)
 
 
 def _members(doc: dict, network: str) -> set[str]:
@@ -109,7 +111,7 @@ def test_minio_ports_are_loopback_only_and_still_published():
 
 @pytest.mark.parametrize("compose", sorted(ROOT.glob("docker-compose*.yml")), ids=lambda p: p.name)
 def test_every_compose_file_passes_the_isolation_rules(compose):
-    doc = yaml.safe_load(compose.read_text(encoding="utf-8"))
+    doc = yaml.load(compose.read_text(encoding="utf-8"), Loader=DataLoader)
     assert GATE.storage_network_errors(doc, compose.name, base=compose == COMPOSE) == []
 
 

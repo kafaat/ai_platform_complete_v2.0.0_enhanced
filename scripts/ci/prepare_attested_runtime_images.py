@@ -18,10 +18,32 @@ EVIDENCE_DIGESTS = {
     "provenance_verification_sha256",
     "sbom_verification_sha256",
 }
+# Complete output of runtime-image-provenance.yml, including images outside PATH-3's
+# measured scope. Keep this catalog aligned with its matrix and publisher contract.
+BUILDER_IMAGE_NAMES = {
+    "weather-service": "sahool-weather-service",
+    "soil-service": "sahool-soil-service",
+    "sahool-platform": "sahool-platform",
+    "raster-service": "sahool-raster-service",
+    "auth-service": "sahool-auth",
+    "decision-service": "sahool-decision-service",
+    "guardrails-engine": "sahool-guardrails-engine",
+    "supervisor-agent": "sahool-supervisor-agent",
+    "raster-tiler-service": "raster-tiler-service",
+    "field-segmentation": "sahool-field-segmentation",
+    "agriai-engine": "sahool-agriai-engine",
+}
+BUILDER_SERVICES = frozenset(BUILDER_IMAGE_NAMES)
+# Images measured by this PATH-3 run; validating the catalog does not expand it.
 MAP = {
     "weather-service": "sahool-weather-service",
     "soil-service": "sahool-soil-service",
     "sahool-platform": "sahool-platform",
+}
+# These source-built dependencies must be pinned too, but are not measured services.
+DEPENDENCY_MAP = {
+    "raster-tiler-service": "raster-tiler-service",
+    "field-segmentation": "sahool-field-segmentation",
 }
 
 
@@ -33,47 +55,76 @@ def valid_evidence_digests(value: object) -> bool:
     )
 
 
+def validate_manifest(value: object, tested_sha: str) -> dict:
+    """Validate the complete trust input for every caller, before using Docker.
+
+    Validate every builder row and retain the complete image catalog. Errors are
+    fixed codes plus a service from BUILDER_SERVICES, never untrusted values or paths.
+    """
+    if not isinstance(tested_sha, str) or not SHA.fullmatch(tested_sha):
+        raise ValueError("tested_sha_invalid")
+    if not isinstance(value, dict):
+        raise ValueError("image_manifest_not_object")
+    if value.get("schema_version") != "1.0":
+        raise ValueError("image_manifest_schema_mismatch")
+    if value.get("source_sha") != tested_sha:
+        raise ValueError("image_manifest_source_mismatch")
+    images = value.get("images")
+    if not isinstance(images, dict) or set(images) != BUILDER_SERVICES:
+        raise ValueError("image_manifest_service_set_mismatch")
+    for service in sorted(BUILDER_SERVICES):
+        row = images[service]
+        if not isinstance(row, dict):
+            raise ValueError(f"image_manifest_row_invalid:{service}")
+        if row.get("service") != service:
+            raise ValueError(f"image_manifest_service_identity_mismatch:{service}")
+        reference = row.get("image")
+        if not isinstance(reference, str) or not REF.fullmatch(reference):
+            raise ValueError(f"image_manifest_reference_invalid:{service}")
+        if reference.split("@", 1)[0] != f"ghcr.io/kafaat/{BUILDER_IMAGE_NAMES[service]}":
+            raise ValueError(f"image_manifest_repository_mismatch:{service}")
+        if row.get("source_sha") != tested_sha:
+            raise ValueError(f"image_manifest_row_source_mismatch:{service}")
+        if not valid_evidence_digests(row.get("evidence")):
+            raise ValueError(f"image_manifest_evidence_invalid:{service}")
+    return images
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--manifest", required=True)
     p.add_argument("--tested-sha", required=True)
     p.add_argument("--output", required=True)
     a = p.parse_args()
-    if not SHA.fullmatch(a.tested_sha):
-        print("invalid tested sha", file=sys.stderr)
-        return 1
     try:
         o = json.loads(Path(a.manifest).read_text(encoding="utf-8"))
-    except Exception as ex:
-        print(f"image manifest invalid: {ex}", file=sys.stderr)
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        print("image_manifest_unreadable", file=sys.stderr)
         return 1
-    if o.get("schema_version") != "1.0" or o.get("source_sha") != a.tested_sha:
-        print("image manifest source mismatch", file=sys.stderr)
-        return 1
-    images = o.get("images")
-    if not isinstance(images, dict):
-        print("images missing", file=sys.stderr)
+    try:
+        images = validate_manifest(o, a.tested_sha)
+    except ValueError as ex:
+        print(str(ex), file=sys.stderr)
         return 1
     lines = ["services:"]
-    for svc, compose in MAP.items():
-        row = images.get(svc, {})
-        ref = str(row.get("image") or "")
-        if not REF.fullmatch(ref):
-            print(f"{svc}: image must be GHCR pull-by-digest reference", file=sys.stderr)
-            return 1
-        if row.get("source_sha") != a.tested_sha:
-            print(f"{svc}: source sha mismatch", file=sys.stderr)
-            return 1
-        if not valid_evidence_digests(row.get("evidence")):
-            print(
-                f"{svc}: scan/SBOM/attestation evidence digests missing or invalid", file=sys.stderr
-            )
-            return 1
-        lines += [f"  {compose}:", f"    image: {ref}", "    build: null"]
+    deployed = MAP | DEPENDENCY_MAP
+    for svc, compose in deployed.items():
+        ref = images[svc]["image"]
+        # A plain YAML null preserves the base file's build configuration in Compose.
+        # Explicit reset plus no implicit pulls preserves the already verified image.
+        lines += [
+            f"  {compose}:",
+            f"    image: {ref}",
+            "    build: !reset null",
+            "    pull_policy: never",
+        ]
     out = Path(a.output)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("\n".join(lines) + "\n")
-    print(f"attested_image_override_ok services={len(MAP)}")
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(
+        f"attested_image_override_ok services={len(deployed)} "
+        f"measured={len(MAP)} dependencies={len(DEPENDENCY_MAP)}"
+    )
     return 0
 
 

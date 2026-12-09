@@ -48,6 +48,8 @@ def test_it_actually_examines_something(guard):
     # لا يقول **أيّ** زوج غاب. الأزواجُ المُسمّاة تقول، ومساواتُها بالعدد تمنع زوجاً خفيّاً.
     import yaml
 
+    from scripts.ci.compose_yaml import DataLoader
+
     expected = {
         ("docker-compose.v9.yml", "sahool-weather-signal-engine", "/app/worker_health_probe.py"),
         ("docker-compose.v9.yml", "sahool-telegram-bot", "/app/bot_readiness.py"),
@@ -59,7 +61,7 @@ def test_it_actually_examines_something(guard):
     }
     seen = set()
     for compose in sorted(ROOT.glob("docker-compose*.yml")):
-        document = yaml.safe_load(compose.read_text(encoding="utf-8")) or {}
+        document = yaml.load(compose.read_text(encoding="utf-8"), Loader=DataLoader) or {}
         for name, service in (document.get("services") or {}).items():
             if isinstance(service, dict) and isinstance(service.get("build"), dict):
                 seen |= {(compose.name, name, p) for p in guard.executed_paths(service)}

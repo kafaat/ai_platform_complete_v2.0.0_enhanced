@@ -20,6 +20,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts.ci.compose_yaml import DataLoader
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,7 +40,7 @@ def _compose_files() -> list[Path]:
 def test_no_service_definition_hides_under_networks_or_volumes():
     offenders: list[str] = []
     for compose in _compose_files():
-        document = yaml.safe_load(compose.read_text(encoding="utf-8"))
+        document = yaml.load(compose.read_text(encoding="utf-8"), Loader=DataLoader)
         if not isinstance(document, dict):
             continue
         for block in ("networks", "volumes"):
@@ -58,7 +60,7 @@ def test_no_service_definition_hides_under_networks_or_volumes():
 def test_the_canonical_learning_worker_is_a_real_service():
     """The specific regression, pinned: it must resolve under `services:`."""
     compose = ROOT / "docker-compose.v9.yml"
-    document = yaml.safe_load(compose.read_text(encoding="utf-8"))
+    document = yaml.load(compose.read_text(encoding="utf-8"), Loader=DataLoader)
     services = document.get("services") or {}
     name = "sahool-canonical-execution-learning-worker"
     assert name in services, f"{name} must be declared under services:"
