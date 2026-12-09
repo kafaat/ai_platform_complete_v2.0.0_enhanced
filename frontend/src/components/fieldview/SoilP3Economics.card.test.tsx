@@ -78,6 +78,14 @@ describe('stored economics in the field card', () => {
     expect(screen.getByTestId('soil-p3-economics-evidence')).toBeTruthy();
     expect(screen.queryByText(/عند الحساب:/)).toBeNull();
   });
+  it('shows the drainage cost basis line (lab 1795-v3 C11)', () => {
+    fixture.economics = product({ drainage_cost_basis: { source: 'caller_asserted',
+      input_quality: 'caller_supplied_unverified', execution_authorized: false,
+      local_compliance_evaluated: false, drainage_required: false } });
+    render(<SoilP3Evidence fieldId="field-a" />);
+    expect(screen.getByTestId('soil-p3-drainage-cost-basis').textContent).toBe(
+      'عدم احتساب مخصص الصرف افتراض تخطيطي غير متحقق منه، وليس إثباتًا لعدم الحاجة للصرف');
+  });
   it('never renders placeholder data from a previous field or session', () => {
     fixture.economics = product();
     fixture.placeholder = true;

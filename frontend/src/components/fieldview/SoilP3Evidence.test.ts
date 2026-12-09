@@ -151,6 +151,11 @@ describe('stored drainage cost basis in the economics card', () => {
     [{ drainage_quantity_source: null, drainage_cost_basis: manual }, unknown],
     [{ drainage_quantity_source: { ...source, product_id: '' } }, unknown],
     [{ drainage_cost_basis: { ...manual, local_compliance_evaluated: true } }, unknown],
+    // Lab 1795-v3 C5/C6/C8: each disclaimer flag and the input quality decide on its own.
+    [{ drainage_quantity_source: { ...source, engineering_design: true } }, unknown],
+    [{ drainage_quantity_source: { ...source, execution_authorized: true } }, unknown],
+    [{ drainage_quantity_source: { ...source, local_compliance_evaluated: true } }, unknown],
+    [{ drainage_cost_basis: { ...manual, input_quality: 'lab_verified' } }, unknown],
   ];
   cases.forEach(([provenance, expected], index) => {
     it('reports the historical planning basis without asserting approval: ' + index, () => {
