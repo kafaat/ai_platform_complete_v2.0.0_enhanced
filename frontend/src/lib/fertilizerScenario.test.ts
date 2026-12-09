@@ -64,7 +64,7 @@ describe('district-bound fertilizer planning', () => {
       expect(acceptedFertilizerEstimate({ ...response, district_calibration: { ...calibration, crop } }, input)).toBeNull();
     },
   );
-  it.each([[], ['fixture:crop-card']])('rejects validated calibration without both source entries: %j', sources => {
+  it.each([{ sources: [] }, { sources: ['fixture:crop-card'] }])('rejects validated calibration without both source entries: %j', ({ sources }) => {
     expect(acceptedFertilizerEstimate({ ...response, district_calibration: { ...calibration, sources } }, input)).toBeNull();
   });
   it('requires crop-card provenance for an uncalibrated baseline', () => {
