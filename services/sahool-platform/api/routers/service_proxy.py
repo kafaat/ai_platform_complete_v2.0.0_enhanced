@@ -57,7 +57,7 @@ _SOIL_ROUTES = (
     ),
     # P3 stored field assessments: expose read-only evidence, never creation or execution.
     (
-        r"v1/fields/[^/%\\?#]+/soil/(?:drainage-assessment|reclamation-assessment)",
+        r"v1/fields/[^/%\\?#]+/soil/(?:drainage-assessment|reclamation-assessment|reclamation-economics)",
         "GET",
         Permission.OBSERVATION_VIEW,
     ),
