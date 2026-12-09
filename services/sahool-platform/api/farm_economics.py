@@ -20,10 +20,10 @@ from __future__ import annotations
 
 import math
 
-from core.agri_tools.tools.fertilizer import compute as compute_fertilizer
 from core.engines.water_cost import WaterCostInputs, seasonal_water_cost
 
 from api.feasibility_models import FertilizerCostScenario, WaterCostScenario, canonical_digest
+from api.nutrient_4r import evaluate_fertilizer_scenario
 
 # بنود التكلفة القياسيّة (من المقال) — للإرشاد عند بناء التقدير
 _COST_CATEGORIES = [
@@ -186,25 +186,24 @@ def estimate_fertilizer_cost(scenario: FertilizerCostScenario, area_ha: float) -
     """
     if not math.isfinite(area_ha) or area_ha <= 0:
         raise ValueError("fertilizer costing requires a positive finite area")
-    if scenario.planning.district is not None:
-        # District calibration runs on the nutrients route only. Pricing the uncalibrated
-        # rate under a calibrated request would quote a different product amount.
-        raise ValueError("district calibration is not applied to fertilizer cost quotes")
-    # The optional district is left out when absent, so an unchanged request keeps its
-    # inputs and source digest.
-    inputs = scenario.model_dump(mode="json", exclude={"planning": {"district"}})
-    estimate = compute_fertilizer(inputs["planning"])
+    # Use the same explicit planning inputs and regional resolver as the 4R endpoint.
+    # Omitting an absent district preserves the legacy input and digest contract.
+    inputs = scenario.model_dump(mode="json", exclude_none=True)
+    estimate, calibration = evaluate_fertilizer_scenario(inputs["planning"])
     product_kg = estimate["product_kg_ha"] * area_ha
     cost = product_kg * scenario.unit_price_per_kg
     if not math.isfinite(product_kg) or not math.isfinite(cost):
         raise ValueError("fertilizer quantity or quoted cost is not finite")
     source = {"area_ha": area_ha, **inputs}
-    return {
+    digest_basis = (
+        source if calibration is None else {"inputs": source, "district_calibration": calibration}
+    )
+    result = {
         "status": "estimated",
         "scope": "one_commercial_fertilizer_product",
         "quantity_basis": "rounded_4r_product_kg_ha_times_caller_area",
         "inputs": source,
-        "source_digest": canonical_digest(source),
+        "source_digest": canonical_digest(digest_basis),
         "source_ref_verified": False,
         "quote_verified": False,
         "lab_supported": False,
@@ -217,3 +216,7 @@ def estimate_fertilizer_cost(scenario: FertilizerCostScenario, area_ha: float) -
         "product_kg": product_kg,
         "quoted_cost": cost,
     }
+    if calibration is not None:
+        result["district_calibration"] = calibration
+        result["source_digest_scope"] = "inputs_and_district_calibration"
+    return result
