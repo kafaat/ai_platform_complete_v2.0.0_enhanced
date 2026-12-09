@@ -345,3 +345,56 @@ def test_template_mounts_the_profile_read_only_without_rendering():
     body = match.group("body")
     assert "mountPath: /etc/sahool/rag-profile" in body
     assert re.search(r"^\s*readOnly: true\s*$", body, re.M), body
+
+
+PROFILE_GATE = (
+    '{{- if and (eq $name "sahool-rag-retrieval") $.Values.ragRetrievalProfile.enabled }}'
+)
+
+
+def _gated_blocks(template):
+    """Each block the profile gate opens, up to its first non-indented `{{- end }}`."""
+    blocks = []
+    for match in re.finditer(re.escape(PROFILE_GATE) + r"\n", template):
+        rest = template[match.end() :]
+        first = rest.splitlines()[0]
+        blocks.append((first.strip(), rest))
+    return blocks
+
+
+def test_every_profile_block_is_gated_to_the_rag_workload_without_rendering():
+    """Lab 1790-v3 T1c: dropping the workload condition would put the profile on every
+    workload once enabled; only a helm render caught it. Pin the gate on all three blocks."""
+    template = (CHART / "templates" / "deployments.yaml").read_text(encoding="utf-8")
+    firsts = sorted(first for first, _ in _gated_blocks(template))
+    assert firsts == sorted(
+        [
+            "- name: RAG_REINDEX_PROFILE_MANIFEST",
+            "- name: rag-retrieval-profile",
+            "- name: rag-retrieval-profile",
+        ]
+    ), firsts
+    for marker in ("RAG_REINDEX_PROFILE_MANIFEST", "rag-retrieval-profile"):
+        for line in template.splitlines():
+            if f"- name: {marker}" in line:
+                index = template.index(line)
+                preceding = template[:index].rstrip().splitlines()[-1].strip()
+                assert preceding == PROFILE_GATE, (marker, preceding)
+
+
+def test_profile_volume_is_mandatory_and_exposes_only_the_manifest():
+    template = (CHART / "templates" / "deployments.yaml").read_text(encoding="utf-8")
+    volume = [
+        rest
+        for first, rest in _gated_blocks(template)
+        if "configMap:" in rest.split("{{- end }}\n        {{- end }}")[0]
+    ]
+    assert volume, "the gated profile volume definition is missing"
+    body = volume[0][: volume[0].index("path: manifest.json") + len("path: manifest.json")]
+    assert "optional: false" in body
+    assert body.count("- key:") == 1
+
+
+def test_profile_options_are_validated_on_every_render():
+    template = (CHART / "templates" / "deployments.yaml").read_text(encoding="utf-8")
+    assert '{{- include "sahool.ragRetrievalProfile.validate" . -}}' in template
