@@ -24,7 +24,6 @@ import hashlib
 import json
 import math
 from datetime import UTC, date, datetime
-from math import isfinite
 from statistics import mean
 from typing import Literal
 from uuid import UUID
@@ -122,7 +121,12 @@ def validate_region_calibration(region: str, values: dict, source_ar: str | None
         if field not in _BOUNDS:
             rejected.append({"field": field, "value": value, "reason_ar": "حقل غير قابل للمعايرة"})
             continue
-        if not isinstance(value, (int, float)) or isinstance(value, bool) or not isfinite(value):
+        # math.isfinite would raise OverflowError on a huge int; finite_number rejects it.
+        try:
+            if not isinstance(value, (int, float)) or isinstance(value, bool):
+                raise NumericInputError(field)
+            finite_number(value, field)
+        except NumericInputError:
             rejected.append(
                 {"field": field, "value": None, "reason_ar": "القيمة يجب أن تكون رقماً منتهياً"}
             )
