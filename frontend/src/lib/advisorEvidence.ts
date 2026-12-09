@@ -22,9 +22,10 @@ export interface AdvisorNotices {
   evidenceMissing: string[];
 }
 
-interface EvidenceSourceLike { key: string; label_ar?: string; available?: boolean; count?: number; result_status?: string }
+interface EvidenceSourceLike { key: string; label_ar?: string; available?: boolean; count?: number; held_count?: number; result_status?: string }
 
 const LIMITATION_LABELS: Record<string, string> = {
+  imagery_date_measurements_unavailable: 'لا تتوفر قياسات موثّقة لتاريخ الصورة المطلوب',
   generation_failed_evidence_only: 'فشل التوليد — أدلّة فقط',
   generation_blocked_by_policy_evidence_only: 'محجوب بالسياسة — أدلّة فقط',
   generation_suppressed_evidence_only: 'أُخمِد خرج النموذج — أدلّة فقط',
@@ -35,7 +36,27 @@ const LIMITATION_LABELS: Record<string, string> = {
   tool_calls_truncated: 'اقتُطعت استدعاءات الأدوات',
 };
 
+const REFERENCE_HOLD_LABELS: Record<string, string> = {
+  approval_manifest_invalid: 'سجلّ اعتماد المراجع غير صالح',
+  excerpt_is_not_an_object: 'بنية المقتطف غير صالحة',
+  excerpt_has_no_text: 'المقتطف بلا نص',
+  content_digest_mismatch: 'بصمة المقتطف لا تطابق أصله',
+  source_revision_missing: 'نسخة المصدر غير موثّقة',
+  no_approval_record: 'المقتطف ينتظر الاعتماد',
+  approval_record_invalid: 'بيانات الاعتماد غير صالحة',
+  approval_not_yet_effective: 'لم يبدأ سريان الاعتماد',
+  approval_expired: 'انتهت صلاحية اعتماد المرجع',
+  question_crop_unknown: 'لم يُحدّد المحصول',
+  crop_not_applicable: 'المرجع خارج نطاق المحصول',
+  question_region_unknown: 'لم تُحدّد المنطقة',
+  region_not_applicable: 'المرجع خارج نطاق المنطقة',
+  jurisdiction_not_applicable: 'المرجع خارج النطاق التنظيمي',
+};
+
 const MISSING_LABELS: Record<string, string> = {
+  imagery_date_measurements_unavailable: LIMITATION_LABELS.imagery_date_measurements_unavailable,
+  imagery_date_unverified: 'لم يتأكد وجود مشهد في تاريخ الصورة المطلوب',
+  tool_execution_claim_requires_review: 'يتطلّب ادعاء تنفيذ الأداة مراجعة سجلّ الموافقة',
   no_grounding_evidence: 'لا دليل مرجعيّ يسند الإجابة',
   'context_pack:incomplete': 'سياق الحقل غير مكتمل',
   'context_pack:unverified': 'جاهزيّة سياق الحقل غير مؤكَّدة',
@@ -119,6 +140,10 @@ export function advisoryNotices(advisory: unknown): AdvisorNotices {
     limitations: strings(env?.limitations).map((code) => LIMITATION_LABELS[code] ?? code),
     evidenceMissing: strings(env?.evidence_missing).map((code) => {
       if (MISSING_LABELS[code]) return MISSING_LABELS[code];
+      if (code.startsWith('reference_held:')) {
+        const reason = code.slice('reference_held:'.length);
+        return Object.prototype.hasOwnProperty.call(REFERENCE_HOLD_LABELS, reason) ? REFERENCE_HOLD_LABELS[reason] : 'مرجع محجوز للمراجعة';
+      }
       if (code.startsWith('gap:')) return `فجوة معرفة: ${code.slice(4)}`;
       if (code.startsWith('context_pack:')) return `سياق الحقل: ${code.slice(13)}`;
       return code;
@@ -173,6 +198,7 @@ export function evidenceSourceText(src: EvidenceSourceLike): string {
   const label = src.label_ar || src.key;
   const description = typeof src.count === 'number' ? `${label} · ${src.count}` : label;
   switch (src.result_status) {
+    case 'held_for_review': return `${label} · مراجع محجوزة للمراجعة${typeof src.held_count === 'number' ? ` (${src.held_count})` : ''}`;
     case 'no_results': return `${description} · لا نتائج`;
     case 'unavailable': return `${description} · غير متاح`;
     case 'not_queried': return `${description} · لم يُستعلم`;

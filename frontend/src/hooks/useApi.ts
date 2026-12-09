@@ -1337,12 +1337,13 @@ export function useDispatchQueue(enabled = true): UseQueryResult<DispatchQueueRe
 
 /** آخر قرارات التوزيع بحالاتها المحروسة (blocked/pending_approval/ready). */
 export function useDispatchDecisions(enabled = true): UseQueryResult<DispatchDecisionsResponse> {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery<DispatchDecisionsResponse>({
-    queryKey: ['dispatch-decisions'],
-    queryFn:  () => kongApi.get('/api/v1/decision/dispatch/decisions').then(r => r.data as DispatchDecisionsResponse)
+    queryKey: ['dispatch-decisions', identity],
+    queryFn:  ({ signal }) => kongApi.get('/api/v1/decision/dispatch/decisions', { signal }).then(r => r.data as DispatchDecisionsResponse)
       .catch((e) => { if (isDisabled404(e)) return { decisions: [], count: 0, disabled: true }; throw e; }),
     staleTime:60_000,
-    enabled,
+    enabled: enabled && identity !== null,
     retry:    false,
   });
 }
@@ -2013,12 +2014,13 @@ export function useReviewDecisionCandidate(): ReturnType<typeof useMutation<Deci
 
 /** طلبات موافقة وكيل AI المعلّقة للمستأجِر (كان المخزن بلا نقطة قراءة). */
 export function usePendingAgentApprovals(enabled = true): UseQueryResult<PendingApprovalsResponse> {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery<PendingApprovalsResponse>({
-    queryKey: ['pending-agent-approvals'],
-    queryFn:  () => kongApi.get('/api/ai-agronomist/approvals/pending').then(r => r.data as PendingApprovalsResponse)
+    queryKey: ['pending-agent-approvals', identity],
+    queryFn:  ({ signal }) => kongApi.get('/api/ai-agronomist/approvals/pending', { signal }).then(r => r.data as PendingApprovalsResponse)
       .catch((e) => { if (isDisabled404(e)) return { pending: [], count: 0, disabled: true }; throw e; }),
     staleTime:30_000,
-    enabled,
+    enabled: enabled && identity !== null,
     retry:    false,
   });
 }

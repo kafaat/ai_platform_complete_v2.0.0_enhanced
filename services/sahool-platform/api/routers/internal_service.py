@@ -208,7 +208,7 @@ async def internal_ai_advice_event(
     payload = {
         "field_id": req.field_id,
         "question": req.question,
-        "evidence_ids": req.evidence_ids[:20],
+        "evidence_ids": req.evidence_ids,
         "confidence": req.confidence,
         "selected_imagery_date": req.selected_imagery_date,
         "endpoint_mode": req.endpoint_mode,

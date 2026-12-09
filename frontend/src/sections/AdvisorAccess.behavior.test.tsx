@@ -1,0 +1,158 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useAuthStore } from '../hooks/useAuth';
+import { canAccess } from '../lib/permissions';
+import { kongApi } from '../services/api';
+import ApprovalsConsolePage from './ApprovalsConsolePage';
+import { ChatbotPage } from './ChatbotPage';
+
+const active = vi.hoisted(() => ({ fieldId: 'field-A' }));
+vi.mock('../hooks/useSelectedField', () => ({ useSelectedField: () => active }));
+const dispatchPath = '/api/v1/decision/dispatch/decisions';
+const pendingPath = '/api/ai-agronomist/approvals/pending';
+const pending = { id: 'a1', tool: 'test-tool', requested_by: '17', status: 'pending' };
+function session(role: string, tenant = 'A', id = 17) {
+  useAuthStore.setState({ user: { role, id, tenant_id: tenant, email: `user${id}@example.invalid` }, tenantId: tenant, isAuthenticated: true, token: 'test-token', isDemoMode: false });
+}
+function show(page: React.ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><MemoryRouter>{page}</MemoryRouter></QueryClientProvider>);
+  return client;
+}
+function network(onRead: (path: string) => unknown = () => ({})) {
+  return vi.spyOn(kongApi, 'get').mockImplementation(async path => ({ data: await onRead(path) }));
+}
+async function ask() {
+  const post = vi.spyOn(kongApi, 'post').mockResolvedValue({ data: { answer_ar: 'جواب', harness: { pending_approvals: [pending] } } });
+  show(<ChatbotPage />);
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'سؤال' } });
+  fireEvent.submit(screen.getByRole('textbox').closest('form')!);
+  await screen.findByTestId('ai-approval-card');
+  return post;
+}
+beforeEach(() => { active.fieldId = 'field-A'; session('owner'); Element.prototype.scrollIntoView = vi.fn(); });
+afterEach(() => vi.restoreAllMocks());
+
+describe('advisor workflow', () => {
+  it('lets the gateway complete a field question and sends only the selected field identity', async () => {
+    network();
+    const post = await ask();
+    expect(post).toHaveBeenCalledWith('/api/ai-agronomist/chat', expect.objectContaining({ field_id: 'field-A' }), expect.objectContaining({ timeout: 120000 }));
+    expect(post.mock.calls[0][1]).not.toHaveProperty('current_field_state');
+  });
+  it('displays the selected field without fetching or presenting default-coordinate farm weather as injected evidence', async () => {
+    const read = network(path => path.includes('ai-context-pack') ? { field_id: 'field-A', imagery_timeline: { total_dates: 7 } } : {});
+    show(<ChatbotPage />);
+    await screen.findByText('سجلات المؤشرات: 7');
+    expect(read.mock.calls.map(([path]) => path)).not.toContain('/api/v1/weather/current');
+    expect(screen.queryByText(/سياق مُحقَن/)).not.toBeInTheDocument();
+  });
+  it('counts unique acquisition dates even when several indicators cover the same day', async () => {
+    network(path => path.includes('ai-context-pack') ? { field_id: 'field-A', imagery_timeline: { total_dates: 3, unique_scene_dates: 1 } } : {});
+    show(<ChatbotPage />);
+    await screen.findByText('تواريخ الالتقاط الفريدة: 1');
+  });
+  it.each([401, 403, 503])('keeps an unread dispatch queue distinct from an empty queue for HTTP %i', async status => {
+    let failRead!: (error: unknown) => void;
+    const deferred = new Promise((_, reject) => { failRead = reject; });
+    network(path => path === dispatchPath ? deferred : {});
+    show(<ApprovalsConsolePage />);
+    expect(screen.getByText('جارٍ قراءة قرارات التوزيع…')).toBeInTheDocument();
+    expect(screen.queryByText(/لا قرارات منتظِرة/)).not.toBeInTheDocument();
+    await act(async () => { failRead({ response: { status } }); });
+    const error = await screen.findByRole('alert');
+    expect(error).toHaveTextContent(status === 503 ? /تعذّرت قراءة قرارات التوزيع/ : /صلاحية قراءة قرارات التوزيع/);
+    expect(screen.queryByText(/لا قرارات منتظِرة/)).not.toBeInTheDocument();
+  });
+  it('marks prior dispatch rows as stale on outage, hides them after access denial, and scopes decisions to the signed-in tenant', async () => {
+    let status = 200;
+    network(path => {
+      if (path !== dispatchPath) return {};
+      if (status !== 200) throw { response: { status } };
+      return { decisions: [{ decision_id: 'd1', state: 'pending_approval', action_type: `dispatch-${useAuthStore.getState().tenantId}` }] };
+    });
+    const client = show(<ApprovalsConsolePage />);
+    await screen.findByText('dispatch-A');
+    act(() => session('owner', 'B', 19));
+    expect(screen.queryByText('dispatch-A')).not.toBeInTheDocument();
+    await screen.findByText('dispatch-B');
+    status = 503;
+    await act(async () => { await client.invalidateQueries({ queryKey: ['dispatch-decisions'] }); });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/آخر قراءة ناجحة/);
+    expect(screen.getByText('dispatch-B')).toBeInTheDocument();
+    status = 403;
+    await act(async () => { await client.invalidateQueries({ queryKey: ['dispatch-decisions'] }); });
+    await waitFor(() => expect(screen.queryByText('dispatch-B')).not.toBeInTheDocument());
+    expect(screen.queryByText(/لا قرارات منتظِرة/)).not.toBeInTheDocument();
+  });
+  it('retains the field of a completed answer when the selected field changes', async () => {
+    network();
+    await ask();
+    const request = screen.getByTestId('ai-answer-field');
+    expect(request).toHaveTextContent('field-A');
+    active.fieldId = 'field-B';
+    await act(async () => {
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'سؤال للحقل التالي' } });
+    });
+    expect(screen.getByText(/سياق الحقل.*field-B/)).toBeInTheDocument();
+    expect(screen.getByTestId('ai-answer-field')).toHaveTextContent('field-A');
+  });
+  it.each([403, 503])('shows a queue read failure for HTTP %i without claiming every request was decided', async status => {
+    network(path => { if (path === pendingPath) throw { response: { status } }; return {}; });
+    show(<ApprovalsConsolePage />);
+    await waitFor(() => expect(screen.queryByText('جارٍ القراءة…')).not.toBeInTheDocument());
+    expect(screen.queryByText(/كلّ أدوات الوكيل الحسّاسة/)).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(/الموافقات/);
+  });
+  it('keeps the previous pending items read-only after a transient refresh failure, and hides them after authorization is lost', async () => {
+    let status = 200;
+    network(path => {
+      if (path !== pendingPath) return {};
+      if (status !== 200) throw { response: { status } };
+      return { pending: [{ ...pending, requested_by: '18' }], count: 1 };
+    });
+    const client = show(<ApprovalsConsolePage />);
+    await screen.findByText('test-tool');
+    expect(screen.getByRole('button', { name: 'اعتمِد' })).toBeEnabled();
+    status = 503;
+    await act(async () => { await client.invalidateQueries({ queryKey: ['pending-agent-approvals'] }); });
+    await screen.findByRole('alert');
+    expect(screen.getByText('test-tool')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'اعتمِد' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'ارفض' })).toBeDisabled();
+    status = 403;
+    await act(async () => { await client.invalidateQueries({ queryKey: ['pending-agent-approvals'] }); });
+    await waitFor(() => expect(screen.queryByText('test-tool')).not.toBeInTheDocument());
+  });
+  it('lets an expert review agent tools without exposing management decisions or approving their own request', async () => {
+    session('expert'); network(() => ({ pending: [pending], count: 1 }));
+    show(<ApprovalsConsolePage />);
+    expect(canAccess('expert', 'approvals-console')).toBe(true);
+    await screen.findByText('test-tool');
+    expect(screen.getByRole('button', { name: 'اعتمِد' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'ارفض' })).toBeEnabled();
+    expect(screen.queryByText(/مرشّحات القرار بانتظار المراجعة/)).not.toBeInTheDocument();
+  });
+  it('reloads pending approvals under a different tenant before offering actions', async () => {
+    network(path => path === pendingPath ? { pending: [{ ...pending, tool: `tool-${useAuthStore.getState().tenantId}` }], count: 1 } : {});
+    show(<ApprovalsConsolePage />);
+    await screen.findByText('tool-A');
+    act(() => session('owner', 'B', 19));
+    expect(screen.queryByText('tool-A')).not.toBeInTheDocument();
+    await screen.findByText('tool-B');
+  });
+  it.each([['owner', true], ['farmer', false]] as const)('shows no self-approval in chat for %s', async (role, mayDeny) => {
+    session(role); network(); const post = await ask();
+    expect(screen.getByTestId('ai-approval-approve')).toBeDisabled();
+    const deny = screen.getByTestId('ai-approval-deny') as HTMLButtonElement;
+    expect(deny.disabled).toBe(!mayDeny);
+    await act(async () => { fireEvent.click(deny); });
+    if (mayDeny) {
+      expect(post).toHaveBeenLastCalledWith('/api/ai-agronomist/approvals/deny', { approval: pending, reason: 'denied_by_user' });
+    } else {
+      expect(post).toHaveBeenCalledTimes(1);
+    }
+  });
+});

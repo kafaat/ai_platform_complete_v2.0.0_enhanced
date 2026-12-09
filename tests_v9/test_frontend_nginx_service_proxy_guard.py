@@ -9,8 +9,8 @@
 هذا الحارس يُثبّت الإصلاح في CI:
   • المسارات الخمسة موجودة و**تسبق** catch-all `location /api/`.
   • أهداف proxy_pass تطابق تحويلات `nginx.v9.conf` (مصدر الحقيقة للإنتاج).
-  • `auth_request` مسموح **حصراً** في بوّابة الراستر (`/api/raster/` + `/_auth_verify`)
-    — بلاطات <img> للحزمة الإنتاجية تحتاج عقد الهوية الموثّق — ومحظور في بقيّة الوكلاء.
+  • `auth_request` محصور في البوّابات المصادقة المحدّدة في هذا الحارس، ومنها
+    الراستر والمستشار وRAG ومسارات تشخيصهما، مع إلزام التحقّق في كلّ بوّابة محدّدة.
   • `/api/raster/` ما زال موجوداً وقبل catch-all.
 
 مسح ساكن لملفّ الإعداد — لا تشغيل nginx.
@@ -103,6 +103,16 @@ def test_auth_request_only_in_authenticated_dev_gateways():
     ai_span = _block_span(src, "location ^~ /api/ai-agronomist/")
     rag_span = _block_span(src, "location ^~ /api/rag/")
     tts_span = _block_span(src, "location ^~ /tts/")
+    diagnostic_spans = {
+        header: _block_span(src, header)
+        for header in (
+            "location = /api/ai-agronomist/readyz {",
+            "location = /api/ai-agronomist/metrics {",
+            "location = /api/ai-agronomist/healthz/ai-provider {",
+            "location = /api/rag/readyz {",
+            "location = /api/rag/metrics {",
+        )
+    }
     # W0-09 (web-1/deploy-4/deploy-11): blocks ported from nginx.v9.conf, each behind auth.
     ported_spans = {
         header: _block_span(src, header)
@@ -124,15 +134,16 @@ def test_auth_request_only_in_authenticated_dev_gateways():
             or (ai_span[0] <= pos < ai_span[1])
             or (rag_span[0] <= pos < rag_span[1])
             or (tts_span[0] <= pos < tts_span[1])
+            or any(a <= pos < b for a, b in diagnostic_spans.values())
             or any(a <= pos < b for a, b in ported_spans.values())
         )
 
     offenders = []
-    for ln in src.splitlines():
-        if ln.strip().startswith("#") or "auth_request" not in ln:
-            continue
-        if not _allowed(src.index(ln)):
+    pos = 0
+    for ln in src.splitlines(keepends=True):
+        if not ln.lstrip().startswith("#") and "auth_request" in ln and not _allowed(pos):
             offenders.append(ln.strip())
+        pos += len(ln)
     assert not offenders, f"auth_request خارج البوابات المصادقة المعلنة: {offenders}"
     # الاتجاه العكسيّ: كلا البوّابتين يجب أن تحملا auth_request فعلاً (لا تليين صامت)،
     # وبوّابة RS-9 يجب ألّا تمرّر X-Tenant-Id من العميل أبداً.
@@ -153,6 +164,11 @@ def test_auth_request_only_in_authenticated_dev_gateways():
         assert "$http_x_tenant_id" not in block
         assert 'proxy_set_header X-Agent-Token "";' in block
         assert "auth_request_set" in block
+    for header, (start, end) in diagnostic_spans.items():
+        block = src[start:end]
+        assert "auth_request /_auth_verify;" in block, f"{header} is not authenticated"
+        assert "proxy_pass_request_headers off;" in block, f"{header} forwards caller headers"
+        assert 'proxy_set_header Cookie "";' in block, f"{header} does not strip cookies"
     for header, span in ported_spans.items():
         if header == "location = /_auth_edge_sign":
             continue

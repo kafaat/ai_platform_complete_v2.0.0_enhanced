@@ -217,13 +217,21 @@ class _ReplyMeta extends StatelessWidget {
               children: [
                 for (final s in reply.evidenceSources)
                   StatusChip(
-                    label: s.available
+                    label: s.resultStatus == 'held_for_review'
+                        ? '${s.labelAr} · مراجع معلّقة للمراجعة${s.heldCount == null ? '' : ': ${s.heldCount}'}'
+                        : s.available
                         ? (s.count != null
                               ? '${s.labelAr} · ${s.count}'
                               : s.labelAr)
                         : '${s.labelAr} · غير متاح',
-                    tone: s.available ? StatusTone.info : StatusTone.neutral,
-                    icon: s.available
+                    tone: s.resultStatus == 'held_for_review'
+                        ? StatusTone.warning
+                        : s.available
+                        ? StatusTone.info
+                        : StatusTone.neutral,
+                    icon: s.resultStatus == 'held_for_review'
+                        ? Icons.warning_amber_outlined
+                        : s.available
                         ? Icons.check_circle_outline
                         : Icons.remove_circle_outline,
                   ),

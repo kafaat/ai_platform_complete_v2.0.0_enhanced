@@ -13,6 +13,7 @@ export interface PendingAgentApproval {
   capability?: string;
   tenant_id?: string;
   requested_at?: string;
+  requested_by?: string | null;
 }
 
 export interface PendingApprovalsResponse {
