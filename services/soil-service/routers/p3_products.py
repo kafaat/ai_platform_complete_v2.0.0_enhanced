@@ -245,7 +245,23 @@ async def economics(
             if evidence is not None
             else "reclamation-economics-owner-drainage-v1"
         )
+    # An owner gypsum estimate does not establish that drainage is unnecessary.
+    # Preserve manual planning only when the caller explicitly supplies the assumption.
+    if (
+        evidence is not None
+        and drainage_evidence is None
+        and "drainage_required" not in payload.model_fields_set
+    ):
+        raise HTTPException(409, "drainage assessment or explicit planning assumption required")
     p = build_reclamation_economics(effective)
+    if evidence is not None and drainage_evidence is None:
+        p.provenance["drainage_cost_basis"] = {
+            "source": "caller_asserted",
+            "drainage_required": effective.drainage_required,
+            "input_quality": "caller_supplied_unverified",
+            "execution_authorized": False,
+            "local_compliance_evaluated": False,
+        }
     if evidence is not None:
         p.provenance["gypsum_quantity_source"] = evidence
     if drainage_evidence is not None:
