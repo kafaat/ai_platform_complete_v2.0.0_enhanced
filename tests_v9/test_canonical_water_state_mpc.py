@@ -567,7 +567,9 @@ def _provider_daily(n, *, with_rh=True, with_mean_wind=True):
         "precipitation_sum": [0.0] * n,
         "et0_fao_evapotranspiration": [6.1] * n,
         "wind_speed_10m_max": [36.0] * n,  # كم/س ⇒ 10 م/ث — القصوى، لا تُستعمَل
-        "shortwave_radiation_sum": [24.0] * n,
+        # This RH/wind witness needs radiation below the clear-sky limit at
+        # the fixture's latitude/elevation throughout the provider calendar.
+        "shortwave_radiation_sum": [20.0] * n,
     }
     if with_rh:
         daily["relative_humidity_2m_mean"] = [40.0] * n

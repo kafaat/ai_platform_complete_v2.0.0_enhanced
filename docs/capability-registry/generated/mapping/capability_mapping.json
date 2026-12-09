@@ -84651,17 +84651,17 @@
         {
           "source": "services/weather-service/canonical_weather_state.py",
           "kind": "import",
-          "line": 586
+          "line": 588
         },
         {
           "source": "services/weather-service/et0.py",
           "kind": "import",
-          "line": 587
+          "line": 589
         },
         {
           "source": "services/weather-service/open_meteo.py",
           "kind": "import",
-          "line": 588
+          "line": 590
         }
       ],
       "unresolved": [
@@ -84746,47 +84746,47 @@
           "import": "api.canonical_water_state"
         },
         {
-          "line": 583,
+          "line": 585,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 619,
+          "line": 621,
           "import": "api.canonical_water_state"
         },
         {
-          "line": 676,
+          "line": 678,
           "import": "api.routers.irrigation_mpc"
         },
         {
-          "line": 685,
+          "line": 687,
           "import": "api.routers.irrigation_mpc"
         },
         {
-          "line": 700,
+          "line": 702,
           "import": "api.routers.irrigation_mpc"
         },
         {
-          "line": 749,
+          "line": 751,
           "import": "api.routers.irrigation_mpc"
         },
         {
-          "line": 794,
+          "line": 796,
           "import": "api"
         },
         {
-          "line": 843,
+          "line": 845,
           "import": "api.routers.irrigation_mpc"
         },
         {
-          "line": 939,
+          "line": 941,
           "import": "api"
         },
         {
-          "line": 962,
+          "line": 964,
           "import": "api.routers.irrigation_mpc"
         },
         {
-          "line": 1006,
+          "line": 1008,
           "import": "api.canonical_water_state"
         }
       ]
