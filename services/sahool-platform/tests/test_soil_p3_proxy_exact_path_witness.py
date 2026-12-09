@@ -20,6 +20,8 @@ pytestmark = pytest.mark.unit
         "v1/fields/f1/soil/reclamation-economics-draft",
         "v1/fields/f1/soil/drainage-assessment/raw",
         "v1/fields/f1/soil/reclamation-assessmentx",
+        # Lab 1795-v1 P05: the field segment must stay a single path segment.
+        "v1/fields/f1/x/soil/reclamation-economics",
     ],
 )
 def test_suffixed_p3_paths_never_receive_a_service_token(monkeypatch, path):
