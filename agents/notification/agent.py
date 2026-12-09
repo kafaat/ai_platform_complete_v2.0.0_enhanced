@@ -908,6 +908,14 @@ async def ws_notifications(websocket: WebSocket):
         await websocket.close(code=1008, reason="Max connections reached")
         return
 
+    # The web client (frontend/src/services/websocket.ts AUTH_ACK_TYPES) waits for an
+    # explicit acknowledgement before it marks the channel authenticated and flushes its
+    # outbox; it is sent only after the JWT check and the connection limit both pass.
+    try:
+        await websocket.send_json({"type": "auth_ok"})
+    except Exception:
+        await manager.disconnect(verified_user_id, websocket)
+        return
     logger.info(f"WS connected: user={verified_user_id} tenant={tenant_id}")
     await _ws_receive_loop(websocket, verified_user_id)
 

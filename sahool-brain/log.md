@@ -11569,3 +11569,10 @@ The full local unit run exposed two additional test defects. The requirements co
 - **المنجز التوثيقي:** ربط الملاحظات الثلاث عشرة بهويات قانونية في `gaps/registry.md`؛ استعمال هويات F03 وF04 وF06–F08 القائمة، وإضافة ثماني هويات محددة للبقية بعد فحص السجل. جدول التحويل لا يضيف حالات مكررة. بقيت حالات المصدر القديمة والتأريخ محفوظة.
 - **القبول:** الهويات الجديدة open لأن شروطها التشغيلية لم تُقَس؛ حالات F06–F08 المصدرية لا تتحول إلى `verified`. تبقى موافقات المختصين والمراجع المعتمدة والملف المطابق للمجموعة الحية والشواهد الـ73 متطلبات مستقلة. المرجع `docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md`.
 - **F03:** ربط إعداد الملف توصيل اختياري محلي، معطّل افتراضيًا، تحت `REPORT3-RAG-05-01`؛ لا توليد لإيصال اعتماد ولا تغيير سلطة استرجاع. يظل القبول الحي مفتوحًا، والتكافؤ ضمن `SAHOOL-AI-RAG-LIVE-001`. تفاصيل الربط `docs/runbooks/RAG_VERSIONED_REINDEX.md` وشاهده `tests_v9/test_rag_profile_deployment_wiring.py`. تُنسب نتائج الاختبارات الجديدة إلى إيصالاتها بعد اكتمالها؛ هذا السطر ليس إيصال اختبار.
+
+## 2026-12-09 — بقايا التكامل بعد #1790 وتقرير أثر #1752
+
+- **الكود:** إرسال `auth_ok` من وكيل الإشعارات بعد التحقق (`agents/notification/agent.py`)؛ مسار `/api/rag/healthz` الدقيق إلى جذر الخدمة في البوابات الثلاث (`nginx/nginx.v9.conf` و`helm/sahool/files/gateway/routes.conf` و`frontend/nginx.conf`)؛ رسالة واضحة عند تشغيل `rag_live_parity_probe.py` عبر stdin دون `--contract-sha256`.
+- **الشواهد:** `tests_v9/test_notification_ws_auth_ack.py` و`tests_v9/test_rag_healthz_gateway_alias.py` واختبار stdin في `tests_v9/test_rag_live_parity_probe.py`؛ أُسقط كل منها بحذف إصلاحه ثم أعيد.
+- **السجل:** ثلاث هويات جديدة: `NOTIFICATION-WS-AUTH-ACK-NOT-SENT-01` (fixed برمجيًا) و`SOIL-P5-PRODUCTION-CERTIFICATION-HAS-NO-PRODUCER-CALLER-01` و`AGRONOMIST-PENDING-APPROVALS-READ-NOT-ROLE-GATED-01` (open). فجوتا واجهة المراجعة وRAW والمهلة الشاملة مسجلتان من قبل (`CALIBRATION-REVIEW-AND-FIELD-RAW-ACTIVATION-HAVE-NO-UI-01`، `AGRONOMIST-NO-END-TO-END-GENERATION-DEADLINE-01`) فلم تتكررا.
+- **القبول:** لا قياس حي؛ الفرع `claude/integration-followups-20261209`.
