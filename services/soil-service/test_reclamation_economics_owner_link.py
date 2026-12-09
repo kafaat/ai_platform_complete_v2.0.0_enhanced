@@ -1,0 +1,172 @@
+"""P3 planning-only linkage: the soil owner supplies the gypsum quantity."""
+import asyncio
+from unittest.mock import AsyncMock
+
+import pytest
+import p3_products as owner
+
+from shared.contracts.soil.p3 import ReclamationEconomicsRequest
+
+
+def _request(**overrides):
+    return ReclamationEconomicsRequest(
+        **{
+            "tenant_id": "tenant-a",
+            "field_id": "pivot-a",
+            "area_ha": 50,
+            "water_cost_per_m3": 0.1,
+            "energy_cost_per_kwh": 0.2,
+            "gypsum_cost_per_tonne": 120,
+            "drainage_cost_per_ha": 1000,
+            "leveling_cost_per_ha": 300,
+            "stone_removal_cost_per_ha": 200,
+            "expected_annual_margin_per_ha": 800,
+            "expected_reclamation_assessment_id": "rap-a",
+            **overrides,
+        }
+    )
+
+
+def _assessment():
+    return {
+        "product_id": "rap-a",
+        "tenant_id": "tenant-a",
+        "field_id": "pivot-a",
+        "assessment_version": "reclamation-v1+gypsum-scenario.v1",
+        "geometry_hash": "geometry-a",
+        "provenance": {
+            "gypsum_scenario": {
+                "status": "estimated",
+                "estimate": {"gypsum_t_per_ha": 2.5},
+                "input_basis": "synthetic",
+                "source_ref": "synthetic:sample-a",
+                "input_quality": "caller_supplied_unverified",
+                "execution_authorized": False,
+                "local_compliance_evaluated": False,
+            }
+        },
+    }
+
+
+def test_uses_owner_quantity_and_preserves_planning_only_semantics():
+    req = _request()
+    bound, evidence = owner.bind_reclamation_gypsum(req, _assessment())
+    assert req.gypsum_t_per_ha == 0
+    assert bound.gypsum_t_per_ha == 2.5
+    assert evidence["product_id"] == "rap-a"
+    assert evidence["execution_authorized"] is False
+    assert evidence["local_compliance_evaluated"] is False
+    assert owner.build_reclamation_economics(bound).scenarios[-1].capex == 15000
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"product_id": "rap-b"},
+        {"tenant_id": "tenant-b"},
+        {"field_id": "pivot-b"},
+        {"geometry_hash": ""},
+        {"assessment_version": ""},
+    ],
+)
+def test_rejects_mismatched_assessment(override):
+    with pytest.raises(ValueError):
+        owner.bind_reclamation_gypsum(_request(), {**_assessment(), **override})
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"status": "not_evaluated"},
+        {"estimate": None},
+        {"estimate": {"gypsum_t_per_ha": True}},
+        {"estimate": {"gypsum_t_per_ha": -1}},
+        {"estimate": {"gypsum_t_per_ha": float("nan")}},
+        {"execution_authorized": True},
+        {"local_compliance_evaluated": True},
+        {"source_ref": ""},
+    ],
+)
+def test_rejects_unusable_scenario(override):
+    assessment = _assessment()
+    assessment["provenance"]["gypsum_scenario"].update(override)
+    with pytest.raises(ValueError):
+        owner.bind_reclamation_gypsum(_request(), assessment)
+
+
+def test_missing_source_and_manual_conflict():
+    with pytest.raises(ValueError):
+        owner.bind_reclamation_gypsum(_request(), None)
+    with pytest.raises(ValueError):
+        owner.bind_reclamation_gypsum(_request(gypsum_t_per_ha=0), _assessment())
+
+
+def test_zero_is_valid_when_explicitly_estimated():
+    assessment = _assessment()
+    assessment["provenance"]["gypsum_scenario"]["estimate"]["gypsum_t_per_ha"] = 0
+    bound, evidence = owner.bind_reclamation_gypsum(_request(), assessment)
+    assert bound.gypsum_t_per_ha == evidence["gypsum_t_per_ha"] == 0
+
+
+def test_owner_route_reads_scoped_assessment_and_costs_exact_quantity(monkeypatch):
+    from routers import p3_products as routes
+
+    pool = object()
+    monkeypatch.setattr(routes.main, "_pool", pool)
+    monkeypatch.setattr(routes, "_scope", AsyncMock(return_value="tenant-a"))
+    latest = AsyncMock(return_value=_assessment())
+    save = AsyncMock(return_value={"saved": True})
+    monkeypatch.setattr(routes.p3_store, "latest", latest)
+    monkeypatch.setattr(routes.p3_store, "save", save)
+    assert asyncio.run(routes.economics("pivot-a", _request(), "token")) == {"saved": True}
+    latest.assert_awaited_once_with(
+        pool, table="soil_reclamation_assessments", tenant_id="tenant-a", field_id="pivot-a"
+    )
+    kwargs = save.await_args.kwargs
+    assert kwargs["tenant_id"] == "tenant-a"
+    assert kwargs["field_id"] == "pivot-a"
+    assert kwargs["version"] == "reclamation-economics-owner-gypsum-v1"
+    assert kwargs["payload"]["scenarios"][-1]["capex"] == 15000
+    source = kwargs["payload"]["provenance"]["gypsum_quantity_source"]
+    assert source["assessment_content_digest"] == routes._identity(_assessment())
+    assert source["execution_authorized"] is False
+    first_identity = kwargs["identity_hash"]
+    changed = _assessment()
+    changed["provenance"]["gypsum_scenario"]["estimate"]["gypsum_t_per_ha"] = 3
+    latest.return_value = changed
+    asyncio.run(routes.economics("pivot-a", _request(), "token"))
+    assert save.await_args.kwargs["identity_hash"] != first_identity
+
+
+def test_owner_route_rejects_stale_assessment_without_save(monkeypatch):
+    from fastapi import HTTPException
+    from routers import p3_products as routes
+
+    monkeypatch.setattr(routes.main, "_pool", object())
+    monkeypatch.setattr(routes, "_scope", AsyncMock(return_value="tenant-a"))
+    monkeypatch.setattr(routes.p3_store, "latest", AsyncMock(return_value=None))
+    save = AsyncMock()
+    monkeypatch.setattr(routes.p3_store, "save", save)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(routes.economics("pivot-a", _request(), "token"))
+    assert exc.value.status_code == 409
+    save.assert_not_awaited()
+
+
+def test_manual_route_preserves_legacy_identity_without_owner_lookup(monkeypatch):
+    from routers import p3_products as routes
+
+    monkeypatch.setattr(routes.main, "_pool", object())
+    monkeypatch.setattr(routes, "_scope", AsyncMock(return_value="tenant-a"))
+    latest = AsyncMock()
+    save = AsyncMock()
+    monkeypatch.setattr(routes.p3_store, "latest", latest)
+    monkeypatch.setattr(routes.p3_store, "save", save)
+    req = _request(expected_reclamation_assessment_id=None, gypsum_t_per_ha=2)
+    asyncio.run(routes.economics("pivot-a", req, "token"))
+    latest.assert_not_awaited()
+    kwargs = save.await_args.kwargs
+    assert kwargs["version"] == "reclamation-economics-v1"
+    assert kwargs["identity_hash"] == routes._identity(req.model_dump(mode="json"))
+    assert "expected_reclamation_assessment_id" not in req.model_dump(mode="json")
+    assert kwargs["payload"]["scenarios"][-1]["capex"] == 12000
