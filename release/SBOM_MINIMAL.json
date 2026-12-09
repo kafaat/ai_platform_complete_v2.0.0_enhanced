@@ -3905,7 +3905,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b56086a758be3ac93bd1dc51d0eaab8e31d9d25b476df6a59f7b8b08d68585f3"
+          "content": "b16c9d3cd3cb7a4abb593462cdd78865dd502c061df50adfcad02dca483d075e"
         }
       ],
       "name": "frontend/src/lib/advisorEvidence.test.ts",
@@ -6159,6 +6159,16 @@
         }
       ],
       "name": "frontend/src/sections/ApprovalsConsolePage.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f65c79af32fb7213fec5b611a8dee4d80d202ae7897e5223e38c526911c8fc9f"
+        }
+      ],
+      "name": "frontend/src/sections/ApprovalsConsoleRoleGating.behavior.test.tsx",
       "type": "file"
     },
     {

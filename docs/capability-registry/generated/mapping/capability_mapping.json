@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8007,
+    "files_scanned": 8009,
     "files_by_kind": {
       "backend": 1335,
       "database": 388,
       "governance": 92,
       "mobile": 427,
       "other": 2293,
-      "tests": 2867,
-      "web": 605
+      "tests": 2868,
+      "web": 606
     },
-    "unmapped_artifacts": 3810,
+    "unmapped_artifacts": 3812,
     "ambiguous_artifacts": 278,
     "files_by_reading": {
-      "python_functional": 4385,
-      "raw": 3622
+      "python_functional": 4386,
+      "raw": 3623
     },
-    "test_dependency_files": 2205,
-    "test_dependency_edges": 6146,
-    "test_dependency_bounded_files": 1283,
+    "test_dependency_files": 2206,
+    "test_dependency_edges": 6147,
+    "test_dependency_bounded_files": 1284,
     "test_dependency_unresolved_relations": 604
   },
   "capabilities": [
@@ -36632,6 +36632,10 @@
       "kind": "web"
     },
     {
+      "path": "frontend/src/sections/ApprovalsConsoleRoleGating.behavior.test.tsx",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/sections/CalibrationPage.tsx",
       "kind": "web"
     },
@@ -46193,6 +46197,10 @@
     },
     {
       "path": "tests_v9/test_advisory_dependency_http_error_sanitization.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_advisory_envelope_edge_survivors.py",
       "kind": "tests"
     },
     {
@@ -80539,6 +80547,19 @@
           "source": "services/ai_agronomist/ai_evidence_runtime.py",
           "kind": "import",
           "line": 36
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_advisory_envelope_edge_survivors.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/ai_agronomist/advisory_contract.py",
+          "kind": "import",
+          "line": 17
         }
       ],
       "unresolved": []
