@@ -11,6 +11,8 @@ from fastapi import APIRouter, Header, HTTPException
 from p3_products import (
     AnalogCohortConflict,
     DrainageNeedConflict,
+    bind_reclamation_drainage,
+    bind_reclamation_gypsum,
     build_analog_field_product,
     build_drainage_assessment,
     build_mobile_visual_observation,
@@ -56,6 +58,11 @@ async def _scope(field_id, payload, token):
 def _identity(payload):
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()
     return hashlib.sha256(raw).hexdigest()
+
+
+def _drainage_snapshot_digest(assessment):
+    # The owner may refresh generated_at on replay without changing the assessed evidence.
+    return _identity({key: value for key, value in assessment.items() if key != "generated_at"})
 
 
 @router.post("/v1/fields/{field_id}/soil/mobile-images/analyze", status_code=201)
@@ -138,6 +145,10 @@ async def reclamation(
         drainage_provenance = reconcile_reclamation_drainage_need(payload.drainage_need, stored)
     except DrainageNeedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+    if stored is not None:
+        drainage_provenance["drainage_assessment_snapshot_digest"] = _drainage_snapshot_digest(
+            stored
+        )
     p = build_reclamation_assessment(payload)
     p.provenance.update(drainage_provenance)
     identity_payload = payload.model_dump(mode="json")
@@ -169,7 +180,99 @@ async def economics(
     field_id: str, payload: ReclamationEconomicsRequest, x_agent_token: str = Header(None)
 ):
     t = await _scope(field_id, payload, x_agent_token)
-    p = build_reclamation_economics(payload)
+    effective = payload
+    identity = payload.model_dump(mode="json")
+    version = "reclamation-economics-v1"
+    evidence = None
+    if payload.expected_reclamation_assessment_id is not None:
+        stored = await p3_store.latest(
+            main._pool, table="soil_reclamation_assessments", tenant_id=t, field_id=field_id
+        )
+        try:
+            effective, evidence = bind_reclamation_gypsum(payload, stored)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        evidence["assessment_content_digest"] = _drainage_snapshot_digest(stored)
+        evidence["assessment_content_digest_scheme"] = "assessment-snapshot-v1"
+        identity = {
+            "request": identity,
+            "assessment_content_digest": evidence["assessment_content_digest"],
+        }
+        version = "reclamation-economics-owner-gypsum-v1"
+    drainage_evidence = None
+    if evidence is not None and effective.expected_drainage_assessment_id is None:
+        # Owner gypsum evidence can depend on a stored drainage decision. Follow
+        # that exact source rather than silently pricing drainage as zero.
+        reclamation_provenance = stored["provenance"]
+        if reclamation_provenance.get("drainage_need_source") == "stored_drainage_assessment":
+            drainage_id = reclamation_provenance.get("drainage_assessment_product_id")
+            if not isinstance(drainage_id, str) or not drainage_id.strip():
+                raise HTTPException(
+                    409, "re-run reclamation assessment against the drainage assessment"
+                )
+            effective = effective.model_copy(
+                update={"expected_drainage_assessment_id": drainage_id}
+            )
+    if effective.expected_drainage_assessment_id is not None:
+        stored_drainage = await p3_store.latest(
+            main._pool, table="soil_drainage_assessments", tenant_id=t, field_id=field_id
+        )
+        try:
+            effective, drainage_evidence = bind_reclamation_drainage(effective, stored_drainage)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        snapshot_digest = _drainage_snapshot_digest(stored_drainage)
+        if evidence is not None:
+            if evidence["geometry_hash"] != drainage_evidence["geometry_hash"]:
+                raise HTTPException(409, "reclamation and drainage assessment geometry mismatch")
+            # Both products may be latest for this field but belong to different assessment chains.
+            reclamation_provenance = stored.get("provenance")
+            if (
+                not isinstance(reclamation_provenance, dict)
+                or reclamation_provenance.get("drainage_need_source")
+                != "stored_drainage_assessment"
+                or reclamation_provenance.get("drainage_assessment_product_id")
+                != drainage_evidence["product_id"]
+                or reclamation_provenance.get("drainage_assessment_snapshot_digest")
+                != snapshot_digest
+            ):
+                raise HTTPException(
+                    409, "re-run reclamation assessment against the selected drainage assessment"
+                )
+            evidence["drainage_assessment_product_id"] = drainage_evidence["product_id"]
+            evidence["drainage_assessment_snapshot_digest"] = snapshot_digest
+        drainage_evidence["assessment_content_digest"] = snapshot_digest
+        drainage_evidence["assessment_content_digest_scheme"] = "assessment-snapshot-v1"
+        identity = {
+            "request_with_gypsum_source": identity,
+            "drainage_assessment_content_digest": drainage_evidence["assessment_content_digest"],
+        }
+        version = (
+            "reclamation-economics-owner-gypsum-drainage-v1"
+            if evidence is not None
+            else "reclamation-economics-owner-drainage-v1"
+        )
+    # An owner gypsum estimate does not establish that drainage is unnecessary.
+    # Preserve manual planning only when the caller explicitly supplies the assumption.
+    if (
+        evidence is not None
+        and drainage_evidence is None
+        and "drainage_required" not in payload.model_fields_set
+    ):
+        raise HTTPException(409, "drainage assessment or explicit planning assumption required")
+    p = build_reclamation_economics(effective)
+    if evidence is not None and drainage_evidence is None:
+        p.provenance["drainage_cost_basis"] = {
+            "source": "caller_asserted",
+            "drainage_required": effective.drainage_required,
+            "input_quality": "caller_supplied_unverified",
+            "execution_authorized": False,
+            "local_compliance_evaluated": False,
+        }
+    if evidence is not None:
+        p.provenance["gypsum_quantity_source"] = evidence
+    if drainage_evidence is not None:
+        p.provenance["drainage_quantity_source"] = drainage_evidence
     return await p3_store.save(
         main._pool,
         table="soil_reclamation_economics",
@@ -178,8 +281,8 @@ async def economics(
         tenant_id=t,
         field_id=field_id,
         product_type="reclamation_economics",
-        version="reclamation-economics-v1",
-        identity_hash=_identity(payload.model_dump(mode="json")),
+        version=version,
+        identity_hash=_identity(identity),
         payload=p.model_dump(mode="json"),
     )
 
@@ -227,6 +330,48 @@ async def get_reclamation(field_id: str, x_agent_token: str = Header(None)):
 
 @router.get("/v1/fields/{field_id}/soil/reclamation-economics")
 async def get_economics(field_id: str, x_agent_token: str = Header(None)):
-    return await _current(
+    out = await _current(
         field_id, x_agent_token, "soil_reclamation_economics", "reclamation economics not found"
     )
+    provenance = out.get("provenance")
+    if not isinstance(provenance, dict):
+        return out
+    tenant = _tenant()
+    readback = {}
+    for key, table in (
+        ("gypsum_quantity_source", "soil_reclamation_assessments"),
+        ("drainage_quantity_source", "soil_drainage_assessments"),
+    ):
+        if key not in provenance:
+            continue
+        source = provenance[key]
+        if (
+            not isinstance(source, dict)
+            or not source.get("product_id")
+            or not source.get("assessment_content_digest")
+        ):
+            readback[key] = "unproven"
+            continue
+        scheme = source.get("assessment_content_digest_scheme", "full-payload-v1")
+        if scheme not in ("full-payload-v1", "assessment-snapshot-v1"):
+            readback[key] = "unproven"
+            continue
+        digest = _drainage_snapshot_digest if scheme == "assessment-snapshot-v1" else _identity
+        current = await p3_store.latest(
+            main._pool, table=table, tenant_id=tenant, field_id=field_id
+        )
+        if current is None:
+            readback[key] = "missing"
+        elif current.get("tenant_id") != tenant or current.get("field_id") != field_id:
+            readback[key] = "unproven"
+        elif (
+            current.get("product_id") != source["product_id"]
+            or digest(current) != source["assessment_content_digest"]
+        ):
+            readback[key] = "changed"
+        else:
+            readback[key] = "matched_at_read"
+    if not readback:
+        return out
+    # Historical result remains intact; these are separate, non-atomic owner reads.
+    return {**out, "provenance": {**provenance, "owner_source_readback": readback}}

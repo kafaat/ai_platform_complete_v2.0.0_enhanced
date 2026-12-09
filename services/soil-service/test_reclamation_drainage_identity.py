@@ -87,3 +87,17 @@ def test_conflicting_need_still_rejected(witness):
         invoke(assessment(need="combined"))
     assert exc.value.status_code == 409
     save.assert_not_called()
+
+
+def test_reclamation_binds_exact_drainage_snapshot_not_timestamp(witness):
+    invoke, _, _, route = witness
+    original = {**assessment(), "limitations": [], "generated_at": "2026-12-08T00:00:00Z"}
+    first = invoke(original)
+    expected = route._identity(
+        {key: value for key, value in original.items() if key != "generated_at"}
+    )
+    assert first["payload"]["provenance"]["drainage_assessment_snapshot_digest"] == expected
+    replay = invoke({**original, "generated_at": "2026-12-09T00:00:00Z"})
+    assert replay["identity_hash"] == first["identity_hash"]
+    changed = invoke({**original, "limitations": ["new_evidence"]})
+    assert changed["identity_hash"] != first["identity_hash"]
