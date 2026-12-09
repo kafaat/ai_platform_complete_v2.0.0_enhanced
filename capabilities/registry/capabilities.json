@@ -754,13 +754,13 @@
         "GET /api/v1/orchard/economics @ services/sahool-platform/api/routers/orchard.py:30",
         "GET /api/v1/registry/cost-profiles @ services/sahool-platform/api/routers/registry.py:68",
         "GET /internal/field-tasks/tasks/{task_id}/cost-trace @ services/field-management-service/fm_task_costs.py:147",
-        "GET /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:229",
+        "GET /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:301",
         "POST /api/v1/crop-twin/decision/profit-aware @ services/sahool-platform/api/routers/crop_twin.py:618",
         "POST /api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:121",
         "POST /api/v1/farm-ledger/budgets @ services/sahool-platform/api/routers/farm_operations_ledger.py:464",
         "POST /api/v1/scenario/economics @ services/sahool-platform/api/routers/scenario.py:141",
         "POST /internal/seasons/{season_id}/costs @ services/scout-ingest-service/season_api.py:624",
-        "POST /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:168"
+        "POST /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:179"
       ],
       "ui_consumers": [
         "frontend/src/sections/TasksPage.cost.test.tsx"
@@ -772,6 +772,7 @@
         "services/sahool-platform/tests/test_p2_6_platform_route_budget_reduction.py",
         "services/sahool-platform/tests/test_profit_aware_decision_endpoint.py",
         "services/sahool-platform/tests/test_water_cost_numeric_contract.py",
+        "services/soil-service/test_reclamation_economics_owner_link.py",
         "tests/architecture/test_platform_route_budget_guard.py",
         "tests_v9/test_aquifer_budget_live_pg.py",
         "tests_v9/test_aquifer_budget_unit.py",
@@ -828,7 +829,7 @@
           "path": "migrations/v293_aquifer_budget_authority.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=0, apis=15, tests=16, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=0, apis=15, tests=17, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -3769,8 +3770,8 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "GET /v1/fields/{field_id}/soil/drainage-assessment @ services/soil-service/routers/p3_products.py:215",
-        "POST /v1/fields/{field_id}/soil/drainage-assessment @ services/soil-service/routers/p3_products.py:106"
+        "GET /v1/fields/{field_id}/soil/drainage-assessment @ services/soil-service/routers/p3_products.py:287",
+        "POST /v1/fields/{field_id}/soil/drainage-assessment @ services/soil-service/routers/p3_products.py:113"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],

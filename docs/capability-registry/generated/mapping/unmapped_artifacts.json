@@ -10540,6 +10540,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/soil-service/test_reclamation_economics_owner_link.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/soil-service/test_soil_canonical_duplicate_identity.py",
     "kind": "tests"
   },
