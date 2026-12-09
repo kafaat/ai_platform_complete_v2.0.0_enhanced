@@ -197,7 +197,16 @@ async def economics(
         }
         version = "reclamation-economics-owner-gypsum-v1"
     drainage_evidence = None
-    if payload.expected_drainage_assessment_id is not None:
+    if evidence is not None and effective.expected_drainage_assessment_id is None:
+        # Owner gypsum evidence can depend on a stored drainage decision. Follow
+        # that exact source rather than silently pricing drainage as zero.
+        reclamation_provenance = stored["provenance"]
+        if reclamation_provenance.get("drainage_need_source") == "stored_drainage_assessment":
+            drainage_id = reclamation_provenance.get("drainage_assessment_product_id")
+            if not isinstance(drainage_id, str) or not drainage_id.strip():
+                raise HTTPException(409, "re-run reclamation assessment against the drainage assessment")
+            effective = effective.model_copy(update={"expected_drainage_assessment_id": drainage_id})
+    if effective.expected_drainage_assessment_id is not None:
         stored_drainage = await p3_store.latest(
             main._pool, table="soil_drainage_assessments", tenant_id=t, field_id=field_id
         )

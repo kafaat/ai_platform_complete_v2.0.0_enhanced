@@ -35,8 +35,7 @@ def _assessment():
         "assessment_version": "reclamation-v1+gypsum-scenario.v1",
         "geometry_hash": "geometry-a",
         "provenance": {
-            "drainage_need_source": "stored_drainage_assessment",
-            "drainage_assessment_product_id": "dap-a",
+            "drainage_need_source": "caller_asserted",
             "gypsum_scenario": {
                 "status": "estimated",
                 "estimate": {"gypsum_t_per_ha": 2.5},
@@ -249,6 +248,8 @@ def _linked_assessment(drainage=None):
 
     drainage = _drainage_assessment() if drainage is None else drainage
     reclamation = _assessment()
+    reclamation["provenance"]["drainage_need_source"] = "stored_drainage_assessment"
+    reclamation["provenance"]["drainage_assessment_product_id"] = drainage["product_id"]
     reclamation["provenance"]["drainage_assessment_snapshot_digest"] = routes._identity(
         {key: value for key, value in drainage.items() if key != "generated_at"}
     )
@@ -379,3 +380,56 @@ def test_combined_owner_route_accepts_timestamp_only_replay(monkeypatch):
         saved["payload"]["provenance"]["gypsum_quantity_source"]["drainage_assessment_snapshot_digest"]
         == reclamation["provenance"]["drainage_assessment_snapshot_digest"]
     )
+
+
+@pytest.mark.parametrize(
+    "kind",
+    ["automatic", "stale", "changed", "missing", "manual_override", "other_tenant", "unresolved"],
+)
+def test_gypsum_route_follows_owner_drainage_dependency(monkeypatch, kind):
+    from unittest.mock import Mock
+
+    from fastapi import HTTPException
+    from routers import p3_products as routes
+
+    drainage = _drainage_assessment()
+    reclamation = _linked_assessment(drainage)
+    req = _request()
+    if kind == "stale":
+        drainage["product_id"] = "dap-old"
+    elif kind == "changed":
+        drainage["drainage_need"] = "combined"
+    elif kind == "missing":
+        reclamation["provenance"].pop("drainage_assessment_product_id")
+    elif kind == "manual_override":
+        req = _request(drainage_required=False)
+    elif kind == "other_tenant":
+        drainage["tenant_id"] = "tenant-b"
+    elif kind == "unresolved":
+        drainage["drainage_need"] = "monitor"
+    monkeypatch.setattr(routes.main, "_pool", object())
+    monkeypatch.setattr(routes, "_scope", AsyncMock(return_value="tenant-a"))
+    latest = AsyncMock(side_effect=[reclamation, drainage])
+    save = AsyncMock()
+    calculate = Mock(wraps=owner.build_reclamation_economics)
+    monkeypatch.setattr(routes.p3_store, "latest", latest)
+    monkeypatch.setattr(routes.p3_store, "save", save)
+    monkeypatch.setattr(routes, "build_reclamation_economics", calculate)
+    if kind != "automatic":
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(routes.economics("pivot-a", req, "token"))
+        assert exc.value.status_code == 409
+        calculate.assert_not_called()
+        save.assert_not_awaited()
+        return
+    asyncio.run(routes.economics("pivot-a", req, "token"))
+    assert latest.await_count == 2
+    assert all(
+        call.kwargs["tenant_id"] == "tenant-a" and call.kwargs["field_id"] == "pivot-a"
+        for call in latest.await_args_list
+    )
+    assert calculate.call_args.args[0].drainage_required is True
+    saved = save.await_args.kwargs
+    assert saved["version"] == "reclamation-economics-owner-gypsum-drainage-v1"
+    assert saved["payload"]["scenarios"][-1]["capex"] == 65000
+    assert saved["payload"]["provenance"]["drainage_quantity_source"]["product_id"] == "dap-a"
