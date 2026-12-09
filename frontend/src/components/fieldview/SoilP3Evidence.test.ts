@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { scopedP3Evidence, scopedReclamationEconomics, scopedReferenceProfile, reclamationOwnerSourceStatus } from './SoilP3Evidence';
+import { scopedP3Evidence, scopedReclamationEconomics, scopedReferenceProfile, reclamationOwnerSourceStatus, reclamationDrainageCostBasis } from './SoilP3Evidence';
 
 describe('stored P3 evidence scope', () => {
   const assessment = { product_id: 'synthetic-p3', tenant_id: 'a', field_id: 'f' };
@@ -129,4 +129,32 @@ describe('owner reclamation economics source readback', () => {
       }
     });
   }
+});
+
+describe('stored drainage cost basis in the economics card', () => {
+  const manual = { source: 'caller_asserted', input_quality: 'caller_supplied_unverified',
+    execution_authorized: false, local_compliance_evaluated: false, drainage_required: false };
+  const source = { cost_basis: 'caller_supplied_allowance_per_hectare', product_id: 'dap-a',
+    engineering_design: false, requires_field_verification: true, execution_authorized: false,
+    local_compliance_evaluated: false, drainage_required: true };
+  const unknown = 'أساس تكلفة الصرف غير مثبت؛ لا يُستنتج من التكلفة الصفرية عدم الحاجة للصرف';
+  const cases: [Record<string, unknown>, string][] = [
+    [{ drainage_cost_basis: manual }, 'عدم احتساب مخصص الصرف افتراض تخطيطي غير متحقق منه، وليس إثباتًا لعدم الحاجة للصرف'],
+    [{ drainage_cost_basis: { ...manual, drainage_required: true } }, 'مخصص الصرف مبني على افتراض تخطيطي غير متحقق منه'],
+    [{ drainage_quantity_source: source }, 'مخصص تكلفة الصرف مستند إلى تقييم محفوظ وأسعار مقدمة من المستدعي — يتطلب تحققًا ميدانيًا'],
+    [{ drainage_quantity_source: { ...source, drainage_required: false } }, 'عدم احتساب مخصص الصرف مستند إلى تقييم محفوظ — يتطلب تحققًا ميدانيًا'],
+    [{}, unknown],
+    [{ drainage_cost_basis: { ...manual, drainage_required: 'false' } }, unknown],
+    [{ drainage_cost_basis: { ...manual, execution_authorized: true } }, unknown],
+    [{ drainage_quantity_source: { ...source, requires_field_verification: false } }, unknown],
+    [{ drainage_quantity_source: source, drainage_cost_basis: manual }, unknown],
+    [{ drainage_quantity_source: null, drainage_cost_basis: manual }, unknown],
+    [{ drainage_quantity_source: { ...source, product_id: '' } }, unknown],
+    [{ drainage_cost_basis: { ...manual, local_compliance_evaluated: true } }, unknown],
+  ];
+  cases.forEach(([provenance, expected], index) => {
+    it('reports the historical planning basis without asserting approval: ' + index, () => {
+      expect(reclamationDrainageCostBasis({ provenance })).toBe(expected);
+    });
+  });
 });
