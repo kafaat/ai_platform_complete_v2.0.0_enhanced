@@ -390,9 +390,16 @@ def test_profile_volume_is_mandatory_and_exposes_only_the_manifest():
         if "configMap:" in rest.split("{{- end }}\n        {{- end }}")[0]
     ]
     assert volume, "the gated profile volume definition is missing"
-    body = volume[0][: volume[0].index("path: manifest.json") + len("path: manifest.json")]
+    # The whole gated block, up to its own closing end (8-space indent; the inner
+    # configMap/secret end is indented 10). Lab 1790-v4 O2: a second item after
+    # `path: manifest.json` must fail, so the items list is compared in full.
+    body = volume[0].split("\n        {{- end }}")[0]
     assert "optional: false" in body
-    assert body.count("- key:") == 1
+    items = [line.strip() for line in body[body.index("items:") :].splitlines()[1:]]
+    assert items == [
+        "- key: {{ $.Values.ragRetrievalProfile.key | quote }}",
+        "path: manifest.json",
+    ]
 
 
 def test_profile_options_are_validated_on_every_render():
