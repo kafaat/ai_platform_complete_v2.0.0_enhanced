@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8004,
+    "files_scanned": 8005,
     "files_by_kind": {
       "backend": 1335,
       "database": 388,
       "governance": 92,
       "mobile": 427,
       "other": 2292,
-      "tests": 2865,
+      "tests": 2866,
       "web": 605
     },
-    "unmapped_artifacts": 3808,
+    "unmapped_artifacts": 3809,
     "ambiguous_artifacts": 278,
     "files_by_reading": {
-      "python_functional": 4383,
+      "python_functional": 4384,
       "raw": 3621
     },
-    "test_dependency_files": 2204,
-    "test_dependency_edges": 6145,
-    "test_dependency_bounded_files": 1282,
+    "test_dependency_files": 2205,
+    "test_dependency_edges": 6146,
+    "test_dependency_bounded_files": 1283,
     "test_dependency_unresolved_relations": 604
   },
   "capabilities": [
@@ -46172,6 +46172,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_advisor_dated_evidence_helpers.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_advisor_generation_scope.py",
       "kind": "tests"
     },
@@ -80349,6 +80353,19 @@
       ]
     },
     {
+      "test": "tests_v9/test_advisor_dated_evidence_helpers.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/ai_agronomist/ai_evidence_runtime.py",
+          "kind": "import",
+          "line": 13
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_advisor_generation_scope.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -107041,12 +107058,12 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 261
+          "line": 264
         },
         {
           "source": "services/sahool-platform/api/canonical_spectral_state.py",
           "kind": "import",
-          "line": 262
+          "line": 265
         },
         {
           "source": "services/sahool-platform/api/main.py",
@@ -107056,7 +107073,7 @@
         {
           "source": "services/sahool-platform/api/raster_service_client.py",
           "kind": "import",
-          "line": 261
+          "line": 264
         },
         {
           "source": "services/sahool-platform/api/routers/internal_service.py",
@@ -107066,7 +107083,7 @@
         {
           "source": "services/sahool-platform/core/canonical_field_state.py",
           "kind": "import",
-          "line": 263
+          "line": 266
         },
         {
           "source": "shared/ai/structured_advisory.py",

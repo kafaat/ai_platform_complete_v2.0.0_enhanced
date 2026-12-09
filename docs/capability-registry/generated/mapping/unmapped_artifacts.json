@@ -11492,6 +11492,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_advisor_dated_evidence_helpers.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_advisor_generation_scope.py",
     "kind": "tests"
   },
