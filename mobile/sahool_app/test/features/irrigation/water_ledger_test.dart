@@ -158,7 +158,7 @@ void main() {
 
     test('load keeps rain_source and rain_provenance on each entry', () async {
       final h = IrrigationHarness(
-        (o) async => const FakeReply(200, {
+        (o) async => FakeReply(200, {
           'field_id': 'f1',
           'entries': [
             {
