@@ -38,7 +38,7 @@ function fill() {
 }
 const button = () => screen.getByRole('button', { name: 'احسب تكلفة السماد على الخادم' });
 const display = () => screen.queryByLabelText('عرض سعر الخادم');
-function mount() { render(<FertilizerQuoteCard planning={planning} authScope={scope} />); }
+function mount() { render(<FertilizerQuoteCard planning={planning} estimate={quote.estimate} authScope={scope} />); }
 
 describe('server fertilizer procurement quote', () => {
   beforeEach(() => {
@@ -72,6 +72,7 @@ describe('server fertilizer procurement quote', () => {
     { quote_verified: true }, { inputs: { ...quote.inputs, area_ha: 51 } },
     { inputs: { ...quote.inputs, planning: { ...planning, soil_supply_kg_ha: 0 } } },
     { source_digest: 'invalid' },
+    { estimate: { ...quote.estimate, product_kg_ha: 348 }, product_kg: 17400, quoted_cost: 34800 },
   ])('rejects a response with changed evidence or authority: %o', async (change) => {
     mocks.post.mockResolvedValue({ data: { fertilizer_cost_scenario: { ...quote, ...change } } });
     mount();
@@ -143,6 +144,25 @@ describe('parent 4R workspace to procurement consumer', () => {
     expect(screen.queryByRole('button', { name: 'احسب تكلفة السماد على الخادم' })).toBeNull();
     expect(screen.getByLabelText('مرجع الافتراضات')).toHaveValue('');
   });
+  it('invalidates an existing quote when the same scenario returns a changed estimate', async () => {
+    const { rerender } = render(<FertilizerScenarioCard />);
+    estimate();
+    fill();
+    fireEvent.click(button());
+    await waitFor(() => expect(display()).not.toBeNull());
+    mocks.nutrient.mockImplementation(req => ({
+      data: req ? { fertilizer_scenario: {
+        ...quote, inputs: req.fertilizer_scenario,
+        estimate: { ...quote.estimate, product_kg_ha: 348 },
+      } } : undefined,
+    }));
+    rerender(<FertilizerScenarioCard />);
+    expect(display()).toBeNull();
+    fill();
+    fireEvent.click(button());
+    await screen.findByRole('alert');
+    expect(display()).toBeNull();
+  });
   it('removes the quote when a soil assumption changes', async () => {
     render(<FertilizerScenarioCard />);
     estimate();
@@ -200,6 +220,7 @@ describe('regional planning to quote evidence', () => {
   it.each([
     { district_calibration: { ...calibration, sources: ['fixture:replacement'] } },
     { source_digest_scope: undefined },
+    { estimate: { ...districtQuote.estimate, nutrient_to_apply_kg_ha: 200, product_kg_ha: 434.78 }, product_kg: 21739, quoted_cost: 43478 },
   ])('refuses quote evidence that no longer binds to the displayed plan: %o', async change => {
     mocks.post.mockResolvedValue({ data: { fertilizer_cost_scenario: { ...districtQuote, ...change } } });
     plan();

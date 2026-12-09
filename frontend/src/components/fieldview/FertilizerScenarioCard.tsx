@@ -98,7 +98,7 @@ function ScenarioForm({ authScope }: { authScope: string | null }) {
           <dt>مراجع المعايرة</dt><dd>{calibration.sources.join('؛ ') || 'غير متاحة'}</dd>
         </dl>
       )}
-      {estimate && submitted && authScope && <FertilizerQuoteCard key={JSON.stringify([submitted, calibration])} planning={submitted} calibration={calibration} authScope={authScope} />}
+      {estimate && submitted && authScope && <FertilizerQuoteCard key={JSON.stringify([submitted, calibration, estimate])} planning={submitted} estimate={estimate} calibration={calibration} authScope={authScope} />}
     </section>
   );
 }
