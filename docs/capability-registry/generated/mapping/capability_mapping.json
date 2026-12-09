@@ -12457,11 +12457,11 @@
       ],
       "routes": [
         {
-          "value": "/health @ agents/notification/agent.py:950",
+          "value": "/health @ agents/notification/agent.py:957",
           "score": 12
         },
         {
-          "value": "/healthz @ agents/notification/agent.py:951",
+          "value": "/healthz @ agents/notification/agent.py:958",
           "score": 12
         },
         {
@@ -12469,7 +12469,7 @@
           "score": 12
         },
         {
-          "value": "/metrics @ agents/notification/agent.py:1003",
+          "value": "/metrics @ agents/notification/agent.py:1010",
           "score": 12
         },
         {
@@ -12477,15 +12477,15 @@
           "score": 12
         },
         {
-          "value": "/notification/test @ agents/notification/agent.py:1010",
+          "value": "/notification/test @ agents/notification/agent.py:1017",
           "score": 12
         },
         {
-          "value": "/notifications/test @ agents/notification/agent.py:936",
+          "value": "/notifications/test @ agents/notification/agent.py:943",
           "score": 12
         },
         {
-          "value": "/readyz @ agents/notification/agent.py:958",
+          "value": "/readyz @ agents/notification/agent.py:965",
           "score": 12
         },
         {
@@ -92093,7 +92093,7 @@
         {
           "source": "deploy/railway/render_frontend.py",
           "kind": "loader",
-          "line": 172
+          "line": 175
         },
         {
           "source": "deploy/railway/render_frontend.py",
