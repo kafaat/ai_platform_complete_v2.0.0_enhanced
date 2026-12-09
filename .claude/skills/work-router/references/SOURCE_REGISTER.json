@@ -60,6 +60,19 @@
       "url": "https://github.com/obra/superpowers/blob/main/skills/writing-skills/SKILL.md"
     },
     {
+      "accessed_on": "2026-12-09",
+      "adopted_pattern": "failure-investigation 4.2.1: wait on the condition, not a fixed sleep; record what crosses each component boundary; trace a wrong value back to where it is produced; stop after repeated failed fixes (two here, three upstream)",
+      "evidence_class": "DIRECTLY_DOCUMENTED",
+      "id": "superpowers-systematic-debugging",
+      "interpretation": "Restated in this package's words; no upstream text copied. Its advice to answer an unexplained failure with retries or timeouts is not adopted. Synthetic-case comparison showed no regression and no measured gain",
+      "kind": "repository",
+      "operationally_tested_here": false,
+      "origin": "upstream",
+      "source_status": "primary",
+      "title": "Superpowers systematic debugging v7.0.2",
+      "url": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/systematic-debugging"
+    },
+    {
       "accessed_on": "2026-10-19",
       "adopted_pattern": "Specification->plan->tasks->analyze->implement->converge flow with optional quality gates",
       "evidence_class": "DIRECTLY_DOCUMENTED",
