@@ -913,8 +913,15 @@ async def ws_notifications(websocket: WebSocket):
     # outbox; it is sent only after the JWT check and the connection limit both pass.
     try:
         await websocket.send_json({"type": "auth_ok"})
-    except Exception:
+    except Exception as exc:
+        # The socket is usually gone already; log the cause and close best-effort so the
+        # client never sees an authenticated-looking channel that will not deliver.
+        logger.warning(
+            f"WS auth_ok send failed: user={verified_user_id} error={type(exc).__name__}"
+        )
         await manager.disconnect(verified_user_id, websocket)
+        with suppress(Exception):
+            await websocket.close(code=1011, reason="Auth acknowledgement failed")
         return
     logger.info(f"WS connected: user={verified_user_id} tenant={tenant_id}")
     await _ws_receive_loop(websocket, verified_user_id)

@@ -116,3 +116,18 @@ def test_failed_acknowledgement_releases_the_connection(monkeypatch):
     ws = FakeWS([{"type": "auth", "token": _token("user-2")}], fail_send=True)
     asyncio.run(mod.ws_notifications(ws))
     assert mod.manager.total_connections == 0
+    assert ws.closed == (1011, "Auth acknowledgement failed")
+
+
+def test_connection_over_the_limit_gets_no_acknowledgement(monkeypatch):
+    """Hospital/lab review of #1799 (W5): a refused connection is closed 1008 without auth_ok."""
+    mod = _load_agent(monkeypatch)
+
+    async def refuse(user_id, websocket, tenant_id=""):
+        return False
+
+    monkeypatch.setattr(mod.manager, "connect", refuse)
+    ws = FakeWS([{"type": "auth", "token": _token("user-3")}, {"type": "ping"}])
+    asyncio.run(mod.ws_notifications(ws))
+    assert ws.closed is not None and ws.closed[0] == 1008
+    assert ws.sent == []
