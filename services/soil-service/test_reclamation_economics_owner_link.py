@@ -446,3 +446,98 @@ def test_gypsum_route_follows_owner_drainage_dependency(monkeypatch, kind):
     assert saved["version"] == "reclamation-economics-owner-gypsum-drainage-v1"
     assert saved["payload"]["scenarios"][-1]["capex"] == 65000
     assert saved["payload"]["provenance"]["drainage_quantity_source"]["product_id"] == "dap-a"
+
+
+@pytest.mark.parametrize(
+    "kind,expected",
+    [
+        ("match", "matched_at_read"),
+        ("changed", "changed"),
+        ("other_id", "changed"),
+        ("missing", "missing"),
+        ("foreign", "unproven"),
+        ("other_field", "unproven"),
+        ("no_digest", "unproven"),
+    ],
+)
+def test_economics_readback_reports_owner_snapshot_status(monkeypatch, kind, expected):
+    from copy import deepcopy
+
+    from routers import p3_products as routes
+
+    current = _assessment()
+    source = {
+        "product_id": current["product_id"],
+        "assessment_content_digest": routes._identity(current),
+    }
+    out = {"product_id": "eco-a", "provenance": {"gypsum_quantity_source": source}}
+    if kind == "changed":
+        current["provenance"]["gypsum_scenario"]["estimate"]["gypsum_t_per_ha"] = 3
+    elif kind == "other_id":
+        current["product_id"] = "rap-b"
+    elif kind == "missing":
+        current = None
+    elif kind == "foreign":
+        current["tenant_id"] = "tenant-b"
+    elif kind == "other_field":
+        current["field_id"] = "pivot-b"
+    elif kind == "no_digest":
+        source.pop("assessment_content_digest")
+    original = deepcopy(out)
+    monkeypatch.setattr(routes, "_current", AsyncMock(return_value=out))
+    monkeypatch.setattr(routes, "_tenant", lambda: "tenant-a")
+    pool = object()
+    monkeypatch.setattr(routes.main, "_pool", pool)
+    latest = AsyncMock(return_value=current)
+    monkeypatch.setattr(routes.p3_store, "latest", latest)
+    save = AsyncMock()
+    monkeypatch.setattr(routes.p3_store, "save", save)
+    result = asyncio.run(routes.get_economics("pivot-a", "token"))
+    assert result["provenance"]["owner_source_readback"] == {"gypsum_quantity_source": expected}
+    assert out == original
+    save.assert_not_awaited()
+    if kind == "no_digest":
+        latest.assert_not_awaited()
+    else:
+        latest.assert_awaited_once_with(
+            pool, table="soil_reclamation_assessments", tenant_id="tenant-a", field_id="pivot-a"
+        )
+
+
+def test_economics_readback_combined_sources_and_manual_compatibility(monkeypatch):
+    from routers import p3_products as routes
+
+    gypsum = _assessment()
+    drainage = _drainage_assessment()
+    out = {
+        "provenance": {
+            "gypsum_quantity_source": {
+                "product_id": gypsum["product_id"],
+                "assessment_content_digest": routes._identity(gypsum),
+            },
+            "drainage_quantity_source": {
+                "product_id": drainage["product_id"],
+                "assessment_content_digest": routes._identity(drainage),
+            },
+        },
+    }
+    drainage["drainage_need"] = "combined"
+    current = AsyncMock(return_value=out)
+    monkeypatch.setattr(routes, "_current", current)
+    monkeypatch.setattr(routes, "_tenant", lambda: "tenant-a")
+    monkeypatch.setattr(routes.main, "_pool", object())
+    latest = AsyncMock(side_effect=[gypsum, drainage])
+    monkeypatch.setattr(routes.p3_store, "latest", latest)
+    result = asyncio.run(routes.get_economics("pivot-a", "token"))
+    assert result["provenance"]["owner_source_readback"] == {
+        "gypsum_quantity_source": "matched_at_read",
+        "drainage_quantity_source": "changed",
+    }
+    assert [call.kwargs["table"] for call in latest.await_args_list] == [
+        "soil_reclamation_assessments", "soil_drainage_assessments"
+    ]
+    latest.reset_mock()
+    manual = {"provenance": {"not_a_financial_guarantee": True}}
+    current.return_value = manual
+    assert asyncio.run(routes.get_economics("pivot-a", "token")) == manual
+    latest.assert_not_awaited()

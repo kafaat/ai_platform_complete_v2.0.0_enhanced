@@ -312,6 +312,41 @@ async def get_reclamation(field_id: str, x_agent_token: str = Header(None)):
 
 @router.get("/v1/fields/{field_id}/soil/reclamation-economics")
 async def get_economics(field_id: str, x_agent_token: str = Header(None)):
-    return await _current(
+    out = await _current(
         field_id, x_agent_token, "soil_reclamation_economics", "reclamation economics not found"
     )
+    provenance = out.get("provenance")
+    if not isinstance(provenance, dict):
+        return out
+    tenant = _tenant()
+    readback = {}
+    for key, table in (
+        ("gypsum_quantity_source", "soil_reclamation_assessments"),
+        ("drainage_quantity_source", "soil_drainage_assessments"),
+    ):
+        if key not in provenance:
+            continue
+        source = provenance[key]
+        if (
+            not isinstance(source, dict)
+            or not source.get("product_id")
+            or not source.get("assessment_content_digest")
+        ):
+            readback[key] = "unproven"
+            continue
+        current = await p3_store.latest(main._pool, table=table, tenant_id=tenant, field_id=field_id)
+        if current is None:
+            readback[key] = "missing"
+        elif current.get("tenant_id") != tenant or current.get("field_id") != field_id:
+            readback[key] = "unproven"
+        elif (
+            current.get("product_id") != source["product_id"]
+            or _identity(current) != source["assessment_content_digest"]
+        ):
+            readback[key] = "changed"
+        else:
+            readback[key] = "matched_at_read"
+    if not readback:
+        return out
+    # Historical result remains intact; these are separate, non-atomic owner reads.
+    return {**out, "provenance": {**provenance, "owner_source_readback": readback}}
