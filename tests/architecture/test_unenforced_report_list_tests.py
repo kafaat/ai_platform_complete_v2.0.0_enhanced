@@ -47,7 +47,6 @@ SEARCH_ROOTS = ("tests_v9", "tests", "services")
 FROZEN_DEBT: dict[str, int] = {
     # The trial report is now checked by test_legacy_trial_report_asserts_all_conditions.
     "tests_v9/test_roadmap_phase23.py": 128,
-    "tests_v9/test_roadmap_phase1.py": 15,
     "tests_v9/test_wired_endpoints.py": 9,
     "tests_v9/test_trueup_endpoint.py": 6,
     "tests_v9/test_chaos_resilience.py": 5,

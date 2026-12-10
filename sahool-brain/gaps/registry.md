@@ -10794,3 +10794,9 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `GET /v1/approvals/pending` في `services/ai_agronomist/main.py:279` يعتمد `require_trusted_tenant` و`require_authenticated_user` فقط. مسارات القرار `approve` و`deny` و`resume` (`:304`، `:359`، `:407`) تشترط `require_approver_role`. الواجهة تحجب العرض حسب الصلاحية (`ADVISOR-APPROVALS-READ-FAILURE-AS-EMPTY-01`)، لكن الخادم لا يفرضها على القراءة.
 - **الأثر:** أي مستخدم في المستأجر يقرأ معاملات أدوات الطلبات المعلقة لمستخدمين آخرين عبر الاستدعاء المباشر. لا يستطيع اتخاذ القرار.
 - **شرط القبول:** قرار مالك بحصر القراءة في دور الموافِق أو بحصرها في طلبات المستخدم نفسه، ثم اختبار يرفض القراءة لمستخدم بلا الدور ويقبلها للمختص.
+## PR1752-CI-01 — وظيفة حوكمة القدرات لا تثبّت fastapi وreportlab لاختبار أوراكل المرحلة الأولى
+
+- **الحالة:** fixed (2026-12-09) في الحامل `claude/carrier-function-audit-1752-20261209` عند `f03ba516`؛ قبول Actions على الرأس المدموج باقٍ.
+- **المصدر:** المراجعة المستقلة للمالك على #1752 (2026-12-09، المعرّف PR1752-CI-01 ورقعتها). `tests/architecture/test_phase1_assertion_oracles.py` يستورد مسارات المنصّة وتوليد PDF، ووظيفة `.github/workflows/capability-governance.yml` كانت تثبّت pytest وPyYAML وjsonschema فقط، فيفشل الاستيراد في CI مع نجاحه محلّيًا.
+- **الإصلاح:** رقعة المالك كما هي: `pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9` في الوظيفة نفسها.
+- **شرط القبول:** نجاح وظيفة capability-governance على رأس الحامل في Actions أو في إيصال بديل CI من المختبر يشغّل الأوامر نفسها.

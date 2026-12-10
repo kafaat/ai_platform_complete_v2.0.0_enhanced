@@ -18,6 +18,7 @@ import 'package:dio/dio.dart';
 import 'package:sahool_app/core/network/api_client.dart';
 import 'package:sahool_app/core/network/response_cache.dart';
 import 'package:sahool_app/core/network/response_shape.dart';
+import 'package:sahool_app/core/offline/offline_read_cache.dart';
 import 'package:sahool_app/core/session/session_scope.dart';
 import 'package:sahool_app/services/auth_service.dart';
 import 'package:sahool_app/services/websocket_service.dart';
@@ -119,34 +120,88 @@ class ApiService {
 
   // ── الخروج ───────────────────────────────────────────────────────
 
-  /// خروج كامل. الخادم أوّلاً (إلغاء رمز الدفع ثمّ إبطال رمز التحديث) بأفضل
-  /// جهد، ثمّ تفكيك محلّيّ يجري **دائماً** (finally) حتّى بلا شبكة:
-  /// WebSocket ← الكاش ← تنظيفات الميزات (SessionScope) ← التوكنات.
-  Future<void> logout({String? refreshToken}) async {
-    final ending = SessionEnd(
-      tenantId: AuthService.instance.tenantId,
-      userId: AuthService.instance.userId,
-    );
+  /// Best-effort remote revocation uses only the credentials captured at logout.
+  /// It must never refresh or borrow the next account's token after local clear.
+  Future<void> _revokeRemoteSession(String? token, String? refreshToken) async {
+    final cancellation = CancelToken();
+    final headers = <String, String>{
+      if (token != null) 'Authorization': 'Bearer $token',
+    };
     try {
-      // سقف زمنيّ للجزء الشبكيّ: بلا شبكة لا ينتظر المستخدم مهلتَي اتّصال.
-      await Future(() async {
-        try {
-          await unregisterPushToken();
-        } catch (_) {
-          // لا رمز مسجَّل/لا شبكة — لا يمنع الخروج.
+      await (() async {
+        if (token != null) {
+          try {
+            final prefs = asJsonMap(
+              await _client.send(
+                'GET',
+                '/api/v1/notifications/preferences',
+                authenticated: false,
+                headers: headers,
+                cancelToken: cancellation,
+                extra: {kDurableRetryExtra: true},
+              ),
+            );
+            await _client.send(
+              'PUT',
+              '/api/v1/notifications/preferences',
+              data: {...prefs, 'push_enabled': false, 'push_token': null},
+              authenticated: false,
+              headers: headers,
+              cancelToken: cancellation,
+            );
+          } catch (_) {
+            // Push registration failure does not prevent session revocation.
+          }
         }
-        await _client.post(
+        if (cancellation.isCancelled) return;
+        await _client.send(
+          'POST',
           '/auth/logout',
           data: refreshToken != null ? {'refresh_token': refreshToken} : {},
+          authenticated: false,
+          headers: headers,
+          cancelToken: cancellation,
         );
-      }).timeout(const Duration(seconds: 10));
+      })().timeout(const Duration(seconds: 10));
     } catch (_) {
-      // Logout must remain local fail-closed even when the server is unreachable.
+      // Local revocation is independent of connectivity or server availability.
     } finally {
-      await WebSocketService.instance.dispose();
+      cancellation.cancel('logout_finished');
+    }
+  }
+
+  /// Revoke locally before the first await. Cache cleanup is queued immediately,
+  /// while remote revocation continues with the captured ending credentials.
+  Future<void> logout({String? refreshToken}) async {
+    final auth = AuthService.instance;
+    final generation = auth.sessionGeneration;
+    final token = auth.token;
+    final endingRefresh = refreshToken ?? auth.refreshToken;
+    final ending = SessionEnd(tenantId: auth.tenantId, userId: auth.userId);
+    // clearIfGeneration changes in-memory identity synchronously; storage is
+    // serialized with later logins by AuthService, so it cannot erase B later.
+    final authCleanup = auth.clearIfGeneration(generation);
+    final clearedGeneration = auth.sessionGeneration;
+    Future<void> remoteCleanup = Future<void>.value();
+    try {
+      remoteCleanup = _revokeRemoteSession(token, endingRefresh);
+    } finally {
+      final socketCleanup = WebSocketService.instance.dispose();
       clearCache();
-      await SessionScope.instance.endSession(ending);
-      await AuthService.instance.clearAuth();
+      // Start the shared cache barrier now, even if an earlier feature cleanup
+      // waits and a later field_plans callback is cancelled by a new login.
+      final cacheCleanup = OfflineReadCache.instance.clear();
+      final featureCleanup = SessionScope.instance.endSession(
+        ending,
+        isCurrent: () => auth.sessionGeneration == clearedGeneration,
+      );
+      await Future.wait<void>([
+        authCleanup.then<void>((_) {}),
+        socketCleanup,
+        cacheCleanup,
+        featureCleanup.then<void>((_) {}),
+        remoteCleanup,
+      ]);
     }
   }
 }

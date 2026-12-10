@@ -1,6 +1,6 @@
 {
   "$comment": "FAKE-CONNECTION-ENFORCES-NOTHING-01 — أساس مُعلَن يمنع النموّ ولا يدّعي أنّ ما فيه سليم. `claiming_db_enforced` مسحٌ خام مُشتقّ من النصّ، والخروج منه يكون بإثبات الملفّ على قاعدة حيّة لا بحذف الكلمة من نصّه — ويُعلَن السداد في `proven_live` (لا يُشتقّ: الإثبات الحيّ لا يغيّر النصّ). الدَّين القائم = الأوّل ناقص الثاني، وهو المُراقَب. `fake_connection_tests` يُكشَف بنيويّاً (صنفُ البديل لا اسمه)، ولا ينمو إلّا بقيدٍ في `admissions` يُسمّي مواقعه ويُبرّرها — وهو لا يُشتقّ: `--generate` يحمله ولا يكتبه، فإعادةُ التوليد لا تقبل ديناً.",
-  "measured_on": "60fcdd3a94c37448785af62cff8a9dbac6f52495",
+  "measured_on": "8e2b78d0570f7fd57674fddca5e20da46229dc2f",
   "fake_connection_tests": [
     "services/actuator-service/test_actuator_delivery_state_20261103.py",
     "services/actuator-service/test_actuator_safety_audit_20261101.py",
@@ -31,6 +31,7 @@
     "services/sahool-platform/tests/test_drawing_features_v38_static.py",
     "services/sahool-platform/tests/test_edge_segmentation_proxy_authorization.py",
     "services/sahool-platform/tests/test_edge_sync_detection_provenance.py",
+    "services/sahool-platform/tests/test_etc_dual_weather_semantics.py",
     "services/sahool-platform/tests/test_farm_fields_tenant_ownership.py",
     "services/sahool-platform/tests/test_farm_operations_ledger.py",
     "services/sahool-platform/tests/test_field_aggregate_ports.py",
@@ -42,6 +43,7 @@
     "services/sahool-platform/tests/test_governance_modules.py",
     "services/sahool-platform/tests/test_idempotency_server_contract.py",
     "services/sahool-platform/tests/test_indicator_observations_route.py",
+    "services/sahool-platform/tests/test_irrigation_calibration_finite_inputs.py",
     "services/sahool-platform/tests/test_irrigation_closed_loop_runtime.py",
     "services/sahool-platform/tests/test_irrigation_mpc_hourly_recommendation_route.py",
     "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
@@ -835,6 +837,26 @@
         "tests_v9/test_canonical_execution_learning_worker_subscriptions.py"
       ],
       "justification": "Explicit one-file admission for deterministic startup-lifecycle unit contracts. _runtime_resources patches asyncpg.create_pool and nats.connect with recording resources to measure cleanup after failures at connect, retarget and subscribe; preservation of the startup exception when drain or pool close fails; cleanup on cancellation; one shared handoff deadline; and refusal of invalid timeout settings before acquiring resources. The Pool double records acquisition, close and terminate calls and executes no SQL. These tests do not establish PostgreSQL parsing, transaction visibility, RLS, constraints, committed persistence, concurrency, or native connection cleanup. The separate real TLS/ACL NATS tests in tests_v9/test_nats_least_privilege.py exercise durable handoff and acknowledgement retention only, and do not supply a live PostgreSQL witness for this file. No proven_live settlement or database-enforcement claim is added. Ported onto main 243c6a853742137b2f0c0eac91612c428f64e116 (after #1766's two admissions): the measured file count is now 147 before this one-file admission and 148 after it; the original 143-to-144 receipt remains in the 2026-12-07 evidence."
+    },
+    {
+      "kind": "finite_numeric_http_rejection_no_database_sentinel_20261204",
+      "date": "2026-12-04",
+      "before": 148,
+      "after": 149,
+      "sites": [
+        "services/sahool-platform/tests/test_irrigation_calibration_finite_inputs.py"
+      ],
+      "justification": "These unit/API regression tests replace tenant_connection in the calibration and irrigation routers with forbid_database, a sentinel that records every call and immediately raises AssertionError. It returns no connection or rows and implements no SQL, transaction, tenant, or storage behaviour. The tests assert both the rejected HTTP response and zero database calls to establish that invalid and non-finite numeric input is rejected before persistence. Reaching the sentinel fails the witness rather than simulating a successful database operation. The same final witness fails on the recorded baseline. This admission accounts for the structural scanner match without removing the sentinel or hiding its name; it adds no proven_live entry and makes no claim about PostgreSQL constraints, JSONB, RLS, commit visibility, or durable persistence."
+    },
+    {
+      "kind": "daily_weather_et0_owner_wiring_unit_fixture_20261204",
+      "date": "2026-12-04",
+      "before": 149,
+      "after": 150,
+      "sites": [
+        "services/sahool-platform/tests/test_etc_dual_weather_semantics.py"
+      ],
+      "justification": "The daily weather route regression uses FieldConnection.fetchrow to return fixed crop and field coordinates, with tenant_connection, field-access and freshness boundaries replaced. The fixture does not interpret SQL, enforce tenant isolation, implement transactions, or persist records. The route, daily owner-view adapter, daily-to-ET0 input converter and existing ET0 client execute real production source; only their HTTP transport returns the controlled ET0 owner response. Assertions verify propagation of daily mean humidity, conversion of mean wind from10m to2m exactly once, the target ET0 endpoint and tenant parameter, and use of the owner ET0 value. This is a wiring/unit witness, not an authorization, RLS, JSONB, constraint or durability test. The transport and field stand-ins remain visible to the structural debt scanner; no proven_live entry is added."
     }
   ]
 }
