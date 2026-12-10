@@ -13,6 +13,11 @@ export function matchesPumpingCostSubject(
   const scenario = response.water_cost_scenario;
   if (!isRecord(scenario) || scenario.source_ref !== expected.source_ref ||
       scenario.input_basis !== expected.input_basis || !isRecord(scenario.inputs)) return false;
+  // The solar engine supplies this explicit aquifer-depletion warning. A
+  // price-only result must not silently lose that diagnostic on the way to UI.
+  if (scenario.status === 'estimated' && expected.pump_type === 'solar' &&
+      (!isRecord(scenario.estimate) || !isRecord(scenario.estimate.per_m3) ||
+       scenario.estimate.per_m3.depletion_warning !== true)) return false;
   const echoed = scenario.inputs;
   return Object.keys(echoed).length === Object.keys(expected).length &&
     Object.entries(expected).every(([key, value]) =>
