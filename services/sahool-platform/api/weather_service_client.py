@@ -315,6 +315,25 @@ async def weather_post_json(
     return data if isinstance(data, dict) else {"value": data}
 
 
+def require_finite_et0_mm(value: object) -> float:
+    """Reject an invalid ET0 result with the irrigation API's dependency error."""
+    from fastapi import HTTPException
+
+    from shared.agronomy.numeric_validation import NumericInputError, finite_number
+
+    try:
+        return finite_number(value, "et0_mm")
+    except NumericInputError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "invalid_et0_product",
+                "source": "weather-engine",
+                "message": str(exc),
+            },
+        ) from exc
+
+
 def et0_unavailable_http_exception(prod: dict[str, Any] | None):
     """HTTPException حين يعيد المحرّك ``et0_mm=None`` — مكسور ≠ عطل تبعيّة.
 
@@ -372,6 +391,40 @@ def et0_unavailable_field_response(
             "weather-engine returned no ET0 — fail-closed (no local ET0 fallback)",
             *[str(x) for x in (prod.get("limitations") or [])],
         ],
+        "calibrated": False,
+    }
+
+
+_ENGINE_DOWN_LIMITATIONS = {
+    "forecast": "weather-engine forecast unavailable — fail-closed (no recommendation)",
+    "et0": "weather-engine ET0 unavailable — fail-closed (no local ET0 fallback)",
+}
+
+
+def engine_down_field_response(
+    dependency: str,
+    field_id: str,
+    season_id: str | None,
+    inputs: dict[str, Any],
+    evidence_ids: list[str],
+    limitations: list[str],
+) -> dict[str, Any]:
+    """جسمُ ``dependency_unavailable`` لتوصية ريّ الحقل حين يتعذّر المحرّك (502/503/504).
+
+    ``dependency`` هو ``"forecast"`` أو ``"et0"``. كان الجسمان مكرّرين حرفيّاً في
+    ``routers/irrigation_recommendation.py``؛ يعيشان هنا لنفس سبب
+    ``et0_unavailable_field_response`` (سقف ``tests/architecture/test_router_size_ratchet.py``).
+    """
+    return {
+        "status": "dependency_unavailable",
+        "field_id": field_id,
+        "season_id": season_id,
+        "inputs": inputs,
+        "recommendation": None,
+        "ownership": "recommendation_candidate → decision-service",
+        "confidence": None,
+        "evidence_ids": evidence_ids,
+        "limitations": [*limitations, _ENGINE_DOWN_LIMITATIONS[dependency]],
         "calibrated": False,
     }
 
@@ -1247,6 +1300,8 @@ class DailyReading:
     sunset: str | None = None
     daylight_hours: float | None = None
     solar_radiation_mj_m2: float | None = None
+    wind_mean_10m_ms: float | None = None
+    rh_mean_pct: float | None = None
 
 
 def current_from_view(view: Any) -> CurrentReading:
@@ -1298,6 +1353,8 @@ def daily_from_view(view: Any) -> list[DailyReading]:
             sunset=_text(day, "sunset"),
             daylight_hours=reading(day, "daylight_hours"),
             solar_radiation_mj_m2=reading(day, "solar_radiation_mj_m2"),
+            wind_mean_10m_ms=reading(day, "wind_mean_10m_ms"),
+            rh_mean_pct=reading(day, "rh_mean_pct"),
         )
         for day in view["days"]
         if isinstance(day, dict)

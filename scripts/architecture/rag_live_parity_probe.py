@@ -162,6 +162,10 @@ def main() -> int:
         contract_sha = a.contract_sha256.lower()
         if len(contract_sha) != 64 or any(c not in "0123456789abcdef" for c in contract_sha):
             raise SystemExit("--contract-sha256 must be a 64-hex SHA256")
+    elif __file__ == "<stdin>":
+        # Streamed into a container (`python - < probe.py`) there is no repository path to
+        # read the contract from; fail with a clear message instead of an IndexError.
+        raise SystemExit("--contract-sha256 is required when the probe is streamed on stdin")
     else:
         contract_path = (
             Path(__file__).resolve().parents[2] / "docs/architecture/rag_embedding_contract.json"

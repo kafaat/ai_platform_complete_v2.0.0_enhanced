@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timezone
 
+import pytest
 from p5_certification import (
     build_calibration,
     build_learning_manifest,
@@ -83,6 +84,78 @@ def test_certification_fail_closed_and_dual_approval():
     r.certified_by = ["a", "b"]
     r.blockers = []
     assert certify(r).certified
+
+
+def _certification_record(reviewers, **updates):
+    data = {
+        "tenant_id": "t",
+        "release_ref": "r",
+        "environment": "prod",
+        "migrations_applied_through": "v165",
+        "rls_passed": True,
+        "concurrency_passed": True,
+        "e2e_passed": True,
+        "lineage_passed": True,
+        "performance_passed": True,
+        "calibration_passed": True,
+        "certified_by": reviewers,
+    }
+    data.update(updates)
+    return ProductionCertificationRecord(**data)
+
+
+@pytest.mark.parametrize(
+    ("reviewers", "reason"),
+    [
+        ([], "dual_certification_required"),
+        (["reviewer-a"], "dual_certification_required"),
+        (["reviewer-a", "reviewer-a"], "duplicate_certifier_identity"),
+        (["reviewer-a", " reviewer-a "], "duplicate_certifier_identity"),
+        (["", ""], "invalid_certifier_identity"),
+        ([" ", "\t"], "invalid_certifier_identity"),
+        (["reviewer-a", ""], "invalid_certifier_identity"),
+        (["reviewer-a", "reviewer-b", ""], "invalid_certifier_identity"),
+        (["reviewer-a", "reviewer-b", "reviewer-a"], "duplicate_certifier_identity"),
+    ],
+)
+def test_certification_requires_distinct_nonempty_identities(reviewers, reason):
+    # A caller-supplied True must not bypass evaluation of the submitted evidence.
+    record = _certification_record(reviewers, certified=True)
+    result = certify(record)
+    assert result.certified is False
+    assert reason in result.blockers
+    assert result.certified_by == reviewers  # Preserve the submitted audit evidence.
+    before = list(result.blockers)
+    assert certify(result).blockers == before
+
+
+@pytest.mark.parametrize(
+    "reviewers",
+    [["reviewer-a", "reviewer-b"], ["reviewer-a", "reviewer-b", "reviewer-c"]],
+)
+def test_certification_accepts_distinct_service_attested_identities(reviewers):
+    result = certify(_certification_record(reviewers))
+    assert result.certified is True
+    assert result.blockers == []
+
+
+@pytest.mark.parametrize(
+    "gate", ["rls", "concurrency", "e2e", "lineage", "performance", "calibration"]
+)
+def test_distinct_identities_do_not_bypass_a_failed_gate(gate):
+    result = certify(
+        _certification_record(["reviewer-a", "reviewer-b"], **{f"{gate}_passed": False})
+    )
+    assert result.certified is False
+    assert f"{gate}_not_passed" in result.blockers
+
+
+def test_distinct_identities_preserve_external_blockers():
+    result = certify(
+        _certification_record(["reviewer-a", "reviewer-b"], blockers=["evidence_unverified"])
+    )
+    assert result.certified is False
+    assert result.blockers == ["evidence_unverified"]
 
 
 def test_learning_manifest_requires_scale_diversity_and_lineage():

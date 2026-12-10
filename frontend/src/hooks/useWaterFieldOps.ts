@@ -12,7 +12,7 @@
 // صادقة بدل خطأ مُفزِع؛ باقي الأخطاء (403/5xx) تُرفَع كما هي لتعرضها الواجهة.
 
 import { useRef } from 'react';
-import { useAuthSessionQueryIdentity, useAuthStore, useTenantId } from './useAuth';
+import { useAuthSessionQueryIdentity, useAuthStore } from './useAuth';
 import { getAccessToken, getAuthScope } from '../lib/authStorage';
 import { useMutation, useQuery, UseQueryResult } from '@tanstack/react-query';
 import { kongApi } from '../services/api';

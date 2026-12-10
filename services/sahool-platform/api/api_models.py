@@ -15,6 +15,7 @@ from uuid import UUID
 from core.irrigation_water_analysis import WaterSourceType
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
+from shared.agronomy.numeric_validation import FiniteNumber, FiniteNumericInput
 from shared.ai.structured_advisory import MAX_ADVICE_EVIDENCE_IDS
 
 
@@ -1075,13 +1076,13 @@ class AdaptApplyRequest(BaseModel):
     _no_client_delta = field_validator("mean_stress_delta")(_refuse_client_stress_delta)
 
 
-class ProposeValuesRequest(BaseModel):
-    raw_fraction: float | None = None
-    root_depth_m: float | None = None
-    kc_dyn_min: float | None = None
-    kc_dyn_max: float | None = None
-    forecast_infiltration: float | None = None
-    yield_uncertainty: float | None = None
-    price_uncertainty: float | None = None
-    uptake_fractions: dict[str, float] | None = None
+class ProposeValuesRequest(FiniteNumericInput):
+    raw_fraction: FiniteNumber | None = None
+    root_depth_m: FiniteNumber | None = None
+    kc_dyn_min: FiniteNumber | None = None
+    kc_dyn_max: FiniteNumber | None = None
+    forecast_infiltration: FiniteNumber | None = None
+    yield_uncertainty: FiniteNumber | None = None
+    price_uncertainty: FiniteNumber | None = None
+    uptake_fractions: dict[str, FiniteNumber] | None = None
     source_ar: str | None = None

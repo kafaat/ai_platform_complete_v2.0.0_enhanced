@@ -1132,9 +1132,10 @@ def test_booster_periods_refuse_mixing_two_50ha_pivots_in_one_option():
 def test_booster_lifecycle_refuses_different_pivots_with_equal_delivery():
     north = _booster_period("north", "winter")
     south = _booster_period("south", "winter")
-    assert north["result"]["reservoir_balance"]["hourly_scenario"]["hours"][1][
-        "delivered_m3"
-    ] == south["result"]["reservoir_balance"]["hourly_scenario"]["hours"][1]["delivered_m3"]
+    assert (
+        north["result"]["reservoir_balance"]["hourly_scenario"]["hours"][1]["delivered_m3"]
+        == south["result"]["reservoir_balance"]["hourly_scenario"]["hours"][1]["delivered_m3"]
+    )
     scenario = _two_mpc_alternatives(north, south)
     with pytest.raises(ValidationError, match="one declared field across lifecycle options"):
         _evaluate(scenario)

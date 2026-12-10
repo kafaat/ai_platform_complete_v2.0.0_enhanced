@@ -174,8 +174,7 @@ def _solar_reference_comparison(inp: WaterCostInputs, total_m3: float) -> dict:
         return comparison
     try:
         reference = (
-            inp.solar_m3_per_year * (1.0 - inp.solar_dust_derate_pct)
-            / (inp.well_depth_m / 100.0)
+            inp.solar_m3_per_year * (1.0 - inp.solar_dust_derate_pct) / (inp.well_depth_m / 100.0)
         )
     except (OverflowError, ZeroDivisionError):
         return comparison

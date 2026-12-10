@@ -100,7 +100,9 @@ async def get_field_waterlogging(tenant_id: object, field_id: str) -> dict | Non
     if tenant_id is None or not str(tenant_id):
         return None
     payload = await _soil_get_json(
-        f"/v1/fields/{field_id}/soil/drainage-assessment", tenant_id=str(tenant_id), field_id=field_id
+        f"/v1/fields/{field_id}/soil/drainage-assessment",
+        tenant_id=str(tenant_id),
+        field_id=field_id,
     )
     if payload is None:
         return None

@@ -44,7 +44,9 @@ def test_governed_product_identity(monkeypatch, kind, identity):
     original = httpx.AsyncClient
     monkeypatch.setattr(client, "_soil_token", lambda: "synthetic-test-token")
     monkeypatch.setattr(
-        client.httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(reply), **kw)
+        client.httpx,
+        "AsyncClient",
+        lambda **kw: original(transport=httpx.MockTransport(reply), **kw),
     )
     if kind == "hydraulic-profile":
         result = asyncio.run(client.get_soil_hydraulic_profile(tenant_id=tenant, field_id=field))

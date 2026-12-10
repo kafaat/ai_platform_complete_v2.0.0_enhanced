@@ -184,7 +184,5 @@ def test_solar_seasonal_demand_compared_to_pricing_reference(
 
 
 def test_non_solar_does_not_claim_solar_reference():
-    result = estimate_pumping_cost(
-        WaterCostScenario.model_validate(_grid_pumping_scenario()), 50
-    )
+    result = estimate_pumping_cost(WaterCostScenario.model_validate(_grid_pumping_scenario()), 50)
     assert "solar_reference_comparison" not in result["estimate"]

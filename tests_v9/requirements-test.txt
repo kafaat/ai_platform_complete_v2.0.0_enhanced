@@ -66,6 +66,8 @@ defusedxml==0.7.1  # = api/requirements.txt:5
 # pillow: مطلوبة لاختبار واحد مُثبَت بالقياس — إسقاطها وحدها يُفشِل
 # test_segmentation_frontend_contract_20260702::test_segment_request_accepts_frontend_field_names
 pillow>=10.0.0  # = services/field-segmentation/requirements.txt:10
+# Render the phase-one walk-plan PDF in the unit job and exercise its assertion oracle.
+reportlab==4.4.9
 
 # V6-HARD-IMPORTS-REACH-THE-UNIT-TIER-01: دلتا «إغلاق الفجوات الستّ» أدخلت
 # استيرادين **علويّين غير مؤجَّلين** في سلسلة استيرادٍ يبلغها جناح الوحدة:

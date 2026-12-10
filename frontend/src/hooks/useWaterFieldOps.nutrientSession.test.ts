@@ -1,3 +1,4 @@
+import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useNutrient4rPlan } from './useWaterFieldOps';
 import type { FourRPlanResponse, Soil4RInput } from '../lib/waterFieldOps';
@@ -11,7 +12,6 @@ const mocks = vi.hoisted(() => ({
   post: vi.fn(),
 }));
 vi.mock('./useAuth', () => ({
-  useTenantId: () => mocks.state.tenantId,
   useAuthSessionQueryIdentity: () => mocks.session,
   useAuthStore: Object.assign((selector: (s: typeof mocks.state) => unknown) => selector(mocks.state), {
     getState: () => mocks.state,
@@ -43,7 +43,7 @@ const manual: Soil4RInput = { fertilizer_scenario: {
   fertilizer_grade_pct: 46, use_efficiency: 0.75,
 } };
 const capture = (input: Soil4RInput | null = null, fieldId: string | null = 'north') =>
-  useNutrient4rPlan(input, fieldId) as unknown as CapturedQuery;
+  renderHook(() => useNutrient4rPlan(input, fieldId)).result.current as unknown as CapturedQuery;
 const signal = () => new AbortController().signal;
 function change(patch: Partial<typeof mocks.state>) {
   mocks.state = { ...mocks.state, ...patch };

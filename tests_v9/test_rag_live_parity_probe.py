@@ -171,3 +171,38 @@ def test_canonical_retrieval_credentials_are_scoped_to_the_original_post(monkeyp
     monkeypatch.setattr(urllib.request, "urlopen", receive)
     headers = {"X-Tenant-Id": "t1", "X-Agent-Token": "fixture-service-token"}
     assert m._post("https://retrieval.invalid/v1/search", {"query": "q"}, headers) == {}
+
+
+def test_streamed_probe_without_contract_digest_fails_with_a_clear_message(tmp_path):
+    """`python - < probe.py` inside a container has no repository path for the contract.
+
+    Without --contract-sha256 the probe resolved ``Path("<stdin>").parents[2]`` and died
+    with an IndexError (or read an unrelated path) before any network call; it now names
+    the missing flag (advisor review residual after F10).
+    """
+    import subprocess
+    import sys
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-",
+            "--tenant-id",
+            "t1",
+            "--query",
+            "q",
+            "--out",
+            str(tmp_path / "r.json"),
+        ],
+        input=P.read_text(encoding="utf-8"),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        cwd="/",
+        env={"PATH": "/usr/bin:/bin", "GITHUB_SHA": "a" * 40, "SAHOOL_AGENT_TOKEN": "t"},
+        timeout=60,
+    )
+    assert proc.returncode != 0
+    assert "--contract-sha256 is required when the probe is streamed on stdin" in proc.stderr
+    assert "Traceback" not in proc.stderr
+    assert not (tmp_path / "r.json").exists()

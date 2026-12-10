@@ -425,7 +425,16 @@ def test_combined_owner_route_accepts_timestamp_only_replay(monkeypatch):
 
 @pytest.mark.parametrize(
     "kind",
-    ["automatic", "stale", "changed", "missing", "manual_override", "other_tenant", "unresolved"],
+    [
+        "automatic",
+        "stale",
+        "changed",
+        "missing",
+        "missing_with_assumption",
+        "manual_override",
+        "other_tenant",
+        "unresolved",
+    ],
 )
 def test_gypsum_route_follows_owner_drainage_dependency(monkeypatch, kind):
     from unittest.mock import Mock
@@ -442,6 +451,11 @@ def test_gypsum_route_follows_owner_drainage_dependency(monkeypatch, kind):
         drainage["drainage_need"] = "combined"
     elif kind == "missing":
         reclamation["provenance"].pop("drainage_assessment_product_id")
+    elif kind == "missing_with_assumption":
+        # Lab 1795-v3 R06: an explicit planning assumption does not replace the stored
+        # drainage dependency the gypsum estimate names.
+        reclamation["provenance"].pop("drainage_assessment_product_id")
+        req = _request(drainage_required=False)
     elif kind == "manual_override":
         req = _request(drainage_required=False)
     elif kind == "other_tenant":

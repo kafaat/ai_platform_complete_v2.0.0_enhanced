@@ -24,6 +24,7 @@ from api.irrigation_recommendation_policy import (  # noqa: E402
     recommend_irrigation,
     seal_irrigation_candidate,
 )
+
 from shared.contracts.soil.p3 import (  # noqa: E402
     DrainageAssessmentRequest,
     ReclamationAssessmentRequest,

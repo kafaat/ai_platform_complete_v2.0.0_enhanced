@@ -112,11 +112,17 @@ def test_near_miss_does_not_take_the_exact_location(path: str) -> None:
 
 
 def test_no_new_unauthenticated_prefix_under_the_three_services() -> None:
-    """The only unauthenticated location under the three prefixes is the existing liveness."""
+    """The only unauthenticated locations under the three prefixes are the two liveness checks.
+
+    ``= /api/rag/healthz`` joined ``= /api/ai-agronomist/healthz`` in #1799: an exact match
+    to rag-retrieval's root ``@app.get("/healthz")`` (services/rag-retrieval/main.py), which
+    reads no tenant data. Before it, the ``/api/rag/`` prefix rewrote the path to
+    ``/v1/healthz``, which the service does not declare.
+    """
     open_blocks = sorted(
         block.key
         for block in locations(CONF)
         if any(block.path.startswith(prefix) for prefix in SERVICES)
         and "auth_request" not in block.body
     )
-    assert open_blocks == ["= /api/ai-agronomist/healthz"], open_blocks
+    assert open_blocks == ["= /api/ai-agronomist/healthz", "= /api/rag/healthz"], open_blocks
