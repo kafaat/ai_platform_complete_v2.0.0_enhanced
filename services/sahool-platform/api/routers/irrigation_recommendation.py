@@ -53,6 +53,7 @@ from api.irrigation_models import (
 from api.irrigation_recommendation_policy import (
     irrigation_candidate_confidence,
     irrigation_decision_provenance,
+    irrigation_drainage_evidence,
     irrigation_evidence_refs,
     recommend_irrigation,
 )
@@ -777,11 +778,7 @@ async def field_irrigation_recommendation(
             "confidence": stress.get("spectral_confidence") if stress else None,
             "escalation_eligible": bool(stress and stress.get("escalation_eligible")),
         },
-        **(
-            {"drainage_assessment": rec["drainage_assessment"]}
-            if "drainage_assessment" in rec
-            else {}
-        ),
+        **irrigation_drainage_evidence(rec),
         "ownership": "recommendation_candidate → decision-service",
         # WS-D.2d: حالة الاعتماد صريحة — «اروِ» ليس قراراً نهائيّاً قبل approved.
         "approval_state": approval_state,

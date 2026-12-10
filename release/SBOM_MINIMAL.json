@@ -28555,7 +28555,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "51d07ff5ce7fa02e0e69079878d0bfee78f32efa65fb7279cdc911438706e8bb"
+          "content": "6eb18ee3ecdd72ac93609d397ddd37d3f968e2e146c6d93b13bd7aee3e4cacdc"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_recommendation_policy.py",
@@ -30005,7 +30005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0871f7d99b4ebb032764128327397b316898e4881000238edbceff310ff5db00"
+          "content": "acf908b93a8f2177f08d42c9bce22feb53c8e7ec39de5cf1578a768c4415cba9"
         }
       ],
       "name": "services/sahool-platform/api/routers/irrigation_recommendation.py",

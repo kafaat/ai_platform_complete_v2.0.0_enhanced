@@ -566,6 +566,13 @@ def irrigation_candidate_confidence(
     return round(max(0.0, base - 0.15 * len(limitations) - soil_penalty), 2)
 
 
+def irrigation_drainage_evidence(rec: dict) -> dict:
+    """Expose the owner assessment in both response and candidate provenance."""
+    return (
+        {"drainage_assessment": rec["drainage_assessment"]} if "drainage_assessment" in rec else {}
+    )
+
+
 def irrigation_evidence_refs(rec: dict, evidence_refs: list) -> list:
     """Keep the existing evidence list and append the owner product reference once."""
     assessment = rec.get("drainage_assessment")
@@ -637,11 +644,7 @@ def irrigation_candidate_record(
             "weather": weather_valid_time,
             "taw_source": taw_source,
             "applied_water_status": applied_status,
-            **(
-                {"drainage_assessment": rec["drainage_assessment"]}
-                if "drainage_assessment" in rec
-                else {}
-            ),
+            **irrigation_drainage_evidence(rec),
         },
         "calibrated": False,
         "policy": rec.get("policy"),
