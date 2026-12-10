@@ -79,7 +79,7 @@ jobs:
       # failed with "closed rather than skipping quietly" — the guard refusing to fake a
       # pass without its library, which is the behaviour it was built to have.
       - name: Install test runner
-        run: pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0
+        run: pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9
       - name: Validate architecture graph drift
         run: python scripts/ci/architecture_graph.py --check
       - name: Validate API versioning inventory and legacy-route ratchet
@@ -357,6 +357,7 @@ jobs:
             tests/architecture/test_arch_test_ci_coverage_guard.py \
             tests/architecture/test_nats_compose_acceptance.py \
             tests/architecture/test_unenforced_report_list_tests.py \
+            tests/architecture/test_phase1_assertion_oracles.py \
             tests/architecture/test_jwt_decode_outside_shared_security_ratchet.py \
             tests/architecture/test_router_size_ratchet.py \
             tests/architecture/test_frontend_fetch_boundary_ratchet.py \

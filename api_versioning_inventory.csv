@@ -773,8 +773,8 @@ sahool-platform,services/sahool-platform/api/routers/irrigation_mpc.py,696,POST,
 sahool-platform,services/sahool-platform/api/routers/irrigation_mpc.py,740,POST,/api/v1/irrigation/executions/reconcile,reconcile_irrigation_execution,versioned
 sahool-platform,services/sahool-platform/api/routers/irrigation_network.py,56,POST,/api/v1/irrigation/network/feasibility,network_feasibility_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/irrigation_plan.py,112,POST,/api/v1/irrigation-plan,irrigation_plan_endpoint,versioned
-sahool-platform,services/sahool-platform/api/routers/irrigation_recommendation.py,103,POST,/api/v1/irrigation-recommendation,irrigation_recommendation,versioned
-sahool-platform,services/sahool-platform/api/routers/irrigation_recommendation.py,191,POST,/api/v1/fields/{field_id}/irrigation-recommendation,field_irrigation_recommendation,versioned
+sahool-platform,services/sahool-platform/api/routers/irrigation_recommendation.py,104,POST,/api/v1/irrigation-recommendation,irrigation_recommendation,versioned
+sahool-platform,services/sahool-platform/api/routers/irrigation_recommendation.py,199,POST,/api/v1/fields/{field_id}/irrigation-recommendation,field_irrigation_recommendation,versioned
 sahool-platform,services/sahool-platform/api/routers/kc_timeseries.py,83,POST,/api/v1/agro/kc-timeseries,persist_kc,versioned
 sahool-platform,services/sahool-platform/api/routers/kc_timeseries.py,136,GET,/api/v1/agro/kc-timeseries/{field_id},list_kc,versioned
 sahool-platform,services/sahool-platform/api/routers/kc_timeseries.py,152,GET,/api/v1/agro/kc-timeseries/{field_id}/compare,compare_kc,versioned
