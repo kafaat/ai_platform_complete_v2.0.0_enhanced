@@ -56,6 +56,36 @@ def test_runner_reads_every_certification_step_from_ci() -> None:
     assert names[0] == COVERED_FLOOR[0]
 
 
+def test_shared_integration_defers_only_required_c3_modules() -> None:
+    import yaml
+
+    steps = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["integration-tests"][
+        "steps"
+    ]
+    shared = next(
+        step for step in steps if step.get("run") == "pytest -v -m integration --tb=short"
+    )
+    c3 = next(
+        step
+        for step in steps
+        if step.get("name", "").startswith("Harvest season filter and commissioning owner read")
+    )
+    expected = {
+        "tests_v9/test_harvest_season_filter_live_pg.py": "HARVEST_SEASON_FILTER_CERTIFICATION_REQUIRED",
+        "tests_v9/test_commissioning_owner_certificate_live_pg.py": "COMMISSIONING_OWNER_CERTIFICATION_REQUIRED",
+        "tests_v9/test_farmland_commissioning_owner_ids_pg.py": "FARMLAND_COMMISSIONING_ID_CERTIFICATION_REQUIRED",
+        "tests_v9/test_season_supersession_boundary_live_pg.py": "SEASON_SUPERSESSION_CERTIFICATION_REQUIRED",
+    }
+    assert set(shlex.split(shared["env"]["PYTEST_ADDOPTS"])) == {
+        f"--ignore={path}" for path in expected
+    }
+    assert {word for word in shlex.split(c3["run"]) if word.endswith(".py")} == set(expected)
+    assert urlsplit(c3["env"]["TEST_DATABASE_URL"]).username == "sahool_app_test"
+    assert all(c3["env"].get(flag) == "1" for flag in expected.values())
+    assert steps.index(c3) > steps.index(shared)
+    assert "if" not in c3 and not c3.get("continue-on-error")
+
+
 def _has_required_gate(step: dict, call: str) -> bool:
     if step["name"] == RASTER_STEP:
         tokens = shlex.split(call)
