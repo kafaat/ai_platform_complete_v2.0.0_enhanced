@@ -4,6 +4,7 @@ import main
 import p4_store
 from fastapi import APIRouter, Header, HTTPException
 from p5_certification import build_calibration, build_learning_manifest, certify, evaluate_promotion
+from pydantic import ValidationError
 
 from shared.contracts.soil.p5 import (
     FieldValidationRecord,
@@ -58,9 +59,39 @@ async def create_validation(
 async def create_calibration(payload: dict, x_agent_token: str = Header(None)):
     main._require_service_token(x_agent_token)
     t = _tenant()
-    rows = [FieldValidationRecord.model_validate(x) for x in payload.get("validations", [])]
-    if any(r.tenant_id != t for r in rows):
+    if not main._pool:
+        raise HTTPException(503, "database unavailable")
+    try:
+        submitted = [FieldValidationRecord.model_validate(x) for x in payload.get("validations", [])]
+    except (ValidationError, TypeError) as exc:
+        raise HTTPException(422, "invalid validation references") from exc
+    if any(r.tenant_id != t for r in submitted):
         raise HTTPException(403, "scope mismatch")
+
+    # The request selects owner records; it cannot supply new field measurements
+    # or change the acceptance of an existing validation at calibration time.
+    rows = []
+    for reference in submitted:
+        try:
+            stored = await p4_store.get_field_validation(
+                main._pool, validation_id=reference.validation_id, tenant_id=t
+            )
+        except p4_store.ValidationSourceMismatch as exc:
+            raise HTTPException(503, "stored validation invalid") from exc
+        if stored is None:
+            raise HTTPException(404, "validation not found")
+        try:
+            record = FieldValidationRecord.model_validate(stored)
+        except ValidationError as exc:
+            raise HTTPException(503, "stored validation invalid") from exc
+        if record.tenant_id != t or record.validation_id != reference.validation_id:
+            raise HTTPException(404, "validation not found")
+        if await main._require_field_tenant(record.field_id) != t:
+            raise HTTPException(403, "field ownership unverified")
+        if record != reference:
+            raise HTTPException(409, "validation changed; read the owner record again")
+        rows.append(record)
+
     item = build_calibration(
         tenant_id=t,
         governorate=payload["governorate"],

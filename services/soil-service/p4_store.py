@@ -42,6 +42,43 @@ async def get(pool, *, table: str, id_column: str, record_id: str, tenant_id: st
             return json.loads(row["payload"]) if isinstance(row["payload"], str) else row["payload"]
 
 
+class ValidationSourceMismatch(ValueError):
+    """The owner row and its stored validation payload disagree."""
+
+
+async def get_field_validation(pool, *, validation_id: str, tenant_id: str):
+    """Read the validation from the soil owner with explicit scope and metadata."""
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant_id)
+            row = await conn.fetchrow(
+                """SELECT validation_id, tenant_id, field_id, governorate, crop,
+                          campaign_id, accepted, payload
+                   FROM soil_field_validations WHERE validation_id=$1 AND tenant_id=$2""",
+                validation_id,
+                tenant_id,
+            )
+            if row is None:
+                return None
+            payload = (
+                json.loads(row["payload"]) if isinstance(row["payload"], str) else row["payload"]
+            )
+            keys = (
+                "validation_id",
+                "tenant_id",
+                "field_id",
+                "governorate",
+                "crop",
+                "campaign_id",
+                "accepted",
+            )
+            if not isinstance(payload, dict) or any(
+                key not in payload or payload[key] != row[key] for key in keys
+            ):
+                raise ValidationSourceMismatch("validation owner metadata mismatch")
+            return payload
+
+
 async def list_field(pool, *, table: str, tenant_id: str, field_id: str, limit: int = 100):
     async with pool.acquire() as conn:
         async with conn.transaction():
