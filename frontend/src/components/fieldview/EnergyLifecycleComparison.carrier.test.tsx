@@ -27,3 +27,20 @@ describe('energy lifecycle stored-recommendation link', () => {
     expect(mocks.post).not.toHaveBeenCalled();
   });
 });
+
+describe('energy lifecycle declared booster field', () => {
+  beforeEach(() => mocks.post.mockReset());
+  it.each(['pivot-b', null])('does not send a plan for %s from pivot-a', declaredField => {
+    render(<EnergyLifecycleComparison authScope="tenant-a:user-a" areaHa={50} fieldId="pivot-a" />);
+    const scenario = { options: [{ derived_from: { periods: [{
+      source_kind: 'reservoir_booster_hourly_plan',
+      result: { selected_machines: declaredField ? [{ field_id: declaredField }] : [] },
+    }] } }] };
+    fireEvent.change(screen.getByLabelText('بنود الكميات والأسعار والافتراضات (JSON)'), {
+      target: { value: JSON.stringify(scenario) },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'قارن تكاليف الطاقة' }));
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+});

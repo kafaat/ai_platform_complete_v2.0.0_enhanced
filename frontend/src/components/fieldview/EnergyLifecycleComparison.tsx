@@ -77,7 +77,7 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, 
         area_ha:areaHa, yield_t_per_ha:0, price_per_t:0, lifecycle_scenario:scenario,
       },{expectedAuthScope:authScope});
       if(request!==revision.current || getAuthScope()!==authScope || getTenantId()!==tenantId) return;
-      const result=readLifecycleEvidence(data,areaHa,scenario,tenantId);
+      const result=readLifecycleEvidence(data,areaHa,scenario,tenantId,fieldId);
       if(!result) throw new Error('incomplete or mismatched evidence');
       setComparison(result);
     } catch {
@@ -110,7 +110,7 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, 
             {p.sourceKind==='hourly_energy_aware_mpc'
               ? <><p>الحقل: {p.ownerSubject.fieldId ?? 'غير محدد'} — الموسم: {p.ownerSubject.seasonId ?? 'غير محدد'}</p>
                   <p>إصدار المحرك: <code>{p.ownerSubject.solverVersion ?? 'غير محدد'}</code></p></>
-              : <p>مرجع خطة الخزان: {p.ownerSubject.planSourceRef ?? 'غير محدد'} — لا يثبت حقلًا أو موسمًا.</p>}
+              : <><p>الحقل المعلن: {p.ownerSubject.fieldId ?? 'غير محدد'} — لا يثبت ملكية الحقل أو الموسم.</p><p>مرجع خطة الخزان: {p.ownerSubject.planSourceRef ?? 'غير محدد'}</p></>}
             <p>بداية نافذة المحاكاة: <code>{p.ownerSubject.windowStart ?? 'غير محددة'}</code></p>
             <p>حالة المصدر: <code>{p.ownerSubject.status ?? 'غير محددة'}</code></p>
             <p>نطاق الطاقة: {p.energyScope==='booster_pump_only'?'مضخة التعزيز فقط — لا يشمل ضخ البئر':'الطاقة المحددة بقدرة الري في محرك MPC'}</p>

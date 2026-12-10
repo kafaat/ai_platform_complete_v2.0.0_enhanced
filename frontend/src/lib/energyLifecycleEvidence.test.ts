@@ -64,14 +64,14 @@ describe('energy lifecycle simulation period evidence', () => {
     const f = fixture();
     const periods = [
       { source_kind: 'hourly_energy_aware_mpc', source_digest: 'b'.repeat(64), source_ref: 'schedule-pivot-a', represented_hours_per_year: 1000 },
-      { source_kind: 'reservoir_booster_hourly_plan', source_digest: 'c'.repeat(64), source_ref: 'reservoir-plan', represented_hours_per_year: 500, result: { synthetic: true } },
+      { source_kind: 'reservoir_booster_hourly_plan', source_digest: 'c'.repeat(64), source_ref: 'reservoir-plan', represented_hours_per_year: 500, result: { synthetic: true, selected_machines: [{ field_id: 'pivot-a' }] } },
     ];
     const method = 'representative_period_scaling.v1';
     Object.assign(f.input.options[0], { annual_delivered_m3: null, annual_energy_kwh: null, derived_from: { method, periods } });
     const rows = periods.map((p, i) => ({ ...p, source_custody: i ? 'caller_supplied' : 'stored_tenant_record',
       received_content_digest: 'd'.repeat(64), source_content_verified: !i,
       energy_scope: i ? 'booster_pump_only' : 'irrigation_capability_specific_energy',
-      subject: i ? { plan_source_ref: 'reservoir-plan', start_at: '2026-11-02T00:00:00Z', status: 'pass' } :
+      subject: i ? { field_id: 'pivot-a', plan_source_ref: 'reservoir-plan', start_at: '2026-11-02T00:00:00Z', status: 'pass' } :
         { tenant_id: 'tenant-a', field_id: 'pivot-a', season_id: 'wheat-2026', horizon_start: '2026-11-01T00:00:00Z', solver_version: 'mpc-v1', status: 'verified' } }));
     const basis = { method, derivation_digest: 'e'.repeat(64), source_digests: periods.map(p => p.source_digest),
       unverified_source_digests: ['c'.repeat(64)], caller_supplied_unverified_fields: {},
@@ -134,15 +134,34 @@ describe('energy lifecycle simulation period evidence', () => {
     Object.assign(f.derivation.periods[0].subject, { tenant_id: 'tenant-b' });
     expect(readLifecycleEvidence(f.data, 50, scoped)).toBeNull();
   });
-  it('consumes the owner field, season, horizon and energy boundary without inventing reservoir field identity', () => {
+  it('consumes the owner field, season, horizon and energy boundary without inventing reservoir ownership or season', () => {
     const f = derivedFixture();
     const result = readLifecycleEvidence(f.data, 50, bindLifecycleField(f.input, 'pivot-a'));
     expect(result?.options[0].derivation?.periods).toMatchObject([
       { energyScope: 'irrigation_capability_specific_energy', ownerSubject: { fieldId: 'pivot-a', seasonId: 'wheat-2026',
         windowStart: '2026-11-01T00:00:00Z', solverVersion: 'mpc-v1', planSourceRef: null, status: 'verified' } },
-      { energyScope: 'booster_pump_only', ownerSubject: { fieldId: null, seasonId: null,
+      { energyScope: 'booster_pump_only', ownerSubject: { fieldId: 'pivot-a', seasonId: null,
         windowStart: '2026-11-02T00:00:00Z', solverVersion: null, planSourceRef: 'reservoir-plan', status: 'pass' } },
     ]);
+  });
+  it('binds declared booster fields to the workspace and the returned evidence', () => {
+    const f = derivedFixture();
+    expect(bindLifecycleField(f.input, 'pivot-a')).not.toBeNull();
+    expect(bindLifecycleField(f.input, 'pivot-b')).toBeNull();
+    expect(readTenantLifecycleEvidence(f.data, 50, f.input, 'tenant-a', 'pivot-b')).toBeNull();
+    Object.assign(f.derivation.periods[1].subject, { field_id: 'pivot-b' });
+    expect(readLifecycleEvidence(f.data, 50, f.input)).toBeNull();
+    Object.assign(f.derivation.periods[1].subject, { field_id: 'pivot-a' });
+    f.derivation.periods[1].source_content_verified = true;
+    expect(readLifecycleEvidence(f.data, 50, f.input)).toBeNull();
+  });
+  it('rejects conflicting machine aliases and unbound plans in a field workspace', () => {
+    const f = derivedFixture();
+    const periods = (f.input.options[0].derived_from as { periods: { result?: object }[] }).periods;
+    Object.assign(periods[1].result!, { selected_pivots: [{ field_id: 'pivot-b' }] });
+    expect(bindLifecycleField(f.input, 'pivot-a')).toBeNull();
+    periods[1].result = { selected_machines: [], selected_pivots: [] };
+    expect(bindLifecycleField(f.input, 'pivot-a')).toBeNull();
   });
   it('consumes mixed owner periods and rejects an inconsistent ROI claim', () => {
     const f = derivedFixture();

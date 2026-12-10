@@ -31,10 +31,12 @@ function periodSubject(row: Record<string, unknown>): { ownerSubject: PeriodSubj
   const mpc = row.source_kind === 'hourly_energy_aware_mpc';
   const scope = mpc ? 'irrigation_capability_specific_energy' : 'booster_pump_only';
   if (row.energy_scope !== scope) return null;
+  if (!mpc && subject.field_id !== undefined && subject.field_id !== null &&
+      (typeof subject.field_id !== 'string' || !subject.field_id.trim())) return null;
   const keys = mpc ? ['field_id', 'season_id', 'horizon_start', 'solver_version', 'status'] : ['plan_source_ref', 'start_at', 'status'];
   if (!keys.every(k => Object.prototype.hasOwnProperty.call(subject, k) && (subject[k] === null || typeof subject[k] === 'string'))) return null;
   const value = (k: string) => typeof subject[k] === 'string' && subject[k].trim() ? subject[k] : null;
-  return { energyScope: scope, ownerSubject: { fieldId: mpc ? value('field_id') : null, seasonId: mpc ? value('season_id') : null,
+  return { energyScope: scope, ownerSubject: { fieldId: value('field_id'), seasonId: mpc ? value('season_id') : null,
     windowStart: value(mpc ? 'horizon_start' : 'start_at'), solverVersion: mpc ? value('solver_version') : null,
     planSourceRef: mpc ? null : value('plan_source_ref'), status: value('status') } };
 }
@@ -50,9 +52,32 @@ const record = (v: unknown): v is Record<string, unknown> => typeof v === 'objec
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const nonnegative = (v: unknown): v is number => finite(v) && v >= 0;
 const digest = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
+// Mirror only the producer's declared machine identity, never infer tenant ownership.
+// null is unbound (pump-only); undefined is malformed or conflicting evidence.
+function declaredNetworkField(result: unknown): string | null | undefined {
+  if (!record(result)) return undefined;
+  const fields = new Set<string>();
+  for (const key of ['selected_machines', 'selected_pivots']) {
+    if (!Object.prototype.hasOwnProperty.call(result, key)) continue;
+    const machines = result[key];
+    if (!Array.isArray(machines)) return undefined;
+    for (const machine of machines) {
+      if (!record(machine) || typeof machine.field_id !== 'string' || !machine.field_id.trim()) return undefined;
+      fields.add(machine.field_id);
+    }
+  }
+  return fields.size > 1 ? undefined : [...fields][0] ?? null;
+}
 // The field workspace owns the selected identity; editable JSON must not override it.
 export function bindLifecycleField(submitted: unknown, fieldId?: string): Record<string, unknown> | null {
   if (!record(submitted) || !Array.isArray(submitted.options)) return null;
+  for (const option of submitted.options) {
+    if (!record(option) || !record(option.derived_from) || !Array.isArray(option.derived_from.periods)) continue;
+    for (const period of option.derived_from.periods) {
+      if (record(period) && period.source_kind === 'reservoir_booster_hourly_plan' &&
+          (!fieldId?.trim() || declaredNetworkField(period.result) !== fieldId)) return null;
+    }
+  }
   const hasMpc = submitted.options.some(option => record(option) && record(option.derived_from) &&
     Array.isArray(option.derived_from.periods) && option.derived_from.periods.some((period: unknown) =>
       record(period) && period.source_kind === 'hourly_energy_aware_mpc'));
@@ -110,7 +135,7 @@ function sameJson(a: unknown, b: unknown): boolean {
   return Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => Object.prototype.hasOwnProperty.call(b, k) && sameJson(a[k], b[k]));
 }
 // Resolve the exact owner periods; a valid-looking digest alone does not bind a schedule.
-function derivationEvidence(provenance: Record<string, unknown>, submitted: unknown, water: QuantityEvidence, energy: QuantityEvidence, expectedField: unknown, expectedTenant: string): DerivationEvidence | null {
+function derivationEvidence(provenance: Record<string, unknown>, submitted: unknown, water: QuantityEvidence, energy: QuantityEvidence, expectedField: unknown, expectedTenant: string, workspaceField?: string): DerivationEvidence | null {
   const actual = provenance.derivation;
   if (!record(submitted) || !record(actual) || submitted.method !== 'representative_period_scaling.v1' ||
       actual.method !== submitted.method || !digest(actual.derivation_digest) ||
@@ -131,6 +156,12 @@ function derivationEvidence(provenance: Record<string, unknown>, submitted: unkn
         !digest(row.received_content_digest) || !(row.source_content_verified === null || typeof row.source_content_verified === 'boolean')) return null;
     const identity = periodSubject(row);
     if (!identity) return null;
+    if (row.source_kind === 'reservoir_booster_hourly_plan') {
+      const declared = declaredNetworkField(input.result);
+      if (declared === undefined || identity.ownerSubject.fieldId !== declared ||
+          (workspaceField != null && declared !== workspaceField) ||
+          custody !== 'caller_supplied' || row.source_content_verified === true) return null;
+    }
     periods.push({ ...identity, sourceRef: input.source_ref, sourceDigest: input.source_digest, sourceKind: row.source_kind,
       representedHours: row.represented_hours_per_year, custody,
       receivedContentDigest: row.received_content_digest, contentVerified: row.source_content_verified });
@@ -179,7 +210,7 @@ function capitalEvidence(actual: unknown, expected: Record<string, unknown>[]): 
 }
 
 // Consume the owner's provenance rather than interpreting a three-row table as proof.
-export function readLifecycleEvidence(data: unknown, areaHa: number, submitted: unknown, expectedTenant: string): Comparison | null {
+export function readLifecycleEvidence(data: unknown, areaHa: number, submitted: unknown, expectedTenant: string, workspaceField?: string): Comparison | null {
   if (!record(data) || data.area_ha !== areaHa || !record(submitted) || !Array.isArray(submitted.options)) return null;
   const result = data.lifecycle_scenario;
   if (!record(result) || typeof result.currency !== 'string' || result.currency !== submitted.currency ||
@@ -215,7 +246,7 @@ export function readLifecycleEvidence(data: unknown, areaHa: number, submitted: 
     const water = quantity(row.quantity_provenance.annual_delivered_m3, row.assumptions.annual_delivered_m3, derived, input.annual_delivered_m3);
     const energy = quantity(row.quantity_provenance.annual_energy_kwh, row.assumptions.annual_energy_kwh, derived, input.annual_energy_kwh);
     if (!water || !energy) return null;
-    const derivation = derived ? derivationEvidence(row.quantity_provenance, input.derived_from, water, energy, submitted.expected_mpc_field_id, expectedTenant) : null;
+    const derivation = derived ? derivationEvidence(row.quantity_provenance, input.derived_from, water, energy, submitted.expected_mpc_field_id, expectedTenant, workspaceField ?? (typeof submitted.expected_mpc_field_id === 'string' ? submitted.expected_mpc_field_id : undefined)) : null;
     if (derived && !derivation) return null;
     const energyComparison = readLifecycleEnergyComparison(row.energy_scope_comparison, row.incremental_roi_pct);
     if (!energyComparison) return null;
