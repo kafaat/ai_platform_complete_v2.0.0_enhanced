@@ -53,6 +53,7 @@ from api.irrigation_models import (
 from api.irrigation_recommendation_policy import (
     irrigation_candidate_confidence,
     irrigation_decision_provenance,
+    irrigation_evidence_refs,
     recommend_irrigation,
 )
 from api.irrigation_state_guard import (
@@ -589,6 +590,7 @@ async def field_irrigation_recommendation(
             "insufficient_data", field_id, season_id, inputs, evidence_ids, limits
         )
     rec.update(RAINFED_WATER_ASSESSMENT if rainfed else {})
+    evidence_ids = irrigation_evidence_refs(rec, evidence_ids)
     # ثقة: تبدأ من ثقة الاستنزاف المخزَّنة، وتُخفَّض بكلّ قيد مُعلَن (حالة + تربة)
     # وبعقوبة نَسَب التربة (fallback عامّ) — شفّاف، غير معايَر (WS-D.2b).
     confidence = irrigation_candidate_confidence(
@@ -780,6 +782,11 @@ async def field_irrigation_recommendation(
             "confidence": stress.get("spectral_confidence") if stress else None,
             "escalation_eligible": bool(stress and stress.get("escalation_eligible")),
         },
+        **(
+            {"drainage_assessment": rec["drainage_assessment"]}
+            if "drainage_assessment" in rec
+            else {}
+        ),
         "ownership": "recommendation_candidate → decision-service",
         # WS-D.2d: حالة الاعتماد صريحة — «اروِ» ليس قراراً نهائيّاً قبل approved.
         "approval_state": approval_state,

@@ -286,6 +286,12 @@ def recommend_irrigation(
     waterlogging_block = waterlogging_blocks_irrigation(waterlogging)
     if waterlogging_block is None:
         limitations.append(LIMIT_DRAINAGE_UNKNOWN)
+    drainage_assessment = (
+        waterlogging.get("owner_evidence") if isinstance(waterlogging, dict) else None
+    )
+    if drainage_assessment is not None:
+        # Preserve the owner's diagnostic caveats even when the risk does not trigger a hold.
+        limitations.extend(f"soil_drainage:{item}" for item in drainage_assessment["limitations"])
     leaching_possible = (
         waterlogging_block is not True
         and ec_reliable
@@ -501,6 +507,7 @@ def recommend_irrigation(
         "water_stress_class": water_stress_class,
         "policy_knobs": pp.to_dict(),
         "waterlogging_hold": bool(waterlogging_block),
+        **({"drainage_assessment": drainage_assessment} if drainage_assessment is not None else {}),
         # قيود السياسة (أهليّة الرطوبة/الصرف) + قيود الأساس (محصول مجهول…) بلا تكرار
         "limitations": list(dict.fromkeys([*limitations, *(base.get("limitations") or [])])),
         "calibrated": False,
@@ -530,6 +537,15 @@ def irrigation_candidate_confidence(
     return round(max(0.0, base - 0.15 * len(limitations) - soil_penalty), 2)
 
 
+def irrigation_evidence_refs(rec: dict, evidence_refs: list) -> list:
+    """Keep the existing evidence list and append the owner product reference once."""
+    assessment = rec.get("drainage_assessment")
+    if assessment is None:
+        return list(evidence_refs)
+    ref = f"soil-service:drainage-assessment:{assessment['assessment_id']}"
+    return list(evidence_refs) if ref in evidence_refs else [*evidence_refs, ref]
+
+
 def irrigation_decision_provenance(rec: dict, *, evidence_refs: list) -> dict:
     """The typed provenance decision-service persists inside the candidate's decision_value."""
     knobs = rec.get("policy_knobs") or {}
@@ -543,7 +559,7 @@ def irrigation_decision_provenance(rec: dict, *, evidence_refs: list) -> dict:
         "explanation": str(rec.get("rationale_ar") or rec.get("trigger_reason") or "")[:4000]
         or None,
         "confidence_method": IRRIGATION_CONFIDENCE_METHOD,
-        "evidence_refs": [str(ref) for ref in evidence_refs],
+        "evidence_refs": [str(ref) for ref in irrigation_evidence_refs(rec, evidence_refs)],
     }
 
 
@@ -585,13 +601,18 @@ def irrigation_candidate_record(
             "forecast_hold": rec["forecast_hold"],
         },
         "confidence": confidence,
-        "evidence_ids": evidence_ids,
+        "evidence_ids": irrigation_evidence_refs(rec, evidence_ids),
         "provenance": {
             "et0": et0_snapshot_id,
             "et0_product": et0_product,
             "weather": weather_valid_time,
             "taw_source": taw_source,
             "applied_water_status": applied_status,
+            **(
+                {"drainage_assessment": rec["drainage_assessment"]}
+                if "drainage_assessment" in rec
+                else {}
+            ),
         },
         "calibrated": False,
         "policy": rec.get("policy"),

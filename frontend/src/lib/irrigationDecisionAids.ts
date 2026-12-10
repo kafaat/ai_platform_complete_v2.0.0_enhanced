@@ -374,3 +374,55 @@ export function depthRows(resp: SamplingDepthResponse | null | undefined): Depth
   if (!resp || !Array.isArray(resp.all_purposes_ar)) return [];
   return resp.all_purposes_ar;
 }
+
+/** Read-only owner evidence embedded in the existing irrigation recommendation response. */
+export interface IrrigationDrainageEvidence {
+  source: 'soil-service';
+  assessment_id: string;
+  assessment_version: string;
+  generated_at: string;
+  geometry_hash: string;
+  field_id: string;
+  tenant_id: string;
+  risk: number | null;
+  drainage_need: string | null;
+  limitations: string[];
+}
+
+const DRAINAGE_NEEDS = new Set(['none', 'monitor', 'surface', 'subsurface', 'combined']);
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown> : null;
+const nonBlank = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+
+/** Validate the evidence against the current request, never derive a safety judgment from it. */
+export function readIrrigationDrainageEvidence(
+  response: unknown, tenant: string, field: string,
+): IrrigationDrainageEvidence | null {
+  const envelope = asRecord(response);
+  const d = asRecord(envelope?.drainage_assessment);
+  if (!tenant || !field || !envelope || envelope.field_id !== field || !d ||
+      d.source !== 'soil-service' || d.tenant_id !== tenant || d.field_id !== field ||
+      !nonBlank(d.assessment_id) || !nonBlank(d.assessment_version) ||
+      !nonBlank(d.generated_at) || !nonBlank(d.geometry_hash) ||
+      !(d.risk === null || (typeof d.risk === 'number' && Number.isFinite(d.risk) && d.risk >= 0 && d.risk <= 1)) ||
+      !(d.drainage_need === null || (typeof d.drainage_need === 'string' && DRAINAGE_NEEDS.has(d.drainage_need))) ||
+      (d.risk === null && d.drainage_need === null) ||
+      !Array.isArray(d.limitations) || !d.limitations.every(nonBlank) ||
+      !Array.isArray(envelope.evidence_ids) ||
+      !envelope.evidence_ids.includes(`soil-service:drainage-assessment:${d.assessment_id}`)) return null;
+  return {
+    source: 'soil-service', assessment_id: d.assessment_id, assessment_version: d.assessment_version,
+    generated_at: d.generated_at, geometry_hash: d.geometry_hash, field_id: field, tenant_id: tenant,
+    risk: d.risk, drainage_need: d.drainage_need, limitations: [...d.limitations],
+  };
+}
+
+/** Old servers may omit owner evidence; an explicit but invalid product is a scope/contract error. */
+export function assertIrrigationResponseScope(response: unknown, tenant: string, field: string): void {
+  const envelope = asRecord(response);
+  if (!tenant || !field || !envelope || envelope.field_id !== field ||
+      ('drainage_assessment' in envelope && !readIrrigationDrainageEvidence(envelope, tenant, field))) {
+    throw new Error('irrigation recommendation evidence scope mismatch');
+  }
+}

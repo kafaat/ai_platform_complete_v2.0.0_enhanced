@@ -1065,7 +1065,7 @@ def test_lifecycle_explicit_mpc_field_binding_cannot_be_satisfied_by_manual_quan
 
 @pytest.mark.parametrize("booster_baseline", [False, True])
 def test_equal_water_does_not_make_mpc_and_booster_energy_comparable(booster_baseline):
-    schedule = _schedule()
+    schedule = _schedule(field_id="north")
     network = _network_result()
     mpc = _mpc_period(schedule, hours=24)
     booster = {
@@ -1089,7 +1089,7 @@ def test_equal_water_does_not_make_mpc_and_booster_energy_comparable(booster_bas
 
 
 def test_mixed_energy_boundary_cannot_be_compared_as_one_scope():
-    schedule = _schedule()
+    schedule = _schedule(field_id="north")
     network = _network_result()
     booster = {
         "source_kind": "reservoir_booster_hourly_plan",
@@ -1109,3 +1109,87 @@ def test_mixed_energy_boundary_cannot_be_compared_as_one_scope():
     assert solar["comparable_water_service"] is True
     assert solar["energy_scope_comparison"] == "different_or_mixed_scope"
     assert solar["incremental_roi_pct"] is None
+
+
+def _booster_period(field: str, season: str) -> dict:
+    network = run(request_for(field, season)).model_dump(mode="json")
+    return {
+        "source_kind": "reservoir_booster_hourly_plan",
+        "source_digest": network["content_digest"],
+        "source_ref": f"synthetic:{field}:{season}",
+        "represented_hours_per_year": 24,
+        "result": network,
+    }
+
+
+def test_booster_periods_refuse_mixing_two_50ha_pivots_in_one_option():
+    north = _booster_period("north", "winter")
+    south = _booster_period("south", "summer")
+    with pytest.raises(ValidationError, match="one declared field"):
+        _evaluate(_scenario(_derived_grid(north, south)))
+
+
+def test_booster_lifecycle_refuses_different_pivots_with_equal_delivery():
+    north = _booster_period("north", "winter")
+    south = _booster_period("south", "winter")
+    assert north["result"]["reservoir_balance"]["hourly_scenario"]["hours"][1][
+        "delivered_m3"
+    ] == south["result"]["reservoir_balance"]["hourly_scenario"]["hours"][1]["delivered_m3"]
+    scenario = _two_mpc_alternatives(north, south)
+    with pytest.raises(ValidationError, match="one declared field across lifecycle options"):
+        _evaluate(scenario)
+
+
+def test_booster_and_mpc_cannot_mix_fields_even_before_energy_scope_comparison():
+    booster = _booster_period("north", "winter")
+    mpc = _mpc_period(_schedule(field_id="south"), hours=24)
+    with pytest.raises(ValidationError, match="one declared field"):
+        _evaluate(_scenario(_derived_grid(booster, mpc)))
+    with pytest.raises(ValidationError, match="one declared field across lifecycle options"):
+        _evaluate(_two_mpc_alternatives(booster, mpc))
+
+
+def test_booster_subject_checked_again_when_stored_mpc_is_resolved():
+    booster = _booster_period("north", "winter")
+    mpc = _mpc_period(_schedule(field_id="south"), hours=24)
+    schedule = mpc.pop("result")
+    request = FeasibilityRequest(
+        area_ha=50,
+        yield_t_per_ha=1,
+        price_per_t=1,
+        lifecycle_scenario=_two_mpc_alternatives(booster, mpc),
+    )
+    with pytest.raises(ValueError, match="one declared field across lifecycle options"):
+        request.lifecycle_scenario.attach_stored_schedules({schedule["schedule_digest"]: schedule})
+
+
+def test_booster_same_pivot_two_seasons_retains_declared_identity_not_authority():
+    periods = [_booster_period("north", season) for season in ("winter", "summer")]
+    result = _evaluate(_scenario(_derived_grid(*periods)))["options"][0]
+    derivation = result["quantity_provenance"]["derivation"]
+    assert [row["subject"]["field_id"] for row in derivation["periods"]] == ["north", "north"]
+    assert all(row["source_custody"] == "caller_supplied" for row in derivation["periods"])
+    assert all(row["source_content_verified"] is None for row in derivation["periods"])
+    assert "source_digest_not_recomputable" in derivation["limitations"]
+
+
+def test_booster_conflicting_legacy_pivot_identity_refused():
+    period = _booster_period("north", "winter")
+    period["result"]["selected_pivots"][0]["field_id"] = "south"
+    with pytest.raises(ValidationError, match="one declared field"):
+        _evaluate(_scenario(_derived_grid(period)))
+
+
+def test_booster_legacy_pivot_only_and_unbound_results_remain_diagnostic():
+    period = _booster_period("north", "winter")
+    del period["result"]["selected_machines"]
+    record = _evaluate(_scenario(_derived_grid(period)))["options"][0]["quantity_provenance"][
+        "derivation"
+    ]
+    assert record["periods"][0]["subject"]["field_id"] == "north"
+    period["result"]["selected_pivots"] = []
+    record = _evaluate(_scenario(_derived_grid(period)))["options"][0]["quantity_provenance"][
+        "derivation"
+    ]
+    assert record["periods"][0]["subject"]["field_id"] is None
+    assert "network_field_identity_unavailable" in record["limitations"]
