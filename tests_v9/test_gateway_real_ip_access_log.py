@@ -86,6 +86,9 @@ _PROXIED = (
     "~ ^/api/v1/seasons/[^/]+/simulate$",
     "~ ^/api/v1/seasons/[^/]+/accept$",
     "~ ^/api/v1/seasons",
+    # #1799: rag-retrieval liveness at the service root, the same block shape and the same two
+    # values as `= /api/ai-agronomist/healthz` above; it has no limit_req, so no key or bucket moves.
+    "= /api/rag/healthz",
 )
 MAIN_CLIENT_HEADERS = Counter(
     {

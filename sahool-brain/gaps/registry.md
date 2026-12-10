@@ -10774,6 +10774,26 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر والشاهد البرمجي:** `frontend/src/sections/ApprovalsConsolePage.tsx` و`frontend/src/lib/approvalsConsole.ts` و`frontend/src/lib/permissions.ts` و`frontend/src/hooks/useApi.ts`؛ `frontend/src/sections/AdvisorAccess.behavior.test.tsx`. هذا عيب مستهلك منفصل عن ربط ملكية سجل الموافقة في `ADVISOR-APPROVAL-NOT-BOUND-TO-RECORD-OWNERSHIP-01`.
 - **شرط القبول:** اختبار رفض القراءة 401/403 وتعطلها 503 عند أول تحميل وبعد بيانات سابقة، ثم تبديل الجلسة؛ لا تظهر رسالة انعدام الطلبات بوصفها نجاحًا، وتُحجب البيانات غير المصرح بها وتُعطل القرارات على اللقطة القديمة. تُقاس صلاحية المختص الزراعي ومنع الموافقة الذاتية فعليًا وفق `docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md`.
 
+## NOTIFICATION-WS-AUTH-ACK-NOT-SENT-01 — وكيل الإشعارات لا يؤكد المصادقة التي ينتظرها عميل الويب
+
+- **الحالة:** fixed (برمجيًا، 2026-12-09) على الفرع `claude/integration-followups-20261209`؛ لا قياس على بوابة منشورة.
+- **المصدر:** تقرير أثر المالك على #1752 (2026-12-09). `/ws/notifications` يوجَّه إلى `agents/notification/agent.py`. كان الوكيل يتحقق من JWT ويسجل الاتصال، ثم يدخل حلقة الاستقبال دون إرسال أي إطار تأكيد. عميل الويب (`frontend/src/services/websocket.ts:36` `AUTH_ACK_TYPES`، و`:152`) لا يعدّ القناة موثّقة ولا يفرّغ صندوقه إلا بعد `auth_ok` أو `authenticated`.
+- **الإصلاح والشاهد:** إرسال `{"type": "auth_ok"}` بعد نجاح التحقق وحد الاتصالات فقط (`agents/notification/agent.py:915`)، مع فك الاتصال إن فشل الإرسال. الشاهد `tests_v9/test_notification_ws_auth_ack.py`: التأكيد أول إطار لتوكن صالح، ولا تأكيد مع الرفض 1008، وتحرير الاتصال عند فشل الإرسال. حذف الإرسال أو فك الاتصال يُسقط الاختبار المقابل.
+- **شرط القبول:** اتصال متصفح حقيقي عبر البوابة المنشورة بحساب مخوّل: ظهور `auth_ok`، ثم تفريغ الصندوق وتسليم إشعار، ورفض توكن باطل دون تأكيد.
+
+## SOIL-P5-PRODUCTION-CERTIFICATION-HAS-NO-PRODUCER-CALLER-01 — مسار شهادة إنتاج التربة P5 بلا مستدعٍ في الإنتاج
+
+- **الحالة:** open — P2؛ المسار موجود ومحروس، ولا مستدعي له.
+- **المصدر:** تقرير أثر المالك على #1752 (2026-12-09). `POST /v1/soil/production-certifications` في `services/soil-service/routers/p5_certification.py:108` محمي بتوكن الخدمة ويحفظ في `soil_production_certifications`. البحث عن `production-certifications` لا يجد مستدعيًا في `frontend/src` أو `services/sahool-platform/api` أو `scripts/staging` أو `.github/workflows` أو `mobile`؛ يظهر فقط في الحارس `scripts/ci/soil_p5_certification_guard.py:22` وفي الاختبارات.
+- **الأثر:** سجل الشهادة لا يُكتب إلا يدويًا، فلا تحمل أي بيئة دليلًا متصلًا على أن إصدار التربة اجتاز بوابات P5.
+- **شرط القبول:** تسمية المنتج المخوّل (خطوة إصدار أو خدمة) وربطه بالمسار بهوية الخدمة، ثم كتابة سجل لبيئة staging وقراءته؛ أو قرار مالك يسجّل المسار أداة يدوية.
+
+## AGRONOMIST-PENDING-APPROVALS-READ-NOT-ROLE-GATED-01 — قراءة الموافقات المعلقة متاحة لأي مستخدم موثّق في المستأجر
+
+- **الحالة:** fixed — #1800 (d53c494d): قراءة هجينة؛ دور الموافِق يرى طابور المستأجر، وغيره يرى طلباته فقط (`services/ai_agronomist/main.py:299` `visible_pending`)، والشاهد `tests_v9/test_ai_approval_authz_roles.py`. كان: open — P2؛ بقية من مراجعة المستشار (F13).
+- **المصدر:** `GET /v1/approvals/pending` في `services/ai_agronomist/main.py:279` يعتمد `require_trusted_tenant` و`require_authenticated_user` فقط. مسارات القرار `approve` و`deny` و`resume` (`:304`، `:359`، `:407`) تشترط `require_approver_role`. الواجهة تحجب العرض حسب الصلاحية (`ADVISOR-APPROVALS-READ-FAILURE-AS-EMPTY-01`)، لكن الخادم لا يفرضها على القراءة.
+- **الأثر:** أي مستخدم في المستأجر يقرأ معاملات أدوات الطلبات المعلقة لمستخدمين آخرين عبر الاستدعاء المباشر. لا يستطيع اتخاذ القرار.
+- **شرط القبول:** قرار مالك بحصر القراءة في دور الموافِق أو بحصرها في طلبات المستخدم نفسه، ثم اختبار يرفض القراءة لمستخدم بلا الدور ويقبلها للمختص.
 ## PR1752-CI-01 — وظيفة حوكمة القدرات لا تثبّت fastapi وreportlab لاختبار أوراكل المرحلة الأولى
 
 - **الحالة:** fixed (2026-12-09) في الحامل `claude/carrier-function-audit-1752-20261209` عند `f03ba516`؛ قبول Actions على الرأس المدموج باقٍ.

@@ -13664,6 +13664,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_notification_ws_auth_ack.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_nutrient_ledger_worker_revalidation.py",
     "kind": "tests"
   },
@@ -14005,6 +14009,10 @@
   },
   {
     "path": "tests_v9/test_rag_fixture_roundtrip.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_rag_healthz_gateway_alias.py",
     "kind": "tests"
   },
   {

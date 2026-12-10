@@ -485,7 +485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8f6e46fc1c9b25a030075585ec364eb425cbdc6dd2f2de29160f7e2f7abccfb9"
+          "content": "d57cafba83e0dfc2abaa4e5a207e6e46056720d7cb144d1b79e8a2083f8d2e26"
         }
       ],
       "name": "frontend/nginx.conf",
@@ -1985,7 +1985,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0f6d0dee59969eb27c1620770259bf7f084a1ea8f4765761f7f3cecd89fada31"
+          "content": "52317485b5ec479a77bda81fcd0c9ba5f12f5799334c3fa5dfb79ced5864645c"
         }
       ],
       "name": "frontend/src/components/fieldview/SoilP3Economics.card.test.tsx",
@@ -1995,7 +1995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c334e54619429c302f43536f2bc584cdffbf8aba3c16e3c765bec1df409fa190"
+          "content": "9446ba3948e310e262292e994433844f55937635931dff7b3e5e5b15f04caae6"
         }
       ],
       "name": "frontend/src/components/fieldview/SoilP3Evidence.test.ts",
@@ -5515,7 +5515,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "153ec86092dd5ea9070f306c6c124142bb92314dfd819d8906fccbc0e34521b6"
+          "content": "7e59353a1d7e6d331bf21e951596c3bd32a87c65025646a5314c296a232e9d62"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -41655,7 +41655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4eecc648c8db4bff6963a336340eb3857647b255129e819ed8baf04e19e71aa2"
+          "content": "bf613464163a26bd11a1c24ddec1fdaae637797bc7f33d2d61c882c201d603ed"
         }
       ],
       "name": "services/soil-service/test_reclamation_economics_owner_link.py",
