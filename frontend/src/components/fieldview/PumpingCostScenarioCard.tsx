@@ -22,7 +22,7 @@ type Estimate = {
   currency: string;
   scope: string;
   included_in_feasibility: boolean;
-  estimate?: { cost_low_usd: number; cost_mid_usd: number; cost_high_usd: number; total_m3: number };
+  estimate?: { cost_low_usd: number; cost_mid_usd: number; cost_high_usd: number; total_m3: number; per_m3?: { depletion_warning?: boolean } };
 };
 
 export default function PumpingCostScenarioCard({ areaHa, authScope, fieldId, activeSeasonId }: { areaHa: number | null; authScope: string; fieldId?: string; activeSeasonId?: string | null }) {
@@ -108,6 +108,7 @@ export default function PumpingCostScenarioCard({ areaHa, authScope, fieldId, ac
         <p>النطاق الموسمي (USD): {result.estimate.cost_low_usd} – {result.estimate.cost_high_usd}</p>
         <p>التقدير الأوسط (USD): {result.estimate.cost_mid_usd}</p>
         <p>حجم الضخ (م³): {result.estimate.total_m3}</p>
+        {pump === 'solar' && result.estimate.per_m3?.depletion_warning === true && <p className="text-amber-300">تحذير محرك تكلفة الضخ: انخفاض التكلفة الحدية للطاقة الشمسية قد يشجع الاستنزاف المفرط للمياه الجوفية. هذا التقدير لا يثبت توفر المياه أو حق السحب ولا يجيز الضخ.</p>}
       </div>}
       {capabilities.data?.supports_energy_lifecycle && areaHa != null && areaHa > 0 && <EnergyLifecycleComparison key={JSON.stringify([authScope, fieldId, activeSeasonId, areaHa])} authScope={authScope} areaHa={areaHa} fieldId={fieldId} activeSeasonId={activeSeasonId}/>}
     </section>
