@@ -102,7 +102,34 @@ async def get_field_waterlogging(tenant_id: object, field_id: str) -> dict | Non
     payload = await _soil_get_json(
         f"/v1/fields/{field_id}/soil/drainage-assessment", tenant_id=str(tenant_id), field_id=field_id
     )
-    return parse_drainage_assessment(payload)
+    if payload is None:
+        return None
+    parsed = parse_drainage_assessment(payload)
+    if parsed is None:
+        return None
+    # The producer's diagnostic limitations and version are part of the evidence, not
+    # authorization. Keep the pure parser's legacy shape for incomplete responses.
+    if (
+        all(
+            isinstance(payload.get(key), str) and payload[key].strip()
+            for key in ("product_id", "assessment_version", "generated_at", "geometry_hash")
+        )
+        and isinstance(payload.get("limitations"), list)
+        and all(isinstance(item, str) and item.strip() for item in payload["limitations"])
+    ):
+        parsed["owner_evidence"] = {
+            "source": "soil-service",
+            "assessment_id": parsed["assessment_id"],
+            "assessment_version": payload["assessment_version"],
+            "generated_at": parsed["generated_at"],
+            "geometry_hash": payload["geometry_hash"],
+            "field_id": field_id,
+            "tenant_id": str(tenant_id),
+            "risk": parsed["risk"],
+            "drainage_need": parsed["drainage_need"],
+            "limitations": list(payload["limitations"]),
+        }
+    return parsed
 
 
 # ── Soil-sampling plan provenance (gap P6) ──────────────────────────────────────────────────
