@@ -29,8 +29,10 @@ def _soil_token() -> str | None:
     )
 
 
-async def _soil_get_json(path: str, *, tenant_id: str) -> dict | None:
-    """GET a soil-service product path; ``None`` on absence or any failure (never synthesized)."""
+async def _soil_get_json(path: str, *, tenant_id: str, field_id: str) -> dict | None:
+    """Read a governed product only when its subject matches the requested tenant and field."""
+    if not tenant_id or not field_id:
+        return None
     base = _soil_base()
     token = _soil_token()
     if not token:
@@ -43,7 +45,13 @@ async def _soil_get_json(path: str, *, tenant_id: str) -> dict | None:
             return None
         response.raise_for_status()
         payload = response.json()
-        return payload if isinstance(payload, dict) else None
+        if not (
+            isinstance(payload, dict)
+            and payload.get("tenant_id") == tenant_id
+            and payload.get("field_id") == field_id
+        ):
+            return None
+        return payload
     except (httpx.HTTPError, ValueError, TypeError):
         return None
 
@@ -51,7 +59,7 @@ async def _soil_get_json(path: str, *, tenant_id: str) -> dict | None:
 async def get_soil_hydraulic_profile(*, tenant_id: str, field_id: str) -> dict[str, Any] | None:
     """Read the latest governed profile. Never synthesize a profile on errors."""
     return await _soil_get_json(
-        f"/v1/fields/{field_id}/soil/hydraulic-profile", tenant_id=tenant_id
+        f"/v1/fields/{field_id}/soil/hydraulic-profile", tenant_id=tenant_id, field_id=field_id
     )
 
 
@@ -92,7 +100,7 @@ async def get_field_waterlogging(tenant_id: object, field_id: str) -> dict | Non
     if tenant_id is None or not str(tenant_id):
         return None
     payload = await _soil_get_json(
-        f"/v1/fields/{field_id}/soil/drainage-assessment", tenant_id=str(tenant_id)
+        f"/v1/fields/{field_id}/soil/drainage-assessment", tenant_id=str(tenant_id), field_id=field_id
     )
     return parse_drainage_assessment(payload)
 
