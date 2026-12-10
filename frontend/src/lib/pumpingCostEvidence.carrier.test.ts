@@ -19,3 +19,23 @@ describe('pumping estimate subject: declared basis', () => {
     expect(matchesPumpingCostSubject(response('synthetic', { ...submitted, input_basis: 'measured' }), 50, submitted)).toBe(false);
   });
 });
+
+describe('solar pumping estimate preserves aquifer depletion evidence', () => {
+  const inputs = { ...submitted, pump_type: 'solar' };
+  const solar = (warning: unknown, status = 'estimated') => ({
+    area_ha: 50, water_cost_scenario: {
+      source_ref: inputs.source_ref, input_basis: inputs.input_basis, inputs, status,
+      estimate: { per_m3: { depletion_warning: warning } },
+    },
+  });
+  it.each([undefined, false, 'true', 1, null])('refuses lost or invalid warning %j', warning => {
+    expect(matchesPumpingCostSubject(solar(warning), 50, inputs)).toBe(false);
+  });
+  it('accepts the explicit warning on the matching subject', () => {
+    expect(matchesPumpingCostSubject(solar(true), 50, inputs)).toBe(true);
+    expect(matchesPumpingCostSubject(solar(true), 50, { ...inputs, source_ref: 'fixture:pivot-b' })).toBe(false);
+  });
+  it('allows the matching explicit not_evaluated status', () => {
+    expect(matchesPumpingCostSubject(solar(undefined, 'not_evaluated'), 50, inputs)).toBe(true);
+  });
+});
