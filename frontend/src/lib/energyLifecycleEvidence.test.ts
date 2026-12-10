@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { selectLifecycleMpcSeason, attachStoredMpc, bindLifecycleField, canAttachStoredMpc, readLifecycleEvidence as readTenantLifecycleEvidence, scopeComparisonMatchesPeriods } from './energyLifecycleEvidence';
+import { selectLifecycleMpcSeason, attachNetworkPlan, matchesAttachedNetworkPlan, attachStoredMpc, bindLifecycleField, canAttachStoredMpc, readLifecycleEvidence as readTenantLifecycleEvidence, scopeComparisonMatchesPeriods } from './energyLifecycleEvidence';
 
 // All calls model the tenant captured by the authenticated workspace.
 const readLifecycleEvidence = (data: unknown, areaHa: number, submitted: unknown, tenantId = 'tenant-a') =>
@@ -374,5 +374,43 @@ describe('active season for stored lifecycle recommendation', () => {
   ];
   it.each(cases)('%s', (_name, rows, unavailable, expected) => {
     expect(selectLifecycleMpcSeason('pivot-a', rows, unavailable)).toBe(expected);
+  });
+});
+
+describe('direct common-duty calculator attachment', () => {
+  const plan = {
+    status: 'pass', content_digest: 'a'.repeat(64),
+    selected_machines: [{ field_id: 'pivot-a' }], selected_pivots: [{ field_id: 'pivot-a' }],
+    reservoir_balance: { hourly_scenario: { basis: 'hourly_fixed_duty_planning', source_ref: 'synthetic:window',
+      hours: [{ delivered_m3: 50, energy_used_kwh: 10 }] } },
+  };
+  it('links the exact plan without annual extrapolation and permits price edits only', () => {
+    const { input } = fixture();
+    const attached = attachNetworkPlan(input, plan, 'pivot-a')!;
+    const options = attached.options as Array<Record<string, unknown>>;
+    expect(options).toHaveLength(3);
+    for (const option of options) expect(option).toMatchObject({ annual_delivered_m3: null, annual_energy_kwh: null,
+      derived_from: { periods: [{ result: plan, source_digest: plan.content_digest, source_ref: 'synthetic:window', represented_hours_per_year: 1 }] } });
+    expect(input.options[0].annual_delivered_m3).toBe(50000);
+    options[0].energy_price_per_kwh = 99;
+    expect(matchesAttachedNetworkPlan(attached, plan, 'pivot-a')).toBe(true);
+    const drift = structuredClone(attached) as typeof attached;
+    const driftOptions = drift.options as Array<{ derived_from: { periods: Array<{ result: typeof plan }> } }>;
+    driftOptions[1].derived_from.periods[0].result.reservoir_balance.hourly_scenario.hours[0].delivered_m3 = 51;
+    expect(matchesAttachedNetworkPlan(drift, plan, 'pivot-a')).toBe(false);
+    options[1].derived_from = null;
+    expect(matchesAttachedNetworkPlan(attached, plan, 'pivot-a')).toBe(false);
+  });
+  it.each([
+    { ...plan, status: 'fail' }, { ...plan, selected_machines: [], selected_pivots: [] },
+    { ...plan, selected_pivots: [{ field_id: 'pivot-b' }] },
+    { ...plan, content_digest: 'bad' }, { ...plan, reservoir_balance: {} },
+  ])('refuses unsuitable calculator evidence', result => {
+    expect(attachNetworkPlan(fixture().input, result, 'pivot-a')).toBeNull();
+  });
+  it('does not overwrite a derived plan or carry another field', () => {
+    const attached = attachNetworkPlan(fixture().input, plan, 'pivot-a');
+    expect(attachNetworkPlan(attached, plan, 'pivot-a')).toBeNull();
+    expect(attachNetworkPlan(fixture().input, plan, 'pivot-b')).toBeNull();
   });
 });

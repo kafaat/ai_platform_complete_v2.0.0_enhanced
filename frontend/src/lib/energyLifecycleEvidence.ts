@@ -112,6 +112,46 @@ export function attachStoredMpc(submitted: unknown, schedule: unknown, fieldId: 
   })) };
 }
 
+// A common-duty price comparison may consume the exact calculator output, but
+// never extrapolate a simulated window or claim another power source was simulated.
+function networkDerivation(result: unknown, fieldId?: string) {
+  if (!fieldId?.trim() || !record(result) || declaredNetworkField(result) !== fieldId ||
+      !digest(result.content_digest) || !['pass', 'degraded'].includes(String(result.status)) ||
+      !record(result.reservoir_balance)) return null;
+  const plan = result.reservoir_balance.hourly_scenario;
+  if (!record(plan) || plan.basis !== 'hourly_fixed_duty_planning' ||
+      typeof plan.source_ref !== 'string' || !plan.source_ref.trim() || plan.source_ref.length > 512 ||
+      !Array.isArray(plan.hours) || !plan.hours.length || plan.hours.length > 8760 ||
+      !plan.hours.every(h => record(h) && nonnegative(h.delivered_m3) && nonnegative(h.energy_used_kwh)) ||
+      !plan.hours.some(h => h.delivered_m3 > 0) || !plan.hours.some(h => h.energy_used_kwh > 0)) return null;
+  return { method: 'representative_period_scaling.v1', periods: [{
+    source_kind: 'reservoir_booster_hourly_plan', source_digest: result.content_digest,
+    source_ref: plan.source_ref, represented_hours_per_year: plan.hours.length, result,
+  }] };
+}
+
+export function canAttachNetworkPlan(result: unknown, fieldId?: string): boolean {
+  return networkDerivation(result, fieldId) !== null;
+}
+
+export function attachNetworkPlan(submitted: unknown, result: unknown, fieldId?: string): Record<string, unknown> | null {
+  const derived = networkDerivation(result, fieldId);
+  if (!derived || !canAttachStoredMpc(submitted, fieldId) || !record(submitted) || !Array.isArray(submitted.options)) return null;
+  return { ...submitted, options: submitted.options.map(option => ({
+    ...option, annual_delivered_m3: null, annual_energy_kwh: null,
+    derived_from: structuredClone(derived),
+  })) };
+}
+
+export function matchesAttachedNetworkPlan(submitted: unknown, result: unknown, fieldId?: string): boolean {
+  const derived = networkDerivation(result, fieldId);
+  return !!derived && record(submitted) && submitted.expected_mpc_field_id == null &&
+    Array.isArray(submitted.options) && submitted.options.length === 3 &&
+    energySources.every(source => submitted.options instanceof Array && submitted.options.filter(o =>
+      record(o) && o.source === source && o.annual_delivered_m3 == null && o.annual_energy_kwh == null &&
+      sameJson(o.derived_from, derived)).length === 1);
+}
+
 // An MPC subject must match the authenticated tenant even when field identifiers coincide.
 export function matchesLifecycleMpcField(period: Record<string, unknown>, expected: unknown, expectedTenant: string): boolean {
   return period.source_kind !== 'hourly_energy_aware_mpc' ||

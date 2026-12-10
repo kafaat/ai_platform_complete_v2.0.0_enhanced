@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import { emptyHourlyDraft, HourlyInputs, hourlyPayload, HourlySummary } from './HourlyNetworkPlanning';
 import { Network } from 'lucide-react';
-import { useTenantId } from '../hooks/useAuth';
+import { useTenantId, useAuthQueryIdentity } from '../hooks/useAuth';
+import { getAuthScope } from '../lib/authStorage';
+import { useCostCategories } from '../hooks/useManagerConsole';
+import EnergyLifecycleComparison from '../components/fieldview/EnergyLifecycleComparison';
+import { canAttachNetworkPlan } from '../lib/energyLifecycleEvidence';
 import {
   calculateReservoirBoosterNetwork,
   type IrrigationNetworkResult,
@@ -27,12 +31,14 @@ const systemLabels: Record<NetworkIrrigationSystemType, string> = {
 
 export default function ReservoirBoosterNetworkCalculator({ fieldId, seasonId }: {fieldId:string;seasonId?:string|null}) {
   const tenantId = useTenantId();
-  return <ReservoirNetworkForm key={JSON.stringify([tenantId, fieldId, seasonId])} tenantId={tenantId} fieldId={fieldId} seasonId={seasonId} />;
+  const identity = useAuthQueryIdentity();
+  return <ReservoirNetworkForm key={JSON.stringify([identity, tenantId, fieldId, seasonId])} tenantId={tenantId} fieldId={fieldId} seasonId={seasonId} />;
 }
 
 function ReservoirNetworkForm({ tenantId, fieldId, seasonId }: {tenantId:ReturnType<typeof useTenantId>;fieldId:string;seasonId?:string|null}) {
   const [systemType,setSystemType]=useState<NetworkIrrigationSystemType>('none');
   const [busy,setBusy]=useState(false); const [error,setError]=useState<string|null>(null); const [result,setResult]=useState<IrrigationNetworkResult|null>(null);
+  const [resultScope,setResultScope]=useState<string|null>(null);
   const [hourly,setHourly]=useState(false);
   const [hourlyValues,setHourlyValues]=useState(emptyHourlyDraft);
   const [f,setF]=useState({volume:'11000',well1:'80',well2:'80',well3:'80',reservoirCapacity:'4000',reservoirCurrent:'3500',reservoirMinimum:'500',reservoirEvaporation:'0',reservoirSeepage:'0',boosterFlow:'230',boosterHead:'70',boosterMotor:'60',boosterPumpEfficiency:'0.78',boosterMotorEfficiency:'0.92',pipeLength:'1000',diameter:'250',c:'140',elevation:'8',minorLoss:'5',safety:'5',systemName:'نظام الري 1',systemFlow:'230',systemPressure:'3.2',radius:'399',arc:'360',machineLength:'400',travelLength:'1000',hoseLength:'400',hoseDiameter:'110',zoneCount:'8',concurrentZones:'2',emitterCount:'12000',emitterFlow:'4',sprinklerCount:'40',sprinklerFlow:'5.75',wettedArea:'50'});
@@ -44,11 +50,12 @@ function ReservoirNetworkForm({ tenantId, fieldId, seasonId }: {tenantId:ReturnT
 
   async function run(){
     if(!tenantId){setError('هوية المستأجر غير متاحة.');return;}
-    setBusy(true);setError(null);setResult(null);
+    const scope=getAuthScope();
+    setBusy(true);setError(null);setResult(null);setResultScope(null);
     let hourlyScenario;
     try { if(hourly) hourlyScenario=hourlyPayload(hourlyValues,fieldId); } catch(e) {setError(e instanceof Error ? e.message : 'تعذر قراءة الساعات');setBusy(false);return;}
-    try{setResult(await calculateReservoirBoosterNetwork({
-      ...(hourlyScenario && {hourlyScenario}),tenantId,fieldId,seasonId,requiredGrossVolumeM3:num(f.volume),wellFlowsM3h:[num(f.well1),num(f.well2),num(f.well3)],
+    try{const calculated=await calculateReservoirBoosterNetwork({
+      ...(hourlyScenario && {hourlyScenario}),...(scope && {authScope:scope}),tenantId,fieldId,seasonId,requiredGrossVolumeM3:num(f.volume),wellFlowsM3h:[num(f.well1),num(f.well2),num(f.well3)],
       reservoirCapacityM3:num(f.reservoirCapacity),reservoirCurrentM3:num(f.reservoirCurrent),reservoirMinimumM3:num(f.reservoirMinimum),
       reservoirEvaporationM3h:num(f.reservoirEvaporation),reservoirSeepageM3h:num(f.reservoirSeepage),
       boosterFlowM3h:num(f.boosterFlow),boosterHeadM:num(f.boosterHead),boosterMotorKw:num(f.boosterMotor),boosterPumpEfficiency:num(f.boosterPumpEfficiency),boosterMotorEfficiency:num(f.boosterMotorEfficiency),
@@ -61,7 +68,7 @@ function ReservoirNetworkForm({ tenantId, fieldId, seasonId }: {tenantId:ReturnT
       emitterCount:systemType==='drip'?num(f.emitterCount):undefined,emitterFlowLph:systemType==='drip'?num(f.emitterFlow):undefined,
       sprinklerCount:systemType==='sprinkler'?num(f.sprinklerCount):undefined,sprinklerFlowM3h:systemType==='sprinkler'?num(f.sprinklerFlow):undefined,
       wettedAreaHa:hasSystem?num(f.wettedArea):undefined,
-    }));}
+    });if(getAuthScope()===scope){setResult(calculated);setResultScope(scope);}}
     catch(e){const d=(e as {response?:{data?:{detail?:unknown}}})?.response?.data?.detail;setError(typeof d==='string'?d:Array.isArray(d)?d.map(x=>(x as {msg?:string}).msg).filter(Boolean).join('، '):'تعذر حساب شبكة الري.');}finally{setBusy(false);}
   }
 
@@ -83,6 +90,8 @@ function ReservoirNetworkForm({ tenantId, fieldId, seasonId }: {tenantId:ReturnT
         {hourly && <HourlyInputs value={hourlyValues} onChange={v=>{setHourlyValues(v);invalidate();}}/>}</div>
     </fieldset>
     {result?.reservoir_balance.hourly_scenario && <HourlySummary plan={result.reservoir_balance.hourly_scenario}/>}
+    {result && resultScope && getAuthScope()===resultScope && hasSystem &&
+      <NetworkCostBridge key={result.content_digest} result={result} fieldId={fieldId} areaHa={num(f.wettedArea)} authScope={resultScope}/>}
     {result&&<div className="mt-5 border-t border-slate-800 pt-4"><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5 text-sm"><div className="rounded-xl bg-slate-900 p-3">الحالة: <b>{result.status}</b></div><div className="rounded-xl bg-slate-900 p-3">النظام: <b>{result.machine_mode==='none'?'غير مضاف':String(result.selected_machines[0]?.system_type ?? 'مضاف')}</b></div><div className="rounded-xl bg-slate-900 p-3">صافي البركة: <b>{show(result.reservoir_balance.net_change_m3_h)} م³/ساعة</b></div><div className="rounded-xl bg-slate-900 p-3">الضغط المطلوب: <b>{show(result.booster.required_pressure_bar)} bar</b></div><div className="rounded-xl bg-slate-900 p-3">قدرة البوستر: <b>{show(result.booster.input_power_kw)} kW</b></div></div>{Object.prototype.hasOwnProperty.call(result.reservoir_balance, 'forecast_end_volume_m3') && <section aria-label="توقع موازنة الخزان" className="mt-3 space-y-2 rounded-xl border border-slate-700 p-3 text-sm">
       <h3 className="font-semibold text-cyan-300">توقع موازنة الخزان</h3>
       <div className="grid gap-2 sm:grid-cols-3">
@@ -95,4 +104,12 @@ function ReservoirNetworkForm({ tenantId, fieldId, seasonId }: {tenantId:ReturnT
       <p className="text-xs text-slate-400">إسقاط بمعدلات ثابتة طوال زمن التشغيل المطلوب، وليس محاكاة زمنية أو قياسًا أو إذن تشغيل. الفائض يحتاج إدارة، ولا يثبت حدوث فيضان.</p>
     </section>}{(result.blocking_constraints.length>0||result.warnings.length>0)&&<ul className="mt-3 list-disc rounded-xl border border-amber-800/50 bg-amber-950/20 p-4 pr-8 text-xs text-amber-200">{[...result.blocking_constraints,...result.warnings].map(x=><li key={x}>{x}</li>)}</ul>}</div>}
   </section>;
+}
+
+// Mount only when the current calculation can supply field-bound hourly quantities.
+function NetworkCostBridge({result, fieldId, areaHa, authScope}: {result:IrrigationNetworkResult;fieldId:string;areaHa:number;authScope:string}) {
+  const valid = areaHa > 0 && canAttachNetworkPlan(result,fieldId);
+  const capabilities = useCostCategories(valid,0);
+  if(!valid || capabilities.isFetching || capabilities.isError || capabilities.data?.supports_energy_lifecycle !== true) return null;
+  return <EnergyLifecycleComparison authScope={authScope} areaHa={areaHa} fieldId={fieldId} networkPlan={result}/>;
 }
