@@ -19,6 +19,7 @@ import type { DiseaseRisk } from '../services/api';
 import { asApiError } from '../services/api';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
 import { OpenMeteoAttribution } from '../components/OpenMeteoAttribution';
+import IrrigationDrainageEvidence from '../components/fieldview/IrrigationDrainageEvidence';
 import { SegmentedScale, type ScaleBand } from '../components/insights/ScaleLegend';
 import { OPERATION_SUITABILITY_BANDS } from '../components/insights/scalePresets';
 
@@ -153,6 +154,7 @@ function IrrigationBody({ a }: { a: IrrigationRecommendationReady }) {
         {a.et0?.et0_mm != null && <span>ET₀: {a.et0.et0_mm} مم</span>}
         {a.weather?.source && <span>الطقس: {a.weather.source === 'weather-engine-forecast' ? 'تلقائيّ' : a.weather.source}</span>}
       </div>
+      <IrrigationDrainageEvidence assessment={a.drainage_assessment} />
       <p className="text-xs text-sahool-muted leading-relaxed">
         {rec.trigger_reason} — مرشَّح لخدمة القرار (لا تنفيذ قبل الاعتماد).
       </p>

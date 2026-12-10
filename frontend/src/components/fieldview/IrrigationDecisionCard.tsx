@@ -9,6 +9,7 @@ import {
 } from '../../hooks/useFieldIrrigationRecommendation';
 import { fmtNum, parseMeasure } from '../../lib/irrigationDecisionAids';
 import { T } from '../ds';
+import IrrigationDrainageEvidence from './IrrigationDrainageEvidence';
 import { kongApi } from '../../services/api';
 
 interface Props {
@@ -202,6 +203,8 @@ export default function IrrigationDecisionCard({ fieldId, cropLabel, enabled = t
               {rec.trigger_reason === 'rainfed_water_assessment' && fieldId && data.season_id &&
                 <SupplementalWaterCheck key={fieldId + ':' + data.season_id} fieldId={fieldId} seasonId={data.season_id} />}
               {rec.trigger_reason && rec.trigger_reason !== 'rainfed_water_assessment' && <div className="text-[11px]" style={{ color: T.muted }}>سبب التحفيز: {rec.trigger_reason}</div>}
+
+              <IrrigationDrainageEvidence assessment={data.drainage_assessment} />
 
               {/* ملكيّة صريحة: مرشَّح لا مُنفَّذ */}
               <div className="text-[10px] px-2 py-1 rounded-lg" style={{ border: `1px dashed ${T.line}`, color: '#7dd3fc' }}>
