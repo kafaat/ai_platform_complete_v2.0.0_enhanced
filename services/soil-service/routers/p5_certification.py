@@ -133,7 +133,25 @@ async def evaluate_calibration(
     t = _tenant()
     if payload.tenant_id != t or payload.calibration_id != calibration_id:
         raise HTTPException(403, "scope mismatch")
-    return evaluate_promotion(payload).model_dump(mode="json")
+    if not main._pool:
+        raise HTTPException(503, "database unavailable")
+    try:
+        stored = await p4_store.get_regional_calibration(
+            main._pool, calibration_id=calibration_id, tenant_id=t
+        )
+    except p4_store.ValidationSourceMismatch as exc:
+        raise HTTPException(503, "stored calibration invalid") from exc
+    if stored is None:
+        raise HTTPException(404, "calibration not found")
+    try:
+        artifact = RegionalCalibrationArtifact.model_validate(stored)
+    except ValidationError as exc:
+        raise HTTPException(503, "stored calibration invalid") from exc
+    if artifact.tenant_id != t or artifact.calibration_id != calibration_id:
+        raise HTTPException(404, "calibration not found")
+    if artifact != payload:
+        raise HTTPException(409, "calibration changed; read the owner record again")
+    return evaluate_promotion(artifact).model_dump(mode="json")
 
 
 @router.post("/v1/soil/production-certifications", status_code=201)
