@@ -8,6 +8,7 @@ import { InspectionHandoff } from './InspectionHandoff';
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  sessionStorage.clear();
   act(() => useAuthStore.setState({ token:null, tenantId:null, user:null, isAuthenticated:false, isDemoMode:false }));
 });
 const original = {
@@ -17,6 +18,7 @@ const original = {
 const path = '/api/v1/field-tasks/fields/wheat/tasks/t1/handoff';
 
 function open(state: typeof original) {
+  authenticatedOwner();
   vi.spyOn(kongApi, 'get').mockImplementation(async url => ({data: url === path ? state : {
     assignees: [{id: 1, full_name:'الحالي'}, {id:5, full_name:'البديل'}],
   }}));
@@ -30,7 +32,7 @@ it('displays worker acceptance only after the server confirms the revision', asy
   const post = vi.spyOn(kongApi, 'post').mockResolvedValue({data:{...original, accepted:true, revision:1}});
   fireEvent.click(await screen.findByRole('button', {name:'تأكيد استلام الزيارة'}));
   await screen.findByText(/قَبِل التكليف/);
-  expect(post).toHaveBeenCalledWith(path + '/accept', {expected_revision:0});
+  expect(post).toHaveBeenCalledWith(path + '/accept', {expected_revision:0}, {expectedAuthScope:expectedScope});
   expect(screen.queryByRole('button', {name:'إعادة إسناد الزيارة'})).not.toBeInTheDocument();
 });
 
@@ -48,7 +50,7 @@ it('requires a different user and reason and displays the saved transfer', async
   fireEvent.change(screen.getByLabelText('سبب إعادة الإسناد'), {target:{value:'انتهاء الوردية'}});
   fireEvent.click(button);
   await waitFor(() => expect(post).toHaveBeenCalledWith(path + '/reassign',
-    {expected_revision:1,assigned_to:5,reason:'انتهاء الوردية'}));
+    {expected_revision:1,assigned_to:5,reason:'انتهاء الوردية'}, {expectedAuthScope:expectedScope}));
   expect(await screen.findByText(/أعاد 6 الإسناد من 1 إلى 5/)).toBeInTheDocument();
 });
 
@@ -65,7 +67,7 @@ it('requires a review comment and approves the exact submitted evidence version'
   fireEvent.change(screen.getByLabelText('تعليق المراجع'), {target:{value:'تم التحقق'}});
   fireEvent.click(approve);
   await waitFor(() => expect(post).toHaveBeenCalledWith(path+'/finding',
-    {action:'approve', reason:'تم التحقق', expected_revision:4, evidence_version:2}));
+    {action:'approve', reason:'تم التحقق', expected_revision:4, evidence_version:2}, {expectedAuthScope:expectedScope}));
 });
 
 it('keeps the approved version visible, marks a later photo record as pending and submits it by id', async () => {
@@ -81,7 +83,7 @@ it('keeps the approved version visible, marks a later photo record as pending an
   fireEvent.change(screen.getByLabelText(/معرّف المعدّة/), {target:{value:'eqp_pump_a'}});
   fireEvent.click(screen.getByRole('button', {name:'رفع النتيجة للمراجعة'}));
   await waitFor(() => expect(post).toHaveBeenCalledWith(path + '/finding',
-    {action:'submit', reason:'مع الصورة', notes:'مع الصورة', expected_revision:3, photo_evidence_id:'e-2', equipment_id:'eqp_pump_a'}));
+    {action:'submit', reason:'مع الصورة', notes:'مع الصورة', expected_revision:3, photo_evidence_id:'e-2', equipment_id:'eqp_pump_a'}, {expectedAuthScope:expectedScope}));
 });
 
 it('shows both declared equipment IDs when only the equipment changed after approval', async () => {
@@ -113,9 +115,13 @@ const approvedState = {...original, revision:3, accepted:true, review_state:'app
   evidence:[approvedAsset], evidence_approved:true,
   approved_equipment_reference:{equipment_id:approvedAsset.equipment_id, evidence_version:1,
     digest:approvedAsset.digest, approval_revision:3}};
-function authenticatedOwner() {
-  act(() => useAuthStore.setState({token:'fixture-token', tenantId:'tenant', isAuthenticated:true, isDemoMode:false,
-    user:{id:6, email:'fixture@example.invalid', role:'owner', tenant_id:'tenant'}}));
+const owner = {id:6, email:'fixture@example.invalid', role:'owner' as const, tenant_id:'tenant'};
+const expectedScope = JSON.stringify(['tenant', '6']);
+function authenticatedOwner(token = 'fixture-token') {
+  sessionStorage.setItem('sahool_access_token', token);
+  sessionStorage.setItem('sahool_tenant_id', 'tenant');
+  sessionStorage.setItem('sahool_user', JSON.stringify(owner));
+  act(() => useAuthStore.setState({token, tenantId:'tenant', isAuthenticated:true, isDemoMode:false, user:owner}));
 }
 const maintenancePath = equipmentPath + '/eqp_pump_a/maintenance';
 function openApprovedEquipment(state = approvedState, assets: unknown = [{equipment_id:'eqp_pump_a',name:'مضخة الحقل'}], maintenance: unknown = []) {
@@ -242,4 +248,49 @@ it('hides a verified linked maintenance record after tenant switch', async () =>
   await screen.findByText(/صيانة مرتبطة بالتفتيش: mnt_fixture_a/);
   act(() => useAuthStore.setState({tenantId:'tenant-b',user:{id:7,email:'other@example.invalid',role:'owner',tenant_id:'tenant-b'}}));
   await waitFor(() => expect(screen.queryByText(/صيانة مرتبطة بالتفتيش: /)).not.toBeInTheDocument());
+});
+
+it('does not request the handoff or assignees for a tenant outside the current session', async () => {
+  authenticatedOwner();
+  const get = vi.spyOn(kongApi, 'get').mockResolvedValue({data:{...original,can_reassign:true}});
+  render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>
+    <InspectionHandoff fieldId="wheat" taskId="t1" tenant="tenant-b" />
+  </QueryClientProvider>);
+  await act(async () => {});
+  expect(get).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText('سجل تسليم التفتيش')).not.toBeInTheDocument();
+});
+
+it('does not reuse the previous login handoff or edit form on same-account relogin', async () => {
+  authenticatedOwner();
+  const get = vi.spyOn(kongApi, 'get').mockResolvedValue({data:{...original,can_submit:true}});
+  render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity}}})}>
+    <InspectionHandoff fieldId="wheat" taskId="t1" tenant="tenant" />
+  </QueryClientProvider>);
+  const note = await screen.findByLabelText('نتيجة التفتيش والملاحظات');
+  fireEvent.change(note, {target:{value:'old-login-only'}});
+  get.mockResolvedValue({data:{...original,can_submit:true,revision:2}});
+  authenticatedOwner('fixture-new-token');
+  await waitFor(() => expect(get.mock.calls.filter(([url]) => url === path)).toHaveLength(2));
+  expect(await screen.findByLabelText('نتيجة التفتيش والملاحظات')).toHaveValue('');
+  expect(get).toHaveBeenLastCalledWith(path, expect.objectContaining({expectedAuthScope:expectedScope}));
+});
+
+it('ignores a delayed approval response from the prior login', async () => {
+  authenticatedOwner();
+  const get = vi.spyOn(kongApi,'get').mockResolvedValue({data:{...original,can_accept:true}});
+  let complete!: (value: {data: typeof original}) => void;
+  const post = vi.spyOn(kongApi,'post').mockImplementation(() =>
+    new Promise(resolve => {complete = resolve;}));
+  render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>
+    <InspectionHandoff fieldId="wheat" taskId="t1" tenant="tenant" />
+  </QueryClientProvider>);
+  fireEvent.click(await screen.findByRole('button',{name:'تأكيد استلام الزيارة'}));
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  get.mockResolvedValue({data:{...original,can_accept:false,revision:4}});
+  authenticatedOwner('fixture-new-token');
+  await waitFor(() => expect(get.mock.calls.filter(([url]) => url === path)).toHaveLength(2));
+  await act(async () => complete({data:{...original,accepted:true,revision:1}}));
+  expect(await screen.findByText(/بانتظار تأكيد الاستلام/)).toBeInTheDocument();
+  expect(screen.queryByText(/قَبِل التكليف/)).not.toBeInTheDocument();
 });
