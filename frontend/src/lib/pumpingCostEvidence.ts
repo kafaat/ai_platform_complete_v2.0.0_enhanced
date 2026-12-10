@@ -23,3 +23,19 @@ export function matchesPumpingCostSubject(
     Object.entries(expected).every(([key, value]) =>
       Object.prototype.hasOwnProperty.call(echoed, key) && echoed[key] === value);
 }
+
+// A pricing-volume comparison is diagnostic only. It cannot certify well yield,
+// seasonal/annual availability, shared aquifer rights or execution permission.
+export function solarReferenceMessage(estimate: unknown): string {
+  const unavailable = 'مقارنة حجم الضخ بالمرجع السنوي غير متاحة؛ لا تُستنتج منها سعة ضخ.';
+  if (!isRecord(estimate) || !isRecord(estimate.solar_reference_comparison)) return unavailable;
+  const comparison = estimate.solar_reference_comparison;
+  if (comparison.capacity_verified !== false ||
+      comparison.basis !== 'dust_and_depth_adjusted_pricing_reference' ||
+      typeof comparison.annual_reference_m3 !== 'number' ||
+      !Number.isFinite(comparison.annual_reference_m3) || comparison.annual_reference_m3 <= 0) return unavailable;
+  const prefix = comparison.status === 'exceeds_reference' ? 'يتجاوز حجم الضخ الموسمي المرجع السنوي' :
+    comparison.status === 'within_reference' ? 'لا يتجاوز حجم الضخ الموسمي المرجع السنوي' : null;
+  if (!prefix) return unavailable;
+  return `${prefix} (مرجع التسعير: ${comparison.annual_reference_m3} م³). المقارنة لموسم منفرد وليست قدرة مقاسة أو ميزانية سحب مشتركة.`;
+}

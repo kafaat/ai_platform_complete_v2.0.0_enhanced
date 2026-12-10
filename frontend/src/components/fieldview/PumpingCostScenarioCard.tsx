@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { kongApi } from '../../services/api/client';
 import { useCostCategories } from '../../hooks/useManagerConsole';
 import { getAuthScope } from '../../lib/authStorage';
-import { matchesPumpingCostSubject } from '../../lib/pumpingCostEvidence';
+import { matchesPumpingCostSubject, solarReferenceMessage } from '../../lib/pumpingCostEvidence';
 
 type Pump = 'grid' | 'diesel' | 'solar';
 const COMMON = [
@@ -109,6 +109,7 @@ export default function PumpingCostScenarioCard({ areaHa, authScope, fieldId, ac
         <p>التقدير الأوسط (USD): {result.estimate.cost_mid_usd}</p>
         <p>حجم الضخ (م³): {result.estimate.total_m3}</p>
         {pump === 'solar' && result.estimate.per_m3?.depletion_warning === true && <p className="text-amber-300">تحذير محرك تكلفة الضخ: انخفاض التكلفة الحدية للطاقة الشمسية قد يشجع الاستنزاف المفرط للمياه الجوفية. هذا التقدير لا يثبت توفر المياه أو حق السحب ولا يجيز الضخ.</p>}
+        {pump === 'solar' && <p>{solarReferenceMessage(result.estimate)}</p>}
       </div>}
       {capabilities.data?.supports_energy_lifecycle && areaHa != null && areaHa > 0 && <EnergyLifecycleComparison key={JSON.stringify([authScope, fieldId, activeSeasonId, areaHa])} authScope={authScope} areaHa={areaHa} fieldId={fieldId} activeSeasonId={activeSeasonId}/>}
     </section>

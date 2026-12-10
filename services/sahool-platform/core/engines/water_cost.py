@@ -159,6 +159,35 @@ def _calculate_water_cost(inp: WaterCostInputs) -> dict:
     return {"error": f"unknown pump_type: {inp.pump_type}"}
 
 
+def _solar_reference_comparison(inp: WaterCostInputs, total_m3: float) -> dict:
+    """Compare against the caller's annual pricing reference, not a supply limit.
+
+    Use the same linear depth proxy and dust derating as the solar price model.
+    No hourly solar, well yield, shared aquifer budget or pumping right is verified.
+    """
+    comparison = {
+        "status": "not_evaluated",
+        "basis": "dust_and_depth_adjusted_pricing_reference",
+        "capacity_verified": False,
+    }
+    if inp.solar_m3_per_year is None or inp.well_depth_m <= 0:
+        return comparison
+    try:
+        reference = (
+            inp.solar_m3_per_year * (1.0 - inp.solar_dust_derate_pct)
+            / (inp.well_depth_m / 100.0)
+        )
+    except (OverflowError, ZeroDivisionError):
+        return comparison
+    if not _finite_nonnegative(reference) or reference == 0:
+        return comparison
+    return {
+        **comparison,
+        "status": "exceeds_reference" if total_m3 > reference else "within_reference",
+        "annual_reference_m3": reference,
+    }
+
+
 def seasonal_water_cost(inp: WaterCostInputs, etc_m3_per_ha: float, area_ha: float) -> dict:
     """Total seasonal water cost for a field as a range."""
     per_m3 = water_cost_per_m3(inp)
@@ -172,10 +201,13 @@ def seasonal_water_cost(inp: WaterCostInputs, etc_m3_per_ha: float, area_ha: flo
     costs = [total_m3 * per_m3[key] for key in ("low", "mid", "high")]
     if not all(_finite_nonnegative(cost) for cost in costs):
         return {"error": "seasonal water cost outside numeric range"}
-    return {
+    result = {
         "total_m3": round(total_m3, 0),
         "cost_low_usd": round(costs[0], 0),
         "cost_mid_usd": round(costs[1], 0),
         "cost_high_usd": round(costs[2], 0),
         "per_m3": per_m3,
     }
+    if inp.pump_type == "solar":
+        result["solar_reference_comparison"] = _solar_reference_comparison(inp, total_m3)
+    return result
