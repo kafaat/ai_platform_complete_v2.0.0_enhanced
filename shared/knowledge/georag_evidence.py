@@ -175,7 +175,7 @@ def scope_annotations(
 
 
 def envelope_valid(envelope: Any) -> bool:
-    """A supplied envelope is trusted only if it is ours and its digest recomputes."""
+    """Check shape and content consistency, not source authentication."""
     if not isinstance(envelope, dict) or envelope.get("schema") != SCHEMA:
         return False
     body = {k: v for k, v in envelope.items() if k != "evidence_digest"}
@@ -183,7 +183,36 @@ def envelope_valid(envelope: Any) -> bool:
         envelope.get("evidence_digest") == _digest(body)
         and envelope.get("decision_authority") == "none"
         and envelope.get("direct_execution_permitted") is False
+        and envelope.get("annotation_only") is True
+        and envelope.get("status") in ("evidence_available", "evidence_required")
+        and isinstance(envelope.get("annotations"), list)
+        and isinstance(envelope.get("rejected"), list)
+        and isinstance(envelope.get("reason_codes"), list)
+        and all(_nonblank_string(reason) for reason in envelope["reason_codes"])
     )
+
+
+def envelope_annotations_valid(envelope: dict, field_geometry: Any) -> bool:
+    """Recheck admitted annotations against the decision's resolved geometry.
+
+    A recomputed envelope digest is not authority to change membership or status.
+    An unavailable retrieval remains unavailable even if it includes valid annotations.
+    Call only after envelope shape and the decision's tenant/field/zone binding checks.
+    """
+    field_geom = parse_geometry(field_geometry)
+    if field_geom is None:
+        return False
+    spatial = False
+    for ann in envelope["annotations"]:
+        reason, match = _classify(
+            ann, envelope["tenant_id"], envelope["field_id"], field_geom, envelope.get("zone_id")
+        )
+        if reason is not None or ann.get("spatial_match") != match:
+            return False
+        spatial |= match != "general_reference"
+    if envelope["status"] == "evidence_available":
+        return spatial and not envelope["reason_codes"]
+    return True
 
 
 def not_supplied_envelope(reason: str) -> dict[str, Any]:
