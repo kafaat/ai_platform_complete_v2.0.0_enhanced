@@ -57,8 +57,13 @@ def geometry_digest(geom: Any) -> str | None:
     return _digest(geom) if parse_geometry(geom) is not None else None
 
 
+def _nonblank_string(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
 def _reject(ann: dict, reason: str) -> dict:
-    return {"chunk_id": ann.get("chunk_id") if isinstance(ann, dict) else None, "reason": reason}
+    chunk_id = ann.get("chunk_id") if isinstance(ann, dict) else None
+    return {"chunk_id": chunk_id if _nonblank_string(chunk_id) else None, "reason": reason}
 
 
 def _classify(
@@ -73,8 +78,21 @@ def _classify(
     is_global = ann_tenant == GLOBAL_REFERENCE_TENANT
     if not is_global and ann_tenant != tenant_id:
         return "tenant_scope_mismatch", ""
-    if any(not isinstance(ann.get(k), str) or not ann[k].strip() for k in _PROVENANCE):
+    if any(not _nonblank_string(ann.get(k)) for k in ("chunk_id", "document_id")):
+        return "annotation_identity_invalid", ""
+    if any(not _nonblank_string(ann.get(k)) for k in _PROVENANCE):
         return "provenance_incomplete", ""
+    # RetrievedAnnotation carries the original full KnowledgeChunk text and its SHA-256.
+    # Bind the decision's annotation to that content, not merely to a non-empty digest.
+    # This proves consistency, not independent source authenticity or legal authority.
+    if not _nonblank_string(ann.get("text")):
+        return "annotation_content_invalid", ""
+    try:
+        content_digest = hashlib.sha256(ann["text"].encode("utf-8")).hexdigest()
+    except UnicodeEncodeError:
+        return "annotation_content_invalid", ""
+    if ann["content_digest"] != content_digest:
+        return "annotation_content_digest_mismatch", ""
     if ann.get("field_id") is not None and ann["field_id"] != field_id:
         return "field_scope_mismatch", ""
     scope = ann.get("spatial_scope")
@@ -280,8 +298,13 @@ def _unique_chunks(rows: list[Any]) -> list[Any]:
     seen: set[tuple[Any, Any]] = set()
     unique: list[Any] = []
     for row in rows:
-        if isinstance(row, dict) and row.get("chunk_id") is not None:
-            key = (row.get("tenant_id"), row["chunk_id"])
+        # Leave malformed IDs for _classify to reject; never hash arbitrary response objects.
+        if (
+            isinstance(row, dict)
+            and _nonblank_string(row.get("tenant_id"))
+            and _nonblank_string(row.get("chunk_id"))
+        ):
+            key = (row["tenant_id"], row["chunk_id"])
             if key in seen:
                 continue
             seen.add(key)
