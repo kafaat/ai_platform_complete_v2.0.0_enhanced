@@ -32,7 +32,7 @@
       "raw": 3646
     },
     "test_dependency_files": 2228,
-    "test_dependency_edges": 6215,
+    "test_dependency_edges": 6219,
     "test_dependency_bounded_files": 1296,
     "test_dependency_unresolved_relations": 600
   },
@@ -93105,22 +93105,22 @@
         {
           "source": "services/mcp_servers/market_server.py",
           "kind": "import",
-          "line": 342
+          "line": 343
         },
         {
           "source": "services/sahool-platform/api/field_context.py",
           "kind": "import",
-          "line": 308
+          "line": 309
         },
         {
           "source": "services/sahool-platform/api/routers/harvest_traceability.py",
           "kind": "import",
-          "line": 439
+          "line": 440
         },
         {
           "source": "services/sahool-platform/core/engines/harvest_traceability.py",
           "kind": "import",
-          "line": 440
+          "line": 441
         }
       ],
       "unresolved": []
@@ -95425,22 +95425,42 @@
         {
           "source": "services/raster-service/test_raster_batch_postgres_integration.py",
           "kind": "source_read",
-          "line": 125
+          "line": 155
         },
         {
           "source": "services/raster-service/test_single_scene_concurrent_pg.py",
           "kind": "source_read",
-          "line": 126
+          "line": 156
+        },
+        {
+          "source": "tests_v9/test_commissioning_owner_certificate_live_pg.py",
+          "kind": "source_read",
+          "line": 75
+        },
+        {
+          "source": "tests_v9/test_farmland_commissioning_owner_ids_pg.py",
+          "kind": "source_read",
+          "line": 76
+        },
+        {
+          "source": "tests_v9/test_harvest_season_filter_live_pg.py",
+          "kind": "source_read",
+          "line": 74
         },
         {
           "source": "tests_v9/test_mfa_hardening_integration_v29_5.py",
           "kind": "source_read",
-          "line": 212
+          "line": 242
+        },
+        {
+          "source": "tests_v9/test_season_supersession_boundary_live_pg.py",
+          "kind": "source_read",
+          "line": 77
         },
         {
           "source": "tests_v9/test_services_functional.py",
           "kind": "source_read",
-          "line": 213
+          "line": 243
         }
       ],
       "unresolved": []

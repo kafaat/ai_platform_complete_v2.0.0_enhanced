@@ -28,16 +28,17 @@ pytestmark = pytest.mark.unit
 _ACTIONS = ["حذف الحقل", "دمج الحقول", "انقسام الحقل"]
 
 
-def _fk_violation(table: str) -> asyncpg.ForeignKeyViolationError:
-    return asyncpg.ForeignKeyViolationError.new(
-        {"C": "23503", "M": "update or delete violates foreign key constraint", "t": table}
+def _fk_violation(table: str, sqlstate: str = "23503") -> asyncpg.PostgresError:
+    return asyncpg.PostgresError.new(
+        {"C": sqlstate, "M": "update or delete violates foreign key constraint", "t": table}
     )
 
 
 @pytest.mark.parametrize("action_ar", _ACTIONS)
-def test_a_delete_refused_by_a_verification_record_is_a_409_naming_it(action_ar) -> None:
+@pytest.mark.parametrize("sqlstate", ["23503", "23001"])
+def test_a_delete_refused_by_a_verification_record_is_a_409_naming_it(action_ar, sqlstate) -> None:
     conflict = field_context.protected_reference_conflict(
-        _fk_violation("scouting_verification_links"), action_ar
+        _fk_violation("scouting_verification_links", sqlstate), action_ar
     )
     assert conflict is not None and conflict.status_code == 409
     assert "scouting_verification" in conflict.detail and action_ar in conflict.detail
@@ -60,7 +61,7 @@ def test_a_delete_refused_by_any_other_protected_reference_is_a_409_naming_its_t
     ],
     ids=["connection", "unique", "bug"],
 )
-def test_anything_but_23503_stays_on_the_503_path(exc) -> None:
+def test_other_errors_stay_on_the_503_path(exc) -> None:
     assert field_context.protected_reference_conflict(exc, "حذف الحقل") is None
 
 
@@ -73,7 +74,7 @@ def _segments(module):
     }
 
 
-def test_the_only_field_row_delete_is_the_helper_and_only_it_maps_23503() -> None:
+def test_the_only_field_row_delete_is_the_helper_and_only_it_maps_protected_references() -> None:
     helpers = _segments(field_context)
     holders = [name for name, code in helpers.items() if "DELETE FROM fields" in code]
     assert holders == ["delete_field_row"], holders
