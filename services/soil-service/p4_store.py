@@ -30,6 +30,47 @@ async def save(
             return json.loads(row["payload"]) if isinstance(row["payload"], str) else row["payload"]
 
 
+class P4EvidenceWriteConflict(ValueError):
+    """An existing P4 identity cannot be reused for different evidence."""
+
+
+async def insert_p4_evidence(
+    pool,
+    *,
+    table: str,
+    id_column: str,
+    record_id: str,
+    tenant_id: str,
+    field_id: str,
+    payload: dict,
+    extra: dict,
+):
+    """Preserve execution, verification and outcome snapshots on exact replay only."""
+    columns = [id_column, "tenant_id", "field_id", *extra, "payload"]
+    values = [record_id, tenant_id, field_id, *extra.values(), json.dumps(payload)]
+    placeholders = ",".join(f"${i}" for i in range(1, len(values))) + f",${len(values)}::jsonb"
+    predicates = " AND ".join(
+        f"{column} IS NOT DISTINCT FROM ${i}" for i, column in enumerate(columns[:-1], 1)
+    ) + f" AND payload=${len(values)}::jsonb"
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant_id)
+            row = await conn.fetchrow(
+                f"INSERT INTO {table} ({','.join(columns)}) VALUES ({placeholders}) "
+                "ON CONFLICT DO NOTHING RETURNING payload",
+                *values,
+            )
+            if row is None:
+                # Separate statement observes a concurrent winner at READ COMMITTED.
+                # A conflict on the unique decision index also takes this path.
+                row = await conn.fetchrow(
+                    f"SELECT payload FROM {table} WHERE {predicates}", *values
+                )
+            if row is None:
+                raise P4EvidenceWriteConflict("P4 evidence identity unavailable")
+            return json.loads(row["payload"]) if isinstance(row["payload"], str) else row["payload"]
+
+
 class ValidationWriteConflict(ValueError):
     """An existing validation identity cannot be used for different evidence."""
 

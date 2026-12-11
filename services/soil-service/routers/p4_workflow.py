@@ -50,6 +50,13 @@ async def evaluate(
     ).model_dump(mode="json")
 
 
+async def _save_evidence(**kwargs):
+    try:
+        return await p4_store.insert_p4_evidence(main._pool, **kwargs)
+    except p4_store.P4EvidenceWriteConflict as exc:
+        raise HTTPException(409, "P4 evidence identity unavailable") from exc
+
+
 @router.post("/v1/fields/{field_id}/soil/executions", status_code=201)
 async def create_execution(
     field_id: str, payload: SoilExecutionRecord, x_agent_token: str = Header(None)
@@ -59,8 +66,7 @@ async def create_execution(
         raise HTTPException(403, "scope mismatch")
     if not payload.approved_by:
         raise HTTPException(422, "approved_by required")
-    return await p4_store.save(
-        main._pool,
+    return await _save_evidence(
         table="soil_execution_records",
         id_column="execution_id",
         record_id=payload.execution_id,
@@ -82,8 +88,7 @@ async def create_verification(
     t = await _ctx(field_id, x_agent_token)
     if payload.tenant_id != t or payload.field_id != field_id:
         raise HTTPException(403, "scope mismatch")
-    return await p4_store.save(
-        main._pool,
+    return await _save_evidence(
         table="soil_verification_records",
         id_column="verification_id",
         record_id=payload.verification_id,
@@ -101,8 +106,7 @@ async def create_outcome(
     t = await _ctx(field_id, x_agent_token)
     if payload.tenant_id != t or payload.field_id != field_id:
         raise HTTPException(403, "scope mismatch")
-    return await p4_store.save(
-        main._pool,
+    return await _save_evidence(
         table="soil_outcome_records",
         id_column="outcome_id",
         record_id=payload.outcome_id,
