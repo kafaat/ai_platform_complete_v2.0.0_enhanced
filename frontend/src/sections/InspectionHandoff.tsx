@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
 import { getAuthScope } from '../lib/authStorage';
+import { can } from '../lib/permissions';
+import { planInspectionMaintenance } from '../lib/inspectionMaintenancePlan';
 import { kongApi } from '../services/api';
 
 type Event = {
@@ -108,6 +110,53 @@ function ApprovedEquipmentRead({context, fieldId, taskId, version, digest, equip
       return {id:row.maintenance_id as string, status:row.status as 'planned' | 'done' | 'cancelled'};
     },
   });
+  const cache = useQueryClient();
+  const active = useRef<AbortController | null>(null);
+  const attempt = useRef<string | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+  const canPlan = enabled && can(role ?? undefined, 'manage', 'equipment') &&
+    !query.isFetching && !query.isError && !!query.data &&
+    !maintenance.isFetching && !maintenance.isError && maintenance.data === null;
+  const plan = useMutation({
+    mutationFn: async () => {
+      if (!canPlan || active.current) throw new Error('Maintenance plan is not available');
+      const controller = new AbortController();
+      active.current = controller;
+      const unsubscribe = useAuthStore.subscribe(() => {
+        if (!inspectionSessionMatches(context)) controller.abort();
+      });
+      const assertCurrent = () => {
+        if (controller.signal.aborted || !can(role ?? undefined, 'manage', 'equipment')) {
+          throw new Error('Maintenance plan context changed');
+        }
+        assertInspectionSession(context);
+      };
+      try {
+        attempt.current ??= crypto.randomUUID();
+        const handoff = '/api/v1/field-tasks/fields/' + encodeURIComponent(fieldId) +
+          '/tasks/' + encodeURIComponent(taskId) + '/handoff';
+        const endpoint = '/api/v1/equipment/' + encodeURIComponent(equipmentId) + '/maintenance';
+        const config = {signal: controller.signal, expectedAuthScope: authScope};
+        await planInspectionMaintenance(fieldId, taskId, {version, digest, equipmentId, approvalRevision}, {
+          assertCurrent,
+          readApproval: async () => currentApprovedEquipment((await kongApi.get<History>(handoff, config)).data),
+          create: async body => (await kongApi.post(endpoint, body, {
+            ...config, headers: {'Idempotency-Key': attempt.current!},
+          })).data,
+        });
+      } finally {
+        unsubscribe();
+        active.current = null;
+      }
+    },
+    onSettled: async () => {
+      if (!inspectionSessionMatches(context)) return;
+      await Promise.all([
+        cache.invalidateQueries({queryKey: ['equipment', tenant]}),
+        cache.invalidateQueries({queryKey: ['inspection-handoff', tenant, fieldId, taskId, ...session.slice(1)]}),
+      ]);
+    },
+  });
   if (!enabled) return null;
   return <div aria-label="مطابقة المعدّة مع سجل المالك">
     {query.isFetching || query.isPending ? <p>جارٍ التحقق من المعدّة عبر سجل المالك…</p>
@@ -121,6 +170,11 @@ function ApprovedEquipmentRead({context, fieldId, taskId, version, digest, equip
         : maintenance.data === null ? <p>لم يرد سجل صيانة مطابق؛ لا يثبت ذلك عدم وجوده أو جاهزية عقد الربط.</p>
         : <><p>صيانة مرتبطة بالتفتيش: {maintenance.data.id}</p>
           <p>الحالة: {{planned:'مخططة', done:'مكتملة وفق سجل المالك', cancelled:'ملغاة'}[maintenance.data.status]}</p></>}
+      {canPlan && !plan.isSuccess && <button type="button" disabled={plan.isPending}
+        onClick={() => plan.mutate()}>طلب تسجيل خطة إصلاح مرتبطة بالتفتيش</button>}
+      {plan.isError && <p role="alert">تعذّر تأكيد تسجيل الخطة. راجع سجل المالك والاعتماد قبل إعادة الطلب.</p>}
+      {plan.isSuccess && maintenance.data === null && <p role="status">أُرسل الطلب؛ لم يتأكد سجل الصيانة بعد.
+        <button type="button" onClick={() => void maintenance.refetch()}>إعادة قراءة السجل</button></p>}
     </div>}
   </div>;
 }
@@ -209,7 +263,9 @@ function InspectionHandoffSession({fieldId, taskId, context}: {fieldId: string; 
       ? <p>اعتُمدت النتيجة الفنية</p>
       : <p>الاعتماد السابق لا يثبت صلاحية الدليل الحالي</p>)}
     {data.approved_evidence && <EvidenceLine label="النسخة المعتمدة" item={data.approved_evidence} />}
-    {approvedEquipment && <ApprovedEquipmentRead context={context} fieldId={fieldId} taskId={taskId} {...approvedEquipment} />}
+    {approvedEquipment && <ApprovedEquipmentRead key={JSON.stringify([approvedEquipment.equipmentId,
+      approvedEquipment.version, approvedEquipment.digest, approvedEquipment.approvalRevision])}
+      context={context} fieldId={fieldId} taskId={taskId} {...approvedEquipment} />}
     {data.can_review && submittedEvidence
       ? <EvidenceLine label="نسخة بانتظار المراجعة" item={submittedEvidence} />
       : data.current_evidence && data.approved_evidence && data.current_evidence.version !== data.approved_evidence.version
