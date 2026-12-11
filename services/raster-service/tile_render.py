@@ -115,14 +115,16 @@ def read_field_window(src, lonlat_bbox, *, max_dim: int = MAX_READ_DIM, poly_lon
     from rasterio.windows import from_bounds
 
     minx, miny, maxx, maxy = (float(v) for v in lonlat_bbox)
-    if src.crs is not None:
-        try:
-            if src.crs.to_epsg() != 4326:  # None (CRS بلا رمز EPSG مثل Homolosine) ⇒ يُعاد إسقاطه
-                minx, miny, maxx, maxy = transform_bounds(
-                    "EPSG:4326", src.crs, minx, miny, maxx, maxy
-                )
-        except Exception:  # noqa: BLE001 — فشل الإسقاط ⇒ استعمل الحدود كما هي (احتياطيّ)
-            pass
+    # Bounds are EPSG:4326, never coordinates in an unidentified raster CRS.
+    if src.crs is None:
+        return None
+    try:
+        if src.crs.to_epsg() != 4326:
+            minx, miny, maxx, maxy = transform_bounds(
+                "EPSG:4326", src.crs, minx, miny, maxx, maxy
+            )
+    except Exception:  # noqa: BLE001 — no fallback across coordinate systems
+        return None
     try:
         window = from_bounds(minx, miny, maxx, maxy, transform=src.transform)
         win_w, win_h = float(window.width), float(window.height)
