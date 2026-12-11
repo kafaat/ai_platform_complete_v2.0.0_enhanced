@@ -142,6 +142,55 @@ async def get_regional_calibration(pool, *, calibration_id: str, tenant_id: str)
             return payload
 
 
+class LearningSourceMismatch(ValueError):
+    """The owner learning record disagrees with its persisted lineage."""
+
+
+async def get_learning_attribution(pool, *, learning_id: str, tenant_id: str):
+    """Read an owner attribution and its tenant/field-bound relational lineage."""
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant_id)
+            row = await conn.fetchrow(
+                """SELECT l.learning_id, l.tenant_id, l.field_id, l.outcome_id,
+                          l.execution_id, l.profile_hash AS source_profile_hash,
+                          l.eligible_for_training, l.payload, e.action_type,
+                          (e.execution_id IS NOT NULL AND o.outcome_id IS NOT NULL
+                           AND (NOT l.eligible_for_training OR v.verification_id IS NOT NULL))
+                           AS lineage_valid
+                   FROM soil_learning_attributions l
+                   LEFT JOIN soil_execution_records e ON e.execution_id=l.execution_id
+                       AND e.tenant_id=l.tenant_id AND e.field_id=l.field_id
+                       AND e.profile_hash=l.profile_hash
+                   LEFT JOIN soil_outcome_records o ON o.outcome_id=l.outcome_id
+                       AND o.tenant_id=l.tenant_id AND o.field_id=l.field_id
+                       AND o.execution_id=l.execution_id
+                   LEFT JOIN soil_verification_records v ON v.verification_id=o.verification_id
+                       AND v.tenant_id=l.tenant_id AND v.field_id=l.field_id
+                       AND v.execution_id=l.execution_id
+                   WHERE l.learning_id=$1 AND l.tenant_id=$2""",
+                learning_id,
+                tenant_id,
+            )
+            if row is None:
+                return None
+            try:
+                payload = (
+                    json.loads(row["payload"]) if isinstance(row["payload"], str) else row["payload"]
+                )
+            except ValueError as exc:
+                raise LearningSourceMismatch("learning payload invalid") from exc
+            keys = (
+                "learning_id", "tenant_id", "field_id", "outcome_id", "execution_id",
+                "source_profile_hash", "eligible_for_training", "action_type",
+            )
+            if not row["lineage_valid"] or not isinstance(payload, dict) or any(
+                key not in payload or payload[key] != row[key] for key in keys
+            ):
+                raise LearningSourceMismatch("learning owner lineage mismatch")
+            return payload
+
+
 async def list_field(pool, *, table: str, tenant_id: str, field_id: str, limit: int = 100):
     async with pool.acquire() as conn:
         async with conn.transaction():

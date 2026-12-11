@@ -6,6 +6,7 @@ from fastapi import APIRouter, Header, HTTPException
 from p5_certification import build_calibration, build_learning_manifest, certify, evaluate_promotion
 from pydantic import ValidationError
 
+from shared.contracts.soil.p4 import SoilLearningAttribution
 from shared.contracts.soil.p5 import (
     FieldValidationRecord,
     ProductionCertificationRecord,
@@ -175,11 +176,48 @@ async def create_certification(
 async def create_learning_dataset(payload: dict, x_agent_token: str = Header(None)):
     main._require_service_token(x_agent_token)
     t = _tenant()
+    if not main._pool:
+        raise HTTPException(503, "database unavailable")
+    references = payload.get("learning_rows", [])
+    if not isinstance(references, list) or any(
+        not isinstance(ref, dict)
+        or not isinstance(ref.get("learning_id"), str)
+        or not ref["learning_id"].strip()
+        for ref in references
+    ):
+        raise HTTPException(422, "invalid learning references")
+    if any("tenant_id" in ref and ref["tenant_id"] != t for ref in references):
+        raise HTTPException(403, "scope mismatch")
+
+    # P5 selects existing P4 owner records, not caller-supplied training labels.
+    # Preserve duplicates so the existing leakage gate still detects them.
+    rows = []
+    for reference in references:
+        try:
+            stored = await p4_store.get_learning_attribution(
+                main._pool, learning_id=reference["learning_id"], tenant_id=t
+            )
+        except p4_store.LearningSourceMismatch as exc:
+            raise HTTPException(503, "stored learning lineage invalid") from exc
+        if stored is None:
+            raise HTTPException(404, "learning attribution not found")
+        try:
+            record = SoilLearningAttribution.model_validate(stored)
+        except ValidationError as exc:
+            raise HTTPException(503, "stored learning attribution invalid") from exc
+        if record.tenant_id != t or record.learning_id != reference["learning_id"]:
+            raise HTTPException(404, "learning attribution not found")
+        if await main._require_field_tenant(record.field_id) != t:
+            raise HTTPException(403, "field ownership unverified")
+        if any(key not in stored or value != stored[key] for key, value in reference.items()):
+            raise HTTPException(409, "learning attribution changed; read the owner record again")
+        rows.append(record.model_dump(mode="json"))
+
     item = build_learning_manifest(
         tenant_id=t,
         name=payload["name"],
         version=payload["version"],
-        learning_rows=payload.get("learning_rows", []),
+        learning_rows=rows,
         feature_schema_version=payload["feature_schema_version"],
         target_schema_version=payload["target_schema_version"],
     )
