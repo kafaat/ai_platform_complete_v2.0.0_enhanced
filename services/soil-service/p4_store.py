@@ -146,6 +146,78 @@ class LearningSourceMismatch(ValueError):
     """The owner learning record disagrees with its persisted lineage."""
 
 
+async def get_p4_learning_inputs(
+    pool, *, tenant_id: str, field_id: str, execution_id: str, outcome_id: str
+):
+    """Resolve execution, outcome and its original profile in one owner read."""
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant_id)
+            row = await conn.fetchrow(
+                """SELECT e.payload AS execution, o.payload AS outcome, p.snapshot AS profile,
+                          v.payload AS verification, e.decision_id, e.action_type, e.profile_hash,
+                          o.verification_id, p.profile_id, p.status, p.evidence_level
+                   FROM soil_execution_records e
+                   JOIN soil_outcome_records o ON o.execution_id=e.execution_id
+                       AND o.tenant_id=e.tenant_id AND o.field_id=e.field_id
+                   JOIN soil_profile_snapshots p ON p.profile_hash=e.profile_hash
+                       AND p.tenant_id::text=e.tenant_id AND p.field_id=e.field_id
+                   LEFT JOIN soil_verification_records v ON v.verification_id=o.verification_id
+                       AND v.execution_id=e.execution_id AND v.tenant_id=e.tenant_id
+                       AND v.field_id=e.field_id
+                   WHERE e.tenant_id=$1 AND e.field_id=$2 AND e.execution_id=$3
+                       AND o.outcome_id=$4""",
+                tenant_id,
+                field_id,
+                execution_id,
+                outcome_id,
+            )
+            if row is None:
+                return None
+            scope = {"tenant_id": tenant_id, "field_id": field_id}
+            identities = {
+                "execution": {
+                    **scope,
+                    "execution_id": execution_id,
+                    "decision_id": row["decision_id"],
+                    "action_type": row["action_type"],
+                    "profile_hash": row["profile_hash"],
+                },
+                "outcome": {
+                    **scope,
+                    "outcome_id": outcome_id,
+                    "execution_id": execution_id,
+                    "verification_id": row["verification_id"],
+                },
+                "profile": {
+                    **scope,
+                    "profile_id": row["profile_id"],
+                    "profile_hash": row["profile_hash"],
+                    "status": row["status"],
+                    "evidence_level": row["evidence_level"],
+                },
+            }
+            if row["verification_id"] is not None:
+                identities["verification"] = {
+                    **scope,
+                    "execution_id": execution_id,
+                    "verification_id": row["verification_id"],
+                }
+            records = {}
+            for name, metadata in identities.items():
+                try:
+                    raw = row[name]
+                    record = json.loads(raw) if isinstance(raw, str) else raw
+                except ValueError as exc:
+                    raise LearningSourceMismatch("invalid P4 owner payload") from exc
+                if not isinstance(record, dict) or any(
+                    key not in record or record[key] != value for key, value in metadata.items()
+                ):
+                    raise LearningSourceMismatch("P4 owner lineage mismatch")
+                records[name] = record
+            return records
+
+
 async def get_learning_attribution(pool, *, learning_id: str, tenant_id: str):
     """Read an owner attribution and its tenant/field-bound relational lineage."""
     async with pool.acquire() as conn:

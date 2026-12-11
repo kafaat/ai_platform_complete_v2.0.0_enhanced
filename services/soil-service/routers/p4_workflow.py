@@ -6,7 +6,9 @@ import main
 import p4_store
 from fastapi import APIRouter, Header, HTTPException
 from p4_governance import POLICIES, build_learning, evaluate_action
+from pydantic import ValidationError
 
+from shared.contracts.soil import SoilProfileSnapshot
 from shared.contracts.soil.p4 import SoilExecutionRecord, SoilOutcomeRecord, SoilVerificationRecord
 
 router = APIRouter()
@@ -22,9 +24,10 @@ def _tenant():
 async def _ctx(field_id, token):
     main._require_service_token(token)
     t = _tenant()
-    await main._require_field_tenant(field_id)
     if not main._pool:
         raise HTTPException(503, "database unavailable")
+    if await main._require_field_tenant(field_id) != t:
+        raise HTTPException(403, "field ownership unverified")
     return t
 
 
@@ -113,11 +116,38 @@ async def create_outcome(
 @router.post("/v1/fields/{field_id}/soil/learning-attributions", status_code=201)
 async def create_learning(field_id: str, payload: dict, x_agent_token: str = Header(None)):
     t = await _ctx(field_id, x_agent_token)
-    execution = SoilExecutionRecord.model_validate(payload["execution"])
-    outcome = SoilOutcomeRecord.model_validate(payload["outcome"])
-    if execution.tenant_id != t or execution.field_id != field_id or outcome.tenant_id != t:
+    try:
+        execution_ref = SoilExecutionRecord.model_validate(payload["execution"])
+        outcome_ref = SoilOutcomeRecord.model_validate(payload["outcome"])
+    except (KeyError, ValidationError) as exc:
+        raise HTTPException(422, "invalid learning references") from exc
+    if any(r.tenant_id != t or r.field_id != field_id for r in (execution_ref, outcome_ref)):
         raise HTTPException(403, "scope mismatch")
-    item = build_learning(outcome, execution, payload.get("soil_profile") or {})
+    if outcome_ref.execution_id != execution_ref.execution_id:
+        raise HTTPException(409, "execution and outcome do not match")
+    try:
+        records = await p4_store.get_p4_learning_inputs(
+            main._pool,
+            tenant_id=t,
+            field_id=field_id,
+            execution_id=execution_ref.execution_id,
+            outcome_id=outcome_ref.outcome_id,
+        )
+        if records is None:
+            raise HTTPException(404, "learning source not found")
+        execution = SoilExecutionRecord.model_validate(records["execution"])
+        outcome = SoilOutcomeRecord.model_validate(records["outcome"])
+        profile = SoilProfileSnapshot.model_validate(records["profile"])
+        if "verification" in records:
+            SoilVerificationRecord.model_validate(records["verification"])
+    except (p4_store.LearningSourceMismatch, ValidationError) as exc:
+        raise HTTPException(503, "stored learning source invalid") from exc
+    if execution != execution_ref or outcome != outcome_ref:
+        raise HTTPException(409, "learning source changed; read owner records again")
+    profile_data = profile.model_dump(mode="json")
+    if payload.get("soil_profile") and payload["soil_profile"] != profile_data:
+        raise HTTPException(409, "soil profile differs from owner snapshot")
+    item = build_learning(outcome, execution, profile_data)
     return await p4_store.save(
         main._pool,
         table="soil_learning_attributions",

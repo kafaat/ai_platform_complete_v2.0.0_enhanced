@@ -164,8 +164,9 @@ def build_learning(
             "evidence_level": profile.get("evidence_level"),
             "profile_hash": profile.get("profile_hash"),
             "properties": profile.get("properties", {}),
+            **({"layers": profile["layers"]} if "layers" in profile else {}),
         },
-        target_metrics={"effectiveness_score": outcome.effectiveness_score, **outcome.metrics},
+        target_metrics={**outcome.metrics, "effectiveness_score": outcome.effectiveness_score},
         eligible_for_training=not reasons,
         exclusion_reasons=reasons,
     )
