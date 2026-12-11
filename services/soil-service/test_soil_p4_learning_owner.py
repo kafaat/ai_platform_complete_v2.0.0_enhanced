@@ -2,7 +2,8 @@
 
 import asyncio
 import copy
-from unittest.mock import AsyncMock
+import json
+from unittest.mock import AsyncMock, MagicMock
 
 import main
 import p4_store
@@ -31,6 +32,8 @@ pytestmark = pytest.mark.unit
         ("broken", 503),
         ("unowned", 403),
         ("malformed", 422),
+        ("write_conflict", 409),
+        ("outcome_changed", 503),
     ],
 )
 def test_learning_uses_owner_records(monkeypatch, case, expected):
@@ -96,13 +99,17 @@ def test_learning_uses_owner_records(monkeypatch, case, expected):
     if case == "broken":
         read.side_effect = p4_store.LearningSourceMismatch("invalid stored evidence")
     write = AsyncMock(side_effect=lambda *args, **kwargs: kwargs["payload"])
+    if case == "write_conflict":
+        write.side_effect = p4_store.P4EvidenceWriteConflict("historical attribution conflict")
+    elif case == "outcome_changed":
+        write.side_effect = p4_store.LearningSourceMismatch("outcome changed")
     monkeypatch.setattr(main, "AGENT_TOKEN", "synthetic-token")
     monkeypatch.setattr(main, "_pool", object())
     monkeypatch.setattr(
         main, "_require_field_tenant", AsyncMock(return_value=None if case == "unowned" else tenant)
     )
     monkeypatch.setattr(p4_store, "get_p4_learning_inputs", read)
-    monkeypatch.setattr(p4_store, "save", write)
+    monkeypatch.setattr(p4_store, "save_learning_attribution", write)
     token = main._REQ_TENANT.set(tenant)
     try:
         command = create_learning(field, payload, "synthetic-token")
@@ -114,10 +121,62 @@ def test_learning_uses_owner_records(monkeypatch, case, expected):
             assert result["eligible_for_training"] is (case != "no_verification")
             read.assert_awaited_once()
             write.assert_awaited_once()
+            assert write.await_args.kwargs["outcome_snapshot"] == outcome
         else:
             with pytest.raises(HTTPException) as exc:
                 asyncio.run(command)
             assert exc.value.status_code == expected
-            write.assert_not_awaited()
+            if case in {"write_conflict", "outcome_changed"}:
+                write.assert_awaited_once()
+            else:
+                write.assert_not_awaited()
     finally:
         main._REQ_TENANT.reset(token)
+
+
+@pytest.mark.parametrize("case", ["new", "replay", "duplicate", "changed", "owner_changed", "bad_time"])
+def test_learning_writer_serializes_and_preserves_history(case):
+    payload = {
+        "learning_id": "new-learning", "tenant_id": "tenant-a", "field_id": "pivot-a",
+        "outcome_id": "outcome-a", "execution_id": "execution-a", "source_profile_hash": "hash-a",
+        "eligible_for_training": False, "created_at": "2026-12-10T00:00:00Z",
+    }
+    outcome = {"outcome_id": "outcome-a", "effectiveness_score": 0.6}
+    saved = {**payload, "learning_id": "old-learning", "created_at": "2026-12-09T00:00:00Z"}
+    if case == "bad_time":
+        saved.pop("created_at")
+    previous = {
+        "learning_id": saved["learning_id"], "field_id": payload["field_id"],
+        "execution_id": payload["execution_id"], "profile_hash": payload["source_profile_hash"],
+        "eligible_for_training": False, "payload": json.dumps(saved), "same_content": case != "changed",
+    }
+    connection = MagicMock()
+    connection.execute = AsyncMock()
+    connection.fetchrow = AsyncMock(side_effect=[
+        {"unchanged": case != "owner_changed"}, {"payload": json.dumps(payload)},
+    ])
+    connection.fetch = AsyncMock(return_value=(
+        [] if case == "new" else [previous, previous] if case == "duplicate" else [previous]
+    ))
+    pool = MagicMock()
+    pool.acquire.return_value.__aenter__ = AsyncMock(return_value=connection)
+    command = p4_store.save_learning_attribution(pool, payload=payload, outcome_snapshot=outcome)
+    if case == "owner_changed":
+        with pytest.raises(p4_store.LearningSourceMismatch):
+            asyncio.run(command)
+        connection.fetch.assert_not_awaited()
+    elif case in {"duplicate", "changed", "bad_time"}:
+        with pytest.raises(p4_store.P4EvidenceWriteConflict):
+            asyncio.run(command)
+    else:
+        assert asyncio.run(command) == (payload if case == "new" else saved)
+    assert connection.execute.await_args_list[0].args[0] == "SET TRANSACTION ISOLATION LEVEL READ COMMITTED"
+    first_read = connection.fetchrow.await_args_list[0].args
+    assert "FOR UPDATE" in first_read[0] and "tenant_id=$2" in first_read[0]
+    assert json.loads(first_read[-1]) == outcome
+    assert connection.fetchrow.await_count == (2 if case == "new" else 1)
+    if case == "new":
+        assert "ON CONFLICT DO NOTHING" in connection.fetchrow.await_args_list[1].args[0]
+    if case != "owner_changed":
+        assert "WHERE tenant_id=$1 AND outcome_id=$2 LIMIT 2" in connection.fetch.await_args.args[0]
+        assert [x[0] for x in connection.method_calls if x[0] in {"fetchrow", "fetch"}][:2] == ["fetchrow", "fetch"]

@@ -152,21 +152,14 @@ async def create_learning(field_id: str, payload: dict, x_agent_token: str = Hea
     if payload.get("soil_profile") and payload["soil_profile"] != profile_data:
         raise HTTPException(409, "soil profile differs from owner snapshot")
     item = build_learning(outcome, execution, profile_data)
-    return await p4_store.save(
-        main._pool,
-        table="soil_learning_attributions",
-        id_column="learning_id",
-        record_id=item.learning_id,
-        tenant_id=t,
-        field_id=field_id,
-        extra={
-            "outcome_id": item.outcome_id,
-            "execution_id": item.execution_id,
-            "profile_hash": item.source_profile_hash,
-            "eligible_for_training": item.eligible_for_training,
-        },
-        payload=item.model_dump(mode="json"),
-    )
+    try:
+        return await p4_store.save_learning_attribution(
+            main._pool, payload=item.model_dump(mode="json"), outcome_snapshot=records["outcome"]
+        )
+    except p4_store.P4EvidenceWriteConflict as exc:
+        raise HTTPException(409, "learning attribution conflicts; review historical evidence") from exc
+    except p4_store.LearningSourceMismatch as exc:
+        raise HTTPException(503, "stored learning source changed") from exc
 
 
 @router.get("/v1/fields/{field_id}/soil/closed-loop")

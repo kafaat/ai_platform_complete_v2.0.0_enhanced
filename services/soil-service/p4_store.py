@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 
 
 async def save(
@@ -187,6 +188,76 @@ class LearningSourceMismatch(ValueError):
     """The owner learning record disagrees with its persisted lineage."""
 
 
+async def save_learning_attribution(pool, *, payload: dict, outcome_snapshot: dict):
+    """One attribution per owner outcome; preserve existing identity on exact replay.
+
+    Lock the scoped outcome before looking for an attribution. All callers of
+    this writer serialize on the same row, including when no attribution exists.
+    Existing duplicates or conflicting legacy contents require explicit review.
+    """
+    tenant_id = payload["tenant_id"]
+    field_id = payload["field_id"]
+    execution_id = payload["execution_id"]
+    outcome_id = payload["outcome_id"]
+    content = {k: v for k, v in payload.items() if k not in {"learning_id", "created_at"}}
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            # The read after acquiring a contended lock must observe the winner.
+            await conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+            await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant_id)
+            owner = await conn.fetchrow(
+                """SELECT payload=$5::jsonb AS unchanged FROM soil_outcome_records
+                   WHERE outcome_id=$1 AND tenant_id=$2 AND field_id=$3 AND execution_id=$4
+                   FOR UPDATE""",
+                outcome_id, tenant_id, field_id, execution_id, json.dumps(outcome_snapshot),
+            )
+            if owner is None or not owner["unchanged"]:
+                raise LearningSourceMismatch("learning outcome changed before persistence")
+            rows = await conn.fetch(
+                """SELECT learning_id, field_id, execution_id, profile_hash,
+                          eligible_for_training, payload,
+                          CASE WHEN jsonb_typeof(payload)='object' THEN
+                            (payload-'learning_id'-'created_at')=$3::jsonb
+                          ELSE false END AS same_content
+                   FROM soil_learning_attributions
+                   WHERE tenant_id=$1 AND outcome_id=$2 LIMIT 2""",
+                tenant_id, outcome_id, json.dumps(content),
+            )
+            if len(rows) > 1:
+                raise P4EvidenceWriteConflict("multiple historical learning attributions")
+            if rows:
+                row = rows[0]
+                saved = json.loads(row["payload"]) if isinstance(row["payload"], str) else row["payload"]
+                if (
+                    not row["same_content"]
+                    or not isinstance(saved, dict)
+                    or saved.get("learning_id") != row["learning_id"]
+                    or row["field_id"] != field_id
+                    or row["execution_id"] != execution_id
+                    or row["profile_hash"] != payload["source_profile_hash"]
+                    or row["eligible_for_training"] != payload["eligible_for_training"]
+                ):
+                    raise P4EvidenceWriteConflict("historical learning attribution conflicts")
+                try:
+                    if datetime.fromisoformat(saved["created_at"]).utcoffset() is None:
+                        raise ValueError("missing timestamp offset")
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise P4EvidenceWriteConflict("historical learning timestamp invalid") from exc
+                return saved
+            row = await conn.fetchrow(
+                """INSERT INTO soil_learning_attributions
+                   (learning_id, tenant_id, field_id, outcome_id, execution_id,
+                    profile_hash, eligible_for_training, payload)
+                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb)
+                   ON CONFLICT DO NOTHING RETURNING payload""",
+                payload["learning_id"], tenant_id, field_id, outcome_id, execution_id,
+                payload["source_profile_hash"], payload["eligible_for_training"], json.dumps(payload),
+            )
+            if row is None:
+                raise P4EvidenceWriteConflict("learning attribution identity unavailable")
+            return json.loads(row["payload"]) if isinstance(row["payload"], str) else row["payload"]
+
+
 async def get_p4_learning_inputs(
     pool, *, tenant_id: str, field_id: str, execution_id: str, outcome_id: str
 ):
@@ -269,8 +340,12 @@ async def get_learning_attribution(pool, *, learning_id: str, tenant_id: str):
                           l.execution_id, l.profile_hash AS source_profile_hash,
                           l.eligible_for_training, l.payload, e.action_type,
                           (e.execution_id IS NOT NULL AND o.outcome_id IS NOT NULL
-                           AND (NOT l.eligible_for_training OR v.verification_id IS NOT NULL))
-                           AS lineage_valid
+                           AND (NOT l.eligible_for_training OR v.verification_id IS NOT NULL)
+                           AND NOT EXISTS (
+                               SELECT 1 FROM soil_learning_attributions other
+                               WHERE other.tenant_id=l.tenant_id AND other.outcome_id=l.outcome_id
+                                 AND other.learning_id<>l.learning_id
+                           )) AS lineage_valid
                    FROM soil_learning_attributions l
                    LEFT JOIN soil_execution_records e ON e.execution_id=l.execution_id
                        AND e.tenant_id=l.tenant_id AND e.field_id=l.field_id
