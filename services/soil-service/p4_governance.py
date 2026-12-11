@@ -92,6 +92,52 @@ POLICIES = {
 }
 
 
+def _covers_depth(intervals: list[tuple[float, float]], required_depth: float) -> bool:
+    end = 0.0
+    for start, stop in sorted(intervals):
+        if start > end:
+            break
+        end = max(end, stop)
+        if end >= required_depth:
+            return True
+    return False
+
+
+def _canonical_property_gaps(profile, policy, now):
+    """Use measured, fresh evidence covering the required continuous soil depth."""
+    missing, stale = [], []
+    for name in policy.required_properties:
+        measured, fresh = [], []
+        for layer in profile["layers"]:
+            value = layer["properties"].get(name)
+            if (
+                not value
+                or value.get("value") is None
+                or value.get("evidence_class") != "measured"
+                or value.get("verification_required")
+            ):
+                continue
+            interval = (layer["depth_from_cm"], layer["depth_to_cm"])
+            measured.append(interval)
+            if policy.max_evidence_age_days:
+                try:
+                    observed = datetime.fromisoformat(value["observed_at"])
+                    age = now - observed
+                    if not 0 <= age.total_seconds() <= policy.max_evidence_age_days * 86400:
+                        continue
+                except (KeyError, TypeError, ValueError):
+                    continue
+            fresh.append(interval)
+        depth = policy.required_depth_cm
+        measured_ok = _covers_depth(measured, depth) if depth else bool(measured)
+        fresh_ok = _covers_depth(fresh, depth) if depth else bool(fresh)
+        if not measured_ok:
+            missing.append(name)
+        elif not fresh_ok:
+            stale.append(name)
+    return missing, stale
+
+
 def evaluate_action(
     profile: dict[str, Any],
     action_type: str,
@@ -108,18 +154,21 @@ def evaluate_action(
     level = profile.get("evidence_level", "baseline_only")
     if RANK.get(level, -1) < RANK.get(p.minimum_evidence_level, 0):
         reasons.append("evidence_level_insufficient")
-    props = profile.get("properties") or profile.get("values") or {}
-    for name in p.required_properties:
-        v = props.get(name)
-        if v is None:
-            missing.append(name)
-            continue
-        if p.max_evidence_age_days:
-            ts = v.get("observed_at") if isinstance(v, dict) else None
-            if ts:
-                dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
-                if (now - dt).days > p.max_evidence_age_days:
-                    stale.append(name)
+    if "layers" in profile:
+        missing, stale = _canonical_property_gaps(profile, p, now)
+    else:
+        props = profile.get("properties") or profile.get("values") or {}
+        for name in p.required_properties:
+            v = props.get(name)
+            if v is None:
+                missing.append(name)
+                continue
+            if p.max_evidence_age_days:
+                ts = v.get("observed_at") if isinstance(v, dict) else None
+                if ts:
+                    dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+                    if (now - dt).days > p.max_evidence_age_days:
+                        stale.append(name)
     if missing:
         reasons.append("required_properties_missing")
     if stale:
@@ -164,8 +213,9 @@ def build_learning(
             "evidence_level": profile.get("evidence_level"),
             "profile_hash": profile.get("profile_hash"),
             "properties": profile.get("properties", {}),
+            **({"layers": profile["layers"]} if "layers" in profile else {}),
         },
-        target_metrics={"effectiveness_score": outcome.effectiveness_score, **outcome.metrics},
+        target_metrics={**outcome.metrics, "effectiveness_score": outcome.effectiveness_score},
         eligible_for_training=not reasons,
         exclusion_reasons=reasons,
     )
