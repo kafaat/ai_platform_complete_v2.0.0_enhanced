@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+
 import main
 import p1_store
 import soil_store
 from fastapi import APIRouter, Header, HTTPException
 from p1_products import build_hydraulic_profile, build_sampling_plan, build_water_profile
+from pydantic import ValidationError
 
 from shared.contracts.soil import (
     IrrigationWaterSample,
@@ -38,43 +42,67 @@ async def ingest_soilgrids(
 ):
     auth(x_agent_token)
     t = tenant()
-    await main._require_field_tenant(field_id)
     if payload.tenant_id != t or payload.field_id != field_id:
         raise HTTPException(403, "scope mismatch")
     if not main._pool:
         raise HTTPException(503, "database unavailable")
-    pid = await p1_store.save_spatial(main._pool, payload)
-    obs = []
-    for lyr in payload.layers:
-        value = lyr.mean
-        o = SoilObservation(
-            tenant_id=t,
-            field_id=field_id,
-            property=lyr.property,
-            value=value,
-            unit=lyr.unit,
-            depth_from_cm=lyr.depth_from_cm,
-            depth_to_cm=lyr.depth_to_cm,
-            observed_at=payload.generated_at,
-            source_type=SoilObservationSource.SOILGRIDS,
-            source_id=pid,
-            quality_status=SoilObservationQuality.ACCEPTED,
-            confidence=0.45,
-            idempotency_key=f"soilgrids:{payload.dataset_version}:{payload.geometry_hash}:{lyr.property}:{lyr.depth_from_cm}:{lyr.depth_to_cm}",
-            provenance={
-                "dataset_version": payload.dataset_version,
-                "geometry_hash": payload.geometry_hash,
-                "product_id": pid,
-                "uncertainty": {"p05": lyr.p05, "p95": lyr.p95, "native": lyr.uncertainty},
-                "evidence_class": "modelled",
-            },
-        )
-        obs.append(o)
-        await soil_store.persist_observation(main._pool, o)
-    snap = await soil_store.rebuild_snapshot_locked(main._pool, tenant_id=t, field_id=field_id)
+    if await main._require_field_tenant(field_id) != t:
+        raise HTTPException(403, "field ownership unverified")
+    layer_keys = {
+        (layer.property, layer.depth_from_cm, layer.depth_to_cm) for layer in payload.layers
+    }
+    if len(layer_keys) != len(payload.layers):
+        raise HTTPException(422, "duplicate spatial layer")
+    try:
+        async with soil_store.tenant_transaction(main._pool, t) as conn:
+            pid = await p1_store.save_spatial_in_transaction(conn, payload)
+            observation_ids = []
+            for lyr in payload.layers:
+                legacy_key = (
+                    f"soilgrids:{payload.dataset_version}:{payload.geometry_hash}:"
+                    f"{lyr.property}:{lyr.depth_from_cm}:{lyr.depth_to_cm}"
+                )
+                key = hashlib.sha256(
+                    json.dumps(
+                        [field_id, pid, lyr.property, lyr.depth_from_cm, lyr.depth_to_cm],
+                        separators=(",", ":"),
+                    ).encode()
+                ).hexdigest()
+                o = SoilObservation(
+                    tenant_id=t,
+                    field_id=field_id,
+                    property=lyr.property,
+                    value=lyr.mean,
+                    unit=lyr.unit,
+                    depth_from_cm=lyr.depth_from_cm,
+                    depth_to_cm=lyr.depth_to_cm,
+                    observed_at=payload.generated_at,
+                    source_type=SoilObservationSource.SOILGRIDS,
+                    source_id=pid,
+                    quality_status=SoilObservationQuality.ACCEPTED,
+                    confidence=0.45,
+                    idempotency_key=f"soilgrids:v2:{key}",
+                    provenance={
+                        "dataset_version": payload.dataset_version,
+                        "geometry_hash": payload.geometry_hash,
+                        "product_id": pid,
+                        "uncertainty": {"p05": lyr.p05, "p95": lyr.p95, "native": lyr.uncertainty},
+                        "evidence_class": "modelled",
+                    },
+                )
+                observation_ids.append(
+                    await p1_store.persist_spatial_observation(conn, o, legacy_key)
+                )
+            snap = await soil_store.rebuild_snapshot_in_transaction(
+                conn, tenant_id=t, field_id=field_id
+            )
+    except p1_store.SpatialEvidenceConflict as exc:
+        raise HTTPException(409, "spatial evidence identity unavailable") from exc
+    except ValidationError as exc:
+        raise HTTPException(422, "invalid spatial observation") from exc
     return {
         "product_id": pid,
-        "observation_ids": [o.observation_id for o in obs],
+        "observation_ids": observation_ids,
         "profile_hash": snap.profile_hash,
         "evidence_class": "modelled",
     }

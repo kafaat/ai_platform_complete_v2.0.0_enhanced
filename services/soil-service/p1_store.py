@@ -11,21 +11,101 @@ async def _tenant(conn, tenant_id):
     await conn.execute("SELECT set_config('app.current_tenant_id',$1,true)", tenant_id)
 
 
+class SpatialEvidenceConflict(ValueError):
+    """A spatial product or its observation is bound to different evidence."""
+
+
+def _spatial_payload(row):
+    try:
+        payload = decode_jsonb_object(row["payload"])
+    except (TypeError, ValueError) as exc:
+        raise SpatialEvidenceConflict("invalid spatial product payload") from exc
+    if payload is None or any(
+        payload.get(key) != row[key]
+        for key in ("product_id", "tenant_id", "field_id", "dataset_version", "geometry_hash")
+    ):
+        raise SpatialEvidenceConflict("spatial product identity mismatch")
+    return payload
+
+
+async def save_spatial_in_transaction(conn, p):
+    """Preserve the product and its evidence identity on exact retries."""
+    await _tenant(conn, p.tenant_id)
+    content = p.model_dump(mode="json")
+    row = await conn.fetchrow(
+        """INSERT INTO soil_spatial_products(product_id,tenant_id,field_id,product_type,dataset_version,geometry_hash,payload)
+           VALUES($1,$2,$3,'soilgrids_polygon',$4,$5,$6::jsonb) ON CONFLICT DO NOTHING
+           RETURNING product_id,tenant_id,field_id,dataset_version,geometry_hash,payload""",
+        p.product_id,
+        p.tenant_id,
+        p.field_id,
+        p.dataset_version,
+        p.geometry_hash,
+        json.dumps(content),
+    )
+    if row is None:
+        row = await conn.fetchrow(
+            """SELECT product_id,tenant_id,field_id,dataset_version,geometry_hash,payload
+               FROM soil_spatial_products WHERE tenant_id=$1 AND field_id=$2
+               AND product_type='soilgrids_polygon' AND dataset_version=$3 AND geometry_hash=$4
+               FOR SHARE""",
+            p.tenant_id,
+            p.field_id,
+            p.dataset_version,
+            p.geometry_hash,
+        )
+    if row is None:
+        raise SpatialEvidenceConflict("spatial product identity unavailable")
+    stored = _spatial_payload(row)
+    if stored != {**content, "product_id": row["product_id"]}:
+        raise SpatialEvidenceConflict("spatial product content differs from original")
+    return row["product_id"]
+
+
 async def save_spatial(pool, p):
     async with pool.acquire() as c:
         async with c.transaction():
-            await _tenant(c, p.tenant_id)
-            row = await c.fetchrow(
-                """INSERT INTO soil_spatial_products(product_id,tenant_id,field_id,product_type,dataset_version,geometry_hash,payload)
-       VALUES($1,$2,$3,'soilgrids_polygon',$4,$5,$6::jsonb) ON CONFLICT(tenant_id,field_id,product_type,dataset_version,geometry_hash) DO UPDATE SET payload=EXCLUDED.payload RETURNING product_id""",
-                p.product_id,
-                p.tenant_id,
-                p.field_id,
-                p.dataset_version,
-                p.geometry_hash,
-                json.dumps(p.model_dump(mode="json")),
-            )
-            return row["product_id"]
+            return await save_spatial_in_transaction(c, p)
+
+
+async def persist_spatial_observation(conn, observation, legacy_key):
+    """Return the persisted ID, including an exact same-field legacy projection."""
+    import soil_store
+
+    async def readback():
+        rows = await conn.fetch(
+            """SELECT observation_id,field_id,property,value_json,unit,depth_from_cm,depth_to_cm,
+                      observed_at,source_type,source_id,provenance,quality_status,confidence
+               FROM soil_observations WHERE tenant_id=$1::uuid AND field_id=$2
+               AND idempotency_key IN ($3,$4)""",
+            observation.tenant_id,
+            observation.field_id,
+            observation.idempotency_key,
+            legacy_key,
+        )
+        if not rows:
+            return None
+        if len(rows) != 1:
+            raise SpatialEvidenceConflict("ambiguous spatial observation")
+        row = rows[0]
+        if (
+            not soil_store.stored_observation_matches(row, observation)
+            or decode_jsonb_object(row["provenance"]) != observation.provenance
+            or row["quality_status"] != observation.quality_status.value
+            or float(row["confidence"]) != observation.confidence
+        ):
+            raise SpatialEvidenceConflict("spatial observation differs from original")
+        return row["observation_id"]
+
+    existing = await readback()
+    if existing is not None:
+        return existing
+    if await soil_store.persist_observation_in_transaction(conn, observation):
+        return observation.observation_id
+    existing = await readback()
+    if existing is None:
+        raise SpatialEvidenceConflict("spatial observation identity unavailable")
+    return existing
 
 
 async def save_sampling(pool, p):
