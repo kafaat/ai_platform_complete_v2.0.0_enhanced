@@ -6761,7 +6761,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 66,
+    "line": 68,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/calculate",
     "handler": "calculate_engineering",
@@ -6770,7 +6770,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 77,
+    "line": 79,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/interactive-calculate",
     "handler": "calculate_interactive_engineering",
@@ -6779,7 +6779,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 90,
+    "line": 92,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/network-calculate",
     "handler": "calculate_network_engineering",
@@ -6788,7 +6788,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 115,
+    "line": 117,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/commissioning/certificates",
     "handler": "issue_commissioning_certificate",
@@ -6797,7 +6797,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 138,
+    "line": 140,
     "method": "GET",
     "path": "/api/v1/irrigation/engineering/commissioning/systems/{system_id}/current",
     "handler": "get_current_commissioning_certificate",
@@ -6806,7 +6806,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 157,
+    "line": 159,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/commissioning/authorize",
     "handler": "evaluate_execution_authorization",
@@ -6815,7 +6815,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 204,
+    "line": 206,
     "method": "GET",
     "path": "/api/v1/irrigation/engineering/manual-executions",
     "handler": "list_manual_executions",
@@ -6824,7 +6824,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 242,
+    "line": 244,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/manual-executions",
     "handler": "create_manual_execution",
@@ -6833,7 +6833,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 348,
+    "line": 350,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/manual-executions/{execution_id}/transition",
     "handler": "transition_manual_execution_endpoint",
@@ -6842,7 +6842,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 413,
+    "line": 436,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/manual-executions/{execution_id}/confirm",
     "handler": "confirm_manual_execution",
@@ -6851,7 +6851,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 506,
+    "line": 529,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/manual-executions/{execution_id}/verify",
     "handler": "verify_manual_execution",
@@ -6860,7 +6860,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 612,
+    "line": 635,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/manual-executions/{execution_id}/reconcile",
     "handler": "reconcile_manual_execution_to_water_ledger",

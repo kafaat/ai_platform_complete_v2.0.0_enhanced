@@ -33,6 +33,8 @@ async def market_jwt_token():
     """Seed known observations under an isolated local tenant for pricing assertions."""
     dsn = os.getenv("MCP_TEST_MARKET_DSN")
     if not dsn:
+        if os.getenv("MCP_TEST_MARKET_REQUIRED") == "1":
+            pytest.fail("MCP_TEST_MARKET_DSN is required for Market MCP certification")
         pytest.skip("isolated MCP market database is required")
     if urlsplit(dsn).hostname not in {"127.0.0.1", "::1", "localhost"}:
         pytest.fail("MCP market test fixtures require a disposable loopback database")
@@ -42,6 +44,11 @@ async def market_jwt_token():
     conn = await asyncpg.connect(dsn)
     try:
         async with conn.transaction():
+            assert await conn.fetchval(
+                """SELECT NOT (rolsuper OR rolbypassrls)
+                       AND row_security_active('public.market_price_history')
+                   FROM pg_roles WHERE rolname = current_user"""
+            ), "Market MCP fixtures require a restricted role with active RLS"
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", str(tenant))
             await conn.execute(
                 """INSERT INTO market_price_history
@@ -292,6 +299,14 @@ class TestWOFOSTMCP:
 @pytest.mark.integration
 class TestMarketMCP:
     """Tests for Market MCP Server (:8094)"""
+
+    @pytest.fixture
+    async def http_client(self, http_client):
+        if os.getenv("MCP_TEST_MARKET_REQUIRED") == "1":
+            async with AsyncClient(timeout=10.0, trust_env=False) as client:
+                yield client
+        else:
+            yield http_client
 
     async def test_list_tools(self, http_client: AsyncClient, mock_jwt_token: str):
         """TC-MCP-013: Market tool discovery."""
