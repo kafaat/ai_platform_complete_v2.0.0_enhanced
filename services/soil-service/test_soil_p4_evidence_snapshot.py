@@ -36,6 +36,7 @@ def test_p4_owner_write_is_immutable(monkeypatch, kind, conflict):
     payload = record.model_dump(mode="json")
     connection = MagicMock()
     connection.execute = AsyncMock()
+    connection.fetchval = AsyncMock(return_value=1)
     connection.fetchrow = AsyncMock(side_effect=[None, None if conflict else {"payload": payload}])
     connection.transaction.return_value.__aenter__ = AsyncMock()
     pool = MagicMock()

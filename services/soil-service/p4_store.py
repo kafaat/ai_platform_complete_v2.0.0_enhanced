@@ -56,6 +56,28 @@ async def insert_p4_evidence(
     async with pool.acquire() as conn:
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant_id)
+            # A global foreign key only establishes existence, not field or tenant ownership.
+            # Lock parents in execution -> verification order within the write transaction.
+            if table in {"soil_verification_records", "soil_outcome_records"}:
+                execution_id = extra["execution_id"]
+                if not await conn.fetchval(
+                    """SELECT 1 FROM soil_execution_records
+                       WHERE execution_id=$1 AND tenant_id=$2 AND field_id=$3
+                         AND payload->>'execution_id'=$1 AND payload->>'tenant_id'=$2
+                         AND payload->>'field_id'=$3 FOR SHARE""",
+                    execution_id, tenant_id, field_id,
+                ):
+                    raise P4EvidenceWriteConflict("P4 execution reference unavailable")
+                if table == "soil_outcome_records" and extra.get("verification_id") is not None:
+                    if not await conn.fetchval(
+                        """SELECT 1 FROM soil_verification_records
+                           WHERE verification_id=$1 AND tenant_id=$2 AND field_id=$3
+                             AND execution_id=$4 AND payload->>'verification_id'=$1
+                             AND payload->>'tenant_id'=$2 AND payload->>'field_id'=$3
+                             AND payload->>'execution_id'=$4 FOR SHARE""",
+                        extra["verification_id"], tenant_id, field_id, execution_id,
+                    ):
+                        raise P4EvidenceWriteConflict("P4 verification reference unavailable")
             row = await conn.fetchrow(
                 f"INSERT INTO {table} ({','.join(columns)}) VALUES ({placeholders}) "
                 "ON CONFLICT DO NOTHING RETURNING payload",
