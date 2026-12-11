@@ -308,48 +308,61 @@ async def get_p4_learning_inputs(
             )
             if row is None:
                 return None
-            scope = {"tenant_id": tenant_id, "field_id": field_id}
-            identities = {
-                "execution": {
-                    **scope,
-                    "execution_id": execution_id,
-                    "decision_id": row["decision_id"],
-                    "action_type": row["action_type"],
-                    "profile_hash": row["profile_hash"],
-                },
-                "outcome": {
-                    **scope,
-                    "outcome_id": outcome_id,
-                    "execution_id": execution_id,
-                    "verification_id": row["verification_id"],
-                },
-                "profile": {
-                    **scope,
-                    "profile_id": row["profile_id"],
-                    "profile_hash": row["profile_hash"],
-                    "status": row["status"],
-                    "evidence_level": row["evidence_level"],
-                },
-            }
-            if row["verification_id"] is not None:
-                identities["verification"] = {
-                    **scope,
-                    "execution_id": execution_id,
-                    "verification_id": row["verification_id"],
-                }
-            records = {}
-            for name, metadata in identities.items():
-                try:
-                    raw = row[name]
-                    record = json.loads(raw) if isinstance(raw, str) else raw
-                except ValueError as exc:
-                    raise LearningSourceMismatch("invalid P4 owner payload") from exc
-                if not isinstance(record, dict) or any(
-                    key not in record or record[key] != value for key, value in metadata.items()
-                ):
-                    raise LearningSourceMismatch("P4 owner lineage mismatch")
-                records[name] = record
-            return records
+            return _decode_p4_learning_inputs(
+                row,
+                tenant_id=tenant_id,
+                field_id=field_id,
+                execution_id=execution_id,
+                outcome_id=outcome_id,
+            )
+
+
+def _decode_p4_learning_inputs(
+    row, *, tenant_id: str, field_id: str, execution_id: str, outcome_id: str
+):
+    """Validate owner payload identities against the joined relational lineage."""
+    scope = {"tenant_id": tenant_id, "field_id": field_id}
+    identities = {
+        "execution": {
+            **scope,
+            "execution_id": execution_id,
+            "decision_id": row["decision_id"],
+            "action_type": row["action_type"],
+            "profile_hash": row["profile_hash"],
+        },
+        "outcome": {
+            **scope,
+            "outcome_id": outcome_id,
+            "execution_id": execution_id,
+            "verification_id": row["verification_id"],
+        },
+        "profile": {
+            **scope,
+            "profile_id": row["profile_id"],
+            "profile_hash": row["profile_hash"],
+            "status": row["status"],
+            "evidence_level": row["evidence_level"],
+        },
+    }
+    if row["verification_id"] is not None:
+        identities["verification"] = {
+            **scope,
+            "execution_id": execution_id,
+            "verification_id": row["verification_id"],
+        }
+    records = {}
+    for name, metadata in identities.items():
+        try:
+            raw = row[name]
+            record = json.loads(raw) if isinstance(raw, str) else raw
+        except ValueError as exc:
+            raise LearningSourceMismatch("invalid P4 owner payload") from exc
+        if not isinstance(record, dict) or any(
+            key not in record or record[key] != value for key, value in metadata.items()
+        ):
+            raise LearningSourceMismatch("P4 owner lineage mismatch")
+        records[name] = record
+    return records
 
 
 async def get_learning_attribution(pool, *, learning_id: str, tenant_id: str):
@@ -361,8 +374,12 @@ async def get_learning_attribution(pool, *, learning_id: str, tenant_id: str):
                 """SELECT l.learning_id, l.tenant_id, l.field_id, l.outcome_id,
                           l.execution_id, l.profile_hash AS source_profile_hash,
                           l.eligible_for_training, l.payload, e.action_type,
+                          e.payload AS execution, o.payload AS outcome, p.snapshot AS profile,
+                          v.payload AS verification, e.decision_id, e.profile_hash,
+                          o.verification_id, p.profile_id, p.status, p.evidence_level,
                           (e.execution_id IS NOT NULL AND o.outcome_id IS NOT NULL
-                           AND (NOT l.eligible_for_training OR v.verification_id IS NOT NULL)
+                           AND p.profile_id IS NOT NULL
+                           AND (o.verification_id IS NULL OR v.verification_id IS NOT NULL)
                            AND NOT EXISTS (
                                SELECT 1 FROM soil_learning_attributions other
                                WHERE other.tenant_id=l.tenant_id AND other.outcome_id=l.outcome_id
@@ -375,6 +392,8 @@ async def get_learning_attribution(pool, *, learning_id: str, tenant_id: str):
                    LEFT JOIN soil_outcome_records o ON o.outcome_id=l.outcome_id
                        AND o.tenant_id=l.tenant_id AND o.field_id=l.field_id
                        AND o.execution_id=l.execution_id
+                   LEFT JOIN soil_profile_snapshots p ON p.profile_hash=e.profile_hash
+                       AND p.tenant_id::text=e.tenant_id AND p.field_id=e.field_id
                    LEFT JOIN soil_verification_records v ON v.verification_id=o.verification_id
                        AND v.tenant_id=l.tenant_id AND v.field_id=l.field_id
                        AND v.execution_id=l.execution_id
@@ -398,7 +417,49 @@ async def get_learning_attribution(pool, *, learning_id: str, tenant_id: str):
                 key not in payload or payload[key] != row[key] for key in keys
             ):
                 raise LearningSourceMismatch("learning owner lineage mismatch")
+            # Older attributions were written from caller-supplied features and labels.
+            # Replay the existing P4 engine on the same statement's owner snapshots.
+            # Never repair or silently replace a historical row during a P5 read.
+            records = _decode_p4_learning_inputs(
+                row,
+                tenant_id=tenant_id,
+                field_id=row["field_id"],
+                execution_id=row["execution_id"],
+                outcome_id=row["outcome_id"],
+            )
+            _verify_learning_content(payload, records)
             return payload
+
+
+def _verify_learning_content(payload: dict, records: dict) -> None:
+    """Reject attribution content that cannot be reproduced from its owner records."""
+    from p4_governance import build_learning
+
+    from shared.contracts.soil.p4 import (
+        SoilExecutionRecord,
+        SoilOutcomeRecord,
+        SoilVerificationRecord,
+    )
+    from shared.contracts.soil.profile import SoilProfileSnapshot
+
+    try:
+        execution = SoilExecutionRecord.model_validate(records["execution"])
+        outcome = SoilOutcomeRecord.model_validate(records["outcome"])
+        profile = SoilProfileSnapshot.model_validate(records["profile"])
+        if "verification" in records:
+            SoilVerificationRecord.model_validate(records["verification"])
+        if datetime.fromisoformat(payload["created_at"]).utcoffset() is None:
+            raise ValueError("missing timestamp offset")
+        expected = build_learning(outcome, execution, profile.model_dump(mode="json"))
+        # The engine generates identity and time; they are not derived features.
+        expected_content = expected.model_dump(mode="json", exclude={"learning_id", "created_at"})
+        stored_content = {k: v for k, v in payload.items() if k not in {"learning_id", "created_at"}}
+        if json.dumps(stored_content, sort_keys=True, allow_nan=False) != json.dumps(
+            expected_content, sort_keys=True, allow_nan=False
+        ):
+            raise ValueError("learning content differs from owner replay")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise LearningSourceMismatch("learning owner replay mismatch") from exc
 
 
 async def list_field(pool, *, table: str, tenant_id: str, field_id: str, limit: int = 100):
