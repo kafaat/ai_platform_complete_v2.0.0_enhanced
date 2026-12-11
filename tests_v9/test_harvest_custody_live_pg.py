@@ -275,12 +275,13 @@ def test_a_lot_with_custody_events_and_a_field_with_lots_are_not_deleted():
         s = await _seed(T1)
         app = await _app(T1)
         try:
+            restrict_state = "23001" if app.get_server_version().major >= 18 else "23503"
             await _expect_sqlstate(
                 app.execute("DELETE FROM harvest_lots WHERE harvest_lot_id = $1", s["lot_id"]),
-                "23503",
+                restrict_state,
             )
             await _expect_sqlstate(
-                app.execute("DELETE FROM fields WHERE field_id = $1", s["field_id"]), "23503"
+                app.execute("DELETE FROM fields WHERE field_id = $1", s["field_id"]), restrict_state
             )
             assert (
                 await app.fetchval(

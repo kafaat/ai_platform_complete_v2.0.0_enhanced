@@ -129,6 +129,50 @@ describe('pumping cost scenario', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it.each([true, false])('renders the solar pricing-reference diagnostic without asserting capacity (available=%s)', async (available) => {
+    const inputs = {
+      pump_type: 'solar', input_basis: 'synthetic', source_ref: 'fixture:pivot-a',
+      pumped_m3_per_ha: 1200, well_depth_m: 200, solar_capital_usd: 30000,
+      solar_lifetime_years: 10, solar_maintenance_annual_pct: 0,
+      solar_m3_per_year: 100000, solar_dust_derate_pct: 0.2,
+    };
+    mocks.post.mockResolvedValue({ data: scenarioResponse({
+      source_ref: inputs.source_ref, inputs,
+      estimate: {
+        total_m3: 60000, cost_low_usd: 3150, cost_mid_usd: 4500, cost_high_usd: 6300,
+        per_m3: { depletion_warning: true },
+        solar_reference_comparison: available ? {
+          status: 'exceeds_reference', annual_reference_m3: 40000,
+          basis: 'dust_and_depth_adjusted_pricing_reference', capacity_verified: false,
+        } : undefined,
+      },
+    }) });
+    renderCard('pivot-a', 'wheat-a');
+    await screen.findByRole('button', { name: 'احسب تكلفة الضخ' });
+    fireEvent.change(screen.getByLabelText('مصدر الطاقة'), { target: { value: 'solar' } });
+    fireEvent.change(screen.getByLabelText('نوع المدخلات'), { target: { value: 'synthetic' } });
+    const fields = [
+      ['مرجع التقدير', inputs.source_ref],
+      ['الغلة المتوقعة (طن/هكتار)', '4'],
+      ['سعر الطن المتوقع (عملة تقديرك)', '300'],
+      ['حجم الضخ الموسمي (م³/هكتار)', '1200'],
+      ['عمق البئر المستخدم في التقدير (م)', '200'],
+      ['رأس المال (USD)', '30000'], ['العمر (سنوات)', '10'],
+      ['الصيانة السنوية (كسر عشري)', '0'],
+      ['حجم الضخ السنوي قبل فاقد الغبار عند عمق مرجعي 100 متر (م³)', '100000'],
+      ['فاقد الغبار (كسر عشري)', '0.2'],
+    ];
+    for (const [label, value] of fields) fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fireEvent.click(screen.getByText('احسب تكلفة الضخ'));
+    const status = await screen.findByRole('status');
+    expect(status).toHaveTextContent('لا يجيز الضخ');
+    expect(status).toHaveTextContent(available ? 'يتجاوز حجم الضخ الموسمي المرجع السنوي' : 'مقارنة حجم الضخ بالمرجع السنوي غير متاحة');
+    if (available) expect(status).toHaveTextContent('ليست قدرة مقاسة أو ميزانية سحب مشتركة');
+    expect(mocks.post).toHaveBeenCalledWith('/api/v1/economics/feasibility', {
+      area_ha: 50, yield_t_per_ha: 4, price_per_t: 300, water_cost_scenario: inputs,
+    }, { expectedAuthScope: 'tenant-a:user-a' });
+  });
+
   it('does not submit after the authenticated scope changes', async () => {
     renderCard();
     await screen.findByRole('button', { name: 'احسب تكلفة الضخ' });

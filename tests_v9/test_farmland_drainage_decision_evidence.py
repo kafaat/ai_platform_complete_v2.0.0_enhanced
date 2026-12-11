@@ -1,0 +1,196 @@
+"""Synthetic Farmland owner-product -> platform policy -> sealed decision candidate.
+
+Uses the real P3 builders and MockTransport, not a live service or database.
+"""
+
+import asyncio
+import copy
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+import httpx
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+for entry in (str(ROOT), str(ROOT / "services" / "sahool-platform")):
+    if entry not in sys.path:
+        sys.path.insert(0, entry)
+
+from api import soil_hydraulic_client as client  # noqa: E402
+from api.irrigation_recommendation_policy import (  # noqa: E402
+    irrigation_candidate_record,
+    irrigation_decision_provenance,
+    recommend_irrigation,
+    seal_irrigation_candidate,
+)
+
+from shared.contracts.soil.p3 import (  # noqa: E402
+    DrainageAssessmentRequest,
+    ReclamationAssessmentRequest,
+)
+
+pytestmark = pytest.mark.unit
+FARM = {"area_ha": 180, "pivot-north": 50, "pivot-south": 50, "not_evaluated_ha": 80}
+
+
+@pytest.fixture
+def owner_builders(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "services" / "soil-service"))
+    from p3_products import build_drainage_assessment, build_reclamation_assessment
+
+    return build_drainage_assessment, build_reclamation_assessment
+
+
+def _product(build, tenant, field):
+    high = field == "pivot-north"
+    return build(
+        DrainageAssessmentRequest(
+            tenant_id=tenant,
+            field_id=field,
+            geometry_hash=f"synthetic:{field}",
+            natural_outlet_score=0.2 if high else 0.9,
+            water_table_depth_m=0.5 if high else None,
+            impermeable_layer_depth_m=0.6 if high else None,
+            depression_fraction=0.4 if high else 0.01,
+            mean_drainage_gradient_pct=0.1 if high else 1,
+            ksat_mm_h=1 if high else None,
+            flood_risk=0.7 if high else 0.01,
+            wadi_risk=0.6 if high else 0.01,
+            salinity_persistence=0.8 if high else 0.01,
+            surveyed_elevations=False,
+        )
+    )
+
+
+@pytest.mark.parametrize("season,et0", [("winter", 4), ("summer", 8)])
+@pytest.mark.parametrize(
+    "requested_field,returned_field,returned_tenant,expected",
+    [
+        ("pivot-north", "pivot-north", "tenant-a", "hold"),
+        ("pivot-south", "pivot-south", "tenant-a", "no_hold"),
+        ("pivot-south", "pivot-north", "tenant-a", "unknown"),
+        ("pivot-north", "pivot-north", "tenant-b", "unknown"),
+    ],
+)
+def test_owner_product_reaches_decision_candidate(
+    monkeypatch,
+    owner_builders,
+    season,
+    et0,
+    requested_field,
+    returned_field,
+    returned_tenant,
+    expected,
+):
+    assert FARM["pivot-north"] + FARM["pivot-south"] + FARM["not_evaluated_ha"] == FARM["area_ha"]
+    owner = _product(owner_builders[0], returned_tenant, returned_field)
+    assert owner.provenance["engineering_design"] is False
+    assert owner.provenance["requires_field_verification"] is True
+    if returned_field == "pivot-south":
+        assert {"water_table_depth_unknown", "ksat_unknown"} <= set(owner.limitations)
+        assert owner.drainage_need != "none"
+
+    def reply(request):
+        assert request.url.path == f"/v1/fields/{requested_field}/soil/drainage-assessment"
+        assert request.headers["X-Tenant-Id"] == "tenant-a"
+        return httpx.Response(200, json=owner.model_dump(mode="json"))
+
+    original = httpx.AsyncClient
+    monkeypatch.setattr(client, "_soil_token", lambda: "synthetic-token")
+    monkeypatch.setattr(
+        client.httpx,
+        "AsyncClient",
+        lambda **kw: original(transport=httpx.MockTransport(reply), **kw),
+    )
+    result = asyncio.run(client.get_field_waterlogging("tenant-a", requested_field))
+    rec = recommend_irrigation(
+        et0_mm=et0,
+        crop="wheat",
+        stage="mid",
+        rain_recent_mm=0,
+        forecast_rain_mm=0,
+        depletion_mm=60,
+        taw_mm=100,
+        raw_fraction=0.5,
+        policy="water_saving",
+        waterlogging=result,
+        force_net_only=False,
+        now=datetime(2026, 12, 9, tzinfo=UTC),
+    )
+    if expected == "unknown":
+        assert result is None
+        assert "drainage_unknown" in rec["limitations"]
+        assert not rec["waterlogging_hold"]
+        assert "drainage_assessment" not in rec
+        return
+    assert result["assessment_id"] == owner.product_id
+    assert rec["waterlogging_hold"] is (expected == "hold")
+    assert "drainage_unknown" not in rec["limitations"]
+    assessment = rec["drainage_assessment"]
+    assert assessment["assessment_id"] == owner.product_id
+    assert assessment["assessment_version"] == owner.assessment_version
+    assert assessment["limitations"] == owner.limitations
+    assert assessment["tenant_id"] == "tenant-a"
+    assert assessment["field_id"] == requested_field
+    assert {f"soil_drainage:{item}" for item in owner.limitations} <= set(rec["limitations"])
+    # The high-risk hold must not be submitted. Only the low-risk branch can form a candidate.
+    if expected == "hold":
+        assert rec["should_irrigate"] is False
+        return
+    assert rec["should_irrigate"] is True
+    candidate = irrigation_candidate_record(
+        rec,
+        field_id=requested_field,
+        season_id=season,
+        confidence=0.5,
+        evidence_ids=["synthetic-weather"],
+        et0_snapshot_id="synthetic-weather",
+        et0_product={},
+        weather_valid_time=None,
+        taw_source=None,
+        applied_status=None,
+    )
+    assert candidate["approval_required"] is True
+    assert candidate["status"] == "pending_approval"
+    ref = f"soil-service:drainage-assessment:{owner.product_id}"
+    assert candidate["evidence_ids"].count(ref) == 1
+    assert candidate["provenance"]["drainage_assessment"] == assessment
+    for refs in (["synthetic-weather"], ["synthetic-weather", ref]):
+        provenance = irrigation_decision_provenance(rec, evidence_refs=refs)
+        assert provenance["evidence_refs"].count(ref) == 1
+    changed = copy.deepcopy(candidate)
+    changed["provenance"]["drainage_assessment"]["assessment_version"] += "-changed"
+    assert seal_irrigation_candidate(
+        candidate, tenant_key="tenant-a", field_id=requested_field
+    ) != seal_irrigation_candidate(changed, tenant_key="tenant-a", field_id=requested_field)
+
+
+@pytest.mark.parametrize("field", ["pivot-north", "pivot-south"])
+def test_reference_profile_no_local_approval(owner_builders, field):
+    owner = _product(owner_builders[0], "tenant-a", field)
+    result = owner_builders[1](
+        ReclamationAssessmentRequest(
+            tenant_id="tenant-a",
+            field_id=field,
+            geometry_hash=f"synthetic:{field}",
+            salinity_probability=0.7,
+            sodicity_probability=0.7,
+            gypsum_probability=0.5,
+            stoniness_fraction=0.1,
+            compaction_risk=0.4,
+            leveling_need=0.5,
+            drainage_need=owner.drainage_need,
+            crop_suitability_score=0.5,
+            standards_profile_id="YE-default",
+        )
+    )
+    profile = result.provenance["standards_profile"]
+    report = profile["report"]
+    assert report["profile_id"] == "YE-default"
+    assert report["legally_binding"] is False
+    assert profile["execution_authorized"] is False
+    assert profile["local_compliance_evaluated"] is False
+    assert all(value["adoption"] == "reference_only" for value in report["standards"].values())
+    assert report["verdict"] == "incomplete"
+    assert "reclamation_execution" in result.blocked_actions

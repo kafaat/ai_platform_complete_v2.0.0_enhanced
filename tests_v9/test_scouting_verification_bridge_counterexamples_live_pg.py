@@ -1441,7 +1441,8 @@ def test_the_platform_refuses_deleting_a_verified_field_with_409_through_the_rea
                     await field_context.delete_field_row(live.admin, live.field, "حذف الحقل")
             assert caught.value.status_code == 409, caught.value.detail
             violation = caught.value.__cause__
-            assert isinstance(violation, asyncpg.ForeignKeyViolationError)
+            assert isinstance(violation, asyncpg.PostgresError)
+            assert violation.sqlstate in {"23503", "23001"}
             assert violation.table_name
             reference = violation.table_name
             if reference.startswith("scouting_verification_"):

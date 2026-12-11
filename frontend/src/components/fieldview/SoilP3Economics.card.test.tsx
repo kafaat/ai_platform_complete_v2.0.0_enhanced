@@ -6,26 +6,43 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import SoilP3Evidence, { scopedReclamationEconomics } from './SoilP3Evidence';
 
+type QueryOptions = {
+  queryKey: unknown[]; enabled: boolean;
+  queryFn: (context: { signal: AbortSignal }) => Promise<unknown>;
+};
+
 const fixture = vi.hoisted(() => ({
   economics: null as unknown,
   placeholder: false,
+  queries: [] as QueryOptions[],
+  get: vi.fn(),
+  auth: { tenantId: 'tenant-a', user: { id: 'principal-a' }, isAuthenticated: true, isDemoMode: false, token: 'synthetic-a' },
+  revision: 1,
+  storageToken: 'synthetic-a',
   assessments: {} as Record<string, unknown>,
   assessmentPlaceholder: false,
-  auth: { tenantId: 'tenant-a', user: { id: 'principal-a' }, isAuthenticated: true, isDemoMode: false },
 }));
 vi.mock('../../hooks/useAuth', () => ({
-  useAuthStore: (select: (state: typeof fixture.auth) => unknown) => select(fixture.auth),
+  useAuthStore: Object.assign((select: (state: typeof fixture.auth) => unknown) => select(fixture.auth), { getState: () => fixture.auth }),
+  useAuthSessionQueryIdentity: () => fixture.auth.isAuthenticated
+    ? [fixture.auth.tenantId, fixture.auth.user.id, null, fixture.revision] : null,
 }));
 vi.mock('../../lib/authStorage', () => ({
   getAuthScope: () => JSON.stringify(['tenant-a', 'principal-a']),
+  getAccessToken: () => fixture.storageToken,
 }));
-vi.mock('../../services/api/client', () => ({ soilApi: { get: vi.fn() } }));
+vi.mock('../../services/api/client', () => ({ soilApi: { get: fixture.get } }));
 vi.mock('@tanstack/react-query', () => ({
-  useQuery: ({ queryKey }: { queryKey: unknown[] }) => ({
-    data: queryKey[0] === 'soil-p3-economics' ? fixture.economics : fixture.assessments[String(queryKey[0])],
-    isError: false, isFetching: false,
-    isPlaceholderData: queryKey[0] === 'soil-p3-economics' ? fixture.placeholder : fixture.assessmentPlaceholder,
-  }),
+  useQuery: (options: QueryOptions) => {
+    fixture.queries.push(options);
+    const key = String(options.queryKey[0]);
+    const isEconomics = key === 'soil-p3-economics';
+    return {
+      data: isEconomics ? fixture.economics : fixture.assessments[key],
+      isError: false, isFetching: false,
+      isPlaceholderData: isEconomics ? fixture.placeholder : fixture.assessmentPlaceholder,
+    };
+  },
 }));
 
 const scenario = { capex: 65000, annual_opex: 4000, expected_annual_benefit: 12000,
@@ -45,6 +62,8 @@ const withFirst = (patch: Record<string, unknown>) => {
 
 afterEach(() => {
   cleanup(); fixture.economics = null; fixture.placeholder = false;
+  fixture.auth.token = 'synthetic-a'; fixture.storageToken = 'synthetic-a'; fixture.revision = 1;
+  fixture.queries = []; fixture.get.mockReset();
   fixture.assessments = {}; fixture.assessmentPlaceholder = false;
 });
 
@@ -115,6 +134,59 @@ describe('owner source readback label', () => {
     });
     render(<SoilP3Evidence fieldId="field-a" />);
     expect(screen.getByTestId('soil-p3-readback-gypsum_quantity_source').textContent).toMatch(label);
+  });
+});
+
+describe('stored P3 evidence session binding', () => {
+  it('separates all three owner query keys across successive logins without storing bearer credentials', () => {
+    const { rerender } = render(<SoilP3Evidence fieldId="field-a" />);
+    const before = fixture.queries.map(q => JSON.stringify(q.queryKey));
+    fixture.queries = [];
+    fixture.auth.token = fixture.storageToken = 'synthetic-b';
+    fixture.revision++;
+    rerender(<SoilP3Evidence fieldId="field-a" />);
+    expect(fixture.queries).toHaveLength(3);
+    fixture.queries.forEach((q, i) => {
+      expect(JSON.stringify(q.queryKey)).not.toBe(before[i]);
+      expect(JSON.stringify(q.queryKey)).not.toContain('synthetic-');
+    });
+  });
+  it('rejects a stale query callback before sending a request under a new login', async () => {
+    render(<SoilP3Evidence fieldId="field-a" />);
+    const former = fixture.queries[0];
+    fixture.auth.token = fixture.storageToken = 'synthetic-b';
+    fixture.revision++;
+    await expect(former.queryFn({ signal: new AbortController().signal })).rejects.toThrow('session changed');
+    expect(fixture.get).not.toHaveBeenCalled();
+  });
+  it('rejects a late response from the previous login even for the same field and account', async () => {
+    render(<SoilP3Evidence fieldId="field-a" />);
+    let finish!: (value: { data: ReturnType<typeof product> }) => void;
+    fixture.get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const signal = new AbortController().signal;
+    const pending = fixture.queries[2].queryFn({ signal });
+    expect(fixture.get.mock.calls[0][1].signal).toBe(signal);
+    fixture.auth.token = fixture.storageToken = 'synthetic-b';
+    fixture.revision++;
+    finish({ data: product() });
+    await expect(pending).rejects.toThrow('session changed');
+  });
+  it('rejects an aborted read even when the owner product otherwise matches', async () => {
+    render(<SoilP3Evidence fieldId="field-a" />);
+    let finish!: (value: { data: ReturnType<typeof product> }) => void;
+    fixture.get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const controller = new AbortController();
+    const pending = fixture.queries[2].queryFn({ signal: controller.signal });
+    controller.abort();
+    finish({ data: product() });
+    await expect(pending).rejects.toThrow('session changed');
+  });
+  it('withholds cached economics when store and transport credentials disagree', () => {
+    fixture.economics = product();
+    fixture.storageToken = 'synthetic-b';
+    render(<SoilP3Evidence fieldId="field-a" />);
+    expect(screen.queryByTestId('soil-p3-economics-evidence')).toBeNull();
+    expect(fixture.queries.every(q => !q.enabled)).toBe(true);
   });
 });
 

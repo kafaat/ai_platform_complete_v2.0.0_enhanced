@@ -777,8 +777,8 @@ sahool-platform,services/sahool-platform/api/routers/irrigation_mpc.py,696,POST,
 sahool-platform,services/sahool-platform/api/routers/irrigation_mpc.py,740,POST,/api/v1/irrigation/executions/reconcile,reconcile_irrigation_execution
 sahool-platform,services/sahool-platform/api/routers/irrigation_network.py,56,POST,/api/v1/irrigation/network/feasibility,network_feasibility_endpoint
 sahool-platform,services/sahool-platform/api/routers/irrigation_plan.py,112,POST,/api/v1/irrigation-plan,irrigation_plan_endpoint
-sahool-platform,services/sahool-platform/api/routers/irrigation_recommendation.py,104,POST,/api/v1/irrigation-recommendation,irrigation_recommendation
-sahool-platform,services/sahool-platform/api/routers/irrigation_recommendation.py,199,POST,/api/v1/fields/{field_id}/irrigation-recommendation,field_irrigation_recommendation
+sahool-platform,services/sahool-platform/api/routers/irrigation_recommendation.py,106,POST,/api/v1/irrigation-recommendation,irrigation_recommendation
+sahool-platform,services/sahool-platform/api/routers/irrigation_recommendation.py,201,POST,/api/v1/fields/{field_id}/irrigation-recommendation,field_irrigation_recommendation
 sahool-platform,services/sahool-platform/api/routers/kc_timeseries.py,83,POST,/api/v1/agro/kc-timeseries,persist_kc
 sahool-platform,services/sahool-platform/api/routers/kc_timeseries.py,136,GET,/api/v1/agro/kc-timeseries/{field_id},list_kc
 sahool-platform,services/sahool-platform/api/routers/kc_timeseries.py,152,GET,/api/v1/agro/kc-timeseries/{field_id}/compare,compare_kc
@@ -804,7 +804,7 @@ sahool-platform,services/sahool-platform/api/routers/notifications.py,79,GET,/ap
 sahool-platform,services/sahool-platform/api/routers/notifications.py,109,PUT,/api/v1/notifications/preferences,update_notification_preferences
 sahool-platform,services/sahool-platform/api/routers/notifications.py,204,POST,/api/v1/notifications/delivery,upsert_notification_delivery
 sahool-platform,services/sahool-platform/api/routers/notifications.py,386,WEBSOCKET,/api/v1/notifications/ws,notifications_ws
-sahool-platform,services/sahool-platform/api/routers/nutrients.py,26,POST,/api/v1/nutrients/4r-plan,nutrient_4r_plan
+sahool-platform,services/sahool-platform/api/routers/nutrients.py,29,POST,/api/v1/nutrients/4r-plan,nutrient_4r_plan
 sahool-platform,services/sahool-platform/api/routers/observations.py,55,POST,/api/v1/observations,observations
 sahool-platform,services/sahool-platform/api/routers/onboarding.py,30,GET,/api/v1/onboarding/questionnaire,onboarding_questionnaire
 sahool-platform,services/sahool-platform/api/routers/onboarding.py,41,POST,/api/v1/onboarding/responses,submit_onboarding

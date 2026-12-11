@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useAuthStore } from '../hooks/useAuth';
+import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
+import { getAuthScope } from '../lib/authStorage';
 import { kongApi } from '../services/api';
 
 type Event = {
@@ -44,32 +45,37 @@ function currentApprovedEquipment(data: History | undefined) {
     approvalRevision:reference.approval_revision};
 }
 
+type InspectionSession = NonNullable<ReturnType<typeof useAuthSessionQueryIdentity>>;
+type InspectionScope = { session: InspectionSession; scope: string; authScope: string; token: string };
+
+function inspectionSessionMatches({ session, scope, authScope, token }: InspectionScope): boolean {
+  const state = useAuthStore.getState();
+  return state.isAuthenticated && !state.isDemoMode && state.token === token &&
+    state.tenantId === scope && (state.user?.id ?? state.user?.email ?? null) === session[1] &&
+    (state.user?.role ?? null) === session[2] && getAuthScope() === authScope;
+}
+
+function assertInspectionSession(context: InspectionScope) {
+  if (!inspectionSessionMatches(context)) throw new Error('Inspection session changed');
+}
+
 type EquipmentAsset = { equipment_id: string; name: string };
-function ApprovedEquipmentRead({tenant, fieldId, taskId, version, digest, equipmentId, approvalRevision}: {
-  tenant: string | undefined; fieldId: string; taskId: string;
+function ApprovedEquipmentRead({context, fieldId, taskId, version, digest, equipmentId, approvalRevision}: {
+  context: InspectionScope; fieldId: string; taskId: string;
   version: number; digest: string; equipmentId: string; approvalRevision: number;
 }) {
-  const authTenant = useAuthStore(s => s.tenantId);
-  const principal = useAuthStore(s => s.user?.id ?? s.user?.email);
-  const role = useAuthStore(s => s.user?.role);
-  const authenticated = useAuthStore(s => s.isAuthenticated && !s.isDemoMode && !!s.token);
-  const enabled = authenticated && !!tenant && tenant === authTenant && principal != null && !!role;
+  const {scope: tenant, session, authScope} = context;
+  const [, principal, role, sessionRevision] = session;
+  const enabled = inspectionSessionMatches(context);
   const query = useQuery({
     // Equipment mutations invalidate the existing tenant prefix. No cache or
     // pending result is reused across account, role, task or evidence changes.
-    queryKey: ['equipment', tenant, 'inspection-readback', principal, role, fieldId, taskId, version, digest, equipmentId, approvalRevision],
+    queryKey: ['equipment', tenant, 'inspection-readback', principal, role, sessionRevision, fieldId, taskId, version, digest, equipmentId, approvalRevision],
     enabled, staleTime:0, gcTime:0, retry:false, refetchOnMount:'always',
     queryFn: async ({signal}) => {
-      const initial = useAuthStore.getState();
-      const sessionMatches = () => {
-        const state = useAuthStore.getState();
-        return state.isAuthenticated && !state.isDemoMode && !!initial.token &&
-          state.token === initial.token && state.tenantId === tenant &&
-          (state.user?.id ?? state.user?.email) === principal && state.user?.role === role;
-      };
-      if (!sessionMatches()) throw new Error('Equipment session changed');
-      const response = await kongApi.get<EquipmentAsset[]>('/api/v1/equipment', {signal});
-      if (!sessionMatches()) throw new Error('Equipment session changed');
+      assertInspectionSession(context);
+      const response = await kongApi.get<EquipmentAsset[]>('/api/v1/equipment', {signal, expectedAuthScope: authScope});
+      assertInspectionSession(context);
       if (!Array.isArray(response.data)) throw new Error('Invalid equipment response');
       const matches = response.data.filter(asset => asset && asset.equipment_id === equipmentId);
       if (matches.length === 0) return null;
@@ -80,20 +86,13 @@ function ApprovedEquipmentRead({tenant, fieldId, taskId, version, digest, equipm
     },
   });
   const maintenance = useQuery({
-    queryKey: ['equipment', tenant, 'inspection-maintenance-readback', principal, role, fieldId, taskId, version, digest, equipmentId, approvalRevision],
+    queryKey: ['equipment', tenant, 'inspection-maintenance-readback', principal, role, sessionRevision, fieldId, taskId, version, digest, equipmentId, approvalRevision],
     enabled: enabled && !query.isFetching && !query.isError && !!query.data,
     staleTime:0, gcTime:0, retry:false, refetchOnMount:'always',
     queryFn: async ({signal}) => {
-      const initial = useAuthStore.getState();
-      const sessionMatches = () => {
-        const state = useAuthStore.getState();
-        return state.isAuthenticated && !state.isDemoMode && !!initial.token &&
-          state.token === initial.token && state.tenantId === tenant &&
-          (state.user?.id ?? state.user?.email) === principal && state.user?.role === role;
-      };
-      if (!sessionMatches()) throw new Error('Maintenance session changed');
-      const response = await kongApi.get<unknown>('/api/v1/equipment/' + encodeURIComponent(equipmentId) + '/maintenance', {signal});
-      if (!sessionMatches()) throw new Error('Maintenance session changed');
+      assertInspectionSession(context);
+      const response = await kongApi.get<unknown>('/api/v1/equipment/' + encodeURIComponent(equipmentId) + '/maintenance', {signal, expectedAuthScope: authScope});
+      assertInspectionSession(context);
       if (!Array.isArray(response.data)) throw new Error('Invalid maintenance response');
       const matches = response.data.filter(row => {
         const ref = row?.inspection_reference;
@@ -132,14 +131,36 @@ type Command = {
 };
 
 export function InspectionHandoff({fieldId, taskId, tenant}: {fieldId: string; taskId: string; tenant?: string}) {
-  const user = useAuthStore(s => s.user);
-  const scope = tenant || user?.tenant_id;
+  const session = useAuthSessionQueryIdentity();
+  const token = useAuthStore(s => s.token);
+  const scope = session?.[0];
+  const authScope = getAuthScope();
+  if (!session || !scope || !session[2] || !token || !authScope ||
+      (tenant !== undefined && tenant !== scope) ||
+      authScope !== JSON.stringify([scope, String(session[1])])) return null;
+  const context = {session, scope, authScope, token};
+  // Remount forms and owner reads on a different account, login, field or task.
+  // The token itself is never part of a React key or query cache key.
+  return <InspectionHandoffSession key={JSON.stringify([session, fieldId, taskId])}
+    fieldId={fieldId} taskId={taskId} context={context} />;
+}
+
+function InspectionHandoffSession({fieldId, taskId, context}: {fieldId: string; taskId: string; context: InspectionScope}) {
+  const {scope, session, authScope} = context;
   const cache = useQueryClient();
-  const key = ['inspection-handoff', scope, fieldId, taskId, user?.id ?? user?.email, user?.role];
+  const key = ['inspection-handoff', scope, fieldId, taskId, ...session.slice(1)];
   // field-management-service owns the hand-off (nginx: /api/v1/field-tasks/ -> /internal/field-tasks/).
   const fieldPath = '/api/v1/field-tasks/fields/' + encodeURIComponent(fieldId);
   const path = fieldPath + '/tasks/' + encodeURIComponent(taskId) + '/handoff';
-  const query = useQuery({queryKey: key, queryFn: async () => (await kongApi.get<History>(path)).data});
+  const query = useQuery({
+    queryKey: key, enabled: inspectionSessionMatches(context), retry: false, gcTime: 0,
+    queryFn: async ({signal}) => {
+      assertInspectionSession(context);
+      const response = await kongApi.get<History>(path, {signal, expectedAuthScope: authScope});
+      assertInspectionSession(context);
+      return response.data;
+    },
+  });
   const data = query.data;
   const approvedEquipment = currentApprovedEquipment(data);
   const [person, setPerson] = useState('');
@@ -147,22 +168,32 @@ export function InspectionHandoff({fieldId, taskId, tenant}: {fieldId: string; t
   const [finding, setFinding] = useState('');
   const [equipment, setEquipment] = useState('');
   const team = useQuery({
-    queryKey: ['inspection-assignees', scope, fieldId], enabled: !!data?.can_reassign,
-    queryFn: async () => (await kongApi.get<{assignees: {id: number; full_name: string}[]}>(fieldPath + '/inspection-assignees')).data.assignees,
+    queryKey: ['inspection-assignees', scope, fieldId, ...session.slice(1)],
+    enabled: inspectionSessionMatches(context) && !!data?.can_reassign, retry: false, gcTime: 0,
+    queryFn: async ({signal}) => {
+      assertInspectionSession(context);
+      const response = await kongApi.get<{assignees: {id: number; full_name: string}[]}>(fieldPath + '/inspection-assignees', {signal, expectedAuthScope: authScope});
+      assertInspectionSession(context);
+      return response.data.assignees;
+    },
   });
   const change = useMutation({
     mutationFn: async ({action, ...args}: Command) => {
+      assertInspectionSession(context);
       const review = ['submit','return','approve'].includes(action);
-      return (await kongApi.post<History>(path + '/' + (review ? 'finding' : action),
-        review ? {...args, action} : args)).data;
+      const response = await kongApi.post<History>(path + '/' + (review ? 'finding' : action),
+        review ? {...args, action} : args, {expectedAuthScope: authScope});
+      assertInspectionSession(context);
+      return response.data;
     },
     onSuccess: state => {
+      if (!inspectionSessionMatches(context)) return;
       cache.setQueryData(key, state);
       void cache.invalidateQueries({queryKey: ['pin-inspection', scope, fieldId]});
       void cache.invalidateQueries({queryKey: ['tasks', scope]});
       setPerson(''); setReason(''); setFinding(''); setEquipment('');
     },
-    onError: () => { void query.refetch(); },
+    onError: () => { if (inspectionSessionMatches(context)) void query.refetch(); },
   });
   if (query.isError) return <p role="alert">تعذّر جلب سجل تسليم التفتيش</p>;
   if (!data) return <p>جارٍ جلب سجل التسليم…</p>;
@@ -178,7 +209,7 @@ export function InspectionHandoff({fieldId, taskId, tenant}: {fieldId: string; t
       ? <p>اعتُمدت النتيجة الفنية</p>
       : <p>الاعتماد السابق لا يثبت صلاحية الدليل الحالي</p>)}
     {data.approved_evidence && <EvidenceLine label="النسخة المعتمدة" item={data.approved_evidence} />}
-    {approvedEquipment && <ApprovedEquipmentRead tenant={scope} fieldId={fieldId} taskId={taskId} {...approvedEquipment} />}
+    {approvedEquipment && <ApprovedEquipmentRead context={context} fieldId={fieldId} taskId={taskId} {...approvedEquipment} />}
     {data.can_review && submittedEvidence
       ? <EvidenceLine label="نسخة بانتظار المراجعة" item={submittedEvidence} />
       : data.current_evidence && data.approved_evidence && data.current_evidence.version !== data.approved_evidence.version

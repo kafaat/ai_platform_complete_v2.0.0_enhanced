@@ -37,7 +37,7 @@ from test_feasibility_quantities import (  # noqa: E402
 
 
 def _mixed_periods() -> tuple[dict, dict]:
-    schedule = _schedule()
+    schedule = _schedule(field_id="north")
     network = _network_result()
     booster = {
         "source_kind": "reservoir_booster_hourly_plan",

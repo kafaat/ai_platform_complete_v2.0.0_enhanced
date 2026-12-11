@@ -141,3 +141,48 @@ def test_pumping_support_and_solar_reference_volume():
     for depth, expected_usd in [(100, 2250), (200, 4500)]:
         scenario = WaterCostScenario.model_validate({**inputs, "well_depth_m": depth})
         assert estimate_pumping_cost(scenario, 50)["estimate"]["cost_mid_usd"] == expected_usd
+
+
+@pytest.mark.parametrize(
+    "field, season, depth, volume_per_ha, expected_reference, expected_status",
+    [
+        ("north", "winter", 100, 1200, 80000, "within_reference"),
+        ("north", "summer", 100, 1600, 80000, "within_reference"),
+        ("south", "winter", 200, 800, 40000, "within_reference"),
+        ("south", "summer", 200, 1200, 40000, "exceeds_reference"),
+    ],
+)
+def test_solar_seasonal_demand_compared_to_pricing_reference(
+    field, season, depth, volume_per_ha, expected_reference, expected_status
+):
+    # Synthetic 180 ha farm: only the two 50 ha pivots are in scope. These
+    # reference inputs are not measured well yield or a shared aquifer budget.
+    scenario = WaterCostScenario.model_validate(
+        {
+            "input_basis": "synthetic",
+            "source_ref": f"fixture:farm180:{field}:{season}",
+            "pumped_m3_per_ha": volume_per_ha,
+            "pump_type": "solar",
+            "well_depth_m": depth,
+            "solar_capital_usd": 30000,
+            "solar_lifetime_years": 10,
+            "solar_maintenance_annual_pct": 0,
+            "solar_m3_per_year": 100000,
+            "solar_dust_derate_pct": 0.2,
+        }
+    )
+    result = estimate_pumping_cost(scenario, 50)
+    assert result["status"] == "estimated"
+    assert result["included_in_feasibility"] is False
+    assert result["estimate"]["per_m3"]["depletion_warning"] is True
+    assert result["estimate"]["solar_reference_comparison"] == {
+        "status": expected_status,
+        "annual_reference_m3": expected_reference,
+        "basis": "dust_and_depth_adjusted_pricing_reference",
+        "capacity_verified": False,
+    }
+
+
+def test_non_solar_does_not_claim_solar_reference():
+    result = estimate_pumping_cost(WaterCostScenario.model_validate(_grid_pumping_scenario()), 50)
+    assert "solar_reference_comparison" not in result["estimate"]

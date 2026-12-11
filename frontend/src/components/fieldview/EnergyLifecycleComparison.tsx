@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { kongApi } from '../../services/api/client';
 import { getAuthScope, getTenantId } from '../../lib/authStorage';
-import { attachStoredMpc, bindLifecycleField, canAttachStoredMpc, readLifecycleEvidence, type Comparison } from '../../lib/energyLifecycleEvidence';
+import { attachStoredMpc, attachNetworkPlan, matchesAttachedNetworkPlan, bindLifecycleField, canAttachStoredMpc, readLifecycleEvidence, type Comparison } from '../../lib/energyLifecycleEvidence';
 
 const labels = {grid:'الشبكة', diesel:'الديزل', solar:'الشمس'};
 const scopeLabels = {
@@ -32,7 +32,7 @@ function CapitalLines({lines}: {lines: Comparison['sharedCapital']}) {
   </ul>;
 }
 
-export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, activeSeasonId }: {authScope:string;areaHa:number;fieldId?:string;activeSeasonId?:string|null}) {
+export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, activeSeasonId, networkPlan }: {authScope:string;areaHa:number;fieldId?:string;activeSeasonId?:string|null;networkPlan?:unknown}) {
   const [input,setInput]=useState('');
   const [comparison,setComparison]=useState<Comparison|null>(null);
   const [error,setError]=useState('');
@@ -72,12 +72,13 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, 
     try {
       const tenantId=getTenantId();
       const scenario=bindLifecycleField(JSON.parse(input),fieldId);
+      if(networkPlan !== undefined && !matchesAttachedNetworkPlan(scenario,networkPlan,fieldId)) throw new Error('changed common duty');
       if(!scenario) throw new Error('invalid field-bound lifecycle scenario');
       const {data}=await kongApi.post('/api/v1/economics/feasibility',{
         area_ha:areaHa, yield_t_per_ha:0, price_per_t:0, lifecycle_scenario:scenario,
       },{expectedAuthScope:authScope});
       if(request!==revision.current || getAuthScope()!==authScope || getTenantId()!==tenantId) return;
-      const result=readLifecycleEvidence(data,areaHa,scenario,tenantId);
+      const result=readLifecycleEvidence(data,areaHa,scenario,tenantId,fieldId);
       if(!result) throw new Error('incomplete or mismatched evidence');
       setComparison(result);
     } catch {
@@ -86,11 +87,17 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, 
   }
   return <details className="mt-4 border-t border-slate-700 pt-3"><summary>مقارنة دورة حياة الشبكة والديزل والطاقة الشمسية</summary>
     <p>أدخل عروض الأسعار بعملة واحدة. تشمل تكلفة الطاقة لكل kWh كلفة الوقود المحوّل إلى كهرباء للديزل. يتطلب العائد المقارن حجم مياه سنويًا متكافئًا ونطاق طاقة متجانسًا؛ العائد اليدوي تقديري ونطاقه غير متحقق.</p>
-    <button type="button" onClick={()=>{revision.current++;setInput(JSON.stringify(template,null,2));setComparison(null);setError('');}}>تحميل قالب إدخال الأسعار</button>
+    {networkPlan !== undefined && <p>مقارنة أسعار لنفس خدمة البوستر المحاكاة فقط، وليست محاكاة مستقلة للشبكة أو الديزل. المساحة تصميمية مدخلة، والفترة غير معمّمة على السنة؛ الساعات الأخرى مفترضة بلا ري. لا تشمل طاقة الآبار أو إثبات ملكية أو أمر تشغيل.</p>}
+    <button type="button" onClick={()=>{
+      revision.current++;setComparison(null);setError('');
+      const draft=networkPlan === undefined ? template : attachNetworkPlan(template,networkPlan,fieldId);
+      if(!draft){setInput('');setError('لا توجد محاكاة ساعية صالحة لهذا الحقل.');return;}
+      setInput(JSON.stringify(draft,null,2));
+    }}>{networkPlan === undefined ? 'تحميل قالب إدخال الأسعار' : 'تحميل قالب الأسعار وربط المحاكاة الحالية'}</button>
     <label className="block">بنود الكميات والأسعار والافتراضات (JSON)
       <textarea dir="ltr" className="block w-full bg-slate-900" rows={8} value={input} onChange={e=>{revision.current++;setInput(e.target.value);setComparison(null);setError('');}}/></label>
-    {fieldId && !activeSeasonId?.trim() && <p className="text-xs">يلزم موسم نشط معروف لربط توصية الري المحفوظة.</p>}
-    {fieldId && activeSeasonId?.trim() && <><p className="text-xs">يمكنك حفظ توصية ري للحقل والموسم النشط لمدة 24 ساعة وربط بصمتها بالبدائل الثلاثة بدل كميات الماء والطاقة اليدوية. لا يُرسل أمر تشغيل، ولا يُعمَّم اليوم على السنة؛ الساعات الأخرى غير ممثلة.</p>
+    {networkPlan === undefined && fieldId && !activeSeasonId?.trim() && <p className="text-xs">يلزم موسم نشط معروف لربط توصية الري المحفوظة.</p>}
+    {networkPlan === undefined && fieldId && activeSeasonId?.trim() && <><p className="text-xs">يمكنك حفظ توصية ري للحقل والموسم النشط لمدة 24 ساعة وربط بصمتها بالبدائل الثلاثة بدل كميات الماء والطاقة اليدوية. لا يُرسل أمر تشغيل، ولا يُعمَّم اليوم على السنة؛ الساعات الأخرى غير ممثلة.</p>
       <button type="button" disabled={loadingSchedule || !input.trim()} onClick={loadStoredSchedule}>{loadingSchedule ? 'جارٍ حفظ التوصية' : 'احفظ توصية الحقل واربطها بالبدائل'}</button></>}
     <button type="button" disabled={loadingSchedule || !input.trim()} onClick={compare}>قارن تكاليف الطاقة</button>
     {error && <p role="alert">{error}</p>}
@@ -110,7 +117,7 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, 
             {p.sourceKind==='hourly_energy_aware_mpc'
               ? <><p>الحقل: {p.ownerSubject.fieldId ?? 'غير محدد'} — الموسم: {p.ownerSubject.seasonId ?? 'غير محدد'}</p>
                   <p>إصدار المحرك: <code>{p.ownerSubject.solverVersion ?? 'غير محدد'}</code></p></>
-              : <p>مرجع خطة الخزان: {p.ownerSubject.planSourceRef ?? 'غير محدد'} — لا يثبت حقلًا أو موسمًا.</p>}
+              : <><p>الحقل المعلن: {p.ownerSubject.fieldId ?? 'غير محدد'} — لا يثبت ملكية الحقل أو الموسم.</p><p>مرجع خطة الخزان: {p.ownerSubject.planSourceRef ?? 'غير محدد'}</p></>}
             <p>بداية نافذة المحاكاة: <code>{p.ownerSubject.windowStart ?? 'غير محددة'}</code></p>
             <p>حالة المصدر: <code>{p.ownerSubject.status ?? 'غير محددة'}</code></p>
             <p>نطاق الطاقة: {p.energyScope==='booster_pump_only'?'مضخة التعزيز فقط — لا يشمل ضخ البئر':'الطاقة المحددة بقدرة الري في محرك MPC'}</p>

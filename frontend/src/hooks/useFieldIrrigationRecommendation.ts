@@ -10,6 +10,9 @@
 
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { kongApi } from '../services/api';
+import { useAuthSessionQueryIdentity } from './useAuth';
+import { getAuthScope } from '../lib/authStorage';
+import { assertIrrigationResponseScope, type IrrigationDrainageEvidence } from '../lib/irrigationDecisionAids';
 
 /** جسم POST — الطقس لحساب ET₀ (Hargreaves/Penman حسب المتوفّر). t_min/t_max إلزاميّان. */
 export interface IrrigationRecommendationWeatherInput {
@@ -89,6 +92,7 @@ export interface IrrigationRecommendationReady extends IrrigationRecommendationB
   weather?: IrrigationWeatherProvenance;
   approval_state?: ApprovalState;
   decision_id?: string | null;
+  drainage_assessment?: IrrigationDrainageEvidence;
   et0?: {
     et0_mm: number | null;
     method?: string;
@@ -149,10 +153,15 @@ export function useFieldIrrigationRecommendation(
 ): UseFieldIrrigationRecommendationResult {
   // WS-D.2c: الطقس اختياريّ — عند غيابه يجلبه الخادم آليّاً (المسار الأساسيّ). لا نشترط
   // طقساً يدويّاً لتفعيل الطلب (كان `!!weather` يمنع مسار الجلب التلقائيّ).
+  const identity = useAuthSessionQueryIdentity();
+  const tenant = identity?.[0];
+  const scope = identity ? JSON.stringify([identity[0], String(identity[1])]) : null;
+  const active = Boolean(enabled && fieldId && scope && tenant && getAuthScope() === scope);
   const q = useQuery<IrrigationRecommendationResponse>({
     queryKey: [
       'field-irrigation-recommendation',
       fieldId ?? 'none',
+      identity,
       weather?.t_min_c ?? 'auto',
       weather?.t_max_c ?? 'auto',
       weather?.solar_rad_mj_m2 ?? 'none',
@@ -164,17 +173,26 @@ export function useFieldIrrigationRecommendation(
       weather?.root_depth_m ?? 'none',
       weather?.policy ?? 'none',
     ],
-    enabled: enabled && !!fieldId,
+    enabled: active,
     retry: false,
     staleTime: 10 * 60_000,
-    queryFn: () =>
-      kongApi
-        .post(
-          `/api/v1/fields/${encodeURIComponent(fieldId as string)}/irrigation-recommendation`,
-          weather ?? {},
-        )
-        .then((r) => r.data as IrrigationRecommendationResponse),
+    queryFn: async ({ signal }) => {
+      if (!active || !scope || !tenant || !fieldId || getAuthScope() !== scope) throw new Error('session changed');
+      const r = await kongApi.post(
+        `/api/v1/fields/${encodeURIComponent(fieldId as string)}/irrigation-recommendation`,
+        weather ?? {},
+        { signal, expectedAuthScope: scope },
+      );
+      if (signal.aborted || getAuthScope() !== scope) throw new Error('session changed');
+      assertIrrigationResponseScope(r.data, tenant, fieldId);
+      return r.data as IrrigationRecommendationResponse;
+    },
   });
 
-  return { data: q.data, loading: q.isLoading, error: q.isError ? q.error : null, refetch: q.refetch };
+  return {
+    data: active && !q.isPlaceholderData && !q.isError ? q.data : undefined,
+    loading: active && q.isLoading,
+    error: active && q.isError ? q.error : null,
+    refetch: q.refetch,
+  };
 }
