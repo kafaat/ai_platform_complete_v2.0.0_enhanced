@@ -1,5 +1,5 @@
 {
-  "edge_count": 1257,
+  "edge_count": 1262,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -7262,6 +7262,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/soil-service/test_soil_p4_learning_owner.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_learning_attributions",
+      "to": "db://soil_learning_attributions",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/soil-service/soil_store.py",
       "from": "soil-service",
       "from_kind": "component",
@@ -12392,6 +12402,26 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/soil-service/test_soil_p4_learning_owner.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_execution_records",
+      "to": "db://soil_execution_records",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_soil_p4_parent_scope.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_execution_records",
+      "to": "db://soil_execution_records",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/soil-service/p4_store.py",
       "from": "soil-service",
       "from_kind": "component",
@@ -12413,6 +12443,16 @@
     },
     {
       "evidence": "services/soil-service/p4_store.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_learning_attributions",
+      "to": "db://soil_learning_attributions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_soil_p4_learning_owner.py",
       "from": "soil-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -12449,6 +12489,16 @@
       "relation": "WRITES",
       "resource": "db://soil_observations",
       "to": "db://soil_observations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_soil_p4_learning_owner.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_outcome_records",
+      "to": "db://soil_outcome_records",
       "to_kind": "resource"
     },
     {
@@ -12590,9 +12640,9 @@
     "CALLS": 47,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 692,
+    "READS": 693,
     "ROUTES_TO": 87,
-    "WRITES": 424
+    "WRITES": 428
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -12607,8 +12657,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1117,
-      "resolved": 1116,
+      "observed": 1122,
+      "resolved": 1121,
       "unresolved_component_paths": 0
     }
   }

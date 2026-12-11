@@ -15,9 +15,9 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8068,
+    "files_scanned": 8069,
     "files_by_kind": {
-      "backend": 1335,
+      "backend": 1336,
       "database": 388,
       "governance": 92,
       "mobile": 427,
@@ -25,14 +25,14 @@
       "tests": 2907,
       "web": 616
     },
-    "unmapped_artifacts": 3853,
+    "unmapped_artifacts": 3854,
     "ambiguous_artifacts": 278,
     "files_by_reading": {
-      "python_functional": 4420,
+      "python_functional": 4421,
       "raw": 3648
     },
     "test_dependency_files": 2239,
-    "test_dependency_edges": 6259,
+    "test_dependency_edges": 6260,
     "test_dependency_bounded_files": 1307,
     "test_dependency_unresolved_relations": 600
   },
@@ -45309,6 +45309,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/soil-service/conftest.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/soil-service/db_persist.py",
       "kind": "backend"
     },
@@ -76956,17 +76960,17 @@
         {
           "source": "services/soil-service/main.py",
           "kind": "import",
-          "line": 15
+          "line": 8
         },
         {
           "source": "services/soil-service/routers/p1_products.py",
           "kind": "import",
-          "line": 20
+          "line": 13
         },
         {
           "source": "services/soil-service/soil_store.py",
           "kind": "import",
-          "line": 17
+          "line": 11
         }
       ],
       "unresolved": []
@@ -76979,27 +76983,27 @@
         {
           "source": "services/soil-service/main.py",
           "kind": "import",
-          "line": 13
+          "line": 7
         },
         {
           "source": "services/soil-service/p1_products.py",
           "kind": "import",
-          "line": 18
+          "line": 12
         },
         {
           "source": "services/soil-service/p1_store.py",
           "kind": "import",
-          "line": 14
+          "line": 8
         },
         {
           "source": "services/soil-service/routers/p1_products.py",
           "kind": "import",
-          "line": 19
+          "line": 13
         },
         {
           "source": "shared/contracts/soil/__init__.py",
           "kind": "import",
-          "line": 21
+          "line": 15
         }
       ],
       "unresolved": []
@@ -77086,6 +77090,11 @@
         {
           "source": "services/soil-service/main.py",
           "kind": "import",
+          "line": 5
+        },
+        {
+          "source": "services/soil-service/p4_store.py",
+          "kind": "import",
           "line": 6
         },
         {
@@ -77160,7 +77169,7 @@
         {
           "source": "services/soil-service/p4_store.py",
           "kind": "import",
-          "line": 6
+          "line": 5
         }
       ],
       "unresolved": []

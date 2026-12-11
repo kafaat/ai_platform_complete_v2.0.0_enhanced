@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 925,
+      "evidence_count": 926,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -763,6 +763,7 @@
         "services/scout-ingest-service/tissue_samples_api.py",
         "services/scout-ingest-service/treatment_review_api.py",
         "services/soil-service/compliance_engine.py",
+        "services/soil-service/conftest.py",
         "services/soil-service/evidence_adapters.py",
         "services/soil-service/jsonb_values.py",
         "services/soil-service/land_quality.py",
@@ -973,7 +974,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 633,
+      "evidence_count": 634,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1561,6 +1562,7 @@
         "services/soil-service/test_soil_land_quality.py",
         "services/soil-service/test_soil_p1_products.py",
         "services/soil-service/test_soil_p3_products.py",
+        "services/soil-service/test_soil_p4_learning_owner.py",
         "services/soil-service/test_soil_p5_calibration_evaluation_owner.py",
         "services/soil-service/test_soil_p5_certification.py",
         "services/soil-service/test_soil_salinity_screening.py",
@@ -1645,7 +1647,7 @@
       "kind": "lineage_stage",
       "stage": "decision",
       "order": 3,
-      "evidence_count": 225,
+      "evidence_count": 226,
       "owners": [
         "database",
         "decision-service",
@@ -1872,6 +1874,7 @@
         "services/soil-service/test_soil_p4_evidence_snapshot.py",
         "services/soil-service/test_soil_p4_governance.py",
         "services/soil-service/test_soil_p4_learning_owner.py",
+        "services/soil-service/test_soil_p4_parent_scope.py",
         "services/soil-service/test_soil_p5_learning_replay_source.py",
         "services/vegetation-analysis-service/decision_bridge.py",
         "services/vegetation-analysis-service/routers/outcomes.py",
@@ -2971,7 +2974,7 @@
       "kind": "lineage_stage",
       "stage": "outcome",
       "order": 9,
-      "evidence_count": 72,
+      "evidence_count": 73,
       "owners": [
         "database",
         "decision-service",
@@ -3044,6 +3047,7 @@
         "services/soil-service/p4_store.py",
         "services/soil-service/p5_certification.py",
         "services/soil-service/routers/p4_workflow.py",
+        "services/soil-service/test_soil_p4_evidence_snapshot.py",
         "services/soil-service/test_soil_p4_learning_owner.py",
         "services/soil-service/test_soil_p4_parent_scope.py",
         "services/soil-service/test_soil_p5_certification.py",
@@ -3062,7 +3066,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 460,
+      "evidence_count": 461,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3479,6 +3483,7 @@
         "services/scout-ingest-service/tests/test_ingest_live.py",
         "services/scout-ingest-service/tests/test_media_live.py",
         "services/scout-ingest-service/tests/test_season_live.py",
+        "services/soil-service/conftest.py",
         "services/soil-service/p1_store.py",
         "services/soil-service/p2_products.py",
         "services/soil-service/p2_store.py",
@@ -3659,8 +3664,8 @@
         "services/sahool-platform/api/irrigation_engineering_workspace.py",
         "services/sahool-platform/api/irrigation_manual_execution.py"
       ],
-      "source_evidence_count": 925,
-      "target_evidence_count": 633,
+      "source_evidence_count": 926,
+      "target_evidence_count": 634,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3771,8 +3776,8 @@
         "services/sahool-platform/core/work_order_from_recommendation.py",
         "services/sahool-platform/schemas/irrigation-contracts/v1.1-errata2/decision-evidence-envelope.schema.json"
       ],
-      "source_evidence_count": 633,
-      "target_evidence_count": 225,
+      "source_evidence_count": 634,
+      "target_evidence_count": 226,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3883,7 +3888,7 @@
         "shared/ai/recommendation_runtime/human_review_repository.py",
         "shared/contracts/soil/p4.py"
       ],
-      "source_evidence_count": 225,
+      "source_evidence_count": 226,
       "target_evidence_count": 469,
       "static_supported": true,
       "runtime_verified": false
@@ -4087,7 +4092,7 @@
         "services/vegetation-analysis-service/routers/outcomes.py"
       ],
       "source_evidence_count": 56,
-      "target_evidence_count": 72,
+      "target_evidence_count": 73,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4141,8 +4146,8 @@
         "services/vegetation-analysis-service/post_execution_bridge.py",
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
-      "source_evidence_count": 72,
-      "target_evidence_count": 460,
+      "source_evidence_count": 73,
+      "target_evidence_count": 461,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4152,5 +4157,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "58986038a82f88389c3373ad9a7b3f98be00a0e986470ca387f338302a5aa121"
+  "content_sha256": "c0dfbfe0b074580c4c0ba055692dac876ee47bb63893bef4ac57eb449812199f"
 }

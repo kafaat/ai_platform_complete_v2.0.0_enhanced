@@ -10512,6 +10512,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/soil-service/conftest.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/soil-service/db_persist.py",
     "kind": "backend"
   },

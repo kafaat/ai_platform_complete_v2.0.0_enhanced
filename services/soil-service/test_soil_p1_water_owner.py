@@ -1,104 +1,42 @@
-"""Water evidence replay regression, using SQLite as an explicitly limited SQL surrogate.
+"""Water evidence replay on PostgreSQL with the restricted application role."""
 
-No PostgreSQL locks, RLS or concurrent transaction guarantees are tested here.
-"""
-
-import asyncio
-import re
-import sqlite3
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
+import httpx
 import main
 import p1_store
 import pytest
+import pytest_asyncio
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
 from p1_products import build_water_profile
 from routers.p1_products import router
 
 from shared.contracts.soil import IrrigationWaterSample
 
-pytestmark = pytest.mark.unit
+pytestmark = pytest.mark.integration
 
 
-class SqlSurrogate:
-    def __init__(self):
-        self.db = sqlite3.connect(":memory:", check_same_thread=False)
-        self.db.row_factory = sqlite3.Row
-        self.db.executescript("""
-            PRAGMA foreign_keys=ON;
-            CREATE TABLE irrigation_water_samples (
-              sample_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, field_id TEXT,
-              source_id TEXT NOT NULL, sampled_at TEXT NOT NULL, approved INTEGER NOT NULL,
-              payload TEXT NOT NULL
-            );
-            CREATE TABLE irrigation_water_profiles (
-              water_profile_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, field_id TEXT,
-              source_id TEXT NOT NULL, sample_id TEXT NOT NULL REFERENCES irrigation_water_samples,
-              payload TEXT NOT NULL, effective_at TEXT NOT NULL,
-              created_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(tenant_id,sample_id)
-            );
-        """)
-
-    @asynccontextmanager
-    async def acquire(self):
-        yield self
-
-    @asynccontextmanager
-    async def transaction(self):
-        with self.db:
-            yield
-
-    async def execute(self, query, *args):
-        if query.startswith("SELECT set_config"):
-            return
-        return self._execute(query, args)
-
-    async def fetchrow(self, query, *args):
-        row = self._execute(query, args).fetchone()
-        if row is None:
-            return None
-        row = dict(row)
-        if "effective_at" in row:
-            row["effective_at"] = datetime.fromisoformat(row["effective_at"])
-        return row
-
-    def _execute(self, query, args):
-        query = query.replace("::jsonb", "").replace("::text", "").replace("FOR SHARE", "")
-        query = query.replace("(payload - 'profile_id')", "json_remove(payload,'$.profile_id')")
-        query = query.replace("($5 - 'profile_id')", "json_remove($5,'$.profile_id')")
-        query = re.sub(r"\$(\d+)", r":p\1", query)
-        bindings = {
-            f"p{i}": value.isoformat() if isinstance(value, datetime) else value
-            for i, value in enumerate(args, 1)
-        }
-        return self.db.execute(query, bindings)
-
-    def rows(self, table):
-        return [tuple(row) for row in self.db.execute(f"SELECT * FROM {table}")]
-
-
-@pytest.fixture
-def pool():
-    conn = SqlSurrogate()
-    yield conn
-    conn.db.close()
+async def rows(db, table):
+    assert table in {"irrigation_water_samples", "irrigation_water_profiles"}
+    async with db.scope() as conn:
+        return [tuple(row) for row in await conn.fetch(f"SELECT * FROM {table} ORDER BY 1")]
 
 
 def records(
+    db,
     *,
     sample_id="synthetic-sample",
-    tenant_id="tenant-a",
+    tenant_id=None,
     field_id="pivot-a",
     source_id="well-a",
     approved=False,
     profile_id="synthetic-profile",
 ):
+    tenant_id = tenant_id or db.tenant
     time = datetime(2026, 11, 24, tzinfo=UTC)
     sample = IrrigationWaterSample(
-        sample_id=sample_id,
+        sample_id=f"{db.tenant}-{sample_id}",
         tenant_id=tenant_id,
         field_id=field_id,
         source_id=source_id,
@@ -110,152 +48,166 @@ def records(
         mg_meq_l=1,
         hco3_meq_l=2,
     )
-    profile = build_water_profile(sample).model_copy(update={"profile_id": profile_id})
+    profile = build_water_profile(sample).model_copy(
+        update={"profile_id": f"{db.tenant}-{profile_id}"}
+    )
     return sample, profile
 
 
-def save(pool, **kwargs):
-    return asyncio.run(p1_store.save_water(pool, *records(**kwargs)))
+async def save(db, **kwargs):
+    return await p1_store.save_water(db.pool, *records(db, **kwargs))
 
 
-def test_first_write(pool):
-    assert save(pool)["profile_id"] == "synthetic-profile"
-    assert len(pool.rows("irrigation_water_samples")) == 1
-    assert len(pool.rows("irrigation_water_profiles")) == 1
+async def test_first_write(soil_db):
+    assert (await save(soil_db))["profile_id"] == f"{soil_db.tenant}-synthetic-profile"
+    assert len(await rows(soil_db, "irrigation_water_samples")) == 1
+    assert len(await rows(soil_db, "irrigation_water_profiles")) == 1
 
 
-def test_exact_replay_preserves_profile_identity(pool):
-    original = save(pool)
-    assert save(pool, profile_id="new-generated-id") == original
-    assert pool.rows("irrigation_water_profiles")[0][0] == original["profile_id"]
+async def test_exact_replay_preserves_profile_identity(soil_db):
+    original = await save(soil_db)
+    assert await save(soil_db, profile_id="new-generated-id") == original
+    assert (await rows(soil_db, "irrigation_water_profiles"))[0][0] == original["profile_id"]
 
 
 @pytest.mark.parametrize(
     "changed",
     [
         {"field_id": "pivot-b"},
-        {"tenant_id": "tenant-b"},
+        {"tenant_id": "other"},
         {"source_id": "well-b"},
         {"approved": True},
     ],
 )
-def test_reused_sample_id_cannot_change_evidence(pool, changed):
-    save(pool)
+async def test_reused_sample_id_cannot_change_evidence(soil_db, changed):
+    await save(soil_db)
     before = [
-        pool.rows(table) for table in ("irrigation_water_samples", "irrigation_water_profiles")
+        await rows(soil_db, table)
+        for table in ("irrigation_water_samples", "irrigation_water_profiles")
     ]
+    if changed.get("tenant_id") == "other":
+        changed = {"tenant_id": soil_db.other_tenant}
     with pytest.raises(ValueError, match="water sample identity unavailable"):
-        save(pool, profile_id="new-generated-id", **changed)
+        await save(soil_db, profile_id="new-generated-id", **changed)
     assert before == [
-        pool.rows(table) for table in ("irrigation_water_samples", "irrigation_water_profiles")
+        await rows(soil_db, table)
+        for table in ("irrigation_water_samples", "irrigation_water_profiles")
     ]
 
 
-def test_inconsistent_historical_profile_is_not_rewritten(pool):
-    save(pool)
-    pool.db.execute(
-        "UPDATE irrigation_water_profiles SET payload=json_set(payload,'$.profile_id','wrong')"
-    )
-    pool.db.commit()
-    before = pool.rows("irrigation_water_profiles")
+async def test_inconsistent_historical_profile_is_not_rewritten(soil_db):
+    await save(soil_db)
+    async with soil_db.scope() as conn:
+        await conn.execute(
+            """UPDATE irrigation_water_profiles SET payload=jsonb_set(payload,'{profile_id}','"wrong"')"""
+        )
+    before = await rows(soil_db, "irrigation_water_profiles")
     with pytest.raises(ValueError, match="water profile differs from stored evidence"):
-        save(pool, profile_id="new-generated-id")
-    assert pool.rows("irrigation_water_profiles") == before
+        await save(soil_db, profile_id="new-generated-id")
+    assert await rows(soil_db, "irrigation_water_profiles") == before
 
 
-def test_mismatched_projection_rolls_back_sample(pool):
-    sample, profile = records()
+async def test_mismatched_projection_rolls_back_sample(soil_db):
+    sample, profile = records(soil_db)
     profile.field_id = "pivot-b"
     with pytest.raises(ValueError, match="water profile does not reference its sample"):
-        asyncio.run(p1_store.save_water(pool, sample, profile))
-    assert pool.rows("irrigation_water_samples") == []
-    assert pool.rows("irrigation_water_profiles") == []
+        await p1_store.save_water(soil_db.pool, sample, profile)
+    assert await rows(soil_db, "irrigation_water_samples") == []
+    assert await rows(soil_db, "irrigation_water_profiles") == []
 
 
-def test_new_sample_is_a_separate_evidence_record(pool):
-    save(pool)
-    save(pool, sample_id="new-sample", profile_id="new-profile", approved=True)
-    assert len(pool.rows("irrigation_water_samples")) == 2
-    assert len(pool.rows("irrigation_water_profiles")) == 2
+async def test_new_sample_is_a_separate_evidence_record(soil_db):
+    await save(soil_db)
+    await save(soil_db, sample_id="new-sample", profile_id="new-profile", approved=True)
+    assert len(await rows(soil_db, "irrigation_water_samples")) == 2
+    assert len(await rows(soil_db, "irrigation_water_profiles")) == 2
 
 
-def read(pool, tenant="tenant-a", source="well-a"):
-    return asyncio.run(
-        p1_store.get_latest(pool, tenant, "irrigation_water_profiles", "source_id", source)
+async def read(db, tenant=None, source="well-a"):
+    return await p1_store.get_latest(
+        db.pool, tenant or db.tenant, "irrigation_water_profiles", "source_id", source
     )
 
 
-def test_read_replays_original_water_engine(pool):
-    original = save(pool)
-    assert read(pool) == original
-    assert read(pool, tenant="tenant-b") is None
-    assert read(pool, source="well-b") is None
+async def test_read_replays_original_water_engine(soil_db):
+    original = await save(soil_db)
+    assert await read(soil_db) == original
+    assert await read(soil_db, tenant=soil_db.other_tenant) is None
+    assert await read(soil_db, source="well-b") is None
 
 
 @pytest.mark.parametrize(
     "corruption",
     [
-        "UPDATE irrigation_water_profiles SET payload=json_set(payload,'$.sar',99)",
-        "UPDATE irrigation_water_profiles SET payload=json_set(payload,'$.approval_status','approved')",
+        "UPDATE irrigation_water_profiles SET payload=jsonb_set(payload,'{sar}','99')",
+        """UPDATE irrigation_water_profiles SET payload=jsonb_set(payload,'{approval_status}','"approved"')""",
         "UPDATE irrigation_water_profiles SET field_id='pivot-b'",
-        "UPDATE irrigation_water_samples SET tenant_id='tenant-b'",
-        "UPDATE irrigation_water_samples SET approved=1",
-        "UPDATE irrigation_water_samples SET payload=json_set(payload,'$.source_id','well-b')",
+        """UPDATE irrigation_water_samples SET payload=jsonb_set(payload,'{tenant_id}','"tenant-b"')""",
+        "UPDATE irrigation_water_samples SET approved=true",
+        """UPDATE irrigation_water_samples SET payload=jsonb_set(payload,'{source_id}','"well-b"')""",
     ],
 )
-def test_read_blocks_inconsistent_historical_owner_evidence(pool, corruption):
-    save(pool)
-    pool.db.execute(corruption)
-    pool.db.commit()
+async def test_read_blocks_inconsistent_historical_owner_evidence(soil_db, corruption):
+    await save(soil_db)
+    async with soil_db.scope() as conn:
+        await conn.execute(corruption)
     with pytest.raises(ValueError, match="water (sample|profile)"):
-        read(pool)
+        await read(soil_db)
 
 
-@pytest.fixture
-def api(pool, monkeypatch):
-    monkeypatch.setattr(main, "_pool", pool)
+@pytest_asyncio.fixture
+async def api(soil_db, monkeypatch):
+    monkeypatch.setattr(main, "_pool", soil_db.pool)
     monkeypatch.setattr(main, "_require_service_token", lambda token: None)
-    owner = AsyncMock(return_value="tenant-a")
+    owner = AsyncMock(return_value=soil_db.tenant)
     monkeypatch.setattr(main, "_require_field_tenant", owner)
     app = FastAPI()
     app.include_router(router)
 
     @app.middleware("http")
     async def tenant_context(request, call_next):
-        token = main._REQ_TENANT.set("tenant-a")
+        token = main._REQ_TENANT.set(soil_db.tenant)
         try:
             return await call_next(request)
         finally:
             main._REQ_TENANT.reset(token)
 
-    with TestClient(app) as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
         yield client, owner
 
 
-def test_api_replay_and_conflicting_approval(api):
+async def test_api_replay_and_conflicting_approval(api, soil_db):
     client, _ = api
-    sample, _ = records()
+    sample, _ = records(soil_db)
     payload = sample.model_dump(mode="json")
     url = "/v1/soil/irrigation-water/samples"
-    first = client.post(url, json=payload)
+    first = await client.post(url, json=payload)
     assert first.status_code == 201
-    assert client.post(url, json=payload).json() == first.json()
-    assert client.post(url, json={**payload, "approved": True}).status_code == 409
-    assert client.get("/v1/soil/irrigation-water/sources/well-a/profile").json() == first.json()
+    assert (await client.post(url, json=payload)).json() == first.json()
+    assert (await client.post(url, json={**payload, "approved": True})).status_code == 409
+    assert (
+        await client.get("/v1/soil/irrigation-water/sources/well-a/profile")
+    ).json() == first.json()
 
 
-def test_api_unknown_field_owner_is_refused(api, pool):
+async def test_api_unknown_field_owner_is_refused(api, soil_db):
     client, owner = api
     owner.return_value = None
-    sample, _ = records()
-    result = client.post("/v1/soil/irrigation-water/samples", json=sample.model_dump(mode="json"))
+    sample, _ = records(soil_db)
+    result = await client.post(
+        "/v1/soil/irrigation-water/samples", json=sample.model_dump(mode="json")
+    )
     assert result.status_code == 403
-    assert pool.rows("irrigation_water_samples") == []
+    assert await rows(soil_db, "irrigation_water_samples") == []
 
 
-def test_api_inconsistent_historical_profile_is_unavailable(api, pool):
+async def test_api_inconsistent_historical_profile_is_unavailable(api, soil_db):
     client, _ = api
-    save(pool)
-    pool.db.execute("UPDATE irrigation_water_profiles SET payload=json_set(payload,'$.sar',99)")
-    pool.db.commit()
-    assert client.get("/v1/soil/irrigation-water/sources/well-a/profile").status_code == 503
+    await save(soil_db)
+    async with soil_db.scope() as conn:
+        await conn.execute(
+            "UPDATE irrigation_water_profiles SET payload=jsonb_set(payload,'{sar}','99')"
+        )
+    assert (await client.get("/v1/soil/irrigation-water/sources/well-a/profile")).status_code == 503

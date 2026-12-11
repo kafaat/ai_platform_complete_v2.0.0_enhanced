@@ -7351,7 +7351,10 @@
       "code_readers": [
         "services/soil-service/p4_store.py"
       ],
-      "code_writers": [],
+      "code_writers": [
+        "services/soil-service/test_soil_p4_learning_owner.py",
+        "services/soil-service/test_soil_p4_parent_scope.py"
+      ],
       "created_in": "v164_soil_p4_closed_loop.sql",
       "has_tenant_id": true,
       "manifest_position": 169,
@@ -7431,10 +7434,12 @@
     },
     {
       "code_readers": [
-        "services/soil-service/p4_store.py"
+        "services/soil-service/p4_store.py",
+        "services/soil-service/test_soil_p4_learning_owner.py"
       ],
       "code_writers": [
-        "services/soil-service/p4_store.py"
+        "services/soil-service/p4_store.py",
+        "services/soil-service/test_soil_p4_learning_owner.py"
       ],
       "created_in": "v164_soil_p4_closed_loop.sql",
       "has_tenant_id": true,
@@ -7502,7 +7507,9 @@
       "code_readers": [
         "services/soil-service/p4_store.py"
       ],
-      "code_writers": [],
+      "code_writers": [
+        "services/soil-service/test_soil_p4_learning_owner.py"
+      ],
       "created_in": "v164_soil_p4_closed_loop.sql",
       "has_tenant_id": true,
       "manifest_position": 169,

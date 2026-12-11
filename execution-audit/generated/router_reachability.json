@@ -3181,7 +3181,7 @@
     },
     {
       "expression": "router",
-      "line": 143,
+      "line": 26,
       "module": "services/soil-service/test_soil_p1_spatial_ingest.py",
       "prefix": null,
       "resolved": false,
@@ -3190,7 +3190,7 @@
     },
     {
       "expression": "router",
-      "line": 221,
+      "line": 165,
       "module": "services/soil-service/test_soil_p1_water_owner.py",
       "prefix": null,
       "resolved": false,
@@ -3270,7 +3270,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "d3ef700eb1dc51f55054cdb333542d08d43717fac2c36c7685c349f5859e51b2",
+  "inventory_sha256": "340679535fdce7d5d52e6af4cc39eab1ce1c95ad02caba55f92a06bf20f585a2",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -6220,7 +6220,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/soil-service/test_soil_p1_spatial_ingest.py",
-      "line": 143,
+      "line": 26,
       "module": "services.soil-service.test_soil_p1_spatial_ingest",
       "source": null,
       "target_expression": "router"
@@ -6228,7 +6228,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/soil-service/test_soil_p1_water_owner.py",
-      "line": 221,
+      "line": 165,
       "module": "services.soil-service.test_soil_p1_water_owner",
       "source": null,
       "target_expression": "router"

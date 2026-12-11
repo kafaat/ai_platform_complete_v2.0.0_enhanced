@@ -5575,7 +5575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "137cfbf5105901771429bf1864b47e7a701e621add3ba77033e6a9064a1cf9f0"
+          "content": "5447bfedca38d549eb5df53164929d45f3ffc5063bb2eb822b30851744b2d07f"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -41235,6 +41235,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "acdba97ca16620ba4685e18688f7df253e2ff251ba518b85464ccfe6a434514f"
+        }
+      ],
+      "name": "services/soil-service/conftest.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "25a2650debebe29a12b71720ede98c94a38b60894143b3d9cdced8d499482509"
         }
       ],
@@ -41865,7 +41875,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "529ba74a41c11ccaf22f2fb222e1b4feb5f13296a7e88c29e0c9abc30ac2283d"
+          "content": "cedf4ef2818d8311c60d02fb738024777e6f62e4c5cfbe465b580210ba85f9b9"
         }
       ],
       "name": "services/soil-service/test_soil_p1_spatial_ingest.py",
@@ -41875,7 +41885,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "af0d4e5b860557c33fd6ea6e0b9b0270b0fcbd088071d62e0a179eaaf8d3a4f0"
+          "content": "843f7e058e4f6b2fe44feb951b5161ebcf7967d814711c49ac80d933f686e4cc"
         }
       ],
       "name": "services/soil-service/test_soil_p1_water_owner.py",
@@ -41915,7 +41925,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e71439cbafb3df57c0ec9d1168b7414ac14d4b1cd9483b4ead6add1cbcfe180b"
+          "content": "c985de90c46038e77de4c7f493237e472836fd96e6036f36114737f096e754e2"
         }
       ],
       "name": "services/soil-service/test_soil_p4_evidence_snapshot.py",
@@ -41935,7 +41945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c31a220f65243eac663adad802d9469f699fd85cfc4b0c57f7b3d78602e55f02"
+          "content": "c678f018de56e9e87823a6bbd9814c6e05685065df48e43171c5d0a62e4f0fe1"
         }
       ],
       "name": "services/soil-service/test_soil_p4_learning_owner.py",
@@ -41945,7 +41955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a811f68fcee942d0e166b6a98b3829ad0c90a43ddb03fce3c21cee6789aa3130"
+          "content": "01231f015c9f625f126637881aa2c835c539e11528d5c9bc7d9aa5d395689151"
         }
       ],
       "name": "services/soil-service/test_soil_p4_parent_scope.py",

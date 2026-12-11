@@ -1499,6 +1499,19 @@ jobs:
           role_flags=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
             "SELECT rolsuper::text || ':' || rolbypassrls::text FROM pg_roles WHERE rolname='sahool_app_test'")
           test "$role_flags" = "false:false" || { echo "::error::invalid RLS role flags: $role_flags"; exit 1; }
+      - name: Soil owner evidence (live PostgreSQL, restricted role)
+        env:
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          SOIL_OWNER_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: |
+          pytest -v --tb=short --cov=services --cov-config=config/coverage-live-integration.rc \
+            --cov-append --cov-report= \
+            services/soil-service/test_soil_p1_spatial_ingest.py \
+            services/soil-service/test_soil_p1_water_owner.py \
+            services/soil-service/test_soil_p4_evidence_snapshot.py \
+            services/soil-service/test_soil_p4_parent_scope.py \
+            services/soil-service/test_soil_p4_learning_owner.py
       - name: IRR-F01 fresh-schema certification (Gate A + Gate B1)
         env:
           TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test

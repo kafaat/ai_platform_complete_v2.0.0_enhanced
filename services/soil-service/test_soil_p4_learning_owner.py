@@ -3,7 +3,7 @@
 import asyncio
 import copy
 import json
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import main
 import p4_store
@@ -14,9 +14,8 @@ from routers.p4_workflow import create_learning
 from shared.contracts.soil import SoilProfileSnapshot
 from shared.contracts.soil.p4 import SoilExecutionRecord, SoilOutcomeRecord, SoilVerificationRecord
 
-pytestmark = pytest.mark.unit
 
-
+@pytest.mark.unit
 @pytest.mark.parametrize(
     "case,expected",
     [
@@ -134,71 +133,100 @@ def test_learning_uses_owner_records(monkeypatch, case, expected):
         main._REQ_TENANT.reset(token)
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize(
-    "case", ["new", "replay", "duplicate", "changed", "owner_changed", "bad_time"]
+    "case", ["new", "replay", "duplicate", "changed", "owner_changed", "bad_time", "concurrent"]
 )
-def test_learning_writer_serializes_and_preserves_history(case):
+async def test_learning_writer_serializes_and_preserves_history(soil_db, case):
+    tenant = soil_db.tenant
     payload = {
-        "learning_id": "new-learning",
-        "tenant_id": "tenant-a",
+        "learning_id": f"{tenant}-new",
+        "tenant_id": tenant,
         "field_id": "pivot-a",
-        "outcome_id": "outcome-a",
-        "execution_id": "execution-a",
+        "outcome_id": f"{tenant}-outcome",
+        "execution_id": f"{tenant}-execution",
         "source_profile_hash": "hash-a",
         "eligible_for_training": False,
         "created_at": "2026-12-10T00:00:00Z",
     }
-    outcome = {"outcome_id": "outcome-a", "effectiveness_score": 0.6}
-    saved = {**payload, "learning_id": "old-learning", "created_at": "2026-12-09T00:00:00Z"}
+    outcome = {"outcome_id": payload["outcome_id"], "effectiveness_score": 0.6}
+    saved = {**payload, "learning_id": f"{tenant}-old", "created_at": "2026-12-09T00:00:00Z"}
     if case == "bad_time":
         saved.pop("created_at")
-    previous = {
-        "learning_id": saved["learning_id"],
-        "field_id": payload["field_id"],
-        "execution_id": payload["execution_id"],
-        "profile_hash": payload["source_profile_hash"],
-        "eligible_for_training": False,
-        "payload": json.dumps(saved),
-        "same_content": case != "changed",
-    }
-    connection = MagicMock()
-    connection.execute = AsyncMock()
-    connection.fetchrow = AsyncMock(
-        side_effect=[
-            {"unchanged": case != "owner_changed"},
-            {"payload": json.dumps(payload)},
-        ]
+    if case == "changed":
+        saved["eligible_for_training"] = True
+    historical = (
+        [saved, {**saved, "learning_id": f"{tenant}-duplicate"}]
+        if case == "duplicate"
+        else [saved]
+        if case in {"replay", "changed", "bad_time"}
+        else []
     )
-    connection.fetch = AsyncMock(
-        return_value=(
-            [] if case == "new" else [previous, previous] if case == "duplicate" else [previous]
+    async with soil_db.scope() as conn:
+        await conn.execute(
+            """INSERT INTO soil_execution_records
+            (execution_id,tenant_id,field_id,decision_id,action_type,profile_hash,payload)
+            VALUES ($1,$2,$3,$4,'gypsum_rate','hash-a','{}')""",
+            payload["execution_id"],
+            tenant,
+            payload["field_id"],
+            f"{tenant}-decision",
         )
-    )
-    pool = MagicMock()
-    pool.acquire.return_value.__aenter__ = AsyncMock(return_value=connection)
-    command = p4_store.save_learning_attribution(pool, payload=payload, outcome_snapshot=outcome)
+        await conn.execute(
+            """INSERT INTO soil_outcome_records
+            (outcome_id,tenant_id,field_id,execution_id,payload) VALUES ($1,$2,$3,$4,$5::jsonb)""",
+            payload["outcome_id"],
+            tenant,
+            payload["field_id"],
+            payload["execution_id"],
+            json.dumps(
+                {**outcome, "effectiveness_score": 0.5} if case == "owner_changed" else outcome
+            ),
+        )
+        for previous in historical:
+            await conn.execute(
+                """INSERT INTO soil_learning_attributions
+                (learning_id,tenant_id,field_id,outcome_id,execution_id,profile_hash,
+                 eligible_for_training,payload) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb)""",
+                previous["learning_id"],
+                tenant,
+                payload["field_id"],
+                payload["outcome_id"],
+                payload["execution_id"],
+                payload["source_profile_hash"],
+                previous["eligible_for_training"],
+                json.dumps(previous),
+            )
+
+    async def write(candidate):
+        return await p4_store.save_learning_attribution(
+            soil_db.pool, payload=candidate, outcome_snapshot=outcome
+        )
+
+    expected = historical
     if case == "owner_changed":
         with pytest.raises(p4_store.LearningSourceMismatch):
-            asyncio.run(command)
-        connection.fetch.assert_not_awaited()
+            await write(payload)
     elif case in {"duplicate", "changed", "bad_time"}:
         with pytest.raises(p4_store.P4EvidenceWriteConflict):
-            asyncio.run(command)
+            await write(payload)
+    elif case == "concurrent":
+        contender = {**payload, "learning_id": f"{tenant}-contender"}
+        first, second = await asyncio.gather(write(payload), write(contender))
+        assert first == second and first in (payload, contender)
+        expected = [first]
     else:
-        assert asyncio.run(command) == (payload if case == "new" else saved)
-    assert (
-        connection.execute.await_args_list[0].args[0]
-        == "SET TRANSACTION ISOLATION LEVEL READ COMMITTED"
+        assert await write(payload) == (payload if case == "new" else saved)
+        if case == "new":
+            expected = [payload]
+
+    async with soil_db.scope() as conn:
+        rows = await conn.fetch(
+            """SELECT payload FROM soil_learning_attributions
+               WHERE tenant_id=$1 AND outcome_id=$2 ORDER BY learning_id""",
+            tenant,
+            payload["outcome_id"],
+        )
+    assert [json.loads(row["payload"]) for row in rows] == sorted(
+        expected, key=lambda data: data["learning_id"]
     )
-    first_read = connection.fetchrow.await_args_list[0].args
-    assert "FOR UPDATE" in first_read[0] and "tenant_id=$2" in first_read[0]
-    assert json.loads(first_read[-1]) == outcome
-    assert connection.fetchrow.await_count == (2 if case == "new" else 1)
-    if case == "new":
-        assert "ON CONFLICT DO NOTHING" in connection.fetchrow.await_args_list[1].args[0]
-    if case != "owner_changed":
-        assert "WHERE tenant_id=$1 AND outcome_id=$2 LIMIT 2" in connection.fetch.await_args.args[0]
-        assert [x[0] for x in connection.method_calls if x[0] in {"fetchrow", "fetch"}][:2] == [
-            "fetchrow",
-            "fetch",
-        ]
