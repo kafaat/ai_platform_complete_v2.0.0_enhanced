@@ -118,12 +118,20 @@ async def get_current_hydraulic(pool, tenant_id, field_id):
             return decode_jsonb_object(row["payload"]) if row else None
 
 
+class WaterEvidenceConflict(ValueError):
+    """A water sample identity is already bound to different evidence."""
+
+
 async def save_water(pool, s, p):
+    """Persist the sample and its derived profile atomically; preserve exact replays."""
+    if (p.tenant_id, p.field_id, p.source_id, p.sample_id, p.effective_at) != (
+        s.tenant_id, s.field_id, s.source_id, s.sample_id, s.sampled_at
+    ):
+        raise WaterEvidenceConflict("water profile does not reference its sample")
     async with pool.acquire() as c:
         async with c.transaction():
             await _tenant(c, s.tenant_id)
-            await c.execute(
-                "INSERT INTO irrigation_water_samples(sample_id,tenant_id,field_id,source_id,sampled_at,approved,payload) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb) ON CONFLICT(sample_id) DO NOTHING",
+            sample_args = (
                 s.sample_id,
                 s.tenant_id,
                 s.field_id,
@@ -133,8 +141,24 @@ async def save_water(pool, s, p):
                 json.dumps(s.model_dump(mode="json")),
             )
             row = await c.fetchrow(
-                """INSERT INTO irrigation_water_profiles(water_profile_id,tenant_id,field_id,source_id,sample_id,payload,effective_at)
-       VALUES($1,$2,$3,$4,$5,$6::jsonb,$7) ON CONFLICT(tenant_id,sample_id) DO UPDATE SET payload=EXCLUDED.payload RETURNING payload""",
+                """INSERT INTO irrigation_water_samples
+                   (sample_id,tenant_id,field_id,source_id,sampled_at,approved,payload)
+                   VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)
+                   ON CONFLICT(sample_id) DO NOTHING RETURNING payload""",
+                *sample_args,
+            )
+            if row is None:
+                # Separate statement observes a concurrent winner at READ COMMITTED.
+                row = await c.fetchrow(
+                    """SELECT payload FROM irrigation_water_samples
+                       WHERE sample_id=$1 AND tenant_id=$2 AND field_id IS NOT DISTINCT FROM $3::text
+                         AND source_id=$4 AND sampled_at=$5 AND approved=$6 AND payload=$7::jsonb
+                       FOR SHARE""",
+                    *sample_args,
+                )
+            if row is None:
+                raise WaterEvidenceConflict("water sample identity unavailable")
+            profile_args = (
                 p.profile_id,
                 p.tenant_id,
                 p.field_id,
@@ -143,15 +167,89 @@ async def save_water(pool, s, p):
                 json.dumps(p.model_dump(mode="json")),
                 p.effective_at,
             )
+            row = await c.fetchrow(
+                """INSERT INTO irrigation_water_profiles
+                   (water_profile_id,tenant_id,field_id,source_id,sample_id,payload,effective_at)
+                   VALUES($1,$2,$3,$4,$5,$6::jsonb,$7)
+                   ON CONFLICT DO NOTHING RETURNING payload""",
+                *profile_args,
+            )
+            if row is None:
+                # The builder generates a fresh ID; compare everything except that ID.
+                row = await c.fetchrow(
+                    """SELECT payload FROM irrigation_water_profiles
+                       WHERE tenant_id=$1 AND field_id IS NOT DISTINCT FROM $2::text
+                         AND source_id=$3 AND sample_id=$4 AND effective_at=$6
+                         AND payload->>'profile_id'=water_profile_id
+                         AND (payload - 'profile_id')=($5::jsonb - 'profile_id')""",
+                    *profile_args[1:],
+                )
+            if row is None:
+                raise WaterEvidenceConflict("water profile differs from stored evidence")
             return decode_jsonb_object(row["payload"])
 
 
+async def get_water_profile(pool, tenant_id, source_id):
+    """Consume the latest profile only when it reproduces its scoped owner sample."""
+    from p1_products import build_water_profile
+    from pydantic import ValidationError
+
+    from shared.contracts.soil import IrrigationWaterSample
+
+    async with pool.acquire() as c:
+        async with c.transaction():
+            await _tenant(c, tenant_id)
+            row = await c.fetchrow(
+                """SELECT p.water_profile_id,p.tenant_id,p.field_id,p.source_id,p.sample_id,
+                          p.effective_at,p.payload,s.payload AS sample_payload,s.approved AS sample_approved
+                   FROM irrigation_water_profiles p
+                   LEFT JOIN irrigation_water_samples s
+                     ON s.sample_id=p.sample_id AND s.tenant_id=p.tenant_id
+                     AND s.field_id IS NOT DISTINCT FROM p.field_id
+                     AND s.source_id=p.source_id AND s.sampled_at=p.effective_at
+                   WHERE p.tenant_id=$1 AND p.source_id=$2
+                   ORDER BY p.created_at DESC,p.water_profile_id DESC LIMIT 1""",
+                tenant_id,
+                source_id,
+            )
+    if row is None:
+        return None
+    try:
+        sample = IrrigationWaterSample.model_validate(decode_jsonb_object(row["sample_payload"]))
+        if (
+            sample.tenant_id,
+            sample.field_id,
+            sample.source_id,
+            sample.sample_id,
+            sample.sampled_at,
+            sample.approved,
+        ) != (
+            row["tenant_id"],
+            row["field_id"],
+            row["source_id"],
+            row["sample_id"],
+            row["effective_at"],
+            row["sample_approved"],
+        ):
+            raise WaterEvidenceConflict("water sample metadata mismatch")
+        expected = build_water_profile(sample).model_copy(
+            update={"profile_id": row["water_profile_id"]}
+        ).model_dump(mode="json")
+        payload = decode_jsonb_object(row["payload"])
+        if payload != expected:
+            raise WaterEvidenceConflict("water profile differs from owner sample")
+    except (ValidationError, TypeError) as exc:
+        raise WaterEvidenceConflict("water sample evidence invalid") from exc
+    return payload
+
+
 async def get_latest(pool, tenant_id, table, field, field_id):
+    if (table, field) == ("irrigation_water_profiles", "source_id"):
+        return await get_water_profile(pool, tenant_id, field_id)
     allowed = {
         ("soil_spatial_products", "field_id"): "payload",
         ("soil_sampling_plans", "field_id"): "payload",
         ("soil_hydraulic_profiles", "field_id"): "payload",
-        ("irrigation_water_profiles", "source_id"): "payload",
     }
     column = allowed.get((table, field))
     if not column:

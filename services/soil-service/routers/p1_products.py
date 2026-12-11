@@ -132,11 +132,14 @@ async def water_sample(payload: IrrigationWaterSample, x_agent_token: str = Head
     t = tenant()
     if payload.tenant_id != t:
         raise HTTPException(403, "tenant mismatch")
-    if payload.field_id:
-        await main._require_field_tenant(payload.field_id)
+    if payload.field_id and await main._require_field_tenant(payload.field_id) != t:
+        raise HTTPException(403, "field ownership unverified")
     if not main._pool:
         raise HTTPException(503, "database unavailable")
-    return await p1_store.save_water(main._pool, payload, build_water_profile(payload))
+    try:
+        return await p1_store.save_water(main._pool, payload, build_water_profile(payload))
+    except p1_store.WaterEvidenceConflict as exc:
+        raise HTTPException(409, "water evidence identity unavailable") from exc
 
 
 @router.get("/v1/fields/{field_id}/soil/soilgrids-spatial")
@@ -184,9 +187,12 @@ async def current_water(source_id: str, x_agent_token: str = Header(None)):
     t = tenant()
     if not main._pool:
         raise HTTPException(503, "database unavailable")
-    out = await p1_store.get_latest(
-        main._pool, t, "irrigation_water_profiles", "source_id", source_id
-    )
+    try:
+        out = await p1_store.get_latest(
+            main._pool, t, "irrigation_water_profiles", "source_id", source_id
+        )
+    except p1_store.WaterEvidenceConflict as exc:
+        raise HTTPException(503, "stored water evidence invalid") from exc
     if not out:
         raise HTTPException(404, "irrigation water profile not found")
     return out
