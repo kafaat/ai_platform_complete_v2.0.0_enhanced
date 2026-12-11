@@ -46,7 +46,7 @@ interface FieldAiContextPack {
 
 // نموذج ذكاء قابل للاختيار (يأتي من كتالوج AI_MODELS عبر /api/v1/ai/models).
 interface AiModel { id: string; label: string }
-interface AiModelsCatalog { provider?: string; default_model?: string | null; available?: boolean; models?: AiModel[] }
+interface AiModelsCatalog { default_model?: string | null; available?: boolean; models?: AiModel[] }
 interface AiEvidenceSource { key: string; label_ar?: string; available?: boolean; count?: number; held_count?: number; result_status?: string }
 // شفافيّة الـHarness (V55 المرحلة ٥): ماذا يرى الوكيل، قدراته، أدواته، وموافقاته.
 interface HarnessToolCall { tool?: string; outcome?: string; risk?: string; requires_approval?: boolean; reason?: string; data?: Record<string, unknown> | null }
@@ -471,24 +471,32 @@ function AdvisorConversation() {
     return () => { alive = false; };
   }, [activeFieldId]);
 
-  // ── منتقي نموذج الذكاء (كتالوج .env عبر مزوّد موحَّد: محلّيّ/Anthropic/OpenRouter) ──
-  // يُجلب من /api/v1/ai/models؛ المختار يُحفظ محلّيّاً ويُرسَل مع كلّ طلب (يُتحقَّق
-  // خادميّاً مقابل قائمة السماح). عند تعذّر الجلب نخفي المنتقي ونكمل بالافتراضيّ.
-  const [aiModels, setAiModels] = useState<AiModel[]>([]);
-  const [selectedModel, setSelectedModel] = useState<string>(() => {
+  // الكتالوج يصف تهيئة المزوّد. لا يُرسل تفضيل محفوظ حتى يؤكّده الكتالوج الحاليّ.
+  const [configuredCatalog, setConfiguredCatalog] = useState<{ models: AiModel[]; defaultModel?: string }>();
+  const [preferredModel, setPreferredModel] = useState<string>(() => {
     try { return localStorage.getItem(MODEL_STORE_KEY) || ''; } catch { return ''; }
   });
+  const aiModels = configuredCatalog?.models ?? [];
+  const requestedModel = aiModels.find(model => model.id === preferredModel)?.id;
+  const selectedModel = requestedModel ?? configuredCatalog?.defaultModel ?? '';
   useEffect(() => {
     let alive = true;
     kongApi.get('/api/v1/ai/models')
       .then(r => {
         if (!alive) return;
-        const data = r.data as AiModelsCatalog;
-        const list = Array.isArray(data.models) ? data.models : [];
-        setAiModels(list);
-        setSelectedModel(prev => {
-          if (prev && list.some(m => m.id === prev)) return prev;
-          return data.default_model || (list[0]?.id ?? '');
+        const data = r.data as AiModelsCatalog | null;
+        if (data?.available !== true || !Array.isArray(data.models)) return;
+        const models = new Map<string, AiModel>();
+        for (const model of data.models) {
+          if (typeof model?.id === 'string' && model.id.length > 0 && model.id.length <= 128 &&
+              model.id === model.id.trim() && typeof model.label === 'string' && model.label.trim()) {
+            models.set(model.id, model);
+          }
+        }
+        setConfiguredCatalog({
+          models: [...models.values()],
+          defaultModel: typeof data.default_model === 'string' && models.has(data.default_model)
+            ? data.default_model : undefined,
         });
       })
       .catch(() => { /* الكتالوج غير متاح ⇒ نكمل بالنموذج الافتراضيّ خادميّاً */ });
@@ -506,10 +514,14 @@ function AdvisorConversation() {
       .catch(() => { if (alive) setAdvisorReach('down'); });
     return () => { alive = false; };
   }, []);
-  const onPickModel = useCallback((id: string) => {
-    setSelectedModel(id);
-    try { localStorage.setItem(MODEL_STORE_KEY, id); } catch { /* تجاهل تعذّر التخزين */ }
-  }, []);
+  const onPickModel = (id: string) => {
+    if (id && !aiModels.some(model => model.id === id)) return;
+    setPreferredModel(id);
+    try {
+      if (id) localStorage.setItem(MODEL_STORE_KEY, id);
+      else localStorage.removeItem(MODEL_STORE_KEY);
+    } catch { /* تجاهل تعذّر التخزين */ }
+  };
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior:'smooth' }); }, [messages]);
 
@@ -530,7 +542,7 @@ function AdvisorConversation() {
         field_id: activeFieldId || undefined,
         language: 'ar',
         final_k: 5,
-        model: selectedModel || undefined,
+        ...(requestedModel ? { model: requestedModel } : {}),
       }, { timeout: 120_000 });
 
       const data = res.data as AiChatResponse;
@@ -575,7 +587,7 @@ function AdvisorConversation() {
 
     setLoading(false);
     setTimeout(() => inputRef.current?.focus(), 100);
-  }, [loading, activeFieldId, selectedModel]);
+  }, [loading, activeFieldId, requestedModel]);
 
   const clear = () => {
     setMessages([WELCOME]);
@@ -633,6 +645,7 @@ function AdvisorConversation() {
                 className="appearance-none text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg pr-7 pl-6 py-1.5 max-w-[150px] focus:ring-2 focus:ring-violet-300 focus:border-transparent cursor-pointer"
                 dir="rtl"
               >
+                {!configuredCatalog?.defaultModel && <option value="">افتراضي الخادم</option>}
                 {aiModels.map(m => (
                   <option key={m.id} value={m.id}>{m.label}</option>
                 ))}

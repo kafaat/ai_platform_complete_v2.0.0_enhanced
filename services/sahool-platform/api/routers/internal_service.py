@@ -77,6 +77,7 @@ async def internal_field_state(
     ),
     request: Request = None,
     _: None = Depends(_require_service_token),
+    replay_authorization: bool = False,
 ):
     """الحالة القانونيّة للحقل لقنوات الخدمة (supervisor→guardrails).
 
@@ -97,7 +98,7 @@ async def internal_field_state(
 
     # W0-05 (fields-5): the shared token says "a service"; the assertion says which tenant.
     await asyncio.to_thread(verify_platform_internal_tenant, request, tenant_id)
-    if engine_proposals:
+    if engine_proposals and not replay_authorization:
         return {"engine_proposals": await _stored_engine_proposals(tenant_id, field_id)}
     try:
         # The recomputed projection commits before the canonical state is composed: composing
@@ -106,6 +107,23 @@ async def internal_field_state(
             lambda: platform_runtime.tenant_connection(_ServiceUser(tenant_id))
         ) as conn:
             await platform_runtime._assert_field_in_tenant(conn, field_id)
+            if replay_authorization:
+                # A saved advisory still requires current field access. This path must
+                # leave the projection unchanged and only read policy for voice replay.
+                scope: dict[str, object] = {
+                    "status": "authorized",
+                    "field_id": field_id,
+                    "tenant_id": tenant_id,
+                }
+                if ai_context is True:
+                    from core.ai_policy_envelope import (
+                        build_ai_policy_envelope,
+                        load_tenant_ai_policy_row,
+                    )
+
+                    policy_row = await load_tenant_ai_policy_row(conn, tenant_id)
+                    scope["ai_policy_envelope"] = build_ai_policy_envelope(tenant_id, policy_row)
+                return scope
             result = await recompute_field_state(conn, field_id)
             need_canonical = canonical or twin or bool(learning_model_id)
             canonical_state = (

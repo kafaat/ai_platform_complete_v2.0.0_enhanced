@@ -261,7 +261,7 @@
         },
         {
           "function": "healthz",
-          "line": 268,
+          "line": 236,
           "method": "GET",
           "module": "services/ai_agronomist/main.py",
           "path": "/healthz",
@@ -389,7 +389,7 @@
         },
         {
           "function": "healthz",
-          "line": 219,
+          "line": 224,
           "method": "GET",
           "module": "services/rag-retrieval/main.py",
           "path": "/healthz",
@@ -508,7 +508,7 @@
         },
         {
           "function": "metrics",
-          "line": 495,
+          "line": 466,
           "method": "GET",
           "module": "services/ai_agronomist/main.py",
           "path": "/metrics",
@@ -556,7 +556,7 @@
         },
         {
           "function": "metrics",
-          "line": 224,
+          "line": 229,
           "method": "GET",
           "module": "services/rag-retrieval/main.py",
           "path": "/metrics",
@@ -643,7 +643,7 @@
         },
         {
           "function": "readyz",
-          "line": 514,
+          "line": 523,
           "method": "GET",
           "module": "services/ai_agronomist/main.py",
           "path": "/readyz",
@@ -771,7 +771,7 @@
         },
         {
           "function": "readyz",
-          "line": 274,
+          "line": 290,
           "method": "GET",
           "module": "services/rag-retrieval/main.py",
           "path": "/readyz",
@@ -1109,7 +1109,7 @@
         },
         {
           "function": "ingest",
-          "line": 308,
+          "line": 330,
           "method": "POST",
           "module": "services/rag-retrieval/main.py",
           "path": "/v1/ingest",
@@ -1171,7 +1171,7 @@
       "registrations": [
         {
           "function": "query",
-          "line": 562,
+          "line": 574,
           "method": "POST",
           "module": "services/ai_agronomist/main.py",
           "path": "/v1/query",
@@ -1202,7 +1202,7 @@
         },
         {
           "function": "recommend",
-          "line": 610,
+          "line": 628,
           "method": "POST",
           "module": "services/ai_agronomist/main.py",
           "path": "/v1/recommend",
@@ -1215,7 +1215,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1161,
-  "route_inventory_sha256": "66e54b879ac824471d7787ad0a6c8ea46b6360641b3f317d80af521c3c4a4588",
+  "route_inventory_sha256": "33f19c247728d0986424e7dc3a5315752996ececfb286ec821e1bd070d149d1d",
   "runtime_verified": false,
   "schema_version": 1
 }

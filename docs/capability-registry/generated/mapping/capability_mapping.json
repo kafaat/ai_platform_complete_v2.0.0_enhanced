@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8055,
+    "files_scanned": 8061,
     "files_by_kind": {
-      "backend": 1335,
+      "backend": 1336,
       "database": 388,
       "governance": 92,
       "mobile": 427,
-      "other": 2303,
-      "tests": 2896,
+      "other": 2304,
+      "tests": 2900,
       "web": 614
     },
-    "unmapped_artifacts": 3843,
+    "unmapped_artifacts": 3848,
     "ambiguous_artifacts": 279,
     "files_by_reading": {
-      "python_functional": 4409,
+      "python_functional": 4415,
       "raw": 3646
     },
-    "test_dependency_files": 2228,
-    "test_dependency_edges": 6219,
-    "test_dependency_bounded_files": 1296,
+    "test_dependency_files": 2232,
+    "test_dependency_edges": 6237,
+    "test_dependency_bounded_files": 1299,
     "test_dependency_unresolved_relations": 600
   },
   "capabilities": [
@@ -13690,7 +13690,7 @@
           "score": 20
         },
         {
-          "value": "/internal/events/ai-advice @ services/sahool-platform/api/routers/internal_service.py:196",
+          "value": "/internal/events/ai-advice @ services/sahool-platform/api/routers/internal_service.py:214",
           "score": 20
         },
         {
@@ -13761,7 +13761,7 @@
           "score": 20
         },
         {
-          "value": "ai_agronomist.plan_soil_sampling @ services/sahool-platform/api/routers/internal_service.py:313",
+          "value": "ai_agronomist.plan_soil_sampling @ services/sahool-platform/api/routers/internal_service.py:331",
           "score": 20
         },
         {
@@ -28888,19 +28888,19 @@
       "database": [],
       "events": [
         {
-          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:251",
+          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:262",
           "score": 9
         },
         {
-          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:352",
+          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:363",
           "score": 9
         },
         {
-          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:656",
+          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:691",
           "score": 9
         },
         {
-          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1272",
+          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1270",
           "score": 9
         }
       ],
@@ -31895,19 +31895,19 @@
           "score": 20
         },
         {
-          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:251",
+          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:262",
           "score": 12
         },
         {
-          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:352",
+          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:363",
           "score": 12
         },
         {
-          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:656",
+          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:691",
           "score": 12
         },
         {
-          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1272",
+          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1270",
           "score": 12
         },
         {
@@ -39696,6 +39696,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/ai_agronomist/advisor_request.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/ai_agronomist/advisory_contract.py",
       "kind": "backend"
     },
@@ -46353,6 +46357,22 @@
     },
     {
       "path": "tests_v9/test_advisor_generation_scope.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_advisor_lab_inputs.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_advisor_rag_readiness_observation.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_advisor_request_budget.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_advisor_request_replay.py",
       "kind": "tests"
     },
     {
@@ -75592,12 +75612,12 @@
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 43
+          "line": 44
         },
         {
           "source": "services/sahool-platform/api/routers/weather.py",
           "kind": "import",
-          "line": 43
+          "line": 44
         }
       ],
       "unresolved": []
@@ -75717,7 +75737,7 @@
         {
           "source": "scripts/weather_runtime_smoke.py",
           "kind": "import",
-          "line": 131
+          "line": 132
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
@@ -75732,12 +75752,12 @@
         {
           "source": "services/weather-service/cache.py",
           "kind": "loader",
-          "line": 146
+          "line": 147
         },
         {
           "source": "services/weather-service/cache.py",
           "kind": "source_read",
-          "line": 147
+          "line": 148
         }
       ],
       "unresolved": []
@@ -80909,6 +80929,37 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_advisor_lab_inputs.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "shared/ai/reference_approvals.py",
+          "kind": "import",
+          "line": 11
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_advisor_rag_readiness_observation.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/ai_agronomist/__init__.py",
+          "kind": "import",
+          "line": 8
+        },
+        {
+          "source": "services/ai_agronomist/main.py",
+          "kind": "import",
+          "line": 8
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_advisor_read_tools_honour_arguments_f4.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -80932,6 +80983,67 @@
           "source": "services/ai_agronomist/tool_governance.py",
           "kind": "import",
           "line": 20
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_advisor_request_budget.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/ai_agronomist/__init__.py",
+          "kind": "import",
+          "line": 12
+        },
+        {
+          "source": "services/ai_agronomist/ai_evidence_runtime.py",
+          "kind": "import",
+          "line": 12
+        },
+        {
+          "source": "services/ai_agronomist/main.py",
+          "kind": "import",
+          "line": 14
+        },
+        {
+          "source": "services/ai_agronomist/tool_loop.py",
+          "kind": "import",
+          "line": 13
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_advisor_request_replay.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/ai_agronomist/__init__.py",
+          "kind": "import",
+          "line": 12
+        },
+        {
+          "source": "services/ai_agronomist/advisor_request.py",
+          "kind": "import",
+          "line": 12
+        },
+        {
+          "source": "services/ai_agronomist/agent_stores.py",
+          "kind": "import",
+          "line": 14
+        },
+        {
+          "source": "services/ai_agronomist/ai_evidence_runtime.py",
+          "kind": "import",
+          "line": 13
+        },
+        {
+          "source": "services/ai_agronomist/main.py",
+          "kind": "import",
+          "line": 12
         }
       ],
       "unresolved": []
@@ -81141,8 +81253,10 @@
     },
     {
       "test": "tests_v9/test_agent_audit_store_bounds.py",
-      "bounded": true,
-      "unbounded_reasons": [],
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper"
+      ],
       "edges": [
         {
           "source": "services/ai_agronomist/__init__.py",
@@ -81153,6 +81267,11 @@
           "source": "services/ai_agronomist/agent_stores.py",
           "kind": "import",
           "line": 22
+        },
+        {
+          "source": "tests_v9/redis_txn_double.py",
+          "kind": "import",
+          "line": 23
         }
       ],
       "unresolved": []
@@ -81371,12 +81490,12 @@
         {
           "source": "services/ai_agronomist/__init__.py",
           "kind": "import",
-          "line": 14
+          "line": 16
         },
         {
           "source": "services/ai_agronomist/ai_evidence_runtime.py",
           "kind": "import",
-          "line": 14
+          "line": 16
         }
       ],
       "unresolved": []
@@ -81496,17 +81615,17 @@
         {
           "source": "services/ai_agronomist/__init__.py",
           "kind": "import",
-          "line": 34
+          "line": 35
         },
         {
           "source": "services/ai_agronomist/ai_generation.py",
           "kind": "import",
-          "line": 34
+          "line": 35
         },
         {
           "source": "services/ai_agronomist/main.py",
           "kind": "import",
-          "line": 152
+          "line": 74
         }
       ],
       "unresolved": []
@@ -81629,7 +81748,7 @@
         {
           "source": "services/ai_agronomist/main.py",
           "kind": "import",
-          "line": 287
+          "line": 333
         },
         {
           "source": "services/ai_agronomist/tool_loop.py",
@@ -81781,9 +81900,24 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/ai_agronomist/__init__.py",
+          "kind": "import",
+          "line": 10
+        },
+        {
           "source": "services/ai_agronomist/ai_evidence_runtime.py",
-          "kind": "source_read",
-          "line": 17
+          "kind": "import",
+          "line": 10
+        },
+        {
+          "source": "services/ai_agronomist/ai_generation.py",
+          "kind": "import",
+          "line": 11
+        },
+        {
+          "source": "services/ai_agronomist/main.py",
+          "kind": "import",
+          "line": 12
         }
       ],
       "unresolved": []
@@ -81952,17 +82086,17 @@
         {
           "source": "services/ai_agronomist/__init__.py",
           "kind": "import",
-          "line": 16
+          "line": 17
         },
         {
           "source": "services/ai_agronomist/ai_generation.py",
           "kind": "import",
-          "line": 16
+          "line": 17
         },
         {
           "source": "services/ai_agronomist/tool_loop.py",
           "kind": "import",
-          "line": 17
+          "line": 18
         }
       ],
       "unresolved": []
@@ -82065,7 +82199,7 @@
         {
           "source": "scripts/ci/ai_rag_live_certification.py",
           "kind": "loader",
-          "line": 22
+          "line": 23
         },
         {
           "source": "scripts/ci/ai_rag_live_certification.py",
@@ -82075,37 +82209,37 @@
         {
           "source": "services/ai_agronomist/__init__.py",
           "kind": "import",
-          "line": 322
+          "line": 352
         },
         {
           "source": "services/ai_agronomist/ai_evidence_runtime.py",
           "kind": "import",
-          "line": 322
+          "line": 352
         },
         {
           "source": "services/ai_agronomist/ai_generation.py",
           "kind": "import",
-          "line": 323
+          "line": 353
         },
         {
           "source": "services/ai_agronomist/main.py",
           "kind": "import",
-          "line": 324
+          "line": 354
         },
         {
           "source": "shared/ai/structured_advisory.py",
           "kind": "import",
-          "line": 325
+          "line": 355
         },
         {
           "source": "tests_v9/test_b6m4_structured_advisory.py",
           "kind": "import",
-          "line": 326
+          "line": 356
         },
         {
           "source": "tests_v9/test_reference_approval_manifest.py",
           "kind": "import",
-          "line": 341
+          "line": 371
         }
       ],
       "unresolved": []
@@ -83257,7 +83391,7 @@
         {
           "source": "services/auth/main.py",
           "kind": "loader",
-          "line": 73
+          "line": 74
         },
         {
           "source": "tests_v9/service_module.py",
@@ -83267,7 +83401,7 @@
       ],
       "unresolved": [
         {
-          "line": 180,
+          "line": 181,
           "call": "spec_from_file_location"
         }
       ]
@@ -83324,7 +83458,7 @@
         {
           "source": "services/auth/main.py",
           "kind": "import",
-          "line": 816
+          "line": 817
         },
         {
           "source": "services/auth/main.py",
@@ -83339,12 +83473,12 @@
         {
           "source": "services/auth/mfa_enrollment.py",
           "kind": "import",
-          "line": 776
+          "line": 777
         },
         {
           "source": "shared/security/access_tokens.py",
           "kind": "import",
-          "line": 464
+          "line": 465
         },
         {
           "source": "tests_v9/service_module.py",
@@ -94108,17 +94242,27 @@
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 77
+          "line": 78
+        },
+        {
+          "source": "services/sahool-platform/api/platform_runtime.py",
+          "kind": "import",
+          "line": 79
+        },
+        {
+          "source": "services/sahool-platform/core/canonical_schemas.py",
+          "kind": "import",
+          "line": 80
         },
         {
           "source": "shared/security/tenant_assertion_headers.py",
           "kind": "import",
-          "line": 42
+          "line": 43
         }
       ],
       "unresolved": [
         {
-          "line": 34,
+          "line": 35,
           "call": "import_module"
         }
       ]
@@ -97877,7 +98021,7 @@
         {
           "source": "scripts/ollama/provision_models.py",
           "kind": "loader",
-          "line": 55
+          "line": 57
         },
         {
           "source": "scripts/ollama/provision_models.py",
@@ -97887,31 +98031,31 @@
         {
           "source": "services/ai_agronomist/ai_generation.py",
           "kind": "loader",
-          "line": 369
+          "line": 453
         },
         {
           "source": "services/ai_agronomist/ai_generation.py",
           "kind": "source_read",
-          "line": 369
+          "line": 453
         },
         {
           "source": "services/sahool-platform/api/ai_provider_config.py",
           "kind": "loader",
-          "line": 370
+          "line": 454
         },
         {
           "source": "services/sahool-platform/api/ai_provider_config.py",
           "kind": "source_read",
-          "line": 370
+          "line": 454
         }
       ],
       "unresolved": [
         {
-          "line": 500,
+          "line": 587,
           "call": "spec_from_file_location"
         },
         {
-          "line": 526,
+          "line": 613,
           "call": "spec_from_file_location"
         }
       ]
@@ -99941,12 +100085,12 @@
         {
           "source": "services/rag-retrieval/reindex_manifest.py",
           "kind": "import",
-          "line": 15
+          "line": 17
         },
         {
           "source": "services/sahool-platform/core/rag/production_qdrant.py",
           "kind": "import",
-          "line": 14
+          "line": 16
         }
       ],
       "unresolved": []
@@ -100516,7 +100660,7 @@
         {
           "source": "services/rag-retrieval/main.py",
           "kind": "loader",
-          "line": 313
+          "line": 310
         },
         {
           "source": "services/rag-retrieval/reindex_manifest.py",
@@ -100536,7 +100680,7 @@
         {
           "source": "tests_v9/service_module.py",
           "kind": "import",
-          "line": 310
+          "line": 308
         }
       ],
       "unresolved": []
@@ -107570,17 +107714,17 @@
         {
           "source": "scripts/ci/unit_skip_inventory_guard.py",
           "kind": "loader",
-          "line": 24
+          "line": 25
         },
         {
           "source": "scripts/ci/unit_skip_inventory_guard.py",
           "kind": "source_read",
-          "line": 20
+          "line": 21
         },
         {
           "source": "tests_v9/test_h51_field_source_binding_pg.py",
           "kind": "source_read",
-          "line": 127
+          "line": 128
         }
       ],
       "unresolved": []

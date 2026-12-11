@@ -12,6 +12,13 @@ const active = vi.hoisted(() => ({ fieldId: 'field-A' }));
 vi.mock('../hooks/useSelectedField', () => ({ useSelectedField: () => active }));
 const dispatchPath = '/api/v1/decision/dispatch/decisions';
 const pendingPath = '/api/ai-agronomist/approvals/pending';
+const modelPath = '/api/v1/ai/models';
+const modelStorageKey = 'sahool.ai.model';
+const modelCatalog = {
+  available: true,
+  default_model: 'local-default',
+  models: [{ id: 'local-default', label: 'Default' }, { id: 'local-second', label: 'Second' }],
+};
 const pending = { id: 'a1', tool: 'test-tool', requested_by: '17', status: 'pending' };
 function session(role: string, tenant = 'A', id = 17) {
   useAuthStore.setState({ user: { role, id, tenant_id: tenant, email: `user${id}@example.invalid` }, tenantId: tenant, isAuthenticated: true, token: 'test-token', isDemoMode: false });
@@ -24,16 +31,74 @@ function show(page: React.ReactNode) {
 function network(onRead: (path: string) => unknown = () => ({})) {
   return vi.spyOn(kongApi, 'get').mockImplementation(async path => ({ data: await onRead(path) }));
 }
-async function ask() {
-  const post = vi.spyOn(kongApi, 'post').mockResolvedValue({ data: { answer_ar: 'جواب', harness: { pending_approvals: [pending] } } });
-  show(<ChatbotPage />);
+function mockChatReply() {
+  return vi.spyOn(kongApi, 'post').mockResolvedValue({ data: { answer_ar: 'جواب', harness: { pending_approvals: [pending] } } });
+}
+async function submitQuestion() {
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'سؤال' } });
   fireEvent.submit(screen.getByRole('textbox').closest('form')!);
   await screen.findByTestId('ai-approval-card');
+}
+async function ask() {
+  const post = mockChatReply();
+  show(<ChatbotPage />);
+  await submitQuestion();
   return post;
 }
 beforeEach(() => { active.fieldId = 'field-A'; session('owner'); Element.prototype.scrollIntoView = vi.fn(); });
 afterEach(() => vi.restoreAllMocks());
+
+describe('advisor model choice', () => {
+  afterEach(() => localStorage.removeItem(modelStorageKey));
+
+  it.each([
+    ['unresolved', () => new Promise(() => undefined)],
+    ['unreachable', () => Promise.reject(new Error('catalog unavailable'))],
+    ['unavailable', () => ({ ...modelCatalog, available: false })],
+    ['missing availability', () => ({ ...modelCatalog, available: undefined })],
+  ] as const)('uses the server default while the model catalog is %s', async (_, readCatalog) => {
+    localStorage.setItem(modelStorageKey, 'local-second');
+    network(path => path === modelPath ? readCatalog() : {});
+    const post = mockChatReply();
+    await act(async () => { show(<ChatbotPage />); });
+    expect(screen.queryByRole('combobox', { name: 'نموذج الذكاء' })).not.toBeInTheDocument();
+    await submitQuestion();
+    expect(post.mock.calls[0][1]).not.toHaveProperty('model');
+  });
+
+  it('uses the server default when the saved preference is absent from the available catalog', async () => {
+    localStorage.setItem(modelStorageKey, 'old-model');
+    network(path => path === modelPath ? modelCatalog : {});
+    const post = mockChatReply();
+    show(<ChatbotPage />);
+    expect(await screen.findByRole('combobox', { name: 'نموذج الذكاء' })).toHaveValue('local-default');
+    await submitQuestion();
+    expect(post.mock.calls[0][1]).not.toHaveProperty('model');
+  });
+
+  it('hides the picker when malformed and duplicate entries leave only one valid option', async () => {
+    localStorage.setItem(modelStorageKey, 'blank-label');
+    network(path => path === modelPath ? {
+      ...modelCatalog,
+      models: [null, { id: 'blank-label', label: ' ' }, modelCatalog.models[0], modelCatalog.models[0]],
+    } : {});
+    const post = mockChatReply();
+    await act(async () => { show(<ChatbotPage />); });
+    expect(screen.queryByRole('combobox', { name: 'نموذج الذكاء' })).not.toBeInTheDocument();
+    await submitQuestion();
+    expect(post.mock.calls[0][1]).not.toHaveProperty('model');
+  });
+
+  it('sends a stored preference after the available catalog confirms it', async () => {
+    localStorage.setItem(modelStorageKey, 'local-second');
+    network(path => path === modelPath ? modelCatalog : {});
+    const post = mockChatReply();
+    show(<ChatbotPage />);
+    expect(await screen.findByRole('combobox', { name: 'نموذج الذكاء' })).toHaveValue('local-second');
+    await submitQuestion();
+    expect(post.mock.calls[0][1]).toMatchObject({ model: 'local-second' });
+  });
+});
 
 describe('advisor workflow', () => {
   it('lets the gateway complete a field question and sends only the selected field identity', async () => {

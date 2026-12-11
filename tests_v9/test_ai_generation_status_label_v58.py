@@ -1,45 +1,76 @@
-"""حارس P1-8 — وسم سبب evidence-only في ردّ الوكيل الزراعيّ.
-
-التدقيق: فشل التوليد كان يُبتلَع ويبقى ``mode="evidence_only"`` بلا تمييز عن التصميم. هذا الحارس
-الساكن (نمط اختبارات ai_evidence_runtime في tests_v9) يؤكّد أنّ الردّ صار يميّز أربع حالات صريحة
-ويُظهرها في الاستجابة — حتى لا يبدو الجواب المُدهوَر (فشل مزوّد) كأنّه evidence-only بالتصميم.
-"""
+"""حارس P1-8 لوسم سبب جواب evidence-only في ردّ المستشار الزراعيّ."""
 
 from __future__ import annotations
 
-from pathlib import Path
+from unittest.mock import AsyncMock
 
+import httpx
 import pytest
+
+from services.ai_agronomist import ai_evidence_runtime as runtime
+from services.ai_agronomist.ai_generation import GenResult
+from services.ai_agronomist.main import AdvisorQuery
 
 pytestmark = pytest.mark.unit
 
-ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "services" / "ai_agronomist" / "ai_evidence_runtime.py"
+TENANT = "00000000-0000-0000-0000-000000000001"
+UNCHECKED_TEXT = "unchecked model text"
 
 
-def _src() -> str:
-    return SRC.read_text(encoding="utf-8")
+@pytest.mark.parametrize(
+    "enabled,policy_allows,model_result,expected,attempted",
+    [
+        (False, True, None, "not_attempted", 0),
+        (True, False, None, "blocked_by_policy", 0),
+        (True, True, None, "attempted_failed", 1),
+        (
+            True,
+            True,
+            GenResult(text=UNCHECKED_TEXT, model="fixture", provider="local"),
+            "suppressed_ungrounded",
+            1,
+        ),
+    ],
+)
+async def test_chat_reports_why_no_generated_answer_was_published(
+    monkeypatch, enabled, policy_allows, model_result, expected, attempted
+):
+    policy = {
+        "version": "v52",
+        "policy_mode": "local_only",
+        "allowed_tools": [],
+        "external_llm_allowed": False,
+        "ai_generation_allowed": policy_allows,
+    }
+    monkeypatch.setattr(
+        runtime,
+        "_fetch_canonical_field_state",
+        AsyncMock(return_value={"ai_context_pack": {"ai_policy_envelope": policy}}),
+    )
+    client = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json={"annotations": []}))
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
+    monkeypatch.setattr(runtime, "_generation_allowed", lambda _: enabled)
+    monkeypatch.setattr(runtime.ai_generation, "resolve_generation", lambda _: None)
+    generate = AsyncMock(return_value=model_result)
+    monkeypatch.setattr(runtime.ai_generation, "generate", generate)
+    monkeypatch.setattr(runtime.tool_loop, "run_tool_calls_in_thread", AsyncMock(return_value={}))
+    monkeypatch.setattr(
+        runtime, "_record_ai_advice_event", AsyncMock(return_value={"status": "recorded"})
+    )
 
+    response = await runtime.build_evidence_response(
+        AdvisorQuery(question="ما قياسات الحقل؟"),
+        endpoint_mode="chat",
+        x_tenant_id=TENANT,
+        save_agent_tool_audit=lambda _: None,
+        save_pending_approval=lambda _: None,
+    )
 
-def test_generation_status_four_states_defined():
-    s = _src()
-    for state in (
-        '"not_attempted"',  # ليس chat / غير مسموح للمستأجِر
-        '"blocked_by_policy"',  # حاصرته بوّابة السياسة (fail-closed بالتصميم)
-        '"attempted_failed"',  # حُوول التوليد وفشل (مُدهوَر) — الحالة الحرِجة
-        '"succeeded"',  # نجح التوليد
-    ):
-        assert state in s, f"حالة توليد ناقصة: {state}"
-
-
-def test_attempted_failed_set_on_none_result():
-    s = _src()
-    # يُضبَط attempted_failed حين يعود التوليد None **بعد المحاولة** (لا يُخلَط بالحصر/عدم المحاولة).
-    assert 'generation_status = "succeeded" if gen is not None else "attempted_failed"' in s
-
-
-def test_generation_status_surfaced_in_response():
-    s = _src()
-    assert '"generation_status": generation_status' in s
-    # الافتراض الصادق: لم يُحاوَل (لا يُدَّعى نجاح ضمنيّ).
-    assert 'generation_status = "not_attempted"' in s
+    assert generate.await_count == attempted
+    assert response["mode"] == "evidence_only"
+    assert response["generation_status"] == expected
+    assert response["generation_surfaced"] is False
+    assert response["generation_provider"] is None
+    assert response["generation_model"] is None
+    assert UNCHECKED_TEXT not in response["answer_ar"]

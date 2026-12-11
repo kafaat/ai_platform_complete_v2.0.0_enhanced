@@ -346,7 +346,7 @@ def test_real_rag_retrieval_quarantine_only_corpus_end_to_end(monkeypatch, _rest
     rag = load_service_main(
         str(ROOT / "services/rag-retrieval"), required_attrs=("_ensure_sparse_index", "search")
     )
-    wire(rag, [chunk("__seed_quarantine__")])
+    wire(rag, [chunk("__seed_quarantine__")], monkeypatch=monkeypatch)
     token = "w0-02-test-agent-token"
     monkeypatch.setenv("SAHOOL_AGENT_TOKEN", token)
     monkeypatch.setattr(runtime, "AGENT_TOKEN", token)

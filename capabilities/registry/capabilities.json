@@ -776,6 +776,7 @@
         "services/soil-service/test_reclamation_economics_owner_link.py",
         "services/soil-service/test_reclamation_economics_readback_witness.py",
         "tests/architecture/test_platform_route_budget_guard.py",
+        "tests_v9/test_advisor_request_budget.py",
         "tests_v9/test_aquifer_budget_live_pg.py",
         "tests_v9/test_aquifer_budget_unit.py",
         "tests_v9/test_brain_hot_budget_ci.py",
@@ -831,7 +832,7 @@
           "path": "migrations/v293_aquifer_budget_authority.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=0, apis=15, tests=19, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=0, apis=15, tests=20, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -3900,7 +3901,7 @@
         "POST /api/v1/fields/{field_id}/prescriptions @ services/sahool-platform/api/routers/prescriptions.py:215",
         "POST /api/v1/gis/cloud-native/phase6/prescriptions/generate @ services/sahool-platform/api/routers/gis_cloud_native.py:747",
         "POST /v1/fields/{field_id}/prescription @ services/raster-service/routers/fields.py:1068",
-        "POST /v1/prescription/export-preview @ services/ai_agronomist/main.py:479"
+        "POST /v1/prescription/export-preview @ services/ai_agronomist/main.py:450"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -5127,7 +5128,7 @@
         "POST /internal/field-tasks/fields/{field_id}/verification-links/{link_id}/assessments @ services/field-management-service/fm_verification.py:156",
         "POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/human-review-events @ services/scout-ingest-service/human_review_api.py:169",
         "POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/treatment-review-events @ services/scout-ingest-service/treatment_review_api.py:175",
-        "POST /v1/approvals/approve @ services/ai_agronomist/main.py:304",
+        "POST /v1/approvals/approve @ services/ai_agronomist/main.py:275",
         "POST /v1/approve/{workflow_id} @ services/guardrails-engine/routers/validation.py:42",
         "POST /v1/decisions/{decision_id}/review @ services/decision-service/main.py:890",
         "POST /v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2526",

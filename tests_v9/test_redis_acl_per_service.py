@@ -463,6 +463,7 @@ _UNKEYED = {
     "multi": [],
     "exec": [],
     "unwatch": [],
+    "waitaof": ["1", "0", "100"],
 }
 _CHANNEL = {"subscribe": ["{c}"], "unsubscribe": ["{c}"], "publish": ["{c}", "acl-probe"]}
 

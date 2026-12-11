@@ -84,6 +84,10 @@ class ApprovalExistsError(Exception):
     """
 
 
+class ApprovalWriteUnconfirmedError(Exception):
+    """Redis did not confirm the outcome of the create transaction."""
+
+
 def _status_is_pending(record: dict[str, Any]) -> bool:
     return str(record.get("status") or "").startswith("pending")
 
@@ -190,7 +194,7 @@ class InMemoryAuditStore:
 
 # ── redis (gated scaffold; fail-safe) ───────────────────────────────────────
 class RedisApprovalStore:
-    """Approvals in Redis: create-once (``SET NX EX``), decisions by WATCH/MULTI/EXEC.
+    """Create and decide approvals with WATCH/MULTI/EXEC.
 
     No Lua: the compose ACL user has no ``EVAL``. A decision keeps the record's remaining TTL
     (``SET ... KEEPTTL XX``, Redis >= 6.0) and moves the id out of the pending set in the same
@@ -206,10 +210,22 @@ class RedisApprovalStore:
         if not aid:
             raise ValueError("approval id required")
         payload = json.dumps(request, ensure_ascii=False)
-        if not self._c.set(_APPROVAL_KEY + aid, payload, nx=True, ex=self._ttl):
+        key = _APPROVAL_KEY + aid
+        with self._c.pipeline(transaction=True) as pipe:
+            pipe.watch(key)
+            if pipe.get(key) is not None:
+                pipe.unwatch()
+                raise ApprovalExistsError(aid)
+            pipe.multi()
+            pipe.set(key, payload, nx=True, ex=self._ttl)
+            if _status_is_pending(request):
+                pipe.sadd(_APPROVAL_PENDING_SET, aid)
+            try:
+                replies = pipe.execute()
+            except Exception as exc:  # noqa: BLE001 — a lost EXEC reply can follow a commit
+                raise ApprovalWriteUnconfirmedError(aid) from exc
+        if not replies or not replies[0]:
             raise ApprovalExistsError(aid)
-        if _status_is_pending(request):
-            self._c.sadd(_APPROVAL_PENDING_SET, aid)
 
     def transition(
         self,
@@ -278,8 +294,11 @@ class RedisAuditStore:
 
     def append(self, record: dict[str, Any]) -> None:
         payload = json.dumps(summarize_audit_record(record), ensure_ascii=False, default=str)
-        self._c.rpush(_AUDIT_LIST, payload)
-        self._c.ltrim(_AUDIT_LIST, -self._max, -1)
+        with self._c.pipeline(transaction=True) as pipe:
+            pipe.multi()
+            pipe.rpush(_AUDIT_LIST, payload)
+            pipe.ltrim(_AUDIT_LIST, -self._max, -1)
+            pipe.execute()
 
     def recent(self, limit: int = 100) -> list[dict[str, Any]]:
         raw = self._c.lrange(_AUDIT_LIST, -max(0, limit), -1) or []
@@ -293,7 +312,7 @@ def _production_mode() -> bool:
     }
 
 
-def _redis_client_or_none() -> Any | None:
+def _redis_client_or_none(*, socket_timeout: float = 1.0) -> Any | None:
     backend = os.getenv("SAHOOL_AGENT_STORE_BACKEND", "memory").strip().lower()
     if backend != "redis":
         allow_mem = os.getenv("SAHOOL_ALLOW_INMEMORY_AGENT_STORE", "").strip().lower() in {
@@ -320,7 +339,7 @@ def _redis_client_or_none() -> Any | None:
     try:
         import redis
 
-        client = redis.from_url(url, socket_connect_timeout=1, socket_timeout=1)
+        client = redis.from_url(url, socket_connect_timeout=1, socket_timeout=socket_timeout)
         client.ping()
         return client
     except Exception as exc:  # noqa: BLE001 — خارج الإنتاج: أيّ خلل ⇒ سقوط آمن للذاكرة
@@ -364,3 +383,86 @@ def build_audit_store() -> AuditStore:
 
 def store_backend_name() -> str:
     return "redis" if _redis_client_or_none() is not None else "memory"
+
+
+_ADVISOR_REQUEST_KEY = "sahool:agent:request:"
+_ADVISOR_RESPONSE_TTL_S = 30 * 24 * 3600
+_ADVISOR_AOF_TIMEOUT_MS = 2000
+
+
+class AdvisorRequestConflict(Exception):
+    """The same authenticated caller already used this key for another payload."""
+
+
+class AdvisorRequestUnconfirmed(Exception):
+    """The reservation exists but no completed response is available to replay."""
+
+
+class RedisAdvisorRequestStore:
+    """Persist a claim before sending work to services that can commit independently.
+
+    Only the response expires. A retry must never open the claim again, including
+    after a timeout or cancellation when an owner may have committed its work.
+    """
+
+    def __init__(self, client: Any) -> None:
+        self._client = client
+
+    @staticmethod
+    def binding(
+        tenant_id: str, user_id: str, external_key: str, mode: str, body: dict[str, Any]
+    ) -> tuple[str, str]:
+        scope = json.dumps([tenant_id, user_id, external_key]).encode()
+        payload = json.dumps([mode, body], sort_keys=True, separators=(",", ":"), allow_nan=False)
+        key = _ADVISOR_REQUEST_KEY + hashlib.sha256(scope).hexdigest()
+        return key, hashlib.sha256(payload.encode()).hexdigest()
+
+    def _durable_set(self, key: str, value: str | bytes, **options: Any) -> bool:
+        # WAITAOF uses the current connection's write offset. Send both commands
+        # as one batch so any reconnect retries SET together with its acknowledgement.
+        with self._client.pipeline(transaction=False) as pipe:
+            pipe.set(key, value, **options)
+            pipe.execute_command("WAITAOF", 1, 0, _ADVISOR_AOF_TIMEOUT_MS)
+            written, (local, _) = pipe.execute()
+        if written and local != 1:
+            raise RuntimeError("advisor request ledger write was not confirmed on disk")
+        return bool(written)
+
+    def _read_digest(self, key: str) -> str | None:
+        value = self._client.get(key)
+        return value.decode("ascii") if isinstance(value, bytes) else value
+
+    def claim(self, key: str, digest: str) -> dict[str, Any] | None:
+        stored_digest = self._read_digest(key)
+        if stored_digest is None:
+            if self._durable_set(key, digest, nx=True):
+                return None
+            stored_digest = self._read_digest(key)
+            if stored_digest is None:
+                raise RuntimeError("advisor request reservation disappeared")
+        if stored_digest != digest:
+            raise AdvisorRequestConflict
+        response_key = f"{key}:response"
+        raw = self._client.get(response_key)
+        if raw is None:
+            raise AdvisorRequestUnconfirmed
+        response = json.loads(raw)
+        if not isinstance(response, dict):
+            raise RuntimeError("invalid advisor request response")
+        # GET can see the first response while its writer is still waiting for AOF.
+        # Confirm it on this connection too, keeping the original expiry.
+        if not self._durable_set(response_key, raw, xx=True, keepttl=True):
+            raise AdvisorRequestUnconfirmed
+        return response
+
+    def complete(self, key: str, digest: str, response: dict[str, Any]) -> None:
+        payload = json.dumps(response, ensure_ascii=False, allow_nan=False)
+        if self._read_digest(key) != digest:
+            raise RuntimeError("advisor request reservation changed")
+        if not self._durable_set(f"{key}:response", payload, nx=True, ex=_ADVISOR_RESPONSE_TTL_S):
+            raise RuntimeError("advisor request response already exists")
+
+
+def build_advisor_request_store() -> RedisAdvisorRequestStore | None:
+    client = _redis_client_or_none(socket_timeout=3.0)
+    return RedisAdvisorRequestStore(client) if client is not None else None

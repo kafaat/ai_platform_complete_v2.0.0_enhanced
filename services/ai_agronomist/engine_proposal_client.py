@@ -12,6 +12,7 @@ Feature flag ``SAHOOL_ADVISOR_ENGINE_PROPOSALS`` — OFF by default; read at cal
 
 from __future__ import annotations
 
+import asyncio
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -182,6 +183,7 @@ async def fetch_engine_proposals(
     sign: Callable[[str, str, str], dict[str, str] | None],
     voice_read_only: bool = False,
     now: datetime | None = None,
+    deadline: float | None = None,
 ) -> dict:
     """Stored proposals for the chat response. Read-only; empty with reason codes otherwise."""
     if not flag_enabled():
@@ -201,13 +203,18 @@ async def fetch_engine_proposals(
         return _envelope(
             tenant_id, field_id, enabled=True, reason_codes=["platform_credentials_unavailable"]
         )
+    timeout_s = 10.0
+    if deadline is not None:
+        timeout_s = min(timeout_s, deadline - asyncio.get_running_loop().time())
     try:
-        async with httpx.AsyncClient() as client:
+        if timeout_s <= 0:
+            raise TimeoutError
+        async with asyncio.timeout(timeout_s), httpx.AsyncClient() as client:
             resp = await client.get(
                 platform_url.rstrip("/") + path,
                 params={"tenant_id": tenant_id, "engine_proposals": "true"},
                 headers={"X-Agent-Token": agent_token, **signed},
-                timeout=10.0,
+                timeout=timeout_s,
             )
         if resp.status_code >= 400:
             raise httpx.HTTPStatusError("owner", request=resp.request, response=resp)

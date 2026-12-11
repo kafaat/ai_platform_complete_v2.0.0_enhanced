@@ -73,73 +73,73 @@
           "evidence": [
             {
               "path": "services/sahool-platform/api/main.py",
-              "line": 888,
+              "line": 684,
               "needle": "rkey = f\"sahool:ratelimit:{key}\"",
               "why": "key ratelimit"
             },
             {
               "path": "services/sahool-platform/api/main.py",
-              "line": 890,
-              "needle": "n = _RATE_REDIS.incr(rkey)",
+              "line": 686,
+              "needle": "n = _RATE_REDIS.execute_command(\"INCR\", rkey)",
               "why": "INCR"
             },
             {
               "path": "services/sahool-platform/api/main.py",
-              "line": 892,
+              "line": 688,
               "needle": "_RATE_REDIS.expire(rkey, 60)",
               "why": "EXPIRE"
             },
             {
               "path": "services/sahool-platform/api/main.py",
-              "line": 894,
+              "line": 690,
               "needle": "ttl = _RATE_REDIS.ttl(rkey)",
               "why": "TTL"
             },
             {
               "path": "services/sahool-platform/api/main.py",
-              "line": 871,
+              "line": 667,
               "needle": "client.ping()",
               "why": "PING at startup"
             },
             {
               "path": "services/sahool-platform/api/routers/weather.py",
-              "line": 56,
+              "line": 63,
               "needle": "_WEATHER_REDIS_KEY_PREFIX = \"sahool:weather:tile\"",
               "why": "key weather tile cache (opt-in SAHOOL_WEATHER_CACHE_BACKEND=redis)"
             },
             {
               "path": "services/sahool-platform/api/routers/weather.py",
-              "line": 69,
+              "line": 76,
               "needle": "_WEATHER_RATE_REDIS_KEY_PREFIX = \"sahool:weather:rate\"",
               "why": "key weather rate limit"
             },
             {
               "path": "services/sahool-platform/api/routers/weather.py",
-              "line": 239,
+              "line": 249,
               "needle": "raw = await client.get(_redis_cache_key(key))",
               "why": "GET"
             },
             {
               "path": "services/sahool-platform/api/routers/weather.py",
-              "line": 271,
+              "line": 281,
               "needle": "await client.setex(_redis_cache_key(key)",
               "why": "SETEX"
             },
             {
               "path": "services/sahool-platform/api/routers/weather.py",
-              "line": 561,
-              "needle": "count = int(await client.incr(key))",
+              "line": 489,
+              "needle": "count = int(await client.execute_command(\"INCR\", key))",
               "why": "INCR"
             },
             {
               "path": "services/sahool-platform/api/routers/weather.py",
-              "line": 563,
+              "line": 491,
               "needle": "await client.expire(key, int(window_s))",
               "why": "EXPIRE"
             },
             {
               "path": "services/sahool-platform/api/routers/weather.py",
-              "line": 564,
+              "line": 492,
               "needle": "ttl = int(await client.ttl(key))",
               "why": "TTL"
             }
@@ -754,32 +754,32 @@
             },
             {
               "path": "services/auth/main.py",
-              "line": 752,
+              "line": 745,
               "needle": "f\"sahool:lockout:{email}\"",
               "why": "key lockout"
             },
             {
               "path": "services/auth/main.py",
-              "line": 764,
+              "line": 757,
               "needle": "f\"sahool:attempts:{email}\"",
               "why": "key attempts"
             },
             {
               "path": "services/auth/main.py",
-              "line": 784,
+              "line": 777,
               "needle": "f\"sahool:ip_rate:{ip}\"",
               "why": "key ip rate"
             },
             {
               "path": "services/auth/main.py",
-              "line": 971,
+              "line": 967,
               "needle": "key = f\"sahool:otp_rate:{channel}:{user_id}\"",
               "why": "key otp rate"
             },
             {
               "path": "services/auth/main.py",
-              "line": 765,
-              "needle": "count = await _redis.incr(key)",
+              "line": 758,
+              "needle": "count = await _redis.execute_command(\"INCR\", key)",
               "why": "INCR"
             },
             {
@@ -802,9 +802,15 @@
             },
             {
               "path": "services/auth/mfa_enrollment.py",
-              "line": 77,
+              "line": 78,
               "needle": "return f\"sahool:mfa:enrollment:{jti}\"",
               "why": "SETEX/GET/INCR/EXPIRE/DEL on one-use short-lived MFA enrollment capabilities and their :attempts counter; no new commands"
+            },
+            {
+              "path": "services/auth/mfa_enrollment.py",
+              "line": 245,
+              "needle": "attempts = int(await client.execute_command(\"INCR\", counter))",
+              "why": "INCR on the enrollment proof attempt counter"
             }
           ]
         },
@@ -1013,12 +1019,14 @@
             "watch",
             "multi",
             "exec",
-            "unwatch"
+            "unwatch",
+            "waitaof"
           ],
           "keys": [
             "sahool:agent:approval:*",
             "sahool:agent:approvals:pending",
-            "sahool:agent:audit"
+            "sahool:agent:audit",
+            "sahool:agent:request:*"
           ],
           "channels": [],
           "evidence": [
@@ -1042,93 +1050,105 @@
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 209,
-              "needle": "if not self._c.set(_APPROVAL_KEY + aid, payload, nx=True, ex=self._ttl):",
-              "why": "SET NX EX (create-once approval)"
+              "line": 220,
+              "needle": "pipe.set(key, payload, nx=True, ex=self._ttl)",
+              "why": "SET NX EX inside MULTI (create-once approval)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 238,
+              "line": 254,
               "needle": "pipe.set(key, payload, xx=True, keepttl=True)",
               "why": "SET XX KEEPTTL inside MULTI (decision)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 212,
-              "needle": "self._c.sadd(_APPROVAL_PENDING_SET, aid)",
-              "why": "SADD"
+              "line": 222,
+              "needle": "pipe.sadd(_APPROVAL_PENDING_SET, aid)",
+              "why": "SADD inside MULTI (pending approval index)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 242,
+              "line": 258,
               "needle": "pipe.srem(_APPROVAL_PENDING_SET, aid)",
               "why": "SREM inside MULTI"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 254,
+              "line": 270,
               "needle": "self._c.smembers(_APPROVAL_PENDING_SET)",
               "why": "SMEMBERS"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 249,
+              "line": 265,
               "needle": "raw = self._c.get(_APPROVAL_KEY",
               "why": "GET"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 231,
+              "line": 247,
               "needle": "raw = pipe.get(key)",
               "why": "GET on the watched connection"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 230,
+              "line": 215,
               "needle": "pipe.watch(key)",
               "why": "WATCH"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 236,
+              "line": 219,
               "needle": "pipe.multi()",
               "why": "MULTI"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 243,
+              "line": 224,
               "needle": "replies = pipe.execute()",
               "why": "EXEC"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 234,
+              "line": 217,
               "needle": "pipe.unwatch()",
               "why": "UNWATCH (redis-py Pipeline.reset also sends UNWATCH on exit while watching)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 281,
-              "needle": "self._c.rpush(_AUDIT_LIST",
-              "why": "RPUSH"
+              "line": 299,
+              "needle": "pipe.rpush(_AUDIT_LIST, payload)",
+              "why": "RPUSH inside MULTI (append audit record)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 282,
-              "needle": "self._c.ltrim(_AUDIT_LIST, -self._max, -1)",
-              "why": "LTRIM (rolling audit window)"
+              "line": 300,
+              "needle": "pipe.ltrim(_AUDIT_LIST, -self._max, -1)",
+              "why": "LTRIM in the append transaction (rolling audit window)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 285,
+              "line": 304,
               "needle": "self._c.lrange(_AUDIT_LIST",
               "why": "LRANGE"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 313,
+              "line": 343,
               "needle": "client.ping()",
               "why": "PING"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 388,
+              "needle": "_ADVISOR_REQUEST_KEY = \"sahool:agent:request:\"",
+              "why": "Key namespace for advisor request claims and response replay"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 425,
+              "needle": "pipe.execute_command(\"WAITAOF\", 1, 0, _ADVISOR_AOF_TIMEOUT_MS)",
+              "why": "Confirm the advisor claim or response was fsynced on the connection that wrote it"
             }
           ]
         }

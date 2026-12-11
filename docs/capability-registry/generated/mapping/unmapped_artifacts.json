@@ -4944,6 +4944,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/ai_agronomist/advisor_request.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/ai_agronomist/advisory_contract.py",
     "kind": "backend"
   },
@@ -11601,6 +11605,22 @@
   },
   {
     "path": "tests_v9/test_advisor_generation_scope.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_advisor_lab_inputs.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_advisor_rag_readiness_observation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_advisor_request_budget.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_advisor_request_replay.py",
     "kind": "tests"
   },
   {

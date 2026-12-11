@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from pathlib import Path
 
@@ -119,6 +120,94 @@ async def test_generate_supports_provider_native_multi_round_tool_loop(monkeypat
     assert len(_MultiRoundClient.calls) == 3
     assert _MultiRoundClient.calls[1]["messages"][3]["role"] == "tool"
     assert _MultiRoundClient.calls[2]["messages"][3]["role"] == "tool"
+
+
+@pytest.mark.parametrize(
+    ("blocked_request", "needs_approval"), [(2, False), (3, False), (2, True), (None, True)]
+)
+@pytest.mark.asyncio
+async def test_provider_calls_share_a_deadline_without_losing_tool_receipts(
+    monkeypatch, blocked_request, needs_approval
+):
+    monkeypatch.setenv("AI_GENERATION_ENABLED", "1")
+    monkeypatch.setenv("AI_PROVIDER", "openrouter")
+    monkeypatch.setenv("AI_MODEL", "deepseek/deepseek-chat")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+
+    saved_approvals = []
+    saved_audits = []
+
+    class SlowClient(_MultiRoundClient):
+        calls = []
+
+        async def post(self, endpoint, headers=None, json=None):
+            response = await super().post(endpoint, headers=headers, json=json)
+            if len(self.calls) == 1 and needs_approval:
+                response.json()["choices"][0]["message"]["tool_calls"][0]["function"] = {
+                    "name": "save_detected_boundary",
+                    "arguments": '{"field_id":"field-1","proposal_id":"proposal-1"}',
+                }
+            if len(self.calls) == blocked_request:
+                await asyncio.Future()
+            if len(self.calls) >= 2:
+                return _Resp({}, status_code=503)
+            return response
+
+    monkeypatch.setattr(G.httpx, "AsyncClient", SlowClient)
+    gen = await asyncio.wait_for(
+        G.generate(
+            "افحص الحقل",
+            "context",
+            policy={"data_sharing_level": "redacted_external"},
+            allowed_capabilities=["can_read_field_data", "can_manage_field_boundaries"],
+            tool_fetcher=lambda _name, _params: {"ok": True},
+            tenant_id="tenant-1",
+            audit_saver=saved_audits.append,
+            approval_saver=saved_approvals.append,
+            timeout=0.2,
+        ),
+        timeout=1.5,
+    )
+    assert gen is not None and gen.incomplete and not gen.text
+    assert gen.stop_reason == ("deadline_exceeded" if blocked_request else "provider_error")
+    (call,) = gen.tool_calls
+    assert call["tool"] == ("save_detected_boundary" if needs_approval else "get_field_state")
+    assert call["outcome"] == ("pending_approval" if needs_approval else "executed")
+    assert len(saved_audits) == 1
+    assert gen.pending_approvals == saved_approvals
+    assert len(saved_approvals) == int(needs_approval)
+    assert len(SlowClient.calls) == (blocked_request or 3)
+
+
+@pytest.mark.asyncio
+async def test_two_successful_provider_calls_cannot_each_use_the_full_budget(monkeypatch):
+    monkeypatch.setenv("AI_GENERATION_ENABLED", "true")
+    monkeypatch.setenv("AI_PROVIDER", "local")
+
+    class SlowSuccess(_MultiRoundClient):
+        calls = []
+
+        async def post(self, endpoint, headers=None, json=None):
+            response = await super().post(endpoint, headers=headers, json=json)
+            await asyncio.sleep(0.2)
+            return (
+                response
+                if len(self.calls) == 1
+                else _Resp({"choices": [{"message": {"content": "جواب بعد قراءة الحقل."}}]})
+            )
+
+    monkeypatch.setattr(G.httpx, "AsyncClient", SlowSuccess)
+    gen = await G.generate(
+        "افحص الحقل",
+        "context",
+        allowed_capabilities=["can_read_field_data"],
+        tool_fetcher=lambda _name, _params: {"ok": True},
+        tenant_id="tenant-1",
+        timeout=0.35,
+    )
+    assert len(SlowSuccess.calls) == 2
+    assert gen is not None and gen.stop_reason == "deadline_exceeded"
+    assert not gen.text and gen.tool_calls[0]["outcome"] == "executed"
 
 
 def test_tool_audit_contains_production_traceability_fields():

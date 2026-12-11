@@ -81,7 +81,8 @@ class FakeRedis:
     def __init__(self):
         self.kv, self.sets = {}, {}
 
-    async def incr(self, k):
+    async def execute_command(self, command, k):
+        assert command == "INCR"
         self.kv[k] = int(self.kv.get(k, 0)) + 1
         return self.kv[k]
 

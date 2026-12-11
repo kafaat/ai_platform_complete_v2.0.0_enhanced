@@ -11,11 +11,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from collections.abc import Callable
+from threading import Event
 from typing import Any
 
 from . import tool_governance
+from .agent_stores import ApprovalWriteUnconfirmedError
 from .approval import build_approval_request, emit_audit, input_hash
 from .tool_executor import (
     OUTCOME_FAILED,
@@ -40,6 +44,27 @@ OUTCOME_SKIPPED_PENDING_GATE = "skipped_pending_gate"
 OUTCOME_TOOL_BLOCKED_BY_POLICY = "tool_blocked_by_policy"
 # The approval store refused or failed to persist the request: no approval exists to decide.
 APPROVAL_NOT_PERSISTED = "approval_not_persisted"
+APPROVAL_WRITE_UNCONFIRMED = "approval_write_unconfirmed"
+
+
+async def run_tool_calls_in_thread(
+    tool_calls: list[dict[str, Any]] | None, *, deadline: float, **options: Any
+) -> dict[str, Any]:
+    """Stop admitting tools at the deadline while allowing an in-flight call to settle."""
+    remaining = deadline - asyncio.get_running_loop().time()
+    cutoff = time.monotonic() + remaining
+    cancelled = Event()
+
+    def stop_requested() -> bool:
+        return cancelled.is_set() or time.monotonic() >= cutoff
+
+    try:
+        return await asyncio.to_thread(
+            run_tool_calls, tool_calls, stop_requested=stop_requested, **options
+        )
+    except asyncio.CancelledError:
+        cancelled.set()
+        raise
 
 
 def run_tool_calls(
@@ -60,6 +85,7 @@ def run_tool_calls(
     dedupe_seen: set[str] | None = None,
     stop_on_pending: bool = False,
     allowed_tools: set[str] | None = None,
+    stop_requested: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     """يُنفّذ طلبات أدوات النموذج عبر الحوكمة. كلّ عنصر: ``{tool, params?, id?}``.
 
@@ -87,6 +113,9 @@ def run_tool_calls(
     gate_hit = False
 
     for idx, call in enumerate(requests):
+        if stop_requested is not None and stop_requested():
+            truncated = True
+            break
         name = str(call.get("tool") or "")
         raw_params = call.get("params")
         params = raw_params if isinstance(raw_params, dict) else {}
@@ -171,6 +200,9 @@ def run_tool_calls(
             dedupe_seen.add(dedupe_key)
 
         plan = plan_tool_call(name, params, allowed_capabilities)
+        if stop_requested is not None and stop_requested():
+            truncated = True
+            break
         if plan["outcome"] == OUTCOME_PENDING_APPROVAL:
             # فعل مُعدِّل/عالٍ: لا يُنفَّذ — يُنشأ طلب موافقة بشريّة (المرحلة ٤).
             req = build_approval_request(
@@ -183,17 +215,23 @@ def run_tool_calls(
                 capability=plan["capability"],
                 requested_at=timestamp,
             )
-            persisted = True
+            failure_reason = None
             if approval_saver is not None:
+                if stop_requested is not None and stop_requested():
+                    truncated = True
+                    break
                 try:
                     approval_saver(req)
+                except ApprovalWriteUnconfirmedError:
+                    failure_reason = APPROVAL_WRITE_UNCONFIRMED
+                    logger.warning("حفظ طلب الموافقة غير مؤكد %s", req["id"])
                 except Exception as exc:  # noqa: BLE001 — any store failure ⇒ explicit failed result
                     # A pending approval that was not stored cannot be decided: advertising it
                     # would show the user an approve button for a record that does not exist.
-                    persisted = False
-                    logger.warning("فشل حفظ طلب الموافقة %s: %s", req.get("id"), exc)
+                    failure_reason = APPROVAL_NOT_PERSISTED
+                    logger.warning("فشل حفظ طلب الموافقة %s: %s", req["id"], type(exc).__name__)
             gate_hit = True  # V58.2c — halt further tool execution in this batch.
-            if persisted:
+            if failure_reason is None:
                 pending.append(req)
                 result = {
                     "tool_call_id": call_id,
@@ -215,7 +253,7 @@ def run_tool_calls(
                     "tool_call_id": call_id,
                     "tool": name,
                     "outcome": OUTCOME_FAILED,
-                    "reason": APPROVAL_NOT_PERSISTED,
+                    "reason": failure_reason,
                     "risk": plan["risk"],
                     "capability": plan["capability"],
                     "requires_approval": plan["requires_approval"],
@@ -223,7 +261,7 @@ def run_tool_calls(
                     "params": params,
                     "input_hash": req["input_hash"],
                     "field_id": params.get("field_id"),
-                    "result_summary": APPROVAL_NOT_PERSISTED,
+                    "result_summary": failure_reason,
                 }
         else:
             # قراءة مسموحة (أو مرفوضة) — المنفّذ يحكم ويُدوّن؛ لا كتابة هنا.

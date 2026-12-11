@@ -2,21 +2,22 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 from contextlib import asynccontextmanager, suppress
-from datetime import date
 from typing import Any
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
-from pydantic import BaseModel, Field, StrictBool, field_validator
+from pydantic import BaseModel, Field
 
 from shared.ai.rag_readiness import rag_operational_ready
 from shared.security.gateway_deps import require_authenticated_user, require_trusted_tenant
 
 from . import ai_generation, approval
-from .agent_stores import build_approval_store, build_audit_store
+from .advisor_request import AdvisorQuery, AdvisorReplayKey, run_advisor_request
+from .agent_stores import build_advisor_request_store, build_approval_store, build_audit_store
 from .ai_evidence_runtime import (
-    FIELD_ID_PATTERN,
+    FIELD_ID_PATTERN,  # noqa: F401 — compatibility export for callers of main
     _ai_context_memory_lines,  # noqa: F401 — إعادة تصدير (نمط main.X للراوترات/الحُرّاس)
     _build_agent_tool_fetcher,  # noqa: F401 — إعادة تصدير (نمط main.X للراوترات/الحُرّاس)
     _confidence_from_payloads,  # noqa: F401 — إعادة تصدير (نمط main.X للراوترات/الحُرّاس)
@@ -99,6 +100,7 @@ app = FastAPI(title="SAHOOL AI Agronomist Runtime", version=VERSION, lifespan=li
 # ledgers so chat approvals/audits survive restarts + are multi-worker safe in production.
 _AUDIT_STORE = build_audit_store()
 _APPROVAL_STORE = build_approval_store()
+_ADVISOR_REQUEST_STORE = build_advisor_request_store()
 
 
 def _save_agent_tool_audit(record: dict[str, Any]) -> None:
@@ -213,55 +215,21 @@ def _approved_resume_envelope(decided: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-class AdvisorQuery(BaseModel):
-    # Voice sessions may explain verified owner facts but never execute tools.
-    voice_read_only: StrictBool = False
-    question: str = Field(min_length=1, max_length=4000)
-    tenant_id: str | None = None
-    # S2 — صيغة المعرّف القانونيّة عند الحدّ (422)، لا عند بناء المسار الداخليّ.
-    field_id: str | None = Field(default=None, pattern=FIELD_ID_PATTERN, max_length=50)
-    crop: str | None = None
-    region: str | None = None
-    language: str = Field(default="ar", max_length=8)
-    selected_imagery_date: str | None = None
-    current_field_state: dict[str, Any] | None = None
-    final_k: int = Field(default=5, ge=1, le=10)
-    # نموذج الذكاء المختار من الواجهة (كتالوج AI_MODELS عبر مزوّد موحَّد، مثل
-    # OpenRouter: DeepSeek/Claude Sonnet/Gemini). يُسجَّل ويُعاد صدى به للشفافيّة؛
-    # التحقّق من قائمة السماح يقع في مُحلِّل المزوّد قبل أيّ استدعاء توليديّ.
-    model: str | None = Field(default=None, max_length=128)
-    # V57: طلبات أدوات اختياريّة ينتجها النموذج/الواجهة وتُنفّذ عبر حلقة Harness محوكَمة.
-    # لا تُنفَّذ أداة مجهولة أو بلا قدرة؛ الأفعال المُعدِّلة تُحوَّل إلى طلب موافقة.
-    tool_calls: list[dict[str, Any]] | None = Field(default=None, max_length=32)  # loop runs ≤8
-
-    @field_validator("selected_imagery_date")
-    @classmethod
-    def validate_imagery_day(cls, value: str | None) -> str | None:
-        if value is not None and date.fromisoformat(value).isoformat() != value:
-            raise ValueError("selected_imagery_date must be YYYY-MM-DD")
-        return value
-
-
 class ApprovalDecisionRequest(BaseModel):
     approval: dict[str, Any]
     approver: str = Field(default="human", max_length=120)
     reason: str | None = Field(default=None, max_length=500)
 
 
-async def _get_json(client: httpx.AsyncClient, url: str) -> tuple[bool, Any]:
+async def _get_json(client: httpx.AsyncClient, url: str) -> tuple[bool, dict[str, Any]]:
     try:
         resp = await client.get(url, timeout=3.0)
         body = resp.json()
-        ready = (
-            resp.status_code == 200
-            and isinstance(body, dict)
-            and body.get("status") == "ready"
-            and body.get("ready", True) is True
-        )
-        return ready, body
     except (httpx.HTTPError, ValueError):
-        # Do not expose internal URLs or credentials through public readiness.
-        return False, {"status": "unavailable"}
+        return False, {}
+    if resp.status_code != 200 or not isinstance(body, dict):
+        return False, {}
+    return body.get("status") == "ready" and body.get("ready", True) is True, body
 
 
 @app.get("/healthz")
@@ -274,7 +242,10 @@ async def ai_provider_snapshot() -> dict[str, Any]:
     """لقطة مزوّد الذكاء الرصديّة (بلا أسرار) — يستهلكها الرصد/الواجهة كمصدر حالة
     واحد (راية التوليد، المزوّد وصنفه، توافره، الكتالوج، أوضاع مشاركة البيانات).
     يُغلِق توصية تدقيق V51 (Provider Snapshot)."""
-    return ai_generation.public_provider_snapshot()
+    return {
+        **ai_generation.public_provider_snapshot(),
+        "runtime_observation": await ai_generation.observe_provider_inventory(),
+    }
 
 
 @app.get("/v1/approvals/pending")
@@ -510,34 +481,62 @@ async def metrics() -> Response:
     return Response(content=body, media_type="text/plain; version=0.0.4")
 
 
+def _rag_observation(rag: dict[str, Any], *, owner_ready: bool, ready: bool) -> dict[str, Any]:
+    """Expose the RAG owner's revalidation measurement without forwarding its response body."""
+    profile = rag.get("embedding_space_identity")
+    index = rag.get("profile_index_revalidation")
+    profile = profile if isinstance(profile, dict) else {}
+    index = index if isinstance(index, dict) else {}
+    identity = {}
+    identifier = r"[a-zA-Z0-9_.-]{1,128}"
+    identity_patterns = {
+        "basis": r"profile_bound|dimension_only",
+        "retrieval_profile": identifier,
+        "reindex_revision": identifier,
+        "embedding_model_digest": r"(?:sha256:)?[0-9a-f]{64}",
+    }
+    for field, pattern in identity_patterns.items():
+        value = profile.get(field)
+        if isinstance(value, str) and re.fullmatch(pattern, value):
+            identity[field] = value
+    age, interval = index.get("age_seconds"), index.get("refresh_interval_seconds")
+    age_valid = type(age) in (int, float) and 0 <= age < float("inf")
+    interval_valid = type(interval) in (int, float) and 0 < interval < float("inf")
+    measured = age_valid and interval_valid
+    observation: dict[str, Any] = {"embedding_space_identity": identity}
+    if measured:
+        measurement = {"age_seconds": age, "refresh_interval_seconds": interval}
+        observation["profile_index_revalidation"] = measurement
+    if not owner_ready:
+        reason = "owner_unavailable"
+    elif not ready or identity.keys() != identity_patterns.keys():
+        reason = "operational_proof_missing"
+    elif not measured:
+        reason = "profile_revalidation_unverified"
+    else:
+        reason = "profile_revalidation_stale" if age >= interval else None
+    status = "ready" if ready else "not_ready"
+    return {"status": status, **observation, "reason": reason}
+
+
 @app.get("/readyz")
 async def readyz() -> dict[str, Any]:
     async with httpx.AsyncClient() as client:
-        (rag_ok, rag), (kg_ok, kg), (guard_ok, guard) = await asyncio.gather(
+        (rag_owner_ok, rag), (kg_ok, _), (guard_ok, _) = await asyncio.gather(
             _get_json(client, f"{RAG_BASE_URL.rstrip('/')}/readyz"),
             _get_json(client, f"{KNOWLEDGE_GRAPH_URL.rstrip('/')}/readyz"),
             _get_json(client, f"{GUARDRAILS_URL.rstrip('/')}/readyz"),
         )
-    # A 200/status=ready alone does not prove a usable retrieval index or embedding contract.
-    # This checks operational readiness only; authority cutover remains separately gated.
-    rag_ok = rag_ok and rag_operational_ready(rag)
+    # Operational readiness is measured separately from authority cutover.
+    rag_ok = rag_owner_ok and rag_operational_ready(rag)
     deps = {"rag": rag_ok, "knowledge_graph": kg_ok, "guardrails": guard_ok}
-    if not (rag_ok and kg_ok and guard_ok):
-        raise HTTPException(
-            503,
-            {
-                "status": "not_ready",
-                "service": "ai-agronomist",
-                "dependencies": deps,
-                "details": {"rag": rag, "knowledge_graph": kg, "guardrails": guard},
-            },
-        )
-    return {
-        "status": "ready",
-        "service": "ai-agronomist",
-        "dependencies": deps,
-        "generation_startup": getattr(app.state, "generation_startup", {"status": "not_started"}),
-    }
+    details = {name: {"status": "ready" if ok else "unavailable"} for name, ok in deps.items()}
+    details["rag"] = _rag_observation(rag, owner_ready=rag_owner_ok, ready=rag_ok)
+    body = {"service": "ai-agronomist", "dependencies": deps, "details": details}
+    if not all(deps.values()):
+        raise HTTPException(503, {"status": "not_ready", **body})
+    startup = getattr(app.state, "generation_startup", {"status": "not_started"})
+    return {"status": "ready", **body, "generation_startup": startup}
 
 
 async def _build_evidence_response(
@@ -547,14 +546,27 @@ async def _build_evidence_response(
     x_tenant_id: str | None,
     x_agent_token: str | None = None,
     x_user_id: str | None = None,
+    replay_keys: list[str] | None = None,
 ) -> dict[str, Any]:
-    return await _build_evidence_response_runtime(
+    async def run_advisor() -> dict[str, Any]:
+        return await _build_evidence_response_runtime(
+            req,
+            endpoint_mode=endpoint_mode,
+            x_tenant_id=x_tenant_id,
+            x_agent_token=x_agent_token,
+            save_agent_tool_audit=_save_agent_tool_audit,
+            save_pending_approval=stamp_requester(_save_pending_approval, x_user_id),
+        )
+
+    return await run_advisor_request(
         req,
         endpoint_mode=endpoint_mode,
         x_tenant_id=x_tenant_id,
         x_agent_token=x_agent_token,
-        save_agent_tool_audit=_save_agent_tool_audit,
-        save_pending_approval=stamp_requester(_save_pending_approval, x_user_id),
+        gateway_user_id=x_user_id,
+        replay_keys=replay_keys,
+        store=_ADVISOR_REQUEST_STORE,
+        run_advisor=run_advisor,
     )
 
 
@@ -564,6 +576,7 @@ async def query(
     x_tenant_id: str | None = Header(default=None, alias="X-Tenant-Id"),
     x_agent_token: str | None = Header(default=None, alias="X-Agent-Token"),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    replay_keys: AdvisorReplayKey = None,
 ) -> dict[str, Any]:
     return await _build_evidence_response(
         req,
@@ -571,6 +584,7 @@ async def query(
         x_tenant_id=x_tenant_id,
         x_agent_token=x_agent_token,
         x_user_id=x_user_id,
+        replay_keys=replay_keys,
     )
 
 
@@ -580,6 +594,7 @@ async def chat(
     x_tenant_id: str | None = Header(default=None, alias="X-Tenant-Id"),
     x_agent_token: str | None = Header(default=None, alias="X-Agent-Token"),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    replay_keys: AdvisorReplayKey = None,
 ) -> dict[str, Any]:
     return await _build_evidence_response(
         req,
@@ -587,6 +602,7 @@ async def chat(
         x_tenant_id=x_tenant_id,
         x_agent_token=x_agent_token,
         x_user_id=x_user_id,
+        replay_keys=replay_keys,
     )
 
 
@@ -596,6 +612,7 @@ async def explain(
     x_tenant_id: str | None = Header(default=None, alias="X-Tenant-Id"),
     x_agent_token: str | None = Header(default=None, alias="X-Agent-Token"),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    replay_keys: AdvisorReplayKey = None,
 ) -> dict[str, Any]:
     return await _build_evidence_response(
         req,
@@ -603,6 +620,7 @@ async def explain(
         x_tenant_id=x_tenant_id,
         x_agent_token=x_agent_token,
         x_user_id=x_user_id,
+        replay_keys=replay_keys,
     )
 
 
@@ -612,6 +630,7 @@ async def recommend(
     x_tenant_id: str | None = Header(default=None, alias="X-Tenant-Id"),
     x_agent_token: str | None = Header(default=None, alias="X-Agent-Token"),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    replay_keys: AdvisorReplayKey = None,
 ) -> dict[str, Any]:
     # Kept for UI compatibility only. It intentionally returns evidence-only output and never prescriptions/tasks.
     return await _build_evidence_response(
@@ -620,4 +639,5 @@ async def recommend(
         x_tenant_id=x_tenant_id,
         x_agent_token=x_agent_token,
         x_user_id=x_user_id,
+        replay_keys=replay_keys,
     )

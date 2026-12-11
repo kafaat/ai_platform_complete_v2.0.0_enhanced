@@ -196,6 +196,12 @@ class _Pipeline:
     def srem(self, *a: Any, **k: Any) -> Any:
         return self._call("srem", *a, **k)
 
+    def rpush(self, *a: Any, **k: Any) -> Any:
+        return self._call("rpush", *a, **k)
+
+    def ltrim(self, *a: Any, **k: Any) -> Any:
+        return self._call("ltrim", *a, **k)
+
     def execute(self) -> list[Any]:
         assert self._in_multi, "EXEC without MULTI"
         self._s.commands.append("multi")

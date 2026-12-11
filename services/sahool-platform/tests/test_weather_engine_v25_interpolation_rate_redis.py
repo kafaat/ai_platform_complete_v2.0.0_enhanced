@@ -12,7 +12,8 @@ class FakeRateRedis:
         self.counts: dict[str, int] = {}
         self.expiries: dict[str, int] = {}
 
-    async def incr(self, key: str):
+    async def execute_command(self, command: str, key: str):
+        assert command == "INCR"
         self.counts[key] = self.counts.get(key, 0) + 1
         return self.counts[key]
 

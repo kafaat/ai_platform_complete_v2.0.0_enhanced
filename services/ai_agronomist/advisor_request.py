@@ -1,0 +1,115 @@
+"""Validate advisor requests and reserve keyed requests before owner-side effects."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from datetime import date
+from typing import Annotated, Any
+
+from fastapi import Header, HTTPException
+from fastapi.encoders import jsonable_encoder
+from pydantic import BaseModel, Field, StrictBool, field_validator
+
+from shared.security.gateway_deps import require_authenticated_user
+
+from .agent_stores import (
+    AdvisorRequestConflict,
+    AdvisorRequestUnconfirmed,
+    RedisAdvisorRequestStore,
+)
+from .ai_evidence_runtime import (
+    FIELD_ID_PATTERN,
+    authorize_advisor_replay,
+    validate_advisor_request_scope,
+)
+
+# Read all occurrences so duplicate headers cannot select an ambiguous key.
+AdvisorReplayKey = Annotated[list[str] | None, Header(alias="Idempotency-Key")]
+
+
+class AdvisorQuery(BaseModel):
+    # Voice sessions may explain verified owner facts but never execute tools.
+    voice_read_only: StrictBool = False
+    question: str = Field(min_length=1, max_length=4000)
+    tenant_id: str | None = None
+    # S2 — صيغة المعرّف القانونيّة عند الحدّ (422)، لا عند بناء المسار الداخليّ.
+    field_id: str | None = Field(default=None, pattern=FIELD_ID_PATTERN, max_length=50)
+    crop: str | None = None
+    region: str | None = None
+    language: str = Field(default="ar", max_length=8)
+    selected_imagery_date: str | None = None
+    current_field_state: dict[str, Any] | None = None
+    final_k: int = Field(default=5, ge=1, le=10)
+    # نموذج الذكاء المختار من الواجهة (كتالوج AI_MODELS عبر مزوّد موحَّد، مثل
+    # OpenRouter: DeepSeek/Claude Sonnet/Gemini). يُسجَّل ويُعاد صدى به للشفافيّة؛
+    # التحقّق من قائمة السماح يقع في مُحلِّل المزوّد قبل أيّ استدعاء توليديّ.
+    model: str | None = Field(default=None, max_length=128)
+    # V57: طلبات أدوات اختياريّة ينتجها النموذج/الواجهة وتُنفّذ عبر حلقة Harness محوكَمة.
+    # لا تُنفَّذ أداة مجهولة أو بلا قدرة؛ الأفعال المُعدِّلة تُحوَّل إلى طلب موافقة.
+    tool_calls: list[dict[str, Any]] | None = Field(default=None, max_length=32)  # loop runs ≤8
+
+    @field_validator("selected_imagery_date")
+    @classmethod
+    def validate_imagery_day(cls, value: str | None) -> str | None:
+        if value is not None and date.fromisoformat(value).isoformat() != value:
+            raise ValueError("selected_imagery_date must be YYYY-MM-DD")
+        return value
+
+
+async def run_advisor_request(
+    req: AdvisorQuery,
+    *,
+    endpoint_mode: str,
+    x_tenant_id: str | None,
+    x_agent_token: str | None,
+    gateway_user_id: str | None,
+    replay_keys: list[str] | None,
+    store: RedisAdvisorRequestStore | None,
+    run_advisor: Callable[[], Awaitable[dict[str, Any]]],
+) -> dict[str, Any]:
+    if replay_keys is None:
+        return await run_advisor()
+
+    tenant_id = validate_advisor_request_scope(req, x_tenant_id, x_agent_token)
+    user_id = require_authenticated_user(gateway_user_id)
+    if len(replay_keys) != 1:
+        raise HTTPException(400, "invalid_idempotency_key")
+    replay_key = replay_keys[0]
+    if not 1 <= len(replay_key) <= 128 or any(
+        not 33 <= ord(char) <= 126 or char == "," for char in replay_key
+    ):
+        raise HTTPException(400, "invalid_idempotency_key")
+
+    if store is None:
+        raise HTTPException(503, "advisor_idempotency_store_unavailable")
+    body = req.model_dump(mode="json")
+    body["tenant_id"] = tenant_id
+    try:
+        key, digest = store.binding(tenant_id, user_id, replay_key, endpoint_mode, body)
+    except ValueError as exc:
+        raise HTTPException(422, "invalid_idempotent_request_payload") from exc
+    try:
+        cached = await asyncio.to_thread(store.claim, key, digest)
+    except AdvisorRequestConflict as exc:
+        raise HTTPException(409, "idempotency_key_payload_conflict") from exc
+    except AdvisorRequestUnconfirmed as exc:
+        raise HTTPException(409, "advisor_request_in_progress_or_unconfirmed") from exc
+    except Exception as exc:  # noqa: BLE001 — Redis could not confirm an exclusive durable claim
+        raise HTTPException(503, "advisor_idempotency_store_unavailable") from exc
+    if cached is not None:
+        if req.field_id:
+            await authorize_advisor_replay(
+                tenant_id=tenant_id, field_id=req.field_id, voice_read_only=req.voice_read_only
+            )
+        return cached
+
+    # The reservation stays in place if the request fails or is cancelled;
+    # any of the services called by the advisor may already have committed.
+    result = await run_advisor()
+    try:
+        result = jsonable_encoder(result)
+        await asyncio.to_thread(store.complete, key, digest, result)
+    except Exception as exc:  # noqa: BLE001 — an effect may hold without a confirmed response
+        raise HTTPException(503, "advisor_idempotency_result_unconfirmed") from exc
+    return result

@@ -30,13 +30,14 @@ arguments in `docker-compose.v9.yml` must render **exactly** from it, and
 
 Every user also starts with `resetkeys resetchannels -@all`; what follows is all it is granted.
 `+select` is granted only where the client URL uses a non-zero database (redis-py sends `SELECT` on
-connect).
+connect). Platform and auth send `INCR` explicitly because redis-py maps its `incr()` helper to
+`INCRBY`.
 
 ### `sahool-redis` (cache, `allkeys-lru`)
 
 | User (= compose service) | Password var | Client env · db | Commands | Keys | Channels | Evidence (path:line) |
 |---|---|---|---|---|---|---|
-| `sahool-platform` | `REDIS_PLATFORM_PASSWORD` | `REDIS_URL` · 0 | ping get setex incr expire ttl | `sahool:ratelimit:*` `sahool:weather:tile:*` `sahool:weather:rate:*` | — | `services/sahool-platform/api/main.py:888-894` (rate limit INCR/EXPIRE/TTL) · `api/routers/weather.py:56,69,239,271,561-564`. The JWT denylist moved to `sahool-platform-denylist` on the state server (below). |
+| `sahool-platform` | `REDIS_PLATFORM_PASSWORD` | `REDIS_URL` · 0 | ping get setex incr expire ttl | `sahool:ratelimit:*` `sahool:weather:tile:*` `sahool:weather:rate:*` | — | `services/sahool-platform/api/main.py:684-690` (rate limit INCR/EXPIRE/TTL) · `api/routers/weather.py:63,76,249,281,489-492`. The JWT denylist moved to `sahool-platform-denylist` on the state server (below). |
 | `sahool-tts-service` | `REDIS_TTS_PASSWORD` | `REDIS_URL` · 2 | ping select get setex | `sahool:tts:*` | — | `services/tts-service/main.py:276,128` · `routers/tts.py:134,173` |
 | `sahool-video-processor` | `REDIS_VIDEO_PROCESSOR_PASSWORD` | `REDIS_URL` · 3 | ping select | — | — | connection-only: `services/video-processor/main.py:112` reads the URL; no Redis client is built |
 | `sahool-weather-service` | `REDIS_WEATHER_PASSWORD` | `WEATHER_REDIS_URL` · 4 | ping select get setex ttl | `sahool:weather:fresh:*` `sahool:weather:stale:*` | — | `services/weather-service/cache.py:39,43,29,74,114,59` |
@@ -52,11 +53,29 @@ connect).
 
 | User | Password var | Client env · db | Commands | Keys | Channels | Evidence |
 |---|---|---|---|---|---|---|
-| `sahool-auth` | `REDIS_AUTH_PASSWORD` | `REDIS_URL` · 0 | ping get getdel setex del exists expire ttl incr sadd smembers | `sahool:refresh:*` `sahool:user:refreshset:*` `sahool:user:token_floor:*` `sahool:jti:revoked:*` `sahool:lockout:*` `sahool:attempts:*` `sahool:ip_rate:*` `sahool:otp_rate:*` `sahool:otp:*` `sahool:reset:*` `sahool:mfa:enrollment:*` | — | `services/auth/main.py:375-971` · `otp.py:41` · `routers/password_reset.py:34` · `session_tokens.py:40` · `mfa_enrollment.py:77` |
+| `sahool-auth` | `REDIS_AUTH_PASSWORD` | `REDIS_URL` · 0 | ping get getdel setex del exists expire ttl incr sadd smembers | `sahool:refresh:*` `sahool:user:refreshset:*` `sahool:user:token_floor:*` `sahool:jti:revoked:*` `sahool:lockout:*` `sahool:attempts:*` `sahool:ip_rate:*` `sahool:otp_rate:*` `sahool:otp:*` `sahool:reset:*` `sahool:mfa:enrollment:*` | — | `services/auth/main.py:375-971` (INCR at 758, 778, 968) · `otp.py:41` · `routers/password_reset.py:34` · `session_tokens.py:40` · `mfa_enrollment.py:78,245` |
 | `sahool-platform-denylist` (service `sahool-platform`) | `REDIS_PLATFORM_DENYLIST_PASSWORD` | `DENYLIST_REDIS_URL` · 0 | ping exists setex · selector `(+get %R~sahool:user:token_floor:*)` | `sahool:jti:revoked:*` · read-only `sahool:user:token_floor:*` | — | `services/sahool-platform/core/jwt_denylist.py:42` (URL choice) · `api/main.py:1158,1164` (builder, PING) · `core/jwt_denylist.py:29,79,82` (key, SETEX, EXISTS) · `api/routers/auth.py:131` (the platform's own logout writes the list) · `core/jwt_denylist.py:32,97` and `api/main.py:1199` (floor key, GET, check) |
 | `sahool-actuator-service-denylist` (service `sahool-actuator-service`) | `REDIS_ACTUATOR_DENYLIST_PASSWORD` | `DENYLIST_REDIS_URL` · 0 | ping exists · selector `(+get %R~sahool:user:token_floor:*)` | `sahool:jti:revoked:*` · read-only `sahool:user:token_floor:*` | — | ACTUATOR-SERVICE-IGNORES-JWT-REVOCATION-01 (S5): `shared/security/token_revocation.py:36,51` (URL choice, client) · `:25,66` (key, EXISTS) · `:26,70` (floor key, GET) · `services/actuator-service/actuator_runtime.py:579,634` (lazy client, check before the device lookup). Read-only: the actuator never revokes, so no SETEX. Fails closed in production (503). |
 | `sahool-guardrails-engine` | `REDIS_GUARDRAILS_PASSWORD` | `REDIS_URL` · 0 | ping | — | — | connection-only: `redis>=5.0.0` in `requirements.txt:7`, no Python file imports it |
-| `sahool-ai-agronomist` | `REDIS_AI_AGRONOMIST_PASSWORD` | `SAHOOL_AGENT_REDIS_URL` · 0 | ping get set sadd srem smembers rpush lrange ltrim watch multi exec unwatch | `sahool:agent:approval:*` `sahool:agent:approvals:pending` `sahool:agent:audit` | — | `services/ai_agronomist/agent_stores.py:30-32` (keys) · `:209,212` (create: SET NX EX, SADD) · `:230-243` (decision: WATCH, GET, UNWATCH, MULTI, SET XX KEEPTTL, SREM, EXEC) · `:249,254` (GET, SMEMBERS) · `:281-285` (audit RPUSH, LTRIM, LRANGE) · `:313` (PING). Moved here from `sahool-redis`: approvals are state, and the cache's `allkeys-lru` could evict a pending approval before its TTL. No `EVAL`: decisions use WATCH/MULTI/EXEC. |
+| `sahool-ai-agronomist` | `REDIS_AI_AGRONOMIST_PASSWORD` | `SAHOOL_AGENT_REDIS_URL` · 0 | ping get set sadd srem smembers rpush lrange ltrim watch multi exec unwatch waitaof | `sahool:agent:approval:*` `sahool:agent:approvals:pending` `sahool:agent:audit` `sahool:agent:request:*` | — | `services/ai_agronomist/agent_stores.py:30-32` (approval and audit keys) · `:215-270` (approval transactions and reads) · `:299-304` (audit transactions and reads) · `:343` (PING) · `:388,420-460` (request prefix, claims, responses and fsync acknowledgements). |
+
+The advisor accepts `Idempotency-Key` on `/v1/query`, `/v1/chat`, `/v1/explain`,
+and `/v1/recommend`. Each key is scoped to the authenticated tenant and user. The
+route and validated request determine whether the same key can replay its result.
+Changing the route or request under the same key returns `409`.
+
+Keyed requests require Redis 7.2 or later with AOF on a retained volume. The
+Compose state service pins Redis 7.4.12. Each `SET` travels in one batch with its
+`WAITAOF`, outside a transaction. The advisor confirms the claim before executing
+and waits for durable response acknowledgement before each reply.
+The response expires after 30 days. The claim remains to prevent re-execution
+after expiration, cancellation, or an uncertain write. Keep those claims when
+restoring advisor state. An authorization-only owner read checks field access
+before returning a saved field response. Size the state store for the retained
+claims and cached responses alongside the other clients' state.
+Upgrade the field-state owner and all advisor replicas before clients send keyed
+requests. During a mixed owner deployment, the old owner handles replay checks
+through its read-only stored-proposals branch until replay authorization is available.
 
 ## Where precision stops (stated, not hidden)
 

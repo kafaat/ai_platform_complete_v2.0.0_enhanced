@@ -245,6 +245,52 @@ def test_redis_decision_does_not_recreate_an_expired_record():
     assert store.get(rec["id"]) is None
 
 
+@pytest.mark.parametrize("committed", [False, True])
+def test_lost_create_reply_keeps_record_and_pending_index_consistent(monkeypatch, committed):
+    server = RedisTxnDouble()
+    store = S.RedisApprovalStore(server)
+    real_pipeline = server.pipeline
+    attempts = []
+
+    def disconnecting_pipeline(*args, **kwargs):
+        pipe = real_pipeline(*args, **kwargs)
+        execute = pipe.execute
+
+        def lose_reply():
+            attempts.append(1)
+            if committed:
+                execute()
+            raise ConnectionError("fixture lost EXEC receipt")
+
+        monkeypatch.setattr(pipe, "execute", lose_reply)
+        return pipe
+
+    monkeypatch.setattr(server, "pipeline", disconnecting_pipeline)
+    result = TL.run_tool_calls(
+        [
+            {
+                "id": "save-1",
+                "tool": "save_detected_boundary",
+                "params": {
+                    "field_id": "f1",
+                    "proposal_id": "p1",
+                },
+            }
+        ],
+        allowed_capabilities=["can_manage_field_boundaries"],
+        fetcher=None,
+        tenant_id="tenant-A",
+        actor="u1",
+        timestamp=_TS,
+        approval_saver=store.create,
+    )
+    assert attempts == [1]
+    assert result["pending_approvals"] == []
+    (call,) = result["tool_calls"]
+    assert call["outcome"] == "failed" and call["reason"] == "approval_write_unconfirmed"
+    assert len(server.kv) == len(store.list_pending()) == int(committed)
+
+
 # ── tool loop: an approval that was not stored is not advertised ─────────────
 def test_unpersisted_approval_is_a_failed_result_not_a_pending_one():
     audits: list[dict] = []
@@ -378,9 +424,8 @@ _METHOD_COMMANDS = {
 
 
 def _redis_receivers(tree: ast.AST) -> set[str]:
-    """Names bound to a Redis client or pipeline: ``self._c``, ``with ... .pipeline() as X``,
-    and ``X = redis.from_url(...)``."""
-    names = {"self._c"}
+    """Names of the stores' clients, pipeline contexts, and clients built from URLs."""
+    names = {"self._c", "self._client"}
     for node in ast.walk(tree):
         if isinstance(node, ast.With):
             for item in node.items:
@@ -409,6 +454,15 @@ def _commands_called_by_agent_stores() -> set[str]:
         if ast.unparse(node.func.value) not in receivers:
             continue
         method = node.func.attr
+        if method == "execute_command":
+            command = node.args[0] if node.args else None
+            assert (
+                isinstance(command, ast.Constant)
+                and isinstance(command.value, str)
+                and re.fullmatch(r"[A-Za-z]+", command.value)
+            ), "ACL proof requires a literal Redis command name"
+            used.add(command.value.lower())
+            continue
         assert method in _METHOD_COMMANDS, (
             f"agent_stores.py calls Redis method {method!r}: map it to its commands here and "
             "grant them in docker-compose.v9.yml + docs/architecture/redis_acl_matrix.json"

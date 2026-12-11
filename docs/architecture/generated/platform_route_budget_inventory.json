@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 623
   },
-  "inventory_sha256": "02a58438980e26c15d5bf70101d95caf1421cb246195aa79504ad864ffaa495a",
+  "inventory_sha256": "bf5332e6df0b78ee1d400045bf1262cd83184aa95aea3e7e2e9c2c6e25c3c87b",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "1b01c58699e20ccc64d2e54251ceaf367085e2aec66201f752eb1f56ace78e8a"
+    "policy_sha256": "a4513033e91643a639b663cc7d4dee870fb4bc04bc5389c73116846099d3ba7c"
   },
   "routes": [
     {
@@ -4626,7 +4626,7 @@
     {
       "classification": "domain",
       "function": "internal_ai_advice_event",
-      "line": 196,
+      "line": 214,
       "method": "POST",
       "path": "/internal/events/ai-advice",
       "source": "api/routers/internal_service.py"

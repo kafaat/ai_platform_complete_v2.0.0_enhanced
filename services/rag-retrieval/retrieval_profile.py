@@ -19,6 +19,7 @@ from core.rag.production_qdrant import RetrievalAdmissionError
 
 LEGACY_PROFILE = "legacy-raw-v1"
 NOMIC_PROFILE = "nomic-ar-seed-v1"
+NOMIC_VECTOR_SIZE = 768
 QUERY_PREFIX = "search_query: "
 DENSE_WEIGHT = 0.1
 SPARSE_WEIGHT = 0.9
@@ -40,7 +41,7 @@ class RetrievalProfile:
             or m.get("dense_weight") != DENSE_WEIGHT
             or m.get("sparse_weight") != SPARSE_WEIGHT
             or m.get("vector_distance") != "Cosine"
-            or m.get("vector_size") != 768
+            or m.get("vector_size") != NOMIC_VECTOR_SIZE
             or not re.fullmatch(
                 r"sahool_rag_reindex_[a-zA-Z0-9_-]+", str(m.get("target_collection", ""))
             )
@@ -73,12 +74,12 @@ class RetrievalProfile:
         """Recheck the concrete collection; payload identity alone cannot bind vectors."""
         info = client._request("GET", f"/collections/{client.collection}")
         config = info.get("result", {}).get("config", {}).get("params", {}).get("vectors")
-        if config != {"size": 768, "distance": "Cosine"}:
+        if config != {"size": NOMIC_VECTOR_SIZE, "distance": "Cosine"}:
             # Qdrant may report optional vector settings; only the required settings
             # below are authoritative, and named vectors are never accepted.
             if (
                 not isinstance(config, dict)
-                or config.get("size") != 768
+                or config.get("size") != NOMIC_VECTOR_SIZE
                 or config.get("distance") != "Cosine"
             ):
                 raise RetrievalAdmissionError("profile collection vector configuration mismatch")
@@ -97,7 +98,7 @@ class RetrievalProfile:
                 if (
                     point_id in observed
                     or not isinstance(vector, list)
-                    or len(vector) != 768
+                    or len(vector) != NOMIC_VECTOR_SIZE
                     or any(type(v) not in (int, float) or not math.isfinite(v) for v in vector)
                 ):
                     raise RetrievalAdmissionError("profile vector inventory malformed")

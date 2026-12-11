@@ -486,7 +486,7 @@ async def _redis_rate_limit_result(request: Request | None, endpoint: str) -> di
     actor = _actor_id_from_request(request)
     key = _redis_rate_key(f"{endpoint}:{tenant}:{actor}")
     try:
-        count = int(await client.incr(key))
+        count = int(await client.execute_command("INCR", key))
         if count == 1:
             await client.expire(key, int(window_s))
         ttl = int(await client.ttl(key)) if hasattr(client, "ttl") else int(window_s)

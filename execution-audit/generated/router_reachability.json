@@ -82,7 +82,7 @@
     },
     {
       "kind": "app",
-      "line": 95,
+      "line": 96,
       "module": "services.ai_agronomist.main",
       "node_id": "services.ai_agronomist.main:app",
       "route_count": 13,
@@ -3243,7 +3243,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "676198804519f9fce60a369c9e04524fff74e03282d215781f49f35199dd37a5",
+  "inventory_sha256": "4833ba12b1e3b56884c7d44b6d452f0fe3f421e114ae5b7b5fd8323d9a181f3f",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {

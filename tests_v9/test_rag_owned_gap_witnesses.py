@@ -57,13 +57,19 @@ class Store:
         return len(self.rows)
 
 
-def wire(rag, chunks):
+def wire(rag, chunks, *, monkeypatch):
+    # The service loader can reuse this module in other tests. Restore both the
+    # temporary refresh policy and the sparse state mutated while it is in use.
     store = Store(chunks)
-    rag._qdrant = store
-    rag._retriever = pq.HybridQdrantRetriever(store)
-    rag._sparse_ready = False
-    rag._SPARSE_PAYLOAD_REVALIDATE_SECONDS = 0
-    rag._SPARSE_REVALIDATE_SECONDS = 0
+    monkeypatch.setattr(rag, "_qdrant", store)
+    monkeypatch.setattr(rag, "_retriever", pq.HybridQdrantRetriever(store))
+    monkeypatch.setattr(rag, "_profile", None)
+    monkeypatch.setattr(rag, "_sparse_ready", False)
+    monkeypatch.setattr(rag, "_sparse_report", {})
+    monkeypatch.setattr(rag, "_sparse_checked_at", 0.0)
+    monkeypatch.setattr(rag, "_sparse_payload_checked_at", 0.0)
+    monkeypatch.setattr(rag, "_SPARSE_PAYLOAD_REVALIDATE_SECONDS", 0)
+    monkeypatch.setattr(rag, "_SPARSE_REVALIDATE_SECONDS", 0)
     return store
 
 
@@ -125,8 +131,8 @@ def test_rag03_dense_and_sparse_scope_agree(tenant, crop, expected):
 
 
 @pytest.mark.parametrize("replacement", [chunk(text="حصاد الذرة"), chunk(crop="maize")])
-def test_rag04_same_count_content_or_scope_change_refreshes_bm25(rag, replacement):
-    store = wire(rag, [chunk()])
+def test_rag04_same_count_content_or_scope_change_refreshes_bm25(rag, monkeypatch, replacement):
+    store = wire(rag, [chunk()], monkeypatch=monkeypatch)
     rag._ensure_sparse_index()
     store.rows = [(replacement.chunk_id, replacement.payload)]
     rag._ensure_sparse_index()
@@ -135,8 +141,8 @@ def test_rag04_same_count_content_or_scope_change_refreshes_bm25(rag, replacemen
     assert all(actual.metadata.get(k) == v for k, v in replacement.metadata.items())
 
 
-def test_rag04_expired_refresh_failure_cannot_serve_stale(rag):
-    store = wire(rag, [chunk()])
+def test_rag04_expired_refresh_failure_cannot_serve_stale(rag, monkeypatch):
+    store = wire(rag, [chunk()], monkeypatch=monkeypatch)
     rag._ensure_sparse_index()
 
     def unavailable():
@@ -158,14 +164,14 @@ def test_rag04_snapshot_digest_includes_actual_text_and_scope():
     assert pq.payload_snapshot_digest(rows) != second
 
 
-def test_rag11_quarantine_only_is_not_ready(rag):
-    wire(rag, [chunk("__seed_quarantine__")])
+def test_rag11_quarantine_only_is_not_ready(rag, monkeypatch):
+    wire(rag, [chunk("__seed_quarantine__")], monkeypatch=monkeypatch)
     with pytest.raises(ValueError, match="no active readable content"):
         rag._ensure_sparse_index()
 
 
-def test_rag11_other_tenant_corpus_cannot_make_request_ready(rag):
-    wire(rag, [chunk("tenant-b")])
+def test_rag11_other_tenant_corpus_cannot_make_request_ready(rag, monkeypatch):
+    wire(rag, [chunk("tenant-b")], monkeypatch=monkeypatch)
     req = rag.SearchRequest(tenant_id="tenant-a", query="القمح")
     with pytest.raises(Exception) as exc:
         asyncio.run(rag.search(req, x_tenant_id="tenant-a"))
@@ -176,9 +182,9 @@ def test_rag11_other_tenant_corpus_cannot_make_request_ready(rag):
     assert "tenant has no active readable corpus" in exc.value.detail["message"], exc.value.detail
 
 
-def test_rag11_quarantine_only_search_is_tenant_corpus_empty_not_outage(rag):
+def test_rag11_quarantine_only_search_is_tenant_corpus_empty_not_outage(rag, monkeypatch):
     """W0-02: the default-compose state (every seed quarantined) answers 424, not 503."""
-    wire(rag, [chunk("__seed_quarantine__")])
+    wire(rag, [chunk("__seed_quarantine__")], monkeypatch=monkeypatch)
     req = rag.SearchRequest(tenant_id="tenant-a", query="القمح")
     with pytest.raises(Exception) as exc:
         asyncio.run(rag.search(req, x_tenant_id="tenant-a"))
@@ -187,9 +193,9 @@ def test_rag11_quarantine_only_search_is_tenant_corpus_empty_not_outage(rag):
     assert not rag._sparse_ready, "a quarantine-only corpus must never be cached as ready"
 
 
-def test_rag11_empty_collection_search_stays_outage_shaped_503(rag):
+def test_rag11_empty_collection_search_stays_outage_shaped_503(rag, monkeypatch):
     """An empty collection is missing evidence, not a tenant-empty corpus."""
-    wire(rag, [])
+    wire(rag, [], monkeypatch=monkeypatch)
     req = rag.SearchRequest(tenant_id="tenant-a", query="القمح")
     with pytest.raises(Exception) as exc:
         asyncio.run(rag.search(req, x_tenant_id="tenant-a"))
