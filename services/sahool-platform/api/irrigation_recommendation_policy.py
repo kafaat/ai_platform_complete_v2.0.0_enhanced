@@ -29,6 +29,11 @@ from datetime import UTC, datetime
 from core.engines.fao56 import leaching_requirement
 from core.thresholds import SALINITY_CRITICAL_ECE, SALINITY_MODERATE_ECE
 
+from shared.agronomy.numeric_validation import (
+    finite_number,
+    validate_finite_result,
+    validate_optional_numbers,
+)
 from shared.contracts.soil.moisture_policy import (
     UNIT_AVAILABLE_PCT,
     UNIT_UNDECLARED,
@@ -97,7 +102,7 @@ def validate_irrigation_efficiency(value: float | None) -> float | None:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError("irrigation_efficiency must be a number (fraction in (0, 1])")
-    eff = float(value)
+    eff = finite_number(value, "irrigation_efficiency")
     if not math.isfinite(eff) or not 0.0 < eff <= 1.0:
         hint = (
             f" — looks like a percentage; send {eff / 100:g} (fraction), not {eff:g}"
@@ -213,6 +218,28 @@ def recommend_irrigation(
     if missing_rain:
         raise ValueError("recommend_irrigation: مطرٌ مفقود لا يُصفَّر — " + "، ".join(missing_rain))
 
+    # HTTP models do not cover background jobs/internal callers. Reject before
+    # ranges, clamping or a policy branch can mistake an invalid value for zero.
+    finite_number(et0_mm, "et0_mm")
+    finite_number(raw_fraction, "raw_fraction")
+    finite_number(ec_max_age_days, "ec_max_age_days")
+    validate_optional_numbers(
+        rain_recent_mm=rain_recent_mm,
+        forecast_rain_mm=forecast_rain_mm,
+        soil_moisture_pct=soil_moisture_pct,
+        kc_override=kc_override,
+        soil_ece=soil_ece,
+        soil_ec_age_days=soil_ec_age_days,
+        crop_salt_tolerance_ece=crop_salt_tolerance_ece,
+        salt_slope_pct=salt_slope_pct,
+        water_ec=water_ec,
+        irrigation_efficiency=irrigation_efficiency,
+        depletion_mm=depletion_mm,
+        taw_mm=taw_mm,
+        water_price_per_m3=water_price_per_m3,
+        yield_value_per_ha=yield_value_per_ha,
+    )
+
     # سياسة الإطلاق/الملء تُلتقَط الآن: المتغيّر ``policy`` يُعاد استخدامه لاحقاً لتصنيف
     # سياسة الملوحة (net_only/…)، فلا نقرأ منه بعد ذلك لمقابض الإطلاق.
     irrigation_strategy = policy
@@ -286,6 +313,12 @@ def recommend_irrigation(
     waterlogging_block = waterlogging_blocks_irrigation(waterlogging)
     if waterlogging_block is None:
         limitations.append(LIMIT_DRAINAGE_UNKNOWN)
+    drainage_assessment = (
+        waterlogging.get("owner_evidence") if isinstance(waterlogging, dict) else None
+    )
+    if drainage_assessment is not None:
+        # Preserve the owner's diagnostic caveats even when the risk does not trigger a hold.
+        limitations.extend(f"soil_drainage:{item}" for item in drainage_assessment["limitations"])
     leaching_possible = (
         waterlogging_block is not True
         and ec_reliable
@@ -479,7 +512,7 @@ def recommend_irrigation(
     if soil_moisture_pct is not None and moisture_for_urgency is None:
         rationale_ar += " (قراءة رطوبة التربة استشاريّة — لم تُستعمل في الإلحاح.)"
 
-    return {
+    result = {
         "net_irrigation_mm": net,
         "salinity_leaching_mm": leaching_mm,
         "gross_irrigation_mm": gross,
@@ -501,12 +534,15 @@ def recommend_irrigation(
         "water_stress_class": water_stress_class,
         "policy_knobs": pp.to_dict(),
         "waterlogging_hold": bool(waterlogging_block),
+        **({"drainage_assessment": drainage_assessment} if drainage_assessment is not None else {}),
         # قيود السياسة (أهليّة الرطوبة/الصرف) + قيود الأساس (محصول مجهول…) بلا تكرار
         "limitations": list(dict.fromkeys([*limitations, *(base.get("limitations") or [])])),
         "calibrated": False,
         "crop_known": bool(base.get("crop_known", True)),
         "advisory_range_mm": base.get("advisory_range_mm"),
     }
+    validate_finite_result(result)
+    return result
 
 
 # ── Decision provenance (what produced a submitted irrigation candidate) ──────────────────
@@ -530,6 +566,22 @@ def irrigation_candidate_confidence(
     return round(max(0.0, base - 0.15 * len(limitations) - soil_penalty), 2)
 
 
+def irrigation_drainage_evidence(rec: dict) -> dict:
+    """Expose the owner assessment in both response and candidate provenance."""
+    return (
+        {"drainage_assessment": rec["drainage_assessment"]} if "drainage_assessment" in rec else {}
+    )
+
+
+def irrigation_evidence_refs(rec: dict, evidence_refs: list) -> list:
+    """Keep the existing evidence list and append the owner product reference once."""
+    assessment = rec.get("drainage_assessment")
+    if assessment is None:
+        return list(evidence_refs)
+    ref = f"soil-service:drainage-assessment:{assessment['assessment_id']}"
+    return list(evidence_refs) if ref in evidence_refs else [*evidence_refs, ref]
+
+
 def irrigation_decision_provenance(rec: dict, *, evidence_refs: list) -> dict:
     """The typed provenance decision-service persists inside the candidate's decision_value."""
     knobs = rec.get("policy_knobs") or {}
@@ -543,7 +595,7 @@ def irrigation_decision_provenance(rec: dict, *, evidence_refs: list) -> dict:
         "explanation": str(rec.get("rationale_ar") or rec.get("trigger_reason") or "")[:4000]
         or None,
         "confidence_method": IRRIGATION_CONFIDENCE_METHOD,
-        "evidence_refs": [str(ref) for ref in evidence_refs],
+        "evidence_refs": [str(ref) for ref in irrigation_evidence_refs(rec, evidence_refs)],
     }
 
 
@@ -585,13 +637,14 @@ def irrigation_candidate_record(
             "forecast_hold": rec["forecast_hold"],
         },
         "confidence": confidence,
-        "evidence_ids": evidence_ids,
+        "evidence_ids": irrigation_evidence_refs(rec, evidence_ids),
         "provenance": {
             "et0": et0_snapshot_id,
             "et0_product": et0_product,
             "weather": weather_valid_time,
             "taw_source": taw_source,
             "applied_water_status": applied_status,
+            **irrigation_drainage_evidence(rec),
         },
         "calibrated": False,
         "policy": rec.get("policy"),

@@ -5,13 +5,18 @@ import SoilP3Evidence from './SoilP3Evidence';
 
 const fixture = vi.hoisted(() => ({
   reclamation: null as unknown,
-  auth: { tenantId: 'tenant-a', user: { id: 'principal-a' }, isAuthenticated: true, isDemoMode: false },
+  auth: { tenantId: 'tenant-a', user: { id: 'principal-a' }, isAuthenticated: true, isDemoMode: false, token: 'synthetic-a' },
+  revision: 1,
+  storageToken: 'synthetic-a',
 }));
 vi.mock('../../hooks/useAuth', () => ({
-  useAuthStore: (select: (state: typeof fixture.auth) => unknown) => select(fixture.auth),
+  useAuthStore: Object.assign((select: (state: typeof fixture.auth) => unknown) => select(fixture.auth), { getState: () => fixture.auth }),
+  useAuthSessionQueryIdentity: () => fixture.auth.isAuthenticated
+    ? [fixture.auth.tenantId, fixture.auth.user.id, null, fixture.revision] : null,
 }));
 vi.mock('../../lib/authStorage', () => ({
   getAuthScope: () => JSON.stringify(['tenant-a', 'principal-a']),
+  getAccessToken: () => fixture.storageToken,
 }));
 vi.mock('../../services/api/client', () => ({ soilApi: { get: vi.fn() } }));
 vi.mock('@tanstack/react-query', () => ({

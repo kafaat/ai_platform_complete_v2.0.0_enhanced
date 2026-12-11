@@ -75,11 +75,14 @@ async def _probe() -> str:
         await admin.close()
 
 
-_SKIP = asyncio.run(_probe())
-if _SKIP and _REQUIRED:
-    raise RuntimeError(f"COMMISSIONING_OWNER_CERTIFICATION_REQUIRED=1 but {_SKIP}")
-if _SKIP:
-    pytest.skip(_SKIP, allow_module_level=True)
+@pytest.fixture(scope="module", autouse=True)
+def require_live_database():
+    # Probe only when pytest runs these integration cases, after marker selection.
+    reason = asyncio.run(_probe())
+    if reason:
+        if _REQUIRED:
+            pytest.fail(f"COMMISSIONING_OWNER_CERTIFICATION_REQUIRED=1 but {reason}")
+        pytest.skip(reason)
 
 
 @pytest.fixture

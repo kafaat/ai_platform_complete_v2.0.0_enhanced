@@ -12,7 +12,8 @@
 // صادقة بدل خطأ مُفزِع؛ باقي الأخطاء (403/5xx) تُرفَع كما هي لتعرضها الواجهة.
 
 import { useRef } from 'react';
-import { useTenantId } from './useAuth';
+import { useAuthSessionQueryIdentity, useAuthStore } from './useAuth';
+import { getAccessToken, getAuthScope } from '../lib/authStorage';
 import { useMutation, useQuery, UseQueryResult } from '@tanstack/react-query';
 import { kongApi } from '../services/api';
 import type {
@@ -205,27 +206,55 @@ export function useNutrient4rPlan(
   input: Soil4RInput | null,
   fieldId?: string | null,
 ): UseQueryResult<FourRPlanResponse> {
-  const tenantId = useTenantId();
+  const session = useAuthSessionQueryIdentity();
+  const token = useAuthStore(s => s.token);
+  const tenantId = session?.[0] ?? null;
+  const scope = session ? JSON.stringify([session[0], String(session[1])]) : null;
+  const sessionMatches = () => {
+    const state = useAuthStore.getState();
+    return Boolean(session && token && scope && tenantId &&
+      state.isAuthenticated && !state.isDemoMode && state.token === token &&
+      state.tenantId === tenantId && (state.user?.id ?? state.user?.email ?? null) === session[1] &&
+      (state.user?.role ?? null) === session[2] &&
+      getAccessToken() === token && getAuthScope() === scope);
+  };
+  const enabled = Boolean((input || fieldId) && sessionMatches());
   return useQuery<FourRPlanResponse>({
-    queryKey: ['nutrients-4r-plan', tenantId, fieldId, input],
-    queryFn: async () => {
+    // Keep the existing invalidation prefix; never put the bearer in the cache key.
+    queryKey: ['nutrients-4r-plan', tenantId, fieldId, input, enabled ? session : null],
+    queryFn: async ({ signal }) => {
+      if (!enabled || !scope || signal.aborted || !sessionMatches()) throw new Error('session changed');
+      let revoked = false;
+      const unsubscribe = useAuthStore.subscribe(() => {
+        if (!sessionMatches()) revoked = true;
+      });
+      const assertCurrent = () => {
+        if (revoked || signal.aborted || !sessionMatches()) throw new Error('session changed');
+      };
       try {
         const { data } = input
-          ? await kongApi.post<FourRPlanResponse>('/api/v1/nutrients/4r-plan', input)
+          ? await kongApi.post<FourRPlanResponse>('/api/v1/nutrients/4r-plan', input, {
+              signal, expectedAuthScope: scope,
+            })
           : await kongApi.post<FourRPlanResponse>('/api/v1/nutrients/4r-plan', null, {
-              params: { field_id: fieldId },
+              params: { field_id: fieldId }, signal, expectedAuthScope: scope,
             });
+        assertCurrent();
         if (!input && (data.source !== 'approved_soil_lab' || data.field_id !== fieldId)) {
           throw new Error('تعذّر تأكيد مصدر تحليل الحقل.');
         }
         return data;
       } catch (err) {
+        assertCurrent();
         if (isDisabled404(err)) return { disabled: true };
         throw err;
+      } finally {
+        unsubscribe();
       }
     },
     staleTime: 5 * 60_000,
-    enabled: !!input || (!!fieldId && !!tenantId),
+    enabled,
+    placeholderData: undefined,
     retry: false,
   });
 }

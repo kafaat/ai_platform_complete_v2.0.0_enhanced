@@ -151,7 +151,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 80
+        "tests": 81
       }
     },
     {
@@ -3008,7 +3008,7 @@
         "services/soil-service/main.py"
       ],
       "apis": [
-        "POST /api/v1/nutrients/4r-plan @ services/sahool-platform/api/routers/nutrients.py:26"
+        "POST /api/v1/nutrients/4r-plan @ services/sahool-platform/api/routers/nutrients.py:29"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -3344,10 +3344,10 @@
         "GET /api/v1/recommendations/engines @ services/sahool-platform/api/routers/recommendations.py:394",
         "GET /api/v1/recommendations/{rec_id} @ services/sahool-platform/api/routers/recommendations.py:748",
         "GET /api/v1/weather/action-recommendation @ services/sahool-platform/api/routers/weather.py:2399",
-        "POST /api/v1/fields/{field_id}/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:191",
+        "POST /api/v1/fields/{field_id}/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:201",
         "POST /api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:696",
         "POST /api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:433",
-        "POST /api/v1/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:103",
+        "POST /api/v1/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:106",
         "POST /api/v1/recommendations/outcomes @ services/sahool-platform/api/routers/recommendations.py:577",
         "POST /api/v1/weather/recommendations/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2740",
         "POST /api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:380",
@@ -3775,12 +3775,15 @@
         "GET /v1/fields/{field_id}/soil/drainage-assessment @ services/soil-service/routers/p3_products.py:318",
         "POST /v1/fields/{field_id}/soil/drainage-assessment @ services/soil-service/routers/p3_products.py:113"
       ],
-      "ui_consumers": [],
+      "ui_consumers": [
+        "frontend/src/lib/irrigationDecisionAids.drainage.test.ts"
+      ],
       "mobile_consumers": [],
       "tests": [
         "services/soil-service/test_farmland_drainage_design.py",
         "services/soil-service/test_reclamation_drainage_identity.py",
-        "services/soil-service/test_reclamation_economics_drainage_identity_witness.py"
+        "services/soil-service/test_reclamation_economics_drainage_identity_witness.py",
+        "tests_v9/test_farmland_drainage_decision_evidence.py"
       ],
       "runtime": {
         "metrics": [],
@@ -3794,7 +3797,7 @@
           "path": "shared/contracts/soil/drainage_design.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=3, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=4, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -3897,7 +3900,7 @@
         "POST /api/v1/fields/{field_id}/prescriptions @ services/sahool-platform/api/routers/prescriptions.py:215",
         "POST /api/v1/gis/cloud-native/phase6/prescriptions/generate @ services/sahool-platform/api/routers/gis_cloud_native.py:747",
         "POST /v1/fields/{field_id}/prescription @ services/raster-service/routers/fields.py:1068",
-        "POST /v1/prescription/export-preview @ services/ai_agronomist/main.py:475"
+        "POST /v1/prescription/export-preview @ services/ai_agronomist/main.py:479"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -5020,7 +5023,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 29
+        "tests": 30
       }
     },
     {
@@ -5124,7 +5127,7 @@
         "POST /internal/field-tasks/fields/{field_id}/verification-links/{link_id}/assessments @ services/field-management-service/fm_verification.py:156",
         "POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/human-review-events @ services/scout-ingest-service/human_review_api.py:169",
         "POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/treatment-review-events @ services/scout-ingest-service/treatment_review_api.py:175",
-        "POST /v1/approvals/approve @ services/ai_agronomist/main.py:300",
+        "POST /v1/approvals/approve @ services/ai_agronomist/main.py:304",
         "POST /v1/approve/{workflow_id} @ services/guardrails-engine/routers/validation.py:42",
         "POST /v1/decisions/{decision_id}/review @ services/decision-service/main.py:890",
         "POST /v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2526",
@@ -5659,6 +5662,7 @@
         "services/sahool-platform/tests/test_calibration_audit_endpoint.py",
         "services/sahool-platform/tests/test_calibration_endpoint.py",
         "services/sahool-platform/tests/test_calibration_override_endpoints.py",
+        "services/sahool-platform/tests/test_irrigation_calibration_finite_inputs.py",
         "services/sahool-platform/tests/test_nutrient_calibration.py",
         "services/sahool-platform/tests/test_prediction_calibration.py",
         "tests_v9/test_adaptive_calibration.py",
@@ -5713,7 +5717,7 @@
           "path": "migrations/v302_irrigation_raw_calibration_activation.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=21, tests=13, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=21, tests=14, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,

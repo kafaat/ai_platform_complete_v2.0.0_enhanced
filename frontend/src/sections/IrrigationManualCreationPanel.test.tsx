@@ -24,6 +24,20 @@ describe('manual irrigation field workspace callers', () => {
       ? { authoritative: true, persisted: true, items: [candidate], count: 1 } : [] }));
   });
 
+  it('keeps sibling identities distinct for a valid field and season', async () => {
+    const consoleErrors = vi.spyOn(console, 'error');
+    try {
+      mount();
+      await screen.findByRole('button', { name: 'تقديم توصية الري للمراجعة' });
+      const duplicateKeyWarnings = consoleErrors.mock.calls
+        .map(args => args.map(String).join(' '))
+        .filter(message => message.includes('Encountered two children with the same key'));
+      expect(duplicateKeyWarnings).toEqual([]);
+    } finally {
+      consoleErrors.mockRestore();
+    }
+  });
+
   it('submits only after the farmer clicks and reports a failed or blocked submission honestly', async () => {
     vi.mocked(kongApi.post).mockResolvedValue({ data: { status: 'dependency_unavailable', recommendation: null, limitations: ['weather_unavailable'] } });
     mount();

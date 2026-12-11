@@ -21,6 +21,7 @@ export interface IrrigationNetworkInput {
     hours: Array<{demand_m3:number;well_inflows_m3_h:Record<string,number>;irradiance_w_m2:number;ambient_temp_c:number}>;
   };
   tenantId: string;
+  authScope?: string;
   fieldId: string;
   seasonId?: string | null;
   requiredGrossVolumeM3: number;
@@ -141,6 +142,6 @@ export async function calculateReservoirBoosterNetwork(input: IrrigationNetworkI
     pivots: [],
     requested_pivot_ids: [],
     safety_margin_m: input.safetyMarginM,
-  });
+  }, input.authScope ? { expectedAuthScope: input.authScope } : undefined);
   return data as IrrigationNetworkResult;
 }

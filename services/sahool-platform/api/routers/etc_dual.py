@@ -48,6 +48,7 @@ from api.raster_service_client import (
     indicator_grid_from_payload,
     observed_indicator_product,
 )
+from api.water_ledger_inputs import et0_weather_inputs
 from api.weather_service_client import et0_unavailable_http_exception, get_et0_product
 
 logger = logging.getLogger(__name__)
@@ -215,11 +216,10 @@ async def _resolve_weather(
         )
     # W1-22: الطقسُ من weather-service (نظامُ السجلّ ومخبّؤه) لا من موصّل المزوّد. تعذّرُ الخدمة
     # (502/504) أو مشاهدةٌ بلا `days` ⇒ 503 صريح، كما كان تعذّرُ المزوّد.
-    from api.weather_service_client import current_reading, forecast_readings
+    from api.weather_service_client import forecast_readings
 
     try:
         daily = await forecast_readings(field_lat, field_lon, days=1)
-        current = await current_reading(field_lat, field_lon)
     except Exception as e:  # noqa: BLE001 — تعذّر خدمة الطقس ⇒ 503 fail-closed (لا اختلاق)
         raise HTTPException(
             status_code=503,
@@ -231,17 +231,17 @@ async def _resolve_weather(
             detail="خدمة الطقس لم تُرجِع إشعاعاً شمسيّاً لليوم — مرّر الطقس صراحةً.",
         )
     today = daily[0]
-    # الإشعاعُ وحدَه كان محروساً، والحرارتان والرطوبةُ تصل `WeatherDay` (`float`) صفراً من
-    # الحافّة فيُحسَب ETc من `(0°م، 0°م، 0٪)` صامتاً. صار الغيابُ `None` في العقد، فيُعامَل
-    # كالإشعاع: ٥٠٣ يُسمّي الناقص (TYPED-CONTRACT-FORBIDS-ABSENCE-SO-THE-EDGE-INVENTS-ZERO-01).
-    # الريحُ الغائبة None أيضاً؛ لا تدخل عقد WeatherDay غير الاختياريّ بلا قياس.
+    # AGR-001: نفس اليوم والإحصاء في المدخلات؛ الرطوبة الحاليّة والريح القصوى ليستا
+    # متوسّطين يوميّين. المحوّل المشترك يحوّل متوسّط الريح من 10م إلى 2م مرّة واحدة.
+    # غياب المتوسّطات/عدم صلاحيّتها ⇒ 503 معلَن، فلا تدخل WeatherDay بقيمة مفترضة.
+    et0_inputs = et0_weather_inputs(asdict(today))
     missing = [
         name
         for name, value in (
             ("temp_max_c", today.temp_max_c),
             ("temp_min_c", today.temp_min_c),
-            ("humidity_pct", current.humidity_pct),
-            ("wind_max_ms", today.wind_max_ms),
+            ("rh_mean_pct", et0_inputs["rh_mean_pct"]),
+            ("wind_mean_10m_ms", et0_inputs["wind_2m_ms"]),
         )
         if value is None
     ]
@@ -254,9 +254,9 @@ async def _resolve_weather(
         WeatherDay(
             temp_max_c=today.temp_max_c,
             temp_min_c=today.temp_min_c,
-            humidity_pct=current.humidity_pct,
-            wind_speed_m_s=today.wind_max_ms,
-            solar_radiation_mj_m2=today.solar_radiation_mj_m2,
+            humidity_pct=et0_inputs["rh_mean_pct"],
+            wind_speed_m_s=et0_inputs["wind_2m_ms"],
+            solar_radiation_mj_m2=et0_inputs["solar_rad_mj_m2"],
             latitude_deg=field_lat,
             elevation_m=(req.elevation_m if req.elevation_m is not None else 0.0),
             day_of_year=resolve_day_of_year(req.day_of_year)[0],

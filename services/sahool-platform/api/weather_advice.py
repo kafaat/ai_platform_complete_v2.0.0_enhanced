@@ -31,6 +31,11 @@ from api.water_balance import (
     generic_kc_advisory_range,
     kc_map_for_crop,
 )
+from shared.agronomy.numeric_validation import (
+    finite_number,
+    validate_finite_result,
+    validate_optional_numbers,
+)
 
 
 class _SaltToleranceShim:
@@ -232,14 +237,23 @@ def irrigation_advice(
         salinity_ks: معامل إجهاد الملوحة المُطبَّق (0..1). 1.0 ⇒ لا تصحيح (صريح
         ومُتتبَّع، غير مخفيّ).
     """
-    et0 = max(0.0, float(et0_mm))
+    et0 = max(0.0, finite_number(et0_mm, "et0_mm"))
+    rain_recent_mm = finite_number(rain_recent_mm, "rain_recent_mm")
+    forecast_rain_mm = finite_number(forecast_rain_mm, "forecast_rain_mm")
+    validate_optional_numbers(
+        soil_moisture_pct=soil_moisture_pct,
+        kc_override=kc_override,
+        soil_ece=soil_ece,
+        crop_salt_tolerance_ece=crop_salt_tolerance_ece,
+        salt_slope_pct=salt_slope_pct,
+    )
     kc, crop_known, kc_source = resolve_kc(crop, stage)
     if kc_override is not None:
         kc = float(kc_override)
         kc_source = "phenology_fao56"
         # Kc صريح (منحنى البطاقة الطوريّ أو قيمة مُمرَّرة) لم يعد المنحنى العامّ.
         crop_known = True
-    etc = et0 * kc
+    etc = finite_number(et0 * kc, "etc_mm")
 
     reasons: list[str] = [
         f"ETc = ET₀ ({et0:.1f} مم) × Kc ({kc:.2f}) = {etc:.1f} مم؛ {kc_source}.",
@@ -365,7 +379,7 @@ def irrigation_advice(
         rationale_ar = f"الاحتياج الصافي {recommended_mm:.1f} مم. " + " ".join(reasons)
         out_mm = recommended_mm
 
-    return {
+    result = {
         "recommended_mm": out_mm,
         "urgency": urgency,
         "timing_ar": timing_ar,
@@ -383,6 +397,8 @@ def irrigation_advice(
         "root_zone_balance_backed": False,
         "irrigation_schedule_missing_inputs": list(ROOT_ZONE_SCHEDULE_MISSING_INPUTS),
     }
+    validate_finite_result(result)
+    return result
 
 
 # ─── مخاطر الأمراض الفطريّة (agro-met) ────────────────────────────

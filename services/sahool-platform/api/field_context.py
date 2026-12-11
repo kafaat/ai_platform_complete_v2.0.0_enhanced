@@ -579,9 +579,9 @@ def protected_reference_conflict(exc: Exception, action_ar: str) -> HTTPExceptio
     generic "database unavailable" 503 from a healthy database. Called only by ``delete_field_row``:
     SQLSTATE 23503 is also raised by an INSERT whose foreign key is missing (merge and split insert
     the new field first), and that is not a protected record, so it keeps the 503 path (hospital
-    review of #1608). Anything that is not 23503 returns None.
+    review of #1608). PostgreSQL 18 reports ON DELETE RESTRICT as 23001.
     """
-    if getattr(exc, "sqlstate", None) != "23503":
+    if getattr(exc, "sqlstate", None) not in {"23503", "23001"}:
         return None
     table = str(getattr(exc, "table_name", "") or "")
     if table.startswith("scouting_verification_"):
@@ -661,7 +661,7 @@ async def delete_field_row(conn, field_id: str, action_ar: str) -> None:
     await assert_no_ledger_season_history(conn, field_id, action_ar)
     try:
         await conn.execute("DELETE FROM fields WHERE field_id = $1", field_id)
-    except Exception as exc:  # noqa: BLE001 — re-raised unless it is this DELETE's 23503
+    except Exception as exc:  # noqa: BLE001 — re-raised unless this DELETE hit a protected reference
         conflict = protected_reference_conflict(exc, action_ar)
         if conflict is None:
             raise

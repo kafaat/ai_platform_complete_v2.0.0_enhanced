@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { useAuthStore } from '../../hooks/useAuth';
-import { getAuthScope } from '../../lib/authStorage';
+import { useAuthStore, useAuthSessionQueryIdentity } from '../../hooks/useAuth';
+import { getAccessToken, getAuthScope } from '../../lib/authStorage';
 import { soilApi } from '../../services/api/client';
 import { T } from '../ds';
 
@@ -116,37 +116,46 @@ export function scopedReferenceProfile(value: unknown, tenant: string, field: st
 }
 
 export default function SoilP3Evidence({ fieldId }: { fieldId?: string | null }) {
-  const tenant = useAuthStore(s => s.tenantId);
-  const user = useAuthStore(s => s.user);
-  const authenticated = useAuthStore(s => s.isAuthenticated && !s.isDemoMode);
-  const identity = user?.id ?? user?.email;
-  const scope = authenticated && tenant && identity != null && String(identity)
-    ? JSON.stringify([tenant, String(identity)]) : null;
-  const enabled = Boolean(scope && fieldId);
-  const load = async (product: string) => {
-    if (!scope || !tenant || !fieldId || getAuthScope() !== scope) throw new Error('session changed');
+  const session = useAuthSessionQueryIdentity();
+  const token = useAuthStore(s => s.token);
+  const tenant = session?.[0];
+  const scope = session ? JSON.stringify([session[0], String(session[1])]) : null;
+  const sessionMatches = () => {
+    const state = useAuthStore.getState();
+    return Boolean(session && scope && token && tenant &&
+      state.isAuthenticated && !state.isDemoMode && state.token === token &&
+      state.tenantId === tenant && (state.user?.id ?? state.user?.email ?? null) === session[1] &&
+      (state.user?.role ?? null) === session[2] &&
+      getAccessToken() === token && getAuthScope() === scope);
+  };
+  const enabled = Boolean(fieldId && sessionMatches());
+  const load = async (product: string, signal: AbortSignal) => {
+    if (!scope || !tenant || !fieldId || signal.aborted || !sessionMatches()) throw new Error('session changed');
     const response = await soilApi.get(
       `/v1/fields/${encodeURIComponent(fieldId)}/soil/${product}`,
-      { expectedAuthScope: scope },
+      { signal, expectedAuthScope: scope },
     );
-    if (getAuthScope() !== scope) throw new Error('session changed');
+    if (signal.aborted || !sessionMatches()) throw new Error('session changed');
     const data = scopedP3Evidence(response.data, tenant, fieldId);
     if (!data) throw new Error('assessment scope mismatch');
     return data;
   };
   const drainage = useQuery({
-    queryKey: ['soil-p3-drainage', scope, fieldId], queryFn: () => load('drainage-assessment'),
+    queryKey: ['soil-p3-drainage', scope, fieldId, session],
+    queryFn: ({ signal }) => load('drainage-assessment', signal),
     enabled, retry: false, staleTime: 0, gcTime: 0,
   });
   const reclamation = useQuery({
-    queryKey: ['soil-p3-reclamation', scope, fieldId], queryFn: () => load('reclamation-assessment'),
+    queryKey: ['soil-p3-reclamation', scope, fieldId, session],
+    queryFn: ({ signal }) => load('reclamation-assessment', signal),
     enabled, retry: false, staleTime: 0, gcTime: 0,
   });
   const economics = useQuery({
-    queryKey: ['soil-p3-economics', scope, fieldId], queryFn: () => load('reclamation-economics'),
+    queryKey: ['soil-p3-economics', scope, fieldId, session],
+    queryFn: ({ signal }) => load('reclamation-economics', signal),
     enabled, retry: false, staleTime: 0, gcTime: 0,
   });
-  if (!enabled || getAuthScope() !== scope) return null;
+  if (!enabled || !sessionMatches()) return null;
   const economicEvidence = tenant && fieldId && !economics.isError && !economics.isFetching &&
     !economics.isPlaceholderData ? scopedReclamationEconomics(economics.data, tenant, fieldId) : null;
   // Recheck the render-time scope even for cached data; a placeholder is not owner evidence.
