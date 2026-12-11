@@ -25,9 +25,10 @@ def _tenant():
 async def _ctx(field_id, token):
     main._require_service_token(token)
     t = _tenant()
-    await main._require_field_tenant(field_id)
     if not main._pool:
         raise HTTPException(503, "database unavailable")
+    if await main._require_field_tenant(field_id) != t:
+        raise HTTPException(403, "field ownership unverified")
     return t
 
 
@@ -38,21 +39,12 @@ async def create_validation(
     t = await _ctx(field_id, x_agent_token)
     if payload.tenant_id != t or payload.field_id != field_id:
         raise HTTPException(403, "scope mismatch")
-    return await p4_store.save(
-        main._pool,
-        table="soil_field_validations",
-        id_column="validation_id",
-        record_id=payload.validation_id,
-        tenant_id=t,
-        field_id=field_id,
-        extra={
-            "governorate": payload.governorate,
-            "crop": payload.crop,
-            "campaign_id": payload.campaign_id,
-            "accepted": payload.accepted,
-        },
-        payload=payload.model_dump(mode="json"),
-    )
+    try:
+        return await p4_store.insert_field_validation(
+            main._pool, payload=payload.model_dump(mode="json")
+        )
+    except p4_store.ValidationWriteConflict as exc:
+        raise HTTPException(409, "validation identity unavailable for this evidence") from exc
 
 
 @router.post("/v1/soil/calibrations/build", status_code=201)

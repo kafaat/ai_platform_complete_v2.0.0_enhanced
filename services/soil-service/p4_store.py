@@ -30,6 +30,41 @@ async def save(
             return json.loads(row["payload"]) if isinstance(row["payload"], str) else row["payload"]
 
 
+class ValidationWriteConflict(ValueError):
+    """An existing validation identity cannot be used for different evidence."""
+
+
+async def insert_field_validation(pool, *, payload: dict):
+    """Create an immutable owner snapshot; only an exact replay is idempotent."""
+    keys = (
+        "validation_id", "tenant_id", "field_id", "governorate", "crop", "campaign_id", "accepted"
+    )
+    args = [payload[key] for key in keys] + [json.dumps(payload)]
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant',$1,true)", payload["tenant_id"])
+            row = await conn.fetchrow(
+                """INSERT INTO soil_field_validations
+                   (validation_id, tenant_id, field_id, governorate, crop, campaign_id, accepted, payload)
+                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb)
+                   ON CONFLICT (validation_id) DO NOTHING RETURNING payload""",
+                *args,
+            )
+            if row is None:
+                # Separate statement at READ COMMITTED also sees a concurrent winner.
+                # RLS and the explicit tenant predicate prevent cross-tenant readback.
+                row = await conn.fetchrow(
+                    """SELECT payload FROM soil_field_validations
+                       WHERE validation_id=$1 AND tenant_id=$2 AND field_id=$3
+                         AND governorate=$4 AND crop IS NOT DISTINCT FROM $5::text
+                         AND campaign_id=$6 AND accepted=$7 AND payload=$8::jsonb""",
+                    *args,
+                )
+            if row is None:
+                raise ValidationWriteConflict("validation identity unavailable for this evidence")
+            return json.loads(row["payload"]) if isinstance(row["payload"], str) else row["payload"]
+
+
 async def get(pool, *, table: str, id_column: str, record_id: str, tenant_id: str):
     async with pool.acquire() as conn:
         async with conn.transaction():
