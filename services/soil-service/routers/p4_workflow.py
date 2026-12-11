@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import main
 import p4_store
+import soil_store
 from fastapi import APIRouter, Header, HTTPException
 from p4_governance import POLICIES, build_learning, evaluate_action
 from pydantic import ValidationError
@@ -41,13 +42,24 @@ async def policies(x_agent_token: str = Header(None)):
 async def evaluate(
     field_id: str, action_type: str, payload: dict, x_agent_token: str = Header(None)
 ):
-    await _ctx(field_id, x_agent_token)
-    return evaluate_action(
-        payload.get("soil_profile") or {},
-        action_type,
-        water_profile_approved=bool(payload.get("water_profile_approved")),
-        drainage_verified=bool(payload.get("drainage_verified")),
-    ).model_dump(mode="json")
+    t = await _ctx(field_id, x_agent_token)
+    if action_type not in POLICIES:
+        raise HTTPException(422, "unknown soil action")
+    stored = await soil_store.get_current_snapshot(main._pool, tenant_id=t, field_id=field_id)
+    if stored is None:
+        raise HTTPException(404, "current soil profile not found")
+    try:
+        profile = SoilProfileSnapshot.model_validate(stored)
+    except ValidationError as exc:
+        raise HTTPException(503, "stored soil profile invalid") from exc
+    if profile.tenant_id != t or profile.field_id != field_id:
+        raise HTTPException(503, "stored soil profile scope invalid")
+    profile_data = profile.model_dump(mode="json")
+    if "soil_profile" in payload and payload["soil_profile"] != profile_data:
+        raise HTTPException(409, "soil profile differs from current owner snapshot")
+    # Water and drainage authority belongs to the respective owner. Caller booleans
+    # cannot prove either; until those readbacks are wired these policies stay blocked.
+    return evaluate_action(profile_data, action_type).model_dump(mode="json")
 
 
 async def _save_evidence(**kwargs):
