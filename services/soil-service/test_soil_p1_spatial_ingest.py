@@ -30,6 +30,7 @@ class Store:
             CREATE TABLE soil_spatial_products (
               product_id TEXT PRIMARY KEY, tenant_id TEXT, field_id TEXT, product_type TEXT,
               dataset_version TEXT, geometry_hash TEXT, payload TEXT,
+              created_at TEXT DEFAULT CURRENT_TIMESTAMP,
               UNIQUE(tenant_id,field_id,product_type,dataset_version,geometry_hash));
             CREATE TABLE soil_observations (
               observation_id TEXT PRIMARY KEY, tenant_id TEXT, field_id TEXT, property TEXT,
@@ -239,3 +240,102 @@ def test_other_tenant_cannot_reuse_product_id(api, monkeypatch):
     assert post(client, product(other)).status_code == 409
     assert post(client, product(other, pid="product-other")).status_code == 201
     assert store.count("soil_spatial_products") == store.count("soil_observations") == 2
+
+
+def get_product(client, field="pivot-a"):
+    return client.get(f"/v1/fields/{field}/soil/soilgrids-spatial")
+
+
+def test_spatial_readback_preserves_source_and_does_not_write(api):
+    client, store, tenant = api
+    p = product(tenant)
+    assert post(client, p).status_code == 201
+    assert post(client, product(tenant, "pivot-b", "product-b")).status_code == 201
+    for field, pid in (("pivot-a", "product-a"), ("pivot-b", "product-b")):
+        response = get_product(client, field)
+        assert response.status_code == 200
+        assert response.json()["field_id"] == field
+        assert response.json()["product_id"] == pid
+    assert store.count("soil_spatial_products") == store.count("soil_observations") == 2
+
+
+def test_spatial_readback_requires_current_owner(api):
+    client, store, tenant = api
+    assert post(client, product(tenant)).status_code == 201
+    main._require_field_tenant.return_value = None
+    assert get_product(client).status_code == 403
+    assert store.count("soil_spatial_products") == 1
+
+
+@pytest.mark.parametrize("key,value", [
+    ("product_id", "wrong-product"), ("field_id", "pivot-b"),
+    ("tenant_id", "other-tenant"), ("geometry_hash", "b" * 64),
+    ("dataset_version", "other-version"), ("layers", []),
+])
+def test_spatial_readback_rejects_corrupted_payload(api, key, value):
+    client, store, tenant = api
+    assert post(client, product(tenant)).status_code == 201
+    with store.db:
+        payload = json.loads(store.db.execute("SELECT payload FROM soil_spatial_products").fetchone()[0])
+        payload[key] = value
+        store.db.execute("UPDATE soil_spatial_products SET payload=?", (json.dumps(payload),))
+    assert get_product(client).status_code == 503
+    assert store.count("soil_spatial_products") == store.count("soil_observations") == 1
+
+
+@pytest.mark.parametrize("mutation", [
+    "DELETE FROM soil_observations",
+    "UPDATE soil_observations SET provenance='{}'",
+    "UPDATE soil_observations SET value_json='8.0'",
+    "UPDATE soil_observations SET source_id='wrong-product'",
+    "UPDATE soil_observations SET field_id='pivot-b'",
+])
+def test_spatial_readback_rejects_missing_or_mismatched_projection(api, mutation):
+    client, store, tenant = api
+    assert post(client, product(tenant)).status_code == 201
+    with store.db:
+        store.db.execute(mutation)
+    before = store.count("soil_observations")
+    assert get_product(client).status_code == 503
+    assert store.count("soil_observations") == before
+
+
+def test_spatial_readback_excludes_other_product_types(api):
+    client, store, tenant = api
+    assert post(client, product(tenant)).status_code == 201
+    with store.db:
+        store.db.execute("UPDATE soil_spatial_products SET product_type='unrelated'")
+    assert get_product(client).status_code == 404
+
+
+def test_spatial_readback_does_not_fall_back_to_older_product(api):
+    client, store, tenant = api
+    p = product(tenant)
+    assert post(client, p).status_code == 201
+    newer = {**p, "dataset_version": "synthetic-v2", "product_id": "newer"}
+    assert post(client, newer).status_code == 201
+    with store.db:
+        store.db.execute("UPDATE soil_spatial_products SET created_at='2026-01-01' WHERE product_id='product-a'")
+        store.db.execute("UPDATE soil_spatial_products SET created_at='2026-02-01' WHERE product_id='newer'")
+        store.db.execute("DELETE FROM soil_observations WHERE source_id='newer'")
+    assert get_product(client).status_code == 503
+    assert store.count("soil_observations") == 1
+
+
+def test_spatial_readback_supports_legacy_projection(api):
+    client, store, tenant = api
+    assert post(client, product(tenant)).status_code == 201
+    with store.db:
+        store.db.execute("UPDATE soil_observations SET idempotency_key=?",
+                         (f"soilgrids:synthetic-v1:{'a' * 64}:ph:0.0:30.0",))
+    assert get_product(client).status_code == 200
+    assert store.count("soil_observations") == 1
+
+
+def test_spatial_readback_is_tenant_scoped(api, monkeypatch):
+    client, store, tenant = api
+    assert post(client, product(tenant)).status_code == 201
+    other = "22222222-2222-4222-8222-222222222222"
+    monkeypatch.setattr(main, "_REQ_TENANT", SimpleNamespace(get=lambda: other))
+    main._require_field_tenant.return_value = other
+    assert get_product(client).status_code == 404

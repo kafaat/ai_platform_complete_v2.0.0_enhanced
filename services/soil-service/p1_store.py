@@ -68,41 +68,88 @@ async def save_spatial(pool, p):
             return await save_spatial_in_transaction(c, p)
 
 
+def spatial_observations(payload, pid):
+    """Derive the same observation identity on ingestion and owner readback."""
+    import hashlib
+
+    from shared.contracts.soil import SoilObservation, SoilObservationQuality, SoilObservationSource
+
+    t, field_id = payload.tenant_id, payload.field_id
+    for lyr in payload.layers:
+        legacy_key = (
+            f"soilgrids:{payload.dataset_version}:{payload.geometry_hash}:"
+            f"{lyr.property}:{lyr.depth_from_cm}:{lyr.depth_to_cm}"
+        )
+        key = hashlib.sha256(
+            json.dumps(
+                [field_id, pid, lyr.property, lyr.depth_from_cm, lyr.depth_to_cm],
+                separators=(",", ":"),
+            ).encode()
+        ).hexdigest()
+        o = SoilObservation(
+            tenant_id=t,
+            field_id=field_id,
+            property=lyr.property,
+            value=lyr.mean,
+            unit=lyr.unit,
+            depth_from_cm=lyr.depth_from_cm,
+            depth_to_cm=lyr.depth_to_cm,
+            observed_at=payload.generated_at,
+            source_type=SoilObservationSource.SOILGRIDS,
+            source_id=pid,
+            quality_status=SoilObservationQuality.ACCEPTED,
+            confidence=0.45,
+            idempotency_key=f"soilgrids:v2:{key}",
+            provenance={
+                "dataset_version": payload.dataset_version,
+                "geometry_hash": payload.geometry_hash,
+                "product_id": pid,
+                "uncertainty": {"p05": lyr.p05, "p95": lyr.p95, "native": lyr.uncertainty},
+                "evidence_class": "modelled",
+            },
+        )
+        yield o, legacy_key
+
+
+async def read_spatial_observation(conn, observation, legacy_key):
+    """Read and verify a projection without creating or changing evidence."""
+    import soil_store
+
+    rows = await conn.fetch(
+        """SELECT observation_id,field_id,property,value_json,unit,depth_from_cm,depth_to_cm,
+                  observed_at,source_type,source_id,provenance,quality_status,confidence
+           FROM soil_observations WHERE tenant_id=$1::uuid AND field_id=$2
+           AND idempotency_key IN ($3,$4)""",
+        observation.tenant_id,
+        observation.field_id,
+        observation.idempotency_key,
+        legacy_key,
+    )
+    if not rows:
+        return None
+    if len(rows) != 1:
+        raise SpatialEvidenceConflict("ambiguous spatial observation")
+    row = rows[0]
+    if (
+        not soil_store.stored_observation_matches(row, observation)
+        or decode_jsonb_object(row["provenance"]) != observation.provenance
+        or row["quality_status"] != observation.quality_status.value
+        or float(row["confidence"]) != observation.confidence
+    ):
+        raise SpatialEvidenceConflict("spatial observation differs from original")
+    return row["observation_id"]
+
+
 async def persist_spatial_observation(conn, observation, legacy_key):
     """Return the persisted ID, including an exact same-field legacy projection."""
     import soil_store
 
-    async def readback():
-        rows = await conn.fetch(
-            """SELECT observation_id,field_id,property,value_json,unit,depth_from_cm,depth_to_cm,
-                      observed_at,source_type,source_id,provenance,quality_status,confidence
-               FROM soil_observations WHERE tenant_id=$1::uuid AND field_id=$2
-               AND idempotency_key IN ($3,$4)""",
-            observation.tenant_id,
-            observation.field_id,
-            observation.idempotency_key,
-            legacy_key,
-        )
-        if not rows:
-            return None
-        if len(rows) != 1:
-            raise SpatialEvidenceConflict("ambiguous spatial observation")
-        row = rows[0]
-        if (
-            not soil_store.stored_observation_matches(row, observation)
-            or decode_jsonb_object(row["provenance"]) != observation.provenance
-            or row["quality_status"] != observation.quality_status.value
-            or float(row["confidence"]) != observation.confidence
-        ):
-            raise SpatialEvidenceConflict("spatial observation differs from original")
-        return row["observation_id"]
-
-    existing = await readback()
+    existing = await read_spatial_observation(conn, observation, legacy_key)
     if existing is not None:
         return existing
     if await soil_store.persist_observation_in_transaction(conn, observation):
         return observation.observation_id
-    existing = await readback()
+    existing = await read_spatial_observation(conn, observation, legacy_key)
     if existing is None:
         raise SpatialEvidenceConflict("spatial observation identity unavailable")
     return existing
@@ -359,11 +406,46 @@ async def get_water_profile(pool, tenant_id, source_id):
     return payload
 
 
+async def get_current_spatial(pool, tenant_id, field_id):
+    """Serve the latest polygon product only with its matching stored observations."""
+    import soil_store
+
+    from shared.contracts.soil import SoilGridsSpatialProduct
+
+    async with soil_store.tenant_transaction(pool, tenant_id) as conn:
+        await _tenant(conn, tenant_id)
+        row = await conn.fetchrow(
+            """SELECT product_id,tenant_id,field_id,dataset_version,geometry_hash,payload
+               FROM soil_spatial_products WHERE tenant_id=$1 AND field_id=$2
+               AND product_type='soilgrids_polygon'
+               ORDER BY created_at DESC,product_id DESC LIMIT 1""",
+            tenant_id,
+            field_id,
+        )
+        if row is None:
+            return None
+        try:
+            payload = _spatial_payload(row)
+            product = SoilGridsSpatialProduct.model_validate(payload)
+            layers = {
+                (layer.property, layer.depth_from_cm, layer.depth_to_cm) for layer in product.layers
+            }
+            if len(layers) != len(product.layers):
+                raise SpatialEvidenceConflict("duplicate spatial layer")
+            for observation, legacy_key in spatial_observations(product, product.product_id):
+                if await read_spatial_observation(conn, observation, legacy_key) is None:
+                    raise SpatialEvidenceConflict("spatial observation missing")
+        except (TypeError, ValueError) as exc:
+            raise SpatialEvidenceConflict("invalid spatial projection") from exc
+        return payload
+
+
 async def get_latest(pool, tenant_id, table, field, field_id):
+    if (table, field) == ("soil_spatial_products", "field_id"):
+        return await get_current_spatial(pool, tenant_id, field_id)
     if (table, field) == ("irrigation_water_profiles", "source_id"):
         return await get_water_profile(pool, tenant_id, field_id)
     allowed = {
-        ("soil_spatial_products", "field_id"): "payload",
         ("soil_sampling_plans", "field_id"): "payload",
         ("soil_hydraulic_profiles", "field_id"): "payload",
     }
