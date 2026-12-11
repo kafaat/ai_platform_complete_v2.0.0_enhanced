@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8055,
+    "files_scanned": 8068,
     "files_by_kind": {
       "backend": 1335,
       "database": 388,
       "governance": 92,
       "mobile": 427,
       "other": 2303,
-      "tests": 2896,
-      "web": 614
+      "tests": 2907,
+      "web": 616
     },
-    "unmapped_artifacts": 3843,
-    "ambiguous_artifacts": 279,
+    "unmapped_artifacts": 3853,
+    "ambiguous_artifacts": 278,
     "files_by_reading": {
-      "python_functional": 4409,
-      "raw": 3646
+      "python_functional": 4420,
+      "raw": 3648
     },
-    "test_dependency_files": 2228,
-    "test_dependency_edges": 6219,
-    "test_dependency_bounded_files": 1296,
+    "test_dependency_files": 2239,
+    "test_dependency_edges": 6259,
+    "test_dependency_bounded_files": 1307,
     "test_dependency_unresolved_relations": 600
   },
   "capabilities": [
@@ -14171,7 +14171,7 @@
         },
         {
           "path": "docs/architecture/db_writer_ownership_baseline.json",
-          "score": 12,
+          "score": 11,
           "signals": [
             "content:water quality",
             "content:Water quality samples",
@@ -18031,6 +18031,23 @@
       ],
       "web": [
         {
+          "path": "frontend/src/sections/InspectionMaintenancePlan.test.tsx",
+          "score": 17,
+          "signals": [
+            "content:equipment maintenance",
+            "path:Maintenance",
+            "content:Maintenance"
+          ]
+        },
+        {
+          "path": "frontend/src/lib/inspectionMaintenancePlan.ts",
+          "score": 14,
+          "signals": [
+            "path:Maintenance",
+            "content:Maintenance"
+          ]
+        },
+        {
           "path": "frontend/src/sections/InspectionHandoff.test.tsx",
           "score": 11,
           "signals": [
@@ -18102,7 +18119,7 @@
         "routes": 0,
         "database": 9,
         "events": 1,
-        "web": 2,
+        "web": 4,
         "mobile": 1,
         "tests": 4,
         "governance": 0,
@@ -31238,6 +31255,14 @@
           ]
         },
         {
+          "path": "services/soil-service/routers/p4_workflow.py",
+          "score": 8,
+          "signals": [
+            "content:Soil profile",
+            "dedup:Soil profile=soil profile"
+          ]
+        },
+        {
           "path": "services/soil-service/soil_store.py",
           "score": 8,
           "signals": [
@@ -31254,6 +31279,34 @@
         {
           "value": "/v1/soil/suitability @ services/soil-service/routers/soil_profile.py:64",
           "score": 11
+        },
+        {
+          "value": "/v1/fields/{field_id}/soil/actions/{action_type}/evaluate @ services/soil-service/routers/p4_workflow.py:41",
+          "score": 8
+        },
+        {
+          "value": "/v1/fields/{field_id}/soil/closed-loop @ services/soil-service/routers/p4_workflow.py:179",
+          "score": 8
+        },
+        {
+          "value": "/v1/fields/{field_id}/soil/executions @ services/soil-service/routers/p4_workflow.py:72",
+          "score": 8
+        },
+        {
+          "value": "/v1/fields/{field_id}/soil/learning-attributions @ services/soil-service/routers/p4_workflow.py:132",
+          "score": 8
+        },
+        {
+          "value": "/v1/fields/{field_id}/soil/outcomes @ services/soil-service/routers/p4_workflow.py:114",
+          "score": 8
+        },
+        {
+          "value": "/v1/fields/{field_id}/soil/verifications @ services/soil-service/routers/p4_workflow.py:96",
+          "score": 8
+        },
+        {
+          "value": "/v1/soil/action-policies @ services/soil-service/routers/p4_workflow.py:35",
+          "score": 8
         }
       ],
       "database": [
@@ -31442,14 +31495,6 @@
           ]
         },
         {
-          "path": "tests_v9/test_soil_hydraulic_projection_live_pg.py",
-          "score": 8,
-          "signals": [
-            "content:Soil profile",
-            "dedup:Soil profile=soil profile"
-          ]
-        },
-        {
           "path": "tests_v9/test_soil_runtime_certification_integration.py",
           "score": 8,
           "signals": [
@@ -31526,13 +31571,13 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 7,
-        "routes": 2,
+        "backend": 8,
+        "routes": 9,
         "database": 14,
         "events": 20,
         "web": 0,
         "mobile": 0,
-        "tests": 6,
+        "tests": 5,
         "governance": 0,
         "other_evidence": 7
       },
@@ -31703,11 +31748,11 @@
           "score": 20
         },
         {
-          "value": "/v1/fields/{field_id}/soil/hydraulic-profile @ services/soil-service/routers/p1_products.py:168",
+          "value": "/v1/fields/{field_id}/soil/hydraulic-profile @ services/soil-service/routers/p1_products.py:170",
           "score": 12
         },
         {
-          "value": "/v1/fields/{field_id}/soil/hydraulic-profile/rebuild @ services/soil-service/routers/p1_products.py:114",
+          "value": "/v1/fields/{field_id}/soil/hydraulic-profile/rebuild @ services/soil-service/routers/p1_products.py:104",
           "score": 12
         },
         {
@@ -31719,31 +31764,31 @@
           "score": 12
         },
         {
-          "value": "/v1/fields/{field_id}/soil/sampling-plans @ services/soil-service/routers/p1_products.py:83",
+          "value": "/v1/fields/{field_id}/soil/sampling-plans @ services/soil-service/routers/p1_products.py:73",
           "score": 12
         },
         {
-          "value": "/v1/fields/{field_id}/soil/sampling-plans/current @ services/soil-service/routers/p1_products.py:155",
+          "value": "/v1/fields/{field_id}/soil/sampling-plans/current @ services/soil-service/routers/p1_products.py:157",
           "score": 12
         },
         {
-          "value": "/v1/fields/{field_id}/soil/soilgrids-spatial @ services/soil-service/routers/p1_products.py:142",
+          "value": "/v1/fields/{field_id}/soil/soilgrids-spatial @ services/soil-service/routers/p1_products.py:138",
           "score": 12
         },
         {
-          "value": "/v1/fields/{field_id}/soil/soilgrids-spatial @ services/soil-service/routers/p1_products.py:35",
+          "value": "/v1/fields/{field_id}/soil/soilgrids-spatial @ services/soil-service/routers/p1_products.py:33",
           "score": 12
         },
         {
-          "value": "/v1/soil/irrigation-water/samples @ services/soil-service/routers/p1_products.py:129",
+          "value": "/v1/soil/irrigation-water/samples @ services/soil-service/routers/p1_products.py:122",
           "score": 12
         },
         {
-          "value": "/v1/soil/irrigation-water/sources/{source_id}/profile @ services/soil-service/routers/p1_products.py:181",
+          "value": "/v1/soil/irrigation-water/sources/{source_id}/profile @ services/soil-service/routers/p1_products.py:186",
           "score": 12
         },
         {
-          "value": "/v1/soil/sampling-plans/{plan_id}/approve @ services/soil-service/routers/p1_products.py:100",
+          "value": "/v1/soil/sampling-plans/{plan_id}/approve @ services/soil-service/routers/p1_products.py:90",
           "score": 12
         },
         {
@@ -32627,7 +32672,7 @@
       "tests": [
         {
           "path": "tests_v9/test_soil_hydraulic_projection_live_pg.py",
-          "score": 11,
+          "score": 12,
           "signals": [
             "content:field capacity",
             "content:wilting point"
@@ -45336,10 +45381,6 @@
       "kind": "backend"
     },
     {
-      "path": "services/soil-service/routers/p4_workflow.py",
-      "kind": "backend"
-    },
-    {
       "path": "services/soil-service/routers/p5_certification.py",
       "kind": "backend"
     },
@@ -45440,7 +45481,39 @@
       "kind": "tests"
     },
     {
+      "path": "services/soil-service/test_soil_p1_spatial_ingest.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_soil_p1_water_owner.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_soil_p4_action_owner.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_soil_p4_evidence_snapshot.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/soil-service/test_soil_p4_governance.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_soil_p4_learning_owner.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_soil_p4_parent_scope.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_soil_p5_calibration_evaluation_owner.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_soil_p5_calibration_owner_readback.py",
       "kind": "tests"
     },
     {
@@ -45453,6 +45526,18 @@
     },
     {
       "path": "services/soil-service/test_soil_p5_leakage_and_dedup.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_soil_p5_learning_owner.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_soil_p5_learning_replay_source.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_soil_p5_validation_snapshot.py",
       "kind": "tests"
     },
     {
@@ -51012,20 +51097,20 @@
           ]
         },
         {
-          "capability_id": "IRR-002",
-          "score": 12,
-          "signals": [
-            "content:water quality",
-            "content:Water quality samples",
-            "content:water sample"
-          ]
-        },
-        {
           "capability_id": "SAT-001",
           "score": 11,
           "signals": [
             "content:cdse",
             "content:stac"
+          ]
+        },
+        {
+          "capability_id": "IRR-002",
+          "score": 11,
+          "signals": [
+            "content:water quality",
+            "content:Water quality samples",
+            "content:water sample"
           ]
         },
         {
@@ -56838,28 +56923,6 @@
           "signals": [
             "path:tenant",
             "content:tenant"
-          ]
-        }
-      ]
-    },
-    {
-      "path": "tests_v9/test_soil_hydraulic_projection_live_pg.py",
-      "kind": "tests",
-      "candidates": [
-        {
-          "capability_id": "SOIL-005",
-          "score": 11,
-          "signals": [
-            "content:field capacity",
-            "content:wilting point"
-          ]
-        },
-        {
-          "capability_id": "SOIL-001",
-          "score": 8,
-          "signals": [
-            "content:Soil profile",
-            "dedup:Soil profile=soil profile"
           ]
         }
       ]
@@ -65803,27 +65866,27 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 16
+          "line": 17
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 16
+          "line": 17
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 17
+          "line": 18
         },
         {
           "source": "services/sahool-platform/api/routers/crop_twin.py",
           "kind": "import",
-          "line": 17
+          "line": 18
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
-          "line": 18
+          "line": 19
         }
       ],
       "unresolved": []
@@ -76886,6 +76949,62 @@
       "unresolved": []
     },
     {
+      "test": "services/soil-service/test_soil_p1_spatial_ingest.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/main.py",
+          "kind": "import",
+          "line": 15
+        },
+        {
+          "source": "services/soil-service/routers/p1_products.py",
+          "kind": "import",
+          "line": 20
+        },
+        {
+          "source": "services/soil-service/soil_store.py",
+          "kind": "import",
+          "line": 17
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_soil_p1_water_owner.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/main.py",
+          "kind": "import",
+          "line": 13
+        },
+        {
+          "source": "services/soil-service/p1_products.py",
+          "kind": "import",
+          "line": 18
+        },
+        {
+          "source": "services/soil-service/p1_store.py",
+          "kind": "import",
+          "line": 14
+        },
+        {
+          "source": "services/soil-service/routers/p1_products.py",
+          "kind": "import",
+          "line": 19
+        },
+        {
+          "source": "shared/contracts/soil/__init__.py",
+          "kind": "import",
+          "line": 21
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "services/soil-service/test_soil_p2_products.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -76932,6 +77051,57 @@
       "unresolved": []
     },
     {
+      "test": "services/soil-service/test_soil_p4_action_owner.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/main.py",
+          "kind": "import",
+          "line": 6
+        },
+        {
+          "source": "services/soil-service/routers/p4_workflow.py",
+          "kind": "import",
+          "line": 11
+        },
+        {
+          "source": "services/soil-service/soil_store.py",
+          "kind": "import",
+          "line": 8
+        },
+        {
+          "source": "shared/contracts/soil/profile.py",
+          "kind": "import",
+          "line": 13
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_soil_p4_evidence_snapshot.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/main.py",
+          "kind": "import",
+          "line": 6
+        },
+        {
+          "source": "services/soil-service/routers/p4_workflow.py",
+          "kind": "import",
+          "line": 9
+        },
+        {
+          "source": "shared/contracts/soil/p4.py",
+          "kind": "import",
+          "line": 11
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "services/soil-service/test_soil_p4_governance.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -76945,6 +77115,103 @@
           "source": "shared/contracts/soil/p4.py",
           "kind": "import",
           "line": 5
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_soil_p4_learning_owner.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/main.py",
+          "kind": "import",
+          "line": 8
+        },
+        {
+          "source": "services/soil-service/p4_store.py",
+          "kind": "import",
+          "line": 9
+        },
+        {
+          "source": "services/soil-service/routers/p4_workflow.py",
+          "kind": "import",
+          "line": 12
+        },
+        {
+          "source": "shared/contracts/soil/__init__.py",
+          "kind": "import",
+          "line": 14
+        },
+        {
+          "source": "shared/contracts/soil/p4.py",
+          "kind": "import",
+          "line": 15
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_soil_p4_parent_scope.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/p4_store.py",
+          "kind": "import",
+          "line": 6
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_soil_p5_calibration_evaluation_owner.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/main.py",
+          "kind": "import",
+          "line": 6
+        },
+        {
+          "source": "services/soil-service/p4_store.py",
+          "kind": "import",
+          "line": 7
+        },
+        {
+          "source": "services/soil-service/p5_certification.py",
+          "kind": "import",
+          "line": 10
+        },
+        {
+          "source": "shared/contracts/soil/p5.py",
+          "kind": "import",
+          "line": 12
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_soil_p5_calibration_owner_readback.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/main.py",
+          "kind": "import",
+          "line": 6
+        },
+        {
+          "source": "services/soil-service/p4_store.py",
+          "kind": "import",
+          "line": 7
+        },
+        {
+          "source": "shared/contracts/soil/p5.py",
+          "kind": "import",
+          "line": 11
         }
       ],
       "unresolved": []
@@ -77004,6 +77271,90 @@
           "source": "shared/contracts/soil/p5.py",
           "kind": "import",
           "line": 8
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_soil_p5_learning_owner.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/main.py",
+          "kind": "import",
+          "line": 6
+        },
+        {
+          "source": "services/soil-service/p4_store.py",
+          "kind": "import",
+          "line": 7
+        },
+        {
+          "source": "services/soil-service/routers/p5_certification.py",
+          "kind": "import",
+          "line": 10
+        },
+        {
+          "source": "shared/contracts/soil/p4.py",
+          "kind": "import",
+          "line": 12
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_soil_p5_learning_replay_source.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/p4_governance.py",
+          "kind": "import",
+          "line": 7
+        },
+        {
+          "source": "services/soil-service/p4_store.py",
+          "kind": "import",
+          "line": 5
+        },
+        {
+          "source": "shared/contracts/soil/p4.py",
+          "kind": "import",
+          "line": 9
+        },
+        {
+          "source": "shared/contracts/soil/profile.py",
+          "kind": "import",
+          "line": 10
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_soil_p5_validation_snapshot.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/main.py",
+          "kind": "import",
+          "line": 6
+        },
+        {
+          "source": "services/soil-service/p4_store.py",
+          "kind": "import",
+          "line": 7
+        },
+        {
+          "source": "services/soil-service/routers/p5_certification.py",
+          "kind": "import",
+          "line": 10
+        },
+        {
+          "source": "shared/contracts/soil/p5.py",
+          "kind": "import",
+          "line": 12
         }
       ],
       "unresolved": []
@@ -92535,7 +92886,7 @@
         {
           "source": "shared/knowledge/georag_evidence.py",
           "kind": "import",
-          "line": 7
+          "line": 9
         }
       ],
       "unresolved": []
@@ -98340,22 +98691,22 @@
         {
           "source": "services/sahool-platform/api/unified_decision.py",
           "kind": "import",
-          "line": 25
+          "line": 26
         },
         {
           "source": "services/sahool-platform/core/rag/production_qdrant.py",
           "kind": "import",
-          "line": 26
+          "line": 27
         },
         {
           "source": "shared/knowledge/__init__.py",
           "kind": "import",
-          "line": 340
+          "line": 344
         },
         {
           "source": "shared/knowledge/georag_evidence.py",
           "kind": "import",
-          "line": 28
+          "line": 29
         }
       ],
       "unresolved": []
@@ -102285,7 +102636,7 @@
       ],
       "unresolved": [
         {
-          "line": 604,
+          "line": 611,
           "import": "api"
         }
       ]

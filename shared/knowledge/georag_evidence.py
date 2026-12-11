@@ -57,8 +57,13 @@ def geometry_digest(geom: Any) -> str | None:
     return _digest(geom) if parse_geometry(geom) is not None else None
 
 
+def _nonblank_string(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
 def _reject(ann: dict, reason: str) -> dict:
-    return {"chunk_id": ann.get("chunk_id") if isinstance(ann, dict) else None, "reason": reason}
+    chunk_id = ann.get("chunk_id") if isinstance(ann, dict) else None
+    return {"chunk_id": chunk_id if _nonblank_string(chunk_id) else None, "reason": reason}
 
 
 def _classify(
@@ -73,8 +78,21 @@ def _classify(
     is_global = ann_tenant == GLOBAL_REFERENCE_TENANT
     if not is_global and ann_tenant != tenant_id:
         return "tenant_scope_mismatch", ""
-    if any(not isinstance(ann.get(k), str) or not ann[k].strip() for k in _PROVENANCE):
+    if any(not _nonblank_string(ann.get(k)) for k in ("chunk_id", "document_id")):
+        return "annotation_identity_invalid", ""
+    if any(not _nonblank_string(ann.get(k)) for k in _PROVENANCE):
         return "provenance_incomplete", ""
+    # RetrievedAnnotation carries the original full KnowledgeChunk text and its SHA-256.
+    # Bind the decision's annotation to that content, not merely to a non-empty digest.
+    # This proves consistency, not independent source authenticity or legal authority.
+    if not _nonblank_string(ann.get("text")):
+        return "annotation_content_invalid", ""
+    try:
+        content_digest = hashlib.sha256(ann["text"].encode("utf-8")).hexdigest()
+    except UnicodeEncodeError:
+        return "annotation_content_invalid", ""
+    if ann["content_digest"] != content_digest:
+        return "annotation_content_digest_mismatch", ""
     if ann.get("field_id") is not None and ann["field_id"] != field_id:
         return "field_scope_mismatch", ""
     scope = ann.get("spatial_scope")
@@ -157,7 +175,7 @@ def scope_annotations(
 
 
 def envelope_valid(envelope: Any) -> bool:
-    """A supplied envelope is trusted only if it is ours and its digest recomputes."""
+    """Check shape and content consistency, not source authentication."""
     if not isinstance(envelope, dict) or envelope.get("schema") != SCHEMA:
         return False
     body = {k: v for k, v in envelope.items() if k != "evidence_digest"}
@@ -165,7 +183,36 @@ def envelope_valid(envelope: Any) -> bool:
         envelope.get("evidence_digest") == _digest(body)
         and envelope.get("decision_authority") == "none"
         and envelope.get("direct_execution_permitted") is False
+        and envelope.get("annotation_only") is True
+        and envelope.get("status") in ("evidence_available", "evidence_required")
+        and isinstance(envelope.get("annotations"), list)
+        and isinstance(envelope.get("rejected"), list)
+        and isinstance(envelope.get("reason_codes"), list)
+        and all(_nonblank_string(reason) for reason in envelope["reason_codes"])
     )
+
+
+def envelope_annotations_valid(envelope: dict, field_geometry: Any) -> bool:
+    """Recheck admitted annotations against the decision's resolved geometry.
+
+    A recomputed envelope digest is not authority to change membership or status.
+    An unavailable retrieval remains unavailable even if it includes valid annotations.
+    Call only after envelope shape and the decision's tenant/field/zone binding checks.
+    """
+    field_geom = parse_geometry(field_geometry)
+    if field_geom is None:
+        return False
+    spatial = False
+    for ann in envelope["annotations"]:
+        reason, match = _classify(
+            ann, envelope["tenant_id"], envelope["field_id"], field_geom, envelope.get("zone_id")
+        )
+        if reason is not None or ann.get("spatial_match") != match:
+            return False
+        spatial |= match != "general_reference"
+    if envelope["status"] == "evidence_available":
+        return spatial and not envelope["reason_codes"]
+    return True
 
 
 def not_supplied_envelope(reason: str) -> dict[str, Any]:
@@ -280,8 +327,13 @@ def _unique_chunks(rows: list[Any]) -> list[Any]:
     seen: set[tuple[Any, Any]] = set()
     unique: list[Any] = []
     for row in rows:
-        if isinstance(row, dict) and row.get("chunk_id") is not None:
-            key = (row.get("tenant_id"), row["chunk_id"])
+        # Leave malformed IDs for _classify to reject; never hash arbitrary response objects.
+        if (
+            isinstance(row, dict)
+            and _nonblank_string(row.get("tenant_id"))
+            and _nonblank_string(row.get("chunk_id"))
+        ):
+            key = (row["tenant_id"], row["chunk_id"])
             if key in seen:
                 continue
             seen.add(key)

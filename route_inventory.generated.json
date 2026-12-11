@@ -8386,7 +8386,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p1_products.py",
-    "line": 36,
+    "line": 34,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/soilgrids-spatial",
     "function": "ingest_soilgrids"
@@ -8394,7 +8394,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p1_products.py",
-    "line": 84,
+    "line": 74,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/sampling-plans",
     "function": "create_plan"
@@ -8402,7 +8402,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p1_products.py",
-    "line": 101,
+    "line": 91,
     "method": "POST",
     "path": "/v1/soil/sampling-plans/{plan_id}/approve",
     "function": "approve_plan"
@@ -8410,7 +8410,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p1_products.py",
-    "line": 115,
+    "line": 105,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/hydraulic-profile/rebuild",
     "function": "rebuild_hydraulic"
@@ -8418,7 +8418,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p1_products.py",
-    "line": 130,
+    "line": 123,
     "method": "POST",
     "path": "/v1/soil/irrigation-water/samples",
     "function": "water_sample"
@@ -8426,7 +8426,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p1_products.py",
-    "line": 143,
+    "line": 139,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/soilgrids-spatial",
     "function": "current_soilgrids"
@@ -8434,7 +8434,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p1_products.py",
-    "line": 156,
+    "line": 158,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/sampling-plans/current",
     "function": "current_sampling"
@@ -8442,7 +8442,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p1_products.py",
-    "line": 169,
+    "line": 171,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/hydraulic-profile",
     "function": "current_hydraulic"
@@ -8450,7 +8450,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p1_products.py",
-    "line": 182,
+    "line": 187,
     "method": "GET",
     "path": "/v1/soil/irrigation-water/sources/{source_id}/profile",
     "function": "current_water"
@@ -8522,7 +8522,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 69,
+    "line": 70,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/mobile-images/analyze",
     "function": "mobile"
@@ -8530,7 +8530,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 87,
+    "line": 88,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/analog-estimate",
     "function": "analog"
@@ -8538,7 +8538,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 113,
+    "line": 114,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/drainage-assessment",
     "function": "drainage"
@@ -8546,7 +8546,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 133,
+    "line": 134,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/reclamation-assessment",
     "function": "reclamation"
@@ -8554,7 +8554,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 179,
+    "line": 226,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/reclamation-economics",
     "function": "economics"
@@ -8562,7 +8562,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 304,
+    "line": 351,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/mobile-images/latest",
     "function": "get_mobile"
@@ -8570,7 +8570,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 311,
+    "line": 358,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/analog-estimate",
     "function": "get_analog"
@@ -8578,7 +8578,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 318,
+    "line": 365,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/drainage-assessment",
     "function": "get_drainage"
@@ -8586,7 +8586,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 325,
+    "line": 372,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/reclamation-assessment",
     "function": "get_reclamation"
@@ -8594,7 +8594,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 332,
+    "line": 379,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/reclamation-economics",
     "function": "get_economics"
@@ -8602,7 +8602,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p4_workflow.py",
-    "line": 32,
+    "line": 36,
     "method": "GET",
     "path": "/v1/soil/action-policies",
     "function": "policies"
@@ -8610,7 +8610,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p4_workflow.py",
-    "line": 38,
+    "line": 42,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/actions/{action_type}/evaluate",
     "function": "evaluate"
@@ -8618,7 +8618,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p4_workflow.py",
-    "line": 51,
+    "line": 73,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/executions",
     "function": "create_execution"
@@ -8626,7 +8626,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p4_workflow.py",
-    "line": 76,
+    "line": 97,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/verifications",
     "function": "create_verification"
@@ -8634,7 +8634,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p4_workflow.py",
-    "line": 95,
+    "line": 115,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/outcomes",
     "function": "create_outcome"
@@ -8642,7 +8642,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p4_workflow.py",
-    "line": 114,
+    "line": 133,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/learning-attributions",
     "function": "create_learning"
@@ -8650,7 +8650,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p4_workflow.py",
-    "line": 139,
+    "line": 180,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/closed-loop",
     "function": "closed_loop"
@@ -8658,7 +8658,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p5_certification.py",
-    "line": 34,
+    "line": 37,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/validations",
     "function": "create_validation"
@@ -8666,7 +8666,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p5_certification.py",
-    "line": 58,
+    "line": 52,
     "method": "POST",
     "path": "/v1/soil/calibrations/build",
     "function": "create_calibration"
@@ -8674,7 +8674,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p5_certification.py",
-    "line": 98,
+    "line": 124,
     "method": "POST",
     "path": "/v1/soil/calibrations/{calibration_id}/evaluate",
     "function": "evaluate_calibration"
@@ -8682,7 +8682,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p5_certification.py",
-    "line": 109,
+    "line": 153,
     "method": "POST",
     "path": "/v1/soil/production-certifications",
     "function": "create_certification"
@@ -8690,7 +8690,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p5_certification.py",
-    "line": 134,
+    "line": 178,
     "method": "POST",
     "path": "/v1/soil/learning-datasets",
     "function": "create_learning_dataset"

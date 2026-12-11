@@ -754,13 +754,13 @@
         "GET /api/v1/orchard/economics @ services/sahool-platform/api/routers/orchard.py:30",
         "GET /api/v1/registry/cost-profiles @ services/sahool-platform/api/routers/registry.py:68",
         "GET /internal/field-tasks/tasks/{task_id}/cost-trace @ services/field-management-service/fm_task_costs.py:147",
-        "GET /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:332",
+        "GET /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:379",
         "POST /api/v1/crop-twin/decision/profit-aware @ services/sahool-platform/api/routers/crop_twin.py:618",
         "POST /api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:121",
         "POST /api/v1/farm-ledger/budgets @ services/sahool-platform/api/routers/farm_operations_ledger.py:464",
         "POST /api/v1/scenario/economics @ services/sahool-platform/api/routers/scenario.py:141",
         "POST /internal/seasons/{season_id}/costs @ services/scout-ingest-service/season_api.py:624",
-        "POST /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:179"
+        "POST /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:226"
       ],
       "ui_consumers": [
         "frontend/src/sections/TasksPage.cost.test.tsx"
@@ -1404,8 +1404,8 @@
         "services/raster-service/main.py"
       ],
       "apis": [
-        "GET /v1/fields/{field_id}/soil/soilgrids-spatial @ services/soil-service/routers/p1_products.py:143",
-        "POST /v1/fields/{field_id}/soil/soilgrids-spatial @ services/soil-service/routers/p1_products.py:36"
+        "GET /v1/fields/{field_id}/soil/soilgrids-spatial @ services/soil-service/routers/p1_products.py:139",
+        "POST /v1/fields/{field_id}/soil/soilgrids-spatial @ services/soil-service/routers/p1_products.py:34"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -1414,6 +1414,7 @@
         "services/sahool-platform/tests/test_season_spatial_provenance.py",
         "services/sahool-platform/tests/test_spatial_geometry_integrity.py",
         "services/sahool-platform/tests/test_spatial_sync_geometry_revision_contract.py",
+        "services/soil-service/test_soil_p1_spatial_ingest.py",
         "services/vegetation-analysis-service/test_analysis_spatial_sampling.py",
         "tests_v9/test_geospatial.py",
         "tests_v9/test_spatial_e2e_smoke.py",
@@ -1452,7 +1453,7 @@
           "path": "services/raster-service/trial_zonal_outcomes.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=9, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=10, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -2883,7 +2884,7 @@
         "GET /api/v1/soil-sampling/protocol @ services/sahool-platform/api/routers/soil_sampling.py:68",
         "GET /api/v1/soil-sampling/subsamples @ services/sahool-platform/api/routers/soil_sampling.py:56",
         "GET /v1/fields/{field_id}/soil/sampling-plan @ services/raster-service/routers/soil_tiles.py:177",
-        "GET /v1/fields/{field_id}/soil/sampling-plans/current @ services/soil-service/routers/p1_products.py:156",
+        "GET /v1/fields/{field_id}/soil/sampling-plans/current @ services/soil-service/routers/p1_products.py:158",
         "GET /v1/fields/{field_id}/soil/sampling-zones.geojson @ services/raster-service/routers/soil_tiles.py:150",
         "POST /api/v1/fields/{field_id}/zone-sampling-plan @ services/sahool-platform/api/routers/productivity.py:86",
         "POST /api/v1/lab/samples @ services/sahool-platform/api/routers/soil_sampling.py:332",
@@ -2892,8 +2893,8 @@
         "POST /api/v1/lab/water-results @ services/sahool-platform/api/routers/soil_sampling.py:545",
         "POST /v1/fields/{field_id}/soil/sampling-plan-copies @ services/soil-service/routers/plan_copies.py:55",
         "POST /v1/fields/{field_id}/soil/sampling-plan-copies/{plan_id}/origin @ services/soil-service/routers/plan_copies.py:96",
-        "POST /v1/fields/{field_id}/soil/sampling-plans @ services/soil-service/routers/p1_products.py:84",
-        "POST /v1/soil/sampling-plans/{plan_id}/approve @ services/soil-service/routers/p1_products.py:101"
+        "POST /v1/fields/{field_id}/soil/sampling-plans @ services/soil-service/routers/p1_products.py:74",
+        "POST /v1/soil/sampling-plans/{plan_id}/approve @ services/soil-service/routers/p1_products.py:91"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -3176,7 +3177,7 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "POST /v1/soil/irrigation-water/samples @ services/soil-service/routers/p1_products.py:130"
+        "POST /v1/soil/irrigation-water/samples @ services/soil-service/routers/p1_products.py:123"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -3772,8 +3773,8 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "GET /v1/fields/{field_id}/soil/drainage-assessment @ services/soil-service/routers/p3_products.py:318",
-        "POST /v1/fields/{field_id}/soil/drainage-assessment @ services/soil-service/routers/p3_products.py:113"
+        "GET /v1/fields/{field_id}/soil/drainage-assessment @ services/soil-service/routers/p3_products.py:365",
+        "POST /v1/fields/{field_id}/soil/drainage-assessment @ services/soil-service/routers/p3_products.py:114"
       ],
       "ui_consumers": [
         "frontend/src/lib/irrigationDecisionAids.drainage.test.ts"
@@ -4976,8 +4977,8 @@
         "services/sahool-platform/tests/test_yield_estimate_unknown_evidence.py",
         "services/scout-ingest-service/tests/test_evidence_ledgers_live.py",
         "services/soil-service/test_soil_evidence_adapters_and_policy.py",
-        "services/soil-service/test_soil_remote_sensing_evidence.py",
-        "services/vegetation-analysis-service/test_evidence_producer_contract.py"
+        "services/soil-service/test_soil_p4_evidence_snapshot.py",
+        "services/soil-service/test_soil_remote_sensing_evidence.py"
       ],
       "runtime": {
         "metrics": [],
@@ -5023,7 +5024,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 30
+        "tests": 31
       }
     },
     {
@@ -5131,7 +5132,7 @@
         "POST /v1/approve/{workflow_id} @ services/guardrails-engine/routers/validation.py:42",
         "POST /v1/decisions/{decision_id}/review @ services/decision-service/main.py:890",
         "POST /v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2526",
-        "POST /v1/soil/sampling-plans/{plan_id}/approve @ services/soil-service/routers/p1_products.py:101"
+        "POST /v1/soil/sampling-plans/{plan_id}/approve @ services/soil-service/routers/p1_products.py:91"
       ],
       "ui_consumers": [],
       "mobile_consumers": [
@@ -5471,7 +5472,7 @@
         "POST /api/v1/recommendations/outcomes @ services/sahool-platform/api/routers/recommendations.py:577",
         "POST /v1/execution-requests/{execution_request_id}/remote-sensing-outcome @ services/vegetation-analysis-service/routers/outcomes.py:66",
         "POST /v1/execution-requests/{execution_request_id}/verify-outcome @ services/decision-service/main.py:2252",
-        "POST /v1/fields/{field_id}/soil/outcomes @ services/soil-service/routers/p4_workflow.py:95",
+        "POST /v1/fields/{field_id}/soil/outcomes @ services/soil-service/routers/p4_workflow.py:115",
         "POST /v1/outcomes/record @ services/decision-service/main.py:1145",
         "POST /v1/outcomes/{outcome_id}/learning-attribution @ services/decision-service/main.py:2311",
         "POST /v1/outcomes/{outcome_id}/remote-sensing-attribution @ services/vegetation-analysis-service/routers/outcomes.py:87",
@@ -5577,7 +5578,7 @@
       ],
       "apis": [
         "POST /api/v1/outcomes/{outcome_id}/learning-attribution @ services/sahool-platform/api/routers/decision_review.py:515",
-        "POST /v1/fields/{field_id}/soil/learning-attributions @ services/soil-service/routers/p4_workflow.py:114",
+        "POST /v1/fields/{field_id}/soil/learning-attributions @ services/soil-service/routers/p4_workflow.py:133",
         "POST /v1/outcomes/{outcome_id}/learning-attribution @ services/decision-service/main.py:2311",
         "POST /v1/outcomes/{outcome_id}/remote-sensing-attribution @ services/vegetation-analysis-service/routers/outcomes.py:87"
       ],
@@ -5650,8 +5651,8 @@
         "POST /api/v1/calibration/{region}/propose-values @ services/sahool-platform/api/routers/calibration.py:435",
         "POST /api/v1/learning/evaluation-runs @ services/sahool-platform/api/routers/decision_review.py:625",
         "POST /v1/learning/evaluation-runs @ services/decision-service/main.py:2388",
-        "POST /v1/soil/calibrations/build @ services/soil-service/routers/p5_certification.py:58",
-        "POST /v1/soil/calibrations/{calibration_id}/evaluate @ services/soil-service/routers/p5_certification.py:98"
+        "POST /v1/soil/calibrations/build @ services/soil-service/routers/p5_certification.py:52",
+        "POST /v1/soil/calibrations/{calibration_id}/evaluate @ services/soil-service/routers/p5_certification.py:124"
       ],
       "ui_consumers": [
         "frontend/src/services/api/calibration.ts"
@@ -5665,6 +5666,8 @@
         "services/sahool-platform/tests/test_irrigation_calibration_finite_inputs.py",
         "services/sahool-platform/tests/test_nutrient_calibration.py",
         "services/sahool-platform/tests/test_prediction_calibration.py",
+        "services/soil-service/test_soil_p5_calibration_evaluation_owner.py",
+        "services/soil-service/test_soil_p5_calibration_owner_readback.py",
         "tests_v9/test_adaptive_calibration.py",
         "tests_v9/test_calibration.py",
         "tests_v9/test_calibration_audit_events.py",
@@ -5717,7 +5720,7 @@
           "path": "migrations/v302_irrigation_raw_calibration_activation.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=21, tests=14, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=21, tests=16, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,

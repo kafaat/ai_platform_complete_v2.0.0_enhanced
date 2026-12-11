@@ -13532,7 +13532,6 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
-        "tests_v9/test_soil_hydraulic_projection_live_pg.py",
         "tests_v9/test_soil_runtime_certification_integration.py"
       ],
       "learning_linked": false,
@@ -13561,11 +13560,6 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_canonical_root_zone_profile.py",
           "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "integration",
-          "path": "tests_v9/test_soil_hydraulic_projection_live_pg.py",
-          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "integration",
