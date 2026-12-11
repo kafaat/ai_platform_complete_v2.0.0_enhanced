@@ -269,7 +269,8 @@ def test_real_compose_merge_binds_the_readonly_file_without_altering_other_servi
     assert mount["source"] == str(manifest)
     assert mount["target"] == "/etc/sahool/rag-profile/manifest.json"
     assert mount["read_only"] is True and mount["type"] == "bind"
-    assert mount["bind"]["create_host_path"] is False
+    # Compose can omit the false default in normalized JSON. The YAML test checks the explicit flag.
+    assert mount["bind"].get("create_host_path", False) is False
     for key in PROFILE_ENV:
         rag["environment"].pop(key)
         rag_base["environment"].pop(key, None)
