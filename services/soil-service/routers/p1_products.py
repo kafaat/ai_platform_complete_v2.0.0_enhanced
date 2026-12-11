@@ -123,7 +123,10 @@ async def rebuild_hydraulic(field_id: str, x_agent_token: str = Header(None)):
         raise HTTPException(404, "soil profile not found")
     # The store returns the persisted snapshot as a dict; the builder reads model attributes.
     p = build_hydraulic_profile(SoilProfileSnapshot.model_validate(snap))
-    return await p1_store.save_hydraulic(main._pool, p)
+    try:
+        return await p1_store.save_hydraulic(main._pool, p)
+    except p1_store.HydraulicEvidenceConflict as exc:
+        raise HTTPException(503, "stored hydraulic evidence invalid") from exc
 
 
 @router.post("/v1/soil/irrigation-water/samples", status_code=201)
@@ -175,7 +178,10 @@ async def current_hydraulic(field_id: str, x_agent_token: str = Header(None)):
     await main._require_field_tenant(field_id)
     if not main._pool:
         raise HTTPException(503, "database unavailable")
-    out = await p1_store.get_current_hydraulic(main._pool, t, field_id)
+    try:
+        out = await p1_store.get_current_hydraulic(main._pool, t, field_id)
+    except p1_store.HydraulicEvidenceConflict as exc:
+        raise HTTPException(503, "stored hydraulic evidence invalid") from exc
     if not out:
         raise HTTPException(404, "hydraulic profile not found")
     return out

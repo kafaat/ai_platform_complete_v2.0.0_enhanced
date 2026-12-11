@@ -56,20 +56,56 @@ async def approve_sampling(pool, tenant_id, plan_id, actor):
             return decode_jsonb_object(row["payload"]) if row else None
 
 
+class HydraulicEvidenceConflict(ValueError):
+    """The stored hydraulic projection does not match its owner identity."""
+
+
+def _hydraulic_payload(row):
+    try:
+        payload = decode_jsonb_object(row["payload"])
+    except (TypeError, ValueError) as exc:
+        raise HydraulicEvidenceConflict("invalid hydraulic projection payload") from exc
+    if payload is None or any(
+        payload.get(key) != row[column]
+        for key, column in (
+            ("profile_id", "hydraulic_profile_id"),
+            ("tenant_id", "tenant_id"),
+            ("field_id", "field_id"),
+            ("source_soil_profile_hash", "source_soil_profile_hash"),
+        )
+    ):
+        raise HydraulicEvidenceConflict("hydraulic projection identity mismatch")
+    return payload
+
+
 async def save_hydraulic(pool, p):
+    """Keep the first projection for a snapshot, just as automatic projection does."""
     async with pool.acquire() as c:
         async with c.transaction():
             await _tenant(c, p.tenant_id)
             row = await c.fetchrow(
                 """INSERT INTO soil_hydraulic_profiles(hydraulic_profile_id,tenant_id,field_id,source_soil_profile_hash,payload)
-       VALUES($1,$2,$3,$4,$5::jsonb) ON CONFLICT(tenant_id,field_id,source_soil_profile_hash) DO UPDATE SET payload=EXCLUDED.payload RETURNING payload""",
+       VALUES($1,$2,$3,$4,$5::jsonb) ON CONFLICT(tenant_id,field_id,source_soil_profile_hash) DO NOTHING
+       RETURNING hydraulic_profile_id,tenant_id,field_id,source_soil_profile_hash,payload""",
                 p.profile_id,
                 p.tenant_id,
                 p.field_id,
                 p.source_soil_profile_hash,
                 json.dumps(p.model_dump(mode="json")),
             )
-            return decode_jsonb_object(row["payload"])
+            if row is None:
+                # A separate statement sees the concurrent winner under READ COMMITTED.
+                row = await c.fetchrow(
+                    """SELECT hydraulic_profile_id,tenant_id,field_id,source_soil_profile_hash,payload
+       FROM soil_hydraulic_profiles
+       WHERE tenant_id=$1 AND field_id=$2 AND source_soil_profile_hash=$3""",
+                    p.tenant_id,
+                    p.field_id,
+                    p.source_soil_profile_hash,
+                )
+            if row is None:
+                raise HydraulicEvidenceConflict("hydraulic projection unavailable after insert")
+            return _hydraulic_payload(row)
 
 
 async def project_hydraulic_in_transaction(conn, p) -> bool:
@@ -105,17 +141,17 @@ async def get_current_hydraulic(pool, tenant_id, field_id):
             # soil_profile_current / soil_profile_snapshots are isolated on app.current_tenant.
             await c.execute("SELECT set_config('app.current_tenant',$1,true)", tenant_id)
             row = await c.fetchrow(
-                """SELECT h.payload
+                """SELECT h.hydraulic_profile_id,h.tenant_id,h.field_id,h.source_soil_profile_hash,h.payload
        FROM soil_profile_current cur
        JOIN soil_profile_snapshots s
-         ON s.tenant_id=cur.tenant_id AND s.profile_id=cur.current_profile_id
+         ON s.tenant_id=cur.tenant_id AND s.field_id=cur.field_id AND s.profile_id=cur.current_profile_id
        JOIN soil_hydraulic_profiles h
          ON h.tenant_id=$1 AND h.field_id=cur.field_id AND h.source_soil_profile_hash=s.profile_hash
        WHERE cur.tenant_id=$1::uuid AND cur.field_id=$2""",
                 tenant_id,
                 field_id,
             )
-            return decode_jsonb_object(row["payload"]) if row else None
+            return _hydraulic_payload(row) if row else None
 
 
 class WaterEvidenceConflict(ValueError):
