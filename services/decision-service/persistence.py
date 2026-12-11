@@ -6514,9 +6514,9 @@ async def get_decision_agronomic_evidence(*, tenant_id: str, decision_id: str) -
                     ]
                     # the hash pinned ON the decision must match the manifest it points to —
                     # surface the comparison so tampering shows up in the UI, not just in triggers.
-                    manifest["hash_matches_decision"] = (
-                        d["feature_manifest_hash"] is None
-                        or d["feature_manifest_hash"] == manifest["content_hash"]
+                    manifest["hash_matches_decision"] = bool(
+                        d["feature_manifest_hash"]
+                        and d["feature_manifest_hash"] == manifest["content_hash"]
                     )
 
             vegetation = None
@@ -6552,6 +6552,8 @@ async def get_decision_agronomic_evidence(*, tenant_id: str, decision_id: str) -
                     and historical
                     and manifest
                     and manifest.get("entries") is not None
+                    and manifest["hash_matches_decision"]
+                    and (not d["vegetation_snapshot_id"] or vegetation is not None)
                 ),
             }
     finally:
