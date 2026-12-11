@@ -49,13 +49,13 @@ it('requests one bounded page and shows whole-list counts, not page counts', asy
   expect(screen.queryByText('task-051')).not.toBeInTheDocument();
   expect(screen.getByTestId('tasks-page-progress')).toHaveTextContent('معروض 50 من 120 مهمة');
   // 120 comes from status_counts; only 50 rows are loaded.
-  expect(screen.getByRole('button', { name: /الكل/ })).toHaveTextContent('120');
+  expect(screen.getByText('الكل', { selector: 'button' })).toHaveTextContent('120');
 });
 
 it('fetches the next page only when asked', async () => {
   const get = visit();
   await screen.findByText('task-001');
-  fireEvent.click(screen.getByRole('button', { name: 'تحميل المزيد' }));
+  fireEvent.click(screen.getByText('تحميل المزيد', { selector: 'button' }));
   await screen.findByText('task-051');
   expect(get).toHaveBeenCalledTimes(2);
   expect(get.mock.calls[1][1]).toMatchObject({ params: { limit: 50, offset: 50 } });
@@ -67,14 +67,14 @@ it('a status filter is sent to the server and reaches a task beyond the first pa
   await screen.findByText('task-001');
   expect(screen.queryByText('task-120')).not.toBeInTheDocument();
   // The in_progress filter is the only status button whose whole-list badge is exactly 1.
-  const inProgress = screen.getAllByRole('button').find(b => /\D1$/.test(b.textContent ?? ''));
+  const inProgress = screen.getByText('1', { selector: 'button span' }).closest('button');
   expect(inProgress).toBeDefined();
   fireEvent.click(inProgress!);
   await screen.findByText('task-120');
   await waitFor(() => expect(get.mock.calls[get.mock.calls.length - 1][1]).toMatchObject({
     params: { limit: 50, offset: 0, status: 'in_progress' },
   }));
-  expect(screen.queryByRole('button', { name: 'تحميل المزيد' })).not.toBeInTheDocument();
+  expect(screen.queryByText('تحميل المزيد', { selector: 'button' })).not.toBeInTheDocument();
 });
 
 it('starting a task under the pending filter does not skip a task on the next page', async () => {
@@ -105,20 +105,21 @@ it('starting a task under the pending filter does not skip a task on the next pa
   });
   render(<QueryClientProvider client={new QueryClient()}><TasksPage /></QueryClientProvider>);
   await screen.findByText('task-001');
-  const pending = screen.getAllByRole('button').find(b => /\D119$/.test(b.textContent ?? ''));
+  const pending = screen.getByText('119', { selector: 'button span' }).closest('button');
   fireEvent.click(pending!);
   await waitFor(() => expect(screen.getByTestId('tasks-page-progress')).toHaveTextContent('من 119'));
 
-  fireEvent.click(screen.getAllByRole('button', { name: /بدء/ })[0]);
+  fireEvent.click(screen.getAllByText('بدء', { selector: 'button' })[0]);
   await waitFor(() => expect(screen.getByTestId('tasks-page-progress')).toHaveTextContent('من 118'));
   expect(screen.queryByText('task-001')).not.toBeInTheDocument();
 
-  while (screen.queryByRole('button', { name: 'تحميل المزيد' })) {
-    const before = screen.getByTestId('tasks-page-progress').textContent;
-    fireEvent.click(screen.getByRole('button', { name: 'تحميل المزيد' }));
-    await waitFor(() => expect(screen.queryByTestId('tasks-page-progress')?.textContent ?? 'all loaded').not.toBe(before));
-  }
+  fireEvent.click(screen.getByText('تحميل المزيد', { selector: 'button' }));
+  await waitFor(() => expect(screen.getByTestId('tasks-page-progress')).toHaveTextContent('معروض 100 من 118'));
+  fireEvent.click(screen.getByText('تحميل المزيد', { selector: 'button' }));
+  await waitFor(() => expect(screen.queryByTestId('tasks-page-progress')).not.toBeInTheDocument());
   const stillPending = rows.filter(t => t.status === 'pending').map(t => t.task_id);
+  const visibleIds = screen.getAllByText(/^task-\d{3}$/, { selector: 'code' }).map(id => id.textContent);
   expect(stillPending).toHaveLength(118);
-  for (const id of stillPending) expect(screen.getAllByText(id)).toHaveLength(1);
+  expect(visibleIds).toEqual(stillPending);
+  expect(screen.queryByText('تحميل المزيد', { selector: 'button' })).not.toBeInTheDocument();
 }, 30_000);

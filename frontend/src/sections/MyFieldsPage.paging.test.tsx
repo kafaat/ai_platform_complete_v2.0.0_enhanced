@@ -65,7 +65,7 @@ it('requests one bounded page without polygons and shows server totals, not page
 it('fetches the next page only when asked', async () => {
   const get = visit();
   await screen.findAllByText('حقل 001');
-  fireEvent.click(screen.getByRole('button', { name: 'تحميل المزيد' }));
+  fireEvent.click(screen.getByText('تحميل المزيد', { selector: 'button' }));
   await screen.findAllByText('حقل 051');
   expect(get).toHaveBeenCalledTimes(2);
   expect(get.mock.calls[1][1]).toMatchObject({ params: { limit: 50, offset: 50 } });
