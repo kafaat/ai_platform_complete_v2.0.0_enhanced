@@ -2686,6 +2686,10 @@ async def record_reservation_dispatch_intent(
                     tenant_id,
                     source_event_id,
                 )
+                if row is None:
+                    return {"status": "conflict", "reason": "source_event_readback_unverified"}
+                if row["request_hash"] != request_hash:
+                    return {"status": "conflict", "reason": "source_event_payload_mismatch"}
                 return {"status": "duplicate", **_authoritative_inbox(row, replay=True)}
             await _touch_consumer_heartbeat(conn, RESERVATION_INBOX_CONSUMER, source_event_id)
             return {"status": state, **_authoritative_inbox(row, replay=False)}
