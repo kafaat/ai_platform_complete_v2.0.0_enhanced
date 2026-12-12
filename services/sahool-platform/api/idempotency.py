@@ -34,7 +34,9 @@ import hashlib
 import json
 import os
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from fastapi import Header, HTTPException
 
@@ -149,7 +151,16 @@ def _idem_key(idempotency_key: str | None = Header(None, alias="Idempotency-Key"
 
 
 async def _idempotent(
-    store, command_id, do_work, *, command_type, actor_id, tenant_id, payload, request_digest
+    store,
+    command_id,
+    do_work,
+    *,
+    command_type,
+    actor_id,
+    tenant_id,
+    payload,
+    request_digest,
+    present_replay: Callable[[Any], Awaitable[Any]] | None = None,
 ):
     """منطق idempotency نقيّ (store مُحقَن ⇒ قابل للاختبار). يُرجِع نتيجة العمل (JSON).
 
@@ -160,6 +171,8 @@ async def _idempotent(
     النتيجة المخزّنة بلا تنفيذ. الإعادة بينما الأصل قيد المعالجة/فشل: 409 ``in_progress``؛
     مستأجر/نوع/بصمة مختلفة: 409 ``payload_mismatch``؛ بعد مدّة الاحتفاظ: 409
     ``retention_expired`` (انظر عقد الوحدة أعلاه).
+
+    يستدعى ``present_replay`` قبل عرض النتيجة المخزّنة لتطبيق صلاحيات المورد الحالية.
 
     قيد تصميميّ مهمّ: يجب استدعاؤه **داخل معاملة تَرتدّ عند الفشل** (مثل
     tenant_connection). الاعتماد على الارتداد هو ما يجعله سليماً: فشل do_work ⇒
@@ -212,4 +225,6 @@ async def _idempotent(
     if created is not None and _now() - created > timedelta(days=days):
         # بعد المدّة: لا ناتج قديم ولا تنفيذ ثانٍ — مصالحةٌ لا إنشاء (R13).
         raise _conflict(REASON_RETENTION_EXPIRED, _MSG_RETENTION_EXPIRED, retention_days=days)
+    if present_replay is not None:
+        return await present_replay(existing.result)
     return existing.result  # نتيجة مخزّنة — لا إعادة تنفيذ (idempotent)

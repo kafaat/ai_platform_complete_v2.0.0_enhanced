@@ -16,21 +16,37 @@ from fastapi.testclient import TestClient
 _REPLAY_ID = "0b0c9f6e-1d2a-4e3b-8c4d-5e6f7a8b9c0d"
 
 
-def _user():
+def _user(role=UserRole.MANAGER, *, farm_scope_loaded=False):
     return UserSchema(
         user_id="u1",
         tenant_id="00000000-0000-0000-0000-000000000001",
-        role=UserRole.MANAGER,
+        role=role,
         name_ar="مدير",
+        farm_scope_loaded=farm_scope_loaded,
     )
 
 
-def _harness(monkeypatch, *, row_exists=True, current_status=None, queries=None):
+def _harness(
+    monkeypatch,
+    *,
+    row_exists=True,
+    current_status=None,
+    queries=None,
+    current_user=_user,
+    visible_for_replay=None,
+):
     updates = []
     events = []
     commands = {}
 
     class FakeConn:
+        async def fetchval(self, query, task_id):
+            assert task_id == "t-1"
+            assert query.startswith("SELECT 1 FROM field_tasks WHERE task_id::TEXT = $1")
+            if visible_for_replay is not None:
+                return visible_for_replay(query)
+            return 1 if row_exists else None
+
         async def fetchrow(self, query, *vals):
             if queries is not None:
                 queries.append((query, vals))
@@ -52,6 +68,7 @@ def _harness(monkeypatch, *, row_exists=True, current_status=None, queries=None)
                 "recommended_date": None,
                 "estimated_duration_min": None,
                 "estimated_cost_usd": None,
+                "actual_cost_usd": 12.5,
                 "assigned_to": None,
                 "notes": None,
                 "photo_url": None,
@@ -92,7 +109,7 @@ def _harness(monkeypatch, *, row_exists=True, current_status=None, queries=None)
     monkeypatch.setattr(mod, "get_pool", lambda: None, raising=False)
     app = FastAPI()
     app.include_router(mod.router)
-    app.dependency_overrides[get_current_user] = _user
+    app.dependency_overrides[get_current_user] = current_user
     return TestClient(app), updates, events
 
 
@@ -105,6 +122,45 @@ def test_replayed_update_with_the_same_key_runs_once(monkeypatch):
     assert again.json() == first.json()
     assert len(updates) == 1
     assert events == ["TASK_UPDATED"]
+
+
+def test_replay_requires_current_authorization_to_update_the_task(monkeypatch):
+    visible = True
+
+    def worker():
+        return _user(UserRole.WORKER, farm_scope_loaded=True)
+
+    def check_scope(query):
+        assert "public.sc_field_writable(field_id::text)" in query
+        return 1 if visible else None
+
+    client, updates, events = _harness(
+        monkeypatch, current_user=worker, visible_for_replay=check_scope
+    )
+    body = {"status": "completed"}
+    headers = {"Idempotency-Key": _REPLAY_ID}
+    assert client.patch("/api/v1/tasks/t-1", json=body, headers=headers).status_code == 200
+    visible = False
+    assert client.patch("/api/v1/tasks/t-1", json=body, headers=headers).status_code == 404
+    assert len(updates) == 1 and events == ["TASK_UPDATED"]
+
+
+def test_replay_applies_the_current_analytics_permission_to_task_cost(monkeypatch):
+    role = UserRole.MANAGER
+
+    def current_user():
+        return _user(role)
+
+    client, updates, events = _harness(monkeypatch, current_user=current_user)
+    body = {"status": "completed", "actual_cost_usd": 12.5}
+    headers = {"Idempotency-Key": _REPLAY_ID}
+    first = client.patch("/api/v1/tasks/t-1", json=body, headers=headers)
+    assert first.status_code == 200 and first.json()["actual_cost_usd"] == 12.5
+    role = UserRole.WORKER
+    replay = client.patch("/api/v1/tasks/t-1", json=body, headers=headers)
+    assert replay.status_code == 200
+    assert replay.json() == first.json() | {"actual_cost_usd": None}
+    assert len(updates) == 1 and events == ["TASK_UPDATED"]
 
 
 def test_same_key_with_a_different_update_is_rejected(monkeypatch):
