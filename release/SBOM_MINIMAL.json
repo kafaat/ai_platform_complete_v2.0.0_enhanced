@@ -21995,7 +21995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "141fd482a37391ea367ce13ee4093185f631ef7e71663f0e4d9e38fc900aa9ac"
+          "content": "1315c1ccfcdf0c7ba275c37a7b24fb256b844a546a4d877228be7edbccd2a9f5"
         }
       ],
       "name": "services/field-management-service/fm_scouting_tasks.py",
@@ -22115,7 +22115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cd850105254ac46cf2ee1f3dc7707f939ec06fa24282779bcab5fb2d27d071a9"
+          "content": "ed77064bc0f34b444520806dc15635dea573f8557f74eb49879abdd80ebeb01e"
         }
       ],
       "name": "services/field-management-service/tests/test_scouting_tasks_unit.py",
@@ -42565,7 +42565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f074e72531ab4ad474a9e3194a520244330c4fcfc4ff7dafb15ed55c74cf538d"
+          "content": "cff29f5d0edc2aaf28a624dc23fc6bd6c3e0ab2ef4b890c4ee08395ac32d655f"
         }
       ],
       "name": "services/vegetation-analysis-service/ground_verification_bridge.py",
@@ -42835,7 +42835,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "badcb6178431ac67620b8f4a86b09973c2987e329b96667565d734652a688554"
+          "content": "f8e78aa6a978871579b6f035f8be3867ce3e385d55763dacae9872de673667ec"
         }
       ],
       "name": "services/vegetation-analysis-service/test_ground_verification_bridge.py",

@@ -1253,7 +1253,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_scouting_tasks.py",
-    "line": 272,
+    "line": 275,
     "method": "POST",
     "path": "/internal/field-tasks/scouting",
     "handler": "create_scouting_task",
@@ -1262,7 +1262,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_scouting_tasks.py",
-    "line": 315,
+    "line": 323,
     "method": "GET",
     "path": "/internal/field-tasks/scouting",
     "handler": "list_scouting_tasks",

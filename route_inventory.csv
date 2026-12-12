@@ -138,8 +138,8 @@ edge-inference,services/edge-inference/main.py,500,POST,/v1/sync/trigger,trigger
 edge-inference,services/edge-inference/main.py,532,GET,/capabilities,capabilities
 edge-inference,services/edge-inference/main.py,537,GET,/metrics,metrics
 edge-inference,services/edge-inference/main.py,547,GET,/readyz,readyz
-field-management-service,services/field-management-service/fm_scouting_tasks.py,272,POST,/internal/field-tasks/scouting,create_scouting_task
-field-management-service,services/field-management-service/fm_scouting_tasks.py,315,GET,/internal/field-tasks/scouting,list_scouting_tasks
+field-management-service,services/field-management-service/fm_scouting_tasks.py,275,POST,/internal/field-tasks/scouting,create_scouting_task
+field-management-service,services/field-management-service/fm_scouting_tasks.py,323,GET,/internal/field-tasks/scouting,list_scouting_tasks
 field-management-service,services/field-management-service/fm_task_costs.py,88,POST,/internal/field-tasks/farm-book/entries/{entry_id}/task,link_existing_expense
 field-management-service,services/field-management-service/fm_task_costs.py,147,GET,/internal/field-tasks/tasks/{task_id}/cost-trace,task_cost_trace
 field-management-service,services/field-management-service/fm_task_inspection.py,370,GET,/internal/field-tasks/fields/{field_id}/inspection-assignees,list_inspection_assignees

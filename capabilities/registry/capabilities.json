@@ -4163,7 +4163,7 @@
         "GET /internal/field-tasks/fields/{field_id}/tasks/{task_id}/verification-context @ services/field-management-service/fm_verification.py:83",
         "GET /internal/field-tasks/fields/{field_id}/verification-assessments/{assessment_id} @ services/field-management-service/fm_verification.py:215",
         "GET /internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id} @ services/field-management-service/fm_verification.py:193",
-        "GET /internal/field-tasks/scouting @ services/field-management-service/fm_scouting_tasks.py:315",
+        "GET /internal/field-tasks/scouting @ services/field-management-service/fm_scouting_tasks.py:323",
         "GET /internal/field-tasks/tasks/{task_id}/cost-trace @ services/field-management-service/fm_task_costs.py:147",
         "PATCH /api/v1/tasks/{task_id} @ services/sahool-platform/api/routers/tasks.py:140",
         "POST /api/v1/weather/tasks/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2623",
@@ -4175,7 +4175,7 @@
         "POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/verification-links @ services/field-management-service/fm_verification.py:128",
         "POST /internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id}/deliver @ services/field-management-service/fm_verification.py:525",
         "POST /internal/field-tasks/fields/{field_id}/verification-links/{link_id}/assessments @ services/field-management-service/fm_verification.py:156",
-        "POST /internal/field-tasks/scouting @ services/field-management-service/fm_scouting_tasks.py:272"
+        "POST /internal/field-tasks/scouting @ services/field-management-service/fm_scouting_tasks.py:275"
       ],
       "ui_consumers": [],
       "mobile_consumers": [
@@ -4352,7 +4352,7 @@
         "GET /api/v1/scouting/taxonomy @ services/sahool-platform/api/routers/scouting.py:119",
         "GET /healthz @ services/scout-ingest-service/main.py:227",
         "GET /internal/field-forms/download @ services/scout-ingest-service/field_forms_api.py:394",
-        "GET /internal/field-tasks/scouting @ services/field-management-service/fm_scouting_tasks.py:315",
+        "GET /internal/field-tasks/scouting @ services/field-management-service/fm_scouting_tasks.py:323",
         "GET /internal/scouting-media/admin/fields/{field_id}/grants @ services/scout-ingest-service/grants_admin_api.py:517",
         "GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo @ services/scout-ingest-service/media_api.py:300",
         "GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/context @ services/scout-ingest-service/media_api.py:674",
@@ -4375,7 +4375,7 @@
         "POST /internal/field-forms/submissions @ services/scout-ingest-service/field_forms_api.py:466",
         "POST /internal/field-forms/versions/{version_id}/publish @ services/scout-ingest-service/field_forms_api.py:278",
         "POST /internal/field-forms/versions/{version_id}/retire @ services/scout-ingest-service/field_forms_api.py:328",
-        "POST /internal/field-tasks/scouting @ services/field-management-service/fm_scouting_tasks.py:272",
+        "POST /internal/field-tasks/scouting @ services/field-management-service/fm_scouting_tasks.py:275",
         "POST /internal/ingest/submissions/kobo @ services/scout-ingest-service/main.py:403",
         "POST /internal/ingest/submissions/odk @ services/scout-ingest-service/main.py:394",
         "POST /internal/scouting-media/admin/credential-events @ services/scout-ingest-service/grants_admin_api.py:586",

@@ -15241,19 +15241,19 @@
           "score": 14
         },
         {
-          "value": "field_tasks @ tests_v9/test_field_task_scouting_anomaly_live_pg.py:499",
+          "value": "field_tasks @ tests_v9/test_field_task_scouting_anomaly_live_pg.py:535",
           "score": 14
         },
         {
-          "value": "field_tasks @ tests_v9/test_field_task_scouting_anomaly_live_pg.py:519",
+          "value": "field_tasks @ tests_v9/test_field_task_scouting_anomaly_live_pg.py:555",
           "score": 14
         },
         {
-          "value": "field_tasks @ tests_v9/test_field_task_scouting_anomaly_live_pg.py:561",
+          "value": "field_tasks @ tests_v9/test_field_task_scouting_anomaly_live_pg.py:597",
           "score": 14
         },
         {
-          "value": "field_tasks @ tests_v9/test_field_task_scouting_anomaly_live_pg.py:572",
+          "value": "field_tasks @ tests_v9/test_field_task_scouting_anomaly_live_pg.py:608",
           "score": 14
         },
         {
@@ -15343,7 +15343,7 @@
           "score": 14
         },
         {
-          "value": "v282_field_task_scouting_anomaly.sql @ tests_v9/test_field_task_scouting_anomaly_live_pg.py:529",
+          "value": "v282_field_task_scouting_anomaly.sql @ tests_v9/test_field_task_scouting_anomaly_live_pg.py:565",
           "score": 14
         }
       ],
@@ -15769,11 +15769,11 @@
           "score": 16
         },
         {
-          "value": "/scouting @ services/field-management-service/fm_scouting_tasks.py:271",
+          "value": "/scouting @ services/field-management-service/fm_scouting_tasks.py:274",
           "score": 16
         },
         {
-          "value": "/scouting @ services/field-management-service/fm_scouting_tasks.py:314",
+          "value": "/scouting @ services/field-management-service/fm_scouting_tasks.py:322",
           "score": 16
         },
         {
@@ -15907,19 +15907,19 @@
           "score": 16
         },
         {
-          "value": "field_tasks @ tests_v9/test_field_task_scouting_anomaly_live_pg.py:499",
+          "value": "field_tasks @ tests_v9/test_field_task_scouting_anomaly_live_pg.py:535",
           "score": 16
         },
         {
-          "value": "field_tasks @ tests_v9/test_field_task_scouting_anomaly_live_pg.py:519",
+          "value": "field_tasks @ tests_v9/test_field_task_scouting_anomaly_live_pg.py:555",
           "score": 16
         },
         {
-          "value": "field_tasks @ tests_v9/test_field_task_scouting_anomaly_live_pg.py:561",
+          "value": "field_tasks @ tests_v9/test_field_task_scouting_anomaly_live_pg.py:597",
           "score": 16
         },
         {
-          "value": "field_tasks @ tests_v9/test_field_task_scouting_anomaly_live_pg.py:572",
+          "value": "field_tasks @ tests_v9/test_field_task_scouting_anomaly_live_pg.py:608",
           "score": 16
         },
         {
@@ -16160,7 +16160,7 @@
           "score": 16
         },
         {
-          "value": "v282_field_task_scouting_anomaly.sql @ tests_v9/test_field_task_scouting_anomaly_live_pg.py:529",
+          "value": "v282_field_task_scouting_anomaly.sql @ tests_v9/test_field_task_scouting_anomaly_live_pg.py:565",
           "score": 16
         },
         {
@@ -77639,17 +77639,17 @@
         {
           "source": "services/vegetation-analysis-service/anomaly_requests.py",
           "kind": "import",
-          "line": 221
+          "line": 264
         },
         {
           "source": "services/vegetation-analysis-service/anomaly_runtime.py",
           "kind": "import",
-          "line": 191
+          "line": 234
         },
         {
           "source": "services/vegetation-analysis-service/anomaly_store.py",
           "kind": "import",
-          "line": 192
+          "line": 235
         },
         {
           "source": "services/vegetation-analysis-service/ground_verification_bridge.py",
@@ -77659,12 +77659,12 @@
         {
           "source": "services/vegetation-analysis-service/main.py",
           "kind": "import",
-          "line": 189
+          "line": 232
         },
         {
           "source": "services/vegetation-analysis-service/routers/anomalies.py",
           "kind": "import",
-          "line": 190
+          "line": 233
         },
         {
           "source": "shared/security/service_tenant_assertion.py",
@@ -91835,7 +91835,7 @@
         {
           "source": "shared/security/service_tenant_assertion.py",
           "kind": "import",
-          "line": 257
+          "line": 259
         }
       ],
       "unresolved": [
