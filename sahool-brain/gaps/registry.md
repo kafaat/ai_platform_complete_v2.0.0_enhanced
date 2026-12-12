@@ -10773,6 +10773,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — F13، P1؛ إصلاح حالات الخطأ وصلاحيات العرض وعزل الجلسة موجود في #1790 عند `87f26845`، وقياس الأدوار الحقيقية باقٍ.
 - **المصدر والشاهد البرمجي:** `frontend/src/sections/ApprovalsConsolePage.tsx` و`frontend/src/lib/approvalsConsole.ts` و`frontend/src/lib/permissions.ts` و`frontend/src/hooks/useApi.ts`؛ `frontend/src/sections/AdvisorAccess.behavior.test.tsx`. هذا عيب مستهلك منفصل عن ربط ملكية سجل الموافقة في `ADVISOR-APPROVAL-NOT-BOUND-TO-RECORD-OWNERSHIP-01`.
 - **شرط القبول:** اختبار رفض القراءة 401/403 وتعطلها 503 عند أول تحميل وبعد بيانات سابقة، ثم تبديل الجلسة؛ لا تظهر رسالة انعدام الطلبات بوصفها نجاحًا، وتُحجب البيانات غير المصرح بها وتُعطل القرارات على اللقطة القديمة. تُقاس صلاحية المختص الزراعي ومنع الموافقة الذاتية فعليًا وفق `docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md`.
+- **متابعة محلية 2026-12-12:** أعاد المسار `500` عند تعذّر Redis على `1df5b3c0`. أعاد المرشح `f78cd7a7` الحالة `503` مع `approval_store_unavailable`، وشغّل القراءة خارج حلقة الطلبات. مرّ اختبار الانحدار واختبارات الأدوار في الدفعة ذات الـ91 حالة. [المصدر](../../services/ai_agronomist/main.py) · [الاختبار](../../tests_v9/test_ai_approval_authz_roles.py)
 
 ## NOTIFICATION-WS-AUTH-ACK-NOT-SENT-01 — وكيل الإشعارات لا يؤكد المصادقة التي ينتظرها عميل الويب
 
