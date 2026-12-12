@@ -158,7 +158,9 @@ async def _check_wire_context(monkeypatch, user, field):
             assert (await client.get(url, params=params)).status_code == 413
 
 
-async def _scenario(monkeypatch, *, check_wire: bool = False) -> dict:
+async def _scenario(
+    monkeypatch, *, check_wire: bool = False, approved_sample_status: str = "approved"
+) -> dict:
     main = _platform()
     from api.routers.field_ai_context import field_ai_context_pack
     from core.canonical_schemas import UserRole, UserSchema
@@ -206,7 +208,7 @@ async def _scenario(monkeypatch, *, check_wire: bool = False) -> dict:
             admin,
             tenant=tenant,
             field=lab_field,
-            status="approved",
+            status=approved_sample_status,
             sampled_on=today - timedelta(days=10),
             results=[
                 ("ph", 7.9, "1", "saturated_paste_ph", "approved"),
@@ -361,3 +363,10 @@ def test_prescription_stays_review_required_and_not_machine_exportable(scenario,
     assert out["readiness_gate"]["ready_for_machine_export"] is False
     assert out["vra_prescription"]["requires_agronomist_review"] is True
     assert "agronomist_review" in out["readiness_gate"]["required_before_export"]
+
+def test_reopened_sample_keeps_approved_owner_evidence(monkeypatch):
+    # W1-03: reopening a sample for another analyte does not withdraw its approved results.
+    scenario = asyncio.run(_scenario(monkeypatch, approved_sample_status="result_received"))
+    test_approved_owner_lab_reaches_the_prescription(scenario)
+    test_prescription_carries_method_units_date_and_approval_ref(scenario)
+    test_unapproved_and_other_tenant_results_are_not_used(scenario)
