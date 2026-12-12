@@ -36,12 +36,16 @@ except ImportError:
 IDEMPOTENCY_CACHE: dict[str, Any] = {}
 CACHE_TTL = 300
 
-OPEN_METEO_URL = os.getenv("OPEN_METEO_BASE_URL", "https://api.open-meteo.com/v1").rstrip("/")
+OPEN_METEO_URL = open_meteo_policy.env_url(
+    "OPEN_METEO_BASE_URL", "https://api.open-meteo.com/v1"
+).rstrip("/")
 _DEFAULT_OPEN_METEO_FORECAST_URL = f"{OPEN_METEO_URL}/forecast"
 
 
 def _open_meteo_forecast_url() -> str:
-    return os.getenv("OPEN_METEO_FORECAST_URL", _DEFAULT_OPEN_METEO_FORECAST_URL).rstrip("/")
+    return open_meteo_policy.env_url(
+        "OPEN_METEO_FORECAST_URL", _DEFAULT_OPEN_METEO_FORECAST_URL
+    ).rstrip("/")
 
 
 # One policy for every Open-Meteo caller (key scope, commercial refusal, log redaction):
@@ -72,7 +76,9 @@ _DEFAULT_OPEN_METEO_ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive
 
 
 def _open_meteo_archive_url() -> str:
-    return os.getenv("OPEN_METEO_ARCHIVE_URL", _DEFAULT_OPEN_METEO_ARCHIVE_URL).rstrip("/")
+    return open_meteo_policy.env_url(
+        "OPEN_METEO_ARCHIVE_URL", _DEFAULT_OPEN_METEO_ARCHIVE_URL
+    ).rstrip("/")
 
 
 # محرّك الطقس الكنسيّ (services/weather-service) — مصدر ET0 المرجعيّ الوحيد.

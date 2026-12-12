@@ -10,8 +10,12 @@ import httpx
 
 from shared import open_meteo_policy
 
-FORECAST_URL = os.getenv("OPEN_METEO_FORECAST_URL", "https://api.open-meteo.com/v1/forecast")
-ARCHIVE_URL = os.getenv("OPEN_METEO_ARCHIVE_URL", "https://archive-api.open-meteo.com/v1/archive")
+FORECAST_URL = open_meteo_policy.env_url(
+    "OPEN_METEO_FORECAST_URL", "https://api.open-meteo.com/v1/forecast"
+)
+ARCHIVE_URL = open_meteo_policy.env_url(
+    "OPEN_METEO_ARCHIVE_URL", "https://archive-api.open-meteo.com/v1/archive"
+)
 # One policy for every Open-Meteo caller (key scope, commercial refusal, log redaction):
 # shared/open_meteo_policy.py. This module reads the environment and keeps its API.
 open_meteo_policy.install_log_redaction()

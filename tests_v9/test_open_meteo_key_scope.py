@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import importlib.util
 import logging
+import os
 import re
 import sys
 from datetime import date
@@ -101,6 +102,19 @@ def _load_wofost_engine():
     return engine
 
 
+def _setenv_as_delivered(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
+    """Set a variable the way a process environment carries it: as UTF-8 bytes.
+
+    ``monkeypatch.setenv`` encodes with the filesystem encoding, which is ASCII under step 10
+    of the pre-push protocol (``LC_ALL=C PYTHONUTF8=0``), so a host with a non-ASCII dot raised
+    ``UnicodeEncodeError`` in the fixture before any caller ran. Written to ``os.environb``,
+    the value reaches the callers exactly as a deployment's would under that locale, and
+    ``open_meteo_policy.env_url`` must recover the written host from it. Under a UTF-8 locale
+    this is the same as ``setenv``.
+    """
+    monkeypatch.setitem(os.environb, name.encode("ascii"), value.encode("utf-8"))
+
+
 # ─── Request drivers: one per caller, each through its own request function ──
 
 
@@ -120,19 +134,19 @@ async def _drive_platform(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
 
 async def _drive_mcp(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     ws = _load_mcp_weather_server()
-    monkeypatch.setenv("OPEN_METEO_FORECAST_URL", url)
+    _setenv_as_delivered(monkeypatch, "OPEN_METEO_FORECAST_URL", url)
     await ws._execute("get_weather_forecast", {"lat": 15.3, "lon": 44.2, "days": 1})
 
 
 async def _drive_wofost(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     eng = _load_wofost_engine()
-    monkeypatch.setenv("OPEN_METEO_ARCHIVE_URL", url)
+    _setenv_as_delivered(monkeypatch, "OPEN_METEO_ARCHIVE_URL", url)
     await eng.fetch_weather_real(15.3, 44.2, date(2024, 1, 1), date(2024, 1, 1))
 
 
 async def _drive_mcp_archive(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     ws = _load_mcp_weather_server()
-    monkeypatch.setenv("OPEN_METEO_ARCHIVE_URL", url)
+    _setenv_as_delivered(monkeypatch, "OPEN_METEO_ARCHIVE_URL", url)
     await ws._execute(
         "get_historical_weather",
         {"lat": 15.3, "lon": 44.2, "start_date": "2024-01-01", "end_date": "2024-01-02"},
@@ -408,3 +422,45 @@ def test_api_key_may_be_sent_only_to_an_https_customer_host(url: str, expected: 
     from shared import open_meteo_policy
 
     assert open_meteo_policy.api_key_may_be_sent(url) is expected
+
+
+# ─── The URL variables read the same under every locale ────────────────────
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "https://customer-api.open-meteo.com/v1/forecast",
+        "https://customer-api.open-meteo\u3002com/v1/forecast",
+        "https://api.open-meteo\uff0ecom/v1/forecast",
+        "https://api.open-meteo\uff61com/v1/forecast",
+    ],
+)
+def test_env_url_returns_the_written_url_whatever_the_locale(
+    written: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from shared import open_meteo_policy
+
+    _setenv_as_delivered(monkeypatch, "OPEN_METEO_FORECAST_URL", written)
+    assert open_meteo_policy.env_url("OPEN_METEO_FORECAST_URL", "unused") == written
+
+
+def test_env_url_falls_back_only_when_the_variable_is_absent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from shared import open_meteo_policy
+
+    monkeypatch.delitem(os.environb, b"OPEN_METEO_FORECAST_URL", raising=False)
+    assert open_meteo_policy.env_url("OPEN_METEO_FORECAST_URL", "fallback") == "fallback"
+    monkeypatch.setitem(os.environb, b"OPEN_METEO_FORECAST_URL", b"")
+    assert open_meteo_policy.env_url("OPEN_METEO_FORECAST_URL", "fallback") == ""
+
+
+def test_env_url_keeps_bytes_that_are_not_utf8_escaped(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Undecodable bytes are not guessed into a host: they stay escaped and are refused."""
+    from shared import open_meteo_policy
+
+    monkeypatch.setitem(os.environb, b"OPEN_METEO_FORECAST_URL", b"https://api.open-meteo\xffcom/")
+    assert open_meteo_policy.env_url("OPEN_METEO_FORECAST_URL", "unused") == (
+        "https://api.open-meteo\udcffcom/"
+    )

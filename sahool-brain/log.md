@@ -11584,3 +11584,4 @@ The full local unit run exposed two additional test defects. The requirements co
 - **المصدر:** إيصال المختبر 1802-v2 (lab #478)، وأُعيد إنتاجه على main `16f2e4bc`.
 - **العمل:** الفرع `claude/c-locale-unit-survival-20261212` يُصلح ٢٣ من ٣٨ حالة. التفصيل والباقي في `UNIT-TESTS-FAIL-UNDER-PREFLIGHT-STEP10-C-LOCALE-01`.
 - **القياس:** جناح الوحدة الكامل تحت `LC_ALL=C PYTHONUTF8=0`: ١٧ إخفاقًا قبل حذف المدخل من الأساس (١٥ open-meteo، والأساس، وdormancy البيئيّ) و٦٠ خطأ ssh-keygen البيئيّ. الملفّات الأحد عشر تحت UTF-8: ٥٥٦ نجاحًا.
+- **إضافة (نفس اليوم):** بقرار المالك أُصلِح المنتَج لحالات open-meteo الخمس عشرة في الفرع `claude/open-meteo-env-locale-20261212`، وتفصيله في إضافة `UNIT-TESTS-FAIL-UNDER-PREFLIGHT-STEP10-C-LOCALE-01`. و`tests_v9/test_mcp_weather_archive_host.py` صار يتعرّف على `env_url` قارئًا للمتغيّر كما يتعرّف على `getenv`.
