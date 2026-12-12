@@ -166,7 +166,7 @@
         },
         {
           "function": "healthz",
-          "line": 419,
+          "line": 425,
           "method": "GET",
           "module": "services/mcp_servers/weather_server.py",
           "path": "/health",
@@ -365,7 +365,7 @@
         },
         {
           "function": "healthz",
-          "line": 419,
+          "line": 425,
           "method": "GET",
           "module": "services/mcp_servers/weather_server.py",
           "path": "/healthz",
@@ -747,7 +747,7 @@
         },
         {
           "function": "readyz",
-          "line": 424,
+          "line": 430,
           "method": "GET",
           "module": "services/mcp_servers/weather_server.py",
           "path": "/readyz",
@@ -993,7 +993,7 @@
         },
         {
           "function": "list_tools",
-          "line": 135,
+          "line": 141,
           "method": "GET",
           "module": "services/mcp_servers/weather_server.py",
           "path": "/v1/mcp/tools",
@@ -1148,7 +1148,7 @@
         },
         {
           "function": "call_tool",
-          "line": 207,
+          "line": 213,
           "method": "POST",
           "module": "services/mcp_servers/weather_server.py",
           "path": "/v1/mcp/tools/call",
@@ -1215,7 +1215,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1161,
-  "route_inventory_sha256": "66e54b879ac824471d7787ad0a6c8ea46b6360641b3f317d80af521c3c4a4588",
+  "route_inventory_sha256": "1c29984b4639f5003a0a940c53677d945e2c8c93babbdeb9fcb0145f5d7c8150",
   "runtime_verified": false,
   "schema_version": 1
 }

@@ -23005,7 +23005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "58b1fda09149e55e74bb58066863be59c71becc5bb0f2c9511ec770307938446"
+          "content": "21296cc1a52b985a535e3c40c0a2e568983d5e1ea5133786368be11243a524d1"
         }
       ],
       "name": "services/mcp_servers/weather_server.py",
@@ -27395,7 +27395,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "654220bc25704ccedc6c241a7167829e5b112862b52c3bbc6ed40a678e9b8114"
+          "content": "203549cbeb2ceec4f42d52b65178bc16e0265caf8659205734c419184cae10a4"
         }
       ],
       "name": "services/sahool-platform/api/connectors/openmeteo.py",
@@ -43235,7 +43235,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f5eacdfb2e053e3953223aef633678fc87e06fad7d7828f4210f707f04f2aa24"
+          "content": "9b45a32d80adf6263197449b37dc649e542d9af9fb3f63d3ceb4e3045ad0434d"
         }
       ],
       "name": "services/weather-service/open_meteo.py",
@@ -45325,7 +45325,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "235d12a1a75bbca8898620828f43ee9f6c81fe2a54cebe322d1c8cb134869801"
+          "content": "37dfca4d8aba93ddf8dbff3d61bbc1fca00124bc7938839e43fa9d54a4d5e55e"
         }
       ],
       "name": "shared/open_meteo_policy.py",
@@ -45795,7 +45795,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e4de16c47de86e6697f7350427fc2a26ef1cfc85cee079eb3525586cf85c95f7"
+          "content": "f6da33c74d3b8e88aff9533cc3b6bcafa308fbff5f1d0aceaa227fcf26c52da9"
         }
       ],
       "name": "shared/wofost/engine.py",

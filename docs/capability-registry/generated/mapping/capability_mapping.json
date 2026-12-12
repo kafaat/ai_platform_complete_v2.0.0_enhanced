@@ -32892,23 +32892,23 @@
           "score": 11
         },
         {
-          "value": "/health @ services/mcp_servers/weather_server.py:418",
+          "value": "/health @ services/mcp_servers/weather_server.py:424",
           "score": 10
         },
         {
-          "value": "/healthz @ services/mcp_servers/weather_server.py:417",
+          "value": "/healthz @ services/mcp_servers/weather_server.py:423",
           "score": 10
         },
         {
-          "value": "/readyz @ services/mcp_servers/weather_server.py:423",
+          "value": "/readyz @ services/mcp_servers/weather_server.py:429",
           "score": 10
         },
         {
-          "value": "/v1/mcp/tools @ services/mcp_servers/weather_server.py:134",
+          "value": "/v1/mcp/tools @ services/mcp_servers/weather_server.py:140",
           "score": 10
         },
         {
-          "value": "/v1/mcp/tools/call @ services/mcp_servers/weather_server.py:197",
+          "value": "/v1/mcp/tools/call @ services/mcp_servers/weather_server.py:203",
           "score": 10
         },
         {
@@ -96560,7 +96560,7 @@
         {
           "source": "services/mcp_servers/weather_server.py",
           "kind": "import",
-          "line": 117
+          "line": 118
         },
         {
           "source": "services/weather-service/open_meteo.py",
@@ -96570,7 +96570,7 @@
       ],
       "unresolved": [
         {
-          "line": 103,
+          "line": 104,
           "call": "spec_from_file_location"
         }
       ]
@@ -97927,37 +97927,37 @@
         {
           "source": "services/mcp_servers/shared/__init__.py",
           "kind": "import",
-          "line": 408
+          "line": 422
         },
         {
           "source": "services/mcp_servers/weather_server.py",
           "kind": "import",
-          "line": 87
+          "line": 88
         },
         {
           "source": "services/weather-service/open_meteo.py",
           "kind": "loader",
-          "line": 60
+          "line": 61
         },
         {
           "source": "services/weather-service/open_meteo.py",
           "kind": "source_read",
-          "line": 59
+          "line": 60
         },
         {
           "source": "shared/wofost/__init__.py",
           "kind": "import",
-          "line": 99
+          "line": 100
         },
         {
           "source": "shared/wofost/engine.py",
           "kind": "import",
-          "line": 99
+          "line": 100
         }
       ],
       "unresolved": [
         {
-          "line": 93,
+          "line": 94,
           "import": "api.connectors.openmeteo"
         }
       ]
