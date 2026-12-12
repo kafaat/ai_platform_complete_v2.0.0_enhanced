@@ -16,14 +16,17 @@ const _ns = r'(?:[A-Za-z_][\w.-]*:)?';
 RegExp _block(String tag) =>
     RegExp('<$_ns$tag(?:\\s[^>]*)?>(.*?)</$_ns$tag\\s*>', dotAll: true);
 
+RegExp _start(String tag) => RegExp('<$_ns$tag(?=[\\s/>])');
+
 final _comment = RegExp(r'<!--.*?-->', dotAll: true);
 final _cdata = RegExp(r'<!\[CDATA\[(.*?)\]\]>', dotAll: true);
 final _placemark = _block('Placemark');
 final _polygon = _block('Polygon');
 final _outer = _block('outerBoundaryIs');
 final _inner = _block('innerBoundaryIs');
-final _innerStart = RegExp('<${_ns}innerBoundaryIs(?=[\\s/>])');
+final _innerStart = _start('innerBoundaryIs');
 final _coordinates = _block('coordinates');
+final _coordinatesStart = _start('coordinates');
 final _name = _block('name');
 final _nonPolygon = RegExp(
   '<$_ns(Point|LineString|Track|MultiTrack)(?:\\s[^>]*)?>',
@@ -80,8 +83,12 @@ ParsedImport parseKmlText(String text) {
       var hasMalformedHole =
           _innerStart.allMatches(pb).length > innerBlocks.length;
       for (final im in innerBlocks) {
-        final coordinates = _coordinates.allMatches(im.group(1)!);
-        if (coordinates.isEmpty) hasMalformedHole = true;
+        final content = im.group(1)!;
+        final coordinates = _coordinates.allMatches(content).toList();
+        if (coordinates.isEmpty ||
+            _coordinatesStart.allMatches(content).length > coordinates.length) {
+          hasMalformedHole = true;
+        }
         for (final element in coordinates) {
           try {
             final hole = _parseCoords(element.group(1)!);

@@ -125,6 +125,28 @@ void main() {
     }
   });
 
+  test('an empty KML coordinate sibling cannot silently drop a hole', () async {
+    final document = kmlDoc(prefix: 'kml:');
+    const emptyCoordinates =
+        '<kml:LinearRing><kml:coordinates id="empty" /></kml:LinearRing>';
+    for (final malformed in [
+      document.replaceFirst(
+        '</kml:innerBoundaryIs>',
+        '$emptyCoordinates</kml:innerBoundaryIs>',
+      ),
+      document.replaceFirst(
+        '<kml:innerBoundaryIs>',
+        '<kml:innerBoundaryIs>$emptyCoordinates',
+      ),
+    ]) {
+      cubit.parse(malformed);
+      expect(cubit.state.rows.first.blocked, isTrue);
+      expect(cubit.state.selectedCount, 2);
+    }
+    await cubit.submit();
+    expect(adapter.requests, hasLength(2));
+  });
+
   test('a hole outside the polygon blocks saving', () async {
     cubit.parse(polygonJson([square, square2]));
     expect(cubit.state.rows.single.blocked, isTrue);
