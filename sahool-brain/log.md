@@ -11600,3 +11600,4 @@ The full local unit run exposed two additional test defects. The requirements co
 - **حدود:** لا هجرة ولا نشر ولا تعديل Railway من الجسر في هذه الفترة؛ CI لم يشغّله المختبر.
 - **إضافة ثالثة (نفس اليوم):** بعد دمج #1819 و#1820 أُغلقت المتابعات الثلاث المنخفضة (أداة إصلاح السجلّ تحت لغة C، وفجوة G3 في مولّد العقود، ومعالج SIGTERM في اختبار نسخة MCP)؛ التفصيل في الإضافة الثالثة لـ`UNIT-TESTS-FAIL-UNDER-PREFLIGHT-STEP10-C-LOCALE-01`.
 - **إضافة رابعة (نفس اليوم):** مراجعة #1821 وجدت أنّ أداة إصلاح السجلّ تتوقّف تحت لغة C من مستودع في مسار غير ASCII (متغيّر `GIT_ALTERNATE_OBJECT_DIRECTORIES`)؛ أُصلِح في #1821 نفسه. التفصيل في الإضافة الرابعة لـ`UNIT-TESTS-FAIL-UNDER-PREFLIGHT-STEP10-C-LOCALE-01`.
+- **إضافة خامسة (بعد دمج #1821 كـ`7b538ee9`):** تصحيح عدد في الإضافة الرابعة لـ`UNIT-TESTS-FAIL-UNDER-PREFLIGHT-STEP10-C-LOCALE-01`: 13 من 40 و40/40 لا 13 من 39 و39/39.
