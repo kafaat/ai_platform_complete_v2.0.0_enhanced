@@ -2501,6 +2501,7 @@ services:
       KNOWLEDGE_GRAPH_URL: http://sahool-knowledge-graph:8000
       PLATFORM_URL: http://sahool-platform:8000
       GUARDRAILS_URL: http://sahool-guardrails-engine:8000
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://sahool-otel-collector:4318}
       AI_PROVIDER: ${AI_PROVIDER:-local}
       AI_MODEL: ${AI_MODEL:-}
       AI_MODELS: ${AI_MODELS:-}

@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from shared.ai.rag_readiness import rag_operational_ready
 from shared.security.gateway_deps import require_authenticated_user, require_trusted_tenant
+from shared.tracing import configure_tracing
 
 from . import ai_generation, approval
 from .advisor_request import AdvisorQuery, AdvisorReplayKey, run_advisor_request
@@ -94,6 +95,7 @@ async def lifespan(app):
 
 
 app = FastAPI(title="SAHOOL AI Agronomist Runtime", version=VERSION, lifespan=lifespan)
+configure_tracing(app, "sahool-ai-agronomist")
 
 # V58.2 — swappable, persistent-ready approval/audit stores (memory default; Redis via
 # SAHOOL_AGENT_STORE_BACKEND=redis, fail-safe to memory). Replaces the v61.5 in-process

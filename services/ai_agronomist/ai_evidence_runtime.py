@@ -146,7 +146,7 @@ def _platform_tenant_headers(tenant_id: str, method: str, path: str) -> dict[str
     if not key:
         return None
     try:
-        return tenant_assertion_headers(
+        headers = tenant_assertion_headers(
             key=key,
             key_id=os.getenv("PLATFORM_TENANT_ASSERTION_KEY_ID", "current"),
             service=PLATFORM_ASSERTION_SERVICE,
@@ -156,6 +156,12 @@ def _platform_tenant_headers(tenant_id: str, method: str, path: str) -> dict[str
         )
     except TenantAssertionError:
         return None
+    if os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip():
+        from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+
+        # Send W3C trace context only on signed owner calls. Never forward baggage.
+        TraceContextTextMapPropagator().inject(headers)
+    return headers
 
 
 # W0-02 (knowledge-1/x-4): rag-retrieval answers 424 TENANT_CORPUS_EMPTY when the tenant
