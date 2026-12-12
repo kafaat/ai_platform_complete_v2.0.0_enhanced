@@ -29,6 +29,7 @@ import json
 import os
 import sys
 import uuid
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -405,5 +406,93 @@ def test_a_refused_history_insert_fails_the_merge_and_keeps_both_sources(monkeyp
         finally:
             await _drop_named(live, name)
             await live.owner.execute("DELETE FROM fields WHERE field_id = $1", east_id)
+
+    _run(case)
+
+
+@pytest.mark.parametrize("assigned", [True, False], ids=["assigned", "unassigned"])
+def test_split_children_keep_the_source_farm_under_scope(monkeypatch, assigned):
+    from api import farm_scope
+    from api.field_models import FieldSplitRequest
+    from api.platform_runtime import tenant_connection
+    from core.canonical_schemas import UserRole
+    from fastapi import BackgroundTasks
+
+    main, fields = _platform()
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
+    monkeypatch.setattr(farm_scope, "_present", False)
+
+    async def case(live):
+        monkeypatch.setattr(main, "_DB_POOL", live.pool)
+        owner = replace(_user(live.tenant_a), role=UserRole.OWNER)
+        delegate = replace(owner, user_id="granted-manager", role=UserRole.MANAGER)
+        ungranted = replace(delegate, user_id="ungranted-manager")
+        farm_id = f"ga-farm-{uuid.uuid4().hex[:10]}" if assigned else None
+        names = [f"ga-child-{uuid.uuid4().hex[:10]}" for _ in range(2)]
+        children = [
+            {"name": name, "geometry": geometry}
+            for name, geometry in zip(names, (ORIGINAL, EAST), strict=True)
+        ]
+        try:
+            if farm_id is not None:
+                await live.owner.execute(
+                    "INSERT INTO farms (farm_id, tenant_id, name) VALUES ($1, $2::uuid, $3)",
+                    farm_id,
+                    live.tenant_a,
+                    "Owner split test",
+                )
+                await live.owner.execute(
+                    "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by) "
+                    "VALUES ($1::uuid, $2, $3, $4)",
+                    live.tenant_a,
+                    delegate.user_id,
+                    farm_id,
+                    owner.user_id,
+                )
+            await live.owner.execute(
+                "UPDATE fields SET geometry = $2::jsonb, farm_id = $3 WHERE field_id = $1",
+                live.field_id,
+                json.dumps(MERGED),
+                farm_id,
+            )
+            request = FieldSplitRequest(source_field_id=live.field_id, children=children)
+            key = str(uuid.uuid4())
+            result = await fields.split_field(request, BackgroundTasks(), user=owner, idem=key)
+            replay = await fields.split_field(request, BackgroundTasks(), user=owner, idem=key)
+            assert result == replay
+            child_ids = [child["field_id"] for child in result]
+            child_rows = await live.owner.fetch(
+                "SELECT tenant_id::text, farm_id FROM fields WHERE field_id = ANY($1::text[])",
+                child_ids,
+            )
+            assert [(row["tenant_id"], row["farm_id"]) for row in child_rows] == [
+                (live.tenant_a, farm_id),
+                (live.tenant_a, farm_id),
+            ]
+            assert (
+                await live.owner.fetchval(
+                    "SELECT 1 FROM fields WHERE field_id = $1",
+                    live.field_id,
+                )
+                is None
+            )
+            assert await _history_rows(live, child_ids) == 2
+            if assigned:
+                count_children = "SELECT count(*) FROM fields WHERE field_id = ANY($1::text[])"
+                async with tenant_connection(delegate) as conn:
+                    assert await conn.fetchval(count_children, child_ids) == 2
+                async with tenant_connection(ungranted) as conn:
+                    assert await conn.fetchval(count_children, child_ids) == 0
+        finally:
+            for name in names:
+                await _drop_named(live, name)
+            if farm_id is not None:
+                await live.owner.execute(
+                    "DELETE FROM farm_access_grants WHERE farm_id = $1", farm_id
+                )
+                await live.owner.execute(
+                    "UPDATE fields SET farm_id = NULL WHERE field_id = $1", live.field_id
+                )
+                await live.owner.execute("DELETE FROM farms WHERE farm_id = $1", farm_id)
 
     _run(case)

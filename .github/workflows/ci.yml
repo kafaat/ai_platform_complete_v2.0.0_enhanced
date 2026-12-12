@@ -965,14 +965,14 @@ jobs:
       # ACL proofs (per-service users, JWT revocation on the shared Redis, the platform token
       # floor, raster invalidation pub/sub) skipped here and ran in no CI job — the security
       # claims they make were measured only on machines that happened to have the binary.
-      # Each test spawns its own Redis server on a free port. The advisor ACL grants
-      # WAITAOF, which requires Redis 7.2 or later. Use the Redis 7.4.12 Alpine build
-      # measured with Compose, and leave 6379 empty for tests that expect no Redis.
-      # REDIS_ACL_LIVE_REQUIRED=1 makes a missing binary fail both stages.
-      - name: redis-server binary for the live Redis ACL proofs (Redis 7.4.12, 6379 empty)
+      # Each live Redis test starts its own server on a free port. Match the state
+      # image used by Compose so CI exercises AOF transaction replay and WAITAOF.
+      # Keep 6379 empty for tests that expect no Redis. REDIS_ACL_LIVE_REQUIRED=1
+      # makes a missing binary fail both stages.
+      - name: redis-server for live ACL and AOF recovery (Redis 8.4.10, 6379 empty)
         run: |
           set -euo pipefail
-          redis_image=redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+          redis_image=redis:8.4.10-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
           redis_runtime=$(mktemp -d "$RUNNER_TEMP/unit-redis.XXXXXX")
           redis_container=$(docker create --platform linux/amd64 --network none "$redis_image")
           trap 'docker rm -v "$redis_container" >/dev/null' EXIT
@@ -990,8 +990,8 @@ jobs:
           chmod +x "$redis_runtime/bin/redis-server"
           redis_version=$("$redis_runtime/bin/redis-server" --version)
           printf '%s\n' "$redis_version"
-          if [[ "$redis_version" != "Redis server v=7.4.12 "* ]]; then
-            echo "::error::Unit Tests requires the pinned Redis 7.4.12 build"
+          if [[ "$redis_version" != "Redis server v=8.4.10 "* ]]; then
+            echo "::error::Unit Tests requires the pinned Redis 8.4.10 build"
             exit 1
           fi
           python - <<'PY'

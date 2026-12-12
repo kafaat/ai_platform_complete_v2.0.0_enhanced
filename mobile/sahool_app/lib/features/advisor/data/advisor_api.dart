@@ -10,8 +10,8 @@
 // - POST /api/v1/recommendations/outcomes: `_idempotent(...)` في recommendations.py.
 // - POST /api/v1/pest-escalation/run: الخادم يستأنف بنفس workflow_id (مخزن دائم)،
 //   فالمفتاح مشتقّ منه ومن نوع الخطوة.
-// المحادثة وطلب توصية لحقل لا يحترمان المفتاح؛ يُرسَلان بلا مفتاح فلا يُعادان
-// تلقائيّاً على 502/503/504 (إعادة صامتة قد تُنشئ توصيةً ثانية أو حدث تدقيق آخر).
+// - POST /api/ai-agronomist/chat: مفتاح السؤال ثابت عند تفعيل إعادة الطلب.
+// طلب توصية لحقل يُرسل بلا مفتاح. إعادة محاولة المحادثة من واجهتها فقط.
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -29,9 +29,46 @@ class AdvisorApi {
   static final AdvisorApi instance = AdvisorApi();
   final ApiClient _client;
 
+  int get sessionGeneration => _client.sessionGeneration;
+
+  /// إعلان دعم إعادة الطلب من نسخة المستشار الحيّة.
+  Future<bool> supportsRequestReplay() async {
+    final cancellation = CancelToken();
+    try {
+      final response = await _client
+          .send(
+            'GET',
+            '/api/ai-agronomist/healthz',
+            authenticated: false,
+            cancelToken: cancellation,
+            extra: const {kDisableTransientRetryExtra: true},
+          )
+          .timeout(
+            const Duration(seconds: 4),
+            onTimeout: () {
+              cancellation.cancel();
+              return null;
+            },
+          );
+      return response is Map && response['request_replay_supported'] == true;
+    } on ApiException {
+      return false;
+    }
+  }
+
   /// سؤال المستشار (POST /api/ai-agronomist/chat) — انظر ApiService.askAgent.
-  Future<Map<String, dynamic>> askAgent(String query, {String? fieldId}) =>
-      ApiService.instance.askAgent(query, fieldId: fieldId, client: _client);
+  Future<Map<String, dynamic>> askAgent(
+    String query, {
+    String? fieldId,
+    IdempotencyKey? idempotencyKey,
+    int? expectedSessionGeneration,
+  }) => ApiService.instance.askAgent(
+    query,
+    fieldId: fieldId,
+    idempotencyKey: idempotencyKey,
+    expectedSessionGeneration: expectedSessionGeneration,
+    client: _client,
+  );
 
   /// العمود الموحَّد لتوصيات الحقل (ريّ/تسميد/أمراض/حصاد) —
   /// GET /api/v1/fields/{id}/recommendations (fields.py). 503 ⇒ لا توصية أمكن

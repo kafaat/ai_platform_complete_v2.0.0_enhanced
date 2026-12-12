@@ -125,7 +125,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2ee65515426c989cb05074172d3fb6e65648303d3581eef71b21ce95b19c8307"
+          "content": "4c6d67b994c0377d7e1b1c114f5f952c4cdf3f1d5318ebafe73f5acabf2acb19"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -3985,7 +3985,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1e3f7dc614cab27c6d7063cb06e36f569ea4ca614c73e1f673a68f05476f5467"
+          "content": "d385c8c941e5f3f46e90d19bb26526f49455cddf7464aa088a92abac10ab8cd0"
         }
       ],
       "name": "frontend/src/lib/advisorError.ts",
@@ -6235,7 +6235,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7fe76720dc4103fbb5974aa3abefb560bd325cf16b5df7f823abc9227275fdb7"
+          "content": "25a727e1b3b44005321356c731b4b8bd82be1126865cad1eb6b4b153ae67d07e"
         }
       ],
       "name": "frontend/src/sections/AdvisorAccess.behavior.test.tsx",
@@ -6445,7 +6445,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7bdb44dad63bbed85a7557875468390a57931a533da49ec53a3b22f52062bdf6"
+          "content": "c2f30cadbfc9ca27c64ee0c1b9f5760c9ed64c7099b95bab9e884fcbfdebbad8"
         }
       ],
       "name": "frontend/src/sections/ChatbotPage.tsx",
@@ -13075,7 +13075,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a2797145ce0f7a4a0d862fbfb89730f5c25e8590023781cea863ac05776f3b29"
+          "content": "cdb24d743874ace8bceb49d4be106c6ec9d41e071cdf3a5b902849ee906e4001"
         }
       ],
       "name": "mobile/sahool_app/lib/core/network/api_client.dart",
@@ -13685,7 +13685,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9946edc531017aa27ff54ec1db8fd838c63dc19c3647592e2155c8184f09c5f7"
+          "content": "794f03cf2bc46553f0acb7f6eadab144d7a4dcd593b43001c8a295a5507a2cf5"
         }
       ],
       "name": "mobile/sahool_app/lib/features/advisor/data/advisor_api.dart",
@@ -13725,7 +13725,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3973b260a54e0548ce8bfdc51bc084402039080a51a7193309946f8c9d526e0a"
+          "content": "0a04a670dffe6f9fb6a5f89b4c65ffd3a806406bac67b525cefb564b6473447b"
         }
       ],
       "name": "mobile/sahool_app/lib/features/advisor/presentation/advisor_chat_cubit.dart",
@@ -16675,7 +16675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "961cd1a69b128368dbeeef201a0c5fbefd26e57fa35b4a6f5790ccc57ce84f05"
+          "content": "84b749adc5b2a75d4af7beaa6c307c35f14be292862c463697c812ff85fa5e0e"
         }
       ],
       "name": "mobile/sahool_app/lib/services/api_service.dart",
@@ -17555,7 +17555,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7ce719c0ca9b5cc6ef32e53fac8aa0dde1623ae97ce57ec951161475598d0f95"
+          "content": "d30884fc9cf44ab0621606f21c3e9bacb68d6514c8795e20f27658fb08e7a3c6"
         }
       ],
       "name": "mobile/sahool_app/test/features/advisor/advisor_api_test.dart",
@@ -17575,7 +17575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "551e8179b925af86df173e883e87d23b15a155709e0e901a43df07b079a1d152"
+          "content": "324fe2d9093110dd2a14b4bb2e6f14531807854304cecf6627e5f1adb7542505"
         }
       ],
       "name": "mobile/sahool_app/test/features/advisor/advisor_screen_test.dart",
@@ -19735,7 +19735,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a6b7972606f5e1b420a452e377820d03521a3d327704451f925a61cbb5f0111f"
+          "content": "d0fb0cf8dab6d8573aee2a50865ca7376c1bef0101b6612cae026e78f9ddf628"
         }
       ],
       "name": "services/ai_agronomist/main.py",
@@ -28765,7 +28765,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "29e6ba95d754c47e096855c52cbc5dc12e42033a3f0c992d898b2411f352bf63"
+          "content": "cc6887bef0c4280cf5091ac73b0f7aeb88257533707927ef08f89911463c0898"
         }
       ],
       "name": "services/sahool-platform/api/offline_pending_db.py",
@@ -29805,7 +29805,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a236cc1d3d6abcce38211f73b20775d448b5755a5aec01c90351c116ec77accc"
+          "content": "c0dce7281c1e54f56554702b299ea85363b35ce93cf90d544bb886ae392422a8"
         }
       ],
       "name": "services/sahool-platform/api/routers/fields.py",
@@ -30585,7 +30585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f36d4e25a0db0992983f4b34c8d5c5d8200ff8c3e8ae13dbb29adbd23b126408"
+          "content": "d1a6270b2b43b9f2602caafe4ab9498922793d98608eae4420baf080811647f2"
         }
       ],
       "name": "services/sahool-platform/api/routers/sync.py",

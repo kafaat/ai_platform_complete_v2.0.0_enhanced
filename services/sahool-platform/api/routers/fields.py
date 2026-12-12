@@ -1873,10 +1873,10 @@ async def split_field(
         async with tenant_connection(user) as conn:
 
             async def _work():
-                # 1) ملكيّة المصدر (404) + رفض الموسم النشط (409) — قبل أيّ كتابة.
+                # ثبّت ملكيّة المصدر ومزرعته إلى أن يكتمل إدراج الأطفال وحذف الأصل.
                 src = await conn.fetchrow(
-                    "SELECT field_id, name, crop, geometry FROM fields "
-                    "WHERE field_id = $1 AND tenant_id = $2::uuid",
+                    "SELECT field_id, name, crop, geometry, farm_id FROM fields "
+                    "WHERE field_id = $1 AND tenant_id = $2::uuid FOR UPDATE",
                     req.source_field_id,
                     str(user.tenant_id),
                 )
@@ -1916,6 +1916,7 @@ async def split_field(
                             lon=p["lon"],
                             soil_type=child.soil_type,
                             manager=child.manager,
+                            farm_id=src.get("farm_id"),
                             field_code=child.field_code,
                             description=child.description,
                             water_source=child.water_source,

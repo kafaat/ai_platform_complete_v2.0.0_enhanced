@@ -455,8 +455,8 @@ services:
   sahool-redis-state:
     # حزمة 72 ساعة (ST-P1-04/Redis): حالة أمنيّة (denylist/reset/MFA/lockout)
     # منفصلة عن الكاش — noeviction + AOF؛ الطرد هنا كان يمحو مفاتيح أمنيّة.
-    # Advisor request reservations require WAITAOF (Redis 7.2+).
-    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    # Redis 8.4.10 replays AOF transactions with the default ACL user disabled.
+    image: redis:8.4.10-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
     mem_limit: 384m
     security_opt:
     - no-new-privileges:true

@@ -66,13 +66,19 @@ def test_model_picker_sends_model_id_only():
         "المنتقي لا يجلب كتالوج النماذج من الخادم"
     )
     request = re.search(
-        r"""\bkongApi\.post\(\s*['"]/api/ai-agronomist/chat['"]\s*,\s*\{(.*?)\}\s*,\s*\{""",
+        r"""\bkongApi\.post\(\s*['"]/api/ai-agronomist/chat['"]\s*,\s*(\w+)\.body\s*,\s*\{""",
+        text,
+    )
+    assert request, "طلب المحادثة غير موجود"
+    # Verify the captured turn's body, the same object sent by the first attempt and its retry.
+    body = re.search(
+        rf"\bconst {re.escape(request[1])}:\s*ChatTurn\s*=\s*\{{[^}}]*\bbody:\s*\{{(.*?)\n\s*\}},\n\s*\}};",
         text,
         re.DOTALL,
     )
-    assert request, "طلب المحادثة غير موجود"
+    assert body, "تعذّر تحديد حمولة السؤال المحفوظة لإعادة المحاولة"
     # يغطّي AdvisorAccess.behavior.test.tsx اعتماد المعرّف من الكتالوج والرجوع لافتراضي الخادم.
     assert re.search(
         r"\.\.\.\(\s*(\w+)\s*\?\s*\{\s*model\s*:\s*\1\s*\}\s*:\s*\{\s*\}\s*\)",
-        request[1],
+        body[1],
     ), "طلب المحادثة لا يرسل معرّف النموذج وحده عند اختياره"

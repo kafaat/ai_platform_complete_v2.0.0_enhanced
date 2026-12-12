@@ -64,8 +64,10 @@ and `/v1/recommend`. Each key is scoped to the authenticated tenant and user. Th
 route and validated request determine whether the same key can replay its result.
 Changing the route or request under the same key returns `409`.
 
-Keyed requests require Redis 7.2 or later with AOF on a retained volume. The
-Compose state service pins Redis 7.4.12. Each `SET` travels in one batch with its
+Keyed requests need AOF on a retained Redis volume. The Compose state service
+and CI pin Redis 8.4.10 for recovery of the approval ledger under the configured
+users. CI restarts the state service and checks decisions, pending membership,
+expiration times, and audit history. Each request `SET` travels in one batch with its
 `WAITAOF`, outside a transaction. The advisor confirms the claim before executing
 and waits for durable response acknowledgement before each reply.
 The response expires after 30 days. The claim remains to prevent re-execution
@@ -76,6 +78,12 @@ claims and cached responses alongside the other clients' state.
 Upgrade the field-state owner and all advisor replicas before clients send keyed
 requests. During a mixed owner deployment, the old owner handles replay checks
 through its read-only stored-proposals branch until replay authorization is available.
+
+Before changing the state image on an existing installation, stop writers and
+retain a verified copy of the full state volume. Boot the new image on a copy
+and compare the active approval IDs, pending list, expirations, and recent audit
+with the current service. Use the pre-change backup for rollback and reconcile
+any subsequent writes before resuming service.
 
 ## Where precision stops (stated, not hidden)
 

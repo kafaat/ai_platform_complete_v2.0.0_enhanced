@@ -189,19 +189,21 @@ def test_the_unit_job_feeds_both_stages_to_the_guard():
 def test_the_unit_job_runs_the_live_redis_proofs_instead_of_declaring_them():
     """REDIS-ACL-LIVE-IN-NO-CI-JOB-01: the 18 live Redis ACL proofs skipped in this job for lack
     of a binary and ran in no CI job. The remedy is the binary plus a flag that fails on its
-    absence. The advisor WAITAOF grant also requires a binary newer than Ubuntu's Redis 7.0."""
+    absence. Match the deployed state image for WAITAOF and AOF transaction replay."""
     import yaml
 
+    compose = yaml.safe_load((ROOT / "docker-compose.v9.yml").read_text(encoding="utf-8"))
+    state_image = compose["services"]["sahool-redis-state"]["image"]
+    match = re.fullmatch(r"redis:(8\.4\.10)-alpine@sha256:[0-9a-f]{64}", state_image)
+    assert match, "the state image must use the verified Redis 8.4.10 Alpine digest"
     document = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
     steps = document["jobs"]["unit-tests"]["steps"]
     runs = [str(step.get("run", "")) for step in steps]
     install = next(
-        i
-        for i, run in enumerate(runs)
-        if re.search(r"redis:7\.4\.12-alpine@sha256:[0-9a-f]{64}\b", run)
+        i for i, run in enumerate(runs) if f"redis_image={state_image}" in run.splitlines()
     )
     install_script = runs[install]
-    assert "--version" in install_script and "Redis server v=7.4.12 " in install_script
+    assert "--version" in install_script and f"Redis server v={match[1]} " in install_script
     assert '"$GITHUB_PATH"' in install_script, "the suite must find the pinned runner-local binary"
     assert 'bind(("127.0.0.1", 6379))' in install_script, "the unit job requires 6379 to stay free"
     suites = [i for i, run in enumerate(runs) if '-m "unit and' in run]

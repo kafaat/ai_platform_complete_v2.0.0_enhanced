@@ -361,14 +361,19 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-@pytest.fixture(scope="module", params=SERVERS)
-def live_server(request, tmp_path_factory):
+def _live_binary() -> str:
     pytest.importorskip("redis")
     binary = _redis_server_bin()
     if not binary:
         if _live_required():
             pytest.fail("REDIS_ACL_LIVE_REQUIRED=1 ولا redis-server (REDIS_SERVER_BIN أو PATH)")
         pytest.skip("لا redis-server — الإثباتُ الحيّ غير مقيس في هذه البيئة")
+    return binary
+
+
+@pytest.fixture(scope="module", params=SERVERS)
+def live_server(request, tmp_path_factory):
+    binary = _live_binary()
     server = request.param
     with _running_server(binary, server, tmp_path_factory.mktemp(server)) as (port, admin_client):
         yield server, port, admin_client
@@ -425,6 +430,58 @@ def _login(port: int, user: str | None, password: str):
         decode_responses=True,
         retry=Retry(NoBackoff(), 0),
     )
+
+
+@pytest.mark.integration
+def test_advisor_state_restores_approvals_and_audit_after_aof_restart(tmp_path):
+    from services.ai_agronomist.agent_stores import RedisApprovalStore, RedisAuditStore
+
+    binary = _live_binary()
+    server = "sahool-redis-state"
+    advisor_user = "sahool-ai-agronomist"
+    advisor_password = _password_for("REDIS_AI_AGRONOMIST_PASSWORD")
+    pending_status = "pending_human_approval"
+    tenant = "aof-recovery-tenant"
+    expected = {}
+    audit = {
+        "action": "approval_decided",
+        "approval_id": "recovery-approved",
+        "decision": "approved",
+    }
+
+    with _running_server(binary, server, tmp_path) as (port, admin):
+        with _login(port, advisor_user, advisor_password) as advisor:
+            approvals = RedisApprovalStore(advisor)
+            for status in ("pending", "approved", "denied"):
+                approval_id = f"recovery-{status}"
+                request = {
+                    "id": approval_id,
+                    "tenant_id": tenant,
+                    "status": pending_status,
+                    "input_hash": f"fixture-{status}",
+                }
+                approvals.create(request)
+                if status != "pending":
+                    request = {**request, "status": status}
+                    assert approvals.transition(approval_id, tenant, pending_status, request)
+                expected[approval_id] = request
+            RedisAuditStore(advisor).append(audit)
+        expirations = {
+            approval_id: admin.pexpiretime(f"sahool:agent:approval:{approval_id}")
+            for approval_id in expected
+        }
+        assert all(expiry > 0 for expiry in expirations.values())
+
+    with _running_server(binary, server, tmp_path) as (port, admin):
+        with _login(port, advisor_user, advisor_password) as advisor:
+            approvals = RedisApprovalStore(advisor)
+            assert {approval_id: approvals.get(approval_id) for approval_id in expected} == expected
+            assert approvals.list_pending() == [expected["recovery-pending"]]
+            assert RedisAuditStore(advisor).recent() == [audit]
+        assert {
+            approval_id: admin.pexpiretime(f"sahool:agent:approval:{approval_id}")
+            for approval_id in expected
+        } == expirations
 
 
 def _sample(pattern: str) -> str:

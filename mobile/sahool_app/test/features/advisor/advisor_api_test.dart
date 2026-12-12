@@ -78,6 +78,75 @@ void main() {
       expect(adapter.requests, hasLength(1));
       expect(adapter.requests.single.headers[kIdempotencyHeader], isNull);
     });
+
+    test('a keyed 503 on chat still waits for an explicit retry', () async {
+      final adapter = FakeAdapter(
+        (_) async => const FakeReply(503, {'detail': 'down'}),
+      );
+      final key = IdempotencyKey.generate();
+      await expectLater(
+        fakeAdvisorApi(adapter).askAgent('x', idempotencyKey: key),
+        throwsA(isA<ApiException>()),
+      );
+      expect(adapter.requests.single.headers[kIdempotencyHeader], key.value);
+    });
+
+    test(
+      'a chat bound to a prior session is cancelled before sending',
+      () async {
+        final adapter = FakeAdapter((_) async => FakeReply(200, chatReply()));
+        final api = fakeAdvisorApi(adapter);
+        await expectLater(
+          api.askAgent(
+            'x',
+            expectedSessionGeneration: api.sessionGeneration - 1,
+          ),
+          throwsA(
+            isA<ApiException>().having((e) => e.isCancelled, 'cancelled', true),
+          ),
+        );
+        expect(adapter.requests, isEmpty);
+      },
+    );
+  });
+
+  group('advisor replay capability', () {
+    for (final (description, response, supported) in [
+      (
+        'enabled',
+        const FakeReply(200, {'request_replay_supported': true}),
+        true,
+      ),
+      (
+        'disabled',
+        const FakeReply(200, {'request_replay_supported': false}),
+        false,
+      ),
+      ('legacy', const FakeReply(200, {'status': 'ok'}), false),
+      (
+        'wrong type',
+        const FakeReply(200, {'request_replay_supported': 'true'}),
+        false,
+      ),
+      ('unavailable', const FakeReply(503), false),
+      (
+        'connection lost',
+        const FakeReply.fail(DioExceptionType.connectionError),
+        false,
+      ),
+    ]) {
+      test('reports the public probe as $description', () async {
+        final adapter = FakeAdapter((_) async => response);
+        expect(
+          await fakeAdvisorApi(adapter).supportsRequestReplay(),
+          supported,
+        );
+        final request = adapter.requests.single;
+        expect(request.method, 'GET');
+        expect(request.path, '/api/ai-agronomist/healthz');
+        expect(request.headers['Authorization'], isNull);
+      });
+    }
   });
 
   group('recommendation outcomes (feedback)', () {

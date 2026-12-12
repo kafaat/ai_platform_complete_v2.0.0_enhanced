@@ -234,7 +234,12 @@ async def _get_json(client: httpx.AsyncClient, url: str) -> tuple[bool, dict[str
 
 @app.get("/healthz")
 async def healthz() -> dict[str, Any]:
-    return {"status": "ok", "service": "ai-agronomist", "version": VERSION}
+    return {
+        "status": "ok",
+        "service": "ai-agronomist",
+        "version": VERSION,
+        "request_replay_supported": _ADVISOR_REQUEST_STORE is not None,
+    }
 
 
 @app.get("/healthz/ai-provider")

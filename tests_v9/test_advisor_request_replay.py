@@ -101,6 +101,22 @@ async def advisor(monkeypatch):
         yield client, redis, audit, owner_checks
 
 
+@pytest.mark.parametrize("has_store", [False, True])
+async def test_liveness_advertises_replay_support_without_running_the_advisor(
+    advisor, monkeypatch, has_store
+):
+    client, _, audit, owner_checks = advisor
+    if not has_store:
+        monkeypatch.setattr(main, "_ADVISOR_REQUEST_STORE", None)
+
+    response = await client.get("/healthz")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+    assert response.json()["request_replay_supported"] is has_store
+    assert not audit and not owner_checks
+
+
 @pytest.mark.parametrize("route", ["query", "chat", "explain", "recommend"])
 async def test_completed_request_replays_without_another_tool_record(advisor, route):
     client, redis, audit, owner_checks = advisor
