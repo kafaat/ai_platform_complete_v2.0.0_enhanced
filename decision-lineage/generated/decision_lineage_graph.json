@@ -1873,7 +1873,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 471,
+      "evidence_count": 472,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -1969,6 +1969,7 @@
         "services/ai_agronomist/advisory_contract.py",
         "services/ai_agronomist/agent_stores.py",
         "services/ai_agronomist/ai_evidence_runtime.py",
+        "services/ai_agronomist/approval_authz.py",
         "services/ai_agronomist/engine_proposal_client.py",
         "services/ai_agronomist/field_boundary_backends.py",
         "services/ai_agronomist/human_review_repository.py",
@@ -3860,7 +3861,7 @@
         "shared/federated_agent_runtime.py"
       ],
       "source_evidence_count": 221,
-      "target_evidence_count": 471,
+      "target_evidence_count": 472,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3908,7 +3909,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 471,
+      "source_evidence_count": 472,
       "target_evidence_count": 53,
       "static_supported": true,
       "runtime_verified": false
@@ -4124,5 +4125,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "cd58e8e7beb42e8c1a473f8588ae0756eeae94bd43e52382432a0889d8df12cc"
+  "content_sha256": "ae292b7194acd23323cd355e999ae9932a7cee9f6403188754b9c544e75a5e5b"
 }

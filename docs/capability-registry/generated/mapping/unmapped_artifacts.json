@@ -4960,10 +4960,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/ai_agronomist/approval_authz.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/ai_agronomist/circuit_breakers.py",
     "kind": "backend"
   },

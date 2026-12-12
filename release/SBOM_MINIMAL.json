@@ -9055,7 +9055,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "fa31d2d5b072a962eb7be80b15bf3f9a5fe2926b2aefa97c2e15c2d1fe68e24f"
+          "content": "8b55b575d1260dd90e78aaf35928394d2d62c4bb4fb82d66702cf4c036805f7c"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -19635,7 +19635,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2f7715d7a5119fcc3ba4c988d3a0db5ca2e3218bfb569f1c4d0d6345a9bcc0db"
+          "content": "712762f381565fa2caee51022bcc0a6133421952acc21af76725614f7390a2a3"
         }
       ],
       "name": "services/ai_agronomist/approval_authz.py",
@@ -19755,7 +19755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "269226bb28c3dba3803b14a5f6a781d693178885e228159e96f57a1deef157d2"
+          "content": "9c9eee68792e011e63698de832a8ad09e5fe51273c45899e5bf7e9fb75d382d9"
         }
       ],
       "name": "services/ai_agronomist/main.py",
@@ -19915,7 +19915,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "57e5a426e0aeec72bab3dfc78f8bcda752e1b7c460edb93761175a0e7ee3f837"
+          "content": "a2e502d6dd6ddec1032d961706fadfe604eb8858558966d9ce41e71664047d95"
         }
       ],
       "name": "services/ai_agronomist/scouting_drafts.py",
