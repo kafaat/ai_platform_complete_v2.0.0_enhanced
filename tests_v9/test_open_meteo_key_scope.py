@@ -525,13 +525,21 @@ def _fresh(name: str, path: Path, monkeypatch: pytest.MonkeyPatch):
     """A second copy of a reader, executed now, so its import-time constants see this env.
 
     Registered in ``sys.modules`` for the duration of the test (dataclasses look their module
-    up there) and removed afterwards, so the copy never shadows the production module.
+    up there) and removed afterwards, so the copy never shadows the production module. The MCP
+    server installs a SIGTERM handler at import; the process handler is put back afterwards,
+    so the copy is not left bound to the process past the test.
     """
+    import signal
+
     spec = importlib.util.spec_from_file_location(name, path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, name, module)
-    spec.loader.exec_module(module)
+    previous_sigterm = signal.getsignal(signal.SIGTERM)
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        signal.signal(signal.SIGTERM, previous_sigterm)
     return module
 
 
@@ -569,6 +577,10 @@ def test_mcp_base_url_holds_the_written_host(monkeypatch: pytest.MonkeyPatch) ->
     ws = _load_mcp_weather_server()
     _setenv_as_delivered(monkeypatch, "OPEN_METEO_BASE_URL", _WRITTEN_HOST)
     monkeypatch.delitem(os.environb, b"OPEN_METEO_FORECAST_URL", raising=False)
+    import signal
+
+    before = signal.getsignal(signal.SIGTERM)
     mod = _fresh("sahool_test_mcp_weather_server_locale", Path(ws.__file__), monkeypatch)
+    assert signal.getsignal(signal.SIGTERM) is before, "the copy kept the process SIGTERM handler"
     assert mod.OPEN_METEO_URL == _WRITTEN_HOST
     assert mod._open_meteo_forecast_url() == f"{_WRITTEN_HOST}/forecast"

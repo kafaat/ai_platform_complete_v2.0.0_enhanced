@@ -280,7 +280,11 @@ def test_scan_resolves_env_url_through_a_module_constant():
     assert generator.extract_env_names(source) == {"OPEN_METEO_ARCHIVE_URL"}
 
 
-@pytest.mark.parametrize("call", ["get_env_url", "_env_url", "my_env_url"])
+# `xenv_url` and `Xenv_url` hold the lookbehind to every word character, not just `_`: a
+# lookbehind narrowed to `(?<!_)` admitted `xenv_url(` and survived lab receipt 1820-v1 (G3).
+@pytest.mark.parametrize(
+    "call", ["get_env_url", "_env_url", "my_env_url", "xenv_url", "Xenv_url", "obj.renv_url"]
+)
 def test_scan_does_not_admit_functions_that_only_end_in_env_url(call: str):
     assert generator.extract_env_names(f'{call}("NOT_AN_ENV_READ")') == set()
 

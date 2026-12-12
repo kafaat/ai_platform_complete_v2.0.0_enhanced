@@ -575,3 +575,29 @@ def test_cli_defaults_to_plan_and_reports_rejection_as_failure(
     output = capsys.readouterr()
     assert json.loads(output.err or output.out)["status"] == "blocked"
     _assert_no_destination(incident.root)
+
+
+def test_git_arguments_reach_git_as_utf8_whatever_the_locale(tmp_path: Path, repair):
+    """The repair tool's ``_git`` replaces the guard's, so it must carry a non-ASCII path too.
+
+    It built its argv from ``str``, which subprocess encodes with the filesystem encoding:
+    ASCII under preflight step 10 (``LC_ALL=C PYTHONUTF8=0``), so a guard whose budget names
+    ``sahool-brain/\\U0001f33e.md`` raised ``UnicodeEncodeError`` whenever it ran through this
+    tool, while the guard run alone did not. Under UTF-8 the two encodings agree and this passes
+    either way; under step 10 it holds the fix.
+    """
+    root = tmp_path / "repo"
+    root.mkdir()
+    name = "sahool-brain/\U0001f33e-حقل.md"
+    raw = name.encode("utf-8")
+    _run_git(root, "init", "-q")
+    (root / "sahool-brain").mkdir()
+    with open(os.fsencode(root) + b"/" + raw, "wb") as handle:
+        handle.write(b"line\n")
+    subprocess.run([b"git", b"add", b"--", raw], cwd=root, check=True, capture_output=True)
+
+    listed = repair._git(root, "ls-files", "-z", "--", name).stdout
+    assert listed == raw + b"\0"
+
+    guard = repair._load_guard()
+    assert guard._git("ls-files", "-z", "--", name, root=root).stdout == raw + b"\0"

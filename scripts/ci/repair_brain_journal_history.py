@@ -66,8 +66,16 @@ def _git(
     alternate: Path | None = None,
     check: bool = True,
 ) -> subprocess.CompletedProcess[bytes]:
+    """Run git on ``root``; this also replaces the guard's ``_git`` (``_load_guard``).
+
+    Arguments go to git as UTF-8 bytes, as in the guard's own ``_git``. Left as ``str``,
+    subprocess encodes them with the filesystem encoding, ASCII under a C locale with UTF-8
+    mode off, and the guard's non-ASCII budget targets raised ``UnicodeEncodeError`` here
+    whenever the guard ran through this tool (UNIT-TESTS-FAIL-UNDER-PREFLIGHT-STEP10-C-LOCALE-01).
+    """
     env = _git_env(objects, alternate)
-    result = subprocess.run(["git", *args], cwd=root, input=input, capture_output=True, env=env)
+    argv = [b"git", *(a.encode("utf-8", "surrogateescape") for a in args)]
+    result = subprocess.run(argv, cwd=root, input=input, capture_output=True, env=env)
     if check and result.returncode:
         detail = result.stderr.decode("utf-8", "replace").strip()
         raise RepairError(f"git {args[0]} failed: {detail}")
