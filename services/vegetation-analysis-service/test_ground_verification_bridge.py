@@ -130,10 +130,11 @@ async def test_only_a_stored_task_is_accepted(monkeypatch, service_env, status, 
         return httpx.Response(status, json=body)
 
     _route_to(monkeypatch, handler)
-    with pytest.raises(RuntimeError, match=error):
+    with pytest.raises(RuntimeError, match=error) as caught:
         await GroundVerificationBridge("http://fm").create_scouting_task(
             anomaly=ANOMALY, tenant_id=TENANT, idempotency_key="d" * 64
         )
+    assert type(caught.value) is RuntimeError
 
 
 @pytest.mark.asyncio
@@ -142,7 +143,16 @@ async def test_a_409_naming_the_anomalys_task_hands_that_task_back(monkeypatch, 
 
     async def handler(request):
         return httpx.Response(
-            409, json={"detail": {"code": "anomaly_already_has_task", "task_ref": "t-existing"}}
+            409,
+            json={
+                "detail": {
+                    "code": "anomaly_already_has_task",
+                    "task_ref": "t-existing",
+                    "anomaly_ref": ANOMALY["anomaly_ref"],
+                    "field_id": ANOMALY["field_id"],
+                    "season_id": ANOMALY["season_id"],
+                }
+            },
         )
 
     _route_to(monkeypatch, handler)
@@ -151,6 +161,39 @@ async def test_a_409_naming_the_anomalys_task_hands_that_task_back(monkeypatch, 
             anomaly=ANOMALY, tenant_id=TENANT, idempotency_key="f" * 64
         )
     assert caught.value.task_ref == "urn:sahool:task:t-existing", caught.value.task_ref
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "replacement",
+    [
+        {"code": "idempotency_key_reused_with_different_request"},
+        {"field_id": "fld_other"},
+        {"season_id": "sea_other"},
+        {"anomaly_ref": "urn:sahool:anomaly:anomaly_2"},
+        {"season_id": None},
+    ],
+)
+async def test_conflict_requires_the_owner_to_confirm_the_same_scope(
+    monkeypatch, service_env, replacement
+):
+    async def handler(request):
+        detail = {
+            "code": "anomaly_already_has_task",
+            "task_ref": "t-existing",
+            "anomaly_ref": ANOMALY["anomaly_ref"],
+            "field_id": ANOMALY["field_id"],
+            "season_id": ANOMALY["season_id"],
+            **replacement,
+        }
+        return httpx.Response(409, json={"detail": detail})
+
+    _route_to(monkeypatch, handler)
+    with pytest.raises(RuntimeError, match="task_service_rejected:409") as caught:
+        await GroundVerificationBridge("http://fm").create_scouting_task(
+            anomaly=ANOMALY, tenant_id=TENANT, idempotency_key="f" * 64
+        )
+    assert type(caught.value) is RuntimeError
 
 
 @pytest.mark.asyncio
