@@ -266,6 +266,19 @@ async def create_manual_execution(
                 raise HTTPException(
                     status_code=409, detail="NOMINAL_FLOW_REQUIRED_FOR_ESTIMATED_MODE"
                 )
+            # v190 permits only one execution per owner plan. The source row lock
+            # above serializes attempts for that plan, including different keys.
+            if await conn.fetchval(
+                """SELECT EXISTS (
+                       SELECT 1 FROM irrigation_manual_executions
+                       WHERE tenant_id=$1::uuid AND execution_plan_id=$2
+                         AND idempotency_key <> $3
+                   )""",
+                str(user.tenant_id),
+                req.execution_plan_id,
+                req.idempotency_key,
+            ):
+                raise HTTPException(status_code=409, detail="MANUAL_EXECUTION_PLAN_ALREADY_USED")
             execution_id = str(
                 uuid.uuid5(
                     uuid.NAMESPACE_URL,
@@ -309,6 +322,8 @@ async def create_manual_execution(
                 or row["plan_digest"] != source["plan_digest"]
             ):
                 raise HTTPException(status_code=409, detail="IDEMPOTENCY_KEY_SOURCE_MISMATCH")
+            if row["execution_mode"] != req.mode:
+                raise HTTPException(status_code=409, detail="IDEMPOTENCY_KEY_MODE_MISMATCH")
     return {
         "execution_id": str(row["execution_id"]),
         "state": row["state"],
