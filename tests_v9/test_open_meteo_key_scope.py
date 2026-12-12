@@ -579,8 +579,17 @@ def test_mcp_base_url_holds_the_written_host(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.delitem(os.environb, b"OPEN_METEO_FORECAST_URL", raising=False)
     import signal
 
-    before = signal.getsignal(signal.SIGTERM)
-    mod = _fresh("sahool_test_mcp_weather_server_locale", Path(ws.__file__), monkeypatch)
-    assert signal.getsignal(signal.SIGTERM) is before, "the copy kept the process SIGTERM handler"
+    # A handler of the test's own, so restoring SIG_DFL instead of the saved handler fails here:
+    # under pytest the process handler is SIG_DFL already (lab mutation S2).
+    def _own_handler(signum, frame):  # pragma: no cover - never delivered
+        pass
+
+    original = signal.signal(signal.SIGTERM, _own_handler)
+    try:
+        mod = _fresh("sahool_test_mcp_weather_server_locale", Path(ws.__file__), monkeypatch)
+        kept = signal.getsignal(signal.SIGTERM)
+    finally:
+        signal.signal(signal.SIGTERM, original)
+    assert kept is _own_handler, "the copy did not give back the process SIGTERM handler"
     assert mod.OPEN_METEO_URL == _WRITTEN_HOST
     assert mod._open_meteo_forecast_url() == f"{_WRITTEN_HOST}/forecast"

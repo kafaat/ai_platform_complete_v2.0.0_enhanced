@@ -605,6 +605,26 @@ def test_git_arguments_reach_git_as_utf8_whatever_the_locale(tmp_path: Path, rep
     assert guard._git("ls-files", "-z", "--", name, root=root).stdout == raw + b"\0"
 
 
+def test_an_argument_that_is_not_utf8_reaches_git_byte_for_byte(tmp_path: Path, repair):
+    """A path Python decoded with ``surrogateescape`` goes back to git as the bytes it came from.
+
+    Git paths are bytes, and a name with a byte that is not UTF-8 reaches Python as a lone
+    surrogate. A plain ``encode("utf-8")`` raises on it; only ``surrogateescape`` restores the
+    original byte (lab mutation R4, which the UTF-8 name above does not reach).
+    """
+    root = tmp_path / "repo"
+    root.mkdir()
+    raw = b"sahool-brain/field-\xff.md"
+    name = raw.decode("utf-8", "surrogateescape")
+    _run_git(root, "init", "-q")
+    (root / "sahool-brain").mkdir()
+    with open(os.fsencode(root) + b"/" + raw, "wb") as handle:
+        handle.write(b"line\n")
+    subprocess.run([b"git", b"add", b"--", raw], cwd=root, check=True, capture_output=True)
+
+    assert repair._git(root, "ls-files", "-z", "--", name).stdout == raw + b"\0"
+
+
 def test_a_non_ascii_alternate_object_path_reaches_git_whatever_the_locale(tmp_path: Path, repair):
     """The alternate object store is the clone's own ``objects`` directory, named in the env.
 
