@@ -2,8 +2,7 @@
 // تدفّق الاستيراد: تحليل على الجهاز ← معاينة واختيار ← إرسال كلّ مضلّع مختار
 // إلى POST /api/v1/fields/import بمفتاح Idempotency ثابت لذلك المضلّع.
 //
-// الخادم يحفظ الحلقة الخارجيّة الأولى فقط من كلّ طلب (geo_import.py)، لذا يُرسَل
-// كلّ مضلّع في طلب مستقلّ، وتُعلَن الثقوب المُسقَطة قبل الإرسال لا بعده.
+// يرسل كلّ طلب مضلّعاً واحداً بحلقته الخارجيّة وثقوبه.
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:sahool_app/core/network/idempotency.dart';
 
@@ -105,24 +104,39 @@ class ImportState {
   );
 }
 
-/// تحذير الثقوب لمضلّع: الخادم يحفظ الحدّ الخارجيّ فقط.
-GeometryIssue? holesDropIssue(ImportedShape s) => s.polygon.holes.isEmpty
-    ? null
-    : GeometryIssue(
-        'holes_dropped',
-        'يحوي ${s.polygon.holes.length} ثقباً — مسار الاستيراد في الخادم يحفظ '
-            'الحدّ الخارجيّ فقط، فتُضمّ مساحة الثقوب إلى الحقل.',
-        blocking: false,
-      );
-
 class ImportCubit extends Cubit<ImportState> {
-  ImportCubit(this._api, {this.farmId, FieldCreatedEvents? events})
-    : _events = events ?? FieldCreatedEvents.instance,
-      super(const ImportState());
+  ImportCubit(
+    this._api, {
+    this.farmId,
+    this.pickMode = false,
+    FieldCreatedEvents? events,
+  }) : _events = events ?? FieldCreatedEvents.instance,
+       super(const ImportState());
 
   final MapsIoApi _api;
   final String? farmId;
+  final bool pickMode;
   final FieldCreatedEvents _events;
+
+  GeometryIssue? _fileRingIssue(ImportedShape shape) {
+    if (shape.hasMalformedHole) {
+      return GeometryIssue(
+        'malformed_hole',
+        pickMode
+            ? 'توجد حلقة داخليّة تالفة. وضع الرسم يتجاهل الثقوب.'
+            : 'توجد حلقة داخليّة تالفة. صحّح الملفّ قبل حفظ هذا المضلّع.',
+        blocking: !pickMode,
+      );
+    }
+    if (pickMode && shape.polygon.holes.isNotEmpty) {
+      return const GeometryIssue(
+        'draw_ignores_holes',
+        'وضع الرسم يتجاهل الثقوب. استخدم استيراد الحدود لحفظها.',
+        blocking: false,
+      );
+    }
+    return null;
+  }
 
   void parse(String text, {BoundaryFormat? format}) {
     if (state.submitting) return;
@@ -131,15 +145,13 @@ class ImportCubit extends Cubit<ImportState> {
       final rows = <ImportRow>[];
       for (var i = 0; i < parsed.shapes.length; i++) {
         final s = parsed.shapes[i];
-        final issues = [
-          ...validateForSave(s.polygon.outerOnly()),
-          ?holesDropIssue(s),
-        ];
+        final polygon = pickMode ? s.polygon.outerOnly() : s.polygon;
+        final issues = [...validateForSave(polygon), ?_fileRingIssue(s)];
         rows.add(
           ImportRow(
             shape: s,
             name: s.suggestedName(i),
-            areaHa: polygonAreaHa(s.polygon),
+            areaHa: polygonAreaHa(polygon),
             issues: issues,
             key: IdempotencyKey.generate(),
             selected: !issues.any((x) => x.blocking),
@@ -200,7 +212,7 @@ class ImportCubit extends Cubit<ImportState> {
   /// يرسل المضلّعات المختارة واحداً تلو الآخر. الناجح لا يُعاد إرساله؛ الفاشل
   /// يُعاد بالمفتاح نفسه عند «إعادة المحاولة».
   Future<void> submit() async {
-    if (state.submitting) return;
+    if (pickMode || state.submitting) return;
     final err = _validate();
     if (err != null) {
       emit(state.copyWith(formError: err));
@@ -213,10 +225,9 @@ class ImportCubit extends Cubit<ImportState> {
       if (!r.sendable) continue;
       _replace(i, r.copyWith(status: RowStatus.sending, clearError: true));
       try {
-        final outer = r.shape.polygon.outerOnly();
         final created = await _api.importBoundary(
           format: 'geojson',
-          content: polygonGeoJsonText(outer),
+          content: polygonGeoJsonText(r.shape.polygon),
           name: r.name.trim(),
           farmId: farmId,
           idempotencyKey: r.key,

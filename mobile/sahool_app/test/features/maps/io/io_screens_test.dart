@@ -98,7 +98,7 @@ void main() {
       find.textContaining('Point'),
       findsOneWidget,
     ); // skipped part announced
-    expect(find.textContaining('ثقباً'), findsOneWidget); // hole drop announced
+    expect(find.textContaining('يتجاهل الثقوب'), findsNothing);
 
     await t.tap(find.byType(Checkbox).at(2)); // deselect the 3rd polygon
     await t.pump();
@@ -142,6 +142,7 @@ void main() {
     await t.enterText(find.byKey(const Key('import-text')), kmlDoc());
     await t.tap(find.text('معاينة على الخريطة'));
     await t.pumpAndSettle();
+    expect(find.textContaining('يتجاهل الثقوب'), findsOneWidget);
     await t.tap(find.text('استخدم هذا المضلّع').first);
     await t.pumpAndSettle();
     expect(result, isA<Map<String, dynamic>>());

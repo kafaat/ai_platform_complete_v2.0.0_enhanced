@@ -22,6 +22,7 @@ final _placemark = _block('Placemark');
 final _polygon = _block('Polygon');
 final _outer = _block('outerBoundaryIs');
 final _inner = _block('innerBoundaryIs');
+final _innerStart = RegExp('<${_ns}innerBoundaryIs(?=[\\s/>])');
 final _coordinates = _block('coordinates');
 final _name = _block('name');
 final _nonPolygon = RegExp(
@@ -75,17 +76,23 @@ ParsedImport parseKmlText(String text) {
         continue;
       }
       final rings = [outer];
-      for (final im in _inner.allMatches(pb)) {
-        final c = _coordinates.firstMatch(im.group(1)!)?.group(1);
-        try {
-          final hole = c == null ? null : _parseCoords(c);
-          if (hole != null && hole.length >= 3) {
-            rings.add(hole);
-          } else {
-            warnings.add('أُهمل ثقب تالف في $where.');
+      final innerBlocks = _inner.allMatches(pb).toList();
+      var hasMalformedHole =
+          _innerStart.allMatches(pb).length > innerBlocks.length;
+      for (final im in innerBlocks) {
+        final coordinates = _coordinates.allMatches(im.group(1)!);
+        if (coordinates.isEmpty) hasMalformedHole = true;
+        for (final element in coordinates) {
+          try {
+            final hole = _parseCoords(element.group(1)!);
+            if (hole.length >= 3) {
+              rings.add(hole);
+            } else {
+              hasMalformedHole = true;
+            }
+          } on FormatException {
+            hasMalformedHole = true;
           }
-        } on FormatException {
-          warnings.add('أُهمل ثقب تالف في $where.');
         }
       }
       shapes.add(
@@ -94,6 +101,7 @@ ParsedImport parseKmlText(String text) {
           name: name,
           featureIndex: i,
           partIndex: polys.length > 1 ? p : null,
+          hasMalformedHole: hasMalformedHole,
         ),
       );
     }
