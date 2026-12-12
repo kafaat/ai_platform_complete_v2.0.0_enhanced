@@ -280,7 +280,23 @@ def test_scan_resolves_env_url_through_a_module_constant():
     assert generator.extract_env_names(source) == {"OPEN_METEO_ARCHIVE_URL"}
 
 
-@pytest.mark.parametrize("call", ["get_env_url", "_env_url", "my_env_url"])
+# `xenv_url`, `Xenv_url` and `v2env_url` hold the lookbehind to every word character, not just
+# `_` or letters: `(?<!_)` admitted `xenv_url(` and survived lab receipt 1820-v1 (G3), and
+# `(?<![A-Za-z_])` admitted a digit before the name (review of #1821). `بenv_url` is a valid
+# Python name whose last letter is not ASCII: `(?<![A-Za-z0-9_])` admitted it (lab mutation G3d).
+@pytest.mark.parametrize(
+    "call",
+    [
+        "get_env_url",
+        "_env_url",
+        "my_env_url",
+        "xenv_url",
+        "Xenv_url",
+        "obj.renv_url",
+        "v2env_url",
+        "بenv_url",
+    ],
+)
 def test_scan_does_not_admit_functions_that_only_end_in_env_url(call: str):
     assert generator.extract_env_names(f'{call}("NOT_AN_ENV_READ")') == set()
 

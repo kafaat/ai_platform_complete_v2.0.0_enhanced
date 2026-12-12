@@ -525,13 +525,21 @@ def _fresh(name: str, path: Path, monkeypatch: pytest.MonkeyPatch):
     """A second copy of a reader, executed now, so its import-time constants see this env.
 
     Registered in ``sys.modules`` for the duration of the test (dataclasses look their module
-    up there) and removed afterwards, so the copy never shadows the production module.
+    up there) and removed afterwards, so the copy never shadows the production module. The MCP
+    server installs a SIGTERM handler at import; the process handler is put back afterwards,
+    so the copy is not left bound to the process past the test.
     """
+    import signal
+
     spec = importlib.util.spec_from_file_location(name, path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, name, module)
-    spec.loader.exec_module(module)
+    previous_sigterm = signal.getsignal(signal.SIGTERM)
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        signal.signal(signal.SIGTERM, previous_sigterm)
     return module
 
 
@@ -569,6 +577,19 @@ def test_mcp_base_url_holds_the_written_host(monkeypatch: pytest.MonkeyPatch) ->
     ws = _load_mcp_weather_server()
     _setenv_as_delivered(monkeypatch, "OPEN_METEO_BASE_URL", _WRITTEN_HOST)
     monkeypatch.delitem(os.environb, b"OPEN_METEO_FORECAST_URL", raising=False)
-    mod = _fresh("sahool_test_mcp_weather_server_locale", Path(ws.__file__), monkeypatch)
+    import signal
+
+    # A handler of the test's own, so restoring SIG_DFL instead of the saved handler fails here:
+    # under pytest the process handler is SIG_DFL already (lab mutation S2).
+    def _own_handler(signum, frame):  # pragma: no cover - never delivered
+        pass
+
+    original = signal.signal(signal.SIGTERM, _own_handler)
+    try:
+        mod = _fresh("sahool_test_mcp_weather_server_locale", Path(ws.__file__), monkeypatch)
+        kept = signal.getsignal(signal.SIGTERM)
+    finally:
+        signal.signal(signal.SIGTERM, original)
+    assert kept is _own_handler, "the copy did not give back the process SIGTERM handler"
     assert mod.OPEN_METEO_URL == _WRITTEN_HOST
     assert mod._open_meteo_forecast_url() == f"{_WRITTEN_HOST}/forecast"

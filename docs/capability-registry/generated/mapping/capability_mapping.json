@@ -33085,7 +33085,7 @@
           "score": 10
         },
         {
-          "value": "api.connectors.sahool_test_openmeteo_locale @ tests_v9/test_open_meteo_key_scope.py:562",
+          "value": "api.connectors.sahool_test_openmeteo_locale @ tests_v9/test_open_meteo_key_scope.py:570",
           "score": 9
         },
         {
@@ -97980,7 +97980,7 @@
           "import": "api.connectors.openmeteo"
         },
         {
-          "line": 560,
+          "line": 568,
           "import": "api.connectors.openmeteo"
         }
       ]
@@ -102149,6 +102149,7 @@
       "test": "tests_v9/test_repair_brain_journal_history.py",
       "bounded": false,
       "unbounded_reasons": [
+        "directory_reference",
         "reads_repository_data_file",
         "subprocess",
         "tree_wide_scan"
