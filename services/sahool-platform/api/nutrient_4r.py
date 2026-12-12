@@ -62,6 +62,7 @@ class SoilContext:
     fe_ppm: float | None = None
     zn_ppm: float | None = None
     om_pct: float | None = None  # مادة عضويّة
+    k_ppm: float | None = None  # approved sample, mg/kg; not a calibrated supply
 
 
 @dataclass
@@ -411,16 +412,25 @@ def full_4r_plan(soil: SoilContext, nutrients: list[str] | None = None) -> list[
         elif nut == Nutrient.P:
             out.append(recommend_phosphorus(soil).to_dict())
         elif nut == Nutrient.K:
-            # No authoritative K measurement or locally calibrated rate in this contract.
+            # A measurement is not a locally calibrated K recommendation.
+            measured = soil.k_ppm is not None
             out.append(
                 FourRRecommendation(
                     nutrient=Nutrient.K,
                     status=RecommendationStatus.BLOCKED,
                     source_ar="—",
-                    rate_ar="محجوب: يلزم تحليل البوتاسيوم ومعايرة محلية معتمدة",
+                    rate_ar=(
+                        "محجوب: يلزم تفسير التحليل ومعايرة محلية معتمدة"
+                        if measured
+                        else "محجوب: يلزم تحليل البوتاسيوم ومعايرة محلية معتمدة"
+                    ),
                     timing_ar="—",
                     placement_ar="—",
-                    warnings_ar=["لا توصية للبوتاسيوم دون دليل مختبري ومعايرة محلية"],
+                    warnings_ar=(
+                        [f"قياس البوتاسيوم: {soil.k_ppm} mg/kg — ليس جرعة تسميد"]
+                        if measured
+                        else ["لا توصية للبوتاسيوم دون دليل مختبري ومعايرة محلية"]
+                    ),
                 ).to_dict()
             )
         elif nut in (Nutrient.FE, Nutrient.ZN):
@@ -452,6 +462,7 @@ def approved_sample_4r_plan(field_id: str, rows, *, as_of: date | None = None) -
         "ph": ("ph", "1", 14),
         "calcium_carbonate_pct": ("caco3_pct", "%", 100),
         "phosphorus_mg_kg": ("p_ppm", "mg/kg", math.inf),
+        "potassium_mg_kg": ("k_ppm", "mg/kg", math.inf),
     }
     soil_values = {}
     evidence_ids = {}
@@ -490,7 +501,13 @@ def approved_sample_4r_plan(field_id: str, rows, *, as_of: date | None = None) -
         "limitations": limitations,
         "validity_policy": {"max_sample_age_days": SOIL_LAB_CURRENT_ADVICE_MAX_AGE_DAYS},
         "evidence_ids": evidence_ids,
-        "plan": full_4r_plan(SoilContext(**soil_values)) if evidence_ids else [],
+        "plan": (
+            full_4r_plan(
+                SoilContext(**soil_values), ["nitrogen", "phosphorus", "potassium", "iron", "zinc"]
+            )
+            if evidence_ids
+            else []
+        ),
     }
 
 
