@@ -125,7 +125,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4de3c4df2d2335d4f758304744922fdb53e39440991190db34dab7bc0f1bc01c"
+          "content": "ca607d1bd52a2386b9a6e66d1aeda1e5cc3d8198cec2c7ffd48ca7bafd0352cd"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -485,7 +485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d57cafba83e0dfc2abaa4e5a207e6e46056720d7cb144d1b79e8a2083f8d2e26"
+          "content": "632c286d8ef033a2616cbff9f16b234d45b22fb5a1a477c1ac309cc129b595ab"
         }
       ],
       "name": "frontend/nginx.conf",
@@ -5565,7 +5565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7e59353a1d7e6d331bf21e951596c3bd32a87c65025646a5314c296a232e9d62"
+          "content": "692b17aaa65afb942cc155edcb3b780f56df3a02ece5cb78ed3a0e688bf70946"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -8975,7 +8975,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "adbffab29dc8d46de438b24b9e2583ac0585f676970d7a5245dfa64f6115457a"
+          "content": "211032d43a52e561b2ddd06bfa82ec01f01c1ac54237f940f79802ad2cfa6519"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -8995,7 +8995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3faa86adb2d9767a81c71af6d80d0c33d91c6d4f03fe890626bbc65a7d1874e6"
+          "content": "3c13a42280ed3008e24a58adeeec5c484f14c0088c6cd3c6286e1ca433156b9f"
         }
       ],
       "name": "migrations/apply_in_compose.sh",
@@ -9005,7 +9005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ae2944bdd30ba71be854c03a1666d8d0a3c420349c6226246709fecf7892dbf8"
+          "content": "7c966b5b64f71ccfdb12cfb636fd574a562b5fc3319f1811039f9af02125b1c6"
         }
       ],
       "name": "migrations/bootstrap_postgres.sh",
@@ -11459,6 +11459,26 @@
         }
       ],
       "name": "migrations/v304_water_ledger_rain_provenance.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8ff1d3621fdeba6c275fd362f982e7100d1139e9038d6bc70d21017f64106cf3"
+        }
+      ],
+      "name": "migrations/v305_advisor_scouting_drafts.down.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7c5e1c8eecfb5fef038fcddd05d87d5f92a996a5f48afb4f55acb89f03769316"
+        }
+      ],
+      "name": "migrations/v305_advisor_scouting_drafts.sql",
       "type": "file"
     },
     {
@@ -19575,7 +19595,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f3dcceb7ae08fe6961bb32bf77b2727fc91583532b9b8a72f9e777275adca2ef"
+          "content": "7abd9edb887f27f8e9e79fa2d39a88e60579c94469e3be3a4555b08928f9cadc"
         }
       ],
       "name": "services/ai_agronomist/agent_stores.py",
@@ -19735,7 +19755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "14aff699a8095d1b1fdb4d145d9cf1f90e7c942d0fff4cb5f87e54047de9bf9d"
+          "content": "269226bb28c3dba3803b14a5f6a781d693178885e228159e96f57a1deef157d2"
         }
       ],
       "name": "services/ai_agronomist/main.py",
@@ -19889,6 +19909,16 @@
         }
       ],
       "name": "services/ai_agronomist/runtime_metrics.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "57e5a426e0aeec72bab3dfc78f8bcda752e1b7c460edb93761175a0e7ee3f837"
+        }
+      ],
+      "name": "services/ai_agronomist/scouting_drafts.py",
       "type": "file"
     },
     {
@@ -21995,6 +22025,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "f932b8c327cbb1b4364fd27a35ed317825803ee0d2707d4cf8521cbd959e0fe3"
+        }
+      ],
+      "name": "services/field-management-service/fm_scouting_drafts.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "1315c1ccfcdf0c7ba275c37a7b24fb256b844a546a4d877228be7edbccd2a9f5"
         }
       ],
@@ -22065,7 +22105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cd721931108cdbcf93977f3d5fe61f579b39ac772045b6d46f319d26ed86ad39"
+          "content": "6284ad0b7bc2e9ebf9ce1b7eaa2f341672745d9e390f383e6344dfa42b94d662"
         }
       ],
       "name": "services/field-management-service/main.py",
@@ -44549,6 +44589,16 @@
         }
       ],
       "name": "shared/contracts/remote_sensing/schemas/SignalAnomalyV1.schema.json",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "45f8dffcbc7c22d0838e55d5c7a007c265261fa3cf2e0b5d12dadaa71f057c86"
+        }
+      ],
+      "name": "shared/contracts/remote_sensing/scouting_draft.py",
       "type": "file"
     },
     {

@@ -213,6 +213,7 @@
         "SAHOOL_ENV",
         "SAHOOL_FIELD_BOUNDARY_BACKEND",
         "SAHOOL_FTW_WEIGHTS",
+        "SCOUTING_DRAFT_FIELD_OWNER_URL",
         "TENANT_AI_POLICY_FILE",
         "VLLM_BASE_URL",
         "VLLM_ENABLE_TOOLS",
@@ -245,11 +246,13 @@
           "services/ai_agronomist/approval.py",
           "services/ai_agronomist/field_boundary_backends.py",
           "services/ai_agronomist/main.py",
+          "services/ai_agronomist/scouting_drafts.py",
           "services/ai_agronomist/tenant_policies.py"
         ],
         "metrics": [],
         "routes": [
-          "services/ai_agronomist/main.py"
+          "services/ai_agronomist/main.py",
+          "services/ai_agronomist/scouting_drafts.py"
         ],
         "tracing": [
           "services/ai_agronomist/ai_evidence_runtime.py"
@@ -696,6 +699,8 @@
         "FIELD_SERVICE_TENANT_ASSERTION_PREVIOUS_KEY_ID",
         "FM_SCOUTING_VERIFICATION_ENABLED",
         "SAHOOL_ENV",
+        "SCOUTING_DRAFT_ADVISOR_URL",
+        "SCOUTING_DRAFT_PLATFORM_URL",
         "SERVICE_VERSION",
         "VEGETATION_VERIFICATION_TENANT_ASSERTION_KEY_ID",
         "VEGETATION_VERIFICATION_URL"
@@ -720,12 +725,14 @@
       "evidence_paths": {
         "configuration": [
           "services/field-management-service/fm_gateway.py",
+          "services/field-management-service/fm_scouting_drafts.py",
           "services/field-management-service/fm_verification.py",
           "services/field-management-service/fm_verification_client.py",
           "services/field-management-service/main.py"
         ],
         "metrics": [],
         "routes": [
+          "services/field-management-service/fm_scouting_drafts.py",
           "services/field-management-service/fm_scouting_tasks.py",
           "services/field-management-service/fm_task_costs.py",
           "services/field-management-service/fm_task_inspection.py",

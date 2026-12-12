@@ -98,7 +98,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 238,
+      "line": 273,
       "method": "GET",
       "path": "/healthz",
       "function": "healthz",
@@ -107,7 +107,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 248,
+      "line": 283,
       "method": "GET",
       "path": "/healthz/ai-provider",
       "function": "ai_provider_snapshot",
@@ -116,7 +116,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 259,
+      "line": 294,
       "method": "GET",
       "path": "/v1/approvals/pending",
       "function": "list_pending_approvals",
@@ -125,7 +125,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 276,
+      "line": 315,
       "method": "POST",
       "path": "/v1/approvals/approve",
       "function": "approve_tool_request",
@@ -134,7 +134,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 331,
+      "line": 376,
       "method": "POST",
       "path": "/v1/approvals/deny",
       "function": "deny_tool_request",
@@ -143,7 +143,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 379,
+      "line": 435,
       "method": "POST",
       "path": "/v1/approvals/resume",
       "function": "resume_approved_tool",
@@ -152,7 +152,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 451,
+      "line": 526,
       "method": "POST",
       "path": "/v1/prescription/export-preview",
       "function": "prescription_export_preview",
@@ -161,7 +161,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 467,
+      "line": 542,
       "method": "GET",
       "path": "/metrics",
       "function": "metrics",
@@ -170,7 +170,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 524,
+      "line": 599,
       "method": "GET",
       "path": "/readyz",
       "function": "readyz",
@@ -179,7 +179,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 575,
+      "line": 650,
       "method": "POST",
       "path": "/v1/query",
       "function": "query",
@@ -188,7 +188,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 593,
+      "line": 668,
       "method": "POST",
       "path": "/v1/chat",
       "function": "chat",
@@ -197,7 +197,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 611,
+      "line": 686,
       "method": "POST",
       "path": "/v1/explain",
       "function": "explain",
@@ -206,7 +206,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 629,
+      "line": 704,
       "method": "POST",
       "path": "/v1/recommend",
       "function": "recommend",
@@ -953,7 +953,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 234,
+      "line": 238,
       "method": "GET",
       "path": "/healthz",
       "function": "healthz",
@@ -962,7 +962,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 239,
+      "line": 243,
       "method": "GET",
       "path": "/health",
       "function": "legacy_health",
@@ -971,7 +971,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 244,
+      "line": 248,
       "method": "GET",
       "path": "/readyz",
       "function": "readyz",
@@ -980,7 +980,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 277,
+      "line": 281,
       "method": "GET",
       "path": "/contract",
       "function": "contract",
@@ -989,7 +989,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 301,
+      "line": 305,
       "method": "GET",
       "path": "/",
       "function": "root",
@@ -998,7 +998,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 310,
+      "line": 314,
       "method": "GET",
       "path": "/internal/fields/{field_id}",
       "function": "internal_get_field",
@@ -1007,7 +1007,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 342,
+      "line": 346,
       "method": "GET",
       "path": "/internal/fields",
       "function": "internal_list_fields",

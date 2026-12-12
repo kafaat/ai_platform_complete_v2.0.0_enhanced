@@ -52,7 +52,7 @@ PA-004,As-applied data,0,0,0,0,0,False
 PA-005,Machine telemetry,0,0,0,0,0,False
 OPS-001,Task management,0,0,6,0,1,False
 OPS-002,Work orders,0,0,0,0,0,False
-OPS-003,Scouting,0,0,2,0,1,False
+OPS-003,Scouting,0,0,0,0,0,False
 OPS-004,Field forms,0,0,0,0,0,False
 OPS-005,Offline mobile,0,0,0,0,0,False
 OPS-006,Equipment registry,0,0,0,0,0,False

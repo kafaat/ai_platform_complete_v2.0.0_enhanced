@@ -33,7 +33,7 @@
     "services.video-processor.main:app",
     "services.weather-service.main:app"
   ],
-  "definition_count": 275,
+  "definition_count": 278,
   "definitions": [
     {
       "kind": "app",
@@ -82,12 +82,21 @@
     },
     {
       "kind": "app",
-      "line": 97,
+      "line": 104,
       "module": "services.ai_agronomist.main",
       "node_id": "services.ai_agronomist.main:app",
       "route_count": 13,
       "statically_reachable": true,
       "symbol": "app"
+    },
+    {
+      "kind": "router",
+      "line": 52,
+      "module": "services.ai_agronomist.scouting_drafts",
+      "node_id": "services.ai_agronomist.scouting_drafts:router",
+      "route_count": 2,
+      "statically_reachable": true,
+      "symbol": "router"
     },
     {
       "kind": "app",
@@ -205,6 +214,24 @@
       "route_count": 7,
       "statically_reachable": true,
       "symbol": "app"
+    },
+    {
+      "kind": "router",
+      "line": 51,
+      "module": "services.field-management-service.fm_scouting_drafts",
+      "node_id": "services.field-management-service.fm_scouting_drafts:reviewer_router",
+      "route_count": 1,
+      "statically_reachable": true,
+      "symbol": "reviewer_router"
+    },
+    {
+      "kind": "router",
+      "line": 50,
+      "module": "services.field-management-service.fm_scouting_drafts",
+      "node_id": "services.field-management-service.fm_scouting_drafts:router",
+      "route_count": 2,
+      "statically_reachable": true,
+      "symbol": "router"
     },
     {
       "kind": "router",
@@ -2511,7 +2538,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 81,
+  "include_edge_count": 84,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2521,6 +2548,15 @@
       "resolved": false,
       "source": "services.actuator-service.router_registry:<dynamic-source>",
       "target": null
+    },
+    {
+      "expression": "scouting_drafts.router",
+      "line": 122,
+      "module": "services/ai_agronomist/main.py",
+      "prefix": null,
+      "resolved": true,
+      "source": "services.ai_agronomist.main:app",
+      "target": "services.ai_agronomist.scouting_drafts:router"
     },
     {
       "expression": "_tmp",
@@ -2533,7 +2569,7 @@
     },
     {
       "expression": "_task_inspection_router",
-      "line": 59,
+      "line": 61,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -2542,7 +2578,7 @@
     },
     {
       "expression": "_verification_router",
-      "line": 60,
+      "line": 62,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -2551,7 +2587,7 @@
     },
     {
       "expression": "_task_costs_router",
-      "line": 61,
+      "line": 63,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -2559,8 +2595,26 @@
       "target": "services.field-management-service.fm_task_costs:router"
     },
     {
+      "expression": "_scouting_drafts_router",
+      "line": 64,
+      "module": "services/field-management-service/main.py",
+      "prefix": null,
+      "resolved": true,
+      "source": "services.field-management-service.main:app",
+      "target": "services.field-management-service.fm_scouting_drafts:router"
+    },
+    {
+      "expression": "_scouting_draft_reviewer_router",
+      "line": 65,
+      "module": "services/field-management-service/main.py",
+      "prefix": null,
+      "resolved": true,
+      "source": "services.field-management-service.main:app",
+      "target": "services.field-management-service.fm_scouting_drafts:reviewer_router"
+    },
+    {
       "expression": "_build_scouting_router(_require_tenant, lambda: _connect())",
-      "line": 230,
+      "line": 234,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": false,
@@ -3243,7 +3297,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "d649fdec31e4855f3fc32b0e5bc3ed520993eeeb7c51e36b0f728ec0c8e135e6",
+  "inventory_sha256": "adc45d67efcaa5c7430958507b6d51e75e367733e83b76f13855d4534c1d814a",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -5638,9 +5692,9 @@
     }
   ],
   "production_certified": false,
-  "reachable_node_count": 36,
-  "resolved_include_edge_count": 6,
-  "router_with_routes_count": 245,
+  "reachable_node_count": 39,
+  "resolved_include_edge_count": 9,
+  "router_with_routes_count": 248,
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
@@ -5665,7 +5719,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/field-management-service/main.py",
-      "line": 230,
+      "line": 234,
       "module": "services.field-management-service.main",
       "source": "services.field-management-service.main:app",
       "target_expression": "_build_scouting_router(_require_tenant, lambda: _connect())"

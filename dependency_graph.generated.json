@@ -1,5 +1,5 @@
 {
-  "edge_count": 1238,
+  "edge_count": 1243,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -9,6 +9,16 @@
       "relation": "CALLS",
       "resource": "compose-env-url",
       "to": "decision-service",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
+      "from": "ai_agronomist",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
+      "to": "auth",
       "to_kind": "component"
     },
     {
@@ -54,6 +64,26 @@
     {
       "evidence": "docker-compose.v9.yml",
       "from": "edge-inference",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
+      "to": "sahool-platform",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
+      "to": "auth",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
+      "from": "field-management-service",
       "from_kind": "component",
       "protocol": "http",
       "relation": "CALLS",
@@ -1259,6 +1289,16 @@
       "relation": "READS",
       "resource": "db://scouting_pins",
       "to": "db://scouting_pins",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_scouting_drafts.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://scouting_task_drafts",
+      "to": "db://scouting_task_drafts",
       "to_kind": "resource"
     },
     {
@@ -7352,7 +7392,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:445",
+      "evidence": "nginx/nginx.v9.conf:448",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7362,7 +7402,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:440",
+      "evidence": "nginx/nginx.v9.conf:443",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7402,7 +7442,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:365",
+      "evidence": "nginx/nginx.v9.conf:368",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7482,7 +7522,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:459",
+      "evidence": "nginx/nginx.v9.conf:461",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7512,7 +7552,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:462",
+      "evidence": "nginx/nginx.v9.conf:464",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7552,7 +7592,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:430",
+      "evidence": "nginx/nginx.v9.conf:432",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7642,7 +7682,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:411",
+      "evidence": "nginx/nginx.v9.conf:413",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7832,7 +7872,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:347",
+      "evidence": "nginx/nginx.v9.conf:350",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7852,7 +7892,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:335",
+      "evidence": "nginx/nginx.v9.conf:336",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7862,7 +7902,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:394",
+      "evidence": "nginx/nginx.v9.conf:398",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -7872,7 +7912,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:380",
+      "evidence": "nginx/nginx.v9.conf:383",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -8062,7 +8102,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:418",
+      "evidence": "nginx/nginx.v9.conf:420",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -8072,7 +8112,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:422",
+      "evidence": "nginx/nginx.v9.conf:426",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -8092,7 +8132,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:376",
+      "evidence": "nginx/nginx.v9.conf:377",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -8182,7 +8222,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:432",
+      "evidence": "nginx/nginx.v9.conf:436",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -8809,6 +8849,16 @@
       "relation": "WRITES",
       "resource": "db://inspection_handoffs",
       "to": "db://inspection_handoffs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_scouting_drafts.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://scouting_task_drafts",
+      "to": "db://scouting_task_drafts",
       "to_kind": "resource"
     },
     {
@@ -12397,12 +12447,12 @@
     "DB ownership alone is not treated as a READS/WRITES access edge"
   ],
   "relation_counts": {
-    "CALLS": 47,
+    "CALLS": 50,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 679,
+    "READS": 680,
     "ROUTES_TO": 87,
-    "WRITES": 418
+    "WRITES": 419
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -12417,8 +12467,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1098,
-      "resolved": 1097,
+      "observed": 1100,
+      "resolved": 1099,
       "unresolved_component_paths": 0
     }
   }

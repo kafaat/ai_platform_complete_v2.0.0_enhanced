@@ -1,6 +1,6 @@
 {
   "fail_closed": true,
-  "plan_sha256": "abb4b8985f46f92de805119f2bddf498187e3856fb69c5af038436d7e5165b3f",
+  "plan_sha256": "e78fd11ef9c1b22f15702dbaf6aeffd835bfd7e7ace06cf1f5d9021e246c4ca8",
   "schema_version": "1.0",
   "services": [
     {
@@ -1132,5 +1132,5 @@
       "source_service": "weather-signal-engine"
     }
   ],
-  "source_contract_sha256": "c39b118169e1adc42fef732b79320a57d47552e6b83404e2556e37a1676914d0"
+  "source_contract_sha256": "15a9b16df1b2e0f9ea23ac5680afbd90910d0750b0e22163970441f534939c90"
 }

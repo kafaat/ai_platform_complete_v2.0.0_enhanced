@@ -15,25 +15,25 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8061,
+    "files_scanned": 8069,
     "files_by_kind": {
-      "backend": 1336,
-      "database": 388,
+      "backend": 1338,
+      "database": 390,
       "governance": 92,
       "mobile": 427,
-      "other": 2304,
-      "tests": 2900,
+      "other": 2306,
+      "tests": 2902,
       "web": 614
     },
-    "unmapped_artifacts": 3848,
-    "ambiguous_artifacts": 279,
+    "unmapped_artifacts": 3846,
+    "ambiguous_artifacts": 280,
     "files_by_reading": {
-      "python_functional": 4415,
-      "raw": 3646
+      "python_functional": 4420,
+      "raw": 3649
     },
-    "test_dependency_files": 2233,
-    "test_dependency_edges": 6245,
-    "test_dependency_bounded_files": 1299,
+    "test_dependency_files": 2235,
+    "test_dependency_edges": 6254,
+    "test_dependency_bounded_files": 1300,
     "test_dependency_unresolved_relations": 604
   },
   "capabilities": [
@@ -15675,6 +15675,24 @@
       "title": "Scouting",
       "backend": [
         {
+          "path": "services/ai_agronomist/scouting_drafts.py",
+          "score": 16,
+          "signals": [
+            "path:Scouting",
+            "content:Scouting",
+            "dedup:Scouting=scouting"
+          ]
+        },
+        {
+          "path": "services/field-management-service/fm_scouting_drafts.py",
+          "score": 16,
+          "signals": [
+            "path:Scouting",
+            "content:Scouting",
+            "dedup:Scouting=scouting"
+          ]
+        },
+        {
           "path": "services/field-management-service/fm_scouting_tasks.py",
           "score": 16,
           "signals": [
@@ -15711,6 +15729,22 @@
           ]
         },
         {
+          "path": "services/ai_agronomist/agent_stores.py",
+          "score": 8,
+          "signals": [
+            "content:Scouting",
+            "dedup:Scouting=scouting"
+          ]
+        },
+        {
+          "path": "services/ai_agronomist/main.py",
+          "score": 8,
+          "signals": [
+            "content:Scouting",
+            "dedup:Scouting=scouting"
+          ]
+        },
+        {
           "path": "services/field-management-service/fm_task_inspection.py",
           "score": 8,
           "signals": [
@@ -15728,6 +15762,14 @@
         },
         {
           "path": "services/field-management-service/fm_verification_store.py",
+          "score": 8,
+          "signals": [
+            "content:Scouting",
+            "dedup:Scouting=scouting"
+          ]
+        },
+        {
+          "path": "services/field-management-service/main.py",
           "score": 8,
           "signals": [
             "content:Scouting",
@@ -15769,12 +15811,40 @@
           "score": 16
         },
         {
+          "value": "/internal/scouting-drafts/approval-claims @ services/ai_agronomist/scouting_drafts.py:311",
+          "score": 16
+        },
+        {
+          "value": "/internal/scouting-drafts/approval-requests @ services/ai_agronomist/scouting_drafts.py:296",
+          "score": 16
+        },
+        {
+          "value": "/internal/scouting-drafts/reviewer-check @ services/field-management-service/fm_scouting_drafts.py:283",
+          "score": 16
+        },
+        {
+          "value": "/requests @ services/field-management-service/fm_scouting_drafts.py:303",
+          "score": 16
+        },
+        {
           "value": "/scouting @ services/field-management-service/fm_scouting_tasks.py:274",
           "score": 16
         },
         {
           "value": "/scouting @ services/field-management-service/fm_scouting_tasks.py:322",
           "score": 16
+        },
+        {
+          "value": "/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:334",
+          "score": 16
+        },
+        {
+          "value": "/ @ services/field-management-service/main.py:304",
+          "score": 8
+        },
+        {
+          "value": "/contract @ services/field-management-service/main.py:280",
+          "score": 8
         },
         {
           "value": "/fields/{field_id}/inspection-assignees @ services/field-management-service/fm_task_inspection.py:369",
@@ -15829,6 +15899,30 @@
           "score": 8
         },
         {
+          "value": "/health @ services/field-management-service/main.py:242",
+          "score": 8
+        },
+        {
+          "value": "/healthz @ services/ai_agronomist/main.py:272",
+          "score": 8
+        },
+        {
+          "value": "/healthz @ services/field-management-service/main.py:237",
+          "score": 8
+        },
+        {
+          "value": "/healthz/ai-provider @ services/ai_agronomist/main.py:282",
+          "score": 8
+        },
+        {
+          "value": "/internal/fields @ services/field-management-service/main.py:345",
+          "score": 8
+        },
+        {
+          "value": "/internal/fields/{field_id} @ services/field-management-service/main.py:313",
+          "score": 8
+        },
+        {
           "value": "/internal/scouting-media/admin/credential-events @ services/scout-ingest-service/grants_admin_api.py:585",
           "score": 8
         },
@@ -15870,6 +15964,54 @@
         },
         {
           "value": "/internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/season-link-events @ services/scout-ingest-service/media_api.py:611",
+          "score": 8
+        },
+        {
+          "value": "/metrics @ services/ai_agronomist/main.py:541",
+          "score": 8
+        },
+        {
+          "value": "/readyz @ services/ai_agronomist/main.py:598",
+          "score": 8
+        },
+        {
+          "value": "/readyz @ services/field-management-service/main.py:247",
+          "score": 8
+        },
+        {
+          "value": "/v1/approvals/approve @ services/ai_agronomist/main.py:314",
+          "score": 8
+        },
+        {
+          "value": "/v1/approvals/deny @ services/ai_agronomist/main.py:375",
+          "score": 8
+        },
+        {
+          "value": "/v1/approvals/pending @ services/ai_agronomist/main.py:293",
+          "score": 8
+        },
+        {
+          "value": "/v1/approvals/resume @ services/ai_agronomist/main.py:434",
+          "score": 8
+        },
+        {
+          "value": "/v1/chat @ services/ai_agronomist/main.py:667",
+          "score": 8
+        },
+        {
+          "value": "/v1/explain @ services/ai_agronomist/main.py:685",
+          "score": 8
+        },
+        {
+          "value": "/v1/prescription/export-preview @ services/ai_agronomist/main.py:525",
+          "score": 8
+        },
+        {
+          "value": "/v1/query @ services/ai_agronomist/main.py:649",
+          "score": 8
+        },
+        {
+          "value": "/v1/recommend @ services/ai_agronomist/main.py:703",
           "score": 8
         }
       ],
@@ -15986,6 +16128,15 @@
           ]
         },
         {
+          "path": "migrations/v305_advisor_scouting_drafts.sql",
+          "score": 16,
+          "signals": [
+            "path:Scouting",
+            "content:Scouting",
+            "dedup:Scouting=scouting"
+          ]
+        },
+        {
           "path": "migrations/v94_scouting_pins.sql",
           "score": 16,
           "signals": [
@@ -16020,6 +16171,18 @@
         },
         {
           "value": "scouting_pins @ migrations/v94_scouting_pins.sql:44",
+          "score": 16
+        },
+        {
+          "value": "scouting_task_drafts @ migrations/v305_advisor_scouting_drafts.sql:26",
+          "score": 16
+        },
+        {
+          "value": "scouting_task_drafts @ migrations/v305_advisor_scouting_drafts.sql:27",
+          "score": 16
+        },
+        {
+          "value": "scouting_task_drafts @ migrations/v305_advisor_scouting_drafts.sql:5",
           "score": 16
         },
         {
@@ -16076,6 +16239,15 @@
         },
         {
           "path": "migrations/v290_scouting_verification_initial_state.down.sql",
+          "score": 14,
+          "signals": [
+            "path:Scouting",
+            "content:Scouting",
+            "dedup:Scouting=scouting"
+          ]
+        },
+        {
+          "path": "migrations/v305_advisor_scouting_drafts.down.sql",
           "score": 14,
           "signals": [
             "path:Scouting",
@@ -16516,7 +16688,25 @@
           ]
         },
         {
+          "path": "tests_v9/test_advisor_scouting_drafts.py",
+          "score": 16,
+          "signals": [
+            "path:Scouting",
+            "content:Scouting",
+            "dedup:Scouting=scouting"
+          ]
+        },
+        {
           "path": "tests_v9/test_field_task_scouting_anomaly_live_pg.py",
+          "score": 16,
+          "signals": [
+            "path:Scouting",
+            "content:Scouting",
+            "dedup:Scouting=scouting"
+          ]
+        },
+        {
+          "path": "tests_v9/test_scouting_draft_transport.py",
           "score": 16,
           "signals": [
             "path:Scouting",
@@ -16679,7 +16869,25 @@
       "governance": [],
       "other_evidence": [
         {
+          "path": "docs/runbooks/ADVISOR_SCOUTING_DRAFT.md",
+          "score": 16,
+          "signals": [
+            "path:Scouting",
+            "content:Scouting",
+            "dedup:Scouting=scouting"
+          ]
+        },
+        {
           "path": "docs/specs/SCOUTING_VERIFICATION_BRIDGE_V1.md",
+          "score": 16,
+          "signals": [
+            "path:Scouting",
+            "content:Scouting",
+            "dedup:Scouting=scouting"
+          ]
+        },
+        {
+          "path": "shared/contracts/remote_sensing/scouting_draft.py",
           "score": 16,
           "signals": [
             "path:Scouting",
@@ -16717,15 +16925,15 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 10,
-        "routes": 28,
-        "database": 50,
+        "backend": 15,
+        "routes": 53,
+        "database": 55,
         "events": 23,
         "web": 6,
         "mobile": 18,
-        "tests": 26,
+        "tests": 28,
         "governance": 0,
-        "other_evidence": 4
+        "other_evidence": 6
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -30109,19 +30317,19 @@
           "score": 11
         },
         {
-          "value": "/ @ services/field-management-service/main.py:300",
+          "value": "/ @ services/field-management-service/main.py:304",
           "score": 9
         },
         {
-          "value": "/contract @ services/field-management-service/main.py:276",
+          "value": "/contract @ services/field-management-service/main.py:280",
           "score": 9
         },
         {
-          "value": "/health @ services/field-management-service/main.py:238",
+          "value": "/health @ services/field-management-service/main.py:242",
           "score": 9
         },
         {
-          "value": "/healthz @ services/field-management-service/main.py:233",
+          "value": "/healthz @ services/field-management-service/main.py:237",
           "score": 9
         },
         {
@@ -30129,11 +30337,11 @@
           "score": 9
         },
         {
-          "value": "/internal/fields @ services/field-management-service/main.py:341",
+          "value": "/internal/fields @ services/field-management-service/main.py:345",
           "score": 9
         },
         {
-          "value": "/internal/fields/{field_id} @ services/field-management-service/main.py:309",
+          "value": "/internal/fields/{field_id} @ services/field-management-service/main.py:313",
           "score": 9
         },
         {
@@ -30141,7 +30349,7 @@
           "score": 9
         },
         {
-          "value": "/readyz @ services/field-management-service/main.py:243",
+          "value": "/readyz @ services/field-management-service/main.py:247",
           "score": 9
         },
         {
@@ -39708,10 +39916,6 @@
       "kind": "backend"
     },
     {
-      "path": "services/ai_agronomist/agent_stores.py",
-      "kind": "backend"
-    },
-    {
       "path": "services/ai_agronomist/ai_generation.py",
       "kind": "backend"
     },
@@ -39757,10 +39961,6 @@
     },
     {
       "path": "services/ai_agronomist/human_review_repository.py",
-      "kind": "backend"
-    },
-    {
-      "path": "services/ai_agronomist/main.py",
       "kind": "backend"
     },
     {
@@ -53824,6 +54024,28 @@
           "signals": [
             "content:field boundary",
             "content:field geometry"
+          ]
+        },
+        {
+          "capability_id": "OPS-003",
+          "score": 8,
+          "signals": [
+            "content:Scouting",
+            "dedup:Scouting=scouting"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "services/field-management-service/main.py",
+      "kind": "backend",
+      "candidates": [
+        {
+          "capability_id": "SEC-006",
+          "score": 9,
+          "signals": [
+            "content:service token",
+            "content:Service token guard"
           ]
         },
         {
@@ -81053,6 +81275,56 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_advisor_scouting_drafts.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper"
+      ],
+      "edges": [
+        {
+          "source": "services/ai_agronomist/__init__.py",
+          "kind": "import",
+          "line": 17
+        },
+        {
+          "source": "services/ai_agronomist/agent_stores.py",
+          "kind": "import",
+          "line": 17
+        },
+        {
+          "source": "services/ai_agronomist/main.py",
+          "kind": "import",
+          "line": 17
+        },
+        {
+          "source": "services/ai_agronomist/scouting_drafts.py",
+          "kind": "import",
+          "line": 17
+        },
+        {
+          "source": "services/field-management-service/fm_scouting_drafts.py",
+          "kind": "import",
+          "line": 316
+        },
+        {
+          "source": "shared/contracts/remote_sensing/__init__.py",
+          "kind": "import",
+          "line": 18
+        },
+        {
+          "source": "shared/contracts/remote_sensing/scouting_draft.py",
+          "kind": "import",
+          "line": 18
+        },
+        {
+          "source": "tests_v9/redis_txn_double.py",
+          "kind": "import",
+          "line": 32
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_advisor_source_tagging.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -104445,6 +104717,19 @@
           "import": "media_api"
         }
       ]
+    },
+    {
+      "test": "tests_v9/test_scouting_draft_transport.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "shared/contracts/remote_sensing/scouting_draft.py",
+          "kind": "import",
+          "line": 13
+        }
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_scouting_pins_persistence.py",
