@@ -572,7 +572,14 @@ async def test_the_real_soil_p1_writer_sets_the_name_its_policy_reads():
         field_id=tag,
         dataset_version="v1",
         geometry_hash="g",
-        model_dump=lambda mode="json": {"probe": True},
+        model_dump=lambda mode="json": {
+            "product_id": tag,
+            "tenant_id": _TENANT_A,
+            "field_id": tag,
+            "dataset_version": "v1",
+            "geometry_hash": "g",
+            "probe": True,
+        },
     )
     try:
         async with pool.acquire() as conn:

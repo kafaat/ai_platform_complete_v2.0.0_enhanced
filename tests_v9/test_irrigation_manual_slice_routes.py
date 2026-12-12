@@ -35,6 +35,10 @@ class FakeConn:
         # against the SQL's own filter instead of returning a fixed confirmer.
         self.log = log
         self.executed: list[tuple[str, tuple]] = []
+        self.has_well = False
+        self.well_graph = False
+        self.source_read_error = False
+        self.source_reads: list[tuple] = []
 
     @contextlib.asynccontextmanager
     async def transaction(self):
@@ -44,6 +48,14 @@ class FakeConn:
         return self.row
 
     async def fetchval(self, sql, *args):
+        if "field_irrigation_source_assignments" in sql:
+            self.source_reads.append(args)
+            if self.source_read_error:
+                raise TimeoutError("water source unavailable")
+            return self.has_well
+        if "canonical_irrigation_capability_graphs" in sql:
+            self.source_reads.append(args)
+            return self.well_graph
         assert "irrigation_manual_execution_events" in sql
         if self.log is None:
             return self.confirmer
@@ -166,6 +178,61 @@ def test_start_fails_closed_and_writes_nothing(monkeypatch, state, raises, reaso
         _start(conn)
     assert exc.value.status_code == 409 and exc.value.detail == reason
     assert conn.executed == []
+
+@pytest.mark.parametrize(
+    ("has_well", "well_graph", "source_read_error", "reason"),
+    [
+        (True, False, False, "AQUIFER_MANUAL_RESERVATION_REQUIRED"),
+        (False, True, False, "AQUIFER_MANUAL_RESERVATION_REQUIRED"),
+        (None, False, False, "water_source_binding_unresolved"),
+        (False, False, True, "water_source_binding_unresolved"),
+    ],
+)
+def test_start_obeys_owner_water_source_gate(
+    monkeypatch, has_well, well_graph, source_read_error, reason
+):
+    conn = FakeConn(_row("approved"))
+    conn.has_well = has_well
+    conn.well_graph = well_graph
+    conn.source_read_error = source_read_error
+    _install(monkeypatch, conn)
+    with pytest.raises(HTTPException) as exc:
+        _start(conn)
+    assert exc.value.status_code == 409 and exc.value.detail == reason
+    assert conn.executed == []
+    field, start, end, tenant = conn.source_reads[0]
+    assert (field, tenant, end) == (conn.row["field_id"], TENANT, conn.row["valid_until"])
+    assert conn.row["valid_from"] <= start < end
+    if has_well is False and not source_read_error:
+        assert conn.source_reads[1] == (TENANT, conn.row["field_id"], conn.row["season_id"])
+
+
+def test_non_well_start_reads_both_owner_sources(monkeypatch):
+    conn = FakeConn(_row("approved"))
+    _install(monkeypatch, conn)
+    assert _start(conn)["state"] == "started"
+    assert len(conn.source_reads) == 2
+    assert conn.source_reads[1] == (TENANT, conn.row["field_id"], conn.row["season_id"])
+    assert len(conn.updates()) == 1
+    assert len(conn.events()) == 1
+
+
+@pytest.mark.parametrize(
+    ("current", "target"), [("started", "stopped"), ("approved", "cancelled")]
+)
+def test_stop_and_cancel_remain_available_when_water_source_read_is_down(
+    monkeypatch, current, target
+):
+    conn = FakeConn(_row(current))
+    conn.source_read_error = True
+    calls = _install(monkeypatch, conn)
+    req = route.ManualExecutionTransitionRequest(target_state=target)
+    out = asyncio.run(
+        route.transition_manual_execution_endpoint(conn.row["execution_id"], req, user=OPERATOR)
+    )
+    assert out["state"] == target
+    assert conn.source_reads == [] and calls == []
+    assert len(conn.updates()) == 1
 
 
 # ── confirm: re-check against the executed window, actor + deviation recorded ───────────

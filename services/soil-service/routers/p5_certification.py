@@ -4,7 +4,9 @@ import main
 import p4_store
 from fastapi import APIRouter, Header, HTTPException
 from p5_certification import build_calibration, build_learning_manifest, certify, evaluate_promotion
+from pydantic import ValidationError
 
+from shared.contracts.soil.p4 import SoilLearningAttribution
 from shared.contracts.soil.p5 import (
     FieldValidationRecord,
     ProductionCertificationRecord,
@@ -24,9 +26,10 @@ def _tenant():
 async def _ctx(field_id, token):
     main._require_service_token(token)
     t = _tenant()
-    await main._require_field_tenant(field_id)
     if not main._pool:
         raise HTTPException(503, "database unavailable")
+    if await main._require_field_tenant(field_id) != t:
+        raise HTTPException(403, "field ownership unverified")
     return t
 
 
@@ -37,30 +40,51 @@ async def create_validation(
     t = await _ctx(field_id, x_agent_token)
     if payload.tenant_id != t or payload.field_id != field_id:
         raise HTTPException(403, "scope mismatch")
-    return await p4_store.save(
-        main._pool,
-        table="soil_field_validations",
-        id_column="validation_id",
-        record_id=payload.validation_id,
-        tenant_id=t,
-        field_id=field_id,
-        extra={
-            "governorate": payload.governorate,
-            "crop": payload.crop,
-            "campaign_id": payload.campaign_id,
-            "accepted": payload.accepted,
-        },
-        payload=payload.model_dump(mode="json"),
-    )
+    try:
+        return await p4_store.insert_field_validation(
+            main._pool, payload=payload.model_dump(mode="json")
+        )
+    except p4_store.ValidationWriteConflict as exc:
+        raise HTTPException(409, "validation identity unavailable for this evidence") from exc
 
 
 @router.post("/v1/soil/calibrations/build", status_code=201)
 async def create_calibration(payload: dict, x_agent_token: str = Header(None)):
     main._require_service_token(x_agent_token)
     t = _tenant()
-    rows = [FieldValidationRecord.model_validate(x) for x in payload.get("validations", [])]
-    if any(r.tenant_id != t for r in rows):
+    if not main._pool:
+        raise HTTPException(503, "database unavailable")
+    try:
+        submitted = [FieldValidationRecord.model_validate(x) for x in payload.get("validations", [])]
+    except (ValidationError, TypeError) as exc:
+        raise HTTPException(422, "invalid validation references") from exc
+    if any(r.tenant_id != t for r in submitted):
         raise HTTPException(403, "scope mismatch")
+
+    # The request selects owner records; it cannot supply new field measurements
+    # or change the acceptance of an existing validation at calibration time.
+    rows = []
+    for reference in submitted:
+        try:
+            stored = await p4_store.get_field_validation(
+                main._pool, validation_id=reference.validation_id, tenant_id=t
+            )
+        except p4_store.ValidationSourceMismatch as exc:
+            raise HTTPException(503, "stored validation invalid") from exc
+        if stored is None:
+            raise HTTPException(404, "validation not found")
+        try:
+            record = FieldValidationRecord.model_validate(stored)
+        except ValidationError as exc:
+            raise HTTPException(503, "stored validation invalid") from exc
+        if record.tenant_id != t or record.validation_id != reference.validation_id:
+            raise HTTPException(404, "validation not found")
+        if await main._require_field_tenant(record.field_id) != t:
+            raise HTTPException(403, "field ownership unverified")
+        if record != reference:
+            raise HTTPException(409, "validation changed; read the owner record again")
+        rows.append(record)
+
     item = build_calibration(
         tenant_id=t,
         governorate=payload["governorate"],
@@ -102,7 +126,25 @@ async def evaluate_calibration(
     t = _tenant()
     if payload.tenant_id != t or payload.calibration_id != calibration_id:
         raise HTTPException(403, "scope mismatch")
-    return evaluate_promotion(payload).model_dump(mode="json")
+    if not main._pool:
+        raise HTTPException(503, "database unavailable")
+    try:
+        stored = await p4_store.get_regional_calibration(
+            main._pool, calibration_id=calibration_id, tenant_id=t
+        )
+    except p4_store.ValidationSourceMismatch as exc:
+        raise HTTPException(503, "stored calibration invalid") from exc
+    if stored is None:
+        raise HTTPException(404, "calibration not found")
+    try:
+        artifact = RegionalCalibrationArtifact.model_validate(stored)
+    except ValidationError as exc:
+        raise HTTPException(503, "stored calibration invalid") from exc
+    if artifact.tenant_id != t or artifact.calibration_id != calibration_id:
+        raise HTTPException(404, "calibration not found")
+    if artifact != payload:
+        raise HTTPException(409, "calibration changed; read the owner record again")
+    return evaluate_promotion(artifact).model_dump(mode="json")
 
 
 @router.post("/v1/soil/production-certifications", status_code=201)
@@ -134,11 +176,48 @@ async def create_certification(
 async def create_learning_dataset(payload: dict, x_agent_token: str = Header(None)):
     main._require_service_token(x_agent_token)
     t = _tenant()
+    if not main._pool:
+        raise HTTPException(503, "database unavailable")
+    references = payload.get("learning_rows", [])
+    if not isinstance(references, list) or any(
+        not isinstance(ref, dict)
+        or not isinstance(ref.get("learning_id"), str)
+        or not ref["learning_id"].strip()
+        for ref in references
+    ):
+        raise HTTPException(422, "invalid learning references")
+    if any("tenant_id" in ref and ref["tenant_id"] != t for ref in references):
+        raise HTTPException(403, "scope mismatch")
+
+    # P5 selects existing P4 owner records, not caller-supplied training labels.
+    # Preserve duplicates so the existing leakage gate still detects them.
+    rows = []
+    for reference in references:
+        try:
+            stored = await p4_store.get_learning_attribution(
+                main._pool, learning_id=reference["learning_id"], tenant_id=t
+            )
+        except p4_store.LearningSourceMismatch as exc:
+            raise HTTPException(503, "stored learning lineage invalid") from exc
+        if stored is None:
+            raise HTTPException(404, "learning attribution not found")
+        try:
+            record = SoilLearningAttribution.model_validate(stored)
+        except ValidationError as exc:
+            raise HTTPException(503, "stored learning attribution invalid") from exc
+        if record.tenant_id != t or record.learning_id != reference["learning_id"]:
+            raise HTTPException(404, "learning attribution not found")
+        if await main._require_field_tenant(record.field_id) != t:
+            raise HTTPException(403, "field ownership unverified")
+        if any(key not in stored or value != stored[key] for key, value in reference.items()):
+            raise HTTPException(409, "learning attribution changed; read the owner record again")
+        rows.append(record.model_dump(mode="json"))
+
     item = build_learning_manifest(
         tenant_id=t,
         name=payload["name"],
         version=payload["version"],
-        learning_rows=payload.get("learning_rows", []),
+        learning_rows=rows,
         feature_schema_version=payload["feature_schema_version"],
         target_schema_version=payload["target_schema_version"],
     )

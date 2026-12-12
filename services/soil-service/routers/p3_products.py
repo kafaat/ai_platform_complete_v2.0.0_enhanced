@@ -23,6 +23,7 @@ from p3_products import (
 
 from shared.contracts.soil.p3 import (
     AnalogFieldRequest,
+    DrainageAssessmentProduct,
     DrainageAssessmentRequest,
     MobileSoilImageRequest,
     ReclamationAssessmentRequest,
@@ -137,10 +138,29 @@ async def reclamation(
     stored = await p3_store.latest(
         main._pool, table="soil_drainage_assessments", tenant_id=t, field_id=field_id
     )
-    if stored is not None and stored.get("geometry_hash") != payload.geometry_hash:
-        raise HTTPException(
-            409, "stored drainage assessment geometry mismatch; re-run drainage assessment"
-        )
+    owner = None
+    if stored is not None:
+        try:
+            if not isinstance(stored, dict) or not {
+                "product_id", "generated_at", "limitations"
+            }.issubset(stored):
+                raise ValueError("missing drainage evidence")
+            owner = DrainageAssessmentProduct.model_validate(stored)
+            if (
+                owner.tenant_id != t
+                or owner.field_id != field_id
+                or owner.geometry_hash != payload.geometry_hash
+                or not owner.product_id.strip()
+                or not owner.assessment_version.strip()
+                or owner.provenance.get("method") != "governed_multi_evidence_screening"
+                or owner.provenance.get("engineering_design") is not False
+                or owner.provenance.get("requires_field_verification") is not True
+            ):
+                raise ValueError("invalid drainage evidence")
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(
+                409, "stored drainage assessment unverified; re-run drainage assessment"
+            ) from exc
     try:
         drainage_provenance = reconcile_reclamation_drainage_need(payload.drainage_need, stored)
     except DrainageNeedConflict as exc:
@@ -149,7 +169,32 @@ async def reclamation(
         drainage_provenance["drainage_assessment_snapshot_digest"] = _drainage_snapshot_digest(
             stored
         )
-    p = build_reclamation_assessment(payload)
+    effective = payload
+    if owner is not None:
+        # Screening is not an engineering approval, even when the caller says it is.
+        effective = payload.model_copy(update={"drainage_engineering_verified": False})
+        drainage_provenance["drainage_owner_evidence"] = {
+            "product_id": owner.product_id,
+            "assessment_version": owner.assessment_version,
+            "drainage_need": owner.drainage_need,
+            "limitations": owner.limitations,
+            "prerequisites": owner.prerequisites,
+            "blocked_actions": owner.blocked_actions,
+            "engineering_design": False,
+            "requires_field_verification": True,
+            "execution_authorized": False,
+        }
+        drainage_provenance["limitations"] = owner.limitations
+    p = build_reclamation_assessment(effective)
+    if owner is not None:
+        # The source snapshot's restrictions must survive the existing decision engine.
+        p.assessment_version += "+drainage-owner-screening.v1"
+        p.blocked_actions = sorted(
+            set(p.blocked_actions)
+            | set(owner.blocked_actions)
+            | {"reclamation_execution", "leaching_requirement"}
+        )
+        p.allowed_actions = sorted(set(p.allowed_actions) - set(p.blocked_actions))
     p.provenance.update(drainage_provenance)
     identity_payload = payload.model_dump(mode="json")
     if payload.lab_sample is None:
