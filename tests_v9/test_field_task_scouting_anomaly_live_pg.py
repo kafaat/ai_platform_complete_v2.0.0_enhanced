@@ -338,7 +338,9 @@ def test_a_reused_key_or_a_second_key_for_the_anomaly_is_refused(monkeypatch):
             changed = {**anomaly, "severity": "low"}
             with pytest.raises(RuntimeError, match="task_service_rejected:409"):
                 await live.send(changed, _key(anomaly))
-            with pytest.raises(live.existing_task_error, match="task_service_rejected:409") as caught:
+            with pytest.raises(
+                live.existing_task_error, match="task_service_rejected:409"
+            ) as caught:
                 await live.send(anomaly, "another-key-" + uuid.uuid4().hex)
             assert caught.value.task_ref == first.task_ref
             rows = await live.rows(anomaly["anomaly_ref"])
