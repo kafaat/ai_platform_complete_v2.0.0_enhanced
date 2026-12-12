@@ -112,7 +112,7 @@ def read_field_window(src, lonlat_bbox, *, max_dim: int = MAX_READ_DIM, poly_lon
     import numpy as np
     import rasterio
     from rasterio.warp import transform_bounds
-    from rasterio.windows import from_bounds
+    from rasterio.windows import Window, from_bounds
 
     minx, miny, maxx, maxy = (float(v) for v in lonlat_bbox)
     # Bounds are EPSG:4326, never coordinates in an unidentified raster CRS.
@@ -127,6 +127,9 @@ def read_field_window(src, lonlat_bbox, *, max_dim: int = MAX_READ_DIM, poly_lon
         return None
     try:
         window = from_bounds(minx, miny, maxx, maxy, transform=src.transform)
+        # Rasterio clips non-boundless reads to the dataset. Clip before computing
+        # the affine and scale so the mask describes the pixels actually read.
+        window = window.intersection(Window(0, 0, src.width, src.height))
         win_w, win_h = float(window.width), float(window.height)
         if win_w <= 0 or win_h <= 0:
             return None
