@@ -252,13 +252,41 @@ async def create_decision_execution_plan(
                 detail="planned_start and planned_end are required for manual irrigation",
             )
         try:
-            planned_start, planned_end, target_depth, target_volume = (
-                manual_plan_window_and_quantities(
-                    req.planned_start, req.planned_end, c, plan_digest
-                )
+            requested = manual_plan_window_and_quantities(
+                req.planned_start, req.planned_end, c, plan_digest
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        source = result.get("manual_plan_source")
+        if not (
+            result.get("tenant_id") == str(user.tenant_id)
+            and isinstance(result.get("created_by"), str)
+            and bool(result["created_by"].strip())
+            and (result.get("replay") is True or result["created_by"] == str(user.user_id))
+            and isinstance(source, dict)
+            and source.get("operation_type") == req.operation_type.strip().lower()
+            and source.get("constraints") == c
+            and source.get("safety_conditions") == req.safety_conditions
+            and "weather_window_reference" in source
+            and source["weather_window_reference"] == req.weather_window_reference
+            and isinstance(source.get("planned_start"), str)
+            and isinstance(source.get("planned_end"), str)
+        ):
+            raise HTTPException(
+                status_code=503, detail="authoritative manual plan readback mismatch"
+            )
+        c = source["constraints"]
+        try:
+            stored = manual_plan_window_and_quantities(
+                source["planned_start"], source["planned_end"], c, plan_digest
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=503, detail="invalid authoritative manual plan window"
+            ) from exc
+        if stored != requested:
+            raise HTTPException(status_code=503, detail="authoritative manual plan window mismatch")
+        planned_start, planned_end, target_depth, target_volume = stored
         async with tenant_connection(user) as conn:
             await conn.execute(
                 """INSERT INTO irrigation_manual_execution_sources (
@@ -286,12 +314,12 @@ async def create_decision_execution_plan(
                 json.dumps(
                     {
                         "constraints": c,
-                        "safety_conditions": req.safety_conditions,
-                        "weather_window_reference": req.weather_window_reference,
+                        "safety_conditions": source["safety_conditions"],
+                        "weather_window_reference": source["weather_window_reference"],
                     },
                     default=str,
                 ),
-                str(user.user_id),
+                str(result["created_by"]),
             )
 
     return {
