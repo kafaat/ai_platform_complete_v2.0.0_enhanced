@@ -23,6 +23,7 @@ import logging
 import os
 import threading
 from collections import deque
+from copy import deepcopy
 from typing import Any, Protocol, runtime_checkable
 
 logger = logging.getLogger("ai_agronomist.agent_stores")
@@ -31,6 +32,10 @@ _APPROVAL_KEY = "sahool:agent:approval:"
 _APPROVAL_PENDING_SET = "sahool:agent:approvals:pending"
 _AUDIT_LIST = "sahool:agent:audit"
 _DEFAULT_TTL_S = 7 * 24 * 3600  # pending approvals expire after a week if never decided.
+SCOUTING_DRAFT_FIELD = "scouting_draft"
+SCOUTING_DRAFT_SEAL_FIELD = "scouting_draft_seal"
+SCOUTING_DRAFT_FIELDS = (SCOUTING_DRAFT_FIELD, SCOUTING_DRAFT_SEAL_FIELD)
+SCOUTING_DRAFT_ISSUER = "field-management-service"
 
 # The audit trail is a rolling window: only the newest records are kept (both backends),
 # and bulky ``result``/``params`` values are replaced by a digest summary.
@@ -92,6 +97,11 @@ def _status_is_pending(record: dict[str, Any]) -> bool:
     return str(record.get("status") or "").startswith("pending")
 
 
+def is_scoped_draft(record: dict[str, Any]) -> bool:
+    # The actor is assigned by the server, including for legacy advisor approvals.
+    return record.get("actor") == SCOUTING_DRAFT_ISSUER
+
+
 def _transition_allowed(
     stored: dict[str, Any] | None,
     approval_id: str,
@@ -114,7 +124,37 @@ def _transition_allowed(
         return False
     if str(new_record.get("tenant_id") or "") != stored_tenant:
         return False
-    return stored.get("input_hash") == new_record.get("input_hash")
+    if stored.get("input_hash") != new_record.get("input_hash"):
+        return False
+    # Draft authority is issued only when the record is created. None of the decision
+    # transitions may introduce, remove, or replace its scope and issuer seal.
+    if any(
+        (field in stored) != (field in new_record) or stored.get(field) != new_record.get(field)
+        for field in SCOUTING_DRAFT_FIELDS
+    ):
+        return False
+    if not is_scoped_draft(stored):
+        return not is_scoped_draft(new_record)
+    if any(
+        stored.get(field) != new_record.get(field)
+        for field in ("requested_by", "actor", "tool", "params", "capability", "risk")
+    ):
+        return False
+    status = new_record.get("status")
+    reviewer = new_record.get("decided_by")
+    if not reviewer or not new_record.get("decided_at"):
+        return False
+    if expected_status == "pending":
+        return status == "denied" or (
+            status == "approved" and reviewer != stored.get("requested_by")
+        )
+    return (
+        expected_status == "approved"
+        and status == "resumed"
+        and new_record.get("decided_at") == stored.get("decided_at")
+        and bool(new_record.get("resumed_at"))
+        and reviewer == stored.get("decided_by") == new_record.get("resumed_by")
+    )
 
 
 @runtime_checkable
@@ -152,7 +192,7 @@ class InMemoryApprovalStore:
         with self._lock:
             if aid in self._d:
                 raise ApprovalExistsError(aid)
-            self._d[aid] = dict(request)
+            self._d[aid] = deepcopy(request)
 
     def transition(
         self,
@@ -167,17 +207,17 @@ class InMemoryApprovalStore:
                 self._d.get(aid), aid, tenant_id, expected_status, new_record
             ):
                 return False
-            self._d[aid] = dict(new_record)
+            self._d[aid] = deepcopy(new_record)
             return True
 
     def get(self, approval_id: str) -> dict[str, Any] | None:
         with self._lock:
             v = self._d.get(str(approval_id or ""))
-            return dict(v) if v else None
+            return deepcopy(v) if v else None
 
     def list_pending(self) -> list[dict[str, Any]]:
         with self._lock:
-            return [dict(v) for v in self._d.values() if _status_is_pending(v)]
+            return [deepcopy(v) for v in self._d.values() if _status_is_pending(v)]
 
 
 class InMemoryAuditStore:

@@ -652,6 +652,11 @@ tables:
     writers: [field-management-service]
     readers: []
     source: "migrations/v289_scouting_verification_bridge.sql"
+  scouting_task_drafts:
+    owner: field-management-service
+    writers: [field-management-service]
+    readers: []
+    source: "migrations/v305_advisor_scouting_drafts.sql"
   task_expense_links:
     owner: field-management-service
     writers: [field-management-service]

@@ -727,7 +727,9 @@
 \i migrations/v302_irrigation_raw_calibration_activation.sql
 \echo '═══ 291. v303_stress_cohort_calibration_review.sql ═══'
 \i migrations/v303_stress_cohort_calibration_review.sql
-\echo '═══ 292. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 292. v305_advisor_scouting_drafts.sql ═══'
+\i migrations/v305_advisor_scouting_drafts.sql
+\echo '═══ 293. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 293. v206_rls_final_hardening.sql ═══'
+\echo '═══ 294. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql

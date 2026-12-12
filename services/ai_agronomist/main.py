@@ -7,16 +7,23 @@ from contextlib import asynccontextmanager, suppress
 from typing import Any
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from shared.ai.rag_readiness import rag_operational_ready
+from shared.contracts.remote_sensing.scouting_draft import DraftApprovalRequest
 from shared.security.gateway_deps import require_authenticated_user, require_trusted_tenant
 from shared.tracing import configure_tracing
 
-from . import ai_generation, approval
+from . import ai_generation, approval, scouting_drafts
 from .advisor_request import AdvisorQuery, AdvisorReplayKey, run_advisor_request
-from .agent_stores import build_advisor_request_store, build_approval_store, build_audit_store
+from .agent_stores import (
+    SCOUTING_DRAFT_FIELDS,
+    build_advisor_request_store,
+    build_approval_store,
+    build_audit_store,
+    is_scoped_draft,
+)
 from .ai_evidence_runtime import (
     FIELD_ID_PATTERN,  # noqa: F401 — compatibility export for callers of main
     _ai_context_memory_lines,  # noqa: F401 — إعادة تصدير (نمط main.X للراوترات/الحُرّاس)
@@ -109,6 +116,12 @@ def _save_agent_tool_audit(record: dict[str, Any]) -> None:
     _AUDIT_STORE.append(record)
 
 
+app.state.scouting_draft_approvals = scouting_drafts.ScoutingDraftApprovalState(
+    lambda: _APPROVAL_STORE, _utc_timestamp, lambda record: _save_agent_tool_audit(record)
+)
+app.include_router(scouting_drafts.router)
+
+
 def _save_pending_approval(request: dict[str, Any]) -> None:
     """Create-once: raises if the id exists or the store fails (tool_loop reports it as failed)."""
     _APPROVAL_STORE.create(request)
@@ -155,9 +168,12 @@ _SERVER_OWNED_APPROVAL_FIELDS = frozenset(
         # Who asked for the action: stamped server-side at creation (approval_authz).
         "requested_by",
         "decided_by",
+        "resumed_by",
+        "resumed_at",
         "deny_reason",
         "requested_at",
         "result_summary",
+        *SCOUTING_DRAFT_FIELDS,
     }
 )
 
@@ -185,11 +201,13 @@ def _approval_for_decision(incoming: dict[str, Any], *, tenant: str) -> dict[str
     approval_id = str(incoming.get("id") or "")
     if not approval_id:
         raise HTTPException(422, "approval.id مطلوب — لا يُقرَّر في سجلٍّ بلا هويّة")
-    saved = _APPROVAL_STORE.get(approval_id)
+    saved = scouting_drafts.read_approval(_APPROVAL_STORE, approval_id)
     if not saved or str(saved.get("tenant_id") or "") != str(tenant):
         # الجوابُ واحدٌ للغائب ولغير المملوك: التمييزُ بينهما يُسرّب وجودَ سجلّ غيرك.
         raise HTTPException(404, "لا سجلَّ موافقةٍ بهذه الهويّة لهذا المستأجِر")
     decided = dict(saved)
+    if is_scoped_draft(saved):
+        return decided
     # الحقولُ الخادميّةُ تُقرأ من المحفوظ لا من الجسم. وما عداها (تعليقُ المُقرِّر مثلاً)
     # يُدمَج — فالجسمُ يحمل رأيَ الإنسان لا حقيقةَ الطلب.
     decided.update(
@@ -202,8 +220,10 @@ def _approval_for_decision(incoming: dict[str, Any], *, tenant: str) -> dict[str
     return decided
 
 
-def _approved_resume_envelope(decided: dict[str, Any]) -> dict[str, Any]:
-    return {
+def _approved_resume_envelope(
+    decided: dict[str, Any], draft: DraftApprovalRequest | None = None
+) -> dict[str, Any]:
+    envelope: dict[str, Any] = {
         "status": "approved_ready_for_domain_execution",
         "tool": decided.get("tool"),
         "approval_id": decided.get("id"),
@@ -215,6 +235,21 @@ def _approved_resume_envelope(decided: dict[str, Any]) -> dict[str, Any]:
         "requires_domain_service": True,
         "executes_in_chat_runtime": False,
     }
+    if draft is not None:
+        envelope.update(
+            status="scouting_draft_pending_resume",
+            field_id=draft.scope.field_id,
+            scouting_draft=draft.scope.model_dump(mode="json"),
+            draft_only=True,
+        )
+        if decided.get("status") == STATUS_RESUMED:
+            envelope["status"] = "scouting_draft_ready_for_owner_persistence"
+            envelope["owner_request"] = {
+                "method": "POST",
+                "path": f"/api/v1/field-tasks/scouting-drafts/{draft.approval_id}/persist",
+                "body": {"input_hash": decided["input_hash"]},
+            }
+    return envelope
 
 
 class ApprovalDecisionRequest(BaseModel):
@@ -257,6 +292,7 @@ async def ai_provider_snapshot() -> dict[str, Any]:
 
 @app.get("/v1/approvals/pending")
 async def list_pending_approvals(
+    request: Request,
     tenant: str = Depends(require_trusted_tenant),
     user_id: str = Depends(require_authenticated_user),
     x_user_role: str | None = Header(default=None, alias="X-User-Role"),
@@ -269,12 +305,16 @@ async def list_pending_approvals(
     tenant_pending = [rec for rec in records if str(rec.get("tenant_id") or "") == str(tenant)]
     # Approver roles see the tenant's queue; everyone else only what it requested (hybrid).
     pending = visible_pending(tenant_pending, user_id, x_user_role)
+    pending = await scouting_drafts.public_pending(
+        _APPROVAL_STORE, pending, request, tenant, user_id, x_user_role or ""
+    )
     return {"pending": pending, "count": len(pending)}
 
 
 @app.post("/v1/approvals/approve")
 async def approve_tool_request(
     req: ApprovalDecisionRequest,
+    request: Request,
     tenant: str = Depends(require_trusted_tenant),
     user_id: str = Depends(require_authenticated_user),
     _role: str = Depends(require_approver_role),
@@ -289,7 +329,10 @@ async def approve_tool_request(
     SEC-3.1: the approver of record is the gateway-authenticated user id (``X-User-Id``),
     NOT the JSON body — a caller cannot spoof who approved by editing the payload.
     """
-    base = _approval_for_decision(req.approval, tenant=tenant)
+    base = await asyncio.to_thread(_approval_for_decision, req.approval, tenant=tenant)
+    draft = await scouting_drafts.authorize_review(
+        _APPROVAL_STORE, base, request, tenant, user_id, _role
+    )
     refuse_self_approval(base, user_id)
     try:
         decided = approval.approve(
@@ -299,8 +342,10 @@ async def approve_tool_request(
         )
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
-    _commit_decision(decided, tenant=tenant)
-    _save_agent_tool_audit(
+    await asyncio.to_thread(_commit_decision, decided, tenant=tenant)
+    envelope = _approved_resume_envelope(decided, draft)
+    await asyncio.to_thread(
+        _save_agent_tool_audit,
         {
             "tool": decided.get("tool"),
             "params": decided.get("params") if isinstance(decided.get("params"), dict) else {},
@@ -311,25 +356,26 @@ async def approve_tool_request(
             "risk": decided.get("risk"),
             "capability": decided.get("capability"),
             "timestamp": decided.get("decided_at"),
-            "field_id": (decided.get("params") or {}).get("field_id")
-            if isinstance(decided.get("params"), dict)
-            else None,
+            "field_id": envelope["field_id"],
             "input_hash": decided.get("input_hash"),
-            "result_summary": "human_approved_pending_domain_execution",
-            "result": _approved_resume_envelope(decided),
-        }
+            "result_summary": "scouting_draft_approved_pending_resume"
+            if draft is not None
+            else "human_approved_pending_domain_execution",
+            "result": envelope,
+        },
     )
     return {
         "status": "approved",
-        "approval": decided,
+        "approval": scouting_drafts.public_approval(decided, draft),
         "executes_tool": False,
-        "resume": _approved_resume_envelope(decided),
+        "resume": envelope,
     }
 
 
 @app.post("/v1/approvals/deny")
 async def deny_tool_request(
     req: ApprovalDecisionRequest,
+    request: Request,
     tenant: str = Depends(require_trusted_tenant),
     user_id: str = Depends(require_authenticated_user),
     _role: str = Depends(require_approver_role),
@@ -338,7 +384,10 @@ async def deny_tool_request(
 
     SEC-3.1: the denier of record is the gateway-authenticated user id, not the body.
     """
-    base = _approval_for_decision(req.approval, tenant=tenant)
+    base = await asyncio.to_thread(_approval_for_decision, req.approval, tenant=tenant)
+    draft = await scouting_drafts.authorize_review(
+        _APPROVAL_STORE, base, request, tenant, user_id, _role
+    )
     try:
         decided = approval.deny(
             base,
@@ -348,8 +397,9 @@ async def deny_tool_request(
         )
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
-    _commit_decision(decided, tenant=tenant)
-    _save_agent_tool_audit(
+    await asyncio.to_thread(_commit_decision, decided, tenant=tenant)
+    await asyncio.to_thread(
+        _save_agent_tool_audit,
         {
             "tool": decided.get("tool"),
             "params": decided.get("params") if isinstance(decided.get("params"), dict) else {},
@@ -365,10 +415,16 @@ async def deny_tool_request(
             else None,
             "input_hash": decided.get("input_hash"),
             "result_summary": req.reason or "denied_by_user",
-            "result": {"reason": req.reason or "denied_by_user"},
-        }
+            "result": {"reason": req.reason or "denied_by_user"}
+            if draft is None
+            else {"reason": req.reason or "denied_by_user", "approval_id": draft.approval_id},
+        },
     )
-    return {"status": "denied", "approval": decided, "executes_tool": False}
+    return {
+        "status": "denied",
+        "approval": scouting_drafts.public_approval(decided, draft),
+        "executes_tool": False,
+    }
 
 
 class ApprovalResumeRequest(BaseModel):
@@ -378,6 +434,7 @@ class ApprovalResumeRequest(BaseModel):
 @app.post("/v1/approvals/resume")
 async def resume_approved_tool(
     req: ApprovalResumeRequest,
+    request: Request,
     tenant: str = Depends(require_trusted_tenant),
     user_id: str = Depends(require_authenticated_user),
     _role: str = Depends(require_approver_role),
@@ -389,17 +446,28 @@ async def resume_approved_tool(
     this runtime still never executes the mutating tool itself
     (``executes_in_chat_runtime=False``). Unknown/not-approved ids fail closed.
     """
-    stored = _APPROVAL_STORE.get(req.approval_id)
+    stored = await asyncio.to_thread(
+        scouting_drafts.read_approval, _APPROVAL_STORE, req.approval_id
+    )
     # D01 — الاستئنافُ يخضع لملكيّة المستأجِر كالقرار سواءً بسواء: كان يقرأ بـ`id` وحدَه،
     # فيستأنف مستأجِرٌ مظروفَ موافقةٍ لغيره. والغائبُ وغيرُ المملوك جوابُهما واحد.
     if stored is None or str(stored.get("tenant_id") or "") != str(tenant):
         raise HTTPException(404, "approval_not_found")
+    draft = await scouting_drafts.authorize_review(
+        _APPROVAL_STORE, stored, request, tenant, user_id, _role
+    )
     status = str(stored.get("status") or "")
+    if (
+        draft is not None
+        and status in {approval.STATUS_APPROVED, STATUS_RESUMED}
+        and stored.get("decided_by") != user_id
+    ):
+        raise HTTPException(403, "scouting_draft_reviewer_mismatch")
     if status == STATUS_RESUMED and str(stored.get("resumed_by") or "") == user_id:
         # The same approver retrying (e.g. the audit write failed after the transition) gets the
         # same handoff back, never a second authorization: the envelope names the approval id
         # and input hash the domain service deduplicates on. Anyone else gets 409 below.
-        envelope = _approved_resume_envelope(stored)
+        envelope = _approved_resume_envelope(stored, draft)
         return {
             "status": "resumed",
             "approval_id": req.approval_id,
@@ -408,7 +476,6 @@ async def resume_approved_tool(
         }
     if status != approval.STATUS_APPROVED:
         raise HTTPException(409, f"approval_not_in_approved_state:{stored.get('status')}")
-    envelope = _approved_resume_envelope(stored)
     # Single use: approved -> resumed in the store; a second resume loses the transition.
     resumed = {
         **stored,
@@ -417,12 +484,16 @@ async def resume_approved_tool(
         "resumed_at": _utc_timestamp(),
     }
     try:
-        won = _APPROVAL_STORE.transition(req.approval_id, tenant, approval.STATUS_APPROVED, resumed)
+        won = await asyncio.to_thread(
+            _APPROVAL_STORE.transition, req.approval_id, tenant, approval.STATUS_APPROVED, resumed
+        )
     except Exception as exc:  # noqa: BLE001 — store error: the handoff is not known to be unique
         raise HTTPException(503, "approval_store_unavailable") from exc
     if not won:
         raise HTTPException(409, "approval_already_resumed")
-    _save_agent_tool_audit(
+    envelope = _approved_resume_envelope(resumed, draft)
+    await asyncio.to_thread(
+        _save_agent_tool_audit,
         {
             "tool": stored.get("tool"),
             "params": stored.get("params") if isinstance(stored.get("params"), dict) else {},
@@ -430,14 +501,18 @@ async def resume_approved_tool(
             "user_id": user_id,  # T11 — المُستأنِف المُوثَّق، لا حقلٌ محفوظ قابلٌ للحقن
             "session_id": stored.get("session_id"),
             "actor": stored.get("actor"),
-            "outcome": "resumed_for_domain_execution",
+            "outcome": "resumed_for_scouting_draft"
+            if draft is not None
+            else "resumed_for_domain_execution",
             "risk": stored.get("risk"),
             "capability": stored.get("capability"),
             "input_hash": stored.get("input_hash"),
             "timestamp": _utc_timestamp(),
-            "result_summary": "handoff_to_domain_service",
+            "result_summary": "scouting_draft_pending_owner_persistence"
+            if draft is not None
+            else "handoff_to_domain_service",
             "result": envelope,
-        }
+        },
     )
     return {"status": "resumed", "approval_id": req.approval_id, "resume": envelope}
 

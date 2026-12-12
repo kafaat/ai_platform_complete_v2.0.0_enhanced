@@ -176,6 +176,19 @@ def test_the_cookie_bridge_still_reads_the_client_cookie() -> None:
             assert _CLEARS.search(body), f"{key}: forwards the cookie after bridging it"
 
 
+@pytest.mark.parametrize(
+    ("config", "advisor"),
+    [(V9, "/api/ai-agronomist/"), (FRONTEND, "^~ /api/ai-agronomist/")],
+)
+def test_scouting_draft_routes_forward_the_authenticated_bearer(config, advisor) -> None:
+    locations = _proxied(config.read_text(encoding="utf-8"))
+    for path in (advisor, "^~ /api/v1/field-tasks/"):
+        (body,) = locations[path]
+        assert 'set $fwd_auth "Bearer $cookie_sahool_at";' in body
+        assert "auth_request /_auth_verify;" in body
+        assert re.search(r"proxy_set_header\s+Authorization\s+\$fwd_auth\s*;", body)
+
+
 def test_compose_gateway_clears_the_cookie_everywhere() -> None:
     assert _CLEARS.search(V9_PARAMS.read_text(encoding="utf-8")), (
         "nginx/proxy_params.conf must clear Cookie for every location that includes it"

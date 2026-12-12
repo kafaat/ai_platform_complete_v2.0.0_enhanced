@@ -1448,6 +1448,12 @@ services:
       # Gateway-only task/inspection routes (fm_gateway.py): nginx injects this token as
       # X-Field-Tasks-Token after auth_request. Empty ⇒ those routes answer 503.
       FIELD_TASKS_SERVICE_TOKEN: ${FIELD_TASKS_SERVICE_TOKEN:-}
+      # The advisor handoff is confined to this opt-in draft contract.
+      SCOUTING_DRAFTS_ENABLED: ${SCOUTING_DRAFTS_ENABLED:-0}
+      SCOUTING_DRAFT_SIGNING_KEY: ${SCOUTING_DRAFT_SIGNING_KEY:-}
+      SCOUTING_DRAFT_AUTH_URL: http://sahool-auth:8000
+      SCOUTING_DRAFT_PLATFORM_URL: http://sahool-platform:8000
+      SCOUTING_DRAFT_ADVISOR_URL: http://sahool-ai-agronomist:8000
       # Field-management owns the reviewed assessment/outbox; flags stay off by default.
       FM_SCOUTING_VERIFICATION_ENABLED: ${FM_SCOUTING_VERIFICATION_ENABLED:-0}
       VEGETATION_VERIFICATION_URL: ${VEGETATION_VERIFICATION_URL:-http://sahool-vegetation-analysis:8000}
@@ -2529,6 +2535,10 @@ services:
       SAHOOL_AGENT_STORE_BACKEND: ${SAHOOL_AGENT_STORE_BACKEND:-redis}
       SAHOOL_ALLOW_INMEMORY_AGENT_STORE: ${SAHOOL_ALLOW_INMEMORY_AGENT_STORE:-false}
       SAHOOL_AGENT_REDIS_URL: ${SAHOOL_AGENT_REDIS_URL:-redis://sahool-ai-agronomist:${REDIS_AI_AGRONOMIST_PASSWORD:?REDIS_AI_AGRONOMIST_PASSWORD required}@sahool-redis-state:6379/0}
+      SCOUTING_DRAFTS_ENABLED: ${SCOUTING_DRAFTS_ENABLED:-0}
+      SCOUTING_DRAFT_SIGNING_KEY: ${SCOUTING_DRAFT_SIGNING_KEY:-}
+      SCOUTING_DRAFT_AUTH_URL: http://sahool-auth:8000
+      SCOUTING_DRAFT_FIELD_OWNER_URL: http://sahool-field-management:8000
     depends_on:
       sahool-rag-retrieval:
         condition: service_healthy
