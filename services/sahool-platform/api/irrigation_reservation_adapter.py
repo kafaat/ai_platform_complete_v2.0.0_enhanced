@@ -410,80 +410,83 @@ async def reserve_and_request_dispatch_db(
             raise CapacityNotAdmissible(str(req.resource_node_id), admission)
         peak_over_all = max(peak_over_all, admission.peak_with_request_m3h)
 
-    evaluation_id = await conn.fetchval(
-        INSERT_EVALUATION_SQL,
-        tenant_id,
-        project_id,
-        canonical_hydraulic_capability_id,
-        execution_ref_type,
-        execution_ref_id,
-        requested_start,
-        requested_end,
-        max((r.reserved_flow_m3h for r in resources), default=Decimal("0")),
-        min(
-            (r.derated_capacity_m3h for r in resources if r.derated_capacity_m3h is not None),
-            default=None,
-        ),  # maximum_safe_flow_m3h from authoritative capability resolution
-        min(
-            (r.derated_capacity_m3h for r in resources if r.derated_capacity_m3h is not None),
-            default=None,
-        ),
-        peak_over_all,
-        max(
-            Decimal("0"),
-            min(
-                (r.derated_capacity_m3h for r in resources if r.derated_capacity_m3h is not None),
-                default=peak_over_all,
-            )
-            - peak_over_all,
-        ),
-        None,  # bottleneck_node_id remains unset unless a per-node envelope proves it
-        True,
-        json.dumps([]),
-        json.dumps([]),
-        json.dumps({"period_volume_budgets": period_evidence} if period_evidence else {}),
-        capability_digest,
-        telemetry_snapshot_version,
-        calculation_model_version,
-        correlation_id,
-    )
-
-    for req in resources:
-        reservation_id = await conn.fetchval(
-            INSERT_RESERVATION_SQL,
+    # A caller may catch a port error and still commit its outer transaction.
+    # Keep evaluation, reservation events and outbox intent in one savepoint.
+    async with conn.transaction():
+        evaluation_id = await conn.fetchval(
+            INSERT_EVALUATION_SQL,
             tenant_id,
             project_id,
-            evaluation_id,
+            canonical_hydraulic_capability_id,
             execution_ref_type,
             execution_ref_id,
-            req.resource_node_id,
-            req.policy.value,
-            req.reserved_flow_m3h,
             requested_start,
             requested_end,
-            idem,
+            max((r.reserved_flow_m3h for r in resources), default=Decimal("0")),
+            min(
+                (r.derated_capacity_m3h for r in resources if r.derated_capacity_m3h is not None),
+                default=None,
+            ),  # maximum_safe_flow_m3h from authoritative capability resolution
+            min(
+                (r.derated_capacity_m3h for r in resources if r.derated_capacity_m3h is not None),
+                default=None,
+            ),
+            peak_over_all,
+            max(
+                Decimal("0"),
+                min(
+                    (r.derated_capacity_m3h for r in resources if r.derated_capacity_m3h is not None),
+                    default=peak_over_all,
+                )
+                - peak_over_all,
+            ),
+            None,  # bottleneck_node_id remains unset unless a per-node envelope proves it
+            True,
+            json.dumps([]),
+            json.dumps([]),
+            json.dumps({"period_volume_budgets": period_evidence} if period_evidence else {}),
+            capability_digest,
+            telemetry_snapshot_version,
+            calculation_model_version,
             correlation_id,
-        )
-        reservation_ids.append(str(reservation_id))
-        await conn.execute(
-            INSERT_RESERVATION_EVENT_SQL,
-            tenant_id,
-            reservation_id,
-            "reserved",
-            None,
-            correlation_id,
-            json.dumps({"resource_node_id": str(req.resource_node_id)}),
         )
 
-    dispatch_intent_id = await execution_port.request_dispatch(
-        conn,
-        tenant_id=tenant,
-        evaluation_id=str(evaluation_id),
-        reservation_ids=reservation_ids,
-        execution_ref_type=execution_ref_type,
-        execution_ref_id=execution_ref_id,
-        correlation_id=str(correlation_id),
-    )
+        for req in resources:
+            reservation_id = await conn.fetchval(
+                INSERT_RESERVATION_SQL,
+                tenant_id,
+                project_id,
+                evaluation_id,
+                execution_ref_type,
+                execution_ref_id,
+                req.resource_node_id,
+                req.policy.value,
+                req.reserved_flow_m3h,
+                requested_start,
+                requested_end,
+                idem,
+                correlation_id,
+            )
+            reservation_ids.append(str(reservation_id))
+            await conn.execute(
+                INSERT_RESERVATION_EVENT_SQL,
+                tenant_id,
+                reservation_id,
+                "reserved",
+                None,
+                correlation_id,
+                json.dumps({"resource_node_id": str(req.resource_node_id)}),
+            )
+
+        dispatch_intent_id = await execution_port.request_dispatch(
+            conn,
+            tenant_id=tenant,
+            evaluation_id=str(evaluation_id),
+            reservation_ids=reservation_ids,
+            execution_ref_type=execution_ref_type,
+            execution_ref_id=execution_ref_id,
+            correlation_id=str(correlation_id),
+        )
 
     return ReservationOutcome(
         evaluation_id=str(evaluation_id),

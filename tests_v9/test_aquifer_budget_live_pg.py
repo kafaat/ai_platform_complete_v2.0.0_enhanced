@@ -2095,3 +2095,166 @@ async def test_reservoir_retyped_to_well_during_activation(live, monkeypatch):
         )
     assert await _written(live) == (0, 0)
     assert dispatches == []
+
+
+async def test_governed_aquifer_intent_outbox_and_settlement_chain(live):
+    """One disposable DB transaction: governed intent, real outbox, settlement, peer denial.
+
+    No outbox event is committed or delivered to a worker. The two field targets model two
+    consumers of one synthetic share; this is not a field measurement or a dispatch receipt.
+    """
+    import json
+
+    from api.irrigation_authoritative_reservation import reserve_authoritative_intent
+    from api.irrigation_dispatch_relay import build_reservation_dispatch_ingest
+    from api.irrigation_execution_request_port import EmitEventExecutionRequestPort
+
+    budget, adapter, _, lifecycle = _modules()
+    app, tenant = live["app"], live["tenant"]
+    await _seed_governed_path(live, ("field", live["f1"]), ("field", live["f2"]))
+    await _approved_budget(live)
+    peer = await _seed_tenant(live["admin"], uuid4())
+    await _scope(app, tenant)
+    port = EmitEventExecutionRequestPort()
+
+    async def reserve(field_key, start, flow, ref, digest, *, execution_port=port):
+        return await reserve_authoritative_intent(
+            app,
+            tenant_id=tenant,
+            project_id=live["project"],
+            target_type="field",
+            target_id=live[field_key],
+            target_version_id="tv1",
+            requested_start=start,
+            requested_end=start + HOUR,
+            requested_flow_m3h=Decimal(flow),
+            execution_ref_type="manual_execution",
+            execution_ref_id=ref,
+            calculation_model_version="aquifer-cert",
+            execution_port=execution_port,
+            correlation_id=tenant,
+            aquifer_budget_digest=digest,
+        )
+
+    async def event_count():
+        return await app.fetchval(
+            "SELECT count(*) FROM events WHERE tenant_id=$1 "
+            "AND event_type='irrigation.reservation.dispatch_requested'",
+            tenant,
+        )
+
+    async def read_intent(outcome, ref):
+        event = await app.fetchrow(
+            "SELECT event_id, event_type, payload FROM events "
+            "WHERE tenant_id=$1 AND entity_id=$2 "
+            "AND event_type='irrigation.reservation.dispatch_requested'",
+            tenant,
+            outcome.evaluation_id,
+        )
+        assert event is not None
+        assert str(event["event_id"]) == outcome.dispatch_intent_id
+        assert await app.fetchval(
+            "SELECT count(*) FROM event_outbox WHERE event_id=$1", event["event_id"]
+        ) == 1
+        mapped = build_reservation_dispatch_ingest(
+            source_event_id=str(event["event_id"]),
+            event_type=event["event_type"],
+            payload=json.loads(event["payload"]),
+            correlation_id=str(tenant),
+        )
+        assert mapped["evaluation_id"] == outcome.evaluation_id
+        assert mapped["reservation_ids"] == list(outcome.reservation_ids)
+        assert mapped["execution_ref_id"] == ref
+        assert mapped["raw_payload"]["state"] == "dispatch_requested"
+        return event["event_id"]
+
+    before = await event_count()
+    first_start, second_start = PERIOD_START + HOUR, PERIOD_START + 4 * HOUR
+    # Roll back even on success. A live outbox worker must never see these test intents.
+    tx = app.transaction(isolation="read_committed")
+    await tx.start()
+    try:
+        planned = await _view(live, start=first_start)
+        class FailingPort(EmitEventExecutionRequestPort):
+            async def request_dispatch(self, conn, **kw):
+                await super().request_dispatch(conn, **kw)
+                raise RuntimeError("synthetic port failure after emit")
+
+        # Deliberately catch inside the outer transaction. The adapter's own savepoint must
+        # discard evaluation, reservations, audit events AND the outbox intent.
+        with pytest.raises(RuntimeError, match="synthetic port failure after emit"):
+            await reserve(
+                "f1", first_start, "1000", "chain-rollback", planned.budget_digest,
+                execution_port=FailingPort(),
+            )
+        assert await event_count() == before
+        assert await _written(live) == (0, 0)
+        assert (await _view(live, start=first_start)).remaining_m3 == Decimal("2500")
+        first = await reserve("f1", first_start, "1000", "chain-first", planned.budget_digest)
+        first_event = await read_intent(first, "chain-first")
+        assert await event_count() == before + 1
+        assert await _written(live) == (1, 2)
+        held = await _view(live, "f2", start=second_start)
+        assert (held.used_m3, held.unsettled_reserved_m3, held.remaining_m3) == (
+            Decimal("0"), Decimal("1000"), Decimal("1500")
+        )
+        with pytest.raises(adapter.CapacityNotAdmissible) as refused:
+            await reserve("f2", second_start, "1600", "chain-over", held.budget_digest)
+        assert refused.value.admission.blocking_code == "PERIOD_VOLUME_EXCEEDED"
+        assert await event_count() == before + 1
+        assert await _written(live) == (1, 2)
+
+        source_id = await app.fetchval(
+            "SELECT reservation_id FROM irrigation_resource_reservations "
+            "WHERE tenant_id=$1 AND evaluation_id=$2::uuid AND resource_node_id=$3",
+            tenant, first.evaluation_id, live["n1"],
+        )
+        assert source_id is not None
+        for rid in first.reservation_ids:
+            await lifecycle.transition(app, tenant_id=tenant, reservation_id=UUID(rid),
+                                       target_state="active")
+        settled = await budget.settle_aquifer_reservation(
+            app, tenant_id=str(tenant), reservation_id=source_id, proven_m3=Decimal("900")
+        )
+        assert settled.used_m3_after == Decimal("900")
+        for rid in first.reservation_ids:
+            if UUID(rid) != source_id:
+                await lifecycle.transition(app, tenant_id=tenant, reservation_id=UUID(rid),
+                                           target_state="released")
+        with pytest.raises(ValueError, match="^AQUIFER_SETTLEMENT_REQUIRES_ACTIVE$"):
+            async with app.transaction():
+                await budget.settle_aquifer_reservation(
+                    app, tenant_id=str(tenant), reservation_id=source_id, proven_m3=Decimal("900")
+                )
+        remaining = await _view(live, "f2", start=second_start)
+        assert (remaining.used_m3, remaining.unsettled_reserved_m3, remaining.remaining_m3) == (
+            Decimal("900"), Decimal("0"), Decimal("1600")
+        )
+        second = await reserve("f2", second_start, "1600", "chain-fit", remaining.budget_digest)
+        await read_intent(second, "chain-fit")
+        assert await event_count() == before + 2
+        assert await _written(live) == (2, 4)
+        exhausted = await _view(live, "f2", start=second_start)
+        assert exhausted.remaining_m3 == Decimal("0")
+        await _scope(app, peer["tenant"])
+        assert await app.fetchval(
+            "SELECT count(*) FROM irrigation_resource_reservations WHERE reservation_id=$1",
+            source_id,
+        ) == 0
+        assert await budget.remaining_aquifer_allocation(
+            app, tenant_id=str(peer["tenant"]), field_id=live["f1"],
+            start=first_start, end=first_start + HOUR,
+        ) is None
+        # No claim about the outbox's cross-tenant read privileges; the protected budget
+        # and reservation rows above are the owner boundary under test.
+        await _scope(app, tenant)
+        assert (
+            await app.fetchval("SELECT count(*) FROM event_outbox WHERE event_id=$1", first_event)
+            == 1
+        )
+    finally:
+        await tx.rollback()
+    await _scope(app, tenant)
+    assert await event_count() == before
+    assert await _written(live) == (0, 0)
+    assert (await _view(live)).used_m3 == Decimal("0")
