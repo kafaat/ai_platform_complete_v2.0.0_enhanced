@@ -26432,7 +26432,7 @@
           "score": 16
         },
         {
-          "value": "/healthz @ tests_v9/test_e2e_findings_regressions.py:412",
+          "value": "/healthz @ tests_v9/test_e2e_findings_regressions.py:413",
           "score": 10
         },
         {
@@ -88656,7 +88656,7 @@
         {
           "source": "services/ai_agronomist/main.py",
           "kind": "source_read",
-          "line": 412
+          "line": 413
         },
         {
           "source": "services/auth/routers/mfa.py",
@@ -88686,17 +88686,17 @@
         {
           "source": "services/sahool-platform/api/routers/pest_escalation.py",
           "kind": "source_read",
-          "line": 286
+          "line": 287
         },
         {
           "source": "services/sahool-platform/api/routers/service_proxy.py",
           "kind": "source_read",
-          "line": 388
+          "line": 389
         },
         {
           "source": "shared/security/forwarded_client.py",
           "kind": "source_read",
-          "line": 389
+          "line": 390
         }
       ],
       "unresolved": []
