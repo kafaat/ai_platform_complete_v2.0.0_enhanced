@@ -308,19 +308,6 @@ def test_wofost_mcp_call_accepts_correct_scope():
 
 @pytest.mark.integration
 @pytest.mark.mcp
-@pytest.mark.xfail(
-    strict=False,
-    reason=(
-        "MCP-PREAUTH-STATUS-01 صار STALE/MISDIAGNOSED (2026-08-01): ادّعاء «400 بدل 401» "
-        "لم يتكرّر. شُغِّل require_scope على نفس شكل النقطة فأعطى 401 بلا توكن (بجسم "
-        "صالح أو بلا جسم) و401 لتوكن فاسد؛ و422 لـJSON مشوَّه — وهذا فشل تحليل قبل "
-        "استدعاء الـdependency، لا عيب pre-auth (إن اشترطت السياسة auth قبل تحليل الجسم "
-        "فتلك فجوة ترتيب middleware مستقلّة، لم تُسجَّل بعد). والمسار المذكور في الفجوة "
-        "«/mcp/v1/tools/call» غير موجود أصلاً — كلّ الخوادم تُعلن «/v1/mcp/tools/call». "
-        "يبقى الوسم غير صارم لأنّ هذا الاختبار يتخطّى في هذا التخطيط (shared.helpers "
-        "مدموجة داخل الحاوية فقط)، فالسلوك داخل الحاوية غير مقيس — لا لأنّ العيب قائم."
-    ),
-)
 @pytest.mark.parametrize("module_name", ["weather_server", "sentinel_hub_server"])
 def test_shared_helpers_servers_import_or_skip(module_name):
     """weather/sentinel import shared.helpers (repo-root) — merged only in-container.

@@ -670,7 +670,8 @@ async def simulate_wofost(
         max(0, total_etc - total_rain) if not irrigation else max(0, total_etc - total_rain) * 1.1
     )
 
-    water_productivity = yield_kg_ha / max(1, total_etc)  # kg/m³
+    # An evapotranspiration depth of 1 mm over 1 ha is 10 m³.
+    water_productivity = yield_kg_ha / (total_etc * 10) if total_etc > 0 else 0.0
 
     # G5: نَسَب الأيّام المُحاكاة فعلاً — المُستكمَل يُعدّ ويُسمّى، لا يُدمَج في «حقيقي».
     gap_dates = [d["date"] for d in daily_series if d["weather_source"] == "gap_filled"]

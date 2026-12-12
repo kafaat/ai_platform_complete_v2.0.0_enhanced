@@ -886,20 +886,20 @@
         ]
       },
       {
-        "capability_id": "IRR-002",
-        "score": 12,
-        "signals": [
-          "content:water quality",
-          "content:Water quality samples",
-          "content:water sample"
-        ]
-      },
-      {
         "capability_id": "SAT-001",
         "score": 11,
         "signals": [
           "content:cdse",
           "content:stac"
+        ]
+      },
+      {
+        "capability_id": "IRR-002",
+        "score": 11,
+        "signals": [
+          "content:water quality",
+          "content:Water quality samples",
+          "content:water sample"
         ]
       },
       {
@@ -6712,28 +6712,6 @@
         "signals": [
           "path:tenant",
           "content:tenant"
-        ]
-      }
-    ]
-  },
-  {
-    "path": "tests_v9/test_soil_hydraulic_projection_live_pg.py",
-    "kind": "tests",
-    "candidates": [
-      {
-        "capability_id": "SOIL-005",
-        "score": 11,
-        "signals": [
-          "content:field capacity",
-          "content:wilting point"
-        ]
-      },
-      {
-        "capability_id": "SOIL-001",
-        "score": 8,
-        "signals": [
-          "content:Soil profile",
-          "dedup:Soil profile=soil profile"
         ]
       }
     ]

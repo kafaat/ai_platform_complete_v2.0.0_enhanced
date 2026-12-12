@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 
 from shared.knowledge.georag_evidence import scope_annotations
@@ -17,12 +19,14 @@ FIELD = {
 def _annotation(chunk_id, **overrides):
     return {
         "chunk_id": chunk_id,
+        "document_id": "doc",
+        "text": "synthetic reference",
         "tenant_id": "tenant-a",
         "verified": False,
         "decision_authority": "none",
         "source_uri": "s3://bucket/doc",
         "source_revision": "r1",
-        "content_digest": "digest",
+        "content_digest": hashlib.sha256(b"synthetic reference").hexdigest(),
         "spatial_scope": {"field_id": "pivot-1"},
         **overrides,
     }

@@ -1499,6 +1499,60 @@ jobs:
           role_flags=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
             "SELECT rolsuper::text || ':' || rolbypassrls::text FROM pg_roles WHERE rolname='sahool_app_test'")
           test "$role_flags" = "false:false" || { echo "::error::invalid RLS role flags: $role_flags"; exit 1; }
+      - name: Market MCP over HTTP (live PostgreSQL, restricted role)
+        env:
+          DATABASE_URL: postgresql://sahool_app_test:app_test_password@127.0.0.1:5433/sahool_test
+          MCP_TEST_MARKET_DSN: postgresql://sahool_app_test:app_test_password@127.0.0.1:5433/sahool_test
+          MCP_TEST_MARKET_REQUIRED: "1"
+          JWT_SECRET: test_secret_min_32_chars_for_sahool_v9
+        run: |
+          set -euo pipefail
+          python -m pip install uvicorn==0.30.6
+          python - <<'PYMARKET' &
+          import sys
+          from pathlib import Path
+
+          import shared
+          import uvicorn
+
+          mcp_root = Path("services/mcp_servers").resolve()
+          shared.__path__.append(str(mcp_root / "shared"))
+          sys.path.insert(0, str(mcp_root))
+          uvicorn.run("market_server:app", host="127.0.0.1", port=8094)
+          PYMARKET
+          market_pid=$!
+          trap 'kill "$market_pid" 2>/dev/null || true; wait "$market_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --noproxy '*' --fail --silent http://127.0.0.1:8094/healthz > /dev/null; then
+              break
+            fi
+            kill -0 "$market_pid"
+            sleep 1
+          done
+          curl --noproxy '*' --fail --silent --show-error http://127.0.0.1:8094/healthz
+          pytest -v -rs tests_v9/test_mcp_servers.py::TestMarketMCP \
+            --junitxml="$RUNNER_TEMP/market-mcp.xml"
+          python - "$RUNNER_TEMP/market-mcp.xml" <<'PYRESULT'
+          import sys
+          from xml.etree import ElementTree
+
+          cases = ElementTree.parse(sys.argv[1]).findall(".//testcase")
+          if not cases or any(case.find("skipped") is not None for case in cases):
+              raise SystemExit("Market MCP certification requires executed tests without skips")
+          PYRESULT
+      - name: Soil owner evidence (live PostgreSQL, restricted role)
+        env:
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          SOIL_OWNER_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: |
+          pytest -v --tb=short --cov=services --cov-config=config/coverage-live-integration.rc \
+            --cov-append --cov-report= \
+            services/soil-service/test_soil_p1_spatial_ingest.py \
+            services/soil-service/test_soil_p1_water_owner.py \
+            services/soil-service/test_soil_p4_evidence_snapshot.py \
+            services/soil-service/test_soil_p4_parent_scope.py \
+            services/soil-service/test_soil_p4_learning_owner.py
       - name: IRR-F01 fresh-schema certification (Gate A + Gate B1)
         env:
           TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test

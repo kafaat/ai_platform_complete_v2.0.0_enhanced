@@ -454,6 +454,15 @@ def test_a_complete_season_keeps_its_harvest_date_and_yield(engine):
     assert out["simulation"]["yield_t_ha"] > 0
 
 
+def test_water_productivity_uses_cubic_metres_per_hectare(engine):
+    out = _simulate(engine)
+    water = out["water_balance"]
+    assert water["total_etc_mm"] > 0
+    assert water["water_productivity_kg_m3"] == pytest.approx(
+        out["simulation"]["yield_kg_ha"] / (water["total_etc_mm"] * 10), abs=0.01
+    )
+
+
 def test_what_if_on_an_unfinished_season_withholds_yield_and_the_gain_claim(
     route, engine_until_today, monkeypatch
 ):

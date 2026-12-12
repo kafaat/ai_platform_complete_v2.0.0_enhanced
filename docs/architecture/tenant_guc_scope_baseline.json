@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "390aea43e4a883a0854529b1bb76c96c9448a27e",
+  "measured_on": "ce4c4d6f0331e1dfa6fee0ad08cc2d435f1771a7",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "3a806490e8951312aa4fedb7f0900b075c7eca85fea5bb581eaa22233267b62f",
+  "measurement_input_digest": "3a17774c754e51777214bed2b64380eff0e27a95de22dfe04314a285aacfbdb4",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "b0da63d6cf908409316fc441554a76bc3f83eccef4cfa3d7e47673d0d793188e",
+  "measurement_basis_digest": "b20e9d3b476698d0886372521044e6702426cbe476d5b880ff98e02411a8f6d8",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -219,8 +219,12 @@
       "sha256": "8366a8135c0f04f2e00cc4e04a2e25572168d4c389bcc22587ca2c8879e39f78"
     },
     {
+      "path": "services/soil-service/conftest.py",
+      "sha256": "acdba97ca16620ba4685e18688f7df253e2ff251ba518b85464ccfe6a434514f"
+    },
+    {
       "path": "services/soil-service/p1_store.py",
-      "sha256": "404726b200b8f54b90d84e74adf92af033c7f6844e5cfdcbb81e8c8c1dfea617"
+      "sha256": "05a0db69c12a5802e8da7856c4278bdac191045b7cd10c3990ba7359bf566361"
     },
     {
       "path": "services/soil-service/p2_store.py",
@@ -232,7 +236,7 @@
     },
     {
       "path": "services/soil-service/p4_store.py",
-      "sha256": "3a6dbbecb4370a958badba62c04fd8fafbec5ab46e72a43a1da1858baa43169b"
+      "sha256": "086507367fec07e4dd02f462a5d4dc4c1d401185d85f59c4591e66aca33a5000"
     },
     {
       "path": "services/soil-service/plan_copy_store.py",

@@ -103,7 +103,7 @@ async def test_wofost_wheat_real():
     assert "simulation" in result
     sim = result["simulation"]
 
-    # تضيف المحاكاة مساهمة يوم النضج كاملةً قبل التوقف عند بلوغ العتبة.
+    # قد تتجاوز GDD عتبة النضج بمقدار مساهمة يوم واحد.
     params = CROP_PARAMS[crop]
     maturity_gdd = params["tsum1"] + params["tsum2"]
     max_daily_gdd = params["topt"] - params["tbase"]
@@ -112,13 +112,21 @@ async def test_wofost_wheat_real():
         f"GDD: {sim['gdd_accumulated']}"
     )
     assert 0.5 <= sim["lai_max"] <= 8.0, f"LAI: {sim['lai_max']}"
-    assert 0.5 <= sim["yield_t_ha"] <= 8.0, f"Yield: {sim['yield_t_ha']}"
-    assert 1000 <= sim["biomass_kg_ha"] <= 15000, f"Biomass: {sim['biomass_kg_ha']}"
+    # This live-input smoke test has no observed harvest for calibrating the yield.
+    assert result["model_role"] == "screening_only"
+    assert result["simulated"] is True
+    assert result["calibrated"] is False
+    assert math.isfinite(sim["biomass_kg_ha"]) and sim["biomass_kg_ha"] > 0
+    assert math.isfinite(sim["yield_kg_ha"]) and sim["yield_kg_ha"] > 0
+    assert sim["yield_kg_ha"] == pytest.approx(sim["biomass_kg_ha"] * params["hi"], abs=0.1)
+    assert sim["yield_t_ha"] == pytest.approx(sim["yield_kg_ha"] / 1000, abs=0.001)
     assert 0 <= sim["progress_pct"] <= 100, f"Progress: {sim['progress_pct']}"
 
     wb = result["water_balance"]
     assert wb["total_etc_mm"] > 0
-    assert wb["water_productivity_kg_m3"] > 0
+    assert wb["water_productivity_kg_m3"] == pytest.approx(
+        sim["yield_kg_ha"] / (wb["total_etc_mm"] * 10), abs=0.01
+    )
 
     print("\n✅ WOFOST القمح (حقيقي):")
     print(

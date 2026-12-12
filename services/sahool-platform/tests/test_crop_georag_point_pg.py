@@ -6,6 +6,7 @@ responses. PostgreSQL evaluates the actual point lookup on polygons for two tena
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import threading
@@ -45,13 +46,15 @@ async def test_preview_resolves_point_under_authenticated_tenant(monkeypatch):
             )
             annotation = {
                 "chunk_id": field,
+                "document_id": "synthetic-doc",
+                "text": "synthetic reference",
                 "tenant_id": TENANT,
                 "field_id": field,
                 "verified": False,
                 "decision_authority": "none",
                 "source_uri": "urn:test:field",
                 "source_revision": "1",
-                "content_digest": "fixture",
+                "content_digest": hashlib.sha256(b"synthetic reference").hexdigest(),
                 "spatial_scope": {"field_id": field},
             }
             if field == "pivot-b":

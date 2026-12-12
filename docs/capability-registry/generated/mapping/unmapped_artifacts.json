@@ -10512,6 +10512,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/soil-service/conftest.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/soil-service/db_persist.py",
     "kind": "backend"
   },
@@ -10581,10 +10585,6 @@
   },
   {
     "path": "services/soil-service/routers/p3_products.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/soil-service/routers/p4_workflow.py",
     "kind": "backend"
   },
   {
@@ -10688,7 +10688,39 @@
     "kind": "tests"
   },
   {
+    "path": "services/soil-service/test_soil_p1_spatial_ingest.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_p1_water_owner.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_p4_action_owner.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_p4_evidence_snapshot.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/soil-service/test_soil_p4_governance.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_p4_learning_owner.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_p4_parent_scope.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_p5_calibration_evaluation_owner.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_p5_calibration_owner_readback.py",
     "kind": "tests"
   },
   {
@@ -10701,6 +10733,18 @@
   },
   {
     "path": "services/soil-service/test_soil_p5_leakage_and_dedup.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_p5_learning_owner.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_p5_learning_replay_source.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_p5_validation_snapshot.py",
     "kind": "tests"
   },
   {

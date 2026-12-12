@@ -1396,7 +1396,7 @@
     },
     {
       "kind": "router",
-      "line": 56,
+      "line": 58,
       "module": "services.sahool-platform.api.routers.irrigation_engineering",
       "node_id": "services.sahool-platform.api.routers.irrigation_engineering:router",
       "route_count": 12,
@@ -2260,7 +2260,7 @@
     },
     {
       "kind": "router",
-      "line": 21,
+      "line": 19,
       "module": "services.soil-service.routers.p1_products",
       "node_id": "services.soil-service.routers.p1_products:router",
       "route_count": 9,
@@ -2278,7 +2278,7 @@
     },
     {
       "kind": "router",
-      "line": 32,
+      "line": 33,
       "module": "services.soil-service.routers.p3_products",
       "node_id": "services.soil-service.routers.p3_products:router",
       "route_count": 10,
@@ -2287,7 +2287,7 @@
     },
     {
       "kind": "router",
-      "line": 12,
+      "line": 15,
       "module": "services.soil-service.routers.p4_workflow",
       "node_id": "services.soil-service.routers.p4_workflow:router",
       "route_count": 7,
@@ -2296,7 +2296,7 @@
     },
     {
       "kind": "router",
-      "line": 14,
+      "line": 16,
       "module": "services.soil-service.routers.p5_certification",
       "node_id": "services.soil-service.routers.p5_certification:router",
       "route_count": 5,
@@ -2511,7 +2511,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 81,
+  "include_edge_count": 84,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2722,7 +2722,7 @@
     },
     {
       "expression": "crop_twin.router",
-      "line": 116,
+      "line": 119,
       "module": "services/sahool-platform/tests/test_crop_georag_point_pg.py",
       "prefix": null,
       "resolved": false,
@@ -3180,6 +3180,33 @@
       "target": null
     },
     {
+      "expression": "router",
+      "line": 26,
+      "module": "services/soil-service/test_soil_p1_spatial_ingest.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.soil-service.test_soil_p1_spatial_ingest:<dynamic-source>",
+      "target": "services.soil-service.routers.p1_products:router"
+    },
+    {
+      "expression": "router",
+      "line": 165,
+      "module": "services/soil-service/test_soil_p1_water_owner.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.soil-service.test_soil_p1_water_owner:<dynamic-source>",
+      "target": "services.soil-service.routers.p1_products:router"
+    },
+    {
+      "expression": "router",
+      "line": 29,
+      "module": "services/soil-service/test_soil_p4_action_owner.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.soil-service.test_soil_p4_action_owner:<dynamic-source>",
+      "target": "services.soil-service.routers.p4_workflow:router"
+    },
+    {
       "expression": "_tmp",
       "line": 145,
       "module": "services/supervisor-agent/router_registry.py",
@@ -3243,7 +3270,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "676198804519f9fce60a369c9e04524fff74e03282d215781f49f35199dd37a5",
+  "inventory_sha256": "d2f26c5797d31a3de81cf416047d5349f748b12a49ab85c3db6b7986c94756ac",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -4519,7 +4546,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 56,
+      "line": 58,
       "module": "services.sahool-platform.api.routers.irrigation_engineering",
       "node_id": "services.sahool-platform.api.routers.irrigation_engineering:router",
       "route_count": 12,
@@ -5409,7 +5436,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 21,
+      "line": 19,
       "module": "services.soil-service.routers.p1_products",
       "node_id": "services.soil-service.routers.p1_products:router",
       "route_count": 9,
@@ -5429,7 +5456,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 32,
+      "line": 33,
       "module": "services.soil-service.routers.p3_products",
       "node_id": "services.soil-service.routers.p3_products:router",
       "route_count": 10,
@@ -5439,7 +5466,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 12,
+      "line": 15,
       "module": "services.soil-service.routers.p4_workflow",
       "node_id": "services.soil-service.routers.p4_workflow:router",
       "route_count": 7,
@@ -5449,7 +5476,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 14,
+      "line": 16,
       "module": "services.soil-service.routers.p5_certification",
       "node_id": "services.soil-service.routers.p5_certification:router",
       "route_count": 5,
@@ -5644,7 +5671,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 75,
+  "unresolved_include_count": 78,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5809,7 +5836,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_crop_georag_point_pg.py",
-      "line": 116,
+      "line": 119,
       "module": "services.sahool-platform.tests.test_crop_georag_point_pg",
       "source": null,
       "target_expression": "crop_twin.router"
@@ -6189,6 +6216,30 @@
       "module": "services.soil-service.router_registry",
       "source": null,
       "target_expression": "_tmp"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/soil-service/test_soil_p1_spatial_ingest.py",
+      "line": 26,
+      "module": "services.soil-service.test_soil_p1_spatial_ingest",
+      "source": null,
+      "target_expression": "router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/soil-service/test_soil_p1_water_owner.py",
+      "line": 165,
+      "module": "services.soil-service.test_soil_p1_water_owner",
+      "source": null,
+      "target_expression": "router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/soil-service/test_soil_p4_action_owner.py",
+      "line": 29,
+      "module": "services.soil-service.test_soil_p4_action_owner",
+      "source": null,
+      "target_expression": "router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",

@@ -5,10 +5,66 @@ Tests: Sentinel Hub + Weather + WOFOST + Market MCP servers
 """
 
 import json
+import os
 from datetime import UTC, datetime, timedelta, timezone
+from urllib.parse import urlsplit
+from uuid import uuid4
 
 import pytest
 from httpx import AsyncClient
+
+from conftest import make_token
+
+
+@pytest.fixture
+def mock_jwt_token(request) -> str:
+    """Issue the minimal scope for the MCP server under test."""
+    scope = {
+        "TestSentinelHubMCP": "satellite:read",
+        "TestWeatherMCP": "weather:read",
+        "TestWOFOSTMCP": "crop:read",
+        "TestMarketMCP": "market:read",
+    }[request.cls.__name__]
+    return make_token(scope=scope)
+
+
+@pytest.fixture
+async def market_jwt_token():
+    """Seed known observations under an isolated local tenant for pricing assertions."""
+    dsn = os.getenv("MCP_TEST_MARKET_DSN")
+    if not dsn:
+        if os.getenv("MCP_TEST_MARKET_REQUIRED") == "1":
+            pytest.fail("MCP_TEST_MARKET_DSN is required for Market MCP certification")
+        pytest.skip("isolated MCP market database is required")
+    if urlsplit(dsn).hostname not in {"127.0.0.1", "::1", "localhost"}:
+        pytest.fail("MCP market test fixtures require a disposable loopback database")
+    import asyncpg
+
+    tenant = uuid4()
+    conn = await asyncpg.connect(dsn)
+    try:
+        async with conn.transaction():
+            assert await conn.fetchval(
+                """SELECT NOT (rolsuper OR rolbypassrls)
+                       AND row_security_active('public.market_price_history')
+                   FROM pg_roles WHERE rolname = current_user"""
+            ), "Market MCP fixtures require a restricted role with active RLS"
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", str(tenant))
+            await conn.execute(
+                """INSERT INTO market_price_history
+                    (tenant_id, category, market_location, price_usd, recorded_date)
+                    VALUES ($1, 'wheat', 'sanaa', 8, CURRENT_DATE - 1),
+                           ($1, 'wheat', 'sanaa', 12, CURRENT_DATE)""",
+                tenant,
+            )
+        yield make_token(tenant_id=str(tenant), scope="market:read")
+    finally:
+        try:
+            async with conn.transaction():
+                await conn.execute("SELECT set_config('app.current_tenant', $1, true)", str(tenant))
+                await conn.execute("DELETE FROM market_price_history WHERE tenant_id = $1", tenant)
+        finally:
+            await conn.close()
 
 
 @pytest.mark.mcp
@@ -34,7 +90,8 @@ class TestSentinelHubMCP:
 
         assert "fetch_sentinel2_l2a" in tool_names
         assert "fetch_sentinel1_grd" in tool_names
-        assert "compute_ndvi" in tool_names
+        assert "read_indicator_observation" in tool_names
+        assert "compute_ndvi" not in tool_names
 
         # Verify schemas exist
         for tool in tools:
@@ -159,8 +216,19 @@ class TestWeatherMCP:
     async def test_calculate_et0(
         self, http_client: AsyncClient, mock_jwt_token: str, mock_weather_data: dict
     ):
-        """TC-MCP-009: Hargreaves ET0 calculation returns numeric value."""
-        payload = {"name": "calculate_hargreaves_et0", "arguments": mock_weather_data}
+        """TC-MCP-009: delegated Hargreaves ET0 returns the canonical value."""
+        payload = {
+            "name": "calculate_hargreaves_et0",
+            "arguments": {
+                "lat": mock_weather_data["lat"],
+                "lon": mock_weather_data["lon"],
+                "date": "2026-05-18",
+                "t_min": mock_weather_data["tmin"],
+                "t_max": mock_weather_data["tmax"],
+                "solar_radiation": 19.0,
+                "wind_speed": 2.0,
+            },
+        }
         response = await http_client.post(
             "http://localhost:8092/v1/mcp/tools/call",
             json=payload,
@@ -191,16 +259,16 @@ class TestWOFOSTMCP:
         assert "run_wofost_simulation" in tool_names
         assert "get_crop_parameters" in tool_names
 
-    async def test_run_simulation(
+    async def test_run_simulation_refers_to_crop_owner(
         self, http_client: AsyncClient, mock_jwt_token: str, mock_field_data: dict
     ):
-        """TC-MCP-011: WOFOST simulation returns yield and harvest date."""
+        """TC-MCP-011: MCP declines simulation owned by agriai-engine."""
         payload = {
             "name": "run_wofost_simulation",
             "arguments": {
                 "crop": mock_field_data["crop"],
                 "planting_date": mock_field_data["planting_date"],
-                "soil_type": mock_field_data["soil_type"],
+                "soil_type": "medium",
             },
         }
         response = await http_client.post(
@@ -208,15 +276,8 @@ class TestWOFOSTMCP:
             json=payload,
             headers={"Authorization": f"Bearer {mock_jwt_token}"},
         )
-        assert response.status_code == 200
-        data = response.json()
-        content = json.loads(data["content"][0]["text"])
-        results = content.get("results", {})
-
-        assert "yield_kg_ha" in results
-        assert "harvest_date" in results
-        assert "total_water_mm" in results
-        assert results["yield_kg_ha"] > 0
+        assert response.status_code == 501
+        assert "agriai-engine" in response.json()["detail"]
 
     async def test_get_crop_parameters(self, http_client: AsyncClient, mock_jwt_token: str):
         """TC-MCP-012: Crop parameters are declined (501), never a hand-written table.
@@ -239,6 +300,14 @@ class TestWOFOSTMCP:
 class TestMarketMCP:
     """Tests for Market MCP Server (:8094)"""
 
+    @pytest.fixture
+    async def http_client(self, http_client):
+        if os.getenv("MCP_TEST_MARKET_REQUIRED") == "1":
+            async with AsyncClient(timeout=10.0, trust_env=False) as client:
+                yield client
+        else:
+            yield http_client
+
     async def test_list_tools(self, http_client: AsyncClient, mock_jwt_token: str):
         """TC-MCP-013: Market tool discovery."""
         response = await http_client.get(
@@ -253,7 +322,7 @@ class TestMarketMCP:
         assert "get_price_trend" in tool_names
 
     async def test_get_price(
-        self, http_client: AsyncClient, mock_jwt_token: str, mock_market_data: dict
+        self, http_client: AsyncClient, market_jwt_token: str, mock_market_data: dict
     ):
         """TC-MCP-014: Market price returns numeric value."""
         payload = {
@@ -263,13 +332,15 @@ class TestMarketMCP:
         response = await http_client.post(
             "http://localhost:8094/v1/mcp/tools/call",
             json=payload,
-            headers={"Authorization": f"Bearer {mock_jwt_token}"},
+            headers={"Authorization": f"Bearer {market_jwt_token}"},
         )
         assert response.status_code == 200
         data = response.json()
         content = json.loads(data["content"][0]["text"])
-        assert "price_yer_kg" in content
-        assert content["price_yer_kg"] > 0
+        assert content["price_usd"] == 10
+        assert content["currency"] == "USD"
+        assert content["unit"] is None
+        assert content["sample_count"] == 2
 
     async def test_create_contract_honestly_not_implemented(
         self, http_client: AsyncClient, mock_jwt_token: str, mock_field_data: dict
@@ -300,16 +371,17 @@ class TestMarketMCP:
         assert "agreed_price_yer_kg" not in response.text
         assert "total_contract_value_yer" not in response.text
 
-    async def test_price_trend(self, http_client: AsyncClient, mock_jwt_token: str):
-        """TC-MCP-016: Price trend returns 30-day data."""
+    async def test_price_trend(self, http_client: AsyncClient, market_jwt_token: str):
+        """TC-MCP-016: Recent price trend reports observed samples."""
         payload = {"name": "get_price_trend", "arguments": {"crop": "wheat", "market": "sanaa"}}
         response = await http_client.post(
             "http://localhost:8094/v1/mcp/tools/call",
             json=payload,
-            headers={"Authorization": f"Bearer {mock_jwt_token}"},
+            headers={"Authorization": f"Bearer {market_jwt_token}"},
         )
         assert response.status_code == 200
         data = response.json()
         content = json.loads(data["content"][0]["text"])
-        assert "trend_data" in content
-        assert len(content["trend_data"]) == 30
+        assert content["observation_count"] == 2
+        assert [entry["price_usd"] for entry in content["trend_data"]] == [12, 8]
+        assert content["historical_change_pct"] == 50

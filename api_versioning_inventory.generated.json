@@ -6761,7 +6761,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 66,
+    "line": 68,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/calculate",
     "handler": "calculate_engineering",
@@ -6770,7 +6770,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 77,
+    "line": 79,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/interactive-calculate",
     "handler": "calculate_interactive_engineering",
@@ -6779,7 +6779,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 90,
+    "line": 92,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/network-calculate",
     "handler": "calculate_network_engineering",
@@ -6788,7 +6788,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 115,
+    "line": 117,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/commissioning/certificates",
     "handler": "issue_commissioning_certificate",
@@ -6797,7 +6797,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 138,
+    "line": 140,
     "method": "GET",
     "path": "/api/v1/irrigation/engineering/commissioning/systems/{system_id}/current",
     "handler": "get_current_commissioning_certificate",
@@ -6806,7 +6806,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 157,
+    "line": 159,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/commissioning/authorize",
     "handler": "evaluate_execution_authorization",
@@ -6815,7 +6815,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 204,
+    "line": 206,
     "method": "GET",
     "path": "/api/v1/irrigation/engineering/manual-executions",
     "handler": "list_manual_executions",
@@ -6824,7 +6824,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 242,
+    "line": 244,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/manual-executions",
     "handler": "create_manual_execution",
@@ -6833,7 +6833,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 348,
+    "line": 350,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/manual-executions/{execution_id}/transition",
     "handler": "transition_manual_execution_endpoint",
@@ -6842,7 +6842,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 413,
+    "line": 436,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/manual-executions/{execution_id}/confirm",
     "handler": "confirm_manual_execution",
@@ -6851,7 +6851,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 506,
+    "line": 529,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/manual-executions/{execution_id}/verify",
     "handler": "verify_manual_execution",
@@ -6860,7 +6860,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_engineering.py",
-    "line": 612,
+    "line": 635,
     "method": "POST",
     "path": "/api/v1/irrigation/engineering/manual-executions/{execution_id}/reconcile",
     "handler": "reconcile_manual_execution_to_water_ledger",
@@ -9353,7 +9353,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p1_products.py",
-    "line": 36,
+    "line": 34,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/soilgrids-spatial",
     "handler": "ingest_soilgrids",
@@ -9362,7 +9362,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p1_products.py",
-    "line": 84,
+    "line": 74,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/sampling-plans",
     "handler": "create_plan",
@@ -9371,7 +9371,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p1_products.py",
-    "line": 101,
+    "line": 91,
     "method": "POST",
     "path": "/v1/soil/sampling-plans/{plan_id}/approve",
     "handler": "approve_plan",
@@ -9380,7 +9380,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p1_products.py",
-    "line": 115,
+    "line": 105,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/hydraulic-profile/rebuild",
     "handler": "rebuild_hydraulic",
@@ -9389,7 +9389,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p1_products.py",
-    "line": 130,
+    "line": 123,
     "method": "POST",
     "path": "/v1/soil/irrigation-water/samples",
     "handler": "water_sample",
@@ -9398,7 +9398,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p1_products.py",
-    "line": 143,
+    "line": 139,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/soilgrids-spatial",
     "handler": "current_soilgrids",
@@ -9407,7 +9407,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p1_products.py",
-    "line": 156,
+    "line": 158,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/sampling-plans/current",
     "handler": "current_sampling",
@@ -9416,7 +9416,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p1_products.py",
-    "line": 169,
+    "line": 171,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/hydraulic-profile",
     "handler": "current_hydraulic",
@@ -9425,7 +9425,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p1_products.py",
-    "line": 182,
+    "line": 187,
     "method": "GET",
     "path": "/v1/soil/irrigation-water/sources/{source_id}/profile",
     "handler": "current_water",
@@ -9506,7 +9506,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 69,
+    "line": 70,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/mobile-images/analyze",
     "handler": "mobile",
@@ -9515,7 +9515,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 87,
+    "line": 88,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/analog-estimate",
     "handler": "analog",
@@ -9524,7 +9524,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 113,
+    "line": 114,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/drainage-assessment",
     "handler": "drainage",
@@ -9533,7 +9533,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 133,
+    "line": 134,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/reclamation-assessment",
     "handler": "reclamation",
@@ -9542,7 +9542,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 179,
+    "line": 226,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/reclamation-economics",
     "handler": "economics",
@@ -9551,7 +9551,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 304,
+    "line": 351,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/mobile-images/latest",
     "handler": "get_mobile",
@@ -9560,7 +9560,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 311,
+    "line": 358,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/analog-estimate",
     "handler": "get_analog",
@@ -9569,7 +9569,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 318,
+    "line": 365,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/drainage-assessment",
     "handler": "get_drainage",
@@ -9578,7 +9578,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 325,
+    "line": 372,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/reclamation-assessment",
     "handler": "get_reclamation",
@@ -9587,7 +9587,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p3_products.py",
-    "line": 332,
+    "line": 379,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/reclamation-economics",
     "handler": "get_economics",
@@ -9596,7 +9596,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p4_workflow.py",
-    "line": 32,
+    "line": 36,
     "method": "GET",
     "path": "/v1/soil/action-policies",
     "handler": "policies",
@@ -9605,7 +9605,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p4_workflow.py",
-    "line": 38,
+    "line": 42,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/actions/{action_type}/evaluate",
     "handler": "evaluate",
@@ -9614,7 +9614,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p4_workflow.py",
-    "line": 51,
+    "line": 73,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/executions",
     "handler": "create_execution",
@@ -9623,7 +9623,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p4_workflow.py",
-    "line": 76,
+    "line": 97,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/verifications",
     "handler": "create_verification",
@@ -9632,7 +9632,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p4_workflow.py",
-    "line": 95,
+    "line": 115,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/outcomes",
     "handler": "create_outcome",
@@ -9641,7 +9641,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p4_workflow.py",
-    "line": 114,
+    "line": 133,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/learning-attributions",
     "handler": "create_learning",
@@ -9650,7 +9650,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p4_workflow.py",
-    "line": 139,
+    "line": 180,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/closed-loop",
     "handler": "closed_loop",
@@ -9659,7 +9659,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p5_certification.py",
-    "line": 34,
+    "line": 37,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/validations",
     "handler": "create_validation",
@@ -9668,7 +9668,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p5_certification.py",
-    "line": 58,
+    "line": 52,
     "method": "POST",
     "path": "/v1/soil/calibrations/build",
     "handler": "create_calibration",
@@ -9677,7 +9677,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p5_certification.py",
-    "line": 98,
+    "line": 124,
     "method": "POST",
     "path": "/v1/soil/calibrations/{calibration_id}/evaluate",
     "handler": "evaluate_calibration",
@@ -9686,7 +9686,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p5_certification.py",
-    "line": 109,
+    "line": 153,
     "method": "POST",
     "path": "/v1/soil/production-certifications",
     "handler": "create_certification",
@@ -9695,7 +9695,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p5_certification.py",
-    "line": 134,
+    "line": 178,
     "method": "POST",
     "path": "/v1/soil/learning-datasets",
     "handler": "create_learning_dataset",
