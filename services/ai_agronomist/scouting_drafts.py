@@ -46,7 +46,7 @@ from .agent_stores import (
     RedisApprovalStore,
     is_scoped_draft,
 )
-from .approval_authz import STATUS_RESUMED
+from .approval_authz import STATUS_RESUMED, read_approval
 
 _SCOUTING_TOOL = "create_scouting_task"
 router = APIRouter()
@@ -189,16 +189,6 @@ async def public_pending(
                 continue
         pending.append(public_approval(record, draft))
     return pending
-
-
-def read_approval(store: ApprovalStore, approval_id: str) -> dict[str, Any] | None:
-    try:
-        record = store.get(approval_id)
-    except Exception as exc:  # noqa: BLE001 — unconfirmed storage must fail closed
-        raise HTTPException(503, "approval_store_unavailable") from exc
-    if record is not None and not isinstance(record, dict):
-        raise HTTPException(503, "approval_store_unavailable")
-    return record
 
 
 def _create_request(

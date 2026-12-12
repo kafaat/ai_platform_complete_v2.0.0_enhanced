@@ -11,19 +11,12 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from shared.ai.rag_readiness import rag_operational_ready
-from shared.contracts.remote_sensing.scouting_draft import DraftApprovalRequest
 from shared.security.gateway_deps import require_authenticated_user, require_trusted_tenant
 from shared.tracing import configure_tracing
 
 from . import ai_generation, approval, scouting_drafts
 from .advisor_request import AdvisorQuery, AdvisorReplayKey, run_advisor_request
-from .agent_stores import (
-    SCOUTING_DRAFT_FIELDS,
-    build_advisor_request_store,
-    build_approval_store,
-    build_audit_store,
-    is_scoped_draft,
-)
+from .agent_stores import build_advisor_request_store, build_approval_store, build_audit_store
 from .ai_evidence_runtime import (
     FIELD_ID_PATTERN,  # noqa: F401 — compatibility export for callers of main
     _ai_context_memory_lines,  # noqa: F401 — إعادة تصدير (نمط main.X للراوترات/الحُرّاس)
@@ -45,11 +38,15 @@ from .ai_evidence_runtime import (
 )
 from .approval_authz import (
     STATUS_RESUMED,
+    approval_for_decision,
+    commit_decision,
+    read_approval,
     refuse_self_approval,
     require_approver_role,
     stamp_requester,
     visible_pending,
 )
+from .approval_authz import approved_resume_envelope as _approved_resume_envelope
 
 VERSION = "2026.2-e2e-runtime"
 RAG_BASE_URL = os.getenv("RAG_BASE_URL", "http://sahool-rag-retrieval:8000")
@@ -128,128 +125,11 @@ def _save_pending_approval(request: dict[str, Any]) -> None:
 
 
 def _commit_decision(decided: dict[str, Any], *, tenant: str) -> None:
-    """Atomic pending -> decided. Only one decision on a record ever wins.
-
-    A store failure is 503 and a lost race (or a record that changed since it was read) is 409,
-    both raised before any success audit is written.
-    """
-    try:
-        won = _APPROVAL_STORE.transition(
-            str(decided.get("id") or ""), tenant, approval.STATUS_PENDING, decided
-        )
-    except Exception as exc:  # noqa: BLE001 — any store error: the decision is not known to hold
-        raise HTTPException(503, "approval_store_unavailable") from exc
-    if not won:
-        raise HTTPException(409, "approval_state_changed")
-
-
-# D01 — الحقولُ التي يملكها **الخادم** وحدَه: لا تُدمَج من جسم الطلب أبداً.
-# الطلبُ يُسمّي أيَّ سجلٍّ يُقرَّر فيه (``id``) ولا يُسمّي شيئاً غيرَه.
-_SERVER_OWNED_APPROVAL_FIELDS = frozenset(
-    {
-        "id",
-        # The model's tool call id is recorded by the server at creation (tracing only).
-        "tool_call_id",
-        "tenant_id",
-        "tool",
-        "params",
-        "input_hash",
-        "capability",
-        "risk",
-        "actor",
-        "status",
-        "approver",
-        "decided_at",
-        "created_at",
-        # T11 — هويّةُ التدقيق وأختامُ القرار خادميّةٌ أيضاً: ``user_id``/``session_id`` كانت
-        # تُدمَج من الجسم فتصل سجلَّ تدقيق الاستئناف بهويّةٍ يختارها المتّصل.
-        "user_id",
-        "session_id",
-        # Who asked for the action: stamped server-side at creation (approval_authz).
-        "requested_by",
-        "decided_by",
-        "resumed_by",
-        "resumed_at",
-        "deny_reason",
-        "requested_at",
-        "result_summary",
-        *SCOUTING_DRAFT_FIELDS,
-    }
-)
+    commit_decision(_APPROVAL_STORE, decided, tenant=tenant)
 
 
 def _approval_for_decision(incoming: dict[str, Any], *, tenant: str) -> dict[str, Any]:
-    """السجلُّ الخادميُّ المملوكُ لهذا المستأجِر — أو 404 إن لم يكن له.
-
-    **العطلُ الذي وُجِد هذا لأجله (D01):** كانت الدالّةُ بلا ``tenant`` أصلاً، فـ:
-
-    ① **قرارٌ عابرُ المستأجِر** — مستأجِرٌ B يوافق على سجلّ A أو يرفضه، لأنّ القراءة
-      كانت بـ``id`` وحدَه ولا تُقارَن بمستأجِر السجلّ.
-    ② **سجلٌّ من العدم** — ``return dict(incoming)`` عند غياب المحفوظ يجعل جسمَ الطلب
-      نفسَه سجلَّ موافقة، فيُقرَّر في طلبٍ لم يُنشئه الخادمُ قطّ.
-    ③ **دمجٌ غيرُ مقيَّد** — ``saved.update(كلُّ قيمةٍ غير None)`` يسمح بإعادة ``denied``
-      إلى ``pending`` ثمّ الموافقة، وبتبديل ``params.field_id`` **مع بقاء ``input_hash``
-      القديم** — أي موافقةٌ على مدخلٍ غيرِ الذي وُوفِق عليه.
-
-    **والضابطان اللذان نجحا يبقيان:** هويّةُ المُوافِق من ``X-User-Id`` لا من الجسم،
-    والمظروفُ يُعلن ``executes_in_chat_runtime=false``. فالمُثبَتُ حاجبٌ **قبل** تفعيل
-    القدرة لا حادثٌ حيّ — ولذلك أُغلِق قبل أن تُنشَر الخدمة.
-
-    **والقراءةُ بـ(tenant, id) معاً:** لا «اقرأ ثمّ قارن» — فالمقارنةُ بعد القراءة تُسرّب
-    وجودَ السجلّ برسالةٍ مختلفة. والغائبُ وغيرُ المملوك يُعطيان **الجوابَ نفسَه**.
-    """
-    approval_id = str(incoming.get("id") or "")
-    if not approval_id:
-        raise HTTPException(422, "approval.id مطلوب — لا يُقرَّر في سجلٍّ بلا هويّة")
-    saved = scouting_drafts.read_approval(_APPROVAL_STORE, approval_id)
-    if not saved or str(saved.get("tenant_id") or "") != str(tenant):
-        # الجوابُ واحدٌ للغائب ولغير المملوك: التمييزُ بينهما يُسرّب وجودَ سجلّ غيرك.
-        raise HTTPException(404, "لا سجلَّ موافقةٍ بهذه الهويّة لهذا المستأجِر")
-    decided = dict(saved)
-    if is_scoped_draft(saved):
-        return decided
-    # الحقولُ الخادميّةُ تُقرأ من المحفوظ لا من الجسم. وما عداها (تعليقُ المُقرِّر مثلاً)
-    # يُدمَج — فالجسمُ يحمل رأيَ الإنسان لا حقيقةَ الطلب.
-    decided.update(
-        {
-            k: v
-            for k, v in incoming.items()
-            if v is not None and k not in _SERVER_OWNED_APPROVAL_FIELDS
-        }
-    )
-    return decided
-
-
-def _approved_resume_envelope(
-    decided: dict[str, Any], draft: DraftApprovalRequest | None = None
-) -> dict[str, Any]:
-    envelope: dict[str, Any] = {
-        "status": "approved_ready_for_domain_execution",
-        "tool": decided.get("tool"),
-        "approval_id": decided.get("id"),
-        "tenant_id": decided.get("tenant_id"),
-        "field_id": (decided.get("params") or {}).get("field_id")
-        if isinstance(decided.get("params"), dict)
-        else None,
-        "input_hash": decided.get("input_hash"),
-        "requires_domain_service": True,
-        "executes_in_chat_runtime": False,
-    }
-    if draft is not None:
-        envelope.update(
-            status="scouting_draft_pending_resume",
-            field_id=draft.scope.field_id,
-            scouting_draft=draft.scope.model_dump(mode="json"),
-            draft_only=True,
-        )
-        if decided.get("status") == STATUS_RESUMED:
-            envelope["status"] = "scouting_draft_ready_for_owner_persistence"
-            envelope["owner_request"] = {
-                "method": "POST",
-                "path": f"/api/v1/field-tasks/scouting-drafts/{draft.approval_id}/persist",
-                "body": {"input_hash": decided["input_hash"]},
-            }
-    return envelope
+    return approval_for_decision(_APPROVAL_STORE, incoming, tenant=tenant)
 
 
 class ApprovalDecisionRequest(BaseModel):
@@ -446,9 +326,7 @@ async def resume_approved_tool(
     this runtime still never executes the mutating tool itself
     (``executes_in_chat_runtime=False``). Unknown/not-approved ids fail closed.
     """
-    stored = await asyncio.to_thread(
-        scouting_drafts.read_approval, _APPROVAL_STORE, req.approval_id
-    )
+    stored = await asyncio.to_thread(read_approval, _APPROVAL_STORE, req.approval_id)
     # D01 — الاستئنافُ يخضع لملكيّة المستأجِر كالقرار سواءً بسواء: كان يقرأ بـ`id` وحدَه،
     # فيستأنف مستأجِرٌ مظروفَ موافقةٍ لغيره. والغائبُ وغيرُ المملوك جوابُهما واحد.
     if stored is None or str(stored.get("tenant_id") or "") != str(tenant):
