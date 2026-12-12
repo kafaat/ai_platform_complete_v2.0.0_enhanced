@@ -295,10 +295,24 @@ def test_scan_resolves_env_url_through_a_module_constant():
         "obj.renv_url",
         "v2env_url",
         "بenv_url",
+        "بِenv_url",
+        "x\u0301env_url",
+        "x٣env_url",
     ],
 )
 def test_scan_does_not_admit_functions_that_only_end_in_env_url(call: str):
+    # `بِenv_url` and `x\u0301env_url` end in a combining mark, which continues a Python name
+    # but is not `\w`: the `\w` lookbehind admitted both (review of #1821).
     assert generator.extract_env_names(f'{call}("NOT_AN_ENV_READ")') == set()
+    indirect = f'_VAR = "NOT_AN_ENV_READ"\nURL = {call}(_VAR, "https://x")\n'
+    assert generator.extract_env_names(indirect) == set()
+
+
+@pytest.mark.parametrize("prefix", ["", "\n", " ", "(", ".", "open_meteo_policy.", "[", ","])
+def test_scan_admits_env_url_after_anything_that_ends_a_name(prefix: str):
+    assert generator.extract_env_names(f'{prefix}env_url("OPEN_METEO_FORECAST_URL", "x")') == {
+        "OPEN_METEO_FORECAST_URL"
+    }
 
 
 @pytest.mark.parametrize(("service", "var"), _OPEN_METEO_URLS)
