@@ -364,6 +364,7 @@ def test_prescription_stays_review_required_and_not_machine_exportable(scenario,
     assert out["vra_prescription"]["requires_agronomist_review"] is True
     assert "agronomist_review" in out["readiness_gate"]["required_before_export"]
 
+
 def test_reopened_sample_keeps_approved_owner_evidence(monkeypatch):
     # W1-03: reopening a sample for another analyte does not withdraw its approved results.
     scenario = asyncio.run(_scenario(monkeypatch, approved_sample_status="result_received"))
