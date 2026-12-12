@@ -237,6 +237,17 @@ async def _scenario(
         user = UserSchema(
             user_id="advisor", tenant_id=tenant, role=UserRole.MANAGER, name_ar="مستشار"
         )
+        if approved_sample_status == "result_received":
+            from api import lab_store
+            from api.platform_runtime import tenant_connection
+
+            async with tenant_connection(user) as conn:
+                out["lab_context_soil"] = await lab_store.latest_soil_analysis(
+                    conn, tenant_id=tenant, field_id=lab_field
+                )
+                out["bare_context_soil"] = await lab_store.latest_soil_analysis(
+                    conn, tenant_id=tenant, field_id=bare_field
+                )
         if check_wire:
             await _check_wire_context(monkeypatch, user, lab_field)
             return out
@@ -371,3 +382,8 @@ def test_reopened_sample_keeps_approved_owner_evidence(monkeypatch):
     test_approved_owner_lab_reaches_the_prescription(scenario)
     test_prescription_carries_method_units_date_and_approval_ref(scenario)
     test_unapproved_and_other_tenant_results_are_not_used(scenario)
+    soil = scenario["lab_context_soil"]
+    assert soil["approved"] is True
+    assert soil["phosphorus_mg_kg"] == 12.0
+    assert soil["ph"] == 7.9
+    assert scenario["bare_context_soil"] is None
