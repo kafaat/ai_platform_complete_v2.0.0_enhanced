@@ -29,8 +29,11 @@ OK_PW = "Aa1!" + "x" * 68  # ٧٢ بايت تماماً — الحدّ المس�
 
 
 def _run(script: str) -> dict:
+    # عبر stdin لا `-c`: السكربت يحمل كلمة المرور العربيّة (هي الخاصّيّة المقيسة: محارف ≤ ١٢٨ وبايتات > ٧٢)،
+    # ووسائط سطر الأوامر تُرمَّز بترميز نظام الملفّات، وهو ASCII تحت خطوة ١٠ (`LC_ALL=C PYTHONUTF8=0`).
     proc = subprocess.run(
-        [sys.executable, "-c", script],
+        [sys.executable, "-"],
+        input=script,
         cwd=AUTH,
         env={
             **os.environ,

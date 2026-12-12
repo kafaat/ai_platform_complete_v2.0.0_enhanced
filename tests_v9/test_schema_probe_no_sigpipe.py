@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -41,9 +42,14 @@ def _run(block: str, rows: int) -> subprocess.CompletedProcess[str]:
         + ("\nfi\n" if "then" in block else "\n")
         + '\necho "FIRST=${first_missing}"\n'
     )
-    return subprocess.run(
-        [BASH, "-c", script], capture_output=True, text=True, encoding="utf-8", timeout=120
-    )
+    # من ملفّ لا `bash -c`: الكتلة المقتطَعة من المِسبار تحمل محارف غير ASCII (خطوط الإطار)،
+    # ووسائط سطر الأوامر تُرمَّز بترميز نظام الملفّات، وهو ASCII تحت خطوة ١٠ (`LC_ALL=C PYTHONUTF8=0`).
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "probe_block.sh"
+        path.write_text(script, encoding="utf-8")
+        return subprocess.run(
+            [BASH, str(path)], capture_output=True, text=True, encoding="utf-8", timeout=120
+        )
 
 
 def test_no_pipeline_into_head_in_the_probe():

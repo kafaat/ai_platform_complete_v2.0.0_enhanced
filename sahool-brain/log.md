@@ -11579,6 +11579,11 @@ The full local unit run exposed two additional test defects. The requirements co
 - **إضافة (نفس اليوم):** بعد دمج #1795 (`f09703f1`) أُضيفت شواهد فجوات المختبر غير الحاجبة من إيصال 1795-v3 إلى الفرع نفسه: R06 (افتراض صرف صريح لا يحلّ محلّ اعتماد التقييم المحفوظ، `services/soil-service/test_reclamation_economics_owner_link.py`)، وC5/C6/C8 (أعلام إخلاء المسؤولية وجودة المدخل في جدول `frontend/src/components/fieldview/SoilP3Evidence.test.ts`)، وC11 (عرض `soil-p3-drainage-cost-basis` في `SoilP3Economics.card.test.tsx`). كل منها يسقط بطفرته المقابلة ثم أعيد المصدر.
 - **إضافة (نفس اليوم، بعد دمج #1800):** دُمج `main` `d53c494d` في الفرع (تعارضات مولّدة فقط أُعيد توليدها). `AGRONOMIST-PENDING-APPROVALS-READ-NOT-ROLE-GATED-01` صار fixed بمصدر #1800 (`services/ai_agronomist/main.py:299`). وبملاحظة المستشفى المنخفضة: `test_failed_acknowledgement_releases_the_connection` يُبقي إطار ping بعد فشل `auth_ok` ويتحقق أن `sent == []` والإطار لم يُقرأ؛ طفرة `return`→`pass` بعد إغلاق 1011 صارت مقتولة.
 
+## 2026-12-12 — بقاء اختبارات الوحدة تحت لغة C (خطوة ١٠)
+
+- **المصدر:** إيصال المختبر 1802-v2 (lab #478)، وأُعيد إنتاجه على main `16f2e4bc`.
+- **العمل:** الفرع `claude/c-locale-unit-survival-20261212` يُصلح ٢٣ من ٣٨ حالة. التفصيل والباقي في `UNIT-TESTS-FAIL-UNDER-PREFLIGHT-STEP10-C-LOCALE-01`.
+- **القياس:** جناح الوحدة الكامل تحت `LC_ALL=C PYTHONUTF8=0`: ١٧ إخفاقًا قبل حذف المدخل من الأساس (١٥ open-meteo، والأساس، وdormancy البيئيّ) و٦٠ خطأ ssh-keygen البيئيّ. الملفّات الأحد عشر تحت UTF-8: ٥٥٦ نجاحًا.
 ## 2026-12-12 — سجل فترة انقطاع جلسة الجسر (9–12 ديسمبر)
 
 انقطعت جلسة الجسر بين مساء 9 ديسمبر وظهر 12 ديسمبر؛ هذا السطر يسجّل ما دُمج خلالها بمصادره، دون قياس جديد من الجسر.

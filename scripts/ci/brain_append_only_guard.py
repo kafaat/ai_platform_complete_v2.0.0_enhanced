@@ -259,9 +259,16 @@ def _git(*args: str, root: Path = ROOT) -> subprocess.CompletedProcess[bytes]:
 
     A graft file is switched off the same way (``_NO_GRAFT_FILE``): it rewrites parents, not
     objects, and one graft line made a shrinking commit a root with no pair to compare.
+
+    Arguments go to git as UTF-8 bytes, the encoding git stores paths in. Left as ``str``,
+    subprocess encodes them with the filesystem encoding, which is ASCII under a C locale with
+    UTF-8 mode off, and a non-ASCII budget target such as ``sahool-brain/\U0001f33e.md`` killed
+    the guard with ``UnicodeEncodeError`` before git ran. ``surrogateescape`` keeps a path that
+    was itself decoded with that handler byte-for-byte.
     """
     env = {**os.environ, "GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": _NO_GRAFT_FILE}
-    return subprocess.run(["git", *args], cwd=root, capture_output=True, env=env)
+    argv = [b"git", *(a.encode("utf-8", "surrogateescape") for a in args)]
+    return subprocess.run(argv, cwd=root, capture_output=True, env=env)
 
 
 def blob(ref: str, path: str, *, root: Path = ROOT) -> bytes | None:
