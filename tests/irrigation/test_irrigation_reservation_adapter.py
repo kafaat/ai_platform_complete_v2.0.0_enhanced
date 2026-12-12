@@ -61,6 +61,10 @@ class FakeConn:
     def is_in_transaction(self):
         return True
 
+    @asynccontextmanager
+    async def transaction(self):
+        yield
+
     @staticmethod
     def _head(sql: str) -> str:
         return sql.strip().split()[0].upper() if sql.strip() else ""

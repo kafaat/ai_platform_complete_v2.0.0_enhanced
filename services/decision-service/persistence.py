@@ -2074,7 +2074,7 @@ def _execution_plan_request_hash(
 
 def _authoritative_execution_plan(row: Any, *, replay: bool) -> dict[str, Any]:
     created_at = row["created_at"]
-    return {
+    result = {
         "status": "ok",
         "replay": replay,
         "authoritative": True,
@@ -2090,6 +2090,18 @@ def _authoritative_execution_plan(row: Any, *, replay: bool) -> dict[str, Any]:
         "plan_digest": row["request_hash"],
         "decision_value_digest": row["decision_value_digest"],
     }
+    if row.get("operation_type") == "manual_irrigation":
+        # Read back the owner's stored values, not the incoming plan request.
+        result["tenant_id"] = str(row["tenant_id"])
+        result["manual_plan_source"] = {
+            "operation_type": row["operation_type"],
+            "planned_start": _iso(row["planned_start"]),
+            "planned_end": _iso(row["planned_end"]),
+            "constraints": _jsonish(row["constraints"]),
+            "safety_conditions": _jsonish(row["safety_conditions"]),
+            "weather_window_reference": _jsonish(row["weather_window_reference"]),
+        }
+    return result
 
 
 async def create_execution_plan(
@@ -6514,9 +6526,9 @@ async def get_decision_agronomic_evidence(*, tenant_id: str, decision_id: str) -
                     ]
                     # the hash pinned ON the decision must match the manifest it points to —
                     # surface the comparison so tampering shows up in the UI, not just in triggers.
-                    manifest["hash_matches_decision"] = (
-                        d["feature_manifest_hash"] is None
-                        or d["feature_manifest_hash"] == manifest["content_hash"]
+                    manifest["hash_matches_decision"] = bool(
+                        d["feature_manifest_hash"]
+                        and d["feature_manifest_hash"] == manifest["content_hash"]
                     )
 
             vegetation = None
@@ -6552,6 +6564,8 @@ async def get_decision_agronomic_evidence(*, tenant_id: str, decision_id: str) -
                     and historical
                     and manifest
                     and manifest.get("entries") is not None
+                    and manifest["hash_matches_decision"]
+                    and (not d["vegetation_snapshot_id"] or vegetation is not None)
                 ),
             }
     finally:

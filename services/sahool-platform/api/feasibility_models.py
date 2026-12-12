@@ -525,6 +525,22 @@ def _network_plan_field_id(result: dict[str, Any]) -> str | None:
             fields.add(field)
     if len(fields) > 1:
         raise ValueError("a network plan must identify one declared field")
+    if "selected_machines" in result and "selected_pivots" in result:
+        machines = result["selected_machines"]
+        pivots = result["selected_pivots"]
+        # The producer emits the pivot alias as a subset of the same machine metrics.
+        # Legacy field-only payloads may omit system_type, so do not infer their type.
+        alias_mismatch = any(
+            pivot not in machines or pivot.get("system_type") not in (None, "center_pivot")
+            for pivot in pivots
+        )
+        missing_pivot = any(
+            machine not in pivots
+            for machine in machines
+            if machine.get("system_type") == "center_pivot"
+        )
+        if alias_mismatch or missing_pivot:
+            raise ValueError("selected_pivots: alias does not match selected_machines")
     return next(iter(fields), None)
 
 

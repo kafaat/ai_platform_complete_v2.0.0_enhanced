@@ -364,6 +364,7 @@ async def test_plan_source_retry_preserves_authoritative_id_and_typed_timestamps
         seen.append(args)
         if len(seen) == 1:
             raise RuntimeError("source persistence failed")
+        return "INSERT 0 1"
 
     conn.execute = execute
 
@@ -397,6 +398,17 @@ async def test_plan_source_retry_preserves_authoritative_id_and_typed_timestamps
         planned_end=value["valid_until"],
         constraints=constraints,
         idempotency_key="manual-plan:dec-1:review-1",
+    )
+    persisted.update(
+        tenant_id=TENANT,
+        manual_plan_source={
+            "operation_type": "manual_irrigation",
+            "planned_start": req.planned_start,
+            "planned_end": req.planned_end,
+            "constraints": dict(req.constraints),
+            "safety_conditions": dict(req.safety_conditions),
+            "weather_window_reference": req.weather_window_reference,
+        },
     )
     with pytest.raises(RuntimeError, match="persistence failed"):
         await decision_review.create_decision_execution_plan("dec-1", req, USER)

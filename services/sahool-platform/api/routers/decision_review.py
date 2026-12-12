@@ -252,15 +252,69 @@ async def create_decision_execution_plan(
                 detail="planned_start and planned_end are required for manual irrigation",
             )
         try:
-            planned_start, planned_end, target_depth, target_volume = (
-                manual_plan_window_and_quantities(
-                    req.planned_start, req.planned_end, c, plan_digest
-                )
+            requested = manual_plan_window_and_quantities(
+                req.planned_start, req.planned_end, c, plan_digest
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        source = result.get("manual_plan_source")
+        if not (
+            result.get("tenant_id") == str(user.tenant_id)
+            and isinstance(result.get("created_by"), str)
+            and bool(result["created_by"].strip())
+            and (result.get("replay") is True or result["created_by"] == str(user.user_id))
+            and isinstance(source, dict)
+            and source.get("operation_type") == req.operation_type.strip().lower()
+            and source.get("constraints") == c
+            and source.get("safety_conditions") == req.safety_conditions
+            and "weather_window_reference" in source
+            and source["weather_window_reference"] == req.weather_window_reference
+            and isinstance(source.get("planned_start"), str)
+            and isinstance(source.get("planned_end"), str)
+        ):
+            raise HTTPException(
+                status_code=503, detail="authoritative manual plan readback mismatch"
+            )
+        c = source["constraints"]
+        try:
+            stored = manual_plan_window_and_quantities(
+                source["planned_start"], source["planned_end"], c, plan_digest
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=503, detail="invalid authoritative manual plan window"
+            ) from exc
+        if stored != requested:
+            raise HTTPException(status_code=503, detail="authoritative manual plan window mismatch")
+        planned_start, planned_end, target_depth, target_volume = stored
+        source_args = (
+            str(user.tenant_id),
+            result["execution_plan_id"],
+            decision_id,
+            result["review_id"],
+            result["candidate_lineage_id"],
+            str(c["field_id"]),
+            str(c["season_id"]),
+            str(c["system_id"]),
+            target_depth,
+            target_volume,
+            c.get("nominal_flow_m3_h"),
+            planned_start,
+            planned_end,
+            str(c["water_truth_digest"]),
+            plan_digest,
+            json.dumps(
+                {
+                    "constraints": c,
+                    "safety_conditions": source["safety_conditions"],
+                    "weather_window_reference": source["weather_window_reference"],
+                },
+                default=str,
+            ),
+            str(result["created_by"]),
+        )
         async with tenant_connection(user) as conn:
-            await conn.execute(
+            inserted = await conn.execute(
                 """INSERT INTO irrigation_manual_execution_sources (
                        tenant_id, execution_plan_id, decision_id, review_id, candidate_lineage_id,
                        field_id, season_id, system_id, target_depth_mm, target_volume_m3,
@@ -268,31 +322,30 @@ async def create_decision_execution_plan(
                        plan_digest, source_payload, created_by
                    ) VALUES ($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17)
                    ON CONFLICT (tenant_id,execution_plan_id) DO NOTHING""",
-                str(user.tenant_id),
-                result["execution_plan_id"],
-                decision_id,
-                result["review_id"],
-                result["candidate_lineage_id"],
-                str(c["field_id"]),
-                str(c["season_id"]),
-                str(c["system_id"]),
-                target_depth,
-                target_volume,
-                c.get("nominal_flow_m3_h"),
-                planned_start,
-                planned_end,
-                str(c["water_truth_digest"]),
-                plan_digest,
-                json.dumps(
-                    {
-                        "constraints": c,
-                        "safety_conditions": req.safety_conditions,
-                        "weather_window_reference": req.weather_window_reference,
-                    },
-                    default=str,
-                ),
-                str(user.user_id),
+                *source_args,
             )
+            # The source is append-only. A retry may find a row created by an older
+            # producer; never report success unless it still matches the owner plan.
+            if inserted != "INSERT 0 1":
+                matched = await conn.fetchval(
+                    """SELECT EXISTS (
+                        SELECT 1 FROM irrigation_manual_execution_sources
+                        WHERE tenant_id=$1::uuid AND execution_plan_id=$2::text
+                          AND (decision_id, review_id, candidate_lineage_id, field_id,
+                               season_id, system_id, target_depth_mm, target_volume_m3,
+                               nominal_flow_m3_h, valid_from, valid_until, water_truth_digest,
+                               plan_digest, source_payload, created_by)
+                              IS NOT DISTINCT FROM
+                              ($3::text,$4::text,$5::text,$6::text,$7::text,$8::text,
+                               $9::numeric,$10::numeric,$11::numeric,$12::timestamptz,
+                               $13::timestamptz,$14::char(64),$15::char(64),$16::jsonb,$17::text)
+                    )""",
+                    *source_args,
+                )
+                if matched is not True:
+                    raise HTTPException(
+                        status_code=409, detail="authoritative manual execution source conflict"
+                    )
 
     return {
         "correlation_id": result.get("correlation_id"),

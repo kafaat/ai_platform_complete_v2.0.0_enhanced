@@ -252,6 +252,7 @@ def solve_hourly_energy_aware_mpc(
     target_depletion_fraction_of_raw: float = 0.5,
     yield_floor_preserved: bool | None = None,
     water_allocation: dict[str, Any] | None = None,
+    hourly_weather_product_digest: str | None = None,
 ) -> HourlyEnergyAwareMPCSchedule:
     """Build a governed hourly schedule using strict lexicographic priorities.
 
@@ -279,6 +280,11 @@ def solve_hourly_energy_aware_mpc(
         "soil_profile_digest": str(canonical_water_state.get("soil_profile_digest") or ""),
         "season_state_digest": str(canonical_water_state.get("season_state_digest") or ""),
     }
+    # Bind every consumed weather/energy hour, including hold and blocked schedules.
+    # The existing consumer recomputes the digest over the entire source_digests map.
+    source_digests["hourly_forecast_digest"] = _digest(hourly_forecast[:maximum_horizon_hours])
+    if hourly_weather_product_digest is not None:
+        source_digests["hourly_weather_product_digest"] = str(hourly_weather_product_digest)
     if not all(len(v) == 64 for v in source_digests.values()):
         reasons.append("COMPLETE_CANONICAL_SOURCE_DIGESTS_REQUIRED")
     if canonical_water_state.get("operational_eligible") is not True:
