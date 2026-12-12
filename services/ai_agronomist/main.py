@@ -261,18 +261,12 @@ async def list_pending_approvals(
     user_id: str = Depends(require_authenticated_user),
     x_user_role: str | None = Header(default=None, alias="X-User-Role"),
 ) -> dict[str, Any]:
-    """يسرد طلبات الموافقة المعلّقة للمستأجِر الحاليّ — قراءة فقط لكونسول الموافقات.
-
-    كان المخزن يملك ``list_pending()`` بلا نقطة تكشفه، فبقيت الموافقات مرئيّة فقط
-    داخل رسالة المحادثة التي أنشأتها. الترشيح بـ``tenant_id`` المسجَّل في الطلب نفسه
-    (build_approval_request) مقابل هويّة البوّابة الموثوقة — لا تسريب عبر المستأجِرين.
-    السجلّات القديمة بلا tenant_id تُستبعَد (fail-closed) بدل عرضها للجميع.
-    """
-    tenant_pending = [
-        rec
-        for rec in _APPROVAL_STORE.list_pending()
-        if str(rec.get("tenant_id") or "") == str(tenant)
-    ]
+    """يسرد الموافقات المعلّقة التي تسمح بها هويّة المستأجِر ودور المستخدم."""
+    try:
+        records = await asyncio.to_thread(_APPROVAL_STORE.list_pending)
+    except Exception as exc:  # noqa: BLE001 — any partial or failed queue read is unavailable
+        raise HTTPException(503, "approval_store_unavailable") from exc
+    tenant_pending = [rec for rec in records if str(rec.get("tenant_id") or "") == str(tenant)]
     # Approver roles see the tenant's queue; everyone else only what it requested (hybrid).
     pending = visible_pending(tenant_pending, user_id, x_user_role)
     return {"pending": pending, "count": len(pending)}

@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from threading import get_ident
 
+import httpx
 import pytest
 
 pytestmark = pytest.mark.unit
@@ -276,6 +278,26 @@ def test_no_role_reads_another_tenants_pending_request(client):
     _seed_pending_queue()
     for user, role in [("approver-1", "owner"), ("farmer-9", "farmer")]:
         assert "apr_foreign" not in _pending_ids(client, user, role)
+
+
+@pytest.mark.asyncio
+async def test_pending_approvals_reports_an_unavailable_redis_store(monkeypatch):
+    loop_thread = get_ident()
+    read_threads = []
+
+    class DisconnectedRedis:
+        def smembers(self, _key):
+            read_threads.append(get_ident())
+            raise ConnectionError("test approval store disconnected")
+
+    monkeypatch.setattr(M, "_APPROVAL_STORE", S.RedisApprovalStore(DisconnectedRedis()))
+    transport = httpx.ASGITransport(app=M.app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        response = await client.get("/v1/approvals/pending", headers=_hdr())
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "approval_store_unavailable"}
+    assert len(read_threads) == 1 and read_threads[0] != loop_thread
 
 
 def test_visible_pending_never_matches_an_empty_requester():
