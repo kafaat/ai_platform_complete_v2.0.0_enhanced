@@ -249,10 +249,43 @@ async def handle_delivered_message(raw: bytes, *, post_fn: PostFn) -> dict[str, 
     tenant_id = envelope.get("tenant_id")
     status, resp = await post_fn(tenant_id, body)
     if status in _SETTLED_STATUSES:
+        expected_state = (
+            "failure_notice" if event_type == "irrigation.reservation.dispatch_failed" else "received"
+        )
+        # HTTP success alone does not establish durable delivery. Bind the receipt to
+        # this tenant and event before acknowledging JetStream; otherwise retry.
+        if (
+            isinstance(tenant_id, str)
+            and bool(tenant_id.strip())
+            and isinstance(resp, dict)
+            and all(resp.get(flag) is True for flag in ("accepted", "authoritative", "persisted"))
+            and resp.get("tenant_id") == tenant_id
+            and resp.get("dispatch_state") == expected_state
+            and resp.get("status") in (expected_state, "duplicate")
+            and resp.get("replay") is (resp.get("status") == "duplicate")
+            and all(
+                isinstance(resp.get(key), str) and resp[key].strip()
+                for key in ("inbox_id", "receipt_id")
+            )
+            and all(
+                key in resp and resp[key] == body[key]
+                for key in (
+                    "source_event_id", "event_type", "evaluation_id",
+                    "execution_ref_type", "execution_ref_id",
+                )
+            )
+        ):
+            return {
+                "outcome": "delivered",
+                "status": status,
+                "source_event_id": body["source_event_id"],
+            }
+        logger.warning("dispatch relay: unverified inbox receipt for %s", body["source_event_id"])
         return {
-            "outcome": "delivered",
+            "outcome": "failed",
             "status": status,
             "source_event_id": body["source_event_id"],
+            "reason": "inbox_receipt_unverified",
         }
     # Non-2xx (incl. 503 mirror / SoR-off): not settled — surfaced for the caller to retry/log. The
     # sink's dedup makes a later redelivery safe. Never fulfilled here.
