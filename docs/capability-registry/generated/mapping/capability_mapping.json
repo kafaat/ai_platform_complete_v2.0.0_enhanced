@@ -32,7 +32,7 @@
       "raw": 3646
     },
     "test_dependency_files": 2233,
-    "test_dependency_edges": 6244,
+    "test_dependency_edges": 6245,
     "test_dependency_bounded_files": 1299,
     "test_dependency_unresolved_relations": 604
   },
@@ -28900,11 +28900,11 @@
           "score": 9
         },
         {
-          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:697",
+          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:732",
           "score": 9
         },
         {
-          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1276",
+          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1316",
           "score": 9
         }
       ],
@@ -31907,11 +31907,11 @@
           "score": 12
         },
         {
-          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:697",
+          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:732",
           "score": 12
         },
         {
-          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1276",
+          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1316",
           "score": 12
         },
         {
@@ -81528,6 +81528,11 @@
           "source": "services/ai_agronomist/tool_executor.py",
           "kind": "import",
           "line": 130
+        },
+        {
+          "source": "services/ai_agronomist/tool_loop.py",
+          "kind": "import",
+          "line": 150
         }
       ],
       "unresolved": []
@@ -81662,37 +81667,37 @@
         {
           "source": "services/ai_agronomist/__init__.py",
           "kind": "import",
-          "line": 24
+          "line": 26
         },
         {
           "source": "services/ai_agronomist/agent_stores.py",
           "kind": "import",
-          "line": 24
+          "line": 26
         },
         {
           "source": "services/ai_agronomist/approval_authz.py",
           "kind": "import",
-          "line": 25
+          "line": 27
         },
         {
           "source": "services/ai_agronomist/main.py",
           "kind": "import",
-          "line": 26
+          "line": 28
         },
         {
           "source": "services/ai_agronomist/main.py",
           "kind": "source_read",
-          "line": 163
+          "line": 165
         },
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
           "kind": "source_read",
-          "line": 77
+          "line": 79
         },
         {
           "source": "services/sahool-platform/core/authorization.py",
           "kind": "source_read",
-          "line": 80
+          "line": 82
         }
       ],
       "unresolved": []

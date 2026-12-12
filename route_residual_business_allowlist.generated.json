@@ -61,7 +61,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 282,
+      "line": 276,
       "method": "POST",
       "path": "/v1/approvals/approve",
       "function": "approve_tool_request"
@@ -69,7 +69,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 337,
+      "line": 331,
       "method": "POST",
       "path": "/v1/approvals/deny",
       "function": "deny_tool_request"
@@ -77,7 +77,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 385,
+      "line": 379,
       "method": "POST",
       "path": "/v1/approvals/resume",
       "function": "resume_approved_tool"
@@ -85,7 +85,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 457,
+      "line": 451,
       "method": "POST",
       "path": "/v1/prescription/export-preview",
       "function": "prescription_export_preview"
@@ -93,7 +93,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 581,
+      "line": 575,
       "method": "POST",
       "path": "/v1/query",
       "function": "query"
@@ -101,7 +101,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 599,
+      "line": 593,
       "method": "POST",
       "path": "/v1/chat",
       "function": "chat"
@@ -109,7 +109,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 617,
+      "line": 611,
       "method": "POST",
       "path": "/v1/explain",
       "function": "explain"
@@ -117,7 +117,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 635,
+      "line": 629,
       "method": "POST",
       "path": "/v1/recommend",
       "function": "recommend"

@@ -33,7 +33,7 @@
     "file": "services/ai_agronomist/main.py",
     "function": "readyz",
     "path": "/readyz",
-    "line": 530,
+    "line": 524,
     "has_status": true,
     "has_service": true,
     "has_ready_or_implemented": true,
