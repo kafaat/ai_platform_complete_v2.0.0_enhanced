@@ -10801,3 +10801,9 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** المراجعة المستقلة للمالك على #1752 (2026-12-09، المعرّف PR1752-CI-01 ورقعتها). `tests/architecture/test_phase1_assertion_oracles.py` يستورد مسارات المنصّة وتوليد PDF، ووظيفة `.github/workflows/capability-governance.yml` كانت تثبّت pytest وPyYAML وjsonschema فقط، فيفشل الاستيراد في CI مع نجاحه محلّيًا.
 - **الإصلاح:** رقعة المالك كما هي: `pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9` في الوظيفة نفسها.
 - **شرط القبول:** نجاح وظيفة capability-governance على رأس الحامل في Actions أو في إيصال بديل CI من المختبر يشغّل الأوامر نفسها.
+
+## SCOUTING-ANOMALY-TASK-SCOPE-MISMATCH-01 — استرداد مهمة كشف عبر نطاق مختلف
+
+- **الحالة:** fixed — إصلاح المصدر محليًا في `18ef1136`.
+- **المصدر:** كان استرداد التعارض في `services/vegetation-analysis-service/ground_verification_bridge.py` يقبل أي مرجع مهمة من رد `409`. كان استعلام المالك في `services/field-management-service/fm_scouting_tasks.py` يعيد المرجع عند تطابق المستأجر والشذوذ ولو اختلف الحقل أو الموسم.
+- **شرط القبول:** يعيد المفتاح الأصلي صفًا واحدًا. يُقبل استرداد صفٍ سابق بمفتاح مختلف عند تطابق نطاقه، ويُرفض ربط الصف عند اختلافه مع إبقاء حجز الشذوذ للمصالحة. الشواهد في `services/vegetation-analysis-service/test_ground_verification_bridge.py` و`tests_v9/test_field_task_scouting_anomaly_live_pg.py`.

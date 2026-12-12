@@ -11583,3 +11583,8 @@ The full local unit run exposed two additional test defects. The requirements co
 
 - على `1df5b3c0` أعاد فشل قراءة Redis الحالة `500` وحجب حجم حزمة السياق نتيجتَي حالة الحقل وتوليد التقرير. يحمل `913ee390` إصلاحي المصدر، مع 91 اختبارًا مركّزًا للموافقات و110 لأدوات الحقل. [اختبار الموافقات](../tests_v9/test_ai_approval_authz_roles.py) · [اختبار حمولة الحقل](../tests_v9/test_ai_advisor_readiness_and_field_binding.py)
 - تُحفظ القياسات القانونية وبصماتها ومصادرها في ملخصات الحقل والتقرير. يظل قبول النشر والمخرجات الزراعية مرتبطًا بأدلتهما التشغيلية. [عقد القبول](../docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md)
+
+## 2026-12-12 — نطاق استرداد مهام الكشف
+
+- أثبتت خمسة اختبارات انحدار على `fa3fd652` أن الجسر يقبل مرجع المهمة من رد تعارض بلا إثبات مطابق للنطاق. في `18ef1136` يقصر مالك المهام إعادة المرجع على الحقل والموسم المطابقين، ويتحقق الجسر من رمز التعارض والحقل والموسم والشذوذ قبل الربط. [اختبار الجسر](../services/vegetation-analysis-service/test_ground_verification_bridge.py) · [اختبار المالك على PostgreSQL](../tests_v9/test_field_task_scouting_anomaly_live_pg.py)
+- المسار الحالي ينشئ مهمة بحالة `pending`. تظل موافقة المستشار بحاجة إلى عقد مسودة يتحقق منه المالك ويربط الموافقة بإصدار الشذوذ. [حفظ المهمة](../services/field-management-service/fm_scouting_tasks.py) · [استئناف الموافقة](../services/ai_agronomist/main.py)
