@@ -218,6 +218,7 @@ async def _hourly_forecast(
 
     weather_by_hour = {str(item.get("hour")): item for item in product.get("hours") or []}
     output: list[dict[str, Any]] = []
+    previous_hour: datetime | None = None
     for window in windows:
         hour_raw = str(window.get("hour") or "")
         try:
@@ -226,12 +227,8 @@ async def _hourly_forecast(
             continue
         if hour.tzinfo is None:
             hour = hour.replace(tzinfo=UTC)
-        canonical_hour = (
-            hour.astimezone(UTC)
-            .replace(minute=0, second=0, microsecond=0)
-            .isoformat()
-            .replace("+00:00", "Z")
-        )
+        hour = hour.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+        canonical_hour = hour.isoformat().replace("+00:00", "Z")
         weather = weather_by_hour.get(canonical_hour)
         if weather is None:
             return [], {
@@ -240,6 +237,18 @@ async def _hourly_forecast(
                 "missing_hour": canonical_hour,
                 "content_digest": product.get("content_digest"),
             }
+        # Each joined row represents one full hour of crop demand and pump capacity.
+        # Counting rows alone would silently omit or double-count an interval.
+        if previous_hour is not None and hour != previous_hour + timedelta(hours=1):
+            expected_hour = previous_hour + timedelta(hours=1)
+            return [], {
+                "status": "blocked",
+                "reason": "hourly_weather_energy_horizon_not_contiguous",
+                "expected_hour": expected_hour.isoformat().replace("+00:00", "Z"),
+                "received_hour": canonical_hour,
+                "content_digest": product.get("content_digest"),
+            }
+        previous_hour = hour
         # A denied hour still contributes weather demand but cannot supply pump power.
         # Never infer permission from the loads that the pump requires.
         operational = window.get("operational", True) is True

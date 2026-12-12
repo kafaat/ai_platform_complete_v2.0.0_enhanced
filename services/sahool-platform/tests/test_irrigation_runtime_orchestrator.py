@@ -1011,3 +1011,63 @@ async def test_expected_season_mismatch_stops_before_persist(monkeypatch, expect
     assert result["execution_allowed"] is False
     persist.assert_not_awaited()
     assert conn.executed == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("offsets", "blocked"),
+    [([0, 2, 3], True), ([0, 0, 1], True), ([1, 0, 2], True), ([0, 1, 2], False)],
+    ids=["missing-hour", "duplicate-hour", "reordered-hour", "complete-midnight"],
+)
+async def test_weather_energy_join_requires_contiguous_horizon(monkeypatch, offsets, blocked):
+    start = datetime(2026, 12, 12, 23, tzinfo=UTC)
+    hours = [(start + timedelta(hours=i)).isoformat().replace("+00:00", "Z") for i in offsets]
+    weather = {
+        "status": "verified",
+        "quality_status": "provider_native",
+        "content_digest": D,
+        "hours": [
+            {
+                "hour": hour,
+                "et0_mm": 0.25,
+                "kc": 1.0,
+                "etc_mm": 0.25,
+                "effective_rain_mm": 0.0,
+                "net_crop_demand_mm": 0.25,
+                "content_digest": D,
+            }
+            for hour in hours
+        ],
+    }
+    windows = [
+        {
+            "hour": hour,
+            "operational": i != 1,
+            "maximum_available_power_kw": 80.0,
+            "maximum_starting_kva": 100.0,
+            "permitted_load_ids": ["pump"] if i != 1 else [],
+        }
+        for i, hour in enumerate(hours)
+    ]
+    monkeypatch.setattr(mod, "get_hourly_etc_product", AsyncMock(return_value=weather))
+    joined, product = await mod._hourly_forecast(
+        tenant_id="synthetic",
+        field_id="pivot-a",
+        water_state={
+            "forecast": [{"date": "2026-12-12", "kc": 1.0}, {"date": "2026-12-13", "kc": 1.0}],
+            "evidence": {"location": {"lat": 15.0, "lon": 44.0}},
+        },
+        capability={"hourly_operating_windows": windows},
+        horizon_hours=3,
+        conn=None,
+    )
+    if blocked:
+        assert joined == []
+        assert product["status"] == "blocked"
+        assert product["reason"] == "hourly_weather_energy_horizon_not_contiguous"
+        assert product["content_digest"] == D
+    else:
+        assert [row["hour"] for row in joined] == hours
+        assert joined[1]["etc_mm"] == 0.25
+        assert joined[1]["maximum_available_power_kw"] == 0.0
+        assert product == weather
