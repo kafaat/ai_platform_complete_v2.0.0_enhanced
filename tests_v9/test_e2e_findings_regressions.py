@@ -134,10 +134,11 @@ def test_geometry_revert_decodes_jsonb_strings_before_guarding():
     )
     rendered = ast.unparse(fn)
     assert "isinstance(raw_geometry, str)" in rendered
-    assert "json.loads(raw_geometry)" in rendered
-    assert rendered.index("json.loads(raw_geometry)") < rendered.index(
-        "guard_field_geometry(raw_geometry)"
-    )
+    calls = [node for node in ast.walk(fn) if isinstance(node, ast.Call)]
+    decoded = next(call for call in calls if ast.unparse(call) == "json.loads(raw_geometry)")
+    [guard] = [call for call in calls if ast.unparse(call.func) == "guard_field_geometry"]
+    assert ast.unparse(guard.args[0]) == "raw_geometry"
+    assert decoded.lineno < guard.lineno
     assert "stored_geometry_invalid" in rendered
 
 
