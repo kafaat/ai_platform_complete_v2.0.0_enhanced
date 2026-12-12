@@ -50,6 +50,7 @@ YEMEN_BBOX = {
     "min_lng": 41.0,  # غرب — البحر الأحمر
     "max_lng": 55.0,  # شرق — حدود عُمان
 }
+_YEMEN_NAMES = frozenset({"ye", "yem", "yemen", "يمن", "اليمن"})
 
 # UTM zones لليمن (للـSentinel-2)
 YEMEN_UTM_ZONES = {37, 38, 39}  # zones N (شمال خطّ الاستواء)
@@ -400,6 +401,8 @@ def _validate_multipolygon_geometry(
     rings: list[list[tuple[float, float]]],
     declared_crs: str | None,
     holes_area_ha: float = 0.0,
+    *,
+    country: str | None = None,
 ) -> GeometryValidation:
     issues: list[ValidationIssue] = []
     crs_issue = validate_crs(declared_crs)
@@ -419,7 +422,7 @@ def _validate_multipolygon_geometry(
     bboxes: list[dict[str, float]] = []
     for idx, ring in enumerate(rings):
         validation = validate_field_geometry(
-            {"type": "Polygon", "coordinates": [ring]}, declared_crs=None
+            {"type": "Polygon", "coordinates": [ring]}, country=country
         )
         for issue in validation.issues:
             issues.append(
@@ -462,9 +465,55 @@ def _validate_multipolygon_geometry(
     )
 
 
+def _within_yemen_bbox(*, min_lat: float, max_lat: float, min_lng: float, max_lng: float) -> bool:
+    return (
+        YEMEN_BBOX["min_lat"] <= min_lat <= max_lat <= YEMEN_BBOX["max_lat"]
+        and YEMEN_BBOX["min_lng"] <= min_lng <= max_lng <= YEMEN_BBOX["max_lng"]
+    )
+
+
+def _yemen_coordinate_issue(bbox: dict[str, float], country: str | None) -> ValidationIssue | None:
+    if _within_yemen_bbox(**bbox):
+        return None
+
+    # GeoJSON is lon/lat. A valid polygon abroad can occupy the same numeric range
+    # as a swapped Yemen polygon, so a rejection requires an intended country.
+    if (
+        country
+        and country.strip().casefold() in _YEMEN_NAMES
+        and _within_yemen_bbox(
+            min_lat=bbox["min_lng"],
+            max_lat=bbox["max_lng"],
+            min_lng=bbox["min_lat"],
+            max_lng=bbox["max_lat"],
+        )
+    ):
+        return ValidationIssue(
+            severity=ValidationSeverity.ERROR,
+            code="reversed_coordinate_order",
+            message_ar="يبدو أن ترتيب إحداثيات حدود الحقل في اليمن معكوس.",
+            message_en="The Yemen field boundary appears to have its coordinate axes reversed.",
+            hint="رتّب كل نقطة في GeoJSON بصيغة [خط الطول، خط العرض].",
+        )
+
+    return ValidationIssue(
+        severity=ValidationSeverity.WARNING,
+        code="outside_yemen_bbox",
+        message_ar=(
+            f"الـpolygon خارج حدود اليمن المعتادة "
+            f"(lat {bbox['min_lat']:.2f}-{bbox['max_lat']:.2f}, "
+            f"lng {bbox['min_lng']:.2f}-{bbox['max_lng']:.2f}). "
+            "تأكّد من الإحداثيّات."
+        ),
+        message_en="Polygon outside Yemen bbox. Check coordinates.",
+    )
+
+
 def validate_field_geometry(
     geojson: dict[str, Any],
     declared_crs: str | None = None,
+    *,
+    country: str | None = None,
 ) -> GeometryValidation:
     """
     التحقّق الشامل من geometry حقل.
@@ -472,6 +521,7 @@ def validate_field_geometry(
     Args:
         geojson: GeoJSON-shaped dict (Polygon, Feature, FeatureCollection, or {type:Polygon, coordinates:[[...]]})
         declared_crs: optional CRS string لو الـclient أرسلها
+        country: intended country, when known independently of the submitted coordinates
 
     Returns:
         GeometryValidation مع كل الـissues + computed_area_ha + bbox
@@ -497,7 +547,7 @@ def validate_field_geometry(
             gtype = (geojson.get("geometry") or {}).get("type")
         if gtype in {"MultiPolygon", "FeatureCollection"} and rings and len(rings) > 1:
             multi = _validate_multipolygon_geometry(
-                rings, declared_crs, polygonal_hole_area_ha(geojson)
+                rings, declared_crs, polygonal_hole_area_ha(geojson), country=country
             )
             if embedded_issues:
                 return GeometryValidation(valid=False, issues=[*embedded_issues, *multi.issues])
@@ -577,25 +627,9 @@ def validate_field_geometry(
 
     # ٧. حساب الـbbox + تحقّق أنّه داخل اليمن
     bbox = compute_bbox(coords)
-    if not (
-        YEMEN_BBOX["min_lat"] <= bbox["min_lat"]
-        and bbox["max_lat"] <= YEMEN_BBOX["max_lat"]
-        and YEMEN_BBOX["min_lng"] <= bbox["min_lng"]
-        and bbox["max_lng"] <= YEMEN_BBOX["max_lng"]
-    ):
-        issues.append(
-            ValidationIssue(
-                severity=ValidationSeverity.WARNING,
-                code="outside_yemen_bbox",
-                message_ar=(
-                    f"الـpolygon خارج حدود اليمن المعتادة "
-                    f"(lat {bbox['min_lat']:.2f}-{bbox['max_lat']:.2f}, "
-                    f"lng {bbox['min_lng']:.2f}-{bbox['max_lng']:.2f}). "
-                    "تأكّد من الإحداثيّات."
-                ),
-                message_en="Polygon outside Yemen bbox. Check coordinates.",
-            )
-        )
+    location_issue = _yemen_coordinate_issue(bbox, country)
+    if location_issue:
+        issues.append(location_issue)
 
     # ٧ب. عبور خطّ التاريخ: الـbbox والمركز (منتصف الـbbox) وفحص التقاطع المستوي كلّها
     # تفترض عدم الالتفاف — نرفض بسببٍ مُسمّى بدل «مساحة كبيرة» مُضلِّلة أو مركز عند lon≈0.

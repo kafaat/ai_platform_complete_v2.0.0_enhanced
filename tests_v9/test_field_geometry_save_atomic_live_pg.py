@@ -299,6 +299,48 @@ def test_a_refused_history_insert_fails_the_revert_instead_of_dropping_it(monkey
     _run(case)
 
 
+def test_geometry_patch_and_revert_reject_reversed_axes_for_a_stored_yemen_field(monkeypatch):
+    from fastapi import BackgroundTasks, HTTPException
+
+    main, fields = _platform()
+
+    async def case(live):
+        monkeypatch.setattr(main, "_DB_POOL", live.pool)
+        user = _user(live.tenant_a)
+        await live.owner.execute(
+            "UPDATE fields SET country = 'YE' WHERE field_id = $1", live.field_id
+        )
+        reversed_geometry = {
+            "type": "Polygon",
+            "coordinates": [[[lat, lon] for lon, lat in _ring(ORIGINAL)]],
+        }
+        legacy_revision = await fields.save_field_geometry_revision(
+            live.owner,
+            tenant_id=live.tenant_a,
+            field_id=live.field_id,
+            geometry=reversed_geometry,
+            changed_by=None,
+            reason="historical_test_boundary",
+            source="test",
+        )
+        before = await live.field_state(), await live.history()
+
+        with pytest.raises(HTTPException) as patch_error:
+            await _patch(fields, live, user, reversed_geometry)
+        assert patch_error.value.status_code == 422
+        assert "reversed_coordinate_order" in patch_error.value.detail["issues"]
+
+        with pytest.raises(HTTPException) as revert_error:
+            await fields.revert_field_geometry(
+                live.field_id, legacy_revision, BackgroundTasks(), user=user
+            )
+        assert revert_error.value.status_code == 409
+        assert revert_error.value.detail == "stored_geometry_invalid"
+        assert (await live.field_state(), await live.history()) == before
+
+    _run(case)
+
+
 # ── create and merge: the same refusal fails the whole write ─────────────────
 # Review follow-up on #1447: create goes through ``_insert_field_within_tx`` directly, and merge
 # inserts the merged field (with its history row) before it deletes the sources. A refused history
