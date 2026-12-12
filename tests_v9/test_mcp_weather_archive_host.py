@@ -60,7 +60,8 @@ def _env_default(path: Path, env_name: str) -> str | None:
         if not (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "getenv"
+            # ``open_meteo_policy.env_url`` reads the variable independently of the locale.
+            and node.func.attr in {"getenv", "env_url"}
             and len(node.args) == 2
             and isinstance(node.args[0], ast.Constant)
             and node.args[0].value == env_name

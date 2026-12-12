@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import importlib.util
 import logging
+import os
 import re
 import sys
 from datetime import date
@@ -101,6 +102,19 @@ def _load_wofost_engine():
     return engine
 
 
+def _setenv_as_delivered(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
+    """Set a variable the way a process environment carries it: as UTF-8 bytes.
+
+    ``monkeypatch.setenv`` encodes with the filesystem encoding, which is ASCII under step 10
+    of the pre-push protocol (``LC_ALL=C PYTHONUTF8=0``), so a host with a non-ASCII dot raised
+    ``UnicodeEncodeError`` in the fixture before any caller ran. Written to ``os.environb``,
+    the value reaches the callers exactly as a deployment's would under that locale, and
+    ``open_meteo_policy.env_url`` must recover the written host from it. Under a UTF-8 locale
+    this is the same as ``setenv``.
+    """
+    monkeypatch.setitem(os.environb, name.encode("ascii"), value.encode("utf-8"))
+
+
 # ─── Request drivers: one per caller, each through its own request function ──
 
 
@@ -120,19 +134,19 @@ async def _drive_platform(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
 
 async def _drive_mcp(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     ws = _load_mcp_weather_server()
-    monkeypatch.setenv("OPEN_METEO_FORECAST_URL", url)
+    _setenv_as_delivered(monkeypatch, "OPEN_METEO_FORECAST_URL", url)
     await ws._execute("get_weather_forecast", {"lat": 15.3, "lon": 44.2, "days": 1})
 
 
 async def _drive_wofost(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     eng = _load_wofost_engine()
-    monkeypatch.setenv("OPEN_METEO_ARCHIVE_URL", url)
+    _setenv_as_delivered(monkeypatch, "OPEN_METEO_ARCHIVE_URL", url)
     await eng.fetch_weather_real(15.3, 44.2, date(2024, 1, 1), date(2024, 1, 1))
 
 
 async def _drive_mcp_archive(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     ws = _load_mcp_weather_server()
-    monkeypatch.setenv("OPEN_METEO_ARCHIVE_URL", url)
+    _setenv_as_delivered(monkeypatch, "OPEN_METEO_ARCHIVE_URL", url)
     await ws._execute(
         "get_historical_weather",
         {"lat": 15.3, "lon": 44.2, "start_date": "2024-01-01", "end_date": "2024-01-02"},
@@ -408,3 +422,153 @@ def test_api_key_may_be_sent_only_to_an_https_customer_host(url: str, expected: 
     from shared import open_meteo_policy
 
     assert open_meteo_policy.api_key_may_be_sent(url) is expected
+
+
+# ─── The URL variables read the same under every locale ────────────────────
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "https://customer-api.open-meteo.com/v1/forecast",
+        "https://customer-api.open-meteo\u3002com/v1/forecast",
+        "https://api.open-meteo\uff0ecom/v1/forecast",
+        "https://api.open-meteo\uff61com/v1/forecast",
+    ],
+)
+def test_env_url_returns_the_written_url_whatever_the_locale(
+    written: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from shared import open_meteo_policy
+
+    _setenv_as_delivered(monkeypatch, "OPEN_METEO_FORECAST_URL", written)
+    assert open_meteo_policy.env_url("OPEN_METEO_FORECAST_URL", "unused") == written
+
+
+def test_env_url_falls_back_only_when_the_variable_is_absent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from shared import open_meteo_policy
+
+    monkeypatch.delitem(os.environb, b"OPEN_METEO_FORECAST_URL", raising=False)
+    assert open_meteo_policy.env_url("OPEN_METEO_FORECAST_URL", "fallback") == "fallback"
+    monkeypatch.setitem(os.environb, b"OPEN_METEO_FORECAST_URL", b"")
+    assert open_meteo_policy.env_url("OPEN_METEO_FORECAST_URL", "fallback") == ""
+
+
+def test_env_url_keeps_bytes_that_are_not_utf8_escaped(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Undecodable bytes are not guessed into a host: they stay escaped and are refused."""
+    from shared import open_meteo_policy
+
+    monkeypatch.setitem(os.environb, b"OPEN_METEO_FORECAST_URL", b"https://api.open-meteo\xffcom/")
+    assert open_meteo_policy.env_url("OPEN_METEO_FORECAST_URL", "unused") == (
+        "https://api.open-meteo\udcffcom/"
+    )
+
+
+# ─── Every Open-Meteo URL reader goes through env_url ──────────────────────
+#
+# The drivers above hand weather-service and the platform connector a URL directly, and
+# set only OPEN_METEO_FORECAST_URL for the MCP server, so reverting three of the switched
+# readers to os.getenv stayed green under both locales (review of #1820). These hold each
+# reader: by source, so a reader cannot drift back to getenv, and by behaviour, through
+# the module constant each one computes at import.
+
+_URL_READERS = {
+    "services/mcp_servers/weather_server.py": {
+        "OPEN_METEO_BASE_URL",
+        "OPEN_METEO_FORECAST_URL",
+        "OPEN_METEO_ARCHIVE_URL",
+    },
+    "shared/wofost/engine.py": {"OPEN_METEO_ARCHIVE_URL"},
+    "services/weather-service/open_meteo.py": {"OPEN_METEO_FORECAST_URL", "OPEN_METEO_ARCHIVE_URL"},
+    "services/sahool-platform/api/connectors/openmeteo.py": {
+        "OPEN_METEO_FORECAST_URL",
+        "OPEN_METEO_ARCHIVE_URL",
+        "OPEN_METEO_GEOCODING_URL",
+    },
+}
+_URL_VAR = re.compile(r"OPEN_METEO_\w*URL")
+
+
+def _url_reads(rel: str) -> dict[str, set[str]]:
+    import ast
+
+    tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
+    reads: dict[str, set[str]] = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not node.args:
+            continue
+        first = node.args[0]
+        if not (isinstance(first, ast.Constant) and isinstance(first.value, str)):
+            continue
+        if not _URL_VAR.fullmatch(first.value):
+            continue
+        func = node.func
+        name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "?")
+        reads.setdefault(name, set()).add(first.value)
+    return reads
+
+
+@pytest.mark.parametrize("rel", sorted(_URL_READERS))
+def test_every_open_meteo_url_variable_is_read_through_env_url(rel: str) -> None:
+    reads = _url_reads(rel)
+    assert reads.get("env_url", set()) == _URL_READERS[rel], reads
+    other = {name: names for name, names in reads.items() if name != "env_url"}
+    assert not other, f"{rel} reads an Open-Meteo URL outside env_url: {other}"
+
+
+_WRITTEN_HOST = "https://api.open-meteo｡com/v1"
+
+
+def _fresh(name: str, path: Path, monkeypatch: pytest.MonkeyPatch):
+    """A second copy of a reader, executed now, so its import-time constants see this env.
+
+    Registered in ``sys.modules`` for the duration of the test (dataclasses look their module
+    up there) and removed afterwards, so the copy never shadows the production module.
+    """
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, name, module)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_weather_service_constants_hold_the_written_urls(monkeypatch: pytest.MonkeyPatch) -> None:
+    _setenv_as_delivered(monkeypatch, "OPEN_METEO_FORECAST_URL", f"{_WRITTEN_HOST}/forecast")
+    _setenv_as_delivered(monkeypatch, "OPEN_METEO_ARCHIVE_URL", f"{_WRITTEN_HOST}/archive")
+    mod = _fresh(
+        "sahool_test_open_meteo_locale_weather_service",
+        ROOT / "services" / "weather-service" / "open_meteo.py",
+        monkeypatch,
+    )
+    assert mod.FORECAST_URL == f"{_WRITTEN_HOST}/forecast"
+    assert mod.ARCHIVE_URL == f"{_WRITTEN_HOST}/archive"
+
+
+def test_platform_connector_constants_hold_the_written_urls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _load_platform_connector()  # the package and its dependencies, from production paths
+    for var, tail in (
+        ("OPEN_METEO_FORECAST_URL", "forecast"),
+        ("OPEN_METEO_ARCHIVE_URL", "archive"),
+        ("OPEN_METEO_GEOCODING_URL", "search"),
+    ):
+        _setenv_as_delivered(monkeypatch, var, f"{_WRITTEN_HOST}/{tail}")
+    import api.connectors.openmeteo as om
+
+    mod = _fresh("api.connectors.sahool_test_openmeteo_locale", Path(om.__file__), monkeypatch)
+    assert mod.FORECAST_URL == f"{_WRITTEN_HOST}/forecast"
+    assert mod.HISTORICAL_URL == f"{_WRITTEN_HOST}/archive"
+    assert mod.GEOCODING_URL == f"{_WRITTEN_HOST}/search"
+
+
+def test_mcp_base_url_holds_the_written_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = _load_mcp_weather_server()
+    _setenv_as_delivered(monkeypatch, "OPEN_METEO_BASE_URL", _WRITTEN_HOST)
+    monkeypatch.delitem(os.environb, b"OPEN_METEO_FORECAST_URL", raising=False)
+    mod = _fresh("sahool_test_mcp_weather_server_locale", Path(ws.__file__), monkeypatch)
+    assert mod.OPEN_METEO_URL == _WRITTEN_HOST
+    assert mod._open_meteo_forecast_url() == f"{_WRITTEN_HOST}/forecast"

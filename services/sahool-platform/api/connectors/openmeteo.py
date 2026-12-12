@@ -206,11 +206,13 @@ def _daily_at(daily: dict, key: str, i: int, default):
 
 # ─── Endpoints (مأخوذة من open-meteo.com docs) ────────────────────
 
-FORECAST_URL = os.getenv("OPEN_METEO_FORECAST_URL", "https://api.open-meteo.com/v1/forecast")
-HISTORICAL_URL = os.getenv(
+FORECAST_URL = open_meteo_policy.env_url(
+    "OPEN_METEO_FORECAST_URL", "https://api.open-meteo.com/v1/forecast"
+)
+HISTORICAL_URL = open_meteo_policy.env_url(
     "OPEN_METEO_ARCHIVE_URL", "https://archive-api.open-meteo.com/v1/archive"
 )
-GEOCODING_URL = os.getenv(
+GEOCODING_URL = open_meteo_policy.env_url(
     "OPEN_METEO_GEOCODING_URL", "https://geocoding-api.open-meteo.com/v1/search"
 )
 

@@ -42,7 +42,14 @@ ROUTE_RE = re.compile(
     r"(?:@\w+\.)?(?:get|post|put|patch|delete|api_route)\(\s*[rubf]*[\"'](/[^\"']*)[\"']",
     re.I,
 )
-ENV_CALL_RE = re.compile(r"(?:os\.getenv|os\.environ\.get|getenv)\(\s*[\"']([A-Z][A-Z0-9_]+)[\"']")
+# The read calls the scan recognises. `env_url` is `shared/open_meteo_policy.env_url`, the
+# locale-independent reader of the Open-Meteo URL variables
+# (UNIT-TESTS-FAIL-UNDER-PREFLIGHT-STEP10-C-LOCALE-01). Moving the readers onto it without
+# listing it here made the regeneration drop OPEN_METEO_*_URL from three service contracts
+# while --check stayed green: the same blindness RUNTIME-CONTRACT-INDIRECT-ENV-01 below
+# describes. The lookbehind keeps `get_env_url(` and `_env_url(` out.
+ENV_READ_CALL = r"(?:os\.getenv|os\.environ\.get|getenv|(?<![\w])env_url)"
+ENV_CALL_RE = re.compile(ENV_READ_CALL + r"\(\s*[\"']([A-Z][A-Z0-9_]+)[\"']")
 ENV_INDEX_RE = re.compile(r"os\.environ\[\s*[\"']([A-Z][A-Z0-9_]+)[\"']\s*\]")
 # A variable read through a module constant is still a variable. The two regexes above
 # only see a *literal* inside the call, so `os.getenv(_CLOUD_POLICY_ENV, "strict")` was
@@ -51,9 +58,7 @@ ENV_INDEX_RE = re.compile(r"os\.environ\[\s*[\"']([A-Z][A-Z0-9_]+)[\"']\s*\]")
 # indirect form: an identifier passed to the call, resolved against the module-level
 # constants below. A constant that is never passed to a read is never admitted, so the
 # resolution stays as narrow as the literal case.
-ENV_CALL_INDIRECT_RE = re.compile(
-    r"(?:os\.getenv|os\.environ\.get|getenv)\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*[,)]"
-)
+ENV_CALL_INDIRECT_RE = re.compile(ENV_READ_CALL + r"\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*[,)]")
 ENV_INDEX_INDIRECT_RE = re.compile(r"os\.environ\[\s*([A-Za-z_][A-Za-z0-9_]*)\s*\]")
 # Module-level `NAME = "ENV_VAR"` — the only bindings the indirect forms resolve against.
 ENV_CONST_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*[\"']([A-Z][A-Z0-9_]+)[\"']", re.M)
