@@ -32,9 +32,9 @@
       "raw": 3646
     },
     "test_dependency_files": 2228,
-    "test_dependency_edges": 6219,
+    "test_dependency_edges": 6222,
     "test_dependency_bounded_files": 1296,
-    "test_dependency_unresolved_relations": 600
+    "test_dependency_unresolved_relations": 601
   },
   "capabilities": [
     {
@@ -33085,6 +33085,10 @@
           "score": 10
         },
         {
+          "value": "api.connectors.sahool_test_openmeteo_locale @ tests_v9/test_open_meteo_key_scope.py:562",
+          "score": 9
+        },
+        {
           "value": "canonical_irrigation_capability_graphs.payload @ services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py:196",
           "score": 9
         },
@@ -33521,7 +33525,7 @@
         "backend": 15,
         "routes": 21,
         "database": 6,
-        "events": 39,
+        "events": 40,
         "web": 8,
         "mobile": 1,
         "tests": 23,
@@ -97935,6 +97939,16 @@
           "line": 88
         },
         {
+          "source": "services/mcp_servers/weather_server.py",
+          "kind": "source_read",
+          "line": 478
+        },
+        {
+          "source": "services/sahool-platform/api/connectors/openmeteo.py",
+          "kind": "source_read",
+          "line": 485
+        },
+        {
           "source": "services/weather-service/open_meteo.py",
           "kind": "loader",
           "line": 61
@@ -97953,11 +97967,20 @@
           "source": "shared/wofost/engine.py",
           "kind": "import",
           "line": 100
+        },
+        {
+          "source": "shared/wofost/engine.py",
+          "kind": "source_read",
+          "line": 483
         }
       ],
       "unresolved": [
         {
           "line": 94,
+          "import": "api.connectors.openmeteo"
+        },
+        {
+          "line": 560,
           "import": "api.connectors.openmeteo"
         }
       ]
