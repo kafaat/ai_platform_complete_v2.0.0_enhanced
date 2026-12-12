@@ -11588,3 +11588,8 @@ The full local unit run exposed two additional test defects. The requirements co
 
 - أثبتت خمسة اختبارات انحدار على `fa3fd652` أن الجسر يقبل مرجع المهمة من رد تعارض بلا إثبات مطابق للنطاق. في `18ef1136` يقصر مالك المهام إعادة المرجع على الحقل والموسم المطابقين، ويتحقق الجسر من رمز التعارض والحقل والموسم والشذوذ قبل الربط. [اختبار الجسر](../services/vegetation-analysis-service/test_ground_verification_bridge.py) · [اختبار المالك على PostgreSQL](../tests_v9/test_field_task_scouting_anomaly_live_pg.py)
 - المسار الحالي ينشئ مهمة بحالة `pending`. تظل موافقة المستشار بحاجة إلى عقد مسودة يتحقق منه المالك ويربط الموافقة بإصدار الشذوذ. [حفظ المهمة](../services/field-management-service/fm_scouting_tasks.py) · [استئناف الموافقة](../services/ai_agronomist/main.py)
+
+## 2026-12-12 — مسودة كشف يراجعها مختص ويحفظها مالك المهام
+
+- يربط `ce85992b9` طلب المسودة بحقل المستأجر وموسمه النشط وإصدار الشذوذ وبصمة لقطته وهندسة الحقل. يتحقق Auth من الهوية ومالك المهام من أهلية المراجع. يطابق الحفظ بصمة الاستئناف مع السجل الذي اعتمده المراجع. [دليل التشغيل](../docs/runbooks/ADVISOR_SCOUTING_DRAFT.md)
+- يحتفظ مالك المهام بإيصال مستقل في `scouting_task_drafts`. تحكم RLS نطاق المستأجر والمراجع، ويحفظ المفتاح الفريد صفًا واحدًا لكل موافقة. راية المسار مطفأة افتراضيًا، وتشمل واجهة Compose البرمجية. [الترحيل](../migrations/v305_advisor_scouting_drafts.sql)

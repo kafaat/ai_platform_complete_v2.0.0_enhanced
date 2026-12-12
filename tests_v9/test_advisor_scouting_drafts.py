@@ -1,0 +1,592 @@
+"""Exercise scoped scouting approvals through the advisor's deployed routes."""
+
+from __future__ import annotations
+
+import secrets
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
+
+import httpx
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+from services.ai_agronomist import agent_stores, main, scouting_drafts
+from shared.contracts.remote_sensing import scouting_draft
+from shared.contracts.remote_sensing.scouting_draft import (
+    DRAFT_APPROVAL_CLAIM_PATH,
+    DRAFT_APPROVAL_REQUEST_PATH,
+    DRAFT_REVIEWER_CHECK_PATH,
+    DraftApprovalClaim,
+    DraftApprovalRequest,
+    DraftReviewerCheck,
+    DraftScope,
+    SignedDraftApproval,
+    field_owner_headers,
+    verify_draft_grant,
+    verify_draft_service,
+)
+from tests_v9.redis_txn_double import RedisTxnDouble
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.fixture()
+def draft_workflow(monkeypatch):
+    tenant_id, foreign_tenant = uuid4(), uuid4()
+    request = DraftApprovalRequest(
+        approval_id=f"apr_{uuid4().hex}",
+        requested_by="requester",
+        scope=DraftScope(
+            tenant_id=tenant_id,
+            field_id="field-a",
+            season_id="season-a",
+            anomaly_ref="urn:sahool:anomaly:witness-a",
+            anomaly_version=1,
+            snapshot_digest="a" * 64,
+            geometry_version=3,
+        ),
+    )
+    credentials = {
+        user: (role, tenant, f"Bearer {secrets.token_urlsafe(24)}")
+        for user, role, tenant in (
+            ("requester", "owner", tenant_id),
+            ("reviewer", "agronomist", tenant_id),
+            ("other-reviewer", "agronomist", tenant_id),
+            ("viewer", "viewer", tenant_id),
+            ("foreign-reviewer", "agronomist", foreign_tenant),
+        )
+    }
+
+    def identity_headers(user):
+        role, tenant, token = credentials[user]
+        return {
+            "X-Tenant-Id": str(tenant),
+            "X-User-Id": user,
+            "X-User-Role": role,
+            "Authorization": token,
+        }
+
+    identity_calls = []
+    field_owner = SimpleNamespace(app=None, checks=[])
+
+    def verify_identity(call):
+        assert call.method == "GET" and str(call.url) == "http://auth.test/v1/auth/verify"
+        identity_calls.append(call.headers["X-Original-Method"])
+        for user, (role, tenant, token) in credentials.items():
+            if call.headers.get("Authorization") == token:
+                return httpx.Response(
+                    200,
+                    json={"valid": True, "tenant_id": str(tenant), "user_id": user, "role": role},
+                )
+        return httpx.Response(401)
+
+    def identity_client(**kwargs):
+        return httpx.AsyncClient(transport=httpx.MockTransport(verify_identity), **kwargs)
+
+    async def verify_reviewer(call):
+        assert call.method == "POST" and call.url.path == DRAFT_REVIEWER_CHECK_PATH
+        body = DraftReviewerCheck.model_validate_json(call.content)
+        verify_draft_service(
+            call.url.path,
+            str(body.tenant_id),
+            body,
+            call.headers["X-Scouting-Draft-Assertion"],
+            call.headers["X-Request-Id"],
+        )
+        field_owner.checks.append(body)
+        if field_owner.app is not None:
+            transport = httpx.ASGITransport(app=field_owner.app)
+            return await transport.handle_async_request(call)
+        return httpx.Response(
+            200,
+            json={
+                "eligible": True,
+                "tenant_id": str(body.tenant_id),
+                "field_id": body.field_id,
+                "reviewer_id": body.reviewer_id,
+            },
+        )
+
+    def field_client(**kwargs):
+        return httpx.AsyncClient(transport=httpx.MockTransport(verify_reviewer), **kwargs)
+
+    monkeypatch.setattr(
+        scouting_draft,
+        "httpx",
+        SimpleNamespace(AsyncClient=identity_client, HTTPError=httpx.HTTPError),
+    )
+    monkeypatch.setattr(
+        scouting_drafts,
+        "httpx",
+        SimpleNamespace(AsyncClient=field_client, HTTPError=httpx.HTTPError),
+    )
+    monkeypatch.setenv("SCOUTING_DRAFTS_ENABLED", "1")
+    monkeypatch.setenv("SCOUTING_DRAFT_AUTH_URL", "http://auth.test")
+    monkeypatch.setenv("SCOUTING_DRAFT_FIELD_OWNER_URL", "http://fields.test")
+    monkeypatch.setenv("SCOUTING_DRAFT_SIGNING_KEY", secrets.token_urlsafe(48))
+    redis = RedisTxnDouble()
+    store = agent_stores.RedisApprovalStore(redis, ttl_s=30)
+    audit = agent_stores.InMemoryAuditStore()
+    monkeypatch.setattr(main, "_APPROVAL_STORE", store)
+    monkeypatch.setattr(main, "_AUDIT_STORE", audit)
+
+    client = TestClient(main.app)
+
+    def owner_post(path, body, headers=None):
+        tenant = body.scope.tenant_id if isinstance(body, DraftApprovalRequest) else body.tenant_id
+        if headers is None:
+            headers = field_owner_headers(path, str(tenant), body)
+        return client.post(path, headers=headers, json=body.model_dump(mode="json"))
+
+    def review(endpoint, user="reviewer", headers=None):
+        body = (
+            {"approval_id": request.approval_id}
+            if endpoint == "resume"
+            else {"approval": {"id": request.approval_id}}
+        )
+        if headers is None:
+            headers = identity_headers(user)
+        return client.post(f"/v1/approvals/{endpoint}", headers=headers, json=body)
+
+    def claim(user="reviewer"):
+        return owner_post(
+            DRAFT_APPROVAL_CLAIM_PATH,
+            DraftApprovalClaim(
+                tenant_id=tenant_id, approval_id=request.approval_id, reviewer_id=user
+            ),
+        )
+
+    return SimpleNamespace(
+        client=client,
+        request=request,
+        owner_post=owner_post,
+        review=review,
+        claim=claim,
+        identity_headers=identity_headers,
+        identity_calls=identity_calls,
+        store=store,
+        audit=audit,
+        redis=redis,
+        field_owner=field_owner,
+    )
+
+
+def test_scouting_draft_approval_binds_owner_scope_and_separate_reviewer(draft_workflow):
+    lab = draft_workflow
+    prepared = lab.owner_post(DRAFT_APPROVAL_REQUEST_PATH, lab.request)
+    assert prepared.status_code == 200, prepared.text
+    assert prepared.json() == {
+        "approval_id": lab.request.approval_id,
+        "status": "pending",
+        "replayed": False,
+    }
+    replay = lab.owner_post(DRAFT_APPROVAL_REQUEST_PATH, lab.request)
+    assert replay.status_code == 200 and replay.json() == prepared.json() | {"replayed": True}
+
+    listed = lab.client.get("/v1/approvals/pending", headers=lab.identity_headers("reviewer"))
+    assert listed.status_code == 200, listed.text
+    (pending,) = listed.json()["pending"]
+    assert pending["id"] == lab.request.approval_id
+    assert pending["scouting_draft"] == lab.request.model_dump(mode="json")
+    assert "scouting_draft_seal" not in pending
+    foreign = lab.client.get(
+        "/v1/approvals/pending", headers=lab.identity_headers("foreign-reviewer")
+    )
+    assert foreign.status_code == 200 and foreign.json()["pending"] == []
+
+    assert lab.claim().status_code == 409
+    assert lab.review("approve", "requester").status_code == 403
+    assert lab.review("approve", "viewer").status_code == 403
+    assert lab.review("approve", "foreign-reviewer").status_code == 404
+
+    approved = lab.client.post(
+        "/v1/approvals/approve",
+        headers=lab.identity_headers("reviewer"),
+        json={
+            "approval": {
+                "id": lab.request.approval_id,
+                "scouting_draft": {"scope": {"field_id": "different-field"}},
+                "scouting_draft_seal": "b" * 64,
+            }
+        },
+    )
+    assert approved.status_code == 200, approved.text
+    decision = approved.json()
+    assert decision["status"] == "approved" and decision["executes_tool"] is False
+    assert decision["approval"]["scouting_draft"] == lab.request.model_dump(mode="json")
+    assert "scouting_draft_seal" not in decision["approval"]
+    assert "owner_request" not in decision["resume"]
+    assert lab.claim().status_code == 409
+    assert lab.review("resume", "other-reviewer").status_code == 403
+
+    resumed = lab.review("resume")
+    assert resumed.status_code == 200 and resumed.json()["status"] == "resumed", resumed.text
+    descriptor = resumed.json()["resume"]
+    assert descriptor["status"] == "scouting_draft_ready_for_owner_persistence"
+    assert descriptor["draft_only"] is True
+    assert descriptor["owner_request"] == {
+        "method": "POST",
+        "path": f"/api/v1/field-tasks/scouting-drafts/{lab.request.approval_id}/persist",
+        "body": {"input_hash": descriptor["input_hash"]},
+    }
+    resumed_again = lab.review("resume")
+    assert resumed_again.status_code == 200 and resumed_again.json() == resumed.json() | {
+        "replayed": True
+    }
+    assert lab.claim("other-reviewer").status_code == 403
+    first = lab.claim()
+    assert first.status_code == 200, first.text
+    grant = verify_draft_grant(SignedDraftApproval.model_validate(first.json()))
+    assert grant.request == lab.request and grant.reviewed_by == "reviewer"
+    assert grant.decided_at <= grant.resumed_at <= datetime.now(UTC)
+    assert lab.claim().json() == first.json()
+    assert {"GET", "POST"} <= set(lab.identity_calls)
+
+
+def test_invalid_scouting_owner_and_wrong_human_leave_request_pending(draft_workflow):
+    lab = draft_workflow
+    assert lab.owner_post(DRAFT_APPROVAL_REQUEST_PATH, lab.request, headers={}).status_code == 403
+    assert lab.store.get(lab.request.approval_id) is None
+    assert lab.owner_post(DRAFT_APPROVAL_REQUEST_PATH, lab.request).status_code == 200
+    previous_audit = lab.audit.recent()
+
+    different_scope = lab.request.scope.model_copy(update={"anomaly_version": 2})
+    different_request = lab.request.model_copy(update={"scope": different_scope})
+    assert lab.owner_post(DRAFT_APPROVAL_REQUEST_PATH, different_request).status_code == 409
+    headers = lab.identity_headers("reviewer")
+    headers.pop("Authorization")
+    assert lab.client.get("/v1/approvals/pending", headers=headers).status_code == 401
+    assert lab.review("approve", headers=headers).status_code == 401
+    headers["Authorization"] = lab.identity_headers("other-reviewer")["Authorization"]
+    assert lab.review("approve", headers=headers).status_code == 403
+    assert lab.store.get(lab.request.approval_id)["status"] == "pending"
+    assert lab.audit.recent() == previous_audit
+
+
+def test_denied_and_legacy_requests_cannot_issue_scouting_grants(draft_workflow):
+    lab = draft_workflow
+    assert lab.owner_post(DRAFT_APPROVAL_REQUEST_PATH, lab.request).status_code == 200
+    denied = lab.review("deny")
+    assert denied.status_code == 200, denied.text
+    assert denied.json()["status"] == "denied" and denied.json()["executes_tool"] is False
+    assert lab.review("resume").status_code == 409
+    assert lab.claim().status_code == 409
+
+    legacy_id = f"apr_{uuid4().hex}"
+    lab.store.create(
+        {
+            "id": legacy_id,
+            "status": "pending",
+            "tenant_id": str(lab.request.scope.tenant_id),
+            "requested_by": lab.request.requested_by,
+            "tool": "create_scouting_task",
+            "input_hash": "b" * 64,
+            "params": {"field_id": lab.request.scope.field_id},
+        }
+    )
+    headers = lab.identity_headers("reviewer")
+    queues = lab.client.get("/v1/approvals/pending", headers=headers).json()["pending"]
+    assert any(record["id"] == legacy_id for record in queues)
+    approved = lab.client.post(
+        "/v1/approvals/approve", headers=headers, json={"approval": {"id": legacy_id}}
+    )
+    assert approved.status_code == 200, approved.text
+    resumed = lab.client.post(
+        "/v1/approvals/resume", headers=headers, json={"approval_id": legacy_id}
+    )
+    assert resumed.status_code == 200, resumed.text
+    claim = lab.owner_post(
+        DRAFT_APPROVAL_CLAIM_PATH,
+        DraftApprovalClaim(
+            tenant_id=lab.request.scope.tenant_id, approval_id=legacy_id, reviewer_id="reviewer"
+        ),
+    )
+    assert claim.status_code == 404, claim.text
+
+
+@pytest.fixture()
+def field_owner(draft_workflow, monkeypatch):
+    lab = draft_workflow
+    fm_path = Path(__file__).resolve().parents[1] / "services/field-management-service"
+    monkeypatch.syspath_prepend(str(fm_path))
+    import fm_scouting_drafts as owner
+
+    app = FastAPI()
+    app.include_router(owner.router)
+    app.include_router(owner.reviewer_router)
+    lab.field_owner.app = app
+    gateway_token = secrets.token_urlsafe(24)
+    monkeypatch.setenv("FIELD_TASKS_SERVICE_TOKEN", gateway_token)
+
+    scope = lab.request.scope
+    identities = scope.model_dump(
+        mode="json", include={"tenant_id", "field_id", "season_id", "anomaly_ref"}
+    )
+    record = {
+        **identities,
+        "aggregate_version": 1,
+        "status": "detected",
+        "payload": identities.copy(),
+    }
+    state = SimpleNamespace(
+        record=record, receipt=None, lookups=[], commands=[], grant_active=True, unavailable=False
+    )
+
+    class FieldsConnection:
+        async def fetchrow(self, sql, *args):
+            state.commands.append(sql)
+            if "FROM scouting_task_drafts" in sql:
+                if state.unavailable:
+                    raise OSError("storage unavailable")
+                if state.receipt and state.receipt["approval_id"] == args[1]:
+                    return state.receipt
+                return None
+            if "FROM users" in sql:
+                return {"role": lab.identity_headers(args[1])["X-User-Role"], "active": True}
+            if "FROM fields" in sql:
+                return {"farm_id": "farm-a", "geometry_version": scope.geometry_version}
+            if "FROM farm_access_grants" in sql:
+                if state.unavailable:
+                    raise OSError("storage unavailable")
+                return {"is_active": state.grant_active}
+            assert "INSERT INTO scouting_task_drafts" in sql and state.receipt is None
+            state.receipt = {
+                "tenant_id": args[0],
+                "approval_id": args[1],
+                "field_id": args[2],
+                "season_id": args[3],
+                "anomaly_ref": args[4],
+                "anomaly_version": args[5],
+                "snapshot_digest": args[6],
+                "geometry_version": args[7],
+                "requested_by": args[8],
+                "reviewed_by": args[9],
+                "input_hash": args[10],
+                "draft_id": uuid4(),
+                "created_at": datetime.now(UTC),
+            }
+            return state.receipt
+
+    @asynccontextmanager
+    async def connection(_caller):
+        yield FieldsConnection()
+
+    async def active_season(field, bearer):
+        state.lookups.append(("season", field, bearer))
+        return scope.season_id
+
+    async def anomaly_context(_client, tenant, ref):
+        state.lookups.append(("anomaly", tenant, ref))
+        return {
+            "schema_version": "sahool.verification-context/v1",
+            "persisted": True,
+            "anomaly": state.record,
+            "snapshot_digest": owner.verification_digest(state.record),
+        }
+
+    async def post_advisor(path, tenant, body):
+        transport = httpx.ASGITransport(app=main.app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://advisor.test"
+        ) as advisor:
+            response = await advisor.post(
+                path,
+                headers=field_owner_headers(path, tenant, body),
+                json=body.model_dump(mode="json"),
+            )
+        if response.status_code in {403, 404, 409}:
+            raise HTTPException(response.status_code, "scouting_draft_approval_refused")
+        response.raise_for_status()
+        return response.json()
+
+    monkeypatch.setattr(owner, "caller_connection", connection)
+    monkeypatch.setattr(owner, "_platform_active_season", active_season)
+    monkeypatch.setattr(owner.VegetationVerificationClient, "context", anomaly_context)
+    monkeypatch.setattr(owner, "_advisor_post", post_advisor)
+
+    def owner_headers(user):
+        return lab.identity_headers(user) | {"X-Field-Tasks-Token": gateway_token}
+
+    endpoint = "/internal/field-tasks/scouting-drafts"
+    client = TestClient(app)
+    body = {"field_id": scope.field_id, "anomaly_ref": scope.anomaly_ref, "anomaly_version": 1}
+
+    def prepare(key=None, user="requester", payload=None):
+        return client.post(
+            f"{endpoint}/requests",
+            json=body if payload is None else payload,
+            headers=owner_headers(user) | {"Idempotency-Key": key or str(uuid4())},
+        )
+
+    def persist(approval_id, input_hash, user="reviewer"):
+        return client.post(
+            f"{endpoint}/{approval_id}/persist",
+            headers=owner_headers(user),
+            json={"input_hash": input_hash},
+        )
+
+    return SimpleNamespace(lab=lab, state=state, prepare=prepare, persist=persist)
+
+
+def _approve_and_resume(field_owner, approval_id):
+    advisor = field_owner.lab.client
+    headers = field_owner.lab.identity_headers("reviewer")
+    approved = advisor.post(
+        "/v1/approvals/approve", headers=headers, json={"approval": {"id": approval_id}}
+    )
+    assert approved.status_code == 200, approved.text
+    resumed = advisor.post(
+        "/v1/approvals/resume", headers=headers, json={"approval_id": approval_id}
+    )
+    assert resumed.status_code == 200, resumed.text
+    return resumed.json()["resume"]["owner_request"]["body"]["input_hash"]
+
+
+def test_field_owner_persists_only_one_inert_reviewed_draft(field_owner):
+    owner = field_owner
+    replay_key = str(uuid4())
+    prepared = owner.prepare(key=replay_key)
+    assert prepared.status_code == 200, prepared.text
+    approval_id = prepared.json()["approval_id"]
+    input_hash = owner.lab.store.get(approval_id)["input_hash"]
+    assert owner.prepare(key=replay_key).json() == prepared.json() | {"replayed": True}
+    assert owner.persist(approval_id, input_hash).status_code == 409
+    assert owner.state.receipt is None
+    assert _approve_and_resume(owner, approval_id) == input_hash
+    assert owner.state.receipt is None
+    assert owner.persist(approval_id, input_hash, "other-reviewer").status_code == 403
+
+    owner.state.grant_active = False
+    denied = owner.persist(approval_id, input_hash)
+    assert (
+        denied.status_code == 403 and denied.json()["detail"] == "verification_farm_grant_required"
+    )
+    assert owner.state.receipt is None
+    owner.state.grant_active = True
+
+    first = owner.persist(approval_id, input_hash)
+    assert first.status_code == 201, first.text
+    receipt = first.json()
+    assert receipt["status"] == "draft" and receipt["persisted"] and not receipt["replayed"]
+    assert receipt["scope"]["anomaly_version"] == 1
+    assert receipt["requested_by"] == "requester" and receipt["reviewed_by"] == "reviewer"
+    assert {call[0] for call in owner.state.lookups} == {"season", "anomaly"}
+    owner.lab.redis.tick(31)
+    assert owner.lab.store.get(approval_id) is None
+    mismatch = owner.persist(approval_id, "d" * 64)
+    assert mismatch.status_code == 409
+    assert mismatch.json()["detail"] == "scouting_draft_input_hash_mismatch"
+    replay = owner.persist(approval_id, input_hash)
+    assert replay.status_code == 200 and replay.json() == receipt | {"replayed": True}
+    assert sum("INSERT INTO" in sql for sql in owner.state.commands) == 1
+    assert all("field_tasks" not in sql and "outbox" not in sql for sql in owner.state.commands)
+
+
+def test_field_owner_rejects_mismatched_and_stale_owner_scope(field_owner):
+    owner = field_owner
+    assert owner.prepare(user="viewer").status_code == 403
+    mismatched = owner.prepare(
+        payload={
+            "field_id": "another-field",
+            "anomaly_ref": owner.lab.request.scope.anomaly_ref,
+            "anomaly_version": 1,
+        }
+    )
+    assert (
+        mismatched.status_code == 409
+        and mismatched.json()["detail"] == "scouting_draft_anomaly_scope_mismatch"
+    )
+    assert owner.prepare(key="short").status_code == 422
+
+    key = str(uuid4())
+    prepared = owner.prepare(key=key)
+    assert prepared.status_code == 200, prepared.text
+    approval_id = prepared.json()["approval_id"]
+    input_hash = _approve_and_resume(owner, approval_id)
+    owner.state.record["aggregate_version"] = 2
+    older = owner.prepare(key=key)
+    assert (
+        older.status_code == 409
+        and older.json()["detail"] == "scouting_draft_anomaly_version_changed"
+    )
+    payload = {
+        "field_id": owner.lab.request.scope.field_id,
+        "anomaly_ref": owner.lab.request.scope.anomaly_ref,
+        "anomaly_version": 2,
+    }
+    newer = owner.prepare(key=key, payload=payload)
+    assert newer.status_code == 200 and newer.json()["approval_id"] != approval_id
+    assert owner.prepare(key=key, payload=payload).json() == newer.json() | {"replayed": True}
+    stale = owner.persist(approval_id, input_hash)
+    assert stale.status_code == 409 and stale.json()["detail"] == "scouting_draft_scope_changed"
+    assert owner.state.receipt is None
+
+
+def test_field_owner_distinguishes_unavailable_storage_from_unknown_approval(field_owner):
+    owner = field_owner
+    approval_id = f"apr_{uuid4().hex}"
+    assert owner.persist(approval_id, "a" * 64).status_code == 404
+    owner.state.unavailable = True
+    unavailable = owner.persist(approval_id, "a" * 64)
+    assert unavailable.status_code == 503
+    assert unavailable.json()["detail"] == "scouting_draft_storage_unavailable"
+    assert owner.state.receipt is None
+
+
+def test_advisor_checks_current_field_grant_before_listing_and_reviewing_drafts(field_owner):
+    owner = field_owner
+    lab = owner.lab
+    prepared = [owner.prepare(), owner.prepare()]
+    assert all(response.status_code == 200 for response in prepared)
+    ids = {response.json()["approval_id"] for response in prepared}
+    target = next(iter(ids))
+
+    def pending(user):
+        return lab.client.get("/v1/approvals/pending", headers=lab.identity_headers(user))
+
+    def review(endpoint):
+        payload = {"approval_id": target} if endpoint == "resume" else {"approval": {"id": target}}
+        return lab.client.post(
+            f"/v1/approvals/{endpoint}", headers=lab.identity_headers("reviewer"), json=payload
+        )
+
+    reads = lab.field_owner.checks
+    ready = pending("reviewer")
+    assert ready.status_code == 200 and {row["id"] for row in ready.json()["pending"]} == ids
+    assert len(reads) == 1 and reads[0].field_id == lab.request.scope.field_id
+
+    owner.state.grant_active = False
+    hidden = pending("reviewer")
+    assert hidden.status_code == 200 and hidden.json()["pending"] == []
+    requester_view = pending("requester")
+    assert (
+        requester_view.status_code == 200
+        and {row["id"] for row in requester_view.json()["pending"]} == ids
+    )
+    assert review("approve").status_code == 403
+    assert review("deny").status_code == 403
+    assert lab.store.get(target)["status"] == "pending"
+
+    owner.state.grant_active = True
+    owner.state.unavailable = True
+    assert pending("reviewer").status_code == 503
+    owner.state.unavailable = False
+    assert review("approve").status_code == 200
+    owner.state.grant_active = False
+    assert review("resume").status_code == 403
+    assert lab.store.get(target)["status"] == "approved"
+
+
+def test_scoped_intake_refuses_a_process_local_approval_store(draft_workflow, monkeypatch):
+    store = agent_stores.InMemoryApprovalStore()
+    monkeypatch.setattr(main, "_APPROVAL_STORE", store)
+    result = draft_workflow.owner_post(DRAFT_APPROVAL_REQUEST_PATH, draft_workflow.request)
+    assert (
+        result.status_code == 503
+        and result.json()["detail"] == "scouting_draft_approval_store_unavailable"
+    )
+    assert store.list_pending() == []
