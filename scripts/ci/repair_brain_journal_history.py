@@ -53,8 +53,16 @@ def _git_env(objects: Path | None = None, alternate: Path | None = None) -> dict
     if objects is not None:
         env["GIT_OBJECT_DIRECTORY"] = str(objects)
     if alternate is not None:
-        # Git understands C-quoted paths, including an embedded path-list separator.
-        env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = json.dumps(str(alternate), ensure_ascii=False)
+        # Git understands C-quoted paths, including an embedded path-list separator. Git's
+        # C-quoting has no \u escape, so a non-ASCII clone path stays raw (ensure_ascii=False)
+        # and reaches git as UTF-8. os.fsdecode keeps those bytes whatever the locale: under C
+        # with UTF-8 mode off, subprocess encodes env values as ASCII and the raw text raised
+        # UnicodeEncodeError at the first commit-tree, so the tool could not run from a clone
+        # under such a path (UNIT-TESTS-FAIL-UNDER-PREFLIGHT-STEP10-C-LOCALE-01, review of #1821).
+        quoted = json.dumps(str(alternate), ensure_ascii=False)
+        env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = os.fsdecode(
+            quoted.encode("utf-8", "surrogateescape")
+        )
     return env
 
 

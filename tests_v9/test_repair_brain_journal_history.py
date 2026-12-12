@@ -59,7 +59,9 @@ def _run_git(root: Path, *args: str, check: bool = True):
 
 
 def _git(root: Path, *args: str) -> str:
-    return _run_git(root, *args).stdout.decode("utf-8").strip()
+    # fsdecode, not utf-8: a path printed by git (``--absolute-git-dir``) is used as a path
+    # again, and under a C locale only the surrogate-escaped form encodes back to the same bytes.
+    return os.fsdecode(_run_git(root, *args).stdout).strip()
 
 
 def _blob(root: Path, ref: str, path: str) -> bytes:
@@ -601,3 +603,23 @@ def test_git_arguments_reach_git_as_utf8_whatever_the_locale(tmp_path: Path, rep
 
     guard = repair._load_guard()
     assert guard._git("ls-files", "-z", "--", name, root=root).stdout == raw + b"\0"
+
+
+def test_a_non_ascii_alternate_object_path_reaches_git_whatever_the_locale(tmp_path: Path, repair):
+    """The alternate object store is the clone's own ``objects`` directory, named in the env.
+
+    Git's C-quoting has no ``\\u`` escape, so the path is written raw. As a ``str`` env value it
+    was encoded with the filesystem encoding, ASCII under preflight step 10, and a clone under a
+    non-ASCII path raised ``UnicodeEncodeError`` at the first ``commit-tree``: the tool could not
+    run there at all. Under UTF-8 this passes either way; under step 10 it holds the fix.
+    """
+    alternate = Path(str(tmp_path) + "/حقل-\U0001f33e/objects")
+    env = repair._git_env(alternate=alternate)
+    expected = json.dumps(str(alternate), ensure_ascii=False).encode("utf-8", "surrogateescape")
+    assert os.fsencode(env["GIT_ALTERNATE_OBJECT_DIRECTORIES"]) == expected
+
+    root = tmp_path / "repo"
+    root.mkdir()
+    _run_git(root, "init", "-q")
+    result = repair._git(root, "rev-parse", "--git-dir", alternate=alternate, check=False)
+    assert result.returncode == 0, result.stderr
