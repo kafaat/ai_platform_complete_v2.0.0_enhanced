@@ -69,8 +69,11 @@ print(json.dumps({{
     "secret_in_body": any({SECRET!r} in seen["bodies"][i] for i in zlm),
 }}))
 """
+    # عبر stdin لا `-c`: السكربت يحمل تعليقاً عربيّاً، ووسائط سطر الأوامر تُرمَّز بترميز نظام
+    # الملفّات، وهو ASCII تحت خطوة ١٠ (`LC_ALL=C PYTHONUTF8=0`).
     proc = subprocess.run(
-        [sys.executable, "-c", script],
+        [sys.executable, "-"],
+        input=script,
         cwd=VIDEO,
         env={
             **os.environ,
