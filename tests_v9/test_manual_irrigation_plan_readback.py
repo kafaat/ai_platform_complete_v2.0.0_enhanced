@@ -96,11 +96,13 @@ def _proof(req):
     }
 
 
-def _handler(monkeypatch, response):
+def _handler(monkeypatch, response, *, connection=None):
     remote = ModuleType("api.decision_service_client")
     remote.create_execution_plan = AsyncMock(return_value=response)
     monkeypatch.setitem(sys.modules, "api.decision_service_client", remote)
-    conn = SimpleNamespace(execute=AsyncMock())
+    conn = connection if connection is not None else SimpleNamespace(
+        execute=AsyncMock(return_value="INSERT 0 1"), fetchval=AsyncMock()
+    )
     entered = []
 
     @asynccontextmanager
@@ -219,3 +221,32 @@ def test_fresh_plan_with_matching_actor_is_accepted(monkeypatch):
     assert result["replay"] is False
     assert entered == [TENANT]
     assert conn.execute.await_args.args[17] == USER.user_id
+
+
+@pytest.mark.parametrize("matched", [True, False, None])
+def test_existing_manual_source_requires_owner_readback(monkeypatch, matched):
+    req = _request()
+    handler, conn, entered, _ = _handler(monkeypatch, _proof(req))
+    conn.execute.return_value = "INSERT 0 0"
+    conn.fetchval.return_value = matched
+    if matched is True:
+        assert asyncio.run(handler("dec-1", req, USER))["execution_plan_id"] == "plan-a"
+    else:
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(handler("dec-1", req, USER))
+        assert exc.value.status_code == 409
+    assert entered == [TENANT]
+    conn.execute.assert_awaited_once()
+    conn.fetchval.assert_awaited_once()
+    sql, *args = conn.fetchval.await_args.args
+    assert "IS NOT DISTINCT FROM" in sql
+    assert "tenant_id=$1::uuid" in sql and "execution_plan_id=$2::text" in sql
+    assert tuple(args) == conn.execute.await_args.args[1:]
+    assert "UPDATE" not in sql and "DELETE" not in sql
+
+
+def test_new_manual_source_needs_no_conflict_readback(monkeypatch):
+    req = _request()
+    handler, conn, _, _ = _handler(monkeypatch, _proof(req))
+    assert asyncio.run(handler("dec-1", req, USER))["execution_plan_id"] == "plan-a"
+    conn.fetchval.assert_not_awaited()

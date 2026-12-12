@@ -279,3 +279,69 @@ def test_irrx1_pcert_append_only_and_tenant_bound_children() -> None:
             await conn.close()
 
     asyncio.run(check())
+
+
+@pytest.mark.integration
+def test_irrx1_manual_source_replay_reads_append_only_row_under_rls(monkeypatch):
+    """Real v190 SQL/role, with only the decision-service wire response synthetic."""
+    if not _db_available():
+        pytest.skip("TEST_DATABASE_URL unavailable — manual source replay integration test")
+    import runpy
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    import asyncpg
+    from fastapi import HTTPException
+
+    witness = runpy.run_path(str(Path(__file__).with_name("test_manual_irrigation_plan_readback.py")))
+    tenant, peer = uuid.uuid4(), uuid.uuid4()
+    user = SimpleNamespace(tenant_id=str(tenant), user_id="planner-retry")
+    monkeypatch.setitem(witness["_handler"].__globals__, "TENANT", str(tenant))
+
+    async def check():
+        conn = await asyncpg.connect(DB_URL, statement_cache_size=0)
+        try:
+            await _ensure_role_and_grants(conn)
+            await conn.execute(f"SET ROLE {IRRX1_TEST_ROLE}")
+            role = await conn.fetchrow(
+                "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user"
+            )
+            assert role is not None and not role["rolsuper"] and not role["rolbypassrls"]
+            tx = conn.transaction()
+            await tx.start()
+            try:
+                await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
+                req = witness["_request"]()
+                proof = witness["_proof"](req)
+                handler, _, _, remote = witness["_handler"](
+                    monkeypatch, proof, connection=conn
+                )
+                assert (await handler("dec-1", req, user))["execution_plan_id"] == "plan-a"
+                assert (await handler("dec-1", req, user))["execution_plan_id"] == "plan-a"
+                # Simulate a historical projection that differs from the current owner readback.
+                changed = witness["_request"]()
+                changed.constraints["target_volume_m3"] = 2501
+                remote.return_value = witness["_proof"](changed)
+                with pytest.raises(HTTPException) as exc:
+                    await handler("dec-1", changed, user)
+                assert exc.value.status_code == 409
+                await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(peer))
+                assert await conn.fetchval(
+                    "SELECT count(*) FROM irrigation_manual_execution_sources "
+                    "WHERE execution_plan_id='plan-a'"
+                ) == 0
+                await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
+                rows = await conn.fetch(
+                    "SELECT target_volume_m3, created_by FROM irrigation_manual_execution_sources "
+                    "WHERE execution_plan_id='plan-a'"
+                )
+                assert len(rows) == 1 and rows[0]["target_volume_m3"] == 2500
+                assert rows[0]["created_by"] == witness["ACTOR"]
+                remote.return_value = proof
+                assert (await handler("dec-1", req, user))["execution_plan_id"] == "plan-a"
+            finally:
+                await tx.rollback()
+        finally:
+            await conn.close()
+
+    asyncio.run(check())

@@ -364,6 +364,7 @@ async def test_plan_source_retry_preserves_authoritative_id_and_typed_timestamps
         seen.append(args)
         if len(seen) == 1:
             raise RuntimeError("source persistence failed")
+        return "INSERT 0 1"
 
     conn.execute = execute
 
