@@ -343,3 +343,50 @@ def test_the_aquifer_digest_changes_the_schedule_digest():
 
 
 pytestmark = pytest.mark.unit
+
+
+def test_hold_schedule_digest_binds_horizon():
+    first = solve(canonical_water_state=water(dr=10.0), hourly_forecast=forecast(hours=4))
+    second = solve(canonical_water_state=water(dr=10.0), hourly_forecast=forecast(hours=8))
+    assert first.decision == second.decision == "hold"
+    assert first.actions == second.actions == []
+    assert first.horizon_hours != second.horizon_hours
+    assert first.schedule_digest != second.schedule_digest
+
+
+def test_hold_schedule_digest_binds_weather_hour_evidence():
+    hours = forecast(hours=4)
+    hours[0]["weather_hour_digest"] = "1" * 64
+    first = solve(canonical_water_state=water(dr=10.0), hourly_forecast=hours)
+    hours[0]["weather_hour_digest"] = "2" * 64
+    second = solve(canonical_water_state=water(dr=10.0), hourly_forecast=hours)
+    assert first.decision == second.decision == "hold"
+    assert first.objectives == second.objectives
+    assert first.schedule_digest != second.schedule_digest
+
+
+def test_hourly_digest_is_stable_and_ignores_unused_hours():
+    hours = forecast(hours=5)
+    first = solve(hourly_forecast=hours, maximum_horizon_hours=4)
+    hours[4]["weather_hour_digest"] = "9" * 64
+    second = solve(hourly_forecast=hours, maximum_horizon_hours=4)
+    assert first.schedule_digest == second.schedule_digest
+    assert first.to_dict() == second.to_dict()
+
+
+def test_blocked_schedule_digest_binds_weather_hour_evidence():
+    hours = forecast(hours=4)
+    first = solve(commissioning_gate=gate(False), hourly_forecast=hours)
+    hours[0]["weather_hour_digest"] = "2" * 64
+    second = solve(commissioning_gate=gate(False), hourly_forecast=hours)
+    assert first.status == second.status == "blocked"
+    assert first.blocking_reasons == second.blocking_reasons
+    assert first.schedule_digest != second.schedule_digest
+
+
+def test_schedule_binds_hourly_weather_product_digest():
+    first = solve(hourly_weather_product_digest="1" * 64)
+    second = solve(hourly_weather_product_digest="2" * 64)
+    assert first.actions == second.actions
+    assert first.source_digests["hourly_weather_product_digest"] == "1" * 64
+    assert first.schedule_digest != second.schedule_digest

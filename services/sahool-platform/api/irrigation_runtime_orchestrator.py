@@ -594,6 +594,7 @@ async def orchestrate_irrigation_recommendation(
         area_ha=float(area),
         maximum_horizon_hours=horizon_hours,
         water_allocation=water_allocation,
+        hourly_weather_product_digest=hourly_product["content_digest"],
     ).to_dict()
     if aquifer_budget is not None:
         # Recommendation only: the share is read and capped here, never reserved. The governed
