@@ -38,6 +38,7 @@ def test_running_without_a_base_prints_usage_instead_of_a_traceback():
         cwd=ROOT,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
     assert result.returncode == 2
     assert "--base" in result.stderr and "usage" in result.stderr
