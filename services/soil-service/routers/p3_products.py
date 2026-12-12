@@ -370,9 +370,58 @@ async def get_drainage(field_id: str, x_agent_token: str = Header(None)):
 
 @router.get("/v1/fields/{field_id}/soil/reclamation-assessment")
 async def get_reclamation(field_id: str, x_agent_token: str = Header(None)):
-    return await _current(
+    out = await _current(
         field_id, x_agent_token, "soil_reclamation_assessments", "reclamation assessment not found"
     )
+    provenance = out.get("provenance")
+    if (
+        not isinstance(provenance, dict)
+        or provenance.get("drainage_need_source") != "stored_drainage_assessment"
+    ):
+        return out
+    tenant = _tenant()
+    source_id = provenance.get("drainage_assessment_product_id")
+    expected_digest = provenance.get("drainage_assessment_snapshot_digest")
+    status = "unproven"
+    if (
+        isinstance(source_id, str)
+        and source_id.strip()
+        and isinstance(expected_digest, str)
+        and len(expected_digest) == 64
+        and all(c in "0123456789abcdef" for c in expected_digest)
+        and out.get("tenant_id") == tenant
+        and out.get("field_id") == field_id
+    ):
+        current = await p3_store.latest(
+            main._pool, table="soil_drainage_assessments", tenant_id=tenant, field_id=field_id
+        )
+        if current is None:
+            status = "missing"
+        elif (
+            isinstance(current, dict)
+            and current.get("tenant_id") == tenant
+            and current.get("field_id") == field_id
+        ):
+            if (
+                current.get("product_id") != source_id
+                or _drainage_snapshot_digest(current) != expected_digest
+            ):
+                status = "changed"
+            elif (
+                isinstance(out.get("geometry_hash"), str)
+                and out["geometry_hash"].strip()
+                and current.get("geometry_hash") == out["geometry_hash"]
+            ):
+                status = "matched_at_read"
+    # Preserve the historical assessment and its restrictions. This is a separate
+    # owner read, not a new assessment, engineering approval, or atomic snapshot.
+    return {
+        **out,
+        "provenance": {
+            **provenance,
+            "owner_source_readback": {"drainage_assessment_source": status},
+        },
+    }
 
 
 @router.get("/v1/fields/{field_id}/soil/reclamation-economics")

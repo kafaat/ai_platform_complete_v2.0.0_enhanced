@@ -84,6 +84,23 @@ const ownerSourceLabels = {
   unproven: 'مطابقة المصدر غير مثبتة',
 } as const;
 
+export function reclamationDrainageSourceStatus(product: RecordValue) {
+  const provenance = record(product.provenance);
+  if (provenance.drainage_need_source === 'caller_asserted') return 'caller_asserted';
+  if (provenance.drainage_need_source !== 'stored_drainage_assessment' ||
+      typeof provenance.drainage_assessment_product_id !== 'string' ||
+      !provenance.drainage_assessment_product_id.trim() ||
+      typeof provenance.drainage_assessment_snapshot_digest !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(provenance.drainage_assessment_snapshot_digest)) return 'unproven';
+  const status = record(provenance.owner_source_readback).drainage_assessment_source;
+  return status === 'matched_at_read' || status === 'changed' || status === 'missing' ? status : 'unproven';
+}
+
+export function reclamationDrainageSourceLabel(product: RecordValue): string {
+  const status = reclamationDrainageSourceStatus(product);
+  return status === 'caller_asserted' ? 'احتياج الصرف مبني على افتراض غير متحقق منه' : ownerSourceLabels[status];
+}
+
 // A literature comparison is not a local approval or work authorization.
 export function scopedReferenceProfile(value: unknown, tenant: string, field: string) {
   const assessment = scopedP3Evidence(value, tenant, field);
@@ -176,6 +193,7 @@ export default function SoilP3Evidence({ fieldId }: { fieldId?: string | null })
       {d && strings(d.limitations).length > 0 && <div>قيود: {strings(d.limitations).join('، ')}</div>}
       <div>الاستصلاح: {reclamation.isFetching ? 'جارٍ القراءة' : r ? text(r.reclamation_priority) : 'لا تقييم متاح أو تعذرت قراءته'}</div>
       {r && <div>مرجع المنتج: {text(r.product_id)} · الإصدار: {text(r.assessment_version)}</div>}
+      {r && <div data-testid="soil-p3-reclamation-drainage-readback">حالة دليل الصرف عند القراءة: {reclamationDrainageSourceLabel(r)}</div>}
       {r && strings(r.blocked_actions).length > 0 && <div>محجوب: {strings(r.blocked_actions).join('، ')}</div>}
       {r && gypsum.status === 'estimated' && gypsum.execution_authorized === false &&
         gypsum.local_compliance_evaluated === false && typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 &&
