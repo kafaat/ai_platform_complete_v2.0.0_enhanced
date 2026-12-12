@@ -177,10 +177,10 @@
           "health": true,
           "metrics_endpoint_or_instrumentation": true,
           "readiness": true,
-          "tracing_instrumentation": false
+          "tracing_instrumentation": true
         },
-        "passed": 6,
-        "score_pct": 85.7,
+        "passed": 7,
+        "score_pct": 100.0,
         "total": 7
       },
       "configuration": [
@@ -200,6 +200,7 @@
         "OLLAMA_REQUIRED_GENERATION_DIGEST",
         "OPENROUTER_APP_TITLE",
         "OPENROUTER_BASE_URL",
+        "OTEL_EXPORTER_OTLP_ENDPOINT",
         "PLATFORM_TENANT_ASSERTION_KEY_ID",
         "PLATFORM_URL",
         "RAG_BASE_URL",
@@ -250,13 +251,15 @@
         "routes": [
           "services/ai_agronomist/main.py"
         ],
-        "tracing": []
+        "tracing": [
+          "services/ai_agronomist/ai_evidence_runtime.py"
+        ]
       },
       "observability": {
         "metric_names": [],
         "metrics_instrumented": false,
         "trace_spans": [],
-        "tracing_instrumented": false
+        "tracing_instrumented": true
       },
       "secrets": [
         "ANTHROPIC_API_KEY",

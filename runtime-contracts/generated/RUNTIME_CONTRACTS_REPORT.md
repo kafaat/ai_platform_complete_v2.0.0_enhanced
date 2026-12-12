@@ -8,9 +8,9 @@
 - Health contract: **28**
 - Readiness contract: **28**
 - Metrics endpoint or instrumentation: **17**
-- Tracing instrumentation: **4**
+- Tracing instrumentation: **5**
 - Declared configuration/secrets: **31**
-- Complete static contracts: **2**
+- Complete static contracts: **3**
 - Live runtime verified: **0**
 
 ## Per-service completeness
@@ -19,7 +19,7 @@
 |---|---:|:---:|:---:|:---:|:---:|:---:|
 | actuator-service | 100.0% | ✓ | ✓ | ✓ | ✓ | ✓ |
 | agriai-engine | 85.7% | ✓ | ✓ | ✓ | — | ✓ |
-| ai_agronomist | 85.7% | ✓ | ✓ | ✓ | — | ✓ |
+| ai_agronomist | 100.0% | ✓ | ✓ | ✓ | ✓ | ✓ |
 | auth | 85.7% | ✓ | ✓ | ✓ | — | ✓ |
 | decision-service | 71.4% | ✓ | ✓ | — | — | ✓ |
 | edge-inference | 85.7% | ✓ | ✓ | ✓ | — | ✓ |
