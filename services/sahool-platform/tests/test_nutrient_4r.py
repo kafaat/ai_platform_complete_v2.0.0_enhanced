@@ -336,6 +336,11 @@ def test_field_and_manual_http_contracts(monkeypatch):
     assert client.post(url).status_code == 422
     manual = client.post(url, json={"p_ppm": 5})
     assert manual.status_code == 200 and set(manual.json()) == {"plan"}
+    requested = ["nitrogen", "potassium"]
+    explicit = client.post(url, json={"nutrients": requested})
+    assert explicit.status_code == 200
+    assert [row["nutrient"] for row in explicit.json()["plan"]] == requested
+    assert explicit.json()["plan"][1]["status"] == "blocked"
     assert client.post(url, params={"field_id": "f"}, json={"p_ppm": 5}).status_code == 422
     assert client.post(url, params={"field_id": "f"}).status_code == 503
 
@@ -485,3 +490,22 @@ def test_manual_http_plan_reads_p_by_its_declared_method(monkeypatch):
     assert p_item({"p_ppm": 5})["status"] == "blocked"  # the web form's current body
     assert p_item({"p_ppm": 5, "p_method": "bray_1"})["status"] == "blocked"
     assert p_item({"p_ppm": 5, "p_method": "olsen"})["status"] == "advisory"
+
+
+@pytest.mark.parametrize(
+    "requested", [["potassium"], ["nitrogen", "potassium"], ["potassium", "nitrogen"]]
+)
+def test_explicit_potassium_is_not_silently_omitted(requested):
+    plan = full_4r_plan(SoilContext(), requested)
+    assert [row["nutrient"] for row in plan] == requested
+    potassium = next(row for row in plan if row["nutrient"] == "potassium")
+    assert potassium["status"] == "blocked"
+    assert potassium["source_ar"] == potassium["timing_ar"] == potassium["placement_ar"] == "—"
+    assert potassium["warnings_ar"]
+    if "nitrogen" in requested:
+        nitrogen = next(row for row in plan if row["nutrient"] == "nitrogen")
+        assert nitrogen["status"] == "advisory"
+
+
+def test_explicit_empty_selection_remains_empty():
+    assert full_4r_plan(SoilContext(), []) == []

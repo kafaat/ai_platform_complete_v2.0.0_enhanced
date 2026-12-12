@@ -410,6 +410,19 @@ def full_4r_plan(soil: SoilContext, nutrients: list[str] | None = None) -> list[
             out.append(recommend_nitrogen(soil).to_dict())
         elif nut == Nutrient.P:
             out.append(recommend_phosphorus(soil).to_dict())
+        elif nut == Nutrient.K:
+            # No authoritative K measurement or locally calibrated rate in this contract.
+            out.append(
+                FourRRecommendation(
+                    nutrient=Nutrient.K,
+                    status=RecommendationStatus.BLOCKED,
+                    source_ar="—",
+                    rate_ar="محجوب: يلزم تحليل البوتاسيوم ومعايرة محلية معتمدة",
+                    timing_ar="—",
+                    placement_ar="—",
+                    warnings_ar=["لا توصية للبوتاسيوم دون دليل مختبري ومعايرة محلية"],
+                ).to_dict()
+            )
         elif nut in (Nutrient.FE, Nutrient.ZN):
             out.append(recommend_micronutrient(soil, nut).to_dict())
     return out
