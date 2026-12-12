@@ -40,9 +40,10 @@ def parse_geometry(geom: Any):
     """GeoJSON Polygon/MultiPolygon → valid non-empty shapely geometry, else None."""
     if not isinstance(geom, dict) or geom.get("type") not in ("Polygon", "MultiPolygon"):
         return None
-    if not _coords_finite(geom.get("coordinates")):
-        return None
     try:
+        # Untrusted coordinate trees can exceed Python recursion or float limits.
+        if not _coords_finite(geom.get("coordinates")):
+            return None
         from shapely.geometry import shape
 
         g = shape(geom)
