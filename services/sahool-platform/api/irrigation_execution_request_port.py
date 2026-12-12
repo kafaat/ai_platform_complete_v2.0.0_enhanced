@@ -45,6 +45,18 @@ SELECT emit_event(
 # The fine-grained meaning lives in event_type (irrigation.reservation.dispatch_requested).
 _ENTITY_TYPE = "operation"
 
+# emit_event returns NULL on a dedup-key conflict, not a persisted event identity.
+# Recover the original tenant-bound intent AND its unique outbox record before
+# declaring a replay successful. LEFT JOIN also exposes an orphaned event.
+_DISPATCH_INTENT_READBACK_SQL = """
+SELECT e.event_id, o.nats_subject FROM events e
+LEFT JOIN event_outbox o ON o.event_id = e.event_id
+WHERE e.tenant_id = $1 AND e.entity_type = $2 AND e.entity_id = $3
+  AND e.event_type = $4 AND e.payload = $5::jsonb AND e.source = 'system'
+  AND e.actor_id IS NULL AND e.command_id IS NULL
+ORDER BY e.event_id, o.outbox_id LIMIT 2
+"""
+
 # The partial-recovery record of one evaluation group (entity_id = evaluation_id). The
 # compensation adapter reads it under the group's row locks to make replays exact.
 _PARTIAL_RECOVERY_SQL = """
@@ -130,9 +142,23 @@ class EmitEventExecutionRequestPort:
             correlation_id=correlation_id,
             occurred_at=self._timestamp(),
         )
-        # A None event_id means the outbox already carries this intent (idempotent
-        # replay); the reference is the stable execution ref, not a new row.
-        return event_id or f"dispatch-requested:{execution_ref_type}:{execution_ref_id}"
+        if event_id is not None:
+            return event_id
+
+        event_type = EventType.IRRIGATION_RESERVATION_DISPATCH_REQUESTED.value
+        rows = await conn.fetch(
+            _DISPATCH_INTENT_READBACK_SQL,
+            UUID(tenant_id),
+            _ENTITY_TYPE,
+            evaluation_id,
+            event_type,
+            json.dumps(payload),
+        )
+        if len(rows) != 1 or rows[0]["nats_subject"] != f"sahool.events.{event_type}":
+            raise ValueError("DISPATCH_INTENT_READBACK_UNVERIFIED")
+        # The relay consumes event_id, not a synthetic execution reference.
+        # Preserve that identity across an exact replay, without emitting again.
+        return str(rows[0]["event_id"])
 
     async def mark_dispatch_failed(
         self,

@@ -500,7 +500,7 @@ async def test_gate_b1_dispatch_intent_emitted_to_outbox_atomically(live):
         _skip_or_fail("events table absent — apply the events-bus migrations for Gate B1")
     from api.irrigation_execution_request_port import EmitEventExecutionRequestPort
 
-    port = EmitEventExecutionRequestPort()
+    port = EmitEventExecutionRequestPort(now=START)
     async with app.transaction():
         out = await adapter.reserve_and_request_dispatch_db(
             app,
@@ -527,6 +527,33 @@ async def test_gate_b1_dispatch_intent_emitted_to_outbox_atomically(live):
     assert out.dispatch_intent_id == str(ev["event_id"])
     assert out.dispatch_request_ref == out.dispatch_intent_id
     # The outbox carries the intent for the existing worker (dispatch_requested, not dispatched).
+    assert (
+        await app.fetchval("select count(*) from event_outbox where event_id=$1", ev["event_id"])
+        == 1
+    )
+
+    # A same-day deduplication replay must return the actual event UUID, not a
+    # manufactured execution reference. The real v18 emit_event returns NULL.
+    async with app.transaction():
+        replayed = await port.request_dispatch(
+            app,
+            tenant_id=str(tenant),
+            evaluation_id=out.evaluation_id,
+            reservation_ids=out.reservation_ids,
+            execution_ref_type="manual_execution",
+            execution_ref_id="b1",
+            correlation_id=str(tenant),
+        )
+    assert replayed == out.dispatch_intent_id
+    assert (
+        await app.fetchval(
+            "select count(*) from events where tenant_id=$1 and entity_id=$2 "
+            "and event_type='irrigation.reservation.dispatch_requested'",
+            tenant,
+            out.evaluation_id,
+        )
+        == 1
+    )
     assert (
         await app.fetchval("select count(*) from event_outbox where event_id=$1", ev["event_id"])
         == 1
