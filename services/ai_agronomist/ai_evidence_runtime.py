@@ -582,6 +582,17 @@ def _generation_scope(
     return {"crop": retrieval_crop, "region": region or None}
 
 
+def _report_digest_section(block: Any, *, detail_keys: tuple[str, ...]) -> dict[str, Any]:
+    """Keep the owner's summary and provenance without duplicating its detailed rows."""
+    if not isinstance(block, dict) or not block:
+        return {"status": "missing"}
+    digest = dict(block)
+    for key in detail_keys:
+        if isinstance(digest.get(key), list):
+            digest[f"{key}_omitted_in_digest"] = len(digest.pop(key))
+    return digest
+
+
 def _build_agent_tool_fetcher(
     *,
     field_state: dict[str, Any] | None,
@@ -602,6 +613,29 @@ def _build_agent_tool_fetcher(
     canonical_field_id = fs.get("field_id")
     pack_field_id = pack.get("field_id")
     bound_field_id = canonical_field_id or pack_field_id
+    # The internal owner read carries the canonical product and a separate, much larger
+    # context pack. Repeating the pack in a field read makes the tool budget drop both.
+    owner_state = {key: value for key, value in fs.items() if key != "ai_context_pack"}
+    profile = pack.get("field_profile")
+    profile_keys = (
+        "field_id",
+        "name",
+        "field_name",
+        "region",
+        "area_ha",
+        "area_hectares",
+        "lat",
+        "lon",
+        "elevation_m",
+        "crop",
+        "crop_type",
+        "crop_name",
+    )
+    field_profile = (
+        {key: profile[key] for key in profile_keys if key in profile}
+        if isinstance(profile, dict)
+        else {}
+    )
 
     def fetcher(tool_name: str, params: dict[str, Any]) -> Any:
         # The fetcher serves one already-authorized field snapshot. The model chooses the
@@ -619,7 +653,8 @@ def _build_agent_tool_fetcher(
         if tool_name == "get_field_state":
             return {
                 "field_id": field_id,
-                "canonical_field_state": fs,
+                "canonical_field_state": owner_state,
+                "field_profile": field_profile,
                 "crop_knowledge": pack.get("crop_knowledge") or {},
                 "ai_context_readiness": pack.get("readiness") if pack else None,
             }
@@ -751,10 +786,15 @@ def _build_agent_tool_fetcher(
                 "period": params.get("period"),
                 "report_type": "read_only_field_digest",
                 "sections": {
-                    "state": fs or {"status": "missing"},
+                    "state": owner_state or {"status": "missing"},
+                    "field_profile": field_profile,
                     "imagery": {"total_dates": imagery.get("total_dates")},
-                    "weather": pack.get("weather_history") or {"status": "missing"},
-                    "alerts": pack.get("alerts_context") or {"status": "missing"},
+                    "weather": _report_digest_section(
+                        pack.get("weather_history"), detail_keys=("days", "monthly")
+                    ),
+                    "alerts": _report_digest_section(
+                        pack.get("alerts_context"), detail_keys=("items",)
+                    ),
                     "readiness": pack.get("readiness") if isinstance(pack, dict) else None,
                 },
                 "evidence_sources": sorted(k for k in pack if pack.get(k))
