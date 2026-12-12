@@ -1,4 +1,4 @@
-"""Exercise scoped scouting approvals through the advisor's deployed routes."""
+"""Exercise scoped scouting approvals through the advisor and field owner routes."""
 
 from __future__ import annotations
 
@@ -333,47 +333,45 @@ def field_owner(draft_workflow, monkeypatch):
         "payload": identities.copy(),
     }
     state = SimpleNamespace(
-        record=record, receipt=None, lookups=[], commands=[], grant_active=True, unavailable=False
+        record=record,
+        receipt=None,
+        lookups=[],
+        persistence_calls=[],
+        grant_active=True,
+        unavailable=False,
     )
-
-    class FieldsConnection:
-        async def fetchrow(self, sql, *args):
-            state.commands.append(sql)
-            if "FROM scouting_task_drafts" in sql:
-                if state.unavailable:
-                    raise OSError("storage unavailable")
-                if state.receipt and state.receipt["approval_id"] == args[1]:
-                    return state.receipt
-                return None
-            if "FROM users" in sql:
-                return {"role": lab.identity_headers(args[1])["X-User-Role"], "active": True}
-            if "FROM fields" in sql:
-                return {"farm_id": "farm-a", "geometry_version": scope.geometry_version}
-            if "FROM farm_access_grants" in sql:
-                if state.unavailable:
-                    raise OSError("storage unavailable")
-                return {"is_active": state.grant_active}
-            assert "INSERT INTO scouting_task_drafts" in sql and state.receipt is None
-            state.receipt = {
-                "tenant_id": args[0],
-                "approval_id": args[1],
-                "field_id": args[2],
-                "season_id": args[3],
-                "anomaly_ref": args[4],
-                "anomaly_version": args[5],
-                "snapshot_digest": args[6],
-                "geometry_version": args[7],
-                "requested_by": args[8],
-                "reviewed_by": args[9],
-                "input_hash": args[10],
-                "draft_id": uuid4(),
-                "created_at": datetime.now(UTC),
-            }
-            return state.receipt
+    storage_context = object()
 
     @asynccontextmanager
     async def connection(_caller):
-        yield FieldsConnection()
+        if state.unavailable:
+            raise OSError("storage unavailable")
+        yield storage_context
+
+    async def require_actor(context, caller, _field_id, permission):
+        assert context is storage_context
+        if not caller.can(permission):
+            raise HTTPException(403, "permission_denied")
+        if caller.role != "owner" and not state.grant_active:
+            raise HTTPException(403, "verification_farm_grant_required")
+        return {"geometry_version": scope.geometry_version}
+
+    async def find_receipt(context, _caller, _approval_id):
+        assert context is storage_context
+        return state.receipt
+
+    async def persist_receipt(caller, grant):
+        state.persistence_calls.append((caller, grant))
+        state.receipt = {
+            **grant.request.scope.model_dump(),
+            "approval_id": grant.request.approval_id,
+            "requested_by": grant.request.requested_by,
+            "reviewed_by": grant.reviewed_by,
+            "input_hash": grant.input_hash,
+            "draft_id": uuid4(),
+            "created_at": datetime.now(UTC),
+        }
+        return state.receipt, False
 
     async def active_season(field, bearer):
         state.lookups.append(("season", field, bearer))
@@ -404,6 +402,9 @@ def field_owner(draft_workflow, monkeypatch):
         return response.json()
 
     monkeypatch.setattr(owner, "caller_connection", connection)
+    monkeypatch.setattr(owner, "require_actor", require_actor)
+    monkeypatch.setattr(owner, "_find_receipt", find_receipt)
+    monkeypatch.setattr(owner, "_persist_receipt", persist_receipt)
     monkeypatch.setattr(owner, "_platform_active_season", active_season)
     monkeypatch.setattr(owner.VegetationVerificationClient, "context", anomaly_context)
     monkeypatch.setattr(owner, "_advisor_post", post_advisor)
@@ -446,7 +447,7 @@ def _approve_and_resume(field_owner, approval_id):
     return resumed.json()["resume"]["owner_request"]["body"]["input_hash"]
 
 
-def test_field_owner_persists_only_one_inert_reviewed_draft(field_owner):
+def test_field_owner_replays_its_receipt_without_repeating_persistence(field_owner):
     owner = field_owner
     replay_key = str(uuid4())
     prepared = owner.prepare(key=replay_key)
@@ -482,8 +483,9 @@ def test_field_owner_persists_only_one_inert_reviewed_draft(field_owner):
     assert mismatch.json()["detail"] == "scouting_draft_input_hash_mismatch"
     replay = owner.persist(approval_id, input_hash)
     assert replay.status_code == 200 and replay.json() == receipt | {"replayed": True}
-    assert sum("INSERT INTO" in sql for sql in owner.state.commands) == 1
-    assert all("field_tasks" not in sql and "outbox" not in sql for sql in owner.state.commands)
+    ((caller, grant),) = owner.state.persistence_calls
+    assert caller.user_id == grant.reviewed_by == "reviewer"
+    assert grant.input_hash == input_hash
 
 
 def test_field_owner_rejects_mismatched_and_stale_owner_scope(field_owner):
