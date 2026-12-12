@@ -4156,7 +4156,7 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "GET /api/v1/tasks @ services/sahool-platform/api/routers/tasks.py:65",
+        "GET /api/v1/tasks @ services/sahool-platform/api/routers/tasks.py:67",
         "GET /internal/field-tasks/fields/{field_id}/inspection-assignees @ services/field-management-service/fm_task_inspection.py:370",
         "GET /internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:389",
         "GET /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff @ services/field-management-service/fm_task_inspection.py:454",
@@ -4165,7 +4165,7 @@
         "GET /internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id} @ services/field-management-service/fm_verification.py:193",
         "GET /internal/field-tasks/scouting @ services/field-management-service/fm_scouting_tasks.py:323",
         "GET /internal/field-tasks/tasks/{task_id}/cost-trace @ services/field-management-service/fm_task_costs.py:147",
-        "PATCH /api/v1/tasks/{task_id} @ services/sahool-platform/api/routers/tasks.py:140",
+        "PATCH /api/v1/tasks/{task_id} @ services/sahool-platform/api/routers/tasks.py:142",
         "POST /api/v1/weather/tasks/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2623",
         "POST /internal/field-tasks/farm-book/entries/{entry_id}/task @ services/field-management-service/fm_task_costs.py:88",
         "POST /internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:404",

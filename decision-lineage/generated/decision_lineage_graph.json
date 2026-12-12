@@ -2453,7 +2453,7 @@
       "kind": "lineage_stage",
       "stage": "authorization",
       "order": 6,
-      "evidence_count": 322,
+      "evidence_count": 323,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2762,6 +2762,7 @@
         "services/sahool-platform/tests/test_sync_op_permissions.py",
         "services/sahool-platform/tests/test_t4_raster_compat_proxy_auth.py",
         "services/sahool-platform/tests/test_task_irrigation_observations.py",
+        "services/sahool-platform/tests/test_task_update_idempotency.py",
         "services/sahool-platform/tests/test_tenant_audit.py",
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "services/sahool-platform/tests/test_yield_estimate_unknown_evidence.py",
@@ -3047,7 +3048,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 455,
+      "evidence_count": 456,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3248,6 +3249,7 @@
         "services/sahool-platform/api/field_readiness.py",
         "services/sahool-platform/api/field_state_projection.py",
         "services/sahool-platform/api/field_timeline.py",
+        "services/sahool-platform/api/idempotency.py",
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_decision_evidence_chain.py",
@@ -3959,7 +3961,7 @@
         "shared/iot_execution_runtime.py"
       ],
       "source_evidence_count": 53,
-      "target_evidence_count": 322,
+      "target_evidence_count": 323,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4000,7 +4002,7 @@
         "services/vegetation-analysis-service/routers/outcomes.py",
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
-      "source_evidence_count": 322,
+      "source_evidence_count": 323,
       "target_evidence_count": 52,
       "static_supported": true,
       "runtime_verified": false
@@ -4115,7 +4117,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 67,
-      "target_evidence_count": 455,
+      "target_evidence_count": 456,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4125,5 +4127,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "ae292b7194acd23323cd355e999ae9932a7cee9f6403188754b9c544e75a5e5b"
+  "content_sha256": "3dbc12b9cb4d43686bc75e64c5795d364db67d7cd9f8f4d0d21ab3cce2b234af"
 }

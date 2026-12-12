@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 623
   },
-  "inventory_sha256": "360adcb78056cb50d34786e9e1bf9befdd26a29fb3298a4a539cbc9489d7b1bd",
+  "inventory_sha256": "5d8500aa129fd3b5451b728d1f82fa0a6b3c29ba898fc1c002d9887bc361c8cd",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -2218,7 +2218,7 @@
     {
       "classification": "domain",
       "function": "list_tasks",
-      "line": 64,
+      "line": 66,
       "method": "GET",
       "path": "/api/v1/tasks",
       "source": "api/routers/tasks.py"
@@ -2834,7 +2834,7 @@
     {
       "classification": "domain",
       "function": "update_task",
-      "line": 139,
+      "line": 141,
       "method": "PATCH",
       "path": "/api/v1/tasks/{task_id}",
       "source": "api/routers/tasks.py"

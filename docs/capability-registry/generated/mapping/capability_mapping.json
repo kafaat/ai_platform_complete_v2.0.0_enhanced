@@ -15477,11 +15477,11 @@
           "score": 12
         },
         {
-          "value": "/api/v1/tasks @ services/sahool-platform/api/routers/tasks.py:64",
+          "value": "/api/v1/tasks @ services/sahool-platform/api/routers/tasks.py:66",
           "score": 12
         },
         {
-          "value": "/api/v1/tasks/{task_id} @ services/sahool-platform/api/routers/tasks.py:139",
+          "value": "/api/v1/tasks/{task_id} @ services/sahool-platform/api/routers/tasks.py:141",
           "score": 12
         },
         {
@@ -15527,7 +15527,7 @@
           "score": 12
         },
         {
-          "value": "task.update @ services/sahool-platform/api/routers/tasks.py:283",
+          "value": "task.update @ services/sahool-platform/api/routers/tasks.py:297",
           "score": 12
         },
         {
@@ -74838,7 +74838,7 @@
         {
           "source": "services/sahool-platform/api/command_store.py",
           "kind": "import",
-          "line": 83
+          "line": 100
         },
         {
           "source": "services/sahool-platform/api/main.py",

@@ -42,7 +42,7 @@ def _harness(
     class FakeConn:
         async def fetchval(self, query, task_id):
             assert task_id == "t-1"
-            assert query.startswith("SELECT 1 FROM field_tasks WHERE task_id::TEXT = $1")
+            assert query.startswith("SELECT 1 FROM field_tasks WHERE task_id = $1::uuid")
             if visible_for_replay is not None:
                 return visible_for_replay(query)
             return 1 if row_exists else None

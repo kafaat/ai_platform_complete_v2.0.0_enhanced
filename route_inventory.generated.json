@@ -7442,7 +7442,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/tasks.py",
-    "line": 65,
+    "line": 67,
     "method": "GET",
     "path": "/api/v1/tasks",
     "function": "list_tasks"
@@ -7450,7 +7450,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/tasks.py",
-    "line": 140,
+    "line": 142,
     "method": "PATCH",
     "path": "/api/v1/tasks/{task_id}",
     "function": "update_task"

@@ -20,11 +20,11 @@
 | 3 | `decision` | `sahool-platform` | 221 |
 | 4 | `review` | `sahool-platform` | 472 |
 | 5 | `plan` | `decision-service` | 53 |
-| 6 | `authorization` | `sahool-platform` | 322 |
+| 6 | `authorization` | `sahool-platform` | 323 |
 | 7 | `request` | `decision-service` | 52 |
 | 8 | `receipt` | `decision-service` | 56 |
 | 9 | `outcome` | `sahool-platform` | 67 |
-| 10 | `learning` | `sahool-platform` | 455 |
+| 10 | `learning` | `sahool-platform` | 456 |
 
 ## Remaining static gaps
 

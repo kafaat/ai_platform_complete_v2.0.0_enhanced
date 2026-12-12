@@ -263,7 +263,7 @@ async def update_task(
 
                 async def _present_replay(receipt: dict) -> dict:
                     # Authorize against the current task and the same scope as an update.
-                    visible = "SELECT 1 FROM field_tasks WHERE task_id::TEXT = $1"
+                    visible = "SELECT 1 FROM field_tasks WHERE task_id = $1::uuid"
                     if user.farm_scope_loaded:
                         visible += " AND public.sc_field_writable(field_id::text)"
                     if not await conn.fetchval(visible, task_id):

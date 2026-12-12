@@ -4168,6 +4168,7 @@
         "services/sahool-platform/api/task_irrigation_observations.py",
         "services/sahool-platform/core/farm_operations_ledger.py",
         "services/sahool-platform/tests/test_task_irrigation_observations.py",
+        "services/sahool-platform/tests/test_task_update_idempotency.py",
         "services/scout-ingest-service/media_api.py",
         "services/scout-ingest-service/tests/test_media_live.py"
       ],

@@ -920,8 +920,8 @@ sahool-platform,services/sahool-platform/api/routers/soil_sampling.py,764,GET,/a
 sahool-platform,services/sahool-platform/api/routers/sync.py,91,GET,/api/v1/sync/manifest,sync_manifest,versioned
 sahool-platform,services/sahool-platform/api/routers/sync.py,101,GET,/api/v1/sync/status,sync_status,versioned
 sahool-platform,services/sahool-platform/api/routers/sync.py,123,POST,/api/v1/sync,sync,versioned
-sahool-platform,services/sahool-platform/api/routers/tasks.py,65,GET,/api/v1/tasks,list_tasks,versioned
-sahool-platform,services/sahool-platform/api/routers/tasks.py,140,PATCH,/api/v1/tasks/{task_id},update_task,versioned
+sahool-platform,services/sahool-platform/api/routers/tasks.py,67,GET,/api/v1/tasks,list_tasks,versioned
+sahool-platform,services/sahool-platform/api/routers/tasks.py,142,PATCH,/api/v1/tasks/{task_id},update_task,versioned
 sahool-platform,services/sahool-platform/api/routers/temporal.py,30,POST,/api/v1/temporal/check,temporal_check,versioned
 sahool-platform,services/sahool-platform/api/routers/temporal.py,56,POST,/api/v1/temporal/coherence,temporal_coherence,versioned
 sahool-platform,services/sahool-platform/api/routers/tenant.py,26,GET,/api/v1/tenant/config,get_tenant_config,versioned
