@@ -45,15 +45,18 @@ SELECT emit_event(
 # The fine-grained meaning lives in event_type (irrigation.reservation.dispatch_requested).
 _ENTITY_TYPE = "operation"
 
-# emit_event returns NULL on a dedup-key conflict, not a persisted event identity.
-# Recover the original tenant-bound intent AND its unique outbox record before
-# declaring a replay successful. LEFT JOIN also exposes an orphaned event.
+# emit_event deduplicates by day. A dispatch intent belongs to an evaluation,
+# not to a calendar day. Read all its tenant-bound intents before emitting;
+# filtering by payload here would hide a conflicting prior intent. LEFT JOIN
+# also exposes an orphaned event.
 _DISPATCH_INTENT_READBACK_SQL = """
-SELECT e.event_id, o.nats_subject FROM events e
+SELECT e.event_id, o.nats_subject,
+       (e.payload = $5::jsonb AND e.source = 'system'
+        AND e.actor_id IS NULL AND e.command_id IS NULL) AS intent_matches
+FROM events e
 LEFT JOIN event_outbox o ON o.event_id = e.event_id
 WHERE e.tenant_id = $1 AND e.entity_type = $2 AND e.entity_id = $3
-  AND e.event_type = $4 AND e.payload = $5::jsonb AND e.source = 'system'
-  AND e.actor_id IS NULL AND e.command_id IS NULL
+  AND e.event_type = $4
 ORDER BY e.event_id, o.outbox_id LIMIT 2
 """
 
@@ -133,9 +136,36 @@ class EmitEventExecutionRequestPort:
             "correlation_id": correlation_id,
             "causation_id": evaluation_id,
         }
+        event_type = EventType.IRRIGATION_RESERVATION_DISPATCH_REQUESTED.value
+
+        async def readback() -> str | None:
+            rows = await conn.fetch(
+                _DISPATCH_INTENT_READBACK_SQL,
+                UUID(tenant_id),
+                _ENTITY_TYPE,
+                evaluation_id,
+                event_type,
+                json.dumps(payload),
+            )
+            if not rows:
+                return None
+            if (
+                len(rows) != 1
+                or not rows[0]["intent_matches"]
+                or rows[0]["nats_subject"] != f"sahool.events.{event_type}"
+            ):
+                raise ValueError("DISPATCH_INTENT_READBACK_UNVERIFIED")
+            return str(rows[0]["event_id"])
+
+        # The reservation adapter owns the transaction and admission locks.
+        # Do not let an exact replay create another intent on a later day.
+        existing = await readback()
+        if existing is not None:
+            return existing
+
         event_id = await _emit(
             conn,
-            event_type=EventType.IRRIGATION_RESERVATION_DISPATCH_REQUESTED.value,
+            event_type=event_type,
             entity_id=evaluation_id,
             tenant_id=tenant_id,
             payload=payload,
@@ -145,20 +175,11 @@ class EmitEventExecutionRequestPort:
         if event_id is not None:
             return event_id
 
-        event_type = EventType.IRRIGATION_RESERVATION_DISPATCH_REQUESTED.value
-        rows = await conn.fetch(
-            _DISPATCH_INTENT_READBACK_SQL,
-            UUID(tenant_id),
-            _ENTITY_TYPE,
-            evaluation_id,
-            event_type,
-            json.dumps(payload),
-        )
-        if len(rows) != 1 or rows[0]["nats_subject"] != f"sahool.events.{event_type}":
+        # A same-day dedup conflict still requires persisted owner readback.
+        existing = await readback()
+        if existing is None:
             raise ValueError("DISPATCH_INTENT_READBACK_UNVERIFIED")
-        # The relay consumes event_id, not a synthetic execution reference.
-        # Preserve that identity across an exact replay, without emitting again.
-        return str(rows[0]["event_id"])
+        return existing
 
     async def mark_dispatch_failed(
         self,

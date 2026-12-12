@@ -532,8 +532,8 @@ async def test_gate_b1_dispatch_intent_emitted_to_outbox_atomically(live):
         == 1
     )
 
-    # A same-day deduplication replay must return the actual event UUID, not a
-    # manufactured execution reference. The real v18 emit_event returns NULL.
+    # Replays must return the persisted UUID, including across day boundaries.
+    # The v18 emit_event dedup key alone covers only a single calendar day.
     async with app.transaction():
         replayed = await port.request_dispatch(
             app,
@@ -545,6 +545,19 @@ async def test_gate_b1_dispatch_intent_emitted_to_outbox_atomically(live):
             correlation_id=str(tenant),
         )
     assert replayed == out.dispatch_intent_id
+    async with app.transaction():
+        next_day = await EmitEventExecutionRequestPort(
+            now=START + timedelta(days=1)
+        ).request_dispatch(
+            app,
+            tenant_id=str(tenant),
+            evaluation_id=out.evaluation_id,
+            reservation_ids=out.reservation_ids,
+            execution_ref_type="manual_execution",
+            execution_ref_id="b1",
+            correlation_id=str(tenant),
+        )
+    assert next_day == out.dispatch_intent_id
     assert (
         await app.fetchval(
             "select count(*) from events where tenant_id=$1 and entity_id=$2 "

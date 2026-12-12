@@ -10,6 +10,7 @@ import asyncio
 import json
 import sqlite3
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -24,6 +25,7 @@ from api import irrigation_execution_request_port as port_module  # noqa: E402
 TENANT = "11111111-1111-1111-1111-111111111111"
 PEER = "22222222-2222-2222-2222-222222222222"
 EVENT = "33333333-3333-3333-3333-333333333333"
+NEW_EVENT = "55555555-5555-5555-5555-555555555555"
 EVAL = "44444444-4444-4444-4444-444444444444"
 TYPE = "irrigation.reservation.dispatch_requested"
 SUBJECT = f"sahool.events.{TYPE}"
@@ -61,14 +63,14 @@ class ReadbackConnection:
         """)
         self.reads = 0
 
-    def seed(self, *, tenant=TENANT, payload=PAYLOAD, subjects=(SUBJECT,), source="system"):
+    def seed(self, *, tenant=TENANT, payload=PAYLOAD, subjects=(SUBJECT,), source="system", event_id=EVENT):
         self.db.execute(
             "INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)",
-            (EVENT, tenant, "operation", EVAL, TYPE, json.dumps(payload), source),
+            (event_id, tenant, "operation", EVAL, TYPE, json.dumps(payload), source),
         )
         self.db.executemany(
             "INSERT INTO event_outbox (event_id, nats_subject) VALUES (?, ?)",
-            [(EVENT, subject) for subject in subjects],
+            [(event_id, subject) for subject in subjects],
         )
 
     async def fetch(self, sql, *args):
@@ -91,33 +93,29 @@ def conn():
         connection.db.close()
 
 
-def dispatch(monkeypatch, conn, emit_result):
-    calls = []
+def dispatch(monkeypatch, conn, emit_result, *, now=None):
+    conn.emits = []
 
     async def emit(_conn, **kwargs):
         assert _conn is conn
         assert kwargs["tenant_id"] == TENANT and kwargs["payload"] == PAYLOAD
-        calls.append(kwargs)
+        conn.emits.append(kwargs)
         return emit_result
 
     monkeypatch.setattr(port_module, "_emit", emit)
-    try:
-        return asyncio.run(
-            port_module.EmitEventExecutionRequestPort().request_dispatch(conn, **ARGS)
-        )
-    finally:
-        assert len(calls) == 1
+    return asyncio.run(
+        port_module.EmitEventExecutionRequestPort(now=now).request_dispatch(conn, **ARGS)
+    )
 
 
 def test_fresh_event_retains_actual_id(monkeypatch, conn):
     assert dispatch(monkeypatch, conn, EVENT) == EVENT
-    assert conn.reads == 0
+    assert len(conn.emits) == 1
 
 
 def test_exact_replay_returns_original_outbox_event_id(monkeypatch, conn):
     conn.seed()
     assert dispatch(monkeypatch, conn, None) == EVENT
-    assert conn.reads == 1
 
 
 @pytest.mark.parametrize(
@@ -138,4 +136,32 @@ def test_replay_refuses_unproven_intent(monkeypatch, conn, case):
         conn.seed(source="user")
     with pytest.raises(ValueError, match="DISPATCH_INTENT_READBACK_UNVERIFIED"):
         dispatch(monkeypatch, conn, None)
-    assert conn.reads == 1
+
+
+def test_next_day_retry_does_not_create_new_dispatch(monkeypatch, conn):
+    conn.seed()
+    # The day-scoped emit would return a new UUID, not NULL, at midnight.
+    assert dispatch(monkeypatch, conn, NEW_EVENT, now=datetime(2026, 12, 13, tzinfo=UTC)) == EVENT
+    assert conn.emits == []
+
+
+@pytest.mark.parametrize("case", ["changed", "orphan", "duplicate_event", "source"])
+def test_existing_invalid_intent_cannot_be_replaced_by_fresh_emit(monkeypatch, conn, case):
+    if case == "changed":
+        conn.seed(payload={**PAYLOAD, "reservation_ids": ["other-reservation"]})
+    elif case == "orphan":
+        conn.seed(subjects=())
+    elif case == "duplicate_event":
+        conn.seed()
+        conn.seed(event_id=NEW_EVENT)
+    else:
+        conn.seed(source="user")
+    with pytest.raises(ValueError, match="DISPATCH_INTENT_READBACK_UNVERIFIED"):
+        dispatch(monkeypatch, conn, NEW_EVENT)
+    assert conn.emits == []
+
+
+def test_other_tenant_does_not_prevent_new_dispatch(monkeypatch, conn):
+    conn.seed(tenant=PEER)
+    assert dispatch(monkeypatch, conn, NEW_EVENT) == NEW_EVENT
+    assert len(conn.emits) == 1
