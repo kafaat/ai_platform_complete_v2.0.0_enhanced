@@ -441,3 +441,25 @@ def test_runner_refuses_anything_but_reports_after_the_boundary(
     workflow["jobs"]["integration-tests"]["steps"].remove(after)
     path.write_text(yaml.safe_dump(workflow), encoding="utf-8")
     assert [s["name"] for s in runner.certification_steps(path)] == ["cert"]
+
+
+def test_market_mcp_step_switch_is_the_one_the_test_file_enforces() -> None:
+    """The CI step and tests_v9/test_mcp_servers.py must name the same certification switch.
+
+    Renaming either side alone would leave the step 'gated' while the fixture skips again.
+    """
+    step = next(
+        s
+        for s in _runner().certification_steps(WORKFLOW)
+        if s["name"].startswith("Market MCP over HTTP")
+    )
+    set_by_ci = {
+        k: str(v)
+        for k, v in (step.get("env") or {}).items()
+        if k.endswith("_CERTIFICATION_REQUIRED")
+    }
+    text = (ROOT / "tests_v9" / "test_mcp_servers.py").read_text(encoding="utf-8")
+    read_by_tests = set(re.findall(r'os\.getenv\("([A-Z0-9_]+_CERTIFICATION_REQUIRED)"\)', text))
+    assert set_by_ci == {"MARKET_MCP_CERTIFICATION_REQUIRED": "1"}, set_by_ci
+    assert read_by_tests == set(set_by_ci), read_by_tests
+    assert text.count('os.getenv("MARKET_MCP_CERTIFICATION_REQUIRED") == "1"') == 2

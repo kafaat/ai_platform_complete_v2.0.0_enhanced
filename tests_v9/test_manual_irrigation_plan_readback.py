@@ -186,6 +186,7 @@ def test_nonmanual_owner_does_not_expose_a_manual_source():
         "wrong_field",
         "wrong_window",
         "bad_window",
+        "unparseable_window",
         "wrong_safety",
         "missing_weather",
         "wrong_weather",
@@ -210,6 +211,8 @@ def test_owner_mismatch_never_opens_manual_source_transaction(monkeypatch, case)
         source["planned_end"] = "2026-12-12T09:00:00+00:00"
     elif case == "bad_window":
         source["planned_start"] = None
+    elif case == "unparseable_window":
+        source["planned_start"] = "not-a-timestamp"
     elif case == "wrong_safety":
         source["safety_conditions"] = {"requires_operator": False}
     elif case == "missing_weather":
@@ -222,6 +225,11 @@ def test_owner_mismatch_never_opens_manual_source_transaction(monkeypatch, case)
     with pytest.raises(HTTPException) as exc:
         asyncio.run(handler("dec-1", req, USER))
     assert exc.value.status_code == 503
+    # Each refusal keeps its exact detail (fix 4 moved this check out of the router).
+    assert exc.value.detail == {
+        "wrong_window": "authoritative manual plan window mismatch",
+        "unparseable_window": "invalid authoritative manual plan window",
+    }.get(case, "authoritative manual plan readback mismatch")
     assert entered == []
     conn.execute.assert_not_awaited()
 

@@ -113,11 +113,19 @@ def test_a_different_reading_under_the_same_key_does_not_match(row_change):
     ("depth_from", "depth_to", "stored_from", "stored_to", "same"),
     [
         (7.125, 30.0, "7.13", "30.00", True),  # both bounds at NUMERIC(8,2), half-up
-        (0.0, 15.005, "0.00", "15.01", True),
+        (7.124, 30.0, "7.12", "30.00", True),
+        (7.126, 30.0, "7.13", "30.00", True),
+        (0.005, 15.0, "0.01", "15.00", True),  # x.xx5 rounds up at the start bound
+        (0.0, 15.005, "0.00", "15.01", True),  # and at the end bound
+        (0.0, 15.995, "0.00", "16.00", True),
         (7.125, 30.0, "7.12", "30.00", False),  # a different stored start is still refused
+        (7.124, 30.0, "7.13", "30.00", False),
+        (0.0, 15.005, "0.00", "15.00", False),
     ],
 )
 def test_depths_compare_at_column_precision(depth_from, depth_to, stored_from, stored_to, same):
+    """The spatial readback (p1_store) and the canonical replay route both decide 'same row'
+    with this one function, so read and replay agree at every boundary below."""
     import soil_store
 
     row = _stored_row(depth_from_cm=Decimal(stored_from), depth_to_cm=Decimal(stored_to))
