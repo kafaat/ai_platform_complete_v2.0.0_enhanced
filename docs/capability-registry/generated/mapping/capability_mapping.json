@@ -32,7 +32,7 @@
       "raw": 3654
     },
     "test_dependency_files": 2264,
-    "test_dependency_edges": 6351,
+    "test_dependency_edges": 6353,
     "test_dependency_bounded_files": 1326,
     "test_dependency_unresolved_relations": 607
   },
@@ -103507,22 +103507,32 @@
         {
           "source": "services/ai_agronomist/agent_stores.py",
           "kind": "import",
-          "line": 601
+          "line": 755
         },
         {
           "source": "services/ai_agronomist/agent_stores.py",
           "kind": "source_read",
-          "line": 389
+          "line": 472
+        },
+        {
+          "source": "services/auth/main.py",
+          "kind": "source_read",
+          "line": 583
+        },
+        {
+          "source": "services/auth/otp.py",
+          "kind": "source_read",
+          "line": 582
         },
         {
           "source": "services/sahool-platform/api/scheduler.py",
           "kind": "loader",
-          "line": 849
+          "line": 1001
         },
         {
           "source": "services/sahool-platform/api/scheduler.py",
           "kind": "source_read",
-          "line": 849
+          "line": 1001
         }
       ],
       "unresolved": []
