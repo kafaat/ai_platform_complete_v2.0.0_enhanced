@@ -349,12 +349,19 @@ def _wire_command(method: str) -> str | None:
 def test_every_evidenced_client_call_sends_a_command_the_user_is_granted(server, name, user):
     """ما يُمنح هو ما تُرسله المكتبة، لا اسمُ الطريقة: كلُّ ``client.<method>(`` في الشواهد يُترجَم
     بـredis-py نفسها إلى أمرٍ على السلك، ويجب أن يكون في أوامر المستخدم أو محدِّداته."""
+    problems = _evidence_problems(server, name, user)
+    assert not problems, "\n".join(problems)
+
+
+def _evidence_problems(server: str, name: str, user: dict) -> list[str]:
+    """كلُّ شاهدٍ يُترجَم أمرُه ويُقارَن بمنح المستخدم — ``[]`` إن لم يكن خلل."""
     granted = set(user["commands"]) | {
         c for sel in user.get("selectors", []) for c in sel["commands"]
     }
+    problems = []
     for ev in user["evidence"]:
-        if ev.get("granted", True) is False:
-            assert _commands_in(ev["needle"]), (
+        if ev.get("granted", True) is False and not _commands_in(ev["needle"]):
+            problems.append(
                 f"{name}: {ev['path']} معلَّمٌ granted:false وإبرتُه لا تستدعي أمراً — "
                 "العلامةُ لا تُعفي إلّا استدعاءً يُترجَم إلى أمر"
             )
@@ -366,13 +373,50 @@ def test_every_evidenced_client_call_sends_a_command_the_user_is_granted(server,
                 continue
             if ev.get("granted", True) is False:
                 problem = _granted_false_problem(ev, wire, granted)
-                assert problem is None, f"{name}: {problem}"
+                if problem is not None:
+                    problems.append(f"{name}: {problem}")
                 continue
-            assert wire in granted, (
-                f"{server}/{name}: {ev['path']} يستدعي {receiver}.{method}() فتُرسل redis-py "
-                f"{wire.upper()} — والمستخدمُ لا يملكه ({sorted(granted)}). امنحه في "
-                "redis_acl_matrix.json وأعِد تصيير compose"
-            )
+            if wire not in granted:
+                problems.append(
+                    f"{server}/{name}: {ev['path']} يستدعي {receiver}.{method}() فتُرسل redis-py "
+                    f"{wire.upper()} — والمستخدمُ لا يملكه ({sorted(granted)}). امنحه في "
+                    "redis_acl_matrix.json وأعِد تصيير compose"
+                )
+    return problems
+
+
+_WHY = "the middleware is built without a client, so this path never reaches Redis at all"
+
+
+@pytest.mark.parametrize(
+    "evidence,commands,expected",
+    [
+        ({"path": "a.py", "needle": "await r.get(k)"}, ["get"], 0),
+        ({"path": "a.py", "needle": "await r.incr(k)"}, ["get"], 1),
+        ({"path": "a.py", "needle": "await r.incr(k)"}, ["incrby"], 0),
+        ({"path": "a.py", "needle": "await r.decr(k)", "granted": False, "why": _WHY}, ["get"], 0),
+        (
+            {"path": "a.py", "needle": "await r.decr(k)", "granted": False, "why": _WHY},
+            ["decrby"],
+            1,
+        ),
+        ({"path": "a.py", "needle": "await r.decr(k)", "granted": False, "why": "x"}, ["get"], 1),
+        ({"path": "a.py", "needle": "s = Store(x)", "granted": False, "why": _WHY}, ["get"], 1),
+    ],
+    ids=[
+        "granted",
+        "ungranted",
+        "incr-needs-incrby",
+        "granted-false-ok",
+        "granted-false-but-granted",
+        "granted-false-no-why",
+        "granted-false-no-command",
+    ],
+)
+def test_evidence_problems_judges_each_case(evidence, commands, expected):
+    """الفاحصُ نفسُه مُختبَر: حذفُ أيّ فرعٍ منه (المنحُ، granted:false، الأمرُ المفقود) يُسقط حالة."""
+    user = {"commands": commands, "evidence": [evidence]}
+    assert len(_evidence_problems("srv", "svc", user)) == expected
 
 
 #: عائلةُ العدّادات: طرقٌ تُرسل redis-py لها أمراً غيرَ اسمها (``incr`` ⇒ ``INCRBY``، ``decr`` ⇒ ``DECRBY``).
@@ -440,6 +484,14 @@ def test_every_counter_call_site_is_an_evidence_needle():
         "مواضعُ عدّادٍ بلا شاهدٍ في redis_acl_matrix.json — اشتقّ صلاحيّتَها (redis-py تُرسل "
         "INCRBY/DECRBY) أو علِّمها granted:false بسبب:\n" + "\n".join(missing)
     )
+
+
+def test_the_scanned_roots_are_every_python_tree_that_talks_to_redis():
+    """الجذورُ مُثبَّتةٌ صراحةً: لا يكفي شاهدٌ في المصفوفة لتثبيتها، فـ``shared/`` و``agents/`` بلا
+    شاهد عدّادٍ اليوم، وحذفُهما لا يُسقط اختبارَ البلوغ. وكلُّ جذرٍ موجودٌ ويحوي بايثون."""
+    assert set(_CODE_ROOTS) == {"services", "shared", "bots", "agents"}
+    for root in _CODE_ROOTS:
+        assert any((ROOT / root).rglob("*.py")), f"{root}/ لا يحوي بايثون — تغيّر التخطيط؟"
 
 
 def test_the_scan_reaches_every_counter_needle_in_the_matrix():
