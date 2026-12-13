@@ -15,25 +15,25 @@
     "capabilities_mapped": 78,
     "capabilities_unmapped": 3,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8101,
+    "files_scanned": 8102,
     "files_by_kind": {
       "backend": 1340,
       "database": 390,
       "governance": 92,
       "mobile": 427,
       "other": 2305,
-      "tests": 2931,
+      "tests": 2932,
       "web": 616
     },
-    "unmapped_artifacts": 3869,
+    "unmapped_artifacts": 3870,
     "ambiguous_artifacts": 281,
     "files_by_reading": {
-      "python_functional": 4449,
+      "python_functional": 4450,
       "raw": 3652
     },
-    "test_dependency_files": 2264,
-    "test_dependency_edges": 6344,
-    "test_dependency_bounded_files": 1326,
+    "test_dependency_files": 2265,
+    "test_dependency_edges": 6346,
+    "test_dependency_bounded_files": 1327,
     "test_dependency_unresolved_relations": 608
   },
   "capabilities": [
@@ -16451,7 +16451,7 @@
           "score": 8
         },
         {
-          "value": "sahool.advisor.response_not_retained @ services/ai_agronomist/agent_stores.py:461",
+          "value": "sahool.advisor.response_not_retained @ services/ai_agronomist/agent_stores.py:460",
           "score": 8
         },
         {
@@ -46830,6 +46830,10 @@
     },
     {
       "path": "tests_v9/test_advisor_request_budget.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_advisor_request_ledger_aof_restart_live.py",
       "kind": "tests"
     },
     {
@@ -81999,6 +82003,24 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_advisor_request_ledger_aof_restart_live.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/ai_agronomist/agent_stores.py",
+          "kind": "import",
+          "line": 43
+        },
+        {
+          "source": "tests_v9/test_redis_acl_per_service.py",
+          "kind": "import",
+          "line": 26
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_advisor_request_replay.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -82006,27 +82028,27 @@
         {
           "source": "services/ai_agronomist/__init__.py",
           "kind": "import",
-          "line": 13
+          "line": 14
         },
         {
           "source": "services/ai_agronomist/advisor_request.py",
           "kind": "import",
-          "line": 13
+          "line": 14
         },
         {
           "source": "services/ai_agronomist/agent_stores.py",
           "kind": "import",
-          "line": 13
+          "line": 14
         },
         {
           "source": "services/ai_agronomist/ai_evidence_runtime.py",
           "kind": "import",
-          "line": 14
+          "line": 15
         },
         {
           "source": "services/ai_agronomist/main.py",
           "kind": "import",
-          "line": 13
+          "line": 14
         }
       ],
       "unresolved": []
@@ -82062,12 +82084,12 @@
         {
           "source": "services/field-management-service/fm_gateway.py",
           "kind": "import",
-          "line": 706
+          "line": 791
         },
         {
           "source": "services/field-management-service/fm_scouting_drafts.py",
           "kind": "import",
-          "line": 316
+          "line": 306
         },
         {
           "source": "shared/contracts/remote_sensing/__init__.py",

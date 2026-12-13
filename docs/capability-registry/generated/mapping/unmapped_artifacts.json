@@ -11688,6 +11688,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_advisor_request_ledger_aof_restart_live.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_advisor_request_replay.py",
     "kind": "tests"
   },
