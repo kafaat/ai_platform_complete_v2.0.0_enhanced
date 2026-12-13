@@ -356,9 +356,17 @@ def field_owner(draft_workflow, monkeypatch):
             raise HTTPException(403, "verification_farm_grant_required")
         return {"geometry_version": scope.geometry_version}
 
-    async def find_receipt(context, _caller, _approval_id):
+    async def find_receipt(context, caller, approval_id):
+        # Model v305's row security: the reviewer and the requester read the receipt.
         assert context is storage_context
-        return state.receipt
+        receipt = state.receipt
+        if (
+            receipt is None
+            or receipt["approval_id"] != approval_id
+            or caller.user_id not in (receipt["requested_by"], receipt["reviewed_by"])
+        ):
+            return None
+        return receipt
 
     async def persist_receipt(caller, grant):
         state.persistence_calls.append((caller, grant))
@@ -584,6 +592,125 @@ def test_reused_key_with_another_body_keeps_one_approval_and_one_receipt(field_o
     replay = owner.persist(approval_id, input_hash)
     assert replay.status_code == 200 and replay.json() == receipt | {"replayed": True}
     assert len(owner.state.persistence_calls) == 1
+
+
+def _stored_draft(owner, key, user="requester"):
+    """Request, approve, resume and store one draft; return its approval id and receipt."""
+    prepared = owner.prepare(key=key, user=user)
+    assert prepared.status_code == 200, prepared.text
+    approval_id = prepared.json()["approval_id"]
+    stored = owner.persist(approval_id, _approve_and_resume(owner, approval_id))
+    assert stored.status_code == 201, stored.text
+    return approval_id, stored.json()
+
+
+def test_a_stored_draft_answers_its_key_after_the_approval_expired(field_owner):
+    owner = field_owner
+    scope = owner.lab.request.scope
+    key = str(uuid4())
+    approval_id, receipt = _stored_draft(owner, key)
+
+    # The approval expires in Redis; the owner's receipt does not.
+    owner.lab.redis.tick(31)
+    assert owner.lab.store.get(approval_id) is None
+    approvals = [name for name in owner.lab.redis.kv if name.startswith("sahool:agent:approval:")]
+    lookups = list(owner.state.lookups)
+
+    replay = owner.prepare(key=key)
+    assert replay.status_code == 200, replay.text
+    assert replay.json() == {"approval_id": approval_id, "status": "resumed", "replayed": True}
+    # Answered from the receipt: no new approval, and no owner lookup was repeated.
+    assert [
+        name for name in owner.lab.redis.kv if name.startswith("sahool:agent:approval:")
+    ] == approvals
+    assert owner.lab.store.get(approval_id) is None
+    assert owner.state.lookups == lookups
+
+    # The anomaly has moved on since. The stored draft still answers its own request.
+    owner.state.record["aggregate_version"] = 2
+    owner.state.record["status"] = "verification_requested"
+    assert owner.prepare(key=key).json()["status"] == "resumed"
+
+    other_body = owner.prepare(
+        key=key,
+        payload={
+            "field_id": scope.field_id,
+            "anomaly_ref": scope.anomaly_ref,
+            "anomaly_version": 2,
+        },
+    )
+    assert other_body.status_code == 409
+    assert other_body.json()["detail"] == "idempotency_key_reused_with_different_request"
+    assert owner.lab.store.get(approval_id) is None
+    assert len(owner.state.persistence_calls) == 1
+    again = owner.persist(approval_id, owner.state.receipt["input_hash"])
+    assert again.status_code == 200 and again.json() == receipt | {"replayed": True}
+
+
+def test_a_stored_draft_is_replayed_only_to_its_requester_with_field_access(field_owner):
+    owner = field_owner
+    key = str(uuid4())
+    # Here the requester is an agronomist, so the farm grant decides its field access.
+    approval_id, _ = _stored_draft(owner, key, user="other-reviewer")
+    owner.lab.redis.tick(31)
+
+    # The same key from another user names another approval, so it finds no receipt and
+    # goes through the normal request path.
+    other = owner.prepare(key=key)
+    assert other.status_code == 200, other.text
+    assert other.json()["approval_id"] != approval_id and other.json()["replayed"] is False
+
+    owner.state.grant_active = False
+    denied = owner.prepare(key=key, user="other-reviewer")
+    assert denied.status_code == 403
+    assert denied.json()["detail"] == "verification_farm_grant_required"
+    owner.state.grant_active = True
+    assert owner.prepare(key=key, user="other-reviewer").json() == {
+        "approval_id": approval_id,
+        "status": "resumed",
+        "replayed": True,
+    }
+
+    # The reviewer may read this receipt, but it is not the reviewer's request.
+    import asyncio
+
+    import fm_scouting_drafts as owner_module
+    from fm_gateway import Caller
+
+    scope = owner.lab.request.scope
+    body = owner_module.ScoutingDraftRequest(
+        field_id=scope.field_id, anomaly_ref=scope.anomaly_ref, anomaly_version=1
+    )
+    reviewer = Caller(str(scope.tenant_id), "reviewer", "agronomist")
+    with pytest.raises(HTTPException) as not_theirs:
+        asyncio.run(owner_module._stored_draft(reviewer, approval_id, body))
+    assert (not_theirs.value.status_code, not_theirs.value.detail) == (
+        409,
+        "idempotency_key_reused_with_different_request",
+    )
+
+
+def test_v305_lets_the_reviewer_and_the_requester_read_and_only_the_reviewer_append():
+    sql = (
+        Path(__file__).resolve().parents[1] / "migrations/v305_advisor_scouting_drafts.sql"
+    ).read_text(encoding="utf-8")
+    statements = {
+        statement.split(" ON scouting_task_drafts", 1)[0].split()[-1]: " ".join(statement.split())
+        for statement in sql.split(";")
+        if "CREATE POLICY" in statement
+    }
+    user = "NULLIF(current_setting('app.current_user_id', true), '')"
+    assert statements["scouting_draft_actor_read"].endswith(
+        f"AS RESTRICTIVE FOR SELECT USING ( {user} IN (reviewed_by, requested_by) )"
+    )
+    assert statements["scouting_draft_actor_append"].endswith(
+        f"AS RESTRICTIVE FOR INSERT WITH CHECK (reviewed_by = {user})"
+    )
+    assert set(statements) == {
+        "scouting_draft_tenant",
+        "scouting_draft_actor_read",
+        "scouting_draft_actor_append",
+    }
 
 
 def test_one_key_names_one_approval_whatever_the_scope(field_owner):

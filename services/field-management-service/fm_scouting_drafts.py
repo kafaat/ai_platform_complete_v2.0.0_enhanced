@@ -210,6 +210,29 @@ async def _find_receipt(conn, caller: Caller, approval_id: str):
     )
 
 
+async def _stored_draft(
+    caller: Caller, approval_id: str, body: ScoutingDraftRequest
+) -> dict[str, Any] | None:
+    """Answer a request from the owner's receipt once its draft is stored.
+
+    The approval expires in Redis; the receipt does not. Without this lookup the same key
+    would open a new approval for a draft that already exists.
+    """
+    async with _draft_connection(caller) as conn:
+        receipt = await _find_receipt(conn, caller, approval_id)
+        if receipt is None:
+            return None
+        stored = (receipt["field_id"], receipt["anomaly_ref"], receipt["anomaly_version"])
+        if receipt["requested_by"] != caller.user_id or stored != (
+            body.field_id,
+            body.anomaly_ref,
+            body.anomaly_version,
+        ):
+            raise HTTPException(409, "idempotency_key_reused_with_different_request")
+        await require_actor(conn, caller, receipt["field_id"], OBSERVATION_RECORD)
+    return {"approval_id": approval_id, "status": "resumed", "replayed": True}
+
+
 async def _persist_receipt(caller: Caller, grant: DraftApprovalGrant):
     request = grant.request
     scope = request.scope
@@ -309,12 +332,15 @@ async def request_scouting_draft(
 ) -> dict[str, Any]:
     assert_drafts_enabled()
     bearer = await verified_draft_bearer(request, caller.tenant_id, caller.user_id, raw_role)
+    approval_id = _approval_id(caller, idempotency_key)
+    stored = await _stored_draft(caller, approval_id, body)
+    if stored is not None:
+        return stored
     scope = await _current_scope(
         caller, body.field_id, body.anomaly_ref, bearer, OBSERVATION_RECORD
     )
     if scope.anomaly_version != body.anomaly_version:
         raise HTTPException(409, "scouting_draft_anomaly_version_changed")
-    approval_id = _approval_id(caller, idempotency_key)
     approval = DraftApprovalRequest(
         approval_id=approval_id, requested_by=caller.user_id, scope=scope
     )

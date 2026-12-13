@@ -29,9 +29,13 @@ DROP POLICY IF EXISTS scouting_draft_tenant ON scouting_task_drafts;
 CREATE POLICY scouting_draft_tenant ON scouting_task_drafts
     USING (tenant_id::text = NULLIF(current_setting('app.current_tenant', true), ''))
     WITH CHECK (tenant_id::text = NULLIF(current_setting('app.current_tenant', true), ''));
+-- The reviewer reads the receipt it wrote. The requester reads the receipt of its own request:
+-- the approval expires in Redis, so this row is what binds a request key to its stored draft.
 DROP POLICY IF EXISTS scouting_draft_actor_read ON scouting_task_drafts;
 CREATE POLICY scouting_draft_actor_read ON scouting_task_drafts AS RESTRICTIVE FOR SELECT
-    USING (reviewed_by = NULLIF(current_setting('app.current_user_id', true), ''));
+    USING (
+        NULLIF(current_setting('app.current_user_id', true), '') IN (reviewed_by, requested_by)
+    );
 DROP POLICY IF EXISTS scouting_draft_actor_append ON scouting_task_drafts;
 CREATE POLICY scouting_draft_actor_append ON scouting_task_drafts AS RESTRICTIVE FOR INSERT
     WITH CHECK (reviewed_by = NULLIF(current_setting('app.current_user_id', true), ''));
