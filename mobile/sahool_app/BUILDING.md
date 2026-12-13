@@ -13,6 +13,20 @@ flutter test
 flutter build apk --debug --no-pub
 ```
 
+A clean Android debug build also needs, besides Flutter and the Gradle wrapper:
+
+- network access to `jitpack.io` (a plugin dependency resolves from it) as well as
+  Google Maven, Maven Central and the Gradle Plugin Portal;
+- the Android SDK platform 36 (the app's targetSdk), the NDK version Flutter selects
+  (`flutter.ndkVersion`), and CMake 3.22.1, all from the Android SDK manager
+  (`dl.google.com`).
+
+Gradle does not verify dependency checksums in this project (no
+`gradle/verification-metadata.xml`). These requirements were measured by a debug
+build of `c7ee2b49` (lab receipt 1825-apk-v1, unified-local-lab #542), which left
+the tracked tree unchanged; that build used JDK 21, while Java 17 above is the
+version CI pins.
+
 CI builds an Android debug APK in addition to analysis/tests. A debug build is
 not a signed store release. Android release signing is deliberately unconfigured;
 set the operator's release keystore through the normal Gradle signing mechanism.
