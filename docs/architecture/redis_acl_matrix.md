@@ -25,7 +25,13 @@ tokens or clear account lockouts. No compose file defined an ACL.
 The machine-readable source is [`redis_acl_matrix.json`](redis_acl_matrix.json). The `--user`
 arguments in `docker-compose.v9.yml` must render **exactly** from it, and
 `tests_v9/test_redis_acl_per_service.py` compares them. Each JSON evidence entry has a source
-path, line, and `needle`. The test re-checks the needle in the source file.
+path, line, and `needle`. The test re-checks the needle in the source file. The JSON is the
+source for current evidence line locations. The table references record the measurements
+that originally established each grant.
+Counter calls in `services/`, `shared/`, `bots/`, and `agents/` need evidence, including
+`incr`, `decr`, their `by` forms, `incrbyfloat`, `hincrby`, and `hincrbyfloat`, and the
+corresponding literal `execute_command` calls. An intentional denial records
+`"granted": false` with its reason in `why`.
 
 ## Matrix
 
