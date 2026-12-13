@@ -295,10 +295,40 @@ def test_scan_resolves_env_url_through_a_module_constant():
         "obj.renv_url",
         "v2env_url",
         "بenv_url",
+        "بِenv_url",
+        "x\u0301env_url",
+        "x٣env_url",
     ],
 )
 def test_scan_does_not_admit_functions_that_only_end_in_env_url(call: str):
+    # `بِenv_url` and `x\u0301env_url` end in a combining mark, which continues a Python name
+    # but is not `\w`: the `\w` lookbehind admitted both (review of #1821).
     assert generator.extract_env_names(f'{call}("NOT_AN_ENV_READ")') == set()
+    indirect = f'_VAR = "NOT_AN_ENV_READ"\nURL = {call}(_VAR, "https://x")\n'
+    assert generator.extract_env_names(indirect) == set()
+
+
+@pytest.mark.parametrize("prefix", ["", "\n", " ", "(", ".", "open_meteo_policy.", "[", ","])
+def test_scan_admits_env_url_after_anything_that_ends_a_name(prefix: str):
+    assert generator.extract_env_names(f'{prefix}env_url("OPEN_METEO_FORECAST_URL", "x")') == {
+        "OPEN_METEO_FORECAST_URL"
+    }
+
+
+def test_a_read_at_the_very_start_of_a_file_is_kept_whatever_the_file_ends_with():
+    # At offset 0 there is no character before the call; without the `start` check the filter
+    # would read content[-1], the file's last character, and drop the read (review of #1823).
+    source = 'env_url("OPEN_METEO_FORECAST_URL", "x")\nvalue = 1'
+    assert generator.extract_env_names(source) == {"OPEN_METEO_FORECAST_URL"}
+
+
+@pytest.mark.parametrize("call", ["_getenv", "mygetenv", "x.os.getenv", "cfg.os.environ.get"])
+def test_the_env_url_filter_leaves_the_other_read_calls_as_they_were(call: str):
+    # The name-character filter is for `env_url` only: the other read calls matched inside a
+    # longer name before it and still do, so the regeneration changes no contract (review of #1823).
+    assert generator.extract_env_names(f'{call}("SOME_SETTING")') == {"SOME_SETTING"}
+    indirect = f'_VAR = "SOME_SETTING"\nvalue = {call}(_VAR)\n'
+    assert generator.extract_env_names(indirect) == {"SOME_SETTING"}
 
 
 @pytest.mark.parametrize(("service", "var"), _OPEN_METEO_URLS)

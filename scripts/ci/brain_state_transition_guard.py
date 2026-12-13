@@ -471,7 +471,8 @@ def content_evidence(entries: list[tuple[str, str, str]], base_blobs: set[str]) 
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--base")
+    # Required: without it ``git merge-base None HEAD`` raised TypeError instead of a usage line.
+    p.add_argument("--base", required=True)
     p.add_argument("--head", default="HEAD")
     a = p.parse_args()
     base = subprocess.run(

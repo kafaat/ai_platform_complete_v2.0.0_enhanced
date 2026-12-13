@@ -643,3 +643,21 @@ def test_a_non_ascii_alternate_object_path_reaches_git_whatever_the_locale(tmp_p
     _run_git(root, "init", "-q")
     result = repair._git(root, "rev-parse", "--git-dir", alternate=alternate, check=False)
     assert result.returncode == 0, result.stderr
+
+
+def test_a_clone_under_a_path_that_is_not_utf8_can_still_be_planned(tmp_path: Path, guard, repair):
+    """The objects path git prints is bytes; a clone path need not be UTF-8.
+
+    The tool decoded it as strict UTF-8, so a clone under such a directory raised
+    ``UnicodeDecodeError`` before any check ran (review of #1821). ``os.fsdecode`` keeps the
+    byte as a surrogate and ``_git_env`` gives it back to git unchanged.
+    """
+    parent = Path(os.fsdecode(os.fsencode(tmp_path) + b"/clone-\xff"))
+    parent.mkdir()
+    incident = _incident(parent, guard)
+
+    result = repair.repair_history(**incident.args())
+
+    assert result["status"] == "planned"
+    assert result["head"] == incident.head
+    assert result["commits_squashed"] == 2

@@ -301,10 +301,14 @@ def _repair_history(
             + _git(root, "show", "-s", "--format=%B", commit).stdout
             + b"\n"
         )
+    # os.fsdecode, not a strict UTF-8 decode: a clone path may hold bytes that are not UTF-8,
+    # and _git_env turns the surrogates back into those bytes (review of #1821).
     alternate = Path(
-        _git(root, "rev-parse", "--path-format=absolute", "--git-path", "objects")
-        .stdout.decode("utf-8")
-        .strip()
+        os.fsdecode(
+            _git(
+                root, "rev-parse", "--path-format=absolute", "--git-path", "objects"
+            ).stdout.strip()
+        )
     )
     with tempfile.TemporaryDirectory(prefix="brain-journal-repair-") as temporary:
         objects = Path(temporary) / "objects"
