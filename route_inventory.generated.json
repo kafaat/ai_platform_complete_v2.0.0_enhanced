@@ -194,7 +194,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 483,
+    "line": 488,
     "method": "GET",
     "path": "/readyz",
     "function": "readyz"
@@ -202,7 +202,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 547,
+    "line": 557,
     "method": "POST",
     "path": "/v1/query",
     "function": "query"
@@ -210,7 +210,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 567,
+    "line": 577,
     "method": "POST",
     "path": "/v1/chat",
     "function": "chat"
@@ -218,7 +218,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 587,
+    "line": 597,
     "method": "POST",
     "path": "/v1/explain",
     "function": "explain"
@@ -226,7 +226,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/main.py",
-    "line": 607,
+    "line": 617,
     "method": "POST",
     "path": "/v1/recommend",
     "function": "recommend"
@@ -234,7 +234,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/scouting_drafts.py",
-    "line": 287,
+    "line": 295,
     "method": "POST",
     "path": "/internal/scouting-drafts/approval-requests",
     "function": "request_scouting_draft_approval"
@@ -242,7 +242,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/scouting_drafts.py",
-    "line": 302,
+    "line": 323,
     "method": "POST",
     "path": "/internal/scouting-drafts/approval-claims",
     "function": "claim_scouting_draft_approval"
@@ -1130,7 +1130,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_scouting_drafts.py",
-    "line": 304,
+    "line": 336,
     "method": "POST",
     "path": "/internal/scouting-drafts/reviewer-check",
     "function": "check_scouting_draft_reviewer"
@@ -1138,7 +1138,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_scouting_drafts.py",
-    "line": 324,
+    "line": 356,
     "method": "POST",
     "path": "/internal/field-tasks/scouting-drafts/requests",
     "function": "request_scouting_draft"
@@ -1146,7 +1146,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_scouting_drafts.py",
-    "line": 364,
+    "line": 416,
     "method": "POST",
     "path": "/internal/field-tasks/scouting-drafts/{approval_id}/persist",
     "function": "persist_scouting_draft"
@@ -5922,7 +5922,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/internal_service.py",
-    "line": 237,
+    "line": 243,
     "method": "POST",
     "path": "/internal/events/ai-advice",
     "function": "internal_ai_advice_event"

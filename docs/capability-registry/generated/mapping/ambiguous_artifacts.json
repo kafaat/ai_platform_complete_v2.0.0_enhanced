@@ -6751,20 +6751,20 @@
     "kind": "tests",
     "candidates": [
       {
+        "capability_id": "OPS-003",
+        "score": 15,
+        "signals": [
+          "path:Scouting",
+          "content:Scouting",
+          "dedup:Scouting=scouting"
+        ]
+      },
+      {
         "capability_id": "SEC-001",
         "score": 14,
         "signals": [
           "path:rls",
           "content:rls"
-        ]
-      },
-      {
-        "capability_id": "OPS-003",
-        "score": 14,
-        "signals": [
-          "path:Scouting",
-          "content:Scouting",
-          "dedup:Scouting=scouting"
         ]
       }
     ]

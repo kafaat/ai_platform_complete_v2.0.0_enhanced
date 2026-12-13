@@ -1,5 +1,5 @@
 {
-  "edge_count": 1270,
+  "edge_count": 1272,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -1269,6 +1269,16 @@
       "relation": "READS",
       "resource": "db://scout_photo_season_link_events",
       "to": "db://scout_photo_season_link_events",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_scouting_drafts.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://scouting_draft_replay_receipts",
+      "to": "db://scouting_draft_replay_receipts",
       "to_kind": "resource"
     },
     {
@@ -9027,6 +9037,16 @@
       "from_kind": "component",
       "protocol": "postgres",
       "relation": "WRITES",
+      "resource": "db://scouting_draft_replay_receipts",
+      "to": "db://scouting_draft_replay_receipts",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_scouting_drafts.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
       "resource": "db://scouting_task_drafts",
       "to": "db://scouting_task_drafts",
       "to_kind": "resource"
@@ -12720,9 +12740,9 @@
     "CALLS": 50,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 697,
+    "READS": 698,
     "ROUTES_TO": 87,
-    "WRITES": 429
+    "WRITES": 430
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -12737,8 +12757,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1127,
-      "resolved": 1126,
+      "observed": 1129,
+      "resolved": 1128,
       "unresolved_component_paths": 0
     }
   }

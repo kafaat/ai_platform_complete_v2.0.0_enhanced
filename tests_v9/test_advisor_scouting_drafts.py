@@ -352,27 +352,28 @@ def field_owner(draft_workflow, monkeypatch):
     request_locks = {}
     request_locks_guard = Lock()
 
-    class StorageConnection:
+    class OwnerRequestScope:
         def __init__(self):
             self.held_locks = []
 
-        async def execute(self, query, lock_key, *, timeout):
-            assert query == "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))"
-            assert lock_key.startswith(f"scouting-draft:{scope.tenant_id}:apr_")
-            with request_locks_guard:
-                lock = request_locks.setdefault(lock_key, Lock())
-            if not lock.acquire(blocking=False):
-                if state.lock_waiting is not None:
-                    state.lock_waiting.set()
-                if not await asyncio.to_thread(lock.acquire, timeout=timeout):
-                    raise TimeoutError("owner lock timeout")
-            self.held_locks.append(lock)
+    async def lock_request(context, caller, approval_id):
+        # Exercise the route's sequencing here. The SQL lock itself is exercised by live PG.
+        assert isinstance(context, OwnerRequestScope)
+        assert caller.tenant_id == str(scope.tenant_id)
+        with request_locks_guard:
+            lock = request_locks.setdefault((caller.tenant_id, approval_id), Lock())
+        if not lock.acquire(blocking=False):
+            if state.lock_waiting is not None:
+                state.lock_waiting.set()
+            if not await asyncio.to_thread(lock.acquire, timeout=5):
+                raise TimeoutError("owner lock timeout")
+        context.held_locks.append(lock)
 
     @asynccontextmanager
     async def connection(_caller):
         if state.unavailable:
             raise OSError("storage unavailable")
-        storage = StorageConnection()
+        storage = OwnerRequestScope()
         try:
             yield storage
         finally:
@@ -380,7 +381,7 @@ def field_owner(draft_workflow, monkeypatch):
                 lock.release()
 
     async def require_actor(context, caller, _field_id, permission):
-        assert isinstance(context, StorageConnection)
+        assert isinstance(context, OwnerRequestScope)
         if not caller.can(permission):
             raise HTTPException(403, "permission_denied")
         if caller.role != "owner" and not state.grant_active:
@@ -388,7 +389,7 @@ def field_owner(draft_workflow, monkeypatch):
         return {"geometry_version": scope.geometry_version}
 
     async def find_request_receipt(context, caller, approval_id):
-        assert isinstance(context, StorageConnection)
+        assert isinstance(context, OwnerRequestScope)
         row = state.receipt
         if (
             row is not None
@@ -403,7 +404,7 @@ def field_owner(draft_workflow, monkeypatch):
         return None
 
     async def find_receipt(context, caller, approval_id):
-        assert isinstance(context, StorageConnection)
+        assert isinstance(context, OwnerRequestScope)
         row = state.receipt
         if (
             row is not None
@@ -415,7 +416,7 @@ def field_owner(draft_workflow, monkeypatch):
         return None
 
     async def persist_receipt(context, caller, grant):
-        assert isinstance(context, StorageConnection) and context.held_locks
+        assert isinstance(context, OwnerRequestScope) and context.held_locks
         if state.receipt_write_entered is not None:
             state.receipt_write_entered.set()
             if not await asyncio.to_thread(state.receipt_write_release.wait, 5):
@@ -461,6 +462,7 @@ def field_owner(draft_workflow, monkeypatch):
         return response.json()
 
     monkeypatch.setattr(owner, "caller_connection", connection)
+    monkeypatch.setattr(owner, "_lock_draft_request", lock_request)
     monkeypatch.setattr(owner, "require_actor", require_actor)
     monkeypatch.setattr(owner, "_find_request_receipt", find_request_receipt)
     monkeypatch.setattr(owner, "_find_receipt", find_receipt)

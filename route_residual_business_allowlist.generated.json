@@ -93,7 +93,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 547,
+      "line": 557,
       "method": "POST",
       "path": "/v1/query",
       "function": "query"
@@ -101,7 +101,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 567,
+      "line": 577,
       "method": "POST",
       "path": "/v1/chat",
       "function": "chat"
@@ -109,7 +109,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 587,
+      "line": 597,
       "method": "POST",
       "path": "/v1/explain",
       "function": "explain"
@@ -117,7 +117,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 607,
+      "line": 617,
       "method": "POST",
       "path": "/v1/recommend",
       "function": "recommend"

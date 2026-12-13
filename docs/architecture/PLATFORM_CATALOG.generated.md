@@ -3,7 +3,7 @@
 مُصرِّف كتالوج، لا خدمة: يركّب السجلّات القائمة ويكشف تناقضاتها. أعد التوليد بـ
 `python scripts/architecture/build_platform_catalog.py`؛ التحقّق بـ`--check`.
 
-- fingerprint: `6d7fa7ae57a766398ccea01ed40856f8dd0efe20bbc089016e797c859a82f5b9`
+- fingerprint: `37eb3e3892ad8148a72ba71b08e97851c431d497fea0db5404cbd567fc88a9b8`
 - components: **37** (backend: 33)
 - route rows: **1184** → unique method/path: **1061**
 - capabilities (derived, uncurated): **848**
@@ -22,7 +22,7 @@
 | decision-service | service | decision-governance | sahool-decision-service | 44 | True |
 | edge-inference | service | edge | sahool-edge | 0 | True |
 | erp-bridge | service | erp-projection | odoo-bridge, sahool-erp-bridge | 15 | True |
-| field-management-service | service | fields-internal | sahool-field-management | 41 | True |
+| field-management-service | service | fields-internal | sahool-field-management | 42 | True |
 | field-segmentation | service | fields-boundary | sahool-field-segmentation | 0 | True |
 | frontend | frontend | user-interface | sahool-frontend | 0 | None |
 | gis-workflow-service | tool_bundle | gis-publication | — | 2 | None |
@@ -56,8 +56,8 @@
 ## Architecture gates
 
 - ARCH-S1a component classification: `PASS`
-- ARCH-S2 dependency truth: `PASS` — edges **1270**
-- S2 relations: CALLS=50, CONSUMES=4, EMITS=3, READS=697, ROUTES_TO=87, WRITES=429
+- ARCH-S2 dependency truth: `PASS` — edges **1272**
+- S2 relations: CALLS=50, CONSUMES=4, EMITS=3, READS=698, ROUTES_TO=87, WRITES=430
 
 ## Governance gates (U3/U4)
 
