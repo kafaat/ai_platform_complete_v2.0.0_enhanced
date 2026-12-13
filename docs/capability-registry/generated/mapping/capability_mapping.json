@@ -32,9 +32,9 @@
       "raw": 3649
     },
     "test_dependency_files": 2256,
-    "test_dependency_edges": 6295,
+    "test_dependency_edges": 6298,
     "test_dependency_bounded_files": 1321,
-    "test_dependency_unresolved_relations": 604
+    "test_dependency_unresolved_relations": 603
   },
   "capabilities": [
     {
@@ -89259,22 +89259,32 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "tree_wide_scan",
-        "unresolved_dynamic_relation"
+        "reads_repository_data_file",
+        "tree_wide_scan"
       ],
       "edges": [
         {
+          "source": "services/sahool-platform/api/earthworks.py",
+          "kind": "import",
+          "line": 13
+        },
+        {
+          "source": "services/sahool-platform/api/earthworks.py",
+          "kind": "source_read",
+          "line": 1005
+        },
+        {
           "source": "services/sahool-platform/api/farm_economics.py",
           "kind": "source_read",
-          "line": 918
+          "line": 919
+        },
+        {
+          "source": "services/sahool-platform/api/routers/economics.py",
+          "kind": "source_read",
+          "line": 1007
         }
       ],
-      "unresolved": [
-        {
-          "line": 12,
-          "import": "api.earthworks"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_economic_state.py",
