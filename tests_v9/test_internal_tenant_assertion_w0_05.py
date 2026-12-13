@@ -52,6 +52,7 @@ def client(app_mod, monkeypatch):
     monkeypatch.delenv("PLATFORM_INTERNAL_ALLOWED_CALLERS", raising=False)
     monkeypatch.delenv("PLATFORM_TENANT_ASSERTION_REDIS_URL", raising=False)
     monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.delenv("SAHOOL_FARM_SCOPE_ENFORCE", raising=False)
     monkeypatch.setenv("SAHOOL_ENV", "development")
 
     # No database at all (no fake connection either): a request that gets past the tenant gate
@@ -138,6 +139,85 @@ def test_ai_advice_without_assertion_is_401_and_wrong_tenant_403(client):
     signed_a = _signed(TENANT_A, ADVICE_PATH, "POST", service="ai_agronomist")
     r = client.post(ADVICE_PATH, json=body, headers={"X-Agent-Token": TOKEN, **signed_a})
     assert _reached_db(r), f"a valid advice assertion must get past the gate: {r.text}"
+
+
+def _advisor_user_headers(*, tenant_id=TENANT_A, user_id="agronomist-33"):
+    from api import platform_runtime
+    from core.canonical_schemas import UserRole, UserSchema
+
+    user = UserSchema(
+        tenant_id=tenant_id, user_id=user_id, role=UserRole.AGRONOMIST, name_ar="مختص زراعي"
+    )
+    return {
+        "X-Agent-Token": TOKEN,
+        **_signed(TENANT_A, STATE_PATH, "GET", service="ai_agronomist"),
+        "Authorization": f"Bearer {platform_runtime.create_token(user)}",
+        "X-User-Id": "agronomist-33",
+    }
+
+
+@pytest.mark.parametrize("authorization", [None, "Bearer invalid"])
+def test_farm_scope_requires_a_valid_bearer_before_the_field_read(
+    client, monkeypatch, authorization
+):
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "on")
+    headers = {
+        "X-Agent-Token": TOKEN,
+        **_signed(TENANT_A, STATE_PATH, "GET", service="ai_agronomist"),
+    }
+    if authorization is not None:
+        headers["Authorization"] = authorization
+    response = _state(client, headers)
+    assert response.status_code == 401, response.text
+
+
+@pytest.mark.parametrize(
+    ("tenant_id", "user_id", "expected_status"),
+    [
+        (TENANT_B, "agronomist-33", 403),
+        (TENANT_A, "agronomist-44", 403),
+        (TENANT_A, "agronomist-33", 503),
+    ],
+)
+def test_farm_scope_binds_the_field_actor_to_the_asserted_tenant_and_requester(
+    client, monkeypatch, tenant_id, user_id, expected_status
+):
+    from api import platform_runtime
+    from core.jwt_denylist import InMemoryDenylist
+
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "on")
+    monkeypatch.setattr(platform_runtime, "_DENYLIST", InMemoryDenylist())
+    response = _state(client, _advisor_user_headers(tenant_id=tenant_id, user_id=user_id))
+    assert response.status_code == expected_status, response.text
+    if expected_status == 503:
+        assert _reached_db(response), response.text
+
+
+@pytest.mark.parametrize(
+    ("auth_status", "expected_status"), [("revoked", 401), ("unverifiable", 503)]
+)
+def test_owner_field_state_check_handles_stale_or_unverifiable_sessions(
+    client, monkeypatch, auth_status, expected_status
+):
+    from api import platform_runtime
+
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "on")
+    monkeypatch.setattr(platform_runtime, "_is_production", lambda: True)
+    monkeypatch.setattr(platform_runtime, "revocation_status", lambda *_: auth_status)
+    response = _state(client, _advisor_user_headers())
+    assert response.status_code == expected_status, response.text
+    if expected_status == 503:
+        assert response.json()["detail"]["code"] == "token_revocation_unverifiable"
+
+
+def test_farm_enforcement_keeps_the_signed_tenant_only_audit_contract(client, monkeypatch):
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "on")
+    response = client.post(
+        ADVICE_PATH,
+        json={"tenant_id": TENANT_A, "question": "q"},
+        headers={"X-Agent-Token": TOKEN, **_signed(TENANT_A, ADVICE_PATH, "POST", "ai_agronomist")},
+    )
+    assert _reached_db(response), response.text
 
 
 def test_replay_is_refused_and_production_requires_a_replay_store(app_mod, monkeypatch):

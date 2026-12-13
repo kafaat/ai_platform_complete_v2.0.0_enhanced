@@ -177,12 +177,16 @@ def test_the_cookie_bridge_still_reads_the_client_cookie() -> None:
 
 
 @pytest.mark.parametrize(
-    ("config", "advisor"),
-    [(V9, "/api/ai-agronomist/"), (FRONTEND, "^~ /api/ai-agronomist/")],
+    ("config", "paths"),
+    [
+        pytest.param(V9, ("/api/ai-agronomist/", "^~ /api/v1/field-tasks/"), id="compose"),
+        pytest.param(FRONTEND, ("^~ /api/ai-agronomist/", "^~ /api/v1/field-tasks/"), id="railway"),
+        pytest.param(HELM_ROUTES, ("/api/ai-agronomist/",), id="helm"),
+    ],
 )
-def test_scouting_draft_routes_forward_the_authenticated_bearer(config, advisor) -> None:
+def test_advisor_and_field_task_routes_forward_the_authenticated_bearer(config, paths) -> None:
     locations = _proxied(config.read_text(encoding="utf-8"))
-    for path in (advisor, "^~ /api/v1/field-tasks/"):
+    for path in paths:
         (body,) = locations[path]
         assert 'set $fwd_auth "Bearer $cookie_sahool_at";' in body
         assert "auth_request /_auth_verify;" in body

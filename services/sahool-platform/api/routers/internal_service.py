@@ -8,39 +8,59 @@ from __future__ import annotations
 
 import asyncio
 
+from core.authorization import Permission
 from core.canonical_field_state import compose_canonical_field_state
-from core.canonical_schemas import UserRole
+from core.canonical_schemas import UserRole, UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from api import api_models, platform_runtime, soil_hydraulic_client
 from api.connection_lease import TenantConnectionLease, released
+from api.farm_scope import enforcement_requested
 from api.service_token_auth import _require_service_token, verify_platform_internal_tenant
 
 router = APIRouter()
 
 
-class _ServiceUser:
-    """هويّةُ الخدمة-لخدمة كـ**كائنِ مستخدِمٍ حقيقيّ** — لا مُعرِّفُ مستأجِرٍ عارٍ.
+_require_internal_field_view = platform_runtime.require_permission(
+    Permission.FIELD_VIEW, strict_revocation=True
+)
 
-    `main.tenant_connection` تقرأ من وسيطها ثلاث سماتٍ (`tenant_id` · `user_id` ·
-    `role`) لتضبط GUCات RLS الثلاثة. وكان هذا الملفّ يستدعي `main.tenant_connection_for`
-    — **دالّةٌ لا وجودَ لها في `main.py` أصلاً** (مقيسٌ: مَرجِعا `main.X` غيرُ
-    المعرَّفَين في كلّ خدمة المنصّة هما هذان السطران فحسب). فكلّ نداءٍ للمسارين كان
-    يرفع `AttributeError` يبتلعه `except Exception` ويُترجَم **٥٠٣ «القاعدة غير
-    متاحة»** — عطلُ برمجةٍ يُروى قصّةَ بنيةٍ تحتيّة.
 
-    والعلاجُ ليس اختراعَ الدالّة الغائبة: سياقُ المستأجِر وحدَه (ضبطُ `app.current_tenant`
-    بلا غيره) يترك `app.current_user_id` و`app.current_role` غيرَ مضبوطَين، و**٢٨ موضعاً في
-    `migrations/*.sql` يقرؤهما**. فالهويّةُ تُصرَّح: مستأجِرٌ صريح، فاعلٌ خدميٌّ
-    مُميَّزٌ في التدقيق، ودورُ `VIEWER` (أدنى صلاحيّة — لا `owner` ولا `platform_admin`).
-    """
+def _service_user(tenant_id: str, user_id: str) -> UserSchema:
+    return UserSchema(tenant_id=tenant_id, user_id=user_id, role=UserRole.VIEWER, name_ar="")
 
-    __slots__ = ("role", "tenant_id", "user_id")
 
-    def __init__(self, tenant_id: str, *, user_id: str = "service:internal") -> None:
-        self.tenant_id = tenant_id
-        self.user_id = user_id
-        self.role = UserRole.VIEWER
+def _internal_actor(
+    request: Request,
+    tenant_id: str,
+    *,
+    require_field_access: bool,
+    service_id: str = "service:internal",
+) -> UserSchema:
+    """Resolve the actor after the caller has verified the signed tenant assertion."""
+    credentials = request.headers.getlist("authorization")
+    if not credentials:
+        if require_field_access and enforcement_requested():
+            raise HTTPException(401, "field_actor_required")
+        return _service_user(tenant_id, service_id)
+    if len(credentials) != 1:
+        raise HTTPException(401, "invalid_field_actor")
+
+    actor = platform_runtime.get_current_user(authorization=credentials[0], request=request)
+    expected_users = request.headers.getlist("x-user-id")
+    if str(actor.tenant_id) != tenant_id or (
+        expected_users and expected_users != [str(actor.user_id)]
+    ):
+        raise HTTPException(403, "field_actor_scope_mismatch")
+    if require_field_access:
+        _require_internal_field_view(user=actor, request=request)
+    return actor
+
+
+async def _check_field_access(conn, actor: UserSchema, field_id: str) -> None:
+    if enforcement_requested() and not actor.farm_scope_loaded:
+        raise HTTPException(503, "farm_scope_unavailable")
+    await platform_runtime._assert_field_in_tenant(conn, field_id)
 
 
 # NOTE: the tenant-scoped internal field READ routes (GET /api/v1/internal/fields
@@ -98,15 +118,14 @@ async def internal_field_state(
 
     # W0-05 (fields-5): the shared token says "a service"; the assertion says which tenant.
     await asyncio.to_thread(verify_platform_internal_tenant, request, tenant_id)
+    actor = await asyncio.to_thread(_internal_actor, request, tenant_id, require_field_access=True)
     if engine_proposals and not replay_authorization:
-        return {"engine_proposals": await _stored_engine_proposals(tenant_id, field_id)}
+        return {"engine_proposals": await _stored_engine_proposals(actor, field_id)}
     try:
         # The recomputed projection commits before the canonical state is composed: composing
         # waits on other services and must not hold the pooled connection (PERF-09).
-        async with TenantConnectionLease(
-            lambda: platform_runtime.tenant_connection(_ServiceUser(tenant_id))
-        ) as conn:
-            await platform_runtime._assert_field_in_tenant(conn, field_id)
+        async with TenantConnectionLease(lambda: platform_runtime.tenant_connection(actor)) as conn:
+            await _check_field_access(conn, actor, field_id)
             if replay_authorization:
                 # A saved advisory still requires current field access. This path must
                 # leave the projection unchanged and only read policy for voice replay.
@@ -114,6 +133,7 @@ async def internal_field_state(
                     "status": "authorized",
                     "field_id": field_id,
                     "tenant_id": tenant_id,
+                    "user_id": actor.user_id,
                 }
                 if ai_context is True:
                     from core.ai_policy_envelope import (
@@ -131,6 +151,8 @@ async def internal_field_state(
                 if need_canonical
                 else None
             )
+            if conn.releases:
+                await _check_field_access(conn, actor, field_id)
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — أيّ خطأ DB ⇒ 503 موثَّق لا 500
@@ -145,7 +167,7 @@ async def internal_field_state(
             include_weather=True,
             include_imagery=True,
             include_events=True,
-            user=_ServiceUser(tenant_id),
+            user=actor,
         )
         if hasattr(context_pack, "model_dump"):
             context_pack = context_pack.model_dump(mode="json")
@@ -220,9 +242,14 @@ async def internal_ai_advice_event(
     """Record evidence-only AI advice as a domain event through the platform outbox."""
     # W0-05 (routes-5): the body's tenant_id must be the tenant the caller signed for.
     await asyncio.to_thread(verify_platform_internal_tenant, request, req.tenant_id)
-    # هويّةٌ واحدة للمسارين — والصنفُ المحلّيُّ الذي كان هنا كان بلا `role` أصلاً،
-    # فحتّى لو وُجِدت `tenant_connection_for` لَسقط تمريرُه إلى `tenant_connection`.
-    actor = _ServiceUser(req.tenant_id, user_id="service:ai_agronomist")
+    service_actor = _service_user(req.tenant_id, "service:ai_agronomist")
+    actor = await asyncio.to_thread(
+        _internal_actor,
+        request,
+        req.tenant_id,
+        require_field_access=bool(req.field_id),
+        service_id=service_actor.user_id,
+    )
     payload = {
         "field_id": req.field_id,
         "question": req.question,
@@ -237,16 +264,18 @@ async def internal_ai_advice_event(
     try:
         async with TenantConnectionLease(lambda: platform_runtime.tenant_connection(actor)) as conn:
             if req.field_id:
-                await platform_runtime._assert_field_in_tenant(conn, req.field_id)
+                await _check_field_access(conn, actor, req.field_id)
             if req.model_output is not None:
                 validation = await _preview_advice_facts(conn, req)
                 payload["advisory_validation"] = validation
+                if req.field_id and conn.releases:
+                    await _check_field_access(conn, actor, req.field_id)
             # غير حرج بالتصميم (تسجيلٌ للأثر لا كتابةُ عمل)، لكنّ الردّ يجب أن يقول ما
             # حدث فعلاً: كان ``ok: True`` ثابتاً حتّى حين ابتُلع فشلُ الإصدار (التدقيق
             # الموحَّد 2026-09-13، P0). المُستهلِك (ai_agronomist) يعرض ``persisted``.
             persisted = await platform_runtime._emit_domain_event(
                 conn,
-                actor,
+                service_actor,
                 "AI_SUGGESTION",
                 "field" if req.field_id else "tenant",
                 req.field_id or req.tenant_id,
@@ -296,7 +325,7 @@ async def load_stored_engine_proposals(conn, *, tenant_id: str, field_id: str) -
     return review.build_review(rows, tenant_id=tenant_id, field_id=field_id, now=datetime.now(UTC))
 
 
-async def _stored_engine_proposals(tenant_id: str, field_id: str) -> dict:
+async def _stored_engine_proposals(actor: UserSchema, field_id: str) -> dict:
     """F8 branch of the field-state route: stored proposals only, for specialist review.
 
     Returned alone (no field-state recompute) so this branch performs reads only. The flag is
@@ -304,11 +333,12 @@ async def _stored_engine_proposals(tenant_id: str, field_id: str) -> dict:
     """
     from shared.ai import engine_proposal_review as review
 
+    tenant_id = actor.tenant_id
     if not review.flag_enabled():
         return review.disabled_envelope(tenant_id=tenant_id, field_id=field_id)
     try:
-        async with platform_runtime.tenant_connection(_ServiceUser(tenant_id)) as conn:
-            await platform_runtime._assert_field_in_tenant(conn, field_id)
+        async with platform_runtime.tenant_connection(actor) as conn:
+            await _check_field_access(conn, actor, field_id)
             return await load_stored_engine_proposals(conn, tenant_id=tenant_id, field_id=field_id)
     except HTTPException:
         raise

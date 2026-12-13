@@ -87,7 +87,7 @@ async def process_query(
         }
     ):
         governance = await main._validate_actions_via_guardrails(
-            result, query, trusted_user_id, trusted_tenant_id
+            result, query, trusted_user_id, trusted_tenant_id, bearer=user.get("_mcp_bearer")
         )
         if governance.get("allowed") is not True or governance.get("requires_human_approval"):
             # Do not expose dosage/text/English alternatives or alleged executed
@@ -176,6 +176,7 @@ async def optimize_farm(query: main.AgentQuery, user: dict = Depends(main._get_c
         query,
         x_user_id=user.get("sub"),
         trusted_tenant_id=trusted_tenant_id,
+        bearer=user.get("_mcp_bearer"),
     )
     if governance.get("allowed") is not True or governance.get("requires_human_approval"):
         return {

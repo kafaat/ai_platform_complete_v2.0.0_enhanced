@@ -2453,7 +2453,7 @@
       "kind": "lineage_stage",
       "stage": "authorization",
       "order": 6,
-      "evidence_count": 323,
+      "evidence_count": 324,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2767,6 +2767,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "services/sahool-platform/tests/test_yield_estimate_unknown_evidence.py",
         "services/sahool-platform/tests/test_yield_map_ingestion.py",
+        "services/supervisor-agent/main.py",
         "services/supervisor-agent/mcp_client.py",
         "services/supervisor-agent/skills/advisory_skill.py",
         "services/supervisor-agent/skills/crop_model_skill.py",
@@ -3961,7 +3962,7 @@
         "shared/iot_execution_runtime.py"
       ],
       "source_evidence_count": 53,
-      "target_evidence_count": 323,
+      "target_evidence_count": 324,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4002,7 +4003,7 @@
         "services/vegetation-analysis-service/routers/outcomes.py",
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
-      "source_evidence_count": 323,
+      "source_evidence_count": 324,
       "target_evidence_count": 52,
       "static_supported": true,
       "runtime_verified": false
@@ -4127,5 +4128,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "3dbc12b9cb4d43686bc75e64c5795d364db67d7cd9f8f4d0d21ab3cce2b234af"
+  "content_sha256": "77127453e68f7f7863b34ee94cfe9ff4b614a48e8e14dcb2071a25a0ba236c9f"
 }

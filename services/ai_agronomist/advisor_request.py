@@ -64,6 +64,7 @@ async def run_advisor_request(
     x_tenant_id: str | None,
     x_agent_token: str | None,
     gateway_user_id: str | None,
+    actor_headers: dict[str, str],
     replay_keys: list[str] | None,
     store: RedisAdvisorRequestStore | None,
     run_advisor: Callable[[], Awaitable[dict[str, Any]]],
@@ -89,6 +90,15 @@ async def run_advisor_request(
         key, digest = store.binding(tenant_id, user_id, replay_key, endpoint_mode, body)
     except ValueError as exc:
         raise HTTPException(422, "invalid_idempotent_request_payload") from exc
+    if req.field_id:
+        # Even a new key requires current access before a durable claim. The owner
+        # binds the delegated JWT to the gateway user used in the replay key.
+        await authorize_advisor_replay(
+            tenant_id=tenant_id,
+            field_id=req.field_id,
+            voice_read_only=req.voice_read_only,
+            actor_headers=actor_headers,
+        )
     try:
         cached = await asyncio.to_thread(store.claim, key, digest)
     except AdvisorRequestConflict as exc:
@@ -98,10 +108,6 @@ async def run_advisor_request(
     except Exception as exc:  # noqa: BLE001 — Redis could not confirm an exclusive durable claim
         raise HTTPException(503, "advisor_idempotency_store_unavailable") from exc
     if cached is not None:
-        if req.field_id:
-            await authorize_advisor_replay(
-                tenant_id=tenant_id, field_id=req.field_id, voice_read_only=req.voice_read_only
-            )
         return cached
 
     # The reservation stays in place if the request fails or is cancelled;

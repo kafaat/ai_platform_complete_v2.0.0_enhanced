@@ -26,6 +26,9 @@ from datetime import date, timedelta
 from typing import Any
 from urllib.parse import quote
 
+import httpx
+from fastapi import HTTPException
+
 #: Keys a request body may not assert on the trusted path: each is a server fact (season,
 #: weather, soil, economics) or a model input derived from one.
 SERVER_BOUND_KEYS = frozenset(
@@ -336,31 +339,78 @@ def weather_from_view(
     }
 
 
-async def fetch_ai_context_pack(
-    client, *, platform_url: str, field_id: str, tenant_id: str, signed_headers
-) -> dict[str, Any] | None:
-    """The platform's AI context pack for the field, through the existing service route.
+class FieldOwnerError(HTTPException):
+    """A refused or unconfirmed field read, without any owner response details."""
 
-    ``signed_headers(tenant_id, path)`` returns the W0-05 tenant assertion headers or None.
-    Any failure is absence (None); the caller then binds no server facts and says why.
-    """
+    def __init__(self, status_code: int = 503) -> None:
+        detail = {
+            401: "field_actor_refused",
+            403: "field_access_denied",
+            404: "field_not_found",
+        }.get(status_code)
+        super().__init__(status_code if detail else 503, detail or "field_owner_unavailable")
+
+
+async def fetch_field_owner_state(
+    client,
+    *,
+    platform_url: str,
+    field_id: str,
+    tenant_id: str,
+    signed_headers,
+    ai_context: bool = False,
+    require_scope: bool = False,
+) -> dict[str, Any] | None:
+    """Read signed owner state or its context pack, requiring current scope for a user."""
+    # Treat a request's field ID as exactly one path segment on the signed request.
     path = f"/internal/fields/{quote(str(field_id), safe='')}/state"
     signed = signed_headers(tenant_id, path)
-    if signed is None:
-        return None
     try:
+        if signed is None:
+            raise FieldOwnerError()
+        params = {"tenant_id": str(tenant_id)}
+        if ai_context:
+            params["ai_context"] = "true"
         resp = await client.get(
             f"{platform_url}{path}",
-            params={"tenant_id": str(tenant_id), "ai_context": "true"},
+            params=params,
             headers={"X-Agent-Token": os.getenv("SAHOOL_AGENT_TOKEN", ""), **signed},
         )
         if resp.status_code != 200:
-            return None
+            raise FieldOwnerError(resp.status_code)
         body = resp.json()
-    except Exception:  # noqa: BLE001 — absence, reported by the caller
-        return None
-    pack = body.get("ai_context_pack") if isinstance(body, dict) else None
-    return pack if isinstance(pack, dict) else None
+        if ai_context and isinstance(body, dict):
+            body = body.get("ai_context_pack")
+        if not isinstance(body, dict) or (require_scope and not body):
+            raise FieldOwnerError()
+        return body
+    except FieldOwnerError:
+        if require_scope:
+            raise
+    except (httpx.HTTPError, httpx.InvalidURL, TimeoutError, ValueError):
+        if require_scope:
+            raise FieldOwnerError() from None
+    return None
+
+
+async def fetch_ai_context_pack(
+    client,
+    *,
+    platform_url: str,
+    field_id: str,
+    tenant_id: str,
+    signed_headers,
+    require_scope: bool = False,
+) -> dict[str, Any] | None:
+    return await fetch_field_owner_state(
+        client,
+        platform_url=platform_url,
+        field_id=field_id,
+        tenant_id=tenant_id,
+        signed_headers=signed_headers,
+        ai_context=True,
+        require_scope=require_scope,
+    )
 
 
 async def fetch_season_weather(
@@ -393,6 +443,7 @@ async def resolve_server_facts(
     signed_headers,
     today: date | None = None,
     needs: frozenset[str] = ALL_FACTS,
+    require_scope: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Season and weather facts for the field, and where each came from (or why it did not).
 
@@ -412,6 +463,7 @@ async def resolve_server_facts(
         field_id=field_id,
         tenant_id=tenant_id,
         signed_headers=signed_headers,
+        require_scope=require_scope,
     )
     if pack is None:
         unavailable = {"status": "unavailable", "reason": "platform_season_context_unavailable"}

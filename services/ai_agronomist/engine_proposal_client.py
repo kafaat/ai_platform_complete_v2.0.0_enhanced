@@ -181,6 +181,7 @@ async def fetch_engine_proposals(
     platform_url: str,
     agent_token: str,
     sign: Callable[[str, str, str], dict[str, str] | None],
+    actor_headers: dict[str, str] | None = None,
     voice_read_only: bool = False,
     now: datetime | None = None,
     deadline: float | None = None,
@@ -213,7 +214,7 @@ async def fetch_engine_proposals(
             resp = await client.get(
                 platform_url.rstrip("/") + path,
                 params={"tenant_id": tenant_id, "engine_proposals": "true"},
-                headers={"X-Agent-Token": agent_token, **signed},
+                headers={"X-Agent-Token": agent_token, **signed, **(actor_headers or {})},
                 timeout=timeout_s,
             )
         if resp.status_code >= 400:

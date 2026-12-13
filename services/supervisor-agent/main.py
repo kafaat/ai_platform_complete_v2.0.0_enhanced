@@ -8,8 +8,8 @@ import math
 import os
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any, Literal, Optional
-from urllib.parse import quote
 
 from answer_provenance import TEXT_SOURCES, answer_provenance, provenance_note_ar
 from fastapi import Depends, FastAPI, HTTPException
@@ -18,8 +18,10 @@ from mcp_client import MCPClient
 from pydantic import BaseModel, Field, model_validator
 from router import HierarchicalRouter
 from server_facts import (
+    FieldOwnerError,
     bind_server_facts,
     facts_needed,
+    fetch_field_owner_state,
     request_facts_provenance,
     resolve_server_facts,
 )
@@ -100,16 +102,20 @@ PLATFORM_URL = os.getenv(
 )
 
 
-def _platform_tenant_headers(tenant_id, path: str) -> dict[str, str] | None:
+def _platform_tenant_headers(
+    tenant_id, path: str, *, bearer: str | None = None
+) -> dict[str, str] | None:
     """W0-05: signed tenant headers for the platform's internal state route, or None.
 
     ``tenant_id`` is always the tenant of the verified bearer (callers pass the token's
-    tenant, never the body's), so the assertion speaks only for a tenant this agent proved."""
+    tenant, never the body's), so the assertion speaks only for a tenant this agent proved.
+    The owner verifies the original bearer to resolve the user's current farm grants.
+    """
     key = os.getenv("PLATFORM_TENANT_ASSERTION_KEY", "")
     if not key:
         return None
     try:
-        return tenant_assertion_headers(
+        headers = tenant_assertion_headers(
             key=key,
             key_id=os.getenv("PLATFORM_TENANT_ASSERTION_KEY_ID", "current"),
             service="supervisor-agent",
@@ -119,31 +125,23 @@ def _platform_tenant_headers(tenant_id, path: str) -> dict[str, str] | None:
         )
     except TenantAssertionError:
         return None
+    if bearer:
+        headers["Authorization"] = f"Bearer {bearer}"
+    return headers
 
 
-async def _fetch_field_state(client, field_id, tenant_id):
-    """best-effort: يجلب الحالة القانونيّة للحقل من المنصّة عبر القناة الداخليّة
-    (X-Agent-Token + توكيد مستأجِر موقَّع). يُرجِع dict أو None — fail-safe: أيّ تعذّر ⇒
-    None فيتابع التحقّق بلا الحالة (لا يكسر مسار الحَوكمة الحاليّ)."""
+async def _fetch_field_state(client, field_id, tenant_id, *, bearer: str | None = None):
+    """Read field state with the user's current scope or legacy service-only access."""
     if not field_id or not tenant_id:
         return None
-    # field_id comes from the request body: encode it as one path segment so
-    # "../" cannot reach other platform paths with the agent token.
-    path = f"/internal/fields/{quote(str(field_id), safe='')}/state"
-    signed = _platform_tenant_headers(tenant_id, path)
-    if signed is None:
-        return None  # no assertion key ⇒ the platform would refuse; send nothing
-    try:
-        r = await client.get(
-            f"{PLATFORM_URL}{path}",
-            params={"tenant_id": str(tenant_id)},
-            headers={"X-Agent-Token": os.getenv("SAHOOL_AGENT_TOKEN", ""), **signed},
-        )
-        if r.status_code == 200:
-            return r.json()
-    except Exception:  # noqa: BLE001 — best-effort، لا يكسر الحَوكمة
-        return None
-    return None
+    return await fetch_field_owner_state(
+        client,
+        field_id=field_id,
+        tenant_id=tenant_id,
+        platform_url=PLATFORM_URL,
+        signed_headers=partial(_platform_tenant_headers, bearer=bearer),
+        require_scope=bool(bearer),
+    )
 
 
 def bind_field_context(context, field_state):
@@ -277,7 +275,7 @@ def _degraded_response(
 
 
 async def _validate_actions_via_guardrails(
-    result: dict, query, user_id: str, tenant_id: str
+    result: dict, query, user_id: str, tenant_id: str, *, bearer: str | None = None
 ) -> dict:
     """يمرّر إجراءات المهارة عبر Guardrails /validate — حَوكمة كلّ المسارات.
 
@@ -325,9 +323,10 @@ async def _validate_actions_via_guardrails(
     }
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            # Canonical Field State: أرفِق الحالة القانونيّة (best-effort) ليحكم
-            # guardrails بها — قرار الحَوكمة يمرّ عبر مصدر الحقيقة الواحد.
-            _fs = await _fetch_field_state(client, getattr(query, "field_id", None), tenant_id)
+            # Recheck the field through its owner before requesting a governance decision.
+            _fs = await _fetch_field_state(
+                client, getattr(query, "field_id", None), tenant_id, bearer=bearer
+            )
             if _fs is not None:
                 payload["farm_context"]["field_state"] = _fs
             resp = await client.post(
@@ -355,6 +354,8 @@ async def _validate_actions_via_guardrails(
             "violations": r.get("violations", []),
             "source": "guardrails-engine",
         }
+    except FieldOwnerError:
+        raise
     except Exception:  # noqa: BLE001 — تعذّر التحقق يحجب التوصية
         return {
             "allowed": None,
@@ -367,7 +368,14 @@ async def _validate_actions_via_guardrails(
 
 
 async def _validate_via_guardrails(
-    recommended: dict, rs: dict, cm: dict, query, x_user_id: str = None, trusted_tenant_id: str = ""
+    recommended: dict,
+    rs: dict,
+    cm: dict,
+    query,
+    x_user_id: str = None,
+    trusted_tenant_id: str = "",
+    *,
+    bearer: str | None = None,
 ) -> dict:
     """يمرّر التوصية عبر Guardrails /v1/validate — البوّابة حاكمة للمسار.
 
@@ -398,10 +406,9 @@ async def _validate_via_guardrails(
     }
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            # Canonical Field State: أرفِق الحالة القانونيّة (best-effort) ليحكم
-            # guardrails بها — قرار الحَوكمة يمرّ عبر مصدر الحقيقة الواحد.
+            # Recheck the field through its owner before requesting a governance decision.
             _fs = await _fetch_field_state(
-                client, getattr(query, "field_id", None), trusted_tenant_id
+                client, getattr(query, "field_id", None), trusted_tenant_id, bearer=bearer
             )
             if _fs is not None:
                 payload["farm_context"]["field_state"] = _fs
@@ -419,6 +426,8 @@ async def _validate_via_guardrails(
             "approval_workflow_id": r.get("approval_workflow_id"),
             "source": "guardrails-engine",
         }
+    except FieldOwnerError:
+        raise
     except Exception:  # noqa: BLE001 — صدق: لا نتظاهر بموافقة عند الفشل
         return {
             "allowed": None,
@@ -460,15 +469,18 @@ def _format_arabic_response(result: dict) -> str:
         return result.get("response", "تمت المعالجة بنجاح.")
 
 
-async def _resolve_server_facts(client, field_id, tenant_id, *, needs=None):
+async def _resolve_server_facts(
+    client, field_id, tenant_id, *, needs=None, bearer: str | None = None
+):
     """W2-17: season (platform service route) and weather (weather-service) for the field."""
     return await resolve_server_facts(
         client,
         field_id=str(field_id),
         tenant_id=str(tenant_id),
         platform_url=PLATFORM_URL,
-        signed_headers=_platform_tenant_headers,
+        signed_headers=partial(_platform_tenant_headers, bearer=bearer),
         needs=facts_needed(None) if needs is None else needs,
+        require_scope=bool(bearer),
     )
 
 
@@ -486,11 +498,12 @@ async def _bound_context(
     not wait on the season and weather reads); the body keys are dropped either way."""
     import httpx
 
+    bearer = user.get("_mcp_bearer", "")
     if query.field_id:
         async with httpx.AsyncClient(timeout=20.0) as client:
-            field_state = await _fetch_field_state(client, query.field_id, tenant_id)
+            field_state = await _fetch_field_state(client, query.field_id, tenant_id, bearer=bearer)
             facts, provenance = await _resolve_server_facts(
-                client, query.field_id, tenant_id, needs=facts_needed(domain)
+                client, query.field_id, tenant_id, needs=facts_needed(domain), bearer=bearer
             )
         context = bind_server_facts(
             bind_field_context(query.context, field_state),
@@ -502,7 +515,7 @@ async def _bound_context(
     else:
         context = bind_field_context(query.context, None)
         context["_facts_provenance"] = request_facts_provenance(context)
-    context["_platform_bearer"] = user.get("_mcp_bearer", "")
+    context["_platform_bearer"] = bearer
     return context
 
 

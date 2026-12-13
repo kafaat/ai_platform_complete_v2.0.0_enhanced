@@ -19575,7 +19575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "edd0a7ffc45e777bb3fd7ecf0ece8ae9ee6fea1b16123fa49aa69ec7b183dddd"
+          "content": "93f1223be5f4449ca539b8ca9797ccd41cdb0dd06ef981716370b69656cb4174"
         }
       ],
       "name": "services/ai_agronomist/advisor_request.py",
@@ -19605,7 +19605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "da85f4bf535f98f354a2910914a7e475e99b40ac7794d227678b9611745d8f1f"
+          "content": "2f3e00fd38bafd2ff47843d08fb41f0cb050eaf0fa159ecf8f5604c83d70b4ef"
         }
       ],
       "name": "services/ai_agronomist/ai_evidence_runtime.py",
@@ -19665,7 +19665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8112402a9f98fce1f5accddfd2522163dec728efe363c20a014f2186b93d1394"
+          "content": "1936a118584ed537429dc403ee8bd56b2280e4c17d0a1c00c5df6bb99660abc5"
         }
       ],
       "name": "services/ai_agronomist/engine_proposal_client.py",
@@ -19755,7 +19755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9c9eee68792e011e63698de832a8ad09e5fe51273c45899e5bf7e9fb75d382d9"
+          "content": "74d4b543a195bba5ce0d73fc715095f7d686abc7664a22b95751bea47bcb750a"
         }
       ],
       "name": "services/ai_agronomist/main.py",
@@ -29955,7 +29955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e299f67261824f586edb9938c0421b7f7634569cf4363aa4c1e7c671142c65f4"
+          "content": "bd5f2b19f76c1e7a39f833d9f7246a247fc14189ddc8bc4748befc7e08b77bcd"
         }
       ],
       "name": "services/sahool-platform/api/routers/internal_service.py",
@@ -42125,7 +42125,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9bd927b48aee24986b14127bc52e5d373491013b1edbf4a1522256cc03c7b444"
+          "content": "9a9043d81dfa5e8efca60744f96737d8ec9eaab2f537b16ff9c64198352d3007"
         }
       ],
       "name": "services/supervisor-agent/main.py",
@@ -42185,7 +42185,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9540c8e382796a98dd7c83cb5b1ec7b7dfd1bc46d8834e5237d28faaf0c9f6d6"
+          "content": "b25319e0638993a0ca75fbf8becc399d6e542195098d5ab08eb2b91eed6ee2ee"
         }
       ],
       "name": "services/supervisor-agent/routers/agent.py",
@@ -42205,7 +42205,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "921cebff78c26577de122529738c6bca27a9f78b8ec6b5bb91368c3e5ced3006"
+          "content": "f013e073535dd982d7a277a4bf25edf2b5c8495d68254e02fb563eec72db1a1b"
         }
       ],
       "name": "services/supervisor-agent/server_facts.py",
@@ -42265,7 +42265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6cf4cb212c37bfd9408bcb4d234b6baadb2fb2036d691a916f8b843ac8587685"
+          "content": "86b901b659c8dc18a2886e8d3026e4bfa001c9ac2e14f11c1287bd77559d3eff"
         }
       ],
       "name": "services/supervisor-agent/test_ai_orchestration_forensic.py",

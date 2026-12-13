@@ -130,7 +130,11 @@ async def test_completed_request_replays_without_another_tool_record(advisor, ro
     assert conflict.status_code == 409
     assert conflict.json()["detail"] == "idempotency_key_payload_conflict"
     assert len(audit) == 1
-    assert owner_checks == [{"tenant_id": TENANT, "field_id": FIELD, "voice_read_only": False}]
+    assert (
+        owner_checks
+        == [{"tenant_id": TENANT, "field_id": FIELD, "voice_read_only": False, "actor_headers": {}}]
+        * 3
+    )
     assert len(redis.waits) == 3
     assert set(redis.expiries.values()) == {None, 30 * 24 * 3600}
 
@@ -260,6 +264,32 @@ async def test_expired_response_cannot_reopen_request(advisor):
     assert len(audit) == 1
 
 
+async def test_denied_field_access_leaves_new_key_unused(monkeypatch, advisor):
+    client, redis, audit, _ = advisor
+    authorization = "Bearer gateway-session"
+    headers = {**HEADERS, "Authorization": authorization}
+    permitted = False
+
+    async def authorize(**kwargs):
+        assert kwargs["actor_headers"] == {
+            "Authorization": authorization,
+            "X-User-Id": "farmer-1",
+        }
+        if not permitted:
+            raise HTTPException(404, "field_not_found")
+
+    monkeypatch.setattr(advisor_request, "authorize_advisor_replay", authorize)
+    denied = await client.post("/v1/chat", headers=headers, json=REQUEST)
+    assert denied.status_code == 404
+    assert not audit and not redis.records and not redis.waits
+
+    permitted = True
+    accepted = await client.post("/v1/chat", headers=headers, json=REQUEST)
+    assert accepted.status_code == 200
+    assert len(audit) == 1
+    assert all(authorization not in record for record in redis.records.values())
+
+
 async def test_replay_revalidates_current_field_access(monkeypatch, advisor):
     client, _, audit, _ = advisor
     assert (await client.post("/v1/chat", headers=HEADERS, json=REQUEST)).status_code == 200
@@ -326,6 +356,38 @@ async def test_voice_replay_checks_the_current_owner_policy(monkeypatch):
             tenant_id=TENANT, field_id=FIELD, voice_read_only=True
         )
     assert failure.value.status_code == 503
+
+
+async def test_owner_replay_receipt_must_confirm_the_delegated_actor(monkeypatch):
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(runtime, "AGENT_TOKEN", "test-service-token")
+    monkeypatch.setenv("PLATFORM_TENANT_ASSERTION_KEY", "a" * 32)
+    actor_headers = {"Authorization": "Bearer gateway-session", "X-User-Id": "farmer-1"}
+    receipt = {"status": "authorized", "tenant_id": TENANT, "field_id": FIELD}
+
+    def owner(request):
+        assert request.headers["Authorization"] == actor_headers["Authorization"]
+        assert request.headers["X-User-Id"] == actor_headers["X-User-Id"]
+        return httpx.Response(200, json=receipt)
+
+    transport = httpx.MockTransport(owner)
+    monkeypatch.setattr(runtime.httpx, "AsyncClient", lambda: real_client(transport=transport))
+
+    async def authorize():
+        await runtime.authorize_advisor_replay(
+            tenant_id=TENANT,
+            field_id=FIELD,
+            voice_read_only=False,
+            actor_headers=actor_headers,
+        )
+
+    with pytest.raises(HTTPException, match="advisor_replay_authorization_unavailable"):
+        await authorize()
+    receipt["user_id"] = "farmer-2"
+    with pytest.raises(HTTPException, match="advisor_replay_authorization_unavailable"):
+        await authorize()
+    receipt["user_id"] = "farmer-1"
+    await authorize()
 
 
 async def test_requests_without_key_keep_the_existing_behavior(monkeypatch, advisor):

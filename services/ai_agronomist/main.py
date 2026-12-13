@@ -4,7 +4,7 @@ import asyncio
 import os
 import re
 from contextlib import asynccontextmanager, suppress
-from typing import Any
+from typing import Annotated, Any
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
@@ -500,14 +500,23 @@ async def _build_evidence_response(
     x_tenant_id: str | None,
     x_agent_token: str | None = None,
     x_user_id: str | None = None,
+    authorization: str | None = None,
     replay_keys: list[str] | None = None,
 ) -> dict[str, Any]:
+    # Delegate the user credential only to the Platform owner for field access.
+    actor_headers: dict[str, str] = {}
+    if req.field_id and authorization is not None:
+        actor_headers["Authorization"] = authorization
+        if x_user_id:
+            actor_headers["X-User-Id"] = x_user_id
+
     async def run_advisor() -> dict[str, Any]:
         return await _build_evidence_response_runtime(
             req,
             endpoint_mode=endpoint_mode,
             x_tenant_id=x_tenant_id,
             x_agent_token=x_agent_token,
+            actor_headers=actor_headers,
             save_agent_tool_audit=_save_agent_tool_audit,
             save_pending_approval=stamp_requester(_save_pending_approval, x_user_id),
         )
@@ -518,6 +527,7 @@ async def _build_evidence_response(
         x_tenant_id=x_tenant_id,
         x_agent_token=x_agent_token,
         gateway_user_id=x_user_id,
+        actor_headers=actor_headers,
         replay_keys=replay_keys,
         store=_ADVISOR_REQUEST_STORE,
         run_advisor=run_advisor,
@@ -530,6 +540,7 @@ async def query(
     x_tenant_id: str | None = Header(default=None, alias="X-Tenant-Id"),
     x_agent_token: str | None = Header(default=None, alias="X-Agent-Token"),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    authorization: Annotated[str | None, Header()] = None,
     replay_keys: AdvisorReplayKey = None,
 ) -> dict[str, Any]:
     return await _build_evidence_response(
@@ -538,6 +549,7 @@ async def query(
         x_tenant_id=x_tenant_id,
         x_agent_token=x_agent_token,
         x_user_id=x_user_id,
+        authorization=authorization,
         replay_keys=replay_keys,
     )
 
@@ -548,6 +560,7 @@ async def chat(
     x_tenant_id: str | None = Header(default=None, alias="X-Tenant-Id"),
     x_agent_token: str | None = Header(default=None, alias="X-Agent-Token"),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    authorization: Annotated[str | None, Header()] = None,
     replay_keys: AdvisorReplayKey = None,
 ) -> dict[str, Any]:
     return await _build_evidence_response(
@@ -556,6 +569,7 @@ async def chat(
         x_tenant_id=x_tenant_id,
         x_agent_token=x_agent_token,
         x_user_id=x_user_id,
+        authorization=authorization,
         replay_keys=replay_keys,
     )
 
@@ -566,6 +580,7 @@ async def explain(
     x_tenant_id: str | None = Header(default=None, alias="X-Tenant-Id"),
     x_agent_token: str | None = Header(default=None, alias="X-Agent-Token"),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    authorization: Annotated[str | None, Header()] = None,
     replay_keys: AdvisorReplayKey = None,
 ) -> dict[str, Any]:
     return await _build_evidence_response(
@@ -574,6 +589,7 @@ async def explain(
         x_tenant_id=x_tenant_id,
         x_agent_token=x_agent_token,
         x_user_id=x_user_id,
+        authorization=authorization,
         replay_keys=replay_keys,
     )
 
@@ -584,6 +600,7 @@ async def recommend(
     x_tenant_id: str | None = Header(default=None, alias="X-Tenant-Id"),
     x_agent_token: str | None = Header(default=None, alias="X-Agent-Token"),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    authorization: Annotated[str | None, Header()] = None,
     replay_keys: AdvisorReplayKey = None,
 ) -> dict[str, Any]:
     # Kept for UI compatibility only. It intentionally returns evidence-only output and never prescriptions/tasks.
@@ -593,5 +610,6 @@ async def recommend(
         x_tenant_id=x_tenant_id,
         x_agent_token=x_agent_token,
         x_user_id=x_user_id,
+        authorization=authorization,
         replay_keys=replay_keys,
     )

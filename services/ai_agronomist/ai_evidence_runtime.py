@@ -231,7 +231,11 @@ async def _dependency_boundary(dependency: str, timeout_s: float):
 
 
 async def _fetch_canonical_field_state(
-    client: httpx.AsyncClient, *, tenant_id: str, field_id: str | None
+    client: httpx.AsyncClient,
+    *,
+    tenant_id: str,
+    field_id: str | None,
+    actor_headers: dict[str, str] | None = None,
 ) -> dict[str, Any] | None:
     """Fetch CanonicalFieldState from sahool-platform through the internal S2S endpoint.
 
@@ -253,7 +257,7 @@ async def _fetch_canonical_field_state(
         resp = await client.get(
             PLATFORM_URL.rstrip("/") + path,
             params={"tenant_id": tenant_id, "canonical": "true", "ai_context": "true"},
-            headers={"X-Agent-Token": AGENT_TOKEN, **signed},
+            headers={"X-Agent-Token": AGENT_TOKEN, **signed, **(actor_headers or {})},
             timeout=30.0,
         )
         if resp.status_code == 404:
@@ -423,6 +427,7 @@ async def _record_ai_advice_event(
     model_output: str | None = None,
     soil_sampling_plans: list[dict[str, Any]] | None = None,
     deadline: float | None = None,
+    actor_headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Best-effort audit event for the AI advice runtime.
 
@@ -461,7 +466,7 @@ async def _record_ai_advice_event(
                     **({"model_output": model_output} if model_output is not None else {}),
                     **({"soil_sampling_plans": soil_sampling_plans} if soil_sampling_plans else {}),
                 },
-                headers={"X-Agent-Token": AGENT_TOKEN, **signed},
+                headers={"X-Agent-Token": AGENT_TOKEN, **signed, **(actor_headers or {})},
                 timeout=timeout_s,
             )
         if resp.status_code in (502, 504):
@@ -1324,8 +1329,14 @@ def _require_voice_policy(pack: dict[str, Any] | None, tenant_id: str) -> None:
         raise HTTPException(403, "voice_local_policy_required")
 
 
-async def authorize_advisor_replay(*, tenant_id: str, field_id: str, voice_read_only: bool) -> None:
-    """Recheck current field access without recomputing the owner's projection."""
+async def authorize_advisor_replay(
+    *,
+    tenant_id: str,
+    field_id: str,
+    voice_read_only: bool,
+    actor_headers: dict[str, str] | None = None,
+) -> None:
+    """Check current field access without recomputing the owner's projection."""
     path = _FIELD_STATE_PATH.format(field_id=quote(field_id, safe=""))
     signed = _platform_tenant_headers(tenant_id, "GET", path)
     if not AGENT_TOKEN or signed is None:
@@ -1341,11 +1352,13 @@ async def authorize_advisor_replay(*, tenant_id: str, field_id: str, voice_read_
                     "engine_proposals": True,
                     "ai_context": voice_read_only,
                 },
-                headers={"X-Agent-Token": AGENT_TOKEN, **signed},
+                headers={"X-Agent-Token": AGENT_TOKEN, **signed, **(actor_headers or {})},
                 timeout=5.0,
             )
             if response.status_code == 404:
                 raise HTTPException(404, "field_not_found")
+            if response.status_code in (401, 403):
+                raise HTTPException(response.status_code, "advisor_field_access_not_authorized")
             response.raise_for_status()
             replay_scope = response.json()
     except (TimeoutError, httpx.HTTPError, ValueError) as exc:
@@ -1354,6 +1367,7 @@ async def authorize_advisor_replay(*, tenant_id: str, field_id: str, voice_read_
         not isinstance(replay_scope, dict)
         or replay_scope.get("status") != "authorized"
         or replay_scope.get("field_id") != field_id
+        or (actor_headers and replay_scope.get("user_id") != actor_headers.get("X-User-Id"))
         or replay_scope.get("tenant_id") != tenant_id
     ):
         raise HTTPException(503, "advisor_replay_authorization_unavailable")
@@ -1367,6 +1381,7 @@ async def build_evidence_response(
     endpoint_mode: str,
     x_tenant_id: str | None,
     x_agent_token: str | None = None,
+    actor_headers: dict[str, str] | None = None,
     save_agent_tool_audit: Callable[[dict[str, Any]], None],
     save_pending_approval: Callable[[dict[str, Any]], None],
 ) -> dict[str, Any]:
@@ -1389,7 +1404,10 @@ async def build_evidence_response(
                     raise TimeoutError
                 async with asyncio.timeout(field_timeout):
                     field_state = await _fetch_canonical_field_state(
-                        client, tenant_id=tenant_id, field_id=req.field_id
+                        client,
+                        tenant_id=tenant_id,
+                        field_id=req.field_id,
+                        actor_headers=actor_headers,
                     )
             except TimeoutError as exc:
                 field_state = _upstream_unavailable(
@@ -1638,6 +1656,7 @@ async def build_evidence_response(
         platform_url=PLATFORM_URL,
         agent_token=AGENT_TOKEN,
         sign=_platform_tenant_headers,
+        actor_headers=actor_headers,
         voice_read_only=voice_read_only,
         deadline=work_deadline,
     )
@@ -1785,6 +1804,7 @@ async def build_evidence_response(
         selected_imagery_date=req.selected_imagery_date,
         endpoint_mode=endpoint_mode,
         deadline=deadline,
+        actor_headers=actor_headers,
         **({"model_output": model_output} if model_output is not None else {}),
         **({"soil_sampling_plans": sampling_plans} if sampling_plans else {}),
     )

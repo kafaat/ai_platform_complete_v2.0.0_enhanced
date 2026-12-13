@@ -1171,7 +1171,7 @@
       "registrations": [
         {
           "function": "query",
-          "line": 528,
+          "line": 538,
           "method": "POST",
           "module": "services/ai_agronomist/main.py",
           "path": "/v1/query",
@@ -1202,7 +1202,7 @@
         },
         {
           "function": "recommend",
-          "line": 582,
+          "line": 598,
           "method": "POST",
           "module": "services/ai_agronomist/main.py",
           "path": "/v1/recommend",
@@ -1215,7 +1215,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1166,
-  "route_inventory_sha256": "cc4ff876cef3cc1cee6ef2394fe147fb1514cd4a94fc33c5f5506e420c9444e0",
+  "route_inventory_sha256": "a7f4e8138d3f09a74b30603373b7d724b83a5d6702f2aaabe86d33e9acac0f4b",
   "runtime_verified": false,
   "schema_version": 1
 }
