@@ -109,6 +109,22 @@ def test_a_different_reading_under_the_same_key_does_not_match(row_change):
     assert not soil_store.stored_observation_matches(_stored_row(**row_change), _observation())
 
 
+@pytest.mark.parametrize(
+    ("depth_from", "depth_to", "stored_from", "stored_to", "same"),
+    [
+        (7.125, 30.0, "7.13", "30.00", True),  # both bounds at NUMERIC(8,2), half-up
+        (0.0, 15.005, "0.00", "15.01", True),
+        (7.125, 30.0, "7.12", "30.00", False),  # a different stored start is still refused
+    ],
+)
+def test_depths_compare_at_column_precision(depth_from, depth_to, stored_from, stored_to, same):
+    import soil_store
+
+    row = _stored_row(depth_from_cm=Decimal(stored_from), depth_to_cm=Decimal(stored_to))
+    item = _observation(depth_from_cm=depth_from, depth_to_cm=depth_to)
+    assert soil_store.stored_observation_matches(row, item) is same
+
+
 def test_observed_at_can_be_excluded_for_the_wide_ingest_retry_path():
     import soil_store
 

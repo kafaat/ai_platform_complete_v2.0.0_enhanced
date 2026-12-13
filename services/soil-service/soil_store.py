@@ -72,15 +72,19 @@ def stored_observation_matches(
     """
     value = row["value_json"]
     value = json.loads(value) if isinstance(value, str) else value
-    # PostgreSQL's existing depth columns are NUMERIC(8,2).
-    depth = Decimal(str(item.depth_to_cm)).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+
+    # PostgreSQL's existing depth columns are NUMERIC(8,2): compare both bounds at that
+    # precision, so a fractional depth (e.g. a SoilGrids 7.125 cm start) still matches.
+    def column(depth) -> Decimal:
+        return Decimal(str(depth)).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+
     return not (
         row["property"] != item.property
         or row["field_id"] != item.field_id
         or value != item.value
         or row["unit"] != item.unit
-        or float(row["depth_from_cm"]) != item.depth_from_cm
-        or Decimal(str(row["depth_to_cm"])) != depth
+        or column(row["depth_from_cm"]) != column(item.depth_from_cm)
+        or column(row["depth_to_cm"]) != column(item.depth_to_cm)
         or row["source_type"] != item.source_type.value
         or row["source_id"] != item.source_id
         or (check_observed_at and _as_utc(row["observed_at"]) != _as_utc(item.observed_at))
