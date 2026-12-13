@@ -59,7 +59,9 @@ def _run_git(root: Path, *args: str, check: bool = True):
 
 
 def _git(root: Path, *args: str) -> str:
-    return _run_git(root, *args).stdout.decode("utf-8").strip()
+    # fsdecode, not utf-8: a path printed by git (``--absolute-git-dir``) is used as a path
+    # again, and under a C locale only the surrogate-escaped form encodes back to the same bytes.
+    return os.fsdecode(_run_git(root, *args).stdout).strip()
 
 
 def _blob(root: Path, ref: str, path: str) -> bytes:
@@ -575,3 +577,87 @@ def test_cli_defaults_to_plan_and_reports_rejection_as_failure(
     output = capsys.readouterr()
     assert json.loads(output.err or output.out)["status"] == "blocked"
     _assert_no_destination(incident.root)
+
+
+def test_git_arguments_reach_git_as_utf8_whatever_the_locale(tmp_path: Path, repair):
+    """The repair tool's ``_git`` replaces the guard's, so it must carry a non-ASCII path too.
+
+    It built its argv from ``str``, which subprocess encodes with the filesystem encoding:
+    ASCII under preflight step 10 (``LC_ALL=C PYTHONUTF8=0``), so a guard whose budget names
+    ``sahool-brain/\\U0001f33e.md`` raised ``UnicodeEncodeError`` whenever it ran through this
+    tool, while the guard run alone did not. Under UTF-8 the two encodings agree and this passes
+    either way; under step 10 it holds the fix.
+    """
+    root = tmp_path / "repo"
+    root.mkdir()
+    name = "sahool-brain/\U0001f33e-حقل.md"
+    raw = name.encode("utf-8")
+    _run_git(root, "init", "-q")
+    (root / "sahool-brain").mkdir()
+    with open(os.fsencode(root) + b"/" + raw, "wb") as handle:
+        handle.write(b"line\n")
+    subprocess.run([b"git", b"add", b"--", raw], cwd=root, check=True, capture_output=True)
+
+    listed = repair._git(root, "ls-files", "-z", "--", name).stdout
+    assert listed == raw + b"\0"
+
+    guard = repair._load_guard()
+    assert guard._git("ls-files", "-z", "--", name, root=root).stdout == raw + b"\0"
+
+
+def test_an_argument_that_is_not_utf8_reaches_git_byte_for_byte(tmp_path: Path, repair):
+    """A path Python decoded with ``surrogateescape`` goes back to git as the bytes it came from.
+
+    Git paths are bytes, and a name with a byte that is not UTF-8 reaches Python as a lone
+    surrogate. A plain ``encode("utf-8")`` raises on it; only ``surrogateescape`` restores the
+    original byte (lab mutation R4, which the UTF-8 name above does not reach).
+    """
+    root = tmp_path / "repo"
+    root.mkdir()
+    raw = b"sahool-brain/field-\xff.md"
+    name = raw.decode("utf-8", "surrogateescape")
+    _run_git(root, "init", "-q")
+    (root / "sahool-brain").mkdir()
+    with open(os.fsencode(root) + b"/" + raw, "wb") as handle:
+        handle.write(b"line\n")
+    subprocess.run([b"git", b"add", b"--", raw], cwd=root, check=True, capture_output=True)
+
+    assert repair._git(root, "ls-files", "-z", "--", name).stdout == raw + b"\0"
+
+
+def test_a_non_ascii_alternate_object_path_reaches_git_whatever_the_locale(tmp_path: Path, repair):
+    """The alternate object store is the clone's own ``objects`` directory, named in the env.
+
+    Git's C-quoting has no ``\\u`` escape, so the path is written raw. As a ``str`` env value it
+    was encoded with the filesystem encoding, ASCII under preflight step 10, and a clone under a
+    non-ASCII path raised ``UnicodeEncodeError`` at the first ``commit-tree``: the tool could not
+    run there at all. Under UTF-8 this passes either way; under step 10 it holds the fix.
+    """
+    alternate = Path(str(tmp_path) + "/حقل-\U0001f33e/objects")
+    env = repair._git_env(alternate=alternate)
+    expected = json.dumps(str(alternate), ensure_ascii=False).encode("utf-8", "surrogateescape")
+    assert os.fsencode(env["GIT_ALTERNATE_OBJECT_DIRECTORIES"]) == expected
+
+    root = tmp_path / "repo"
+    root.mkdir()
+    _run_git(root, "init", "-q")
+    result = repair._git(root, "rev-parse", "--git-dir", alternate=alternate, check=False)
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_clone_under_a_path_that_is_not_utf8_can_still_be_planned(tmp_path: Path, guard, repair):
+    """The objects path git prints is bytes; a clone path need not be UTF-8.
+
+    The tool decoded it as strict UTF-8, so a clone under such a directory raised
+    ``UnicodeDecodeError`` before any check ran (review of #1821). ``os.fsdecode`` keeps the
+    byte as a surrogate and ``_git_env`` gives it back to git unchanged.
+    """
+    parent = Path(os.fsdecode(os.fsencode(tmp_path) + b"/clone-\xff"))
+    parent.mkdir()
+    incident = _incident(parent, guard)
+
+    result = repair.repair_history(**incident.args())
+
+    assert result["status"] == "planned"
+    assert result["head"] == incident.head
+    assert result["commits_squashed"] == 2

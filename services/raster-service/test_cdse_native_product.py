@@ -424,12 +424,18 @@ def _native_field_polygon_with_hole():
         "type": "Polygon",
         "coordinates": [
             [
-                [44.02, 14.92], [44.08, 14.92], [44.08, 14.98],
-                [44.02, 14.98], [44.02, 14.92],
+                [44.02, 14.92],
+                [44.08, 14.92],
+                [44.08, 14.98],
+                [44.02, 14.98],
+                [44.02, 14.92],
             ],
             [
-                [44.04, 14.94], [44.06, 14.94], [44.06, 14.96],
-                [44.04, 14.96], [44.04, 14.94],
+                [44.04, 14.94],
+                [44.06, 14.94],
+                [44.06, 14.96],
+                [44.04, 14.96],
+                [44.04, 14.94],
             ],
         ],
     }
@@ -490,10 +496,15 @@ def test_native_no_observation_in_field_is_not_rescued_by_other_pixels(tmp_path)
     # Row 1 has no provider dataMask support; other rows contain clear pixels.
     req.clip_polygon_geojson = {
         "type": "Polygon",
-        "coordinates": [[
-            [44, 14.98], [44.1, 14.98], [44.1, 14.99],
-            [44, 14.99], [44, 14.98],
-        ]],
+        "coordinates": [
+            [
+                [44, 14.98],
+                [44.1, 14.98],
+                [44.1, 14.99],
+                [44, 14.99],
+                [44, 14.98],
+            ]
+        ],
     }
     with pytest.raises(ValueError, match="cdse_native_single_contributor_required"):
         process_precomputed_pixels(req, "layer", upload_dir=str(tmp_path))

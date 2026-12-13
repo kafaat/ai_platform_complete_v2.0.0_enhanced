@@ -105,8 +105,12 @@ def test_projection_completeness_requires_pinned_manifest_and_linked_vegetation(
 
     conn = Connection()
     monkeypatch.setattr(persistence, "_connect", AsyncMock(return_value=conn))
-    ev = asyncio.run(persistence.get_decision_agronomic_evidence(tenant_id=tenant, decision_id="dec"))
-    conn.execute.assert_awaited_once_with("SELECT set_config('app.current_tenant', $1, true)", tenant)
+    ev = asyncio.run(
+        persistence.get_decision_agronomic_evidence(tenant_id=tenant, decision_id="dec")
+    )
+    conn.execute.assert_awaited_once_with(
+        "SELECT set_config('app.current_tenant', $1, true)", tenant
+    )
     conn.close.assert_awaited_once()
     assert ev["status"] == "ok" and ev["read_only"] is True
     assert ev["evidence_complete"] is expected

@@ -404,10 +404,6 @@
       "reads": 0,
       "subprocess": 1
     },
-    "tests_v9/test_security.py": {
-      "reads": 2,
-      "subprocess": 0
-    },
     "tests_v9/test_smoke_e2e.py": {
       "reads": 0,
       "subprocess": 1

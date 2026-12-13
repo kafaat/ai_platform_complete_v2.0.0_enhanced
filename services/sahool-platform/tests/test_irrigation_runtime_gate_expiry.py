@@ -4,7 +4,6 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
-
 from api import irrigation_runtime_orchestrator as runtime
 
 

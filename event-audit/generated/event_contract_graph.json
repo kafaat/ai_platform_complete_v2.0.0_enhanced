@@ -31,7 +31,7 @@
       "dynamic_expr": "subject",
       "file": "services/sahool-platform/api/irrigation_dispatch_relay_worker.py",
       "kind": "consumer",
-      "line": 395,
+      "line": 433,
       "queue": null,
       "resolution": "dynamic",
       "subject": null

@@ -41,7 +41,7 @@ def _payload(pivot="A", partial=False):
                 continue
             z = 100 + (dz if c < 5 else -dz)
             rows.append(
-                f"{pivot}-{c}-{r},{x+50+100*c},{y+50+100*r},{z},EPSG:32638,"
+                f"{pivot}-{c}-{r},{x + 50 + 100 * c},{y + 50 + 100 * r},{z},EPSG:32638,"
                 "rtk_fixed,0.01,0.015,2026-11-20T08:00:00+03:00,1.8,BASE-A,EGM2008"
             )
     return {
@@ -129,9 +129,13 @@ def test_two_pivots_compute_and_price_actual_rtk_design(client):
         )
         assert q["design"]["rtk_grid_provenance"]["grid_accuracy_verified"] is False
         for flag in (
-            "field_owner_verified", "quote_verified", "survey_accuracy_verified",
-            "local_compliance_evaluated", "execution_authorized",
-            "included_in_feasibility", "included_in_lifecycle",
+            "field_owner_verified",
+            "quote_verified",
+            "survey_accuracy_verified",
+            "local_compliance_evaluated",
+            "execution_authorized",
+            "included_in_feasibility",
+            "included_in_lifecycle",
         ):
             assert q[flag] is False
         assert "survey_csv" not in q

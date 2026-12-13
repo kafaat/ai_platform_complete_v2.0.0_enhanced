@@ -63,7 +63,15 @@ class ReadbackConnection:
         """)
         self.reads = 0
 
-    def seed(self, *, tenant=TENANT, payload=PAYLOAD, subjects=(SUBJECT,), source="system", event_id=EVENT):
+    def seed(
+        self,
+        *,
+        tenant=TENANT,
+        payload=PAYLOAD,
+        subjects=(SUBJECT,),
+        source="system",
+        event_id=EVENT,
+    ):
         self.db.execute(
             "INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)",
             (event_id, tenant, "operation", EVAL, TYPE, json.dumps(payload), source),
@@ -78,8 +86,7 @@ class ReadbackConnection:
         # PostgreSQL JSONB equality is exercised by the native Gate B1 test;
         # here the identical canonical fixture JSON is compared as TEXT.
         values = {
-            str(i): str(arg) if isinstance(arg, UUID) else arg
-            for i, arg in enumerate(args, 1)
+            str(i): str(arg) if isinstance(arg, UUID) else arg for i, arg in enumerate(args, 1)
         }
         return self.db.execute(sql.replace("::jsonb", ""), values).fetchall()
 

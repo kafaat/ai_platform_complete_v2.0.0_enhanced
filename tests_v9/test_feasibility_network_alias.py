@@ -56,9 +56,7 @@ def test_farmland_network_alias_refuses_conflicting_selection(mutation):
         _network_plan_period_totals(payload, payload["content_digest"])
 
 
-@pytest.mark.parametrize(
-    "variant", ["canonical", "legacy_only", "pump_only", "mixed_systems"]
-)
+@pytest.mark.parametrize("variant", ["canonical", "legacy_only", "pump_only", "mixed_systems"])
 def test_farmland_network_alias_preserves_supported_selection(variant):
     payload = _alias_payload()
     if variant == "legacy_only":

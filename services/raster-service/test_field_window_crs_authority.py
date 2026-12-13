@@ -4,9 +4,7 @@ import numpy as np
 import rasterio
 from rasterio.transform import from_origin
 from rasterio.warp import transform_bounds
-
 from tile_render import read_field_window
-
 
 BBOX = (45.0, 15.0, 45.01, 15.01)
 
@@ -15,8 +13,15 @@ def _write(path, crs, extent):
     left, bottom, right, top = extent
     transform = from_origin(left, top, (right - left) / 20, (top - bottom) / 20)
     with rasterio.open(
-        path, "w", driver="GTiff", width=20, height=20, count=1,
-        dtype="float32", crs=crs, transform=transform,
+        path,
+        "w",
+        driver="GTiff",
+        width=20,
+        height=20,
+        count=1,
+        dtype="float32",
+        crs=crs,
+        transform=transform,
     ) as dst:
         dst.write(np.full((20, 20), 123, dtype=np.float32), 1)
 

@@ -826,8 +826,15 @@ _BUDGET = "docs/architecture/brain_hot_budget.json"
 
 
 def _archive_git(root: Path, *args: str, data: bytes | None = None, env=None) -> str:
+    # الوسائط بايتات UTF-8 صريحة: مسارٌ غير ASCII (هو الخاصّيّة في اختبار مسارات Unicode) لا
+    # يُرمَّز بترميز نظام الملفّات، وهو ASCII تحت خطوة ١٠ (`LC_ALL=C PYTHONUTF8=0`).
     result = subprocess.run(
-        ["git", *args], cwd=root, check=True, capture_output=True, input=data, env=env
+        [b"git", *(a.encode("utf-8") for a in args)],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        input=data,
+        env=env,
     )
     return result.stdout.decode("utf-8").strip()
 

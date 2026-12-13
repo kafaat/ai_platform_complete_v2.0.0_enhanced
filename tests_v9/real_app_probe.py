@@ -302,8 +302,12 @@ def _run(script: str, service_dir: str) -> dict:
         "PLATFORM_API_URL": "",
         "XTTS_ENABLE": "0",
     }
+    # السكربت يُمرَّر عبر stdin لا `-c`: فيه تعليقات عربيّة، ووسائط سطر الأوامر تُرمَّز بترميز
+    # نظام الملفّات، وهو ASCII تحت `LC_ALL=C PYTHONUTF8=0` (خطوة ١٠) فيسقط المِسبار قبل أن يبدأ.
+    # stdin يُرمَّز بـ`encoding` أدناه، ومفسّرٌ يقرأ مصدره من stdin يفكّه UTF-8 (PEP 3120).
     proc = subprocess.run(  # noqa: S603 — مفسّر الاختبار نفسه وسكربت ثابت
-        [sys.executable, "-c", script, PROBE_JWT_SECRET],
+        [sys.executable, "-", PROBE_JWT_SECRET],
+        input=script,
         cwd=ROOT / service_dir,
         env=env,
         capture_output=True,

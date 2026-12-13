@@ -33,8 +33,11 @@ USER = SimpleNamespace(tenant_id=TENANT, user_id="planner-retry")
 
 def _load(path, names, namespace):
     tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
-    nodes = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-             and n.name in names]
+    nodes = [
+        n
+        for n in tree.body
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in names
+    ]
     assert {n.name for n in nodes} == set(names)
     for node in nodes:
         node.decorator_list = []
@@ -46,14 +49,21 @@ def _load(path, names, namespace):
 
 def _request():
     req = SimpleNamespace(
-        review_id="review-1", candidate_lineage_id="lineage-1",
+        review_id="review-1",
+        candidate_lineage_id="lineage-1",
         operation_type=" Manual_Irrigation ",
         planned_start="2026-12-12T10:00:00+03:00",
         planned_end="2026-12-12T11:00:00+03:00",
-        constraints={"field_id": "pivot-a", "season_id": "wheat-1", "system_id": "sys-a",
-                     "target_depth_mm": 5, "target_volume_m3": 2500,
-                     "water_truth_digest": "b" * 64},
-        safety_conditions={"requires_operator": True}, weather_window_reference=None,
+        constraints={
+            "field_id": "pivot-a",
+            "season_id": "wheat-1",
+            "system_id": "sys-a",
+            "target_depth_mm": 5,
+            "target_volume_m3": 2500,
+            "water_truth_digest": "b" * 64,
+        },
+        safety_conditions={"requires_operator": True},
+        weather_window_reference=None,
     )
     req.model_dump = lambda: {k: v for k, v in vars(req).items() if k != "model_dump"}
     return req
@@ -61,10 +71,16 @@ def _request():
 
 def _row(req, **changes):
     return {
-        "tenant_id": TENANT, "execution_plan_id": "plan-a", "decision_id": "dec-1",
-        "review_id": req.review_id, "candidate_lineage_id": req.candidate_lineage_id,
-        "status": "planned", "created_by": ACTOR, "created_at": "2026-12-12T06:00:00Z",
-        "request_hash": "a" * 64, "decision_value_digest": "c" * 64,
+        "tenant_id": TENANT,
+        "execution_plan_id": "plan-a",
+        "decision_id": "dec-1",
+        "review_id": req.review_id,
+        "candidate_lineage_id": req.candidate_lineage_id,
+        "status": "planned",
+        "created_by": ACTOR,
+        "created_at": "2026-12-12T06:00:00Z",
+        "request_hash": "a" * 64,
+        "decision_value_digest": "c" * 64,
         "operation_type": "manual_irrigation",
         "planned_start": datetime.fromisoformat("2026-12-12T07:00:00+00:00"),
         "planned_end": datetime.fromisoformat("2026-12-12T08:00:00+00:00"),
@@ -82,15 +98,24 @@ def _owner(row):
 def _proof(req):
     # Independent wire fixture: negative controls must not depend on the new owner projection.
     return {
-        "tenant_id": TENANT, "authoritative": True, "persisted": True, "replay": True,
-        "execution_plan_id": "plan-a", "decision_id": "dec-1", "review_id": req.review_id,
-        "candidate_lineage_id": req.candidate_lineage_id, "plan_state": "planned",
-        "created_by": ACTOR, "created_at": "2026-12-12T06:00:00Z", "plan_digest": "a" * 64,
+        "tenant_id": TENANT,
+        "authoritative": True,
+        "persisted": True,
+        "replay": True,
+        "execution_plan_id": "plan-a",
+        "decision_id": "dec-1",
+        "review_id": req.review_id,
+        "candidate_lineage_id": req.candidate_lineage_id,
+        "plan_state": "planned",
+        "created_by": ACTOR,
+        "created_at": "2026-12-12T06:00:00Z",
+        "plan_digest": "a" * 64,
         "manual_plan_source": {
             "operation_type": "manual_irrigation",
             "planned_start": "2026-12-12T07:00:00+00:00",
             "planned_end": "2026-12-12T08:00:00+00:00",
-            "constraints": dict(req.constraints), "safety_conditions": dict(req.safety_conditions),
+            "constraints": dict(req.constraints),
+            "safety_conditions": dict(req.safety_conditions),
             "weather_window_reference": None,
         },
     }
@@ -100,8 +125,10 @@ def _handler(monkeypatch, response, *, connection=None):
     remote = ModuleType("api.decision_service_client")
     remote.create_execution_plan = AsyncMock(return_value=response)
     monkeypatch.setitem(sys.modules, "api.decision_service_client", remote)
-    conn = connection if connection is not None else SimpleNamespace(
-        execute=AsyncMock(return_value="INSERT 0 1"), fetchval=AsyncMock()
+    conn = (
+        connection
+        if connection is not None
+        else SimpleNamespace(execute=AsyncMock(return_value="INSERT 0 1"), fetchval=AsyncMock())
     )
     entered = []
 
@@ -111,12 +138,22 @@ def _handler(monkeypatch, response, *, connection=None):
         entered.append(user.tenant_id)
         yield conn
 
-    ns = _load(WORKSPACE, ["missing_manual_plan_constraints", "manual_plan_window_and_quantities"],
-               {"datetime": datetime, "math": math})
-    ns.update({"Depends": lambda value: value, "require_permission": lambda value: value,
-               "Permission": SimpleNamespace(DECISION_APPROVE="decision:approve"),
-               "HTTPException": HTTPException, "_ENGINE_DOWN_CODES": {502, 503, 504},
-               "tenant_connection": tenant_connection, "json": json})
+    ns = _load(
+        WORKSPACE,
+        ["missing_manual_plan_constraints", "manual_plan_window_and_quantities"],
+        {"datetime": datetime, "math": math},
+    )
+    ns.update(
+        {
+            "Depends": lambda value: value,
+            "require_permission": lambda value: value,
+            "Permission": SimpleNamespace(DECISION_APPROVE="decision:approve"),
+            "HTTPException": HTTPException,
+            "_ENGINE_DOWN_CODES": {502, 503, 504},
+            "tenant_connection": tenant_connection,
+            "json": json,
+        }
+    )
     handler = _load(BFF, ["create_decision_execution_plan"], ns)["create_decision_execution_plan"]
     return handler, conn, entered, remote.create_execution_plan
 
@@ -135,9 +172,22 @@ def test_nonmanual_owner_does_not_expose_a_manual_source():
     assert "manual_plan_source" not in _owner(_row(_request(), operation_type="inspection"))
 
 
-@pytest.mark.parametrize("case", ["missing_readback", "missing_tenant", "foreign_tenant", "wrong_operation",
-                                   "wrong_field", "wrong_window", "bad_window", "wrong_safety",
-                                   "missing_weather", "wrong_weather", "wrong_actor_new"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "missing_readback",
+        "missing_tenant",
+        "foreign_tenant",
+        "wrong_operation",
+        "wrong_field",
+        "wrong_window",
+        "bad_window",
+        "wrong_safety",
+        "missing_weather",
+        "wrong_weather",
+        "wrong_actor_new",
+    ],
+)
 def test_owner_mismatch_never_opens_manual_source_transaction(monkeypatch, case):
     req = _request()
     proof = _proof(req)
@@ -186,8 +236,10 @@ def test_matching_owner_receipt_copies_persisted_actor_and_window_on_replay(monk
     assert args[9:11] == (5, 2500)
     assert args[12].isoformat() == proof["manual_plan_source"]["planned_start"]
     assert args[13].isoformat() == proof["manual_plan_source"]["planned_end"]
-    assert json.loads(args[16]) == {k: proof["manual_plan_source"][k] for k in
-                                   ("constraints", "safety_conditions", "weather_window_reference")}
+    assert json.loads(args[16]) == {
+        k: proof["manual_plan_source"][k]
+        for k in ("constraints", "safety_conditions", "weather_window_reference")
+    }
     assert args[17] == ACTOR
 
 

@@ -250,7 +250,9 @@ async def handle_delivered_message(raw: bytes, *, post_fn: PostFn) -> dict[str, 
     status, resp = await post_fn(tenant_id, body)
     if status in _SETTLED_STATUSES:
         expected_state = (
-            "failure_notice" if event_type == "irrigation.reservation.dispatch_failed" else "received"
+            "failure_notice"
+            if event_type == "irrigation.reservation.dispatch_failed"
+            else "received"
         )
         # HTTP success alone does not establish durable delivery. Bind the receipt to
         # this tenant and event before acknowledging JetStream; otherwise retry.
@@ -270,8 +272,11 @@ async def handle_delivered_message(raw: bytes, *, post_fn: PostFn) -> dict[str, 
             and all(
                 key in resp and resp[key] == body[key]
                 for key in (
-                    "source_event_id", "event_type", "evaluation_id",
-                    "execution_ref_type", "execution_ref_id",
+                    "source_event_id",
+                    "event_type",
+                    "evaluation_id",
+                    "execution_ref_type",
+                    "execution_ref_id",
                 )
             )
         ):

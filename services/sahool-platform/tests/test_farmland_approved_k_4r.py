@@ -80,6 +80,9 @@ def test_invalid_or_stale_k_cannot_supply_current_plan(overrides):
 
 def test_manual_default_unchanged_and_explicit_k_stays_blocked():
     assert [row["nutrient"] for row in full_4r_plan(SoilContext())] == [
-        "nitrogen", "phosphorus", "iron", "zinc"
+        "nitrogen",
+        "phosphorus",
+        "iron",
+        "zinc",
     ]
     _potassium({"plan": full_4r_plan(SoilContext(), ["potassium"])})

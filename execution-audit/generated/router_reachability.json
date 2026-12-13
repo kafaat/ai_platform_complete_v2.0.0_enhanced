@@ -1027,7 +1027,7 @@
     },
     {
       "kind": "router",
-      "line": 35,
+      "line": 37,
       "module": "services.sahool-platform.api.routers.economics",
       "node_id": "services.sahool-platform.api.routers.economics:router",
       "route_count": 3,
@@ -2511,7 +2511,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 84,
+  "include_edge_count": 85,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2956,7 +2956,7 @@
     },
     {
       "expression": "mod.router",
-      "line": 707,
+      "line": 710,
       "module": "services/sahool-platform/tests/test_lab_sampling_router.py",
       "prefix": null,
       "resolved": false,
@@ -2983,7 +2983,7 @@
     },
     {
       "expression": "nutrients.router",
-      "line": 476,
+      "line": 481,
       "module": "services/sahool-platform/tests/test_nutrient_4r.py",
       "prefix": null,
       "resolved": false,
@@ -3180,6 +3180,15 @@
       "target": null
     },
     {
+      "expression": "routes.router",
+      "line": 86,
+      "module": "services/soil-service/test_reclamation_drainage_readback.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.soil-service.test_reclamation_drainage_readback:<dynamic-source>",
+      "target": null
+    },
+    {
       "expression": "router",
       "line": 26,
       "module": "services/soil-service/test_soil_p1_spatial_ingest.py",
@@ -3270,7 +3279,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "d2f26c5797d31a3de81cf416047d5349f748b12a49ab85c3db6b7986c94756ac",
+  "inventory_sha256": "beb19d2600cc008fe60a071e608a1f3660d0cfa23d81df97b8bce73837834b01",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -4136,7 +4145,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 35,
+      "line": 37,
       "module": "services.sahool-platform.api.routers.economics",
       "node_id": "services.sahool-platform.api.routers.economics:router",
       "route_count": 3,
@@ -5671,7 +5680,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 78,
+  "unresolved_include_count": 79,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -6044,7 +6053,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_lab_sampling_router.py",
-      "line": 707,
+      "line": 710,
       "module": "services.sahool-platform.tests.test_lab_sampling_router",
       "source": null,
       "target_expression": "mod.router"
@@ -6068,7 +6077,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_nutrient_4r.py",
-      "line": 476,
+      "line": 481,
       "module": "services.sahool-platform.tests.test_nutrient_4r",
       "source": null,
       "target_expression": "nutrients.router"
@@ -6216,6 +6225,14 @@
       "module": "services.soil-service.router_registry",
       "source": null,
       "target_expression": "_tmp"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/soil-service/test_reclamation_drainage_readback.py",
+      "line": 86,
+      "module": "services.soil-service.test_reclamation_drainage_readback",
+      "source": null,
+      "target_expression": "routes.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",

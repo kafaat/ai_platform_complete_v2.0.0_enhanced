@@ -588,6 +588,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/fieldview/SoilP3ReclamationReadback.test.ts",
+    "kind": "tests"
+  },
+  {
     "path": "frontend/src/components/fieldview/SoilP3ReferenceTrace.test.tsx",
     "kind": "web"
   },
@@ -5324,6 +5328,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/decision-service/tests/test_gate_b_inbox_concurrent_readback.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/decision-service/tests/test_gate_b_reservation_dispatch_inbox.py",
     "kind": "tests"
   },
@@ -6124,6 +6132,14 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_field_window_crs_authority.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/raster-service/test_field_window_extent.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_final_field_imagery_runtime_contract_static_20260626.py",
     "kind": "tests"
   },
@@ -6777,10 +6793,6 @@
   },
   {
     "path": "services/sahool-platform/api/failure_modes.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/feasibility_models.py",
     "kind": "backend"
   },
   {
@@ -9624,6 +9636,14 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_irrigation_runtime_gate_expiry.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_irrigation_runtime_hour_identity.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_irrigation_scenario_value.py",
     "kind": "tests"
   },
@@ -10636,6 +10656,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/soil-service/test_reclamation_drainage_readback.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/soil-service/test_reclamation_economics_drainage_identity_witness.py",
     "kind": "tests"
   },
@@ -11324,6 +11348,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests/irrigation/test_gate_b_dispatch_relay_identity_shape.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests/irrigation/test_irr_f01_activation_gate_prod_guard.py",
     "kind": "tests"
   },
@@ -11345,6 +11373,10 @@
   },
   {
     "path": "tests/irrigation/test_irrigation_convergence_contract.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests/irrigation/test_irrigation_dispatch_intent_readback.py",
     "kind": "tests"
   },
   {
@@ -12780,6 +12812,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_feasibility_network_alias.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_feature_flags_smoke.py",
     "kind": "tests"
   },
@@ -13509,6 +13545,10 @@
   },
   {
     "path": "tests_v9/test_manual_command_killswitch_scope.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_manual_irrigation_plan_readback.py",
     "kind": "tests"
   },
   {

@@ -4,7 +4,6 @@ import numpy as np
 import pytest
 import rasterio
 from rasterio.transform import from_origin
-
 from tile_render import read_field_window
 
 
@@ -42,8 +41,15 @@ def test_partial_coverage_uses_actual_window_transform(tmp_path, max_dim):
 def test_disjoint_window_returns_no_data(tmp_path):
     path = tmp_path / "disjoint.tif"
     with rasterio.open(
-        path, "w", driver="GTiff", width=2, height=2, count=1,
-        dtype="float32", crs="EPSG:4326", transform=from_origin(0, 2, 1, 1),
+        path,
+        "w",
+        driver="GTiff",
+        width=2,
+        height=2,
+        count=1,
+        dtype="float32",
+        crs="EPSG:4326",
+        transform=from_origin(0, 2, 1, 1),
     ) as dst:
         dst.write(np.ones((2, 2), dtype=np.float32), 1)
     with rasterio.open(path) as src:

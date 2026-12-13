@@ -435,7 +435,11 @@ async def reserve_and_request_dispatch_db(
             max(
                 Decimal("0"),
                 min(
-                    (r.derated_capacity_m3h for r in resources if r.derated_capacity_m3h is not None),
+                    (
+                        r.derated_capacity_m3h
+                        for r in resources
+                        if r.derated_capacity_m3h is not None
+                    ),
                     default=peak_over_all,
                 )
                 - peak_over_all,

@@ -485,6 +485,15 @@ def test_the_workflow_measures_review_comments_and_the_guard_judges_them() -> No
     assert "--event-name" in judge["run"] and judge["if"] == "${{ !cancelled() }}"
 
 
+def _script_file(tmp_path: Path, script: str) -> str:
+    """The step as a file, not ``bash -c``: the step text carries non-ASCII (``\u2190``), and
+    command-line arguments are encoded with the filesystem encoding, which is ASCII under step 10
+    of the pre-push protocol (``LC_ALL=C PYTHONUTF8=0``). The file is written as UTF-8 bytes."""
+    path = tmp_path / "fetch_step.sh"
+    path.write_text(script, encoding="utf-8")
+    return str(path)
+
+
 def test_the_fetch_step_keeps_a_review_page_above_the_argument_limit(tmp_path: Path) -> None:
     """Run the workflow's own fetch script on a ~180 KB page (one page, under 100 items).
 
@@ -523,7 +532,7 @@ def test_the_fetch_step_keeps_a_review_page_above_the_argument_limit(tmp_path: P
         "GITHUB_API_URL": "http://api.invalid",
     }
     done = subprocess.run(
-        ["bash", "-c", script.replace("/tmp/", f"{tmp_path}/")],
+        ["bash", _script_file(tmp_path, script.replace("/tmp/", f"{tmp_path}/"))],
         capture_output=True,
         encoding="utf-8",
         env=env,
@@ -574,7 +583,7 @@ def test_the_fetch_step_records_a_page_that_is_not_json_as_null(tmp_path: Path) 
         "GITHUB_API_URL": "http://api.invalid",
     }
     done = subprocess.run(
-        ["bash", "-c", script.replace("/tmp/", f"{tmp_path}/")],
+        ["bash", _script_file(tmp_path, script.replace("/tmp/", f"{tmp_path}/"))],
         capture_output=True,
         encoding="utf-8",
         env=env,

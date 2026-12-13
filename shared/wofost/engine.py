@@ -261,7 +261,7 @@ async def fetch_weather_real(lat: float, lon: float, start: date, end: date) -> 
     الاستخدام التجاري يحتاج اشتراكاً بمفتاح أو نسخة مستضافة ذاتياً؛ القرار معلق لدى المالك:
     docs/architecture/decisions_pending/OPEN-METEO-COMMERCIAL-TERMS-01.md
     """
-    archive_url = os.getenv(
+    archive_url = open_meteo_policy.env_url(
         "OPEN_METEO_ARCHIVE_URL", "https://archive-api.open-meteo.com/v1/archive"
     ).rstrip("/")
     params: dict[str, Any] = {

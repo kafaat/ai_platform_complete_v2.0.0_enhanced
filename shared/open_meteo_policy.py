@@ -34,6 +34,7 @@ terms themselves: docs/architecture/decisions_pending/OPEN-METEO-COMMERCIAL-TERM
 from __future__ import annotations
 
 import logging
+import os
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -64,6 +65,25 @@ REDACTED_LOGGERS = (
     "httpcore.proxy",
     "httpcore.socks",
 )
+
+
+def env_url(name: str, default: str) -> str:
+    """An ``OPEN_METEO_*_URL`` variable as text, the same under every locale.
+
+    ``os.getenv`` decodes the environment with the filesystem encoding. Under a C locale
+    with UTF-8 mode off that encoding is ASCII, so a host written with a non-ASCII dot
+    (U+3002, U+FF0E, U+FF61) arrived as escaped bytes: httpx refused the URL as an invalid
+    IDNA name before this policy could classify it, and the operator saw an httpx error
+    instead of the commercial-mode refusal. The variable is read as bytes and decoded as
+    UTF-8, so the policy sees the host httpx would connect to under any locale. Bytes that
+    are not UTF-8 stay escaped (``surrogateescape``) and are refused as before. Where the
+    platform has no bytes environment (Windows) the text environment is already Unicode.
+    """
+    environb = getattr(os, "environb", None)
+    if environb is None:
+        return os.getenv(name, default)
+    raw = environb.get(name.encode("ascii"))
+    return default if raw is None else raw.decode("utf-8", "surrogateescape")
 
 
 def commercial_mode_enabled(raw: str | None) -> bool:

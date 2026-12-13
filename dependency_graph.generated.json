@@ -1,5 +1,5 @@
 {
-  "edge_count": 1262,
+  "edge_count": 1264,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -2772,6 +2772,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/irrigation_execution_request_port.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://event_outbox",
+      "to": "db://event_outbox",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/admin.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -4709,6 +4719,16 @@
       "relation": "READS",
       "resource": "db://irrigation_manual_execution_events",
       "to": "db://irrigation_manual_execution_events",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/decision_review.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_manual_execution_sources",
+      "to": "db://irrigation_manual_execution_sources",
       "to_kind": "resource"
     },
     {
@@ -12640,7 +12660,7 @@
     "CALLS": 47,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 693,
+    "READS": 695,
     "ROUTES_TO": 87,
     "WRITES": 428
   },
@@ -12657,8 +12677,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1122,
-      "resolved": 1121,
+      "observed": 1124,
+      "resolved": 1123,
       "unresolved_component_paths": 0
     }
   }

@@ -120,9 +120,7 @@ def read_field_window(src, lonlat_bbox, *, max_dim: int = MAX_READ_DIM, poly_lon
         return None
     try:
         if src.crs.to_epsg() != 4326:
-            minx, miny, maxx, maxy = transform_bounds(
-                "EPSG:4326", src.crs, minx, miny, maxx, maxy
-            )
+            minx, miny, maxx, maxy = transform_bounds("EPSG:4326", src.crs, minx, miny, maxx, maxy)
     except Exception:  # noqa: BLE001 — no fallback across coordinate systems
         return None
     try:

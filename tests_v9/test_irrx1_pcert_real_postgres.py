@@ -293,7 +293,9 @@ def test_irrx1_manual_source_replay_reads_append_only_row_under_rls(monkeypatch)
     import asyncpg
     from fastapi import HTTPException
 
-    witness = runpy.run_path(str(Path(__file__).with_name("test_manual_irrigation_plan_readback.py")))
+    witness = runpy.run_path(
+        str(Path(__file__).with_name("test_manual_irrigation_plan_readback.py"))
+    )
     tenant, peer = uuid.uuid4(), uuid.uuid4()
     user = SimpleNamespace(tenant_id=str(tenant), user_id="planner-retry")
     monkeypatch.setitem(witness["_handler"].__globals__, "TENANT", str(tenant))
@@ -313,9 +315,7 @@ def test_irrx1_manual_source_replay_reads_append_only_row_under_rls(monkeypatch)
                 await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
                 req = witness["_request"]()
                 proof = witness["_proof"](req)
-                handler, _, _, remote = witness["_handler"](
-                    monkeypatch, proof, connection=conn
-                )
+                handler, _, _, remote = witness["_handler"](monkeypatch, proof, connection=conn)
                 assert (await handler("dec-1", req, user))["execution_plan_id"] == "plan-a"
                 assert (await handler("dec-1", req, user))["execution_plan_id"] == "plan-a"
                 # Simulate a historical projection that differs from the current owner readback.
@@ -326,10 +326,13 @@ def test_irrx1_manual_source_replay_reads_append_only_row_under_rls(monkeypatch)
                     await handler("dec-1", changed, user)
                 assert exc.value.status_code == 409
                 await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(peer))
-                assert await conn.fetchval(
-                    "SELECT count(*) FROM irrigation_manual_execution_sources "
-                    "WHERE execution_plan_id='plan-a'"
-                ) == 0
+                assert (
+                    await conn.fetchval(
+                        "SELECT count(*) FROM irrigation_manual_execution_sources "
+                        "WHERE execution_plan_id='plan-a'"
+                    )
+                    == 0
+                )
                 await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
                 rows = await conn.fetch(
                     "SELECT target_volume_m3, created_by FROM irrigation_manual_execution_sources "

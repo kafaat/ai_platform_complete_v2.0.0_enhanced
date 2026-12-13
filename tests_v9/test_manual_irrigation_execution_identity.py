@@ -56,10 +56,16 @@ class Store:
                 return None
             self.locked = (tenant, plan)
             return {
-                "field_id": "pivot-a", "season_id": "wheat-1", "system_id": "sys-a",
-                "execution_plan_id": plan, "plan_digest": f"digest-{plan}",
-                "decision_id": f"decision-{plan}", "water_truth_digest": "truth",
-                "target_depth_mm": 5, "target_volume_m3": 2500, "nominal_flow_m3_h": 90,
+                "field_id": "pivot-a",
+                "season_id": "wheat-1",
+                "system_id": "sys-a",
+                "execution_plan_id": plan,
+                "plan_digest": f"digest-{plan}",
+                "decision_id": f"decision-{plan}",
+                "water_truth_digest": "truth",
+                "target_depth_mm": 5,
+                "target_volume_m3": 2500,
+                "nominal_flow_m3_h": 90,
                 "valid_from": datetime.now(UTC) - timedelta(hours=1),
                 "valid_until": datetime.now(UTC) + timedelta(hours=1),
             }
@@ -72,10 +78,12 @@ class Store:
             (args[0], args[1], args[8], args[7], args[9], args[11], args[17]),
         )
         changed = self.db.execute("SELECT changes()").fetchone()[0]
-        row = dict(self.db.execute(
-            "SELECT * FROM executions WHERE tenant_id=? AND idempotency_key=?",
-            (args[1], args[17]),
-        ).fetchone())
+        row = dict(
+            self.db.execute(
+                "SELECT * FROM executions WHERE tenant_id=? AND idempotency_key=?",
+                (args[1], args[17]),
+            ).fetchone()
+        )
         return row | {"state": "recommended", "idempotent_replay": not changed}
 
     async def fetchval(self, sql, *args):
@@ -83,10 +91,13 @@ class Store:
         assert "tenant_id=$1::uuid" in sql and "execution_plan_id=$2" in sql
         assert "idempotency_key <> $3" in sql
         assert self.locked == args[:2]
-        return bool(self.db.execute(
-            """SELECT EXISTS (SELECT 1 FROM executions WHERE tenant_id=?
-               AND execution_plan_id=? AND idempotency_key <> ?)""", args,
-        ).fetchone()[0])
+        return bool(
+            self.db.execute(
+                """SELECT EXISTS (SELECT 1 FROM executions WHERE tenant_id=?
+               AND execution_plan_id=? AND idempotency_key <> ?)""",
+                args,
+            ).fetchone()[0]
+        )
 
 
 @pytest.fixture
@@ -98,24 +109,33 @@ def handler():
         yield store
 
     tree = ast.parse(PATH.read_text(encoding="utf-8"))
-    node = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef)
-                and n.name == "create_manual_execution")
+    node = next(
+        n
+        for n in tree.body
+        if isinstance(n, ast.AsyncFunctionDef) and n.name == "create_manual_execution"
+    )
     node.decorator_list = []
     future = ast.parse("from __future__ import annotations").body[0]
     module = ast.fix_missing_locations(ast.Module(body=[future, node], type_ignores=[]))
     namespace = {
-        "uuid": uuid, "datetime": datetime, "UTC": UTC, "HTTPException": HTTPException,
-        "tenant_connection": tenant_connection, "Depends": lambda value: value,
+        "uuid": uuid,
+        "datetime": datetime,
+        "UTC": UTC,
+        "HTTPException": HTTPException,
+        "tenant_connection": tenant_connection,
+        "Depends": lambda value: value,
         "require_permission": lambda value: value,
         "Permission": SimpleNamespace(IRRIGATION_MANAGE="irrigation:manage"),
     }
     exec(compile(module, str(PATH), "exec"), namespace)
 
     def call(plan="plan-a", key="key-a", mode="manual_estimated", tenant=TENANT):
-        return asyncio.run(namespace["create_manual_execution"](
-            SimpleNamespace(execution_plan_id=plan, idempotency_key=key, mode=mode),
-            SimpleNamespace(tenant_id=tenant, user_id="operator"),
-        ))
+        return asyncio.run(
+            namespace["create_manual_execution"](
+                SimpleNamespace(execution_plan_id=plan, idempotency_key=key, mode=mode),
+                SimpleNamespace(tenant_id=tenant, user_id="operator"),
+            )
+        )
 
     try:
         yield call, store
@@ -146,7 +166,10 @@ def test_replay_cannot_switch_execution_mode(handler):
     with pytest.raises(HTTPException) as exc:
         call(mode="manual_measured")
     assert (exc.value.status_code, exc.value.detail) == (409, "IDEMPOTENCY_KEY_MODE_MISMATCH")
-    assert store.db.execute("SELECT execution_mode FROM executions").fetchone()[0] == "manual_estimated"
+    assert (
+        store.db.execute("SELECT execution_mode FROM executions").fetchone()[0]
+        == "manual_estimated"
+    )
 
 
 def test_key_cannot_alias_another_plan(handler):

@@ -42,7 +42,16 @@ ROUTE_RE = re.compile(
     r"(?:@\w+\.)?(?:get|post|put|patch|delete|api_route)\(\s*[rubf]*[\"'](/[^\"']*)[\"']",
     re.I,
 )
-ENV_CALL_RE = re.compile(r"(?:os\.getenv|os\.environ\.get|getenv)\(\s*[\"']([A-Z][A-Z0-9_]+)[\"']")
+# The read calls the scan recognises. `env_url` is `shared/open_meteo_policy.env_url`, the
+# locale-independent reader of the Open-Meteo URL variables
+# (UNIT-TESTS-FAIL-UNDER-PREFLIGHT-STEP10-C-LOCALE-01). Moving the readers onto it without
+# listing it here made the regeneration drop OPEN_METEO_*_URL from three service contracts
+# while --check stayed green: the same blindness RUNTIME-CONTRACT-INDIRECT-ENV-01 below
+# describes. `_env_reads` keeps `get_env_url(`, `_env_url(` and every other name that only ends
+# in `env_url` out: `re` has no class for the characters that continue a Python name, and a
+# `\w` lookbehind still admitted a combining mark such as `بِenv_url(` (review of #1821).
+ENV_READ_CALL = r"(?:os\.getenv|os\.environ\.get|getenv|env_url)"
+ENV_CALL_RE = re.compile(ENV_READ_CALL + r"\(\s*[\"']([A-Z][A-Z0-9_]+)[\"']")
 ENV_INDEX_RE = re.compile(r"os\.environ\[\s*[\"']([A-Z][A-Z0-9_]+)[\"']\s*\]")
 # A variable read through a module constant is still a variable. The two regexes above
 # only see a *literal* inside the call, so `os.getenv(_CLOUD_POLICY_ENV, "strict")` was
@@ -51,9 +60,7 @@ ENV_INDEX_RE = re.compile(r"os\.environ\[\s*[\"']([A-Z][A-Z0-9_]+)[\"']\s*\]")
 # indirect form: an identifier passed to the call, resolved against the module-level
 # constants below. A constant that is never passed to a read is never admitted, so the
 # resolution stays as narrow as the literal case.
-ENV_CALL_INDIRECT_RE = re.compile(
-    r"(?:os\.getenv|os\.environ\.get|getenv)\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*[,)]"
-)
+ENV_CALL_INDIRECT_RE = re.compile(ENV_READ_CALL + r"\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*[,)]")
 ENV_INDEX_INDIRECT_RE = re.compile(r"os\.environ\[\s*([A-Za-z_][A-Za-z0-9_]*)\s*\]")
 # Module-level `NAME = "ENV_VAR"` — the only bindings the indirect forms resolve against.
 ENV_CONST_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*[\"']([A-Z][A-Z0-9_]+)[\"']", re.M)
@@ -157,6 +164,26 @@ def read_text(path: Path) -> str:
         return ""
 
 
+def _env_reads(pattern: re.Pattern[str], content: str) -> set[str]:
+    """The names ``pattern`` captures, without calls whose name only ends in ``env_url``.
+
+    A match that starts at ``env_url`` is a call to that function only when the character
+    before it cannot continue a Python name; ``str.isidentifier`` answers that for every
+    character, combining marks and non-ASCII digits included.
+    """
+    names = set()
+    for match in pattern.finditer(content):
+        start = match.start()
+        if (
+            start
+            and content.startswith("env_url", start)
+            and ("_" + content[start - 1]).isidentifier()
+        ):
+            continue
+        names.add(match.group(1))
+    return names
+
+
 def resolve_indirect_env(content: str) -> set[str]:
     """Env names read through a module constant rather than a literal.
 
@@ -165,7 +192,7 @@ def resolve_indirect_env(content: str) -> set[str]:
     ``NAME = "ENV_VAR"`` bindings. Anything that does not resolve is dropped rather than
     guessed — inventing a name would be worse than the omission this repairs.
     """
-    referenced = set(ENV_CALL_INDIRECT_RE.findall(content)) | set(
+    referenced = _env_reads(ENV_CALL_INDIRECT_RE, content) | set(
         ENV_INDEX_INDIRECT_RE.findall(content)
     )
     if not referenced:
@@ -182,7 +209,7 @@ def extract_env_names(content: str, filename: str = "") -> set[str]:
     stay green if that call were dropped from the scan, which is precisely the shape of
     the original defect: a capability present but never run.
     """
-    names = set(ENV_CALL_RE.findall(content)) | set(ENV_INDEX_RE.findall(content))
+    names = _env_reads(ENV_CALL_RE, content) | set(ENV_INDEX_RE.findall(content))
     names |= resolve_indirect_env(content)
     # Pydantic settings often declare uppercase fields directly.
     if filename in {"config.py", "settings.py"}:

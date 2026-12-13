@@ -2153,9 +2153,12 @@ async def test_governed_aquifer_intent_outbox_and_settlement_chain(live):
         )
         assert event is not None
         assert str(event["event_id"]) == outcome.dispatch_intent_id
-        assert await app.fetchval(
-            "SELECT count(*) FROM event_outbox WHERE event_id=$1", event["event_id"]
-        ) == 1
+        assert (
+            await app.fetchval(
+                "SELECT count(*) FROM event_outbox WHERE event_id=$1", event["event_id"]
+            )
+            == 1
+        )
         mapped = build_reservation_dispatch_ingest(
             source_event_id=str(event["event_id"]),
             event_type=event["event_type"],
@@ -2175,6 +2178,7 @@ async def test_governed_aquifer_intent_outbox_and_settlement_chain(live):
     await tx.start()
     try:
         planned = await _view(live, start=first_start)
+
         class FailingPort(EmitEventExecutionRequestPort):
             async def request_dispatch(self, conn, **kw):
                 await super().request_dispatch(conn, **kw)
@@ -2184,7 +2188,11 @@ async def test_governed_aquifer_intent_outbox_and_settlement_chain(live):
         # discard evaluation, reservations, audit events AND the outbox intent.
         with pytest.raises(RuntimeError, match="synthetic port failure after emit"):
             await reserve(
-                "f1", first_start, "1000", "chain-rollback", planned.budget_digest,
+                "f1",
+                first_start,
+                "1000",
+                "chain-rollback",
+                planned.budget_digest,
                 execution_port=FailingPort(),
             )
         assert await event_count() == before
@@ -2196,7 +2204,9 @@ async def test_governed_aquifer_intent_outbox_and_settlement_chain(live):
         assert await _written(live) == (1, 2)
         held = await _view(live, "f2", start=second_start)
         assert (held.used_m3, held.unsettled_reserved_m3, held.remaining_m3) == (
-            Decimal("0"), Decimal("1000"), Decimal("1500")
+            Decimal("0"),
+            Decimal("1000"),
+            Decimal("1500"),
         )
         with pytest.raises(adapter.CapacityNotAdmissible) as refused:
             await reserve("f2", second_start, "1600", "chain-over", held.budget_digest)
@@ -2207,20 +2217,24 @@ async def test_governed_aquifer_intent_outbox_and_settlement_chain(live):
         source_id = await app.fetchval(
             "SELECT reservation_id FROM irrigation_resource_reservations "
             "WHERE tenant_id=$1 AND evaluation_id=$2::uuid AND resource_node_id=$3",
-            tenant, first.evaluation_id, live["n1"],
+            tenant,
+            first.evaluation_id,
+            live["n1"],
         )
         assert source_id is not None
         for rid in first.reservation_ids:
-            await lifecycle.transition(app, tenant_id=tenant, reservation_id=UUID(rid),
-                                       target_state="active")
+            await lifecycle.transition(
+                app, tenant_id=tenant, reservation_id=UUID(rid), target_state="active"
+            )
         settled = await budget.settle_aquifer_reservation(
             app, tenant_id=str(tenant), reservation_id=source_id, proven_m3=Decimal("900")
         )
         assert settled.used_m3_after == Decimal("900")
         for rid in first.reservation_ids:
             if UUID(rid) != source_id:
-                await lifecycle.transition(app, tenant_id=tenant, reservation_id=UUID(rid),
-                                           target_state="released")
+                await lifecycle.transition(
+                    app, tenant_id=tenant, reservation_id=UUID(rid), target_state="released"
+                )
         with pytest.raises(ValueError, match="^AQUIFER_SETTLEMENT_REQUIRES_ACTIVE$"):
             async with app.transaction():
                 await budget.settle_aquifer_reservation(
@@ -2228,7 +2242,9 @@ async def test_governed_aquifer_intent_outbox_and_settlement_chain(live):
                 )
         remaining = await _view(live, "f2", start=second_start)
         assert (remaining.used_m3, remaining.unsettled_reserved_m3, remaining.remaining_m3) == (
-            Decimal("900"), Decimal("0"), Decimal("1600")
+            Decimal("900"),
+            Decimal("0"),
+            Decimal("1600"),
         )
         second = await reserve("f2", second_start, "1600", "chain-fit", remaining.budget_digest)
         await read_intent(second, "chain-fit")
@@ -2237,14 +2253,23 @@ async def test_governed_aquifer_intent_outbox_and_settlement_chain(live):
         exhausted = await _view(live, "f2", start=second_start)
         assert exhausted.remaining_m3 == Decimal("0")
         await _scope(app, peer["tenant"])
-        assert await app.fetchval(
-            "SELECT count(*) FROM irrigation_resource_reservations WHERE reservation_id=$1",
-            source_id,
-        ) == 0
-        assert await budget.remaining_aquifer_allocation(
-            app, tenant_id=str(peer["tenant"]), field_id=live["f1"],
-            start=first_start, end=first_start + HOUR,
-        ) is None
+        assert (
+            await app.fetchval(
+                "SELECT count(*) FROM irrigation_resource_reservations WHERE reservation_id=$1",
+                source_id,
+            )
+            == 0
+        )
+        assert (
+            await budget.remaining_aquifer_allocation(
+                app,
+                tenant_id=str(peer["tenant"]),
+                field_id=live["f1"],
+                start=first_start,
+                end=first_start + HOUR,
+            )
+            is None
+        )
         # No claim about the outbox's cross-tenant read privileges; the protected budget
         # and reservation rows above are the owner boundary under test.
         await _scope(app, tenant)

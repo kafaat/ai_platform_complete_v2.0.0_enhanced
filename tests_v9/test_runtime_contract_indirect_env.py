@@ -250,3 +250,89 @@ def test_service_scan_excludes_stdlib_handler_test_copies(tmp_path, monkeypatch,
     contract = _scan_fixture_source(tmp_path, monkeypatch, _STDLIB_HTTP_HANDLER, filename)
     assert contract["endpoints"] == {"health": [], "readiness": [], "metrics": []}
     assert contract["evidence_paths"]["routes"] == []
+
+
+# ─── env_url: the locale-independent Open-Meteo reader ──────────────────────
+#
+# Moving the Open-Meteo URL readers onto `open_meteo_policy.env_url` without teaching the
+# scan about it dropped eight OPEN_METEO_*_URL entries from three contracts while --check
+# stayed green (review of #1820). The same blindness as the indirect case above.
+
+_OPEN_METEO_URLS = [
+    ("mcp_servers", "OPEN_METEO_BASE_URL"),
+    ("mcp_servers", "OPEN_METEO_FORECAST_URL"),
+    ("mcp_servers", "OPEN_METEO_ARCHIVE_URL"),
+    ("sahool-platform", "OPEN_METEO_FORECAST_URL"),
+    ("sahool-platform", "OPEN_METEO_ARCHIVE_URL"),
+    ("sahool-platform", "OPEN_METEO_GEOCODING_URL"),
+    ("weather-service", "OPEN_METEO_FORECAST_URL"),
+    ("weather-service", "OPEN_METEO_ARCHIVE_URL"),
+]
+
+
+def test_scan_sees_a_read_through_env_url_across_lines():
+    source = 'URL = open_meteo_policy.env_url(\n    "OPEN_METEO_FORECAST_URL", "https://x"\n)\n'
+    assert generator.extract_env_names(source) == {"OPEN_METEO_FORECAST_URL"}
+
+
+def test_scan_resolves_env_url_through_a_module_constant():
+    source = '_VAR = "OPEN_METEO_ARCHIVE_URL"\nURL = env_url(_VAR, "https://x")\n'
+    assert generator.extract_env_names(source) == {"OPEN_METEO_ARCHIVE_URL"}
+
+
+# `xenv_url`, `Xenv_url` and `v2env_url` hold the lookbehind to every word character, not just
+# `_` or letters: `(?<!_)` admitted `xenv_url(` and survived lab receipt 1820-v1 (G3), and
+# `(?<![A-Za-z_])` admitted a digit before the name (review of #1821). `بenv_url` is a valid
+# Python name whose last letter is not ASCII: `(?<![A-Za-z0-9_])` admitted it (lab mutation G3d).
+@pytest.mark.parametrize(
+    "call",
+    [
+        "get_env_url",
+        "_env_url",
+        "my_env_url",
+        "xenv_url",
+        "Xenv_url",
+        "obj.renv_url",
+        "v2env_url",
+        "بenv_url",
+        "بِenv_url",
+        "x\u0301env_url",
+        "x٣env_url",
+    ],
+)
+def test_scan_does_not_admit_functions_that_only_end_in_env_url(call: str):
+    # `بِenv_url` and `x\u0301env_url` end in a combining mark, which continues a Python name
+    # but is not `\w`: the `\w` lookbehind admitted both (review of #1821).
+    assert generator.extract_env_names(f'{call}("NOT_AN_ENV_READ")') == set()
+    indirect = f'_VAR = "NOT_AN_ENV_READ"\nURL = {call}(_VAR, "https://x")\n'
+    assert generator.extract_env_names(indirect) == set()
+
+
+@pytest.mark.parametrize("prefix", ["", "\n", " ", "(", ".", "open_meteo_policy.", "[", ","])
+def test_scan_admits_env_url_after_anything_that_ends_a_name(prefix: str):
+    assert generator.extract_env_names(f'{prefix}env_url("OPEN_METEO_FORECAST_URL", "x")') == {
+        "OPEN_METEO_FORECAST_URL"
+    }
+
+
+def test_a_read_at_the_very_start_of_a_file_is_kept_whatever_the_file_ends_with():
+    # At offset 0 there is no character before the call; without the `start` check the filter
+    # would read content[-1], the file's last character, and drop the read (review of #1823).
+    source = 'env_url("OPEN_METEO_FORECAST_URL", "x")\nvalue = 1'
+    assert generator.extract_env_names(source) == {"OPEN_METEO_FORECAST_URL"}
+
+
+@pytest.mark.parametrize("call", ["_getenv", "mygetenv", "x.os.getenv", "cfg.os.environ.get"])
+def test_the_env_url_filter_leaves_the_other_read_calls_as_they_were(call: str):
+    # The name-character filter is for `env_url` only: the other read calls matched inside a
+    # longer name before it and still do, so the regeneration changes no contract (review of #1823).
+    assert generator.extract_env_names(f'{call}("SOME_SETTING")') == {"SOME_SETTING"}
+    indirect = f'_VAR = "SOME_SETTING"\nvalue = {call}(_VAR)\n'
+    assert generator.extract_env_names(indirect) == {"SOME_SETTING"}
+
+
+@pytest.mark.parametrize(("service", "var"), _OPEN_METEO_URLS)
+def test_open_meteo_urls_are_present_in_the_generated_contract(service: str, var: str):
+    assert var in _service(service)["configuration"], (
+        f"{var} غائب عن عقد {service}؛ المسح لم يعد يرى قارئ env_url."
+    )

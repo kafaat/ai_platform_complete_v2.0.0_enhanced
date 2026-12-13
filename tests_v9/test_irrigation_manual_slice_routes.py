@@ -179,6 +179,7 @@ def test_start_fails_closed_and_writes_nothing(monkeypatch, state, raises, reaso
     assert exc.value.status_code == 409 and exc.value.detail == reason
     assert conn.executed == []
 
+
 @pytest.mark.parametrize(
     ("has_well", "well_graph", "source_read_error", "reason"),
     [
@@ -217,9 +218,7 @@ def test_non_well_start_reads_both_owner_sources(monkeypatch):
     assert len(conn.events()) == 1
 
 
-@pytest.mark.parametrize(
-    ("current", "target"), [("started", "stopped"), ("approved", "cancelled")]
-)
+@pytest.mark.parametrize(("current", "target"), [("started", "stopped"), ("approved", "cancelled")])
 def test_stop_and_cancel_remain_available_when_water_source_read_is_down(
     monkeypatch, current, target
 ):
