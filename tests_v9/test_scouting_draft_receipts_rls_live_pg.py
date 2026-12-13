@@ -7,7 +7,9 @@ decides, through a NOSUPERUSER NOBYPASSRLS login role:
 - another user of the tenant, the same requester id in another tenant, and a
   connection with no user read nothing;
 - the requester cannot append a receipt it did not review;
-- nobody updates or deletes a receipt, including the requester who can now see it;
+- nobody updates or deletes a receipt, including the requester who can now see it (the
+  append-only trigger refuses a role that holds the privilege, the privilege refuses one
+  that does not);
 - the field owner's request path (``_stored_draft``) answers the requester from that
   receipt, refuses another request body, and refuses a requester whose farm grant ended.
 
@@ -244,17 +246,22 @@ async def test_the_reviewer_and_the_requester_read_a_receipt_and_nobody_else():
                     f"apr_{uuid.uuid4().hex}", requested_by="requester", reviewed_by="reviewer"
                 ),
             )
+            # A runtime role bootstrapped by apply_in_compose.sh has UPDATE and DELETE revoked,
+            # so the privilege refuses (42501). A role that holds them reaches the append-only
+            # trigger (55000). Which layer answered is read from the role, not assumed.
             for user in ("requester", "reviewer"):
                 await live.acting(live.app, user)
-                await _refused(
-                    live.app,
-                    "55000",
-                    f"UPDATE {_TABLE} SET season_id = 'season-b' WHERE approval_id = $1",
-                    approval_id,
-                )
-                await _refused(
-                    live.app, "55000", f"DELETE FROM {_TABLE} WHERE approval_id = $1", approval_id
-                )
+                for privilege, statement in (
+                    (
+                        "UPDATE",
+                        f"UPDATE {_TABLE} SET season_id = 'season-b' WHERE approval_id = $1",
+                    ),
+                    ("DELETE", f"DELETE FROM {_TABLE} WHERE approval_id = $1"),
+                ):
+                    held = await live.app.fetchval(
+                        "SELECT has_table_privilege(current_user, $1, $2)", _TABLE, privilege
+                    )
+                    await _refused(live.app, "55000" if held else "42501", statement, approval_id)
             await live.acting(live.app, "reviewer")
             assert (
                 await live.app.fetchval(
