@@ -25,6 +25,12 @@ The machine-readable source is [`redis_acl_matrix.json`](redis_acl_matrix.json).
 arguments in `docker-compose.v9.yml` must render **exactly** from it, and
 `tests_v9/test_redis_acl_per_service.py` compares them. Each evidence entry in the JSON has
 `path:line` (measured at `measured_on`) and a `needle` that the test re-checks in the file.
+The `line` values in the JSON were refreshed at `measured_on`; the `path:line` references in the
+tables below were written at the first measurement (`ec3927ce`) and are not kept current. The
+needle is what binds, and the JSON is the place to look up a current line.
+A counter call (`incr`, `decr` and their `by` forms) anywhere in `services/`, `shared/`, `bots/` or
+`agents/` must be an evidence needle; one the ACL deliberately does not grant carries
+`"granted": false` and says why in `why`.
 
 ## Matrix
 
