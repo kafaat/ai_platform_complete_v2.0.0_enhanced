@@ -431,6 +431,7 @@ async def _domain_changed_since_snapshot(
     area: float,
     capability_digest: str,
     executability_digest: Any,
+    execution_allowed: bool,
 ) -> list[str]:
     """Names of the domain facts that changed while the connection was released (PERF-09).
 
@@ -477,7 +478,11 @@ async def _domain_changed_since_snapshot(
         gate = await _latest_executability_gate(
             conn, field_id=field_id, season_id=season_id, capability_digest=capability_digest
         )
-        if gate is None or gate.get("executability_digest") != executability_digest:
+        if (
+            gate is None
+            or gate.get("executability_digest") != executability_digest
+            or gate.get("execution_allowed") is not execution_allowed
+        ):
             changed.append("executability_gate")
     except _MalformedCanonicalRow:
         changed.append("canonical_runtime_row")
@@ -679,6 +684,7 @@ async def orchestrate_irrigation_recommendation(
             area=float(area),
             capability_digest=capability_digest,
             executability_digest=gate.get("executability_digest"),
+            execution_allowed=gate.get("execution_allowed") is True,
         )
         if changed:
             return _blocked(
