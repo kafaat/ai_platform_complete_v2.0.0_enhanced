@@ -22,7 +22,14 @@ import math
 
 from core.engines.water_cost import WaterCostInputs, seasonal_water_cost
 
-from api.feasibility_models import FertilizerCostScenario, WaterCostScenario, canonical_digest
+from api.feasibility_models import (
+    EarthworksCostScenario,
+    FertilizerCostScenario,
+    QuantityItem,
+    WaterCostScenario,
+    canonical_digest,
+    price_quantity_items,
+)
 from api.nutrient_4r import evaluate_fertilizer_scenario
 
 # بنود التكلفة القياسيّة (من المقال) — للإرشاد عند بناء التقدير
@@ -220,3 +227,82 @@ def estimate_fertilizer_cost(scenario: FertilizerCostScenario, area_ha: float) -
         result["district_calibration"] = calibration
         result["source_digest_scope"] = "inputs_and_district_calibration"
     return result
+
+
+def estimate_earthworks_cost(scenario: EarthworksCostScenario) -> dict:
+    """Connect RTK intake -> earthworks -> existing BOQ pricing, without booking costs.
+
+    Inputs are explicit caller data, not a read of a stored field or a local standard.
+    Resource caps bound the synchronous, pure-Python design computation.
+    """
+    import hashlib
+
+    from shared.precision_agriculture.earthworks import (
+        FieldBoundary,
+        TargetPlane,
+        compute_earthworks_from_rtk,
+    )
+    from shared.precision_agriculture.rtk_survey import import_survey_file
+
+    if len(scenario.survey_csv.splitlines()) > 5002:
+        raise ValueError("survey exceeds quote row limit")
+    if len(scenario.outer) + sum(map(len, scenario.holes)) > 512:
+        raise ValueError("boundary exceeds quote vertex limit")
+    boundary = FieldBoundary(scenario.outer, scenario.boundary_crs, scenario.holes)
+    plane = TargetPlane(**scenario.plane.model_dump())
+    xs, ys = zip(*boundary.outer, strict=True)
+    extent = (min(xs), min(ys), max(xs), max(ys))
+    # Conservative bound including grid alignment cells. The engine's own grid
+    # and lattice limits remain in force; this is a smaller HTTP work limit.
+    cols = math.ceil((extent[2] - extent[0]) / scenario.cell_size_m) + 2
+    rows = math.ceil((extent[3] - extent[1]) / scenario.cell_size_m) + 2
+    cells = rows * cols
+    if cells > 10_000:
+        raise ValueError("design exceeds quote grid limit")
+    survey = import_survey_file(scenario.survey_csv, "csv")
+    if not survey.ok:
+        raise ValueError("survey intake refused")
+    if cells * len(survey.accepted) > 5_000_000:
+        raise ValueError("design exceeds quote interpolation work limit")
+    result = compute_earthworks_from_rtk(
+        survey,
+        boundary,
+        plane,
+        cell_size_m=scenario.cell_size_m,
+        search_radius_m=scenario.search_radius_m,
+        extent=extent,
+        min_points_per_cell=scenario.min_points_per_cell,
+        exclude_flagged_outliers=scenario.exclude_flagged_outliers,
+        on_grade_tolerance_m=scenario.on_grade_tolerance_m,
+    )
+    # Keep raw survey coordinates out of the response, but bind the exact CSV and
+    # the explicit design/rate assumptions to the quote digest.
+    inputs = scenario.model_dump(mode="json", exclude={"survey_csv"})
+    inputs["survey_csv_sha256"] = hashlib.sha256(scenario.survey_csv.encode()).hexdigest()
+    envelope = {
+        "scope": "caller_design_estimate_only",
+        "currency": scenario.currency,
+        "input_basis": scenario.input_basis,
+        "survey_ref": scenario.survey_ref,
+        "quote_digest": canonical_digest(
+            {"inputs": inputs, "design_digest": result["source_digest"]}
+        ),
+        "design": result,
+        "field_owner_verified": False,
+        "quote_verified": False,
+        "survey_accuracy_verified": False,
+        "local_compliance_evaluated": False,
+        "execution_authorized": False,
+        "included_in_feasibility": False,
+        "included_in_lifecycle": False,
+    }
+    if result["status"] != "complete":
+        return {**envelope, "status": "not_evaluated", "reason": "incomplete_survey_coverage"}
+    items = [QuantityItem.model_validate(item) for item in result["costing_quantity_items"]]
+    lines = price_quantity_items(items, scenario.unit_rates, scope="scenario")
+    return {
+        **envelope,
+        "status": "estimated",
+        "boq_lines": lines,
+        "quoted_cost": math.fsum(line["amount"] for line in lines),
+    }

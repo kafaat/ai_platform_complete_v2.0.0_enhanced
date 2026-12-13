@@ -1186,6 +1186,42 @@ class FertilizerCostScenario(BaseModel):
     quote_ref: str = Field(min_length=1, max_length=500, pattern=r"\S")
 
 
+class EarthworksDesignPlane(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    reference_x: float
+    reference_y: float
+    reference_elevation_m: float
+    main_slope_pct: float
+    cross_slope_pct: float
+    main_axis_azimuth_deg: float = Field(ge=0, lt=360)
+    crs: str = Field(min_length=1, max_length=64)
+    vertical_datum: Description
+
+
+EarthworksVertex = Annotated[list[float], Field(min_length=2, max_length=2)]
+EarthworksRing = Annotated[list[EarthworksVertex], Field(min_length=3, max_length=256)]
+
+
+class EarthworksCostScenario(BaseModel):
+    """Caller-supplied RTK design quote; neither a field record nor an approval."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    input_basis: Literal["synthetic", "caller_supplied"]
+    survey_ref: Description
+    survey_csv: str = Field(min_length=1, max_length=500_000)
+    boundary_crs: str = Field(min_length=1, max_length=64)
+    outer: EarthworksRing
+    holes: list[EarthworksRing] = Field(default_factory=list, max_length=16)
+    plane: EarthworksDesignPlane
+    cell_size_m: float = Field(ge=0.01, le=10_000)
+    search_radius_m: float = Field(ge=0.01, le=10_000)
+    min_points_per_cell: int = Field(ge=1, le=5000)
+    exclude_flagged_outliers: bool
+    on_grade_tolerance_m: float | None = Field(default=None, ge=0)
+    currency: str = Field(pattern="^[A-Z]{3}$")
+    unit_rates: list[UnitRate] = Field(max_length=2)
+
+
 class FeasibilityRequest(BaseModel):
     area_ha: float
     yield_t_per_ha: float
@@ -1195,3 +1231,4 @@ class FeasibilityRequest(BaseModel):
     water_cost_scenario: WaterCostScenario | None = None
     lifecycle_scenario: LifecycleScenario | None = None
     fertilizer_cost_scenario: FertilizerCostScenario | None = None
+    earthworks_cost_scenario: EarthworksCostScenario | None = None

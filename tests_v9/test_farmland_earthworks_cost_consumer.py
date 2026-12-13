@@ -1,0 +1,180 @@
+"""RTK -> earthworks -> feasibility BOQ, using the existing engines through HTTP.
+
+All coordinates, elevations, prices and tenant identities are synthetic.
+No database ownership, survey certification or operational approval is implied.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "services" / "sahool-platform"))
+
+from api import main  # noqa: E402
+from api.routers import economics  # noqa: E402
+
+pytestmark = pytest.mark.unit
+URL = "/api/v1/economics/feasibility"
+HEADER = (
+    "point_id,x,y,z,crs,fix_type,horizontal_accuracy_m,vertical_accuracy_m,"
+    "observed_at,antenna_height_m,base_station_id,vertical_datum"
+)
+
+
+def _payload(pivot="A", partial=False):
+    # Two independent 50-ha rectangles within a synthetic 180-ha scenario.
+    # The other 80 ha are deliberately not evaluated.
+    x = 500000 + (2000 if pivot == "B" else 0)
+    y = 1700000
+    dz = 1.0 if pivot == "A" else 0.5
+    rows = []
+    for c in range(10):
+        for r in range(5):
+            if partial and c == r == 0:
+                continue
+            z = 100 + (dz if c < 5 else -dz)
+            rows.append(
+                f"{pivot}-{c}-{r},{x+50+100*c},{y+50+100*r},{z},EPSG:32638,"
+                "rtk_fixed,0.01,0.015,2026-11-20T08:00:00+03:00,1.8,BASE-A,EGM2008"
+            )
+    return {
+        "area_ha": 50,
+        "yield_t_per_ha": 4,
+        "price_per_t": 300,
+        "total_cost": 10000,
+        "earthworks_cost_scenario": {
+            "input_basis": "synthetic",
+            "survey_ref": f"fixture:180ha/{pivot}/survey",
+            "survey_csv": HEADER + "\n" + "\n".join(rows) + "\n",
+            "boundary_crs": "EPSG:32638",
+            "outer": [[x, y], [x + 1000, y], [x + 1000, y + 500], [x, y + 500]],
+            "plane": {
+                "reference_x": x,
+                "reference_y": y,
+                "reference_elevation_m": 100,
+                "main_slope_pct": 0,
+                "cross_slope_pct": 0,
+                "main_axis_azimuth_deg": 0,
+                "crs": "EPSG:32638",
+                "vertical_datum": "EGM2008",
+            },
+            "cell_size_m": 100,
+            "search_radius_m": 1,
+            "min_points_per_cell": 1,
+            "exclude_flagged_outliers": False,
+            "currency": "YER",
+            "unit_rates": [
+                {
+                    "item_code": "EW-CUT",
+                    "unit": "m3",
+                    "unit_price": 2.0,
+                    "service_life_years": 20,
+                    "source_ref": "synthetic cut rate",
+                },
+                {
+                    "item_code": "EW-FILL",
+                    "unit": "m3",
+                    "unit_price": 3.0,
+                    "service_life_years": 20,
+                    "source_ref": "synthetic fill rate",
+                },
+            ],
+        },
+    }
+
+
+@pytest.fixture
+def client():
+    app = FastAPI()
+    app.include_router(economics.router)
+    user = main.UserSchema(
+        user_id=str(uuid4()),
+        tenant_id=str(uuid4()),
+        role=main.UserRole.OWNER,
+        name_ar="synthetic",
+    )
+    app.dependency_overrides[main.get_current_user] = lambda: user
+    with TestClient(app) as http:
+        yield http, app
+
+
+def test_two_pivots_compute_and_price_actual_rtk_design(client):
+    http, _ = client
+    digests = []
+    for pivot, quantity in (("A", 250000), ("B", 125000)):
+        p = _payload(pivot)
+        baseline = {k: v for k, v in p.items() if k != "earthworks_cost_scenario"}
+        before = http.post(URL, json=baseline)
+        response = http.post(URL, json=p)
+        assert before.status_code == response.status_code == 200
+        data = response.json()
+        q = data.pop("earthworks_cost_scenario")
+        assert data == before.json()
+        assert q["status"] == "estimated"
+        assert q["design"]["boundary"]["polygon_area_m2"] == pytest.approx(500000)
+        assert q["design"]["coverage"]["measured_fraction"] == 1
+        assert q["design"]["cut"]["volume_m3"] == pytest.approx(quantity)
+        assert q["design"]["fill"]["volume_m3"] == pytest.approx(quantity)
+        assert q["quoted_cost"] == pytest.approx(5 * quantity)
+        assert all(
+            item["quantity_source_digest"] == q["design"]["source_digest"]
+            for item in q["boq_lines"]
+        )
+        assert q["design"]["rtk_grid_provenance"]["grid_accuracy_verified"] is False
+        for flag in (
+            "field_owner_verified", "quote_verified", "survey_accuracy_verified",
+            "local_compliance_evaluated", "execution_authorized",
+            "included_in_feasibility", "included_in_lifecycle",
+        ):
+            assert q[flag] is False
+        assert "survey_csv" not in q
+        digests.append(q["quote_digest"])
+    assert digests[0] != digests[1]
+
+
+def test_incomplete_coverage_withholds_price(client):
+    http, _ = client
+    response = http.post(URL, json=_payload(partial=True))
+    assert response.status_code == 200
+    q = response.json()["earthworks_cost_scenario"]
+    assert q["status"] == "not_evaluated"
+    assert q["design"]["coverage"]["unmeasured_area_m2"] == pytest.approx(10000)
+    assert "boq_lines" not in q
+    assert "quoted_cost" not in q
+
+
+@pytest.mark.parametrize("bad", ["rate", "unit", "datum", "grid", "override"])
+def test_invalid_quote_refused(client, bad):
+    http, _ = client
+    p = _payload()
+    q = p["earthworks_cost_scenario"]
+    if bad == "rate":
+        q["unit_rates"].pop()
+    elif bad == "unit":
+        q["unit_rates"][0]["unit"] = "ha"
+    elif bad == "datum":
+        q["plane"]["vertical_datum"] = "other-datum"
+    elif bad == "grid":
+        q["cell_size_m"] = 0.1
+    else:
+        q["quoted_cost"] = 0
+    assert http.post(URL, json=p).status_code == 422
+
+
+def test_viewer_cannot_request_design_quote(client):
+    http, app = client
+    user = main.UserSchema(
+        user_id=str(uuid4()),
+        tenant_id=str(uuid4()),
+        role=main.UserRole.VIEWER,
+        name_ar="synthetic viewer",
+    )
+    app.dependency_overrides[main.get_current_user] = lambda: user
+    assert http.post(URL, json=_payload()).status_code == 403
