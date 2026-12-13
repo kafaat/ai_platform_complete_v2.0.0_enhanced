@@ -1020,18 +1020,27 @@ def test_placement_guard_refuses_regressions(tmp_path, fault):
         (tmp_path / paths[0]).unlink()
     elif fault == "unadmitted":
         target = tmp_path / paths[3]
-        target.write_text(target.read_text().replace('    "api/earthworks.py",\n', ""))
+        target.write_text(
+            target.read_text(encoding="utf-8").replace('    "api/earthworks.py",\n', ""),
+            encoding="utf-8",
+        )
     elif fault == "legacy_import":
         target = tmp_path / "shared/legacy.py"
         target.parent.mkdir(parents=True)
-        target.write_text("from shared.precision_agriculture import earthworks\n")
+        target.write_text("from shared.precision_agriculture import earthworks\n", encoding="utf-8")
     elif fault == "no_engine_call":
         target = tmp_path / paths[1]
-        target.write_text(target.read_text().replace("compute_earthworks_from_rtk(", "other("))
+        target.write_text(
+            target.read_text(encoding="utf-8").replace("compute_earthworks_from_rtk(", "other("),
+            encoding="utf-8",
+        )
     else:
         target = tmp_path / paths[2]
         target.write_text(
-            target.read_text().replace("estimate_earthworks_cost, req.", "other, req.")
+            target.read_text(encoding="utf-8").replace(
+                "estimate_earthworks_cost, req.", "other, req."
+            ),
+            encoding="utf-8",
         )
     with pytest.raises(AssertionError):
         _assert_engine_placement(tmp_path)
