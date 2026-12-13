@@ -27755,7 +27755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "84591f85ebe8242b1896fe22cd7f95d59064f1229c23418473bdf43e247c9799"
+          "content": "df172895d86bdb10d7d7cb33e220684587a1a228a64800de27b9e00765005948"
         }
       ],
       "name": "services/sahool-platform/api/earthworks.py",
@@ -27895,7 +27895,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8324c7da7518e8c871e7ffce770f2d9bcf0413f7ddf6be1cc8be6d5d52081d5a"
+          "content": "e29eaee110d498e34a58280e04f7de26383cf358dc2eeeb6e70c25347ef0e72b"
         }
       ],
       "name": "services/sahool-platform/api/farm_economics.py",
