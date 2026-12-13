@@ -31,8 +31,8 @@
       "python_functional": 4437,
       "raw": 3649
     },
-    "test_dependency_files": 2256,
-    "test_dependency_edges": 6298,
+    "test_dependency_files": 2257,
+    "test_dependency_edges": 6300,
     "test_dependency_bounded_files": 1321,
     "test_dependency_unresolved_relations": 603
   },
@@ -102775,6 +102775,28 @@
           "source": "scripts/soil/reconcile_historical.py",
           "kind": "source_read",
           "line": 67
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_redis_acl_per_service.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "reads_repository_data_file",
+        "subprocess",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "services/auth/main.py",
+          "kind": "source_read",
+          "line": 542
+        },
+        {
+          "source": "services/auth/otp.py",
+          "kind": "source_read",
+          "line": 541
         }
       ],
       "unresolved": []
