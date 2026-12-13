@@ -238,6 +238,7 @@ def estimate_earthworks_cost(scenario: EarthworksCostScenario) -> dict:
     import hashlib
 
     from api.earthworks import (
+        QUANTITY_UNIT,
         FieldBoundary,
         TargetPlane,
         compute_earthworks_from_rtk,
@@ -301,9 +302,21 @@ def estimate_earthworks_cost(scenario: EarthworksCostScenario) -> dict:
     items = [QuantityItem.model_validate(item) for item in result["costing_quantity_items"]]
     # A cut-only or fill-only design is computed here, not known by the caller in advance.
     # Only a rate for work the engine itself reported as zero volume is set aside, and the
-    # quote names it; unknown, duplicate or unit-mismatched rates still fail closed.
+    # quote names it. The whole card is still validated first: a duplicate code or a rate
+    # not per m3 fails closed even when its quantity is zero (price_quantity_items checks
+    # the remaining, priced rates).
+    codes = [rate.item_code for rate in scenario.unit_rates]
+    duplicated = sorted({code for code in codes if codes.count(code) > 1})
+    if duplicated:
+        raise ValueError(f"unit_rates: duplicate rate for {duplicated[0]}")
     zero = set(result.get("quantities_omitted_zero") or ())
-    unused = sorted({rate.item_code for rate in scenario.unit_rates} & zero)
+    for rate in scenario.unit_rates:
+        if rate.item_code in zero and rate.unit != QUANTITY_UNIT:
+            raise ValueError(
+                f"unit_rates: {rate.item_code} is earthworks work in {QUANTITY_UNIT!r} but its "
+                f"rate is per {rate.unit!r}; no unit conversion is assumed"
+            )
+    unused = sorted(set(codes) & zero)
     rates = [rate for rate in scenario.unit_rates if rate.item_code not in zero]
     lines = price_quantity_items(items, rates, scope="scenario")
     return {

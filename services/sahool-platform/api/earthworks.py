@@ -70,6 +70,8 @@ from fractions import Fraction
 from shared.precision_agriculture.rtk_survey import SurveyIntakeResult, grid_idw
 
 ENGINE_VERSION = "earthworks-v1"
+# Every exported earthworks quantity (cut, fill, topsoil strip/respread) is a volume in m3.
+QUANTITY_UNIT = "m3"
 
 # Geographic CRSs: degrees, not metres — refused by name so the message is explicit.
 GEOGRAPHIC_EPSG = frozenset({4326, 4979, 4258, 4269, 4230, 4167, 4617, 4283, 4612})
@@ -746,14 +748,14 @@ def compute_earthworks(
         {
             "item_code": "EW-CUT",
             "description": "Excavation (cut) to design plane, in-situ (bank) geometric volume",
-            "unit": "m3",
+            "unit": QUANTITY_UNIT,
             "quantity": round(cut_stats["volume_m3"], 3),
             "source_digest": digest,
         },
         {
             "item_code": "EW-FILL",
             "description": "Fill to design plane, compacted-in-place geometric volume",
-            "unit": "m3",
+            "unit": QUANTITY_UNIT,
             "quantity": round(fill_stats["volume_m3"], 3),
             "source_digest": digest,
         },
@@ -777,7 +779,7 @@ def compute_earthworks(
             {
                 "item_code": "EW-TOPSOIL-STRIP",
                 "description": f"Strip topsoil {topsoil:g} m deep over {topsoil_scope}",
-                "unit": "m3",
+                "unit": QUANTITY_UNIT,
                 "quantity": round(topsoil_volume, 3),
                 "source_digest": digest,
             }
@@ -786,7 +788,7 @@ def compute_earthworks(
             {
                 "item_code": "EW-TOPSOIL-RESPREAD",
                 "description": f"Respread stockpiled topsoil {topsoil:g} m over {topsoil_scope}",
-                "unit": "m3",
+                "unit": QUANTITY_UNIT,
                 "quantity": round(topsoil_volume, 3),
                 "source_digest": digest,
             }

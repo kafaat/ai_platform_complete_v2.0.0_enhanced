@@ -180,6 +180,29 @@ def test_one_sided_design_is_quoted_with_a_two_rate_card(client, profile, priced
     )
 
 
+@pytest.mark.parametrize(
+    ("profile", "card"),
+    [
+        # cut-only: the zero-volume fill rate is per hectare, not per m3
+        ("cut", "fill_per_ha"),
+        # on-grade: a two-rate card (the scenario's limit) whose rates are both for
+        # fill, at different prices, and fill is zero volume
+        ("grade", "duplicate_fill"),
+    ],
+)
+def test_an_invalid_rate_for_zero_volume_work_is_still_refused(client, profile, card):
+    """Setting aside zero-volume rates must not skip validating them."""
+    http, _ = client
+    p = _payload(profile=profile)
+    rates = p["earthworks_cost_scenario"]["unit_rates"]
+    if card == "fill_per_ha":
+        rates[1]["unit"] = "ha"
+    else:
+        assert [rate["item_code"] for rate in rates] == ["EW-CUT", "EW-FILL"]
+        rates[0] = dict(rates[1], unit_price=9.0, source_ref="second synthetic fill rate")
+    assert http.post(URL, json=p).status_code == 422
+
+
 def test_a_rate_for_work_the_engine_never_reports_is_still_refused(client):
     http, _ = client
     p = _payload(profile="cut")
