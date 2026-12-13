@@ -163,7 +163,15 @@ RULES: dict[str, dict[str, list[str]]] = {
     "PA-005": {"tokens": ["telemetry", "isoxml", "machine-data", "machine_data"], "services": []},
     "OPS-001": {"tokens": ["task", "tasks"], "services": ["sahool-platform"]},
     "OPS-002": {"tokens": ["work-order", "work_order"], "services": ["sahool-platform"]},
-    "OPS-003": {"tokens": ["scouting", "scout"], "services": ["field-management-service"]},
+    "OPS-003": {
+        "tokens": ["scouting", "scout"],
+        "services": ["field-management-service"],
+        # Keep the owner readback and counterexample witnesses ahead of generic test links.
+        "priority_tests": [
+            "tests_v9/test_scouting_verification_bridge_live_pg.py",
+            "tests_v9/test_scouting_verification_bridge_counterexamples_live_pg.py",
+        ],
+    },
     "OPS-004": {
         "tokens": ["field-form", "field_form", "forms"],
         "services": ["field-management-service"],
@@ -589,17 +597,31 @@ def main() -> int:
         #
         # السقوف نفسها **لا تُرفَع هنا** (قرار أساس مستقلّ): المطلوب أن يُعلن السجلّ
         # نقصانَه، لا أن يُخفيه بسقفٍ أوسع. وغيابُ الحقل يعني «لم يُقصّ شيء» لا «لا نعلم».
-        def capped(values: list[str], limit: int, dimension: str, report: dict) -> list[str]:
+        def capped(
+            values: list[str],
+            limit: int,
+            dimension: str,
+            report: dict,
+            *,
+            priority: list[str] | None = None,
+        ) -> list[str]:
             full = sorted(dict.fromkeys(values))
-            if len(full) > limit:
-                report[dimension] = len(full) - limit
+            if len(full) <= limit:
+                return full
+            report[dimension] = len(full) - limit
+            if priority:
+                preferred = [value for value in full if value in priority]
+                remaining = [value for value in full if value not in priority]
+                return sorted((preferred + remaining)[:limit])
             return full[:limit]
 
         if args.apply or args.check:
             truncated: dict[str, int] = {}
             cap["services"] = capped(linked_services, 8, "services", truncated)
             cap["apis"] = capped(linked_apis, 40, "apis", truncated)
-            cap["tests"] = capped(tests, 25, "tests", truncated)
+            cap["tests"] = capped(
+                tests, 25, "tests", truncated, priority=rule.get("priority_tests")
+            )
             cap["ui_consumers"] = capped(ui, 20, "ui_consumers", truncated)
             cap["mobile_consumers"] = capped(mobile, 20, "mobile_consumers", truncated)
             if truncated:

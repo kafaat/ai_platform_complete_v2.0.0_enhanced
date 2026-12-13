@@ -731,6 +731,14 @@ class RedisAdvisorRequestStore:
                     return
         raise RuntimeError("advisor request completion contended")
 
+    def aof_available(self) -> bool:
+        """Probe local AOF support without writing a key or reserving a request."""
+        try:
+            local, _ = self._client.execute_command("WAITAOF", 1, 0, _ADVISOR_AOF_TIMEOUT_MS)
+        except Exception:  # noqa: BLE001 — no upstream diagnostics leave the readiness boundary
+            return False
+        return type(local) is int and local == 1
+
 
 def build_advisor_request_store() -> RedisAdvisorRequestStore | None:
     client = _redis_client_or_none(socket_timeout=3.0)

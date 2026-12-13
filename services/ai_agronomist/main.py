@@ -479,19 +479,29 @@ def _rag_observation(rag: dict[str, Any], *, owner_ready: bool, ready: bool) -> 
     return {"status": status, **observation, "reason": reason}
 
 
+async def _replay_aof_ready() -> bool | None:
+    store = _ADVISOR_REQUEST_STORE
+    return None if store is None else await asyncio.to_thread(store.aof_available)
+
+
 @app.get("/readyz")
 async def readyz() -> dict[str, Any]:
     async with httpx.AsyncClient() as client:
-        (rag_owner_ok, rag), (kg_ok, _), (guard_ok, _) = await asyncio.gather(
+        (rag_owner_ok, rag), (kg_ok, _), (guard_ok, _), replay_aof_ok = await asyncio.gather(
             _get_json(client, f"{RAG_BASE_URL.rstrip('/')}/readyz"),
             _get_json(client, f"{KNOWLEDGE_GRAPH_URL.rstrip('/')}/readyz"),
             _get_json(client, f"{GUARDRAILS_URL.rstrip('/')}/readyz"),
+            _replay_aof_ready(),
         )
     # Operational readiness is measured separately from authority cutover.
     rag_ok = rag_owner_ok and rag_operational_ready(rag)
     deps = {"rag": rag_ok, "knowledge_graph": kg_ok, "guardrails": guard_ok}
+    if replay_aof_ok is not None:
+        deps["request_replay_aof"] = replay_aof_ok
     details = {name: {"status": "ready" if ok else "unavailable"} for name, ok in deps.items()}
     details["rag"] = _rag_observation(rag, owner_ready=rag_owner_ok, ready=rag_ok)
+    if replay_aof_ok is False:
+        details["request_replay_aof"]["reason"] = "aof_unconfirmed"
     body = {"service": "ai-agronomist", "dependencies": deps, "details": details}
     if not all(deps.values()):
         raise HTTPException(503, {"status": "not_ready", **body})

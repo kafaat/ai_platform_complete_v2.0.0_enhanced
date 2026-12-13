@@ -391,6 +391,12 @@ async def persist_scouting_draft(
 ) -> dict[str, Any]:
     assert_drafts_enabled()
     bearer = await verified_draft_bearer(request, caller.tenant_id, caller.user_id, raw_role)
+    try:
+        claim = DraftApprovalClaim(
+            tenant_id=caller.tenant_id, approval_id=approval_id, reviewer_id=caller.user_id
+        )
+    except ValidationError as exc:
+        raise HTTPException(422, "scouting_draft_invalid_reviewer") from exc
     async with _draft_connection(caller) as conn:
         await _lock_draft_request(conn, caller, approval_id)
         existing = await _find_receipt(conn, caller, approval_id)
@@ -402,9 +408,6 @@ async def persist_scouting_draft(
                 raise HTTPException(409, "scouting_draft_input_hash_mismatch")
             return _receipt(existing, response, replayed=True)
 
-        claim = DraftApprovalClaim(
-            tenant_id=caller.tenant_id, approval_id=approval_id, reviewer_id=caller.user_id
-        )
         result = await _advisor_post(DRAFT_APPROVAL_CLAIM_PATH, caller.tenant_id, claim)
         try:
             signed = SignedDraftApproval.model_validate(result)

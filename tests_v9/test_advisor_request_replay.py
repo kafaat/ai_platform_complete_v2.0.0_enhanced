@@ -793,6 +793,9 @@ def test_replay_transactions_restore_with_live_advisor_acl_after_aof_restart(tmp
     with _running_server(binary, server, tmp_path) as (port, admin):
         with _login(port, "sahool-ai-agronomist", advisor_password) as client:
             store = RedisAdvisorRequestStore(client)
+            assert admin.dbsize() == 0
+            assert store.aof_available()
+            assert admin.dbsize() == 0
             key, digest = _scoped_key(store, "aof-replay-witness")
             _, token = store.claim(key, digest)
             assert store.release(key, digest, token)
@@ -809,6 +812,10 @@ def test_replay_transactions_restore_with_live_advisor_acl_after_aof_restart(tmp
             assert store.claim(key, digest) == (response, None)
             assert json.loads(admin.get(key))["phase"] == "effects"
             assert admin.ttl(key) == -1
+            size = admin.dbsize()
+            admin.config_set("appendonly", "no")
+            assert not store.aof_available()
+            assert admin.dbsize() == size
 
 
 def _keyed_headers(number: int) -> dict[str, str]:

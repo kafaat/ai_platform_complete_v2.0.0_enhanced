@@ -61,6 +61,7 @@ def draft_workflow(monkeypatch):
             ("requester", "owner", tenant_id),
             ("reviewer", "agronomist", tenant_id),
             ("other-reviewer", "agronomist", tenant_id),
+            ("legacy/reviewer", "agronomist", tenant_id),
             ("viewer", "viewer", tenant_id),
             ("foreign-reviewer", "agronomist", foreign_tenant),
         )
@@ -732,6 +733,21 @@ def test_one_key_names_one_approval_whatever_the_scope(field_owner):
     other_tenant = SimpleNamespace(tenant_id="tenant-2", user_id="requester")
     assert first != owner_module._approval_id(other_user, "key-0000000000000001")
     assert first != owner_module._approval_id(other_tenant, "key-0000000000000001")
+
+
+def test_authenticated_malformed_reviewer_is_rejected_before_claiming(field_owner, monkeypatch):
+    import fm_scouting_drafts as owner_module
+
+    async def unexpected_claim(*args, **kwargs):
+        pytest.fail("a malformed reviewer must not claim an advisor approval")
+
+    monkeypatch.setattr(owner_module, "_advisor_post", unexpected_claim)
+    field_owner.state.unavailable = True
+    response = field_owner.persist(field_owner.lab.request.approval_id, "a" * 64, "legacy/reviewer")
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == "scouting_draft_invalid_reviewer"
+    assert field_owner.lab.identity_calls == ["POST"]
+    assert field_owner.state.receipt is None and not field_owner.state.persistence_calls
 
 
 def test_field_owner_distinguishes_unavailable_storage_from_unknown_approval(field_owner):
