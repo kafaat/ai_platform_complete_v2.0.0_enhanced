@@ -303,6 +303,8 @@ def measured_pixels(src, product: NativeProduct, source_path: str, *, clip_insid
         "input_checksum": product.source_tiff_sha256 or product.tiff_sha256,
         "request_sha256": product.request_sha256,
         "local_processing_version": canonical_processing_version(),
+        "native_field_clip_applied": clip_inside is not None,
+        "native_field_pixels": int(clip_inside.sum()) if clip_inside is not None else None,
         "native_invalid_scl_pixels": int((present & np.isin(scl, [0, 1])).sum()),
         "cloud_pct": cloud_pct,
         "native_present_pixels": int(present.sum()),

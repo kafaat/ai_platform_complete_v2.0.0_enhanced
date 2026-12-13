@@ -458,6 +458,8 @@ def test_native_field_polygon_with_hole_limits_qa_and_cog_input(tmp_path, monkey
     assert stats["valid_pixels"] == measured["native_valid_pixels"] == 32
     assert stats["nodata_pixels"] == 0
     assert measured["native_present_pixels"] == 32
+    assert measured["native_field_clip_applied"] is True
+    assert measured["native_field_pixels"] == 32
     assert measured["native_cloud_pixels"] == measured["cloud_pct"] == 0
     assert stats["mean"] == pytest.approx(0.6)
     assert measured["qa_mask_version"] == "cdse-native-scl-datamask/3"
