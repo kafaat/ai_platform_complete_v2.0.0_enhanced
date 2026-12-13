@@ -359,11 +359,55 @@ def test_every_evidenced_client_call_sends_a_command_the_user_is_granted(server,
             wire = _wire_command(method)
             if wire is None:
                 continue
+            if ev.get("granted", True) is False:
+                assert wire not in granted, (
+                    f"{name}: {ev['path']} معلَّمٌ granted:false لكنّ {wire.upper()} ممنوح — "
+                    "احذف العلامة أو المنحة"
+                )
+                assert len(ev["why"]) > 40, f"{name}: granted:false بلا سببٍ مكتوب في why"
+                continue
             assert wire in granted, (
                 f"{server}/{name}: {ev['path']} يستدعي {receiver}.{method}() فتُرسل redis-py "
                 f"{wire.upper()} — والمستخدمُ لا يملكه ({sorted(granted)}). امنحه في "
                 "redis_acl_matrix.json وأعِد تصيير compose"
             )
+
+
+#: عائلةُ العدّادات: طرقٌ تُرسل redis-py لها أمراً غيرَ اسمها (``incr`` ⇒ ``INCRBY``، ``decr`` ⇒ ``DECRBY``).
+_COUNTER_CALL = re.compile(r"\.(?:incr|incrby|decr|decrby|incrbyfloat|hincrby|hincrbyfloat)\(")
+_CODE_ROOTS = ("services", "shared", "bots", "agents")
+
+
+def _counter_call_sites() -> list[tuple[str, int, str]]:
+    sites = []
+    for root in _CODE_ROOTS:
+        for f in sorted((ROOT / root).rglob("*.py")):
+            rel = f.relative_to(ROOT)
+            if "tests" in rel.parts or f.name.startswith("test_") or f.stem == "conftest":
+                continue
+            for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+                if _COUNTER_CALL.search(line) and not line.lstrip().startswith("#"):
+                    sites.append((str(rel), i, line))
+    return sites
+
+
+def test_every_counter_call_site_is_an_evidence_needle():
+    """لا يكفي أن تُترجَم الشواهدُ صحيحةً: موضعُ عدّادٍ جديد بلا شاهد لا يراه الاختبارُ أعلاه.
+
+    فكلُّ سطرٍ يستدعي ``incr``/``decr`` وأخواتها في شيفرة الخدمات يجب أن يكون إبرةَ شاهدٍ
+    لمستخدمٍ ما — ممنوحاً، أو معلَّماً ``granted: false`` بسببه."""
+    needles = [(ev["path"], ev["needle"]) for _, _, u in _service_users() for ev in u["evidence"]]
+    sites = _counter_call_sites()
+    assert sites, "لا موضعَ عدّادٍ في الشيفرة — تغيّر النمط؟"
+    missing = [
+        f"{path}:{line_no}: {line.strip()}"
+        for path, line_no, line in sites
+        if not any(p == path and n in line for p, n in needles)
+    ]
+    assert not missing, (
+        "مواضعُ عدّادٍ بلا شاهدٍ في redis_acl_matrix.json — اشتقّ صلاحيّتَها (redis-py تُرسل "
+        "INCRBY/DECRBY) أو علِّمها granted:false بسبب:\n" + "\n".join(missing)
+    )
 
 
 def test_wire_command_reads_the_library_not_the_method_name():
@@ -596,19 +640,30 @@ def test_live_each_user_runs_its_commands_inside_its_patterns_only(live_server):
 def test_live_counters_increment_through_redis_py_as_their_user(live_server):
     """تنفيذٌ فعليّ (لا DRYRUN) بطريقة المكتبة نفسها التي تستدعيها الخدمات: ``client.incr(key)``.
 
+    المستخدمون يُختارون بالشواهد (مَن يستدعي عدّاداً في شيفرته) لا بأوامر المصفوفة، فمستخدمٌ
+    يستدعي ``decr`` ولم يُمنَح ``decrby`` يُكشَف هنا لا يُتخطّى.
+
     هذا ما أسقطه إيصالُ المختبر main-98f7bc2c-redis-acl-v1: ``DRYRUN INCR`` كان ``OK`` بينما
     ``client.incr`` يُرفَض بـ``NoPermissionError`` لأنّ redis-py تُرسل ``INCRBY``."""
     server, port, _admin = live_server
     counters = 0
     for name, user in _matrix()["servers"][server]["users"].items():
-        if "incr" not in user["commands"]:
+        methods = {
+            method
+            for ev in user["evidence"]
+            if ev.get("granted", True) is not False
+            for receiver, method in _CLIENT_CALL.findall(ev["needle"])
+            if receiver not in _NOT_A_CLIENT and _COUNTER_CALL.search(f".{method}(")
+        }
+        if not methods:
             continue
         with _login(port, name, _password_for(user["password_env"])) as client:
-            for pattern in user["keys"]:
-                key = _sample(pattern)
-                assert client.incr(key) >= 1, (name, key)
-                counters += 1
-    assert counters, f"{server}: لا مستخدمَ يملك incr — تغيّرت المصفوفة؟"
+            for method in sorted(methods):
+                for pattern in user["keys"]:
+                    key = _sample(pattern)
+                    assert getattr(client, method)(key) is not None, (name, method, key)
+                    counters += 1
+    assert counters, f"{server}: لا شاهدَ عدّادٍ ممنوحٍ على هذا الخادم — تغيّرت المصفوفة؟"
 
 
 @pytest.mark.integration
