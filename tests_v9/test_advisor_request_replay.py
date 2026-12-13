@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from threading import Lock
+from threading import RLock
 
 import httpx
 import pytest
@@ -24,28 +24,46 @@ HEADERS = {"X-Tenant-Id": TENANT, "X-User-Id": "farmer-1", "Idempotency-Key": "o
 
 
 class ReplayRedis:
-    """Model Redis SET NX/XX with expiry, and record which writes were confirmed by AOF."""
+    """Model the Redis commands the request ledger uses, with Redis's own semantics.
+
+    - ``SET`` honours NX, XX, EX, PX and KEEPTTL; a ``SET`` without an expiry clears it.
+    - A transactional pipeline runs commands at once after ``watch``, queues them after
+      ``multi``, and ``execute`` raises redis-py's ``WatchError`` if a watched key was
+      written, or expired, since ``watch``.
+    - ``RPUSH``, ``LRANGE`` and ``LTRIM`` work on lists, with Redis's negative indexes.
+    - ``WAITAOF`` records the wait and answers with ``fsyncs``.
+    - ``on_watched_get`` runs once, right after the first GET under WATCH: a deterministic
+      way to land another client's write between a transaction's read and its EXEC.
+    """
 
     def __init__(self):
         self.records = {}
+        self.lists = {}
         self.expiries = {}  # key -> seconds left; None means the key never expires
+        self.versions = {}
         self.waits = []
         self.fsyncs = 1
-        self.lock = Lock()
+        self.now = 1_800_000_000.0
+        self.on_watched_get = None
+        self.lock = RLock()
+
+    def time(self):
+        return self.now
 
     def pipeline(self, *, transaction):
-        assert transaction is False
-        return ReplayPipeline(self)
+        return ReplayPipeline(self, transaction)
 
     def tick(self, seconds):
         """Let time pass: keys whose expiry ran out are gone, as on a real server."""
         with self.lock:
+            self.now += seconds
             for key, left in list(self.expiries.items()):
                 if left is None:
                     continue
                 if left <= seconds:
                     self.records.pop(key, None)
                     self.expiries.pop(key, None)
+                    self.versions[key] = self.versions.get(key, 0) + 1
                 else:
                     self.expiries[key] = left - seconds
 
@@ -60,8 +78,32 @@ class ReplayRedis:
             if xx and key not in self.records:
                 return None
             self.records[key] = value
+            self.versions[key] = self.versions.get(key, 0) + 1
             if not keepttl:
                 self.expiries[key] = px / 1000 if px is not None else ex
+            return True
+
+    def rpush(self, key, *values):
+        with self.lock:
+            self.lists.setdefault(key, []).extend(str(value).encode() for value in values)
+            return len(self.lists[key])
+
+    def _slice(self, key, start, end):
+        items = self.lists.get(key, [])
+        low = max(start + len(items) if start < 0 else start, 0)
+        high = end + len(items) if end < 0 else end
+        return items[low : high + 1] if high >= 0 and start + len(items) >= 0 else []
+
+    def lrange(self, key, start, end):
+        with self.lock:
+            return list(self._slice(key, start, end))
+
+    def ltrim(self, key, start, end):
+        with self.lock:
+            items = self.lists.get(key, [])
+            low = max(start + len(items) if start < 0 else start, 0)
+            high = end + len(items) if end < 0 else end
+            self.lists[key] = items[low : high + 1] if high >= 0 else []
             return True
 
     def execute_command(self, *command):
@@ -71,30 +113,92 @@ class ReplayRedis:
 
 
 class ReplayPipeline:
-    def __init__(self, redis):
+    def __init__(self, redis, transaction):
         self.redis = redis
+        self.transaction = transaction
         self.commands = []
+        self.watched = {}
+        self.queued = False
+        self.hook_fired = False
 
     def __enter__(self):
         return self
 
     def __exit__(self, *exc):
-        pass
+        self.watched = {}
+
+    def watch(self, key):
+        assert self.transaction and not self.queued
+        self.watched[key] = self.redis.versions.get(key, 0)
+
+    def unwatch(self):
+        self.watched = {}
+
+    def multi(self):
+        assert self.transaction and not self.queued
+        self.queued = True
+
+    def get(self, key):
+        assert self.transaction and self.watched and not self.queued
+        value = self.redis.get(key)
+        if not self.hook_fired:
+            self.hook_fired = True
+            hook, self.redis.on_watched_get = self.redis.on_watched_get, None
+            if hook is not None:
+                hook()
+        return value
 
     def set(self, *args, **kwargs):
+        assert self.queued or not self.transaction
         self.commands.append((self.redis.set, args, kwargs))
 
+    def rpush(self, *args):
+        assert not self.transaction
+        self.commands.append((self.redis.rpush, args, {}))
+
+    def lrange(self, *args):
+        assert not self.transaction
+        self.commands.append((self.redis.lrange, args, {}))
+
     def execute_command(self, *args):
+        assert not self.transaction, "WAITAOF does not wait inside MULTI"
         self.commands.append((self.redis.execute_command, args, {}))
 
     def execute(self):
-        return [command(*args, **kwargs) for command, args, kwargs in self.commands]
+        with self.redis.lock:
+            for key, version in self.watched.items():
+                if self.redis.versions.get(key, 0) != version:
+                    self.watched = {}
+                    raise agent_stores._watch_error_types()[0]("watched key changed")
+            self.watched = {}
+            return [command(*args, **kwargs) for command, args, kwargs in self.commands]
+
+
+def reservations(redis):
+    """The ledger's per-request keys, without the fsync marker."""
+    marker = agent_stores._ADVISOR_AOF_SYNC_KEY
+    return {key: value for key, value in redis.records.items() if key != marker}
+
+
+def expiries(redis):
+    return {redis.expiries[key] for key in reservations(redis)}
+
+
+def budget(redis):
+    """What the ledger's three budget lists currently count."""
+    return {
+        "records": len(redis.lists.get(agent_stores._ADVISOR_ADMITTED_KEY, [])),
+        "bytes": len(redis.lists.get(agent_stores._ADVISOR_RETAINED_KEY, []))
+        * agent_stores._ADVISOR_LEDGER_BYTE_UNIT,
+        "unsettled": len(redis.lists.get(agent_stores._ADVISOR_UNSETTLED_KEY, [])),
+    }
 
 
 @pytest.fixture
 async def advisor(monkeypatch):
     redis = ReplayRedis()
-    monkeypatch.setattr(main, "_ADVISOR_REQUEST_STORE", RedisAdvisorRequestStore(redis))
+    store = RedisAdvisorRequestStore(redis, clock=redis.time)
+    monkeypatch.setattr(main, "_ADVISOR_REQUEST_STORE", store)
     audit = []
     owner_checks = []
 
@@ -148,12 +252,13 @@ async def test_completed_request_replays_without_another_tool_record(advisor, ro
         == [{"tenant_id": TENANT, "field_id": FIELD, "voice_read_only": False, "actor_headers": {}}]
         * 3
     )
-    # First request: the claim, the effects phase, the response, the completed record.
+    # First request: the claim, the effects phase, the stored response.
     # The replay confirms the stored response once more. The conflict writes nothing.
-    assert len(redis.waits) == 5
+    assert len(redis.waits) == 4
     # A completed request leaves two keys, and both expire with the retention period.
-    assert len(redis.records) == 2
-    assert set(redis.expiries.values()) == {30 * 24 * 3600}
+    assert len(reservations(redis)) == 2
+    assert expiries(redis) == {30 * 24 * 3600}
+    assert budget(redis)["records"] == 1 and budget(redis)["unsettled"] == 0
 
 
 async def test_conflicts_and_scope_use_authenticated_identity(advisor):
@@ -273,8 +378,8 @@ async def test_receipt_is_not_returned_before_disk_confirmation(advisor):
 async def test_a_missing_response_or_record_alone_cannot_reopen_request(advisor):
     client, redis, audit, _ = advisor
     assert (await client.post("/v1/chat", headers=HEADERS, json=REQUEST)).status_code == 200
-    (response_key,) = [key for key in redis.records if key.endswith(":response")]
-    (record_key,) = [key for key in redis.records if not key.endswith(":response")]
+    (response_key,) = [key for key in reservations(redis) if key.endswith(":response")]
+    (record_key,) = [key for key in reservations(redis) if not key.endswith(":response")]
 
     response = redis.records.pop(response_key)
     assert (await client.post("/v1/chat", headers=HEADERS, json=REQUEST)).status_code == 409
@@ -291,7 +396,7 @@ async def test_a_completed_request_is_forgotten_only_after_the_retention_period(
     assert (await client.post("/v1/chat", headers=HEADERS, json=REQUEST)).status_code == 200
     assert len(audit) == 1
     redis.tick(1)
-    assert not redis.records
+    assert not reservations(redis)
     # The request was completed and its response kept for the whole period. Nothing is
     # left unsettled, so the key is new again.
     assert (await client.post("/v1/chat", headers=HEADERS, json=REQUEST)).status_code == 200
@@ -315,9 +420,9 @@ async def test_dependency_failure_before_any_owner_write_releases_the_key(
     assert first.status_code == status
     assert gates and gates[0] is not None
     # The released record lasts one millisecond; no reservation survives the failure.
-    assert set(redis.expiries.values()) == {0.001}
+    assert expiries(redis) == {0.001}
     redis.tick(0.001)
-    assert not redis.records
+    assert not reservations(redis)
 
     monkeypatch.setattr(main, "_build_evidence_response_runtime", healthy)
     retry = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
@@ -355,9 +460,10 @@ async def test_failure_after_an_owner_write_never_reopens_by_time_alone(
     assert len(audit) + len(approvals) == (0 if owner_write == "advice_event" else 1)
 
     # The unsettled record has no expiry: neither the lease nor the retention period frees it.
-    ((record_key, record),) = redis.records.items()
+    ((record_key, record),) = reservations(redis).items()
     assert json.loads(record)["phase"] == "effects"
     assert redis.expiries[record_key] is None
+    assert budget(redis)["unsettled"] == 1
     for elapsed in (agent_stores._ADVISOR_RESERVATION_LEASE_S + 1, 365 * 24 * 3600):
         redis.tick(elapsed)
         retry = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
@@ -385,7 +491,7 @@ async def test_cancelled_request_without_owner_writes_reopens_only_after_its_lea
         await first
 
     monkeypatch.setattr(main, "_build_evidence_response_runtime", healthy)
-    assert set(redis.expiries.values()) == {agent_stores._ADVISOR_RESERVATION_LEASE_S}
+    assert expiries(redis) == {agent_stores._ADVISOR_RESERVATION_LEASE_S}
     redis.tick(agent_stores._ADVISOR_RESERVATION_LEASE_S - 1)
     held = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
     assert held.status_code == 409 and not audit
@@ -407,12 +513,12 @@ async def test_owner_write_is_refused_once_the_lease_is_lost(monkeypatch, adviso
     response = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
     assert response.status_code == 503
     assert response.json()["detail"] == "advisor_idempotency_store_unavailable"
-    assert not audit and not redis.records
+    assert not audit and not reservations(redis)
 
 
 def test_another_holders_token_cannot_move_or_release_a_reservation():
     redis = ReplayRedis()
-    store = RedisAdvisorRequestStore(redis)
+    store = RedisAdvisorRequestStore(redis, clock=redis.time)
     key, digest = store.binding(TENANT, "farmer-1", "operation-1", "chat", {"question": "q"})
     cached, token = store.claim(key, digest)
     assert cached is None and token
@@ -421,8 +527,9 @@ def test_another_holders_token_cannot_move_or_release_a_reservation():
         store.begin_effects(key, digest, "another-token")
     assert store.release(key, digest, "another-token") is False
     with pytest.raises(RuntimeError, match="reservation changed"):
-        store.complete(key, digest, "another-token", {"answer": "x"})
+        store.complete(key, digest, "another-token", {"answer": "x"}, settled=True)
     assert json.loads(redis.records[key])["phase"] == "reserved"
+    assert f"{key}:response" not in redis.records
 
     store.begin_effects(key, digest, token)
     assert store.release(key, digest, token) is False  # an owner-side write may exist
@@ -461,6 +568,7 @@ async def test_an_oversized_response_is_answered_once_and_not_retained(monkeypat
     (stored,) = [value for key, value in redis.records.items() if key.endswith(":response")]
     assert len(stored.encode()) < 200
     assert sum(len(str(value).encode()) for value in redis.records.values()) < 1024
+    assert budget(redis)["bytes"] == 0
     replay = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
     assert replay.status_code == 409
     assert replay.json()["detail"] == "advisor_response_not_retained"
@@ -482,6 +590,259 @@ async def test_a_response_at_the_size_limit_is_retained(monkeypatch, advisor):
     assert replay.json() == first.json()
     (stored,) = [value for key, value in redis.records.items() if key.endswith(":response")]
     assert len(stored.encode()) == limit
+    assert budget(redis)["bytes"] == limit
+
+
+def _claimed_store():
+    redis = ReplayRedis()
+    store = RedisAdvisorRequestStore(redis, clock=redis.time)
+    key, digest = store.binding(TENANT, "farmer-1", "operation-1", "chat", {"question": "q"})
+    cached, token = store.claim(key, digest)
+    assert cached is None and token
+    return redis, store, key, digest, token
+
+
+@pytest.mark.parametrize("transition", ["begin_effects", "release", "complete"])
+def test_a_holder_that_outlived_its_lease_cannot_change_the_next_holders_record(transition):
+    """The race itself: the key is claimed again between the old holder's read and its write."""
+    redis, store, key, digest, old_token = _claimed_store()
+    new_holder = {}
+
+    def lease_runs_out_and_the_key_is_claimed_again():
+        redis.tick(agent_stores._ADVISOR_RESERVATION_LEASE_S)
+        _, new_holder["token"] = store.claim(key, digest)
+        new_holder["record"] = redis.records[key]
+
+    redis.on_watched_get = lease_runs_out_and_the_key_is_claimed_again
+    if transition == "begin_effects":
+        with pytest.raises(AdvisorReservationLost):
+            store.begin_effects(key, digest, old_token)
+    elif transition == "release":
+        assert store.release(key, digest, old_token) is False
+    else:
+        with pytest.raises(RuntimeError, match="reservation changed"):
+            store.complete(key, digest, old_token, {"answer": "stale"}, settled=True)
+
+    assert new_holder["token"] and new_holder["token"] != old_token
+    assert redis.records[key] == new_holder["record"]
+    assert json.loads(redis.records[key]) == {
+        "digest": digest,
+        "phase": "reserved",
+        "token": new_holder["token"],
+    }
+    assert redis.expiries[key] == agent_stores._ADVISOR_RESERVATION_LEASE_S
+    assert f"{key}:response" not in redis.records
+    # The new holder still owns the key and can go on.
+    store.begin_effects(key, digest, new_holder["token"])
+    assert json.loads(redis.records[key])["phase"] == "effects"
+
+
+def test_a_transition_is_one_watched_transaction_with_no_wait_inside_it():
+    redis, store, key, digest, token = _claimed_store()
+    waits_before = len(redis.waits)
+    store.begin_effects(key, digest, token)
+    # The durability wait follows the transaction, on the marker key, not on the record.
+    assert len(redis.waits) == waits_before + 1
+    assert agent_stores._ADVISOR_AOF_SYNC_KEY in redis.records
+    redis.fsyncs = 0
+    with pytest.raises(RuntimeError, match="not confirmed on disk"):
+        store.begin_effects(key, digest, token)
+
+
+async def test_an_unconfirmed_owner_write_in_a_successful_response_is_never_forgotten(
+    monkeypatch, advisor
+):
+    client, redis, audit, _ = advisor
+    runs = []
+
+    async def advice_event_unconfirmed(request, *, before_owner_write, **_):
+        runs.append(request.field_id)
+        before_owner_write()
+        return {"answer_ar": "ok", "audit_event": {"status": "unconfirmed", "http_status": 504}}
+
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", advice_event_unconfirmed)
+    first = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert first.status_code == 200
+
+    (record_key,) = [key for key in reservations(redis) if not key.endswith(":response")]
+    assert json.loads(redis.records[record_key])["phase"] == "effects"
+    assert redis.expiries[record_key] is None
+    assert redis.expiries[f"{record_key}:response"] == 30 * 24 * 3600
+    assert budget(redis)["unsettled"] == 1
+
+    # While the response is kept it replays. After it expires the key stays refused:
+    # the platform may hold the event, and only the platform can say.
+    replay = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert replay.status_code == 200 and replay.json() == first.json()
+    for elapsed in (30 * 24 * 3600, 365 * 24 * 3600):
+        redis.tick(elapsed)
+        retry = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+        assert retry.status_code == 409
+        assert retry.json()["detail"] == "advisor_request_in_progress_or_unconfirmed"
+    assert runs == [FIELD]
+    assert json.loads(redis.records[record_key])["phase"] == "effects"
+
+
+@pytest.mark.parametrize(
+    ("status", "settled"),
+    [("recorded", True), ("not_persisted", True), ("failed", True), ("unconfirmed", False)],
+)
+async def test_only_a_confirmed_owner_outcome_lets_the_record_expire(
+    monkeypatch, advisor, status, settled
+):
+    client, redis, _, _ = advisor
+
+    async def with_advice_event(request, *, before_owner_write, **_):
+        before_owner_write()
+        return {"audit_event": {"status": status}}
+
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", with_advice_event)
+    assert (await client.post("/v1/chat", headers=HEADERS, json=REQUEST)).status_code == 200
+    (record_key,) = [key for key in reservations(redis) if not key.endswith(":response")]
+    phase = json.loads(redis.records[record_key])["phase"]
+    assert phase == ("completed" if settled else "effects")
+    assert redis.expiries[record_key] == (30 * 24 * 3600 if settled else None)
+    assert budget(redis)["unsettled"] == (0 if settled else 1)
+
+
+@pytest.mark.parametrize(
+    ("failure", "settled"),
+    [
+        (agent_stores.ApprovalWriteUnconfirmedError("apr_1"), False),
+        (OSError("connection lost after the write was sent"), False),
+        (agent_stores.ApprovalExistsError("apr_1"), True),
+    ],
+)
+async def test_a_store_write_with_an_unknown_outcome_leaves_the_request_unsettled(
+    monkeypatch, advisor, failure, settled
+):
+    client, redis, _, _ = advisor
+
+    def save(_record):
+        raise failure
+
+    async def tolerates_a_failed_approval(request, *, save_pending_approval, **_):
+        try:
+            save_pending_approval({"id": "apr_1", "tenant_id": TENANT})
+        except Exception as exc:  # noqa: BLE001 — the tool loop reports it and goes on
+            return {"pending_approvals": [], "tool_error": type(exc).__name__}
+        pytest.fail("the approval save did not raise")
+
+    monkeypatch.setattr(main, "_save_pending_approval", save)
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", tolerates_a_failed_approval)
+    assert (await client.post("/v1/chat", headers=HEADERS, json=REQUEST)).status_code == 200
+    (record_key,) = [key for key in reservations(redis) if not key.endswith(":response")]
+    assert json.loads(redis.records[record_key])["phase"] == ("completed" if settled else "effects")
+    assert redis.expiries[record_key] == (30 * 24 * 3600 if settled else None)
+
+
+def _keyed(number):
+    return {**HEADERS, "Idempotency-Key": f"operation-{number}"}
+
+
+async def test_the_ledger_refuses_new_keys_once_its_record_budget_is_spent(monkeypatch, advisor):
+    client, redis, audit, _ = advisor
+    monkeypatch.setattr(agent_stores, "_ADVISOR_LEDGER_MAX_RECORDS", 2)
+    for number in (1, 2):
+        assert (
+            await client.post("/v1/chat", headers=_keyed(number), json=REQUEST)
+        ).status_code == 200
+    refused = await client.post("/v1/chat", headers=_keyed(3), json=REQUEST)
+    assert refused.status_code == 503
+    assert refused.json()["detail"] == "advisor_idempotency_ledger_full"
+    assert len(audit) == 2 and budget(redis)["records"] == 2
+    # A replay of a known key is not a new record.
+    assert (await client.post("/v1/chat", headers=_keyed(1), json=REQUEST)).status_code == 200
+    # A request without a key does not use the ledger.
+    unkeyed = await client.post("/v1/chat", headers={"X-Tenant-Id": TENANT}, json=REQUEST)
+    assert unkeyed.status_code == 200
+
+    # The budget covers a trailing retention period: once the two records have aged out,
+    # a new key is admitted again, one second after it would still have been refused.
+    redis.tick(agent_stores._ADVISOR_RESPONSE_TTL_S - 1)
+    assert (await client.post("/v1/chat", headers=_keyed(3), json=REQUEST)).status_code == 503
+    redis.tick(1)
+    assert (await client.post("/v1/chat", headers=_keyed(3), json=REQUEST)).status_code == 200
+
+
+async def test_responses_are_not_retained_once_the_ledgers_byte_budget_is_spent(
+    monkeypatch, advisor
+):
+    client, redis, _, _ = advisor
+
+    async def answer(*_, **__):
+        return {"answer_ar": "a" * 600}
+
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", answer)
+    monkeypatch.setattr(agent_stores, "_ADVISOR_LEDGER_MAX_BYTES", 1000)
+    monkeypatch.setattr(agent_stores, "_ADVISOR_LEDGER_BYTE_UNIT", 100)
+    first = await client.post("/v1/chat", headers=_keyed(1), json=REQUEST)
+    second = await client.post("/v1/chat", headers=_keyed(2), json=REQUEST)
+    assert first.status_code == second.status_code == 200
+    assert second.json() == first.json()
+
+    spent = budget(redis)["bytes"]
+    assert 600 < spent <= 1000
+    retained = sum(
+        len(value.encode()) for key, value in redis.records.items() if key.endswith(":response")
+    )
+    assert retained <= 1000 + 200
+    assert (await client.post("/v1/chat", headers=_keyed(1), json=REQUEST)).status_code == 200
+    not_retained = await client.post("/v1/chat", headers=_keyed(2), json=REQUEST)
+    assert not_retained.status_code == 409
+    assert not_retained.json()["detail"] == "advisor_response_not_retained"
+
+
+async def test_unsettled_reservations_have_their_own_budget_that_no_window_resets(
+    monkeypatch, advisor
+):
+    client, redis, _, _ = advisor
+    healthy = main._build_evidence_response_runtime
+
+    async def fails_after_owner_write(request, *, save_agent_tool_audit, **_):
+        save_agent_tool_audit({"field_id": request.field_id})
+        raise HTTPException(503, "upstream_failed_after_the_write")
+
+    monkeypatch.setattr(agent_stores, "_ADVISOR_LEDGER_MAX_UNSETTLED", 2)
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", fails_after_owner_write)
+    for number in (1, 2):
+        assert (
+            await client.post("/v1/chat", headers=_keyed(number), json=REQUEST)
+        ).status_code == 503
+    assert budget(redis)["unsettled"] == 2
+
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", healthy)
+    redis.tick(agent_stores._ADVISOR_RESPONSE_TTL_S)
+    refused = await client.post("/v1/chat", headers=_keyed(3), json=REQUEST)
+    assert refused.status_code == 503
+    assert refused.json()["detail"] == "advisor_idempotency_ledger_full"
+    assert budget(redis)["unsettled"] == 2
+
+
+@pytest.mark.parametrize(("units", "limit"), [(1, 3), (2, 5), (3, 3)])
+def test_the_sliding_budget_admits_exactly_its_limit_per_retention_period(
+    monkeypatch, units, limit
+):
+    redis = ReplayRedis()
+    store = RedisAdvisorRequestStore(redis, clock=redis.time)
+    period = agent_stores._ADVISOR_RESPONSE_TTL_S
+    fits = limit // units
+
+    def spend():
+        return store._within_budget("ledger", units, limit)
+
+    assert [spend() for _ in range(fits + 2)] == [True] * fits + [False, False]
+    # A refusal gives its units back.
+    assert len(redis.lists["ledger"]) == fits * units
+    redis.tick(period - 1)
+    assert spend() is False
+    redis.tick(1)
+    assert [spend() for _ in range(fits + 1)] == [True] * fits + [False]
+    # Aged entries are cut once the list passes its limit by the slack.
+    monkeypatch.setattr(agent_stores, "_ADVISOR_LEDGER_TRIM_SLACK", 0)
+    redis.tick(period)
+    assert spend() is True
+    assert len(redis.lists["ledger"]) == limit + 1
 
 
 async def test_denied_field_access_leaves_new_key_unused(monkeypatch, advisor):

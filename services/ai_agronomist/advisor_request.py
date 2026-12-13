@@ -7,7 +7,7 @@ import contextlib
 import threading
 from collections.abc import Awaitable, Callable
 from datetime import date
-from typing import Annotated, Any
+from typing import Annotated, Any, Protocol
 
 from fastapi import Header, HTTPException
 from fastapi.encoders import jsonable_encoder
@@ -16,10 +16,12 @@ from pydantic import BaseModel, Field, StrictBool, field_validator
 from shared.security.gateway_deps import require_authenticated_user
 
 from .agent_stores import (
+    AdvisorLedgerFull,
     AdvisorRequestConflict,
     AdvisorRequestUnconfirmed,
     AdvisorReservationLost,
     AdvisorResponseNotRetained,
+    ApprovalExistsError,
     RedisAdvisorRequestStore,
 )
 from .ai_evidence_runtime import (
@@ -61,8 +63,14 @@ class AdvisorQuery(BaseModel):
         return value
 
 
-# Called, from any thread, before each owner-side write of one keyed request.
-OwnerWriteGate = Callable[[], None]
+class OwnerWriteGate(Protocol):
+    """What one keyed request tells its reservation about its owner-side writes."""
+
+    def __call__(self) -> None:
+        """Called, from any thread, before each owner-side write."""
+
+    def mark_unsettled(self) -> None:
+        """Called when a write may have been committed without a confirmed outcome."""
 
 
 class _ReservationGate:
@@ -77,12 +85,51 @@ class _ReservationGate:
         self._claim = (key, digest, token)
         self._lock = threading.Lock()
         self.opened = False
+        self.unsettled = False
 
     def __call__(self) -> None:
         with self._lock:
             if not self.opened:
                 self._store.begin_effects(*self._claim)
                 self.opened = True
+
+    def mark_unsettled(self) -> None:
+        self.unsettled = True
+
+
+def owner_writes(
+    gate: OwnerWriteGate | None, **savers: Callable[[dict[str, Any]], None]
+) -> dict[str, Any]:
+    """The runtime's store savers for one request, behind its gate when the request is keyed.
+
+    A keyed request records its effects phase before each store write and before the
+    platform's advice event, so a failure after them is never run again unsettled.
+    """
+    if gate is None:
+        return dict(savers)
+
+    def gated(save: Callable[[dict[str, Any]], None]) -> Callable[[dict[str, Any]], None]:
+        def write(record: dict[str, Any]) -> None:
+            gate()
+            try:
+                save(record)
+            except ApprovalExistsError:
+                raise  # A definite refusal: nothing was written.
+            except Exception:
+                # A lost reply can follow a commit, so this write is not settled.
+                gate.mark_unsettled()
+                raise
+
+        return write
+
+    return {name: gated(save) for name, save in savers.items()} | {"before_owner_write": gate}
+
+
+def _advice_event_settled(result: Any) -> bool:
+    # The runtime reports ``unconfirmed`` when the platform may have recorded the advice
+    # event before its reply was lost. That outcome is known only to the owner.
+    event = result.get("audit_event") if isinstance(result, dict) else None
+    return not (isinstance(event, dict) and event.get("status") == "unconfirmed")
 
 
 async def run_advisor_request(
@@ -135,6 +182,8 @@ async def run_advisor_request(
         raise HTTPException(409, "advisor_response_not_retained") from exc
     except AdvisorRequestUnconfirmed as exc:
         raise HTTPException(409, "advisor_request_in_progress_or_unconfirmed") from exc
+    except AdvisorLedgerFull as exc:
+        raise HTTPException(503, "advisor_idempotency_ledger_full") from exc
     except Exception as exc:  # noqa: BLE001 — Redis could not confirm an exclusive durable claim
         raise HTTPException(503, "advisor_idempotency_store_unavailable") from exc
     if cached is not None:
@@ -143,23 +192,39 @@ async def run_advisor_request(
         raise HTTPException(503, "advisor_idempotency_store_unavailable")
 
     gate = _ReservationGate(store, key, digest, token)
+
+    async def left_unsettled() -> None:
+        # The reservation stays in its effects phase; this only counts it in the budget.
+        with contextlib.suppress(Exception):
+            await asyncio.to_thread(store.note_unsettled)
+
     try:
         result = await run_advisor(gate)
-    except AdvisorReservationLost as exc:
-        # The lease ran out before an owner-side write, and the gate refused that write.
-        raise HTTPException(503, "advisor_idempotency_store_unavailable") from exc
-    except Exception:
-        # Nothing reached an owner, so the same key may run again (a 502/503 from a
-        # dependency ends here). After an owner-side write the reservation stays: that
-        # write may have been committed, and only settling it with its owner reopens the key.
+    except Exception as failure:
+        # Nothing reached an owner: the same key may run again (a 502/503 from a dependency
+        # ends here). After an owner-side write the reservation stays: that write may have
+        # been committed, and only settling it with its owner reopens the key.
         # A cancelled request is not released here; its lease or its effects record decides.
-        if not gate.opened:
+        if gate.opened:
+            await left_unsettled()
+        else:
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(store.release, key, digest, token)
+        if isinstance(failure, AdvisorReservationLost):
+            # The gate refused an owner-side write because the reservation was no longer held.
+            raise HTTPException(503, "advisor_idempotency_store_unavailable") from failure
         raise
+
+    # A response does not settle the request by itself: an owner-side write inside it can
+    # still be unconfirmed. Only a settled request becomes a record that expires.
+    settled = not gate.unsettled and _advice_event_settled(result)
     try:
         result = jsonable_encoder(result)
-        await asyncio.to_thread(store.complete, key, digest, token, result)
+        await asyncio.to_thread(store.complete, key, digest, token, result, settled=settled)
     except Exception as exc:  # noqa: BLE001 — an effect may hold without a confirmed response
+        if gate.opened:
+            await left_unsettled()
         raise HTTPException(503, "advisor_idempotency_result_unconfirmed") from exc
+    if not settled:
+        await left_unsettled()
     return result
