@@ -216,18 +216,44 @@ async def _hourly_forecast(
     if product.get("status") != "verified" or product.get("quality_status") != "provider_native":
         return [], product
 
-    weather_by_hour = {str(item.get("hour")): item for item in product.get("hours") or []}
+    def exact_hour(value: Any) -> datetime | None:
+        if not isinstance(value, str):
+            return None
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                return None
+            parsed = parsed.astimezone(UTC)
+        except (ValueError, OverflowError):
+            return None
+        if parsed.minute or parsed.second or parsed.microsecond:
+            return None
+        return parsed
+
+    def invalid_hour(reason: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        return [], {
+            "status": "blocked",
+            "reason": reason,
+            "content_digest": product.get("content_digest"),
+        }
+
+    # Bind the two owner products by exact instants, never by rounding an hour or
+    # silently replacing one weather observation with another at the same instant.
+    weather_by_hour: dict[str, dict[str, Any]] = {}
+    for item in product.get("hours") or []:
+        hour = exact_hour(item.get("hour")) if isinstance(item, dict) else None
+        if hour is None:
+            return invalid_hour("native_hourly_etc_hour_invalid")
+        key = hour.isoformat().replace("+00:00", "Z")
+        if key in weather_by_hour:
+            return invalid_hour("native_hourly_etc_hour_duplicate")
+        weather_by_hour[key] = item
     output: list[dict[str, Any]] = []
     previous_hour: datetime | None = None
     for window in windows:
-        hour_raw = str(window.get("hour") or "")
-        try:
-            hour = datetime.fromisoformat(hour_raw.replace("Z", "+00:00"))
-        except ValueError:
-            continue
-        if hour.tzinfo is None:
-            hour = hour.replace(tzinfo=UTC)
-        hour = hour.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+        hour = exact_hour(window.get("hour")) if isinstance(window, dict) else None
+        if hour is None:
+            return invalid_hour("energy_window_hour_invalid")
         canonical_hour = hour.isoformat().replace("+00:00", "Z")
         weather = weather_by_hour.get(canonical_hour)
         if weather is None:
