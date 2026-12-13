@@ -17,6 +17,7 @@ provider/model/outcome/timestamp for forensic replay.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -477,7 +478,7 @@ class AdvisorLedgerFull(Exception):
 
 
 class AdvisorReservationLost(RuntimeError):
-    """The caller no longer holds the reservation, so it may not start an owner-side write."""
+    """The caller holds no confirmed reservation, so it may not start an owner-side write."""
 
 
 class RedisAdvisorRequestStore:
@@ -562,12 +563,19 @@ class RedisAdvisorRequestStore:
         token: str,
         held_phases: tuple[str, ...],
         phase: str,
+        *,
+        response: str | None = None,
         **expiry: Any,
     ) -> bool:
-        """Write the new phase only while this holder's record is still in place."""
+        """Write the new phase only while this holder's record is still in place.
+
+        With ``response``, the stored response is written in the same transaction, so the
+        record never says more than the response key holds.
+        """
+        response_key = f"{key}:response"
         with self._client.pipeline(transaction=True) as pipe:
             try:
-                pipe.watch(key)
+                pipe.watch(key, response_key)
                 record = self._decode(pipe.get(key))
                 if (
                     record is None
@@ -577,12 +585,17 @@ class RedisAdvisorRequestStore:
                 ):
                     pipe.unwatch()
                     return False
+                if response is not None and pipe.get(response_key) is not None:
+                    pipe.unwatch()
+                    raise RuntimeError("advisor request response already exists")
                 pipe.multi()
                 pipe.set(key, self._record(digest, phase, token), xx=True, **expiry)
+                if response is not None:
+                    pipe.set(response_key, response, nx=True, ex=_ADVISOR_RESPONSE_TTL_S)
                 replies = pipe.execute()
             except _watch_error_types():
                 return False
-        return bool(replies and replies[0])
+        return bool(replies) and all(replies)
 
     def _within_budget(self, ledger: str, units: int, limit: int) -> bool:
         """Count ``units`` against a sliding budget of ``limit`` per retention period.
@@ -641,6 +654,9 @@ class RedisAdvisorRequestStore:
             raise AdvisorRequestConflict
         raw = self._client.get(response_key)
         if raw is None:
+            if record["phase"] == _PHASE_COMPLETED:
+                # Settled, and its response is gone: nothing is in flight or unconfirmed.
+                raise AdvisorResponseNotRetained
             raise AdvisorRequestUnconfirmed
         response = json.loads(raw)
         if not isinstance(response, dict):
@@ -656,12 +672,32 @@ class RedisAdvisorRequestStore:
 
         The record loses its expiry here. If the caller no longer holds the reservation
         (its lease ran out, or another request claimed the key), the write is refused
-        before it reaches the owner.
+        before it reaches the owner. It is refused as well when the effects record cannot
+        be confirmed on disk; the record this call opened then gets its lease back.
         """
-        held = (_PHASE_RESERVED, _PHASE_EFFECTS)
-        if not self._move(key, digest, token, held, _PHASE_EFFECTS):
+        opened_here = self._move(key, digest, token, (_PHASE_RESERVED,), _PHASE_EFFECTS)
+        if not opened_here and not self._move(
+            key, digest, token, (_PHASE_EFFECTS,), _PHASE_EFFECTS
+        ):
             raise AdvisorReservationLost("advisor request reservation is no longer held")
-        self._confirm_on_disk()
+        try:
+            self._confirm_on_disk()
+        except Exception as exc:
+            if opened_here:
+                # No owner-side write has started, so this record must not stay without an
+                # expiry. It gets its lease back; the caller then releases the key.
+                with contextlib.suppress(Exception):
+                    self._move(
+                        key,
+                        digest,
+                        token,
+                        (_PHASE_EFFECTS,),
+                        _PHASE_RESERVED,
+                        ex=_ADVISOR_RESERVATION_LEASE_S,
+                    )
+            raise AdvisorReservationLost(
+                "advisor request effects phase was not confirmed on disk"
+            ) from exc
 
     def release(self, key: str, digest: str, token: str) -> bool:
         """Free a reservation that failed before any owner-side write started."""
@@ -681,16 +717,23 @@ class RedisAdvisorRequestStore:
         if size > _ADVISOR_RESPONSE_MAX_BYTES or not self._retain(size):
             payload = json.dumps({"receipt": _RESPONSE_NOT_RETAINED, "response_bytes": size})
         held = (_PHASE_RESERVED, _PHASE_EFFECTS)
+        # Record and response change together: a record that says ``completed`` always has
+        # its response, and a failed write leaves the reservation as it was.
         if settled:
             moved = self._move(
-                key, digest, token, held, _PHASE_COMPLETED, ex=_ADVISOR_RESPONSE_TTL_S
+                key,
+                digest,
+                token,
+                held,
+                _PHASE_COMPLETED,
+                response=payload,
+                ex=_ADVISOR_RESPONSE_TTL_S,
             )
         else:
-            moved = self._move(key, digest, token, held, _PHASE_EFFECTS)
+            moved = self._move(key, digest, token, held, _PHASE_EFFECTS, response=payload)
         if not moved:
             raise RuntimeError("advisor request reservation changed")
-        if not self._durable_set(f"{key}:response", payload, nx=True, ex=_ADVISOR_RESPONSE_TTL_S):
-            raise RuntimeError("advisor request response already exists")
+        self._confirm_on_disk()
 
 
 def build_advisor_request_store() -> RedisAdvisorRequestStore | None:

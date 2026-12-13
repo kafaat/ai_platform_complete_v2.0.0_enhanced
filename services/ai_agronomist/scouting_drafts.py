@@ -224,12 +224,22 @@ def _create_request(
         existing = read_approval(store, req.approval_id)
         if existing is None:
             raise HTTPException(503, "approval_store_unavailable") from exc
-        if (
-            existing.get("tenant_id") != tenant_id
-            or not is_scoped_draft(existing)
-            or _verified_request(existing) != req
-        ):
+        if existing.get("tenant_id") != tenant_id or not is_scoped_draft(existing):
             raise HTTPException(409, "scouting_draft_approval_conflict") from exc
+        stored = _verified_request(existing)
+        if stored != req:
+            # The same request, seen by the owner in another scope since: its snapshot,
+            # season or geometry moved while this approval existed.
+            asked = {"season_id", "snapshot_digest", "geometry_version"}
+            same_request = stored.requested_by == req.requested_by and stored.scope.model_dump(
+                exclude=asked
+            ) == req.scope.model_dump(exclude=asked)
+            raise HTTPException(
+                409,
+                "scouting_draft_scope_changed"
+                if same_request
+                else "scouting_draft_approval_conflict",
+            ) from exc
         return {"approval_id": req.approval_id, "status": existing["status"], "replayed": True}
     except Exception as exc:  # noqa: BLE001 — do not advertise a missing approval
         raise HTTPException(503, "approval_store_unavailable") from exc

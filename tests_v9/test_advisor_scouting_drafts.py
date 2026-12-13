@@ -405,7 +405,7 @@ def field_owner(draft_workflow, monkeypatch):
                 json=body.model_dump(mode="json"),
             )
         if response.status_code in {403, 404, 409}:
-            raise HTTPException(response.status_code, "scouting_draft_approval_refused")
+            raise owner._advisor_refusal(response)
         response.raise_for_status()
         return response.json()
 
@@ -592,6 +592,34 @@ def test_reused_key_with_another_body_keeps_one_approval_and_one_receipt(field_o
     replay = owner.persist(approval_id, input_hash)
     assert replay.status_code == 200 and replay.json() == receipt | {"replayed": True}
     assert len(owner.state.persistence_calls) == 1
+
+
+def test_a_pending_key_whose_owner_scope_moved_is_refused_as_a_scope_change(field_owner):
+    owner = field_owner
+    key = str(uuid4())
+    approvals = lambda: {  # noqa: E731
+        name for name in owner.lab.redis.kv if name.startswith("sahool:agent:approval:")
+    }
+    existing = approvals()
+    prepared = owner.prepare(key=key)
+    assert prepared.status_code == 200, prepared.text
+    approval_id = prepared.json()["approval_id"]
+    stored = owner.lab.store.get(approval_id)
+
+    # The anomaly is triaged: same version and same request body, another snapshot.
+    owner.state.record["status"] = "triaged"
+    moved = owner.prepare(key=key)
+    assert moved.status_code == 409, moved.text
+    assert moved.json()["detail"] == "scouting_draft_scope_changed"
+    assert approvals() - existing == {f"sahool:agent:approval:{approval_id}"}
+    assert owner.lab.store.get(approval_id) == stored
+
+    # A new key requests the draft for the scope as it is now.
+    fresh = owner.prepare()
+    assert fresh.status_code == 200 and fresh.json()["approval_id"] != approval_id
+    # Back in the stored scope, the first key is the same request again.
+    owner.state.record["status"] = "detected"
+    assert owner.prepare(key=key).json() == prepared.json() | {"replayed": True}
 
 
 def _stored_draft(owner, key, user="requester"):

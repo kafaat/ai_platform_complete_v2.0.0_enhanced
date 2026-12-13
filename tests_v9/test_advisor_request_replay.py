@@ -31,7 +31,8 @@ class ReplayRedis:
       ``multi``, and ``execute`` raises redis-py's ``WatchError`` if a watched key was
       written, or expired, since ``watch``.
     - ``RPUSH``, ``LRANGE`` and ``LTRIM`` work on lists, with Redis's negative indexes.
-    - ``WAITAOF`` records the wait and answers with ``fsyncs``.
+    - ``WAITAOF`` records the wait and answers with ``fsyncs``. ``wait_outcomes`` maps the
+      number of one wait to its own answer, or to an exception to raise.
     - ``on_watched_get`` runs once, right after the first GET under WATCH: a deterministic
       way to land another client's write between a transaction's read and its EXEC.
     """
@@ -43,6 +44,7 @@ class ReplayRedis:
         self.versions = {}
         self.waits = []
         self.fsyncs = 1
+        self.wait_outcomes = {}
         self.now = 1_800_000_000.0
         self.on_watched_get = None
         self.lock = RLock()
@@ -109,7 +111,10 @@ class ReplayRedis:
     def execute_command(self, *command):
         assert command == ("WAITAOF", 1, 0, 2000)
         self.waits.append(command)
-        return [self.fsyncs, 0]
+        outcome = self.wait_outcomes.pop(len(self.waits), self.fsyncs)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return [outcome, 0]
 
 
 class ReplayPipeline:
@@ -127,9 +132,10 @@ class ReplayPipeline:
     def __exit__(self, *exc):
         self.watched = {}
 
-    def watch(self, key):
+    def watch(self, *keys):
         assert self.transaction and not self.queued
-        self.watched[key] = self.redis.versions.get(key, 0)
+        for key in keys:
+            self.watched[key] = self.redis.versions.get(key, 0)
 
     def unwatch(self):
         self.watched = {}
@@ -514,6 +520,99 @@ async def test_owner_write_is_refused_once_the_lease_is_lost(monkeypatch, adviso
     assert response.status_code == 503
     assert response.json()["detail"] == "advisor_idempotency_store_unavailable"
     assert not audit and not reservations(redis)
+
+
+@pytest.mark.parametrize("outcome", [0, OSError("connection lost during WAITAOF")])
+async def test_an_effects_record_that_is_not_confirmed_gets_its_lease_back(advisor, outcome):
+    """A slow fsync at the effects phase must not hold the key forever with nothing written."""
+    client, redis, audit, _ = advisor
+    # Wait 1 confirms the claim. Wait 2 follows the move to the effects phase.
+    redis.wait_outcomes[2] = outcome
+    first = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert first.status_code == 503
+    assert first.json()["detail"] == "advisor_idempotency_store_unavailable"
+    assert not audit
+    # The record is back in its reserved phase and released: it lasts one millisecond.
+    ((record_key, record),) = reservations(redis).items()
+    assert json.loads(record)["phase"] == "released"
+    assert redis.expiries[record_key] == 0.001
+    assert budget(redis)["unsettled"] == 0
+    redis.tick(0.001)
+    assert not reservations(redis)
+
+    retry = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert retry.status_code == 200
+    assert len(audit) == 1
+
+
+def test_an_unconfirmed_effects_record_keeps_an_expiry_even_if_it_is_not_released():
+    redis, store, key, digest, token = _claimed_store()
+    redis.wait_outcomes[len(redis.waits) + 1] = 0
+    with pytest.raises(AdvisorReservationLost, match="not confirmed on disk"):
+        store.begin_effects(key, digest, token)
+    assert json.loads(redis.records[key])["phase"] == "reserved"
+    assert redis.expiries[key] == agent_stores._ADVISOR_RESERVATION_LEASE_S
+    # The holder may try again, and time alone frees the key if it does not.
+    store.begin_effects(key, digest, token)
+    assert json.loads(redis.records[key])["phase"] == "effects"
+    assert redis.expiries[key] is None
+
+
+def test_a_confirmed_effects_record_never_gets_an_expiry_back():
+    """After an owner-side write may have started, no later failure restores the lease."""
+    redis, store, key, digest, token = _claimed_store()
+    store.begin_effects(key, digest, token)
+    redis.wait_outcomes[len(redis.waits) + 1] = 0
+    with pytest.raises(AdvisorReservationLost, match="not confirmed on disk"):
+        store.begin_effects(key, digest, token)
+    assert json.loads(redis.records[key])["phase"] == "effects"
+    assert redis.expiries[key] is None
+
+
+@pytest.mark.parametrize("settled", [True, False])
+def test_the_record_and_its_response_are_written_together_or_not_at_all(settled):
+    redis, store, key, digest, token = _claimed_store()
+    store.begin_effects(key, digest, token)
+    before = redis.records[key]
+
+    def another_client_writes_the_record():
+        redis.set(key, before)  # same value: only the watched version changes
+
+    redis.on_watched_get = another_client_writes_the_record
+    with pytest.raises(RuntimeError, match="reservation changed"):
+        store.complete(key, digest, token, {"answer": "x"}, settled=settled)
+    assert redis.records[key] == before and redis.expiries[key] is None
+    assert f"{key}:response" not in redis.records
+
+    store.complete(key, digest, token, {"answer": "x"}, settled=settled)
+    assert json.loads(redis.records[key])["phase"] == ("completed" if settled else "effects")
+    assert json.loads(redis.records[f"{key}:response"]) == {"answer": "x"}
+    assert redis.expiries[f"{key}:response"] == 30 * 24 * 3600
+    assert redis.expiries[key] == (30 * 24 * 3600 if settled else None)
+
+
+def test_a_response_that_already_exists_leaves_the_reservation_as_it_was():
+    redis, store, key, digest, token = _claimed_store()
+    store.begin_effects(key, digest, token)
+    before = redis.records[key]
+    redis.set(f"{key}:response", json.dumps({"answer": "earlier"}), ex=60)
+    with pytest.raises(RuntimeError, match="response already exists"):
+        store.complete(key, digest, token, {"answer": "x"}, settled=True)
+    assert redis.records[key] == before and redis.expiries[key] is None
+    assert json.loads(redis.records[f"{key}:response"]) == {"answer": "earlier"}
+
+
+async def test_a_completed_record_without_its_response_says_the_response_is_not_retained(
+    advisor,
+):
+    client, redis, audit, _ = advisor
+    assert (await client.post("/v1/chat", headers=HEADERS, json=REQUEST)).status_code == 200
+    (response_key,) = [key for key in reservations(redis) if key.endswith(":response")]
+    redis.records.pop(response_key)
+    retry = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert retry.status_code == 409
+    assert retry.json()["detail"] == "advisor_response_not_retained"
+    assert len(audit) == 1
 
 
 def test_another_holders_token_cannot_move_or_release_a_reservation():

@@ -181,6 +181,22 @@ async def _current_scope(
     return scope
 
 
+class AdvisorRefusal(HTTPException):
+    """The advisor refused the call. ``reason`` is the advisor's own detail, when it gave one."""
+
+    def __init__(self, status_code: int, reason: str | None):
+        super().__init__(status_code, "scouting_draft_approval_refused")
+        self.reason = reason
+
+
+def _advisor_refusal(response: httpx.Response) -> AdvisorRefusal:
+    try:
+        reason = response.json().get("detail")
+    except (ValueError, AttributeError):
+        reason = None
+    return AdvisorRefusal(response.status_code, reason if isinstance(reason, str) else None)
+
+
 async def _advisor_post(path: str, tenant_id: str, body: BaseModel) -> dict[str, Any]:
     advisor = draft_service_origin(os.getenv("SCOUTING_DRAFT_ADVISOR_URL", ""))
     headers = field_owner_headers(path, tenant_id, body)
@@ -192,7 +208,7 @@ async def _advisor_post(path: str, tenant_id: str, body: BaseModel) -> dict[str,
                 f"{advisor}{path}", headers=headers, json=body.model_dump(mode="json")
             )
         if response.status_code in {403, 404, 409}:
-            raise HTTPException(response.status_code, "scouting_draft_approval_refused")
+            raise _advisor_refusal(response)
         response.raise_for_status()
         result = response.json()
     except (httpx.HTTPError, ValueError) as exc:
@@ -348,6 +364,9 @@ async def request_scouting_draft(
         result = await _advisor_post(DRAFT_APPROVAL_REQUEST_PATH, caller.tenant_id, approval)
     except HTTPException as exc:
         if exc.status_code == 409:
+            if getattr(exc, "reason", None) == "scouting_draft_scope_changed":
+                # The same request, but the owner's scope moved while its approval existed.
+                raise HTTPException(409, "scouting_draft_scope_changed") from exc
             # The advisor already holds this approval id for another request.
             raise HTTPException(409, "idempotency_key_reused_with_different_request") from exc
         raise
