@@ -27,8 +27,8 @@ ai-agronomist,POST,/v1/query,query,services/ai_agronomist/main.py,547
 ai-agronomist,POST,/v1/chat,chat,services/ai_agronomist/main.py,567
 ai-agronomist,POST,/v1/explain,explain,services/ai_agronomist/main.py,587
 ai-agronomist,POST,/v1/recommend,recommend,services/ai_agronomist/main.py,607
-ai-agronomist,POST,/internal/scouting-drafts/approval-requests,request_scouting_draft_approval,services/ai_agronomist/scouting_drafts.py,287
-ai-agronomist,POST,/internal/scouting-drafts/approval-claims,claim_scouting_draft_approval,services/ai_agronomist/scouting_drafts.py,302
+ai-agronomist,POST,/internal/scouting-drafts/approval-requests,request_scouting_draft_approval,services/ai_agronomist/scouting_drafts.py,297
+ai-agronomist,POST,/internal/scouting-drafts/approval-claims,claim_scouting_draft_approval,services/ai_agronomist/scouting_drafts.py,312
 auth,GET,/runtime-identity,runtime_identity,services/auth/main.py,410
 auth,POST,/v1/auth/verify/request,verify_request,services/auth/routers/email_verify.py,24
 auth,POST,/v1/auth/verify/confirm,verify_confirm,services/auth/routers/email_verify.py,57
@@ -138,9 +138,9 @@ edge-inference,POST,/v1/sync/trigger,trigger_sync,services/edge-inference/main.p
 edge-inference,GET,/capabilities,capabilities,services/edge-inference/main.py,532
 edge-inference,GET,/metrics,metrics,services/edge-inference/main.py,537
 edge-inference,GET,/readyz,readyz,services/edge-inference/main.py,547
-field-management-service,POST,/internal/scouting-drafts/reviewer-check,check_scouting_draft_reviewer,services/field-management-service/fm_scouting_drafts.py,304
-field-management-service,POST,/requests,request_scouting_draft,services/field-management-service/fm_scouting_drafts.py,324
-field-management-service,POST,/{approval_id}/persist,persist_scouting_draft,services/field-management-service/fm_scouting_drafts.py,364
+field-management-service,POST,/internal/scouting-drafts/reviewer-check,check_scouting_draft_reviewer,services/field-management-service/fm_scouting_drafts.py,320
+field-management-service,POST,/requests,request_scouting_draft,services/field-management-service/fm_scouting_drafts.py,340
+field-management-service,POST,/{approval_id}/persist,persist_scouting_draft,services/field-management-service/fm_scouting_drafts.py,383
 field-management-service,POST,/farm-book/entries/{entry_id}/task,link_existing_expense,services/field-management-service/fm_task_costs.py,88
 field-management-service,GET,/tasks/{task_id}/cost-trace,task_cost_trace,services/field-management-service/fm_task_costs.py,147
 field-management-service,GET,/fields/{field_id}/inspection-assignees,list_inspection_assignees,services/field-management-service/fm_task_inspection.py,370

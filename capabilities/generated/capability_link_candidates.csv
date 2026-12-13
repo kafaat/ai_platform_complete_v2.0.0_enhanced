@@ -119,9 +119,9 @@ DEC-003,api,POST /api/v1/learning/governed-proposals/{kind}/{proposal_id}/review
 DEC-003,api,POST /api/v1/learning/promotion-decisions @ services/sahool-platform/api/routers/decision_review.py:676,2,applied
 DEC-003,api,POST /api/v1/outcomes/{outcome_id}/learning-attribution @ services/sahool-platform/api/routers/decision_review.py:515,2,applied
 DEC-003,api,POST /internal/field-tasks/fields/{field_id}/verification-links/{link_id}/assessments @ services/field-management-service/fm_verification.py:156,2,applied
-DEC-003,api,POST /internal/field-tasks/scouting-drafts/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:364,2,applied
-DEC-003,api,POST /internal/scouting-drafts/approval-claims @ services/ai_agronomist/scouting_drafts.py:302,2,applied
-DEC-003,api,POST /internal/scouting-drafts/approval-requests @ services/ai_agronomist/scouting_drafts.py:287,2,applied
+DEC-003,api,POST /internal/field-tasks/scouting-drafts/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:383,2,applied
+DEC-003,api,POST /internal/scouting-drafts/approval-claims @ services/ai_agronomist/scouting_drafts.py:312,2,applied
+DEC-003,api,POST /internal/scouting-drafts/approval-requests @ services/ai_agronomist/scouting_drafts.py:297,2,applied
 DEC-003,api,POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/human-review-events @ services/scout-ingest-service/human_review_api.py:169,2,applied
 DEC-003,api,POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/treatment-review-events @ services/scout-ingest-service/treatment_review_api.py:175,2,applied
 DEC-003,api,POST /v1/approvals/approve @ services/ai_agronomist/main.py:201,2,applied
@@ -783,9 +783,9 @@ FM-003,api,POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/verifica
 FM-003,api,POST /internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id}/deliver @ services/field-management-service/fm_verification.py:525,5,applied
 FM-003,api,POST /internal/field-tasks/fields/{field_id}/verification-links/{link_id}/assessments @ services/field-management-service/fm_verification.py:156,5,applied
 FM-003,api,POST /internal/field-tasks/scouting @ services/field-management-service/fm_scouting_tasks.py:275,3,applied
-FM-003,api,POST /internal/field-tasks/scouting-drafts/requests @ services/field-management-service/fm_scouting_drafts.py:324,3,applied
-FM-003,api,POST /internal/field-tasks/scouting-drafts/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:364,3,applied
-FM-003,api,POST /internal/scouting-drafts/reviewer-check @ services/field-management-service/fm_scouting_drafts.py:304,3,applied
+FM-003,api,POST /internal/field-tasks/scouting-drafts/requests @ services/field-management-service/fm_scouting_drafts.py:340,3,applied
+FM-003,api,POST /internal/field-tasks/scouting-drafts/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:383,3,applied
+FM-003,api,POST /internal/scouting-drafts/reviewer-check @ services/field-management-service/fm_scouting_drafts.py:320,3,applied
 FM-003,api,POST /internal/scouting-media/admin/fields/{field_id}/grants @ services/scout-ingest-service/grants_admin_api.py:349,4,applied
 FM-003,api,POST /internal/scouting-media/admin/fields/{field_id}/grants/{grant_id}/revoke @ services/scout-ingest-service/grants_admin_api.py:440,4,applied
 FM-003,api,POST /internal/scouting-media/admin/fields/{field_id}/pins/{pin_id}/retention-events @ services/scout-ingest-service/grants_admin_api.py:755,4,applied
@@ -1830,8 +1830,8 @@ OPS-001,api,POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/verific
 OPS-001,api,POST /internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id}/deliver @ services/field-management-service/fm_verification.py:525,2,applied
 OPS-001,api,POST /internal/field-tasks/fields/{field_id}/verification-links/{link_id}/assessments @ services/field-management-service/fm_verification.py:156,2,applied
 OPS-001,api,POST /internal/field-tasks/scouting @ services/field-management-service/fm_scouting_tasks.py:275,4,applied
-OPS-001,api,POST /internal/field-tasks/scouting-drafts/requests @ services/field-management-service/fm_scouting_drafts.py:324,2,applied
-OPS-001,api,POST /internal/field-tasks/scouting-drafts/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:364,2,applied
+OPS-001,api,POST /internal/field-tasks/scouting-drafts/requests @ services/field-management-service/fm_scouting_drafts.py:340,2,applied
+OPS-001,api,POST /internal/field-tasks/scouting-drafts/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:383,2,applied
 OPS-001,mobile,mobile/sahool_app/lib/features/tasks/data/field_task.dart,4,applied
 OPS-001,mobile,mobile/sahool_app/lib/features/tasks/data/irrigation_observations_api.dart,2,applied
 OPS-001,mobile,mobile/sahool_app/lib/features/tasks/data/offline_write.dart,2,applied
@@ -1906,13 +1906,13 @@ OPS-003,api,POST /internal/field-forms/submissions @ services/scout-ingest-servi
 OPS-003,api,POST /internal/field-forms/versions/{version_id}/publish @ services/scout-ingest-service/field_forms_api.py:278,2,applied
 OPS-003,api,POST /internal/field-forms/versions/{version_id}/retire @ services/scout-ingest-service/field_forms_api.py:328,2,applied
 OPS-003,api,POST /internal/field-tasks/scouting @ services/field-management-service/fm_scouting_tasks.py:275,3,applied
-OPS-003,api,POST /internal/field-tasks/scouting-drafts/requests @ services/field-management-service/fm_scouting_drafts.py:324,3,applied
-OPS-003,api,POST /internal/field-tasks/scouting-drafts/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:364,3,applied
+OPS-003,api,POST /internal/field-tasks/scouting-drafts/requests @ services/field-management-service/fm_scouting_drafts.py:340,3,applied
+OPS-003,api,POST /internal/field-tasks/scouting-drafts/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:383,3,applied
 OPS-003,api,POST /internal/ingest/submissions/kobo @ services/scout-ingest-service/main.py:403,2,applied
 OPS-003,api,POST /internal/ingest/submissions/odk @ services/scout-ingest-service/main.py:394,2,applied
-OPS-003,api,POST /internal/scouting-drafts/approval-claims @ services/ai_agronomist/scouting_drafts.py:302,2,applied
-OPS-003,api,POST /internal/scouting-drafts/approval-requests @ services/ai_agronomist/scouting_drafts.py:287,2,applied
-OPS-003,api,POST /internal/scouting-drafts/reviewer-check @ services/field-management-service/fm_scouting_drafts.py:304,3,applied
+OPS-003,api,POST /internal/scouting-drafts/approval-claims @ services/ai_agronomist/scouting_drafts.py:312,2,applied
+OPS-003,api,POST /internal/scouting-drafts/approval-requests @ services/ai_agronomist/scouting_drafts.py:297,2,applied
+OPS-003,api,POST /internal/scouting-drafts/reviewer-check @ services/field-management-service/fm_scouting_drafts.py:320,3,applied
 OPS-003,api,POST /internal/scouting-media/admin/credential-events @ services/scout-ingest-service/grants_admin_api.py:586,4,applied
 OPS-003,api,POST /internal/scouting-media/admin/fields/{field_id}/grants @ services/scout-ingest-service/grants_admin_api.py:349,4,applied
 OPS-003,api,POST /internal/scouting-media/admin/fields/{field_id}/grants/{grant_id}/revoke @ services/scout-ingest-service/grants_admin_api.py:440,4,applied

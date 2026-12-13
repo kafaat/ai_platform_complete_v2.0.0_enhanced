@@ -15862,19 +15862,19 @@
           "score": 16
         },
         {
-          "value": "/internal/scouting-drafts/approval-claims @ services/ai_agronomist/scouting_drafts.py:301",
+          "value": "/internal/scouting-drafts/approval-claims @ services/ai_agronomist/scouting_drafts.py:311",
           "score": 16
         },
         {
-          "value": "/internal/scouting-drafts/approval-requests @ services/ai_agronomist/scouting_drafts.py:286",
+          "value": "/internal/scouting-drafts/approval-requests @ services/ai_agronomist/scouting_drafts.py:296",
           "score": 16
         },
         {
-          "value": "/internal/scouting-drafts/reviewer-check @ services/field-management-service/fm_scouting_drafts.py:303",
+          "value": "/internal/scouting-drafts/reviewer-check @ services/field-management-service/fm_scouting_drafts.py:319",
           "score": 16
         },
         {
-          "value": "/requests @ services/field-management-service/fm_scouting_drafts.py:323",
+          "value": "/requests @ services/field-management-service/fm_scouting_drafts.py:339",
           "score": 16
         },
         {
@@ -15886,7 +15886,7 @@
           "score": 16
         },
         {
-          "value": "/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:363",
+          "value": "/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:382",
           "score": 16
         },
         {
@@ -16451,7 +16451,7 @@
           "score": 8
         },
         {
-          "value": "sahool.advisor.response_not_retained @ services/ai_agronomist/agent_stores.py:460",
+          "value": "sahool.advisor.response_not_retained @ services/ai_agronomist/agent_stores.py:461",
           "score": 8
         },
         {
@@ -82062,7 +82062,7 @@
         {
           "source": "services/field-management-service/fm_gateway.py",
           "kind": "import",
-          "line": 678
+          "line": 706
         },
         {
           "source": "services/field-management-service/fm_scouting_drafts.py",
