@@ -6768,6 +6768,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/sahool-platform/api/earthworks.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/sahool-platform/api/edge_models.py",
     "kind": "backend"
   },
