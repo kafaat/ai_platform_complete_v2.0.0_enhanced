@@ -261,8 +261,11 @@ async def test_completed_request_replays_without_another_tool_record(advisor, ro
     # First request: the claim, the effects phase, the stored response.
     # The replay confirms the stored response once more. The conflict writes nothing.
     assert len(redis.waits) == 4
-    # A completed request leaves two keys, and both expire with the retention period.
-    assert len(reservations(redis)) == 2
+    # A completed request leaves one key: the record, with its response inside it. It
+    # expires with the retention period.
+    ((_, record),) = reservations(redis).items()
+    assert json.loads(record)["phase"] == "completed"
+    assert json.loads(record)["response"] == first.json()
     assert expiries(redis) == {30 * 24 * 3600}
     assert budget(redis)["records"] == 1 and budget(redis)["unsettled"] == 0
 
@@ -381,11 +384,21 @@ async def test_receipt_is_not_returned_before_disk_confirmation(advisor):
     assert len(audit) == 1
 
 
-async def test_a_missing_response_or_record_alone_cannot_reopen_request(advisor):
+async def test_a_missing_response_or_record_alone_cannot_reopen_an_unsettled_request(
+    monkeypatch, advisor
+):
+    """An unsettled request keeps its response beside the record; neither one alone reopens it."""
     client, redis, audit, _ = advisor
+
+    async def unconfirmed_event(request, *, save_agent_tool_audit, **_):
+        save_agent_tool_audit({"field_id": request.field_id})
+        return {"answer_ar": "x", "audit_event": {"status": "unconfirmed"}}
+
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", unconfirmed_event)
     assert (await client.post("/v1/chat", headers=HEADERS, json=REQUEST)).status_code == 200
     (response_key,) = [key for key in reservations(redis) if key.endswith(":response")]
     (record_key,) = [key for key in reservations(redis) if not key.endswith(":response")]
+    assert json.loads(redis.records[record_key])["phase"] == "effects"
 
     response = redis.records.pop(response_key)
     assert (await client.post("/v1/chat", headers=HEADERS, json=REQUEST)).status_code == 409
@@ -570,7 +583,7 @@ def test_a_confirmed_effects_record_never_gets_an_expiry_back():
 
 
 @pytest.mark.parametrize("settled", [True, False])
-def test_the_record_and_its_response_are_written_together_or_not_at_all(settled):
+def test_a_completion_that_loses_its_race_changes_nothing(settled):
     redis, store, key, digest, token = _claimed_store()
     store.begin_effects(key, digest, token)
     before = redis.records[key]
@@ -584,31 +597,83 @@ def test_the_record_and_its_response_are_written_together_or_not_at_all(settled)
     assert redis.records[key] == before and redis.expiries[key] is None
     assert f"{key}:response" not in redis.records
 
-    store.complete(key, digest, token, {"answer": "x"}, settled=settled)
-    assert json.loads(redis.records[key])["phase"] == ("completed" if settled else "effects")
+
+def test_a_settled_response_is_stored_inside_its_record_in_one_write():
+    """One key and one write: a record cannot say completed without its response."""
+    redis, store, key, digest, token = _claimed_store()
+    store.begin_effects(key, digest, token)
+    answer = {"answer_ar": "نعم", "n": 1}
+    store.complete(key, digest, token, answer, settled=True)
+
+    assert json.loads(redis.records[key]) == {
+        "digest": digest,
+        "phase": "completed",
+        "token": token,
+        "response": answer,
+    }
+    assert "نعم" in redis.records[key]  # stored as text, not as escapes three times its size
+    assert redis.expiries[key] == 30 * 24 * 3600
+    assert f"{key}:response" not in redis.records
+    assert store.claim(key, digest) == (answer, None)
+
+
+def test_no_ledger_transaction_holds_more_than_one_write():
+    """A Redis with its default user disabled drops a wrapped MULTI/EXEC at AOF load."""
+    redis, store, key, digest, token = _claimed_store()
+    queued = []
+    execute = ReplayPipeline.execute
+
+    def counting_execute(pipe):
+        if pipe.transaction:
+            queued.append(len(pipe.commands))
+        return execute(pipe)
+
+    ReplayPipeline.execute = counting_execute
+    try:
+        store.begin_effects(key, digest, token)
+        store.complete(key, digest, token, {"answer": "x"}, settled=True)
+        other, _ = store.binding(TENANT, "farmer-1", "operation-2", "chat", {"question": "q"})
+        _, other_token = store.claim(other, digest)
+        store.begin_effects(other, digest, other_token)
+        store.complete(other, digest, other_token, {"answer": "y"}, settled=False)
+        third, _ = store.binding(TENANT, "farmer-1", "operation-3", "chat", {"question": "q"})
+        _, third_token = store.claim(third, digest)
+        assert store.release(third, digest, third_token) is True
+    finally:
+        ReplayPipeline.execute = execute
+    assert queued and set(queued) == {1}
+
+
+def test_an_unsettled_response_is_kept_beside_a_record_that_never_expires():
+    redis, store, key, digest, token = _claimed_store()
+    store.begin_effects(key, digest, token)
+    store.complete(key, digest, token, {"answer": "x"}, settled=False)
+
+    assert json.loads(redis.records[key]) == {"digest": digest, "phase": "effects", "token": token}
+    assert redis.expiries[key] is None
     assert json.loads(redis.records[f"{key}:response"]) == {"answer": "x"}
     assert redis.expiries[f"{key}:response"] == 30 * 24 * 3600
-    assert redis.expiries[key] == (30 * 24 * 3600 if settled else None)
+    assert store.claim(key, digest) == ({"answer": "x"}, None)
 
 
-def test_a_response_that_already_exists_leaves_the_reservation_as_it_was():
+def test_an_unsettled_response_that_already_exists_is_not_overwritten():
     redis, store, key, digest, token = _claimed_store()
     store.begin_effects(key, digest, token)
     before = redis.records[key]
     redis.set(f"{key}:response", json.dumps({"answer": "earlier"}), ex=60)
     with pytest.raises(RuntimeError, match="response already exists"):
-        store.complete(key, digest, token, {"answer": "x"}, settled=True)
+        store.complete(key, digest, token, {"answer": "x"}, settled=False)
     assert redis.records[key] == before and redis.expiries[key] is None
     assert json.loads(redis.records[f"{key}:response"]) == {"answer": "earlier"}
 
 
-async def test_a_completed_record_without_its_response_says_the_response_is_not_retained(
-    advisor,
-):
+async def test_a_completed_record_without_a_response_says_the_response_is_not_retained(advisor):
     client, redis, audit, _ = advisor
     assert (await client.post("/v1/chat", headers=HEADERS, json=REQUEST)).status_code == 200
-    (response_key,) = [key for key in reservations(redis) if key.endswith(":response")]
-    redis.records.pop(response_key)
+    ((record_key, record),) = reservations(redis).items()
+    stored = json.loads(record)
+    del stored["response"]
+    redis.records[record_key] = json.dumps(stored)
     retry = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
     assert retry.status_code == 409
     assert retry.json()["detail"] == "advisor_response_not_retained"
@@ -664,8 +729,8 @@ async def test_an_oversized_response_is_answered_once_and_not_retained(monkeypat
     assert first.status_code == 200
     assert len(first.json()["answer_ar"]) == limit
 
-    (stored,) = [value for key, value in redis.records.items() if key.endswith(":response")]
-    assert len(stored.encode()) < 200
+    ((_, record),) = reservations(redis).items()
+    assert json.loads(record)["response"]["receipt"] == agent_stores._RESPONSE_NOT_RETAINED
     assert sum(len(str(value).encode()) for value in redis.records.values()) < 1024
     assert budget(redis)["bytes"] == 0
     replay = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
@@ -687,7 +752,8 @@ async def test_a_response_at_the_size_limit_is_retained(monkeypatch, advisor):
     replay = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
     assert first.status_code == replay.status_code == 200
     assert replay.json() == first.json()
-    (stored,) = [value for key, value in redis.records.items() if key.endswith(":response")]
+    ((_, record),) = reservations(redis).items()
+    stored = json.dumps(json.loads(record)["response"], ensure_ascii=False)
     assert len(stored.encode()) == limit
     assert budget(redis)["bytes"] == limit
 

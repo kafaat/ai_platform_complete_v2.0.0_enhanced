@@ -490,8 +490,8 @@ class RedisAdvisorRequestStore:
       failure in this phase releases it, so the same key can run again.
     - ``effects``: an owner-side write may have started. The record has **no expiry**: time
       alone never reopens it. A retry is refused until the write is settled with its owner.
-    - ``completed``: every owner-side write was settled and the response is stored. Record
-      and response expire together.
+    - ``completed``: every owner-side write was settled. The response is stored inside the
+      record, so the two exist and expire as one.
 
     A holder moves its own record only: each transition checks the holder's token and writes
     the new phase in one ``WATCH``/``MULTI``/``EXEC``, so a request that outlived its lease
@@ -538,14 +538,17 @@ class RedisAdvisorRequestStore:
             raise RuntimeError("advisor request ledger write was not confirmed on disk")
 
     @staticmethod
-    def _record(digest: str, phase: str, token: str) -> str:
-        return json.dumps({"digest": digest, "phase": phase, "token": token}, sort_keys=True)
+    def _record(digest: str, phase: str, token: str, response: dict[str, Any] | None = None) -> str:
+        record: dict[str, Any] = {"digest": digest, "phase": phase, "token": token}
+        if response is not None:
+            record["response"] = response
+        return json.dumps(record, ensure_ascii=False, allow_nan=False)
 
     @staticmethod
-    def _decode(value: Any) -> dict[str, str] | None:
+    def _decode(value: Any) -> dict[str, Any] | None:
         if value is None:
             return None
-        text = value.decode("ascii") if isinstance(value, bytes) else value
+        text = value.decode("utf-8") if isinstance(value, bytes) else value
         try:
             record = json.loads(text)
         except ValueError:
@@ -553,8 +556,12 @@ class RedisAdvisorRequestStore:
         if not isinstance(record, dict):
             # A bare digest is a claim written before phases existed. Whether its owner-side
             # writes happened is unknown, so it is read as unsettled.
-            return {"digest": text, "phase": _PHASE_EFFECTS, "token": ""}
-        return {name: str(record.get(name, "")) for name in ("digest", "phase", "token")}
+            return {"digest": text, "phase": _PHASE_EFFECTS, "token": "", "response": None}
+        fields: dict[str, Any] = {
+            name: str(record.get(name, "")) for name in ("digest", "phase", "token")
+        }
+        fields["response"] = record.get("response")
+        return fields
 
     def _move(
         self,
@@ -564,18 +571,20 @@ class RedisAdvisorRequestStore:
         held_phases: tuple[str, ...],
         phase: str,
         *,
-        response: str | None = None,
+        response: dict[str, Any] | None = None,
         **expiry: Any,
     ) -> bool:
         """Write the new phase only while this holder's record is still in place.
 
-        With ``response``, the stored response is written in the same transaction, so the
-        record never says more than the response key holds.
+        The transaction holds exactly one write. A Redis whose default user is disabled
+        drops a wrapped ``MULTI``/``EXEC`` when it loads its append-only file, and a
+        transaction with a single write is not wrapped there. So a settled response
+        travels inside the record itself: one key, one write, and a record that says
+        ``completed`` always carries its response.
         """
-        response_key = f"{key}:response"
         with self._client.pipeline(transaction=True) as pipe:
             try:
-                pipe.watch(key, response_key)
+                pipe.watch(key)
                 record = self._decode(pipe.get(key))
                 if (
                     record is None
@@ -585,17 +594,12 @@ class RedisAdvisorRequestStore:
                 ):
                     pipe.unwatch()
                     return False
-                if response is not None and pipe.get(response_key) is not None:
-                    pipe.unwatch()
-                    raise RuntimeError("advisor request response already exists")
                 pipe.multi()
-                pipe.set(key, self._record(digest, phase, token), xx=True, **expiry)
-                if response is not None:
-                    pipe.set(response_key, response, nx=True, ex=_ADVISOR_RESPONSE_TTL_S)
+                pipe.set(key, self._record(digest, phase, token, response), xx=True, **expiry)
                 replies = pipe.execute()
             except _watch_error_types():
                 return False
-        return bool(replies) and all(replies)
+        return bool(replies and replies[0])
 
     def _within_budget(self, ledger: str, units: int, limit: int) -> bool:
         """Count ``units`` against a sliding budget of ``limit`` per retention period.
@@ -652,13 +656,16 @@ class RedisAdvisorRequestStore:
                 raise RuntimeError("advisor request reservation disappeared")
         if record["digest"] != digest:
             raise AdvisorRequestConflict
-        raw = self._client.get(response_key)
-        if raw is None:
+        response = record["response"]
+        if response is None:
             if record["phase"] == _PHASE_COMPLETED:
-                # Settled, and its response is gone: nothing is in flight or unconfirmed.
+                # Settled, and no response with it: nothing is in flight or unconfirmed.
                 raise AdvisorResponseNotRetained
-            raise AdvisorRequestUnconfirmed
-        response = json.loads(raw)
+            # An unsettled request keeps its response beside the record while it lasts.
+            raw = self._client.get(response_key)
+            if raw is None:
+                raise AdvisorRequestUnconfirmed
+            response = json.loads(raw)
         if not isinstance(response, dict):
             raise RuntimeError("invalid advisor request response")
         # GET can see the first response while its writer is still waiting for AOF.
@@ -712,28 +719,32 @@ class RedisAdvisorRequestStore:
         record stays in its effects phase: after the response expires, the key is still
         refused until that write is settled with its owner.
         """
-        payload = json.dumps(response, ensure_ascii=False, allow_nan=False)
-        size = len(payload.encode())
+        size = len(json.dumps(response, ensure_ascii=False, allow_nan=False).encode())
         if size > _ADVISOR_RESPONSE_MAX_BYTES or not self._retain(size):
-            payload = json.dumps({"receipt": _RESPONSE_NOT_RETAINED, "response_bytes": size})
+            response = {"receipt": _RESPONSE_NOT_RETAINED, "response_bytes": size}
         held = (_PHASE_RESERVED, _PHASE_EFFECTS)
-        # Record and response change together: a record that says ``completed`` always has
-        # its response, and a failed write leaves the reservation as it was.
         if settled:
-            moved = self._move(
+            # One write: the record becomes ``completed`` with its response inside it, or
+            # nothing changes.
+            if not self._move(
                 key,
                 digest,
                 token,
                 held,
                 _PHASE_COMPLETED,
-                response=payload,
+                response=response,
                 ex=_ADVISOR_RESPONSE_TTL_S,
-            )
-        else:
-            moved = self._move(key, digest, token, held, _PHASE_EFFECTS, response=payload)
-        if not moved:
+            ):
+                raise RuntimeError("advisor request reservation changed")
+            self._confirm_on_disk()
+            return
+        # Unsettled: the record keeps no expiry, so the response is kept beside it and
+        # expires alone. The holder is proven first; a stale one writes nothing.
+        if not self._move(key, digest, token, held, _PHASE_EFFECTS):
             raise RuntimeError("advisor request reservation changed")
-        self._confirm_on_disk()
+        payload = json.dumps(response, ensure_ascii=False, allow_nan=False)
+        if not self._durable_set(f"{key}:response", payload, nx=True, ex=_ADVISOR_RESPONSE_TTL_S):
+            raise RuntimeError("advisor request response already exists")
 
 
 def build_advisor_request_store() -> RedisAdvisorRequestStore | None:
