@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from band_math import MIN_REFLECTANCE_DENOMINATOR
 
 SCHEMA = "sahool.cdse_native_product/1"
-MASK_VERSION = "cdse-native-scl-datamask/2"
+MASK_VERSION = "cdse-native-scl-datamask/3"
 MAX_RESPONSE_BYTES = 128 * 1024 * 1024
 MAX_METADATA_BYTES = 65536
 # Process API default when ``input.bounds.properties.crs`` is omitted.
@@ -253,7 +253,7 @@ def decode_response(
     )
 
 
-def measured_pixels(src, product: NativeProduct, source_path: str):
+def measured_pixels(src, product: NativeProduct, source_path: str, *, clip_inside=None):
     """Apply returned native QA and bind a single actual contributor to pixels."""
     import numpy as np
     from imagery_product_identity import canonical_processing_version
@@ -283,6 +283,10 @@ def measured_pixels(src, product: NativeProduct, source_path: str):
         raise ValueError("cdse_native_scl_invalid")
     if not np.isin(contributor[present], range(1, len(product.tiles) + 1)).all():
         raise ValueError("cdse_native_contributor_invalid")
+    if clip_inside is not None:
+        if clip_inside.shape != present.shape or clip_inside.dtype != np.dtype(bool):
+            raise ValueError("cdse_native_field_mask_invalid")
+        present &= clip_inside
     # Native SCL 0 (no data) and 1 (saturated/defective) are never usable.
     cloud = present & np.isin(scl, [3, 8, 9, 10, 11])
     keep = present & np.isin(scl, [2, 4, 5, 6, 7]) & np.isfinite(value)
