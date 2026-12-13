@@ -79,7 +79,13 @@ def _compose(field_id: str):
     return result
 
 
-def _record_decision(field_id: str, composed: dict) -> str:
+def _record_decision(field_id: str, composed: dict, *, pin_manifest_hash: bool = True) -> str:
+    """Record a decision bound to ``composed``.
+
+    A decision that consumed a manifest pins that manifest's content hash; the
+    evidence read only calls the chain complete when the pin matches. Pass
+    ``pin_manifest_hash=False`` for a decision that names the manifest unpinned.
+    """
     from persistence import persist_decision_record
 
     decision_id = "dec_ev_" + uuid4().hex[:12]
@@ -97,6 +103,7 @@ def _record_decision(field_id: str, composed: dict) -> str:
         agronomic_context_snapshot_id=composed["snapshot_id"],
         field_historical_context_snapshot_id=composed["historical_snapshot_id"],
         feature_manifest_id=composed["feature_manifest_id"],
+        feature_manifest_hash=(composed["feature_manifest_hash"] if pin_manifest_hash else None),
     )
     result = _run(
         persist_decision_record(tenant_id=TENANT, payload=payload, decision_id=decision_id)
@@ -134,6 +141,22 @@ def test_evidence_chain_read_is_complete_and_pit_stamped():
     assert entries[0]["available_at"] <= manifest["decision_cutoff_time"]
 
     assert ev["evidence_complete"] is True
+
+
+def test_unpinned_manifest_does_not_count_as_complete_evidence():
+    """A decision that names its manifest without pinning the hash is not complete."""
+    from persistence import get_decision_agronomic_evidence
+
+    field = "f_ev_" + uuid4().hex[:6]
+    composed = _compose(field)
+    decision_id = _record_decision(field, composed, pin_manifest_hash=False)
+
+    ev = _run(get_decision_agronomic_evidence(tenant_id=TENANT, decision_id=decision_id))
+    assert ev["status"] == "ok"
+    manifest = ev["feature_manifest"]
+    assert manifest and manifest["feature_manifest_id"] == composed["feature_manifest_id"]
+    assert manifest["hash_matches_decision"] is False
+    assert ev["evidence_complete"] is False
 
 
 def test_legacy_unbound_decision_returns_honest_nulls():
