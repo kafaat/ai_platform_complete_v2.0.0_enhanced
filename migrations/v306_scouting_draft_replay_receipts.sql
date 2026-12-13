@@ -45,25 +45,6 @@ CREATE TRIGGER scouting_draft_replay_append_only
     BEFORE UPDATE OR DELETE ON scouting_draft_replay_receipts
     FOR EACH ROW EXECUTE FUNCTION field_mgmt_append_only();
 
--- The same reviewer transaction owns both writes. The trigger runs with the
--- caller's privileges, and the original review receipt retains its v305 policies.
-CREATE OR REPLACE FUNCTION record_scouting_draft_replay_receipt()
-RETURNS trigger
-LANGUAGE plpgsql
-SET search_path = pg_catalog, public
-AS $$
-BEGIN
-    INSERT INTO public.scouting_draft_replay_receipts (tenant_id, approval_id, requested_by, input_hash)
-        VALUES (NEW.tenant_id, NEW.approval_id, NEW.requested_by, NEW.input_hash);
-    RETURN NEW;
-END;
-$$;
-REVOKE ALL ON FUNCTION record_scouting_draft_replay_receipt() FROM PUBLIC;
-DROP TRIGGER IF EXISTS scouting_draft_publish_replay_receipt ON scouting_task_drafts;
-CREATE TRIGGER scouting_draft_publish_replay_receipt
-    AFTER INSERT ON scouting_task_drafts
-    FOR EACH ROW EXECUTE FUNCTION record_scouting_draft_replay_receipt();
-
 COMMENT ON TABLE scouting_draft_replay_receipts IS
     'Requester-scoped idempotency projection of immutable field-owner scouting draft receipts.';
 COMMIT;

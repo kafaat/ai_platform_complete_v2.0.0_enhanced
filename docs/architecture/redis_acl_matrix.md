@@ -25,7 +25,13 @@ tokens or clear account lockouts. No compose file defined an ACL.
 The machine-readable source is [`redis_acl_matrix.json`](redis_acl_matrix.json). The `--user`
 arguments in `docker-compose.v9.yml` must render **exactly** from it, and
 `tests_v9/test_redis_acl_per_service.py` compares them. Each JSON evidence entry has a source
-path, line, and `needle`. The test re-checks the needle in the source file.
+path, line, and `needle`. The test re-checks the needle in the source file. The JSON is the
+source for current evidence line locations. The table references record the measurements
+that originally established each grant.
+Counter calls in `services/`, `shared/`, `bots/`, and `agents/` need evidence, including
+`incr`, `decr`, their `by` forms, `incrbyfloat`, `hincrby`, and `hincrbyfloat`, and the
+corresponding literal `execute_command` calls. An intentional denial records
+`"granted": false` with its reason in `why`.
 
 ## Matrix
 
@@ -57,7 +63,7 @@ connect).
 | `sahool-platform-denylist` (service `sahool-platform`) | `REDIS_PLATFORM_DENYLIST_PASSWORD` | `DENYLIST_REDIS_URL` · 0 | ping exists setex · selector `(+get %R~sahool:user:token_floor:*)` | `sahool:jti:revoked:*` · read-only `sahool:user:token_floor:*` | — | `services/sahool-platform/core/jwt_denylist.py:42` (URL choice) · `api/main.py:1158,1164` (builder, PING) · `core/jwt_denylist.py:29,79,82` (key, SETEX, EXISTS) · `api/routers/auth.py:131` (the platform's own logout writes the list) · `core/jwt_denylist.py:32,97` and `api/main.py:1199` (floor key, GET, check) |
 | `sahool-actuator-service-denylist` (service `sahool-actuator-service`) | `REDIS_ACTUATOR_DENYLIST_PASSWORD` | `DENYLIST_REDIS_URL` · 0 | ping exists · selector `(+get %R~sahool:user:token_floor:*)` | `sahool:jti:revoked:*` · read-only `sahool:user:token_floor:*` | — | ACTUATOR-SERVICE-IGNORES-JWT-REVOCATION-01 (S5): `shared/security/token_revocation.py:36,51` (URL choice, client) · `:25,66` (key, EXISTS) · `:26,70` (floor key, GET) · `services/actuator-service/actuator_runtime.py:579,634` (lazy client, check before the device lookup). Read-only: the actuator never revokes, so no SETEX. Fails closed in production (503). |
 | `sahool-guardrails-engine` | `REDIS_GUARDRAILS_PASSWORD` | `REDIS_URL` · 0 | ping | — | — | connection-only: `redis>=5.0.0` in `requirements.txt:7`, no Python file imports it |
-| `sahool-ai-agronomist` | `REDIS_AI_AGRONOMIST_PASSWORD` | `SAHOOL_AGENT_REDIS_URL` · 0 | ping get set sadd srem smembers rpush lrange ltrim watch multi exec unwatch waitaof | `sahool:agent:approval:*` `sahool:agent:approvals:pending` `sahool:agent:audit` `sahool:agent:request:*` | — | `services/ai_agronomist/agent_stores.py:31-33` (approval and audit keys) · `:255-310` (approval transactions and reads) · `:338-344` (audit transactions and reads) · `:383` (PING) · `:428,460-502` (request prefix, claims, responses and fsync acknowledgements). |
+| `sahool-ai-agronomist` | `REDIS_AI_AGRONOMIST_PASSWORD` | `SAHOOL_AGENT_REDIS_URL` · 0 | ping get set sadd srem smembers rpush lrange ltrim watch multi exec unwatch waitaof | `sahool:agent:approval:*` `sahool:agent:approvals:pending` `sahool:agent:audit` `sahool:agent:request:*` | — | `services/ai_agronomist/agent_stores.py:31-33` (approval and audit keys) · `:255-310` (approval transactions and reads) · `:338-344` (audit transactions and reads) · `:383` (PING) · `:431,507,522,527,567` (request prefix, watched transitions, fsync and admission shard). |
 
 The advisor accepts `Idempotency-Key` on `/v1/query`, `/v1/chat`, `/v1/explain`,
 and `/v1/recommend`. Each key is scoped to the authenticated tenant and user. The
@@ -65,16 +71,29 @@ route and validated request determine whether the same key can replay its result
 Changing the route or request under the same key returns `409`.
 
 Keyed requests need AOF on a retained Redis volume. The Compose state service
-and CI pin Redis 8.4.10 for recovery of the approval ledger under the configured
-users. CI restarts the state service and checks decisions, pending membership,
-expiration times, and audit history. Each request `SET` travels in one batch with its
-`WAITAOF`, outside a transaction. The advisor confirms the claim before executing
-and waits for durable response acknowledgement before each reply.
-The response expires after 30 days. The claim remains to prevent re-execution
-after expiration, cancellation, or an uncertain write. Keep those claims when
-restoring advisor state. An authorization-only owner read checks field access
-before returning a saved field response. Size the state store for the retained
-claims and cached responses alongside the other clients' state.
+and CI pin Redis 8.4.10. The live checks start the state service with the configured
+ACL and verify approvals, expirations, audit history, and replay after an AOF restart.
+Each replay transition checks its reservation generation and commits on a watched,
+pinned connection. `WAITAOF` runs after `EXEC` on that same connection, outside
+`MULTI`. This confirms the claim before owner-side writes and the retained response
+before it is served. An authorization-only owner read checks current field access
+before returning a saved field response.
+
+The 64 admission shards hold up to 128 new records each. Each response is capped at
+256 KiB and each shard can retain up to 512 KiB of response payloads, for 32 MiB
+across the shards. This payload bound excludes ledger metadata and old records.
+A full shard refuses new claims with `503 advisor_idempotency_capacity_exhausted`.
+The request, response, and admission keys all use `sahool:agent:request:*`.
+
+The pre-effect lease lasts 600 seconds. An effects or settled completion marker
+stays after its response expires at 30 days, so a replay cannot run the request
+again. Preserve these markers when restoring state. A response too large to retain
+can be returned once while its marker still blocks duplicate execution. The store
+reclaims expired leases and response bytes after Redis confirms their keys are absent.
+
+Older bare-digest records remain unsettled. When the advisor reads a completed record
+from `e22d48f4` with a generation token and a matching digest, it preserves that marker
+permanently as unsettled. Its existing response keeps its original remaining TTL.
 Upgrade the field-state owner and all advisor replicas before clients send keyed
 requests. During a mixed owner deployment, the old owner handles replay checks
 through its read-only stored-proposals branch until replay authorization is available.

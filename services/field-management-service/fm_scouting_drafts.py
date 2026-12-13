@@ -265,6 +265,17 @@ async def _persist_receipt(conn, caller: Caller, grant: DraftApprovalGrant):
         grant.resumed_at,
     )
     if row is not None:
+        # Publish the requester's binding in the same reviewer transaction as the receipt.
+        await conn.execute(
+            """
+            INSERT INTO scouting_draft_replay_receipts (tenant_id, approval_id, requested_by, input_hash)
+            VALUES ($1, $2, $3, $4)
+            """,
+            scope.tenant_id,
+            request.approval_id,
+            request.requested_by,
+            grant.input_hash,
+        )
         return row, False
     winner = await _find_receipt(conn, caller, request.approval_id)
     if winner is None or winner["grant_digest"] != grant_hash:

@@ -315,7 +315,7 @@ def test_matrix_evidence_still_exists_in_the_code(name, ev):
 
 
 #: الطريقةُ في الشاهد ``<receiver>.<method>(`` — يُستبعد قارئُ البيئة (``env.get``) لأنّه ليس عميلاً.
-_CLIENT_CALL = re.compile(r"(?<![\w.])([A-Za-z_][\w.]*)\.([a-z_]+)\(")
+_CLIENT_CALL = re.compile(r"(?<![\w.])([A-Za-z_][\w.]*)\.([a-z_]+)\s*\(")
 _NOT_A_CLIENT = {"env", "os.environ", "os", "json", "str", "dict"}
 _LITERAL_WIRE_COMMAND = re.compile(
     r"""\s*(?P<quote>['"])(?P<command>[A-Za-z][A-Za-z0-9_-]*)(?P=quote)"""
@@ -350,8 +350,14 @@ def _wire_command(method: str) -> str | None:
     return sent[0].lower() if sent else None
 
 
-def _evidenced_wire_command(method: str, arguments: str) -> str | None:
-    if method != "execute_command":
+def _evidenced_wire_command(
+    method: str, arguments: str, *, advisor_connection: bool = False
+) -> str | None:
+    if advisor_connection:
+        connection, separator, arguments = arguments.partition(",")
+        if not separator or connection.strip() != "connection":
+            raise ValueError("Advisor ACL evidence must name its pinned Redis connection")
+    elif method != "execute_command":
         return _wire_command(method)
     # The client forwards the literal directly, so a synthesized argument would
     # replace the verb and make this check validate the wrong command.
@@ -377,14 +383,71 @@ def test_every_evidenced_client_call_sends_a_command_the_user_is_granted(server,
             receiver, method = call.groups()
             if receiver in _NOT_A_CLIENT:
                 continue
-            wire = _evidenced_wire_command(method, ev["needle"][call.end() :])
+            advisor_connection = (
+                receiver == "self"
+                and method == "_command"
+                and ev["path"] == "services/ai_agronomist/agent_stores.py"
+            )
+            wire = _evidenced_wire_command(
+                method, ev["needle"][call.end() :], advisor_connection=advisor_connection
+            )
             if wire is None:
+                continue
+            if ev.get("granted", True) is False:
+                assert wire not in granted, (
+                    f"{name}: {ev['path']} معلَّمٌ granted:false لكنّ {wire.upper()} ممنوح — "
+                    "احذف العلامة أو المنحة"
+                )
+                assert len(ev["why"]) > 40, f"{name}: granted:false بلا سببٍ مكتوب في why"
                 continue
             assert wire in granted, (
                 f"{server}/{name}: {ev['path']} يستدعي {receiver}.{method}() فتُرسل redis-py "
                 f"{wire.upper()} — والمستخدمُ لا يملكه ({sorted(granted)}). امنحه في "
                 "redis_acl_matrix.json وأعِد تصيير compose"
             )
+
+
+#: عائلةُ العدّادات: طرقٌ تُرسل redis-py لها أمراً غيرَ اسمها (``incr`` ⇒ ``INCRBY``، ``decr`` ⇒ ``DECRBY``).
+_COUNTER_COMMANDS = frozenset(
+    {"incr", "incrby", "decr", "decrby", "incrbyfloat", "hincrby", "hincrbyfloat"}
+)
+_COUNTER_NAMES = "|".join(sorted(_COUNTER_COMMANDS))
+_COUNTER_CALL = re.compile(
+    rf"""\.(?:(?:{_COUNTER_NAMES})\s*\(|execute_command\s*\(\s*(['"])(?i:{_COUNTER_NAMES})\1)"""
+)
+_CODE_ROOTS = ("services", "shared", "bots", "agents")
+
+
+def _counter_call_sites() -> list[tuple[str, int, str]]:
+    sites = []
+    for root in _CODE_ROOTS:
+        for f in sorted((ROOT / root).rglob("*.py")):
+            rel = f.relative_to(ROOT)
+            if "tests" in rel.parts or f.name.startswith("test_") or f.stem == "conftest":
+                continue
+            for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+                if _COUNTER_CALL.search(line) and not line.lstrip().startswith("#"):
+                    sites.append((str(rel), i, line))
+    return sites
+
+
+def test_every_counter_call_site_is_an_evidence_needle():
+    """لا يكفي أن تُترجَم الشواهدُ صحيحةً: موضعُ عدّادٍ جديد بلا شاهد لا يراه الاختبارُ أعلاه.
+
+    فكلُّ سطرٍ يستدعي ``incr``/``decr`` وأخواتها في شيفرة الخدمات يجب أن يكون إبرةَ شاهدٍ
+    لمستخدمٍ ما — ممنوحاً، أو معلَّماً ``granted: false`` بسببه."""
+    needles = [(ev["path"], ev["needle"]) for _, _, u in _service_users() for ev in u["evidence"]]
+    sites = _counter_call_sites()
+    assert sites, "لا موضعَ عدّادٍ في الشيفرة — تغيّر النمط؟"
+    missing = [
+        f"{path}:{line_no}: {line.strip()}"
+        for path, line_no, line in sites
+        if not any(p == path and n in line for p, n in needles)
+    ]
+    assert not missing, (
+        "مواضعُ عدّادٍ بلا شاهدٍ في redis_acl_matrix.json — اشتقّ صلاحيّتَها (redis-py تُرسل "
+        "INCRBY/DECRBY) أو علِّمها granted:false بسبب:\n" + "\n".join(missing)
+    )
 
 
 def test_wire_command_reads_the_library_not_the_method_name():
@@ -397,6 +460,15 @@ def test_wire_command_reads_the_library_not_the_method_name():
     assert _evidenced_wire_command("execute_command", "'WAITAOF', 1, 0, timeout") == "waitaof"
     with pytest.raises(ValueError, match="literal Redis wire command"):
         _evidenced_wire_command("execute_command", "command, key")
+    for verb in ("WATCH", "EXEC", "WAITAOF"):
+        assert (
+            _evidenced_wire_command("_command", f'connection, "{verb}"', advisor_connection=True)
+            == verb.lower()
+        )
+    with pytest.raises(ValueError, match="literal Redis wire command"):
+        _evidenced_wire_command("_command", "connection, *command", advisor_connection=True)
+    with pytest.raises(ValueError, match="pinned Redis connection"):
+        _evidenced_wire_command("_command", 'other, "EXEC"', advisor_connection=True)
 
 
 _REDIS_CLIENT = re.compile(r"^\s*(?:import redis|from redis\b)|\bfrom_url\(|aioredis", re.M)
@@ -686,21 +758,46 @@ def test_live_each_user_runs_its_commands_inside_its_patterns_only(live_server):
 
 @pytest.mark.integration
 def test_live_counters_increment_through_redis_py_as_their_user(live_server):
-    """إثبات توافق المستخدم مع عدّاد redis-py الفعليّ ``client.incr(key)``.
-
-    يرسل هذا العميل ``INCRBY`` كما قاس إيصالُ المختبر main-98f7bc2c-redis-acl-v1.
-    تُفحَص استدعاءات ``INCR`` الصريحة في كود الخدمات عبر حارس شواهد الأوامر."""
+    """Use each evidenced counter call as its service's Redis user."""
     server, port, _admin = live_server
     counters = 0
     for name, user in _matrix()["servers"][server]["users"].items():
-        if "incr" not in user["commands"]:
+        calls = set()
+        for evidence in user["evidence"]:
+            if evidence.get("granted", True) is False:
+                continue
+            for call in _CLIENT_CALL.finditer(evidence["needle"]):
+                receiver, method = call.groups()
+                if receiver in _NOT_A_CLIENT or method not in _COUNTER_COMMANDS | {
+                    "execute_command"
+                }:
+                    continue
+                wire = _evidenced_wire_command(method, evidence["needle"][call.end() :])
+                if wire in _COUNTER_COMMANDS:
+                    calls.add((method, wire))
+
+        # Keep #1830's measured redis-py compatibility for these two users. Their
+        # current source calls INCR explicitly, while redis-py's incr() sends INCRBY.
+        if name in {"sahool-platform", "sahool-auth"}:
+            calls.add(("incr", "incrby"))
+        if not calls:
             continue
         with _login(port, name, _password_for(user["password_env"])) as client:
-            for pattern in user["keys"]:
-                key = _sample(pattern)
-                assert client.incr(key) >= 1, (name, key)
-                counters += 1
-    assert counters, f"{server}: لا مستخدمَ يملك incr — تغيّرت المصفوفة؟"
+            for method, wire in sorted(calls):
+                for pattern in user["keys"]:
+                    key = _sample(pattern)
+                    args = [key]
+                    if wire.startswith("h"):
+                        args.append("counter")
+                    if wire not in {"incr", "decr"}:
+                        args.append(1)
+                    if method == "execute_command":
+                        result = client.execute_command(wire.upper(), *args)
+                    else:
+                        result = getattr(client, method)(*args)
+                    assert result is not None, (name, method, wire, key)
+                    counters += 1
+    assert counters, f"{server}: لا شاهدَ عدّادٍ ممنوحٍ على هذا الخادم — تغيّرت المصفوفة؟"
 
 
 @pytest.mark.integration
