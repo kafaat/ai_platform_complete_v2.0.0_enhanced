@@ -15,26 +15,26 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8069,
+    "files_scanned": 8070,
     "files_by_kind": {
       "backend": 1338,
       "database": 390,
       "governance": 92,
       "mobile": 427,
       "other": 2306,
-      "tests": 2902,
+      "tests": 2903,
       "web": 614
     },
-    "unmapped_artifacts": 3845,
+    "unmapped_artifacts": 3846,
     "ambiguous_artifacts": 280,
     "files_by_reading": {
-      "python_functional": 4420,
+      "python_functional": 4421,
       "raw": 3649
     },
     "test_dependency_files": 2235,
-    "test_dependency_edges": 6262,
+    "test_dependency_edges": 6265,
     "test_dependency_bounded_files": 1300,
-    "test_dependency_unresolved_relations": 604
+    "test_dependency_unresolved_relations": 605
   },
   "capabilities": [
     {
@@ -33112,23 +33112,23 @@
           "score": 11
         },
         {
-          "value": "/health @ services/mcp_servers/weather_server.py:418",
+          "value": "/health @ services/mcp_servers/weather_server.py:424",
           "score": 10
         },
         {
-          "value": "/healthz @ services/mcp_servers/weather_server.py:417",
+          "value": "/healthz @ services/mcp_servers/weather_server.py:423",
           "score": 10
         },
         {
-          "value": "/readyz @ services/mcp_servers/weather_server.py:423",
+          "value": "/readyz @ services/mcp_servers/weather_server.py:429",
           "score": 10
         },
         {
-          "value": "/v1/mcp/tools @ services/mcp_servers/weather_server.py:134",
+          "value": "/v1/mcp/tools @ services/mcp_servers/weather_server.py:140",
           "score": 10
         },
         {
-          "value": "/v1/mcp/tools/call @ services/mcp_servers/weather_server.py:197",
+          "value": "/v1/mcp/tools/call @ services/mcp_servers/weather_server.py:203",
           "score": 10
         },
         {
@@ -33303,6 +33303,10 @@
         {
           "value": "weather_models.dart @ mobile/sahool_app/lib/features/weather/data/weather_api.dart:27",
           "score": 10
+        },
+        {
+          "value": "api.connectors.sahool_test_openmeteo_locale @ tests_v9/test_open_meteo_key_scope.py:570",
+          "score": 9
         },
         {
           "value": "canonical_irrigation_capability_graphs.payload @ services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py:196",
@@ -33741,7 +33745,7 @@
         "backend": 15,
         "routes": 21,
         "database": 6,
-        "events": 39,
+        "events": 40,
         "web": 8,
         "mobile": 1,
         "tests": 23,
@@ -48545,6 +48549,10 @@
     },
     {
       "path": "tests_v9/test_minio_network_isolation.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_mobile_android_min_sdk_pinned.py",
       "kind": "tests"
     },
     {
@@ -92371,7 +92379,7 @@
         {
           "source": "services/field-management-service/fm_verification_client.py",
           "kind": "import",
-          "line": 32
+          "line": 33
         }
       ],
       "unresolved": []
@@ -97056,7 +97064,7 @@
         {
           "source": "services/mcp_servers/weather_server.py",
           "kind": "import",
-          "line": 117
+          "line": 118
         },
         {
           "source": "services/weather-service/open_meteo.py",
@@ -97066,7 +97074,7 @@
       ],
       "unresolved": [
         {
-          "line": 103,
+          "line": 104,
           "call": "spec_from_file_location"
         }
       ]
@@ -98423,37 +98431,56 @@
         {
           "source": "services/mcp_servers/shared/__init__.py",
           "kind": "import",
-          "line": 408
+          "line": 422
         },
         {
           "source": "services/mcp_servers/weather_server.py",
           "kind": "import",
-          "line": 87
+          "line": 88
+        },
+        {
+          "source": "services/mcp_servers/weather_server.py",
+          "kind": "source_read",
+          "line": 478
+        },
+        {
+          "source": "services/sahool-platform/api/connectors/openmeteo.py",
+          "kind": "source_read",
+          "line": 485
         },
         {
           "source": "services/weather-service/open_meteo.py",
           "kind": "loader",
-          "line": 60
+          "line": 61
         },
         {
           "source": "services/weather-service/open_meteo.py",
           "kind": "source_read",
-          "line": 59
+          "line": 60
         },
         {
           "source": "shared/wofost/__init__.py",
           "kind": "import",
-          "line": 99
+          "line": 100
         },
         {
           "source": "shared/wofost/engine.py",
           "kind": "import",
-          "line": 99
+          "line": 100
+        },
+        {
+          "source": "shared/wofost/engine.py",
+          "kind": "source_read",
+          "line": 483
         }
       ],
       "unresolved": [
         {
-          "line": 93,
+          "line": 94,
+          "import": "api.connectors.openmeteo"
+        },
+        {
+          "line": 568,
           "import": "api.connectors.openmeteo"
         }
       ]
@@ -102660,6 +102687,7 @@
       "test": "tests_v9/test_repair_brain_journal_history.py",
       "bounded": false,
       "unbounded_reasons": [
+        "directory_reference",
         "reads_repository_data_file",
         "subprocess",
         "tree_wide_scan"
@@ -108942,7 +108970,7 @@
         {
           "source": "shared/logging_config.py",
           "kind": "source_read",
-          "line": 123
+          "line": 126
         }
       ],
       "unresolved": [

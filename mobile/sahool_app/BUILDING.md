@@ -1,7 +1,8 @@
 # Build the mobile app
 
 Use Flutter **3.38.9 / Dart 3.10**, Java 17, and the committed `pubspec.lock`.
-Android uses Gradle 8.13 / Android Gradle Plugin 8.12.1 and minSdk 23. iOS requires
+Android uses Gradle 8.13 / Android Gradle Plugin 8.12.1 and minSdk 24 (Android 7.0 or later;
+Flutter 3.38.9's migrator rewrites a literal minSdk of 16-23 in place during a build). iOS requires
 macOS, Xcode, CocoaPods, and iOS 13 or later. Android and iOS projects are generated
 from the official Flutter templates and adapted for the actual plugins.
 

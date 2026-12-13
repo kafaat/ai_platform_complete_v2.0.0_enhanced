@@ -53,8 +53,16 @@ def _git_env(objects: Path | None = None, alternate: Path | None = None) -> dict
     if objects is not None:
         env["GIT_OBJECT_DIRECTORY"] = str(objects)
     if alternate is not None:
-        # Git understands C-quoted paths, including an embedded path-list separator.
-        env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = json.dumps(str(alternate), ensure_ascii=False)
+        # Git understands C-quoted paths, including an embedded path-list separator. Git's
+        # C-quoting has no \u escape, so a non-ASCII clone path stays raw (ensure_ascii=False)
+        # and reaches git as UTF-8. os.fsdecode keeps those bytes whatever the locale: under C
+        # with UTF-8 mode off, subprocess encodes env values as ASCII and the raw text raised
+        # UnicodeEncodeError at the first commit-tree, so the tool could not run from a clone
+        # under such a path (UNIT-TESTS-FAIL-UNDER-PREFLIGHT-STEP10-C-LOCALE-01, review of #1821).
+        quoted = json.dumps(str(alternate), ensure_ascii=False)
+        env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = os.fsdecode(
+            quoted.encode("utf-8", "surrogateescape")
+        )
     return env
 
 
@@ -66,8 +74,16 @@ def _git(
     alternate: Path | None = None,
     check: bool = True,
 ) -> subprocess.CompletedProcess[bytes]:
+    """Run git on ``root``; this also replaces the guard's ``_git`` (``_load_guard``).
+
+    Arguments go to git as UTF-8 bytes, as in the guard's own ``_git``. Left as ``str``,
+    subprocess encodes them with the filesystem encoding, ASCII under a C locale with UTF-8
+    mode off, and the guard's non-ASCII budget targets raised ``UnicodeEncodeError`` here
+    whenever the guard ran through this tool (UNIT-TESTS-FAIL-UNDER-PREFLIGHT-STEP10-C-LOCALE-01).
+    """
     env = _git_env(objects, alternate)
-    result = subprocess.run(["git", *args], cwd=root, input=input, capture_output=True, env=env)
+    argv = [b"git", *(a.encode("utf-8", "surrogateescape") for a in args)]
+    result = subprocess.run(argv, cwd=root, input=input, capture_output=True, env=env)
     if check and result.returncode:
         detail = result.stderr.decode("utf-8", "replace").strip()
         raise RepairError(f"git {args[0]} failed: {detail}")
@@ -285,10 +301,14 @@ def _repair_history(
             + _git(root, "show", "-s", "--format=%B", commit).stdout
             + b"\n"
         )
+    # os.fsdecode, not a strict UTF-8 decode: a clone path may hold bytes that are not UTF-8,
+    # and _git_env turns the surrogates back into those bytes (review of #1821).
     alternate = Path(
-        _git(root, "rev-parse", "--path-format=absolute", "--git-path", "objects")
-        .stdout.decode("utf-8")
-        .strip()
+        os.fsdecode(
+            _git(
+                root, "rev-parse", "--path-format=absolute", "--git-path", "objects"
+            ).stdout.strip()
+        )
     )
     with tempfile.TemporaryDirectory(prefix="brain-journal-repair-") as temporary:
         objects = Path(temporary) / "objects"

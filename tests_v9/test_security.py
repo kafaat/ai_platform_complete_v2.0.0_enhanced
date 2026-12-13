@@ -96,7 +96,7 @@ class TestDockerSecurity:
             fpath = os.path.join(BASE, cf)
             if not os.path.exists(fpath):
                 continue
-            content = open(fpath).read()
+            content = open(fpath, encoding="utf-8").read()
             for bp in bad_patterns:
                 assert bp not in content, f"Weak password '{bp}' in {cf}"
 
@@ -113,6 +113,6 @@ class TestDockerSecurity:
             fpath = os.path.join(BASE, cf)
             if not os.path.exists(fpath):
                 continue
-            content = open(fpath).read()
+            content = open(fpath, encoding="utf-8").read()
             assert '"5432:5432"' not in content, f"PG port exposed in {cf}"
             assert '"6379:6379"' not in content, f"Redis port exposed in {cf}"
