@@ -61,6 +61,7 @@
             "get",
             "setex",
             "incr",
+            "incrby",
             "expire",
             "ttl"
           ],
@@ -81,7 +82,7 @@
               "path": "services/sahool-platform/api/main.py",
               "line": 890,
               "needle": "n = _RATE_REDIS.incr(rkey)",
-              "why": "INCR"
+              "why": "INCRBY (redis-py's incr() sends INCRBY key 1, not INCR; lab receipt main-98f7bc2c-redis-acl-v1)"
             },
             {
               "path": "services/sahool-platform/api/main.py",
@@ -129,7 +130,7 @@
               "path": "services/sahool-platform/api/routers/weather.py",
               "line": 561,
               "needle": "count = int(await client.incr(key))",
-              "why": "INCR"
+              "why": "INCRBY (redis-py's incr() sends INCRBY key 1, not INCR; lab receipt main-98f7bc2c-redis-acl-v1)"
             },
             {
               "path": "services/sahool-platform/api/routers/weather.py",
@@ -668,6 +669,7 @@
             "expire",
             "ttl",
             "incr",
+            "incrby",
             "sadd",
             "smembers"
           ],
@@ -780,7 +782,7 @@
               "path": "services/auth/main.py",
               "line": 765,
               "needle": "count = await _redis.incr(key)",
-              "why": "INCR"
+              "why": "INCRBY (redis-py's incr() sends INCRBY key 1, not INCR; lab receipt main-98f7bc2c-redis-acl-v1)"
             },
             {
               "path": "services/auth/otp.py",
@@ -805,6 +807,12 @@
               "line": 77,
               "needle": "return f\"sahool:mfa:enrollment:{jti}\"",
               "why": "SETEX/GET/INCR/EXPIRE/DEL on one-use short-lived MFA enrollment capabilities and their :attempts counter; no new commands"
+            },
+            {
+              "path": "services/auth/mfa_enrollment.py",
+              "line": 245,
+              "needle": "attempts = int(await client.incr(counter))",
+              "why": "INCRBY on the enrollment :attempts counter (redis-py's incr() sends INCRBY)"
             }
           ]
         },
