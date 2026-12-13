@@ -541,3 +541,19 @@ def test_varied_pack_sizes_never_misreport_a_final_byte_budget(count: int, width
     )
     payload, budget, _ = apply_final_context_budget(pack)
     _assert_bound(payload, budget)
+
+
+def test_oversized_operation_windows_preserve_the_existing_context():
+    baseline = _pack(events=[_event(i) for i in range(15)])
+    with_windows = copy.deepcopy(baseline)
+    with_windows["operation_windows"] = {
+        "field_id": baseline["field_id"],
+        "windows": [{"note": "ع" * 500, "extra": ["ع" * 500] * 40}],
+    }
+    original, _, _ = apply_final_context_budget(baseline)
+    packed, budget, _ = apply_final_context_budget(with_windows)
+    assert packed["operation_windows"]["reason"] == "operation_windows_omitted_by_budget"
+    assert packed["operations_timeline"] == original["operations_timeline"]
+    assert packed["imagery_timeline"] == original["imagery_timeline"]
+    assert packed["readiness"]["warnings"] == original["readiness"]["warnings"]
+    _assert_bound(packed, budget)

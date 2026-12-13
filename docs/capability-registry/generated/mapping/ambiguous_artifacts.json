@@ -4498,6 +4498,28 @@
     ]
   },
   {
+    "path": "services/sahool-platform/api/field_context.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "WX-008",
+        "score": 12,
+        "signals": [
+          "content:operation window",
+          "content:Operation windows"
+        ]
+      },
+      {
+        "capability_id": "FM-005",
+        "score": 9,
+        "signals": [
+          "content:cultivar",
+          "content:variety"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/sahool-platform/api/field_state_projection.py",
     "kind": "backend",
     "candidates": [
@@ -4751,20 +4773,20 @@
     "kind": "backend",
     "candidates": [
       {
+        "capability_id": "WX-008",
+        "score": 12,
+        "signals": [
+          "content:operation window",
+          "content:Operation windows"
+        ]
+      },
+      {
         "capability_id": "WX-003",
         "score": 9,
         "signals": [
           "content:historical weather",
           "content:Weather history",
           "dedup:Weather history=weather history"
-        ]
-      },
-      {
-        "capability_id": "SAT-003",
-        "score": 8,
-        "signals": [
-          "content:NDVI",
-          "dedup:NDVI=ndvi"
         ]
       }
     ]
@@ -4810,6 +4832,14 @@
         "signals": [
           "path:field workspace",
           "content:field workspace"
+        ]
+      },
+      {
+        "capability_id": "WX-008",
+        "score": 12,
+        "signals": [
+          "content:operation window",
+          "content:Operation windows"
         ]
       },
       {

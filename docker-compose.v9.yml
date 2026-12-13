@@ -427,7 +427,7 @@ services:
       redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
       --user default off resetpass resetkeys resetchannels -@all
       --user sahool-redis-admin on ">${REDIS_PASSWORD:?REDIS_PASSWORD required}" ~* "&*" +@all
-      --user sahool-platform on ">${REDIS_PLATFORM_PASSWORD:?REDIS_PLATFORM_PASSWORD required}" resetkeys resetchannels -@all +ping +get +setex +incr +expire +ttl ~sahool:ratelimit:* ~sahool:weather:tile:* ~sahool:weather:rate:*
+      --user sahool-platform on ">${REDIS_PLATFORM_PASSWORD:?REDIS_PLATFORM_PASSWORD required}" resetkeys resetchannels -@all +ping +get +setex +incr +expire +ttl +multi +exec +unwatch ~sahool:ratelimit:* ~sahool:weather:tile:* ~sahool:weather:rate:* "(+set +watch +get +del ~sahool:scheduler:period:*)"
       --user sahool-tts-service on ">${REDIS_TTS_PASSWORD:?REDIS_TTS_PASSWORD required}" resetkeys resetchannels -@all +ping +select +get +setex ~sahool:tts:*
       --user sahool-video-processor on ">${REDIS_VIDEO_PROCESSOR_PASSWORD:?REDIS_VIDEO_PROCESSOR_PASSWORD required}" resetkeys resetchannels -@all +ping +select
       --user sahool-weather-service on ">${REDIS_WEATHER_PASSWORD:?REDIS_WEATHER_PASSWORD required}" resetkeys resetchannels -@all +ping +select +get +setex +ttl ~sahool:weather:fresh:* ~sahool:weather:stale:*
@@ -937,7 +937,7 @@ services:
       REDIS_URL: redis://sahool-platform:${REDIS_PLATFORM_PASSWORD:?REDIS_PLATFORM_PASSWORD required}@sahool-redis:6379/0
       # JWT-REVOCATION-WRITTEN-AND-READ-ON-DIFFERENT-REDIS-SERVERS-01: قائمةُ الإبطال على خادم auth نفسه
       # (`sahool-redis-state`، حيث يكتب `sahool:jti:revoked:*`)، لا على الكاش أعلاه؛ مستخدمُها لا يملك
-      # إلّا PING/EXISTS/SETEX على ذلك النمط (redis_acl_matrix.json). `REDIS_URL` يبقى لحدّ المعدّل والطقس.
+      # إلّا PING/EXISTS/SETEX على ذلك النمط (redis_acl_matrix.json). `REDIS_URL` يبقى لحدّ المعدّل والطقس وحجز فترات المجدوِل.
       DENYLIST_REDIS_URL: redis://sahool-platform-denylist:${REDIS_PLATFORM_DENYLIST_PASSWORD:?REDIS_PLATFORM_DENYLIST_PASSWORD required}@sahool-redis-state:6379/0
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       RASTER_SERVICE_URL: ${RASTER_SERVICE_URL:-http://sahool-raster-service:8001}

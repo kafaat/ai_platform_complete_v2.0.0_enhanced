@@ -29,9 +29,12 @@ from api.raster_service_client import (
     observed_indicator_product,
     zoning_grid_metadata,
 )
+from api.routers.field_workspace_weather import read_operation_windows
 from api.weather_service_client import summarize_weather_history
 
 router = APIRouter(tags=["field-ai-context"])
+# Bound this optional forecast independently of the context pack’s historical weather read.
+_OPERATION_WINDOWS_TIMEOUT_S = 6.0
 
 
 class FieldAiContextPack(BaseModel):
@@ -44,6 +47,7 @@ class FieldAiContextPack(BaseModel):
     crop_knowledge: dict[str, Any] = Field(default_factory=dict)
     imagery_timeline: dict[str, Any] = Field(default_factory=dict)
     weather_history: dict[str, Any] = Field(default_factory=dict)
+    operation_windows: dict[str, Any] = Field(default_factory=dict)
     operations_timeline: dict[str, Any] = Field(default_factory=dict)
     drawing_context: dict[str, Any] = Field(default_factory=dict)
     alerts_context: dict[str, Any] = Field(default_factory=dict)
@@ -536,6 +540,40 @@ async def _optional_weather_history(
         }, f"تعذّر جلب طقس سنتين: {exc}"
 
 
+def _unavailable_operation_windows(reason: str, warning: str) -> dict[str, Any]:
+    return {"available": False, "reason": reason, "warning_ar": warning}
+
+
+async def _optional_operation_windows(
+    field_id: str, field_profile: dict[str, Any]
+) -> dict[str, Any]:
+    # Match the field workspace’s recorded coordinates. Its independent historical
+    # weather product uses the geometry centroid, which can differ from the recorded point.
+    try:
+        lat, lon = float(field_profile.get("lat")), float(field_profile.get("lon"))
+    except (TypeError, ValueError):
+        return _unavailable_operation_windows(
+            "field_coordinates_unavailable", "لا توجد إحداثيات مسجلة لنوافذ العمليات."
+        )
+    try:
+        windows = await asyncio.wait_for(
+            read_operation_windows(field_id, lat=lat, lon=lon), timeout=_OPERATION_WINDOWS_TIMEOUT_S
+        )
+    except TimeoutError:
+        return _unavailable_operation_windows(
+            "weather_owner_timeout", "انتهت مهلة قراءة نوافذ العمليات من مالك الطقس."
+        )
+    except HTTPException:
+        return _unavailable_operation_windows(
+            "weather_owner_unavailable", "تعذّرت قراءة نوافذ العمليات من مالك الطقس."
+        )
+    if not windows["windows"]:
+        return _unavailable_operation_windows(
+            "no_owner_operation_windows", "لم يعرض مالك الطقس نوافذ عمليات لهذا الحقل."
+        )
+    return windows
+
+
 @router.get("/api/v1/fields/{field_id}/ai-context-pack", response_model=FieldAiContextPack)
 async def field_ai_context_pack(
     field_id: str,
@@ -591,8 +629,12 @@ async def field_ai_context_pack(
             warnings.append(f"imagery timeline جزئي: {warn}")
 
     weather = {"available": False, "summary": {}}
+    operation_windows = {}
     if include_weather:
-        weather, warn = await _optional_weather_history(centroid, days, str(user.tenant_id))
+        (weather, warn), operation_windows = await asyncio.gather(
+            _optional_weather_history(centroid, days, str(user.tenant_id)),
+            _optional_operation_windows(field_id, field_profile),
+        )
         if warn:
             warnings.append(warn)
 
@@ -611,6 +653,7 @@ async def field_ai_context_pack(
         "crop_knowledge": crop_knowledge,
         "imagery_timeline": imagery,
         "weather_history": weather,
+        "operation_windows": operation_windows,
         "operations_timeline": operations,
         "drawing_context": drawings,
         "alerts_context": alerts,

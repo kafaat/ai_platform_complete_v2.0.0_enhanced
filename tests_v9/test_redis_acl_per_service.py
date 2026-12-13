@@ -25,6 +25,7 @@ redis-state يقرأ رموزَ التحديث ويمسح قفلَ الحساب�
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import fnmatch
 import functools
@@ -32,6 +33,7 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import shlex
 import shutil
 import socket
@@ -119,13 +121,15 @@ def _expected_rules(server: str) -> dict[str, list[str]]:
     return out
 
 
+def _selector_keys(selector: dict) -> list[str]:
+    return selector.get("keys", selector.get("read_keys", []))
+
+
 def _selector_rule(sel: dict) -> str:
-    """محدِّدُ Redis 7 وسيطاً واحداً: ``(+cmd %R~pattern)`` — أوامرُه على مفاتيحه للقراءة فقط."""
-    return (
-        "("
-        + " ".join([f"+{c}" for c in sel["commands"]] + [f"%R~{k}" for k in sel["read_keys"]])
-        + ")"
-    )
+    """Render a Redis 7 selector as a single Compose command argument."""
+    prefix = "%R~" if "read_keys" in sel else "~"
+    tokens = [f"+{c}" for c in sel["commands"]] + [f"{prefix}{k}" for k in _selector_keys(sel)]
+    return "(" + " ".join(tokens) + ")"
 
 
 def _service_users() -> list[tuple[str, str, dict]]:
@@ -250,14 +254,16 @@ def test_no_service_user_can_flush_reconfigure_or_reach_everything(server, name,
     )
     assert "*" not in user["keys"] and "*" not in user["channels"], f"{name}: ~* أو &*"
     selectors = user.get("selectors", [])
-    for key in user["keys"] + [k for sel in selectors for k in sel["read_keys"]]:
+    for key in user["keys"] + [k for sel in selectors for k in _selector_keys(sel)]:
         assert re.fullmatch(r"[a-z][a-z0-9:_-]*(?::\*)?", key) and ":" in key, (
             f"{name}: نمطُ مفتاح بلا بادئةٍ مُسمّاة ({key!r})"
         )
     for sel in selectors:
-        assert set(sel) == {"commands", "read_keys"}, f"{name}: محدِّدٌ بغير أوامرَ ومفاتيحِ قراءة"
-        assert sel["commands"] and sel["read_keys"], f"{name}: محدِّدٌ فارغ"
-        assert not set(sel["commands"]) & forbidden, f"{name}: {sel['commands']}"
+        assert set(sel) in ({"commands", "read_keys"}, {"commands", "keys"}), (name, sel)
+        commands = set(sel["commands"])
+        assert commands and _selector_keys(sel), (name, sel)
+        assert not commands & forbidden, (name, commands & forbidden)
+        assert not any(c.startswith("@") or "|" in c for c in commands), (name, commands)
 
 
 def test_each_client_url_uses_its_own_password_variable_and_never_the_admin_one():
@@ -559,7 +565,11 @@ def test_live_every_client_url_connects_as_its_user(live_server):
 def test_live_each_user_runs_its_commands_inside_its_patterns_only(live_server):
     server, port, admin = live_server
     every_pattern = {
-        k for s in SERVERS for u in _matrix()["servers"][s]["users"].values() for k in u["keys"]
+        key
+        for s in SERVERS
+        for user in _matrix()["servers"][s]["users"].values()
+        for grant in (user, *user.get("selectors", []))
+        for key in _selector_keys(grant)
     } | {"sahool:acl-outsider:*", "unrelated"}
     for name, user in _matrix()["servers"][server]["users"].items():
         for cmd in user["commands"]:
@@ -571,12 +581,16 @@ def test_live_each_user_runs_its_commands_inside_its_patterns_only(live_server):
                     args = [a.format(c=ch) for a in _CHANNEL[cmd]]
                     assert _dryrun(admin, name, cmd, *args) == "OK", (name, cmd, ch)
                 continue
-            for pattern in user["keys"]:
+            own_patterns = set(user["keys"])
+            for selector in user.get("selectors", []):
+                if cmd in selector["commands"]:
+                    own_patterns.update(_selector_keys(selector))
+            for pattern in own_patterns:
                 args = [a.format(k=_sample(pattern)) for a in _KEYED[cmd]]
                 assert _dryrun(admin, name, cmd, *args) == "OK", (name, cmd, pattern)
             for other in every_pattern:
                 key = _sample(other)
-                if any(fnmatch.fnmatchcase(key, own) for own in user["keys"]):
+                if any(fnmatch.fnmatchcase(key, own) for own in own_patterns):
                     continue
                 args = [a.format(k=key) for a in _KEYED[cmd]]
                 verdict = _dryrun(admin, name, cmd, *args)
@@ -589,11 +603,17 @@ def test_live_selectors_read_their_keys_and_write_nothing(live_server):
     وتمرّ على مفاتيحه، وكلُّ أمرِ كتابةٍ يملكه المستخدمُ يُرفَض عليها، ولا يتّسع المحدِّدُ لمفاتيحه الأخرى."""
     server, _, admin = live_server
     every_pattern = {
-        k for s in SERVERS for u in _matrix()["servers"][s]["users"].values() for k in u["keys"]
+        key
+        for s in SERVERS
+        for user in _matrix()["servers"][s]["users"].values()
+        for grant in (user, *user.get("selectors", []))
+        for key in _selector_keys(grant)
     }
     seen = 0
     for name, user in _matrix()["servers"][server]["users"].items():
         for sel in user.get("selectors", []):
+            if "read_keys" not in sel:
+                continue
             for cmd in sel["commands"]:
                 info = admin.execute_command("COMMAND", "INFO", cmd)
                 raw = info[cmd]["flags"] if isinstance(info, dict) else info[0][2]
@@ -612,6 +632,70 @@ def test_live_selectors_read_their_keys_and_write_nothing(live_server):
             seen += 1
     if server == "sahool-redis-state":
         assert seen, "لا محدِّدَ على خادم الحالة — أرضيّةُ auth لم تعد تُقرأ"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("live_server", ["sahool-redis"], indirect=True)
+def test_live_platform_scheduler_claim_and_release_use_only_the_period_keys(
+    live_server, monkeypatch
+):
+    _, port, admin = live_server
+    name = "sahool-platform"
+    url = _env(_compose()["services"][name])["REDIS_URL"]
+    monkeypatch.setenv("REDIS_URL", url.replace("sahool-redis:6379", f"127.0.0.1:{port}"))
+    scheduler = runpy.run_path(str(ROOT / "services/sahool-platform/api/scheduler.py"))
+    task = "acl-regression"
+    claim_period = scheduler["_claim_period"]
+    settle_period = scheduler["_settle_period"]
+    key = scheduler["_PERIOD_KEY_PREFIX"] + task
+
+    async def verify_period():
+        claim = await claim_period(task, 30)
+        assert isinstance(claim, str)
+        assert await claim_period(task, 30) is False
+        await settle_period(task, 30, "old-owner", ok=False)
+        assert admin.get(key) == claim
+        await settle_period(task, 30, claim, ok=False)
+        assert admin.get(key) is None
+        retry = await claim_period(task, 30)
+        assert isinstance(retry, str)
+        await settle_period(task, 30, retry, ok=True)
+        assert admin.get(key) == retry
+        assert admin.pttl(key) > 0
+
+        client = scheduler["_period_redis"]()
+        assert client.set(key, retry, px=1_000)
+        original_pipeline = client.pipeline
+
+        def pipeline_with_owner_change():
+            pipe = original_pipeline()
+            execute = pipe.execute
+
+            def execute_after_owner_change():
+                deadline = time.monotonic() + 2
+                while admin.exists(key) and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                assert client.set(key, "new-owner", nx=True, px=30_000)
+                return execute()
+
+            pipe.execute = execute_after_owner_change
+            return pipe
+
+        with monkeypatch.context() as race:
+            race.setattr(client, "pipeline", pipeline_with_owner_change)
+            await settle_period(task, 30, retry, ok=False)
+        assert admin.get(key) == "new-owner"
+
+    try:
+        asyncio.run(verify_period())
+    finally:
+        scheduler["_period_redis"]().close()
+
+    for other in ("sahool:weather:tile:acl-probe", "sahool:agent:approval:acl-probe"):
+        assert _dryrun(admin, name, "SET", other, "value") != "OK"
+        assert _dryrun(admin, name, "DEL", other) != "OK"
+        assert _dryrun(admin, name, "WATCH", other) != "OK"
+    assert _dryrun(admin, name, "EVAL", "return 1", "1", key) != "OK"
 
 
 @pytest.mark.integration

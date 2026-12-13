@@ -62,7 +62,10 @@
             "setex",
             "incr",
             "expire",
-            "ttl"
+            "ttl",
+            "multi",
+            "exec",
+            "unwatch"
           ],
           "keys": [
             "sahool:ratelimit:*",
@@ -70,7 +73,80 @@
             "sahool:weather:rate:*"
           ],
           "channels": [],
+          "selectors": [
+            {
+              "commands": [
+                "set",
+                "watch",
+                "get",
+                "del"
+              ],
+              "keys": [
+                "sahool:scheduler:period:*"
+              ]
+            }
+          ],
           "evidence": [
+            {
+              "path": "services/sahool-platform/api/scheduler.py",
+              "line": 46,
+              "needle": "_PERIOD_KEY_PREFIX = \"sahool:scheduler:period:\"",
+              "why": "scheduler period key family"
+            },
+            {
+              "path": "services/sahool-platform/api/scheduler.py",
+              "line": 55,
+              "needle": "url = os.getenv(\"REDIS_URL\", \"\")",
+              "why": "scheduler uses the platform cache ACL identity"
+            },
+            {
+              "path": "services/sahool-platform/api/scheduler.py",
+              "line": 88,
+              "needle": "nx=True",
+              "why": "SET with NX and PX claims a period across replicas"
+            },
+            {
+              "path": "services/sahool-platform/api/scheduler.py",
+              "line": 124,
+              "needle": "asyncio.to_thread(client.set, key, token, px=_period_ttl_ms(period_seconds))",
+              "why": "SET with PX renews the period after a successful run"
+            },
+            {
+              "path": "services/sahool-platform/api/scheduler.py",
+              "line": 102,
+              "needle": "pipe.watch(key)",
+              "why": "WATCH guards a read and delete against ownership changes"
+            },
+            {
+              "path": "services/sahool-platform/api/scheduler.py",
+              "line": 104,
+              "needle": "pipe.get(key)",
+              "why": "GET compares the current reservation token"
+            },
+            {
+              "path": "services/sahool-platform/api/scheduler.py",
+              "line": 106,
+              "needle": "pipe.multi()",
+              "why": "MULTI starts the conditional delete transaction"
+            },
+            {
+              "path": "services/sahool-platform/api/scheduler.py",
+              "line": 107,
+              "needle": "pipe.delete(key)",
+              "why": "DEL removes the failed owner's reservation"
+            },
+            {
+              "path": "services/sahool-platform/api/scheduler.py",
+              "line": 109,
+              "needle": "pipe.execute()",
+              "why": "EXEC applies the delete only while the watch holds"
+            },
+            {
+              "path": "services/sahool-platform/api/scheduler.py",
+              "line": 103,
+              "needle": "# The pipeline context unwatches automatically",
+              "why": "UNWATCH clears the watch if the owner changed"
+            },
             {
               "path": "services/sahool-platform/api/main.py",
               "line": 684,

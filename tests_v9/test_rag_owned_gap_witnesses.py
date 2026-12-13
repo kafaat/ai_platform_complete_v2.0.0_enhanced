@@ -200,7 +200,7 @@ def test_rag11_empty_collection_search_stays_outage_shaped_503(rag, monkeypatch)
     with pytest.raises(Exception) as exc:
         asyncio.run(rag.search(req, x_tenant_id="tenant-a"))
     assert exc.value.status_code == 503, (exc.value.status_code, exc.value.detail)
-    assert "corpus is empty" in exc.value.detail, exc.value.detail
+    assert exc.value.detail == {"code": "RAG_CORPUS_UNINITIALIZED", "message": "corpus is empty"}
 
 
 def test_rag11_quarantine_plus_noncanonical_stays_503(rag):

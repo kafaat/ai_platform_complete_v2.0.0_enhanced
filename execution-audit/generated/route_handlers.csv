@@ -569,7 +569,7 @@ sahool-platform,POST,/api/v1/farms,create_farm,services/sahool-platform/api/rout
 sahool-platform,GET,/api/v1/farms,list_farms,services/sahool-platform/api/routers/farms.py,105
 sahool-platform,GET,/api/v1/farms/{farm_id}/fields,list_farm_fields,services/sahool-platform/api/routers/farms.py,140
 sahool-platform,GET,/api/v1/features,get_features,services/sahool-platform/api/routers/features.py,60
-sahool-platform,GET,/api/v1/fields/{field_id}/ai-context-pack,field_ai_context_pack,services/sahool-platform/api/routers/field_ai_context.py,540
+sahool-platform,GET,/api/v1/fields/{field_id}/ai-context-pack,field_ai_context_pack,services/sahool-platform/api/routers/field_ai_context.py,578
 sahool-platform,GET,/api/v1/fields/{field_id}/data-completeness,field_data_completeness,services/sahool-platform/api/routers/field_completeness.py,52
 sahool-platform,POST,/api/v1/field-intelligence/analyze,field_intelligence_analyze,services/sahool-platform/api/routers/field_intelligence.py,529
 sahool-platform,GET,/api/v1/field-intelligence/analyze/jobs/{job_id},field_intelligence_analyze_job_status,services/sahool-platform/api/routers/field_intelligence.py,584
@@ -588,11 +588,11 @@ sahool-platform,GET,/api/v1/fields/{field_id}/twin,get_field_twin,services/sahoo
 sahool-platform,GET,/api/v1/fields/{field_id}/available-dates,field_imagery_available_dates_facade,services/sahool-platform/api/routers/field_workspace_imagery.py,47
 sahool-platform,GET,/api/v1/fields/{field_id}/imagery/timeline,field_imagery_timeline_facade,services/sahool-platform/api/routers/field_workspace_imagery.py,83
 sahool-platform,GET,/api/v1/fields/{field_id}/unified-timeline,field_unified_timeline_facade,services/sahool-platform/api/routers/field_workspace_timeline.py,30
-sahool-platform,GET,/api/v1/fields/{field_id}/weather/thermal-stress,field_weather_thermal_stress,services/sahool-platform/api/routers/field_workspace_weather.py,177
-sahool-platform,GET,/api/v1/fields/{field_id}/weather/crop-stress,field_weather_crop_stress,services/sahool-platform/api/routers/field_workspace_weather.py,212
-sahool-platform,GET,/api/v1/fields/{field_id}/weather/operation-windows,field_weather_operation_windows,services/sahool-platform/api/routers/field_workspace_weather.py,279
-sahool-platform,GET,/api/v1/fields/{field_id}/weather/irrigation-advice,field_irrigation_advice_facade,services/sahool-platform/api/routers/field_workspace_weather.py,349
-sahool-platform,GET,/api/v1/fields/{field_id}/weather/disease-risk,field_disease_risk_facade,services/sahool-platform/api/routers/field_workspace_weather.py,424
+sahool-platform,GET,/api/v1/fields/{field_id}/weather/thermal-stress,field_weather_thermal_stress,services/sahool-platform/api/routers/field_workspace_weather.py,180
+sahool-platform,GET,/api/v1/fields/{field_id}/weather/crop-stress,field_weather_crop_stress,services/sahool-platform/api/routers/field_workspace_weather.py,215
+sahool-platform,GET,/api/v1/fields/{field_id}/weather/operation-windows,field_weather_operation_windows,services/sahool-platform/api/routers/field_workspace_weather.py,282
+sahool-platform,GET,/api/v1/fields/{field_id}/weather/irrigation-advice,field_irrigation_advice_facade,services/sahool-platform/api/routers/field_workspace_weather.py,409
+sahool-platform,GET,/api/v1/fields/{field_id}/weather/disease-risk,field_disease_risk_facade,services/sahool-platform/api/routers/field_workspace_weather.py,484
 sahool-platform,GET,/api/v1/fields,list_fields,services/sahool-platform/api/routers/fields.py,505
 sahool-platform,POST,/api/v1/fields,create_field,services/sahool-platform/api/routers/fields.py,523
 sahool-platform,POST,/api/v1/fields/import,import_field,services/sahool-platform/api/routers/fields.py,548

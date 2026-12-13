@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 623
   },
-  "inventory_sha256": "9dbe8ccf09f05a45c57b1a893820a6b2eeb77f85efc678b1353a39ae47cc5b9f",
+  "inventory_sha256": "127b23c64124c76511dae820db02cded1f1bcf9416f4918bd43c1b7e3773a41b",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "5f76371a81d64199fac1416592795db8ea442bbf07fdc3b3c9718b5e71aa2c71"
+    "policy_sha256": "dcb5a1289e9142b454676a620cbdb557b05136bb9b623c17e2c2e087ad5e4457"
   },
   "routes": [
     {
@@ -1066,7 +1066,7 @@
     {
       "classification": "domain",
       "function": "field_ai_context_pack",
-      "line": 539,
+      "line": 577,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/ai-context-pack",
       "source": "api/routers/field_ai_context.py"
@@ -1378,7 +1378,7 @@
     {
       "classification": "domain",
       "function": "field_weather_crop_stress",
-      "line": 211,
+      "line": 214,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/weather/crop-stress",
       "source": "api/routers/field_workspace_weather.py"
@@ -1386,7 +1386,7 @@
     {
       "classification": "domain",
       "function": "field_disease_risk_facade",
-      "line": 423,
+      "line": 483,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/weather/disease-risk",
       "source": "api/routers/field_workspace_weather.py"
@@ -1394,7 +1394,7 @@
     {
       "classification": "domain",
       "function": "field_irrigation_advice_facade",
-      "line": 348,
+      "line": 408,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/weather/irrigation-advice",
       "source": "api/routers/field_workspace_weather.py"
@@ -1402,7 +1402,7 @@
     {
       "classification": "domain",
       "function": "field_weather_operation_windows",
-      "line": 278,
+      "line": 281,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/weather/operation-windows",
       "source": "api/routers/field_workspace_weather.py"
@@ -1410,7 +1410,7 @@
     {
       "classification": "domain",
       "function": "field_weather_thermal_stress",
-      "line": 176,
+      "line": 179,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/weather/thermal-stress",
       "source": "api/routers/field_workspace_weather.py"

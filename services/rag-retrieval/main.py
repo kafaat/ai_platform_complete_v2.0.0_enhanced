@@ -444,6 +444,11 @@ async def search(req: SearchRequest, x_tenant_id: str = Depends(_search_identity
 # distinct 424 + stable reason code lets callers (ai_agronomist) degrade to
 # ``rag_available: false`` instead of reporting the whole advisory request as failed.
 TENANT_CORPUS_EMPTY = "TENANT_CORPUS_EMPTY"
+RAG_CORPUS_UNINITIALIZED = "RAG_CORPUS_UNINITIALIZED"
+
+
+class CorpusCollectionUninitialized(ValueError):
+    """The successfully read collection contains zero indexed points."""
 
 
 class CorpusHasNoReadableContent(ValueError):
@@ -477,11 +482,21 @@ def _readiness_error(report: dict[str, Any], problems: list[str]) -> ValueError:
     """W0-02: a well-formed, non-empty collection whose only fault is that no point is
     active readable content (default compose: every seed sits in ``__seed_quarantine__``)
     is typed, so search can answer 424 TENANT_CORPUS_EMPTY instead of an outage-shaped
-    503. It is still a ValueError, so /readyz stays NOT_READY. An empty collection or any
-    other problem stays a generic ValueError (503)."""
+    503. It is still a ValueError, so /readyz stays NOT_READY. An empty collection
+    with a verified zero count keeps 503 and carries its own search reason."""
     message = " · ".join(problems)
     if _no_readable_content_only(report, problems):
         return CorpusHasNoReadableContent(message)
+    # The caller already proved exact Qdrant count/scroll agreement and rejected
+    # malformed points. A measured empty identity is different from failed I/O.
+    identity = report.get("corpus_identity")
+    if (
+        isinstance(identity, dict)
+        and identity.get("id_set_digest")
+        and report.get("total_points") == identity.get("point_count") == 0
+        and report.get("serving_chunks_by_tenant") == {}
+    ):
+        return CorpusCollectionUninitialized(message)
     return ValueError(message)
 
 
@@ -504,6 +519,10 @@ def _search_blocking(req: SearchRequest, tenant_id: str) -> dict[str, Any]:
             # No tenant (and no __global__) has readable content, so neither does this
             # one: the default-compose state where all seeds are quarantined.
             raise _tenant_corpus_empty() from exc
+        except CorpusCollectionUninitialized as exc:
+            raise HTTPException(
+                503, {"code": RAG_CORPUS_UNINITIALIZED, "message": "corpus is empty"}
+            ) from exc
         except _RETRIEVAL_UNAVAILABLE_ERRORS as exc:
             raise HTTPException(503, "rag_retrieval_unavailable") from exc
         except Exception as exc:  # noqa: BLE001

@@ -1180,7 +1180,7 @@
     },
     {
       "kind": "router",
-      "line": 34,
+      "line": 35,
       "module": "services.sahool-platform.api.routers.field_ai_context",
       "node_id": "services.sahool-platform.api.routers.field_ai_context:router",
       "route_count": 1,
@@ -1270,7 +1270,7 @@
     },
     {
       "kind": "router",
-      "line": 28,
+      "line": 29,
       "module": "services.sahool-platform.api.routers.field_workspace_weather",
       "node_id": "services.sahool-platform.api.routers.field_workspace_weather:router",
       "route_count": 5,
@@ -3297,7 +3297,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "a2d9608b000880726fc632f5bb2979df4f0bbb8d8f60d4c506416e855c64c11a",
+  "inventory_sha256": "0cffee39d4e458c2128641844c7b4e5bba7731f3ae455146f536eee0bc0fd9a2",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -4303,7 +4303,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 34,
+      "line": 35,
       "module": "services.sahool-platform.api.routers.field_ai_context",
       "node_id": "services.sahool-platform.api.routers.field_ai_context:router",
       "route_count": 1,
@@ -4403,7 +4403,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 28,
+      "line": 29,
       "module": "services.sahool-platform.api.routers.field_workspace_weather",
       "node_id": "services.sahool-platform.api.routers.field_workspace_weather:router",
       "route_count": 5,

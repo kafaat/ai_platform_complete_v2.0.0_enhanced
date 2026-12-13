@@ -1043,6 +1043,7 @@ def apply_final_context_budget(
     # Source records stay intact until the byte budget can report omissions.
     for section in ("imagery_timeline", "weather_history", "approved_soil_lab"):
         payload[section] = _redact_value("", payload.get(section) or {}, limit_lists=False)
+    operation_windows = payload.pop("operation_windows", None)
     payload["active_season"] = (
         redact_context(payload.get("active_season")) if payload.get("active_season") else None
     )
@@ -1188,6 +1189,18 @@ def apply_final_context_budget(
 
     if budget["trimmed"] and payload["imagery_timeline"] is imagery:
         _compact_imagery_dates(imagery, histories, size)
+
+    # New optional owner evidence can use only space left by the existing pack.
+    if operation_windows:
+        payload["operation_windows"] = redact_context(operation_windows)
+        if size() > _CONTEXT_MAX_BYTES:
+            payload["operation_windows"] = {
+                "available": False,
+                "reason": "operation_windows_omitted_by_budget",
+                "warning_ar": "قُلّصت نوافذ العمليات لتلائم ميزانية سياق الحقل.",
+            }
+            if size() > _CONTEXT_MAX_BYTES:
+                payload.pop("operation_windows")
 
     # A huge policy envelope or uncompressible provenance must fail closed.
     # Never return an oversized pack with an apparently successful budget claim.

@@ -216,6 +216,12 @@ def test_chat_preserves_spectral_evidence_under_provider_policy(monkeypatch, pro
     [
         (_corpus_empty, "TENANT_CORPUS_EMPTY"),
         (
+            lambda: httpx.Response(
+                503, json={"detail": {"code": "RAG_CORPUS_UNINITIALIZED", "message": _SECRET}}
+            ),
+            "RAG_CORPUS_UNINITIALIZED",
+        ),
+        (
             lambda: httpx.Response(503, json={"detail": "rag_retrieval_unavailable"}),
             "rag_retrieval_unavailable",
         ),

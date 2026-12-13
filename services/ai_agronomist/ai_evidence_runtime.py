@@ -172,7 +172,9 @@ def _platform_tenant_headers(tenant_id: str, method: str, path: str) -> dict[str
 _RAG_DEGRADABLE_STATUSES = frozenset({424, 503})
 # Only these upstream codes are echoed; anything else (raw bodies, stack text) is never
 # reflected and is replaced by a status-derived code.
-_RAG_UNAVAILABLE_REASON_CODES = frozenset({"TENANT_CORPUS_EMPTY", "rag_retrieval_unavailable"})
+_RAG_UNAVAILABLE_REASON_CODES = frozenset(
+    {"TENANT_CORPUS_EMPTY", "RAG_CORPUS_UNINITIALIZED", "rag_retrieval_unavailable"}
+)
 
 
 def _rag_unavailable(resp: httpx.Response) -> dict[str, Any]:

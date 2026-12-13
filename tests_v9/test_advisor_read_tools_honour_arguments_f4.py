@@ -255,6 +255,30 @@ def test_operation_windows_supplied_by_the_owner_are_returned():
     assert answer == {"field_id": FIELD, "available": True, "operation_windows": block}
 
 
+@pytest.mark.parametrize(
+    "block",
+    [
+        {"windows": []},
+        {"field_id": FIELD, "windows": [{}]},
+        {"comment": "arbitrary text"},
+        {"spray": [{}]},
+        {"available": False, "reason": "weather_owner_timeout"},
+    ],
+)
+def test_operation_windows_owner_unavailable_is_not_a_success(block):
+    answer = _fetcher(operation_windows=block)("get_operation_windows", {"field_id": FIELD})
+    assert answer["available"] is False
+    assert answer["reason"] == "operation_windows_unavailable_from_owner"
+    assert answer["owner_reason"] == block.get("reason")
+    assert "operation_windows" not in answer
+
+
+def test_operation_windows_reject_owner_evidence_for_another_field():
+    fetcher = _fetcher(operation_windows={"field_id": "other-field", "windows": [{}]})
+    with pytest.raises(ValueError, match="operation_windows_field_identity_mismatch"):
+        fetcher("get_operation_windows", {"field_id": FIELD})
+
+
 # ── get_truecolor_scene ─────────────────────────────────────────────────────────────────
 
 

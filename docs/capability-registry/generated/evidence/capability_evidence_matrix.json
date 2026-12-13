@@ -10144,11 +10144,6 @@
         },
         {
           "evidence_type": "unit",
-          "path": "tests_v9/test_field_ai_context_compaction.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "tests_v9/test_field_state_ndvi_enrichment.py",
           "signal": "pytest.mark.unit"
         },
@@ -10341,7 +10336,6 @@
         "tests_v9/test_etc_dual_fresh_ndvi.py",
         "tests_v9/test_etc_dual_router.py",
         "tests_v9/test_evidence_contract_v62_3.py",
-        "tests_v9/test_field_ai_context_compaction.py",
         "tests_v9/test_field_state_ndvi_enrichment.py",
         "tests_v9/test_field_state_unification.py",
         "tests_v9/test_imagery_batch_wait_before_read.py",
@@ -15016,11 +15010,6 @@
       "test_evidence_attribution": [
         {
           "evidence_type": "unit",
-          "path": "services/sahool-platform/tests/test_weather_client_routing_w1_22.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "services/weather-service/tests/test_now_sample_hourly_only_fields_w1_22.py",
           "signal": "filename:test_"
         },
@@ -15037,7 +15026,6 @@
       ],
       "title": "VPD",
       "unit_test_paths": [
-        "services/sahool-platform/tests/test_weather_client_routing_w1_22.py",
         "services/weather-service/tests/test_now_sample_hourly_only_fields_w1_22.py",
         "services/weather-service/tests/test_vpd.py",
         "services/weather-service/tests/test_vpd_agro_product.py"
@@ -15491,7 +15479,17 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_weather_client_routing_w1_22.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_advisor_read_tools_honour_arguments_f4.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_field_ai_context_compaction.py",
           "signal": "pytest.mark.unit"
         }
       ],
@@ -15499,7 +15497,9 @@
       "unit_test_paths": [
         "services/sahool-platform/tests/test_ui24_ui26_workspace_imagery_weather_irrigation_guard.py",
         "services/sahool-platform/tests/test_ui27_backend_facades_guard.py",
-        "tests_v9/test_advisor_read_tools_honour_arguments_f4.py"
+        "services/sahool-platform/tests/test_weather_client_routing_w1_22.py",
+        "tests_v9/test_advisor_read_tools_honour_arguments_f4.py",
+        "tests_v9/test_field_ai_context_compaction.py"
       ]
     },
     {
