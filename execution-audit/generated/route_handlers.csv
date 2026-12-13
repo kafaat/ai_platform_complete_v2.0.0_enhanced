@@ -138,9 +138,9 @@ edge-inference,POST,/v1/sync/trigger,trigger_sync,services/edge-inference/main.p
 edge-inference,GET,/capabilities,capabilities,services/edge-inference/main.py,532
 edge-inference,GET,/metrics,metrics,services/edge-inference/main.py,537
 edge-inference,GET,/readyz,readyz,services/edge-inference/main.py,547
-field-management-service,POST,/internal/scouting-drafts/reviewer-check,check_scouting_draft_reviewer,services/field-management-service/fm_scouting_drafts.py,281
-field-management-service,POST,/requests,request_scouting_draft,services/field-management-service/fm_scouting_drafts.py,301
-field-management-service,POST,/{approval_id}/persist,persist_scouting_draft,services/field-management-service/fm_scouting_drafts.py,338
+field-management-service,POST,/internal/scouting-drafts/reviewer-check,check_scouting_draft_reviewer,services/field-management-service/fm_scouting_drafts.py,304
+field-management-service,POST,/requests,request_scouting_draft,services/field-management-service/fm_scouting_drafts.py,324
+field-management-service,POST,/{approval_id}/persist,persist_scouting_draft,services/field-management-service/fm_scouting_drafts.py,364
 field-management-service,POST,/farm-book/entries/{entry_id}/task,link_existing_expense,services/field-management-service/fm_task_costs.py,88
 field-management-service,GET,/tasks/{task_id}/cost-trace,task_cost_trace,services/field-management-service/fm_task_costs.py,147
 field-management-service,GET,/fields/{field_id}/inspection-assignees,list_inspection_assignees,services/field-management-service/fm_task_inspection.py,370

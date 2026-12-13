@@ -75,7 +75,7 @@
     "service": "field-management-service",
     "domain": "Unclassified / Support",
     "python_files": 14,
-    "python_loc": 3937,
+    "python_loc": 3960,
     "tests": 4,
     "routes": 27,
     "main": "services/field-management-service/main.py",

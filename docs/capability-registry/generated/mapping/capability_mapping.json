@@ -15,25 +15,25 @@
     "capabilities_mapped": 78,
     "capabilities_unmapped": 3,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8100,
+    "files_scanned": 8101,
     "files_by_kind": {
       "backend": 1340,
       "database": 390,
       "governance": 92,
       "mobile": 427,
       "other": 2305,
-      "tests": 2930,
+      "tests": 2931,
       "web": 616
     },
     "unmapped_artifacts": 3869,
-    "ambiguous_artifacts": 280,
+    "ambiguous_artifacts": 281,
     "files_by_reading": {
-      "python_functional": 4448,
+      "python_functional": 4449,
       "raw": 3652
     },
-    "test_dependency_files": 2263,
-    "test_dependency_edges": 6341,
-    "test_dependency_bounded_files": 1325,
+    "test_dependency_files": 2264,
+    "test_dependency_edges": 6344,
+    "test_dependency_bounded_files": 1326,
     "test_dependency_unresolved_relations": 608
   },
   "capabilities": [
@@ -15870,11 +15870,11 @@
           "score": 16
         },
         {
-          "value": "/internal/scouting-drafts/reviewer-check @ services/field-management-service/fm_scouting_drafts.py:280",
+          "value": "/internal/scouting-drafts/reviewer-check @ services/field-management-service/fm_scouting_drafts.py:303",
           "score": 16
         },
         {
-          "value": "/requests @ services/field-management-service/fm_scouting_drafts.py:300",
+          "value": "/requests @ services/field-management-service/fm_scouting_drafts.py:323",
           "score": 16
         },
         {
@@ -15886,7 +15886,7 @@
           "score": 16
         },
         {
-          "value": "/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:337",
+          "value": "/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:363",
           "score": 16
         },
         {
@@ -16815,6 +16815,15 @@
           ]
         },
         {
+          "path": "tests_v9/test_scouting_draft_receipts_rls_live_pg.py",
+          "score": 14,
+          "signals": [
+            "path:Scouting",
+            "content:Scouting",
+            "dedup:Scouting=scouting"
+          ]
+        },
+        {
           "path": "mobile/sahool_app/test/features/scouting/device_photo_path_safety_test.dart",
           "score": 12,
           "signals": [
@@ -16986,7 +16995,7 @@
         "events": 24,
         "web": 6,
         "mobile": 18,
-        "tests": 28,
+        "tests": 29,
         "governance": 0,
         "other_evidence": 6
       },
@@ -27792,6 +27801,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_scouting_draft_receipts_rls_live_pg.py",
+          "score": 14,
+          "signals": [
+            "path:rls",
+            "content:rls"
+          ]
+        },
+        {
           "path": "tests_v9/test_v237_tenant_isolation_live_pg.py",
           "score": 14,
           "signals": [
@@ -29119,7 +29136,7 @@
         "events": 64,
         "web": 0,
         "mobile": 0,
-        "tests": 95,
+        "tests": 96,
         "governance": 0,
         "other_evidence": 95
       },
@@ -57353,6 +57370,29 @@
       ]
     },
     {
+      "path": "tests_v9/test_scouting_draft_receipts_rls_live_pg.py",
+      "kind": "tests",
+      "candidates": [
+        {
+          "capability_id": "SEC-001",
+          "score": 14,
+          "signals": [
+            "path:rls",
+            "content:rls"
+          ]
+        },
+        {
+          "capability_id": "OPS-003",
+          "score": 14,
+          "signals": [
+            "path:Scouting",
+            "content:Scouting",
+            "dedup:Scouting=scouting"
+          ]
+        }
+      ]
+    },
+    {
       "path": "tests_v9/test_service_tenant_assertion.py",
       "kind": "tests",
       "candidates": [
@@ -81995,6 +82035,7 @@
       "test": "tests_v9/test_advisor_scouting_drafts.py",
       "bounded": false,
       "unbounded_reasons": [
+        "reads_repository_data_file",
         "shared_test_helper"
       ],
       "edges": [
@@ -82017,6 +82058,11 @@
           "source": "services/ai_agronomist/scouting_drafts.py",
           "kind": "import",
           "line": 17
+        },
+        {
+          "source": "services/field-management-service/fm_gateway.py",
+          "kind": "import",
+          "line": 678
         },
         {
           "source": "services/field-management-service/fm_scouting_drafts.py",
@@ -105639,6 +105685,24 @@
           "import": "media_api"
         }
       ]
+    },
+    {
+      "test": "tests_v9/test_scouting_draft_receipts_rls_live_pg.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/field-management-service/fm_gateway.py",
+          "kind": "import",
+          "line": 288
+        },
+        {
+          "source": "services/field-management-service/fm_scouting_drafts.py",
+          "kind": "import",
+          "line": 286
+        }
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_scouting_draft_transport.py",

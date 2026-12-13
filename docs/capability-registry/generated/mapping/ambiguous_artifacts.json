@@ -6747,6 +6747,29 @@
     ]
   },
   {
+    "path": "tests_v9/test_scouting_draft_receipts_rls_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SEC-001",
+        "score": 14,
+        "signals": [
+          "path:rls",
+          "content:rls"
+        ]
+      },
+      {
+        "capability_id": "OPS-003",
+        "score": 14,
+        "signals": [
+          "path:Scouting",
+          "content:Scouting",
+          "dedup:Scouting=scouting"
+        ]
+      }
+    ]
+  },
+  {
     "path": "tests_v9/test_service_tenant_assertion.py",
     "kind": "tests",
     "candidates": [
