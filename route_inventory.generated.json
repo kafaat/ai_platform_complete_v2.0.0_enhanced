@@ -1130,7 +1130,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_scouting_drafts.py",
-    "line": 281,
+    "line": 304,
     "method": "POST",
     "path": "/internal/scouting-drafts/reviewer-check",
     "function": "check_scouting_draft_reviewer"
@@ -1138,7 +1138,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_scouting_drafts.py",
-    "line": 301,
+    "line": 324,
     "method": "POST",
     "path": "/internal/field-tasks/scouting-drafts/requests",
     "function": "request_scouting_draft"
@@ -1146,7 +1146,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_scouting_drafts.py",
-    "line": 338,
+    "line": 364,
     "method": "POST",
     "path": "/internal/field-tasks/scouting-drafts/{approval_id}/persist",
     "function": "persist_scouting_draft"

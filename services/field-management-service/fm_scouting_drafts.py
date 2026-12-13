@@ -214,12 +214,33 @@ async def _lock_draft_request(conn, caller: Caller, approval_id: str) -> None:
 
 async def _find_request_receipt(conn, caller: Caller, approval_id: str):
     return await conn.fetchrow(
-        "SELECT input_hash FROM scouting_draft_replay_receipts "
+        "SELECT input_hash, field_id, anomaly_ref, anomaly_version FROM scouting_draft_replay_receipts "
         "WHERE tenant_id=$1::uuid AND requested_by=$2 AND approval_id=$3",
         caller.tenant_id,
         caller.user_id,
         approval_id,
     )
+
+
+async def _stored_draft(
+    conn,
+    caller: Caller,
+    approval_id: str,
+    body: ScoutingDraftRequest,
+    *,
+    input_hash: str | None = None,
+) -> dict[str, Any] | None:
+    receipt = await _find_request_receipt(conn, caller, approval_id)
+    if receipt is None:
+        return None
+    await require_actor(conn, caller, receipt["field_id"], OBSERVATION_RECORD)
+    if (receipt["field_id"], receipt["anomaly_ref"], receipt["anomaly_version"]) != (
+        body.field_id,
+        body.anomaly_ref,
+        body.anomaly_version,
+    ) or (input_hash is not None and receipt["input_hash"] != input_hash):
+        raise HTTPException(409, "idempotency_key_reused_with_different_request")
+    return {"approval_id": approval_id, "status": "resumed", "replayed": True}
 
 
 async def _find_receipt(conn, caller: Caller, approval_id: str):
@@ -268,13 +289,17 @@ async def _persist_receipt(conn, caller: Caller, grant: DraftApprovalGrant):
         # Publish the requester's binding in the same reviewer transaction as the receipt.
         await conn.execute(
             """
-            INSERT INTO scouting_draft_replay_receipts (tenant_id, approval_id, requested_by, input_hash)
-            VALUES ($1, $2, $3, $4)
+            INSERT INTO scouting_draft_replay_receipts (
+                tenant_id, approval_id, requested_by, input_hash, field_id, anomaly_ref, anomaly_version
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7)
             """,
             scope.tenant_id,
             request.approval_id,
             request.requested_by,
             grant.input_hash,
+            scope.field_id,
+            scope.anomaly_ref,
+            scope.anomaly_version,
         )
         return row, False
     winner = await _find_receipt(conn, caller, request.approval_id)
@@ -339,12 +364,19 @@ async def request_scouting_draft(
 ) -> dict[str, Any]:
     assert_drafts_enabled()
     bearer = await verified_draft_bearer(request, caller.tenant_id, caller.user_id, raw_role)
+    approval_id = _approval_id(caller, idempotency_key)
+    # A stored request needs its original body and today's field permission. Its past
+    # season and anomaly were verified before persistence and need no read from their owners.
+    async with _draft_connection(caller) as conn:
+        await _lock_draft_request(conn, caller, approval_id)
+        stored = await _stored_draft(conn, caller, approval_id, body)
+        if stored is not None:
+            return stored
     scope = await _current_scope(
         caller, body.field_id, body.anomaly_ref, bearer, OBSERVATION_RECORD
     )
     if scope.anomaly_version != body.anomaly_version:
         raise HTTPException(409, "scouting_draft_anomaly_version_changed")
-    approval_id = _approval_id(caller, idempotency_key)
     legacy_id = _approval_id(caller, idempotency_key, scope)
     try:
         approval = DraftApprovalRequest(
@@ -356,13 +388,13 @@ async def request_scouting_draft(
         # Serialize the receipt lookup and submission with a reviewer finishing persistence.
         for candidate in sorted((approval_id, legacy_id)):
             await _lock_draft_request(conn, caller, candidate)
-        for candidate in (approval_id, legacy_id):
-            receipt = await _find_request_receipt(conn, caller, candidate)
-            if receipt is not None:
-                bound = approval.model_copy(update={"approval_id": candidate})
-                if receipt["input_hash"] != draft_digest(bound):
-                    raise HTTPException(409, "idempotency_key_reused_with_different_request")
-                return {"approval_id": candidate, "status": "resumed", "replayed": True}
+        stored = await _stored_draft(conn, caller, approval_id, body)
+        if stored is not None:
+            return stored
+        legacy = approval.model_copy(update={"approval_id": legacy_id})
+        stored = await _stored_draft(conn, caller, legacy_id, body, input_hash=draft_digest(legacy))
+        if stored is not None:
+            return stored
         intake = DraftApprovalIntake(request=approval, legacy_approval_id=legacy_id)
         try:
             result = await _advisor_post(DRAFT_APPROVAL_REQUEST_PATH, caller.tenant_id, intake)

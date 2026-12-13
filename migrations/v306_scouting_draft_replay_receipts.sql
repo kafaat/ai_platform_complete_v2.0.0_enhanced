@@ -7,6 +7,9 @@ CREATE TABLE IF NOT EXISTS scouting_draft_replay_receipts (
     approval_id text NOT NULL,
     requested_by text NOT NULL,
     input_hash text NOT NULL,
+    field_id text NOT NULL,
+    anomaly_ref text NOT NULL,
+    anomaly_version bigint NOT NULL,
     PRIMARY KEY (tenant_id, approval_id),
     FOREIGN KEY (tenant_id, approval_id) REFERENCES scouting_task_drafts (tenant_id, approval_id)
 );
@@ -15,8 +18,11 @@ CREATE TABLE IF NOT EXISTS scouting_draft_replay_receipts (
 -- FORCE before any session can see the backfill. Application roles never bypass RLS.
 ALTER TABLE scouting_task_drafts NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE scouting_draft_replay_receipts NO FORCE ROW LEVEL SECURITY;
-INSERT INTO scouting_draft_replay_receipts (tenant_id, approval_id, requested_by, input_hash)
-    SELECT tenant_id, approval_id, requested_by, input_hash FROM scouting_task_drafts
+INSERT INTO scouting_draft_replay_receipts (
+    tenant_id, approval_id, requested_by, input_hash, field_id, anomaly_ref, anomaly_version
+)
+    SELECT tenant_id, approval_id, requested_by, input_hash, field_id, anomaly_ref, anomaly_version
+    FROM scouting_task_drafts
     ON CONFLICT (tenant_id, approval_id) DO NOTHING;
 ALTER TABLE scouting_task_drafts FORCE ROW LEVEL SECURITY;
 
@@ -37,6 +43,9 @@ CREATE POLICY scouting_draft_replay_reviewer ON scouting_draft_replay_receipts A
           AND receipt.approval_id = scouting_draft_replay_receipts.approval_id
           AND receipt.requested_by = scouting_draft_replay_receipts.requested_by
           AND receipt.input_hash = scouting_draft_replay_receipts.input_hash
+          AND receipt.field_id = scouting_draft_replay_receipts.field_id
+          AND receipt.anomaly_ref = scouting_draft_replay_receipts.anomaly_ref
+          AND receipt.anomaly_version = scouting_draft_replay_receipts.anomaly_version
     ));
 REVOKE ALL ON scouting_draft_replay_receipts FROM PUBLIC;
 

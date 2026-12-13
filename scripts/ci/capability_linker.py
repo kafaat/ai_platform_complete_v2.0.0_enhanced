@@ -168,6 +168,7 @@ RULES: dict[str, dict[str, list[str]]] = {
         "services": ["field-management-service"],
         # Keep the owner readback and counterexample witnesses ahead of generic test links.
         "priority_tests": [
+            "tests_v9/test_scouting_draft_receipts_rls_live_pg.py",
             "tests_v9/test_scouting_verification_bridge_live_pg.py",
             "tests_v9/test_scouting_verification_bridge_counterexamples_live_pg.py",
         ],

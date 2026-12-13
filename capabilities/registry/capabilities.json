@@ -4179,8 +4179,8 @@
         "POST /internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id}/deliver @ services/field-management-service/fm_verification.py:525",
         "POST /internal/field-tasks/fields/{field_id}/verification-links/{link_id}/assessments @ services/field-management-service/fm_verification.py:156",
         "POST /internal/field-tasks/scouting @ services/field-management-service/fm_scouting_tasks.py:275",
-        "POST /internal/field-tasks/scouting-drafts/requests @ services/field-management-service/fm_scouting_drafts.py:301",
-        "POST /internal/field-tasks/scouting-drafts/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:338"
+        "POST /internal/field-tasks/scouting-drafts/requests @ services/field-management-service/fm_scouting_drafts.py:324",
+        "POST /internal/field-tasks/scouting-drafts/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:364"
       ],
       "ui_consumers": [],
       "mobile_consumers": [
@@ -4381,13 +4381,13 @@
         "POST /internal/field-forms/versions/{version_id}/publish @ services/scout-ingest-service/field_forms_api.py:278",
         "POST /internal/field-forms/versions/{version_id}/retire @ services/scout-ingest-service/field_forms_api.py:328",
         "POST /internal/field-tasks/scouting @ services/field-management-service/fm_scouting_tasks.py:275",
-        "POST /internal/field-tasks/scouting-drafts/requests @ services/field-management-service/fm_scouting_drafts.py:301",
-        "POST /internal/field-tasks/scouting-drafts/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:338",
+        "POST /internal/field-tasks/scouting-drafts/requests @ services/field-management-service/fm_scouting_drafts.py:324",
+        "POST /internal/field-tasks/scouting-drafts/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:364",
         "POST /internal/ingest/submissions/kobo @ services/scout-ingest-service/main.py:403",
         "POST /internal/ingest/submissions/odk @ services/scout-ingest-service/main.py:394",
         "POST /internal/scouting-drafts/approval-claims @ services/ai_agronomist/scouting_drafts.py:302",
         "POST /internal/scouting-drafts/approval-requests @ services/ai_agronomist/scouting_drafts.py:287",
-        "POST /internal/scouting-drafts/reviewer-check @ services/field-management-service/fm_scouting_drafts.py:281",
+        "POST /internal/scouting-drafts/reviewer-check @ services/field-management-service/fm_scouting_drafts.py:304",
         "POST /internal/scouting-media/admin/credential-events @ services/scout-ingest-service/grants_admin_api.py:586",
         "POST /internal/scouting-media/admin/fields/{field_id}/grants @ services/scout-ingest-service/grants_admin_api.py:349",
         "POST /internal/scouting-media/admin/fields/{field_id}/grants/{grant_id}/revoke @ services/scout-ingest-service/grants_admin_api.py:440",
@@ -4437,13 +4437,15 @@
         "tests_v9/test_scout_photo_ledgers_contract.py",
         "tests_v9/test_scout_photo_mobile_wiring_contract.py",
         "tests_v9/test_scout_photo_season_link_contract.py",
-        "tests_v9/test_scouting_draft_transport.py",
-        "tests_v9/test_scouting_pins_persistence.py"
+        "tests_v9/test_scouting_draft_receipts_rls_live_pg.py",
+        "tests_v9/test_scouting_draft_transport.py"
       ],
       "runtime": {
         "metrics": [],
         "traces": [],
-        "receipts": [],
+        "receipts": [
+          "receipt:test:tests_v9/test_scouting_draft_receipts_rls_live_pg.py"
+        ],
         "audit_events": []
       },
       "evidence": [
@@ -4498,7 +4500,7 @@
       },
       "evidence_truncated": {
         "apis": 14,
-        "tests": 2
+        "tests": 3
       }
     },
     {
@@ -5129,7 +5131,7 @@
         "POST /api/v1/learning/promotion-decisions @ services/sahool-platform/api/routers/decision_review.py:676",
         "POST /api/v1/outcomes/{outcome_id}/learning-attribution @ services/sahool-platform/api/routers/decision_review.py:515",
         "POST /internal/field-tasks/fields/{field_id}/verification-links/{link_id}/assessments @ services/field-management-service/fm_verification.py:156",
-        "POST /internal/field-tasks/scouting-drafts/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:338",
+        "POST /internal/field-tasks/scouting-drafts/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:364",
         "POST /internal/scouting-drafts/approval-claims @ services/ai_agronomist/scouting_drafts.py:302",
         "POST /internal/scouting-drafts/approval-requests @ services/ai_agronomist/scouting_drafts.py:287",
         "POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/human-review-events @ services/scout-ingest-service/human_review_api.py:169",
@@ -5913,7 +5915,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 9
+        "tests": 10
       }
     },
     {

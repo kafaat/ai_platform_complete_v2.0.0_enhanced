@@ -12,8 +12,8 @@
 - Mapped: **78**
 - Unmapped: **3**
 - Multi-dimensional mappings: **47**
-- Files scanned: **8100**
-- Ambiguous artifacts queued: **280**
+- Files scanned: **8101**
+- Ambiguous artifacts queued: **281**
 - Unmapped artifacts queued: **3869**
 
 ## Capability coverage
@@ -58,7 +58,7 @@
 | IRR-010 | irrigation | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | OPS-001 | operations | 0 | 0 | 20 | 9 | 0 | 1 | 4 | 4 |
 | OPS-002 | operations | 4 | 9 | 6 | 4 | 1 | 0 | 8 | 6 |
-| OPS-003 | operations | 16 | 53 | 55 | 24 | 6 | 18 | 28 | 7 |
+| OPS-003 | operations | 16 | 53 | 55 | 24 | 6 | 18 | 29 | 7 |
 | OPS-004 | operations | 3 | 12 | 14 | 12 | 0 | 21 | 28 | 6 |
 | OPS-005 | operations | 2 | 2 | 9 | 14 | 1 | 13 | 12 | 7 |
 | OPS-006 | operations | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
@@ -78,7 +78,7 @@
 | SAT-007 | satellite | 1 | 1 | 0 | 0 | 0 | 0 | 3 | 3 |
 | SAT-008 | satellite | 3 | 1 | 7 | 4 | 0 | 0 | 6 | 5 |
 | SAT-009 | satellite | 12 | 52 | 0 | 11 | 2 | 1 | 29 | 6 |
-| SEC-001 | security | 17 | 19 | 100 | 64 | 0 | 0 | 95 | 5 |
+| SEC-001 | security | 17 | 19 | 100 | 64 | 0 | 0 | 96 | 5 |
 | SEC-002 | security | 3 | 0 | 0 | 4 | 0 | 0 | 5 | 3 |
 | SEC-003 | security | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | SEC-004 | security | 6 | 9 | 19 | 1 | 5 | 5 | 15 | 7 |

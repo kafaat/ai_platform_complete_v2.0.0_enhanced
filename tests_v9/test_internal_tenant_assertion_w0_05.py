@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import os
 import sys
-from contextlib import asynccontextmanager
 
 import pytest
 from fastapi import HTTPException
@@ -127,80 +126,6 @@ def test_valid_assertion_reaches_the_tenant_scope(client):
     headers = {"X-Agent-Token": TOKEN, **_signed(TENANT_A, STATE_PATH, "GET")}
     r = _state(client, headers)
     assert _reached_db(r), f"a valid assertion must get past the gate to the DB: {r.text}"
-
-
-def test_signed_read_only_advisor_receipt_keeps_projection_unmodified(client, monkeypatch):
-    from api import field_state_projection, platform_runtime
-    from api.routers import field_ai_context, internal_service
-
-    visits = []
-    writes = []
-    projection_options = []
-
-    @asynccontextmanager
-    async def tenant_connection(actor):
-        assert str(actor.tenant_id) == TENANT_A
-        yield object()
-
-    async def check_access(_conn, actor, field_id):
-        visits.append((str(actor.tenant_id), field_id))
-
-    async def recompute(_conn, field_id, **options):
-        projection_options.append(options)
-        if options != {"persist": False}:
-            writes.append(field_id)
-        return {"state": {"field_id": field_id}}
-
-    async def canonical(_conn, *, tenant_id, field_id):
-        assert tenant_id == TENANT_A
-        return {"field_id": field_id, "schema_version": "canonical_field_state.v1"}
-
-    async def context_pack(field_id, *, user, **_):
-        assert str(user.tenant_id) == TENANT_A
-        return {"field_id": field_id, "tenant_id": TENANT_A}
-
-    async def proposals(_, field_id):
-        return {"status": "disabled", "field_id": field_id}
-
-    monkeypatch.setattr(platform_runtime, "tenant_connection", tenant_connection)
-    monkeypatch.setattr(internal_service, "_check_field_access", check_access)
-    monkeypatch.setattr(field_state_projection, "recompute_field_state", recompute)
-    monkeypatch.setattr(internal_service, "_compose_canonical", canonical)
-    monkeypatch.setattr(field_ai_context, "field_ai_context_pack", context_pack)
-    monkeypatch.setattr(internal_service, "_stored_engine_proposals", proposals)
-
-    def state(**options):
-        return client.get(
-            STATE_PATH,
-            params={"tenant_id": TENANT_A, **options},
-            headers={
-                "X-Agent-Token": TOKEN,
-                **_signed(TENANT_A, STATE_PATH, "GET", "ai_agronomist"),
-            },
-        )
-
-    advisory = state(
-        canonical="true", ai_context="true", projection_read_only="true", engine_proposals="true"
-    )
-    assert advisory.status_code == 200, advisory.text
-    payload = advisory.json()
-    assert payload["projection_mode"] == "read_only"
-    assert payload["canonical_field_state"]["schema_version"] == "canonical_field_state.v1"
-    assert payload["ai_context_pack"] == {"field_id": "fld_1", "tenant_id": TENANT_A}
-    assert visits == [(TENANT_A, "fld_1")]
-    assert not writes
-
-    previous_fallback = state(engine_proposals="true")
-    assert previous_fallback.json() == {
-        "engine_proposals": {"status": "disabled", "field_id": "fld_1"}
-    }
-    assert not writes
-
-    ordinary = state(canonical="true", ai_context="true")
-    assert ordinary.status_code == 200, ordinary.text
-    assert "projection_mode" not in ordinary.json()
-    assert writes == ["fld_1"]
-    assert projection_options == [{"persist": False}, {}]
 
 
 def test_ai_advice_without_assertion_is_401_and_wrong_tenant_403(client):

@@ -140,9 +140,9 @@ edge-inference,services/edge-inference/main.py,500,POST,/v1/sync/trigger,trigger
 edge-inference,services/edge-inference/main.py,532,GET,/capabilities,capabilities
 edge-inference,services/edge-inference/main.py,537,GET,/metrics,metrics
 edge-inference,services/edge-inference/main.py,547,GET,/readyz,readyz
-field-management-service,services/field-management-service/fm_scouting_drafts.py,281,POST,/internal/scouting-drafts/reviewer-check,check_scouting_draft_reviewer
-field-management-service,services/field-management-service/fm_scouting_drafts.py,301,POST,/internal/field-tasks/scouting-drafts/requests,request_scouting_draft
-field-management-service,services/field-management-service/fm_scouting_drafts.py,338,POST,/internal/field-tasks/scouting-drafts/{approval_id}/persist,persist_scouting_draft
+field-management-service,services/field-management-service/fm_scouting_drafts.py,304,POST,/internal/scouting-drafts/reviewer-check,check_scouting_draft_reviewer
+field-management-service,services/field-management-service/fm_scouting_drafts.py,324,POST,/internal/field-tasks/scouting-drafts/requests,request_scouting_draft
+field-management-service,services/field-management-service/fm_scouting_drafts.py,364,POST,/internal/field-tasks/scouting-drafts/{approval_id}/persist,persist_scouting_draft
 field-management-service,services/field-management-service/fm_scouting_tasks.py,275,POST,/internal/field-tasks/scouting,create_scouting_task
 field-management-service,services/field-management-service/fm_scouting_tasks.py,323,GET,/internal/field-tasks/scouting,list_scouting_tasks
 field-management-service,services/field-management-service/fm_task_costs.py,88,POST,/internal/field-tasks/farm-book/entries/{entry_id}/task,link_existing_expense
