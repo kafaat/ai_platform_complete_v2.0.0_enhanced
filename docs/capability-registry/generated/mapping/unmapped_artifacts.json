@@ -14796,6 +14796,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_soil_service_tests_are_wired.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_soil_water.py",
     "kind": "tests"
   },

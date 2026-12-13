@@ -15,24 +15,24 @@
     "capabilities_mapped": 78,
     "capabilities_unmapped": 3,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8085,
+    "files_scanned": 8086,
     "files_by_kind": {
       "backend": 1337,
       "database": 388,
       "governance": 92,
       "mobile": 427,
       "other": 2302,
-      "tests": 2923,
+      "tests": 2924,
       "web": 616
     },
-    "unmapped_artifacts": 3866,
+    "unmapped_artifacts": 3867,
     "ambiguous_artifacts": 278,
     "files_by_reading": {
-      "python_functional": 4436,
+      "python_functional": 4437,
       "raw": 3649
     },
-    "test_dependency_files": 2255,
-    "test_dependency_edges": 6294,
+    "test_dependency_files": 2256,
+    "test_dependency_edges": 6295,
     "test_dependency_bounded_files": 1321,
     "test_dependency_unresolved_relations": 604
   },
@@ -31456,11 +31456,11 @@
           "score": 8
         },
         {
-          "value": "public.soil_observations @ services/soil-service/soil_store.py:553",
+          "value": "public.soil_observations @ services/soil-service/soil_store.py:558",
           "score": 8
         },
         {
-          "value": "public.soil_profile_snapshots @ services/soil-service/soil_store.py:554",
+          "value": "public.soil_profile_snapshots @ services/soil-service/soil_store.py:559",
           "score": 8
         },
         {
@@ -31496,7 +31496,7 @@
           "score": 8
         },
         {
-          "value": "soil-profile.v1 @ services/soil-service/soil_store.py:591",
+          "value": "soil-profile.v1 @ services/soil-service/soil_store.py:596",
           "score": 8
         },
         {
@@ -49645,6 +49645,10 @@
     },
     {
       "path": "tests_v9/test_soil_script_entrypoint.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_soil_service_tests_are_wired.py",
       "kind": "tests"
     },
     {
@@ -76949,17 +76953,17 @@
         {
           "source": "services/soil-service/evidence_adapters.py",
           "kind": "import",
-          "line": 286
+          "line": 298
         },
         {
           "source": "services/soil-service/main.py",
           "kind": "loader",
-          "line": 151
+          "line": 163
         },
         {
           "source": "services/soil-service/main.py",
           "kind": "source_read",
-          "line": 151
+          "line": 163
         },
         {
           "source": "services/soil-service/soil_store.py",
@@ -106509,6 +106513,22 @@
           "call": "spec_from_file_location"
         }
       ]
+    },
+    {
+      "test": "tests_v9/test_soil_service_tests_are_wired.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "services/soil-service/test_soil_canonical_duplicate_identity.py",
+          "kind": "source_read",
+          "line": 48
+        }
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_soil_water.py",

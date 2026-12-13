@@ -41705,7 +41705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8aabf257a1e10242f59f5f3e7e2aca2c0677623f0414c69654d7755b6325f6c6"
+          "content": "6525ec7ae7e7d93dd3376e5de50ef04a1bc21e48d3d6f7a1db8eba6890849f8a"
         }
       ],
       "name": "services/soil-service/soil_store.py",
@@ -41865,7 +41865,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "78feafc5ce487b7b937a8135007c42668f8c7114eaaef5c74c3c506b2d40a399"
+          "content": "c4b2681ec5b6451308de00317f608f69d9913d5f70d212f3f514b2bc27ea28bc"
         }
       ],
       "name": "services/soil-service/test_soil_canonical_duplicate_identity.py",
@@ -41975,7 +41975,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cedf4ef2818d8311c60d02fb738024777e6f62e4c5cfbe465b580210ba85f9b9"
+          "content": "8bfa7ba8feb0bee830c31975ddefbe6dca06109b2d77c2c5a5217e3590c2174f"
         }
       ],
       "name": "services/soil-service/test_soil_p1_spatial_ingest.py",
