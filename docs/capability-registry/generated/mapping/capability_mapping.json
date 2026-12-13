@@ -16046,11 +16046,11 @@
           "score": 8
         },
         {
-          "value": "/v1/chat @ services/ai_agronomist/main.py:586",
+          "value": "/v1/chat @ services/ai_agronomist/main.py:566",
           "score": 8
         },
         {
-          "value": "/v1/explain @ services/ai_agronomist/main.py:606",
+          "value": "/v1/explain @ services/ai_agronomist/main.py:586",
           "score": 8
         },
         {
@@ -16058,11 +16058,11 @@
           "score": 8
         },
         {
-          "value": "/v1/query @ services/ai_agronomist/main.py:566",
+          "value": "/v1/query @ services/ai_agronomist/main.py:546",
           "score": 8
         },
         {
-          "value": "/v1/recommend @ services/ai_agronomist/main.py:626",
+          "value": "/v1/recommend @ services/ai_agronomist/main.py:606",
           "score": 8
         }
       ],
@@ -16451,7 +16451,7 @@
           "score": 8
         },
         {
-          "value": "sahool.advisor.response_not_retained @ services/ai_agronomist/agent_stores.py:442",
+          "value": "sahool.advisor.response_not_retained @ services/ai_agronomist/agent_stores.py:460",
           "score": 8
         },
         {
