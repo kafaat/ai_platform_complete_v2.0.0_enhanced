@@ -1036,7 +1036,8 @@ async def test_weather_energy_join_requires_contiguous_horizon(monkeypatch, offs
                 "net_crop_demand_mm": 0.25,
                 "content_digest": D,
             }
-            for hour in hours
+            # Keep the weather product unique: this test isolates the energy sequence.
+            for hour in dict.fromkeys(hours)
         ],
     }
     windows = [
