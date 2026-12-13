@@ -34,6 +34,7 @@ from shared.contracts.remote_sensing.scouting_draft import (
     Digest,
     DraftApprovalClaim,
     DraftApprovalGrant,
+    DraftApprovalIntake,
     DraftApprovalRequest,
     DraftReviewerCheck,
     DraftScope,
@@ -81,15 +82,16 @@ async def _draft_connection(caller: Caller):
         raise HTTPException(503, "scouting_draft_storage_unavailable") from exc
 
 
-def _approval_id(caller: Caller, idempotency_key: str) -> str:
-    # One key names one approval. The request is left out of the id on purpose: the advisor
-    # stores the request under this id and refuses another one, so a reused key cannot
-    # open a second approval.
-    key_scope = json.dumps(
-        ["scouting-draft:approval-id:v3", caller.tenant_id, caller.user_id, idempotency_key],
-        separators=(",", ":"),
-    )
-    return "apr_" + hashlib.sha256(key_scope.encode()).hexdigest()[:32]
+def _approval_id(
+    caller: Caller, idempotency_key: str, legacy_scope: DraftScope | None = None
+) -> str:
+    key_scope = ["scouting-draft:approval-id:v3", caller.tenant_id, caller.user_id, idempotency_key]
+    if legacy_scope is not None:
+        # The old id can be recovered only for the same owner-verified scope.
+        key_scope[0] = "scouting-draft:approval-id:v2"
+        key_scope.append(draft_digest(legacy_scope))
+    encoded = json.dumps(key_scope, separators=(",", ":"))
+    return "apr_" + hashlib.sha256(encoded.encode()).hexdigest()[:32]
 
 
 async def _platform_active_season(field_id: str, bearer: str) -> str:
@@ -202,6 +204,24 @@ async def _advisor_post(path: str, tenant_id: str, body: BaseModel) -> dict[str,
     return result
 
 
+async def _lock_draft_request(conn, caller: Caller, approval_id: str) -> None:
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        f"scouting-draft:{caller.tenant_id}:{approval_id}",
+        timeout=5.0,
+    )
+
+
+async def _find_request_receipt(conn, caller: Caller, approval_id: str):
+    return await conn.fetchrow(
+        "SELECT input_hash FROM scouting_draft_replay_receipts "
+        "WHERE tenant_id=$1::uuid AND requested_by=$2 AND approval_id=$3",
+        caller.tenant_id,
+        caller.user_id,
+        approval_id,
+    )
+
+
 async def _find_receipt(conn, caller: Caller, approval_id: str):
     return await conn.fetchrow(
         f"SELECT {_RECEIPT_COLUMNS} FROM scouting_task_drafts WHERE tenant_id=$1::uuid AND approval_id=$2",
@@ -210,47 +230,46 @@ async def _find_receipt(conn, caller: Caller, approval_id: str):
     )
 
 
-async def _persist_receipt(caller: Caller, grant: DraftApprovalGrant):
+async def _persist_receipt(conn, caller: Caller, grant: DraftApprovalGrant):
     request = grant.request
     scope = request.scope
     grant_hash = draft_digest(grant)
-    async with _draft_connection(caller) as conn:
-        # Refresh the farm grant immediately before the INSERT. The runtime has read-only grant
-        # access. require_actor holds the user and field rows stable through the transaction.
-        field = await require_actor(conn, caller, scope.field_id, INSPECTION_REVIEW)
-        if field["geometry_version"] != scope.geometry_version:
-            raise HTTPException(409, "scouting_draft_scope_changed")
-        row = await conn.fetchrow(
-            f"""
-            INSERT INTO scouting_task_drafts (
-                tenant_id, approval_id, field_id, season_id, anomaly_ref, anomaly_version,
-                snapshot_digest, geometry_version, requested_by, reviewed_by, input_hash,
-                grant_digest, decided_at, resumed_at
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
-            ON CONFLICT (tenant_id, approval_id) DO NOTHING
-            RETURNING {_RECEIPT_COLUMNS}
-            """,
-            scope.tenant_id,
-            request.approval_id,
-            scope.field_id,
-            scope.season_id,
-            scope.anomaly_ref,
-            scope.anomaly_version,
-            scope.snapshot_digest,
-            scope.geometry_version,
-            request.requested_by,
-            grant.reviewed_by,
-            grant.input_hash,
-            grant_hash,
-            grant.decided_at,
-            grant.resumed_at,
-        )
-        if row is not None:
-            return row, False
-        winner = await _find_receipt(conn, caller, request.approval_id)
-        if winner is None or winner["grant_digest"] != grant_hash:
-            raise HTTPException(409, "scouting_draft_owner_receipt_conflict")
-        return winner, True
+    # Refresh the farm grant immediately before the INSERT. The runtime has read-only grant
+    # access. require_actor holds the user and field rows stable through the transaction.
+    field = await require_actor(conn, caller, scope.field_id, INSPECTION_REVIEW)
+    if field["geometry_version"] != scope.geometry_version:
+        raise HTTPException(409, "scouting_draft_scope_changed")
+    row = await conn.fetchrow(
+        f"""
+        INSERT INTO scouting_task_drafts (
+            tenant_id, approval_id, field_id, season_id, anomaly_ref, anomaly_version,
+            snapshot_digest, geometry_version, requested_by, reviewed_by, input_hash,
+            grant_digest, decided_at, resumed_at
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+        ON CONFLICT (tenant_id, approval_id) DO NOTHING
+        RETURNING {_RECEIPT_COLUMNS}
+        """,
+        scope.tenant_id,
+        request.approval_id,
+        scope.field_id,
+        scope.season_id,
+        scope.anomaly_ref,
+        scope.anomaly_version,
+        scope.snapshot_digest,
+        scope.geometry_version,
+        request.requested_by,
+        grant.reviewed_by,
+        grant.input_hash,
+        grant_hash,
+        grant.decided_at,
+        grant.resumed_at,
+    )
+    if row is not None:
+        return row, False
+    winner = await _find_receipt(conn, caller, request.approval_id)
+    if winner is None or winner["grant_digest"] != grant_hash:
+        raise HTTPException(409, "scouting_draft_owner_receipt_conflict")
+    return winner, True
 
 
 def _receipt(row, response: Response, *, replayed: bool) -> dict[str, Any]:
@@ -315,20 +334,36 @@ async def request_scouting_draft(
     if scope.anomaly_version != body.anomaly_version:
         raise HTTPException(409, "scouting_draft_anomaly_version_changed")
     approval_id = _approval_id(caller, idempotency_key)
-    approval = DraftApprovalRequest(
-        approval_id=approval_id, requested_by=caller.user_id, scope=scope
-    )
+    legacy_id = _approval_id(caller, idempotency_key, scope)
     try:
-        result = await _advisor_post(DRAFT_APPROVAL_REQUEST_PATH, caller.tenant_id, approval)
-    except HTTPException as exc:
-        if exc.status_code == 409:
-            # The advisor already holds this approval id for another request.
-            raise HTTPException(409, "idempotency_key_reused_with_different_request") from exc
-        raise
+        approval = DraftApprovalRequest(
+            approval_id=approval_id, requested_by=caller.user_id, scope=scope
+        )
+    except ValidationError as exc:
+        raise HTTPException(422, "scouting_draft_invalid_requester") from exc
+    async with _draft_connection(caller) as conn:
+        # Serialize the receipt lookup and submission with a reviewer finishing persistence.
+        for candidate in sorted((approval_id, legacy_id)):
+            await _lock_draft_request(conn, caller, candidate)
+        for candidate in (approval_id, legacy_id):
+            receipt = await _find_request_receipt(conn, caller, candidate)
+            if receipt is not None:
+                bound = approval.model_copy(update={"approval_id": candidate})
+                if receipt["input_hash"] != draft_digest(bound):
+                    raise HTTPException(409, "idempotency_key_reused_with_different_request")
+                return {"approval_id": candidate, "status": "resumed", "replayed": True}
+        intake = DraftApprovalIntake(request=approval, legacy_approval_id=legacy_id)
+        try:
+            result = await _advisor_post(DRAFT_APPROVAL_REQUEST_PATH, caller.tenant_id, intake)
+        except HTTPException as exc:
+            if exc.status_code == 409:
+                raise HTTPException(409, "idempotency_key_reused_with_different_request") from exc
+            raise
     if (
-        result.get("approval_id") != approval_id
+        result.get("approval_id") not in (approval_id, legacy_id)
         or result.get("status") not in _APPROVAL_STATUSES
         or not isinstance(result.get("replayed"), bool)
+        or (result.get("approval_id") == legacy_id and result["replayed"] is not True)
     ):
         raise HTTPException(503, "scouting_draft_approval_receipt_invalid")
     return {name: result[name] for name in ("approval_id", "status", "replayed")}
@@ -346,6 +381,7 @@ async def persist_scouting_draft(
     assert_drafts_enabled()
     bearer = await verified_draft_bearer(request, caller.tenant_id, caller.user_id, raw_role)
     async with _draft_connection(caller) as conn:
+        await _lock_draft_request(conn, caller, approval_id)
         existing = await _find_receipt(conn, caller, approval_id)
         if existing is not None:
             if existing["reviewed_by"] != caller.user_id:
@@ -355,28 +391,28 @@ async def persist_scouting_draft(
                 raise HTTPException(409, "scouting_draft_input_hash_mismatch")
             return _receipt(existing, response, replayed=True)
 
-    claim = DraftApprovalClaim(
-        tenant_id=caller.tenant_id, approval_id=approval_id, reviewer_id=caller.user_id
-    )
-    result = await _advisor_post(DRAFT_APPROVAL_CLAIM_PATH, caller.tenant_id, claim)
-    try:
-        signed = SignedDraftApproval.model_validate(result)
-    except ValidationError as exc:
-        raise HTTPException(503, "scouting_draft_approval_receipt_invalid") from exc
-    grant = verify_draft_grant(signed)
-    scope = grant.request.scope
-    if (
-        grant.request.approval_id != approval_id
-        or str(scope.tenant_id) != caller.tenant_id
-        or grant.reviewed_by != caller.user_id
-    ):
-        raise HTTPException(503, "scouting_draft_approval_binding_invalid")
-    if grant.input_hash != body.input_hash:
-        raise HTTPException(409, "scouting_draft_input_hash_mismatch")
-    current_scope = await _current_scope(
-        caller, scope.field_id, scope.anomaly_ref, bearer, INSPECTION_REVIEW
-    )
-    if current_scope != scope:
-        raise HTTPException(409, "scouting_draft_scope_changed")
-    row, replayed = await _persist_receipt(caller, grant)
-    return _receipt(row, response, replayed=replayed)
+        claim = DraftApprovalClaim(
+            tenant_id=caller.tenant_id, approval_id=approval_id, reviewer_id=caller.user_id
+        )
+        result = await _advisor_post(DRAFT_APPROVAL_CLAIM_PATH, caller.tenant_id, claim)
+        try:
+            signed = SignedDraftApproval.model_validate(result)
+        except ValidationError as exc:
+            raise HTTPException(503, "scouting_draft_approval_receipt_invalid") from exc
+        grant = verify_draft_grant(signed)
+        scope = grant.request.scope
+        if (
+            grant.request.approval_id != approval_id
+            or str(scope.tenant_id) != caller.tenant_id
+            or grant.reviewed_by != caller.user_id
+        ):
+            raise HTTPException(503, "scouting_draft_approval_binding_invalid")
+        if grant.input_hash != body.input_hash:
+            raise HTTPException(409, "scouting_draft_input_hash_mismatch")
+        current_scope = await _current_scope(
+            caller, scope.field_id, scope.anomaly_ref, bearer, INSPECTION_REVIEW
+        )
+        if current_scope != scope:
+            raise HTTPException(409, "scouting_draft_scope_changed")
+        row, replayed = await _persist_receipt(conn, caller, grant)
+        return _receipt(row, response, replayed=replayed)

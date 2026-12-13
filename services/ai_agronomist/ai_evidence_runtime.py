@@ -238,6 +238,7 @@ async def _fetch_canonical_field_state(
     tenant_id: str,
     field_id: str | None,
     actor_headers: dict[str, str] | None = None,
+    projection_read_only: bool = False,
 ) -> dict[str, Any] | None:
     """Fetch CanonicalFieldState from sahool-platform through the internal S2S endpoint.
 
@@ -255,10 +256,15 @@ async def _fetch_canonical_field_state(
     signed = _platform_tenant_headers(tenant_id, "GET", path)
     if signed is None:
         return {"status": "unavailable", "reason": "PLATFORM_TENANT_ASSERTION_KEY not configured"}
+    params = {"tenant_id": tenant_id, "canonical": "true", "ai_context": "true"}
+    if projection_read_only:
+        # Legacy owners ignore projection_read_only but honor engine_proposals, a read-only
+        # branch. Require the projection marker before retaining any of the response.
+        params.update(projection_read_only="true", engine_proposals="true")
     try:
         resp = await client.get(
             PLATFORM_URL.rstrip("/") + path,
-            params={"tenant_id": tenant_id, "canonical": "true", "ai_context": "true"},
+            params=params,
             headers={"X-Agent-Token": AGENT_TOKEN, **signed, **(actor_headers or {})},
             timeout=30.0,
         )
@@ -267,6 +273,10 @@ async def _fetch_canonical_field_state(
         if resp.status_code >= 400:
             return _upstream_unavailable("platform_http_error", http_status=resp.status_code)
         payload = resp.json()
+        if projection_read_only and (
+            not isinstance(payload, dict) or payload.get("projection_mode") != "read_only"
+        ):
+            raise HTTPException(503, "advisor_read_only_projection_unavailable")
         canonical = payload.get("canonical_field_state")
         pack = payload.get("ai_context_pack")
         if (
@@ -279,6 +289,8 @@ async def _fetch_canonical_field_state(
         ):
             return {"status": "unavailable", "reason": "canonical_context_identity_mismatch"}
         return {**canonical, "ai_context_pack": pack}
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001
         return _upstream_unavailable("platform_request_failed", error_type=type(exc).__name__)
 
@@ -430,6 +442,7 @@ async def _record_ai_advice_event(
     soil_sampling_plans: list[dict[str, Any]] | None = None,
     deadline: float | None = None,
     actor_headers: dict[str, str] | None = None,
+    before_owner_write: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """Best-effort audit event for the AI advice runtime.
 
@@ -451,6 +464,13 @@ async def _record_ai_advice_event(
         timeout_s = _remaining_seconds(deadline, timeout_s)
     if timeout_s <= 0:
         return {"status": "skipped", "reason": "advisory_request_deadline"}
+    if before_owner_write is not None:
+        # Establish the reservation before sending, after the checks that can skip the event.
+        await asyncio.to_thread(before_owner_write)
+        if deadline is not None:
+            timeout_s = _remaining_seconds(deadline, timeout_s)
+            if timeout_s <= 0:
+                return {"status": "skipped", "reason": "advisory_request_deadline"}
     try:
         async with asyncio.timeout(timeout_s), httpx.AsyncClient() as client:
             resp = await client.post(
@@ -1411,6 +1431,9 @@ async def build_evidence_response(
                         tenant_id=tenant_id,
                         field_id=req.field_id,
                         actor_headers=actor_headers,
+                        **(
+                            {"projection_read_only": True} if before_owner_write is not None else {}
+                        ),
                     )
             except TimeoutError as exc:
                 field_state = _upstream_unavailable(
@@ -1798,9 +1821,6 @@ async def build_evidence_response(
     sampling_plans = plan_copies_for_platform(
         list(provider_tool_calls) + list(tool_result.get("tool_calls") or []), req.field_id
     )
-    if before_owner_write is not None:
-        # A keyed request records its effects phase before the platform can commit the event.
-        await asyncio.to_thread(before_owner_write)
     audit_event = await _record_ai_advice_event(
         tenant_id=tenant_id,
         field_id=req.field_id,
@@ -1811,6 +1831,7 @@ async def build_evidence_response(
         endpoint_mode=endpoint_mode,
         deadline=deadline,
         actor_headers=actor_headers,
+        **({"before_owner_write": before_owner_write} if before_owner_write is not None else {}),
         **({"model_output": model_output} if model_output is not None else {}),
         **({"soil_sampling_plans": sampling_plans} if sampling_plans else {}),
     )

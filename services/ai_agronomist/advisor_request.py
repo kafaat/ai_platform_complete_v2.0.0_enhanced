@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import threading
 from collections.abc import Awaitable, Callable
 from datetime import date
-from typing import Annotated, Any
+from threading import Event, Lock
+from typing import Annotated, Any, Protocol
 
 from fastapi import Header, HTTPException
 from fastapi.encoders import jsonable_encoder
@@ -16,10 +16,12 @@ from pydantic import BaseModel, Field, StrictBool, field_validator
 from shared.security.gateway_deps import require_authenticated_user
 
 from .agent_stores import (
+    AdvisorReplayCapacityFull,
     AdvisorRequestConflict,
     AdvisorRequestUnconfirmed,
     AdvisorReservationLost,
     AdvisorResponseNotRetained,
+    ApprovalExistsError,
     RedisAdvisorRequestStore,
 )
 from .ai_evidence_runtime import (
@@ -27,6 +29,7 @@ from .ai_evidence_runtime import (
     authorize_advisor_replay,
     validate_advisor_request_scope,
 )
+from .tool_loop import APPROVAL_WRITE_UNCONFIRMED
 
 # Read all occurrences so duplicate headers cannot select an ambiguous key.
 AdvisorReplayKey = Annotated[list[str] | None, Header(alias="Idempotency-Key")]
@@ -61,28 +64,93 @@ class AdvisorQuery(BaseModel):
         return value
 
 
-# Called, from any thread, before each owner-side write of one keyed request.
-OwnerWriteGate = Callable[[], None]
+class OwnerWriteGate(Protocol):
+    """An advance check for the advice event and an outcome-aware guard for tool writes."""
+
+    def __call__(self) -> None: ...
+
+    def save(self, saver: Callable[[dict[str, Any]], None], record: dict[str, Any]) -> None: ...
+
+
+def _has_unconfirmed_owner_receipt(result: dict[str, Any]) -> bool:
+    if any(
+        isinstance(call, dict) and call.get("reason") == APPROVAL_WRITE_UNCONFIRMED
+        for call in result.get("tool_calls") or []
+    ):
+        return True
+    event = result.get("audit_event")
+    if not isinstance(event, dict):
+        return False
+    plans = event.get("soil_sampling_plans")
+    if (isinstance(plans, dict) and plans.get("error")) or event.get("status") == "unconfirmed":
+        return True
+    if event.get("status") != "failed":
+        return False
+    # A transport failure before sending or an explicit owner rejection can be settled.
+    # Preserve the client's failure status for other HTTP errors and settle them conservatively.
+    code = event.get("http_status")
+    if isinstance(code, int):
+        return code >= 500 or code in {408, 499}
+    return event.get("reason") not in {"ConnectError", "ConnectTimeout", "PoolTimeout"}
 
 
 class _ReservationGate:
-    """Move the reservation to its effects phase before the first owner-side write.
-
-    A request that fails while this gate is still closed wrote nothing to an owner, so its
-    key is released. Once the gate is open the reservation stays until the write is settled.
-    """
+    """Guard owner writes and remember uncertainty even when the tool loop suppresses it."""
 
     def __init__(self, store: RedisAdvisorRequestStore, key: str, digest: str, token: str):
         self._store = store
         self._claim = (key, digest, token)
-        self._lock = threading.Lock()
-        self.opened = False
+        self._lock = Lock()
+        self._closed = Event()
+        self._opened = False
+        self._writes_in_flight = 0
+        self._write_unconfirmed = False
+
+    def _begin_write(self) -> None:
+        if not self._closed.is_set() and not self._opened:
+            self._store.begin_effects(*self._claim)
+            self._opened = True
+        if self._closed.is_set():
+            raise AdvisorReservationLost("advisor request no longer accepts owner writes")
 
     def __call__(self) -> None:
         with self._lock:
-            if not self.opened:
-                self._store.begin_effects(*self._claim)
-                self.opened = True
+            self._begin_write()
+
+    def save(self, saver: Callable[[dict[str, Any]], None], record: dict[str, Any]) -> None:
+        with self._lock:
+            self._begin_write()
+            self._writes_in_flight += 1
+        unconfirmed = True
+        try:
+            saver(record)
+        except ApprovalExistsError:
+            unconfirmed = False  # The owner confirmed that this call did not create an approval.
+            raise
+        else:
+            unconfirmed = False
+        finally:
+            with self._lock:
+                self._write_unconfirmed |= unconfirmed
+                self._writes_in_flight -= 1
+
+    def close(self) -> None:
+        self._closed.set()
+
+    def release_if_unused(self) -> None:
+        with self._lock:
+            if self._opened:
+                return
+        self._store.release(*self._claim)
+
+    def complete(self, result: dict[str, Any]) -> None:
+        with self._lock:
+            writes_settled = not (self._writes_in_flight or self._write_unconfirmed)
+        self._store.complete(
+            *self._claim,
+            result,
+            settlement_confirmed=writes_settled and not _has_unconfirmed_owner_receipt(result),
+        )
 
 
 async def run_advisor_request(
@@ -135,6 +203,8 @@ async def run_advisor_request(
         raise HTTPException(409, "advisor_response_not_retained") from exc
     except AdvisorRequestUnconfirmed as exc:
         raise HTTPException(409, "advisor_request_in_progress_or_unconfirmed") from exc
+    except AdvisorReplayCapacityFull as exc:
+        raise HTTPException(503, "advisor_idempotency_capacity_exhausted") from exc
     except Exception as exc:  # noqa: BLE001 — Redis could not confirm an exclusive durable claim
         raise HTTPException(503, "advisor_idempotency_store_unavailable") from exc
     if cached is not None:
@@ -144,22 +214,23 @@ async def run_advisor_request(
 
     gate = _ReservationGate(store, key, digest, token)
     try:
-        result = await run_advisor(gate)
+        try:
+            result = await run_advisor(gate)
+        finally:
+            # Cancelling an asyncio request may leave a tool thread running. Stop admitting
+            # writes before releasing the lease or deciding whether the result has settled.
+            gate.close()
     except AdvisorReservationLost as exc:
-        # The lease ran out before an owner-side write, and the gate refused that write.
         raise HTTPException(503, "advisor_idempotency_store_unavailable") from exc
     except Exception:
-        # Nothing reached an owner, so the same key may run again (a 502/503 from a
-        # dependency ends here). After an owner-side write the reservation stays: that
-        # write may have been committed, and only settling it with its owner reopens the key.
-        # A cancelled request is not released here; its lease or its effects record decides.
-        if not gate.opened:
-            with contextlib.suppress(Exception):
-                await asyncio.to_thread(store.release, key, digest, token)
+        # Release only if no owner write could have started, so dependency 502/503 responses
+        # remain retryable. Cancellation keeps its lease or effects marker.
+        with contextlib.suppress(Exception):
+            await asyncio.to_thread(gate.release_if_unused)
         raise
     try:
         result = jsonable_encoder(result)
-        await asyncio.to_thread(store.complete, key, digest, token, result)
+        await asyncio.to_thread(gate.complete, result)
     except Exception as exc:  # noqa: BLE001 — an effect may hold without a confirmed response
         raise HTTPException(503, "advisor_idempotency_result_unconfirmed") from exc
     return result

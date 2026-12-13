@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import json
 import secrets
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Event, Lock
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -339,28 +344,70 @@ def field_owner(draft_workflow, monkeypatch):
         persistence_calls=[],
         grant_active=True,
         unavailable=False,
+        receipt_write_entered=None,
+        receipt_write_release=None,
+        lock_waiting=None,
     )
-    storage_context = object()
+    request_locks = {}
+    request_locks_guard = Lock()
+
+    class StorageConnection:
+        def __init__(self):
+            self.held_locks = []
+
+        async def execute(self, query, lock_key, *, timeout):
+            assert query == "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))"
+            assert lock_key.startswith(f"scouting-draft:{scope.tenant_id}:apr_")
+            with request_locks_guard:
+                lock = request_locks.setdefault(lock_key, Lock())
+            if not lock.acquire(blocking=False):
+                if state.lock_waiting is not None:
+                    state.lock_waiting.set()
+                if not await asyncio.to_thread(lock.acquire, timeout=timeout):
+                    raise TimeoutError("owner lock timeout")
+            self.held_locks.append(lock)
 
     @asynccontextmanager
     async def connection(_caller):
         if state.unavailable:
             raise OSError("storage unavailable")
-        yield storage_context
+        storage = StorageConnection()
+        try:
+            yield storage
+        finally:
+            for lock in reversed(storage.held_locks):
+                lock.release()
 
     async def require_actor(context, caller, _field_id, permission):
-        assert context is storage_context
+        assert isinstance(context, StorageConnection)
         if not caller.can(permission):
             raise HTTPException(403, "permission_denied")
         if caller.role != "owner" and not state.grant_active:
             raise HTTPException(403, "verification_farm_grant_required")
         return {"geometry_version": scope.geometry_version}
 
+    async def find_request_receipt(context, caller, approval_id):
+        assert isinstance(context, StorageConnection)
+        row = state.receipt
+        if (
+            row is not None
+            and row["approval_id"] == approval_id
+            and str(row["tenant_id"]) == caller.tenant_id
+            and row["requested_by"] == caller.user_id
+        ):
+            return {"input_hash": row["input_hash"]}
+        return None
+
     async def find_receipt(context, _caller, _approval_id):
-        assert context is storage_context
+        assert isinstance(context, StorageConnection)
         return state.receipt
 
-    async def persist_receipt(caller, grant):
+    async def persist_receipt(context, caller, grant):
+        assert isinstance(context, StorageConnection) and context.held_locks
+        if state.receipt_write_entered is not None:
+            state.receipt_write_entered.set()
+            if not await asyncio.to_thread(state.receipt_write_release.wait, 5):
+                raise TimeoutError("receipt write was not released")
         state.persistence_calls.append((caller, grant))
         state.receipt = {
             **grant.request.scope.model_dump(),
@@ -403,6 +450,7 @@ def field_owner(draft_workflow, monkeypatch):
 
     monkeypatch.setattr(owner, "caller_connection", connection)
     monkeypatch.setattr(owner, "require_actor", require_actor)
+    monkeypatch.setattr(owner, "_find_request_receipt", find_request_receipt)
     monkeypatch.setattr(owner, "_find_receipt", find_receipt)
     monkeypatch.setattr(owner, "_persist_receipt", persist_receipt)
     monkeypatch.setattr(owner, "_platform_active_season", active_season)
@@ -583,6 +631,93 @@ def test_reused_key_with_another_body_keeps_one_approval_and_one_receipt(field_o
     assert approvals() - existing == {f"sahool:agent:approval:{approval_id}"}
     replay = owner.persist(approval_id, input_hash)
     assert replay.status_code == 200 and replay.json() == receipt | {"replayed": True}
+    assert len(owner.state.persistence_calls) == 1
+
+    owner.lab.redis.tick(31)
+    assert approvals() == existing
+    assert owner.prepare(key=key).json() == {
+        "approval_id": approval_id,
+        "status": "resumed",
+        "replayed": True,
+    }
+    expired_reuse = other_body()
+    assert expired_reuse.status_code == 409, expired_reuse.text
+    assert expired_reuse.json()["detail"] == "idempotency_key_reused_with_different_request"
+    assert approvals() == existing
+    assert len(owner.state.persistence_calls) == 1
+
+
+def test_legacy_owner_request_replays_its_original_approval_and_receipt(field_owner):
+    owner = field_owner
+    from fm_scouting_drafts import verification_digest
+
+    key = str(uuid4())
+    scope = owner.lab.request.scope.model_copy(
+        update={"snapshot_digest": verification_digest(owner.state.record)}
+    )
+    legacy_binding = json.dumps(
+        [
+            "scouting-draft:approval-id:v2",
+            str(scope.tenant_id),
+            "requester",
+            key,
+            scouting_draft.draft_digest(scope),
+        ],
+        separators=(",", ":"),
+    )
+    legacy_id = "apr_" + hashlib.sha256(legacy_binding.encode()).hexdigest()[:32]
+    original = DraftApprovalRequest(approval_id=legacy_id, requested_by="requester", scope=scope)
+    accepted = owner.lab.owner_post(DRAFT_APPROVAL_REQUEST_PATH, original)
+    assert accepted.status_code == 200, accepted.text
+    approval_keys = {
+        name for name in owner.lab.redis.kv if name.startswith("sahool:agent:approval:")
+    }
+
+    prepared = owner.prepare(key=key)
+    assert prepared.status_code == 200, prepared.text
+    assert prepared.json() == {"approval_id": legacy_id, "status": "pending", "replayed": True}
+    assert {
+        name for name in owner.lab.redis.kv if name.startswith("sahool:agent:approval:")
+    } == approval_keys
+
+    input_hash = _approve_and_resume(owner, legacy_id)
+    persisted = owner.persist(legacy_id, input_hash)
+    assert persisted.status_code == 201, persisted.text
+    assert persisted.json()["approval_id"] == legacy_id
+    owner.lab.redis.tick(31)
+    replay = owner.prepare(key=key)
+    assert replay.status_code == 200, replay.text
+    assert replay.json() == {"approval_id": legacy_id, "status": "resumed", "replayed": True}
+    assert not any(name.startswith("sahool:agent:approval:") for name in owner.lab.redis.kv)
+    assert len(owner.state.persistence_calls) == 1
+
+
+def test_prepare_waits_for_receipt_commit_when_approval_expires(field_owner):
+    owner = field_owner
+    key = str(uuid4())
+    initial = owner.prepare(key=key)
+    assert initial.status_code == 200, initial.text
+    approval_id = initial.json()["approval_id"]
+    input_hash = _approve_and_resume(owner, approval_id)
+    owner.state.receipt_write_entered = Event()
+    owner.state.receipt_write_release = Event()
+    owner.state.lock_waiting = Event()
+    with ThreadPoolExecutor(max_workers=2) as jobs:
+        save = jobs.submit(owner.persist, approval_id, input_hash)
+        try:
+            assert owner.state.receipt_write_entered.wait(5)
+            owner.lab.redis.tick(31)
+            assert owner.lab.store.get(approval_id) is None
+            retry = jobs.submit(owner.prepare, key=key)
+            assert owner.state.lock_waiting.wait(5)
+            assert not retry.done()
+        finally:
+            owner.state.receipt_write_release.set()
+        assert save.result(timeout=5).status_code == 201
+        replay = retry.result(timeout=5)
+    assert replay.status_code == 200, replay.text
+    assert replay.json() == {"approval_id": approval_id, "status": "resumed", "replayed": True}
+    assert owner.lab.store.get(approval_id) is None
     assert len(owner.state.persistence_calls) == 1
 
 

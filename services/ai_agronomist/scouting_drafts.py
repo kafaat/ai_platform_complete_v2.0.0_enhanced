@@ -20,6 +20,7 @@ from shared.contracts.remote_sensing.scouting_draft import (
     DRAFT_REVIEWER_CHECK_PATH,
     DraftApprovalClaim,
     DraftApprovalGrant,
+    DraftApprovalIntake,
     DraftApprovalRequest,
     DraftReviewerCheck,
     SignedDraftApproval,
@@ -191,6 +192,19 @@ async def public_pending(
     return pending
 
 
+def _replay_request(store: ApprovalStore, req: DraftApprovalRequest) -> dict[str, Any] | None:
+    existing = read_approval(store, req.approval_id)
+    if existing is None:
+        return None
+    if (
+        existing.get("tenant_id") != str(req.scope.tenant_id)
+        or not is_scoped_draft(existing)
+        or _verified_request(existing) != req
+    ):
+        raise HTTPException(409, "scouting_draft_approval_conflict")
+    return {"approval_id": req.approval_id, "status": existing["status"], "replayed": True}
+
+
 def _create_request(
     store: ApprovalStore,
     req: DraftApprovalRequest,
@@ -221,16 +235,10 @@ def _create_request(
     try:
         store.create(record)
     except (ApprovalExistsError, ApprovalWriteUnconfirmedError) as exc:
-        existing = read_approval(store, req.approval_id)
-        if existing is None:
+        replayed = _replay_request(store, req)
+        if replayed is None:
             raise HTTPException(503, "approval_store_unavailable") from exc
-        if (
-            existing.get("tenant_id") != tenant_id
-            or not is_scoped_draft(existing)
-            or _verified_request(existing) != req
-        ):
-            raise HTTPException(409, "scouting_draft_approval_conflict") from exc
-        return {"approval_id": req.approval_id, "status": existing["status"], "replayed": True}
+        return replayed
     except Exception as exc:  # noqa: BLE001 — do not advertise a missing approval
         raise HTTPException(503, "approval_store_unavailable") from exc
 
@@ -285,17 +293,30 @@ def _claim_approval(store: ApprovalStore, req: DraftApprovalClaim) -> SignedDraf
 
 @router.post("/internal/scouting-drafts/approval-requests", include_in_schema=False)
 def request_scouting_draft_approval(
-    req: DraftApprovalRequest,
+    req: DraftApprovalRequest | DraftApprovalIntake,
     request: Request,
     assertion: str | None = Header(default=None, alias="X-Scouting-Draft-Assertion"),
     request_id: str | None = Header(default=None, alias="X-Request-Id"),
 ) -> dict[str, Any]:
     assert_drafts_enabled()
+    bound = req.request if isinstance(req, DraftApprovalIntake) else req
     verify_field_owner(
-        DRAFT_APPROVAL_REQUEST_PATH, str(req.scope.tenant_id), req, assertion, request_id
+        DRAFT_APPROVAL_REQUEST_PATH, str(bound.scope.tenant_id), req, assertion, request_id
     )
     state: ScoutingDraftApprovalState = request.app.state.scouting_draft_approvals
-    return _create_request(state.get_store(), req, state.utc_timestamp(), state.save_audit)
+    store = state.get_store()
+    if isinstance(req, DraftApprovalIntake):
+        _require_durable_store(store)
+        existing = _replay_request(store, bound)
+        if existing is not None:
+            return existing
+        # Only the field owner supplies this exact-scope id. The original signed request
+        # remains the binding checked and returned for any surviving legacy approval.
+        legacy = bound.model_copy(update={"approval_id": req.legacy_approval_id})
+        existing = _replay_request(store, legacy)
+        if existing is not None:
+            return existing
+    return _create_request(store, bound, state.utc_timestamp(), state.save_audit)
 
 
 @router.post("/internal/scouting-drafts/approval-claims", include_in_schema=False)

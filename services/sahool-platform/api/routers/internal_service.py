@@ -98,11 +98,13 @@ async def internal_field_state(
     request: Request = None,
     _: None = Depends(_require_service_token),
     replay_authorization: bool = False,
+    projection_read_only: bool = False,
 ):
     """الحالة القانونيّة للحقل لقنوات الخدمة (supervisor→guardrails).
 
     مع ``canonical=true`` يُرفَق ``canonical_field_state.v1`` المُركَّب من **منتَجات الحالة
     المتاحة فعلاً** في المنصّة، بلا مسار جديد (سابقة INT-004A).
+    ``projection_read_only`` يحسب الإسقاط دون تحديث صفّ المالك.
 
     حدّ صدق صريح: العقد يشترط ``weather`` و``water`` و``soil``؛ والمنصّة تُحلّ **الماء**
     (``api/canonical_water_state.py``)، و**التربة** (``api/canonical_soil_state.py`` — عميل
@@ -119,7 +121,7 @@ async def internal_field_state(
     # W0-05 (fields-5): the shared token says "a service"; the assertion says which tenant.
     await asyncio.to_thread(verify_platform_internal_tenant, request, tenant_id)
     actor = await asyncio.to_thread(_internal_actor, request, tenant_id, require_field_access=True)
-    if engine_proposals and not replay_authorization:
+    if engine_proposals and not (replay_authorization or projection_read_only):
         return {"engine_proposals": await _stored_engine_proposals(actor, field_id)}
     try:
         # The recomputed projection commits before the canonical state is composed: composing
@@ -144,7 +146,10 @@ async def internal_field_state(
                     policy_row = await load_tenant_ai_policy_row(conn, tenant_id)
                     scope["ai_policy_envelope"] = build_ai_policy_envelope(tenant_id, policy_row)
                 return scope
-            result = await recompute_field_state(conn, field_id)
+            if projection_read_only:
+                result = await recompute_field_state(conn, field_id, persist=False)
+            else:
+                result = await recompute_field_state(conn, field_id)
             need_canonical = canonical or twin or bool(learning_model_id)
             canonical_state = (
                 await _compose_canonical(conn, tenant_id=tenant_id, field_id=field_id)
@@ -171,12 +176,13 @@ async def internal_field_state(
         )
         if hasattr(context_pack, "model_dump"):
             context_pack = context_pack.model_dump(mode="json")
+    projection = {"projection_mode": "read_only"} if projection_read_only else {}
     if canonical_state is None and context_pack is None:
-        return result["state"]
+        return {**result["state"], **projection}
 
     # الحالة تُركَّب داخليّاً لتغذية التوأم/التعلّم، لكنّ إرفاقها في الاستجابة يحكمه
     # عقد المعاملَين وحدهما: canonical صراحةً، أو twin (المشتقّ منها فيرافقها دليلاً).
-    response = {"state": result["state"]}
+    response = {"state": result["state"], **projection}
     if context_pack is not None:
         response["ai_context_pack"] = context_pack
     if canonical or twin:

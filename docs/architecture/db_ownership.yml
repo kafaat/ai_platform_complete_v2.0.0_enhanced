@@ -657,6 +657,11 @@ tables:
     writers: [field-management-service]
     readers: []
     source: "migrations/v305_advisor_scouting_drafts.sql"
+  scouting_draft_replay_receipts:
+    owner: field-management-service
+    writers: [field-management-service]
+    readers: []
+    source: "migrations/v306_scouting_draft_replay_receipts.sql"
   task_expense_links:
     owner: field-management-service
     writers: [field-management-service]

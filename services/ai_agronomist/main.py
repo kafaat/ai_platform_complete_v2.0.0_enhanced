@@ -534,8 +534,7 @@ async def _build_evidence_response(
         # the platform's advice event, so a failure after them is never run again unsettled.
         def gated(save: Callable[[dict[str, Any]], None]) -> Callable[[dict[str, Any]], None]:
             def write(record: dict[str, Any]) -> None:
-                before_owner_write()
-                save(record)
+                before_owner_write.save(save, record)
 
             return write
 

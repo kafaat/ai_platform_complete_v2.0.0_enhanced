@@ -214,6 +214,10 @@ WHERE to_regclass('public.farm_access_grants') IS NOT NULL
 SELECT format('REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public.scouting_task_drafts FROM %I', :'app_role')
 WHERE to_regclass('public.scouting_task_drafts') IS NOT NULL
 \gexec
+-- v306: the replay projection is written by the verified receipt transaction.
+SELECT format('REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public.scouting_draft_replay_receipts FROM %I', :'app_role')
+WHERE to_regclass('public.scouting_draft_replay_receipts') IS NOT NULL
+\gexec
 SQL
 echo "  ✓ الدور $APP_ROLE جاهز (NOSUPERUSER NOBYPASSRLS) + admin_boundaries SELECT-only (A7) + season_records لا-DELETE (v201)"
 
