@@ -996,7 +996,17 @@ def test_engine_is_relocated_and_reachable_from_feasibility():
 
 @pytest.mark.parametrize(
     "fault",
-    ["duplicate", "missing", "unadmitted", "legacy_import", "no_engine_call", "no_route_call"],
+    [
+        "duplicate",
+        "missing",
+        "unadmitted",
+        "legacy_import",
+        "no_engine_import",
+        "no_engine_call",
+        "route_method",
+        "route_path",
+        "no_route_call",
+    ],
 )
 def test_placement_guard_refuses_regressions(tmp_path, fault):
     import shutil
@@ -1034,6 +1044,25 @@ def test_placement_guard_refuses_regressions(tmp_path, fault):
             target.read_text(encoding="utf-8").replace("compute_earthworks_from_rtk(", "other("),
             encoding="utf-8",
         )
+    elif fault == "no_engine_import":
+        target = tmp_path / paths[1]
+        target.write_text(
+            target.read_text(encoding="utf-8").replace(
+                "from api.earthworks import", "from api.earthworks_elsewhere import"
+            ),
+            encoding="utf-8",
+        )
+    elif fault in {"route_method", "route_path"}:
+        target = tmp_path / paths[2]
+        before = '@router.post("/api/v1/economics/feasibility")'
+        after = (
+            '@router.get("/api/v1/economics/feasibility")'
+            if fault == "route_method"
+            else '@router.post("/api/v1/economics/feasibility-v0")'
+        )
+        text = target.read_text(encoding="utf-8")
+        assert before in text
+        target.write_text(text.replace(before, after), encoding="utf-8")
     else:
         target = tmp_path / paths[2]
         target.write_text(
