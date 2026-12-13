@@ -2394,6 +2394,16 @@ jobs:
         env:
           DATABASE_URL: postgresql://decision_test:test_password@localhost:5434/decision_test
         run: pytest tests/test_gate_b_reservation_dispatch_inbox.py -q -p no:cacheprovider
+      # Farmland #1817 unit witnesses (no DB; synthetic connections admitted as declared debt in
+      # docs/architecture/fake_connection_debt.json): the evidence-chain read projection never
+      # presents an incomplete chain as complete, and the reservation inbox's unique-index conflict
+      # reads back the committed winner under a deterministic interleaving.
+      - name: Decision evidence completeness + Gate B inbox concurrent readback (unit)
+        working-directory: services/decision-service
+        run: >-
+          pytest -q -p no:cacheprovider
+          tests/test_decision_evidence_completeness.py
+          tests/test_gate_b_inbox_concurrent_readback.py
       # IRR-F01 Phase 1: the irr_f01_reservation ACTIVATION GATE reference implementation
       # (5-state machine + CAS on activation_generation + TTL + stale-evaluating recovery +
       # append-only evidence + probe role/signature + enforcement). The eight mandatory proofs
