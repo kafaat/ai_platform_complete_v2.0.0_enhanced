@@ -237,7 +237,7 @@ def estimate_earthworks_cost(scenario: EarthworksCostScenario) -> dict:
     """
     import hashlib
 
-    from shared.precision_agriculture.earthworks import (
+    from api.earthworks import (
         FieldBoundary,
         TargetPlane,
         compute_earthworks_from_rtk,

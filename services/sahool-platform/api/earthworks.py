@@ -3,12 +3,9 @@
 Land-levelling engineering, first slice: a user-defined target surface and the
 cut/fill quantities inside a field boundary, with survey-point import.
 
-**Placement.** This is an unwired pure library: no route, worker or decision path
-imports it yet. It lives in ``shared/precision_agriculture/`` on the same ground as
-the unwired fertigation contract beside it (``water_ledger_inputs_note`` in
-``docs/architecture/platform_python_module_baseline.json``): the sahool-platform
-module baseline admits a module only together with its production consumer, and
-this slice adds none (no new route). It moves next to its consumer when one lands.
+**Placement.** Platform-owned pure engine, relocated beside its production
+consumer in api/farm_economics.py. Owner decision 2026-12-13 (office #16,
+comment 7670463657): one implementation, baseline 688->689, no new route.
 
 Pure Python (no I/O, no numpy). **No farm value is ever invented here**: every
 design value (reference point, reference elevation, slopes, axis azimuth,

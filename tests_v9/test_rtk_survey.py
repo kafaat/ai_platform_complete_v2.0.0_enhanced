@@ -9,16 +9,21 @@ from __future__ import annotations
 
 import json
 import random
+import sys
+from pathlib import Path
 
 import pytest
 
-from shared.precision_agriculture.earthworks import (
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "services" / "sahool-platform"))
+
+from api.earthworks import (  # noqa: E402
     EarthworksInputError,
     FieldBoundary,
     TargetPlane,
     compute_earthworks_from_rtk,
 )
-from shared.precision_agriculture.rtk_survey import (
+from shared.precision_agriculture.rtk_survey import (  # noqa: E402
     DEFAULT_MAX_HORIZONTAL_ACCURACY_M,
     DEFAULT_MAX_VERTICAL_ACCURACY_M,
     US_SURVEY_FOOT_M,

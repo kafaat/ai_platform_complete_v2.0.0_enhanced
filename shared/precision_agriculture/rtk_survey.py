@@ -32,10 +32,9 @@ Conventions (stated once, relied on by the integrator):
 
 This module deliberately imports nothing from any earthworks module.
 
-Placement: ``shared/precision_agriculture/`` (beside the fertigation contract module), not
-``services/sahool-platform/api/``. It has no production consumer yet (no route, no
-persistence), and ``docs/architecture/platform_python_module_baseline.json`` admits a
-platform module only with one — the same reason the fertigation contract lives here.
+Placement: reusable saved-survey intake and gridding in ``shared/precision_agriculture/``.
+The platform earthworks and feasibility consumer use this shared utility; it owns no
+route or persistence. The 2026-12-13 owner admission is for earthworks only.
 """
 
 from __future__ import annotations

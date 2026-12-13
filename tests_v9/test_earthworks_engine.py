@@ -1,4 +1,4 @@
-"""Land-levelling engine (shared/precision_agriculture/earthworks.py) — synthetic surfaces of KNOWN volume.
+"""Land-levelling engine (api/earthworks.py) — synthetic surfaces of KNOWN volume.
 
 Every expected number below is derived by hand from the synthetic geometry, so a
 wrong engine cannot pass by agreeing with itself.
@@ -7,10 +7,15 @@ wrong engine cannot pass by agreeing with itself.
 from __future__ import annotations
 
 import dataclasses
+import sys
+from pathlib import Path
 
 import pytest
 
-from shared.precision_agriculture.earthworks import (
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "services" / "sahool-platform"))
+
+from api.earthworks import (  # noqa: E402
     EarthworksInputError,
     ElevationGrid,
     ExistingSurface,
@@ -874,15 +879,114 @@ def test_engine_import_detector_sees_every_import_spelling(tmp_path, rel, source
     assert _engine_importers(tmp_path) == ([rel] if wired else [])
 
 
-def test_the_engine_stays_an_unwired_library():
-    """Placement contract: no production module in services/ or shared/ imports it yet.
+def _assert_engine_placement(root):
+    """The owner-approved move must retain one implementation and a real consumer."""
+    import ast
+    import json
 
-    It sits in shared/ precisely because it has no production consumer; the
-    first consumer must move it beside itself and earn baseline admission there.
-    """
-    from pathlib import Path
-
-    importers = _engine_importers(Path(__file__).resolve().parents[1])
-    assert importers == [], (
-        f"earthworks engine wired without moving it to its consumer: {importers}"
+    platform = root / "services" / "sahool-platform"
+    engine = platform / "api" / "earthworks.py"
+    assert engine.is_file(), "earthworks must reside beside its consumer"
+    assert not (root / "shared/precision_agriculture/earthworks.py").exists()
+    implementations = sorted(
+        p.relative_to(root).as_posix()
+        for base in ("services", "shared")
+        for p in (root / base).rglob("earthworks.py")
     )
+    assert implementations == [engine.relative_to(root).as_posix()]
+    assert _engine_importers(root) == [], "legacy earthworks import remains"
+    baseline = json.loads(
+        (root / "docs/architecture/platform_python_module_baseline.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert baseline["modules"].count("api/earthworks.py") == 1
+    assert baseline["baseline_python_module_count"] == len(baseline["modules"])
+
+    def function(path, name):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        return next(
+            node
+            for node in tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name
+        )
+
+    consumer = function(platform / "api/farm_economics.py", "estimate_earthworks_cost")
+    assert any(
+        isinstance(node, ast.ImportFrom)
+        and node.module == "api.earthworks"
+        and any(alias.name == "compute_earthworks_from_rtk" for alias in node.names)
+        for node in ast.walk(consumer)
+    )
+    assert any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "compute_earthworks_from_rtk"
+        for node in ast.walk(consumer)
+    )
+    route = function(platform / "api/routers/economics.py", "economics_feasibility_endpoint")
+    assert any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "router"
+        and node.func.attr == "post"
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+        and node.args[0].value == "/api/v1/economics/feasibility"
+        for node in route.decorator_list
+    )
+    assert any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "run_in_threadpool"
+        and node.args
+        and isinstance(node.args[0], ast.Name)
+        and node.args[0].id == "estimate_earthworks_cost"
+        for node in ast.walk(route)
+    )
+
+
+def test_engine_is_relocated_and_reachable_from_feasibility():
+    _assert_engine_placement(ROOT)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["duplicate", "missing", "unadmitted", "legacy_import", "no_engine_call", "no_route_call"],
+)
+def test_placement_guard_refuses_regressions(tmp_path, fault):
+    import shutil
+
+    paths = (
+        "services/sahool-platform/api/earthworks.py",
+        "services/sahool-platform/api/farm_economics.py",
+        "services/sahool-platform/api/routers/economics.py",
+        "docs/architecture/platform_python_module_baseline.json",
+    )
+    for rel in paths:
+        target = tmp_path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / rel, target)
+    _assert_engine_placement(tmp_path)
+    if fault == "duplicate":
+        target = tmp_path / "shared/precision_agriculture/earthworks.py"
+        target.parent.mkdir(parents=True)
+        shutil.copyfile(tmp_path / paths[0], target)
+    elif fault == "missing":
+        (tmp_path / paths[0]).unlink()
+    elif fault == "unadmitted":
+        target = tmp_path / paths[3]
+        target.write_text(target.read_text().replace('    "api/earthworks.py",\n', ""))
+    elif fault == "legacy_import":
+        target = tmp_path / "shared/legacy.py"
+        target.parent.mkdir(parents=True)
+        target.write_text("from shared.precision_agriculture import earthworks\n")
+    elif fault == "no_engine_call":
+        target = tmp_path / paths[1]
+        target.write_text(target.read_text().replace("compute_earthworks_from_rtk(", "other("))
+    else:
+        target = tmp_path / paths[2]
+        target.write_text(target.read_text().replace("estimate_earthworks_cost, req.", "other, req."))
+    with pytest.raises(AssertionError):
+        _assert_engine_placement(tmp_path)
