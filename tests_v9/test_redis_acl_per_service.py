@@ -353,6 +353,11 @@ def test_every_evidenced_client_call_sends_a_command_the_user_is_granted(server,
         c for sel in user.get("selectors", []) for c in sel["commands"]
     }
     for ev in user["evidence"]:
+        if ev.get("granted", True) is False:
+            assert _commands_in(ev["needle"]), (
+                f"{name}: {ev['path']} معلَّمٌ granted:false وإبرتُه لا تستدعي أمراً — "
+                "العلامةُ لا تُعفي إلّا استدعاءً يُترجَم إلى أمر"
+            )
         for receiver, method in _CLIENT_CALL.findall(ev["needle"]):
             if receiver in _NOT_A_CLIENT:
                 continue
@@ -360,11 +365,8 @@ def test_every_evidenced_client_call_sends_a_command_the_user_is_granted(server,
             if wire is None:
                 continue
             if ev.get("granted", True) is False:
-                assert wire not in granted, (
-                    f"{name}: {ev['path']} معلَّمٌ granted:false لكنّ {wire.upper()} ممنوح — "
-                    "احذف العلامة أو المنحة"
-                )
-                assert len(ev["why"]) > 40, f"{name}: granted:false بلا سببٍ مكتوب في why"
+                problem = _granted_false_problem(ev, wire, granted)
+                assert problem is None, f"{name}: {problem}"
                 continue
             assert wire in granted, (
                 f"{server}/{name}: {ev['path']} يستدعي {receiver}.{method}() فتُرسل redis-py "
@@ -374,8 +376,42 @@ def test_every_evidenced_client_call_sends_a_command_the_user_is_granted(server,
 
 
 #: عائلةُ العدّادات: طرقٌ تُرسل redis-py لها أمراً غيرَ اسمها (``incr`` ⇒ ``INCRBY``، ``decr`` ⇒ ``DECRBY``).
-_COUNTER_CALL = re.compile(r"\.(?:incr|incrby|decr|decrby|incrbyfloat|hincrby|hincrbyfloat)\(")
+_COUNTER_NAMES = "incr|incrby|decr|decrby|incrbyfloat|hincrby|hincrbyfloat|zincrby"
+#: استدعاءٌ أو إشارةٌ إلى الطريقة: ``x.incr(``، ``x.incr (``، ``fn = x.incr``، ``getattr(x, "incr")``.
+_COUNTER_CALL = re.compile(
+    rf"\.\s*(?:{_COUNTER_NAMES})\b|\bgetattr\(\s*[^,]+,\s*[\"'](?:{_COUNTER_NAMES})[\"']"
+)
 _CODE_ROOTS = ("services", "shared", "bots", "agents")
+
+
+def _commands_in(needle: str) -> list[str]:
+    """الأوامرُ التي تُرسلها redis-py لاستدعاءات العميل في سطر — ``[]`` إن لم يكن فيه أمر."""
+    out = []
+    for receiver, method in _CLIENT_CALL.findall(needle):
+        if receiver in _NOT_A_CLIENT:
+            continue
+        wire = _wire_command(method)
+        if wire is not None:
+            out.append(wire)
+    return out
+
+
+def _granted_false_problem(ev: dict, wire: str, granted: set[str]) -> str | None:
+    """``granted: false`` يُعفي استدعاءً لا يبلغ Redis — بشرط ألّا يكون أمرُه ممنوحاً وأن يُكتب السبب."""
+    if wire in granted:
+        return f"{ev['path']} معلَّمٌ granted:false لكنّ {wire.upper()} ممنوح — احذف العلامة أو المنحة"
+    if len(ev.get("why", "").strip()) <= 40:
+        return f"{ev['path']} granted:false بلا سببٍ مكتوب في why"
+    return None
+
+
+def _uncovered(sites: list[tuple[str, int, str]], needles: list[tuple[str, str]]) -> list[str]:
+    """مواضعُ لا يغطّيها شاهدٌ **على الملفّ نفسه** — إبرةٌ من ملفٍّ آخر لا تُحتسب."""
+    return [
+        f"{path}:{line_no}: {line.strip()}"
+        for path, line_no, line in sites
+        if not any(p == path and n in line for p, n in needles)
+    ]
 
 
 def _counter_call_sites() -> list[tuple[str, int, str]]:
@@ -399,15 +435,70 @@ def test_every_counter_call_site_is_an_evidence_needle():
     needles = [(ev["path"], ev["needle"]) for _, _, u in _service_users() for ev in u["evidence"]]
     sites = _counter_call_sites()
     assert sites, "لا موضعَ عدّادٍ في الشيفرة — تغيّر النمط؟"
-    missing = [
-        f"{path}:{line_no}: {line.strip()}"
-        for path, line_no, line in sites
-        if not any(p == path and n in line for p, n in needles)
-    ]
+    missing = _uncovered(sites, needles)
     assert not missing, (
         "مواضعُ عدّادٍ بلا شاهدٍ في redis_acl_matrix.json — اشتقّ صلاحيّتَها (redis-py تُرسل "
         "INCRBY/DECRBY) أو علِّمها granted:false بسبب:\n" + "\n".join(missing)
     )
+
+
+def test_the_scan_reaches_every_counter_needle_in_the_matrix():
+    """الجذورُ الممسوحة مُثبَّتةٌ بالمصفوفة: كلُّ شاهدِ عدّادٍ يجب أن يجده المسح في ملفّه، فتضييقُ
+    ``_CODE_ROOTS`` أو فلترٌ أوسع يُسقط هذا الاختبار بدل أن يُمرِّر موضعاً جديداً خارج المسح."""
+    seen = {(path, line.strip()) for path, _, line in _counter_call_sites()}
+    counter_needles = [
+        (ev["path"], ev["needle"])
+        for _, _, u in _service_users()
+        for ev in u["evidence"]
+        if _COUNTER_CALL.search(ev["needle"])
+    ]
+    assert counter_needles, "لا شاهدَ عدّادٍ في المصفوفة — تغيّر النمط؟"
+    unseen = [
+        f"{p}: {n}" for p, n in counter_needles if not any(sp == p and n in sl for sp, sl in seen)
+    ]
+    assert not unseen, "شواهدُ عدّادٍ لا يبلغها المسح:\n" + "\n".join(unseen)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "    count = await _redis.incr(key)",
+        "    count = await _redis.incr (key)",
+        "    await self._r().decr(key)",
+        "    bump = client.incrby",
+        '    await getattr(_redis, "decr")(key)',
+        "    r.zincrby(board, 1, member)",
+        "    await r.hincrbyfloat(h, f, 0.5)",
+    ],
+)
+def test_counter_pattern_sees_each_call_form(line):
+    """أشكالٌ فاتت النمطَ السابق (المسافة قبل القوس، getattr، الطريقة قيمةً، zincrby) يراها الآن."""
+    assert _COUNTER_CALL.search(line), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["    self.incr_count += 1", "    stats.increment(key)", "    x = record.decrypted"],
+)
+def test_counter_pattern_ignores_lookalike_names(line):
+    assert not _COUNTER_CALL.search(line), line
+
+
+def test_uncovered_requires_the_needle_on_the_same_file():
+    """إبرةٌ من ملفٍّ آخر لا تغطّي — وإلّا لغطّى شاهدُ auth كلَّ ``_redis.incr(key)`` في المستودع."""
+    site = [("services/auth/otp.py", 9, "    count = await _redis.incr(key)")]
+    assert _uncovered(site, [("services/auth/main.py", "count = await _redis.incr(key)")])
+    assert not _uncovered(site, [("services/auth/otp.py", "count = await _redis.incr(key)")])
+
+
+def test_granted_false_cannot_excuse_a_granted_or_unexplained_call():
+    ev = {"path": "bots/x.py", "why": "w" * 60}
+    assert _granted_false_problem(ev, "decrby", {"get", "decrby"})
+    assert _granted_false_problem({**ev, "why": "short"}, "decrby", {"get"})
+    assert _granted_false_problem({**ev, "why": " " * 60}, "decrby", {"get"})
+    assert _granted_false_problem(ev, "decrby", {"get"}) is None
+    assert _commands_in("    await self._redis.decr(key)") == ["decrby"]
+    assert _commands_in("    pipe = self._redis.pipeline()") == []
 
 
 def test_wire_command_reads_the_library_not_the_method_name():
