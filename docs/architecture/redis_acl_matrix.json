@@ -1273,19 +1273,19 @@
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 570,
+              "line": 579,
               "needle": "self._command(connection, \"GET\", admission_key)",
               "why": "GET reads admission accounting on the watched connection"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 622,
+              "line": 631,
               "needle": "(\"SET\", admission_key, json.dumps(entries)),",
               "why": "SET updates admission accounting within the conditional replay transaction"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 567,
+              "line": 576,
               "needle": "return f\"{_ADVISOR_REQUEST_KEY}admission:{shard:02x}\"",
               "why": "Admission shards use the existing advisor request namespace"
             }

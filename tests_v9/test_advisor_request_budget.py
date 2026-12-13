@@ -558,4 +558,5 @@ async def test_unconfirmed_effects_transition_blocks_owner_write(
 
     assert unavailable.value.status_code == 503
     assert unavailable.value.detail == "advisor_idempotency_store_unavailable"
-    assert not keyed_replay.released and not keyed_replay.completed
+    assert keyed_replay.released == [("request-key", "digest", "reservation-token")]
+    assert not keyed_replay.completed

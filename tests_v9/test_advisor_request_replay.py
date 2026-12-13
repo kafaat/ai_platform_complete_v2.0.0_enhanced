@@ -40,6 +40,7 @@ class ReplayRedis:
         self.expiries = {}
         self.waits = []
         self.fsyncs = 1
+        self.wait_outcomes = {}
         self.before_exec = None
         self.lock = RLock()
 
@@ -127,7 +128,12 @@ class ReplayConnection:
             if command == "WAITAOF":
                 assert self.wrote and self.commands is None and args == (1, 0, 2000)
                 redis.waits.append(args)
-                return [redis.fsyncs, 0]
+                outcome = redis.wait_outcomes.pop(len(redis.waits), redis.fsyncs)
+                if callable(outcome):
+                    outcome = outcome()
+                if isinstance(outcome, Exception):
+                    raise outcome
+                return [outcome, 0]
             assert command == "UNWATCH"
             self.watched.clear()
             return "OK"
@@ -317,10 +323,15 @@ async def test_a_missing_response_or_record_alone_cannot_reopen_request(advisor)
     (record_key,) = [key for key in redis.request_records if not key.endswith(":response")]
 
     response = redis.records.pop(response_key)
-    assert (await client.post("/v1/chat", headers=HEADERS, json=REQUEST)).status_code == 409
+    expired = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert expired.status_code == 409
+    assert expired.json()["detail"] == "advisor_response_not_retained"
+
     redis.records[response_key] = response
     redis.records.pop(record_key)
-    assert (await client.post("/v1/chat", headers=HEADERS, json=REQUEST)).status_code == 409
+    orphaned = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert orphaned.status_code == 409
+    assert orphaned.json()["detail"] == "advisor_request_in_progress_or_unconfirmed"
     assert len(audit) == 1
 
 
@@ -336,7 +347,7 @@ async def test_response_expiry_never_reopens_a_completed_request(advisor):
     assert json.loads(redis.records[record_key])["phase"] == "completed"
     expired = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
     assert expired.status_code == 409
-    assert expired.json()["detail"] == "advisor_request_in_progress_or_unconfirmed"
+    assert expired.json()["detail"] == "advisor_response_not_retained"
     assert len(audit) == 1
 
 
@@ -741,7 +752,7 @@ def test_response_budget_reclaims_cache_bytes_without_removing_markers(monkeypat
     _, token = store.claim(*later)
     store.complete(*later, token, answer)
     assert store.claim(*later) == (answer, None)
-    with pytest.raises(AdvisorRequestUnconfirmed):
+    with pytest.raises(AdvisorResponseNotRetained):
         store.claim(*first)
     assert all(redis.expiries[key[0]] is None for key in (first, dropped, later))
 
@@ -822,25 +833,140 @@ def _keyed_headers(number: int) -> dict[str, str]:
     return {**HEADERS, "Idempotency-Key": f"operation-{number}"}
 
 
+@pytest.mark.parametrize(
+    "first_effects_ack",
+    [pytest.param(0, id="timeout"), pytest.param(OSError("connection lost"), id="disconnect")],
+)
+async def test_unconfirmed_first_effects_write_allows_immediate_retry(advisor, first_effects_ack):
+    client, redis, audit, _ = advisor
+    redis.wait_outcomes[2] = first_effects_ack
+
+    first = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert first.status_code == 503
+    assert first.json()["detail"] == "advisor_idempotency_store_unavailable"
+    assert not audit
+    ((key, record),) = redis.request_records.items()
+    assert json.loads(record)["phase"] == "released"
+    assert redis.expiries[key] == 0.001
+
+    retry = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert retry.status_code == 200
+    assert len(audit) == 1
+
+
 def test_effects_transition_requires_aof_on_its_own_connection():
     redis = ReplayRedis()
     store = RedisAdvisorRequestStore(redis)
     key, digest = _scoped_key(store, "effect-disk-confirmation")
     _, token = store.claim(key, digest)
-    keys_before = set(redis.records)
     waits_before = len(redis.waits)
-    redis.fsyncs = 0
+    redis.wait_outcomes[waits_before + 1] = 0
 
-    # The fake accepts WAITAOF only after EXEC wrote on that same connection.
-    with pytest.raises(RuntimeError, match="not confirmed on disk"):
+    # The fake accepts WAITAOF only on the same connection as each EXEC.
+    with pytest.raises(AdvisorReservationLost, match="not confirmed on disk"):
         store.begin_effects(key, digest, token)
 
-    assert len(redis.waits) == waits_before + 1
-    assert set(redis.records) == keys_before
+    assert len(redis.waits) == waits_before + 2
+    assert json.loads(redis.records[key])["phase"] == "reserved"
+    assert redis.expiries[key] == agent_stores._ADVISOR_RESERVATION_LEASE_S
+    store.begin_effects(key, digest, token)
     assert json.loads(redis.records[key])["phase"] == "effects"
     assert redis.expiries[key] is None
-    with pytest.raises(AdvisorRequestUnconfirmed):
-        store.claim(key, digest)
+
+
+def test_later_failed_begin_never_restores_a_confirmed_effects_lease():
+    redis = ReplayRedis()
+    store = RedisAdvisorRequestStore(redis)
+    key, digest = _scoped_key(store, "confirmed-effects")
+    _, token = store.claim(key, digest)
+    store.begin_effects(key, digest, token)
+
+    redis.wait_outcomes[len(redis.waits) + 1] = 0
+    with pytest.raises(AdvisorReservationLost, match="not confirmed on disk"):
+        store.begin_effects(key, digest, token)
+
+    assert json.loads(redis.records[key])["phase"] == "effects"
+    assert redis.expiries[key] is None
+    assert not store.release(key, digest, token)
+
+
+@pytest.mark.parametrize("confirm_before_restore", [True, False])
+def test_failed_first_begin_cannot_undo_a_concurrent_confirmed_effects_transition(
+    confirm_before_restore,
+):
+    redis = ReplayRedis()
+    store = RedisAdvisorRequestStore(redis)
+    key, digest = _scoped_key(store, "concurrent-effects")
+    _, token = store.claim(key, digest)
+    confirmed = []
+
+    def confirm_another_begin():
+        store.begin_effects(key, digest, token)
+        confirmed.append(redis.records[key])
+
+    def fail_first_ack():
+        if confirm_before_restore:
+            confirm_another_begin()
+        else:
+            redis.before_exec = confirm_another_begin
+        return 0
+
+    redis.wait_outcomes[len(redis.waits) + 1] = fail_first_ack
+    with pytest.raises(AdvisorReservationLost, match="not confirmed on disk"):
+        store.begin_effects(key, digest, token)
+
+    assert confirmed == [redis.records[key]]
+    assert json.loads(redis.records[key])["phase"] == "effects"
+    assert redis.expiries[key] is None
+    assert not store.release(key, digest, token)
+
+
+@pytest.mark.parametrize("settled", [True, False])
+def test_watched_completion_writes_record_and_reply_together(settled):
+    redis = ReplayRedis()
+    store = RedisAdvisorRequestStore(redis)
+    key, digest = _scoped_key(store, "atomic-completion")
+    _, token = store.claim(key, digest)
+    store.begin_effects(key, digest, token)
+    before = redis.records[key]
+    response_key = f"{key}:response"
+    response = {"answer": "x"}
+
+    def change_watched_version():
+        assert redis.records[key] == before and response_key not in redis.records
+        redis.set(key, before)  # Change the watched version on every attempted commit.
+        redis.before_exec = change_watched_version
+
+    redis.before_exec = change_watched_version
+    with pytest.raises(RuntimeError, match="completion contended"):
+        store.complete(key, digest, token, response, settlement_confirmed=settled)
+    assert redis.records[key] == before and redis.expiries[key] is None
+    assert response_key not in redis.records
+
+    redis.before_exec = None
+    store.complete(key, digest, token, response, settlement_confirmed=settled)
+    assert json.loads(redis.records[key])["phase"] == ("completed" if settled else "effects")
+    assert redis.expiries[key] is None
+    assert json.loads(redis.records[response_key]) == response
+    assert redis.expiries[response_key] == agent_stores._ADVISOR_RESPONSE_TTL_S
+
+
+def test_preexisting_response_does_not_change_the_current_effects_record():
+    redis = ReplayRedis()
+    store = RedisAdvisorRequestStore(redis)
+    key, digest = _scoped_key(store, "existing-reply")
+    _, token = store.claim(key, digest)
+    store.begin_effects(key, digest, token)
+    before = redis.records[key]
+    earlier = json.dumps({"answer": "earlier"})
+    redis.set(f"{key}:response", earlier, "EX", 60)
+
+    with pytest.raises(RuntimeError, match="response already exists"):
+        store.complete(key, digest, token, {"answer": "x"})
+
+    assert redis.records[key] == before and redis.expiries[key] is None
+    assert redis.records[f"{key}:response"] == earlier
+    assert redis.expiries[f"{key}:response"] == 60
 
 
 async def test_unconfirmed_advice_reply_replays_without_releasing_its_marker(monkeypatch, advisor):

@@ -19625,7 +19625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "46e50f47855cb1f6683a80c108a5354e6fb8e75c2d766a86b9344ac20ff25031"
+          "content": "78fc15c1f1466618ebca91e02d5794cf1735af8ff467a8397c323d8496718a43"
         }
       ],
       "name": "services/ai_agronomist/advisor_request.py",
@@ -19645,7 +19645,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "088ba88cbc06c51f9cd5c08996c0213e061ea58135a23ce0a07df8e36ec75086"
+          "content": "d9e50635a74f9542a6344888a720a503f7878e2873d238c96c9236f1382a8a7a"
         }
       ],
       "name": "services/ai_agronomist/agent_stores.py",
@@ -19965,7 +19965,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b9d007dd25310c7cc0ccf880bf668f162aec40932f64c76937e9d801ffec6ccd"
+          "content": "dcd28847a2614208b62e4a1d2c4de00b9c72305f01d4bbfdf85dabb8930d2623"
         }
       ],
       "name": "services/ai_agronomist/scouting_drafts.py",
@@ -22095,7 +22095,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "69c07b6521ea1fb9b46dbc9584ded41cef37136ca32cf5b7e752bfda261dc449"
+          "content": "a578584c3ab7617c9ccf1cd1c9ee2aa5f68e0f1844b60d3fcb979fc86e6d0621"
         }
       ],
       "name": "services/field-management-service/fm_scouting_drafts.py",

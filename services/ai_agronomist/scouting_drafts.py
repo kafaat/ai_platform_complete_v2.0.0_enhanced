@@ -196,11 +196,18 @@ def _replay_request(store: ApprovalStore, req: DraftApprovalRequest) -> dict[str
     existing = read_approval(store, req.approval_id)
     if existing is None:
         return None
-    if (
-        existing.get("tenant_id") != str(req.scope.tenant_id)
-        or not is_scoped_draft(existing)
-        or _verified_request(existing) != req
-    ):
+    if existing.get("tenant_id") != str(req.scope.tenant_id) or not is_scoped_draft(existing):
+        raise HTTPException(409, "scouting_draft_approval_conflict")
+    bound = _verified_request(existing)
+    if bound != req:
+        # The submitted field, anomaly and anomaly version stay bound to the key.
+        # The owner may resolve the same request against a newer context.
+        owner_context = {"season_id", "snapshot_digest", "geometry_version"}
+        same_request = bound.requested_by == req.requested_by and bound.scope.model_dump(
+            exclude=owner_context
+        ) == req.scope.model_dump(exclude=owner_context)
+        if same_request:
+            raise HTTPException(409, "scouting_draft_scope_changed")
         raise HTTPException(409, "scouting_draft_approval_conflict")
     return {"approval_id": req.approval_id, "status": existing["status"], "replayed": True}
 

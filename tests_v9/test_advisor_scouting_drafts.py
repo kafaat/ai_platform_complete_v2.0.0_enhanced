@@ -340,6 +340,8 @@ def field_owner(draft_workflow, monkeypatch):
     }
     state = SimpleNamespace(
         record=record,
+        geometry_version=scope.geometry_version,
+        season_id=scope.season_id,
         receipt=None,
         lookups=[],
         persistence_calls=[],
@@ -386,7 +388,7 @@ def field_owner(draft_workflow, monkeypatch):
             raise HTTPException(403, "permission_denied")
         if caller.role != "owner" and not state.grant_active:
             raise HTTPException(403, "verification_farm_grant_required")
-        return {"geometry_version": scope.geometry_version}
+        return {"geometry_version": state.geometry_version}
 
     async def find_request_receipt(context, caller, approval_id):
         assert isinstance(context, OwnerRequestScope)
@@ -435,7 +437,7 @@ def field_owner(draft_workflow, monkeypatch):
 
     async def active_season(field, bearer):
         state.lookups.append(("season", field, bearer))
-        return scope.season_id
+        return state.season_id
 
     async def anomaly_context(_client, tenant, ref):
         state.lookups.append(("anomaly", tenant, ref))
@@ -457,7 +459,7 @@ def field_owner(draft_workflow, monkeypatch):
                 json=body.model_dump(mode="json"),
             )
         if response.status_code in {403, 404, 409}:
-            raise HTTPException(response.status_code, "scouting_draft_approval_refused")
+            raise owner._advisor_refusal(path, response)
         response.raise_for_status()
         return response.json()
 
@@ -733,6 +735,77 @@ def test_prepare_waits_for_receipt_commit_when_approval_expires(field_owner):
     assert replay.json() == {"approval_id": approval_id, "status": "resumed", "replayed": True}
     assert owner.lab.store.get(approval_id) is None
     assert len(owner.state.persistence_calls) == 1
+
+
+@pytest.mark.parametrize("drift", ["snapshot", "geometry", "season"])
+def test_pending_key_reports_owner_scope_change(field_owner, drift):
+    owner = field_owner
+    key = str(uuid4())
+
+    def approvals():
+        return {name for name in owner.lab.redis.kv if name.startswith("sahool:agent:approval:")}
+
+    existing = approvals()
+    prepared = owner.prepare(key=key)
+    assert prepared.status_code == 200, prepared.text
+    approval_id = prepared.json()["approval_id"]
+    stored = owner.lab.store.get(approval_id)
+    original_record = owner.state.record
+    original_geometry = owner.state.geometry_version
+    original_season = owner.state.season_id
+
+    # The submitted body is the same. Only context obtained from its owners moves.
+    if drift == "snapshot":
+        owner.state.record = original_record | {"status": "triaged"}
+    elif drift == "geometry":
+        owner.state.geometry_version = (original_geometry or 0) + 1
+    else:
+        owner.state.season_id = "new-season"
+        season = {"season_id": owner.state.season_id}
+        owner.state.record = (
+            original_record | season | {"payload": original_record["payload"] | season}
+        )
+
+    moved = owner.prepare(key=key)
+    assert moved.status_code == 409, moved.text
+    assert moved.json()["detail"] == "scouting_draft_scope_changed"
+    assert approvals() - existing == {f"sahool:agent:approval:{approval_id}"}
+    assert owner.lab.store.get(approval_id) == stored
+    assert owner.state.receipt is None and not owner.state.persistence_calls
+
+    fresh = owner.prepare()
+    assert fresh.status_code == 200 and fresh.json()["approval_id"] != approval_id
+    owner.state.record = original_record
+    owner.state.geometry_version = original_geometry
+    owner.state.season_id = original_season
+    assert owner.prepare(key=key).json() == prepared.json() | {"replayed": True}
+
+
+@pytest.mark.parametrize(
+    ("path", "payload", "detail"),
+    [
+        (
+            DRAFT_APPROVAL_REQUEST_PATH,
+            b"unavailable",
+            "idempotency_key_reused_with_different_request",
+        ),
+        (
+            DRAFT_APPROVAL_REQUEST_PATH,
+            b'{"detail":"private owner context"}',
+            "idempotency_key_reused_with_different_request",
+        ),
+        (
+            DRAFT_APPROVAL_CLAIM_PATH,
+            b'{"detail":"scouting_draft_scope_changed"}',
+            "scouting_draft_approval_refused",
+        ),
+    ],
+)
+def test_field_owner_filters_advisor_refusal_details(field_owner, path, payload, detail):
+    import fm_scouting_drafts as owner_module
+
+    refusal = owner_module._advisor_refusal(path, httpx.Response(409, content=payload))
+    assert refusal.status_code == 409 and refusal.detail == detail
 
 
 def _stored_draft(owner, key, user="requester"):

@@ -25,7 +25,7 @@ import secrets
 import threading
 from collections import deque
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from copy import deepcopy
 from typing import Any, Protocol, runtime_checkable
 
@@ -460,7 +460,7 @@ class AdvisorResponseNotRetained(Exception):
 
 
 class AdvisorReservationLost(RuntimeError):
-    """The caller no longer holds the reservation and may not start an owner-side write."""
+    """The caller holds no confirmed reservation and may not start an owner-side write."""
 
 
 class AdvisorReplayCapacityFull(RuntimeError):
@@ -530,10 +530,19 @@ class RedisAdvisorRequestStore:
         return True
 
     @staticmethod
-    def _record(digest: str, phase: str, token: str, *, response_not_retained: bool = False) -> str:
-        record = {"digest": digest, "phase": phase, "token": token}
+    def _record(
+        digest: str,
+        phase: str,
+        token: str,
+        *,
+        response_not_retained: bool = False,
+        effects_transition: str | None = None,
+    ) -> str:
+        record: dict[str, Any] = {"digest": digest, "phase": phase, "token": token}
         if response_not_retained:
-            return json.dumps({**record, "response_not_retained": True}, sort_keys=True)
+            record["response_not_retained"] = True
+        if effects_transition is not None:
+            record["effects_transition"] = effects_transition
         return json.dumps(record, sort_keys=True)
 
     def _read_record(self, connection: Any, key: str) -> dict[str, Any] | None:
@@ -646,6 +655,8 @@ class RedisAdvisorRequestStore:
                 if raw is None:
                     if commands and not self._commit(connection, *commands):
                         continue
+                    if record.get("phase") == _PHASE_COMPLETED and record.get("token") == "":
+                        raise AdvisorResponseNotRetained
                     raise AdvisorRequestUnconfirmed
                 response = json.loads(raw)
                 if not isinstance(response, dict):
@@ -660,14 +671,44 @@ class RedisAdvisorRequestStore:
                 return response, None
         raise AdvisorRequestUnconfirmed
 
-    def begin_effects(self, key: str, digest: str, token: str) -> None:
-        """Durably remove the lease expiry before an owner-side write can start."""
+    def _restore_lease(self, key: str, digest: str, token: str, transition: str) -> None:
         with self._watch(key) as connection:
             record = self._read_record(connection, key)
-            if self._held(record, digest, token, _PHASE_RESERVED, _PHASE_EFFECTS) and self._commit(
-                connection, ("SET", key, self._record(digest, _PHASE_EFFECTS, token), "XX")
+            if (
+                record is not None
+                and record.get("effects_transition") == transition
+                and self._held(record, digest, token, _PHASE_EFFECTS)
             ):
-                return
+                reserved = self._record(digest, _PHASE_RESERVED, token)
+                self._commit(
+                    connection, ("SET", key, reserved, "XX", "EX", _ADVISOR_RESERVATION_LEASE_S)
+                )
+
+    def begin_effects(self, key: str, digest: str, token: str) -> None:
+        """Durably remove the lease expiry before an owner-side write can start."""
+        transition = secrets.token_hex(16)
+        opened_here = False
+        try:
+            with self._watch(key) as connection:
+                record = self._read_record(connection, key)
+                if record is not None and self._held(
+                    record, digest, token, _PHASE_RESERVED, _PHASE_EFFECTS
+                ):
+                    opened_here = record["phase"] == _PHASE_RESERVED
+                    marker = self._record(
+                        digest, _PHASE_EFFECTS, token, effects_transition=transition
+                    )
+                    if self._commit(connection, ("SET", key, marker, "XX")):
+                        return
+        except Exception as exc:
+            if opened_here:
+                # The caller never dispatched an effect. Only undo this exact promotion:
+                # a second begin, even with the same token, replaces the transition marker.
+                with suppress(Exception):
+                    self._restore_lease(key, digest, token, transition)
+            raise AdvisorReservationLost(
+                "advisor request effects transition was not confirmed on disk"
+            ) from exc
         raise AdvisorReservationLost("advisor request reservation is no longer held")
 
     def release(self, key: str, digest: str, token: str) -> bool:

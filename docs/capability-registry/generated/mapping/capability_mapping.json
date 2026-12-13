@@ -15862,19 +15862,19 @@
           "score": 16
         },
         {
-          "value": "/internal/scouting-drafts/approval-claims @ services/ai_agronomist/scouting_drafts.py:322",
+          "value": "/internal/scouting-drafts/approval-claims @ services/ai_agronomist/scouting_drafts.py:329",
           "score": 16
         },
         {
-          "value": "/internal/scouting-drafts/approval-requests @ services/ai_agronomist/scouting_drafts.py:294",
+          "value": "/internal/scouting-drafts/approval-requests @ services/ai_agronomist/scouting_drafts.py:301",
           "score": 16
         },
         {
-          "value": "/internal/scouting-drafts/reviewer-check @ services/field-management-service/fm_scouting_drafts.py:335",
+          "value": "/internal/scouting-drafts/reviewer-check @ services/field-management-service/fm_scouting_drafts.py:347",
           "score": 16
         },
         {
-          "value": "/requests @ services/field-management-service/fm_scouting_drafts.py:355",
+          "value": "/requests @ services/field-management-service/fm_scouting_drafts.py:367",
           "score": 16
         },
         {
@@ -15886,7 +15886,7 @@
           "score": 16
         },
         {
-          "value": "/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:415",
+          "value": "/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:422",
           "score": 16
         },
         {
@@ -82124,7 +82124,7 @@
         {
           "source": "services/field-management-service/fm_gateway.py",
           "kind": "import",
-          "line": 825
+          "line": 898
         },
         {
           "source": "services/field-management-service/fm_scouting_drafts.py",

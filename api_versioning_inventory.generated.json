@@ -263,7 +263,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/scouting_drafts.py",
-    "line": 295,
+    "line": 302,
     "method": "POST",
     "path": "/internal/scouting-drafts/approval-requests",
     "handler": "request_scouting_draft_approval",
@@ -272,7 +272,7 @@
   {
     "service": "ai_agronomist",
     "file": "services/ai_agronomist/scouting_drafts.py",
-    "line": 323,
+    "line": 330,
     "method": "POST",
     "path": "/internal/scouting-drafts/approval-claims",
     "handler": "claim_scouting_draft_approval",
@@ -1271,7 +1271,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_scouting_drafts.py",
-    "line": 336,
+    "line": 348,
     "method": "POST",
     "path": "/internal/scouting-drafts/reviewer-check",
     "handler": "check_scouting_draft_reviewer",
@@ -1280,7 +1280,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_scouting_drafts.py",
-    "line": 356,
+    "line": 368,
     "method": "POST",
     "path": "/internal/field-tasks/scouting-drafts/requests",
     "handler": "request_scouting_draft",
@@ -1289,7 +1289,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_scouting_drafts.py",
-    "line": 416,
+    "line": 423,
     "method": "POST",
     "path": "/internal/field-tasks/scouting-drafts/{approval_id}/persist",
     "handler": "persist_scouting_draft",

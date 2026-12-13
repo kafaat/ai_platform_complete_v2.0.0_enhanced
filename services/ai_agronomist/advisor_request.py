@@ -243,13 +243,13 @@ async def run_advisor_request(
             # Cancelling an asyncio request may leave a tool thread running. Stop admitting
             # writes before releasing the lease or deciding whether the result has settled.
             gate.close()
-    except AdvisorReservationLost as exc:
-        raise HTTPException(503, "advisor_idempotency_store_unavailable") from exc
-    except Exception:
-        # Release only if no owner write could have started, so dependency 502/503 responses
-        # remain retryable. Cancellation keeps its lease or effects marker.
+    except Exception as exc:
+        # Redis can release only a matching lease. A confirmed or uncertain effects marker
+        # remains fenced. Cancellation keeps its lease or effects marker.
         with contextlib.suppress(Exception):
             await asyncio.to_thread(gate.release_if_unused)
+        if isinstance(exc, AdvisorReservationLost):
+            raise HTTPException(503, "advisor_idempotency_store_unavailable") from exc
         raise
     try:
         result = jsonable_encoder(result)

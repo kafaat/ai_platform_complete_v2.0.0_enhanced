@@ -183,6 +183,18 @@ async def _current_scope(
     return scope
 
 
+def _advisor_refusal(path: str, response: httpx.Response) -> HTTPException:
+    if path != DRAFT_APPROVAL_REQUEST_PATH or response.status_code != 409:
+        return HTTPException(response.status_code, "scouting_draft_approval_refused")
+    try:
+        error = response.json()
+    except ValueError:
+        error = None
+    if isinstance(error, dict) and error.get("detail") == "scouting_draft_scope_changed":
+        return HTTPException(409, "scouting_draft_scope_changed")
+    return HTTPException(409, "idempotency_key_reused_with_different_request")
+
+
 async def _advisor_post(path: str, tenant_id: str, body: BaseModel) -> dict[str, Any]:
     advisor = draft_service_origin(os.getenv("SCOUTING_DRAFT_ADVISOR_URL", ""))
     headers = field_owner_headers(path, tenant_id, body)
@@ -194,7 +206,7 @@ async def _advisor_post(path: str, tenant_id: str, body: BaseModel) -> dict[str,
                 f"{advisor}{path}", headers=headers, json=body.model_dump(mode="json")
             )
         if response.status_code in {403, 404, 409}:
-            raise HTTPException(response.status_code, "scouting_draft_approval_refused")
+            raise _advisor_refusal(path, response)
         response.raise_for_status()
         result = response.json()
     except (httpx.HTTPError, ValueError) as exc:
@@ -396,12 +408,7 @@ async def request_scouting_draft(
         if stored is not None:
             return stored
         intake = DraftApprovalIntake(request=approval, legacy_approval_id=legacy_id)
-        try:
-            result = await _advisor_post(DRAFT_APPROVAL_REQUEST_PATH, caller.tenant_id, intake)
-        except HTTPException as exc:
-            if exc.status_code == 409:
-                raise HTTPException(409, "idempotency_key_reused_with_different_request") from exc
-            raise
+        result = await _advisor_post(DRAFT_APPROVAL_REQUEST_PATH, caller.tenant_id, intake)
     if (
         result.get("approval_id") not in (approval_id, legacy_id)
         or result.get("status") not in _APPROVAL_STATUSES
