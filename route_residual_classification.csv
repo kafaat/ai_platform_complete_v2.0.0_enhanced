@@ -17,10 +17,10 @@ ai_agronomist,services/ai_agronomist/main.py,321,POST,/v1/approvals/resume,resum
 ai_agronomist,services/ai_agronomist/main.py,410,POST,/v1/prescription/export-preview,prescription_export_preview,business_endpoint
 ai_agronomist,services/ai_agronomist/main.py,426,GET,/metrics,metrics,metrics
 ai_agronomist,services/ai_agronomist/main.py,483,GET,/readyz,readyz,readiness
-ai_agronomist,services/ai_agronomist/main.py,567,POST,/v1/query,query,business_endpoint
-ai_agronomist,services/ai_agronomist/main.py,587,POST,/v1/chat,chat,business_endpoint
-ai_agronomist,services/ai_agronomist/main.py,607,POST,/v1/explain,explain,business_endpoint
-ai_agronomist,services/ai_agronomist/main.py,627,POST,/v1/recommend,recommend,business_endpoint
+ai_agronomist,services/ai_agronomist/main.py,547,POST,/v1/query,query,business_endpoint
+ai_agronomist,services/ai_agronomist/main.py,567,POST,/v1/chat,chat,business_endpoint
+ai_agronomist,services/ai_agronomist/main.py,587,POST,/v1/explain,explain,business_endpoint
+ai_agronomist,services/ai_agronomist/main.py,607,POST,/v1/recommend,recommend,business_endpoint
 auth,services/auth/main.py,410,GET,/runtime-identity,runtime_identity,business_endpoint
 decision-service,services/decision-service/main.py,560,GET,/runtime-identity,runtime_identity,business_endpoint
 decision-service,services/decision-service/main.py,566,GET,/healthz,healthz,health

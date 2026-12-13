@@ -809,3 +809,130 @@ def test_replay_transactions_restore_with_live_advisor_acl_after_aof_restart(tmp
             assert store.claim(key, digest) == (response, None)
             assert json.loads(admin.get(key))["phase"] == "effects"
             assert admin.ttl(key) == -1
+
+
+def _keyed_headers(number: int) -> dict[str, str]:
+    return {**HEADERS, "Idempotency-Key": f"operation-{number}"}
+
+
+def test_effects_transition_requires_aof_on_its_own_connection():
+    redis = ReplayRedis()
+    store = RedisAdvisorRequestStore(redis)
+    key, digest = _scoped_key(store, "effect-disk-confirmation")
+    _, token = store.claim(key, digest)
+    keys_before = set(redis.records)
+    waits_before = len(redis.waits)
+    redis.fsyncs = 0
+
+    # The fake accepts WAITAOF only after EXEC wrote on that same connection.
+    with pytest.raises(RuntimeError, match="not confirmed on disk"):
+        store.begin_effects(key, digest, token)
+
+    assert len(redis.waits) == waits_before + 1
+    assert set(redis.records) == keys_before
+    assert json.loads(redis.records[key])["phase"] == "effects"
+    assert redis.expiries[key] is None
+    with pytest.raises(AdvisorRequestUnconfirmed):
+        store.claim(key, digest)
+
+
+async def test_unconfirmed_advice_reply_replays_without_releasing_its_marker(monkeypatch, advisor):
+    client, redis, _, _ = advisor
+    runs = []
+
+    async def advice_event_unconfirmed(request, *, before_owner_write, **_):
+        before_owner_write()
+        runs.append(request.field_id)
+        return {"answer_ar": "ok", "audit_event": {"status": "unconfirmed", "http_status": 504}}
+
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", advice_event_unconfirmed)
+    first = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    replay = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert first.status_code == replay.status_code == 200
+    assert replay.json() == first.json()
+
+    (key,) = [member for member in redis.request_records if not member.endswith(":response")]
+    assert redis.expiries[f"{key}:response"] == agent_stores._ADVISOR_RESPONSE_TTL_S
+    redis.tick(agent_stores._ADVISOR_RESPONSE_TTL_S)
+    expired = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert expired.status_code == 409
+    assert expired.json()["detail"] == "advisor_request_in_progress_or_unconfirmed"
+    assert json.loads(redis.records[key])["phase"] == "effects"
+    assert redis.expiries[key] is None
+    assert runs == [FIELD]
+
+
+@pytest.mark.parametrize(
+    ("failure", "phase"),
+    [(OSError, "effects"), (agent_stores.ApprovalExistsError, "completed")],
+)
+async def test_intercepted_approval_errors_store_the_observed_outcome(
+    monkeypatch, advisor, failure, phase
+):
+    client, redis, _, _ = advisor
+
+    def save(_record):
+        raise failure("fixture approval receipt")
+
+    async def tolerates_approval_error(request, *, save_pending_approval, **_):
+        try:
+            save_pending_approval({"id": "apr_1", "tenant_id": TENANT})
+        except failure:
+            return {"pending_approvals": []}
+        pytest.fail("the approval save did not raise")
+
+    monkeypatch.setattr(main, "_save_pending_approval", save)
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", tolerates_approval_error)
+    assert (await client.post("/v1/chat", headers=HEADERS, json=REQUEST)).status_code == 200
+    (key,) = [member for member in redis.request_records if not member.endswith(":response")]
+    assert json.loads(redis.records[key])["phase"] == phase
+    assert redis.expiries[key] is None
+
+
+async def test_full_shard_refuses_new_keys_and_keeps_replays_available(monkeypatch, advisor):
+    client, redis, audit, _ = advisor
+    monkeypatch.setattr(agent_stores, "_ADVISOR_SHARDS", 1)
+    monkeypatch.setattr(agent_stores, "_ADVISOR_SHARD_ENTRIES", 2)
+    for number in (1, 2):
+        first = await client.post("/v1/chat", headers=_keyed_headers(number), json=REQUEST)
+        assert first.status_code == 200
+    refused = await client.post("/v1/chat", headers=_keyed_headers(3), json=REQUEST)
+    assert refused.status_code == 503
+    assert refused.json()["detail"] == "advisor_idempotency_capacity_exhausted"
+    replay = await client.post("/v1/chat", headers=_keyed_headers(1), json=REQUEST)
+    assert replay.status_code == 200 and len(audit) == 2
+
+    redis.tick(agent_stores._ADVISOR_RESPONSE_TTL_S)
+    still_full = await client.post("/v1/chat", headers=_keyed_headers(3), json=REQUEST)
+    assert still_full.status_code == 503 and len(audit) == 2
+    unkeyed = await client.post("/v1/chat", headers={"X-Tenant-Id": TENANT}, json=REQUEST)
+    assert unkeyed.status_code == 200 and len(audit) == 3
+
+
+async def test_shard_byte_quota_returns_each_answer_once(monkeypatch, advisor):
+    client, redis, audit, _ = advisor
+    monkeypatch.setattr(agent_stores, "_ADVISOR_SHARDS", 1)
+    monkeypatch.setattr(agent_stores, "_ADVISOR_SHARD_RESPONSE_BYTES", 1000)
+
+    async def answer(request, *, save_agent_tool_audit, **_):
+        save_agent_tool_audit({"field_id": request.field_id})
+        return {"answer_ar": "a" * 600}
+
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", answer)
+    first = await client.post("/v1/chat", headers=_keyed_headers(1), json=REQUEST)
+    second = await client.post("/v1/chat", headers=_keyed_headers(2), json=REQUEST)
+    assert first.status_code == second.status_code == 200
+    assert first.json() == second.json()
+    retained = sum(
+        len(value.encode())
+        for key, value in redis.request_records.items()
+        if key.endswith(":response")
+    )
+    assert 600 < retained <= 1000
+    assert (
+        await client.post("/v1/chat", headers=_keyed_headers(1), json=REQUEST)
+    ).status_code == 200
+    dropped = await client.post("/v1/chat", headers=_keyed_headers(2), json=REQUEST)
+    assert dropped.status_code == 409
+    assert dropped.json()["detail"] == "advisor_response_not_retained"
+    assert len(audit) == 2

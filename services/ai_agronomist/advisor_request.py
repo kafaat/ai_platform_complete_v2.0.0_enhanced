@@ -72,6 +72,22 @@ class OwnerWriteGate(Protocol):
     def save(self, saver: Callable[[dict[str, Any]], None], record: dict[str, Any]) -> None: ...
 
 
+def owner_writes(
+    gate: OwnerWriteGate | None, **savers: Callable[[dict[str, Any]], None]
+) -> dict[str, Any]:
+    """Route store writes through the same settlement guard as the advice event."""
+    if gate is None:
+        return dict(savers)
+
+    def gated(saver: Callable[[dict[str, Any]], None]) -> Callable[[dict[str, Any]], None]:
+        def write(record: dict[str, Any]) -> None:
+            gate.save(saver, record)
+
+        return write
+
+    return {name: gated(saver) for name, saver in savers.items()} | {"before_owner_write": gate}
+
+
 def _has_unconfirmed_owner_receipt(result: dict[str, Any]) -> bool:
     if any(
         isinstance(call, dict) and call.get("reason") == APPROVAL_WRITE_UNCONFIRMED
@@ -108,7 +124,14 @@ class _ReservationGate:
 
     def _begin_write(self) -> None:
         if not self._closed.is_set() and not self._opened:
-            self._store.begin_effects(*self._claim)
+            try:
+                self._store.begin_effects(*self._claim)
+            except AdvisorReservationLost:
+                raise
+            except Exception as exc:  # noqa: BLE001 — no effect is authorized without durable fencing
+                raise AdvisorReservationLost(
+                    "advisor effects transition was not confirmed"
+                ) from exc
             self._opened = True
         if self._closed.is_set():
             raise AdvisorReservationLost("advisor request no longer accepts owner writes")

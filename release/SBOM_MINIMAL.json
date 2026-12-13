@@ -19605,7 +19605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c7aae74ca47c4256007f3e1c31e6ffe1dcf789d890b8082cb104989b91b349a7"
+          "content": "137be65503daeaad94574ba50dbf327981aa121d17011f7ac55da7667f0ae7cc"
         }
       ],
       "name": "services/ai_agronomist/advisor_request.py",
@@ -19625,7 +19625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "72fdd72765db82dc4c0b236a09a4bd81d6aea0171dc51e3a5adedd592fd2f4d4"
+          "content": "d9c4bb0899fde6d3474cb4b41e6e532bf6505f5467a9d24efa93fa41ae894522"
         }
       ],
       "name": "services/ai_agronomist/agent_stores.py",
@@ -19785,7 +19785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "256005968c957ed6671469b52b5e383002a999d3945c4f9bef3ccc2e952453bd"
+          "content": "62cd33955a250ba18a8ebe76526b0e52621484832869cc4293040875833f3f4c"
         }
       ],
       "name": "services/ai_agronomist/main.py",

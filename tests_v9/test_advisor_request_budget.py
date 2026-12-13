@@ -535,3 +535,27 @@ async def test_keyed_context_requires_owner_read_only_receipt(
     assert paths == [f"/internal/fields/{FIELD}/state"]
     assert not keyed_replay.opened and not keyed_replay.completed
     assert keyed_replay.released == [("request-key", "digest", "reservation-token")]
+
+
+async def test_unconfirmed_effects_transition_blocks_owner_write(
+    keyed_replay, set_transport, monkeypatch
+):
+    def unconfirmed(*_):
+        raise RuntimeError("effects commit acknowledgement unavailable")
+
+    async def handler(request):
+        if request.url.path == f"/internal/fields/{FIELD}/state":
+            return httpx.Response(200, json=_FIELD_STATE)
+        if request.url.path == "/internal/events/ai-advice":
+            pytest.fail("the owner write cannot start without a confirmed reservation")
+        return httpx.Response(200, json={"annotations": [], "edges": []})
+
+    set_transport(handler)
+    monkeypatch.setattr(keyed_replay, "begin_effects", unconfirmed)
+
+    with pytest.raises(HTTPException) as unavailable:
+        await _keyed_query()
+
+    assert unavailable.value.status_code == 503
+    assert unavailable.value.detail == "advisor_idempotency_store_unavailable"
+    assert not keyed_replay.released and not keyed_replay.completed

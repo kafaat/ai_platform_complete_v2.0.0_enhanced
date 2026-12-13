@@ -23,10 +23,10 @@ ai-agronomist,POST,/v1/approvals/resume,resume_approved_tool,services/ai_agronom
 ai-agronomist,POST,/v1/prescription/export-preview,prescription_export_preview,services/ai_agronomist/main.py,410
 ai-agronomist,GET,/metrics,metrics,services/ai_agronomist/main.py,426
 ai-agronomist,GET,/readyz,readyz,services/ai_agronomist/main.py,483
-ai-agronomist,POST,/v1/query,query,services/ai_agronomist/main.py,567
-ai-agronomist,POST,/v1/chat,chat,services/ai_agronomist/main.py,587
-ai-agronomist,POST,/v1/explain,explain,services/ai_agronomist/main.py,607
-ai-agronomist,POST,/v1/recommend,recommend,services/ai_agronomist/main.py,627
+ai-agronomist,POST,/v1/query,query,services/ai_agronomist/main.py,547
+ai-agronomist,POST,/v1/chat,chat,services/ai_agronomist/main.py,567
+ai-agronomist,POST,/v1/explain,explain,services/ai_agronomist/main.py,587
+ai-agronomist,POST,/v1/recommend,recommend,services/ai_agronomist/main.py,607
 ai-agronomist,POST,/internal/scouting-drafts/approval-requests,request_scouting_draft_approval,services/ai_agronomist/scouting_drafts.py,287
 ai-agronomist,POST,/internal/scouting-drafts/approval-claims,claim_scouting_draft_approval,services/ai_agronomist/scouting_drafts.py,302
 auth,GET,/runtime-identity,runtime_identity,services/auth/main.py,410
