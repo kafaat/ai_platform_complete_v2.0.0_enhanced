@@ -32,7 +32,7 @@
       "raw": 3649
     },
     "test_dependency_files": 2255,
-    "test_dependency_edges": 6293,
+    "test_dependency_edges": 6294,
     "test_dependency_bounded_files": 1321,
     "test_dependency_unresolved_relations": 604
   },
@@ -31456,11 +31456,11 @@
           "score": 8
         },
         {
-          "value": "public.soil_observations @ services/soil-service/soil_store.py:549",
+          "value": "public.soil_observations @ services/soil-service/soil_store.py:553",
           "score": 8
         },
         {
-          "value": "public.soil_profile_snapshots @ services/soil-service/soil_store.py:550",
+          "value": "public.soil_profile_snapshots @ services/soil-service/soil_store.py:554",
           "score": 8
         },
         {
@@ -31496,7 +31496,7 @@
           "score": 8
         },
         {
-          "value": "soil-profile.v1 @ services/soil-service/soil_store.py:587",
+          "value": "soil-profile.v1 @ services/soil-service/soil_store.py:591",
           "score": 8
         },
         {
@@ -76949,17 +76949,17 @@
         {
           "source": "services/soil-service/evidence_adapters.py",
           "kind": "import",
-          "line": 262
+          "line": 286
         },
         {
           "source": "services/soil-service/main.py",
           "kind": "loader",
-          "line": 127
+          "line": 151
         },
         {
           "source": "services/soil-service/main.py",
           "kind": "source_read",
-          "line": 127
+          "line": 151
         },
         {
           "source": "services/soil-service/soil_store.py",
@@ -96142,6 +96142,11 @@
           "source": "tests_v9/test_harvest_season_filter_live_pg.py",
           "kind": "source_read",
           "line": 74
+        },
+        {
+          "source": "tests_v9/test_mcp_servers.py",
+          "kind": "source_read",
+          "line": 461
         },
         {
           "source": "tests_v9/test_mfa_hardening_integration_v29_5.py",

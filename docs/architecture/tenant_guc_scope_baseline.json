@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "6622ad337a684db1d1ceb8f97717e6750b556f19",
+  "measured_on": "4432ef5dfb4d4a793babf759937eb9c32ad44402",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "0134f7be93b959709c162919f830870d8fdda6e47f3c08573d7db131aa53f01a",
+  "measurement_input_digest": "d7a1db6f505fcd62141ca19a0c3452152b4d36e4e7c683ab834c241d062a0b81",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "f5b1de740e7cebdba5d16c24de382f03f53820ef51e4b399c031716dfa4ae30d",
+  "measurement_basis_digest": "53de0e9d271c5e21f8850db5fd3dc3c412fd49f5c4186d1839afbaf71d3282cb",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -244,7 +244,7 @@
     },
     {
       "path": "services/soil-service/soil_store.py",
-      "sha256": "8c5c8d874604483cd34c02ca1610bc11a05919dd44aee1e2343f08d4f80c790c"
+      "sha256": "8aabf257a1e10242f59f5f3e7e2aca2c0677623f0414c69654d7755b6325f6c6"
     },
     {
       "path": "services/vegetation-analysis-service/anomaly_store_pg.py",
@@ -277,7 +277,7 @@
     "services/soil-service/p1_store.py:11",
     "services/soil-service/p2_store.py:32",
     "services/soil-service/p3_store.py:27",
-    "services/soil-service/soil_store.py:125",
+    "services/soil-service/soil_store.py:129",
     "services/vegetation-analysis-service/anomaly_store_pg.py:74"
   ],
   "guc_names": [

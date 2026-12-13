@@ -27895,7 +27895,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "eed7316b37a4e283cd0636cdf8e4271ab50e96fe6ce7f2621f6eb4e4ed2384d1"
+          "content": "8324c7da7518e8c871e7ffce770f2d9bcf0413f7ddf6be1cc8be6d5d52081d5a"
         }
       ],
       "name": "services/sahool-platform/api/farm_economics.py",
@@ -41705,7 +41705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8c5c8d874604483cd34c02ca1610bc11a05919dd44aee1e2343f08d4f80c790c"
+          "content": "8aabf257a1e10242f59f5f3e7e2aca2c0677623f0414c69654d7755b6325f6c6"
         }
       ],
       "name": "services/soil-service/soil_store.py",
@@ -41865,7 +41865,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "06a8fc789419b722e5d1bfb620783631dbd9a139af42bef60020d2e543e806e7"
+          "content": "78feafc5ce487b7b937a8135007c42668f8c7114eaaef5c74c3c506b2d40a399"
         }
       ],
       "name": "services/soil-service/test_soil_canonical_duplicate_identity.py",
