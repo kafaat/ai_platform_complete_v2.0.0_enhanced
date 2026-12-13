@@ -597,6 +597,7 @@ def _soil_service(monkeypatch, *, plans=None, fail=None):
             )
         except _soil_origin.OriginRefused as exc:
             return httpx.Response(exc.status, json={"detail": exc.detail()})
+        origin.update(tenant_id=tenant_id, field_id=path.split("/")[3])
         return httpx.Response(200, content=_json.dumps(origin))
 
     monkeypatch.setattr(soil_hydraulic_client, "_soil_post", soil_post)
@@ -624,6 +625,8 @@ def test_p6_a_stated_reason_stores_the_server_resolved_origin_not_the_claim(monk
     assert (origin["latitude"], origin["longitude"]) == (16.0, 44.0)  # the stored plan point
     assert origin["indicator_sources"]["ndvi"]["scene_id"] == "S2A_20260501"
     assert origin["verification"] == "stored_plan" and origin["resolved_by"] == "soil-service"
+    assert origin["tenant_id"] == str(_user().tenant_id)
+    assert origin["field_id"] == _PLAN_SAMPLE["field_id"]
     assert "indicator_sources" in origin["client_claim_mismatch"]
     collection = origin["collection"]
     assert collection["on_plan"] is False

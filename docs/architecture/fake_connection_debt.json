@@ -1,13 +1,15 @@
 {
   "$comment": "FAKE-CONNECTION-ENFORCES-NOTHING-01 — أساس مُعلَن يمنع النموّ ولا يدّعي أنّ ما فيه سليم. `claiming_db_enforced` مسحٌ خام مُشتقّ من النصّ، والخروج منه يكون بإثبات الملفّ على قاعدة حيّة لا بحذف الكلمة من نصّه — ويُعلَن السداد في `proven_live` (لا يُشتقّ: الإثبات الحيّ لا يغيّر النصّ). الدَّين القائم = الأوّل ناقص الثاني، وهو المُراقَب. `fake_connection_tests` يُكشَف بنيويّاً (صنفُ البديل لا اسمه)، ولا ينمو إلّا بقيدٍ في `admissions` يُسمّي مواقعه ويُبرّرها — وهو لا يُشتقّ: `--generate` يحمله ولا يكتبه، فإعادةُ التوليد لا تقبل ديناً.",
-  "measured_on": "62d9fc39e64149260ae155aaf8d00e44fa427d01",
+  "measured_on": "133fb8df872213ab4aa39dfba9e091b6249286a7",
   "fake_connection_tests": [
     "services/actuator-service/test_actuator_delivery_state_20261103.py",
     "services/actuator-service/test_actuator_safety_audit_20261101.py",
     "services/actuator-service/test_killswitch_close_exemption.py",
+    "services/decision-service/tests/test_decision_evidence_completeness.py",
     "services/decision-service/tests/test_decision_provenance_integrity.py",
     "services/decision-service/tests/test_execution_outcome_receipt_gate.py",
     "services/decision-service/tests/test_execution_request_plan_binding.py",
+    "services/decision-service/tests/test_gate_b_inbox_concurrent_readback.py",
     "services/decision-service/tests/test_migration_runner_readonly.py",
     "services/decision-service/tests/test_model_promotion_guardrail_direction.py",
     "services/decision-service/tests/test_sod_single_operator_self_approval.py",
@@ -46,6 +48,7 @@
     "services/sahool-platform/tests/test_irrigation_calibration_finite_inputs.py",
     "services/sahool-platform/tests/test_irrigation_closed_loop_runtime.py",
     "services/sahool-platform/tests/test_irrigation_mpc_hourly_recommendation_route.py",
+    "services/sahool-platform/tests/test_irrigation_runtime_gate_expiry.py",
     "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
     "services/sahool-platform/tests/test_irrigation_scenario_value.py",
     "services/sahool-platform/tests/test_irrigation_schedule_create_contract.py",
@@ -69,6 +72,7 @@
     "services/soil-service/test_soil_cutover_readiness.py",
     "services/soil-service/test_soil_projection_jobs.py",
     "tests/deploy/test_railway_platform_db_probe.py",
+    "tests/irrigation/test_irrigation_dispatch_intent_readback.py",
     "tests/irrigation/test_irrigation_reservation_adapter.py",
     "tests/irrigation/test_irrigation_reservation_lifecycle_worker.py",
     "tests_v9/test_activity_execution_truth.py",
@@ -116,6 +120,8 @@
     "tests_v9/test_learning_review_persistence_gap.py",
     "tests_v9/test_learning_worker_season_closed_envelope.py",
     "tests_v9/test_manual_command_killswitch_scope.py",
+    "tests_v9/test_manual_irrigation_execution_identity.py",
+    "tests_v9/test_manual_irrigation_plan_readback.py",
     "tests_v9/test_market_resource_authz.py",
     "tests_v9/test_mcp_auth_first_contract.py",
     "tests_v9/test_mcp_tool_hardening.py",
@@ -159,6 +165,9 @@
     ],
     "services/decision-service/tests/test_decision_provenance_integrity.py": [
       "TRIGGER"
+    ],
+    "services/decision-service/tests/test_gate_b_inbox_concurrent_readback.py": [
+      "UNIQUE"
     ],
     "services/raster-service/test_raster_durable_identity.py": [
       "UNIQUE"
@@ -207,6 +216,9 @@
     "services/soil-service/test_soil_projection_jobs.py": [
       "UNIQUE"
     ],
+    "tests/irrigation/test_irrigation_dispatch_intent_readback.py": [
+      "jsonb"
+    ],
     "tests_v9/test_actuator_token_revocation.py": [
       "CHECK"
     ],
@@ -240,6 +252,9 @@
       "jsonb"
     ],
     "tests_v9/test_learning_review_persistence_gap.py": [
+      "UNIQUE"
+    ],
+    "tests_v9/test_manual_irrigation_execution_identity.py": [
       "UNIQUE"
     ],
     "tests_v9/test_mcp_tool_hardening.py": [
@@ -857,6 +872,21 @@
         "services/sahool-platform/tests/test_etc_dual_weather_semantics.py"
       ],
       "justification": "The daily weather route regression uses FieldConnection.fetchrow to return fixed crop and field coordinates, with tenant_connection, field-access and freshness boundaries replaced. The fixture does not interpret SQL, enforce tenant isolation, implement transactions, or persist records. The route, daily owner-view adapter, daily-to-ET0 input converter and existing ET0 client execute real production source; only their HTTP transport returns the controlled ET0 owner response. Assertions verify propagation of daily mean humidity, conversion of mean wind from10m to2m exactly once, the target ET0 endpoint and tenant parameter, and use of the owner ET0 value. This is a wiring/unit witness, not an authorization, RLS, JSONB, constraint or durability test. The transport and field stand-ins remain visible to the structural debt scanner; no proven_live entry is added."
+    },
+    {
+      "kind": "farmland_final_carrier_1813_1817_unit_harnesses_20261213",
+      "date": "2026-12-13",
+      "before": 150,
+      "after": 156,
+      "sites": [
+        "services/decision-service/tests/test_decision_evidence_completeness.py",
+        "services/decision-service/tests/test_gate_b_inbox_concurrent_readback.py",
+        "services/sahool-platform/tests/test_irrigation_runtime_gate_expiry.py",
+        "tests/irrigation/test_irrigation_dispatch_intent_readback.py",
+        "tests_v9/test_manual_irrigation_execution_identity.py",
+        "tests_v9/test_manual_irrigation_plan_readback.py"
+      ],
+      "justification": "Owner decision 2026-12-13 (bridge session, Farmland final carrier of #1813+#1817 frozen at 6622ad33): admit as declared debt rather than rewrite frozen content. The six are unit harnesses for handler, projection and readback logic (evidence-chain completeness, inbox unique-conflict interleaving, runtime gate expiry across the weather call, dispatch-intent readback predicates, manual-execution identity, owner plan readback). They do not certify PostgreSQL, RLS or concurrency: three (gate_b_inbox UNIQUE, dispatch_intent jsonb, manual_execution_identity UNIQUE) assert constraint semantics against a synthetic store and therefore appear in claiming_db_enforced as unpaid debt until a live-PostgreSQL witness lands in proven_live."
     }
   ]
 }

@@ -123,6 +123,11 @@
       "test_evidence_attribution": [
         {
           "evidence_type": "unit",
+          "path": "services/decision-service/tests/test_decision_evidence_completeness.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/decision-service/tests/test_decision_evidence_read.py",
           "signal": "filename:test_"
         },
@@ -139,6 +144,7 @@
       ],
       "title": "Decision evidence",
       "unit_test_paths": [
+        "services/decision-service/tests/test_decision_evidence_completeness.py",
         "services/decision-service/tests/test_decision_evidence_read.py",
         "services/sahool-platform/tests/test_irrigation_decision_evidence_chain.py",
         "services/sahool-platform/tests/test_p0_raster_weather_decision_evidence_guard.py"
@@ -2179,6 +2185,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_farmland_approved_k_4r.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_farmland_fertilizer_integration.py",
           "signal": "pytest.mark.unit"
         },
@@ -2344,6 +2355,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_farmland_earthworks_cost_consumer.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_farmland_fertilizer_cost_consumer.py",
           "signal": "pytest.mark.unit"
         },
@@ -2426,6 +2442,7 @@
         "services/sahool-platform/tests/test_farm_operations_ledger.py",
         "services/sahool-platform/tests/test_farmer_agency.py",
         "services/sahool-platform/tests/test_farmer_knowledge.py",
+        "services/sahool-platform/tests/test_farmland_approved_k_4r.py",
         "services/sahool-platform/tests/test_farmland_fertilizer_integration.py",
         "services/sahool-platform/tests/test_farmland_lifecycle.py",
         "services/sahool-platform/tests/test_farmland_water_cost_feasibility.py",
@@ -2452,6 +2469,7 @@
         "tests_v9/test_farm_memory.py",
         "tests_v9/test_farm_water_ledger_projection.py",
         "tests_v9/test_farmland_drainage_decision_evidence.py",
+        "tests_v9/test_farmland_earthworks_cost_consumer.py",
         "tests_v9/test_farmland_fertilizer_cost_consumer.py",
         "tests_v9/test_farmland_p1_network.py",
         "tests_v9/test_irrx1_farmer_manual_operations_ui.py",
@@ -6218,9 +6236,10 @@
       ]
     },
     {
-      "assessed_maturity": 1,
+      "assessed_maturity": 2,
       "assessment_reasons": [
         "repository_implementation_present",
+        "exposed_surface_and_test_evidence",
         "runtime_not_verified_caps_maturity_at_3",
         "production_not_certified_caps_maturity_below_5"
       ],
@@ -6249,7 +6268,7 @@
       "evidence": {
         "api": true,
         "backend": false,
-        "database": false,
+        "database": true,
         "documentation": true,
         "events": false,
         "integration_tests": false,
@@ -6257,7 +6276,7 @@
         "production": false,
         "runtime": false,
         "runtime_instrumentation": true,
-        "unit_tests": false,
+        "unit_tests": true,
         "web": false
       },
       "evidence_records": [
@@ -6272,7 +6291,7 @@
           "type": "backend"
         },
         {
-          "present": false,
+          "present": true,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "database"
         },
@@ -6312,7 +6331,7 @@
           "type": "runtime_instrumentation"
         },
         {
-          "present": false,
+          "present": true,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "unit_tests"
         },
@@ -6322,7 +6341,7 @@
           "type": "web"
         }
       ],
-      "evidence_score": 3,
+      "evidence_score": 5,
       "field_validation": {
         "evidence_level": "in_enum",
         "maturity": "in_enum",
@@ -6332,13 +6351,21 @@
       "integration_test_paths": [],
       "learning_linked": false,
       "maturity_alignment": "declared_above_evidence",
-      "maturity_delta": -2,
+      "maturity_delta": -1,
       "production_certified": false,
       "promotion_preconditions_satisfied": false,
       "runtime_verified": false,
-      "test_evidence_attribution": [],
+      "test_evidence_attribution": [
+        {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_manual_irrigation_execution_identity.py",
+          "signal": "pytest.mark.unit"
+        }
+      ],
       "title": "Pump and valve control",
-      "unit_test_paths": []
+      "unit_test_paths": [
+        "tests_v9/test_manual_irrigation_execution_identity.py"
+      ]
     },
     {
       "assessed_maturity": 1,
@@ -13538,7 +13565,6 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
-        "tests_v9/test_soil_hydraulic_projection_live_pg.py",
         "tests_v9/test_soil_runtime_certification_integration.py"
       ],
       "learning_linked": false,
@@ -13567,11 +13593,6 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_canonical_root_zone_profile.py",
           "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "integration",
-          "path": "tests_v9/test_soil_hydraulic_projection_live_pg.py",
-          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "integration",
@@ -15801,7 +15822,7 @@
   "source_registry": "docs/capability-registry/generated/capability_registry.json",
   "summary": {
     "aligned": 38,
-    "average_assessed_maturity": 2.16,
+    "average_assessed_maturity": 2.17,
     "capability_count": 81,
     "declared_above_evidence": 35,
     "evidence_above_declared": 8,

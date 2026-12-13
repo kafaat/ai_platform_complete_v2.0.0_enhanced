@@ -269,8 +269,8 @@ def test_real_compose_merge_binds_the_readonly_file_without_altering_other_servi
     assert mount["source"] == str(manifest)
     assert mount["target"] == "/etc/sahool/rag-profile/manifest.json"
     assert mount["read_only"] is True and mount["type"] == "bind"
-    # Compose v2.40 omits the false value when serializing the normalized bind.
-    # The overlay source test separately requires an explicit false setting.
+    # Normalized Compose JSON can omit the bind object for a false default.
+    # The overlay source test requires create_host_path: false explicitly.
     assert mount.get("bind", {}).get("create_host_path", False) is False
     for key in PROFILE_ENV:
         rag["environment"].pop(key)

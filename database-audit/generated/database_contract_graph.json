@@ -3287,6 +3287,7 @@
     {
       "code_readers": [
         "services/sahool-platform/api/event_bus.py",
+        "services/sahool-platform/api/irrigation_execution_request_port.py",
         "services/sahool-platform/api/routers/admin.py"
       ],
       "code_writers": [
@@ -5075,6 +5076,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/routers/decision_review.py",
         "services/sahool-platform/api/routers/irrigation_engineering.py"
       ],
       "code_writers": [
@@ -5404,9 +5406,12 @@
       "write_policy_with_check": true
     },
     {
-      "code_readers": [],
-      "code_writers": [
+      "code_readers": [
         "services/soil-service/p1_store.py"
+      ],
+      "code_writers": [
+        "services/soil-service/p1_store.py",
+        "services/soil-service/test_soil_p1_water_owner.py"
       ],
       "created_in": "v161_soil_p1_products.sql",
       "has_tenant_id": true,
@@ -5434,9 +5439,12 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
-      "code_writers": [
+      "code_readers": [
         "services/soil-service/p1_store.py"
+      ],
+      "code_writers": [
+        "services/soil-service/p1_store.py",
+        "services/soil-service/test_soil_p1_water_owner.py"
       ],
       "created_in": "v161_soil_p1_products.sql",
       "has_tenant_id": true,
@@ -7382,8 +7390,13 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
-      "code_writers": [],
+      "code_readers": [
+        "services/soil-service/p4_store.py"
+      ],
+      "code_writers": [
+        "services/soil-service/test_soil_p4_learning_owner.py",
+        "services/soil-service/test_soil_p4_parent_scope.py"
+      ],
       "created_in": "v164_soil_p4_closed_loop.sql",
       "has_tenant_id": true,
       "manifest_position": 169,
@@ -7395,8 +7408,12 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
-      "code_writers": [],
+      "code_readers": [
+        "services/soil-service/p4_store.py"
+      ],
+      "code_writers": [
+        "services/soil-service/p4_store.py"
+      ],
       "created_in": "v165_soil_p5_validation_calibration_certification.sql",
       "has_tenant_id": true,
       "manifest_position": 170,
@@ -7458,8 +7475,14 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
-      "code_writers": [],
+      "code_readers": [
+        "services/soil-service/p4_store.py",
+        "services/soil-service/test_soil_p4_learning_owner.py"
+      ],
+      "code_writers": [
+        "services/soil-service/p4_store.py",
+        "services/soil-service/test_soil_p4_learning_owner.py"
+      ],
       "created_in": "v164_soil_p4_closed_loop.sql",
       "has_tenant_id": true,
       "manifest_position": 169,
@@ -7504,10 +7527,13 @@
       "code_readers": [
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/freshness_store.py",
-        "services/soil-service/soil_store.py"
+        "services/soil-service/p1_store.py",
+        "services/soil-service/soil_store.py",
+        "services/soil-service/test_soil_p1_spatial_ingest.py"
       ],
       "code_writers": [
-        "services/soil-service/soil_store.py"
+        "services/soil-service/soil_store.py",
+        "services/soil-service/test_soil_p1_spatial_ingest.py"
       ],
       "created_in": "v155_soil_observations_profiles.sql",
       "has_tenant_id": true,
@@ -7520,8 +7546,12 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
-      "code_writers": [],
+      "code_readers": [
+        "services/soil-service/p4_store.py"
+      ],
+      "code_writers": [
+        "services/soil-service/test_soil_p4_learning_owner.py"
+      ],
       "created_in": "v164_soil_p4_closed_loop.sql",
       "has_tenant_id": true,
       "manifest_position": 169,
@@ -7582,6 +7612,7 @@
     {
       "code_readers": [
         "services/soil-service/p1_store.py",
+        "services/soil-service/p4_store.py",
         "services/soil-service/soil_store.py"
       ],
       "code_writers": [
@@ -7665,7 +7696,9 @@
       "write_policy_with_check": true
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/soil-service/p4_store.py"
+      ],
       "code_writers": [],
       "created_in": "v165_soil_p5_validation_calibration_certification.sql",
       "has_tenant_id": true,
@@ -7752,9 +7785,13 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/soil-service/p1_store.py",
+        "services/soil-service/test_soil_p1_spatial_ingest.py"
+      ],
       "code_writers": [
-        "services/soil-service/p1_store.py"
+        "services/soil-service/p1_store.py",
+        "services/soil-service/test_soil_p1_spatial_ingest.py"
       ],
       "created_in": "v161_soil_p1_products.sql",
       "has_tenant_id": true,
@@ -7793,7 +7830,9 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/soil-service/p4_store.py"
+      ],
       "code_writers": [],
       "created_in": "v164_soil_p4_closed_loop.sql",
       "has_tenant_id": true,

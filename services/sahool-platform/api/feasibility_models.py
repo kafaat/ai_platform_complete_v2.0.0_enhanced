@@ -525,6 +525,22 @@ def _network_plan_field_id(result: dict[str, Any]) -> str | None:
             fields.add(field)
     if len(fields) > 1:
         raise ValueError("a network plan must identify one declared field")
+    if "selected_machines" in result and "selected_pivots" in result:
+        machines = result["selected_machines"]
+        pivots = result["selected_pivots"]
+        # The producer emits the pivot alias as a subset of the same machine metrics.
+        # Legacy field-only payloads may omit system_type, so do not infer their type.
+        alias_mismatch = any(
+            pivot not in machines or pivot.get("system_type") not in (None, "center_pivot")
+            for pivot in pivots
+        )
+        missing_pivot = any(
+            machine not in pivots
+            for machine in machines
+            if machine.get("system_type") == "center_pivot"
+        )
+        if alias_mismatch or missing_pivot:
+            raise ValueError("selected_pivots: alias does not match selected_machines")
     return next(iter(fields), None)
 
 
@@ -1170,6 +1186,42 @@ class FertilizerCostScenario(BaseModel):
     quote_ref: str = Field(min_length=1, max_length=500, pattern=r"\S")
 
 
+class EarthworksDesignPlane(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    reference_x: float
+    reference_y: float
+    reference_elevation_m: float
+    main_slope_pct: float
+    cross_slope_pct: float
+    main_axis_azimuth_deg: float = Field(ge=0, lt=360)
+    crs: str = Field(min_length=1, max_length=64)
+    vertical_datum: Description
+
+
+EarthworksVertex = Annotated[list[float], Field(min_length=2, max_length=2)]
+EarthworksRing = Annotated[list[EarthworksVertex], Field(min_length=3, max_length=256)]
+
+
+class EarthworksCostScenario(BaseModel):
+    """Caller-supplied RTK design quote; neither a field record nor an approval."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    input_basis: Literal["synthetic", "caller_supplied"]
+    survey_ref: Description
+    survey_csv: str = Field(min_length=1, max_length=500_000)
+    boundary_crs: str = Field(min_length=1, max_length=64)
+    outer: EarthworksRing
+    holes: list[EarthworksRing] = Field(default_factory=list, max_length=16)
+    plane: EarthworksDesignPlane
+    cell_size_m: float = Field(ge=0.01, le=10_000)
+    search_radius_m: float = Field(ge=0.01, le=10_000)
+    min_points_per_cell: int = Field(ge=1, le=5000)
+    exclude_flagged_outliers: bool
+    on_grade_tolerance_m: float | None = Field(default=None, ge=0)
+    currency: str = Field(pattern="^[A-Z]{3}$")
+    unit_rates: list[UnitRate] = Field(max_length=2)
+
+
 class FeasibilityRequest(BaseModel):
     area_ha: float
     yield_t_per_ha: float
@@ -1179,3 +1231,4 @@ class FeasibilityRequest(BaseModel):
     water_cost_scenario: WaterCostScenario | None = None
     lifecycle_scenario: LifecycleScenario | None = None
     fertilizer_cost_scenario: FertilizerCostScenario | None = None
+    earthworks_cost_scenario: EarthworksCostScenario | None = None

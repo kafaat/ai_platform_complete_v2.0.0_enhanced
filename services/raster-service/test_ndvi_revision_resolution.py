@@ -56,7 +56,8 @@ def refused_postgres_connection(monkeypatch):
 
 
 @pytest.mark.skipif(not DB, reason="requires RASTER_TEST_DATABASE_URL")
-def test_revision_selection_real_db_cold_hot_and_failed_reprocessing(monkeypatch):
+@pytest.mark.parametrize("mask_version", [MASK, "cdse-native-scl-datamask/3"])
+def test_revision_selection_real_db_cold_hot_and_failed_reprocessing(monkeypatch, mask_version):
     monkeypatch.setattr(db_persist, "DATABASE_URL", DB)
 
     async def run():
@@ -74,14 +75,16 @@ def test_revision_selection_real_db_cold_hot_and_failed_reprocessing(monkeypatch
             valid=0.5,
             utc_time="T07:00:00+00:00",
             wrong_owner=False,
+            mask_override=None,
         ):
+            qa_version = mask_override or (MASK if v == OLD else mask_version)
             ident = uuid.uuid4().hex
             uri = f"s3://fixture/{ident}"
             qa = dict(
                 scene_id=scene,
                 acquisition_datetime=day + utc_time,
                 algorithm_version=v,
-                qa_mask_version=MASK,
+                qa_mask_version=qa_version,
                 native_valid_pixels=20,
                 input_checksum="a" * 64,
                 request_sha256="b" * 64,
@@ -103,7 +106,7 @@ def test_revision_selection_real_db_cold_hot_and_failed_reprocessing(monkeypatch
                 day,
                 uri,
                 v,
-                MASK,
+                qa_version,
                 json.dumps(provenance),
                 status,
                 ident,
@@ -149,6 +152,7 @@ def test_revision_selection_real_db_cold_hot_and_failed_reprocessing(monkeypatch
                 dict(utc_time="T73:22:11Z"),
                 dict(utc_time="T07:00:00+01:00"),
                 dict(wrong_owner=True),
+                dict(mask_override="cdse-native-scl-datamask/4"),
             ]:
                 bad = await insert(NEW, quality=95, **args)
                 assert (await db_persist.fetch_latest_asset(field, "ndvi", D, tenant))[

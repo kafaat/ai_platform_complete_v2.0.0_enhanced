@@ -331,7 +331,11 @@ def process_precomputed_pixels(ctx, req, layer_id: str):
                 ceiling=raster_settings.RASTER_MAX_READ_BAND_PIXELS,
             )
             if isinstance(native, cdse_native_product.NativeProduct):
-                arr, observed = cdse_native_product.measured_pixels(src, native, req.raster_url)
+                if req.clip_polygon_geojson and src.crs is not None:
+                    clip_inside = _clip_inside_mask(src, req.clip_polygon_geojson)
+                arr, observed = cdse_native_product.measured_pixels(
+                    src, native, req.raster_url, clip_inside=clip_inside
+                )
                 # Only actual returned contributors can replace catalogue/request guesses.
                 req.scene_id = observed["scene_id"]
                 req.capture_datetime = observed["acquisition_datetime"]

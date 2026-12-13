@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
 import sys
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import httpx
@@ -70,7 +69,12 @@ def registered_methods(app, path: str) -> set[str]:
 
 
 def make_token(
-    user_id: int = 1, role: str = "farmer", tenant_id: str = None, expired: bool = False
+    user_id: int = 1,
+    role: str = "farmer",
+    tenant_id: str = None,
+    expired: bool = False,
+    *,
+    scope: str | None = None,
 ) -> str:
     """Create a test JWT token."""
     now = datetime.now(UTC)
@@ -80,6 +84,7 @@ def make_token(
             "sub": str(user_id),
             "email": f"test_{user_id}@sahool.ye",
             "role": role,
+            **({"scope": scope} if scope is not None else {}),
             "full_name": "مختبر SAHOOL",
             "tenant_id": tenant_id or str(uuid4()),
             "jti": str(uuid4()),

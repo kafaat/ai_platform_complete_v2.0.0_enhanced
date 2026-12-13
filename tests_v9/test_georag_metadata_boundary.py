@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 
 from shared.knowledge.georag_evidence import scope_annotations
@@ -17,12 +19,14 @@ FIELD = {
 def _annotation(chunk_id, **overrides):
     return {
         "chunk_id": chunk_id,
+        "document_id": "doc",
+        "text": "synthetic reference",
         "tenant_id": "tenant-a",
         "verified": False,
         "decision_authority": "none",
         "source_uri": "s3://bucket/doc",
         "source_revision": "r1",
-        "content_digest": "digest",
+        "content_digest": hashlib.sha256(b"synthetic reference").hexdigest(),
         "spatial_scope": {"field_id": "pivot-1"},
         **overrides,
     }
@@ -72,3 +76,29 @@ def test_foreign_annotation_still_rejected():
     result = _scope(_annotation("foreign", tenant_id="tenant-b"), _annotation("good"))
     assert [a["chunk_id"] for a in result["annotations"]] == ["good"]
     assert result["rejected"] == [{"chunk_id": "foreign", "reason": "tenant_scope_mismatch"}]
+
+
+@pytest.mark.parametrize("case", ["nested", "overflow"])
+def test_malformed_coordinate_tree_cannot_abort_scoped_decision(case):
+    """One malformed retrieval result must not discard a valid field annotation."""
+    if case == "nested":
+        coordinates = [44, 15]
+        for _ in range(600):
+            coordinates = [coordinates]
+    else:
+        coordinates = [[[44, 15], [10**400, 15], [45, 16], [44, 15]]]
+    result = _scope(
+        _annotation(
+            "bad", spatial_scope={"geometry": {"type": "Polygon", "coordinates": coordinates}}
+        ),
+        _annotation("foreign", tenant_id="tenant-b"),
+        _annotation("good"),
+    )
+    assert [a["chunk_id"] for a in result["annotations"]] == ["good"]
+    assert result["rejected"] == [
+        {"chunk_id": "bad", "reason": "annotation_geometry_invalid"},
+        {"chunk_id": "foreign", "reason": "tenant_scope_mismatch"},
+    ]
+    assert result["status"] == "evidence_available"
+    assert result["decision_authority"] == "none"
+    assert result["direct_execution_permitted"] is False

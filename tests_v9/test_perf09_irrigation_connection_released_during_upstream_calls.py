@@ -39,6 +39,9 @@ class Domain:
         self.season_id = "s1"
         self.depletion_mm = 80.0
         self.elevation_m = 400.0
+        # The coordinates the water state records (see the _field_weather_context stub).
+        self.lat = 15.0
+        self.lon = 44.0
         self.area_ha = 50.0
         self.capability_digest = D
         self.executability_digest = D
@@ -78,7 +81,12 @@ class Conn:
 
     async def fetchrow(self, sql, *args):
         if "elevation_m, area_ha" in sql:
-            return {"elevation_m": self.d.elevation_m, "area_ha": self.d.area_ha}
+            return {
+                "elevation_m": self.d.elevation_m,
+                "area_ha": self.d.area_ha,
+                "lat": self.d.lat,
+                "lon": self.d.lon,
+            }
         if "FROM seasons" in sql:
             return {
                 "season_id": self.d.season_id,
@@ -309,11 +317,12 @@ async def test_the_lease_does_not_change_the_recommendation(harness):
         (lambda d: setattr(d, "depletion_mm", 20.0), "water_ledger"),
         (lambda d: setattr(d, "season_id", "s2"), "season"),
         (lambda d: setattr(d, "elevation_m", 900.0), "field_elevation"),
+        (lambda d: setattr(d, "lat", 16.1), "field_location"),
         (lambda d: setattr(d, "area_ha", 12.0), "field_area"),
         (lambda d: setattr(d, "capability_digest", "e" * 64), "irrigation_capability"),
         (lambda d: setattr(d, "executability_digest", "f" * 64), "executability_gate"),
     ],
-    ids=["ledger", "season", "elevation", "area", "capability", "gate"],
+    ids=["ledger", "season", "elevation", "location", "area", "capability", "gate"],
 )
 async def test_a_domain_fact_that_changes_during_the_wait_is_refused_not_stored(
     harness, change, named

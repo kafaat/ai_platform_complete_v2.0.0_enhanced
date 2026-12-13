@@ -20,7 +20,12 @@ import json
 import math
 from typing import Any
 
-from shared.knowledge.georag_evidence import envelope_valid, geometry_digest, not_supplied_envelope
+from shared.knowledge.georag_evidence import (
+    envelope_annotations_valid,
+    envelope_valid,
+    geometry_digest,
+    not_supplied_envelope,
+)
 
 SCHEMA_VERSION = "agronomic_decision_support.v1"
 
@@ -489,6 +494,8 @@ def unified_decision(
         or georag_evidence.get("field_geometry_digest") != geometry_hash
     ):
         georag = not_supplied_envelope("georag_decision_scope_mismatch")
+    elif not envelope_annotations_valid(georag_evidence, field_geometry):
+        georag = not_supplied_envelope("georag_envelope_invalid")
     else:
         georag = georag_evidence
     decision_scope = {

@@ -109,6 +109,42 @@ def test_a_different_reading_under_the_same_key_does_not_match(row_change):
     assert not soil_store.stored_observation_matches(_stored_row(**row_change), _observation())
 
 
+@pytest.mark.parametrize(
+    ("depth_from", "depth_to", "stored_from", "stored_to", "same"),
+    [
+        # Stored values below are what PostgreSQL 16.15 kept in NUMERIC(8,2) when asyncpg
+        # bound these floats (lab measurement on #1827 at ffe15822): the exact binary value
+        # is rounded, so 15.995 (15.99499999...) is 15.99, not the 16.00 its text suggests.
+        (7.125, 30.0, "7.13", "30.00", True),  # exactly representable: half-up
+        (7.135, 30.0, "7.13", "30.00", True),  # 7.13499999...
+        (5.005, 30.0, "5.00", "30.00", True),
+        (2.675, 30.0, "2.67", "30.00", True),
+        (0.015, 30.0, "0.01", "30.00", True),
+        (0.005, 15.0, "0.01", "15.00", True),  # 0.00500000000000000010...
+        (0.0, 15.005, "0.00", "15.01", True),
+        (0.0, 15.995, "0.00", "15.99", True),
+        (0.0, 1.005, "0.00", "1.00", True),
+        (7.124, 30.0, "7.12", "30.00", True),
+        (7.126, 30.0, "7.13", "30.00", True),
+        # what the text rounding would have expected is not what is stored: refused
+        (0.0, 15.995, "0.00", "16.00", False),
+        (5.005, 30.0, "5.01", "30.00", False),
+        # a different stored bound is still refused
+        (7.125, 30.0, "7.12", "30.00", False),
+        (7.124, 30.0, "7.13", "30.00", False),
+        (0.0, 15.005, "0.00", "15.00", False),
+    ],
+)
+def test_depths_compare_at_column_precision(depth_from, depth_to, stored_from, stored_to, same):
+    """The spatial readback (p1_store) and the canonical replay route both decide 'same row'
+    with this one function, so read and replay agree at every boundary below."""
+    import soil_store
+
+    row = _stored_row(depth_from_cm=Decimal(stored_from), depth_to_cm=Decimal(stored_to))
+    item = _observation(depth_from_cm=depth_from, depth_to_cm=depth_to)
+    assert soil_store.stored_observation_matches(row, item) is same
+
+
 def test_observed_at_can_be_excluded_for_the_wide_ingest_retry_path():
     import soil_store
 

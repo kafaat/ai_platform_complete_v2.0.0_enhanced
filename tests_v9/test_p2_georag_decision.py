@@ -8,6 +8,7 @@ in this slice (annotations are not persisted), so no live-PG test is claimed.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -58,7 +59,7 @@ def _ann(cid="c1", *, tenant=T, scope=None, source_class="tenant_document", **ov
         "source_class": source_class,
         "source_uri": "s3://x/d1",
         "source_revision": "r1",
-        "content_digest": "abc",
+        "content_digest": hashlib.sha256(b"t").hexdigest(),
         "text": "t",
         "spatial_scope": scope,
     }
@@ -233,7 +234,10 @@ class _H(BaseHTTPRequestHandler):
             self.send_response(503)
             self.end_headers()
             return
-        payload = json.dumps({"annotations": [_real_annotation()]}).encode()
+        annotation = _real_annotation()
+        if body.get("query") == "tampered":
+            annotation["text"] = "synthetic alteration after retrieval"
+        payload = json.dumps({"annotations": [annotation]}).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
@@ -510,3 +514,91 @@ def test_a_global_chunk_with_an_empty_field_id_stays_a_general_reference(empty_f
     evidence = _scope([annotation])
     assert evidence["rejected"] == []
     assert [a["spatial_match"] for a in evidence["annotations"]] == ["general_reference"]
+
+
+@pytest.mark.parametrize("identity", [None, "", "  ", [], {}])
+@pytest.mark.parametrize("key", ["chunk_id", "document_id"])
+def test_source_identity_required_before_grounding(key, identity):
+    ann = _ann(scope={"geometry": INSIDE}, **{key: identity})
+    evidence = _scope([ann])
+    decision = _decide(georag_evidence=evidence, field_geometry=FIELD, tenant_id=T, field_id="f1")
+    assert decision["decision_scope"]["georag_grounded"] is False
+    assert evidence["rejected"][0]["reason"] == "annotation_identity_invalid"
+    assert decision["decision_scope"]["direct_execution_permitted"] is False
+
+
+def test_http_changed_text_cannot_ground_decision(server):
+    anns, err = fetch_annotations(server, tenant_id=T, field_id="f1", query="tampered")
+    assert err is None and _H.seen["body"]["query"] == "tampered"
+    evidence = _scope(anns)
+    decision = _decide(georag_evidence=evidence, field_geometry=FIELD, tenant_id=T, field_id="f1")
+    assert not decision["decision_scope"]["georag_grounded"]
+    assert evidence["rejected"] == [
+        {"chunk_id": "k1", "reason": "annotation_content_digest_mismatch"}
+    ]
+
+
+def test_malformed_exact_identity_does_not_abort_valid_geometry_fallback(monkeypatch):
+    from shared.knowledge import georag_evidence as geo
+
+    malformed = _ann(chunk_id=["unhashable"], scope={"geometry": FAR})
+    valid = _real_annotation()
+
+    def retrieve(**kwargs):
+        return ([malformed] if kwargs["field_id"] is not None else [valid]), None
+
+    monkeypatch.setattr(geo, "fetch_annotations", retrieve)
+    evidence = geo.fetch_scoped_annotations(
+        tenant_id=T, field_id="f1", field_geometry=FIELD, query="salinity"
+    )
+    assert evidence["rejected"] == [{"chunk_id": None, "reason": "annotation_identity_invalid"}]
+    assert [a["chunk_id"] for a in evidence["annotations"]] == ["k1"]
+    assert evidence["status"] == "evidence_available"
+
+
+@pytest.mark.parametrize("text", [None, "", "  ", [], {}, "\ud800"])
+def test_invalid_annotation_content_is_not_grounding_evidence(text):
+    ann = _ann(scope={"geometry": INSIDE}, text=text)
+    evidence = _scope([ann])
+    assert evidence["status"] == "evidence_required"
+    assert evidence["rejected"][0]["reason"] == "annotation_content_invalid"
+
+
+@pytest.mark.parametrize(
+    "corruption", ["empty", "foreign", "content", "global", "status", "annotation_only"]
+)
+def test_rehashed_envelope_does_not_make_invalid_annotations_grounded(corruption):
+    ev = _scope([_ann(scope={"geometry": INSIDE})])
+    if corruption == "empty":
+        ev["annotations"] = []
+    elif corruption == "foreign":
+        ev["annotations"][0]["tenant_id"] = "tenant-b"
+    elif corruption == "content":
+        ev["annotations"][0]["text"] = "changed content"
+    elif corruption == "global":
+        ev["annotations"][0].update(tenant_id="__global__", spatial_scope=None)
+    elif corruption == "status":
+        del ev["status"]
+    elif corruption == "annotation_only":
+        ev["annotation_only"] = False
+    body = {key: value for key, value in ev.items() if key != "evidence_digest"}
+    ev["evidence_digest"] = hashlib.sha256(
+        json.dumps(body, sort_keys=True, separators=(",", ":"), default=str).encode()
+    ).hexdigest()
+    result = _decide(georag_evidence=ev, field_geometry=FIELD, tenant_id=T, field_id="f1")
+    assert result["decision_scope"]["georag_grounded"] is False
+    assert result["georag_evidence"]["annotations"] == []
+    assert result["decision_scope"]["direct_execution_permitted"] is False
+
+
+def test_decision_keeps_valid_spatial_evidence_required_on_retrieval_error():
+    ev = scope_annotations(
+        [_ann(scope={"geometry": INSIDE})],
+        tenant_id=T,
+        field_id="f1",
+        field_geometry=FIELD,
+        retrieval_error="georag_retrieval_unavailable",
+    )
+    result = _decide(georag_evidence=ev, field_geometry=FIELD, tenant_id=T, field_id="f1")
+    assert result["decision_scope"]["georag_grounded"] is False
+    assert result["georag_evidence"] == ev
