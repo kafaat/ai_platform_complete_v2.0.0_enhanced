@@ -200,12 +200,21 @@ def _number(value: Any) -> bool:
 
 
 def _verified_origin(
-    payload: Any, *, plan_id: str, point_id: str, latitude: float, longitude: float
+    payload: Any,
+    *,
+    tenant_id: str,
+    field_id: str,
+    plan_id: str,
+    point_id: str,
+    latitude: float,
+    longitude: float,
 ) -> dict[str, Any]:
     """The resolved origin if soil-service's answer is one, else ``Unavailable`` (never stored)."""
     collection = payload.get("collection") if isinstance(payload, dict) else None
     if not (
         isinstance(payload, dict)
+        and payload.get("tenant_id") == tenant_id
+        and payload.get("field_id") == field_id
         and payload.get("plan_id") == plan_id
         and payload.get("point_id") == point_id
         and payload.get("verification") == "stored_plan"
@@ -260,7 +269,13 @@ async def resolve_sampling_origin(
     if response.status_code != 200:
         raise SamplingPlanVerificationUnavailable(f"soil-service answered {response.status_code}")
     return _verified_origin(
-        payload, plan_id=plan_id, point_id=point_id, latitude=latitude, longitude=longitude
+        payload,
+        tenant_id=tenant_id,
+        field_id=field_id,
+        plan_id=plan_id,
+        point_id=point_id,
+        latitude=latitude,
+        longitude=longitude,
     )
 
 

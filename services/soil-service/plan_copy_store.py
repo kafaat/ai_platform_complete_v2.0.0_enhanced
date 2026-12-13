@@ -63,7 +63,7 @@ async def get_plan_copy(
         async with conn.transaction():
             await conn.execute(_SET_TENANT, tenant_id)
             row = await conn.fetchrow(
-                """SELECT plan_id, field_id, plan_digest, sample_points
+                """SELECT tenant_id::text AS tenant_id, plan_id, field_id, plan_digest, sample_points
                    FROM soil_sampling_plan_copies
                    WHERE tenant_id=$1::uuid AND field_id=$2 AND plan_id=$3""",
                 tenant_id,
@@ -73,6 +73,7 @@ async def get_plan_copy(
     if row is None:
         return None
     return {
+        "tenant_id": row["tenant_id"],
         "plan_id": row["plan_id"],
         "field_id": row["field_id"],
         "plan_digest": row["plan_digest"],

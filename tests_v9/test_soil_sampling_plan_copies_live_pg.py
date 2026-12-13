@@ -176,6 +176,7 @@ async def test_soil_service_store_isolates_tenants_and_keeps_copies_immutable():
         mine = await store.get_plan_copy(
             pool, tenant_id=_TENANT_A, field_id=field_id, plan_id=plan_id
         )
+        assert mine["tenant_id"] == _TENANT_A and mine["field_id"] == field_id
         assert mine["plan_digest"] == copy["plan_digest"]
         assert mine["sample_points"][0]["point"]["coordinates"] == [44.0, 16.0]
         theirs = await store.get_plan_copy(
