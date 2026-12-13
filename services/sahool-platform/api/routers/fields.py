@@ -80,6 +80,7 @@ from api.field_models import (
     FieldSummary,
     FieldUpdateRequest,
     _build_field_update,
+    _guard_merge_split_geometry,
     _lock_and_reject_field_overlap,
     _lock_field_boundaries,
     _reject_field_overlap,
@@ -1659,23 +1660,6 @@ async def delete_field(
 # المدموج/الأطفال أوّلاً (الهندسة لا تضيع) ثمّ FIELD_DELETED + DELETE للمصادر؛ أيّ
 # خطأ يتصاعد فتتراجع المعاملة كاملةً (لا حقل مدموج يتيَّم، لا مصدر محذوف بلا بديل).
 # الهندسة client-computed (@turf) ويتحقّق منها الخادم عبر guard_field_geometry (لا ثقة).
-
-
-def _guard_merge_split_geometry(
-    raw_geometry: object, *, country: str | None = None
-) -> tuple[dict, float, tuple[float | None, float | None]]:
-    """حارس هندسة موحَّد للدمج/الانقسام — نفس شكل خطأ _persist_field (422) عند الفشل.
-
-    يُرجِع (geometry, area_ha, (lat, lon)). لا I/O — منطق تحقّق صرف عبر guard_field_geometry.
-    """
-    try:
-        guarded = guard_field_geometry(raw_geometry, country=country)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail=field_geometry_error_detail(exc),
-        ) from exc
-    return guarded.geometry, round(guarded.area_ha, 2), guarded.centroid
 
 
 def _stored_geometry(raw: object) -> dict | None:

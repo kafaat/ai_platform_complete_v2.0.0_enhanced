@@ -28005,7 +28005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e16b6b77ade38f4c642bf02261c1515b2db0a47fbdb8367801d9d9b5290cd895"
+          "content": "3e65f0eb62a9700054efbfd246a2f268df8505ca0e3d38e83ad2cc2dc3e0e635"
         }
       ],
       "name": "services/sahool-platform/api/field_models.py",
@@ -29845,7 +29845,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "25506ae49bc0c87c2b9fb6c71261617e7043179f6064adfc82eb1c6f236af86e"
+          "content": "a92fd2b4cfc867cdcb692ac08701098ff432f01fd33c435b3ee09671203b52a9"
         }
       ],
       "name": "services/sahool-platform/api/routers/fields.py",
