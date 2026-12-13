@@ -247,6 +247,91 @@ def test_scouting_draft_approval_binds_owner_scope_and_separate_reviewer(draft_w
     assert {"GET", "POST"} <= set(lab.identity_calls)
 
 
+@pytest.mark.parametrize(
+    ("change", "detail"),
+    [
+        ({"season_id": "season-b"}, "scouting_draft_scope_changed"),
+        ({"snapshot_digest": "b" * 64}, "scouting_draft_scope_changed"),
+        ({"geometry_version": 4}, "scouting_draft_scope_changed"),
+        ({"geometry_version": None}, "scouting_draft_scope_changed"),
+        ({"anomaly_version": 2}, "scouting_draft_approval_conflict"),
+        ({"field_id": "field-b"}, "scouting_draft_approval_conflict"),
+        ({"anomaly_ref": "urn:sahool:anomaly:witness-b"}, "scouting_draft_approval_conflict"),
+        ({"requested_by": "other-requester"}, "scouting_draft_approval_conflict"),
+        (
+            {"requested_by": "other-requester", "snapshot_digest": "b" * 64},
+            "scouting_draft_approval_conflict",
+        ),
+    ],
+)
+def test_the_advisor_names_a_moved_owner_scope_and_nothing_else(draft_workflow, change, detail):
+    """Only what the owner observes may differ: the season, the snapshot and the geometry."""
+    lab = draft_workflow
+    assert lab.owner_post(DRAFT_APPROVAL_REQUEST_PATH, lab.request).status_code == 200
+    stored = lab.store.get(lab.request.approval_id)
+
+    requested_by = change.get("requested_by", lab.request.requested_by)
+    scope = {name: value for name, value in change.items() if name != "requested_by"}
+    other = lab.request.model_copy(
+        update={
+            "requested_by": requested_by,
+            "scope": lab.request.scope.model_copy(update=scope),
+        }
+    )
+    refused = lab.owner_post(DRAFT_APPROVAL_REQUEST_PATH, other)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"] == detail
+    assert lab.store.get(lab.request.approval_id) == stored
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "reason"),
+    [
+        (409, {"detail": "scouting_draft_scope_changed"}, "scouting_draft_scope_changed"),
+        (409, {"detail": "scouting_draft_approval_conflict"}, "scouting_draft_approval_conflict"),
+        (409, {"detail": {"code": "nested"}}, None),
+        (409, "not json", None),
+        (403, {"detail": "forbidden"}, "forbidden"),
+        (404, [], None),
+    ],
+)
+def test_the_field_owner_reads_the_advisors_reason_from_a_refusal(
+    monkeypatch, status, body, reason
+):
+    """The production call itself, over a transport that answers like the advisor."""
+    import asyncio
+
+    fm_path = Path(__file__).resolve().parents[1] / "services/field-management-service"
+    monkeypatch.syspath_prepend(str(fm_path))
+    import fm_scouting_drafts as owner
+
+    monkeypatch.setenv("SCOUTING_DRAFT_ADVISOR_URL", "http://advisor.test")
+    monkeypatch.setattr(owner, "field_owner_headers", lambda *_: {})
+    seen = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if isinstance(body, str):
+            return httpx.Response(status, text=body)
+        return httpx.Response(status, json=body)
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        owner.httpx,
+        "AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(answer), **kwargs),
+    )
+    request = DraftApprovalClaim(
+        tenant_id=uuid4(), approval_id=f"apr_{uuid4().hex}", reviewer_id="r"
+    )
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(owner._advisor_post(DRAFT_APPROVAL_CLAIM_PATH, str(request.tenant_id), request))
+    assert seen == [f"http://advisor.test{DRAFT_APPROVAL_CLAIM_PATH}"]
+    assert refused.value.status_code == status
+    assert refused.value.detail == "scouting_draft_approval_refused"
+    assert isinstance(refused.value, owner.AdvisorRefusal) and refused.value.reason == reason
+
+
 def test_invalid_scouting_owner_and_wrong_human_leave_request_pending(draft_workflow):
     lab = draft_workflow
     assert lab.owner_post(DRAFT_APPROVAL_REQUEST_PATH, lab.request, headers={}).status_code == 403

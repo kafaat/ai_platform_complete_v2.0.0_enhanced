@@ -17,7 +17,6 @@ provider/model/outcome/timestamp for forensic replay.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
 import logging
@@ -693,7 +692,7 @@ class RedisAdvisorRequestStore:
             if opened_here:
                 # No owner-side write has started, so this record must not stay without an
                 # expiry. It gets its lease back; the caller then releases the key.
-                with contextlib.suppress(Exception):
+                try:
                     self._move(
                         key,
                         digest,
@@ -701,6 +700,14 @@ class RedisAdvisorRequestStore:
                         (_PHASE_EFFECTS,),
                         _PHASE_RESERVED,
                         ex=_ADVISOR_RESERVATION_LEASE_S,
+                    )
+                except Exception:  # noqa: BLE001 — the refusal below is the outcome either way
+                    # The record may now stay without an expiry, with nothing written to an
+                    # owner. Leave a trace that names it.
+                    logger.warning(
+                        "advisor request %s: effects phase not confirmed and its lease was "
+                        "not restored; the record may have no expiry",
+                        key[-12:],
                     )
             raise AdvisorReservationLost(
                 "advisor request effects phase was not confirmed on disk"

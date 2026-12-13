@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from threading import RLock
 
@@ -556,6 +557,53 @@ async def test_an_effects_record_that_is_not_confirmed_gets_its_lease_back(advis
     retry = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
     assert retry.status_code == 200
     assert len(audit) == 1
+
+
+async def test_a_swallowed_gate_refusal_is_checked_again_before_the_advice_event(
+    monkeypatch, advisor
+):
+    """The tool loop swallows a failed audit save; the gate still stands before the next write."""
+    client, redis, audit, _ = advisor
+    redis.wait_outcomes[2] = 0  # the first effects confirmation times out
+
+    async def swallows_the_audit_failure(
+        request, *, save_agent_tool_audit, before_owner_write, **_
+    ):
+        with contextlib.suppress(Exception):
+            save_agent_tool_audit({"field_id": request.field_id})
+        before_owner_write()  # what the runtime calls before the platform's advice event
+        return {"answer_ar": "x"}
+
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", swallows_the_audit_failure)
+    first = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert first.status_code == 200
+    # The refused save wrote nothing; the second gate call confirmed the effects phase.
+    assert not audit
+    ((_, record),) = reservations(redis).items()
+    assert json.loads(record)["phase"] == "completed"
+    assert budget(redis)["unsettled"] == 0
+
+
+def test_a_lease_that_cannot_be_restored_leaves_a_trace(caplog):
+    redis, store, key, digest, token = _claimed_store()
+    redis.wait_outcomes[len(redis.waits) + 1] = 0
+    move = store._move
+
+    def restore_fails(*args, **kwargs):
+        if args[4] == "reserved":
+            raise OSError("connection lost")
+        return move(*args, **kwargs)
+
+    store._move = restore_fails
+    with (
+        caplog.at_level("WARNING", logger="ai_agronomist.agent_stores"),
+        pytest.raises(AdvisorReservationLost, match="not confirmed on disk"),
+    ):
+        store.begin_effects(key, digest, token)
+    assert key[-12:] in caplog.text and "lease was not restored" in caplog.text
+    # The declared residue: no owner-side write happened, and the record has no expiry.
+    assert json.loads(redis.records[key])["phase"] == "effects"
+    assert redis.expiries[key] is None
 
 
 def test_an_unconfirmed_effects_record_keeps_an_expiry_even_if_it_is_not_released():
