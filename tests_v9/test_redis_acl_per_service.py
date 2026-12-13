@@ -383,7 +383,7 @@ def _counter_call_sites() -> list[tuple[str, int, str]]:
     for root in _CODE_ROOTS:
         for f in sorted((ROOT / root).rglob("*.py")):
             rel = f.relative_to(ROOT)
-            if "tests" in rel.parts or f.name.startswith("test_") or f.name == "conftest.py":
+            if "tests" in rel.parts or f.name.startswith("test_") or f.stem == "conftest":
                 continue
             for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
                 if _COUNTER_CALL.search(line) and not line.lstrip().startswith("#"):
@@ -396,11 +396,7 @@ def test_every_counter_call_site_is_an_evidence_needle():
 
     فكلُّ سطرٍ يستدعي ``incr``/``decr`` وأخواتها في شيفرة الخدمات يجب أن يكون إبرةَ شاهدٍ
     لمستخدمٍ ما — ممنوحاً، أو معلَّماً ``granted: false`` بسببه."""
-    needles = [
-        (ev["path"], ev["needle"])
-        for _, _, u in _service_users()
-        for ev in u["evidence"]
-    ]
+    needles = [(ev["path"], ev["needle"]) for _, _, u in _service_users() for ev in u["evidence"]]
     sites = _counter_call_sites()
     assert sites, "لا موضعَ عدّادٍ في الشيفرة — تغيّر النمط؟"
     missing = [
