@@ -14,8 +14,6 @@ its own audit contract — this route only performs the single terminal transiti
 
 from __future__ import annotations
 
-import json
-
 from core.authorization import Permission
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -25,6 +23,7 @@ from api.decision_service_client import require_authoritative_response, validate
 from api.decision_service_client import review_decision as ds_review_decision
 from api.irrigation_engineering_workspace import (
     manual_plan_window_and_quantities,
+    manual_source_args,
     missing_manual_plan_constraints,
 )
 from api.platform_runtime import UserSchema, require_permission, tenant_connection
@@ -257,62 +256,10 @@ async def create_decision_execution_plan(
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        source = result.get("manual_plan_source")
-        if not (
-            result.get("tenant_id") == str(user.tenant_id)
-            and isinstance(result.get("created_by"), str)
-            and bool(result["created_by"].strip())
-            and (result.get("replay") is True or result["created_by"] == str(user.user_id))
-            and isinstance(source, dict)
-            and source.get("operation_type") == req.operation_type.strip().lower()
-            and source.get("constraints") == c
-            and source.get("safety_conditions") == req.safety_conditions
-            and "weather_window_reference" in source
-            and source["weather_window_reference"] == req.weather_window_reference
-            and isinstance(source.get("planned_start"), str)
-            and isinstance(source.get("planned_end"), str)
-        ):
-            raise HTTPException(
-                status_code=503, detail="authoritative manual plan readback mismatch"
-            )
-        c = source["constraints"]
         try:
-            stored = manual_plan_window_and_quantities(
-                source["planned_start"], source["planned_end"], c, plan_digest
-            )
+            source_args = manual_source_args(result, req, user, decision_id, plan_digest, requested)
         except ValueError as exc:
-            raise HTTPException(
-                status_code=503, detail="invalid authoritative manual plan window"
-            ) from exc
-        if stored != requested:
-            raise HTTPException(status_code=503, detail="authoritative manual plan window mismatch")
-        planned_start, planned_end, target_depth, target_volume = stored
-        source_args = (
-            str(user.tenant_id),
-            result["execution_plan_id"],
-            decision_id,
-            result["review_id"],
-            result["candidate_lineage_id"],
-            str(c["field_id"]),
-            str(c["season_id"]),
-            str(c["system_id"]),
-            target_depth,
-            target_volume,
-            c.get("nominal_flow_m3_h"),
-            planned_start,
-            planned_end,
-            str(c["water_truth_digest"]),
-            plan_digest,
-            json.dumps(
-                {
-                    "constraints": c,
-                    "safety_conditions": source["safety_conditions"],
-                    "weather_window_reference": source["weather_window_reference"],
-                },
-                default=str,
-            ),
-            str(result["created_by"]),
-        )
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
         async with tenant_connection(user) as conn:
             inserted = await conn.execute(
                 """INSERT INTO irrigation_manual_execution_sources (

@@ -140,7 +140,11 @@ def _handler(monkeypatch, response, *, connection=None):
 
     ns = _load(
         WORKSPACE,
-        ["missing_manual_plan_constraints", "manual_plan_window_and_quantities"],
+        [
+            "missing_manual_plan_constraints",
+            "manual_plan_window_and_quantities",
+            "manual_source_args",
+        ],
         {"datetime": datetime, "math": math},
     )
     ns.update(
