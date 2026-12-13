@@ -12375,7 +12375,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f71aec63bad5c60bac36f99511dc4166abbf2cdf6b9920a0fd877f7a75fb9876"
+          "content": "41a9e5025231e72a8e132a8acfec9d4852ae736f40eb1ee20fa21c26116c3c1c"
         }
       ],
       "name": "mobile/sahool_app/BUILDING.md",
@@ -12405,7 +12405,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "001b1e47e4157e29b036a2794fffcd667b076c61405cef2d64042673e69b197b"
+          "content": "59a395714e53a0b8a89e35c56e39086b5327095213cd07b29865745e3dbadefb"
         }
       ],
       "name": "mobile/sahool_app/android/app/build.gradle",
