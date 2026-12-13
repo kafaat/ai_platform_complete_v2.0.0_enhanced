@@ -39,6 +39,7 @@ import shutil
 import socket
 import subprocess
 import time
+import warnings
 from pathlib import Path
 
 import pytest
@@ -313,6 +314,91 @@ def test_matrix_evidence_still_exists_in_the_code(name, ev):
     assert 1 <= ev["line"] <= len(lines), ev
 
 
+#: الطريقةُ في الشاهد ``<receiver>.<method>(`` — يُستبعد قارئُ البيئة (``env.get``) لأنّه ليس عميلاً.
+_CLIENT_CALL = re.compile(r"(?<![\w.])([A-Za-z_][\w.]*)\.([a-z_]+)\(")
+_NOT_A_CLIENT = {"env", "os.environ", "os", "json", "str", "dict"}
+_LITERAL_WIRE_COMMAND = re.compile(
+    r"""\s*(?P<quote>['"])(?P<command>[A-Za-z][A-Za-z0-9_-]*)(?P=quote)"""
+)
+
+
+def _wire_command(method: str) -> str | None:
+    """الأمرُ الذي تُرسله redis-py فعلاً لطريقتها — من المكتبة المثبّتة لا من الاسم.
+
+    مقيسٌ: ``incr()`` تُرسل ``INCRBY key 1`` لا ``INCR``، فمستخدمٌ مُنح ``+incr`` وحدَه يُرَدّ
+    عليه ``NOPERM`` من كلّ عدّاد (إيصال المختبر main-98f7bc2c-redis-acl-v1). لا اتّصال هنا:
+    تُعترَض ``execute_command`` قبل أيّ شبكة، فتُقرأ الكلمةُ الأولى ولا يُنفَّذ شيء."""
+    import inspect
+
+    import redis
+
+    attr = getattr(redis.Redis, method, None)
+    if not callable(attr) or method in {"pipeline", "pubsub", "close", "from_url"}:
+        return None
+    client = redis.Redis()
+    sent: list[str] = []
+    client.execute_command = lambda *a, **_k: sent.append(str(a[0]))  # type: ignore[method-assign]
+    args = [
+        "1"
+        for p in inspect.signature(getattr(client, method)).parameters.values()
+        if p.kind is p.VAR_POSITIONAL
+        or (p.default is inspect.Parameter.empty and p.kind is p.POSITIONAL_OR_KEYWORD)
+    ]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)  # watch/unwatch خارج pipeline
+        getattr(client, method)(*args)
+    return sent[0].lower() if sent else None
+
+
+def _evidenced_wire_command(method: str, arguments: str) -> str | None:
+    if method != "execute_command":
+        return _wire_command(method)
+    # The client forwards the literal directly, so a synthesized argument would
+    # replace the verb and make this check validate the wrong command.
+    literal = _LITERAL_WIRE_COMMAND.match(arguments)
+    if literal is None:
+        raise ValueError(f"ACL evidence must name the literal Redis wire command: {arguments!r}")
+    return literal.group("command").lower()
+
+
+@pytest.mark.parametrize(
+    "server,name,user",
+    _service_users(),
+    ids=[n for _, n, _u in _service_users()],
+)
+def test_every_evidenced_client_call_sends_a_command_the_user_is_granted(server, name, user):
+    """ما يُمنح هو ما تُرسله المكتبة، لا اسمُ الطريقة: كلُّ ``client.<method>(`` في الشواهد يُترجَم
+    بـredis-py نفسها إلى أمرٍ على السلك، ويجب أن يكون في أوامر المستخدم أو محدِّداته."""
+    granted = set(user["commands"]) | {
+        c for sel in user.get("selectors", []) for c in sel["commands"]
+    }
+    for ev in user["evidence"]:
+        for call in _CLIENT_CALL.finditer(ev["needle"]):
+            receiver, method = call.groups()
+            if receiver in _NOT_A_CLIENT:
+                continue
+            wire = _evidenced_wire_command(method, ev["needle"][call.end() :])
+            if wire is None:
+                continue
+            assert wire in granted, (
+                f"{server}/{name}: {ev['path']} يستدعي {receiver}.{method}() فتُرسل redis-py "
+                f"{wire.upper()} — والمستخدمُ لا يملكه ({sorted(granted)}). امنحه في "
+                "redis_acl_matrix.json وأعِد تصيير compose"
+            )
+
+
+def test_wire_command_reads_the_library_not_the_method_name():
+    """شاهدٌ على أنّ الترجمة تُقاس: لو رجعت الدالةُ اسمَ الطريقة لما كشف الاختبارُ أعلاه شيئاً."""
+    assert _wire_command("incr") == "incrby"
+    assert _wire_command("delete") == "del"
+    assert _wire_command("get") == "get"
+    assert _evidenced_wire_command("incr", "key") == "incrby"
+    assert _evidenced_wire_command("execute_command", '"INCR", key') == "incr"
+    assert _evidenced_wire_command("execute_command", "'WAITAOF', 1, 0, timeout") == "waitaof"
+    with pytest.raises(ValueError, match="literal Redis wire command"):
+        _evidenced_wire_command("execute_command", "command, key")
+
+
 _REDIS_CLIENT = re.compile(r"^\s*(?:import redis|from redis\b)|\bfrom_url\(|aioredis", re.M)
 
 
@@ -508,6 +594,7 @@ _KEYED = {
     "expire": ["{k}", "10"],
     "ttl": ["{k}"],
     "incr": ["{k}"],
+    "incrby": ["{k}", "1"],
     "getdel": ["{k}"],
     "sadd": ["{k}", "m"],
     "srem": ["{k}", "m"],
@@ -595,6 +682,25 @@ def test_live_each_user_runs_its_commands_inside_its_patterns_only(live_server):
                 args = [a.format(k=key) for a in _KEYED[cmd]]
                 verdict = _dryrun(admin, name, cmd, *args)
                 assert verdict != "OK", f"{name}: {cmd} على {key!r} خارج أنماطه مسموح"
+
+
+@pytest.mark.integration
+def test_live_counters_increment_through_redis_py_as_their_user(live_server):
+    """إثبات توافق المستخدم مع عدّاد redis-py الفعليّ ``client.incr(key)``.
+
+    يرسل هذا العميل ``INCRBY`` كما قاس إيصالُ المختبر main-98f7bc2c-redis-acl-v1.
+    تُفحَص استدعاءات ``INCR`` الصريحة في كود الخدمات عبر حارس شواهد الأوامر."""
+    server, port, _admin = live_server
+    counters = 0
+    for name, user in _matrix()["servers"][server]["users"].items():
+        if "incr" not in user["commands"]:
+            continue
+        with _login(port, name, _password_for(user["password_env"])) as client:
+            for pattern in user["keys"]:
+                key = _sample(pattern)
+                assert client.incr(key) >= 1, (name, key)
+                counters += 1
+    assert counters, f"{server}: لا مستخدمَ يملك incr — تغيّرت المصفوفة؟"
 
 
 @pytest.mark.integration

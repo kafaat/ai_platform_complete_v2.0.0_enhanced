@@ -19,25 +19,25 @@ tokens or clear account lockouts. No compose file defined an ACL.
   carries it.
 - Every Redis-consuming v9 service has a user named after its compose service, with its own
   password variable `REDIS_<…>_PASSWORD` (required with `:?`, no default), and only the commands,
-  key patterns and channels its code uses.
+  key patterns and channels its code uses, plus the measured counter compatibility grants
+  described below.
 
 The machine-readable source is [`redis_acl_matrix.json`](redis_acl_matrix.json). The `--user`
 arguments in `docker-compose.v9.yml` must render **exactly** from it, and
-`tests_v9/test_redis_acl_per_service.py` compares them. Each evidence entry in the JSON has
-`path:line` (measured at `measured_on`) and a `needle` that the test re-checks in the file.
+`tests_v9/test_redis_acl_per_service.py` compares them. Each JSON evidence entry has a source
+path, line, and `needle`. The test re-checks the needle in the source file.
 
 ## Matrix
 
 Every user also starts with `resetkeys resetchannels -@all`; what follows is all it is granted.
 `+select` is granted only where the client URL uses a non-zero database (redis-py sends `SELECT` on
-connect). Platform and auth send `INCR` explicitly because redis-py maps its `incr()` helper to
-`INCRBY`.
+connect).
 
 ### `sahool-redis` (cache, `allkeys-lru`)
 
 | User (= compose service) | Password var | Client env · db | Commands | Keys | Channels | Evidence (path:line) |
 |---|---|---|---|---|---|---|
-| `sahool-platform` | `REDIS_PLATFORM_PASSWORD` | `REDIS_URL` · 0 | ping get setex incr expire ttl multi exec unwatch · selector `(+set +watch +get +del ~sahool:scheduler:period:*)` | `sahool:ratelimit:*` `sahool:weather:tile:*` `sahool:weather:rate:*` · selector `sahool:scheduler:period:*` | — | `services/sahool-platform/api/main.py:684-690` (rate limit INCR/EXPIRE/TTL) · `api/routers/weather.py:63,76,249,281,489-492` · `api/scheduler.py:46,55,84-90,97-111,124-126` (period claim, renewal and owner-checked transaction release). The JWT denylist moved to `sahool-platform-denylist` on the state server (below). |
+| `sahool-platform` | `REDIS_PLATFORM_PASSWORD` | `REDIS_URL` · 0 | ping get setex incr incrby expire ttl multi exec unwatch · selector `(+set +watch +get +del ~sahool:scheduler:period:*)` | `sahool:ratelimit:*` `sahool:weather:tile:*` `sahool:weather:rate:*` · selector `sahool:scheduler:period:*` | — | `services/sahool-platform/api/main.py:684-690` (rate limit INCR/EXPIRE/TTL) · `api/routers/weather.py:63,76,249,281,489-492` · `api/scheduler.py:46,55,84-90,97-111,124-126` (period claim, renewal and owner-checked transaction release). The JWT denylist moved to `sahool-platform-denylist` on the state server (below). |
 | `sahool-tts-service` | `REDIS_TTS_PASSWORD` | `REDIS_URL` · 2 | ping select get setex | `sahool:tts:*` | — | `services/tts-service/main.py:276,128` · `routers/tts.py:134,173` |
 | `sahool-video-processor` | `REDIS_VIDEO_PROCESSOR_PASSWORD` | `REDIS_URL` · 3 | ping select | — | — | connection-only: `services/video-processor/main.py:112` reads the URL; no Redis client is built |
 | `sahool-weather-service` | `REDIS_WEATHER_PASSWORD` | `WEATHER_REDIS_URL` · 4 | ping select get setex ttl | `sahool:weather:fresh:*` `sahool:weather:stale:*` | — | `services/weather-service/cache.py:39,43,29,74,114,59` |
@@ -53,11 +53,11 @@ connect). Platform and auth send `INCR` explicitly because redis-py maps its `in
 
 | User | Password var | Client env · db | Commands | Keys | Channels | Evidence |
 |---|---|---|---|---|---|---|
-| `sahool-auth` | `REDIS_AUTH_PASSWORD` | `REDIS_URL` · 0 | ping get getdel setex del exists expire ttl incr sadd smembers | `sahool:refresh:*` `sahool:user:refreshset:*` `sahool:user:token_floor:*` `sahool:jti:revoked:*` `sahool:lockout:*` `sahool:attempts:*` `sahool:ip_rate:*` `sahool:otp_rate:*` `sahool:otp:*` `sahool:reset:*` `sahool:mfa:enrollment:*` | — | `services/auth/main.py:375-971` (INCR at 758, 778, 968) · `otp.py:41` · `routers/password_reset.py:34` · `session_tokens.py:40` · `mfa_enrollment.py:78,245` |
+| `sahool-auth` | `REDIS_AUTH_PASSWORD` | `REDIS_URL` · 0 | ping get getdel setex del exists expire ttl incr incrby sadd smembers | `sahool:refresh:*` `sahool:user:refreshset:*` `sahool:user:token_floor:*` `sahool:jti:revoked:*` `sahool:lockout:*` `sahool:attempts:*` `sahool:ip_rate:*` `sahool:otp_rate:*` `sahool:otp:*` `sahool:reset:*` `sahool:mfa:enrollment:*` | — | `services/auth/main.py:385-968` (INCR at 758, 778, 968) · `otp.py:47` · `routers/password_reset.py:30` · `session_tokens.py:76` · `mfa_enrollment.py:78,245` |
 | `sahool-platform-denylist` (service `sahool-platform`) | `REDIS_PLATFORM_DENYLIST_PASSWORD` | `DENYLIST_REDIS_URL` · 0 | ping exists setex · selector `(+get %R~sahool:user:token_floor:*)` | `sahool:jti:revoked:*` · read-only `sahool:user:token_floor:*` | — | `services/sahool-platform/core/jwt_denylist.py:42` (URL choice) · `api/main.py:1158,1164` (builder, PING) · `core/jwt_denylist.py:29,79,82` (key, SETEX, EXISTS) · `api/routers/auth.py:131` (the platform's own logout writes the list) · `core/jwt_denylist.py:32,97` and `api/main.py:1199` (floor key, GET, check) |
 | `sahool-actuator-service-denylist` (service `sahool-actuator-service`) | `REDIS_ACTUATOR_DENYLIST_PASSWORD` | `DENYLIST_REDIS_URL` · 0 | ping exists · selector `(+get %R~sahool:user:token_floor:*)` | `sahool:jti:revoked:*` · read-only `sahool:user:token_floor:*` | — | ACTUATOR-SERVICE-IGNORES-JWT-REVOCATION-01 (S5): `shared/security/token_revocation.py:36,51` (URL choice, client) · `:25,66` (key, EXISTS) · `:26,70` (floor key, GET) · `services/actuator-service/actuator_runtime.py:579,634` (lazy client, check before the device lookup). Read-only: the actuator never revokes, so no SETEX. Fails closed in production (503). |
 | `sahool-guardrails-engine` | `REDIS_GUARDRAILS_PASSWORD` | `REDIS_URL` · 0 | ping | — | — | connection-only: `redis>=5.0.0` in `requirements.txt:7`, no Python file imports it |
-| `sahool-ai-agronomist` | `REDIS_AI_AGRONOMIST_PASSWORD` | `SAHOOL_AGENT_REDIS_URL` · 0 | ping get set sadd srem smembers rpush lrange ltrim watch multi exec unwatch waitaof | `sahool:agent:approval:*` `sahool:agent:approvals:pending` `sahool:agent:audit` `sahool:agent:request:*` | — | `services/ai_agronomist/agent_stores.py:30-32` (approval and audit keys) · `:215-270` (approval transactions and reads) · `:299-304` (audit transactions and reads) · `:343` (PING) · `:388,420-460` (request prefix, claims, responses and fsync acknowledgements). |
+| `sahool-ai-agronomist` | `REDIS_AI_AGRONOMIST_PASSWORD` | `SAHOOL_AGENT_REDIS_URL` · 0 | ping get set sadd srem smembers rpush lrange ltrim watch multi exec unwatch waitaof | `sahool:agent:approval:*` `sahool:agent:approvals:pending` `sahool:agent:audit` `sahool:agent:request:*` | — | `services/ai_agronomist/agent_stores.py:31-33` (approval and audit keys) · `:255-310` (approval transactions and reads) · `:338-344` (audit transactions and reads) · `:383` (PING) · `:428,460-502` (request prefix, claims, responses and fsync acknowledgements). |
 
 The advisor accepts `Idempotency-Key` on `/v1/query`, `/v1/chat`, `/v1/explain`,
 and `/v1/recommend`. Each key is scoped to the authenticated tenant and user. The
@@ -108,6 +108,16 @@ any subsequent writes before resuming service.
   revocation split (the platform checked `sahool:jti:revoked:*` on the **cache** server while auth
   wrote it on the **state** server) is **fixed for compose** by
   `JWT-REVOCATION-WRITTEN-AND-READ-ON-DIFFERENT-REDIS-SERVERS-01`: see the next section.
+- **Redis-py counter wire command.** The current platform and auth counter sites send literal
+  `INCR`. Their ACL users also grant `+incrby` on the existing key patterns for clients
+  that use redis-py's `incr()` helper. The upstream lab receipt `main-98f7bc2c-redis-acl-v1`
+  measured `incr()` sending `INCRBY key 1` on Redis 7.0.15 with redis-py 8.2.0. The helper
+  raised `NoPermissionError` with only `+incr`. The old `ACL DRYRUN … INCR` check passed.
+  In that lab the platform rate limiter failed open, the weather limiter fell back to memory,
+  and auth's IP limit, failed-login count, and MFA enrollment attempts raised errors.
+  `test_live_counters_increment_through_redis_py_as_their_user` exercises the helper as each
+  service user. `test_every_evidenced_client_call_sends_a_command_the_user_is_granted` checks
+  the command for each evidenced counter call.
 - **Redis 7.2+ `CLIENT SETINFO`:** redis-py sends it on connect and ignores the error, so it is not
   granted. `+client|setinfo` would also break startup on Redis 7.0, where that subcommand is unknown.
 - **Passwords sit in the server's argv** (visible to `docker inspect`), the same exposure as the
