@@ -11609,3 +11609,4 @@ The full local unit run exposed two additional test defects. The requirements co
 - **المصدر:** طلب المالك «تبقى 1813 و 1817 تحتاج متابعه و صولاً إلى الدمج» وقراراته في جلسة الجسر؛ القيد في `decisions/ledger.md` تحت 2026-12-13.
 - **العمل:** الفرع `claude/farmland-final-carrier-20261213` = #1817 عند `6622ad33` + main `7bdbcc71`، مع إعادة التوليد الرسميّة، وإعادة رسوّ ١٩ مساراً في `platform_extraction_map.json` (§٣.١٥)، وتنسيق `ruff` لسبعة عشر ملفّاً من الحامل نفسه (ترتيب استيراد وتنسيق فقط)، وقيد قبول في `docs/architecture/fake_connection_debt.json` لستّة ملفّات اختبار (150→156).
 - **حدود:** O2–O6 مؤجّلة وربط الإنتاج مطفأ؛ لا هجرة ولا نشر ولا تعديل Railway.
+- **2026-12-13 — minSdk 24 للجوّال:** قرار في `decisions/ledger.md` بسببه (مهاجر Flutter 3.38.9 يعيد كتابة 23 أثناء البناء) وكلفته (خروج Android 6). آخر جزء متبقٍّ من 478704؛ حقول مصدر المطر دخلت عبر C3.

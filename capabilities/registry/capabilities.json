@@ -6441,7 +6441,8 @@
       "mobile_consumers": [],
       "tests": [
         "services/weather-service/tests/test_historical_openapi_declares_model.py",
-        "tests_v9/test_export_openapi_strict.py"
+        "tests_v9/test_export_openapi_strict.py",
+        "tests_v9/test_mobile_android_min_sdk_pinned.py"
       ],
       "runtime": {
         "metrics": [],
@@ -6450,7 +6451,7 @@
         "audit_events": []
       },
       "evidence": [],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=1, tests=2, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=1, tests=3, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,

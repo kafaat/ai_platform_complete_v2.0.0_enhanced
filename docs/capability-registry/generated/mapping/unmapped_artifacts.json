@@ -13652,6 +13652,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_mobile_android_min_sdk_pinned.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_mobile_backend_contract.py",
     "kind": "tests"
   },
