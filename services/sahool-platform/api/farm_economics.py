@@ -299,10 +299,17 @@ def estimate_earthworks_cost(scenario: EarthworksCostScenario) -> dict:
     if result["status"] != "complete":
         return {**envelope, "status": "not_evaluated", "reason": "incomplete_survey_coverage"}
     items = [QuantityItem.model_validate(item) for item in result["costing_quantity_items"]]
-    lines = price_quantity_items(items, scenario.unit_rates, scope="scenario")
+    # A cut-only or fill-only design is computed here, not known by the caller in advance.
+    # Only a rate for work the engine itself reported as zero volume is set aside, and the
+    # quote names it; unknown, duplicate or unit-mismatched rates still fail closed.
+    zero = set(result.get("quantities_omitted_zero") or ())
+    unused = sorted({rate.item_code for rate in scenario.unit_rates} & zero)
+    rates = [rate for rate in scenario.unit_rates if rate.item_code not in zero]
+    lines = price_quantity_items(items, rates, scope="scenario")
     return {
         **envelope,
         "status": "estimated",
         "boq_lines": lines,
         "quoted_cost": math.fsum(line["amount"] for line in lines),
+        "rates_for_zero_quantities": unused,
     }

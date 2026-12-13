@@ -28,7 +28,7 @@ HEADER = (
 )
 
 
-def _payload(pivot="A", partial=False):
+def _payload(pivot="A", partial=False, profile="split"):
     # Two independent 50-ha rectangles within a synthetic 180-ha scenario.
     # The other 80 ha are deliberately not evaluated.
     x = 500000 + (2000 if pivot == "B" else 0)
@@ -39,7 +39,8 @@ def _payload(pivot="A", partial=False):
         for r in range(5):
             if partial and c == r == 0:
                 continue
-            z = 100 + (dz if c < 5 else -dz)
+            sign = {"split": 1 if c < 5 else -1, "cut": 1, "fill": -1, "grade": 0}[profile]
+            z = 100 + sign * dz
             rows.append(
                 f"{pivot}-{c}-{r},{x + 50 + 100 * c},{y + 50 + 100 * r},{z},EPSG:32638,"
                 "rtk_fixed,0.01,0.015,2026-11-20T08:00:00+03:00,1.8,BASE-A,EGM2008"
@@ -152,6 +153,46 @@ def test_incomplete_coverage_withholds_price(client):
     assert q["design"]["coverage"]["unmeasured_area_m2"] == pytest.approx(10000)
     assert "boq_lines" not in q
     assert "quoted_cost" not in q
+
+
+@pytest.mark.parametrize(
+    ("profile", "priced", "zero"),
+    [
+        ("cut", ["EW-CUT"], ["EW-FILL"]),
+        ("fill", ["EW-FILL"], ["EW-CUT"]),
+        ("grade", [], ["EW-CUT", "EW-FILL"]),
+    ],
+)
+def test_one_sided_design_is_quoted_with_a_two_rate_card(client, profile, priced, zero):
+    """The caller cannot know the cut/fill mix before the engine computes it."""
+    http, _ = client
+    response = http.post(URL, json=_payload(profile=profile))
+    assert response.status_code == 200, response.text
+    q = response.json()["earthworks_cost_scenario"]
+    assert q["status"] == "estimated"
+    assert [line["item_code"] for line in q["boq_lines"]] == priced
+    assert q["rates_for_zero_quantities"] == zero
+    assert sorted(q["design"]["quantities_omitted_zero"]) == zero
+    expected = {"EW-CUT": 2.0, "EW-FILL": 3.0}
+    assert q["quoted_cost"] == pytest.approx(
+        # Pivot A sits 1 m off the plane over all 50 ha: 500000 m3 of one-sided work.
+        sum(500000 * expected[code] for code in priced)
+    )
+
+
+def test_a_rate_for_work_the_engine_never_reports_is_still_refused(client):
+    http, _ = client
+    p = _payload(profile="cut")
+    p["earthworks_cost_scenario"]["unit_rates"].append(
+        {
+            "item_code": "EW-UNKNOWN",
+            "unit": "m3",
+            "unit_price": 1.0,
+            "service_life_years": 20,
+            "source_ref": "synthetic unknown rate",
+        }
+    )
+    assert http.post(URL, json=p).status_code == 422
 
 
 @pytest.mark.parametrize("bad", ["rate", "unit", "datum", "grid", "override"])
