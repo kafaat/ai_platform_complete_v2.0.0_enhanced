@@ -11,13 +11,13 @@ import json
 import random
 
 import pytest
-
-from shared.precision_agriculture.earthworks import (
+from api.earthworks import (
     EarthworksInputError,
     FieldBoundary,
     TargetPlane,
     compute_earthworks_from_rtk,
 )
+
 from shared.precision_agriculture.rtk_survey import (
     DEFAULT_MAX_HORIZONTAL_ACCURACY_M,
     DEFAULT_MAX_VERTICAL_ACCURACY_M,

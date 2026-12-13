@@ -883,7 +883,7 @@ def test_the_stored_schedule_reader_has_no_tenant_only_mode():
 
 def test_rtk_design_quantities_feed_existing_shared_lifecycle_costs():
     """Use real survey, gridding, earthworks and costing, not a hand-written BoQ."""
-    from shared.precision_agriculture.earthworks import compute_earthworks_from_rtk
+    from api.earthworks import compute_earthworks_from_rtk
 
     boundary, plane = _rtk_earthworks_design()
     plane = replace(plane, reference_elevation_m=1500.01, main_slope_pct=0.0, cross_slope_pct=0.0)
@@ -925,7 +925,7 @@ def test_rtk_design_quantities_feed_existing_shared_lifecycle_costs():
 
 def test_farm180_rtk_network_lifecycle():
     """Synthetic design and two 50-ha pivots across two seasons, not field evidence."""
-    from shared.precision_agriculture.earthworks import (
+    from api.earthworks import (
         FieldBoundary,
         TargetPlane,
         compute_earthworks_from_rtk,
