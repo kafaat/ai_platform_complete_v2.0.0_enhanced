@@ -456,8 +456,17 @@ async def _domain_changed_since_snapshot(
     )
     if _rowdict(ledger) != evidence.get("ledger"):
         changed.append("water_ledger")
-    row = await conn.fetchrow("SELECT elevation_m, area_ha FROM fields WHERE field_id=$1", field_id)
-    recorded_elevation = (evidence.get("location") or {}).get("elevation_m")
+    row = await conn.fetchrow(
+        "SELECT elevation_m, area_ha, lat, lon FROM fields WHERE field_id=$1", field_id
+    )
+    recorded_location = evidence.get("location") or {}
+    recorded_elevation = recorded_location.get("elevation_m")
+    # The weather product was fetched for these owner coordinates, not only its elevation.
+    if row is not None and any(
+        (None if row.get(key) is None else float(row[key])) != recorded_location.get(key)
+        for key in ("lat", "lon")
+    ):
+        changed.append("field_location")
     if row is None or row["elevation_m"] is None or float(row["elevation_m"]) != recorded_elevation:
         changed.append("field_elevation")
     if row is None or row["area_ha"] is None or float(row["area_ha"]) != area:

@@ -1,4 +1,4 @@
-"""Commissioning truth must survive the released weather-call boundary."""
+"""Commissioning and field location must survive the released weather-call boundary."""
 
 import asyncio
 from datetime import UTC, datetime, timedelta
@@ -9,18 +9,23 @@ from api import irrigation_runtime_orchestrator as runtime
 
 
 @pytest.mark.parametrize(
-    ("initial_allowed", "final_allowed", "elapsed", "final_digest", "expected"),
+    ("initial_allowed", "final_allowed", "elapsed", "final_digest", "final_coords", "expected"),
     [
-        (True, True, 60, "gate", ["executability_gate"]),
-        (True, False, 0, "gate", ["executability_gate"]),
-        (False, True, 0, "gate", ["executability_gate"]),
-        (True, True, 0, "gate", []),
-        (False, False, 0, "gate", []),
-        (True, True, 0, "different", ["executability_gate"]),
+        (True, True, 60, "gate", (20, 45), ["executability_gate"]),
+        (True, False, 0, "gate", (20, 45), ["executability_gate"]),
+        (False, True, 0, "gate", (20, 45), ["executability_gate"]),
+        (True, True, 0, "gate", (20, 45), []),
+        (False, False, 0, "gate", (20, 45), []),
+        (True, True, 0, "different", (20, 45), ["executability_gate"]),
+        (True, True, 0, "gate", (21, 45), ["field_location"]),
+        (True, True, 0, "gate", (20, 46), ["field_location"]),
+        (True, True, 0, "gate", (None, 45), ["field_location"]),
+        (True, True, 0, "gate", (20, None), ["field_location"]),
+        (True, True, 60, "gate", (21, 46), ["field_location", "executability_gate"]),
     ],
 )
 def test_reopened_transaction_rechecks_effective_commissioning_gate(
-    monkeypatch, initial_allowed, final_allowed, elapsed, final_digest, expected
+    monkeypatch, initial_allowed, final_allowed, elapsed, final_digest, final_coords, expected
 ):
     base = datetime(2026, 12, 12, 12, tzinfo=UTC)
 
@@ -42,7 +47,12 @@ def test_reopened_transaction_rechecks_effective_commissioning_gate(
             if "water_ledger" in sql:
                 return {"ledger_date": "synthetic"}
             if "fields" in sql:
-                return {"elevation_m": 100, "area_ha": 50}
+                return {
+                    "elevation_m": 100,
+                    "area_ha": 50,
+                    "lat": final_coords[0],
+                    "lon": final_coords[1],
+                }
             raise AssertionError(sql)
 
     async def capability(*args, **kwargs):
@@ -74,7 +84,7 @@ def test_reopened_transaction_rechecks_effective_commissioning_gate(
             water={
                 "evidence": {
                     "ledger": {"ledger_date": "synthetic"},
-                    "location": {"elevation_m": 100},
+                    "location": {"elevation_m": 100, "lat": 20.0, "lon": 45.0},
                 }
             },
             area=50,
