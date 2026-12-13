@@ -1,7 +1,7 @@
 {
   "$comment": "كتاباتٌ لم يأذن بها docs/architecture/db_ownership.yml — مَعدودةٌ لا محكومٌ عليها. لم يُثبَت أنّ كلّاً منها خطأ؛ بعضُها قد يكون العقدُ هو المخطئ فيه. الأساسُ راتشِتٌ ينزل ولا يصعد: يُخفَّض بنقل الكتابة إلى مالكها أو بتصحيح العقد بأساسٍ مُعلَن.",
   "contract": "docs/architecture/db_ownership.yml",
-  "measured_on": "b15085f505cbef18c359fee80bd11b75f6a3f831",
+  "measured_on": "014f606af7bd168e598077dd1a8cf1b842cb13c5",
   "reads": {
     "$comment": "جهةُ القراءة: readers المُعلَنون مقابل حرفيّات SQL المقيسة (بايثون، f-string نصّاً واحداً). خمسُ مجموعاتٍ راتشِتٌ في الاتّجاهين، مَعدودةٌ لا محكومٌ عليها، وdeclared_writer_unobserved مُبلَّغٌ لا حاجب. 'لم يُرصَد' ليس 'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد.",
     "declared_reader_unobserved": [
@@ -160,9 +160,13 @@
       "model_serving_aliases_runtime::agriai-engine",
       "model_versions_runtime::agriai-engine",
       "recommendations::agriai-engine",
+      "soil_execution_records::soil-service",
       "soil_lab_tests::soil-service",
+      "soil_outcome_records::soil-service",
       "soil_reconciliation_checkpoints::soil-service",
       "soil_reconciliation_deferrals::soil-service",
+      "soil_regional_calibrations::soil-service",
+      "soil_verification_records::soil-service",
       "stac_item_registry::sahool-platform",
       "task_cost_history::field-management-service",
       "tenant_ai_policies::sahool-platform",
@@ -182,10 +186,11 @@
       "services/sahool-platform/api/field_context.py": 1,
       "services/sahool-platform/api/phase_runtime_workers.py": 4,
       "services/sahool-platform/api/routers/decision_confidence.py": 1,
+      "services/soil-service/conftest.py": 1,
       "services/soil-service/p1_store.py": 1,
       "services/soil-service/p2_store.py": 2,
       "services/soil-service/p3_store.py": 2,
-      "services/soil-service/p4_store.py": 3,
+      "services/soil-service/p4_store.py": 5,
       "shared/dependency_readiness.py": 1,
       "tools/eo_acceptance/spatial.py": 1,
       "tools/sahool_qa/sahool_qa/sources/postgis.py": 3
@@ -339,12 +344,49 @@
         ],
         "table_name_value_sites": []
       },
+      "soil_execution_records": {
+        "measured_readers": [
+          "soil-service"
+        ],
+        "table_name_value_sites": [
+          "services/soil-service/conftest.py",
+          "services/soil-service/routers/p4_workflow.py"
+        ]
+      },
       "soil_lab_tests": {
         "measured_readers": [
           "sahool-platform"
         ],
         "table_name_value_sites": [
           "services/sahool-platform/api/irrigation_recommendation_policy.py"
+        ]
+      },
+      "soil_outcome_records": {
+        "measured_readers": [
+          "soil-service"
+        ],
+        "table_name_value_sites": [
+          "services/soil-service/conftest.py",
+          "services/soil-service/p4_store.py",
+          "services/soil-service/routers/p4_workflow.py"
+        ]
+      },
+      "soil_regional_calibrations": {
+        "measured_readers": [
+          "soil-service"
+        ],
+        "table_name_value_sites": [
+          "services/soil-service/routers/p5_certification.py"
+        ]
+      },
+      "soil_verification_records": {
+        "measured_readers": [
+          "soil-service"
+        ],
+        "table_name_value_sites": [
+          "services/soil-service/conftest.py",
+          "services/soil-service/p4_store.py",
+          "services/soil-service/routers/p4_workflow.py"
         ]
       },
       "task_cost_history": {
@@ -619,21 +661,15 @@
       "soil_analog_products",
       "soil_bare_composites",
       "soil_drainage_assessments",
-      "soil_execution_records",
-      "soil_field_validations",
-      "soil_learning_attributions",
       "soil_learning_datasets",
-      "soil_outcome_records",
       "soil_production_certifications",
       "soil_reclamation_assessments",
       "soil_reclamation_economics",
-      "soil_regional_calibrations",
       "soil_runtime_certification_evidence",
       "soil_runtime_certification_runs",
       "soil_salinity_products",
       "soil_terrain_products",
       "soil_texture_products",
-      "soil_verification_records",
       "soil_visual_observations",
       "user_consent",
       "variety_trials",
@@ -799,21 +835,6 @@
         ],
         "table_name_value_sites": []
       },
-      "irrigation_water_profiles": {
-        "measured_writers": [
-          "soil-service"
-        ],
-        "table_name_value_sites": [
-          "services/soil-service/p1_store.py",
-          "services/soil-service/routers/p1_products.py"
-        ]
-      },
-      "irrigation_water_samples": {
-        "measured_writers": [
-          "soil-service"
-        ],
-        "table_name_value_sites": []
-      },
       "lifecycle_temporal_rejections": {
         "measured_writers": [
           "sahool-platform"
@@ -927,15 +948,6 @@
         "table_name_value_sites": [
           "services/ai_agronomist/ai_evidence_runtime.py",
           "services/sahool-platform/api/routers/internal_service.py",
-          "services/soil-service/p1_store.py",
-          "services/soil-service/routers/p1_products.py"
-        ]
-      },
-      "soil_spatial_products": {
-        "measured_writers": [
-          "soil-service"
-        ],
-        "table_name_value_sites": [
           "services/soil-service/p1_store.py",
           "services/soil-service/routers/p1_products.py"
         ]

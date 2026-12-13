@@ -39,7 +39,7 @@ def signed_receipt_sql(alias: str) -> str:
         AND ({q}) ->> 'scene_id' = {alias}.scene_id
         AND ({q}) ->> 'algorithm_version' = {alias}.algorithm_version
         AND ({q}) ->> 'qa_mask_version' = {alias}.qa_mask_version
-        AND {alias}.qa_mask_version = 'cdse-native-scl-datamask/2'
+        AND {alias}.qa_mask_version IN ('cdse-native-scl-datamask/2', 'cdse-native-scl-datamask/3')
         AND left(({q}) ->> 'acquisition_datetime', 10) = {alias}.acquisition_date::text
         AND ({q}) ->> 'acquisition_datetime' ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+]00:00)$'
         AND ({q}) ->> 'input_checksum' ~ '^[0-9a-f]{{64}}$'

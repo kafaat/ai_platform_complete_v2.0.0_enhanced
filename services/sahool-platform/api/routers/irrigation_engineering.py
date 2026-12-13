@@ -11,6 +11,7 @@ from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 
+from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
 from api.decision_service_client import get_execution_plan_state
 from api.irrigation_closed_loop_runtime import book_verified_irrigation, unbooked_manual_refusal
 from api.irrigation_commissioning_runtime import (
@@ -51,6 +52,7 @@ from api.irrigation_manual_ledger_bridge import (
     build_manual_water_ledger_event,
     verify_manual_as_applied,
 )
+from api.irrigation_source_binding import aquifer_allocation_blocker
 from api.platform_runtime import require_permission, tenant_connection
 
 router = APIRouter(prefix="/api/v1/irrigation/engineering", tags=["irrigation-engineering"])
@@ -264,6 +266,19 @@ async def create_manual_execution(
                 raise HTTPException(
                     status_code=409, detail="NOMINAL_FLOW_REQUIRED_FOR_ESTIMATED_MODE"
                 )
+            # v190 permits only one execution per owner plan. The source row lock
+            # above serializes attempts for that plan, including different keys.
+            if await conn.fetchval(
+                """SELECT EXISTS (
+                       SELECT 1 FROM irrigation_manual_executions
+                       WHERE tenant_id=$1::uuid AND execution_plan_id=$2
+                         AND idempotency_key <> $3
+                   )""",
+                str(user.tenant_id),
+                req.execution_plan_id,
+                req.idempotency_key,
+            ):
+                raise HTTPException(status_code=409, detail="MANUAL_EXECUTION_PLAN_ALREADY_USED")
             execution_id = str(
                 uuid.uuid5(
                     uuid.NAMESPACE_URL,
@@ -307,6 +322,8 @@ async def create_manual_execution(
                 or row["plan_digest"] != source["plan_digest"]
             ):
                 raise HTTPException(status_code=409, detail="IDEMPOTENCY_KEY_SOURCE_MISMATCH")
+            if row["execution_mode"] != req.mode:
+                raise HTTPException(status_code=409, detail="IDEMPOTENCY_KEY_MODE_MISMATCH")
     return {
         "execution_id": str(row["execution_id"]),
         "state": row["state"],
@@ -376,6 +393,27 @@ async def transition_manual_execution_endpoint(
                 if target == ManualExecutionState.STARTED
                 else None
             )
+            if target == ManualExecutionState.STARTED:
+                # Manual confirmation is not a machine-dispatch request. Until the
+                # governed reservation and source-meter settlement lifecycle is wired,
+                # a known well must not start by bypassing the MPC water-source gate.
+                now = datetime.now(UTC)
+                if now >= row["valid_until"]:
+                    raise HTTPException(status_code=409, detail="EXECUTION_WINDOW_EXPIRED")
+                blocker = await aquifer_allocation_blocker(
+                    conn,
+                    row["field_id"],
+                    tenant_id=str(user.tenant_id),
+                    season_id=row["season_id"],
+                    start=now,
+                    end=row["valid_until"],
+                )
+                if blocker == AQUIFER_ALLOCATION_UNVERIFIED:
+                    raise HTTPException(
+                        status_code=409, detail="AQUIFER_MANUAL_RESERVATION_REQUIRED"
+                    )
+                if blocker is not None:
+                    raise HTTPException(status_code=409, detail=blocker)
             column = {
                 ManualExecutionState.APPROVED: "approved_at",
                 ManualExecutionState.STARTED: "started_at",

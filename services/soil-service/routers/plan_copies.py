@@ -103,10 +103,15 @@ async def resolve_plan_origin(
     copy = await plan_copy_store.get_plan_copy(
         main._pool, tenant_id=tenant, field_id=field_id, plan_id=plan_id
     )
-    if copy is None:
+    if (
+        copy is None
+        or copy.get("tenant_id") != tenant
+        or copy.get("field_id") != field_id
+        or copy.get("plan_id") != plan_id
+    ):
         raise HTTPException(404, {"code": "sampling_plan_not_found", "plan_id": plan_id})
     try:
-        return resolve_origin(
+        origin = resolve_origin(
             plan_id=copy["plan_id"],
             plan_digest_value=copy["plan_digest"],
             sample_points=copy["sample_points"],
@@ -117,5 +122,6 @@ async def resolve_plan_origin(
             deviation_reason=payload.deviation_reason,
             claimed=payload.claimed,
         )
+        return {**origin, "tenant_id": copy["tenant_id"], "field_id": copy["field_id"]}
     except OriginRefused as exc:
         raise HTTPException(exc.status, exc.detail()) from exc

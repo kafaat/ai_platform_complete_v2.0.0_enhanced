@@ -1,4 +1,4 @@
-"""Land-levelling engine (shared/precision_agriculture/earthworks.py) — synthetic surfaces of KNOWN volume.
+"""Land-levelling engine (services/sahool-platform/api/earthworks.py) — synthetic surfaces of KNOWN volume.
 
 Every expected number below is derived by hand from the synthetic geometry, so a
 wrong engine cannot pass by agreeing with itself.
@@ -9,8 +9,7 @@ from __future__ import annotations
 import dataclasses
 
 import pytest
-
-from shared.precision_agriculture.earthworks import (
+from api.earthworks import (
     EarthworksInputError,
     ElevationGrid,
     ExistingSurface,
@@ -874,15 +873,46 @@ def test_engine_import_detector_sees_every_import_spelling(tmp_path, rel, source
     assert _engine_importers(tmp_path) == ([rel] if wired else [])
 
 
-def test_the_engine_stays_an_unwired_library():
-    """Placement contract: no production module in services/ or shared/ imports it yet.
+def _api_engine_importers(root) -> list[str]:
+    """Production modules under the platform ``api`` package that import ``api.earthworks``."""
+    import ast
 
-    It sits in shared/ precisely because it has no production consumer; the
-    first consumer must move it beside itself and earn baseline admission there.
+    found = []
+    for p in sorted((root / "services/sahool-platform/api").rglob("*.py")):
+        if p.name == "earthworks.py" or p.name.startswith("test_") or "tests" in p.parts:
+            continue
+        for node in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                hit = any(a.name == "api.earthworks" for a in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                hit = (
+                    (node.level == 0 and node.module == "api.earthworks")
+                    or (node.level == 1 and node.module == "earthworks")
+                    or (
+                        node.module in {"api", None}
+                        and any(a.name == "earthworks" for a in node.names)
+                    )
+                )
+            else:
+                continue
+            if hit:
+                found.append(str(p.relative_to(root)))
+                break
+    return found
+
+
+def test_the_engine_lives_beside_its_only_production_consumer():
+    """Placement contract: the engine moved next to its first production consumer.
+
+    It started in shared/ as an unwired library and had to move beside its first consumer
+    when one landed. #1817 made api/farm_economics.py (estimate_earthworks_cost, reached
+    from routers/economics.py) that consumer: no copy stays in shared/, nothing imports the
+    old shared path, and a second production consumer must be reviewed here, not silently
+    added.
     """
     from pathlib import Path
 
-    importers = _engine_importers(Path(__file__).resolve().parents[1])
-    assert importers == [], (
-        f"earthworks engine wired without moving it to its consumer: {importers}"
-    )
+    root = Path(__file__).resolve().parents[1]
+    assert not (root / "shared/precision_agriculture/earthworks.py").exists()
+    assert _engine_importers(root) == [], "the old shared engine path is still imported"
+    assert _api_engine_importers(root) == ["services/sahool-platform/api/farm_economics.py"]

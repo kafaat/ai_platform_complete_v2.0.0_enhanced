@@ -18,6 +18,8 @@ _BASE = "http://soil.test"
 _TENANT = "aaaaaaaa-0000-4000-8000-00000000000a"
 _URL = f"{_BASE}/v1/fields/f-1/soil/sampling-plan-copies/ssp-1/origin"
 _ORIGIN = {
+    "tenant_id": _TENANT,
+    "field_id": "f-1",
     "plan_id": "ssp-1",
     "point_id": "ss-1",
     "plan_digest": "a" * 64,
@@ -83,6 +85,10 @@ async def test_typed_refusals_are_passed_on(code):
         httpx.Response(401, json={"detail": "bad token"}),
         httpx.Response(200, json={**_ORIGIN, "verification": "client_claim"}),
         httpx.Response(200, json={**_ORIGIN, "plan_id": "ssp-other"}),
+        httpx.Response(200, json={**_ORIGIN, "tenant_id": "other-tenant"}),
+        httpx.Response(200, json={**_ORIGIN, "field_id": "f-2"}),
+        httpx.Response(200, json={k: v for k, v in _ORIGIN.items() if k != "tenant_id"}),
+        httpx.Response(200, json={k: v for k, v in _ORIGIN.items() if k != "field_id"}),
         httpx.Response(
             200, json={**_ORIGIN, "collection": {**_ORIGIN["collection"], "latitude": 16.6}}
         ),

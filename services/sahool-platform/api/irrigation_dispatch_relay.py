@@ -43,16 +43,25 @@ def build_reservation_dispatch_ingest(
     redelivered event maps to the same request and is a no-op at the inbox. Raises ValueError on
     an unsupported event type or a missing event id (fail-closed: never silently drop a delivery).
     """
-    if event_type not in SUPPORTED_DISPATCH_EVENTS:
+    if not isinstance(event_type, str) or event_type not in SUPPORTED_DISPATCH_EVENTS:
         raise ValueError(f"UNSUPPORTED_DISPATCH_EVENT:{event_type}")
-    if not str(source_event_id or "").strip():
+    if not isinstance(source_event_id, str) or not source_event_id.strip():
         raise ValueError("MISSING_SOURCE_EVENT_ID")
-    p: Mapping[str, Any] = payload or {}
+    if payload is not None and not isinstance(payload, Mapping):
+        raise ValueError("INVALID_DISPATCH_PAYLOAD")
+    p: Mapping[str, Any] = payload if payload is not None else {}
+    reservation_ids = p.get("reservation_ids")
+    # Never turn strings into characters, or mappings into keys, in an owner identity list.
+    if reservation_ids is not None and (
+        not isinstance(reservation_ids, list)
+        or any(not isinstance(item, str) or not item.strip() for item in reservation_ids)
+    ):
+        raise ValueError("INVALID_RESERVATION_IDS")
     return {
-        "source_event_id": str(source_event_id),
+        "source_event_id": source_event_id,
         "event_type": event_type,
         "evaluation_id": p.get("evaluation_id"),
-        "reservation_ids": list(p.get("reservation_ids") or []),
+        "reservation_ids": list(reservation_ids) if reservation_ids is not None else [],
         "execution_ref_type": p.get("execution_ref_type"),
         "execution_ref_id": p.get("execution_ref_id"),
         "correlation_id": str(correlation_id) if correlation_id else None,

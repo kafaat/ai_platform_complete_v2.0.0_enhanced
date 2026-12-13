@@ -274,3 +274,66 @@ def test_no_evidence_is_404_and_a_stale_hash_profile_is_never_served(soil_main):
         assert other.status_code == 404, f"another tenant read the profile: {other.status_code}"
 
     _run(soil_main, case)
+
+
+def test_manual_hydraulic_rebuild_preserves_projection_and_rejects_identity_conflict(soil_main):
+    async def case(client, pool, tenant, field_id):
+        await _post(client, tenant, field_id, "field_capacity", 0.31, "m3/m3")
+        await _post(client, tenant, field_id, "wilting_point", 0.12, "m3/m3")
+        path = f"/v1/fields/{field_id}/soil/hydraulic-profile"
+        original = await client.get(path)
+        assert original.status_code == 200
+        body = original.json()
+        for response in await asyncio.gather(
+            client.post(path + "/rebuild"), client.post(path + "/rebuild")
+        ):
+            assert response.status_code == 200, response.text
+            assert response.json() == body
+        assert (await client.get(path)).json() == body
+        async with pool.acquire() as conn, conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant_id',$1,true)", tenant)
+            row = await conn.fetchrow(
+                """SELECT hydraulic_profile_id,payload FROM soil_hydraulic_profiles
+                   WHERE tenant_id=$1 AND field_id=$2 AND source_soil_profile_hash=$3""",
+                tenant,
+                field_id,
+                body["source_soil_profile_hash"],
+            )
+            assert row["hydraulic_profile_id"] == body["profile_id"]
+            assert json.loads(row["payload"]) == body
+            corrupt = dict(body, profile_id="forged-identity")
+            await conn.execute(
+                """UPDATE soil_hydraulic_profiles SET payload=$4::jsonb
+                   WHERE tenant_id=$1 AND field_id=$2 AND source_soil_profile_hash=$3""",
+                tenant,
+                field_id,
+                body["source_soil_profile_hash"],
+                json.dumps(corrupt),
+            )
+        try:
+            assert (await client.get(path)).status_code == 503
+            assert (await client.post(path + "/rebuild")).status_code == 503
+            async with pool.acquire() as conn, conn.transaction():
+                await conn.execute("SELECT set_config('app.current_tenant_id',$1,true)", tenant)
+                stored = await conn.fetchval(
+                    """SELECT payload FROM soil_hydraulic_profiles
+                       WHERE tenant_id=$1 AND field_id=$2 AND source_soil_profile_hash=$3""",
+                    tenant,
+                    field_id,
+                    body["source_soil_profile_hash"],
+                )
+                assert json.loads(stored) == corrupt
+        finally:
+            # Restore only this deliberately corrupted synthetic fixture.
+            async with pool.acquire() as conn, conn.transaction():
+                await conn.execute("SELECT set_config('app.current_tenant_id',$1,true)", tenant)
+                await conn.execute(
+                    """UPDATE soil_hydraulic_profiles SET payload=$4::jsonb
+                       WHERE tenant_id=$1 AND field_id=$2 AND source_soil_profile_hash=$3""",
+                    tenant,
+                    field_id,
+                    body["source_soil_profile_hash"],
+                    json.dumps(body),
+                )
+
+    _run(soil_main, case)

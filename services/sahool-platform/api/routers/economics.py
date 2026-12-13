@@ -20,11 +20,13 @@ from uuid import UUID
 from core import authorization
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 
 from api import platform_runtime
 from api.farm_economics import (
     break_even_price,
     cost_categories,
+    estimate_earthworks_cost,
     estimate_fertilizer_cost,
     estimate_pumping_cost,
     feasibility,
@@ -138,6 +140,18 @@ async def economics_feasibility_endpoint(
             raise HTTPException(422, detail="invalid_fertilizer_cost_scenario") from exc
     else:
         fertilizer_quote = None
+    if req.earthworks_cost_scenario is not None:
+        platform_runtime.require_permission(authorization.Permission.ACTIVITY_PLAN)(
+            user=user, request=request
+        )
+        try:
+            earthworks_quote = await run_in_threadpool(
+                estimate_earthworks_cost, req.earthworks_cost_scenario
+            )
+        except (ValueError, OverflowError) as exc:
+            raise HTTPException(422, detail="invalid_earthworks_cost_scenario") from exc
+    else:
+        earthworks_quote = None
     await _resolve_stored_schedules(req, user)
     result = feasibility(
         req.area_ha,
@@ -152,6 +166,8 @@ async def economics_feasibility_endpoint(
         result["lifecycle_scenario"] = req.lifecycle_scenario.evaluate()
     if fertilizer_quote is not None:
         result["fertilizer_cost_scenario"] = fertilizer_quote
+    if earthworks_quote is not None:
+        result["earthworks_cost_scenario"] = earthworks_quote
     return result
 
 

@@ -3,12 +3,12 @@
 Land-levelling engineering, first slice: a user-defined target surface and the
 cut/fill quantities inside a field boundary, with survey-point import.
 
-**Placement.** This is an unwired pure library: no route, worker or decision path
-imports it yet. It lives in ``shared/precision_agriculture/`` on the same ground as
-the unwired fertigation contract beside it (``water_ledger_inputs_note`` in
-``docs/architecture/platform_python_module_baseline.json``): the sahool-platform
-module baseline admits a module only together with its production consumer, and
-this slice adds none (no new route). It moves next to its consumer when one lands.
+**Placement.** The engine started in ``shared/precision_agriculture/`` as an unwired
+pure library. Its first production consumer is ``api/farm_economics.py``
+(``estimate_earthworks_cost``, reached from ``api/routers/economics.py``), so it now
+lives beside that consumer and is admitted to the sahool-platform module baseline
+together with it (``earthworks_consumer_move_note`` in
+``docs/architecture/platform_python_module_baseline.json``).
 
 Pure Python (no I/O, no numpy). **No farm value is ever invented here**: every
 design value (reference point, reference elevation, slopes, axis azimuth,
@@ -70,6 +70,8 @@ from fractions import Fraction
 from shared.precision_agriculture.rtk_survey import SurveyIntakeResult, grid_idw
 
 ENGINE_VERSION = "earthworks-v1"
+# Every exported earthworks quantity (cut, fill, topsoil strip/respread) is a volume in m3.
+QUANTITY_UNIT = "m3"
 
 # Geographic CRSs: degrees, not metres — refused by name so the message is explicit.
 GEOGRAPHIC_EPSG = frozenset({4326, 4979, 4258, 4269, 4230, 4167, 4617, 4283, 4612})
@@ -746,14 +748,14 @@ def compute_earthworks(
         {
             "item_code": "EW-CUT",
             "description": "Excavation (cut) to design plane, in-situ (bank) geometric volume",
-            "unit": "m3",
+            "unit": QUANTITY_UNIT,
             "quantity": round(cut_stats["volume_m3"], 3),
             "source_digest": digest,
         },
         {
             "item_code": "EW-FILL",
             "description": "Fill to design plane, compacted-in-place geometric volume",
-            "unit": "m3",
+            "unit": QUANTITY_UNIT,
             "quantity": round(fill_stats["volume_m3"], 3),
             "source_digest": digest,
         },
@@ -777,7 +779,7 @@ def compute_earthworks(
             {
                 "item_code": "EW-TOPSOIL-STRIP",
                 "description": f"Strip topsoil {topsoil:g} m deep over {topsoil_scope}",
-                "unit": "m3",
+                "unit": QUANTITY_UNIT,
                 "quantity": round(topsoil_volume, 3),
                 "source_digest": digest,
             }
@@ -786,7 +788,7 @@ def compute_earthworks(
             {
                 "item_code": "EW-TOPSOIL-RESPREAD",
                 "description": f"Respread stockpiled topsoil {topsoil:g} m over {topsoil_scope}",
-                "unit": "m3",
+                "unit": QUANTITY_UNIT,
                 "quantity": round(topsoil_volume, 3),
                 "source_digest": digest,
             }

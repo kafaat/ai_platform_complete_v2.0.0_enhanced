@@ -42,15 +42,44 @@ def _envelope(event_type=REQUESTED, event_id="evt-1", tenant_id="t-1", payload=N
     ).encode()
 
 
+def _receipt(tenant_id, body, *, duplicate=False):
+    state = "failure_notice" if body["event_type"] == FAILED else "received"
+    return {
+        "accepted": True,
+        "authoritative": True,
+        "persisted": True,
+        "tenant_id": tenant_id,
+        "status": "duplicate" if duplicate else state,
+        "dispatch_state": state,
+        "replay": duplicate,
+        "inbox_id": "rdi-test",
+        "receipt_id": "rcpt-test",
+        **{
+            key: body[key]
+            for key in (
+                "source_event_id",
+                "event_type",
+                "evaluation_id",
+                "execution_ref_type",
+                "execution_ref_id",
+            )
+        },
+    }
+
+
 class _Recorder:
-    def __init__(self, status=200, resp=None):
+    def __init__(self, status=200, resp=None, *, duplicate=False):
         self.status = status
-        self.resp = resp or {"accepted": True}
+        self.resp = resp
+        self.duplicate = duplicate
         self.calls: list[tuple] = []
 
     async def post(self, tenant_id, body):
         self.calls.append((tenant_id, body))
-        return self.status, self.resp
+        resp = self.resp
+        if resp is None:
+            resp = _receipt(tenant_id, body, duplicate=self.duplicate)
+        return self.status, resp
 
 
 async def test_delivered_event_posts_mapped_body_to_inbox():
@@ -66,7 +95,7 @@ async def test_delivered_event_posts_mapped_body_to_inbox():
 
 async def test_duplicate_redelivery_is_settled_at_idempotent_sink():
     # The inbox dedups on source_event_id and returns 200; a redelivery is success, not an error.
-    rec = _Recorder(status=200, resp={"duplicate": True})
+    rec = _Recorder(status=200, duplicate=True)
     out = await worker.handle_delivered_message(_envelope(), post_fn=rec.post)
     assert out["outcome"] == "delivered"
 
@@ -354,3 +383,62 @@ async def test_a6_relay_binds_one_durable_manual_ack_consumer_per_subject(monkey
         (s, worker.durable_for_subject(s), True) for s in worker.DEFAULT_SUBJECTS
     )
     assert len({d for _, d, _ in bound}) == len(bound)
+
+
+# A 2xx from a proxy or a mismatched inbox is not a durable delivery receipt.
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("event_type", "duplicate"),
+    [(REQUESTED, False), (REQUESTED, True), (FAILED, False), (FAILED, True)],
+)
+async def test_matching_owner_receipt(event_type, duplicate):
+    rec = _Recorder(duplicate=duplicate)
+    out = await worker.handle_delivered_message(_envelope(event_type), post_fn=rec.post)
+    assert out["outcome"] == "delivered"
+    assert worker.settlement_for(out) == "ack"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "bad",
+    [
+        None,
+        "html",
+        {},
+        {"accepted": False},
+        {"authoritative": False},
+        {"persisted": False},
+        {"tenant_id": "other"},
+        {"source_event_id": "other"},
+        {"event_type": FAILED},
+        {"evaluation_id": "other"},
+        {"execution_ref_type": "other"},
+        {"execution_ref_id": "other"},
+        {"receipt_id": ""},
+        {"inbox_id": None},
+        {"status": "conflict"},
+        {"dispatch_state": "failure_notice"},
+        {"replay": True},
+    ],
+)
+async def test_unverified_owner_receipt_is_not_acked(bad):
+    async def post(tenant, body):
+        return 200, ({**_receipt(tenant, body), **bad} if isinstance(bad, dict) and bad else bad)
+
+    out = await worker.handle_delivered_message(_envelope(), post_fn=post)
+    assert out["outcome"] == "failed"
+    assert out["reason"] == "inbox_receipt_unverified"
+    assert worker.settlement_for(out) == "nak"
+
+
+@pytest.mark.asyncio
+async def test_missing_tenant_receipt_is_not_acked():
+    out = await worker.handle_delivered_message(_envelope(tenant_id=None), post_fn=_Recorder().post)
+    assert worker.settlement_for(out) == "nak"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "expected"), [(409, "term"), (503, "nak")])
+async def test_receipt_non_success_status_preserved(status, expected):
+    out = await worker.handle_delivered_message(_envelope(), post_fn=_Recorder(status=status).post)
+    assert worker.settlement_for(out) == expected

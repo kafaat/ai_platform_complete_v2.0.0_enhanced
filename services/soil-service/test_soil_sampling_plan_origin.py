@@ -158,6 +158,7 @@ def client(monkeypatch, loaded_main):
     # Copies keyed by tenant, field and plan, as the table's primary key and policy key them.
     stored = {
         (_TENANT_A, "f-1", "ssp-1"): {
+            "tenant_id": _TENANT_A,
             "plan_id": "ssp-1",
             "field_id": "f-1",
             "plan_digest": "e" * 64,
@@ -185,6 +186,24 @@ def test_route_resolves_a_stored_plan_point(client):
     response = _origin(client, _TENANT_A)
     assert response.status_code == 200, response.text
     assert response.json()["verification"] == "stored_plan"
+    assert response.json()["tenant_id"] == _TENANT_A
+    assert response.json()["field_id"] == "f-1"
+
+
+@pytest.mark.parametrize("key,value", [("tenant_id", _TENANT_B), ("field_id", "f-2")])
+def test_route_refuses_inconsistent_store_identity(client, monkeypatch, key, value):
+    import plan_copy_store
+
+    original = plan_copy_store.get_plan_copy
+
+    async def misbound(*args, **kwargs):
+        row = await original(*args, **kwargs)
+        return {**row, key: value}
+
+    monkeypatch.setattr(plan_copy_store, "get_plan_copy", misbound)
+    response = _origin(client, _TENANT_A)
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "sampling_plan_not_found"
 
 
 def test_route_refuses_unknown_and_other_tenant_plans_alike(client):

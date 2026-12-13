@@ -216,22 +216,45 @@ async def _hourly_forecast(
     if product.get("status") != "verified" or product.get("quality_status") != "provider_native":
         return [], product
 
-    weather_by_hour = {str(item.get("hour")): item for item in product.get("hours") or []}
-    output: list[dict[str, Any]] = []
-    for window in windows:
-        hour_raw = str(window.get("hour") or "")
+    def exact_hour(value: Any) -> datetime | None:
+        if not isinstance(value, str):
+            return None
         try:
-            hour = datetime.fromisoformat(hour_raw.replace("Z", "+00:00"))
-        except ValueError:
-            continue
-        if hour.tzinfo is None:
-            hour = hour.replace(tzinfo=UTC)
-        canonical_hour = (
-            hour.astimezone(UTC)
-            .replace(minute=0, second=0, microsecond=0)
-            .isoformat()
-            .replace("+00:00", "Z")
-        )
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                return None
+            parsed = parsed.astimezone(UTC)
+        except (ValueError, OverflowError):
+            return None
+        if parsed.minute or parsed.second or parsed.microsecond:
+            return None
+        return parsed
+
+    def invalid_hour(reason: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        return [], {
+            "status": "blocked",
+            "reason": reason,
+            "content_digest": product.get("content_digest"),
+        }
+
+    # Bind the two owner products by exact instants, never by rounding an hour or
+    # silently replacing one weather observation with another at the same instant.
+    weather_by_hour: dict[str, dict[str, Any]] = {}
+    for item in product.get("hours") or []:
+        hour = exact_hour(item.get("hour")) if isinstance(item, dict) else None
+        if hour is None:
+            return invalid_hour("native_hourly_etc_hour_invalid")
+        key = hour.isoformat().replace("+00:00", "Z")
+        if key in weather_by_hour:
+            return invalid_hour("native_hourly_etc_hour_duplicate")
+        weather_by_hour[key] = item
+    output: list[dict[str, Any]] = []
+    previous_hour: datetime | None = None
+    for window in windows:
+        hour = exact_hour(window.get("hour")) if isinstance(window, dict) else None
+        if hour is None:
+            return invalid_hour("energy_window_hour_invalid")
+        canonical_hour = hour.isoformat().replace("+00:00", "Z")
         weather = weather_by_hour.get(canonical_hour)
         if weather is None:
             return [], {
@@ -240,6 +263,18 @@ async def _hourly_forecast(
                 "missing_hour": canonical_hour,
                 "content_digest": product.get("content_digest"),
             }
+        # Each joined row represents one full hour of crop demand and pump capacity.
+        # Counting rows alone would silently omit or double-count an interval.
+        if previous_hour is not None and hour != previous_hour + timedelta(hours=1):
+            expected_hour = previous_hour + timedelta(hours=1)
+            return [], {
+                "status": "blocked",
+                "reason": "hourly_weather_energy_horizon_not_contiguous",
+                "expected_hour": expected_hour.isoformat().replace("+00:00", "Z"),
+                "received_hour": canonical_hour,
+                "content_digest": product.get("content_digest"),
+            }
+        previous_hour = hour
         # A denied hour still contributes weather demand but cannot supply pump power.
         # Never infer permission from the loads that the pump requires.
         operational = window.get("operational", True) is True
@@ -396,6 +431,7 @@ async def _domain_changed_since_snapshot(
     area: float,
     capability_digest: str,
     executability_digest: Any,
+    execution_allowed: bool,
 ) -> list[str]:
     """Names of the domain facts that changed while the connection was released (PERF-09).
 
@@ -420,8 +456,17 @@ async def _domain_changed_since_snapshot(
     )
     if _rowdict(ledger) != evidence.get("ledger"):
         changed.append("water_ledger")
-    row = await conn.fetchrow("SELECT elevation_m, area_ha FROM fields WHERE field_id=$1", field_id)
-    recorded_elevation = (evidence.get("location") or {}).get("elevation_m")
+    row = await conn.fetchrow(
+        "SELECT elevation_m, area_ha, lat, lon FROM fields WHERE field_id=$1", field_id
+    )
+    recorded_location = evidence.get("location") or {}
+    recorded_elevation = recorded_location.get("elevation_m")
+    # The weather product was fetched for these owner coordinates, not only its elevation.
+    if row is not None and any(
+        (None if row.get(key) is None else float(row[key])) != recorded_location.get(key)
+        for key in ("lat", "lon")
+    ):
+        changed.append("field_location")
     if row is None or row["elevation_m"] is None or float(row["elevation_m"]) != recorded_elevation:
         changed.append("field_elevation")
     if row is None or row["area_ha"] is None or float(row["area_ha"]) != area:
@@ -442,7 +487,11 @@ async def _domain_changed_since_snapshot(
         gate = await _latest_executability_gate(
             conn, field_id=field_id, season_id=season_id, capability_digest=capability_digest
         )
-        if gate is None or gate.get("executability_digest") != executability_digest:
+        if (
+            gate is None
+            or gate.get("executability_digest") != executability_digest
+            or gate.get("execution_allowed") is not execution_allowed
+        ):
             changed.append("executability_gate")
     except _MalformedCanonicalRow:
         changed.append("canonical_runtime_row")
@@ -594,6 +643,7 @@ async def orchestrate_irrigation_recommendation(
         area_ha=float(area),
         maximum_horizon_hours=horizon_hours,
         water_allocation=water_allocation,
+        hourly_weather_product_digest=hourly_product["content_digest"],
     ).to_dict()
     if aquifer_budget is not None:
         # Recommendation only: the share is read and capped here, never reserved. The governed
@@ -643,6 +693,7 @@ async def orchestrate_irrigation_recommendation(
             area=float(area),
             capability_digest=capability_digest,
             executability_digest=gate.get("executability_digest"),
+            execution_allowed=gate.get("execution_allowed") is True,
         )
         if changed:
             return _blocked(

@@ -417,3 +417,94 @@ def test_precomputed_truecolor_threshold_respects_opt_out_and_passing_score(tmp_
     stats, _, _, meta = process_precomputed_truecolor(passing, upload_dir=str(tmp_path))
     assert "validated_raster_product" in stats
     assert meta["raw_qa_required"] is True
+
+
+def _native_field_polygon_with_hole():
+    return {
+        "type": "Polygon",
+        "coordinates": [
+            [
+                [44.02, 14.92],
+                [44.08, 14.92],
+                [44.08, 14.98],
+                [44.02, 14.98],
+                [44.02, 14.92],
+            ],
+            [
+                [44.04, 14.94],
+                [44.06, 14.94],
+                [44.06, 14.96],
+                [44.04, 14.96],
+                [44.04, 14.94],
+            ],
+        ],
+    }
+
+
+def test_native_field_polygon_with_hole_limits_qa_and_cog_input(tmp_path, monkeypatch):
+    import cog_writer
+    from raster_processing_runtime import process_precomputed_pixels
+
+    req, _ = request(tmp_path, cloudy=True)
+    req.clip_polygon_geojson = _native_field_polygon_with_hole()
+    captured = {}
+    original = cog_writer.write_cog
+
+    def capture(array, *args, **kwargs):
+        captured["array"] = array.copy()
+        return original(array, *args, **kwargs)
+
+    monkeypatch.setattr(cog_writer, "write_cog", capture)
+    stats, _, _, _ = process_precomputed_pixels(req, "layer", upload_dir=str(tmp_path))
+    measured = stats["cdse_native_qa"]
+    inside = np.zeros((10, 10), dtype=bool)
+    inside[2:8, 2:8] = True
+    inside[4:6, 4:6] = False
+    assert np.array_equal(np.isfinite(captured["array"]), inside)
+    assert stats["valid_pixels"] == measured["native_valid_pixels"] == 32
+    assert stats["nodata_pixels"] == 0
+    assert measured["native_present_pixels"] == 32
+    assert measured["native_field_clip_applied"] is True
+    assert measured["native_field_pixels"] == 32
+    assert measured["native_cloud_pixels"] == measured["cloud_pct"] == 0
+    assert stats["mean"] == pytest.approx(0.6)
+    assert measured["qa_mask_version"] == "cdse-native-scl-datamask/3"
+
+
+def test_native_contributor_outside_field_does_not_change_field_receipt(tmp_path):
+    from pathlib import Path
+
+    from raster_processing_runtime import process_precomputed_pixels
+
+    req, _ = request(tmp_path)
+    tiff = product_bytes(mixed=True)
+    Path(req.raster_url).write_bytes(tiff)
+    req._cdse_native_product = native.decode_response(
+        archive_bytes(tiff), native.build_evalscript("ndvi", cdse_client.INDEX_EXPR)
+    )
+    req.clip_polygon_geojson = _native_field_polygon_with_hole()
+    stats, _, _, _ = process_precomputed_pixels(req, "layer", upload_dir=str(tmp_path))
+    assert stats["valid_pixels"] == 32
+    assert req.scene_id == "cdse:sh:123"
+    assert req.capture_datetime == "2026-10-01T07:30:00+00:00"
+
+
+def test_native_no_observation_in_field_is_not_rescued_by_other_pixels(tmp_path):
+    from raster_processing_runtime import process_precomputed_pixels
+
+    req, _ = request(tmp_path, cloudy=True)
+    # Row 1 has no provider dataMask support; other rows contain clear pixels.
+    req.clip_polygon_geojson = {
+        "type": "Polygon",
+        "coordinates": [
+            [
+                [44, 14.98],
+                [44.1, 14.98],
+                [44.1, 14.99],
+                [44, 14.99],
+                [44, 14.98],
+            ]
+        ],
+    }
+    with pytest.raises(ValueError, match="cdse_native_single_contributor_required"):
+        process_precomputed_pixels(req, "layer", upload_dir=str(tmp_path))

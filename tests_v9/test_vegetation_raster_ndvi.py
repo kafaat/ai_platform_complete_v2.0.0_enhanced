@@ -564,7 +564,7 @@ async def test_measured_cdse_native_qa_reaches_production_gate_via_canonical_own
     assert owner["bundle"]["mixed_scene"] is False
     assert owner["bundle"]["scene_ids"] == ["cdse:sh:123"]
     product = owner["bundle"]["observations"]["ndvi"]["indicator_product"]
-    assert product["provenance"]["qa_mask_version"] == "cdse-native-scl-datamask/2"
+    assert product["provenance"]["qa_mask_version"] == "cdse-native-scl-datamask/3"
     assert product["quality_score"] >= 0.6
 
     await _indicators_service_response(field, "season_2026")  # load the actual owner adapter

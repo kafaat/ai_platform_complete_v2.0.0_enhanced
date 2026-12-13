@@ -268,20 +268,8 @@ def _analyte_value(value):
 async def latest_soil_analysis(
     conn, *, tenant_id: str, field_id: str, sample_id: str | None = None
 ) -> dict[str, Any] | None:
-    rows = await conn.fetch(
-        """
-        SELECT s.sample_id, r.result_id, r.analyte, r.value_json, r.method_code, r.quality_status, r.published_observation_id, r.supersedes_result_id
-        FROM lab_samples s JOIN soil_lab_results r ON r.sample_id=s.sample_id AND r.tenant_id=s.tenant_id
-        JOIN fields f ON f.field_id=s.field_id AND f.tenant_id=s.tenant_id
-        WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND s.kind='soil'
-          AND ($3::text IS NULL OR s.sample_id=$3)
-          AND s.status IN ('approved','published')
-          AND r.quality_status='approved'
-        ORDER BY s.created_at DESC, s.sample_id, r.observed_at DESC, r.received_at DESC, r.result_id DESC
-        """,
-        tenant_id,
-        field_id,
-        sample_id,
+    rows = await latest_soil_4r_rows(
+        conn, tenant_id=tenant_id, field_id=field_id, sample_id=sample_id
     )
     if not rows:
         return None
@@ -296,15 +284,24 @@ async def latest_soil_analysis(
     return values
 
 
-async def latest_soil_4r_rows(conn, *, tenant_id: str, field_id: str) -> list:
-    """Read one approved sample and its current results together under tenant RLS."""
+async def latest_soil_4r_rows(
+    conn, *, tenant_id: str, field_id: str, sample_id: str | None = None
+) -> list:
+    """Read one sample with approved results, including a sample reopened for correction."""
     return await conn.fetch(
         """WITH sample AS (
                SELECT s.sample_id, s.tenant_id, s.sampled_on, s.sampling_origin,
                       s.depth_cm_from, s.depth_cm_to
                FROM lab_samples s
+               JOIN fields f ON f.field_id=s.field_id AND f.tenant_id=s.tenant_id
                WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND s.kind='soil'
-                 AND s.status IN ('approved','published')
+                 AND ($3::text IS NULL OR s.sample_id=$3)
+                 AND s.status NOT IN ('rejected','cancelled')
+                 AND EXISTS (
+                     SELECT 1 FROM soil_lab_results eligible
+                     WHERE eligible.tenant_id=s.tenant_id AND eligible.sample_id=s.sample_id
+                       AND eligible.quality_status='approved' AND eligible.observed_at<=now()
+                 )
                  AND COALESCE(s.sampled_on, s.created_at::date) <= CURRENT_DATE
                ORDER BY COALESCE(s.sampled_on, s.created_at::date) DESC,
                         s.created_at DESC, s.sample_id DESC LIMIT 1
@@ -320,6 +317,7 @@ async def latest_soil_4r_rows(conn, *, tenant_id: str, field_id: str) -> list:
            ORDER BY r.analyte, r.observed_at DESC, r.received_at DESC, r.result_id DESC""",
         tenant_id,
         field_id,
+        sample_id,
     )
 
 
