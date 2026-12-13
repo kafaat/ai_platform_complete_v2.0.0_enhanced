@@ -520,12 +520,83 @@ def test_field_owner_rejects_mismatched_and_stale_owner_scope(field_owner):
         "anomaly_ref": owner.lab.request.scope.anomaly_ref,
         "anomaly_version": 2,
     }
-    newer = owner.prepare(key=key, payload=payload)
+    reused = owner.prepare(key=key, payload=payload)
+    assert (
+        reused.status_code == 409
+        and reused.json()["detail"] == "idempotency_key_reused_with_different_request"
+    )
+    newer_key = str(uuid4())
+    newer = owner.prepare(key=newer_key, payload=payload)
     assert newer.status_code == 200 and newer.json()["approval_id"] != approval_id
-    assert owner.prepare(key=key, payload=payload).json() == newer.json() | {"replayed": True}
+    assert owner.prepare(key=newer_key, payload=payload).json() == newer.json() | {"replayed": True}
     stale = owner.persist(approval_id, input_hash)
     assert stale.status_code == 409 and stale.json()["detail"] == "scouting_draft_scope_changed"
     assert owner.state.receipt is None
+
+
+def test_reused_key_with_another_body_keeps_one_approval_and_one_receipt(field_owner):
+    owner = field_owner
+    scope = owner.lab.request.scope
+    key = str(uuid4())
+
+    def approvals():
+        return {name for name in owner.lab.redis.kv if name.startswith("sahool:agent:approval:")}
+
+    def other_body():
+        # The same key with another body: the anomaly moved to version 2.
+        owner.state.record["aggregate_version"] = 2
+        try:
+            return owner.prepare(
+                key=key,
+                payload={
+                    "field_id": scope.field_id,
+                    "anomaly_ref": scope.anomaly_ref,
+                    "anomaly_version": 2,
+                },
+            )
+        finally:
+            owner.state.record["aggregate_version"] = 1
+
+    existing = approvals()
+    prepared = owner.prepare(key=key)
+    assert prepared.status_code == 200, prepared.text
+    approval_id = prepared.json()["approval_id"]
+    assert approvals() - existing == {f"sahool:agent:approval:{approval_id}"}
+    stored = owner.lab.store.get(approval_id)
+
+    refused = other_body()
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"] == "idempotency_key_reused_with_different_request"
+    # Still one approval, and the stored one is untouched.
+    assert approvals() - existing == {f"sahool:agent:approval:{approval_id}"}
+    assert owner.lab.store.get(approval_id) == stored
+    assert owner.prepare(key=key).json() == prepared.json() | {"replayed": True}
+
+    input_hash = _approve_and_resume(owner, approval_id)
+    first = owner.persist(approval_id, input_hash)
+    assert first.status_code == 201, first.text
+    receipt = first.json()
+    assert receipt["approval_id"] == approval_id and receipt["scope"]["anomaly_version"] == 1
+
+    # After the draft is stored, the reused key is still refused and adds nothing.
+    assert other_body().status_code == 409
+    assert approvals() - existing == {f"sahool:agent:approval:{approval_id}"}
+    replay = owner.persist(approval_id, input_hash)
+    assert replay.status_code == 200 and replay.json() == receipt | {"replayed": True}
+    assert len(owner.state.persistence_calls) == 1
+
+
+def test_one_key_names_one_approval_whatever_the_scope(field_owner):
+    import fm_scouting_drafts as owner_module
+
+    caller = SimpleNamespace(tenant_id="tenant-1", user_id="requester")
+    first = owner_module._approval_id(caller, "key-0000000000000001")
+    assert first == owner_module._approval_id(caller, "key-0000000000000001")
+    assert first != owner_module._approval_id(caller, "key-0000000000000002")
+    other_user = SimpleNamespace(tenant_id="tenant-1", user_id="another")
+    other_tenant = SimpleNamespace(tenant_id="tenant-2", user_id="requester")
+    assert first != owner_module._approval_id(other_user, "key-0000000000000001")
+    assert first != owner_module._approval_id(other_tenant, "key-0000000000000001")
 
 
 def test_field_owner_distinguishes_unavailable_storage_from_unknown_approval(field_owner):

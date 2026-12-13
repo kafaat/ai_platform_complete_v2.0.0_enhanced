@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from threading import Lock
 
 import httpx
 import pytest
 from fastapi import HTTPException
 
-from services.ai_agronomist import advisor_request, main
+from services.ai_agronomist import advisor_request, agent_stores, main
 from services.ai_agronomist import ai_evidence_runtime as runtime
-from services.ai_agronomist.agent_stores import RedisAdvisorRequestStore
+from services.ai_agronomist.agent_stores import AdvisorReservationLost, RedisAdvisorRequestStore
 
 pytestmark = pytest.mark.unit
 
@@ -23,11 +24,11 @@ HEADERS = {"X-Tenant-Id": TENANT, "X-User-Id": "farmer-1", "Idempotency-Key": "o
 
 
 class ReplayRedis:
-    """Model Redis SET NX and record which writes were confirmed by AOF."""
+    """Model Redis SET NX/XX with expiry, and record which writes were confirmed by AOF."""
 
     def __init__(self):
         self.records = {}
-        self.expiries = {}
+        self.expiries = {}  # key -> seconds left; None means the key never expires
         self.waits = []
         self.fsyncs = 1
         self.lock = Lock()
@@ -36,11 +37,23 @@ class ReplayRedis:
         assert transaction is False
         return ReplayPipeline(self)
 
+    def tick(self, seconds):
+        """Let time pass: keys whose expiry ran out are gone, as on a real server."""
+        with self.lock:
+            for key, left in list(self.expiries.items()):
+                if left is None:
+                    continue
+                if left <= seconds:
+                    self.records.pop(key, None)
+                    self.expiries.pop(key, None)
+                else:
+                    self.expiries[key] = left - seconds
+
     def get(self, key):
         with self.lock:
             return self.records.get(key)
 
-    def set(self, key, value, *, nx=False, xx=False, ex=None, keepttl=False):
+    def set(self, key, value, *, nx=False, xx=False, ex=None, px=None, keepttl=False):
         with self.lock:
             if nx and key in self.records:
                 return None
@@ -48,7 +61,7 @@ class ReplayRedis:
                 return None
             self.records[key] = value
             if not keepttl:
-                self.expiries[key] = ex
+                self.expiries[key] = px / 1000 if px is not None else ex
             return True
 
     def execute_command(self, *command):
@@ -135,8 +148,12 @@ async def test_completed_request_replays_without_another_tool_record(advisor, ro
         == [{"tenant_id": TENANT, "field_id": FIELD, "voice_read_only": False, "actor_headers": {}}]
         * 3
     )
-    assert len(redis.waits) == 3
-    assert set(redis.expiries.values()) == {None, 30 * 24 * 3600}
+    # First request: the claim, the effects phase, the response, the completed record.
+    # The replay confirms the stored response once more. The conflict writes nothing.
+    assert len(redis.waits) == 5
+    # A completed request leaves two keys, and both expire with the retention period.
+    assert len(redis.records) == 2
+    assert set(redis.expiries.values()) == {30 * 24 * 3600}
 
 
 async def test_conflicts_and_scope_use_authenticated_identity(advisor):
@@ -253,15 +270,218 @@ async def test_receipt_is_not_returned_before_disk_confirmation(advisor):
     assert len(audit) == 1
 
 
-async def test_expired_response_cannot_reopen_request(advisor):
+async def test_a_missing_response_or_record_alone_cannot_reopen_request(advisor):
     client, redis, audit, _ = advisor
     assert (await client.post("/v1/chat", headers=HEADERS, json=REQUEST)).status_code == 200
-    for key, expires in redis.expiries.items():
-        if expires is not None:
-            redis.records.pop(key)
+    (response_key,) = [key for key in redis.records if key.endswith(":response")]
+    (record_key,) = [key for key in redis.records if not key.endswith(":response")]
+
+    response = redis.records.pop(response_key)
+    assert (await client.post("/v1/chat", headers=HEADERS, json=REQUEST)).status_code == 409
+    redis.records[response_key] = response
+    redis.records.pop(record_key)
+    assert (await client.post("/v1/chat", headers=HEADERS, json=REQUEST)).status_code == 409
+    assert len(audit) == 1
+
+
+async def test_a_completed_request_is_forgotten_only_after_the_retention_period(advisor):
+    client, redis, audit, _ = advisor
+    assert (await client.post("/v1/chat", headers=HEADERS, json=REQUEST)).status_code == 200
+    redis.tick(30 * 24 * 3600 - 1)
+    assert (await client.post("/v1/chat", headers=HEADERS, json=REQUEST)).status_code == 200
+    assert len(audit) == 1
+    redis.tick(1)
+    assert not redis.records
+    # The request was completed and its response kept for the whole period. Nothing is
+    # left unsettled, so the key is new again.
+    assert (await client.post("/v1/chat", headers=HEADERS, json=REQUEST)).status_code == 200
+    assert len(audit) == 2
+
+
+@pytest.mark.parametrize("status", [502, 503])
+async def test_dependency_failure_before_any_owner_write_releases_the_key(
+    monkeypatch, advisor, status
+):
+    client, redis, audit, _ = advisor
+    healthy = main._build_evidence_response_runtime
+    gates = []
+
+    async def dependency_down(request, *, before_owner_write, **_):
+        gates.append(before_owner_write)
+        raise HTTPException(status, {"reason_code": "advisory_dependency_unavailable"})
+
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", dependency_down)
+    first = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert first.status_code == status
+    assert gates and gates[0] is not None
+    # The released record lasts one millisecond; no reservation survives the failure.
+    assert set(redis.expiries.values()) == {0.001}
+    redis.tick(0.001)
+    assert not redis.records
+
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", healthy)
+    retry = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert retry.status_code == 200
+    assert len(audit) == 1
+    replay = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert replay.status_code == 200 and replay.json() == retry.json()
+    assert len(audit) == 1
+
+
+@pytest.mark.parametrize("owner_write", ["audit", "approval", "advice_event"])
+async def test_failure_after_an_owner_write_never_reopens_by_time_alone(
+    monkeypatch, advisor, owner_write
+):
+    client, redis, audit, _ = advisor
+    approvals = []
+    runs = []
+    monkeypatch.setattr(main, "_save_pending_approval", approvals.append)
+
+    async def fails_after_owner_write(
+        request, *, save_agent_tool_audit, save_pending_approval, before_owner_write, **_
+    ):
+        runs.append(owner_write)
+        if owner_write == "audit":
+            save_agent_tool_audit({"field_id": request.field_id})
+        elif owner_write == "approval":
+            save_pending_approval({"id": "apr_1", "tenant_id": TENANT})
+        else:
+            before_owner_write()  # the runtime calls this before the platform's advice event
+        raise HTTPException(503, "upstream_failed_after_the_write")
+
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", fails_after_owner_write)
+    first = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert first.status_code == 503
+    assert len(audit) + len(approvals) == (0 if owner_write == "advice_event" else 1)
+
+    # The unsettled record has no expiry: neither the lease nor the retention period frees it.
+    ((record_key, record),) = redis.records.items()
+    assert json.loads(record)["phase"] == "effects"
+    assert redis.expiries[record_key] is None
+    for elapsed in (agent_stores._ADVISOR_RESERVATION_LEASE_S + 1, 365 * 24 * 3600):
+        redis.tick(elapsed)
+        retry = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+        assert retry.status_code == 409
+        assert retry.json()["detail"] == "advisor_request_in_progress_or_unconfirmed"
+    assert runs == [owner_write]
+
+
+async def test_cancelled_request_without_owner_writes_reopens_only_after_its_lease(
+    monkeypatch, advisor
+):
+    client, redis, audit, _ = advisor
+    healthy = main._build_evidence_response_runtime
+    entered = asyncio.Event()
+
+    async def hangs_before_any_write(*_, **__):
+        entered.set()
+        await asyncio.Future()
+
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", hangs_before_any_write)
+    first = asyncio.create_task(client.post("/v1/chat", headers=HEADERS, json=REQUEST))
+    await asyncio.wait_for(entered.wait(), timeout=2)
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", healthy)
+    assert set(redis.expiries.values()) == {agent_stores._ADVISOR_RESERVATION_LEASE_S}
+    redis.tick(agent_stores._ADVISOR_RESERVATION_LEASE_S - 1)
+    held = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert held.status_code == 409 and not audit
+    redis.tick(1)
+    retry = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert retry.status_code == 200
+    assert len(audit) == 1
+
+
+async def test_owner_write_is_refused_once_the_lease_is_lost(monkeypatch, advisor):
+    client, redis, audit, _ = advisor
+
+    async def outlives_its_lease(request, *, save_agent_tool_audit, **_):
+        redis.tick(agent_stores._ADVISOR_RESERVATION_LEASE_S)
+        save_agent_tool_audit({"field_id": request.field_id})
+        pytest.fail("the audit write ran without a held reservation")
+
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", outlives_its_lease)
+    response = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert response.status_code == 503
+    assert response.json()["detail"] == "advisor_idempotency_store_unavailable"
+    assert not audit and not redis.records
+
+
+def test_another_holders_token_cannot_move_or_release_a_reservation():
+    redis = ReplayRedis()
+    store = RedisAdvisorRequestStore(redis)
+    key, digest = store.binding(TENANT, "farmer-1", "operation-1", "chat", {"question": "q"})
+    cached, token = store.claim(key, digest)
+    assert cached is None and token
+
+    with pytest.raises(AdvisorReservationLost):
+        store.begin_effects(key, digest, "another-token")
+    assert store.release(key, digest, "another-token") is False
+    with pytest.raises(RuntimeError, match="reservation changed"):
+        store.complete(key, digest, "another-token", {"answer": "x"})
+    assert json.loads(redis.records[key])["phase"] == "reserved"
+
+    store.begin_effects(key, digest, token)
+    assert store.release(key, digest, token) is False  # an owner-side write may exist
+    assert json.loads(redis.records[key])["phase"] == "effects"
+
+
+async def test_a_claim_written_before_phases_existed_is_read_as_unsettled(advisor):
+    client, redis, audit, _ = advisor
+    store = main._ADVISOR_REQUEST_STORE
+    body = main.AdvisorQuery(**REQUEST).model_dump(mode="json") | {"tenant_id": TENANT}
+    key, digest = store.binding(TENANT, "farmer-1", "operation-1", "chat", body)
+    redis.records[key] = digest.encode()
+    redis.expiries[key] = None
+
     retry = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
     assert retry.status_code == 409
+    assert retry.json()["detail"] == "advisor_request_in_progress_or_unconfirmed"
+    other = await client.post("/v1/chat", headers=HEADERS, json={**REQUEST, "question": "آخر"})
+    assert other.json()["detail"] == "idempotency_key_payload_conflict"
+    assert not audit
+
+
+async def test_an_oversized_response_is_answered_once_and_not_retained(monkeypatch, advisor):
+    client, redis, audit, _ = advisor
+    limit = agent_stores._ADVISOR_RESPONSE_MAX_BYTES
+
+    async def large_answer(request, *, save_agent_tool_audit, **_):
+        save_agent_tool_audit({"field_id": request.field_id})
+        return {"answer_ar": "ن" * limit}
+
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", large_answer)
+    first = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert first.status_code == 200
+    assert len(first.json()["answer_ar"]) == limit
+
+    (stored,) = [value for key, value in redis.records.items() if key.endswith(":response")]
+    assert len(stored.encode()) < 200
+    assert sum(len(str(value).encode()) for value in redis.records.values()) < 1024
+    replay = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert replay.status_code == 409
+    assert replay.json()["detail"] == "advisor_response_not_retained"
     assert len(audit) == 1
+
+
+async def test_a_response_at_the_size_limit_is_retained(monkeypatch, advisor):
+    client, redis, _, _ = advisor
+    limit = agent_stores._ADVISOR_RESPONSE_MAX_BYTES
+    envelope = len(json.dumps({"answer_ar": ""}).encode())
+
+    async def answer_at_the_limit(*_, **__):
+        return {"answer_ar": "a" * (limit - envelope)}
+
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", answer_at_the_limit)
+    first = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    replay = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert first.status_code == replay.status_code == 200
+    assert replay.json() == first.json()
+    (stored,) = [value for key, value in redis.records.items() if key.endswith(":response")]
+    assert len(stored.encode()) == limit
 
 
 async def test_denied_field_access_leaves_new_key_unused(monkeypatch, advisor):

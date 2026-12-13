@@ -21,6 +21,7 @@ import hashlib
 import json
 import logging
 import os
+import secrets
 import threading
 from collections import deque
 from copy import deepcopy
@@ -427,7 +428,18 @@ def store_backend_name() -> str:
 
 _ADVISOR_REQUEST_KEY = "sahool:agent:request:"
 _ADVISOR_RESPONSE_TTL_S = 30 * 24 * 3600
+# A reservation with no owner-side write yet is a lease. It must outlast the advisor's whole
+# request budget (110 s) by a wide margin, because only the lease holder moves the record.
+_ADVISOR_RESERVATION_LEASE_S = 600
+# sahool-redis-state is noeviction and also holds auth security state, so one stored
+# response may not grow without limit. A larger response is answered once and not retained.
+_ADVISOR_RESPONSE_MAX_BYTES = 256 * 1024
 _ADVISOR_AOF_TIMEOUT_MS = 2000
+_PHASE_RESERVED = "reserved"
+_PHASE_EFFECTS = "effects"
+_PHASE_COMPLETED = "completed"
+_PHASE_RELEASED = "released"
+_RESPONSE_NOT_RETAINED = "sahool.advisor.response_not_retained"
 
 
 class AdvisorRequestConflict(Exception):
@@ -435,14 +447,30 @@ class AdvisorRequestConflict(Exception):
 
 
 class AdvisorRequestUnconfirmed(Exception):
-    """The reservation exists but no completed response is available to replay."""
+    """The reservation is in flight, or an owner-side write is not settled."""
+
+
+class AdvisorResponseNotRetained(Exception):
+    """The request completed, but its response was too large to keep for replay."""
+
+
+class AdvisorReservationLost(RuntimeError):
+    """The caller no longer holds the reservation, so it may not start an owner-side write."""
 
 
 class RedisAdvisorRequestStore:
     """Persist a claim before sending work to services that can commit independently.
 
-    Only the response expires. A retry must never open the claim again, including
-    after a timeout or cancellation when an owner may have committed its work.
+    The reservation record moves through phases:
+
+    - ``reserved``: claimed, no owner-side write started. It expires with the lease, and a
+      failure in this phase releases it, so the same key can run again.
+    - ``effects``: an owner-side write may have started. The record has **no expiry**: time
+      alone never reopens it. A retry is refused until the write is settled with its owner.
+    - ``completed``: the response is stored. Record and response expire together.
+
+    The service's ACL user holds GET and SET only (no DEL, EXPIRE or scripts), so every
+    transition is a SET.
     """
 
     def __init__(self, client: Any) -> None:
@@ -468,21 +496,51 @@ class RedisAdvisorRequestStore:
             raise RuntimeError("advisor request ledger write was not confirmed on disk")
         return bool(written)
 
-    def _read_digest(self, key: str) -> str | None:
-        value = self._client.get(key)
-        return value.decode("ascii") if isinstance(value, bytes) else value
+    @staticmethod
+    def _record(digest: str, phase: str, token: str) -> str:
+        return json.dumps({"digest": digest, "phase": phase, "token": token}, sort_keys=True)
 
-    def claim(self, key: str, digest: str) -> dict[str, Any] | None:
-        stored_digest = self._read_digest(key)
-        if stored_digest is None:
-            if self._durable_set(key, digest, nx=True):
-                return None
-            stored_digest = self._read_digest(key)
-            if stored_digest is None:
-                raise RuntimeError("advisor request reservation disappeared")
-        if stored_digest != digest:
-            raise AdvisorRequestConflict
+    def _read_record(self, key: str) -> dict[str, str] | None:
+        value = self._client.get(key)
+        if value is None:
+            return None
+        text = value.decode("ascii") if isinstance(value, bytes) else value
+        try:
+            record = json.loads(text)
+        except ValueError:
+            record = None
+        if not isinstance(record, dict):
+            # A bare digest is a claim written before phases existed. Whether its owner-side
+            # writes happened is unknown, so it is read as unsettled.
+            return {"digest": text, "phase": _PHASE_EFFECTS, "token": ""}
+        return {name: str(record.get(name, "")) for name in ("digest", "phase", "token")}
+
+    def _held(self, key: str, digest: str, token: str, phases: tuple[str, ...]) -> bool:
+        record = self._read_record(key)
+        return (
+            record is not None
+            and record["digest"] == digest
+            and record["token"] == token
+            and record["phase"] in phases
+        )
+
+    def claim(self, key: str, digest: str) -> tuple[dict[str, Any] | None, str | None]:
+        """Return ``(None, token)`` for a new reservation, or ``(response, None)`` to replay."""
         response_key = f"{key}:response"
+        record = self._read_record(key)
+        if record is None:
+            if self._client.get(response_key) is not None:
+                # A stored response without its record cannot be bound to this payload.
+                raise AdvisorRequestUnconfirmed
+            token = secrets.token_hex(16)
+            reserved = self._record(digest, _PHASE_RESERVED, token)
+            if self._durable_set(key, reserved, nx=True, ex=_ADVISOR_RESERVATION_LEASE_S):
+                return None, token
+            record = self._read_record(key)
+            if record is None:
+                raise RuntimeError("advisor request reservation disappeared")
+        if record["digest"] != digest:
+            raise AdvisorRequestConflict
         raw = self._client.get(response_key)
         if raw is None:
             raise AdvisorRequestUnconfirmed
@@ -493,14 +551,40 @@ class RedisAdvisorRequestStore:
         # Confirm it on this connection too, keeping the original expiry.
         if not self._durable_set(response_key, raw, xx=True, keepttl=True):
             raise AdvisorRequestUnconfirmed
-        return response
+        if response.get("receipt") == _RESPONSE_NOT_RETAINED:
+            raise AdvisorResponseNotRetained
+        return response, None
 
-    def complete(self, key: str, digest: str, response: dict[str, Any]) -> None:
+    def begin_effects(self, key: str, digest: str, token: str) -> None:
+        """Record, durably, that an owner-side write is about to start.
+
+        The record loses its expiry here. If the caller no longer holds the reservation
+        (its lease ran out), the write is refused before it reaches the owner.
+        """
+        if not self._held(key, digest, token, (_PHASE_RESERVED, _PHASE_EFFECTS)):
+            raise AdvisorReservationLost("advisor request reservation is no longer held")
+        if not self._durable_set(key, self._record(digest, _PHASE_EFFECTS, token), xx=True):
+            raise AdvisorReservationLost("advisor request reservation expired")
+
+    def release(self, key: str, digest: str, token: str) -> bool:
+        """Free a reservation that failed before any owner-side write started."""
+        if not self._held(key, digest, token, (_PHASE_RESERVED,)):
+            return False
+        released = self._record(digest, _PHASE_RELEASED, token)
+        return bool(self._client.set(key, released, xx=True, px=1))
+
+    def complete(self, key: str, digest: str, token: str, response: dict[str, Any]) -> None:
         payload = json.dumps(response, ensure_ascii=False, allow_nan=False)
-        if self._read_digest(key) != digest:
+        size = len(payload.encode())
+        if size > _ADVISOR_RESPONSE_MAX_BYTES:
+            payload = json.dumps({"receipt": _RESPONSE_NOT_RETAINED, "response_bytes": size})
+        if not self._held(key, digest, token, (_PHASE_RESERVED, _PHASE_EFFECTS)):
             raise RuntimeError("advisor request reservation changed")
         if not self._durable_set(f"{key}:response", payload, nx=True, ex=_ADVISOR_RESPONSE_TTL_S):
             raise RuntimeError("advisor request response already exists")
+        completed = self._record(digest, _PHASE_COMPLETED, token)
+        if not self._durable_set(key, completed, xx=True, ex=_ADVISOR_RESPONSE_TTL_S):
+            raise RuntimeError("advisor request reservation expired before completion")
 
 
 def build_advisor_request_store() -> RedisAdvisorRequestStore | None:

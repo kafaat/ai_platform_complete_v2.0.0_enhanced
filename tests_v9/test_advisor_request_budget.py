@@ -37,13 +37,34 @@ def set_transport(monkeypatch):
     return install
 
 
-async def _query():
+_FIELD_STATE = {
+    "canonical_field_state": {"schema_version": "canonical_field_state.v1", "field_id": FIELD},
+    "ai_context_pack": {
+        "field_id": FIELD,
+        "tenant_id": TENANT,
+        "ai_policy_envelope": {
+            "contract": "sahool.ai_policy_envelope",
+            "contract_version": 2,
+            "version": "v52",
+            "tenant_id": TENANT,
+            "policy_mode": "local_only",
+            "allowed_tools": [],
+            "external_llm_allowed": False,
+            "external_tts_allowed": False,
+            "ai_generation_allowed": True,
+        },
+    },
+}
+
+
+async def _query(**options):
     return await runtime.build_evidence_response(
         AdvisorQuery(question="ما قياسات الحقل؟", field_id=FIELD),
         endpoint_mode="chat",
         x_tenant_id=TENANT,
         save_agent_tool_audit=lambda _: None,
         save_pending_approval=lambda _: None,
+        **options,
     )
 
 
@@ -60,6 +81,60 @@ async def test_canonical_read_is_cancelled_before_dispatching_other_hops(set_tra
     assert failure.value.status_code == 502
     assert failure.value.detail["dependency"] == "canonical-field-state"
     assert paths == [f"/internal/fields/{FIELD}/state"]
+
+
+async def test_keyed_request_marks_its_effects_before_the_platform_advice_event(set_transport):
+    steps = []
+
+    async def handler(request):
+        path = request.url.path
+        steps.append(path)
+        if path == f"/internal/fields/{FIELD}/state":
+            return httpx.Response(200, json=_FIELD_STATE)
+        if path == "/internal/events/ai-advice":
+            return httpx.Response(200, json={"persisted": True, "entity_id": "owner-1"})
+        return httpx.Response(200, json={"annotations": [], "edges": []})
+
+    set_transport(handler)
+    answer = await asyncio.wait_for(
+        _query(before_owner_write=lambda: steps.append("effects-phase")), timeout=1.5
+    )
+    assert answer["audit_event"]["status"] == "recorded"
+    assert steps.count("effects-phase") == steps.count("/internal/events/ai-advice") == 1
+    assert steps[-2:] == ["effects-phase", "/internal/events/ai-advice"]
+
+
+async def test_refused_effects_phase_stops_the_platform_advice_event(set_transport):
+    paths = []
+
+    async def handler(request):
+        paths.append(request.url.path)
+        if request.url.path == f"/internal/fields/{FIELD}/state":
+            return httpx.Response(200, json=_FIELD_STATE)
+        return httpx.Response(200, json={"annotations": [], "edges": []})
+
+    def reservation_lost():
+        raise RuntimeError("reservation is no longer held")
+
+    set_transport(handler)
+    with pytest.raises(RuntimeError, match="no longer held"):
+        await asyncio.wait_for(_query(before_owner_write=reservation_lost), timeout=1.5)
+    assert "/internal/events/ai-advice" not in paths
+
+
+async def test_dependency_failure_happens_before_the_effects_phase(set_transport):
+    gate_calls = []
+
+    async def handler(request):
+        await asyncio.Future()
+
+    set_transport(handler)
+    with pytest.raises(HTTPException) as failure:
+        await asyncio.wait_for(
+            _query(before_owner_write=lambda: gate_calls.append("effects-phase")), timeout=1.5
+        )
+    assert failure.value.status_code == 502
+    assert not gate_calls
 
 
 @pytest.mark.parametrize("slow_path", ["/v1/search", "/v1/chat/completions"])

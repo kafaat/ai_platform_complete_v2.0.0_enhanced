@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+from collections.abc import Callable
 from contextlib import asynccontextmanager, suppress
 from typing import Annotated, Any
 
@@ -15,7 +16,12 @@ from shared.security.gateway_deps import require_authenticated_user, require_tru
 from shared.tracing import configure_tracing
 
 from . import ai_generation, approval, scouting_drafts
-from .advisor_request import AdvisorQuery, AdvisorReplayKey, run_advisor_request
+from .advisor_request import (
+    AdvisorQuery,
+    AdvisorReplayKey,
+    OwnerWriteGate,
+    run_advisor_request,
+)
 from .agent_stores import build_advisor_request_store, build_approval_store, build_audit_store
 from .ai_evidence_runtime import (
     FIELD_ID_PATTERN,  # noqa: F401 — compatibility export for callers of main
@@ -510,15 +516,38 @@ async def _build_evidence_response(
         if x_user_id:
             actor_headers["X-User-Id"] = x_user_id
 
-    async def run_advisor() -> dict[str, Any]:
+    async def run_advisor(before_owner_write: OwnerWriteGate | None = None) -> dict[str, Any]:
+        save_audit = _save_agent_tool_audit
+        save_approval = stamp_requester(_save_pending_approval, x_user_id)
+        if before_owner_write is None:
+            return await _build_evidence_response_runtime(
+                req,
+                endpoint_mode=endpoint_mode,
+                x_tenant_id=x_tenant_id,
+                x_agent_token=x_agent_token,
+                actor_headers=actor_headers,
+                save_agent_tool_audit=save_audit,
+                save_pending_approval=save_approval,
+            )
+
+        # A keyed request records its effects phase before each store write and before
+        # the platform's advice event, so a failure after them is never run again unsettled.
+        def gated(save: Callable[[dict[str, Any]], None]) -> Callable[[dict[str, Any]], None]:
+            def write(record: dict[str, Any]) -> None:
+                before_owner_write()
+                save(record)
+
+            return write
+
         return await _build_evidence_response_runtime(
             req,
             endpoint_mode=endpoint_mode,
             x_tenant_id=x_tenant_id,
             x_agent_token=x_agent_token,
             actor_headers=actor_headers,
-            save_agent_tool_audit=_save_agent_tool_audit,
-            save_pending_approval=stamp_requester(_save_pending_approval, x_user_id),
+            save_agent_tool_audit=gated(save_audit),
+            save_pending_approval=gated(save_approval),
+            before_owner_write=before_owner_write,
         )
 
     return await run_advisor_request(

@@ -81,15 +81,12 @@ async def _draft_connection(caller: Caller):
         raise HTTPException(503, "scouting_draft_storage_unavailable") from exc
 
 
-def _approval_id(caller: Caller, idempotency_key: str, scope: DraftScope) -> str:
+def _approval_id(caller: Caller, idempotency_key: str) -> str:
+    # One key names one approval. The request is left out of the id on purpose: the advisor
+    # stores the request under this id and refuses another one, so a reused key cannot
+    # open a second approval.
     key_scope = json.dumps(
-        [
-            "scouting-draft:approval-id:v2",
-            caller.tenant_id,
-            caller.user_id,
-            idempotency_key,
-            draft_digest(scope),
-        ],
+        ["scouting-draft:approval-id:v3", caller.tenant_id, caller.user_id, idempotency_key],
         separators=(",", ":"),
     )
     return "apr_" + hashlib.sha256(key_scope.encode()).hexdigest()[:32]
@@ -317,11 +314,17 @@ async def request_scouting_draft(
     )
     if scope.anomaly_version != body.anomaly_version:
         raise HTTPException(409, "scouting_draft_anomaly_version_changed")
-    approval_id = _approval_id(caller, idempotency_key, scope)
+    approval_id = _approval_id(caller, idempotency_key)
     approval = DraftApprovalRequest(
         approval_id=approval_id, requested_by=caller.user_id, scope=scope
     )
-    result = await _advisor_post(DRAFT_APPROVAL_REQUEST_PATH, caller.tenant_id, approval)
+    try:
+        result = await _advisor_post(DRAFT_APPROVAL_REQUEST_PATH, caller.tenant_id, approval)
+    except HTTPException as exc:
+        if exc.status_code == 409:
+            # The advisor already holds this approval id for another request.
+            raise HTTPException(409, "idempotency_key_reused_with_different_request") from exc
+        raise
     if (
         result.get("approval_id") != approval_id
         or result.get("status") not in _APPROVAL_STATUSES

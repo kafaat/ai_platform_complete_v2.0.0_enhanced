@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import threading
 from collections.abc import Awaitable, Callable
 from datetime import date
 from typing import Annotated, Any
@@ -16,6 +18,8 @@ from shared.security.gateway_deps import require_authenticated_user
 from .agent_stores import (
     AdvisorRequestConflict,
     AdvisorRequestUnconfirmed,
+    AdvisorReservationLost,
+    AdvisorResponseNotRetained,
     RedisAdvisorRequestStore,
 )
 from .ai_evidence_runtime import (
@@ -57,6 +61,30 @@ class AdvisorQuery(BaseModel):
         return value
 
 
+# Called, from any thread, before each owner-side write of one keyed request.
+OwnerWriteGate = Callable[[], None]
+
+
+class _ReservationGate:
+    """Move the reservation to its effects phase before the first owner-side write.
+
+    A request that fails while this gate is still closed wrote nothing to an owner, so its
+    key is released. Once the gate is open the reservation stays until the write is settled.
+    """
+
+    def __init__(self, store: RedisAdvisorRequestStore, key: str, digest: str, token: str):
+        self._store = store
+        self._claim = (key, digest, token)
+        self._lock = threading.Lock()
+        self.opened = False
+
+    def __call__(self) -> None:
+        with self._lock:
+            if not self.opened:
+                self._store.begin_effects(*self._claim)
+                self.opened = True
+
+
 async def run_advisor_request(
     req: AdvisorQuery,
     *,
@@ -67,10 +95,10 @@ async def run_advisor_request(
     actor_headers: dict[str, str],
     replay_keys: list[str] | None,
     store: RedisAdvisorRequestStore | None,
-    run_advisor: Callable[[], Awaitable[dict[str, Any]]],
+    run_advisor: Callable[[OwnerWriteGate | None], Awaitable[dict[str, Any]]],
 ) -> dict[str, Any]:
     if replay_keys is None:
-        return await run_advisor()
+        return await run_advisor(None)
 
     tenant_id = validate_advisor_request_scope(req, x_tenant_id, x_agent_token)
     user_id = require_authenticated_user(gateway_user_id)
@@ -100,22 +128,38 @@ async def run_advisor_request(
             actor_headers=actor_headers,
         )
     try:
-        cached = await asyncio.to_thread(store.claim, key, digest)
+        cached, token = await asyncio.to_thread(store.claim, key, digest)
     except AdvisorRequestConflict as exc:
         raise HTTPException(409, "idempotency_key_payload_conflict") from exc
+    except AdvisorResponseNotRetained as exc:
+        raise HTTPException(409, "advisor_response_not_retained") from exc
     except AdvisorRequestUnconfirmed as exc:
         raise HTTPException(409, "advisor_request_in_progress_or_unconfirmed") from exc
     except Exception as exc:  # noqa: BLE001 — Redis could not confirm an exclusive durable claim
         raise HTTPException(503, "advisor_idempotency_store_unavailable") from exc
     if cached is not None:
         return cached
+    if token is None:
+        raise HTTPException(503, "advisor_idempotency_store_unavailable")
 
-    # The reservation stays in place if the request fails or is cancelled;
-    # any of the services called by the advisor may already have committed.
-    result = await run_advisor()
+    gate = _ReservationGate(store, key, digest, token)
+    try:
+        result = await run_advisor(gate)
+    except AdvisorReservationLost as exc:
+        # The lease ran out before an owner-side write, and the gate refused that write.
+        raise HTTPException(503, "advisor_idempotency_store_unavailable") from exc
+    except Exception:
+        # Nothing reached an owner, so the same key may run again (a 502/503 from a
+        # dependency ends here). After an owner-side write the reservation stays: that
+        # write may have been committed, and only settling it with its owner reopens the key.
+        # A cancelled request is not released here; its lease or its effects record decides.
+        if not gate.opened:
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(store.release, key, digest, token)
+        raise
     try:
         result = jsonable_encoder(result)
-        await asyncio.to_thread(store.complete, key, digest, result)
+        await asyncio.to_thread(store.complete, key, digest, token, result)
     except Exception as exc:  # noqa: BLE001 — an effect may hold without a confirmed response
         raise HTTPException(503, "advisor_idempotency_result_unconfirmed") from exc
     return result

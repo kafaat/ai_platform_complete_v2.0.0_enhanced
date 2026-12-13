@@ -1386,6 +1386,7 @@ async def build_evidence_response(
     actor_headers: dict[str, str] | None = None,
     save_agent_tool_audit: Callable[[dict[str, Any]], None],
     save_pending_approval: Callable[[dict[str, Any]], None],
+    before_owner_write: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     loop = asyncio.get_running_loop()
     deadline = loop.time() + _ADVISOR_REQUEST_TIMEOUT_SECONDS
@@ -1797,6 +1798,9 @@ async def build_evidence_response(
     sampling_plans = plan_copies_for_platform(
         list(provider_tool_calls) + list(tool_result.get("tool_calls") or []), req.field_id
     )
+    if before_owner_write is not None:
+        # A keyed request records its effects phase before the platform can commit the event.
+        await asyncio.to_thread(before_owner_write)
     audit_event = await _record_ai_advice_event(
         tenant_id=tenant_id,
         field_id=req.field_id,
