@@ -1611,6 +1611,7 @@ INT-001,api,GET /v1/ecosystem/sdk/manifest @ services/sahool-platform/api/phase1
 INT-001,service,services/sahool-platform/api/main.py,10,applied
 INT-001,test,services/weather-service/tests/test_historical_openapi_declares_model.py,3,applied
 INT-001,test,tests_v9/test_export_openapi_strict.py,3,applied
+INT-001,test,tests_v9/test_mobile_android_min_sdk_pinned.py,3,applied
 INT-002,service,services/sahool-platform/api/main.py,10,applied
 INT-002,test,services/sahool-platform/tests/test_nats_relay_bounded_startup.py,3,applied
 INT-002,test,services/sahool-platform/tests/test_nats_staging_enablement.py,3,applied

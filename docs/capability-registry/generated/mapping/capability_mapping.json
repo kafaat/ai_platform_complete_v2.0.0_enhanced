@@ -15,20 +15,20 @@
     "capabilities_mapped": 77,
     "capabilities_unmapped": 4,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8055,
+    "files_scanned": 8056,
     "files_by_kind": {
       "backend": 1335,
       "database": 388,
       "governance": 92,
       "mobile": 427,
       "other": 2303,
-      "tests": 2896,
+      "tests": 2897,
       "web": 614
     },
-    "unmapped_artifacts": 3843,
+    "unmapped_artifacts": 3844,
     "ambiguous_artifacts": 279,
     "files_by_reading": {
-      "python_functional": 4409,
+      "python_functional": 4410,
       "raw": 3646
     },
     "test_dependency_files": 2228,
@@ -48321,6 +48321,10 @@
     },
     {
       "path": "tests_v9/test_minio_network_isolation.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_mobile_android_min_sdk_pinned.py",
       "kind": "tests"
     },
     {

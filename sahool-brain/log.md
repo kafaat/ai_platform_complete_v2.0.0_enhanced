@@ -11603,3 +11603,4 @@ The full local unit run exposed two additional test defects. The requirements co
 - **إضافة خامسة (بعد دمج #1821 كـ`7b538ee9`):** تصحيح عدد في الإضافة الرابعة لـ`UNIT-TESTS-FAIL-UNDER-PREFLIGHT-STEP10-C-LOCALE-01`: 13 من 40 و40/40 لا 13 من 39 و39/39.
 - **إضافة سادسة (بطلب المالك «تابع إصلاح الملاحظات المتبقية»):** أُغلقت الملاحظات المنخفضة الثلاث المتبقّية من مراجعة #1821 (علامة تشكيل قبل `env_url`، مسار نسخة ليس UTF-8 في أداة إصلاح السجلّ، `brain_state_transition_guard` بلا وسائط)؛ التفصيل في الإضافة السادسة لـ`UNIT-TESTS-FAIL-UNDER-PREFLIGHT-STEP10-C-LOCALE-01`.
 - **إضافة سابعة (بعد دمج #1823 كـ`a51234df`):** مصادر الإضافة السادسة لـ`UNIT-TESTS-FAIL-UNDER-PREFLIGHT-STEP10-C-LOCALE-01`: رقم الطلب والاختبارات الحارسة وإيصال lab-1823-v1 (lab #521).
+- **2026-12-13 — minSdk 24 للجوّال:** قرار في `decisions/ledger.md` بسببه (مهاجر Flutter 3.38.9 يعيد كتابة 23 أثناء البناء) وكلفته (خروج Android 6). آخر جزء متبقٍّ من 478704؛ حقول مصدر المطر دخلت عبر C3.
