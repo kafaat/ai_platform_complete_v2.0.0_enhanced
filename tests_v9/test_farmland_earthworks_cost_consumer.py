@@ -204,17 +204,19 @@ def test_an_invalid_rate_for_zero_volume_work_is_still_refused(client, profile, 
 
 
 def test_a_rate_for_work_the_engine_never_reports_is_still_refused(client):
+    """Two rates (the scenario's limit), so the 422 is the quote's, not the schema's: the
+    unknown code takes the place of the zero-volume fill rate and must not be set aside."""
     http, _ = client
     p = _payload(profile="cut")
-    p["earthworks_cost_scenario"]["unit_rates"].append(
-        {
-            "item_code": "EW-UNKNOWN",
-            "unit": "m3",
-            "unit_price": 1.0,
-            "service_life_years": 20,
-            "source_ref": "synthetic unknown rate",
-        }
-    )
+    rates = p["earthworks_cost_scenario"]["unit_rates"]
+    assert [rate["item_code"] for rate in rates] == ["EW-CUT", "EW-FILL"]
+    rates[1] = {
+        "item_code": "EW-UNKNOWN",
+        "unit": "m3",
+        "unit_price": 1.0,
+        "service_life_years": 20,
+        "source_ref": "synthetic unknown rate",
+    }
     assert http.post(URL, json=p).status_code == 422
 
 

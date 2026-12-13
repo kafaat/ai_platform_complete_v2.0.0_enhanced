@@ -293,3 +293,41 @@ async def test_spatial_readback_is_tenant_scoped(api, monkeypatch):
     monkeypatch.setattr(main, "_REQ_TENANT", SimpleNamespace(get=lambda: other))
     main._require_field_tenant.return_value = other
     assert (await get_product(client)).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("depth_from", "depth_to", "stored_from", "stored_to"),
+    [
+        (7.125, 30, "7.13", "30.00"),
+        (7.135, 30, "7.13", "30.00"),
+        (5.005, 30, "5.00", "30.00"),
+        (2.675, 30, "2.67", "30.00"),
+        (0.015, 30, "0.01", "30.00"),
+        (0, 15.005, "0.00", "15.01"),
+        (0, 15.995, "0.00", "15.99"),
+        (0, 1.005, "0.00", "1.00"),
+    ],
+)
+async def test_fractional_depths_read_back_and_replay(
+    api, depth_from, depth_to, stored_from, stored_to
+):
+    """Ingest, read back and replay agree at fractional depths (lab, PG 16.15, #1827).
+
+    asyncpg binds a float depth as its exact binary value and NUMERIC(8,2) rounds that
+    value (15.995 is stored as 15.99), so the 'same row' check must round the same value.
+    At ffe15822 each of 5.005, 2.675, 0.015, 15.995 and 1.005 gave 201 / 503 / 409.
+    """
+    client, db, tenant = api
+    p = product(tenant)
+    p["layers"][0].update(depth_from_cm=depth_from, depth_to_cm=depth_to)
+    first = await post(client, p)
+    assert first.status_code == 201, first.text
+    async with db.scope() as conn:
+        stored = await conn.fetchrow("SELECT depth_from_cm, depth_to_cm FROM soil_observations")
+    assert (str(stored["depth_from_cm"]), str(stored["depth_to_cm"])) == (stored_from, stored_to)
+    read = await get_product(client)
+    assert read.status_code == 200, read.text
+    replay = await post(client, p)
+    assert replay.status_code == 201, replay.text
+    assert replay.json() == first.json()
+    assert await count(db, "soil_spatial_products") == await count(db, "soil_observations") == 1

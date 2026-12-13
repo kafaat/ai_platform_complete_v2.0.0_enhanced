@@ -75,8 +75,13 @@ def stored_observation_matches(
 
     # PostgreSQL's existing depth columns are NUMERIC(8,2): compare both bounds at that
     # precision, so a fractional depth (e.g. a SoilGrids 7.125 cm start) still matches.
+    # A float depth is bound by asyncpg as its exact binary value, and PostgreSQL rounds
+    # that value: 15.995 is 15.99499999... and is stored as 15.99. Decimal(depth) is that
+    # same exact value; Decimal(str(depth)) would round the text "15.995" to 16.00 instead
+    # (measured on PostgreSQL 16.15 for 5.005, 2.675, 0.015, 15.995 and 1.005). A Decimal
+    # read back from the column passes through unchanged.
     def column(depth) -> Decimal:
-        return Decimal(str(depth)).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+        return Decimal(depth).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
 
     return not (
         row["property"] != item.property

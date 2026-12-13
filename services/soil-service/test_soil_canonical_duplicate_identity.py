@@ -112,13 +112,25 @@ def test_a_different_reading_under_the_same_key_does_not_match(row_change):
 @pytest.mark.parametrize(
     ("depth_from", "depth_to", "stored_from", "stored_to", "same"),
     [
-        (7.125, 30.0, "7.13", "30.00", True),  # both bounds at NUMERIC(8,2), half-up
+        # Stored values below are what PostgreSQL 16.15 kept in NUMERIC(8,2) when asyncpg
+        # bound these floats (lab measurement on #1827 at ffe15822): the exact binary value
+        # is rounded, so 15.995 (15.99499999...) is 15.99, not the 16.00 its text suggests.
+        (7.125, 30.0, "7.13", "30.00", True),  # exactly representable: half-up
+        (7.135, 30.0, "7.13", "30.00", True),  # 7.13499999...
+        (5.005, 30.0, "5.00", "30.00", True),
+        (2.675, 30.0, "2.67", "30.00", True),
+        (0.015, 30.0, "0.01", "30.00", True),
+        (0.005, 15.0, "0.01", "15.00", True),  # 0.00500000000000000010...
+        (0.0, 15.005, "0.00", "15.01", True),
+        (0.0, 15.995, "0.00", "15.99", True),
+        (0.0, 1.005, "0.00", "1.00", True),
         (7.124, 30.0, "7.12", "30.00", True),
         (7.126, 30.0, "7.13", "30.00", True),
-        (0.005, 15.0, "0.01", "15.00", True),  # x.xx5 rounds up at the start bound
-        (0.0, 15.005, "0.00", "15.01", True),  # and at the end bound
-        (0.0, 15.995, "0.00", "16.00", True),
-        (7.125, 30.0, "7.12", "30.00", False),  # a different stored start is still refused
+        # what the text rounding would have expected is not what is stored: refused
+        (0.0, 15.995, "0.00", "16.00", False),
+        (5.005, 30.0, "5.01", "30.00", False),
+        # a different stored bound is still refused
+        (7.125, 30.0, "7.12", "30.00", False),
         (7.124, 30.0, "7.13", "30.00", False),
         (0.0, 15.005, "0.00", "15.00", False),
     ],
