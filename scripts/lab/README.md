@@ -58,6 +58,8 @@ Steps run today (`tests_v9/test_lab_ci_certification_steps.py` fails CI when thi
 list, the runner's reading of `ci.yml` or the test files drift apart):
 
 1. Create restricted application role for RLS certification
+   - Market MCP over HTTP (live PostgreSQL, restricted role) starts the market MCP server on
+     :8094 and runs `TestMarketMCP` against it as the restricted role; a skipped case fails the step.
    - Soil owner evidence (live PostgreSQL, restricted role) verifies soil product replay,
      immutable records and parent scope on the migrated database.
 2. IRR-F01 fresh-schema certification (Gate A + Gate B1)

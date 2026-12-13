@@ -33,7 +33,7 @@ async def market_jwt_token():
     """Seed known observations under an isolated local tenant for pricing assertions."""
     dsn = os.getenv("MCP_TEST_MARKET_DSN")
     if not dsn:
-        if os.getenv("MCP_TEST_MARKET_REQUIRED") == "1":
+        if os.getenv("MARKET_MCP_CERTIFICATION_REQUIRED") == "1":
             pytest.fail("MCP_TEST_MARKET_DSN is required for Market MCP certification")
         pytest.skip("isolated MCP market database is required")
     if urlsplit(dsn).hostname not in {"127.0.0.1", "::1", "localhost"}:
@@ -302,7 +302,7 @@ class TestMarketMCP:
 
     @pytest.fixture
     async def http_client(self, http_client):
-        if os.getenv("MCP_TEST_MARKET_REQUIRED") == "1":
+        if os.getenv("MARKET_MCP_CERTIFICATION_REQUIRED") == "1":
             async with AsyncClient(timeout=10.0, trust_env=False) as client:
                 yield client
         else:

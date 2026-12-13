@@ -1503,8 +1503,9 @@ jobs:
         env:
           DATABASE_URL: postgresql://sahool_app_test:app_test_password@127.0.0.1:5433/sahool_test
           MCP_TEST_MARKET_DSN: postgresql://sahool_app_test:app_test_password@127.0.0.1:5433/sahool_test
-          MCP_TEST_MARKET_REQUIRED: "1"
+          MARKET_MCP_CERTIFICATION_REQUIRED: "1"
           JWT_SECRET: test_secret_min_32_chars_for_sahool_v9
+          COVERAGE_FILE: .coverage.integration-auth
         run: |
           set -euo pipefail
           python -m pip install uvicorn==0.30.6
@@ -1530,7 +1531,9 @@ jobs:
             sleep 1
           done
           curl --noproxy '*' --fail --silent --show-error http://127.0.0.1:8094/healthz
-          pytest -v -rs tests_v9/test_mcp_servers.py::TestMarketMCP \
+          pytest -v -rs --cov=services --cov-config=config/coverage-live-integration.rc \
+            --cov-append --cov-report= \
+            tests_v9/test_mcp_servers.py::TestMarketMCP \
             --junitxml="$RUNNER_TEMP/market-mcp.xml"
           python - "$RUNNER_TEMP/market-mcp.xml" <<'PYRESULT'
           import sys
