@@ -9085,7 +9085,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8b55b575d1260dd90e78aaf35928394d2d62c4bb4fb82d66702cf4c036805f7c"
+          "content": "23ee20aeebcea83b4a80f7dc927b98ab232b69973941ffa86a45d4e9d55faeca"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -19645,7 +19645,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d9e50635a74f9542a6344888a720a503f7878e2873d238c96c9236f1382a8a7a"
+          "content": "9edfc2452b1a571b3c0629372f76cc5e868ba9a89d52c302e2ad3264ee44a74e"
         }
       ],
       "name": "services/ai_agronomist/agent_stores.py",
