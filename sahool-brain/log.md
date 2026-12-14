@@ -11625,3 +11625,9 @@ The full local unit run exposed two additional test defects. The requirements co
 - **حدود:** O2–O6 مؤجّلة وربط الإنتاج مطفأ؛ لا هجرة ولا نشر ولا تعديل Railway.
 - **2026-12-13 — minSdk 24 للجوّال:** قرار في `decisions/ledger.md` بسببه (مهاجر Flutter 3.38.9 يعيد كتابة 23 أثناء البناء) وكلفته (خروج Android 6). آخر جزء متبقٍّ من 478704؛ حقول مصدر المطر دخلت عبر C3.
 - **إضافة (نفس اليوم):** دُمج main `c7ee2b49` (#1825) في الحامل، ثمّ خمسة إصلاحات لمحتوى #1817 بقرار المالك (أسلاك CI لاختبارَي decision-service · بوّابة Market MCP · بديل PERF-09 بإحداثيّات الحقل · `decision_review.py` إلى ٩١٧ · نقل `earthworks.py` بجوار مستهلكه وقبوله 688→689). التفصيل في `decisions/ledger.md` تحت «إصلاحات الحامل النهائيّ».
+
+## 2026-12-14 — فجوة سعة سجلّ إعادة المستشار (رأس #1826)
+
+- **المصدر:** مراجعة رأس #1826 `b559018f` بعد دمج #1833 فيه، وتحقّق المستشفى المستقلّ في اليوم نفسه.
+- **العمل:** سُجِّلت `ADVISOR-REPLAY-LEDGER-LIFETIME-CAPACITY-01` (open، قرار المالك) في `gaps/registry.md`، مع قياس الذاكرة وفجوتَي الاختبار وحدود إغلاق `ADVISOR-REPLAY-LEDGER-UNBOUNDED-01` و`ADVISOR-REPLAY-PRE-EFFECT-RETRY-BLOCKED-01`.
+- **حدود:** لا تغيير في الكود. لا هجرة ولا نشر ولا تعديل Railway.
