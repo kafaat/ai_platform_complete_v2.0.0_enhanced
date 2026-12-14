@@ -1605,7 +1605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1ff95a4d6a4c1710aa7f1d5d442914797a72f6b919a93b4358a07bcf546a0c9a"
+          "content": "ec24b80ae02a47c5002f339f0362ad4b26e69dea89f2cbe1ccbdeae1fc3c9222"
         }
       ],
       "name": "frontend/src/components/fieldview/EnergyLifecycleComparison.tsx",
@@ -4149,6 +4149,26 @@
         }
       ],
       "name": "frontend/src/lib/approvalsConsole.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ba8dc7de4ba534ce1b3f373d1898d6a3c3070ccf11d1aa4efc5c78e0f130705d"
+        }
+      ],
+      "name": "frontend/src/lib/aquiferPlanEvidence.test.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "50dcbc7ee51adb93ef1434030a2be98af3e2beb7e90c6abc90f907178b496ceb"
+        }
+      ],
+      "name": "frontend/src/lib/aquiferPlanEvidence.ts",
       "type": "file"
     },
     {

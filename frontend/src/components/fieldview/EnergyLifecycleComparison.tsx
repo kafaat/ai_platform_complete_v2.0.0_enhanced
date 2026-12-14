@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { kongApi } from '../../services/api/client';
 import { getAuthScope, getTenantId } from '../../lib/authStorage';
+import { readAquiferPlanEvidence, type AquiferPlanEvidence } from '../../lib/aquiferPlanEvidence';
 import { attachStoredMpc, attachNetworkPlan, matchesAttachedNetworkPlan, bindLifecycleField, canAttachStoredMpc, readLifecycleEvidence, type Comparison } from '../../lib/energyLifecycleEvidence';
 
 const labels = {grid:'الشبكة', diesel:'الديزل', solar:'الشمس'};
@@ -35,6 +36,7 @@ function CapitalLines({lines}: {lines: Comparison['sharedCapital']}) {
 export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, activeSeasonId, networkPlan }: {authScope:string;areaHa:number;fieldId?:string;activeSeasonId?:string|null;networkPlan?:unknown}) {
   const [input,setInput]=useState('');
   const [comparison,setComparison]=useState<Comparison|null>(null);
+  const [aquiferEvidence,setAquiferEvidence]=useState<AquiferPlanEvidence|null>(null);
   const [error,setError]=useState('');
   const revision=useRef(0);
   const [loadingSchedule,setLoadingSchedule]=useState(false);
@@ -47,7 +49,7 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, 
   async function loadStoredSchedule(){
     if(schedulePending.current || !fieldId || !activeSeasonId?.trim() || getAuthScope()!==authScope) return;
     const request=++revision.current;
-    setError('');setComparison(null);
+    setError('');setComparison(null);setAquiferEvidence(null);
     try {
       const submitted=JSON.parse(input);
       if(!canAttachStoredMpc(submitted,fieldId)) throw new Error('manual scenario required');
@@ -58,7 +60,10 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, 
       if(request!==revision.current || getAuthScope()!==authScope || getTenantId()!==tenantId) return;
       const scenario=attachStoredMpc(submitted,data,fieldId,tenantId,activeSeasonId);
       if(!scenario) throw new Error('missing persisted owner schedule');
+      const budget=readAquiferPlanEvidence(data,fieldId);
+      if(budget.kind==='invalid') throw new Error('invalid aquifer evidence');
       setInput(JSON.stringify(scenario,null,2));
+      setAquiferEvidence(budget);
     } catch {
       if(request===revision.current && getAuthScope()===authScope) setError('تعذر ربط توصية الري المحفوظة. تحقق من بيانات الحقل والموسم ومن أن البدائل الثلاثة تستخدم كميات يدوية. لم تُستبدل المدخلات.');
     } finally {
@@ -89,16 +94,30 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, 
     <p>أدخل عروض الأسعار بعملة واحدة. تشمل تكلفة الطاقة لكل kWh كلفة الوقود المحوّل إلى كهرباء للديزل. يتطلب العائد المقارن حجم مياه سنويًا متكافئًا ونطاق طاقة متجانسًا؛ العائد اليدوي تقديري ونطاقه غير متحقق.</p>
     {networkPlan !== undefined && <p>مقارنة أسعار لنفس خدمة البوستر المحاكاة فقط، وليست محاكاة مستقلة للشبكة أو الديزل. المساحة تصميمية مدخلة، والفترة غير معمّمة على السنة؛ الساعات الأخرى مفترضة بلا ري. لا تشمل طاقة الآبار أو إثبات ملكية أو أمر تشغيل.</p>}
     <button type="button" onClick={()=>{
-      revision.current++;setComparison(null);setError('');
+      revision.current++;setComparison(null);setError('');setAquiferEvidence(null);
       const draft=networkPlan === undefined ? template : attachNetworkPlan(template,networkPlan,fieldId);
       if(!draft){setInput('');setError('لا توجد محاكاة ساعية صالحة لهذا الحقل.');return;}
       setInput(JSON.stringify(draft,null,2));
     }}>{networkPlan === undefined ? 'تحميل قالب إدخال الأسعار' : 'تحميل قالب الأسعار وربط المحاكاة الحالية'}</button>
     <label className="block">بنود الكميات والأسعار والافتراضات (JSON)
-      <textarea dir="ltr" className="block w-full bg-slate-900" rows={8} value={input} onChange={e=>{revision.current++;setInput(e.target.value);setComparison(null);setError('');}}/></label>
+      <textarea dir="ltr" className="block w-full bg-slate-900" rows={8} value={input} onChange={e=>{revision.current++;setInput(e.target.value);setComparison(null);setError('');setAquiferEvidence(null);}}/></label>
     {networkPlan === undefined && fieldId && !activeSeasonId?.trim() && <p className="text-xs">يلزم موسم نشط معروف لربط توصية الري المحفوظة.</p>}
     {networkPlan === undefined && fieldId && activeSeasonId?.trim() && <><p className="text-xs">يمكنك حفظ توصية ري للحقل والموسم النشط لمدة 24 ساعة وربط بصمتها بالبدائل الثلاثة بدل كميات الماء والطاقة اليدوية. لا يُرسل أمر تشغيل، ولا يُعمَّم اليوم على السنة؛ الساعات الأخرى غير ممثلة.</p>
       <button type="button" disabled={loadingSchedule || !input.trim()} onClick={loadStoredSchedule}>{loadingSchedule ? 'جارٍ حفظ التوصية' : 'احفظ توصية الحقل واربطها بالبدائل'}</button></>}
+    {aquiferEvidence?.kind==='not_reported' && <p role="status">لم يُبلّغ مصدر التوصية عن حصة جوفية؛ لا يثبت ذلك عدم وجود بئر أو حق سحب.</p>}
+    {aquiferEvidence?.kind==='available' && <details className="mt-2 border-t border-slate-700 pt-2" data-testid="aquifer-plan-evidence">
+      <summary>أدلة الحصة الجوفية التي قيّدت توصية الري</summary>
+      <p>المتبقي وقت إعداد التوصية (م³): <bdi>{aquiferEvidence.remaining}</bdi> — أصغر متبقٍ بين الفترات، وليس كمية محجوزة أو قياسًا ميدانيًا.</p>
+      <p>نافذة الخطة: <bdi>{aquiferEvidence.start}</bdi> — <bdi>{aquiferEvidence.end}</bdi></p>
+      <p>بصمة الخطة: <code className="break-all">{aquiferEvidence.digest}</code></p>
+      <ul>{aquiferEvidence.periods.map(p=><li key={p.budgetId + ':' + p.start} className="border-t border-slate-700 py-1">
+        <p>مرجع الحصة: <bdi>{p.budgetId}</bdi> — الإصدار: <bdi>{p.version}</bdi></p>
+        <p>مرجع جهة الاعتماد: <bdi>{p.authorityRef}</bdi> — المورد المشترك: <bdi>{p.sharedResource}</bdi></p>
+        <p>الفترة: <bdi>{p.start}</bdi> — <bdi>{p.end}</bdi>؛ المتبقي (م³): <bdi>{p.remaining}</bdi></p>
+        <p>بصمة الحصة: <code className="break-all">{p.budgetDigest}</code></p>
+      </li>)}</ul>
+      <p>الدليل تاريخي مرتبط بالتوصية المحفوظة فقط. يتطلب السحب حجزًا ذريًا وإعادة تحقق لدى مالك المورد؛ هذه المقارنة لا تمنح إذن تشغيل.</p>
+    </details>}
     <button type="button" disabled={loadingSchedule || !input.trim()} onClick={compare}>قارن تكاليف الطاقة</button>
     {error && <p role="alert">{error}</p>}
     {comparison && <><p className="text-xs">هذه تقديرات من عروض الأسعار أو المحاكاة وليست قياسات أو تكاليف مسجلة.</p><table><caption>تقديرات بالعملة {comparison.currency}</caption><thead><tr>{['المصدر','تكلفة التأسيس','التشغيل السنوي','التكلفة المخصومة','العائد الإضافي %','مقارنة نطاق الطاقة'].map(x=><th key={x}>{x}</th>)}</tr></thead>
