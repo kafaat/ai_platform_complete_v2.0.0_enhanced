@@ -12,11 +12,16 @@ export type AquiferPlanEvidence = { kind: 'not_reported' } | { kind: 'invalid' }
 export function readAquiferPlanEvidence(schedule: unknown, fieldId: string): AquiferPlanEvidence {
   const invalid = { kind: 'invalid' } as const;
   if (!record(schedule)) return invalid;
-  if (!Object.prototype.hasOwnProperty.call(schedule, 'aquifer_allocation')) return { kind: 'not_reported' };
+  const sources = schedule.source_digests;
+  if (sources !== undefined && !record(sources)) return invalid;
+  const hasPin = record(sources) && Object.prototype.hasOwnProperty.call(sources, 'aquifer_allocation_digest');
+  if (!Object.prototype.hasOwnProperty.call(schedule, 'aquifer_allocation')) return hasPin ? invalid : { kind: 'not_reported' };
+  const pin = record(sources) ? sources.aquifer_allocation_digest : undefined;
+  if (!hasPin || !digest(pin)) return invalid;
   const plan = schedule.aquifer_allocation;
   if (!record(plan) || !fieldId.trim() || schedule.field_id !== fieldId || plan.field_id !== fieldId ||
       plan.schema_version !== 'aquifer_plan_budget.v1' || plan.binding_rule !== 'smallest_period_remaining' ||
-      plan.operational_authority !== true || !digest(plan.digest) || !volume(plan.remaining_m3) ||
+      plan.operational_authority !== true || !digest(plan.digest) || plan.digest !== pin || !volume(plan.remaining_m3) ||
       !instant(plan.window_start) || !instant(plan.window_end) || Date.parse(plan.window_start) >= Date.parse(plan.window_end) ||
       !Array.isArray(plan.periods) || !plan.periods.length) return invalid;
   const periods: Period[] = [];
