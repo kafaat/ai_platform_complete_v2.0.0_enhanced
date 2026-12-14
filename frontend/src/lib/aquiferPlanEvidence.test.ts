@@ -7,7 +7,7 @@ function fixture() {
   const p = { schema_version: 'aquifer_allocation_view.v1', field_id: 'pivot-a', budget_kind: 'approved', operational_authority: true,
     budget_id: 'synthetic-lab-1', budget_version: 'v1', authority_ref: 'lab-fixture-only', shared_resource_id: 'aquifer-a',
     budget_digest: b, digest: c, remaining_m3: '540.000000', window_start: start, window_end: mid };
-  return { field_id: 'pivot-a', aquifer_allocation: { schema_version: 'aquifer_plan_budget.v1', field_id: 'pivot-a', binding_rule: 'smallest_period_remaining',
+  return { field_id: 'pivot-a', source_digests: { aquifer_allocation_digest: a }, aquifer_allocation: { schema_version: 'aquifer_plan_budget.v1', field_id: 'pivot-a', binding_rule: 'smallest_period_remaining',
     operational_authority: true, digest: a, remaining_m3: '0E-6', window_start: start, window_end: end,
     periods: [p, { ...p, budget_id: 'synthetic-lab-2', remaining_m3: '0E-6', window_start: mid, window_end: end }] } };
 }
@@ -18,6 +18,21 @@ describe('owner aquifer budget evidence in energy planning', () => {
     const result = readAquiferPlanEvidence(fixture(), 'pivot-a');
     expect(result).toMatchObject({ kind: 'available', remaining: '0E-6', digest: a,
       periods: [{ remaining: '540.000000', budgetDigest: b }, { remaining: '0E-6', budgetDigest: b }] });
+  });
+  it.each([b, '', null, undefined])('rejects mismatched or invalid owner pin %s', pin => {
+    const s = fixture();
+    expect(readAquiferPlanEvidence({ ...s, source_digests: { aquifer_allocation_digest: pin } }, 'pivot-a')).toEqual({ kind: 'invalid' });
+  });
+  it('rejects allocation without owner pin or source map', () => {
+    const s = fixture();
+    for (const source_digests of [{}, undefined, []]) {
+      expect(readAquiferPlanEvidence({ ...s, source_digests }, 'pivot-a')).toEqual({ kind: 'invalid' });
+    }
+  });
+  it('rejects a pin without its allocation', () => {
+    const { field_id, source_digests } = fixture();
+    expect(readAquiferPlanEvidence({ field_id, source_digests }, 'pivot-a')).toEqual({ kind: 'invalid' });
+    expect(readAquiferPlanEvidence({ field_id, source_digests: {} }, 'pivot-a')).toEqual({ kind: 'not_reported' });
   });
   const cases: [string, (s: Fixture) => void][] = [
     ['schedule field', s => { s.field_id = 'pivot-b'; }],
