@@ -3,7 +3,7 @@
   "schema": "sahool.redis-acl-matrix",
   "version": 1,
   "gap": "REDIS-SHARED-PASSWORD-NO-ACL-01",
-  "measured_on": "ec3927cef45a3da53aaa14950093e734ce8e072a",
+  "measured_on": "e8466d757f1f956ba4ea7f2d5c7379f1fce90901",
   "compose": "docker-compose.v9.yml",
   "default_user_rule": [
     "off",
@@ -61,6 +61,7 @@
             "get",
             "setex",
             "incr",
+            "incrby",
             "expire",
             "ttl"
           ],
@@ -73,73 +74,73 @@
           "evidence": [
             {
               "path": "services/sahool-platform/api/main.py",
-              "line": 888,
+              "line": 684,
               "needle": "rkey = f\"sahool:ratelimit:{key}\"",
               "why": "key ratelimit"
             },
             {
               "path": "services/sahool-platform/api/main.py",
-              "line": 890,
+              "line": 686,
               "needle": "n = _RATE_REDIS.incr(rkey)",
-              "why": "INCR"
+              "why": "INCRBY (redis-py's incr() sends INCRBY key 1, not INCR; lab receipt main-98f7bc2c-redis-acl-v1)"
             },
             {
               "path": "services/sahool-platform/api/main.py",
-              "line": 892,
+              "line": 688,
               "needle": "_RATE_REDIS.expire(rkey, 60)",
               "why": "EXPIRE"
             },
             {
               "path": "services/sahool-platform/api/main.py",
-              "line": 894,
+              "line": 690,
               "needle": "ttl = _RATE_REDIS.ttl(rkey)",
               "why": "TTL"
             },
             {
               "path": "services/sahool-platform/api/main.py",
-              "line": 871,
+              "line": 667,
               "needle": "client.ping()",
               "why": "PING at startup"
             },
             {
               "path": "services/sahool-platform/api/routers/weather.py",
-              "line": 56,
+              "line": 63,
               "needle": "_WEATHER_REDIS_KEY_PREFIX = \"sahool:weather:tile\"",
               "why": "key weather tile cache (opt-in SAHOOL_WEATHER_CACHE_BACKEND=redis)"
             },
             {
               "path": "services/sahool-platform/api/routers/weather.py",
-              "line": 69,
+              "line": 76,
               "needle": "_WEATHER_RATE_REDIS_KEY_PREFIX = \"sahool:weather:rate\"",
               "why": "key weather rate limit"
             },
             {
               "path": "services/sahool-platform/api/routers/weather.py",
-              "line": 239,
+              "line": 249,
               "needle": "raw = await client.get(_redis_cache_key(key))",
               "why": "GET"
             },
             {
               "path": "services/sahool-platform/api/routers/weather.py",
-              "line": 271,
+              "line": 281,
               "needle": "await client.setex(_redis_cache_key(key)",
               "why": "SETEX"
             },
             {
               "path": "services/sahool-platform/api/routers/weather.py",
-              "line": 561,
+              "line": 489,
               "needle": "count = int(await client.incr(key))",
-              "why": "INCR"
+              "why": "INCRBY (redis-py's incr() sends INCRBY key 1, not INCR; lab receipt main-98f7bc2c-redis-acl-v1)"
             },
             {
               "path": "services/sahool-platform/api/routers/weather.py",
-              "line": 563,
+              "line": 491,
               "needle": "await client.expire(key, int(window_s))",
               "why": "EXPIRE"
             },
             {
               "path": "services/sahool-platform/api/routers/weather.py",
-              "line": 564,
+              "line": 492,
               "needle": "ttl = int(await client.ttl(key))",
               "why": "TTL"
             }
@@ -163,25 +164,25 @@
           "evidence": [
             {
               "path": "services/tts-service/main.py",
-              "line": 276,
+              "line": 284,
               "needle": "return f\"sahool:tts:{tid}:{digest}\"",
               "why": "key"
             },
             {
               "path": "services/tts-service/main.py",
-              "line": 128,
+              "line": 129,
               "needle": "await _redis.ping()",
               "why": "PING"
             },
             {
               "path": "services/tts-service/routers/tts.py",
-              "line": 134,
+              "line": 140,
               "needle": "cached = await main._redis.get(cache_key)",
               "why": "GET"
             },
             {
               "path": "services/tts-service/routers/tts.py",
-              "line": 173,
+              "line": 179,
               "needle": "await main._redis.setex(cache_key",
               "why": "SETEX"
             }
@@ -204,7 +205,7 @@
           "evidence": [
             {
               "path": "services/video-processor/main.py",
-              "line": 112,
+              "line": 118,
               "needle": "REDIS_URL = os.getenv(\"REDIS_URL\", \"\")",
               "why": "the only Redis reference: read, never used"
             }
@@ -230,37 +231,37 @@
           "evidence": [
             {
               "path": "services/weather-service/cache.py",
-              "line": 39,
+              "line": 43,
               "needle": "return f\"sahool:weather:fresh:{key}\"",
               "why": "key"
             },
             {
               "path": "services/weather-service/cache.py",
-              "line": 43,
+              "line": 47,
               "needle": "return f\"sahool:weather:stale:{key}\"",
               "why": "key"
             },
             {
               "path": "services/weather-service/cache.py",
-              "line": 29,
+              "line": 32,
               "needle": "_REDIS_CLIENT.ping()",
               "why": "PING"
             },
             {
               "path": "services/weather-service/cache.py",
-              "line": 74,
+              "line": 91,
               "needle": "raw = client.get(_fresh_key(key))",
               "why": "GET"
             },
             {
               "path": "services/weather-service/cache.py",
-              "line": 114,
+              "line": 124,
               "needle": "client.setex(_fresh_key(key), int(TTL_S), payload)",
               "why": "SETEX"
             },
             {
               "path": "services/weather-service/cache.py",
-              "line": 59,
+              "line": 63,
               "needle": "remaining = int(client.ttl(redis_key))",
               "why": "TTL"
             }
@@ -283,7 +284,7 @@
           "evidence": [
             {
               "path": "services/field-management-service/main.py",
-              "line": 171,
+              "line": 189,
               "needle": "if not client.set(replay_key, \"1\", nx=True, ex=70):",
               "why": "SET NX EX"
             },
@@ -320,13 +321,13 @@
           "evidence": [
             {
               "path": "services/sahool-platform/api/service_token_auth.py",
-              "line": 117,
+              "line": 121,
               "needle": "first = client.set(replay_key, \"1\", nx=True, ex=70)",
               "why": "SET NX EX"
             },
             {
               "path": "services/sahool-platform/api/service_token_auth.py",
-              "line": 108,
+              "line": 112,
               "needle": "redis_url = os.getenv(\"PLATFORM_TENANT_ASSERTION_REDIS_URL\", \"\")",
               "why": "client env: PLATFORM_TENANT_ASSERTION_REDIS_URL"
             },
@@ -356,13 +357,13 @@
           "evidence": [
             {
               "path": "services/decision-service/main.py",
-              "line": 237,
+              "line": 257,
               "needle": "if not client.set(replay_key, \"1\", nx=True, ex=70):",
               "why": "SET NX EX"
             },
             {
               "path": "services/decision-service/main.py",
-              "line": 221,
+              "line": 241,
               "needle": "redis_url = os.getenv(\"DECISION_WORKER_ASSERTION_REDIS_URL\", \"\").strip()",
               "why": "URL is operator-supplied"
             },
@@ -400,19 +401,19 @@
           "evidence": [
             {
               "path": "services/raster-service/stac_client.py",
-              "line": 116,
+              "line": 154,
               "needle": "raw = await r.get(f\"stac:{key}\")",
               "why": "GET key stac"
             },
             {
               "path": "services/raster-service/stac_client.py",
-              "line": 134,
+              "line": 172,
               "needle": "await r.set(f\"stac:{key}\", payload",
               "why": "SET"
             },
             {
               "path": "services/raster-service/stac_client.py",
-              "line": 97,
+              "line": 123,
               "needle": "await r.ping()",
               "why": "PING"
             },
@@ -500,13 +501,13 @@
           "evidence": [
             {
               "path": "services/raster-service/backfill_scan_worker.py",
-              "line": 36,
+              "line": 38,
               "needle": "import raster_runtime_state",
               "why": "job store (sahool:raster:job:*)"
             },
             {
               "path": "services/raster-service/backfill_scan_worker.py",
-              "line": 39,
+              "line": 41,
               "needle": "import raster_stac_runtime",
               "why": "STAC cache (stac:*)"
             },
@@ -546,7 +547,7 @@
           "evidence": [
             {
               "path": "services/actuator-service/actuator_runtime.py",
-              "line": 442,
+              "line": 609,
               "needle": "REDIS_URL = os.getenv(\"REDIS_URL\", \"\")",
               "why": "read, never used on the cache: revocation reads go to DENYLIST_REDIS_URL (sahool-actuator-service-denylist on the state server)"
             }
@@ -570,13 +571,13 @@
           "evidence": [
             {
               "path": "bots/telegram/main.py",
-              "line": 266,
+              "line": 312,
               "needle": "storage = _RedisStorage(redis=_redis_fsm)",
               "why": "aiogram RedisStorage"
             },
             {
               "path": "bots/telegram/main.py",
-              "line": 297,
+              "line": 343,
               "needle": "await client.ping()",
               "why": "PING (readiness)"
             },
@@ -588,9 +589,16 @@
             },
             {
               "path": "bots/telegram/main.py",
-              "line": 272,
+              "line": 318,
               "needle": "dp.message.middleware(RedisThrottlingMiddleware())",
               "why": "throttle built without a Redis client => sahool:throttle:tg:* stays in process memory"
+            },
+            {
+              "path": "bots/telegram/main.py",
+              "line": 80,
+              "needle": "await self._redis.decr(key)",
+              "granted": false,
+              "why": "DECRBY (redis-py's decr() sends DECRBY), not granted: RedisThrottlingMiddleware() is built without a Redis client (dp.message.middleware line above), so this path runs only on the in-memory fallback"
             }
           ]
         },
@@ -626,19 +634,19 @@
           "evidence": [
             {
               "path": "services/raster-service/cache_invalidation_worker.py",
-              "line": 54,
+              "line": 86,
               "needle": "url = os.getenv(\"REDIS_URL\")",
               "why": "Publisher uses its own connection URL."
             },
             {
               "path": "services/raster-service/cache_invalidation_worker.py",
-              "line": 62,
+              "line": 96,
               "needle": "await _redis_pub.publish(LAYER_EVICT_CHANNEL, field_id)",
               "why": "Only publishes field eviction; no key operations."
             },
             {
               "path": "services/raster-service/cache_invalidation_worker.py",
-              "line": 42,
+              "line": 47,
               "needle": "raster:layer_evict",
               "why": "Default eviction channel."
             }
@@ -668,6 +676,7 @@
             "expire",
             "ttl",
             "incr",
+            "incrby",
             "sadd",
             "smembers"
           ],
@@ -688,25 +697,25 @@
           "evidence": [
             {
               "path": "services/auth/main.py",
-              "line": 375,
+              "line": 385,
               "needle": "await _redis.ping()",
               "why": "PING"
             },
             {
               "path": "services/auth/main.py",
-              "line": 628,
+              "line": 626,
               "needle": "await _redis.setex(key, REFRESH_EXPIRE_DAYS * 86400, f\"{user_id}:{tenant_id}\")",
               "why": "SETEX sahool:refresh:*"
             },
             {
               "path": "services/auth/main.py",
-              "line": 631,
+              "line": 629,
               "needle": "await _redis.sadd(setkey, token)",
               "why": "SADD sahool:user:refreshset:*"
             },
             {
               "path": "services/auth/main.py",
-              "line": 632,
+              "line": 630,
               "needle": "await _redis.expire(setkey, REFRESH_EXPIRE_DAYS * 86400)",
               "why": "EXPIRE"
             },
@@ -718,93 +727,99 @@
             },
             {
               "path": "services/auth/main.py",
-              "line": 647,
+              "line": 642,
               "needle": "return await _redis.exists(f\"sahool:jti:revoked:{jti}\") > 0",
               "why": "EXISTS"
             },
             {
               "path": "services/auth/main.py",
-              "line": 671,
+              "line": 665,
               "needle": "f\"sahool:user:token_floor:{user_id}\"",
               "why": "key token floor"
             },
             {
               "path": "services/auth/main.py",
-              "line": 683,
+              "line": 677,
               "needle": "floor = await _redis.get(f\"sahool:user:token_floor:{sub}\")",
               "why": "GET"
             },
             {
               "path": "services/auth/main.py",
-              "line": 698,
+              "line": 692,
               "needle": "tokens = await _redis.smembers(setkey)",
               "why": "SMEMBERS"
             },
             {
               "path": "services/auth/main.py",
-              "line": 701,
+              "line": 695,
               "needle": "await _redis.delete(*keys)",
               "why": "DEL sahool:refresh:*"
             },
             {
               "path": "services/auth/main.py",
-              "line": 754,
+              "line": 747,
               "needle": "ttl = await _redis.ttl(key)",
               "why": "TTL"
             },
             {
               "path": "services/auth/main.py",
-              "line": 752,
+              "line": 745,
               "needle": "f\"sahool:lockout:{email}\"",
               "why": "key lockout"
             },
             {
               "path": "services/auth/main.py",
-              "line": 764,
+              "line": 757,
               "needle": "f\"sahool:attempts:{email}\"",
               "why": "key attempts"
             },
             {
               "path": "services/auth/main.py",
-              "line": 784,
+              "line": 777,
               "needle": "f\"sahool:ip_rate:{ip}\"",
               "why": "key ip rate"
             },
             {
               "path": "services/auth/main.py",
-              "line": 971,
+              "line": 967,
               "needle": "key = f\"sahool:otp_rate:{channel}:{user_id}\"",
               "why": "key otp rate"
             },
             {
               "path": "services/auth/main.py",
-              "line": 765,
+              "line": 758,
               "needle": "count = await _redis.incr(key)",
-              "why": "INCR"
+              "why": "INCRBY (redis-py's incr() sends INCRBY key 1, not INCR; lab receipt main-98f7bc2c-redis-acl-v1)"
             },
             {
               "path": "services/auth/otp.py",
-              "line": 41,
+              "line": 47,
               "needle": "return f\"sahool:otp:{channel}:{user_id}\"",
               "why": "key otp"
             },
             {
               "path": "services/auth/routers/password_reset.py",
-              "line": 34,
+              "line": 30,
               "needle": "await main._redis.setex(f\"sahool:reset:{token}\"",
               "why": "key reset"
             },
             {
               "path": "services/auth/session_tokens.py",
-              "line": 40,
+              "line": 76,
               "needle": "return await getdel(key)",
               "why": "GETDEL (the MULTI/EXEC fallback is unreachable with redis-py, which has getdel)"
             },
             {
               "path": "services/auth/mfa_enrollment.py",
-              "line": 77,
+              "line": 78,
               "needle": "return f\"sahool:mfa:enrollment:{jti}\"",
               "why": "SETEX/GET/INCR/EXPIRE/DEL on one-use short-lived MFA enrollment capabilities and their :attempts counter; no new commands"
+            },
+            {
+              "path": "services/auth/mfa_enrollment.py",
+              "line": 245,
+              "needle": "attempts = int(await client.incr(counter))",
+              "why": "INCRBY on the enrollment :attempts counter (redis-py's incr() sends INCRBY)"
             }
           ]
         },
@@ -827,7 +842,7 @@
           "evidence": [
             {
               "path": "services/sahool-platform/core/jwt_denylist.py",
-              "line": 42,
+              "line": 47,
               "needle": "return (env.get(\"DENYLIST_REDIS_URL\") or \"\").strip() or env.get(\"REDIS_URL\", \"\")",
               "why": "client env: DENYLIST_REDIS_URL, falling back to REDIS_URL"
             },
@@ -839,43 +854,43 @@
             },
             {
               "path": "services/sahool-platform/api/main.py",
-              "line": 1164,
+              "line": 667,
               "needle": "client.ping()",
               "why": "PING at startup (denylist builder)"
             },
             {
               "path": "services/sahool-platform/core/jwt_denylist.py",
-              "line": 29,
+              "line": 31,
               "needle": "JTI_REVOKED_KEY = \"sahool:jti:revoked:{jti}\"",
               "why": "key denylist (shared with sahool-auth's naming)"
             },
             {
               "path": "services/sahool-platform/core/jwt_denylist.py",
-              "line": 82,
+              "line": 96,
               "needle": "return bool(self._r.exists(JTI_REVOKED_KEY.format(jti=jti)))",
               "why": "EXISTS (get_current_user, api/main.py:1199)"
             },
             {
               "path": "services/sahool-platform/core/jwt_denylist.py",
-              "line": 79,
+              "line": 93,
               "needle": "self._r.setex(JTI_REVOKED_KEY.format(jti=jti), max(1, ttl_seconds), \"1\")",
               "why": "SETEX"
             },
             {
               "path": "services/sahool-platform/api/routers/auth.py",
-              "line": 129,
+              "line": 128,
               "needle": "platform_runtime._DENYLIST.revoke(jti, ttl)",
               "why": "the platform's POST /api/v1/auth/logout writes the list"
             },
             {
               "path": "services/sahool-platform/core/jwt_denylist.py",
-              "line": 32,
+              "line": 34,
               "needle": "TOKEN_FLOOR_KEY = \"sahool:user:token_floor:{sub}\"",
               "why": "key token floor (sahool-auth's naming, services/auth/main.py:671)"
             },
             {
               "path": "services/sahool-platform/core/jwt_denylist.py",
-              "line": 97,
+              "line": 99,
               "needle": "raw = self._r.get(TOKEN_FLOOR_KEY.format(sub=sub))",
               "why": "GET, read-only (selector %R~)"
             },
@@ -927,7 +942,7 @@
             },
             {
               "path": "services/actuator-service/actuator_runtime.py",
-              "line": 579,
+              "line": 699,
               "needle": "client = build_revocation_client()",
               "why": "the actuator builds it lazily, never at import"
             },
@@ -957,7 +972,7 @@
             },
             {
               "path": "services/actuator-service/actuator_runtime.py",
-              "line": 634,
+              "line": 754,
               "needle": "await _assert_token_may_act(claims)",
               "why": "_authorize_device_control refuses a revoked token before the device lookup"
             }
@@ -1126,7 +1141,7 @@
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 313,
+              "line": 324,
               "needle": "client.ping()",
               "why": "PING"
             }

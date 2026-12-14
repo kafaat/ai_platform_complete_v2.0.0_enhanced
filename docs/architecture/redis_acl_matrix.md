@@ -25,6 +25,12 @@ The machine-readable source is [`redis_acl_matrix.json`](redis_acl_matrix.json).
 arguments in `docker-compose.v9.yml` must render **exactly** from it, and
 `tests_v9/test_redis_acl_per_service.py` compares them. Each evidence entry in the JSON has
 `path:line` (measured at `measured_on`) and a `needle` that the test re-checks in the file.
+The `line` values in the JSON were refreshed at `measured_on`; the `path:line` references in the
+tables below were written at the first measurement (`ec3927ce`) and are not kept current. The
+needle is what binds, and the JSON is the place to look up a current line.
+A counter call (`incr`, `decr` and their `by` forms) anywhere in `services/`, `shared/`, `bots/` or
+`agents/` must be an evidence needle; one the ACL deliberately does not grant carries
+`"granted": false` and says why in `why`.
 
 ## Matrix
 
@@ -36,7 +42,7 @@ connect).
 
 | User (= compose service) | Password var | Client env · db | Commands | Keys | Channels | Evidence (path:line) |
 |---|---|---|---|---|---|---|
-| `sahool-platform` | `REDIS_PLATFORM_PASSWORD` | `REDIS_URL` · 0 | ping get setex incr expire ttl | `sahool:ratelimit:*` `sahool:weather:tile:*` `sahool:weather:rate:*` | — | `services/sahool-platform/api/main.py:888-894` (rate limit INCR/EXPIRE/TTL) · `api/routers/weather.py:56,69,239,271,561-564`. The JWT denylist moved to `sahool-platform-denylist` on the state server (below). |
+| `sahool-platform` | `REDIS_PLATFORM_PASSWORD` | `REDIS_URL` · 0 | ping get setex incr incrby expire ttl | `sahool:ratelimit:*` `sahool:weather:tile:*` `sahool:weather:rate:*` | — | `services/sahool-platform/api/main.py:888-894` (rate limit INCR/EXPIRE/TTL) · `api/routers/weather.py:56,69,239,271,561-564`. The JWT denylist moved to `sahool-platform-denylist` on the state server (below). |
 | `sahool-tts-service` | `REDIS_TTS_PASSWORD` | `REDIS_URL` · 2 | ping select get setex | `sahool:tts:*` | — | `services/tts-service/main.py:276,128` · `routers/tts.py:134,173` |
 | `sahool-video-processor` | `REDIS_VIDEO_PROCESSOR_PASSWORD` | `REDIS_URL` · 3 | ping select | — | — | connection-only: `services/video-processor/main.py:112` reads the URL; no Redis client is built |
 | `sahool-weather-service` | `REDIS_WEATHER_PASSWORD` | `WEATHER_REDIS_URL` · 4 | ping select get setex ttl | `sahool:weather:fresh:*` `sahool:weather:stale:*` | — | `services/weather-service/cache.py:39,43,29,74,114,59` |
@@ -52,7 +58,7 @@ connect).
 
 | User | Password var | Client env · db | Commands | Keys | Channels | Evidence |
 |---|---|---|---|---|---|---|
-| `sahool-auth` | `REDIS_AUTH_PASSWORD` | `REDIS_URL` · 0 | ping get getdel setex del exists expire ttl incr sadd smembers | `sahool:refresh:*` `sahool:user:refreshset:*` `sahool:user:token_floor:*` `sahool:jti:revoked:*` `sahool:lockout:*` `sahool:attempts:*` `sahool:ip_rate:*` `sahool:otp_rate:*` `sahool:otp:*` `sahool:reset:*` `sahool:mfa:enrollment:*` | — | `services/auth/main.py:375-971` · `otp.py:41` · `routers/password_reset.py:34` · `session_tokens.py:40` · `mfa_enrollment.py:77` |
+| `sahool-auth` | `REDIS_AUTH_PASSWORD` | `REDIS_URL` · 0 | ping get getdel setex del exists expire ttl incr incrby sadd smembers | `sahool:refresh:*` `sahool:user:refreshset:*` `sahool:user:token_floor:*` `sahool:jti:revoked:*` `sahool:lockout:*` `sahool:attempts:*` `sahool:ip_rate:*` `sahool:otp_rate:*` `sahool:otp:*` `sahool:reset:*` `sahool:mfa:enrollment:*` | — | `services/auth/main.py:375-971` · `otp.py:41` · `routers/password_reset.py:34` · `session_tokens.py:40` · `mfa_enrollment.py:77` |
 | `sahool-platform-denylist` (service `sahool-platform`) | `REDIS_PLATFORM_DENYLIST_PASSWORD` | `DENYLIST_REDIS_URL` · 0 | ping exists setex · selector `(+get %R~sahool:user:token_floor:*)` | `sahool:jti:revoked:*` · read-only `sahool:user:token_floor:*` | — | `services/sahool-platform/core/jwt_denylist.py:42` (URL choice) · `api/main.py:1158,1164` (builder, PING) · `core/jwt_denylist.py:29,79,82` (key, SETEX, EXISTS) · `api/routers/auth.py:131` (the platform's own logout writes the list) · `core/jwt_denylist.py:32,97` and `api/main.py:1199` (floor key, GET, check) |
 | `sahool-actuator-service-denylist` (service `sahool-actuator-service`) | `REDIS_ACTUATOR_DENYLIST_PASSWORD` | `DENYLIST_REDIS_URL` · 0 | ping exists · selector `(+get %R~sahool:user:token_floor:*)` | `sahool:jti:revoked:*` · read-only `sahool:user:token_floor:*` | — | ACTUATOR-SERVICE-IGNORES-JWT-REVOCATION-01 (S5): `shared/security/token_revocation.py:36,51` (URL choice, client) · `:25,66` (key, EXISTS) · `:26,70` (floor key, GET) · `services/actuator-service/actuator_runtime.py:579,634` (lazy client, check before the device lookup). Read-only: the actuator never revokes, so no SETEX. Fails closed in production (503). |
 | `sahool-guardrails-engine` | `REDIS_GUARDRAILS_PASSWORD` | `REDIS_URL` · 0 | ping | — | — | connection-only: `redis>=5.0.0` in `requirements.txt:7`, no Python file imports it |
@@ -81,6 +87,15 @@ connect).
   revocation split (the platform checked `sahool:jti:revoked:*` on the **cache** server while auth
   wrote it on the **state** server) is **fixed for compose** by
   `JWT-REVOCATION-WRITTEN-AND-READ-ON-DIFFERENT-REDIS-SERVERS-01`: see the next section.
+- **Grants follow what redis-py sends, not the method name.** `incr()` sends `INCRBY key 1`, so
+  `sahool-platform` and `sahool-auth` hold `+incrby` beside `+incr`. With `+incr` alone, every
+  counter call raised `NoPermissionError`: the platform's shared rate limit failed open, weather's
+  rate limit fell back to memory, and auth's IP rate limit, failed-login count and MFA enrollment
+  attempts raised errors (lab receipt `main-98f7bc2c-redis-acl-v1`, Redis 7.0.15, redis-py 8.2.0).
+  `ACL DRYRUN … INCR` had said `OK`, so the old test could not see it.
+  `test_every_evidenced_client_call_sends_a_command_the_user_is_granted` now translates each
+  evidenced `client.<method>(` call through the installed redis-py, and
+  `test_live_counters_increment_through_redis_py_as_their_user` calls `client.incr` as each user.
 - **Redis 7.2+ `CLIENT SETINFO`:** redis-py sends it on connect and ignores the error, so it is not
   granted. `+client|setinfo` would also break startup on Redis 7.0, where that subcommand is unknown.
 - **Passwords sit in the server's argv** (visible to `docker inspect`), the same exposure as the

@@ -37,6 +37,7 @@ import shutil
 import socket
 import subprocess
 import time
+import warnings
 from pathlib import Path
 
 import pytest
@@ -307,6 +308,258 @@ def test_matrix_evidence_still_exists_in_the_code(name, ev):
     assert 1 <= ev["line"] <= len(lines), ev
 
 
+#: الطريقةُ في الشاهد ``<receiver>.<method>(`` — يُستبعد قارئُ البيئة (``env.get``) لأنّه ليس عميلاً.
+_CLIENT_CALL = re.compile(r"(?<![\w.])([A-Za-z_][\w.]*)\.([a-z_]+)\(")
+_NOT_A_CLIENT = {"env", "os.environ", "os", "json", "str", "dict"}
+
+
+def _wire_command(method: str) -> str | None:
+    """الأمرُ الذي تُرسله redis-py فعلاً لطريقتها — من المكتبة المثبّتة لا من الاسم.
+
+    مقيسٌ: ``incr()`` تُرسل ``INCRBY key 1`` لا ``INCR``، فمستخدمٌ مُنح ``+incr`` وحدَه يُرَدّ
+    عليه ``NOPERM`` من كلّ عدّاد (إيصال المختبر main-98f7bc2c-redis-acl-v1). لا اتّصال هنا:
+    تُعترَض ``execute_command`` قبل أيّ شبكة، فتُقرأ الكلمةُ الأولى ولا يُنفَّذ شيء."""
+    import inspect
+
+    import redis
+
+    attr = getattr(redis.Redis, method, None)
+    if not callable(attr) or method in {"pipeline", "pubsub", "close", "from_url"}:
+        return None
+    client = redis.Redis()
+    sent: list[str] = []
+    client.execute_command = lambda *a, **_k: sent.append(str(a[0]))  # type: ignore[method-assign]
+    args = [
+        "1"
+        for p in inspect.signature(getattr(client, method)).parameters.values()
+        if p.kind is p.VAR_POSITIONAL
+        or (p.default is inspect.Parameter.empty and p.kind is p.POSITIONAL_OR_KEYWORD)
+    ]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)  # watch/unwatch خارج pipeline
+        getattr(client, method)(*args)
+    return sent[0].lower() if sent else None
+
+
+@pytest.mark.parametrize(
+    "server,name,user",
+    _service_users(),
+    ids=[n for _, n, _u in _service_users()],
+)
+def test_every_evidenced_client_call_sends_a_command_the_user_is_granted(server, name, user):
+    """ما يُمنح هو ما تُرسله المكتبة، لا اسمُ الطريقة: كلُّ ``client.<method>(`` في الشواهد يُترجَم
+    بـredis-py نفسها إلى أمرٍ على السلك، ويجب أن يكون في أوامر المستخدم أو محدِّداته."""
+    problems = _evidence_problems(server, name, user)
+    assert not problems, "\n".join(problems)
+
+
+def _evidence_problems(server: str, name: str, user: dict) -> list[str]:
+    """كلُّ شاهدٍ يُترجَم أمرُه ويُقارَن بمنح المستخدم — ``[]`` إن لم يكن خلل."""
+    granted = set(user["commands"]) | {
+        c for sel in user.get("selectors", []) for c in sel["commands"]
+    }
+    problems = []
+    for ev in user["evidence"]:
+        if ev.get("granted", True) is False and not _commands_in(ev["needle"]):
+            problems.append(
+                f"{name}: {ev['path']} معلَّمٌ granted:false وإبرتُه لا تستدعي أمراً — "
+                "العلامةُ لا تُعفي إلّا استدعاءً يُترجَم إلى أمر"
+            )
+        for receiver, method in _CLIENT_CALL.findall(ev["needle"]):
+            if receiver in _NOT_A_CLIENT:
+                continue
+            wire = _wire_command(method)
+            if wire is None:
+                continue
+            if ev.get("granted", True) is False:
+                problem = _granted_false_problem(ev, wire, granted)
+                if problem is not None:
+                    problems.append(f"{name}: {problem}")
+                continue
+            if wire not in granted:
+                problems.append(
+                    f"{server}/{name}: {ev['path']} يستدعي {receiver}.{method}() فتُرسل redis-py "
+                    f"{wire.upper()} — والمستخدمُ لا يملكه ({sorted(granted)}). امنحه في "
+                    "redis_acl_matrix.json وأعِد تصيير compose"
+                )
+    return problems
+
+
+_WHY = "the middleware is built without a client, so this path never reaches Redis at all"
+
+
+@pytest.mark.parametrize(
+    "evidence,commands,expected",
+    [
+        ({"path": "a.py", "needle": "await r.get(k)"}, ["get"], 0),
+        ({"path": "a.py", "needle": "await r.incr(k)"}, ["get"], 1),
+        ({"path": "a.py", "needle": "await r.incr(k)"}, ["incrby"], 0),
+        ({"path": "a.py", "needle": "await r.decr(k)", "granted": False, "why": _WHY}, ["get"], 0),
+        (
+            {"path": "a.py", "needle": "await r.decr(k)", "granted": False, "why": _WHY},
+            ["decrby"],
+            1,
+        ),
+        ({"path": "a.py", "needle": "await r.decr(k)", "granted": False, "why": "x"}, ["get"], 1),
+        ({"path": "a.py", "needle": "s = Store(x)", "granted": False, "why": _WHY}, ["get"], 1),
+    ],
+    ids=[
+        "granted",
+        "ungranted",
+        "incr-needs-incrby",
+        "granted-false-ok",
+        "granted-false-but-granted",
+        "granted-false-no-why",
+        "granted-false-no-command",
+    ],
+)
+def test_evidence_problems_judges_each_case(evidence, commands, expected):
+    """الفاحصُ نفسُه مُختبَر: حذفُ أيّ فرعٍ منه (المنحُ، granted:false، الأمرُ المفقود) يُسقط حالة."""
+    user = {"commands": commands, "evidence": [evidence]}
+    assert len(_evidence_problems("srv", "svc", user)) == expected
+
+
+#: عائلةُ العدّادات: طرقٌ تُرسل redis-py لها أمراً غيرَ اسمها (``incr`` ⇒ ``INCRBY``، ``decr`` ⇒ ``DECRBY``).
+_COUNTER_NAMES = "incr|incrby|decr|decrby|incrbyfloat|hincrby|hincrbyfloat|zincrby"
+#: استدعاءٌ أو إشارةٌ إلى الطريقة: ``x.incr(``، ``x.incr (``، ``fn = x.incr``، ``getattr(x, "incr")``.
+_COUNTER_CALL = re.compile(
+    rf"\.\s*(?:{_COUNTER_NAMES})\b|\bgetattr\(\s*[^,]+,\s*[\"'](?:{_COUNTER_NAMES})[\"']"
+)
+_CODE_ROOTS = ("services", "shared", "bots", "agents")
+
+
+def _commands_in(needle: str) -> list[str]:
+    """الأوامرُ التي تُرسلها redis-py لاستدعاءات العميل في سطر — ``[]`` إن لم يكن فيه أمر."""
+    out = []
+    for receiver, method in _CLIENT_CALL.findall(needle):
+        if receiver in _NOT_A_CLIENT:
+            continue
+        wire = _wire_command(method)
+        if wire is not None:
+            out.append(wire)
+    return out
+
+
+def _granted_false_problem(ev: dict, wire: str, granted: set[str]) -> str | None:
+    """``granted: false`` يُعفي استدعاءً لا يبلغ Redis — بشرط ألّا يكون أمرُه ممنوحاً وأن يُكتب السبب."""
+    if wire in granted:
+        return f"{ev['path']} معلَّمٌ granted:false لكنّ {wire.upper()} ممنوح — احذف العلامة أو المنحة"
+    if len(ev.get("why", "").strip()) <= 40:
+        return f"{ev['path']} granted:false بلا سببٍ مكتوب في why"
+    return None
+
+
+def _uncovered(sites: list[tuple[str, int, str]], needles: list[tuple[str, str]]) -> list[str]:
+    """مواضعُ لا يغطّيها شاهدٌ **على الملفّ نفسه** — إبرةٌ من ملفٍّ آخر لا تُحتسب."""
+    return [
+        f"{path}:{line_no}: {line.strip()}"
+        for path, line_no, line in sites
+        if not any(p == path and n in line for p, n in needles)
+    ]
+
+
+def _counter_call_sites() -> list[tuple[str, int, str]]:
+    sites = []
+    for root in _CODE_ROOTS:
+        for f in sorted((ROOT / root).rglob("*.py")):
+            rel = f.relative_to(ROOT)
+            if "tests" in rel.parts or f.name.startswith("test_") or f.stem == "conftest":
+                continue
+            for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+                if _COUNTER_CALL.search(line) and not line.lstrip().startswith("#"):
+                    sites.append((str(rel), i, line))
+    return sites
+
+
+def test_every_counter_call_site_is_an_evidence_needle():
+    """لا يكفي أن تُترجَم الشواهدُ صحيحةً: موضعُ عدّادٍ جديد بلا شاهد لا يراه الاختبارُ أعلاه.
+
+    فكلُّ سطرٍ يستدعي ``incr``/``decr`` وأخواتها في شيفرة الخدمات يجب أن يكون إبرةَ شاهدٍ
+    لمستخدمٍ ما — ممنوحاً، أو معلَّماً ``granted: false`` بسببه."""
+    needles = [(ev["path"], ev["needle"]) for _, _, u in _service_users() for ev in u["evidence"]]
+    sites = _counter_call_sites()
+    assert sites, "لا موضعَ عدّادٍ في الشيفرة — تغيّر النمط؟"
+    missing = _uncovered(sites, needles)
+    assert not missing, (
+        "مواضعُ عدّادٍ بلا شاهدٍ في redis_acl_matrix.json — اشتقّ صلاحيّتَها (redis-py تُرسل "
+        "INCRBY/DECRBY) أو علِّمها granted:false بسبب:\n" + "\n".join(missing)
+    )
+
+
+def test_the_scanned_roots_are_every_python_tree_that_talks_to_redis():
+    """الجذورُ مُثبَّتةٌ صراحةً: لا يكفي شاهدٌ في المصفوفة لتثبيتها، فـ``shared/`` و``agents/`` بلا
+    شاهد عدّادٍ اليوم، وحذفُهما لا يُسقط اختبارَ البلوغ. وكلُّ جذرٍ موجودٌ ويحوي بايثون."""
+    assert set(_CODE_ROOTS) == {"services", "shared", "bots", "agents"}
+    for root in _CODE_ROOTS:
+        assert any((ROOT / root).rglob("*.py")), f"{root}/ لا يحوي بايثون — تغيّر التخطيط؟"
+
+
+def test_the_scan_reaches_every_counter_needle_in_the_matrix():
+    """الجذورُ الممسوحة مُثبَّتةٌ بالمصفوفة: كلُّ شاهدِ عدّادٍ يجب أن يجده المسح في ملفّه، فتضييقُ
+    ``_CODE_ROOTS`` أو فلترٌ أوسع يُسقط هذا الاختبار بدل أن يُمرِّر موضعاً جديداً خارج المسح."""
+    seen = {(path, line.strip()) for path, _, line in _counter_call_sites()}
+    counter_needles = [
+        (ev["path"], ev["needle"])
+        for _, _, u in _service_users()
+        for ev in u["evidence"]
+        if _COUNTER_CALL.search(ev["needle"])
+    ]
+    assert counter_needles, "لا شاهدَ عدّادٍ في المصفوفة — تغيّر النمط؟"
+    unseen = [
+        f"{p}: {n}" for p, n in counter_needles if not any(sp == p and n in sl for sp, sl in seen)
+    ]
+    assert not unseen, "شواهدُ عدّادٍ لا يبلغها المسح:\n" + "\n".join(unseen)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "    count = await _redis.incr(key)",
+        "    count = await _redis.incr (key)",
+        "    await self._r().decr(key)",
+        "    bump = client.incrby",
+        '    await getattr(_redis, "decr")(key)',
+        "    r.zincrby(board, 1, member)",
+        "    await r.hincrbyfloat(h, f, 0.5)",
+    ],
+)
+def test_counter_pattern_sees_each_call_form(line):
+    """أشكالٌ فاتت النمطَ السابق (المسافة قبل القوس، getattr، الطريقة قيمةً، zincrby) يراها الآن."""
+    assert _COUNTER_CALL.search(line), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["    self.incr_count += 1", "    stats.increment(key)", "    x = record.decrypted"],
+)
+def test_counter_pattern_ignores_lookalike_names(line):
+    assert not _COUNTER_CALL.search(line), line
+
+
+def test_uncovered_requires_the_needle_on_the_same_file():
+    """إبرةٌ من ملفٍّ آخر لا تغطّي — وإلّا لغطّى شاهدُ auth كلَّ ``_redis.incr(key)`` في المستودع."""
+    site = [("services/auth/otp.py", 9, "    count = await _redis.incr(key)")]
+    assert _uncovered(site, [("services/auth/main.py", "count = await _redis.incr(key)")])
+    assert not _uncovered(site, [("services/auth/otp.py", "count = await _redis.incr(key)")])
+
+
+def test_granted_false_cannot_excuse_a_granted_or_unexplained_call():
+    ev = {"path": "bots/x.py", "why": "w" * 60}
+    assert _granted_false_problem(ev, "decrby", {"get", "decrby"})
+    assert _granted_false_problem({**ev, "why": "short"}, "decrby", {"get"})
+    assert _granted_false_problem({**ev, "why": " " * 60}, "decrby", {"get"})
+    assert _granted_false_problem(ev, "decrby", {"get"}) is None
+    assert _commands_in("    await self._redis.decr(key)") == ["decrby"]
+    assert _commands_in("    pipe = self._redis.pipeline()") == []
+
+
+def test_wire_command_reads_the_library_not_the_method_name():
+    """شاهدٌ على أنّ الترجمة تُقاس: لو رجعت الدالةُ اسمَ الطريقة لما كشف الاختبارُ أعلاه شيئاً."""
+    assert _wire_command("incr") == "incrby"
+    assert _wire_command("delete") == "del"
+    assert _wire_command("get") == "get"
+
+
 _REDIS_CLIENT = re.compile(r"^\s*(?:import redis|from redis\b)|\bfrom_url\(|aioredis", re.M)
 
 
@@ -445,6 +698,7 @@ _KEYED = {
     "expire": ["{k}", "10"],
     "ttl": ["{k}"],
     "incr": ["{k}"],
+    "incrby": ["{k}", "1"],
     "getdel": ["{k}"],
     "sadd": ["{k}", "m"],
     "srem": ["{k}", "m"],
@@ -523,6 +777,36 @@ def test_live_each_user_runs_its_commands_inside_its_patterns_only(live_server):
                 args = [a.format(k=key) for a in _KEYED[cmd]]
                 verdict = _dryrun(admin, name, cmd, *args)
                 assert verdict != "OK", f"{name}: {cmd} على {key!r} خارج أنماطه مسموح"
+
+
+@pytest.mark.integration
+def test_live_counters_increment_through_redis_py_as_their_user(live_server):
+    """تنفيذٌ فعليّ (لا DRYRUN) بطريقة المكتبة نفسها التي تستدعيها الخدمات: ``client.incr(key)``.
+
+    المستخدمون يُختارون بالشواهد (مَن يستدعي عدّاداً في شيفرته) لا بأوامر المصفوفة، فمستخدمٌ
+    يستدعي ``decr`` ولم يُمنَح ``decrby`` يُكشَف هنا لا يُتخطّى.
+
+    هذا ما أسقطه إيصالُ المختبر main-98f7bc2c-redis-acl-v1: ``DRYRUN INCR`` كان ``OK`` بينما
+    ``client.incr`` يُرفَض بـ``NoPermissionError`` لأنّ redis-py تُرسل ``INCRBY``."""
+    server, port, _admin = live_server
+    counters = 0
+    for name, user in _matrix()["servers"][server]["users"].items():
+        methods = {
+            method
+            for ev in user["evidence"]
+            if ev.get("granted", True) is not False
+            for receiver, method in _CLIENT_CALL.findall(ev["needle"])
+            if receiver not in _NOT_A_CLIENT and _COUNTER_CALL.search(f".{method}(")
+        }
+        if not methods:
+            continue
+        with _login(port, name, _password_for(user["password_env"])) as client:
+            for method in sorted(methods):
+                for pattern in user["keys"]:
+                    key = _sample(pattern)
+                    assert getattr(client, method)(key) is not None, (name, method, key)
+                    counters += 1
+    assert counters, f"{server}: لا شاهدَ عدّادٍ ممنوحٍ على هذا الخادم — تغيّرت المصفوفة؟"
 
 
 @pytest.mark.integration
