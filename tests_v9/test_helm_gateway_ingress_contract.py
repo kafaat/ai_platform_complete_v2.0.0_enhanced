@@ -712,32 +712,53 @@ def test_gateway_owns_its_port_when_the_kernel_reuses_released_ports(tmp_path, m
 def test_gateway_ports_stay_held_until_nginx_adopts_them(tmp_path, monkeypatch) -> None:
     """HELM-GATEWAY-TEST-FREE-PORT-RACE-01, the other half: while nginx starts, no other
     process (another xdist worker) may be able to bind a port its config listens on, and
-    nginx must use the sockets it was handed rather than bind those ports again."""
+    nginx must serve the sockets the test holds rather than bind those ports again once
+    they are released."""
     if shutil.which("nginx") is None:
         pytest.skip("nginx binary not installed")
     real_popen = subprocess.Popen
 
-    def popen_after_a_rival_tries_every_port(cmd, **kwargs):
-        free = []
-        for conf in ("nginx.conf", "upstreams.conf"):
-            text = (tmp_path / conf).read_text(encoding="utf-8")
-            for found in re.findall(r"listen 127\.0\.0\.1:(\d+);", text):
-                with socket.socket() as rival:
-                    try:
-                        rival.bind(("127.0.0.1", int(found)))
-                    except OSError:
-                        continue
-                    free.append(found)
-        assert not free, f"ports {free} were free for another process as nginx started"
-        return real_popen(cmd, **kwargs)
+    def bindable(port: int) -> bool:
+        with socket.socket() as rival:
+            try:
+                rival.bind(("127.0.0.1", port))
+            except OSError:
+                return False
+            return True
 
-    monkeypatch.setattr(subprocess, "Popen", popen_after_a_rival_tries_every_port)
+    def answers_http(port: int) -> bool:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+                conn.sendall(b"GET /gateway/healthz HTTP/1.0\r\nHost: localhost\r\n\r\n")
+                return conn.makefile("rb").readline().startswith(b"HTTP/1.")
+        except OSError:
+            return False
+
+    def popen_checking_every_listen_port(cmd, **kwargs):
+        ports = [
+            int(found)
+            for conf in ("nginx.conf", "upstreams.conf")
+            for found in re.findall(
+                r"listen 127\.0\.0\.1:(\d+);", (tmp_path / conf).read_text(encoding="utf-8")
+            )
+        ]
+        free = [port for port in ports if bindable(port)]
+        assert not free, f"ports {free} were free for another process as nginx started"
+        proc = real_popen(cmd, **kwargs)
+        # The test still holds every socket here, so only an nginx that adopted them can
+        # answer on them; an nginx binding the ports itself is still waiting to retry.
+        unserved = [port for port in ports if not answers_http(port)]
+        if unserved:
+            proc.terminate()
+            proc.wait(timeout=10)
+        assert not unserved, f"nginx did not serve the held sockets of ports {unserved}"
+        return proc
+
+    monkeypatch.setattr(subprocess, "Popen", popen_checking_every_listen_port)
     run = _run_gateway(tmp_path)
     try:
         port = next(run)
         assert _get(port, "/gateway/healthz") == (200, "ok")
-        log = (tmp_path / "stderr.log").read_text(encoding="utf-8")
-        assert "bind()" not in log, f"nginx bound a port itself instead of adopting it:\n{log}"
     finally:
         run.close()
 
