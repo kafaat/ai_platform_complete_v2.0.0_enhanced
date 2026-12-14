@@ -18,7 +18,8 @@ import type {
 } from '../services/api';
 import { asApiError } from '../services/api';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
-import { useAuthStore } from '../hooks/useAuth';
+import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
+import { getAuthScope } from '../lib/authStorage';
 import { canMutate } from '../lib/permissions';
 import { Card, Button, Pill, SectionLabel } from '../components/ds/atoms';
 import { Input, Select } from '../components/ds/forms';
@@ -244,14 +245,16 @@ function LogMaintenanceForm({ equipment }: { equipment: Equipment }) {
 
 // ── سجلّ صيانة المعدّة المحدّدة ──────────────────────────────────
 function MaintenanceHistory({ equipment }: { equipment: Equipment }) {
-  const { data, isLoading, isError, error, refetch } = useMaintenance(equipment.equipment_id);
+  const { data, isFetching, isError, error, refetch } = useMaintenance(equipment.equipment_id);
 
-  if (isLoading) return <LoadingState message="جارٍ تحميل سجلّ الصيانة…" />;
   if (isError) {
     return <ErrorState title="تعذّر تحميل سجلّ الصيانة" detail={errorDetail(error)} onRetry={() => refetch()} />;
   }
 
-  const records = data ?? [];
+  // Never reuse a previous field-visible reference while the owner read is revalidated.
+  if (isFetching) return <LoadingState message="جارٍ تحميل سجلّ الصيانة…" />;
+  if (!data) return <div role="alert">سجلّ الصيانة غير متاح للجلسة الحالية.</div>;
+  const records = data;
   if (records.length === 0) {
     return (
       <EmptyState
@@ -276,6 +279,16 @@ function MaintenanceHistory({ equipment }: { equipment: Equipment }) {
               <span>الجدولة: {fmtDate(r.scheduled_date)}</span>
               <span>التنفيذ: {fmtDate(r.performed_date)}</span>
             </div>
+            {r.inspection_reference && (
+              <dl className="mt-2 grid grid-cols-2 gap-1 text-[11px] break-all" style={{ color: T.muted }} data-testid="maintenance-inspection-reference">
+                <div className="col-span-2 font-semibold">مرجع التفتيش المثبت — لا يُعدّ إثبات تنفيذ الصيانة</div>
+                <div><dt>الحقل</dt><dd dir="auto">{r.inspection_reference.field_id}</dd></div>
+                <div><dt>المهمة</dt><dd dir="ltr">{r.inspection_reference.task_id}</dd></div>
+                <div><dt>نسخة الدليل</dt><dd>{r.inspection_reference.evidence_version}</dd></div>
+                <div><dt>مراجعة الاعتماد</dt><dd>{r.inspection_reference.approval_revision}</dd></div>
+                <div className="col-span-2"><dt>بصمة الدليل</dt><dd dir="ltr">{r.inspection_reference.digest}</dd></div>
+              </dl>
+            )}
             {r.notes && <p className="mt-1 text-xs" style={{ color: T.brownSoft }}>{r.notes}</p>}
           </Card>
         </li>
@@ -286,6 +299,14 @@ function MaintenanceHistory({ equipment }: { equipment: Equipment }) {
 
 // ── الصفحة ──────────────────────────────────────────────────────
 export default function EquipmentPage() {
+  const identity = useAuthSessionQueryIdentity();
+  if (!identity || getAuthScope() !== JSON.stringify([identity[0], String(identity[1])])) {
+    return <div role="alert">سجلّ المعدّات غير متاح للجلسة الحالية.</div>;
+  }
+  return <EquipmentSession key={JSON.stringify(identity)} />;
+}
+
+function EquipmentSession() {
   const role = useAuthStore(s => s.user?.role);
   const mutable = canMutate(role);
   const { data, isLoading, isError, error, refetch } = useEquipment();
@@ -354,6 +375,8 @@ export default function EquipmentPage() {
           <LoadingState message="جارٍ تحميل المعدّات…" />
         ) : isError ? (
           <ErrorState title="تعذّر تحميل المعدّات" detail={errorDetail(error)} onRetry={() => refetch()} />
+        ) : !data ? (
+          <div role="alert">لم تُسترجع قائمة المعدّات للجلسة الحالية.</div>
         ) : equipment.length === 0 ? (
           <EmptyState
             icon={<Tractor className="w-8 h-8" />}
@@ -379,7 +402,8 @@ export default function EquipmentPage() {
               <span className="text-sm font-semibold" style={{ color: T.ink }}>سجلّ صيانة: {selected.name}</span>
               <StatusBadge status={selected.status} />
             </div>
-            {mutable && <LogMaintenanceForm equipment={selected} />}
+            {/* An unsaved draft belongs to this equipment, never to the next selection. */}
+            {mutable && <LogMaintenanceForm key={selected.equipment_id} equipment={selected} />}
           </div>
           <div className="text-[11px] mb-3" style={{ color: T.muted }}>
             تاريخ الشراء: {fmtDate(selected.purchase_date)} · ساعات التشغيل: {Number(selected.operating_hours ?? 0).toLocaleString('en-US')}

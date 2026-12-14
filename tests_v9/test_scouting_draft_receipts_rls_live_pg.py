@@ -40,13 +40,13 @@ DSN = os.getenv(
 ADMIN_DSN = os.getenv("TEST_DATABASE_ADMIN_URL", DSN)
 _TABLE = "scouting_task_drafts"
 _PROJECTION = "scouting_draft_replay_receipts"
+# RETURNING would also enforce the SELECT policy, masking a missing INSERT policy.
 _INSERT = f"""
     INSERT INTO {_TABLE} (
         tenant_id, approval_id, field_id, season_id, anomaly_ref, anomaly_version,
         snapshot_digest, geometry_version, requested_by, reviewed_by, input_hash,
         grant_digest, decided_at, resumed_at
     ) VALUES ($1::uuid,$2,$3,'season-a',$4,1,$5,1,$6,$7,$5,$5,$8,$8)
-    RETURNING draft_id
 """
 _ANOMALY = "urn:sahool:anomaly:receipt-rls"
 
