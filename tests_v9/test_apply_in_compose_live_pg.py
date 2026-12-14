@@ -379,7 +379,7 @@ def test_a_migration_that_creates_no_table_never_becomes_the_empty_default_catal
     pg_env, probe_role
 ):
     # v290 adds an outbox trigger, v291 adds an index/statistics, and v292 adds evidence columns.
-    # None owns a new table, so the default still reports v289 and the outbox trigger.
+    # The named v289 catalog must still expose the outbox trigger after later table migrations.
     _manifest, numbered = _numbered_manifest()
     non_table_migrations = (
         "v290_scouting_verification_initial_state.sql",
@@ -391,8 +391,15 @@ def test_a_migration_that_creates_no_table_never_becomes_the_empty_default_catal
         assert not _creates_a_table(migration)
     result = _probe(pg_env, **probe_role)
     assert result.returncode == 0, result.stdout + result.stderr
+    _rows, default = _catalog(result.stdout)
+    assert default["files"] not in non_table_migrations, default
+    assert default["status"] == "READ" and int(default["tables"]) > 0, default
+
+    bridge = "v289_scouting_verification_bridge.sql"
+    result = _probe(pg_env, PROBE_CATALOG_FILES=bridge, **probe_role)
+    assert result.returncode == 0, result.stdout + result.stderr
     rows, summary = _catalog(result.stdout)
-    assert summary["files"] == "v289_scouting_verification_bridge.sql", summary
+    assert summary["files"] == bridge and summary["status"] == "READ", summary
     assert summary["tables"] == "4" and summary["force_rls"] == "4", summary
     triggers = rows["scouting_verification_outbox"]["triggers"].split(",")
     assert "scouting_verification_delivery_initial_guard:O" in triggers, triggers
