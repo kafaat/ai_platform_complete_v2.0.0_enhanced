@@ -1007,15 +1007,70 @@ def test_a_lease_is_written_before_its_admission_slot(monkeypatch):
     take_slot = store._take_slot
 
     def lease_is_already_there(*args):
-        seen.append((json.loads(redis.records[key])["phase"], admission_key in redis.records))
+        lease = json.loads(redis.records[key])["phase"]
+        seen.append((lease, admission_key in redis.records, len(redis.waits)))
         return take_slot(*args)
 
     monkeypatch.setattr(store, "_take_slot", lease_is_already_there)
     _, token = store.claim(key, digest)
-    assert token and seen == [("reserved", False)]
+    # The one disk wait of a claim comes after the slot, so it covers the lease too.
+    assert token and seen == [("reserved", False, 0)]
     assert json.loads(redis.records[admission_key]) == {key: 0}
-    # The lease is confirmed on disk; the slot is accounting and takes no second wait.
     assert len(redis.waits) == 1
+
+
+def test_a_claim_returns_only_after_its_slot_is_on_disk():
+    """A host failure must not keep a confirmed lease and lose its slot."""
+    redis = ReplayRedis()
+    store = RedisAdvisorRequestStore(redis)
+    key, digest = _scoped_key(store, "slot-not-on-disk")
+    redis.wait_outcomes[1] = 0
+    with pytest.raises(RuntimeError, match="not confirmed on disk"):
+        store.claim(key, digest)
+    # Neither write is known to be on disk, so the lease refuses the key until it expires.
+    assert json.loads(redis.records[key])["phase"] == "reserved"
+    assert len(redis.waits) == 1
+    with pytest.raises(AdvisorRequestUnconfirmed):
+        store.claim(key, digest)
+
+    redis.tick(agent_stores._ADVISOR_RESERVATION_LEASE_S)
+    _, token = store.claim(key, digest)
+    assert token and json.loads(redis.records[store._admission_key(key)]) == {key: 0}
+
+
+def test_a_completion_without_an_admission_slot_changes_nothing():
+    redis = ReplayRedis()
+    store = RedisAdvisorRequestStore(redis)
+    key, digest = _scoped_key(store, "completion-without-slot")
+    _, token = store.claim(key, digest)
+    store.begin_effects(key, digest, token)
+    before = redis.records[key]
+    del redis.records[store._admission_key(key)]
+
+    with pytest.raises(RuntimeError, match="admission is missing"):
+        store.complete(key, digest, token, {"answer": "x"})
+    assert redis.records[key] == before and redis.expiries[key] is None
+    assert f"{key}:response" not in redis.records
+    assert store._admission_key(key) not in redis.records
+    with pytest.raises(AdvisorRequestUnconfirmed):
+        store.claim(key, digest)
+
+
+def test_a_stale_holder_cannot_count_response_bytes():
+    redis = ReplayRedis()
+    store = RedisAdvisorRequestStore(redis)
+    key, digest = _scoped_key(store, "stale-holder-bytes")
+    _, stale = store.claim(key, digest)
+    assert store.release(key, digest, stale)
+    redis.tick(0.001)
+    _, token = store.claim(key, digest)
+    store.begin_effects(key, digest, token)
+    before = redis.records[key]
+
+    with pytest.raises(AdvisorReservationLost):
+        store.complete(key, digest, stale, {"answer": "x"})
+    assert json.loads(redis.records[store._admission_key(key)]) == {key: 0}
+    assert redis.records[key] == before and f"{key}:response" not in redis.records
 
 
 @pytest.mark.parametrize(

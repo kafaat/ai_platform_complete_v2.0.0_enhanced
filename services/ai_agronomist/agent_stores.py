@@ -467,6 +467,10 @@ class AdvisorReplayCapacityFull(RuntimeError):
     """The bounded admission shard has no free space for a new request."""
 
 
+class _LedgerWriteNotOnDisk(RuntimeError):
+    """Redis ran the write but did not report it on disk in time."""
+
+
 class RedisAdvisorRequestStore:
     """Bound the replay ledger without reopening a request that may have written to an owner.
 
@@ -486,12 +490,17 @@ class RedisAdvisorRequestStore:
     append-only file, losing the writes inside it at the next restart. A transaction with
     one write is not wrapped in the file. So a claim, its admission slot, a response and
     its marker are separate transactions, ordered so that a stop between two of them
-    leaves either an expiring lease or a marker that refuses a rerun:
+    never lets a request run again:
 
     - a claim writes the lease first and takes its admission slot second, so no slot ever
-      stands for a record that was not written;
+      stands for a record that was not written. Only the slot write waits for the disk.
+      The append-only file is one ordered log, so that wait covers the lease before it,
+      and a claim returns only when both are on disk. A stop in between leaves a lease
+      that expires;
     - a completion accounts the response bytes, stores the response while the holder's
-      generation is still watched, and writes the marker last.
+      generation is still watched, and writes the marker last. Only the marker waits for
+      the disk. A stop between the response and the marker leaves the stored response,
+      which answers a retry of the same request.
     """
 
     def __init__(self, client: Any) -> None:
@@ -531,8 +540,7 @@ class RedisAdvisorRequestStore:
         """Run one write under the connection's WATCH; ``False`` means a watched key changed.
 
         It takes a single write on purpose (see the class docstring). ``confirm=False`` is
-        for a write that a later confirmed write on the same log covers, or for accounting
-        that Redis can lose without reopening a request.
+        for a write that a later confirmed write on the same log covers.
         """
         self._command(connection, "MULTI")
         self._command(connection, *command)
@@ -544,7 +552,9 @@ class RedisAdvisorRequestStore:
         if confirm:
             local, _ = self._command(connection, "WAITAOF", 1, 0, _ADVISOR_AOF_TIMEOUT_MS)
             if local != 1:
-                raise RuntimeError("advisor request ledger write was not confirmed on disk")
+                raise _LedgerWriteNotOnDisk(
+                    "advisor request ledger write was not confirmed on disk"
+                )
         return True
 
     @staticmethod
@@ -631,13 +641,16 @@ class RedisAdvisorRequestStore:
         return entries
 
     def _take_slot(self, admission_key: str, key: str) -> None:
-        """Count a lease that is already written in its admission shard."""
+        """Count a lease that is already written in its admission shard, and wait for the disk.
+
+        The wait covers the lease as well: it was appended to the same log first. Without
+        it a host failure could keep a confirmed lease and lose its slot, and the request
+        would then run and fail at completion for want of a slot.
+        """
         for _ in range(_ADVISOR_CAS_ATTEMPTS):
             with self._watch(admission_key) as connection:
                 entries = self._reserve_slot(connection, admission_key, key)
-                if self._commit(
-                    connection, ("SET", admission_key, json.dumps(entries)), confirm=False
-                ):
+                if self._commit(connection, ("SET", admission_key, json.dumps(entries))):
                     return
         raise AdvisorRequestUnconfirmed
 
@@ -654,7 +667,7 @@ class RedisAdvisorRequestStore:
                         # An orphan response cannot be bound to this payload.
                         raise AdvisorRequestUnconfirmed
                     # Refuse a full shard before writing anything. The slot itself is taken
-                    # below, after the lease exists.
+                    # below, after the lease exists, and its write confirms this one.
                     self._reserve_slot(connection, admission_key, key)
                     token = secrets.token_hex(16)
                     reserved = self._record(digest, _PHASE_RESERVED, token)
@@ -668,6 +681,7 @@ class RedisAdvisorRequestStore:
                             "EX",
                             _ADVISOR_RESERVATION_LEASE_S,
                         ),
+                        confirm=False,
                     ):
                         continue
                 else:
@@ -699,6 +713,10 @@ class RedisAdvisorRequestStore:
                     return response, None
             try:
                 self._take_slot(admission_key, key)
+            except _LedgerWriteNotOnDisk:
+                # Both writes ran and neither is known to be on disk. The lease stays and
+                # refuses the key until it expires.
+                raise
             except BaseException:
                 # The lease is written but not counted. Nothing has run under it, so free
                 # the key rather than hold it for the whole lease.
