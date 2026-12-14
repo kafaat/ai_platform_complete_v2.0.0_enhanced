@@ -735,6 +735,8 @@ def test_gateway_ports_stay_held_until_nginx_adopts_them(tmp_path, monkeypatch) 
             return False
 
     def popen_checking_every_listen_port(cmd, **kwargs):
+        if "-t" in cmd:  # `nginx -t` (run through Popen) binds nothing
+            return real_popen(cmd, **kwargs)
         ports = [
             int(found)
             for conf in ("nginx.conf", "upstreams.conf")
