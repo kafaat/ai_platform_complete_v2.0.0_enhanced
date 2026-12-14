@@ -19,6 +19,7 @@ for _p in (_REPO_ROOT, _HERE):
 
 import httpx  # noqa: E402
 import main  # noqa: E402
+import pytest  # noqa: E402
 from mcp_client import MCPClient, classify_mcp_error  # noqa: E402
 from router import HierarchicalRouter  # noqa: E402
 from skills.advisory_skill import AdvisorySkill, advisory_source  # noqa: E402
@@ -264,7 +265,8 @@ def _query_http(monkeypatch, result, governance):
     async def classify(query):
         return "crop_model", "irrigation_advice", 0.9
 
-    async def validate(*args):
+    async def validate(*args, bearer):
+        assert bearer == "verified-caller"
         calls.append(("governance", args))
         return governance
 
@@ -540,6 +542,7 @@ def test_optimize_degrades_instead_of_inventing_scenarios_without_crop_simulatio
     monkeypatch.setitem(main.skill_libraries, "remote_sensing", Other())
     monkeypatch.setitem(main.skill_libraries, "market", Other())
     monkeypatch.setattr(main, "_generate_scenarios", never)
+    _w217_http(monkeypatch, weather_status=503)
     main.app.dependency_overrides[main._get_current_user] = lambda: {
         "sub": "42",
         "tenant_id": "trusted-tenant",
@@ -660,7 +663,8 @@ def _optimize_http(monkeypatch, skills, body=None, governance=None):
     for name, result in skills.items():
         monkeypatch.setitem(main.skill_libraries, name, Recorder(name, result))
 
-    async def field_state(client, field_id, tenant_id):
+    async def field_state(client, field_id, tenant_id, *, bearer):
+        assert bearer == "verified-caller"
         calls.append(("field_state", (field_id, tenant_id)))
         return {"validity": "valid", "inputs": {"weather_age_hours": 2}}
 
@@ -668,7 +672,8 @@ def _optimize_http(monkeypatch, skills, body=None, governance=None):
         calls.append(("governance", args))
         return governance or {"allowed": False}
 
-    async def server_facts(client, field_id, tenant_id, *, needs=None):
+    async def server_facts(client, field_id, tenant_id, *, needs=None, bearer):
+        assert bearer == "verified-caller"
         calls.append(("server_facts", (field_id, tenant_id)))
         assert needs == frozenset({"season", "weather"}), f"optimize needs every fact: {needs}"
         return {"crop": "barley", "planting_date": "2026-10-01"}, {
@@ -898,7 +903,7 @@ def test_insect_on_wheat_query_names_no_product_even_if_governance_allows(monkey
             },
         )
 
-    async def allow(*args):
+    async def allow(*args, **kwargs):
         return {"allowed": True, "status": "validated"}
 
     factory = httpx.AsyncClient
@@ -1026,7 +1031,7 @@ def _w217_http(monkeypatch, *, weather_view=None, weather_status=200, agriai=Non
     monkeypatch.setenv("PLATFORM_TENANT_ASSERTION_KEY", _W217_KEY)
     sowing = date.today() - timedelta(days=40)
     expected_end = date.today() - timedelta(days=server_facts.ARCHIVE_LAG_DAYS)
-    seen = {"platform": [], "weather": [], "agriai": []}
+    seen = {"platform": [], "weather": [], "agriai": [], "guardrails": []}
     pack = {
         "field_profile": {"field_id": "field-1", "lat": 15.35, "lon": 44.2},
         "active_season": {
@@ -1056,6 +1061,9 @@ def _w217_http(monkeypatch, *, weather_view=None, weather_status=200, agriai=Non
         if request.url.path in ("/v1/simulate", "/v1/plan"):
             seen["agriai"].append(request)
             return (agriai or (lambda r: httpx.Response(500)))(request)
+        if request.url.path == "/v1/validate":
+            seen["guardrails"].append(request)
+            return httpx.Response(200, json={"allowed": False, "overall_risk": "HIGH"})
         raise AssertionError(f"unexpected outbound call {request.url}")
 
     factory = httpx.AsyncClient
@@ -1088,6 +1096,149 @@ def _w217_query(monkeypatch, context, field_id="field-1"):
         main.app.dependency_overrides.clear()
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def test_query_and_optimize_send_the_verified_bearer_only_to_the_field_owner(monkeypatch):
+    class FixedSkill:
+        def __init__(self, result):
+            self.result = result
+
+        async def execute(self, **kwargs):
+            return self.result
+
+    async def classify(query):
+        return "crop_model", "irrigation_advice", 0.9
+
+    async def costed_plan(context, price):
+        return {"status": "costed", "best": {"price_per_kg": price, "total_cost": 90000.0}}
+
+    async def verified_user():
+        return {"sub": "42", "tenant_id": "trusted-tenant", "_mcp_bearer": "verified-caller"}
+
+    monkeypatch.setattr(main.router, "classify_intent", classify)
+    monkeypatch.setattr(main, "_plan_economics", costed_plan)
+    monkeypatch.setitem(
+        main.skill_libraries,
+        "crop_model",
+        FixedSkill(
+            {
+                "type": "crop_simulation",
+                "yield_kg_ha": 3000.0,
+                "total_water_mm": 350.0,
+                "actionable": True,
+                "action_type": "irrigation",
+                "structured": {"water_m3": 240.0},
+            }
+        ),
+    )
+    monkeypatch.setitem(main.skill_libraries, "market", FixedSkill({"price_yer_kg": 250.0}))
+    monkeypatch.setitem(main.skill_libraries, "remote_sensing", FixedSkill({"type": "ok"}))
+
+    asgi_client = httpx.AsyncClient
+    seen, _, _ = _w217_http(monkeypatch)
+    monkeypatch.setitem(main.app.dependency_overrides, main._get_current_user, verified_user)
+
+    async def exercise_routes():
+        async with asgi_client(
+            transport=httpx.ASGITransport(app=main.app), base_url="http://supervisor.test"
+        ) as client:
+            for route in ("query", "optimize"):
+                response = await client.post(
+                    f"/v1/agent/{route}",
+                    json={
+                        "query": "ري القمح",
+                        "field_id": "field-1",
+                        "user_id": "42",
+                        "tenant_id": "ignored",
+                    },
+                )
+                assert response.status_code == 200, response.text
+                assert response.json()["governance"]["source"] == "guardrails-engine"
+                assert "verified-caller" not in response.text
+
+    _run(exercise_routes())
+    assert len(seen["platform"]) == 6 and len(seen["guardrails"]) == 2 and len(seen["weather"]) == 2
+    for request in seen["platform"]:
+        assert request.headers["authorization"] == "Bearer verified-caller"
+        assert request.headers["x-tenant-id"] == "trusted-tenant"
+        assert request.headers["x-tenant-assertion"]
+    for request in seen["weather"] + seen["guardrails"]:
+        assert "authorization" not in request.headers
+        assert b"verified-caller" not in request.content
+
+
+@pytest.mark.parametrize(
+    ("ai_context", "owner_status", "expected_status", "expected_code"),
+    [
+        (False, 401, 401, "field_actor_refused"),
+        (False, 403, 403, "field_access_denied"),
+        (False, 404, 404, "field_not_found"),
+        (False, 503, 503, "field_owner_unavailable"),
+        (False, None, 503, "field_owner_unavailable"),
+        (True, 404, 404, "field_not_found"),
+        (True, 503, 503, "field_owner_unavailable"),
+        (True, 200, 503, "field_owner_unavailable"),
+    ],
+)
+def test_unconfirmed_field_access_stops_before_skill_and_next_owner_hops(
+    monkeypatch, ai_context, owner_status, expected_status, expected_code
+):
+    class NoSkill:
+        async def execute(self, **kwargs):
+            pytest.fail("skill was invoked without confirmed field access")
+
+    async def classify(query):
+        return "crop_model", "simulate_current", 0.9
+
+    async def verified_user():
+        return {"sub": "42", "tenant_id": "trusted-tenant", "_mcp_bearer": "verified-caller"}
+
+    seen = []
+
+    def owner(request):
+        assert request.url.path == "/internal/fields/field-1/state"
+        assert request.headers["authorization"] == "Bearer verified-caller"
+        assert request.headers["x-tenant-assertion"]
+        wants_context = request.url.params.get("ai_context") == "true"
+        seen.append(wants_context)
+        if ai_context and not wants_context:
+            return httpx.Response(200, json={"validity": "valid", "inputs": {}})
+        if owner_status is None:
+            raise httpx.ConnectError("owner-only-diagnostic", request=request)
+        return httpx.Response(owner_status, json={"detail": "owner-only-diagnostic"})
+
+    monkeypatch.setenv("PLATFORM_TENANT_ASSERTION_KEY", _W217_KEY)
+    monkeypatch.setattr(main.router, "classify_intent", classify)
+    monkeypatch.setitem(main.app.dependency_overrides, main._get_current_user, verified_user)
+    for domain in ("crop_model", "market", "remote_sensing"):
+        monkeypatch.setitem(main.skill_libraries, domain, NoSkill())
+    asgi_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kwargs: asgi_client(transport=httpx.MockTransport(owner), **kwargs),
+    )
+
+    async def exercise_routes():
+        async with asgi_client(
+            transport=httpx.ASGITransport(app=main.app), base_url="http://supervisor.test"
+        ) as client:
+            for route in ("query", "optimize"):
+                seen.clear()
+                response = await client.post(
+                    f"/v1/agent/{route}",
+                    json={
+                        "query": "توقع المحصول",
+                        "field_id": "field-1",
+                        "user_id": "42",
+                        "tenant_id": "trusted-tenant",
+                    },
+                )
+                assert response.status_code == expected_status, response.text
+                assert response.json() == {"detail": expected_code}
+                assert seen == ([False, True] if ai_context else [False])
+
+    _run(exercise_routes())
 
 
 _W217_FORGED_CONTEXT = {

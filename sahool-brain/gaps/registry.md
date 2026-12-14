@@ -10773,6 +10773,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — F13، P1؛ إصلاح حالات الخطأ وصلاحيات العرض وعزل الجلسة موجود في #1790 عند `87f26845`، وقياس الأدوار الحقيقية باقٍ.
 - **المصدر والشاهد البرمجي:** `frontend/src/sections/ApprovalsConsolePage.tsx` و`frontend/src/lib/approvalsConsole.ts` و`frontend/src/lib/permissions.ts` و`frontend/src/hooks/useApi.ts`؛ `frontend/src/sections/AdvisorAccess.behavior.test.tsx`. هذا عيب مستهلك منفصل عن ربط ملكية سجل الموافقة في `ADVISOR-APPROVAL-NOT-BOUND-TO-RECORD-OWNERSHIP-01`.
 - **شرط القبول:** اختبار رفض القراءة 401/403 وتعطلها 503 عند أول تحميل وبعد بيانات سابقة، ثم تبديل الجلسة؛ لا تظهر رسالة انعدام الطلبات بوصفها نجاحًا، وتُحجب البيانات غير المصرح بها وتُعطل القرارات على اللقطة القديمة. تُقاس صلاحية المختص الزراعي ومنع الموافقة الذاتية فعليًا وفق `docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md`.
+- **متابعة محلية 2026-12-12:** أعاد المسار `500` عند تعذّر Redis على `1df5b3c0`. أعاد المرشح `f78cd7a7` الحالة `503` مع `approval_store_unavailable`، وشغّل القراءة خارج حلقة الطلبات. مرّ اختبار الانحدار واختبارات الأدوار في الدفعة ذات الـ91 حالة. [المصدر](../../services/ai_agronomist/main.py) · [الاختبار](../../tests_v9/test_ai_approval_authz_roles.py)
 
 ## NOTIFICATION-WS-AUTH-ACK-NOT-SENT-01 — وكيل الإشعارات لا يؤكد المصادقة التي ينتظرها عميل الويب
 
@@ -10801,6 +10802,17 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الإصلاح:** رقعة المالك كما هي: `pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9` في الوظيفة نفسها.
 - **شرط القبول:** نجاح وظيفة capability-governance على رأس الحامل في Actions أو في إيصال بديل CI من المختبر يشغّل الأوامر نفسها.
 
+## SCOUTING-ANOMALY-TASK-SCOPE-MISMATCH-01 — استرداد مهمة كشف عبر نطاق مختلف
+
+- **الحالة:** fixed — إصلاح المصدر محليًا في `18ef1136`.
+- **المصدر:** كان استرداد التعارض في `services/vegetation-analysis-service/ground_verification_bridge.py` يقبل أي مرجع مهمة من رد `409`. كان استعلام المالك في `services/field-management-service/fm_scouting_tasks.py` يعيد المرجع عند تطابق المستأجر والشذوذ ولو اختلف الحقل أو الموسم.
+- **شرط القبول:** يعيد المفتاح الأصلي صفًا واحدًا. يُقبل استرداد صفٍ سابق بمفتاح مختلف عند تطابق نطاقه، ويُرفض ربط الصف عند اختلافه مع إبقاء حجز الشذوذ للمصالحة. الشواهد في `services/vegetation-analysis-service/test_ground_verification_bridge.py` و`tests_v9/test_field_task_scouting_anomaly_live_pg.py`.
+
+## ADVISOR-SCOUTING-DRAFT-OWNER-HANDOFF-01 — ربط موافقة مسودة الكشف بسجل مالك المهام
+
+- **الحالة:** fixed — إصلاح المصدر محليًا في `ce85992b9` مع شاهد قبول لمسار API في المختبر. يبقى القبول الزراعي واعتماد المالك ضمن مسار التأهيل.
+- **المصدر** — قدّم استئناف موافقة المستشار ظرف تسليم دون مسودة كشف محفوظة لدى خدمة الحقول. تربط الرقعة مسودة مستقلة بالنطاق المرصود وقرار مختص مؤهل للحقل.
+- **شرط القبول** — ترفض البوابة المستأجر الآخر والمراجع بلا منحة، ويَمنع المالك أول حفظ عند تغير النطاق أو اختلاف بصمة الطلب. تعيد إعادة الحفظ الإيصال نفسه دون صف مهمة قابل للإسناد. [دليل التشغيل](../../docs/runbooks/ADVISOR_SCOUTING_DRAFT.md)
 ## UNIT-TESTS-FAIL-UNDER-PREFLIGHT-STEP10-C-LOCALE-01 — ٣٨ حالة وحدة تسقط تحت `LC_ALL=C PYTHONUTF8=0` على main
 
 - **الحالة:** partially fixed — الفرع `claude/c-locale-unit-survival-20261212`: ٢٣ من ٣٨ صارت خضراء تحت لغة C وUTF-8 معًا. الباقي ١٥ حالة في `tests_v9/test_open_meteo_key_scope.py` مفتوح بانتظار قرار المالك.
@@ -10816,3 +10828,15 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **إضافة خامسة (تصحيح عدد، بعد دمج #1821 كـ`7b538ee9`):** الإضافة الرابعة قالت «13 من 39» و«39/39»؛ الصواب **13 من 40** و**40/40**: أُضيف اختبار R4 (`test_an_argument_that_is_not_utf8_reaches_git_byte_for_byte`) بعد كتابتها. وجدها المراجع المستقلّ لفرق `d73282e2..e2f81629` (حكمه pass)، وقاسها إيصال المختبر 1821-v1 (PASS، 15/15 طفرة، 40 ناجحًا تحت C بمجلّد مؤقّت غير ASCII). الحالة تبقى fixed.
 - **إضافة سادسة (ملاحظات منخفضة متبقّية من مراجعة #1821، بطلب المالك):** (1) `runtime_contract_generator.py`: النظر الخلفي `(?<![\w])env_url` كان يقبل اسمًا ينتهي بعلامة تشكيل (`بِenv_url(`، `x\u0301env_url(`) لأنّ `\w` لا يشمل العلامات؛ صار `_env_reads` يرفض المطابقة حين يكون المحرف السابق ممّا يُكمل اسم Python (`("_" + c).isidentifier()`)، للقراءة المباشرة والقراءة عبر ثابت. (2) `repair_brain_journal_history.py`: مسار `objects` يُفكّ بـ`os.fsdecode` لا بـUTF-8 صارم، فنسخة تحت مسار ليس UTF-8 لم تعد ترفع `UnicodeDecodeError`. (3) `brain_state_transition_guard.py`: `--base` إلزاميّ، فبلا وسائط يطبع سطر الاستعمال ويخرج بـ2 بدل `TypeError`. لكلٍّ اختبار يسقط بإرجاعه. الحالة تبقى fixed.
 - **إضافة سابعة (مصادر الإضافة السادسة، بعد دمج #1823 كـ`a51234df`):** الإصلاحات الثلاثة دخلت في #1823. الاختبارات الحارسة: (1) `tests_v9/test_runtime_contract_indirect_env.py::test_scan_does_not_admit_functions_that_only_end_in_env_url` (حالات `بِenv_url` و`x\u0301env_url` و`x٣env_url`) و`::test_scan_admits_env_url_after_anything_that_ends_a_name` و`::test_a_read_at_the_very_start_of_a_file_is_kept_whatever_the_file_ends_with` و`::test_the_env_url_filter_leaves_the_other_read_calls_as_they_were`؛ (2) `tests_v9/test_repair_brain_journal_history.py::test_a_clone_under_a_path_that_is_not_utf8_can_still_be_planned`؛ (3) `tests/architecture/test_brain_state_transition_guard.py::test_running_without_a_base_prints_usage_instead_of_a_traceback`. الأدلّة: مراجعتان مستقلّتان (pass على `119bb6bb` ثمّ على `f00418ab`، عشر طفرات M1–M10 كلّها حمراء) وإيصال المختبر lab-1823-v1 (PASS، 13/13 طفرة، lab #521).
+
+## ADVISOR-REPLAY-LEDGER-UNBOUNDED-01 — تراكم حجوزات إعادة طلبات المستشار في Redis دون حد
+
+- **الحالة:** fixed — إصلاح #1833 موجود على فرع #1826 في `b559018f`.
+- **المصدر:** وثّقت الملاحظة الأولى بقاء حجوزات إعادة الطلب دون سقف على Redis المشترك مع تخزين الردود الكاملة. [المراجعة الأصلية](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1826#issuecomment-7679601439)
+- **الإصلاح وشاهد القبول:** وضع مخزن إعادة الطلب حدًا للقبول وحدًا لحجم الردود المخزّنة، وأعطى الحجوزات قبل أي أثر مدة صلاحية. يختبر جناح الإعادة استرداد الحجوزات المنتهية ومحاسبة حجم الردود مع بقاء علامات الأثر. [اختبارات التخزين](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/blob/b559018fb7bec763b7746a20f25c041cdcb86ce6/tests_v9/test_advisor_request_replay.py#L714)
+
+## ADVISOR-REPLAY-PRE-EFFECT-RETRY-BLOCKED-01 — تعثر إعادة طلب المستشار بعد فشل سابق لأي أثر
+
+- **الحالة:** fixed — إصلاح #1833 موجود على فرع #1826 في `b559018f`.
+- **المصدر:** وثّقت الملاحظة الثانية أن إعادة الطلب بالمفتاح نفسه بعد `502/503` قد تبقى عند `409` بسبب حجز سابق. [المراجعة الأصلية](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1826#issuecomment-7679601439)
+- **الإصلاح وشاهد القبول:** يحرّر المستشار الحجز المملوك للطلب عند فشل التبعية قبل أي كتابة لدى المالك. تبقى علامة الأثر المتحقق أو غير المؤكد محفوظة، ويثبت الاختبار نجاح إعادة الطلب بالمفتاح نفسه بعد فشل مبكر. [اختبار إعادة المحاولة](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/blob/b559018fb7bec763b7746a20f25c041cdcb86ce6/tests_v9/test_advisor_request_replay.py#L357)

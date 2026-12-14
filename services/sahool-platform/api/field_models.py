@@ -446,6 +446,25 @@ _FIELD_DETAIL_SELECT = (
 )
 
 
+def _guard_merge_split_geometry(
+    raw_geometry: object, *, country: str | None = None
+) -> tuple[dict, float, tuple[float | None, float | None]]:
+    """حارس هندسة موحَّد للدمج/الانقسام — نفس شكل خطأ _persist_field (422) عند الفشل.
+
+    يُرجِع (geometry, area_ha, (lat, lon)). لا I/O — منطق تحقّق صرف عبر guard_field_geometry.
+    """
+    from api.gis_geometry_guard import field_geometry_error_detail, guard_field_geometry
+
+    try:
+        guarded = guard_field_geometry(raw_geometry, country=country)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=field_geometry_error_detail(exc),
+        ) from exc
+    return guarded.geometry, round(guarded.area_ha, 2), guarded.centroid
+
+
 class FieldMergeRequest(BaseModel):
     """طلب دمج عدّة حقول مصدر في حقل واحد (الهندسة المدموجة محسوبة @turf في الواجهة)."""
 

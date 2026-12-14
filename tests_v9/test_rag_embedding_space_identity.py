@@ -170,7 +170,8 @@ def test_readyz_names_the_bound_profile_when_one_is_served(rag):
             "revision": "rev-7",
             "model_digest": "d" * 64,
             "target_collection": "sahool_rag_reindex_v1",
-        }
+        },
+        validate_encoder=lambda _store, _encoder: None,
     )
     body = asyncio.run(rag.readyz())
     assert body["embedding_space_identity"] == {

@@ -133,6 +133,11 @@ _NO_PUBLIC_EGRESS_EVIDENCE: dict[str, frozenset[str]] = {
             "FM_SCOUTING_VERIFICATION_ENABLED",
             "SAHOOL_AGENT_TOKEN",
             "SAHOOL_ENV",
+            "SCOUTING_DRAFTS_ENABLED",
+            "SCOUTING_DRAFT_ADVISOR_URL",
+            "SCOUTING_DRAFT_AUTH_URL",
+            "SCOUTING_DRAFT_PLATFORM_URL",
+            "SCOUTING_DRAFT_SIGNING_KEY",
             "SERVICE_VERSION",
             # Inspection owner bridge sender (#1598); see _GATED_OUTBOUND.
             "VEGETATION_VERIFICATION_SERVICE_TOKEN",
@@ -212,6 +217,12 @@ _GATED_OUTBOUND: dict[str, dict[str, frozenset[str]]] = {
         "httpx": frozenset(
             {
                 "FM_SCOUTING_VERIFICATION_ENABLED",
+                # The Compose-only draft uses these three internal owners.
+                "SCOUTING_DRAFTS_ENABLED",
+                "SCOUTING_DRAFT_ADVISOR_URL",
+                "SCOUTING_DRAFT_AUTH_URL",
+                "SCOUTING_DRAFT_PLATFORM_URL",
+                "SCOUTING_DRAFT_SIGNING_KEY",
                 "VEGETATION_VERIFICATION_SERVICE_TOKEN",
                 "VEGETATION_VERIFICATION_TENANT_ASSERTION_KEY",
                 "VEGETATION_VERIFICATION_TENANT_ASSERTION_KEY_ID",

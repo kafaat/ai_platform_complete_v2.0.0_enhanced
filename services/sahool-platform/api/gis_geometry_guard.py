@@ -24,7 +24,7 @@ GEOMETRY_PROCESSING_VERSION = "gis-guard-v2-multipolygon"
 
 
 def field_geometry_error_detail(error: ValueError) -> dict[str, Any]:
-    """Name a measured self-intersection without changing validation or repair.
+    """Explain a specific geometry issue when its code is known.
 
     Keep the existing machine codes, including MultiPolygon part prefixes.
     Unknown failures retain the generic message; never infer a cause from a
@@ -47,6 +47,11 @@ def field_geometry_error_detail(error: ValueError) -> dict[str, Any]:
         )
     elif "antimeridian_crossing" in codes:
         message_ar = "حدود الحقل تعبر خطّ التاريخ (±180°) — هذا غير مدعوم؛ تحقّق من الإحداثيّات."
+    elif "reversed_coordinate_order" in codes:
+        message_ar = (
+            "يبدو أن ترتيب إحداثيات حدود الحقل في اليمن معكوس. "
+            "رتّب كل نقطة بصيغة [خط الطول، خط العرض] ثم أعد الحفظ."
+        )
     else:
         message_ar = "هندسة الحقل غير صالحة — صحّح الحدود وأعد المحاولة."
     return {
@@ -219,11 +224,13 @@ def _combined_area_bbox(geometry: dict[str, Any]) -> tuple[float, dict[str, floa
     return area, bbox
 
 
-def _validate_polygonal_geometry(geometry: dict[str, Any], *, declared_crs: str | None) -> None:
+def _validate_polygonal_geometry(
+    geometry: dict[str, Any], *, declared_crs: str | None, country: str | None
+) -> None:
     # Reuse the production Polygon validator per part. This preserves the existing
     # CRS/Yemen/area/self-intersection checks while allowing MultiPolygon fields.
     if geometry.get("type") == "Polygon":
-        validation = validate_field_geometry(geometry, declared_crs=declared_crs)
+        validation = validate_field_geometry(geometry, declared_crs=declared_crs, country=country)
         if not validation.valid:
             raise ValueError(",".join(i.code for i in validation.issues) or "invalid_geometry")
         return
@@ -232,7 +239,9 @@ def _validate_polygonal_geometry(geometry: dict[str, Any], *, declared_crs: str 
     part_errors: list[str] = []
     for idx, poly_coords in enumerate(geometry.get("coordinates") or []):
         validation = validate_field_geometry(
-            {"type": "Polygon", "coordinates": poly_coords}, declared_crs=declared_crs
+            {"type": "Polygon", "coordinates": poly_coords},
+            declared_crs=declared_crs,
+            country=country,
         )
         if not validation.valid:
             part_errors.extend(f"part_{idx}:{issue.code}" for issue in validation.issues)
@@ -245,7 +254,11 @@ def _centroid_from_bbox(bbox: dict[str, float]) -> tuple[float, float]:
 
 
 def guard_field_geometry(
-    geojson: dict[str, Any], *, declared_crs: str | None = None, repair: bool = True
+    geojson: dict[str, Any],
+    *,
+    declared_crs: str | None = None,
+    country: str | None = None,
+    repair: bool = True,
 ) -> GuardedGeometry:
     """Normalize, repair if possible, and validate a field geometry.
 
@@ -253,13 +266,14 @@ def guard_field_geometry(
     A ``crs`` member embedded in the GeoJSON (2008 spec) is honoured: anything other
     than WGS84 lon/lat is rejected as ``invalid_crs`` instead of being dropped by
     normalization, even when ``declared_crs`` says EPSG:4326.
+    Use ``country`` when it is known independently of the geometry being saved.
     """
     if any(validate_embedded_crs(name) for name in embedded_crs_names(geojson)):
         raise ValueError("invalid_crs")
     normalized = normalize_geojson_polygonal(geojson)
     if repair:
         normalized = _try_shapely_make_valid(normalized)
-    _validate_polygonal_geometry(normalized, declared_crs=declared_crs)
+    _validate_polygonal_geometry(normalized, declared_crs=declared_crs, country=country)
     area_ha, bbox = _combined_area_bbox(normalized)
     lat, lon = _centroid_from_bbox(bbox)
     if not (math.isfinite(lat) and math.isfinite(lon)):

@@ -250,7 +250,6 @@ async def sync(
     synced = 0
     pending_retry = 0
     applied = 0
-    conflicted = 0
     # حالة لكلّ عمليّة (op_id → applied/conflict/synced/queued/forbidden/queue_full) لتعرفها الواجهة وتحسم
     # تعارض field.update (409) محلّياً بدل تخمين عامّ من العدّادات الكلّيّة.
     op_status: dict[str, str] = {**forbidden_status, **queue_full_status, **replayed_status}
@@ -258,6 +257,7 @@ async def sync(
     queue_full = len(queue_full_status)
     if platform_runtime._DB_POOL is not None:
         from api.offline_pending_db import (
+            FIELD_UPDATE_CONFLICT_CODE,
             claim_pending,
             enqueue_pending,
             get_pending_status,
@@ -311,14 +311,21 @@ async def sync(
                     if dispatch_decision(op.kind) == "apply":
                         async with conn.transaction():  # savepoint واحد للتطبيق + الإيصال
                             outcome = await apply_field_update(conn, op=op, tenant_id=tenant_id)
-                            if outcome != "conflict":
+                            if outcome == "conflict":
+                                # تسوية المطالبة في المعاملة نفسها، مع حفظ سبب التعارض للإعادة.
+                                await mark_failed(
+                                    conn,
+                                    op_id=op.op_id,
+                                    error=FIELD_UPDATE_CONFLICT_CODE,
+                                    max_attempts=1,
+                                )
+                            else:
                                 await persist_synced_operation(conn, op=op, tenant_id=tenant_id)
                         if outcome == "conflict":
                             # سلطة الخادم: الإصدار القديم لا يطابق ⇒ 409. لا كتابة فوقيّة
                             # صامتة. نُعلّمها CONFLICTED بعد نجاح تثبيت المعاملة.
                             committed_marks.append((op.op_id, SyncStatus.CONFLICTED))
                             op_status[op.op_id] = "conflict"
-                            conflicted += 1
                             continue
                         op_status[op.op_id] = "applied"
                         applied += 1
@@ -358,19 +365,19 @@ async def sync(
             "sync: DATABASE_URL غير مضبوط — بقيت %d عمليّة QUEUED لإعادة المحاولة", pending_retry
         )
 
+    conflicted = sum(status == "conflict" for status in op_status.values())
     duration_ms = round((datetime.now(UTC) - started).total_seconds() * 1000, 2)
     if not batch and not forbidden and not queue_full and replayed_status:
         if all(v == "synced" for v in replayed_status.values()):
             reason = "✅ عمليّات مُزامَنة مسبقاً (إعادة إرسال)"
         else:
             replayed_failed = sum(1 for v in replayed_status.values() if v == "failed")
-            replayed_conflict = sum(1 for v in replayed_status.values() if v == "conflict")
             replayed_synced = sum(1 for v in replayed_status.values() if v == "synced")
             parts = []
             if replayed_synced:
                 parts.append(f"{replayed_synced} مُزامَنة")
-            if replayed_conflict:
-                parts.append(f"{replayed_conflict} تعارض (409)")
+            if conflicted:
+                parts.append(f"{conflicted} تعارض (409)")
             if replayed_failed:
                 parts.append(f"{replayed_failed} فاشلة")
             reason = f"⚠️ إعادة إرسال منتهية: {'، '.join(parts)}"
@@ -431,13 +438,16 @@ async def sync(
 def _resolve_unclaimed_op(tenant_id: str, op_id: str, durable_status: str | None) -> str:
     """يحسم حالة عمليّة فشل ``claim_pending`` عليها دون تعليق الطابور.
 
-    إن كانت الحالة الدائمة في ``offline_pending_ops`` نهائيّة (``processed`` أو ``failed``)،
+    إن كانت النتيجة الدائمة نهائيّة (``processed`` أو ``failed`` أو ``conflict``)،
     تُسقَط العمليّة من حالة ``QUEUED`` النشطة في الطابور الذاكريّ وتُعاد حالتها النهائيّة.
     أمّا إن كانت مؤقّتة (``processing`` أو غير متاحة)، فتبقى ``QUEUED`` لإعادة المحاولة.
     """
     if durable_status == "processed":
         _OFFLINE_QUEUE.mark_status(tenant_id, op_id, SyncStatus.SYNCED)
         return "synced"
+    if durable_status == "conflict":
+        _OFFLINE_QUEUE.mark_status(tenant_id, op_id, SyncStatus.CONFLICTED)
+        return "conflict"
     if durable_status == "failed":
         _OFFLINE_QUEUE.mark_status(tenant_id, op_id, SyncStatus.FAILED)
         return "failed"

@@ -1,5 +1,5 @@
 {
-  "complete_static_contracts": 2,
+  "complete_static_contracts": 3,
   "live_runtime_verified": 0,
   "lowest_completeness": [
     {
@@ -49,5 +49,5 @@
   "with_health": 28,
   "with_metrics": 17,
   "with_readiness": 28,
-  "with_tracing": 4
+  "with_tracing": 5
 }

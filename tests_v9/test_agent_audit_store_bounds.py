@@ -20,27 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from services.ai_agronomist import agent_stores as S  # noqa: E402
-
-
-class _FakeRedisList:
-    def __init__(self):
-        self.items: list[str] = []
-
-    def rpush(self, key, value):
-        self.items.append(value)
-        return len(self.items)
-
-    def ltrim(self, key, start, end):
-        n = len(self.items)
-        start = start + n if start < 0 else start
-        end = end + n if end < 0 else end
-        self.items = self.items[max(0, start) : end + 1]
-
-    def lrange(self, key, start, end):
-        n = len(self.items)
-        start = start + n if start < 0 else start
-        end = end + n if end < 0 else end
-        return [v.encode() for v in self.items[max(0, start) : end + 1]]
+from tests_v9.redis_txn_double import RedisTxnDouble  # noqa: E402
 
 
 def _big_record(i: int) -> dict:
@@ -58,8 +38,7 @@ def _big_record(i: int) -> dict:
 
 def _stores(max_records: int):
     yield S.InMemoryAuditStore(max_records=max_records)
-    fake = _FakeRedisList()
-    yield S.RedisAuditStore(fake, max_records=max_records)
+    yield S.RedisAuditStore(RedisTxnDouble(), max_records=max_records)
 
 
 @pytest.mark.parametrize("which", [0, 1])
@@ -70,7 +49,7 @@ def test_audit_store_keeps_only_the_last_n_records(which):
     recent = st.recent(100)
     assert [r["seq"] for r in recent] == [7, 8, 9, 10, 11]
     if which == 1:
-        assert len(st._c.items) == 5
+        assert len(st._c.lists["sahool:agent:audit"]) == 5
 
 
 @pytest.mark.parametrize("which", [0, 1])

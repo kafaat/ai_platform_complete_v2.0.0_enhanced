@@ -1,7 +1,7 @@
 // SAHOOL — features/maps/io/presentation/import_screen.dart
 // استيراد حدود GeoJSON/KML مع معاينة على الخريطة قبل الحفظ (كان لصقاً بلا معاينة،
 // والمعاينة تقرأ Polygon فقط). يُختار ما يُنشأ من المضلّعات ويُسمّى كلٌّ منها،
-// ويُعلَن ما أُهمل (أجزاء غير مضلّعة، ثقوب لا يحفظها الخادم) قبل الإرسال.
+// وتُعرض المشاكل التي تمنع حفظ حدود المضلّع كما استُوردت.
 //
 // وضع الالتقاط ([pickMode]): لتدفّق الرسم — يُعيد `Navigator.pop` مضلّعاً واحداً
 // GeoJSON (`Map<String, dynamic>`، حلقة خارجيّة) دون أيّ كتابة على الخادم.
@@ -35,7 +35,11 @@ class ImportScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => BlocProvider(
-    create: (_) => ImportCubit(api ?? MapsIoApi.instance, farmId: farmId),
+    create: (_) => ImportCubit(
+      api ?? MapsIoApi.instance,
+      farmId: farmId,
+      pickMode: pickMode,
+    ),
     child: _ImportView(pickMode: pickMode, showBasemap: showBasemap),
   );
 }

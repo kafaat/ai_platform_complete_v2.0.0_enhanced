@@ -8,6 +8,7 @@ exactly the asserted tenant, so
 * tenant B, signed for B, reads B's field state;
 * tenant A, signed for A, naming B's field gets 404 on both internal routes (RLS hides it);
 * a valid assertion for A presented with ``tenant_id=B`` is 403 before any read.
+* a signed advice write by B appears with the same evidence in B's event history.
 """
 
 from __future__ import annotations
@@ -75,6 +76,8 @@ async def _run(monkeypatch) -> dict:
     if str(PLATFORM) not in sys.path:
         sys.path.insert(0, str(PLATFORM))
     import api.main as main
+    from api.platform_runtime import create_token
+    from core.canonical_schemas import UserRole, UserSchema
 
     monkeypatch.setenv("SAHOOL_AGENT_TOKEN", TOKEN)
     monkeypatch.setenv("PLATFORM_TENANT_ASSERTION_KEY", KEY)
@@ -112,6 +115,25 @@ async def _run(monkeypatch) -> dict:
                 headers=_signed(tenant_b, "GET", state_path, "supervisor-agent"),
             )
             out["b_on_b"] = (r.status_code, r.text[:300])
+            projection_query = "SELECT version, recomputed_at FROM field_state WHERE field_id = $1"
+            before_advice = await admin.fetchrow(projection_query, field_b)
+            assert before_advice is not None, (
+                "the ordinary field query must create the owner projection"
+            )
+            for _ in range(2):
+                advisor_read = await client.get(
+                    state_path,
+                    params={"tenant_id": tenant_b, "projection_read_only": "true"},
+                    headers=_signed(tenant_b, "GET", state_path, "ai_agronomist"),
+                )
+                assert advisor_read.status_code == 200, advisor_read.text[:300]
+                advisory_state = advisor_read.json()
+                assert advisory_state["field_id"] == field_b
+                assert advisory_state["projection_mode"] == "read_only"
+            after_advice = await admin.fetchrow(projection_query, field_b)
+            assert after_advice == before_advice, (
+                "repeated advisor reads must not restamp the owner row"
+            )
             r = await client.get(
                 state_path,
                 params={"tenant_id": tenant_a},
@@ -131,6 +153,42 @@ async def _run(monkeypatch) -> dict:
                 headers=_signed(tenant_a, "POST", ADVICE_PATH, "ai_agronomist"),
             )
             out["a_on_b_advice"] = (r.status_code, r.text[:300])
+
+            evidence_ids = [f"field-state:{field_b}"]
+            r = await client.post(
+                ADVICE_PATH,
+                json={
+                    "tenant_id": tenant_b,
+                    "field_id": field_b,
+                    "question": "Read the fixture field observations",
+                    "evidence_ids": evidence_ids,
+                },
+                headers=_signed(tenant_b, "POST", ADVICE_PATH, "ai_agronomist"),
+            )
+            assert r.status_code == 200, r.text[:300]
+            receipt = r.json()
+            assert receipt["persisted"] is True and receipt["entity_id"] == field_b
+
+            history_path = f"/api/v1/events/field/{field_b}?order=desc"
+            for tenant, expected_count in ((tenant_b, 1), (tenant_a, 0)):
+                token = create_token(
+                    UserSchema(
+                        user_id="fixture-owner",
+                        tenant_id=tenant,
+                        role=UserRole.OWNER,
+                        name_ar="مالك الاختبار",
+                    )
+                )
+                r = await client.get(history_path, headers={"Authorization": f"Bearer {token}"})
+                assert r.status_code == 200, r.text[:300]
+                events = r.json()["events"]
+                assert len(events) == expected_count
+                if events:
+                    (event,) = events
+                    uuid.UUID(event["event_id"])
+                    assert event["event_type"] == receipt["event_type"] == "ai.suggestion.generated"
+                    assert event["payload"]["field_id"] == field_b
+                    assert event["payload"]["evidence_ids"] == evidence_ids
     finally:
         await pool.close()
         await admin.execute("DELETE FROM fields WHERE field_id = $1", field_b)

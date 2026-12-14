@@ -1,11 +1,13 @@
 """A real instrumented request must reach the configured span exporter."""
 
+import importlib.util
 import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -16,6 +18,7 @@ from tests_v9.service_module import _GENERIC_ROOTS, load_service_main, purge_gen
 pytestmark = pytest.mark.unit
 
 AUTH_DIR = Path(__file__).resolve().parents[1] / "services" / "auth"
+ADVISOR_DIR = AUTH_DIR.parent / "ai_agronomist"
 
 
 @pytest.mark.parametrize("whitespace", [" ", "\t"])
@@ -226,3 +229,132 @@ def test_auth_compose_exports_to_the_platform_collector():
         == (services["sahool-platform"]["environment"][key])
     )
     assert "sahool-otel-collector" in services
+
+
+@pytest.mark.parametrize("configured", [True, False])
+def test_advisor_propagates_trace_only_to_signed_owner_calls(monkeypatch, configured):
+    from opentelemetry.exporter.otlp.proto.http import trace_exporter
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from opentelemetry.trace import SpanKind
+
+    from services.ai_agronomist import ai_evidence_runtime as runtime
+    from shared.security.service_tenant_assertion import verify_tenant_assertion
+
+    exporter = InMemorySpanExporter()
+
+    def exporter_factory(*, endpoint):
+        assert endpoint == "http://collector:4318/v1/traces"
+        return exporter
+
+    monkeypatch.setattr(trace_exporter, "OTLPSpanExporter", exporter_factory)
+    if configured:
+        monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4318")
+    else:
+        monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+    monkeypatch.setenv("OTEL_TRACES_SAMPLER", "always_on")
+    monkeypatch.setenv("SAHOOL_ENV", "development")
+    monkeypatch.setenv("SAHOOL_AGENT_STORE_BACKEND", "memory")
+    monkeypatch.setenv("AI_GENERATION_ENABLED", "false")
+    monkeypatch.setenv("SAHOOL_ADVISOR_ENGINE_PROPOSALS", "false")
+    tenant, field = "tenant-test", "field-test"
+    key, token = "k" * 48, "fixture-only"
+    monkeypatch.setenv("PLATFORM_TENANT_ASSERTION_KEY", key)
+    monkeypatch.setenv("PLATFORM_TENANT_ASSERTION_KEY_ID", "current")
+    monkeypatch.setattr(runtime, "AGENT_TOKEN", token)
+    monkeypatch.setattr(runtime, "PLATFORM_URL", "http://platform.test")
+    monkeypatch.setattr(runtime, "RAG_BASE_URL", "http://rag.test")
+    owner_calls = []
+    field_path = f"/internal/fields/{field}/state"
+
+    def upstream(request):
+        if request.url.host == "rag.test":
+            assert "traceparent" not in request.headers
+            return httpx.Response(424, json={"detail": {"code": "TENANT_CORPUS_EMPTY"}})
+        assert request.url.host == "platform.test"
+        assert request.headers["X-Agent-Token"] == token
+        assert request.headers["X-Tenant-Id"] == tenant
+        assert request.headers["X-Service-Name"] == "ai_agronomist"
+        verify_tenant_assertion(
+            request.headers["X-Tenant-Assertion"],
+            {"current": key},
+            request.headers["X-Service-Name"],
+            tenant,
+            expected_method=request.method,
+            expected_path=request.url.path,
+            expected_request_id=request.headers["X-Request-Id"],
+        )
+        owner_calls.append((request.method, request.url.path, request.headers))
+        if request.url.path == field_path:
+            return httpx.Response(
+                200,
+                json={
+                    "canonical_field_state": {
+                        "schema_version": "canonical_field_state.v1",
+                        "field_id": field,
+                    },
+                    "ai_context_pack": {"field_id": field, "tenant_id": tenant},
+                },
+            )
+        assert request.url.path == "/internal/events/ai-advice"
+        return httpx.Response(200, json={"persisted": True})
+
+    real_async_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kw: real_async_client(transport=httpx.MockTransport(upstream), **kw),
+    )
+    module_name = "services.ai_agronomist._tracing_test_main"
+    spec = importlib.util.spec_from_file_location(module_name, ADVISOR_DIR / "main.py")
+    assert spec is not None and spec.loader is not None
+    advisor = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, module_name, advisor)
+    spec.loader.exec_module(advisor)
+    trace_id = "1234567890abcdef1234567890abcdef"
+    with TestClient(advisor.app) as client:
+        response = client.post(
+            "/v1/chat",
+            json={"field_id": field, "question": "Field context?"},
+            headers={
+                "X-Tenant-Id": tenant,
+                "traceparent": f"00-{trace_id}-1234567890abcdef-01",
+                "baggage": "fixture=stay-in-request",
+            },
+        )
+        assert response.status_code == 200, response.json()
+        assert response.json()["audit_event"]["status"] == "recorded"
+        assert response.json()["rag_available"] is False
+        assert [(method, path) for method, path, _ in owner_calls] == [
+            ("GET", field_path),
+            ("POST", "/internal/events/ai-advice"),
+        ]
+        if not configured:
+            assert not hasattr(advisor.app.state, "sahool_tracer_provider")
+            assert all("traceparent" not in headers for _, _, headers in owner_calls)
+            return
+        assert advisor.app.state.sahool_tracer_provider.force_flush()
+        [span] = [span for span in exporter.get_finished_spans() if span.kind is SpanKind.SERVER]
+        assert span.name == "POST /v1/chat"
+        assert span.resource.attributes["service.name"] == "sahool-ai-agronomist"
+        assert span.context.trace_id == int(trace_id, 16)
+        assert span.parent.span_id == int("1234567890abcdef", 16)
+        for _, _, headers in owner_calls:
+            assert "baggage" not in headers
+            assert headers["traceparent"] == f"00-{trace_id}-{span.context.span_id:016x}-01"
+
+
+def test_advisor_compose_and_image_carry_platform_tracing_configuration():
+    import yaml
+
+    root = AUTH_DIR.parents[1]
+    platform = _otel_pins(root / "services/sahool-platform/api/requirements.txt")
+    assert _otel_pins(ADVISOR_DIR / "requirements.txt") == platform
+    assert "COPY shared /app/shared" in (ADVISOR_DIR / "Dockerfile").read_text(encoding="utf-8")
+    services = yaml.safe_load((root / "docker-compose.v9.yml").read_text(encoding="utf-8"))[
+        "services"
+    ]
+    key = "OTEL_EXPORTER_OTLP_ENDPOINT"
+    advisor_endpoint = services["sahool-ai-agronomist"]["environment"][key]
+    platform_endpoint = services["sahool-platform"]["environment"][key]
+    # Explicitly empty disables advisor tracing while the unset default targets the same collector.
+    assert advisor_endpoint == platform_endpoint.replace(f"${{{key}:-", f"${{{key}-", 1)

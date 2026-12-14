@@ -176,6 +176,107 @@ async def test_pack_weather_service_failure_is_unavailable_not_zero(monkeypatch)
     assert warning, "a failed read must surface a warning"
 
 
+async def test_optional_operation_windows_timeout_cancels_the_owner_request(monkeypatch):
+    import asyncio
+
+    from api.routers import field_workspace_weather
+
+    field_ai_context = _pack_router()
+    cancelled = asyncio.Event()
+
+    async def stalled_plan(*args, **kwargs):
+        try:
+            await asyncio.sleep(10)
+        finally:
+            cancelled.set()
+
+    monkeypatch.setattr(field_workspace_weather, "get_operation_plan", stalled_plan)
+    monkeypatch.setattr(field_ai_context, "_OPERATION_WINDOWS_TIMEOUT_S", 0.02)
+    block = await field_ai_context._optional_operation_windows("field-a", {"lat": 15, "lon": 44})
+    assert cancelled.is_set()
+    assert block["available"] is False
+    assert block["reason"] == "weather_owner_timeout"
+    assert block["warning_ar"]
+
+
+@pytest.mark.parametrize(
+    "operations",
+    [
+        None,
+        "invalid",
+        ["invalid"],
+        [{}],
+        [{"operation": "unknown"}],
+        [{"operation": "spraying"}] * 2,
+    ],
+)
+async def test_optional_operation_windows_normalizes_malformed_owner_rows(monkeypatch, operations):
+    from api.routers import field_workspace_weather
+
+    field_ai_context = _pack_router()
+
+    async def malformed_plan(lat, lon, **kwargs):
+        return {"location": {"lat": lat, "lon": lon}, "operations": operations}
+
+    monkeypatch.setattr(field_workspace_weather, "get_operation_plan", malformed_plan)
+    block = await field_ai_context._optional_operation_windows("field-a", {"lat": 15, "lon": 44})
+    assert block["available"] is False
+    assert block["reason"] == "weather_owner_unavailable"
+    assert block["warning_ar"]
+
+
+async def test_optional_operation_windows_reject_another_owner_location(monkeypatch):
+    from api.routers import field_workspace_weather
+
+    field_ai_context = _pack_router()
+
+    async def different_location(lat, lon, **kwargs):
+        return {"location": {"lat": lat + 1, "lon": lon}, "operations": [{"operation": "spraying"}]}
+
+    monkeypatch.setattr(field_workspace_weather, "get_operation_plan", different_location)
+    block = await field_ai_context._optional_operation_windows("field-a", {"lat": 15, "lon": 44})
+    assert block["available"] is False
+    assert block["reason"] == "weather_owner_unavailable"
+
+
+async def test_operation_windows_preserve_owner_insufficiency(monkeypatch):
+    from api.routers import field_workspace_weather
+
+    field_ai_context = _pack_router()
+
+    async def owner_plan(lat, lon, *, operations, **kwargs):
+        return {
+            "location": {"lat": lat, "lon": lon},
+            "partial": True,
+            "operations": [
+                {
+                    "operation": operation,
+                    "recommended": False,
+                    "best": {
+                        "operation": {
+                            "operation": operation,
+                            "status": "insufficient_data",
+                            "score": 0,
+                        },
+                        "hour_offset": 0,
+                        "weather_time": "2026-11-23T05:00:00Z",
+                    },
+                }
+                for operation in operations.split(",")
+            ],
+        }
+
+    monkeypatch.setattr(field_workspace_weather, "get_operation_plan", owner_plan)
+    block = await field_ai_context._optional_operation_windows("field-a", {"lat": 15, "lon": 44})
+    assert block["degraded"] is True
+    assert len(block["windows"]) == 5
+    assert all(window["owner_status"] == "insufficient_data" for window in block["windows"])
+    assert not any(window["recommended"] for window in block["windows"])
+    assert not field_workspace_weather._valid_owner_operation(
+        {"operation": "spraying", "recommended": "false", "best": {}}, ["spraying"], {0}
+    )
+
+
 # ── the typed readings: absence stays None ─────────────────────────────────────────
 @pytest.mark.parametrize("value", [None, "n/a", True, float("nan"), float("inf")])
 def test_reading_keeps_absence_as_none(value):

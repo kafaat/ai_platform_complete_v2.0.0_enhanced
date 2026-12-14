@@ -80,6 +80,7 @@ from api.field_models import (
     FieldSummary,
     FieldUpdateRequest,
     _build_field_update,
+    _guard_merge_split_geometry,
     _lock_and_reject_field_overlap,
     _lock_field_boundaries,
     _reject_field_overlap,
@@ -377,7 +378,7 @@ async def _persist_field(
             raw_payload, req.irrigation_type or req.water_source or None
         )
         raw_geometry = canonical_pivot or req.geometry
-        guarded = guard_field_geometry(raw_geometry)
+        guarded = guard_field_geometry(raw_geometry, country=req.country)
     except (TypeError, ValueError, OverflowError) as exc:
         raise HTTPException(
             status_code=422,
@@ -1201,9 +1202,9 @@ async def update_field(
                 new_geometry_lon: float | None = None
                 await _assert_field_in_tenant(conn, field_id)
                 if geometry_changed and req.geometry is not None:
-                    # نوع الريّ المخزَّن (قد لا يُرسله الـPATCH) لتحديد محوريّة الحقل.
+                    # استخدم سياق الحقل المخزَّن للتحقق من الري المحوري وترتيب الإحداثيات.
                     irow = await conn.fetchrow(
-                        "SELECT irrigation_type FROM fields WHERE field_id = $1",
+                        "SELECT irrigation_type, country FROM fields WHERE field_id = $1",
                         field_id,
                     )
                     field_irrigation_type = irow["irrigation_type"] if irow else None
@@ -1234,7 +1235,9 @@ async def update_field(
                     raw_geometry = canonical if canonical is not None else req.geometry
                     # حارس الهندسة (CRS/تقاطع ذاتي/مساحة) على الناتج (الخام أو المُشتقّ).
                     try:
-                        guarded = guard_field_geometry(raw_geometry)
+                        guarded = guard_field_geometry(
+                            raw_geometry, country=irow["country"] if irow else None
+                        )
                     except ValueError as exc:
                         raise HTTPException(
                             status_code=422,
@@ -1505,9 +1508,11 @@ async def revert_field_geometry(
             await _assert_field_in_tenant(conn, field_id)
             hrow = await conn.fetchrow(
                 """
-                SELECT geometry, revision
-                FROM field_geometry_history
-                WHERE field_id = $1 AND tenant_id = $2::uuid AND revision = $3
+                SELECT history.geometry, history.revision, field.country
+                FROM field_geometry_history AS history
+                JOIN fields AS field USING (field_id, tenant_id)
+                WHERE history.field_id = $1 AND history.tenant_id = $2::uuid
+                  AND history.revision = $3
                 """,
                 field_id,
                 str(user.tenant_id),
@@ -1528,7 +1533,10 @@ async def revert_field_geometry(
                     raise HTTPException(status_code=409, detail="stored_geometry_invalid") from exc
             if not isinstance(raw_geometry, dict):
                 raise HTTPException(status_code=409, detail="stored_geometry_invalid")
-            guarded = guard_field_geometry(raw_geometry)
+            try:
+                guarded = guard_field_geometry(raw_geometry, country=hrow["country"])
+            except ValueError as exc:
+                raise HTTPException(status_code=409, detail="stored_geometry_invalid") from exc
             await _lock_and_reject_field_overlap(
                 conn, str(user.tenant_id), guarded.geometry, field_id
             )
@@ -1654,23 +1662,6 @@ async def delete_field(
 # الهندسة client-computed (@turf) ويتحقّق منها الخادم عبر guard_field_geometry (لا ثقة).
 
 
-def _guard_merge_split_geometry(
-    raw_geometry: object,
-) -> tuple[dict, float, tuple[float | None, float | None]]:
-    """حارس هندسة موحَّد للدمج/الانقسام — نفس شكل خطأ _persist_field (422) عند الفشل.
-
-    يُرجِع (geometry, area_ha, (lat, lon)). لا I/O — منطق تحقّق صرف عبر guard_field_geometry.
-    """
-    try:
-        guarded = guard_field_geometry(raw_geometry)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail=field_geometry_error_detail(exc),
-        ) from exc
-    return guarded.geometry, round(guarded.area_ha, 2), guarded.centroid
-
-
 def _stored_geometry(raw: object) -> dict | None:
     """هندسة JSONB كما يعيدها asyncpg (نصّ بلا codec أو dict) → dict أو None."""
     if isinstance(raw, str):
@@ -1723,7 +1714,7 @@ async def merge_fields(
     import uuid as _uuid
 
     field_id = "fld_" + _uuid.uuid4().hex[:12]
-    geometry, area_ha, (lat, lon) = _guard_merge_split_geometry(req.geometry)
+    geometry, area_ha, (lat, lon) = _guard_merge_split_geometry(req.geometry, country=req.country)
     country, region = req.country, req.region
     if country is None or region is None:
         auto_country, auto_region = _reverse_geocode(lat, lon)
@@ -1873,10 +1864,10 @@ async def split_field(
         async with tenant_connection(user) as conn:
 
             async def _work():
-                # 1) ملكيّة المصدر (404) + رفض الموسم النشط (409) — قبل أيّ كتابة.
+                # ثبّت ملكيّة المصدر ومزرعته إلى أن يكتمل إدراج الأطفال وحذف الأصل.
                 src = await conn.fetchrow(
-                    "SELECT field_id, name, crop, geometry FROM fields "
-                    "WHERE field_id = $1 AND tenant_id = $2::uuid",
+                    "SELECT field_id, name, crop, geometry, farm_id FROM fields "
+                    "WHERE field_id = $1 AND tenant_id = $2::uuid FOR UPDATE",
                     req.source_field_id,
                     str(user.tenant_id),
                 )
@@ -1916,6 +1907,7 @@ async def split_field(
                             lon=p["lon"],
                             soil_type=child.soil_type,
                             manager=child.manager,
+                            farm_id=src.get("farm_id"),
                             field_code=child.field_code,
                             description=child.description,
                             water_source=child.water_source,
@@ -3321,10 +3313,12 @@ def validate_geometry(
 ):
     """يتحقّق من صلاحيّة حدود حقل قبل الحفظ.
 
-    يكشف: CRS غير 4326، تقاطع ذاتي، مساحة غير معقولة، إحداثيّات خارج اليمن،
-    ترتيب lng/lat معكوس. يُرجع المساحة المحسوبة + الـbbox عند النجاح.
+    يتحقّق من CRS والتقاطع الذاتي والمساحة. يرفض ترتيب المحورين المقلوب عند تحديد
+    اليمن. يُرجع المساحة المحسوبة والحدود القصوى عند النجاح.
     """
-    result = validate_field_geometry(req.geojson, declared_crs=req.declared_crs)
+    result = validate_field_geometry(
+        req.geojson, declared_crs=req.declared_crs, country=req.country
+    )
 
     issues = [
         {

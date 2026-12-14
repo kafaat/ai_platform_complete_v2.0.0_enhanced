@@ -16,7 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 
-from core.authorization import Permission
+from core.authorization import Permission, has_permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -36,6 +36,8 @@ from api.platform_runtime import (
 from api.task_irrigation_observations import list_observations
 
 router = APIRouter()
+
+_TASK_NOT_FOUND = "المهمّة غير موجودة ضمن هذا المستأجِر"
 
 
 def task_list_filters(
@@ -255,9 +257,21 @@ async def update_task(
                             "to": req.status,
                         },
                     )
-                raise HTTPException(status_code=404, detail="المهمّة غير موجودة ضمن هذا المستأجِر")
+                raise HTTPException(status_code=404, detail=_TASK_NOT_FOUND)
 
             if idem:
+
+                async def _present_replay(receipt: dict) -> dict:
+                    # Authorize against the current task and the same scope as an update.
+                    visible = "SELECT 1 FROM field_tasks WHERE task_id = $1::uuid"
+                    if user.farm_scope_loaded:
+                        visible += " AND public.sc_field_writable(field_id::text)"
+                    if not await conn.fetchval(visible, task_id):
+                        raise HTTPException(status_code=404, detail=_TASK_NOT_FOUND)
+                    if has_permission(user, Permission.ANALYTICS_VIEW):
+                        return receipt
+                    return {**receipt, "actual_cost_usd": None}
+
                 new_absent = {
                     k
                     for k in (
@@ -285,6 +299,7 @@ async def update_task(
                     tenant_id=str(user.tenant_id),
                     payload={"task_id": task_id},
                     request_digest=digest,
+                    present_replay=_present_replay,
                 )
             return await _work()
     except HTTPException:

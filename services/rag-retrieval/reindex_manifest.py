@@ -31,6 +31,7 @@ from retrieval_profile import (
     LEGACY_PROFILE,
     NOMIC_DIGEST,
     NOMIC_PROFILE,
+    NOMIC_VECTOR_SIZE,
     QUERY_PREFIX,
     SPARSE_WEIGHT,
 )
@@ -205,12 +206,19 @@ def prepare_shadow_reindex(
         raise ValueError("candidate already exists or existence is unproved; refusing writes")
     points = []
     dimensions: set[int] = set()
+    expected_size = NOMIC_VECTOR_SIZE if spec.retrieval_profile == NOMIC_PROFILE else None
     for point_id, payload in initial_rows:
         text = KnowledgeChunk.from_payload(payload, fallback_id=point_id).text
         vector = embeddings.embed(spec.document_prefix + text)
         if not vector or not all(math.isfinite(float(v)) for v in vector) or not any(vector):
             raise ValueError("invalid embedding; no candidate writes performed")
-        dimensions.add(len(vector))
+        size = len(vector)
+        if expected_size is not None and size != expected_size:
+            raise ValueError(
+                f"Nomic embedding dimension mismatch: expected {expected_size}, got {size}. "
+                "No candidate writes performed"
+            )
+        dimensions.add(size)
         copied = copy.deepcopy(payload)
         copied["metadata"]["reindex_revision"] = spec.revision
         copied["metadata"]["embedding_model_digest"] = spec.model_digest

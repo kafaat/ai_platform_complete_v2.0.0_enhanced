@@ -1,5 +1,5 @@
 {
-  "$comment": "REDIS-SHARED-PASSWORD-NO-ACL-01 — one Redis ACL user per v9 service (owner decision 2026-09-30). Each user's commands/keys/channels are derived from the code cited in `evidence` (path:line measured at `measured_on`; the needle is re-checked by tests_v9/test_redis_acl_per_service.py, the line is informational). The `--user` arguments of the two Redis servers in docker-compose.v9.yml must render exactly from this file — the same test compares them. A user whose name is not its compose service's name says which service it belongs to in `service` (sahool-platform has two: the cache user and `sahool-platform-denylist` on the state server). `basis: connection-only` = the service is handed a Redis URL but its code issues no Redis command; it gets PING (+SELECT for a non-zero db) and no key or channel. Human-readable matrix, migration plan and deploy impact: docs/architecture/redis_acl_matrix.md.",
+  "$comment": "REDIS-SHARED-PASSWORD-NO-ACL-01 — one Redis ACL user per v9 service (owner decision 2026-09-30). Each user's commands/keys/channels are derived from the code cited in `evidence` (the needle is re-checked by tests_v9/test_redis_acl_per_service.py and the source line is informational). The `--user` arguments of the two Redis servers in docker-compose.v9.yml must render exactly from this file — the same test compares them. A user whose name is not its compose service's name says which service it belongs to in `service` (sahool-platform has two: the cache user and `sahool-platform-denylist` on the state server). `basis: connection-only` = the service is handed a Redis URL but its code issues no Redis command; it gets PING (+SELECT for a non-zero db) and no key or channel. Human-readable matrix, migration plan and deploy impact: docs/architecture/redis_acl_matrix.md.",
   "schema": "sahool.redis-acl-matrix",
   "version": 1,
   "gap": "REDIS-SHARED-PASSWORD-NO-ACL-01",
@@ -63,7 +63,10 @@
             "incr",
             "incrby",
             "expire",
-            "ttl"
+            "ttl",
+            "multi",
+            "exec",
+            "unwatch"
           ],
           "keys": [
             "sahool:ratelimit:*",
@@ -71,7 +74,80 @@
             "sahool:weather:rate:*"
           ],
           "channels": [],
+          "selectors": [
+            {
+              "commands": [
+                "set",
+                "watch",
+                "get",
+                "del"
+              ],
+              "keys": [
+                "sahool:scheduler:period:*"
+              ]
+            }
+          ],
           "evidence": [
+            {
+              "path": "services/sahool-platform/api/scheduler.py",
+              "line": 46,
+              "needle": "_PERIOD_KEY_PREFIX = \"sahool:scheduler:period:\"",
+              "why": "scheduler period key family"
+            },
+            {
+              "path": "services/sahool-platform/api/scheduler.py",
+              "line": 55,
+              "needle": "url = os.getenv(\"REDIS_URL\", \"\")",
+              "why": "scheduler uses the platform cache ACL identity"
+            },
+            {
+              "path": "services/sahool-platform/api/scheduler.py",
+              "line": 88,
+              "needle": "nx=True",
+              "why": "SET with NX and PX claims a period across replicas"
+            },
+            {
+              "path": "services/sahool-platform/api/scheduler.py",
+              "line": 124,
+              "needle": "asyncio.to_thread(client.set, key, token, px=_period_ttl_ms(period_seconds))",
+              "why": "SET with PX renews the period after a successful run"
+            },
+            {
+              "path": "services/sahool-platform/api/scheduler.py",
+              "line": 102,
+              "needle": "pipe.watch(key)",
+              "why": "WATCH guards a read and delete against ownership changes"
+            },
+            {
+              "path": "services/sahool-platform/api/scheduler.py",
+              "line": 104,
+              "needle": "pipe.get(key)",
+              "why": "GET compares the current reservation token"
+            },
+            {
+              "path": "services/sahool-platform/api/scheduler.py",
+              "line": 106,
+              "needle": "pipe.multi()",
+              "why": "MULTI starts the conditional delete transaction"
+            },
+            {
+              "path": "services/sahool-platform/api/scheduler.py",
+              "line": 107,
+              "needle": "pipe.delete(key)",
+              "why": "DEL removes the failed owner's reservation"
+            },
+            {
+              "path": "services/sahool-platform/api/scheduler.py",
+              "line": 109,
+              "needle": "pipe.execute()",
+              "why": "EXEC applies the delete only while the watch holds"
+            },
+            {
+              "path": "services/sahool-platform/api/scheduler.py",
+              "line": 103,
+              "needle": "# The pipeline context unwatches automatically",
+              "why": "UNWATCH clears the watch if the owner changed"
+            },
             {
               "path": "services/sahool-platform/api/main.py",
               "line": 684,
@@ -81,8 +157,8 @@
             {
               "path": "services/sahool-platform/api/main.py",
               "line": 686,
-              "needle": "n = _RATE_REDIS.incr(rkey)",
-              "why": "INCRBY (redis-py's incr() sends INCRBY key 1, not INCR; lab receipt main-98f7bc2c-redis-acl-v1)"
+              "needle": "n = _RATE_REDIS.execute_command(\"INCR\", rkey)",
+              "why": "Literal INCR on the platform rate counter. redis-py's incr() sends INCRBY key 1 (upstream lab receipt main-98f7bc2c-redis-acl-v1)."
             },
             {
               "path": "services/sahool-platform/api/main.py",
@@ -129,8 +205,8 @@
             {
               "path": "services/sahool-platform/api/routers/weather.py",
               "line": 489,
-              "needle": "count = int(await client.incr(key))",
-              "why": "INCRBY (redis-py's incr() sends INCRBY key 1, not INCR; lab receipt main-98f7bc2c-redis-acl-v1)"
+              "needle": "count = int(await client.execute_command(\"INCR\", key))",
+              "why": "Literal INCR on the weather rate counter. redis-py's incr() sends INCRBY key 1 (upstream lab receipt main-98f7bc2c-redis-acl-v1)."
             },
             {
               "path": "services/sahool-platform/api/routers/weather.py",
@@ -284,7 +360,7 @@
           "evidence": [
             {
               "path": "services/field-management-service/main.py",
-              "line": 189,
+              "line": 193,
               "needle": "if not client.set(replay_key, \"1\", nx=True, ex=70):",
               "why": "SET NX EX"
             },
@@ -788,8 +864,20 @@
             {
               "path": "services/auth/main.py",
               "line": 758,
-              "needle": "count = await _redis.incr(key)",
-              "why": "INCRBY (redis-py's incr() sends INCRBY key 1, not INCR; lab receipt main-98f7bc2c-redis-acl-v1)"
+              "needle": "count = await _redis.execute_command(\"INCR\", key)",
+              "why": "Literal INCR on the failed-login counter. redis-py's incr() sends INCRBY key 1 (upstream lab receipt main-98f7bc2c-redis-acl-v1)."
+            },
+            {
+              "path": "services/auth/main.py",
+              "line": 778,
+              "needle": "count = await _redis.execute_command(\"INCR\", key)",
+              "why": "Literal INCR on the auth IP rate counter."
+            },
+            {
+              "path": "services/auth/main.py",
+              "line": 968,
+              "needle": "count = await _redis.execute_command(\"INCR\", key)",
+              "why": "Literal INCR on the OTP request rate counter."
             },
             {
               "path": "services/auth/otp.py",
@@ -813,13 +901,13 @@
               "path": "services/auth/mfa_enrollment.py",
               "line": 78,
               "needle": "return f\"sahool:mfa:enrollment:{jti}\"",
-              "why": "SETEX/GET/INCR/EXPIRE/DEL on one-use short-lived MFA enrollment capabilities and their :attempts counter; no new commands"
+              "why": "Key family for one-use, short-lived MFA enrollment proofs and their :attempts counter."
             },
             {
               "path": "services/auth/mfa_enrollment.py",
               "line": 245,
-              "needle": "attempts = int(await client.incr(counter))",
-              "why": "INCRBY on the enrollment :attempts counter (redis-py's incr() sends INCRBY)"
+              "needle": "attempts = int(await client.execute_command(\"INCR\", counter))",
+              "why": "Literal INCR on the enrollment proof attempt counter. redis-py's incr() sends INCRBY key 1 (upstream lab receipt main-98f7bc2c-redis-acl-v1)."
             }
           ]
         },
@@ -1028,122 +1116,178 @@
             "watch",
             "multi",
             "exec",
-            "unwatch"
+            "unwatch",
+            "waitaof"
           ],
           "keys": [
             "sahool:agent:approval:*",
             "sahool:agent:approvals:pending",
-            "sahool:agent:audit"
+            "sahool:agent:audit",
+            "sahool:agent:request:*"
           ],
           "channels": [],
           "evidence": [
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 30,
+              "line": 34,
               "needle": "_APPROVAL_KEY = \"sahool:agent:approval:\"",
               "why": "key"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 31,
+              "line": 35,
               "needle": "_APPROVAL_PENDING_SET = \"sahool:agent:approvals:pending\"",
               "why": "key"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 32,
+              "line": 36,
               "needle": "_AUDIT_LIST = \"sahool:agent:audit\"",
               "why": "key"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 209,
-              "needle": "if not self._c.set(_APPROVAL_KEY + aid, payload, nx=True, ex=self._ttl):",
-              "why": "SET NX EX (create-once approval)"
+              "line": 263,
+              "needle": "pipe.set(key, payload, nx=True, ex=self._ttl)",
+              "why": "SET NX EX inside MULTI (create-once approval)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 238,
+              "line": 297,
               "needle": "pipe.set(key, payload, xx=True, keepttl=True)",
               "why": "SET XX KEEPTTL inside MULTI (decision)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 212,
-              "needle": "self._c.sadd(_APPROVAL_PENDING_SET, aid)",
-              "why": "SADD"
+              "line": 265,
+              "needle": "pipe.sadd(_APPROVAL_PENDING_SET, aid)",
+              "why": "SADD inside MULTI (pending approval index)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 242,
+              "line": 301,
               "needle": "pipe.srem(_APPROVAL_PENDING_SET, aid)",
               "why": "SREM inside MULTI"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 254,
+              "line": 313,
               "needle": "self._c.smembers(_APPROVAL_PENDING_SET)",
               "why": "SMEMBERS"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 249,
+              "line": 308,
               "needle": "raw = self._c.get(_APPROVAL_KEY",
               "why": "GET"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 231,
+              "line": 290,
               "needle": "raw = pipe.get(key)",
               "why": "GET on the watched connection"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 230,
+              "line": 258,
               "needle": "pipe.watch(key)",
               "why": "WATCH"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 236,
+              "line": 262,
               "needle": "pipe.multi()",
               "why": "MULTI"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 243,
+              "line": 267,
               "needle": "replies = pipe.execute()",
               "why": "EXEC"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 234,
+              "line": 260,
               "needle": "pipe.unwatch()",
               "why": "UNWATCH (redis-py Pipeline.reset also sends UNWATCH on exit while watching)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 281,
-              "needle": "self._c.rpush(_AUDIT_LIST",
-              "why": "RPUSH"
+              "line": 342,
+              "needle": "pipe.rpush(_AUDIT_LIST, payload)",
+              "why": "RPUSH inside MULTI (append audit record)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 282,
-              "needle": "self._c.ltrim(_AUDIT_LIST, -self._max, -1)",
-              "why": "LTRIM (rolling audit window)"
+              "line": 343,
+              "needle": "pipe.ltrim(_AUDIT_LIST, -self._max, -1)",
+              "why": "LTRIM in the append transaction (rolling audit window)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 285,
+              "line": 347,
               "needle": "self._c.lrange(_AUDIT_LIST",
               "why": "LRANGE"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 324,
+              "line": 386,
               "needle": "client.ping()",
               "why": "PING"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 431,
+              "needle": "_ADVISOR_REQUEST_KEY = \"sahool:agent:request:\"",
+              "why": "Key namespace for advisor request claims and response replay"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 507,
+              "needle": "self._command(connection, \"WATCH\", *keys)",
+              "why": "WATCH request, response and admission keys on the pinned connection"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 509,
+              "needle": "self._command(connection, \"UNWATCH\")",
+              "why": "UNWATCH before returning the pinned connection to the pool"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 519,
+              "needle": "self._command(connection, \"MULTI\")",
+              "why": "MULTI starts the conditional replay ledger transition"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 522,
+              "needle": "self._command(connection, \"EXEC\")",
+              "why": "EXEC applies the replay transition only while the watch holds"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 527,
+              "needle": "self._command(connection, \"WAITAOF\", 1, 0, _ADVISOR_AOF_TIMEOUT_MS)",
+              "why": "WAITAOF after EXEC confirms fsync on the same connection"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 579,
+              "needle": "self._command(connection, \"GET\", admission_key)",
+              "why": "GET reads admission accounting on the watched connection"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 631,
+              "needle": "(\"SET\", admission_key, json.dumps(entries)),",
+              "why": "SET updates admission accounting within the conditional replay transaction"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 576,
+              "needle": "return f\"{_ADVISOR_REQUEST_KEY}admission:{shard:02x}\"",
+              "why": "Admission shards use the existing advisor request namespace"
             }
           ]
         }

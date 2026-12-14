@@ -346,6 +346,7 @@ class TrueUpRequest(BaseModel):
 class GeometryValidateRequest(BaseModel):
     geojson: dict
     declared_crs: str | None = None
+    country: str | None = Field(default=None, max_length=60, description="Intended field country")
 
 
 class ZoneInput(BaseModel):

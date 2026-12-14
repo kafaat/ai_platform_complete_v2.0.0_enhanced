@@ -16,6 +16,7 @@
 // لا تُضِف نقاط ميزة هنا. المالك الوحيد لدالّة [askAgent] هو وكيل المستشار.
 import 'package:dio/dio.dart';
 import 'package:sahool_app/core/network/api_client.dart';
+import 'package:sahool_app/core/network/idempotency.dart';
 import 'package:sahool_app/core/network/response_cache.dart';
 import 'package:sahool_app/core/network/response_shape.dart';
 import 'package:sahool_app/core/offline/offline_read_cache.dart';
@@ -45,12 +46,14 @@ class ApiService {
   /// يرسل `message`/`query` فيُرفَض بـ422 دائماً؛ أُزيلا. الاستجابة تُقرأ من
   /// `answer_ar` (انظر features/advisor/data/advisor_models.dart).
   ///
-  /// مهلة الاستقبال 120ث (= مهلة البوّابة) لأنّ التوليد بطيء على شبكة ضعيفة. بلا
-  /// مفتاح منع تكرار: النداء يسجّل حدث تدقيق خادميّاً، فلا يُعاد تلقائيّاً.
+  /// مهلة الاستقبال 120ث (= مهلة البوّابة). تعيد شاشة المستشار المحاولة صراحةً
+  /// بالمفتاح الأصلي عند إعلان الخادم دعم إعادة الطلب.
   /// [client] للاختبار فقط (عميل بمحوّل مزيّف)؛ الافتراضيّ العميل المشترك.
   Future<Map<String, dynamic>> askAgent(
     String query, {
     String? fieldId,
+    IdempotencyKey? idempotencyKey,
+    int? expectedSessionGeneration,
     ApiClient? client,
   }) async {
     final r = await (client ?? _client).send(
@@ -63,6 +66,9 @@ class ApiService {
         'final_k': 5,
       },
       receiveTimeout: const Duration(seconds: 120),
+      idempotencyKey: idempotencyKey,
+      expectedSessionGeneration: expectedSessionGeneration,
+      extra: const {kDisableTransientRetryExtra: true},
     );
     return asJsonMap(r);
   }

@@ -755,7 +755,7 @@ async def record_failed_login(email: str) -> int:
     if not _redis:
         return 0
     key = f"sahool:attempts:{email}"
-    count = await _redis.incr(key)
+    count = await _redis.execute_command("INCR", key)
     await _redis.expire(key, LOCKOUT_MINUTES * 60)
     if count >= MAX_LOGIN_ATTEMPTS:
         await _redis.setex(f"sahool:lockout:{email}", LOCKOUT_MINUTES * 60, "1")
@@ -775,7 +775,7 @@ async def check_ip_rate(ip: str) -> None:
     if not _redis:
         return
     key = f"sahool:ip_rate:{ip}"
-    count = await _redis.incr(key)
+    count = await _redis.execute_command("INCR", key)
     if count == 1:
         await _redis.expire(key, 60)
     if count > 20:  # 20 requests/minute per IP
@@ -965,7 +965,7 @@ async def check_otp_request_rate(user_id: int, channel: str) -> None:
     if not _redis:
         return
     key = f"sahool:otp_rate:{channel}:{user_id}"
-    count = await _redis.incr(key)
+    count = await _redis.execute_command("INCR", key)
     if count == 1:
         await _redis.expire(key, 3600)  # نافذة ساعة
     if count > OTP_MAX_REQUESTS:

@@ -4,7 +4,7 @@
 // down) showed the same "check your connection and log in" message, so a 503 from the advisor
 // read as a login problem and the real cause never reached the screen.
 
-export type AdvisorFailureKind = 'auth' | 'unavailable' | 'timeout' | 'rejected' | 'network';
+export type AdvisorFailureKind = 'auth' | 'unavailable' | 'timeout' | 'rejected' | 'network' | 'unconfirmed';
 
 export interface AdvisorFailure {
   kind: AdvisorFailureKind;
@@ -37,6 +37,11 @@ export function describeAdvisorFailure(err: unknown): AdvisorFailure {
   const reasonCode = pickReasonCode(e.response?.data);
   const suffix = reasonCode ? ` (${reasonCode})` : '';
 
+  if (reasonCode === 'advisor_request_in_progress_or_unconfirmed' ||
+      reasonCode === 'advisor_idempotency_result_unconfirmed') {
+    return { kind: 'unconfirmed', status, reasonCode,
+      messageAr: 'الطلب قيد المعالجة أو تعذّر تأكيد نتيجته. أعد محاولة الطلب نفسه بعد قليل.' };
+  }
   if (status === 401 || status === 403) {
     return { kind: 'auth', status, reasonCode,
       messageAr: 'انتهت الجلسة أو لا تملك صلاحيّة المستشار. سجّل الدخول ثمّ أعد المحاولة.' };
@@ -47,7 +52,7 @@ export function describeAdvisorFailure(err: unknown): AdvisorFailure {
   }
   if (status === 502 || status === 503) {
     return { kind: 'unavailable', status, reasonCode,
-      messageAr: `المستشار أو أحد مصادر أدلّته غير متاح الآن${suffix}. لم تُولَّد أيّ إجابة.` };
+      messageAr: `المستشار أو أحد مصادر أدلّته غير متاح الآن${suffix}.` };
   }
   if (status !== null) {
     return { kind: 'rejected', status, reasonCode,

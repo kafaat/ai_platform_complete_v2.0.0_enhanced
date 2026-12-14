@@ -53,6 +53,9 @@ const String kOwnerChangedBeforeSend = 'owner_changed_before_send';
 /// extra: true ⇒ لا إعادة فوريّة لـ502/503/504؛ للمستدعي جدولة دائمة خاصّة.
 const String kDurableRetryExtra = 'durable_retry';
 
+/// extra: true ⇒ يتولّى المستدعي الإعادة الصريحة بدلاً من إعادة أخطاء البوّابة تلقائيّاً.
+const String kDisableTransientRetryExtra = 'disable_transient_retry';
+
 /// مصدر التوكنات للعميل. الافتراضيّ يقرأ AuthService (تخزين آمن)؛ الاختبارات
 /// تمرّر مخزناً في الذاكرة.
 abstract class TokenStore {
@@ -167,6 +170,9 @@ class ApiClient {
   /// يُطلَق حين يرفض الخادم رمز التحديث فتُمسَح الجلسة. AuthGate يستمع إليه
   /// ليعرض شاشة الدخول بدل أن تبقى الشاشات تفشل بـ401.
   Stream<void> get onSessionExpired => _sessionExpired.stream;
+
+  /// الجيل الحاليّ لربط عمليّة تمتدّ عبر عدّة طلبات بجلسة واحدة.
+  int get sessionGeneration => _tokens.generation;
 
   static BaseOptions _options(String base) => BaseOptions(
         baseUrl: base,
@@ -410,7 +416,10 @@ class ApiClient {
     final options = error.requestOptions;
     // طلبٌ له جدولة دائمة (صندوق الإرسال) يُعاد هناك بموعدٍ محفوظ يحترم
     // Retry-After — لا ثلاث إعادات فوريّة هنا تتجاهله.
-    if (options.extra[kDurableRetryExtra] == true) return false;
+    if (options.extra[kDurableRetryExtra] == true ||
+        options.extra[kDisableTransientRetryExtra] == true) {
+      return false;
+    }
     if (options.data is FormData) return false; // جسم مُستهلَك لا يُعاد إرساله
     if (_safeMethods.contains(options.method.toUpperCase())) return true;
     final key = options.headers[kIdempotencyHeader];
@@ -435,6 +444,7 @@ class ApiClient {
   /// [idempotencyKey]: للكتابات فقط، ثابت لنفس النيّة (انظر idempotency.dart).
   /// [receiveTimeout]/[sendTimeout]: لنداءات بطيئة (المستشار ≥120ث، الرفع).
   /// [authenticated]=false: لا ترويسة مصادقة ولا تحديث (الدخول، استعادة كلمة المرور).
+  /// [expectedSessionGeneration]: يُلغى الطلب إن تبدّلت الجلسة منذ بدء العمليّة.
   Future<dynamic> send(
     String method,
     String path, {
@@ -447,6 +457,7 @@ class ApiClient {
     CancelToken? cancelToken,
     String? contentType,
     bool authenticated = true,
+    int? expectedSessionGeneration,
     Map<String, Object?>? extra,
   }) async {
     try {
@@ -466,6 +477,8 @@ class ApiClient {
           contentType: contentType,
           extra: {
             ...?extra,
+            if (expectedSessionGeneration != null)
+              _kSessionGeneration: expectedSessionGeneration,
             if (!authenticated) 'skip_auth': true,
           },
         ),

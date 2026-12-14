@@ -66,6 +66,7 @@ def _default_max_attempts() -> int:
 
 
 MAX_ATTEMPTS = _default_max_attempts()
+FIELD_UPDATE_CONFLICT_CODE = "field_update_conflict"
 
 
 def should_fail(attempts: int, max_attempts: int = MAX_ATTEMPTS) -> bool:
@@ -202,16 +203,20 @@ async def get_pending_status(conn: asyncpg.Connection, *, op_id: str) -> str | N
     """يقرأ الحالة الدائمة للعمليّة في ``offline_pending_ops`` (أو None إن لم توجد).
 
     يُستخدَم عند فشل ``claim_pending`` للتمييز بين عمليّة أُنجِزت/فشلت نهائيّاً
-    (``processed``/``failed``) فتُسقَط من الطابور النشط، وبين عمليّة مُطالَبة
+    (``processed``/``failed``/``conflict``) فتُسقَط من الطابور النشط، وبين عمليّة مُطالَبة
     مؤقّتاً من عامل آخر (``processing``) فتبقى معلّقة لإعادة المحاولة.
     """
     row = await conn.fetchrow(
         """
-        SELECT status
+        SELECT CASE
+            WHEN status = 'failed' AND op_kind = 'field.update' AND last_error = $2 THEN 'conflict'
+            ELSE status
+        END AS status
         FROM offline_pending_ops
         WHERE op_id = $1::uuid
         """,
         op_id,
+        FIELD_UPDATE_CONFLICT_CODE,
     )
     if row is None:
         return None

@@ -1,0 +1,562 @@
+"""Exercise advisory deadlines at the dependency, provider and event owner boundaries."""
+
+from __future__ import annotations
+
+import asyncio
+from threading import Event
+
+import httpx
+import pytest
+from fastapi import HTTPException
+
+from services.ai_agronomist import advisor_request, main, tool_loop
+from services.ai_agronomist import ai_evidence_runtime as runtime
+from services.ai_agronomist.advisor_request import AdvisorQuery
+from services.ai_agronomist.agent_stores import (
+    AdvisorReplayCapacityFull,
+    AdvisorReservationLost,
+    ApprovalWriteUnconfirmedError,
+)
+
+pytestmark = pytest.mark.unit
+
+TENANT = "00000000-0000-0000-0000-000000000001"
+FIELD = "budget-field-1"
+
+
+@pytest.fixture
+def set_transport(monkeypatch):
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(runtime, "AGENT_TOKEN", "budget-fixture-token")
+    monkeypatch.setenv("PLATFORM_TENANT_ASSERTION_KEY", "k" * 32)
+    monkeypatch.setenv("SAHOOL_ADVISOR_ENGINE_PROPOSALS", "0")
+    monkeypatch.setattr(runtime, "_ADVISOR_REQUEST_TIMEOUT_SECONDS", 0.6, raising=False)
+    monkeypatch.setattr(runtime, "_EXTENDED_AUDIT_TIMEOUT_SECONDS", 0.3, raising=False)
+
+    def install(handler):
+        transport = httpx.MockTransport(handler)
+        monkeypatch.setattr(
+            httpx, "AsyncClient", lambda **kw: real_client(transport=transport, **kw)
+        )
+
+    return install
+
+
+_FIELD_STATE = {
+    "projection_mode": "read_only",
+    "canonical_field_state": {"schema_version": "canonical_field_state.v1", "field_id": FIELD},
+    "ai_context_pack": {
+        "field_id": FIELD,
+        "tenant_id": TENANT,
+        "ai_policy_envelope": {
+            "contract": "sahool.ai_policy_envelope",
+            "contract_version": 2,
+            "version": "v52",
+            "tenant_id": TENANT,
+            "policy_mode": "local_only",
+            "allowed_tools": [],
+            "external_llm_allowed": False,
+            "external_tts_allowed": False,
+            "ai_generation_allowed": True,
+        },
+    },
+}
+
+
+async def _query(**options):
+    return await runtime.build_evidence_response(
+        AdvisorQuery(question="ما قياسات الحقل؟", field_id=FIELD),
+        endpoint_mode="chat",
+        x_tenant_id=TENANT,
+        save_agent_tool_audit=lambda _: None,
+        save_pending_approval=lambda _: None,
+        **options,
+    )
+
+
+async def test_canonical_read_is_cancelled_before_dispatching_other_hops(set_transport):
+    paths = []
+
+    async def handler(request):
+        paths.append(request.url.path)
+        await asyncio.Future()
+
+    set_transport(handler)
+    with pytest.raises(HTTPException) as failure:
+        await asyncio.wait_for(_query(), timeout=1.5)
+    assert failure.value.status_code == 502
+    assert failure.value.detail["dependency"] == "canonical-field-state"
+    assert paths == [f"/internal/fields/{FIELD}/state"]
+
+
+async def test_keyed_request_marks_its_effects_before_the_platform_advice_event(set_transport):
+    steps = []
+
+    async def handler(request):
+        path = request.url.path
+        steps.append(path)
+        if path == f"/internal/fields/{FIELD}/state":
+            return httpx.Response(200, json=_FIELD_STATE)
+        if path == "/internal/events/ai-advice":
+            return httpx.Response(200, json={"persisted": True, "entity_id": "owner-1"})
+        return httpx.Response(200, json={"annotations": [], "edges": []})
+
+    set_transport(handler)
+    answer = await asyncio.wait_for(
+        _query(before_owner_write=lambda: steps.append("effects-phase")), timeout=1.5
+    )
+    assert answer["audit_event"]["status"] == "recorded"
+    assert steps.count("effects-phase") == steps.count("/internal/events/ai-advice") == 1
+    assert steps[-2:] == ["effects-phase", "/internal/events/ai-advice"]
+
+
+async def test_refused_effects_phase_stops_the_platform_advice_event(set_transport):
+    paths = []
+
+    async def handler(request):
+        paths.append(request.url.path)
+        if request.url.path == f"/internal/fields/{FIELD}/state":
+            return httpx.Response(200, json=_FIELD_STATE)
+        return httpx.Response(200, json={"annotations": [], "edges": []})
+
+    def reservation_lost():
+        raise RuntimeError("reservation is no longer held")
+
+    set_transport(handler)
+    with pytest.raises(RuntimeError, match="no longer held"):
+        await asyncio.wait_for(_query(before_owner_write=reservation_lost), timeout=1.5)
+    assert "/internal/events/ai-advice" not in paths
+
+
+async def test_dependency_failure_happens_before_the_effects_phase(set_transport):
+    gate_calls = []
+
+    async def handler(request):
+        await asyncio.Future()
+
+    set_transport(handler)
+    with pytest.raises(HTTPException) as failure:
+        await asyncio.wait_for(
+            _query(before_owner_write=lambda: gate_calls.append("effects-phase")), timeout=1.5
+        )
+    assert failure.value.status_code == 502
+    assert not gate_calls
+
+
+@pytest.mark.parametrize("slow_path", ["/v1/search", "/v1/chat/completions"])
+async def test_slow_dependency_uses_remaining_work_budget_and_still_gets_owner_audit(
+    monkeypatch, set_transport, slow_path
+):
+    monkeypatch.setenv("AI_GENERATION_ENABLED", "true")
+    monkeypatch.setenv("AI_PROVIDER", "local")
+    monkeypatch.delenv("OLLAMA_REQUIRED_GENERATION_DIGEST", raising=False)
+    monkeypatch.setattr(runtime, "_generation_allowed", lambda _: True)
+    paths = []
+
+    async def handler(request):
+        path = request.url.path
+        paths.append(path)
+        if path == slow_path:
+            await asyncio.Future()
+        if path == f"/internal/fields/{FIELD}/state":
+            return httpx.Response(
+                200,
+                json={
+                    "canonical_field_state": {
+                        "schema_version": "canonical_field_state.v1",
+                        "field_id": FIELD,
+                    },
+                    "ai_context_pack": {
+                        "field_id": FIELD,
+                        "tenant_id": TENANT,
+                        "ai_policy_envelope": {
+                            "contract": "sahool.ai_policy_envelope",
+                            "contract_version": 2,
+                            "version": "v52",
+                            "tenant_id": TENANT,
+                            "policy_mode": "local_only",
+                            "allowed_tools": [],
+                            "external_llm_allowed": False,
+                            "external_tts_allowed": False,
+                            "ai_generation_allowed": True,
+                        },
+                    },
+                },
+            )
+        if path == "/v1/search":
+            await asyncio.sleep(0.08)
+            return httpx.Response(200, json={"annotations": []})
+        if path == "/internal/events/ai-advice":
+            return httpx.Response(200, json={"persisted": True, "entity_id": "owner-1"})
+        pytest.fail(f"unexpected request {path}")
+
+    set_transport(handler)
+    answer = await asyncio.wait_for(_query(), timeout=1.5)
+    assert answer["mode"] == "evidence_only"
+    assert answer["audit_event"]["status"] == "recorded"
+    assert paths[:2] == [f"/internal/fields/{FIELD}/state", "/v1/search"]
+    assert paths[-1] == "/internal/events/ai-advice"
+    if slow_path == "/v1/search":
+        assert paths[2:] == ["/internal/events/ai-advice"]
+        assert answer["generation_status"] == "request_deadline_exceeded"
+        assert answer["generation_attempted_provider"] is None
+    else:
+        assert paths[2:] == ["/v1/chat/completions", "/internal/events/ai-advice"]
+        assert answer["generation_status"] == "attempted_failed"
+
+
+async def test_audit_uses_remaining_request_budget_and_does_not_retry(set_transport):
+    calls = []
+
+    async def handler(request):
+        calls.append(request.url.path)
+        await asyncio.Future()
+
+    set_transport(handler)
+    receipt = await asyncio.wait_for(
+        runtime._record_ai_advice_event(
+            tenant_id=TENANT,
+            field_id=FIELD,
+            question="ما قياسات الحقل؟",
+            evidence_ids=[],
+            confidence=None,
+            selected_imagery_date=None,
+            endpoint_mode="chat",
+            deadline=asyncio.get_running_loop().time() + 0.05,
+        ),
+        timeout=1.5,
+    )
+    assert receipt == {"status": "unconfirmed", "reason": "TimeoutError"}
+    assert calls == ["/internal/events/ai-advice"]
+
+
+@pytest.mark.parametrize("stop_mode", ["deadline", "cancel"])
+async def test_worker_settles_started_approval_and_stops_admitting_work(monkeypatch, stop_mode):
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    finished = asyncio.Event()
+    release = Event()
+    approvals, audits = [], []
+    settled = []
+    run_tools = tool_loop.run_tool_calls
+
+    def retain_worker_receipt(*args, **kwargs):
+        receipt = run_tools(*args, **kwargs)
+        settled.append(receipt)
+        loop.call_soon_threadsafe(finished.set)
+        return receipt
+
+    monkeypatch.setattr(tool_loop, "run_tool_calls", retain_worker_receipt)
+
+    def save_approval(approval):
+        approvals.append(approval)
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(timeout=2.0)
+
+    deadline = loop.time() + (0.25 if stop_mode == "deadline" else 5.0)
+    worker = asyncio.create_task(
+        tool_loop.run_tool_calls_in_thread(
+            [
+                {
+                    "id": f"save-{i}",
+                    "tool": "save_detected_boundary",
+                    "params": {"field_id": FIELD, "proposal_id": f"proposal-{i}"},
+                }
+                for i in (1, 2)
+            ],
+            deadline=deadline,
+            allowed_capabilities=["can_manage_field_boundaries"],
+            fetcher=None,
+            tenant_id=TENANT,
+            actor="fixture-user",
+            timestamp="2026-12-11T12:00:00Z",
+            approval_saver=save_approval,
+            audit_saver=audits.append,
+        )
+    )
+    try:
+        await asyncio.wait_for(started.wait(), timeout=1.0)
+        if stop_mode == "deadline":
+            await asyncio.sleep(max(0.0, deadline - loop.time()) + 0.02)
+            assert not worker.done()
+        else:
+            worker.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await worker
+    finally:
+        release.set()
+    await asyncio.wait_for(finished.wait(), timeout=1.0)
+    (result,) = settled
+    if stop_mode == "deadline":
+        assert await asyncio.wait_for(worker, timeout=1.0) is result
+    assert result["truncated"] is True
+    assert [item["tool_call_id"] for item in result["tool_calls"]] == ["save-1"]
+    assert result["pending_approvals"] == approvals and len(approvals) == 1
+    assert len(audits) == 1 and audits[0]["outcome"] == "pending_approval"
+
+
+class RecordingReplayStore:
+    """Observe the replay boundary without depending on the Redis implementation."""
+
+    def __init__(self):
+        self.opened = []
+        self.completed = []
+        self.released = []
+
+    def binding(self, *_):
+        return "request-key", "digest"
+
+    def claim(self, *_):
+        return None, "reservation-token"
+
+    def begin_effects(self, *claim):
+        self.opened.append(claim)
+
+    def complete(self, *args, settlement_confirmed):
+        self.completed.append((args, settlement_confirmed))
+
+    def release(self, *claim):
+        self.released.append(claim)
+
+
+@pytest.fixture
+def keyed_replay(monkeypatch):
+    replay = RecordingReplayStore()
+
+    async def reauthorize(**_):
+        return None
+
+    monkeypatch.setattr(advisor_request, "authorize_advisor_replay", reauthorize)
+    monkeypatch.setattr(main, "_ADVISOR_REQUEST_STORE", replay)
+    return replay
+
+
+async def _keyed_query():
+    return await main._build_evidence_response(
+        AdvisorQuery(question="ما قياسات الحقل؟", field_id=FIELD),
+        endpoint_mode="chat",
+        x_tenant_id=TENANT,
+        x_user_id="farmer-1",
+        replay_keys=["advice-once"],
+    )
+
+
+@pytest.mark.parametrize(
+    ("code", "receipt", "settled"),
+    [
+        (200, {"persisted": True}, True),
+        (200, {"persisted": False}, True),
+        (200, {"ok": True}, False),
+        (200, {"persisted": True, "soil_sampling_plans": {"stored": 0, "error": "timeout"}}, False),
+        (403, {}, True),
+        (502, {}, False),
+        (503, {}, False),
+    ],
+)
+async def test_platform_receipt_controls_replay_settlement(
+    keyed_replay, set_transport, code, receipt, settled
+):
+    async def handler(request):
+        if request.url.path == f"/internal/fields/{FIELD}/state":
+            assert request.url.params["projection_read_only"] == "true"
+            assert request.url.params["engine_proposals"] == "true"
+            return httpx.Response(200, json=_FIELD_STATE)
+        if request.url.path == "/internal/events/ai-advice":
+            assert len(keyed_replay.opened) == 1
+            return httpx.Response(code, json=receipt)
+        return httpx.Response(200, json={"annotations": [], "edges": []})
+
+    set_transport(handler)
+    result = await _keyed_query()
+
+    assert result["status"] == "ok"
+    assert keyed_replay.completed == [
+        (("request-key", "digest", "reservation-token", result), settled)
+    ]
+    assert not keyed_replay.released
+
+
+async def test_skipped_platform_event_does_not_open_the_effects_gate(
+    keyed_replay, set_transport, monkeypatch
+):
+    async def handler(request):
+        if request.url.path == "/internal/events/ai-advice":
+            pytest.fail("the owner should not get an advice event")
+        return httpx.Response(200, json={"annotations": [], "edges": []})
+
+    set_transport(handler)
+    monkeypatch.delenv("PLATFORM_TENANT_ASSERTION_KEY", raising=False)
+    monkeypatch.setattr(runtime, "_fetch_canonical_field_state", _mock_field_state)
+
+    result = await _keyed_query()
+
+    assert result["audit_event"]["status"] == "skipped"
+    assert not keyed_replay.opened
+    assert keyed_replay.completed[0][1] is True
+
+
+async def _mock_field_state(*_, **__):
+    return _FIELD_STATE
+
+
+async def test_suppressed_approval_error_keeps_the_request_unsettled(keyed_replay, monkeypatch):
+    entered = []
+
+    def uncertain_save(record):
+        entered.append(record)
+        raise ApprovalWriteUnconfirmedError(record["id"])
+
+    async def run_with_lost_receipt(_request, *, save_pending_approval, **_):
+        try:
+            await asyncio.to_thread(save_pending_approval, {"id": "approval-1"})
+        except ApprovalWriteUnconfirmedError:
+            # Generation can return evidence without the tool result when it falls back.
+            return {"status": "ok", "audit_event": {"status": "recorded"}, "tool_calls": []}
+        pytest.fail("an unconfirmed approval must raise")
+
+    monkeypatch.setattr(main, "_save_pending_approval", uncertain_save)
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", run_with_lost_receipt)
+
+    result = await _keyed_query()
+
+    assert entered and result["tool_calls"] == []
+    assert keyed_replay.completed == [
+        (("request-key", "digest", "reservation-token", result), False)
+    ]
+    assert not keyed_replay.released
+
+
+async def test_keyed_completion_with_a_write_still_in_flight_is_unsettled(
+    keyed_replay, monkeypatch
+):
+    started = asyncio.Event()
+    release = Event()
+    loop = asyncio.get_running_loop()
+    tasks = []
+
+    def save(_):
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(timeout=2.0)
+
+    async def run_with_background_write(_request, *, save_agent_tool_audit, **_):
+        tasks.append(asyncio.create_task(asyncio.to_thread(save_agent_tool_audit, {})))
+        await asyncio.wait_for(started.wait(), timeout=1.0)
+        return {"status": "ok", "audit_event": {"status": "recorded"}}
+
+    monkeypatch.setattr(main, "_save_agent_tool_audit", save)
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", run_with_background_write)
+
+    try:
+        result = await _keyed_query()
+        assert keyed_replay.completed == [
+            (("request-key", "digest", "reservation-token", result), False)
+        ]
+    finally:
+        release.set()
+        await asyncio.gather(*tasks)
+
+
+async def test_late_worker_cannot_open_effects_after_pre_effect_failure(keyed_replay, monkeypatch):
+    worker_started = asyncio.Event()
+    release_worker = Event()
+    loop = asyncio.get_running_loop()
+    tasks = []
+    writes = []
+
+    async def fail_before_write(_request, *, save_agent_tool_audit, **_):
+        def late_write():
+            loop.call_soon_threadsafe(worker_started.set)
+            assert release_worker.wait(timeout=2.0)
+            save_agent_tool_audit({})
+
+        tasks.append(asyncio.create_task(asyncio.to_thread(late_write)))
+        await asyncio.wait_for(worker_started.wait(), timeout=1.0)
+        raise HTTPException(502, "dependency_unavailable")
+
+    monkeypatch.setattr(main, "_save_agent_tool_audit", writes.append)
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", fail_before_write)
+    try:
+        with pytest.raises(HTTPException) as failure:
+            await _keyed_query()
+        assert failure.value.status_code == 502
+        assert keyed_replay.released == [("request-key", "digest", "reservation-token")]
+    finally:
+        release_worker.set()
+        outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+
+    assert len(outcomes) == 1 and isinstance(outcomes[0], AdvisorReservationLost)
+    assert not writes and not keyed_replay.opened
+
+
+async def test_replay_capacity_refusal_does_not_run_the_advisor(keyed_replay, monkeypatch):
+    def refuse(*_):
+        raise AdvisorReplayCapacityFull("capacity fixture")
+
+    async def run(*_, **__):
+        pytest.fail("a request without a reservation must not run")
+
+    monkeypatch.setattr(keyed_replay, "claim", refuse)
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", run)
+
+    with pytest.raises(HTTPException) as failure:
+        await _keyed_query()
+
+    assert failure.value.status_code == 503
+    assert failure.value.detail == "advisor_idempotency_capacity_exhausted"
+
+
+@pytest.mark.parametrize(
+    "owner_payload",
+    [
+        {"engine_proposals": {"status": "disabled"}},
+        {key: value for key, value in _FIELD_STATE.items() if key != "projection_mode"},
+        {**_FIELD_STATE, "projection_mode": "persisted"},
+    ],
+)
+async def test_keyed_context_requires_owner_read_only_receipt(
+    keyed_replay, set_transport, owner_payload
+):
+    paths = []
+
+    async def handler(request):
+        paths.append(request.url.path)
+        assert request.url.path == f"/internal/fields/{FIELD}/state"
+        assert request.url.params["projection_read_only"] == "true"
+        assert request.url.params["engine_proposals"] == "true"
+        return httpx.Response(200, json=owner_payload)
+
+    set_transport(handler)
+
+    with pytest.raises(HTTPException) as unavailable:
+        await _keyed_query()
+
+    assert unavailable.value.status_code == 503
+    assert unavailable.value.detail == "advisor_read_only_projection_unavailable"
+    assert paths == [f"/internal/fields/{FIELD}/state"]
+    assert not keyed_replay.opened and not keyed_replay.completed
+    assert keyed_replay.released == [("request-key", "digest", "reservation-token")]
+
+
+async def test_unconfirmed_effects_transition_blocks_owner_write(
+    keyed_replay, set_transport, monkeypatch
+):
+    def unconfirmed(*_):
+        raise RuntimeError("effects commit acknowledgement unavailable")
+
+    async def handler(request):
+        if request.url.path == f"/internal/fields/{FIELD}/state":
+            return httpx.Response(200, json=_FIELD_STATE)
+        if request.url.path == "/internal/events/ai-advice":
+            pytest.fail("the owner write cannot start without a confirmed reservation")
+        return httpx.Response(200, json={"annotations": [], "edges": []})
+
+    set_transport(handler)
+    monkeypatch.setattr(keyed_replay, "begin_effects", unconfirmed)
+
+    with pytest.raises(HTTPException) as unavailable:
+        await _keyed_query()
+
+    assert unavailable.value.status_code == 503
+    assert unavailable.value.detail == "advisor_idempotency_store_unavailable"
+    assert keyed_replay.released == [("request-key", "digest", "reservation-token")]
+    assert not keyed_replay.completed

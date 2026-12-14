@@ -427,7 +427,7 @@ services:
       redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
       --user default off resetpass resetkeys resetchannels -@all
       --user sahool-redis-admin on ">${REDIS_PASSWORD:?REDIS_PASSWORD required}" ~* "&*" +@all
-      --user sahool-platform on ">${REDIS_PLATFORM_PASSWORD:?REDIS_PLATFORM_PASSWORD required}" resetkeys resetchannels -@all +ping +get +setex +incr +incrby +expire +ttl ~sahool:ratelimit:* ~sahool:weather:tile:* ~sahool:weather:rate:*
+      --user sahool-platform on ">${REDIS_PLATFORM_PASSWORD:?REDIS_PLATFORM_PASSWORD required}" resetkeys resetchannels -@all +ping +get +setex +incr +incrby +expire +ttl +multi +exec +unwatch ~sahool:ratelimit:* ~sahool:weather:tile:* ~sahool:weather:rate:* "(+set +watch +get +del ~sahool:scheduler:period:*)"
       --user sahool-tts-service on ">${REDIS_TTS_PASSWORD:?REDIS_TTS_PASSWORD required}" resetkeys resetchannels -@all +ping +select +get +setex ~sahool:tts:*
       --user sahool-video-processor on ">${REDIS_VIDEO_PROCESSOR_PASSWORD:?REDIS_VIDEO_PROCESSOR_PASSWORD required}" resetkeys resetchannels -@all +ping +select
       --user sahool-weather-service on ">${REDIS_WEATHER_PASSWORD:?REDIS_WEATHER_PASSWORD required}" resetkeys resetchannels -@all +ping +select +get +setex +ttl ~sahool:weather:fresh:* ~sahool:weather:stale:*
@@ -455,7 +455,8 @@ services:
   sahool-redis-state:
     # حزمة 72 ساعة (ST-P1-04/Redis): حالة أمنيّة (denylist/reset/MFA/lockout)
     # منفصلة عن الكاش — noeviction + AOF؛ الطرد هنا كان يمحو مفاتيح أمنيّة.
-    image: redis:7-alpine
+    # Redis 8.4.10 replays AOF transactions with the default ACL user disabled.
+    image: redis:8.4.10-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
     mem_limit: 384m
     security_opt:
     - no-new-privileges:true
@@ -472,7 +473,7 @@ services:
       --user sahool-platform-denylist on ">${REDIS_PLATFORM_DENYLIST_PASSWORD:?REDIS_PLATFORM_DENYLIST_PASSWORD required}" resetkeys resetchannels -@all +ping +exists +setex ~sahool:jti:revoked:* "(+get %R~sahool:user:token_floor:*)"
       --user sahool-actuator-service-denylist on ">${REDIS_ACTUATOR_DENYLIST_PASSWORD:?REDIS_ACTUATOR_DENYLIST_PASSWORD required}" resetkeys resetchannels -@all +ping +exists ~sahool:jti:revoked:* "(+get %R~sahool:user:token_floor:*)"
       --user sahool-guardrails-engine on ">${REDIS_GUARDRAILS_PASSWORD:?REDIS_GUARDRAILS_PASSWORD required}" resetkeys resetchannels -@all +ping
-      --user sahool-ai-agronomist on ">${REDIS_AI_AGRONOMIST_PASSWORD:?REDIS_AI_AGRONOMIST_PASSWORD required}" resetkeys resetchannels -@all +ping +get +set +sadd +srem +smembers +rpush +lrange +ltrim +watch +multi +exec +unwatch ~sahool:agent:approval:* ~sahool:agent:approvals:pending ~sahool:agent:audit
+      --user sahool-ai-agronomist on ">${REDIS_AI_AGRONOMIST_PASSWORD:?REDIS_AI_AGRONOMIST_PASSWORD required}" resetkeys resetchannels -@all +ping +get +set +sadd +srem +smembers +rpush +lrange +ltrim +watch +multi +exec +unwatch +waitaof ~sahool:agent:approval:* ~sahool:agent:approvals:pending ~sahool:agent:audit ~sahool:agent:request:*
     volumes:
     - redis-state-data:/data
     networks:
@@ -652,12 +653,10 @@ services:
     # sahool-ollama هو `ollama list` — ينجح وفي Ollama صفرُ نماذج. فأقلع qdrant-seed (restart: no)
     # قبل أيّ نموذج وبقيت Qdrant بصفر مجموعات (والبذرُ يخرج بـ1 على 404 أوّلِ تضمين — مقيسٌ على
     # Ollama بلا نماذج)، وسحبَ local-ai-rag النماذجَ بنفسه ثمّ استسلم؛ فأعاد rag-retrieval 503
-    # وai-agronomist 502 وDocker يُظهرها كلَّها healthy. هذه المهمّةُ مالكةُ السحب: تنتظر الـAPI، تسحب الغائبَ من النموذجين
-    # أدناه بإعادةٍ محدودة، تُثبِت أنّ نموذجَ التضمين يُضمِّن (البُعدُ يُقاس ويُطبَع)، وتخرج بـ0 — أو
-    # بسببٍ مُسمّى فلا يُقلِع مستهلكوها (service_completed_successfully): فشلٌ عند up لا خُضرةٌ فوق 503.
-    # الأسماءُ حرفيّةٌ بقصد: عقدُ التضمين المحكوم (docs/architecture/rag_embedding_contract.json)
-    # ونموذجُ التوليد الذي يقرؤه local-ai-rag وai-agronomist؛ تطابقُها مع كلّ مستهلكٍ يفرضه
-    # tests_v9/test_ai_chain_model_provisioning_contract.py. المنطق: scripts/ollama/provision_models.py.
+    # وai-agronomist 502 وDocker يُظهرها كلَّها healthy. تهيّئ هذه المهمة التضمين وتثبت بُعده
+    # قبل إقلاع قارئَي RAG والبذّار. يوفّر local-ai-rag نموذج التوليد القديم في تهيئته الخلفية.
+    # يتبع البذّار والقارئان عقد التضمين القائم في docs/architecture/rag_embedding_contract.json.
+    # شاهد التطابق في tests_v9/test_ollama_model_provisioning.py.
     image: python:3.11-slim-bookworm
     mem_limit: 128m
     security_opt:
@@ -666,8 +665,9 @@ services:
     logging: *id001
     environment:
       OLLAMA_BASE_URL: http://sahool-ollama:11434
+      OLLAMA_PROVISION_SCOPE: embedding
       OLLAMA_REQUIRED_EMBED_MODEL: nomic-embed-text
-      OLLAMA_REQUIRED_GENERATION_MODEL: llama3.2:3b
+      OLLAMA_REQUIRED_EMBED_DIGEST: ${OLLAMA_REQUIRED_EMBED_DIGEST:-}
     entrypoint:
     - python
     - /provision_ollama_models.py
@@ -937,7 +937,7 @@ services:
       REDIS_URL: redis://sahool-platform:${REDIS_PLATFORM_PASSWORD:?REDIS_PLATFORM_PASSWORD required}@sahool-redis:6379/0
       # JWT-REVOCATION-WRITTEN-AND-READ-ON-DIFFERENT-REDIS-SERVERS-01: قائمةُ الإبطال على خادم auth نفسه
       # (`sahool-redis-state`، حيث يكتب `sahool:jti:revoked:*`)، لا على الكاش أعلاه؛ مستخدمُها لا يملك
-      # إلّا PING/EXISTS/SETEX على ذلك النمط (redis_acl_matrix.json). `REDIS_URL` يبقى لحدّ المعدّل والطقس.
+      # إلّا PING/EXISTS/SETEX على ذلك النمط (redis_acl_matrix.json). `REDIS_URL` يبقى لحدّ المعدّل والطقس وحجز فترات المجدوِل.
       DENYLIST_REDIS_URL: redis://sahool-platform-denylist:${REDIS_PLATFORM_DENYLIST_PASSWORD:?REDIS_PLATFORM_DENYLIST_PASSWORD required}@sahool-redis-state:6379/0
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       RASTER_SERVICE_URL: ${RASTER_SERVICE_URL:-http://sahool-raster-service:8001}
@@ -995,6 +995,7 @@ services:
       AI_PROVIDER: ${AI_PROVIDER:-local}
       AI_MODEL: ${AI_MODEL:-}
       AI_MODELS: ${AI_MODELS:-}
+      LOCAL_LLM_MODEL: ${LOCAL_LLM_MODEL:-llama3.2:3b}
       AI_GENERATION_ENABLED: ${AI_GENERATION_ENABLED:-false}
       AI_GENERATION_TIMEOUT_SECONDS: ${AI_GENERATION_TIMEOUT_SECONDS:-60}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://sahool-ollama:11434}
@@ -1447,6 +1448,12 @@ services:
       # Gateway-only task/inspection routes (fm_gateway.py): nginx injects this token as
       # X-Field-Tasks-Token after auth_request. Empty ⇒ those routes answer 503.
       FIELD_TASKS_SERVICE_TOKEN: ${FIELD_TASKS_SERVICE_TOKEN:-}
+      # The advisor handoff is confined to this opt-in draft contract.
+      SCOUTING_DRAFTS_ENABLED: ${SCOUTING_DRAFTS_ENABLED:-0}
+      SCOUTING_DRAFT_SIGNING_KEY: ${SCOUTING_DRAFT_SIGNING_KEY:-}
+      SCOUTING_DRAFT_AUTH_URL: http://sahool-auth:8000
+      SCOUTING_DRAFT_PLATFORM_URL: http://sahool-platform:8000
+      SCOUTING_DRAFT_ADVISOR_URL: http://sahool-ai-agronomist:8000
       # Field-management owns the reviewed assessment/outbox; flags stay off by default.
       FM_SCOUTING_VERIFICATION_ENABLED: ${FM_SCOUTING_VERIFICATION_ENABLED:-0}
       VEGETATION_VERIFICATION_URL: ${VEGETATION_VERIFICATION_URL:-http://sahool-vegetation-analysis:8000}
@@ -2500,13 +2507,16 @@ services:
       KNOWLEDGE_GRAPH_URL: http://sahool-knowledge-graph:8000
       PLATFORM_URL: http://sahool-platform:8000
       GUARDRAILS_URL: http://sahool-guardrails-engine:8000
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://sahool-otel-collector:4318}
       AI_PROVIDER: ${AI_PROVIDER:-local}
       AI_MODEL: ${AI_MODEL:-}
       AI_MODELS: ${AI_MODELS:-}
+      LOCAL_LLM_MODEL: ${LOCAL_LLM_MODEL:-llama3.2:3b}
       AI_GENERATION_ENABLED: ${AI_GENERATION_ENABLED:-false}
       AI_GENERATION_TIMEOUT_SECONDS: ${AI_GENERATION_TIMEOUT_SECONDS:-60}
       AI_GENERATION_PRELOAD_RETRY_DELAYS: ${AI_GENERATION_PRELOAD_RETRY_DELAYS:-15,60,300}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://sahool-ollama:11434}
+      OLLAMA_REQUIRED_GENERATION_DIGEST: ${OLLAMA_REQUIRED_GENERATION_DIGEST:-}
       VLLM_BASE_URL: ${VLLM_BASE_URL:-http://sahool-vllm-jais:8000/v1}
       VLLM_API_KEY: ${VLLM_API_KEY:-}
       VLLM_MODEL: ${VLLM_MODEL:-jais-natural-farmer}
@@ -2525,6 +2535,10 @@ services:
       SAHOOL_AGENT_STORE_BACKEND: ${SAHOOL_AGENT_STORE_BACKEND:-redis}
       SAHOOL_ALLOW_INMEMORY_AGENT_STORE: ${SAHOOL_ALLOW_INMEMORY_AGENT_STORE:-false}
       SAHOOL_AGENT_REDIS_URL: ${SAHOOL_AGENT_REDIS_URL:-redis://sahool-ai-agronomist:${REDIS_AI_AGRONOMIST_PASSWORD:?REDIS_AI_AGRONOMIST_PASSWORD required}@sahool-redis-state:6379/0}
+      SCOUTING_DRAFTS_ENABLED: ${SCOUTING_DRAFTS_ENABLED:-0}
+      SCOUTING_DRAFT_SIGNING_KEY: ${SCOUTING_DRAFT_SIGNING_KEY:-}
+      SCOUTING_DRAFT_AUTH_URL: http://sahool-auth:8000
+      SCOUTING_DRAFT_FIELD_OWNER_URL: http://sahool-field-management:8000
     depends_on:
       sahool-rag-retrieval:
         condition: service_healthy
@@ -2566,10 +2580,10 @@ services:
       QDRANT_PORT: 6333
       QDRANT_API_KEY: ${QDRANT_API_KEY:?QDRANT_API_KEY required}
       COLLECTION_NAME: ${QDRANT_COLLECTION:-sahool_agri_kb}
-      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://sahool-ollama:11434}
-      EMBED_MODEL: ${EMBED_MODEL:-nomic-embed-text}
-      EMBEDDING_URL: ${OLLAMA_BASE_URL:-http://sahool-ollama:11434}/api/embeddings
-      EMBEDDING_MODEL: ${EMBED_MODEL:-nomic-embed-text}
+      OLLAMA_BASE_URL: http://sahool-ollama:11434
+      EMBED_MODEL: nomic-embed-text
+      EMBEDDING_URL: http://sahool-ollama:11434/api/embeddings
+      EMBEDDING_MODEL: nomic-embed-text
       QDRANT_SEED_TENANT_ID: ${QDRANT_SEED_TENANT_ID:-__seed_quarantine__}
       QDRANT_SEED_REVISION: ${QDRANT_SEED_REVISION:-yemen-reference-v1}
       QDRANT_SEED_PROVENANCE_FILE: ${QDRANT_SEED_PROVENANCE_FILE:-}

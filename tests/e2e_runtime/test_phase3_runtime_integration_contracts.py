@@ -50,21 +50,28 @@ def test_ai_agronomist_is_evidence_only_and_audited() -> None:
 
 def test_platform_has_internal_ai_advice_event_endpoint() -> None:
     src = read("services/sahool-platform/api/routers/internal_service.py")
-    assert '@router.post("/internal/events/ai-advice")' in src
-    assert "AI_SUGGESTION" in src
-    assert "_require_service_token" in src
-    # المرساةُ قُلِبت لا حُذِفت. كان هذا السطرُ يؤكّد وجودَ `tenant_connection_for` —
-    # **دالّةٍ لا وجودَ لها في `api/main.py` أصلاً**. أي أنّ الاختبارَ كان يحرس العطلَ
-    # نفسَه: كلُّ نداءٍ للمسار يرفع `AttributeError` يبتلعه `except Exception` ويصير
-    # ٥٠٣ «القاعدة غير متاحة». والنيّةُ المقصودة — أن تُفتَح المعاملةُ في سياق
-    # مستأجِرٍ لا على اتّصالٍ خام — تبقى مُقاسةً، وتُقاس الآن على ما هو **موجود**.
-    # ARCH-02: the router no longer imports ``api.main``; the same helper is read from its
-    # owner module, and the nonexistent ``tenant_connection_for`` stays absent as a call.
-    assert "platform_runtime.tenant_connection(_ServiceUser(" in src
-    assert "tenant_connection_for(" not in src, (
-        "no such helper exists: the call would fail at request time, not at import"
+    module = ast.parse(src)
+    endpoint = next(
+        node
+        for node in module.body
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "internal_ai_advice_event"
     )
-    assert "_ServiceUser(" in src
+    body = ast.unparse(endpoint)
+    assert "router.post('/internal/events/ai-advice')" in body
+    assert "Depends(_require_service_token)" in body
+    assert "'AI_SUGGESTION'" in body
+    signed_tenant = (
+        "await asyncio.to_thread(verify_platform_internal_tenant, request, req.tenant_id)"
+    )
+    request_actor = "actor = await asyncio.to_thread(_internal_actor, request, req.tenant_id,"
+    transaction = "platform_runtime.tenant_connection(actor)"
+    field_access = "await _check_field_access(conn, actor, req.field_id)"
+    event_write = "await platform_runtime._emit_domain_event("
+    # The signed tenant and resolved caller must scope the transaction and authorize the field.
+    assert body.index(signed_tenant) < body.index(request_actor) < body.index(transaction)
+    assert "require_field_access=bool(req.field_id)" in body
+    assert body.index(transaction) < body.index(field_access) < body.index(event_write)
+    assert "tenant_connection_for(" not in ast.unparse(module)
 
 
 def test_runtime_scripts_are_present_and_safe() -> None:

@@ -1,4 +1,4 @@
-// تدفّق الاستيراد: مضلّع لكلّ طلب، مفتاح ثابت لكلّ مضلّع، الثقوب لا تُرسَل، والفاشل
+// تدفّق الاستيراد: مضلّع بكلّ حلقاته لكلّ طلب، مفتاح ثابت لكلّ مضلّع، والفاشل
 // يُعاد بمفتاحه ولا يُعاد الناجح.
 import 'dart:convert';
 
@@ -34,14 +34,10 @@ void main() {
   tearDown(() => cubit.close());
 
   test(
-    'one request per selected polygon, each with its own key; holes dropped',
+    'one request per selected polygon, each with its own key and full rings',
     () async {
       cubit.parse(featureCollection());
       expect(cubit.state.rows, hasLength(3));
-      expect(
-        cubit.state.rows.first.issues.map((i) => i.code),
-        contains('holes_dropped'),
-      );
       cubit.toggle(2, false); // keep 2 of 3
       await cubit.submit();
 
@@ -57,11 +53,106 @@ void main() {
       expect(body['boundary_metadata']['source'], 'geojson_file');
       final sent = jsonDecode(body['content'] as String) as Map;
       expect(sent['type'], 'Polygon');
-      expect((sent['coordinates'] as List), hasLength(1)); // outer ring only
+      expect(sent['coordinates'], [square, hole]);
+      expect(
+        cubit.state.rows.first.areaHa,
+        lessThan(cubit.state.rows[1].areaHa),
+      );
       expect(cubit.state.createdCount, 2);
       expect(cubit.state.allDone, isTrue);
     },
   );
+
+  test('KML import preserves all inner rings and records its source', () async {
+    const additionalHole = [
+      [44.2007, 15.3507],
+      [44.2007, 15.3508],
+      [44.2008, 15.3508],
+      [44.2008, 15.3507],
+      [44.2007, 15.3507],
+    ];
+    final document = kmlDoc(prefix: 'kml:').replaceFirst(
+      '</kml:innerBoundaryIs>',
+      '<kml:LinearRing><kml:coordinates>${coords(additionalHole)}'
+          '</kml:coordinates></kml:LinearRing></kml:innerBoundaryIs>',
+    );
+    cubit.parse(document);
+    cubit.toggle(1, false);
+    cubit.toggle(2, false);
+    await cubit.submit();
+
+    final body = adapter.requests.single.data as Map;
+    expect(body['boundary_metadata']['source'], 'kml_file');
+    final sent = jsonDecode(body['content'] as String) as Map;
+    expect(sent['coordinates'], [square, hole, additionalHole]);
+  });
+
+  test(
+    'a malformed GeoJSON hole blocks saving instead of filling it',
+    () async {
+      cubit.parse(polygonJson([square, hole.take(2).toList()]));
+      final row = cubit.state.rows.single;
+      expect(row.blocked, isTrue);
+      expect(
+        row.issues.any((issue) => issue.messageAr.contains('حلقة داخليّة')),
+        isTrue,
+      );
+      await cubit.submit();
+      expect(adapter.requests, isEmpty);
+    },
+  );
+
+  test('a malformed KML hole blocks its polygon only', () async {
+    final document = kmlDoc();
+    for (final malformed in [
+      document.replaceFirst(coords(hole), '44.2003,15.3503,0 invalid'),
+      document.replaceFirst(
+        RegExp('<innerBoundaryIs>.*?</innerBoundaryIs>', dotAll: true),
+        '<innerBoundaryIs/>',
+      ),
+    ]) {
+      cubit.parse(malformed);
+      expect(cubit.state.rows.first.blocked, isTrue);
+      expect(cubit.state.selectedCount, 2);
+    }
+    await cubit.submit();
+
+    expect(adapter.requests, hasLength(2));
+    for (final request in adapter.requests) {
+      final body = request.data as Map;
+      final sent = jsonDecode(body['content'] as String) as Map;
+      expect(sent['coordinates'], isNot([square]));
+    }
+  });
+
+  test('an empty KML coordinate sibling cannot silently drop a hole', () async {
+    final document = kmlDoc(prefix: 'kml:');
+    const emptyCoordinates =
+        '<kml:LinearRing><kml:coordinates id="empty" /></kml:LinearRing>';
+    for (final malformed in [
+      document.replaceFirst(
+        '</kml:innerBoundaryIs>',
+        '$emptyCoordinates</kml:innerBoundaryIs>',
+      ),
+      document.replaceFirst(
+        '<kml:innerBoundaryIs>',
+        '<kml:innerBoundaryIs>$emptyCoordinates',
+      ),
+    ]) {
+      cubit.parse(malformed);
+      expect(cubit.state.rows.first.blocked, isTrue);
+      expect(cubit.state.selectedCount, 2);
+    }
+    await cubit.submit();
+    expect(adapter.requests, hasLength(2));
+  });
+
+  test('a hole outside the polygon blocks saving', () async {
+    cubit.parse(polygonJson([square, square2]));
+    expect(cubit.state.rows.single.blocked, isTrue);
+    await cubit.submit();
+    expect(adapter.requests, isEmpty);
+  });
 
   test(
     'each created field is announced so a kept-alive list reloads',

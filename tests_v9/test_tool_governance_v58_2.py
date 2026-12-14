@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import math
 import sys
 from pathlib import Path
 
@@ -112,6 +113,102 @@ def test_sanitize_never_raises_on_non_dict():
     out = G.sanitize_tool_result("not-a-dict")  # type: ignore[arg-type]
     assert out["outcome"] == "sanitized_non_dict_result"
     assert out["_sanitized"] is True
+
+
+_ZONE_RING = [[44.0, 15.0], [45.0, 15.0], [45.0, 16.0], [44.0, 15.0]]
+
+
+@pytest.mark.parametrize(
+    ("tool", "zones", "kind", "coordinates"),
+    [
+        ("generate_productivity_zones", "productivity_zones", "Polygon", [_ZONE_RING]),
+        ("generate_vra_prescription", "prescription_zones", "MultiPolygon", [[_ZONE_RING]]),
+    ],
+)
+def test_sanitize_preserves_numeric_zone_polygons_only_at_known_paths(
+    tool, zones, kind, coordinates
+):
+    geometry = {"type": kind, "coordinates": coordinates}
+    source = geometry | {"untrusted_extra": "<script>drop</script>"}
+    data = {
+        zones: [{"geometry": source, "note": "<b>kept</b>", "rate": 42.0}],
+        "other": {zones: [{"geometry": source}]},
+    }
+    out = G.sanitize_tool_result({"tool": tool, "outcome": "executed", "data": data})
+    assert out["data"][zones][0] == {"geometry": geometry, "note": "kept", "rate": 42.0}
+    assert "[truncated-depth]" in str(out["data"]["other"])
+    generic = G.sanitize_tool_result(
+        {"tool": "get_field_state", "outcome": "executed", "data": data}
+    )
+    assert "[truncated-depth]" in str(generic["data"][zones][0]["geometry"])
+
+
+@pytest.mark.parametrize(
+    "coordinates",
+    [
+        [[*_ZONE_RING[:-1], [float("nan"), 15.0]]],
+        [[*_ZONE_RING[:-1], ["44", 15.0]]],
+        [[*_ZONE_RING[:-1], [44, False]]],
+        [[*_ZONE_RING[:-1], [44, 99]]],
+        [[*_ZONE_RING[:-1], [44, 16]]],
+        [[*_ZONE_RING, *([_ZONE_RING[0]] * 200)]],
+    ],
+)
+def test_sanitize_marks_malformed_or_oversized_zone_polygons_omitted(coordinates):
+    geometry = {"type": "Polygon", "coordinates": coordinates}
+    out = G.sanitize_tool_result(
+        {
+            "tool": "generate_productivity_zones",
+            "data": {"productivity_zones": [{"geometry": geometry, "zone_id": "pz-1"}]},
+        }
+    )
+    assert out["data"]["productivity_zones"] == [
+        {
+            "geometry": None,
+            "geometry_omitted_reason": "invalid_or_oversized_polygon",
+            "zone_id": "pz-1",
+        }
+    ]
+
+
+def test_sanitize_preserved_zone_geometry_uses_the_same_result_byte_cap():
+    out = G.sanitize_tool_result(
+        {
+            "tool": "generate_productivity_zones",
+            "data": {
+                "productivity_zones": [
+                    {
+                        "geometry": {"type": "Polygon", "coordinates": [_ZONE_RING]},
+                        "note": "x" * 8000,
+                    }
+                ]
+            },
+        }
+    )
+    assert out["data"] == "[omitted:result_too_large]"
+
+
+def test_wide_vra_geometry_uses_result_budget_without_losing_rates_or_evidence():
+    polygons = []
+    for center in (44.410, 44.440):
+        ring = [
+            [center + 0.01 * math.cos(angle), 16.450 + 0.01 * math.sin(angle)]
+            for angle in (i * math.tau / 99 for i in range(99))
+        ]
+        polygons.append([[*ring, ring[0]]])
+    geometry = {"type": "MultiPolygon", "coordinates": polygons}
+    evidence = {"evidence_level": "lab_supported", "rate": 42.0, "zone_id": "pz-1"}
+    result = G.sanitize_tool_result(
+        {
+            "tool": "generate_vra_prescription",
+            "data": {"prescription_zones": [evidence | {"geometry": geometry, "note": "x" * 600}]},
+        }
+    )
+    assert result["data"]["prescription_zones"][0] == evidence | {
+        "geometry": None,
+        "geometry_omitted_reason": "result_budget",
+        "note": "x" * 600,
+    }
 
 
 # ── العقد: كلّ أداة مُعدِّلة تتطلّب موافقة ─────────────────────────────────────

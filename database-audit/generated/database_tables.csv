@@ -121,7 +121,7 @@ field_lifecycle_transitions,v10_command_store_lifecycle.sql,12,False,True,True,1
 field_state,v53_field_state_projection.sql,57,True,True,True,2,True,False,3,2
 field_state_snapshots,v60_event_snapshots.sql,65,True,False,False,0,False,True,1,1
 field_submissions,v204_field_forms.sql,209,True,True,True,1,True,False,1,1
-field_tasks,v9_new_tables.sql,3,True,False,False,2,True,True,15,5
+field_tasks,v9_new_tables.sql,3,True,False,False,2,True,True,16,5
 field_weather_overlay,v74_weather_intelligence.sql,79,True,False,False,0,False,True,1,0
 fields,v9_foundation.sql,1,True,False,False,2,True,True,89,13
 geometry_editing_sessions,v114_cloud_native_gis_best_practices.sql,120,True,True,True,1,True,False,1,1
@@ -285,7 +285,9 @@ scout_plant_tissue_samples,v269_scout_plant_tissue_chain.sql,255,True,True,True,
 scout_specialist_credential_events,v270_scout_specialist_credential_attestations.sql,256,True,True,True,1,True,False,2,1
 scout_tissue_custody_events,v269_scout_plant_tissue_chain.sql,255,True,True,True,1,True,False,1,1
 scout_treatment_review_events,v271_scout_treatment_review_events.sql,257,True,True,True,1,True,False,1,1
+scouting_draft_replay_receipts,v306_scouting_draft_replay_receipts.sql,292,True,True,True,3,True,False,1,1
 scouting_pins,v94_scouting_pins.sql,99,True,True,True,2,True,False,7,3
+scouting_task_drafts,v305_advisor_scouting_drafts.sql,291,True,True,True,3,True,False,1,1
 scouting_verification_assessments,v289_scouting_verification_bridge.sql,275,True,True,True,2,True,False,2,1
 scouting_verification_links,v289_scouting_verification_bridge.sql,275,True,True,True,1,True,False,2,1
 scouting_verification_outbox,v289_scouting_verification_bridge.sql,275,True,True,True,1,True,False,2,2

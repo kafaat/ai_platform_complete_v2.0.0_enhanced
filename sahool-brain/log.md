@@ -11579,6 +11579,20 @@ The full local unit run exposed two additional test defects. The requirements co
 - **إضافة (نفس اليوم):** بعد دمج #1795 (`f09703f1`) أُضيفت شواهد فجوات المختبر غير الحاجبة من إيصال 1795-v3 إلى الفرع نفسه: R06 (افتراض صرف صريح لا يحلّ محلّ اعتماد التقييم المحفوظ، `services/soil-service/test_reclamation_economics_owner_link.py`)، وC5/C6/C8 (أعلام إخلاء المسؤولية وجودة المدخل في جدول `frontend/src/components/fieldview/SoilP3Evidence.test.ts`)، وC11 (عرض `soil-p3-drainage-cost-basis` في `SoilP3Economics.card.test.tsx`). كل منها يسقط بطفرته المقابلة ثم أعيد المصدر.
 - **إضافة (نفس اليوم، بعد دمج #1800):** دُمج `main` `d53c494d` في الفرع (تعارضات مولّدة فقط أُعيد توليدها). `AGRONOMIST-PENDING-APPROVALS-READ-NOT-ROLE-GATED-01` صار fixed بمصدر #1800 (`services/ai_agronomist/main.py:299`). وبملاحظة المستشفى المنخفضة: `test_failed_acknowledgement_releases_the_connection` يُبقي إطار ping بعد فشل `auth_ok` ويتحقق أن `sent == []` والإطار لم يُقرأ؛ طفرة `return`→`pass` بعد إغلاق 1011 صارت مقتولة.
 
+## 2026-12-12 — قراءة الموافقات وملخصات أدوات الحقل
+
+- على `1df5b3c0` أعاد فشل قراءة Redis الحالة `500` وحجب حجم حزمة السياق نتيجتَي حالة الحقل وتوليد التقرير. يحمل `913ee390` إصلاحي المصدر، مع 91 اختبارًا مركّزًا للموافقات و110 لأدوات الحقل. [اختبار الموافقات](../tests_v9/test_ai_approval_authz_roles.py) · [اختبار حمولة الحقل](../tests_v9/test_ai_advisor_readiness_and_field_binding.py)
+- تُحفظ القياسات القانونية وبصماتها ومصادرها في ملخصات الحقل والتقرير. يظل قبول النشر والمخرجات الزراعية مرتبطًا بأدلتهما التشغيلية. [عقد القبول](../docs/runbooks/ADVISOR_REPAIR_ACCEPTANCE_20261208.md)
+
+## 2026-12-12 — نطاق استرداد مهام الكشف
+
+- أثبتت خمسة اختبارات انحدار على `fa3fd652` أن الجسر يقبل مرجع المهمة من رد تعارض بلا إثبات مطابق للنطاق. في `18ef1136` يقصر مالك المهام إعادة المرجع على الحقل والموسم المطابقين، ويتحقق الجسر من رمز التعارض والحقل والموسم والشذوذ قبل الربط. [اختبار الجسر](../services/vegetation-analysis-service/test_ground_verification_bridge.py) · [اختبار المالك على PostgreSQL](../tests_v9/test_field_task_scouting_anomaly_live_pg.py)
+- المسار الحالي ينشئ مهمة بحالة `pending`. تظل موافقة المستشار بحاجة إلى عقد مسودة يتحقق منه المالك ويربط الموافقة بإصدار الشذوذ. [حفظ المهمة](../services/field-management-service/fm_scouting_tasks.py) · [استئناف الموافقة](../services/ai_agronomist/main.py)
+
+## 2026-12-12 — مسودة كشف يراجعها مختص ويحفظها مالك المهام
+
+- يربط `ce85992b9` طلب المسودة بحقل المستأجر وموسمه النشط وإصدار الشذوذ وبصمة لقطته وهندسة الحقل. يتحقق Auth من الهوية ومالك المهام من أهلية المراجع. يطابق الحفظ بصمة الاستئناف مع السجل الذي اعتمده المراجع. [دليل التشغيل](../docs/runbooks/ADVISOR_SCOUTING_DRAFT.md)
+- يحتفظ مالك المهام بإيصال مستقل في `scouting_task_drafts`. تحكم RLS نطاق المستأجر والمراجع، ويحفظ المفتاح الفريد صفًا واحدًا لكل موافقة. راية المسار مطفأة افتراضيًا، وتشمل واجهة Compose البرمجية. [الترحيل](../migrations/v305_advisor_scouting_drafts.sql)
 ## 2026-12-12 — بقاء اختبارات الوحدة تحت لغة C (خطوة ١٠)
 
 - **المصدر:** إيصال المختبر 1802-v2 (lab #478)، وأُعيد إنتاجه على main `16f2e4bc`.

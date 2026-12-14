@@ -95,7 +95,8 @@ class _FakeRedis:
         self._ttl: dict[str, int] = {}
         self._fail = fail
 
-    def incr(self, k):
+    def execute_command(self, command, k):
+        assert command == "INCR"
         if self._fail:
             raise RuntimeError("redis down")
         self._n[k] = self._n.get(k, 0) + 1

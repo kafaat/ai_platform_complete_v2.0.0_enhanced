@@ -9,11 +9,12 @@ N مرّة متتابعة. الإصلاح يحجز الفترة في Redis (SET 
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 
 import pytest
 from api import scheduler as sched
 from api.scheduler import Scheduler, cluster_singleton
+from redis.exceptions import WatchError
 
 pytestmark = pytest.mark.unit
 
@@ -21,7 +22,7 @@ PERIOD = 100.0
 
 
 class _TtlStore:
-    """محاكاة Redis الدنيا: ``SET [NX] PX`` و``EVAL`` الحذف الشرطيّ، بساعة يدويّة."""
+    """محاكاة Redis الدنيا: ``SET [NX] PX`` وحذفٌ شرطيّ داخل معاملة، بساعة يدويّة."""
 
     def __init__(self) -> None:
         self.now = 0.0
@@ -43,11 +44,35 @@ class _TtlStore:
         self.data[key] = (value, self.now + px / 1000.0)
         return True
 
-    def eval(self, script, numkeys, key, token):  # noqa: A003 — توقيع redis-py
-        if self._live(key) == token:
-            del self.data[key]
-            return 1
-        return 0
+    @contextmanager
+    def pipeline(self):
+        yield _WatchedDelete(self)
+
+
+class _WatchedDelete:
+    def __init__(self, store):
+        self.store = store
+        self.key = None
+        self.watched = None
+        self.pending_delete = None
+
+    def watch(self, key):
+        self.key = key
+        self.watched = self.store._live(key)
+
+    def get(self, key):
+        return self.store._live(key)
+
+    def multi(self):
+        pass
+
+    def delete(self, key):
+        self.pending_delete = key
+
+    def execute(self):
+        if self.store._live(self.key) != self.watched:
+            raise WatchError()
+        del self.store.data[self.pending_delete]
 
 
 @pytest.fixture

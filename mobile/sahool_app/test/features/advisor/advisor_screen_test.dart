@@ -2,9 +2,13 @@
 // بصدق مع «أعد المحاولة» دون تكرار السؤال، الرفض بالسياسة معلَن، ولا كاميرا آفات.
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sahool_app/core/network/idempotency.dart';
+import 'package:sahool_app/features/advisor/data/advisor_api.dart';
 import 'package:sahool_app/features/advisor/data/advisor_models.dart';
 import 'package:sahool_app/features/advisor/data/chat_history_store.dart';
 import 'package:sahool_app/features/advisor/presentation/advisor_chat_cubit.dart';
@@ -13,6 +17,9 @@ import 'package:sahool_app/features/advisor/presentation/widgets/chat_bubbles.da
 
 import '../../core/fake_http.dart';
 import 'advisor_test_helpers.dart';
+
+const _chatPath = '/api/ai-agronomist/chat';
+const _healthPath = '/api/ai-agronomist/healthz';
 
 Future<void> pumpAdvisor(
   WidgetTester tester,
@@ -163,7 +170,7 @@ void main() {
     await pumpAdvisor(tester, adapter, fieldId: 'f-9');
     expect(find.text('السياق: حقل الحقل الشماليّ'), findsOneWidget);
     await ask(tester, 'كيف حال الحقل؟');
-    final body = jsonBody(adapter.requests.single.data);
+    final body = jsonBody(adapter.to(_chatPath).single.data);
     expect(body['question'], 'كيف حال الحقل؟');
     expect(body['field_id'], 'f-9');
   });
@@ -172,11 +179,12 @@ void main() {
     tester,
   ) async {
     var calls = 0;
-    final adapter = FakeAdapter(
-      (_) async => ++calls == 1
+    final adapter = FakeAdapter((options) async {
+      if (options.path == _healthPath) return const FakeReply(503);
+      return ++calls == 1
           ? FakeReply(422, fastApi422())
-          : FakeReply(200, chatReply()),
-    );
+          : FakeReply(200, chatReply());
+    });
     await pumpAdvisor(tester, adapter);
     await ask(tester, 'سؤال');
 
@@ -188,18 +196,131 @@ void main() {
 
     await tester.tap(find.text('أعد المحاولة'));
     await tester.pumpAndSettle();
-    expect(adapter.requests, hasLength(2));
-    expect(jsonBody(adapter.requests.last.data)['question'], 'سؤال');
+    final attempts = adapter.to(_chatPath);
+    expect(attempts, hasLength(2));
+    expect(jsonBody(attempts.last.data)['question'], 'سؤال');
+    expect(
+      attempts.every((r) => r.headers[kIdempotencyHeader] == null),
+      isTrue,
+    );
+    expect(adapter.to(_healthPath), hasLength(1));
     expect(find.text('سؤال'), findsOneWidget, reason: 'no duplicate user turn');
     expect(find.byType(AssistantBubble), findsOneWidget);
     expect(find.byKey(const Key('advisor-failure')), findsNothing);
   });
 
+  testWidgets('manual retry keeps the key and field through outages', (
+    tester,
+  ) async {
+    var supportsReplay = true;
+    var calls = 0;
+    final adapter = FakeAdapter((options) async {
+      if (options.path == _healthPath) {
+        return FakeReply(200, {'request_replay_supported': supportsReplay});
+      }
+      return switch (++calls) {
+        1 => const FakeReply.fail(DioExceptionType.receiveTimeout),
+        2 => const FakeReply(409, {
+          'detail': 'advisor_request_in_progress_or_unconfirmed',
+        }),
+        _ => FakeReply(200, chatReply()),
+      };
+    });
+    await pumpAdvisor(tester, adapter, fieldId: 'f-first');
+    await ask(tester, 'سؤال');
+
+    expect(adapter.to(_chatPath), hasLength(1));
+    final first = adapter.to(_chatPath).single;
+    final key = first.headers[kIdempotencyHeader];
+    expect(key, matches(RegExp(r'^[0-9a-f-]{36}$')));
+    final context = tester.element(find.byKey(const Key('advisor-input')));
+    final cubit = context.read<AdvisorChatCubit>();
+    cubit.setField('f-next', 'الحقل الثاني');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('أعد المحاولة'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('تعذّر تأكيد نتيجته'), findsOneWidget);
+    expect(find.byType(AssistantBubble), findsNothing);
+
+    supportsReplay = false;
+    await tester.tap(find.text('أعد المحاولة'));
+    await tester.pumpAndSettle();
+    expect(adapter.to(_chatPath), hasLength(2));
+    expect(
+      find.textContaining('تعذّر التحقّق من إمكانية استعادة'),
+      findsOneWidget,
+    );
+
+    supportsReplay = true;
+    await tester.tap(find.text('أعد المحاولة'));
+    await tester.pumpAndSettle();
+    final attempts = adapter.to(_chatPath);
+    expect(attempts, hasLength(3));
+    for (final attempt in attempts) {
+      expect(attempt.headers[kIdempotencyHeader], key);
+      expect(attempt.data, first.data);
+      expect(jsonBody(attempt.data)['field_id'], 'f-first');
+    }
+    expect(find.text('سؤال'), findsOneWidget);
+    expect(find.byType(AssistantBubble), findsOneWidget);
+
+    await ask(tester, 'سؤال');
+    final freshAttempts = adapter.to(_chatPath);
+    expect(freshAttempts, hasLength(4));
+    final fresh = freshAttempts.last;
+    expect(fresh.headers[kIdempotencyHeader], isNot(key));
+    expect(jsonBody(fresh.data)['field_id'], 'f-next');
+    final userTurns = cubit.state.messages.where(
+      (m) => m.role == ChatRole.user,
+    );
+    expect(userTurns.map((m) => m.fieldId), ['f-first', 'f-next']);
+  });
+
+  test(
+    'a session switch during capability discovery sends no chat POST',
+    () async {
+      final entered = Completer<void>();
+      final response = Completer<FakeReply>();
+      final tokens = MemoryTokenStore(
+        owner: 'first',
+        accessToken: fakeJwt(const Duration(hours: 1), sub: 'first'),
+      );
+      final adapter = FakeAdapter((_) {
+        entered.complete();
+        return response.future;
+      });
+      final cubit = AdvisorChatCubit(
+        api: AdvisorApi(testClient(adapter, tokens)),
+        history: Future.value(MemoryChatHistory()),
+      );
+      addTearDown(cubit.close);
+      final send = cubit.send('سؤال الحساب الأول');
+      await entered.future;
+      tokens.switchOwner(
+        'next',
+        access: fakeJwt(const Duration(hours: 1), sub: 'next'),
+      );
+      response.complete(
+        const FakeReply(200, {'request_replay_supported': true}),
+      );
+      await send;
+
+      expect(await cubit.send('سؤال آخر'), isFalse);
+      expect(adapter.to(_healthPath), hasLength(1));
+      expect(adapter.to(_chatPath), isEmpty);
+    },
+  );
+
   testWidgets('typing indicator while waiting; a second send is blocked', (
     tester,
   ) async {
     final gate = Completer<FakeReply>();
-    final adapter = FakeAdapter((_) => gate.future);
+    final adapter = FakeAdapter(
+      (options) async => options.path == _healthPath
+          ? const FakeReply(200)
+          : await gate.future,
+    );
     await pumpAdvisor(tester, adapter);
     await tester.enterText(find.byKey(const Key('advisor-input')), 'أوّل');
     await tester.tap(find.byTooltip('إرسال'));
@@ -210,7 +331,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('advisor-input')), 'ثانٍ');
     await tester.tap(find.byTooltip('جارٍ الإرسال'));
     await tester.pump();
-    expect(adapter.requests, hasLength(1));
+    expect(adapter.to(_chatPath), hasLength(1));
 
     gate.complete(FakeReply(200, chatReply()));
     await tester.pumpAndSettle();

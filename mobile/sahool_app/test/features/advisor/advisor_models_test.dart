@@ -155,6 +155,18 @@ void main() {
     },
   );
 
+  test('names an uninitialized reference collection', () {
+    final reply = AdvisorReply.fromJson(
+      chatReply(
+        extra: {
+          'rag_available': false,
+          'rag_unavailable_reason': 'RAG_CORPUS_UNINITIALIZED',
+        },
+      ),
+    );
+    expect(reply.ragUnavailableText, 'لم تُفهرس قاعدة المراجع بعد');
+  });
+
   test('nothing is claimed when the server reports no gap', () {
     final recorded = AdvisorReply.fromJson(
       chatReply(

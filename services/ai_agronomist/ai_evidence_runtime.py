@@ -68,6 +68,15 @@ PLATFORM_URL = os.getenv("PLATFORM_URL", "http://sahool-platform:8000")
 
 logger = logging.getLogger("ai_agronomist.evidence_runtime")
 
+# The web and Flutter clients and both gateway configurations allow 120 seconds.
+_ADVISOR_REQUEST_TIMEOUT_SECONDS = 110.0
+_EXTENDED_AUDIT_TIMEOUT_SECONDS = 35.0
+
+
+def _remaining_seconds(deadline: float, cap: float) -> float:
+    return min(cap, deadline - asyncio.get_running_loop().time())
+
+
 # S2 — صيغة معرّف الحقل القانونيّة (``fields.field_id VARCHAR(50)``: ``fld_<hex>`` أو UUID).
 # كان المعرّف يُحقَن خاماً في مسارٍ داخليّ يحمل رمز الخدمة، فـ``../../x#`` يبلغ مسارات
 # داخليّة أخرى. الفارغ مقبول = «بلا حقل». The canonical field-id shape; anything else is rejected.
@@ -137,7 +146,7 @@ def _platform_tenant_headers(tenant_id: str, method: str, path: str) -> dict[str
     if not key:
         return None
     try:
-        return tenant_assertion_headers(
+        headers = tenant_assertion_headers(
             key=key,
             key_id=os.getenv("PLATFORM_TENANT_ASSERTION_KEY_ID", "current"),
             service=PLATFORM_ASSERTION_SERVICE,
@@ -147,6 +156,12 @@ def _platform_tenant_headers(tenant_id: str, method: str, path: str) -> dict[str
         )
     except TenantAssertionError:
         return None
+    if os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip():
+        from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+
+        # Send W3C trace context only on signed owner calls. Never forward baggage.
+        TraceContextTextMapPropagator().inject(headers)
+    return headers
 
 
 # W0-02 (knowledge-1/x-4): rag-retrieval answers 424 TENANT_CORPUS_EMPTY when the tenant
@@ -157,7 +172,9 @@ def _platform_tenant_headers(tenant_id: str, method: str, path: str) -> dict[str
 _RAG_DEGRADABLE_STATUSES = frozenset({424, 503})
 # Only these upstream codes are echoed; anything else (raw bodies, stack text) is never
 # reflected and is replaced by a status-derived code.
-_RAG_UNAVAILABLE_REASON_CODES = frozenset({"TENANT_CORPUS_EMPTY", "rag_retrieval_unavailable"})
+_RAG_UNAVAILABLE_REASON_CODES = frozenset(
+    {"TENANT_CORPUS_EMPTY", "RAG_CORPUS_UNINITIALIZED", "rag_retrieval_unavailable"}
+)
 
 
 def _rag_unavailable(resp: httpx.Response) -> dict[str, Any]:
@@ -191,6 +208,8 @@ def _rag_unavailable(resp: httpx.Response) -> dict[str, Any]:
 async def _dependency_boundary(dependency: str, timeout_s: float):
     """Bound the whole retrieval hop and retain its identity on transport failure."""
     try:
+        if timeout_s <= 0:
+            raise TimeoutError
         async with asyncio.timeout(timeout_s):
             yield
     except (TimeoutError, httpx.TimeoutException) as exc:
@@ -214,7 +233,12 @@ async def _dependency_boundary(dependency: str, timeout_s: float):
 
 
 async def _fetch_canonical_field_state(
-    client: httpx.AsyncClient, *, tenant_id: str, field_id: str | None
+    client: httpx.AsyncClient,
+    *,
+    tenant_id: str,
+    field_id: str | None,
+    actor_headers: dict[str, str] | None = None,
+    projection_read_only: bool = False,
 ) -> dict[str, Any] | None:
     """Fetch CanonicalFieldState from sahool-platform through the internal S2S endpoint.
 
@@ -232,11 +256,16 @@ async def _fetch_canonical_field_state(
     signed = _platform_tenant_headers(tenant_id, "GET", path)
     if signed is None:
         return {"status": "unavailable", "reason": "PLATFORM_TENANT_ASSERTION_KEY not configured"}
+    params = {"tenant_id": tenant_id, "canonical": "true", "ai_context": "true"}
+    if projection_read_only:
+        # Legacy owners ignore projection_read_only but honor engine_proposals, a read-only
+        # branch. Require the projection marker before retaining any of the response.
+        params.update(projection_read_only="true", engine_proposals="true")
     try:
         resp = await client.get(
             PLATFORM_URL.rstrip("/") + path,
-            params={"tenant_id": tenant_id, "canonical": "true", "ai_context": "true"},
-            headers={"X-Agent-Token": AGENT_TOKEN, **signed},
+            params=params,
+            headers={"X-Agent-Token": AGENT_TOKEN, **signed, **(actor_headers or {})},
             timeout=30.0,
         )
         if resp.status_code == 404:
@@ -244,6 +273,10 @@ async def _fetch_canonical_field_state(
         if resp.status_code >= 400:
             return _upstream_unavailable("platform_http_error", http_status=resp.status_code)
         payload = resp.json()
+        if projection_read_only and (
+            not isinstance(payload, dict) or payload.get("projection_mode") != "read_only"
+        ):
+            raise HTTPException(503, "advisor_read_only_projection_unavailable")
         canonical = payload.get("canonical_field_state")
         pack = payload.get("ai_context_pack")
         if (
@@ -256,6 +289,8 @@ async def _fetch_canonical_field_state(
         ):
             return {"status": "unavailable", "reason": "canonical_context_identity_mismatch"}
         return {**canonical, "ai_context_pack": pack}
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001
         return _upstream_unavailable("platform_request_failed", error_type=type(exc).__name__)
 
@@ -405,6 +440,9 @@ async def _record_ai_advice_event(
     endpoint_mode: str,
     model_output: str | None = None,
     soil_sampling_plans: list[dict[str, Any]] | None = None,
+    deadline: float | None = None,
+    actor_headers: dict[str, str] | None = None,
+    before_owner_write: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """Best-effort audit event for the AI advice runtime.
 
@@ -418,8 +456,23 @@ async def _record_ai_advice_event(
     signed = _platform_tenant_headers(tenant_id, "POST", "/internal/events/ai-advice")
     if signed is None:
         return {"status": "skipped", "reason": "PLATFORM_TENANT_ASSERTION_KEY not configured"}
+    # The owner needs a longer window when validating facts or persisting sampling plans.
+    timeout_s = (
+        _EXTENDED_AUDIT_TIMEOUT_SECONDS if model_output is not None or soil_sampling_plans else 3.0
+    )
+    if deadline is not None:
+        timeout_s = _remaining_seconds(deadline, timeout_s)
+    if timeout_s <= 0:
+        return {"status": "skipped", "reason": "advisory_request_deadline"}
+    if before_owner_write is not None:
+        # Establish the reservation before sending, after the checks that can skip the event.
+        await asyncio.to_thread(before_owner_write)
+        if deadline is not None:
+            timeout_s = _remaining_seconds(deadline, timeout_s)
+            if timeout_s <= 0:
+                return {"status": "skipped", "reason": "advisory_request_deadline"}
     try:
-        async with httpx.AsyncClient() as client:
+        async with asyncio.timeout(timeout_s), httpx.AsyncClient() as client:
             resp = await client.post(
                 f"{PLATFORM_URL.rstrip('/')}/internal/events/ai-advice",
                 json={
@@ -435,15 +488,20 @@ async def _record_ai_advice_event(
                     **({"model_output": model_output} if model_output is not None else {}),
                     **({"soil_sampling_plans": soil_sampling_plans} if soil_sampling_plans else {}),
                 },
-                headers={"X-Agent-Token": AGENT_TOKEN, **signed},
-                # Plans are handed on to soil-service inside this request, so they get the
-                # longer budget too.
-                timeout=35.0 if model_output is not None or soil_sampling_plans else 3.0,
+                headers={"X-Agent-Token": AGENT_TOKEN, **signed, **(actor_headers or {})},
+                timeout=timeout_s,
             )
+        if resp.status_code in (502, 504):
+            return {"status": "unconfirmed", "http_status": resp.status_code}
         if resp.status_code >= 400:
             # ``audit_event`` is returned to the client: no platform body in it (review of #1471).
             return {"status": "failed", "http_status": resp.status_code}
-        payload = resp.json()
+        try:
+            payload = resp.json()
+        except ValueError:
+            return {"status": "unconfirmed", "reason": "invalid_owner_receipt"}
+        if not isinstance(payload, dict):
+            return {"status": "unconfirmed", "reason": "invalid_owner_receipt"}
         # AI-GENERATION-ATTRIBUTED-TO-SUPPRESSED-OUTPUT-01 (الصنفُ نفسُه: صمتٌ يُقرأ نجاحاً):
         # ردٌّ بلا ``persisted`` كان يُقرأ «recorded» — منصّةٌ أقدم، أو ردٌّ مُشوَّه، يصير
         # إيصالَ حفظٍ لم يُرَ. كلُّ فروع المنصّة المنشورة تُعيده اليوم (main وdeploy/*)،
@@ -457,6 +515,16 @@ async def _record_ai_advice_event(
         else:
             status = "unconfirmed"
         return {**payload, "status": status}
+    except (
+        httpx.ReadTimeout,
+        httpx.WriteTimeout,
+        httpx.ReadError,
+        httpx.WriteError,
+        httpx.RemoteProtocolError,
+        TimeoutError,
+    ) as exc:
+        # The owner may have recorded the event before the reply was lost.
+        return {"status": "unconfirmed", "reason": type(exc).__name__}
     except Exception as exc:  # noqa: BLE001
         # The exception text can hold a credentialed URL; the client sees only its type.
         return {"status": "failed", "reason": type(exc).__name__}
@@ -541,6 +609,17 @@ def _generation_scope(
     return {"crop": retrieval_crop, "region": region or None}
 
 
+def _report_digest_section(block: Any, *, detail_keys: tuple[str, ...]) -> dict[str, Any]:
+    """Keep the owner's summary and provenance without duplicating its detailed rows."""
+    if not isinstance(block, dict) or not block:
+        return {"status": "missing"}
+    digest = dict(block)
+    for key in detail_keys:
+        if isinstance(digest.get(key), list):
+            digest[f"{key}_omitted_in_digest"] = len(digest.pop(key))
+    return digest
+
+
 def _build_agent_tool_fetcher(
     *,
     field_state: dict[str, Any] | None,
@@ -561,6 +640,29 @@ def _build_agent_tool_fetcher(
     canonical_field_id = fs.get("field_id")
     pack_field_id = pack.get("field_id")
     bound_field_id = canonical_field_id or pack_field_id
+    # The internal owner read carries the canonical product and a separate, much larger
+    # context pack. Repeating the pack in a field read makes the tool budget drop both.
+    owner_state = {key: value for key, value in fs.items() if key != "ai_context_pack"}
+    profile = pack.get("field_profile")
+    profile_keys = (
+        "field_id",
+        "name",
+        "field_name",
+        "region",
+        "area_ha",
+        "area_hectares",
+        "lat",
+        "lon",
+        "elevation_m",
+        "crop",
+        "crop_type",
+        "crop_name",
+    )
+    field_profile = (
+        {key: profile[key] for key in profile_keys if key in profile}
+        if isinstance(profile, dict)
+        else {}
+    )
 
     def fetcher(tool_name: str, params: dict[str, Any]) -> Any:
         # The fetcher serves one already-authorized field snapshot. The model chooses the
@@ -578,7 +680,8 @@ def _build_agent_tool_fetcher(
         if tool_name == "get_field_state":
             return {
                 "field_id": field_id,
-                "canonical_field_state": fs,
+                "canonical_field_state": owner_state,
+                "field_profile": field_profile,
                 "crop_knowledge": pack.get("crop_knowledge") or {},
                 "ai_context_readiness": pack.get("readiness") if pack else None,
             }
@@ -710,10 +813,15 @@ def _build_agent_tool_fetcher(
                 "period": params.get("period"),
                 "report_type": "read_only_field_digest",
                 "sections": {
-                    "state": fs or {"status": "missing"},
+                    "state": owner_state or {"status": "missing"},
+                    "field_profile": field_profile,
                     "imagery": {"total_dates": imagery.get("total_dates")},
-                    "weather": pack.get("weather_history") or {"status": "missing"},
-                    "alerts": pack.get("alerts_context") or {"status": "missing"},
+                    "weather": _report_digest_section(
+                        pack.get("weather_history"), detail_keys=("days", "monthly")
+                    ),
+                    "alerts": _report_digest_section(
+                        pack.get("alerts_context"), detail_keys=("items",)
+                    ),
                     "readiness": pack.get("readiness") if isinstance(pack, dict) else None,
                 },
                 "evidence_sources": sorted(k for k in pack if pack.get(k))
@@ -1198,15 +1306,9 @@ def _grounding_context_text(
     return "\n".join(lines) if lines else "لا تتوفّر أدلّة كافية من RAG/KG/حالة الحقل."
 
 
-async def build_evidence_response(
-    req: Any,
-    *,
-    endpoint_mode: str,
-    x_tenant_id: str | None,
-    x_agent_token: str | None = None,
-    save_agent_tool_audit: Callable[[dict[str, Any]], None],
-    save_pending_approval: Callable[[dict[str, Any]], None],
-) -> dict[str, Any]:
+def validate_advisor_request_scope(
+    req: Any, x_tenant_id: str | None, x_agent_token: str | None
+) -> str:
     # SEC-3: the gateway-injected X-Tenant-Id is the ONLY tenant source of truth.
     # A body tenant_id may only echo it (never override); missing header or a body
     # mismatch fails closed with 403.
@@ -1215,11 +1317,7 @@ async def build_evidence_response(
     except TrustedTenantError as exc:
         raise HTTPException(403, exc.code) from exc
 
-    voice_read_only = getattr(req, "voice_read_only", False) is True
-    # Establish the zero-tool voice budget before any evidence dependency runs.
-    _envelope_tool_gate: set[str] = set()
-    max_tool_rounds = 0 if voice_read_only else 3
-    if voice_read_only and (
+    if getattr(req, "voice_read_only", False) is True and (
         not req.field_id or req.tool_calls or req.current_field_state is not None
     ):
         raise HTTPException(403, "voice_read_only_request_invalid")
@@ -1228,22 +1326,119 @@ async def build_evidence_response(
     if req.field_id and not is_canonical_field_id(req.field_id):
         raise HTTPException(422, "invalid_field_id")
 
-    async with httpx.AsyncClient() as client:
-        # C3: public clients must not be able to inject ``current_field_state`` and
-        # make the AI answer appear grounded in canonical field evidence. A supplied
-        # context pack is accepted only from an internal caller proving possession of
-        # SAHOOL_AGENT_TOKEN; otherwise we fetch the canonical source-of-truth state
-        # from sahool-platform. Without the token, a request carrying
-        # ``current_field_state`` fails closed (403).
-        field_state = None
-        if req.current_field_state is not None:
-            if not service_token_ok(x_agent_token, os.getenv("SAHOOL_AGENT_TOKEN", "")):
-                raise HTTPException(403, "current_field_state_requires_service_token")
-            field_state = req.current_field_state
-        if field_state is None:
-            field_state = await _fetch_canonical_field_state(
-                client, tenant_id=tenant_id, field_id=req.field_id
+    # Public callers must use the owner's canonical field context. Only an internal
+    # caller proving possession of the service token may supply a context pack.
+    service_token = os.getenv("SAHOOL_AGENT_TOKEN", "")
+    if req.current_field_state is not None and not service_token_ok(x_agent_token, service_token):
+        raise HTTPException(403, "current_field_state_requires_service_token")
+    return tenant_id
+
+
+def _require_voice_policy(pack: dict[str, Any] | None, tenant_id: str) -> None:
+    envelope, refusal = policy_envelope.enforce_request(pack)
+    if (
+        refusal is not None
+        or envelope is None
+        or envelope.get("tenant_id") != tenant_id
+        or envelope.get("contract") != "sahool.ai_policy_envelope"
+        or type(envelope.get("contract_version")) is not int
+        or envelope["contract_version"] != 2
+        or envelope.get("version") != "v52"
+        or envelope.get("policy_mode") != "local_only"
+        or envelope.get("external_llm_allowed") is not False
+        or envelope.get("external_tts_allowed") is not False
+    ):
+        raise HTTPException(403, "voice_local_policy_required")
+
+
+async def authorize_advisor_replay(
+    *,
+    tenant_id: str,
+    field_id: str,
+    voice_read_only: bool,
+    actor_headers: dict[str, str] | None = None,
+) -> None:
+    """Check current field access without recomputing the owner's projection."""
+    path = _FIELD_STATE_PATH.format(field_id=quote(field_id, safe=""))
+    signed = _platform_tenant_headers(tenant_id, "GET", path)
+    if not AGENT_TOKEN or signed is None:
+        raise HTTPException(503, "advisor_replay_authorization_unavailable")
+    try:
+        async with asyncio.timeout(5.0), httpx.AsyncClient() as client:
+            response = await client.get(
+                PLATFORM_URL.rstrip("/") + path,
+                params={
+                    "tenant_id": tenant_id,
+                    "replay_authorization": True,
+                    # Older owners ignore replay_authorization but honor this read-only branch.
+                    "engine_proposals": True,
+                    "ai_context": voice_read_only,
+                },
+                headers={"X-Agent-Token": AGENT_TOKEN, **signed, **(actor_headers or {})},
+                timeout=5.0,
             )
+            if response.status_code == 404:
+                raise HTTPException(404, "field_not_found")
+            if response.status_code in (401, 403):
+                raise HTTPException(response.status_code, "advisor_field_access_not_authorized")
+            response.raise_for_status()
+            replay_scope = response.json()
+    except (TimeoutError, httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(503, "advisor_replay_authorization_unavailable") from exc
+    if (
+        not isinstance(replay_scope, dict)
+        or replay_scope.get("status") != "authorized"
+        or replay_scope.get("field_id") != field_id
+        or (actor_headers and replay_scope.get("user_id") != actor_headers.get("X-User-Id"))
+        or replay_scope.get("tenant_id") != tenant_id
+    ):
+        raise HTTPException(503, "advisor_replay_authorization_unavailable")
+    if voice_read_only:
+        _require_voice_policy(replay_scope, tenant_id)
+
+
+async def build_evidence_response(
+    req: Any,
+    *,
+    endpoint_mode: str,
+    x_tenant_id: str | None,
+    x_agent_token: str | None = None,
+    actor_headers: dict[str, str] | None = None,
+    save_agent_tool_audit: Callable[[dict[str, Any]], None],
+    save_pending_approval: Callable[[dict[str, Any]], None],
+    before_owner_write: Callable[[], None] | None = None,
+) -> dict[str, Any]:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + _ADVISOR_REQUEST_TIMEOUT_SECONDS
+    # Native tools can produce sampling plans, so preserve the owner's validation budget.
+    work_deadline = deadline - _EXTENDED_AUDIT_TIMEOUT_SECONDS
+    tenant_id = validate_advisor_request_scope(req, x_tenant_id, x_agent_token)
+    voice_read_only = getattr(req, "voice_read_only", False) is True
+    # Establish the zero-tool voice budget before any evidence dependency runs.
+    _envelope_tool_gate: set[str] = set()
+    max_tool_rounds = 0 if voice_read_only else 3
+
+    async with httpx.AsyncClient() as client:
+        field_state = req.current_field_state
+        if field_state is None:
+            try:
+                field_timeout = _remaining_seconds(work_deadline, 30.0)
+                if field_timeout <= 0:
+                    raise TimeoutError
+                async with asyncio.timeout(field_timeout):
+                    field_state = await _fetch_canonical_field_state(
+                        client,
+                        tenant_id=tenant_id,
+                        field_id=req.field_id,
+                        actor_headers=actor_headers,
+                        **(
+                            {"projection_read_only": True} if before_owner_write is not None else {}
+                        ),
+                    )
+            except TimeoutError as exc:
+                field_state = _upstream_unavailable(
+                    "platform_request_failed", error_type=type(exc).__name__
+                )
         if (
             req.field_id
             and isinstance(field_state, dict)
@@ -1262,22 +1457,7 @@ async def build_evidence_response(
         # Check the current owner-fetched policy BEFORE KG/RAG or generation.
         # Voice's local-only boundary is independent of a tenant's tool grants.
         if voice_read_only:
-            envelope, refusal = policy_envelope.enforce_request(
-                _extract_ai_context_pack(field_state)
-            )
-            if (
-                refusal is not None
-                or envelope is None
-                or envelope.get("tenant_id") != tenant_id
-                or envelope.get("contract") != "sahool.ai_policy_envelope"
-                or type(envelope.get("contract_version")) is not int
-                or envelope["contract_version"] != 2
-                or envelope.get("version") != "v52"
-                or envelope.get("policy_mode") != "local_only"
-                or envelope.get("external_llm_allowed") is not False
-                or envelope.get("external_tts_allowed") is not False
-            ):
-                raise HTTPException(403, "voice_local_policy_required")
+            _require_voice_policy(_extract_ai_context_pack(field_state), tenant_id)
 
         # The tenant's active season, not the request body, selects the crop.
         retrieval_crop = _trusted_crop_for_retrieval(req.crop, field_state, req.field_id)
@@ -1287,15 +1467,16 @@ async def build_evidence_response(
         kg_payload = {"edges": []}
         kg_failure = {}
         if retrieval_crop:
+            kg_timeout = _remaining_seconds(work_deadline, 5.0)
             try:
-                async with _dependency_boundary("knowledge-graph", 5.0):
+                async with _dependency_boundary("knowledge-graph", kg_timeout):
                     kg_resp = await client.get(
                         f"{KNOWLEDGE_GRAPH_URL.rstrip('/')}/v1/edges",
                         params={"subject_id": retrieval_crop},
                         # C2: forward the verified tenant to knowledge-graph's C5 read guard;
                         # the owner-canonical crop scopes reference retrieval, never the client crop.
                         headers={"X-Tenant-Id": tenant_id},
-                        timeout=5.0,
+                        timeout=kg_timeout,
                     )
             except HTTPException as exc:
                 # Only field-grounded advice can continue without the reference graph.
@@ -1323,8 +1504,9 @@ async def build_evidence_response(
 
         rag_resp: httpx.Response | None = None
         rag_retrieval: dict[str, Any] = {"available": True}
+        rag_timeout = _remaining_seconds(work_deadline, 10.0)
         try:
-            async with _dependency_boundary("rag-retrieval", 10.0):
+            async with _dependency_boundary("rag-retrieval", rag_timeout):
                 rag_resp = await client.post(
                     f"{RAG_BASE_URL.rstrip('/')}/v1/search",
                     json={
@@ -1343,7 +1525,7 @@ async def build_evidence_response(
                     # SEC-3: forward the trusted tenant so rag-retrieval enforces the same
                     # X-Tenant-Id-source-of-truth guard on this internal service-to-service call.
                     headers={"X-Tenant-Id": tenant_id, "X-Agent-Token": AGENT_TOKEN},
-                    timeout=10.0,
+                    timeout=rag_timeout,
                 )
         except HTTPException as exc:
             detail = exc.detail
@@ -1500,7 +1682,9 @@ async def build_evidence_response(
         platform_url=PLATFORM_URL,
         agent_token=AGENT_TOKEN,
         sign=_platform_tenant_headers,
+        actor_headers=actor_headers,
         voice_read_only=voice_read_only,
+        deadline=work_deadline,
     )
     generate_chat = endpoint_mode == "chat" and _generation_allowed(tenant_id)
     selection = None
@@ -1536,6 +1720,9 @@ async def build_evidence_response(
         elif day and selection is None:
             gen = None
             generation_status = "insufficient_dated_evidence"
+        elif loop.time() >= work_deadline:
+            gen = None
+            generation_status = "request_deadline_exceeded"
         else:
             # Envelope is authoritative for data sharing: drive the existing redaction path
             # from the envelope's policy_mode (compose, don't duplicate).
@@ -1569,9 +1756,9 @@ async def build_evidence_response(
                 audit_saver=save_agent_tool_audit,
                 approval_saver=save_pending_approval,
                 allowed_tools=_envelope_tool_gate,
+                request_deadline=work_deadline,
             )
-            # حُوول التوليد فعلاً: None ⇒ فشل مزوّد/إجابة فارغة (مُدهوَر)، لا تصميم.
-            generation_status = "succeeded" if gen is not None else "attempted_failed"
+            generation_status = "attempted_failed"
             if _cfg is not None:
                 # المحاولةُ تُقاس ولو فشلت (مراجعةٌ مستقلّة): المُهيَّأ هنا، وما أجاب فعلاً يَغلِبه أدناه.
                 generation_attempted_provider = _cfg.provider
@@ -1581,13 +1768,14 @@ async def build_evidence_response(
             # retrieved paragraph does not prove that arbitrary model prose is
             # entailed or safe. Keep tool receipts, but never publish unchecked
             # free text as a grounded recommendation.
-            generation_status = (
-                "suppressed_unvalidated_output"
-                if _generation_is_grounded(annotations)
-                else "suppressed_ungrounded"
-            )
+            if gen.text:
+                generation_status = (
+                    "suppressed_unvalidated_output"
+                    if _generation_is_grounded(annotations)
+                    else "suppressed_ungrounded"
+                )
             generation_attempted_model = gen.model
-            if selection is not None:
+            if selection is not None and gen.text:
                 try:
                     parsed = parse_model_output(gen.text)
                     if (
@@ -1614,9 +1802,9 @@ async def build_evidence_response(
     # in a worker thread and never blocks the event loop serving other requests.
     _policy_raw = TENANT_POLICY.get_policy(tenant_id)
     _policy = normalize_policy(_policy_raw if isinstance(_policy_raw, dict) else {})
-    tool_result = await asyncio.to_thread(
-        tool_loop.run_tool_calls,
+    tool_result = await tool_loop.run_tool_calls_in_thread(
         req.tool_calls,
+        deadline=work_deadline,
         allowed_capabilities=_policy.get("allowed_capabilities"),
         fetcher=_build_agent_tool_fetcher(
             field_state=field_state, ai_pack=ai_pack, annotations=annotations
@@ -1641,6 +1829,9 @@ async def build_evidence_response(
         confidence=confidence,
         selected_imagery_date=req.selected_imagery_date,
         endpoint_mode=endpoint_mode,
+        deadline=deadline,
+        actor_headers=actor_headers,
+        **({"before_owner_write": before_owner_write} if before_owner_write is not None else {}),
         **({"model_output": model_output} if model_output is not None else {}),
         **({"soil_sampling_plans": sampling_plans} if sampling_plans else {}),
     )

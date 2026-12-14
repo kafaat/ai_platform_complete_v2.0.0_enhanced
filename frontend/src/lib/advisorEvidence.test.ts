@@ -78,6 +78,7 @@ describe('ragUnavailableText', () => {
 
   it('explains an empty corpus and reports any other reason code', () => {
     expect(ragUnavailableText(false, 'TENANT_CORPUS_EMPTY')).toBe('لا توجد قاعدة معرفة مراجَعة لهذا الحساب بعد');
+    expect(ragUnavailableText(false, 'RAG_CORPUS_UNINITIALIZED')).toBe('لم تُفهرس قاعدة المراجع بعد');
     expect(ragUnavailableText(false, 'rag_upstream_http_503')).toContain('rag_upstream_http_503');
     expect(ragUnavailableText(false, null)).toBe('المراجع غير متاحة لهذه الإجابة');
   });
