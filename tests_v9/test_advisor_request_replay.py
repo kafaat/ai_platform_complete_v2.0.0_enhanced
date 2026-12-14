@@ -42,6 +42,7 @@ class ReplayRedis:
         self.fsyncs = 1
         self.wait_outcomes = {}
         self.before_exec = None
+        self.transaction_sizes = []
         self.lock = RLock()
 
     @property
@@ -124,6 +125,7 @@ class ReplayConnection:
                 if changed:
                     return None
                 self.wrote = True
+                redis.transaction_sizes.append(len(commands))
                 return [redis.set(*item) for item in commands]
             if command == "WAITAOF":
                 assert self.wrote and self.commands is None and args == (1, 0, 2000)
@@ -922,7 +924,7 @@ def test_failed_first_begin_cannot_undo_a_concurrent_confirmed_effects_transitio
 
 
 @pytest.mark.parametrize("settled", [True, False])
-def test_watched_completion_writes_record_and_reply_together(settled):
+def test_contended_completion_writes_neither_the_reply_nor_its_marker(settled):
     redis = ReplayRedis()
     store = RedisAdvisorRequestStore(redis)
     key, digest = _scoped_key(store, "atomic-completion")
@@ -949,6 +951,241 @@ def test_watched_completion_writes_record_and_reply_together(settled):
     assert redis.expiries[key] is None
     assert json.loads(redis.records[response_key]) == response
     assert redis.expiries[response_key] == agent_stores._ADVISOR_RESPONSE_TTL_S
+
+
+def test_every_ledger_transaction_holds_exactly_one_write(monkeypatch):
+    """A Redis with its default user disabled drops a wrapped MULTI/EXEC at AOF load.
+
+    Measured on redis-server 7.0.15 and 7.4.11: a transaction with one write survives a
+    restart, because it is not wrapped in the append-only file; one with two is lost.
+    """
+    redis = ReplayRedis()
+    store = RedisAdvisorRequestStore(redis)
+    answer = {"answer": "x"}
+
+    settled = _scoped_key(store, "one-write-settled")
+    _, token = store.claim(*settled)
+    assert store.release(*settled, token)
+    _, token = store.claim(*settled)
+    store.begin_effects(*settled, token)
+    store.complete(*settled, token, answer)
+    assert store.claim(*settled) == (answer, None)
+
+    unsettled = _scoped_key(store, "one-write-unsettled")
+    _, token = store.claim(*unsettled)
+    store.begin_effects(*unsettled, token)
+    store.complete(*unsettled, token, answer, settlement_confirmed=False)
+
+    not_retained = _scoped_key(store, "one-write-not-retained")
+    _, token = store.claim(*not_retained)
+    monkeypatch.setattr(agent_stores, "_ADVISOR_RESPONSE_MAX_BYTES", 1)
+    store.complete(*not_retained, token, answer)
+    monkeypatch.undo()
+
+    unconfirmed = _scoped_key(store, "one-write-restored-lease")
+    _, token = store.claim(*unconfirmed)
+    redis.wait_outcomes[len(redis.waits) + 1] = 0
+    with pytest.raises(AdvisorReservationLost):
+        store.begin_effects(*unconfirmed, token)
+
+    older = _scoped_key(store, "one-write-older-completion")
+    redis.set(older[0], json.dumps({"digest": older[1], "phase": "completed", "token": "t"}))
+    redis.set(f"{older[0]}:response", json.dumps(answer), "EX", 60)
+    assert store.claim(*older) == (answer, None)
+
+    assert len(redis.transaction_sizes) > 15
+    assert set(redis.transaction_sizes) == {1}
+
+
+def test_a_lease_is_written_before_its_admission_slot(monkeypatch):
+    """No slot may stand for a record that was never written."""
+    redis = ReplayRedis()
+    store = RedisAdvisorRequestStore(redis)
+    key, digest = _scoped_key(store, "lease-before-slot")
+    admission_key = store._admission_key(key)
+    seen = []
+    take_slot = store._take_slot
+
+    def lease_is_already_there(*args):
+        seen.append((json.loads(redis.records[key])["phase"], admission_key in redis.records))
+        return take_slot(*args)
+
+    monkeypatch.setattr(store, "_take_slot", lease_is_already_there)
+    _, token = store.claim(key, digest)
+    assert token and seen == [("reserved", False)]
+    assert json.loads(redis.records[admission_key]) == {key: 0}
+    # The lease is confirmed on disk; the slot is accounting and takes no second wait.
+    assert len(redis.waits) == 1
+
+
+@pytest.mark.parametrize(
+    "failure", [AdvisorReplayCapacityFull("shard full"), OSError("connection lost")]
+)
+def test_a_lease_that_gets_no_slot_is_released_at_once(monkeypatch, failure):
+    redis = ReplayRedis()
+    store = RedisAdvisorRequestStore(redis)
+    key, digest = _scoped_key(store, "lease-without-slot")
+
+    def no_slot(*_):
+        raise failure
+
+    monkeypatch.setattr(store, "_take_slot", no_slot)
+    with pytest.raises(type(failure)):
+        store.claim(key, digest)
+    assert json.loads(redis.records[key])["phase"] == "released"
+    assert redis.expiries[key] == 0.001
+    assert store._admission_key(key) not in redis.records
+
+    monkeypatch.undo()
+    redis.tick(0.001)
+    assert store.claim(key, digest)[1]
+
+
+def test_a_contended_admission_shard_frees_the_lease_and_reports_the_key_in_flight():
+    redis = ReplayRedis()
+    store = RedisAdvisorRequestStore(redis)
+    key, digest = _scoped_key(store, "contended-slot")
+    admission_key = store._admission_key(key)
+
+    def another_claim_takes_a_slot_first():
+        redis.revisions[admission_key] = redis.revisions.get(admission_key, 0) + 1
+        redis.before_exec = another_claim_takes_a_slot_first
+
+    redis.before_exec = another_claim_takes_a_slot_first
+    with pytest.raises(AdvisorRequestUnconfirmed):
+        store.claim(key, digest)
+    redis.before_exec = None
+    assert json.loads(redis.records[key])["phase"] == "released"
+    assert admission_key not in redis.records
+
+    redis.tick(0.001)
+    assert store.claim(key, digest)[1]
+
+
+def test_a_lease_left_without_a_slot_expires_by_itself(monkeypatch):
+    """The process stops between the two transactions: only an expiring lease is left."""
+    redis = ReplayRedis()
+    store = RedisAdvisorRequestStore(redis)
+    key, digest = _scoped_key(store, "stopped-after-lease")
+
+    def stops(*_):
+        raise SystemExit
+
+    monkeypatch.setattr(store, "_take_slot", stops)
+    monkeypatch.setattr(store, "release", stops)
+    with pytest.raises(SystemExit):
+        store.claim(key, digest)
+    assert json.loads(redis.records[key])["phase"] == "reserved"
+    assert redis.expiries[key] == agent_stores._ADVISOR_RESERVATION_LEASE_S
+
+    monkeypatch.undo()
+    with pytest.raises(AdvisorRequestUnconfirmed):
+        store.claim(key, digest)
+    redis.tick(agent_stores._ADVISOR_RESERVATION_LEASE_S)
+    assert store.claim(key, digest)[1]
+
+
+@pytest.mark.parametrize("began_effects", [True, False])
+def test_a_completion_stopped_before_its_marker_never_runs_the_request_again(
+    monkeypatch, began_effects
+):
+    """The reply is stored first, under the holder's generation; the marker follows."""
+    redis = ReplayRedis()
+    store = RedisAdvisorRequestStore(redis)
+    key, digest = _scoped_key(store, "stopped-before-marker")
+    answer = {"answer": "x"}
+    _, token = store.claim(key, digest)
+    if began_effects:
+        store.begin_effects(key, digest, token)
+    write_held = store._write_held
+
+    def stops_before_the_marker(*args, **kwargs):
+        if args[3][1] == key:
+            raise OSError("connection lost")
+        return write_held(*args, **kwargs)
+
+    monkeypatch.setattr(store, "_write_held", stops_before_the_marker)
+    with pytest.raises(OSError):
+        store.complete(key, digest, token, answer)
+    monkeypatch.undo()
+
+    assert json.loads(redis.records[f"{key}:response"]) == answer
+    assert json.loads(redis.records[key])["token"] == token
+    # The stored reply answers the retry, and the same holder can still finish.
+    assert store.claim(key, digest) == (answer, None)
+    if began_effects:
+        assert redis.expiries[key] is None
+    else:
+        # Nothing reached an owner. After the lease the reply alone refuses a rerun
+        # while it lasts, and the key is new once it is gone.
+        redis.tick(agent_stores._ADVISOR_RESERVATION_LEASE_S)
+        with pytest.raises(AdvisorRequestUnconfirmed):
+            store.claim(key, digest)
+        redis.tick(agent_stores._ADVISOR_RESPONSE_TTL_S)
+        assert store.claim(key, digest)[1]
+
+
+def test_a_completion_stopped_before_its_reply_keeps_the_marker_and_the_holder(monkeypatch):
+    redis = ReplayRedis()
+    store = RedisAdvisorRequestStore(redis)
+    key, digest = _scoped_key(store, "stopped-before-reply")
+    answer = {"answer": "x"}
+    _, token = store.claim(key, digest)
+    store.begin_effects(key, digest, token)
+    before = redis.records[key]
+
+    def stops(*_, **__):
+        raise OSError("connection lost")
+
+    monkeypatch.setattr(store, "_write_held", stops)
+    with pytest.raises(OSError):
+        store.complete(key, digest, token, answer)
+    monkeypatch.undo()
+
+    # The reply's bytes are counted, nothing else changed, and no reply is served.
+    assert redis.records[key] == before and redis.expiries[key] is None
+    assert f"{key}:response" not in redis.records
+    assert json.loads(redis.records[store._admission_key(key)])[key] == len(json.dumps(answer))
+    with pytest.raises(AdvisorRequestUnconfirmed):
+        store.claim(key, digest)
+    store.complete(key, digest, token, answer)
+    assert store.claim(key, digest) == (answer, None)
+
+
+def test_a_reply_that_appears_during_a_completion_is_not_overwritten(monkeypatch):
+    redis = ReplayRedis()
+    store = RedisAdvisorRequestStore(redis)
+    key, digest = _scoped_key(store, "reply-appears-midway")
+    _, token = store.claim(key, digest)
+    store.begin_effects(key, digest, token)
+    before = redis.records[key]
+    earlier = json.dumps({"answer": "earlier"})
+    account = store._account_response
+
+    def a_reply_appears(*args):
+        retained = account(*args)
+        redis.set(f"{key}:response", earlier, "EX", 60)
+        return retained
+
+    monkeypatch.setattr(store, "_account_response", a_reply_appears)
+    with pytest.raises(RuntimeError, match="not confirmed"):
+        store.complete(key, digest, token, {"answer": "x"})
+    assert redis.records[f"{key}:response"] == earlier
+    assert redis.expiries[f"{key}:response"] == 60
+    assert redis.records[key] == before and redis.expiries[key] is None
+
+
+def test_only_the_marker_of_a_completion_waits_for_the_disk():
+    """The reply is written before the marker on one ordered log, so one wait covers both."""
+    redis = ReplayRedis()
+    store = RedisAdvisorRequestStore(redis)
+    key, digest = _scoped_key(store, "one-wait-per-completion")
+    _, token = store.claim(key, digest)
+    store.begin_effects(key, digest, token)
+    waits, writes = len(redis.waits), len(redis.transaction_sizes)
+    store.complete(key, digest, token, {"answer": "x"})
+    assert len(redis.transaction_sizes) == writes + 3  # bytes, reply, marker
+    assert len(redis.waits) == waits + 1
 
 
 def test_preexisting_response_does_not_change_the_current_effects_record():

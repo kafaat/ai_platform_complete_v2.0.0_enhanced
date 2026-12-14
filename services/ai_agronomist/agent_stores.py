@@ -480,6 +480,18 @@ class RedisAdvisorRequestStore:
     A transaction checks the reservation generation and writes on one pinned connection.
     WAITAOF on that connection, outside MULTI, confirms the commit before it can dispatch
     owner writes or serve a replay. The existing WATCH/MULTI/EXEC ACL is sufficient.
+
+    Every transaction holds exactly one write. This Redis runs with its default user
+    disabled, and a server in that state can refuse a wrapped MULTI/EXEC while it loads its
+    append-only file, losing the writes inside it at the next restart. A transaction with
+    one write is not wrapped in the file. So a claim, its admission slot, a response and
+    its marker are separate transactions, ordered so that a stop between two of them
+    leaves either an expiring lease or a marker that refuses a rerun:
+
+    - a claim writes the lease first and takes its admission slot second, so no slot ever
+      stands for a record that was not written;
+    - a completion accounts the response bytes, stores the response while the holder's
+      generation is still watched, and writes the marker last.
     """
 
     def __init__(self, client: Any) -> None:
@@ -515,18 +527,24 @@ class RedisAdvisorRequestStore:
         finally:
             pool.release(connection)
 
-    def _commit(self, connection: Any, *commands: tuple[Any, ...]) -> bool:
+    def _commit(self, connection: Any, command: tuple[Any, ...], *, confirm: bool = True) -> bool:
+        """Run one write under the connection's WATCH; ``False`` means a watched key changed.
+
+        It takes a single write on purpose (see the class docstring). ``confirm=False`` is
+        for a write that a later confirmed write on the same log covers, or for accounting
+        that Redis can lose without reopening a request.
+        """
         self._command(connection, "MULTI")
-        for command in commands:
-            self._command(connection, *command)
+        self._command(connection, *command)
         replies = self._command(connection, "EXEC")
         if replies is None:
             return False
-        if len(replies) != len(commands) or any(reply not in _REDIS_OK for reply in replies):
+        if len(replies) != 1 or replies[0] not in _REDIS_OK:
             raise RuntimeError("advisor request ledger transaction was not confirmed")
-        local, _ = self._command(connection, "WAITAOF", 1, 0, _ADVISOR_AOF_TIMEOUT_MS)
-        if local != 1:
-            raise RuntimeError("advisor request ledger write was not confirmed on disk")
+        if confirm:
+            local, _ = self._command(connection, "WAITAOF", 1, 0, _ADVISOR_AOF_TIMEOUT_MS)
+            if local != 1:
+                raise RuntimeError("advisor request ledger write was not confirmed on disk")
         return True
 
     @staticmethod
@@ -612,23 +630,36 @@ class RedisAdvisorRequestStore:
         entries[key] = 0
         return entries
 
+    def _take_slot(self, admission_key: str, key: str) -> None:
+        """Count a lease that is already written in its admission shard."""
+        for _ in range(_ADVISOR_CAS_ATTEMPTS):
+            with self._watch(admission_key) as connection:
+                entries = self._reserve_slot(connection, admission_key, key)
+                if self._commit(
+                    connection, ("SET", admission_key, json.dumps(entries)), confirm=False
+                ):
+                    return
+        raise AdvisorRequestUnconfirmed
+
     def claim(self, key: str, digest: str) -> tuple[dict[str, Any] | None, str | None]:
         """Return ``(None, token)`` for a new lease, or ``(response, None)`` to replay."""
         response_key = f"{key}:response"
         admission_key = self._admission_key(key)
         for _ in range(_ADVISOR_CAS_ATTEMPTS):
-            with self._watch(key, response_key, admission_key) as connection:
+            token = ""
+            with self._watch(key, response_key) as connection:
                 record = self._read_record(connection, key)
                 if record is None or record.get("phase") == _PHASE_RELEASED:
                     if self._command(connection, "GET", response_key) is not None:
                         # An orphan response cannot be bound to this payload.
                         raise AdvisorRequestUnconfirmed
-                    entries = self._reserve_slot(connection, admission_key, key)
+                    # Refuse a full shard before writing anything. The slot itself is taken
+                    # below, after the lease exists.
+                    self._reserve_slot(connection, admission_key, key)
                     token = secrets.token_hex(16)
                     reserved = self._record(digest, _PHASE_RESERVED, token)
-                    if self._commit(
+                    if not self._commit(
                         connection,
-                        ("SET", admission_key, json.dumps(entries)),
                         (
                             "SET",
                             key,
@@ -638,37 +669,43 @@ class RedisAdvisorRequestStore:
                             _ADVISOR_RESERVATION_LEASE_S,
                         ),
                     ):
-                        return None, token
-                    continue
-                if record.get("digest") != digest:
-                    raise AdvisorRequestConflict
-                if record.get("response_not_retained") is True:
-                    raise AdvisorResponseNotRetained
-                commands = []
-                if record.get("phase") == _PHASE_COMPLETED and record.get("token"):
-                    # An older completion stored the generation with a TTL and might have
-                    # treated an uncertain owner outcome as settled. Preserve the observed
-                    # claim indefinitely and keep the original response's remaining TTL.
-                    marker = self._record(digest, _PHASE_EFFECTS, "")
-                    commands.append(("SET", key, marker, "XX"))
-                raw = self._command(connection, "GET", response_key)
-                if raw is None:
-                    if commands and not self._commit(connection, *commands):
                         continue
-                    if record.get("phase") == _PHASE_COMPLETED and record.get("token") == "":
+                else:
+                    if record.get("digest") != digest:
+                        raise AdvisorRequestConflict
+                    if record.get("response_not_retained") is True:
                         raise AdvisorResponseNotRetained
-                    raise AdvisorRequestUnconfirmed
-                response = json.loads(raw)
-                if not isinstance(response, dict):
-                    raise RuntimeError("invalid advisor request response")
-                # Bind the response to the watched record, and confirm the same response
-                # through AOF without extending its original expiry.
-                commands.append(("SET", response_key, raw, "XX", "KEEPTTL"))
-                if not self._commit(connection, *commands):
-                    continue
-                if response.get("receipt") == _RESPONSE_NOT_RETAINED:
-                    raise AdvisorResponseNotRetained
-                return response, None
+                    if record.get("phase") == _PHASE_COMPLETED and record.get("token"):
+                        # An older completion stored the generation with a TTL and might have
+                        # treated an uncertain owner outcome as settled. Preserve the observed
+                        # claim indefinitely, in a transaction of its own, and read it again.
+                        marker = self._record(digest, _PHASE_EFFECTS, "")
+                        self._commit(connection, ("SET", key, marker, "XX"))
+                        continue
+                    raw = self._command(connection, "GET", response_key)
+                    if raw is None:
+                        if record.get("phase") == _PHASE_COMPLETED and record.get("token") == "":
+                            raise AdvisorResponseNotRetained
+                        raise AdvisorRequestUnconfirmed
+                    response = json.loads(raw)
+                    if not isinstance(response, dict):
+                        raise RuntimeError("invalid advisor request response")
+                    # Bind the response to the watched record, and confirm the same response
+                    # through AOF without extending its original expiry.
+                    if not self._commit(connection, ("SET", response_key, raw, "XX", "KEEPTTL")):
+                        continue
+                    if response.get("receipt") == _RESPONSE_NOT_RETAINED:
+                        raise AdvisorResponseNotRetained
+                    return response, None
+            try:
+                self._take_slot(admission_key, key)
+            except BaseException:
+                # The lease is written but not counted. Nothing has run under it, so free
+                # the key rather than hold it for the whole lease.
+                with suppress(Exception):
+                    self.release(key, digest, token)
+                raise
+            return None, token
         raise AdvisorRequestUnconfirmed
 
     def _restore_lease(self, key: str, digest: str, token: str, transition: str) -> None:
@@ -747,28 +784,62 @@ class RedisAdvisorRequestStore:
         payload = json.dumps(response, ensure_ascii=False, allow_nan=False).encode()
         response_key = f"{key}:response"
         admission_key = self._admission_key(key)
+        held = (_PHASE_RESERVED, _PHASE_EFFECTS)
+        with self._watch(key, response_key) as connection:
+            record = self._read_record(connection, key)
+            if not self._held(record, digest, token, *held):
+                raise AdvisorReservationLost("advisor request reservation changed")
+            if self._command(connection, "GET", response_key) is not None:
+                raise RuntimeError("advisor request response already exists")
+
+        retained = self._account_response(admission_key, key, len(payload))
+        if retained:
+            # The generation is still in the record, so a stale holder's write is refused
+            # here. The marker below confirms this write: the file is one ordered log.
+            self._write_held(
+                key,
+                digest,
+                token,
+                ("SET", response_key, payload, "NX", "EX", _ADVISOR_RESPONSE_TTL_S),
+                watch=(key, response_key),
+                confirm=False,
+            )
+        phase = _PHASE_COMPLETED if settlement_confirmed else _PHASE_EFFECTS
+        marker = self._record(digest, phase, "", response_not_retained=not retained)
+        self._write_held(key, digest, token, ("SET", key, marker, "XX"), watch=(key,))
+
+    def _account_response(self, admission_key: str, key: str, size: int) -> bool:
+        """Reserve the response's bytes in its shard; ``False`` means it is not retained."""
         for _ in range(_ADVISOR_CAS_ATTEMPTS):
-            with self._watch(key, response_key, admission_key) as connection:
-                record = self._read_record(connection, key)
-                if not self._held(record, digest, token, _PHASE_RESERVED, _PHASE_EFFECTS):
-                    raise AdvisorReservationLost("advisor request reservation changed")
-                if self._command(connection, "GET", response_key) is not None:
-                    raise RuntimeError("advisor request response already exists")
+            with self._watch(admission_key) as connection:
                 entries = self._read_admissions(connection, admission_key)
                 if key not in entries:
                     raise RuntimeError("advisor request admission is missing")
-                retained = self._reserve_response(connection, entries, key, len(payload))
-                phase = _PHASE_COMPLETED if settlement_confirmed else _PHASE_EFFECTS
-                marker = self._record(digest, phase, "", response_not_retained=not retained)
-                commands = [
-                    ("SET", admission_key, json.dumps(entries)),
-                    ("SET", key, marker, "XX"),
-                ]
-                if retained:
-                    commands.append(
-                        ("SET", response_key, payload, "NX", "EX", _ADVISOR_RESPONSE_TTL_S)
-                    )
-                if self._commit(connection, *commands):
+                if not self._reserve_response(connection, entries, key, size):
+                    return False
+                if self._commit(
+                    connection, ("SET", admission_key, json.dumps(entries)), confirm=False
+                ):
+                    return True
+        raise RuntimeError("advisor request completion contended")
+
+    def _write_held(
+        self,
+        key: str,
+        digest: str,
+        token: str,
+        command: tuple[Any, ...],
+        *,
+        watch: tuple[str, ...],
+        confirm: bool = True,
+    ) -> None:
+        """Run one completion write while this holder's generation is still in the record."""
+        for _ in range(_ADVISOR_CAS_ATTEMPTS):
+            with self._watch(*watch) as connection:
+                record = self._read_record(connection, key)
+                if not self._held(record, digest, token, _PHASE_RESERVED, _PHASE_EFFECTS):
+                    raise AdvisorReservationLost("advisor request reservation changed")
+                if self._commit(connection, command, confirm=confirm):
                     return
         raise RuntimeError("advisor request completion contended")
 
