@@ -36,7 +36,15 @@ function CapitalLines({lines}: {lines: Comparison['sharedCapital']}) {
 export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, activeSeasonId, networkPlan }: {authScope:string;areaHa:number;fieldId?:string;activeSeasonId?:string|null;networkPlan?:unknown}) {
   const [input,setInput]=useState('');
   const [comparison,setComparison]=useState<Comparison|null>(null);
-  const [aquiferEvidence,setAquiferEvidence]=useState<AquiferPlanEvidence|null>(null);
+  const [aquiferRecord,setAquiferRecord]=useState<{
+    evidence: AquiferPlanEvidence; status: 'verified' | 'degraded' | 'blocked';
+    authScope: string; tenantId: string; fieldId: string; seasonId: string;
+  }|null>(null);
+  const aquiferEvidence = aquiferRecord && aquiferRecord.authScope===authScope &&
+    aquiferRecord.authScope===getAuthScope() && aquiferRecord.tenantId===getTenantId() &&
+    aquiferRecord.fieldId===fieldId && aquiferRecord.seasonId===activeSeasonId && networkPlan===undefined
+    ? aquiferRecord.evidence : null;
+  const blockedAquifer = aquiferEvidence!==null && aquiferRecord?.status==='blocked';
   const [error,setError]=useState('');
   const revision=useRef(0);
   const [loadingSchedule,setLoadingSchedule]=useState(false);
@@ -49,7 +57,7 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, 
   async function loadStoredSchedule(){
     if(schedulePending.current || !fieldId || !activeSeasonId?.trim() || getAuthScope()!==authScope) return;
     const request=++revision.current;
-    setError('');setComparison(null);setAquiferEvidence(null);
+    setError('');setComparison(null);setAquiferRecord(null);
     try {
       const submitted=JSON.parse(input);
       if(!canAttachStoredMpc(submitted,fieldId)) throw new Error('manual scenario required');
@@ -63,14 +71,13 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, 
       const budget=readAquiferPlanEvidence(data,fieldId);
       if(budget.kind==='invalid') throw new Error('invalid aquifer evidence');
       if(status==='blocked'){
-        setAquiferEvidence(budget);
-        setError('توصية الري محجوبة لدى المحرك المالك. لم تُربط بالبدائل ولم تُستبدل المدخلات اليدوية.');
+        setAquiferRecord({evidence:budget,status,authScope,tenantId,fieldId,seasonId:activeSeasonId});
         return;
       }
       const scenario=attachStoredMpc(submitted,data,fieldId,tenantId,activeSeasonId);
       if(!scenario) throw new Error('missing persisted owner schedule');
       setInput(JSON.stringify(scenario,null,2));
-      setAquiferEvidence(budget);
+      setAquiferRecord({evidence:budget,status,authScope,tenantId,fieldId,seasonId:activeSeasonId});
     } catch {
       if(request===revision.current && getAuthScope()===authScope) setError('تعذر ربط توصية الري المحفوظة. تحقق من بيانات الحقل والموسم ومن أن البدائل الثلاثة تستخدم كميات يدوية. لم تُستبدل المدخلات.');
     } finally {
@@ -101,13 +108,13 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, 
     <p>أدخل عروض الأسعار بعملة واحدة. تشمل تكلفة الطاقة لكل kWh كلفة الوقود المحوّل إلى كهرباء للديزل. يتطلب العائد المقارن حجم مياه سنويًا متكافئًا ونطاق طاقة متجانسًا؛ العائد اليدوي تقديري ونطاقه غير متحقق.</p>
     {networkPlan !== undefined && <p>مقارنة أسعار لنفس خدمة البوستر المحاكاة فقط، وليست محاكاة مستقلة للشبكة أو الديزل. المساحة تصميمية مدخلة، والفترة غير معمّمة على السنة؛ الساعات الأخرى مفترضة بلا ري. لا تشمل طاقة الآبار أو إثبات ملكية أو أمر تشغيل.</p>}
     <button type="button" onClick={()=>{
-      revision.current++;setComparison(null);setError('');setAquiferEvidence(null);
+      revision.current++;setComparison(null);setError('');setAquiferRecord(null);
       const draft=networkPlan === undefined ? template : attachNetworkPlan(template,networkPlan,fieldId);
       if(!draft){setInput('');setError('لا توجد محاكاة ساعية صالحة لهذا الحقل.');return;}
       setInput(JSON.stringify(draft,null,2));
     }}>{networkPlan === undefined ? 'تحميل قالب إدخال الأسعار' : 'تحميل قالب الأسعار وربط المحاكاة الحالية'}</button>
     <label className="block">بنود الكميات والأسعار والافتراضات (JSON)
-      <textarea dir="ltr" className="block w-full bg-slate-900" rows={8} value={input} onChange={e=>{revision.current++;setInput(e.target.value);setComparison(null);setError('');setAquiferEvidence(null);}}/></label>
+      <textarea dir="ltr" className="block w-full bg-slate-900" rows={8} value={input} onChange={e=>{revision.current++;setInput(e.target.value);setComparison(null);setError('');setAquiferRecord(current=>current?.status==='blocked' ? current : null);}}/></label>
     {networkPlan === undefined && fieldId && !activeSeasonId?.trim() && <p className="text-xs">يلزم موسم نشط معروف لربط توصية الري المحفوظة.</p>}
     {networkPlan === undefined && fieldId && activeSeasonId?.trim() && <><p className="text-xs">يمكنك حفظ توصية ري للحقل والموسم النشط لمدة 24 ساعة وربط بصمتها بالبدائل الثلاثة بدل كميات الماء والطاقة اليدوية. لا يُرسل أمر تشغيل، ولا يُعمَّم اليوم على السنة؛ الساعات الأخرى غير ممثلة.</p>
       <button type="button" disabled={loadingSchedule || !input.trim()} onClick={loadStoredSchedule}>{loadingSchedule ? 'جارٍ حفظ التوصية' : 'احفظ توصية الحقل واربطها بالبدائل'}</button></>}
@@ -126,6 +133,7 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, 
       <p>الدليل تاريخي مرتبط بالتوصية المحفوظة فقط. يتطلب السحب حجزًا ذريًا وإعادة تحقق لدى مالك المورد؛ هذه المقارنة لا تمنح إذن تشغيل.</p>
     </details>}
     <button type="button" disabled={loadingSchedule || !input.trim()} onClick={compare}>قارن تكاليف الطاقة</button>
+    {blockedAquifer && <p role="alert">توصية الري محجوبة لدى المحرك المالك. هذا دليل تاريخي مستقل؛ لم تُربط بالبدائل ولم تُستبدل المدخلات اليدوية.</p>}
     {error && <p role="alert">{error}</p>}
     {comparison && <><p className="text-xs">هذه تقديرات من عروض الأسعار أو المحاكاة وليست قياسات أو تكاليف مسجلة.</p><table><caption>تقديرات بالعملة {comparison.currency}</caption><thead><tr>{['المصدر','تكلفة التأسيس','التشغيل السنوي','التكلفة المخصومة','العائد الإضافي %','مقارنة نطاق الطاقة'].map(x=><th key={x}>{x}</th>)}</tr></thead>
       <tbody>{comparison.options.map(r=><tr key={r.source}><th>{labels[r.source]}</th>{[r.capex,r.annual_opex,r.discounted_cost,r.incremental_roi_pct].map((n,i)=><td key={i}>{n==null?'—':n.toLocaleString('ar')}</td>)}<td>{scopeLabels[r.energyScopeComparison]}</td></tr>)}</tbody></table>
