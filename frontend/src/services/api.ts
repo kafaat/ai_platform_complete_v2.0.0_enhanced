@@ -1,5 +1,6 @@
 import { fieldBoundary } from '../lib/fieldBoundary';
 import type { ScoutPhotoEvidenceContext } from '../lib/pestEscalationLineage';
+import type { InspectionPlanReference } from '../lib/inspectionMaintenancePlan';
 // ═══════════════════════════════════════════════════════════════
 // SAHOOL v9.0 — Unified API Client
 // Compatibility facade: keep legacy imports stable while domain modules
@@ -1916,6 +1917,8 @@ export interface MaintenanceRecord {
   performed_date:  string | null;
   cost_usd:        number | null;
   notes:           string | null;
+  // The owner omits this pointer when the current viewer cannot read its field.
+  inspection_reference?: InspectionPlanReference | null;
 }
 
 export interface MaintenanceCreateInput {
@@ -1927,21 +1930,30 @@ export interface MaintenanceCreateInput {
   notes?:          string;
 }
 
-export const fetchEquipment = (): Promise<Equipment[]> =>
-  kongApi.get<Equipment[]>('/api/v1/equipment').then(r => (Array.isArray(r.data) ? r.data : []));
+type EquipmentReadOptions = { signal?: AbortSignal; expectedAuthScope?: string };
 
-export const createEquipment = (payload: EquipmentCreateInput): Promise<Equipment> =>
-  kongApi.post<Equipment>('/api/v1/equipment', payload).then(r => r.data);
+export const fetchEquipment = (options?: EquipmentReadOptions): Promise<Equipment[]> =>
+  kongApi.get<Equipment[]>('/api/v1/equipment', options).then(r => {
+    if (!Array.isArray(r.data)) throw new Error('Invalid equipment response');
+    return r.data;
+  });
 
-export const fetchMaintenance = (equipmentId: string): Promise<MaintenanceRecord[]> =>
-  kongApi.get<MaintenanceRecord[]>(`/api/v1/equipment/${equipmentId}/maintenance`).then(r => (Array.isArray(r.data) ? r.data : []));
+export const createEquipment = (payload: EquipmentCreateInput, options?: EquipmentReadOptions): Promise<Equipment> =>
+  kongApi.post<Equipment>('/api/v1/equipment', payload, options).then(r => r.data);
+
+export const fetchMaintenance = (equipmentId: string, options?: EquipmentReadOptions): Promise<MaintenanceRecord[]> =>
+  kongApi.get<MaintenanceRecord[]>(`/api/v1/equipment/${encodeURIComponent(equipmentId)}/maintenance`, options).then(r => {
+    if (!Array.isArray(r.data)) throw new Error('Invalid maintenance response');
+    return r.data;
+  });
 
 // تسجيل صيانة. kind=breakdown يقلب حالة المعدّة إلى broken خادميّاً.
 export const logMaintenance = (
   equipmentId: string,
   payload: MaintenanceCreateInput,
+  options?: EquipmentReadOptions,
 ): Promise<MaintenanceRecord> =>
-  kongApi.post<MaintenanceRecord>(`/api/v1/equipment/${equipmentId}/maintenance`, payload).then(r => r.data);
+  kongApi.post<MaintenanceRecord>(`/api/v1/equipment/${encodeURIComponent(equipmentId)}/maintenance`, payload, options).then(r => r.data);
 
 // ══════════════════════════════════════════════════════════════════
 // FIELD ACTIVITIES — العمليّات الزراعيّة لكلّ حقل (sahool-platform v35).

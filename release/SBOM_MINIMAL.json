@@ -265,7 +265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e1d3cab06088e15a846fd938db3103a8d793509408a32d63a672c57fcb896680"
+          "content": "304fd591119359c146956f7636caef097ffc4fc632a2bafa404e93f5ba6a4c10"
         }
       ],
       "name": "frontend/e2e/equipment-history-keyboard.spec.ts",
@@ -985,7 +985,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "335b3867f4a0fa3ff84df60937a513a1a2712317ec5c00494ae9a99d5e05a247"
+          "content": "668be277880b57ad8811f08dd3a2af9a5c93774f66ff85d676752d0961e01978"
+        }
+      ],
+      "name": "frontend/src/components/approvals/DecisionEvidencePanel.trace.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4a1fef65f9ff731bc1a7546c5ea7bf7db76945ba2722a914a7187cff85374295"
         }
       ],
       "name": "frontend/src/components/approvals/DecisionEvidencePanel.tsx",
@@ -2025,7 +2035,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4993614ccade46fc1de85aafbea4a2b05be5c3dc5baf80a8588b923fbc93c7d1"
+          "content": "8b8be4b798960b9e671145a44a902c99fbfcde75c5d98f767e1ee9c3e547bd9b"
         }
       ],
       "name": "frontend/src/components/fieldview/SoilP3Evidence.tsx",
@@ -2045,7 +2055,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a9df6ab522f3cab70d2dd5cec859015da5ba046b2db42d8fbb5fad43ed20d35b"
+          "content": "7dd22701693e28bfb6ec4b2a21b243db2dfe8971254ff2173e05c4ea10fdb911"
         }
       ],
       "name": "frontend/src/components/fieldview/SoilP3ReferenceTrace.test.tsx",
@@ -2139,6 +2149,26 @@
         }
       ],
       "name": "frontend/src/components/fieldview/ZoneVraEntryCard.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6e46cd1090631769db7cb7a15aa9c974a98879304eb22c8278c1045d7186a7a5"
+        }
+      ],
+      "name": "frontend/src/components/fieldview/referenceClauseLimit.test.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "db5016362b5d8b2f009a35becb718567b3966bf5e71024ab0b479c425d6423f8"
+        }
+      ],
+      "name": "frontend/src/components/fieldview/referenceClauseLimit.ts",
       "type": "file"
     },
     {
@@ -3455,10 +3485,30 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "16dc13d7a44808075e516d21fe37bc7375cb1b6d4b616663c27566734a272273"
+        }
+      ],
+      "name": "frontend/src/hooks/useApi.decisionEvidenceSession.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "c1aada871945ac6ecaae2105f17c7dc4dc788848f3f451c5a8b6691006051168"
         }
       ],
       "name": "frontend/src/hooks/useApi.harvestTraceabilityCache.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "df2fd40ab286fa02e1865b37797238828e781534cd92724dab0f2f1aec64aa2b"
+        }
+      ],
+      "name": "frontend/src/hooks/useApi.maintenanceSession.test.tsx",
       "type": "file"
     },
     {
@@ -3485,7 +3535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1f0b624343b304747f68ffeffee5625737b83ac2116b16039fd6724f411db884"
+          "content": "9f5c2e30cfa0d0e391c538871d6f7bc54daff0f69ae8ac75b09f8e9fd50925df"
         }
       ],
       "name": "frontend/src/hooks/useApi.ts",
@@ -6625,7 +6675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "447c43f03b96d59da0019257ce04e6acba15202b0f2e0ffc5ad7f4ed5b80b9d4"
+          "content": "8020d0158c78cee8ceb86819549e9132f033c5e84f93d57c6cba86cac1e832fa"
         }
       ],
       "name": "frontend/src/sections/EquipmentPage.tsx",
@@ -8775,7 +8825,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "080cdacaeafee570d405fc3fce7740c75146b156332b52ab5ae11de21d618187"
+          "content": "ecefc023a5a968bdf0c7521c9fd279e8e7d3a59633aa7025be190dcb43df7d94"
         }
       ],
       "name": "frontend/src/services/api.ts",

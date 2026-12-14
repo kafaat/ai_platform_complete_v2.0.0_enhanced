@@ -15,21 +15,21 @@
     "capabilities_mapped": 78,
     "capabilities_unmapped": 3,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8086,
+    "files_scanned": 8091,
     "files_by_kind": {
       "backend": 1337,
       "database": 388,
       "governance": 92,
       "mobile": 427,
       "other": 2302,
-      "tests": 2924,
-      "web": 616
+      "tests": 2925,
+      "web": 620
     },
-    "unmapped_artifacts": 3867,
+    "unmapped_artifacts": 3871,
     "ambiguous_artifacts": 278,
     "files_by_reading": {
       "python_functional": 4437,
-      "raw": 3649
+      "raw": 3654
     },
     "test_dependency_files": 2257,
     "test_dependency_edges": 6300,
@@ -18083,6 +18083,14 @@
           ]
         },
         {
+          "path": "frontend/src/hooks/useApi.maintenanceSession.test.tsx",
+          "score": 14,
+          "signals": [
+            "path:Maintenance",
+            "content:Maintenance"
+          ]
+        },
+        {
           "path": "frontend/src/lib/inspectionMaintenancePlan.ts",
           "score": 14,
           "signals": [
@@ -18162,7 +18170,7 @@
         "routes": 0,
         "database": 9,
         "events": 1,
-        "web": 4,
+        "web": 5,
         "mobile": 1,
         "tests": 4,
         "governance": 0,
@@ -35100,6 +35108,10 @@
       "kind": "tests"
     },
     {
+      "path": "frontend/src/components/approvals/DecisionEvidencePanel.trace.test.tsx",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/components/approvals/DecisionEvidencePanel.tsx",
       "kind": "web"
     },
@@ -35477,6 +35489,14 @@
     },
     {
       "path": "frontend/src/components/fieldview/ZoneVraEntryCard.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/components/fieldview/referenceClauseLimit.test.ts",
+      "kind": "tests"
+    },
+    {
+      "path": "frontend/src/components/fieldview/referenceClauseLimit.ts",
       "kind": "web"
     },
     {
@@ -35901,6 +35921,10 @@
     },
     {
       "path": "frontend/src/hooks/useAgroZones.ts",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/hooks/useApi.decisionEvidenceSession.test.tsx",
       "kind": "web"
     },
     {
