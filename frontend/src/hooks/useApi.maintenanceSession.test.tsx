@@ -87,6 +87,25 @@ it('preserves the existing tenant maintenance invalidation prefix', async () => 
   await act(async () => { await client.invalidateQueries({ queryKey: ['equipment', 'tenant-a', 'maintenance', 'pump-a'] }); });
   await waitFor(() => expect(result.current.data?.[0]?.inspection_reference).toEqual(reference));
 });
+it('keeps no maintenance copy after unmount and reads again on the next mount', async () => {
+  const { wrapper, client, get } = setup();
+  get.mockResolvedValueOnce({ data: [{ ...record, inspection_reference: reference }] })
+    .mockResolvedValueOnce({ data: [record] });
+  const first = renderHook(() => useMaintenance('pump-a'), { wrapper });
+  await waitFor(() => expect(first.result.current.data?.[0]?.inspection_reference).toEqual(reference));
+  first.unmount();
+  await waitFor(() => expect(client.getQueryCache().getAll()).toEqual([]));
+  const second = renderHook(() => useMaintenance('pump-a'), { wrapper });
+  expect(second.result.current.data).toBeUndefined();
+  await waitFor(() => expect(second.result.current.data).toEqual([record]));
+  expect(get).toHaveBeenCalledTimes(2);
+});
+it('encodes the equipment id as one path segment', async () => {
+  const { wrapper, get } = setup();
+  const { result } = renderHook(() => useMaintenance('pump a/../b?x=1'), { wrapper });
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(get.mock.calls.map(([url]) => url)).toEqual(['/api/v1/equipment/pump%20a%2F..%2Fb%3Fx%3D1/maintenance']);
+});
 it('rejects invalid owner envelopes for both existing reads', async () => {
   const { wrapper, get } = setup();
   get.mockResolvedValue({ data: { error: 'unavailable' } });

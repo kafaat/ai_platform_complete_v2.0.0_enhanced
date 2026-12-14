@@ -2024,8 +2024,8 @@ export function usePendingAgentApprovals(enabled = true): UseQueryResult<Pending
   const identity = useAuthSessionQueryIdentity();
   return useQuery<PendingApprovalsResponse>({
     queryKey: ['pending-agent-approvals', identity],
-    queryFn:  ({ signal }) => kongApi.get('/api/ai-agronomist/approvals/pending', { signal }).then(r => r.data as PendingApprovalsResponse)
-      .catch((e) => { if (isDisabled404(e)) return { pending: [], count: 0, disabled: true }; throw e; }),
+    queryFn: identity !== null && enabled ? ({ signal }) => kongApi.get('/api/ai-agronomist/approvals/pending', { signal, expectedAuthScope: sessionAuthScope(identity) }).then(r => r.data as PendingApprovalsResponse)
+      .catch((e) => { if (isDisabled404(e)) return { pending: [], count: 0, disabled: true }; throw e; }) : skipToken,
     staleTime:30_000,
     enabled: enabled && identity !== null,
     retry:    false,

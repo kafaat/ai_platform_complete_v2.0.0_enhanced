@@ -2155,7 +2155,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6e46cd1090631769db7cb7a15aa9c974a98879304eb22c8278c1045d7186a7a5"
+          "content": "daa174d71c58b48ae85ebc178426c51d9a854ee39073cfee4d13c6f811286a83"
         }
       ],
       "name": "frontend/src/components/fieldview/referenceClauseLimit.test.ts",
@@ -3485,7 +3485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e9f2bd5d3c35d768355b2e75f1b2f344da5aa9f542cb67a111cb90213205d1d3"
+          "content": "de91926e9da50108d9d1a8f94e93e5d4bdfc3c4e7256d8491537928823ad7b08"
         }
       ],
       "name": "frontend/src/hooks/useApi.decisionEvidenceSession.test.tsx",
@@ -3505,7 +3505,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "df2fd40ab286fa02e1865b37797238828e781534cd92724dab0f2f1aec64aa2b"
+          "content": "1704e9f6e6974c21a074fbe16a471d58622d4839196c9c966b46956a9e198f0f"
         }
       ],
       "name": "frontend/src/hooks/useApi.maintenanceSession.test.tsx",
@@ -3535,7 +3535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "90bf13dd4aa4862ae3e95ed490f8b63bfc3743f43505b6d7cabcd67d9fc02e43"
+          "content": "0ce6c1564de2c54712170401242d4ef9735c385e10e1e6a256d5208c6a8cf6be"
         }
       ],
       "name": "frontend/src/hooks/useApi.ts",
