@@ -31,6 +31,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -479,7 +480,15 @@ def _run_gateway(tmp: Path, auth_addr: str | None = None):
         for sock in sockets:
             sock.close()
     try:
-        status, body = _get(port, "/gateway/healthz")
+        try:
+            status, body = _get(port, "/gateway/healthz")
+        except AssertionError as no_answer:
+            # nginx that dies at start leaves nothing listening: say why it died, from its
+            # own stderr, instead of only that the port never answered.
+            raise AssertionError(
+                f"{no_answer} (nginx exit code {proc.poll()})\n"
+                + (tmp / "stderr.log").read_text(encoding="utf-8")
+            ) from None
         assert (status, body) == (200, "ok"), (
             f"port {port} must be answered by the gateway itself, not {status} {body!r}\n"
             + (tmp / "stderr.log").read_text(encoding="utf-8")
@@ -779,6 +788,38 @@ def test_gateway_ports_stay_held_until_nginx_adopts_them(tmp_path, monkeypatch) 
         assert _get(port, "/gateway/healthz") == (200, "ok")
     finally:
         run.close()
+
+
+def test_a_gateway_that_dies_at_start_fails_with_its_own_stderr(tmp_path, monkeypatch) -> None:
+    """The gateway fixture checks that nginx answers ``/gateway/healthz`` before handing
+    out its port. When nginx exits at start, that check must fail there, with nginx's own
+    stderr, rather than hand out a port nothing listens on and leave a later request to
+    report only that the port never answered."""
+    if shutil.which("nginx") is None:
+        pytest.skip("nginx binary not installed")
+    real_popen = subprocess.Popen
+    marker = "stand-in nginx exited at start"
+
+    def nginx_that_exits_at_start(cmd, **kwargs):
+        if "-t" in cmd:  # `nginx -t` (run through Popen) still checks the real config
+            return real_popen(cmd, **kwargs)
+        stand_in = [
+            sys.executable,
+            "-I",
+            "-c",
+            f"import sys; sys.stderr.write({marker!r}); sys.exit(1)",
+        ]
+        return real_popen(stand_in, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", nginx_that_exits_at_start)
+    run = _run_gateway(tmp_path)
+    try:
+        with pytest.raises(AssertionError) as caught:
+            next(run)
+    finally:
+        run.close()
+    assert marker in str(caught.value), f"nginx's stderr is missing from: {caught.value}"
+    assert "exit code 1" in str(caught.value), f"nginx's exit code is missing from: {caught.value}"
 
 
 # ── 3. helm template with the production overlay ───────────────────────────────
