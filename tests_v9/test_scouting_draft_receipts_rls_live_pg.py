@@ -48,6 +48,12 @@ _INSERT = f"""
     ) VALUES ($1::uuid,$2,$3,'season-a',$4,1,$5,1,$6,$7,$5,$5,$8,$8)
     RETURNING draft_id
 """
+# A refused write must be judged by the INSERT policy alone. With RETURNING, PostgreSQL
+# also checks the row against the SELECT policies, and the reviewer-only read policy
+# refuses it even when `scouting_draft_actor_append` is missing, so the case below
+# would keep passing without the policy it is meant to witness.
+_INSERT_WITHOUT_RETURNING = _INSERT.replace("RETURNING draft_id", "")
+assert "RETURNING" not in _INSERT_WITHOUT_RETURNING
 _ANOMALY = "urn:sahool:anomaly:receipt-rls"
 
 
@@ -292,7 +298,7 @@ async def test_the_reviewer_and_requester_have_distinct_receipt_views(monkeypatc
             await _refused(
                 live.app,
                 "42501",
-                _INSERT,
+                _INSERT_WITHOUT_RETURNING,
                 *live.row(
                     f"apr_{uuid.uuid4().hex}", requested_by="requester", reviewed_by="reviewer"
                 ),
