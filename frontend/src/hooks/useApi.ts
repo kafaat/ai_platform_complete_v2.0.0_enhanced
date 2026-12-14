@@ -1973,7 +1973,7 @@ export function useDecisionReviewQueue(enabled = true): UseQueryResult<DecisionR
   const identity = useAuthSessionQueryIdentity();
   return useQuery<DecisionReviewQueueResponse, Error>({
     queryKey: ['decision-review-queue', identity],
-    queryFn: identity !== null && enabled ? ({ signal }) => kongApi.get('/api/v1/decisions/review-queue', { signal })
+    queryFn: identity !== null && enabled ? ({ signal }) => kongApi.get('/api/v1/decisions/review-queue', { signal, expectedAuthScope: sessionAuthScope(identity) })
       .then(r => r.data as DecisionReviewQueueResponse) : skipToken,
     staleTime: 15_000,
     enabled: enabled && identity !== null,
@@ -1989,7 +1989,7 @@ export function useDecisionAgronomicEvidence(
   const identity = useAuthSessionQueryIdentity();
   return useQuery<DecisionAgronomicEvidence, Error>({
     queryKey: ['decision-agronomic-evidence', identity, decisionId],
-    queryFn: identity !== null && decisionId ? ({ signal }) => kongApi.get(`/api/v1/decisions/${decisionId}/agronomic-evidence`, { signal })
+    queryFn: identity !== null && decisionId ? ({ signal }) => kongApi.get(`/api/v1/decisions/${decisionId}/agronomic-evidence`, { signal, expectedAuthScope: sessionAuthScope(identity) })
       .then(r => r.data as DecisionAgronomicEvidence) : skipToken,
     staleTime: 60_000,
     enabled: Boolean(decisionId) && identity !== null,
@@ -3449,11 +3449,15 @@ export function useLabDecisionContext(fieldId?: string): UseQueryResult<LabDecis
 
 // Precision capability hooks retained for future product integration. These hooks
 // have no mounted screen; the cache follows the complete input and authenticated session.
+/** The interceptor's scope for a session identity: a read bound to it never leaves under another. */
+function sessionAuthScope([tenant, account]: NonNullable<ReturnType<typeof useAuthSessionQueryIdentity>>): string {
+  return JSON.stringify([tenant, String(account)]);
+}
+
 function usePrecisionScope() {
   const identity = useAuthSessionQueryIdentity();
   if (!identity) return null;
-  const [tenant, account] = identity;
-  const authScope = JSON.stringify([tenant, String(account)]);
+  const authScope = sessionAuthScope(identity);
   return getAuthScope() === authScope ? { identity, authScope } : null;
 }
 

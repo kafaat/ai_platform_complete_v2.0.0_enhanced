@@ -65,6 +65,18 @@ it.each(cases)('scopes $name to tenant, account, role and login without retainin
   expect(get).toHaveBeenCalledTimes(5);
 });
 
+it.each(cases)('binds each $name request to the session it was issued for', async ({ useRead }) => {
+  const { wrapper, get } = setup();
+  const { result } = renderHook(useRead, { wrapper });
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+  act(() => setSession('tenant-b', 'test-credential-b', 18));
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(get.mock.calls.map(([, config]) => config?.expectedAuthScope)).toEqual([
+    JSON.stringify(['tenant-a', '17']), JSON.stringify(['tenant-b', '18']),
+  ]);
+});
+
 it.each(cases)('cancels the old $name request on a same-tenant account switch', async ({ useRead }) => {
   const { wrapper, get } = setup();
   let resolveFirst!: (response: { data: { marker: string } }) => void;
