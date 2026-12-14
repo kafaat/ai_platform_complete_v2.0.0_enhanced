@@ -248,6 +248,10 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/src/components/approvals/DecisionEvidencePanel.trace.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/approvals/DecisionEvidencePanel.tsx",
     "kind": "web"
   },
@@ -625,6 +629,14 @@
   },
   {
     "path": "frontend/src/components/fieldview/ZoneVraEntryCard.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/referenceClauseLimit.test.ts",
+    "kind": "tests"
+  },
+  {
+    "path": "frontend/src/components/fieldview/referenceClauseLimit.ts",
     "kind": "web"
   },
   {
@@ -1049,6 +1061,10 @@
   },
   {
     "path": "frontend/src/hooks/useAgroZones.ts",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/hooks/useApi.decisionEvidenceSession.test.tsx",
     "kind": "web"
   },
   {
