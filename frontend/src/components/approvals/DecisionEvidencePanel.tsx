@@ -23,10 +23,23 @@ export default function DecisionEvidencePanel({ decisionId }: { decisionId: stri
   }
 
   const ev = evidenceQ.data;
+  if (ev.authoritative !== true || ev.persisted !== true || ev.read_only !== true
+      || ev.decision_id !== decisionId || ev.decision?.decision_id !== decisionId) {
+    return <div role="alert" className="text-[11px] mt-2" style={{ color: '#fdba74' }}>الدليل غير متاح — لم تتطابق هوية القرار أو عقد القراءة الآمرة.</div>;
+  }
   const ctx = ev.context_snapshot;
   const hist = ev.historical_snapshot;
   const manifest = ev.feature_manifest;
   const veg = ev.vegetation_snapshot;
+  const references = [
+    ['مرجع السياق', ev.decision.agronomic_context_snapshot_id, ctx?.snapshot_id],
+    ['مرجع التاريخ', ev.decision.field_historical_context_snapshot_id, hist?.historical_snapshot_id],
+    ['مرجع البيان', ev.decision.feature_manifest_id, manifest?.feature_manifest_id],
+    ['مرجع النبات', ev.decision.vegetation_snapshot_id, veg?.snapshot_id],
+  ];
+  if (references.some(([, pinned, retrieved]) => retrieved != null && retrieved !== pinned)) {
+    return <div role="alert" className="text-[11px] mt-2" style={{ color: '#fdba74' }}>الدليل غير متاح — مرجع مسترجع لا يطابق المرجع المثبت.</div>;
+  }
   const legacy = (ev.decision.context_contract_version ?? 'legacy_unbound') === 'legacy_unbound';
   const domains = ctx ? Object.keys(ctx.context) : [];
 
@@ -48,6 +61,28 @@ export default function DecisionEvidencePanel({ decisionId }: { decisionId: stri
           {ev.evidence_complete ? 'سلسلة كاملة' : legacy ? 'قرار قديم غير مربوط (legacy_unbound)' : 'سلسلة ناقصة'}
         </span>
       </div>
+
+      <dl className="grid grid-cols-2 gap-1 break-all" style={{ color: T.muted }}>
+        {[
+          ['القرار', ev.decision.decision_id], ['الحقل', ev.decision.field_id],
+          ['الموسم', ev.decision.season_id], ['المحصول', ev.decision.crop_id],
+          ['الصنف', ev.decision.cultivar_id], ['عقد السياق', ev.decision.context_contract_version],
+        ].map(([label, value]) => (
+          <div key={label}><dt>{label}</dt><dd dir="auto">{value || 'غير متاح'}</dd></div>
+        ))}
+      </dl>
+
+      {!legacy && (
+        <dl className="grid grid-cols-2 gap-1 break-all" style={{ color: T.muted }}>
+          {references.map(([label, pinned, retrieved]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd dir="auto">{pinned || 'غير مرتبط'}</dd>
+              {pinned && !retrieved && <dd role="alert">تعذر استرجاعه</dd>}
+            </div>
+          ))}
+        </dl>
+      )}
 
       {legacy ? (
         <div style={{ color: T.muted }}>
@@ -92,6 +127,10 @@ export default function DecisionEvidencePanel({ decisionId }: { decisionId: stri
                 <ListChecks className="w-3 h-3 text-violet-300" aria-hidden="true" /> بيان الميزات المُستخدَمة فعلاً
                 <span style={{ color: T.faint }}>· القطع الزمنيّ {new Date(manifest.decision_cutoff_time).toLocaleString('ar')}</span>
               </div>
+              <dl className="break-all" style={{ color: T.faint }}>
+                <dt>بصمة البيان المثبتة</dt><dd dir="ltr">{ev.decision.feature_manifest_hash || 'غير متاح'}</dd>
+                <dt>بصمة البيان المسترجعة</dt><dd dir="ltr">{manifest.content_hash || 'غير متاح'}</dd>
+              </dl>
               {!manifest.hash_matches_decision && (
                 <div role="alert" className="mt-1 font-semibold" style={{ color: '#fca5a5' }}>
                   تحذير نزاهة: بصمة البيان المثبَّتة على القرار لا تطابق البيان المخزَّن.
@@ -117,7 +156,11 @@ export default function DecisionEvidencePanel({ decisionId }: { decisionId: stri
                         <tr key={entry.name}>
                           <td className="pe-2 font-semibold" style={{ color: T.ink }}>{entry.name}</td>
                           <td className="pe-2">{String(entry.value)}{entry.unit ? ` ${entry.unit}` : ''}</td>
-                          <td className="pe-2">{entry.source_service}</td>
+                          <td className="pe-2 break-all">
+                            <div>{entry.source_service}</div>
+                            <div>مرجع المصدر: <span dir="auto">{entry.source_snapshot_id || 'غير متاح'}</span></div>
+                            <div>إصدار المعادلة: <span dir="auto">{entry.formula_version || 'غير متاح'}</span></div>
+                          </td>
                           <td className="pe-2">{new Date(entry.observed_at).toLocaleString('ar')}</td>
                           <td className="pe-2">{new Date(entry.available_at).toLocaleString('ar')}</td>
                           <td className="pe-2" style={{ color: qualityColor(entry.quality_status) }}>{entry.quality_status}</td>

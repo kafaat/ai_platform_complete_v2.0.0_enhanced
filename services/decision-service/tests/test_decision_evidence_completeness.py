@@ -14,17 +14,25 @@ if str(SERVICE_DIR) not in sys.path:
 
 
 @pytest.mark.parametrize(
-    ("pin", "linked", "present", "expected"),
+    ("pin", "manifest_hash", "linked", "present", "matches", "expected"),
     [
-        ("a" * 64, False, False, True),
-        ("a" * 64, True, True, True),
-        ("b" * 64, False, False, False),
-        (None, False, False, False),
-        ("a" * 64, True, False, False),
+        ("a" * 64, "a" * 64, False, False, True, True),
+        ("a" * 64, "a" * 64, True, True, True, True),
+        ("b" * 64, "a" * 64, False, False, False, False),
+        (None, "a" * 64, False, False, False, False),
+        ("a" * 64, "a" * 64, True, False, True, False),
+        ("A" * 64, "a" * 64, False, False, True, True),
+        ("aA" * 32, "a" * 64, False, False, True, True),
+        ("a" * 64, "A" * 64, True, True, True, True),
+        ("B" * 64, "a" * 64, False, False, False, False),
+        ("", "a" * 64, False, False, False, False),
+        ("g" * 64, "g" * 64, False, False, False, False),
+        ("a" * 63, "a" * 63, False, False, False, False),
+        ("a" * 63 + " ", "a" * 63 + " ", False, False, False, False),
     ],
 )
 def test_projection_completeness_requires_pinned_manifest_and_linked_vegetation(
-    monkeypatch, pin, linked, present, expected
+    monkeypatch, pin, manifest_hash, linked, present, matches, expected
 ):
     import persistence
 
@@ -66,7 +74,7 @@ def test_projection_completeness_requires_pinned_manifest_and_linked_vegetation(
         "decision_feature_manifests": {
             "feature_manifest_id": "manifest",
             "field_id": "field",
-            "content_hash": "a" * 64,
+            "content_hash": manifest_hash,
             "as_of_time": stamp,
             "decision_cutoff_time": stamp,
             "created_at": stamp,
@@ -114,5 +122,7 @@ def test_projection_completeness_requires_pinned_manifest_and_linked_vegetation(
     conn.close.assert_awaited_once()
     assert ev["status"] == "ok" and ev["read_only"] is True
     assert ev["evidence_complete"] is expected
-    assert ev["feature_manifest"]["hash_matches_decision"] is (pin == "a" * 64)
+    assert ev["feature_manifest"]["hash_matches_decision"] is matches
+    assert ev["decision"]["feature_manifest_hash"] == pin
+    assert ev["feature_manifest"]["content_hash"] == manifest_hash
     assert (ev["vegetation_snapshot"] is not None) is present
