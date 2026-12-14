@@ -39,6 +39,8 @@ COMPOSE = ROOT / "docker-compose.v9.yml"
 SCRIPT = ROOT / "scripts" / "ollama" / "provision_models.py"
 PROVISIONER = "sahool-ollama-models"
 CONSUMERS = ("sahool-qdrant-seed", "sahool-local-ai-rag", "sahool-rag-retrieval")
+ARTIFACT_DIGEST = "a" * 64
+OTHER_DIGEST = "b" * 64
 
 
 def _load(rel: str, name: str):
@@ -63,11 +65,12 @@ def _canon(name: str) -> str:
 class FakeOllama:
     """Ollama مُصطنَع على 127.0.0.1 بشكل الحالة الحيّة: API حيّ وصفرُ نماذج افتراضاً."""
 
-    def __init__(self, *, installed=(), pull="ok", embed="ok", dim=768):
+    def __init__(self, *, installed=(), pull="ok", embed="ok", dim=768, digest=None):
         self.installed = {_canon(m) for m in installed}
         self.pull_mode = pull
         self.embed_mode = embed
         self.dim = dim
+        self.digest = digest
         self.requests: list[str] = []
         self._server: ThreadingHTTPServer | None = None
 
@@ -97,7 +100,12 @@ class FakeOllama:
                     return self._send(200, {"version": "0.32.5"})
                 if self.path == "/api/tags":
                     return self._send(
-                        200, {"models": [{"name": m} for m in sorted(fake.installed)]}
+                        200,
+                        {
+                            "models": [
+                                {"name": m, "digest": fake.digest} for m in sorted(fake.installed)
+                            ]
+                        },
                     )
                 return self._send(404, {"error": "not found"})
 
@@ -121,6 +129,10 @@ class FakeOllama:
                     if model not in fake.installed:
                         return self._send(404, {"error": f"model '{model}' not found"})
                     return self._send(200, {"details": {"family": "fake"}})
+                if self.path == "/api/generate" and model in fake.installed:
+                    assert body["stream"] is False
+                    assert body["options"]["num_predict"] <= 32
+                    return self._send(200, {"done": True, "response": "READY"})
                 return self._send(404, {"error": "not found"})
 
             def _pull(self, model: str) -> None:
@@ -199,6 +211,63 @@ def test_models_already_present_are_verified_not_pulled_again(prov):
     assert "POST /api/embeddings nomic-embed-text:latest" in requests
     assert "POST /api/show llama3.2:3b" in requests
     assert summary["pulled"] == []
+
+
+def test_embedding_only_scope_does_not_pull_generation(prov):
+    with FakeOllama(digest=ARTIFACT_DIGEST) as fake:
+        env = {
+            "OLLAMA_BASE_URL": fake.url,
+            "OLLAMA_PROVISION_SCOPE": "embedding",
+            "OLLAMA_REQUIRED_EMBED_MODEL": "nomic-embed-text",
+            "OLLAMA_REQUIRED_EMBED_DIMENSION": "768",
+            "OLLAMA_REQUIRED_EMBED_DIGEST": "sha256:" + ARTIFACT_DIGEST,
+        }
+        summary = prov.provision(prov.load_config(env), out=_quiet)
+        assert fake.installed == {"nomic-embed-text:latest"}
+    assert summary["embedding_dim"] == 768
+    assert summary["embed_digest"] == ARTIFACT_DIGEST
+    assert summary["generation_model"] is None
+
+
+def test_embedding_contract_rejects_incompatible_dimension(prov):
+    with FakeOllama(installed=("nomic-embed-text",), dim=512) as fake:
+        cfg = _cfg(prov, fake.url, generation_model=None, embed_dimension=768)
+        with pytest.raises(prov.ProvisionError, match="OLLAMA_EMBEDDING_DIMENSION_MISMATCH"):
+            prov.provision(cfg, out=_quiet)
+
+
+def _generation_env(url):
+    return {
+        "OLLAMA_BASE_URL": url,
+        "OLLAMA_PROVISION_SCOPE": "generation",
+        "OLLAMA_REQUIRED_GENERATION_MODEL": "llama3.2:3b",
+        "OLLAMA_REQUIRED_GENERATION_DIGEST": ARTIFACT_DIGEST,
+    }
+
+
+def test_generation_only_scope_requires_pinned_digest_and_executes_probe(prov):
+    with FakeOllama(installed=("llama3.2:3b",), digest=ARTIFACT_DIGEST) as fake:
+        cfg = prov.load_config(_generation_env(fake.url))
+        summary = prov.provision(cfg, out=_quiet)
+        assert "POST /api/generate llama3.2:3b" in fake.requests
+        assert not any("/api/embeddings" in r or "/api/pull" in r for r in fake.requests)
+    assert summary["generation_digest"] == ARTIFACT_DIGEST
+    assert summary["generation_probe_passed"] is True
+    env = _generation_env("http://unused.invalid")
+    del env["OLLAMA_REQUIRED_GENERATION_DIGEST"]
+    with pytest.raises(prov.ProvisionError, match="OLLAMA_REQUIRED_GENERATION_DIGEST"):
+        prov.load_config(env)
+
+
+@pytest.mark.parametrize("warm", [True, False])
+def test_mismatched_generation_digest_never_reaches_the_probe(prov, warm):
+    installed = ("llama3.2:3b",) if warm else ()
+    with FakeOllama(installed=installed, digest=OTHER_DIGEST) as fake:
+        cfg = prov.load_config(_generation_env(fake.url))
+        with pytest.raises(prov.ProvisionError, match="OLLAMA_MODEL_DIGEST_MISMATCH"):
+            prov.provision(cfg, out=_quiet)
+        assert any("/api/pull" in r for r in fake.requests) is not warm
+        assert not any("/api/generate" in r for r in fake.requests)
 
 
 def test_a_failing_pull_is_retried_with_bounded_backoff_then_named(prov):
@@ -318,8 +387,9 @@ def test_only_the_provisioner_gates_on_ollama_api_health():
     # ولو صار فحصُ Ollama شرطَ حضورِ نموذج لانتظر الساحبُ ما لم يسحبه بعد — قفلٌ على نفسه.
     health = " ".join(str(x) for x in services["sahool-ollama"]["healthcheck"]["test"])
     env = provisioner["environment"]
-    for model in (env["OLLAMA_REQUIRED_EMBED_MODEL"], env["OLLAMA_REQUIRED_GENERATION_MODEL"]):
-        assert model not in health
+    assert env["OLLAMA_REQUIRED_EMBED_MODEL"] not in health
+    assert env["OLLAMA_PROVISION_SCOPE"] == "embedding"
+    assert "OLLAMA_REQUIRED_GENERATION_MODEL" not in env
 
 
 def test_the_provisioner_is_a_one_shot_running_the_repo_script_against_its_dependency():
@@ -339,12 +409,10 @@ def _default(value: str) -> str:
     return match.group("default") if match else str(value).strip()
 
 
-def test_the_provisioned_models_are_exactly_what_the_stack_consumes(monkeypatch):
-    """لا نموذجَ يُستهلَك بلا سحب، ولا سحبَ لنموذجٍ لا يستهلكه أحد — مشتقّاً لا منسوخاً."""
+def test_the_provisioned_embedding_matches_each_canonical_consumer():
     services = _services()
     env = services[PROVISIONER]["environment"]
     embed = _canon(env["OLLAMA_REQUIRED_EMBED_MODEL"])
-    generation = _canon(env["OLLAMA_REQUIRED_GENERATION_MODEL"])
 
     embedding_consumers = {
         _canon(_default(services[svc]["environment"][key]))
@@ -359,10 +427,26 @@ def test_the_provisioned_models_are_exactly_what_the_stack_consumes(monkeypatch)
         (ROOT / "docs/architecture/rag_embedding_contract.json").read_text(encoding="utf-8")
     )
     assert embedding_consumers == {embed} == {_canon(contract["model"])}
+    assert contract["dimension_source"] == "live_embedding_response"
+    assert "OLLAMA_REQUIRED_EMBED_DIMENSION" not in env
+    assert all(
+        services[name]["environment"]["OLLAMA_BASE_URL"] == env["OLLAMA_BASE_URL"]
+        for name in CONSUMERS
+    )
+    assert all(
+        services[name]["environment"].get(
+            "EMBEDDING_URL", env["OLLAMA_BASE_URL"] + "/api/embeddings"
+        )
+        == env["OLLAMA_BASE_URL"] + "/api/embeddings"
+        for name in CONSUMERS
+    )
 
-    # التوليدُ المحلّيّ: local-ai-rag يقرؤه من compose، وai-agronomist والمنصّة من افتراض
-    # الشيفرة حين AI_PROVIDER=local وAI_MODEL فارغ (قيمةُ compose الافتراضيّة).
-    local_llm = _canon(_default(services["sahool-local-ai-rag"]["environment"]["LLM_MODEL"]))
+
+def test_platform_and_advisor_share_local_generation_selector(monkeypatch):
+    services = _services()
+    legacy_llm = _canon(services["sahool-local-ai-rag"]["environment"]["LLM_MODEL"])
+    for name in ("sahool-platform", "sahool-ai-agronomist"):
+        assert services[name]["environment"]["LOCAL_LLM_MODEL"] == "${LOCAL_LLM_MODEL:-llama3.2:3b}"
     monkeypatch.setenv("AI_PROVIDER", "local")
     for var in ("AI_MODEL", "AI_MODELS", "LOCAL_LLM_MODEL"):
         monkeypatch.delenv(var, raising=False)
@@ -372,9 +456,12 @@ def test_the_provisioned_models_are_exactly_what_the_stack_consumes(monkeypatch)
         _canon(agronomist.resolve_generation().model),
         _canon(platform.resolve_ai_provider().model),
     }
-    assert {local_llm} | code_defaults == {generation}
-
-    assert {embed, generation} == embedding_consumers | {local_llm} | code_defaults
+    assert code_defaults == {legacy_llm}
+    monkeypatch.setenv("LOCAL_LLM_MODEL", "local-test:verified")
+    assert agronomist.resolve_generation().model == legacy_llm
+    monkeypatch.setenv("AI_MODELS", "local-test:verified|Local test")
+    assert agronomist.resolve_generation().model == "local-test:verified"
+    assert platform.resolve_ai_provider().model == "local-test:verified"
 
 
 # ── السلسلةُ كاملة: البذرُ ثمّ جاهزيّةُ rag-retrieval بشيفرتهما الحقيقيّة ─────────────

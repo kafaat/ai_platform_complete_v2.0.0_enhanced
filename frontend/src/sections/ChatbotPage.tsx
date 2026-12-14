@@ -46,7 +46,7 @@ interface FieldAiContextPack {
 
 // نموذج ذكاء قابل للاختيار (يأتي من كتالوج AI_MODELS عبر /api/v1/ai/models).
 interface AiModel { id: string; label: string }
-interface AiModelsCatalog { provider?: string; default_model?: string | null; available?: boolean; models?: AiModel[] }
+interface AiModelsCatalog { default_model?: string | null; available?: boolean; models?: AiModel[] }
 interface AiEvidenceSource { key: string; label_ar?: string; available?: boolean; count?: number; held_count?: number; result_status?: string }
 // شفافيّة الـHarness (V55 المرحلة ٥): ماذا يرى الوكيل، قدراته، أدواته، وموافقاته.
 interface HarnessToolCall { tool?: string; outcome?: string; risk?: string; requires_approval?: boolean; reason?: string; data?: Record<string, unknown> | null }
@@ -79,7 +79,16 @@ interface AiChatResponse {
   confidence_unscored?: unknown;
   audit_event?: unknown;
 }
+interface ChatTurn {
+  id: number;
+  body: { question: string; field_id?: string; language: 'ar'; final_k: number; model?: string };
+  replayKey?: string;
+}
 const MODEL_STORE_KEY = 'sahool.ai.model';
+
+function advisorHealth(signal?: AbortSignal) {
+  return kongApi.get('/api/ai-agronomist/healthz', { timeout: 4000, signal });
+}
 
 function toolDataFor(harness: HarnessTransparency | undefined, toolName: string): Record<string, unknown> | null {
   const found = harness?.tool_calls?.find((tc) => tc.tool === toolName && tc.data && typeof tc.data === 'object');
@@ -421,10 +430,11 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
 // ── Main component ───────────────────────────────────────────────
 export function ChatbotPage() {
   const identity = useAuthSessionQueryIdentity();
-  return <AdvisorConversation key={JSON.stringify(identity)} />;
+  const expectedAuthScope = identity ? JSON.stringify([identity[0], String(identity[1])]) : undefined;
+  return <AdvisorConversation key={JSON.stringify(identity)} expectedAuthScope={expectedAuthScope} />;
 }
 
-function AdvisorConversation() {
+function AdvisorConversation({ expectedAuthScope }: { expectedAuthScope?: string }) {
   const WELCOME: Msg = {
     // Static greeting: no runtime answered it, so it carries no runtime badge.
     id:'welcome', role:'assistant',
@@ -436,11 +446,15 @@ function AdvisorConversation() {
   const [input, setInput]       = useState('');
   const [loading, setLoading]   = useState(false);
   const [latestId, setLatestId] = useState<string | null>(null);
+  const [failedTurn, setFailedTurn] = useState<ChatTurn | null>(null);
   const [aiContext, setAiContext] = useState<FieldAiContextPack | null>(null);
   const [aiContextLoading, setAiContextLoading] = useState(false);
   const [aiContextError, setAiContextError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const inFlight = useRef<AbortController | null>(null);
+  const turnSequence = useRef(0);
+  useEffect(() => () => inFlight.current?.abort(), []);
 
   const { fieldId: activeFieldId } = useSelectedField();
 
@@ -471,24 +485,32 @@ function AdvisorConversation() {
     return () => { alive = false; };
   }, [activeFieldId]);
 
-  // ── منتقي نموذج الذكاء (كتالوج .env عبر مزوّد موحَّد: محلّيّ/Anthropic/OpenRouter) ──
-  // يُجلب من /api/v1/ai/models؛ المختار يُحفظ محلّيّاً ويُرسَل مع كلّ طلب (يُتحقَّق
-  // خادميّاً مقابل قائمة السماح). عند تعذّر الجلب نخفي المنتقي ونكمل بالافتراضيّ.
-  const [aiModels, setAiModels] = useState<AiModel[]>([]);
-  const [selectedModel, setSelectedModel] = useState<string>(() => {
+  // الكتالوج يصف تهيئة المزوّد. لا يُرسل تفضيل محفوظ حتى يؤكّده الكتالوج الحاليّ.
+  const [configuredCatalog, setConfiguredCatalog] = useState<{ models: AiModel[]; defaultModel?: string }>();
+  const [preferredModel, setPreferredModel] = useState<string>(() => {
     try { return localStorage.getItem(MODEL_STORE_KEY) || ''; } catch { return ''; }
   });
+  const aiModels = configuredCatalog?.models ?? [];
+  const requestedModel = aiModels.find(model => model.id === preferredModel)?.id;
+  const selectedModel = requestedModel ?? configuredCatalog?.defaultModel ?? '';
   useEffect(() => {
     let alive = true;
     kongApi.get('/api/v1/ai/models')
       .then(r => {
         if (!alive) return;
-        const data = r.data as AiModelsCatalog;
-        const list = Array.isArray(data.models) ? data.models : [];
-        setAiModels(list);
-        setSelectedModel(prev => {
-          if (prev && list.some(m => m.id === prev)) return prev;
-          return data.default_model || (list[0]?.id ?? '');
+        const data = r.data as AiModelsCatalog | null;
+        if (data?.available !== true || !Array.isArray(data.models)) return;
+        const models = new Map<string, AiModel>();
+        for (const model of data.models) {
+          if (typeof model?.id === 'string' && model.id.length > 0 && model.id.length <= 128 &&
+              model.id === model.id.trim() && typeof model.label === 'string' && model.label.trim()) {
+            models.set(model.id, model);
+          }
+        }
+        setConfiguredCatalog({
+          models: [...models.values()],
+          defaultModel: typeof data.default_model === 'string' && models.has(data.default_model)
+            ? data.default_model : undefined,
         });
       })
       .catch(() => { /* الكتالوج غير متاح ⇒ نكمل بالنموذج الافتراضيّ خادميّاً */ });
@@ -499,45 +521,93 @@ function AdvisorConversation() {
   // Where the advisor is not deployed (e.g. production today) the dot turns grey with a
   // plain message instead of a permanent pulsing green.
   const [advisorReach, setAdvisorReach] = useState<'checking' | 'up' | 'down'>('checking');
+  const [requestReplaySupported, setRequestReplaySupported] = useState(false);
   useEffect(() => {
-    let alive = true;
-    kongApi.get('/api/ai-agronomist/healthz', { timeout: 4000 })
-      .then(() => { if (alive) setAdvisorReach('up'); })
-      .catch(() => { if (alive) setAdvisorReach('down'); });
-    return () => { alive = false; };
+    let current: AbortController | undefined;
+    function probe() {
+      current?.abort();
+      const controller = new AbortController();
+      current = controller;
+      advisorHealth(controller.signal).then(({ data }) => {
+        if (controller.signal.aborted) return;
+        setAdvisorReach('up');
+        setRequestReplaySupported(data?.request_replay_supported === true);
+      }).catch(() => {
+        if (controller.signal.aborted) return;
+        setAdvisorReach('down');
+        setRequestReplaySupported(false);
+      });
+    }
+    probe();
+    window.addEventListener('online', probe);
+    return () => {
+      window.removeEventListener('online', probe);
+      current?.abort();
+    };
   }, []);
-  const onPickModel = useCallback((id: string) => {
-    setSelectedModel(id);
-    try { localStorage.setItem(MODEL_STORE_KEY, id); } catch { /* تجاهل تعذّر التخزين */ }
-  }, []);
+  const onPickModel = (id: string) => {
+    if (id && !aiModels.some(model => model.id === id)) return;
+    setPreferredModel(id);
+    try {
+      if (id) localStorage.setItem(MODEL_STORE_KEY, id);
+      else localStorage.removeItem(MODEL_STORE_KEY);
+    } catch { /* تجاهل تعذّر التخزين */ }
+  };
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior:'smooth' }); }, [messages]);
 
-  const send = useCallback(async (text: string) => {
-    if (!text.trim() || loading) return;
-
-    const userMsg: Msg = { id:`u_${Date.now()}`, role:'user', content:text, timestamp:new Date() };
-    setMessages(m => [...m, userMsg]);
-    setInput(''); setLoading(true);
-
-
+  const runTurn = useCallback(async (turn: ChatTurn, replay = false) => {
+    if (inFlight.current) return;
+    const controller = new AbortController();
+    inFlight.current = controller;
+    const { signal } = controller;
+    const unsubscribe = useAuthStore.subscribe((state, previous) => {
+      if (state.token !== previous.token || state.tenantId !== previous.tenantId ||
+          state.user?.id !== previous.user?.id || state.user?.email !== previous.user?.email ||
+          state.user?.role !== previous.user?.role || state.isAuthenticated !== previous.isAuthenticated ||
+          state.isDemoMode !== previous.isDemoMode) controller.abort();
+    });
+    setLoading(true);
+    setFailedTurn(null);
+    const message = { id: `b_${turn.id}`, role: 'assistant' as const, requestFieldId: turn.body.field_id ?? null };
+    function publish(next: Msg) {
+      setMessages(current => current.some(item => item.id === message.id)
+        ? current.map(item => item.id === message.id ? next : item)
+        : [...current, next]);
+      setLatestId(message.id);
+    }
+    function finish() {
+      unsubscribe();
+      if (inFlight.current === controller) {
+        inFlight.current = null;
+        setLoading(false);
+        inputRef.current?.focus();
+      }
+    }
     try {
-      // المرحلة الثانية: الدردشة تمر عبر SAHOOL AI Agronomist Runtime، لا mock ولا مسار دردشة مفقود.
-      // الخدمة تجمع RAG + Knowledge Graph + CanonicalFieldState عند توفر field_id، وتعيد
-      // output evidence-only؛ القرار التنفيذي يبقى حصراً لدى Field Intelligence Coordinator.
-      const res = await kongApi.post('/api/ai-agronomist/chat', {
-        question: text,
-        field_id: activeFieldId || undefined,
-        language: 'ar',
-        final_k: 5,
-        model: selectedModel || undefined,
-      }, { timeout: 120_000 });
+      if (replay) {
+        const { data } = await advisorHealth(signal);
+        if (signal.aborted) return;
+        const supported = data?.request_replay_supported === true;
+        setRequestReplaySupported(supported);
+        if (!supported) {
+          setFailedTurn(turn);
+          publish({ ...message, source: 'fallback', timestamp: new Date(),
+            content: 'إعادة الطلب غير متاحة على الخادم الحالي. يمكنك التحقق من توفرها مجددًا.' });
+          return;
+        }
+      }
+      const res = await kongApi.post('/api/ai-agronomist/chat', turn.body, {
+        timeout: 120_000, signal,
+        ...(turn.replayKey ? { expectedAuthScope, headers: { 'Idempotency-Key': turn.replayKey } } : {}),
+      });
+      if (signal.aborted) return;
 
       const data = res.data as AiChatResponse;
       const reply = data.answer_ar || data.message || 'عذراً، لم أتمكن من الإجابة.';
 
-      const botMsg: Msg = {
-        id:`b_${Date.now()}`, role:'assistant', source:'ai-runtime', requestFieldId: activeFieldId ?? null,
+      publish({
+        ...message, source:'ai-runtime',
         content:reply, timestamp:new Date(),
         confidence: data.confidence,
         mode: data.mode,
@@ -557,29 +627,42 @@ function AdvisorConversation() {
         readinessWarnings: Array.isArray(data.ai_context_pack_readiness?.warnings)
           ? data.ai_context_pack_readiness?.warnings
           : [],
-      };
-      setMessages(m => [...m, botMsg]);
-      setLatestId(botMsg.id);
-
+      });
     } catch (err) {
-      // Say why it failed (login, advisor down, timeout) instead of one generic message.
+      if (signal.aborted) return;
       const failure = describeAdvisorFailure(err);
-      const botMsg: Msg = {
-        id:`b_${Date.now()}`, role:'assistant', source:'fallback', requestFieldId: activeFieldId ?? null,
-        content: failure.messageAr,
-        timestamp:new Date(),
-      };
-      setMessages(m => [...m, botMsg]);
-      setLatestId(botMsg.id);
+      if (turn.replayKey && ['network', 'timeout', 'unavailable', 'unconfirmed'].includes(failure.kind)) {
+        setFailedTurn(turn);
+      }
+      publish({ ...message, source: 'fallback', content: failure.messageAr, timestamp: new Date() });
+    } finally {
+      finish();
     }
+  }, [expectedAuthScope]);
 
-    setLoading(false);
-    setTimeout(() => inputRef.current?.focus(), 100);
-  }, [loading, activeFieldId, selectedModel]);
+  function send(text: string) {
+    if (!text.trim() || inFlight.current) return;
+    const id = ++turnSequence.current;
+    const replayKey = requestReplaySupported && expectedAuthScope
+      ? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+      : undefined;
+    const turn: ChatTurn = {
+      id, replayKey,
+      body: {
+        question: text, field_id: activeFieldId || undefined, language: 'ar', final_k: 5,
+        ...(requestedModel ? { model: requestedModel } : {}),
+      },
+    };
+    setMessages(current => [...current, { id: `u_${id}`, role: 'user', content: text, timestamp: new Date() }]);
+    setInput('');
+    void runTurn(turn);
+  }
 
   const clear = () => {
+    if (inFlight.current) return;
     setMessages([WELCOME]);
     setLatestId(null);
+    setFailedTurn(null);
   };
 
   return (
@@ -633,6 +716,7 @@ function AdvisorConversation() {
                 className="appearance-none text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg pr-7 pl-6 py-1.5 max-w-[150px] focus:ring-2 focus:ring-violet-300 focus:border-transparent cursor-pointer"
                 dir="rtl"
               >
+                {!configuredCatalog?.defaultModel && <option value="">افتراضي الخادم</option>}
                 {aiModels.map(m => (
                   <option key={m.id} value={m.id}>{m.label}</option>
                 ))}
@@ -644,7 +728,7 @@ function AdvisorConversation() {
             className="p-2 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-emerald-600 transition-colors" title="تحديث">
             <RefreshCw className="w-4 h-4" />
           </button>
-          <button onClick={clear}
+          <button onClick={clear} disabled={loading}
             className="p-2 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-500 transition-colors" title="مسح">
             <Trash2 className="w-4 h-4" />
           </button>
@@ -702,6 +786,12 @@ function AdvisorConversation() {
           )
         ))}
 
+        {failedTurn && !loading && (
+          <button type="button" onClick={() => void runTurn(failedTurn, true)}
+            className="px-3 py-1.5 rounded-lg border border-emerald-200 text-sm text-emerald-700 hover:bg-emerald-50">
+            أعد محاولة السؤال
+          </button>
+        )}
         {loading && (
           <div className="flex gap-3">
             <div className="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center shrink-0">

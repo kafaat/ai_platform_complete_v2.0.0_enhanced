@@ -108,6 +108,17 @@ async def test_recompute_upserts_and_flags_changed_when_no_prev(core_on_path):
 
 
 @pytest.mark.asyncio
+async def test_read_only_recompute_returns_projection_without_upsert(core_on_path):
+    from api.field_state_projection import recompute_field_state
+
+    conn = _FakeConn(prev={"validity": "valid", "execution_mode": "auto"})
+    res = await recompute_field_state(conn, "fld_1", persist=False)
+    assert res["state"]["validity"] == "insufficient"
+    assert res["changed"] is False
+    assert not conn.executed
+
+
+@pytest.mark.asyncio
 async def test_recompute_no_change_when_same_validity(core_on_path):
     from api.field_state_projection import recompute_field_state
 

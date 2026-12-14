@@ -177,10 +177,10 @@
           "health": true,
           "metrics_endpoint_or_instrumentation": true,
           "readiness": true,
-          "tracing_instrumentation": false
+          "tracing_instrumentation": true
         },
-        "passed": 6,
-        "score_pct": 85.7,
+        "passed": 7,
+        "score_pct": 100.0,
         "total": 7
       },
       "configuration": [
@@ -197,8 +197,10 @@
         "KNOWLEDGE_GRAPH_URL",
         "LOCAL_LLM_MODEL",
         "OLLAMA_BASE_URL",
+        "OLLAMA_REQUIRED_GENERATION_DIGEST",
         "OPENROUTER_APP_TITLE",
         "OPENROUTER_BASE_URL",
+        "OTEL_EXPORTER_OTLP_ENDPOINT",
         "PLATFORM_TENANT_ASSERTION_KEY_ID",
         "PLATFORM_URL",
         "RAG_BASE_URL",
@@ -211,6 +213,7 @@
         "SAHOOL_ENV",
         "SAHOOL_FIELD_BOUNDARY_BACKEND",
         "SAHOOL_FTW_WEIGHTS",
+        "SCOUTING_DRAFT_FIELD_OWNER_URL",
         "TENANT_AI_POLICY_FILE",
         "VLLM_BASE_URL",
         "VLLM_ENABLE_TOOLS",
@@ -243,19 +246,23 @@
           "services/ai_agronomist/approval.py",
           "services/ai_agronomist/field_boundary_backends.py",
           "services/ai_agronomist/main.py",
+          "services/ai_agronomist/scouting_drafts.py",
           "services/ai_agronomist/tenant_policies.py"
         ],
         "metrics": [],
         "routes": [
-          "services/ai_agronomist/main.py"
+          "services/ai_agronomist/main.py",
+          "services/ai_agronomist/scouting_drafts.py"
         ],
-        "tracing": []
+        "tracing": [
+          "services/ai_agronomist/ai_evidence_runtime.py"
+        ]
       },
       "observability": {
         "metric_names": [],
         "metrics_instrumented": false,
         "trace_spans": [],
-        "tracing_instrumented": false
+        "tracing_instrumented": true
       },
       "secrets": [
         "ANTHROPIC_API_KEY",
@@ -692,6 +699,8 @@
         "FIELD_SERVICE_TENANT_ASSERTION_PREVIOUS_KEY_ID",
         "FM_SCOUTING_VERIFICATION_ENABLED",
         "SAHOOL_ENV",
+        "SCOUTING_DRAFT_ADVISOR_URL",
+        "SCOUTING_DRAFT_PLATFORM_URL",
         "SERVICE_VERSION",
         "VEGETATION_VERIFICATION_TENANT_ASSERTION_KEY_ID",
         "VEGETATION_VERIFICATION_URL"
@@ -716,12 +725,14 @@
       "evidence_paths": {
         "configuration": [
           "services/field-management-service/fm_gateway.py",
+          "services/field-management-service/fm_scouting_drafts.py",
           "services/field-management-service/fm_verification.py",
           "services/field-management-service/fm_verification_client.py",
           "services/field-management-service/main.py"
         ],
         "metrics": [],
         "routes": [
+          "services/field-management-service/fm_scouting_drafts.py",
           "services/field-management-service/fm_scouting_tasks.py",
           "services/field-management-service/fm_task_costs.py",
           "services/field-management-service/fm_task_inspection.py",

@@ -8,17 +8,15 @@
 النماذجَ بنفسه ثمّ استسلم بعد محاولاته، فأعاد ``rag-retrieval`` 503 و``ai-agronomist`` 502 بينما
 Docker يُظهرها كلَّها ``healthy``. فـ«الـAPI حيّ» كان يُقرَأ «النموذجُ حاضر».
 
-**العقد:** يخرج ``0`` فقط حين يكون كلُّ نموذجٍ مطلوب حاضراً في Ollama **ونموذجُ التضمين يُضمِّن
-فعلاً** (متّجهٌ منتهٍ غيرُ فارغ — بُعدُه يُقاس ويُطبَع، لا يُفترَض). وإلّا يخرج ``1`` بسببٍ مُسمّى،
-فلا يُقلِع ``qdrant-seed`` ولا ``local-ai-rag`` ولا ``rag-retrieval``
-(``depends_on: service_completed_successfully``) — فشلٌ عند ``compose up`` بدل خُضرةٍ فوق 503.
+**العقد:** يخصّ نطاق ``embedding`` في Compose التضمين وحده، ويقيس متّجهًا منتهيًا وبُعده. يتطلب
+نطاق ``generation`` بصمة النموذج واختبار توليد فعلي. يحافظ الاستدعاء القديم بلا نطاق على
+فحص النوعين، مع ``/api/show`` بوصفه شاهد حضور للتوليد. تُقارن أي بصمة مُعلنة بسجل ``/api/tags``
+قبل استعمال المخبأ وبعد السحب والفحص.
 
 * السحبُ متدفّق (NDJSON) بمهلةِ **ركود** لا مهلةٍ كلّيّة: نموذجٌ بـ2GB على خطٍّ بطيء ليس فشلاً ما دام
   التقدّمُ يصل، وسطرُ ``{"error": …}`` داخل التدفّق فشلٌ ولو كان الردّ 200.
 * كلُّ سحبٍ يُعاد بحدود (``OLLAMA_PROVISION_PULL_ATTEMPTS``) وتراجعٍ أسّيٍّ مسقوف؛ Ollama يستأنف
   الطبقاتِ الجزئيّة، فالإعادةُ لا تبدأ من الصفر.
-* نموذجُ التوليد يُثبَت حضورُه (``/api/show``) ولا يُحمَّل — تحميلُه بارداً كلفةُ أوّلِ استعمال.
-
 مكتبةٌ قياسيّة فقط: يعمل في ``python:3.11-slim-bookworm`` بلا ``pip``. الاختبار:
 ``tests_v9/test_ollama_model_provisioning.py``.
 """
@@ -28,6 +26,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -37,6 +36,8 @@ from dataclasses import dataclass
 
 DEFAULT_BASE_URL = "http://sahool-ollama:11434"
 EMBED_PROBE_PROMPT = "SAHOOL model provisioning probe"
+GENERATION_PROBE_PROMPT = "Reply with the single word READY."
+_SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 class ProvisionError(Exception):
@@ -51,13 +52,17 @@ class ProvisionError(Exception):
 @dataclass(frozen=True)
 class Config:
     base_url: str
-    embed_model: str
-    generation_model: str
+    embed_model: str | None
+    generation_model: str | None
     pull_attempts: int = 5
     backoff_base_s: float = 5.0
     backoff_cap_s: float = 60.0
     api_wait_s: float = 300.0
     stall_timeout_s: float = 600.0
+    embed_digest: str | None = None
+    generation_digest: str | None = None
+    embed_dimension: int | None = None
+    generation_probe: bool = False
 
 
 def canonical(name: str) -> str:
@@ -80,29 +85,63 @@ def _number(env: Mapping[str, str], key: str, default: float, *, integer: bool =
 
 
 def load_config(env: Mapping[str, str]) -> Config:
+    scope = (env.get("OLLAMA_PROVISION_SCOPE") or "both").strip()
+    if scope not in {"both", "embedding", "generation"}:
+        raise ProvisionError("OLLAMA_PROVISION_CONFIG", "invalid OLLAMA_PROVISION_SCOPE")
     embed = (env.get("OLLAMA_REQUIRED_EMBED_MODEL") or "").strip()
     generation = (env.get("OLLAMA_REQUIRED_GENERATION_MODEL") or "").strip()
-    missing = [
-        key
-        for key, value in (
-            ("OLLAMA_REQUIRED_EMBED_MODEL", embed),
-            ("OLLAMA_REQUIRED_GENERATION_MODEL", generation),
-        )
-        if not value
-    ]
+    required = {}
+    if scope != "generation":
+        required["OLLAMA_REQUIRED_EMBED_MODEL"] = embed
+    if scope != "embedding":
+        required["OLLAMA_REQUIRED_GENERATION_MODEL"] = generation
+    if scope == "generation":
+        required["OLLAMA_REQUIRED_GENERATION_DIGEST"] = (
+            env.get("OLLAMA_REQUIRED_GENERATION_DIGEST") or ""
+        ).strip()
+    missing = [key for key, value in required.items() if not value]
     if missing:
         # لا افتراضَ صامت لاسم نموذج: القائمةُ تُعلَن في compose بجوار مستهلكيها وتُطابَق باختبار.
-        raise ProvisionError("OLLAMA_PROVISION_CONFIG", f"required model not declared: {missing}")
+        raise ProvisionError(
+            "OLLAMA_PROVISION_CONFIG", f"required settings not declared: {missing}"
+        )
+    embed_dimension = None
+    if scope != "generation" and (env.get("OLLAMA_REQUIRED_EMBED_DIMENSION") or "").strip():
+        embed_dimension = int(_number(env, "OLLAMA_REQUIRED_EMBED_DIMENSION", 1, integer=True))
     return Config(
         base_url=((env.get("OLLAMA_BASE_URL") or "").strip() or DEFAULT_BASE_URL).rstrip("/"),
-        embed_model=embed,
-        generation_model=generation,
+        embed_model=embed if scope != "generation" else None,
+        generation_model=generation if scope != "embedding" else None,
         pull_attempts=int(_number(env, "OLLAMA_PROVISION_PULL_ATTEMPTS", 5, integer=True)),
         backoff_base_s=_number(env, "OLLAMA_PROVISION_BACKOFF_BASE_S", 5.0),
         backoff_cap_s=_number(env, "OLLAMA_PROVISION_BACKOFF_CAP_S", 60.0),
         api_wait_s=_number(env, "OLLAMA_PROVISION_API_WAIT_S", 300.0),
         stall_timeout_s=_number(env, "OLLAMA_PROVISION_STALL_TIMEOUT_S", 600.0),
+        embed_digest=_configured_digest(env, "OLLAMA_REQUIRED_EMBED_DIGEST")
+        if scope != "generation"
+        else None,
+        generation_digest=_configured_digest(env, "OLLAMA_REQUIRED_GENERATION_DIGEST")
+        if scope != "embedding"
+        else None,
+        embed_dimension=embed_dimension,
+        generation_probe=scope == "generation",
     )
+
+
+def _digest(value: object) -> str | None:
+    if isinstance(value, str):
+        normalized = value.strip().lower().removeprefix("sha256:")
+        if _SHA256.fullmatch(normalized):
+            return normalized
+    return None
+
+
+def _configured_digest(env: Mapping[str, str], key: str) -> str | None:
+    raw = (env.get(key) or "").strip()
+    value = _digest(raw)
+    if raw and value is None:
+        raise ProvisionError("OLLAMA_PROVISION_CONFIG", f"{key} must be a SHA-256 digest")
+    return value
 
 
 def backoff_seconds(attempt: int, *, base: float, cap: float) -> float:
@@ -150,13 +189,22 @@ class OllamaClient:
     def version(self) -> str:
         return str(self._json("GET", "/api/version").get("version") or "")
 
-    def installed(self) -> set[str]:
-        models = self._json("GET", "/api/tags").get("models") or []
-        return {
-            canonical(str(m.get("name") or m.get("model") or ""))
-            for m in models
-            if isinstance(m, dict)
-        }
+    def installed(self) -> dict[str, str | None]:
+        body = self._json("GET", "/api/tags")
+        models = body.get("models") if isinstance(body, dict) else None
+        if not isinstance(models, list):
+            raise ValueError("/api/tags is missing the model list")
+        installed: dict[str, str | None] = {}
+        for model in models:
+            name = (model.get("name") or model.get("model")) if isinstance(model, dict) else None
+            if not isinstance(name, str) or not name.strip():
+                continue
+            name = canonical(name)
+            digest = _digest(model.get("digest"))
+            if name in installed and installed[name] != digest:
+                raise ValueError("/api/tags reported conflicting digests for a model")
+            installed[name] = digest
+        return installed
 
     def pull(self, model: str, *, stall_timeout_s: float, progress: Callable[[str], None]) -> None:
         """سحبٌ متدفّق؛ النجاحُ **فقط** بسطر ``{"status": "success"}`` أخير وبلا ``error``."""
@@ -219,6 +267,19 @@ class OllamaClient:
 
     def show(self, model: str) -> dict:
         return self._json("POST", "/api/show", {"model": model, "name": model})
+
+    def generate_probe(self, model: str) -> dict:
+        return self._json(
+            "POST",
+            "/api/generate",
+            {
+                "model": model,
+                "prompt": GENERATION_PROBE_PROMPT,
+                "stream": False,
+                "options": {"num_predict": 32, "temperature": 0},
+            },
+            timeout=60.0,
+        )
 
 
 def wait_for_api(
@@ -291,6 +352,41 @@ def verify_embedding(client: OllamaClient, model: str) -> int:
     return len(vector)
 
 
+def _inventory(client: OllamaClient) -> dict[str, str | None]:
+    try:
+        return client.installed()
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        raise ProvisionError("OLLAMA_UNREACHABLE", f"/api/tags: {type(exc).__name__}") from exc
+
+
+def _verify_digests(present: Mapping[str, str | None], pins: Mapping[str, str]) -> None:
+    for model, expected in pins.items():
+        if present.get(model) != expected:
+            raise ProvisionError(
+                "OLLAMA_MODEL_DIGEST_MISMATCH", f"{model}: live tag does not match its SHA-256 pin"
+            )
+
+
+def _verify_generation(client: OllamaClient, model: str, *, smoke: bool) -> None:
+    if not smoke:
+        try:
+            client.show(model)
+        except urllib.error.HTTPError as exc:
+            raise ProvisionError(
+                "OLLAMA_MODEL_MISSING", f"{model}: /api/show HTTP {exc.code}: {_error_text(exc)}"
+            ) from exc
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            raise ProvisionError("OLLAMA_UNREACHABLE", f"/api/show: {type(exc).__name__}") from exc
+        return
+    try:
+        response = client.generate_probe(model)
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        raise ProvisionError("OLLAMA_GENERATION_FAILED", f"{model}: {type(exc).__name__}") from exc
+    text = response.get("response") if isinstance(response, dict) else None
+    if not isinstance(text, str) or not text.strip() or response.get("done") is not True:
+        raise ProvisionError("OLLAMA_GENERATION_INVALID", f"{model}: probe did not return text")
+
+
 def provision(
     cfg: Config,
     *,
@@ -299,16 +395,26 @@ def provision(
     clock: Callable[[], float] = time.monotonic,
     out: Callable[[str], None] = lambda line: print(f"ollama-models: {line}", flush=True),
 ) -> dict:
+    embed = canonical(cfg.embed_model) if cfg.embed_model else None
+    generation = canonical(cfg.generation_model) if cfg.generation_model else None
+    if embed == generation and cfg.embed_digest and cfg.generation_digest:
+        if cfg.embed_digest != cfg.generation_digest:
+            raise ProvisionError("OLLAMA_PROVISION_CONFIG", "conflicting pins for a shared model")
+    required = list(dict.fromkeys(model for model in (embed, generation) if model))
+    pins = {
+        model: digest
+        for model, digest in ((embed, cfg.embed_digest), (generation, cfg.generation_digest))
+        if model and digest
+    }
+    if not required or (cfg.generation_probe and (not generation or not cfg.generation_digest)):
+        raise ProvisionError(
+            "OLLAMA_PROVISION_CONFIG", "model and required digest must be declared"
+        )
     client = client or OllamaClient(cfg.base_url)
     version = wait_for_api(client, deadline_s=cfg.api_wait_s, sleep=sleep, clock=clock)
-    required = list(dict.fromkeys(canonical(m) for m in (cfg.embed_model, cfg.generation_model)))
-    out(f"Ollama {version} at {cfg.base_url}; required: {', '.join(required)}")
-    try:
-        present = client.installed()
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-        raise ProvisionError(
-            "OLLAMA_UNREACHABLE", f"/api/tags: {type(exc).__name__}: {exc}"
-        ) from exc
+    out(f"Ollama {version}; required: {', '.join(required)}")
+    present = _inventory(client)
+    _verify_digests(present, {model: digest for model, digest in pins.items() if model in present})
     pulled: list[str] = []
     for model in required:
         if model in present:
@@ -316,33 +422,31 @@ def provision(
             continue
         pull_with_retry(client, model, cfg, sleep=sleep, out=out)
         pulled.append(model)
-    try:
-        present = client.installed()
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-        raise ProvisionError(
-            "OLLAMA_UNREACHABLE", f"/api/tags: {type(exc).__name__}: {exc}"
-        ) from exc
+    present = _inventory(client)
     absent = [m for m in required if m not in present]
     if absent:
         raise ProvisionError(
             "OLLAMA_MODEL_MISSING", f"still absent after pull: {', '.join(absent)}"
         )
-    dim = verify_embedding(client, cfg.embed_model)
-    generation = canonical(cfg.generation_model)
-    try:
-        client.show(generation)
-    except urllib.error.HTTPError as exc:
+    _verify_digests(present, pins)
+    dim = verify_embedding(client, embed) if embed else None
+    if cfg.embed_dimension is not None and dim != cfg.embed_dimension:
         raise ProvisionError(
-            "OLLAMA_MODEL_MISSING", f"{generation}: /api/show HTTP {exc.code}: {_error_text(exc)}"
-        ) from exc
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-        raise ProvisionError(
-            "OLLAMA_UNREACHABLE", f"/api/show: {type(exc).__name__}: {exc}"
-        ) from exc
+            "OLLAMA_EMBEDDING_DIMENSION_MISMATCH",
+            f"{embed}: expected {cfg.embed_dimension}, got {dim}",
+        )
+    if generation:
+        _verify_generation(client, generation, smoke=cfg.generation_probe)
+    if pins:
+        present = _inventory(client)
+        _verify_digests(present, pins)
     summary = {
-        "embed_model": canonical(cfg.embed_model),
+        "embed_model": embed,
         "embedding_dim": dim,
+        "embed_digest": present.get(embed) if embed else None,
         "generation_model": generation,
+        "generation_digest": present.get(generation) if generation else None,
+        "generation_probe_passed": True if cfg.generation_probe else None,
         "pulled": pulled,
     }
     out(
@@ -360,10 +464,11 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] | None = None) ->
         print(f"FATAL[ollama-models] {exc.code}: {exc.detail}", file=sys.stderr, flush=True)
         return 2
     try:
-        provision(cfg)
+        receipt = provision(cfg)
     except ProvisionError as exc:
         print(f"FATAL[ollama-models] {exc.code}: {exc.detail}", file=sys.stderr, flush=True)
         return 1
+    print(f"ollama-models-receipt: {json.dumps(receipt, sort_keys=True)}", flush=True)
     return 0
 
 

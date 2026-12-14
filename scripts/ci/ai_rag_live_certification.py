@@ -31,7 +31,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -124,11 +126,35 @@ def _model_present(ids: list[str], expected: str) -> bool:
     return any(_canonical_model(x) == target for x in ids)
 
 
+def _sha256_digest(value: Any) -> str | None:
+    digest = value.removeprefix("sha256:") if isinstance(value, str) else ""
+    return digest if re.fullmatch(r"[0-9a-f]{64}", digest) else None
+
+
+def _live_model_digest(payload: dict[str, Any] | None, model: str) -> str | None:
+    rows = (payload or {}).get("models")
+    if not isinstance(rows, list):
+        return None
+    target = _canonical_model(model)
+    digests = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = row.get("name") or row.get("model")
+        if isinstance(name, str) and _canonical_model(name) == target:
+            digests.add(_sha256_digest(row.get("digest")))
+    return digests.pop() if len(digests) == 1 else None
+
+
+def _finite_number(value: Any) -> bool:
+    return type(value) in (int, float) and -math.inf < value < math.inf
+
+
 def _qdrant_vector_size(payload: dict[str, Any] | None) -> int | None:
     vectors = (
         (((payload or {}).get("result") or {}).get("config") or {}).get("params", {}).get("vectors")
     )
-    if isinstance(vectors, dict) and isinstance(vectors.get("size"), int):
+    if isinstance(vectors, dict) and type(vectors.get("size")) is int:
         return int(vectors["size"])
     return None
 
@@ -207,7 +233,7 @@ def certify(
         timeout_s=timeout_s,
     )
     vec = (embedding.body or {}).get("embedding") if embedding.status == 200 else None
-    if not isinstance(vec, list) or not vec or not all(isinstance(x, (int, float)) for x in vec):
+    if not isinstance(vec, list) or not vec or not all(_finite_number(x) for x in vec):
         checks.append(
             _fail("ollama_embedding_smoke", f"HTTP {embedding.status}: invalid embedding")
         )
@@ -293,16 +319,52 @@ def certify(
     # Canonical retrieval readiness must prove sparse reconstruction, not only HTTP liveness.
     ready = _request("GET", f"{rag_url.rstrip('/')}/readyz", timeout_s=timeout_s)
     r = ready.body or {}
-    ready_ok = ready.status == 200 and rag_operational_ready(r)
+    tags = _request("GET", f"{ollama_url.rstrip('/')}/api/tags", timeout_s=timeout_s)
+    live_digest = _live_model_digest(tags.body, embed_model) if tags.status == 200 else None
+    identity = r.get("embedding_space_identity")
+    profile_age = r.get("profile_index_revalidation")
+    age = profile_age.get("age_seconds") if isinstance(profile_age, dict) else None
+    interval = (
+        profile_age.get("refresh_interval_seconds") if isinstance(profile_age, dict) else None
+    )
+    rag_model = r.get("embedding_model")
+    binding = {
+        "collection_matches": r.get("collection") == collection,
+        "dimensions_match": (
+            embedding_dim > 0
+            and type(r.get("vector_size")) is int
+            and r["vector_size"] == qdrant_dim == embedding_dim
+        ),
+        "model_matches": (
+            r.get("embedding_provider") == "ollama"
+            and isinstance(rag_model, str)
+            and _canonical_model(rag_model) == _canonical_model(embed_model)
+        ),
+        "live_profile_digest_matches": (
+            live_digest is not None
+            and isinstance(identity, dict)
+            and identity.get("basis") == "profile_bound"
+            and all(
+                isinstance(identity.get(key), str) and identity[key].strip()
+                for key in ("retrieval_profile", "reindex_revision")
+            )
+            and _sha256_digest(identity.get("embedding_model_digest")) == live_digest
+        ),
+        "profile_revalidation_fresh": (
+            _finite_number(age) and _finite_number(interval) and 0 <= age < interval
+        ),
+    }
+    ready_ok = ready.status == 200 and rag_operational_ready(r) and all(binding.values())
     checks.append(
         _pass(
             "rag_ready",
             f"sparse_index_count={r.get('sparse_index_count')}",
             sparse_index_count=r.get("sparse_index_count"),
             vector_size=r.get("vector_size"),
+            **binding,
         )
         if ready_ok
-        else _fail("rag_ready", f"HTTP {ready.status}: {ready.text[:300]}")
+        else _fail("rag_ready", f"HTTP {ready.status}: operational retrieval not proven", **binding)
     )
 
     mismatch = _request(
@@ -350,15 +412,19 @@ def certify(
         retr = row.get("retrieval")
         if not isinstance(retr, dict):
             continue
+        chunk_id = row.get("chunk_id")
         dense = retr.get("dense_score")
         sparse = retr.get("bm25_score")
         if (
-            isinstance(dense, (int, float))
-            and isinstance(sparse, (int, float))
+            isinstance(chunk_id, str)
+            and chunk_id.strip()
+            and _finite_number(dense)
+            and _finite_number(sparse)
             and dense > 0
             and sparse > 0
         ):
-            hybrid_rows.append(str(row.get("chunk_id") or ""))
+            hybrid_rows.append(chunk_id)
+    hybrid_ok = hybrid.status == 200 and bool(hybrid_rows)
     checks.append(
         _pass(
             "rag_hybrid_query",
@@ -367,7 +433,7 @@ def certify(
             hybrid_hit_count=len(hybrid_rows),
             hybrid_chunk_ids=hybrid_rows[:5],
         )
-        if hybrid.status == 200 and rows and hybrid_rows
+        if hybrid_ok
         else _fail(
             "rag_hybrid_query",
             f"HTTP {hybrid.status} hits={len(rows)} hybrid_hits={len(hybrid_rows)}",
@@ -414,6 +480,13 @@ def certify(
                 _evidence_required(
                     "grounded_generation",
                     "--field-id is required to prove generation against canonical field state/policy",
+                )
+            )
+        elif not (ready_ok and hybrid_ok):
+            checks.append(
+                _evidence_required(
+                    "grounded_generation",
+                    "Prove the configured retrieval chain and hybrid query before requesting chat",
                 )
             )
         else:
@@ -509,6 +582,7 @@ def certify(
         "schema": "sahool.ai-rag-live-certification/v1",
         "observed_at": datetime.now(UTC).isoformat(),
         "status": status,
+        "evidence_scope": "grounded_chat_requested" if require_generation else "runtime_transport",
         "read_only": not audit_write_requested,
         "audit_write_requested": audit_write_requested,
         "audit_write_scope": "advisor_chat" if audit_write_requested else None,
@@ -575,6 +649,9 @@ def main(argv: list[str] | None = None) -> int:
             "schema": "sahool.ai-rag-live-certification/v1",
             "observed_at": datetime.now(UTC).isoformat(),
             "status": "HARNESS_INVALID",
+            "evidence_scope": "grounded_chat_requested"
+            if args.require_generation
+            else "runtime_transport",
             # An exception does not reveal whether chat persisted advice or
             # tool/approval records. Do not call that uncertainty read-only.
             "read_only": not args.require_generation,

@@ -5,6 +5,8 @@ import importlib
 import sys
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -112,3 +114,65 @@ def test_parseable_flat_tenant_payload_is_not_admitted_for_reindex():
     assert pq.KnowledgeChunk.from_payload(payload).tenant_id == "a"
     with pytest.raises(ValueError, match="noncanonical payload"):
         reindex.inventory([(point, payload)], spec())
+
+
+@pytest.mark.parametrize(
+    ("profile", "size", "can_create"),
+    [
+        (reindex.NOMIC_PROFILE, 8, False),
+        (reindex.NOMIC_PROFILE, 768, True),
+        (reindex.LEGACY_PROFILE, 8, True),
+    ],
+)
+def test_shadow_index_checks_profile_dimension_before_creating_collection(
+    profile, size, can_create
+):
+    rows = [row("reviewed-document", "tenant-a")]
+    preparation = spec()
+    if profile == reindex.NOMIC_PROFILE:
+        preparation = replace(
+            preparation,
+            retrieval_profile=profile,
+            model_digest=reindex.NOMIC_DIGEST,
+            document_prefix="search_document: ",
+        )
+    preparation = replace(
+        preparation,
+        expected_source_payload_digest=reindex.inventory(rows, preparation)["payload_digest"],
+    )
+    source = SimpleNamespace(
+        collection=preparation.source_collection,
+        base_url="http://fixture",
+        api_key=None,
+        timeout_s=1.0,
+        scroll_payloads=Mock(return_value=rows),
+        collection_point_count=Mock(return_value=len(rows)),
+        _request=Mock(return_value={"status": "ok", "result": {"aliases": []}}),
+    )
+    target = SimpleNamespace(
+        probe_collection=Mock(return_value=pq.CollectionProbeStatus.NOT_FOUND),
+        _request=Mock(side_effect=RuntimeError("fixture stopped at collection creation")),
+        ensure_tenant_payload_index=Mock(),
+    )
+    embedder = SimpleNamespace(embed=Mock(return_value=[0.2] * size))
+
+    if can_create:
+        expected_error, message = RuntimeError, "fixture stopped at collection creation"
+    else:
+        expected_error, message = ValueError, "Nomic embedding dimension mismatch"
+    with pytest.raises(expected_error, match=message):
+        reindex.prepare_shadow_reindex(
+            source, embedder, preparation, client_factory=Mock(return_value=target)
+        )
+
+    if can_create:
+        target._request.assert_called_once_with(
+            "PUT",
+            f"/collections/{preparation.target_collection}",
+            {"vectors": {"size": size, "distance": "Cosine"}},
+        )
+    else:
+        target._request.assert_not_called()
+    target.ensure_tenant_payload_index.assert_not_called()
+    source._request.assert_called_once_with("GET", "/aliases")
+    embedder.embed.assert_called_once_with(preparation.document_prefix + "ري القمح")

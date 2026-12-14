@@ -16,6 +16,7 @@ import pytest
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 P = ROOT / "scripts/ci/ai_rag_live_certification.py"
+_DIGEST = "a" * 64
 
 
 def mod():
@@ -27,45 +28,84 @@ def mod():
     return module
 
 
-def _ok_qdrant():
+def _ok_qdrant(dimension=3):
     return {
         "result": {
-            "config": {"params": {"vectors": {"size": 3}}},
+            "config": {"params": {"vectors": {"size": dimension}}},
             "points_count": 10,
         }
     }
 
 
-def test_live_certification_passes_read_only_local_chain(monkeypatch):
+def _ok_rag_ready():
+    return {
+        "status": "ready",
+        "collection": "sahool_agri_kb",
+        "embedding_provider": "ollama",
+        "embedding_model": "nomic-embed-text",
+        "embedding_contract_parity": True,
+        "collection_vector_schema_parity": True,
+        "sparse_index_hydrated": True,
+        "sparse_index_count": 10,
+        "vector_size": 3,
+        "embedding_space_identity": {
+            "basis": "profile_bound",
+            "retrieval_profile": "transport-fixture-profile",
+            "reindex_revision": "fixture-revision",
+            "embedding_model_digest": _DIGEST,
+        },
+        "profile_index_revalidation": {"age_seconds": 2, "refresh_interval_seconds": 30},
+    }
+
+
+def _ollama_tags(digest=_DIGEST):
+    return {"models": [{"name": "nomic-embed-text:latest", "digest": digest}]}
+
+
+@pytest.mark.parametrize(
+    ("dimensions", "readiness_override", "live_digest", "expected"),
+    [
+        (3, {}, _DIGEST, "PASS"),
+        (8, {"collection": "another_collection", "vector_size": 768}, _DIGEST, "FAIL"),
+        (3, {"collection": "another_collection"}, _DIGEST, "FAIL"),
+        (3, {"embedding_model": "different-model"}, _DIGEST, "FAIL"),
+        (3, {}, "b" * 64, "FAIL"),
+        (3, {"embedding_space_identity": {"basis": "dimension_only"}}, _DIGEST, "FAIL"),
+        (
+            3,
+            {"profile_index_revalidation": {"age_seconds": 30, "refresh_interval_seconds": 30}},
+            _DIGEST,
+            "FAIL",
+        ),
+    ],
+)
+def test_live_certification_binds_the_read_only_chain(
+    monkeypatch, dimensions, readiness_override, live_digest, expected
+):
     m = mod()
 
     def req(method, url, payload=None, headers=None, timeout_s=20.0):
         if url.endswith("/api/version"):
             return m.HTTPResult(200, {"version": "0.32.5"}, "")
+        if url.endswith("/api/tags"):
+            return m.HTTPResult(200, _ollama_tags(live_digest), "")
         if url.endswith("/v1/models"):
             return m.HTTPResult(
                 200, {"data": [{"id": "llama3.2:3b"}, {"id": "nomic-embed-text"}]}, ""
             )
         if url.endswith("/api/embeddings"):
-            return m.HTTPResult(200, {"embedding": [0.1, 0.2, 0.3]}, "")
+            return m.HTTPResult(200, {"embedding": [0.1] * dimensions}, "")
         if url.endswith("/v1/chat/completions"):
             return m.HTTPResult(200, {"choices": [{"message": {"content": "SAHOOL_OK"}}]}, "")
         if "/collections/" in url:
             key = (headers or {}).get("api-key")
             if key == "secret":
-                return m.HTTPResult(200, _ok_qdrant(), "")
+                return m.HTTPResult(200, _ok_qdrant(dimensions), "")
             return m.HTTPResult(401, {"status": "unauthorized"}, "")
         if url.endswith("/readyz") and "rag" in url:
             return m.HTTPResult(
                 200,
-                {
-                    "status": "ready",
-                    "embedding_contract_parity": True,
-                    "collection_vector_schema_parity": True,
-                    "sparse_index_hydrated": True,
-                    "sparse_index_count": 10,
-                    "vector_size": 3,
-                },
+                {**_ok_rag_ready(), **readiness_override},
                 "",
             )
         if url.endswith("/v1/search"):
@@ -120,12 +160,12 @@ def test_live_certification_passes_read_only_local_chain(monkeypatch):
         require_generation=False,
         timeout_s=1,
     )
-    assert result["status"] == "PASS"
+    assert result["status"] == expected
     assert result["read_only"] is True
     assert result["audit_write_requested"] is False
     assert result["audit_write_scope"] is None
     assert result["authority_promotion"] is False
-    assert all(c["status"] == "PASS" for c in result["checks"])
+    assert next(c for c in result["checks"] if c["name"] == "rag_ready")["status"] == expected
 
 
 def test_generation_requirement_is_evidence_required_not_fake_pass(monkeypatch):
@@ -134,6 +174,8 @@ def test_generation_requirement_is_evidence_required_not_fake_pass(monkeypatch):
     def req(method, url, payload=None, headers=None, timeout_s=20.0):
         if url.endswith("/api/version"):
             return m.HTTPResult(200, {"version": "0.32.5"}, "")
+        if url.endswith("/api/tags"):
+            return m.HTTPResult(200, _ollama_tags(), "")
         if url.endswith("/v1/models"):
             return m.HTTPResult(
                 200, {"data": [{"id": "llama3.2:3b"}, {"id": "nomic-embed-text"}]}, ""
@@ -151,14 +193,7 @@ def test_generation_requirement_is_evidence_required_not_fake_pass(monkeypatch):
         if url.endswith("/readyz"):
             return m.HTTPResult(
                 200,
-                {
-                    "status": "ready",
-                    "embedding_contract_parity": True,
-                    "collection_vector_schema_parity": True,
-                    "sparse_index_hydrated": True,
-                    "sparse_index_count": 2,
-                    "vector_size": 3,
-                },
+                _ok_rag_ready(),
                 "",
             )
         if url.endswith("/v1/search"):
@@ -229,6 +264,8 @@ def test_certification_fails_if_hybrid_is_dense_only(monkeypatch):
     def req(method, url, payload=None, headers=None, timeout_s=20.0):
         if url.endswith("/api/version"):
             return m.HTTPResult(200, {"version": "0.32.5"}, "")
+        if url.endswith("/api/tags"):
+            return m.HTTPResult(200, _ollama_tags(), "")
         if url.endswith("/v1/models"):
             return m.HTTPResult(
                 200, {"data": [{"id": "llama3.2:3b"}, {"id": "nomic-embed-text"}]}, ""
@@ -246,14 +283,7 @@ def test_certification_fails_if_hybrid_is_dense_only(monkeypatch):
         if url.endswith("/readyz"):
             return m.HTTPResult(
                 200,
-                {
-                    "status": "ready",
-                    "embedding_contract_parity": True,
-                    "collection_vector_schema_parity": True,
-                    "sparse_index_hydrated": True,
-                    "sparse_index_count": 10,
-                    "vector_size": 3,
-                },
+                _ok_rag_ready(),
                 "",
             )
         if url.endswith("/v1/search"):
@@ -384,16 +414,11 @@ def _certify_generation(monkeypatch, response):
     def req(method, url, payload=None, headers=None, timeout_s=20.0):
         bodies = {
             "/api/version": {"version": "0.32.5"},
+            "/api/tags": _ollama_tags(),
             "/v1/models": {"data": [{"id": "llama3.2:3b"}, {"id": "nomic-embed-text"}]},
             "/api/embeddings": {"embedding": [1, 2, 3]},
             "/v1/chat/completions": {"choices": [{"message": {"content": "ok"}}]},
-            "/readyz": {
-                "status": "ready",
-                "embedding_contract_parity": True,
-                "collection_vector_schema_parity": True,
-                "sparse_index_hydrated": True,
-                "sparse_index_count": 10,
-            },
+            "/readyz": _ok_rag_ready(),
             "/healthz/ai-provider": {
                 "generation_enabled": True,
                 "provider": "local",

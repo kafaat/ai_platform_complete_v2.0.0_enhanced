@@ -1,8 +1,7 @@
 // SAHOOL — features/maps/io/geo/geojson_reader.dart
 // محلّل GeoJSON على الجهاز (Dart نقيّ): Polygon وMultiPolygon وFeature
-// وFeatureCollection وGeometryCollection. بخلاف الخادم (geo_import.parse_geojson
-// يأخذ أوّل حلقة فقط) يُعيد كلّ المضلّعات بثقوبها كي يختار المستخدم، ويبلّغ عمّا
-// أُهمل (نقاط، خطوط، حلقات تالفة).
+// وFeatureCollection وGeometryCollection. يُعيد كلّ المضلّعات بثقوبها كي يختار
+// المستخدم، ويحدّد المضلّع الذي تعذّر تحليل حلقة داخليّة فيه.
 import 'dart:convert';
 
 import 'package:latlong2/latlong.dart';
@@ -120,6 +119,7 @@ class _Ctx {
       return;
     }
     final rings = <List<LatLng>>[];
+    var hasMalformedHole = false;
     for (var r = 0; r < coords.length; r++) {
       final ring = _ring(coords[r]);
       if (ring == null) {
@@ -129,7 +129,7 @@ class _Ctx {
           );
           return;
         }
-        warn('أُهمل ثقب تالف في $where.');
+        hasMalformedHole = true;
         continue;
       }
       rings.add(ring);
@@ -140,6 +140,7 @@ class _Ctx {
         name: name,
         featureIndex: index,
         partIndex: part,
+        hasMalformedHole: hasMalformedHole,
       ),
     );
   }

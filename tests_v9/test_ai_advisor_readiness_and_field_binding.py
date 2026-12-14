@@ -143,3 +143,75 @@ def test_tool_for_the_loaded_field_or_unspecified_still_answers():
     unspecified = fetch("get_field_state", {})
     assert unspecified["field_id"] == "field-A"
     assert unspecified["canonical_field_state"]["water_deficit"] == 18.0
+
+
+@pytest.mark.parametrize("tool", ["get_field_state", "generate_report"])
+def test_field_tools_keep_owner_facts_with_a_large_context_pack(tool):
+    from services.ai_agronomist import tool_loop
+
+    weather = {
+        "schema_version": "canonical_weather_state.v1",
+        "source": "weather-service",
+        "et0_mm": 4.7,
+    }
+    water = {
+        "schema_version": "canonical_water_state.v1",
+        "depletion_mm": 14.2,
+        "water_state_digest": "verified-water",
+    }
+    profile = {"field_id": "field-A", "name": "Synthetic field", "area_ha": 2.4}
+    weather_window = {
+        "source": "weather-service",
+        "range": {"start": "2026-01-01", "end": "2026-12-01"},
+        "summary": {"total_precipitation_mm": 35.2},
+        "provenance": [{"service": "weather-service"}],
+        "monthly": [{"month": n, "observations": list(range(31))} for n in range(24)],
+    }
+    alerts = {
+        "total": 50,
+        "provenance": [{"table": "alerts"}],
+        "items": [{"alert_id": str(n), "message_ar": "تنبيه اصطناعي " * 24} for n in range(50)],
+    }
+    pack = {
+        "field_id": "field-A",
+        "field_profile": profile,
+        "weather_history": weather_window,
+        "alerts_context": alerts,
+        "imagery_timeline": {"total_dates": 8, "ndvi_grid": [[0.35] * 64] * 64},
+        "readiness": {"complete": True},
+    }
+    state = {
+        "field_id": "field-A",
+        "schema_version": "canonical_field_state.v1",
+        "state_digest": "verified-state",
+        "weather": weather,
+        "water": water,
+        "ai_context_pack": pack,
+    }
+    fetch = _main()._build_agent_tool_fetcher(field_state=state, ai_pack=pack, annotations={})
+    result = tool_loop.run_tool_calls(
+        [{"tool": tool, "params": {"field_id": "field-A"}}],
+        allowed_capabilities=["can_read_field_data"],
+        tenant_id="tenant-A",
+        actor="ai_agronomist",
+        timestamp="2026-12-01T10:00:00Z",
+        fetcher=fetch,
+    )["tool_calls"][0]
+    assert result["outcome"] == "executed"
+    data = result["data"]
+    assert isinstance(data, dict)
+    if tool == "get_field_state":
+        actual_state = data["canonical_field_state"]
+        assert data["field_profile"] == profile
+    else:
+        actual_state = data["sections"]["state"]
+        assert data["sections"]["field_profile"] == profile
+        assert data["sections"]["weather"]["summary"] == weather_window["summary"]
+        assert data["sections"]["weather"]["provenance"] == weather_window["provenance"]
+        assert data["sections"]["weather"]["monthly_omitted_in_digest"] == 24
+        assert data["sections"]["alerts"]["total"] == 50
+        assert data["sections"]["alerts"]["provenance"] == alerts["provenance"]
+        assert data["sections"]["alerts"]["items_omitted_in_digest"] == 50
+    assert actual_state == {key: value for key, value in state.items() if key != "ai_context_pack"}
+    assert state["ai_context_pack"] is pack
+    assert len(weather_window["monthly"]) == 24 and len(alerts["items"]) == 50

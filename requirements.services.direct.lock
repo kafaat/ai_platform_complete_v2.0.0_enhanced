@@ -33,6 +33,9 @@ httpx==0.28.1
 redis==5.3.1
 rasterio==1.4.4
 shapely==2.0.6
+opentelemetry-sdk==1.45.2
+opentelemetry-exporter-otlp-proto-http==1.45.2
+opentelemetry-instrumentation-fastapi==0.66b2
 
 # --- services/auth/requirements.txt ---
 fastapi==0.136.3

@@ -41,14 +41,10 @@ TaskFn = Callable[[], Awaitable[None]]
 
 # R7: القفل الاستشاريّ يمنع **التداخل** فقط؛ نسخٌ بأطوارٍ مختلفة تُشغّل المهمّة N مرّة لكلّ
 # فترة متتابعةً. نحجز «الفترة» في Redis (SET NX PX) فتعمل مرّة واحدة عبر العنقود لكلّ فترة.
-# Redis مُلزَم للـdenylist في الإنتاج أصلاً (main._build_rate_redis)؛ بلا Redis أو عند عطله
+# الحجز يستخدم Redis الكاش (REDIS_URL)؛ بلا Redis أو عند عطله
 # ⇒ fail-open إلى سلوك القفل وحده (عمل مكرّر أهون من تخطّي سحب الطقس).
 _PERIOD_KEY_PREFIX = "sahool:scheduler:period:"
 _PERIOD_SLACK_MAX_SECONDS = 30.0
-# حذفٌ شرطيّ بالمالك: فشلُ نسختنا لا يمحو حجزاً أخذته نسخة أخرى بعد انقضاء TTL.
-_RELEASE_IF_OWNER = (
-    "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0"
-)
 _period_client: Any = None
 _period_client_url: str | None = None
 
@@ -98,6 +94,24 @@ async def _claim_period(task_name: str, period_seconds: float) -> str | bool:
     return token if claimed else False
 
 
+def _release_period_if_owner(client: Any, key: str, token: str) -> None:
+    """Release a failed claim while the watched token still belongs to this task."""
+    from redis.exceptions import WatchError
+
+    with client.pipeline() as pipe:
+        pipe.watch(key)
+        # The pipeline context unwatches automatically on an early return.
+        if pipe.get(key) not in (token, token.encode()):
+            return
+        pipe.multi()
+        pipe.delete(key)
+        try:
+            pipe.execute()
+        except WatchError:
+            # Expiry or a competing write invalidated the reservation.
+            pass
+
+
 async def _settle_period(task_name: str, period_seconds: float, token: str, ok: bool) -> None:
     """نجاح ⇒ تُعاد الفترة من **نهاية** التشغيل (التشغيل الطويل لا يُقصِّرها).
     فشل ⇒ يُحرَّر الحجز ليُعاد المحاولة (backoff أو نسخة أخرى) — تُسجَّل الفترة الناجحة فقط."""
@@ -109,7 +123,7 @@ async def _settle_period(task_name: str, period_seconds: float, token: str, ok: 
         if ok:
             await asyncio.to_thread(client.set, key, token, px=_period_ttl_ms(period_seconds))
         else:
-            await asyncio.to_thread(client.eval, _RELEASE_IF_OWNER, 1, key, token)
+            await asyncio.to_thread(_release_period_if_owner, client, key, token)
     except Exception as e:  # noqa: BLE001 — أسوأ الحالات: تشغيل إضافيّ، لا تجميد
         logger.warning("مهمّة %s: تعذّر تسوية حجز الفترة (%s)", task_name, e)
 

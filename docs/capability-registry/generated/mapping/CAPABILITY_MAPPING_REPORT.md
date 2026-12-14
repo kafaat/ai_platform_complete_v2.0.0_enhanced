@@ -12,9 +12,9 @@
 - Mapped: **78**
 - Unmapped: **3**
 - Multi-dimensional mappings: **47**
-- Files scanned: **8093**
-- Ambiguous artifacts queued: **278**
-- Unmapped artifacts queued: **3873**
+- Files scanned: **8103**
+- Ambiguous artifacts queued: **281**
+- Unmapped artifacts queued: **3869**
 
 ## Capability coverage
 
@@ -58,11 +58,11 @@
 | IRR-010 | irrigation | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | OPS-001 | operations | 0 | 0 | 20 | 9 | 0 | 1 | 4 | 4 |
 | OPS-002 | operations | 4 | 9 | 6 | 4 | 1 | 0 | 8 | 6 |
-| OPS-003 | operations | 10 | 28 | 50 | 23 | 6 | 18 | 26 | 7 |
+| OPS-003 | operations | 16 | 53 | 63 | 24 | 6 | 18 | 29 | 7 |
 | OPS-004 | operations | 3 | 12 | 14 | 12 | 0 | 21 | 28 | 6 |
 | OPS-005 | operations | 2 | 2 | 9 | 14 | 1 | 13 | 12 | 7 |
 | OPS-006 | operations | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| OPS-007 | operations | 1 | 0 | 9 | 1 | 5 | 1 | 4 | 6 |
+| OPS-007 | operations | 1 | 0 | 9 | 1 | 4 | 1 | 4 | 6 |
 | OPS-008 | operations | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | PA-001 | precision | 9 | 34 | 8 | 4 | 2 | 0 | 12 | 6 |
 | PA-002 | precision | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
@@ -71,14 +71,14 @@
 | PA-005 | precision | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | SAT-001 | satellite | 50 | 100 | 20 | 38 | 6 | 0 | 70 | 6 |
 | SAT-002 | satellite | 0 | 1 | 0 | 1 | 1 | 0 | 4 | 4 |
-| SAT-003 | satellite | 63 | 43 | 5 | 100 | 39 | 5 | 91 | 7 |
+| SAT-003 | satellite | 62 | 42 | 5 | 100 | 39 | 5 | 90 | 7 |
 | SAT-004 | satellite | 9 | 4 | 5 | 13 | 3 | 0 | 11 | 6 |
 | SAT-005 | satellite | 7 | 6 | 0 | 1 | 0 | 0 | 15 | 4 |
 | SAT-006 | satellite | 1 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |
 | SAT-007 | satellite | 1 | 1 | 0 | 0 | 0 | 0 | 3 | 3 |
 | SAT-008 | satellite | 3 | 1 | 7 | 4 | 0 | 0 | 6 | 5 |
 | SAT-009 | satellite | 12 | 52 | 0 | 11 | 2 | 1 | 29 | 6 |
-| SEC-001 | security | 17 | 19 | 100 | 63 | 0 | 0 | 95 | 5 |
+| SEC-001 | security | 17 | 19 | 100 | 64 | 0 | 0 | 96 | 5 |
 | SEC-002 | security | 3 | 0 | 0 | 4 | 0 | 0 | 5 | 3 |
 | SEC-003 | security | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | SEC-004 | security | 6 | 9 | 19 | 1 | 5 | 5 | 15 | 7 |
@@ -95,9 +95,9 @@
 | WX-002 | weather | 15 | 21 | 6 | 40 | 8 | 1 | 23 | 7 |
 | WX-003 | weather | 2 | 6 | 4 | 0 | 0 | 0 | 1 | 4 |
 | WX-004 | weather | 3 | 0 | 23 | 1 | 0 | 0 | 10 | 4 |
-| WX-005 | weather | 3 | 0 | 0 | 1 | 0 | 0 | 4 | 3 |
+| WX-005 | weather | 3 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |
 | WX-006 | weather | 6 | 1 | 0 | 1 | 0 | 0 | 11 | 4 |
 | WX-007 | weather | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| WX-008 | weather | 2 | 6 | 0 | 2 | 0 | 1 | 3 | 5 |
+| WX-008 | weather | 5 | 12 | 0 | 6 | 0 | 1 | 5 | 5 |
 | WX-009 | weather | 1 | 29 | 0 | 0 | 2 | 0 | 2 | 4 |
 | WX-010 | weather | 2 | 0 | 0 | 6 | 0 | 0 | 3 | 3 |

@@ -67,6 +67,7 @@ const RAG_REASON_LABELS: Record<string, string> = {
   tenant_corpus_empty: 'لا توجد قاعدة معرفة مراجَعة لهذا الحساب بعد',
   rag_transport_unavailable: 'خدمة المراجع غير متاحة الآن',
   rag_retrieval_unavailable: 'خدمة المراجع غير متاحة الآن',
+  rag_corpus_uninitialized: 'لم تُفهرس قاعدة المراجع بعد',
 };
 
 function text(value: unknown): string | null {

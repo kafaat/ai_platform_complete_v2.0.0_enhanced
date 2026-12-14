@@ -193,9 +193,11 @@ class Live:
         if str(VEGETATION) not in sys.path:
             sys.path.append(str(VEGETATION))
         self.engine = _load("anomaly_engine_scouting_live", VEGETATION / "anomaly_engine.py")
-        self.bridge = _load(
+        bridge_module = _load(
             "ground_bridge_scouting_live", VEGETATION / "ground_verification_bridge.py"
-        ).GroundVerificationBridge()
+        )
+        self.bridge = bridge_module.GroundVerificationBridge()
+        self.existing_task_error = bridge_module.TaskAlreadyExists
         return self
 
     async def __aexit__(self, *exc):
@@ -336,12 +338,46 @@ def test_a_reused_key_or_a_second_key_for_the_anomaly_is_refused(monkeypatch):
             changed = {**anomaly, "severity": "low"}
             with pytest.raises(RuntimeError, match="task_service_rejected:409"):
                 await live.send(changed, _key(anomaly))
-            with pytest.raises(RuntimeError, match="task_service_rejected:409"):
+            with pytest.raises(
+                live.existing_task_error, match="task_service_rejected:409"
+            ) as caught:
                 await live.send(anomaly, "another-key-" + uuid.uuid4().hex)
+            assert caught.value.task_ref == first.task_ref
             rows = await live.rows(anomaly["anomaly_ref"])
             assert len(rows) == 1, f"still one task, got {len(rows)}"
             assert rows[0]["priority"] == 2, "the stored task was not rewritten by the conflict"
             assert first.task_ref.endswith(str(rows[0]["task_id"])), first.task_ref
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("member", ["field_id", "season_id"])
+def test_another_scope_for_the_same_anomaly_never_returns_a_task_reference(monkeypatch, member):
+    async def scenario():
+        async with Live(monkeypatch) as live:
+            anomaly = live.anomaly(observation="obs_scope_conflict")
+            first = await live.send(anomaly, _key(anomaly))
+            body = {key: anomaly[key] for key in ("field_id", "season_id", "anomaly_ref")}
+            body[member] += "-other"
+            response = await live.fm.post(
+                PATH,
+                json=body,
+                headers={
+                    **live.service_headers(
+                        live.tenant, method="POST", caller="vegetation-analysis-service"
+                    ),
+                    "Idempotency-Key": "another-key-" + uuid.uuid4().hex,
+                },
+            )
+            assert response.status_code == 409, response.text
+            assert response.json()["detail"] == {"code": "anomaly_task_scope_mismatch"}
+            rows = await live.rows(anomaly["anomaly_ref"])
+            assert len(rows) == 1
+            assert first.task_ref.endswith(str(rows[0]["task_id"]))
+            assert (rows[0]["field_id"], rows[0]["season_id"]) == (
+                anomaly["field_id"],
+                anomaly["season_id"],
+            )
 
     asyncio.run(scenario())
 

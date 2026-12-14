@@ -7,8 +7,8 @@ Ollama) فوق طبقة RAG+KG الأساسيّة — لا يحلّ محلّها
   • المفتاح من البيئة فقط (``OPENROUTER_API_KEY`` / ``ANTHROPIC_API_KEY``) — لا يصل
     الكود ولا الواجهة.
   • النموذج يُتحقَّق مقابل كتالوج ``AI_MODELS`` (قائمة سماح)؛ طلب خارجها ⇒ الافتراضيّ.
-  • fail-safe: غياب راية/مفتاح/نموذج أو أيّ فشل مزوّد ⇒ تُعيد الدوالّ ``None`` فيسقط
-    المستدعي إلى جواب الأدلّة الحاليّ (RAG+KG) بلا انقطاع. لا تُرفَع استثناءات للمستدعي.
+  • fail-safe: غياب راية/مفتاح/نموذج أو فشل مزوّد ⇒ جواب الأدلّة (RAG+KG)، مع الاحتفاظ
+    بإيصالات الأدوات المكتملة عند فشل التركيب. لا تُرفَع استثناءات المزوّد للمستدعي.
   • النصّ المُولَّد تفسيريّ/استشاريّ مؤرَّض فقط — القرار التنفيذيّ يبقى للمنسّق والحواجز.
 
 أسماء المتغيّرات مطابقة لـ``sahool-platform/api/ai_provider_config`` كي يبقى ``.env``
@@ -24,6 +24,7 @@ import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -510,6 +511,100 @@ def _vllm_failure(reason: str, model: str, **extra: str) -> dict[str, str]:
     return receipt
 
 
+def _ollama_digest(value: Any) -> str | None:
+    if isinstance(value, str):
+        digest = value.strip().lower().removeprefix("sha256:")
+        if re.fullmatch(r"[0-9a-f]{64}", digest):
+            return f"sha256:{digest}"
+    return None
+
+
+async def observe_provider_inventory() -> dict[str, Any]:
+    """Read the configured local provider inventory with a short deadline and freshness window."""
+    if not generation_enabled():
+        return {"status": "disabled"}
+    cfg = resolve_generation()
+    if cfg is None:
+        return {"status": "configuration_unavailable"}
+    if cfg.provider not in {"local", "vllm"}:
+        return {"status": "not_probed"}
+
+    ollama = cfg.provider == "local"
+    observed_at = datetime.now(UTC)
+    receipt = {
+        "probe": "model_inventory",
+        "provider": cfg.provider,
+        "model": cfg.model,
+        "observed_at": observed_at.isoformat(),
+        "expires_at": (observed_at + timedelta(seconds=30)).isoformat(),
+    }
+    if ollama:
+        url = cfg.endpoint.removesuffix("/v1/chat/completions") + "/api/tags"
+        pin = (os.getenv("OLLAMA_REQUIRED_GENERATION_DIGEST") or "").strip()
+    else:
+        url = cfg.endpoint.removesuffix("/chat/completions") + "/models"
+        pin = ""
+    expected_digest = _ollama_digest(pin)
+    if pin and expected_digest is None:
+        return {**receipt, "status": "invalid_digest_configuration"}
+    try:
+        async with asyncio.timeout(3.0), httpx.AsyncClient(timeout=3.0) as client:
+            response = await client.get(url, headers=cfg.headers)
+            response.raise_for_status()
+            payload = response.json()
+        models = payload.get("models" if ollama else "data") if isinstance(payload, dict) else None
+        if not isinstance(models, list) or not all(isinstance(item, dict) for item in models):
+            return {**receipt, "status": "invalid_response"}
+    except httpx.HTTPStatusError as exc:
+        return {**receipt, "status": "unavailable", "http_status": exc.response.status_code}
+    except (httpx.TimeoutException, TimeoutError):
+        return {**receipt, "status": "unavailable", "reason": "timeout"}
+    except (httpx.HTTPError, httpx.InvalidURL):
+        return {**receipt, "status": "unavailable", "reason": "transport_error"}
+    except ValueError:
+        return {**receipt, "status": "invalid_response"}
+
+    if not ollama:
+        found = any(item.get("id") == cfg.model for item in models)
+        return {**receipt, "status": "model_observed" if found else "model_missing"}
+    model = cfg.model if ":" in cfg.model.rsplit("/", 1)[-1] else cfg.model + ":latest"
+    digests = {
+        _ollama_digest(item.get("digest"))
+        for item in models
+        if item.get("name") in (model, cfg.model) or item.get("model") in (model, cfg.model)
+    }
+    if not digests:
+        return {**receipt, "status": "model_missing"}
+    if len(digests) != 1 or None in digests:
+        return {**receipt, "status": "invalid_response"}
+    digest = digests.pop()
+    status = (
+        "digest_mismatch" if expected_digest and digest != expected_digest else "model_observed"
+    )
+    return {
+        **receipt,
+        "status": status,
+        "digest": digest,
+        "digest_pin_configured": bool(expected_digest),
+    }
+
+
+async def _ollama_pin_failure(cfg: GenConfig) -> str | None:
+    if (
+        cfg.provider != "local"
+        or not (os.getenv("OLLAMA_REQUIRED_GENERATION_DIGEST") or "").strip()
+    ):
+        return None
+    default = resolve_generation()
+    if default != cfg:
+        return "generation_model_not_pinned"
+    observed = await observe_provider_inventory()
+    status = observed["status"]
+    if status != "model_observed":
+        return status
+    return None if observed["digest_pin_configured"] else "generation_model_not_pinned"
+
+
 async def probe_vllm_generation(cfg: GenConfig) -> dict[str, str]:
     """فحصُ إقلاعٍ لـvLLM: الخادمُ يُجيب **ويخدم النموذجَ المُهيَّأ** — بلا بياناتِ مستخدم.
 
@@ -587,6 +682,9 @@ async def preload_local_generation() -> dict[str, str]:
     base = cfg.endpoint.removesuffix("/v1/chat/completions")
     try:
         async with asyncio.timeout(180):
+            pin_failure = await _ollama_pin_failure(cfg)
+            if pin_failure is not None:
+                return {"status": "failed", "reason": pin_failure, "model": cfg.model}
             async with httpx.AsyncClient(timeout=180.0) as client:
                 response = await client.post(
                     base + "/api/generate",
@@ -901,6 +999,7 @@ def _stop_reason_is_incomplete(reason: str | None) -> bool:
         "model_context_window_exceeded",
         "content_filter",
         "refusal",
+        "deadline_exceeded",
     }
 
 
@@ -921,9 +1020,9 @@ async def generate(
     approval_saver: tool_loop.ApprovalSaver | None = None,
     allowed_tools: set[str] | None = None,
     timeout: float | None = None,
+    request_deadline: float | None = None,
 ) -> GenResult | None:
-    """يولّد جواباً مؤرَّضاً أو يعيد ``None`` (للسقوط الآمن إلى الأدلّة). لا يرفع
-    استثناءً للمستدعي مهما فشل المزوّد.
+    """Generate a reply or fall back to evidence, preserving tool receipts on provider failure.
 
     يُنفِّذ سياسة مشاركة بيانات المستأجِر (``policy``) قبل الإرسال: مزوّد خارجيّ مع
     ``local_only`` يُحجَب (⇒ ``None``)، ``redacted_external`` يُرسَل سياقاً مُنقَّحاً."""
@@ -968,9 +1067,27 @@ async def generate(
     payload = _build_payload(cfg, question, context_text, max_tokens, tools=tools)
     text = ""
     stop_reason: str | None = None
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    if request_deadline is not None:
+        deadline = min(deadline, request_deadline)
+    if deadline <= loop.time():
+        return None
     try:
+        async with asyncio.timeout_at(deadline):
+            pin_failure = await _ollama_pin_failure(cfg)
+        if pin_failure is not None:
+            logger.warning("حُجب التوليد عبر %s: %s", cfg.provider, pin_failure)
+            return None
         async with httpx.AsyncClient(timeout=timeout) as client:
-            resp = await client.post(cfg.endpoint, headers=cfg.headers, json=payload)
+
+            async def post(body: dict[str, Any]) -> httpx.Response:
+                if loop.time() >= deadline:
+                    raise TimeoutError
+                async with asyncio.timeout_at(deadline):
+                    return await client.post(cfg.endpoint, headers=cfg.headers, json=body)
+
+            resp = await post(payload)
             if resp.status_code >= 400:
                 logger.warning("توليد %s فشل: HTTP %s", cfg.provider, resp.status_code)
                 return None
@@ -989,9 +1106,11 @@ async def generate(
                     break
 
                 # Off the event loop: read tools can be CPU-bound (zoning k-means).
-                loop_out = await asyncio.to_thread(
-                    tool_loop.run_tool_calls,
+                if loop.time() >= deadline:
+                    raise TimeoutError
+                loop_out = await tool_loop.run_tool_calls_in_thread(
                     provider_calls,
+                    deadline=deadline,
                     allowed_capabilities=allowed_capabilities,
                     fetcher=tool_fetcher,
                     tenant_id=tenant_id,
@@ -1031,7 +1150,7 @@ async def generate(
                     tools=next_tools,
                     redact_tool_results=redact_tools,
                 )
-                resp = await client.post(cfg.endpoint, headers=cfg.headers, json=payload)
+                resp = await post(payload)
                 if resp.status_code >= 400:
                     logger.warning(
                         "توليد %s بعد الأدوات فشل: HTTP %s", cfg.provider, resp.status_code
@@ -1046,24 +1165,24 @@ async def generate(
                         tool_results=tool_results,
                         redact_tool_results=redact_tools,
                     )
-                    resp = await client.post(
-                        cfg.endpoint, headers=cfg.headers, json=fallback_payload
-                    )
+                    resp = await post(fallback_payload)
                     if resp.status_code >= 400:
-                        text = _extract_text(cfg, data)
+                        stop_reason = "provider_error"
                         break
                 data = resp.json()
                 stop_reason = _extract_stop_reason(cfg, data)
-
-            if not text:
-                text = _extract_text(cfg, data)
+    except (TimeoutError, httpx.TimeoutException):
+        logger.warning("انتهت مهلة التوليد عبر %s", cfg.provider)
+        text = ""
+        stop_reason = "deadline_exceeded"
     except Exception as e:  # noqa: BLE001 — أيّ فشل ⇒ سقوط آمن إلى الأدلّة
         logger.warning("تعذّر التوليد عبر %s: %s", cfg.provider, type(e).__name__)
+        text = ""
+        stop_reason = "provider_error"
+    if not text and not tool_results and not pending_approvals:
         return None
-    if not text:
-        return None
-    incomplete = _stop_reason_is_incomplete(stop_reason)
-    if incomplete:
+    incomplete = not text or _stop_reason_is_incomplete(stop_reason)
+    if incomplete and text:
         text = (
             text
             + "\n\nتنبيه: أوقف المزوّد الاستجابة قبل اكتمالها؛ راجع الأدلة أو أعد الطلب بنطاق أضيق."

@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from pydantic import ValidationError
 
 from services.ai_agronomist import ai_evidence_runtime as runtime
@@ -346,7 +346,9 @@ async def test_owner_rejects_cross_tenant_field_before_validation_or_event(monke
         model_output=json.dumps(document(state())),
     )
     with pytest.raises(HTTPException) as exc:
-        await module.internal_ai_advice_event(req, request=None)
+        await module.internal_ai_advice_event(
+            req, request=Request({"type": "http", "method": "POST", "headers": []})
+        )
     assert exc.value.status_code == 404
     preview.assert_not_awaited()
     emit.assert_not_awaited()
@@ -372,7 +374,9 @@ async def test_owner_records_only_validated_receipt_not_raw_model_prose(monkeypa
     req = module.api_models.InternalAIAdviceEventRequest(
         tenant_id=TENANT, field_id=FIELD, question="قياسات", model_output=text, evidence_ids=ids
     )
-    result = await module.internal_ai_advice_event(req, request=None)
+    result = await module.internal_ai_advice_event(
+        req, request=Request({"type": "http", "method": "POST", "headers": []})
+    )
     assert result["persisted"] is True
     assert result["advisory_validation"]["status"] == "verified"
     payload = emit.call_args.args[-1]

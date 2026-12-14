@@ -12,6 +12,15 @@ const active = vi.hoisted(() => ({ fieldId: 'field-A' }));
 vi.mock('../hooks/useSelectedField', () => ({ useSelectedField: () => active }));
 const dispatchPath = '/api/v1/decision/dispatch/decisions';
 const pendingPath = '/api/ai-agronomist/approvals/pending';
+const healthPath = '/api/ai-agronomist/healthz';
+const replaySupport = { request_replay_supported: true };
+const modelPath = '/api/v1/ai/models';
+const modelStorageKey = 'sahool.ai.model';
+const modelCatalog = {
+  available: true,
+  default_model: 'local-default',
+  models: [{ id: 'local-default', label: 'Default' }, { id: 'local-second', label: 'Second' }],
+};
 const pending = { id: 'a1', tool: 'test-tool', requested_by: '17', status: 'pending' };
 function session(role: string, tenant = 'A', id = 17) {
   useAuthStore.setState({ user: { role, id, tenant_id: tenant, email: `user${id}@example.invalid` }, tenantId: tenant, isAuthenticated: true, token: 'test-token', isDemoMode: false });
@@ -24,16 +33,78 @@ function show(page: React.ReactNode) {
 function network(onRead: (path: string) => unknown = () => ({})) {
   return vi.spyOn(kongApi, 'get').mockImplementation(async path => ({ data: await onRead(path) }));
 }
-async function ask() {
-  const post = vi.spyOn(kongApi, 'post').mockResolvedValue({ data: { answer_ar: 'جواب', harness: { pending_approvals: [pending] } } });
-  show(<ChatbotPage />);
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'سؤال' } });
-  fireEvent.submit(screen.getByRole('textbox').closest('form')!);
+function mockChatReply() {
+  return vi.spyOn(kongApi, 'post').mockResolvedValue({ data: { answer_ar: 'جواب', harness: { pending_approvals: [pending] } } });
+}
+function sendQuestion(text = 'سؤال') {
+  const input = screen.getByRole('textbox');
+  fireEvent.change(input, { target: { value: text } });
+  fireEvent.submit(input.closest('form')!);
+}
+async function submitQuestion() {
+  sendQuestion();
   await screen.findByTestId('ai-approval-card');
+}
+async function ask() {
+  const post = mockChatReply();
+  show(<ChatbotPage />);
+  await submitQuestion();
   return post;
 }
 beforeEach(() => { active.fieldId = 'field-A'; session('owner'); Element.prototype.scrollIntoView = vi.fn(); });
 afterEach(() => vi.restoreAllMocks());
+
+describe('advisor model choice', () => {
+  afterEach(() => localStorage.removeItem(modelStorageKey));
+
+  it.each([
+    ['unresolved', () => new Promise(() => undefined)],
+    ['unreachable', () => Promise.reject(new Error('catalog unavailable'))],
+    ['unavailable', () => ({ ...modelCatalog, available: false })],
+    ['missing availability', () => ({ ...modelCatalog, available: undefined })],
+  ] as const)('uses the server default while the model catalog is %s', async (_, readCatalog) => {
+    localStorage.setItem(modelStorageKey, 'local-second');
+    network(path => path === modelPath ? readCatalog() : {});
+    const post = mockChatReply();
+    await act(async () => { show(<ChatbotPage />); });
+    expect(screen.queryByRole('combobox', { name: 'نموذج الذكاء' })).not.toBeInTheDocument();
+    await submitQuestion();
+    expect(post.mock.calls[0][1]).not.toHaveProperty('model');
+  });
+
+  it('uses the server default when the saved preference is absent from the available catalog', async () => {
+    localStorage.setItem(modelStorageKey, 'old-model');
+    network(path => path === modelPath ? modelCatalog : {});
+    const post = mockChatReply();
+    show(<ChatbotPage />);
+    expect(await screen.findByRole('combobox', { name: 'نموذج الذكاء' })).toHaveValue('local-default');
+    await submitQuestion();
+    expect(post.mock.calls[0][1]).not.toHaveProperty('model');
+  });
+
+  it('hides the picker when malformed and duplicate entries leave only one valid option', async () => {
+    localStorage.setItem(modelStorageKey, 'blank-label');
+    network(path => path === modelPath ? {
+      ...modelCatalog,
+      models: [null, { id: 'blank-label', label: ' ' }, modelCatalog.models[0], modelCatalog.models[0]],
+    } : {});
+    const post = mockChatReply();
+    await act(async () => { show(<ChatbotPage />); });
+    expect(screen.queryByRole('combobox', { name: 'نموذج الذكاء' })).not.toBeInTheDocument();
+    await submitQuestion();
+    expect(post.mock.calls[0][1]).not.toHaveProperty('model');
+  });
+
+  it('sends a stored preference after the available catalog confirms it', async () => {
+    localStorage.setItem(modelStorageKey, 'local-second');
+    network(path => path === modelPath ? modelCatalog : {});
+    const post = mockChatReply();
+    show(<ChatbotPage />);
+    expect(await screen.findByRole('combobox', { name: 'نموذج الذكاء' })).toHaveValue('local-second');
+    await submitQuestion();
+    expect(post.mock.calls[0][1]).toMatchObject({ model: 'local-second' });
+  });
+});
 
 describe('advisor workflow', () => {
   it('lets the gateway complete a field question and sends only the selected field identity', async () => {
@@ -41,6 +112,94 @@ describe('advisor workflow', () => {
     const post = await ask();
     expect(post).toHaveBeenCalledWith('/api/ai-agronomist/chat', expect.objectContaining({ field_id: 'field-A' }), expect.objectContaining({ timeout: 120000 }));
     expect(post.mock.calls[0][1]).not.toHaveProperty('current_field_state');
+    expect(post.mock.calls[0][2]?.headers).toBeUndefined();
+  });
+  it('retries the original keyed turn after an uncertain result, even when the selected field changes', async () => {
+    network(path => path === healthPath ? replaySupport : {});
+    const post = mockChatReply().mockRejectedValueOnce({
+      response: { status: 503, data: { detail: 'advisor_idempotency_result_unconfirmed' } },
+    }).mockRejectedValueOnce({
+      response: { status: 409, data: { detail: 'advisor_request_in_progress_or_unconfirmed' } },
+    });
+    show(<ChatbotPage />);
+    await screen.findByText(/المستشار متّصل/);
+
+    sendQuestion();
+    const retry = await screen.findByRole('button', { name: 'أعد محاولة السؤال' });
+    const first = post.mock.calls[0];
+    const replayKey = first[2]?.headers?.['Idempotency-Key'];
+    expect(replayKey).toMatch(/^[0-9a-f]{32}$/);
+    expect(post).toHaveBeenCalledTimes(1);
+
+    active.fieldId = 'field-B';
+    fireEvent.click(retry);
+    fireEvent.click(await screen.findByRole('button', { name: 'أعد محاولة السؤال' }));
+    await screen.findByTestId('ai-approval-card');
+    expect(post).toHaveBeenCalledTimes(3);
+    expect(screen.getAllByText('سؤال')).toHaveLength(1);
+    for (const replay of post.mock.calls.slice(1)) {
+      expect(replay[1]).toEqual(first[1]);
+      expect(replay[2]?.headers?.['Idempotency-Key']).toBe(replayKey);
+    }
+
+    sendQuestion('سؤال آخر');
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(4));
+    expect(post.mock.calls[3][1]).toMatchObject({ field_id: 'field-B' });
+    expect(post.mock.calls[3][2]?.headers?.['Idempotency-Key']).not.toBe(replayKey);
+  });
+  it('keeps the previous request when the server stops advertising replay', async () => {
+    let health: { request_replay_supported?: boolean } = replaySupport;
+    network(path => path === healthPath ? health : {});
+    const post = mockChatReply().mockRejectedValueOnce(new Error('Network Error'));
+    show(<ChatbotPage />);
+    await screen.findByText(/المستشار متّصل/);
+    sendQuestion();
+    const retry = await screen.findByRole('button', { name: 'أعد محاولة السؤال' });
+
+    health = {};
+    fireEvent.click(retry);
+    await screen.findByText(/إعادة الطلب غير متاحة على الخادم الحالي/);
+    expect(post).toHaveBeenCalledTimes(1);
+
+    health = replaySupport;
+    fireEvent.click(screen.getByRole('button', { name: 'أعد محاولة السؤال' }));
+    await screen.findByTestId('ai-approval-card');
+    expect(post.mock.calls[1][2]?.headers?.['Idempotency-Key']).toBe(post.mock.calls[0][2]?.headers?.['Idempotency-Key']);
+  });
+  it('picks up replay support when the connection returns', async () => {
+    let online = false;
+    network(path => {
+      if (path !== healthPath) return {};
+      if (!online) throw new Error('offline');
+      return replaySupport;
+    });
+    const post = mockChatReply();
+    show(<ChatbotPage />);
+    await screen.findByText('المستشار غير متاح في هذه البيئة');
+    online = true;
+    fireEvent(window, new Event('online'));
+    await screen.findByText(/المستشار متّصل/);
+    await submitQuestion();
+    expect(post.mock.calls[0][2]?.headers?.['Idempotency-Key']).toMatch(/^[0-9a-f]{32}$/);
+  });
+  it('does not dispatch a retry after a session change during the capability probe', async () => {
+    let finishProbe!: (value: typeof replaySupport) => void;
+    const deferred = new Promise<typeof replaySupport>(resolve => { finishProbe = resolve; });
+    let healthChecks = 0;
+    network(path => path === healthPath && ++healthChecks === 2 ? deferred : replaySupport);
+    const post = mockChatReply().mockRejectedValueOnce(new Error('Network Error'));
+    show(<ChatbotPage />);
+    await screen.findByText(/المستشار متّصل/);
+    sendQuestion();
+    fireEvent.click(await screen.findByRole('button', { name: 'أعد محاولة السؤال' }));
+    await waitFor(() => expect(healthChecks).toBe(2));
+
+    await act(async () => {
+      session('owner', 'B', 19);
+      finishProbe(replaySupport);
+    });
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('سؤال')).not.toBeInTheDocument();
   });
   it('displays the selected field without fetching or presenting default-coordinate farm weather as injected evidence', async () => {
     const read = network(path => path.includes('ai-context-pack') ? { field_id: 'field-A', imagery_timeline: { total_dates: 7 } } : {});

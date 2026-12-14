@@ -65,10 +65,6 @@
       "category": "B",
       "why": "توكن خدمة داخليّ مشترك؛ سرّ من مدير الأسرار؛ لا في compose؛ soil_evidence_bridge.py/soil_hydraulic_client.py."
     },
-    "LOCAL_LLM_MODEL": {
-      "category": "A",
-      "why": "مُنتقي موديل محلّيّ بافتراضيّ DEFAULT_LOCAL_MODEL آمن؛ ai_provider_config.py:227."
-    },
     "MFA_AUDIT_HASH_KEY": {
       "category": "B",
       "why": "مفتاح تجزئة تدقيق MFA؛ سرّ من مدير الأسرار؛ لا في compose؛ services/auth/mfa_runtime.py."

@@ -929,6 +929,10 @@ v301_calibration_evidence_review_boundary.sql
 v302_irrigation_raw_calibration_activation.sql
 # v303: reviewed stress cohorts and single-use adaptation receipts.
 v303_stress_cohort_calibration_review.sql
+# v305: durable owner receipt for a reviewed scouting draft.
+v305_advisor_scouting_drafts.sql
+# v306: requester-visible replay binding for a durable scouting draft receipt.
+v306_scouting_draft_replay_receipts.sql
 # v240: مرورٌ واحد == مروران. كائناتٌ يُنشئها v9_foundation/v9_new_tables/v57 مشروطةً بجداول
 #   تُنشأ لاحقاً فلا تظهر إلّا في المرور الثاني (55 سطر pg_dump مقيسة على قاعدة فارغة).
 #   يُنشئها هنا بالتعريف والشرط نفسيهما؛ no-op على قاعدةٍ أُعيد عليها البيان. قبل v206 مباشرةً.

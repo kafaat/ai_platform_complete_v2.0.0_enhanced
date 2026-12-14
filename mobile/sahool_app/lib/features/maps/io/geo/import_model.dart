@@ -20,9 +20,13 @@ class ImportedShape {
     required this.featureIndex,
     this.name,
     this.partIndex,
+    this.hasMalformedHole = false,
   });
 
   final IoPolygon polygon;
+
+  /// توجد حلقة داخليّة تعذّر تحليلها. لا يُحفظ الحدّ من دونها.
+  final bool hasMalformedHole;
 
   /// اسم من الملفّ (properties.name أو وسم name في KML) إن وُجد.
   final String? name;

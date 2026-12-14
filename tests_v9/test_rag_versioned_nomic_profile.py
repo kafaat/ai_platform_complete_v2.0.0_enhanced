@@ -301,6 +301,51 @@ def test_shadow_collection_without_manifest_never_uses_warm_sparse_or_dense():
     assert encoder.seen == []
 
 
+@pytest.mark.parametrize("drift", ["model", "vector", "distance"])
+def test_warm_readiness_rechecks_profile_admission(monkeypatch, drift):
+    from fastapi.testclient import TestClient
+
+    from tests_v9.service_module import load_service_main
+
+    rag = load_service_main(
+        str(Path(__file__).resolve().parents[1] / "services/rag-retrieval"),
+        required_attrs=("readyz", "_ensure_sparse_index"),
+    )
+    rows, manifest = fixture()
+    store, encoder = Store(rows), Encoder()
+    store.collection_point_count = lambda: len(store.rows)
+    store.collection_vector_size = lambda: 768
+    profile = rp.RetrievalProfile(manifest)
+    monkeypatch.setattr(rag, "_profile", profile)
+    monkeypatch.setattr(rag, "_qdrant", store)
+    monkeypatch.setattr(rag, "_embedding_provider", encoder)
+    monkeypatch.setattr(
+        rag, "_retriever", pq.HybridQdrantRetriever(store, encoder, retrieval_profile=profile)
+    )
+    monkeypatch.setattr(rag, "_sparse_ready", False)
+    client = TestClient(rag.app, raise_server_exceptions=False)
+    initial = client.get("/readyz")
+    assert initial.status_code == 200
+    assert initial.json()["embedding_contract_parity"] is True
+    verification = initial.json()["profile_index_revalidation"]
+    assert 0 <= verification["age_seconds"] < verification["refresh_interval_seconds"]
+    assert rag._sparse_ready is True
+
+    if drift == "model":
+        encoder.model_digest = lambda: "wrong"
+    else:
+        if drift == "vector":
+            store.vector[0] = 0.0
+        else:
+            store.distance = "Dot"
+        # Warm health probes avoid another complete scan before the refresh window.
+        assert client.get("/readyz").status_code == 200
+        # Expire the full inventory check without changing the test clock.
+        rag._sparse_payload_checked_at -= rag._SPARSE_PAYLOAD_REVALIDATE_SECONDS
+
+    assert client.get("/readyz").status_code == 503
+
+
 @pytest.mark.parametrize("drift", ["model", "vector", "payload", "transport"])
 def test_warm_search_profile_failure_is_sanitized_unavailable(monkeypatch, drift):
     import urllib.error

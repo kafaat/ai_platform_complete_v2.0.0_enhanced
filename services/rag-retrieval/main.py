@@ -89,7 +89,7 @@ _RETRIEVAL_LOCK = threading.Lock()
 
 
 def _ensure_sparse_index(*, force: bool = False) -> dict[str, Any]:
-    """Hydrate BM25 and revalidate actual payloads within a bounded 30-second window.
+    """Hydrate BM25 and refresh payload and profile checks on the same window.
 
     Readiness fails closed if any stored point cannot be reconstructed; otherwise a
     restart would silently advertise hybrid retrieval while serving dense-only.
@@ -102,12 +102,17 @@ def _ensure_sparse_index(*, force: bool = False) -> dict[str, Any]:
         if now - _sparse_payload_checked_at >= _SPARSE_PAYLOAD_REVALIDATE_SECONDS:
             # A refresh failure must never renew the age of the cached index.
             _sparse_ready = False
-            rows = _qdrant.scroll_payloads()
+            rows = (
+                _profile.read_rows(_qdrant) if _profile is not None else _qdrant.scroll_payloads()
+            )
             if len(rows) != _qdrant.collection_point_count():
                 raise ValueError("Qdrant payload refresh scroll/count mismatch")
             if payload_snapshot_digest(rows) == _sparse_report.get("payload_snapshot_digest"):
-                _sparse_payload_checked_at = now
-                _sparse_checked_at = now
+                if _profile is not None:
+                    _profile.validate_rows(rows)
+                    _profile.validate_vectors(_qdrant)
+                _sparse_payload_checked_at = time.monotonic()
+                _sparse_checked_at = _sparse_payload_checked_at
                 _sparse_ready = True
                 return _sparse_report
     if _sparse_ready and not force:
@@ -245,7 +250,7 @@ def _embedding_space_identity() -> dict[str, Any]:
     }
 
 
-def _readiness_probe() -> tuple[int, dict[str, Any]]:
+def _readiness_probe() -> tuple[int, dict[str, Any], float | None]:
     # **المرحلةُ تُسمّى في الـ503** (تدقيقُ التشغيل الحيّ 2026-09-29): نموذجُ تضمينٍ لم يُسحَب
     # كان يُعيد `rag retrieval not ready: HTTP Error 404: Not Found` عارياً — لا يُسمّي Ollama ولا
     # النموذج (مقيسٌ على Ollama بلا نماذج)، ومالكُه sahool-ollama-models لا sahool-qdrant-seed.
@@ -262,19 +267,30 @@ def _readiness_probe() -> tuple[int, dict[str, Any]]:
             raise ValueError(
                 f"embedding/Qdrant dimension mismatch: embedding={len(vector)} collection={collection_dim}"
             )
-        stage = "corpus"
         with _RETRIEVAL_LOCK:
+            if _profile is not None:
+                stage = "embedding_profile"
+                _profile.validate_encoder(_qdrant, _embedding_provider)
+            stage = "corpus"
             sparse = _ensure_sparse_index()
+            profile_index_age = (
+                time.monotonic() - _sparse_payload_checked_at if _profile is not None else None
+            )
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(503, f"rag retrieval not ready: {stage}: {exc}") from exc
-    return collection_dim, sparse
+        detail = (
+            type(exc).__name__
+            if _profile is not None and not isinstance(exc, RetrievalAdmissionError)
+            else str(exc)
+        )
+        raise HTTPException(503, f"rag retrieval not ready: {stage}: {detail}") from exc
+    return collection_dim, sparse, profile_index_age
 
 
 @app.get("/readyz")
 async def readyz():
-    collection_dim, sparse = await run_in_threadpool(_readiness_probe)
+    collection_dim, sparse, profile_index_age = await run_in_threadpool(_readiness_probe)
     identity = _embedding_space_identity()
-    return {
+    response = {
         "status": "ready",
         "service": "rag-retrieval",
         "qdrant_url": QDRANT_URL,
@@ -302,6 +318,12 @@ async def readyz():
         "sparse_index_hydrated": True,
         "sparse_index_count": sparse["loaded_chunks"],
     }
+    if profile_index_age is not None:
+        response["profile_index_revalidation"] = {
+            "age_seconds": profile_index_age,
+            "refresh_interval_seconds": _SPARSE_PAYLOAD_REVALIDATE_SECONDS,
+        }
+    return response
 
 
 @app.post("/v1/ingest")
@@ -422,6 +444,11 @@ async def search(req: SearchRequest, x_tenant_id: str = Depends(_search_identity
 # distinct 424 + stable reason code lets callers (ai_agronomist) degrade to
 # ``rag_available: false`` instead of reporting the whole advisory request as failed.
 TENANT_CORPUS_EMPTY = "TENANT_CORPUS_EMPTY"
+RAG_CORPUS_UNINITIALIZED = "RAG_CORPUS_UNINITIALIZED"
+
+
+class CorpusCollectionUninitialized(ValueError):
+    """The successfully read collection contains zero indexed points."""
 
 
 class CorpusHasNoReadableContent(ValueError):
@@ -455,11 +482,21 @@ def _readiness_error(report: dict[str, Any], problems: list[str]) -> ValueError:
     """W0-02: a well-formed, non-empty collection whose only fault is that no point is
     active readable content (default compose: every seed sits in ``__seed_quarantine__``)
     is typed, so search can answer 424 TENANT_CORPUS_EMPTY instead of an outage-shaped
-    503. It is still a ValueError, so /readyz stays NOT_READY. An empty collection or any
-    other problem stays a generic ValueError (503)."""
+    503. It is still a ValueError, so /readyz stays NOT_READY. An empty collection
+    with a verified zero count keeps 503 and carries its own search reason."""
     message = " · ".join(problems)
     if _no_readable_content_only(report, problems):
         return CorpusHasNoReadableContent(message)
+    # The caller already proved exact Qdrant count/scroll agreement and rejected
+    # malformed points. A measured empty identity is different from failed I/O.
+    identity = report.get("corpus_identity")
+    if (
+        isinstance(identity, dict)
+        and identity.get("id_set_digest")
+        and report.get("total_points") == identity.get("point_count") == 0
+        and report.get("serving_chunks_by_tenant") == {}
+    ):
+        return CorpusCollectionUninitialized(message)
     return ValueError(message)
 
 
@@ -482,6 +519,10 @@ def _search_blocking(req: SearchRequest, tenant_id: str) -> dict[str, Any]:
             # No tenant (and no __global__) has readable content, so neither does this
             # one: the default-compose state where all seeds are quarantined.
             raise _tenant_corpus_empty() from exc
+        except CorpusCollectionUninitialized as exc:
+            raise HTTPException(
+                503, {"code": RAG_CORPUS_UNINITIALIZED, "message": "corpus is empty"}
+            ) from exc
         except _RETRIEVAL_UNAVAILABLE_ERRORS as exc:
             raise HTTPException(503, "rag_retrieval_unavailable") from exc
         except Exception as exc:  # noqa: BLE001

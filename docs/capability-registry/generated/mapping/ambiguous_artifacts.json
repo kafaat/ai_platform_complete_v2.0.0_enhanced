@@ -3687,6 +3687,28 @@
     ]
   },
   {
+    "path": "services/field-management-service/main.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "SEC-006",
+        "score": 9,
+        "signals": [
+          "content:service token",
+          "content:Service token guard"
+        ]
+      },
+      {
+        "capability_id": "OPS-003",
+        "score": 8,
+        "signals": [
+          "content:Scouting",
+          "dedup:Scouting=scouting"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/mcp_servers/market_db_authz.py",
     "kind": "backend",
     "candidates": [
@@ -4476,6 +4498,28 @@
     ]
   },
   {
+    "path": "services/sahool-platform/api/field_context.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "WX-008",
+        "score": 12,
+        "signals": [
+          "content:operation window",
+          "content:Operation windows"
+        ]
+      },
+      {
+        "capability_id": "FM-005",
+        "score": 9,
+        "signals": [
+          "content:cultivar",
+          "content:variety"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/sahool-platform/api/field_state_projection.py",
     "kind": "backend",
     "candidates": [
@@ -4729,20 +4773,20 @@
     "kind": "backend",
     "candidates": [
       {
+        "capability_id": "WX-008",
+        "score": 12,
+        "signals": [
+          "content:operation window",
+          "content:Operation windows"
+        ]
+      },
+      {
         "capability_id": "WX-003",
         "score": 9,
         "signals": [
           "content:historical weather",
           "content:Weather history",
           "dedup:Weather history=weather history"
-        ]
-      },
-      {
-        "capability_id": "SAT-003",
-        "score": 8,
-        "signals": [
-          "content:NDVI",
-          "dedup:NDVI=ndvi"
         ]
       }
     ]
@@ -4788,6 +4832,14 @@
         "signals": [
           "path:field workspace",
           "content:field workspace"
+        ]
+      },
+      {
+        "capability_id": "WX-008",
+        "score": 12,
+        "signals": [
+          "content:operation window",
+          "content:Operation windows"
         ]
       },
       {
@@ -6690,6 +6742,29 @@
         "signals": [
           "content:Scouting",
           "dedup:Scouting=scouting"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_scouting_draft_receipts_rls_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "OPS-003",
+        "score": 15,
+        "signals": [
+          "path:Scouting",
+          "content:Scouting",
+          "dedup:Scouting=scouting"
+        ]
+      },
+      {
+        "capability_id": "SEC-001",
+        "score": 14,
+        "signals": [
+          "path:rls",
+          "content:rls"
         ]
       }
     ]

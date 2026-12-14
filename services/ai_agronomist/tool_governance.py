@@ -83,6 +83,11 @@ _ALLOWED_RESULT_KEYS = {
     "provider_native",
 }
 _MAX_RESULT_BYTES = 8000
+_MAX_RESULT_LIST_ITEMS = 200
+_ZONE_GEOMETRY_LISTS = {
+    "generate_productivity_zones": "productivity_zones",
+    "generate_vra_prescription": "prescription_zones",
+}
 
 
 def validate_tool_args(tool_name: str, params: Any) -> tuple[bool, str | None]:
@@ -126,8 +131,65 @@ def _scrub(value: Any, depth: int = 0) -> Any:
     if isinstance(value, dict):
         return {k: _scrub(v, depth + 1) for k, v in value.items()}
     if isinstance(value, list):
-        return [_scrub(v, depth + 1) for v in value[:200]]
+        return [_scrub(v, depth + 1) for v in value[:_MAX_RESULT_LIST_ITEMS]]
     return value
+
+
+def _valid_zone_position(position: Any) -> bool:
+    return (
+        isinstance(position, list)
+        and len(position) in (2, 3)
+        and all(type(value) in (int, float) and -1e308 <= value <= 1e308 for value in position)
+        and -180 <= position[0] <= 180
+        and -90 <= position[1] <= 90
+    )
+
+
+def _bounded_zone_geometry(geometry: Any) -> dict[str, Any] | None:
+    if not isinstance(geometry, dict):
+        return None
+    kind, coordinates = geometry.get("type"), geometry.get("coordinates")
+    if kind not in ("Polygon", "MultiPolygon") or not isinstance(coordinates, list):
+        return None
+    polygons = [coordinates] if kind == "Polygon" else coordinates
+    remaining = _MAX_RESULT_LIST_ITEMS
+    if not 1 <= len(polygons) <= remaining:
+        return None
+    for polygon in polygons:
+        if not isinstance(polygon, list) or not 1 <= len(polygon) <= remaining:
+            return None
+        for ring in polygon:
+            if (
+                not isinstance(ring, list)
+                or not 4 <= len(ring) <= remaining
+                or not all(_valid_zone_position(position) for position in ring)
+                or ring[0] != ring[-1]
+                or len({tuple(position[:2]) for position in ring}) < 3
+            ):
+                return None
+            remaining -= len(ring)
+    return {"type": kind, "coordinates": coordinates}
+
+
+def _restore_zone_geometries(tool: Any, source: Any, sanitized: Any) -> list[dict[str, Any]]:
+    if not isinstance(tool, str) or not isinstance(source, dict) or not isinstance(sanitized, dict):
+        return []
+    zone_key = _ZONE_GEOMETRY_LISTS.get(tool)
+    if zone_key is None or not isinstance(source.get(zone_key), list):
+        return []
+    restored = []
+    # These two existing GeoJSON paths need one or two more levels than the generic scrubber.
+    # Only bounded numeric polygons are copied. Any other values keep the ordinary scrub.
+    for original, safe_zone in zip(source[zone_key], sanitized[zone_key], strict=False):
+        if not isinstance(original, dict) or original.get("geometry") is None:
+            continue
+        geometry = _bounded_zone_geometry(original["geometry"])
+        safe_zone["geometry"] = geometry
+        if geometry is None:
+            safe_zone["geometry_omitted_reason"] = "invalid_or_oversized_polygon"
+        else:
+            restored.append(safe_zone)
+    return restored
 
 
 def sanitize_tool_result(result: dict[str, Any]) -> dict[str, Any]:
@@ -135,10 +197,16 @@ def sanitize_tool_result(result: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(result, dict):
         return {"outcome": "sanitized_non_dict_result", "data": None, "_sanitized": True}
     out = {k: _scrub(v) for k, v in result.items() if k in _ALLOWED_RESULT_KEYS}
+    restored = _restore_zone_geometries(result.get("tool"), result.get("data"), out.get("data"))
     # size cap on the serialized payload (defence against oversized/poisoned results).
     try:
-        blob = json.dumps(out, ensure_ascii=False)
-        if len(blob.encode("utf-8")) > _MAX_RESULT_BYTES:
+        blob = json.dumps(out, ensure_ascii=False).encode("utf-8")
+        if len(blob) > _MAX_RESULT_BYTES and restored:
+            for zone in restored:
+                zone["geometry"] = None
+                zone["geometry_omitted_reason"] = "result_budget"
+            blob = json.dumps(out, ensure_ascii=False).encode("utf-8")
+        if len(blob) > _MAX_RESULT_BYTES:
             out["data"] = "[omitted:result_too_large]"
             out["result_summary"] = "truncated_oversized_result"
     except Exception:  # noqa: BLE001 — تسلسل فشل ⇒ لا نمرّر حمولة غير موثوقة

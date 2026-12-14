@@ -3,6 +3,7 @@
 // الخطأ الصادق مع «أعد المحاولة» دون تكرار سؤال المستخدم، وسياق الحقل.
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:sahool_app/core/network/api_exception.dart';
+import 'package:sahool_app/core/network/idempotency.dart';
 import 'package:sahool_app/features/advisor/data/advisor_api.dart';
 import 'package:sahool_app/features/advisor/data/advisor_models.dart';
 import 'package:sahool_app/features/advisor/data/chat_history_store.dart';
@@ -12,9 +13,15 @@ const int kMaxQuestionLength = 4000;
 
 /// سؤال فشل إرساله — يُعاد كما هو (نفس الحقل) دون إضافة رسالة مستخدم ثانية.
 class FailedAsk {
-  const FailedAsk({required this.question, required this.error, this.fieldId});
+  const FailedAsk({
+    required this.question,
+    required this.error,
+    this.fieldId,
+    this.idempotencyKey,
+  });
   final String question;
   final String? fieldId;
+  final IdempotencyKey? idempotencyKey;
   final ApiException error;
 }
 
@@ -72,15 +79,20 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
   }) : _api = api,
        _historyFuture = history,
        _clock = clock ?? DateTime.now,
+       _sessionGeneration = api.sessionGeneration,
        super(AdvisorChatState(fieldId: fieldId, fieldName: fieldName));
 
   final AdvisorApi _api;
   final Future<AdvisorChatHistory> _historyFuture;
   final DateTime Function() _clock;
+  final int _sessionGeneration;
   AdvisorChatHistory? _history;
 
   /// قفل متزامن: يُضبَط قبل أوّل await فلا تمرّ ضغطتان متتاليتان.
   bool _busy = false;
+
+  bool get _sessionIsCurrent =>
+      !isClosed && _api.sessionGeneration == _sessionGeneration;
 
   Future<AdvisorChatHistory> _ready() async => _history ??= await _historyFuture
       .catchError((Object _) => MemoryChatHistory() as AdvisorChatHistory);
@@ -93,7 +105,7 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
     } catch (_) {
       items = const [];
     }
-    if (isClosed) return;
+    if (!_sessionIsCurrent) return;
     emit(
       state.copyWith(
         loadingHistory: false,
@@ -112,7 +124,7 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
 
   /// يُرجع true إن قُبل السؤال (فيُفرَّغ حقل الإدخال).
   Future<bool> send(String text) async {
-    if (_busy || state.sending) return false; // لا إرسال مزدوج
+    if (!_sessionIsCurrent || _busy || state.sending) return false;
     final question = text.trim();
     if (question.isEmpty) return false;
     if (question.length > kMaxQuestionLength) {
@@ -126,48 +138,74 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
     }
     _busy = true;
     try {
-      await _sendAccepted(question);
+      await _sendAccepted(question, state.fieldId);
     } finally {
       _busy = false;
     }
     return true;
   }
 
-  Future<void> _sendAccepted(String question) async {
+  Future<void> _sendAccepted(String question, String? fieldId) async {
     final h = await _ready();
+    if (!_sessionIsCurrent) return;
     final entry = ChatEntry(
       role: ChatRole.user,
       text: question,
       at: _clock(),
-      fieldId: state.fieldId,
+      fieldId: fieldId,
     );
     await _persist(h, entry);
-    if (isClosed) return;
+    if (!_sessionIsCurrent) return;
     emit(
       state.copyWith(
         messages: List.unmodifiable([...state.messages, entry]),
         inputError: () => null,
       ),
     );
-    await _ask(question, entry.fieldId);
+    await _ask(question, fieldId);
   }
 
   /// يعيد إرسال آخر سؤال فشل (نفس الحقل) دون إضافة رسالة مستخدم جديدة.
   Future<void> retry() async {
     final f = state.failure;
-    if (f == null || _busy || state.sending) return;
+    if (f == null || !_sessionIsCurrent || _busy || state.sending) return;
     _busy = true;
     try {
-      await _ask(f.question, f.fieldId);
+      await _ask(f.question, f.fieldId, previousFailure: f);
     } finally {
       _busy = false;
     }
   }
 
-  Future<void> _ask(String question, String? fieldId) async {
+  Future<void> _ask(
+    String question,
+    String? fieldId, {
+    FailedAsk? previousFailure,
+  }) async {
     emit(state.copyWith(sending: true, failure: () => null));
+    var key = previousFailure?.idempotencyKey;
     try {
-      final json = await _api.askAgent(question, fieldId: fieldId);
+      if (previousFailure == null || key != null) {
+        final supportsReplay = await _api.supportsRequestReplay();
+        if (!_sessionIsCurrent) return;
+        if (previousFailure == null) {
+          key = supportsReplay ? IdempotencyKey.generate() : null;
+        } else if (!supportsReplay) {
+          throw const ApiException(
+            kind: ApiErrorKind.unavailable,
+            messageAr:
+                'تعذّر التحقّق من إمكانية استعادة ردّ السؤال السابق. '
+                'تحقّق من الاتصال ثم أعد المحاولة.',
+          );
+        }
+      }
+      final json = await _api.askAgent(
+        question,
+        fieldId: fieldId,
+        idempotencyKey: key,
+        expectedSessionGeneration: _sessionGeneration,
+      );
+      if (!_sessionIsCurrent) return;
       final reply = AdvisorReply.fromJson(json);
       final entry = ChatEntry(
         role: ChatRole.assistant,
@@ -176,8 +214,10 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
         reply: reply,
         fieldId: fieldId,
       );
-      await _persist(await _ready(), entry);
-      if (isClosed) return;
+      final h = await _ready();
+      if (!_sessionIsCurrent) return;
+      await _persist(h, entry);
+      if (!_sessionIsCurrent) return;
       emit(
         state.copyWith(
           sending: false,
@@ -185,13 +225,14 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
         ),
       );
     } catch (e) {
-      if (isClosed) return;
+      if (!_sessionIsCurrent) return;
       emit(
         state.copyWith(
           sending: false,
           failure: () => FailedAsk(
             question: question,
             fieldId: fieldId,
+            idempotencyKey: key,
             error: ApiException.from(e),
           ),
         ),
@@ -222,6 +263,11 @@ class AdvisorChatCubit extends Cubit<AdvisorChatState> {
 /// نصّ الخطأ الصادق لفشل المحادثة. رسائل 401/403/404/503 عقدٌ لا تُستبدَل.
 String advisorChatErrorText(ApiException e) {
   final detail = e.detail;
+  if (e.statusCode == 409 &&
+      detail == 'advisor_request_in_progress_or_unconfirmed') {
+    return 'السؤال السابق قيد المعالجة أو تعذّر تأكيد نتيجته. '
+        'أعد المحاولة للتحقّق من الطلب نفسه.';
+  }
   if (e.statusCode == 502 && detail is Map) {
     final dep = detail['dependency']?.toString();
     if (dep == 'canonical-field-state') {

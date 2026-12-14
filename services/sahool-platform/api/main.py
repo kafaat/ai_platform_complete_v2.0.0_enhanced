@@ -683,7 +683,7 @@ def _rate_check_redis(key: str) -> tuple[bool, int]:
     """
     rkey = f"sahool:ratelimit:{key}"
     try:
-        n = _RATE_REDIS.incr(rkey)
+        n = _RATE_REDIS.execute_command("INCR", rkey)
         if n == 1:  # أوّل ضربة في النافذة ⇒ اضبط انتهاءها (نافذة منزلقة لكلّ مفتاح)
             _RATE_REDIS.expire(rkey, 60)
         if n > _RATE_LIMIT_PER_MIN:

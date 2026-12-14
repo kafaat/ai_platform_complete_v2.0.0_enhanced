@@ -45,7 +45,8 @@ class BrokenAsyncRedis:
     async def setex(self, *_args):
         raise ConnectionError(REDIS_FAILURE)
 
-    async def incr(self, *_args):
+    async def execute_command(self, command, _key):
+        assert command == "INCR"
         raise ConnectionError(REDIS_FAILURE)
 
 

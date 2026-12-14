@@ -20,9 +20,15 @@ approved record could be resumed any number of times (one human approval, many h
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import Header, HTTPException
+
+from . import approval
+from .agent_stores import SCOUTING_DRAFT_FIELDS, ApprovalStore, is_scoped_draft
+
+if TYPE_CHECKING:
+    from shared.contracts.remote_sensing.scouting_draft import DraftApprovalRequest
 
 # Identity-service role names whose platform role holds DECISION_APPROVE:
 # admin/owner -> OWNER, manager -> MANAGER, agronomist/expert -> AGRONOMIST.
@@ -30,6 +36,35 @@ from fastapi import Header, HTTPException
 APPROVER_ROLES = frozenset({"owner", "admin", "manager", "agronomist", "expert"})
 
 STATUS_RESUMED = "resumed"
+
+# These fields are kept from the stored approval. Legacy callers can still attach comments.
+_SERVER_OWNED_APPROVAL_FIELDS = frozenset(
+    {
+        "id",
+        "tool_call_id",
+        "tenant_id",
+        "tool",
+        "params",
+        "input_hash",
+        "capability",
+        "risk",
+        "actor",
+        "status",
+        "approver",
+        "decided_at",
+        "created_at",
+        "user_id",
+        "session_id",
+        "requested_by",
+        "decided_by",
+        "resumed_by",
+        "resumed_at",
+        "deny_reason",
+        "requested_at",
+        "result_summary",
+        *SCOUTING_DRAFT_FIELDS,
+    }
+)
 
 
 def is_approver_role(x_user_role: str | None) -> bool:
@@ -78,3 +113,80 @@ def stamp_requester(
         saver({**request, "requested_by": requester})
 
     return _save
+
+
+def read_approval(store: ApprovalStore, approval_id: str) -> dict[str, Any] | None:
+    try:
+        record = store.get(approval_id)
+    except Exception as exc:  # noqa: BLE001 — unconfirmed storage must fail closed
+        raise HTTPException(503, "approval_store_unavailable") from exc
+    if record is not None and not isinstance(record, dict):
+        raise HTTPException(503, "approval_store_unavailable")
+    return record
+
+
+def approval_for_decision(
+    store: ApprovalStore, incoming: dict[str, Any], *, tenant: str
+) -> dict[str, Any]:
+    """Use stored authority and give missing and cross-tenant approvals the same reply."""
+    approval_id = str(incoming.get("id") or "")
+    if not approval_id:
+        raise HTTPException(422, "approval.id مطلوب — لا يُقرَّر في سجلٍّ بلا هويّة")
+    saved = read_approval(store, approval_id)
+    if not saved or str(saved.get("tenant_id") or "") != str(tenant):
+        raise HTTPException(404, "لا سجلَّ موافقةٍ بهذه الهويّة لهذا المستأجِر")
+    decided = dict(saved)
+    if is_scoped_draft(saved):
+        return decided
+    decided.update(
+        {
+            key: value
+            for key, value in incoming.items()
+            if value is not None and key not in _SERVER_OWNED_APPROVAL_FIELDS
+        }
+    )
+    return decided
+
+
+def commit_decision(store: ApprovalStore, decided: dict[str, Any], *, tenant: str) -> None:
+    """Atomically decide a pending record before writing the success audit."""
+    try:
+        won = store.transition(
+            str(decided.get("id") or ""), tenant, approval.STATUS_PENDING, decided
+        )
+    except Exception as exc:  # noqa: BLE001 — any store error leaves the decision unconfirmed
+        raise HTTPException(503, "approval_store_unavailable") from exc
+    if not won:
+        raise HTTPException(409, "approval_state_changed")
+
+
+def approved_resume_envelope(
+    decided: dict[str, Any], draft: DraftApprovalRequest | None = None
+) -> dict[str, Any]:
+    envelope: dict[str, Any] = {
+        "status": "approved_ready_for_domain_execution",
+        "tool": decided.get("tool"),
+        "approval_id": decided.get("id"),
+        "tenant_id": decided.get("tenant_id"),
+        "field_id": (decided.get("params") or {}).get("field_id")
+        if isinstance(decided.get("params"), dict)
+        else None,
+        "input_hash": decided.get("input_hash"),
+        "requires_domain_service": True,
+        "executes_in_chat_runtime": False,
+    }
+    if draft is not None:
+        envelope.update(
+            status="scouting_draft_pending_resume",
+            field_id=draft.scope.field_id,
+            scouting_draft=draft.scope.model_dump(mode="json"),
+            draft_only=True,
+        )
+        if decided.get("status") == STATUS_RESUMED:
+            envelope["status"] = "scouting_draft_ready_for_owner_persistence"
+            envelope["owner_request"] = {
+                "method": "POST",
+                "path": f"/api/v1/field-tasks/scouting-drafts/{draft.approval_id}/persist",
+                "body": {"input_hash": decided["input_hash"]},
+            }
+    return envelope

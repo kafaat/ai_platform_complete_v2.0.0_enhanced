@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import types
+from datetime import datetime
 
 import httpx
 import pytest
@@ -67,6 +68,110 @@ def _unreachable(request: httpx.Request) -> httpx.Response:
 
 def _probe() -> dict[str, str]:
     return asyncio.run(G.preload_local_generation())
+
+
+async def test_provider_snapshot_detects_ollama_digest_drift_and_outage_after_startup(monkeypatch):
+    from services.ai_agronomist import main
+
+    monkeypatch.setenv("AI_PROVIDER", "local")
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama.test:11434")
+    monkeypatch.setenv("OLLAMA_REQUIRED_GENERATION_DIGEST", "sha256:" + "a" * 64)
+    monkeypatch.setattr(
+        main.app.state,
+        "generation_startup",
+        {"status": "completed", "model": "llama3.2:3b"},
+        raising=False,
+    )
+    outcomes = iter(["a" * 64, "b" * 64, None])
+
+    def inventory(request):
+        digest = next(outcomes)
+        if digest is None:
+            raise httpx.ConnectError("synthetic provider outage", request=request)
+        return httpx.Response(200, json={"models": [{"name": "llama3.2:3b", "digest": digest}]})
+
+    seen = _route(monkeypatch, inventory)
+    for expected in ("model_observed", "digest_mismatch", "unavailable"):
+        snapshot = await main.ai_provider_snapshot()
+        assert snapshot["available"] is True  # existing configuration verdict
+        observed = snapshot["runtime_observation"]
+        assert observed["status"] == expected
+        assert observed["probe"] == "model_inventory"
+        assert observed["model"] == "llama3.2:3b"
+        assert datetime.fromisoformat(observed["observed_at"]) < datetime.fromisoformat(
+            observed["expires_at"]
+        )
+    assert [(request.method, request.url.path) for request in seen] == [("GET", "/api/tags")] * 3
+
+
+@pytest.mark.parametrize(
+    "provider,enabled,status", [("vllm", "false", "disabled"), ("anthropic", "true", "not_probed")]
+)
+async def test_provider_snapshot_does_not_contact_disabled_or_external_provider(
+    monkeypatch, provider, enabled, status
+):
+    from services.ai_agronomist import main
+
+    monkeypatch.setenv("AI_PROVIDER", provider)
+    monkeypatch.setenv("AI_GENERATION_ENABLED", enabled)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "probe-key")
+    monkeypatch.setenv("ANTHROPIC_MODEL", "configured-test-model")
+    monkeypatch.setenv("AI_MODELS", "configured-test-model")
+    seen = _route(monkeypatch, _unreachable)
+    snapshot = await main.ai_provider_snapshot()
+    assert snapshot["available"] is True
+    assert snapshot["runtime_observation"] == {"status": status}
+    assert seen == []
+
+
+@pytest.mark.parametrize("model", [_MODEL, "different-model"])
+async def test_vllm_observation_checks_the_model_currently_served(monkeypatch, model):
+    seen = _route(monkeypatch, lambda _: httpx.Response(200, json={"data": [{"id": model}]}))
+    observation = await G.observe_provider_inventory()
+    assert observation["status"] == ("model_observed" if model == _MODEL else "model_missing")
+    assert observation["provider"] == "vllm"
+    (request,) = seen
+    assert request.method == "GET"
+    assert request.url.path == "/v1/models"
+
+
+@pytest.mark.parametrize("digest_matches", [True, False])
+async def test_ollama_pin_controls_both_preload_and_generation(monkeypatch, digest_matches):
+    monkeypatch.setenv("AI_PROVIDER", "local")
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama.test:11434")
+    monkeypatch.setenv("OLLAMA_REQUIRED_GENERATION_DIGEST", "a" * 64)
+    digest = ("a" if digest_matches else "b") * 64
+
+    def rpc(request):
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": "llama3.2:3b", "digest": digest}]})
+        if request.url.path == "/api/generate":
+            return httpx.Response(200, json={"done": True})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "جواب"}}]})
+
+    seen = _route(monkeypatch, rpc)
+    preload = await G.preload_local_generation()
+    generation = await G.generate("سؤال", "أدلة")
+    paths = [request.url.path for request in seen]
+    if digest_matches:
+        assert preload["status"] == "completed"
+        assert generation is not None and generation.text == "جواب"
+        assert paths == ["/api/tags", "/api/generate", "/api/tags", "/v1/chat/completions"]
+    else:
+        assert preload["status"] == "failed" and preload["reason"] == "digest_mismatch"
+        assert generation is None
+        assert paths == ["/api/tags", "/api/tags"]
+
+
+async def test_optional_ollama_pin_cannot_attest_a_different_catalog_model(monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER", "local")
+    monkeypatch.setenv("AI_MODEL", "llama3.2:3b")
+    monkeypatch.setenv("AI_MODELS", "llama3.2:3b,other:latest")
+    monkeypatch.setenv("OLLAMA_REQUIRED_GENERATION_DIGEST", "a" * 64)
+    seen = _route(monkeypatch, _unreachable)
+
+    assert await G.generate("سؤال", "أدلة", "other:latest") is None
+    assert seen == []
 
 
 def test_unreachable_vllm_is_a_named_failure_with_the_profile_hint(monkeypatch) -> None:

@@ -34,10 +34,9 @@ CALLER = "vegetation-analysis-service"
 class TaskAlreadyExists(RuntimeError):
     """The owner refused with 409 and named the task this anomaly already has.
 
-    field-management keeps one scouting task per anomaly; ``anomaly_already_has_task`` carries
-    that task's ref. The reason string stays ``task_service_rejected:409`` for callers that only
-    read it, and ``task_ref`` lets the caller attach the existing task instead of leaving it
-    unreferenced.
+    field-management keeps one scouting task per anomaly. ``anomaly_already_has_task`` confirms
+    the task ref and its scope so the caller can attach it. The reason string stays
+    ``task_service_rejected:409`` for callers that only read it.
     """
 
     def __init__(self, task_ref: str) -> None:
@@ -50,14 +49,18 @@ def _normalize_task_ref(task_ref: Any) -> str:
     return ref if ref.startswith("urn:sahool:task:") else f"urn:sahool:task:{ref}"
 
 
-def _conflict_task_ref(response: httpx.Response) -> str | None:
+def _conflict_task_ref(response: httpx.Response, body: dict[str, Any]) -> str | None:
     try:
-        detail = (response.json() or {}).get("detail")
-    except (ValueError, AttributeError):
+        data = response.json()
+    except ValueError:
         return None
-    if isinstance(detail, dict) and detail.get("task_ref"):
-        return _normalize_task_ref(detail["task_ref"])
-    return None
+    detail = data.get("detail") if isinstance(data, dict) else None
+    if not isinstance(detail, dict) or detail.get("code") != "anomaly_already_has_task":
+        return None
+    if any(detail.get(name) != body[name] for name in ("anomaly_ref", "field_id", "season_id")):
+        return None
+    ref = detail.get("task_ref")
+    return _normalize_task_ref(ref) if isinstance(ref, str) and ref else None
 
 
 @dataclass(frozen=True)
@@ -136,7 +139,7 @@ class GroundVerificationBridge:
         except httpx.HTTPError as exc:
             raise RuntimeError("task_service_unavailable") from exc
         if response.status_code == 409:
-            existing = _conflict_task_ref(response)
+            existing = _conflict_task_ref(response, body)
             if existing:
                 raise TaskAlreadyExists(existing)
         if response.status_code not in {200, 201, 202}:

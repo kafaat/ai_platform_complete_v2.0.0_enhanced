@@ -739,8 +739,8 @@
       "mutations": [
         {
           "expect": "test_the_live_certification_reads_the_measured_name",
-          "find": "    ready_ok = ready.status == 200 and rag_operational_ready(r)\n",
-          "replace": "    ready_ok = ready.status == 200 and r.get(\"collection_schema_parity\") is True\n",
+          "find": "    ready_ok = ready.status == 200 and rag_operational_ready(r) and all(binding.values())\n",
+          "replace": "    ready_ok = ready.status == 200 and r.get(\"collection_schema_parity\") is True and all(binding.values())\n",
           "test": "tests_v9/test_rag_corpus_measurement_integrity.py",
           "why": "Shared operational guard must be consulted by live certification; reverting to the wide legacy collection-schema name would certify something it did not measure."
         }

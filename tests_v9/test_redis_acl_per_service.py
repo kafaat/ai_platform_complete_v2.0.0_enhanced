@@ -25,6 +25,7 @@ redis-state يقرأ رموزَ التحديث ويمسح قفلَ الحساب�
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import fnmatch
 import functools
@@ -32,6 +33,7 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import shlex
 import shutil
 import socket
@@ -120,13 +122,15 @@ def _expected_rules(server: str) -> dict[str, list[str]]:
     return out
 
 
+def _selector_keys(selector: dict) -> list[str]:
+    return selector.get("keys", selector.get("read_keys", []))
+
+
 def _selector_rule(sel: dict) -> str:
-    """محدِّدُ Redis 7 وسيطاً واحداً: ``(+cmd %R~pattern)`` — أوامرُه على مفاتيحه للقراءة فقط."""
-    return (
-        "("
-        + " ".join([f"+{c}" for c in sel["commands"]] + [f"%R~{k}" for k in sel["read_keys"]])
-        + ")"
-    )
+    """Render a Redis 7 selector as a single Compose command argument."""
+    prefix = "%R~" if "read_keys" in sel else "~"
+    tokens = [f"+{c}" for c in sel["commands"]] + [f"{prefix}{k}" for k in _selector_keys(sel)]
+    return "(" + " ".join(tokens) + ")"
 
 
 def _service_users() -> list[tuple[str, str, dict]]:
@@ -251,14 +255,16 @@ def test_no_service_user_can_flush_reconfigure_or_reach_everything(server, name,
     )
     assert "*" not in user["keys"] and "*" not in user["channels"], f"{name}: ~* أو &*"
     selectors = user.get("selectors", [])
-    for key in user["keys"] + [k for sel in selectors for k in sel["read_keys"]]:
+    for key in user["keys"] + [k for sel in selectors for k in _selector_keys(sel)]:
         assert re.fullmatch(r"[a-z][a-z0-9:_-]*(?::\*)?", key) and ":" in key, (
             f"{name}: نمطُ مفتاح بلا بادئةٍ مُسمّاة ({key!r})"
         )
     for sel in selectors:
-        assert set(sel) == {"commands", "read_keys"}, f"{name}: محدِّدٌ بغير أوامرَ ومفاتيحِ قراءة"
-        assert sel["commands"] and sel["read_keys"], f"{name}: محدِّدٌ فارغ"
-        assert not set(sel["commands"]) & forbidden, f"{name}: {sel['commands']}"
+        assert set(sel) in ({"commands", "read_keys"}, {"commands", "keys"}), (name, sel)
+        commands = set(sel["commands"])
+        assert commands and _selector_keys(sel), (name, sel)
+        assert not commands & forbidden, (name, commands & forbidden)
+        assert not any(c.startswith("@") or "|" in c for c in commands), (name, commands)
 
 
 def test_each_client_url_uses_its_own_password_variable_and_never_the_admin_one():
@@ -309,8 +315,11 @@ def test_matrix_evidence_still_exists_in_the_code(name, ev):
 
 
 #: الطريقةُ في الشاهد ``<receiver>.<method>(`` — يُستبعد قارئُ البيئة (``env.get``) لأنّه ليس عميلاً.
-_CLIENT_CALL = re.compile(r"(?<![\w.])([A-Za-z_][\w.]*)\.([a-z_]+)\(")
+_CLIENT_CALL = re.compile(r"(?<![\w.])([A-Za-z_][\w.]*)\.([a-z_]+)\s*\(")
 _NOT_A_CLIENT = {"env", "os.environ", "os", "json", "str", "dict"}
+_LITERAL_WIRE_COMMAND = re.compile(
+    r"""\s*(?P<quote>['"])(?P<command>[A-Za-z][A-Za-z0-9_-]*)(?P=quote)"""
+)
 
 
 def _wire_command(method: str) -> str | None:
@@ -341,6 +350,23 @@ def _wire_command(method: str) -> str | None:
     return sent[0].lower() if sent else None
 
 
+def _evidenced_wire_command(
+    method: str, arguments: str, *, advisor_connection: bool = False
+) -> str | None:
+    if advisor_connection:
+        connection, separator, arguments = arguments.partition(",")
+        if not separator or connection.strip() != "connection":
+            raise ValueError("Advisor ACL evidence must name its pinned Redis connection")
+    elif method != "execute_command":
+        return _wire_command(method)
+    # The client forwards the literal directly, so a synthesized argument would
+    # replace the verb and make this check validate the wrong command.
+    literal = _LITERAL_WIRE_COMMAND.match(arguments)
+    if literal is None:
+        raise ValueError(f"ACL evidence must name the literal Redis wire command: {arguments!r}")
+    return literal.group("command").lower()
+
+
 @pytest.mark.parametrize(
     "server,name,user",
     _service_users(),
@@ -360,17 +386,13 @@ def _evidence_problems(server: str, name: str, user: dict) -> list[str]:
     }
     problems = []
     for ev in user["evidence"]:
-        if ev.get("granted", True) is False and not _commands_in(ev["needle"]):
+        calls = _evidenced_calls(ev["needle"], source_path=ev["path"])
+        if ev.get("granted", True) is False and not calls:
             problems.append(
                 f"{name}: {ev['path']} معلَّمٌ granted:false وإبرتُه لا تستدعي أمراً — "
                 "العلامةُ لا تُعفي إلّا استدعاءً يُترجَم إلى أمر"
             )
-        for receiver, method in _CLIENT_CALL.findall(ev["needle"]):
-            if receiver in _NOT_A_CLIENT:
-                continue
-            wire = _wire_command(method)
-            if wire is None:
-                continue
+        for receiver, method, wire in calls:
             if ev.get("granted", True) is False:
                 problem = _granted_false_problem(ev, wire, granted)
                 if problem is not None:
@@ -394,6 +416,8 @@ _WHY = "the middleware is built without a client, so this path never reaches Red
         ({"path": "a.py", "needle": "await r.get(k)"}, ["get"], 0),
         ({"path": "a.py", "needle": "await r.incr(k)"}, ["get"], 1),
         ({"path": "a.py", "needle": "await r.incr(k)"}, ["incrby"], 0),
+        ({"path": "a.py", "needle": "await r.execute_command ('INCR', k)"}, ["incr"], 0),
+        ({"path": "a.py", "needle": "await r.execute_command ('INCR', k)"}, ["incrby"], 1),
         ({"path": "a.py", "needle": "await r.decr(k)", "granted": False, "why": _WHY}, ["get"], 0),
         (
             {"path": "a.py", "needle": "await r.decr(k)", "granted": False, "why": _WHY},
@@ -407,6 +431,8 @@ _WHY = "the middleware is built without a client, so this path never reaches Red
         "granted",
         "ungranted",
         "incr-needs-incrby",
+        "explicit-incr",
+        "explicit-incr-cannot-use-incrby",
         "granted-false-ok",
         "granted-false-but-granted",
         "granted-false-no-why",
@@ -420,24 +446,37 @@ def test_evidence_problems_judges_each_case(evidence, commands, expected):
 
 
 #: عائلةُ العدّادات: طرقٌ تُرسل redis-py لها أمراً غيرَ اسمها (``incr`` ⇒ ``INCRBY``، ``decr`` ⇒ ``DECRBY``).
-_COUNTER_NAMES = "incr|incrby|decr|decrby|incrbyfloat|hincrby|hincrbyfloat|zincrby"
-#: استدعاءٌ أو إشارةٌ إلى الطريقة: ``x.incr(``، ``x.incr (``، ``fn = x.incr``، ``getattr(x, "incr")``.
+_COUNTER_COMMANDS = frozenset(
+    {"incr", "incrby", "decr", "decrby", "incrbyfloat", "hincrby", "hincrbyfloat", "zincrby"}
+)
+_COUNTER_NAMES = "|".join(sorted(_COUNTER_COMMANDS))
+#: استدعاء أو إحالة إلى الطريقة أو أمر حرفي على السلك.
 _COUNTER_CALL = re.compile(
-    rf"\.\s*(?:{_COUNTER_NAMES})\b|\bgetattr\(\s*[^,]+,\s*[\"'](?:{_COUNTER_NAMES})[\"']"
+    rf"""\.\s*(?:{_COUNTER_NAMES})\b"""
+    rf"""|\bgetattr\s*\(\s*[^,]+,\s*(?P<attribute>['"])(?:{_COUNTER_NAMES})(?P=attribute)"""
+    rf"""|\.\s*execute_command\s*\(\s*(?P<literal>['"])(?i:{_COUNTER_NAMES})(?P=literal)"""
 )
 _CODE_ROOTS = ("services", "shared", "bots", "agents")
 
 
-def _commands_in(needle: str) -> list[str]:
-    """الأوامرُ التي تُرسلها redis-py لاستدعاءات العميل في سطر — ``[]`` إن لم يكن فيه أمر."""
-    out = []
-    for receiver, method in _CLIENT_CALL.findall(needle):
+def _evidenced_calls(needle: str, *, source_path: str | None = None) -> list[tuple[str, str, str]]:
+    """استدعاءات العميل وأوامرها الفعلية على السلك في سطر الشاهد."""
+    calls = []
+    for call in _CLIENT_CALL.finditer(needle):
+        receiver, method = call.groups()
         if receiver in _NOT_A_CLIENT:
             continue
-        wire = _wire_command(method)
+        advisor_connection = (
+            receiver == "self"
+            and method == "_command"
+            and source_path == "services/ai_agronomist/agent_stores.py"
+        )
+        wire = _evidenced_wire_command(
+            method, needle[call.end() :], advisor_connection=advisor_connection
+        )
         if wire is not None:
-            out.append(wire)
-    return out
+            calls.append((receiver, method, wire))
+    return calls
 
 
 def _granted_false_problem(ev: dict, wire: str, granted: set[str]) -> str | None:
@@ -521,6 +560,8 @@ def test_the_scan_reaches_every_counter_needle_in_the_matrix():
         '    await getattr(_redis, "decr")(key)',
         "    r.zincrby(board, 1, member)",
         "    await r.hincrbyfloat(h, f, 0.5)",
+        "    await r.execute_command ( 'InCr', key)",
+        '    r.execute_command("HINCRBYFLOAT", h, f, 0.5)',
     ],
 )
 def test_counter_pattern_sees_each_call_form(line):
@@ -549,8 +590,13 @@ def test_granted_false_cannot_excuse_a_granted_or_unexplained_call():
     assert _granted_false_problem({**ev, "why": "short"}, "decrby", {"get"})
     assert _granted_false_problem({**ev, "why": " " * 60}, "decrby", {"get"})
     assert _granted_false_problem(ev, "decrby", {"get"}) is None
-    assert _commands_in("    await self._redis.decr(key)") == ["decrby"]
-    assert _commands_in("    pipe = self._redis.pipeline()") == []
+    assert _evidenced_calls("    await self._redis.decr(key)") == [
+        ("self._redis", "decr", "decrby")
+    ]
+    assert _evidenced_calls("    await r.execute_command ('DECR', key)") == [
+        ("r", "execute_command", "decr")
+    ]
+    assert _evidenced_calls("    pipe = self._redis.pipeline()") == []
 
 
 def test_wire_command_reads_the_library_not_the_method_name():
@@ -558,6 +604,25 @@ def test_wire_command_reads_the_library_not_the_method_name():
     assert _wire_command("incr") == "incrby"
     assert _wire_command("delete") == "del"
     assert _wire_command("get") == "get"
+    assert _evidenced_wire_command("incr", "key") == "incrby"
+    assert _evidenced_wire_command("execute_command", '"INCR", key') == "incr"
+    assert _evidenced_wire_command("execute_command", "'WAITAOF', 1, 0, timeout") == "waitaof"
+    with pytest.raises(ValueError, match="literal Redis wire command"):
+        _evidenced_wire_command("execute_command", "command, key")
+    for verb in ("WATCH", "EXEC", "WAITAOF"):
+        assert (
+            _evidenced_wire_command("_command", f'connection, "{verb}"', advisor_connection=True)
+            == verb.lower()
+        )
+    pinned_call = 'self._command(connection, "WAITAOF", 1, 0, timeout)'
+    assert _evidenced_calls(pinned_call, source_path="services/ai_agronomist/agent_stores.py") == [
+        ("self", "_command", "waitaof")
+    ]
+    assert _evidenced_calls(pinned_call, source_path="services/another_service/main.py") == []
+    with pytest.raises(ValueError, match="literal Redis wire command"):
+        _evidenced_wire_command("_command", "connection, *command", advisor_connection=True)
+    with pytest.raises(ValueError, match="pinned Redis connection"):
+        _evidenced_wire_command("_command", 'other, "EXEC"', advisor_connection=True)
 
 
 _REDIS_CLIENT = re.compile(r"^\s*(?:import redis|from redis\b)|\bfrom_url\(|aioredis", re.M)
@@ -614,14 +679,19 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-@pytest.fixture(scope="module", params=SERVERS)
-def live_server(request, tmp_path_factory):
+def _live_binary() -> str:
     pytest.importorskip("redis")
     binary = _redis_server_bin()
     if not binary:
         if _live_required():
             pytest.fail("REDIS_ACL_LIVE_REQUIRED=1 ولا redis-server (REDIS_SERVER_BIN أو PATH)")
         pytest.skip("لا redis-server — الإثباتُ الحيّ غير مقيس في هذه البيئة")
+    return binary
+
+
+@pytest.fixture(scope="module", params=SERVERS)
+def live_server(request, tmp_path_factory):
+    binary = _live_binary()
     server = request.param
     with _running_server(binary, server, tmp_path_factory.mktemp(server)) as (port, admin_client):
         yield server, port, admin_client
@@ -680,6 +750,58 @@ def _login(port: int, user: str | None, password: str):
     )
 
 
+@pytest.mark.integration
+def test_advisor_state_restores_approvals_and_audit_after_aof_restart(tmp_path):
+    from services.ai_agronomist.agent_stores import RedisApprovalStore, RedisAuditStore
+
+    binary = _live_binary()
+    server = "sahool-redis-state"
+    advisor_user = "sahool-ai-agronomist"
+    advisor_password = _password_for("REDIS_AI_AGRONOMIST_PASSWORD")
+    pending_status = "pending_human_approval"
+    tenant = "aof-recovery-tenant"
+    expected = {}
+    audit = {
+        "action": "approval_decided",
+        "approval_id": "recovery-approved",
+        "decision": "approved",
+    }
+
+    with _running_server(binary, server, tmp_path) as (port, admin):
+        with _login(port, advisor_user, advisor_password) as advisor:
+            approvals = RedisApprovalStore(advisor)
+            for status in ("pending", "approved", "denied"):
+                approval_id = f"recovery-{status}"
+                request = {
+                    "id": approval_id,
+                    "tenant_id": tenant,
+                    "status": pending_status,
+                    "input_hash": f"fixture-{status}",
+                }
+                approvals.create(request)
+                if status != "pending":
+                    request = {**request, "status": status}
+                    assert approvals.transition(approval_id, tenant, pending_status, request)
+                expected[approval_id] = request
+            RedisAuditStore(advisor).append(audit)
+        expirations = {
+            approval_id: admin.pexpiretime(f"sahool:agent:approval:{approval_id}")
+            for approval_id in expected
+        }
+        assert all(expiry > 0 for expiry in expirations.values())
+
+    with _running_server(binary, server, tmp_path) as (port, admin):
+        with _login(port, advisor_user, advisor_password) as advisor:
+            approvals = RedisApprovalStore(advisor)
+            assert {approval_id: approvals.get(approval_id) for approval_id in expected} == expected
+            assert approvals.list_pending() == [expected["recovery-pending"]]
+            assert RedisAuditStore(advisor).recent() == [audit]
+        assert {
+            approval_id: admin.pexpiretime(f"sahool:agent:approval:{approval_id}")
+            for approval_id in expected
+        } == expirations
+
+
 def _sample(pattern: str) -> str:
     return pattern.replace("*", "acl-probe")
 
@@ -717,6 +839,7 @@ _UNKEYED = {
     "multi": [],
     "exec": [],
     "unwatch": [],
+    "waitaof": ["1", "0", "100"],
 }
 _CHANNEL = {"subscribe": ["{c}"], "unsubscribe": ["{c}"], "publish": ["{c}", "acl-probe"]}
 
@@ -755,7 +878,11 @@ def test_live_every_client_url_connects_as_its_user(live_server):
 def test_live_each_user_runs_its_commands_inside_its_patterns_only(live_server):
     server, port, admin = live_server
     every_pattern = {
-        k for s in SERVERS for u in _matrix()["servers"][s]["users"].values() for k in u["keys"]
+        key
+        for s in SERVERS
+        for user in _matrix()["servers"][s]["users"].values()
+        for grant in (user, *user.get("selectors", []))
+        for key in _selector_keys(grant)
     } | {"sahool:acl-outsider:*", "unrelated"}
     for name, user in _matrix()["servers"][server]["users"].items():
         for cmd in user["commands"]:
@@ -767,12 +894,16 @@ def test_live_each_user_runs_its_commands_inside_its_patterns_only(live_server):
                     args = [a.format(c=ch) for a in _CHANNEL[cmd]]
                     assert _dryrun(admin, name, cmd, *args) == "OK", (name, cmd, ch)
                 continue
-            for pattern in user["keys"]:
+            own_patterns = set(user["keys"])
+            for selector in user.get("selectors", []):
+                if cmd in selector["commands"]:
+                    own_patterns.update(_selector_keys(selector))
+            for pattern in own_patterns:
                 args = [a.format(k=_sample(pattern)) for a in _KEYED[cmd]]
                 assert _dryrun(admin, name, cmd, *args) == "OK", (name, cmd, pattern)
             for other in every_pattern:
                 key = _sample(other)
-                if any(fnmatch.fnmatchcase(key, own) for own in user["keys"]):
+                if any(fnmatch.fnmatchcase(key, own) for own in own_patterns):
                     continue
                 args = [a.format(k=key) for a in _KEYED[cmd]]
                 verdict = _dryrun(admin, name, cmd, *args)
@@ -781,30 +912,42 @@ def test_live_each_user_runs_its_commands_inside_its_patterns_only(live_server):
 
 @pytest.mark.integration
 def test_live_counters_increment_through_redis_py_as_their_user(live_server):
-    """تنفيذٌ فعليّ (لا DRYRUN) بطريقة المكتبة نفسها التي تستدعيها الخدمات: ``client.incr(key)``.
-
-    المستخدمون يُختارون بالشواهد (مَن يستدعي عدّاداً في شيفرته) لا بأوامر المصفوفة، فمستخدمٌ
-    يستدعي ``decr`` ولم يُمنَح ``decrby`` يُكشَف هنا لا يُتخطّى.
-
-    هذا ما أسقطه إيصالُ المختبر main-98f7bc2c-redis-acl-v1: ``DRYRUN INCR`` كان ``OK`` بينما
-    ``client.incr`` يُرفَض بـ``NoPermissionError`` لأنّ redis-py تُرسل ``INCRBY``."""
+    """Use each evidenced counter call as its service's Redis user."""
     server, port, _admin = live_server
     counters = 0
     for name, user in _matrix()["servers"][server]["users"].items():
-        methods = {
-            method
-            for ev in user["evidence"]
-            if ev.get("granted", True) is not False
-            for receiver, method in _CLIENT_CALL.findall(ev["needle"])
-            if receiver not in _NOT_A_CLIENT and _COUNTER_CALL.search(f".{method}(")
-        }
-        if not methods:
+        calls = set()
+        for evidence in user["evidence"]:
+            if evidence.get("granted", True) is False:
+                continue
+            for _, method, wire in _evidenced_calls(
+                evidence["needle"], source_path=evidence["path"]
+            ):
+                if wire in _COUNTER_COMMANDS:
+                    calls.add((method, wire))
+
+        # Keep #1830's measured redis-py compatibility for these two users. Their
+        # current source calls INCR explicitly, while redis-py's incr() sends INCRBY.
+        if name in {"sahool-platform", "sahool-auth"}:
+            calls.add(("incr", "incrby"))
+        if not calls:
             continue
         with _login(port, name, _password_for(user["password_env"])) as client:
-            for method in sorted(methods):
+            for method, wire in sorted(calls):
                 for pattern in user["keys"]:
                     key = _sample(pattern)
-                    assert getattr(client, method)(key) is not None, (name, method, key)
+                    args = [key]
+                    if wire.startswith("h"):
+                        args.extend(("counter", 1))
+                    elif wire == "zincrby":
+                        args.extend((1, "counter"))
+                    elif wire not in {"incr", "decr"}:
+                        args.append(1)
+                    if method == "execute_command":
+                        result = client.execute_command(wire.upper(), *args)
+                    else:
+                        result = getattr(client, method)(*args)
+                    assert result is not None, (name, method, wire, key)
                     counters += 1
     assert counters, f"{server}: لا شاهدَ عدّادٍ ممنوحٍ على هذا الخادم — تغيّرت المصفوفة؟"
 
@@ -815,11 +958,17 @@ def test_live_selectors_read_their_keys_and_write_nothing(live_server):
     وتمرّ على مفاتيحه، وكلُّ أمرِ كتابةٍ يملكه المستخدمُ يُرفَض عليها، ولا يتّسع المحدِّدُ لمفاتيحه الأخرى."""
     server, _, admin = live_server
     every_pattern = {
-        k for s in SERVERS for u in _matrix()["servers"][s]["users"].values() for k in u["keys"]
+        key
+        for s in SERVERS
+        for user in _matrix()["servers"][s]["users"].values()
+        for grant in (user, *user.get("selectors", []))
+        for key in _selector_keys(grant)
     }
     seen = 0
     for name, user in _matrix()["servers"][server]["users"].items():
         for sel in user.get("selectors", []):
+            if "read_keys" not in sel:
+                continue
             for cmd in sel["commands"]:
                 info = admin.execute_command("COMMAND", "INFO", cmd)
                 raw = info[cmd]["flags"] if isinstance(info, dict) else info[0][2]
@@ -838,6 +987,70 @@ def test_live_selectors_read_their_keys_and_write_nothing(live_server):
             seen += 1
     if server == "sahool-redis-state":
         assert seen, "لا محدِّدَ على خادم الحالة — أرضيّةُ auth لم تعد تُقرأ"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("live_server", ["sahool-redis"], indirect=True)
+def test_live_platform_scheduler_claim_and_release_use_only_the_period_keys(
+    live_server, monkeypatch
+):
+    _, port, admin = live_server
+    name = "sahool-platform"
+    url = _env(_compose()["services"][name])["REDIS_URL"]
+    monkeypatch.setenv("REDIS_URL", url.replace("sahool-redis:6379", f"127.0.0.1:{port}"))
+    scheduler = runpy.run_path(str(ROOT / "services/sahool-platform/api/scheduler.py"))
+    task = "acl-regression"
+    claim_period = scheduler["_claim_period"]
+    settle_period = scheduler["_settle_period"]
+    key = scheduler["_PERIOD_KEY_PREFIX"] + task
+
+    async def verify_period():
+        claim = await claim_period(task, 30)
+        assert isinstance(claim, str)
+        assert await claim_period(task, 30) is False
+        await settle_period(task, 30, "old-owner", ok=False)
+        assert admin.get(key) == claim
+        await settle_period(task, 30, claim, ok=False)
+        assert admin.get(key) is None
+        retry = await claim_period(task, 30)
+        assert isinstance(retry, str)
+        await settle_period(task, 30, retry, ok=True)
+        assert admin.get(key) == retry
+        assert admin.pttl(key) > 0
+
+        client = scheduler["_period_redis"]()
+        assert client.set(key, retry, px=1_000)
+        original_pipeline = client.pipeline
+
+        def pipeline_with_owner_change():
+            pipe = original_pipeline()
+            execute = pipe.execute
+
+            def execute_after_owner_change():
+                deadline = time.monotonic() + 2
+                while admin.exists(key) and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                assert client.set(key, "new-owner", nx=True, px=30_000)
+                return execute()
+
+            pipe.execute = execute_after_owner_change
+            return pipe
+
+        with monkeypatch.context() as race:
+            race.setattr(client, "pipeline", pipeline_with_owner_change)
+            await settle_period(task, 30, retry, ok=False)
+        assert admin.get(key) == "new-owner"
+
+    try:
+        asyncio.run(verify_period())
+    finally:
+        scheduler["_period_redis"]().close()
+
+    for other in ("sahool:weather:tile:acl-probe", "sahool:agent:approval:acl-probe"):
+        assert _dryrun(admin, name, "SET", other, "value") != "OK"
+        assert _dryrun(admin, name, "DEL", other) != "OK"
+        assert _dryrun(admin, name, "WATCH", other) != "OK"
+    assert _dryrun(admin, name, "EVAL", "return 1", "1", key) != "OK"
 
 
 @pytest.mark.integration

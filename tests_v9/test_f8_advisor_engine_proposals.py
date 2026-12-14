@@ -272,7 +272,8 @@ async def test_platform_branch_with_flag_off_returns_before_any_database(
     monkeypatch, internal_service
 ):
     monkeypatch.delenv("SAHOOL_ADVISOR_ENGINE_PROPOSALS", raising=False)
-    out = await internal_service._stored_engine_proposals(TENANT, FIELD)
+    actor = internal_service._service_user(TENANT, "service:internal")
+    out = await internal_service._stored_engine_proposals(actor, FIELD)
     assert out["enabled"] is False and out["proposals"] == []
     assert out["reason_codes"] == ["feature_flag_off"]
 

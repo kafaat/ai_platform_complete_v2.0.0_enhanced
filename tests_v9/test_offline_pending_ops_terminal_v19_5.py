@@ -149,6 +149,7 @@ class TestPoisonReachesFailed:
             pend = await opdb.fetch_pending(db)
             assert op.op_id not in {r["op_id"] for r in pend}
             assert await opdb.claim_pending(db, op_id=op.op_id) is False
+            assert await opdb.get_pending_status(db, op_id=op.op_id) == "failed"
         finally:
             await db.execute("DELETE FROM offline_pending_ops WHERE op_id=$1::uuid", op.op_id)
 
@@ -156,6 +157,43 @@ class TestPoisonReachesFailed:
 @pytest.mark.integration
 class TestClaimAtomicity:
     """claim ذرّيّة: الأولى تفوز، الثانية تُخفِق (حارس تنفيذ مزدوج)."""
+
+    async def test_field_conflict_remains_terminal_on_a_new_connection(self, db):
+        opdb = _pending_db()
+        tenant = str(uuid.uuid4())
+        op = _make_op(tenant)
+        op.kind = "field.update"
+        await db.execute("SELECT set_config('app.current_tenant', $1, false)", tenant)
+        try:
+            async with db.transaction():
+                await opdb.enqueue_pending(db, op=op, tenant_id=tenant)
+                assert await opdb.claim_pending(db, op_id=op.op_id)
+                await opdb.mark_failed(
+                    db,
+                    op_id=op.op_id,
+                    error=opdb.FIELD_UPDATE_CONFLICT_CODE,
+                    max_attempts=1,
+                )
+
+            observer = await _connect()
+            try:
+                await observer.execute("SELECT set_config('app.current_tenant', $1, false)", tenant)
+                assert await opdb.get_pending_status(observer, op_id=op.op_id) == "conflict"
+                assert not await opdb.claim_pending(observer, op_id=op.op_id)
+                assert op.op_id not in {row["op_id"] for row in await opdb.fetch_pending(observer)}
+                row = await observer.fetchrow(
+                    "SELECT status, attempts, last_error, failed_at FROM offline_pending_ops "
+                    "WHERE op_id = $1::uuid",
+                    op.op_id,
+                )
+                assert row["status"] == "failed"
+                assert row["attempts"] == 1
+                assert row["last_error"] == opdb.FIELD_UPDATE_CONFLICT_CODE
+                assert row["failed_at"] is not None
+            finally:
+                await observer.close()
+        finally:
+            await db.execute("DELETE FROM offline_pending_ops WHERE op_id = $1::uuid", op.op_id)
 
     async def test_claim_moves_to_processing_and_blocks_second(self, db):
         opdb = _pending_db()

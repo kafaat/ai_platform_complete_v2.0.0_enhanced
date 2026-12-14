@@ -810,7 +810,7 @@ class FieldStateVersionConflict(Exception):
 
 
 async def recompute_field_state(
-    conn, field_id: str, *, expected_version: int | None = None
+    conn, field_id: str, *, expected_version: int | None = None, persist: bool = True
 ) -> dict:
     """يعيد حساب الحالة القانونيّة للحقل ويحفظها في إسقاط field_state (UPSERT).
 
@@ -818,6 +818,7 @@ async def recompute_field_state(
     نمط التنفيذ عن المحفوظ سابقاً (أو لا صفّ سابق). يُستدعى ضمن tenant_connection.
     صدق: غياب tenant_id للحقل (غير موجود) ⇒ لا حفظ، تُعاد الحالة المحسوبة فقط.
 
+    With ``persist=False``, return the computed projection without changing the owner row.
     Versioning (v132 ``field_state.version``): every write that changes the row bumps
     ``version`` by one inside the same UPSERT statement (``version = field_state.version + 1``),
     so two recomputes always leave version+2, whatever their interleaving. A new row starts at 1.
@@ -1145,6 +1146,9 @@ async def recompute_field_state(
         logger.warning(
             "تعذّر حساب جاهزيّة بيانات الحقل %s — تُتخطّى كتلة readiness", field_id, exc_info=True
         )
+
+    if not persist:
+        return {"state": state, "changed": False}
 
     prev = await conn.fetchrow(
         "SELECT validity, execution_mode FROM field_state WHERE field_id = $1",

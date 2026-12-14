@@ -22,7 +22,7 @@ class IoPolygon {
       rings.length > 1 ? rings.sublist(1) : const [];
   int get vertexCount => rings.fold(0, (n, r) => n + r.length);
 
-  /// المضلّع بلا ثقوب (ما يحفظه مسار الاستيراد في الخادم اليوم).
+  /// الحدّ الخارجي فقط، لأداة الرسم التي تتعامل مع حلقة واحدة.
   IoPolygon outerOnly() => IoPolygon([outer]);
 }
 

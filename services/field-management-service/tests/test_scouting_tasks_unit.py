@@ -86,7 +86,15 @@ def _stub_store(monkeypatch, outcome):
 
 
 def _task(task_id="5b0c3a4e-1d2f-4a5b-8c6d-7e8f9a0b1c2d"):
-    return fst.task_view({"task_id": task_id, "reason_codes": '["direction:decline"]'})
+    return fst.task_view(
+        {
+            "task_id": task_id,
+            "field_id": BODY["field_id"],
+            "season_id": BODY["season_id"],
+            "anomaly_ref": BODY["anomaly_ref"],
+            "reason_codes": '["direction:decline"]',
+        }
+    )
 
 
 def test_the_owner_serves_post_and_get_scouting_tasks(client):

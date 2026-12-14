@@ -38,7 +38,8 @@ class _FakeRedis:
     def __init__(self) -> None:
         self.counts: dict[str, int] = {}
 
-    async def incr(self, key: str) -> int:
+    async def execute_command(self, command: str, key: str) -> int:
+        assert command == "INCR"
         self.counts[key] = self.counts.get(key, 0) + 1
         return self.counts[key]
 

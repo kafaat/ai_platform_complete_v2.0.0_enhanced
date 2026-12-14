@@ -440,13 +440,48 @@ def weather_history(pack: dict[str, Any], field_id: Any, days: Any) -> dict[str,
     }
 
 
+_OPERATION_WINDOW_NAMES = ("spraying", "irrigation", "harvesting", "sowing", "fertilizing")
+
+
+def _operation_windows_present(block: dict[str, Any], field_id: Any) -> bool:
+    if "windows" in block:
+        windows = block["windows"]
+        return (
+            block.get("field_id") == field_id
+            and isinstance(windows, list)
+            and len(windows) == len(_OPERATION_WINDOW_NAMES)
+            and all(
+                isinstance(window, dict)
+                and window.get("operation") in _OPERATION_WINDOW_NAMES
+                and isinstance(window.get("recommended"), bool)
+                for window in windows
+            )
+            and {window["operation"] for window in windows} == set(_OPERATION_WINDOW_NAMES)
+        )
+    return any(
+        isinstance(rows, list) and any(isinstance(row, dict) and row for row in rows)
+        for name in (*_OPERATION_WINDOW_NAMES, "spray")
+        if (rows := block.get(name)) is not None
+    )
+
+
 def operation_windows(pack: dict[str, Any], field_id: Any) -> dict[str, Any]:
     """The owner's operation-window block, or the statement that the pack carries none."""
-    block = pack.get("operation_windows") or pack.get("operation_windows_context")
+    block = pack.get("operation_windows")
+    if block is None or block == {}:
+        block = pack.get("operation_windows_context")
     if not isinstance(block, dict) or not block:
         return _unavailable(
             {"field_id": field_id},
             "operation_windows_not_in_context_pack",
             "حزمة السياق لا تحمل نوافذ العمليّات؛ لم تُقرأ من خدمة الطقس في هذا الطلب.",
+        )
+    if block.get("field_id") not in (None, field_id):
+        raise ValueError("operation_windows_field_identity_mismatch")
+    if block.get("available") is False or not _operation_windows_present(block, field_id):
+        return _unavailable(
+            {"field_id": field_id, "owner_reason": block.get("reason")},
+            "operation_windows_unavailable_from_owner",
+            block.get("warning_ar") or "مالك الطقس لم يُوفّر نوافذ عمليات لهذا الحقل.",
         )
     return {"field_id": field_id, "available": True, "operation_windows": block}

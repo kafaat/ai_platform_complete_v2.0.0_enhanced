@@ -158,6 +158,8 @@ def _limitations(
             lim.append("imagery_date_measurements_unavailable")
         elif response.get("generation_status") == "attempted_failed":
             lim.append("generation_failed_evidence_only")
+        elif response.get("generation_status") == "request_deadline_exceeded":
+            lim.append("generation_deadline_exceeded_evidence_only")
         elif response.get("generation_status") == "blocked_by_policy":
             # بوّابةُ السياسة حجبت المزوِّد قبل المحاولة (ai_evidence_runtime.py:937) — ليس «غيرَ مُفعَّل».
             lim.append("generation_blocked_by_policy_evidence_only")

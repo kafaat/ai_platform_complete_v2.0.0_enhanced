@@ -84,6 +84,42 @@ def test_validate_field_geometry_accepts_multipolygon_without_collapsing():
 
 
 @pytest.mark.parametrize(
+    "country,valid",
+    [(" YE ", False), ("اليمن", False), ("HR", True), (None, True)],
+)
+def test_geometry_preview_requires_yemen_context_to_reject_swapped_axes(country, valid):
+    from api import main  # noqa: F401 — load the app before the field router
+    from api.api_models import GeometryValidateRequest
+    from api.routers.fields import validate_geometry
+
+    request = GeometryValidateRequest.model_validate(
+        {
+            # Legal coordinates in Croatia. Reversing them puts the field in Yemen.
+            "geojson": {"type": "Polygon", "coordinates": [_poly(15.58, 44.45)]},
+            "declared_crs": "EPSG:4326",
+            "country": country,
+        }
+    )
+    result = validate_geometry(request, user=None)
+
+    assert result["valid"] is valid
+    assert (result["computed_bbox"] is not None) is valid
+    assert [(issue["code"], issue["severity"]) for issue in result["issues"]] == (
+        [("outside_yemen_bbox", "warning")] if valid else [("reversed_coordinate_order", "error")]
+    )
+
+
+def test_yemen_geometry_guard_rejects_reversed_multipolygon_part():
+    geometry = {
+        "type": "MultiPolygon",
+        "coordinates": [[_poly(44.95, 16.09)], [_poly(15.58, 44.45)]],
+    }
+
+    with pytest.raises(ValueError, match="part_1:reversed_coordinate_order"):
+        guard_field_geometry(geometry, country="YE", repair=False)
+
+
+@pytest.mark.parametrize(
     "codes,named",
     [
         ("self_intersection", True),

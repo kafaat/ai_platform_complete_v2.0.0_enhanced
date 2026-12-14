@@ -51,6 +51,38 @@ void main() {
       expect(validateForSave(IoPolygon([ll(square)])), isEmpty);
     });
 
+    test('a hole can touch the outer ring at one point', () {
+      final touching = ll([
+        [44.2000, 15.3505],
+        [44.2003, 15.3507],
+        [44.2003, 15.3503],
+      ]);
+      expect(validateForSave(IoPolygon([ll(square), touching])), isEmpty);
+    });
+
+    test('overlapping or degenerate holes are rejected', () {
+      final crossing = ll([
+        [44.2005, 15.3505],
+        [44.2005, 15.3509],
+        [44.2009, 15.3509],
+        [44.2009, 15.3505],
+      ]);
+      final line = ll([
+        [44.2002, 15.3505],
+        [44.2003, 15.3505],
+        [44.2004, 15.3505],
+      ]);
+      for (final rings in [
+        [ll(square), ll(hole), crossing],
+        [ll(square), line],
+      ]) {
+        expect(
+          validateForSave(IoPolygon(rings)).any((issue) => issue.blocking),
+          isTrue,
+        );
+      }
+    });
+
     test('swapped axes are blocked; elsewhere-in-world only warns', () {
       // [lat,lon] written as [lon,lat]: latitude 44.2, longitude 15.35.
       final swapped = [for (final c in square) LatLng(c[0], c[1])];

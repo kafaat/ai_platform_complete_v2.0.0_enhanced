@@ -10,7 +10,8 @@ service served that request, so every verification failed. This module serves it
   answers ``{"persisted": true, "task_id", "task_ref"}``. The ``Idempotency-Key`` header is
   required: a replay with the same key and the same request returns the stored task (200,
   ``replayed: true``) and writes nothing; the same key with another request is 409; a second key
-  for an anomaly that already has a task is 409 (one task per anomaly per tenant, v282 indexes);
+  for an anomaly that already has a task is 409 (one task per anomaly per tenant, v282 indexes).
+  The conflict names the stored task and its scope only when its field and season match;
 * ``GET /internal/field-tasks/scouting?field_id=...`` lists a field's anomaly tasks, for the
   remote-sensing workspace's ground section.
 
@@ -162,6 +163,8 @@ async def store_create(
         req.anomaly_ref,
     )
     if other is not None:
+        if other["field_id"] != req.field_id or other["season_id"] != req.season_id:
+            raise IdempotencyConflict("anomaly_task_scope_mismatch")
         raise IdempotencyConflict("anomaly_already_has_task", task_view(other))
     if not await conn.fetchval(
         "SELECT true FROM fields WHERE tenant_id=$1::uuid AND field_id=$2", tenant, req.field_id
@@ -293,7 +296,12 @@ def build_router(require_tenant: Callable[..., str], connect: Connect) -> APIRou
         except IdempotencyConflict as exc:
             detail: dict[str, Any] = {"code": exc.code}
             if exc.existing is not None:
-                detail["task_ref"] = exc.existing["task_ref"]
+                detail.update(
+                    {
+                        name: exc.existing[name]
+                        for name in ("task_ref", "field_id", "season_id", "anomaly_ref")
+                    }
+                )
             raise HTTPException(409, detail) from None
         except FieldNotFound:
             raise HTTPException(404, "field not found for this tenant") from None

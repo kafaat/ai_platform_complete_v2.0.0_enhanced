@@ -14,14 +14,14 @@ export interface CatalogComponent {
   capabilityCount: number;
 }
 
-export const PLATFORM_CATALOG_FINGERPRINT = '75e4e838942204716604720d2b4f154d80a6bec4f3c6b78aba26fea4be8e3908';
+export const PLATFORM_CATALOG_FINGERPRINT = '37eb3e3892ad8148a72ba71b08e97851c431d497fea0db5404cbd567fc88a9b8';
 
 export const PLATFORM_CATALOG_COUNTS = {
   "backend_components": 33,
-  "capabilities": 844,
+  "capabilities": 848,
   "capabilities_approval_gated": 6,
   "capabilities_field_scoped": 100,
-  "capabilities_idempotent": 76,
+  "capabilities_idempotent": 77,
   "capabilities_season_scoped": 10,
   "capabilities_tenant_scoped": 481,
   "components": 37,
@@ -29,9 +29,9 @@ export const PLATFORM_CATALOG_COUNTS = {
   "duplicate_groups_classified": 12,
   "indicator_products": 34,
   "ownership_conflicts": 0,
-  "route_rows": 1179,
+  "route_rows": 1184,
   "ui_waivers": 54,
-  "unique_method_path": 1056
+  "unique_method_path": 1061
 } as const;
 
 export const PLATFORM_CATALOG_COMPONENTS: CatalogComponent[] = [
@@ -54,7 +54,7 @@ export const PLATFORM_CATALOG_COMPONENTS: CatalogComponent[] = [
     "wiringDisposition": "intentional-unconsumed"
   },
   {
-    "capabilityCount": 10,
+    "capabilityCount": 12,
     "domain": "agents",
     "id": "ai_agronomist",
     "tested": true,
@@ -99,7 +99,7 @@ export const PLATFORM_CATALOG_COMPONENTS: CatalogComponent[] = [
     "wiringDisposition": "consumed"
   },
   {
-    "capabilityCount": 6,
+    "capabilityCount": 8,
     "domain": "fields-internal",
     "id": "field-management-service",
     "tested": true,

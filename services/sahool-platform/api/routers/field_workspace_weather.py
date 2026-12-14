@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from core.authorization import Permission
@@ -26,6 +27,7 @@ from api.weather_service_client import (
 )
 
 router = APIRouter()
+_OPERATIONS = "spraying,irrigation,harvesting,sowing,fertilizing"
 
 
 # ─── مُحوِّلُ غلافِ خدمة الطقس ──────────────────────────────────────
@@ -166,6 +168,7 @@ def _window_from_operation(item: dict[str, Any]) -> dict[str, Any]:
         "end_at": None,
         "suitability": _score_to_suitability(score),
         "score": score,
+        "owner_status": decision.get("status"),
         "limiting_factors": limiting if isinstance(limiting, list) else [],
         "confidence": None,
         "advice_ar": item.get("advice_ar"),
@@ -295,12 +298,57 @@ async def field_weather_operation_windows(
     except Exception as exc:  # noqa: BLE001
         raise _db_unavailable("قراءة سياق طقس الحقل", exc) from exc
 
+    return await read_operation_windows(
+        field_id, lat=lat, lon=lon, season_id=season_id, horizon_hours=horizon_hours
+    )
+
+
+def _valid_owner_operation(item: Any, names: list[str], offsets: set[int]) -> bool:
+    if not isinstance(item, dict) or item.get("operation") not in names:
+        return False
+    recommended, best = item.get("recommended"), item.get("best")
+    if not isinstance(recommended, bool) or not isinstance(best, dict):
+        return False
+    decision, offset = best.get("operation"), best.get("hour_offset")
+    if not isinstance(decision, dict) or decision.get("operation") != item["operation"]:
+        return False
+    score, status = decision.get("score"), decision.get("status")
+    if (
+        type(score) not in (int, float)
+        or not 0 <= score <= 1
+        or status not in ("ok", "insufficient_data")
+        or (status == "insufficient_data" and recommended)
+        or type(offset) is not int
+        or offset not in offsets
+    ):
+        return False
+    timestamp = best.get("weather_time")
+    if timestamp is None:
+        return not recommended
+    if not isinstance(timestamp, str) or "T" not in timestamp:
+        return False
+    try:
+        datetime.fromisoformat(timestamp)
+    except ValueError:
+        return False
+    return True
+
+
+async def read_operation_windows(
+    field_id: str,
+    *,
+    lat: float,
+    lon: float,
+    season_id: str | None = None,
+    horizon_hours: int = 48,
+) -> dict[str, Any]:
+    """Project the owner's operation plan for an already authorized field location."""
     hours = _series_for_horizon(horizon_hours)
     try:
         plan = await get_operation_plan(
             lat,
             lon,
-            operations="spraying,irrigation,harvesting,sowing,fertilizing",
+            operations=_OPERATIONS,
             hours=hours,
             model="best_match",
         )
@@ -312,17 +360,29 @@ async def field_weather_operation_windows(
             detail="تعذّر جلب نوافذ العمليات من خدمة الطقس. حاول لاحقاً.",
         ) from exc
 
-    operations = plan.get("operations") if isinstance(plan, dict) else []
-    windows = [_window_from_operation(op) for op in operations if isinstance(op, dict)]
+    location = plan.get("location") if isinstance(plan, dict) else None
+    if not isinstance(location, dict) or (location.get("lat"), location.get("lon")) != (lat, lon):
+        raise HTTPException(status_code=502, detail="موقع نوافذ العمليات لا يطابق موقع الحقل.")
+    operations = plan.get("operations")
+    names = _OPERATIONS.split(",")
+    allowed_offsets = {int(hour) for hour in hours.split(",")}
+    if (
+        not isinstance(operations, list)
+        or len(operations) != len(names)
+        or not all(_valid_owner_operation(op, names, allowed_offsets) for op in operations)
+        or {op["operation"] for op in operations} != set(names)
+    ):
+        raise HTTPException(
+            status_code=502, detail="استجابة نوافذ العمليات من مالك الطقس غير صالحة."
+        )
+    windows = [_window_from_operation(op) for op in operations]
     return {
         "field_id": field_id,
         "season_id": season_id,
         "windows": windows,
-        "degraded": bool(plan.get("partial")) if isinstance(plan, dict) else False,
-        "warning_ar": "بعض مصادر الطقس تعذّرت؛ النتيجة جزئية."
-        if isinstance(plan, dict) and plan.get("partial")
-        else None,
-        "source": plan.get("source") if isinstance(plan, dict) else "weather-service",
+        "degraded": bool(plan.get("partial")),
+        "warning_ar": "بعض مصادر الطقس تعذّرت؛ النتيجة جزئية." if plan.get("partial") else None,
+        "source": plan.get("source"),
     }
 
 

@@ -242,7 +242,7 @@ async def reserve_attempt(user: dict) -> int:
     counter = key + ":attempts"
     try:
         client = _redis()
-        attempts = int(await client.incr(counter))
+        attempts = int(await client.execute_command("INCR", counter))
         if attempts == 1:
             await client.expire(counter, TTL_SECONDS)
         if attempts > MAX_ACTIVATION_ATTEMPTS:

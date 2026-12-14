@@ -29,7 +29,7 @@
       "wiring_disposition": "intentional-unconsumed"
     },
     {
-      "capability_count": 10,
+      "capability_count": 12,
       "component_id": "ai_agronomist",
       "domain": "agents",
       "status": {
@@ -99,7 +99,7 @@
       "wiring_disposition": "consumed"
     },
     {
-      "capability_count": 6,
+      "capability_count": 8,
       "component_id": "field-management-service",
       "domain": "fields-internal",
       "status": {
@@ -519,7 +519,7 @@
       "wiring_disposition": "consumed"
     }
   ],
-  "fingerprint": "75e4e838942204716604720d2b4f154d80a6bec4f3c6b78aba26fea4be8e3908",
+  "fingerprint": "37eb3e3892ad8148a72ba71b08e97851c431d497fea0db5404cbd567fc88a9b8",
   "note": "static declaration only — configured/activated require live readiness; the UI must degrade on live /readyz, never on this file alone",
   "schema": "sahool.runtime_capability_manifest.v1"
 }

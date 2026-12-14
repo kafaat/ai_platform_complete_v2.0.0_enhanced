@@ -220,8 +220,8 @@ def test_compose_passes_canonical_seed_contract():
     compose = (Path(__file__).parents[2] / "docker-compose.v9.yml").read_text(encoding="utf-8")
     section = compose.split("  sahool-qdrant-seed:", 1)[1].split("\n  sahool-", 1)[0]
     assert "COLLECTION_NAME: ${QDRANT_COLLECTION:-sahool_agri_kb}" in section
-    assert "OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://sahool-ollama:11434}" in section
-    assert "EMBED_MODEL: ${EMBED_MODEL:-nomic-embed-text}" in section
+    assert "OLLAMA_BASE_URL: http://sahool-ollama:11434" in section
+    assert "EMBED_MODEL: nomic-embed-text" in section
     # المفتاح يُمرَّر **إلزاميّاً** (`:?`، منذ #887): compose يرفض الإقلاع بلا مفتاح بدل
     # تمرير قيمةٍ فارغة يتّصل بها البذّار بلا اعتماد. الصيغة الاختياريّة القديمة
     # `${QDRANT_API_KEY}` أو أيّ افتراضيّ `:-` انحدارٌ إلى الاتّصال المجهول.

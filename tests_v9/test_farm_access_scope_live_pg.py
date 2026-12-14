@@ -696,6 +696,135 @@ def test_empty_and_revoked_grants_reach_no_farm_and_owner_access_is_tenant_bound
     _run(template, body)
 
 
+def test_internal_advisor_replay_and_audit_follow_current_actor_grants(
+    template, monkeypatch, platform
+):
+    from api import platform_runtime
+    from api.routers import field_ai_context
+    from core.jwt_denylist import InMemoryDenylist
+
+    from shared.security.tenant_assertion_headers import tenant_assertion_headers
+
+    main, _farm_scope = platform
+    agent_token = "farm-scope-advisor-test-token"
+    assertion_key = "farm-scope-advisor-test-signing-key"
+    monkeypatch.setenv("SAHOOL_ENV", "development")
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", agent_token)
+    monkeypatch.setenv("PLATFORM_TENANT_ASSERTION_KEY", assertion_key)
+    monkeypatch.delenv("PLATFORM_INTERNAL_ALLOWED_CALLERS", raising=False)
+    monkeypatch.delenv("PLATFORM_TENANT_ASSERTION_REDIS_URL", raising=False)
+    monkeypatch.setattr(platform_runtime, "_DENYLIST", InMemoryDenylist())
+    actor = _user("agronomist")
+    token = main.create_token(actor)
+    advice_path = "/internal/events/ai-advice"
+    field_id = "fs-field-1"
+
+    async def unavailable(*_args, **_kwargs):
+        return {"available": False}, "outside the PostgreSQL fixture"
+
+    # Keep exterior history providers out of a PostgreSQL test. The context pack's
+    # field, season, policy, and projection still come from the migrated database.
+    monkeypatch.setattr(field_ai_context, "_optional_imagery_timeline", unavailable)
+    monkeypatch.setattr(field_ai_context, "_optional_weather_history", unavailable)
+
+    def headers(method, path):
+        return {
+            "Authorization": f"Bearer {token}",
+            "X-User-Id": actor.user_id,
+            "X-Agent-Token": agent_token,
+            **tenant_assertion_headers(
+                key=assertion_key,
+                key_id="current",
+                service="ai_agronomist",
+                tenant_id=T1,
+                method=method,
+                path=path,
+            ),
+        }
+
+    async def body(live):
+        monkeypatch.setattr(main, "_DB_POOL", live.pool)
+        # Match the migrator's sequence privilege for the audit outbox INSERT.
+        await live.owner.execute(
+            f'GRANT USAGE ON SEQUENCE event_outbox_outbox_id_seq TO "{live.role}"'
+        )
+        transport = httpx.ASGITransport(app=main.app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport, base_url="http://platform") as client:
+
+            async def read(field, **params):
+                path = f"/internal/fields/{field}/state"
+                return await client.get(
+                    path, params={"tenant_id": T1, **params}, headers=headers("GET", path)
+                )
+
+            async def audit(field, question="Read field evidence"):
+                return await client.post(
+                    advice_path,
+                    json={"tenant_id": T1, "field_id": field, "question": question},
+                    headers=headers("POST", advice_path),
+                )
+
+            async def projections():
+                return await live.owner.fetch(
+                    "SELECT field_id, version FROM field_state WHERE tenant_id=$1::uuid ORDER BY field_id",
+                    T1,
+                )
+
+            before_schema = await read(field_id, replay_authorization=True)
+            assert before_schema.status_code == 503, before_schema.text
+            assert before_schema.json()["detail"] == "farm_scope_unavailable"
+
+            await live.apply_v287()
+            await live.grant(actor.user_id, "fs-farm-1")
+            context = await read(field_id, ai_context=True)
+            assert context.status_code == 200, context.text
+            pack = context.json()["ai_context_pack"]
+            assert (pack["tenant_id"], pack["field_id"]) == (T1, field_id)
+            assert pack["active_season"]["season_id"] == f"s-{field_id}"
+
+            saved = await projections()
+            assert [tuple(row) for row in saved] == [(field_id, 1)]
+            replay = await read(field_id, replay_authorization=True, ai_context=True)
+            assert replay.status_code == 200, replay.text
+            scope = replay.json()
+            assert (scope["status"], scope["tenant_id"], scope["field_id"], scope["user_id"]) == (
+                "authorized",
+                T1,
+                field_id,
+                actor.user_id,
+            )
+            assert scope["ai_policy_envelope"]["tenant_id"] == T1
+            assert await projections() == saved
+            receipt = await audit(field_id)
+            assert receipt.status_code == 200, receipt.text
+            assert receipt.json()["persisted"] is True
+
+            denied = await read("fs-field-2", ai_context=True)
+            assert denied.status_code == 404, denied.text
+            denied_audit = await audit("fs-field-2")
+            assert denied_audit.status_code == 404, denied_audit.text
+            await live.owner.execute(
+                "UPDATE farm_access_grants SET is_active=false WHERE tenant_id=$1::uuid AND user_id=$2",
+                T1,
+                actor.user_id,
+            )
+            revoked_replay = await read(field_id, replay_authorization=True, ai_context=True)
+            assert revoked_replay.status_code == 404, revoked_replay.text
+            revoked_audit = await audit(field_id, "Read updated field evidence")
+            assert revoked_audit.status_code == 404, revoked_audit.text
+            legacy = await read("fs-field-0", replay_authorization=True)
+            assert legacy.status_code == 200, legacy.text
+            assert await projections() == saved
+            events = await live.owner.fetch(
+                "SELECT e.entity_id, e.actor_id FROM events e JOIN event_outbox o USING (event_id) "
+                "WHERE e.tenant_id=$1::uuid AND e.event_type='ai.suggestion.generated'",
+                T1,
+            )
+            assert [tuple(row) for row in events] == [(field_id, "service:ai_agronomist")]
+
+    _run(template, body)
+
+
 def test_a_single_pooled_connection_leaks_no_farm_tenant_or_user_setting(
     template, monkeypatch, platform
 ):
