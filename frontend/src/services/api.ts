@@ -1938,8 +1938,8 @@ export const fetchEquipment = (options?: EquipmentReadOptions): Promise<Equipmen
     return r.data;
   });
 
-export const createEquipment = (payload: EquipmentCreateInput): Promise<Equipment> =>
-  kongApi.post<Equipment>('/api/v1/equipment', payload).then(r => r.data);
+export const createEquipment = (payload: EquipmentCreateInput, options?: EquipmentReadOptions): Promise<Equipment> =>
+  kongApi.post<Equipment>('/api/v1/equipment', payload, options).then(r => r.data);
 
 export const fetchMaintenance = (equipmentId: string, options?: EquipmentReadOptions): Promise<MaintenanceRecord[]> =>
   kongApi.get<MaintenanceRecord[]>(`/api/v1/equipment/${encodeURIComponent(equipmentId)}/maintenance`, options).then(r => {
@@ -1951,8 +1951,9 @@ export const fetchMaintenance = (equipmentId: string, options?: EquipmentReadOpt
 export const logMaintenance = (
   equipmentId: string,
   payload: MaintenanceCreateInput,
+  options?: EquipmentReadOptions,
 ): Promise<MaintenanceRecord> =>
-  kongApi.post<MaintenanceRecord>(`/api/v1/equipment/${equipmentId}/maintenance`, payload).then(r => r.data);
+  kongApi.post<MaintenanceRecord>(`/api/v1/equipment/${encodeURIComponent(equipmentId)}/maintenance`, payload, options).then(r => r.data);
 
 // ══════════════════════════════════════════════════════════════════
 // FIELD ACTIVITIES — العمليّات الزراعيّة لكلّ حقل (sahool-platform v35).

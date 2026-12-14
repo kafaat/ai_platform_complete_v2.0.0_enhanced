@@ -107,7 +107,7 @@ import {
   type ZoneSamplingPlanResult, type DailyAiBriefResult,
 } from '../services/api';
 import { useAuthQueryIdentity, useAuthSessionQueryIdentity, useAuthStore, UNAUTH_TENANT_KEY } from './useAuth';
-import { getAuthScope } from '../lib/authStorage';
+import { getAccessToken, getAuthScope } from '../lib/authStorage';
 import { useDashboardKPIs } from './useIndicators';
 import { buildSoilWorkspaceSummary, type SoilWorkspaceSummary } from '../lib/soilWorkspace';
 import { unwrapList } from '../lib/paginated';
@@ -2957,11 +2957,35 @@ export function useMaintenance(equipmentId: string): UseQueryResult<MaintenanceR
 }
 
 // تسجيل معدّة جديدة — يُبطِل كاش قائمة المعدّات للمستأجِر الحاليّ.
+async function runEquipmentSessionMutation<T>(
+  scope: ReturnType<typeof usePrecisionScope>, token: string | null,
+  send: (options: { signal: AbortSignal; expectedAuthScope: string }) => Promise<T>,
+): Promise<T> {
+  if (!scope || !token) throw new Error('Equipment session unavailable');
+  const matches = () => {
+    const state = useAuthStore.getState();
+    return state.isAuthenticated && !state.isDemoMode && state.token === token &&
+      state.tenantId === scope.identity[0] && (state.user?.id ?? state.user?.email ?? null) === scope.identity[1] &&
+      (state.user?.role ?? null) === scope.identity[2] && getAuthScope() === scope.authScope && getAccessToken() === token;
+  };
+  if (!matches()) throw new Error('Equipment session changed');
+  const controller = new AbortController();
+  const unsubscribe = useAuthStore.subscribe(() => { if (!matches()) controller.abort(); });
+  try {
+    const result = await send({ signal: controller.signal, expectedAuthScope: scope.authScope });
+    // Aborting a client request does not roll back an already committed owner command.
+    if (controller.signal.aborted || !matches()) throw new Error('Equipment session changed');
+    return result;
+  } finally { unsubscribe(); }
+}
+
 export function useCreateEquipment(): UseMutationResult<Equipment, Error, EquipmentCreateInput> {
   const qc  = useQueryClient();
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = usePrecisionScope();
+  const token = useAuthStore(s => s.token);
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useMutation<Equipment, Error, EquipmentCreateInput>({
-    mutationFn: (payload) => createEquipment(payload),
+    mutationFn: (payload) => runEquipmentSessionMutation(scope, token, options => createEquipment(payload, options)),
     onSuccess:  () => { qc.invalidateQueries({ queryKey: QK.equipment(tid) }); },
   });
 }
@@ -2972,9 +2996,11 @@ export function useLogMaintenance(
   equipmentId: string,
 ): UseMutationResult<MaintenanceRecord, Error, MaintenanceCreateInput> {
   const qc  = useQueryClient();
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = usePrecisionScope();
+  const token = useAuthStore(s => s.token);
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useMutation<MaintenanceRecord, Error, MaintenanceCreateInput>({
-    mutationFn: (payload) => logMaintenance(equipmentId, payload),
+    mutationFn: (payload) => runEquipmentSessionMutation(scope, token, options => logMaintenance(equipmentId, payload, options)),
     onSuccess:  () => {
       qc.invalidateQueries({ queryKey: QK.maintenance(tid, equipmentId) });
       qc.invalidateQueries({ queryKey: QK.equipment(tid) });

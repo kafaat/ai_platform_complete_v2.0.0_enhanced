@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { PropsWithChildren } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { kongApi } from '../services/api';
-import { useEquipment, useMaintenance } from './useApi';
+import { useEquipment, useMaintenance, useCreateEquipment, useLogMaintenance } from './useApi';
 import { useAuthStore } from './useAuth';
 
 const reference = {
@@ -105,4 +105,44 @@ it('does not request the owner with a storage/account mismatch', () => {
   expect(result.current.maintenance.fetchStatus).toBe('idle');
   expect(result.current.fleet.fetchStatus).toBe('idle');
   expect(get).not.toHaveBeenCalled();
+});
+
+it('binds both equipment writes to the authenticated owner scope', async () => {
+  const { wrapper } = setup();
+  const post = vi.spyOn(kongApi, 'post').mockResolvedValue({ data: record });
+  const { result } = renderHook(() => ({ create: useCreateEquipment(), log: useLogMaintenance('pump-a') }), { wrapper });
+  await act(async () => {
+    await result.current.create.mutateAsync({ name: 'Farm180 pump A', type: 'pump' });
+    await result.current.log.mutateAsync({ kind: 'repair', cost_usd: 37.5 });
+  });
+  expect(post.mock.calls.map(([url]) => url)).toEqual(['/api/v1/equipment', '/api/v1/equipment/pump-a/maintenance']);
+  for (const [, , config] of post.mock.calls) {
+    expect(config?.expectedAuthScope).toBe(JSON.stringify(['tenant-a', '17']));
+    expect(config?.signal?.aborted).toBe(false);
+  }
+});
+it('refuses a stale storage token before sending either owner command', async () => {
+  const { wrapper } = setup();
+  const post = vi.spyOn(kongApi, 'post').mockResolvedValue({ data: record });
+  const { result } = renderHook(() => ({ create: useCreateEquipment(), log: useLogMaintenance('pump-a') }), { wrapper });
+  sessionStorage.setItem('sahool_access_token', 'synthetic-token-other');
+  await act(async () => {
+    await expect(result.current.create.mutateAsync({ name: 'Farm180 pump A', type: 'pump' })).rejects.toThrow('Equipment session changed');
+    await expect(result.current.log.mutateAsync({ kind: 'repair' })).rejects.toThrow('Equipment session changed');
+  });
+  expect(post).not.toHaveBeenCalled();
+});
+it('cancels the in-flight owner write and refuses a late acknowledgment on account switch', async () => {
+  const { wrapper } = setup();
+  let resolve!: (value: { data: unknown }) => void;
+  const post = vi.spyOn(kongApi, 'post').mockImplementationOnce(() => new Promise(r => { resolve = r; }));
+  const { result } = renderHook(() => useLogMaintenance('pump-a'), { wrapper });
+  let command!: Promise<unknown>;
+  act(() => { command = result.current.mutateAsync({ kind: 'repair' }); });
+  const rejection = expect(command).rejects.toThrow('Equipment session changed');
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  const signal = post.mock.calls[0]?.[2]?.signal;
+  act(() => setSession('tenant-a', 18, 'manager', 'synthetic-token-b'));
+  expect(signal?.aborted).toBe(true);
+  await act(async () => { resolve({ data: record }); await rejection; });
 });
