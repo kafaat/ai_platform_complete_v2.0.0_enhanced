@@ -1970,12 +1970,13 @@ import type {
 
 /** WX-10.8 authoritative queue. A 503 is intentionally surfaced; mirror mode is not an empty queue. */
 export function useDecisionReviewQueue(enabled = true): UseQueryResult<DecisionReviewQueueResponse, Error> {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery<DecisionReviewQueueResponse, Error>({
-    queryKey: ['decision-review-queue'],
-    queryFn: () => kongApi.get('/api/v1/decisions/review-queue')
-      .then(r => r.data as DecisionReviewQueueResponse),
+    queryKey: ['decision-review-queue', identity],
+    queryFn: identity !== null && enabled ? ({ signal }) => kongApi.get('/api/v1/decisions/review-queue', { signal })
+      .then(r => r.data as DecisionReviewQueueResponse) : skipToken,
     staleTime: 15_000,
-    enabled,
+    enabled: enabled && identity !== null,
     retry: false,
   });
 }
@@ -1985,12 +1986,13 @@ export function useDecisionReviewQueue(enabled = true): UseQueryResult<DecisionR
 export function useDecisionAgronomicEvidence(
   decisionId: string | null,
 ): UseQueryResult<DecisionAgronomicEvidence, Error> {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery<DecisionAgronomicEvidence, Error>({
-    queryKey: ['decision-agronomic-evidence', decisionId],
-    queryFn: () => kongApi.get(`/api/v1/decisions/${decisionId}/agronomic-evidence`)
-      .then(r => r.data as DecisionAgronomicEvidence),
+    queryKey: ['decision-agronomic-evidence', identity, decisionId],
+    queryFn: identity !== null && decisionId ? ({ signal }) => kongApi.get(`/api/v1/decisions/${decisionId}/agronomic-evidence`, { signal })
+      .then(r => r.data as DecisionAgronomicEvidence) : skipToken,
     staleTime: 60_000,
-    enabled: Boolean(decisionId),
+    enabled: Boolean(decisionId) && identity !== null,
     retry: false,
   });
 }
