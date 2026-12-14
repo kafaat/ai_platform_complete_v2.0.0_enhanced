@@ -15,6 +15,7 @@ const cases: [string, unknown, string | null][] = [
   ['unknown pass label', {limit_kind:'bands',unit:'dS/m',bands:[['a',0,null]],bands_upper_inclusive:[],pass_labels:['b']}, null],
   ['overlapping bands', {limit_kind:'bands',unit:'dS/m',bands:[['a',0,2],['b',1,null]],bands_upper_inclusive:[],pass_labels:['a']}, null],
   ['unknown inclusivity', {limit_kind:'bands',unit:'dS/m',bands:[['a',0,null]],bands_upper_inclusive:['b'],pass_labels:['a']}, null],
+  ['open band marked inclusive', {limit_kind:'bands',unit:'dS/m',bands:[['a',0,2],['b',2,null]],bands_upper_inclusive:['b'],pass_labels:['a']}, null],
   ['missing bands metadata', {limit_kind:'bands',unit:'dS/m',bands:[['a',0,null]],pass_labels:['a']}, null],
   ['unknown criterion', {limit_kind:'other',unit:'dS/m'}, null],
 ];

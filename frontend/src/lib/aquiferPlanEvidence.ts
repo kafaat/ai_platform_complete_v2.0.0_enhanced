@@ -38,5 +38,8 @@ export function readAquiferPlanEvidence(schedule: unknown, fieldId: string): Aqu
     cursor = Date.parse(p.window_end);
   }
   if (cursor !== Date.parse(plan.window_end)) return invalid;
+  // The rule names the smallest period; refuse a plan figure that is not it. Number() is monotonic,
+  // so the owner's own minimum always compares equal, whatever Decimal text it was written in.
+  if (Number(plan.remaining_m3) !== Math.min(...periods.map(p => Number(p.remaining)))) return invalid;
   return { kind: 'available', digest: plan.digest, remaining: plan.remaining_m3, start: plan.window_start, end: plan.window_end, periods };
 }

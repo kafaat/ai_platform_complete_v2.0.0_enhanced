@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider, onlineManager, type UseQueryResult } 
 import type { PropsWithChildren } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { kongApi } from '../services/api';
-import { useDecisionAgronomicEvidence, useDecisionReviewQueue, useReviewDecisionCandidate, useDecideAgentApproval } from './useApi';
+import { useDecisionAgronomicEvidence, useDecisionReviewQueue, usePendingAgentApprovals, useReviewDecisionCandidate, useDecideAgentApproval } from './useApi';
 import { useAuthStore } from './useAuth';
 
 function setSession(tenant: string, token: string, account = 17, role = 'agronomist') {
@@ -33,10 +33,22 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-const cases: { name: string; useRead: () => UseQueryResult<unknown, Error>; endpoint: string }[] = [
+const cases: { name: string; useRead: () => UseQueryResult<unknown>; endpoint: string }[] = [
   { name: 'review queue', useRead: () => useDecisionReviewQueue(), endpoint: '/api/v1/decisions/review-queue' },
   { name: 'agronomic evidence', useRead: () => useDecisionAgronomicEvidence('decision-1'), endpoint: '/api/v1/decisions/decision-1/agronomic-evidence' },
 ];
+const boundReads = [...cases, { name: 'pending approvals', useRead: () => usePendingAgentApprovals(), endpoint: '/api/ai-agronomist/approvals/pending' }];
+
+it.each(boundReads)('sends the $name read under the scope it was issued for, not the one stored when it leaves', async ({ useRead, endpoint }) => {
+  const { wrapper, get } = setup();
+  const { result } = renderHook(useRead, { wrapper });
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  // Only the stored tenant moves; the in-memory session, and so the hook, stays as it was.
+  sessionStorage.setItem('sahool_tenant_id', 'tenant-b');
+  await act(async () => { await result.current.refetch(); });
+  expect(get.mock.calls.map(([url, config]) => [url, config?.expectedAuthScope])).toEqual(
+    Array(2).fill([endpoint, JSON.stringify(['tenant-a', '17'])]));
+});
 
 it.each(cases)('scopes $name to tenant, account, role and login without retaining the previous result', async ({ useRead, endpoint }) => {
   const { wrapper, client, get } = setup();
@@ -63,6 +75,44 @@ it.each(cases)('scopes $name to tenant, account, role and login without retainin
   });
   expect(result.current.data).toBeUndefined();
   expect(get).toHaveBeenCalledTimes(5);
+});
+
+it.each(cases)('binds each $name request to the session it was issued for', async ({ useRead }) => {
+  const { wrapper, get } = setup();
+  const { result } = renderHook(useRead, { wrapper });
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+  act(() => setSession('tenant-b', 'test-credential-b', 18));
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(get.mock.calls.map(([, config]) => config?.expectedAuthScope)).toEqual([
+    JSON.stringify(['tenant-a', '17']), JSON.stringify(['tenant-b', '18']),
+  ]);
+});
+
+it('sends no pending approvals request without a session, even on a manual refetch', async () => {
+  const { wrapper, get } = setup();
+  act(() => {
+    sessionStorage.clear();
+    useAuthStore.setState(useAuthStore.getInitialState());
+  });
+  const { result } = renderHook(() => usePendingAgentApprovals(), { wrapper });
+  expect(result.current.fetchStatus).toBe('idle');
+  await act(async () => { await result.current.refetch(); });
+  expect(get).not.toHaveBeenCalled();
+  expect(result.current.data).toBeUndefined();
+});
+
+it('binds the pending agent approvals read to its session and sends nothing while disabled', async () => {
+  const { wrapper, get } = setup();
+  const { result } = renderHook(({ on }) => usePendingAgentApprovals(on), { wrapper, initialProps: { on: false } });
+  expect(result.current.fetchStatus).toBe('idle');
+  await act(async () => { await result.current.refetch(); });
+  expect(get).not.toHaveBeenCalled();
+  const live = renderHook(() => usePendingAgentApprovals(), { wrapper });
+  await waitFor(() => expect(live.result.current.isSuccess).toBe(true));
+  expect(get.mock.calls.map(([url, config]) => [url, config?.expectedAuthScope])).toEqual([
+    ['/api/ai-agronomist/approvals/pending', JSON.stringify(['tenant-a', '17'])],
+  ]);
 });
 
 it.each(cases)('cancels the old $name request on a same-tenant account switch', async ({ useRead }) => {
@@ -143,6 +193,45 @@ it('refuses both review commands when the stored credential changes before dispa
     await expect(result.current.agent.mutateAsync(agentInput)).rejects.toThrow('Agent approval session changed');
   });
   expect(post).not.toHaveBeenCalled();
+});
+
+it('refuses both review commands when the stored account scope changes before dispatch', async () => {
+  const { wrapper } = setup();
+  const post = vi.spyOn(kongApi, 'post').mockResolvedValue({ data: {} });
+  const { result } = renderHook(useReviewCommands, { wrapper });
+  // Same credential, another stored tenant: only the scope comparison can notice.
+  sessionStorage.setItem('sahool_tenant_id', 'tenant-b');
+  await act(async () => {
+    await expect(result.current.review.mutateAsync(reviewInput)).rejects.toThrow('Decision review session changed');
+    await expect(result.current.agent.mutateAsync(agentInput)).rejects.toThrow('Agent approval session changed');
+  });
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('aborts both in-flight reviews when only the in-memory credential changes', async () => {
+  const { wrapper } = setup();
+  const resolvers: ((value: { data: unknown }) => void)[] = [];
+  const post = vi.spyOn(kongApi, 'post').mockImplementation(() =>
+    new Promise(resolve => { resolvers.push(resolve); }));
+  const { result } = renderHook(useReviewCommands, { wrapper });
+  let review!: Promise<unknown>;
+  let agent!: Promise<unknown>;
+  act(() => {
+    review = result.current.review.mutateAsync(reviewInput);
+    agent = result.current.agent.mutateAsync(agentInput);
+  });
+  const rejections = Promise.all([
+    expect(review).rejects.toThrow('Decision review session changed'),
+    expect(agent).rejects.toThrow('Agent approval session changed'),
+  ]);
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+  // The stored credential, tenant, account and role all stay as they were.
+  act(() => useAuthStore.setState({ token: 'test-credential-b' }));
+  expect(post.mock.calls.every(([, , config]) => config?.signal?.aborted === true)).toBe(true);
+  await act(async () => {
+    resolvers.forEach(resolve => resolve({ data: { persisted: true } }));
+    await rejections;
+  });
 });
 
 it('aborts both in-flight reviews and refuses late acknowledgments after switching accounts', async () => {
