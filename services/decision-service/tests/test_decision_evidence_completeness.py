@@ -29,6 +29,11 @@ if str(SERVICE_DIR) not in sys.path:
         ("g" * 64, "g" * 64, False, False, False, False),
         ("a" * 63, "a" * 63, False, False, False, False),
         ("a" * 63 + " ", "a" * 63 + " ", False, False, False, False),
+        # Equal on both sides and holding a valid digest, but not a digest: only a
+        # whole-value match refuses them (prefix match, substring search and `$` do not).
+        ("a" * 65, "a" * 65, False, False, False, False),
+        ("x" + "a" * 64, "x" + "a" * 64, False, False, False, False),
+        ("a" * 64 + "\n", "a" * 64 + "\n", False, False, False, False),
     ],
 )
 def test_projection_completeness_requires_pinned_manifest_and_linked_vegetation(

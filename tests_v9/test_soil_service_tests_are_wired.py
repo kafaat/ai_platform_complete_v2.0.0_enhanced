@@ -23,6 +23,8 @@ SOIL = ROOT / "services" / "soil-service"
 WORKFLOWS = ROOT / ".github" / "workflows"
 CI = WORKFLOWS / "ci.yml"
 PATH = re.compile(r"services/soil-service/[\w./-]+\.py")
+# pytest options whose operand names a file to leave out, not one to run.
+EXCLUDING = frozenset({"--ignore", "--ignore-glob", "--deselect"})
 
 
 def _named(text: str) -> set[str]:
@@ -32,7 +34,11 @@ def _named(text: str) -> set[str]:
         if not re.match(r"^\s*(?:run_group|pytest)(?:\s|$)", line):
             continue
         args = shlex.split(line, comments=True)
-        named.update(arg for arg in args[1:] if PATH.fullmatch(arg))
+        named.update(
+            arg
+            for previous, arg in zip(args, args[1:], strict=False)
+            if PATH.fullmatch(arg) and previous not in EXCLUDING
+        )
     return named
 
 
@@ -102,3 +108,48 @@ def test_pytest_continuation_and_exact_file_arguments() -> None:
           services/soil-service/test_other.py.bak
     """
     assert _named(text) == {"services/soil-service/test_live.py"}
+
+
+@pytest.mark.parametrize("option", ["--deselect", "--ignore", "--ignore-glob"])
+def test_an_excluded_file_is_not_counted_as_run(option: str) -> None:
+    left_out = "services/soil-service/tests/test_left_out.py"
+    kept = "services/soil-service/tests/test_kept.py"
+    assert _named(f"pytest -q {option} {left_out} {kept}") == {kept}
+    assert _named(f"pytest -q {option}={left_out} {kept}") == {kept}
+    assert _named(f"run_group {kept} {option} {left_out}") == {kept}
+
+
+def test_a_folded_run_block_is_read_as_the_single_command_the_shell_runs() -> None:
+    text = """
+    jobs:
+      soil:
+        steps:
+          - run: >
+              pytest -q
+              services/soil-service/test_folded.py
+          - run: >
+              echo
+              pytest services/soil-service/test_only_echoed.py
+    """
+    assert _workflow_named(text) == {"services/soil-service/test_folded.py"}
+
+
+def test_pytest_text_outside_a_run_value_cannot_certify_a_file() -> None:
+    text = """
+    jobs:
+      soil:
+        steps:
+          - uses: example/script-action@0000000000000000000000000000000000000000
+            with:
+              script: |
+                pytest services/soil-service/test_action_input.py
+            env:
+              NOTE: |
+                run_group services/soil-service/test_env_value.py
+    """
+    assert _workflow_named(text) == set()
+    # the raw text does start those lines with a test command; only the step's `run` counts
+    assert _named(text) == {
+        "services/soil-service/test_action_input.py",
+        "services/soil-service/test_env_value.py",
+    }
