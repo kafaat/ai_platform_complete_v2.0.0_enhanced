@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { kongApi } from '../../services/api/client';
 import { getAuthScope, getTenantId } from '../../lib/authStorage';
 import { readAquiferPlanEvidence, type AquiferPlanEvidence } from '../../lib/aquiferPlanEvidence';
-import { attachStoredMpc, attachNetworkPlan, matchesAttachedNetworkPlan, bindLifecycleField, canAttachStoredMpc, readLifecycleEvidence, type Comparison } from '../../lib/energyLifecycleEvidence';
+import { attachStoredMpc, attachNetworkPlan, matchesAttachedNetworkPlan, bindLifecycleField, canAttachStoredMpc, readStoredMpcStatus, readLifecycleEvidence, type Comparison } from '../../lib/energyLifecycleEvidence';
 
 const labels = {grid:'الشبكة', diesel:'الديزل', solar:'الشمس'};
 const scopeLabels = {
@@ -58,10 +58,17 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, 
       const {data}=await kongApi.post(`/api/v1/fields/${encodeURIComponent(fieldId)}/irrigation/mpc/hourly-recommendation`,
         {horizon_hours:24,persist:true,expected_season_id:activeSeasonId},{expectedAuthScope:authScope});
       if(request!==revision.current || getAuthScope()!==authScope || getTenantId()!==tenantId) return;
-      const scenario=attachStoredMpc(submitted,data,fieldId,tenantId,activeSeasonId);
-      if(!scenario) throw new Error('missing persisted owner schedule');
+      const status=readStoredMpcStatus(data,fieldId,tenantId,activeSeasonId);
+      if(!status) throw new Error('missing persisted owner schedule');
       const budget=readAquiferPlanEvidence(data,fieldId);
       if(budget.kind==='invalid') throw new Error('invalid aquifer evidence');
+      if(status==='blocked'){
+        setAquiferEvidence(budget);
+        setError('توصية الري محجوبة لدى المحرك المالك. لم تُربط بالبدائل ولم تُستبدل المدخلات اليدوية.');
+        return;
+      }
+      const scenario=attachStoredMpc(submitted,data,fieldId,tenantId,activeSeasonId);
+      if(!scenario) throw new Error('missing persisted owner schedule');
       setInput(JSON.stringify(scenario,null,2));
       setAquiferEvidence(budget);
     } catch {
