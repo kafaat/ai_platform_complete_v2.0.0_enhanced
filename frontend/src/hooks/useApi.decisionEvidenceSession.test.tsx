@@ -21,7 +21,7 @@ function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.push(client);
   const wrapper = ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
-  const get = vi.spyOn(kongApi, 'get');
+  const get = vi.spyOn(kongApi, 'get').mockResolvedValue({ data: {} });
   return { wrapper, client, get };
 }
 
@@ -33,17 +33,17 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-const cases: { name: string; hook: () => UseQueryResult<unknown, Error>; endpoint: string }[] = [
-  { name: 'review queue', hook: () => useDecisionReviewQueue(), endpoint: '/api/v1/decisions/review-queue' },
-  { name: 'agronomic evidence', hook: () => useDecisionAgronomicEvidence('decision-1'), endpoint: '/api/v1/decisions/decision-1/agronomic-evidence' },
+const cases: { name: string; useRead: () => UseQueryResult<unknown, Error>; endpoint: string }[] = [
+  { name: 'review queue', useRead: () => useDecisionReviewQueue(), endpoint: '/api/v1/decisions/review-queue' },
+  { name: 'agronomic evidence', useRead: () => useDecisionAgronomicEvidence('decision-1'), endpoint: '/api/v1/decisions/decision-1/agronomic-evidence' },
 ];
 
-it.each(cases)('scopes $name to tenant, account, role and login without retaining the previous result', async ({ hook, endpoint }) => {
+it.each(cases)('scopes $name to tenant, account, role and login without retaining the previous result', async ({ useRead, endpoint }) => {
   const { wrapper, client, get } = setup();
   for (const marker of ['first', 'new-account', 'new-role', 'new-token', 'new-tenant']) {
     get.mockResolvedValueOnce({ data: { marker } });
   }
-  const { result } = renderHook(hook, { wrapper });
+  const { result } = renderHook(useRead, { wrapper });
   await waitFor(() => expect(result.current.data).toEqual({ marker: 'first' }));
 
   act(() => setSession('tenant-a', 'test-credential-b', 18));
@@ -65,12 +65,12 @@ it.each(cases)('scopes $name to tenant, account, role and login without retainin
   expect(get).toHaveBeenCalledTimes(5);
 });
 
-it.each(cases)('cancels the old $name request on a same-tenant account switch', async ({ hook }) => {
+it.each(cases)('cancels the old $name request on a same-tenant account switch', async ({ useRead }) => {
   const { wrapper, get } = setup();
   let resolveFirst!: (response: { data: { marker: string } }) => void;
   get.mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve; }))
     .mockResolvedValueOnce({ data: { marker: 'new-account' } });
-  const { result } = renderHook(hook, { wrapper });
+  const { result } = renderHook(useRead, { wrapper });
   await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
   const signal = get.mock.calls[0]?.[1]?.signal;
   expect(signal?.aborted).toBe(false);
@@ -81,10 +81,10 @@ it.each(cases)('cancels the old $name request on a same-tenant account switch', 
   expect(result.current.data).toEqual({ marker: 'new-account' });
 });
 
-it.each(cases)('does not turn a $name owner error into empty evidence', async ({ hook }) => {
+it.each(cases)('does not turn a $name owner error into empty evidence', async ({ useRead }) => {
   const { wrapper, get } = setup();
   get.mockRejectedValueOnce(new Error('503 owner unavailable'));
-  const { result } = renderHook(hook, { wrapper });
+  const { result } = renderHook(useRead, { wrapper });
   await waitFor(() => expect(result.current.isError).toBe(true));
   expect(result.current.data).toBeUndefined();
 });
