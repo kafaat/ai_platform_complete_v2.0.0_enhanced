@@ -1999,8 +1999,10 @@ export function useDecisionAgronomicEvidence(
 
 /** Approve/reject a pending candidate. The decision-service owns and proves the transition. */
 export function useReviewDecisionCandidate(): ReturnType<typeof useMutation<DecisionReviewResult, Error, DecisionReviewInput>> {
+  const scope = usePrecisionScope();
+  const token = useAuthStore(s => s.token);
   return useMutation<DecisionReviewResult, Error, DecisionReviewInput>({
-    mutationFn: ({ decisionId, action, reason, candidateLineageId, decisionValueDigest, idempotencyKey }) => kongApi
+    mutationFn: ({ decisionId, action, reason, candidateLineageId, decisionValueDigest, idempotencyKey }) => runScopedSessionMutation(scope, token, options => kongApi
       .post(`/api/v1/decisions/${encodeURIComponent(decisionId)}/review`, {
         action,
         reason,
@@ -2009,8 +2011,11 @@ export function useReviewDecisionCandidate(): ReturnType<typeof useMutation<Deci
         decision_value_digest: decisionValueDigest,
         idempotency_key: idempotencyKey,
         policy_version: 'wx-10.8-reviewer-ui-v1',
-      })
-      .then(r => r.data as DecisionReviewResult),
+      }, options)
+      .then(r => r.data as DecisionReviewResult), 'Decision review'),
+    // Never queue a review for a later authenticated session.
+    networkMode: 'always',
+    retry: false,
   });
 }
 
@@ -2029,10 +2034,14 @@ export function usePendingAgentApprovals(enabled = true): UseQueryResult<Pending
 
 /** اعتماد/رفض طلب أداة وكيل — الموافِق المسجَّل هو هويّة البوّابة (SEC-3.1) لا الـbody. */
 export function useDecideAgentApproval(): ReturnType<typeof useMutation<unknown, Error, { approval: PendingAgentApproval; decision: 'approve' | 'deny'; reason?: string }>> {
+  const scope = usePrecisionScope();
+  const token = useAuthStore(s => s.token);
   return useMutation<unknown, Error, { approval: PendingAgentApproval; decision: 'approve' | 'deny'; reason?: string }>({
-    mutationFn: ({ approval, decision, reason }) => kongApi
-      .post(`/api/ai-agronomist/approvals/${decision}`, { approval, reason })
-      .then(r => r.data),
+    mutationFn: ({ approval, decision, reason }) => runScopedSessionMutation(scope, token, options => kongApi
+      .post(`/api/ai-agronomist/approvals/${decision}`, { approval, reason }, options)
+      .then(r => r.data), 'Agent approval'),
+    networkMode: 'always',
+    retry: false,
   });
 }
 
@@ -2957,24 +2966,25 @@ export function useMaintenance(equipmentId: string): UseQueryResult<MaintenanceR
 }
 
 // تسجيل معدّة جديدة — يُبطِل كاش قائمة المعدّات للمستأجِر الحاليّ.
-async function runEquipmentSessionMutation<T>(
+async function runScopedSessionMutation<T>(
   scope: ReturnType<typeof usePrecisionScope>, token: string | null,
   send: (options: { signal: AbortSignal; expectedAuthScope: string }) => Promise<T>,
+  command = 'Equipment',
 ): Promise<T> {
-  if (!scope || !token) throw new Error('Equipment session unavailable');
+  if (!scope || !token) throw new Error(`${command} session unavailable`);
   const matches = () => {
     const state = useAuthStore.getState();
     return state.isAuthenticated && !state.isDemoMode && state.token === token &&
       state.tenantId === scope.identity[0] && (state.user?.id ?? state.user?.email ?? null) === scope.identity[1] &&
       (state.user?.role ?? null) === scope.identity[2] && getAuthScope() === scope.authScope && getAccessToken() === token;
   };
-  if (!matches()) throw new Error('Equipment session changed');
+  if (!matches()) throw new Error(`${command} session changed`);
   const controller = new AbortController();
   const unsubscribe = useAuthStore.subscribe(() => { if (!matches()) controller.abort(); });
   try {
     const result = await send({ signal: controller.signal, expectedAuthScope: scope.authScope });
     // Aborting a client request does not roll back an already committed owner command.
-    if (controller.signal.aborted || !matches()) throw new Error('Equipment session changed');
+    if (controller.signal.aborted || !matches()) throw new Error(`${command} session changed`);
     return result;
   } finally { unsubscribe(); }
 }
@@ -2985,7 +2995,7 @@ export function useCreateEquipment(): UseMutationResult<Equipment, Error, Equipm
   const token = useAuthStore(s => s.token);
   const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useMutation<Equipment, Error, EquipmentCreateInput>({
-    mutationFn: (payload) => runEquipmentSessionMutation(scope, token, options => createEquipment(payload, options)),
+    mutationFn: (payload) => runScopedSessionMutation(scope, token, options => createEquipment(payload, options)),
     onSuccess:  () => { qc.invalidateQueries({ queryKey: QK.equipment(tid) }); },
   });
 }
@@ -3000,7 +3010,7 @@ export function useLogMaintenance(
   const token = useAuthStore(s => s.token);
   const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useMutation<MaintenanceRecord, Error, MaintenanceCreateInput>({
-    mutationFn: (payload) => runEquipmentSessionMutation(scope, token, options => logMaintenance(equipmentId, payload, options)),
+    mutationFn: (payload) => runScopedSessionMutation(scope, token, options => logMaintenance(equipmentId, payload, options)),
     onSuccess:  () => {
       qc.invalidateQueries({ queryKey: QK.maintenance(tid, equipmentId) });
       qc.invalidateQueries({ queryKey: QK.equipment(tid) });

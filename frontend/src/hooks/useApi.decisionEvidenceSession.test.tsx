@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider, type UseQueryResult } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, onlineManager, type UseQueryResult } from '@tanstack/react-query';
 import type { PropsWithChildren } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { kongApi } from '../services/api';
-import { useDecisionAgronomicEvidence, useDecisionReviewQueue } from './useApi';
+import { useDecisionAgronomicEvidence, useDecisionReviewQueue, useReviewDecisionCandidate, useDecideAgentApproval } from './useApi';
 import { useAuthStore } from './useAuth';
 
 function setSession(tenant: string, token: string, account = 17, role = 'agronomist') {
@@ -94,4 +94,78 @@ it('does not fetch an unselected decision or a disabled review queue', () => {
   const { result } = renderHook(() => [useDecisionAgronomicEvidence(null), useDecisionReviewQueue(false)], { wrapper });
   expect(result.current.map(q => q.fetchStatus)).toEqual(['idle', 'idle']);
   expect(get).not.toHaveBeenCalled();
+});
+
+const reviewInput = {
+  decisionId: 'farm180-pivot-a', action: 'approve' as const, reason: 'synthetic review',
+  candidateLineageId: 'lineage-a', decisionValueDigest: 'a'.repeat(64), idempotencyKey: 'synthetic-review-a',
+};
+const agentInput = {
+  approval: { id: 'synthetic-agent-a', tenant_id: 'tenant-a', tool: 'irrigation' },
+  decision: 'deny' as const, reason: 'synthetic refusal',
+};
+function useReviewCommands() {
+  return { review: useReviewDecisionCandidate(), agent: useDecideAgentApproval() };
+}
+
+it('binds both owner review commands to the authenticated session without deferring offline', async () => {
+  const { wrapper } = setup();
+  const post = vi.spyOn(kongApi, 'post').mockResolvedValue({ data: { persisted: true } });
+  const { result } = renderHook(useReviewCommands, { wrapper });
+  const wasOnline = onlineManager.isOnline();
+  try {
+    onlineManager.setOnline(false);
+    await act(async () => {
+      await result.current.review.mutateAsync(reviewInput);
+      await result.current.agent.mutateAsync(agentInput);
+    });
+  } finally { onlineManager.setOnline(wasOnline); }
+  expect(post.mock.calls.map(([url]) => url)).toEqual([
+    '/api/v1/decisions/farm180-pivot-a/review', '/api/ai-agronomist/approvals/deny',
+  ]);
+  expect(post.mock.calls[0]?.[1]).toMatchObject({
+    expected_state: 'pending_approval', candidate_lineage_id: reviewInput.candidateLineageId,
+    decision_value_digest: reviewInput.decisionValueDigest, idempotency_key: reviewInput.idempotencyKey,
+  });
+  for (const [, , config] of post.mock.calls) {
+    expect(config?.expectedAuthScope).toBe(JSON.stringify(['tenant-a', '17']));
+    expect(config?.signal?.aborted).toBe(false);
+  }
+});
+
+it('refuses both review commands when the stored credential changes before dispatch', async () => {
+  const { wrapper } = setup();
+  const post = vi.spyOn(kongApi, 'post').mockResolvedValue({ data: {} });
+  const { result } = renderHook(useReviewCommands, { wrapper });
+  sessionStorage.setItem('sahool_access_token', 'other-test-credential');
+  await act(async () => {
+    await expect(result.current.review.mutateAsync(reviewInput)).rejects.toThrow('Decision review session changed');
+    await expect(result.current.agent.mutateAsync(agentInput)).rejects.toThrow('Agent approval session changed');
+  });
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('aborts both in-flight reviews and refuses late acknowledgments after switching accounts', async () => {
+  const { wrapper } = setup();
+  const resolvers: ((value: { data: unknown }) => void)[] = [];
+  const post = vi.spyOn(kongApi, 'post').mockImplementation(() =>
+    new Promise(resolve => { resolvers.push(resolve); }));
+  const { result } = renderHook(useReviewCommands, { wrapper });
+  let review!: Promise<unknown>;
+  let agent!: Promise<unknown>;
+  act(() => {
+    review = result.current.review.mutateAsync(reviewInput);
+    agent = result.current.agent.mutateAsync(agentInput);
+  });
+  const rejections = Promise.all([
+    expect(review).rejects.toThrow('Decision review session changed'),
+    expect(agent).rejects.toThrow('Agent approval session changed'),
+  ]);
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+  act(() => setSession('tenant-a', 'test-credential-b', 18, 'owner'));
+  expect(post.mock.calls.every(([, , config]) => config?.signal?.aborted === true)).toBe(true);
+  await act(async () => {
+    resolvers.forEach(resolve => resolve({ data: { persisted: true } }));
+    await rejections;
+  });
 });
