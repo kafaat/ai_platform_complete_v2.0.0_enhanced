@@ -2929,23 +2929,30 @@ export function useAddInventoryBatch(): UseMutationResult<unknown, Error, { item
 // لا fallback وهميّ: عند الخطأ (503 DB مُعطَّلة / 403 RBAC / انقطاع) يُرفض
 // الاستعلام لتعرض الواجهة حالة صادقة بدل بيانات معدّات/تكلفة مُلفَّقة.
 export function useEquipment(): UseQueryResult<Equipment[]> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = usePrecisionScope();
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useQuery<Equipment[]>({
-    queryKey: QK.equipment(tid),
-    queryFn:  () => fetchEquipment(),
-    staleTime:2 * 60_000,
-    retry:    false,
+    queryKey: [...QK.equipment(tid), 'list', scope?.identity],
+    queryFn: scope ? ({ signal }) => fetchEquipment({ signal, expectedAuthScope: scope.authScope }) : skipToken,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    enabled: scope !== null,
   });
 }
 
 export function useMaintenance(equipmentId: string): UseQueryResult<MaintenanceRecord[]> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = usePrecisionScope();
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useQuery<MaintenanceRecord[]>({
-    queryKey: QK.maintenance(tid, equipmentId),
-    queryFn:  () => fetchMaintenance(equipmentId),
-    staleTime:60_000,
-    retry:    false,
-    enabled:  !!equipmentId,
+    // The owner redacts inspection references by current field visibility, not just tenant.
+    // Keep the existing equipment/maintenance prefix for all mutation invalidations.
+    queryKey: [...QK.maintenance(tid, equipmentId), scope?.identity],
+    queryFn: scope && equipmentId ? ({ signal }) => fetchMaintenance(equipmentId, { signal, expectedAuthScope: scope.authScope }) : skipToken,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    enabled: Boolean(scope && equipmentId),
   });
 }
 
