@@ -46,6 +46,7 @@ import importlib.util
 import os
 import sys
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -533,24 +534,63 @@ async def test_a_session_level_tenant_outlives_its_transaction_unless_the_pool_r
             await admin.close()
 
 
+@contextmanager
 def _load_service_module(name: str, rel: str):
-    """وحدةُ خدمةٍ بمجلّدٍ مُوصَّل (`soil-service`) — لا تُستورَد باسم حزمة."""
+    """Keep the flat service import scope for the entire owner witness, including lazy imports."""
     path = Path(__file__).resolve().parents[1] / rel
     spec = importlib.util.spec_from_file_location(name, path)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
-    # The service imports its sibling modules flat (e.g. ``jsonb_values``), as it does when
-    # run from its own directory; make that directory importable for this load only and drop
-    # the siblings it pulled in, so no other suite sees them under a bare name.
-    before = set(sys.modules)
+    # Isolate flat sibling names without purging unrelated modules loaded by the witness.
+    siblings = {candidate.stem for candidate in path.parent.glob("*.py")}
+    previous = {key: sys.modules.pop(key) for key in siblings if key in sys.modules}
     sys.path.insert(0, str(path.parent))
     try:
         spec.loader.exec_module(module)
+        yield module
     finally:
         sys.path.remove(str(path.parent))
-        for key in set(sys.modules) - before:
+        for key in siblings:
             sys.modules.pop(key, None)
-    return module
+        sys.modules.update(previous)
+
+
+@pytest.mark.parametrize(
+    ("shadow_present", "raise_inside"), [(False, False), (True, False), (True, True)]
+)
+def test_service_module_scope_keeps_lazy_imports_and_restores_siblings(
+    tmp_path, monkeypatch, shadow_present, raise_inside
+):
+    sibling = "farmland_rls_probe_sibling"
+    (tmp_path / f"{sibling}.py").write_text('VALUE = "owner-service"\n', encoding="utf-8")
+    (tmp_path / "probe.py").write_text(
+        "def read():\n    import farmland_rls_probe_sibling\n"
+        "    return farmland_rls_probe_sibling.VALUE\n",
+        encoding="utf-8",
+    )
+    shadow = SimpleNamespace(VALUE="other-service")
+    if shadow_present:
+        monkeypatch.setitem(sys.modules, sibling, shadow)
+    else:
+        monkeypatch.delitem(sys.modules, sibling, raising=False)
+    old_path = sys.path[:]
+
+    def run():
+        with _load_service_module("farmland_rls_probe_module", str(tmp_path / "probe.py")) as probe:
+            assert probe.read() == "owner-service"
+            if raise_inside:
+                raise RuntimeError("scope exit")
+
+    if raise_inside:
+        with pytest.raises(RuntimeError, match="scope exit"):
+            run()
+    else:
+        run()
+    assert sys.path == old_path
+    if shadow_present:
+        assert sys.modules[sibling] is shadow
+    else:
+        assert sibling not in sys.modules
 
 
 @pytest.mark.asyncio
@@ -562,42 +602,44 @@ async def test_the_real_soil_p1_writer_sets_the_name_its_policy_reads():
     B لا يرى الصفّ. (ولا يُقرأ صفُّ A عبر `get_latest`: يرمي على `jsonb` الذي يُعيده asyncpg
     نصّاً بلا codec — عطلٌ آخر مقيس، خارج هذا الصنف.)
     """
-    p1_store = _load_service_module("soil_p1_store_rls_probe", "services/soil-service/p1_store.py")
-    tag = f"gucp1-{uuid.uuid4().hex[:10]}"
-    admin = await asyncpg.connect(_ADMIN_DSN)
-    pool = await asyncpg.create_pool(_APP_DSN, min_size=1, max_size=1)
-    product = SimpleNamespace(
-        product_id=tag,
-        tenant_id=_TENANT_A,
-        field_id=tag,
-        dataset_version="v1",
-        geometry_hash="g",
-        model_dump=lambda mode="json": {
-            "product_id": tag,
-            "tenant_id": _TENANT_A,
-            "field_id": tag,
-            "dataset_version": "v1",
-            "geometry_hash": "g",
-            "probe": True,
-        },
-    )
-    try:
-        async with pool.acquire() as conn:
-            await _assert_role_is_actually_restricted(conn)
-        assert await p1_store.save_spatial(pool, product) == tag
-        assert await _tagged(admin, "soil_spatial_products", "product_id", tag) == 1
-        assert (
-            await p1_store.get_latest(pool, _TENANT_B, "soil_spatial_products", "field_id", tag)
-            is None
-        ), "القارئُ الحقيقيّ بسياق B رأى صفَّ A"
-    finally:
-        await pool.close()
+    with _load_service_module(
+        "soil_p1_store_rls_probe", "services/soil-service/p1_store.py"
+    ) as p1_store:
+        tag = f"gucp1-{uuid.uuid4().hex[:10]}"
+        admin = await asyncpg.connect(_ADMIN_DSN)
+        pool = await asyncpg.create_pool(_APP_DSN, min_size=1, max_size=1)
+        product = SimpleNamespace(
+            product_id=tag,
+            tenant_id=_TENANT_A,
+            field_id=tag,
+            dataset_version="v1",
+            geometry_hash="g",
+            model_dump=lambda mode="json": {
+                "product_id": tag,
+                "tenant_id": _TENANT_A,
+                "field_id": tag,
+                "dataset_version": "v1",
+                "geometry_hash": "g",
+                "probe": True,
+            },
+        )
         try:
-            await admin.execute(
-                "DELETE FROM soil_spatial_products WHERE product_id LIKE $1", tag + "%"
-            )
+            async with pool.acquire() as conn:
+                await _assert_role_is_actually_restricted(conn)
+            assert await p1_store.save_spatial(pool, product) == tag
+            assert await _tagged(admin, "soil_spatial_products", "product_id", tag) == 1
+            assert (
+                await p1_store.get_latest(pool, _TENANT_B, "soil_spatial_products", "field_id", tag)
+                is None
+            ), "القارئُ الحقيقيّ بسياق B رأى صفَّ A"
         finally:
-            await admin.close()
+            await pool.close()
+            try:
+                await admin.execute(
+                    "DELETE FROM soil_spatial_products WHERE product_id LIKE $1", tag + "%"
+                )
+            finally:
+                await admin.close()
 
 
 @pytest.mark.asyncio
